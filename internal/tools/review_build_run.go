@@ -5,259 +5,412 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"strings"
-	"sync"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
-	"github.com/zeropsio/zcp/internal/topology"
-	"github.com/zeropsio/zcp/internal/workflow"
 )
 
-// executeReviewBuild takes the entire stage set only after holding its locks.
-// The lock scope includes HQ's asynchronous merge decision.
-func executeReviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, app string, change hq.MateChange, metas []*workflow.ServiceMeta, stages []topology.StageRef, read func() (hq.MateStateDocument, error), log func(string)) reviewBuildResult {
-	if err := reviewResolveSetups(ctx, hqc, app, change.Repo, metas, stages); err != nil {
-		return reviewBuildResult{unavailable: true, err: fmt.Errorf("read stage setups: %w", err)}
+type previewReport struct {
+	hq          hq.Client
+	buildID     string
+	changed     <-chan struct{}
+	last        hq.PreviewBuildProgress
+	observeOnly bool
+}
+
+func (p *previewReport) send(ctx context.Context, report hq.PreviewBuildProgress) error {
+	if p.observeOnly {
+		return nil
 	}
-	bindings, err := reviewBindStages(ctx, d, stages)
-	if err != nil {
-		return reviewBuildResult{unavailable: true, err: fmt.Errorf("find stages: %w", err)}
+	if err := previewWrite(ctx, p.changed, func() error {
+		answer, err := p.hq.ReportPreviewBuild(ctx, p.buildID, report)
+		if err != nil {
+			return fmt.Errorf("report progress: %w", err)
+		}
+		if answer.BuildID != p.buildID || answer.State != hq.PreviewBuildBuilding || answer.Sequence != report.Sequence {
+			return &hq.RefusedError{Code: "conflict", Reason: "progress receipt does not match"}
+		}
+		return nil
+	}); err != nil {
+		return err
 	}
-	release, err := reviewLockStages(ctx, d, bindings, log)
+	p.last = report
+	return nil
+}
+
+func (p *previewReport) step(ctx context.Context, part, phase, state string) error {
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("advance Preview step: %w", err)
+	}
+	next, _ := previewNextReport(p.last, previewObservation{step: hq.PreviewBuildStep{Part: part, Phase: phase, State: state}})
+	if next == nil {
+		return nil
+	}
+	return p.send(ctx, *next)
+}
+
+func (p *previewReport) phase(part string) string {
+	if index := previewLastStep(p.last.Steps, part); index >= 0 {
+		return p.last.Steps[index].Phase
+	}
+	return ""
+}
+
+func (p *previewReport) wait(ctx context.Context, work previewWork, reason string, tries int) (bool, error) {
+	next, _ := previewNextReport(p.last, previewObservation{waitReason: reason, tries: tries, now: time.Now()})
+	if next == nil {
+		return false, nil
+	}
+	if err := p.send(ctx, *next); err != nil {
+		return false, fmt.Errorf("report the stage wait: %w", err)
+	}
+	at, err := time.Parse(time.RFC3339Nano, next.RetryAt)
 	if err != nil {
-		return reviewBuildResult{unavailable: true, err: fmt.Errorf("lock stages: %w", err)}
+		return false, fmt.Errorf("read the stage retry time: %w", err)
+	}
+	return true, work.retryAt(ctx, at)
+}
+
+func executePreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work previewWork, bindings []previewBinding) error {
+	build := work.build
+	result := hq.PreviewBuildFinish{Head: build.Head, Parts: make([]hq.PreviewBuildPart, len(bindings))}
+	stages := make([]hq.PreviewStage, len(bindings))
+	for i, binding := range bindings {
+		stages[i] = binding.stage
+		result.Parts[i] = hq.PreviewBuildPart{PreviewStage: binding.stage, Outcome: previewNotRun}
+	}
+	observeOnly := build.State == hq.PreviewBuildBuilding
+	if observeOnly {
+		result.TakeID = build.TakeID
+	} else {
+		take := hq.PreviewBuildTake{Head: build.Head, Main: work.main, Stages: stages}
+		if len(stages) == 0 {
+			var err error
+			take.Snapshot, err = readPreviewSnapshot(ctx, d)
+			if err != nil {
+				return fmt.Errorf("read the empty Preview snapshot: %w", err)
+			}
+		}
+		doc, err := work.read()
+		if err != nil || doc.Link != hq.MateLinkLinked || doc.Mate == nil {
+			return fmt.Errorf("the Preview queue is unavailable before Take")
+		}
+		current := previewBuildOn(doc.Mate, build.ID)
+		if current == nil || current.Head != build.Head || previewAdmission(doc.Link, *current) != previewTake {
+			return nil
+		}
+		take.Main = previewMain(doc.Mate, build.Repo)
+		if take.Main == "" {
+			return fmt.Errorf("the repository main is unavailable before Take")
+		}
+		work.main = take.Main
+		answer, err := previewTakeReceipt(ctx, hqc, build, take, work.read, work.changed)
+		if err != nil {
+			return fmt.Errorf("admit Preview build: %w", err)
+		}
+		if answer.State == hq.PreviewBuildPassed {
+			return nil
+		}
+		result.TakeID = answer.TakeID
+	}
+
+	report := previewReport{hq: hqc, buildID: build.ID, changed: work.changed, observeOnly: observeOnly,
+		last: hq.PreviewBuildProgress{TakeID: result.TakeID, Steps: []hq.PreviewBuildStep{}}}
+	tries := 0
+	wait := func(reason string) (bool, error) {
+		retry, err := report.wait(ctx, work, reason, tries)
+		tries++
+		return retry, err
+	}
+	var release func()
+	for {
+		unlock, err := previewLockStages(ctx, d, bindings)
+		if err == nil {
+			release = unlock
+			break
+		}
+		retry, err := wait(previewStageLocked)
+		if err != nil {
+			return err
+		}
+		if !retry {
+			result.Outcome, result.Reason = hq.PreviewBuildUnavailable, "could not lock the Preview stages"
+			return finishPreviewBuild(ctx, hqc, work, result)
+		}
 	}
 	defer release()
 
-	watchCtx, stopWatch := context.WithCancel(ctx)
-	defer stopWatch()
-	watch := watchMateState(watchCtx, hqIdentity(d.rt).State.Watch, func(err error) {
-		if log != nil {
-			log(fmt.Sprintf("Review merge watch: %v", err))
+	source := ops.NewHQPreviewDeploySource(d.httpClient, hqIdentity(d.rt), work.main, build.Head)
+	name := previewCandidateName(build.ID, work.main, build.Head)
+	run := previewStageRun{d: d, source: source, repository: work.app + "/" + build.Repo, candidate: name, report: &report}
+	submitted := make([]bool, len(bindings))
+	for {
+		if result.Snapshot == nil {
+			snapshot, err := readPreviewSnapshot(ctx, d)
+			if err == nil {
+				result.Snapshot = snapshot
+			}
 		}
-	})
-	doc, err := read()
-	if err != nil {
-		return reviewBuildResult{unavailable: true, err: fmt.Errorf("read current Mate state: %w", err)}
-	}
-	if doc.Link != hq.MateLinkLinked || doc.Mate == nil {
-		return reviewBuildResult{unavailable: true, err: fmt.Errorf("read current Mate state: HQ is not linked")}
-	}
-	current, repo := reviewCurrent(doc.Mate, change.Repo, change.Number)
-	if current == nil || repo == nil {
-		return reviewBuildResult{updatedAt: change.UpdatedAt, noTake: true}
-	}
-	if current.State == hq.ChangeMerging {
-		return reviewBuildResult{err: reviewAwaitDecision(ctx, watch, read, change.Repo, change.Number, "", doc.Mate.Rev, true)}
-	}
-	if current.State != hq.ChangeAdding || current.Head == nil || *current.Head == "" || current.ChecksGivenUp != nil {
-		return reviewBuildResult{updatedAt: current.UpdatedAt, noTake: true}
-	}
-	// The local stage records can change while the locks were being acquired.
-	latest, err := workflow.ListServiceMetas(d.stateDir)
-	if err != nil {
-		return reviewBuildResult{unavailable: true, err: fmt.Errorf("reread stage records: %w", err)}
-	}
-	fresh := reviewStages(latest, app, change.Repo)
-	if err := reviewResolveSetups(ctx, hqc, app, change.Repo, latest, fresh); err != nil {
-		return reviewBuildResult{unavailable: true, err: fmt.Errorf("reread stage setups: %w", err)}
-	}
-	if !reviewSameStages(stages, fresh) {
-		return reviewBuildResult{unavailable: true, err: fmt.Errorf("stage set changed while waiting")}
-	}
-
-	head := *current.Head
-	selected := make([]hq.ReviewStage, len(bindings))
-	for i, b := range bindings {
-		selected[i] = b.stage
-	}
-	take, err := hqc.TakeReviewBuild(ctx, change.Repo, change.Number, hq.ReviewTake{Head: head, Main: repo.MainHead, Stages: selected})
-	if err != nil {
-		return reviewBuildResult{unavailable: true, err: fmt.Errorf("take Review build: %w", err)}
-	}
-	switch take.Decision {
-	case reviewDeclined:
-		return reviewBuildResult{updatedAt: current.UpdatedAt, noTake: true}
-	case hq.ReviewDecisionMerging:
-		return reviewBuildResult{updatedAt: current.UpdatedAt, err: reviewAwaitDecision(ctx, watch, read, change.Repo, change.Number, take.Take, doc.Mate.Rev, false)}
-	case hq.ReviewDecisionBuild:
-		if take.Take == "" {
-			return reviewBuildResult{unavailable: true, err: fmt.Errorf("take Review build: HQ returned no take")}
-		}
-	default:
-		return reviewBuildResult{unavailable: true, err: fmt.Errorf("take Review build: unknown decision %q", take.Decision)}
-	}
-	version := reviewCandidateName(repo.MainHead, head)
-	var source ops.DeploySource
-	if repo.MainHead == nil {
-		source = ops.NewHQDeploySource(d.httpClient, hqIdentity(d.rt))
-		version = head
-	} else {
-		source = ops.NewHQReviewDeploySource(d.httpClient, hqIdentity(d.rt), *repo.MainHead, head)
-	}
-	parts := make([]hq.ReviewBuildPart, len(bindings))
-	var wg sync.WaitGroup
-	for i, binding := range bindings {
-		wg.Go(func() {
-			defer func() {
-				if r := recover(); r != nil {
-					parts[i] = reviewUnavailablePart(hq.ReviewBuildPart{}, reviewPhaseBuild, fmt.Errorf("worker stopped: %v", r))
+		if result.Snapshot != nil {
+			for i, binding := range bindings {
+				part := &result.Parts[i]
+				if part.Outcome == previewOK || part.Outcome == reviewOutcomeFailed {
+					continue
 				}
-				parts[i].Part, parts[i].Setup, parts[i].Stage = binding.stage.Part, binding.stage.Setup, binding.stage.Stage
-			}()
-			parts[i] = reviewBuildStageWithLock(ctx, d, source, app+"/"+change.Repo, version, binding.ref)
-		})
-	}
-	wg.Wait()
-	result, err := reviewFinishResult(ctx, hqc, change.Repo, change.Number, take.Take, parts, watch)
-	if err != nil {
-		return reviewBuildResult{unavailable: true, updatedAt: current.UpdatedAt, err: fmt.Errorf("write Review build: %w", err)}
-	}
-	if result.Decision == hq.ReviewDecisionMerging {
-		if err := reviewAwaitDecision(ctx, watch, read, change.Repo, change.Number, take.Take, doc.Mate.Rev, false); err != nil {
-			return reviewBuildResult{unavailable: true, updatedAt: current.UpdatedAt, err: err}
-		}
-	}
-	return reviewBuildResult{unavailable: result.Decision == hq.ReviewDecisionUnavailable, updatedAt: current.UpdatedAt, decision: result.Decision}
-}
-
-// A caller holding all stage locks keeps them past this function, through HQ's decision.
-func reviewBuildStageWithLock(ctx context.Context, d devGitDeps, source ops.DeploySource, repository, head string, stage topology.StageRef) hq.ReviewBuildPart {
-	part := hq.ReviewBuildPart{Part: stage.Hostname, Setup: stage.SetupName, Stage: stage.Hostname}
-	unavailable := func(step string, err error) hq.ReviewBuildPart {
-		return reviewUnavailablePart(part, step, err)
-	}
-	services, err := ops.ListProjectServicesDirect(ctx, d.client, d.rt.ProjectID)
-	if err != nil {
-		return unavailable("read stage", err)
-	}
-	svc, err := ops.FindService(services, stage.Hostname)
-	if err != nil {
-		return unavailable("resolve stage", err)
-	}
-	svc, err = d.client.GetService(ctx, svc.ID)
-	if err != nil {
-		return unavailable("read stage", err)
-	}
-	if svc == nil {
-		return unavailable("read stage", fmt.Errorf("stage not returned"))
-	}
-	access, err := ops.ObservePublicAccess(ctx, d.client, d.rt.ProjectID, svc)
-	if err != nil {
-		return unavailable("read public access", err)
-	}
-	publicURL := access.URL
-	public := svc.SubdomainAccess || len(access.Domains) > 0
-	if publicURL == "" && len(access.Domains) > 0 {
-		scheme := "http://"
-		if access.Domains[0].SSLEnabled {
-			scheme = "https://"
-		}
-		publicURL = scheme + access.Domains[0].Name
-	}
-	if parsed, parseErr := url.Parse(publicURL); parseErr == nil && parsed.Hostname() != "" {
-		part.Stage = parsed.Hostname()
-	}
-	svc, found, err := reviewReadStageVersion(ctx, d, svc.ID, head)
-	if err != nil {
-		return unavailable("read stage version", err)
-	}
-	if found.action == reviewBuild {
-		// A prior writer can still be in flight after its own wait ended.
-		if err := ops.WaitStageVersions(ctx, d.client, d.rt.ProjectID, svc.ID); err != nil {
-			return unavailable("wait for stage", err)
-		}
-		svc, found, err = reviewReadStageVersion(ctx, d, svc.ID, head)
-		if err != nil {
-			return unavailable("read stage version", err)
-		}
-	}
-	if found.action == reviewFailed {
-		return reviewFailedPart(ctx, d, stage.Hostname, part, found)
-	}
-	part.AppVersionID = found.id
-	if found.action == reviewUnknown {
-		return unavailable("read stage version", fmt.Errorf("version %s is %s and has no live build", found.id, found.status))
-	}
-	port, hasPort := ops.PreferredHTTPPort(svc.Ports)
-	if public && !hasPort {
-		return unavailable("prepare readiness", fmt.Errorf("stage has no HTTP port"))
-	}
-	path := ""
-	source = reviewReadySource{source: source, setup: stage.SetupName, port: port.Port, public: public, path: &path}
-	if found.action == reviewBuild {
-		res, deployErr := ops.CommitDeploy(ctx, d.client, source, ops.CommitDeployRequest{
-			ServiceID: svc.ID, Hostname: stage.Hostname, Setup: stage.SetupName, Repository: repository, Commit: head,
-		})
-		if deployErr != nil {
-			var conflict *ops.MergeConflictError
-			if errors.As(deployErr, &conflict) {
-				part.Outcome, part.Phase, part.Reason = reviewOutcomeFailed, reviewPhaseBuild, reviewReason("merge", conflict.Error())
-				return part
+				if err := run.part(ctx, binding, part, &submitted[i]); err != nil {
+					return fmt.Errorf("run Preview part %s: %w", binding.stage.Part, err)
+				}
 			}
-			var setupErr *reviewSetupError
-			if errors.As(deployErr, &setupErr) {
-				part.Outcome, part.Phase, part.Reason = reviewOutcomeFailed, reviewPhaseBuild, reviewReason("prepare stage", setupErr.Error())
-				return part
+			result.Outcome = previewOutcome(result.Parts)
+			if result.Outcome == hq.PreviewBuildPassed {
+				result.BuiltTree = run.tree
+				if result.BuiltTree != "" {
+					break
+				}
+				result.Outcome = hq.PreviewBuildUnavailable
+				result.Reason = "the built tree could not be read"
+				break
 			}
-			return unavailable("start build", deployErr)
-		}
-		found = reviewVersion{action: reviewJoin, id: res.AppVersionID, process: res.ProcessID}
-		part.AppVersionID = res.AppVersionID
-	}
-	if found.action == reviewJoin {
-		status, waitErr := reviewWait(ctx, d.client, found.process)
-		if waitErr != nil {
-			return unavailable("wait for build", waitErr)
-		}
-		versions, err := d.client.ListServiceAppVersions(ctx, svc.ID)
-		if err != nil {
-			return unavailable("read finished build", err)
-		}
-		var version *platform.AppVersionEvent
-		for i := range versions {
-			if versions[i].ID == found.id {
-				version = &versions[i]
+			if result.Outcome == hq.PreviewBuildFailed {
 				break
 			}
 		}
-		if version == nil {
-			return unavailable("read finished build", fmt.Errorf("version %s was not returned", found.id))
+		retry, err := wait(previewStageUnavailable)
+		if err != nil {
+			return err
 		}
-		if reviewFailedStatus(version.Status) || status == platform.ProcessStatusFailed {
-			return reviewFailedPart(ctx, d, stage.Hostname, part, reviewVersion{id: version.ID, status: version.Status, reason: status})
-		}
-		if version.Status != platform.AppVersionStatusActive {
-			return unavailable("read finished build", fmt.Errorf("version %s is %s", version.ID, version.Status))
+		if !retry {
+			result.Outcome = hq.PreviewBuildUnavailable
+			if result.Snapshot == nil {
+				result.Reason = "the Preview environment snapshot could not be read"
+			} else {
+				result.Reason = "a Preview stage did not answer"
+			}
+			break
 		}
 	}
-	if public && path == "" {
-		// Only a build this call did not start (a current or joined version)
-		// still needs its setup's health path: the build's open recorded it.
-		opened, readErr := source.Open(ctx, repository, head)
-		if readErr != nil {
-			return unavailable("read stage setup", readErr)
+	return finishPreviewBuild(ctx, hqc, work, result)
+}
+
+func finishPreviewBuild(ctx context.Context, hqc hq.Client, work previewWork, result hq.PreviewBuildFinish) error {
+	return previewWrite(ctx, work.changed, func() error {
+		answer, err := hqc.FinishPreviewBuild(ctx, work.build.ID, result)
+		if err != nil {
+			return fmt.Errorf("finish Preview build: %w", err)
+		}
+		if answer.BuildID != work.build.ID || answer.State != result.Outcome {
+			return &hq.RefusedError{Code: "conflict", Reason: "finish receipt does not match"}
+		}
+		return nil
+	})
+}
+
+type previewStageRun struct {
+	d                           devGitDeps
+	source                      ops.DeploySource
+	repository, candidate, tree string
+	report                      *previewReport
+}
+
+func (r *previewStageRun) part(ctx context.Context, binding previewBinding, part *hq.PreviewBuildPart, submitted *bool) error {
+	step := func(phase, state string) error { return r.report.step(ctx, part.Part, phase, state) }
+	unavailable := func(reason string) error {
+		part.Outcome, part.Phase, part.Reason = reviewUnavailable, "", reason
+		return nil
+	}
+	fail := func(phase, reason string) error {
+		part.Outcome, part.Phase, part.Reason = reviewOutcomeFailed, phase, previewReason(reason)
+		return step(phase, reviewOutcomeFailed)
+	}
+	advanceDeploy := func() error {
+		if err := step(reviewPhaseBuild, previewPassed); err != nil {
+			return err
+		}
+		return step(reviewPhaseDeploy, previewStarted)
+	}
+	failVersion := func(status string) error {
+		phase, reported := reviewFailurePhase(status), r.report.phase(part.Part)
+		if previewPhaseOrder(reported) > previewPhaseOrder(phase) {
+			phase = reported
+		}
+		if phase == reviewPhaseDeploy && reported == reviewPhaseBuild {
+			if err := advanceDeploy(); err != nil {
+				return err
+			}
+		}
+		if err := step(phase, previewStarted); err != nil {
+			return err
+		}
+		return fail(phase, "the platform reported a "+phase+" failure")
+	}
+	svc, found, err := reviewReadStageVersion(ctx, r.d, binding.id, r.candidate)
+	if err != nil {
+		return unavailable("could not read the stage's candidate")
+	}
+	path, tree := "", ""
+	port, hasPort := ops.PreferredHTTPPort(svc.Ports)
+	if binding.public && !hasPort {
+		return unavailable("the stage has no HTTP port")
+	}
+	source := reviewReadySource{source: r.source, setup: binding.stage.Setup, port: port.Port, public: binding.public, path: &path, tree: &tree}
+	part.AppVersionID, part.Probe = found.id, nil
+	switch found.action {
+	case reviewUnknown:
+		return unavailable("the named candidate is neither serving nor building")
+	case reviewFailed:
+		return failVersion(found.status)
+	case reviewBuild:
+		if r.report.observeOnly || *submitted {
+			return unavailable("the submitted candidate has not answered")
+		}
+		if err := step(reviewPhaseBuild, previewStarted); err != nil {
+			return err
+		}
+		res, err := ops.CommitDeploy(ctx, r.d.client, source, ops.CommitDeployRequest{
+			ServiceID: binding.id, Hostname: part.Part, Setup: part.Setup, Repository: r.repository, Commit: r.candidate,
+		})
+		*submitted = res.BuildRequested || res.ProcessID != ""
+		if err != nil {
+			var conflict *ops.MergeConflictError
+			if errors.As(err, &conflict) {
+				return fail(reviewPhaseBuild, conflict.Error())
+			}
+			var setupErr *reviewSetupError
+			if errors.As(err, &setupErr) {
+				return fail(reviewPhaseBuild, "the stage setup is missing or invalid")
+			}
+			return unavailable("could not submit the Preview candidate")
+		}
+		part.AppVersionID = res.AppVersionID
+		found = reviewVersion{action: reviewJoin, id: res.AppVersionID, process: res.ProcessID}
+	case reviewJoin, reviewProbe:
+		// The platform already has the candidate.
+	}
+
+	if found.action == reviewJoin {
+		*submitted = true
+		if err := step(reviewPhaseBuild, previewStarted); err != nil {
+			return err
+		}
+		status, reportErr, err := waitPreviewProcess(ctx, r.d.client, found.process, advanceDeploy)
+		if reportErr != nil {
+			return reportErr
+		}
+		if err != nil {
+			return unavailable("the candidate process did not answer")
+		}
+		svc, found, err = reviewReadStageVersion(ctx, r.d, binding.id, r.candidate)
+		if err != nil {
+			return unavailable("could not read the deployed candidate")
+		}
+		if found.action == reviewFailed || status == platform.ProcessStatusFailed || status == platform.ProcessStatusCanceled {
+			return failVersion(found.status)
+		}
+		if found.action != reviewProbe {
+			return unavailable("the built candidate is not active")
+		}
+	}
+	if r.report.phase(part.Part) == reviewPhaseBuild {
+		if err := advanceDeploy(); err != nil {
+			return err
+		}
+	}
+	part.AppVersionID = found.id
+	*submitted = true
+	if err := step(reviewPhaseDeploy, previewPassed); err != nil {
+		return err
+	}
+	if err := step(previewPhaseHealth, previewStarted); err != nil {
+		return err
+	}
+
+	if !svc.IsLive() {
+		return fail(previewPhaseHealth, "the stage service is not running")
+	}
+	if tree == "" && (r.tree == "" || binding.public) {
+		opened, err := source.Open(ctx, r.repository, r.candidate)
+		if err != nil {
+			return unavailable("could not read the candidate's stage setup")
 		}
 		_ = opened.Archive.Close()
 	}
-	probe := ops.ProbeStage(ctx, d.client, d.httpClient, svc.ID, found.id, publicURL, path, public)
-	part.Outcome = probe.Outcome
-	if probe.Reason != "" {
-		part.Reason = reviewReason("health", probe.Reason)
+	if r.tree == "" {
+		r.tree = tree
 	}
-	if probe.Outcome == reviewOutcomeFailed {
-		part.Phase = "health"
-	}
+	probe := ops.ProbeStage(ctx, r.d.client, r.d.httpClient, binding.id, found.id, binding.publicURL, path, binding.public)
 	if !probe.At.IsZero() {
-		part.Probe = &hq.ReviewBuildProbe{URL: probe.URL, At: probe.At.UTC().Format(time.RFC3339)}
-		if probe.Status != 0 {
-			part.Probe.Status = &probe.Status
+		if address, err := url.Parse(probe.URL); err == nil {
+			address.User, address.RawQuery, address.Fragment = nil, "", ""
+			part.Probe = &hq.PreviewBuildProbe{URL: address.String(), At: probe.At.UTC().Format(time.RFC3339)}
+			if probe.Status != 0 {
+				part.Probe.Status = &probe.Status
+			}
 		}
 	}
-	return part
+	switch probe.Outcome {
+	case previewOK:
+		part.Outcome, part.Phase, part.Reason = previewOK, "", ""
+		return step(previewPhaseHealth, previewPassed)
+	case reviewOutcomeFailed:
+		reason := "the public health probe failed"
+		if probe.Status != 0 {
+			reason = fmt.Sprintf("the public health probe returned HTTP %d", probe.Status)
+		}
+		return fail(previewPhaseHealth, reason)
+	default:
+		return unavailable("the named candidate could not be verified by its health probe")
+	}
+}
+
+// Use the existing process wait's observation of deploy so it is visible even
+// while the platform's build-and-deploy is still in flight.
+type previewProcess struct {
+	ops.ProcessGetter
+	deploy    func() error
+	reportErr error
+}
+
+func (p *previewProcess) GetProcess(ctx context.Context, id string) (*platform.Process, error) {
+	process, err := p.ProcessGetter.GetProcess(ctx, id)
+	if err == nil && process != nil && process.AppVersion != nil {
+		switch process.AppVersion.Status {
+		case platform.BuildStatusDeploying, platform.BuildStatusDeployFailed, platform.BuildStatusPreparingRuntimeFail:
+			p.reportErr = p.deploy()
+			if p.reportErr != nil {
+				return nil, p.reportErr
+			}
+		}
+	}
+	return process, err
+}
+
+func waitPreviewProcess(ctx context.Context, client ops.ProcessGetter, id string, deploy func() error) (string, error, error) {
+	if id == "" {
+		return "", nil, fmt.Errorf("the candidate has no process id")
+	}
+	wait, cancel := context.WithTimeout(ctx, standupBuildWait)
+	defer cancel()
+	getter := &previewProcess{ProcessGetter: client, deploy: deploy}
+	for {
+		result, err := ops.WaitProcesses(wait, getter, []string{id}, nil)
+		if getter.reportErr != nil {
+			return "", getter.reportErr, nil
+		}
+		if err != nil {
+			return "", nil, fmt.Errorf("wait for candidate: %w", err)
+		}
+		if wait.Err() != nil {
+			return "", nil, fmt.Errorf("wait for candidate: %w", wait.Err())
+		}
+		if !result.TimedOut {
+			if len(result.Processes) == 0 {
+				return "", nil, fmt.Errorf("the candidate process was not returned")
+			}
+			return result.Processes[0].Status, nil, nil
+		}
+	}
 }
 
 func reviewReadStageVersion(ctx context.Context, d devGitDeps, serviceID, head string) (*platform.ServiceStack, reviewVersion, error) {
@@ -322,83 +475,6 @@ func reviewReadStageVersion(ctx context.Context, d devGitDeps, serviceID, head s
 	return svc, found, nil
 }
 
-func reviewUnavailablePart(part hq.ReviewBuildPart, step string, err error) hq.ReviewBuildPart {
-	part.Outcome, part.Reason = reviewUnavailable, reviewReason(step, err.Error())
-	return part
-}
-
-func reviewFailedPart(ctx context.Context, d devGitDeps, serviceHostname string, part hq.ReviewBuildPart, version reviewVersion) hq.ReviewBuildPart {
-	part.Outcome, part.Phase, part.AppVersionID = reviewOutcomeFailed, reviewFailurePhase(version.status), version.id
-	reason := version.reason
-	lines, err := ops.FetchVersionBuildLogs(ctx, d.client, d.logFetcher, d.rt.ProjectID, serviceHostname, version.id, 200)
-	if err == nil && len(lines) > 0 {
-		if line := reviewFailureLine(lines); line != "" {
-			reason = line
-		}
-	}
-	part.Reason = reviewReason(part.Phase, reason)
-	return part
-}
-
-// Build output is unstructured: prefer the last recognizable diagnostic to
-// the builder's generic final wrapper, and retain a line when none is marked.
-func reviewFailureLine(entries []string) string {
-	lines := strings.Split(strings.Join(entries, "\n"), "\n")
-	fallback, wrapper := "", ""
-	for i := len(lines) - 1; i >= 0; i-- {
-		line := strings.TrimSpace(lines[i])
-		if line == "" {
-			continue
-		}
-		lower := strings.ToLower(line)
-		if lower == "[build error] running build commands failed" {
-			wrapper = line
-			continue
-		}
-		if strings.HasPrefix(lower, "npm notice") || strings.HasPrefix(line, "━━") || strings.HasPrefix(lower, "at ") {
-			continue
-		}
-		if fallback == "" {
-			fallback = line
-		}
-		if ops.IsErrorLogLine(line) {
-			return line
-		}
-		for _, marker := range []string{"not found", "undefined", "permission denied", "out of memory", "oom alert", "oom-kill", "killed"} {
-			if strings.Contains(lower, marker) {
-				return line
-			}
-		}
-	}
-	if fallback != "" {
-		return fallback
-	}
-	return wrapper
-}
-
-func reviewWait(ctx context.Context, client platform.Client, process string) (string, error) {
-	if process == "" {
-		return "", fmt.Errorf("the build has no process id")
-	}
-	wait, cancel := context.WithTimeout(ctx, standupBuildWait)
-	defer cancel()
-	for {
-		result, err := ops.WaitProcesses(wait, client, []string{process}, nil)
-		if err != nil {
-			return "", fmt.Errorf("wait for process: %w", err)
-		}
-		if wait.Err() != nil {
-			return "", fmt.Errorf("wait for process: %w", wait.Err())
-		}
-		if !result.TimedOut {
-			if len(result.Processes) == 0 {
-				return "", fmt.Errorf("process was not returned")
-			}
-			return result.Processes[0].Status, nil
-		}
-	}
-}
-
 // reviewReadySource changes only the build's setup, leaving its source tree
 // intact, and records the health path that setup gives the stage's probe.
 type reviewReadySource struct {
@@ -407,6 +483,7 @@ type reviewReadySource struct {
 	port   int
 	public bool
 	path   *string
+	tree   *string
 }
 
 type reviewSetupError struct{ err error }
@@ -428,7 +505,7 @@ func (s reviewReadySource) Open(ctx context.Context, repository, commit string) 
 		_ = opened.Archive.Close()
 		return ops.CommitSource{}, &reviewSetupError{err: fmt.Errorf("prepare stage readiness: %w", err)}
 	}
-	*s.path = path
+	*s.path, *s.tree = path, opened.Tree
 	opened.ZeropsYaml = yaml
 	return opened, nil
 }

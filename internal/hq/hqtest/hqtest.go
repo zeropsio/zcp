@@ -4,6 +4,7 @@
 package hqtest
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -45,4 +46,26 @@ func GitCredential(t *testing.T, path, credential string) {
 	if err := os.WriteFile(path, []byte(credential), 0o600); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// These literals are the Preview build wire used by the in-process cases.
+const (
+	PreviewHead        = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	PreviewMain        = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	PreviewQueued      = `{"id":"build-1","repo":"code","number":7,"head":"` + PreviewHead + `","origin":"accept","state":"queued","at":"2026-11-28T12:00:00Z"}`
+	PreviewBuilding    = `{"id":"build-1","repo":"code","number":7,"head":"` + PreviewHead + `","main":"` + PreviewMain + `","origin":"accept","state":"building","takeId":"take-1","at":"2026-11-28T12:00:00Z"}`
+	PreviewTaken       = `{"buildId":"build-1","takeId":"take-1","state":"building"}`
+	PreviewTakenEmpty  = `{"buildId":"build-1","takeId":"take-1","state":"passed","version":1}`
+	PreviewFinished    = `{"buildId":"build-1","state":"passed","version":1}`
+	PreviewUnavailable = `{"buildId":"build-1","state":"unavailable"}`
+	PreviewEnded       = `{"code":"conflict","reason":"build_ended"}`
+)
+
+func PreviewState(builds string) string {
+	return `{"link":"linked","mate":{"projectId":"project","rev":1,"chief":null,"appId":"app","repos":[{"name":"code","mainHead":"` + PreviewMain + `"}],"changes":[{"number":7,"repo":"code","state":"open","head":"` + PreviewHead + `","acceptedHead":null,"title":"A description"}],"previewBuilds":[` + builds + `]}}`
+}
+
+// PreviewProgress answers the highest recorded sequence for the given take.
+func PreviewProgress(buildID string, sequence int) string {
+	return fmt.Sprintf(`{"buildId":%q,"state":"building","sequence":%d}`, buildID, sequence)
 }

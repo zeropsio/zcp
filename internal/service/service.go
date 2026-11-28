@@ -261,7 +261,7 @@ func mateLaunchSetup() {
 	go keepMateDevGit(env)
 	go keepMateCopies(env, path)
 	standupDone := make(chan struct{}, 1)
-	go keepMateReviewBuild(env, standupDone)
+	go keepMatePreviewBuild(env, standupDone)
 	if run := standupFirstLook(env, path); run != nil {
 		go func() {
 			standupRun(run)
@@ -280,23 +280,14 @@ func keepMateCopies(env func() func(string) string, statusPath string) {
 	tools.KeepMateCopies(context.Background(), env, statusPath, logMate)
 }
 
-// keepMateReviewBuild runs the independent state observer again if it stops
-// unexpectedly; its bounded retries of unavailable builds belong to tools.
-func keepMateReviewBuild(env func() func(string) string, standupDone <-chan struct{}) {
-	for range 2 {
-		err := func() (err error) {
-			defer func() {
-				if r := recover(); r != nil {
-					err = fmt.Errorf("observer stopped: %v", r)
-				}
-			}()
-			return tools.KeepMateReviewBuild(context.Background(), env, standupDone, logHQ)
-		}()
-		if err == nil {
-			return
+// keepMatePreviewBuild isolates the Preview observer from the supervised server.
+func keepMatePreviewBuild(env func() func(string) string, standupDone <-chan struct{}) {
+	defer func() {
+		if r := recover(); r != nil {
+			logHQ(fmt.Sprintf("Preview build observer stopped: %v", r))
 		}
-		logHQ(fmt.Sprintf("Review build observer: %v", err))
-	}
+	}()
+	tools.KeepMatePreviewBuild(context.Background(), env, standupDone, logHQ)
 }
 
 // keepMateDevGit runs tools.KeepMateDevGit for as long as this process

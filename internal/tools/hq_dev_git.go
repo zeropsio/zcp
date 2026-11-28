@@ -26,16 +26,15 @@ import (
 // runs only when an agent bootstraps, adopts or starts develop; the Mate's
 // own service does at its start (KeepMateDevGit).
 
-// devGitDeps is what the Mate's dev git and Review observers reach: the
-// platform and its log backend, HQ, dev services, the container and its state.
+// devGitDeps is what the Mate's dev git and Preview observers reach: the
+// platform, HQ, dev services, the container and its state.
 type devGitDeps struct {
 	client     platform.Client
-	logFetcher platform.LogFetcher
 	httpClient ops.HTTPDoer
 	ssh        ops.SSHDeployer
 	rt         runtime.Info
 	stateDir   string
-	// release releases a finished change's leases (followLeaseCompletion,
+	// release releases an accepted change's leases (followLeaseCompletion,
 	// DP-34); nil releases none.
 	release leaseBranchRelease
 }
@@ -56,7 +55,7 @@ type devGitRetryClock struct {
 
 // KeepMateDevGit keeps every wired pair's dev service on this Mate's HQ
 // (keepMateDevGit) for as long as ctx lasts, and releases the leases of every
-// branch whose change in HQ is merged or closed (followLeaseCompletion,
+// branch at its accepted head (followLeaseCompletion,
 // docs/spec-workflows.md §8 DP-34) each time the Mate's server puts a `state`
 // frame's changes in place (hq.WatchReplacedFile): the Mate's own service runs it
 // beside the server it supervises. env is the container's live env store as
@@ -96,7 +95,6 @@ func liveDevGitDeps(env func() func(string) string, log func(string)) func(conte
 		client           platform.Client
 	)
 	httpClient := &http.Client{Timeout: hqCallTimeout}
-	logFetcher := platform.NewLogFetcher()
 	sshDeployer := platform.NewSystemSSHDeployer()
 	mounter := platform.NewSystemMounter()
 	stateDir := runtime.ContainerStateDir
@@ -128,14 +126,14 @@ func liveDevGitDeps(env func() func(string) string, log func(string)) func(conte
 		// A lease's release runs git over its own ssh, never the look's
 		// bounded one: its guard and its rewire have bounds of their own.
 		release := leaseBranchReleaseFor(client, rt.ProjectID, stateDir, mounter, sshDeployer, rt)
-		return devGitDeps{client: client, logFetcher: logFetcher, httpClient: httpClient, ssh: sshDeployer, rt: rt, stateDir: stateDir, release: release}, true
+		return devGitDeps{client: client, httpClient: httpClient, ssh: sshDeployer, rt: rt, stateDir: stateDir, release: release}, true
 	}
 }
 
 // keepMateDevGit keeps every wired pair's dev service on this Mate's HQ for
 // as long as ctx lasts. An unsettled start runs again on a state replacement
 // or on hqAttemptDue's backoff. Once settled, its retry clock stops until a
-// state replacement leaves work outstanding. Finished changes are looked for
+// state replacement leaves work outstanding. Accepted heads are looked for
 // at the start and on each state replacement (followLeaseCompletion). Missing
 // dependencies leave the start unsettled. Each new line from a look goes to log.
 func keepMateDevGit(ctx context.Context, deps func(context.Context) (devGitDeps, bool), started time.Time, clock devGitRetryClock, stateChanged <-chan struct{}, log func(string)) {

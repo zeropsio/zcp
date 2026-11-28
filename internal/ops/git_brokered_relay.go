@@ -542,11 +542,12 @@ func brokeredGitAllowProtocol(args BrokeredGitArgs, hqOrigin string) string {
 // brokeredGitReadOnly names commands that do not create git objects. Unknown
 // commands and aliases keep foreground maintenance because they may write.
 func brokeredGitReadOnly(subcommand string) bool {
+	const statusVerb = "status"
 	switch subcommand {
 	case "annotate", "blame", "cat-file", "check-attr", "check-ignore", "check-mailmap", "check-ref-format",
 		"count-objects", "describe", "diff", "diff-files", "diff-index", "diff-tree", "for-each-ref", "grep",
 		"log", "ls-files", "ls-remote", "ls-tree", "merge-base", "name-rev", "range-diff", "rev-list", "rev-parse",
-		"shortlog", "show", "show-branch", "show-ref", "status", //nolint:goconst // A git verb, not a dev-server action.
+		"shortlog", "show", "show-branch", "show-ref", statusVerb,
 		"verify-commit", "verify-tag", "whatchanged":
 		return true
 	default:

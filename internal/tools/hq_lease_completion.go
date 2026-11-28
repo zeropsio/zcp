@@ -17,20 +17,9 @@ import (
 	"github.com/zeropsio/zcp/internal/schema"
 )
 
-// A branch's leases are the person's work in progress on that branch
-// (docs/spec-workflows.md §8 DP-17); once the branch's change in HQ is merged
-// or closed that work is finished, and nobody should have to release them by
-// hand. A Mate's HQ pass — the repository reconcile bootstrap, adopt and
-// develop's start run, and the Mate service's look — releases them itself
-// (DP-34): the tool's branch guard and release, never forced, so the guard
-// (DP-4) keeps leases holding uncommitted or untracked files or commits on
-// no remote branch, and the pass says so in one line. It is
-// completion that releases, never idleness (docs/spec-mate.md §0 rule 4,
-// DP-25).
-
-// leaseBranchRelease confirms and releases the branch's captured records,
-// unforced, through the same guard and release as zerops_lease.
-type leaseBranchRelease func(ctx context.Context, repo, branch string, confirm func([]ops.LeaseTargetInfo) bool) (ops.LeaseChange, error)
+// leaseBranchRelease releases the captured leases through the shared guard,
+// using the head HQ still names as accepted for their branch.
+type leaseBranchRelease func(ctx context.Context, repo, branch string, accepted func([]ops.LeaseTargetInfo) string) (ops.LeaseChange, error)
 
 // LeaseDepsFor is what zerops_lease runs its operations on in the container
 // rt describes, and so what every release beside the tool runs on — the HQ
@@ -103,8 +92,8 @@ func leaseBranchReleaseFor(client platform.Client, projectID, stateDir string, m
 		return nil
 	}
 	deps := LeaseDepsFor(client, projectID, stateDir, ops.NewSwarmFactory(&http.Client{Timeout: ops.LeaseCallTimeout}), mounter, ssh, rt)
-	return func(ctx context.Context, repo, branch string, confirm func([]ops.LeaseTargetInfo) bool) (ops.LeaseChange, error) {
-		change, err := ops.LeaseReleaseGroupConfirmed(ctx, deps, repo, branch, confirm)
+	return func(ctx context.Context, repo, branch string, accepted func([]ops.LeaseTargetInfo) string) (ops.LeaseChange, error) {
+		change, err := ops.LeaseReleaseGroupAccepted(ctx, deps, repo, branch, accepted)
 		return change, leaseBranchReleaseError(err)
 	}
 }
@@ -115,7 +104,7 @@ type hqPassOption func(*hqPassConfig)
 // hqPassConfig is what a pass's options set.
 type hqPassConfig struct {
 	schemas *schema.Cache
-	// release releases a finished change's leases (DP-34); nil releases
+	// release releases an accepted change's leases (DP-34); nil releases
 	// none.
 	release leaseBranchRelease
 	// recipeFollows: the recipe reconcile runs right after the pass
@@ -130,7 +119,7 @@ func withRecipeFollowing() hqPassOption {
 }
 
 // withLeaseCompletion lets a Mate's pass release the leases of every branch
-// whose change in HQ is merged or closed through release (DP-34).
+// whose current head HQ accepted through release (DP-34).
 func withLeaseCompletion(release leaseBranchRelease) hqPassOption {
 	return func(c *hqPassConfig) { c.release = release }
 }
@@ -152,56 +141,46 @@ type leaseGroupOnHQ struct {
 	leases                []ops.LeaseTargetInfo
 }
 
-// releaseCompletedLeases releases, through release, every group of leases
-// zcp holds of a repository of the application HQ holds the Mate in (appID,
-// nil for none) whose branch's change in changes — the Mate's changes there —
-// reads merged or closed (settledChangeOn), and still does in the latest
-// state heard by the link — and says
-// what became of each in one line, "repository <name>: …", by repository and
-// branch. A group leased again after its change settled is a new start on the
-// branch and stays. Leases of another application's repository, or of a
-// repository outside HQ (address), are never touched. release refusing for
-// unsaved work keeps every lease of the group, and the line names the leases
-// and what each holds; the next pass tries again. A lease joining after the
-// release captured the group is kept. Nothing when release or readState is
-// nil.
+// releaseCompletedLeases selects branches with accepted heads then confirms
+// each against the current link, after the branch's leases are captured.
 func releaseCompletedLeases(ctx context.Context, stateDir, address string, appID *string, changes []hq.MateChange, readState func(context.Context) (hq.MateState, error), release leaseBranchRelease) []string {
 	if release == nil || readState == nil || appID == nil {
 		return nil
 	}
 	var lines []string
 	for _, group := range leaseGroupsOnHQ(stateDir, address, *appID) {
-		if _, settled := settledChangeOn(changes, group.repo, group.branch); !settled {
+		if acceptedChangeOn(changes, group.repo, group.branch) == nil {
 			continue
 		}
-		var change hq.MateChange
+		var change *hq.MateChange
 		checked := false
-		confirmed := false
-		released, err := release(ctx, group.repoURL, group.branch, func(leases []ops.LeaseTargetInfo) bool {
+		confirmed := ""
+		released, err := release(ctx, group.repoURL, group.branch, func(leases []ops.LeaseTargetInfo) string {
 			checked = true
 			group.leases = leases
 			state, err := readState(ctx)
-			// An older HQ's limited history may omit an open change.
-			if err != nil || state.AppID == nil || *state.AppID != *appID || !state.OpenPerBranch {
-				return false
+			if err != nil || state.AppID == nil || *state.AppID != *appID {
+				return ""
 			}
 			for _, kept := range changesIn(hqChanges(stateDir), *appID, group.repo) {
 				if kept.Branch == group.branch && state.Rev < kept.StateRev {
-					return false
+					return ""
 				}
 			}
-			var settled bool
-			change, settled = settledChangeOn(state.Changes, group.repo, group.branch)
-			confirmed = settled && !settlementUnprovenFor(leases, change.UpdatedAt)
+			change = acceptedChangeOn(state.Changes, group.repo, group.branch)
+			if change == nil || settlementUnprovenFor(leases, change.UpdatedAt) {
+				return ""
+			}
+			confirmed = *change.AcceptedHead
 			return confirmed
 		})
-		if !confirmed {
+		if confirmed == "" {
 			if !checked && err != nil && !errors.Is(err, ops.ErrNoLeaseOfBranch) {
 				lines = append(lines, fmt.Sprintf("repository %q: could not inspect leases on %q (%s); the next pass tries again", group.repo, group.branch, err))
 			}
 			continue
 		}
-		lines = append(lines, fmt.Sprintf("repository %q: %s", group.repo, completionWords(change, group, released, err)))
+		lines = append(lines, fmt.Sprintf("repository %q: %s", group.repo, completionWords(*change, group, released, err)))
 	}
 	return lines
 }
@@ -232,29 +211,20 @@ func leaseGroupsOnHQ(stateDir, address, appID string) []leaseGroupOnHQ {
 	return groups
 }
 
-// settledChangeOn is the change of branch in repo as changes name it once it
-// has settled: the newest change listed on the branch, merged or closed,
-// while none on it is open — another change still using the branch keeps its
-// leases. false while one is open, and when none is listed on the branch:
-// absence is no word that the work is finished.
-func settledChangeOn(changes []hq.MateChange, repo, branch string) (hq.MateChange, bool) {
+// Use the newest entry for the branch. A visible draft head newer than the
+// accepted head keeps the copy even if that copy has yet to fetch the draft.
+func acceptedChangeOn(changes []hq.MateChange, repo, branch string) *hq.MateChange {
 	var newest *hq.MateChange
 	for i := range changes {
 		c := &changes[i]
-		if c.Repo != repo || c.Branch != branch {
-			continue
-		}
-		if hq.ChangeIsOpen(c.State) {
-			return hq.MateChange{}, false
-		}
-		if newest == nil || c.Number > newest.Number {
+		if c.Repo == repo && c.Branch == branch && (newest == nil || c.Number > newest.Number) {
 			newest = c
 		}
 	}
-	if newest == nil || (newest.State != hq.ChangeMerged && newest.State != hq.ChangeClosed) {
-		return hq.MateChange{}, false
+	if newest == nil || newest.Head == nil || newest.AcceptedHead == nil || *newest.AcceptedHead == "" || *newest.Head != *newest.AcceptedHead {
+		return nil
 	}
-	return *newest, true
+	return newest
 }
 
 // settlementUnprovenFor reports whether the change's time fails to establish
@@ -271,18 +241,9 @@ func settlementUnprovenFor(leases []ops.LeaseTargetInfo, settled string) bool {
 	})
 }
 
-// completionWords is what became of group's release once change settled:
-// released (each lease with what became of its container, a lease the
-// orchestrator would not release named with why), or not released — its
-// leases kept, with the unsaved work each holds, or why.
+// completionWords describes what became of the branch's accepted copy.
 func completionWords(change hq.MateChange, group leaseGroupOnHQ, released ops.LeaseChange, err error) string {
-	ended := "is merged"
-	if with := change.CarriedBy(); with > 0 {
-		ended = fmt.Sprintf("was merged as part of #%d, all of its work on %q through that merge", with, hqBase)
-	} else if change.State == hq.ChangeClosed {
-		ended = "is closed without merging"
-	}
-	head := fmt.Sprintf("change #%d on %q %s", change.Number, group.branch, ended)
+	head := fmt.Sprintf("HQ accepted change #%d on %q", change.Number, group.branch)
 	aliases := make([]string, 0, len(group.leases))
 	for _, l := range group.leases {
 		aliases = append(aliases, l.Alias)
@@ -353,13 +314,13 @@ func releaseOutcomeWords(outcome string) string {
 	return ""
 }
 
-// followLeaseCompletion is the Mate's service's look for finished changes
+// followLeaseCompletion is the Mate service's look for accepted changes
 // (DP-34), run when the Mate's server put a new `state` frame's changes in
 // place (keepMateDevGit): only while zcp holds a lease of a repository on
 // this Mate's HQ, it reads the changes the link's last `state` frame brought
 // (the Mate's state file) and releases what releaseCompletedLeases confirms
 // against the latest file and local write revisions. No file, or one that cannot be
-// read, is no finished change.
+// read, holds no accepted head.
 func followLeaseCompletion(ctx context.Context, d devGitDeps) []string {
 	if d.release == nil {
 		return nil

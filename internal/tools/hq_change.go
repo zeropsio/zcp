@@ -214,7 +214,7 @@ func outcomeOf(state hq.MateState, c workflow.HQChange) (changeOutcome, *hq.Mate
 		}
 		if s.Number == c.Number {
 			switch s.State {
-			case hq.ChangeOpen, hq.ChangeAdding, hq.ChangeMerging:
+			case hq.ChangeOpen:
 				return changeStillOpen, s
 			case hq.ChangeMerged:
 				return changeMerged, s
@@ -246,8 +246,8 @@ func outcomeOf(state hq.MateState, c workflow.HQChange) (changeOutcome, *hq.Mate
 // last read is known before the caller acts on the change.
 //
 // A merged change's note names the leases zcp still holds on its branch —
-// which a Mate's HQ pass releases by itself once nothing unsaved is left in
-// them (releaseCompletedLeases, DP-34), so the note names no release for the
+// which a Mate's HQ pass can release at their accepted head
+// (releaseCompletedLeases, DP-34), so the note names no release for the
 // agent to run (address is this Mate's HQ, which names the leases'
 // repository), then what
 // a merge does where the application has a production or a Stage

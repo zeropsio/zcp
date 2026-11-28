@@ -396,15 +396,27 @@ func (mateCopySwarm) Release(_ context.Context, id, _ string, _ bool) (platform.
 
 // non-parallel: the lease change publishes through the process environment.
 // witness: internal/ops/lease.go | publishMateLeases(stateDir, "release") →
+// witness: internal/ops/lease_checkout.go | strings.TrimSpace(string(out)) != acceptedHead → strings.TrimSpace(string(out)) == acceptedHead
+// witness: internal/tools/hq_lease_completion.go | *newest.Head != *newest.AcceptedHead → *newest.Head == *newest.AcceptedHead
 func TestMateCopies_MCMerge_ReleaseReplacesTheLeaseSet(t *testing.T) {
-	for _, tc := range []struct{ name, branch string }{{"merged feature", "feature/card"}, {"merged fix", "fix/login"}} {
+	for _, tc := range []struct {
+		name, checkout, visible, files, unpushed string
+		accepted, releases                       bool
+	}{
+		{name: "clean accepted checkout", checkout: completionHead, visible: completionHead, accepted: true, releases: true},
+		{name: "described only", checkout: completionHead, visible: completionHead},
+		{name: "newer working head at HQ", checkout: completionHead, visible: "newer", accepted: true},
+		{name: "newer checkout even if pushed", checkout: "newer", visible: completionHead, accepted: true},
+		{name: "changed and untracked files", checkout: completionHead, visible: completionHead, files: "?? scratch.txt", accepted: true},
+		{name: "another local branch has unpushed work", checkout: completionHead, visible: completionHead, unpushed: "1", accepted: true},
+	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
 			path := filepath.Join(dir, "status.json")
 			t.Setenv("ZCP_MATE_ENABLED", "1")
 			t.Setenv(mate.EnvStatusFile, path)
 			synctest.Test(t, func(t *testing.T) {
-				writeHQLeaseRecord(t, dir, "webpool", 1, completionRepo, tc.branch)
+				writeHQLeaseRecord(t, dir, "webpool", 1, completionRepo, "feature")
 				writeHQLeaseRecord(t, dir, "webpool", 2, completionRepo, "other")
 				if err := ops.PublishMateLeases(dir, path); err != nil {
 					t.Fatal(err)
@@ -413,22 +425,35 @@ func TestMateCopies_MCMerge_ReleaseReplacesTheLeaseSet(t *testing.T) {
 					WithProject(&platform.Project{ID: "p1"}).
 					WithServices([]platform.ServiceStack{{ID: "svc-webpool", Name: "webpool", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1"}}}).
 					WithServiceEnv("svc-webpool", []platform.ServiceEnvVar{{Key: "API_TOKEN", Content: "test-bearer"}})
-				deps := ops.LeaseDeps{Client: client, ProjectID: "p1", StateDir: dir, SSH: &guardSSH{},
+				ssh := &acceptedLeaseSSH{guardSSH: guardSSH{files: map[string]string{"webpool-1": tc.files}}, head: tc.checkout, unpushed: tc.unpushed}
+				deps := ops.LeaseDeps{Client: client, ProjectID: "p1", StateDir: dir, SSH: ssh, HQGit: ssh,
 					Swarm: func(string, string) ops.SwarmAPI { return mateCopySwarm{} }, Env: func(string) (string, bool) { return "", false }}
-				app := "app-1"
-				state := hq.MateState{AppID: &app, OpenPerBranch: true, Changes: []hq.MateChange{{Repo: "appdev", Number: 4, State: hq.ChangeMerged, Branch: tc.branch, UpdatedAt: "2026-11-27T07:00:00Z"}}}
-				lines := releaseCompletedLeases(t.Context(), dir, completionHQ, &app, state.Changes, completionState(state), func(ctx context.Context, repo, branch string, confirm func([]ops.LeaseTargetInfo) bool) (ops.LeaseChange, error) {
-					return ops.LeaseReleaseGroupConfirmed(ctx, deps, repo, branch, confirm)
-				})
-				if len(lines) != 1 {
-					t.Fatalf("completion = %v, want one released change", lines)
+				app, head := "app-1", completionHead
+				change := hq.MateChange{Repo: "appdev", Number: 4, State: hq.ChangeOpen, Head: &tc.visible, Branch: "feature", UpdatedAt: "2026-11-27T07:00:00Z"}
+				if tc.accepted {
+					change.AcceptedHead = &head
 				}
+				state := hq.MateState{AppID: &app, OpenPerBranch: true, Changes: []hq.MateChange{change}}
+				releaseCompletedLeases(t.Context(), dir, completionHQ, &app, state.Changes, completionState(state), func(ctx context.Context, repo, branch string, accepted func([]ops.LeaseTargetInfo) string) (ops.LeaseChange, error) {
+					return ops.LeaseReleaseGroupAccepted(ctx, deps, repo, branch, accepted)
+				})
 				status, err := mate.ReadStatus(path)
 				if err != nil {
 					t.Fatal(err)
 				}
-				if status.Copies == nil || len(status.Copies.Leases) != 1 || status.Copies.Leases[0].Alias != "webpool-2" || status.Copies.Leases[0].Branch != "other" {
-					t.Errorf("leases after merge = %+v, want only webpool-2 on other", status.Copies)
+				if status.Copies == nil {
+					t.Fatal("no copy status")
+				}
+				aliases := make([]string, 0, len(status.Copies.Leases))
+				for _, lease := range status.Copies.Leases {
+					aliases = append(aliases, lease.Alias)
+				}
+				want := []string{"webpool-1", "webpool-2"}
+				if tc.releases {
+					want = want[1:]
+				}
+				if !slices.Equal(aliases, want) {
+					t.Errorf("leases = %v, want %v", aliases, want)
 				}
 			})
 		})

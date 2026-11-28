@@ -156,16 +156,13 @@ func (c Client) AttachmentURL(path string) string { return c.Address() + path }
 // without merging — by a person or its Mate, its work not on `main`, or by HQ
 // once another change's landing carried all of it there (LandedWith).
 const (
-	ChangeOpen    = "open"
-	ChangeAdding  = "adding"
-	ChangeMerging = "merging"
-	ChangeMerged  = "merged"
-	ChangeClosed  = "closed"
+	ChangeOpen   = "open"
+	ChangeMerged = "merged"
+	ChangeClosed = "closed"
 )
 
-// ChangeIsOpen includes the adding phases, during which its Mate can still work.
 func ChangeIsOpen(state string) bool {
-	return state == ChangeOpen || state == ChangeAdding || state == ChangeMerging
+	return state == ChangeOpen
 }
 
 // Change is a change as HQ records it (hqChanges.ts HqChange). Head is the
@@ -253,47 +250,6 @@ func (c Client) OpenChangeOnBranch(ctx context.Context, repo, branch string) (*C
 	return change, nil
 }
 
-// ReviewStage identifies one stage in the owning Mate's complete set.
-type ReviewStage struct {
-	Part  string `json:"part"`
-	Setup string `json:"setup"`
-	Stage string `json:"stage"`
-}
-
-// ReviewTake asks HQ to admit this content and complete stage set.
-type ReviewTake struct {
-	Head   string        `json:"head"`
-	Main   *string       `json:"main"`
-	Stages []ReviewStage `json:"stages"`
-}
-
-// ReviewDecision is HQ's answer to a take or its result.
-type ReviewDecision struct {
-	Take     string `json:"take"`
-	Decision string `json:"decision"`
-}
-
-const (
-	ReviewDecisionBuild       = "build"
-	ReviewDecisionMerging     = "merging"
-	ReviewDecisionUnavailable = "unavailable"
-)
-
-func (c Client) TakeReviewBuild(ctx context.Context, repo string, number int, take ReviewTake) (ReviewDecision, error) {
-	var answer ReviewDecision
-	err := c.call.json(ctx, http.MethodPost, changePath(repo, number)+"/review-build/take", c.authorization(), take, &answer)
-	return answer, err
-}
-
-func (c Client) FinishReviewBuild(ctx context.Context, repo string, number int, take string, parts []ReviewBuildPart) (ReviewDecision, error) {
-	var answer ReviewDecision
-	body := struct {
-		Parts []ReviewBuildPart `json:"parts"`
-	}{Parts: parts}
-	err := c.call.json(ctx, http.MethodPost, changePath(repo, number)+"/review-build/"+url.PathEscape(take), c.authorization(), body, &answer)
-	return answer, err
-}
-
 // PreviewBuild is HQ's build record. A building entry on the Mate link also
 // names its existing TakeID.
 type PreviewBuild struct {
@@ -328,7 +284,9 @@ const (
 	PreviewBuildBuilding    PreviewBuildState = "building"
 	PreviewBuildPassed      PreviewBuildState = "passed"
 	PreviewBuildFailed      PreviewBuildState = "failed"
+	PreviewBuildStopped     PreviewBuildState = "stopped"
 	PreviewBuildUnavailable PreviewBuildState = "unavailable"
+	PreviewBuildVoid        PreviewBuildState = "void"
 )
 
 // PreviewStage identifies a service in the complete set supplied at Take.
@@ -425,13 +383,13 @@ func (c Client) TakePreviewBuild(ctx context.Context, id string, take PreviewBui
 
 func (c Client) ReportPreviewBuild(ctx context.Context, id string, report PreviewBuildProgress) (PreviewBuildProgressReceipt, error) {
 	var answer PreviewBuildProgressReceipt
-	err := c.Once().call.json(ctx, http.MethodPost, previewBuildPath(id, "progress"), c.authorization(), report, &answer)
+	err := c.call.json(ctx, http.MethodPost, previewBuildPath(id, "progress"), c.authorization(), report, &answer)
 	return answer, err
 }
 
 func (c Client) FinishPreviewBuild(ctx context.Context, id string, result PreviewBuildFinish) (PreviewBuildReceipt, error) {
 	var answer PreviewBuildReceipt
-	err := c.Once().call.json(ctx, http.MethodPost, previewBuildPath(id, "finish"), c.authorization(), result, &answer)
+	err := c.call.json(ctx, http.MethodPost, previewBuildPath(id, "finish"), c.authorization(), result, &answer)
 	return answer, err
 }
 

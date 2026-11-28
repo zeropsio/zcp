@@ -8,22 +8,54 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
+	"github.com/zeropsio/zcp/internal/ops/inventory"
+	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
+	"github.com/zeropsio/zcp/internal/workflow"
 )
 
-type reviewBinding struct {
-	ref   topology.StageRef
-	id    string
-	stage hq.ReviewStage
+type previewBinding struct {
+	stage         hq.PreviewStage
+	id, publicURL string
+	public        bool
 }
 
-const reviewChangeNotOpen = "change_not_open"
+func preparePreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work previewWork) ([]previewBinding, error) {
+	metas, err := workflow.ListServiceMetas(d.stateDir)
+	if err != nil {
+		return nil, fmt.Errorf("read the stage records: %w", err)
+	}
+	stages := reviewStages(metas, work.app, work.build.Repo)
+	parts := work.build.Parts
+	if work.build.State == hq.PreviewBuildBuilding && len(parts) > 0 {
+		stages = make([]topology.StageRef, 0, len(parts))
+		for _, part := range parts {
+			stages = append(stages, topology.StageRef{Hostname: part.Part, SetupName: part.Setup})
+		}
+	}
+	if err := reviewResolveSetups(ctx, hqc, work, metas, stages); err != nil {
+		return nil, fmt.Errorf("read stage setups: %w", err)
+	}
+	bindings, err := previewBindings(ctx, d, stages)
+	if err != nil {
+		return nil, fmt.Errorf("read the stage bindings: %w", err)
+	}
+	if work.build.State == hq.PreviewBuildBuilding && len(parts) > 0 {
+		// Echo the taken identities even if the stage routes have moved.
+		for i, part := range parts {
+			bindings[i].stage = part.PreviewStage
+		}
+	}
+	slices.SortFunc(bindings, func(a, b previewBinding) int { return strings.Compare(a.id, b.id) })
+	return bindings, nil
+}
 
-func reviewBindStages(ctx context.Context, d devGitDeps, stages []topology.StageRef) ([]reviewBinding, error) {
-	bindings := make([]reviewBinding, 0, len(stages))
+func previewBindings(ctx context.Context, d devGitDeps, stages []topology.StageRef) ([]previewBinding, error) {
+	bindings := make([]previewBinding, 0, len(stages))
 	if len(stages) == 0 {
 		return bindings, nil
 	}
@@ -31,37 +63,104 @@ func reviewBindStages(ctx context.Context, d devGitDeps, stages []topology.Stage
 	if err != nil {
 		return nil, fmt.Errorf("read services: %w", err)
 	}
+	targets := make([]*platform.ServiceStack, 0, len(stages))
 	for _, stage := range stages {
 		svc, err := ops.FindService(services, stage.Hostname)
 		if err != nil {
-			return nil, fmt.Errorf("find %s: %w", stage.Hostname, err)
+			return nil, fmt.Errorf("find stage %s: %w", stage.Hostname, err)
 		}
-		svc, err = d.client.GetService(ctx, svc.ID)
-		if err != nil {
-			return nil, fmt.Errorf("read %s: %w", stage.Hostname, err)
-		}
-		if svc == nil {
-			return nil, fmt.Errorf("stage %s was not returned", stage.Hostname)
-		}
-		access, err := ops.ObservePublicAccess(ctx, d.client, d.rt.ProjectID, svc)
-		if err != nil {
-			return nil, fmt.Errorf("read access for %s: %w", stage.Hostname, err)
-		}
-		public := access.URL
-		if public == "" && len(access.Domains) > 0 {
-			public = "https://" + access.Domains[0].Name
+		targets = append(targets, svc)
+	}
+	observed, err := ops.ObservePublicAccessAll(ctx, d.client, d.rt.ProjectID, targets)
+	if err != nil {
+		return nil, fmt.Errorf("read public stage access: %w", err)
+	}
+	for i, stage := range stages {
+		svc := targets[i]
+		access := observed[svc.Name]
+		publicURL := access.URL
+		if publicURL == "" && len(access.Domains) > 0 {
+			scheme := "http://"
+			if access.Domains[0].SSLEnabled {
+				scheme = "https://"
+			}
+			publicURL = scheme + access.Domains[0].Name
 		}
 		host := stage.Hostname
-		if parsed, err := url.Parse(public); err == nil && parsed.Hostname() != "" {
+		if parsed, err := url.Parse(publicURL); err == nil && parsed.Hostname() != "" {
 			host = parsed.Hostname()
 		}
-		bindings = append(bindings, reviewBinding{ref: stage, id: svc.ID, stage: hq.ReviewStage{Part: stage.Hostname, Setup: stage.SetupName, Stage: host}})
+		bindings = append(bindings, previewBinding{
+			stage: hq.PreviewStage{Part: stage.Hostname, Setup: stage.SetupName, Stage: host},
+			id:    svc.ID, publicURL: publicURL, public: svc.SubdomainAccess || len(access.Domains) > 0,
+		})
 	}
-	slices.SortFunc(bindings, func(a, b reviewBinding) int { return strings.Compare(a.id, b.id) })
 	return bindings, nil
 }
 
-func reviewLockStages(ctx context.Context, d devGitDeps, stages []reviewBinding, log func(string)) (func(), error) {
+type previewVaultRevision struct {
+	scope, id string
+	at        time.Time
+}
+
+func previewSnapshot(services []hq.PreviewBuildService, vault []previewVaultRevision) *hq.PreviewBuildSnapshot {
+	slices.SortFunc(services, func(a, b hq.PreviewBuildService) int { return strings.Compare(a.Name, b.Name) })
+	slices.SortFunc(vault, func(a, b previewVaultRevision) int {
+		if a.scope != b.scope {
+			return strings.Compare(a.scope, b.scope)
+		}
+		return strings.Compare(a.id, b.id)
+	})
+	digest := sha256.New()
+	for _, row := range vault {
+		_, _ = fmt.Fprintf(digest, "%q %q %s\n", row.scope, row.id, row.at.UTC().Format(time.RFC3339Nano))
+	}
+	return &hq.PreviewBuildSnapshot{Services: services, VaultDigest: fmt.Sprintf("%x", digest.Sum(nil))}
+}
+
+func readPreviewSnapshot(ctx context.Context, d devGitDeps) (*hq.PreviewBuildSnapshot, error) {
+	services, err := ops.ListProjectServicesDirect(ctx, d.client, d.rt.ProjectID)
+	if err != nil {
+		return nil, fmt.Errorf("read snapshot services: %w", err)
+	}
+	project, err := inventory.FetchProjectEnvs(ctx, d.client, d.rt.ProjectID)
+	if err != nil {
+		return nil, fmt.Errorf("read Shared vault revisions: %w", err)
+	}
+	var revisions []previewVaultRevision
+	for _, row := range project {
+		if !row.IsSystem() {
+			revisions = append(revisions, previewVaultRevision{scope: d.rt.ProjectID, id: row.ID, at: row.LastUpdate})
+		}
+	}
+	serviceFacts := make([]hq.PreviewBuildService, 0, len(services))
+	for _, svc := range services {
+		if svc.IsSystem() {
+			continue
+		}
+		typ, version, _ := strings.Cut(svc.ServiceStackTypeInfo.ServiceStackTypeVersionName, "@")
+		serviceFacts = append(serviceFacts, hq.PreviewBuildService{Name: svc.Name, Type: typ, Version: version})
+		// The Mate's own vault is private to it and the application cannot
+		// use its values.
+		if svc.ID == d.rt.ServiceID {
+			continue
+		}
+		rows, err := ops.FetchServiceUserEnvs(ctx, d.client, svc.ID)
+		if err != nil {
+			return nil, fmt.Errorf("read service vault revisions: %w", err)
+		}
+		for _, row := range rows {
+			revisions = append(revisions, previewVaultRevision{scope: svc.ID, id: row.ID, at: row.LastUpdate})
+		}
+	}
+	return previewSnapshot(serviceFacts, revisions), nil
+}
+
+func previewLockStages(ctx context.Context, d devGitDeps, stages []previewBinding) (func(), error) {
+	// The observer owns the retry time. Give up this acquisition immediately
+	// on contention so the entire set is acquired anew in service ID order.
+	attempt, cancel := context.WithCancel(ctx)
+	defer cancel()
 	var held []func()
 	release := func() {
 		for i := len(held) - 1; i >= 0; i-- {
@@ -69,11 +168,11 @@ func reviewLockStages(ctx context.Context, d devGitDeps, stages []reviewBinding,
 		}
 	}
 	for _, stage := range stages {
-		unlock, err := ops.LockStageUntil(ctx, d.stateDir, stage.id, func() {
-			if log != nil {
-				log("Review build: waiting for stage " + stage.stage.Stage)
-			}
-		})
+		if err := attempt.Err(); err != nil {
+			release()
+			return nil, fmt.Errorf("lock %s: %w", stage.stage.Part, err)
+		}
+		unlock, err := ops.LockStageUntil(attempt, d.stateDir, stage.id, cancel)
 		if err != nil {
 			release()
 			return nil, fmt.Errorf("lock %s: %w", stage.stage.Part, err)
@@ -83,104 +182,111 @@ func reviewLockStages(ctx context.Context, d devGitDeps, stages []reviewBinding,
 	return release, nil
 }
 
-func reviewSameStages(a, b []topology.StageRef) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for _, left := range a {
-		if !slices.ContainsFunc(b, func(right topology.StageRef) bool {
-			return left.Hostname == right.Hostname && left.SetupName == right.SetupName
-		}) {
-			return false
+func previewMain(state *hq.MateState, repo string) string {
+	for _, r := range state.Repos {
+		if r.Name == repo && r.MainHead != nil {
+			return *r.MainHead
 		}
 	}
-	return true
+	return ""
 }
 
-func reviewCurrent(state *hq.MateState, repo string, number int) (*hq.MateChange, *hq.MateRepo) {
-	var change *hq.MateChange
-	var repository *hq.MateRepo
-	for i := range state.Changes {
-		if state.Changes[i].Repo == repo && state.Changes[i].Number == number {
-			change = &state.Changes[i]
-			break
+// Include build ID so a new Rebuild can build the same source again. The
+// marker and 32 hex digits fit the platform's commit-deploy name length and
+// cannot be mistaken for a Git commit in the stage envelope.
+func previewCandidateName(buildID, main, head string) string {
+	sum := sha256.Sum256([]byte(buildID + "\x00" + main + "\x00" + head))
+	return fmt.Sprintf("preview %x", sum[:16])
+}
+
+// previewTakeReceipt sends one Take. The only evidence that can replace an
+// unanswered reply is the matching, taken build in the link state.
+func previewTakeReceipt(ctx context.Context, hqc hq.Client, build hq.PreviewBuild, take hq.PreviewBuildTake, read func() (hq.MateStateDocument, error), changed <-chan struct{}) (hq.PreviewBuildReceipt, error) {
+	receipt, err := hqc.TakePreviewBuild(ctx, build.ID, take)
+	if err == nil && receipt.BuildID == build.ID && receipt.TakeID != "" {
+		if len(take.Stages) == 0 && receipt.State == hq.PreviewBuildPassed || len(take.Stages) > 0 && receipt.State == hq.PreviewBuildBuilding {
+			return receipt, nil
 		}
 	}
-	for i := range state.Repos {
-		if state.Repos[i].Name == repo {
-			repository = &state.Repos[i]
-			break
-		}
+	var refused *hq.RefusedError
+	if errors.As(err, &refused) {
+		return hq.PreviewBuildReceipt{}, fmt.Errorf("take Preview build: %w", err)
 	}
-	return change, repository
-}
-
-// reviewCandidateName is the key a Review build names its candidate's version
-// by (ops.AppVersionName): "review" and a hash of main and the change head.
-// The marker keeps it from ever being a commit id, so a stage running the
-// candidate shows no commit (topology.AppVersionCommit); the hash's 32 digits
-// keep the version's name no longer than a SHA-1 commit deploy's, which Zerops
-// takes for every stage and pool build.
-func reviewCandidateName(main *string, head string) string {
-	base := ""
-	if main != nil {
-		base = *main
-	}
-	sum := sha256.Sum256([]byte(base + "\x00" + head))
-	return fmt.Sprintf("review %x", sum[:16])
-}
-
-// An unanswered result may have claimed the merge. Repeat only when the HQ
-// link publishes a recovery event, retaining all stage locks meanwhile.
-func reviewFinishResult(ctx context.Context, hqc hq.Client, repo string, number int, take string, parts []hq.ReviewBuildPart, changed <-chan struct{}) (hq.ReviewDecision, error) {
-	uncertain := false
 	for {
-		result, err := hqc.Once().FinishReviewBuild(ctx, repo, number, take, parts)
+		doc, readErr := read()
+		if readErr == nil && doc.Link == hq.MateLinkLinked && doc.Mate != nil {
+			current := previewBuildOn(doc.Mate, build.ID)
+			if current != nil && current.Head == take.Head && current.Main == take.Main && current.State == hq.PreviewBuildBuilding && current.TakeID != "" && len(take.Stages) > 0 {
+				return hq.PreviewBuildReceipt{BuildID: build.ID, TakeID: current.TakeID, State: current.State}, nil
+			}
+		}
+		if err := previewChanged(ctx, changed); err != nil {
+			return hq.PreviewBuildReceipt{}, fmt.Errorf("reconcile unanswered Preview take: %w", err)
+		}
+	}
+}
+
+func previewBuildOn(state *hq.MateState, id string) *hq.PreviewBuild {
+	for i := range state.PreviewBuilds {
+		if state.PreviewBuilds[i].ID == id {
+			return &state.PreviewBuilds[i]
+		}
+	}
+	return nil
+}
+
+func previewChanged(ctx context.Context, changed <-chan struct{}) error {
+	select {
+	case <-ctx.Done():
+		return fmt.Errorf("watch the Preview build: %w", ctx.Err())
+	case _, open := <-changed:
+		if !open {
+			return fmt.Errorf("the Preview state watch ended")
+		}
+		return nil
+	}
+}
+
+// Progress and Finish are safe to replay with the exact same request. A link
+// replacement is the recovery event after an uncertain answer.
+func previewWrite(ctx context.Context, changed <-chan struct{}, send func() error) error {
+	for {
+		if err := ctx.Err(); err != nil {
+			return fmt.Errorf("write Preview build: %w", err)
+		}
+		err := send()
 		if err == nil {
-			return result, nil
+			return nil
 		}
 		var refused *hq.RefusedError
-		if errors.As(err, &refused) && (!uncertain || refused.Code == reviewChangeNotOpen) {
-			return result, fmt.Errorf("finish take: %w", err)
+		if errors.As(err, &refused) {
+			return fmt.Errorf("write Preview build: %w", err)
 		}
-		// A lost or malformed answer may have committed the merge. A later
-		// refusal does not establish what happened to that first request.
-		uncertain = true
-		select {
-		case <-ctx.Done():
-			return result, fmt.Errorf("finish take: %w", ctx.Err())
-		case _, ok := <-changed:
-			if !ok {
-				return result, fmt.Errorf("finish take: state watch ended: %w", err)
-			}
+		if waitErr := previewChanged(ctx, changed); waitErr != nil {
+			return fmt.Errorf("await Preview build receipt: %w", waitErr)
 		}
 	}
 }
 
-// An HQ answer can precede the link frame that carries it. A newer frame
-// must name this take's result, or a settled change, before locks are freed.
-func reviewAwaitDecision(ctx context.Context, changed <-chan struct{}, read func() (hq.MateStateDocument, error), repo string, number int, take string, revision int64, alreadyMerging bool) error {
-	for {
-		doc, err := read()
-		if err == nil && doc.Link == hq.MateLinkLinked && doc.Mate != nil && (alreadyMerging || doc.Mate.Rev > revision) {
-			change, _ := reviewCurrent(doc.Mate, repo, number)
-			if change == nil {
-				return nil
-			}
-			if change.State == hq.ChangeMerging {
-				alreadyMerging = true
-			}
-			if change.State != hq.ChangeMerging && (alreadyMerging || change.State == hq.ChangeMerged || change.State == hq.ChangeClosed || change.State == hq.ChangeOpen || change.ReviewBuild != nil && change.ReviewBuild.Take == take && change.ReviewBuild.State == hq.ReviewBuildPassing) {
-				return nil
-			}
-		}
-		select {
-		case <-ctx.Done():
-			return fmt.Errorf("wait for HQ merge decision: %w", ctx.Err())
-		case _, ok := <-changed:
-			if !ok {
-				return fmt.Errorf("wait for HQ merge decision: state watch ended")
-			}
-		}
+func reviewResolveSetups(ctx context.Context, hqc hq.Client, work previewWork, metas []*workflow.ServiceMeta, stages []topology.StageRef) error {
+	repo := work.build.Repo
+	checkEmpty := work.hasStage && len(stages) == 0 && repo != hq.RecipeRepo
+	if !checkEmpty && !slices.ContainsFunc(stages, func(s topology.StageRef) bool { return s.SetupName == "" }) {
+		return nil
 	}
+	read, err := hqc.Once().RecipeTier(ctx, hq.RecipeTierMate)
+	if err != nil {
+		return fmt.Errorf("read tier: %w", err)
+	}
+	if read.State != hq.RecipePresent {
+		return fmt.Errorf("the Mate tier is not present")
+	}
+	tier, err := workflow.ParseMateTier(read.ImportYAML, hqc.Address(), work.app, metas...)
+	if err != nil {
+		return fmt.Errorf("read tier: %w", err)
+	}
+	if checkEmpty && slices.ContainsFunc(tier.Pairs, func(p workflow.MateTierPair) bool { return p.RepoName == repo && len(p.Stages) > 0 }) {
+		return fmt.Errorf("the stage records for %s have not been written", repo)
+	}
+	return reviewStageSetups(stages, tier, repo)
 }

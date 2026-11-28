@@ -40,6 +40,8 @@ type CommitSource struct {
 	// none), read from the commit as HQ reads it, whatever .deployignore
 	// leaves out of the archive.
 	ZeropsYaml string
+	// Tree is the Git tree before .deployignore and setup adjustments.
+	Tree string
 }
 
 // NewHQDeploySource is the deploy source read from HQ with the project's
@@ -95,7 +97,7 @@ func (s hqDeploySource) Open(ctx context.Context, repository, commit string) (Co
 	return opened, nil
 }
 
-// MergeConflictError names files Git could not merge for an adding change.
+// MergeConflictError names files Git could not merge for a Preview build.
 type MergeConflictError struct{ Paths []string }
 
 func (e *MergeConflictError) Error() string { return "merge conflict: " + strings.Join(e.Paths, ", ") }
@@ -109,10 +111,10 @@ func (e *MissingDeployConfigError) Error() string {
 
 func (e *MissingDeployConfigError) Class() platform.ErrorClass { return platform.ClassRefused }
 
-// NewHQReviewDeploySource reads a change merged onto its current main in a
+// NewHQPreviewDeploySource reads a change merged onto its taken main in a
 // scratch repository. Its identity is supplied by the caller; it is not a
 // commit in HQ. Open repeats the deterministic merge after a restart.
-func NewHQReviewDeploySource(httpClient hq.Doer, id hq.Identity, main, head string) DeploySource {
+func NewHQPreviewDeploySource(httpClient hq.Doer, id hq.Identity, main, head string) DeploySource {
 	project, err := hq.OpenProject(httpClient, id)
 	return reviewDeploySource{hqDeploySource: hqDeploySource{project: project, opened: err, id: id}, main: main, head: head}
 }
@@ -196,7 +198,7 @@ func (g sourceGit) openMerge(ctx context.Context, repoURL, main, head string) (C
 	if err != nil {
 		return CommitSource{}, err
 	}
-	return CommitSource{Archive: archive, ZeropsYaml: yaml}, nil
+	return CommitSource{Archive: archive, ZeropsYaml: yaml, Tree: tree}, nil
 }
 
 // removeLeftScratches removes the scratch directories of deploy sources
