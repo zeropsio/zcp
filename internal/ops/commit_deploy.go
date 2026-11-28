@@ -17,7 +17,7 @@ type CommitDeployRequest struct {
 	Hostname   string
 	Setup      string
 	Repository string
-	// Commit is the full commit id, or a Review build's candidate key, which
+	// Commit is the full commit id, or a Preview build's candidate key, which
 	// is never a commit id; the app version is named by it.
 	Commit string
 }
@@ -30,6 +30,9 @@ type CommitDeployResult struct {
 	AppVersionID string
 	ProcessID    string
 	Commit       string
+	// BuildRequested is true once the platform was asked to build and deploy,
+	// even when its answer was lost.
+	BuildRequested bool
 }
 
 // CommitDeploy builds a commit HQ holds into a service with no container's
@@ -101,6 +104,7 @@ submit:
 			return CommitDeployResult{}, err
 		}
 		res, final, err := run.submit(ctx, source, req, name)
+		res.BuildRequested = final
 		if err == nil {
 			_ = run.removeCutUploads(ctx, res.AppVersionID) // the next run removes what this one could not
 			return res, nil
@@ -214,6 +218,9 @@ func (r commitRun) submit(ctx context.Context, source DeploySource, req CommitDe
 		return CommitDeployResult{}, false, err
 	}
 	defer opened.Archive.Close()
+	if err := ctx.Err(); err != nil {
+		return CommitDeployResult{}, false, fmt.Errorf("before creating the app version: %w", err)
+	}
 	versionID, err := r.client.CreateAppVersion(ctx, req.ServiceID, name)
 	if err != nil {
 		return CommitDeployResult{}, false, err
@@ -221,6 +228,10 @@ func (r commitRun) submit(ctx context.Context, source DeploySource, req CommitDe
 	if err := r.client.UploadAppVersion(ctx, versionID, opened.Archive); err != nil {
 		removeVersion(ctx, r.client, versionID)
 		return CommitDeployResult{}, false, err
+	}
+	if err := ctx.Err(); err != nil {
+		removeVersion(ctx, r.client, versionID)
+		return CommitDeployResult{}, false, fmt.Errorf("before build and deploy: %w", err)
 	}
 	process, err := r.client.BuildAndDeployAppVersion(ctx, versionID, opened.ZeropsYaml, req.Setup)
 	switch {

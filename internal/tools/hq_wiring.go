@@ -203,7 +203,7 @@ func reconcileMateRepositories(
 // as it was and returns a line saying so. The next pass tries again.
 //
 // With withLeaseCompletion its changes' turn also releases the leases of
-// every branch whose change is merged or closed (releaseCompletedLeases,
+// every branch at its accepted head (releaseCompletedLeases,
 // docs/spec-workflows.md §8 DP-34).
 //
 // Returns one report line per pair that has something to say, by hostname so
@@ -287,7 +287,7 @@ func reconcileHQPairs(
 	// The changes are the repositories', not a pair's: their turn comes once
 	// a pair's turn read the Mate's state, at develop's start, or — with no
 	// pair to take a turn (work only in leases) — at every pass, while a
-	// wired pair, the ledger or an HQ lease names a repository. A finished
+	// wired pair, the ledger or an HQ lease names a repository. An accepted
 	// change's leases are released first (DP-34), so what a merged change's
 	// note names is what is still held. Develop's start also reads with no
 	// repositories, so app findings do not depend on an open change.

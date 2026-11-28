@@ -2,6 +2,7 @@ package tools
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -12,33 +13,132 @@ import (
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
-type reviewAction uint8
+type previewAction uint8
 
 const (
-	reviewNothing reviewAction = iota
-	reviewTake
-	reviewRun
+	previewIgnore previewAction = iota
+	previewTake
+	previewObserve
 )
 
 const (
-	reviewUnavailable   = "unavailable"
-	reviewOutcomeFailed = "failed"
-	reviewPhaseBuild    = "build"
-	reviewPhaseDeploy   = "deploy"
+	reviewUnavailable       = "unavailable"
+	reviewOutcomeFailed     = "failed"
+	previewOK               = "ok"
+	previewNotRun           = "not_run"
+	reviewPhaseBuild        = "build"
+	reviewPhaseDeploy       = "deploy"
+	previewPhaseHealth      = "health"
+	previewStarted          = "started"
+	previewPassed           = "passed"
+	previewStageWait        = "stage"
+	previewStageLocked      = "stage_lock"
+	previewStageUnavailable = "stage_unavailable"
 )
 
-// reviewNext decides from HQ's adding phase and this process's running set.
-func reviewNext(c hq.MateChange, running bool) reviewAction {
-	if running || c.Repo == hq.RecipeRepo || c.Head == nil || *c.Head == "" || c.ChecksGivenUp != nil {
-		return reviewNothing
+// HQ owns the offline wait of a queued build. A take already in the link
+// may be observed and finished, but never authorizes a fresh submission.
+func previewAdmission(link string, build hq.PreviewBuild) previewAction {
+	if link != hq.MateLinkLinked || build.ID == "" || build.Repo == "" || build.Head == "" ||
+		(build.Origin != hq.PreviewBuildAccept && build.Origin != hq.PreviewBuildRebuild) {
+		return previewIgnore
 	}
-	if c.State == hq.ChangeAdding {
-		return reviewTake
+	switch build.State {
+	case hq.PreviewBuildQueued:
+		return previewTake
+	case hq.PreviewBuildBuilding:
+		if build.TakeID != "" && build.Main != "" {
+			return previewObserve
+		}
+	case hq.PreviewBuildPassed, hq.PreviewBuildFailed, hq.PreviewBuildStopped, hq.PreviewBuildUnavailable, hq.PreviewBuildVoid:
+		return previewIgnore
 	}
-	if c.State == hq.ChangeMerging {
-		return reviewRun
+	return previewIgnore
+}
+
+type previewObservation struct {
+	step       hq.PreviewBuildStep
+	waitReason string
+	tries      int
+	now        time.Time
+}
+
+// previewNextReport is the report state machine. A report replaces the visible
+// steps, so a part can complete its current phase or start its next one. Older
+// observations and duplicates cannot change what was already acknowledged.
+// A stage wait consumes one of the take's three retry times.
+func previewNextReport(last hq.PreviewBuildProgress, observed previewObservation) (*hq.PreviewBuildProgress, hq.PreviewBuildState) {
+	next := last
+	next.Sequence++
+	if observed.waitReason != "" {
+		delay := reviewRetryDelay(observed.tries)
+		if delay == 0 {
+			return nil, hq.PreviewBuildUnavailable
+		}
+		next.Wait, next.Reason = previewStageWait, observed.waitReason
+		next.RetryAt = observed.now.Add(delay).UTC().Format(time.RFC3339Nano)
+		return &next, hq.PreviewBuildBuilding
 	}
-	return reviewNothing
+
+	step := observed.step
+	if step.Part == "" || previewPhaseOrder(step.Phase) == 0 {
+		return nil, hq.PreviewBuildBuilding
+	}
+	var previous hq.PreviewBuildStep
+	index := previewLastStep(last.Steps, step.Part)
+	if index >= 0 {
+		previous = last.Steps[index]
+	}
+	if step.State == previewStarted {
+		if index >= 0 && (previous.State != previewPassed || previewPhaseOrder(step.Phase) != previewPhaseOrder(previous.Phase)+1) {
+			return nil, hq.PreviewBuildBuilding
+		}
+		next.Steps = append(slices.Clone(last.Steps), step)
+	} else {
+		if previous.Phase != step.Phase || previous.State != previewStarted || (step.State != previewPassed && step.State != reviewOutcomeFailed) {
+			return nil, hq.PreviewBuildBuilding
+		}
+		next.Steps = slices.Clone(last.Steps)
+		next.Steps[index] = step
+	}
+	next.Wait, next.Reason, next.RetryAt = "", "", ""
+	return &next, hq.PreviewBuildBuilding
+}
+
+func previewLastStep(steps []hq.PreviewBuildStep, part string) int {
+	for i := len(steps) - 1; i >= 0; i-- {
+		if steps[i].Part == part {
+			return i
+		}
+	}
+	return -1
+}
+
+func previewPhaseOrder(phase string) int {
+	switch phase {
+	case reviewPhaseBuild:
+		return 1
+	case reviewPhaseDeploy:
+		return 2
+	case previewPhaseHealth:
+		return 3
+	default:
+		return 0
+	}
+}
+
+func previewOutcome(parts []hq.PreviewBuildPart) hq.PreviewBuildState {
+	outcome := hq.PreviewBuildPassed
+	for _, part := range parts {
+		switch part.Outcome {
+		case reviewOutcomeFailed:
+			return hq.PreviewBuildFailed
+		case previewOK:
+		default:
+			outcome = hq.PreviewBuildUnavailable
+		}
+	}
+	return outcome
 }
 
 // reviewStages reads the same per-pair setup records the stand-up writes.
@@ -95,8 +195,8 @@ const (
 )
 
 type reviewVersion struct {
-	action                      reviewVersionAction
-	id, process, status, reason string
+	action              reviewVersionAction
+	id, process, status string
 }
 
 // reviewVersionOf projects the named, direct stage versions and their builds.
@@ -118,21 +218,14 @@ func reviewVersionOf(head, service, active string, versions []platform.AppVersio
 		if v.Name != ops.AppVersionName(head) || v.Status == platform.AppVersionStatusUploading {
 			continue
 		}
-		reason := v.Status
 		failed := reviewFailedStatus(v.Status)
 		for _, p := range processes {
 			if p.AppVersion != nil && p.AppVersion.ID == v.ID && p.Status == platform.ProcessStatusFailed && reviewTouches(p, service) {
 				failed = true
-				if p.FailReason != nil && *p.FailReason != "" {
-					reason = *p.FailReason
-				}
 			}
 		}
 		if failed {
-			return reviewVersion{action: reviewFailed, id: v.ID, status: v.Status, reason: reason}
-		}
-		if v.Status == platform.BuildStatusBackup || v.Status == platform.BuildStatusDeployed {
-			continue
+			return reviewVersion{action: reviewFailed, id: v.ID, status: v.Status}
 		}
 		return reviewVersion{action: reviewUnknown, id: v.ID, status: v.Status}
 	}
@@ -159,10 +252,8 @@ func reviewFailurePhase(status string) string {
 	return reviewPhaseBuild
 }
 
-func reviewReason(step, reason string) string {
-	lines := strings.Split(strings.TrimSpace(reason), "\n")
-	last := strings.TrimSpace(lines[len(lines)-1])
-	runes := []rune(step + ": " + last)
+func previewReason(reason string) string {
+	runes := []rune(strings.Join(strings.Fields(reason), " "))
 	if len(runes) > 300 {
 		runes = runes[:300]
 	}
@@ -181,18 +272,4 @@ func reviewRetryDelay(tries int) time.Duration {
 	default:
 		return 0
 	}
-}
-
-// reviewUpdated compares the change's own revision time, not the arrival
-// time of a Mate state frame. A stale frame must not restart a spent clock.
-func reviewUpdated(current, previous string) bool {
-	if current == "" || current == previous {
-		return false
-	}
-	if previous == "" {
-		return true
-	}
-	newTime, newErr := time.Parse(time.RFC3339Nano, current)
-	oldTime, oldErr := time.Parse(time.RFC3339Nano, previous)
-	return newErr == nil && oldErr == nil && newTime.After(oldTime)
 }

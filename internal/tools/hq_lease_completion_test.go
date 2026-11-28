@@ -1,8 +1,3 @@
-// Tests for: tools/hq_lease_completion.go — a Mate's HQ pass releases the
-// leases of a branch whose change in HQ reads merged or closed, exactly as
-// `zerops_lease action=release branch=<branch> repo=<repo>` would and never
-// forced; unsaved work keeps them and the pass says so in one line
-// (docs/spec-workflows.md §8 DP-34).
 package tools
 
 import (
@@ -18,7 +13,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -26,7 +20,6 @@ import (
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
-	"github.com/zeropsio/zcp/internal/topology"
 )
 
 // completionHQ is the HQ address the completion tests' lease records name.
@@ -35,6 +28,25 @@ const completionHQ = "https://hq.example"
 // completionRepo is the repository appdev of app-1 on completionHQ, as a
 // lease records it.
 const completionRepo = completionHQ + "/git/org-1/app-1/appdev"
+
+const completionHead = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+type acceptedLeaseSSH struct {
+	guardSSH
+	head     string
+	unpushed string
+}
+
+func (s *acceptedLeaseSSH) ExecSSH(ctx context.Context, host, command string) ([]byte, error) {
+	switch {
+	case strings.Contains(command, "rev-parse --verify HEAD"):
+		return []byte(s.head + "\n"), nil
+	case s.unpushed != "" && strings.Contains(command, "rev-list --count"):
+		return []byte(s.unpushed + "\n"), nil
+	default:
+		return s.guardSSH.ExecSSH(ctx, host, command)
+	}
+}
 
 // releaseCall is one branch release a fake releaser was asked for.
 type releaseCall struct{ repo, branch string }
@@ -51,9 +63,9 @@ type fakeBranchRelease struct {
 	calls []releaseCall
 }
 
-func (f *fakeBranchRelease) release(_ context.Context, repo, branch string, confirm func([]ops.LeaseTargetInfo) bool) (ops.LeaseChange, error) {
+func (f *fakeBranchRelease) release(_ context.Context, repo, branch string, confirm func([]ops.LeaseTargetInfo) string) (ops.LeaseChange, error) {
 	group, err := ops.LeaseBranchGroup(f.stateDir, repo, branch)
-	if err != nil || !confirm(group) {
+	if err != nil || confirm(group) == "" {
 		return ops.LeaseChange{}, err
 	}
 	f.mu.Lock()
@@ -105,9 +117,10 @@ func unsavedRefusalOf() error {
 }
 
 func TestFollowLeaseCompletion_Decisions_KeepLease(t *testing.T) {
+	head := completionHead
 	// non-parallel: subtests reset one HQ server and the same lease records.
 	app := "app-1"
-	merged := hq.MateChange{Repo: "appdev", Number: 4, State: hq.ChangeMerged, Branch: "fix-login", UpdatedAt: "2026-10-26T10:00:00Z"}
+	accepted := hq.MateChange{Repo: "appdev", Number: 4, State: hq.ChangeOpen, Head: &head, AcceptedHead: &head, Branch: "fix-login", UpdatedAt: "2026-10-26T10:00:00Z"}
 	stateDir := t.TempDir()
 	framePath := filepath.Join(stateDir, "state.json")
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -145,7 +158,7 @@ func TestFollowLeaseCompletion_Decisions_KeepLease(t *testing.T) {
 		fake.mu.Unlock()
 		reads = 0
 		writeState(hq.MateState{AppID: &app, OpenPerBranch: true, Changes: []hq.MateChange{frame}})
-		d.release = func(ctx context.Context, repo, branch string, confirm func([]ops.LeaseTargetInfo) bool) (ops.LeaseChange, error) {
+		d.release = func(ctx context.Context, repo, branch string, confirm func([]ops.LeaseTargetInfo) string) (ops.LeaseChange, error) {
 			reads++
 			if status != 0 {
 				_ = os.Remove(framePath)
@@ -172,21 +185,21 @@ func TestFollowLeaseCompletion_Decisions_KeepLease(t *testing.T) {
 	t.Run("a lease is kept when HQ names no settle time for its branch's change", func(t *testing.T) {
 		for _, tc := range []struct{ name, updatedAt string }{{"missing", ""}, {"unparseable", "not-a-time"}} {
 			t.Run(tc.name, func(t *testing.T) {
-				change := merged
+				change := accepted
 				change.UpdatedAt = tc.updatedAt
 				fresh := hq.MateState{AppID: &app, OpenPerBranch: true, Changes: []hq.MateChange{change}}
 				t.Run("file has no time", func(t *testing.T) { checkKept(t, change, fresh, 0, false) })
-				t.Run("file has a time", func(t *testing.T) { checkKept(t, merged, fresh, 0, true) })
+				t.Run("file has a time", func(t *testing.T) { checkKept(t, accepted, fresh, 0, true) })
 			})
 		}
 	})
 	t.Run("a lease is kept when HQ now lists an open change on its branch, whatever the changes file says", func(t *testing.T) {
-		for _, number := range []int{3, 5} {
+		for _, number := range []int{5, 6} {
 			t.Run(fmt.Sprintf("open change #%d", number), func(t *testing.T) {
-				open := merged
-				open.Number, open.State = number, hq.ChangeOpen
-				fresh := hq.MateState{AppID: &app, OpenPerBranch: true, Changes: []hq.MateChange{open, merged}}
-				checkKept(t, merged, fresh, 0, true)
+				open := accepted
+				open.Number, open.AcceptedHead = number, nil
+				fresh := hq.MateState{AppID: &app, OpenPerBranch: true, Changes: []hq.MateChange{open, accepted}}
+				checkKept(t, accepted, fresh, 0, true)
 			})
 		}
 	})
@@ -198,30 +211,30 @@ func TestFollowLeaseCompletion_Decisions_KeepLease(t *testing.T) {
 			status int
 		}{
 			{name: "HQ unavailable", status: http.StatusServiceUnavailable},
-			{name: "Mate moved to another application", fresh: hq.MateState{AppID: &otherApp, Changes: []hq.MateChange{merged}}},
+			{name: "Mate moved to another application", fresh: hq.MateState{AppID: &otherApp, Changes: []hq.MateChange{accepted}}},
 			{name: "HQ no longer lists the change", fresh: hq.MateState{AppID: &app}},
-			{name: "HQ does not list every open change", fresh: hq.MateState{AppID: &app, Changes: []hq.MateChange{merged}}},
+			{name: "HQ lists a newer branch head", fresh: hq.MateState{AppID: &app, Changes: []hq.MateChange{{Repo: accepted.Repo, Branch: accepted.Branch, Number: 5}}}},
 		} {
-			t.Run(tc.name, func(t *testing.T) { checkKept(t, merged, tc.fresh, tc.status, true) })
+			t.Run(tc.name, func(t *testing.T) { checkKept(t, accepted, tc.fresh, tc.status, true) })
 		}
 	})
 	t.Run("each group is checked after the previous release", func(t *testing.T) {
-		other := merged
+		other := accepted
 		other.Number, other.Branch = 7, "other-work"
 		writeHQLeaseRecord(t, stateDir, "hqpool", 4, repo, "fix-login")
 		writeHQLeaseRecord(t, stateDir, "boxpool", 6, repo, "other-work")
 		fake.mu.Lock()
 		fake.calls = nil
 		fake.mu.Unlock()
-		current := hq.MateState{AppID: &app, OpenPerBranch: true, Changes: []hq.MateChange{merged, other}}
+		current := hq.MateState{AppID: &app, OpenPerBranch: true, Changes: []hq.MateChange{accepted, other}}
 		reads = 0
 		writeState(current)
-		d.release = func(ctx context.Context, repo, branch string, confirm func([]ops.LeaseTargetInfo) bool) (ops.LeaseChange, error) {
+		d.release = func(ctx context.Context, repo, branch string, confirm func([]ops.LeaseTargetInfo) string) (ops.LeaseChange, error) {
 			reads++
 			writeState(current)
 			result, err := fake.release(ctx, repo, branch, confirm)
 			open := other
-			open.Number, open.State = 8, hq.ChangeOpen
+			open.Number, open.AcceptedHead = 8, nil
 			current.Changes = append(current.Changes, open)
 			return result, err
 		}
@@ -241,21 +254,18 @@ func TestFollowLeaseCompletion_Decisions_KeepLease(t *testing.T) {
 }
 
 // TestReleaseCompletedLeases_ByTheBranchsChange: a branch's leases are
-// released once its change in HQ reads merged or closed — one release of the
-// branch's group, of its repository — and kept while it is open, while
-// another open change uses the branch, while HQ lists no change on it, and
-// when they were leased again after the change settled. Leases of another
-// application's repository, or of a repository outside HQ, are never
-// touched.
+// released once HQ names the accepted head of the newest change on their
+// branch. Leases of other repositories and new leases of the same branch stay.
 func TestReleaseCompletedLeases_ByTheBranchsChange(t *testing.T) {
+	head := completionHead
 	t.Parallel()
-	merged := hq.MateChange{Repo: "appdev", Number: 4, State: hq.ChangeMerged, Branch: "fix-login", UpdatedAt: "2026-10-26T10:00:00Z"}
-	closed := merged
-	closed.State = hq.ChangeClosed
+	accepted := hq.MateChange{Repo: "appdev", Number: 4, State: hq.ChangeOpen, Head: &head, AcceptedHead: &head, Branch: "fix-login", UpdatedAt: "2026-10-26T10:00:00Z"}
+	closed := accepted
+	closed.State, closed.AcceptedHead = hq.ChangeClosed, nil
 	landed := closed
 	landed.LandedWith = 5
-	open := merged
-	open.State, open.Number = hq.ChangeOpen, 6
+	open := accepted
+	open.AcceptedHead, open.Number = nil, 6
 	tests := []struct {
 		name       string
 		changes    []hq.MateChange
@@ -263,16 +273,14 @@ func TestReleaseCompletedLeases_ByTheBranchsChange(t *testing.T) {
 		want       []releaseCall
 		wantLine   []string
 	}{
-		{name: "merged", changes: []hq.MateChange{merged},
-			want: []releaseCall{{completionRepo, "fix-login"}}, wantLine: []string{`repository "appdev"`, "change #4", `"fix-login"`, "merged", "hqpool-4", "boxpool-6", "released"}},
-		{name: "closed", changes: []hq.MateChange{closed},
-			want: []releaseCall{{completionRepo, "fix-login"}}, wantLine: []string{"change #4", "closed", "hqpool-4", "boxpool-6", "released"}},
-		{name: "landed with another change", changes: []hq.MateChange{landed},
-			want: []releaseCall{{completionRepo, "fix-login"}}, wantLine: []string{"change #4", "was merged as part of #5", `all of its work on "main"`, "hqpool-4", "boxpool-6", "released"}},
+		{name: "accepted", changes: []hq.MateChange{accepted},
+			want: []releaseCall{{completionRepo, "fix-login"}}, wantLine: []string{`repository "appdev"`, "change #4", `"fix-login"`, "accepted", "hqpool-4", "boxpool-6", "released"}},
+		{name: "closed without an accepted head", changes: []hq.MateChange{closed}},
+		{name: "landed without an accepted head", changes: []hq.MateChange{landed}},
 		{name: "open", changes: []hq.MateChange{open}},
-		{name: "another open change uses the branch", changes: []hq.MateChange{open, merged}},
-		{name: "no change on the branch", changes: []hq.MateChange{{Repo: "appdev", Number: 2, State: hq.ChangeMerged, Branch: "unleased-work"}}},
-		{name: "leased again after the change settled", changes: []hq.MateChange{merged}, acquiredAt: "2026-10-26T11:00:00Z"},
+		{name: "another open change uses the branch", changes: []hq.MateChange{open, accepted}},
+		{name: "no change on the branch", changes: []hq.MateChange{{Repo: "appdev", Number: 2, State: hq.ChangeOpen, Head: &head, AcceptedHead: &head, Branch: "unleased-work"}}},
+		{name: "leased again after the change settled", changes: []hq.MateChange{accepted}, acquiredAt: "2026-10-26T11:00:00Z"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -321,6 +329,7 @@ func TestReleaseCompletedLeases_ByTheBranchsChange(t *testing.T) {
 // branch's leases stay, and each pass says so in one line naming the leases
 // and what is unsaved; the next pass tries again, the same way.
 func TestReleaseCompletedLeases_Unsaved_KeptAndSaidOncePerPass(t *testing.T) {
+	head := completionHead
 	t.Parallel()
 	stateDir := t.TempDir()
 	writeHQLeaseRecord(t, stateDir, "hqpool", 4, completionRepo, "fix-login")
@@ -328,7 +337,7 @@ func TestReleaseCompletedLeases_Unsaved_KeptAndSaidOncePerPass(t *testing.T) {
 	fake := &fakeBranchRelease{t: t, stateDir: stateDir, refuse: unsavedRefusalOf()}
 	app := "app-1"
 	state := hq.MateState{AppID: &app, OpenPerBranch: true, Changes: []hq.MateChange{
-		{Repo: "appdev", Number: 4, State: hq.ChangeMerged, Branch: "fix-login", UpdatedAt: "2026-10-26T10:00:00Z"},
+		{Repo: "appdev", Number: 4, State: hq.ChangeOpen, Head: &head, AcceptedHead: &head, Branch: "fix-login", UpdatedAt: "2026-10-26T10:00:00Z"},
 	}}
 
 	for pass := 1; pass <= 2; pass++ {
@@ -336,7 +345,7 @@ func TestReleaseCompletedLeases_Unsaved_KeptAndSaidOncePerPass(t *testing.T) {
 		if len(lines) != 1 {
 			t.Fatalf("pass %d: lines = %q, want one", pass, lines)
 		}
-		for _, want := range []string{`repository "appdev"`, "change #4", "merged", "hqpool-4", "boxpool-6", "not released", "notes.txt", "abc1234 wip", "next pass"} {
+		for _, want := range []string{`repository "appdev"`, "change #4", "accepted", "hqpool-4", "boxpool-6", "not released", "notes.txt", "abc1234 wip", "next pass"} {
 			if !strings.Contains(lines[0], want) {
 				t.Errorf("pass %d: line %q lacks %q", pass, lines[0], want)
 			}
@@ -396,14 +405,15 @@ func setLeaseAcquiredAt(t *testing.T, stateDir, alias, at string) {
 }
 
 // TestReleaseCompletedLeases_TheToolsOwnBranchRelease: the pass's release is
-// the tool's — the leases of a merged change's branch go back to their pools
+// the tool's — the leases of a accepted change's branch go back to their pools
 // through their orchestrators, their records dropped, after the same
 // read-only guard; one holding uncommitted files keeps the branch's every
 // lease.
 func TestReleaseCompletedLeases_TheToolsOwnBranchRelease(t *testing.T) {
+	head := completionHead
 	t.Parallel()
 	app := "app-1"
-	state := hq.MateState{AppID: &app, OpenPerBranch: true, Changes: []hq.MateChange{{Repo: "appdev", Number: 4, State: hq.ChangeMerged, Branch: "feat-x", UpdatedAt: "2099-10-26T10:00:00Z"}}}
+	state := hq.MateState{AppID: &app, OpenPerBranch: true, Changes: []hq.MateChange{{Repo: "appdev", Number: 4, State: hq.ChangeOpen, Head: &head, AcceptedHead: &head, Branch: "feat-x", UpdatedAt: "2099-10-26T10:00:00Z"}}}
 	for _, tc := range []struct {
 		name     string
 		files    map[string]string
@@ -416,15 +426,15 @@ func TestReleaseCompletedLeases_TheToolsOwnBranchRelease(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			ssh := &guardSSH{files: tc.files}
+			ssh := &acceptedLeaseSSH{guardSSH: guardSSH{files: tc.files}, head: head}
 			srv, orchs, deps := completionLeaseServer(t, ssh)
 			res := callTool(t, srv, "zerops_lease", map[string]any{"action": "acquire", "pools": []string{"webpool", "hqpool"}, "repo": completionRepo, "branch": "feat-x"})
 			if res.IsError {
 				t.Fatalf("group acquire failed: %s", getTextContent(t, res))
 			}
 
-			lines := releaseCompletedLeases(t.Context(), deps.StateDir, completionHQ, state.AppID, state.Changes, completionState(state), func(ctx context.Context, repo, branch string, confirm func([]ops.LeaseTargetInfo) bool) (ops.LeaseChange, error) {
-				return ops.LeaseReleaseGroupConfirmed(ctx, deps, repo, branch, confirm)
+			lines := releaseCompletedLeases(t.Context(), deps.StateDir, completionHQ, state.AppID, state.Changes, completionState(state), func(ctx context.Context, repo, branch string, confirm func([]ops.LeaseTargetInfo) string) (ops.LeaseChange, error) {
+				return ops.LeaseReleaseGroupAccepted(ctx, deps, repo, branch, confirm)
 			})
 
 			if len(lines) != 1 {
@@ -450,8 +460,9 @@ func TestReleaseCompletedLeases_TheToolsOwnBranchRelease(t *testing.T) {
 }
 
 func TestReleaseCompletedLeases_LeaseJoiningDuringHQReadIsKept(t *testing.T) {
+	head := completionHead
 	t.Parallel()
-	ssh := &guardSSH{}
+	ssh := &acceptedLeaseSSH{head: head}
 	srv, orchs, deps := completionLeaseServer(t, ssh)
 	acquire := func(pool string) {
 		t.Helper()
@@ -464,7 +475,7 @@ func TestReleaseCompletedLeases_LeaseJoiningDuringHQReadIsKept(t *testing.T) {
 	}
 	acquire("hqpool")
 	app := "app-1"
-	change := hq.MateChange{Repo: "appdev", Number: 4, State: hq.ChangeMerged, Branch: "feat-x", UpdatedAt: "2099-10-26T10:00:00Z"}
+	change := hq.MateChange{Repo: "appdev", Number: 4, State: hq.ChangeOpen, Head: &head, AcceptedHead: &head, Branch: "feat-x", UpdatedAt: "2099-10-26T10:00:00Z"}
 	readStarted, resumeRead, finished := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	var resume sync.Once
 	unblock := func() { resume.Do(func() { close(resumeRead) }) }
@@ -481,8 +492,8 @@ func TestReleaseCompletedLeases_LeaseJoiningDuringHQReadIsKept(t *testing.T) {
 	go func() {
 		defer close(finished)
 		releaseCompletedLeases(t.Context(), deps.StateDir, completionHQ, &app, []hq.MateChange{change}, read,
-			func(ctx context.Context, repo, branch string, confirm func([]ops.LeaseTargetInfo) bool) (ops.LeaseChange, error) {
-				return ops.LeaseReleaseGroupConfirmed(ctx, deps, repo, branch, confirm)
+			func(ctx context.Context, repo, branch string, confirm func([]ops.LeaseTargetInfo) string) (ops.LeaseChange, error) {
+				return ops.LeaseReleaseGroupAccepted(ctx, deps, repo, branch, confirm)
 			})
 	}()
 	<-readStarted
@@ -499,6 +510,7 @@ func TestReleaseCompletedLeases_LeaseJoiningDuringHQReadIsKept(t *testing.T) {
 }
 
 func TestReleaseCompletedLeases_AcquisitionNotProvenBeforeSettlement_IsKept(t *testing.T) {
+	head := completionHead
 	t.Parallel()
 	for _, tc := range []struct {
 		name, acquired, settled string
@@ -515,7 +527,7 @@ func TestReleaseCompletedLeases_AcquisitionNotProvenBeforeSettlement_IsKept(t *t
 			setLeaseAcquiredAt(t, stateDir, "hqpool-4", tc.acquired)
 			app := "app-1"
 			state := hq.MateState{AppID: &app, OpenPerBranch: true, Changes: []hq.MateChange{
-				{Repo: "appdev", Number: 4, State: hq.ChangeMerged, Branch: "feat-x", UpdatedAt: tc.settled},
+				{Repo: "appdev", Number: 4, State: hq.ChangeOpen, Head: &head, AcceptedHead: &head, Branch: "feat-x", UpdatedAt: tc.settled},
 			}}
 			fake := &fakeBranchRelease{t: t, stateDir: stateDir}
 			releaseCompletedLeases(t.Context(), stateDir, completionHQ, &app, state.Changes, completionState(state), fake.release)
@@ -555,20 +567,21 @@ func TestCompletionWords_RewireFailureNamesRecovery(t *testing.T) {
 }
 
 func TestReleaseCompletedLeases_InspectionFailureIsReported(t *testing.T) {
+	head := completionHead
 	t.Parallel()
 	stateDir := t.TempDir()
 	writeHQLeaseRecord(t, stateDir, "hqpool", 4, completionRepo, "feat-x")
 	app := "app-1"
-	change := hq.MateChange{Repo: "appdev", Number: 4, State: hq.ChangeMerged, Branch: "feat-x", UpdatedAt: "2026-10-26T10:00:00Z"}
+	change := hq.MateChange{Repo: "appdev", Number: 4, State: hq.ChangeOpen, Head: &head, AcceptedHead: &head, Branch: "feat-x", UpdatedAt: "2026-10-26T10:00:00Z"}
 	lines := releaseCompletedLeases(t.Context(), stateDir, completionHQ, &app, []hq.MateChange{change},
 		func(context.Context) (hq.MateState, error) {
 			t.Error("HQ read after failed lease inspection")
 			return hq.MateState{}, nil
 		},
-		func(context.Context, string, string, func([]ops.LeaseTargetInfo) bool) (ops.LeaseChange, error) {
+		func(context.Context, string, string, func([]ops.LeaseTargetInfo) string) (ops.LeaseChange, error) {
 			return ops.LeaseChange{}, errors.New("lease records could not be read")
 		})
-	if len(lines) != 1 || !strings.Contains(lines[0], "feat-x") || !strings.Contains(lines[0], "lease records could not be read") || strings.Contains(lines[0], "is merged") {
+	if len(lines) != 1 || !strings.Contains(lines[0], "feat-x") || !strings.Contains(lines[0], "lease records could not be read") || strings.Contains(lines[0], "HQ accepted") {
 		t.Errorf("lines = %q, want the inspection failure without claiming fresh HQ confirmation", lines)
 	}
 }
@@ -608,152 +621,4 @@ func completionLeaseServer(t *testing.T, ssh ops.SSHDeployer) (*mcp.Server, map[
 	deps.Warm.Go = background.Go
 	t.Cleanup(background.Wait)
 	return srv, orchs, deps
-}
-
-// TestHQPass_MergedChangesLeasesReleasedByThePass: inside a Mate the
-// repository pass releases a merged change's leases itself, through the
-// release it is given, and the merged note names no release for the agent to
-// run; a lease of another branch stays. Outside a Mate the pass releases
-// nothing.
-func TestHQPass_MergedChangesLeasesReleasedByThePass(t *testing.T) {
-	requireGitForLab(t)
-	t.Parallel()
-	for _, mate := range []bool{true, false} {
-		t.Run(fmt.Sprintf("mate=%v", mate), func(t *testing.T) {
-			t.Parallel()
-			lab := newHQLab(t)
-			lab.hq.keepOpenPerBranch()
-			lab.wire()
-			lab.pushFromMain("fix-login", map[string]string{"login.js": "the fix\n"})
-			if answer, text, isError := lab.openChangeFrom("fix-login", "Fix the login"); isError || !answer.Created {
-				t.Fatalf("open: %s", text)
-			}
-			lab.leaseOf("hqpool", 4, "fix-login")
-			lab.leaseOf("boxpool", 6, "fix-login")
-			lab.leaseOf("hqpool", 5, "other-work")
-			lab.hq.mergeChange("appdev", 1)
-			fake := &fakeBranchRelease{t: t, stateDir: lab.stateDir}
-			lab.completion = fake.release
-			lab.rt.MateEnabled = mate
-
-			report := lab.passReport()
-
-			if !mate {
-				if got := fake.called(); len(got) != 0 {
-					t.Errorf("outside a Mate the pass released %+v", got)
-				}
-				return
-			}
-			hqc, _ := openHQ(lab.hq.srv.Client(), lab.rt)
-			repo, err := hqc.RepoURL(labApp, "appdev")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got := fake.called(); len(got) != 1 || got[0].branch != "fix-login" || !topology.SameRepoURL(got[0].repo, repo) {
-				t.Fatalf("releases = %+v, want the merged change's branch of %s once", got, repo)
-			}
-			for _, want := range []string{"change #1 is merged", "hqpool-4", "boxpool-6", "released"} {
-				if !strings.Contains(report, want) {
-					t.Errorf("the pass lacks %q:\n%s", want, report)
-				}
-			}
-			if strings.Contains(report, ops.LeaseReleaseBranchCall("fix-login", "", false)) {
-				t.Errorf("the pass tells the agent to release what it released:\n%s", report)
-			}
-			if left := leaseRecordsLeft(t, lab.stateDir); !slices.Equal(left, []string{"hqpool-5"}) {
-				t.Errorf("leases left = %v, want only the other branch's", left)
-			}
-			if again := lab.passReport(); strings.Contains(again, "hqpool-4") || len(fake.called()) != 1 {
-				t.Errorf("the next pass releases again or says it again:\n%s", again)
-			}
-		})
-	}
-}
-
-// stateFrame is the Mate's server taking a `state` frame from HQ over its
-// link: it writes the frame's changes — the MateChanges fields of the
-// Mate's state as HQ has it now — to the file the container's link names, in
-// one rename, as the server does on every frame.
-func (l *hqLab) stateFrame() {
-	l.t.Helper()
-	l.snapshotMate(l.t.Context())
-}
-
-// TestMateService_MergedChangesLeasesReleasedWithNoAgentPass: the Mate's
-// service reads finished changes from the link's last `state` frame, the file
-// the Mate's server writes, while zcp holds leases of its repositories, so a
-// change a person merges while no agent runs a pass gets its leases released
-// all the same — at once when the server renames a frame's file into place,
-// with no tick of the service's loop between, and never by reading the file
-// on a timer. The service confirms the frame's completed change with HQ:
-// a merge no frame has brought yet releases nothing, and no file is no
-// finished change.
-func TestMateService_MergedChangesLeasesReleasedWithNoAgentPass(t *testing.T) {
-	requireGitForLab(t)
-	t.Parallel()
-	lab := newHQLab(t)
-	lab.hq.keepOpenPerBranch()
-	lab.wire()
-	lab.pushFromMain("fix-login", map[string]string{"login.js": "the fix\n"})
-	if answer, text, isError := lab.openChangeFrom("fix-login", "Fix the login"); isError || !answer.Created {
-		t.Fatalf("open: %s", text)
-	}
-	lab.leaseOf("hqpool", 4, "fix-login")
-	lab.stateFrame()
-	fake := &fakeBranchRelease{t: t, stateDir: lab.stateDir}
-	released := make(chan struct{}, 4)
-	// The service's looks write no frame: only the server does.
-	deps := func(context.Context) (devGitDeps, bool) {
-		d := devGitDeps{client: lab.mock, httpClient: lab.hq.srv.Client(), ssh: lab.ssh, rt: lab.rt, stateDir: lab.stateDir}
-		d.release = func(ctx context.Context, repo, branch string, confirm func([]ops.LeaseTargetInfo) bool) (ops.LeaseChange, error) {
-			accepted := false
-			result, err := fake.release(ctx, repo, branch, func(leases []ops.LeaseTargetInfo) bool {
-				accepted = confirm(leases)
-				return accepted
-			})
-			if accepted {
-				released <- struct{}{}
-			}
-			return result, err
-		}
-		return d, true
-	}
-	changed, err := hq.WatchReplacedFile(t.Context(), lab.rt.HQ.StatePath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	start := time.Date(2026, 10, 27, 12, 0, 0, 0, time.UTC)
-	ticks := make(chan time.Time)
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		keepMateDevGit(t.Context(), deps, start, devGitRetryClock{ticks, func(bool) {}}, changed, func(string) {})
-	}()
-
-	// Each send returns once the look before it is over, while the look it
-	// starts may still run: the last send only waits for the ticks' looks
-	// after the merge to be over before the frame comes.
-	ticks <- start.Add(10 * time.Second)
-	lab.hq.mergeChange("appdev", 1)
-	ticks <- start.Add(20 * time.Minute)
-	ticks <- start.Add(40 * time.Minute)
-	ticks <- start.Add(40*time.Minute + 10*time.Second)
-	if got := fake.called(); len(got) != 0 {
-		t.Fatalf("releases = %+v before any frame said the change is merged, want none", got)
-	}
-	lab.stateFrame()
-	select {
-	case <-released:
-	case <-done:
-		t.Fatal("the service ended before the frame's file woke it")
-	}
-	close(ticks)
-	<-done
-
-	if got := fake.called(); len(got) != 1 || got[0].branch != "fix-login" {
-		t.Errorf("releases = %+v, want the merged change's branch once", got)
-	}
-	if left := leaseRecordsLeft(t, lab.stateDir); len(left) != 0 {
-		t.Errorf("leases left = %v, want none", left)
-	}
 }

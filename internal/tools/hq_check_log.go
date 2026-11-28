@@ -135,7 +135,7 @@ func reviewBuildLog(ctx context.Context, client platform.Client, fetcher platfor
 		if checks.Head != nil && checks.ReviewBuild.Head != *checks.Head {
 			fmt.Fprintf(&b, " This Review build is for commit %s; the change is now at %s.", checks.ReviewBuild.Head, *checks.Head)
 		}
-		if part.Phase == "health" {
+		if part.Phase == previewPhaseHealth {
 			if part.Probe != nil {
 				fmt.Fprintf(&b, " Probe %s at %s", part.Probe.URL, part.Probe.At)
 				if part.Probe.Status != nil {
@@ -145,7 +145,7 @@ func reviewBuildLog(ctx context.Context, client platform.Client, fetcher platfor
 			}
 			return b.String()
 		}
-		lines, err := ops.FetchVersionBuildLogs(ctx, client, fetcher, projectID, part.Stage, part.AppVersionID, 100)
+		lines, err := ops.FetchVersionBuildLogs(ctx, client, fetcher, projectID, part.Part, part.AppVersionID, 100)
 		switch {
 		case err != nil:
 			fmt.Fprintf(&b, " The platform log could not be read: %v.", err)

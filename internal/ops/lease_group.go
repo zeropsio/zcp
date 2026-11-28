@@ -1274,10 +1274,24 @@ func LeaseReleaseGroupConfirmed(ctx context.Context, d LeaseDeps, repo, branch s
 	if confirm == nil {
 		return LeaseChange{}, errors.New("confirm branch release: confirmation is required")
 	}
-	return leaseReleaseGroupChange(ctx, d, repo, branch, false, confirm)
+	return leaseReleaseGroupChange(ctx, d, repo, branch, false, func(targets []LeaseTargetInfo) (string, bool) {
+		return "", confirm(targets)
+	})
 }
 
-func leaseReleaseGroupChange(ctx context.Context, d LeaseDeps, repo, branch string, force bool, confirm func([]LeaseTargetInfo) bool) (LeaseChange, error) {
+// LeaseReleaseGroupAccepted releases only the captured copies that still
+// contain the head confirmed by HQ. An empty confirmation keeps the group.
+func LeaseReleaseGroupAccepted(ctx context.Context, d LeaseDeps, repo, branch string, accepted func([]LeaseTargetInfo) string) (LeaseChange, error) {
+	if accepted == nil {
+		return LeaseChange{}, errors.New("release an accepted branch: confirmation is required")
+	}
+	return leaseReleaseGroupChange(ctx, d, repo, branch, false, func(targets []LeaseTargetInfo) (string, bool) {
+		head := accepted(targets)
+		return head, head != ""
+	})
+}
+
+func leaseReleaseGroupChange(ctx context.Context, d LeaseDeps, repo, branch string, force bool, confirm func([]LeaseTargetInfo) (string, bool)) (LeaseChange, error) {
 	if err := validateLeaseBranch(branch); err != nil {
 		return LeaseChange{}, err
 	}
@@ -1285,12 +1299,15 @@ func leaseReleaseGroupChange(ctx context.Context, d LeaseDeps, repo, branch stri
 	if err != nil {
 		return LeaseChange{}, err
 	}
+	var acceptedHead string
 	if confirm != nil {
 		targets := make([]LeaseTargetInfo, 0, len(group))
 		for _, r := range group {
 			targets = append(targets, r.targetInfo())
 		}
-		if !confirm(targets) {
+		var release bool
+		acceptedHead, release = confirm(targets)
+		if !release {
 			return LeaseChange{}, nil
 		}
 	}
@@ -1328,7 +1345,7 @@ func leaseReleaseGroupChange(ctx context.Context, d LeaseDeps, repo, branch stri
 				}
 				return
 			}
-			m.guard, m.work, m.err = inspectUnsavedWork(ctx, d, m.rec)
+			m.guard, m.work, m.err = inspectGroupReleaseWork(ctx, d, m.rec, acceptedHead)
 			m.guard.note = joinNotes(restoreNote, m.wake.note(), m.guard.note)
 			m.guard.woken = m.wake.started
 		})
@@ -1364,7 +1381,7 @@ func leaseReleaseGroupChange(ctx context.Context, d LeaseDeps, repo, branch stri
 				return
 			}
 			var again leaseGuardResult
-			again, m.work, m.err = inspectUnsavedWork(ctx, d, m.rec)
+			again, m.work, m.err = inspectGroupReleaseWork(ctx, d, m.rec, acceptedHead)
 			m.guard.lost, m.guard.note = again.lost, joinNotes(m.guard.note, again.note)
 		})
 		if err := branchReleaseRefusal(d, members, repo, branch); err != nil {

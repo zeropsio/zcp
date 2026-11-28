@@ -1,33 +1,32 @@
-# Review build
+# Preview build
 
-- RB-FLIGHT — A stage build already running for the ready head is joined after a restart.
-- RB-ACTIVE — An active stage version identified as the ready head is probed without another build.
-- RB-FAILED — An identified failed version of the ready head is reported instead of built again.
-- RB-CUT — A cut upload is removed before the selected source is built; an in-flight build of that source prevents another build.
-- RB-STAGES — A Review build covers every recorded stage of the change’s repository and identifies an empty stage set.
-- RB-SETUP — A stage whose setup is not recorded takes the setup from its repository's stand-up tier; a missing row is not guessed.
-- RB-RETRY — An unavailable Review build retries after one, five and fifteen minutes and no fourth time; a failed build does not retry on that clock.
-- RB-WAIT — A Review build waits for a held stage until its own deadline, says it is waiting, and continues when the stage is free.
-- RB-NAME — A stage version missing from the name search is not proof that the head has no build.
-- RB-RESUME — A named in-flight head is waited to its result and returned without starting another build.
-- RB-FAILLOG — A failed public stage reports a build-log diagnostic while retaining its public host in the result, whether the failure was already known or was joined in flight.
-- RB-ERROR — A failed Review build reports the last recognizable error from its log instead of the builder's generic wrapper, keeping the reason within 300 characters.
-- RB-UNAVAILABLE — A stage lock that ends without a verdict stops the take as unavailable; a build wait that ends without a verdict is unavailable with its public stage address, step and last error line when known.
-- RB-HEALTH — A public stage build opens its source once and probes its setup's declared health path, including an inherited path, or the default when none is declared.
-- RB-SOURCE — A public stage's probe reads its setup from the head built by its version, even when Zerops stores no yaml for that version.
-- RB-DEVWATCH — The dev git observer reads a replacement after its state watch ends and is opened again, or uses its retry wake when reopening fails.
-- RB-WATCH — The Review observer reads a replacement after its state watch ends and is opened again, or uses its stand-up wake when reopening fails.
-- RB-DESCRIBEHEAD — A description write addresses the checkout's captured head so HQ refuses words for a moved change.
-- RB-ADDING — Only an adding code change starts a Review build; an already running build is not started again.
-- RB-READD — A stopped and re-added change gets one new take after its old build ends, even when no stop was seen; an accepted take is not built again.
-- RB-BASE — A changed main starts a new attempt even if the change head stayed the same.
-- RB-NEEDED — A stage builds the selected source when it is not the active version and no build is running.
-- RB-CURRENT — An active stage version at the selected source is probed without another build.
-- RB-CANDIDATE — A change's candidate identity includes both its main and its change head, so a main move makes another build, and the version it names is never a commit deploy's, so a stage running the candidate shows no commit.
-- RB-WORKER — A worker stage keeps its own readiness check and relies on its deployment result without an added HTTP check.
-- RB-READINESS — A public stage's readiness check uses the same path as its probe and keeps the old version serving.
-- RB-SETUPFAIL — A change whose stage setup is invalid fails its build for its Mate to fix.
-- RB-CONFLICT — A merge conflict reports its files as a failed build to HQ for the change's Mate.
-- RB-SETTLE — A stage lock stays held across the merging state and stale HQ frames until the merge settles.
-- RB-RESULTWAIT — An uncertain result keeps the stage locked through a later refusal until HQ settles the take.
-- RB-WIRE — HQ's handoff object decodes and an adding change remains open for its Mate.
+- RB-ADMISSION — Only a queued Accept or Rebuild with HQ’s build ID and head can start; a description alone starts nothing and an existing take is for observation.
+- RB-EMPTY — A Take supplies the queued head, current main, and complete stage set; an empty set supplies the snapshot and ends in the Take.
+- RB-RECEIPT — An unanswered Take is sent once and can be recovered only from the link’s matching building entry.
+- RB-PROGRESS — Each part’s observed phases advance in order. An older or repeated step cannot replace a later one.
+- RB-RETRY — A locked or unanswered stage reports its reason and next retry at one, five and fifteen minutes, then ends unavailable.
+- RB-OUTCOME — A single failed part fails the build even when other parts passed or were unavailable.
+- RB-SNAPSHOT — Finish carries service identities and the vault revision digest; vault keys and values are absent.
+- RB-FLIGHT — A stage build already running for the named candidate is joined.
+- RB-ACTIVE — The stage’s active named candidate is probed without another build.
+- RB-FAILED — A known failed candidate is reported without another build.
+- RB-CUT — An interrupted upload is removed before the candidate may be submitted.
+- RB-STAGES — A Preview build covers all recorded stages of its own repository and identifies an empty stage set.
+- RB-SETUP — A stage whose setup is unrecorded takes the setup from its repository’s stand-up tier. An absent row stays unresolved.
+- RB-WAIT — Two builds on one Mate cannot hold the same stage at the same time. The contending build reports why it is waiting and ends unavailable after its retries are spent.
+- RB-NAME — A stage version absent from the name search is not proof that the candidate needs another build.
+- RB-RESUME — A named in-flight candidate is waited to its result without starting another build.
+- RB-DEVWATCH — The dev git observer reads a replacement when its state watch reopens or uses its retry wake when reopening fails.
+- RB-WATCH — The Preview observer reads a replacement when its state watch reopens or uses its stand-up wake when reopening fails.
+- RB-DESCRIBEHEAD — A description write addresses the checkout’s captured head so HQ refuses words for a moved change.
+- RB-NEEDED — An existing inactive version leaves its build unavailable. Observation under an inherited take cannot start a candidate that was never submitted.
+- RB-CURRENT — A named active candidate reports only its health. A stopped private service or an unhealthy public path fails the named part.
+- RB-CANDIDATE — A candidate’s name identifies one build ID, main and head without masquerading as a Git commit.
+- RB-WORKER — A private stage keeps its readiness check and relies on its active version and service status.
+- RB-READINESS — A public stage’s readiness check uses the same path as its probe and keeps the prior version serving.
+- RB-SETUPFAIL — A candidate with an invalid or missing stage setup reports a build failure.
+- RB-CONFLICT — A merge conflict reports its files as a failed build.
+- RB-VOID — A build withdrawn from the actionable list stops at its next safe step and releases its stage locks.
+- RB-FINISH — An unanswered Finish is retried with the same take, build ID and result.
+- RB-SUBMISSION — A stage candidate whose deploy request was sent is never submitted a second time.
+- RB-WIRE — The link carries independent facts for the build queue and the accepted head. Queueing a build cannot release a dev copy.

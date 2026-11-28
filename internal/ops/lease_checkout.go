@@ -979,6 +979,30 @@ func inspectUnsavedWork(ctx context.Context, d LeaseDeps, rec leaseRecord) (leas
 	return guard, w, nil
 }
 
+func inspectGroupReleaseWork(ctx context.Context, d LeaseDeps, rec leaseRecord, acceptedHead string) (leaseGuardResult, unsavedWork, error) {
+	if acceptedHead == "" {
+		return inspectUnsavedWork(ctx, d, rec)
+	}
+	guard, work, err := inspectLeaseRelease(ctx, d, rec)
+	if err != nil || guard.lost != "" || len(work.files) > 0 {
+		return guard, work, err
+	}
+	if work.unpushed > 0 {
+		work, err = compareWithOrigin(ctx, d, rec, work, IsHQRemote(rec.Repo, d.hqAddress()))
+		if err != nil || work.unpushed > 0 {
+			return guard, work, err
+		}
+	}
+	out, err := d.SSH.ExecSSH(ctx, rec.alias(), leaseGitRead+shellQuote(LeaseWorkDir)+" rev-parse --verify HEAD")
+	if err != nil {
+		return guard, work, fmt.Errorf("read the checkout head of %s: %w", rec.alias(), err)
+	}
+	if strings.TrimSpace(string(out)) != acceptedHead {
+		return guard, work, fmt.Errorf("lease %s is at a different checkout head than HQ accepted", rec.alias())
+	}
+	return guard, work, nil
+}
+
 // leaseGuardFetchCommand brings the checkout's remote-tracking refs up to
 // origin's branches — nothing else in the checkout moves — authenticating
 // through the helper the lease's checkout persisted (DP-6), or, for a
