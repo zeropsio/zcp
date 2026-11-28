@@ -78,6 +78,8 @@ type MateRepo struct {
 	Name     string      `json:"name"`
 	MainHead *string     `json:"mainHead"`
 	Origin   *RepoOrigin `json:"origin"`
+	// FirstVersion is HQ's verdict. Nil means the link has supplied no verdict.
+	FirstVersion *bool `json:"firstVersion,omitempty"`
 }
 
 // RepoOrigin is the origin connected to a repository in HQ — the repository
@@ -145,9 +147,11 @@ type MateChange struct {
 	// "" while none are known or from an HQ older than it.
 	Checks string `json:"checks,omitempty"`
 	// AcceptedHead is the latest frozen accepted head, or nil before Accept.
-	AcceptedHead    *string        `json:"acceptedHead"`
-	AcceptedVersion int            `json:"acceptedVersion,omitempty"`
-	ChecksGivenUp   *ChecksGivenUp `json:"checksGivenUp,omitempty"`
+	AcceptedHead    *string `json:"acceptedHead"`
+	AcceptedVersion int     `json:"acceptedVersion,omitempty"`
+	// PreviewBuild is HQ's latest build of the working head on an open change.
+	PreviewBuild  *PreviewBuild  `json:"previewBuild,omitempty"`
+	ChecksGivenUp *ChecksGivenUp `json:"checksGivenUp,omitempty"`
 	// UpdatedAt is when HQ last changed its record of the change, RFC 3339;
 	// "" from an HQ older than it.
 	UpdatedAt string `json:"updatedAt,omitempty"`

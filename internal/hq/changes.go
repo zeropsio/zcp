@@ -286,21 +286,22 @@ func (c Client) OpenChangeOnBranch(ctx context.Context, repo, branch string) (*C
 // PreviewBuild is HQ's build record. A building entry on the Mate link also
 // names its existing TakeID.
 type PreviewBuild struct {
-	ID      string             `json:"id"`
-	Repo    string             `json:"repo"`
-	Number  int                `json:"number"`
-	Head    string             `json:"head"`
-	Main    string             `json:"main,omitempty"`
-	Origin  PreviewBuildOrigin `json:"origin"`
-	Version int                `json:"version,omitempty"`
-	State   PreviewBuildState  `json:"state"`
-	TakeID  string             `json:"takeId,omitempty"`
-	Wait    string             `json:"wait,omitempty"`
-	Reason  string             `json:"reason,omitempty"`
-	RetryAt string             `json:"retryAt,omitempty"`
-	Steps   []PreviewBuildStep `json:"steps,omitempty"`
-	Parts   []PreviewBuildPart `json:"parts,omitempty"`
-	At      string             `json:"at"`
+	ID      string              `json:"id"`
+	Repo    string              `json:"repo"`
+	Number  int                 `json:"number"`
+	Head    string              `json:"head"`
+	Main    string              `json:"main,omitempty"`
+	Origin  PreviewBuildOrigin  `json:"origin"`
+	Trigger PreviewBuildTrigger `json:"trigger,omitempty"`
+	Version int                 `json:"version,omitempty"`
+	State   PreviewBuildState   `json:"state"`
+	TakeID  string              `json:"takeId,omitempty"`
+	Wait    string              `json:"wait,omitempty"`
+	Reason  string              `json:"reason,omitempty"`
+	RetryAt string              `json:"retryAt,omitempty"`
+	Steps   []PreviewBuildStep  `json:"steps,omitempty"`
+	Parts   []PreviewBuildPart  `json:"parts,omitempty"`
+	At      string              `json:"at"`
 }
 
 type PreviewBuildOrigin string
@@ -308,6 +309,17 @@ type PreviewBuildOrigin string
 const (
 	PreviewBuildAccept  PreviewBuildOrigin = "accept"
 	PreviewBuildRebuild PreviewBuildOrigin = "rebuild"
+	PreviewBuildWork    PreviewBuildOrigin = "work"
+)
+
+type PreviewBuildTrigger string
+
+const (
+	PreviewTriggerFirstVersion PreviewBuildTrigger = "first_version"
+	PreviewTriggerSetupFiles   PreviewBuildTrigger = "setup_files"
+	PreviewTriggerPartsChanged PreviewBuildTrigger = "parts_changed"
+	PreviewTriggerPairMissing  PreviewBuildTrigger = "pair_missing"
+	PreviewTriggerAsked        PreviewBuildTrigger = "asked"
 )
 
 type PreviewBuildState string
