@@ -5,10 +5,16 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"time"
 
+	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/topology"
+	"github.com/zeropsio/zcp/internal/workflow"
 )
 
 // The exit codes of zcp lease acquire (DP-39).
@@ -47,6 +53,103 @@ type acquireRefusal struct {
 	Code       string `json:"code"`
 	Message    string `json:"message"`
 	Suggestion string `json:"suggestion"`
+}
+
+// VersionRunAnswer serves the Mate's lease verbs. Run state has its own
+// status-file section. It does not pass through the MCP copy envelope.
+func VersionRunAnswer(ctx context.Context, deps ops.LeaseDeps, rt runtime.Info, verb string, in ops.VersionRunStart, stop ops.VersionRunRequest, reserveBy time.Time) (any, int) {
+	if !rt.MateEnabled {
+		return VersionRunErrorAnswer(platform.NewPlatformError(platform.ErrPrerequisiteMissing, "Run this version is available inside a Mate.", ""))
+	}
+	d := ops.VersionRunDeps{
+		LeaseDeps: deps, StatusPath: mate.StatusFilePath(),
+		OpenTree: func(ctx context.Context, target ops.VersionRunTarget) (ops.VersionRunSource, error) {
+			return openVersionRunTree(ctx, deps, rt, target)
+		},
+	}
+	switch verb {
+	case "run-check":
+		check, err := ops.CheckVersionRun(ctx, d, in.Target, func(ctx context.Context) (*hq.PreviewBuildSnapshot, error) {
+			return readPreviewSnapshot(ctx, devGitDeps{client: deps.Client, stateDir: deps.StateDir, rt: rt})
+		})
+		if err != nil {
+			return VersionRunErrorAnswer(err)
+		}
+		return check, LeaseAcquireExitHeld
+	case "run-stop":
+		run, err := ops.StopVersionRun(ctx, d, stop)
+		if err != nil {
+			return VersionRunErrorAnswer(err)
+		}
+		return run, LeaseAcquireExitHeld
+	case "run":
+		run, err := ops.LaunchVersionRun(ctx, d, in, reserveBy)
+		if err != nil {
+			return VersionRunErrorAnswer(err)
+		}
+		if run.State == topology.VersionRunFailed {
+			return run, LeaseAcquireExitFailed
+		}
+		return run, LeaseAcquireExitHeld
+	default:
+		return VersionRunErrorAnswer(platform.NewPlatformError(platform.ErrInvalidUsage, "Use lease run-check, run or run-stop.", ""))
+	}
+}
+
+func VersionRunErrorAnswer(err error) (any, int) {
+	type refused struct {
+		Refused *ops.VersionRunRefusalError `json:"refused"`
+	}
+	var denial *ops.VersionRunRefusalError
+	if errors.As(err, &denial) {
+		return refused{denial}, LeaseAcquireExitRefused
+	}
+	var pe *platform.PlatformError
+	if errors.As(err, &pe) && platform.ClassOf(pe) == platform.ClassRefused {
+		return refused{&ops.VersionRunRefusalError{Code: pe.Code, Message: pe.Message, Suggestion: pe.Suggestion}}, LeaseAcquireExitRefused
+	}
+	return LeaseReleaseFailedAnswer(err), LeaseAcquireExitFailed
+}
+
+func openVersionRunTree(ctx context.Context, deps ops.LeaseDeps, rt runtime.Info, target ops.VersionRunTarget) (ops.VersionRunSource, error) {
+	id := hqIdentity(rt)
+	doc, err := id.ReadMateState()
+	if err != nil {
+		return ops.VersionRunSource{}, runRepositoryUnavailable()
+	}
+	state, err := doc.Heard()
+	if err != nil || state.AppID == nil {
+		return ops.VersionRunSource{}, runRepositoryUnavailable()
+	}
+	if !slices.ContainsFunc(state.Repos, func(repo hq.MateRepo) bool { return repo.Name == target.Repo }) {
+		return ops.VersionRunSource{}, runRepositoryUnavailable()
+	}
+	if id.OrgID == "" {
+		id.OrgID, err = deps.Client.OrgID(ctx)
+		if err != nil {
+			return ops.VersionRunSource{}, fmt.Errorf("read the Mate's project organisation: %w", err)
+		}
+	}
+	metas, err := workflow.ListServiceMetas(deps.StateDir)
+	if err != nil {
+		return ops.VersionRunSource{}, fmt.Errorf("read repository pool bindings: %w", err)
+	}
+	var pools []string
+	for _, meta := range metas {
+		if meta.DevIsPool() && meta.HQ != nil && meta.HQ.AppID == *state.AppID && meta.HQ.Repo == target.Repo {
+			pools = append(pools, meta.Hostname)
+		}
+	}
+	src, err := ops.ReadVersionRunSource(ctx, id, *state.AppID, target, pools)
+	if err != nil {
+		return ops.VersionRunSource{}, fmt.Errorf("read version source: %w", err)
+	}
+	return src, nil
+}
+
+func runRepositoryUnavailable() *ops.VersionRunRefusalError {
+	return &ops.VersionRunRefusalError{Code: platform.ErrPrerequisiteMissing, Message: "The Mate has no linked state for the requested repository.",
+		Suggestion: "Check the Mate's link and select a repository in its application."}
 }
 
 // AcquireLeaseAnswer runs the single-pool acquire. Only an MCP call binds a

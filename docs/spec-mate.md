@@ -1512,9 +1512,12 @@ detached checkout of that commit. Its alias identifies the run's place and is un
 operations on working copies. A run leaves the Preview and its stage locks alone and starts the
 part's dev servers without running deploy, migration or init steps.
 
-`run-check` reads today's `snapshot` (`{services,vaultDigest,lockfileDigest?}`), `lockfileDiffers`
-between the version's lockfile and the current pool image, and the `pools` with their free places
-and holders. The vault digest is opaque. This command takes no place and can be retried freely.
+`run-check` reads today's `snapshot` (`{services,vaultDigest,lockfileDigest?}`) and the `pools`
+(`{pool,capacity,free,holders}`). A holder includes its `kind` and `alias`, and where known its
+`branch` or `run` ID. The vault digest is opaque. `lockfileDiffers` is true when the version's
+lockfiles differ from a pool image with known source. The snapshot carries a lockfile digest
+when all the relevant images have the same known digest. This command takes no place and can
+be retried freely.
 
 `run` and `run-stop` answer a run value with `id`, `person`, `change`, `version`, `commit` (the
 accepted `builtTree` value), `origin`, `state`, `phase`, `parts` and optional `reason`. `state` is
@@ -1532,6 +1535,11 @@ Refusal codes are `run_exists`, naming the person's active run (`--replace` must
 `pool_full`, naming the holders of the full pools, and `tree_missing`, for a kept ref that is
 absent or has a different tree. The usual lease usage and pre-reservation timeout refusals also
 apply ([DP-39](spec-workflows.md#8-invariants)).
+The refusal answer is `{refused:{code,message,suggestion,run?,pools?}}`, exit 3. A failed launch
+answers its run value with exit 1. A stop that matches no run answers JSON null. A started
+attempt with a lost reservation reply ends failed
+and names the pool where a place may be held as `unknown-holder` until a pool admin releases it.
+zcp releases the places whose leases it received.
 
 A project without a Mate uses the plain-project door (§6.7); it does not change this Mate
 contract. Once the project has a Mate, zcp uses the

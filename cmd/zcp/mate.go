@@ -67,6 +67,7 @@ type mateStatusResult struct {
 	BelowFloor      bool                `json:"belowFloor"`
 	Latest          string              `json:"latest"`
 	Contract        int                 `json:"contract"`
+	Capabilities    []string            `json:"capabilities"`
 	UpdateAvailable bool                `json:"updateAvailable"`
 	CheckedAt       string              `json:"checkedAt"`
 	Error           string              `json:"error,omitempty"`
@@ -101,9 +102,10 @@ func runMateStatusFor(args []string, zcpVersion string) int {
 // against its latest release.
 func readMateStatus(zcpVersion string, local bool) mateStatusResult {
 	result := mateStatusResult{
-		Contract:  mate.SupportedContract,
-		Minimum:   mate.MinimumMateVersion,
-		CheckedAt: time.Now().UTC().Format(time.RFC3339),
+		Contract:     mate.SupportedContract,
+		Capabilities: []string{"run-version"},
+		Minimum:      mate.MinimumMateVersion,
+		CheckedAt:    time.Now().UTC().Format(time.RFC3339),
 	}
 	versions := mate.ReadVersions()
 	result.Installed = versions.Current

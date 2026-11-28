@@ -894,6 +894,22 @@ func deliverGroupSupervisors(ctx context.Context, d LeaseDeps, fresh []*groupMem
 // record and gives it its alias and mount. A record that cannot be written
 // hands the fresh container straight back.
 func reserveMember(ctx context.Context, d LeaseDeps, m *groupMember, repoURL, branch string) {
+	startCtx, cancelStart := d.reservationStartContext(ctx)
+	defer cancelStart()
+	unlock, err := lockPoolReservations(startCtx, d.StateDir, []string{m.pool})
+	if err != nil {
+		if reservationStartEnded(startCtx) {
+			err = reservationStartRefusal(branch, m.pool)
+		}
+		m.err = err
+		return
+	}
+	release := sync.OnceFunc(unlock)
+	defer release()
+	if startCtx.Err() != nil {
+		m.err = reservationStartRefusal(branch, m.pool)
+		return
+	}
 	rp := m.rp
 	// The orchestrator reserves the container before it answers, and an
 	// acquire carries no idempotency key: one cut short by its caller would
@@ -911,11 +927,8 @@ func reserveMember(ctx context.Context, d LeaseDeps, m *groupMember, repoURL, br
 		m.err = leaseAcquireError(ctx, d, rp, err)
 		return
 	}
-	rec := leaseRecord{
-		PoolHostname: m.pool, PoolServiceID: rp.svc.ID,
-		ContainerID: got.Container.ID, ContainerNumber: got.Container.Number, ContainerHostname: got.Container.Hostname,
-		Lease: got.Lease.Secret(), Branch: branch, Repo: topology.CanonicalRepoURL(repoURL), AcquiredAt: time.Now().UTC().Format(time.RFC3339Nano),
-	}
+	rec := receivedPlace(rp, got)
+	rec.Branch, rec.Repo, rec.AcquiredAt = branch, topology.CanonicalRepoURL(repoURL), time.Now().UTC().Format(time.RFC3339Nano)
 	if d.mateAcquire {
 		var id [16]byte
 		_, _ = rand.Read(id[:])
@@ -944,6 +957,7 @@ func reserveMember(ctx context.Context, d LeaseDeps, m *groupMember, repoURL, br
 		m.err = fmt.Errorf("record lease %s: %w (the container was handed back)", rec.alias(), err)
 		return
 	}
+	release()
 	m.rec, m.reserved = rec, true
 	m.view = rec.view(LeaseStateHeld)
 	m.view.Note = waitNote
@@ -956,6 +970,20 @@ func reserveMember(ctx context.Context, d LeaseDeps, m *groupMember, repoURL, br
 		// finds the alias or mount missing and restores it.
 		m.view.State = LeaseStateUnmounted
 		m.view.Note = joinNotes(m.view.Note, note)
+	}
+}
+
+// Working copies and version runs take these pool locks only for admission.
+// All start paths take the pools in the same order.
+func lockPoolReservations(ctx context.Context, stateDir string, pools []string) (func(), error) {
+	return lockLeaseKeys(ctx, stateDir, "", "pool reservation", pools)
+}
+
+func receivedPlace(rp *resolvedPool, got platform.SwarmAcquired) leaseRecord {
+	return leaseRecord{
+		PoolHostname: rp.svc.Name, PoolServiceID: rp.svc.ID,
+		ContainerID: got.Container.ID, ContainerNumber: got.Container.Number,
+		ContainerHostname: got.Container.Hostname, Lease: got.Lease.Secret(),
 	}
 }
 

@@ -31,7 +31,13 @@ const (
 	leaseTaskUsage    = "usage: zcp lease task --lease-id <id> --task <taskId> --json"
 	// zcp starts warm-clone itself (ops.LeaseDeps.HoldWarmClone).
 	leaseWarmCloneUsage = "usage: zcp lease warm-clone --pool <pool> --container <container id>"
-	leaseUsage          = leaseAcquireUsage + "\n" + leaseReleaseUsage + "\n" + leaseTaskUsage + "\n" + leaseWarmCloneUsage
+	leaseRunStopVerb    = "run-stop"
+	leaseRunTargetUsage = "--repo <repo> --ref <builtRef> --commit <builtTree>"
+	leaseRunCheckUsage  = "usage: zcp lease run-check " + leaseRunTargetUsage + " --json"
+	leaseRunUsage       = "usage: zcp lease run " + leaseRunTargetUsage + " --change <number> --version <n> --person <id> --origin <opaque> --request <id> [--replace <run id>] --json"
+	leaseRunStopUsage   = "usage: zcp lease " + leaseRunStopVerb + " (--run <id> | --origin <opaque>) --json"
+	leaseUsage          = leaseAcquireUsage + "\n" + leaseReleaseUsage + "\n" + leaseTaskUsage + "\n" + leaseWarmCloneUsage + "\n" +
+		leaseRunCheckUsage + "\n" + leaseRunUsage + "\n" + leaseRunStopUsage
 )
 
 // The verb supplies its name when the container prerequisite fails.
@@ -67,6 +73,12 @@ const leaseBackgroundWait = 20 * time.Second
 // "lease"; resolve builds the lease operations' deps in this container.
 func runLeaseCmd(args []string, stdout io.Writer, resolve func(context.Context) (ops.LeaseDeps, error)) int {
 	launch := time.Now()
+	if len(args) > 0 {
+		switch args[0] {
+		case "run-check", runVerbName, leaseRunStopVerb:
+			return runLeaseVersion(args, stdout, resolve, launch)
+		}
+	}
 	acquire := len(args) > 0 && args[0] == "acquire"
 	asJSON := acquire
 	for _, a := range args {
@@ -205,6 +217,67 @@ func bindLiveLeaseTask(ctx context.Context, id, task string) (ops.LeaseTaskResul
 			"zcp lease task runs inside the Mate's zcp container.", "")
 	}
 	return tools.BindLeaseTask(ctx, runtime.ContainerStateDir, rt, &http.Client{}, id, task)
+}
+
+func runLeaseVersion(args []string, stdout io.Writer, resolve func(context.Context) (ops.LeaseDeps, error), launch time.Time) int {
+	verb := args[0]
+	var in ops.VersionRunStart
+	var end ops.VersionRunRequest
+	fs := flag.NewFlagSet("lease "+verb, flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	jsonAnswer := fs.Bool("json", false, "answer as JSON")
+	usage, budget := leaseRunStopUsage, leaseCallBudget
+	if verb == leaseRunStopVerb {
+		fs.StringVar(&end.StopID, runVerbName, "", "id of a specific version run")
+		fs.StringVar(&end.StopOrigin, "origin", "", "starting chat of the version run")
+	} else {
+		fs.StringVar(&in.Target.Repo, "repo", "", "the repository's name")
+		fs.StringVar(&in.Target.Ref, "ref", "", "the kept ref of the accepted version")
+		fs.StringVar(&in.Target.Tree, "commit", "", "the accepted version's built tree")
+		usage = leaseRunCheckUsage
+		if verb == runVerbName {
+			usage, budget = leaseRunUsage, leaseAcquireBudget
+			fs.IntVar(&in.Change, "change", 0, "the change's number")
+			fs.IntVar(&in.Version, "version", 0, "the accepted version's number")
+			fs.StringVar(&in.Person, "person", "", "the person starting the run")
+			fs.StringVar(&in.Origin, "origin", "", "the chat starting the run")
+			fs.StringVar(&in.Request, "request", "", "the request id used for replay")
+			fs.StringVar(&in.Replace, "replace", "", "id of the run to replace")
+		}
+	}
+	fail := func(err error) int {
+		answer, code := tools.VersionRunErrorAnswer(err)
+		printLeaseJSON(stdout, answer)
+		return code
+	}
+	if err := fs.Parse(args[1:]); err != nil || fs.NArg() != 0 || !*jsonAnswer || !validVersionRunArgs(verb, in, end, fs.NFlag()) {
+		return fail(&ops.VersionRunRefusalError{Code: platform.ErrInvalidUsage, Message: usage})
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	ctx, cancel := context.WithDeadline(ctx, launch.Add(budget))
+	defer cancel()
+	deps, err := resolve(ctx)
+	if err != nil {
+		return fail(fmt.Errorf("lease %s: %w", verb, err))
+	}
+	rt := runtime.DetectFrom(mate.LiveLookup(mate.LiveEnvStorePath))
+	answer, code := tools.VersionRunAnswer(ctx, deps, rt, verb, in, end, launch.Add(leaseReservationStart))
+	printLeaseJSON(stdout, answer)
+	return code
+}
+
+func validVersionRunArgs(verb string, in ops.VersionRunStart, end ops.VersionRunRequest, flags int) bool {
+	if verb == leaseRunStopVerb {
+		return flags == 2 && (strings.TrimSpace(end.StopID) != "" || strings.TrimSpace(end.StopOrigin) != "")
+	}
+	if !in.Target.Valid() {
+		return false
+	}
+	return verb == "run-check" ||
+		(in.Target.Matches(in.Change, in.Version) && strings.TrimSpace(in.Person) != "" &&
+			strings.TrimSpace(in.Origin) != "" && strings.TrimSpace(in.Request) != "" &&
+			(flags == 9 || strings.TrimSpace(in.Replace) != ""))
 }
 
 // runLeaseWarmClone is `zcp lease warm-clone`: the process that holds the

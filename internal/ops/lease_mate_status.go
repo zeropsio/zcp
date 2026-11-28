@@ -33,6 +33,42 @@ func PublishMateLeasesAtBoot(stateDir, statusPath string, at time.Time) error {
 	return publishMateLeaseRecords(stateDir, statusPath, at)
 }
 
+func publishMateVersionRuns(stateDir, statusPath string) error {
+	if statusPath == "" {
+		return nil
+	}
+	if err := mate.UpdateStatusChecked(statusPath, func(s *mate.Status) error {
+		return projectMateVersionRuns(stateDir, s)
+	}); err != nil {
+		return fmt.Errorf("publish run status: %w", err)
+	}
+	return nil
+}
+
+func projectMateVersionRuns(stateDir string, s *mate.Status) error {
+	records, err := readVersionRuns(stateDir)
+	if err != nil {
+		return fmt.Errorf("read the run ledger: %w", err)
+	}
+	runs := []topology.VersionRun{}
+	active := map[string]bool{}
+	for _, record := range records {
+		if versionRunActive(record.Run) {
+			active[record.Run.Person] = true
+		}
+	}
+	seen := map[string]bool{}
+	for _, record := range records {
+		run := record.Run
+		if versionRunActive(run) || (run.State == topology.VersionRunFailed && !active[run.Person] && !seen[run.Person]) {
+			runs = append(runs, run)
+		}
+		seen[run.Person] = true
+	}
+	s.Runs = &runs
+	return nil
+}
+
 func publishMateLeaseRecords(stateDir, statusPath string, bootAt time.Time) error {
 	if err := mate.UpdateStatusChecked(statusPath, func(s *mate.Status) error {
 		records, err := readLeaseRecords(stateDir)
@@ -64,6 +100,9 @@ func publishMateLeaseRecords(stateDir, statusPath string, bootAt time.Time) erro
 			leases = append(leases, v)
 		}
 		s.Copies.Leases = leases
+		if !bootAt.IsZero() {
+			return projectMateVersionRuns(stateDir, s)
+		}
 		return nil
 	}); err != nil {
 		return fmt.Errorf("publish lease records: %w", err)

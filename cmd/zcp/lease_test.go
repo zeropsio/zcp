@@ -9,10 +9,30 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 )
+
+// witness: cmd/zcp/mate.go | []string{"run-version"} → []string{"version-run"}
+func TestMateStatus_GLRunVersion_AdvertisesVersionRuns(t *testing.T) {
+	t.Parallel()
+	for _, version := range []string{"dev", "v9.400.0"} {
+		t.Run(version, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				body, err := json.Marshal(readMateStatus(version, true))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !bytes.Contains(body, []byte(`"capabilities":["run-version"]`)) {
+					t.Fatal("the Mate boot answer cannot enable accepted-version runs")
+				}
+			})
+		})
+	}
+}
 
 // TestCLIDispatch_LeaseIsAVerb: `zcp lease …` is a CLI verb, never MCP serve
 // mode — which would wait on stdin for a client that never comes.

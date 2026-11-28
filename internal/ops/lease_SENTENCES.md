@@ -13,6 +13,10 @@
 - LP-RUN-CAPACITY — A run requires a place in every requested pool; a full pool names its holders and refuses before any run is replaced, counting only the named predecessor's places as available to the replacement.
 - LP-RUN-STOP — A stop by ID returns the addressed run if it already ended, even when a successor runs in the same chat; an archive stops the run of its own chat.
 - LP-RUN-PHASE — A run can serve only after place, checkout and install have finished and its dev servers answer; a stop is terminal even if a start result arrives later.
+- LP-RUN-PLACE — A two-part version checks out the pinned commit detached in each part, gets two addresses and never registers either alias as a working copy; stopping clears the row and resets both places.
+- LP-RUN-TREE — A missing kept ref or a different tree refuses with tree_missing before taking a place.
+- LP-RUN-LOST — A lost acquire reply fails the run with the unknown-holder outcome, returns every known place and replays the failed run for the same request.
+- LP-RUN-CHECK — The read-only check sends today's typed environment snapshot with an opaque vault digest and no vault names or values.
 
 - LP-RETAKEN — A lease the orchestrator answers unknown-lease for while it lists the container reserved is another holder's, lost, never ours.
 - LP-STOPPED — A lease whose container the orchestrator renews while stopping or starting it (a park, an unpark) stays ours.

@@ -1468,42 +1468,61 @@ func dropGoneRecord(stateDir string, rec leaseRecord, why string) (LeaseView, er
 // record; a lease the orchestrator no longer knows, or a pool deleted since,
 // is dropped as lost.
 func releaseOnOrchestrator(ctx context.Context, d LeaseDeps, rp *resolvedPool, rec leaseRecord, alias string, reset bool) (LeaseView, error) {
+	result, err := releaseReservedPlace(ctx, d, rp, rec, alias, reset)
+	if err != nil {
+		return LeaseView{}, fmt.Errorf("release reserved container: %w", err)
+	}
+	if result.needsDelete {
+		return deleteUnresettable(ctx, d, rp, rec, alias)
+	}
+	return dropLeaseRecord(d.StateDir, rec, result.state, result.note)
+}
+
+type reservedPlaceRelease struct {
+	state       string
+	note        string
+	needsDelete bool
+}
+
+// releaseReservedPlace is the orchestrator hand-back shared by working
+// leases and version runs. The caller updates its own record on success.
+func releaseReservedPlace(ctx context.Context, d LeaseDeps, rp *resolvedPool, rec leaseRecord, alias string, reset bool) (reservedPlaceRelease, error) {
 	// Asked right before the release: the orchestrator checks no lease on a
 	// free container, so a release of one this lease no longer holds would
 	// reset it under whoever acquires it next (DP-2).
 	switch v := renewOwnership(ctx, d, rp, rec); {
 	case v.own.lost():
-		return dropLeaseRecord(d.StateDir, rec, LeaseStateLost, lostDropNote(v.why))
+		return reservedPlaceRelease{state: LeaseStateLost, note: lostDropNote(v.why)}, nil
 	case v.own == leaseUnverified:
-		return LeaseView{}, unverifiedLeaseRefusal(alias, "released", v)
+		return reservedPlaceRelease{}, unverifiedLeaseRefusal(alias, "released", v)
 	}
 	if _, err := rp.api.Release(ctx, rec.ContainerID, rec.Lease, reset); err != nil {
 		var se *platform.SwarmError
 		if reset && errors.As(err, &se) && se.Reason == platform.SwarmReasonNoPrimarySnapshot {
 			// Never released unreset: the next holder would get its files (DP-15).
-			return deleteUnresettable(ctx, d, rp, rec, alias)
+			return reservedPlaceRelease{needsDelete: true}, nil
 		}
 		if errors.As(err, &se) && (se.Reason == platform.SwarmReasonUnknownLease || se.Reason == platform.SwarmReasonContainerNotFound) {
-			return dropLeaseRecord(d.StateDir, rec, LeaseStateLost, "the orchestrator no longer held this container for this lease, so there was nothing to release; the record is dropped")
+			return reservedPlaceRelease{state: LeaseStateLost, note: "the orchestrator no longer held this container for this lease, so there was nothing to release; the record is dropped"}, nil
 		}
 		// Final only once a renew agrees, as for a stop, a start and a delete:
 		// the record holds the only copy of the lease.
 		switch v, held := heldByOtherAsked(ctx, d, rp, rec, err); {
 		case held && v.own.lost():
-			return dropLeaseRecord(d.StateDir, rec, LeaseStateLost, lostDropNote(v.why))
+			return reservedPlaceRelease{state: LeaseStateLost, note: lostDropNote(v.why)}, nil
 		case held && v.own == leaseUnverified:
-			return LeaseView{}, heldByOtherUnverifiedRefusal(alias, "released", v)
+			return reservedPlaceRelease{}, heldByOtherUnverifiedRefusal(alias, "released", v)
 		}
 		// An orchestrator that could not be reached may be one of a pool
 		// deleted since the search was read.
 		if !errors.As(err, &se) {
 			if why := leasePoolGoneWhy(ctx, d, rec); why != "" {
-				return dropGoneRecord(d.StateDir, rec, why)
+				return reservedPlaceRelease{state: LeaseStateLost, note: why + ", so there was nothing to release; the record is dropped"}, nil
 			}
 		}
-		return LeaseView{}, leaseOrchestratorError(ctx, d, rp, "release "+alias, err)
+		return reservedPlaceRelease{}, leaseOrchestratorError(ctx, d, rp, "release "+alias, err)
 	}
-	return dropLeaseRecord(d.StateDir, rec, LeaseStateReleased, "")
+	return reservedPlaceRelease{state: LeaseStateReleased}, nil
 }
 
 // dropLeaseRecord removes rec's record and returns its view in the given

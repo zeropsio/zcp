@@ -14,16 +14,17 @@ type VersionRunRequest struct {
 
 // VersionRunPool is a requested part's occupancy. Each holder uses one place.
 type VersionRunPool struct {
-	Pool     string
-	Capacity int
-	Holders  []VersionRunHolder
+	Pool     string             `json:"pool"`
+	Capacity int                `json:"capacity"`
+	Free     int                `json:"free"`
+	Holders  []VersionRunHolder `json:"holders"`
 }
 
 type VersionRunHolder struct {
-	Kind   string
-	Alias  string
-	Branch string
-	RunID  string
+	Kind   string `json:"kind"`
+	Alias  string `json:"alias"`
+	Branch string `json:"branch,omitempty"`
+	RunID  string `json:"run,omitempty"`
 }
 
 type VersionRunAction uint8
@@ -38,8 +39,9 @@ const (
 )
 
 const (
-	RunExistsCode = "run_exists"
-	PoolFullCode  = "pool_full"
+	RunExistsCode   = "run_exists"
+	PoolFullCode    = "pool_full"
+	TreeMissingCode = "tree_missing"
 )
 
 type VersionRunDecision struct {
@@ -101,7 +103,7 @@ func decideVersionRunStop(req VersionRunRequest, records []VersionRunRecord) Ver
 		if req.StopID != "" && req.StopID != rec.Run.ID || req.StopOrigin != "" && req.StopOrigin != rec.Run.Origin {
 			continue
 		}
-		if versionRunActive(rec.Run) {
+		if versionRunActive(rec.Run) || len(rec.Places) > 0 {
 			return VersionRunDecision{Action: VersionRunStop, RunID: rec.Run.ID}
 		}
 		if ended == "" {
