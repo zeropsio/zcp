@@ -15,7 +15,7 @@ import (
 type previewReport struct {
 	hq          hq.Client
 	buildID     string
-	changed     <-chan struct{}
+	retries     *previewRetries
 	last        hq.PreviewBuildProgress
 	observeOnly bool
 }
@@ -24,13 +24,13 @@ func (p *previewReport) send(ctx context.Context, report hq.PreviewBuildProgress
 	if p.observeOnly {
 		return nil
 	}
-	if err := previewWrite(ctx, p.changed, func() error {
+	if err := previewWrite(ctx, p.retries, func() error {
 		answer, err := p.hq.ReportPreviewBuild(ctx, p.buildID, report)
 		if err != nil {
 			return fmt.Errorf("report progress: %w", err)
 		}
 		if answer.BuildID != p.buildID || answer.State != hq.PreviewBuildBuilding || answer.Sequence != report.Sequence {
-			return &hq.RefusedError{Code: "conflict", Reason: "progress receipt does not match"}
+			return errors.New("progress receipt does not match the Preview build")
 		}
 		return nil
 	}); err != nil {
@@ -58,11 +58,14 @@ func (p *previewReport) phase(part string) string {
 	return ""
 }
 
-func (p *previewReport) wait(ctx context.Context, work previewWork, reason string, tries int) (bool, error) {
-	next, _ := previewNextReport(p.last, previewObservation{waitReason: reason, tries: tries, now: time.Now()})
+func (p *previewReport) wait(ctx context.Context, reason string) (bool, error) {
+	next, _ := previewNextReport(p.last, previewObservation{waitReason: reason, tries: p.retries.used, now: time.Now()})
 	if next == nil {
 		return false, nil
 	}
+	// Reserve the stage delay before sending its report so a failed write
+	// uses the next slot in the same budget.
+	p.retries.used++
 	if err := p.send(ctx, *next); err != nil {
 		return false, fmt.Errorf("report the stage wait: %w", err)
 	}
@@ -70,10 +73,13 @@ func (p *previewReport) wait(ctx context.Context, work previewWork, reason strin
 	if err != nil {
 		return false, fmt.Errorf("read the stage retry time: %w", err)
 	}
-	return true, work.retryAt(ctx, at)
+	if err := p.retries.retryAt(ctx, at); err != nil {
+		return false, fmt.Errorf("wait for the stage retry time: %w", err)
+	}
+	return true, nil
 }
 
-func executePreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work previewWork, bindings []previewBinding) error {
+func executePreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *previewWork, bindings []previewBinding) error {
 	build := work.build
 	result := hq.PreviewBuildFinish{Head: build.Head, Parts: make([]hq.PreviewBuildPart, len(bindings))}
 	stages := make([]hq.PreviewStage, len(bindings))
@@ -81,74 +87,79 @@ func executePreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work 
 		stages[i] = binding.stage
 		result.Parts[i] = hq.PreviewBuildPart{PreviewStage: binding.stage, Outcome: previewNotRun}
 	}
-	observeOnly := build.State == hq.PreviewBuildBuilding
-	if observeOnly {
-		result.TakeID = build.TakeID
-	} else {
-		take := hq.PreviewBuildTake{Head: build.Head, Main: work.main, Stages: stages}
-		if len(stages) == 0 {
-			var err error
-			take.Snapshot, err = readPreviewSnapshot(ctx, d)
-			if err != nil {
-				return fmt.Errorf("read the empty Preview snapshot: %w", err)
-			}
-		}
-		doc, err := work.read()
-		if err != nil || doc.Link != hq.MateLinkLinked || doc.Mate == nil {
-			return fmt.Errorf("the Preview queue is unavailable before Take")
-		}
-		current := previewBuildOn(doc.Mate, build.ID)
-		if current == nil || current.Head != build.Head || previewAdmission(doc.Link, *current) != previewTake {
-			return nil
-		}
-		take.Main = previewMain(doc.Mate, build.Repo)
-		if take.Main == "" {
-			return fmt.Errorf("the repository main is unavailable before Take")
-		}
-		work.main = take.Main
-		answer, err := previewTakeReceipt(ctx, hqc, build, take, work.read, work.changed)
-		if err != nil {
-			return fmt.Errorf("admit Preview build: %w", err)
-		}
-		if answer.State == hq.PreviewBuildPassed {
-			return nil
-		}
-		result.TakeID = answer.TakeID
+	retries := &previewRetries{retryAt: work.retryAt}
+	takeID, main, err := admitPreviewBuild(ctx, d, hqc, work, stages, retries)
+	if err != nil {
+		return fmt.Errorf("admit Preview build: %w", err)
 	}
+	if takeID == "" {
+		return nil
+	}
+	result.TakeID = takeID
 
-	report := previewReport{hq: hqc, buildID: build.ID, changed: work.changed, observeOnly: observeOnly,
+	report := previewReport{hq: hqc, buildID: build.ID, retries: retries, observeOnly: build.State == hq.PreviewBuildBuilding,
 		last: hq.PreviewBuildProgress{TakeID: result.TakeID, Steps: []hq.PreviewBuildStep{}}}
-	tries := 0
-	wait := func(reason string) (bool, error) {
-		retry, err := report.wait(ctx, work, reason, tries)
-		tries++
-		return retry, err
+	release, runErr := lockPreviewBuildStages(ctx, d, &report, bindings)
+	switch {
+	case release != nil:
+		defer release()
+		source := ops.NewHQPreviewDeploySource(d.httpClient, hqIdentity(d.rt), main, build.Head)
+		name := previewCandidateName(build.ID, main, build.Head)
+		run := previewStageRun{d: d, source: source, repository: work.app + "/" + build.Repo, candidate: name, report: &report}
+		runErr = run.run(ctx, bindings, &result)
+	case errors.Is(runErr, errPreviewStagesLocked):
+		result.Outcome, result.Reason = hq.PreviewBuildUnavailable, errPreviewStagesLocked.Error()
+		runErr = nil
 	}
-	var release func()
+	return report.complete(ctx, result, runErr)
+}
+
+func admitPreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *previewWork, stages []hq.PreviewStage, retries *previewRetries) (takeID, main string, err error) {
+	build := work.build
+	if build.State == hq.PreviewBuildBuilding {
+		return build.TakeID, build.Main, nil
+	}
+	take := hq.PreviewBuildTake{Head: build.Head, Stages: stages}
+	if len(stages) == 0 {
+		snapshot, err := readPreviewSnapshot(ctx, d)
+		if err != nil {
+			return "", "", fmt.Errorf("read the empty Preview snapshot: %w", err)
+		}
+		take.Snapshot = snapshot
+	}
+	answer, err := previewTakeReceipt(ctx, hqc, work, &take, retries)
+	if err != nil {
+		return "", "", fmt.Errorf("receive the Preview take: %w", err)
+	}
+	if answer.State != hq.PreviewBuildBuilding {
+		return "", "", nil
+	}
+	return answer.TakeID, take.Main, nil
+}
+
+var errPreviewStagesLocked = errors.New("could not lock the Preview stages")
+
+func lockPreviewBuildStages(ctx context.Context, d devGitDeps, report *previewReport, bindings []previewBinding) (func(), error) {
 	for {
 		unlock, err := previewLockStages(ctx, d, bindings)
 		if err == nil {
-			release = unlock
-			break
+			return unlock, nil
 		}
-		retry, err := wait(previewStageLocked)
+		retry, err := report.wait(ctx, previewStageLocked)
 		if err != nil {
-			return fmt.Errorf("wait for a Preview stage lock: %w", err)
+			return nil, fmt.Errorf("wait for a Preview stage lock: %w", err)
 		}
 		if !retry {
-			result.Outcome, result.Reason = hq.PreviewBuildUnavailable, "could not lock the Preview stages"
-			return finishPreviewBuild(ctx, hqc, work, result)
+			return nil, errPreviewStagesLocked
 		}
 	}
-	defer release()
+}
 
-	source := ops.NewHQPreviewDeploySource(d.httpClient, hqIdentity(d.rt), work.main, build.Head)
-	name := previewCandidateName(build.ID, work.main, build.Head)
-	run := previewStageRun{d: d, source: source, repository: work.app + "/" + build.Repo, candidate: name, report: &report}
+func (r *previewStageRun) run(ctx context.Context, bindings []previewBinding, result *hq.PreviewBuildFinish) error {
 	submitted := make([]bool, len(bindings))
 	for {
 		if result.Snapshot == nil {
-			snapshot, err := readPreviewSnapshot(ctx, d)
+			snapshot, err := readPreviewSnapshot(ctx, r.d)
 			if err == nil {
 				result.Snapshot = snapshot
 			}
@@ -159,13 +170,13 @@ func executePreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work 
 				if part.Outcome == previewOK || part.Outcome == reviewOutcomeFailed {
 					continue
 				}
-				if err := run.part(ctx, binding, part, &submitted[i]); err != nil {
+				if err := r.part(ctx, binding, part, &submitted[i]); err != nil {
 					return fmt.Errorf("run Preview part %s: %w", binding.stage.Part, err)
 				}
 			}
 			result.Outcome = previewOutcome(result.Parts)
 			if result.Outcome == hq.PreviewBuildPassed {
-				result.BuiltTree = run.tree
+				result.BuiltTree = r.tree
 				if result.BuiltTree != "" {
 					break
 				}
@@ -177,7 +188,7 @@ func executePreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work 
 				break
 			}
 		}
-		retry, err := wait(previewStageUnavailable)
+		retry, err := r.report.wait(ctx, previewStageUnavailable)
 		if err != nil {
 			return fmt.Errorf("wait for a Preview stage: %w", err)
 		}
@@ -191,17 +202,38 @@ func executePreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work 
 			break
 		}
 	}
-	return finishPreviewBuild(ctx, hqc, work, result)
+	return nil
 }
 
-func finishPreviewBuild(ctx context.Context, hqc hq.Client, work previewWork, result hq.PreviewBuildFinish) error {
-	return previewWrite(ctx, work.changed, func() error {
-		answer, err := hqc.FinishPreviewBuild(ctx, work.build.ID, result)
+func (p *previewReport) complete(ctx context.Context, result hq.PreviewBuildFinish, runErr error) error {
+	if runErr != nil {
+		if !errors.Is(runErr, errPreviewRetriesSpent) {
+			return fmt.Errorf("execute Preview build: %w", runErr)
+		}
+		result.Outcome, result.Reason = hq.PreviewBuildUnavailable, "could not report Preview progress to HQ"
+	}
+	err := p.finish(ctx, result)
+	if errors.Is(err, errPreviewRetriesSpent) && result.Outcome != hq.PreviewBuildUnavailable {
+		// A take that is still active can settle unavailable. If HQ already
+		// recorded the result, its finish guard protects that settlement.
+		result.Outcome, result.Reason = hq.PreviewBuildUnavailable, "could not finish the Preview build at HQ"
+		result.BuiltTree = ""
+		err = p.finish(ctx, result)
+	}
+	if err != nil {
+		return fmt.Errorf("settle Preview build: %w", err)
+	}
+	return nil
+}
+
+func (p *previewReport) finish(ctx context.Context, result hq.PreviewBuildFinish) error {
+	return previewWrite(ctx, p.retries, func() error {
+		answer, err := p.hq.FinishPreviewBuild(ctx, p.buildID, result)
 		if err != nil {
 			return fmt.Errorf("finish Preview build: %w", err)
 		}
-		if answer.BuildID != work.build.ID || answer.State != result.Outcome {
-			return &hq.RefusedError{Code: "conflict", Reason: "finish receipt does not match"}
+		if answer.BuildID != p.buildID || answer.State != result.Outcome {
+			return errors.New("finish receipt does not match the Preview build")
 		}
 		return nil
 	})

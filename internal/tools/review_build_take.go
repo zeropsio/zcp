@@ -5,9 +5,11 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
@@ -199,27 +201,89 @@ func previewCandidateName(buildID, main, head string) string {
 	return fmt.Sprintf("preview %x", sum[:16])
 }
 
-// previewTakeReceipt sends one Take. The only evidence that can replace an
-// unanswered reply is the matching, taken build in the link state.
-func previewTakeReceipt(ctx context.Context, hqc hq.Client, build hq.PreviewBuild, take hq.PreviewBuildTake, read func() (hq.MateStateDocument, error), changed <-chan struct{}) (hq.PreviewBuildReceipt, error) {
-	receipt, err := hqc.TakePreviewBuild(ctx, build.ID, take)
-	if err == nil && receipt.BuildID == build.ID && receipt.TakeID != "" {
-		if len(take.Stages) == 0 && receipt.State == hq.PreviewBuildPassed || len(take.Stages) > 0 && receipt.State == hq.PreviewBuildBuilding {
+// previewTakeReceipt rereads the queue and main on each permitted attempt.
+// A take that might have been recorded can only be reconciled through the link.
+func previewTakeReceipt(ctx context.Context, hqc hq.Client, work *previewWork, take *hq.PreviewBuildTake, retries *previewRetries) (hq.PreviewBuildReceipt, error) {
+	for {
+		if err := ctx.Err(); err != nil {
+			return hq.PreviewBuildReceipt{}, fmt.Errorf("take Preview build: %w", err)
+		}
+		main, err := previewQueuedMain(work)
+		if err != nil {
+			return hq.PreviewBuildReceipt{}, fmt.Errorf("confirm the Preview take: %w", err)
+		}
+		if main == "" {
+			return hq.PreviewBuildReceipt{}, nil
+		}
+		take.Main = main
+		work.takeAttempted = true
+		receipt, err := hqc.TakePreviewBuild(ctx, work.build.ID, *take)
+		switch {
+		case err == nil && previewTakeMatches(work.build.ID, *take, receipt):
 			return receipt, nil
+		case previewTakeCanRetry(err):
+			if err := retries.afterFailure(ctx, err); err != nil {
+				return hq.PreviewBuildReceipt{}, fmt.Errorf("retry Preview take: %w", err)
+			}
+		case platform.ClassOf(err) == platform.ClassRefused:
+			return hq.PreviewBuildReceipt{}, fmt.Errorf("take Preview build: %w", err)
+		default:
+			return reconcilePreviewTake(ctx, work, *take)
 		}
 	}
-	if platform.ClassOf(err) == platform.ClassRefused {
-		return hq.PreviewBuildReceipt{}, fmt.Errorf("take Preview build: %w", err)
+}
+
+func previewQueuedMain(work *previewWork) (string, error) {
+	doc, err := work.read()
+	if err != nil {
+		return "", fmt.Errorf("read the Preview queue before Take: %w", err)
 	}
+	if doc.Link != hq.MateLinkLinked || doc.Mate == nil {
+		return "", fmt.Errorf("the Preview queue is unavailable before Take")
+	}
+	current := previewBuildOn(doc.Mate, work.build.ID)
+	if current == nil || current.Head != work.build.Head || previewAdmission(doc.Link, *current) != previewTake {
+		return "", nil
+	}
+	main := previewMain(doc.Mate, work.build.Repo)
+	if main == "" {
+		return "", fmt.Errorf("the repository main is unavailable before Take")
+	}
+	return main, nil
+}
+
+func previewTakeMatches(id string, take hq.PreviewBuildTake, receipt hq.PreviewBuildReceipt) bool {
+	want := hq.PreviewBuildBuilding
+	if len(take.Stages) == 0 {
+		want = hq.PreviewBuildPassed
+	}
+	return receipt.BuildID == id && receipt.TakeID != "" && receipt.State == want
+}
+
+// A 503 from HQ and main_moved are issued before the write. A refused
+// connection never delivered the request. Other lost replies are ambiguous.
+func previewTakeCanRetry(err error) bool {
+	if errors.Is(err, syscall.ECONNREFUSED) {
+		return true
+	}
+	var unavailable *hq.UnavailableError
+	if errors.As(err, &unavailable) {
+		return unavailable.Err == nil
+	}
+	var refused *hq.RefusedError
+	return errors.As(err, &refused) && refused.Status == http.StatusConflict && refused.Reason == "main_moved"
+}
+
+func reconcilePreviewTake(ctx context.Context, work *previewWork, take hq.PreviewBuildTake) (hq.PreviewBuildReceipt, error) {
 	for {
-		doc, readErr := read()
+		doc, readErr := work.read()
 		if readErr == nil && doc.Link == hq.MateLinkLinked && doc.Mate != nil {
-			current := previewBuildOn(doc.Mate, build.ID)
+			current := previewBuildOn(doc.Mate, work.build.ID)
 			if current != nil && current.Head == take.Head && current.Main == take.Main && current.State == hq.PreviewBuildBuilding && current.TakeID != "" && len(take.Stages) > 0 {
-				return hq.PreviewBuildReceipt{BuildID: build.ID, TakeID: current.TakeID, State: current.State}, nil
+				return hq.PreviewBuildReceipt{BuildID: work.build.ID, TakeID: current.TakeID, State: current.State}, nil
 			}
 		}
-		if err := previewChanged(ctx, changed); err != nil {
+		if err := previewChanged(ctx, work.changed); err != nil {
 			return hq.PreviewBuildReceipt{}, fmt.Errorf("reconcile unanswered Preview take: %w", err)
 		}
 	}
@@ -246,9 +310,31 @@ func previewChanged(ctx context.Context, changed <-chan struct{}) error {
 	}
 }
 
-// Progress and Finish are safe to replay with the exact same request. A link
-// replacement is the recovery event after an uncertain answer.
-func previewWrite(ctx context.Context, changed <-chan struct{}, send func() error) error {
+var errPreviewRetriesSpent = errors.New("preview build unavailable after its retries")
+
+type previewRetries struct {
+	used    int
+	retryAt func(context.Context, time.Time) error
+}
+
+func (r *previewRetries) afterFailure(ctx context.Context, cause error) error {
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("wait to retry Preview build: %w", err)
+	}
+	delay := reviewRetryDelay(r.used)
+	if delay == 0 {
+		return fmt.Errorf("%w: %w", errPreviewRetriesSpent, cause)
+	}
+	r.used++
+	if err := r.retryAt(ctx, time.Now().Add(delay)); err != nil {
+		return fmt.Errorf("wait to retry Preview build: %w", err)
+	}
+	return nil
+}
+
+// Each Progress and Finish retry replays the same request on the observer's
+// clock. HQ deduplicates it by take and sequence or terminal result.
+func previewWrite(ctx context.Context, retries *previewRetries, send func() error) error {
 	for {
 		if err := ctx.Err(); err != nil {
 			return fmt.Errorf("write Preview build: %w", err)
@@ -257,11 +343,11 @@ func previewWrite(ctx context.Context, changed <-chan struct{}, send func() erro
 		if err == nil {
 			return nil
 		}
-		if platform.ClassOf(err) == platform.ClassRefused {
+		if platform.ClassOf(err) != platform.ClassUnreachable {
 			return fmt.Errorf("write Preview build: %w", err)
 		}
-		if waitErr := previewChanged(ctx, changed); waitErr != nil {
-			return fmt.Errorf("await Preview build receipt: %w", waitErr)
+		if err := retries.afterFailure(ctx, err); err != nil {
+			return fmt.Errorf("retry Preview write: %w", err)
 		}
 	}
 }

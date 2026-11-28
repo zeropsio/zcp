@@ -373,8 +373,8 @@ func previewBuildPath(id, op string) string {
 	return "/api/mate/preview-builds/" + url.PathEscape(id) + "/" + op
 }
 
-// TakePreviewBuild sends one request. The link, rather than a second take,
-// tells the Mate whether HQ recorded a take whose answer did not arrive.
+// TakePreviewBuild sends one request. The caller uses the link to reconcile
+// a take that might have been recorded.
 func (c Client) TakePreviewBuild(ctx context.Context, id string, take PreviewBuildTake) (PreviewBuildReceipt, error) {
 	var answer PreviewBuildReceipt
 	err := c.Once().call.json(ctx, http.MethodPost, previewBuildPath(id, "take"), c.authorization(), take, &answer)
@@ -383,13 +383,13 @@ func (c Client) TakePreviewBuild(ctx context.Context, id string, take PreviewBui
 
 func (c Client) ReportPreviewBuild(ctx context.Context, id string, report PreviewBuildProgress) (PreviewBuildProgressReceipt, error) {
 	var answer PreviewBuildProgressReceipt
-	err := c.call.json(ctx, http.MethodPost, previewBuildPath(id, "progress"), c.authorization(), report, &answer)
+	err := c.Once().call.json(ctx, http.MethodPost, previewBuildPath(id, "progress"), c.authorization(), report, &answer)
 	return answer, err
 }
 
 func (c Client) FinishPreviewBuild(ctx context.Context, id string, result PreviewBuildFinish) (PreviewBuildReceipt, error) {
 	var answer PreviewBuildReceipt
-	err := c.call.json(ctx, http.MethodPost, previewBuildPath(id, "finish"), c.authorization(), result, &answer)
+	err := c.Once().call.json(ctx, http.MethodPost, previewBuildPath(id, "finish"), c.authorization(), result, &answer)
 	return answer, err
 }
 
