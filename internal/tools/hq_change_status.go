@@ -14,80 +14,25 @@ import (
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
-// What status, zerops_lease status and release, and the release handoff say
-// of a Mate's changes: zcp's own ledger and lease records — a change's
-// standing as the last pass told it — and, for status, lease status, a lease
-// release and the release handoff, each change's standing as the Mate's state
-// names it now, read once (statusHQChanges, leaseGroupChanges,
-// leaseReleaseChanges, releaseOpenChangesWords), with a change merged on a
-// leased branch, or landed with another change, named so.
+// Status and lease guidance combine HQ's standing with the Mate's local
+// change and lease records.
 
 // changeOldAfter is how long a change no lease holds may go untouched in HQ
 // before status labels it old. A label only: nothing closes or releases on
 // idleness without a person.
 const changeOldAfter = 72 * time.Hour
 
-// changeLabels is a change's standing as told, as status and develop's start
-// label it: ready means described, with HQ's mergeability named separately
-// so it cannot imply permission to merge before HQ has judged it.
-func changeLabels(t *workflow.HQChangeTold, now time.Time) []string {
-	if t == nil {
-		return nil
+// changeLabels uses the current branch read or write answer.
+func changeLabels(change hq.Change) []string {
+	var version int
+	if change.AcceptedVersion != nil {
+		version = change.AcceptedVersion.Number
 	}
-	var labels []string
-	if t.Ready != nil {
-		if *t.Ready {
-			labels = append(labels, "ready")
-		} else {
-			labels = append(labels, "draft")
-		}
+	checks := ""
+	if change.PullRequest != nil {
+		checks = change.PullRequest.Checks
 	}
-	switch {
-	case t.Mergeability == hq.MergeConflict:
-		labels = append(labels, "not mergeable: conflicts with main")
-	case t.Mergeability == "empty":
-		labels = append(labels, "not mergeable: no changes against main")
-	case t.Mergeability == "already_merged":
-		labels = append(labels, "not mergeable: already merged into main")
-	case t.Mergeability == "unrelated":
-		labels = append(labels, "not mergeable: unrelated to main")
-	case t.Mergeability != hq.MergeClean && t.Ready != nil && *t.Ready:
-		labels = append(labels, "checking mergeability")
-	}
-	if t.Behind && t.Mergeability != hq.MergeConflict {
-		labels = append(labels, "behind main")
-	}
-	const checksPending = "pending"
-	switch t.Checks {
-	case "failing":
-		labels = append(labels, "GitHub's checks failed")
-	case checksPending:
-		labels = append(labels, "GitHub's checks running")
-	}
-	state, reason := t.ReviewBuildState, t.ReviewBuildReason
-	if state == "awaiting" {
-		if until, err := time.Parse(time.RFC3339, t.ReviewBuildUntil); err == nil && now.After(until) {
-			state, reason = reviewUnavailable, "no result arrived"
-		}
-	}
-	switch state {
-	case "awaiting":
-		labels = append(labels, "Checking it builds")
-	case "failing":
-		labels = append(labels, "Not added yet: did not build")
-	case reviewUnavailable:
-		label := "Could not check the build"
-		if reason != "" {
-			label += " (" + reason + ")"
-		}
-		labels = append(labels, label)
-	case "passing":
-		labels = append(labels, "Build passed")
-	}
-	if t.ChecksGivenUp {
-		labels = append(labels, "over to you")
-	}
-	return labels
+	return workflow.ChangeStandingLabels(change.Standing, version, checks)
 }
 
 // hqLeaseBranch is a lease of an HQ repository: its alias, and the
@@ -125,28 +70,27 @@ func hqStateNow(rt runtime.Info) *hq.MateState {
 // statusHQChanges reads the last-heard state once for changes and unresolved
 // app findings. Without a state, only the ledger's changes remain.
 func statusHQChanges(rt runtime.Info, stateDir, address string, now time.Time, includeProblems bool) (changes []workflow.HQRepoChanges, asLastRead bool, problems []hq.Problem, standing string, state *hq.MateState) {
-	kept := hqChangesStatus(stateDir, address, now, nil)
-	// Environment observation consumes only changes and retains its no-read
-	// behavior when empty. Lifecycle status also asks for app findings.
-	if len(kept) == 0 && !includeProblems {
-		return kept, false, nil, "", nil
-	}
+	local, leases := hqChanges(stateDir), hqLeaseBranches(stateDir, address)
 	if !rt.MateEnabled {
+		kept := hqChangesStatus(local, leases, now, nil)
 		return kept, len(kept) > 0, nil, "", nil
 	}
 	doc, err := hqIdentity(rt).ReadMateState()
 	if err != nil {
-		return kept, true, nil, fmt.Sprintf("The Mate's state has not been heard (%v).", err), nil
+		return hqChangesStatus(local, leases, now, nil), true, nil, fmt.Sprintf("HQ cannot be reached (%v).", err), nil
 	}
-	standing = doc.Standing()
 	heard, err := doc.Heard()
-	if err != nil {
-		if standing == "" {
-			standing = "The Mate's state has not been heard."
-		}
-		return kept, true, nil, standing, nil
+	if includeProblems {
+		problems = hqStateProblems(heard)
 	}
-	return hqChangesStatus(stateDir, address, now, &heard), false, hqStateProblems(heard), standing, &heard
+	if err != nil || doc.Link != hq.MateLinkLinked {
+		standing = "HQ has not sent the Mate's state."
+		if doc.Link != hq.MateLinkLinked {
+			standing = "HQ cannot be reached. " + doc.Standing()
+		}
+		return hqChangesStatus(local, leases, now, nil), true, problems, standing, nil
+	}
+	return hqChangesStatus(local, leases, now, &heard), false, problems, "", &heard
 }
 
 // hqStateProblems forwards every HQ finding from the last-heard state.
@@ -171,14 +115,19 @@ func hqStateProblems(state hq.MateState) []hq.Problem {
 	return problems
 }
 
-// hqChangesStatus is status's Changes section: per repository, each change
-// the ledger keeps — its standing as told, or as state (nil: unread) names it
-// now, the leases on its branch, an open one's last update, and an old one's
-// age — and each branch
-// leases hold with no change yet, `main` aside.
-func hqChangesStatus(stateDir, address string, now time.Time, state *hq.MateState) []workflow.HQRepoChanges {
-	changes := hqChanges(stateDir)
-	leases := hqLeaseBranches(stateDir, address)
+// hqChangesStatus joins the link's open changes and the ledger with local leases.
+func hqChangesStatus(changes []workflow.HQChange, leases []hqLeaseBranch, now time.Time, state *hq.MateState) []workflow.HQRepoChanges {
+	if state != nil && state.AppID != nil {
+		changes = slices.Clone(changes)
+		app := *state.AppID
+		for _, c := range state.Changes {
+			if hq.ChangeIsOpen(c.State) && !slices.ContainsFunc(changes, func(kept workflow.HQChange) bool {
+				return kept.AppID == app && kept.Repo == c.Repo && kept.Number == c.Number
+			}) {
+				changes = append(changes, workflow.HQChange{AppID: app, Repo: c.Repo, Number: c.Number, Branch: c.Branch})
+			}
+		}
+	}
 	type repoKey struct{ appID, repo string }
 	var keys []repoKey
 	add := func(k repoKey) {
@@ -209,7 +158,7 @@ func hqChangesStatus(stateDir, address string, now time.Time, state *hq.MateStat
 		repo := workflow.HQRepoChanges{Repo: k.repo}
 		var branches []string
 		for _, c := range changesIn(changes, k.appID, k.repo) {
-			line, told := changeLineNow(c, state, now)
+			line, told := changeLineNow(c, state)
 			line.Leases = held(k, c.Branch)
 			if updated := changeUpdatedWords(told, now); updated != "" {
 				line.Labels = append(line.Labels, updated)
@@ -237,46 +186,29 @@ func hqChangesStatus(stateDir, address string, now time.Time, state *hq.MateStat
 	return out
 }
 
-// changeLineNow is c's status line by what state (nil: unread) names it now —
-// still open, its standing now; merged, or landed with another change; closed
-// or no longer listed, said so — or, unread, unknown or of another
-// application, its standing as told. told is its standing as an open change,
-// nil once it is not one.
-func changeLineNow(c workflow.HQChange, state *hq.MateState, now time.Time) (workflow.HQChangeLine, *workflow.HQChangeTold) {
-	line := workflow.HQChangeLine{Number: c.Number, Branch: c.Branch, Labels: changeLabels(c.Told, now)}
-	line.Open = c.Told == nil || c.Told.State == "" || hq.ChangeIsOpen(c.Told.State)
-	if c.Told != nil && c.Told.State == hq.ChangeClosed {
-		line.Labels = []string{"closed without merging"}
-	}
-	if state != nil && state.Rev < c.StateRev {
-		line.Labels = append(line.Labels, "waiting for HQ's state after this write")
-		return line, c.Told
-	}
+// changeLineNow reports the current HQ standing when the link has it and
+// keeps the local identity when that standing is unknown.
+func changeLineNow(c workflow.HQChange, state *hq.MateState) (workflow.HQChangeLine, *workflow.HQChangeTold) {
+	line := workflow.HQChangeLine{Number: c.Number, Branch: c.Branch}
 	if state == nil || state.AppID == nil || *state.AppID != c.AppID {
-		return line, c.Told
+		return line, nil
 	}
-	outcome, s := outcomeOf(*state, c)
-	switch outcome {
-	case changeStillOpen:
-		line.Open = true
-		standing := standingOf(*s)
-		line.Labels = changeLabels(&standing, now)
-		return line, &standing
-	case changeMerged:
-		line.Open = false
-		line.Labels, line.Merged = nil, true
-	case changeLandedWith:
-		line.Open = false
-		line.Labels, line.LandedWith = nil, s.CarriedBy()
-	case changeClosed:
-		line.Open = false
-		line.Labels = []string{"closed without merging"}
-	case changeUnlisted:
-		line.Open = false
-		line.Labels = []string{"no longer open"}
-	case changeUnknown:
-		return line, c.Told
+	if state.Rev < c.StateRev {
+		line.Labels = []string{"waiting for HQ's state after this write"}
+		return line, nil
 	}
+	outcome, change := outcomeOf(*state, c)
+	if change == nil {
+		return line, nil
+	}
+	line.Labels = workflow.ChangeStandingLabels(change.Standing, change.AcceptedVersion, change.Checks)
+	line.Open = hq.ChangeIsOpen(change.State)
+	if line.Open {
+		told := standingOf(*change)
+		return line, &told
+	}
+	line.Merged = outcome == changeMerged
+	line.LandedWith = change.CarriedBy()
 	return line, nil
 }
 
@@ -300,7 +232,8 @@ func landedOn(state *hq.MateState, appID, repo, branch string) *workflow.HQChang
 		return nil
 	}
 	c := state.Changes[newest]
-	return &workflow.HQChangeLine{Number: c.Number, Branch: branch, Merged: c.State == hq.ChangeMerged, LandedWith: c.CarriedBy()}
+	return &workflow.HQChangeLine{Number: c.Number, Branch: branch, Merged: c.State == hq.ChangeMerged, LandedWith: c.CarriedBy(),
+		Labels: workflow.ChangeStandingLabels(c.Standing, c.AcceptedVersion, c.Checks)}
 }
 
 // changeAge is how long ago HQ last changed a change as last told, 0 when
@@ -323,22 +256,14 @@ const handedToYou = "handed to you"
 // openChangeLabels is how develop's start and the refusal past five open
 // changes label an open change: handed to this Mate, its standing as told
 // (nil: none known), and when HQ last changed it.
-func openChangeLabels(handed bool, told *workflow.HQChangeTold, now time.Time) []string {
-	var labels []string
+func openChangeLabels(handed bool, labels []string, told *workflow.HQChangeTold, now time.Time) []string {
 	if handed {
 		labels = append(labels, handedToYou)
 	}
-	labels = append(labels, changeLabels(told, now)...)
 	if updated := changeUpdatedWords(told, now); updated != "" {
 		labels = append(labels, updated)
 	}
 	return labels
-}
-
-// openChangeLabelsOf labels c, an open change as the ledger or the Mate's
-// state names it (openChangesOf), handed by how it came to the Mate.
-func openChangeLabelsOf(c workflow.HQChange, now time.Time) []string {
-	return openChangeLabels(c.Source == workflow.HQChangeFromHanded, c.Told, now)
 }
 
 // changeUpdatedWords says how long ago HQ last changed a change as told — in
@@ -446,7 +371,7 @@ func groupChange(changes []workflow.HQChange, state *hq.MateState, g hqLeaseBran
 		if c.Branch != g.branch {
 			continue
 		}
-		line, told := changeLineNow(c, state, time.Now())
+		line, told := changeLineNow(c, state)
 		if line.Landing() != "" {
 			landed, open = &line, nil
 			continue

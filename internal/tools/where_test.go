@@ -55,7 +55,7 @@ func TestWhere_WGPart_UsesTheStatusPartName(t *testing.T) {
 }
 
 // WG-STANDING — Where lists only open changes without a working copy, while their standing leaves existing tool JSON unchanged.
-// witness: internal/tools/hq_change_status.go | line.Labels, line.Merged = nil, true → line.Labels, line.Merged, line.Open = nil, true, true
+// witness: internal/tools/hq_change_status.go | line.Open = hq.ChangeIsOpen(change.State) → line.Open = true
 func TestWhere_WGStanding_ListsOnlyOpenChanges(t *testing.T) {
 	t.Parallel()
 	app := "app-1"
@@ -67,13 +67,13 @@ func TestWhere_WGStanding_ListsOnlyOpenChanges(t *testing.T) {
 		open                    bool
 	}{
 		{"open", hq.ChangeOpen, `{"number":7,"branch":"feature","labels":null,"leases":null,"merged":false}`, header, true},
-		{"closed", hq.ChangeClosed, `{"number":7,"branch":"feature","labels":["closed without merging"],"leases":null,"merged":false}`, "", false},
+		{"closed", hq.ChangeClosed, `{"number":7,"branch":"feature","labels":null,"leases":null,"merged":false}`, "", false},
 		{"merged", hq.ChangeMerged, `{"number":7,"branch":"feature","labels":null,"leases":null,"merged":true}`, "", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			state := &hq.MateState{AppID: &app, Changes: []hq.MateChange{{Repo: "app", Number: 7, Branch: "feature", State: tc.state}}}
-			line, _ := changeLineNow(change, state, at)
+			line, _ := changeLineNow(change, state)
 			wire, err := json.Marshal(line)
 			if err != nil || line.Open != tc.open || string(wire) != tc.wire {
 				t.Fatalf("open = %v; wire = %s, err = %v; want %v and %s", line.Open, wire, err, tc.open, tc.wire)
@@ -200,7 +200,7 @@ func TestWhere_WGFresh_LastHeardCannotOpenChange(t *testing.T) {
 	facts := workflow.WhereFacts{Copies: []workflow.WhereCopy{{Name: "pool-1", Part: "api", Branch: "feature", Lease: true, State: "held", HasHQ: true}}}
 	branches := map[string]whereEvent{"pool-1": {value: "feature", head: "head"}}
 	refs := map[string]whereEvent{"pool-1": {ref: &topology.BranchRef{Head: "head", Published: true}}}
-	planWhereEdits(&facts, map[string]string{"pool-1": "app"}, branches, refs, nil, time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC))
+	planWhereEdits(&facts, map[string]string{"pool-1": "app"}, branches, refs, nil)
 	if got := facts.Copies[0].Step; got == nil || got.Action != workflow.EditUnknown || got.Reason != "HQ was not read" || facts.Copies[0].HasHQ {
 		t.Errorf("last-heard absence was accepted: %+v", facts.Copies[0])
 	}
@@ -221,7 +221,7 @@ func TestWhere_WGHead_NamesAbsentBranchOrCommit(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			facts := workflow.WhereFacts{Copies: []workflow.WhereCopy{{Name: "pool-1", Part: "api", Branch: "feature", Lease: true, State: "held", HasHQ: true}}}
-			planWhereEdits(&facts, map[string]string{"pool-1": "app"}, map[string]whereEvent{"pool-1": tc.branch}, nil, nil, time.Time{})
+			planWhereEdits(&facts, map[string]string{"pool-1": "app"}, map[string]whereEvent{"pool-1": tc.branch}, nil, nil)
 			if got := facts.Copies[0].Step; got == nil || got.Action != workflow.EditUnknown || got.Reason != tc.want {
 				t.Errorf("step = %+v, want unknown: %s", got, tc.want)
 			}
@@ -232,7 +232,6 @@ func TestWhere_WGHead_NamesAbsentBranchOrCommit(t *testing.T) {
 // witness: internal/tools/where.go | repos[other.Name] != repos[workcopy.Name] → repos[other.Name] == repos[workcopy.Name]
 func TestWhere_WGGroup_UnreadOtherCopyPreventsHandover(t *testing.T) {
 	t.Parallel()
-	ready := true
 	head := "head"
 	facts := workflow.WhereFacts{Copies: []workflow.WhereCopy{
 		{Name: "pool-1", Part: "api", Branch: "feature", Lease: true, State: "held", HasHQ: true},
@@ -240,8 +239,8 @@ func TestWhere_WGGroup_UnreadOtherCopyPreventsHandover(t *testing.T) {
 	}}
 	branches := map[string]whereEvent{"pool-1": {value: "feature", head: head}, "pool-2": {err: errors.New("offline")}}
 	refs := map[string]whereEvent{"pool-1": {ref: &topology.BranchRef{Head: head, Published: true}}}
-	hqReads := map[string]whereEvent{"pool-1": {change: &hq.Change{Number: 7, Head: &head, Ready: &ready}}}
-	planWhereEdits(&facts, map[string]string{"pool-1": "app", "pool-2": "app"}, branches, refs, hqReads, time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC))
+	hqReads := map[string]whereEvent{"pool-1": {change: &hq.Change{Number: 7, Head: &head, Standing: hq.ChangeStanding{Draft: &hq.StandingSide{Kind: hq.DraftReady}}}}}
+	planWhereEdits(&facts, map[string]string{"pool-1": "app", "pool-2": "app"}, branches, refs, hqReads)
 	if got := facts.Copies[0].Step; got == nil || got.Action != "read" || got.Copy != "pool-2" {
 		t.Errorf("readable copy falsely handed over: %+v", got)
 	}
@@ -250,18 +249,18 @@ func TestWhere_WGGroup_UnreadOtherCopyPreventsHandover(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/hq_change_description.go | ReviewBuild: current.ReviewBuild → ReviewBuild: nil
-func TestWhere_WGReviewStep_FreshFailureReachesPlanner(t *testing.T) {
+// witness: internal/tools/hq_change_description.go | change.DraftKind = current.Standing.Draft.Kind → change.DraftKind = hq.DraftWorking
+func TestWhere_WGFailureStep_FreshFailureReachesPlanner(t *testing.T) {
 	t.Parallel()
-	ready, head := true, "head"
+	head := "head"
 	facts := workflow.WhereFacts{Copies: []workflow.WhereCopy{{Name: "appdev", Branch: "feature", HasHQ: true}}}
 	branches := map[string]whereEvent{"appdev": {value: "feature", head: head}}
 	refs := map[string]whereEvent{"appdev": {ref: &topology.BranchRef{Head: head, Published: true}}}
-	reads := map[string]whereEvent{"appdev": {change: &hq.Change{Number: 7, Head: &head, Ready: &ready, ReviewBuild: &hq.ReviewBuild{Head: head, State: "failing", Parts: []hq.ReviewBuildPart{{Setup: "prod", Outcome: "failed"}}}}}}
-	planWhereEdits(&facts, map[string]string{"appdev": "app"}, branches, refs, reads, time.Time{})
+	reads := map[string]whereEvent{"appdev": {change: &hq.Change{Number: 7, Head: &head, Standing: hq.ChangeStanding{Draft: &hq.StandingSide{Kind: hq.DraftFailed}}}}}
+	planWhereEdits(&facts, map[string]string{"appdev": "app"}, branches, refs, reads)
 	step := facts.Copies[0].Step
-	if step == nil || step.Words() != `read failure (zerops_check_log repo="app" change=7 setup="prod"; omit setup to list and read other failed parts), fix and verify in the same draft, commit and push; the build retries automatically in appdev` {
-		t.Fatalf("step = %+v; want the failed setup's repair step", step)
+	if step == nil || step.Words() != `read the Preview build failure (zerops_check_log repo="app" change=7), fix and verify in the same draft, commit, push and describe it in appdev` {
+		t.Fatalf("step = %+v; want HQ's failed draft repair step", step)
 	}
 }
 
@@ -294,7 +293,11 @@ func TestWhere_WGNoCopy_SelectsTheRepositorysDevHalf(t *testing.T) {
 			t.Parallel()
 			branches := map[string]whereEvent{"appdev": {value: tc.branch, head: head, dirty: tc.dirty}}
 			refs := map[string]whereEvent{"appdev": {ref: &topology.BranchRef{Head: head, Published: true}}}
-			reads := map[string]whereEvent{"appdev": {change: &hq.Change{Number: 6, Head: &head, Ready: &tc.ready}}}
+			kind := hq.DraftWorking
+			if tc.ready {
+				kind = hq.DraftReady
+			}
+			reads := map[string]whereEvent{"appdev": {change: &hq.Change{Number: 6, Head: &head, Standing: hq.ChangeStanding{Draft: &hq.StandingSide{Kind: kind}}}}}
 			if tc.branch == "main" {
 				ssh := &stubSSH{output: []byte(tc.baseRead)}
 				if tc.baseReadFails {
@@ -399,7 +402,6 @@ func TestDescribed_WGDescribedHead_OnlySameCommitHandedOver(t *testing.T) {
 	t.Parallel()
 	head := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	other := "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-	now := time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC)
 	for _, tc := range []struct {
 		name string
 		step workflow.EditStep
@@ -416,54 +418,11 @@ func TestDescribed_WGDescribedHead_OnlySameCommitHandedOver(t *testing.T) {
 			if got := describedAtHandedOverHead(7, head, tc.step); got != tc.want {
 				t.Fatalf("handed over = %v, want %v", got, tc.want)
 			}
-			answer := describedHandover(7, head, tc.step, nil, now)
+			answer := describedHandover(7, head, tc.step, nil)
 			if tc.step.Copy != "" && !strings.Contains(answer, tc.step.Copy) {
 				t.Fatalf("answer omitted the copy holding work: %s", answer)
 			}
 			t.Log(answer)
-		})
-	}
-}
-
-// witness: internal/tools/hq_change_description.go | direct them to Open draft for this change in Mate → give the person the stage's public address
-func TestDescribed_WGPoolAddress_DraftAndAppStayDistinct(t *testing.T) {
-	t.Parallel()
-	const head = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-	step := workflow.EditStep{Action: workflow.EditHandedOver, Head: head, Number: 7}
-	answer := describedHandover(7, head, step, nil, time.Time{})
-	for _, want := range []string{"direct them to Open draft for this change in Mate", "app changes only when adding succeeds", "Before the first add, say the app has no address yet.", "After an add, for an app with an address, direct them to Open <app name> and Copy link in Mate", "Your app shows what has been added to it and is the address to bookmark and share; a draft is seen only in Mate until it is added.", "For an added part with no address other people can open, follow Words for the person.", "Never put a hostname or address in chat"} {
-		if !strings.Contains(answer, want) {
-			t.Errorf("handover omitted %q: %s", want, answer)
-		}
-	}
-	if strings.Contains(answer, "app gets its address when the draft is added") || strings.Contains(answer, "Addresses") {
-		t.Errorf("handover promises an address or repeats its procedure: %s", answer)
-	}
-}
-
-// witness: internal/tools/hq_change_description.go | current.ReviewBuild.Head == head → current.ReviewBuild.Head != head
-func TestDescribed_WGReviewPromise_OnlyObservedHeadAwaits(t *testing.T) {
-	t.Parallel()
-	head := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-	other := "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-	now := time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC)
-	step := workflow.EditStep{Action: "handed over", Head: head, Number: 7}
-	for _, tc := range []struct {
-		name    string
-		current *hq.Change
-		wait    bool
-	}{
-		{name: "no observation"},
-		{name: "other head", current: &hq.Change{ReviewBuild: &hq.ReviewBuild{Head: other, State: "awaiting", Until: "2026-11-27T12:30:00Z"}}},
-		{name: "current head", current: &hq.Change{ReviewBuild: &hq.ReviewBuild{Head: head, State: "awaiting", Until: "2026-11-27T12:30:00Z"}}, wait: true},
-		{name: "deadline passed", current: &hq.Change{ReviewBuild: &hq.ReviewBuild{Head: head, State: "awaiting", Until: "2026-11-27T11:30:00Z"}}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			answer := describedHandover(7, head, step, tc.current, now)
-			if got := strings.Contains(answer, "Checking it builds"); got != tc.wait {
-				t.Fatalf("awaiting promise = %v, want %v: %s", got, tc.wait, answer)
-			}
 		})
 	}
 }
@@ -523,7 +482,7 @@ func TestDescription_WGMovedStep_RefusalKeepsWordsAndNamesStep(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			result := descriptionWriteFailure("", changeRef{Number: 7}, changeDescriptionResult{Kept: true}, "words", head, "", 1, describeServed,
+			result := descriptionWriteFailure("", changeRef{Number: 7}, changeDescriptionResult{Kept: true}, "words", head, "",
 				&hq.RefusedError{Status: 409, Code: "conflict", Reason: "head_moved"}, nil, func() workflow.EditStep { return tc.step })
 			var got changeDescriptionResult
 			if err := json.Unmarshal([]byte(resultText(t, result)), &got); err != nil {

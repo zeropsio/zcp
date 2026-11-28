@@ -75,12 +75,12 @@ type EditCopy struct {
 
 // EditChange is HQ's open change, as answered for this branch now.
 type EditChange struct {
-	Number        int
-	Repo, Head    string
-	Ready         *bool
-	ReviewBuild   *hq.ReviewBuild
-	Behind        bool
-	ChecksGivenUp bool
+	Number       int
+	Repo         string
+	Head         string
+	DraftKind    string
+	AcceptedHead string
+	Behind       bool
 }
 
 // EditStep is the next action and the copy that needs it.
@@ -141,33 +141,22 @@ func PlanEdit(copies []EditCopy, change *EditChange, fresh, beforeEdit bool) Edi
 	if change == nil {
 		return EditStep{Action: "open change with a description", Head: copies[0].Ref.Head}
 	}
-	if change.Head == "" || change.Head != copies[0].Ref.Head || change.Ready == nil {
-		return EditStep{Action: EditUnknown, Reason: "HQ's change head or readiness was not read at this head"}
+	if change.Head == "" || change.Head != copies[0].Ref.Head {
+		return EditStep{Action: EditUnknown, Reason: "HQ's change head differs from the checkout"}
 	}
-	if build := change.ReviewBuild; build != nil && build.Head == change.Head && build.State == "failing" {
-		if change.ChecksGivenUp {
-			return EditStep{Action: "ask the person about the failed build; the draft stays open", Copy: copies[0].Name}
-		}
+	if change.DraftKind == hq.DraftFailed {
 		log := fmt.Sprintf("zerops_check_log repo=%q change=%d", change.Repo, change.Number)
-		setup := ""
-		for _, part := range build.Parts {
-			if part.Outcome == "failed" && part.Setup != "" {
-				setup = part.Setup
-				break
-			}
-		}
-		if setup == "" {
-			log += "; then read each failed part with setup"
-		} else {
-			log += fmt.Sprintf(" setup=%q; omit setup to list and read other failed parts", setup)
-		}
-		return EditStep{Action: "read failure (" + log + "), fix and verify in the same draft, commit and push; the build retries automatically", Copy: copies[0].Name}
+		return EditStep{Action: "read the Preview build failure (" + log + "), fix and verify in the same draft, commit, push and describe it", Copy: copies[0].Name}
 	}
+	handedOver := change.DraftKind == hq.DraftReady || (change.DraftKind == "" && change.AcceptedHead == change.Head)
 	if beforeEdit && change.Behind {
-		return EditStep{Action: EditRefreshBase, Copy: copies[0].Name, ReadyToSwitch: *change.Ready}
+		return EditStep{Action: EditRefreshBase, Copy: copies[0].Name, ReadyToSwitch: handedOver}
 	}
-	if !*change.Ready {
+	if change.DraftKind == hq.DraftWorking {
 		return EditStep{Action: "describe change", Head: change.Head, Number: change.Number}
+	}
+	if !handedOver {
+		return EditStep{Action: EditUnknown, Reason: "HQ has not reported this draft ready or accepted"}
 	}
 	return EditStep{Action: EditHandedOver, Head: change.Head, Number: change.Number}
 }

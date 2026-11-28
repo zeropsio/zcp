@@ -136,7 +136,7 @@ func readDescriptionCopy(ctx context.Context, ssh ops.SSHDeployer, stateDir, add
 				refs[workcopy.name] = readBaseUnpushed(ctx, ssh, read)
 			}
 			facts := workflow.WhereFacts{Copies: []workflow.WhereCopy{classic}}
-			planWhereEdits(&facts, nil, map[string]whereEvent{workcopy.name: read}, refs, nil, time.Time{})
+			planWhereEdits(&facts, nil, map[string]whereEvent{workcopy.name: read}, refs, nil)
 			classic = facts.Copies[0]
 		}
 		return descriptionCopy{}, missingDescriptionCopy(target, &classic)
@@ -230,30 +230,26 @@ func editChange(current *hq.Change, repo string) *workflow.EditChange {
 	if current.Head != nil {
 		head = *current.Head
 	}
-	return &workflow.EditChange{Number: current.Number, Repo: repo, Head: head, Ready: current.Ready, ReviewBuild: current.ReviewBuild, Behind: current.Behind, ChecksGivenUp: current.ChecksGivenUp != nil}
+	change := &workflow.EditChange{Number: current.Number, Repo: repo, Head: head, Behind: current.Behind}
+	if current.Standing.Draft != nil {
+		change.DraftKind = current.Standing.Draft.Kind
+	}
+	if current.AcceptedVersion != nil {
+		change.AcceptedHead = current.AcceptedVersion.Head
+	}
+	return change
 }
 
 func describedAtHandedOverHead(number int, head string, step workflow.EditStep) bool {
 	return step.Action == workflow.EditHandedOver && step.Head == head && step.Number == number
 }
 
-// describedHandover never says a build is running without HQ's observation.
-func describedHandover(number int, head string, step workflow.EditStep, current *hq.Change, now time.Time) string {
+func describedHandover(number int, head string, step workflow.EditStep, current *hq.Change) string {
 	prefix := fmt.Sprintf("Change #%d described at %s", number, workflow.ShortEditHead(head))
-	if describedAtHandedOverHead(number, head, step) {
-		message := fmt.Sprintf("Change #%d is handed over at %s", number, workflow.ShortEditHead(head))
-		build := ""
-		if current != nil && current.ReviewBuild != nil && current.ReviewBuild.Head == head {
-			for _, label := range describedLabels(*current, now) {
-				switch {
-				case label == "Checking it builds", label == "Not added yet: did not build", label == "Build passed", strings.HasPrefix(label, "Could not check the build"):
-					build = "; " + label
-				}
-			}
-		}
-		message += build + "."
-		message += ` Tell the person what is ready as a draft and direct them to Open draft for this change in Mate, never a raw address. The draft is visible only to them there. The person can choose Add to your app; the app changes only when adding succeeds. Before the first add, say the app has no address yet. After an add, for an app with an address, direct them to Open <app name> and Copy link in Mate; say: Your app shows what has been added to it and is the address to bookmark and share; a draft is seen only in Mate until it is added. For an added part with no address other people can open, follow Words for the person. Never put a hostname or address in chat or the description, and never promise the app already has the draft. If adding fails and you fix it, explain the cause in one plain sentence and say you fixed this same draft and are trying again.`
-		return message + " End your turn."
+	if describedAtHandedOverHead(number, head, step) && current != nil &&
+		current.Standing.Draft != nil && current.Standing.Draft.Kind == hq.DraftReady {
+		return fmt.Sprintf("Draft #%d is ready at %s. ", number, workflow.ShortEditHead(head)) +
+			"Tell the author what is ready as a draft. Direct them to Open draft in Mate and press Accept. End your turn."
 	}
 	if step.Action == "commit" && step.Copy != "" {
 		return fmt.Sprintf("%s, but %s holds uncommitted work: not handed over.", prefix, step.Copy)
@@ -383,8 +379,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, ssh ops.SSHDep
 		// change that is not open.
 		return jsonResult(changeDescriptionResult{
 			Service: service, Parts: parts,
-			Message: fmt.Sprintf("No change of this Mate is open %s in HQ, so there is nothing to describe yet. Describe the change once it is open and holds the work — %s.",
-				describedWhere(target), reviewAskedOnlyThen(state.MergeLimited)),
+			Message: fmt.Sprintf("This Mate has no open change %s in HQ. Describe its draft once it holds the work.", describedWhere(target)),
 		}), nil, nil
 	}
 	release, refusal := holdChangeToDescribe(ctx, stateDir, target, number)
@@ -406,37 +401,30 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, ssh ops.SSHDep
 	keepErr := keepChangeDescription(stateDir, ref, pick, text, title, workcopy.head)
 
 	url := hqc.ChangeURL(target.AppID, target.Repo, number)
-	answered, tries, away, err := putDescriptionRetried(ctx, hqc, stateDir, ref, text, title, workcopy.head)
+	answered, err := putChangeDescription(ctx, hqc, stateDir, ref, text, title, workcopy.head)
 	if err != nil {
 		result := changeDescriptionResult{Service: service, Parts: parts, PullRequest: number, PullRequestURL: url, Kept: true}
 		readStep := func() workflow.EditStep {
 			step, _ := readHandoverStep(ctx, ssh, hqc, stateDir, target, workcopy)
 			return step
 		}
-		return descriptionWriteFailure(stateDir, ref, result, text, workcopy.head, hqc.Address(), tries, away, err, keepErr, readStep), nil, nil
+		return descriptionWriteFailure(stateDir, ref, result, text, workcopy.head, hqc.Address(), err, keepErr, readStep), nil, nil
 	}
 	step, current := readHandoverStep(ctx, ssh, hqc, stateDir, target, workcopy)
-	message := describedHandover(number, workcopy.head, step, current, time.Now())
-	if extra := applicationReadyWords(state) + mergeLimitedNote(state.MergeLimited); extra != "" {
-		if prefix, found := strings.CutSuffix(message, " End your turn."); found {
-			message = prefix + extra + " End your turn."
-		} else {
-			message += extra
-		}
-	}
+	message := describedHandover(number, workcopy.head, step, current)
 	return jsonResult(changeDescriptionResult{
 		Service:        service,
 		Parts:          parts,
 		PullRequest:    number,
 		PullRequestURL: url,
 		Described:      true,
-		Labels:         describedLabels(answered, time.Now()),
+		Labels:         changeLabels(answered),
 		Message:        message,
 	}), nil, nil
 }
 
 // descriptionWriteFailure preserves only words that can still be put on this change.
-func descriptionWriteFailure(stateDir string, ref changeRef, result changeDescriptionResult, text, head, address string, tries int, away describeAway, err, keepErr error, readStep func() workflow.EditStep) *mcp.CallToolResult {
+func descriptionWriteFailure(stateDir string, ref changeRef, result changeDescriptionResult, text, head, address string, err, keepErr error, readStep func() workflow.EditStep) *mcp.CallToolResult {
 	number := ref.Number
 	var refused *hq.RefusedError
 	if errors.As(err, &refused) && refused.Reason == "head_moved" && keepErr == nil {
@@ -466,26 +454,13 @@ func descriptionWriteFailure(stateDir string, ref changeRef, result changeDescri
 	if refusal := accessRefusal(err); refusal != "" {
 		result.Message = fmt.Sprintf("Nothing was written onto change #%d: %s — this Mate's access, not the words or their pictures. "+
 			"The description is kept; call describe-change again once the access is back, and if it is still refused, tell the person their Mate's access to HQ is refused.", number, refusal)
-	} else if away != describeServed {
-		result.Message = describeNotLanded(address, number, tries, away, err)
+	} else if platform.ClassOf(err) == platform.ClassUnreachable {
+		result.Message = fmt.Sprintf("HQ at %s did not confirm the description of draft #%d (%s). The words are kept for this draft.",
+			address, number, hqNotServingWords(err))
 	} else {
 		result.Message = fmt.Sprintf("HQ did not take the description of change #%d (%v). It is kept; call describe-change again to put it on #%d.", number, err, number)
 	}
 	return jsonResult(result)
-}
-
-// describedLabels labels the change HQ answered the describe with, as status
-// labels a change (changeLabels): the write's own answer, so no state read
-// older than it judges the change. An answer without ready comes from an
-// older HQ and is read as ready.
-func describedLabels(c hq.Change, now time.Time) []string {
-	ready := true
-	if c.Ready != nil {
-		ready = *c.Ready
-	}
-	standing := workflow.HQChangeTold{State: c.State, Ready: &ready, Mergeability: c.Mergeability, Behind: c.Behind}
-	reviewBuildAsTold(&standing, c.ReviewBuild, c.ChecksGivenUp != nil)
-	return changeLabels(&standing, now)
 }
 
 // changeRef is one change of the Mate's in HQ: appID's repo, number.
@@ -648,21 +623,20 @@ func keepChangeDescription(stateDir string, ref changeRef, pick changePick, text
 
 // putChangeDescription sets text as the change's description — its pictures
 // attached to the change first (changeBody) — and title, when one is given,
-// as its title, in one edit: HQ asks the person to review the change from
-// then, at the head it has. Once HQ took it, the words the ledger kept are
+// as its title. HQ records a ready revision at the pinned head. Once HQ
+// takes it, the words the ledger kept are
 // forgotten, unless newer ones were kept meanwhile, which stay for the next
 // put. Nothing is written when a picture could not be attached: never a
 // description with a broken picture. It answers the change as HQ answered the
 // edit.
 func putChangeDescription(ctx context.Context, hqc hq.Client, stateDir string, ref changeRef, text, title, head string) (hq.Change, error) {
+	hqc = hqc.Once().Bounded(hqConnectBound, hqCallTimeout)
 	body, err := changeBody(ctx, hqc, stateDir, ref, text)
 	if err != nil {
 		return hq.Change{}, err
 	}
 	edit := descriptionEdit(body, title, head)
-	callCtx, cancel := context.WithTimeout(ctx, hqCallTimeout)
-	defer cancel()
-	change, err := hqc.EditChange(callCtx, ref.Repo, ref.Number, edit)
+	change, err := hqc.EditChange(ctx, ref.Repo, ref.Number, edit)
 	if change.StateRev > 0 {
 		if recordErr := rememberChangeRevision(stateDir, ref, change.StateRev); recordErr != nil {
 			return hq.Change{}, fmt.Errorf("record HQ's write after edit: %w", recordErr)

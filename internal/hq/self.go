@@ -131,10 +131,9 @@ type MateChange struct {
 	Branch string `json:"branch"`
 	// Handed is a change a person handed this Mate from a Mate that is gone:
 	// the Mate's own now, on the branch it was on.
-	Handed bool `json:"handed,omitempty"`
-	// Ready is whether the change is described at its head — asks for the
-	// person's review — rather than a draft; nil from an HQ older than it.
-	Ready *bool `json:"ready,omitempty"`
+	Handed   bool            `json:"handed,omitempty"`
+	Revision *ChangeRevision `json:"revision,omitempty"`
+	Standing ChangeStanding  `json:"standing"`
 	// Mergeability is how the change merges into `main` as HQ last judged it
 	// (clean, conflict, empty, already_merged, unrelated, unknown); "" from
 	// an HQ older than it.
@@ -142,14 +141,13 @@ type MateChange struct {
 	// Behind is whether `main` moved past the change's merge base, judged
 	// with Mergeability; nil from an HQ older than it.
 	Behind *bool `json:"behind,omitempty"`
-	// Checks is the head's GitHub checks verdict (passing, pending, failing);
+	// Checks is the accepted head's GitHub checks verdict (passing, pending, failing);
 	// "" while none are known or from an HQ older than it.
 	Checks string `json:"checks,omitempty"`
 	// AcceptedHead is the latest frozen accepted head, or nil before Accept.
-	AcceptedHead *string `json:"acceptedHead"`
-	// ReviewBuild is still read by the change status and description surfaces.
-	ReviewBuild   *ReviewBuild   `json:"reviewBuild,omitempty"`
-	ChecksGivenUp *ChecksGivenUp `json:"checksGivenUp,omitempty"`
+	AcceptedHead    *string        `json:"acceptedHead"`
+	AcceptedVersion int            `json:"acceptedVersion,omitempty"`
+	ChecksGivenUp   *ChecksGivenUp `json:"checksGivenUp,omitempty"`
 	// UpdatedAt is when HQ last changed its record of the change, RFC 3339;
 	// "" from an HQ older than it.
 	UpdatedAt string `json:"updatedAt,omitempty"`
@@ -168,40 +166,9 @@ type MateChange struct {
 	RecipeValidation *RecipeValidation `json:"recipeValidation,omitempty"`
 }
 
-// ChecksGivenUp is why a person is needed for a change's failing checks.
+// ChecksGivenUp is HQ's reason for handing off the accepted head's checks.
 type ChecksGivenUp struct {
 	Reason string `json:"reason"`
-}
-
-// ReviewBuild is HQ's read of the Mate's Review build at a change's head.
-type ReviewBuild struct {
-	State  string            `json:"state"`
-	Head   string            `json:"head"`
-	Main   *string           `json:"main,omitempty"`
-	Take   string            `json:"take,omitempty"`
-	At     string            `json:"at"`
-	Until  string            `json:"until,omitempty"`
-	Reason string            `json:"reason,omitempty"`
-	Parts  []ReviewBuildPart `json:"parts,omitempty"`
-}
-
-// ReviewBuildPart is one setup's stage observation at that head.
-type ReviewBuildPart struct {
-	Part         string            `json:"part,omitempty"`
-	Setup        string            `json:"setup"`
-	Stage        string            `json:"stage"`
-	Outcome      string            `json:"outcome"`
-	Phase        string            `json:"phase,omitempty"`
-	AppVersionID string            `json:"appVersionId,omitempty"`
-	Reason       string            `json:"reason,omitempty"`
-	Probe        *ReviewBuildProbe `json:"probe,omitempty"`
-}
-
-// ReviewBuildProbe is the stage's public health observation.
-type ReviewBuildProbe struct {
-	URL    string `json:"url"`
-	Status *int   `json:"status,omitempty"`
-	At     string `json:"at"`
 }
 
 // CarriedBy is the number of the change whose landing put all of c's work on

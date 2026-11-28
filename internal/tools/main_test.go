@@ -1,7 +1,6 @@
 package tools
 
 import (
-	"context"
 	"encoding/pem"
 	"fmt"
 	"net/http"
@@ -9,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/zeropsio/zcp/internal/testgit"
 )
@@ -23,9 +21,7 @@ import (
 //     the enclosing checkout's configuration stays byte-identical.
 //   - GIT_SSL_CAINFO: zcp's own git against a fake HQ trusts its
 //     certificate, one fixed certificate for every httptest TLS server.
-//   - the step-4c session-auth loop tries twice without a pause, and a
-//     describe's tries record their waits on the lab that asked
-//     (withDescribeWaits) rather than wait them out.
+//   - the step-4c session-auth loop tries twice without a pause.
 //
 // non-parallel: package Git environment, origin CA and retry controls are set once before tests.
 func TestMain(m *testing.M) {
@@ -54,20 +50,5 @@ func runPackageTests(m *testing.M) (int, error) {
 		return 0, err
 	}
 	gitPushSessionAuthAttempts, gitPushSessionAuthDelay = 2, 0
-	describeRetry.pause = func(ctx context.Context, d time.Duration) error {
-		if lab, ok := ctx.Value(describeWaitsKey{}).(*hqLab); ok {
-			lab.describeWaits = append(lab.describeWaits, d)
-		}
-		return nil
-	}
 	return testgit.Run(m), nil
-}
-
-// describeWaitsKey carries the lab whose describe is running, so its tries'
-// waits are recorded on it (hqLab.describeWaits).
-type describeWaitsKey struct{}
-
-// withDescribeWaits is ctx recording a describe's waits on lab.
-func withDescribeWaits(ctx context.Context, lab *hqLab) context.Context {
-	return context.WithValue(ctx, describeWaitsKey{}, lab)
 }

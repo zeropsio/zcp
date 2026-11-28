@@ -162,9 +162,16 @@ func TestHQChangeStanding_SaysOnlyWhatChanged(t *testing.T) {
 	yes, no := true, false
 	head := "1111111111111111111111111111111111111111"
 	at := func(ready *bool, mergeability string, behind *bool, pushed bool) hq.MateChange {
-		c := hq.MateChange{Repo: "appsdev", Number: 6, State: hq.ChangeOpen, Branch: "badge", Ready: ready, Mergeability: mergeability, Behind: behind}
+		c := hq.MateChange{Repo: "appsdev", Number: 6, State: hq.ChangeOpen, Branch: "badge", Mergeability: mergeability, Behind: behind}
 		if pushed {
 			c.Head = &head
+		}
+		if ready != nil {
+			state := hq.RevisionWorking
+			if *ready {
+				state = hq.RevisionReady
+			}
+			c.Revision = &hq.ChangeRevision{Head: head, State: state}
 		}
 		return c
 	}
@@ -238,9 +245,8 @@ const (
 // corePushed is change #6 on badge, ready and clean, at head, carrying HQ's
 // push bringing main in after #5 merged when push is set.
 func corePushed(head string, push bool, behind bool) hq.MateChange {
-	yes := true
 	c := hq.MateChange{Repo: "appsdev", Number: 6, State: hq.ChangeOpen, Branch: "badge", Head: &head,
-		Ready: &yes, Mergeability: hq.MergeClean, Behind: &behind}
+		Revision: &hq.ChangeRevision{Head: head, State: hq.RevisionReady}, Mergeability: hq.MergeClean, Behind: &behind}
 	if push {
 		c.CorePush = &hq.CorePush{At: "2026-10-28T10:00:00Z", From: corePushFrom, Head: corePushMerge, Landed: 5, Squash: corePushSquash}
 	}
@@ -401,7 +407,7 @@ func TestLeaseGroupChanges_CorePushAtHead_SaysItInEachLease(t *testing.T) {
 	badge := corePushed(head, true, false)
 	badge.Branch = "mate-test-badge"
 	state := &hq.MateState{AppID: &app, OpenPerBranch: true, Changes: []hq.MateChange{badge,
-		{Repo: "appsdev", Number: 2, State: hq.ChangeOpen, Branch: "pool-previews", Head: &previews, Ready: &yes, Mergeability: hq.MergeClean}}}
+		{Repo: "appsdev", Number: 2, State: hq.ChangeOpen, Branch: "pool-previews", Head: &previews, Revision: &hq.ChangeRevision{Head: previews, State: hq.RevisionReady}, Mergeability: hq.MergeClean}}}
 
 	for name, read := range map[string]func() *hq.MateState{
 		"read now":     func() *hq.MateState { return state },
@@ -518,7 +524,7 @@ func TestOpenChangesOf_MarksAHandedChangeAsHanded(t *testing.T) {
 	}}
 	handed := map[int]bool{}
 	for _, c := range openChangesOf(state, "app-1", "web", nil) {
-		handed[c.Number] = slices.Contains(openChangeLabelsOf(c, time.Now()), handedToYou)
+		handed[c.Number] = slices.Contains(openChangeLabels(c.Source == workflow.HQChangeFromHanded, nil, nil, time.Now()), handedToYou)
 	}
 	if want := map[int]bool{1: false, 2: true}; !maps.Equal(handed, want) {
 		t.Errorf("open changes labelled handed = %v, want %v", handed, want)

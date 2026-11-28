@@ -3,6 +3,8 @@ package workflow
 import (
 	"fmt"
 	"strings"
+
+	"github.com/zeropsio/zcp/internal/hq"
 )
 
 // HQRepoChanges is one repository's changes as status names them, in one
@@ -29,6 +31,50 @@ type HQChangeLine struct {
 	LandedWith int      `json:"landedWith,omitempty"`
 	// Open is the owner's last-known standing; it is not part of tool output.
 	Open bool `json:"-"`
+}
+
+// ChangeStandingLabels renders the two sides of HQ's standing independently.
+func ChangeStandingLabels(standing hq.ChangeStanding, version int, checks string) []string {
+	var labels []string
+	if standing.Draft != nil {
+		labels = append(labels, changeStandingLabel("draft", standing.Draft, ""))
+	}
+	if version > 0 {
+		labels = append(labels, fmt.Sprintf("accepted version %d", version))
+	}
+	if standing.Change != nil {
+		labels = append(labels, changeStandingLabel("change", standing.Change, checks))
+	}
+	return labels
+}
+
+func changeStandingLabel(subject string, side *hq.StandingSide, checks string) string {
+	var details []string
+	for _, detail := range []string{side.Reason, side.Wait, side.RetryAt, side.Note} {
+		if detail != "" {
+			details = append(details, detail)
+		}
+	}
+	for _, note := range side.Notes {
+		if note == "checks state" && checks != "" {
+			note += " (" + checks + ")"
+		}
+		details = append(details, note)
+	}
+	kind := side.Kind
+	switch kind {
+	case "rebuild-failed":
+		kind = "Preview rebuild failed"
+	case "github-wait":
+		kind = "waiting for GitHub"
+	case "newer-work":
+		kind = "with a newer draft"
+	}
+	label := subject + " " + kind
+	if len(details) > 0 {
+		label += " (" + strings.Join(details, ", ") + ")"
+	}
+	return label
 }
 
 // Landing is how the change's work reached main, in the words a person reads
@@ -72,12 +118,12 @@ func renderHQChanges(b *strings.Builder, env StateEnvelope) {
 			if c.Branch == "" {
 				item = fmt.Sprintf("#%d", c.Number)
 			}
+			if len(c.Labels) > 0 {
+				item += " (" + strings.Join(c.Labels, " · ") + ")"
+			}
 			if landing := c.Landing(); landing != "" {
 				items = append(items, item+landedWords(landing, c.Leases))
 				continue
-			}
-			if len(c.Labels) > 0 {
-				item += " (" + strings.Join(c.Labels, " · ") + ")"
 			}
 			if len(c.Leases) > 0 {
 				item += " — leases " + strings.Join(c.Leases, ", ")
@@ -85,7 +131,11 @@ func renderHQChanges(b *strings.Builder, env StateEnvelope) {
 			items = append(items, item)
 		}
 		for _, br := range repo.Branches {
-			items = append(items, fmt.Sprintf("branch %s — leases %s: no change yet", br.Branch, strings.Join(br.Leases, ", ")))
+			item := fmt.Sprintf("branch %s — leases %s", br.Branch, strings.Join(br.Leases, ", "))
+			if !env.HQChangesAsLastRead {
+				item += ": no change yet"
+			}
+			items = append(items, item)
 		}
 		fmt.Fprintf(b, "  - HQ %s: %s\n", repo.Repo, strings.Join(items, "; "))
 	}

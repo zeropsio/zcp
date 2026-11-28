@@ -213,15 +213,15 @@ func TestCheckLog_KL3_SaysEachRefusalAndWhetherToAskAgain(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/hq_check_log.go | if checks.ReviewBuild != nil && len(checks.ReviewBuild.Parts) > 0 { → if checks.ReviewBuild == nil && len(checks.ReviewBuild.Parts) > 0 {
+// witness: internal/tools/hq_check_log.go | if checks.PreviewBuild != nil && len(checks.PreviewBuild.Parts) > 0 { → if checks.PreviewBuild == nil && len(checks.PreviewBuild.Parts) > 0 {
 func TestCheckLog_KL4_ListsReviewPartsBesideGitHubAndNamesSupersededHeads(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name, answer string
 		want         []string
 	}{
-		{"both sources", `{"head":"new","checks":[{"id":9,"name":"test","conclusion":"failure","url":"https://github.example/9"}],"previewBuild":{"head":"new","parts":[{"part":"apistage","setup":"api","stage":"api.example","outcome":"failed","phase":"build","appVersionId":"v1","reason":"compile failed"}]}}`, []string{"test: failure, check run 9", "Review build failed", "setup api, stage api.example, phase build, app version v1: compile failed"}},
-		{"superseded review", `{"head":"new","checks":[],"previewBuild":{"head":"old","parts":[{"part":"api","setup":"api","stage":"api","outcome":"failed","phase":"deploy","appVersionId":"v2","reason":"deploy failed"}]}}`, []string{"Review build is for commit old; the change is now at new", "setup api"}},
+		{"both sources", `{"head":"new","checks":[{"id":9,"name":"test","conclusion":"failure","url":"https://github.example/9"}],"previewBuild":{"head":"new","parts":[{"part":"apistage","setup":"api","stage":"api.example","outcome":"failed","phase":"build","appVersionId":"v1","reason":"compile failed"}]}}`, []string{"test: failure, check run 9", "Preview build failed", "setup api, stage api.example, phase build, app version v1: compile failed"}},
+		{"superseded review", `{"head":"new","checks":[],"previewBuild":{"head":"old","parts":[{"part":"api","setup":"api","stage":"api","outcome":"failed","phase":"deploy","appVersionId":"v2","reason":"deploy failed"}]}}`, []string{"Preview build is for commit old; the change is now at new", "setup api"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -246,7 +246,7 @@ func TestCheckLog_KL5_ReadsTheNamedReviewPartAndKeepsReadFailuresDistinct(t *tes
 	t.Parallel()
 	status := 503
 	head := "new"
-	checks := hq.ChecksAnswer{Head: &head, ReviewBuild: &hq.PreviewBuild{Head: "old", Parts: []hq.PreviewBuildPart{
+	checks := hq.ChecksAnswer{Head: &head, PreviewBuild: &hq.PreviewBuild{Head: "old", Parts: []hq.PreviewBuildPart{
 		{PreviewStage: hq.PreviewStage{Part: "stage", Setup: "api", Stage: "stage.example"}, Outcome: "failed", Phase: "build", AppVersionID: "v1", Reason: "build failed"},
 		{PreviewStage: hq.PreviewStage{Part: "webstage", Setup: "web", Stage: "web.example"}, Outcome: "failed", Phase: "health", AppVersionID: "v2", Reason: "unhealthy", Probe: &hq.PreviewBuildProbe{URL: "https://web.example/health", Status: &status, At: "2026-11-26T20:00:00Z"}},
 	}}}
@@ -259,7 +259,7 @@ func TestCheckLog_KL5_ReadsTheNamedReviewPartAndKeepsReadFailuresDistinct(t *tes
 		{"no log", "api", platform.NewMockLogFetcher(), []string{"platform keeps no log for this version"}},
 		{"read error", "api", platform.NewMockLogFetcher().WithError(errors.New("backend down")), []string{"could not be read", "backend down"}},
 		{"health", "web", platform.NewMockLogFetcher(), []string{"setup web", "https://web.example/health", "HTTP 503"}},
-		{"missing", "other", platform.NewMockLogFetcher(), []string{"No failing Review build part for setup other"}},
+		{"missing", "other", platform.NewMockLogFetcher(), []string{"No failing Preview build part for setup other"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -392,7 +392,7 @@ source, and unpacking it on the container.
 				WithServiceAppVersions("svc", []platform.AppVersionEvent{{ID: "v1"}}).
 				WithLogAccess(&platform.LogAccess{URL: "https://logs.example"})
 			fetcher := platform.NewMockLogFetcher().WithEntries([]platform.LogEntry{{Facility: "local0", Tag: "zbuilder@v1", Message: tc.log}})
-			checks := hq.ChecksAnswer{ReviewBuild: &hq.PreviewBuild{Head: "head", Parts: []hq.PreviewBuildPart{{PreviewStage: hq.PreviewStage{Part: "stage", Setup: "api", Stage: "stage.example"}, Phase: "build", AppVersionID: "v1", Reason: "failed"}}}}
+			checks := hq.ChecksAnswer{PreviewBuild: &hq.PreviewBuild{Head: "head", Parts: []hq.PreviewBuildPart{{PreviewStage: hq.PreviewStage{Part: "stage", Setup: "api", Stage: "stage.example"}, Phase: "build", AppVersionID: "v1", Reason: "failed"}}}}
 			got := reviewBuildLog(context.Background(), client, fetcher, "project", "api", checks)
 			const prefix = " Last platform log lines:\n"
 			_, body, found := strings.Cut(got, prefix)

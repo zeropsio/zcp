@@ -501,7 +501,15 @@ func (f *fakeHQ) self(ctx context.Context) map[string]any {
 			// HQ counts a recipe change ready without a description.
 			ready := head != nil && (f.described[key] == *head || c.Repo == hq.RecipeRepo)
 			behind := c.Behind
-			change.Ready, change.Mergeability, change.Behind, change.UpdatedAt = &ready, c.Mergeability, &behind, c.UpdatedAt
+			if head != nil {
+				revision, kind := hq.RevisionWorking, hq.DraftWorking
+				if ready {
+					revision, kind = hq.RevisionReady, hq.DraftReady
+				}
+				change.Revision = &hq.ChangeRevision{Head: *head, State: revision}
+				change.Standing.Draft = &hq.StandingSide{Kind: kind}
+			}
+			change.Mergeability, change.Behind, change.UpdatedAt = c.Mergeability, &behind, c.UpdatedAt
 		}
 		mine = append(mine, change)
 	}
@@ -1007,12 +1015,6 @@ func (f *fakeHQ) callCount(call string) int {
 	return n
 }
 
-// standby makes the next n requests on matches meet a standby — any request,
-// API or git, when on is nil.
-func (f *fakeHQ) standby(n int, on func(*http.Request) bool) {
-	f.answerWith(http.StatusServiceUnavailable, "not_active", n, on)
-}
-
 // answerWith makes HQ answer the next n requests on matches status with code
 // rather than serve them — any request, API or git, when on is nil.
 func (f *fakeHQ) answerWith(status int, code string, n int, on func(*http.Request) bool) {
@@ -1206,9 +1208,6 @@ type hqLab struct {
 	mock     *platform.Mock
 	ssh      *labSSH
 	rt       runtime.Info
-	// describeWaits are the waits between a describe's tries, recorded
-	// rather than waited out.
-	describeWaits []time.Duration
 	// completion is the release a pass gives a finished change's leases
 	// (withLeaseCompletion); nil passes none.
 	completion leaseBranchRelease
