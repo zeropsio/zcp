@@ -12,13 +12,13 @@ You have already told the person what you are about to set up and roughly how lo
 
 ## 2. The first call
 
-It reads the project's recipe from HQ, adopts every dev/stage pair, checks the repository's `main` out onto your branch in each dev half, deploys the dev halves, and answers with each service's state and next step. For a part whose dev half is its dev pool (a Swarm pool named like its stage, `apipool` beside `apistage`), take the lease and start and verify its dev servers. The paired stage serves the Preview. Once the draft is described, direct its author to Open draft and Accept in Mate to build its version there.
+It reads the project's recipe from HQ, adopts every dev/stage pair, checks the repository's `main` out onto your branch in each dev half, deploys the dev halves, and answers with each service's state and next step. For a part whose dev half is its dev pool (a Swarm pool named like its stage, `apipool` beside `apistage`), take the lease and start and verify its dev servers. The paired stage serves the Preview.
 
-Then do what it leaves you: start each remaining dev half's dev server with `zerops_dev_server` (no dev command is recorded anywhere zcp reads — take it from the repository), and verify. Hand over described work with Open draft and Accept in Mate.
+Then do what it leaves you: start each remaining dev half's dev server with `zerops_dev_server` (no dev command is recorded anywhere zcp reads — take it from the repository), and verify. When handing over a Draft, follow "Words for the person".
 
 ## 3. The second call
 
-Then call `zerops_standup` again in the same turn: it builds the stages, and once they stand, tell the person the setup is ready. Later, the author opens and Accepts a described draft in Mate. Nothing is committed, pushed or proposed by it.
+Then call `zerops_standup` again in the same turn: it builds the stages, and once they stand, tell the person the setup is ready. Later, the author's Accept puts a described Draft on the Preview. Nothing is committed, pushed or proposed by stand-up.
 
 ## 4. A failure
 

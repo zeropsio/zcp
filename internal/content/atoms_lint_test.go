@@ -20,15 +20,28 @@ import (
 // exception can be added to atomLintAllowlist (cross-axis) or one of
 // the per-axis allowlists in atoms_lint_seed_allowlist.go with a
 // documented rationale.
-// witness: internal/content/atoms_lint.go | (?i)\b(?:Add → \b(?:Add
+// witness: internal/content/atoms_lint.go | (?-i:Open [Dd]raft)| →
 func TestAtomAuthoringLint_ALPresses_RejectsRetiredPresses(t *testing.T) {
 	t.Parallel()
 
-	playbooks := fstest.MapFS{"draft.md": {Data: []byte("# Draft\nPress add to your app.\n")}}
-	planted, err := lintEmbeddedPresses(playbooks, ".", "playbooks")
-	if err != nil || len(planted) != 1 || planted[0].Category != "retired-press" ||
-		planted[0].AtomFile != "playbooks/draft.md" || planted[0].Line != 2 {
-		t.Errorf("planted playbook line: got %+v, err = %v", planted, err)
+	for _, tc := range []struct {
+		line string
+		want int
+	}{
+		{line: "Press add to your app.", want: 1},
+		{line: "Press Open draft.", want: 1},
+		{line: "Continue work in the open draft.", want: 0},
+	} {
+		playbooks := fstest.MapFS{"draft.md": {Data: []byte("# Draft\n" + tc.line + "\n")}}
+		planted, err := lintEmbeddedPresses(playbooks, ".", "playbooks")
+		if err != nil || len(planted) != tc.want {
+			t.Errorf("planted playbook line %q: got %+v, err = %v", tc.line, planted, err)
+		}
+		for _, violation := range planted {
+			if violation.Category != "retired-press" || violation.AtomFile != "playbooks/draft.md" || violation.Line != 2 {
+				t.Errorf("planted playbook line %q: got %+v", tc.line, violation)
+			}
+		}
 	}
 
 	violations, err := LintAtomCorpus(os.DirFS("../.."))

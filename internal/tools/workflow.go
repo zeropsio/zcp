@@ -502,7 +502,7 @@ func RegisterWorkflow(srv *mcp.Server, client platform.Client, httpClient ops.HT
 		}
 		// New multi-action handler.
 		if input.Action != "" {
-			return handleWorkflowAction(ctx, projectID, engine, client, httpClient, schemaCache, logFetcher, input, stateDir, selfHostname, mounter, sshDeployer, rt, apiHost, cfg.standup.birth(ctx, req))
+			return handleWorkflowAction(ctx, projectID, engine, client, httpClient, schemaCache, logFetcher, input, stateDir, selfHostname, mounter, sshDeployer, rt, apiHost, cfg.standup.birth(ctx, req), cfg.swarm)
 		}
 
 		// Immediate workflows (export) may be fetched without action.
@@ -567,9 +567,8 @@ func WithStandupForWorkflow(standup *Standup) WorkflowOption {
 	return func(c *workflowToolConfig) { c.standup = standup }
 }
 
-// WithPoolOrchestratorsForWorkflow lets pool-migrate's retire ask a pool's
-// orchestrator whether zcp's lease of it is still held. Without it the retire
-// relies on no lease and refuses.
+// WithPoolOrchestratorsForWorkflow lets workflow actions ask a pool's
+// orchestrator whether zcp's lease is still held before using it.
 func WithPoolOrchestratorsForWorkflow(swarm ops.SwarmFactory) WorkflowOption {
 	return func(c *workflowToolConfig) { c.swarm = swarm }
 }
@@ -597,7 +596,7 @@ func handleEngineFreeAction(ctx context.Context, projectID string, client platfo
 	return nil, nil, nil
 }
 
-func handleWorkflowAction(ctx context.Context, projectID string, engine *workflow.Engine, client platform.Client, httpClient ops.HTTPDoer, schemaCache *schema.Cache, logFetcher platform.LogFetcher, input WorkflowInput, stateDir, selfHostname string, mounter ops.Mounter, sshDeployer ops.SSHDeployer, rt runtime.Info, apiHost string, birth *pooledBirth) (*mcp.CallToolResult, any, error) {
+func handleWorkflowAction(ctx context.Context, projectID string, engine *workflow.Engine, client platform.Client, httpClient ops.HTTPDoer, schemaCache *schema.Cache, logFetcher platform.LogFetcher, input WorkflowInput, stateDir, selfHostname string, mounter ops.Mounter, sshDeployer ops.SSHDeployer, rt runtime.Info, apiHost string, birth *pooledBirth, swarm ops.SwarmFactory) (*mcp.CallToolResult, any, error) {
 	if result, _, err := handleEngineFreeAction(ctx, projectID, client, httpClient, input, stateDir, sshDeployer, rt); result != nil || err != nil {
 		return result, nil, err
 	}
@@ -735,11 +734,13 @@ func handleWorkflowAction(ctx context.Context, projectID string, engine *workflo
 		return handleGroupRecipeAction(ctx, client, httpClient, rt, stateDir, input, schemaCache)
 	case "open-change":
 		// The agent's own branch, opened as its change (hq_change_open.go).
-		return handleOpenChange(ctx, httpClient, sshDeployer, rt, stateDir, input)
+		deps := ops.LeaseDeps{Client: client, ProjectID: projectID, StateDir: stateDir, SSH: sshDeployer, Swarm: swarm}
+		return handleOpenChange(ctx, httpClient, deps, rt, input)
 	case "describe-change":
 		// The Mate's words about its change, which the person reviews it by:
 		// its change's description in HQ (hq_change_description.go).
-		return handleDescribeChange(ctx, httpClient, sshDeployer, rt, stateDir, input)
+		deps := ops.LeaseDeps{Client: client, ProjectID: projectID, StateDir: stateDir, SSH: sshDeployer, Swarm: swarm}
+		return handleDescribeChange(ctx, httpClient, deps, rt, input)
 	case "close-change":
 		// The Mate's own abandoned or folded change, closed by its branch
 		// (hq_change_close.go).

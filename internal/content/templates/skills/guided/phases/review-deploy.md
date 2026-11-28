@@ -35,7 +35,7 @@ Surface the composite to the user. State it as the composite ("acceptance tests 
 
 ### In a Mate
 
-Verify the draft in the selected dev copy. Commit and push, then open the work with a description or describe the existing draft. Direct its author to **Open draft** and **Accept** for **the Preview**. If Accept fails, read the failure, fix and verify in the same draft, then commit, push and describe it again.
+Verify the draft in the selected dev copy. Commit and push, then open the work with a description or describe the existing draft. Ask its author to press **Accept** for **the Preview** when the Draft is ready. If Accept fails, read the failure, fix and verify in the same draft, then commit, push and describe it again.
 
 ### Outside a Mate
 
@@ -45,7 +45,7 @@ Deploy through `zerops_deploy` on the develop pipeline; the work session scopes 
 
 ## Step 4 — narrate
 
-In a Mate, describe what is ready in the draft and direct its author to Open draft and Accept. Outside a Mate, use the preview address chosen above:
+In a Mate, follow the Draft handover and "Words for the person". Outside a Mate, use the preview address chosen above:
 
 > "I built **[what it does, in their words]** — you can now **[concrete thing]**. Try **[one acceptance action]** and tell me only whether **[specific outcome]** matches your real workflow."
 

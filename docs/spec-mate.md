@@ -5682,9 +5682,10 @@ writes onto it (`TestDescribeChange_WaitsWhileItsChangeIsHeld`). Words never rea
 written for: a change on record that merged or closed before they reached it is named to the Mate
 and nothing is kept, and words kept for a change that is gone are dropped rather than inherited by
 the next one. Describing never opens a change, and with none open there is nothing to describe yet.
-The describe result carries HQ's standing from the write's answer. The author's handover is
-**Open draft**, then **Accept**, when HQ says the addressed revision is ready and the branch's
-copies are clean and pushed. A passed Accept publishes a numbered version on the Preview.
+The describe result carries HQ's standing from the write's answer. When HQ says the addressed
+revision is ready and the branch's copies are clean and pushed, the author's handover is
+**Accept** on the **Draft** in Mate. The handover's optional `draftUrls` gives the running Draft's
+confirmed temporary dev-server addresses. A passed Accept publishes a numbered version on the Preview.
 HQ offers Merge separately to people who can merge. Merge starts no Preview build.
 
 A call sends the description once. The Mate reports HQ's typed refusal when it has one.

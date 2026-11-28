@@ -169,7 +169,7 @@ func leaseHandoverStep(ctx context.Context, ssh ops.SSHDeployer, httpClient ops.
 		return "Step: unknown: HQ was not read."
 	}
 	workcopy := descriptionCopy{name: lease.Alias, root: ops.LeaseWorkDir, branch: target.Branch, lease: true}
-	step, _ := readHandoverStep(ctx, ssh, hqc, stateDir, target, workcopy)
+	step, _, _ := readHandoverStep(ctx, ssh, hqc, stateDir, target, workcopy)
 	return "Step: " + step.Words() + "."
 }
 

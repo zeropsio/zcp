@@ -89,7 +89,8 @@ func DevServerStates(ctx context.Context, client platform.Client, projectID stri
 }
 
 // devServerPublicURLs maps each declared port to its public subdomain URL —
-// only while the service's subdomain is on and the port has HTTP support.
+// while the subdomain is on, the port has HTTP support, and its listener
+// can be reached outside loopback.
 func devServerPublicURLs(ctx context.Context, client platform.Client, projectID string, ds *DevServers) map[int]string {
 	if client == nil {
 		return nil
@@ -108,7 +109,7 @@ func devServerPublicURLs(ctx context.Context, client platform.Client, projectID 
 	}
 	urls := map[int]string{}
 	for _, s := range ds.Servers() {
-		if s.Port == 0 || !slices.ContainsFunc(svc.Ports, func(p platform.Port) bool { return p.Port == s.Port && (p.HTTPSupport || isHTTPScheme(p)) }) {
+		if s.Port == 0 || ds.LoopbackOnly[s.Port] || !slices.ContainsFunc(svc.Ports, func(p platform.Port) bool { return p.Port == s.Port && (p.HTTPSupport || isHTTPScheme(p)) }) {
 			continue
 		}
 		if u := subdomainURLForPort(ctx, client, proj.SubdomainHost, svc, s.Port, nil); u != "" {

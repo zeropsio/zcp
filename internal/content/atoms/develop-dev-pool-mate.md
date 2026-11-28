@@ -55,13 +55,13 @@ its containers away from the app.
 4. Open the branch's change in HQ: `zerops_workflow action="open-change" service="<alias>" title="<what it does>"`
    — the repository and the branch come from the lease. Describe it with
    `zerops_workflow action="describe-change" service="<alias>" description="…"`.
-   Tell the author the work is a draft and invite them to Open draft and Accept in Mate;
-   follow AGENTS.md's "Words for the person" for the app and its address.
+   Follow the Draft handover and AGENTS.md's "Words for the person".
    Pushing to the branch again moves its change,
    a draft until described again; to add work to it, lease the branch again
    if it was released.
-5. `zerops_lease action=release lease="<alias>"` hands the leased container
-   back: reset, as the pool's warm container, or removed when the pool
+5. Keep a Draft's lease for its author to try. Once the lease is no longer
+   needed, `zerops_lease action=release lease="<alias>"` hands it back. The
+   container is reset as the pool's warm container, or removed when the pool
    already has one, it runs an outdated version, or the pool is full (its
    next acquire creates a container). It refuses while it holds
    commits on no remote branch or uncommitted files, naming them;
@@ -79,7 +79,7 @@ nothing: a lease untouched for a day is `idle`, its `idle.next` naming the
 release or what a release would lose. `warm` shows each pool's warm
 container.
 
-**Preview.** With `previewPortBase` in `.zcp/dev-servers.json`, a lease
+**Draft address.** With `previewPortBase` in `.zcp/dev-servers.json`, a lease
 answers on `previewPortBase + ZEROPS_StableNumber`, and the dev-server
 result's `previewUrl` is the pool's subdomain on that port: look at each
 edit there. Its first page after a start compiles for a minute or two; sign

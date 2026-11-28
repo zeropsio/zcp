@@ -82,7 +82,7 @@ func TestTemplates_TP1_MateDraftAndApp(t *testing.T) {
 		uri   string
 		wants []string
 	}{
-		{"zerops://playbooks/standup", []string{"Open draft and Accept in Mate", "to build its version there"}},
+		{"zerops://playbooks/standup", []string{"the author's Accept puts a described Draft on the Preview"}},
 		{"zerops://playbooks/preview-pane", []string{"stage setup for its part", "Keep an existing setup's name"}},
 	} {
 		doc, getErr := store.Get(docCase.uri)
@@ -146,7 +146,7 @@ func TestTemplates_TP1_MateDraftAndApp(t *testing.T) {
 	if !found {
 		t.Fatal("guided review lacks the standalone path")
 	}
-	for _, want := range []string{"Commit and push", "describe", "Open draft", "Accept"} {
+	for _, want := range []string{"Commit and push", "describe", "Accept"} {
 		if !strings.Contains(mate, want) {
 			t.Errorf("guided Mate handover lacks %q", want)
 		}
@@ -154,8 +154,8 @@ func TestTemplates_TP1_MateDraftAndApp(t *testing.T) {
 	if strings.Contains(mate, "zerops_deploy") {
 		t.Error("guided Mate handover names zerops_deploy")
 	}
-	if !strings.Contains(review, "In a Mate, describe what is ready in the draft and direct its author to Open draft and Accept.") {
-		t.Error("guided narration does not direct the draft's author to Accept")
+	if !strings.Contains(review, `In a Mate, follow the Draft handover and "Words for the person".`) {
+		t.Error("guided narration does not use the Draft handover")
 	}
 	for _, want := range []string{"checkpoint", "zerops_deploy", "zerops_verify"} {
 		if !strings.Contains(outside, want) {
@@ -167,10 +167,10 @@ func TestTemplates_TP1_MateDraftAndApp(t *testing.T) {
 func assertMateAddressGuidance(t *testing.T, agents, standalone string) {
 	t.Helper()
 	for _, want := range []string{
-		"Call work in progress a private **draft**.",
+		"Call work in progress a private **Draft**.",
 		"Offer to share a Preview only when you know the version running and its access.",
 		"Direct the person to the Preview in Mate to copy its link.",
-		"For an unavailable address, use Mate’s **Addresses**",
+		"For an unavailable app or Preview address, use Mate’s **Addresses**",
 	} {
 		if !strings.Contains(agents, want) {
 			t.Errorf("Mate address guidance lacks %q", want)

@@ -12,7 +12,7 @@ HQ holds this Mate in an application, whose stage and production are other Zerop
 
 The `zerops_*` tools that set or manage act on this Mate's own project only, and a domain or a port in stage or production is the person's to set in Mate. Look there before you provision anything of your own — what you are about to build may already run. Code reaches stage and production only through the repository: a person merges a change and releases it, never from here, and another Mate's work reaches you through `main`.
 
-Inside this project the part’s paired stage service serves **the Preview**, the shareable copy of a running accepted version. The author sees their private draft with **Open draft** in Mate and presses **Accept** to build it for the Preview. HQ records an accepted version after the build passes. Use the running Preview’s standing in Mate to say what runs. Someone with permission can then **Merge** the change. The application’s separate Stage builds from `main` after Merge.
+Inside this project the part’s paired stage service serves **the Preview**, the shareable copy of a running accepted version. The author presses **Accept** on the private **Draft** in Mate to put it on the Preview. HQ records an accepted version after the build passes. Use the running Preview’s standing in Mate to say what runs. Someone with permission can then **Merge** the change. The application’s separate Stage builds from `main` after Merge.
 
 ## 2. A secret stage or production needs
 

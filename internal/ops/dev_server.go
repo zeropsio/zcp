@@ -205,18 +205,21 @@ func ReadDevServerStatus(ctx context.Context, ssh SSHDeployer, client platform.C
 		}()
 	}
 	go func() {
-		ds, err := ReadDevServers(ctx, ssh, hostname, root)
-		if err != nil {
-			servers <- DevServerRead{ServersUnread: devServerReadReason(err)}
-			return
-		}
-		result := &DevServerResult{Hostname: hostname, Read: ds}
-		if lease {
-			ds.Service, result.Pool = rec.PoolHostname, rec.PoolHostname
-		}
-		servers <- DevServerRead{Servers: DevServerStates(ctx, client, projectID, result)}
+		servers <- ReadDevServerStates(ctx, ssh, client, projectID, hostname, root, rec.PoolHostname)
 	}()
 	return servers, checkout
+}
+
+// ReadDevServerStates reads a dev copy's supervisor and projects its server
+// states without a checkout read. Pool names the pool for a vouched-for lease.
+func ReadDevServerStates(ctx context.Context, ssh SSHDeployer, client platform.Client, projectID, hostname, root, pool string) DevServerRead {
+	ds, err := ReadDevServers(ctx, ssh, hostname, root)
+	if err != nil {
+		return DevServerRead{ServersUnread: devServerReadReason(err)}
+	}
+	ds.Service = pool
+	result := &DevServerResult{Hostname: hostname, Pool: pool, Read: ds}
+	return DevServerRead{Servers: DevServerStates(ctx, client, projectID, result)}
 }
 
 // devServerReadReason names the failed read without exposing an untrusted
