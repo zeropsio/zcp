@@ -3,7 +3,9 @@
 - RB-ADMISSION — Only a queued Accept or Rebuild with HQ’s build ID and head can start; a description alone starts nothing and an existing take is for observation.
 - RB-EMPTY — A Take supplies the queued head, current main, and complete stage set; an empty set supplies the snapshot and ends in the Take.
 - RB-RECEIPT — An unanswered Take is sent once and can be recovered only from the link’s matching building entry.
+- RB-TAKERETRY — An Accept queued after a pre-write failure retries at most three times with current main. An already-taken refusal ends the attempt.
 - RB-PROGRESS — Each part’s observed phases advance in order. An older or repeated step cannot replace a later one.
+- RB-HQPROGRESS — An unavailable HQ write retries the same progress on the observer’s clock. If the retries run out, the take ends unavailable and releases its stages.
 - RB-RETRY — A locked or unanswered stage reports its reason and next retry at one, five and fifteen minutes, then ends unavailable.
 - RB-OUTCOME — A single failed part fails the build even when other parts passed or were unavailable.
 - RB-SNAPSHOT — Finish carries service identities and the vault revision digest; vault keys and values are absent.
@@ -19,6 +21,7 @@
 - RB-RESUME — A named in-flight candidate is waited to its result without starting another build.
 - RB-DEVWATCH — The dev git observer reads a replacement when its state watch reopens or uses its retry wake when reopening fails.
 - RB-WATCH — The Preview observer reads a replacement when its state watch reopens or uses its stand-up wake when reopening fails.
+- RB-QUEUE — The next observer pass can start a queued build again after a job that never sent Take. A job that did send Take keeps its claim until HQ retires the build.
 - RB-DESCRIBEHEAD — A description write addresses the checkout’s captured head so HQ refuses words for a moved change.
 - RB-NEEDED — An existing inactive version leaves its build unavailable. Observation under an inherited take cannot start a candidate that was never submitted.
 - RB-CURRENT — A named active candidate reports only its health. A stopped private service or an unhealthy public path fails the named part.
@@ -28,6 +31,6 @@
 - RB-SETUPFAIL — A candidate with an invalid or missing stage setup reports a build failure.
 - RB-CONFLICT — A merge conflict reports its files as a failed build.
 - RB-VOID — A build withdrawn from the actionable list stops at its next safe step and releases its stage locks.
-- RB-FINISH — An unanswered Finish is retried with the same take, build ID and result.
+- RB-FINISH — An unanswered Finish is retried with the same take, build ID and result. If HQ remains unavailable through the retry budget, the Mate can settle an active take as unavailable.
 - RB-SUBMISSION — A stage candidate whose deploy request was sent is never submitted a second time.
 - RB-WIRE — The link carries independent facts for the build queue and the accepted head. Queueing a build cannot release a dev copy.

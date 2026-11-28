@@ -2457,10 +2457,11 @@ The Mate server writes the link state with the actionable builds and each change
 and uses the taken head and main for that build. HQ settles an empty stage set in the Take.
 Describing a draft and merging an Accepted version start no Preview build.
 
-The stage locks cover the take’s execution until it settles. The finish reports each taken part
-and, on a pass, the built tree and environment snapshot. The snapshot carries service identities
-and an opaque vault digest. Zerops owns the active app versions. HQ owns the Preview build wire and
-its refusals in `zeropsio/mate-hq:spec/protocol.md` (Preview builds).
+The stage locks cover the taken build’s execution and bounded reporting to HQ. The link is the
+receipt for a Take whose answer may have been lost. The finish reports each taken part and, on a
+pass, the built tree and environment snapshot. The snapshot carries service identities and an
+opaque vault digest. Zerops owns the active app versions. HQ owns the Preview build wire and its
+refusals in `zeropsio/mate-hq:spec/protocol.md` (Preview builds).
 
 #### 2.8a.7 Shared fixtures
 

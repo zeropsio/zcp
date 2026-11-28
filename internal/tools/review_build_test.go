@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -323,11 +324,17 @@ func previewTestHQ(t *testing.T, doer checkLogDoer) hq.Client {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return hqc.Once()
+	return hqc
 }
 
 func previewTestAnswer(body string) *http.Response {
 	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}
+}
+
+func previewTestRefusal(status int, body string) *http.Response {
+	response := previewTestAnswer(body)
+	response.StatusCode = status
+	return response
 }
 
 func previewTestBinding() previewBinding {
@@ -343,8 +350,8 @@ func previewTestDeps(t *testing.T) devGitDeps {
 		HQ: &runtime.HQLink{Origin: "https://hq.example", ProjectID: "project", Key: "test-key"}}}
 }
 
-func previewTestWork(state hq.MateStateDocument, build hq.PreviewBuild) previewWork {
-	return previewWork{app: *state.Mate.AppID, build: build, main: hqtest.PreviewMain, read: func() (hq.MateStateDocument, error) {
+func previewTestWork(state hq.MateStateDocument, build hq.PreviewBuild) *previewWork {
+	return &previewWork{app: *state.Mate.AppID, build: build, read: func() (hq.MateStateDocument, error) {
 		return state, nil
 	}}
 }
@@ -376,7 +383,7 @@ func TestPreviewAdmission_RBAdmission_QueueStartsTheExactBuild(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/review_build_run.go | take := hq.PreviewBuildTake{Head: build.Head, Main: work.main → take := hq.PreviewBuildTake{Head: work.main, Main: work.main
+// witness: internal/tools/review_build_run.go | take := hq.PreviewBuildTake{Head: build.Head, Stages: stages} → take := hq.PreviewBuildTake{Head: build.Main, Stages: stages}
 func TestPreviewTake_RBEmpty_StageLessAcceptCarriesSnapshot(t *testing.T) {
 	t.Parallel()
 	for _, origin := range []string{"accept", "rebuild"} {
@@ -440,13 +447,99 @@ func TestPreviewTake_RBReceipt_AnUnansweredTakeUsesTheLink(t *testing.T) {
 			})
 			ended := make(chan struct{})
 			close(ended)
-			receipt, err := previewTakeReceipt(ctx, client, build, take, func() (hq.MateStateDocument, error) { return state, nil }, ended)
+			work := previewTestWork(state, build)
+			work.read = func() (hq.MateStateDocument, error) { return state, nil }
+			work.changed = ended
+			receipt, err := previewTakeReceipt(ctx, client, work, &take, &previewRetries{})
 			if calls != 1 || (err != nil) != (reply == "HQ refused") {
 				t.Fatalf("Take calls %d, receipt %+v, error %v", calls, receipt, err)
 			}
 			if err == nil && (receipt.BuildID != build.ID || receipt.TakeID != "take-1" || receipt.State != hq.PreviewBuildBuilding) {
 				t.Fatalf("take receipt = %+v", receipt)
 			}
+		})
+	}
+}
+
+// witness: internal/tools/review_build_take.go | refused.Reason == "main_moved" → refused.Reason == "build_taken"
+func TestPreviewTake_RBTakeRetry_PreWriteFailureRetriesWithCurrentMain(t *testing.T) {
+	t.Parallel()
+	const newMain = "cccccccccccccccccccccccccccccccccccccccc"
+	for _, tc := range []struct {
+		name, body, nextMain string
+		status, failedWrites int
+		transport            error
+		wantErr              bool
+	}{
+		{name: "HQ unavailable", status: 503, body: hqtest.PreviewHQBusy, failedWrites: 1},
+		{name: "connection refused", transport: syscall.ECONNREFUSED, failedWrites: 1},
+		{name: "main moved", status: 409, body: hqtest.PreviewMainMoved, nextMain: newMain, failedWrites: 1},
+		{name: "already taken", status: 409, body: hqtest.PreviewAlreadyTaken, failedWrites: 1, wantErr: true},
+		{name: "HQ remains unavailable", status: 503, body: hqtest.PreviewHQBusy, failedWrites: 4, wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				state := previewTestState(t, hqtest.PreviewQueued)
+				build := state.Mate.PreviewBuilds[0]
+				work := previewTestWork(state, build)
+				var mains []string
+				client := previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
+					var take hq.PreviewBuildTake
+					if err := json.NewDecoder(req.Body).Decode(&take); err != nil {
+						return nil, err
+					}
+					if req.URL.Path != "/api/mate/preview-builds/build-1/take" || take.Head != build.Head {
+						t.Errorf("request changed build identity: %s, %+v", req.URL.Path, take)
+					}
+					mains = append(mains, take.Main)
+					if len(mains) > tc.failedWrites {
+						return previewTestAnswer(hqtest.PreviewTaken), nil
+					}
+					if tc.nextMain != "" {
+						state.Mate.Repos[0].MainHead = &tc.nextMain
+					}
+					if tc.transport != nil {
+						return nil, tc.transport
+					}
+					return previewTestRefusal(tc.status, tc.body), nil
+				})
+				start := time.Now()
+				var waits []time.Duration
+				retries := &previewRetries{retryAt: func(_ context.Context, at time.Time) error {
+					waits = append(waits, at.Sub(start))
+					return nil
+				}}
+				take := hq.PreviewBuildTake{Head: build.Head, Stages: []hq.PreviewStage{previewTestBinding().stage}}
+				receipt, err := previewTakeReceipt(t.Context(), client, work, &take, retries)
+				if (err != nil) != tc.wantErr || !tc.wantErr && receipt.TakeID != "take-1" {
+					t.Fatalf("Take = %+v, %v", receipt, err)
+				}
+				wantWaits := []time.Duration{time.Minute}
+				switch tc.body {
+				case hqtest.PreviewAlreadyTaken:
+					wantWaits = nil
+				case hqtest.PreviewHQBusy:
+					if tc.wantErr {
+						wantWaits = []time.Duration{time.Minute, 5 * time.Minute, 15 * time.Minute}
+						if !errors.Is(err, errPreviewRetriesSpent) {
+							t.Fatalf("exhausted Take = %v, want unavailable", err)
+						}
+					}
+				}
+				if !slices.Equal(waits, wantWaits) || len(mains) != len(wantWaits)+1 {
+					t.Fatalf("retry times %v, take mains %v, want times %v", waits, mains, wantWaits)
+				}
+				for i, main := range mains {
+					want := hqtest.PreviewMain
+					if i > 0 && tc.nextMain != "" {
+						want = tc.nextMain
+					}
+					if main != want {
+						t.Errorf("Take %d main = %s, want %s", i, main, want)
+					}
+				}
+			})
 		})
 	}
 }
@@ -973,53 +1066,229 @@ func TestPreviewWatch_RBVoid_AStoppedBuildReleasesItsStage(t *testing.T) {
 	})
 }
 
-// witness: internal/tools/review_build_take.go | if waitErr := previewChanged(ctx, changed); waitErr != nil { → if waitErr := previewChanged(ctx, changed); waitErr == nil {
+// witness: internal/hq/changes.go | err := c.Once().call.json(ctx, http.MethodPost, previewBuildPath(id, "progress") → err := c.call.json(ctx, http.MethodPost, previewBuildPath(id, "progress")
+func TestPreviewWatch_RBHQProgress_TransientProgressSettlesOnTheRetryClock(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, partOutcome string
+		declineTake       bool
+		failedWrites      int
+		reportAt          []time.Duration
+		outcome           hq.PreviewBuildState
+	}{
+		{"progress recovers", "failed", false, 1, []time.Duration{0, time.Minute}, hq.PreviewBuildFailed},
+		{"Take and progress share the retry budget", "not_run", true, 3, []time.Duration{time.Minute, 6 * time.Minute, 21 * time.Minute}, hq.PreviewBuildUnavailable},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				d := previewTestDeps(t)
+				meta := &workflow.ServiceMeta{Hostname: "apidev", HQ: &workflow.HQRepoRef{AppID: "app", Repo: "code"},
+					Stages: []topology.StageRef{{Hostname: "apistage", SetupName: "api"}}}
+				if err := workflow.WriteServiceMeta(d.stateDir, meta); err != nil {
+					t.Fatal(err)
+				}
+				candidate := previewCandidateName("build-1", hqtest.PreviewMain, hqtest.PreviewHead)
+				d.client.(*platform.Mock).WithProjectProcesses([]platform.Process{reviewTestProcess(ops.AppVersionName(candidate), platform.ProcessStatusFailed)}).
+					WithServiceAppVersions("stage", []platform.AppVersionEvent{{ID: "version", Status: platform.BuildStatusBuildFailed}})
+				start := time.Now()
+				var first hq.PreviewBuildProgress
+				var reportAt []time.Duration
+				finished := make(chan hq.PreviewBuildFinish, 1)
+				d.httpClient = checkLogDoer(func(req *http.Request) (*http.Response, error) {
+					switch req.URL.Path {
+					case "/api/mate/recipe/mate":
+						return previewTestAnswer(hqtest.PreviewTierAbsent), nil
+					case "/api/mate/preview-builds/build-1/take":
+						if tc.declineTake && time.Since(start) == 0 {
+							return previewTestRefusal(http.StatusServiceUnavailable, hqtest.PreviewHQBusy), nil
+						}
+						return previewTestAnswer(hqtest.PreviewTaken), nil
+					case "/api/mate/preview-builds/build-1/progress":
+						report, reply := previewAnswerProgress(t, req, "build-1")
+						if report.Sequence == 1 {
+							if len(reportAt) == 0 {
+								first = report
+							} else if !reflect.DeepEqual(first, report) {
+								t.Errorf("retried progress changed from %+v to %+v", first, report)
+							}
+							reportAt = append(reportAt, time.Since(start))
+							if len(reportAt) <= tc.failedWrites {
+								return previewTestRefusal(http.StatusServiceUnavailable, hqtest.PreviewHQBusy), nil
+							}
+						}
+						return reply, nil
+					case "/api/mate/preview-builds/build-1/finish":
+						var result hq.PreviewBuildFinish
+						if err := json.NewDecoder(req.Body).Decode(&result); err != nil {
+							return nil, err
+						}
+						finished <- result
+						if result.Outcome == hq.PreviewBuildFailed {
+							return previewTestAnswer(hqtest.PreviewFailed), nil
+						}
+						return previewTestAnswer(hqtest.PreviewUnavailable), nil
+					default:
+						return nil, fmt.Errorf("unexpected request %s", req.URL.Path)
+					}
+				})
+				state := previewTestState(t, hqtest.PreviewQueued)
+				reports := make(chan string, 1)
+				o := previewObserver{read: func() (hq.MateStateDocument, error) { return state, nil }, deps: func(context.Context) (devGitDeps, bool) { return d, true },
+					log: func(line string) { reports <- line }, jobs: make(map[string]*previewJob), retry: make(chan previewRetry), done: make(chan previewDone)}
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				go o.run(ctx, nil, nil)
+				select {
+				case result := <-finished:
+					if result.TakeID != "take-1" || result.Outcome != tc.outcome || len(result.Parts) != 1 || result.Parts[0].Part != "apistage" || result.Parts[0].Outcome != tc.partOutcome {
+						t.Errorf("settlement = %+v, want %s with apistage %s", result, tc.outcome, tc.partOutcome)
+					}
+				case line := <-reports:
+					t.Fatalf("build ended without a settlement: %s", line)
+				case <-time.After(22 * time.Minute):
+					t.Fatal("build did not settle on its retry clock")
+				}
+				synctest.Wait()
+				if !slices.Equal(reportAt, tc.reportAt) {
+					t.Errorf("progress sent at %v, want %v", reportAt, tc.reportAt)
+				}
+				release, err := previewLockStages(ctx, d, []previewBinding{previewTestBinding()})
+				if err != nil {
+					t.Fatalf("settled build kept its stage: %v", err)
+				}
+				release()
+			})
+		})
+	}
+}
+
+// witness: internal/tools/review_build_run.go | result.Outcome != hq.PreviewBuildUnavailable → result.Outcome == hq.PreviewBuildUnavailable
 func TestPreviewFinish_RBFinish_ReplaysTheSameResult(t *testing.T) {
 	t.Parallel()
-	for _, reply := range []string{"answered", "lost answer", "gateway error"} {
-		t.Run(reply, func(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		status   int
+		failures int
+	}{
+		{name: "answered"},
+		{name: "lost answer", failures: 1},
+		{name: "gateway error", status: http.StatusBadGateway, failures: 1},
+		{name: "HQ unavailable", status: http.StatusServiceUnavailable, failures: 1},
+		{name: "HQ still unavailable", status: http.StatusServiceUnavailable, failures: 4},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			state := previewTestState(t, hqtest.PreviewBuilding)
-			changes := make(chan struct{}, 1)
-			work := previewTestWork(state, state.Mate.PreviewBuilds[0])
-			work.changed = changes
-			result := hq.PreviewBuildFinish{TakeID: "take-1", Head: hqtest.PreviewHead, Outcome: hq.PreviewBuildPassed, BuiltTree: "tree",
-				Parts: []hq.PreviewBuildPart{{PreviewStage: previewTestBinding().stage, Outcome: "ok"}}, Snapshot: previewSnapshot([]hq.PreviewBuildService{}, nil)}
-			var recorded []byte
-			calls := 0
-			client := previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
-				calls++
-				if req.URL.Path != "/api/mate/preview-builds/build-1/finish" {
-					t.Errorf("unexpected path %s", req.URL.Path)
-				}
-				body, err := io.ReadAll(req.Body)
-				if err != nil {
-					return nil, err
-				}
-				if recorded == nil {
-					recorded = body
-					if reply != "answered" {
-						changes <- struct{}{}
-						if reply == "gateway error" {
-							lost := previewTestAnswer(`{}`)
-							lost.StatusCode = http.StatusBadGateway
-							return lost, nil
+			synctest.Test(t, func(t *testing.T) {
+				result := hq.PreviewBuildFinish{TakeID: "take-1", Head: hqtest.PreviewHead, Outcome: hq.PreviewBuildPassed, BuiltTree: "tree",
+					Parts: []hq.PreviewBuildPart{{PreviewStage: previewTestBinding().stage, Outcome: "ok"}}, Snapshot: previewSnapshot([]hq.PreviewBuildService{}, nil)}
+				var recorded []byte
+				var settled hq.PreviewBuildState
+				attempt := 0
+				client := previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
+					attempt++
+					if req.URL.Path != "/api/mate/preview-builds/build-1/finish" {
+						t.Errorf("unexpected path %s", req.URL.Path)
+					}
+					body, err := io.ReadAll(req.Body)
+					if err != nil {
+						return nil, err
+					}
+					if tc.failures == 4 && attempt == 5 {
+						var finish hq.PreviewBuildFinish
+						if err := json.Unmarshal(body, &finish); err != nil {
+							return nil, err
 						}
+						if finish.Outcome != hq.PreviewBuildUnavailable || finish.TakeID != result.TakeID || finish.Head != result.Head || finish.Reason == "" {
+							t.Errorf("unavailable settlement = %+v", finish)
+						}
+						settled = finish.Outcome
+						return previewTestAnswer(hqtest.PreviewUnavailable), nil
+					}
+					if recorded == nil {
+						recorded = body
+					} else if !slices.Equal(recorded, body) {
+						t.Errorf("replayed a different Finish: %s versus %s", recorded, body)
+					}
+					if attempt <= tc.failures {
+						if tc.status != 0 {
+							return previewTestRefusal(tc.status, hqtest.PreviewHQBusy), nil
+						}
+						settled = result.Outcome
 						return nil, errors.New("the response was lost after the write")
 					}
-				} else if !slices.Equal(recorded, body) {
-					t.Errorf("replayed a different Finish: %s versus %s", recorded, body)
+					settled = result.Outcome
+					return previewTestAnswer(hqtest.PreviewFinished), nil
+				})
+				start := time.Now()
+				var waits []time.Duration
+				report := previewReport{hq: client, buildID: "build-1", retries: &previewRetries{retryAt: func(_ context.Context, at time.Time) error {
+					waits = append(waits, at.Sub(start))
+					return nil
+				}}}
+				err := report.complete(t.Context(), result, nil)
+				want := hq.PreviewBuildPassed
+				if tc.failures == 4 {
+					want = hq.PreviewBuildUnavailable
 				}
-				return previewTestAnswer(hqtest.PreviewFinished), nil
+				delays := []time.Duration{time.Minute, 5 * time.Minute, 15 * time.Minute}
+				if err != nil || settled != want || !slices.Equal(waits, delays[:min(tc.failures, len(delays))]) {
+					t.Errorf("Finish settled %q, retries %v, error %v", settled, waits, err)
+				}
 			})
-			err := finishPreviewBuild(t.Context(), client, work, result)
-			want := 1
-			if reply != "answered" {
-				want++
-			}
-			if err != nil || calls != want {
-				t.Errorf("finish attempts %d, want %d: %v", calls, want, err)
-			}
+		})
+	}
+}
+
+// witness: internal/tools/review_build_watch.go | if result.job.retired || result.beforeTake { → if result.job.retired {
+func TestPreviewWatch_RBQueue_NextPassCanTakeAfterAnUnsentJob(t *testing.T) {
+	t.Parallel()
+	for _, failBeforeTake := range []bool{true, false} {
+		t.Run(fmt.Sprint(failBeforeTake), func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				d := previewTestDeps(t)
+				state := previewTestState(t, hqtest.PreviewQueued)
+				reads := 0
+				read := func() (hq.MateStateDocument, error) {
+					reads++
+					if failBeforeTake && reads == 2 {
+						return hq.MateStateDocument{}, errors.New("the link state is temporarily unreadable")
+					}
+					return state, nil
+				}
+				changed := make(chan struct{}, 1)
+				took := false
+				d.httpClient = checkLogDoer(func(req *http.Request) (*http.Response, error) {
+					switch req.URL.Path {
+					case "/api/mate/recipe/mate":
+						return previewTestAnswer(hqtest.PreviewTierAbsent), nil
+					case "/api/mate/preview-builds/build-1/take":
+						if !failBeforeTake && !took {
+							took = true
+							return previewTestRefusal(http.StatusConflict, hqtest.PreviewEnded), nil
+						}
+						state = previewTestState(t, "") // HQ passed the empty stage set.
+						return previewTestAnswer(hqtest.PreviewTakenEmpty), nil
+					default:
+						return nil, fmt.Errorf("unexpected request %s", req.URL.Path)
+					}
+				})
+				o := previewObserver{read: read, deps: func(context.Context) (devGitDeps, bool) { return d, true },
+					log: func(line string) { t.Log(line) }, jobs: make(map[string]*previewJob), retry: make(chan previewRetry), done: make(chan previewDone)}
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				go o.run(ctx, changed, nil)
+				synctest.Wait()
+				if len(state.Mate.PreviewBuilds) != 1 {
+					t.Fatal("build settled on the first pass")
+				}
+				changed <- struct{}{}
+				synctest.Wait()
+				if passed := len(state.Mate.PreviewBuilds) == 0; passed != failBeforeTake {
+					t.Errorf("the queued build settled on the next pass: %t, want %t", passed, failBeforeTake)
+				}
+			})
 		})
 	}
 }
