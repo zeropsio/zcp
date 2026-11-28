@@ -128,7 +128,7 @@ Anything else is a violation and needs this section changed first.
 
 | ID | Invariant |
 |---|---|
-| MA-6 | The Mate server spawns `zcp` with no argv outside the closed list `mate status`, `mate update` (§2.9 MU-2), `studio console serve`, `version`, `lease release --branch <branch> [--repo <repo URL>] --json` (`docs/spec-workflows.md` §8 DP-35: on a conversation's archive, never `--force`, gated on `zcp version` ≥ 9.223.0), `lease acquire --pool <pool> --branch <branch> [--repo <repo URL>] --json` (DP-39: a crew writer's copy, at Apply, gated on `zcp version` ≥ the first release with it), `lease release --lease-id <id> --json` (DP-40: a crew writer's copy at its removal, gated on the first zcp release with it), `lease task --lease-id <id> --task <taskId> --json` (§2.8: at binding a task's lease, gated on the first zcp release with it), `preview --lease <alias> --acquired-at <acquiredAt> --branch <branch> --json` or `preview --service <hostname> --branch <branch> --json` (to open a change's Draft, §2.8, gated on `zcp version` ≥ 9.298.0), `where [--lease <alias>] --json` (§2.8c: at a run's start, gated on `zcp version` ≥ 9.275.0, the first release that refuses an unknown verb instead of starting the MCP server), `self restart --json` (§2.9 step 7, MU-4: once the Mate has drained, gated on `zcp version` ≥ 9.226.0), and `git <host> ls-remote` (§6.8: a checkout's remote health, run in the Mate's container). mate lint rule `t3code/zcp-verb-list`. |
+| MA-6 | The Mate server spawns `zcp` with no argv outside the closed list `mate status`, `mate update` (§2.9 MU-2), `studio console serve`, `version`, `lease release --branch <branch> [--repo <repo URL>] --json` (`docs/spec-workflows.md` §8 DP-35: on a conversation's archive, never `--force`, gated on `zcp version` ≥ 9.223.0), `lease acquire --pool <pool> --branch <branch> [--repo <repo URL>] --json` (DP-39: a crew writer's copy, at Apply, gated on `zcp version` ≥ the first release with it), `lease release --lease-id <id> --json` (DP-40: a crew writer's copy at its removal, gated on the first zcp release with it), `lease task --lease-id <id> --task <taskId> --json` (§2.8: at binding a task's lease, gated on the first zcp release with it), `preview --lease <alias> --acquired-at <acquiredAt> --branch <branch> --json` or `preview --service <hostname> --branch <branch> --json` (to open a change's Draft, §2.8, gated on `zcp version` ≥ 9.298.0), `where [--lease <alias>] --json` (§2.8c: at a run's start, gated on `zcp version` ≥ 9.275.0, the first release that refuses an unknown verb instead of starting the MCP server), `self restart --json` (§2.9 step 7, MU-4: once the Mate has drained, gated on `zcp version` ≥ 9.226.0), `git <host> ls-remote` (§6.8: a checkout's remote health, run in the Mate's container), and the version run verbs (§2.8: gated on `run-version`). mate lint rule `t3code/zcp-verb-list`. |
 | MA-7 | The Mate server sends `ZCP_API_KEY` only to HQ, in the first frame of its link, and to Zerops for project and organisation reads and flag writes (§3.13, §8.1); it never forwards it anywhere else. |
 
 ## 1. Envelope on the wire
@@ -139,7 +139,7 @@ stream. It never reads `.zcp/state` and never calls the Zerops API for lifecycle
 work the envelope has to survive the trip from the MCP handler, through the provider CLI, to
 the mate server's reducer.
 
-### 1.0a Mate copy state
+### 1.0a Mate copy and run state
 
 The file named by `ZCP_STATUS_FILE` carries a `copies` section independent of tool results. zcp
 replaces the whole file under its lock, preserving other sections; replacement is the event to the
@@ -173,6 +173,12 @@ while its leader lives emits no event and is not chased here. The Mate opens a D
 `zcp preview` (§2.8), never by treating this state as authority to reach it. A reader replaces each
 set when its array is present, keeps its prior set for null, and ignores an absent section. The
 additive fields do not change the envelope or require a version gate.
+
+The top-level `runs` array sits beside `copies`. Each entry is the version run value in §2.8. zcp
+replaces the status file on every run state or phase change and when it removes a row. A stopped
+run leaves the array. The reader replaces its set with the array as given, including an empty array,
+and keeps its set when the key is absent. If several replacements occur before a read, the latest
+file is authoritative. The status file is the carrier for run state, independent of tool results.
 
 ### 1.0 Two carriers, one reducer
 
@@ -814,7 +820,7 @@ Every launch adds six more on top (`mate.LaunchEnvLines`), whatever init wrote:
 | `T3CODE_BASE_PATH` | `mate.BasePath` (§2.7) |
 | `ZCP_MATE_UPDATE_STATE_FILE` | the automatic-update coordinator state (`mate.UpdateStatePath`) |
 | `ZCP_MATE_BOOT_FILE` | the file a booting server reports its progress in until it accepts commands (`mate.BootFilePath`, §2.1d) |
-| `ZCP_STATUS_FILE` | zcp's status file, carrying setup and copy state (§1.0a) |
+| `ZCP_STATUS_FILE` | zcp's status file, carrying setup, copy and run state (§1.0a) |
 | `ZCP_MATE_STATE_FILE` | the file the server keeps the Mate's state in (`hq.MateStatePath`) |
 
 ### 2.4 nginx — locations outside the cookie gate, behind the Mate gate
@@ -1487,6 +1493,45 @@ document: `{"status":"running","url":"<address>"}` or `{"status":"failed","reaso
 the exit code is 0 or 1 respectively. A lease or branch that is no longer that copy answers failed
 with reason `draft ended`. Its supervisor answer is also a writer report applied to the copy state (§1.0a); while it is
 pending the Mate says the Draft is opening.
+
+**Run an accepted version.** The `capabilities` array in the JSON from `zcp mate status` (including
+`--local`) lists `run-version` when zcp supports the following three argv forms. The Mate server
+uses them only when it reads that capability. They are part of MA-6's closed list and additive to
+contract 2.
+
+```text
+zcp lease run-check --repo <repo> --ref <builtRef> --commit <builtTree> --json
+zcp lease run --repo <repo> --ref <builtRef> --commit <builtTree> --change <number> --version <n> --person <id> --origin <opaque> --request <id> [--replace <run id>] --json
+zcp lease run-stop (--run <id> | --origin <opaque>) --json
+```
+
+The Mate passes the selected change's repository name and its accepted version's `builtRef` and
+`builtTree` as given by [HQ's protocol](https://github.com/zeropsio/mate-hq/blob/main/spec/protocol.md#change-refs).
+The ref belongs to that repository. Its commit's tree must equal `builtTree`. Each part runs a
+detached checkout of that commit. Its alias identifies the run's place and is unavailable to
+operations on working copies. A run leaves the Preview and its stage locks alone and starts the
+part's dev servers without running deploy, migration or init steps.
+
+`run-check` reads today's `snapshot` (`{services,vaultDigest,lockfileDigest?}`), `lockfileDiffers`
+between the version's lockfile and the current pool image, and the `pools` with their free places
+and holders. The vault digest is opaque. This command takes no place and can be retried freely.
+
+`run` and `run-stop` answer a run value with `id`, `person`, `change`, `version`, `commit` (the
+accepted `builtTree` value), `origin`, `state`, `phase`, `parts` and optional `reason`. `state` is
+`starting`, `running`, `failed` or `stopped`. `phase` is `place`, `checkout`, `install` or `start`
+and identifies the current or last start step. Each entry in `parts` carries `pool`, `alias` and
+`address`, with the address set once that part serves. zcp publishes these values through §1.0a.
+Running versions end on Stop, on replacement, on archive of their starting chat or on Mate
+deletion. The server uses `--origin` for chat archive and `--run` for a stop on a particular row.
+
+Each Mate has at most one active run per person. A repeat of the same `--request` reads the recorded
+run without reserving again. The server uses a new request ID for a new launch. A stop of an ended
+ID returns that run without changing any successor. A stop may be retried.
+
+Refusal codes are `run_exists`, naming the person's active run (`--replace` must name that ID),
+`pool_full`, naming the holders of the full pools, and `tree_missing`, for a kept ref that is
+absent or has a different tree. The usual lease usage and pre-reservation timeout refusals also
+apply ([DP-39](spec-workflows.md#8-invariants)).
 
 A project without a Mate uses the plain-project door (§6.7); it does not change this Mate
 contract. Once the project has a Mate, zcp uses the
