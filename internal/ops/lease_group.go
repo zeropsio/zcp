@@ -1349,7 +1349,7 @@ func leaseReleaseGroupChange(ctx context.Context, d LeaseDeps, repo, branch stri
 			m.guard.note = joinNotes(restoreNote, m.wake.note(), m.guard.note)
 			m.guard.woken = m.wake.started
 		})
-		if err := branchReleaseRefusal(d, members, repo, branch); err != nil {
+		if release, err := branchReleaseGuard(d, members, repo, branch); !release {
 			// A lease the release's own steps found ended is lost whatever
 			// becomes of the branch: those records go now, with their alias
 			// and mount.
@@ -1383,8 +1383,9 @@ func leaseReleaseGroupChange(ctx context.Context, d LeaseDeps, repo, branch stri
 			var again leaseGuardResult
 			again, m.work, m.err = inspectGroupReleaseWork(ctx, d, m.rec, acceptedHead)
 			m.guard.lost, m.guard.note = again.lost, joinNotes(m.guard.note, again.note)
+			m.guard.headMoved = again.headMoved
 		})
-		if err := branchReleaseRefusal(d, members, repo, branch); err != nil {
+		if release, err := branchReleaseGuard(d, members, repo, branch); !release {
 			err = dropEndedOnCall(ctx, d, members, reparkMembers(ctx, d, members, err))
 			after, note := rewireGroupAfterFailure(ctx, d, members, siblings, rewired, false)
 			err = withNote(err, note)
@@ -1688,21 +1689,19 @@ func noLeaseOfBranch(branch, repo string) error {
 	return pe
 }
 
-// branchReleaseRefusal is the refusal of a branch's release, nil when every
-// lease's guard passed. A branch of one lease is refused as that lease's own
-// release is; several name each lease's own state — the work it holds, why
-// it could not be checked, or that it holds none — with how to save the work
-// and the forced release of the branch.
-func branchReleaseRefusal(d LeaseDeps, members []*releaseMember, repo, branch string) error {
+// branchReleaseGuard requires every lease's guard to pass. A different
+// checkout head keeps an accepted branch without a refusal. Unsaved work
+// and unreadable checkouts still give the release's usual diagnostics.
+func branchReleaseGuard(d LeaseDeps, members []*releaseMember, repo, branch string) (bool, error) {
 	if !slices.ContainsFunc(members, func(m *releaseMember) bool { return m.err != nil || m.work.any() }) {
-		return nil
+		return !slices.ContainsFunc(members, func(m *releaseMember) bool { return m.guard.headMoved }), nil
 	}
 	if len(members) == 1 {
 		if m := members[0]; m.err != nil {
-			return m.err
+			return false, m.err
 		}
 		m := members[0]
-		return unsavedWorkRefusal(m.rec.alias(), m.work, IsHQRemote(m.rec.Repo, d.hqAddress()))
+		return false, unsavedWorkRefusal(m.rec.alias(), m.work, IsHQRemote(m.rec.Repo, d.hqAddress()))
 	}
 	var states, fixes []string
 	var unsaved, unchecked, onHQ bool
@@ -1724,6 +1723,8 @@ func branchReleaseRefusal(d LeaseDeps, members []*releaseMember, repo, branch st
 			unsaved = true
 			onHQ = onHQ || IsHQRemote(m.rec.Repo, d.hqAddress())
 			states = append(states, alias+" holds "+m.work.describe())
+		case m.guard.headMoved:
+			continue
 		default:
 			states = append(states, alias+" holds no unsaved work")
 		}
@@ -1741,7 +1742,7 @@ func branchReleaseRefusal(d LeaseDeps, members []*releaseMember, repo, branch st
 		fixes = append([]string{saveWorkHint(onHQ, "each container that holds it")}, fixes...)
 	}
 	fixes = append(fixes, "Or release with force=true to discard whatever every lease of the branch holds: "+LeaseReleaseBranchCall(branch, repo, true))
-	return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+	return false, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 		why+", so none of them was released: "+strings.Join(states, "; "),
 		strings.Join(fixes, ". "))
 }

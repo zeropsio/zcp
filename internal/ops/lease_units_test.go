@@ -76,7 +76,8 @@ func TestLease_LPDirtyBranch_OneLeaseUnsaved_RefusesBranch(t *testing.T) {
 			{rec: leaseRecord{PoolHostname: "devpool", ContainerNumber: 1, Branch: "feature"}},
 			{rec: leaseRecord{PoolHostname: "webpool", ContainerNumber: 2, Branch: "feature"}, work: tc.work},
 		}
-		assertBranchRefused(t, tc.name, branchReleaseRefusal(LeaseDeps{}, members, "", "feature"))
+		canRelease, err := branchReleaseGuard(LeaseDeps{}, members, "", "feature")
+		assertBranchRefused(t, tc.name, canRelease, err)
 	}
 }
 
@@ -89,13 +90,14 @@ func TestLease_LPUncheckedBranch_OneLeaseUnread_RefusesBranch(t *testing.T) {
 		{rec: leaseRecord{PoolHostname: "devpool", ContainerNumber: 1, Branch: "feature"}},
 		{rec: leaseRecord{PoolHostname: "webpool", ContainerNumber: 2, Branch: "feature"}, err: errors.New("git status could not be read")},
 	}
-	assertBranchRefused(t, "unchecked lease", branchReleaseRefusal(LeaseDeps{}, members, "", "feature"))
+	canRelease, err := branchReleaseGuard(LeaseDeps{}, members, "", "feature")
+	assertBranchRefused(t, "unchecked lease", canRelease, err)
 }
 
-func assertBranchRefused(t *testing.T, name string, err error) {
+func assertBranchRefused(t *testing.T, name string, canRelease bool, err error) {
 	t.Helper()
-	if err == nil {
-		t.Fatalf("%s: branch release refusal = nil, want a refusal of the whole branch", name)
+	if canRelease || err == nil {
+		t.Fatalf("%s: branch release = %t, %v, want a refusal of the whole branch", name, canRelease, err)
 	}
 	var pe *platform.PlatformError
 	if !errors.As(err, &pe) || pe.Code != platform.ErrPrerequisiteMissing {

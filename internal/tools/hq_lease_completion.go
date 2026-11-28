@@ -180,7 +180,9 @@ func releaseCompletedLeases(ctx context.Context, stateDir, address string, appID
 			}
 			continue
 		}
-		lines = append(lines, fmt.Sprintf("repository %q: %s", group.repo, completionWords(*change, group, released, err)))
+		if err != nil || len(released.Leases) > 0 {
+			lines = append(lines, fmt.Sprintf("repository %q: %s", group.repo, completionWords(*change, group, released, err)))
+		}
 	}
 	return lines
 }
