@@ -150,7 +150,7 @@ func handleOpenChange(
 			}
 			describeNow := workcopy != nil && held == branch
 			if !describeNow {
-				result.Message += fmt.Sprintf(` Write what it does and how you checked it with zerops_workflow action="describe-change" description="…" (markdown); %s reviews it by that.`, whoMerges(state.MergeLimited))
+				result.Message += ` Write what it does and how you checked it with zerops_workflow action="describe-change" description="…" (markdown) so its author can Accept.`
 			}
 			result.Message += applicationOpenedWords(state) + mergeLimitedNote(state.MergeLimited)
 			learnSettled()
@@ -291,13 +291,13 @@ func openChangeWords(hqc hq.Client, target changeTarget, branch, origin string, 
 	// alone pushes to GitHub.
 	mirrored := ""
 	if origin == hq.OriginOnGitHub {
-		mirrored = " Its code is on GitHub too, where HQ alone pushes: HQ puts this branch there and opens its pull request once the change is described — unless GitHub already holds a branch of that name HQ did not put there, when the work goes under a new branch name, as a new change — so open none of your own and never push to GitHub, and " + whoMerges(limited) + " merges it in Mate."
+		mirrored = " Its code is on GitHub too, where HQ alone pushes: HQ puts this branch there and opens its pull request once the draft has an accepted version — unless GitHub already holds a branch of that name HQ did not put there, when the work goes under a new branch name, as a new change — so open none of your own and never push to GitHub, and " + whoMerges(limited) + " merges it in Mate."
 	}
 	words := fmt.Sprintf("Change #%d is open in %q for the branch %q%s", number, target.Repo, result.Branch, bound)
 	if describing {
 		words += "."
 	} else {
-		words += fmt.Sprintf(": push the work there (%s) — never force-push — and write what it does and how you checked it with zerops_workflow action=\"describe-change\" description=\"…\" (markdown); %s reviews it by that.", route.git("push origin "+push), whoMerges(limited))
+		words += fmt.Sprintf(": push the work there (%s) — never force-push — and write what it does and how you checked it with zerops_workflow action=\"describe-change\" description=\"…\" (markdown) so its author can Accept.", route.git("push origin "+push))
 	}
 	return lostNote + words + mirrored + handedNote + applicationOpenedWords(state) + mergeLimitedNote(limited)
 }
@@ -442,7 +442,7 @@ func tooManyOpen(target changeTarget, branch string, state hq.MateState, stateEr
 		open.Branch = ""
 		for _, c := range open.openCandidates(&state, nil) {
 			name := fmt.Sprintf("#%d on %q", c.Number, c.Branch)
-			if labels := openChangeLabels(c.Handed, nil, time.Time{}); len(labels) > 0 {
+			if labels := openChangeLabels(c.Handed, nil, nil, time.Time{}); len(labels) > 0 {
 				name += " (" + strings.Join(labels, " · ") + ")"
 			}
 			if c.Title != "" {
@@ -455,12 +455,7 @@ func tooManyOpen(target changeTarget, branch string, state hq.MateState, stateEr
 	if len(named) > 0 {
 		held += ": " + strings.Join(named, ", ")
 	}
-	suggestion := `Ask the person to add or close one of the open drafts, or close one this Mate abandoned (zerops_workflow action="close-change" branch="<its branch>"); then open this one again — the branch you pushed stays as it is.`
-	if stateErr == nil && state.MergeLimited {
-		suggestion = `Close one this Mate abandoned (zerops_workflow action="close-change" branch="<its branch>"), or wait until one of them is added or closed; then open this one again — the branch you pushed stays as it is. ` + mergeLimitedRule
-	}
-	suggestion += " Keep unrelated drafts separate."
-	suggestion += " Tell the person simply that an open draft must be added or discarded before another can be opened; do not quote this refusal or list the other changes in chat."
+	suggestion := `An open change must merge or an open draft must be discarded before another can be opened. You can close an abandoned draft of this Mate with zerops_workflow action="close-change" branch="<its branch>". Keep unrelated drafts separate. The branch you pushed is kept.`
 	return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 		fmt.Sprintf("Nothing was opened for %q: this Mate already holds, in %q, %s.", branch, target.Repo, held), suggestion)
 }

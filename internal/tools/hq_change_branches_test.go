@@ -213,7 +213,7 @@ func TestOpenChange_TooManyOpen_NamesThem(t *testing.T) {
 			t.Errorf("the refusal does not name %s: %s", want, text)
 		}
 	}
-	for _, want := range []string{"Nothing was opened", "add or close", `action=\"close-change\"`} {
+	for _, want := range []string{"Nothing was opened", "must merge or an open draft must be discarded", `action=\"close-change\"`} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the refusal lacks %q: %s", want, text)
 		}
@@ -224,8 +224,8 @@ func TestOpenChange_TooManyOpen_NamesThem(t *testing.T) {
 }
 
 // Past HQ's open-change limit, the refusal keeps unrelated drafts separate,
-// both with and without an application restriction on who adds changes.
-// witness: internal/tools/hq_change_open.go | suggestion += " Keep unrelated drafts separate." → suggestion += " Combine unrelated drafts."
+// both with and without an application restriction on who merges changes.
+// witness: internal/tools/hq_change_open.go | Keep unrelated drafts separate. → Combine unrelated drafts.
 func TestTooManyOpen_OffersFoldingFirstWhetherOrNotMergingIsLimited(t *testing.T) {
 	t.Parallel()
 	app := "app-1"

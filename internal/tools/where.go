@@ -304,7 +304,7 @@ func classicCopyRead(ctx context.Context, deps ops.LeaseDeps, rt runtime.Info) c
 		_ = g.receive(ctx) // A read unanswered at the bound stays unread.
 		got, read := g.branches[host]
 		facts := workflow.WhereFacts{Copies: []workflow.WhereCopy{classicWhereCopy(host, "", repo != "", got, read)}}
-		planWhereEdits(&facts, map[string]string{host: repo}, g.branches, g.refs, g.hqReads, time.Now())
+		planWhereEdits(&facts, map[string]string{host: repo}, g.branches, g.refs, g.hqReads)
 		return facts.Copies[0]
 	}
 }
@@ -511,7 +511,7 @@ func whereFacts(env workflow.StateEnvelope, versions, branches map[string]whereE
 		facts.Copies = append(facts.Copies, workingCopy)
 	}
 	if rt.MateEnabled {
-		planWhereEdits(&facts, repos, branches, refs, hqReads, now)
+		planWhereEdits(&facts, repos, branches, refs, hqReads)
 	}
 	classicCopies := map[string]*workflow.WhereCopy{}
 	for i := range facts.Copies {
@@ -577,7 +577,7 @@ func editCheckoutPath(host, root string) string {
 
 // planWhereEdits keeps each copy's own reads separate; no last-heard HQ
 // state can establish the change or its absence for this call.
-func planWhereEdits(facts *workflow.WhereFacts, repos map[string]string, branches, refs, hqReads map[string]whereEvent, now time.Time) {
+func planWhereEdits(facts *workflow.WhereFacts, repos map[string]string, branches, refs, hqReads map[string]whereEvent) {
 	inputs := make(map[string]workflow.EditCopy, len(facts.Copies))
 	for i := range facts.Copies {
 		workcopy := &facts.Copies[i]
@@ -640,12 +640,7 @@ func planWhereEdits(facts *workflow.WhereFacts, repos map[string]string, branche
 		if fresh && answer.change != nil {
 			current := answer.change
 			change = editChange(current, repos[workcopy.Name])
-			told := workflow.HQChangeTold{Ready: current.Ready, Mergeability: current.Mergeability, Behind: current.Behind}
-			if current.PullRequest != nil {
-				told.Checks = current.PullRequest.Checks
-			}
-			reviewBuildAsTold(&told, current.ReviewBuild, current.ChecksGivenUp != nil)
-			workcopy.Change = &workflow.HQChangeLine{Number: current.Number, Branch: current.Branch, Labels: changeLabels(&told, now), Open: true}
+			workcopy.Change = &workflow.HQChangeLine{Number: current.Number, Branch: current.Branch, Labels: changeLabels(*current), Open: true}
 		} else if !fresh {
 			workcopy.HasHQ = false // The last-heard state cannot establish absence.
 		}

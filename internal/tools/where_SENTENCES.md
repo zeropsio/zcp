@@ -8,7 +8,7 @@
 - WG-FRESH — A copy's edit step uses HQ's answer to this call; a last-heard change or absence remains unknown.
 - WG-HEAD — A detached checkout and an unborn branch say which branch or commit is absent instead of saying the checkout did not answer.
 - WG-GROUP — An unread lease does not hide work in another copy, but no copy is handed over until its branch group is read.
-- WG-REVIEWSTEP — A fresh HQ Review build result reaches the copy's edit step, so a failure at that head is repaired.
+- WG-FAILURESTEP — HQ's failed draft reaches the copy's edit step, so the agent repairs that draft.
 - WG-NOCOPY — An unheld change uses its own repository's classic copy and fresh handover plan, or its clean main checkout with nothing unpushed, or a lease for a pool-only repository.
 - WG-NOCOPYREAD — When a classic checkout's branch was not read, a change in that repository says its copy is unknown instead of claiming none exists or telling the agent to switch branches.
 - WG-OPENBRANCH — Opening a change on a classic pair uses the addressed dev checkout's branch, and never opens from main.
@@ -18,7 +18,5 @@
 - WG-MOVEDSTEP — When HQ refuses a description because its head moved, the kept words stay at their commit and the reply names the branch's next step.
 - WG-ACKHEAD — An acknowledgement for one commit cannot discard identical words kept for another commit.
 - WG-DESCRIBECOPY — Describing cannot choose arbitrarily between several addressed checkouts.
-- WG-REVIEWPROMISE — A handover says it is checking the build only when HQ reports that for the described head.
-- WG-POOLADDRESS — A handover directs the person to the draft and the app through Mate, distinguishes an app with an address from an added part without one, and promises neither an address nor an added draft.
 - WG-OPENREPLY — Opening with a description preserves the open's settled-change and lost-answer notes and whether it was created, alongside the description's answer or refusal.
 - WG-OPENSTEP — The open's reply asks for a description only when this call did not already supply it.

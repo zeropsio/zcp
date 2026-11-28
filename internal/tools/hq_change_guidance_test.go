@@ -58,7 +58,7 @@ func TestHQChange_DGOpen_TakesABranchOnlyWhereTheCheckoutMayMove(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			text := openChangesWords([]workflow.HQChange{{Number: 7, Branch: "feature"}}, plannedRoute(tc.copy), time.Time{})
+			text := openChangesWords([]workflow.HQChange{{Number: 7, Branch: "feature"}}, plannedRoute(tc.copy), time.Time{}, nil)
 			if want := "work on a change stays on its own branch (" + tc.take + ")"; !strings.Contains(text, want) {
 				t.Errorf("open changes = %q; want %q", text, want)
 			}
@@ -81,7 +81,7 @@ func TestHQChange_DGNewWork_CutsFromMainOnlyWhereTheCheckoutMayMove(t *testing.T
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			text := openChangesWords([]workflow.HQChange{{Number: 7, Branch: "feature"}}, plannedRoute(tc.copy), time.Time{})
+			text := openChangesWords([]workflow.HQChange{{Number: 7, Branch: "feature"}}, plannedRoute(tc.copy), time.Time{}, nil)
 			if want := "cut from an up-to-date \"main\" (" + tc.cut + "), opening its own change"; !strings.Contains(text, want) {
 				t.Errorf("open changes = %q; want %q", text, want)
 			}
@@ -221,7 +221,7 @@ func TestHQChange_DGOwn_EveryLineMovesACheckoutHoldingOnlyTheMatesOwnWork(t *tes
 		return strings.Join(hqTakeHanded(t.TempDir(), state, app, "app", nil, route), "\n")
 	}
 	openChanges := func(_ *testing.T, route repoRoute) string {
-		return openChangesWords([]workflow.HQChange{{Number: 7, Branch: "feature"}}, route, time.Time{})
+		return openChangesWords([]workflow.HQChange{{Number: 7, Branch: "feature"}}, route, time.Time{}, nil)
 	}
 	single := func(_ *testing.T, route repoRoute) string {
 		return hqOpenChangeWork(route, hqc, workflow.HQChange{Number: 1, Repo: "app", Branch: "mate/proj-1/1"})
@@ -294,7 +294,7 @@ func (s checkoutSSH) ExecSSHBackground(ctx context.Context, host, command string
 	return s.ExecSSH(ctx, host, command)
 }
 
-// witness: internal/tools/where.go | g.branches, g.refs, g.hqReads, time.Now()) → g.branches, nil, g.hqReads, time.Now())
+// witness: internal/tools/where.go | g.branches, g.refs, g.hqReads) → g.branches, nil, g.hqReads)
 func TestHQChange_DGRead_ReadsTheCheckoutAsWhereDoes(t *testing.T) {
 	t.Parallel()
 	head := "cccccccccccccccccccccccccccccccccccccccc"

@@ -17,9 +17,9 @@ type Check struct {
 
 // ChecksAnswer is the failing checks on a change's head.
 type ChecksAnswer struct {
-	Head        *string       `json:"head"`
-	Checks      []Check       `json:"checks"`
-	ReviewBuild *PreviewBuild `json:"previewBuild,omitempty"`
+	Head         *string       `json:"head"`
+	Checks       []Check       `json:"checks"`
+	PreviewBuild *PreviewBuild `json:"previewBuild,omitempty"`
 }
 
 // CheckLogQuery holds only the bounds and pattern the agent supplied.

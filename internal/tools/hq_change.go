@@ -349,27 +349,18 @@ func standingLabel(t workflow.HQChangeTold) string {
 // standingOf is an open change's standing as the Mate's state names it now
 // (s), in the ledger's terms (workflow.HQChangeTold).
 func standingOf(s hq.MateChange) workflow.HQChangeTold {
-	now := workflow.HQChangeTold{State: s.State, Ready: s.Ready, Mergeability: s.Mergeability, Checks: s.Checks, UpdatedAt: s.UpdatedAt}
-	reviewBuildAsTold(&now, s.ReviewBuild, s.ChecksGivenUp != nil)
+	now := workflow.HQChangeTold{State: s.State, Mergeability: s.Mergeability, UpdatedAt: s.UpdatedAt}
+	if s.Revision != nil && s.Head != nil {
+		ready := s.Revision.State == hq.RevisionReady
+		now.Ready = &ready
+	}
 	if s.Behind != nil {
 		now.Behind = *s.Behind
-	}
-	// Nothing pushed is nothing to describe: no word of readiness yet.
-	if s.Head == nil {
-		now.Ready = nil
 	}
 	if s.CorePushAtHead() {
 		now.CoreHead, now.CoreLanded = s.CorePush.Head, s.CorePush.Landed
 	}
 	return now
-}
-
-// reviewBuildAsTold keeps only the state needed to repeat the label.
-func reviewBuildAsTold(told *workflow.HQChangeTold, build *hq.ReviewBuild, givenUp bool) {
-	told.ChecksGivenUp = givenUp
-	if build != nil {
-		told.ReviewBuildState, told.ReviewBuildUntil, told.ReviewBuildReason = build.State, build.Until, build.Reason
-	}
 }
 
 // corePushWords says HQ brought `main` into change number on branch after
@@ -463,8 +454,8 @@ func standingWords(number int, branch string, now, told workflow.HQChangeTold, r
 		return fmt.Sprintf("change #%d on %q is behind main %s — to check it with main: %s, %s, check it works there, push it (%s)%s, and %s; or leave it, and %s merges it on top of what it was not checked with",
 			number, branch, clean, where, merge, push, sync, describe, whoMerges(limited))
 	}
-	return fmt.Sprintf("change #%d on %q is a draft: describe it once its latest push is ready (zerops_workflow action=\"describe-change\" branch=%q description=\"…\") — %s",
-		number, branch, branch, reviewAskedOnlyThen(limited))
+	return fmt.Sprintf("draft #%d on %q is ready to describe once its latest push is verified (zerops_workflow action=\"describe-change\" branch=%q description=\"…\")",
+		number, branch, branch)
 }
 
 // changeBranchWords names c's branch, or that HQ named none.
@@ -519,7 +510,7 @@ func hqChangesPass(ctx context.Context, stateDir string, hqc hq.Client, state hq
 		switch {
 		case !atStart || len(handed) > 0:
 		case state.OpenPerBranch:
-			if open := openChangesWords(openChangesOf(state, app, repo, kept), route, time.Now()); open != "" {
+			if open := openChangesWords(openChangesOf(state, app, repo, kept), route, time.Now(), &state); open != "" {
 				said = append(said, open)
 			}
 		case len(kept) == 1:
@@ -588,8 +579,7 @@ func openChangesOf(state hq.MateState, appID, repo string, kept []workflow.HQCha
 		if slices.ContainsFunc(kept, func(c workflow.HQChange) bool { return c.Number == s.Number && c.StateRev > state.Rev }) {
 			continue
 		}
-		now := standingOf(s)
-		c := workflow.HQChange{AppID: appID, Repo: repo, Number: s.Number, Branch: s.Branch, Told: &now}
+		c := workflow.HQChange{AppID: appID, Repo: repo, Number: s.Number, Branch: s.Branch}
 		if s.Handed {
 			c.Source = workflow.HQChangeFromHanded
 		}
@@ -605,20 +595,21 @@ func openChangesOf(state hq.MateState, appID, repo string, kept []workflow.HQCha
 }
 
 // openChangesWords lists a repository's open changes, by number and branch,
-// labelled as openChangeLabelsOf labels it — handed, standing, last update —
+// labelled with HQ’s standing — handed, standing, last update —
 // and says where
 // work goes: work on a change stays on its own branch; new work goes onto an
 // open change only as AGENTS.md's "What one change holds" says, otherwise on
 // a branch of its own cut from an up-to-date main, opening its own change —
 // each taken where route runs the repository's git. "" for none.
-func openChangesWords(kept []workflow.HQChange, route repoRoute, now time.Time) string {
+func openChangesWords(kept []workflow.HQChange, route repoRoute, now time.Time, state *hq.MateState) string {
 	if len(kept) == 0 {
 		return ""
 	}
 	named := make([]string, 0, len(kept))
 	for _, c := range kept {
 		name := fmt.Sprintf("#%d on %q", c.Number, c.Branch)
-		if labels := openChangeLabelsOf(c, now); len(labels) > 0 {
+		line, told := changeLineNow(c, state)
+		if labels := openChangeLabels(c.Source == workflow.HQChangeFromHanded, line.Labels, told, now); len(labels) > 0 {
 			name += " (" + strings.Join(labels, " · ") + ")"
 		}
 		named = append(named, name)

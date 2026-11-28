@@ -26,7 +26,7 @@ import (
 const (
 	noProductionYet         = "this application has no production yet, so never call merged work live, deployed or released"
 	hasProductionLead       = "this application has a production"
-	releasePublishes        = hasProductionLead + "; adding to the app does not change production until a release"
+	releasePublishes        = hasProductionLead + " that changes through a release"
 	productionRunsOutside   = "this application's production runs outside Mate; Mate cannot tell when a change reaches it, so do not promise its state"
 	oneRunOfAsks            = "continue a follow-up in its open draft; start unrelated work as a separate draft from current main"
 	describeProductionRisks = "in its description, under a plain heading, call out what could hurt production: data changes, setup or environment changes, anything a rollback would not undo"
@@ -73,12 +73,6 @@ func applicationOpenedWords(state hq.MateState) string {
 		return ""
 	}
 	return sentencesOf(hasProductionLead + ": " + oneRunOfAsks + ", and " + describeProductionRisks)
-}
-
-// applicationReadyWords follow a change described and ready: what a merge
-// does and does not do here, for the agent to say as it reports the work.
-func applicationReadyWords(state hq.MateState) string {
-	return sentencesOf(mergeAndProduction(state)...)
 }
 
 // applicationStartWords is develop's start's clause on how work is cut here:

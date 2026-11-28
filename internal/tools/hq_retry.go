@@ -1,64 +1,36 @@
 package tools
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"net/http"
+	"syscall"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
 )
 
-// The tries of one call against HQ: how many, how far apart, and what the
-// last answer of a call HQ could not serve says (a describe is the one caller,
-// hq_describe_retry.go).
-
-// hqAnswer is what one try of a call against HQ met.
-type hqAnswer int
-
-const (
-	// hqAnswered: HQ served the try, or refused it — final either way.
-	hqAnswered hqAnswer = iota
-	// hqNotServing: HQ could not serve the try; tried again.
-	hqNotServing
-)
-
-// hqRetry paces the tries of one call against HQ: one try more than it has
-// waits.
-type hqRetry struct {
-	waits []time.Duration
-	pause func(context.Context, time.Duration) error
-}
-
 // hqConnectBound bounds each try's connect to HQ, TLS included
 // (hq.Client.Bounded).
 const hqConnectBound = 5 * time.Second
 
-// run calls try until HQ answers it — served or refused — or the tries are
-// spent, or ctx ends during a wait. tries is how many ran.
-func (r hqRetry) run(ctx context.Context, try func() hqAnswer) (tries int) {
-	for {
-		tries++
-		if try() != hqNotServing || tries > len(r.waits) {
-			return tries
-		}
-		if r.pause(ctx, r.waits[tries-1]) != nil {
-			return tries
-		}
+// hqNotReached reports whether a try HQ did not serve surely never reached
+// it: no connection made — refused, or none within the bound — or HQ's own
+// 503, a standby that names why and serves nothing.
+func hqNotReached(err error) bool {
+	var (
+		noAnswer    *hq.NoAnswerError
+		unavailable *hq.UnavailableError
+	)
+	switch {
+	case errors.As(err, &noAnswer):
+		return !noAnswer.Connected
+	case errors.Is(err, syscall.ECONNREFUSED):
+		return true
+	case errors.As(err, &unavailable):
+		return unavailable.Err == nil && unavailable.Code != ""
 	}
-}
-
-// waitFor waits d, or until ctx ends.
-func waitFor(ctx context.Context, d time.Duration) error {
-	timer := time.NewTimer(d)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-timer.C:
-		return nil
-	}
+	return false
 }
 
 // hqNotServingWords is the last answer of an API call HQ could not serve, in

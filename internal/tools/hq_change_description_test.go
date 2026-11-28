@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/runtime"
-
 	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
@@ -27,7 +26,7 @@ func (l *hqLab) describe(service, words string) (text string, isError bool) {
 // describeTitled is describe-change with a title for the change.
 func (l *hqLab) describeTitled(service, title, words string) (text string, isError bool) {
 	l.t.Helper()
-	res, typed, err := handleDescribeChange(withDescribeWaits(context.Background(), l), l.hq.srv.Client(), l.ssh, l.rt, l.stateDir, WorkflowInput{Service: service, Title: title, Description: words})
+	res, typed, err := handleDescribeChange(context.Background(), l.hq.srv.Client(), l.ssh, l.rt, l.stateDir, WorkflowInput{Service: service, Title: title, Description: words})
 	if err != nil {
 		l.t.Fatalf("handleDescribeChange: %v", err)
 	}
@@ -41,7 +40,7 @@ func (l *hqLab) describeTitled(service, title, words string) (text string, isErr
 // describedWords.
 func (l *hqLab) describeOn(branch string) (text string, isError bool) {
 	l.t.Helper()
-	res, typed, err := handleDescribeChange(withDescribeWaits(context.Background(), l), l.hq.srv.Client(), l.ssh, l.rt, l.stateDir, WorkflowInput{Branch: branch, Description: describedWords})
+	res, typed, err := handleDescribeChange(context.Background(), l.hq.srv.Client(), l.ssh, l.rt, l.stateDir, WorkflowInput{Branch: branch, Description: describedWords})
 	if err != nil {
 		l.t.Fatalf("handleDescribeChange: %v", err)
 	}
@@ -102,7 +101,7 @@ func TestDescribeChange(t *testing.T) {
 				lab.wire()
 				return lab
 			},
-			wantText: []string{`"described":false`, "No change of this Mate is open", "nothing to describe yet"},
+			wantText: []string{`"described":false`, "This Mate has no open change", "Describe its draft once it holds the work"},
 		},
 		{
 			name: "an open change missing from the record is found and described",

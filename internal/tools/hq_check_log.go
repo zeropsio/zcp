@@ -20,7 +20,7 @@ type CheckLogInput struct {
 	Repo   string  `json:"repo"            jsonschema:"Repository name as shown by status and the notice."`
 	Change int     `json:"change"          jsonschema:"The change's number."`
 	Check  *int64  `json:"check,omitempty" jsonschema:"GitHub check run id; omit to list failing checks."`
-	Setup  string  `json:"setup,omitempty" jsonschema:"Review build setup; omit to list failing checks."`
+	Setup  string  `json:"setup,omitempty" jsonschema:"Preview build setup; omit to list failing checks."`
 	From   *int64  `json:"from,omitempty"  jsonschema:"First log line, numbered from 1."`
 	To     *int64  `json:"to,omitempty"    jsonschema:"Last log line, inclusive."`
 	Match  *string `json:"match,omitempty" jsonschema:"RE2 pattern selecting log lines."`
@@ -39,14 +39,14 @@ func RegisterCheckLog(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info, plat
 	}
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "zerops_check_log",
-		Description: "Read failing GitHub checks and Review build parts on your change. Without check or setup, list both; with check, read its GitHub log, optionally from..to or matching match; with setup, read that Review build's platform log or health observation.",
+		Description: "Read failing GitHub checks and Preview build parts on your change. Without check or setup, list both; with check, read its GitHub log, optionally from..to or matching match; with setup, read that Preview build's platform log or health observation.",
 		Annotations: &mcp.ToolAnnotations{Title: "Read failing checks and logs", ReadOnlyHint: true, IdempotentHint: true, DestructiveHint: boolPtr(false)},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in CheckLogInput) (*mcp.CallToolResult, any, error) {
 		if in.Check != nil && in.Setup != "" {
 			return observeFailure("Choose either `check` or `setup`."), nil, nil
 		}
 		if in.Setup != "" && (in.From != nil || in.To != nil || in.Match != nil) {
-			return observeFailure("`from`, `to` and `match` select GitHub check logs; a Review build returns its last lines."), nil, nil
+			return observeFailure("`from`, `to` and `match` select GitHub check logs; a Preview build returns its last lines."), nil, nil
 		}
 		client, ok := openHQ(httpClient, rt)
 		if !ok {
@@ -78,7 +78,7 @@ func RegisterCheckLog(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info, plat
 func checkLogText(repo string, change int, checks hq.ChecksAnswer, log *hq.CheckLogAnswer) string {
 	if log == nil {
 		head := checkLogValue(checks.Head)
-		if len(checks.Checks) == 0 && (checks.ReviewBuild == nil || len(checks.ReviewBuild.Parts) == 0) {
+		if len(checks.Checks) == 0 && (checks.PreviewBuild == nil || len(checks.PreviewBuild.Parts) == 0) {
 			return fmt.Sprintf("No check run is failing on commit %s.", head)
 		}
 		var b strings.Builder
@@ -88,15 +88,15 @@ func checkLogText(repo string, change int, checks hq.ChecksAnswer, log *hq.Check
 				fmt.Fprintf(&b, "\n- %s: %s, check run %d, %s", check.Name, checkLogValue(check.Conclusion), check.ID, check.URL)
 			}
 		}
-		if checks.ReviewBuild != nil && len(checks.ReviewBuild.Parts) > 0 {
+		if checks.PreviewBuild != nil && len(checks.PreviewBuild.Parts) > 0 {
 			if b.Len() > 0 {
 				b.WriteByte('\n')
 			}
-			fmt.Fprintf(&b, "Review build failed for change #%d in %s at commit %s:", change, repo, checks.ReviewBuild.Head)
-			if checks.Head != nil && checks.ReviewBuild.Head != *checks.Head {
-				fmt.Fprintf(&b, " This Review build is for commit %s; the change is now at %s.", checks.ReviewBuild.Head, *checks.Head)
+			fmt.Fprintf(&b, "Preview build failed for change #%d in %s at commit %s:", change, repo, checks.PreviewBuild.Head)
+			if checks.Head != nil && checks.PreviewBuild.Head != *checks.Head {
+				fmt.Fprintf(&b, " This Preview build is for commit %s; the change is now at %s.", checks.PreviewBuild.Head, *checks.Head)
 			}
-			for _, part := range checks.ReviewBuild.Parts {
+			for _, part := range checks.PreviewBuild.Parts {
 				fmt.Fprintf(&b, "\n- setup %s, stage %s, phase %s, app version %s: %s", part.Setup, part.Stage, part.Phase, part.AppVersionID, part.Reason)
 			}
 			b.WriteString("\nCall zerops_check_log with setup to read a part.")
@@ -123,17 +123,17 @@ func checkLogText(repo string, change int, checks hq.ChecksAnswer, log *hq.Check
 
 // reviewBuildLog reads the setup HQ named, from the platform rather than HQ.
 func reviewBuildLog(ctx context.Context, client platform.Client, fetcher platform.LogFetcher, projectID, setup string, checks hq.ChecksAnswer) string {
-	if checks.ReviewBuild == nil {
-		return fmt.Sprintf("No failing Review build part for setup %s.", setup)
+	if checks.PreviewBuild == nil {
+		return fmt.Sprintf("No failing Preview build part for setup %s.", setup)
 	}
-	for _, part := range checks.ReviewBuild.Parts {
+	for _, part := range checks.PreviewBuild.Parts {
 		if part.Setup != setup {
 			continue
 		}
 		var b strings.Builder
-		fmt.Fprintf(&b, "Review build setup %s, stage %s, commit %s, phase %s, app version %s: %s.", part.Setup, part.Stage, checks.ReviewBuild.Head, part.Phase, part.AppVersionID, part.Reason)
-		if checks.Head != nil && checks.ReviewBuild.Head != *checks.Head {
-			fmt.Fprintf(&b, " This Review build is for commit %s; the change is now at %s.", checks.ReviewBuild.Head, *checks.Head)
+		fmt.Fprintf(&b, "Preview build setup %s, stage %s, commit %s, phase %s, app version %s: %s.", part.Setup, part.Stage, checks.PreviewBuild.Head, part.Phase, part.AppVersionID, part.Reason)
+		if checks.Head != nil && checks.PreviewBuild.Head != *checks.Head {
+			fmt.Fprintf(&b, " This Preview build is for commit %s; the change is now at %s.", checks.PreviewBuild.Head, *checks.Head)
 		}
 		if part.Phase == previewPhaseHealth {
 			if part.Probe != nil {
@@ -160,7 +160,7 @@ func reviewBuildLog(ctx context.Context, client platform.Client, fetcher platfor
 		}
 		return b.String()
 	}
-	return fmt.Sprintf("No failing Review build part for setup %s.", setup)
+	return fmt.Sprintf("No failing Preview build part for setup %s.", setup)
 }
 
 // Remove the complete builder startup banner only when it begins the read;
