@@ -32,7 +32,7 @@ func TestDevServer_DSReadNoStart_LeavesSupervisorStopped(t *testing.T) {
 }
 
 // DS-READ-NORELOAD — Reading dev servers for orientation leaves an undeclared running server alone, so an agent's message cannot stop a person's process.
-// witness: internal/ops/dev_server.go | result := &DevServerResult{Hostname: hostname, Read: ds} → _, _ = dropUndeclared(ctx, ssh, ds); result := &DevServerResult{Hostname: hostname, Read: ds}
+// witness: internal/ops/dev_server.go | result := &DevServerResult{Hostname: hostname, Pool: pool, Read: ds} → _, _ = dropUndeclared(ctx, ssh, ds); result := &DevServerResult{Hostname: hostname, Pool: pool, Read: ds}
 func TestDevServer_DSReadNoReload_KeepsUndeclaredServer(t *testing.T) {
 	t.Parallel()
 	c := devservertest.NewSupervised(oneServer)
@@ -50,7 +50,7 @@ func TestDevServer_DSReadNoReload_KeepsUndeclaredServer(t *testing.T) {
 }
 
 // DS-READ-EMPTY — An answering supervisor with no servers is distinct from one that did not answer, so an agent never reads an unread supervisor as empty.
-// witness: internal/ops/dev_server.go | servers <- DevServerRead{ServersUnread: devServerReadReason(err)} → servers <- DevServerRead{Servers: []topology.DevServerState{}}
+// witness: internal/ops/dev_server.go | return DevServerRead{ServersUnread: devServerReadReason(err)} → return DevServerRead{Servers: []topology.DevServerState{}}
 func TestDevServer_DSReadEmpty_DistinguishesUnread(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
