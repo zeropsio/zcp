@@ -59,6 +59,8 @@ const (
 	PreviewFinished    = `{"buildId":"build-1","state":"passed","version":1}`
 	PreviewUnavailable = `{"buildId":"build-1","state":"unavailable"}`
 	PreviewEnded       = `{"code":"conflict","reason":"build_ended"}`
+	PreviewTierAbsent  = `{"state":"absent"}`
+	PreviewTierParts   = `{"state":"present","mainHead":"` + PreviewMain + `","importYaml":"services:\n  - hostname: apidev\n    type: nodejs@22\n    buildFromGit: https://hq.example/git/app/code\n    zeropsSetup: dev\n  - hostname: apistage\n    type: nodejs@22\n    buildFromGit: https://hq.example/git/app/code\n    zeropsSetup: api\n  - hostname: workerdev\n    type: nodejs@22\n    buildFromGit: https://hq.example/git/app/code\n    zeropsSetup: workerdev\n  - hostname: workerstage\n    type: nodejs@22\n    buildFromGit: https://hq.example/git/app/code\n    zeropsSetup: worker\n"}`
 )
 
 func PreviewState(builds string) string {
