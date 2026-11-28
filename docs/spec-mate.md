@@ -1509,7 +1509,7 @@ Mate release artifact contains the server and no web client (C-6).
 | MD-16 | Every flag in `ServeArgv` belongs to contract 2's flag list (C-2), asserted on the zcp side against a literal list and on the fork side by CI against `mate serve --help`; the env contract's key set is exactly `T3CODE_ZEROPS_{PROJECT_ID,API_HOST}`, both always written and nothing else. `TestServeArgv_FlagsAreContract1`, `TestEnvContract_KeysAreTheSpecList`, `TestEnvLines`, `TestRun_Mate_WritesEnvContract`; fork: `serve-contract.test.ts`. |
 | MD-17 | `zcp mate status --json` reads `DesiredRelease()` and the versions the container holds and never installs; `zcp mate update` starts the keep job and answers at once; both answer JSON a caller can act on without parsing prose; every status but `--local` reads the release source (§2.1a). `TestMateStatus_*`, `TestMateUpdate_*`. |
 
-### 2.8a Monorepo: dev servers, stages, the Review build (C-8…C-12)
+### 2.8a Monorepo: dev servers, stage halves and Preview (C-8…C-12)
 
 An application is made of **parts**; a part is the `zeropsSetup` its stage/production
 service names. This section is the cross-seam shape every monorepo lane builds against. Each fact
@@ -1523,10 +1523,9 @@ count.
 | C-9 | `zcp-devsup`, run by the dev setup's `run.start`, runs the declared servers; its runtime state lives in `$HOME/.zcp/devsup/` and zcp drives it with `zcp-devsup ctl` over SSH (§2.8a.2) | zcp repo `cmd/zcp-devsup` |
 | C-10 | The envelope's dev-service snapshot carries `stages[]` and `devServers[]` (§2.8a.3) | zcp `workflow.ServiceSnapshot`, the fork; the shared fixtures (§2.8a.7) |
 | C-11 | A tier names a part by `zeropsSetup` beside its hostname (§2.8a.5) | zcp composer, HQ `tierRuntimes` |
-| C-12 | zcp writes the Review build observation for every stage-backed setup of an adding code change, including a single part (§2.8a.6) | HQ change record |
+| C-12 | HQ assigns Preview builds by build ID in the Mate link state. The Mate server writes that state verbatim and zcp reports the assigned build to HQ (§2.8a.6) | HQ change record |
 
-All five are additive to contract 2: an older release ignores an unknown key, so none bumps
-`SupportedContract`. New envelope keys follow the field order in §2.8a.3.
+New envelope keys follow the field order in §2.8a.3. The server forwards HQ’s state without interpreting the Preview build fields, so C-12 keeps contract 2.
 
 #### 2.8a.1 The declaration — `.zcp/dev-servers.json`
 
@@ -1945,7 +1944,7 @@ retired dev service, so this snapshot is where the part's pool shows beside its 
   wins, then the envelope, then the stem — so a tier naming the retired dev yields to the envelope.
   Such a stage is never a checkout row, and the pool (no checkout of its own) is not one either; the
   pairing comes from the thread's own last envelope. A preview's address is its Zerops subdomain;
-  the Review build is the stage observation on the change (§2.8a.6).
+  the Preview build result belongs to HQ (§2.8a.6).
 
 ```json
 "devServers": [
@@ -2450,16 +2449,18 @@ zcp `TestBuildGroupRecipe_OnePart_ComposesAsBeforeStages`, `TestBuildGroupRecipe
 `TestGroupRecipeService_ManagedNoTierCanTakeIt_SaysToAddByHand`,
 `TestGroupRecipeService_ManagedDeleted_WithdrawsItsOpenChange`.
 
-#### 2.8a.6 The Review build on an HQ change
+#### 2.8a.6 Preview builds
 
-Only the Mate owning an adding change takes its complete set of stages with its current head and
-main through HQ's Review build take route. It builds the change merged into that main, reports every
-stage through the take's result route and holds the stage locks until HQ's merge decision settles.
-A changed main or head requires a new take. Describing a change starts no build. A Mate's stages are
-its own: no Mate builds `main` on a stage by itself, after any merge or at a restart; a project whose
-people want one stage in step with `main` keeps a separate stage project for it.
-HQ owns the per-change, per-stage result and the merge decision; the platform owns active versions.
-The route shapes and merging states are `zeropsio/mate-hq:spec/protocol.md` (Changes).
+HQ queues a Preview build on Accept or Rebuild and holds its ID, pinned head, progress and result.
+The Mate server writes the link state with the actionable builds and each change’s accepted head
+(§6.3). zcp takes a queued build by ID, supplies current `main` and the Mate’s complete stage set,
+and uses the taken head and main for that build. HQ settles an empty stage set in the Take.
+Describing a draft and merging an Accepted version start no Preview build.
+
+The stage locks cover the take’s execution until it settles. The finish reports each taken part
+and, on a pass, the built tree and environment snapshot. The snapshot carries service identities
+and an opaque vault digest. Zerops owns the active app versions. HQ owns the Preview build wire and
+its refusals in `zeropsio/mate-hq:spec/protocol.md` (Preview builds).
 
 #### 2.8a.7 Shared fixtures
 
