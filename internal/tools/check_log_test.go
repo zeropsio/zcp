@@ -35,7 +35,7 @@ func TestCheckLog_KL1_AsksHQForTheChecksOrOneChecksLog(t *testing.T) {
 		{"range", "/api/mate/changes/app/7/checks/138175492335/log?from=300&to=340", logAnswer, map[string]any{"repo": "app", "change": 7, "check": int64(138175492335), "from": 300, "to": 340}, 200, false},
 		{"last lines", "/api/mate/changes/app/7/checks/138175492335/log", logAnswer, map[string]any{"repo": "app", "change": 7, "check": int64(138175492335)}, 200, false},
 		{"superseded log", "/api/mate/changes/app/7/checks/42/log", `{"check":{"id":42,"name":"build"},"head":"old","whole":true,"entries":[]}`, map[string]any{"repo": "app", "change": 7, "check": 42}, 200, false},
-		{"review setup", "/api/mate/changes/app/7/checks", `{"head":"new","checks":[],"previewBuild":{"head":"new","parts":[{"setup":"api","stage":"stage.example","outcome":"failed","phase":"health","reason":"unhealthy","probe":{"url":"https://stage.example/health","status":503,"at":"2026-11-26T20:00:00Z"}}]}}`, map[string]any{"repo": "app", "change": 7, "setup": "api"}, 200, false},
+		{"review setup", "/api/mate/changes/app/7/checks", `{"head":"new","checks":[],"previewBuild":{"head":"new","parts":[{"part":"stage","setup":"api","stage":"stage.example","outcome":"failed","phase":"health","reason":"unhealthy","probe":{"url":"https://stage.example/health","status":503,"at":"2026-11-26T20:00:00Z"}}]}}`, map[string]any{"repo": "app", "change": 7, "setup": "api"}, 200, false},
 		{"pattern", "/api/mate/changes/app/7/checks/138175492335/log?match=fail%7Cerror", logAnswer, map[string]any{"repo": "app", "change": 7, "check": int64(138175492335), "match": "fail|error"}, 200, false},
 		{"invalid values reach HQ", "/api/mate/changes/app/7/checks/0/log?from=0&match=", `{"code":"invalid","reason":"check"}`, map[string]any{"repo": "app", "change": 7, "check": 0, "from": 0, "match": ""}, 400, true},
 		{"unavailable is not retried", "/api/mate/changes/app/7/checks", `{"code":"unavailable"}`, map[string]any{"repo": "app", "change": 7}, 503, true},
@@ -220,8 +220,8 @@ func TestCheckLog_KL4_ListsReviewPartsBesideGitHubAndNamesSupersededHeads(t *tes
 		name, answer string
 		want         []string
 	}{
-		{"both sources", `{"head":"new","checks":[{"id":9,"name":"test","conclusion":"failure","url":"https://github.example/9"}],"previewBuild":{"head":"new","parts":[{"setup":"api","stage":"api.example","outcome":"failed","phase":"build","appVersionId":"v1","reason":"compile failed"}]}}`, []string{"test: failure, check run 9", "Review build failed", "setup api, stage api.example, phase build, app version v1: compile failed"}},
-		{"superseded review", `{"head":"new","checks":[],"previewBuild":{"head":"old","parts":[{"setup":"api","stage":"api","outcome":"failed","phase":"deploy","appVersionId":"v2","reason":"deploy failed"}]}}`, []string{"Review build is for commit old; the change is now at new", "setup api"}},
+		{"both sources", `{"head":"new","checks":[{"id":9,"name":"test","conclusion":"failure","url":"https://github.example/9"}],"previewBuild":{"head":"new","parts":[{"part":"apistage","setup":"api","stage":"api.example","outcome":"failed","phase":"build","appVersionId":"v1","reason":"compile failed"}]}}`, []string{"test: failure, check run 9", "Review build failed", "setup api, stage api.example, phase build, app version v1: compile failed"}},
+		{"superseded review", `{"head":"new","checks":[],"previewBuild":{"head":"old","parts":[{"part":"api","setup":"api","stage":"api","outcome":"failed","phase":"deploy","appVersionId":"v2","reason":"deploy failed"}]}}`, []string{"Review build is for commit old; the change is now at new", "setup api"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -392,7 +392,7 @@ source, and unpacking it on the container.
 				WithServiceAppVersions("svc", []platform.AppVersionEvent{{ID: "v1"}}).
 				WithLogAccess(&platform.LogAccess{URL: "https://logs.example"})
 			fetcher := platform.NewMockLogFetcher().WithEntries([]platform.LogEntry{{Facility: "local0", Tag: "zbuilder@v1", Message: tc.log}})
-			checks := hq.ChecksAnswer{ReviewBuild: &hq.PreviewBuild{Head: "head", Parts: []hq.PreviewBuildPart{{PreviewStage: hq.PreviewStage{Setup: "api", Stage: "stage"}, Phase: "build", AppVersionID: "v1", Reason: "failed"}}}}
+			checks := hq.ChecksAnswer{ReviewBuild: &hq.PreviewBuild{Head: "head", Parts: []hq.PreviewBuildPart{{PreviewStage: hq.PreviewStage{Part: "stage", Setup: "api", Stage: "stage.example"}, Phase: "build", AppVersionID: "v1", Reason: "failed"}}}}
 			got := reviewBuildLog(context.Background(), client, fetcher, "project", "api", checks)
 			const prefix = " Last platform log lines:\n"
 			_, body, found := strings.Cut(got, prefix)
