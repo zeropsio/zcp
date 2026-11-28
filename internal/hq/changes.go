@@ -294,6 +294,147 @@ func (c Client) FinishReviewBuild(ctx context.Context, repo string, number int, 
 	return answer, err
 }
 
+// PreviewBuild is HQ's build record. A building entry on the Mate link also
+// names its existing TakeID.
+type PreviewBuild struct {
+	ID      string             `json:"id"`
+	Repo    string             `json:"repo"`
+	Number  int                `json:"number"`
+	Head    string             `json:"head"`
+	Main    string             `json:"main,omitempty"`
+	Origin  PreviewBuildOrigin `json:"origin"`
+	Version int                `json:"version,omitempty"`
+	State   PreviewBuildState  `json:"state"`
+	TakeID  string             `json:"takeId,omitempty"`
+	Wait    string             `json:"wait,omitempty"`
+	Reason  string             `json:"reason,omitempty"`
+	RetryAt string             `json:"retryAt,omitempty"`
+	Steps   []PreviewBuildStep `json:"steps,omitempty"`
+	Parts   []PreviewBuildPart `json:"parts,omitempty"`
+	At      string             `json:"at"`
+}
+
+type PreviewBuildOrigin string
+
+const (
+	PreviewBuildAccept  PreviewBuildOrigin = "accept"
+	PreviewBuildRebuild PreviewBuildOrigin = "rebuild"
+)
+
+type PreviewBuildState string
+
+const (
+	PreviewBuildQueued      PreviewBuildState = "queued"
+	PreviewBuildBuilding    PreviewBuildState = "building"
+	PreviewBuildPassed      PreviewBuildState = "passed"
+	PreviewBuildFailed      PreviewBuildState = "failed"
+	PreviewBuildUnavailable PreviewBuildState = "unavailable"
+)
+
+// PreviewStage identifies a service in the complete set supplied at Take.
+type PreviewStage struct {
+	Part  string `json:"part"`
+	Setup string `json:"setup"`
+	Stage string `json:"stage"`
+}
+
+type PreviewBuildTake struct {
+	Head     string                `json:"head"`
+	Main     string                `json:"main"`
+	Stages   []PreviewStage        `json:"stages"`
+	Snapshot *PreviewBuildSnapshot `json:"snapshot,omitempty"`
+}
+
+type PreviewBuildStep struct {
+	Part  string `json:"part"`
+	Phase string `json:"phase"`
+	State string `json:"state"`
+}
+
+type PreviewBuildProgress struct {
+	TakeID   string             `json:"takeId"`
+	Sequence int                `json:"sequence"`
+	Steps    []PreviewBuildStep `json:"steps"`
+	Wait     string             `json:"wait,omitempty"`
+	Reason   string             `json:"reason,omitempty"`
+	RetryAt  string             `json:"retryAt,omitempty"`
+}
+
+type PreviewBuildFinish struct {
+	TakeID    string                `json:"takeId"`
+	Head      string                `json:"head"`
+	Outcome   PreviewBuildState     `json:"outcome"`
+	BuiltTree string                `json:"builtTree,omitempty"`
+	Parts     []PreviewBuildPart    `json:"parts"`
+	Snapshot  *PreviewBuildSnapshot `json:"snapshot,omitempty"`
+	Reason    string                `json:"reason,omitempty"`
+}
+
+type PreviewBuildPart struct {
+	PreviewStage
+	Outcome      string             `json:"outcome"`
+	Phase        string             `json:"phase,omitempty"`
+	AppVersionID string             `json:"appVersionId,omitempty"`
+	Reason       string             `json:"reason,omitempty"`
+	Probe        *PreviewBuildProbe `json:"probe,omitempty"`
+}
+
+type PreviewBuildProbe struct {
+	URL    string `json:"url"`
+	Status *int   `json:"status,omitempty"`
+	At     string `json:"at"`
+}
+
+// PreviewBuildSnapshot carries only service identities and opaque digests.
+type PreviewBuildSnapshot struct {
+	Services       []PreviewBuildService `json:"services"`
+	VaultDigest    string                `json:"vaultDigest"`
+	LockfileDigest string                `json:"lockfileDigest,omitempty"`
+}
+
+type PreviewBuildService struct {
+	Name    string `json:"name"`
+	Type    string `json:"type"`
+	Version string `json:"version,omitempty"`
+}
+
+type PreviewBuildReceipt struct {
+	BuildID string            `json:"buildId"`
+	TakeID  string            `json:"takeId,omitempty"`
+	State   PreviewBuildState `json:"state"`
+	Version int               `json:"version,omitempty"`
+}
+
+type PreviewBuildProgressReceipt struct {
+	BuildID  string            `json:"buildId"`
+	State    PreviewBuildState `json:"state"`
+	Sequence int               `json:"sequence"`
+}
+
+func previewBuildPath(id, op string) string {
+	return "/api/mate/preview-builds/" + url.PathEscape(id) + "/" + op
+}
+
+// TakePreviewBuild sends one request. The link, rather than a second take,
+// tells the Mate whether HQ recorded a take whose answer did not arrive.
+func (c Client) TakePreviewBuild(ctx context.Context, id string, take PreviewBuildTake) (PreviewBuildReceipt, error) {
+	var answer PreviewBuildReceipt
+	err := c.Once().call.json(ctx, http.MethodPost, previewBuildPath(id, "take"), c.authorization(), take, &answer)
+	return answer, err
+}
+
+func (c Client) ReportPreviewBuild(ctx context.Context, id string, report PreviewBuildProgress) (PreviewBuildProgressReceipt, error) {
+	var answer PreviewBuildProgressReceipt
+	err := c.Once().call.json(ctx, http.MethodPost, previewBuildPath(id, "progress"), c.authorization(), report, &answer)
+	return answer, err
+}
+
+func (c Client) FinishPreviewBuild(ctx context.Context, id string, result PreviewBuildFinish) (PreviewBuildReceipt, error) {
+	var answer PreviewBuildReceipt
+	err := c.Once().call.json(ctx, http.MethodPost, previewBuildPath(id, "finish"), c.authorization(), result, &answer)
+	return answer, err
+}
+
 // ChangeEdit sets an open change's title or description.
 type ChangeEdit struct {
 	Title        *string `json:"title,omitempty"`
