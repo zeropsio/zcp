@@ -34,13 +34,18 @@ const completionHead = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 type acceptedLeaseSSH struct {
 	guardSSH
 	head     string
+	nextHead string
 	unpushed string
 }
 
 func (s *acceptedLeaseSSH) ExecSSH(ctx context.Context, host, command string) ([]byte, error) {
 	switch {
 	case strings.Contains(command, "rev-parse --verify HEAD"):
-		return []byte(s.head + "\n"), nil
+		head := s.head
+		if s.nextHead != "" {
+			s.head, s.nextHead = s.nextHead, ""
+		}
+		return []byte(head + "\n"), nil
 	case s.unpushed != "" && strings.Contains(command, "rev-list --count"):
 		return []byte(s.unpushed + "\n"), nil
 	default:

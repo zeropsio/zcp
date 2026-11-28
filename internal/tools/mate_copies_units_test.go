@@ -398,15 +398,19 @@ func (mateCopySwarm) Release(_ context.Context, id, _ string, _ bool) (platform.
 // witness: internal/ops/lease.go | publishMateLeases(stateDir, "release") →
 // witness: internal/ops/lease_checkout.go | strings.TrimSpace(string(out)) != acceptedHead → strings.TrimSpace(string(out)) == acceptedHead
 // witness: internal/tools/hq_lease_completion.go | *newest.Head != *newest.AcceptedHead → *newest.Head == *newest.AcceptedHead
+// witness: internal/tools/hq_lease_completion.go | if err != nil || len(released.Leases) > 0 { → if confirmed != "" {
+// witness: internal/ops/lease_group.go | m.guard.headMoved = again.headMoved →
 func TestMateCopies_MCMerge_ReleaseReplacesTheLeaseSet(t *testing.T) {
 	for _, tc := range []struct {
-		name, checkout, visible, files, unpushed string
-		accepted, releases                       bool
+		name, checkout, nextHead, visible, files, unpushed string
+		accepted, releases, quiet                          bool
 	}{
 		{name: "clean accepted checkout", checkout: completionHead, visible: completionHead, accepted: true, releases: true},
 		{name: "described only", checkout: completionHead, visible: completionHead},
 		{name: "newer working head at HQ", checkout: completionHead, visible: "newer", accepted: true},
-		{name: "newer checkout even if pushed", checkout: "newer", visible: completionHead, accepted: true},
+		{name: "newer checkout even if pushed", checkout: "newer", visible: completionHead, accepted: true, quiet: true},
+		{name: "checkout moved before the last guard", checkout: completionHead, nextHead: "newer", visible: completionHead, accepted: true, quiet: true},
+		{name: "another head with local changes", checkout: "newer", visible: completionHead, files: "?? scratch.txt", accepted: true, quiet: true},
 		{name: "changed and untracked files", checkout: completionHead, visible: completionHead, files: "?? scratch.txt", accepted: true},
 		{name: "another local branch has unpushed work", checkout: completionHead, visible: completionHead, unpushed: "1", accepted: true},
 	} {
@@ -425,7 +429,7 @@ func TestMateCopies_MCMerge_ReleaseReplacesTheLeaseSet(t *testing.T) {
 					WithProject(&platform.Project{ID: "p1"}).
 					WithServices([]platform.ServiceStack{{ID: "svc-webpool", Name: "webpool", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1"}}}).
 					WithServiceEnv("svc-webpool", []platform.ServiceEnvVar{{Key: "API_TOKEN", Content: "test-bearer"}})
-				ssh := &acceptedLeaseSSH{guardSSH: guardSSH{files: map[string]string{"webpool-1": tc.files}}, head: tc.checkout, unpushed: tc.unpushed}
+				ssh := &acceptedLeaseSSH{guardSSH: guardSSH{files: map[string]string{"webpool-1": tc.files}}, head: tc.checkout, nextHead: tc.nextHead, unpushed: tc.unpushed}
 				deps := ops.LeaseDeps{Client: client, ProjectID: "p1", StateDir: dir, SSH: ssh, HQGit: ssh,
 					Swarm: func(string, string) ops.SwarmAPI { return mateCopySwarm{} }, Env: func(string) (string, bool) { return "", false }}
 				app, head := "app-1", completionHead
@@ -434,9 +438,12 @@ func TestMateCopies_MCMerge_ReleaseReplacesTheLeaseSet(t *testing.T) {
 					change.AcceptedHead = &head
 				}
 				state := hq.MateState{AppID: &app, OpenPerBranch: true, Changes: []hq.MateChange{change}}
-				releaseCompletedLeases(t.Context(), dir, completionHQ, &app, state.Changes, completionState(state), func(ctx context.Context, repo, branch string, accepted func([]ops.LeaseTargetInfo) string) (ops.LeaseChange, error) {
+				lines := releaseCompletedLeases(t.Context(), dir, completionHQ, &app, state.Changes, completionState(state), func(ctx context.Context, repo, branch string, accepted func([]ops.LeaseTargetInfo) string) (ops.LeaseChange, error) {
 					return ops.LeaseReleaseGroupAccepted(ctx, deps, repo, branch, accepted)
 				})
+				if tc.quiet && len(lines) != 0 {
+					t.Errorf("keeping a checkout at another head reported %v", lines)
+				}
 				status, err := mate.ReadStatus(path)
 				if err != nil {
 					t.Fatal(err)
