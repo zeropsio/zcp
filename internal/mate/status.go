@@ -63,6 +63,8 @@ type Status struct {
 	UpdatedAt string        `json:"updatedAt"`
 	Standup   StandupStatus `json:"standup"`
 	Copies    *CopyStatus   `json:"copies,omitempty"`
+	// An empty run list clears the reader's rows. An absent list leaves them alone.
+	Runs *[]topology.VersionRun `json:"runs,omitempty"`
 }
 
 // CopyStatus is the Mate-wide projection of its working copies. A nil

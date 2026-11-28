@@ -2558,11 +2558,10 @@ refusals in `zeropsio/mate-hq:spec/protocol.md` (Preview builds).
 | `dev-server.status-starting.json` | a status of a server whose port is still awaited (`startPhase: awaiting_port`): `running` false, `reason: "starting"` with when to read it again, its `newLog` with an error line first, the entry's `status: "starting"` |
 | `dev-servers.declaration.json` | the §2.8a.1 example, `admin` with `autostart: false` |
 | `hq-change.receipt.json` | an HQ change record carrying the legacy receipt kept for existing readers |
+| `status.version-runs.json` | the §1.0a status file with a run reserving places and a running version with two addresses |
 
-- zcp: `TestMateContractFixtures_*` (`internal/tools/mate_contract_fixtures_test.go`) parses every
-  file strictly against the contract shapes, asserts the values, and marshals today's single-pair
-  envelope from `workflow.StateEnvelope` byte for byte. The lane that emits a shape switches its
-  case to render through the real handler (`docs/spec-testing-architecture.md`).
+- zcp checks the fixtures against the contract and exercises the writer once a surface emits its
+  shape (`docs/spec-testing-architecture.md`).
 - Mate: a byte copy with `SOURCE.json`
   `{zcpCommit, files: {name: sha256}}`, refreshed only by its sync script (copies from
   `../zcp`, rewrites `SOURCE.json`). Its case recomputes every hash — a hand edit of the
