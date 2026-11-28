@@ -83,27 +83,46 @@ func TestReviewStages_RBStages_Repository_CoversParts(t *testing.T) {
 }
 
 // witness: internal/tools/review_build_take.go | if !slices.ContainsFunc(stages, func(recorded topology.StageRef) bool { return recorded.Hostname == stage.Hostname }) { → if false {
+// witness: internal/tools/review_build_take.go | if len(work.build.Parts) == 0 { → if false {
 func TestPreviewInventory_RBInventory_RequiresEveryDeclaredStage(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name, tier string
 		stages     []topology.StageRef
+		inherited  bool
 		missing    string
 	}{
 		{name: "the tier has no stages", tier: hqtest.PreviewTierAbsent},
 		{name: "stand-up has not written its first record", tier: hqtest.PreviewTierParts, missing: "apistage"},
 		{name: "stand-up wrote one of two parts", tier: hqtest.PreviewTierParts, stages: []topology.StageRef{{Hostname: "apistage"}}, missing: "workerstage"},
 		{name: "all declared parts", tier: hqtest.PreviewTierParts, stages: []topology.StageRef{{Hostname: "apistage"}, {Hostname: "workerstage"}}},
+		{name: "inherited take has no parts", inherited: true, missing: "the taken stage set is missing"},
+		{name: "inherited take has its recorded part", inherited: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			client := previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
-				if req.Method != http.MethodGet || req.URL.Path != "/api/mate/recipe/mate" {
+				if tc.inherited || req.Method != http.MethodGet || req.URL.Path != "/api/mate/recipe/mate" {
 					t.Errorf("unexpected request %s %s", req.Method, req.URL.Path)
 				}
 				return previewTestAnswer(tc.tier), nil
 			})
 			work := previewWork{app: "app", build: hq.PreviewBuild{Repo: "code", State: hq.PreviewBuildQueued}}
+			if tc.inherited {
+				work.build = previewTestState(t, hqtest.PreviewBuilding).Mate.PreviewBuilds[0]
+				if tc.missing != "" {
+					work.build.Parts = nil
+				}
+				bindings, err := preparePreviewBuild(t.Context(), previewTestDeps(t), client, work)
+				if tc.missing != "" {
+					if err == nil || !strings.Contains(err.Error(), tc.missing) {
+						t.Errorf("inherited stage set: %v, want %s", err, tc.missing)
+					}
+				} else if err != nil || len(bindings) != 1 || bindings[0].stage != work.build.Parts[0].PreviewStage {
+					t.Errorf("inherited stage set: %+v, %v", bindings, err)
+				}
+				return
+			}
 			err := reviewResolveSetups(t.Context(), client, work, nil, tc.stages)
 			if (err != nil) != (tc.missing != "") || (err != nil && !strings.Contains(err.Error(), tc.missing)) {
 				t.Fatalf("stage scope returned %v, missing part %q", err, tc.missing)

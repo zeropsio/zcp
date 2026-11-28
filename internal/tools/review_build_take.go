@@ -31,7 +31,7 @@ func preparePreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work 
 	}
 	stages := reviewStages(metas, work.app, work.build.Repo)
 	parts := work.build.Parts
-	if work.build.State == hq.PreviewBuildBuilding && len(parts) > 0 {
+	if work.build.State == hq.PreviewBuildBuilding {
 		stages = make([]topology.StageRef, 0, len(parts))
 		for _, part := range parts {
 			stages = append(stages, topology.StageRef{Hostname: part.Part, SetupName: part.Setup})
@@ -44,7 +44,7 @@ func preparePreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work 
 	if err != nil {
 		return nil, fmt.Errorf("read the stage bindings: %w", err)
 	}
-	if work.build.State == hq.PreviewBuildBuilding && len(parts) > 0 {
+	if work.build.State == hq.PreviewBuildBuilding {
 		// Echo the taken identities even if the stage routes have moved.
 		for i, part := range parts {
 			bindings[i].stage = part.PreviewStage
@@ -268,7 +268,13 @@ func previewWrite(ctx context.Context, changed <-chan struct{}, send func() erro
 
 func reviewResolveSetups(ctx context.Context, hqc hq.Client, work previewWork, metas []*workflow.ServiceMeta, stages []topology.StageRef) error {
 	repo := work.build.Repo
-	if repo == hq.RecipeRepo || (work.build.State == hq.PreviewBuildBuilding && len(work.build.Parts) > 0) {
+	if work.build.State == hq.PreviewBuildBuilding {
+		if len(work.build.Parts) == 0 {
+			return fmt.Errorf("the taken stage set is missing")
+		}
+		return nil
+	}
+	if repo == hq.RecipeRepo {
 		return nil
 	}
 	read, err := hqc.Once().RecipeTier(ctx, hq.RecipeTierMate)
