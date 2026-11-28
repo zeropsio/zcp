@@ -2451,11 +2451,18 @@ zcp `TestBuildGroupRecipe_OnePart_ComposesAsBeforeStages`, `TestBuildGroupRecipe
 
 #### 2.8a.6 Preview builds
 
-HQ queues a Preview build on Accept or Rebuild and holds its ID, pinned head, progress and result.
-The Mate server writes the link state with the actionable builds and each change’s accepted head
-(§6.3). zcp takes a queued build by ID, supplies current `main` and the Mate’s complete stage set,
-and uses the taken head and main for that build. HQ settles an empty stage set in the Take.
-Describing a draft and merging an Accepted version start no Preview build.
+HQ queues a Preview build for Accept, Rebuild or a Mate's `zerops_workflow action="build"` on its
+own pushed draft ([DP-8](spec-workflows.md)). HQ holds the build's ID, origin, pinned head,
+progress and per-part result. The Mate server writes the link state with the actionable builds,
+each repository's `firstVersion`, and each change's accepted head and latest build (§6.3).
+zcp takes a queued build by ID, supplies current `main` and the Mate's complete stage set, and
+builds the taken head on that main. HQ settles an empty stage set in the Take. The setup
+repository is excluded from Preview builds.
+
+Work builds use the same Take, progress and Finish as Accept. Their result reaches the tool
+through the Mate state. A pass records the running Preview and leaves the draft private.
+Accept reuses a running candidate for the same main and head by checking its stage halves.
+Only a passing Accept records an Accepted version, keeps its refs and queues GitHub delivery.
 
 The stage locks cover the taken build’s execution and bounded reporting to HQ. The link is the
 receipt for a Take whose answer may have been lost. The finish reports each taken part and, on a
