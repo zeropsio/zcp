@@ -177,36 +177,31 @@ type Change struct {
 	Title         string `json:"title"`
 	// Branch is the change's branch by its short name: one its Mate named,
 	// or `mate/<project id>/<number>` of the Mate that opened it naming none.
-	Branch          string                 `json:"branch"`
-	Body            string                 `json:"body"`
-	State           string                 `json:"state"`
-	Head            *string                `json:"head"`
-	MergedSha       *string                `json:"mergedSha"`
-	LandedHead      *string                `json:"landedHead"`
-	LandedWith      int                    `json:"landedWith,omitempty"`
-	OpenedAt        string                 `json:"openedAt"`
-	MergedAt        *string                `json:"mergedAt"`
-	ClosedAt        *string                `json:"closedAt"`
-	UpdatedAt       string                 `json:"updatedAt"`
-	Mergeability    string                 `json:"mergeability"`
-	Behind          bool                   `json:"behind"`
-	Revision        *ChangeRevision        `json:"revision,omitempty"`
-	Standing        ChangeStanding         `json:"standing"`
-	May             []string               `json:"may"`
-	Asks            bool                   `json:"asks"`
-	AcceptedVersion *AcceptedVersion       `json:"acceptedVersion,omitempty"`
-	Versions        []ChangeVersionSummary `json:"versions"`
-	VersionsNext    string                 `json:"versionsNext,omitempty"`
-	ChecksGivenUp   *ChecksGivenUp         `json:"checksGivenUp,omitempty"`
+	Branch          string           `json:"branch"`
+	Body            string           `json:"body"`
+	State           string           `json:"state"`
+	Head            *string          `json:"head"`
+	MergedSha       *string          `json:"mergedSha"`
+	LandedHead      *string          `json:"landedHead"`
+	LandedWith      int              `json:"landedWith,omitempty"`
+	OpenedAt        string           `json:"openedAt"`
+	MergedAt        *string          `json:"mergedAt"`
+	ClosedAt        *string          `json:"closedAt"`
+	UpdatedAt       string           `json:"updatedAt"`
+	Mergeability    string           `json:"mergeability"`
+	Behind          bool             `json:"behind"`
+	Revision        *ChangeRevision  `json:"revision,omitempty"`
+	Standing        ChangeStanding   `json:"standing"`
+	AcceptedVersion *AcceptedVersion `json:"acceptedVersion,omitempty"`
+	ChecksGivenUp   *ChecksGivenUp   `json:"checksGivenUp,omitempty"`
 	PullRequest     *struct {
 		Checks string `json:"checks,omitempty"`
 	} `json:"pullRequest,omitempty"`
 }
 
-// ChangeRevision pins the working head and its description.
+// ChangeRevision pins the draft state to its head.
 type ChangeRevision struct {
 	Head  string `json:"head"`
-	Text  string `json:"text"`
 	State string `json:"state"`
 }
 
@@ -226,10 +221,7 @@ type StandingSide struct {
 	RetryAt string   `json:"retryAt,omitempty"`
 }
 
-const (
-	RevisionWorking = "working"
-	RevisionReady   = "ready"
-)
+const RevisionReady = "ready"
 
 const (
 	DraftWorking = "working"
@@ -237,24 +229,9 @@ const (
 	DraftFailed  = "failed"
 )
 
-type ChangeVersionSummary struct {
-	Number     int    `json:"number"`
-	Head       string `json:"head"`
-	Title      string `json:"title"`
-	AcceptedAt string `json:"acceptedAt"`
-}
-
 type AcceptedVersion struct {
-	ChangeVersionSummary
-	Text          string               `json:"text"`
-	Main          string               `json:"main"`
-	BuiltTree     string               `json:"builtTree"`
-	Body          string               `json:"body"`
-	BuildID       string               `json:"buildId"`
-	LatestBuildID string               `json:"latestBuildId"`
-	Snapshot      PreviewBuildSnapshot `json:"snapshot"`
-	HeadRef       string               `json:"headRef"`
-	BuiltRef      string               `json:"builtRef"`
+	Number int    `json:"number"`
+	Head   string `json:"head"`
 }
 
 // OpenedChange is HQ's answer to opening a change: the Mate's open change in
