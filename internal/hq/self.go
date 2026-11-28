@@ -20,6 +20,8 @@ type MateState struct {
 	// settled ones; from an older HQ, the latest MateChangesPerRepo in any
 	// state — an open one older than those is not listed.
 	Changes []MateChange `json:"changes"`
+	// PreviewBuilds is the actionable list, oldest first, in the last link state.
+	PreviewBuilds []PreviewBuild `json:"previewBuilds"`
 	// Problems are HQ's unresolved application findings, independent of changes.
 	// nil from an HQ that does not send findings.
 	Problems []Problem `json:"problems,omitempty"`
@@ -143,7 +145,9 @@ type MateChange struct {
 	// Checks is the head's GitHub checks verdict (passing, pending, failing);
 	// "" while none are known or from an HQ older than it.
 	Checks string `json:"checks,omitempty"`
-	// ReviewBuild is HQ's result for this open change's head, when it has one.
+	// AcceptedHead is the latest frozen accepted head, or nil before Accept.
+	AcceptedHead *string `json:"acceptedHead"`
+	// ReviewBuild is still read by the change status and description surfaces.
 	ReviewBuild   *ReviewBuild   `json:"reviewBuild,omitempty"`
 	ChecksGivenUp *ChecksGivenUp `json:"checksGivenUp,omitempty"`
 	// UpdatedAt is when HQ last changed its record of the change, RFC 3339;
