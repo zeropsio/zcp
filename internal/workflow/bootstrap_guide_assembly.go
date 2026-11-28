@@ -345,7 +345,7 @@ func formatEnvVarsForGuide(envVars map[string][]string) string {
 // secret (e.g. Laravel's APP_KEY) is never lost.
 // mateRecipeStageNote says in a Mate what the recipe YAML's stage is, whatever
 // the recipe author's comments call it; the YAML itself is upstream text.
-const mateRecipeStageNote = "In a Mate, the stage service in this YAML is where the Review build builds a change when the person adds it (**Add to your app**). Work in progress is the person's **draft**, opened in Mate, never the stage, whatever a comment in the YAML calls it."
+const mateRecipeStageNote = "In a Mate, this YAML’s stage service serves **the Preview**. The author presses **Accept** on a described **draft** in Mate. A passing build creates an accepted version."
 
 func formatRecipeImportYAMLForGuide(match *RecipeMatch, step string, inMate bool) string {
 	var sb strings.Builder
@@ -555,7 +555,7 @@ func FormatRuntimeURLsForGuide(urls []RuntimeURL, mateEnabled bool, draftGuidanc
 	for _, u := range urls {
 		role := u.Role
 		if mateEnabled && u.Role == RuntimeURLRoleStage {
-			role = "stage: runs what was added to main; the Review build builds a change on it"
+			role = "stage: serves the Preview for accepted versions"
 		} else if !mateEnabled && u.Handoff {
 			role += " (handoff)"
 		}

@@ -1,9 +1,11 @@
 package content
 
 import (
+	"os"
 	"sort"
 	"strings"
 	"testing"
+	"testing/fstest"
 )
 
 // TestAtomAuthoringLint proves the atom corpus is free of authoring-
@@ -18,10 +20,18 @@ import (
 // exception can be added to atomLintAllowlist (cross-axis) or one of
 // the per-axis allowlists in atoms_lint_seed_allowlist.go with a
 // documented rationale.
-func TestAtomAuthoringLint(t *testing.T) {
+// witness: internal/content/atoms_lint.go | (?i)\b(?:Add → \b(?:Add
+func TestAtomAuthoringLint_ALPresses_RejectsRetiredPresses(t *testing.T) {
 	t.Parallel()
 
-	violations, err := LintAtomCorpus()
+	playbooks := fstest.MapFS{"draft.md": {Data: []byte("# Draft\nPress add to your app.\n")}}
+	planted, err := lintEmbeddedPresses(playbooks, ".", "playbooks")
+	if err != nil || len(planted) != 1 || planted[0].Category != "retired-press" ||
+		planted[0].AtomFile != "playbooks/draft.md" || planted[0].Line != 2 {
+		t.Errorf("planted playbook line: got %+v, err = %v", planted, err)
+	}
+
+	violations, err := LintAtomCorpus(os.DirFS("../.."))
 	if err != nil {
 		t.Fatalf("LintAtomCorpus: %v", err)
 	}

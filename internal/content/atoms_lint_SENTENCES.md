@@ -1,0 +1,1 @@
+- AL-PRESSES — The content lint rejects a retired press anywhere in the embedded agent text or the Go strings agents receive. Breaks: a playbook tells the author to use a retired press.

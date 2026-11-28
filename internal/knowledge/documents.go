@@ -10,6 +10,11 @@ import (
 //go:embed themes/*.md themes/*/*.md bases/*.md all:recipes all:guides all:decisions all:playbooks
 var contentFS embed.FS
 
+// EmbeddedPlaybooks exposes the files served as playbooks.
+func EmbeddedPlaybooks() (fs.FS, error) {
+	return fs.Sub(contentFS, "playbooks")
+}
+
 // knowledgeDirs lists the top-level directories in the embedded knowledge filesystem.
 var knowledgeDirs = []string{"themes", "bases", "recipes", "guides", "decisions", "playbooks"}
 

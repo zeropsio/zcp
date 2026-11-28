@@ -249,7 +249,7 @@ func describedHandover(number int, head string, step workflow.EditStep, current 
 	if describedAtHandedOverHead(number, head, step) && current != nil &&
 		current.Standing.Draft != nil && current.Standing.Draft.Kind == hq.DraftReady {
 		return fmt.Sprintf("Draft #%d is ready at %s. ", number, workflow.ShortEditHead(head)) +
-			"Tell the author what is ready as a draft. Direct them to Open draft in Mate and press Accept. End your turn."
+			"Tell the author what is ready in the draft. Direct them to Open draft in Mate and press Accept. End your turn."
 	}
 	if step.Action == "commit" && step.Copy != "" {
 		return fmt.Sprintf("%s, but %s holds uncommitted work: not handed over.", prefix, step.Copy)

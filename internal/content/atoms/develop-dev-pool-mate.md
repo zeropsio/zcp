@@ -55,7 +55,7 @@ its containers away from the app.
 4. Open the branch's change in HQ: `zerops_workflow action="open-change" service="<alias>" title="<what it does>"`
    — the repository and the branch come from the lease. Describe it with
    `zerops_workflow action="describe-change" service="<alias>" description="…"`.
-   Tell the person the work is a draft and invite them to Open draft in Mate;
+   Tell the author the work is a draft and invite them to Open draft and Accept in Mate;
    follow AGENTS.md's "Words for the person" for the app and its address.
    Pushing to the branch again moves its change,
    a draft until described again; to add work to it, lease the branch again
@@ -86,16 +86,15 @@ edit there. Its first page after a start compiles for a minute or two; sign
 in there once. With several servers that listen, mark the one the preview
 reaches with `"preview": true` — one per pool.
 
-**Stage.** The part's stage serves the app's added work. Describing a draft
-never builds it: Add to your app builds the draft merged with current `main`
-before the change is added. If the build fails, fix and verify the same draft,
-then push; zcp builds again automatically. If HQ gives up, ask the person what
-is needed. A backstop builds `main` after an outside merge.
+**The Preview.** The part’s paired stage service serves the running accepted
+version. The author presses Accept on a described draft to build it with
+current `main`. On a pass HQ records an accepted version. Later Merge lands
+the version into `main`. A backstop builds `main` after an outside merge.
 
 **A pool or stage that is not built.** zcp builds a part's pool and stage
 from `main` at the Mate's birth; `zerops_standup` gives each one's state,
-cause and `next` step. Fix a failed build in the draft when one is being
-added; zcp retries it. Otherwise use a change from `main` for a needed fix.
+cause and `next` step. If Accept fails, use `zerops_check_log`, fix and
+verify the same draft, then commit, push and describe it for the author.
 
 **Data.** Every lease of a part uses the part's dev database. The pool's
 service env reaches every leased container, so each branch's app connects
