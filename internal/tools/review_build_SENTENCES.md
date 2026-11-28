@@ -12,7 +12,7 @@
 - RB-FAILED — A known failed candidate is reported without another build.
 - RB-CUT — An interrupted upload is removed before the candidate may be submitted.
 - RB-STAGES — A Preview build covers all recorded stages of its own repository and identifies an empty stage set.
-- RB-INVENTORY — A queued build cannot take an empty or partial stage set while a stage declared for its repository is unrecorded.
+- RB-INVENTORY — A queued build needs every declared stage. A build already taken needs the stage set recorded on its take.
 - RB-SETUP — A stage whose setup is unrecorded takes the setup from its repository’s stand-up tier. An absent row stays unresolved.
 - RB-WAIT — Two builds on one Mate cannot hold the same stage at the same time. The contending build reports why it is waiting and ends unavailable after its retries are spent.
 - RB-NAME — A stage version absent from the name search is not proof that the candidate needs another build.

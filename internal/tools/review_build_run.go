@@ -34,7 +34,7 @@ func (p *previewReport) send(ctx context.Context, report hq.PreviewBuildProgress
 		}
 		return nil
 	}); err != nil {
-		return err
+		return fmt.Errorf("write Preview progress: %w", err)
 	}
 	p.last = report
 	return nil
@@ -133,7 +133,7 @@ func executePreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work 
 		}
 		retry, err := wait(previewStageLocked)
 		if err != nil {
-			return err
+			return fmt.Errorf("wait for a Preview stage lock: %w", err)
 		}
 		if !retry {
 			result.Outcome, result.Reason = hq.PreviewBuildUnavailable, "could not lock the Preview stages"
@@ -179,7 +179,7 @@ func executePreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work 
 		}
 		retry, err := wait(previewStageUnavailable)
 		if err != nil {
-			return err
+			return fmt.Errorf("wait for a Preview stage: %w", err)
 		}
 		if !retry {
 			result.Outcome = hq.PreviewBuildUnavailable
@@ -226,7 +226,7 @@ func (r *previewStageRun) part(ctx context.Context, binding previewBinding, part
 	}
 	advanceDeploy := func() error {
 		if err := step(reviewPhaseBuild, previewPassed); err != nil {
-			return err
+			return fmt.Errorf("report build completion: %w", err)
 		}
 		return step(reviewPhaseDeploy, previewStarted)
 	}
@@ -237,11 +237,11 @@ func (r *previewStageRun) part(ctx context.Context, binding previewBinding, part
 		}
 		if phase == reviewPhaseDeploy && reported == reviewPhaseBuild {
 			if err := advanceDeploy(); err != nil {
-				return err
+				return fmt.Errorf("report deploy start for the failed candidate: %w", err)
 			}
 		}
 		if err := step(phase, previewStarted); err != nil {
-			return err
+			return fmt.Errorf("report %s start for the failed candidate: %w", phase, err)
 		}
 		return fail(phase, "the platform reported a "+phase+" failure")
 	}
@@ -266,7 +266,7 @@ func (r *previewStageRun) part(ctx context.Context, binding previewBinding, part
 			return unavailable("the submitted candidate has not answered")
 		}
 		if err := step(reviewPhaseBuild, previewStarted); err != nil {
-			return err
+			return fmt.Errorf("report build start: %w", err)
 		}
 		res, err := ops.CommitDeploy(ctx, r.d.client, source, ops.CommitDeployRequest{
 			ServiceID: binding.id, Hostname: part.Part, Setup: part.Setup, Repository: r.repository, Commit: r.candidate,
@@ -292,11 +292,11 @@ func (r *previewStageRun) part(ctx context.Context, binding previewBinding, part
 	if found.action == reviewJoin {
 		*submitted = true
 		if err := step(reviewPhaseBuild, previewStarted); err != nil {
-			return err
+			return fmt.Errorf("report the running build: %w", err)
 		}
 		status, reportErr, err := waitPreviewProcess(ctx, r.d.client, found.process, advanceDeploy)
 		if reportErr != nil {
-			return reportErr
+			return fmt.Errorf("report candidate deploy: %w", reportErr)
 		}
 		if err != nil {
 			return unavailable("the candidate process did not answer")
@@ -314,32 +314,45 @@ func (r *previewStageRun) part(ctx context.Context, binding previewBinding, part
 	}
 	if r.report.phase(part.Part) == reviewPhaseBuild {
 		if err := advanceDeploy(); err != nil {
-			return err
+			return fmt.Errorf("report the observed deploy: %w", err)
 		}
 	}
 	part.AppVersionID = found.id
 	*submitted = true
 	if err := step(reviewPhaseDeploy, previewPassed); err != nil {
-		return err
+		return fmt.Errorf("report deploy completion: %w", err)
 	}
 	if err := step(previewPhaseHealth, previewStarted); err != nil {
-		return err
+		return fmt.Errorf("report health check start: %w", err)
 	}
 
-	if !svc.IsLive() {
-		return fail(previewPhaseHealth, "the stage service is not running")
+	outcome, reason := r.probe(ctx, binding, part, svc, source)
+	switch outcome {
+	case previewOK:
+		part.Outcome, part.Phase, part.Reason = previewOK, "", ""
+		return step(previewPhaseHealth, previewPassed)
+	case reviewOutcomeFailed:
+		return fail(previewPhaseHealth, reason)
+	default:
+		return unavailable(reason)
 	}
-	if tree == "" && (r.tree == "" || binding.public) {
+}
+
+func (r *previewStageRun) probe(ctx context.Context, binding previewBinding, part *hq.PreviewBuildPart, svc *platform.ServiceStack, source reviewReadySource) (string, string) {
+	if !svc.IsLive() {
+		return reviewOutcomeFailed, "the stage service is not running"
+	}
+	if *source.tree == "" && (r.tree == "" || binding.public) {
 		opened, err := source.Open(ctx, r.repository, r.candidate)
 		if err != nil {
-			return unavailable("could not read the candidate's stage setup")
+			return reviewUnavailable, "could not read the candidate's stage setup"
 		}
 		_ = opened.Archive.Close()
 	}
 	if r.tree == "" {
-		r.tree = tree
+		r.tree = *source.tree
 	}
-	probe := ops.ProbeStage(ctx, r.d.client, r.d.httpClient, binding.id, found.id, binding.publicURL, path, binding.public)
+	probe := ops.ProbeStage(ctx, r.d.client, r.d.httpClient, binding.id, part.AppVersionID, binding.publicURL, *source.path, binding.public)
 	if !probe.At.IsZero() {
 		if address, err := url.Parse(probe.URL); err == nil {
 			address.User, address.RawQuery, address.Fragment = nil, "", ""
@@ -351,16 +364,15 @@ func (r *previewStageRun) part(ctx context.Context, binding previewBinding, part
 	}
 	switch probe.Outcome {
 	case previewOK:
-		part.Outcome, part.Phase, part.Reason = previewOK, "", ""
-		return step(previewPhaseHealth, previewPassed)
+		return previewOK, ""
 	case reviewOutcomeFailed:
 		reason := "the public health probe failed"
 		if probe.Status != 0 {
 			reason = fmt.Sprintf("the public health probe returned HTTP %d", probe.Status)
 		}
-		return fail(previewPhaseHealth, reason)
+		return reviewOutcomeFailed, reason
 	default:
-		return unavailable("the named candidate could not be verified by its health probe")
+		return reviewUnavailable, "the named candidate could not be verified by its health probe"
 	}
 }
 
