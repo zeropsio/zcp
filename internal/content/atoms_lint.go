@@ -259,7 +259,7 @@ func LintAtomCorpus(source fs.FS) ([]AtomLintViolation, error) {
 }
 
 var retiredPresses = regexp.MustCompile(strings.ReplaceAll(
-	`(?i)\b(?:Add to your app|adding to your app|add(?:ing)? (?:it |the draft )?to the app|add(?:ing)? (?:it|the draft) to your app|Review build|failed add|adding (?:it|the draft) starts (?:its|the) build)\b`, " ", `\s+`))
+	`(?i)\b(?:(?-i:Open [Dd]raft)|Add to your app|adding to your app|add(?:ing)? (?:it |the draft )?to the app|add(?:ing)? (?:it|the draft) to your app|Review build|failed add|adding (?:it|the draft) starts (?:its|the) build)\b`, " ", `\s+`))
 
 func lintEmbeddedPresses(files fs.FS, dir, name string) ([]AtomLintViolation, error) {
 	var violations []AtomLintViolation

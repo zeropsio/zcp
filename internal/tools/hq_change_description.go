@@ -15,10 +15,12 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
@@ -65,14 +67,17 @@ type changeDescriptionResult struct {
 	Kept           bool     `json:"kept,omitempty"`
 	// Labels are the described change's standing in HQ's answer to the
 	// write (describedLabels), as status labels it.
-	Labels  []string `json:"labels,omitempty"`
-	Message string   `json:"message"`
+	Labels []string `json:"labels,omitempty"`
+	// DraftURLs are the running Draft's temporary browser addresses.
+	DraftURLs []string `json:"draftUrls,omitempty"`
+	Message   string   `json:"message"`
 }
 
 // descriptionCopy identifies the checkout whose words are being written.
 type descriptionCopy struct {
 	name, root, branch, head string
 	lease                    bool
+	acquiredAt               string
 }
 
 // readDescriptionCopy reads Git before a change operation reaches HQ.
@@ -189,18 +194,23 @@ func uniqueDescriptionCopy(candidates []descriptionCopy) (descriptionCopy, error
 
 // readHandoverStep reads each copy and HQ through the same owners as where,
 // then lets the shared planner decide what remains for the branch group.
-func readHandoverStep(ctx context.Context, ssh ops.SSHDeployer, hqc hq.Client, stateDir string, target changeTarget, addressed descriptionCopy) (workflow.EditStep, *hq.Change) {
+func readHandoverStep(ctx context.Context, ssh ops.SSHDeployer, hqc hq.Client, stateDir string, target changeTarget, addressed descriptionCopy) (workflow.EditStep, *hq.Change, []descriptionCopy) {
 	group := []descriptionCopy{addressed}
 	if addressed.lease {
 		leases, err := ops.LeaseBranches(stateDir)
 		if err != nil {
-			return workflow.EditStep{Action: workflow.EditUnknown, Reason: "branch leases were not read"}, nil
+			return workflow.EditStep{Action: workflow.EditUnknown, Reason: "branch leases were not read"}, nil, nil
 		}
 		for _, lease := range leases {
 			app, repo, ok := hq.RepoOfURL(hqc.Address(), lease.Repo)
-			if ok && app == target.AppID && repo == target.Repo && lease.Branch == addressed.branch && lease.Alias != addressed.name {
-				group = append(group, descriptionCopy{name: lease.Alias, root: ops.LeaseWorkDir, branch: lease.Branch, lease: true})
+			if !ok || app != target.AppID || repo != target.Repo || lease.Branch != addressed.branch {
+				continue
 			}
+			if lease.Alias == addressed.name {
+				group[0].acquiredAt = lease.AcquiredAt
+				continue
+			}
+			group = append(group, descriptionCopy{name: lease.Alias, root: ops.LeaseWorkDir, branch: lease.Branch, lease: true, acquiredAt: lease.AcquiredAt})
 		}
 	}
 	copies := make([]workflow.EditCopy, 0, len(group))
@@ -222,7 +232,7 @@ func readHandoverStep(ctx context.Context, ssh ops.SSHDeployer, hqc hq.Client, s
 	if err == nil && current != nil {
 		change = editChange(current, target.Repo)
 	}
-	return workflow.PlanEdit(copies, change, err == nil, false), current
+	return workflow.PlanEdit(copies, change, err == nil, false), current, group
 }
 
 func editChange(current *hq.Change, repo string) *workflow.EditChange {
@@ -244,20 +254,56 @@ func describedAtHandedOverHead(number int, head string, step workflow.EditStep) 
 	return step.Action == workflow.EditHandedOver && step.Head == head && step.Number == number
 }
 
-func describedHandover(number int, head string, step workflow.EditStep, current *hq.Change) string {
+func (r *changeDescriptionResult) handover(head string, step workflow.EditStep, current *hq.Change, readServers func() []topology.DevServerState) {
+	number := r.PullRequest
 	prefix := fmt.Sprintf("Change #%d described at %s", number, workflow.ShortEditHead(head))
-	if describedAtHandedOverHead(number, head, step) && current != nil &&
-		current.Standing.Draft != nil && current.Standing.Draft.Kind == hq.DraftReady {
-		return fmt.Sprintf("Draft #%d is ready at %s. ", number, workflow.ShortEditHead(head)) +
-			"Tell the author what is ready in the draft. Direct them to Open draft in Mate and press Accept. End your turn."
+	switch {
+	case describedAtHandedOverHead(number, head, step) && current != nil &&
+		current.Standing.Draft != nil && current.Standing.Draft.Kind == hq.DraftReady:
+		for _, server := range readServers() {
+			if server.Status == string(devsup.StatusRunning) && server.URL != "" && !slices.Contains(r.DraftURLs, server.URL) {
+				r.DraftURLs = append(r.DraftURLs, server.URL)
+			}
+		}
+		r.Message = fmt.Sprintf("Draft #%d is ready at %s. Tell the author what is ready in the Draft.", number, workflow.ShortEditHead(head))
+		if len(r.DraftURLs) > 0 {
+			r.Message += ` Tell the author "You can look at it now at ` + strings.Join(r.DraftURLs, ", ") + `".`
+		}
+		r.Message += " Direct the author to press Accept on the Draft in Mate to put this version on the Preview. End your turn."
+	case step.Action == "commit" && step.Copy != "":
+		r.Message = fmt.Sprintf("%s, but %s holds uncommitted work: not handed over.", prefix, step.Copy)
+	case step.Action == workflow.EditHandedOver:
+		r.Message = prefix + ", but the branch's change or commit has moved: not handed over."
+	default:
+		r.Message = prefix + ", but not handed over: " + step.Words() + "."
 	}
-	if step.Action == "commit" && step.Copy != "" {
-		return fmt.Sprintf("%s, but %s holds uncommitted work: not handed over.", prefix, step.Copy)
+}
+
+func readDraftServers(ctx context.Context, deps ops.LeaseDeps, copies []descriptionCopy) []topology.DevServerState {
+	if deps.Client == nil {
+		return nil
 	}
-	if step.Action == workflow.EditHandedOver {
-		return prefix + ", but the branch's change or commit has moved: not handed over."
+	// One budget for the address read. A slow supervisor or platform read
+	// cannot hold open a description that HQ has already saved.
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	var servers []topology.DevServerState
+	for _, copy := range copies {
+		if ctx.Err() != nil {
+			break
+		}
+		pool := ""
+		if copy.lease {
+			lease, ok, err := ops.LeaseTargetChecked(ctx, deps, copy.name, "read for the Draft's address")
+			if err != nil || !ok || lease.Parked || lease.AcquiredAt != copy.acquiredAt || lease.Branch != copy.branch {
+				continue
+			}
+			pool = lease.Pool
+		}
+		read := ops.ReadDevServerStates(ctx, deps.SSH, deps.Client, deps.ProjectID, copy.name, copy.root, pool)
+		servers = append(servers, read.Servers...)
 	}
-	return prefix + ", but not handed over: " + step.Words() + "."
+	return servers
 }
 
 // errCannotAttach is a picture HQ will never keep for a change — larger than
@@ -287,17 +333,17 @@ func (e *picturesGoneError) Error() string {
 func handleDescribeChange(
 	ctx context.Context,
 	httpClient ops.HTTPDoer,
-	ssh ops.SSHDeployer,
+	deps ops.LeaseDeps,
 	rt runtime.Info,
-	stateDir string,
 	input WorkflowInput,
 ) (*mcp.CallToolResult, any, error) {
-	return describeChange(ctx, httpClient, ssh, rt, stateDir, input, nil, nil)
+	return describeChange(ctx, httpClient, deps, rt, input, nil, nil)
 }
 
 // describeChange accepts the copy and change already selected by open-change;
 // that copy's head was read before the open reached HQ.
-func describeChange(ctx context.Context, httpClient ops.HTTPDoer, ssh ops.SSHDeployer, rt runtime.Info, stateDir string, input WorkflowInput, openedCopy *descriptionCopy, openedPick *changePick) (*mcp.CallToolResult, any, error) {
+func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.LeaseDeps, rt runtime.Info, input WorkflowInput, openedCopy *descriptionCopy, openedPick *changePick) (*mcp.CallToolResult, any, error) {
+	ssh, stateDir := deps.SSH, deps.StateDir
 	hqc, linked := openHQ(httpClient, rt)
 	if !linked {
 		return convertError(platform.NewPlatformError(
@@ -405,22 +451,24 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, ssh ops.SSHDep
 	if err != nil {
 		result := changeDescriptionResult{Service: service, Parts: parts, PullRequest: number, PullRequestURL: url, Kept: true}
 		readStep := func() workflow.EditStep {
-			step, _ := readHandoverStep(ctx, ssh, hqc, stateDir, target, workcopy)
+			step, _, _ := readHandoverStep(ctx, ssh, hqc, stateDir, target, workcopy)
 			return step
 		}
 		return descriptionWriteFailure(stateDir, ref, result, text, workcopy.head, hqc.Address(), err, keepErr, readStep), nil, nil
 	}
-	step, current := readHandoverStep(ctx, ssh, hqc, stateDir, target, workcopy)
-	message := describedHandover(number, workcopy.head, step, current)
-	return jsonResult(changeDescriptionResult{
+	step, current, copies := readHandoverStep(ctx, ssh, hqc, stateDir, target, workcopy)
+	result := changeDescriptionResult{
 		Service:        service,
 		Parts:          parts,
 		PullRequest:    number,
 		PullRequestURL: url,
 		Described:      true,
 		Labels:         changeLabels(answered),
-		Message:        message,
-	}), nil, nil
+	}
+	result.handover(workcopy.head, step, current, func() []topology.DevServerState {
+		return readDraftServers(ctx, deps, copies)
+	})
+	return jsonResult(result), nil, nil
 }
 
 // descriptionWriteFailure preserves only words that can still be put on this change.

@@ -1,6 +1,6 @@
 # Develop guidance on a repository's branches (`hq_change.go`)
 
-- HC-DESCRIBE — A described draft still ready on the addressed commit is handed to its author with Open draft and Accept as the only press. Breaks: the Mate sends the author to a retired control or to Merge.
+- HC-DESCRIBE — A described Draft still ready on the addressed commit offers its author the running Draft's address and Accept. Breaks: the author cannot look at running draft work or is sent to a retired control or to Merge.
 - DG-OPEN — At develop's start the open changes' line takes a change's branch in a plain pair's dev service only when the copy planner lets its checkout move; otherwise it names the checkout occupied, or unknown with the read it lacks, and a dev pool acquires a lease. Breaks: an agent switches the branch under another conversation's uncommitted or unhanded work.
 - DG-NEWWORK — At develop's start new work is cut from an up-to-date main in a plain pair's dev service only on the same answer, with the planner's occupied or unknown words otherwise, and in a dev pool by a lease. Breaks: an agent checks main out over another conversation's work to start its own.
 - DG-MERGED — A merged change's note brings main up to date in a plain pair's dev service only when the copy planner lets its checkout move, with the planner's words otherwise, and in a dev pool cuts the next branch by a lease. Breaks: the merge note checks main out over another conversation's work.

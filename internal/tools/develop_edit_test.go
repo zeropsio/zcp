@@ -80,7 +80,7 @@ func TestDevelopStart_WD15_EditBeforeBootstrapGate(t *testing.T) {
 			}).WithProject(&platform.Project{ID: "project"})
 			rt := runtime.Info{InContainer: true, MateEnabled: tt.mate, HQ: &runtime.HQLink{Origin: "https://example.invalid", ProjectID: "project", Key: "test"}}
 			if !tt.activeHere {
-				status, _, err := handleWorkflowAction(context.Background(), "project", engine, client, nil, nil, nil, WorkflowInput{Action: "status"}, dir, "", nil, nil, rt, "", nil)
+				status, _, err := handleWorkflowAction(context.Background(), "project", engine, client, nil, nil, nil, WorkflowInput{Action: "status"}, dir, "", nil, nil, rt, "", nil, nil)
 				if err != nil || status == nil || status.IsError || strings.Contains(extractText(status), id) || strings.Contains(extractText(status), "session-active") {
 					t.Fatalf("other conversation's status = %#v, %v", status, err)
 				}
@@ -96,7 +96,7 @@ func TestDevelopStart_WD15_EditBeforeBootstrapGate(t *testing.T) {
 				t.Fatalf("edit briefing = %q", extractText(result))
 			}
 			if tt.foreignLive {
-				status, _, err := handleWorkflowAction(context.Background(), "project", engine, client, nil, nil, nil, WorkflowInput{Action: "status"}, dir, "", nil, nil, rt, "", nil)
+				status, _, err := handleWorkflowAction(context.Background(), "project", engine, client, nil, nil, nil, WorkflowInput{Action: "status"}, dir, "", nil, nil, rt, "", nil, nil)
 				if err != nil || status == nil || status.IsError {
 					t.Fatalf("edit status = %#v, %v", status, err)
 				}
@@ -120,7 +120,7 @@ func TestDevelopStart_WD15_EditBeforeBootstrapGate(t *testing.T) {
 				if resumed, err := original.Resume(id); err != nil || resumed.Bootstrap == nil || !resumed.Bootstrap.Active {
 					t.Fatalf("resume original bootstrap = %#v, %v", resumed, err)
 				}
-				status, _, err := handleWorkflowAction(context.Background(), "project", original, client, nil, nil, nil, WorkflowInput{Action: "status"}, dir, "", nil, nil, rt, "", nil)
+				status, _, err := handleWorkflowAction(context.Background(), "project", original, client, nil, nil, nil, WorkflowInput{Action: "status"}, dir, "", nil, nil, rt, "", nil, nil)
 				if err != nil || status == nil || status.IsError || !strings.Contains(extractText(status), id) || !strings.Contains(extractText(status), "session-active") {
 					t.Fatalf("resumed conversation's status = %#v, %v", status, err)
 				}

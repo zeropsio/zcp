@@ -418,11 +418,12 @@ func TestDescribed_WGDescribedHead_OnlySameCommitHandedOver(t *testing.T) {
 			if got := describedAtHandedOverHead(7, head, tc.step); got != tc.want {
 				t.Fatalf("handed over = %v, want %v", got, tc.want)
 			}
-			answer := describedHandover(7, head, tc.step, nil)
-			if tc.step.Copy != "" && !strings.Contains(answer, tc.step.Copy) {
-				t.Fatalf("answer omitted the copy holding work: %s", answer)
+			answer := changeDescriptionResult{PullRequest: 7}
+			answer.handover(head, tc.step, nil, nil)
+			if tc.step.Copy != "" && !strings.Contains(answer.Message, tc.step.Copy) {
+				t.Fatalf("answer omitted the copy holding work: %s", answer.Message)
 			}
-			t.Log(answer)
+			t.Log(answer.Message)
 		})
 	}
 }

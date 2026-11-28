@@ -52,11 +52,11 @@ type changeOpenResult struct {
 func handleOpenChange(
 	ctx context.Context,
 	httpClient ops.HTTPDoer,
-	ssh ops.SSHDeployer,
+	deps ops.LeaseDeps,
 	rt runtime.Info,
-	stateDir string,
 	input WorkflowInput,
 ) (*mcp.CallToolResult, any, error) {
+	ssh, stateDir := deps.SSH, deps.StateDir
 	hqc, linked := openHQ(httpClient, rt)
 	if !linked {
 		return convertError(platform.NewPlatformError(
@@ -156,7 +156,7 @@ func handleOpenChange(
 			learnSettled()
 			if describeNow {
 				pick := changePick{Number: h.Number, Branch: held, Title: titleOf(h), InState: true, Handed: true}
-				described, _, err := describeChange(ctx, httpClient, ssh, rt, stateDir, input, workcopy, &pick)
+				described, _, err := describeChange(ctx, httpClient, deps, rt, input, workcopy, &pick)
 				return openDescriptionResult(result, described), nil, err
 			}
 			if workcopy != nil {
@@ -189,7 +189,7 @@ func handleOpenChange(
 	result.Message = openChangeWords(hqc, target, branch, origin, route, handed, opened, result, lostNote, state, describeNow)
 	if describeNow {
 		pick := changePick{Number: number, Branch: result.Branch, Title: opened.Change.Title}
-		described, _, err := describeChange(ctx, httpClient, ssh, rt, stateDir, input, workcopy, &pick)
+		described, _, err := describeChange(ctx, httpClient, deps, rt, input, workcopy, &pick)
 		return openDescriptionResult(result, described), nil, err
 	}
 	if workcopy != nil {

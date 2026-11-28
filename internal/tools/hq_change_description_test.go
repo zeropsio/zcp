@@ -7,17 +7,20 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/hq/hqtest"
+	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
-// witness: internal/tools/hq_change_description.go | Open draft in Mate and press Accept → Open draft in Mate
+// witness: internal/tools/hq_change_description.go | server.Status == string(devsup.StatusRunning) → server.Status == string(devsup.StatusStopped)
 func TestDescribe_HCDescribe_HandoverNamesAccept(t *testing.T) {
 	t.Parallel()
 	var change hq.Change
@@ -25,25 +28,42 @@ func TestDescribe_HCDescribe_HandoverNamesAccept(t *testing.T) {
 		t.Fatal(err)
 	}
 	head := change.Revision.Head
+	ready := workflow.EditStep{Action: workflow.EditHandedOver, Number: 7, Head: head}
+	const draftURL = "https://devpool-abc1-9003.prg1.zerops.app"
+	servers := ops.DevServerStates(t.Context(), leasePoolMock(true), "proj-1", &ops.DevServerResult{
+		Hostname: "devpool-3", Pool: "devpool", Read: &ops.DevServers{
+			Hostname: "devpool-3", Service: "devpool",
+			State: devsup.State{Servers: map[string]devsup.ServerState{
+				"web": {Status: devsup.StatusRunning, PreviewPort: 9003},
+				"old": {Status: devsup.StatusStopped, PreviewPort: 9002},
+			}},
+		},
+	})
 	for _, tc := range []struct {
-		name string
-		step workflow.EditStep
-		want bool
+		name      string
+		step      workflow.EditStep
+		servers   []topology.DevServerState
+		wantDraft []string
+		canAccept bool
 	}{
-		{"ready at this head", workflow.EditStep{Action: workflow.EditHandedOver, Number: 7, Head: head}, true},
-		{"another copy has work", workflow.EditStep{Action: "commit", Copy: "pool-2"}, false},
+		{name: "ready with a running draft", step: ready, servers: servers, wantDraft: []string{draftURL}, canAccept: true},
+		{name: "ready without a running draft", step: ready, servers: []topology.DevServerState{{URL: draftURL, Status: "stopped"}}, canAccept: true},
+		{name: "another copy has work", step: workflow.EditStep{Action: "commit", Copy: "pool-2"}, servers: servers},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got := describedHandover(change.Number, head, tc.step, &change)
-			if tc.want && (!strings.Contains(got, "Draft #7 is ready") || !strings.Contains(got, "Open draft in Mate and press Accept")) {
-				t.Errorf("handover = %q, want the ready draft and the author's Accept", got)
+			got := changeDescriptionResult{PullRequest: change.Number, Described: true}
+			got.handover(head, tc.step, &change, func() []topology.DevServerState { return tc.servers })
+			if !slices.Equal(got.DraftURLs, tc.wantDraft) {
+				t.Errorf("draftUrls = %v, want %v", got.DraftURLs, tc.wantDraft)
 			}
-			if (!tc.want && strings.Contains(got, "Accept")) || strings.Contains(strings.ToLower(got), "merge") ||
-				strings.Contains(strings.ToLower(got), "build") {
-				t.Errorf("handover tells the author to do more than the ready draft permits: %q", got)
+			if strings.Contains(got.Message, "press Accept") != tc.canAccept || strings.Contains(got.Message, "Merge") {
+				t.Errorf("handover = %q, want Accept offered: %v", got.Message, tc.canAccept)
 			}
-			t.Log(got)
+			if strings.Contains(got.Message, "You can look at it now at "+draftURL) != (len(tc.wantDraft) > 0) {
+				t.Errorf("handover = %q, want to offer addresses %v", got.Message, tc.wantDraft)
+			}
+			t.Log(got.Message)
 		})
 	}
 }
@@ -60,7 +80,7 @@ func (l *hqLab) describe(service, words string) (text string, isError bool) {
 // describeTitled is describe-change with a title for the change.
 func (l *hqLab) describeTitled(service, title, words string) (text string, isError bool) {
 	l.t.Helper()
-	res, typed, err := handleDescribeChange(context.Background(), l.hq.srv.Client(), l.ssh, l.rt, l.stateDir, WorkflowInput{Service: service, Title: title, Description: words})
+	res, typed, err := handleDescribeChange(context.Background(), l.hq.srv.Client(), ops.LeaseDeps{SSH: l.ssh, StateDir: l.stateDir}, l.rt, WorkflowInput{Service: service, Title: title, Description: words})
 	if err != nil {
 		l.t.Fatalf("handleDescribeChange: %v", err)
 	}
@@ -74,7 +94,7 @@ func (l *hqLab) describeTitled(service, title, words string) (text string, isErr
 // describedWords.
 func (l *hqLab) describeOn(branch string) (text string, isError bool) {
 	l.t.Helper()
-	res, typed, err := handleDescribeChange(context.Background(), l.hq.srv.Client(), l.ssh, l.rt, l.stateDir, WorkflowInput{Branch: branch, Description: describedWords})
+	res, typed, err := handleDescribeChange(context.Background(), l.hq.srv.Client(), ops.LeaseDeps{SSH: l.ssh, StateDir: l.stateDir}, l.rt, WorkflowInput{Branch: branch, Description: describedWords})
 	if err != nil {
 		l.t.Fatalf("handleDescribeChange: %v", err)
 	}
@@ -288,7 +308,7 @@ func TestDescribeChange_Refusals(t *testing.T) {
 				}
 			}
 
-			res, _, err := handleDescribeChange(context.Background(), fake.srv.Client(), nil, runtime.Info{HQ: link}, stateDir,
+			res, _, err := handleDescribeChange(context.Background(), fake.srv.Client(), ops.LeaseDeps{StateDir: stateDir}, runtime.Info{HQ: link},
 				WorkflowInput{Service: tt.service, Title: tt.title, Description: tt.description})
 			if err != nil {
 				t.Fatalf("handleDescribeChange: %v", err)
