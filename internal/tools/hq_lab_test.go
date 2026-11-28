@@ -502,7 +502,7 @@ func (f *fakeHQ) self(ctx context.Context) map[string]any {
 			ready := head != nil && (f.described[key] == *head || c.Repo == hq.RecipeRepo)
 			behind := c.Behind
 			if head != nil {
-				revision, kind := hq.RevisionWorking, hq.DraftWorking
+				revision, kind := "working", hq.DraftWorking
 				if ready {
 					revision, kind = hq.RevisionReady, hq.DraftReady
 				}

@@ -167,7 +167,7 @@ func TestHQChangeStanding_SaysOnlyWhatChanged(t *testing.T) {
 			c.Head = &head
 		}
 		if ready != nil {
-			state := hq.RevisionWorking
+			state := "working"
 			if *ready {
 				state = hq.RevisionReady
 			}
