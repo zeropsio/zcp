@@ -60,10 +60,9 @@ its containers away from the app.
    the person a link labelled **Draft** to its preview server's URL from the
    lease's `devServers`. Say it shows the work in progress you are building
    now. Keep the lease while the person needs that address: a released lease
-   no longer serves its draft. Never call it "Your app" or an address to
-   bookmark and share, and do not put it in the change description. If the
-   draft has no public address, say so. Never say "Preview", "Review build",
-   "main", "lease" or host names to the person.
+   no longer serves its draft. Keep the draft address in the conversation
+   with its author. If the
+   draft has no public address, say so. Keep Git terms, lease details and host names in tool calls.
    Pushing to the branch again moves its change,
    a draft until described again; to add work to it, lease the branch again
    if it was released.

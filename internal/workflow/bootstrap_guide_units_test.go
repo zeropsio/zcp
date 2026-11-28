@@ -7,7 +7,7 @@ import (
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
-// witness: internal/workflow/bootstrap_guide_assembly.go | stage: runs what was added to main; the Review build builds a change on it → stage: preview
+// witness: internal/workflow/bootstrap_guide_assembly.go | stage: serves the Preview for accepted versions → stage: preview
 func TestBootstrapGuide_BGURLs_LabelsStageByEnvironment(t *testing.T) {
 	t.Parallel()
 	urls := []RuntimeURL{
@@ -25,7 +25,7 @@ func TestBootstrapGuide_BGURLs_LabelsStageByEnvironment(t *testing.T) {
 	const mate = "## Runtime URLs\n\n" + draft + "\n\n" +
 		"| Hostname | Role | URL |\n|---|---|---|\n" +
 		"| `appdev` | dev | https://dev.example |\n" +
-		"| `appstage` | stage: runs what was added to main; the Review build builds a change on it | https://stage.example |\n" + footer
+		"| `appstage` | stage: serves the Preview for accepted versions | https://stage.example |\n" + footer
 	for _, tc := range []struct {
 		name string
 		urls []RuntimeURL

@@ -3,10 +3,17 @@ package content
 import (
 	"bufio"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io/fs"
+	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
+	"github.com/zeropsio/zcp/internal/knowledge"
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
@@ -24,7 +31,7 @@ type AtomLintViolation struct {
 // Allowlist entries require a short rationale committed alongside the
 // entry — keep the set empty by default; every entry is an audit target.
 //
-// Used by every rule family (regex rules, axis-L, axis-K, axis-M, axis-N).
+// Used by the atom rule families. Retired presses allow no exceptions.
 // Axis-K, axis-M, and axis-N also accept inline `<!-- axis-{k,m,n}-keep -->`
 // / `<!-- axis-{k,m,n}-drop -->` markers as a per-line opt-in suppression
 // (see atoms_lint_axes.go); the allowlist is for whole-line allowances
@@ -215,21 +222,134 @@ func actionCallViolations(ctx atomLintCtx) []AtomLintViolation {
 	return out
 }
 
-// LintAtomCorpus scans every atom body (frontmatter excluded) for the
-// authoring-contract violations defined in atomLintRules and the four
-// content-quality axes K/L/M/N (see atoms_lint_axes.go +
-// docs/spec-knowledge-distribution.md §11.5/§11.6). The returned slice is
-// empty when the corpus is clean. Allowlist entries suppress specific
-// matches with a documented rationale.
-//
-// Called by TestAtomAuthoringLint. Kept as an exported function so a
-// future `zcp lint atoms` CLI or CI gate could call it directly.
-func LintAtomCorpus() ([]AtomLintViolation, error) {
+// LintAtomCorpus applies the atom authoring rules and checks for retired
+// presses in the embedded agent text and the Go strings in source.
+func LintAtomCorpus(source fs.FS) ([]AtomLintViolation, error) {
 	atoms, err := ReadAllAtoms()
 	if err != nil {
 		return nil, fmt.Errorf("read atoms: %w", err)
 	}
-	return lintAtomCorpus(atoms), nil
+	playbooks, err := knowledge.EmbeddedPlaybooks()
+	if err != nil {
+		return nil, fmt.Errorf("read embedded playbooks: %w", err)
+	}
+	violations := lintAtomCorpus(atoms)
+	for _, corpus := range []struct {
+		files     fs.FS
+		dir, name string
+	}{
+		{atomFS, "atoms", "atoms"},
+		{templateFS, "templates", "templates"},
+		{playbooks, ".", "playbooks"},
+	} {
+		found, err := lintEmbeddedPresses(corpus.files, corpus.dir, corpus.name)
+		if err != nil {
+			return nil, fmt.Errorf("lint %s: %w", corpus.name, err)
+		}
+		violations = append(violations, found...)
+	}
+	for _, dir := range []string{"internal", "cmd"} {
+		found, err := lintSourcePresses(source, dir)
+		if err != nil {
+			return nil, fmt.Errorf("lint %s: %w", dir, err)
+		}
+		violations = append(violations, found...)
+	}
+	return violations, nil
+}
+
+var retiredPresses = regexp.MustCompile(strings.ReplaceAll(
+	`(?i)\b(?:Add to your app|adding to your app|add(?:ing)? (?:it |the draft )?to the app|add(?:ing)? (?:it|the draft) to your app|Review build|failed add|adding (?:it|the draft) starts (?:its|the) build)\b`, " ", `\s+`))
+
+func lintEmbeddedPresses(files fs.FS, dir, name string) ([]AtomLintViolation, error) {
+	var violations []AtomLintViolation
+	err := fs.WalkDir(files, dir, func(file string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return fmt.Errorf("walk agent text: %w", err)
+		}
+		if d.IsDir() || path.Ext(file) != ".md" {
+			return nil
+		}
+		body, err := fs.ReadFile(files, file)
+		if err != nil {
+			return fmt.Errorf("read agent text: %w", err)
+		}
+		rel := strings.TrimPrefix(file, dir+"/")
+		violations = append(violations, lintRetiredPresses(path.Join(name, rel), string(body), 1)...)
+		return nil
+	})
+	return violations, err
+}
+
+func lintSourcePresses(source fs.FS, dir string) ([]AtomLintViolation, error) {
+	var violations []AtomLintViolation
+	err := fs.WalkDir(source, dir, func(file string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return fmt.Errorf("walk Go source: %w", err)
+		}
+		if d.IsDir() {
+			switch d.Name() {
+			case "testdata", "node_modules", "hqtest":
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if path.Ext(file) != ".go" || strings.HasSuffix(file, "_test.go") || file == "internal/content/atoms_lint.go" {
+			return nil
+		}
+		src, err := fs.ReadFile(source, file)
+		if err != nil {
+			return fmt.Errorf("read Go source: %w", err)
+		}
+		positions := token.NewFileSet()
+		parsed, err := parser.ParseFile(positions, file, src, parser.SkipObjectResolution)
+		if err != nil {
+			return fmt.Errorf("parse Go source: %w", err)
+		}
+		ast.Inspect(parsed, func(node ast.Node) bool {
+			value, ok := literalText(node)
+			if ok {
+				violations = append(violations, lintRetiredPresses(file, value, positions.Position(node.Pos()).Line)...)
+			}
+			return !ok
+		})
+		return nil
+	})
+	return violations, err
+}
+
+func literalText(node ast.Node) (string, bool) {
+	switch expr := node.(type) {
+	case *ast.BasicLit:
+		if expr.Kind == token.STRING {
+			value, err := strconv.Unquote(expr.Value)
+			return value, err == nil
+		}
+	case *ast.BinaryExpr:
+		if expr.Op == token.ADD {
+			left, leftOK := literalText(expr.X)
+			right, rightOK := literalText(expr.Y)
+			if leftOK && rightOK {
+				return left + right, true
+			}
+		}
+	}
+	return "", false
+}
+
+func lintRetiredPresses(file, body string, line int) []AtomLintViolation {
+	matches := retiredPresses.FindAllStringIndex(body, -1)
+	violations := make([]AtomLintViolation, 0, len(matches))
+	for _, match := range matches {
+		violations = append(violations, AtomLintViolation{
+			AtomFile: file,
+			Category: "retired-press",
+			Pattern:  "retired-press",
+			Line:     line + strings.Count(body[:match[0]], "\n"),
+			Snippet:  body[match[0]:match[1]],
+		})
+	}
+	return violations
 }
 
 // lintAtomCorpus runs the rule engine over an arbitrary atom slice.

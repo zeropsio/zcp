@@ -64,14 +64,14 @@ func TestBootstrapResponse_BRUrls_MateCompletionAndStatus(t *testing.T) {
 			}
 			for _, want := range []string{
 				"Once the draft is ready, tell the person they can open it in Mate.",
-				"stage: runs what was added to main; the Review build builds a change on it",
+				"stage: serves the Preview for accepted versions",
 				"https://appstage-24cb-3000.prg1.zerops.app",
 			} {
 				if !strings.Contains(guide, want) {
 					t.Errorf("bootstrap %s guide lacks %q: %s", tc.name, want, guide)
 				}
 			}
-			for _, forbidden := range []string{"Hand this URL back", "preview", "handoff"} {
+			for _, forbidden := range []string{"Hand this URL back", "stage: preview", "handoff"} {
 				if strings.Contains(strings.ToLower(guide), strings.ToLower(forbidden)) {
 					t.Errorf("bootstrap %s guide contains %q: %s", tc.name, forbidden, guide)
 				}

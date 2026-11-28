@@ -196,7 +196,7 @@ func TestPoolBriefing_IG7_UsesThePlacementGuidance(t *testing.T) {
 				if match.AtomID != "develop-dev-pool-mate" {
 					continue
 				}
-				_, stage, ok := strings.Cut(match.Body, "**Stage.**")
+				_, stage, ok := strings.Cut(match.Body, "**The Preview.**")
 				if !ok {
 					t.Fatal("Mate pool guidance has no stage section")
 				}
@@ -205,8 +205,8 @@ func TestPoolBriefing_IG7_UsesThePlacementGuidance(t *testing.T) {
 					t.Fatal("Mate pool guidance has no unbuilt section after stage")
 				}
 				stage = strings.Join(strings.Fields(stage), " ")
-				if !strings.Contains(stage, "Describing a draft never builds it") || !strings.Contains(stage, "Add to your app builds the draft") || strings.Contains(stage, "zerops_deploy") {
-					t.Errorf("Mate stage guidance does not leave the build to adding: %s", stage)
+				if !strings.Contains(stage, "The author presses Accept on a described draft") || !strings.Contains(stage, "On a pass HQ records an accepted version") || strings.Contains(stage, "zerops_deploy") {
+					t.Errorf("Mate Preview guidance misses the author’s Accept or accepted version: %s", stage)
 				}
 			}
 		})

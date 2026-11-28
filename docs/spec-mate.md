@@ -5130,11 +5130,9 @@ through `confirmGitPushSetupContainer`, and a remote of the user's own stays the
   `{repo, title, branch}` binds the change to the branch; HQ refuses with `{code, reason}` —
   `409 conflict/branch_taken`, `409 conflict/protected_ref` (`main`, a full ref, `mate/`),
   `400 invalid/invalid_ref`, and, past five open changes of the Mate in the repository,
-  `409 conflict/too_many_open` — and zcp reads the reason (too many: it names the open ones from the
-  Mate's state, labelling a handed one "handed to you", asks the person to add or close one of the
-  open drafts, and keeps unrelated drafts separate, where merging is limited too
-  (`TestTooManyOpen_OffersFoldingFirstWhetherOrNotMergingIsLimited`,
-  `TestTooManyOpen_LabelsAHandedChange`)). A change is a branch: an open change is
+  `409 conflict/too_many_open`. For `too_many_open`, zcp names the open entries from the Mate's
+  state. An open change must merge or an open draft must close to free a slot. Unrelated
+  drafts stay separate. An open change is keyed by
   (application, repository, branch), never a pair's. zcp keeps each change it knows of in its change
   ledger, one file per change (`<stateDir>/hq/changes/<appId>/<repo>/<number>.json`, 0600, a write
   lock per change; `workflow.HQChange`), so the zcp of every conversation and every subagent of one

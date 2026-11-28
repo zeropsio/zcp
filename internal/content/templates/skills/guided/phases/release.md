@@ -6,7 +6,7 @@ Goal: get the user an address they can open, named honestly. What "release" mean
 
 For experiment and real-but-lean tiers, there is no separate launch step.
 
-In a Mate, hand over the described change as a draft and direct the person to Open draft. Add to your app starts the build; the app gains the change only when adding succeeds. Follow "Words for the person" when describing the draft and app.
+In a Mate, hand over the described draft. Direct its author to **Open draft** and **Accept**. A passing build records an accepted version for **the Preview**. Follow "Words for the person" to share its running Preview.
 
 Outside a Mate without a dev pool, each verified slice (phase 5) already runs on the dev runtime; that URL is the deliverable. Make it reachable: read the URL from `zerops_discover`, and if the runtime has no public subdomain yet, enable it with `zerops_subdomain` — never hand-author subdomain access into import YAML. Hand the user the URL as **their preview** — a copy for trying it, whose data is a test copy, never "online" or "live" and nothing to install or share — let them react, and re-narrate per slice as the app grows. When a milestone is worth a clean built-verification, promote to stage (phase 5) and hand over its URL as their preview instead.
 

@@ -5,14 +5,48 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
 
+	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/hq/hqtest"
 	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
+
+// witness: internal/tools/hq_change_description.go | Open draft in Mate and press Accept → Open draft in Mate
+func TestDescribe_HCDescribe_HandoverNamesAccept(t *testing.T) {
+	t.Parallel()
+	var change hq.Change
+	if err := json.Unmarshal([]byte(hqtest.ChangeEditReady), &change); err != nil {
+		t.Fatal(err)
+	}
+	head := change.Revision.Head
+	for _, tc := range []struct {
+		name string
+		step workflow.EditStep
+		want bool
+	}{
+		{"ready at this head", workflow.EditStep{Action: workflow.EditHandedOver, Number: 7, Head: head}, true},
+		{"another copy has work", workflow.EditStep{Action: "commit", Copy: "pool-2"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := describedHandover(change.Number, head, tc.step, &change)
+			if tc.want && (!strings.Contains(got, "Draft #7 is ready") || !strings.Contains(got, "Open draft in Mate and press Accept")) {
+				t.Errorf("handover = %q, want the ready draft and the author's Accept", got)
+			}
+			if (!tc.want && strings.Contains(got, "Accept")) || strings.Contains(strings.ToLower(got), "merge") ||
+				strings.Contains(strings.ToLower(got), "build") {
+				t.Errorf("handover tells the author to do more than the ready draft permits: %q", got)
+			}
+			t.Log(got)
+		})
+	}
+}
 
 const describedWords = "## What it does\n\nShows how many todos are still open, above the list.\n\n" +
 	"## How I checked it\n\nOpened the stage and counted."
