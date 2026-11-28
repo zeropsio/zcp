@@ -9,6 +9,11 @@
 - LP-TASKMISSING — A missing or released holding refuses the tell as lease_not_found, even if its alias is held again. Breaks: a delayed tell binds the next lease of the container to the old task.
 - LP-TASKREWRITE — A checkout update made from a read before the tell keeps the task written in the meantime. Breaks: a checkout forgets the task before its branch is opened.
 
+- LP-RUN-REQUEST — A repeated run request returns the recorded run even after it ends; a new request cannot start a second run for the same person without naming the active run to replace.
+- LP-RUN-CAPACITY — A run requires a place in every requested pool; a full pool names its holders and refuses before any run is replaced, counting only the named predecessor's places as available to the replacement.
+- LP-RUN-STOP — A stop by ID returns the addressed run if it already ended, even when a successor runs in the same chat; an archive stops the run of its own chat.
+- LP-RUN-PHASE — A run can serve only after place, checkout and install have finished and its dev servers answer; a stop is terminal even if a start result arrives later.
+
 - LP-RETAKEN — A lease the orchestrator answers unknown-lease for while it lists the container reserved is another holder's, lost, never ours.
 - LP-STOPPED — A lease whose container the orchestrator renews while stopping or starting it (a park, an unpark) stays ours.
 - LP-UNVERIFIED — A renew the orchestrator did not answer (any error that is not unknown-lease or container-not-found) is unverified: neither ours nor lost, so nothing reaches the container and its record stays.
