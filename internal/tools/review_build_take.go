@@ -38,7 +38,7 @@ func preparePreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work 
 		}
 	}
 	if err := reviewResolveSetups(ctx, hqc, work, metas, stages); err != nil {
-		return nil, fmt.Errorf("read stage setups: %w", err)
+		return nil, fmt.Errorf("confirm the complete Preview stage set: %w", err)
 	}
 	bindings, err := previewBindings(ctx, d, stages)
 	if err != nil {
@@ -208,8 +208,7 @@ func previewTakeReceipt(ctx context.Context, hqc hq.Client, build hq.PreviewBuil
 			return receipt, nil
 		}
 	}
-	var refused *hq.RefusedError
-	if errors.As(err, &refused) {
+	if platform.ClassOf(err) == platform.ClassRefused {
 		return hq.PreviewBuildReceipt{}, fmt.Errorf("take Preview build: %w", err)
 	}
 	for {
@@ -258,8 +257,7 @@ func previewWrite(ctx context.Context, changed <-chan struct{}, send func() erro
 		if err == nil {
 			return nil
 		}
-		var refused *hq.RefusedError
-		if errors.As(err, &refused) {
+		if platform.ClassOf(err) == platform.ClassRefused {
 			return fmt.Errorf("write Preview build: %w", err)
 		}
 		if waitErr := previewChanged(ctx, changed); waitErr != nil {
@@ -270,23 +268,33 @@ func previewWrite(ctx context.Context, changed <-chan struct{}, send func() erro
 
 func reviewResolveSetups(ctx context.Context, hqc hq.Client, work previewWork, metas []*workflow.ServiceMeta, stages []topology.StageRef) error {
 	repo := work.build.Repo
-	checkEmpty := work.hasStage && len(stages) == 0 && repo != hq.RecipeRepo
-	if !checkEmpty && !slices.ContainsFunc(stages, func(s topology.StageRef) bool { return s.SetupName == "" }) {
+	if repo == hq.RecipeRepo || (work.build.State == hq.PreviewBuildBuilding && len(work.build.Parts) > 0) {
 		return nil
 	}
 	read, err := hqc.Once().RecipeTier(ctx, hq.RecipeTierMate)
 	if err != nil {
 		return fmt.Errorf("read tier: %w", err)
 	}
-	if read.State != hq.RecipePresent {
-		return fmt.Errorf("the Mate tier is not present")
+	var tier workflow.MateTier
+	switch read.State {
+	case hq.RecipeAbsent:
+	case hq.RecipePresent:
+		tier, err = workflow.ParseMateTier(read.ImportYAML, hqc.Address(), work.app, metas...)
+		if err != nil && !errors.Is(err, workflow.ErrMateTierNoPairs) {
+			return fmt.Errorf("read tier: %w", err)
+		}
+	default:
+		return fmt.Errorf("the Mate tier's standing is unknown")
 	}
-	tier, err := workflow.ParseMateTier(read.ImportYAML, hqc.Address(), work.app, metas...)
-	if err != nil {
-		return fmt.Errorf("read tier: %w", err)
-	}
-	if checkEmpty && slices.ContainsFunc(tier.Pairs, func(p workflow.MateTierPair) bool { return p.RepoName == repo && len(p.Stages) > 0 }) {
-		return fmt.Errorf("the stage records for %s have not been written", repo)
+	for _, pair := range tier.Pairs {
+		if pair.RepoName != repo {
+			continue
+		}
+		for _, stage := range pair.Stages {
+			if !slices.ContainsFunc(stages, func(recorded topology.StageRef) bool { return recorded.Hostname == stage.Hostname }) {
+				return fmt.Errorf("the stage record for %s has not been written", stage.Hostname)
+			}
+		}
 	}
 	return reviewStageSetups(stages, tier, repo)
 }

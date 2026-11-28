@@ -82,6 +82,39 @@ func TestReviewStages_RBStages_Repository_CoversParts(t *testing.T) {
 	}
 }
 
+// witness: internal/tools/review_build_take.go | if !slices.ContainsFunc(stages, func(recorded topology.StageRef) bool { return recorded.Hostname == stage.Hostname }) { → if false {
+func TestPreviewInventory_RBInventory_RequiresEveryDeclaredStage(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, tier string
+		stages     []topology.StageRef
+		missing    string
+	}{
+		{name: "the tier has no stages", tier: hqtest.PreviewTierAbsent},
+		{name: "stand-up has not written its first record", tier: hqtest.PreviewTierParts, missing: "apistage"},
+		{name: "stand-up wrote one of two parts", tier: hqtest.PreviewTierParts, stages: []topology.StageRef{{Hostname: "apistage"}}, missing: "workerstage"},
+		{name: "all declared parts", tier: hqtest.PreviewTierParts, stages: []topology.StageRef{{Hostname: "apistage"}, {Hostname: "workerstage"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			client := previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
+				if req.Method != http.MethodGet || req.URL.Path != "/api/mate/recipe/mate" {
+					t.Errorf("unexpected request %s %s", req.Method, req.URL.Path)
+				}
+				return previewTestAnswer(tc.tier), nil
+			})
+			work := previewWork{app: "app", build: hq.PreviewBuild{Repo: "code", State: hq.PreviewBuildQueued}}
+			err := reviewResolveSetups(t.Context(), client, work, nil, tc.stages)
+			if (err != nil) != (tc.missing != "") || (err != nil && !strings.Contains(err.Error(), tc.missing)) {
+				t.Fatalf("stage scope returned %v, missing part %q", err, tc.missing)
+			}
+			if err == nil && len(tc.stages) == 2 && (tc.stages[0].SetupName != "api" || tc.stages[1].SetupName != "worker") {
+				t.Errorf("resolved stage setups: %+v", tc.stages)
+			}
+		})
+	}
+}
+
 // witness: internal/tools/review_build.go | if pair.RepoName != repo { → if pair.RepoName == repo {
 func TestReviewSetups_RBSetup_Tier_ResolvesOnlyTheRepository(t *testing.T) {
 	t.Parallel()
@@ -359,7 +392,7 @@ func TestPreviewTake_RBEmpty_StageLessAcceptCarriesSnapshot(t *testing.T) {
 // witness: internal/tools/review_build_take.go | current.Head == take.Head → current.Head != take.Head
 func TestPreviewTake_RBReceipt_AnUnansweredTakeUsesTheLink(t *testing.T) {
 	t.Parallel()
-	for _, reply := range []string{"lost answer", "HQ refused"} {
+	for _, reply := range []string{"lost answer", "gateway error", "HQ refused"} {
 		t.Run(reply, func(t *testing.T) {
 			t.Parallel()
 			state := previewTestState(t, hqtest.PreviewQueued)
@@ -379,6 +412,11 @@ func TestPreviewTake_RBReceipt_AnUnansweredTakeUsesTheLink(t *testing.T) {
 					return refused, nil
 				}
 				state = previewTestState(t, hqtest.PreviewBuilding)
+				if reply == "gateway error" {
+					lost := previewTestAnswer(`{}`)
+					lost.StatusCode = http.StatusBadGateway
+					return lost, nil
+				}
 				return nil, errors.New("lost response")
 			})
 			ended := make(chan struct{})
@@ -879,6 +917,8 @@ func TestPreviewWatch_RBVoid_AStoppedBuildReleasesItsStage(t *testing.T) {
 		holding := make(chan struct{})
 		d.httpClient = checkLogDoer(func(req *http.Request) (*http.Response, error) {
 			switch {
+			case req.URL.Path == "/api/mate/recipe/mate":
+				return previewTestAnswer(hqtest.PreviewTierAbsent), nil
 			case strings.HasSuffix(req.URL.Path, "/take"):
 				return previewTestAnswer(hqtest.PreviewTaken), nil
 			case strings.HasSuffix(req.URL.Path, "/progress"):
@@ -917,8 +957,8 @@ func TestPreviewWatch_RBVoid_AStoppedBuildReleasesItsStage(t *testing.T) {
 // witness: internal/tools/review_build_take.go | if waitErr := previewChanged(ctx, changed); waitErr != nil { → if waitErr := previewChanged(ctx, changed); waitErr == nil {
 func TestPreviewFinish_RBFinish_ReplaysTheSameResult(t *testing.T) {
 	t.Parallel()
-	for _, lost := range []bool{false, true} {
-		t.Run(fmt.Sprint(lost), func(t *testing.T) {
+	for _, reply := range []string{"answered", "lost answer", "gateway error"} {
+		t.Run(reply, func(t *testing.T) {
 			t.Parallel()
 			state := previewTestState(t, hqtest.PreviewBuilding)
 			changes := make(chan struct{}, 1)
@@ -939,8 +979,13 @@ func TestPreviewFinish_RBFinish_ReplaysTheSameResult(t *testing.T) {
 				}
 				if recorded == nil {
 					recorded = body
-					if lost {
+					if reply != "answered" {
 						changes <- struct{}{}
+						if reply == "gateway error" {
+							lost := previewTestAnswer(`{}`)
+							lost.StatusCode = http.StatusBadGateway
+							return lost, nil
+						}
 						return nil, errors.New("the response was lost after the write")
 					}
 				} else if !slices.Equal(recorded, body) {
@@ -950,7 +995,7 @@ func TestPreviewFinish_RBFinish_ReplaysTheSameResult(t *testing.T) {
 			})
 			err := finishPreviewBuild(t.Context(), client, work, result)
 			want := 1
-			if lost {
+			if reply != "answered" {
 				want++
 			}
 			if err != nil || calls != want {

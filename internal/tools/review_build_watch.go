@@ -11,13 +11,12 @@ import (
 )
 
 type previewWork struct {
-	app      string
-	hasStage bool
-	build    hq.PreviewBuild
-	main     string
-	read     func() (hq.MateStateDocument, error)
-	changed  <-chan struct{}
-	retryAt  func(context.Context, time.Time) error
+	app     string
+	build   hq.PreviewBuild
+	main    string
+	read    func() (hq.MateStateDocument, error)
+	changed <-chan struct{}
+	retryAt func(context.Context, time.Time) error
 }
 
 type previewJob struct {
@@ -184,7 +183,7 @@ func (o *previewObserver) start(ctx context.Context, d devGitDeps, mate *hq.Mate
 	run, cancel := context.WithCancel(ctx)
 	job := &previewJob{head: build.Head, changed: make(chan struct{}, 1), ready: make(chan struct{}, 1), cancel: cancel}
 	o.jobs[build.ID] = job
-	work := previewWork{app: *mate.AppID, hasStage: mate.HasStage, build: build, main: main, read: o.read, changed: job.changed, retryAt: func(ctx context.Context, at time.Time) error {
+	work := previewWork{app: *mate.AppID, build: build, main: main, read: o.read, changed: job.changed, retryAt: func(ctx context.Context, at time.Time) error {
 		select {
 		case o.retry <- previewRetry{job: job, at: at}:
 		case <-ctx.Done():
