@@ -1,0 +1,28 @@
+{
+  "$provenance": {
+    "producer": "mate-hq",
+    "schema": "zeropsio/mate-hq:spec/protocol.md (Mate link lastPassed and Preview build Finish)",
+    "via": "Take the passing part from each recorded Accept metadata answer, for the owner and the colleague. Anonymize the identifiers and hostnames, then put the two recorded objects into a lastPassed value."
+  },
+  "value": {
+    "buildId": "earlier-build",
+    "head": "cccccccccccccccccccccccccccccccccccccccc",
+    "main": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "parts": [
+      {
+        "part": "workerstage",
+        "setup": "worker",
+        "stage": "workerstage",
+        "outcome": "ok",
+        "appVersionId": "worker-version"
+      },
+      {
+        "part": "apistage",
+        "setup": "api",
+        "stage": "apistage",
+        "outcome": "ok",
+        "appVersionId": "api-version"
+      }
+    ]
+  }
+}

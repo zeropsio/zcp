@@ -90,9 +90,19 @@ func TestDescribeAdmits_HCWorkAdmit_RequiresAPassForHeadAndMain(t *testing.T) {
 	}
 }
 
-// witness: internal/hq/self.go | json:"firstVersion,omitempty" → json:"firstRelease,omitempty"
+// witness: internal/hq/self.go | json:"parts" → json:"-"
 func TestWorkBuildState_HCWorkState_KeepsHQsVerdictAndWorkBuild(t *testing.T) {
 	t.Parallel()
+	data, err := os.ReadFile("testdata/mate-last-passed-build.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixture struct {
+		Value json.RawMessage `json:"value"`
+	}
+	if err := json.Unmarshal(data, &fixture); err != nil {
+		t.Fatal(err)
+	}
 	for _, tt := range []struct {
 		name, firstVersion string
 		want               bool
@@ -110,8 +120,7 @@ func TestWorkBuildState_HCWorkState_KeepsHQsVerdictAndWorkBuild(t *testing.T) {
 				`"previewBuild":{"id":"build-1","repo":"code","number":7,"head":"` + head + `","main":"` + main + `",` +
 				`"origin":"work","trigger":"first_version","state":"passed",` +
 				`"parts":[{"part":"apistage","setup":"api","stage":"apistage","outcome":"ok"}]},` +
-				`"lastPassed":{"buildId":"earlier-build","head":"cccccccccccccccccccccccccccccccccccccccc","main":"` + main + `",` +
-				`"parts":["workerstage","apistage"]}}]}}`
+				`"lastPassed":` + string(fixture.Value) + `}]}}`
 			if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 				t.Fatal(err)
 			}
@@ -135,13 +144,33 @@ func TestWorkBuildState_HCWorkState_KeepsHQsVerdictAndWorkBuild(t *testing.T) {
 				t.Errorf("terminal work build = %+v", build)
 			}
 			change := &state.Changes[0]
-			if last := change.LastPassed; last == nil || last.BuildID != "earlier-build" || last.Head == head || last.Main != main {
+			last := change.LastPassed
+			if last == nil || last.BuildID != "earlier-build" || last.Head != "cccccccccccccccccccccccccccccccccccccccc" || last.Main != main {
 				t.Fatalf("last passed build = %+v", last)
 			}
+			wantParts := []hq.PreviewBuildPart{
+				{PreviewStage: hq.PreviewStage{Part: "workerstage", Setup: "worker", Stage: "workerstage"}, Outcome: "ok", AppVersionID: "worker-version"},
+				{PreviewStage: hq.PreviewStage{Part: "apistage", Setup: "api", Stage: "apistage"}, Outcome: "ok", AppVersionID: "api-version"},
+			}
+			if !reflect.DeepEqual(last.Parts, wantParts) {
+				t.Fatalf("last passed parts = %+v, want %+v", last.Parts, wantParts)
+			}
+			last.Parts[0].Stage = "worker.preview.example.test"
 			api, worker := topology.StageRef{Hostname: "apistage"}, topology.StageRef{Hostname: "workerstage"}
-			if workStageSetChanged(change, []topology.StageRef{api, worker}) || !workStageSetChanged(change, []topology.StageRef{api}) ||
-				!workStageSetChanged(change, []topology.StageRef{api, {Hostname: "otherstage"}}) || workStageSetChanged(nil, []topology.StageRef{api}) {
-				t.Error("a reorder or missing record is unchanged, but removing or replacing a stage changes the set")
+			for _, tc := range []struct {
+				name    string
+				change  *hq.MateChange
+				stages  []topology.StageRef
+				changed bool
+			}{
+				{"reordered with a public address", change, []topology.StageRef{api, worker}, false},
+				{"removed a stage", change, []topology.StageRef{api}, true},
+				{"replaced a stage", change, []topology.StageRef{api, {Hostname: "otherstage"}}, true},
+				{"no last pass", nil, []topology.StageRef{api}, false},
+			} {
+				if got := workStageSetChanged(tc.change, tc.stages); got != tc.changed {
+					t.Errorf("%s: stage set changed = %t, want %t", tc.name, got, tc.changed)
+				}
 			}
 		})
 	}
@@ -164,7 +193,7 @@ func TestBuildChange_HCWorkBuild_TakesTheAskedBuildOnce(t *testing.T) {
 	for _, tc := range []workBuildCase{
 		{name: "first version with a failed stage", first: true, stage: true, trigger: "first_version", outcome: "failed"},
 		{name: "setup diff", setupDiff: "changed", trigger: "setup_files", outcome: "passed"},
-		{name: "stage removed since last pass", lastPassed: `{"buildId":"past-build","head":"` + hqtest.PreviewMain + `","main":"` + hqtest.PreviewMain + `","parts":["apistage"]}`, trigger: "parts_changed", outcome: "passed"},
+		{name: "stage removed since last pass", lastPassed: `{"buildId":"past-build","head":"` + hqtest.PreviewMain + `","main":"` + hqtest.PreviewMain + `","parts":[{"part":"apistage","setup":"api","stage":"apistage","outcome":"ok"}]}`, trigger: "parts_changed", outcome: "passed"},
 		{name: "missing stage half", configs: "zerops: [{setup: api}]", trigger: "pair_missing", outcome: "passed"},
 		{name: "ordinary draft", message: "does not require a Preview build"},
 		{name: "person asked", first: true, asked: true, trigger: "asked", outcome: "passed"},

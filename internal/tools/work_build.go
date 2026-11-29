@@ -106,7 +106,9 @@ func workStageSetChanged(change *hq.MateChange, stages []topology.StageRef) bool
 	}
 	parts := change.LastPassed.Parts
 	return len(parts) != len(stages) || slices.ContainsFunc(stages, func(stage topology.StageRef) bool {
-		return !slices.Contains(parts, stage.Hostname)
+		return !slices.ContainsFunc(parts, func(part hq.PreviewBuildPart) bool {
+			return part.Part == stage.Hostname
+		})
 	})
 }
 

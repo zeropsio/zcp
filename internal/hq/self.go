@@ -95,13 +95,13 @@ type MateRepo struct {
 	FirstVersion *bool `json:"firstVersion,omitempty"`
 }
 
-// LastPassedBuild is the stage set of the open change's last pass as HQ
-// records it, retained across subsequent attempts and pushes.
+// LastPassedBuild holds the Finish results of the open change's last pass,
+// retained across subsequent attempts and pushes.
 type LastPassedBuild struct {
-	BuildID string   `json:"buildId"`
-	Head    string   `json:"head"`
-	Main    string   `json:"main"`
-	Parts   []string `json:"parts"`
+	BuildID string             `json:"buildId"`
+	Head    string             `json:"head"`
+	Main    string             `json:"main"`
+	Parts   []PreviewBuildPart `json:"parts"`
 }
 
 // RepoOrigin is the origin connected to a repository in HQ — the repository
