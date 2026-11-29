@@ -7,7 +7,9 @@ import (
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
+	"github.com/zeropsio/zcp/internal/ops/git"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
@@ -72,7 +74,18 @@ func workBuildState(target changeTarget, number int, state *hq.MateState) (*hq.M
 		"Wait for the Mate's link to HQ to provide the repository state, then try again.")
 }
 
-func readWorkBuildTrigger(ctx context.Context, ssh ops.SSHDeployer, workcopy descriptionCopy, target changeTarget, repo *hq.MateRepo, change *hq.MateChange, metas []*workflow.ServiceMeta) (hq.PreviewBuildTrigger, error) {
+// draftGit is the executor of a draft checkout's git reads: a relayed session
+// (hqRelayed), whose git HQ answers with the Mate's project key, so the read
+// fetches HQ's main when the checkout lacks it; plain ssh where this zcp's
+// ssh runs no relayed session, whose read then asks the agent to fetch it.
+func draftGit(ssh ops.SSHDeployer, httpClient ops.HTTPDoer, rt runtime.Info) git.SSHExecutor {
+	if relayed, err := hqRelayed(ssh, httpClient, rt); err == nil {
+		return relayed
+	}
+	return ssh
+}
+
+func readWorkBuildTrigger(ctx context.Context, readGit git.SSHExecutor, hqc hq.Client, workcopy descriptionCopy, target changeTarget, repo *hq.MateRepo, change *hq.MateChange, metas []*workflow.ServiceMeta) (hq.PreviewBuildTrigger, error) {
 	var devSetups []string
 	for _, meta := range metas {
 		if reviewPairOutside(meta, target.AppID, target.Repo) {
@@ -87,17 +100,37 @@ func readWorkBuildTrigger(ctx context.Context, ssh ops.SSHDeployer, workcopy des
 	if len(devSetups) == 0 {
 		devSetups = []string{"dev"}
 	}
-	parts, setupFiles, err := ops.ReadDraftParts(ctx, ssh, workcopy.name, workcopy.root, workcopy.head, *repo.MainHead, devSetups)
+	repoURL, err := hqc.RepoURL(target.AppID, target.Repo)
+	if err != nil {
+		return "", fmt.Errorf("name the repository in HQ: %w", err)
+	}
+	parts, setupFiles, err := ops.ReadDraftParts(ctx, readGit, workcopy.name, workcopy.root, workcopy.head, *repo.MainHead, repoURL, devSetups)
 	if err != nil {
 		return "", platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 			fmt.Sprintf("The draft's setup diff could not be read: %v", err),
 			fmt.Sprintf("Fetch the repository's main (zcp git %s fetch origin) and try again.", workcopy.name))
 	}
 	stages := reviewStages(metas, target.AppID, target.Repo)
-	return workBuildTrigger(workBuildFacts{
+	facts := workBuildFacts{
 		repo: target.Repo, firstVersion: *repo.FirstVersion, setupFiles: setupFiles,
-		stageSetChanged: workStageSetChanged(change, stages), pairMissing: parts.HasPartWithoutStage(stages),
-	}), nil
+		stageSetChanged: workStageSetChanged(change, stages),
+	}
+	if trigger := workBuildTrigger(facts); trigger != "" || !parts.HasPartWithoutStage(stages) {
+		return trigger, nil
+	}
+	// Only an unrecorded setup could still cover the part: fill it from the
+	// Mate tier, as Accept does.
+	if slices.ContainsFunc(stages, func(stage topology.StageRef) bool { return stage.SetupName == "" }) {
+		tier, err := readStageTier(ctx, hqc, target.AppID, metas)
+		if err != nil {
+			return "", err
+		}
+		if err := reviewStageSetups(stages, tier, target.Repo); err != nil {
+			return "", fmt.Errorf("read the draft's stage setups: %w", err)
+		}
+	}
+	facts.pairMissing = parts.HasPartWithoutStage(stages)
+	return workBuildTrigger(facts), nil
 }
 
 func workStageSetChanged(change *hq.MateChange, stages []topology.StageRef) bool {
@@ -112,7 +145,7 @@ func workStageSetChanged(change *hq.MateChange, stages []topology.StageRef) bool
 	})
 }
 
-func requirePreviewBuildForDescribe(ctx context.Context, ssh ops.SSHDeployer, stateDir string, workcopy descriptionCopy, target changeTarget, number int, state *hq.MateState) error {
+func requirePreviewBuildForDescribe(ctx context.Context, readGit git.SSHExecutor, hqc hq.Client, stateDir string, workcopy descriptionCopy, target changeTarget, number int, state *hq.MateState) error {
 	if !hasPreviewBuilds(target.Repo) {
 		return nil
 	}
@@ -124,7 +157,7 @@ func requirePreviewBuildForDescribe(ctx context.Context, ssh ops.SSHDeployer, st
 	if err != nil {
 		return fmt.Errorf("read the stage records: %w", err)
 	}
-	trigger, err := readWorkBuildTrigger(ctx, ssh, workcopy, target, repo, change, metas)
+	trigger, err := readWorkBuildTrigger(ctx, readGit, hqc, workcopy, target, repo, change, metas)
 	if err != nil {
 		return fmt.Errorf("check whether the draft needs a Preview build: %w", err)
 	}

@@ -377,20 +377,9 @@ func reviewResolveSetups(ctx context.Context, hqc hq.Client, work previewWork, m
 		}
 		return nil
 	}
-	read, err := hqc.Once().RecipeTier(ctx, hq.RecipeTierMate)
+	tier, err := readStageTier(ctx, hqc, work.app, metas)
 	if err != nil {
-		return fmt.Errorf("read tier: %w", err)
-	}
-	var tier workflow.MateTier
-	switch read.State {
-	case hq.RecipeAbsent:
-	case hq.RecipePresent:
-		tier, err = workflow.ParseMateTier(read.ImportYAML, hqc.Address(), work.app, metas...)
-		if err != nil && !errors.Is(err, workflow.ErrMateTierNoPairs) {
-			return fmt.Errorf("read tier: %w", err)
-		}
-	default:
-		return fmt.Errorf("the Mate tier's standing is unknown")
+		return err
 	}
 	for _, pair := range tier.Pairs {
 		if pair.RepoName != repo {
@@ -403,4 +392,25 @@ func reviewResolveSetups(ctx context.Context, hqc hq.Client, work previewWork, m
 		}
 	}
 	return reviewStageSetups(stages, tier, repo)
+}
+
+// readStageTier reads the Mate tier whose rows reviewStageSetups fills an
+// unrecorded stage setup from; an absent tier has no rows.
+func readStageTier(ctx context.Context, hqc hq.Client, app string, metas []*workflow.ServiceMeta) (workflow.MateTier, error) {
+	read, err := hqc.Once().RecipeTier(ctx, hq.RecipeTierMate)
+	if err != nil {
+		return workflow.MateTier{}, fmt.Errorf("read tier: %w", err)
+	}
+	switch read.State {
+	case hq.RecipeAbsent:
+		return workflow.MateTier{}, nil
+	case hq.RecipePresent:
+		tier, err := workflow.ParseMateTier(read.ImportYAML, hqc.Address(), app, metas...)
+		if err != nil && !errors.Is(err, workflow.ErrMateTierNoPairs) {
+			return workflow.MateTier{}, fmt.Errorf("read tier: %w", err)
+		}
+		return tier, nil
+	default:
+		return workflow.MateTier{}, fmt.Errorf("the Mate tier's standing is unknown")
+	}
 }

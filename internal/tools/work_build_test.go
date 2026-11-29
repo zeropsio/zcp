@@ -23,11 +23,10 @@ import (
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
-// witness: internal/ops/parts_signal.go | return missing > unresolved → return missing > 0
+// witness: internal/ops/parts_signal.go | return !covered[part] }) → return covered[part] })
 func TestWorkBuildTrigger_HCWorkTrigger_PicksFirstRequiredBuild(t *testing.T) {
 	t.Parallel()
 	multiPart := ops.PartsSignal{YAMLParts: []string{"api", "web"}}
-	unrecordedSetups := []topology.StageRef{{Hostname: "apistage"}, {Hostname: "webstage"}}
 	for _, tt := range []struct {
 		name   string
 		facts  workBuildFacts
@@ -40,8 +39,7 @@ func TestWorkBuildTrigger_HCWorkTrigger_PicksFirstRequiredBuild(t *testing.T) {
 		{name: "stage set changed", facts: workBuildFacts{stageSetChanged: true}, want: "parts_changed"},
 		{name: "part has no stage", parts: ops.PartsSignal{YAMLParts: []string{"api"}}, want: "pair_missing"},
 		{name: "ordinary diff", parts: multiPart, stages: []topology.StageRef{{Hostname: "apistage", SetupName: "api"}, {Hostname: "webstage", SetupName: "web"}}},
-		{name: "multi-part draft with unrecorded stage setups", parts: multiPart, stages: unrecordedSetups},
-		{name: "one unrecorded setup for two parts", parts: multiPart, stages: unrecordedSetups[:1], want: "pair_missing"},
+		{name: "a second stage of a covered part", parts: multiPart, stages: []topology.StageRef{{Hostname: "apistage", SetupName: "api"}, {Hostname: "apistage2", SetupName: "api"}}, want: "pair_missing"},
 		{name: "first version before other triggers", facts: workBuildFacts{firstVersion: true, setupFiles: true, stageSetChanged: true, pairMissing: true}, want: "first_version"},
 		{name: "setup files before changed parts", facts: workBuildFacts{setupFiles: true, stageSetChanged: true, pairMissing: true}, want: "setup_files"},
 		{name: "changed parts before missing stage", facts: workBuildFacts{stageSetChanged: true, pairMissing: true}, want: "parts_changed"},

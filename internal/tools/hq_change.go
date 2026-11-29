@@ -107,7 +107,7 @@ func buildChange(ctx context.Context, d devGitDeps, input WorkflowInput) (workBu
 	}
 	trigger := hq.PreviewTriggerAsked
 	if !input.Asked {
-		trigger, err = readWorkBuildTrigger(ctx, d.ssh, workcopy, target, repo, change, metas)
+		trigger, err = readWorkBuildTrigger(ctx, draftGit(d.ssh, d.httpClient, d.rt), hqc, workcopy, target, repo, change, metas)
 		if err != nil {
 			return workBuildResult{}, fmt.Errorf("check whether the draft needs a Preview build: %w", err)
 		}

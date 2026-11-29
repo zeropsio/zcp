@@ -130,12 +130,16 @@ func ReadPartsSignal(ctx context.Context, ssh SSHDeployer, hostname, devSetup st
 }
 
 // ReadDraftParts reads the pinned draft's setup and its own setup-file diff
-// against the merge base with main, without reading the working tree.
-func ReadDraftParts(ctx context.Context, ssh SSHDeployer, hostname, root, head, main string, devSetups []string) (PartsSignal, bool, error) {
+// against the merge base with main, without reading the working tree. main
+// is HQ's: a checkout that has not fetched it since main moved fetches
+// HQ's main from repoURL first, which only a relayed session (RelayedSSH)
+// answers; over plain ssh that fetch fails and the read with it.
+func ReadDraftParts(ctx context.Context, exec git.SSHExecutor, hostname, root, head, main, repoURL string, devSetups []string) (PartsSignal, bool, error) {
 	if !topology.IsCommitID(head) || !topology.IsCommitID(main) {
 		return PartsSignal{}, false, fmt.Errorf("the draft head or main is not a commit ID")
 	}
 	script := `export GIT_NO_LAZY_FETCH=1 GIT_NO_REPLACE_OBJECTS=1
+git cat-file -e ` + shellQuote(main+"^{commit}") + ` 2>/dev/null || ` + hqGit("fetch -q --no-tags "+shellQuote(repoURL)+" "+shellQuote(baseBranch)) + ` || exit $?
 changed=$(git diff --no-renames --no-ext-diff --no-textconv --name-only ` + shellQuote(main+"..."+head) + ` -- zerops.yaml .zcp/dev-servers.json) || exit $?
 if [ -n "$changed" ]; then printf 'changed\n'; else printf 'unchanged\n'; fi
 files=$(git ls-tree --name-only ` + shellQuote(head) + ` -- zerops.yaml zerops.yml) || exit $?
@@ -143,7 +147,7 @@ case "$files" in
   *zerops.yaml*) git cat-file blob ` + shellQuote(head+":zerops.yaml") + ` ;;
   *zerops.yml*)  git cat-file blob ` + shellQuote(head+":zerops.yml") + ` ;;
 esac`
-	out, _, err := (git.SSHRunner{Executor: ssh, Hostname: hostname}).Run(ctx, root, script)
+	out, _, err := (git.SSHRunner{Executor: exec, Hostname: hostname}).Run(ctx, root, script)
 	if err != nil {
 		return PartsSignal{}, false, fmt.Errorf("read the draft setup from Git: %w", err)
 	}
@@ -156,29 +160,18 @@ esac`
 	return parts, standing == "changed", nil
 }
 
-// HasPartWithoutStage reports when the declared parts outnumber their possible
-// stage matches. An unrecorded setup could cover one otherwise uncovered part.
+// HasPartWithoutStage reports a declared part no stage's setup matches. The
+// caller fills every unrecorded setup first, from the Mate tier as Accept does.
 func (s PartsSignal) HasPartWithoutStage(stages []topology.StageRef) bool {
 	covered := make(map[string]bool, len(stages))
-	unresolved := 0
 	for _, stage := range stages {
 		setup := stage.SetupName
-		if setup == "" {
-			unresolved++
-			continue
-		}
 		if part := s.environmentPart[setup]; part != "" {
 			setup = part
 		}
 		covered[setup] = true
 	}
-	missing := 0
-	for _, part := range s.YAMLParts {
-		if !covered[part] {
-			missing++
-		}
-	}
-	return missing > unresolved
+	return slices.ContainsFunc(s.YAMLParts, func(part string) bool { return !covered[part] })
 }
 
 func parsePartsSignal(out, hostname, devSetup string) PartsSignal {
