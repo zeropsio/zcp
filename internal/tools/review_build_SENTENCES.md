@@ -12,6 +12,7 @@
 - RB-FLIGHT — A stage build already running for the named candidate is joined.
 - RB-ACTIVE — The stage’s active named candidate is probed without another build.
 - RB-FAILED — A known failed candidate is reported without another build.
+- RB-FAILREASON — A failed Preview part reports the exit status from its version’s build log without forwarding arbitrary command output.
 - RB-CUT — An interrupted upload is removed before the candidate may be submitted.
 - RB-STAGES — A Preview build covers all recorded stages of its own repository and identifies an empty stage set.
 - RB-INVENTORY — A queued build needs every declared stage. A build already taken needs the stage set recorded on its take.
