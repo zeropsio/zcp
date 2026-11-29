@@ -12,8 +12,7 @@ const (
 	// PublicAccessAuto is the default: zcp auto-enables the subdomain once
 	// (PA-1) the first time a listener exists, then never touches it again.
 	PublicAccessAuto PublicAccessIntent = "auto"
-	// PublicAccessSubdomain records an explicit `zerops_subdomain enable` —
-	// the user opted in past the one-time auto-enable.
+	// PublicAccessSubdomain records the user's choice of a Zerops subdomain.
 	PublicAccessSubdomain PublicAccessIntent = "subdomain"
 	// PublicAccessDomain means a custom domain routes to this service
 	// (PA-3) — derived only, never planned; domains always win.
@@ -109,7 +108,7 @@ func ReconcilePublicAccess(rec PublicAccessRecord, obs PublicAccessObserved) (Pu
 // eligible at all) stays the caller's job; this only evaluates the
 // record/observation state.
 func ShouldAutoEnableSubdomain(rec PublicAccessRecord, obs PublicAccessObserved) bool {
-	return rec.Intent == PublicAccessAuto &&
+	return (rec.Intent == PublicAccessAuto || rec.Intent == PublicAccessSubdomain) &&
 		rec.SubdomainEnabledByZcpAt == "" &&
 		len(obs.Domains) == 0 &&
 		obs.Subdomain == SubdomainOff &&

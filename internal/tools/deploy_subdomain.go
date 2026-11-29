@@ -53,12 +53,12 @@ func ensurePublicAccess(
 	projectID, stateDir, hostname string,
 	result *ops.DeployResult,
 	listenerOverride ...bool,
-) {
+) ops.PublicAccessObservation {
 	var listener *bool
 	if len(listenerOverride) > 0 {
 		listener = &listenerOverride[0]
 	}
-	ensurePublicAccessAt(ctx, client, httpClient, projectID, stateDir, hostname, result, listener, nil)
+	return ensurePublicAccessAt(ctx, client, httpClient, projectID, stateDir, hostname, result, listener, nil)
 }
 
 // ensureDevServerPublicAccess is PA-1's second hook (docs/spec-workflows.md
@@ -100,7 +100,7 @@ func ensurePublicAccessAt(
 	result *ops.DeployResult,
 	listenerOverride *bool,
 	address func() string,
-) {
+) ops.PublicAccessObservation {
 	// A dev-pool lease is a container of its pool: the pool is the service
 	// that has a subdomain, an intent and a stamp (PA-1/PA-2 act on it, never
 	// on the alias).
@@ -112,10 +112,10 @@ func ensurePublicAccessAt(
 	if err != nil {
 		result.Warnings = append(result.Warnings,
 			fmt.Sprintf("public access was not checked: %s could not be read%s: %v (subdomain state unknown)", hostname, platform.ClassOf(err).Note(), err))
-		return
+		return ops.PublicAccessObservation{}
 	}
 	if !eligible {
-		return
+		return ops.PublicAccessObservation{}
 	}
 
 	deferredStart := isDeferredStartTarget(meta, svc, hostname)
@@ -128,7 +128,7 @@ func ensurePublicAccessAt(
 	if err != nil {
 		result.Warnings = append(result.Warnings,
 			fmt.Sprintf("observe public access failed%s: %v (subdomain state unknown)", platform.ClassOf(err).Note(), err))
-		return
+		return ops.PublicAccessObservation{}
 	}
 	obs.Observed.Listener = listener
 
@@ -140,7 +140,7 @@ func ensurePublicAccessAt(
 
 	enabledNow := false
 	if topology.ShouldAutoEnableSubdomain(rec2, obs.Observed) {
-		subRes, enableErr := ops.Subdomain(ctx, client, projectID, hostname, "enable")
+		subRes, enableErr := enablePublicSubdomain(ctx, client, projectID, hostname)
 		switch {
 		case enableErr == nil:
 			rec2.SubdomainEnabledByZcpAt = time.Now().UTC().Format(time.RFC3339)
@@ -189,13 +189,13 @@ func ensurePublicAccessAt(
 	// hook already computed — Subdomain reflects "on" whenever this call
 	// enabled the route or found it already live (result.SubdomainAccessEnabled),
 	// else the pre-enable observed state (off/enabling).
-	subdomainState := obs.Observed.Subdomain
 	if result.SubdomainAccessEnabled {
-		subdomainState = topology.SubdomainOn
+		obs.Observed.Subdomain = topology.SubdomainOn
+		obs.URL = result.SubdomainURL
 	}
 	result.PublicAccess = &ops.PublicAccessSummary{
 		Intent:    string(rec2.Intent),
-		Subdomain: string(subdomainState),
+		Subdomain: string(obs.Observed.Subdomain),
 		URL:       result.SubdomainURL,
 		Domains:   obs.Observed.Domains,
 	}
@@ -212,6 +212,32 @@ func ensurePublicAccessAt(
 				fmt.Sprintf("subdomain %s not HTTP-ready: %v (next zerops_verify may need to retry)", result.SubdomainURL, waitErr))
 		}
 	}
+	return obs
+}
+
+func enablePublicSubdomain(ctx context.Context, client platform.Client, projectID, hostname string) (*ops.SubdomainResult, error) {
+	result, err := ops.Subdomain(ctx, client, projectID, hostname, "enable")
+	if err != nil {
+		return nil, fmt.Errorf("enable subdomain: %w", err)
+	}
+	process := result.Process
+	if process == nil { // The direct read in ops.Subdomain found the route already enabled.
+		return result, nil
+	}
+	if ops.IsProcessLive(process.Status) {
+		// The platform returns an accepted process before changing the route.
+		// A failed operation must leave the enable-once stamp unset.
+		wait, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		process, err = ops.PollProcess(wait, client, process.ID, nil)
+		if err != nil {
+			return nil, fmt.Errorf("wait for subdomain enable: %w", err)
+		}
+	}
+	if process.Status != platform.ProcessStatusFinished {
+		return nil, fmt.Errorf("subdomain enable ended %s", process.Status)
+	}
+	return result, nil
 }
 
 // persistPublicAccess writes rec as hostname's public-access record via the
@@ -262,13 +288,9 @@ func modeAllowsSubdomain(mode topology.Mode) bool {
 }
 
 // serviceEligibleForSubdomain decides whether to attempt auto-enable, and
-// returns the looked-up service alongside the boolean so callers that
+// returns the service's current direct state alongside the boolean so callers that
 // proceed to enable can read its TypeVersion for runtime-class
 // classification (used by the deferred-start probe-skip predicate).
-//
-// Two cheap checks, no platform DTO inspection — the platform's response
-// on the actual Enable call is the source of truth for "is this
-// HTTP-shaped?".
 //
 //  1. Mode allow-list (when meta is supplied with a non-empty Mode).
 //     Empty Mode or nil meta → permissive: pass through to the system
@@ -297,12 +319,21 @@ func serviceEligibleForSubdomain(
 	}
 	svc, err := ops.LookupService(ctx, client, projectID, targetService)
 	if err != nil {
-		return nil, false, err
+		return nil, false, fmt.Errorf("resolve service hostname: %w", err)
 	}
 	if svc == nil || svc.IsSystem() {
 		return nil, false, nil
 	}
-	return svc, true, nil
+	// A search resolves the hostname but can still show a route as off after
+	// the enable completes. Reconciliation must use the direct state.
+	fresh, err := client.GetService(ctx, svc.ID)
+	if err != nil {
+		return nil, false, fmt.Errorf("read service by ID: %w", err)
+	}
+	if fresh == nil {
+		return nil, false, errors.New("service was not returned")
+	}
+	return fresh, true, nil
 }
 
 // isServiceStackIsNotHTTPErr classifies a platform error as the

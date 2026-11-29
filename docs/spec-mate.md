@@ -2558,7 +2558,9 @@ Only a passing Accept records an Accepted version, keeps its refs and queues Git
 
 The stage locks cover the taken build’s execution and bounded reporting to HQ. The observer
 uses the link to reconcile an ambiguous Take for Accept or Rebuild. The finish reports each
-taken part and, on a pass, the built tree and environment snapshot. The snapshot carries service
+taken part and, on a pass, the built tree and environment snapshot. A passing public part
+carries the deployed version's public probe URL. A part with no public route by intent or
+without HTTP service can pass without a public probe. The snapshot carries service
 identities and an opaque vault digest. Zerops owns the active app versions. HQ owns the Preview build wire and its
 refusals in `zeropsio/mate-hq:spec/protocol.md` (Preview builds).
 

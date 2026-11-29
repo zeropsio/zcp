@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -892,20 +893,27 @@ func TestReviewStage_RBCurrent_ActiveVersion_ProbesWithoutRebuilding(t *testing.
 			t.Parallel()
 			d := previewTestDeps(t)
 			binding := previewTestBinding()
-			binding.public, binding.publicURL = tc.public, "https://stage.example"
+			binding.public = tc.public
 			name := previewCandidateName("build-1", hqtest.PreviewMain, hqtest.PreviewHead)
-			service := platform.ServiceStack{ID: "stage", Name: "apistage", Status: "STOPPED", Ports: []platform.Port{{Port: 80, Scheme: "http"}}, ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: "version"}}
+			service := platform.ServiceStack{ID: "stage", Name: "apistage", Status: "STOPPED", SubdomainAccess: tc.public, ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: "version"}}
 			if tc.live {
 				service.Status = "ACTIVE"
 			}
+			if tc.public {
+				service.Ports = []platform.Port{{Port: 80, Scheme: "http"}}
+			}
+			if err := workflow.WriteServiceMeta(d.stateDir, &workflow.ServiceMeta{Hostname: "apistage", Mode: topology.ModeStage}); err != nil {
+				t.Fatal(err)
+			}
 			d.client.(*platform.Mock).WithServices([]platform.ServiceStack{service}).
+				WithProject(&platform.Project{ID: "project", SubdomainHost: "test.prg1.zerops.app"}).
 				WithServiceAppVersions("stage", []platform.AppVersionEvent{{ID: "version", Status: "ACTIVE"}}).
 				WithAppVersionEvents([]platform.AppVersionEvent{{ID: "version", Name: ops.AppVersionName(name), ServiceStackID: "stage"}}).
 				WithError("CreateAppVersion", errors.New("must not create a version"))
 			var probes int
 			d.httpClient = checkLogDoer(func(req *http.Request) (*http.Response, error) {
 				probes++
-				if req.URL.String() != "https://stage.example/ready" {
+				if req.URL.String() != "https://apistage-test.prg1.zerops.app/ready" {
 					t.Errorf("unexpected probe %s", req.URL)
 				}
 				return &http.Response{StatusCode: tc.httpStatus, Body: http.NoBody}, nil
@@ -936,6 +944,161 @@ func TestReviewStage_RBCurrent_ActiveVersion_ProbesWithoutRebuilding(t *testing.
 			}
 		})
 	}
+}
+
+// witness: internal/tools/review_build_run.go | part.Part, access, listener) → part.Part, access, false)
+func TestPreviewStage_RBPublicAccess_FinishReportsTheDeployedAddress(t *testing.T) {
+	t.Parallel()
+	raw, err := os.ReadFile("../../e2e/recordings/project-service-stack.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var recording struct {
+		Value struct {
+			List []platform.ServiceStack `json:"list"`
+		} `json:"value"`
+	}
+	if err := json.Unmarshal(raw, &recording); err != nil {
+		t.Fatal(err)
+	}
+	unrouted, err := ops.FindService(recording.Value.List, "app")
+	if err != nil || unrouted.SubdomainAccess {
+		t.Fatalf("recording needs a service with access off: %v", err)
+	}
+	serving, err := ops.FindService(recording.Value.List, "febridge")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const subdomain = "https://apistage-test.prg1.zerops.app"
+	const domain = "https://stage.example"
+	for _, tc := range []struct {
+		name       string
+		intent     topology.PublicAccessIntent
+		domain     bool
+		failEnable bool
+		retry      bool
+		wantURL    string
+	}{
+		{name: "auto", intent: topology.PublicAccessAuto, wantURL: subdomain},
+		{name: "explicit subdomain", intent: topology.PublicAccessSubdomain, wantURL: subdomain},
+		{name: "private", intent: topology.PublicAccessNone},
+		{name: "custom domain", intent: topology.PublicAccessAuto, domain: true, wantURL: domain},
+		{name: "failed enable", intent: topology.PublicAccessAuto, failEnable: true},
+		{name: "failed enable can recover", intent: topology.PublicAccessAuto, failEnable: true, retry: true, wantURL: subdomain},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			d := previewTestDeps(t)
+			service := *unrouted
+			service.ID, service.Name, service.ProjectID = "stage", "apistage", d.rt.ProjectID
+			mock := d.client.(*platform.Mock).WithServices([]platform.ServiceStack{service}).
+				WithProject(&platform.Project{ID: d.rt.ProjectID, SubdomainHost: "test.prg1.zerops.app"})
+			if tc.domain {
+				mock.WithPublicHTTPRoutings(platform.PublicHTTPRouting{
+					SSLEnabled: true, Domains: []platform.PublicHTTPDomain{{Name: "stage.example"}},
+					Locations: []platform.PublicHTTPLocation{{ServiceID: service.ID, Port: 80, Path: "/"}},
+				})
+			}
+			meta := &workflow.ServiceMeta{Hostname: "apidev", Mode: topology.PlanModeStandard,
+				Stages: []topology.StageRef{{Hostname: service.Name, SetupName: "api"}}}
+			meta.SetPublicAccess(service.Name, topology.PublicAccessRecord{Intent: tc.intent})
+			if err := workflow.WriteServiceMeta(d.stateDir, meta); err != nil {
+				t.Fatal(err)
+			}
+			candidate := "candidate"
+			// The stopped service has no ports. The deployed service uses a
+			// recorded HTTP port and keeps access off until the enable settles.
+			client := &previewPublicStage{Mock: mock, service: service, ports: serving.Ports, candidate: candidate, failEnable: tc.failEnable}
+			d.client = client
+			d.httpClient = checkLogDoer(func(req *http.Request) (*http.Response, error) {
+				if tc.wantURL == "" || req.URL.String() != tc.wantURL && req.URL.String() != tc.wantURL+"/ready" {
+					t.Errorf("unexpected HTTP request %s", req.URL)
+				}
+				if !tc.domain && !client.service.SubdomainAccess {
+					t.Error("the probe ran before Zerops enabled the route")
+				}
+				return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
+			})
+			var finished hq.PreviewBuildFinish
+			hqc := previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
+				if strings.HasSuffix(req.URL.Path, "/finish") {
+					if err := json.NewDecoder(req.Body).Decode(&finished); err != nil {
+						return nil, fmt.Errorf("decode Preview finish: %w", err)
+					}
+					if finished.Outcome == hq.PreviewBuildUnavailable {
+						return previewTestAnswer(hqtest.PreviewUnavailable), nil
+					}
+					return previewTestAnswer(hqtest.PreviewFinished), nil
+				}
+				_, reply := previewAnswerProgress(t, req, "build-1")
+				return reply, nil
+			})
+			report := previewReport{hq: hqc, buildID: "build-1", last: hq.PreviewBuildProgress{TakeID: "take-1"}, retries: &previewRetries{}}
+			if tc.retry {
+				report.retries.retryAt = func(context.Context, time.Time) error { return nil }
+			}
+			source := reviewTestSource{yaml: "zerops:\n  - setup: api\n    run:\n      healthCheck:\n        httpGet:\n          path: /ready\n"}
+			run := previewStageRun{d: d, source: source, repository: "app/code", candidate: candidate, report: &report}
+			binding := previewTestBinding()
+			result := hq.PreviewBuildFinish{TakeID: "take-1", Head: hqtest.PreviewHead, Parts: []hq.PreviewBuildPart{{PreviewStage: binding.stage}}}
+			runErr := run.run(t.Context(), []previewBinding{binding}, &result)
+			if _, err := report.complete(t.Context(), result, runErr); err != nil {
+				t.Fatal(err)
+			}
+			want := hq.PreviewBuildPassed
+			if tc.failEnable && !tc.retry {
+				want = hq.PreviewBuildUnavailable
+			}
+			part := finished.Parts[0]
+			if finished.Outcome != want || part.AppVersionID != client.service.ActiveAppVersion.ID || part.PreviewStage != binding.stage {
+				t.Fatalf("finish = %s with %+v, want %s for the deployed candidate", finished.Outcome, part, want)
+			}
+			if client.service.SubdomainAccess != (tc.wantURL == subdomain) {
+				t.Errorf("final subdomain access = %t for %q", client.service.SubdomainAccess, tc.wantURL)
+			}
+			if tc.wantURL == "" {
+				if part.Probe != nil || want == hq.PreviewBuildUnavailable && part.Reason == "" {
+					t.Errorf("part without a route = %+v", part)
+				}
+			} else if part.Probe == nil || part.Probe.URL != tc.wantURL+"/ready" || part.Probe.Status == nil || *part.Probe.Status != http.StatusOK {
+				t.Errorf("probe = %+v, want %s/ready with HTTP 200", part.Probe, tc.wantURL)
+			}
+		})
+	}
+}
+
+type previewPublicStage struct {
+	*platform.Mock
+	service    platform.ServiceStack
+	ports      []platform.Port
+	candidate  string
+	failEnable bool
+}
+
+func (s *previewPublicStage) BuildAndDeployAppVersion(_ context.Context, id, _, _ string) (*platform.Process, error) {
+	if s.service.Status == platform.ServiceStatusActive {
+		return nil, errors.New("the candidate is already active")
+	}
+	s.service.Status, s.service.Ports = platform.ServiceStatusActive, s.ports
+	s.service.ActiveAppVersion = &platform.ActiveAppVersionDigest{ID: id}
+	process := reviewTestProcess(ops.AppVersionName(s.candidate), platform.ProcessStatusFinished)
+	process.AppVersion.ID = id
+	s.WithServices([]platform.ServiceStack{s.service}).WithProcess(&process).WithProjectProcesses([]platform.Process{process}).
+		WithServiceAppVersions(s.service.ID, []platform.AppVersionEvent{{ID: id, Status: platform.AppVersionStatusActive}})
+	return &process, nil
+}
+
+func (s *previewPublicStage) EnableSubdomainAccess(_ context.Context, _ string) (*platform.Process, error) {
+	process := &platform.Process{ID: "enable-route", Status: platform.ProcessStatusFailed}
+	if s.failEnable {
+		s.failEnable = false
+		return process, nil
+	}
+	process.Status = platform.ProcessStatusFinished
+	s.WithProcess(process)
+	s.service.SubdomainAccess = true
+	s.WithServices([]platform.ServiceStack{s.service})
+	return &platform.Process{ID: process.ID, Status: platform.ProcessStatusPending}, nil
 }
 
 // witness: internal/tools/review_build_run.go | errors.As(err, &setupErr) → !errors.As(err, &setupErr)

@@ -118,10 +118,10 @@ func TestShouldAutoEnableSubdomain_Table(t *testing.T) {
 			want: false,
 		},
 		{
-			name: "intent subdomain => false",
+			name: "unstamped subdomain => true",
 			rec:  PublicAccessRecord{Intent: PublicAccessSubdomain},
 			obs:  base,
-			want: false,
+			want: true,
 		},
 		{
 			name: "intent none => false",

@@ -27,6 +27,7 @@
 - RB-DESCRIBEHEAD — A description write addresses the checkout’s captured head so HQ refuses words for a moved change.
 - RB-NEEDED — An existing inactive version leaves its build unavailable. Observation under an inherited take cannot start a candidate that was never submitted.
 - RB-CURRENT — A named active candidate reports only its health. A stopped private service or an unhealthy public path fails the named part.
+- RB-PUBLICACCESS — A Preview build enables a built HTTP stage's requested subdomain and reports its verified URL. A private stage or a custom domain keeps its access setting. A failed enable cannot pass and can be retried against the same candidate.
 - RB-CANDIDATE — A candidate’s name identifies one build ID, main and head without masquerading as a Git commit.
 - RB-WORKER — A private stage keeps its readiness check and relies on its active version and service status.
 - RB-READINESS — A public stage’s readiness check uses the same path as its probe and keeps the prior version serving.

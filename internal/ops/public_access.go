@@ -59,6 +59,18 @@ type PublicAccessObservation struct {
 	Domains []PublicDomainRoute
 }
 
+// Address returns the subdomain when known, otherwise the first custom domain.
+func (a PublicAccessObservation) Address() string {
+	if a.URL != "" || len(a.Domains) == 0 {
+		return a.URL
+	}
+	scheme := "http://"
+	if a.Domains[0].SSLEnabled {
+		scheme = "https://"
+	}
+	return scheme + a.Domains[0].Name
+}
+
 // ObservePublicAccess reads svc's live public-access state from the platform:
 // the subdomain on/off/enabling, the custom domains routed to it (via
 // ListPublicHTTPRoutings — the only surface that carries a service's public

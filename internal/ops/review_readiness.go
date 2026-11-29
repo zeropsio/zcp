@@ -7,8 +7,9 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// ReviewStageSetup gives a public stage the same readiness path its external
-// probe uses. Until it succeeds the platform keeps the old version serving.
+// ReviewStageSetup reads the candidate's HTTP probe path and wires it into
+// readiness when the stage already serves a public route. The platform keeps
+// the old version serving until readiness succeeds.
 func ReviewStageSetup(body, setup string, port int, public bool) (string, string, error) {
 	var raw struct {
 		Zerops []map[string]any `yaml:"zerops"`
@@ -22,9 +23,19 @@ func ReviewStageSetup(body, setup string, port int, public bool) (string, string
 		if entry["setup"] != setup {
 			continue
 		}
+		deploy, _ := entry["deploy"].(map[string]any)
+		check, _ := deploy["readinessCheck"].(map[string]any)
+		get, _ := check["httpGet"].(map[string]any)
+		if get == nil {
+			run, _ := entry["run"].(map[string]any)
+			health, _ := run["healthCheck"].(map[string]any)
+			get, _ = health["httpGet"].(map[string]any)
+		}
+		path, _ := get["path"].(string)
+		path = strings.TrimSpace(path)
 		if !public {
-			// Worker readiness belongs to the application; preserve it and
-			// its inherited settings, while keeping its old version alive.
+			// Preserve the application's readiness and inherited settings
+			// while keeping its old version alive.
 			entry = raw.Zerops[i]
 			deploy, _ := entry["deploy"].(map[string]any)
 			if deploy == nil {
@@ -37,27 +48,17 @@ func ReviewStageSetup(body, setup string, port int, public bool) (string, string
 			if err != nil {
 				return "", "", fmt.Errorf("write stage setup: %w", err)
 			}
-			return string(encoded), "", nil
+			return string(encoded), path, nil
 		}
 		if port <= 0 {
 			return "", "", fmt.Errorf("setup %s has no HTTP port for its readiness check", setup)
 		}
-		deploy, _ := entry["deploy"].(map[string]any)
 		if deploy == nil {
 			deploy = make(map[string]any)
 		}
-		check, _ := deploy["readinessCheck"].(map[string]any)
 		if check == nil {
 			check = make(map[string]any)
 		}
-		get, _ := check["httpGet"].(map[string]any)
-		if get == nil {
-			run, _ := entry["run"].(map[string]any)
-			health, _ := run["healthCheck"].(map[string]any)
-			get, _ = health["httpGet"].(map[string]any)
-		}
-		path, _ := get["path"].(string)
-		path = strings.TrimSpace(path)
 		if path == "" {
 			path = "/"
 		}

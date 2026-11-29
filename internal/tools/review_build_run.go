@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/topology"
 )
 
 type previewReport struct {
@@ -440,7 +442,20 @@ func (r *previewStageRun) probe(ctx context.Context, binding previewBinding, par
 	if !svc.IsLive() {
 		return reviewOutcomeFailed, "the stage service is not running"
 	}
-	if *source.tree == "" && (r.tree == "" || binding.public) {
+	listener := slices.ContainsFunc(svc.Ports, ops.IsHTTPPort)
+	access := &ops.DeployResult{}
+	observed := ensurePublicAccess(ctx, r.d.client, r.d.httpClient, r.d.rt.ProjectID, r.d.stateDir, part.Part, access, listener)
+	if access.PublicAccess == nil {
+		return reviewUnavailable, "could not read the stage's public access"
+	}
+	publicURL := observed.Address()
+	intent := topology.PublicAccessIntent(access.PublicAccess.Intent)
+	public := observed.Observed.Subdomain == topology.SubdomainOn || len(observed.Domains) > 0 ||
+		intent == topology.PublicAccessSubdomain || (intent == topology.PublicAccessAuto && listener)
+	if public && publicURL == "" {
+		return reviewUnavailable, "the stage's public access has no reachable address yet"
+	}
+	if *source.tree == "" && (r.tree == "" || public) {
 		opened, err := source.Open(ctx, r.repository, r.candidate)
 		if err != nil {
 			return reviewUnavailable, "could not read the candidate's stage setup"
@@ -450,7 +465,7 @@ func (r *previewStageRun) probe(ctx context.Context, binding previewBinding, par
 	if r.tree == "" {
 		r.tree = *source.tree
 	}
-	probe := ops.ProbeStage(ctx, r.d.client, r.d.httpClient, binding.id, part.AppVersionID, binding.publicURL, *source.path, binding.public)
+	probe := ops.ProbeStage(ctx, r.d.client, r.d.httpClient, binding.id, part.AppVersionID, publicURL, *source.path, public)
 	if !probe.At.IsZero() {
 		if address, err := url.Parse(probe.URL); err == nil {
 			address.User, address.RawQuery, address.Fragment = nil, "", ""

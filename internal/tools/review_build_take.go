@@ -21,9 +21,9 @@ import (
 )
 
 type previewBinding struct {
-	stage         hq.PreviewStage
-	id, publicURL string
-	public        bool
+	stage  hq.PreviewStage
+	id     string
+	public bool
 }
 
 func preparePreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work previewWork) ([]previewBinding, error) {
@@ -84,21 +84,13 @@ func previewBindings(ctx context.Context, d devGitDeps, stages []topology.StageR
 	for i, stage := range stages {
 		svc := targets[i]
 		access := observed[svc.Name]
-		publicURL := access.URL
-		if publicURL == "" && len(access.Domains) > 0 {
-			scheme := "http://"
-			if access.Domains[0].SSLEnabled {
-				scheme = "https://"
-			}
-			publicURL = scheme + access.Domains[0].Name
-		}
 		host := stage.Hostname
-		if parsed, err := url.Parse(publicURL); err == nil && parsed.Hostname() != "" {
+		if parsed, err := url.Parse(access.Address()); err == nil && parsed.Hostname() != "" {
 			host = parsed.Hostname()
 		}
 		bindings = append(bindings, previewBinding{
 			stage: hq.PreviewStage{Part: stage.Hostname, Setup: stage.SetupName, Stage: host},
-			id:    svc.ID, publicURL: publicURL, public: svc.SubdomainAccess || len(access.Domains) > 0,
+			id:    svc.ID, public: access.Observed.Subdomain == topology.SubdomainOn || len(access.Domains) > 0,
 		})
 	}
 	return bindings, nil

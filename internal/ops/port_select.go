@@ -16,6 +16,11 @@ func isHTTPScheme(p platform.Port) bool {
 	return p.Scheme == "http" || p.Scheme == "https"
 }
 
+// IsHTTPPort identifies an HTTP port from the deployed scheme or live routing.
+func IsHTTPPort(p platform.Port) bool {
+	return isHTTPScheme(p) || p.HTTPSupport
+}
+
 // PreferredHTTPPort returns the port most likely to serve HTTP, for building a
 // subdomain URL without a network probe. Priority: scheme http/https → the
 // post-enable HTTPSupport hint → port 80 → first declared port. ok is false
