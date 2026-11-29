@@ -604,19 +604,7 @@ func resolveLeaseRepo(d LeaseDeps, pool, repo string) (string, error) {
 // It is the checkout of the pool's own recorded repository: the pool's
 // GIT_TOKEN answers its host (leaseTokenScope).
 func leaseCheckoutCommand(workDir, repo, branch, base, hqURL string) string {
-	return leaseCheckoutCommandFrom(workDir, repo, branch, base, "", hqURL, leaseHelperScope(repo))
-}
-
-// leaseCheckoutCommandFrom is leaseCheckoutCommand with from, the branch a
-// branch new to origin is cut from instead of main when base is no commit id
-// ("" for main). A from origin does not have fails the command naming it
-// (exit leaseFromMissingExit), whatever the branch: nothing is cut from
-// another commit instead. A branch origin has is tracked as it is there, and
-// a base commit wins over from: from never rewrites a branch (DP-6). from is
-// shell-quoted; the caller has validated it. tokenScope is the one host the
-// pool's GIT_TOKEN answers for (leaseTokenScope).
-func leaseCheckoutCommandFrom(workDir, repo, branch, base, from, hqURL, tokenScope string) string {
-	return leaseCheckoutStartCommand(workDir, repo, branch, base, from, hqURL, tokenScope, leaseRecord{})
+	return leaseCheckoutStartCommand(workDir, repo, branch, base, "", hqURL, leaseHelperScope(repo), leaseRecord{})
 }
 
 func leaseCheckoutStartCommand(workDir, repo, branch, base, from, hqURL, tokenScope string, rec leaseRecord) string {
@@ -624,11 +612,18 @@ func leaseCheckoutStartCommand(workDir, repo, branch, base, from, hqURL, tokenSc
 	return strings.Join(slices.Concat(head, cut, noWork), " && ")
 }
 
-// leaseCheckoutSteps are leaseCheckoutCommandFrom's steps in three runs: head
+// leaseCheckoutSteps are a checkout command's steps in three runs: head
 // enters the work dir and takes its flock; cut settles a warm clone, fetches
 // and puts the work dir on the branch — every step that changes work; noWork
 // are the steps after the cut that change none: the git identity, the
-// credential helpers and the stable number.
+// credential helpers and the stable number. from is the branch a branch new to
+// origin is cut from instead of main when base is no commit id ("" for main).
+// A from origin does not have fails the command naming it (exit
+// leaseFromMissingExit), whatever the branch: nothing is cut from another
+// commit instead. A branch origin has is tracked as it is there, and a base
+// commit wins over from: from never rewrites a branch (DP-6). from is
+// shell-quoted; the caller has validated it. tokenScope is the one host the
+// pool's GIT_TOKEN answers for (leaseTokenScope).
 func leaseCheckoutSteps(workDir, repo, branch, base, from, hqURL, tokenScope string, rec leaseRecord, refuseNewCut bool) (head, cut, noWork []string) {
 	q := shellQuote
 	base = cmp.Or(rec.StartHead, base)

@@ -90,7 +90,8 @@ func LeaseAcquireGroup(ctx context.Context, d LeaseDeps, pools []string, repo, b
 // step, which sends them theirs (DP-26). An acquire that took no lease changes
 // no membership and rewires nothing.
 func LeaseAcquireGroupChange(ctx context.Context, d LeaseDeps, pools []string, repo, branch string) (LeaseChange, error) {
-	return LeaseAcquireGroupChangeFrom(ctx, d, pools, repo, branch, "")
+	outcome, err := leaseAcquireGroup(ctx, d, pools, repo, branch, "", nil)
+	return outcome.LeaseChange, err
 }
 
 // LeaseAcquireForMate reserves one writer's copy, or returns the same holding
@@ -103,7 +104,7 @@ func LeaseAcquireGroupChange(ctx context.Context, d LeaseDeps, pools []string, r
 // deadline.
 func LeaseAcquireForMate(ctx context.Context, d LeaseDeps, pool, repo, branch string, reserveBy time.Time) (LeaseChange, error) {
 	d.mateAcquire, d.reserveBy = true, reserveBy
-	return LeaseAcquireGroupChangeFrom(ctx, d, []string{pool}, repo, branch, "")
+	return LeaseAcquireGroupChange(ctx, d, []string{pool}, repo, branch)
 }
 
 // errReservationStartPassed is the cause of a step before the reservation
@@ -153,21 +154,6 @@ func reservationStartRefusal(branch, pool string) error {
 		"Acquire again")
 }
 
-// LeaseAcquireGroupChangeFrom is LeaseAcquireGroupChange with from, the branch
-// a branch new to origin is cut from instead of main ("" for main): every new
-// member of the group from the one commit the first was cut from (DP-17). A
-// from origin does not have is refused and the containers go back; a branch
-// origin has, one the group cut before (its recorded base) and one a lease
-// already holds are never rewritten — each lease says from was not applied
-// (DP-6). from names a branch a lease takes, never the branch itself. The
-// repository's default branch — also the branch of an acquire that names none
-// — is refused at once (refuseMainLease); a lease of it held from before is
-// still released, parked and listed.
-func LeaseAcquireGroupChangeFrom(ctx context.Context, d LeaseDeps, pools []string, repo, branch, from string) (LeaseChange, error) {
-	outcome, err := leaseAcquireGroup(ctx, d, pools, repo, branch, from, nil)
-	return outcome.LeaseChange, err
-}
-
 // LeaseStartSource reads the current facts before an agent starts a branch.
 type LeaseStartSource struct {
 	State func() (hq.MateStateDocument, error)
@@ -185,6 +171,17 @@ type LeaseAcquireOutcome struct {
 	Offer *LeaseStartOffer
 }
 
+// LeaseAcquireStart is LeaseAcquireGroupChange with from, the branch a branch
+// new to origin is cut from instead of main ("" for main), and the start
+// request planLeaseStart answers: every new member of the group from the one
+// commit the first was cut from (DP-17). A from origin does not have is
+// refused and the containers go back; a branch origin has, one the group cut
+// before (its recorded base) and one a lease already holds are never
+// rewritten — each lease says from was not applied (DP-6). from names a
+// branch a lease takes, never the branch itself. The repository's default
+// branch — also the branch of an acquire that names none — is refused at once
+// (refuseMainLease); a lease of it held from before is still released, parked
+// and listed.
 func LeaseAcquireStart(ctx context.Context, d LeaseDeps, pools []string, repo, branch, from string, request LeaseStartRequest) (LeaseAcquireOutcome, error) {
 	return leaseAcquireGroup(ctx, d, pools, repo, branch, from, &request)
 }
