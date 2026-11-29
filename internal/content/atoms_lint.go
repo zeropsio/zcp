@@ -289,7 +289,7 @@ func lintSourcePresses(source fs.FS, dir string) ([]AtomLintViolation, error) {
 		}
 		if d.IsDir() {
 			switch d.Name() {
-			case "testdata", "node_modules", "hqtest":
+			case "testdata", "node_modules":
 				return fs.SkipDir
 			}
 			return nil
