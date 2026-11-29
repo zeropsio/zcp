@@ -216,18 +216,23 @@ func previewTakeReceipt(ctx context.Context, hqc hq.Client, work *previewWork, t
 			return hq.PreviewBuildReceipt{}, nil
 		}
 		take.Main = main
-		work.takeAttempted = true
+		work.keepTake = true
 		receipt, err := hqc.TakePreviewBuild(ctx, work.build.ID, *take)
 		switch {
 		case err == nil && previewTakeMatches(work.build.ID, *take, receipt):
+			work.advanceQueue()
 			return receipt, nil
 		case previewTakeCanRetry(err):
+			work.keepTake = false
 			if err := retries.afterFailure(ctx, err); err != nil {
 				return hq.PreviewBuildReceipt{}, fmt.Errorf("retry Preview take: %w", err)
 			}
 		case platform.ClassOf(err) == platform.ClassRefused:
 			return hq.PreviewBuildReceipt{}, fmt.Errorf("take Preview build: %w", err)
 		default:
+			// The request was sent. Later builds can take their turn while
+			// this build waits for its own receipt on the link.
+			work.advanceQueue()
 			return reconcilePreviewTake(ctx, work, *take)
 		}
 	}
