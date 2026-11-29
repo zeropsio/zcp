@@ -89,10 +89,10 @@ in there once. With several servers that listen, mark the one the preview
 reaches with `"preview": true` — one per pool.
 
 **The Preview.** The part’s paired stage service can run work built from a draft
-and current `main`, or an accepted version. Accept checks a current work pass
-or builds the described draft with current `main`. A pass records an accepted
-version. Later Merge lands the version into `main`. A backstop builds `main`
-after an outside merge.
+and current `main`, or an accepted version. The author presses Accept on a
+described draft. Accept checks a current work pass or builds the draft with
+current `main`. On a pass HQ records an accepted version. Later Merge lands
+the version into `main`. A backstop builds `main` after an outside merge.
 
 **A pool or stage that is not built.** zcp builds a part's pool and stage
 from `main` at the Mate's birth; `zerops_standup` gives each one's state,
