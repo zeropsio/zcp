@@ -703,6 +703,144 @@ func previewAnswerProgress(t *testing.T, req *http.Request, id string) (hq.Previ
 	return report, previewTestAnswer(hqtest.PreviewProgress(id, report.Sequence))
 }
 
+// witness: internal/tools/review_build_run.go | if report.resumed { → if !report.resumed {
+func TestPreviewBuild_RBResumeProgress_InheritedTake_ContinuesRecordedSteps(t *testing.T) {
+	t.Parallel()
+	buildStarted := hq.PreviewBuildStep{Part: "apistage", Phase: "build", State: "started"}
+	built := hq.PreviewBuildStep{Part: "apistage", Phase: "build", State: "passed"}
+	deploying := hq.PreviewBuildStep{Part: "apistage", Phase: "deploy", State: "started"}
+	deployFailed := hq.PreviewBuildStep{Part: "apistage", Phase: "deploy", State: "failed"}
+	workerStarted := hq.PreviewBuildStep{Part: "workerstage", Phase: "build", State: "started"}
+	for _, tc := range []struct {
+		name     string
+		sequence int
+		recorded []hq.PreviewBuildStep
+		want     []hq.PreviewBuildProgress
+	}{
+		{
+			name: "HQ has recorded progress", sequence: 7, recorded: []hq.PreviewBuildStep{workerStarted, built},
+			want: []hq.PreviewBuildProgress{
+				{TakeID: "take-1", Sequence: 1, Steps: []hq.PreviewBuildStep{workerStarted, built, deploying}},
+				{TakeID: "take-1", Sequence: 8, Steps: []hq.PreviewBuildStep{workerStarted, built, deploying}},
+				{TakeID: "take-1", Sequence: 9, Steps: []hq.PreviewBuildStep{workerStarted, built, deployFailed}},
+			},
+		},
+		{
+			name: "HQ has no recorded progress",
+			want: []hq.PreviewBuildProgress{
+				{TakeID: "take-1", Sequence: 1, Steps: []hq.PreviewBuildStep{buildStarted}},
+				{TakeID: "take-1", Sequence: 2, Steps: []hq.PreviewBuildStep{built}},
+				{TakeID: "take-1", Sequence: 3, Steps: []hq.PreviewBuildStep{built, deploying}},
+				{TakeID: "take-1", Sequence: 4, Steps: []hq.PreviewBuildStep{built, deployFailed}},
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			state := previewTestState(t, hqtest.PreviewBuilding)
+			build := state.Mate.PreviewBuilds[0]
+			api := previewTestBinding()
+			api.stage = build.Parts[0].PreviewStage
+			worker := previewBinding{stage: hq.PreviewStage{Part: "workerstage", Setup: "worker", Stage: "workerstage"}, id: "worker"}
+			build.Parts = append(build.Parts, hq.PreviewBuildPart{PreviewStage: worker.stage, Outcome: "not_run"})
+			build.Steps = tc.recorded
+
+			d := previewTestDeps(t)
+			// The unit can report progress, but a stage submission has no repository.
+			d.rt.OrgID = ""
+			mock := d.client.(*platform.Mock)
+			process := reviewTestProcess(ops.AppVersionName(previewCandidateName(build.ID, build.Main, build.Head)), "RUNNING")
+			mock.WithProjectProcesses([]platform.Process{process}).WithServices([]platform.ServiceStack{
+				{ID: api.id, Name: "apistage", ProjectID: "project", Status: "ACTIVE"},
+				{ID: worker.id, Name: "workerstage", ProjectID: "project", Status: "ACTIVE"},
+			})
+			d.client = &previewJoinedStage{Client: mock, process: process, status: platform.BuildStatusDeployFailed}
+
+			var reports []hq.PreviewBuildProgress
+			highest := tc.sequence
+			doer := checkLogDoer(func(req *http.Request) (*http.Response, error) {
+				switch req.URL.Path {
+				case "/api/mate/preview-builds/build-1/progress":
+					report, _ := previewAnswerProgress(t, req, "build-1")
+					reports = append(reports, report)
+					highest = max(highest, report.Sequence)
+					return previewTestAnswer(hqtest.PreviewProgress("build-1", highest)), nil
+				case "/api/mate/preview-builds/build-1/finish":
+					return previewTestAnswer(hqtest.PreviewFailed), nil
+				default:
+					t.Errorf("unexpected request %s", req.URL.Path)
+					return nil, fmt.Errorf("unexpected request %s", req.URL.Path)
+				}
+			})
+			d.httpClient = doer
+			result, err := runPreviewBuild(t.Context(), d, previewTestHQ(t, doer), previewTestWork(state, build), []previewBinding{api, worker})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result.TakeID != "take-1" || result.Outcome != hq.PreviewBuildFailed ||
+				result.Parts[0].Phase != deployFailed.Phase || result.Parts[1].Reason != "the submitted candidate has not answered" {
+				t.Fatalf("resumed build settled as %+v", result)
+			}
+			if !reflect.DeepEqual(reports, tc.want) {
+				t.Fatalf("resumed reports = %+v, want %+v", reports, tc.want)
+			}
+			t.Logf("take %s sent %+v and kept the unsubmitted stage unavailable", result.TakeID, reports)
+		})
+	}
+}
+
+// witness: internal/tools/review_build_run.go | p.resumed && p.last.Sequence == 0 && sequence > report.Sequence → p.resumed && sequence > report.Sequence
+func TestPreviewReport_RBProgressReceipt_SequenceMismatch_IsRefused(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name     string
+		resumed  bool
+		receipts []int
+		requests []int
+		refused  bool
+	}{
+		{name: "fresh take", receipts: []int{1, 2}, requests: []int{1, 2}},
+		{name: "fresh take with a higher receipt", receipts: []int{7}, requests: []int{1}, refused: true},
+		{name: "resumed take with a lower first receipt", resumed: true, receipts: []int{0}, requests: []int{1}, refused: true},
+		{name: "higher receipt during the resend", resumed: true, receipts: []int{7, 9}, requests: []int{1, 8}, refused: true},
+		{name: "higher receipt after the first report", resumed: true, receipts: []int{7, 8, 10}, requests: []int{1, 8, 9}, refused: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var requests []int
+			hqc := previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
+				report, _ := previewAnswerProgress(t, req, "build-1")
+				i := len(requests)
+				requests = append(requests, report.Sequence)
+				if i >= len(tc.receipts) {
+					return nil, errors.New("unexpected progress request")
+				}
+				if !tc.resumed && !tc.refused {
+					want := hq.PreviewBuildProgress{TakeID: "take-1", Sequence: i + 1, Steps: []hq.PreviewBuildStep{
+						{Part: "apistage", Phase: "build", State: []string{"started", "passed"}[i]},
+					}}
+					if !reflect.DeepEqual(report, want) {
+						t.Errorf("fresh report = %+v, want %+v", report, want)
+					}
+				}
+				return previewTestAnswer(hqtest.PreviewProgress("build-1", tc.receipts[i])), nil
+			})
+			report := previewReport{hq: hqc, buildID: "build-1", retries: &previewRetries{}, resumed: tc.resumed,
+				last: hq.PreviewBuildProgress{TakeID: "take-1"}}
+			err := report.step(t.Context(), "apistage", "build", "started")
+			if err == nil {
+				err = report.step(t.Context(), "apistage", "build", "passed")
+			}
+			if tc.refused && !errors.Is(err, errPreviewProgressReceipt) || !tc.refused && err != nil {
+				t.Errorf("progress write = %v, want receipt refusal: %t", err, tc.refused)
+			}
+			if !slices.Equal(requests, tc.requests) {
+				t.Errorf("progress sequences = %v, want %v", requests, tc.requests)
+			}
+		})
+	}
+}
+
 // witness: internal/tools/review_build_run.go | if found.action != reviewProbe { → if found.action == reviewProbe {
 func TestReviewStage_RBResume_HeadInFlight_WaitsForVersion(t *testing.T) {
 	t.Parallel()
@@ -785,7 +923,11 @@ func TestReviewStage_RBFailReason_ReportsVersionBuildDiagnostic(t *testing.T) {
 			})
 			binding := previewTestBinding()
 			binding.stage.Stage, binding.public = "api.example", true
-			report := &previewReport{observeOnly: true}
+			hqc := previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
+				_, reply := previewAnswerProgress(t, req, "build-1")
+				return reply, nil
+			})
+			report := &previewReport{hq: hqc, buildID: "build-1", resumed: true, last: hq.PreviewBuildProgress{TakeID: "take-1"}}
 			run := previewStageRun{d: d, candidate: "candidate", report: report}
 			part := hq.PreviewBuildPart{PreviewStage: binding.stage}
 			submitted := false
@@ -812,7 +954,12 @@ func TestReviewVersion_RBNeeded_ExistingInactiveCandidate_DoesNotBuildAgain(t *t
 			d := previewTestDeps(t)
 			d.client.(*platform.Mock).WithServiceAppVersions("stage", []platform.AppVersionEvent{{ID: "version", Status: tc.status}}).
 				WithAppVersionEvents([]platform.AppVersionEvent{{ID: "version", ServiceStackID: "stage", Name: tc.versionName}})
-			run := previewStageRun{d: d, candidate: "candidate", report: &previewReport{observeOnly: true}}
+			hqc := previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
+				_, reply := previewAnswerProgress(t, req, "build-1")
+				return reply, nil
+			})
+			report := &previewReport{hq: hqc, buildID: "build-1", resumed: true, last: hq.PreviewBuildProgress{TakeID: "take-1"}}
+			run := previewStageRun{d: d, candidate: "candidate", report: report}
 			part := hq.PreviewBuildPart{PreviewStage: previewTestBinding().stage}
 			submitted := false
 			err := run.part(t.Context(), previewTestBinding(), &part, &submitted)
@@ -1113,7 +1260,7 @@ func TestReviewStage_RBSetupFail_InvalidSetup_ReportsFailure(t *testing.T) {
 		{"", &ops.MissingDeployConfigError{Tree: "abc"}},
 	} {
 		d := previewTestDeps(t)
-		report := previewReport{observeOnly: false, hq: previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
+		report := previewReport{hq: previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
 			_, reply := previewAnswerProgress(t, req, "build-1")
 			return reply, nil
 		}), buildID: "build-1", last: hq.PreviewBuildProgress{TakeID: "take-1"}}
@@ -1655,7 +1802,7 @@ func TestPreviewWatch_RBQueue_NextPassCanTakeAfterAnUnsentJob(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/review_build_run.go | r.report.observeOnly || *submitted → r.report.observeOnly
+// witness: internal/tools/review_build_run.go | r.report.resumed || *submitted → r.report.resumed
 func TestPreviewDeploy_RBSubmission_AnUnansweredSubmissionIsNeverRepeated(t *testing.T) {
 	t.Parallel()
 	for _, alreadySubmitted := range []bool{false, true} {

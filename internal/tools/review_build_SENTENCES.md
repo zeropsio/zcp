@@ -5,6 +5,8 @@
 - RB-RECEIPT — An unanswered Take is sent once and can be recovered only from the link’s matching building entry.
 - RB-TAKERETRY — An Accept queued after a pre-write failure retries at most three times with current main. An already-taken refusal ends the attempt.
 - RB-PROGRESS — Each part’s observed phases advance in order. An older or repeated step cannot replace a later one.
+- RB-RESUMEPROGRESS — A resumed Preview build carries the take’s recorded steps into its next report and continues above HQ’s recorded sequence.
+- RB-PROGRESSRECEIPT — Only the first progress report of a resumed take can be resent above a higher receipt sequence. Every other receipt must match the report.
 - RB-HQPROGRESS — An unavailable HQ write retries the same progress on the observer’s clock. If the retries run out, the take ends unavailable and releases its stages.
 - RB-RETRY — A locked or unanswered stage reports its reason and next retry at one, five and fifteen minutes, then ends unavailable.
 - RB-OUTCOME — A single failed part fails the build even when other parts passed or were unavailable.

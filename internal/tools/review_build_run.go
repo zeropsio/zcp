@@ -18,31 +18,51 @@ import (
 )
 
 type previewReport struct {
-	hq          hq.Client
-	buildID     string
-	retries     *previewRetries
-	last        hq.PreviewBuildProgress
-	observeOnly bool
+	hq      hq.Client
+	buildID string
+	retries *previewRetries
+	last    hq.PreviewBuildProgress
+	resumed bool
 }
 
+var errPreviewProgressReceipt = errors.New("progress receipt does not match the Preview build")
+
 func (p *previewReport) send(ctx context.Context, report hq.PreviewBuildProgress) error {
-	if p.observeOnly {
-		return nil
+	sequence, err := p.writeProgress(ctx, report)
+	if err != nil {
+		return fmt.Errorf("write Preview progress: %w", err)
 	}
+	// Only the first report of an inherited take can be behind HQ.
+	if p.resumed && p.last.Sequence == 0 && sequence > report.Sequence {
+		report.Sequence = sequence + 1
+		sequence, err = p.writeProgress(ctx, report)
+		if err != nil {
+			return fmt.Errorf("write Preview progress: %w", err)
+		}
+	}
+	if sequence != report.Sequence {
+		return fmt.Errorf("write Preview progress: %w", errPreviewProgressReceipt)
+	}
+	p.last = report
+	return nil
+}
+
+func (p *previewReport) writeProgress(ctx context.Context, report hq.PreviewBuildProgress) (int, error) {
+	var sequence int
 	if err := previewWrite(ctx, p.retries, func() error {
 		answer, err := p.hq.ReportPreviewBuild(ctx, p.buildID, report)
 		if err != nil {
 			return fmt.Errorf("report progress: %w", err)
 		}
-		if answer.BuildID != p.buildID || answer.State != hq.PreviewBuildBuilding || answer.Sequence != report.Sequence {
-			return errors.New("progress receipt does not match the Preview build")
+		if answer.BuildID != p.buildID || answer.State != hq.PreviewBuildBuilding {
+			return errPreviewProgressReceipt
 		}
+		sequence = answer.Sequence
 		return nil
 	}); err != nil {
-		return fmt.Errorf("write Preview progress: %w", err)
+		return 0, fmt.Errorf("receive Preview progress: %w", err)
 	}
-	p.last = report
-	return nil
+	return sequence, nil
 }
 
 func (p *previewReport) step(ctx context.Context, part, phase, state string) error {
@@ -113,8 +133,12 @@ func runPreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *pre
 	}
 	result.TakeID = take.TakeID
 
-	report := previewReport{hq: hqc, buildID: work.build.ID, retries: retries, observeOnly: build.State == hq.PreviewBuildBuilding,
+	report := previewReport{hq: hqc, buildID: work.build.ID, retries: retries, resumed: build.State == hq.PreviewBuildBuilding,
 		last: hq.PreviewBuildProgress{TakeID: result.TakeID, Steps: []hq.PreviewBuildStep{}}}
+	if report.resumed {
+		// Progress replaces the whole step list, including the steps already on the card.
+		report.last.Steps = append(report.last.Steps, build.Steps...)
+	}
 	release, runErr := lockPreviewBuildStages(ctx, d, &report, bindings)
 	switch {
 	case release != nil:
@@ -326,7 +350,7 @@ func (r *previewStageRun) part(ctx context.Context, binding previewBinding, part
 	case reviewFailed:
 		return failVersion(found.status)
 	case reviewBuild:
-		if r.report.observeOnly || *submitted {
+		if r.report.resumed || *submitted {
 			return unavailable("the submitted candidate has not answered")
 		}
 		if err := step(reviewPhaseBuild, previewStarted); err != nil {
