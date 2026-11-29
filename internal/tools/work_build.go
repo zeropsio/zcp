@@ -69,9 +69,18 @@ func workBuildState(target changeTarget, number int, state *hq.MateState) (*hq.M
 			return repo, nil, nil
 		}
 	}
-	return nil, nil, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-		"The Mate's state has no Preview build facts for this repository.",
-		"Wait for the Mate's link to HQ to provide the repository state, then try again.")
+	return nil, nil, draftPreviewUnavailable(nil)
+}
+
+func draftPreviewUnavailable(cause error) *platform.PlatformError {
+	failure := platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+		"Your Mate couldn't check this draft's Preview. Ask it to check its connection and try again.",
+		"Check the link to HQ and the repository's Preview state before trying again.")
+	if cause != nil {
+		failure.Cause = cause
+		failure.Diagnostic = cause.Error()
+	}
+	return failure
 }
 
 // draftGit is the executor of a draft checkout's git reads: a relayed session
@@ -145,9 +154,12 @@ func workStageSetChanged(change *hq.MateChange, stages []topology.StageRef) bool
 	})
 }
 
-func requirePreviewBuildForDescribe(ctx context.Context, readGit git.SSHExecutor, hqc hq.Client, stateDir string, workcopy descriptionCopy, target changeTarget, number int, state *hq.MateState) error {
+func requirePreviewBuildForDescribe(ctx context.Context, readGit git.SSHExecutor, hqc hq.Client, stateDir string, workcopy descriptionCopy, target changeTarget, number int, state *hq.MateState, stateErr error) error {
 	if !hasPreviewBuilds(target.Repo) {
 		return nil
+	}
+	if stateErr != nil {
+		return draftPreviewUnavailable(stateErr)
 	}
 	repo, change, err := workBuildState(target, number, state)
 	if err != nil {

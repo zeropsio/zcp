@@ -457,7 +457,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 		}
 	}
 	if rt.MateEnabled {
-		if err := requirePreviewBuildForDescribe(ctx, draftGit(ssh, httpClient, rt), hqc, stateDir, workcopy, target, number, fresh); err != nil {
+		if err := requirePreviewBuildForDescribe(ctx, draftGit(ssh, httpClient, rt), hqc, stateDir, workcopy, target, number, fresh, stateErr); err != nil {
 			return convertError(err, WithRecoveryStatus()), nil, nil
 		}
 	}

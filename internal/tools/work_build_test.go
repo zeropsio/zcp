@@ -413,6 +413,52 @@ func TestDescribeChange_HCWorkDescribe_RequiresPassBeforeWriting(t *testing.T) {
 	}
 }
 
+// witness: internal/tools/work_build.go | return draftPreviewUnavailable(stateErr) → return draftPreviewUnavailable(nil)
+func TestDescribeChange_HCWorkRead_PreservesStateReadFailure(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, document, diagnostic string
+	}{
+		{"unreadable state", `{"link":"linked","mate":{`, "unexpected end of JSON input"},
+		{"state not heard", `{"link":"not-linked","mate":null}`, hq.ErrMateStateUnheard.Error()},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			d := previewTestDeps(t)
+			meta := writeWorkBuildState(t, &d, "code", true, "", "")
+			if err := os.WriteFile(d.rt.HQ.StatePath, []byte(tc.document), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			draft := workflow.HQChange{AppID: meta.HQ.AppID, Repo: meta.HQ.Repo, Number: 7, Branch: "feature", Source: workflow.HQChangeFromOpen}
+			if err := workflow.RecordHQChange(d.stateDir, draft); err != nil {
+				t.Fatal(err)
+			}
+			httpClient := checkLogDoer(func(req *http.Request) (*http.Response, error) {
+				t.Errorf("refused describe sent %s to HQ", req.Method)
+				return nil, errors.New("unexpected call to HQ")
+			})
+			checkout := workBuildCase{}
+			deps := ops.LeaseDeps{SSH: &leaseStubSSH{fn: checkout.checkout}, StateDir: d.stateDir}
+			input := WorkflowInput{Action: "describe-change", Service: "apidev", Branch: draft.Branch, Description: "Displays the count of open items."}
+			result, structured, err := handleDescribeChange(t.Context(), httpClient, deps, d.rt, input)
+			if err != nil || structured != nil || result == nil || !result.IsError {
+				t.Fatalf("describe result = %+v, %v, %v", result, structured, err)
+			}
+			var wire ErrorWire
+			body := result.Content[0].(*mcp.TextContent).Text
+			if err := json.Unmarshal([]byte(body), &wire); err != nil {
+				t.Fatalf("decode refusal %q: %v", body, err)
+			}
+			if wire.Code != platform.ErrPrerequisiteMissing || !strings.Contains(wire.Diagnostic, tc.diagnostic) {
+				t.Errorf("refusal = %s, want %s with diagnostic containing %q", body, platform.ErrPrerequisiteMissing, tc.diagnostic)
+			}
+			if kept, found, err := workflow.ReadHQChange(d.stateDir, draft.AppID, draft.Repo, draft.Number); err != nil || !found || kept.Description != nil {
+				t.Errorf("draft after refused describe = %+v, found %t, error %v", kept, found, err)
+			}
+		})
+	}
+}
+
 func (tc describeWorkBuildCase) run(t *testing.T) {
 	t.Helper()
 	d := previewTestDeps(t)
