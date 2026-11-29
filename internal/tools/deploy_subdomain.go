@@ -226,10 +226,10 @@ func enablePublicSubdomain(ctx context.Context, client platform.Client, projectI
 	}
 	if ops.IsProcessLive(process.Status) {
 		// The platform returns an accepted process before changing the route.
-		// A failed operation must leave the enable-once stamp unset.
-		wait, cancel := context.WithTimeout(ctx, 10*time.Second)
-		defer cancel()
-		process, err = ops.PollProcess(wait, client, process.ID, nil)
+		// A failed operation must leave the enable-once stamp unset, and one
+		// that succeeds sets it however long it took: the wait ends with the
+		// process, within PollProcess's own bound.
+		process, err = ops.PollProcess(ctx, client, process.ID, nil)
 		if err != nil {
 			return nil, fmt.Errorf("wait for subdomain enable: %w", err)
 		}
