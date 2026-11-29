@@ -148,7 +148,7 @@ func TestHQChangeLedger_ConcurrentWritersKeepEachOthersFields(t *testing.T) {
 				if !existed {
 					return errors.New("change #6 vanished")
 				}
-				c.Told = &HQChangeTold{State: "open", Mergeability: "clean", Behind: i%2 == 0}
+				c.Told = &HQChangeTold{State: "open", CoreLanded: i}
 				return nil
 			})
 		})

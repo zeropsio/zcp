@@ -78,15 +78,16 @@ type HQChange struct {
 
 // HQChangeTold is a change's standing in HQ as last read from the Mate's own
 // state, and so as last told: open, whether it is described at its head
-// (Ready, nil when there is no private revision), how it merges into `main`
-// and whether `main` moved past it, when HQ last changed it, and whether
+// (Ready, nil when there is no private revision), what HQ's standing of the
+// accepted change asks of the agent, when HQ last changed it, and whether
 // its head is a merge commit of HQ's own that brought `main` in.
 type HQChangeTold struct {
-	State        string `json:"state,omitempty"`
-	Ready        *bool  `json:"ready,omitempty"`
-	Mergeability string `json:"mergeability,omitempty"`
-	Behind       bool   `json:"behind,omitempty"`
-	UpdatedAt    string `json:"updatedAt,omitempty"`
+	State string `json:"state,omitempty"`
+	Ready *bool  `json:"ready,omitempty"`
+	// Change is HQ's standing of the accepted change that asks something
+	// of the agent: "conflict", "behind" (mergeable, main moved) or "".
+	Change    string `json:"change,omitempty"`
+	UpdatedAt string `json:"updatedAt,omitempty"`
 	// CoreHead is HQ's merge commit on the change's branch while it is the
 	// change's head — HQ brought `main` in after change CoreLanded merged
 	// (hq.CorePush), so the agent's branch is behind its own remote until

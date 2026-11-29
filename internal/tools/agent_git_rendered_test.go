@@ -40,8 +40,8 @@ func TestAgentGitTexts_RenderedCommandsRunInTheService(t *testing.T) {
 	plain, pool, none := repoDevHost(stateDir, labApp, "appdev"), repoRoute{pool: "webpool"}, repoRoute{}
 	leased := pool.inLease("webpool-3")
 	yes := true
-	behind := workflow.HQChangeTold{State: hq.ChangeOpen, Ready: &yes, Mergeability: hq.MergeClean, Behind: true}
-	conflict := workflow.HQChangeTold{State: hq.ChangeOpen, Ready: &yes, Mergeability: hq.MergeConflict}
+	behind := workflow.HQChangeTold{State: hq.ChangeOpen, Ready: &yes, Change: "behind"}
+	conflict := workflow.HQChangeTold{State: hq.ChangeOpen, Ready: &yes, Change: "conflict"}
 	head := "0123456789abcdef0123456789abcdef01234567"
 	app := labApp
 

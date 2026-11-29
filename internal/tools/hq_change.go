@@ -416,15 +416,30 @@ func leasesOnBranch(stateDir, address, appID, repo, branch string) []string {
 }
 
 // standingLabel is the standing worth words a change's told standing names:
-// conflict, behind main, a draft — "" for none.
+// HQ's conflict or moved main on the accepted change, a draft — "" for none.
 func standingLabel(t workflow.HQChangeTold) string {
 	switch {
-	case t.Mergeability == hq.MergeConflict:
-		return "conflict"
-	case t.Behind:
-		return "behind"
+	case t.Change != "":
+		return t.Change
 	case t.Ready != nil && !*t.Ready:
 		return "draft"
+	}
+	return ""
+}
+
+// changeStandingLabel is what HQ's standing of the accepted change asks of
+// the agent: "conflict" for a conflict with main, also once an automatic
+// Merge stopped on one; "behind" for a mergeable change whose main moved; ""
+// for none, a draft with no accepted side included. HQ owns the verdict;
+// zcp never works it out from mergeability (docs/spec-mate.md §10.10).
+func changeStandingLabel(side *hq.StandingSide) string {
+	switch {
+	case side == nil:
+		return ""
+	case side.Kind == hq.StandingConflict || (side.Kind == hq.StandingNotMerged && side.Reason == hq.StandingConflict):
+		return "conflict"
+	case side.Kind == hq.StandingMergeable && (side.Reason == hq.NoteMainMoved || slices.Contains(side.Notes, hq.NoteMainMoved)):
+		return "behind"
 	}
 	return ""
 }
@@ -432,13 +447,10 @@ func standingLabel(t workflow.HQChangeTold) string {
 // standingOf is an open change's standing as the Mate's state names it now
 // (s), in the ledger's terms (workflow.HQChangeTold).
 func standingOf(s hq.MateChange) workflow.HQChangeTold {
-	now := workflow.HQChangeTold{State: s.State, Mergeability: s.Mergeability, UpdatedAt: s.UpdatedAt}
+	now := workflow.HQChangeTold{State: s.State, Change: changeStandingLabel(s.Standing.Change), UpdatedAt: s.UpdatedAt}
 	if s.Revision != nil && s.Head != nil {
 		ready := s.Revision.State == hq.RevisionReady
 		now.Ready = &ready
-	}
-	if s.Behind != nil {
-		now.Behind = *s.Behind
 	}
 	if s.CorePushAtHead() {
 		now.CoreHead, now.CoreLanded = s.CorePush.Head, s.CorePush.Landed
@@ -530,12 +542,8 @@ func standingWords(name, branch string, now, told workflow.HQChangeTold, route r
 		return fmt.Sprintf("%s on %q no longer merges cleanly with main: %s, merge origin/main in (%s), resolve the conflicts, check it works, commit and push it (%s)%s — never rebase, never force-push — and %s",
 			name, branch, where, merge, push, sync, describe)
 	case "behind":
-		clean := "and still merges cleanly"
-		if now.Mergeability != hq.MergeClean {
-			clean = "(whether it still merges cleanly is not judged yet)"
-		}
-		return fmt.Sprintf("%s on %q is behind main %s — to check it with main: %s, %s, check it works there, push it (%s)%s, and %s; or leave it, and %s merges it on top of what it was not checked with",
-			name, branch, clean, where, merge, push, sync, describe, whoMerges(limited))
+		return fmt.Sprintf("%s on %q is behind main and still merges cleanly — to check it with main: %s, %s, check it works there, push it (%s)%s, and %s, a new draft the author accepts again; or leave it, and %s merges it on top of what it was not checked with",
+			name, branch, where, merge, push, sync, describe, whoMerges(limited))
 	}
 	return fmt.Sprintf("%s on %q is ready to describe once its latest push is verified (zerops_workflow action=\"describe-change\" branch=%q description=\"…\")",
 		name, branch, branch)

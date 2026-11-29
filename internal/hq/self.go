@@ -163,9 +163,6 @@ type MateChange struct {
 	// (clean, conflict, empty, already_merged, unrelated, unknown); "" from
 	// an HQ older than it.
 	Mergeability string `json:"mergeability,omitempty"`
-	// Behind is whether `main` moved past the change's merge base, judged
-	// with Mergeability; nil from an HQ older than it.
-	Behind *bool `json:"behind,omitempty"`
 	// Checks is the accepted head's GitHub checks verdict (passing, pending, failing);
 	// "" while none are known or from an HQ older than it.
 	Checks string `json:"checks,omitempty"`

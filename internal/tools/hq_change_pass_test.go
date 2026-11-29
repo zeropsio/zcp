@@ -96,61 +96,6 @@ func TestHQPass_MergedChangeNamesItsLeasesAndStages(t *testing.T) {
 	}
 }
 
-// TestHQPass_OtherChangeBehindAfterMerge_ToldOnce: once one change merges, HQ
-// judges the others again; a pass says once that another is behind main and
-// still merges cleanly, and how to check it with main — merge origin/main in,
-// check, push, describe again — and the next pass says nothing more of it.
-func TestHQPass_OtherChangeBehindAfterMerge_ToldOnce(t *testing.T) {
-	lab := describedChanges(t)
-	if report := lab.passReport(); strings.Contains(report, "#2") {
-		t.Fatalf("a ready change in step with main is worth no words:\n%s", report)
-	}
-	lab.hq.mergeChange("appdev", 1)
-
-	report := lab.passReport()
-
-	for _, want := range []string{"change #1 is merged", `draft #2 on "add-signup" is behind main and still merges cleanly`,
-		"`zcp git appdev fetch origin && zcp git appdev merge origin/main`", "`zcp git appdev push origin add-signup`", `action="describe-change" branch="add-signup"`} {
-		if !strings.Contains(report, want) {
-			t.Errorf("the pass lacks %q:\n%s", want, report)
-		}
-	}
-	if again := lab.passReport(); strings.Contains(again, "#2") {
-		t.Errorf("the next pass says #2's standing again:\n%s", again)
-	}
-}
-
-// TestHQPass_ConflictToldWithMergeNotRebase: a change that no longer merges
-// cleanly once another merged is told so, with a merge of origin/main and its
-// conflicts resolved — never a rebase, never a force.
-func TestHQPass_ConflictToldWithMergeNotRebase(t *testing.T) {
-	lab := newHQLab(t)
-	lab.wire()
-	lab.pushFromMain("fix-login", map[string]string{"app.js": "one way\n"})
-	lab.pushFromMain("rework", map[string]string{"app.js": "another way\n"})
-	for _, branch := range []string{"fix-login", "rework"} {
-		if answer, text, isError := lab.openChangeFrom(branch, "Work on "+branch); isError || !answer.Created {
-			t.Fatalf("open %s: %s", branch, text)
-		}
-		if text, isError := lab.describeOn(branch); isError {
-			t.Fatalf("describe %s: %s", branch, text)
-		}
-	}
-	lab.passReport()
-	lab.hq.mergeChange("appdev", 1)
-
-	report := lab.passReport()
-
-	for _, want := range []string{`draft #2 on "rework" no longer merges cleanly with main`, "in its dev service appdev", "`zcp git appdev fetch origin && zcp git appdev merge origin/main`", "resolve", "never rebase", "never force"} {
-		if !strings.Contains(report, want) {
-			t.Errorf("the conflict note lacks %q:\n%s", want, report)
-		}
-	}
-	if strings.Contains(report, "git rebase") || strings.Contains(report, "--force") {
-		t.Errorf("the conflict note asks for a rebase or a force:\n%s", report)
-	}
-}
-
 // TestHQChangeStanding_SaysOnlyWhatChanged: a change's standing is said only
 // when it is worth words — a draft with something pushed, behind main, a
 // conflict — and only when it differs from what the agent was last told;
@@ -159,8 +104,11 @@ func TestHQChangeStanding_SaysOnlyWhatChanged(t *testing.T) {
 	t.Parallel()
 	yes, no := true, false
 	head := "1111111111111111111111111111111111111111"
-	at := func(ready *bool, mergeability string, behind *bool, pushed bool) hq.MateChange {
-		c := hq.MateChange{Repo: "appsdev", Number: 6, State: hq.ChangeOpen, Branch: "badge", Mergeability: mergeability, Behind: behind}
+	inStep := &hq.StandingSide{Kind: hq.StandingMergeable}
+	mainMoved := &hq.StandingSide{Kind: hq.StandingMergeable, Notes: []string{hq.NoteMainMoved}}
+	conflict := &hq.StandingSide{Kind: hq.StandingConflict}
+	at := func(ready *bool, change *hq.StandingSide, pushed bool) hq.MateChange {
+		c := hq.MateChange{Repo: "appsdev", Number: 6, State: hq.ChangeOpen, Branch: "badge", Standing: hq.ChangeStanding{Change: change}}
 		if pushed {
 			c.Head = &head
 		}
@@ -173,30 +121,34 @@ func TestHQChangeStanding_SaysOnlyWhatChanged(t *testing.T) {
 		}
 		return c
 	}
-	told := func(ready *bool, mergeability string, behind bool) *workflow.HQChangeTold {
-		return &workflow.HQChangeTold{State: hq.ChangeOpen, Ready: ready, Mergeability: mergeability, Behind: behind}
+	told := func(ready *bool, change string) *workflow.HQChangeTold {
+		return &workflow.HQChangeTold{State: hq.ChangeOpen, Ready: ready, Change: change}
 	}
 	tests := []struct {
-		name   string
-		now    hq.MateChange
-		told   *workflow.HQChangeTold
-		leases []string
-		want   []string // "" none: nothing said
+		name     string
+		now      hq.MateChange
+		told     *workflow.HQChangeTold
+		leases   []string
+		want     []string // "" none: nothing said
+		wantTold string
 	}{
-		{name: "ready, clean, in step", now: at(&yes, "clean", &no, true)},
-		{name: "a draft with a push", now: at(&no, "clean", &no, true), want: []string{`draft #6 on "badge" is ready to describe`, `action="describe-change" branch="badge"`}},
-		{name: "a draft told already", now: at(&no, "clean", &no, true), told: told(&no, "clean", false)},
-		{name: "nothing pushed yet", now: at(&no, "unknown", &no, false)},
-		{name: "behind and clean, with a lease", now: at(&yes, "clean", &yes, true), told: told(&yes, "clean", false), leases: []string{"hqpool-4"},
+		{name: "ready, clean, in step", now: at(&yes, inStep, true)},
+		{name: "a draft with a push", now: at(&no, nil, true), want: []string{`draft #6 on "badge" is ready to describe`, `action="describe-change" branch="badge"`}},
+		{name: "a draft told already", now: at(&no, nil, true), told: told(&no, "")},
+		{name: "nothing pushed yet", now: at(&no, nil, false)},
+		{name: "a draft HQ shows no accepted side of", now: at(&yes, nil, true), told: told(&yes, "")},
+		{name: "behind and clean, with a lease", now: at(&yes, mainMoved, true), told: told(&yes, ""), leases: []string{"hqpool-4"}, wantTold: "behind",
 			want: []string{"behind main and still merges cleanly", "`zcp git hqpool-4 fetch origin && zcp git hqpool-4 merge origin/main`",
 				"`zcp git hqpool-4 push origin badge`", "zerops_lease action=sync lease=hqpool-4"}},
-		{name: "behind and clean, in its dev service", now: at(&yes, "clean", &yes, true), told: told(&yes, "clean", false),
+		{name: "behind and clean, in its dev service", now: at(&yes, mainMoved, true), told: told(&yes, ""), wantTold: "behind",
 			want: []string{"behind main and still merges cleanly", "in its dev service appsdev", "`zcp git appsdev fetch origin && zcp git appsdev merge origin/main`",
 				"`zcp git appsdev push origin badge`"}},
-		{name: "behind told already", now: at(&yes, "clean", &yes, true), told: told(&yes, "clean", true)},
-		{name: "a conflict after behind", now: at(&yes, "conflict", &yes, true), told: told(&yes, "clean", true),
+		{name: "behind told already", now: at(&yes, mainMoved, true), told: told(&yes, "behind"), wantTold: "behind"},
+		{name: "a conflict after behind", now: at(&yes, conflict, true), told: told(&yes, "behind"), wantTold: "conflict",
 			want: []string{"no longer merges cleanly", "never rebase"}},
-		{name: "an HQ that judges nothing", now: at(nil, "", nil, true)},
+		{name: "an automatic Merge stopped on a conflict", now: at(&yes, &hq.StandingSide{Kind: hq.StandingNotMerged, Reason: "conflict"}, true), wantTold: "conflict",
+			want: []string{"no longer merges cleanly"}},
+		{name: "an HQ that judges nothing", now: at(nil, nil, true)},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -214,7 +166,7 @@ func TestHQChangeStanding_SaysOnlyWhatChanged(t *testing.T) {
 					t.Errorf("words %q lack %q", words, want)
 				}
 			}
-			if now.State != hq.ChangeOpen || now.Mergeability != tt.now.Mergeability {
+			if now.State != hq.ChangeOpen || now.Change != tt.wantTold {
 				t.Errorf("told = %+v, want the standing read", now)
 			}
 		})
@@ -244,7 +196,10 @@ const (
 // push bringing main in after #5 merged when push is set.
 func corePushed(head string, push bool, behind bool) hq.MateChange {
 	c := hq.MateChange{Repo: "appsdev", Number: 6, State: hq.ChangeOpen, Branch: "badge", Head: &head,
-		Revision: &hq.ChangeRevision{Head: head, State: hq.RevisionReady}, Mergeability: hq.MergeClean, Behind: &behind}
+		Revision: &hq.ChangeRevision{Head: head, State: hq.RevisionReady}, Standing: hq.ChangeStanding{Change: &hq.StandingSide{Kind: hq.StandingMergeable}}}
+	if behind {
+		c.Standing.Change.Notes = []string{hq.NoteMainMoved}
+	}
 	if push {
 		c.CorePush = &hq.CorePush{At: "2026-10-28T10:00:00Z", From: corePushFrom, Head: corePushMerge, Landed: 5, Squash: corePushSquash}
 	}
@@ -282,14 +237,14 @@ func TestHQChangeStanding_CorePushAtHead_SaidOnce(t *testing.T) {
 		{name: "pushed past HQ's merge commit", now: corePushed(corePushLater, true, false), never: []string{"HQ brought main"}},
 		{name: "no corePush, in step", now: corePushed(corePushLater, false, false), never: []string{"HQ brought main"}},
 		{name: "no corePush, behind main", now: corePushed(corePushLater, false, true),
-			want: []string{`draft #6 on "badge" is behind main and still merges cleanly`}, never: []string{"HQ brought main"}},
+			want: []string{`change #6 on "badge" is behind main and still merges cleanly`}, never: []string{"HQ brought main"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			yes := true
 			c := workflow.HQChange{AppID: labApp, Repo: "appsdev", Number: 6, Branch: "badge",
-				Told: &workflow.HQChangeTold{State: hq.ChangeOpen, Ready: &yes, Mergeability: hq.MergeClean}}
+				Told: &workflow.HQChangeTold{State: hq.ChangeOpen, Ready: &yes}}
 
 			words, now := hqChangeStanding(c, tt.now, appsdevRoute(t), tt.leases, false)
 
@@ -391,11 +346,11 @@ func TestLeaseGroupChanges_CorePushAtHead_SaysItInEachLease(t *testing.T) {
 	stateDir := kara(t)
 	yes := true
 	if err := workflow.RecordHQChange(stateDir, workflow.HQChange{AppID: labApp, Repo: "appsdev", Number: 6, Branch: "mate-test-badge",
-		Told: &workflow.HQChangeTold{State: hq.ChangeOpen, Ready: &yes, Mergeability: hq.MergeClean, CoreHead: corePushMerge, CoreLanded: 5}}); err != nil {
+		Told: &workflow.HQChangeTold{State: hq.ChangeOpen, Ready: &yes, CoreHead: corePushMerge, CoreLanded: 5}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := workflow.RecordHQChange(stateDir, workflow.HQChange{AppID: labApp, Repo: "appsdev", Number: 2, Branch: "pool-previews",
-		Told: &workflow.HQChangeTold{State: hq.ChangeOpen, Ready: &yes, Mergeability: hq.MergeClean}}); err != nil {
+		Told: &workflow.HQChangeTold{State: hq.ChangeOpen, Ready: &yes}}); err != nil {
 		t.Fatal(err)
 	}
 	views := []ops.LeaseView{{Alias: "hqpool-4", Branch: "mate-test-badge"}, {Alias: "boxpool-6", Branch: "mate-test-badge"}, {Alias: "hqpool-3", Branch: "pool-previews"}}

@@ -494,8 +494,7 @@ func (f *fakeHQ) self(ctx context.Context) map[string]any {
 			change.Revision = &hq.ChangeRevision{Head: *head, State: revision}
 			change.Standing.Draft = &hq.StandingSide{Kind: kind}
 		}
-		behind := c.Behind
-		change.Mergeability, change.Behind, change.UpdatedAt = c.Mergeability, &behind, c.UpdatedAt
+		change.Mergeability, change.UpdatedAt = c.Mergeability, c.UpdatedAt
 		mine = append(mine, change)
 	}
 	slices.SortFunc(mine, func(a, b hq.MateChange) int {
