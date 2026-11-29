@@ -147,34 +147,59 @@ func LaunchVersionRun(ctx context.Context, d VersionRunDeps, in VersionRunStart,
 	d.reserveBy = reserveBy
 	startCtx, cancel := d.reservationStartContext(ctx)
 	defer cancel()
-	req := VersionRunRequest{Person: in.Person, Request: in.Request, Replace: in.Replace}
-	records, err := readVersionRuns(d.StateDir)
+	// An archive's stop by origin waits until this launch has recorded its
+	// run or ended, so it stops a run its chat started during preflight.
+	unlockOrigin, err := lockVersionRunOrigin(startCtx, d.StateDir, in.Origin)
 	if err != nil {
-		return nil, fmt.Errorf("read version runs: %w", err)
+		return nil, versionRunAdmissionError(startCtx, err)
 	}
-	if answer, done, err := versionRunEarly(req, records); done {
-		return answer, err
-	}
-	src, sourceErr := d.OpenTree(startCtx, in.Target)
-	defer src.close()
-	placement, answer, err := admitVersionRun(startCtx, d, in, req, src, sourceErr)
+	placement, answer, err := preflightVersionRun(startCtx, d, in)
+	unlockOrigin()
 	if err != nil || placement.id == "" {
 		return answer, err
 	}
+	defer placement.src.close()
+	defer placement.launch()
 	rec, err := placeVersionRun(ctx, startCtx, d, placement)
 	if err != nil {
 		return nil, err
 	}
-	rec, err = startVersionRun(ctx, d, rec, src)
+	rec, err = startVersionRun(ctx, d, rec, placement.src)
 	if err != nil {
 		return nil, err
 	}
 	return &rec.Run, nil
 }
 
+func preflightVersionRun(startCtx context.Context, d VersionRunDeps, in VersionRunStart) (versionRunPlacement, *topology.VersionRun, error) {
+	req := VersionRunRequest{Person: in.Person, Request: in.Request, Replace: in.Replace}
+	records, err := readVersionRuns(d.StateDir)
+	if err != nil {
+		return versionRunPlacement{}, nil, fmt.Errorf("read version runs: %w", err)
+	}
+	if answer, done, err := versionRunEarly(req, records); done {
+		return versionRunPlacement{}, answer, err
+	}
+	src, sourceErr := d.OpenTree(startCtx, in.Target)
+	placement, answer, err := admitVersionRun(startCtx, d, in, req, src, sourceErr)
+	if err != nil || placement.id == "" {
+		src.close()
+		return versionRunPlacement{}, answer, err
+	}
+	placement.src = src
+	return placement, nil, nil
+}
+
 // StopVersionRun pins the decision to one ID before locking it. In particular,
 // a stop on a stale ID can never act on a replacement.
 func StopVersionRun(ctx context.Context, d VersionRunDeps, req VersionRunRequest) (*topology.VersionRun, error) {
+	if req.StopOrigin != "" {
+		unlock, err := lockVersionRunOrigin(ctx, d.StateDir, req.StopOrigin)
+		if err != nil {
+			return nil, err
+		}
+		defer unlock()
+	}
 	records, err := readVersionRuns(d.StateDir)
 	if err != nil {
 		return nil, fmt.Errorf("read version runs: %w", err)
@@ -192,6 +217,8 @@ func StopVersionRun(ctx context.Context, d VersionRunDeps, req VersionRunRequest
 type versionRunPlacement struct {
 	id      string
 	members []*groupMember
+	src     VersionRunSource
+	launch  func()
 }
 
 func admitVersionRun(startCtx context.Context, d VersionRunDeps, in VersionRunStart, req VersionRunRequest, src VersionRunSource, sourceErr error) (versionRunPlacement, *topology.VersionRun, error) {
@@ -219,16 +246,14 @@ func admitVersionRun(startCtx context.Context, d VersionRunDeps, in VersionRunSt
 		if errors.As(sourceErr, &refusal) {
 			return versionRunPlacement{}, nil, refusal
 		}
-		run, err := failVersionRunPreflight(d, in, "Could not read the accepted tree from Git. Check the repository connection.")
-		return versionRunPlacement{}, run, err
+		return versionRunPlacement{}, failedVersionRunPreflight(in, "Could not read the accepted tree from Git. Check the repository connection."), nil
 	}
 	members, err := resolveVersionRunPools(startCtx, d.LeaseDeps, src.Pools)
 	if err != nil {
 		if platform.ClassOf(err) == platform.ClassRefused {
 			return versionRunPlacement{}, nil, err
 		}
-		run, err := failVersionRunPreflight(d, in, "Could not read the version's dev pools. Check the project connection.")
-		return versionRunPlacement{}, run, err
+		return versionRunPlacement{}, failedVersionRunPreflight(in, "Could not read the version's dev pools. Check the project connection."), nil
 	}
 	// Only version admissions share these keys. Swarm arbitrates the
 	// reservation itself, including competition from working copies.
@@ -239,8 +264,7 @@ func admitVersionRun(startCtx context.Context, d VersionRunDeps, in VersionRunSt
 	pools, err := versionRunPools(startCtx, d.LeaseDeps, members)
 	if err != nil {
 		unlockPools()
-		run, err := failVersionRunPreflight(d, in, "Could not read the dev pool's places. Check that the pool is running.")
-		return versionRunPlacement{}, run, err
+		return versionRunPlacement{}, failedVersionRunPreflight(in, "Could not read the dev pool's places. Check that the pool is running."), nil
 	}
 	decision := DecideVersionRun(req, records, pools)
 	unlockPools()
@@ -256,10 +280,15 @@ func admitVersionRun(startCtx context.Context, d VersionRunDeps, in VersionRunSt
 		}
 	}
 	rec := newVersionRun(in)
+	launch, err := lockVersionRunLaunch(startCtx, d.StateDir, rec.Run.ID)
+	if err != nil {
+		return versionRunPlacement{}, nil, versionRunAdmissionError(startCtx, err)
+	}
 	if err := createVersionRun(d, rec); err != nil {
+		launch()
 		return versionRunPlacement{}, nil, fmt.Errorf("record the run before reserving: %w", err)
 	}
-	return versionRunPlacement{id: rec.Run.ID, members: members}, nil, nil
+	return versionRunPlacement{id: rec.Run.ID, members: members, launch: launch}, nil, nil
 }
 
 func placeVersionRun(ctx, startCtx context.Context, d VersionRunDeps, placement versionRunPlacement) (*VersionRunRecord, error) {
@@ -268,6 +297,11 @@ func placeVersionRun(ctx, startCtx context.Context, d VersionRunDeps, placement 
 		rec, failure := finishVersionRunFailure(ctx, d, id, err)
 		if failure == nil && rec.Run.State == topology.VersionRunFailed && len(full) > 0 && len(rec.Places) == 0 {
 			if occupied, readErr := versionRunPools(ctx, d.LeaseDeps, full); readErr == nil {
+				// A refusal leaves no run, as one before admission does: the
+				// same request may try again.
+				if err := dropVersionRun(d, id); err != nil {
+					return nil, err
+				}
 				return nil, versionRunDenial(VersionRunDecision{Code: PoolFullCode, Full: occupied})
 			}
 		}
@@ -330,13 +364,13 @@ func newVersionRun(in VersionRunStart) VersionRunRecord {
 	return VersionRunRecord{Run: run, Request: in.Request}
 }
 
-func failVersionRunPreflight(d VersionRunDeps, in VersionRunStart, reason string) (*topology.VersionRun, error) {
+// failedVersionRunPreflight answers a launch that failed before admission.
+// It reserved nothing, so no row records it: a retry of the request tries
+// again.
+func failedVersionRunPreflight(in VersionRunStart, reason string) *topology.VersionRun {
 	rec := newVersionRun(in)
 	rec.Run, _ = AdvanceVersionRun(rec.Run, VersionRunStartFailed, reason)
-	if err := createVersionRun(d, rec); err != nil {
-		return nil, fmt.Errorf("record failed preflight: %w", err)
-	}
-	return &rec.Run, nil
+	return &rec.Run
 }
 
 func reserveVersionRunPlaces(ctx context.Context, d VersionRunDeps, placement versionRunPlacement) ([]*groupMember, error) {
@@ -702,6 +736,18 @@ func readVersionRun(stateDir, id string) (*VersionRunRecord, error) {
 	return nil, fmt.Errorf("unknown run %s", id)
 }
 
+func lockVersionRunOrigin(ctx context.Context, stateDir, origin string) (func(), error) {
+	return lockVersionRun(ctx, stateDir, fmt.Sprintf("origin-%x", sha256.Sum256([]byte(origin))))
+}
+
+// lockVersionRunLaunch is held by the process launching run id from before it
+// records the run until its launch returns. The kernel drops it when that
+// process dies, so a starting run whose lock is free lost its launcher
+// (FailOrphanedVersionRuns).
+func lockVersionRunLaunch(ctx context.Context, stateDir, id string) (func(), error) {
+	return lockVersionRun(ctx, stateDir, "launch-"+id)
+}
+
 func lockVersionRun(ctx context.Context, stateDir, key string) (func(), error) {
 	dir := filepath.Join(stateDir, leaseLocksDir)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -721,9 +767,39 @@ func createVersionRun(d VersionRunDeps, rec VersionRunRecord) error {
 				return false, versionRunDenial(VersionRunDecision{Code: platform.ErrInvalidUsage})
 			}
 		}
-		*records = append([]VersionRunRecord{rec}, *records...)
+		*records = pruneVersionRuns(append([]VersionRunRecord{rec}, *records...))
 		return true, nil
 	})
+}
+
+// pruneVersionRuns bounds the ledger, newest first: it keeps each person's
+// latest ended run for replay and stop, and every run that is active or
+// still holds places.
+func pruneVersionRuns(records []VersionRunRecord) []VersionRunRecord {
+	ended := map[string]bool{}
+	return slices.DeleteFunc(records, func(rec VersionRunRecord) bool {
+		if versionRunActive(rec.Run) || len(rec.Places) > 0 {
+			return false
+		}
+		drop := ended[rec.Run.Person]
+		ended[rec.Run.Person] = true
+		return drop
+	})
+}
+
+// dropVersionRun removes a run that ended holding no place.
+func dropVersionRun(d VersionRunDeps, id string) error {
+	err := editVersionRuns(d, true, func(records *[]VersionRunRecord) (bool, error) {
+		before := len(*records)
+		*records = slices.DeleteFunc(*records, func(rec VersionRunRecord) bool {
+			return rec.Run.ID == id && !versionRunActive(rec.Run) && len(rec.Places) == 0
+		})
+		return len(*records) != before, nil
+	})
+	if err != nil {
+		return fmt.Errorf("remove the refused run: %w", err)
+	}
+	return nil
 }
 
 // updateVersionRun reads the current row under the same lock that writes it.

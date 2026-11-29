@@ -1540,8 +1540,13 @@ reservation answers after the stop. The server uses `--origin` for chat archive 
 stop on a particular row.
 
 Each Mate has at most one active run per person. A repeat of the same `--request` reads the recorded
-run without reserving again. The server uses a new request ID for a new launch. A stop of an ended
-ID returns that run without changing any successor. A stop may be retried.
+run without reserving again. The server uses a new request ID for a new launch. Recording a run
+removes the person's older ended runs and keeps their latest one: a repeat of a removed run's request
+starts a new run, and a stop of its ID answers JSON null. A launch that fails before it reserves (its
+tree or pools unreadable) and a `pool_full` refusal record no run, so their repeat tries again. A
+stop of an ended ID returns that run without changing any successor. A stop may be retried. A stop
+by `--origin` waits for a launch of that origin that zcp is still admitting and stops the run it
+records.
 
 Refusal codes are `run_exists`, naming the person's active run (`--replace` must name that ID),
 `pool_full`, naming the holders of the full pools, and `tree_missing`, for a kept ref that is

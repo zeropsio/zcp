@@ -409,6 +409,10 @@ func TestVersionRun_LPRunLastPlace_RefusesWithTheWinnerAndReturnsOtherPlaces(t *
 		if gf.web.leaseOf("c-webpool-7") != "" || gf.hq.leaseOf("c-hqpool-3") == "" {
 			t.Fatal("the refusal kept the run's other place or reset the crewmate's place")
 		}
+		again, err := LaunchVersionRun(ctx, d, newRunInput(), time.Now().Add(time.Minute))
+		if again != nil || !errors.As(err, &refusal) || refusal.Code != PoolFullCode {
+			t.Fatalf("the same request replayed the refused run: %+v, %v", again, err)
+		}
 	})
 }
 
@@ -835,4 +839,109 @@ func TestVersionRun_LPRunPhase_OnlyACompletedStartRuns(t *testing.T) {
 			}
 		})
 	}
+}
+
+// witness: internal/ops/lease_run.go | return versionRunPlacement{}, failedVersionRunPreflight(in, "Could not read the accepted tree from Git. Check the repository connection."), nil → return versionRunPlacement{}, failedVersionRunPreflight(in, "Could not read the accepted tree from Git. Check the repository connection."), createVersionRun(d, newVersionRun(in))
+func TestVersionRun_LPRunPreflight_RetryReadsAgainAfterAFailedRead(t *testing.T) {
+	t.Parallel()
+	d := newTwoPartRun(t, map[string]*fakeSwarm{})
+	reads := 0
+	d.OpenTree = func(context.Context, VersionRunTarget) (VersionRunSource, error) {
+		reads++
+		if reads == 1 {
+			return VersionRunSource{}, errors.New("git unreachable")
+		}
+		return VersionRunSource{}, verifyVersionRunTree("", acceptedRunTree)
+	}
+	ctx := context.Background()
+	run, err := LaunchVersionRun(ctx, d, newRunInput(), time.Time{})
+	if err != nil || run == nil || run.State != failedRunState {
+		t.Fatalf("the unreadable tree answered %+v, %v, want a failed run", run, err)
+	}
+	retry, err := LaunchVersionRun(ctx, d, newRunInput(), time.Time{})
+	var refusal *VersionRunRefusalError
+	if retry != nil || !errors.As(err, &refusal) || refusal.Code != "tree_missing" {
+		t.Fatalf("the retry replayed the failed read instead of reading again: %+v, %v", retry, err)
+	}
+}
+
+// witness: internal/ops/lease_run.go | if versionRunActive(rec.Run) || len(rec.Places) > 0 { → if versionRunActive(rec.Run) {
+func TestVersionRun_LPRunBound_KeepsTheLatestEndedRunPerPerson(t *testing.T) {
+	t.Parallel()
+	row := func(id, person string, state topology.VersionRunState, places int) VersionRunRecord {
+		return VersionRunRecord{Request: "req-" + id, Run: topology.VersionRun{ID: id, Person: person, State: state},
+			Places: make([]leaseRecord, places)}
+	}
+	records := []VersionRunRecord{
+		row("run-6", "person-1", topology.VersionRunStarting, 0),
+		row("run-5", "person-2", topology.VersionRunFailed, 0),
+		row("run-4", "person-1", topology.VersionRunStopped, 0),
+		row("run-3", "person-1", topology.VersionRunFailed, 0),
+		row("run-2", "person-1", topology.VersionRunStopped, 1),
+		row("run-1", "person-2", topology.VersionRunStopped, 0),
+	}
+	kept := make([]string, 0, len(records))
+	for _, rec := range pruneVersionRuns(records) {
+		kept = append(kept, rec.Run.ID)
+	}
+	if want := []string{"run-6", "run-5", "run-4", "run-2"}; !slices.Equal(kept, want) {
+		t.Fatalf("kept %v, want %v", kept, want)
+	}
+}
+
+// witness: internal/ops/lease_run.go | unlockOrigin, err := lockVersionRunOrigin(startCtx, d.StateDir, in.Origin) → unlockOrigin, err := func() {}, error(nil)
+func TestVersionRun_LPRunArchive_StopWaitsForTheLaunchInPreflight(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		d := newTwoPartRun(t, map[string]*fakeSwarm{})
+		api, web := newPoolOrch("apipool", "id-apipool", 1), newPoolOrch(groupWebPool, "id-webpool", 2)
+		orchestrators := map[string]SwarmAPI{orchestratorURL(api.pool): api, orchestratorURL(web.pool): web}
+		d.Swarm = func(url, _ string) SwarmAPI { return orchestrators[url] }
+		d.SSH = &leaseSSH{fn: func(host, _ string) ([]byte, error) {
+			t.Errorf("the archived chat's run reached %s", host)
+			return nil, errors.New("unexpected checkout")
+		}}
+		tree, treeEntered := make(chan struct{}), make(chan struct{}, 1)
+		place := make(chan struct{})
+		web.gate, web.entered = place, make(chan struct{}, 1)
+		resumeTree, resumePlace := sync.OnceFunc(func() { close(tree) }), sync.OnceFunc(func() { close(place) })
+		var workers sync.WaitGroup
+		defer func() { resumeTree(); resumePlace(); workers.Wait() }()
+		open := d.OpenTree
+		d.OpenTree = func(ctx context.Context, target VersionRunTarget) (VersionRunSource, error) {
+			treeEntered <- struct{}{}
+			<-tree
+			return open(ctx, target)
+		}
+		ctx := context.Background()
+		in := newRunInput()
+		launched := make(chan versionRunAnswer, 1)
+		workers.Go(func() {
+			run, err := LaunchVersionRun(ctx, d, in, time.Now().Add(time.Minute))
+			launched <- versionRunAnswer{run, err}
+		})
+		<-treeEntered
+		stopped := make(chan versionRunAnswer, 1)
+		workers.Go(func() {
+			stopCtx, cancel := context.WithTimeout(ctx, versionRunReleaseBudget)
+			defer cancel()
+			run, err := StopVersionRun(stopCtx, d, VersionRunRequest{StopOrigin: in.Origin})
+			stopped <- versionRunAnswer{run, err}
+		})
+		synctest.Wait()
+		select {
+		case out := <-stopped:
+			t.Fatalf("the archive answered before the launch recorded its run: %+v, %v", out.run, out.err)
+		default:
+		}
+		resumeTree()
+		out := <-stopped
+		if out.err != nil || out.run == nil || out.run.State != topology.VersionRunStopped {
+			t.Fatalf("the archive did not stop its chat's run: %+v, %v", out.run, out.err)
+		}
+		resumePlace()
+		if out := <-launched; out.run == nil || out.run.State != topology.VersionRunStopped {
+			t.Fatalf("the archived chat's launch answered %+v, %v, want its stopped run", out.run, out.err)
+		}
+	})
 }

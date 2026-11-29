@@ -283,6 +283,11 @@ func KeepMateCopies(ctx context.Context, env func() func(string) string, statusP
 	if d, ok := o.deps(ctx); ok {
 		leaseDeps := LeaseDepsFor(d.client, d.rt.ProjectID, stateDir, ops.NewSwarmFactory(&http.Client{Timeout: ops.LeaseCallTimeout}), nil, d.ssh, d.rt)
 		o.bootLeases(ctx, leaseDeps)
+		go func() {
+			if err := ops.FailOrphanedVersionRuns(ctx, ops.VersionRunDeps{LeaseDeps: leaseDeps, StatusPath: statusPath}); err != nil {
+				log(fmt.Sprintf("copy observer cannot end orphaned version runs: %v", err))
+			}
+		}()
 	}
 	o.scan(ctx)
 	o.observe(ctx)
