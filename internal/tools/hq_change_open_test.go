@@ -6,13 +6,217 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
+	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/workflow"
 )
+
+const (
+	openTaskOrigin   = "https://hq.example.test"
+	openTaskBranch   = "feature"
+	openTaskRepo     = "web"
+	openTaskLeaseID  = "devpool-3/2026-10-23T18:00:00Z"
+	openTaskID       = "task-1"
+	openTaskEndpoint = "/api/mate/changes"
+)
+
+// witness: internal/hq/changes.go | body["task"] = task → body["taskId"] = task
+func TestOpenChange_HCOpenTask_CarriesOnlyTheBranchLeaseTask(t *testing.T) {
+	// non-parallel: openHQ reads the live identity before the supplied link.
+	for _, tc := range []struct {
+		name, service, repo, recorded, wantTask string
+		tellFirst, classic, handed              bool
+	}{
+		{name: "tell before open", service: "devpool-3", repo: openTaskRepo, tellFirst: true, wantTask: openTaskID},
+		{name: "branch", repo: openTaskRepo, recorded: openTaskID, wantTask: openTaskID},
+		{name: "handed change", service: "devpool-3", repo: openTaskRepo, recorded: openTaskID, wantTask: openTaskID, handed: true},
+		{name: "untold lease", service: "devpool-3", repo: openTaskRepo},
+		{name: "classic pair", service: "webdev", repo: openTaskRepo, recorded: openTaskID, classic: true},
+		{name: "recipe", service: "devpool-3", repo: hq.RecipeRepo, recorded: openTaskID},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stateDir, rt := openTaskState(t, tc.repo, tc.recorded)
+			if tc.tellFirst {
+				noOpen := checkLogDoer(func(*http.Request) (*http.Response, error) {
+					return nil, errors.New("no change was open on the lease branch")
+				})
+				answer, err := BindLeaseTask(t.Context(), stateDir, rt, noOpen, openTaskLeaseID, openTaskID)
+				if err != nil || answer.Task != openTaskID || answer.Opened != nil || answer.Error != "" {
+					t.Fatalf("tell before open = %+v, %v", answer, err)
+				}
+			}
+			if tc.classic {
+				if err := workflow.WriteServiceMeta(stateDir, &workflow.ServiceMeta{Hostname: "webdev", HQ: &workflow.HQRepoRef{AppID: "app", Repo: tc.repo}}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.handed {
+				writeOpenTaskState(t, rt, `[{"repo":"web","number":7,"branch":"feature","state":"open","handed":true}]`)
+			}
+			doer := checkLogDoer(func(r *http.Request) (*http.Response, error) {
+				assertTaskOpenRequest(t, r, tc.repo, tc.wantTask)
+				return taskOpenAnswer(http.StatusOK, fmt.Sprintf(`{"change":{"repo":%q,"number":7,"branch":"feature","state":"open"},"created":%t}`, tc.repo, !tc.handed), "2"), nil
+			})
+			res, _, err := handleOpenChange(t.Context(), doer, ops.LeaseDeps{StateDir: stateDir}, rt,
+				WorkflowInput{Service: tc.service, Branch: openTaskBranch, Title: "The work"})
+			if err != nil || res.IsError {
+				t.Fatalf("open = %v, %v", res, err)
+			}
+			var answer changeOpenResult
+			if err := json.Unmarshal([]byte(resultText(t, res)), &answer); err != nil || answer.PullRequest != 7 || answer.Branch != openTaskBranch || answer.Created == tc.handed {
+				t.Fatalf("open = %+v, %v; want change #7 on %s, created %t", answer, err, openTaskBranch, !tc.handed)
+			}
+			if tc.handed {
+				kept := changesIn(hqChanges(stateDir), "app", tc.repo)
+				if len(kept) != 1 || kept[0].StateRev != 2 || kept[0].Source != workflow.HQChangeFromHanded {
+					t.Fatalf("handed change ledger = %+v, want a handed change at revision 2", kept)
+				}
+			}
+		})
+	}
+}
+
+// witness: internal/tools/hq_change_task.go | pe.APICode = reason → pe.APICode = ""
+func TestOpenChange_HCTaskRefusal_PreservesHQReason(t *testing.T) {
+	// non-parallel: openHQ reads the live identity before the supplied link.
+	for _, tc := range []struct{ reason, code string }{
+		{"not_taken_here", platform.ErrPrerequisiteMissing},
+		{"task_differs", platform.ErrInvalidParameter},
+	} {
+		t.Run(tc.reason, func(t *testing.T) {
+			stateDir, rt := openTaskState(t, openTaskRepo, openTaskID)
+			doer := checkLogDoer(func(r *http.Request) (*http.Response, error) {
+				assertTaskOpenRequest(t, r, openTaskRepo, openTaskID)
+				return taskOpenAnswer(http.StatusConflict, fmt.Sprintf(`{"code":"conflict","reason":%q}`, tc.reason), ""), nil
+			})
+			res, _, err := handleOpenChange(t.Context(), doer, ops.LeaseDeps{StateDir: stateDir}, rt,
+				WorkflowInput{Service: "devpool-3", Title: "The work"})
+			if err != nil || !res.IsError {
+				t.Fatalf("open = %v, %v; want a refusal", res, err)
+			}
+			var answer ErrorWire
+			if err := json.Unmarshal([]byte(resultText(t, res)), &answer); err != nil || answer.APICode != tc.reason || answer.Code != tc.code || answer.Class != platform.ClassRefused {
+				t.Fatalf("open = %+v, %v; want refusal %s (%s)", answer, err, tc.reason, tc.code)
+			}
+			if kept := hqChanges(stateDir); len(kept) != 0 {
+				t.Fatalf("refused opening left changes in the ledger: %+v", kept)
+			}
+		})
+	}
+}
+
+// witness: internal/tools/hq_change_task.go | return c.Branch == lease.Branch → return c.Branch != lease.Branch
+func TestLeaseTask_HCLateTask_ReusesTheKnownOpenChange(t *testing.T) {
+	// non-parallel: openHQ reads the live identity before the supplied link.
+	const openOnBranch = `[{"repo":"web","number":7,"branch":"feature","state":"open"}]`
+	const created = `{"change":{"repo":"web","number":7,"branch":"feature","state":"open"},"created":true}`
+	const reused = `{"change":{"repo":"web","number":7,"branch":"feature","state":"open"},"created":false}`
+	for _, tc := range []struct {
+		name, state string
+		initialOpen bool
+		status      int
+	}{
+		{name: "open in the Mate state", state: openOnBranch, status: http.StatusOK},
+		{name: "open newer than the Mate state", state: `[]`, initialOpen: true, status: http.StatusOK},
+		{name: "no open change on the branch", state: `[{"repo":"web","number":7,"branch":"other","state":"open"},{"repo":"web","number":8,"branch":"feature","state":"closed"}]`},
+		{name: "HQ unavailable", state: openOnBranch, status: http.StatusServiceUnavailable},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stateDir, rt := openTaskState(t, openTaskRepo, "")
+			writeOpenTaskState(t, rt, tc.state)
+			deps := ops.LeaseDeps{StateDir: stateDir}
+			input := WorkflowInput{Service: "devpool-3", Title: "The work"}
+			if tc.initialOpen {
+				doer := checkLogDoer(func(r *http.Request) (*http.Response, error) {
+					assertTaskOpenRequest(t, r, openTaskRepo, "")
+					return taskOpenAnswer(http.StatusOK, created, "2"), nil
+				})
+				res, _, err := handleOpenChange(t.Context(), doer, deps, rt, input)
+				if err != nil || res.IsError {
+					t.Fatalf("first open = %v, %v", res, err)
+				}
+			}
+			doer := checkLogDoer(func(r *http.Request) (*http.Response, error) {
+				if tc.status == 0 {
+					return nil, errors.New("no change was open on the lease branch")
+				}
+				assertTaskOpenRequest(t, r, openTaskRepo, openTaskID)
+				if tc.status == http.StatusServiceUnavailable {
+					return taskOpenAnswer(tc.status, `{"code":"unavailable"}`, ""), nil
+				}
+				return taskOpenAnswer(tc.status, reused, "3"), nil
+			})
+			answer, err := BindLeaseTask(t.Context(), stateDir, rt, doer, openTaskLeaseID, openTaskID)
+			if err != nil || answer.Task != openTaskID || answer.LeaseID != openTaskLeaseID {
+				t.Fatalf("tell = %+v, %v; want the persisted task", answer, err)
+			}
+			if tc.status == http.StatusOK {
+				if answer.Opened == nil || *answer.Opened != (ops.LeaseTaskChange{Repo: openTaskRepo, Number: 7}) || answer.Error != "" {
+					t.Fatalf("tell = %+v; want change #7 in web", answer)
+				}
+			} else if answer.Opened != nil || (answer.Error != "") != (tc.status == http.StatusServiceUnavailable) {
+				t.Fatalf("tell = %+v; want only the task and any HQ error", answer)
+			}
+			if tc.status == http.StatusServiceUnavailable {
+				recovered := checkLogDoer(func(r *http.Request) (*http.Response, error) {
+					assertTaskOpenRequest(t, r, openTaskRepo, openTaskID)
+					return taskOpenAnswer(http.StatusOK, reused, "3"), nil
+				})
+				res, _, err := handleOpenChange(t.Context(), recovered, deps, rt, input)
+				if err != nil || res.IsError {
+					t.Fatalf("open after HQ recovered = %v, %v", res, err)
+				}
+			}
+		})
+	}
+}
+
+func openTaskState(t *testing.T, repo, task string) (string, runtime.Info) {
+	t.Helper()
+	dir := t.TempDir()
+	writeContractLeaseRecord(t, dir, "devpool", "svc-pool", "c-abc", 3, openTaskBranch, openTaskOrigin+"/git/org/app/"+repo, task)
+	rt := runtime.Info{InContainer: true, MateEnabled: true, HQ: &runtime.HQLink{
+		Origin: openTaskOrigin, ProjectID: "project", Key: "unit-key", StatePath: filepath.Join(dir, "mate-state.json"),
+	}}
+	return dir, rt
+}
+
+func writeOpenTaskState(t *testing.T, rt runtime.Info, changes string) {
+	t.Helper()
+	state := `{"link":"linked","mate":{"rev":1,"projectId":"project","appId":"app","repos":[],"changes":` + changes + `,"chief":null,"openPerBranch":true}}`
+	if err := os.WriteFile(rt.HQ.StatePath, []byte(state), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func assertTaskOpenRequest(t *testing.T, r *http.Request, repo, task string) {
+	t.Helper()
+	var body map[string]string
+	err := json.NewDecoder(r.Body).Decode(&body)
+	got, has := body["task"]
+	if err != nil || r.Method != http.MethodPost || r.URL.Path != openTaskEndpoint || body["repo"] != repo || body["branch"] != openTaskBranch || got != task || has != (task != "") {
+		t.Fatalf("%s %s %+v (%v); want open of %s on %s with task %q", r.Method, r.URL.Path, body, err, repo, openTaskBranch, task)
+	}
+}
+
+func taskOpenAnswer(status int, body, rev string) *http.Response {
+	header := make(http.Header)
+	if rev != "" {
+		header.Set("Mate-State-Rev", rev)
+	}
+	return &http.Response{StatusCode: status, Header: header, Body: io.NopCloser(strings.NewReader(body))}
+}
 
 // openChangeFrom is zerops_workflow action="open-change" in the lab.
 func (l *hqLab) openChangeFrom(branch, title string) (changeOpenResult, string, bool) {

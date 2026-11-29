@@ -1,0 +1,81 @@
+package tools
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+
+	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/ops"
+	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/workflow"
+)
+
+// BindLeaseTask handles the Mate server's tell. After persisting a new task,
+// it asks HQ to link any change already known open on the lease's branch.
+func BindLeaseTask(ctx context.Context, stateDir string, rt runtime.Info, httpClient ops.HTTPDoer, id, task string) (ops.LeaseTaskResult, error) {
+	hqc, linked := openHQ(httpClient, rt)
+	return ops.BindLeaseTask(ctx, stateDir, hqc.Address(), id, task, func(ctx context.Context, lease ops.LeaseTargetInfo) (ops.LeaseTaskChange, error) {
+		if !linked {
+			return ops.LeaseTaskChange{}, nil
+		}
+		return openBoundTask(ctx, hqc, stateDir, lease)
+	})
+}
+
+func openBoundTask(ctx context.Context, hqc hq.Client, stateDir string, lease ops.LeaseTargetInfo) (ops.LeaseTaskChange, error) {
+	appID, repo, ok := hq.RepoOfURL(hqc.Address(), lease.Repo)
+	if !ok || repo == hq.RecipeRepo {
+		return ops.LeaseTaskChange{}, nil
+	}
+	kept := changesIn(hqChanges(stateDir), appID, repo)
+	state, _ := hqc.ReadMateState()
+	if state.AppID == nil || *state.AppID != appID {
+		state.Changes = nil
+	}
+	open := openChangesOf(state, appID, repo, kept)
+	i := slices.IndexFunc(open, func(c workflow.HQChange) bool { return c.Branch == lease.Branch })
+	if i < 0 {
+		return ops.LeaseTaskChange{}, nil
+	}
+	change := open[i]
+	title := cmp.Or(change.Title, fmt.Sprintf("Change #%d", change.Number))
+	ctx, cancel := context.WithTimeout(ctx, hqCallTimeout)
+	defer cancel()
+	opened, err := hqc.Once().OpenChangeWithTask(ctx, repo, title, lease.Branch, lease.Task)
+	if err != nil {
+		var refused *hq.RefusedError
+		if errors.As(err, &refused) {
+			if taskRefusal := openTaskRefusal(refused.Reason); taskRefusal != nil {
+				err = taskRefusal
+			}
+		}
+		return ops.LeaseTaskChange{}, fmt.Errorf("link the task to change #%d: %w", change.Number, err)
+	}
+	if opened.Created || opened.Change.Number != change.Number || opened.Change.Branch != lease.Branch {
+		return ops.LeaseTaskChange{}, fmt.Errorf("HQ returned change #%d on %q instead of reusing change #%d on %q", opened.Change.Number, opened.Change.Branch, change.Number, lease.Branch)
+	}
+	if err := recordHQChange(stateDir, appID, repo, change.Number, lease.Branch, "", change.Source, opened.StateRev); err != nil {
+		return ops.LeaseTaskChange{}, fmt.Errorf("keep the reopened change: %w", err)
+	}
+	return ops.LeaseTaskChange{Repo: repo, Number: change.Number}, nil
+}
+
+func openTaskRefusal(reason string) *platform.PlatformError {
+	var pe *platform.PlatformError
+	switch reason {
+	case "not_taken_here":
+		pe = platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+			"Nothing was opened: the task is no longer this Mate's.", "Continue the task from the Mate that holds it.")
+	case "task_differs":
+		pe = platform.NewPlatformError(platform.ErrInvalidParameter,
+			"Nothing was opened: the branch already carries another task's change.", "Use a branch for this task's work.")
+	default:
+		return nil
+	}
+	pe.APICode = reason
+	return pe
+}

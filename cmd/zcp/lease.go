@@ -204,7 +204,7 @@ func bindLiveLeaseTask(ctx context.Context, id, task string) (ops.LeaseTaskResul
 		return ops.LeaseTaskResult{}, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 			"zcp lease task runs inside the Mate's zcp container.", "")
 	}
-	return ops.BindLeaseTask(ctx, runtime.ContainerStateDir, id, task, nil)
+	return tools.BindLeaseTask(ctx, runtime.ContainerStateDir, rt, &http.Client{}, id, task)
 }
 
 // runLeaseWarmClone is `zcp lease warm-clone`: the process that holds the

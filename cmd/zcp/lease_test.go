@@ -147,7 +147,7 @@ func TestRunLeaseTask_GLTellTask_AnswersBindingOrRefusal(t *testing.T) {
 		t.Fatal(err)
 	}
 	bind := func(ctx context.Context, id, task string) (ops.LeaseTaskResult, error) {
-		return ops.BindLeaseTask(ctx, stateDir, id, task, nil)
+		return ops.BindLeaseTask(ctx, stateDir, "", id, task, nil)
 	}
 	for _, tt := range []struct {
 		id, task, refused string

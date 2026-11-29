@@ -1,6 +1,9 @@
 # Develop guidance on a repository's branches (`hq_change.go`)
 
 - HC-LEASETASK — A status envelope carries the task of a told lease and omits the task of an untold lease, including when it can only read the records.
+- HC-OPENTASK — An open carries the task of its lease's branch; an untold lease, a classic pair and a recipe open without `task`.
+- HC-TASKREFUSAL — The open tool preserves HQ's `not_taken_here` and `task_differs` reasons as separate refusals.
+- HC-LATETASK — The first tell reuses this Mate's change already open on its branch; a branch with no known open sends nothing, and an unanswered replay keeps the task for the next open.
 
 - HC-DESCRIBE — A described Draft still ready on the addressed commit offers its author the running Draft's address and Accept. Breaks: the author cannot look at running draft work or is sent to a retired control or to Merge.
 - HC-WORKTRIGGER — A draft requires a Preview build for its first version, setup files, changed parts or a missing stage half, in that order. A stage with an unrecorded setup could cover one unmatched part. The setup repository and ordinary work require none. Breaks: a setup change is offered for Accept without a Preview build, or ordinary work builds before Accept.

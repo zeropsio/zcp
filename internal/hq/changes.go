@@ -253,10 +253,19 @@ type OpenedChange struct {
 // (400, reason "invalid_ref"), and a change past as many as it keeps a Mate
 // open in the repository (409, reason "too_many_open").
 func (c Client) OpenChange(ctx context.Context, repo, title, branch string) (OpenedChange, error) {
+	return c.OpenChangeWithTask(ctx, repo, title, branch, "")
+}
+
+// OpenChangeWithTask names the lease's task on the opening write. HQ validates
+// the task and owns the link, including when the write reuses an open change.
+func (c Client) OpenChangeWithTask(ctx context.Context, repo, title, branch, task string) (OpenedChange, error) {
 	var opened OpenedChange
 	body := map[string]string{"repo": repo, "title": title}
 	if branch != "" {
 		body["branch"] = branch
+	}
+	if task != "" {
+		body["task"] = task
 	}
 	err := c.call.jsonWithRevision(ctx, http.MethodPost, "/api/mate/changes", c.authorization(),
 		body, &opened, &opened.StateRev)
