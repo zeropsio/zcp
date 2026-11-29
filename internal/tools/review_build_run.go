@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"slices"
 	"strings"
@@ -21,6 +22,7 @@ type previewReport struct {
 	hq      hq.Client
 	buildID string
 	retries *previewRetries
+	log     func(string)
 	last    hq.PreviewBuildProgress
 	resumed bool
 }
@@ -133,7 +135,7 @@ func runPreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *pre
 	}
 	result.TakeID = take.TakeID
 
-	report := previewReport{hq: hqc, buildID: work.build.ID, retries: retries, resumed: build.State == hq.PreviewBuildBuilding,
+	report := previewReport{hq: hqc, buildID: work.build.ID, retries: retries, log: work.log, resumed: build.State == hq.PreviewBuildBuilding,
 		last: hq.PreviewBuildProgress{TakeID: result.TakeID, Steps: []hq.PreviewBuildStep{}}}
 	if report.resumed {
 		// Progress replaces the whole step list, including the steps already on the card.
@@ -256,23 +258,60 @@ func (r *previewStageRun) run(ctx context.Context, bindings []previewBinding, re
 
 func (p *previewReport) complete(ctx context.Context, result hq.PreviewBuildFinish, runErr error) (hq.PreviewBuildFinish, error) {
 	if runErr != nil {
-		if !errors.Is(runErr, errPreviewRetriesSpent) {
-			return hq.PreviewBuildFinish{}, fmt.Errorf("execute Preview build: %w", runErr)
-		}
-		result.Outcome, result.Reason = hq.PreviewBuildUnavailable, "could not report Preview progress to HQ"
+		return p.finishReportingFailure(ctx, result, "could not report Preview progress to HQ", runErr)
 	}
-	err := p.finish(ctx, result)
-	if errors.Is(err, errPreviewRetriesSpent) && result.Outcome != hq.PreviewBuildUnavailable {
-		// A take that is still active can settle unavailable. If HQ already
-		// recorded the result, its finish guard protects that settlement.
-		result.Outcome, result.Reason = hq.PreviewBuildUnavailable, "could not finish the Preview build at HQ"
-		result.BuiltTree = ""
-		err = p.finish(ctx, result)
-	}
-	if err != nil {
-		return hq.PreviewBuildFinish{}, fmt.Errorf("settle Preview build: %w", err)
+	if err := p.finish(ctx, result); err != nil {
+		return p.finishReportingFailure(ctx, result, "could not finish the Preview build at HQ", err)
 	}
 	return result, nil
+}
+
+func (p *previewReport) finishReportingFailure(ctx context.Context, result hq.PreviewBuildFinish, reason string, cause error) (hq.PreviewBuildFinish, error) {
+	reportErr := fmt.Errorf("%s: %w", reason, cause)
+	if ctx.Err() != nil || previewFinishBlocked(cause) {
+		return hq.PreviewBuildFinish{}, reportErr
+	}
+	if errors.Is(cause, errPreviewRetriesSpent) {
+		if result.Outcome == hq.PreviewBuildUnavailable {
+			return hq.PreviewBuildFinish{}, reportErr
+		}
+		result.Outcome = hq.PreviewBuildUnavailable
+	} else {
+		// The report may have been rejected for its evidence. Settle with
+		// the taken stage identities and the outcomes already observed.
+		result.Outcome = hq.PreviewBuildFailed
+		result.Snapshot = nil
+		result.Parts = slices.Clone(result.Parts)
+		for i := range result.Parts {
+			part := &result.Parts[i]
+			if part.Outcome == previewNotRun && part.AppVersionID != "" {
+				part.Outcome = reviewUnavailable
+			}
+			part.Reason, part.Probe = "", nil
+		}
+	}
+	if p.log != nil {
+		p.log(fmt.Sprintf("Preview build %s: %v", p.buildID, reportErr))
+	}
+	result.Reason, result.BuiltTree = reason, ""
+	if err := p.finish(ctx, result); err != nil {
+		return hq.PreviewBuildFinish{}, fmt.Errorf("report the Preview failure: %w (earlier reporting error: %w)", err, reportErr)
+	}
+	return result, nil
+}
+
+func previewFinishBlocked(err error) bool {
+	var refused *hq.RefusedError
+	if !errors.As(err, &refused) {
+		return false
+	}
+	switch refused.Status {
+	case http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound:
+		return true
+	case http.StatusConflict:
+		return refused.Reason == previewBuildEndedReason || refused.Reason == "take_moved" || refused.Code == "revision_moved"
+	}
+	return false
 }
 
 func (p *previewReport) finish(ctx context.Context, result hq.PreviewBuildFinish) error {

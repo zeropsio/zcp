@@ -684,6 +684,8 @@ type reviewTestSource struct {
 	err  error
 }
 
+const reviewTestTree = "cccccccccccccccccccccccccccccccccccccccc"
+
 func (s reviewTestSource) Open(_ context.Context, repository, _ string) (ops.CommitSource, error) {
 	if s.err != nil {
 		return ops.CommitSource{}, s.err
@@ -691,7 +693,7 @@ func (s reviewTestSource) Open(_ context.Context, repository, _ string) (ops.Com
 	if repository != "app/code" {
 		return ops.CommitSource{}, errors.New("wrong repository")
 	}
-	return ops.CommitSource{Tree: "ab12", ZeropsYaml: s.yaml, Archive: io.NopCloser(strings.NewReader(""))}, nil
+	return ops.CommitSource{Tree: reviewTestTree, ZeropsYaml: s.yaml, Archive: io.NopCloser(strings.NewReader(""))}, nil
 }
 
 func previewAnswerProgress(t *testing.T, req *http.Request, id string) (hq.PreviewBuildProgress, *http.Response) {
@@ -1492,12 +1494,25 @@ func TestPreviewWatch_RBHQProgress_TransientProgressSettlesOnTheRetryClock(t *te
 					if result.TakeID != "take-1" || result.Outcome != tc.outcome || len(result.Parts) != 1 || result.Parts[0].Part != "apistage" || result.Parts[0].Outcome != tc.partOutcome {
 						t.Errorf("settlement = %+v, want %s with apistage %s", result, tc.outcome, tc.partOutcome)
 					}
-				case line := <-reports:
-					t.Fatalf("build ended without a settlement: %s", line)
 				case <-time.After(22 * time.Minute):
-					t.Fatal("build did not settle on its retry clock")
+					select {
+					case line := <-reports:
+						t.Fatalf("build did not settle on its retry clock: %s", line)
+					default:
+						t.Fatal("build did not settle on its retry clock")
+					}
 				}
 				synctest.Wait()
+				if tc.outcome == hq.PreviewBuildUnavailable {
+					select {
+					case line := <-reports:
+						if !strings.Contains(line, "build-1") || !strings.Contains(line, "hq unavailable") {
+							t.Errorf("missing the exhausted progress error in %q", line)
+						}
+					default:
+						t.Error("the exhausted progress error was not journaled")
+					}
+				}
 				if !slices.Equal(reportAt, tc.reportAt) {
 					t.Errorf("progress sent at %v, want %v", reportAt, tc.reportAt)
 				}
@@ -1511,7 +1526,7 @@ func TestPreviewWatch_RBHQProgress_TransientProgressSettlesOnTheRetryClock(t *te
 	}
 }
 
-// witness: internal/tools/review_build_run.go | result.Outcome != hq.PreviewBuildUnavailable → result.Outcome == hq.PreviewBuildUnavailable
+// witness: internal/tools/review_build_run.go | if errors.Is(cause, errPreviewRetriesSpent) { → if !errors.Is(cause, errPreviewRetriesSpent) {
 func TestPreviewFinish_RBFinish_ReplaysTheSameResult(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -1583,6 +1598,134 @@ func TestPreviewFinish_RBFinish_ReplaysTheSameResult(t *testing.T) {
 				if err != nil || finished.Outcome != want || settled != want || !slices.Equal(waits, delays[:min(tc.failures, len(delays))]) {
 					t.Errorf("Finish settled %q, retries %v, error %v", settled, waits, err)
 				}
+			})
+		})
+	}
+}
+
+// witness: internal/tools/review_build_run.go | if ctx.Err() != nil || previewFinishBlocked(cause) { → if ctx.Err() != nil || previewFinishBlocked(cause) || !errors.Is(cause, errPreviewRetriesSpent) {
+func TestPreviewBuild_RBSettlement_ReportsTheObservedResult(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, refusal, wantReason, partOutcome string
+		want                                   hq.PreviewBuildState
+		stopped                                bool
+	}{
+		{name: "build deploy and probe pass", want: hq.PreviewBuildPassed, partOutcome: "ok"},
+		{name: "build progress refused", refusal: "progress", want: hq.PreviewBuildFailed, wantReason: "could not report Preview progress", partOutcome: "unavailable"},
+		{name: "passing finish refused", refusal: "finish", want: hq.PreviewBuildFailed, wantReason: "could not finish the Preview build", partOutcome: "ok"},
+		{name: "take stopped", stopped: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				d := previewTestDeps(t)
+				mock := d.client.(*platform.Mock)
+				mock.WithProject(&platform.Project{ID: d.rt.ProjectID, SubdomainHost: "test.prg1.zerops.app"})
+				service, err := mock.GetService(t.Context(), "stage")
+				if err != nil {
+					t.Fatal(err)
+				}
+				service.Status = platform.ServiceStatusStopped
+				service.SubdomainAccess = true
+				mock.WithServices([]platform.ServiceStack{*service})
+				stage := &previewPublicStage{Mock: mock, service: *service, ports: service.Ports, candidate: "candidate"}
+				d.client = stage
+				const address = "https://apistage-test.prg1.zerops.app/ready"
+				d.httpClient = checkLogDoer(func(req *http.Request) (*http.Response, error) {
+					if req.Method != http.MethodGet || req.URL.String() != address {
+						return nil, fmt.Errorf("unexpected health request %s %s", req.Method, req.URL)
+					}
+					return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
+				})
+				var steps []hq.PreviewBuildStep
+				var finish hq.PreviewBuildFinish
+				hqc := previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
+					switch req.URL.Path {
+					case "/api/mate/preview-builds/build-1/progress":
+						next, reply := previewAnswerProgress(t, req, "build-1")
+						if next.Sequence == 2 {
+							if tc.stopped {
+								return previewTestRefusal(http.StatusConflict, hqtest.PreviewEnded), nil
+							}
+							if tc.refusal == "progress" {
+								return previewTestRefusal(http.StatusBadRequest, `{"code":"invalid"}`), nil
+							}
+						}
+						steps = next.Steps
+						return reply, nil
+					case "/api/mate/preview-builds/build-1/finish":
+						var next hq.PreviewBuildFinish
+						if err := json.NewDecoder(req.Body).Decode(&next); err != nil {
+							return nil, fmt.Errorf("decode Preview finish: %w", err)
+						}
+						if next.Outcome == hq.PreviewBuildPassed && tc.refusal == "finish" {
+							return previewTestRefusal(http.StatusBadRequest, `{"code":"invalid"}`), nil
+						}
+						finish = next
+						if finish.Outcome == hq.PreviewBuildFailed {
+							return previewTestAnswer(hqtest.PreviewFailed), nil
+						}
+						if finish.Outcome == hq.PreviewBuildUnavailable {
+							return previewTestAnswer(hqtest.PreviewUnavailable), nil
+						}
+						return previewTestAnswer(hqtest.PreviewFinished), nil
+					default:
+						return nil, fmt.Errorf("unexpected HQ request %s", req.URL.Path)
+					}
+				})
+				var journal []string
+				report := previewReport{hq: hqc, buildID: "build-1", retries: &previewRetries{},
+					last: hq.PreviewBuildProgress{TakeID: "take-1"}, log: func(line string) { journal = append(journal, line) }}
+				source := reviewTestSource{yaml: "zerops: [{setup: api, run: {healthCheck: {httpGet: {path: /ready}}}}]"}
+				run := previewStageRun{d: d, source: source, repository: "app/code", candidate: "candidate", report: &report}
+				binding := previewTestBinding()
+				binding.public = true
+				result := hq.PreviewBuildFinish{TakeID: "take-1", Head: hqtest.PreviewHead,
+					Parts: []hq.PreviewBuildPart{{PreviewStage: binding.stage, Outcome: previewNotRun}}}
+				runErr := run.run(t.Context(), []previewBinding{binding}, &result)
+				settled, err := report.complete(t.Context(), result, runErr)
+				if tc.stopped {
+					var refused *hq.RefusedError
+					if !errors.As(err, &refused) || refused.Reason != "build_ended" || finish.TakeID != "" {
+						t.Fatalf("stopped take received a Finish: %+v, error %v", finish, err)
+					}
+					return
+				}
+				if err != nil || settled.Outcome != tc.want || finish.Outcome != tc.want || finish.TakeID != "take-1" ||
+					finish.Head != hqtest.PreviewHead || len(finish.Parts) != 1 {
+					t.Fatalf("HQ received %+v, runner settled as %q, error %v", finish, settled.Outcome, err)
+				}
+				part := finish.Parts[0]
+				active := stage.service.ActiveAppVersion
+				if part.PreviewStage != binding.stage || part.Outcome != tc.partOutcome || active == nil || part.AppVersionID != active.ID {
+					t.Fatalf("HQ received part %+v for the deployed candidate", part)
+				}
+				if tc.refusal != "progress" {
+					want := []hq.PreviewBuildStep{
+						{Part: "apistage", Phase: "build", State: "passed"},
+						{Part: "apistage", Phase: "deploy", State: "passed"},
+						{Part: "apistage", Phase: "health", State: "passed"},
+					}
+					if !slices.Equal(steps, want) {
+						t.Errorf("HQ recorded steps %+v, want %+v", steps, want)
+					}
+				}
+				if tc.want == hq.PreviewBuildPassed {
+					if finish.BuiltTree != reviewTestTree || finish.Snapshot == nil ||
+						part.Probe == nil || part.Probe.URL != address || part.Probe.Status == nil || *part.Probe.Status != http.StatusOK {
+						t.Fatalf("HQ received a pass without the deployed tree, snapshot or HTTP 200 probe: %+v", finish)
+					}
+					t.Logf("HQ received the passed build, deploy and HTTP %d probe for %s", *part.Probe.Status, part.AppVersionID)
+					return
+				}
+				logged := slices.ContainsFunc(journal, func(line string) bool {
+					return strings.Contains(line, "build-1") && strings.Contains(line, tc.wantReason) && strings.Contains(line, "400 invalid")
+				})
+				if !logged || !strings.Contains(finish.Reason, tc.wantReason) || finish.BuiltTree != "" || finish.Snapshot != nil || part.Probe != nil {
+					t.Fatalf("HQ received failure %+v, journal %q", finish, journal)
+				}
+				t.Logf("HQ received %q for %s and the journal captured the reporting refusal", finish.Outcome, finish.Reason)
 			})
 		})
 	}
@@ -1894,6 +2037,27 @@ func TestReviewWatch_RBWatch_Ended_ContinuesReading(t *testing.T) {
 				}
 			})
 		})
+	}
+}
+
+// witness: internal/tools/review_build_watch.go | if !errors.Is(err, hq.ErrMateStateAbsent) { → if errors.Is(err, hq.ErrMateStateAbsent) {
+func TestPreviewWatch_RBStateRead_UnreadableLinkIsJournaled(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		err     error
+		journal bool
+	}{
+		{fmt.Errorf("read initial state: %w", hq.ErrMateStateAbsent), false},
+		{errors.New("decode mate: invalid state"), true},
+	} {
+		var line string
+		o := previewObserver{read: func() (hq.MateStateDocument, error) { return hq.MateStateDocument{}, tc.err },
+			log: func(message string) { line = message }}
+		o.look(t.Context(), true)
+		if tc.journal && (!strings.Contains(line, "Preview build state") || !strings.Contains(line, tc.err.Error())) ||
+			!tc.journal && line != "" {
+			t.Errorf("reading %v logged %q, want diagnostic: %t", tc.err, line, tc.journal)
+		}
 	}
 }
 

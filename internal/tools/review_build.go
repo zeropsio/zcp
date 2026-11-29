@@ -34,6 +34,7 @@ const (
 	previewStageWait        = "stage"
 	previewStageLocked      = "stage_lock"
 	previewStageUnavailable = "stage_unavailable"
+	previewBuildEndedReason = "build_ended"
 )
 
 // HQ owns the offline wait of a queued build. A take already in the link

@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -16,6 +17,7 @@ type previewWork struct {
 	read      func() (hq.MateStateDocument, error)
 	changed   <-chan struct{}
 	retryAt   func(context.Context, time.Time) error
+	log       func(string)
 	afterTake func()
 	keepTake  bool // The Take was refused or may have been recorded.
 }
@@ -165,7 +167,13 @@ func (o *previewObserver) look(ctx context.Context, woke bool) {
 		o.pass++
 	}
 	doc, err := o.read()
-	if err != nil || doc.Link != hq.MateLinkLinked || doc.Mate == nil || doc.Mate.PreviewBuilds == nil {
+	if err != nil {
+		if !errors.Is(err, hq.ErrMateStateAbsent) {
+			o.log(fmt.Sprintf("read Preview build state: %v", err))
+		}
+		return
+	}
+	if doc.Link != hq.MateLinkLinked || doc.Mate == nil || doc.Mate.PreviewBuilds == nil {
 		return
 	}
 	for id, job := range o.jobs {
@@ -214,7 +222,7 @@ func (o *previewObserver) start(ctx context.Context, d devGitDeps, mate *hq.Mate
 	run, cancel := context.WithCancel(ctx)
 	job := &previewJob{head: build.Head, changed: make(chan struct{}, 1), ready: make(chan struct{}, 1), cancel: cancel, pass: o.pass}
 	o.jobs[build.ID] = job
-	work := previewWork{app: *mate.AppID, build: build, read: o.read, changed: job.changed, retryAt: func(ctx context.Context, at time.Time) error {
+	work := previewWork{app: *mate.AppID, build: build, read: o.read, changed: job.changed, log: o.log, retryAt: func(ctx context.Context, at time.Time) error {
 		select {
 		case o.retry <- previewRetry{job: job, at: at}:
 		case <-ctx.Done():

@@ -146,7 +146,7 @@ func workBuildRefusal(err error) error {
 		suggestion = "Sync the draft's checkout to its pushed head and call build again."
 	case "build_open", "build_taken":
 		suggestion = "Let the open Preview build or Acceptance finish in Mate before asking again."
-	case "build_ended":
+	case previewBuildEndedReason:
 		suggestion = "Check the draft's Preview build in Mate before asking again."
 	case "main_moved":
 		suggestion = "Stop the queued build, fetch main and call build again."

@@ -7,7 +7,7 @@
 - RB-PROGRESS — Each part’s observed phases advance in order. An older or repeated step cannot replace a later one.
 - RB-RESUMEPROGRESS — A resumed Preview build carries the take’s recorded steps into its next report and continues above HQ’s recorded sequence.
 - RB-PROGRESSRECEIPT — Only the first progress report of a resumed take can be resent above a higher receipt sequence. Every other receipt must match the report.
-- RB-HQPROGRESS — An unavailable HQ write retries the same progress on the observer’s clock. If the retries run out, the take ends unavailable and releases its stages.
+- RB-HQPROGRESS — An unavailable HQ write retries the same progress on the observer’s clock. If the retries run out, the reporting error is journaled and the take ends unavailable and releases its stages.
 - RB-RETRY — A locked or unanswered stage reports its reason and next retry at one, five and fifteen minutes, then ends unavailable.
 - RB-OUTCOME — A single failed part fails the build even when other parts passed or were unavailable.
 - RB-SNAPSHOT — Finish carries service identities and the vault revision digest; vault keys and values are absent.
@@ -24,6 +24,7 @@
 - RB-RESUME — A named in-flight candidate is waited to its result without starting another build.
 - RB-DEVWATCH — The dev git observer reads a replacement when its state watch reopens or uses its retry wake when reopening fails.
 - RB-WATCH — The Preview observer reads a replacement when its state watch reopens or uses its stand-up wake when reopening fails.
+- RB-STATEREAD — An unreadable Mate link state is journaled so an observer blocked from taking or resuming a Preview build can be diagnosed. An absent startup state is expected.
 - RB-RELINK — When the Mate links, the Preview observer takes builds left in its queue once each, oldest first. A later link return does not take those builds again.
 - RB-QUEUE — A fresh observer wake can resume a queued build whose Take could not have been recorded, even if the wake arrives as the job exits. A refused or possibly recorded Take is kept until HQ retires the build.
 - RB-DESCRIBEHEAD — A description write addresses the checkout’s captured head so HQ refuses words for a moved change.
@@ -37,5 +38,6 @@
 - RB-CONFLICT — A merge conflict reports its files as a failed build.
 - RB-VOID — A build withdrawn from the actionable list stops at its next safe step and releases its stage locks.
 - RB-FINISH — An unanswered Finish is retried with the same take, build ID and result. If HQ remains unavailable through the retry budget, the Mate can settle an active take as unavailable.
+- RB-SETTLEMENT — HQ receives a passing Finish after the candidate builds, deploys and passes its public probe. A refused progress or Finish report is journaled and settles that active take as failed with its reason. HQ's Stop still ends the take.
 - RB-SUBMISSION — A stage candidate whose deploy request was sent is never submitted a second time.
 - RB-WIRE — The link carries independent facts for the build queue and the accepted head. Queueing a build cannot release a dev copy.
