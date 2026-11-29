@@ -14,6 +14,9 @@
 - LP-RUN-STOP — A stop by ID returns the addressed run if it already ended, even when a successor runs in the same chat; an archive stops the run of its own chat.
 - LP-RUN-PHASE — A run can serve only after place, checkout and install have finished and its dev servers answer; a stop is terminal even if a start result arrives later.
 - LP-RUN-PLACE — A two-part version checks out the pinned commit detached in each part, gets two addresses and never registers either alias as a working copy; stopping clears the row and resets both places.
+- LP-RUN-PENDING-STOP — Stop removes a starting version from status and returns its known places while reservation or install is outstanding; a late receipt is returned and a late install cannot revive the run.
+- LP-RUN-RESERVATIONS — An Apply on one branch can reserve a place while another branch on the same pool is still waiting for its reservation.
+- LP-RUN-LAST-PLACE — If a working copy takes the last place after run admission, the run refuses with that pool's holders and returns any places it already reserved.
 - LP-RUN-TREE — A missing kept ref or a different tree refuses with tree_missing before taking a place.
 - LP-RUN-LOST — A lost acquire reply fails the run with the unknown-holder outcome, returns every known place and replays the failed run for the same request.
 - LP-RUN-CHECK — The read-only check sends today's typed environment snapshot with an opaque vault digest and no vault names or values.

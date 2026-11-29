@@ -1524,8 +1524,11 @@ accepted `builtTree` value), `origin`, `state`, `phase`, `parts` and optional `r
 `starting`, `running`, `failed` or `stopped`. `phase` is `place`, `checkout`, `install` or `start`
 and identifies the current or last start step. Each entry in `parts` carries `pool`, `alias` and
 `address`, with the address set once that part serves. zcp publishes these values through §1.0a.
-Running versions end on Stop, on replacement, on archive of their starting chat or on Mate
-deletion. The server uses `--origin` for chat archive and `--run` for a stop on a particular row.
+Starting and running versions end on Stop, on replacement, on archive of their starting chat or
+on Mate deletion. A stop publishes the end without waiting for checkout, install or server start
+to answer. It returns the places whose leases zcp has received. The launch returns a place whose
+reservation answers after the stop. The server uses `--origin` for chat archive and `--run` for a
+stop on a particular row.
 
 Each Mate has at most one active run per person. A repeat of the same `--request` reads the recorded
 run without reserving again. The server uses a new request ID for a new launch. A stop of an ended

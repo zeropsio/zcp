@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/zeropsio/zcp/internal/devsup"
@@ -240,9 +241,12 @@ func versionRunImageDigest(ctx context.Context, d LeaseDeps, src VersionRunSourc
 }
 
 func checkoutVersionRun(ctx context.Context, d VersionRunDeps, rec *VersionRunRecord, src VersionRunSource) error {
-	return forVersionRunPlaces(ctx, d.LeaseDeps, rec, func(ctx context.Context, place *leaseRecord) error {
+	return forVersionRunPlaces(ctx, d.LeaseDeps, rec, func(ctx context.Context, place *leaseRecord, check func(context.Context) error) error {
 		if d.HQGit == nil {
 			return errors.New("the Mate's Git connection is unavailable")
+		}
+		if err := check(ctx); err != nil {
+			return err
 		}
 		out, err := d.HQGit.ExecSSH(ctx, place.ContainerHostname, versionRunCheckoutCommand(src))
 		if err != nil {
@@ -273,9 +277,12 @@ func installVersionRun(ctx context.Context, d VersionRunDeps, rec *VersionRunRec
 	if src.Declaration.Prepare == "" {
 		return nil
 	}
-	return forVersionRunPlaces(ctx, d.LeaseDeps, rec, func(ctx context.Context, place *leaseRecord) error {
+	return forVersionRunPlaces(ctx, d.LeaseDeps, rec, func(ctx context.Context, place *leaseRecord, check func(context.Context) error) error {
 		install, cancel := context.WithTimeout(ctx, leasePrepareTimeout)
 		defer cancel()
+		if err := check(install); err != nil {
+			return err
+		}
 		if _, err := d.SSH.ExecSSH(install, place.ContainerHostname, leasePrepareCommand(LeaseWorkDir, src.Declaration.Prepare)); err != nil {
 			return errors.New("the declared dependency install failed")
 		}
@@ -306,9 +313,11 @@ func serveVersionRun(ctx context.Context, d VersionRunDeps, rec *VersionRunRecor
 			env.Set[name] = url
 		}
 	}
-	err := forVersionRunPlaces(ctx, d.LeaseDeps, rec, func(ctx context.Context, place *leaseRecord) error {
+	err := forVersionRunPlaces(ctx, d.LeaseDeps, rec, func(ctx context.Context, place *leaseRecord, check func(context.Context) error) error {
 		preview, _ := devsup.PreviewServer(src.Declaration.ForService(place.PoolHostname))
-		return serveVersionRunPart(ctx, d.LeaseDeps, place.ContainerHostname, preview, env)
+		deps := d.LeaseDeps
+		deps.SSH = versionRunSSH{ssh: d.SSH, check: check}
+		return serveVersionRunPart(ctx, deps, place.ContainerHostname, preview, env)
 	})
 	if err != nil {
 		return fmt.Errorf("start dev servers: %w", err)
@@ -361,7 +370,35 @@ func serveVersionRunPart(ctx context.Context, d LeaseDeps, host string, preview 
 	return nil
 }
 
-func forVersionRunPlaces(ctx context.Context, d LeaseDeps, rec *VersionRunRecord, step func(context.Context, *leaseRecord) error) error {
+// Check ownership at each SSH call. A supervisor step consists of several
+// calls and the previous call may have answered after Stop reset the place.
+type versionRunSSH struct {
+	ssh   SSHDeployer
+	check func(context.Context) error
+}
+
+func (s versionRunSSH) ExecSSH(ctx context.Context, host, command string) ([]byte, error) {
+	if err := s.check(ctx); err != nil {
+		return nil, err
+	}
+	return s.ssh.ExecSSH(ctx, host, command)
+}
+
+func (s versionRunSSH) ExecSSHStdin(ctx context.Context, host, command string, stdin []byte) ([]byte, error) {
+	if err := s.check(ctx); err != nil {
+		return nil, err
+	}
+	return s.ssh.ExecSSHStdin(ctx, host, command, stdin)
+}
+
+func (s versionRunSSH) ExecSSHBackground(ctx context.Context, host, command string, timeout time.Duration) ([]byte, error) {
+	if err := s.check(ctx); err != nil {
+		return nil, err
+	}
+	return s.ssh.ExecSSHBackground(ctx, host, command, timeout)
+}
+
+func forVersionRunPlaces(ctx context.Context, d LeaseDeps, rec *VersionRunRecord, step func(context.Context, *leaseRecord, func(context.Context) error) error) error {
 	errs := make([]error, len(rec.Places))
 	indexes := make([]int, 0, len(rec.Places))
 	for i := range rec.Places {
@@ -370,11 +407,25 @@ func forVersionRunPlaces(ctx context.Context, d LeaseDeps, rec *VersionRunRecord
 	runMembers(indexes, func(i int) {
 		place := &rec.Places[i]
 		rp, gone, err := recordPool(ctx, d, *place)
-		if err != nil || gone != "" || renewOwnership(ctx, d, rp, *place).own != leaseOurs {
+		if err != nil || gone != "" {
 			errs[i] = fmt.Errorf("could not verify the run still holds its place in pool %s", place.PoolHostname)
 			return
 		}
-		if err := step(ctx, place); err != nil {
+		check := func(ctx context.Context) error {
+			if renewOwnership(ctx, d, rp, *place).own != leaseOurs {
+				return errors.New("could not verify the run still holds its place")
+			}
+			// Stop records the end before resetting the place.
+			current, err := readVersionRun(d.StateDir, rec.Run.ID)
+			if err != nil {
+				return fmt.Errorf("read run before reaching its place: %w", err)
+			}
+			if current.Run.State != topology.VersionRunStarting {
+				return errors.New("the run has ended")
+			}
+			return nil
+		}
+		if err := step(ctx, place, check); err != nil {
 			errs[i] = fmt.Errorf("%s: %w", place.PoolHostname, err)
 		}
 	})

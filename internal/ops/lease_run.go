@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
@@ -40,8 +39,8 @@ const (
 	VersionRunServersStarted
 	VersionRunStartFailed
 	// The stop operation owns this event, including a stop during replacement.
-	// It is emitted after the places have been released.
-	VersionRunStopFinished
+	// It ends startup before the stop operation hands back the places.
+	VersionRunStopped
 )
 
 // AdvanceVersionRun applies one lifecycle event. Stale events leave the
@@ -69,7 +68,7 @@ func AdvanceVersionRun(run topology.VersionRun, event VersionRunEvent, reason st
 	case VersionRunStartFailed:
 		allowed = starting
 		state = topology.VersionRunFailed
-	case VersionRunStopFinished:
+	case VersionRunStopped:
 		allowed = versionRunActive(run)
 		state = topology.VersionRunStopped
 	}
@@ -158,11 +157,19 @@ func LaunchVersionRun(ctx context.Context, d VersionRunDeps, in VersionRunStart,
 	}
 	src, sourceErr := d.OpenTree(startCtx, in.Target)
 	defer src.close()
-	rec, answer, err := admitVersionRun(ctx, startCtx, d, in, req, src, sourceErr)
-	if err != nil || rec == nil {
+	placement, answer, err := admitVersionRun(startCtx, d, in, req, src, sourceErr)
+	if err != nil || placement.id == "" {
 		return answer, err
 	}
-	return startVersionRun(ctx, d, rec.Run.ID, src)
+	rec, err := placeVersionRun(ctx, startCtx, d, placement)
+	if err != nil {
+		return nil, err
+	}
+	rec, err = startVersionRun(ctx, d, rec, src)
+	if err != nil {
+		return nil, err
+	}
+	return &rec.Run, nil
 }
 
 // StopVersionRun pins the decision to one ID before locking it. In particular,
@@ -182,88 +189,104 @@ func StopVersionRun(ctx context.Context, d VersionRunDeps, req VersionRunRequest
 	return nil, nil //nolint:nilnil // no matching run is a successful JSON null
 }
 
-func admitVersionRun(ctx, startCtx context.Context, d VersionRunDeps, in VersionRunStart, req VersionRunRequest, src VersionRunSource, sourceErr error) (*VersionRunRecord, *topology.VersionRun, error) {
+type versionRunPlacement struct {
+	id      string
+	members []*groupMember
+}
+
+func admitVersionRun(startCtx context.Context, d VersionRunDeps, in VersionRunStart, req VersionRunRequest, src VersionRunSource, sourceErr error) (versionRunPlacement, *topology.VersionRun, error) {
 	requestKey := fmt.Sprintf("request-%x", sha256.Sum256([]byte(in.Request)))
 	unlockRequest, err := lockVersionRun(startCtx, d.StateDir, requestKey)
 	if err != nil {
-		return nil, nil, versionRunAdmissionError(startCtx, err)
+		return versionRunPlacement{}, nil, versionRunAdmissionError(startCtx, err)
 	}
 	defer unlockRequest()
 	key := fmt.Sprintf("person-%x", sha256.Sum256([]byte(in.Person)))
 	unlockPerson, err := lockVersionRun(startCtx, d.StateDir, key)
 	if err != nil {
-		return nil, nil, versionRunAdmissionError(startCtx, err)
+		return versionRunPlacement{}, nil, versionRunAdmissionError(startCtx, err)
 	}
 	defer unlockPerson()
 	records, err := readVersionRuns(d.StateDir)
 	if err != nil {
-		return nil, nil, fmt.Errorf("read version runs: %w", err)
+		return versionRunPlacement{}, nil, fmt.Errorf("read version runs: %w", err)
 	}
 	if answer, done, err := versionRunEarly(req, records); done {
-		return nil, answer, err
+		return versionRunPlacement{}, answer, err
 	}
 	if sourceErr != nil {
 		var refusal *VersionRunRefusalError
 		if errors.As(sourceErr, &refusal) {
-			return nil, nil, refusal
+			return versionRunPlacement{}, nil, refusal
 		}
-		run, err := failVersionRunPreflight(ctx, d, in, "Could not read the accepted tree from Git. Check the repository connection.")
-		return nil, run, err
+		run, err := failVersionRunPreflight(d, in, "Could not read the accepted tree from Git. Check the repository connection.")
+		return versionRunPlacement{}, run, err
 	}
 	members, err := resolveVersionRunPools(startCtx, d.LeaseDeps, src.Pools)
 	if err != nil {
 		if platform.ClassOf(err) == platform.ClassRefused {
-			return nil, nil, err
+			return versionRunPlacement{}, nil, err
 		}
-		run, err := failVersionRunPreflight(ctx, d, in, "Could not read the version's dev pools. Check the project connection.")
-		return nil, run, err
+		run, err := failVersionRunPreflight(d, in, "Could not read the version's dev pools. Check the project connection.")
+		return versionRunPlacement{}, run, err
 	}
-	unlockPools, err := lockPoolReservations(startCtx, d.StateDir, src.Pools)
+	// Only version admissions share these keys. Swarm arbitrates the
+	// reservation itself, including competition from working copies.
+	unlockPools, err := lockLeaseKeys(startCtx, d.StateDir, "", "version run admission", src.Pools)
 	if err != nil {
-		return nil, nil, versionRunAdmissionError(startCtx, err)
+		return versionRunPlacement{}, nil, versionRunAdmissionError(startCtx, err)
 	}
-	defer unlockPools()
 	pools, err := versionRunPools(startCtx, d.LeaseDeps, members)
 	if err != nil {
-		run, err := failVersionRunPreflight(ctx, d, in, "Could not read the dev pool's places. Check that the pool is running.")
-		return nil, run, err
+		unlockPools()
+		run, err := failVersionRunPreflight(d, in, "Could not read the dev pool's places. Check that the pool is running.")
+		return versionRunPlacement{}, run, err
 	}
 	decision := DecideVersionRun(req, records, pools)
+	unlockPools()
 	if decision.Action == VersionRunRefuse {
-		return nil, nil, versionRunDenial(decision)
+		return versionRunPlacement{}, nil, versionRunDenial(decision)
 	}
 	if err := startCtx.Err(); err != nil {
-		return nil, nil, versionRunAdmissionError(startCtx, err)
+		return versionRunPlacement{}, nil, versionRunAdmissionError(startCtx, err)
 	}
 	if decision.Action == VersionRunReplace {
 		if _, err := stopVersionRun(startCtx, d, decision.RunID); err != nil {
-			return nil, nil, fmt.Errorf("stop the run being replaced: %w", err)
+			return versionRunPlacement{}, nil, fmt.Errorf("stop the run being replaced: %w", err)
 		}
 	}
 	rec := newVersionRun(in)
-	unlockRun, err := lockVersionRun(startCtx, d.StateDir, rec.Run.ID)
-	if err != nil {
-		return nil, nil, versionRunAdmissionError(startCtx, err)
+	if err := createVersionRun(d, rec); err != nil {
+		return versionRunPlacement{}, nil, fmt.Errorf("record the run before reserving: %w", err)
 	}
-	defer unlockRun()
-	if err := storeVersionRun(d, rec, true); err != nil {
-		return nil, nil, fmt.Errorf("record the run before reserving: %w", err)
-	}
-	if full, err := reserveVersionRunPlaces(startCtx, d, members, &rec); err != nil {
-		run, failure := finishVersionRunFailure(ctx, d, &rec, err)
-		if failure == nil && len(full) > 0 && len(rec.Places) == 0 {
+	return versionRunPlacement{id: rec.Run.ID, members: members}, nil, nil
+}
+
+func placeVersionRun(ctx, startCtx context.Context, d VersionRunDeps, placement versionRunPlacement) (*VersionRunRecord, error) {
+	id := placement.id
+	if full, err := reserveVersionRunPlaces(startCtx, d, placement); err != nil {
+		rec, failure := finishVersionRunFailure(ctx, d, id, err)
+		if failure == nil && rec.Run.State == topology.VersionRunFailed && len(full) > 0 && len(rec.Places) == 0 {
 			if occupied, readErr := versionRunPools(ctx, d.LeaseDeps, full); readErr == nil {
-				return nil, nil, versionRunDenial(VersionRunDecision{Code: PoolFullCode, Full: occupied})
+				return nil, versionRunDenial(VersionRunDecision{Code: PoolFullCode, Full: occupied})
 			}
 		}
-		return nil, run, failure
+		return rec, failure
 	}
-	rec.Run, _ = AdvanceVersionRun(rec.Run, VersionRunPlaced, "")
-	if err := storeVersionRun(d, rec, true); err != nil {
-		run, err := finishVersionRunFailure(ctx, d, &rec, err)
-		return nil, run, err
+	rec, err := updateVersionRun(d, id, true, func(current *VersionRunRecord) bool {
+		next, allowed := AdvanceVersionRun(current.Run, VersionRunPlaced, "")
+		if !allowed {
+			return false
+		}
+		slices.SortFunc(current.Places, func(a, b leaseRecord) int { return strings.Compare(a.PoolHostname, b.PoolHostname) })
+		next.Parts = versionRunPlaceAliases(current.Places)
+		current.Run = next
+		return true
+	})
+	if err != nil {
+		return finishVersionRunFailure(ctx, d, id, err)
 	}
-	return &rec, nil, nil
+	return rec, nil
 }
 
 func versionRunEarly(req VersionRunRequest, records []VersionRunRecord) (*topology.VersionRun, bool, error) {
@@ -307,40 +330,22 @@ func newVersionRun(in VersionRunStart) VersionRunRecord {
 	return VersionRunRecord{Run: run, Request: in.Request}
 }
 
-func failVersionRunPreflight(ctx context.Context, d VersionRunDeps, in VersionRunStart, reason string) (*topology.VersionRun, error) {
+func failVersionRunPreflight(d VersionRunDeps, in VersionRunStart, reason string) (*topology.VersionRun, error) {
 	rec := newVersionRun(in)
-	return finishVersionRunFailure(ctx, d, &rec, errors.New(reason))
+	rec.Run, _ = AdvanceVersionRun(rec.Run, VersionRunStartFailed, reason)
+	if err := createVersionRun(d, rec); err != nil {
+		return nil, fmt.Errorf("record failed preflight: %w", err)
+	}
+	return &rec.Run, nil
 }
 
-func reserveVersionRunPlaces(ctx context.Context, d VersionRunDeps, members []*groupMember, rec *VersionRunRecord) ([]*groupMember, error) {
-	var save sync.Mutex
-	runMembers(members, func(m *groupMember) {
-		if err := ctx.Err(); err != nil {
-			m.err = versionRunAdmissionError(ctx, err)
-			return
-		}
-		callCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), LeaseCallTimeout)
-		got, err := m.rp.api.Acquire(callCtx, platform.SwarmAcquireRequest{Start: true, Clean: true})
-		cancel()
-		if err == nil && (got.Container.ID == "" || got.Lease.Secret() == "") {
-			err = errors.New("the reservation reply had no container or lease")
-		}
-		if err != nil {
-			m.err = versionRunAcquireError(m.pool, err)
-			return
-		}
-		place := receivedPlace(m.rp, got)
-		save.Lock()
-		defer save.Unlock()
-		rec.Places = append(rec.Places, place)
-		m.err = storeVersionRun(d, *rec, false)
-		if !isLeaseAliasShape(place.alias()) || platform.ValidateContainerHostname(place.ContainerHostname) != nil {
-			m.err = fmt.Errorf("pool %s returned an invalid place identity", m.pool)
-		}
+func reserveVersionRunPlaces(ctx context.Context, d VersionRunDeps, placement versionRunPlacement) ([]*groupMember, error) {
+	runMembers(placement.members, func(m *groupMember) {
+		m.err = reserveVersionRunPlace(ctx, d, placement.id, m)
 	})
 	var reasons []error
 	var full []*groupMember
-	for _, m := range members {
+	for _, m := range placement.members {
 		if m.err != nil {
 			reasons = append(reasons, m.err)
 			var refusal *VersionRunRefusalError
@@ -349,14 +354,62 @@ func reserveVersionRunPlaces(ctx context.Context, d VersionRunDeps, members []*g
 			}
 		}
 	}
-	slices.SortFunc(rec.Places, func(a, b leaseRecord) int { return strings.Compare(a.PoolHostname, b.PoolHostname) })
-	for _, place := range rec.Places {
-		rec.Run.Parts = append(rec.Run.Parts, topology.VersionRunPart{Pool: place.PoolHostname, Alias: place.alias()})
-	}
 	if len(full) != len(reasons) {
 		full = nil
 	}
 	return full, errors.Join(reasons...)
+}
+
+func reserveVersionRunPlace(ctx context.Context, d VersionRunDeps, id string, m *groupMember) error {
+	rec, err := readVersionRun(d.StateDir, id)
+	if err != nil {
+		return fmt.Errorf("read run before reserving %s: %w", m.pool, err)
+	}
+	if !versionRunActive(rec.Run) {
+		return nil
+	}
+	if err := ctx.Err(); err != nil {
+		return versionRunAdmissionError(ctx, err)
+	}
+	callCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), LeaseCallTimeout)
+	got, err := m.rp.api.Acquire(callCtx, platform.SwarmAcquireRequest{Start: true, Clean: true})
+	cancel()
+	if err == nil && (got.Container.ID == "" || got.Lease.Secret() == "") {
+		err = errors.New("the reservation reply had no container or lease")
+	}
+	if err != nil {
+		return versionRunAcquireError(m.pool, err)
+	}
+	place := receivedPlace(m.rp, got)
+	rec, err = updateVersionRun(d, id, false, func(current *VersionRunRecord) bool {
+		current.Places = append(current.Places, place)
+		return true
+	})
+	if err != nil {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), versionRunReleaseBudget)
+		defer cancel()
+		return errors.Join(err, returnVersionRunPlace(cleanup, d.LeaseDeps, place))
+	}
+	if !versionRunActive(rec.Run) {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), versionRunReleaseBudget)
+		defer cancel()
+		if _, err := releaseVersionRun(cleanup, d, id, m.pool); err != nil {
+			return fmt.Errorf("return late reservation in %s: %w", m.pool, err)
+		}
+		return nil
+	}
+	if !isLeaseAliasShape(place.alias()) || platform.ValidateContainerHostname(place.ContainerHostname) != nil {
+		return fmt.Errorf("pool %s returned an invalid place identity", m.pool)
+	}
+	return nil
+}
+
+func versionRunPlaceAliases(places []leaseRecord) []topology.VersionRunPart {
+	parts := make([]topology.VersionRunPart, 0, len(places))
+	for _, place := range places {
+		parts = append(parts, topology.VersionRunPart{Pool: place.PoolHostname, Alias: place.alias()})
+	}
+	return parts
 }
 
 func versionRunAcquireError(pool string, err error) error {
@@ -370,7 +423,7 @@ func versionRunAcquireError(pool string, err error) error {
 	return fmt.Errorf("pool %s did not confirm its reservation and a place may be held as unknown-holder until a pool admin releases it", pool)
 }
 
-func startVersionRun(ctx context.Context, d VersionRunDeps, id string, src VersionRunSource) (*topology.VersionRun, error) {
+func startVersionRun(ctx context.Context, d VersionRunDeps, rec *VersionRunRecord, src VersionRunSource) (*VersionRunRecord, error) {
 	steps := []struct {
 		event VersionRunEvent
 		do    func(context.Context, VersionRunDeps, *VersionRunRecord, VersionRunSource) error
@@ -379,111 +432,143 @@ func startVersionRun(ctx context.Context, d VersionRunDeps, id string, src Versi
 		{VersionRunInstalled, installVersionRun},
 		{VersionRunServersStarted, serveVersionRun},
 	}
-	var answer *topology.VersionRun
+	id := rec.Run.ID
 	for _, step := range steps {
-		lockCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), versionRunReleaseBudget)
-		unlock, err := lockVersionRun(lockCtx, d.StateDir, id)
-		cancel()
+		if _, allowed := AdvanceVersionRun(rec.Run, step.event, ""); !allowed {
+			return rec, nil
+		}
+		completed := rec
+		if stepErr := step.do(ctx, d, completed, src); stepErr != nil {
+			return finishVersionRunFailure(ctx, d, id, stepErr)
+		}
+		updated, err := updateVersionRun(d, id, true, func(current *VersionRunRecord) bool {
+			next, allowed := AdvanceVersionRun(current.Run, step.event, "")
+			if !allowed {
+				return false
+			}
+			next.Parts = completed.Run.Parts
+			current.Run, current.Places = next, completed.Places
+			return true
+		})
 		if err != nil {
-			return nil, fmt.Errorf("lock run %s: %w", id, err)
+			return finishVersionRunFailure(ctx, d, id, err)
 		}
-		rec, err := readVersionRun(d.StateDir, id)
-		if err != nil {
-			unlock()
-			return nil, fmt.Errorf("read run %s: %w", id, err)
-		}
-		next, allowed := AdvanceVersionRun(rec.Run, step.event, "")
-		if !allowed {
-			unlock()
-			return &rec.Run, nil
-		}
-		if err := step.do(ctx, d, rec, src); err != nil {
-			defer unlock()
-			return finishVersionRunFailure(ctx, d, rec, err)
-		}
-		updated := *rec
-		updated.Run.State, updated.Run.Phase = next.State, next.Phase
-		err = storeVersionRun(d, updated, true)
-		if err != nil {
-			defer unlock()
-			return finishVersionRunFailure(ctx, d, rec, err)
-		}
-		unlock()
-		answer = &updated.Run
+		rec = updated
 	}
-	return answer, nil
+	return rec, nil
 }
 
-func finishVersionRunFailure(ctx context.Context, d VersionRunDeps, rec *VersionRunRecord, stepErr error) (*topology.VersionRun, error) {
+func finishVersionRunFailure(ctx context.Context, d VersionRunDeps, id string, stepErr error) (*VersionRunRecord, error) {
+	reason := strings.ReplaceAll(stepErr.Error(), "\n", " ")
+	failed := false
+	rec, err := updateVersionRun(d, id, true, func(current *VersionRunRecord) bool {
+		failed = endVersionRun(current, VersionRunStartFailed, reason)
+		if !failed && current.Run.State == topology.VersionRunStopped && current.Run.Phase == topology.VersionRunPlace {
+			// A reservation can outlive Stop. Preserve a lost-reply or
+			// hand-back warning on the ended run without reviving it.
+			current.Run.Reason = reason
+			return true
+		}
+		return failed
+	})
+	if err != nil || !failed {
+		return rec, err
+	}
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), versionRunReleaseBudget)
 	defer cancel()
-	reason := strings.ReplaceAll(stepErr.Error(), "\n", " ")
-	if err := returnVersionRunPlaces(cleanup, d.LeaseDeps, rec); err != nil {
-		reason += " " + err.Error()
+	rec, err = releaseVersionRun(cleanup, d, id, "")
+	if err == nil {
+		return rec, nil
 	}
-	for i := range rec.Run.Parts {
-		rec.Run.Parts[i].Address = ""
+	return updateVersionRun(d, id, true, func(current *VersionRunRecord) bool {
+		current.Run.Reason += ". " + err.Error()
+		return true
+	})
+}
+
+func endVersionRun(rec *VersionRunRecord, event VersionRunEvent, reason string) bool {
+	next, allowed := AdvanceVersionRun(rec.Run, event, reason)
+	if !allowed {
+		return false
 	}
-	rec.Run, _ = AdvanceVersionRun(rec.Run, VersionRunStartFailed, reason)
-	if err := storeVersionRun(d, *rec, true); err != nil {
-		return nil, fmt.Errorf("record failed run: %w", err)
+	if next.Phase == topology.VersionRunPlace {
+		next.Parts = versionRunPlaceAliases(rec.Places)
 	}
-	return &rec.Run, nil
+	for i := range next.Parts {
+		next.Parts[i].Address = ""
+	}
+	rec.Run = next
+	return true
 }
 
 const versionRunReleaseBudget = 150 * time.Second
 
 func stopVersionRun(ctx context.Context, d VersionRunDeps, id string) (*topology.VersionRun, error) {
-	unlock, err := lockVersionRun(ctx, d.StateDir, id)
+	rec, err := updateVersionRun(d, id, true, func(current *VersionRunRecord) bool {
+		return endVersionRun(current, VersionRunStopped, "")
+	})
 	if err != nil {
-		return nil, fmt.Errorf("lock run %s: %w", id, err)
+		return nil, fmt.Errorf("record stopped run: %w", err)
+	}
+	if len(rec.Places) == 0 {
+		return &rec.Run, nil
+	}
+	ended, err := releaseVersionRun(ctx, d, id, "")
+	if err != nil {
+		return &rec.Run, err
+	}
+	return &ended.Run, nil
+}
+
+// Only hand-backs wait on each other. Keep receipts recorded until the reset
+// answers, and merge their removals with any reservation that answered late.
+func releaseVersionRun(ctx context.Context, d VersionRunDeps, id, pool string) (*VersionRunRecord, error) {
+	unlock, err := lockVersionRun(ctx, d.StateDir, "return-"+id)
+	if err != nil {
+		return nil, fmt.Errorf("lock run hand-back: %w", err)
 	}
 	defer unlock()
 	rec, err := readVersionRun(d.StateDir, id)
 	if err != nil {
-		return nil, fmt.Errorf("read run %s: %w", id, err)
+		return nil, fmt.Errorf("read run for hand-back: %w", err)
 	}
-	if !versionRunActive(rec.Run) && len(rec.Places) == 0 {
-		return &rec.Run, nil
+	released, releaseErr := returnVersionRunPlaces(ctx, d.LeaseDeps, rec.Places, pool)
+	if len(released) == 0 {
+		return rec, releaseErr
 	}
-	releaseErr := returnVersionRunPlaces(ctx, d.LeaseDeps, rec)
-	if releaseErr == nil {
-		rec.Run, _ = AdvanceVersionRun(rec.Run, VersionRunStopFinished, "")
-	}
-	if err := storeVersionRun(d, *rec, true); err != nil {
-		return nil, fmt.Errorf("record stopped run: %w", err)
-	}
-	return &rec.Run, releaseErr
+	rec, err = updateVersionRun(d, id, false, func(current *VersionRunRecord) bool {
+		current.Places = slices.DeleteFunc(current.Places, func(place leaseRecord) bool {
+			return slices.Contains(released, place.PoolHostname)
+		})
+		return true
+	})
+	return rec, errors.Join(err, releaseErr)
 }
 
-func returnVersionRunPlaces(ctx context.Context, d LeaseDeps, rec *VersionRunRecord) error {
+func returnVersionRunPlaces(ctx context.Context, d LeaseDeps, places []leaseRecord, pool string) ([]string, error) {
 	type release struct {
 		place leaseRecord
 		err   error
 	}
-	places := make([]*release, 0, len(rec.Places))
-	for _, place := range rec.Places {
-		places = append(places, &release{place: place})
-	}
-	runMembers(places, func(r *release) { r.err = returnVersionRunPlace(ctx, d, r.place) })
-	rec.Places = nil
-	var kept []string
-	for _, r := range places {
-		if r.err != nil {
-			rec.Places = append(rec.Places, r.place)
-			kept = append(kept, r.place.alias())
+	attempts := make([]*release, 0, len(places))
+	for _, place := range places {
+		if pool == "" || place.PoolHostname == pool {
+			attempts = append(attempts, &release{place: place})
 		}
 	}
-	for i := range rec.Run.Parts {
-		pool := rec.Run.Parts[i].Pool
-		if !slices.ContainsFunc(rec.Places, func(p leaseRecord) bool { return p.PoolHostname == pool }) {
-			rec.Run.Parts[i].Address = ""
+	runMembers(attempts, func(r *release) { r.err = returnVersionRunPlace(ctx, d, r.place) })
+	var released, kept []string
+	for _, r := range attempts {
+		if r.err != nil {
+			kept = append(kept, r.place.alias())
+		} else {
+			released = append(released, r.place.PoolHostname)
 		}
 	}
 	if len(kept) > 0 {
-		return fmt.Errorf("use Stop again to return the places still held at %s", strings.Join(kept, ", "))
+		return released, fmt.Errorf("use Stop again to return the places still held at %s", strings.Join(kept, ", "))
 	}
-	return nil
+	return released, nil
 }
 
 func returnVersionRunPlace(ctx context.Context, d LeaseDeps, rec leaseRecord) error {
@@ -627,7 +712,33 @@ func lockVersionRun(ctx context.Context, stateDir, key string) (func(), error) {
 	return unlock, nil
 }
 
-func storeVersionRun(d VersionRunDeps, rec VersionRunRecord, publish bool) error {
+func createVersionRun(d VersionRunDeps, rec VersionRunRecord) error {
+	return editVersionRuns(d, true, func(records *[]VersionRunRecord) (bool, error) {
+		for _, previous := range *records {
+			if previous.Request == rec.Request {
+				return false, versionRunDenial(VersionRunDecision{Code: platform.ErrInvalidUsage})
+			}
+		}
+		*records = append([]VersionRunRecord{rec}, *records...)
+		return true, nil
+	})
+}
+
+// updateVersionRun reads the current row under the same lock that writes it.
+// The edit and publication touch local files only.
+func updateVersionRun(d VersionRunDeps, id string, publish bool, edit func(*VersionRunRecord) bool) (*VersionRunRecord, error) {
+	var rec *VersionRunRecord
+	err := editVersionRuns(d, publish, func(records *[]VersionRunRecord) (bool, error) {
+		rec = versionRunByID(*records, id)
+		if rec == nil {
+			return false, fmt.Errorf("unknown run %s", id)
+		}
+		return edit(rec), nil
+	})
+	return rec, err
+}
+
+func editVersionRuns(d VersionRunDeps, publish bool, edit func(*[]VersionRunRecord) (bool, error)) error {
 	file := versionRunsPath(d.StateDir)
 	unlock, err := lockLeaseFileWithin(file+".lock", leaseRecordLockWait)
 	if err != nil {
@@ -638,15 +749,9 @@ func storeVersionRun(d VersionRunDeps, rec VersionRunRecord, publish bool) error
 	if err != nil {
 		return fmt.Errorf("read version run records: %w", err)
 	}
-	if previous := versionRunByID(records, rec.Run.ID); previous != nil {
-		*previous = rec
-	} else {
-		for _, previous := range records {
-			if previous.Request == rec.Request {
-				return versionRunDenial(VersionRunDecision{Code: platform.ErrInvalidUsage})
-			}
-		}
-		records = append([]VersionRunRecord{rec}, records...)
+	changed, err := edit(&records)
+	if !changed || err != nil {
+		return err
 	}
 	raw, err := json.Marshal(records)
 	if err != nil {

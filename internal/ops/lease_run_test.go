@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -164,6 +166,250 @@ func TestVersionRun_LPRunPlace_PinsEveryPartAndResetsOnStop(t *testing.T) {
 			})
 		})
 	}
+}
+
+type versionRunAnswer struct {
+	run *topology.VersionRun
+	err error
+}
+
+// witness: internal/ops/lease_run.go | AdvanceVersionRun(current.Run, step.event, "") → AdvanceVersionRun(completed.Run, step.event, "")
+func TestVersionRun_LPRunPendingStop_EndsBeforeTheOutstandingStep(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		phase     topology.VersionRunPhase
+		lostReply bool
+	}{
+		{name: "place", phase: topology.VersionRunPlace},
+		{name: "place reply lost", phase: topology.VersionRunPlace, lostReply: true},
+		{name: "install", phase: topology.VersionRunInstall},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				d := newTwoPartRun(t, map[string]*fakeSwarm{})
+				api, web := newPoolOrch("apipool", "id-apipool", 1), newPoolOrch(groupWebPool, "id-webpool", 2)
+				orchestrators := map[string]SwarmAPI{orchestratorURL(api.pool): api, orchestratorURL(web.pool): web}
+				d.Swarm = func(url, _ string) SwarmAPI { return orchestrators[url] }
+				gate, entered := make(chan struct{}), make(chan struct{}, 1)
+				resume := sync.OnceFunc(func() { close(gate) })
+				var workers sync.WaitGroup
+				defer func() { resume(); workers.Wait() }()
+				if tc.phase == topology.VersionRunPlace {
+					web.gate, web.entered = gate, entered
+				}
+				if tc.lostReply {
+					web.acquireErr = context.DeadlineExceeded
+				}
+				d.SSH = &leaseSSH{fn: func(host, command string) ([]byte, error) {
+					isWeb := strings.Contains(host, "."+web.pool+".")
+					switch {
+					case strings.Contains(command, "checkout --detach"):
+						if isWeb {
+							return []byte("@@zcp-lease slot 2\n"), nil
+						}
+						return []byte("@@zcp-lease slot 1\n"), nil
+					case strings.Contains(command, "pnpm install --frozen-lockfile"):
+						if isWeb {
+							entered <- struct{}{}
+							<-gate
+						}
+						return nil, nil
+					default:
+						t.Errorf("startup reached the supervisor after the run ended on %s", host)
+						return nil, errors.New("unexpected server start")
+					}
+				}}
+				d.HQGit = relayedThrough{deps: &d.LeaseDeps}
+				ctx := context.Background()
+				in := newRunInput()
+				launched := make(chan versionRunAnswer, 1)
+				workers.Go(func() {
+					run, err := LaunchVersionRun(ctx, d, in, time.Now().Add(time.Minute))
+					launched <- versionRunAnswer{run, err}
+				})
+				select {
+				case <-entered:
+				case out := <-launched:
+					t.Fatalf("launch ended before %s: %+v, %v", tc.phase, out.run, out.err)
+				}
+				synctest.Wait()
+				if api.leaseOf("c-apipool-1") == "" {
+					t.Fatal("the API place was not held when the web part blocked")
+				}
+				pending, err := mate.ReadStatus(d.StatusPath)
+				if err != nil || pending.Runs == nil || len(*pending.Runs) != 1 || (*pending.Runs)[0].Phase != tc.phase {
+					t.Fatalf("status did not publish the outstanding %s step: %+v, %v", tc.phase, pending, err)
+				}
+				id := (*pending.Runs)[0].ID
+				stop := VersionRunRequest{StopID: id}
+				if tc.phase == topology.VersionRunPlace {
+					stop = VersionRunRequest{StopOrigin: in.Origin}
+				}
+				stopped := make(chan versionRunAnswer, 1)
+				workers.Go(func() {
+					stopCtx, cancel := context.WithTimeout(ctx, versionRunReleaseBudget)
+					defer cancel()
+					run, err := StopVersionRun(stopCtx, d, stop)
+					stopped <- versionRunAnswer{run, err}
+				})
+				synctest.Wait()
+				select {
+				case out := <-stopped:
+					if out.err != nil || out.run == nil || out.run.State != topology.VersionRunStopped || out.run.Phase != tc.phase {
+						t.Fatalf("stop during %s answered %+v, %v", tc.phase, out.run, out.err)
+					}
+				default:
+					t.Fatalf("stop waited for %s to finish", tc.phase)
+				}
+				assertNoVersionRunInStatus(t, d.StatusPath)
+				if api.leaseOf("c-apipool-1") != "" || web.leaseOf("c-webpool-2") != "" {
+					t.Fatal("stop left a known place held until the outstanding call answered")
+				}
+				resume()
+				out := <-launched
+				if out.err != nil || out.run == nil || out.run.State != topology.VersionRunStopped || out.run.Phase != tc.phase {
+					t.Fatalf("late %s changed the stopped run: %+v, %v", tc.phase, out.run, out.err)
+				}
+				if tc.lostReply && !strings.Contains(out.run.Reason, "unknown-holder") {
+					t.Fatalf("the ended run lost its incomplete reservation warning: %q", out.run.Reason)
+				}
+				assertNoVersionRunInStatus(t, d.StatusPath)
+				if api.leaseOf("c-apipool-1") != "" || web.leaseOf("c-webpool-2") != "" {
+					t.Fatal("a place was still held after the outstanding call answered")
+				}
+			})
+		})
+	}
+}
+
+func assertNoVersionRunInStatus(t *testing.T, path string) {
+	t.Helper()
+	status, err := mate.ReadStatus(path)
+	if err != nil || status.Runs == nil || len(*status.Runs) != 0 {
+		t.Fatalf("the status still shows the stopped run: %+v, %v", status, err)
+	}
+}
+
+// witness: internal/ops/lease_group.go | rp := m.rp → rp := m.rp; unlock, err := lockLeaseKeys(ctx, d.StateDir, "", "pool reservation", []string{m.pool}); if err != nil { m.err = err; return }; defer unlock()
+func TestVersionRun_LPRunReservations_TwoBranchesCanReserveConcurrently(t *testing.T) {
+	t.Parallel()
+	for _, mate := range []bool{true, false} {
+		t.Run(fmt.Sprintf("second acquire from Mate server: %t", mate), func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				gf := newGroupFixture(t)
+				gate, entered := make(chan struct{}), make(chan struct{}, 1)
+				gf.hq.gate, gf.hq.entered = gate, entered
+				resume := sync.OnceFunc(func() { close(gate) })
+				var workers sync.WaitGroup
+				defer func() { resume(); workers.Wait() }()
+				ctx := context.Background()
+				first := make(chan error, 1)
+				workers.Go(func() {
+					_, err := LeaseAcquireForMate(ctx, gf.deps, groupHQPool, testRepo, "first", time.Now().Add(time.Minute))
+					first <- err
+				})
+				<-entered
+				gf.hq.mu.Lock()
+				gf.hq.gate, gf.hq.entered = nil, nil
+				gf.hq.mu.Unlock()
+				second := make(chan error, 1)
+				workers.Go(func() {
+					if mate {
+						_, err := LeaseAcquireForMate(ctx, gf.deps, groupHQPool, testRepo, "second", time.Now().Add(time.Minute))
+						second <- err
+					} else {
+						_, err := LeaseAcquire(ctx, gf.deps, groupHQPool, testRepo, "second")
+						second <- err
+					}
+				})
+				synctest.Wait()
+				select {
+				case err := <-second:
+					if err != nil {
+						t.Fatalf("second acquire was refused while the first was waiting: %v", err)
+					}
+				default:
+					t.Fatal("a different branch waited behind a pending pool reservation")
+				}
+				if got := gf.records(t)["hqpool-3"].Branch; got != "second" {
+					t.Fatalf("the first available place was recorded for branch %q, want second", got)
+				}
+				resume()
+				if err := <-first; err != nil {
+					t.Fatalf("the first acquire failed after its reservation answered: %v", err)
+				}
+			})
+		})
+	}
+}
+
+// witness: internal/ops/lease_run.go | reply.Reason == platform.SwarmReasonAllReserved → reply.Reason == platform.SwarmReasonContainersPreparing
+func TestVersionRun_LPRunLastPlace_RefusesWithTheWinnerAndReturnsOtherPlaces(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		gf := newGroupFixture(t)
+		for i := range 3 {
+			gf.hq.put(reservedContainer(fmt.Sprintf("holder-%d", i), int64(i+8)), testLease)
+		}
+		d := VersionRunDeps{LeaseDeps: gf.deps, StatusPath: filepath.Join(gf.stateDir, "status.json"),
+			OpenTree: func(context.Context, VersionRunTarget) (VersionRunSource, error) {
+				return VersionRunSource{Pools: []string{groupHQPool, groupWebPool}}, nil
+			},
+		}
+		gate, entered := make(chan struct{}), make(chan struct{}, 1)
+		resume := sync.OnceFunc(func() { close(gate) })
+		var workers sync.WaitGroup
+		defer func() { resume(); workers.Wait() }()
+		gf.hq.gate, gf.hq.entered = gate, entered
+		ctx := context.Background()
+		launched := make(chan versionRunAnswer, 1)
+		workers.Go(func() {
+			run, err := LaunchVersionRun(ctx, d, newRunInput(), time.Now().Add(time.Minute))
+			launched <- versionRunAnswer{run, err}
+		})
+		select {
+		case <-entered:
+		case out := <-launched:
+			t.Fatalf("run ended before trying to reserve the last place: %+v, %v", out.run, out.err)
+		}
+		gf.hq.mu.Lock()
+		gf.hq.gate, gf.hq.entered = nil, nil
+		gf.hq.mu.Unlock()
+		working := make(chan error, 1)
+		workers.Go(func() {
+			_, err := LeaseAcquireForMate(ctx, gf.deps, groupHQPool, testRepo, "crew-work", time.Now().Add(time.Minute))
+			working <- err
+		})
+		synctest.Wait()
+		select {
+		case err := <-working:
+			if err != nil {
+				t.Fatalf("the crewmate could not take the last place: %v", err)
+			}
+		default:
+			t.Fatal("the crewmate waited for the version's reservation to finish")
+		}
+		gf.hq.mu.Lock()
+		gf.hq.acquireErr = &platform.SwarmError{Status: 400, Reason: platform.SwarmReasonAllReserved}
+		gf.hq.mu.Unlock()
+		resume()
+		out := <-launched
+		var refusal *VersionRunRefusalError
+		if out.run != nil || !errors.As(out.err, &refusal) || refusal.Code != PoolFullCode || len(refusal.Pools) != 1 {
+			t.Fatalf("the raced reservation answered %+v, %v, want pool_full for one pool", out.run, out.err)
+		}
+		pool := refusal.Pools[0]
+		crew := VersionRunHolder{Kind: "crew", Alias: "hqpool-3", Branch: "crew-work"}
+		if pool.Pool != groupHQPool || pool.Free != 0 || len(pool.Holders) != 4 || !slices.Contains(pool.Holders, crew) {
+			t.Fatalf("the full pool omitted the working copy that won the last place: %+v", pool)
+		}
+		if gf.web.leaseOf("c-webpool-7") != "" || gf.hq.leaseOf("c-hqpool-3") == "" {
+			t.Fatal("the refusal kept the run's other place or reset the crewmate's place")
+		}
+	})
 }
 
 // witness: internal/ops/lease_checkout.go | if actual == "" || actual != accepted { → if actual == "" {
@@ -486,8 +732,8 @@ func TestVersionRun_LPRunPhase_OnlyACompletedStartRuns(t *testing.T) {
 		{name: "start", before: "starting", beforePhase: "start", after: "running", afterPhase: "start", event: VersionRunServersStarted, ok: true},
 		{name: "unexpected early start", before: "starting", beforePhase: "install", after: "starting", afterPhase: "install", event: VersionRunServersStarted},
 		{name: "failed checkout", before: "starting", beforePhase: "checkout", after: failedRunState, afterPhase: "checkout", event: VersionRunStartFailed, ok: true},
-		{name: "stop while placing", before: "starting", beforePhase: "place", after: "stopped", afterPhase: "place", event: VersionRunStopFinished, ok: true},
-		{name: "stop a running version", before: "running", beforePhase: "start", after: "stopped", afterPhase: "start", event: VersionRunStopFinished, ok: true},
+		{name: "stop while placing", before: "starting", beforePhase: "place", after: "stopped", afterPhase: "place", event: VersionRunStopped, ok: true},
+		{name: "stop a running version", before: "running", beforePhase: "start", after: "stopped", afterPhase: "start", event: VersionRunStopped, ok: true},
 		{name: "late start result", before: "stopped", beforePhase: "start", after: "stopped", afterPhase: "start", event: VersionRunServersStarted},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
