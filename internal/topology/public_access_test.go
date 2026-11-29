@@ -2,12 +2,8 @@ package topology
 
 import "testing"
 
-// TestReconcilePublicAccess_Transitions_Table pins the PA-2/PA-3 reconcile
-// rules from docs/spec-workflows.md §8 O3: domains always win into `domain`;
-// a stamped auto/subdomain intent observed `off` becomes `none` (the user
-// switched it off); a `domain` intent with no domains left reverts to
-// `auto`; everything else passes through unchanged.
-func TestReconcilePublicAccess_Transitions_Table(t *testing.T) {
+// witness: internal/topology/public_access.go | rec.Intent == PublicAccessSubdomain || rec.Intent == PublicAccessDomain): → rec.Intent == PublicAccessSubdomain):
+func TestReconcilePublicAccess_PAReconcile_Transitions(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
 		name       string
@@ -16,6 +12,13 @@ func TestReconcilePublicAccess_Transitions_Table(t *testing.T) {
 		wantIntent PublicAccessIntent
 		wantChange bool
 	}{
+		{
+			name:       "stamped domain removed with subdomain off",
+			rec:        PublicAccessRecord{Intent: PublicAccessDomain, SubdomainEnabledByZcpAt: "2026-01-01T00:00:00Z"},
+			obs:        PublicAccessObserved{Subdomain: SubdomainOff, Listener: true},
+			wantIntent: PublicAccessNone,
+			wantChange: true,
+		},
 		{
 			name:       "auto+stamp+off => none, changed",
 			rec:        PublicAccessRecord{Intent: PublicAccessAuto, SubdomainEnabledByZcpAt: "2026-01-01T00:00:00Z"},
@@ -38,16 +41,30 @@ func TestReconcilePublicAccess_Transitions_Table(t *testing.T) {
 			wantChange: false,
 		},
 		{
-			name:       "auto+domains => domain",
-			rec:        PublicAccessRecord{Intent: PublicAccessAuto},
-			obs:        PublicAccessObserved{Domains: []string{"example.com"}},
+			name:       "auto+stamp+off+domains => domain",
+			rec:        PublicAccessRecord{Intent: PublicAccessAuto, SubdomainEnabledByZcpAt: "2026-01-01T00:00:00Z"},
+			obs:        PublicAccessObserved{Subdomain: SubdomainOff, Domains: []string{"example.com"}},
 			wantIntent: PublicAccessDomain,
 			wantChange: true,
 		},
 		{
-			name:       "domain+no domains => auto",
+			name:       "unstamped domain removed with subdomain off",
 			rec:        PublicAccessRecord{Intent: PublicAccessDomain},
-			obs:        PublicAccessObserved{},
+			obs:        PublicAccessObserved{Subdomain: SubdomainOff},
+			wantIntent: PublicAccessAuto,
+			wantChange: true,
+		},
+		{
+			name:       "stamped domain removed with subdomain on",
+			rec:        PublicAccessRecord{Intent: PublicAccessDomain, SubdomainEnabledByZcpAt: "2026-01-01T00:00:00Z"},
+			obs:        PublicAccessObserved{Subdomain: SubdomainOn},
+			wantIntent: PublicAccessAuto,
+			wantChange: true,
+		},
+		{
+			name:       "stamped domain removed with subdomain enabling",
+			rec:        PublicAccessRecord{Intent: PublicAccessDomain, SubdomainEnabledByZcpAt: "2026-01-01T00:00:00Z"},
+			obs:        PublicAccessObserved{Subdomain: SubdomainEnabling},
 			wantIntent: PublicAccessAuto,
 			wantChange: true,
 		},
@@ -70,12 +87,18 @@ func TestReconcilePublicAccess_Transitions_Table(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
+			want := c.rec
+			want.Intent = c.wantIntent
 			out, changed := ReconcilePublicAccess(c.rec, c.obs)
-			if out.Intent != c.wantIntent {
-				t.Errorf("Intent = %q, want %q", out.Intent, c.wantIntent)
+			if out != want {
+				t.Errorf("record = %+v, want %+v", out, want)
 			}
 			if changed != c.wantChange {
 				t.Errorf("changed = %v, want %v", changed, c.wantChange)
+			}
+			again, changedAgain := ReconcilePublicAccess(out, c.obs)
+			if again != out || changedAgain {
+				t.Errorf("second reconcile = %+v, changed = %v, want %+v, changed = false", again, changedAgain, out)
 			}
 		})
 	}

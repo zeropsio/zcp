@@ -80,14 +80,13 @@ type PublicAccessRecord struct {
 // ReconcilePublicAccess applies PA-2/PA-3 to a stored record given a fresh
 // live observation. Pure — no I/O, no clock reads. Returns the reconciled
 // record and whether it differs from rec (so callers can skip a write when
-// nothing changed).
+// nothing changed). The same observation leaves the reconciled record unchanged.
 //
 // Rules, in order:
 //  1. Domains ≠ ∅ ⇒ Intent = domain (PA-3) — domains win over everything.
-//  2. Stamped ∧ observed off ∧ Intent ∈ {auto, subdomain} ⇒ Intent = none
+//  2. Stamped ∧ observed off ∧ Intent ∈ {auto, subdomain, domain} ⇒ Intent = none
 //     (PA-2 — the user switched it off after zcp's one-time auto-enable).
-//  3. Intent == domain ∧ no domains ⇒ Intent = auto (the user removed the
-//     domain; the stamp, if any, still blocks a second auto-enable).
+//  3. Remaining domain intent ⇒ Intent = auto (PA-3 — the domain was removed).
 //  4. Otherwise unchanged.
 func ReconcilePublicAccess(rec PublicAccessRecord, obs PublicAccessObserved) (PublicAccessRecord, bool) {
 	out := rec
@@ -95,9 +94,9 @@ func ReconcilePublicAccess(rec PublicAccessRecord, obs PublicAccessObserved) (Pu
 	case len(obs.Domains) > 0:
 		out.Intent = PublicAccessDomain
 	case rec.SubdomainEnabledByZcpAt != "" && obs.Subdomain == SubdomainOff &&
-		(rec.Intent == PublicAccessAuto || rec.Intent == PublicAccessSubdomain):
+		(rec.Intent == PublicAccessAuto || rec.Intent == PublicAccessSubdomain || rec.Intent == PublicAccessDomain):
 		out.Intent = PublicAccessNone
-	case rec.Intent == PublicAccessDomain && len(obs.Domains) == 0:
+	case rec.Intent == PublicAccessDomain:
 		out.Intent = PublicAccessAuto
 	}
 	return out, out != rec
