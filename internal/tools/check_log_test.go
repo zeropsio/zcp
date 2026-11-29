@@ -90,7 +90,7 @@ func TestCheckLog_KL1_AsksHQForTheChecksOrOneChecksLog(t *testing.T) {
 			if tt.wantError && tt.status == 400 && extractText(result) != "HQ says `check` is not valid." {
 				t.Errorf("HQ's invalid field: %q", extractText(result))
 			}
-			if tt.name == "superseded log" && !strings.Contains(extractText(result), "This log is for commit old; the change is now at abc123.") {
+			if tt.name == "superseded log" && !strings.Contains(extractText(result), "This log is for commit old. The branch is now at abc123.") {
 				t.Errorf("superseded answer: %q", extractText(result))
 			}
 			if tt.name == "review setup" && !strings.Contains(extractText(result), "https://stage.example/health") {
@@ -149,7 +149,7 @@ func TestCheckLog_KL2_SaysHQsAnswerAsLines(t *testing.T) {
 		name, answer, want string
 		log                bool
 	}{
-		{"checks", `{"head":"abc123","checks":[{"id":138175492335,"name":"build","conclusion":"failure","url":"https://github.com/check/1"},{"id":138175492336,"name":"lint","conclusion":"timed_out","url":"https://github.com/check/2"}]}`, "Failing checks of change #7 in app at commit abc123:\n- build: failure, check run 138175492335, https://github.com/check/1\n- lint: timed_out, check run 138175492336, https://github.com/check/2", false},
+		{"checks", `{"head":"abc123","checks":[{"id":138175492335,"name":"build","conclusion":"failure","url":"https://github.com/check/1"},{"id":138175492336,"name":"lint","conclusion":"timed_out","url":"https://github.com/check/2"}]}`, "Failing checks for #7 in app at commit abc123:\n- build: failure, check run 138175492335, https://github.com/check/1\n- lint: timed_out, check run 138175492336, https://github.com/check/2", false},
 		{"none", `{"head":"abc123","checks":[]}`, "No check run is failing on commit abc123.", false},
 		{"no head", `{"head":null,"checks":[]}`, "No check run is failing on commit null.", false},
 		{"whole log", `{"check":{"id":138175492335,"name":"build","conclusion":"failure","url":"https://github.com/check/1"},"head":"abc123","lines":400,"whole":true,"selected":5,"entries":[{"n":301,"text":"starting"},{"n":302,"text":"long line","cut":true},{"n":303,"text":"failed"}]}`, "build (failure), check run 138175492335, commit abc123: 400 lines read, 5 selected, 3 shown.\n301: starting\n302: long line …[cut]\n303: failed", true},
@@ -178,7 +178,7 @@ func TestCheckLog_KL2_SaysHQsAnswerAsLines(t *testing.T) {
 // witness: internal/tools/hq_check_log.go | refusal.Reason == "actions_not_granted" → refusal.Reason == "other"
 func TestCheckLog_KL3_SaysEachRefusalAndWhetherToAskAgain(t *testing.T) {
 	t.Parallel()
-	const own = "This Mate reads the checks of its own open changes only; `status` lists them."
+	const own = "This Mate reads checks for its own open drafts and changes. See `status` for the list."
 	const later = "GitHub or HQ did not answer; nothing to fix on your side, ask again later."
 	tests := []struct {
 		name string
@@ -187,11 +187,11 @@ func TestCheckLog_KL3_SaysEachRefusalAndWhetherToAskAgain(t *testing.T) {
 	}{
 		{"actions grant", &hq.RefusedError{Status: 409, Code: "conflict", Reason: "actions_not_granted"}, "HQ's GitHub app may not read Actions logs for this repository (it lacks Actions: read). Nothing reads the log until a person grants it on GitHub: tell your person. The checks' pages are in the list."},
 		{"no log", &hq.RefusedError{Status: 409, Code: "conflict", Reason: "check_has_no_log"}, "GitHub keeps no log for this check run: it is not a GitHub Actions job, is still running, or its log expired."},
-		{"not this head", &hq.RefusedError{Status: 404, Code: "not_found", Reason: "check_not_found"}, "No such check run on this change's commit. Call the tool without `check` for the ones failing now."},
+		{"not this head", &hq.RefusedError{Status: 404, Code: "not_found", Reason: "check_not_found"}, "No such check run on the branch's current commit. Call the tool without `check` for the ones failing now."},
 		{"another Mate", &hq.RefusedError{Status: 403, Code: "forbidden", Reason: "not_your_change"}, own},
 		{"merged", &hq.RefusedError{Status: 409, Code: "conflict", Reason: "change_not_open", State: "merged"}, "change #7 was merged."},
-		{"closed", &hq.RefusedError{Status: 409, Code: "conflict", Reason: "change_not_open", State: "closed"}, "change #7 was closed."},
-		{"not open", &hq.RefusedError{Status: 409, Code: "conflict", Reason: "change_not_open"}, "change #7 is not open."},
+		{"closed", &hq.RefusedError{Status: 409, Code: "conflict", Reason: "change_not_open", State: "closed"}, "#7 was closed."},
+		{"not open", &hq.RefusedError{Status: 409, Code: "conflict", Reason: "change_not_open"}, "#7 is not open."},
 		{"no change", &hq.RefusedError{Status: 404, Code: "change_not_found", Reason: "change_not_found"}, own},
 		{"invalid match", &hq.RefusedError{Status: 400, Code: "invalid", Reason: "match"}, "HQ says `match` is not valid."},
 		{"invalid range", &hq.RefusedError{Status: 400, Code: "invalid", Reason: "to"}, "HQ says `to` is not valid."},
@@ -221,7 +221,7 @@ func TestCheckLog_KL4_ListsReviewPartsBesideGitHubAndNamesSupersededHeads(t *tes
 		want         []string
 	}{
 		{"both sources", `{"head":"new","checks":[{"id":9,"name":"test","conclusion":"failure","url":"https://github.example/9"}],"previewBuild":{"head":"new","parts":[{"part":"apistage","setup":"api","stage":"api.example","outcome":"failed","phase":"build","appVersionId":"v1","reason":"compile failed"}]}}`, []string{"test: failure, check run 9", "Preview build failed", "setup api, stage api.example, phase build, app version v1: compile failed"}},
-		{"superseded review", `{"head":"new","checks":[],"previewBuild":{"head":"old","parts":[{"part":"api","setup":"api","stage":"api","outcome":"failed","phase":"deploy","appVersionId":"v2","reason":"deploy failed"}]}}`, []string{"Preview build is for commit old; the change is now at new", "setup api"}},
+		{"superseded review", `{"head":"new","checks":[],"previewBuild":{"head":"old","parts":[{"part":"api","setup":"api","stage":"api","outcome":"failed","phase":"deploy","appVersionId":"v2","reason":"deploy failed"}]}}`, []string{"Preview build is for commit old. The branch is now at new", "setup api"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -255,7 +255,7 @@ func TestCheckLog_KL5_ReadsTheNamedReviewPartAndKeepsReadFailuresDistinct(t *tes
 		fetcher     *platform.MockLogFetcher
 		want        []string
 	}{
-		{"build lines", "api", platform.NewMockLogFetcher().WithEntries([]platform.LogEntry{{Facility: "local0", Tag: "zbuilder@v1", Message: "compile error"}}), []string{"setup api", "compile error", "change is now at new"}},
+		{"build lines", "api", platform.NewMockLogFetcher().WithEntries([]platform.LogEntry{{Facility: "local0", Tag: "zbuilder@v1", Message: "compile error"}}), []string{"setup api", "compile error", "The branch is now at new"}},
 		{"no log", "api", platform.NewMockLogFetcher(), []string{"platform keeps no log for this version"}},
 		{"read error", "api", platform.NewMockLogFetcher().WithError(errors.New("backend down")), []string{"could not be read", "backend down"}},
 		{"health", "web", platform.NewMockLogFetcher(), []string{"setup web", "https://web.example/health", "HTTP 503"}},
@@ -285,8 +285,8 @@ func TestCheckLog_KL6_SaysTheChangeStateInHQsRefusal(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct{ state, want string }{
 		{"merged", "change #7 was merged."},
-		{"closed", "change #7 was closed."},
-		{"", "change #7 is not open."},
+		{"closed", "#7 was closed."},
+		{"", "#7 is not open."},
 	} {
 		t.Run(tt.state, func(t *testing.T) {
 			t.Parallel()
@@ -319,7 +319,7 @@ func TestCheckLog_KL7_LabelsTheLogWithItsOwnHead(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			got := checkLogText("app", 7, hq.ChecksAnswer{Head: &tt.current}, &hq.CheckLogAnswer{Head: &tt.logged, Whole: true})
-			if !strings.Contains(got, "commit "+tt.logged+":") || strings.Contains(got, "This log is for commit old; the change is now at new.") != tt.wantSuperseded {
+			if !strings.Contains(got, "commit "+tt.logged+":") || strings.Contains(got, "This log is for commit old. The branch is now at new.") != tt.wantSuperseded {
 				t.Errorf("answer = %q", got)
 			}
 		})

@@ -133,7 +133,7 @@ func reviewBuildLog(ctx context.Context, client platform.Client, fetcher platfor
 		var b strings.Builder
 		fmt.Fprintf(&b, "Preview build setup %s, stage %s, commit %s, phase %s, app version %s: %s.", part.Setup, part.Stage, checks.PreviewBuild.Head, part.Phase, part.AppVersionID, part.Reason)
 		if checks.Head != nil && checks.PreviewBuild.Head != *checks.Head {
-			fmt.Fprintf(&b, " This Preview build is for commit %s; the change is now at %s.", checks.PreviewBuild.Head, *checks.Head)
+			fmt.Fprintf(&b, " This Preview build is for commit %s. The branch is now at %s.", checks.PreviewBuild.Head, *checks.Head)
 		}
 		if part.Phase == previewPhaseHealth {
 			if part.Probe != nil {
@@ -238,10 +238,10 @@ func checkLogRefusal(change int, err error) string {
 	case refusal.Status == http.StatusConflict && refusal.Code == conflict && refusal.Reason == "check_has_no_log":
 		return "GitHub keeps no log for this check run: it is not a GitHub Actions job, is still running, or its log expired."
 	case refusal.Status == http.StatusNotFound && refusal.Code == "not_found" && refusal.Reason == "check_not_found":
-		return "No such check run on this change's commit. Call the tool without `check` for the ones failing now."
+		return "No such check run on the branch's current commit. Call the tool without `check` for the ones failing now."
 	case refusal.Status == http.StatusForbidden && refusal.Code == "forbidden" && refusal.Reason == "not_your_change",
 		refusal.Status == http.StatusNotFound && refusal.Code == "change_not_found":
-		return "This Mate reads the checks of its own open changes only; `status` lists them."
+		return "This Mate reads checks for its own open drafts and changes. See `status` for the list."
 	case refusal.Status == http.StatusBadRequest && refusal.Code == "invalid":
 		return fmt.Sprintf("HQ says `%s` is not valid.", refusal.Reason)
 	case refusal.Status == http.StatusConflict && refusal.Code == conflict && refusal.Reason == "github_unavailable",
