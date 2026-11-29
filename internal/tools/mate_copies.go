@@ -280,7 +280,10 @@ func KeepMateCopies(ctx context.Context, env func() func(string) string, statusP
 		deps: liveDevGitDeps(env, log), ssh: platform.NewSystemSSHDeployer(),
 		done: make(chan mateCopyWaited, 64), scanDone: make(chan struct{}, 1),
 		active: map[mateCopyWaitKey]mateCopyActive{}, seen: map[mateCopyWaitKey]string{}}
-	o.bootLeases(ctx)
+	if d, ok := o.deps(ctx); ok {
+		leaseDeps := LeaseDepsFor(d.client, d.rt.ProjectID, stateDir, ops.NewSwarmFactory(&http.Client{Timeout: ops.LeaseCallTimeout}), nil, d.ssh, d.rt)
+		o.bootLeases(ctx, leaseDeps)
+	}
 	o.scan(ctx)
 	o.observe(ctx)
 	o.run(ctx, watcher, changed)
@@ -386,20 +389,15 @@ func (o *mateCopyObserver) scan(ctx context.Context) {
 }
 
 // bootLeases reads each held lease once after publishing unknown.
-func (o *mateCopyObserver) bootLeases(ctx context.Context) {
+func (o *mateCopyObserver) bootLeases(ctx context.Context, d ops.LeaseDeps) {
 	status, err := mate.ReadStatus(o.statusPath)
 	if err != nil || status.Copies == nil {
-		return
-	}
-	d, ok := o.deps(ctx)
-	if !ok {
 		return
 	}
 	for _, lease := range status.Copies.Leases {
 		target := ops.MateCopyTarget{Hostname: lease.Alias, Pool: lease.Pool, Branch: lease.Branch, AcquiredAt: lease.AcquiredAt, State: lease.State, StateAt: lease.StateAt}
 		go func() {
-			ld := LeaseDepsFor(d.client, d.rt.ProjectID, o.stateDir, ops.NewSwarmFactory(&http.Client{Timeout: ops.LeaseCallTimeout}), nil, d.ssh, d.rt)
-			info, exists, checkErr := ops.LeaseTargetChecked(ctx, ld, target.Hostname, "observed")
+			info, exists, checkErr := ops.LeaseTargetChecked(ctx, d, target.Hostname, "observed")
 			if checkErr != nil {
 				// The copy stays unknown until its next read: say why this one did not happen.
 				o.log(fmt.Sprintf("copy observer cannot read lease %s at boot: %v", target.Hostname, checkErr))
@@ -414,9 +412,18 @@ func (o *mateCopyObserver) bootLeases(ctx context.Context) {
 				}
 				return
 			}
-			read, _ := ops.ReadDevServers(ctx, d.ssh, target.Hostname, supervisorRoot(o.stateDir, target.Hostname))
-			if err := ops.ReportMateCopy(ctx, ld, o.statusPath, target, read); err != nil {
+			read, readErr := ops.ReadDevServers(ctx, d.SSH, target.Hostname, supervisorRoot(d.StateDir, target.Hostname))
+			if err := ops.ReportMateCopy(ctx, d, o.statusPath, target, read); err != nil {
 				o.log("copy observer cannot read lease state")
+			}
+			if readErr != nil {
+				return
+			}
+			read.Service = info.Pool
+			result := &ops.DevServerResult{Hostname: info.Alias, Pool: info.Pool, Read: read}
+			states := ops.DevServerStates(ctx, d.Client, d.ProjectID, result)
+			if err := ops.StoreMateLeaseServers(d.StateDir, o.statusPath, info, states, read.ReadAt); err != nil {
+				o.log("copy observer cannot publish lease servers")
 			}
 		}()
 	}
