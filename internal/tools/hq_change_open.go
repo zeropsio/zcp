@@ -199,7 +199,10 @@ func holdOpenLease(ctx context.Context, stateDir string, hqc hq.Client, target c
 	classic := strings.TrimSpace(service) != "" && target.Lease == "" && !target.Pair.DevIsPool()
 	remote := ""
 	if !classic {
-		remote, _ = hqc.RepoURL(target.AppID, target.Repo)
+		var err error
+		if remote, err = hqc.RepoURL(target.AppID, target.Repo); err != nil {
+			return ops.LeaseOpening{}, nil, fmt.Errorf("address the change's repository: %w", err)
+		}
 	}
 	unlock, err := ops.HoldHQLeaseOpening(ctx, stateDir, remote, target.AppID, target.Repo, target.Branch)
 	if err != nil {
