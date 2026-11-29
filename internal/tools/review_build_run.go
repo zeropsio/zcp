@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
@@ -255,7 +254,7 @@ func (r *previewStageRun) part(ctx context.Context, binding previewBinding, part
 		return nil
 	}
 	fail := func(phase, reason string) error {
-		part.Outcome, part.Phase, part.Reason = reviewOutcomeFailed, phase, previewReason(reason)
+		part.Outcome, part.Phase, part.Reason = reviewOutcomeFailed, phase, reason
 		return step(phase, reviewOutcomeFailed)
 	}
 	advanceDeploy := func() error {
@@ -277,8 +276,14 @@ func (r *previewStageRun) part(ctx context.Context, binding previewBinding, part
 		if err := step(phase, previewStarted); err != nil {
 			return fmt.Errorf("report %s start for the failed candidate: %w", phase, err)
 		}
-		lines, _ := ops.FetchVersionBuildLogs(ctx, r.d.client, r.d.logFetcher, r.d.rt.ProjectID, binding.stage.Part, part.AppVersionID, 200)
-		return fail(phase, previewVersionFailureReason(status, lines))
+		reason := status
+		lines, err := ops.FetchVersionBuildLogs(ctx, r.d.client, r.d.logFetcher, r.d.rt.ProjectID, binding.stage.Part, part.AppVersionID, 200)
+		if err == nil && len(lines) > 0 {
+			if line := reviewFailureLine(lines); line != "" {
+				reason = line
+			}
+		}
+		return fail(phase, reviewReason(phase, reason))
 	}
 	svc, found, err := reviewReadStageVersion(ctx, r.d, binding.id, r.candidate)
 	if err != nil {
@@ -310,7 +315,7 @@ func (r *previewStageRun) part(ctx context.Context, binding previewBinding, part
 		if err != nil {
 			var conflict *ops.MergeConflictError
 			if errors.As(err, &conflict) {
-				return fail(reviewPhaseBuild, conflict.Error())
+				return fail(reviewPhaseBuild, previewReason(conflict.Error()))
 			}
 			var setupErr *reviewSetupError
 			if errors.As(err, &setupErr) {
@@ -367,24 +372,10 @@ func (r *previewStageRun) part(ctx context.Context, binding previewBinding, part
 		part.Outcome, part.Phase, part.Reason = previewOK, "", ""
 		return step(previewPhaseHealth, previewPassed)
 	case reviewOutcomeFailed:
-		return fail(previewPhaseHealth, reason)
+		return fail(previewPhaseHealth, previewReason(reason))
 	default:
 		return unavailable(reason)
 	}
-}
-
-// Build output can contain credentials. HQ receives a numeric exit status or
-// the recognized platform failure status when an exit status is unavailable.
-func previewVersionFailureReason(status string, lines []string) string {
-	if code, ok := strings.CutPrefix(reviewFailureLine(lines), "exit "); ok {
-		if exitStatus, err := strconv.ParseUint(code, 10, 8); err == nil && exitStatus != 0 {
-			return fmt.Sprintf("exit %d", exitStatus)
-		}
-	}
-	if reviewFailedStatus(status) {
-		return status
-	}
-	return ""
 }
 
 // Build output is unstructured: prefer the last recognizable diagnostic to
