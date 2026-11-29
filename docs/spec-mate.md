@@ -2641,8 +2641,9 @@ checkout names `HEAD` as its branch.
 
 `unsaved` counts files with uncommitted changes. `unpushed` counts commits missing from the
 branch's local tracking ref for HQ Git, or from its local tracking ref for main when the branch
-has never been pushed. `address` is present only for a copy with a running dev server at that
-address. zcp reports Git and dev server facts. The Mate server owns any association with its work.
+has never been pushed. For a detached checkout it counts commits absent from every cached HQ Git
+branch. `address` is present only for a copy with a running dev server at that address. zcp
+reports Git and dev server facts. The Mate server owns any association with its work.
 
 The read shares the 3 s deadline of W-4 across all hosts and makes no retries. It neither fetches
 nor starts a container, acquires or releases a place, writes state or takes a lease lock.

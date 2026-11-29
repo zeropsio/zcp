@@ -155,13 +155,13 @@ func (v SupervisorVersion) Supports(capability string) bool {
 // readDevServersCmd reads, in one round trip, the supervisor's version and
 // state and the repo's declaration, each section closed by its exit code.
 func readDevServersCmd(root string) string {
-	file := devDeclarationFile(root)
+	file := shellQuote(devDeclarationFile(root))
 	return `if command -v zcp-devsup >/dev/null 2>&1; then ` +
 		`zcp-devsup ctl version --json 2>/dev/null; c=$?; echo; echo "@@zcp-devsup version $c"; ` +
 		`zcp-devsup ctl status --json 2>/dev/null; c=$?; echo; echo "@@zcp-devsup status $c"; ` +
 		`else echo "@@zcp-devsup version 127"; fi; ` +
 		`ss -ltn 2>/dev/null; echo "@@zcp-devsup listen 0"; ` +
-		`if [ -f '` + file + `' ]; then cat '` + file + `'; echo; echo "@@zcp-devsup declaration 0"; ` +
+		`if [ -f ` + file + ` ]; then cat ` + file + `; echo; echo "@@zcp-devsup declaration 0"; ` +
 		`else echo "@@zcp-devsup declaration 1"; fi`
 }
 

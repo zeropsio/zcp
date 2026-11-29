@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -15,7 +16,7 @@ import (
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
-// witness: cmd/zcp/mate.go | []string{"run-version"} → []string{"version-run"}
+// witness: cmd/zcp/mate.go | "run-version", inventoryVerb → "version-run", inventoryVerb
 func TestMateStatus_GLRunVersion_AdvertisesVersionRuns(t *testing.T) {
 	t.Parallel()
 	for _, version := range []string{"dev", "v9.400.0"} {
@@ -26,7 +27,13 @@ func TestMateStatus_GLRunVersion_AdvertisesVersionRuns(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if !bytes.Contains(body, []byte(`"capabilities":["run-version"]`)) {
+				var answer struct {
+					Capabilities []string `json:"capabilities"`
+				}
+				if err := json.Unmarshal(body, &answer); err != nil {
+					t.Fatal(err)
+				}
+				if !slices.Contains(answer.Capabilities, "run-version") {
 					t.Fatal("the Mate boot answer cannot enable accepted-version runs")
 				}
 			})
