@@ -2,8 +2,11 @@ package tools
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/google/jsonschema-go/jsonschema"
@@ -13,6 +16,7 @@ import (
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
@@ -31,28 +35,126 @@ type LeaseInput struct {
 	Action string `json:"action"`
 	Pool   string `json:"pool,omitempty"`
 	// Pools is a group acquire: one lease per pool on the branch (DP-17).
-	Pools  []string `json:"pools,omitempty"`
-	Branch string   `json:"branch,omitempty"`
-	// From is the branch an acquire cuts a branch new to origin from (DP-6).
-	From  string    `json:"from,omitempty"`
-	Repo  string    `json:"repo,omitempty"`
-	Lease string    `json:"lease,omitempty"`
-	Force *FlexBool `json:"force,omitempty"`
+	Pools   []string            `json:"pools,omitempty"`
+	Branch  string              `json:"branch,omitempty"`
+	From    string              `json:"from,omitempty"`
+	Base    json.RawMessage     `json:"base,omitempty"`
+	Ask     *leaseStartAskInput `json:"ask,omitempty"`
+	Combine []int               `json:"combine,omitempty"`
+	Repo    string              `json:"repo,omitempty"`
+	Lease   string              `json:"lease,omitempty"`
+	Force   *FlexBool           `json:"force,omitempty"`
+}
+
+type leaseStartAskInput struct {
+	Likely json.RawMessage `json:"likely"`
+	Reason string          `json:"reason"`
 }
 
 // leaseInputSchema is explicit because force is a FlexBool (an agent that
 // stringifies booleans must not be bounced by the schema).
 func leaseInputSchema() *jsonschema.Schema {
+	main := func() *jsonschema.Schema { return &jsonschema.Schema{Type: "string", Enum: []any{"main"}} }
 	return objectSchema(map[string]*jsonschema.Schema{
 		"action": {Type: "string", Description: "acquire, status, release, rollout, sync, park or unpark."},
 		"pool":   {Type: "string", Description: "Pool service hostname. acquire (or pools), rollout: required. status: optional (default every pool)."},
 		"pools":  {Type: "array", Items: &jsonschema.Schema{Type: "string"}, Description: "acquire: one lease per pool on the branch, all or none."},
-		"branch": {Type: "string", Description: "acquire: a branch of your own to check out, never main; a new one is cut from main. release: every lease of it, all or none."},
-		"from":   {Type: "string", Description: "acquire: cut a new branch from this one instead."},
-		"repo":   {Type: "string", Description: "acquire: https clone URL; default the pool's recorded repository. release: the branch's, if several."},
-		"lease":  {Type: "string", Description: "release, sync, park, unpark: the lease alias <pool>-<number> from acquire or status (not a secret)."},
-		"force":  flexBoolSchema("release: discard unpushed commits and uncommitted files (default false: refused while any exist)."),
+		"branch": {Type: "string", Description: "acquire: a branch of your own to check out, other than main. release: every lease of it, all or none."},
+		"from":   {Type: "string", Description: "acquire: a current Accepted commit in the Mate's repository, or an origin branch outside HQ. Prefer base for the person's choice."},
+		"base": {Description: "acquire: the person's choice of main or an Accepted version.", AnyOf: []*jsonschema.Schema{
+			main(), objectSchema(map[string]*jsonschema.Schema{"change": {Type: "integer"}, "version": {Type: "integer"}}, "change", "version"),
+		}},
+		"ask": objectSchema(map[string]*jsonschema.Schema{
+			"likely": {AnyOf: []*jsonschema.Schema{main(), {Type: "integer"}}},
+			"reason": {Type: "string", Enum: []any{"same-files", "nothing-in-common"}},
+		}, "likely", "reason"),
+		"combine": {Type: "array", Items: &jsonschema.Schema{Type: "integer"}, Description: "acquire: combine these open changes of this Mate on a new branch from main."},
+		"repo":    {Type: "string", Description: "acquire: https clone URL; default the pool's recorded repository. release: the branch's, if several."},
+		"lease":   {Type: "string", Description: "release, sync, park, unpark: the lease alias <pool>-<number> from acquire or status (not a secret)."},
+		"force":   flexBoolSchema("release: discard unpushed commits and uncommitted files (default false: refused while any exist)."),
 	}, "action")
+}
+
+func leaseStartInput(input LeaseInput) (ops.LeaseStartRequest, error) {
+	request := ops.LeaseStartRequest{Combine: input.Combine}
+	refuse := func(message string) (ops.LeaseStartRequest, error) {
+		return ops.LeaseStartRequest{}, platform.NewPlatformError(platform.ErrInvalidParameter, message,
+			"Use the choices in the acquire answer.")
+	}
+	switch {
+	case len(input.Base) != 0:
+		if input.Ask != nil || input.Combine != nil {
+			return refuse("Choose one of base, ask or combine.")
+		}
+		request.Base = &topology.ChangeVersion{}
+		if string(input.Base) != `"main"` {
+			var base struct {
+				Change  int `json:"change"`
+				Version int `json:"version"`
+			}
+			if err := json.Unmarshal(input.Base, &base); err != nil || base.Change <= 0 || base.Version <= 0 {
+				return refuse("Base is main or a change and its Accepted version.")
+			}
+			request.Base.Number, request.Base.Version = base.Change, base.Version
+		}
+	case input.Ask != nil:
+		if input.Combine != nil {
+			return refuse("Choose one of base, ask or combine.")
+		}
+		ask := ops.LeaseStartAsk{Reason: input.Ask.Reason}
+		if string(input.Ask.Likely) != `"main"` {
+			if err := json.Unmarshal(input.Ask.Likely, &ask.Likely); err != nil || ask.Likely <= 0 {
+				return refuse("Likely is main or one change number.")
+			}
+		}
+		if ask.Reason != "same-files" && ask.Reason != "nothing-in-common" {
+			return refuse("Ask needs reason same-files or nothing-in-common.")
+		}
+		request.Ask = &ask
+	}
+	return request, nil
+}
+
+type leaseStartCandidate struct {
+	Number       int     `json:"number"`
+	Version      int     `json:"version"`
+	Title        string  `json:"title"`
+	AuthorUserID *string `json:"authorUserId"`
+	AcceptedAt   string  `json:"acceptedAt"`
+}
+
+type leaseStartChoices struct {
+	Repo       string                `json:"repo"`
+	Candidates []leaseStartCandidate `json:"candidates"`
+}
+
+func leaseStartOffer(offer *ops.LeaseStartOffer) *mcp.CallToolResult {
+	choices := leaseStartChoices{Repo: offer.Repo, Candidates: make([]leaseStartCandidate, 0, len(offer.Candidates))}
+	for _, c := range offer.Candidates {
+		choices.Candidates = append(choices.Candidates, leaseStartCandidate{
+			Number: c.Number, Version: c.AcceptedVersion, Title: c.Title, AuthorUserID: c.AuthorUserID, AcceptedAt: c.AcceptedAt,
+		})
+	}
+	if offer.Ask == nil {
+		return jsonResult(map[string]any{
+			"candidates":  map[string]leaseStartChoices{"start": choices},
+			"nextActions": `If the person named the starting base, acquire again with base="main" or base={"change":number,"version":version}. Otherwise acquire again with ask, marking likely as main or one listed number and reason as same-files or nothing-in-common.`,
+		})
+	}
+	likely := json.RawMessage(`"main"`)
+	if offer.Ask.Likely != 0 {
+		likely = strconv.AppendInt(nil, int64(offer.Ask.Likely), 10)
+	}
+	question := struct {
+		ID string `json:"id"`
+		leaseStartChoices
+		Likely json.RawMessage `json:"likely"`
+		Reason string          `json:"reason"`
+	}{ID: rand.Text(), leaseStartChoices: choices, Likely: likely, Reason: offer.Ask.Reason}
+	return jsonResult(map[string]any{
+		"requested":   map[string]any{"start": question},
+		"nextActions": `Say one sentence that you asked where to start in the card, then end your turn. When the answer is main, acquire with base="main". For change:<number>@<version>, acquire with base={"change":number,"version":version}. For again, acquire without base or ask to read the current choices.`,
+	})
 }
 
 // leaseDeps wires the lease operations: with a mounter (container mode) a
@@ -185,10 +287,17 @@ func acquireLease(ctx context.Context, deps ops.LeaseDeps, httpClient ops.HTTPDo
 		return convertError(platform.NewPlatformError(platform.ErrInvalidParameter,
 			"acquire needs pool", "Pass the pool service's hostname as pool, or several as pools")), nil, nil
 	}
-	change, err := ops.LeaseAcquireGroupChangeFrom(ctx, deps, pools, input.Repo, input.Branch, input.From)
+	request, err := leaseStartInput(input)
+	if err != nil {
+		return convertError(err), nil, nil
+	}
+	change, err := ops.LeaseAcquireStart(ctx, deps, pools, input.Repo, input.Branch, input.From, request)
 	if err != nil {
 		// The refusal names every pool: it does not identify which token failed.
 		return convertError(withLeaseSSHStderr(err), WithMatePoolCredential(rt.MateEnabled, pools...)), nil, nil
+	}
+	if change.Offer != nil {
+		return leaseStartOffer(change.Offer), nil, nil
 	}
 	if rt.MateEnabled {
 		// A live session sharing a lease can refuse its release (DP-35).
@@ -239,9 +348,9 @@ func registerLease(srv *mcp.Server, deps ops.LeaseDeps, httpClient ops.HTTPDoer,
 			return convertError(platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 				"No state directory: leases are recorded under .zcp/state/leases", "Run zcp from the project's working directory")), nil, nil
 		}
-		if input.From != "" && input.Action != leaseActionAcquire {
+		if input.Action != leaseActionAcquire && (input.From != "" || len(input.Base) != 0 || input.Ask != nil || input.Combine != nil) {
 			return convertError(platform.NewPlatformError(platform.ErrInvalidParameter,
-				"from is an acquire's: the branch a new branch is cut from", "Pass from only with action=acquire")), nil, nil
+				"From, base, ask and combine choose a branch start.", "Pass them with action=acquire.")), nil, nil
 		}
 		if input.Pools != nil && input.Action != leaseActionAcquire {
 			return convertError(platform.NewPlatformError(platform.ErrInvalidParameter,
@@ -382,6 +491,9 @@ func leaseAcquireNext(views []ops.LeaseView) string {
 	}
 	if len(reused) > 0 {
 		next += fmt.Sprintf(" %s was already held for this branch (reused): the same container, not a second one.", strings.Join(reused, ", "))
+	}
+	if views[0].Start != nil && !views[0].Reused {
+		next += fmt.Sprintf(" Push this branch to HQ with zcp git %s push origin %s before opening its change.", views[0].Alias, views[0].Branch)
 	}
 	return next + leaseDevServersNext(views) + leaseParkedNext(views) + " zerops_lease action=status shows every lease."
 }

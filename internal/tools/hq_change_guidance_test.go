@@ -43,7 +43,7 @@ func plannedRoute(plan *workflow.WhereCopy) repoRoute {
 	return repoRoute{host: "appdev"}.readingCopy(func(string, string) workflow.WhereCopy { return read }, "app")
 }
 
-// witness: internal/tools/hq_change.go | route.take("<branch>"), hqBase → route.git("fetch origin <branch>", "checkout <branch>"), hqBase
+// witness: internal/tools/hq_change.go | route.take("<branch>"), start → route.git("fetch origin <branch>", "checkout <branch>"), start
 func TestHQChange_DGOpen_TakesABranchOnlyWhereTheCheckoutMayMove(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -82,7 +82,11 @@ func TestHQChange_DGNewWork_CutsFromMainOnlyWhereTheCheckoutMayMove(t *testing.T
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			text := openChangesWords([]workflow.HQChange{{Number: 7, Branch: "feature"}}, plannedRoute(tc.copy), time.Time{}, nil)
-			if want := "cut from an up-to-date \"main\" (" + tc.cut + "), opening its own change"; !strings.Contains(text, want) {
+			want := "cut from an up-to-date \"main\" (" + tc.cut + "), opening its own change"
+			if tc.copy == nil {
+				want = "started with " + tc.cut + " using HQ's starting choices, opening its own change"
+			}
+			if !strings.Contains(text, want) {
 				t.Errorf("open changes = %q; want %q", text, want)
 			}
 		})
@@ -100,7 +104,7 @@ func TestHQChange_DGMerged_BringsMainUpToDateOnlyWhereTheCheckoutMayMove(t *test
 		{"dirty on another branch", occupiedCopy(), "bring it up to date in its dev service appdev (occupied by other: ask the person), and cut the next work's branch from it"},
 		{"clean and handed over", handedOverCopy(), "bring it up to date in its dev service appdev (`zcp git appdev checkout main && zcp git appdev fetch origin && zcp git appdev merge --ff-only origin/main`), and cut the next work's branch from it"},
 		{"not read", unreadCopy(), "bring it up to date in its dev service appdev (unknown: checkout appdev branch was not read), and cut the next work's branch from it"},
-		{"dev pool", nil, "cut the next work's branch from it in a lease of the dev pool webpool (`zerops_lease action=\"acquire\" pool=\"webpool\" branch=\"<branch>\"` cuts a new branch from \"main\")"},
+		{"dev pool", nil, "acquire a lease of dev pool webpool for the next work (`zerops_lease action=\"acquire\" pool=\"webpool\" branch=\"<branch>\"` uses HQ's starting choices)"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

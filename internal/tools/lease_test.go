@@ -2,6 +2,7 @@
 package tools
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -21,12 +22,83 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/ops/devservertest"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
+
+// witness: internal/tools/lease.go | likely = strconv.AppendInt(nil, int64(offer.Ask.Likely), 10) → likely = strconv.AppendInt(nil, int64(offer.Ask.Likely)+1, 10)
+func TestLeaseStart_HCStartAsk_PreservesTheOfferAndAnswerInputs(t *testing.T) {
+	t.Parallel()
+	const choices = `[{"number":8,"version":2,"title":"Inputs","authorUserId":"author","acceptedAt":"2026-11-29T10:00:00Z"},{"number":4,"version":1,"title":"Outputs","authorUserId":null,"acceptedAt":"2026-11-28T10:00:00Z"}]`
+	author := "author"
+	candidates := []hq.StartCandidate{
+		{Number: 8, AcceptedVersion: 2, Title: "Inputs", AuthorUserID: &author, AcceptedAt: "2026-11-29T10:00:00Z", AcceptedHead: "accepted"},
+		{Number: 4, AcceptedVersion: 1, Title: "Outputs", AcceptedAt: "2026-11-28T10:00:00Z"},
+	}
+	for _, tc := range []struct {
+		name, likely, reason string
+		ask                  *ops.LeaseStartAsk
+		follow               string
+		input                LeaseInput
+		wantBase             *topology.ChangeVersion
+	}{
+		{name: "read choices", follow: "the person named the starting base"},
+		{name: "main", likely: `"main"`, reason: "nothing-in-common", ask: &ops.LeaseStartAsk{Reason: "nothing-in-common"},
+			follow: `main, acquire with base="main"`, input: LeaseInput{Base: json.RawMessage(`"main"`)}, wantBase: &topology.ChangeVersion{}},
+		{name: "change:8@2", likely: "8", reason: "same-files", ask: &ops.LeaseStartAsk{Likely: 8, Reason: "same-files"},
+			follow: `change:<number>@<version>, acquire with base={"change":number,"version":version}`,
+			input:  LeaseInput{Base: json.RawMessage(`{"change":8,"version":2}`)}, wantBase: &topology.ChangeVersion{Number: 8, Version: 2}},
+		{name: "again", likely: "8", reason: "same-files", ask: &ops.LeaseStartAsk{Likely: 8, Reason: "same-files"},
+			follow: "again, acquire without base or ask"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			result := leaseStartOffer(&ops.LeaseStartOffer{Repo: "web", Candidates: candidates, Ask: tc.ask})
+			type start struct {
+				ID         string          `json:"id"`
+				Repo       string          `json:"repo"`
+				Candidates json.RawMessage `json:"candidates"`
+				Likely     json.RawMessage `json:"likely"`
+				Reason     string          `json:"reason"`
+			}
+			var answer struct {
+				Candidates map[string]start `json:"candidates"`
+				Requested  map[string]start `json:"requested"`
+				Next       string           `json:"nextActions"`
+			}
+			decoder := json.NewDecoder(strings.NewReader(resultText(t, result)))
+			decoder.DisallowUnknownFields()
+			if err := decoder.Decode(&answer); err != nil {
+				t.Fatal(err)
+			}
+			offered := answer.Candidates["start"]
+			if tc.ask != nil {
+				offered = answer.Requested["start"]
+				if offered.ID == "" || len(answer.Candidates) != 0 ||
+					!strings.Contains(answer.Next, "Say one sentence") || !strings.Contains(answer.Next, "end your turn") {
+					t.Fatalf("requested.start = %+v; follow-on %q", offered, answer.Next)
+				}
+			} else if offered.ID != "" || len(answer.Requested) != 0 {
+				t.Fatalf("candidates response also requested an ask: %+v", answer)
+			}
+			var compact bytes.Buffer
+			// Compare the contained JSON's exact fields and order, including null author.
+			if err := json.Compact(&compact, offered.Candidates); err != nil || offered.Repo != "web" || compact.String() != choices ||
+				string(offered.Likely) != tc.likely || offered.Reason != tc.reason || !strings.Contains(answer.Next, tc.follow) {
+				t.Fatalf("start for %s = %s, likely %s reason %s, next %q", offered.Repo, offered.Candidates, offered.Likely, offered.Reason, answer.Next)
+			}
+			request, err := leaseStartInput(tc.input)
+			if err != nil || !reflect.DeepEqual(request.Base, tc.wantBase) || request.Ask != nil || request.Combine != nil {
+				t.Fatalf("acquire after %s = %+v, %v, want base %+v", tc.name, request, err, tc.wantBase)
+			}
+		})
+	}
+}
 
 const (
 	leaseTestToken = "orch-api-token-0001"

@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/topology"
@@ -60,6 +61,7 @@ type envelopeConfig struct {
 	leases       LeaseReader
 	leaseReads   map[string]LeaseRead
 	leasesAlways bool
+	leaseHQ      hq.Identity
 	versionNames VersionNames
 	preview      func(StateEnvelope, []platform.ServiceStack)
 	edit         bool
@@ -81,6 +83,11 @@ func WithEnvelopePreview(preview func(StateEnvelope, []platform.ServiceStack)) E
 // it the envelope carries no leases.
 func WithLeaseReader(r LeaseReader) EnvelopeOption {
 	return func(c *envelopeConfig) { c.leases = r }
+}
+
+// WithLeaseHQ identifies which HQ state and ledger can take over a lease's start.
+func WithLeaseHQ(id hq.Identity) EnvelopeOption {
+	return func(c *envelopeConfig) { c.leaseHQ = id }
 }
 
 // WithLeasesAlwaysRead asks the reader whatever the project holds — the
@@ -217,6 +224,7 @@ func ComputeEnvelope(
 	var records []LeaseSnapshot
 	if cfg.leases != nil {
 		records = readLeaseRecordSnapshots(stateDir)
+		removeOpenedLeaseStarts(stateDir, cfg.leaseHQ, records)
 	}
 	withVersions := readStageVersions(ctx, cfg.versionNames, rt, services, snapshots)
 	if cfg.preview != nil {
@@ -318,6 +326,11 @@ func readLeases(ctx context.Context, cfg envelopeConfig, records []LeaseSnapshot
 	// the empty array on the wire, never an absent key.
 	leases = append([]LeaseSnapshot{}, leases...)
 	for i := range leases {
+		if record := slices.IndexFunc(records, func(r LeaseSnapshot) bool {
+			return r.Alias == leases[i].Alias && r.AcquiredAt == leases[i].AcquiredAt
+		}); record >= 0 {
+			leases[i].Start = records[record].Start
+		}
 		read := reads[leases[i].Alias]
 		leases[i].Activity, leases[i].Unsaved, leases[i].NotAnswering = read.Activity, read.Unsaved, read.NotAnswering
 		if read.DevServers != nil {
@@ -331,6 +344,33 @@ func readLeases(ctx context.Context, cfg envelopeConfig, records []LeaseSnapshot
 		return cmp.Compare(leaseNumber(a.Alias), leaseNumber(b.Alias))
 	})
 	return &leases
+}
+
+func removeOpenedLeaseStarts(stateDir string, id hq.Identity, records []LeaseSnapshot) {
+	if id.Origin == "" || !slices.ContainsFunc(records, func(r LeaseSnapshot) bool { return r.Start != nil }) {
+		return
+	}
+	// The ledger covers an open response before the link sends it. The link
+	// also covers branches that were opened or handed over directly in HQ.
+	kept, _ := ListHQChanges(stateDir)
+	doc, _ := id.ReadMateState()
+	for i := range records {
+		r := &records[i]
+		if r.Start == nil {
+			continue
+		}
+		app, repo, ok := hq.RepoOfURL(id.Origin, r.Repo)
+		if !ok {
+			continue
+		}
+		if slices.ContainsFunc(kept, func(c HQChange) bool {
+			return c.AppID == app && c.Repo == repo && c.Branch == r.Branch
+		}) || (doc.Mate != nil && doc.Mate.AppID != nil && *doc.Mate.AppID == app && slices.ContainsFunc(doc.Mate.Changes, func(c hq.MateChange) bool {
+			return c.Repo == repo && c.Branch == r.Branch
+		})) {
+			r.Start = nil
+		}
+	}
 }
 
 // leaseNumber is the container number at the end of an alias (<pool>-<n>).
@@ -351,13 +391,15 @@ var leaseAliasRe = regexp.MustCompile(`^[a-z][a-z0-9]{0,39}-[0-9]+$`)
 // (.zcp/state/leases/<alias>.json, spec-workflows.md §8 DP-2). The record's
 // lease string is deliberately not a field here: it is never decoded.
 type leaseRecordFields struct {
-	PoolHostname      string `json:"poolHostname"`
-	ContainerNumber   int64  `json:"containerNumber"`
-	ContainerHostname string `json:"containerHostname"`
-	Branch            string `json:"branch"`
-	Repo              string `json:"repo"`
-	AcquiredAt        string `json:"acquiredAt"`
-	Task              string `json:"task"`
+	PoolHostname      string               `json:"poolHostname"`
+	ContainerNumber   int64                `json:"containerNumber"`
+	ContainerHostname string               `json:"containerHostname"`
+	Branch            string               `json:"branch"`
+	Repo              string               `json:"repo"`
+	AcquiredAt        string               `json:"acquiredAt"`
+	Task              string               `json:"task"`
+	Start             *topology.LeaseStart `json:"start"`
+	StartRefused      bool                 `json:"startRefused"`
 }
 
 // readLeaseRecordSnapshots reads zcp's lease records as unverified "held"
@@ -389,10 +431,13 @@ func readLeaseRecordSnapshots(stateDir string) []LeaseSnapshot {
 		if alias+".json" != e.Name() || !leaseAliasRe.MatchString(alias) {
 			continue
 		}
+		if r.StartRefused {
+			r.Start = nil
+		}
 		out = append(out, LeaseSnapshot{
 			Alias: alias, Pool: r.PoolHostname, Branch: r.Branch,
 			ContainerHostname: r.ContainerHostname, State: leaseStateRecorded, Unverified: true,
-			AcquiredAt: r.AcquiredAt, Repo: topology.RepoIdentity(r.Repo), Task: r.Task,
+			AcquiredAt: r.AcquiredAt, Repo: topology.RepoIdentity(r.Repo), Task: r.Task, Start: r.Start,
 		})
 	}
 	return out

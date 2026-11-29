@@ -772,11 +772,8 @@ func TestBuildAgentsMD_Container_GitHostIsHQ(t *testing.T) {
 }
 
 // A Mate's git-host paragraph says one branch per piece of work and one change
-// per branch: new work on a new branch from an up-to-date main, cut from
-// another open change's branch only when it needs that code, and a branch
-// kept current by merging main, never a rebase, never a force. It no longer
-// sends new work onto an open change's branch, nor names a change on the
-// pair.
+// per branch: the acquire selects the starting head in a dev pool, while a
+// classic pair cuts from main. A follow-up uses its existing draft.
 func TestBuildAgentsMD_Container_GitHostOneChangePerBranch(t *testing.T) {
 	t.Parallel()
 	out, err := BuildAgentsMD(runtime.Info{InContainer: true, ServiceName: "zcp", MateEnabled: true}, false)
@@ -785,8 +782,12 @@ func TestBuildAgentsMD_Container_GitHostOneChangePerBranch(t *testing.T) {
 	}
 	for _, want := range []string{
 		"one change per branch",
-		"a new branch from an up-to-date `main`",
-		"only when it needs that change's code",
+		"In a dev pool, acquire that branch with `zerops_lease action=\"acquire\"`",
+		"In a classic dev service, cut it from up-to-date `main`",
+		"pass `base`",
+		"`ask` with a `likely` choice",
+		"one sentence",
+		"end your turn",
 		"describe it again",
 		"never rebase",
 	} {
@@ -794,7 +795,7 @@ func TestBuildAgentsMD_Container_GitHostOneChangePerBranch(t *testing.T) {
 			t.Errorf("git-host paragraph missing %q", want)
 		}
 	}
-	for _, retired := range []string{"carry the work on that change's branch instead", "changeBranch=", "`change=`"} {
+	for _, retired := range []string{"only when it needs that change's code", "carry the work on that change's branch instead", "changeBranch=", "`change=`"} {
 		if strings.Contains(out, retired) {
 			t.Errorf("git-host paragraph still says %q", retired)
 		}
@@ -819,7 +820,7 @@ func TestBuildAgentsMD_Container_OpeningAChangeIsTheDefault(t *testing.T) {
 	}
 	for _, want := range []string{
 		"work no open change of yours takes (**What one change holds**, below) goes on a new branch",
-		"Work you tell the person is done is in a change by then",
+		"Work you hand over is in a described draft by then",
 		"never something to ask about, offer or put off",
 		"never by itself a reason to stop, ask or leave work out",
 		"open both and say in one sentence why there are two",

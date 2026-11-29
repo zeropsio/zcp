@@ -633,7 +633,8 @@ func TestMateContractFixtures_LeaseStatus_RenderedByTheHandler(t *testing.T) {
 	hs := httptest.NewServer(&fakeOrchestrator{reserved: true})
 	t.Cleanup(hs.Close)
 	stateDir := t.TempDir()
-	writeContractLeaseRecord(t, stateDir, "devpool", "svc-pool", "c-abc", 3, "feat-a", "https://github.com/example/weather.git", "task-1")
+	writeContractLeaseRecord(t, stateDir, "devpool", "svc-pool", "c-abc", 3, "feat-a", "https://github.com/example/weather.git", "task-1",
+		&topology.LeaseStart{Base: &topology.ChangeVersion{Number: 2, Version: 3}, Without: []int{4, 1}})
 	writeContractLeaseRecord(t, stateDir, "stoppool", "svc-stop", "c-2", 2, "feat-b", "https://github.com/example/weather-admin", "")
 	token := []platform.ServiceEnvVar{{Key: "API_TOKEN", Content: leaseTestToken, Sensitive: true}}
 	mock := platform.NewMock().
@@ -794,6 +795,57 @@ func TestMateContractFixtures_HCLeaseTask_StatusCarriesOnlyBoundTasks(t *testing
 			}
 			if !reflect.DeepEqual(got.Leases, want.Leases) {
 				t.Fatalf("lease aliases and tasks in %s differ from the fixture", raw)
+			}
+		})
+	}
+}
+
+// witness: internal/workflow/compute_envelope.go | leases[i].Start = records[record].Start →
+func TestMateContractFixtures_HCStartSnapshot_ProjectsTheStartUntilTheChange(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, branch, repo string
+		link, unverified   bool
+		wantStart          bool
+	}{
+		{name: "no change", wantStart: true},
+		{name: "unverified lease", unverified: true, wantStart: true},
+		{name: "change just opened", branch: openTaskBranch, repo: openTaskRepo},
+		{name: "change on the link", branch: openTaskBranch, repo: openTaskRepo, link: true},
+		{name: "sibling branch", branch: "other", repo: openTaskRepo, wantStart: true},
+		{name: "same branch in another repository", branch: openTaskBranch, repo: "docs", link: true, wantStart: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			start := &topology.LeaseStart{Base: &topology.ChangeVersion{Number: 2, Version: 3}, Without: []int{4, 1}}
+			dir, rt := openTaskState(t, openTaskRepo, "", start)
+			switch {
+			case tc.link:
+				writeOpenTaskState(t, rt, fmt.Sprintf(`[{"repo":%q,"number":7,"branch":%q,"state":"open"}]`, tc.repo, tc.branch))
+			case tc.branch != "":
+				err := workflow.RecordHQChange(dir, workflow.HQChange{AppID: "app", Repo: tc.repo, Branch: tc.branch, Number: 7})
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			reader := func(context.Context) ([]workflow.LeaseSnapshot, error) {
+				if tc.unverified {
+					return nil, fmt.Errorf("pool did not answer")
+				}
+				return []workflow.LeaseSnapshot{{Alias: "devpool-3", Branch: openTaskBranch, AcquiredAt: "2026-10-23T18:00:00Z"}}, nil
+			}
+			result, err := workflow.ComputeEnvelope(t.Context(), platform.NewMock(), dir, "project", rt, time.Now(),
+				workflow.WithLeaseReader(reader), workflow.WithLeaseHQ(hqIdentity(rt)))
+			if err != nil || result.Leases == nil || len(*result.Leases) != 1 {
+				t.Fatalf("snapshot leases = %v, %v", result.Leases, err)
+			}
+			var want *topology.LeaseStart
+			if tc.wantStart {
+				want = start
+			}
+			got := (*result.Leases)[0]
+			if !reflect.DeepEqual(got.Start, want) || got.Unverified != tc.unverified {
+				t.Fatalf("snapshot start = %+v, unverified %t, want %+v, unverified %t", got.Start, got.Unverified, want, tc.unverified)
 			}
 		})
 	}

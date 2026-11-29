@@ -165,10 +165,14 @@ func freshEnvelope(
 // the leases plans a lease that is already held (docs/spec-workflows.md §13
 // PM-10).
 func leaseEnvelopeOptions(client platform.Client, projectID, stateDir string, rt runtime.Info, timeout time.Duration, extra ...workflow.EnvelopeOption) []workflow.EnvelopeOption {
-	return append([]workflow.EnvelopeOption{
+	options := []workflow.EnvelopeOption{
 		workflow.WithLeaseReader(leaseReader(client, projectID, stateDir, envelopeLeaseHost(rt), timeout)),
 		workflow.WithVersionNames(stageVersionNames(client, projectID, timeout)),
-	}, extra...)
+	}
+	if rt.MateEnabled {
+		options = append(options, workflow.WithLeaseHQ(hqIdentity(rt)))
+	}
+	return append(options, extra...)
 }
 
 // stageVersionNames reads a stage's version names from the Zerops search,

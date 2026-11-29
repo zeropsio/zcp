@@ -216,7 +216,7 @@ func (r repoRoute) take(branch string) string {
 
 // cut is how branch, which origin does not hold yet, is cut from origin's
 // main, in a dev service whose checkout may move (moved): in a dev pool, a
-// lease acquired on a branch that does not exist cuts it from main.
+// lease acquired on a branch that does not exist chooses its starting head.
 func (r repoRoute) cut(branch string) string {
 	if r.pool != "" {
 		return leaseAcquire(r.pool, branch)
@@ -225,12 +225,8 @@ func (r repoRoute) cut(branch string) string {
 }
 
 // fromMain is how new work's branch is cut from an up-to-date main: main
-// fast-forwarded first in a dev service whose checkout may move (moved); in
-// a dev pool, by a lease acquired on it.
+// fast-forwarded first in a dev service whose checkout may move (moved).
 func (r repoRoute) fromMain(branch string) string {
-	if r.pool != "" {
-		return leaseAcquire(r.pool, branch)
-	}
 	return r.moved(branch, "checkout "+hqBase, "fetch origin", "merge --ff-only origin/"+hqBase, "checkout -b "+branch)
 }
 
@@ -240,8 +236,7 @@ func (r repoRoute) fromMain(branch string) string {
 // to answer its git with, so its words stay as they were before `zcp git`.
 func plainGit(cmds ...string) string { return "`git " + strings.Join(cmds, " && git ") + "`" }
 
-// leaseAcquire is the call that checks branch out in a lease of pool, cut
-// from main when origin does not hold it yet.
+// leaseAcquire is the call that checks branch out in a lease of pool.
 func leaseAcquire(pool, branch string) string {
 	return fmt.Sprintf("`zerops_lease action=\"acquire\" pool=%q branch=%q`", pool, branch)
 }

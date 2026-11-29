@@ -28,9 +28,15 @@ its containers away from the app.
 1. `zerops_lease action=acquire pool="<pool>" branch="<branch>"`
    leases a clean container with no expiry. It writes the alias
    `<pool>-<number>` (SSH), mounts the leased container at `/var/www/<alias>` and
-   checks the branch out there; a new draft starts from up-to-date `main`,
-   never another open draft. The repository is the
-   pool's, recorded by its stand-up.
+   checks the branch out there. Use `base="main"` or `base={change,version}`
+   when the person names a starting base. If acquire returns `candidates.start`,
+   use that choice when known, or call acquire with `ask={likely,reason}`.
+   Mark `likely` as `main` or a listed change number and `reason` as `same-files`
+   or `nothing-in-common`. On `requested.start`, say one sentence and end your turn.
+   The answer `main` means acquire with `base="main"`, `change:<number>@<version>`
+   means acquire with `base={change,version}`, and `again` means acquire without
+   `base` or `ask`. To put this Mate's open changes together, pass `combine` with
+   their change numbers. The repository defaults to the pool's recorded repository.
    The clone uses the pool's `GIT_TOKEN` service secret; zcp clones a
    repository on this Mate's HQ itself with the Mate's project key, storing
    nothing in the pool. You never type a credential. Each lease taken
@@ -153,8 +159,8 @@ leases are keyed by branch, so they never meet.
 - Each acquires its own group on its branch and pushes there. An
   independent piece opens and describes its own change (step 4); subagents
   on one piece open none: merge their branches into one and open its change.
-- Describe each piece of work as its own draft. Follow-up asks continue that
-  draft; unrelated asks start from up-to-date `main`, never another draft.
+- Describe each piece of work as its own draft. Follow-ups continue that draft.
+  Unrelated work starts with its own acquire (step 1).
 - Before editing an open draft when `main` moved, in a lease of it run
   `zcp git <alias> fetch origin` then `zcp git <alias> merge origin/main`
   (for a repository outside this Mate's HQ, run those git commands over SSH).

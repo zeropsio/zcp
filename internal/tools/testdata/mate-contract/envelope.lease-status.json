@@ -31,6 +31,10 @@
       "acquiredAt": "2026-10-23T18:00:00Z",
       "repo": "https://github.com/example/weather",
       "task": "task-1",
+      "start": {
+        "base": {"number": 2, "version": 3},
+        "without": [4, 1]
+      },
       "activity": {
         "lastChangeAt": "2026-10-23T19:12:40Z",
         "acquiredAt": "2026-10-23T18:00:00Z",

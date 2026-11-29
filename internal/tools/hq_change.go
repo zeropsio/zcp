@@ -356,12 +356,12 @@ func learnChangeLanding(stateDir, address string, c workflow.HQChange, state hq.
 // mainTakesTheMerge says how the repository's main takes a merged change —
 // or one another change's merge carried — where route runs its git, and that
 // the next work's branch is cut from it:
-// main fast-forwarded in a dev service whose checkout may move (moved); in a
-// dev pool a lease acquired on a new branch cuts it from main as HQ has it.
+// main fast-forwarded in a dev service whose checkout may move (moved). A
+// dev pool's acquire handles where each new branch starts.
 func mainTakesTheMerge(route repoRoute) string {
 	if route.pool != "" {
-		return fmt.Sprintf("cut the next work's branch from it in a lease of the dev pool %s (%s cuts a new branch from %q)",
-			route.pool, leaseAcquire(route.pool, "<branch>"), hqBase)
+		return fmt.Sprintf("acquire a lease of dev pool %s for the next work (%s uses HQ's starting choices)",
+			route.pool, leaseAcquire(route.pool, "<branch>"))
 	}
 	return fmt.Sprintf("bring it up to date %s (%s), and cut the next work's branch from it",
 		route.where(), route.moved(hqBase, "checkout "+hqBase, "fetch origin", "merge --ff-only origin/"+hqBase))
@@ -654,7 +654,7 @@ func openChangesOf(state hq.MateState, appID, repo string, kept []workflow.HQCha
 // and says where
 // work goes: work on a change stays on its own branch; new work goes onto an
 // open change only as AGENTS.md's "What one change holds" says, otherwise on
-// a branch of its own cut from an up-to-date main, opening its own change —
+// a branch of its own, opening its own change —
 // each taken where route runs the repository's git. "" for none.
 func openChangesWords(kept []workflow.HQChange, route repoRoute, now time.Time, state *hq.MateState) string {
 	if len(kept) == 0 {
@@ -669,8 +669,14 @@ func openChangesWords(kept []workflow.HQChange, route repoRoute, now time.Time, 
 		}
 		named = append(named, name)
 	}
-	return fmt.Sprintf("open changes %s — work on a change stays on its own branch (%s); new work joins an open change of yours only as AGENTS.md's \"What one change holds\" says — pushed to its branch — and otherwise goes on a branch of its own, cut from an up-to-date %q (%s), opening its own change",
-		strings.Join(named, ", "), route.take("<branch>"), hqBase, route.fromMain("<branch>"))
+	var start string
+	if route.pool != "" {
+		start = "started with " + leaseAcquire(route.pool, "<branch>") + " using HQ's starting choices"
+	} else {
+		start = fmt.Sprintf("cut from an up-to-date %q (%s)", hqBase, route.fromMain("<branch>"))
+	}
+	return fmt.Sprintf("open changes %s — work on a change stays on its own branch (%s); new work joins an open change of yours only as AGENTS.md's \"What one change holds\" says — pushed to its branch — and otherwise goes on a branch of its own, %s, opening its own change",
+		strings.Join(named, ", "), route.take("<branch>"), start)
 }
 
 // hqChangeRepos is every repository of app a pass turns to for its changes:

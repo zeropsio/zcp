@@ -94,6 +94,8 @@ type LeaseSnapshot struct {
 	// absent for a lease zcp holds no record of, or an older record naming none.
 	Repo string `json:"repo,omitempty"`
 	Task string `json:"task,omitempty"`
+	// Start is where a new branch began, until its change owns that fact.
+	Start *topology.LeaseStart `json:"start,omitempty"`
 	// Part is the part the lease's pool serves — its dev server's name, else
 	// the pool-keyed pair's stage setup — and Stage the stage hostname that
 	// pair pairs with; both absent where zcp knows neither (WithParts,

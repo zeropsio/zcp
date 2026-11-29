@@ -167,7 +167,7 @@ func TestTemplates_TP1_MateDraftAndApp(t *testing.T) {
 func assertMateAddressGuidance(t *testing.T, agents, standalone string) {
 	t.Helper()
 	for _, want := range []string{
-		"Call work in progress a private **Draft**.",
+		"Call work in progress a **Draft**.",
 		"Offer to share a Preview only when you know the version running and its access.",
 		"Direct the person to the Preview in Mate to copy its link.",
 		"For an unavailable app or Preview address, use Mate’s **Addresses**",
