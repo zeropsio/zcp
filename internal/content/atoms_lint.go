@@ -267,7 +267,7 @@ func lintEmbeddedPresses(files fs.FS, dir, name string) ([]AtomLintViolation, er
 		if err != nil {
 			return fmt.Errorf("walk agent text: %w", err)
 		}
-		if d.IsDir() || path.Ext(file) != ".md" {
+		if d.IsDir() || path.Ext(file) != markdownExtension {
 			return nil
 		}
 		body, err := fs.ReadFile(files, file)
@@ -366,7 +366,7 @@ func lintRetiredPresses(file, body string, line int) []AtomLintViolation {
 func lintAtomCorpus(atoms []AtomFile) []AtomLintViolation {
 	atomIDs := make(map[string]struct{}, len(atoms))
 	for _, atom := range atoms {
-		id := strings.TrimSuffix(atom.Name, ".md")
+		id := strings.TrimSuffix(atom.Name, markdownExtension)
 		atomIDs[id] = struct{}{}
 	}
 	out := make([]AtomLintViolation, 0, len(atoms))

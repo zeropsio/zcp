@@ -8,6 +8,8 @@ import (
 	"strings"
 )
 
+const markdownExtension = ".md"
+
 // all: makes the embed recursive AND includes nested dot-prefixed/underscore
 // files — needed for templates/skills/guided/SKILL.md (the guided skill the
 // init step materializes). The "templates/" path prefix is unchanged, so
@@ -38,7 +40,7 @@ func ReadAllAtoms() ([]AtomFile, error) {
 	}
 	out := make([]AtomFile, 0, len(entries))
 	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".md") {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), markdownExtension) {
 			continue
 		}
 		data, err := atomFS.ReadFile("atoms/" + e.Name())
