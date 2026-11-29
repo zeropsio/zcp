@@ -257,7 +257,11 @@ func describedAtHandedOverHead(number int, head string, step workflow.EditStep) 
 
 func (r *changeDescriptionResult) handover(head string, step workflow.EditStep, current *hq.Change, readServers func() []topology.DevServerState) {
 	number := r.PullRequest
-	prefix := fmt.Sprintf("Change #%d described at %s", number, workflow.ShortEditHead(head))
+	name := changeName(number, nil, false)
+	if current != nil && current.Number == number {
+		name = changeName(number, &current.Standing, current.AcceptedVersion != nil)
+	}
+	prefix := fmt.Sprintf("Description saved for %s at %s", name, workflow.ShortEditHead(head))
 	switch {
 	case describedAtHandedOverHead(number, head, step) && current != nil &&
 		current.Standing.Draft != nil && current.Standing.Draft.Kind == hq.DraftReady:
@@ -274,7 +278,7 @@ func (r *changeDescriptionResult) handover(head string, step workflow.EditStep, 
 	case step.Action == "commit" && step.Copy != "":
 		r.Message = fmt.Sprintf("%s, but %s holds uncommitted work: not handed over.", prefix, step.Copy)
 	case step.Action == workflow.EditHandedOver:
-		r.Message = prefix + ", but the branch's change or commit has moved: not handed over."
+		r.Message = prefix + ", but the branch now points to other work or another commit. The draft was not handed over."
 	default:
 		r.Message = prefix + ", but not handed over: " + step.Words() + "."
 	}
@@ -349,8 +353,8 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	if !linked {
 		return convertError(platform.NewPlatformError(
 			platform.ErrPrerequisiteMissing,
-			"describe-change writes a change's description in this Mate's HQ, and this Mate is not linked to one yet.",
-			"Without a change there is nothing to describe: say what the change does in your answer instead.",
+			"describe-change needs an HQ link to save the description. This Mate is not linked yet.",
+			"Say what the work does in your answer instead.",
 		), WithRecoveryStatus()), nil, nil
 	}
 	text := strings.TrimSpace(input.Description)
@@ -397,8 +401,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 			if learned := learnDescribedLandings(stateDir, hqc.Address(), target, kept, state, place); learned != "" {
 				return jsonResult(changeDescriptionResult{
 					Service: service, Parts: parts,
-					Message: learned + " The description was not written: the change it was for is no longer open, " +
-						"and the next change is another one. If these words are about work no change holds yet, describe the change that holds it once it is open." +
+					Message: learned + " The description was not written because its work is no longer open. If these words describe new work, describe its draft once it is open." +
 						stillOpenWords(target, state),
 				}), nil, nil
 			}
@@ -407,7 +410,12 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	}
 	pick, err := target.pick(fresh, kept, changeVerbDescribe)
 	if openedPick != nil {
+		name := openedPick.Name
+		if pick.Number == openedPick.Number && pick.InState {
+			name = pick.Name
+		}
 		pick, err = *openedPick, nil
+		pick.Name = name
 	}
 	if err != nil {
 		return convertError(err, WithRecoveryStatus()), nil, nil
@@ -426,15 +434,15 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 		// change that is not open.
 		return jsonResult(changeDescriptionResult{
 			Service: service, Parts: parts,
-			Message: fmt.Sprintf("This Mate has no open change %s in HQ. Describe its draft once it holds the work.", describedWhere(target)),
+			Message: fmt.Sprintf("This Mate has no work open %s in HQ. Describe its draft once it holds the work.", describedWhere(target)),
 		}), nil, nil
 	}
-	release, refusal := holdChangeToDescribe(ctx, stateDir, target, number)
+	release, refusal := holdChangeToDescribe(ctx, stateDir, target, pick)
 	if refusal != nil {
 		return refusal, nil, nil
 	}
 	defer release()
-	if gone := describedChangeGone(stateDir, target, number, kept); gone != "" {
+	if gone := describedChangeGone(stateDir, target, pick, kept); gone != "" {
 		return jsonResult(changeDescriptionResult{Service: service, Parts: parts, Message: gone}), nil, nil
 	}
 	// Checked before HQ was asked for another change than this one: its
@@ -460,7 +468,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 			step, _, _ := readHandoverStep(ctx, ssh, hqc, stateDir, target, workcopy)
 			return step
 		}
-		return descriptionWriteFailure(stateDir, ref, result, text, workcopy.head, hqc.Address(), err, keepErr, readStep), nil, nil
+		return descriptionWriteFailure(stateDir, ref, result, pick.Name, text, workcopy.head, hqc.Address(), err, keepErr, readStep), nil, nil
 	}
 	step, current, copies := readHandoverStep(ctx, ssh, hqc, stateDir, target, workcopy)
 	result := changeDescriptionResult{
@@ -478,11 +486,10 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 }
 
 // descriptionWriteFailure preserves only words that can still be put on this change.
-func descriptionWriteFailure(stateDir string, ref changeRef, result changeDescriptionResult, text, head, address string, err, keepErr error, readStep func() workflow.EditStep) *mcp.CallToolResult {
-	number := ref.Number
+func descriptionWriteFailure(stateDir string, ref changeRef, result changeDescriptionResult, name, text, head, address string, err, keepErr error, readStep func() workflow.EditStep) *mcp.CallToolResult {
 	var refused *hq.RefusedError
 	if errors.As(err, &refused) && refused.Reason == "head_moved" && keepErr == nil {
-		result.Message = fmt.Sprintf("HQ refused the description of change #%d because its head moved. The words remain kept for commit %s. Next: %s.", number, head, readStep().Words())
+		result.Message = fmt.Sprintf("HQ refused the description of %s because its head moved. The words remain kept for commit %s. Next step is %s.", name, head, readStep().Words())
 		return jsonResult(result)
 	}
 	var gone *picturesGoneError
@@ -490,7 +497,7 @@ func descriptionWriteFailure(stateDir string, ref changeRef, result changeDescri
 		forgetChangeDescription(stateDir, ref, text, head)
 		return convertError(platform.NewPlatformError(
 			platform.ErrInvalidParameter,
-			fmt.Sprintf("Nothing was written onto change #%d: %v. %s", number, err, keptPicturesSentence(stateDir, ref.pictureTarget())),
+			fmt.Sprintf("Nothing was written onto %s (%v). %s", name, err, keptPicturesSentence(stateDir, ref.pictureTarget())),
 			pictureRetakeSuggestion,
 		), WithRecoveryStatus())
 	}
@@ -498,21 +505,21 @@ func descriptionWriteFailure(stateDir string, ref changeRef, result changeDescri
 		forgetChangeDescription(stateDir, ref, text, head)
 		return convertError(platform.NewPlatformError(
 			platform.ErrPrerequisiteMissing,
-			fmt.Sprintf("Nothing was written onto change #%d: %v. HQ will not take that picture, so the description is dropped: words that show it could never go on.", number, err),
-			"Describe the change again without that picture, or with another screenshot of the same thing.",
+			fmt.Sprintf("Nothing was written onto %s (%v). HQ refused the picture and the description was dropped.", name, err),
+			"Describe the work again without that picture, or with another screenshot of the same thing.",
 		), WithRecoveryStatus())
 	}
 	if keepErr != nil {
-		return convertError(fmt.Errorf("HQ did not take the description of change #%d (%w), and it could not be kept either: %w", number, err, keepErr), WithRecoveryStatus())
+		return convertError(fmt.Errorf("HQ did not take the description of %s (%w), and it could not be kept either: %w", name, err, keepErr), WithRecoveryStatus())
 	}
 	if refusal := accessRefusal(err); refusal != "" {
-		result.Message = fmt.Sprintf("Nothing was written onto change #%d: %s — this Mate's access, not the words or their pictures. "+
-			"The description is kept; call describe-change again once the access is back, and if it is still refused, tell the person their Mate's access to HQ is refused.", number, refusal)
+		result.Message = fmt.Sprintf("The description of %s was kept because HQ refused this Mate's access (%s). "+
+			"Call describe-change again once access is back. If HQ still refuses access, tell the person.", name, refusal)
 	} else if platform.ClassOf(err) == platform.ClassUnreachable {
-		result.Message = fmt.Sprintf("HQ at %s did not confirm the description of draft #%d (%s). The words are kept for this draft.",
-			address, number, hqNotServingWords(err))
+		result.Message = fmt.Sprintf("HQ at %s did not confirm the description of %s (%s). The words are kept for this commit.",
+			address, name, hqNotServingWords(err))
 	} else {
-		result.Message = fmt.Sprintf("HQ did not take the description of change #%d (%v). It is kept; call describe-change again to put it on #%d.", number, err, number)
+		result.Message = fmt.Sprintf("HQ did not take the description of %s (%v). The words are kept. Call describe-change again to put them on that work.", name, err)
 	}
 	return jsonResult(result)
 }
@@ -567,24 +574,24 @@ func stillOpenWords(target changeTarget, state hq.MateState) string {
 	}
 	named := make([]string, 0, len(open))
 	for _, c := range open {
-		named = append(named, fmt.Sprintf("#%d with zerops_workflow action=\"describe-change\" branch=%q description=\"…\"", c.Number, c.Branch))
+		named = append(named, fmt.Sprintf("%s with zerops_workflow action=\"describe-change\" branch=%q description=\"…\"", c.Name, c.Branch))
 	}
-	return " If they are for a change still open, name its branch: " + strings.Join(named, ", or ") + "."
+	return " If they are for work still open, you can describe " + strings.Join(named, ", or ") + "."
 }
 
 // describedChangeGone is what a describe says when the change it is about to
 // write was forgotten while it waited for the change: a pass learned it
 // merged or closed meanwhile. "" when it is still kept, or was not kept
 // before the wait.
-func describedChangeGone(stateDir string, target changeTarget, number int, keptBefore []workflow.HQChange) string {
-	if !slices.ContainsFunc(keptBefore, func(c workflow.HQChange) bool { return c.Number == number }) {
+func describedChangeGone(stateDir string, target changeTarget, pick changePick, keptBefore []workflow.HQChange) string {
+	if !slices.ContainsFunc(keptBefore, func(c workflow.HQChange) bool { return c.Number == pick.Number }) {
 		return ""
 	}
-	if _, found, err := workflow.ReadHQChange(stateDir, target.AppID, target.Repo, number); err != nil || found {
+	if _, found, err := workflow.ReadHQChange(stateDir, target.AppID, target.Repo, pick.Number); err != nil || found {
 		return ""
 	}
-	return fmt.Sprintf("The description was not written: change #%d in %q is no longer open — a pass learned what became of it while this describe waited, and said so. If these words are about work no change holds yet, describe the change that holds it once it is open.",
-		number, target.Repo)
+	return fmt.Sprintf("The description of %s in %q was not written because it is no longer open. If these words describe new work, describe its draft once it is open.",
+		pick.Name, target.Repo)
 }
 
 // describeTextRefusal refuses words no description can carry: none, longer
@@ -656,7 +663,7 @@ func describeTitleRefusal(title string) *platform.PlatformError {
 }
 
 // noRepositoryYet is what to do for a pair with no repository in HQ yet.
-const noRepositoryYet = `A pair gets its repository once this Mate is in an application in HQ; then push a branch of your own and open its change with zerops_workflow action="open-change".`
+const noRepositoryYet = `A pair gets its repository once this Mate is in an application in HQ. Then push a branch of your own and open a draft with zerops_workflow action="open-change".`
 
 // keepChangeDescription keeps the words — and the title given with them —
 // with the change they were written for in the ledger, recording the change
@@ -670,7 +677,7 @@ func keepChangeDescription(stateDir string, ref changeRef, pick changePick, text
 		c.Description = kept
 		return nil
 	}); err != nil {
-		return fmt.Errorf("keep the description of change #%d: %w", ref.Number, err)
+		return fmt.Errorf("keep the description of #%d: %w", ref.Number, err)
 	}
 	return nil
 }

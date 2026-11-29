@@ -42,7 +42,7 @@ func openBoundTask(ctx context.Context, hqc hq.Client, stateDir string, lease op
 		return ops.LeaseTaskChange{}, nil
 	}
 	change := open[i]
-	title := cmp.Or(change.Title, fmt.Sprintf("Change #%d", change.Number))
+	title := cmp.Or(change.Title, fmt.Sprintf("Work on %s", lease.Branch))
 	ctx, cancel := context.WithTimeout(ctx, hqCallTimeout)
 	defer cancel()
 	opened, err := hqc.Once().OpenChangeWithTask(ctx, repo, title, lease.Branch, lease.Task)
@@ -53,10 +53,10 @@ func openBoundTask(ctx context.Context, hqc hq.Client, stateDir string, lease op
 				err = taskRefusal
 			}
 		}
-		return ops.LeaseTaskChange{}, fmt.Errorf("link the task to change #%d: %w", change.Number, err)
+		return ops.LeaseTaskChange{}, fmt.Errorf("link the task to #%d: %w", change.Number, err)
 	}
 	if opened.Created || opened.Change.Number != change.Number || opened.Change.Branch != lease.Branch {
-		return ops.LeaseTaskChange{}, fmt.Errorf("HQ returned change #%d on %q instead of reusing change #%d on %q", opened.Change.Number, opened.Change.Branch, change.Number, lease.Branch)
+		return ops.LeaseTaskChange{}, fmt.Errorf("expected HQ to reuse #%d on %q, got #%d on %q", change.Number, lease.Branch, opened.Change.Number, opened.Change.Branch)
 	}
 	if err := recordHQChange(stateDir, appID, repo, change.Number, lease.Branch, "", change.Source, opened.StateRev); err != nil {
 		return ops.LeaseTaskChange{}, fmt.Errorf("keep the reopened change: %w", err)
@@ -72,7 +72,7 @@ func openTaskRefusal(reason string) *platform.PlatformError {
 			"Nothing was opened: the task is no longer this Mate's.", "Continue the task from the Mate that holds it.")
 	case "task_differs":
 		pe = platform.NewPlatformError(platform.ErrInvalidParameter,
-			"Nothing was opened: the branch already carries another task's change.", "Use a branch for this task's work.")
+			"Nothing was opened. The branch already carries another task's work.", "Use a branch for this task's work.")
 	default:
 		return nil
 	}

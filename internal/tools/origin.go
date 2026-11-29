@@ -175,8 +175,8 @@ const originMainFromGitHub = "Connected, HQ takes the repository's `main` from G
 // `main` holding commits its origin never had.
 func originAsItsOwnBranch(host, onto string) string {
 	return fmt.Sprintf("its history goes in exactly as it is, as a branch of its own (%s) "+
-		"whose change you open with `zerops_workflow action=\"open-change\" branch=\"<branch>\" title=\"<what it brings in>\"`: "+
-		"merged, HQ makes that history `main`; never merge or rebase it onto `main`'s initial commit, nor merge that commit into it",
+		"on which you open a draft with `zerops_workflow action=\"open-change\" branch=\"<branch>\" title=\"<what it brings in>\"`. "+
+		"HQ makes that history `main` on merge. Never merge or rebase it onto `main`'s initial commit, or merge that commit into it",
 		inDevService(host, onto, "push origin <branch>"))
 }
 
@@ -218,10 +218,11 @@ func originKept(req ops.OriginRequest, mode, host string, limited bool) string {
 // work ends.
 func originOnGitHub(host string, limited bool) string {
 	return fmt.Sprintf("the checkout's origin is its repository in HQ, which mirrors GitHub both ways — ZCP keeps it there: never point origin at GitHub and never add GitHub as a remote. "+
-		"Work on it in its dev service as on any repository: %s, a branch of your own (%s), commit, %s, and open its change with `zerops_workflow action=\"open-change\" branch=\"<branch>\" title=\"<what it does>\"`: "+
-		"HQ puts that branch on GitHub and opens its pull request there, and %s merges it in Mate, so none of your own (`gh pr create`) is where the work ends. "+
+		"Work on it in its dev service as on any repository: %s, a branch of your own (%s), commit, %s, and open a draft with `zerops_workflow action=\"open-change\" branch=\"<branch>\" title=\"<what it does>\"`. "+
+		"After Accept, HQ alone puts that branch on GitHub and opens its pull request there. %s "+
 		"Never push to GitHub — HQ alone does, and `zcp git` refuses it. Never push `main` and never force-push: `main` moves only by a merge, and GitHub's default branch with it.",
-		inDevService(host, "fetch origin"), inDevService(host, "checkout -b <branch> origin/main"), inDevService(host, "push origin <branch>"), whoMerges(limited))
+		inDevService(host, "fetch origin"), inDevService(host, "checkout -b <branch> origin/main"), inDevService(host, "push origin <branch>"),
+		sentenceOf(whoMerges(limited)+" merges the accepted work in Mate"))
 }
 
 // originInMate keeps HQ the checkout's origin and follows the repository.

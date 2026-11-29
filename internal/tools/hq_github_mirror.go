@@ -159,7 +159,7 @@ func divergedWords(hqc hq.Client, app, repo string, route repoRoute, github, sin
 		"Make it %s: take GitHub's default branch by its address, which zcp answers with a read token (%s), and HQ's `main` (%s), "+
 		"then %s — resolve any conflict so the branch keeps what both sides should, and commit — "+
 		"then push it to HQ, never to GitHub (%s: HQ makes its branch on GitHub and pushes it, which the realignment needs), "+
-		"open its change with zerops_workflow action=\"open-change\" branch=%q title=\"Bring HQ and GitHub back in step\" and describe it. "+
+		"open a draft with zerops_workflow action=\"open-change\" branch=%q title=\"Bring HQ and GitHub back in step\" and describe it. "+
 		"Never push to GitHub — HQ alone does — and never force-push.",
 		since, whoMerges(limited), route.where(),
 		route.git("fetch "+github+" +HEAD:"+gitHubTipRef),

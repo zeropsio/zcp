@@ -6,7 +6,7 @@ mate: [in]
 runtimes: [pool]
 environments: [container]
 multiService: aggregate
-title: "A part's dev pool — lease a container, work, push, open its change, release"
+title: "A part's dev pool — lease a container, work, push, open a draft, release"
 references-fields: [ops.DeployResult.Warnings, ops.LeaseView.Reused, ops.LeaseView.DevServers, ops.LeaseSyncMember.UnwatchedServers, ops.LeaseView.Idle, ops.LeaseIdle.Next, tools.leaseToolResult.Warm, ops.LeaseView.NotAnswering]
 ---
 
@@ -35,8 +35,8 @@ its containers away from the app.
    or `nothing-in-common`. On `requested.start`, say one sentence and end your turn.
    For `main`, acquire with `base="main"`. For `change:<number>@<version>`, pass
    those `change` and `version` values in `base`. For `again`, acquire without
-   `base` or `ask`. To put this Mate's open changes together, pass `combine` with
-   their change numbers. The repository defaults to the pool's recorded repository.
+   `base` or `ask`. To put this Mate's open drafts or changes together, pass their
+   numbers in `combine`. The repository defaults to the pool's recorded repository.
    The clone uses the pool's `GIT_TOKEN` service secret; zcp clones a
    repository on this Mate's HQ itself with the Mate's project key, storing
    nothing in the pool. You never type a credential. Each lease taken
@@ -58,15 +58,14 @@ its containers away from the app.
    <!-- axis-k-keep: signal-#1 — mount-vs-lease-SSH guardrail: git on the mount has no credential -->
    from this container: no credential reaches the mount, so a fetch or push
    there fails asking for one. A release never commits for you.
-4. Open the branch's change in HQ: `zerops_workflow action="open-change" service="<alias>" title="<what it does>"`
+4. Open a draft for the branch in HQ with `zerops_workflow action="open-change" service="<alias>" title="<what it does>"`
    — the repository and the branch come from the lease. For the work builds listed in
    `zerops_knowledge uri="zerops://playbooks/mate-application"`, call
    `zerops_workflow action="build" service="<alias>"`. After any required build passes, describe the draft with
    `zerops_workflow action="describe-change" service="<alias>" description="…"`.
    Follow the Draft handover and AGENTS.md's "Words for the person".
-   Pushing to the branch again moves its change,
-   a draft until described again; to add work to it, lease the branch again
-   if it was released.
+   Describe the new draft work after pushing again. To add work after releasing
+   the lease, lease the same branch again.
 5. Keep a Draft's lease for its author to try. Once the lease is no longer
    needed, `zerops_lease action=release lease="<alias>"` hands it back. The
    container is reset as the pool's warm container, or removed when the pool
@@ -144,9 +143,8 @@ stays unleased.
    changes in the way is left as it was, named. Restart only what
    `unwatchedServers` lists (runtime entries); declared servers reload by
    themselves.
-4. The branch across its parts is one group, one branch, one change: open
-   it from any lease of the group (`service="<alias>"`), and describe it the
-   same way.
+4. The parts share one draft on their branch. Open and describe it from any
+   lease of the group (`service="<alias>"`).
 5. `zerops_lease action=release branch="<branch>"` releases every lease of
    the branch, or none: unsaved work in one refuses them all.
 
@@ -157,8 +155,8 @@ leases are keyed by branch, so they never meet.
 - Name each subagent's branch in its brief: unique, short, saying what the
   work is, never `main` and never under `mate/`.
 - Each acquires its own group on its branch and pushes there. An
-  independent piece opens and describes its own change (step 4); subagents
-  on one piece open none: merge their branches into one and open its change.
+  independent piece opens and describes its own draft (step 4). For subagents
+  on one piece, merge their branches into one and open the draft from it.
 - Describe each piece of work as its own draft. Follow-ups continue that draft.
   Unrelated work starts with its own acquire (step 1).
 - Before editing an open draft when `main` moved, in a lease of it run
@@ -186,7 +184,7 @@ leases are keyed by branch, so they never meet.
   acquire runs it after the checkout, before the dev servers start, and
   reports it; a failed one leaves the lease held. One that ran a minute or
   longer means the image lags `main`'s dependencies, so every acquire
-  reinstalls them — the acquire says so: once your change is open,
+  reinstalls them. If acquire reports this, once your draft is open,
   deploy the pool from `main`
   (`zerops_deploy sourceService="<alias>" targetService="<pool>" sha="origin/main"`)
   and roll it out, so the next acquire starts in seconds.

@@ -33,6 +33,47 @@ const (
 	openTaskEndpoint = "/api/mate/changes"
 )
 
+// witness: internal/tools/hq_change.go | case standing != nil: → case standing != nil && standing.Draft != nil:
+func TestOpenChange_HCOpenWords_NamesTheDraftUntilAccept(t *testing.T) {
+	t.Parallel()
+	app := "app"
+	draft := &hq.StandingSide{Kind: hq.DraftWorking}
+	for _, tc := range []struct {
+		name     string
+		created  bool
+		standing hq.ChangeStanding
+		known    []hq.MateChange
+		want     string
+	}{
+		{name: "new branch", created: true, want: `Draft #7 is open in "web" for the branch "feature"`},
+		{name: "existing draft", standing: hq.ChangeStanding{Draft: draft}, want: `Draft #7 on "feature" is already open`},
+		{name: "accepted standing", standing: hq.ChangeStanding{Change: &hq.StandingSide{Kind: "ready"}}, want: `Change #7 on "feature" is already open`},
+		{
+			name: "accepted with newer draft work",
+			known: []hq.MateChange{{Repo: "web", Number: 7, Branch: "feature", State: hq.ChangeOpen,
+				Standing: hq.ChangeStanding{Draft: draft}, AcceptedVersion: 1}},
+			want: `Change #7 on "feature" is already open`,
+		},
+		{
+			name:  "standing unavailable for this repository",
+			known: []hq.MateChange{{Repo: "other", Number: 7, Branch: "feature", State: hq.ChangeOpen, AcceptedVersion: 1}},
+			want:  `#7 on "feature" is already open`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			opened := hq.OpenedChange{Created: tc.created, Change: hq.Change{
+				Repo: "web", Number: 7, Branch: "feature", State: hq.ChangeOpen, Standing: tc.standing,
+			}}
+			target := changeTarget{AppID: app, Repo: "web", Branch: "feature"}
+			state := hq.MateState{AppID: &app, Changes: tc.known}
+			if got := openChangeWords(target, "", repoRoute{}, nil, opened, "", state, true); !strings.HasPrefix(got, tc.want) {
+				t.Errorf("open answer = %q, want it to start with %q", got, tc.want)
+			}
+		})
+	}
+}
+
 // witness: internal/hq/changes.go | json:"task,omitempty" → json:"taskId,omitempty"
 func TestOpenChange_HCOpenTask_CarriesOnlyTheBranchLeaseTask(t *testing.T) {
 	// non-parallel: openHQ reads the live identity before the supplied link.
@@ -462,7 +503,7 @@ func TestOpenChange_RefusesABranchThatIsNotTheAgentsOwn(t *testing.T) {
 		{name: "not a branch name", branch: "fix login", want: "not a branch name"},
 		{name: "a name HQ cannot take", branch: "fix-login",
 			refusal: &hq.RefusedError{Status: http.StatusBadRequest, Code: "invalid", Reason: "invalid_ref"}, want: "not a branch name"},
-		{name: "another Mate's change", branch: "shared", want: "another open change holds"},
+		{name: "another Mate's work", branch: "shared", want: "Other work already holds"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -537,16 +578,17 @@ func TestOpenChange_InARepositoryKeptOnGitHubThePullRequestIsHQs(t *testing.T) {
 		{
 			name: "kept on GitHub", origin: &hq.RepoOrigin{URL: github, Mode: hq.OriginOnGitHub},
 			want: []string{
-				"Change #1 is open in \"appdev\" for the branch \"fix-login\": push the work there (`zcp git appdev push origin fix-login`) — never force-push",
+				"Draft #1 is open in \"appdev\" for the branch \"fix-login\": push the work there (`zcp git appdev push origin fix-login`) — never force-push",
 				`action="describe-change"`,
-				"Its code is on GitHub too, where HQ alone pushes: HQ puts this branch there and opens its pull request once the change is described — unless GitHub already holds a branch of that name HQ did not put there, when the work goes under a new branch name, as a new change",
-				"open none of your own and never push to GitHub",
-				"the person merges it in Mate",
+				"HQ alone pushes to GitHub and opens pull requests.",
+				"Once the draft has an accepted version, HQ puts the branch there and opens its pull request.",
+				"open the draft under a new branch name",
+				"The person merges the accepted change in Mate",
 			},
 		},
 		{
 			name:    "kept in HQ",
-			message: "Change #1 is open in \"appdev\" for the branch \"fix-login\": push the work there (`zcp git appdev push origin fix-login`) — never force-push — and write what it does and how you checked it with zerops_workflow action=\"describe-change\" description=\"…\" (markdown); the person reviews it by that.",
+			message: "Draft #1 is open in \"appdev\" for the branch \"fix-login\": push the work there (`zcp git appdev push origin fix-login`) — never force-push — and write what it does and how you checked it with zerops_workflow action=\"describe-change\" description=\"…\" (markdown) so its author can Accept.",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -94,8 +94,8 @@ func TestOriginRequest_WritesNothing_NamesTheRepositoryThePairWillWire(t *testin
 		"Either way take the code from HQ first: " + originFromHQ("appdev"),
 		"Kept on GitHub: the checkout's origin is its repository in HQ, which mirrors GitHub both ways — ZCP keeps it there: never point origin at GitHub and never add GitHub as a remote. Work on it in its dev service as on any repository: `zcp git appdev fetch origin`",
 		"a branch of your own (`zcp git appdev checkout -b <branch> origin/main`)",
-		"`zcp git appdev push origin <branch>`, and open its change with `zerops_workflow action=\"open-change\"",
-		"HQ puts that branch on GitHub and opens its pull request there, and the person merges it in Mate",
+		"`zcp git appdev push origin <branch>`, and open a draft with `zerops_workflow action=\"open-change\"",
+		"After Accept, HQ alone puts that branch on GitHub and opens its pull request there. The person merges the accepted work in Mate",
 		"Never push to GitHub — HQ alone does, and `zcp git` refuses it",
 		"Never push `main` and never force-push",
 		"Kept in Mate: HQ stays the origin and GitHub is only followed — in its dev service: `zcp git appdev remote add upstream https://github.com/zeropsio/mate && zcp git appdev remote set-url --push upstream no_push && zcp git appdev fetch upstream`",
@@ -107,7 +107,7 @@ func TestOriginRequest_WritesNothing_NamesTheRepositoryThePairWillWire(t *testin
 		"your own setup goes in after it, as an ordinary change on a branch cut from that `main` — on GitHub a pull request, merged by squash",
 		// Declined — or GitHub HQ cannot connect — the code comes in as it is.
 		"Declined: nothing changes; should its code still come in, its history goes in exactly as it is, as a branch of its own (`zcp git appdev fetch https://github.com/zeropsio/mate HEAD:<branch> && zcp git appdev push origin <branch>`)",
-		"whose change you open with `zerops_workflow action=\"open-change\" branch=\"<branch>\" title=\"<what it brings in>\"`: merged, HQ makes that history `main`; never merge or rebase it onto `main`'s initial commit, nor merge that commit into it",
+		"on which you open a draft with `zerops_workflow action=\"open-change\" branch=\"<branch>\" title=\"<what it brings in>\"`. HQ makes that history `main` on merge. Never merge or rebase it onto `main`'s initial commit, or merge that commit into it",
 	} {
 		if !strings.Contains(answer.NextActions, want) {
 			t.Errorf("nextActions lacks %q: %s", want, answer.NextActions)
@@ -447,7 +447,7 @@ func TestOriginRequest_RepositoryOutsideGitHub_IsOnlyFollowed(t *testing.T) {
 		// its initial commit, the followed history goes in as it is.
 		"while `main` still holds only HQ's initial commit, its history goes in exactly as it is, as a branch of its own (`zcp git appdev checkout -b <branch> upstream/main && zcp git appdev push origin <branch>`)",
 		"take its new work in on a branch of your own with `zcp git appdev merge upstream/main`",
-		"merged, HQ makes that history `main`; never merge or rebase it onto `main`'s initial commit, nor merge that commit into it",
+		"HQ makes that history `main` on merge. Never merge or rebase it onto `main`'s initial commit, or merge that commit into it",
 	} {
 		if !strings.Contains(answer.NextActions, want) {
 			t.Errorf("nextActions lacks %q: %s", want, answer.NextActions)

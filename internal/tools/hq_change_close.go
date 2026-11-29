@@ -44,8 +44,8 @@ func handleCloseChange(
 	if !linked {
 		return convertError(platform.NewPlatformError(
 			platform.ErrPrerequisiteMissing,
-			"close-change closes a change in this Mate's HQ, and this Mate is not linked to one yet.",
-			"Without HQ there is no change to close.",
+			"close-change needs an HQ link to close work. This Mate is not linked yet.",
+			"Link this Mate to HQ before calling close-change.",
 		), WithRecoveryStatus()), nil, nil
 	}
 	target, err := resolveChangeTarget(stateDir, hqc.Address(), changeAsk{Service: input.Service, Branch: input.Branch, Verb: changeVerbClose})
@@ -54,8 +54,8 @@ func handleCloseChange(
 	}
 	if target.Branch == "" {
 		return convertError(platform.NewPlatformError(platform.ErrInvalidParameter,
-			`close-change closes the change of one branch: pass branch="<branch>", or service="<lease alias>" for the branch a lease holds.`,
-			`zerops_workflow action="status" lists each repository's open changes by number and branch.`), WithRecoveryStatus()), nil, nil
+			`Pass branch="<branch>" to close the work on that branch, or service="<lease alias>" for the branch a lease holds.`,
+			`zerops_workflow action="status" lists each repository's open drafts and changes by number and branch.`), WithRecoveryStatus()), nil, nil
 	}
 	result := changeCloseResult{Service: strings.TrimSpace(input.Service), Branch: target.Branch}
 
@@ -66,7 +66,7 @@ func handleCloseChange(
 	}
 	if err != nil {
 		return convertError(platform.NewPlatformError(platform.ErrAPIError,
-			fmt.Sprintf("Nothing was closed: whether a change of this Mate is open on %q in %q is unknown — HQ at %s did not tell (%s).", target.Branch, target.Repo, hqc.Address(), hqNotServingWords(err)),
+			fmt.Sprintf("Nothing was closed. Whether this Mate has work open on %q in %q is unknown because HQ at %s did not tell (%s).", target.Branch, target.Repo, hqc.Address(), hqNotServingWords(err)),
 			`Call zerops_workflow action="close-change" again once HQ answers.`), WithRecoveryStatus()), nil, nil
 	}
 	kept := changesIn(hqChanges(stateDir), target.AppID, target.Repo)
@@ -80,12 +80,12 @@ func handleCloseChange(
 		return convertError(err, WithRecoveryStatus()), nil, nil
 	}
 	if pick.Number == 0 {
-		result.Message = fmt.Sprintf("No change of this Mate is open on the branch %q in %q, so nothing was closed. A Mate closes only its own change; another's is its Mate's, or a person's to close.", target.Branch, target.Repo)
+		result.Message = fmt.Sprintf("This Mate has no work open on the branch %q in %q, so nothing was closed. A Mate closes only its own work.", target.Branch, target.Repo)
 		return jsonResult(result), nil, nil
 	}
 	result.PullRequest = pick.Number
 	result.PullRequestURL = hqc.ChangeURL(target.AppID, target.Repo, pick.Number)
-	release, refusal := holdChange(ctx, stateDir, target, pick.Number, fmt.Sprintf("Nothing was closed: change #%d in %q", pick.Number, target.Repo), "close-change")
+	release, refusal := holdChange(ctx, stateDir, target, pick.Number, fmt.Sprintf("Nothing was closed for %s in %q", pick.Name, target.Repo), "close-change")
 	if refusal != nil {
 		return refusal, nil, nil
 	}
@@ -96,8 +96,8 @@ func handleCloseChange(
 	if closed.StateRev > 0 {
 		if recordErr := recordHQChange(stateDir, target.AppID, target.Repo, pick.Number, pick.Branch, pick.Title, workflow.HQChangeFromState, closed.StateRev); recordErr != nil {
 			return convertError(platform.NewPlatformError(platform.ErrAPIError,
-				fmt.Sprintf("HQ committed a write for change #%d in %q, but zcp could not record it (%v).", pick.Number, target.Repo, recordErr),
-				"Restore access to the local state directory; the Mate's state will report the change when its link catches up."), WithRecoveryStatus()), nil, nil
+				fmt.Sprintf("HQ committed a write for %s in %q, but zcp could not record it (%v).", pick.Name, target.Repo, recordErr),
+				"Restore access to the local state directory. The Mate's state will report the entry when its link catches up."), WithRecoveryStatus()), nil, nil
 		}
 	}
 	if refusal := accessRefusal(err); refusal != "" {
@@ -107,19 +107,19 @@ func handleCloseChange(
 	var refused *hq.RefusedError
 	switch {
 	case errors.As(err, &refused) && refused.Reason == "change_not_open":
-		result.Message = fmt.Sprintf("Change #%d on %q is no longer open — it merged or closed meanwhile — so nothing was closed; the next pass says what became of it.", pick.Number, target.Branch)
+		result.Message = fmt.Sprintf("#%d on %q is no longer open. The next pass will report its outcome.", pick.Number, target.Branch)
 		return jsonResult(result), nil, nil
 	case errors.As(err, &refused) && refused.Status == http.StatusForbidden:
-		result.Message = personClosesWords(pick.Number, target.Branch, result.PullRequestURL, fmt.Sprintf("HQ refused this Mate the close (%s)", hqRefusalWords(refused)))
+		result.Message = personClosesWords(pick.Name, target.Branch, result.PullRequestURL, fmt.Sprintf("HQ refused this Mate the close (%s)", hqRefusalWords(refused)))
 		return jsonResult(result), nil, nil
 	case err != nil:
-		words := fmt.Sprintf("Nothing was closed: HQ did not close change #%d in %q (%v).", pick.Number, target.Repo, err)
+		words := fmt.Sprintf("HQ did not close %s in %q (%v).", pick.Name, target.Repo, err)
 		if closed.StateRev > 0 {
-			words = fmt.Sprintf("Whether change #%d in %q closed is unknown: HQ committed a write but did not confirm its answer (%v).", pick.Number, target.Repo, err)
+			words = fmt.Sprintf("Whether %s in %q closed is unknown. HQ committed a write but did not confirm its answer (%v).", pick.Name, target.Repo, err)
 		}
 		return convertError(platform.NewPlatformError(platform.ErrAPIError,
 			words,
-			`Call zerops_workflow action="close-change" again; the change and its branch stay as they are.`), WithRecoveryStatus()), nil, nil
+			`Call zerops_workflow action="close-change" again. The branch is kept.`), WithRecoveryStatus()), nil, nil
 	}
 	if err := workflow.UpsertHQChange(stateDir, target.AppID, target.Repo, pick.Number, func(c *workflow.HQChange, existed bool) error {
 		if !existed {
@@ -130,11 +130,12 @@ func handleCloseChange(
 		return nil
 	}); err != nil {
 		return convertError(platform.NewPlatformError(platform.ErrAPIError,
-			fmt.Sprintf("HQ closed change #%d in %q, but zcp could not record it (%v).", pick.Number, target.Repo, err),
+			fmt.Sprintf("HQ closed %s in %q, but zcp could not record it (%v).", pick.Name, target.Repo, err),
 			"Restore access to the local state directory; the Mate's state will report the close when its link catches up."), WithRecoveryStatus()), nil, nil
 	}
 	result.Closed = true
-	result.Message = fmt.Sprintf("Change #%d on %q is closed without merging, by this Mate — the person sees it closed in the change's conversation. Its branch stays in HQ, so the work is not lost: opening the branch's change again opens a new number.", pick.Number, target.Branch)
+	result.Message = sentenceOf(fmt.Sprintf("%s on %q was closed without merging by this Mate", pick.Name, target.Branch)) +
+		" The person sees it closed in the conversation. The branch stays in HQ. Opening a draft on it again opens a new number."
 	if held := leasesOnBranch(stateDir, hqc.Address(), target.AppID, target.Repo, target.Branch); len(held) > 0 {
 		result.Message += fmt.Sprintf(" The leases %s still hold the branch: release them when you are done with it (`%s`).",
 			strings.Join(held, ", "), ops.LeaseReleaseBranchCall(target.Branch, "", false))
@@ -159,12 +160,12 @@ func changeProjectRefusal(refused *hq.RefusedError) string {
 // Mate's access (accessRefusal): a known answer, so nothing was closed and
 // asking again cannot close anything until the access is back.
 func closeAccessRefusedWords(refusal string) string {
-	return fmt.Sprintf("Nothing was closed: %s — this Mate's access, not the change. Calling close-change again will not help until that access is back (a refused key, until it is renewed): tell the person their Mate's access to HQ is refused. The change and its branch stay as they are.", refusal)
+	return fmt.Sprintf("Nothing was closed. %s. Calling close-change again will not help until access is back. Tell the person their Mate's access to HQ was refused.", refusal)
 }
 
 // personClosesWords is close-change's answer where HQ closes no change for a
 // Mate: a person closes it in its review, by its link; nothing changed here.
-func personClosesWords(number int, branch, url, why string) string {
-	return fmt.Sprintf("Nothing was closed: %s, so a person closes change #%d on %q in its review (%s). Ask them, saying why it closes; its branch stays either way.",
-		why, number, branch, url)
+func personClosesWords(name, branch, url, why string) string {
+	return fmt.Sprintf("Nothing was closed. %s. Ask the person to close %s on %q in its review (%s), and say why. Its branch is kept.",
+		why, name, branch, url)
 }

@@ -87,7 +87,7 @@ func buildChange(ctx context.Context, d devGitDeps, input WorkflowInput) (workBu
 	}
 	if change == nil {
 		return workBuildResult{}, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-			"The Mate's state does not hold an open change on this branch.", "Push the branch and open its change, then call build once the change appears in Mate.")
+			"The Mate's state shows no work open on this branch.", "Push the branch and open a draft on it, then call build once the draft appears in Mate.")
 	}
 	if change.Head == nil || *change.Head != workcopy.head {
 		return workBuildResult{}, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
@@ -179,12 +179,29 @@ func changesIn(changes []workflow.HQChange, appID, repo string) []workflow.HQCha
 	return out
 }
 
+// changeName names a numbered entry from HQ's standing and acceptance evidence.
+// A nil standing leaves just the number when the entry's standing is unknown.
+func changeName(number int, standing *hq.ChangeStanding, accepted bool) string {
+	switch {
+	case accepted || (standing != nil && standing.Change != nil):
+		return fmt.Sprintf("change #%d", number)
+	case standing != nil:
+		return fmt.Sprintf("draft #%d", number)
+	default:
+		return fmt.Sprintf("#%d", number)
+	}
+}
+
+func mateChangeName(c hq.MateChange) string {
+	return changeName(c.Number, &c.Standing, c.AcceptedVersion > 0 || c.State == hq.ChangeMerged || c.CarriedBy() > 0)
+}
+
 // recordHQChange keeps change number of appID's repo, on branch, in the ledger.
 func recordHQChange(stateDir, appID, repo string, number int, branch, title, source string, rev int64) error {
 	if err := workflow.RecordHQChange(stateDir, workflow.HQChange{
 		AppID: appID, Repo: repo, Number: number, Branch: branch, Title: title, Source: source, StateRev: rev,
 	}); err != nil {
-		return fmt.Errorf("record change #%d: %w", number, err)
+		return fmt.Errorf("record HQ entry #%d: %w", number, err)
 	}
 	return nil
 }
@@ -194,7 +211,7 @@ func rememberChangeRevision(stateDir string, ref changeRef, rev int64) error {
 		c.StateRev = max(c.StateRev, rev)
 		return nil
 	}); err != nil {
-		return fmt.Errorf("record the revision of change #%d: %w", ref.Number, err)
+		return fmt.Errorf("record the revision of HQ entry #%d: %w", ref.Number, err)
 	}
 	return nil
 }
@@ -226,8 +243,8 @@ func handedWork(route repoRoute, change hq.MateChange) string {
 		take = fmt.Sprintf("nothing is pushed to its branch %q yet: %s cut it from %q (%s)",
 			branch, route.where(), hqBase, route.cut(branch))
 	}
-	return fmt.Sprintf("change #%d in %q was handed to this Mate from a Mate that is gone and is its change now — %s, carry the change on there and push to it (%s), never force-pushing",
-		change.Number, change.Repo, take, route.git("push origin "+branch))
+	return fmt.Sprintf("%s in %q was handed to this Mate from a Mate that is gone — %s, carry the work on there and push to it (%s), never force-pushing",
+		mateChangeName(change), change.Repo, take, route.git("push origin "+branch))
 }
 
 // hqTakeHanded keeps every change a person handed this Mate in appID's repo,
@@ -347,10 +364,12 @@ func learnChangeLanding(stateDir, address string, c workflow.HQChange, state hq.
 			c.Number, with, with, hqBase, mainTakesTheMerge(route)) +
 			mergedLeases(stateDir, address, c) + applicationMergedWords(state)
 	case changeUnlisted:
-		return fmt.Sprintf("change #%d is no longer open — HQ lists it among this Mate's changes no more, so whether it merged is its review's to say (%s)", c.Number, changeBranchWords(c))
-	case changeStillOpen, changeClosed, changeUnknown:
+		return fmt.Sprintf("#%d is no longer open — HQ no longer lists it for this Mate, so whether it merged is its review's to say (%s)", c.Number, changeBranchWords(c))
+	case changeClosed:
+		return fmt.Sprintf("%s was closed without merging — none of its work is on %q", mateChangeName(*s), hqBase)
+	case changeStillOpen, changeUnknown:
 	}
-	return fmt.Sprintf("change #%d was closed without merging — nothing of it is on %q", c.Number, hqBase)
+	return ""
 }
 
 // mainTakesTheMerge says how the repository's main takes a merged change —
@@ -476,7 +495,7 @@ func hqChangeStanding(c workflow.HQChange, s hq.MateChange, route repoRoute, lea
 		told = *c.Told
 	}
 	branch := cmp.Or(c.Branch, cmp.Or(s.Branch, "its branch"))
-	standing := standingWords(c.Number, branch, now, told, route, leases, limited)
+	standing := standingWords(mateChangeName(s), branch, now, told, route, leases, limited)
 	if now.CoreHead == "" || now.CoreHead == told.CoreHead {
 		return standing, now
 	}
@@ -493,7 +512,7 @@ func hqChangeStanding(c workflow.HQChange, s hq.MateChange, route repoRoute, lea
 // leases are the leases on the branch, whose git runs there through `zcp git <alias>`; with
 // none, its git runs where route says. limited, in an application that limits
 // who merges, names who merges the change as that, never as the person.
-func standingWords(number int, branch string, now, told workflow.HQChangeTold, route repoRoute, leases []string, limited bool) string {
+func standingWords(name, branch string, now, told workflow.HQChangeTold, route repoRoute, leases []string, limited bool) string {
 	label := standingLabel(now)
 	if label == "" || label == standingLabel(told) {
 		return ""
@@ -508,18 +527,18 @@ func standingWords(number int, branch string, now, told workflow.HQChangeTold, r
 	merge, push := route.git("fetch origin", "merge origin/"+hqBase), route.git("push origin "+branch)
 	switch label {
 	case "conflict":
-		return fmt.Sprintf("change #%d on %q no longer merges cleanly with main: %s, merge origin/main in (%s), resolve the conflicts, check it works, commit and push it (%s)%s — never rebase, never force-push — and %s",
-			number, branch, where, merge, push, sync, describe)
+		return fmt.Sprintf("%s on %q no longer merges cleanly with main: %s, merge origin/main in (%s), resolve the conflicts, check it works, commit and push it (%s)%s — never rebase, never force-push — and %s",
+			name, branch, where, merge, push, sync, describe)
 	case "behind":
 		clean := "and still merges cleanly"
 		if now.Mergeability != hq.MergeClean {
 			clean = "(whether it still merges cleanly is not judged yet)"
 		}
-		return fmt.Sprintf("change #%d on %q is behind main %s — to check it with main: %s, %s, check it works there, push it (%s)%s, and %s; or leave it, and %s merges it on top of what it was not checked with",
-			number, branch, clean, where, merge, push, sync, describe, whoMerges(limited))
+		return fmt.Sprintf("%s on %q is behind main %s — to check it with main: %s, %s, check it works there, push it (%s)%s, and %s; or leave it, and %s merges it on top of what it was not checked with",
+			name, branch, clean, where, merge, push, sync, describe, whoMerges(limited))
 	}
-	return fmt.Sprintf("draft #%d on %q is ready to describe once its latest push is verified (zerops_workflow action=\"describe-change\" branch=%q description=\"…\")",
-		number, branch, branch)
+	return fmt.Sprintf("%s on %q is ready to describe once its latest push is verified (zerops_workflow action=\"describe-change\" branch=%q description=\"…\")",
+		name, branch, branch)
 }
 
 // changeBranchWords names c's branch, or that HQ named none.
@@ -553,7 +572,7 @@ func hqChangesPass(ctx context.Context, stateDir string, hqc hq.Client, state hq
 	for _, c := range changes {
 		if c.AppID != app {
 			if forgot, _ := workflow.ForgetHQChangeAtState(stateDir, c.AppID, c.Repo, c.Number, state.Rev); forgot {
-				lines = append(lines, fmt.Sprintf("change #%d in %q stays in the application it was opened in: HQ holds this Mate in another now", c.Number, c.Repo))
+				lines = append(lines, fmt.Sprintf("#%d in %q stays in the application it was opened in: HQ holds this Mate in another now", c.Number, c.Repo))
 			}
 		}
 	}
@@ -662,8 +681,8 @@ func openChangesWords(kept []workflow.HQChange, route repoRoute, now time.Time, 
 	}
 	named := make([]string, 0, len(kept))
 	for _, c := range kept {
-		name := fmt.Sprintf("#%d on %q", c.Number, c.Branch)
-		line, told := changeLineNow(c, state)
+		line, told, name := changeLineNow(c, state)
+		name = fmt.Sprintf("%s on %q", name, c.Branch)
 		if labels := openChangeLabels(c.Source == workflow.HQChangeFromHanded, line.Labels, told, now); len(labels) > 0 {
 			name += " (" + strings.Join(labels, " · ") + ")"
 		}
@@ -675,7 +694,7 @@ func openChangesWords(kept []workflow.HQChange, route repoRoute, now time.Time, 
 	} else {
 		start = fmt.Sprintf("cut from an up-to-date %q (%s)", hqBase, route.fromMain("<branch>"))
 	}
-	return fmt.Sprintf("open changes %s — work on a change stays on its own branch (%s); new work joins an open change of yours only as AGENTS.md's \"What one change holds\" says — pushed to its branch — and otherwise goes on a branch of its own, %s, opening its own change",
+	return fmt.Sprintf("HQ has %s open. Keep ongoing work on its own branch (%s). Follow AGENTS.md's \"What one change holds\" when adding work to an open branch. For separate work, open a draft on a branch of its own, %s",
 		strings.Join(named, ", "), route.take("<branch>"), start)
 }
 

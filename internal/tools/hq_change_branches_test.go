@@ -88,7 +88,7 @@ func TestOpenChange_SecondBranchOpensItsOwnChange(t *testing.T) {
 	if isError || !answer.Created || answer.PullRequest != 2 || answer.Branch != "add-signup" {
 		t.Fatalf("want change #2 opened on add-signup, got: %s", text)
 	}
-	if !strings.Contains(answer.Message, `Change #2 is open in "appdev" for the branch "add-signup"`) {
+	if !strings.Contains(answer.Message, `Draft #2 is open in "appdev" for the branch "add-signup"`) {
 		t.Errorf("message = %s", answer.Message)
 	}
 	if got := branchesOf(lab.ledger()); got != "#1@fix-login #2@add-signup" {
@@ -117,7 +117,7 @@ func TestOpenChange_SameBranchAnswered(t *testing.T) {
 	if isError || answer.Created || answer.PullRequest != 1 || answer.Branch != "fix-login" {
 		t.Fatalf("want change #1 on fix-login answered: %s", text)
 	}
-	for _, want := range []string{`Change #1 on "fix-login" is already open: it stays`, "`zcp git appdev push origin fix-login`", `action="describe-change"`} {
+	for _, want := range []string{`Draft #1 on "fix-login" is already open: it stays`, "`zcp git appdev push origin fix-login`", `action="describe-change"`} {
 		if !strings.Contains(answer.Message, want) {
 			t.Errorf("message lacks %q: %s", want, answer.Message)
 		}

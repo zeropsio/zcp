@@ -109,7 +109,7 @@ func TestHQPass_OtherChangeBehindAfterMerge_ToldOnce(t *testing.T) {
 
 	report := lab.passReport()
 
-	for _, want := range []string{"change #1 is merged", `change #2 on "add-signup" is behind main and still merges cleanly`,
+	for _, want := range []string{"change #1 is merged", `draft #2 on "add-signup" is behind main and still merges cleanly`,
 		"`zcp git appdev fetch origin && zcp git appdev merge origin/main`", "`zcp git appdev push origin add-signup`", `action="describe-change" branch="add-signup"`} {
 		if !strings.Contains(report, want) {
 			t.Errorf("the pass lacks %q:\n%s", want, report)
@@ -141,7 +141,7 @@ func TestHQPass_ConflictToldWithMergeNotRebase(t *testing.T) {
 
 	report := lab.passReport()
 
-	for _, want := range []string{`change #2 on "rework" no longer merges cleanly with main`, "in its dev service appdev", "`zcp git appdev fetch origin && zcp git appdev merge origin/main`", "resolve", "never rebase", "never force"} {
+	for _, want := range []string{`draft #2 on "rework" no longer merges cleanly with main`, "in its dev service appdev", "`zcp git appdev fetch origin && zcp git appdev merge origin/main`", "resolve", "never rebase", "never force"} {
 		if !strings.Contains(report, want) {
 			t.Errorf("the conflict note lacks %q:\n%s", want, report)
 		}
@@ -184,7 +184,7 @@ func TestHQChangeStanding_SaysOnlyWhatChanged(t *testing.T) {
 		want   []string // "" none: nothing said
 	}{
 		{name: "ready, clean, in step", now: at(&yes, "clean", &no, true)},
-		{name: "a draft with a push", now: at(&no, "clean", &no, true), want: []string{"change #6 on \"badge\" is a draft", `action="describe-change" branch="badge"`}},
+		{name: "a draft with a push", now: at(&no, "clean", &no, true), want: []string{`draft #6 on "badge" is ready to describe`, `action="describe-change" branch="badge"`}},
 		{name: "a draft told already", now: at(&no, "clean", &no, true), told: told(&no, "clean", false)},
 		{name: "nothing pushed yet", now: at(&no, "unknown", &no, false)},
 		{name: "behind and clean, with a lease", now: at(&yes, "clean", &yes, true), told: told(&yes, "clean", false), leases: []string{"hqpool-4"},
@@ -282,7 +282,7 @@ func TestHQChangeStanding_CorePushAtHead_SaidOnce(t *testing.T) {
 		{name: "pushed past HQ's merge commit", now: corePushed(corePushLater, true, false), never: []string{"HQ brought main"}},
 		{name: "no corePush, in step", now: corePushed(corePushLater, false, false), never: []string{"HQ brought main"}},
 		{name: "no corePush, behind main", now: corePushed(corePushLater, false, true),
-			want: []string{`change #6 on "badge" is behind main and still merges cleanly`}, never: []string{"HQ brought main"}},
+			want: []string{`draft #6 on "badge" is behind main and still merges cleanly`}, never: []string{"HQ brought main"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -359,7 +359,7 @@ func TestHQPass_CorePushAtHead_ToldOnce(t *testing.T) {
 			t.Errorf("the pass lacks %q:\n%s", want, report)
 		}
 	}
-	for _, never := range []string{`change #2 on "add-signup" is behind main`, `change #2 on "add-signup" is a draft`} {
+	for _, never := range []string{`draft #2 on "add-signup" is behind main`, `draft #2 on "add-signup" is ready to describe`} {
 		if strings.Contains(report, never) {
 			t.Errorf("the pass says %q of a change HQ brought main into:\n%s", never, report)
 		}
@@ -674,12 +674,12 @@ func TestLaunchProduction_ListsEveryOpenChangeOnce(t *testing.T) {
 
 	text := resultText(t, hqLaunchProductionRefusal(lab.hq.srv.Client(), lab.rt, lab.stateDir, true))
 
-	if !strings.Contains(text, "appdev #1 and #2") {
-		t.Errorf("the refusal does not name appdev #1 and #2: %s", text)
+	if !strings.Contains(text, "appdev draft #1 and draft #2") {
+		t.Errorf("the refusal does not name appdev draft #1 and draft #2: %s", text)
 	}
 	// The refusal carries its words twice (guidance and blocker): each copy
 	// names #1 once.
-	if n, copies := strings.Count(text, "#1"), strings.Count(text, "Tell the person to merge"); n != copies {
+	if n, copies := strings.Count(text, "#1"), strings.Count(text, "Tell the person which work is still open"); n != copies {
 		t.Errorf("the refusal names #1 %d times in %d copies of its words: %s", n, copies, text)
 	}
 }
@@ -784,7 +784,7 @@ func TestLeaseRelease_ResultNamesTheReleasedBranchsChange(t *testing.T) {
 	})
 
 	for _, want := range []string{"group appdev@fix-login: change #1 merged", kept, ops.LeaseReleaseBranchCall("fix-login", "", false),
-		"or start new work from main", "group appdev@add-signup: #2"} {
+		"or start new work from main", "group appdev@add-signup: draft #2"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the release result lacks %q: %s", want, got)
 		}
@@ -837,7 +837,7 @@ func TestHandleRelease_NamesTheOpenChangesItLeavesOut(t *testing.T) {
 	result, _, _ := handleRelease(context.Background(), nil, "", nil, WorkflowInput{}, stateDir, runtime.Info{MateEnabled: true})
 
 	text := resultText(t, result)
-	for _, want := range []string{"release-person-required", "appsdev #2 and #6", "not in"} {
+	for _, want := range []string{"release-person-required", "leaves out work still open in appsdev #2 and #6"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the handoff lacks %q: %s", want, text)
 		}
@@ -864,7 +864,7 @@ func TestHandleRelease_LeavesOutTheChangesHQSaysSettled(t *testing.T) {
 	lab.snapshotMate(t.Context())
 	text := lab.release()
 
-	if !strings.Contains(text, "release-person-required") || !strings.Contains(text, "appdev #2 are not in it") {
+	if !strings.Contains(text, "release-person-required") || !strings.Contains(text, "leaves out work still open in appdev draft #2") {
 		t.Errorf("the handoff does not name open #2 as left out: %s", text)
 	}
 	if strings.Contains(text, "#1") {

@@ -6,7 +6,7 @@ mate: [outside]
 runtimes: [pool]
 environments: [container]
 multiService: aggregate
-title: "A part's dev pool — lease a container, work, push, open its change, release"
+title: "A part's dev pool — lease a container, work, push, open a draft, release"
 references-atoms: [develop-dynamic-runtime-start-container]
 references-fields: [ops.DeployResult.Warnings, ops.LeaseView.Reused, ops.LeaseView.DevServers, ops.LeaseSyncMember.UnwatchedServers, ops.LeaseView.Idle, ops.LeaseIdle.Next, tools.leaseToolResult.Warm, ops.LeaseView.NotAnswering]
 ---
@@ -53,7 +53,7 @@ its containers away from the app.
    <!-- axis-k-keep: signal-#1 — mount-vs-lease-SSH guardrail: git on the mount has no credential -->
    from this container: no credential reaches the mount, so a fetch or push
    there fails asking for one. A release never commits for you.
-4. Open the branch's change in HQ: `zerops_workflow action="open-change" service="<alias>" title="<what it does>"`
+4. Open a draft for the branch in HQ with `zerops_workflow action="open-change" service="<alias>" title="<what it does>"`
    — the repository and the branch come from the lease. Describe it with
    `zerops_workflow action="describe-change" service="<alias>" description="…"`,
    naming which push last built and verified. For each user-facing part, give
@@ -63,9 +63,8 @@ its containers away from the app.
    no longer serves its draft. Keep the draft address in the conversation
    with its author. If the
    draft has no public address, say so. Keep Git terms, lease details and host names in tool calls.
-   Pushing to the branch again moves its change,
-   a draft until described again; to add work to it, lease the branch again
-   if it was released.
+   Describe the new draft work after pushing again. To add work after releasing
+   the lease, lease the same branch again.
 5. `zerops_lease action=release lease="<alias>"` hands the leased container
    back: reset, as the pool's warm container, or removed when the pool
    already has one, it runs an outdated version, or the pool is full (its
@@ -157,9 +156,8 @@ stays unleased.
    changes in the way is left as it was, named. Restart only what
    `unwatchedServers` lists (runtime entries); declared servers reload by
    themselves.
-4. The branch across its parts is one group, one branch, one change: open
-   it from any lease of the group (`service="<alias>"`), and describe it the
-   same way.
+4. The parts share one draft on their branch. Open and describe it from any
+   lease of the group (`service="<alias>"`).
 5. `zerops_lease action=release branch="<branch>"` releases every lease of
    the branch, or none: unsaved work in one refuses them all.
 
@@ -170,18 +168,18 @@ leases are keyed by branch, so they never meet.
 - Name each subagent's branch in its brief: unique, short, saying what the
   work is, never `main` and never under `mate/`.
 - Each acquires its own group on its branch and pushes there. An
-  independent piece opens and describes its own change (step 4); subagents
-  on one piece open none: merge their branches into one and open its change.
+  independent piece opens and describes its own draft (step 4). For subagents
+  on one piece, merge their branches into one and open the draft from it.
 - Describe each piece of work and give its draft address as above.
-- Once one change merges, the others are behind `main`. Bring one up to date
+- Once a change merges, the other open branches are behind `main`. Bring one up to date
   only when the person asks or it no longer merges cleanly: in a lease of
   it, `zcp git <alias> fetch origin` then `zcp git <alias> merge origin/main`
   (a repository outside this Mate's HQ over SSH:
   `git fetch origin && git merge origin/main`), check the preview, push,
   sync the group's other leases and describe it again — never rebase, never
   force-push.
-- A change that needs another's unmerged work may be cut from that branch;
-  its description says it builds on that change.
+- For a draft that needs work from another open branch, cut the draft from
+  that branch and name the work it builds on in the description.
 
 **Pitfalls**
 
@@ -202,7 +200,7 @@ leases are keyed by branch, so they never meet.
   acquire runs it after the checkout, before the dev servers start, and
   reports it; a failed one leaves the lease held. One that ran a minute or
   longer means the image lags `main`'s dependencies, so every acquire
-  reinstalls them — the acquire says so: once your change is open,
+  reinstalls them. If acquire reports this, once your draft is open,
   deploy the pool from `main`
   (`zerops_deploy sourceService="<alias>" targetService="<pool>" sha="origin/main"`)
   and roll it out, so the next acquire starts in seconds.

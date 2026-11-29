@@ -46,8 +46,8 @@ func TestOpenChange_AnswerLost_AnswersTheChangeItOpened(t *testing.T) {
 			if isError || answer.PullRequest != 1 || answer.Branch != "fix-login" || answer.Created {
 				t.Fatalf("want change #1 answered as opened on fix-login, got isError=%v: %s", isError, text)
 			}
-			if strings.Contains(text, "Nothing was opened") || !strings.Contains(answer.Message, "HQ's answer to the open never arrived") {
-				t.Errorf("the answer does not say change #1 is open: %s", text)
+			if strings.Contains(text, "Nothing was opened") || !strings.Contains(answer.Message, "HQ's answer to the open never arrived") || !strings.Contains(answer.Message, "draft #1 open") {
+				t.Errorf("the answer does not say draft #1 is open: %s", text)
 			}
 			if kept := lab.kept(1); kept == nil || kept.Branch != "fix-login" {
 				t.Errorf("the ledger keeps %+v, want change #1 on fix-login", kept)

@@ -158,7 +158,7 @@ func hqChangesStatus(changes []workflow.HQChange, leases []hqLeaseBranch, now ti
 		repo := workflow.HQRepoChanges{Repo: k.repo}
 		var branches []string
 		for _, c := range changesIn(changes, k.appID, k.repo) {
-			line, told := changeLineNow(c, state)
+			line, told, _ := changeLineNow(c, state)
 			line.Leases = held(k, c.Branch)
 			if updated := changeUpdatedWords(told, now); updated != "" {
 				line.Labels = append(line.Labels, updated)
@@ -188,28 +188,29 @@ func hqChangesStatus(changes []workflow.HQChange, leases []hqLeaseBranch, now ti
 
 // changeLineNow reports the current HQ standing when the link has it and
 // keeps the local identity when that standing is unknown.
-func changeLineNow(c workflow.HQChange, state *hq.MateState) (workflow.HQChangeLine, *workflow.HQChangeTold) {
+func changeLineNow(c workflow.HQChange, state *hq.MateState) (workflow.HQChangeLine, *workflow.HQChangeTold, string) {
 	line := workflow.HQChangeLine{Number: c.Number, Branch: c.Branch}
+	name := changeName(c.Number, nil, false)
 	if state == nil || state.AppID == nil || *state.AppID != c.AppID {
-		return line, nil
+		return line, nil, name
 	}
 	if state.Rev < c.StateRev {
 		line.Labels = []string{"waiting for HQ's state after this write"}
-		return line, nil
+		return line, nil, name
 	}
 	outcome, change := outcomeOf(*state, c)
 	if change == nil {
-		return line, nil
+		return line, nil, name
 	}
 	line.Labels = workflow.ChangeStandingLabels(change.Standing, change.AcceptedVersion, change.Checks)
 	line.Open = hq.ChangeIsOpen(change.State)
 	if line.Open {
 		told := standingOf(*change)
-		return line, &told
+		return line, &told, mateChangeName(*change)
 	}
 	line.Merged = outcome == changeMerged
 	line.LandedWith = change.CarriedBy()
-	return line, nil
+	return line, nil, mateChangeName(*change)
 }
 
 // landedOn is the change on branch of appID's repo whose work is on main, as
@@ -321,9 +322,9 @@ func leaseGroupChanges(stateDir, address string, views []ops.LeaseView, read fun
 	for _, g := range groups {
 		named = append(named, "group "+g.repo+"@"+g.branch+": "+groupChangeWords(changes, leases, state, g))
 	}
-	prefix := "Each branch's change in HQ: "
+	prefix := "Work in HQ by branch: "
 	if state == nil {
-		prefix = "Each branch's change in HQ, as last read: "
+		prefix = "Work in HQ by branch, as last read: "
 	}
 	return prefix + strings.Join(named, "; ") + "."
 }
@@ -371,12 +372,12 @@ func groupChange(changes []workflow.HQChange, state *hq.MateState, g hqLeaseBran
 		if c.Branch != g.branch {
 			continue
 		}
-		line, told := changeLineNow(c, state)
+		line, told, name := changeLineNow(c, state)
 		if line.Landing() != "" {
 			landed, open = &line, nil
 			continue
 		}
-		landed, words = nil, fmt.Sprintf("#%d", c.Number)
+		landed, words = nil, name
 		if len(line.Labels) > 0 {
 			words += " (" + strings.Join(line.Labels, " · ") + ")"
 		}
@@ -440,9 +441,9 @@ func leaseReleaseChanges(stateDir, address string, released []ops.LeaseView, rea
 		}
 		named = append(named, "group "+g.repo+"@"+g.branch+": "+words)
 	}
-	prefix := "The released branch's change in HQ: "
+	prefix := "Work in HQ for the released branch: "
 	if len(groups) > 1 {
-		prefix = "Each released branch's change in HQ: "
+		prefix = "Work in HQ by released branch: "
 	}
 	if state == nil {
 		prefix = strings.TrimSuffix(prefix, ": ") + ", as last read: "
@@ -468,18 +469,24 @@ func releaseOpenChangesWords(rt runtime.Info, stateDir string) string {
 	if rt.MateEnabled {
 		state = hqStateNow(rt)
 	}
-	byRepo := map[string][]int{}
+	slices.SortStableFunc(kept, func(a, b workflow.HQChange) int { return cmp.Compare(a.Number, b.Number) })
+	byRepo := map[string][]string{}
 	var repos []string
 	for _, c := range kept {
+		name := changeName(c.Number, nil, false)
 		if state != nil && state.AppID != nil && *state.AppID == c.AppID {
-			if outcome, _ := outcomeOf(*state, c); outcome != changeStillOpen && outcome != changeUnknown {
+			outcome, current := outcomeOf(*state, c)
+			if outcome != changeStillOpen && outcome != changeUnknown {
 				continue
+			}
+			if current != nil {
+				name = mateChangeName(*current)
 			}
 		}
 		if _, ok := byRepo[c.Repo]; !ok {
 			repos = append(repos, c.Repo)
 		}
-		byRepo[c.Repo] = append(byRepo[c.Repo], c.Number)
+		byRepo[c.Repo] = append(byRepo[c.Repo], name)
 	}
 	if len(repos) == 0 {
 		return ""
@@ -487,14 +494,12 @@ func releaseOpenChangesWords(rt runtime.Info, stateDir string) string {
 	slices.Sort(repos)
 	named := make([]string, 0, len(repos))
 	for _, repo := range repos {
-		numbers := byRepo[repo]
-		slices.Sort(numbers)
-		named = append(named, repo+" "+changeNumbersWords(numbers))
+		named = append(named, repo+" "+changeNamesWords(byRepo[repo]))
 	}
 	asLastRead := ""
 	if state == nil {
 		asLastRead = " (as last read)"
 	}
-	return "A release takes main as it is, so the open changes " + strings.Join(named, ", and ") + asLastRead +
-		" are not in it: " + whoMerges(state != nil && state.MergeLimited) + " merges them first, or releases main without them."
+	return "A release takes main as it is and leaves out work still open in " + strings.Join(named, ", and ") + asLastRead +
+		". To release that work, Accept any drafts, then have " + whoMerges(state != nil && state.MergeLimited) + " merge the accepted work."
 }

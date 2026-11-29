@@ -83,7 +83,7 @@ func checkLogText(repo string, change int, checks hq.ChecksAnswer, log *hq.Check
 		}
 		var b strings.Builder
 		if len(checks.Checks) > 0 {
-			fmt.Fprintf(&b, "Failing checks of change #%d in %s at commit %s:", change, repo, head)
+			fmt.Fprintf(&b, "Failing checks for #%d in %s at commit %s:", change, repo, head)
 			for _, check := range checks.Checks {
 				fmt.Fprintf(&b, "\n- %s: %s, check run %d, %s", check.Name, checkLogValue(check.Conclusion), check.ID, check.URL)
 			}
@@ -92,9 +92,9 @@ func checkLogText(repo string, change int, checks hq.ChecksAnswer, log *hq.Check
 			if b.Len() > 0 {
 				b.WriteByte('\n')
 			}
-			fmt.Fprintf(&b, "Preview build failed for change #%d in %s at commit %s:", change, repo, checks.PreviewBuild.Head)
+			fmt.Fprintf(&b, "Preview build failed for #%d in %s at commit %s:", change, repo, checks.PreviewBuild.Head)
 			if checks.Head != nil && checks.PreviewBuild.Head != *checks.Head {
-				fmt.Fprintf(&b, " This Preview build is for commit %s; the change is now at %s.", checks.PreviewBuild.Head, *checks.Head)
+				fmt.Fprintf(&b, " This Preview build is for commit %s. The branch is now at %s.", checks.PreviewBuild.Head, *checks.Head)
 			}
 			for _, part := range checks.PreviewBuild.Parts {
 				fmt.Fprintf(&b, "\n- setup %s, stage %s, phase %s, app version %s: %s", part.Setup, part.Stage, part.Phase, part.AppVersionID, part.Reason)
@@ -107,7 +107,7 @@ func checkLogText(repo string, change int, checks hq.ChecksAnswer, log *hq.Check
 	fmt.Fprintf(&b, "%s (%s), check run %d, commit %s: %d lines read, %d selected, %d shown.",
 		log.Check.Name, checkLogValue(log.Check.Conclusion), log.Check.ID, checkLogValue(log.Head), log.Lines, log.Selected, len(log.Entries))
 	if log.Head != nil && checks.Head != nil && *log.Head != *checks.Head {
-		fmt.Fprintf(&b, " This log is for commit %s; the change is now at %s.", *log.Head, *checks.Head)
+		fmt.Fprintf(&b, " This log is for commit %s. The branch is now at %s.", *log.Head, *checks.Head)
 	}
 	if !log.Whole {
 		b.WriteString(" The log is longer than HQ reads: these are of its first part.")
@@ -226,10 +226,12 @@ func checkLogRefusal(change int, err error) string {
 	switch {
 	case refusal.Status == http.StatusConflict && refusal.Code == conflict && refusal.Reason == "change_not_open":
 		switch refusal.State {
-		case "merged", "closed":
-			return fmt.Sprintf("change #%d was %s.", change, refusal.State)
+		case hq.ChangeMerged:
+			return fmt.Sprintf("change #%d was merged.", change)
+		case hq.ChangeClosed:
+			return fmt.Sprintf("#%d was closed.", change)
 		default:
-			return fmt.Sprintf("change #%d is not open.", change)
+			return fmt.Sprintf("#%d is not open.", change)
 		}
 	case refusal.Status == http.StatusConflict && refusal.Code == conflict && refusal.Reason == "actions_not_granted":
 		return "HQ's GitHub app may not read Actions logs for this repository (it lacks Actions: read). Nothing reads the log until a person grants it on GitHub: tell your person. The checks' pages are in the list."

@@ -88,7 +88,7 @@ func resolveChangeTarget(stateDir, address string, ask changeAsk) (changeTarget,
 	}
 	if ask.Verb == changeVerbOpen && target.Branch == "" && (strings.TrimSpace(ask.Service) == "" || target.Pair == nil || target.Pair.DevIsPool()) {
 		return changeTarget{}, platform.NewPlatformError(platform.ErrInvalidParameter,
-			`open-change opens the change of a branch of your own: pass branch="<branch>", or service="<lease alias>" for the branch a lease holds.`,
+			`To open a draft on your branch, pass branch="<branch>" or service="<lease alias>" for the branch a lease holds.`,
 			"Cut a branch from main, commit, push it, and name it here.")
 	}
 	return target, nil
@@ -300,6 +300,7 @@ type changePick struct {
 	Number int
 	Branch string
 	Title  string
+	Name   string // Numbered name for agent-facing text.
 	// InState: the Mate's own state names it open; else only the ledger
 	// does (the state was not read).
 	InState bool
@@ -330,14 +331,14 @@ func (t changeTarget) pick(state *hq.MateState, ledger []workflow.HQChange, verb
 	}
 	named := make([]string, 0, len(candidates))
 	for _, c := range candidates {
-		name := fmt.Sprintf("branch=%q (#%d", c.Branch, c.Number)
+		name := fmt.Sprintf("branch=%q (%s", c.Branch, c.Name)
 		if c.Title != "" {
 			name += fmt.Sprintf(" %q", c.Title)
 		}
 		named = append(named, name+")")
 	}
 	return changePick{}, platform.NewPlatformError(platform.ErrInvalidParameter,
-		fmt.Sprintf("This Mate has %d open changes in %q: say which one this %ss.", len(candidates), t.Repo, verb),
+		fmt.Sprintf("This Mate has work open on %d branches in %q. Say which branch this %ss.", len(candidates), t.Repo, verb),
 		"Pass "+strings.Join(named, " or ")+".")
 }
 
@@ -360,7 +361,7 @@ func (t changeTarget) openCandidates(state *hq.MateState, ledger []workflow.HQCh
 			continue
 		}
 		if c.Told == nil || c.Told.State != hq.ChangeClosed {
-			out = append(out, changePick{Number: c.Number, Branch: c.Branch, Title: c.Title, Handed: c.Source == workflow.HQChangeFromHanded})
+			out = append(out, changePick{Number: c.Number, Branch: c.Branch, Title: c.Title, Name: changeName(c.Number, nil, false), Handed: c.Source == workflow.HQChangeFromHanded})
 		}
 	}
 	if state != nil {
@@ -374,7 +375,7 @@ func (t changeTarget) openCandidates(state *hq.MateState, ledger []workflow.HQCh
 			if k := kept(c.Number); k != nil && state.Rev < k.StateRev {
 				continue
 			}
-			pick := changePick{Number: c.Number, Branch: strings.TrimPrefix(c.Branch, "refs/heads/"), InState: true, Handed: c.Handed}
+			pick := changePick{Number: c.Number, Branch: strings.TrimPrefix(c.Branch, "refs/heads/"), Name: mateChangeName(c), InState: true, Handed: c.Handed}
 			if c.Title != nil {
 				pick.Title = *c.Title
 			}

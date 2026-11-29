@@ -456,7 +456,7 @@ func hqPairMain(ctx context.Context, sshDeployer ops.SSHDeployer, httpClient ops
 		return fmt.Sprintf("its %q holds only zcp's empty seed, and files the working copy holds uncommitted stand where HQ's %q puts its own: %s, commit them on a branch of your own (%s); the next develop start then puts %q on HQ's",
 			hqBase, hqBase, route.where(), route.git("checkout -b <branch>", "add -A", "commit -m '<what>'"), hqBase)
 	case ops.MainFirstHistory:
-		return fmt.Sprintf("its %q is this repository's first history and HQ's %q holds only its initial commit: %s, push it as it is on a branch of your own (%s) and open its change with `zerops_workflow action=\"open-change\" branch=\"<branch>\" title=\"<what it brings in>\"` — merged, HQ makes it %q; never merge or rebase it onto that initial commit",
+		return fmt.Sprintf("its %q is this repository's first history and HQ's %q holds only its initial commit: %s, push it as it is on a branch of your own (%s) and open a draft with `zerops_workflow action=\"open-change\" branch=\"<branch>\" title=\"<what it brings in>\"`. HQ makes it %q on merge. Never merge or rebase it onto that initial commit",
 			hqBase, hqBase, route.where(), route.git("checkout -b <branch> "+hqBase, "push origin <branch>"), hqBase)
 	case ops.MainOwnCommits:
 		return fmt.Sprintf("its %q holds %s commit(s) HQ's %q does not, and %q moves only by a merge: %s, keep them on a branch (%s), put %q on HQ's (%s), and carry what they need onto a branch cut from it with %s",
@@ -701,7 +701,7 @@ func wireHQPair(
 
 	line := fmt.Sprintf("repository %q wired in HQ; work goes on branches cut from %q and lands on it by a person's merge, never by pushing %q", repo.Name, hqBase, hqBase)
 	if left != 0 {
-		line += fmt.Sprintf("; this Mate moved to another application, and its change #%d stays in the one it was opened in", left)
+		line += fmt.Sprintf(". This Mate moved to another application, and #%d stays in the one it was opened in", left)
 	}
 	if kept := hqPairOrigin(ctx, sshDeployer, stateDir, hqc, m); kept != "" {
 		line += "; " + kept

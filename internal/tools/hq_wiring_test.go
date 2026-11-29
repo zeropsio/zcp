@@ -339,7 +339,7 @@ func TestReconcileHQRepositories_TellsTheMateWhatBecameOfItsChange(t *testing.T)
 		want   []string
 	}{
 		{name: "merged", settle: func(f *fakeHQ) { f.merge() }, want: []string{"change #1 is merged"}},
-		{name: "closed without merging", settle: func(f *fakeHQ) { f.close(1) }, want: []string{"change #1 was closed without merging"}},
+		{name: "closed without merging", settle: func(f *fakeHQ) { f.close(1) }, want: []string{"draft #1 was closed without merging"}},
 		// HQ closed it because #2's squash carried every commit of it: its
 		// work is on main, so it reads as a merged one does, never as closed
 		// with nothing on main, which has a Mate do the work again.
@@ -626,7 +626,7 @@ func TestDevelopStart_AFirstHistoryOnHQsUnwrittenRootIsPushedAsItIs(t *testing.T
 		"`zcp git appdev checkout -b <branch> main && zcp git appdev push origin <branch>`",
 		`zerops_workflow action="open-change" branch="<branch>"`,
 		"HQ makes it",
-		"never merge or rebase it onto that initial commit",
+		"Never merge or rebase it onto that initial commit",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("develop's start does not say %q:\n%s", want, text)
@@ -674,7 +674,7 @@ func TestDevelopStart_SaysHowEachRepositorysCodeIsKept(t *testing.T) {
 				"appdev: its code is on GitHub at " + github + ", which HQ mirrors, and its checkout's origin is its repository in HQ",
 				"never point origin at GitHub and never add GitHub as a remote",
 				"`zcp git appdev fetch origin`", "`zcp git appdev push origin <branch>`", `action="open-change"`,
-				"HQ puts that branch on GitHub and opens its pull request there", "merges it in Mate",
+				"HQ alone puts that branch on GitHub and opens its pull request there", "merges the accepted work in Mate",
 				"Never push to GitHub — HQ alone does, and `zcp git` refuses it",
 			},
 			never: []string{"remote add", "set-url origin", "--fill", "own shell", "never over ssh", "its checkout's origin is GitHub"},
@@ -765,7 +765,7 @@ func TestRepositoryPass_ACheckoutPointedAtGitHubMovesToHQ(t *testing.T) {
 		"its code is still on GitHub at " + github + ", which HQ mirrors both ways and alone pushes to",
 		"`zcp git appdev fetch origin`", "`zcp git appdev push origin <branch>`",
 		"A branch you pushed to GitHub yourself is not carried on there: HQ pushes on only to branches it put on GitHub",
-		"Finish such work on a new branch (`zcp git appdev checkout -b <new branch>`) pushed to origin, open a new change for it with open-change, and tell the person the earlier pull request is superseded",
+		"Finish such work on a new branch (`zcp git appdev checkout -b <new branch>`) pushed to origin, open a draft for it with open-change, and tell the person the earlier pull request is superseded",
 		"a branch not pushed anywhere yet, and a change whose branch HQ put on GitHub, go on as they are",
 		"`zcp git` refuses a push to GitHub",
 	} {
@@ -827,7 +827,7 @@ func TestMateStart_MovesACheckoutOffGitHub_DevelopStartTellsItOnce(t *testing.T)
 	for _, want := range []string{
 		"appdev: its checkout's origin is its repository in HQ now (" + hqOrigin + "), no longer GitHub",
 		"A branch you pushed to GitHub yourself is not carried on there: HQ pushes on only to branches it put on GitHub",
-		"Finish such work on a new branch (`zcp git appdev checkout -b <new branch>`) pushed to origin, open a new change for it with open-change, and tell the person the earlier pull request is superseded",
+		"Finish such work on a new branch (`zcp git appdev checkout -b <new branch>`) pushed to origin, open a draft for it with open-change, and tell the person the earlier pull request is superseded",
 	} {
 		if !strings.Contains(said, want) {
 			t.Errorf("develop's start lacks %q:\n%s", want, said)

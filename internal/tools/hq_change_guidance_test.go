@@ -59,7 +59,7 @@ func TestHQChange_DGOpen_TakesABranchOnlyWhereTheCheckoutMayMove(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			text := openChangesWords([]workflow.HQChange{{Number: 7, Branch: "feature"}}, plannedRoute(tc.copy), time.Time{}, nil)
-			if want := "work on a change stays on its own branch (" + tc.take + ")"; !strings.Contains(text, want) {
+			if want := "Keep ongoing work on its own branch (" + tc.take + ")"; !strings.Contains(text, want) {
 				t.Errorf("open changes = %q; want %q", text, want)
 			}
 		})
@@ -82,9 +82,9 @@ func TestHQChange_DGNewWork_CutsFromMainOnlyWhereTheCheckoutMayMove(t *testing.T
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			text := openChangesWords([]workflow.HQChange{{Number: 7, Branch: "feature"}}, plannedRoute(tc.copy), time.Time{}, nil)
-			want := "cut from an up-to-date \"main\" (" + tc.cut + "), opening its own change"
+			want := "open a draft on a branch of its own, cut from an up-to-date \"main\" (" + tc.cut + ")"
 			if tc.copy == nil {
-				want = "started with " + tc.cut + " using HQ's starting choices, opening its own change"
+				want = "open a draft on a branch of its own, started with " + tc.cut + " using HQ's starting choices"
 			}
 			if !strings.Contains(text, want) {
 				t.Errorf("open changes = %q; want %q", text, want)
@@ -114,8 +114,8 @@ func TestHQChange_DGMerged_BringsMainUpToDateOnlyWhereTheCheckoutMayMove(t *test
 				t.Fatal(err)
 			}
 			state := hq.MateState{AppID: &app, Changes: []hq.MateChange{{Repo: "app", Number: 7, Branch: "feature", State: hq.ChangeMerged}}}
-			if text := learnChangeLanding(stateDir, "https://hq.example", c, state, plannedRoute(tc.copy)); !strings.Contains(text, tc.main) {
-				t.Errorf("merge note = %q; want %q", text, tc.main)
+			if text := learnChangeLanding(stateDir, "https://hq.example", c, state, plannedRoute(tc.copy)); !strings.HasPrefix(text, "change #7 is merged") || !strings.Contains(text, tc.main) {
+				t.Errorf("merge note = %q, want change #7 named as merged and %q", text, tc.main)
 			}
 		})
 	}

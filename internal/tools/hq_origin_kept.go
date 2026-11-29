@@ -149,8 +149,8 @@ func originMovedWords(host string, moved workflow.HQOriginMoved) string {
 	return fmt.Sprintf("its checkout's origin is its repository in HQ now (%s), no longer GitHub: its code is still on GitHub at %s, which HQ mirrors both ways and alone pushes to. "+
 		"Take HQ's refs in first (%s), then push your branch to origin (%s) — HQ puts a change's branch on GitHub and opens its pull request. "+
 		"A branch you pushed to GitHub yourself is not carried on there: HQ pushes on only to branches it put on GitHub, so that branch's pull request stops following once you push it to origin. "+
-		"Finish such work on a new branch (%s) pushed to origin, open a new change for it with open-change, and tell the person the earlier pull request is superseded; "+
-		"a branch not pushed anywhere yet, and a change whose branch HQ put on GitHub, go on as they are. "+
+		"Finish such work on a new branch (%s) pushed to origin, open a draft for it with open-change, and tell the person the earlier pull request is superseded. "+
+		"Continue on the same branch if it has yet to be pushed or HQ already put it on GitHub. "+
 		"`zcp git` refuses a push to GitHub, and GitHub's default branch moves only by a merge",
 		moved.To, moved.From, route.git("fetch origin"), route.git("push origin <branch>"), route.git("checkout -b <new branch>"))
 }

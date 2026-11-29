@@ -155,7 +155,7 @@ func TestDescribeChange(t *testing.T) {
 				lab.wire()
 				return lab
 			},
-			wantText: []string{`"described":false`, "This Mate has no open change", "Describe its draft once it holds the work"},
+			wantText: []string{`"described":false`, "This Mate has no work open", "Describe its draft once it holds the work"},
 		},
 		{
 			name: "an open change missing from the record is found and described",
@@ -454,7 +454,7 @@ func TestDescribeChange_Pictures(t *testing.T) {
 		id := keptScreenshot(t, lab.stateDir, []byte("not a png at all"), 800, 600)
 		words := "![The count](" + id + ")"
 		text, isError := lab.describe("", words)
-		for _, want := range []string{"PREREQUISITE_MISSING", "Nothing was written onto change #1", "not_raster", "dropped", "without that picture"} {
+		for _, want := range []string{"PREREQUISITE_MISSING", "Nothing was written onto draft #1", "not_raster", "dropped", "without that picture"} {
 			if !isError || !strings.Contains(text, want) {
 				t.Errorf("want a refusal saying %q, got:\n%s", want, text)
 			}

@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -149,7 +150,6 @@ func hqLaunchProductionRefusal(httpClient ops.HTTPDoer, rt runtime.Info, stateDi
 // follows (mergeLimitedRule).
 func hqLaunchProductionNextStep(httpClient ops.HTTPDoer, rt runtime.Info, stateDir string) string {
 	var open []string
-	opened := 0
 	merged := false
 	limited := false
 	if metas, err := workflow.ListServiceMetas(stateDir); err == nil {
@@ -179,20 +179,23 @@ func hqLaunchProductionNextStep(httpClient ops.HTTPDoer, rt runtime.Info, stateD
 			}
 			// HQ keeps the merged history: read it there, rather than keeping
 			// a second last-merge record.
-			var numbers []int
+			var entries []hq.MateChange
 			for _, change := range state.Changes {
 				switch {
 				case change.Repo != repo.Repo:
 				case change.OnMain():
 					merged = true
 				case hq.ChangeIsOpen(change.State):
-					numbers = append(numbers, change.Number)
+					entries = append(entries, change)
 				}
 			}
-			if len(numbers) > 0 {
-				slices.Sort(numbers)
-				open = append(open, repo.Repo+" "+changeNumbersWords(numbers))
-				opened += len(numbers)
+			if len(entries) > 0 {
+				slices.SortFunc(entries, func(a, b hq.MateChange) int { return cmp.Compare(a.Number, b.Number) })
+				names := make([]string, 0, len(entries))
+				for _, entry := range entries {
+					names = append(names, mateChangeName(entry))
+				}
+				open = append(open, repo.Repo+" "+changeNamesWords(names))
 			}
 		}
 	}
@@ -202,15 +205,8 @@ func hqLaunchProductionNextStep(httpClient ops.HTTPDoer, rt runtime.Info, stateD
 	}
 	production += "." + mergeLimitedNote(limited)
 	if len(open) > 0 {
-		lands, has := "it lands", "has"
-		if opened > 1 {
-			lands, has = "they land", "have"
-		}
-		first := "Tell the person to merge " + strings.Join(open, ", and ") + " first"
-		if limited {
-			first = "Tell the person that " + strings.Join(open, ", and ") + " " + has + " to be merged first"
-		}
-		return first + " — an open change is never in a release, which takes main as it is; once " + lands + ", " + production
+		return "Tell the person which work is still open in HQ: " + strings.Join(open, ", and ") +
+			". Any drafts need Accept. Once " + whoMerges(limited) + " merges the accepted work, " + production
 	}
 	if merged {
 		return "Tell the person: " + production
@@ -218,17 +214,12 @@ func hqLaunchProductionNextStep(httpClient ops.HTTPDoer, rt runtime.Info, stateD
 	return "Tell the person: none of this Mate's work has reached its repository's main yet — it goes there by a branch of your own, pushed and merged first, then " + production
 }
 
-// changeNumbersWords names change numbers as one list: "#2", "#2 and #6",
-// "#2, #6 and #7".
-func changeNumbersWords(numbers []int) string {
-	named := make([]string, 0, len(numbers))
-	for _, n := range numbers {
-		named = append(named, fmt.Sprintf("#%d", n))
+// changeNamesWords joins the numbered names of a repository's open work.
+func changeNamesWords(names []string) string {
+	if len(names) <= 1 {
+		return strings.Join(names, "")
 	}
-	if len(named) == 1 {
-		return named[0]
-	}
-	return strings.Join(named[:len(named)-1], ", ") + " and " + named[len(named)-1]
+	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
 }
 
 // stageNameFor suggests the stage half's hostname: appdev → appstage,

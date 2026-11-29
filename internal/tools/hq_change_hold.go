@@ -17,7 +17,7 @@ import (
 // could not be read: nothing was written, and nothing is kept. where names
 // the branch or repository looked at.
 func describeStateUnknown(address, where string, err error) string {
-	return fmt.Sprintf("Nothing was written: whether a change is open %s is unknown — HQ at %s did not tell (the last answer: %s). "+
+	return fmt.Sprintf("Nothing was written. Whether work is open %s is unknown because HQ at %s did not tell (%s). "+
 		`Call describe-change again once HQ answers; if it still does not, tell the person HQ is not answering.`,
 		where, address, hqNotServingWords(err))
 }
@@ -33,8 +33,8 @@ var hqChangeHoldWait = 2 * time.Minute
 // on a change zcp no longer keeps, or lose them. It answers how to let go,
 // or — the change held past the wait — the refusal that says nothing was
 // written. The pair's checkout is not the change's: no pair is held.
-func holdChangeToDescribe(ctx context.Context, stateDir string, target changeTarget, number int) (func(), *mcp.CallToolResult) {
-	return holdChange(ctx, stateDir, target, number, fmt.Sprintf("Nothing was written onto change #%d in %q", number, target.Repo), "describe-change")
+func holdChangeToDescribe(ctx context.Context, stateDir string, target changeTarget, pick changePick) (func(), *mcp.CallToolResult) {
+	return holdChange(ctx, stateDir, target, pick.Number, fmt.Sprintf("Nothing was written onto %s in %q", pick.Name, target.Repo), "describe-change")
 }
 
 // holdChange holds change number of target's repository for one step, waiting

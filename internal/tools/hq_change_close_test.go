@@ -72,7 +72,7 @@ func TestCloseChange_OwnByBranch(t *testing.T) {
 	}
 
 	answer, text, isError = lab.closeChange("", "shared")
-	if isError || answer.Closed || !strings.Contains(answer.Message, "No change of this Mate is open") {
+	if isError || answer.Closed || !strings.Contains(answer.Message, "This Mate has no work open") {
 		t.Errorf("closing another Mate's change = %s, want nothing closed", text)
 	}
 	closes := 0
