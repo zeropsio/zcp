@@ -148,7 +148,8 @@ type MateChange struct {
 	// repository — any Mate's: all of this one's work is on `main` through
 	// that squash, with no MergedSha or LandedHead of its own. 0 on every
 	// other change, and from an HQ older than it.
-	LandedWith int `json:"landedWith,omitempty"`
+	LandedWith int             `json:"landedWith,omitempty"`
+	Holds      []ChangeHolding `json:"holds,omitempty"`
 	// Branch is the branch the change is bound to, by its short name: one
 	// its Mate named, or `mate/<project id>/<number>` of the Mate that opened
 	// it.

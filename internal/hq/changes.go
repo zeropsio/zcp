@@ -183,6 +183,7 @@ type Change struct {
 	MergedSha       *string          `json:"mergedSha"`
 	LandedHead      *string          `json:"landedHead"`
 	LandedWith      int              `json:"landedWith,omitempty"`
+	Holds           []ChangeHolding  `json:"holds,omitempty"`
 	OpenedAt        string           `json:"openedAt"`
 	MergedAt        *string          `json:"mergedAt"`
 	ClosedAt        *string          `json:"closedAt"`
@@ -196,6 +197,12 @@ type Change struct {
 	PullRequest     *struct {
 		Checks string `json:"checks,omitempty"`
 	} `json:"pullRequest,omitempty"`
+}
+
+// ChangeHolding is one other open change whose working head is contained here.
+type ChangeHolding struct {
+	Number   int    `json:"number"`
+	Admitted string `json:"admitted"`
 }
 
 // ChangeRevision pins the draft state to its head.

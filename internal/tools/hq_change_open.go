@@ -24,12 +24,13 @@ type changeOpenResult struct {
 	Service string `json:"service"`
 	// Parts are the parts whose dev pools lease the change's branch when
 	// they are several, and so name no one service (changeService).
-	Parts          []string `json:"parts,omitempty"`
-	Branch         string   `json:"branch,omitempty"`
-	PullRequest    int      `json:"pullRequest"`
-	PullRequestURL string   `json:"pullRequestUrl"`
-	Created        bool     `json:"created"`
-	Message        string   `json:"message"`
+	Parts          []string           `json:"parts,omitempty"`
+	Branch         string             `json:"branch,omitempty"`
+	PullRequest    int                `json:"pullRequest"`
+	PullRequestURL string             `json:"pullRequestUrl"`
+	Created        bool               `json:"created"`
+	Message        string             `json:"message"`
+	Holds          []hq.ChangeHolding `json:"holds,omitempty"`
 	// Landed says what became of the ledger's other changes in the
 	// repository that the Mate's state names settled since the last pass.
 	Landed string `json:"landed,omitempty"`
@@ -39,7 +40,7 @@ type changeOpenResult struct {
 // the change that takes a branch of its own to `main`, in its repository in
 // HQ — named by the branch, and by a pair or a lease alias (which names the
 // branch too) where the Mate works in several repositories. Push a branch
-// started from an Accepted version before opening so HQ
+// started from an Accepted version or a combination before opening so HQ
 // sees its commits. The ledger keeps the open change by its branch. One
 // change per branch: HQ answers the change already open on the branch, and a
 // change a person handed the Mate on it is answered without asking HQ to open
@@ -136,6 +137,7 @@ func handleOpenChange(
 			}
 			_ = recordHQChange(stateDir, target.AppID, target.Repo, h.Number, branch, titleOf(h), workflow.HQChangeFromHanded, 0)
 			result.Branch, result.PullRequest = branch, h.Number
+			result.Holds = h.Holds
 			result.PullRequestURL = hqc.ChangeURL(target.AppID, target.Repo, h.Number)
 			result.Message = sentenceOf(handedWork(route, h)) + fmt.Sprintf(" It is the change of %q, so nothing else was opened.", branch)
 			if workcopy == nil {
@@ -166,6 +168,7 @@ func handleOpenChange(
 	result.PullRequest, result.Created = number, opened.Created
 	result.PullRequestURL = hqc.ChangeURL(target.AppID, target.Repo, number)
 	result.Branch = opened.Change.Branch
+	result.Holds = opened.Change.Holds
 	source := workflow.HQChangeFromOpen
 	if slices.ContainsFunc(handed, func(c hq.MateChange) bool { return c.Number == number }) {
 		source = workflow.HQChangeFromHanded
@@ -397,7 +400,7 @@ func openedIn(state hq.MateState, target changeTarget, branch string) (hq.Change
 		if c.Repo != target.Repo || c.Branch != branch || !hq.ChangeIsOpen(c.State) || c.Handed {
 			continue
 		}
-		change := hq.Change{AppID: target.AppID, Repo: c.Repo, Number: c.Number, State: c.State, Head: c.Head, Branch: c.Branch}
+		change := hq.Change{AppID: target.AppID, Repo: c.Repo, Number: c.Number, State: c.State, Head: c.Head, Branch: c.Branch, Holds: c.Holds}
 		if c.Title != nil {
 			change.Title = *c.Title
 		}

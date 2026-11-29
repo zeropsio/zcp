@@ -3,6 +3,7 @@ package ops
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -155,6 +156,56 @@ func TestLeaseStart_LPStartMoved_HandsBackEveryReservationBeforeCut(t *testing.T
 				t.Fatalf("moved base acquired %+v, %v", got, err)
 			}
 			assertStartNothingHeld(t, gf)
+		})
+	}
+}
+
+// witness: internal/ops/lease_checkout.go | for _, src := range sources { → for _, src := range sources[:len(sources)-1] {
+func TestLeaseStart_LPStartCombine_CombinesOnlyWholeOpenChangesOfThisMate(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		numbers []int
+		refused bool
+	}{
+		{name: "four own changes", numbers: []int{1, 2, 3, 4}},
+		{name: "other Mate", numbers: []int{1, 9}, refused: true},
+		{name: "settled", numbers: []int{1, 6}, refused: true},
+		{name: "unknown", numbers: []int{1, 21}, refused: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			gf, state := newStartGroup(t)
+			for i := 1; i <= 4; i++ {
+				head := fmt.Sprintf("%040d", i)
+				state.Changes = append(state.Changes, hq.MateChange{Repo: "web", Number: i, Branch: fmt.Sprintf("work-%d", i), Head: &head, State: hq.ChangeOpen})
+			}
+			state.Changes = append(state.Changes, hq.MateChange{Repo: "web", Number: 6, Branch: "settled", State: hq.ChangeMerged})
+			gf.ssh.setHandler(func(_, command string) ([]byte, error) {
+				return leaseCheckoutAnswer(command, leaseBaseMarker+groupBase+"\n"), nil
+			})
+			got, err := LeaseAcquireStart(t.Context(), gf.deps, []string{groupHQPool}, startTestRepo, startTestBranch, "", LeaseStartRequest{Combine: tc.numbers})
+			if tc.refused {
+				var pe *platform.PlatformError
+				if !errors.As(err, &pe) || pe.Code != platform.ErrInvalidParameter || len(got.Leases) != 0 {
+					t.Fatalf("invalid combination acquired %+v, %v", got, err)
+				}
+				assertStartNothingHeld(t, gf)
+				return
+			}
+			if err != nil || len(got.Leases) != 1 || !reflect.DeepEqual(got.Leases[0].Start, &topology.LeaseStart{Without: []int{5, 9}}) {
+				t.Fatalf("combined acquire = %+v, %v", got, err)
+			}
+			cmds := gf.ssh.checkouts()
+			if len(cmds) == 0 || !strings.Contains(cmds[0].command, "checkout -q -f --detach origin/main") {
+				t.Fatal("combine did not start on main")
+			}
+			for _, change := range state.Changes[:4] {
+				merge := "merge --no-edit --no-ff -m 'Combine " + change.Branch + "' '" + *change.Head + "'"
+				if !strings.Contains(cmds[0].command, merge) {
+					t.Errorf("combine omitted the working head of #%d", change.Number)
+				}
+			}
 		})
 	}
 }

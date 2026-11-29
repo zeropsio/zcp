@@ -653,6 +653,12 @@ func leaseCheckoutSteps(workDir, repo, branch, base, from, hqURL, tokenScope str
 			" || exit " + strconv.Itoa(leaseStartFetchExit) + "; } && " +
 			"{ " + verifyFetchedCommit(rec.StartHead) + " || exit " + strconv.Itoa(leaseStartHeadMismatchExit) + "; } && " + newBranch
 	}
+	if len(rec.Combine) != 0 {
+		// The named branch is the completion marker used by resume. Publish it
+		// locally only after every merge made it into the detached checkout.
+		newBranch = combineLeaseBranch(baseCheck+"git checkout -q -f --detach "+cutFrom+" && "+baseReport, rec.Combine) +
+			" && git checkout -q -B " + q(branch) + " --no-track HEAD"
+	}
 	if refuseNewCut {
 		newBranch = "exit " + strconv.Itoa(leaseStartUnverifiedExit)
 	}
@@ -694,6 +700,22 @@ func leaseCheckoutSteps(workDir, repo, branch, base, from, hqURL, tokenScope str
 	return head, cut, noWork
 }
 
+// combineLeaseBranch verifies all source heads before cutting. Each sibling
+// builds the same merge sequence from the group's main commit.
+func combineLeaseBranch(cut string, sources []leaseStartHead) string {
+	verify, merges := make([]string, 0, len(sources)), make([]string, 0, len(sources))
+	for _, src := range sources {
+		verify = append(verify, "{ test \"$(git rev-parse --verify "+shellQuote("refs/remotes/origin/"+src.Branch+"^{commit}")+")\" = "+shellQuote(src.Head)+
+			" || exit "+strconv.Itoa(leaseCombineMovedExit)+"; }")
+		identity := " GIT_AUTHOR_NAME=" + shellQuote(DeployGitIdentity.Name) + " GIT_COMMITTER_NAME=" + shellQuote(DeployGitIdentity.Name) +
+			" GIT_AUTHOR_EMAIL=" + shellQuote(DeployGitIdentity.Email) + " GIT_COMMITTER_EMAIL=" + shellQuote(DeployGitIdentity.Email)
+		merges = append(merges, "{ stamp=$(git show -s --format=%cI "+shellQuote(src.Head)+") && GIT_AUTHOR_DATE=\"$stamp\" GIT_COMMITTER_DATE=\"$stamp\""+identity+
+			" git -c core.hooksPath=/dev/null -c commit.gpgsign=false merge --no-edit --no-ff -m "+shellQuote("Combine "+src.Branch)+" "+shellQuote(src.Head)+
+			" || exit "+strconv.Itoa(leaseCombineFailedExit)+"; }")
+	}
+	return strings.Join(slices.Concat(verify, []string{cut}, merges), " && ")
+}
+
 // leaseResumedMarker is the line a resumed checkout answers when the branch was
 // cut in the container already (leaseResumeCommandFrom); leaseUnfinishedExit
 // is the status it exits with when the container holds work it cannot tell
@@ -703,6 +725,8 @@ const (
 	leaseUnfinishedExit        = 7
 	leaseStartHeadMismatchExit = 9
 	leaseStartUnverifiedExit   = 10
+	leaseCombineMovedExit      = 11
+	leaseCombineFailedExit     = 12
 	leaseStartFetchExit        = 13
 )
 
@@ -1084,6 +1108,14 @@ func runLeaseCheckout(ctx context.Context, d LeaseDeps, rec leaseRecord, repo, b
 			return leaseCheckedOut{}, LeaseBaseMoved()
 		}
 		return leaseCheckedOut{}, leaseStartUnavailable("HQ Git did not answer with the kept Accepted version.")
+	case leaseCombineMovedExit:
+		return leaseCheckedOut{}, platform.NewPlatformError(platform.ErrInvalidParameter,
+			"One of the changes' working heads moved before the combination, so nothing was combined.", "Read the changes again, then acquire with combine.")
+	case leaseCombineFailedExit:
+		pe := platform.NewPlatformError(platform.ErrSSHDeployFailed,
+			"Git could not merge the named changes together, so no combined branch was created.", "Read Git's error before trying the combination again.")
+		pe.Cause = err
+		return leaseCheckedOut{}, pe
 	}
 	code, suggestion := classifyCheckoutFailure(err, onHQ)
 	tokenCode := code == platform.ErrGitTokenMissing || code == platform.ErrGitTokenInvalid

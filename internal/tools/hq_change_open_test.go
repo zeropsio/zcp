@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -307,6 +308,43 @@ func TestOpenChange_HCOpenBase_CarriesTheVersionAndReleasesRefusedStarts(t *test
 				if err != nil || !retry.IsError {
 					t.Fatalf("open retry = %v, %v, want a refusal", retry, err)
 				}
+			}
+		})
+	}
+}
+
+// witness: internal/tools/hq_change_open.go | result.Holds = opened.Change.Holds →
+func TestOpenChange_HCOpenHolds_CarriesHQsFourHoldings(t *testing.T) {
+	// non-parallel: openHQ reads the live identity before the supplied link.
+	for _, tc := range []struct {
+		name string
+		body string
+		want []hq.ChangeHolding
+	}{
+		{name: "four holdings",
+			body: `{"change":{"repo":"web","number":7,"branch":"feature","state":"open","holds":[{"number":1,"admitted":"combined"},{"number":2,"admitted":"combined"},{"number":3,"admitted":"combined"},{"number":4,"admitted":"combined"}]},"created":true}`,
+			want: []hq.ChangeHolding{{Number: 1, Admitted: "combined"}, {Number: 2, Admitted: "combined"}, {Number: 3, Admitted: "combined"}, {Number: 4, Admitted: "combined"}}},
+		{name: "no holdings", body: `{"change":{"repo":"web","number":7,"branch":"feature","state":"open"},"created":true}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, rt := openTaskState(t, openTaskRepo, "", &topology.LeaseStart{Without: []int{}})
+			doer := checkLogDoer(func(r *http.Request) (*http.Response, error) {
+				var body map[string]string
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body["branch"] != openTaskBranch {
+					t.Fatalf("open combined branch = %+v, %v, want %s without a base", body, err, openTaskBranch)
+				}
+				if _, hasBase := body["base"]; hasBase {
+					t.Fatalf("open declared a base for the combined branch: %+v", body)
+				}
+				return taskOpenAnswer(http.StatusOK, tc.body, "2"), nil
+			})
+			res, _, err := handleOpenChange(t.Context(), doer, ops.LeaseDeps{StateDir: dir}, rt, WorkflowInput{Service: "devpool-3", Title: "The work"})
+			if err != nil || res.IsError {
+				t.Fatalf("open = %v, %v", res, err)
+			}
+			var answer changeOpenResult
+			if err := json.Unmarshal([]byte(resultText(t, res)), &answer); err != nil || !slices.Equal(answer.Holds, tc.want) {
+				t.Fatalf("open holds = %+v, %v, want %+v", answer.Holds, err, tc.want)
 			}
 		})
 	}

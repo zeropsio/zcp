@@ -1587,7 +1587,7 @@ func TestReviewWatch_RBWatch_Ended_ContinuesReading(t *testing.T) {
 	}
 }
 
-// witness: internal/hq/self.go | json:"acceptedHead" → json:"accepted"
+// witness: internal/hq/self.go | AcceptedHead    *string `json:"acceptedHead"` → AcceptedHead    *string `json:"accepted"`
 func TestPreviewState_RBWire_AcceptedHeadAndQueuedBuildAreIndependent(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
