@@ -101,6 +101,7 @@ Touchpoints between mate and zcp, closed list:
   console serve`, the loopback data console the mate server hosts and brokers (§5.7), `zcp version`,
   `zcp lease acquire` (a crew writer's copy, `docs/spec-workflows.md` §8 DP-39),
   `zcp lease release --lease-id <id> --json` (a crew writer's copy at removal, DP-40, gated on the first zcp release with it),
+  `zcp lease task --lease-id <id> --task <taskId> --json` (a task's lease at binding, §2.8),
   `zcp lease release --branch` (a conversation's archive, `docs/spec-workflows.md` §8 DP-35),
   `zcp preview --lease <alias> --acquired-at <acquiredAt> --branch <branch> --json` or
   `zcp preview --service <hostname> --branch <branch> --json` (to open a change's Draft, §2.8, gated on `zcp version` ≥ 9.298.0),
@@ -127,7 +128,7 @@ Anything else is a violation and needs this section changed first.
 
 | ID | Invariant |
 |---|---|
-| MA-6 | The Mate server spawns `zcp` with no argv outside the closed list `mate status`, `mate update` (§2.9 MU-2), `studio console serve`, `version`, `lease release --branch <branch> [--repo <repo URL>] --json` (`docs/spec-workflows.md` §8 DP-35: on a conversation's archive, never `--force`, gated on `zcp version` ≥ 9.223.0), `lease acquire --pool <pool> --branch <branch> [--repo <repo URL>] --json` (DP-39: a crew writer's copy, at Apply, gated on `zcp version` ≥ the first release with it), `lease release --lease-id <id> --json` (DP-40: a crew writer's copy at its removal, gated on the first zcp release with it), `preview --lease <alias> --acquired-at <acquiredAt> --branch <branch> --json` or `preview --service <hostname> --branch <branch> --json` (to open a change's Draft, §2.8, gated on `zcp version` ≥ 9.298.0), `where [--lease <alias>] --json` (§2.8c: at a run's start, gated on `zcp version` ≥ 9.275.0, the first release that refuses an unknown verb instead of starting the MCP server), `self restart --json` (§2.9 step 7, MU-4: once the Mate has drained, gated on `zcp version` ≥ 9.226.0), and `git <host> ls-remote` (§6.8: a checkout's remote health, run in the Mate's container). mate lint rule `t3code/zcp-verb-list`. |
+| MA-6 | The Mate server spawns `zcp` with no argv outside the closed list `mate status`, `mate update` (§2.9 MU-2), `studio console serve`, `version`, `lease release --branch <branch> [--repo <repo URL>] --json` (`docs/spec-workflows.md` §8 DP-35: on a conversation's archive, never `--force`, gated on `zcp version` ≥ 9.223.0), `lease acquire --pool <pool> --branch <branch> [--repo <repo URL>] --json` (DP-39: a crew writer's copy, at Apply, gated on `zcp version` ≥ the first release with it), `lease release --lease-id <id> --json` (DP-40: a crew writer's copy at its removal, gated on the first zcp release with it), `lease task --lease-id <id> --task <taskId> --json` (§2.8: at binding a task's lease, gated on the first zcp release with it), `preview --lease <alias> --acquired-at <acquiredAt> --branch <branch> --json` or `preview --service <hostname> --branch <branch> --json` (to open a change's Draft, §2.8, gated on `zcp version` ≥ 9.298.0), `where [--lease <alias>] --json` (§2.8c: at a run's start, gated on `zcp version` ≥ 9.275.0, the first release that refuses an unknown verb instead of starting the MCP server), `self restart --json` (§2.9 step 7, MU-4: once the Mate has drained, gated on `zcp version` ≥ 9.226.0), and `git <host> ls-remote` (§6.8: a checkout's remote health, run in the Mate's container). mate lint rule `t3code/zcp-verb-list`. |
 | MA-7 | The Mate server sends `ZCP_API_KEY` only to HQ, in the first frame of its link, and to Zerops for project and organisation reads and flag writes (§3.13, §8.1); it never forwards it anywhere else. |
 
 ## 1. Envelope on the wire
@@ -1456,6 +1457,28 @@ _Release on archive and on completion_ (zcp `internal/hq/mate_state.go`,
 
 The monorepo facts C-8…C-12 continue this table in §2.8a.
 
+The Mate server decides which task its lease is for. At binding it runs
+`zcp lease task --lease-id <id> --task <taskId> --json`, gated on the first zcp release with the
+verb. The id of an agent's lease is `<alias>/<acquiredAt>`, using `acquiredAt` exactly as sent in
+the lease view. The id of a crew writer's lease may be its acquire's `lease.id`. The id must still
+identify that holding when the tell is applied. The Mate tells each lease separately, including
+the next lease of a group when it binds it.
+
+Exit 0 answers `{"leaseId":"…","task":"…"}`. The lease keeps that task until it is released.
+The same tell again answers the record with no write. Exit 3 answers `{"refused":{"code":"…",
+"message":"…"}}` with `lease_not_found` for a missing holding or `task_differs` if the lease
+already names another task. Exit 1 answers `{"error":"…","code":"…"}` when the tell could not
+be applied.
+
+The open for a lease's branch sends its task as `task` in `POST /api/mate/changes` (HQ
+`spec/protocol.md`, Opening). An open with no task on its lease omits the key, as do opens from a
+classic dev pair or for a recipe. HQ refuses `409 conflict` with `not_taken_here` if the task is
+no longer this Mate's and `task_differs` if the branch's change carries another task. If zcp already
+knows of the Mate's open change on the branch when the lease first takes a task, it opens the same
+branch with the task so HQ can link the change in the opening write. The tell's exit 0 answer then
+also carries `opened: {repo, number}`, or `error` if HQ did not confirm that open. A later open
+still carries the saved task.
+
 To open a Draft, the Mate runs `zcp preview --lease <alias> --acquired-at <acquiredAt> --branch
 <branch> --json` for a lease, or `zcp preview --service <hostname> --branch <branch> --json` for
 a classic dev half. The identity is the one in `copies` (§1.0a). zcp ensures the copy's declared
@@ -2060,6 +2083,7 @@ record (§6.3), never a field here:
 | `alias` | `<pool>-<number>`, the name the lease is addressed by (`zerops_lease`, `zerops_verify`, `zerops_dev_server`, the SSH alias, the mount `/var/www/<pool>-<number>`) |
 | `pool`, `branch` | the pool service's hostname; the branch checked out in the leased container |
 | `containerHostname` | the container's own hostname (`node-id-<n>.runtime.<pool>.zerops`) |
+| `task` | the task told by the Mate server (§2.8), omitted until the lease has one. The key is additive under C-10 and is also present in the lease view. |
 | `devServers`, `devServersReadAt` | the lease's dev servers — the same `DevServerState` entries a dev service's `devServers[]` carries, the preview server's `url` being the pool's per-port subdomain — **only on a call that read the lease's supervisor, with `devServersReadAt`** (RFC 3339, UTC, the time of that read): an acquire (it starts each lease's supervisor and reads it, `spec-workflows.md` §8 DP-30) and `zerops_dev_server` on the alias. the lease record holds nothing that changes after the acquire; the separate status section holds the last observation (§1.0a), while every other envelope leaves both out, and absent means "not read in this call", never "none": the client keeps the last read it was told while the lease is held (Mate keeps a lease's last read when the field is absent, and replaces it when present). `devServers: []` is a read that found none, stamped with the envelope's time since it carries no read time of its own, so it replaces a stamped last read (`TestWithParts_LeaseDevServers`) |
 | `part`, `stage` | the part the lease's pool serves — its dev server's name (the one named after the pair's stage setup when it runs several), else the pool-keyed pair's stage setup — and the stage hostname that pool's pair pairs with (`spec-workflows.md` §13 PM-10); each absent where zcp knows neither, e.g. a pool no pair keys and none of whose dev servers it has read. A client names a workspace by its part ("Web → preview / stage") rather than its pool, alias or branch (`TestWithParts_LeasesAndStagesNameTheirPart`, fixture `envelope.pool-pair.json`) |
 | `state` | the reconciled state, verbatim (`held`, `lost`, `unknown-holder`, `unmounted`, `parked`, …) — the one `zerops_lease action=status` reports (`spec-workflows.md` §8 DP-2), never enumerated by a reader. `parked` is a lease that is still held whose container is stopped and kept (`spec-workflows.md` §8 DP-28): a client keeps it bound, as it keeps a `held` one (`TestLeaseTool_ParkThenUnpark_StateRidesResultAndEnvelope`). Whose a container is comes from the orchestrator's renew of the record's own lease (`spec-workflows.md` §8 DP-2): a lease whose container is no longer its reservation — gone, being deleted, free, or reserved by another holder since the lease ended outside zcp — is `lost`; one another holder took read `held` before zcp asked the orchestrator and reads `lost` now, and a lease stopped or started outside zcp stays `parked`/`held`. No state was added (`TestLeaseTool_Ownership_LeaseAnotherHolderTook_LostThenDropped`, `TestLeaseTool_Ownership_StoppedOutsideZcp_StaysParked`) |
