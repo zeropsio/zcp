@@ -801,7 +801,7 @@ func TestMateContractFixtures_HCLeaseTask_StatusCarriesOnlyBoundTasks(t *testing
 
 // writeContractLeaseRecord is writeLeaseRecordFile for a lease of repo: the
 // record keeps the repository's identity as an acquire writes it.
-func writeContractLeaseRecord(t *testing.T, stateDir, pool, poolServiceID, containerID string, number int, branch, repo, task string) {
+func writeContractLeaseRecord(t *testing.T, stateDir, pool, poolServiceID, containerID string, number int, branch, repo, task string, start ...*topology.LeaseStart) {
 	t.Helper()
 	dir := filepath.Join(stateDir, "leases")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -814,6 +814,9 @@ func writeContractLeaseRecord(t *testing.T, stateDir, pool, poolServiceID, conta
 	}
 	if task != "" {
 		record["task"] = task
+	}
+	if len(start) != 0 {
+		record["start"] = start[0]
 	}
 	raw, err := json.Marshal(record)
 	if err != nil {

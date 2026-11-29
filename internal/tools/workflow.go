@@ -735,7 +735,7 @@ func handleWorkflowAction(ctx context.Context, projectID string, engine *workflo
 		return handleGroupRecipeAction(ctx, client, httpClient, rt, stateDir, input, schemaCache)
 	case "open-change":
 		// The agent's own branch, opened as its change (hq_change_open.go).
-		deps := ops.LeaseDeps{Client: client, ProjectID: projectID, StateDir: stateDir, SSH: sshDeployer, Swarm: swarm}
+		deps := LeaseDepsFor(client, projectID, stateDir, swarm, mounter, sshDeployer, rt)
 		return handleOpenChange(ctx, httpClient, deps, rt, input)
 	case "describe-change":
 		// The Mate's words about its change, which the person reviews it by:

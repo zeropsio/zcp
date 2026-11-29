@@ -71,6 +71,9 @@ type LeaseDeps struct {
 	// each use ("" — or nil — for none): a repository on it is checked out as
 	// HQ's git user (DP-12).
 	HQAddress func() string
+	// StartSource reads HQ's current branch and the Mate's current link state.
+	// Only the agent's acquire uses it.
+	StartSource LeaseStartSource
 	// PoolRepository reads the repository a pool's leases are of from the
 	// pool's ServiceMeta, its one store: the clone URL ("" for none) and
 	// whether it is recorded wired in the Mate's HQ. nil reads none.
@@ -249,9 +252,10 @@ type LeaseView struct {
 	// Repo is the repository the lease's group is keyed by beside Branch
 	// (DP-17), credential-free (topology.RepoIdentity); "" for a lease zcp
 	// holds no record of, or an older record that names none.
-	Repo  string `json:"repo,omitempty"`
-	Task  string `json:"task,omitempty"`
-	State string `json:"state"`
+	Repo  string               `json:"repo,omitempty"`
+	Task  string               `json:"task,omitempty"`
+	State string               `json:"state"`
+	Start *topology.LeaseStart `json:"start,omitempty"`
 	// Unverified marks a state read from zcp's own record because the pool's
 	// orchestrator could not be asked (LeaseStatus of every pool).
 	Unverified bool `json:"unverified,omitempty"`
@@ -956,15 +960,19 @@ type leaseRecord struct {
 	// Only the reservation that created this record or the matching id release
 	// may remove it. A record loaded by park or unpark retains a platform loss.
 	canDrop           bool
-	PoolHostname      string `json:"poolHostname"`
-	PoolServiceID     string `json:"poolServiceId"`
-	ContainerID       string `json:"containerId"`
-	ContainerNumber   int64  `json:"containerNumber"`
-	ContainerHostname string `json:"containerHostname"`
-	Lease             string `json:"lease"`
-	Branch            string `json:"branch,omitempty"`
-	Repo              string `json:"repo,omitempty"` // the repository's identity (topology.CanonicalRepoURL), never cloned from nor a credential; "" in an older record
-	Task              string `json:"task,omitempty"`
+	PoolHostname      string               `json:"poolHostname"`
+	PoolServiceID     string               `json:"poolServiceId"`
+	ContainerID       string               `json:"containerId"`
+	ContainerNumber   int64                `json:"containerNumber"`
+	ContainerHostname string               `json:"containerHostname"`
+	Lease             string               `json:"lease"`
+	Branch            string               `json:"branch,omitempty"`
+	Repo              string               `json:"repo,omitempty"` // the repository's identity (topology.CanonicalRepoURL), never cloned from nor a credential; "" in an older record
+	Task              string               `json:"task,omitempty"`
+	Start             *topology.LeaseStart `json:"start,omitempty"`
+	StartHead         string               `json:"startHead,omitempty"`
+	StartRefused      bool                 `json:"startRefused,omitempty"`
+	Combine           []leaseStartHead     `json:"combine,omitempty"`
 	// Base is the main commit the branch was cut from when it was new to
 	// origin, so a lease joining its group later is cut from it too (DP-17);
 	// "" when the branch was tracked from origin, or in an older record.
@@ -985,7 +993,7 @@ func (r leaseRecord) alias() string { return leaseAlias(r.PoolHostname, r.Contai
 func (r leaseRecord) view(state string) LeaseView {
 	return LeaseView{
 		HolderID: r.HolderID, Alias: r.alias(), Pool: r.PoolHostname, ContainerHostname: r.ContainerHostname,
-		Branch: r.Branch, Repo: topology.RepoIdentity(r.Repo), Task: r.Task, State: state, AcquiredAt: r.AcquiredAt,
+		Branch: r.Branch, Repo: topology.RepoIdentity(r.Repo), Task: r.Task, State: state, AcquiredAt: r.AcquiredAt, Start: r.Start,
 	}
 }
 

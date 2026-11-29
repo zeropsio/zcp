@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
 )
@@ -163,93 +164,118 @@ func reservationStartRefusal(branch, pool string) error {
 // — is refused at once (refuseMainLease); a lease of it held from before is
 // still released, parked and listed.
 func LeaseAcquireGroupChangeFrom(ctx context.Context, d LeaseDeps, pools []string, repo, branch, from string) (LeaseChange, error) {
+	outcome, err := leaseAcquireGroup(ctx, d, pools, repo, branch, from, nil)
+	return outcome.LeaseChange, err
+}
+
+// LeaseStartSource reads the current facts before an agent starts a branch.
+type LeaseStartSource struct {
+	State func() (hq.MateStateDocument, error)
+	Ref   func(ctx context.Context, remote, ref string) (string, error)
+}
+
+type LeaseStartOffer struct {
+	Repo       string
+	Candidates []hq.StartCandidate
+	Ask        *LeaseStartAsk
+}
+
+type LeaseAcquireOutcome struct {
+	LeaseChange
+	Offer *LeaseStartOffer
+}
+
+func LeaseAcquireStart(ctx context.Context, d LeaseDeps, pools []string, repo, branch, from string, request LeaseStartRequest) (LeaseAcquireOutcome, error) {
+	return leaseAcquireGroup(ctx, d, pools, repo, branch, from, &request)
+}
+
+func leaseAcquireGroup(ctx context.Context, d LeaseDeps, pools []string, repo, branch, from string, request *LeaseStartRequest) (LeaseAcquireOutcome, error) {
 	callBegun := d.now()
 	branch = cmp.Or(branch, leaseDefaultBranch)
 	if err := refuseMainLease(branch); err != nil {
-		return LeaseChange{}, err
+		return LeaseAcquireOutcome{}, err
 	}
 	if err := validateAcquirePools(pools); err != nil {
-		return LeaseChange{}, err
+		return LeaseAcquireOutcome{}, err
 	}
 	if err := validateLeaseBranch(branch); err != nil {
-		return LeaseChange{}, err
-	}
-	if err := validateLeaseFrom(branch, from); err != nil {
-		return LeaseChange{}, err
+		return LeaseAcquireOutcome{}, err
 	}
 	repoURL, err := resolveGroupRepo(d, pools, repo)
 	if err != nil {
 		services, listErr := ListProjectServices(ctx, d.Client, d.ProjectID)
 		if listErr != nil {
 			// The repo refusal still holds; a listing error must not hide it.
-			return LeaseChange{}, err
+			return LeaseAcquireOutcome{}, err
 		}
-		return LeaseChange{}, unresolvedRepoRefusal(services, pools, err)
+		return LeaseAcquireOutcome{}, unresolvedRepoRefusal(services, pools, err)
+	}
+	app, hqRepo, onHQ := hq.RepoOfURL(d.hqAddress(), repoURL)
+	hqBranch := onHQ && hqRepo != hq.RecipeRepo
+	choosesStart := request != nil && d.StartSource.State != nil && hqBranch
+	if !choosesStart {
+		if request != nil && (request.Base != nil || request.Ask != nil || request.Combine != nil) {
+			return LeaseAcquireOutcome{}, platform.NewPlatformError(platform.ErrInvalidParameter,
+				"Base, ask and combine are for new work in a Mate's HQ repository.", "Use an HQ repository of this Mate.")
+		}
+		if err := validateLeaseFrom(branch, from); err != nil {
+			return LeaseAcquireOutcome{}, err
+		}
 	}
 	// The steps before the reservation end by its latest start (DP-39).
 	startCtx, cancelStart := d.reservationStartContext(ctx)
 	defer cancelStart()
+	// This decision belongs to the whole branch, even if two callers name
+	// disjoint sets of pools. Releases already take the group before its keys.
 	poolNames := strings.Join(pools, ", ")
-	unlock, err := lockLeaseKeys(startCtx, d.StateDir, repoURL, branch, pools)
+	unlockGroup, unlock, err := lockAcquireGroup(startCtx, d.StateDir, repoURL, branch, pools, hqBranch)
 	if err != nil {
 		if reservationStartEnded(startCtx) {
-			return LeaseChange{}, leaseKeyBusyRefusal(branch, poolNames)
+			return LeaseAcquireOutcome{}, leaseKeyBusyRefusal(branch, poolNames)
 		}
-		return LeaseChange{}, err
+		return LeaseAcquireOutcome{}, fmt.Errorf("lock the branch for acquire: %w", err)
 	}
-	locked := true
-	defer func() {
-		if locked {
-			unlock()
-		}
-	}()
+	defer unlockGroup()
+	defer unlock()
 	group, err := leaseGroupRecords(d.StateDir, repoURL, branch)
 	if err != nil {
-		return LeaseChange{}, err
+		return LeaseAcquireOutcome{}, err
 	}
 	members, err := resolveGroupPools(startCtx, d, pools, group)
+	var decision leaseStartDecision
+	if err == nil && len(group) != 0 {
+		r := group[0]
+		if slices.ContainsFunc(group, func(r leaseRecord) bool { return r.StartRefused }) {
+			return LeaseAcquireOutcome{}, LeaseBaseMoved()
+		}
+		decision = leaseStartDecision{Start: r.Start, Head: r.StartHead, Merge: r.Combine}
+	} else if err == nil && choosesStart {
+		var offer *LeaseStartOffer
+		decision, offer, err = planLeaseStart(startCtx, d.StartSource, repoURL, branch, app, hqRepo, from, *request)
+		if offer != nil {
+			return LeaseAcquireOutcome{Offer: offer}, nil
+		}
+		if err == nil && decision.Start != nil && d.SSH == nil {
+			return LeaseAcquireOutcome{}, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+				"The pool checkout did not have an SSH connection, so no branch was started.", "Restore the pool's SSH access and acquire again.")
+		}
+	}
+	checkoutFrom := from
+	if choosesStart {
+		checkoutFrom = ""
+	}
 	if err == nil {
 		err = acquireBearers(startCtx, d, members)
 	}
 	if err != nil {
 		if reservationStartEnded(startCtx) {
-			return LeaseChange{}, reservationStartRefusal(branch, poolNames)
+			return LeaseAcquireOutcome{}, reservationStartRefusal(branch, poolNames)
 		}
-		return LeaseChange{}, err
+		return LeaseAcquireOutcome{}, err
 	}
-	var fresh []*groupMember
-	base := recordedBase(group)
-	for _, m := range members {
-		held, found, checkedOut, err := reuseHeldLease(ctx, d, m, repoURL, branch, base, from)
-		if err != nil {
-			return LeaseChange{}, err
-		}
-		if checkedOut != nil {
-			// A base this checkout answered (a resumed lease's merge base,
-			// recorded now) is the group's: every sibling cut after it in
-			// this call starts there, not from today's origin/main.
-			base = cmp.Or(base, checkedOut.Base)
-		}
-		if found {
-			m.held = &held
-			continue
-		}
-		if checkedOut != nil {
-			// Its checkout never cut the branch, and it ran now: the lease is
-			// finished as one this call takes, and handed back as one if
-			// another member fails.
-			m.rec, m.reserved, m.checkedOut = *checkedOut, true, true
-			m.view = checkedOut.view(LeaseStateHeld)
-			m.view.Reused = d.mateAcquire
-			m.view.Note = "zcp held this lease, but its checkout had never put it on the branch (zcp stopped mid-checkout), so this acquire ran the checkout"
-			// Reported as status reports it: a mount that failed when the
-			// lease was taken is still missing after this checkout.
-			if gap := d.Host.gap(ctx, checkedOut.alias()); gap != "" {
-				m.view.State = LeaseStateUnmounted
-				m.view.Note = joinNotes(m.view.Note, gap)
-			}
-		}
-		fresh = append(fresh, m)
+	fresh, base, reused := reuseGroupLeases(ctx, d, members, repoURL, branch, checkoutFrom, recordedBase(group))
+	if !reused {
+		return LeaseAcquireOutcome{}, groupRefusal(ctx, d, members)
 	}
 	failed := func() bool { return slices.ContainsFunc(fresh, func(m *groupMember) bool { return m.err != nil }) }
 	runMembers(fresh, func(m *groupMember) {
@@ -258,20 +284,74 @@ func LeaseAcquireGroupChangeFrom(ctx context.Context, d LeaseDeps, pools []strin
 		case d.reservationStartPassed():
 			m.err = reservationStartRefusal(branch, m.pool)
 		default:
-			reserveMember(ctx, d, m, repoURL, branch)
+			reserveMember(ctx, d, m, repoURL, branch, decision)
 		}
 	})
+	if !failed() && base == "" && len(fresh) != 0 && decision.Start != nil && decision.Start.Base != nil {
+		fresh[0].err = verifyLeaseStart(d.StartSource, app, hqRepo, decision.Start.Base, decision.Head)
+	}
 	if !failed() && d.SSH != nil {
-		checkoutMembers(ctx, d, slices.DeleteFunc(slices.Clone(fresh), func(m *groupMember) bool { return m.checkedOut }), repoURL, branch, base, from)
+		checkoutMembers(ctx, d, slices.DeleteFunc(slices.Clone(fresh), func(m *groupMember) bool { return m.checkedOut }), repoURL, branch, base, checkoutFrom)
 	}
 	if failed() {
-		return LeaseChange{}, groupRefusal(ctx, d, members)
+		return LeaseAcquireOutcome{}, groupRefusal(ctx, d, members)
 	}
 	deliverGroupSupervisors(ctx, d, fresh)
 	// Every member holds the branch: a concurrent acquire of these keys now
 	// finds them, while the prepare and the supervisor run.
 	unlock()
-	locked = false
+	unlockGroup()
+	rewired := finishLeaseAcquire(ctx, d, repoURL, branch, fresh, callBegun)
+	views := make([]LeaseView, 0, len(members))
+	for _, m := range members {
+		if m.held != nil {
+			if from != "" {
+				m.held.Note = joinNotes(m.held.Note, fmt.Sprintf("this lease already held branch %s, so from=%s changed nothing in it", branch, from))
+			}
+			views = append(views, *m.held)
+			continue
+		}
+		views = append(views, m.view)
+	}
+	return LeaseAcquireOutcome{LeaseChange: LeaseChange{Leases: views, Rewired: rewired}}, nil
+}
+
+// reuseGroupLeases puts completed copies in held and returns the members
+// the acquire still owns through completion. A resumed cut can supply the
+// exact base its new siblings must use.
+func reuseGroupLeases(ctx context.Context, d LeaseDeps, members []*groupMember, repo, branch, from, base string) ([]*groupMember, string, bool) {
+	var fresh []*groupMember
+	for _, m := range members {
+		held, found, checkedOut, err := reuseHeldLease(ctx, d, m, repo, branch, base, from)
+		if err != nil {
+			m.err = err
+			return nil, "", false
+		}
+		if checkedOut != nil {
+			base = cmp.Or(base, checkedOut.Base)
+		}
+		if found {
+			m.held = &held
+			continue
+		}
+		if checkedOut != nil {
+			m.rec, m.reserved, m.checkedOut = *checkedOut, true, true
+			m.view = checkedOut.view(LeaseStateHeld)
+			m.view.Reused = d.mateAcquire
+			m.view.Note = "zcp held this lease, but its checkout had never put it on the branch (zcp stopped mid-checkout), so this acquire ran the checkout"
+			if gap := d.Host.gap(ctx, checkedOut.alias()); gap != "" {
+				m.view.State = LeaseStateUnmounted
+				m.view.Note = joinNotes(m.view.Note, gap)
+			}
+		}
+		fresh = append(fresh, m)
+	}
+	return fresh, base, true
+}
+
+// finishLeaseAcquire runs the work after a group holds the branch, outside
+// the acquire locks.
+func finishLeaseAcquire(ctx context.Context, d LeaseDeps, repoURL, branch string, fresh []*groupMember, callBegun time.Time) []LeaseRewire {
 	if d.Warm != nil {
 		// Each pool an acquire took a container of is topped up to its warm
 		// target, the create in the background (DP-27).
@@ -314,18 +394,90 @@ func LeaseAcquireGroupChangeFrom(ctx context.Context, d LeaseDeps, pools []strin
 			m.view.Timings.TotalMs = d.sinceMs(callBegun)
 		}
 	}
-	views := make([]LeaseView, 0, len(members))
-	for _, m := range members {
-		if m.held != nil {
-			if from != "" {
-				m.held.Note = joinNotes(m.held.Note, fmt.Sprintf("this lease already held branch %s, so from=%s changed nothing in it", branch, from))
-			}
-			views = append(views, *m.held)
-			continue
-		}
-		views = append(views, m.view)
+	return rewired
+}
+
+func planLeaseStart(ctx context.Context, source LeaseStartSource, remote, branch, app, repo, from string, request LeaseStartRequest) (leaseStartDecision, *LeaseStartOffer, error) {
+	if source.Ref == nil {
+		return leaseStartDecision{}, nil, leaseStartUnavailable("HQ Git did not answer for the repository.")
 	}
-	return LeaseChange{Leases: views, Rewired: rewired}, nil
+	head, err := source.Ref(ctx, remote, "refs/heads/"+branch)
+	if err != nil {
+		return leaseStartDecision{}, nil, leaseStartUnavailable("HQ Git did not answer for the repository.")
+	}
+	if head != "" {
+		return leaseStartDecision{}, nil, nil
+	}
+	state, err := readLeaseStartState(source, app)
+	if err != nil {
+		return leaseStartDecision{}, nil, err
+	}
+	candidates := state.StartCandidates[repo]
+	if from != "" && request.Base == nil && request.Ask == nil && request.Combine == nil && topology.IsCommitID(from) {
+		for _, c := range candidates {
+			if c.AcceptedHead != from {
+				continue
+			}
+			if request.Base != nil {
+				return leaseStartDecision{}, nil, platform.NewPlatformError(platform.ErrInvalidParameter,
+					"Several Accepted versions name that commit.", "Pass base with the change and version the person chose.")
+			}
+			request.Base = &topology.ChangeVersion{Number: c.Number, Version: c.AcceptedVersion}
+		}
+	}
+	var own []hq.MateChange
+	if request.Combine != nil {
+		for _, change := range state.Changes {
+			if change.Repo == repo {
+				own = append(own, change)
+			}
+		}
+	}
+	decision, err := decideStart(candidates, state.NewWorkStart, request, own)
+	if err != nil {
+		return leaseStartDecision{}, nil, err
+	}
+	if from != "" && (!topology.IsCommitID(from) || request.Base == nil || from != decision.Head) {
+		return leaseStartDecision{}, nil, platform.NewPlatformError(platform.ErrInvalidParameter,
+			"A Mate's new branch can start from main or an Accepted version.", "Use base for the person's choice, or leave base out to get the current choices.")
+	}
+	if decision.Ask {
+		return leaseStartDecision{}, &LeaseStartOffer{Repo: repo, Candidates: candidates, Ask: request.Ask}, nil
+	}
+	return decision, nil, nil
+}
+
+func readLeaseStartState(source LeaseStartSource, app string) (hq.MateState, error) {
+	if source.State == nil {
+		return hq.MateState{}, leaseStartUnavailable("HQ did not answer with the current starting choices.")
+	}
+	doc, err := source.State()
+	if err != nil || doc.Link != hq.MateLinkLinked || doc.Mate == nil || doc.Mate.AppID == nil || *doc.Mate.AppID != app || doc.Mate.StartCandidates == nil {
+		return hq.MateState{}, leaseStartUnavailable("HQ did not answer with the current starting choices.")
+	}
+	switch doc.Mate.NewWorkStart {
+	case hq.NewWorkAsk, hq.NewWorkMain, hq.NewWorkNewest:
+		return *doc.Mate, nil
+	default:
+		return hq.MateState{}, leaseStartUnavailable("HQ did not answer with the current starting preference.")
+	}
+}
+
+func verifyLeaseStart(source LeaseStartSource, app, repo string, base *topology.ChangeVersion, head string) error {
+	state, err := readLeaseStartState(source, app)
+	if err != nil {
+		return fmt.Errorf("verify starting version: %w", err)
+	}
+	candidates := state.StartCandidates[repo]
+	i := startCandidate(candidates, base.Number)
+	if i < 0 || candidates[i].AcceptedVersion != base.Version || candidates[i].AcceptedHead != head || !topology.IsCommitID(head) {
+		return LeaseBaseMoved()
+	}
+	return nil
+}
+
+func leaseStartUnavailable(message string) error {
+	return platform.NewPlatformError(platform.ErrPrerequisiteMissing, message, "Acquire again once HQ answers.")
 }
 
 // rewireJoined hands every lease of the branch's group but the ones this
@@ -613,6 +765,23 @@ func lockLeaseGroup(ctx context.Context, stateDir, repo, branch string) (func(),
 	return unlock, nil
 }
 
+func lockAcquireGroup(ctx context.Context, stateDir, repo, branch string, pools []string, hqBranch bool) (func(), func(), error) {
+	unlockGroup := func() {}
+	if hqBranch {
+		release, err := lockLeaseGroup(ctx, stateDir, repo, branch)
+		if err != nil {
+			return nil, nil, fmt.Errorf("hold the HQ lease group: %w", err)
+		}
+		unlockGroup = sync.OnceFunc(release)
+	}
+	unlock, err := lockLeaseKeys(ctx, stateDir, repo, branch, pools)
+	if err != nil {
+		unlockGroup()
+		return nil, nil, fmt.Errorf("hold the pool keys: %w", err)
+	}
+	return unlockGroup, sync.OnceFunc(unlock), nil
+}
+
 // leaseReleaseGroupWait bounds a release's wait for its branch's lock: a
 // sibling's release holds it across its rewire and its own reset, and the
 // release that waited reads its container again once it holds it, so a
@@ -788,6 +957,7 @@ func reuseHeldLease(ctx context.Context, d LeaseDeps, m *groupMember, repoURL, b
 				return LeaseView{}, false, &rec, nil
 			}
 			heldView.Note = joinNotes(heldView.Note, note)
+			heldView.Start = rec.Start
 			heldView.Reused = true
 			return *heldView, true, &rec, nil
 		}
@@ -835,15 +1005,22 @@ func resumeHeldCheckout(ctx context.Context, d LeaseDeps, rec leaseRecord, repoU
 		note = joinNotes(note, discardedWarmNote)
 	}
 	note = joinNotes(note, leaseUnsetNote(got.unset))
+	hadStart := rec.Start != nil
 	changed := false
 	if rec.Base == "" && got.base != "" {
 		rec.Base, changed = got.base, true
+	}
+	if rec.Start != nil && rec.Base == "" && !got.resumed && got.base == "" {
+		rec.Start, rec.StartHead, rec.Combine, changed = nil, "", nil, true
 	}
 	if rec.StableNumber == 0 && got.stableNumber != 0 {
 		rec.StableNumber, changed = got.stableNumber, true
 	}
 	if changed {
 		if kept, werr := rewriteLeaseRecord(d.StateDir, rec); werr != nil || kept != "" {
+			if hadStart {
+				return rec, got, note, fmt.Errorf("record the start of lease %s: %s", rec.alias(), cmp.Or(kept, errorNote(werr)))
+			}
 			note = joinNotes(note, fmt.Sprintf("the commit the branch was cut from and the container's stable number could not be recorded (%s)", cmp.Or(kept, errorNote(werr))))
 		}
 	}
@@ -893,7 +1070,7 @@ func deliverGroupSupervisors(ctx context.Context, d LeaseDeps, fresh []*groupMem
 // container with no expiry, the request run to its own deadline), writes its
 // record and gives it its alias and mount. A record that cannot be written
 // hands the fresh container straight back.
-func reserveMember(ctx context.Context, d LeaseDeps, m *groupMember, repoURL, branch string) {
+func reserveMember(ctx context.Context, d LeaseDeps, m *groupMember, repoURL, branch string, decision leaseStartDecision) {
 	rp := m.rp
 	// The orchestrator reserves the container before it answers, and an
 	// acquire carries no idempotency key: one cut short by its caller would
@@ -913,6 +1090,7 @@ func reserveMember(ctx context.Context, d LeaseDeps, m *groupMember, repoURL, br
 	}
 	rec := receivedPlace(rp, got)
 	rec.Branch, rec.Repo, rec.AcquiredAt = branch, topology.CanonicalRepoURL(repoURL), time.Now().UTC().Format(time.RFC3339Nano)
+	rec.Start, rec.StartHead, rec.Combine = decision.Start, decision.Head, decision.Merge
 	if d.mateAcquire {
 		var id [16]byte
 		_, _ = rand.Read(id[:])
@@ -1008,7 +1186,8 @@ func checkoutMembers(ctx context.Context, d LeaseDeps, fresh []*groupMember, rep
 		}
 		m.view.Note = joinNotes(m.view.Note, leaseUnsetNote(got.unset))
 		m.view.Note = joinNotes(m.view.Note, fromNotAppliedNote(branch, from, groupBase, got.base))
-		if got.base != "" || got.stableNumber != 0 {
+		hasStart := m.rec.Start != nil
+		if got.base != "" || got.stableNumber != 0 || hasStart {
 			// Recorded before the keys are let go and before any rewire, so
 			// every overlay computed from here on finds the new lease's
 			// preview port.
@@ -1017,8 +1196,18 @@ func checkoutMembers(ctx context.Context, d LeaseDeps, fresh []*groupMember, rep
 				return ""
 			}
 			m.rec.Base, m.rec.StableNumber = got.base, got.stableNumber
+			if got.base == "" && cutFrom == "" {
+				m.rec.Start, m.rec.StartHead, m.rec.Combine = nil, "", nil
+				m.view.Start = nil
+			} else if hasStart && m.rec.Base == "" {
+				m.rec.Base = cutFrom
+			}
 			switch kept, err := rewriteLeaseRecord(d.StateDir, m.rec); {
 			case err != nil:
+				if hasStart {
+					m.err = fmt.Errorf("record the start of lease %s: %w", m.rec.alias(), err)
+					return ""
+				}
 				m.view.Note = joinNotes(m.view.Note, fmt.Sprintf("the commit the branch was cut from and the container's stable number could not be recorded (a lease of this branch acquired later is cut from origin/main, and no sibling gets this lease's preview URL): %v", err))
 			case kept != "":
 				// Still the member's by the renew: handed back with the

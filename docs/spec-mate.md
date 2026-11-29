@@ -5249,7 +5249,8 @@ through `confirmGitPushSetupContainer`, and a remote of the user's own stays the
   `main` that will not fast-forward: `git branch <name>`, then `git reset --keep origin/main`), `git
   checkout -b <branch>`, commit, `git push origin <branch>`; never a push of `main`, never a force.
   HQ takes a Mate's push on any branch but `main`, a tag, or a branch another Mate's open change
-  holds; no force, no deletion. The agent opens its change from its branch, pushed before or after:
+  holds; no force, no deletion. The agent pushes a branch started from an Accepted version or
+  a combination before opening so HQ can read its commits. It opens its change from that branch:
   `zerops_workflow action="open-change" branch=<branch> title=<…>` — `POST /api/mate/changes`
   `{repo, title, branch}` binds the change to the branch; HQ refuses with `{code, reason}` —
   `409 conflict/branch_taken`, `409 conflict/protected_ref` (`main`, a full ref, `mate/`),
@@ -5321,7 +5322,8 @@ through `confirmGitPushSetupContainer`, and a remote of the user's own stays the
   The new branch starts from the Accepted head at its kept ref. Opening it sends `base: {number,
   version}` with the branch to HQ. If the base moved at acquire, or HQ refuses the open with
   `base_moved` or `base_not_held`, the answer tells the agent to ask again and the branch has no
-  registered change against that base. `combine` takes this Mate's open changes from the same
+  registered change against that base. A refused open releases its branch's leases under the
+  unsaved-work guard (DP-4). `combine` takes this Mate's open changes from the same
   repository, starts from main and merges their working heads whole. The open declares no base
   and answers with HQ's `holds`.
 - **What one change holds.** This is the rule's one home: AGENTS.md's git host block words it once
@@ -5450,8 +5452,8 @@ through `confirmGitPushSetupContainer`, and a remote of the user's own stays the
   Develop's start lists each repository's open
   changes by number and branch with their standing and last update, a handed one labelled handed, and says new
   work goes onto an open change of the Mate's only where *What one change holds* (above) says so,
-  pushed to its branch, and otherwise on a branch of its own cut from an
-  up-to-date `main`, opening its own change
+  pushed to its branch, and otherwise on a branch of its own opened as its own change. In a dev
+  pool the acquire chooses the start. In a classic pair the agent cuts from up-to-date `main`
   (`TestDevelopStart_ListsTheOpenChangesOnAnHQThatKeepsOnePerBranch`,
   `TestOpenChangesOf_MarksAHandedChangeAsHanded`). The list is every open change
   the Mate's state names in the repository, recorded in the ledger or not — one opened by another

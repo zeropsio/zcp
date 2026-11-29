@@ -19,6 +19,7 @@ import (
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
@@ -31,7 +32,7 @@ const (
 	openTaskEndpoint = "/api/mate/changes"
 )
 
-// witness: internal/hq/changes.go | body["task"] = task → body["taskId"] = task
+// witness: internal/hq/changes.go | json:"task,omitempty" → json:"taskId,omitempty"
 func TestOpenChange_HCOpenTask_CarriesOnlyTheBranchLeaseTask(t *testing.T) {
 	// non-parallel: openHQ reads the live identity before the supplied link.
 	for _, tc := range []struct {
@@ -215,14 +216,100 @@ func TestLeaseTask_HCLateTask_ReusesTheKnownOpenChange(t *testing.T) {
 	}
 }
 
-func openTaskState(t *testing.T, repo, task string) (string, runtime.Info) {
+func openTaskState(t *testing.T, repo, task string, start ...*topology.LeaseStart) (string, runtime.Info) {
 	t.Helper()
 	dir := t.TempDir()
-	writeContractLeaseRecord(t, dir, "devpool", "svc-pool", "c-abc", 3, openTaskBranch, openTaskOrigin+"/git/org/app/"+repo, task)
-	rt := runtime.Info{InContainer: true, MateEnabled: true, HQ: &runtime.HQLink{
+	writeContractLeaseRecord(t, dir, "devpool", "svc-pool", "c-abc", 3, openTaskBranch, openTaskOrigin+"/git/org/app/"+repo, task, start...)
+	rt := runtime.Info{InContainer: true, MateEnabled: true, OrgID: "org", HQ: &runtime.HQLink{
 		Origin: openTaskOrigin, ProjectID: "project", Key: "unit-key", StatePath: filepath.Join(dir, "mate-state.json"),
 	}}
 	return dir, rt
+}
+
+// witness: internal/tools/hq_change_open.go | case "base_moved", "base_not_held": → case "base_moved":
+func TestOpenChange_HCOpenBase_CarriesTheVersionAndReleasesRefusedStarts(t *testing.T) {
+	// non-parallel: openHQ reads the live identity before the supplied link.
+	const created = `{"change":{"repo":"web","number":7,"branch":"feature","state":"open"},"created":true}`
+	base := topology.ChangeVersion{Number: 2, Version: 3}
+	for _, tc := range []struct {
+		name, reason string
+		dirty        bool
+	}{
+		{name: "open"},
+		{name: "base moved", reason: "base_moved"},
+		{name: "base not held", reason: "base_not_held"},
+		{name: "unsaved edits", reason: "base_moved", dirty: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, rt := openTaskState(t, openTaskRepo, openTaskID, &topology.LeaseStart{Base: &base, Without: []int{4}})
+			orch := &fakeOrchestrator{reserved: true}
+			deps := acquireCLIDeps(t, orch)
+			deps.StateDir = dir
+			deps.SSH = &leaseStubSSH{fn: func(command string) ([]byte, error) {
+				switch {
+				case strings.Contains(command, "rev-list"):
+					return []byte("0\n"), nil
+				case strings.Contains(command, "status"):
+					if tc.dirty {
+						return []byte("?? note\n"), nil
+					}
+					return nil, nil
+				default:
+					return nil, fmt.Errorf("unexpected SSH command %q", command)
+				}
+			}}
+			doer := checkLogDoer(func(r *http.Request) (*http.Response, error) {
+				var body struct {
+					Repo   string                 `json:"repo"`
+					Branch string                 `json:"branch"`
+					Task   string                 `json:"task"`
+					Base   topology.ChangeVersion `json:"base"`
+				}
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil || r.Method != http.MethodPost || r.URL.Path != openTaskEndpoint ||
+					body.Base != base || body.Repo != openTaskRepo || body.Branch != openTaskBranch || body.Task != openTaskID {
+					t.Fatalf("open %s %+v (%v), want %s on %s with task %s and base %+v", r.URL.Path, body, err, openTaskRepo, openTaskBranch, openTaskID, base)
+				}
+				if tc.reason != "" {
+					return taskOpenAnswer(http.StatusConflict, fmt.Sprintf(`{"code":"conflict","reason":%q}`, tc.reason), ""), nil
+				}
+				return taskOpenAnswer(http.StatusOK, created, "2"), nil
+			})
+			input := WorkflowInput{Service: "devpool-3", Title: "The work"}
+			res, _, err := handleOpenChange(t.Context(), doer, deps, rt, input)
+			if err != nil || res.IsError != (tc.reason != "") {
+				t.Fatalf("open = %v, %v", res, err)
+			}
+			kept := hqChanges(dir)
+			if tc.reason == "" {
+				if len(kept) != 1 || kept[0].Number != 7 || kept[0].Branch != openTaskBranch {
+					t.Fatalf("open ledger = %+v, want change #7 on %s", kept, openTaskBranch)
+				}
+				return
+			}
+			var refusal ErrorWire
+			if err := json.Unmarshal([]byte(resultText(t, res)), &refusal); err != nil || refusal.Code != "base_moved" ||
+				refusal.APICode != tc.reason || !strings.Contains(refusal.Suggestion, "ask again") {
+				t.Fatalf("open refusal = %+v, %v, want %s with fresh acquire guidance", refusal, err, tc.reason)
+			}
+			_, held, err := ops.LeaseTarget(dir, input.Service)
+			orch.mu.Lock()
+			reserved := orch.reserved
+			orch.mu.Unlock()
+			if err != nil || held != tc.dirty || reserved != tc.dirty || len(kept) != 0 {
+				t.Fatalf("after refusal: ledger=%+v held=%t reserved=%t err=%v, want empty ledger and capacity held only with unsaved edits", kept, held, reserved, err)
+			}
+			if tc.dirty {
+				unexpected := checkLogDoer(func(*http.Request) (*http.Response, error) {
+					t.Fatal("open sent the refused base again")
+					return nil, errors.New("unexpected open")
+				})
+				retry, _, err := handleOpenChange(t.Context(), unexpected, deps, rt, input)
+				if err != nil || !retry.IsError {
+					t.Fatalf("open retry = %v, %v, want a refusal", retry, err)
+				}
+			}
+		})
+	}
 }
 
 func writeOpenTaskState(t *testing.T, rt runtime.Info, changes string) {

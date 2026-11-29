@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/zeropsio/zcp/internal/topology"
 )
 
 // A change is HQ's record of the Mate's work toward `main` in one
@@ -255,14 +257,19 @@ func (c Client) OpenChange(ctx context.Context, repo, title, branch string) (Ope
 // OpenChangeWithTask names the lease's task on the opening write. HQ validates
 // the task and owns the link, including when the write reuses an open change.
 func (c Client) OpenChangeWithTask(ctx context.Context, repo, title, branch, task string) (OpenedChange, error) {
+	return c.OpenChangeWithLease(ctx, repo, title, branch, task, nil)
+}
+
+// OpenChangeWithLease declares the accepted version a new leased branch was cut from.
+func (c Client) OpenChangeWithLease(ctx context.Context, repo, title, branch, task string, base *topology.ChangeVersion) (OpenedChange, error) {
 	var opened OpenedChange
-	body := map[string]string{"repo": repo, "title": title}
-	if branch != "" {
-		body["branch"] = branch
-	}
-	if task != "" {
-		body["task"] = task
-	}
+	body := struct {
+		Repo   string                  `json:"repo"`
+		Title  string                  `json:"title"`
+		Branch string                  `json:"branch,omitempty"`
+		Task   string                  `json:"task,omitempty"`
+		Base   *topology.ChangeVersion `json:"base,omitempty"`
+	}{repo, title, branch, task, base}
 	err := c.call.jsonWithRevision(ctx, http.MethodPost, "/api/mate/changes", c.authorization(),
 		body, &opened, &opened.StateRev)
 	return opened, err

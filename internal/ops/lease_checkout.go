@@ -1,11 +1,14 @@
 package ops
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -266,11 +269,38 @@ func versionRunCheckoutCommand(src VersionRunSource) string {
 	return strings.Join([]string{
 		"cd " + shellQuote(LeaseWorkDir), lock, settle, "{ [ -d .git ] || git init -q; }",
 		"git " + strings.Join(fetch, " "),
-		"test \"$(git rev-parse --verify 'FETCH_HEAD^{commit}')\" = " + shellQuote(src.Commit),
+		verifyFetchedCommit(src.Commit),
 		"git -c core.hooksPath=/dev/null checkout --detach -q -f " + shellQuote(src.Commit),
 		"git clean -fd -q",
 		"printf '" + leaseSlotMarker + "%s\\n' \"${ZEROPS_StableNumber:-}\"",
 	}, " && ")
+}
+
+func verifyFetchedCommit(commit string) string {
+	return "test \"$(git rev-parse --verify 'FETCH_HEAD^{commit}')\" = " + shellQuote(commit)
+}
+
+// ReadLeaseStartRef asks the origin for the exact branch the agent wants.
+// An empty successful answer is an unpublished branch.
+func ReadLeaseStartRef(ctx context.Context, id hq.Identity, remote, ref string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, leaseReadTimeout)
+	defer cancel()
+	var out bytes.Buffer
+	if hq.RunGit(ctx, id, []string{"ls-remote", "--refs", remote, ref}, nil, &out, io.Discard) != 0 {
+		return "", errors.New("HQ Git did not answer the branch ref")
+	}
+	return parseRemoteRef(out.String(), ref)
+}
+
+func parseRemoteRef(out, ref string) (string, error) {
+	fields := strings.Fields(out)
+	if len(fields) == 0 {
+		return "", nil
+	}
+	if len(fields) != 2 || fields[1] != ref || !topology.IsCommitID(fields[0]) {
+		return "", errors.New("branch remote ref answered an invalid value")
+	}
+	return fields[0], nil
 }
 
 func installVersionRun(ctx context.Context, d VersionRunDeps, rec *VersionRunRecord, src VersionRunSource) error {
@@ -586,7 +616,11 @@ func leaseCheckoutCommand(workDir, repo, branch, base, hqURL string) string {
 // shell-quoted; the caller has validated it. tokenScope is the one host the
 // pool's GIT_TOKEN answers for (leaseTokenScope).
 func leaseCheckoutCommandFrom(workDir, repo, branch, base, from, hqURL, tokenScope string) string {
-	head, cut, noWork := leaseCheckoutSteps(workDir, repo, branch, base, from, hqURL, tokenScope)
+	return leaseCheckoutStartCommand(workDir, repo, branch, base, from, hqURL, tokenScope, leaseRecord{})
+}
+
+func leaseCheckoutStartCommand(workDir, repo, branch, base, from, hqURL, tokenScope string, rec leaseRecord) string {
+	head, cut, noWork := leaseCheckoutSteps(workDir, repo, branch, base, from, hqURL, tokenScope, rec, false)
 	return strings.Join(slices.Concat(head, cut, noWork), " && ")
 }
 
@@ -595,18 +629,32 @@ func leaseCheckoutCommandFrom(workDir, repo, branch, base, from, hqURL, tokenSco
 // and puts the work dir on the branch — every step that changes work; noWork
 // are the steps after the cut that change none: the git identity, the
 // credential helpers and the stable number.
-func leaseCheckoutSteps(workDir, repo, branch, base, from, hqURL, tokenScope string) (head, cut, noWork []string) {
+func leaseCheckoutSteps(workDir, repo, branch, base, from, hqURL, tokenScope string, rec leaseRecord, refuseNewCut bool) (head, cut, noWork []string) {
 	q := shellQuote
+	base = cmp.Or(rec.StartHead, base)
 	cutFrom := "origin/" + leaseDefaultBranch
 	if from != "" {
 		cutFrom = q("origin/" + from)
 	}
-	newBranch := "git checkout -q -f -B " + q(branch) + " --no-track " + cutFrom +
-		" && printf '" + leaseBaseMarker + "%s\\n' \"$(git rev-parse HEAD)\""
+	baseCheck := ""
 	if topology.IsCommitID(base) {
-		newBranch = "{ git rev-parse -q --verify " + q(base+"^{commit}") + " >/dev/null || { echo " +
-			q("the branch's base commit "+base+" is not on origin") + " >&2; exit 3; }; } && " +
-			"git checkout -q -f -B " + q(branch) + " --no-track " + q(base) + " && echo " + q(leaseBaseMarker+base)
+		cutFrom = q(base)
+		baseCheck = "{ git rev-parse -q --verify " + q(base+"^{commit}") + " >/dev/null || { echo " +
+			q("the branch's base commit "+base+" is not on origin") + " >&2; exit 3; }; } && "
+	}
+	baseReport := "printf '" + leaseBaseMarker + "%s\\n' \"$(git rev-parse " + cutFrom + ")\""
+	newBranch := baseCheck + "git checkout -q -f -B " + q(branch) + " --no-track " + cutFrom + " && " + baseReport
+	if rec.Start != nil && rec.Start.Base != nil {
+		ref := fmt.Sprintf("refs/changes/%d/versions/%d/head", rec.Start.Base.Number, rec.Start.Base.Version)
+		// Keep the verified head among known remote objects so the release
+		// guard counts only the agent's own unpushed commits.
+		kept := fmt.Sprintf("refs/remotes/zcp-kept/%d/%d", rec.Start.Base.Number, rec.Start.Base.Version)
+		newBranch = "{ GIT_TERMINAL_PROMPT=0 git fetch -q --no-tags --no-recurse-submodules --filter=blob:none origin " + q(ref+":"+kept) +
+			" || exit " + strconv.Itoa(leaseStartFetchExit) + "; } && " +
+			"{ " + verifyFetchedCommit(rec.StartHead) + " || exit " + strconv.Itoa(leaseStartHeadMismatchExit) + "; } && " + newBranch
+	}
+	if refuseNewCut {
+		newBranch = "exit " + strconv.Itoa(leaseStartUnverifiedExit)
 	}
 	lockWarm, settleWarm := leaseWarmCheckoutSteps(repo)
 	head = []string{"cd " + q(workDir), lockWarm}
@@ -651,8 +699,11 @@ func leaseCheckoutSteps(workDir, repo, branch, base, from, hqURL, tokenScope str
 // is the status it exits with when the container holds work it cannot tell
 // from an unfinished checkout's.
 const (
-	leaseResumedMarker  = "@@zcp-lease resumed"
-	leaseUnfinishedExit = 7
+	leaseResumedMarker         = "@@zcp-lease resumed"
+	leaseUnfinishedExit        = 7
+	leaseStartHeadMismatchExit = 9
+	leaseStartUnverifiedExit   = 10
+	leaseStartFetchExit        = 13
 )
 
 // leaseUnsetMarker opens the line a checkout answers for each step after the
@@ -697,12 +748,16 @@ func leaseUnsetNote(unset []string) string {
 //     leaseUnfinishedExit, nothing changed.
 //
 // Nothing here ever forces a checkout over a branch HEAD is on.
-func leaseResumeCommandFrom(workDir, repo, branch, base, from, hqURL, tokenScope string) string {
+func leaseResumeCommandFrom(workDir, repo, branch, base, from, hqURL, tokenScope string, rec leaseRecord, refuseNewCut bool) string {
 	q := shellQuote
-	head, cut, noWork := leaseCheckoutSteps(workDir, repo, branch, base, from, hqURL, tokenScope)
+	head, cut, noWork := leaseCheckoutSteps(workDir, repo, branch, base, from, hqURL, tokenScope, rec, refuseNewCut)
 	ref := q("refs/heads/" + branch)
+	readBase := "b=$(git merge-base " + ref + " " + q("refs/remotes/origin/"+leaseDefaultBranch) + " 2>/dev/null)"
+	if rec.StartHead != "" {
+		readBase = "b=" + q(rec.StartHead)
+	}
 	cutBase := "{ git rev-parse -q --verify " + q("refs/remotes/origin/"+branch) + " >/dev/null || " +
-		"{ b=$(git merge-base " + ref + " " + q("refs/remotes/origin/"+leaseDefaultBranch) + " 2>/dev/null) && " +
+		"{ " + readBase + " && " +
 		"printf '" + leaseBaseMarker + "%s\\n' \"$b\"; } || :; }"
 	resumed := slices.Concat([]string{"echo " + q(leaseResumedMarker), cutBase}, noWork)
 	// A read that fails (a corrupt index, a lock) is never read as empty:
@@ -975,7 +1030,7 @@ type leaseCheckedOut struct {
 // credential contract reaches the agent.
 func checkoutLease(ctx context.Context, d LeaseDeps, rec leaseRecord, repo, branch, base, from string) (leaseCheckedOut, error) {
 	return runLeaseCheckout(ctx, d, rec, repo, branch, func(hqURL, tokenScope string) string {
-		return leaseCheckoutCommandFrom(LeaseWorkDir, repo, branch, base, from, hqURL, tokenScope)
+		return leaseCheckoutStartCommand(LeaseWorkDir, repo, branch, base, from, hqURL, tokenScope, rec)
 	})
 }
 
@@ -984,9 +1039,18 @@ func checkoutLease(ctx context.Context, d LeaseDeps, rec leaseRecord, repo, bran
 // only the steps that change no work ran; a container holding work zcp cannot
 // tell from an unfinished checkout's is refused, nothing changed.
 func resumeLeaseCheckout(ctx context.Context, d LeaseDeps, rec leaseRecord, repo, branch, base, from string) (leaseCheckedOut, error) {
-	return runLeaseCheckout(ctx, d, rec, repo, branch, func(hqURL, tokenScope string) string {
-		return leaseResumeCommandFrom(LeaseWorkDir, repo, branch, base, from, hqURL, tokenScope)
+	var startErr error
+	if rec.Base == "" && rec.Start != nil && rec.Start.Base != nil {
+		app, name, _ := hq.RepoOfURL(d.hqAddress(), repo)
+		startErr = verifyLeaseStart(d.StartSource, app, name, rec.Start.Base, rec.StartHead)
+	}
+	got, err := runLeaseCheckout(ctx, d, rec, repo, branch, func(hqURL, tokenScope string) string {
+		return leaseResumeCommandFrom(LeaseWorkDir, repo, branch, base, from, hqURL, tokenScope, rec, startErr != nil)
 	})
+	if startErr != nil && exitStatus(err) == leaseStartUnverifiedExit {
+		return got, abandonLease(ctx, d, rec, startErr)
+	}
+	return got, err
 }
 
 // runLeaseCheckout runs the checkout script (script of the Mate's HQ address
@@ -1010,6 +1074,16 @@ func runLeaseCheckout(ctx context.Context, d LeaseDeps, rec leaseRecord, repo, b
 			fmt.Sprintf("Release it, then acquire again: zerops_lease action=release lease=%s — its guard names what it holds; force=true is right only when that is nothing but what the unfinished checkout left", rec.alias()))
 		pe.Cause = err
 		return leaseCheckedOut{}, pe
+	}
+	switch exitStatus(err) {
+	case leaseStartHeadMismatchExit:
+		return leaseCheckedOut{}, LeaseBaseMoved()
+	case leaseStartFetchExit:
+		var failed *platform.SSHExecError
+		if errors.As(err, &failed) && strings.Contains(failed.Output, "couldn't find remote ref") {
+			return leaseCheckedOut{}, LeaseBaseMoved()
+		}
+		return leaseCheckedOut{}, leaseStartUnavailable("HQ Git did not answer with the kept Accepted version.")
 	}
 	code, suggestion := classifyCheckoutFailure(err, onHQ)
 	tokenCode := code == platform.ErrGitTokenMissing || code == platform.ErrGitTokenInvalid
@@ -1719,15 +1793,11 @@ func ReadBranchRef(ctx context.Context, ssh SSHDeployer, relay GitRelay, alias, 
 	if err != nil {
 		return ref, fmt.Errorf("branch remote ref was not read: %w", err)
 	}
-	fields := strings.Fields(string(out))
-	if len(fields) == 0 {
-		return ref, nil
-	}
-	if len(fields) != 2 || fields[1] != name || !topology.IsCommitID(fields[0]) {
-		return ref, errors.New("branch remote ref answered an invalid value")
+	remote, err := parseRemoteRef(string(out), name)
+	if err != nil || remote == "" {
+		return ref, err
 	}
 	ref.Published = true
-	remote := fields[0]
 	if remote == head {
 		return ref, nil
 	}
@@ -1755,7 +1825,7 @@ func ReadBranchRef(ctx context.Context, ssh SSHDeployer, relay GitRelay, alias, 
 	if err != nil {
 		return ref, fmt.Errorf("checkout history was not read: %w", err)
 	}
-	fields = strings.Fields(string(out))
+	fields := strings.Fields(string(out))
 	if len(fields) == 1 && fields[0] == "missing" {
 		ref.HistoryUnknown = true
 		return ref, nil

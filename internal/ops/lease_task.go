@@ -3,14 +3,17 @@ package ops
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/topology"
 )
 
 // LeaseTaskResult acknowledges the persisted task and any open HQ answered
@@ -99,30 +102,93 @@ func LockHQOpenBranch(ctx context.Context, stateDir, appID, repo, branch string)
 	return unlock, nil
 }
 
-// LeaseTaskOnHQBranch reads the task under the caller's HQ branch lock.
-// An addressed lease carries its own task. A branch alone can name the task
-// shared by the leases that have been told one.
-func LeaseTaskOnHQBranch(stateDir, address, appID, repo, branch, alias string) (string, error) {
-	leases, err := LeaseBranches(stateDir)
+// HoldHQLeaseOpening uses the same order as a task bind: group, then HQ branch.
+func HoldHQLeaseOpening(ctx context.Context, stateDir, remote, appID, repo, branch string) (func(), error) {
+	unlockGroup, err := lockLeaseGroup(ctx, stateDir, topology.CanonicalRepoURL(remote), branch)
 	if err != nil {
-		return "", fmt.Errorf("read leases for the HQ branch: %w", err)
+		return nil, fmt.Errorf("hold the lease group for opening: %w", err)
 	}
-	var task string
-	for _, lease := range leases {
-		if lease.Branch != branch || lease.Task == "" || (alias != "" && lease.Alias != alias) {
+	unlockOpen, err := LockHQOpenBranch(ctx, stateDir, appID, repo, branch)
+	if err != nil {
+		unlockGroup()
+		return nil, fmt.Errorf("hold the HQ branch for opening: %w", err)
+	}
+	return sync.OnceFunc(func() {
+		unlockOpen()
+		unlockGroup()
+	}), nil
+}
+
+// LeaseOpening is the task of an addressed lease and the accepted base of its branch.
+type LeaseOpening struct {
+	Task  string
+	Base  *topology.ChangeVersion
+	group []leaseRecord
+}
+
+// ReadLeaseOpening reads under the branch's opening lock. A branch alone can
+// name the task shared by the leases that have been told one.
+func ReadLeaseOpening(stateDir, address, appID, repo, branch, alias string) (LeaseOpening, error) {
+	records, err := readLeaseRecords(stateDir)
+	if err != nil {
+		return LeaseOpening{}, fmt.Errorf("read leases for the HQ branch: %w", err)
+	}
+	var opening LeaseOpening
+	for _, r := range records {
+		leaseApp, leaseRepo, ok := hq.RepoOfURL(address, r.Repo)
+		if r.Branch != branch || !ok || leaseApp != appID || leaseRepo != repo {
 			continue
 		}
-		leaseApp, leaseRepo, ok := hq.RepoOfURL(address, lease.Repo)
-		if !ok || leaseApp != appID || leaseRepo != repo {
+		if r.HolderID == "" {
+			if r.StartRefused {
+				return LeaseOpening{}, LeaseBaseMoved()
+			}
+			opening.group = append(opening.group, r)
+			if r.Start != nil && r.Start.Base != nil {
+				opening.Base = r.Start.Base
+			}
+		}
+		if r.Task == "" || (alias != "" && r.alias() != alias) {
 			continue
 		}
-		if task != "" && task != lease.Task {
-			return "", platform.NewPlatformError(platform.ErrInvalidParameter,
+		if opening.Task != "" && opening.Task != r.Task {
+			return LeaseOpening{}, platform.NewPlatformError(platform.ErrInvalidParameter,
 				fmt.Sprintf("Leases of %q hold different tasks.", branch), "Pass the alias of the lease holding this work as service.")
 		}
-		task = lease.Task
+		opening.Task = r.Task
 	}
-	return task, nil
+	return opening, nil
+}
+
+// MarkBaseRefused is called before unlocking an opening HQ definitively
+// refused. If a release guard keeps work, the same base cannot be sent again.
+func (o LeaseOpening) MarkBaseRefused(stateDir string) error {
+	var failure error
+	for _, r := range o.group {
+		r.StartRefused = true
+		if _, err := rewriteLeaseRecord(stateDir, r); err != nil {
+			failure = errors.Join(failure, fmt.Errorf("record refused base for %s: %w", r.alias(), err))
+		}
+	}
+	return failure
+}
+
+// ReleaseRefusedBase uses the ordinary release guard on the captured holdings.
+// It neither removes the pushed branch nor releases a subsequent reservation.
+func (o LeaseOpening) ReleaseRefusedBase(ctx context.Context, d LeaseDeps) (LeaseChange, error) {
+	if len(o.group) == 0 {
+		return LeaseChange{}, nil
+	}
+	return LeaseReleaseGroupConfirmed(ctx, d, o.group[0].Repo, o.group[0].Branch, func(targets []LeaseTargetInfo) bool {
+		for _, target := range targets {
+			if !slices.ContainsFunc(o.group, func(r leaseRecord) bool {
+				return target.Alias == r.alias() && target.AcquiredAt == r.AcquiredAt
+			}) {
+				return false
+			}
+		}
+		return true
+	})
 }
 
 func (r leaseRecord) matchesTaskLeaseID(id string) bool {

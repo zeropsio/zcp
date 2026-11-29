@@ -47,6 +47,14 @@ func leaseDepsIn(deps ops.LeaseDeps, rt runtime.Info) ops.LeaseDeps {
 	// dev service.
 	deps.HQAddress = func() string { return hqAddress(rt) }
 	if rt.MateEnabled {
+		if deps.StartSource.State == nil {
+			deps.StartSource = ops.LeaseStartSource{
+				State: func() (hq.MateStateDocument, error) { return hqIdentity(rt).ReadMateState() },
+				Ref: func(ctx context.Context, remote, ref string) (string, error) {
+					return ops.ReadLeaseStartRef(ctx, hqIdentity(rt), remote, ref)
+				},
+			}
+		}
 		// Inside a Mate zcp answers a lease's git against HQ with the Mate's
 		// project key over the session, as it answers a wired dev service's;
 		// the pool stores no HQ credential. An ssh that runs no relayed

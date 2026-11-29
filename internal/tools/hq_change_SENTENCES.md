@@ -5,6 +5,7 @@
 - HC-TASKREFUSAL — The open tool preserves HQ's `not_taken_here` and `task_differs` reasons as separate refusals.
 - HC-LATETASK — The first tell reuses this Mate's change already open on its branch; a branch with no known open sends nothing, and an unanswered replay keeps the task for the next open.
 - HC-BRANCHREAD — When HQ's open reply is lost, a change in the Mate's state answers only the branch it belongs to. Breaks: a sibling change is reported as the new branch's change.
+- HC-OPENBASE — Opening a newly leased branch sends its Accepted change and version. Either definitive base refusal leaves no change and hands back the leases that have no unsaved work. Breaks: the open drops the base or stale work keeps its pool place and can be opened again against that base.
 
 - HC-DESCRIBE — A described Draft still ready on the addressed commit offers its author the running Draft's address and Accept. Breaks: the author cannot look at running draft work or is sent to a retired control or to Merge.
 - HC-WORKTRIGGER — A draft requires a Preview build for its first version, setup files, changed parts or a missing stage half, in that order. A stage with an unrecorded setup could cover one unmatched part. The setup repository and ordinary work require none. Breaks: a setup change is offered for Accept without a Preview build, or ordinary work builds before Accept.

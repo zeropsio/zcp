@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -39,9 +38,9 @@ type changeOpenResult struct {
 // handleOpenChange is zerops_workflow action="open-change": the agent opens
 // the change that takes a branch of its own to `main`, in its repository in
 // HQ — named by the branch, and by a pair or a lease alias (which names the
-// branch too) where the Mate works in several repositories. HQ binds the
-// change to the branch, which may be pushed before or after; the change
-// ledger keeps it, and describe-change then describes it by its branch. One
+// branch too) where the Mate works in several repositories. Push a branch
+// started from an Accepted version before opening so HQ
+// sees its commits. The ledger keeps the open change by its branch. One
 // change per branch: HQ answers the change already open on the branch, and a
 // change a person handed the Mate on it is answered without asking HQ to open
 // one. In a repository whose code is kept on GitHub, the change's pull request is HQ's to
@@ -99,7 +98,7 @@ func handleOpenChange(
 	route := changeRoute(stateDir, target, place)
 	var result changeOpenResult
 	result.Service, result.Parts = changeService(stateDir, hqc.Address(), target, input.Service, branch)
-	task, unlock, err := holdOpenLeaseTask(ctx, stateDir, hqc, target, input.Service, rt.MateEnabled)
+	opening, unlock, err := holdOpenLease(ctx, stateDir, hqc, target, input.Service, rt.MateEnabled)
 	if err != nil {
 		return convertError(err, WithRecoveryStatus()), nil, nil
 	}
@@ -132,7 +131,7 @@ func handleOpenChange(
 		handed = handedChangesIn(state, target.AppID, target.Repo)
 		for _, h := range handed {
 			// A task link needs HQ's opening write, even for a handed change.
-			if h.Branch != branch || task != "" || slices.ContainsFunc(keptBefore, func(c workflow.HQChange) bool { return c.Number == h.Number && c.StateRev > state.Rev }) {
+			if h.Branch != branch || opening.Task != "" || slices.ContainsFunc(keptBefore, func(c workflow.HQChange) bool { return c.Number == h.Number && c.StateRev > state.Rev }) {
 				continue
 			}
 			_ = recordHQChange(stateDir, target.AppID, target.Repo, h.Number, branch, titleOf(h), workflow.HQChangeFromHanded, 0)
@@ -156,8 +155,11 @@ func handleOpenChange(
 		origin = target.Pair.HQ.Origin.Mode
 	}
 
-	opened, lostNote, err := openChangeAtHQ(ctx, hqc, stateDir, target, title, task, state, stateErr, keptBefore)
+	opened, lostNote, err := openChangeAtHQ(ctx, hqc, stateDir, target, title, opening, state, stateErr, keptBefore)
 	if err != nil {
+		if reason := openBaseRefusal(err); reason != "" {
+			err = releaseRefusedOpen(ctx, deps, opening, unlock, reason)
+		}
 		return convertError(err, WithRecoveryStatus()), nil, nil
 	}
 	number := opened.Change.Number
@@ -184,27 +186,60 @@ func handleOpenChange(
 	return jsonResult(result), nil, nil
 }
 
-// holdOpenLeaseTask keeps the task read and opening write in order with a
-// tell. A request naming a classic pair opens without a lease task.
-func holdOpenLeaseTask(ctx context.Context, stateDir string, hqc hq.Client, target changeTarget, service string, mateEnabled bool) (string, func(), error) {
+// holdOpenLease orders the opening with task binding and lease acquisition.
+func holdOpenLease(ctx context.Context, stateDir string, hqc hq.Client, target changeTarget, service string, mateEnabled bool) (ops.LeaseOpening, func(), error) {
 	if !mateEnabled || target.Repo == hq.RecipeRepo {
-		return "", func() {}, nil
+		return ops.LeaseOpening{}, func() {}, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, hqCallTimeout)
 	defer cancel()
-	unlock, err := ops.LockHQOpenBranch(ctx, stateDir, target.AppID, target.Repo, target.Branch)
+	classic := strings.TrimSpace(service) != "" && target.Lease == "" && !target.Pair.DevIsPool()
+	remote := ""
+	if !classic {
+		remote, _ = hqc.RepoURL(target.AppID, target.Repo)
+	}
+	unlock, err := ops.HoldHQLeaseOpening(ctx, stateDir, remote, target.AppID, target.Repo, target.Branch)
 	if err != nil {
-		return "", nil, fmt.Errorf("hold the change's branch: %w", err)
+		return ops.LeaseOpening{}, nil, fmt.Errorf("hold the change's branch: %w", err)
 	}
-	if strings.TrimSpace(service) != "" && target.Lease == "" && !target.Pair.DevIsPool() {
-		return "", sync.OnceFunc(unlock), nil
+	if classic {
+		return ops.LeaseOpening{}, unlock, nil
 	}
-	task, err := ops.LeaseTaskOnHQBranch(stateDir, hqc.Address(), target.AppID, target.Repo, target.Branch, target.Lease)
+	opening, err := ops.ReadLeaseOpening(stateDir, hqc.Address(), target.AppID, target.Repo, target.Branch, target.Lease)
 	if err != nil {
 		unlock()
-		return "", nil, fmt.Errorf("read the change's lease task: %w", err)
+		return ops.LeaseOpening{}, nil, fmt.Errorf("read the change's lease: %w", err)
 	}
-	return task, sync.OnceFunc(unlock), nil
+	return opening, unlock, nil
+}
+
+func openBaseRefusal(err error) string {
+	var refused *hq.RefusedError
+	if errors.As(err, &refused) && refused.Status == http.StatusConflict {
+		switch refused.Reason {
+		case "base_moved", "base_not_held":
+			return refused.Reason
+		}
+	}
+	return ""
+}
+
+func releaseRefusedOpen(ctx context.Context, deps ops.LeaseDeps, opening ops.LeaseOpening, unlock func(), reason string) error {
+	markErr := opening.MarkBaseRefused(deps.StateDir)
+	unlock()
+	released, releaseErr := opening.ReleaseRefusedBase(context.WithoutCancel(ctx), deps)
+	refusal := ops.LeaseBaseMoved()
+	refusal.APICode = reason
+	refusal.Suggestion = "Acquire under a new branch name without base to read the current choices and ask again if needed. Keep any pushed work on the original branch."
+	if err := errors.Join(markErr, leaseBranchReleaseError(releaseErr)); err != nil {
+		refusal.Message += " The leases could not all be released: " + err.Error()
+	}
+	for _, lease := range released.Leases {
+		if lease.Error != "" {
+			refusal.Message += " " + lease.Alias + " stayed held: " + lease.Error
+		}
+	}
+	return refusal
 }
 
 // openDescriptionResult keeps the open's facts before the description's
@@ -230,13 +265,13 @@ func openDescriptionResult(opened changeOpenResult, described *mcp.CallToolResul
 // openChangeAtHQ sends the write and resolves its answer against the state
 // read before the write. A committed revision is recorded before that state
 // can be used to judge any change already in the ledger.
-func openChangeAtHQ(ctx context.Context, hqc hq.Client, stateDir string, target changeTarget, title, task string, state hq.MateState, stateErr error, keptBefore []workflow.HQChange) (hq.OpenedChange, string, error) {
+func openChangeAtHQ(ctx context.Context, hqc hq.Client, stateDir string, target changeTarget, title string, opening ops.LeaseOpening, state hq.MateState, stateErr error, keptBefore []workflow.HQChange) (hq.OpenedChange, string, error) {
 	branch := target.Branch
 	callCtx, cancel := context.WithTimeout(ctx, hqCallTimeout)
-	opened, err := hqc.OpenChangeWithTask(callCtx, target.Repo, title, branch, task)
+	opened, err := hqc.OpenChangeWithLease(callCtx, target.Repo, title, branch, opening.Task, opening.Base)
 	cancel()
-	if err == nil {
-		return opened, "", nil
+	if err == nil || openBaseRefusal(err) != "" {
+		return opened, "", err
 	}
 	if opened.StateRev > 0 {
 		for i := range keptBefore {
@@ -273,7 +308,7 @@ func openChangeAtHQ(ctx context.Context, hqc hq.Client, stateDir string, target 
 	if refusal != nil {
 		return hq.OpenedChange{}, "", refusal
 	}
-	if task != "" {
+	if opening.Task != "" {
 		return hq.OpenedChange{}, "", platform.NewPlatformError(platform.ErrAPIError,
 			fmt.Sprintf("Change #%d is open in %q. Whether HQ linked the task is unknown (%s).", found.Change.Number, target.Repo, hqNotServingWords(err)),
 			`Call zerops_workflow action="open-change" again to link the task to the change.`)

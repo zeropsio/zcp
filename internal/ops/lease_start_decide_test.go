@@ -1,13 +1,24 @@
 package ops
 
 import (
+	"context"
 	"errors"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
+)
+
+const (
+	startTestOrigin  = "https://hq.example.test"
+	startTestRepo    = startTestOrigin + "/git/org/app/web.git"
+	startTestHead    = "2222222222222222222222222222222222222222"
+	startTestWorking = "7777777777777777777777777777777777777777"
+	startTestBranch  = "new-work"
 )
 
 // witness: internal/ops/lease_start_decide.go | case len(candidates) == 1 && candidates[0].Own && candidates[0].MergesByItself: → case len(candidates) == 1 && candidates[0].Own:
@@ -37,6 +48,8 @@ func TestLeaseStart_LPStartDecide_UsesTheOwnersDecision(t *testing.T) {
 		{name: "explicit main", candidates: older, setting: hq.NewWorkNewest, request: LeaseStartRequest{Base: &topology.ChangeVersion{}}, without: []int{4, 9}},
 		{name: "main default", candidates: older, setting: hq.NewWorkMain, without: []int{4, 9}},
 		{name: "newest default", candidates: older, setting: hq.NewWorkNewest, base: base4, without: []int{9}},
+		{name: "default changed to main before asking", candidates: older, setting: hq.NewWorkMain,
+			request: LeaseStartRequest{Ask: &LeaseStartAsk{Likely: 4}}, without: []int{4, 9}},
 		{name: "only own and merging by itself", candidates: []hq.StartCandidate{automatic}, setting: hq.NewWorkAsk, base: base9, without: []int{}},
 		{name: "only own with manual merge", candidates: []hq.StartCandidate{own}, setting: hq.NewWorkAsk, ask: true},
 		{name: "stale answer", candidates: older, request: LeaseStartRequest{Base: &topology.ChangeVersion{Number: 4, Version: 1}}, code: "base_moved"},
@@ -59,5 +72,176 @@ func TestLeaseStart_LPStartDecide_UsesTheOwnersDecision(t *testing.T) {
 				t.Fatalf("lease start = %#v, want base = %v and without = %v", got.Start, tc.base, tc.without)
 			}
 		})
+	}
+}
+
+// witness: internal/ops/lease_checkout.go | base = cmp.Or(rec.StartHead, base) → base = cmp.Or(base, "")
+func TestLeaseStart_LPStartCut_UsesTheFrozenHeadAndKeepsTheExcludedChanges(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, from string
+		base       *topology.ChangeVersion
+	}{
+		{name: "answered version", base: &topology.ChangeVersion{Number: 2, Version: 3}},
+		{name: "exact accepted commit", from: startTestHead},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			gf, state := newStartGroup(t)
+			working := startTestWorking
+			state.Changes = []hq.MateChange{{Repo: "web", Number: 2, Branch: "draft-two", Head: &working, State: hq.ChangeOpen}}
+			gf.ssh.setHandler(func(_, command string) ([]byte, error) {
+				if strings.Contains(command, "fetch -q --prune --filter=blob:none origin") {
+					return leaseCheckoutAnswer(command, leaseBaseMarker+startTestHead+"\n"), nil
+				}
+				return nil, nil
+			})
+			result, err := LeaseAcquireStart(t.Context(), gf.deps, []string{groupHQPool, groupWebPool}, startTestRepo, startTestBranch, tc.from, LeaseStartRequest{Base: tc.base})
+			if err != nil || len(result.Leases) != 2 {
+				t.Fatalf("branch acquire = %+v, %v", result, err)
+			}
+			want := &topology.LeaseStart{Base: &topology.ChangeVersion{Number: 2, Version: 3}, Without: []int{5, 9}}
+			for _, lease := range result.Leases {
+				if !reflect.DeepEqual(lease.Start, want) {
+					t.Fatalf("%s start = %+v, want %+v", lease.Alias, lease.Start, want)
+				}
+			}
+			checkouts := gf.ssh.checkouts()
+			if len(checkouts) == 0 {
+				t.Fatal("no checkout reached the leased copies")
+			}
+			for _, call := range checkouts {
+				wantCut := "checkout -q -f -B 'new-work' --no-track '" + startTestHead + "'"
+				if !strings.Contains(call.command, wantCut) || !strings.Contains(call.command, "refs/changes/2/versions/3/head:") || strings.Contains(call.command, startTestWorking) {
+					t.Errorf("%s did not cut from the version's kept accepted head", call.hostname)
+				}
+			}
+			for _, r := range gf.records(t) {
+				if r.Base != startTestHead || !reflect.DeepEqual(r.Start, want) {
+					t.Errorf("%s's record did not keep its checkout base and excluded changes", r.alias())
+				}
+			}
+			// A retry's from cannot move either copy, even if HQ is unavailable.
+			gf.deps.StartSource.State = func() (hq.MateStateDocument, error) { return hq.MateStateDocument{}, errors.New("unheard") }
+			result, err = LeaseAcquireStart(t.Context(), gf.deps, []string{groupHQPool}, startTestRepo, startTestBranch, startTestWorking, LeaseStartRequest{})
+			if err != nil || len(result.Leases) != 1 || !result.Leases[0].Reused || result.Leases[0].Alias != "hqpool-3" {
+				t.Errorf("held branch acquire = %+v, %v", result, err)
+			}
+		})
+	}
+}
+
+// witness: internal/ops/lease_group.go | candidates[i].AcceptedVersion != base.Version || →
+func TestLeaseStart_LPStartMoved_HandsBackEveryReservationBeforeCut(t *testing.T) {
+	t.Parallel()
+	for _, pools := range [][]string{{groupHQPool}, {groupHQPool, groupWebPool}} {
+		t.Run(strings.Join(pools, "+"), func(t *testing.T) {
+			t.Parallel()
+			gf, state := newStartGroup(t)
+			moved := *state
+			entries := slices.Clone(state.StartCandidates["web"])
+			entries[0].AcceptedVersion++
+			moved.StartCandidates = map[string][]hq.StartCandidate{"web": entries}
+			firstState := gf.deps.StartSource.State
+			gf.deps.StartSource.State = func() (hq.MateStateDocument, error) {
+				if poolIsReserved(t, gf.hq) {
+					return hq.MateStateDocument{Link: hq.MateLinkLinked, Mate: &moved}, nil
+				}
+				return firstState()
+			}
+			got, err := LeaseAcquireStart(t.Context(), gf.deps, pools, startTestRepo, startTestBranch, "", LeaseStartRequest{Base: &topology.ChangeVersion{Number: 2, Version: 3}})
+			var pe *platform.PlatformError
+			if !errors.As(err, &pe) || pe.Code != "base_moved" || !strings.Contains(pe.Suggestion, "ask again") || len(got.Leases) != 0 {
+				t.Fatalf("moved base acquired %+v, %v", got, err)
+			}
+			assertStartNothingHeld(t, gf)
+		})
+	}
+}
+
+// witness: internal/ops/lease_group.go | Candidates: candidates, Ask: request.Ask → Candidates: candidates[:1], Ask: request.Ask
+func TestLeaseStart_LPStartOffer_OffersCurrentChoicesWithoutHoldingACopy(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, code string
+		ask        *LeaseStartAsk
+		unheard    bool
+		gitDown    bool
+		published  bool
+	}{
+		{name: "read the choices"},
+		{name: "ask with a likely change", ask: &LeaseStartAsk{Likely: 5, Reason: "same-files"}},
+		{name: "likely is not a choice", ask: &LeaseStartAsk{Likely: 17, Reason: "same-files"}, code: platform.ErrInvalidParameter},
+		{name: "link unheard", unheard: true, code: platform.ErrPrerequisiteMissing},
+		{name: "Git down", gitDown: true, code: platform.ErrPrerequisiteMissing},
+		{name: "published branch with link unheard", published: true, unheard: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			gf, state := newStartGroup(t)
+			if tc.unheard {
+				gf.deps.StartSource.State = func() (hq.MateStateDocument, error) { return hq.MateStateDocument{Mate: state}, nil }
+			}
+			if tc.gitDown {
+				gf.deps.StartSource.Ref = func(context.Context, string, string) (string, error) { return "", errors.New("git did not answer") }
+			}
+			if tc.published {
+				gf.deps.StartSource.Ref = func(context.Context, string, string) (string, error) { return groupBase, nil }
+				gf.ssh.setHandler(func(_, cmd string) ([]byte, error) { return leaseCheckoutAnswer(cmd, ""), nil })
+			}
+			got, err := LeaseAcquireStart(t.Context(), gf.deps, []string{groupHQPool}, startTestRepo, startTestBranch, "", LeaseStartRequest{Ask: tc.ask})
+			if tc.published {
+				if err != nil || got.Offer != nil || len(got.Leases) != 1 || got.Leases[0].Start != nil {
+					t.Fatalf("published acquire = %+v, %v, want the existing branch without a start offer", got, err)
+				}
+				return
+			}
+			if tc.code != "" {
+				var pe *platform.PlatformError
+				if !errors.As(err, &pe) || pe.Code != tc.code || got.Offer != nil {
+					t.Fatalf("acquire refusal = %+v, %v; want %s", got, err, tc.code)
+				}
+			} else if err != nil || got.Offer == nil || got.Offer.Repo != "web" || !reflect.DeepEqual(got.Offer.Candidates, state.StartCandidates["web"]) || !reflect.DeepEqual(got.Offer.Ask, tc.ask) {
+				t.Fatalf("start offer = %+v, %v; want the current choices for web and ask %+v", got.Offer, err, tc.ask)
+			}
+			assertStartNothingHeld(t, gf)
+		})
+	}
+}
+
+func newStartGroup(t *testing.T) (*groupFixture, *hq.MateState) {
+	t.Helper()
+	gf := newGroupFixture(t)
+	gf.deps.HQAddress = func() string { return startTestOrigin }
+	app := "app"
+	state := &hq.MateState{AppID: &app, NewWorkStart: hq.NewWorkAsk, StartCandidates: map[string][]hq.StartCandidate{
+		"web": {
+			{Number: 2, AcceptedVersion: 3, AcceptedHead: startTestHead},
+			{Number: 5, AcceptedVersion: 1},
+			{Number: 9, AcceptedVersion: 4},
+		},
+	}}
+	gf.deps.StartSource = LeaseStartSource{
+		State: func() (hq.MateStateDocument, error) {
+			return hq.MateStateDocument{Link: hq.MateLinkLinked, Mate: state}, nil
+		},
+		Ref: func(context.Context, string, string) (string, error) { return "", nil },
+	}
+	return gf, state
+}
+
+func poolIsReserved(t *testing.T, o *poolOrch) bool {
+	t.Helper()
+	containers, err := o.Containers(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return slices.ContainsFunc(containers, func(c platform.SwarmContainer) bool { return c.LockState != "" })
+}
+
+func assertStartNothingHeld(t *testing.T, gf *groupFixture) {
+	t.Helper()
+	if len(gf.records(t)) != 0 || poolIsReserved(t, gf.hq) || poolIsReserved(t, gf.web) || len(gf.ssh.checkouts()) != 0 {
+		t.Fatal("a start that should reserve nothing kept a reservation or ran a checkout")
 	}
 }

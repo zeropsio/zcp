@@ -10,6 +10,9 @@
 - LP-TASKREWRITE — A checkout update made from a read before the tell keeps the task written in the meantime. Breaks: a checkout forgets the task before its branch is opened.
 
 - LP-START-DECIDE — A new branch uses the explicit base, the owner's default, or the sole own Accepted version that merges by itself. Otherwise it offers all candidates with main. Breaks: unrelated work inherits another change without the owner's choice, or interrupts the owner after they decided.
+- LP-START-CUT — A new branch and its sibling leases start at the Accepted commit from its kept version ref, and keep the base and every excluded candidate in their record. Reacquiring the held branch leaves its head alone. Breaks: a new branch inherits an unaccepted working head or loses where its work started.
+- LP-START-MOVED — When a candidate's Accepted version moves while a lease is being reserved, acquire hands back every reservation before cutting the branch and asks the agent to get the choices again. Breaks: capacity stays tied up by a stale base.
+- LP-START-OFFER — The offer exposes the current repository's candidates and a valid likely mark without reserving or cutting, and refuses a missing link or unanswered Git read. Breaks: the card offers a choice HQ did not give or takes capacity before a choice.
 
 - LP-RUN-REQUEST — A repeated run request returns the recorded run even after it ends; a new request cannot start a second run for the same person without naming the active run to replace.
 - LP-RUN-CAPACITY — A run requires a place in every requested pool; a full pool names its holders and refuses before any run is replaced, counting only the named predecessor's places as available to the replacement.

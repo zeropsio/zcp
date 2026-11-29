@@ -55,8 +55,6 @@ func decideStart(candidates []hq.StartCandidate, setting string, request LeaseSt
 	switch {
 	case len(candidates) == 0:
 		return startOn(candidates, nil), nil
-	case request.Ask != nil:
-		return leaseStartDecision{Ask: true}, nil
 	case setting == hq.NewWorkMain:
 		return startOn(candidates, nil), nil
 	case setting == hq.NewWorkNewest:
@@ -112,6 +110,6 @@ func decideCombine(candidates []hq.StartCandidate, numbers []int, own []hq.MateC
 
 // LeaseBaseMoved is the shared refusal at checkout and when HQ rejects an open.
 func LeaseBaseMoved() *platform.PlatformError {
-	return platform.NewPlatformError("base_moved", "The chosen Accepted version no longer works as the starting base.",
+	return platform.NewPlatformError(platform.ErrLeaseBaseMoved, "The chosen Accepted version no longer works as the starting base.",
 		"Acquire again without base to read the current choices and ask again if needed.")
 }

@@ -56,6 +56,7 @@ const (
 	ErrSSHFailed           = "SSH_FAILED"
 	ErrDeployFailed        = "DEPLOY_FAILED"
 	ErrPrerequisiteMissing = "PREREQUISITE_MISSING"
+	ErrLeaseBaseMoved      = "base_moved"
 	// ErrAdoptRequired narrows ErrPrerequisiteMissing for the specific
 	// "service exists in Zerops but lacks ZCP bootstrap metadata, and
 	// the agent must run bootstrap+route=adopt before this operation"

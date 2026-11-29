@@ -153,7 +153,7 @@ func (c countedAcquire) Acquire(ctx context.Context, req platform.SwarmAcquireRe
 	return c.SwarmAPI.Acquire(ctx, req)
 }
 
-// witness: internal/ops/lease_group.go | return LeaseChange{}, leaseKeyBusyRefusal(branch, poolNames) → return LeaseChange{}, err
+// witness: internal/ops/lease_group.go | return LeaseAcquireOutcome{}, leaseKeyBusyRefusal(branch, poolNames) → return LeaseAcquireOutcome{}, err
 func TestAcquireLeaseAnswer_ReservationStartPassed_RefusesReservingNothing(t *testing.T) {
 	t.Parallel()
 	first := blockedAcquireOrchestrator{fakeOrchestrator: &fakeOrchestrator{}, entered: make(chan struct{}), release: make(chan struct{})}
