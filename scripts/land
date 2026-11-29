@@ -7,7 +7,7 @@
 # The last stdout line is `LANDED <sha>` (exit 0). A refusal exits 1, ends with
 # `land: refused <class>: <reason>` on stderr and has pushed nothing unless its reason says the push
 # may have landed: classes `conflict` and `gate` are the branch's to fix; `dirty`, `branch`, `lock`,
-# `fetch`, `merge`, `empty`, `moved`, `push` and `interrupted` (SIGTERM or SIGINT) are not.
+# `fetch`, `merge`, `empty`, `moved`, `stale`, `push` and `interrupted` (SIGTERM or SIGINT) are not.
 # Everything else goes to stderr. The contract is the one of zeropsio/mate:scripts/land.ts.
 #
 # A clone whose git config sets `land.requireBranch` (an extended regex) lands only a branch whose
@@ -25,6 +25,10 @@
 # keep the two equal.
 #
 # The gate is scripts/gate, run on the rebased commit; its red checks become the `gate` refusal.
+# The board's landing preparation supplies ZBOARD_LAND_GATED and ZBOARD_LAND_BASE for the exact
+# commit it gated on the exact main: under the lock that commit is pushed as it is, without a rebase
+# or a second gate, and a HEAD or main other than those refuses `stale`, so the board can prepare the
+# new base.
 # It must judge exactly the commit it pushes, but go vet and go build compile every non-ignored file
 # on disk, so any untracked, non-ignored file is refused `dirty` (an ignored .go file still compiles).
 set -uo pipefail
@@ -190,19 +194,26 @@ for ((attempt = 1; attempt <= attempts; attempt++)); do
   base=$(git rev-parse origin/main) || refuse fetch "origin/main unavailable"
   # main itself has pull-request merges; only the commits this landing adds must be linear.
   [ -z "$(git rev-list --merges origin/main..HEAD)" ] || refuse merge "HEAD has merge commits; rebase it onto origin/main instead"
-  rebasing=1
-  if ! git rebase -q origin/main >&2; then
-    paths=$(git diff --name-only --diff-filter=U | tr '\n' ' ')
-    git rebase --abort >/dev/null 2>&1
+  if [ -n "${ZBOARD_LAND_GATED:-}" ]; then
+    [ "$base" = "${ZBOARD_LAND_BASE:-}" ] || refuse stale "main moved to $base after preparation"
+    sha=$(git rev-parse HEAD) || refuse fetch "HEAD unavailable"
+    [ "$sha" = "$ZBOARD_LAND_GATED" ] && git merge-base --is-ancestor "$base" "$sha" ||
+      refuse stale "HEAD is not the prepared commit on $base"
+  else
+    rebasing=1
+    if ! git rebase -q origin/main >&2; then
+      paths=$(git diff --name-only --diff-filter=U | tr '\n' ' ')
+      git rebase --abort >/dev/null 2>&1
+      rebasing=
+      refuse conflict "rebase onto origin/main conflicts in: ${paths:-unknown}"
+    fi
     rebasing=
-    refuse conflict "rebase onto origin/main conflicts in: ${paths:-unknown}"
+    sha=$(git rev-parse HEAD) || refuse fetch "HEAD unavailable"
   fi
-  rebasing=
-  sha=$(git rev-parse HEAD) || refuse fetch "HEAD unavailable"
   [ "$sha" != "$base" ] || refuse empty "HEAD adds nothing to origin/main"
 
   # The rebased commit's own gate judges it; its stdout is the red checks, one line.
-  red=$(scripts/gate) || refuse gate "gate red on $sha:${red:- scripts/gate failed}"
+  [ -n "${ZBOARD_LAND_GATED:-}" ] || red=$(scripts/gate) || refuse gate "gate red on $sha:${red:- scripts/gate failed}"
 
   # An empty sha would make the refspec `:refs/heads/main`, which deletes main. The pre-push hook
   # lets main move to exactly this sha.
@@ -215,6 +226,7 @@ for ((attempt = 1; attempt <= attempts; attempt++)); do
   git fetch -q origin main >&2 || refuse fetch "git fetch origin main failed"
   moved=$(git rev-parse origin/main) || refuse fetch "origin/main unavailable"
   [ "$moved" != "$base" ] || refuse push "git push to origin main failed"
+  [ -z "${ZBOARD_LAND_GATED:-}" ] || refuse stale "main moved to $moved after preparation"
   echo "land: main moved to $moved during the gate; landing again" >&2
 done
 refuse moved "main moved $attempts times during the gate"
