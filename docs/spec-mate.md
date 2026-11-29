@@ -1484,6 +1484,16 @@ branch with the task so HQ can link the change in the opening write. The tell's 
 also carries `opened: {repo, number}`, or `error` if HQ did not confirm that open. A later open
 still carries the saved task.
 
+An agent's acquire for a branch new to origin takes `base: "main" | {change, version}`,
+`ask: {likely: "main" | <change number>, reason: "same-files" | "nothing-in-common"}`,
+or `combine: [<change number>, …]` (§10.10). `candidates.start` carries `{repo, candidates}`
+when the agent needs to resolve a base. An `ask` answers `requested.start` with
+`{id, repo, candidates, likely?, reason?}`. In both replies an entry is
+`{number, version, title, authorUserId, acceptedAt}`. Main is always a choice. Both replies
+reserve nothing. On `requested.start` the agent says one sentence and ends its turn. Mate
+opens the `start` ask with that payload. Its answer is `main`, `change:<number>@<version>`
+or `again`. The agent calls acquire with the answered `base`, or without a base after `again`.
+
 To open a Draft, the Mate runs `zcp preview --lease <alias> --acquired-at <acquiredAt> --branch
 <branch> --json` for a lease, or `zcp preview --service <hostname> --branch <branch> --json` for
 a classic dev half. The identity is the one in `copies` (§1.0a). zcp ensures the copy's declared
@@ -2139,6 +2149,7 @@ record (§6.3), never a field here:
 | `pool`, `branch` | the pool service's hostname; the branch checked out in the leased container |
 | `containerHostname` | the container's own hostname (`node-id-<n>.runtime.<pool>.zerops`) |
 | `task` | the task told by the Mate server (§2.8), omitted until the lease has one. The key is additive under C-10 and is also present in the lease view. |
+| `start` | `{base?: {number, version}, without: [<change number>, …]}`, the acquire's starting change and the other Accepted changes it left out. An absent `base` means main. The snapshot carries `start` until the branch has a change. The key is additive under C-10. A lease without `start` and without a change reads as starting from main. |
 | `devServers`, `devServersReadAt` | the lease's dev servers — the same `DevServerState` entries a dev service's `devServers[]` carries, the preview server's `url` being the pool's per-port subdomain — **only on a call that read the lease's supervisor, with `devServersReadAt`** (RFC 3339, UTC, the time of that read): an acquire (it starts each lease's supervisor and reads it, `spec-workflows.md` §8 DP-30) and `zerops_dev_server` on the alias. the lease record holds nothing that changes after the acquire; the separate status section holds the last observation (§1.0a), while every other envelope leaves both out, and absent means "not read in this call", never "none": the client keeps the last read it was told while the lease is held (Mate keeps a lease's last read when the field is absent, and replaces it when present). `devServers: []` is a read that found none, stamped with the envelope's time since it carries no read time of its own, so it replaces a stamped last read (`TestWithParts_LeaseDevServers`) |
 | `part`, `stage` | the part the lease's pool serves — its dev server's name (the one named after the pair's stage setup when it runs several), else the pool-keyed pair's stage setup — and the stage hostname that pool's pair pairs with (`spec-workflows.md` §13 PM-10); each absent where zcp knows neither, e.g. a pool no pair keys and none of whose dev servers it has read. A client names a workspace by its part ("Web → preview / stage") rather than its pool, alias or branch (`TestWithParts_LeasesAndStagesNameTheirPart`, fixture `envelope.pool-pair.json`) |
 | `state` | the reconciled state, verbatim (`held`, `lost`, `unknown-holder`, `unmounted`, `parked`, …) — the one `zerops_lease action=status` reports (`spec-workflows.md` §8 DP-2), never enumerated by a reader. `parked` is a lease that is still held whose container is stopped and kept (`spec-workflows.md` §8 DP-28): a client keeps it bound, as it keeps a `held` one (`TestLeaseTool_ParkThenUnpark_StateRidesResultAndEnvelope`). Whose a container is comes from the orchestrator's renew of the record's own lease (`spec-workflows.md` §8 DP-2): a lease whose container is no longer its reservation — gone, being deleted, free, or reserved by another holder since the lease ended outside zcp — is `lost`; one another holder took read `held` before zcp asked the orchestrator and reads `lost` now, and a lease stopped or started outside zcp stays `parked`/`held`. No state was added (`TestLeaseTool_Ownership_LeaseAnotherHolderTook_LostThenDropped`, `TestLeaseTool_Ownership_StoppedOutsideZcp_StaysParked`) |
@@ -5301,6 +5312,18 @@ through `confirmGitPushSetupContainer`, and a remote of the user's own stays the
   wired to HQ, to any remote, refuses before git runs — the pair holds no credential, its git
   reaches HQ through `zcp git` alone — and says that way. The person reviews a change by its description:
   `zerops_workflow action="describe-change"` sets it on the pair's open change (MB-34).
+- **Where new work starts.** For a branch new to origin, the agent's acquire uses HQ's
+  `startCandidates` and `newWorkStart` for the repository (HQ `spec/protocol.md`, Mate link state).
+  An explicit base decides. Otherwise no candidates or `main` starts from main, `newest` takes the
+  first candidate, and `ask` takes the sole candidate when it is the author's and merges by itself.
+  The other `ask` cases return the choices in §2.8. A link with no current state or a Git read that
+  does not answer produces no question or checkout. A branch already on origin keeps its head.
+  The new branch starts from the Accepted head at its kept ref. Opening it sends `base: {number,
+  version}` with the branch to HQ. If the base moved at acquire, or HQ refuses the open with
+  `base_moved` or `base_not_held`, the answer tells the agent to ask again and the branch has no
+  registered change against that base. `combine` takes this Mate's open changes from the same
+  repository, starts from main and merges their working heads whole. The open declares no base
+  and answers with HQ's `holds`.
 - **What one change holds.** This is the rule's one home: AGENTS.md's git host block words it once
   for the agent, as *What one change holds*, and every other text that sends work to a branch or a
   change refers to it by that name. Opening a change is the default: work no open change of the
@@ -5308,8 +5331,7 @@ through `confirmGitPushSetupContainer`, and a remote of the user's own stays the
   needing a change of its own never by itself stops, defers or drops work — work asked for together
   that needs two changes gets both, with one sentence saying why there are two. A follow-up to an
   open draft, an undo or a revision included, continues that same draft, so its diff is the net
-  result. An unrelated ask starts a draft of its own from an up-to-date `main`, never from another
-  open draft, so each draft can be accepted or discarded independently. Before editing a draft
+  result. An unrelated ask starts a draft of its own with the base chosen above. Before editing a draft
   whose base moved, the agent merges `origin/main` into its branch and keeps its description current.
   The person may choose to keep pieces of work together, separate or on hold.
   If Accept fails, the agent reads the failure, fixes and verifies the same draft, pushes and describes
@@ -5425,7 +5447,7 @@ through `confirmGitPushSetupContainer`, and a remote of the user's own stays the
   line puts there, on the branch whose work the line carries onto it (open-change's own branch, an
   older zcp's `mate/<mateId>` it renames) or on a merged change's branch at the head HQ landed may
   move. In a dev pool these lines acquire a lease.
-  Develop's start, on an HQ that keeps an open change per branch, lists each repository's open
+  Develop's start lists each repository's open
   changes by number and branch with their standing and last update, a handed one labelled handed, and says new
   work goes onto an open change of the Mate's only where *What one change holds* (above) says so,
   pushed to its branch, and otherwise on a branch of its own cut from an
