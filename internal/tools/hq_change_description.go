@@ -78,6 +78,7 @@ type descriptionCopy struct {
 	name, root, branch, head string
 	lease                    bool
 	acquiredAt               string
+	dirty                    bool
 }
 
 // readDescriptionCopy reads Git before a change operation reaches HQ.
@@ -149,7 +150,7 @@ func readDescriptionCopy(ctx context.Context, ssh ops.SSHDeployer, stateDir, add
 	if head == "" || branch == "" || branch == hqBase || (target.Branch != "" && branch != target.Branch) {
 		return descriptionCopy{}, fmt.Errorf("the addressed checkout %s has branch %q and head %q; it must hold the named branch and a commit", workcopy.name, branch, head)
 	}
-	workcopy.head, workcopy.branch = head, branch
+	workcopy.head, workcopy.branch, workcopy.dirty = head, branch, dirty
 	return workcopy, nil
 }
 

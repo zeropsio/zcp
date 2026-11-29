@@ -1,15 +1,29 @@
 package tools
 
 import (
+	"cmp"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
+	"strings"
 	"testing"
+	"testing/synctest"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/hq/hqtest"
+	"github.com/zeropsio/zcp/internal/ops"
+	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/topology"
+	"github.com/zeropsio/zcp/internal/workflow"
 )
 
-// witness: internal/tools/work_build.go | case facts.setupFiles: → case facts.setupFiles && !facts.bootstrappedOrImportedSinceCut:
+// witness: internal/tools/work_build.go | case facts.setupFiles: → case facts.setupFiles && !facts.stageSetChanged:
 func TestWorkBuildTrigger_HCWorkTrigger_PicksFirstRequiredBuild(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
@@ -19,14 +33,13 @@ func TestWorkBuildTrigger_HCWorkTrigger_PicksFirstRequiredBuild(t *testing.T) {
 	}{
 		{"first version", workBuildFacts{firstVersion: true}, "first_version"},
 		{"setup files", workBuildFacts{setupFiles: true}, "setup_files"},
-		{"bootstrap or import since cut", workBuildFacts{bootstrappedOrImportedSinceCut: true}, "parts_changed"},
 		{"stage set changed", workBuildFacts{stageSetChanged: true}, "parts_changed"},
 		{"part has no stage", workBuildFacts{pairMissing: true}, "pair_missing"},
 		{"ordinary diff", workBuildFacts{}, ""},
 		{"first version before other triggers", workBuildFacts{firstVersion: true, setupFiles: true, stageSetChanged: true, pairMissing: true}, "first_version"},
-		{"setup files before changed parts", workBuildFacts{setupFiles: true, bootstrappedOrImportedSinceCut: true, pairMissing: true}, "setup_files"},
+		{"setup files before changed parts", workBuildFacts{setupFiles: true, stageSetChanged: true, pairMissing: true}, "setup_files"},
 		{"changed parts before missing stage", workBuildFacts{stageSetChanged: true, pairMissing: true}, "parts_changed"},
-		{"setup repository", workBuildFacts{setupRepository: true, firstVersion: true, setupFiles: true, bootstrappedOrImportedSinceCut: true, stageSetChanged: true, pairMissing: true}, ""},
+		{"setup repository", workBuildFacts{repo: "group", firstVersion: true, setupFiles: true, stageSetChanged: true, pairMissing: true}, ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -88,7 +101,9 @@ func TestWorkBuildState_HCWorkState_KeepsHQsVerdictAndWorkBuild(t *testing.T) {
 				`"previewBuilds":[],"changes":[{"repo":"code","number":7,"state":"open","head":"` + head + `","acceptedHead":null,` +
 				`"previewBuild":{"id":"build-1","repo":"code","number":7,"head":"` + head + `","main":"` + main + `",` +
 				`"origin":"work","trigger":"first_version","state":"passed",` +
-				`"parts":[{"part":"apistage","setup":"api","stage":"apistage","outcome":"ok"}]}}]}}`
+				`"parts":[{"part":"apistage","setup":"api","stage":"apistage","outcome":"ok"}]},` +
+				`"lastPassed":{"buildId":"earlier-build","head":"cccccccccccccccccccccccccccccccccccccccc","main":"` + main + `",` +
+				`"parts":["workerstage","apistage"]}}]}}`
 			if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 				t.Fatal(err)
 			}
@@ -111,6 +126,245 @@ func TestWorkBuildState_HCWorkState_KeepsHQsVerdictAndWorkBuild(t *testing.T) {
 				describeAdmits("first_version", build, head, main) != "" || len(build.Parts) != 1 || build.Parts[0].Outcome != "ok" {
 				t.Errorf("terminal work build = %+v", build)
 			}
+			change := &state.Changes[0]
+			if last := change.LastPassed; last == nil || last.BuildID != "earlier-build" || last.Head == head || last.Main != main {
+				t.Fatalf("last passed build = %+v", last)
+			}
+			api, worker := topology.StageRef{Hostname: "apistage"}, topology.StageRef{Hostname: "workerstage"}
+			if workStageSetChanged(change, []topology.StageRef{api, worker}) || !workStageSetChanged(change, []topology.StageRef{api}) ||
+				!workStageSetChanged(change, []topology.StageRef{api, {Hostname: "otherstage"}}) || workStageSetChanged(nil, []topology.StageRef{api}) {
+				t.Error("a reorder or missing record is unchanged, but removing or replacing a stage changes the set")
+			}
 		})
 	}
+}
+
+type workBuildCase struct {
+	name, repo, head, build, setupDiff string
+	configs, lastPassed                string
+	first, asked, dirty, stage         bool
+	askStatus, takeStatus              int
+	askBody, takeBody                  string
+	hqDown, retry                      bool
+	trigger, refusal, message          string
+	outcome                            hq.PreviewBuildState
+}
+
+// witness: internal/tools/hq_change.go | if change.Head == nil || *change.Head != workcopy.head { → if change.Head == nil {
+func TestBuildChange_HCWorkBuild_TakesTheAskedBuildOnce(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []workBuildCase{
+		{name: "first version with a failed stage", first: true, stage: true, trigger: "first_version", outcome: "failed"},
+		{name: "setup diff", setupDiff: "changed", trigger: "setup_files", outcome: "passed"},
+		{name: "stage removed since last pass", lastPassed: `{"buildId":"past-build","head":"` + hqtest.PreviewMain + `","main":"` + hqtest.PreviewMain + `","parts":["apistage"]}`, trigger: "parts_changed", outcome: "passed"},
+		{name: "missing stage half", configs: "zerops: [{setup: api}]", trigger: "pair_missing", outcome: "passed"},
+		{name: "ordinary draft", message: "does not require a Preview build"},
+		{name: "person asked", first: true, asked: true, trigger: "asked", outcome: "passed"},
+		{name: "unsaved work", first: true, dirty: true, message: "unsaved work"},
+		{name: "unpushed commit", first: true, head: hqtest.PreviewMain, message: "does not match the draft head"},
+		{name: "setup repository", repo: "group", asked: true, message: "setup repository"},
+		{name: "current pass", first: true, build: hqtest.WorkBuildPassed, outcome: "passed"},
+		{name: "HQ rejects invalid ask", first: true, trigger: "first_version", askStatus: 400, askBody: hqtest.WorkBuildInvalid, refusal: "invalid"},
+		{name: "HQ has no draft", first: true, trigger: "first_version", askStatus: 404, askBody: hqtest.WorkBuildNoChange, refusal: "change_not_found"},
+		{name: "HQ has a newer head", first: true, trigger: "first_version", askStatus: 409, askBody: hqtest.WorkBuildRevisionMoved, refusal: "revision_moved"},
+		{name: "HQ already has a build", first: true, trigger: "first_version", askStatus: 409, askBody: hqtest.WorkBuildOpen, refusal: "build_open"},
+		{name: "HQ closed the draft", first: true, trigger: "first_version", askStatus: 409, askBody: hqtest.WorkBuildChangeNotOpen, refusal: "change_not_open"},
+		{name: "HQ refuses setup", first: true, trigger: "first_version", askStatus: 409, askBody: hqtest.WorkBuildRecipeChange, refusal: "recipe_change"},
+		{name: "HQ removed the Mate", first: true, trigger: "first_version", askStatus: 409, askBody: hqtest.WorkBuildMateGone, refusal: "mate_gone"},
+		{name: "HQ unanswered", first: true, trigger: "first_version", hqDown: true, message: "HQ did not answer"},
+		{name: "HQ requests same ask again", first: true, trigger: "first_version", retry: true, outcome: "passed"},
+		{name: "HQ ended the take before it began", first: true, trigger: "first_version", takeStatus: 409, takeBody: hqtest.PreviewEnded, refusal: "build_ended"},
+		{name: "HQ already took the build", first: true, trigger: "first_version", takeStatus: 409, takeBody: hqtest.PreviewAlreadyTaken, refusal: "build_taken"},
+		{name: "HQ main moved before take", first: true, trigger: "first_version", takeStatus: 409, takeBody: hqtest.PreviewMainMoved, refusal: "main_moved"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) { tc.run(t) })
+		})
+	}
+}
+
+func (tc workBuildCase) run(t *testing.T) {
+	t.Helper()
+	d := previewTestDeps(t)
+	meta := writeWorkBuildState(t, &d, tc.repo, tc.first, tc.build, tc.lastPassed)
+	if tc.stage {
+		meta.Stages = []topology.StageRef{{Hostname: "apistage", SetupName: "api"}}
+		if err := workflow.WriteServiceMeta(d.stateDir, meta); err != nil {
+			t.Fatal(err)
+		}
+		name := previewCandidateName("build-1", hqtest.PreviewMain, hqtest.PreviewHead)
+		d.client.(*platform.Mock).WithProjectProcesses([]platform.Process{reviewTestProcess(ops.AppVersionName(name), platform.ProcessStatusFailed)}).
+			WithServiceAppVersions("stage", []platform.AppVersionEvent{{ID: "version", Status: platform.BuildStatusBuildFailed}})
+	}
+	d.ssh = &leaseStubSSH{fn: tc.checkout}
+	fake := &workBuildHQFake{t: t, scenario: tc}
+	d.httpClient = fake
+	input := WorkflowInput{Action: "build", Service: "apidev", Branch: "feature", Asked: tc.asked}
+	engine := workflow.NewMateEngine(d.stateDir, workflow.EnvContainer, nil)
+	result, structured, err := handleWorkflowAction(t.Context(), "project", engine, d.client, d.httpClient, nil, nil, input, d.stateDir, "", nil, d.ssh, d.rt, "", nil)
+	if err != nil || structured != nil || result == nil {
+		t.Fatalf("build result = %+v, %v, %v", result, structured, err)
+	}
+	fake.checkResult(result)
+}
+
+func (tc workBuildCase) checkout(command string) ([]byte, error) {
+	head := cmp.Or(tc.head, hqtest.PreviewHead)
+	switch {
+	case strings.Contains(command, "checkout-head:"):
+		status := "clean"
+		if tc.dirty {
+			status = "dirty"
+		}
+		return []byte("checkout-head:" + head + "\ncheckout-branch:feature\ncheckout-" + status), nil
+	case strings.Contains(command, hqtest.PreviewMain+"..."+head) && strings.Contains(command, "-- zerops.yaml .zcp/dev-servers.json"):
+		return []byte(cmp.Or(tc.setupDiff, "unchanged") + "\n" + tc.configs), nil
+	default:
+		return nil, fmt.Errorf("unexpected checkout command %s", command)
+	}
+}
+
+type workBuildHQFake struct {
+	t            *testing.T
+	scenario     workBuildCase
+	ask          hq.WorkBuildRequest
+	queued, took bool
+	finished     hq.PreviewBuildFinish
+	progress     int
+}
+
+func (f *workBuildHQFake) Do(req *http.Request) (*http.Response, error) {
+	if f.scenario.trigger == "" {
+		f.t.Errorf("local answer sent %s %s to HQ", req.Method, req.URL.Path)
+		return nil, errors.New("unexpected call to HQ")
+	}
+	switch req.Method + " " + req.URL.Path {
+	case "GET /api/mate/recipe/mate":
+		return previewTestAnswer(hqtest.PreviewTierAbsent), nil
+	case "POST /api/mate/changes/code/7/preview-build":
+		return f.requestBuild(req)
+	case "POST /api/mate/preview-builds/build-1/take":
+		return f.takeBuild(req)
+	case "POST /api/mate/preview-builds/build-1/progress":
+		next, reply := previewAnswerProgress(f.t, req, "build-1")
+		if !f.took || !f.scenario.stage || next.TakeID != "take-1" || next.Sequence <= f.progress {
+			f.t.Errorf("progress = %+v", next)
+		}
+		f.progress = next.Sequence
+		return reply, nil
+	case "POST /api/mate/preview-builds/build-1/finish":
+		if f.progress == 0 || f.finished.Outcome != "" {
+			f.t.Error("Finish must settle the taken parts once")
+		}
+		if err := json.NewDecoder(req.Body).Decode(&f.finished); err != nil {
+			return nil, fmt.Errorf("decode Finish: %w", err)
+		}
+		return previewTestAnswer(hqtest.PreviewFailed), nil
+	default:
+		f.t.Errorf("unexpected HQ request %s %s", req.Method, req.URL.Path)
+		return nil, errors.New("unexpected HQ request")
+	}
+}
+
+func (f *workBuildHQFake) requestBuild(req *http.Request) (*http.Response, error) {
+	var next hq.WorkBuildRequest
+	if err := json.NewDecoder(req.Body).Decode(&next); err != nil {
+		return nil, fmt.Errorf("decode T17: %w", err)
+	}
+	tc := f.scenario
+	if next.Head != hqtest.PreviewHead || next.Trigger != hq.PreviewBuildTrigger(tc.trigger) || next.RequestID == "" {
+		f.t.Errorf("T17 = %+v, want pushed head and %q", next, tc.trigger)
+	}
+	if first := f.ask.RequestID == ""; !first && (!tc.retry || f.queued || next != f.ask) {
+		f.t.Errorf("T17 repeated with %+v after %+v", next, f.ask)
+	} else if first && tc.retry {
+		f.ask = next
+		return previewTestRefusal(http.StatusServiceUnavailable, hqtest.PreviewHQBusy), nil
+	}
+	f.ask = next
+	if tc.hqDown {
+		return nil, errors.New("HQ did not answer")
+	}
+	if tc.askStatus != 0 {
+		return previewTestRefusal(tc.askStatus, tc.askBody), nil
+	}
+	f.queued = true
+	answer := previewTestAnswer(hqtest.WorkBuildQueued)
+	answer.StatusCode = http.StatusCreated
+	return answer, nil
+}
+
+func (f *workBuildHQFake) takeBuild(req *http.Request) (*http.Response, error) {
+	if !f.queued || f.took {
+		f.t.Error("Take must follow the ask and use the build ID once")
+	}
+	f.took = true
+	var take hq.PreviewBuildTake
+	if err := json.NewDecoder(req.Body).Decode(&take); err != nil {
+		return nil, fmt.Errorf("decode Take: %w", err)
+	}
+	tc := f.scenario
+	if take.Head != hqtest.PreviewHead || take.Main != hqtest.PreviewMain || take.Stages == nil || (len(take.Stages) == 1) != tc.stage {
+		f.t.Errorf("Take = %+v", take)
+	}
+	if tc.takeStatus != 0 {
+		return previewTestRefusal(tc.takeStatus, tc.takeBody), nil
+	}
+	if tc.stage {
+		return previewTestAnswer(hqtest.PreviewTaken), nil
+	}
+	return previewTestAnswer(hqtest.WorkBuildTakenEmpty), nil
+}
+
+func (f *workBuildHQFake) checkResult(result *mcp.CallToolResult) {
+	f.t.Helper()
+	tc := f.scenario
+	body := result.Content[0].(*mcp.TextContent).Text
+	if (f.ask.RequestID != "") != (tc.trigger != "") || f.took != (tc.trigger != "" && tc.askStatus == 0 && !tc.hqDown) {
+		f.t.Errorf("asked %t, took %t, result %s", f.ask.RequestID != "", f.took, body)
+	}
+	if tc.outcome == "" {
+		var wire ErrorWire
+		if err := json.Unmarshal([]byte(body), &wire); err != nil || !result.IsError || wire.APICode != tc.refusal || !strings.Contains(wire.Error, tc.message) {
+			f.t.Fatalf("refusal = %s, want %q %q", body, tc.refusal, tc.message)
+		}
+		return
+	}
+	var answer workBuildResult
+	if err := json.Unmarshal([]byte(body), &answer); err != nil || result.IsError || answer.State != tc.outcome ||
+		answer.Head != hqtest.PreviewHead || answer.Main != hqtest.PreviewMain || answer.Parts == nil {
+		f.t.Fatalf("build result = %s, want %q", body, tc.outcome)
+	}
+	switch {
+	case tc.stage:
+		if answer.BuildID != "build-1" || f.finished.TakeID != "take-1" || f.finished.Outcome != tc.outcome ||
+			len(answer.Parts) != 1 || answer.Parts[0].Part != "apistage" || answer.Parts[0].Outcome != "failed" || !reflect.DeepEqual(answer.Parts, f.finished.Parts) {
+			f.t.Errorf("tool returned %s after Finish %+v", body, f.finished)
+		}
+	case tc.build != "":
+		if answer.BuildID != "earlier-build" || len(answer.Parts) != 1 || answer.Parts[0].Outcome != "ok" {
+			f.t.Errorf("current pass = %s", body)
+		}
+	default:
+		if answer.BuildID != "build-1" || len(answer.Parts) != 0 {
+			f.t.Errorf("empty stage pass = %s", body)
+		}
+	}
+}
+
+func writeWorkBuildState(t *testing.T, d *devGitDeps, repo string, first bool, build, lastPassed string) *workflow.ServiceMeta {
+	t.Helper()
+	repo = cmp.Or(repo, "code")
+	d.rt.MateEnabled = true
+	d.rt.HQ.StatePath = filepath.Join(d.stateDir, "mate-state.json")
+	body := hqtest.WorkBuildState(repo, first, cmp.Or(build, "null"), cmp.Or(lastPassed, "null"))
+	if err := os.WriteFile(d.rt.HQ.StatePath, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	meta := &workflow.ServiceMeta{Hostname: "apidev", PrimarySetupName: "dev", HQ: &workflow.HQRepoRef{AppID: "app", Repo: repo}}
+	if err := workflow.WriteServiceMeta(d.stateDir, meta); err != nil {
+		t.Fatal(err)
+	}
+	return meta
 }

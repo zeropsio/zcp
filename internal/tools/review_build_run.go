@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
@@ -60,6 +62,9 @@ func (p *previewReport) phase(part string) string {
 }
 
 func (p *previewReport) wait(ctx context.Context, reason string) (bool, error) {
+	if p.retries.retryAt == nil {
+		return false, nil
+	}
 	next, _ := previewNextReport(p.last, previewObservation{waitReason: reason, tries: p.retries.used, now: time.Now()})
 	if next == nil {
 		return false, nil
@@ -80,7 +85,7 @@ func (p *previewReport) wait(ctx context.Context, reason string) (bool, error) {
 	return true, nil
 }
 
-func executePreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *previewWork, bindings []previewBinding) error {
+func executePreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *previewWork, bindings []previewBinding) (hq.PreviewBuildFinish, error) {
 	build := work.build
 	result := hq.PreviewBuildFinish{Head: build.Head, Parts: make([]hq.PreviewBuildPart, len(bindings))}
 	stages := make([]hq.PreviewStage, len(bindings))
@@ -89,23 +94,24 @@ func executePreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work 
 		result.Parts[i] = hq.PreviewBuildPart{PreviewStage: binding.stage, Outcome: previewNotRun}
 	}
 	retries := &previewRetries{retryAt: work.retryAt}
-	takeID, main, err := admitPreviewBuild(ctx, d, hqc, work, stages, retries)
+	take, main, err := admitPreviewBuild(ctx, d, hqc, work, stages, retries)
 	if err != nil {
-		return fmt.Errorf("admit Preview build: %w", err)
+		return hq.PreviewBuildFinish{}, fmt.Errorf("admit Preview build: %w", err)
 	}
-	if takeID == "" {
-		return nil
+	if take.State != hq.PreviewBuildBuilding {
+		result.Outcome = take.State
+		return result, nil
 	}
-	result.TakeID = takeID
+	result.TakeID = take.TakeID
 
-	report := previewReport{hq: hqc, buildID: build.ID, retries: retries, observeOnly: build.State == hq.PreviewBuildBuilding,
+	report := previewReport{hq: hqc, buildID: work.build.ID, retries: retries, observeOnly: build.State == hq.PreviewBuildBuilding,
 		last: hq.PreviewBuildProgress{TakeID: result.TakeID, Steps: []hq.PreviewBuildStep{}}}
 	release, runErr := lockPreviewBuildStages(ctx, d, &report, bindings)
 	switch {
 	case release != nil:
 		defer release()
 		source := ops.NewHQPreviewDeploySource(d.httpClient, hqIdentity(d.rt), main, build.Head)
-		name := previewCandidateName(build.ID, main, build.Head)
+		name := previewCandidateName(work.build.ID, main, build.Head)
 		run := previewStageRun{d: d, source: source, repository: work.app + "/" + build.Repo, candidate: name, report: &report}
 		runErr = run.run(ctx, bindings, &result)
 	case errors.Is(runErr, errPreviewStagesLocked):
@@ -115,27 +121,36 @@ func executePreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work 
 	return report.complete(ctx, result, runErr)
 }
 
-func admitPreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *previewWork, stages []hq.PreviewStage, retries *previewRetries) (takeID, main string, err error) {
+func admitPreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *previewWork, stages []hq.PreviewStage, retries *previewRetries) (hq.PreviewBuildReceipt, string, error) {
 	build := work.build
 	if build.State == hq.PreviewBuildBuilding {
-		return build.TakeID, build.Main, nil
+		return hq.PreviewBuildReceipt{State: build.State, TakeID: build.TakeID}, build.Main, nil
 	}
 	take := hq.PreviewBuildTake{Head: build.Head, Stages: stages}
 	if len(stages) == 0 {
 		snapshot, err := readPreviewSnapshot(ctx, d)
 		if err != nil {
-			return "", "", fmt.Errorf("read the empty Preview snapshot: %w", err)
+			return hq.PreviewBuildReceipt{}, "", fmt.Errorf("read the empty Preview snapshot: %w", err)
 		}
 		take.Snapshot = snapshot
 	}
+	if build.Origin == hq.PreviewBuildWork {
+		answer, err := hqc.RequestWorkBuild(ctx, build.Repo, build.Number, hq.WorkBuildRequest{
+			RequestID: uuid.NewString(), Head: build.Head, Trigger: build.Trigger,
+		})
+		if err != nil {
+			return hq.PreviewBuildReceipt{}, "", fmt.Errorf("ask HQ for a Preview build: %w", err)
+		}
+		if answer.BuildID == "" || answer.State != hq.PreviewBuildQueued {
+			return hq.PreviewBuildReceipt{}, "", errors.New("HQ did not return a queued work build")
+		}
+		work.build.ID = answer.BuildID
+	}
 	answer, err := previewTakeReceipt(ctx, hqc, work, &take, retries)
 	if err != nil {
-		return "", "", fmt.Errorf("receive the Preview take: %w", err)
+		return hq.PreviewBuildReceipt{}, "", fmt.Errorf("receive the Preview take: %w", err)
 	}
-	if answer.State != hq.PreviewBuildBuilding {
-		return "", "", nil
-	}
-	return answer.TakeID, take.Main, nil
+	return answer, take.Main, nil
 }
 
 var errPreviewStagesLocked = errors.New("could not lock the Preview stages")
@@ -206,10 +221,10 @@ func (r *previewStageRun) run(ctx context.Context, bindings []previewBinding, re
 	return nil
 }
 
-func (p *previewReport) complete(ctx context.Context, result hq.PreviewBuildFinish, runErr error) error {
+func (p *previewReport) complete(ctx context.Context, result hq.PreviewBuildFinish, runErr error) (hq.PreviewBuildFinish, error) {
 	if runErr != nil {
 		if !errors.Is(runErr, errPreviewRetriesSpent) {
-			return fmt.Errorf("execute Preview build: %w", runErr)
+			return hq.PreviewBuildFinish{}, fmt.Errorf("execute Preview build: %w", runErr)
 		}
 		result.Outcome, result.Reason = hq.PreviewBuildUnavailable, "could not report Preview progress to HQ"
 	}
@@ -222,9 +237,9 @@ func (p *previewReport) complete(ctx context.Context, result hq.PreviewBuildFini
 		err = p.finish(ctx, result)
 	}
 	if err != nil {
-		return fmt.Errorf("settle Preview build: %w", err)
+		return hq.PreviewBuildFinish{}, fmt.Errorf("settle Preview build: %w", err)
 	}
-	return nil
+	return result, nil
 }
 
 func (p *previewReport) finish(ctx context.Context, result hq.PreviewBuildFinish) error {

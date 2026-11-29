@@ -82,6 +82,15 @@ type MateRepo struct {
 	FirstVersion *bool `json:"firstVersion,omitempty"`
 }
 
+// LastPassedBuild is the stage set of the open change's last pass as HQ
+// records it, retained across subsequent attempts and pushes.
+type LastPassedBuild struct {
+	BuildID string   `json:"buildId"`
+	Head    string   `json:"head"`
+	Main    string   `json:"main"`
+	Parts   []string `json:"parts"`
+}
+
 // RepoOrigin is the origin connected to a repository in HQ — the repository
 // HQ follows or mirrors, never a checkout's `origin` remote, which is HQ: its
 // https address as HQ stores it, which never carries a credential, and which
@@ -150,8 +159,9 @@ type MateChange struct {
 	AcceptedHead    *string `json:"acceptedHead"`
 	AcceptedVersion int     `json:"acceptedVersion,omitempty"`
 	// PreviewBuild is HQ's latest build of the working head on an open change.
-	PreviewBuild  *PreviewBuild  `json:"previewBuild,omitempty"`
-	ChecksGivenUp *ChecksGivenUp `json:"checksGivenUp,omitempty"`
+	PreviewBuild  *PreviewBuild    `json:"previewBuild,omitempty"`
+	LastPassed    *LastPassedBuild `json:"lastPassed,omitempty"`
+	ChecksGivenUp *ChecksGivenUp   `json:"checksGivenUp,omitempty"`
 	// UpdatedAt is when HQ last changed its record of the change, RFC 3339;
 	// "" from an HQ older than it.
 	UpdatedAt string `json:"updatedAt,omitempty"`

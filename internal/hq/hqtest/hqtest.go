@@ -65,10 +65,28 @@ const (
 	PreviewEnded        = `{"code":"conflict","reason":"build_ended"}`
 	PreviewTierAbsent   = `{"state":"absent"}`
 	PreviewTierParts    = `{"state":"present","mainHead":"` + PreviewMain + `","importYaml":"services:\n  - hostname: apidev\n    type: nodejs@22\n    buildFromGit: https://hq.example/git/app/code\n    zeropsSetup: dev\n  - hostname: apistage\n    type: nodejs@22\n    buildFromGit: https://hq.example/git/app/code\n    zeropsSetup: api\n  - hostname: workerdev\n    type: nodejs@22\n    buildFromGit: https://hq.example/git/app/code\n    zeropsSetup: workerdev\n  - hostname: workerstage\n    type: nodejs@22\n    buildFromGit: https://hq.example/git/app/code\n    zeropsSetup: worker\n"}`
+
+	WorkBuildQueued        = `{"buildId":"build-1","state":"queued"}`
+	WorkBuildTakenEmpty    = `{"buildId":"build-1","takeId":"take-1","state":"passed"}`
+	WorkBuildInvalid       = `{"code":"invalid"}`
+	WorkBuildNoChange      = `{"code":"change_not_found"}`
+	WorkBuildRevisionMoved = `{"code":"revision_moved"}`
+	WorkBuildChangeNotOpen = `{"code":"conflict","reason":"change_not_open"}`
+	WorkBuildOpen          = `{"code":"conflict","reason":"build_open"}`
+	WorkBuildRecipeChange  = `{"code":"conflict","reason":"recipe_change"}`
+	WorkBuildMateGone      = `{"code":"conflict","reason":"mate_gone"}`
+	WorkBuildPassed        = `{"id":"earlier-build","origin":"work","trigger":"first_version","state":"passed","head":"` + PreviewHead + `","main":"` + PreviewMain + `","parts":[{"part":"apistage","setup":"api","stage":"apistage","outcome":"ok"}]}`
 )
 
 func PreviewState(builds string) string {
 	return `{"link":"linked","mate":{"projectId":"project","rev":1,"chief":null,"appId":"app","repos":[{"name":"code","mainHead":"` + PreviewMain + `"}],"changes":[{"number":7,"repo":"code","state":"open","head":"` + PreviewHead + `","acceptedHead":null,"title":"A description"}],"previewBuilds":[` + builds + `]}}`
+}
+
+func WorkBuildState(repo string, first bool, build, lastPassed string) string {
+	return fmt.Sprintf(`{"link":"linked","mate":{"projectId":"project","rev":1,"chief":null,"appId":"app",`+
+		`"repos":[{"name":%q,"firstVersion":%t,"mainHead":"`+PreviewMain+`"}],"changes":[{"repo":%q,"number":7,`+
+		`"branch":"feature","state":"open","head":"`+PreviewHead+`","previewBuild":%s,"lastPassed":%s}],"previewBuilds":[]}}`,
+		repo, first, repo, build, lastPassed)
 }
 
 // PreviewProgress answers the highest recorded sequence for the given take.

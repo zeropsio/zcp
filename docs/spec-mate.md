@@ -2454,20 +2454,22 @@ zcp `TestBuildGroupRecipe_OnePart_ComposesAsBeforeStages`, `TestBuildGroupRecipe
 HQ queues a Preview build for Accept, Rebuild or a Mate's `zerops_workflow action="build"` on its
 own pushed draft ([DP-8](spec-workflows.md)). HQ holds the build's ID, origin, pinned head,
 progress and per-part result. The Mate server writes the link state with the actionable builds,
-each repository's `firstVersion`, and each change's accepted head and latest build (§6.3).
+each repository's `firstVersion`, and each change's accepted head, latest build and `lastPassed`
+stage set (§6.3).
 zcp takes a queued build by ID, supplies current `main` and the Mate's complete stage set, and
 builds the taken head on that main. HQ settles an empty stage set in the Take. The setup
 repository is excluded from Preview builds.
 
-Work builds use the same Take, progress and Finish as Accept. Their result reaches the tool
-through the Mate state. A pass records the running Preview and leaves the draft private.
-Accept reuses a running candidate for the same main and head by checking its stage halves.
+The build tool takes the ID returned by HQ and returns its result from the same Take, progress
+and Finish path as Accept. A work pass records the running Preview and leaves the draft private.
+HQ can reuse a work pass for Accept at the same main and head. Each build ID that zcp takes
+has its own candidate.
 Only a passing Accept records an Accepted version, keeps its refs and queues GitHub delivery.
 
-The stage locks cover the taken build’s execution and bounded reporting to HQ. The link is the
-receipt for a Take whose answer may have been lost. The finish reports each taken part and, on a
-pass, the built tree and environment snapshot. The snapshot carries service identities and an
-opaque vault digest. Zerops owns the active app versions. HQ owns the Preview build wire and its
+The stage locks cover the taken build’s execution and bounded reporting to HQ. The observer
+uses the link to reconcile an ambiguous Take for Accept or Rebuild. The finish reports each
+taken part and, on a pass, the built tree and environment snapshot. The snapshot carries service
+identities and an opaque vault digest. Zerops owns the active app versions. HQ owns the Preview build wire and its
 refusals in `zeropsio/mate-hq:spec/protocol.md` (Preview builds).
 
 #### 2.8a.7 Shared fixtures

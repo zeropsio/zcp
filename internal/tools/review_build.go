@@ -39,7 +39,7 @@ const (
 // HQ owns the offline wait of a queued build. A take already in the link
 // may be observed and finished, but never authorizes a fresh submission.
 func previewAdmission(link string, build hq.PreviewBuild) previewAction {
-	if link != hq.MateLinkLinked || build.ID == "" || build.Repo == "" || build.Head == "" ||
+	if link != hq.MateLinkLinked || build.ID == "" || build.Repo == "" || build.Head == "" || !hasPreviewBuilds(build.Repo) ||
 		(build.Origin != hq.PreviewBuildAccept && build.Origin != hq.PreviewBuildRebuild) {
 		return previewIgnore
 	}
@@ -55,6 +55,8 @@ func previewAdmission(link string, build hq.PreviewBuild) previewAction {
 	}
 	return previewIgnore
 }
+
+func hasPreviewBuilds(repo string) bool { return repo != hq.RecipeRepo }
 
 type previewObservation struct {
 	step       hq.PreviewBuildStep
@@ -141,12 +143,16 @@ func previewOutcome(parts []hq.PreviewBuildPart) hq.PreviewBuildState {
 	return outcome
 }
 
+func reviewPairOutside(meta *workflow.ServiceMeta, app, repo string) bool {
+	return meta == nil || meta.HQ == nil || meta.HQ.AppID != app || meta.HQ.Repo != repo
+}
+
 // reviewStages reads the same per-pair setup records the stand-up writes.
 func reviewStages(metas []*workflow.ServiceMeta, app, repo string) []topology.StageRef {
 	var stages []topology.StageRef
 	seen := make(map[string]bool)
 	for _, meta := range metas {
-		if meta == nil || meta.HQ == nil || meta.HQ.AppID != app || meta.HQ.Repo != repo {
+		if reviewPairOutside(meta, app, repo) {
 			continue
 		}
 		for _, stage := range meta.Stages {

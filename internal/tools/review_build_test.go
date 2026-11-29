@@ -115,7 +115,7 @@ func TestPreviewInventory_RBInventory_RequiresEveryDeclaredStage(t *testing.T) {
 				if tc.missing != "" {
 					work.build.Parts = nil
 				}
-				bindings, err := preparePreviewBuild(t.Context(), previewTestDeps(t), client, work)
+				bindings, err := preparePreviewBuild(t.Context(), previewTestDeps(t), client, work, nil)
 				if tc.missing != "" {
 					if err == nil || !strings.Contains(err.Error(), tc.missing) {
 						t.Errorf("inherited stage set: %v, want %s", err, tc.missing)
@@ -408,7 +408,7 @@ func TestPreviewTake_RBEmpty_StageLessAcceptCarriesSnapshot(t *testing.T) {
 				return previewTestAnswer(hqtest.PreviewTakenEmpty), nil
 			})
 			d := previewTestDeps(t)
-			err := executePreviewBuild(t.Context(), d, client, previewTestWork(state, build), nil)
+			_, err := executePreviewBuild(t.Context(), d, client, previewTestWork(state, build), nil)
 			if err != nil || calls != 1 {
 				t.Fatalf("empty Take made %d calls: %v", calls, err)
 			}
@@ -1006,7 +1006,8 @@ func TestPreviewLock_RBWait_ConcurrentTakesShareOneStageLock(t *testing.T) {
 		})
 		done := make(chan error, 1)
 		go func() {
-			done <- executePreviewBuild(firstCtx, d, first, previewTestWork(queued, build), []previewBinding{binding})
+			_, err := executePreviewBuild(firstCtx, d, first, previewTestWork(queued, build), []previewBinding{binding})
+			done <- err
 		}()
 		<-holding
 
@@ -1041,7 +1042,7 @@ func TestPreviewLock_RBWait_ConcurrentTakesShareOneStageLock(t *testing.T) {
 		})
 		work := previewTestWork(next, next.Mate.PreviewBuilds[0])
 		work.retryAt = func(_ context.Context, _ time.Time) error { retries++; return nil }
-		err := executePreviewBuild(t.Context(), d, second, work, []previewBinding{binding})
+		_, err := executePreviewBuild(t.Context(), d, second, work, []previewBinding{binding})
 		if err != nil || !finished || retries != 3 {
 			t.Fatalf("second take: retries %d, finished %t, error %v", retries, finished, err)
 		}
@@ -1264,13 +1265,13 @@ func TestPreviewFinish_RBFinish_ReplaysTheSameResult(t *testing.T) {
 					waits = append(waits, at.Sub(start))
 					return nil
 				}}}
-				err := report.complete(t.Context(), result, nil)
+				finished, err := report.complete(t.Context(), result, nil)
 				want := hq.PreviewBuildPassed
 				if tc.failures == 4 {
 					want = hq.PreviewBuildUnavailable
 				}
 				delays := []time.Duration{time.Minute, 5 * time.Minute, 15 * time.Minute}
-				if err != nil || settled != want || !slices.Equal(waits, delays[:min(tc.failures, len(delays))]) {
+				if err != nil || finished.Outcome != want || settled != want || !slices.Equal(waits, delays[:min(tc.failures, len(delays))]) {
 					t.Errorf("Finish settled %q, retries %v, error %v", settled, waits, err)
 				}
 			})

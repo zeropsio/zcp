@@ -408,6 +408,20 @@ type PreviewBuildReceipt struct {
 	Version int               `json:"version,omitempty"`
 }
 
+type WorkBuildRequest struct {
+	RequestID string              `json:"requestId"`
+	Head      string              `json:"head"`
+	Trigger   PreviewBuildTrigger `json:"trigger"`
+}
+
+// RequestWorkBuild queues the Mate's own pushed draft. Transport retries
+// replay the serialized request and therefore keep the same request ID.
+func (c Client) RequestWorkBuild(ctx context.Context, repo string, number int, request WorkBuildRequest) (PreviewBuildReceipt, error) {
+	var answer PreviewBuildReceipt
+	err := c.call.json(ctx, http.MethodPost, changePath(repo, number)+"/preview-build", c.authorization(), request, &answer)
+	return answer, err
+}
+
 type PreviewBuildProgressReceipt struct {
 	BuildID  string            `json:"buildId"`
 	State    PreviewBuildState `json:"state"`

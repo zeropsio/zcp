@@ -26,11 +26,7 @@ type previewBinding struct {
 	public        bool
 }
 
-func preparePreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work previewWork) ([]previewBinding, error) {
-	metas, err := workflow.ListServiceMetas(d.stateDir)
-	if err != nil {
-		return nil, fmt.Errorf("read the stage records: %w", err)
-	}
+func preparePreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work previewWork, metas []*workflow.ServiceMeta) ([]previewBinding, error) {
 	stages := reviewStages(metas, work.app, work.build.Repo)
 	parts := work.build.Parts
 	if work.build.State == hq.PreviewBuildBuilding {
@@ -184,11 +180,18 @@ func previewLockStages(ctx context.Context, d devGitDeps, stages []previewBindin
 	return release, nil
 }
 
-func previewMain(state *hq.MateState, repo string) string {
-	for _, r := range state.Repos {
-		if r.Name == repo && r.MainHead != nil {
-			return *r.MainHead
+func previewRepo(state *hq.MateState, repo string) *hq.MateRepo {
+	for i := range state.Repos {
+		if state.Repos[i].Name == repo {
+			return &state.Repos[i]
 		}
+	}
+	return nil
+}
+
+func previewMain(state *hq.MateState, repo string) string {
+	if row := previewRepo(state, repo); row != nil && row.MainHead != nil {
+		return *row.MainHead
 	}
 	return ""
 }
@@ -208,12 +211,16 @@ func previewTakeReceipt(ctx context.Context, hqc hq.Client, work *previewWork, t
 		if err := ctx.Err(); err != nil {
 			return hq.PreviewBuildReceipt{}, fmt.Errorf("take Preview build: %w", err)
 		}
-		main, err := previewQueuedMain(work)
-		if err != nil {
-			return hq.PreviewBuildReceipt{}, fmt.Errorf("confirm the Preview take: %w", err)
-		}
-		if main == "" {
-			return hq.PreviewBuildReceipt{}, nil
+		main := work.build.Main
+		if work.build.Origin != hq.PreviewBuildWork {
+			var err error
+			main, err = previewQueuedMain(work)
+			if err != nil {
+				return hq.PreviewBuildReceipt{}, fmt.Errorf("confirm the Preview take: %w", err)
+			}
+			if main == "" {
+				return hq.PreviewBuildReceipt{}, nil
+			}
 		}
 		take.Main = main
 		work.keepTake = true
@@ -222,6 +229,11 @@ func previewTakeReceipt(ctx context.Context, hqc hq.Client, work *previewWork, t
 		case err == nil && previewTakeMatches(work.build.ID, *take, receipt):
 			work.advanceQueue()
 			return receipt, nil
+		case work.build.Origin == hq.PreviewBuildWork:
+			if err != nil {
+				return hq.PreviewBuildReceipt{}, fmt.Errorf("take Preview build: %w", err)
+			}
+			return hq.PreviewBuildReceipt{}, errors.New("take receipt does not match the work build")
 		case previewTakeCanRetry(err):
 			work.keepTake = false
 			if err := retries.afterFailure(ctx, err); err != nil {
@@ -327,7 +339,7 @@ func (r *previewRetries) afterFailure(ctx context.Context, cause error) error {
 		return fmt.Errorf("wait to retry Preview build: %w", err)
 	}
 	delay := reviewRetryDelay(r.used)
-	if delay == 0 {
+	if delay == 0 || r.retryAt == nil {
 		return fmt.Errorf("%w: %w", errPreviewRetriesSpent, cause)
 	}
 	r.used++
@@ -363,9 +375,6 @@ func reviewResolveSetups(ctx context.Context, hqc hq.Client, work previewWork, m
 		if len(work.build.Parts) == 0 {
 			return fmt.Errorf("the taken stage set is missing")
 		}
-		return nil
-	}
-	if repo == hq.RecipeRepo {
 		return nil
 	}
 	read, err := hqc.Once().RecipeTier(ctx, hq.RecipeTierMate)

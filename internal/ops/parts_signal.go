@@ -9,6 +9,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/zeropsio/zcp/internal/ops/git"
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
@@ -65,6 +66,8 @@ type PartsSignal struct {
 	// DeclaresBase is true when a setup of the root zerops.yaml names a
 	// build.base or a run.base.
 	DeclaresBase bool
+	// environmentPart maps an alternate setup to the part whose code it runs.
+	environmentPart map[string]string
 }
 
 // MultiPart is the mechanical multi-part signal: the repo's zerops.yaml
@@ -126,6 +129,49 @@ func ReadPartsSignal(ctx context.Context, ssh SSHDeployer, hostname, devSetup st
 	return parsePartsSignal(string(out), hostname, devSetup), nil
 }
 
+// ReadDraftParts reads the pinned draft's setup and its own setup-file diff
+// against the merge base with main, without reading the working tree.
+func ReadDraftParts(ctx context.Context, ssh SSHDeployer, hostname, root, head, main string, devSetups []string) (PartsSignal, bool, error) {
+	if !topology.IsCommitID(head) || !topology.IsCommitID(main) {
+		return PartsSignal{}, false, fmt.Errorf("the draft head or main is not a commit ID")
+	}
+	script := `export GIT_NO_LAZY_FETCH=1 GIT_NO_REPLACE_OBJECTS=1
+changed=$(git diff --no-renames --no-ext-diff --no-textconv --name-only ` + shellQuote(main+"..."+head) + ` -- zerops.yaml .zcp/dev-servers.json) || exit $?
+if [ -n "$changed" ]; then printf 'changed\n'; else printf 'unchanged\n'; fi
+files=$(git ls-tree --name-only ` + shellQuote(head) + ` -- zerops.yaml zerops.yml) || exit $?
+case "$files" in
+  *zerops.yaml*) git cat-file blob ` + shellQuote(head+":zerops.yaml") + ` ;;
+  *zerops.yml*)  git cat-file blob ` + shellQuote(head+":zerops.yml") + ` ;;
+esac`
+	out, _, err := (git.SSHRunner{Executor: ssh, Hostname: hostname}).Run(ctx, root, script)
+	if err != nil {
+		return PartsSignal{}, false, fmt.Errorf("read the draft setup from Git: %w", err)
+	}
+	standing, config, ok := strings.Cut(out, "\n")
+	if !ok || (standing != "changed" && standing != "unchanged") {
+		return PartsSignal{}, false, fmt.Errorf("read the draft's setup diff: invalid Git response")
+	}
+	var parts PartsSignal
+	readYAMLSetups([]byte(config), func(setup string) bool { return slices.Contains(devSetups, setup) }, &parts)
+	return parts, standing == "changed", nil
+}
+
+// HasPartWithoutStage relates declared build setups to their recorded stage
+// halves, including a stage that runs the part's alternate setup.
+func (s PartsSignal) HasPartWithoutStage(stages []topology.StageRef) bool {
+	covered := make(map[string]bool, len(stages))
+	for _, stage := range stages {
+		setup := stage.SetupName
+		if setup == "" && len(s.YAMLParts) == 1 {
+			setup = s.YAMLParts[0]
+		} else if part := s.environmentPart[setup]; part != "" {
+			setup = part
+		}
+		covered[setup] = true
+	}
+	return slices.ContainsFunc(s.YAMLParts, func(part string) bool { return !covered[part] })
+}
+
 func parsePartsSignal(out, hostname, devSetup string) PartsSignal {
 	sections := map[string][]string{}
 	current := ""
@@ -143,7 +189,12 @@ func parsePartsSignal(out, hostname, devSetup string) PartsSignal {
 		}
 	}
 	yamlDoc := []byte(strings.Join(sections["yaml"], "\n"))
-	readYAMLSetups(yamlDoc, hostname, devSetup, &sig)
+	readYAMLSetups(yamlDoc, func(setup string) bool {
+		if devSetup != "" {
+			return setup == devSetup
+		}
+		return setup == devSetupName || setup == hostname
+	}, &sig)
 	var decl struct {
 		Servers []struct {
 			Name string `json:"name"`
@@ -174,7 +225,7 @@ func parsePartsSignal(out, hostname, devSetup string) PartsSignal {
 // environments, every setup, the parts that run a process (a run.start or
 // run.startCommands, their own or inherited) and whether a setup names a
 // build.base or a run.base.
-func readYAMLSetups(data []byte, hostname, devSetup string, sig *PartsSignal) {
+func readYAMLSetups(data []byte, isDev func(string) bool, sig *PartsSignal) {
 	var doc ZeropsYmlDoc
 	if yaml.Unmarshal(data, &doc) != nil {
 		return
@@ -188,13 +239,7 @@ func readYAMLSetups(data []byte, hostname, devSetup string, sig *PartsSignal) {
 	if doc.extends() && decodeResolved(data, &doc) != nil {
 		return
 	}
-	isDev := func(setup string) bool {
-		if devSetup != "" {
-			return setup == devSetup
-		}
-		return setup == devSetupName || setup == hostname
-	}
-	partCodes := map[string]bool{}
+	partCodes := map[string]string{}
 	for _, e := range doc.Zerops {
 		if e.Build.Base != nil || e.Run.Base != "" {
 			sig.DeclaresBase = true
@@ -207,11 +252,15 @@ func readYAMLSetups(data []byte, hostname, devSetup string, sig *PartsSignal) {
 			continue
 		}
 		if code := setupCode(e); code != "" {
-			if partCodes[code] {
+			if part := partCodes[code]; part != "" {
 				sig.YAMLEnvironments = append(sig.YAMLEnvironments, e.Setup)
+				if sig.environmentPart == nil {
+					sig.environmentPart = make(map[string]string)
+				}
+				sig.environmentPart[e.Setup] = part
 				continue
 			}
-			partCodes[code] = true
+			partCodes[code] = e.Setup
 		}
 		sig.YAMLParts = append(sig.YAMLParts, e.Setup)
 		if strings.TrimSpace(e.Run.Start) != "" || e.Run.StartCommands != nil {
