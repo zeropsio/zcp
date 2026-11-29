@@ -196,6 +196,16 @@ func TestPoolBriefing_IG7_UsesThePlacementGuidance(t *testing.T) {
 				if match.AtomID != "develop-dev-pool-mate" {
 					continue
 				}
+				body := strings.Join(strings.Fields(match.Body), " ")
+				for _, instruction := range []string{
+					"pass `base` with `main` or the chosen `change` and `version`",
+					"`candidates.start`, use their choice when known, or call acquire with `ask`",
+					"On `requested.start`, say one sentence and end your turn.",
+				} {
+					if !strings.Contains(body, instruction) {
+						t.Errorf("Mate pool briefing is missing starting guidance %q", instruction)
+					}
+				}
 				_, stage, ok := strings.Cut(match.Body, "**The Preview.**")
 				if !ok {
 					t.Fatal("Mate pool guidance has no stage section")

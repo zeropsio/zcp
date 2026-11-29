@@ -28,13 +28,13 @@ its containers away from the app.
 1. `zerops_lease action=acquire pool="<pool>" branch="<branch>"`
    leases a clean container with no expiry. It writes the alias
    `<pool>-<number>` (SSH), mounts the leased container at `/var/www/<alias>` and
-   checks the branch out there. Use `base="main"` or `base={change,version}`
-   when the person names a starting base. If acquire returns `candidates.start`,
-   use that choice when known, or call acquire with `ask={likely,reason}`.
-   Mark `likely` as `main` or a listed change number and `reason` as `same-files`
+   checks the branch out there. When the person names a starting base, pass `base`
+   with `main` or the chosen `change` and `version`. If acquire returns
+   `candidates.start`, use their choice when known, or call acquire with `ask`.
+   Set `likely` to `main` or a listed change number and `reason` to `same-files`
    or `nothing-in-common`. On `requested.start`, say one sentence and end your turn.
-   The answer `main` means acquire with `base="main"`, `change:<number>@<version>`
-   means acquire with `base={change,version}`, and `again` means acquire without
+   For `main`, acquire with `base="main"`. For `change:<number>@<version>`, pass
+   those `change` and `version` values in `base`. For `again`, acquire without
    `base` or `ask`. To put this Mate's open changes together, pass `combine` with
    their change numbers. The repository defaults to the pool's recorded repository.
    The clone uses the pool's `GIT_TOKEN` service secret; zcp clones a
