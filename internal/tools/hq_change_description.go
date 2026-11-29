@@ -444,6 +444,11 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 			return convertError(refusal, WithRecoveryStatus()), nil, nil
 		}
 	}
+	if rt.MateEnabled {
+		if err := requirePreviewBuildForDescribe(ctx, ssh, stateDir, workcopy, target, number, fresh); err != nil {
+			return convertError(err, WithRecoveryStatus()), nil, nil
+		}
+	}
 	ref := changeRef{AppID: target.AppID, Repo: target.Repo, Number: number}
 	keepErr := keepChangeDescription(stateDir, ref, pick, text, title, workcopy.head)
 

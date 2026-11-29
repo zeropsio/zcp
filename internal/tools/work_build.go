@@ -109,3 +109,31 @@ func workStageSetChanged(change *hq.MateChange, stages []topology.StageRef) bool
 		return !slices.Contains(parts, stage.Hostname)
 	})
 }
+
+func requirePreviewBuildForDescribe(ctx context.Context, ssh ops.SSHDeployer, stateDir string, workcopy descriptionCopy, target changeTarget, number int, state *hq.MateState) error {
+	if !hasPreviewBuilds(target.Repo) {
+		return nil
+	}
+	repo, change, err := workBuildState(target, number, state)
+	if err != nil {
+		return fmt.Errorf("read the draft's Preview build facts: %w", err)
+	}
+	metas, err := workflow.ListServiceMetas(stateDir)
+	if err != nil {
+		return fmt.Errorf("read the stage records: %w", err)
+	}
+	trigger, err := readWorkBuildTrigger(ctx, ssh, workcopy, target, repo, change, metas)
+	if err != nil {
+		return fmt.Errorf("check whether the draft needs a Preview build: %w", err)
+	}
+	var build *hq.PreviewBuild
+	if change != nil {
+		build = change.PreviewBuild
+	}
+	if refusal := describeAdmits(trigger, build, workcopy.head, *repo.MainHead); refusal != "" {
+		return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+			"a Preview build is required: "+string(refusal),
+			fmt.Sprintf("Run zerops_workflow action=%q service=%q branch=%q, then describe the draft after the build passes.", changeVerbBuild, workcopy.name, workcopy.branch))
+	}
+	return nil
+}

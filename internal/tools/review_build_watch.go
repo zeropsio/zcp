@@ -8,7 +8,6 @@ import (
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/runtime"
-	"github.com/zeropsio/zcp/internal/workflow"
 )
 
 type previewWork struct {
@@ -262,18 +261,9 @@ func (o *previewObserver) execute(ctx context.Context, d devGitDeps, work *previ
 		return fmt.Errorf("open HQ: %w", err)
 	}
 	for tries := 0; ; tries++ {
-		metas, err := workflow.ListServiceMetas(d.stateDir)
-		var bindings []previewBinding
+		bindings, err := preparePreviewBuild(ctx, d, hqc, *work)
 		if err == nil {
-			bindings, err = preparePreviewBuild(ctx, d, hqc, *work, metas)
-		} else {
-			err = fmt.Errorf("read the stage records: %w", err)
-		}
-		if err == nil {
-			if _, err := executePreviewBuild(ctx, d, hqc, work, bindings); err != nil {
-				return fmt.Errorf("execute Preview build: %w", err)
-			}
-			return nil
+			return executePreviewBuild(ctx, d, hqc, work, bindings)
 		}
 		if ctx.Err() == nil {
 			o.log(fmt.Sprintf("Preview build %s: %v", work.build.ID, err))

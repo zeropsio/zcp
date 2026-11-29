@@ -85,7 +85,14 @@ func (p *previewReport) wait(ctx context.Context, reason string) (bool, error) {
 	return true, nil
 }
 
-func executePreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *previewWork, bindings []previewBinding) (hq.PreviewBuildFinish, error) {
+func executePreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *previewWork, bindings []previewBinding) error {
+	if _, err := runPreviewBuild(ctx, d, hqc, work, bindings); err != nil {
+		return fmt.Errorf("execute Preview build: %w", err)
+	}
+	return nil
+}
+
+func runPreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *previewWork, bindings []previewBinding) (hq.PreviewBuildFinish, error) {
 	build := work.build
 	result := hq.PreviewBuildFinish{Head: build.Head, Parts: make([]hq.PreviewBuildPart, len(bindings))}
 	stages := make([]hq.PreviewStage, len(bindings))

@@ -353,6 +353,92 @@ func (f *workBuildHQFake) checkResult(result *mcp.CallToolResult) {
 	}
 }
 
+type describeWorkBuildCase struct {
+	name, repo, build, setupDiff, refusal string
+	first                                 bool
+}
+
+// witness: internal/tools/work_build.go | refusal := describeAdmits(trigger, build, workcopy.head, *repo.MainHead); refusal != "" → refusal := describeAdmits(trigger, build, workcopy.head, *repo.MainHead); refusal != "" && build != nil
+func TestDescribeChange_HCWorkDescribe_RequiresPassBeforeWriting(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []describeWorkBuildCase{
+		{name: "first version without a pass", first: true, refusal: "first_version"},
+		{name: "setup edit without a pass", setupDiff: "changed", refusal: "setup_files"},
+		{name: "pass on an older main", first: true, build: strings.Replace(hqtest.WorkBuildPassed, hqtest.PreviewMain, hqtest.PreviewHead, 1), refusal: "first_version"},
+		{name: "pass on an older head", first: true, build: strings.Replace(hqtest.WorkBuildPassed, hqtest.PreviewHead, hqtest.PreviewMain, 1), refusal: "first_version"},
+		{name: "current pass", first: true, build: hqtest.WorkBuildPassed},
+		{name: "ordinary draft"},
+		{name: "requested build failed", build: strings.NewReplacer(`"trigger":"first_version"`, `"trigger":"asked"`, `"state":"passed"`, `"state":"failed"`).Replace(hqtest.WorkBuildPassed)},
+		{name: "setup repository", repo: "group", first: true, setupDiff: "changed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			tc.run(t)
+		})
+	}
+}
+
+func (tc describeWorkBuildCase) run(t *testing.T) {
+	t.Helper()
+	d := previewTestDeps(t)
+	meta := writeWorkBuildState(t, &d, tc.repo, tc.first, tc.build, "")
+	checkout := workBuildCase{setupDiff: tc.setupDiff}
+	edit := hq.ChangeEdit{}
+	d.ssh = &leaseStubSSH{fn: func(command string) ([]byte, error) {
+		if edit.Body != nil {
+			return nil, errors.New("checkout disconnected after the write")
+		}
+		return checkout.checkout(command)
+	}}
+	const text = "Displays the count of open items."
+	d.httpClient = checkLogDoer(func(req *http.Request) (*http.Response, error) {
+		if tc.refusal != "" {
+			t.Errorf("refused describe sent %s to HQ", req.Method)
+			return nil, errors.New("unexpected call to HQ")
+		}
+		switch req.Method + " " + req.URL.Path {
+		case "PATCH /api/mate/changes/" + meta.HQ.Repo + "/7":
+			if err := json.NewDecoder(req.Body).Decode(&edit); err != nil {
+				return nil, fmt.Errorf("decode describe: %w", err)
+			}
+			answer := previewTestAnswer(hqtest.ChangeEditReady)
+			answer.Header = http.Header{"Mate-State-Rev": {"2"}}
+			return answer, nil
+		case "GET /api/mate/changes":
+			if edit.Body == nil || req.URL.Query().Get("repo") != meta.HQ.Repo || req.URL.Query().Get("branch") != "feature" {
+				t.Errorf("handover read without the prior edit: %s", req.URL)
+			}
+			return previewTestAnswer(`{"change":` + hqtest.ChangeEditReady + `}`), nil
+		default:
+			t.Errorf("unexpected describe request %s %s", req.Method, req.URL.Path)
+			return nil, errors.New("unexpected call to HQ")
+		}
+	})
+	input := WorkflowInput{Action: "describe-change", Service: "apidev", Branch: "feature", Description: text}
+	deps := ops.LeaseDeps{SSH: d.ssh, StateDir: d.stateDir}
+	result, structured, err := handleDescribeChange(t.Context(), d.httpClient, deps, d.rt, input)
+	if err != nil || structured != nil || result == nil {
+		t.Fatalf("describe result = %+v, %v, %v", result, structured, err)
+	}
+	body := result.Content[0].(*mcp.TextContent).Text
+	if tc.refusal != "" {
+		var wire ErrorWire
+		if err := json.Unmarshal([]byte(body), &wire); err != nil || !result.IsError ||
+			!strings.Contains(wire.Error, "a Preview build is required: "+tc.refusal) || !strings.Contains(wire.Suggestion, `zerops_workflow action="build"`) {
+			t.Errorf("refusal = %s, want %s with the build action", body, tc.refusal)
+		}
+		if _, kept, err := workflow.ReadHQChange(d.stateDir, "app", meta.HQ.Repo, 7); err != nil || kept {
+			t.Errorf("refused words were kept: %t, %v", kept, err)
+		}
+		return
+	}
+	var answer changeDescriptionResult
+	if err := json.Unmarshal([]byte(body), &answer); err != nil || result.IsError || !answer.Described || answer.PullRequest != 7 ||
+		edit.Body == nil || *edit.Body != text || edit.ExpectedHead != hqtest.PreviewHead || edit.Title != nil {
+		t.Errorf("describe = %s, edit = %+v", body, edit)
+	}
+}
+
 func writeWorkBuildState(t *testing.T, d *devGitDeps, repo string, first bool, build, lastPassed string) *workflow.ServiceMeta {
 	t.Helper()
 	repo = cmp.Or(repo, "code")

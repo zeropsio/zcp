@@ -53,7 +53,9 @@ its containers away from the app.
    from this container: no credential reaches the mount, so a fetch or push
    there fails asking for one. A release never commits for you.
 4. Open the branch's change in HQ: `zerops_workflow action="open-change" service="<alias>" title="<what it does>"`
-   — the repository and the branch come from the lease. Describe it with
+   — the repository and the branch come from the lease. For the work builds listed in
+   `zerops_knowledge uri="zerops://playbooks/mate-application"`, call
+   `zerops_workflow action="build" service="<alias>"`. After any required build passes, describe the draft with
    `zerops_workflow action="describe-change" service="<alias>" description="…"`.
    Follow the Draft handover and AGENTS.md's "Words for the person".
    Pushing to the branch again moves its change,
@@ -86,10 +88,11 @@ edit there. Its first page after a start compiles for a minute or two; sign
 in there once. With several servers that listen, mark the one the preview
 reaches with `"preview": true` — one per pool.
 
-**The Preview.** The part’s paired stage service serves the running accepted
-version. The author presses Accept on a described draft to build it with
-current `main`. On a pass HQ records an accepted version. Later Merge lands
-the version into `main`. A backstop builds `main` after an outside merge.
+**The Preview.** The part’s paired stage service can run work built from a draft
+and current `main`, or an accepted version. Accept checks a current work pass
+or builds the described draft with current `main`. A pass records an accepted
+version. Later Merge lands the version into `main`. A backstop builds `main`
+after an outside merge.
 
 **A pool or stage that is not built.** zcp builds a part's pool and stage
 from `main` at the Mate's birth; `zerops_standup` gives each one's state,

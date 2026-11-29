@@ -742,7 +742,7 @@ func handleWorkflowAction(ctx context.Context, projectID string, engine *workflo
 		// its change's description in HQ (hq_change_description.go).
 		deps := ops.LeaseDeps{Client: client, ProjectID: projectID, StateDir: stateDir, SSH: sshDeployer, Swarm: swarm}
 		return handleDescribeChange(ctx, httpClient, deps, rt, input)
-	case changeVerbBuild:
+	case "build":
 		return handleBuildChange(ctx, devGitDeps{client: client, httpClient: httpClient, ssh: sshDeployer, rt: rt, stateDir: stateDir}, input)
 	case "close-change":
 		// The Mate's own abandoned or folded change, closed by its branch

@@ -124,11 +124,11 @@ func buildChange(ctx context.Context, d devGitDeps, input WorkflowInput) (workBu
 		Repo: target.Repo, Number: change.Number, Head: workcopy.head, Main: main,
 		Origin: hq.PreviewBuildWork, Trigger: trigger, State: hq.PreviewBuildQueued,
 	}}
-	bindings, err := preparePreviewBuild(ctx, d, hqc, work, metas)
+	bindings, err := preparePreviewBindings(ctx, d, hqc, work, metas)
 	if err != nil {
 		return workBuildResult{}, fmt.Errorf("prepare the draft's Preview: %w", err)
 	}
-	finished, err := executePreviewBuild(ctx, d, hqc, &work, bindings)
+	finished, err := runPreviewBuild(ctx, d, hqc, &work, bindings)
 	if err != nil {
 		if work.build.ID != "" {
 			return workBuildResult{}, fmt.Errorf("run Preview build %s: %w", work.build.ID, err)

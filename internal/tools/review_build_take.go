@@ -26,7 +26,15 @@ type previewBinding struct {
 	public        bool
 }
 
-func preparePreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work previewWork, metas []*workflow.ServiceMeta) ([]previewBinding, error) {
+func preparePreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work previewWork) ([]previewBinding, error) {
+	metas, err := workflow.ListServiceMetas(d.stateDir)
+	if err != nil {
+		return nil, fmt.Errorf("read the stage records: %w", err)
+	}
+	return preparePreviewBindings(ctx, d, hqc, work, metas)
+}
+
+func preparePreviewBindings(ctx context.Context, d devGitDeps, hqc hq.Client, work previewWork, metas []*workflow.ServiceMeta) ([]previewBinding, error) {
 	stages := reviewStages(metas, work.app, work.build.Repo)
 	parts := work.build.Parts
 	if work.build.State == hq.PreviewBuildBuilding {
@@ -204,8 +212,8 @@ func previewCandidateName(buildID, main, head string) string {
 	return fmt.Sprintf("preview %x", sum[:16])
 }
 
-// previewTakeReceipt rereads the queue and main on each permitted attempt.
-// A take that might have been recorded can only be reconciled through the link.
+// The observer rereads the queue and main on each permitted attempt. The
+// work caller holds the ID and its main and receives the single Take answer.
 func previewTakeReceipt(ctx context.Context, hqc hq.Client, work *previewWork, take *hq.PreviewBuildTake, retries *previewRetries) (hq.PreviewBuildReceipt, error) {
 	for {
 		if err := ctx.Err(); err != nil {
