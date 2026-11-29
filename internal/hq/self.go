@@ -17,6 +17,9 @@ type MateState struct {
 	// Changes are, in each of that application's repositories, the Mate's
 	// changes, newest first: every open one and up to ten settled ones.
 	Changes []MateChange `json:"changes"`
+	// StartCandidates is keyed by repository name, newest acceptance first.
+	StartCandidates map[string][]StartCandidate `json:"startCandidates"`
+	NewWorkStart    string                      `json:"newWorkStart"`
 	// PreviewBuilds is the actionable list, oldest first, in the last link state.
 	PreviewBuilds []PreviewBuild `json:"previewBuilds"`
 	// Problems are HQ's unresolved application findings, independent of changes.
@@ -45,6 +48,25 @@ type MateState struct {
 	// Chief is the Chief this Mate answers to: itself if it is a registered
 	// Chief, otherwise its owner's usable Chief; nil while it has none.
 	Chief *Chief `json:"chief"`
+}
+
+const (
+	NewWorkAsk    = "ask"
+	NewWorkNewest = "newest"
+	NewWorkMain   = "main"
+)
+
+// StartCandidate is an open change's Accepted version that the owner can read.
+type StartCandidate struct {
+	Number          int     `json:"number"`
+	Title           string  `json:"title"`
+	AuthorUserID    *string `json:"authorUserId"`
+	MateProjectID   string  `json:"mateProjectId"`
+	AcceptedVersion int     `json:"acceptedVersion"`
+	AcceptedHead    string  `json:"acceptedHead"`
+	AcceptedAt      string  `json:"acceptedAt"`
+	Own             bool    `json:"own"`
+	MergesByItself  bool    `json:"mergesByItself"`
 }
 
 // ReleaseOffer is the release a Mate may ask its person for

@@ -1,5 +1,18 @@
 package topology
 
+// ChangeVersion identifies the Accepted version of a change in its repository.
+type ChangeVersion struct {
+	Number  int `json:"number"`
+	Version int `json:"version"`
+}
+
+// LeaseStart records where a branch started and the candidates it left out.
+// A nil base means main.
+type LeaseStart struct {
+	Base    *ChangeVersion `json:"base,omitempty"`
+	Without []int          `json:"without"`
+}
+
 // LeaseActivity is what zcp observed of a held dev-pool lease: the facts an
 // idle label is drawn from (docs/spec-workflows.md §8 DP-21). Times are RFC
 // 3339 UTC. A fact zcp did not read is absent — never a zero a reader could
