@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -666,7 +667,8 @@ func wireHQPair(
 	if out, branchErr := relayed.ExecSSH(ctx, m.Hostname,
 		ops.BuildBaseBranchCommand(hqPairWorkingDir(m))); branchErr != nil {
 		prefix := fmt.Sprintf("repository %q is ready in HQ, but %s could not be put on %q", repo.Name, m.Hostname, hqBase)
-		refusal := ops.BaseBranchRefusal(string(out))
+		output := string(out)
+		refusal := ops.BaseBranchRefusal(output)
 		// The remedy's git runs in the dev service through zcp git, which
 		// runs it in the checkout the record names.
 		if remedy := ops.BaseBranchRefusalRemedy(refusal, ops.RemedyRunner{DevHost: m.Hostname}); remedy != "" {
@@ -675,7 +677,13 @@ func wireHQPair(
 				remedy: fmt.Sprintf("In %s's dev service, %s", m.Hostname, remedy),
 			}
 		}
-		return hqWiringOutcome{line: fmt.Sprintf("%s (%v) — a branch cut from it could not land on %q; retrying on the next pass.", prefix, branchErr, hqBase)}
+		status := branchErr.Error()
+		if refusal == "" {
+			if detail := hqBranchDiagnostic(output, relayed.Relay.Identity.Key); detail != "" {
+				status += ": " + detail
+			}
+		}
+		return hqWiringOutcome{line: fmt.Sprintf("%s (%s) — a branch cut from it could not land on %q; retrying on the next pass.", prefix, status, hqBase)}
 	}
 	var (
 		left     int
@@ -707,6 +715,37 @@ func wireHQPair(
 		line += "; " + kept
 	}
 	return hqWiringOutcome{line: line, wired: true}
+}
+
+var hqBranchURLAuthority = regexp.MustCompile(`(?i)https?://[^\s\p{Z}/?#<>"]*@[^\s\p{Z}/?#<>"]*`)
+
+// hqBranchDiagnostic keeps the last non-empty line. Redaction precedes the
+// cap so a cut through a URL cannot leave part of its userinfo in the report.
+func hqBranchDiagnostic(output, projectKey string) string {
+	output = strings.TrimSpace(output)
+	start := strings.LastIndexAny(output, "\r\n\v\f\u0085\u2028\u2029") + 1
+	line := strings.TrimSpace(output[start:])
+	line = hqBranchURLAuthority.ReplaceAllStringFunc(line, redactHQBranchURLAuthority)
+	if projectKey != "" {
+		line = strings.ReplaceAll(line, projectKey, "[redacted]")
+	}
+	const limit = 200
+	if runes := []rune(line); len(runes) > limit {
+		return string(runes[:limit-1]) + "…"
+	}
+	return line
+}
+
+func redactHQBranchURLAuthority(authority string) string {
+	scheme, rest, _ := strings.Cut(authority, "://")
+	at := strings.LastIndexByte(rest, '@')
+	// A malformed remote can have unescaped @ in its credential. Escape the
+	// whole userinfo for the repository URL redactor, leaving only its mask.
+	normalized := strings.ToLower(scheme) + "://" + url.User(rest[:at]).String() + rest[at:]
+	if redacted := topology.RedactRepoURLCredentials(normalized); redacted != normalized {
+		return scheme + redacted[len(scheme):]
+	}
+	return scheme + "://***"
 }
 
 // poolPairNotWired is why a pass does not wire a pair keyed by its dev pool —

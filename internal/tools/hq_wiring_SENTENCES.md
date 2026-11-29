@@ -1,0 +1,1 @@
+- HW-BRANCH — When wiring a pair cannot put the checkout on main, its report gives a named refusal and its remedy, or the exit status with the last non-empty line of Git output, capped at 200 characters with repository credentials redacted.
