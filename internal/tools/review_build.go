@@ -253,7 +253,17 @@ func reviewFailurePhase(status string) string {
 }
 
 func previewReason(reason string) string {
-	runes := []rune(strings.Join(strings.Fields(reason), " "))
+	return limitPreviewReason(strings.Join(strings.Fields(reason), " "))
+}
+
+func reviewReason(step, reason string) string {
+	lines := strings.Split(strings.TrimSpace(reason), "\n")
+	last := strings.TrimSpace(lines[len(lines)-1])
+	return limitPreviewReason(step + ": " + last)
+}
+
+func limitPreviewReason(reason string) string {
+	runes := []rune(reason)
 	if len(runes) > 300 {
 		runes = runes[:300]
 	}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
@@ -253,7 +254,7 @@ func (r *previewStageRun) part(ctx context.Context, binding previewBinding, part
 		return nil
 	}
 	fail := func(phase, reason string) error {
-		part.Outcome, part.Phase, part.Reason = reviewOutcomeFailed, phase, previewReason(reason)
+		part.Outcome, part.Phase, part.Reason = reviewOutcomeFailed, phase, reason
 		return step(phase, reviewOutcomeFailed)
 	}
 	advanceDeploy := func() error {
@@ -275,7 +276,14 @@ func (r *previewStageRun) part(ctx context.Context, binding previewBinding, part
 		if err := step(phase, previewStarted); err != nil {
 			return fmt.Errorf("report %s start for the failed candidate: %w", phase, err)
 		}
-		return fail(phase, "the platform reported a "+phase+" failure")
+		reason := status
+		lines, err := ops.FetchVersionBuildLogs(ctx, r.d.client, r.d.logFetcher, r.d.rt.ProjectID, binding.stage.Part, part.AppVersionID, 200)
+		if err == nil && len(lines) > 0 {
+			if line := reviewFailureLine(lines); line != "" {
+				reason = line
+			}
+		}
+		return fail(phase, reviewReason(phase, reason))
 	}
 	svc, found, err := reviewReadStageVersion(ctx, r.d, binding.id, r.candidate)
 	if err != nil {
@@ -307,7 +315,7 @@ func (r *previewStageRun) part(ctx context.Context, binding previewBinding, part
 		if err != nil {
 			var conflict *ops.MergeConflictError
 			if errors.As(err, &conflict) {
-				return fail(reviewPhaseBuild, conflict.Error())
+				return fail(reviewPhaseBuild, previewReason(conflict.Error()))
 			}
 			var setupErr *reviewSetupError
 			if errors.As(err, &setupErr) {
@@ -364,10 +372,46 @@ func (r *previewStageRun) part(ctx context.Context, binding previewBinding, part
 		part.Outcome, part.Phase, part.Reason = previewOK, "", ""
 		return step(previewPhaseHealth, previewPassed)
 	case reviewOutcomeFailed:
-		return fail(previewPhaseHealth, reason)
+		return fail(previewPhaseHealth, previewReason(reason))
 	default:
 		return unavailable(reason)
 	}
+}
+
+// Build output is unstructured: prefer the last recognizable diagnostic to
+// the builder's generic final wrapper, and retain a line when none is marked.
+func reviewFailureLine(entries []string) string {
+	lines := strings.Split(strings.Join(entries, "\n"), "\n")
+	fallback, wrapper := "", ""
+	for i := len(lines) - 1; i >= 0; i-- {
+		line := strings.TrimSpace(lines[i])
+		if line == "" {
+			continue
+		}
+		lower := strings.ToLower(line)
+		if lower == "[build error] running build commands failed" {
+			wrapper = line
+			continue
+		}
+		if strings.HasPrefix(lower, "npm notice") || strings.HasPrefix(line, "━━") || strings.HasPrefix(lower, "at ") {
+			continue
+		}
+		if fallback == "" {
+			fallback = line
+		}
+		if ops.IsErrorLogLine(line) {
+			return line
+		}
+		for _, marker := range []string{"not found", "undefined", "permission denied", "out of memory", "oom alert", "oom-kill", "killed"} {
+			if strings.Contains(lower, marker) {
+				return line
+			}
+		}
+	}
+	if fallback != "" {
+		return fallback
+	}
+	return wrapper
 }
 
 func (r *previewStageRun) probe(ctx context.Context, binding previewBinding, part *hq.PreviewBuildPart, svc *platform.ServiceStack, source reviewReadySource) (string, string) {

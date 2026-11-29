@@ -759,6 +759,43 @@ func (s *previewJoinedStage) GetProcess(_ context.Context, _ string) (*platform.
 	return &s.process, nil
 }
 
+// witness: internal/tools/review_build_run.go | reason = line → reason = "the platform reported a build failure"
+func TestReviewStage_RBFailReason_ReportsVersionBuildDiagnostic(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, log, want string
+		logErr          error
+	}{
+		{name: "build command exits", log: "running build commands\nexit 1", want: "build: exit 1"},
+		{name: "builder wrapper follows diagnostic", log: "Error: build command returned exit 1\n[BUILD ERROR] running build commands failed", want: "build: Error: build command returned exit 1"},
+		{name: "long diagnostic", log: "Error: " + strings.Repeat("é", 300), want: "build: Error: " + strings.Repeat("é", 286)},
+		{name: "unreadable log", logErr: errors.New("log access unavailable"), want: "build: BUILD_FAILED"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			d := previewTestDeps(t)
+			d.client.(*platform.Mock).
+				WithServiceAppVersions("stage", []platform.AppVersionEvent{{ID: "version", Status: "BUILD_FAILED", Build: &platform.BuildInfo{}}}).
+				WithProjectProcesses([]platform.Process{reviewTestProcess("zcp candidate", "FAILED")}).
+				WithLogAccess(&platform.LogAccess{URL: "https://logs.example"})
+			d.logFetcher = platform.NewMockLogFetcher().WithError(tc.logErr).WithEntries([]platform.LogEntry{
+				{Facility: "local0", Tag: "zbuilder@version", Message: tc.log},
+				{Facility: "local0", Tag: "zbuilder@other-version", Message: "exit 2"},
+			})
+			binding := previewTestBinding()
+			binding.stage.Stage, binding.public = "api.example", true
+			report := &previewReport{observeOnly: true}
+			run := previewStageRun{d: d, candidate: "candidate", report: report}
+			part := hq.PreviewBuildPart{PreviewStage: binding.stage}
+			submitted := false
+			err := run.part(t.Context(), binding, &part, &submitted)
+			if err != nil || part.Outcome != "failed" || part.Phase != "build" || part.AppVersionID != "version" || part.Reason != tc.want {
+				t.Fatalf("failed build reported %+v, error %v, want reason %q", part, err, tc.want)
+			}
+		})
+	}
+}
+
 // witness: internal/tools/review_build_run.go | case reviewUnknown: → case reviewVersionAction(255):
 func TestReviewVersion_RBNeeded_ExistingInactiveCandidate_DoesNotBuildAgain(t *testing.T) {
 	t.Parallel()
