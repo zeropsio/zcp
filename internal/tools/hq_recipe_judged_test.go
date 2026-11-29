@@ -19,7 +19,6 @@ import (
 func judgedRecipeLab(t *testing.T) *hqLab {
 	t.Helper()
 	lab := newRecipeLab(t)
-	lab.hq.keepOpenPerBranch()
 	lab.hq.seed(hq.RecipeRepo)
 	if outcome := lab.proposeRecipe(lab.mock); !outcome.Created || outcome.Change != 1 {
 		t.Fatalf("outcome = %+v", outcome)

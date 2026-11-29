@@ -30,11 +30,8 @@ type changeCloseResult struct {
 // its own open change without merging it — abandoned work, a subagent's
 // change nobody will review — named by its branch, or by a lease of it; never
 // inferred, not even as the only open one. Its branch stays, and so do the
-// leases on it. Only an HQ that keeps an open change per branch lets a Mate
-// close its own; on any other — one that keeps one per repository, or one
-// with no close for a Mate — a person closes it in its review, and the answer
-// says so with its link. Nothing closes on idleness: this is the agent's act,
-// asked for.
+// leases on it. If HQ refuses permission to close it, the answer points the
+// person to its review. Nothing closes on idleness.
 func handleCloseChange(
 	ctx context.Context,
 	httpClient ops.HTTPDoer,
@@ -88,11 +85,6 @@ func handleCloseChange(
 	}
 	result.PullRequest = pick.Number
 	result.PullRequestURL = hqc.ChangeURL(target.AppID, target.Repo, pick.Number)
-	if !state.OpenPerBranch {
-		result.Message = personClosesWords(pick.Number, target.Branch, result.PullRequestURL, "this HQ keeps one open change per repository and closes none for a Mate")
-		return jsonResult(result), nil, nil
-	}
-
 	release, refusal := holdChange(ctx, stateDir, target, pick.Number, fmt.Sprintf("Nothing was closed: change #%d in %q", pick.Number, target.Repo), "close-change")
 	if refusal != nil {
 		return refusal, nil, nil
@@ -116,9 +108,6 @@ func handleCloseChange(
 	switch {
 	case errors.As(err, &refused) && refused.Reason == "change_not_open":
 		result.Message = fmt.Sprintf("Change #%d on %q is no longer open — it merged or closed meanwhile — so nothing was closed; the next pass says what became of it.", pick.Number, target.Branch)
-		return jsonResult(result), nil, nil
-	case errors.As(err, &refused) && (refused.Status == http.StatusNotFound && refused.Reason != "change_not_found" || refused.Status == http.StatusMethodNotAllowed):
-		result.Message = personClosesWords(pick.Number, target.Branch, result.PullRequestURL, "this HQ has no close for a Mate yet")
 		return jsonResult(result), nil, nil
 	case errors.As(err, &refused) && refused.Status == http.StatusForbidden:
 		result.Message = personClosesWords(pick.Number, target.Branch, result.PullRequestURL, fmt.Sprintf("HQ refused this Mate the close (%s)", hqRefusalWords(refused)))

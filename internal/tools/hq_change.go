@@ -21,13 +21,9 @@ import (
 // `main` moves only by HQ's merge, so the change is not a courtesy — it is
 // the ONLY way the Mate's code reaches it. The agent pushes a branch of its
 // own with plain git and opens that branch's change (open-change): one change
-// per branch, an open change being (application, repository, branch). An HQ
-// that keeps an open change per branch says so in the Mate's state
-// (openPerBranch); an older one keeps one open change per repository and
-// answers it to any opener. zcp keeps each change it knows of in the change
-// ledger (workflow.HQChange), never on a pair: pairs share repositories, and
-// leases have no pair. What became of a change is read from the Mate's own
-// state in HQ.
+// per branch in a repository. The change ledger (workflow.HQChange) keeps the
+// change by application, repository and number. The Mate's state in HQ says
+// what became of it.
 
 // hqBase is the branch a change lands on.
 const hqBase = "main"
@@ -203,47 +199,6 @@ func rememberChangeRevision(stateDir string, ref changeRef, rev int64) error {
 	return nil
 }
 
-// hqReleasedBranch is the branch an older zcp kept a wired pair's work on in
-// its checkout: the Mate's own, never a change's — HQ bound that zcp's
-// changes, opened naming no branch, to `mate/<project id>/<number>` (workflow.ReleasedBranchOf
-// moves such a record into the ledger on the change's branch).
-func hqReleasedBranch(hqc hq.Client) string { return "mate/" + hqc.ProjectID() }
-
-// takeChangeBranch says how the agent takes branch, the Mate's open change's,
-// where route runs the repository's git. A checkout an older zcp kept the
-// change's work on holds it as the Mate's own branch (hqReleasedBranch),
-// which git cannot keep beside the change's branch beneath it: that one is
-// renamed instead — and only where the checkout may move (mayMove), as the
-// rename checks the branch out; that branch's work is the Mate's own
-// (carrying). A lease checks its branch out afresh, so a dev pool has nothing
-// to rename.
-func takeChangeBranch(route repoRoute, hqc hq.Client, branch string) string {
-	released := hqReleasedBranch(hqc)
-	renames := strings.HasPrefix(branch, released+"/") && route.pool == ""
-	if renames {
-		route = route.carrying(workflow.OwnBranch{Name: released})
-	}
-	take := fmt.Sprintf("%s take it (%s)", route.where(), route.take(branch))
-	if _, free := route.mayMove(branch); !free || !renames {
-		return take
-	}
-	return take + fmt.Sprintf(" — or, where the checkout still has the branch %q an older zcp kept this work on, which git cannot keep beside it, rename that one instead (%s)",
-		released, route.git("branch -m "+released+" "+branch, "checkout "+branch))
-}
-
-// hqOpenChangeWork says, on an HQ that keeps one open change per repository,
-// that while change c is open this Mate's work in its repository goes on its
-// branch, and how to take it: work cut from main is no fast-forward of that
-// branch, and that HQ opens no second change for it. "" for a change whose
-// branch HQ did not name.
-func hqOpenChangeWork(route repoRoute, hqc hq.Client, c workflow.HQChange) string {
-	if c.Branch == "" {
-		return ""
-	}
-	return fmt.Sprintf("change #%d in %q is open on the branch %q, so this Mate's work there goes on that branch rather than on a branch cut from %q: %s, carry the work on and push it (%s), never force-pushing; cut the next work's branch from %q once #%d is merged or closed",
-		c.Number, c.Repo, c.Branch, hqBase, takeChangeBranch(route, hqc, c.Branch), route.git("push origin "+c.Branch), hqBase, c.Number)
-}
-
 // handedChangesIn is the open changes state says a person handed the Mate in
 // appID's repo, by number; none for a state of another application.
 func handedChangesIn(state hq.MateState, appID, repo string) []hq.MateChange {
@@ -262,22 +217,17 @@ func handedChangesIn(state hq.MateState, appID, repo string) []hq.MateChange {
 
 // handedWork says a handed change is the Mate's and where its work goes:
 // onto its branch, taken from HQ when its gone Mate pushed to it, cut from
-// main when nothing is there yet — where route runs the repository's git. On
-// an HQ that keeps one open change per repository (onePerRepo) no other
-// change opens there while it is open.
-func handedWork(route repoRoute, change hq.MateChange, repo, branch string, onePerRepo bool) string {
+// main when nothing is there yet — where route runs the repository's git.
+func handedWork(route repoRoute, change hq.MateChange) string {
+	branch := change.Branch
 	take := fmt.Sprintf("its work so far is on the branch %q: %s take that branch (%s)",
 		branch, route.where(), route.take(branch))
 	if change.Head == nil {
 		take = fmt.Sprintf("nothing is pushed to its branch %q yet: %s cut it from %q (%s)",
 			branch, route.where(), hqBase, route.cut(branch))
 	}
-	words := fmt.Sprintf("change #%d in %q was handed to this Mate from a Mate that is gone and is its change now — %s, carry the change on there and push to it (%s), never force-pushing",
-		change.Number, repo, take, route.git("push origin "+branch))
-	if onePerRepo {
-		words += fmt.Sprintf(", and open no other change in %q while it is open", repo)
-	}
-	return words
+	return fmt.Sprintf("change #%d in %q was handed to this Mate from a Mate that is gone and is its change now — %s, carry the change on there and push to it (%s), never force-pushing",
+		change.Number, change.Repo, take, route.git("push origin "+branch))
 }
 
 // hqTakeHanded keeps every change a person handed this Mate in appID's repo,
@@ -293,7 +243,7 @@ func hqTakeHanded(stateDir string, state hq.MateState, appID, repo string, kept 
 		}
 		branch := handed.Branch
 		_ = recordHQChange(stateDir, appID, repo, handed.Number, branch, titleOf(handed), workflow.HQChangeFromHanded, 0)
-		lines = append(lines, handedWork(route, handed, repo, branch, !state.OpenPerBranch))
+		lines = append(lines, handedWork(route, handed))
 	}
 	return lines
 }
@@ -318,18 +268,12 @@ const (
 	// change's landing carried all of it to main (hq.MateChange.CarriedBy):
 	// its work is on main as a merged one's is, with no squash of its own.
 	changeLandedWith
-	// changeClosed: the state names it closed without merging, its work not
-	// on main — or, from an HQ that keeps one open change per repository,
-	// lists it no more while it would still list it.
+	// changeClosed: the state names it closed without merging.
 	changeClosed
-	// changeUnlisted: an HQ that lists every open change lists it no more —
-	// it settled, and more changes settled since than its state lists, so
-	// whether it merged is its review's to say.
+	// changeUnlisted: the change settled beyond the state's list. Its review
+	// holds the outcome.
 	changeUnlisted
-	// changeUnknown: an older HQ lists it no more, and lists as many of the
-	// Mate's changes in the repository as it lists at all, each newer: an
-	// open change older than those falls out of that HQ's window (I7), so
-	// it is kept, unknown, never read as closed.
+	// changeUnknown: the state has not reached the recorded write's revision.
 	changeUnknown
 )
 
@@ -339,36 +283,23 @@ func outcomeOf(state hq.MateState, c workflow.HQChange) (changeOutcome, *hq.Mate
 	if state.Rev < c.StateRev {
 		return changeUnknown, nil
 	}
-	listed, oldest := 0, 0
 	for i := range state.Changes {
 		s := &state.Changes[i]
-		if s.Repo != c.Repo {
+		if s.Repo != c.Repo || s.Number != c.Number {
 			continue
 		}
-		if s.Number == c.Number {
-			switch s.State {
-			case hq.ChangeOpen:
-				return changeStillOpen, s
-			case hq.ChangeMerged:
-				return changeMerged, s
-			}
-			if s.CarriedBy() > 0 {
-				return changeLandedWith, s
-			}
-			return changeClosed, s
+		switch s.State {
+		case hq.ChangeOpen:
+			return changeStillOpen, s
+		case hq.ChangeMerged:
+			return changeMerged, s
 		}
-		listed++
-		if oldest == 0 || s.Number < oldest {
-			oldest = s.Number
+		if s.CarriedBy() > 0 {
+			return changeLandedWith, s
 		}
+		return changeClosed, s
 	}
-	switch {
-	case state.OpenPerBranch:
-		return changeUnlisted, nil
-	case listed >= hq.MateChangesPerRepo && c.Number < oldest:
-		return changeUnknown, nil
-	}
-	return changeClosed, nil
+	return changeUnlisted, nil
 }
 
 // learnChangeLanding reads what became of c, a change the ledger keeps, from
@@ -604,13 +535,10 @@ func changeBranchWords(c workflow.HQChange) string {
 // change the ledger keeps there (learnChangeLanding), the standing of each
 // one still open when it differs from what was told (hqChangeStanding), then
 // each change handed to the Mate (hqTakeHanded) — and, at develop's start
-// (atStart), the open changes and where new work goes: on an HQ that keeps an
-// open change per branch every one its state names there listed, recorded in
-// the ledger or not (openChangesOf), new work onto one of them only as
-// AGENTS.md's "What one change holds" says, otherwise on a branch of its own;
-// on one that keeps one per repository the open one, where the work goes
-// (hqOpenChangeWork). A change another step holds (a describe) is left to the
-// next pass. Changes of another application than the one HQ holds the Mate
+// (atStart), the open changes and where new work goes. The list includes every
+// open change its state names (openChangesOf). AGENTS.md's "What one change
+// holds" says when to continue one of them. A change another step holds
+// (a describe) is left to the next pass. Changes of another application than the one HQ holds the Mate
 // in stay there, said once. Develop's start ends with how work is cut where
 // other Mates work or a production is attached (applicationStartWords). read
 // reads a plain pair's checkout, once per repository of the pass, for words
@@ -640,15 +568,9 @@ func hqChangesPass(ctx context.Context, stateDir string, hqc hq.Client, state hq
 		kept := changesIn(hqChanges(stateDir), app, repo)
 		handed := hqTakeHanded(stateDir, state, app, repo, kept, route)
 		said = append(said, handed...)
-		switch {
-		case !atStart || len(handed) > 0:
-		case state.OpenPerBranch:
+		if atStart && len(handed) == 0 {
 			if open := openChangesWords(openChangesOf(state, app, repo, kept), route, time.Now(), &state); open != "" {
 				said = append(said, open)
-			}
-		case len(kept) == 1:
-			if work := hqOpenChangeWork(route, hqc, kept[0]); work != "" {
-				said = append(said, work)
 			}
 		}
 		for _, line := range said {

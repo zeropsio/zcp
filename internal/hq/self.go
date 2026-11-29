@@ -15,22 +15,13 @@ type MateState struct {
 	// AppName is that application's name, nil while HQ names it nothing.
 	AppName *string `json:"appName"`
 	// Changes are, in each of that application's repositories, the Mate's
-	// changes, newest first: from an HQ that keeps an open change per branch
-	// (OpenPerBranch), every open one and the latest MateChangesPerRepo
-	// settled ones; from an older HQ, the latest MateChangesPerRepo in any
-	// state — an open one older than those is not listed.
+	// changes, newest first: every open one and up to ten settled ones.
 	Changes []MateChange `json:"changes"`
 	// PreviewBuilds is the actionable list, oldest first, in the last link state.
 	PreviewBuilds []PreviewBuild `json:"previewBuilds"`
 	// Problems are HQ's unresolved application findings, independent of changes.
 	// nil from an HQ that does not send findings.
 	Problems []Problem `json:"problems,omitempty"`
-	// OpenPerBranch says HQ keeps a Mate an open change per branch it names,
-	// beside its one change opened naming none, and lists every open change
-	// in Changes. false from an HQ that keeps one open change per repository.
-	// A capability, read before any call; an answer is still read by its
-	// shape, since an HQ can roll back.
-	OpenPerBranch bool `json:"openPerBranch,omitempty"`
 	// MergeLimited says the application HQ holds the Mate in limits who
 	// merges, and with it who releases, to some of its people; who they are
 	// HQ does not say, so the person the Mate works for may not be one of
@@ -286,12 +277,6 @@ type CorePush struct {
 func (c MateChange) CorePushAtHead() bool {
 	return c.CorePush != nil && c.CorePush.Head != "" && c.Head != nil && *c.Head == c.CorePush.Head
 }
-
-// MateChangesPerRepo is how many of a Mate's changes in a repository its own
-// state carries: from an older HQ the latest in any state, from one that
-// keeps an open change per branch the latest settled beside every open one
-// (hqChanges.ts MATE_CHANGES_PER_REPO).
-const MateChangesPerRepo = 10
 
 // The ways HQ judges a change merges into `main` (hqChanges.ts
 // MergeabilityKind) that zcp tells the agent about.

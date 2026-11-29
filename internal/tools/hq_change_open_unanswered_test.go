@@ -20,25 +20,20 @@ func isOpenCall(r *http.Request) bool {
 func TestOpenChange_AnswerLost_AnswersTheChangeItOpened(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name      string
-		perBranch bool
+		name string
 		// status is what the open is answered with once HQ served it; 0
 		// drops the connection.
 		status int
 	}{
-		{name: "the connection dropped, an HQ with a change per branch", perBranch: true},
-		{name: "a balancer's 504, an HQ with a change per branch", perBranch: true, status: http.StatusGatewayTimeout},
-		{name: "a balancer's 502, an HQ with a change per branch", perBranch: true, status: http.StatusBadGateway},
-		{name: "the connection dropped, an HQ with one change per repository"},
+		{name: "the connection dropped"},
+		{name: "a balancer's 504", status: http.StatusGatewayTimeout},
+		{name: "a balancer's 502", status: http.StatusBadGateway},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			lab := newHQLab(t)
 			lab.wire()
-			if tt.perBranch {
-				lab.hq.keepOpenPerBranch()
-			}
 			first, text, isError := lab.openChangeFrom("fix-login", "Fix the login")
 			if isError || first.PullRequest != 1 {
 				t.Fatalf("open before the lost answer: %s", text)
@@ -81,7 +76,6 @@ func TestOpenChange_AnswerAndStateLost_SaysUnknownNeverNothing(t *testing.T) {
 	t.Parallel()
 	lab := newHQLab(t)
 	lab.wire()
-	lab.hq.keepOpenPerBranch()
 	lab.hq.loseAnswers(1, 0, isOpenCall)
 
 	_, text, isError := lab.openChangeFrom("fix-login", "Fix the login")

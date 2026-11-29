@@ -44,11 +44,7 @@ type changeOpenResult struct {
 // ledger keeps it, and describe-change then describes it by its branch. One
 // change per branch: HQ answers the change already open on the branch, and a
 // change a person handed the Mate on it is answered without asking HQ to open
-// one. An HQ that keeps one open change per repository (no openPerBranch in
-// the Mate's state) answers its open one whatever the branch: zcp keeps that
-// change on its own branch, records nothing for the branch asked for, and
-// says the work goes on the open one. In a repository whose code is kept on
-// GitHub, the branch is GitHub's and the change's pull request is HQ's to
+// one. In a repository whose code is kept on GitHub, the change's pull request is HQ's to
 // open there; the person merges it in Mate.
 func handleOpenChange(
 	ctx context.Context,
@@ -109,9 +105,8 @@ func handleOpenChange(
 	}
 	defer unlock()
 
-	// The Mate's own state says how the repository's code is kept, whether
-	// HQ keeps an open change per branch, and names the changes handed to
-	// the Mate there: one on this branch is its change, and HQ is not asked
+	// The Mate's state says how the repository's code is kept and names the
+	// changes handed to it. One on this branch is its change, and HQ is not asked
 	// to open another. A state that cannot be read leaves all of it to HQ's
 	// answer. It also says what became of the changes the ledger keeps in
 	// the repository as it is read (keptBefore — one recorded after the read
@@ -137,38 +132,23 @@ func handleOpenChange(
 		handed = handedChangesIn(state, target.AppID, target.Repo)
 		for _, h := range handed {
 			// A task link needs HQ's opening write, even for a handed change.
-			if task != "" || slices.ContainsFunc(keptBefore, func(c workflow.HQChange) bool { return c.Number == h.Number && c.StateRev > state.Rev }) {
+			if h.Branch != branch || task != "" || slices.ContainsFunc(keptBefore, func(c workflow.HQChange) bool { return c.Number == h.Number && c.StateRev > state.Rev }) {
 				continue
 			}
-			held := h.Branch
-			// On an HQ that keeps one open change per repository the handed
-			// change is the Mate's one, whatever branch is named.
-			if held != branch && state.OpenPerBranch {
-				continue
-			}
-			_ = recordHQChange(stateDir, target.AppID, target.Repo, h.Number, held, titleOf(h), workflow.HQChangeFromHanded, 0)
-			result.Branch, result.PullRequest = held, h.Number
+			_ = recordHQChange(stateDir, target.AppID, target.Repo, h.Number, branch, titleOf(h), workflow.HQChangeFromHanded, 0)
+			result.Branch, result.PullRequest = branch, h.Number
 			result.PullRequestURL = hqc.ChangeURL(target.AppID, target.Repo, h.Number)
-			result.Message = sentenceOf(handedWork(route, h, target.Repo, held, !state.OpenPerBranch))
-			if held == branch {
-				result.Message += fmt.Sprintf(" It is the change of %q, so nothing else was opened.", branch)
-			} else {
-				result.Message += " Nothing else was opened: a Mate has one open change per repository."
-			}
-			describeNow := workcopy != nil && held == branch
-			if !describeNow {
+			result.Message = sentenceOf(handedWork(route, h)) + fmt.Sprintf(" It is the change of %q, so nothing else was opened.", branch)
+			if workcopy == nil {
 				result.Message += ` Write what it does and how you checked it with zerops_workflow action="describe-change" description="…" (markdown) so its author can Accept.`
 			}
 			result.Message += applicationOpenedWords(state) + mergeLimitedNote(state.MergeLimited)
 			unlock()
 			learnSettled()
-			if describeNow {
-				pick := changePick{Number: h.Number, Branch: held, Title: titleOf(h), InState: true, Handed: true}
+			if workcopy != nil {
+				pick := changePick{Number: h.Number, Branch: branch, Title: titleOf(h), InState: true, Handed: true}
 				described, _, err := describeChange(ctx, httpClient, deps, rt, input, workcopy, &pick)
 				return openDescriptionResult(result, described), nil, err
-			}
-			if workcopy != nil {
-				result.Message += " The description was not written because the open change is on another branch."
 			}
 			return jsonResult(result), nil, nil
 		}
@@ -183,14 +163,11 @@ func handleOpenChange(
 	number := opened.Change.Number
 	result.PullRequest, result.Created = number, opened.Created
 	result.PullRequestURL = hqc.ChangeURL(target.AppID, target.Repo, number)
-	// The change's branch is the one HQ names.
 	result.Branch = opened.Change.Branch
 	source := workflow.HQChangeFromOpen
 	if slices.ContainsFunc(handed, func(c hq.MateChange) bool { return c.Number == number }) {
 		source = workflow.HQChangeFromHanded
 	}
-	// The ledger keeps the change on the branch HQ names — never on the one
-	// asked for when HQ answered another.
 	if recordErr := recordHQChange(stateDir, target.AppID, target.Repo, number, result.Branch, titleIfCreated(opened), source, opened.StateRev); recordErr != nil {
 		return convertError(platform.NewPlatformError(platform.ErrAPIError,
 			fmt.Sprintf("HQ answered change #%d open in %q, but zcp could not record it (%v).", number, target.Repo, recordErr),
@@ -198,15 +175,11 @@ func handleOpenChange(
 	}
 	unlock()
 	learnSettled()
-	describeNow := workcopy != nil && result.Branch == branch
-	result.Message = openChangeWords(hqc, target, branch, origin, route, handed, opened, result, lostNote, state, describeNow)
-	if describeNow {
+	result.Message = openChangeWords(target, origin, route, handed, opened, lostNote, state, workcopy != nil)
+	if workcopy != nil {
 		pick := changePick{Number: number, Branch: result.Branch, Title: opened.Change.Title}
 		described, _, err := describeChange(ctx, httpClient, deps, rt, input, workcopy, &pick)
 		return openDescriptionResult(result, described), nil, err
-	}
-	if workcopy != nil {
-		result.Message += " The description was not written because the open change is on another branch."
 	}
 	return jsonResult(result), nil, nil
 }
@@ -315,33 +288,29 @@ func openChangeAtHQ(ctx context.Context, hqc hq.Client, stateDir string, target 
 // not be read: in an application that limits who merges it names who reviews
 // and merges the change as that and adds the rule (mergeLimitedRule), and
 // with a production it says what the description owes (applicationOpenedWords).
-func openChangeWords(hqc hq.Client, target changeTarget, branch, origin string, route repoRoute, handed []hq.MateChange, opened hq.OpenedChange, result changeOpenResult, lostNote string, state hq.MateState, describing bool) string {
+func openChangeWords(target changeTarget, origin string, route repoRoute, handed []hq.MateChange, opened hq.OpenedChange, lostNote string, state hq.MateState, describing bool) string {
 	limited := state.MergeLimited
 	number := opened.Change.Number
-	held := strings.TrimPrefix(opened.Change.Branch, "refs/heads/")
+	branch := opened.Change.Branch
 	if !opened.Created {
-		if describing && held == branch {
-			return lostNote + fmt.Sprintf("Change #%d on %q is already open: it stays.", number, branch)
+		words := fmt.Sprintf("Change #%d on %q is already open: it stays.", number, branch)
+		if !describing {
+			words += fmt.Sprintf(" Push to it (%s), never force-pushing, and describe it again with zerops_workflow action=\"describe-change\" branch=%q description=\"…\" once the push is ready — a push that moves it makes it a draft until then.", route.git("push origin "+branch), branch)
 		}
-		return lostNote + answeredOpenChange(route, hqc, target.Repo, branch, held, number)
+		return lostNote + words
 	}
 	handedNote := handedElsewhere(handed, target.Repo)
-	push, bound := result.Branch, ""
-	if result.Branch != branch {
-		push = branch + ":" + result.Branch
-		bound = fmt.Sprintf(", not %q — this HQ binds a change to a branch of its own, as HQ did before changes were bound to the branch they name —", branch)
-	}
 	// On GitHub too, the work is pushed to origin, HQ, like any other: HQ
 	// alone pushes to GitHub.
 	mirrored := ""
 	if origin == hq.OriginOnGitHub {
 		mirrored = " Its code is on GitHub too, where HQ alone pushes: HQ puts this branch there and opens its pull request once the draft has an accepted version — unless GitHub already holds a branch of that name HQ did not put there, when the work goes under a new branch name, as a new change — so open none of your own and never push to GitHub, and " + whoMerges(limited) + " merges it in Mate."
 	}
-	words := fmt.Sprintf("Change #%d is open in %q for the branch %q%s", number, target.Repo, result.Branch, bound)
+	words := fmt.Sprintf("Change #%d is open in %q for the branch %q", number, target.Repo, branch)
 	if describing {
 		words += "."
 	} else {
-		words += fmt.Sprintf(": push the work there (%s) — never force-push — and write what it does and how you checked it with zerops_workflow action=\"describe-change\" description=\"…\" (markdown) so its author can Accept.", route.git("push origin "+push))
+		words += fmt.Sprintf(": push the work there (%s) — never force-push — and write what it does and how you checked it with zerops_workflow action=\"describe-change\" description=\"…\" (markdown) so its author can Accept.", route.git("push origin "+branch))
 	}
 	return lostNote + words + mirrored + handedNote + applicationOpenedWords(state) + mergeLimitedNote(limited)
 }
@@ -383,21 +352,14 @@ func openUnanswered(target changeTarget, branch string, openErr error, writeRev 
 	return hq.OpenedChange{Change: change, StateRev: max(before.Rev, writeRev)}, nil
 }
 
-// openedIn is the change state holds that HQ answers an open for branch in
-// target's repository with: on an HQ that keeps an open change per branch,
-// the Mate's open change on that branch; on one that keeps one per
-// repository, its open one there whatever the branch (a handed one is
-// answered before HQ is asked to open anything).
+// openedIn finds the Mate's open change on the addressed branch. A handed
+// change is answered before HQ is asked to open anything.
 func openedIn(state hq.MateState, target changeTarget, branch string) (hq.Change, bool) {
 	if state.AppID == nil || *state.AppID != target.AppID {
 		return hq.Change{}, false
 	}
 	for _, c := range state.Changes {
-		if c.Repo != target.Repo || !hq.ChangeIsOpen(c.State) || c.Handed {
-			continue
-		}
-		held := c.Branch
-		if state.OpenPerBranch && held != branch {
+		if c.Repo != target.Repo || c.Branch != branch || !hq.ChangeIsOpen(c.State) || c.Handed {
 			continue
 		}
 		change := hq.Change{AppID: target.AppID, Repo: c.Repo, Number: c.Number, State: c.State, Head: c.Head, Branch: c.Branch}
@@ -440,27 +402,6 @@ func titleIfCreated(opened hq.OpenedChange) string {
 		return ""
 	}
 	return opened.Change.Title
-}
-
-// answeredOpenChange is open-change's words for a change HQ answered open
-// rather than opened: the one on the branch asked for, which stays and takes
-// the work by a push — or, from an HQ that keeps one open change per
-// repository, its open one on another branch (held, "" when that HQ names
-// none), which this work goes onto, carrying branch's work as its own; git
-// run where route says.
-func answeredOpenChange(route repoRoute, hqc hq.Client, repo, branch, held string, number int) string {
-	switch held {
-	case branch:
-		return fmt.Sprintf("Change #%d on %q is already open: it stays; push to it (%s), never force-pushing, and describe it again with zerops_workflow action=\"describe-change\" branch=%q description=\"…\" once the push is ready — a push that moves it makes it a draft until then.",
-			number, branch, route.git("push origin "+branch), branch)
-	case "":
-		return fmt.Sprintf("Change #%d is already open in %q, and a Mate has one open change per repository: it stays. Push this work to its branch, or open its change once #%d is merged or closed.",
-			number, repo, number)
-	}
-	// Work cut from main is no fast-forward of the open change's branch: it
-	// goes onto that branch, or HQ refuses its push.
-	return fmt.Sprintf("Change #%d is already open in %q on the branch %q, and a Mate has one open change per repository: it stays, and this work goes on its branch — %s, bring this work onto it (%s) and push it (%s), never force-pushing; or open this work's change once #%d is merged or closed.",
-		number, repo, held, takeChangeBranch(route.carrying(workflow.OwnBranch{Name: branch}), hqc, held), route.git("merge "+branch), route.git("push origin "+held), number)
 }
 
 // handedElsewhere names the changes handed to the Mate in repo, each on a

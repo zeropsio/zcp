@@ -165,7 +165,7 @@ func openState(changes ...hq.MateChange) *hq.MateState {
 		changes[i].Repo = cmp.Or(changes[i].Repo, "appsdev")
 		changes[i].State = cmp.Or(changes[i].State, hq.ChangeOpen)
 	}
-	return &hq.MateState{AppID: &app, Changes: changes, OpenPerBranch: true}
+	return &hq.MateState{AppID: &app, Changes: changes}
 }
 
 func titled(s string) *string { return &s }

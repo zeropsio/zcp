@@ -97,18 +97,9 @@ type fakeHQ struct {
 	// handed are the changes a person handed the lab's Mate from a Mate that
 	// is gone, by repo#number.
 	handed map[string]bool
-	// perBranch: HQ keeps a Mate an open change per branch it names, beside
-	// its one default change opened naming none, at most labOpenCap open in a
-	// repository; its state says so (openPerBranch), lists every open change
-	// and each one's standing. Off, it is today's HQ: one open change per
-	// repository, answered to any opener.
-	perBranch bool
 	// described is the head each change was described at, by repo#number: a
 	// change is ready while its branch is still there.
 	described map[string]string
-	// closes: HQ lets a Mate close its own open change
-	// (POST /api/mate/changes/:repo/:n/close); off, the route is not there.
-	closes bool
 	// corePushes are HQ's own pushes on changes' branches, by repo#number:
 	// what the Mate's state carries as each change's corePush (bringMainIn).
 	corePushes map[string]hq.CorePush
@@ -125,8 +116,7 @@ type fakeHQ struct {
 	loseOn     func(*http.Request) bool
 }
 
-// labOpenCap is how many open changes a Mate holds in a repository on an HQ
-// that keeps one per branch.
+// labOpenCap is how many open changes a Mate holds off task in a repository.
 const labOpenCap = 5
 
 func newFakeHQ(t *testing.T) *fakeHQ {
@@ -405,7 +395,7 @@ func (f *fakeHQ) api(w http.ResponseWriter, r *http.Request) {
 		case f.heldBranch(in.Repo, branch):
 			refuse(http.StatusConflict, "conflict", "branch_taken")
 			return
-		case f.perBranch && f.openCount(in.Repo) >= labOpenCap:
+		case f.openCount(in.Repo) >= labOpenCap:
 			refuse(http.StatusConflict, "conflict", "too_many_open")
 			return
 		}
@@ -420,8 +410,6 @@ func (f *fakeHQ) api(w http.ResponseWriter, r *http.Request) {
 		change := f.find(f.appID, parts[3], number, "")
 		closing := r.Method == http.MethodPost && len(parts) == 6 && parts[5] == "close"
 		switch {
-		case closing && !f.closes:
-			refuse(http.StatusNotFound, "not_found", "not_found")
 		case change == nil:
 			refuse(http.StatusNotFound, "change_not_found", "change_not_found")
 		case closing && change.MateProjectID != labMate:
@@ -497,20 +485,17 @@ func (f *fakeHQ) self(ctx context.Context) map[string]any {
 		if push, ok := f.corePushes[key]; ok {
 			change.CorePush = &push
 		}
-		if f.perBranch {
-			// HQ counts a recipe change ready without a description.
-			ready := head != nil && (f.described[key] == *head || c.Repo == hq.RecipeRepo)
-			behind := c.Behind
-			if head != nil {
-				revision, kind := "working", hq.DraftWorking
-				if ready {
-					revision, kind = hq.RevisionReady, hq.DraftReady
-				}
-				change.Revision = &hq.ChangeRevision{Head: *head, State: revision}
-				change.Standing.Draft = &hq.StandingSide{Kind: kind}
+		// HQ counts a recipe change ready without a description.
+		if head != nil {
+			revision, kind := "working", hq.DraftWorking
+			if f.described[key] == *head || c.Repo == hq.RecipeRepo {
+				revision, kind = hq.RevisionReady, hq.DraftReady
 			}
-			change.Mergeability, change.Behind, change.UpdatedAt = c.Mergeability, &behind, c.UpdatedAt
+			change.Revision = &hq.ChangeRevision{Head: *head, State: revision}
+			change.Standing.Draft = &hq.StandingSide{Kind: kind}
 		}
+		behind := c.Behind
+		change.Mergeability, change.Behind, change.UpdatedAt = c.Mergeability, &behind, c.UpdatedAt
 		mine = append(mine, change)
 	}
 	slices.SortFunc(mine, func(a, b hq.MateChange) int {
@@ -519,10 +504,7 @@ func (f *fakeHQ) self(ctx context.Context) map[string]any {
 		}
 		return b.Number - a.Number
 	})
-	state["changes"] = f.window(mine)
-	if f.perBranch {
-		state["openPerBranch"] = true
-	}
+	state["changes"] = mateChangeWindow(mine)
 	// HQ's shape: {name} for a repository HQ alone keeps, {name, origin:
 	// {url, mode}} for one with an origin connected, by name.
 	repos := []map[string]any{}
@@ -589,19 +571,17 @@ func (f *fakeHQ) keepOn(origin hq.RepoOrigin) {
 	f.origins["appdev"] = origin
 }
 
-// window is the Mate's changes its state lists, newest first per
-// repository: on an HQ that keeps an open change per branch every open one
-// and the newest hq.MateChangesPerRepo settled ones; on today's HQ the newest
-// hq.MateChangesPerRepo in any state.
-func (f *fakeHQ) window(mine []hq.MateChange) []hq.MateChange {
+// mateChangeWindow keeps every open change and the ten most recent settled
+// changes per repository, in the supplied newest-first order.
+func mateChangeWindow(mine []hq.MateChange) []hq.MateChange {
 	listed := []hq.MateChange{}
 	counted := map[string]int{}
 	for _, c := range mine {
-		if f.perBranch && c.State == hq.ChangeOpen {
+		if c.State == hq.ChangeOpen {
 			listed = append(listed, c)
 			continue
 		}
-		if counted[c.Repo] < hq.MateChangesPerRepo {
+		if counted[c.Repo] < 10 {
 			counted[c.Repo]++
 			listed = append(listed, c)
 		}
@@ -617,13 +597,8 @@ func wireChange(c hq.Change) hq.Change {
 }
 
 // answeredOpen is the open change HQ answers an opener naming branch in repo
-// with, nil when it opens one: today's HQ answers the Mate's one open change
-// whatever is named; one that keeps an open change per branch answers the
-// Mate's change on the branch named, or — none named — its default change.
+// with, nil when it opens one. With no branch it answers the default change.
 func (f *fakeHQ) answeredOpen(repo, branch string) *hq.Change {
-	if !f.perBranch {
-		return f.findOf(labMate, f.appID, repo)
-	}
 	want := "refs/heads/" + branch
 	for i := range f.changes {
 		c := &f.changes[i]
@@ -649,20 +624,6 @@ func (f *fakeHQ) openCount(repo string) int {
 		}
 	}
 	return n
-}
-
-// letMateClose makes HQ one that lets a Mate close its own open change.
-func (f *fakeHQ) letMateClose() {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.closes = true
-}
-
-// keepOpenPerBranch makes HQ one that keeps an open change per branch.
-func (f *fakeHQ) keepOpenPerBranch() {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.perBranch = true
 }
 
 // findOf is mate's open change in repo of the application, nil for none.
@@ -879,9 +840,7 @@ func (f *fakeHQ) mergeChange(repo string, number int) string {
 	f.git(f.t.Context(), dir, "update-ref", "refs/heads/main", squash)
 	change.State, change.Head, change.MergedSha, change.LandedHead = hq.ChangeMerged, head, &squash, head
 	f.writeRefs()
-	if f.perBranch {
-		f.rejudge(repo)
-	}
+	f.rejudge(repo)
 	return squash
 }
 

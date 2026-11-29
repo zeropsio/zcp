@@ -507,7 +507,7 @@ func TestMateCopies_MCMerge_ReleaseReplacesTheLeaseSet(t *testing.T) {
 				if tc.accepted {
 					change.AcceptedHead = &head
 				}
-				state := hq.MateState{AppID: &app, OpenPerBranch: true, Changes: []hq.MateChange{change}}
+				state := hq.MateState{AppID: &app, Changes: []hq.MateChange{change}}
 				lines := releaseCompletedLeases(t.Context(), dir, completionHQ, &app, state.Changes, completionState(state), func(ctx context.Context, repo, branch string, accepted func([]ops.LeaseTargetInfo) string) (ops.LeaseChange, error) {
 					return ops.LeaseReleaseGroupAccepted(ctx, deps, repo, branch, accepted)
 				})

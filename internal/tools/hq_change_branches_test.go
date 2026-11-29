@@ -1,7 +1,6 @@
 // Tests for: several open changes per Mate per repository, one per branch
 // (tools/hq_change_open.go, hq_change_description.go, hq_change_target.go)
-// — against an HQ that keeps one per branch and against today's, which keeps
-// one per repository — run against a fake HQ that serves real git
+// run against a fake HQ that serves real git
 // (hq_lab_test.go).
 package tools
 
@@ -74,11 +73,9 @@ func branchesOf(changes []workflow.HQChange) string {
 
 // TestOpenChange_SecondBranchOpensItsOwnChange: on an HQ that keeps an open
 // change per branch, a second branch's work opens a change of its own beside
-// the first, both kept in the ledger, and nothing says a Mate has one open
-// change per repository.
+// the first, both kept in the ledger.
 func TestOpenChange_SecondBranchOpensItsOwnChange(t *testing.T) {
 	lab := newHQLab(t)
-	lab.hq.keepOpenPerBranch()
 	lab.wire()
 	lab.pushFromMain("fix-login", map[string]string{"login.js": "the fix\n"})
 	if first, text, isError := lab.openChangeFrom("fix-login", "Fix the login"); isError || !first.Created || first.PullRequest != 1 {
@@ -91,7 +88,7 @@ func TestOpenChange_SecondBranchOpensItsOwnChange(t *testing.T) {
 	if isError || !answer.Created || answer.PullRequest != 2 || answer.Branch != "add-signup" {
 		t.Fatalf("want change #2 opened on add-signup, got: %s", text)
 	}
-	if !strings.Contains(answer.Message, `Change #2 is open in "appdev" for the branch "add-signup"`) || strings.Contains(answer.Message, "one open change per repository") {
+	if !strings.Contains(answer.Message, `Change #2 is open in "appdev" for the branch "add-signup"`) {
 		t.Errorf("message = %s", answer.Message)
 	}
 	if got := branchesOf(lab.ledger()); got != "#1@fix-login #2@add-signup" {
@@ -109,7 +106,6 @@ func TestOpenChange_SecondBranchOpensItsOwnChange(t *testing.T) {
 // describing it again — and opens nothing.
 func TestOpenChange_SameBranchAnswered(t *testing.T) {
 	lab := newHQLab(t)
-	lab.hq.keepOpenPerBranch()
 	lab.wire()
 	lab.pushFromMain("fix-login", map[string]string{"login.js": "the fix\n"})
 	if first, text, isError := lab.openChangeFrom("fix-login", "Fix the login"); isError || !first.Created {
@@ -126,9 +122,6 @@ func TestOpenChange_SameBranchAnswered(t *testing.T) {
 			t.Errorf("message lacks %q: %s", want, answer.Message)
 		}
 	}
-	if strings.Contains(answer.Message, "one open change per repository") {
-		t.Errorf("message still says one open change per repository: %s", answer.Message)
-	}
 	if got := branchesOf(lab.ledger()); got != "#1@fix-login" {
 		t.Errorf("ledger = %s, want #1@fix-login", got)
 	}
@@ -139,7 +132,6 @@ func TestOpenChange_SameBranchAnswered(t *testing.T) {
 // describes that branch's change.
 func TestOpenChange_FromLeaseAlias(t *testing.T) {
 	lab := newHQLab(t)
-	lab.hq.keepOpenPerBranch()
 	lab.wire()
 	alias := lab.leaseOf("hqpool", 4, "badge")
 	lab.pushFromMain("badge", map[string]string{"badge.js": "the badge\n"})
@@ -157,46 +149,11 @@ func TestOpenChange_FromLeaseAlias(t *testing.T) {
 	}
 }
 
-// TestOpenChange_OldHQAnswersTheOpenOne_RecordsNothingForTheAskedBranch: an
-// HQ that keeps one open change per repository answers its open change on
-// another branch: zcp says today's words, keeps that change on its own
-// branch, and records nothing for the branch asked for — a describe of that
-// branch finds no change.
-func TestOpenChange_OldHQAnswersTheOpenOne_RecordsNothingForTheAskedBranch(t *testing.T) {
-	lab := newHQLab(t)
-	lab.wire()
-	lab.pushFromMain("fix-login", map[string]string{"login.js": "the fix\n"})
-	if first, text, isError := lab.openChangeFrom("fix-login", "Fix the login"); isError || !first.Created {
-		t.Fatalf("the first open: %s", text)
-	}
-	lab.pushFromMain("add-signup", map[string]string{"signup.js": "the signup\n"})
-
-	answer, text, isError := lab.openChangeFrom("add-signup", "Add the signup")
-
-	if isError || answer.Created || answer.PullRequest != 1 || answer.Branch != "fix-login" {
-		t.Fatalf("want change #1 on fix-login answered: %s", text)
-	}
-	if !strings.Contains(answer.Message, "one open change per repository") || !strings.Contains(answer.Message, "fix-login") {
-		t.Errorf("the old HQ's answer lacks today's words: %s", answer.Message)
-	}
-	if got := branchesOf(lab.ledger()); got != "#1@fix-login" {
-		t.Errorf("ledger = %s, want only #1@fix-login", got)
-	}
-	words, isError := lab.describeOn("add-signup")
-	if isError || !strings.Contains(words, `"described":false`) || !strings.Contains(words, "add-signup") {
-		t.Errorf("describing the branch asked for: %s", words)
-	}
-	if lab.hq.change(1).Body != "" {
-		t.Error("words for add-signup went onto change #1")
-	}
-}
-
 // TestOpenChange_TooManyOpen_NamesThem: past as many open changes as HQ keeps
 // a Mate in a repository, nothing opens, and the refusal names the open ones
 // from the Mate's state and what frees one.
 func TestOpenChange_TooManyOpen_NamesThem(t *testing.T) {
 	lab := newHQLab(t)
-	lab.hq.keepOpenPerBranch()
 	lab.wire()
 	for i := 1; i <= labOpenCap; i++ {
 		if answer, text, isError := lab.openChangeFrom(fmt.Sprintf("work-%d", i), fmt.Sprintf("Work %d", i)); isError || !answer.Created {
@@ -232,7 +189,7 @@ func TestTooManyOpen_OffersFoldingFirstWhetherOrNotMergingIsLimited(t *testing.T
 	app := "app-1"
 	target := changeTarget{AppID: app, Repo: "web"}
 	for _, limited := range []bool{false, true} {
-		refusal := tooManyOpen(target, "work-6", hq.MateState{AppID: &app, OpenPerBranch: true, MergeLimited: limited}, nil)
+		refusal := tooManyOpen(target, "work-6", hq.MateState{AppID: &app, MergeLimited: limited}, nil)
 		if !strings.Contains(refusal.Suggestion, "Keep unrelated drafts separate") || strings.Contains(refusal.Suggestion, "fold") {
 			t.Errorf("merging limited %v: refusal must keep drafts separate: %s", limited, refusal.Suggestion)
 		}
@@ -245,7 +202,7 @@ func TestTooManyOpen_OffersFoldingFirstWhetherOrNotMergingIsLimited(t *testing.T
 func TestTooManyOpen_LabelsAHandedChange(t *testing.T) {
 	t.Parallel()
 	app := "app-1"
-	state := hq.MateState{AppID: &app, OpenPerBranch: true, Changes: []hq.MateChange{
+	state := hq.MateState{AppID: &app, Changes: []hq.MateChange{
 		{Repo: "web", Number: 1, State: hq.ChangeOpen, Branch: "sort-orders"},
 		{Repo: "web", Number: 2, State: hq.ChangeOpen, Branch: "mate/gone/2", Handed: true},
 	}}
@@ -255,49 +212,32 @@ func TestTooManyOpen_LabelsAHandedChange(t *testing.T) {
 	}
 }
 
-// TestOpenChange_PairsSharingARepositoryOpenAChangePerBranch: the Kara case —
-// four pairs wired to one repository are one repository, so open-change names
-// none of them; a second branch then opens its own change on an HQ that keeps
-// one per branch, and on today's HQ is answered with the open one and kept
-// nowhere.
+// TestOpenChange_PairsSharingARepositoryOpenAChangePerBranch: four pairs
+// wired to one repository can open each branch's change without naming a pair.
 func TestOpenChange_PairsSharingARepositoryOpenAChangePerBranch(t *testing.T) {
-	for _, tc := range []struct {
-		name      string
-		perBranch bool
-		want      string
-	}{
-		{name: "an HQ that keeps one per branch", perBranch: true, want: "#1@pool-previews #2@mate-test-badge"},
-		{name: "an HQ that keeps one per repository", want: "#1@pool-previews"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			lab := newHQLab(t)
-			if tc.perBranch {
-				lab.hq.keepOpenPerBranch()
-			}
-			lab.wire()
-			for _, pool := range []string{"hqpool", "webpool", "boxpool"} {
-				if err := workflow.UpsertServiceMeta(lab.stateDir, pool, func(m *workflow.ServiceMeta, _ bool) error {
-					m.Hostname, m.Mode, m.Stages = pool, topology.PlanModeStandard, []topology.StageRef{{Hostname: pool + "stage"}}
-					m.BootstrapSession, m.BootstrappedAt, m.GitPushState = "test", "2026-10-02", topology.GitPushConfigured
-					m.HQ = &workflow.HQRepoRef{AppID: labApp, Repo: "appdev"}
-					return nil
-				}); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if answer, text, isError := lab.openFrom("", "pool-previews", "Pool previews"); isError || !answer.Created {
-				t.Fatalf("the first open, naming no pair: %s", text)
-			}
+	lab := newHQLab(t)
+	lab.wire()
+	for _, pool := range []string{"hqpool", "webpool", "boxpool"} {
+		if err := workflow.UpsertServiceMeta(lab.stateDir, pool, func(m *workflow.ServiceMeta, _ bool) error {
+			m.Hostname, m.Mode, m.Stages = pool, topology.PlanModeStandard, []topology.StageRef{{Hostname: pool + "stage"}}
+			m.BootstrapSession, m.BootstrappedAt, m.GitPushState = "test", "2026-10-02", topology.GitPushConfigured
+			m.HQ = &workflow.HQRepoRef{AppID: labApp, Repo: "appdev"}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if answer, text, isError := lab.openFrom("", "pool-previews", "Pool previews"); isError || !answer.Created {
+		t.Fatalf("the first open, naming no pair: %s", text)
+	}
 
-			_, text, isError := lab.openFrom("", "mate-test-badge", "A test badge")
+	_, text, isError := lab.openFrom("", "mate-test-badge", "A test badge")
 
-			if isError || strings.Contains(text, "several pairs") {
-				t.Fatalf("the second branch was refused: %s", text)
-			}
-			if got := branchesOf(lab.ledger()); got != tc.want {
-				t.Errorf("ledger = %s, want %s", got, tc.want)
-			}
-		})
+	if isError || strings.Contains(text, "several pairs") {
+		t.Fatalf("the second branch was refused: %s", text)
+	}
+	if got := branchesOf(lab.ledger()); got != "#1@pool-previews #2@mate-test-badge" {
+		t.Errorf("ledger = %s, want both branches recorded", got)
 	}
 }
 
@@ -308,7 +248,6 @@ func TestOpenChange_PairsSharingARepositoryOpenAChangePerBranch(t *testing.T) {
 func noolaLab(t *testing.T) *hqLab {
 	t.Helper()
 	lab := newHQLab(t)
-	lab.hq.keepOpenPerBranch()
 	lab.wire()
 	for _, part := range []string{"api", "edge", "embedder", "geo", "runner", "site", "web"} {
 		lab.wirePoolPair(part+"pool", part+"stage")
@@ -424,7 +363,6 @@ func TestDescribeChange_SeveralOpenNoBranch_Refused(t *testing.T) {
 func twoOpenChanges(t *testing.T) *hqLab {
 	t.Helper()
 	lab := newHQLab(t)
-	lab.hq.keepOpenPerBranch()
 	lab.wire()
 	lab.pushFromMain("fix-login", map[string]string{"login.js": "the fix\n"})
 	if answer, text, isError := lab.openChangeFrom("fix-login", "Fix the login"); isError || !answer.Created {
@@ -444,7 +382,6 @@ func twoOpenChanges(t *testing.T) *hqLab {
 // which stays open on its branch.
 func TestHandedChange_AnotherBranchOpensItsOwnChange(t *testing.T) {
 	lab := newHQLab(t)
-	lab.hq.keepOpenPerBranch()
 	lab.wire()
 	number := lab.hq.handOver("appdev", "Fix the login", "fix-login", map[string]string{"login.js": "half a fix\n"})
 	lab.snapshotMate(t.Context())

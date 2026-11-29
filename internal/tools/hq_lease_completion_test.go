@@ -145,7 +145,7 @@ func TestFollowLeaseCompletion_Decisions_KeepLease(t *testing.T) {
 			changes = []hq.MateChange{}
 		}
 		raw, err := json.Marshal(map[string]any{"link": "linked", "mate": map[string]any{
-			"rev": 1, "projectId": "mate-1", "appId": state.AppID, "repos": []any{}, "changes": changes, "chief": nil, "openPerBranch": state.OpenPerBranch,
+			"rev": 1, "projectId": "mate-1", "appId": state.AppID, "repos": []any{}, "changes": changes, "chief": nil,
 		}})
 		if err != nil {
 			t.Fatal(err)
@@ -162,7 +162,7 @@ func TestFollowLeaseCompletion_Decisions_KeepLease(t *testing.T) {
 		fake.calls = nil
 		fake.mu.Unlock()
 		reads = 0
-		writeState(hq.MateState{AppID: &app, OpenPerBranch: true, Changes: []hq.MateChange{frame}})
+		writeState(hq.MateState{AppID: &app, Changes: []hq.MateChange{frame}})
 		d.release = func(ctx context.Context, repo, branch string, confirm func([]ops.LeaseTargetInfo) string) (ops.LeaseChange, error) {
 			reads++
 			if status != 0 {
@@ -192,7 +192,7 @@ func TestFollowLeaseCompletion_Decisions_KeepLease(t *testing.T) {
 			t.Run(tc.name, func(t *testing.T) {
 				change := accepted
 				change.UpdatedAt = tc.updatedAt
-				fresh := hq.MateState{AppID: &app, OpenPerBranch: true, Changes: []hq.MateChange{change}}
+				fresh := hq.MateState{AppID: &app, Changes: []hq.MateChange{change}}
 				t.Run("file has no time", func(t *testing.T) { checkKept(t, change, fresh, 0, false) })
 				t.Run("file has a time", func(t *testing.T) { checkKept(t, accepted, fresh, 0, true) })
 			})
@@ -203,7 +203,7 @@ func TestFollowLeaseCompletion_Decisions_KeepLease(t *testing.T) {
 			t.Run(fmt.Sprintf("open change #%d", number), func(t *testing.T) {
 				open := accepted
 				open.Number, open.AcceptedHead = number, nil
-				fresh := hq.MateState{AppID: &app, OpenPerBranch: true, Changes: []hq.MateChange{open, accepted}}
+				fresh := hq.MateState{AppID: &app, Changes: []hq.MateChange{open, accepted}}
 				checkKept(t, accepted, fresh, 0, true)
 			})
 		}
@@ -231,7 +231,7 @@ func TestFollowLeaseCompletion_Decisions_KeepLease(t *testing.T) {
 		fake.mu.Lock()
 		fake.calls = nil
 		fake.mu.Unlock()
-		current := hq.MateState{AppID: &app, OpenPerBranch: true, Changes: []hq.MateChange{accepted, other}}
+		current := hq.MateState{AppID: &app, Changes: []hq.MateChange{accepted, other}}
 		reads = 0
 		writeState(current)
 		d.release = func(ctx context.Context, repo, branch string, confirm func([]ops.LeaseTargetInfo) string) (ops.LeaseChange, error) {
@@ -301,7 +301,7 @@ func TestReleaseCompletedLeases_ByTheBranchsChange(t *testing.T) {
 			}
 			fake := &fakeBranchRelease{t: t, stateDir: stateDir}
 			app := "app-1"
-			state := hq.MateState{AppID: &app, OpenPerBranch: true, Changes: tt.changes}
+			state := hq.MateState{AppID: &app, Changes: tt.changes}
 
 			lines := releaseCompletedLeases(t.Context(), stateDir, completionHQ, state.AppID, state.Changes, completionState(state), fake.release)
 
@@ -341,7 +341,7 @@ func TestReleaseCompletedLeases_Unsaved_KeptAndSaidOncePerPass(t *testing.T) {
 	writeHQLeaseRecord(t, stateDir, "boxpool", 6, completionRepo, "fix-login")
 	fake := &fakeBranchRelease{t: t, stateDir: stateDir, refuse: unsavedRefusalOf()}
 	app := "app-1"
-	state := hq.MateState{AppID: &app, OpenPerBranch: true, Changes: []hq.MateChange{
+	state := hq.MateState{AppID: &app, Changes: []hq.MateChange{
 		{Repo: "appdev", Number: 4, State: hq.ChangeOpen, Head: &head, AcceptedHead: &head, Branch: "fix-login", UpdatedAt: "2026-10-26T10:00:00Z"},
 	}}
 
@@ -376,7 +376,7 @@ func TestReleaseCompletedLeases_OtherFailure_SaidAndKept(t *testing.T) {
 	writeHQLeaseRecord(t, stateDir, "hqpool", 4, completionRepo, "fix-login")
 	fake := &fakeBranchRelease{t: t, stateDir: stateDir, refuse: errors.New("the pool's orchestrator did not answer")}
 	app := "app-1"
-	state := hq.MateState{AppID: &app, OpenPerBranch: true, Changes: []hq.MateChange{{Repo: "appdev", Number: 4, State: hq.ChangeClosed, Branch: "fix-login", UpdatedAt: "2026-10-26T10:00:00Z"}}}
+	state := hq.MateState{AppID: &app, Changes: []hq.MateChange{{Repo: "appdev", Number: 4, State: hq.ChangeClosed, Branch: "fix-login", UpdatedAt: "2026-10-26T10:00:00Z"}}}
 
 	lines := releaseCompletedLeases(t.Context(), stateDir, completionHQ, state.AppID, state.Changes, completionState(state), fake.release)
 
@@ -391,7 +391,7 @@ func TestReleaseCompletedLeases_OtherFailure_SaidAndKept(t *testing.T) {
 // completionState returns the state HQ names when the completion pass asks.
 func completionState(state hq.MateState) func(context.Context) (hq.MateState, error) {
 	return func(context.Context) (hq.MateState, error) {
-		return hq.MateState{AppID: state.AppID, Changes: state.Changes, OpenPerBranch: state.OpenPerBranch}, nil
+		return hq.MateState{AppID: state.AppID, Changes: state.Changes}, nil
 	}
 }
 
@@ -418,7 +418,7 @@ func TestReleaseCompletedLeases_TheToolsOwnBranchRelease(t *testing.T) {
 	head := completionHead
 	t.Parallel()
 	app := "app-1"
-	state := hq.MateState{AppID: &app, OpenPerBranch: true, Changes: []hq.MateChange{{Repo: "appdev", Number: 4, State: hq.ChangeOpen, Head: &head, AcceptedHead: &head, Branch: "feat-x", UpdatedAt: "2099-10-26T10:00:00Z"}}}
+	state := hq.MateState{AppID: &app, Changes: []hq.MateChange{{Repo: "appdev", Number: 4, State: hq.ChangeOpen, Head: &head, AcceptedHead: &head, Branch: "feat-x", UpdatedAt: "2099-10-26T10:00:00Z"}}}
 	for _, tc := range []struct {
 		name     string
 		files    map[string]string
@@ -489,7 +489,7 @@ func TestReleaseCompletedLeases_LeaseJoiningDuringHQReadIsKept(t *testing.T) {
 		close(readStarted)
 		select {
 		case <-resumeRead:
-			return hq.MateState{AppID: &app, OpenPerBranch: true, Changes: []hq.MateChange{change}}, nil
+			return hq.MateState{AppID: &app, Changes: []hq.MateChange{change}}, nil
 		case <-ctx.Done():
 			return hq.MateState{}, ctx.Err()
 		}
@@ -531,7 +531,7 @@ func TestReleaseCompletedLeases_AcquisitionNotProvenBeforeSettlement_IsKept(t *t
 			writeHQLeaseRecord(t, stateDir, "hqpool", 4, completionRepo, "feat-x")
 			setLeaseAcquiredAt(t, stateDir, "hqpool-4", tc.acquired)
 			app := "app-1"
-			state := hq.MateState{AppID: &app, OpenPerBranch: true, Changes: []hq.MateChange{
+			state := hq.MateState{AppID: &app, Changes: []hq.MateChange{
 				{Repo: "appdev", Number: 4, State: hq.ChangeOpen, Head: &head, AcceptedHead: &head, Branch: "feat-x", UpdatedAt: tc.settled},
 			}}
 			fake := &fakeBranchRelease{t: t, stateDir: stateDir}

@@ -601,7 +601,7 @@ func TestOpenChange_WGOpenStep_AsksOnlyForMissingDescription(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			opened := hq.OpenedChange{Created: tc.created, Change: hq.Change{Number: 7, Branch: "feature"}}
-			words := openChangeWords(hq.Client{}, changeTarget{Repo: "app"}, "feature", "", repoRoute{}, nil, opened, changeOpenResult{Branch: "feature"}, "", hq.MateState{}, tc.describing)
+			words := openChangeWords(changeTarget{Repo: "app", Branch: "feature"}, "", repoRoute{}, nil, opened, "", hq.MateState{}, tc.describing)
 			if got := strings.Contains(words, `action="describe-change"`); got != tc.want {
 				t.Fatalf("open reply asks for a description = %v; want %v: %s", got, tc.want, words)
 			}

@@ -1,6 +1,5 @@
 // Tests for: tools/hq_change_close.go — a Mate closes its own abandoned open
-// change, by branch, on an HQ that lets it; on any other HQ a person closes
-// it — run against a fake HQ that serves real git (hq_lab_test.go).
+// change, by branch — run against a fake HQ that serves real git (hq_lab_test.go).
 package tools
 
 import (
@@ -44,7 +43,6 @@ func (l *hqLab) closeChange(service, branch string) (changeCloseResult, string, 
 // open change of this Mate's — another Mate's — closes nothing.
 func TestCloseChange_OwnByBranch(t *testing.T) {
 	lab := describedChanges(t)
-	lab.hq.letMateClose()
 	lab.hq.openForAnotherMate("appdev", "shared")
 	alias := lab.leaseOf("hqpool", 4, "fix-login")
 
@@ -86,58 +84,10 @@ func TestCloseChange_OwnByBranch(t *testing.T) {
 	}
 }
 
-// TestCloseChange_OldHQ_SaysPersonCloses: an HQ that keeps one open change per
-// repository is not asked to close anything — a person closes the change in
-// its review; an HQ that keeps one per branch but has no close for a Mate
-// answers the same way. Nothing is closed and the change stays kept.
-func TestCloseChange_OldHQ_SaysPersonCloses(t *testing.T) {
-	for _, tc := range []struct {
-		name      string
-		perBranch bool
-	}{
-		{name: "an HQ that keeps one open change per repository"},
-		{name: "an HQ that keeps one per branch, with no close for a Mate", perBranch: true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			lab := newHQLab(t)
-			if tc.perBranch {
-				lab.hq.keepOpenPerBranch()
-			}
-			lab.wire()
-			lab.pushFromMain("fix-login", map[string]string{"login.js": "the fix\n"})
-			if answer, text, isError := lab.openChangeFrom("fix-login", "Fix the login"); isError || !answer.Created {
-				t.Fatalf("open: %s", text)
-			}
-
-			answer, text, isError := lab.closeChange("", "fix-login")
-
-			if isError || answer.Closed || answer.PullRequest != 1 {
-				t.Fatalf("want change #1 left to a person: %s", text)
-			}
-			for _, want := range []string{"a person closes", "/changes/app-1/appdev/1"} {
-				if !strings.Contains(answer.Message, want) {
-					t.Errorf("the answer lacks %q: %s", want, answer.Message)
-				}
-			}
-			if c := lab.hq.change(1); c.State != hq.ChangeOpen {
-				t.Errorf("change #1 = %+v, want open", c)
-			}
-			if lab.kept(1) == nil {
-				t.Error("the ledger forgot an open change it did not close")
-			}
-			if !tc.perBranch && lab.hq.callCount("POST /api/mate/changes/appdev/1/close") != 0 {
-				t.Error("an HQ that keeps one open change per repository was asked to close one")
-			}
-		})
-	}
-}
-
 // TestCloseChange_NamesItsBranch: close-change never infers which change —
 // not even the only open one: it names a branch, or a lease of it.
 func TestCloseChange_NamesItsBranch(t *testing.T) {
 	lab := newHQLab(t)
-	lab.hq.keepOpenPerBranch()
-	lab.hq.letMateClose()
 	lab.wire()
 	if answer, text, isError := lab.openChangeFrom("fix-login", "Fix the login"); isError || !answer.Created {
 		t.Fatalf("open: %s", text)
@@ -178,7 +128,7 @@ func TestCloseChange_RefusedKey_SaysSoAndNoRetry(t *testing.T) {
 	stateDir := t.TempDir()
 	writeWiredPair(t, stateDir, "appdev", "appdev")
 	statePath := filepath.Join(t.TempDir(), "state.json")
-	mate := `{"rev":1,"projectId":"` + labMate + `","appId":"` + labApp + `","repos":[],"chief":null,"openPerBranch":true,` +
+	mate := `{"rev":1,"projectId":"` + labMate + `","appId":"` + labApp + `","repos":[],"chief":null,` +
 		`"changes":[{"repo":"appdev","number":1,"title":"Fix the login","state":"open","branch":"fix-login","head":null,"mergedSha":null,"landedHead":null}]}`
 	if err := os.WriteFile(statePath, []byte(`{"link":"linked","mate":`+mate+`}`), 0o600); err != nil {
 		t.Fatal(err)

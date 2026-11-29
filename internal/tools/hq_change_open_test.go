@@ -116,6 +116,39 @@ func TestOpenChange_HCTaskRefusal_PreservesHQReason(t *testing.T) {
 	}
 }
 
+// witness: internal/tools/hq_change_open.go | c.Repo != target.Repo || c.Branch != branch || !hq.ChangeIsOpen(c.State) || c.Handed → c.Repo != target.Repo || !hq.ChangeIsOpen(c.State) || c.Handed
+func TestOpenChange_HCBranchRead_MatchesTheAddressedBranch(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, branch string
+		wantNumber   int
+	}{
+		{name: "matching change", branch: "feature", wantNumber: 7},
+		{name: "sibling change", branch: "other"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			app := "app"
+			state := hq.MateState{AppID: &app, Changes: []hq.MateChange{
+				{Repo: "web", Number: 7, Branch: tc.branch, State: hq.ChangeOpen},
+			}}
+			lost := &hq.RefusedError{Status: http.StatusBadGateway}
+			target := changeTarget{AppID: app, Repo: "web", Branch: "feature"}
+			opened, refusal := openUnanswered(target, target.Branch, lost, 0, state, nil, nil)
+			if opened.Change.Number != tc.wantNumber {
+				t.Fatalf("answered change #%d, want #%d", opened.Change.Number, tc.wantNumber)
+			}
+			if tc.wantNumber == 0 {
+				if refusal == nil || !strings.Contains(refusal.Message, "is unknown") {
+					t.Fatalf("open refusal = %v, want unknown outcome", refusal)
+				}
+			} else if refusal != nil || opened.Change.Branch != target.Branch || opened.Created {
+				t.Fatalf("open = %+v, refusal %v, want existing change on %s", opened, refusal, target.Branch)
+			}
+		})
+	}
+}
+
 // witness: internal/tools/hq_change_task.go | return c.Branch == lease.Branch → return c.Branch != lease.Branch
 func TestLeaseTask_HCLateTask_ReusesTheKnownOpenChange(t *testing.T) {
 	// non-parallel: openHQ reads the live identity before the supplied link.
@@ -194,7 +227,7 @@ func openTaskState(t *testing.T, repo, task string) (string, runtime.Info) {
 
 func writeOpenTaskState(t *testing.T, rt runtime.Info, changes string) {
 	t.Helper()
-	state := `{"link":"linked","mate":{"rev":1,"projectId":"project","appId":"app","repos":[],"changes":` + changes + `,"chief":null,"openPerBranch":true}}`
+	state := `{"link":"linked","mate":{"rev":1,"projectId":"project","appId":"app","repos":[],"changes":` + changes + `,"chief":null}}`
 	if err := os.WriteFile(rt.HQ.StatePath, []byte(state), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -330,35 +363,9 @@ func TestOpenChange_RefusesABranchThatIsNotTheAgentsOwn(t *testing.T) {
 	}
 }
 
-// On an HQ that keeps one open change per repository, opening another answers
-// the open one, which stays on its own branch, and says so; nothing is kept
-// for the branch asked for.
-func TestOpenChange_TheOpenChangeStays(t *testing.T) {
-	t.Parallel()
-	lab := newHQLab(t)
-	lab.wire()
-	if first, text, isError := lab.openChangeFrom("fix-login", "Fix the login"); isError || !first.Created {
-		t.Fatalf("the first open: %s", text)
-	}
-
-	answer, text, isError := lab.openChangeFrom("add-signup", "Add the signup")
-
-	if isError || answer.Created || answer.PullRequest != 1 || answer.Branch != "fix-login" {
-		t.Fatalf("want change #1 on fix-login answered, not opened: %s", text)
-	}
-	if !strings.Contains(answer.Message, "already open") || !strings.Contains(answer.Message, "fix-login") {
-		t.Errorf("the answer does not say the open change stays on its branch: %s", answer.Message)
-	}
-	for _, c := range lab.ledger() {
-		if c.Branch == "add-signup" {
-			t.Errorf("the ledger keeps change #%d for the branch asked for", c.Number)
-		}
-	}
-}
-
-// TestOpenChange_ForgetsTheChangesTheStateItReadNamesSettled: on an HQ that
-// keeps one open change per repository, change #1 merges and the agent opens
-// #2 before any pass learned it. open-change forgets #1 by the Mate's state it
+// TestOpenChange_ForgetsTheChangesTheStateItReadNamesSettled: change #1
+// merges and the agent opens #2 before any pass learned it. open-change
+// forgets #1 by the Mate's state it
 // read anyway, and says the merge once, so a describe naming no branch then
 // puts its words on #2 at the first call.
 func TestOpenChange_ForgetsTheChangesTheStateItReadNamesSettled(t *testing.T) {

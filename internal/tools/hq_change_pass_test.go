@@ -66,7 +66,6 @@ func describedChanges(t *testing.T) *hqLab {
 // names no call for it. A pass given no release releases nothing.
 func TestHQPass_MergedChangeNamesItsLeasesAndStages(t *testing.T) {
 	lab := newHQLab(t)
-	lab.hq.keepOpenPerBranch()
 	lab.wire()
 	lab.wirePoolPair("hqpool", "hqstage")
 	lab.pushFromMain("fix-login", map[string]string{"login.js": "the fix\n"})
@@ -126,7 +125,6 @@ func TestHQPass_OtherChangeBehindAfterMerge_ToldOnce(t *testing.T) {
 // conflicts resolved — never a rebase, never a force.
 func TestHQPass_ConflictToldWithMergeNotRebase(t *testing.T) {
 	lab := newHQLab(t)
-	lab.hq.keepOpenPerBranch()
 	lab.wire()
 	lab.pushFromMain("fix-login", map[string]string{"app.js": "one way\n"})
 	lab.pushFromMain("rework", map[string]string{"app.js": "another way\n"})
@@ -333,7 +331,6 @@ func TestHQChangeStanding_CorePushAtHead_SaidOnce(t *testing.T) {
 // merge commit, and a push from there goes through.
 func TestHQPass_CorePushAtHead_ToldOnce(t *testing.T) {
 	lab := newHQLab(t)
-	lab.hq.keepOpenPerBranch()
 	lab.wire()
 	lab.pushFromMain("fix-login", map[string]string{"login.js": "the fix\n"})
 	if answer, text, isError := lab.openChangeFrom("fix-login", "Fix the login"); isError || !answer.Created {
@@ -406,7 +403,7 @@ func TestLeaseGroupChanges_CorePushAtHead_SaysItInEachLease(t *testing.T) {
 	app := labApp
 	badge := corePushed(head, true, false)
 	badge.Branch = "mate-test-badge"
-	state := &hq.MateState{AppID: &app, OpenPerBranch: true, Changes: []hq.MateChange{badge,
+	state := &hq.MateState{AppID: &app, Changes: []hq.MateChange{badge,
 		{Repo: "appsdev", Number: 2, State: hq.ChangeOpen, Branch: "pool-previews", Head: &previews, Revision: &hq.ChangeRevision{Head: previews, State: hq.RevisionReady}, Mergeability: hq.MergeClean}}}
 
 	for name, read := range map[string]func() *hq.MateState{
@@ -450,7 +447,7 @@ func TestLeaseSyncRefusal_AfterHQsPush_NamesTheCause(t *testing.T) {
 		badge := corePushed(corePushMerge, push, false)
 		badge.Branch = "mate-test-badge"
 		return func() *hq.MateState {
-			return &hq.MateState{AppID: &app, OpenPerBranch: true, Changes: []hq.MateChange{badge}}
+			return &hq.MateState{AppID: &app, Changes: []hq.MateChange{badge}}
 		}
 	}
 
@@ -486,12 +483,9 @@ func TestLeaseSyncRefusal_AfterHQsPush_NamesTheCause(t *testing.T) {
 	}
 }
 
-// TestDevelopStart_ListsTheOpenChangesOnAnHQThatKeepsOnePerBranch: on an HQ
-// that keeps an open change per branch, develop's start lists the
-// repository's open changes by number and branch, and says new work goes on
-// a branch of its own unless AGENTS.md's "What one change holds" adds it to
-// an open change — never, as an HQ that keeps one change per repository is
-// answered, that all work goes on the open change's branch.
+// TestDevelopStart_ListsTheOpenChangesOnAnHQThatKeepsOnePerBranch: develop's
+// start lists the repository's open changes by number and branch and offers
+// a fresh branch for new work.
 func TestDevelopStart_ListsTheOpenChangesOnAnHQThatKeepsOnePerBranch(t *testing.T) {
 	lab := twoOpenChanges(t)
 	lab.mock.WithServices([]platform.ServiceStack{
@@ -506,9 +500,6 @@ func TestDevelopStart_ListsTheOpenChangesOnAnHQThatKeepsOnePerBranch(t *testing.
 			t.Errorf("develop's start lacks %q:\n%s", want, text)
 		}
 	}
-	if strings.Contains(text, "rather than on a branch cut from") {
-		t.Errorf("develop's start sends new work onto an open change's branch:\n%s", text)
-	}
 }
 
 // TestOpenChangesOf_MarksAHandedChangeAsHanded: of the open changes the
@@ -518,7 +509,7 @@ func TestDevelopStart_ListsTheOpenChangesOnAnHQThatKeepsOnePerBranch(t *testing.
 // witness: internal/tools/hq_change_status.go | labels = append(labels, handedToYou) →
 func TestOpenChangesOf_MarksAHandedChangeAsHanded(t *testing.T) {
 	t.Parallel()
-	state := hq.MateState{Rev: 3, OpenPerBranch: true, Changes: []hq.MateChange{
+	state := hq.MateState{Rev: 3, Changes: []hq.MateChange{
 		{Repo: "web", Number: 1, State: hq.ChangeOpen, Branch: "sort-orders"},
 		{Repo: "web", Number: 2, State: hq.ChangeOpen, Branch: "mate/gone/2", Handed: true},
 	}}
@@ -901,7 +892,6 @@ func TestHandleRelease_LeavesOutTheChangesHQSaysSettled(t *testing.T) {
 // that never comes.
 func TestHQPass_ChangesTakeTheirTurnWithNoWiredPair(t *testing.T) {
 	lab := newHQLab(t)
-	lab.hq.keepOpenPerBranch()
 	lab.wire()
 	lab.pushFromMain("fix-login", map[string]string{"login.js": "the fix\n"})
 	if answer, text, isError := lab.openChangeFrom("fix-login", "Fix the login"); isError || !answer.Created {

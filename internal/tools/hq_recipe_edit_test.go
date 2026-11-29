@@ -96,114 +96,97 @@ func leanProduction(body string) string {
 func TestGroupRecipeEdit_AMergedTierCorrectedOnTheMatesOwnChange_ZcpLeavesItAlone(t *testing.T) {
 	t.Parallel()
 	const title = "Lean production at s.flip.studio"
-	tests := []struct {
-		name string
-		// perBranch: HQ keeps an open change per branch.
-		perBranch  bool
-		wantBranch string
-	}{
-		{name: "HQ keeping an open change per branch", perBranch: true, wantBranch: "recipe/lean-production"},
-		{name: "HQ keeping one open change per repository", wantBranch: "recipe/lean-production"},
+	const wantBranch = "recipe/lean-production"
+	lab := newScalingLab(t)
+	client := scalingRecipeClient(1, 0.25)
+	if !strings.Contains(lab.hq.recipeFiles("main")[recipeProdTier], "cpuMode: DEDICATED") {
+		t.Fatalf("the merged Small Production carries no dedicated CPU:\n%s", lab.hq.recipeFiles("main")[recipeProdTier])
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			lab := newScalingLab(t)
-			if tt.perBranch {
-				lab.hq.keepOpenPerBranch()
-			}
-			client := scalingRecipeClient(1, 0.25)
-			if !strings.Contains(lab.hq.recipeFiles("main")[recipeProdTier], "cpuMode: DEDICATED") {
-				t.Fatalf("the merged Small Production carries no dedicated CPU:\n%s", lab.hq.recipeFiles("main")[recipeProdTier])
-			}
-			// flip.studio's two pushes, as HQ refused them: onto the merged
-			// change's branch, and to a mate/ branch no change binds.
-			for _, push := range []struct{ base, ref, reason string }{
-				{recipeBranch(1), recipeBranch(1), "change_closed"},
-				{"main", recipeBranch(2), "unknown_change"},
-			} {
-				if _, out, err := lab.hq.matePush(push.base, push.ref, recipeProdTier, leanProduction); err == nil || !strings.Contains(out, push.reason) {
-					t.Fatalf("push to %s: err %v, output %s — want HQ to refuse it (%s)", push.ref, err, out, push.reason)
-				}
-			}
+	// flip.studio's two pushes, as HQ refused them: onto the merged
+	// change's branch, and to a mate/ branch no change binds.
+	for _, push := range []struct{ base, ref, reason string }{
+		{recipeBranch(1), recipeBranch(1), "change_closed"},
+		{"main", recipeBranch(2), "unknown_change"},
+	} {
+		if _, out, err := lab.hq.matePush(push.base, push.ref, recipeProdTier, leanProduction); err == nil || !strings.Contains(out, push.reason) {
+			t.Fatalf("push to %s: err %v, output %s — want HQ to refuse it (%s)", push.ref, err, out, push.reason)
+		}
+	}
 
-			answer, text, _ := lab.editRecipe(client, "recipe/lean-production", title)
+	answer, text, _ := lab.editRecipe(client, wantBranch, title)
 
-			if answer == nil || answer.Change != 2 || !answer.Created {
-				t.Fatalf("answer = %s, want change #2 opened in the recipe repository", text)
-			}
-			change := lab.hq.changeIn(hq.RecipeRepo, 2)
-			if change == nil || change.Title != title || change.State != hq.ChangeOpen {
-				t.Fatalf("change #2 = %+v, want open and titled %q", change, title)
-			}
-			wantBranch := tt.wantBranch
-			if answer.Branch != wantBranch || !strings.Contains(answer.Message, wantBranch) {
-				t.Errorf("branch = %q, message %q, want the change's branch %q named", answer.Branch, answer.Message, wantBranch)
-			}
-			if answer.ChangeURL != lab.hq.srv.URL+"/changes/"+labApp+"/"+hq.RecipeRepo+"/2" {
-				t.Errorf("changeUrl = %q", answer.ChangeURL)
-			}
-			repoURL, err := hq.RepoURLAt(lab.rt.HQ.Origin, labOrg, labApp, hq.RecipeRepo)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !strings.Contains(answer.Message, repoURL) {
-				t.Errorf("message %q does not say where the recipe repository is (%s)", answer.Message, repoURL)
-			}
-			// HQ judges a recipe change on a push to its branch
-			// (mate-hq spec/protocol.md § Changes): a branch pushed
-			// before the change opened waits for one more push.
-			if !strings.Contains(answer.Message, "judges it on each push") {
-				t.Errorf("message %q does not say HQ judges the change on a push to it", answer.Message)
-			}
+	if answer == nil || answer.Change != 2 || !answer.Created {
+		t.Fatalf("answer = %s, want change #2 opened in the recipe repository", text)
+	}
+	change := lab.hq.changeIn(hq.RecipeRepo, 2)
+	if change == nil || change.Title != title || change.State != hq.ChangeOpen {
+		t.Fatalf("change #2 = %+v, want open and titled %q", change, title)
+	}
+	if answer.Branch != wantBranch || !strings.Contains(answer.Message, wantBranch) {
+		t.Errorf("branch = %q, message %q, want the change's branch %q named", answer.Branch, answer.Message, wantBranch)
+	}
+	if answer.ChangeURL != lab.hq.srv.URL+"/changes/"+labApp+"/"+hq.RecipeRepo+"/2" {
+		t.Errorf("changeUrl = %q", answer.ChangeURL)
+	}
+	repoURL, err := hq.RepoURLAt(lab.rt.HQ.Origin, labOrg, labApp, hq.RecipeRepo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(answer.Message, repoURL) {
+		t.Errorf("message %q does not say where the recipe repository is (%s)", answer.Message, repoURL)
+	}
+	// HQ judges a recipe change on a push to its branch
+	// (mate-hq spec/protocol.md § Changes): a branch pushed
+	// before the change opened waits for one more push.
+	if !strings.Contains(answer.Message, "judges it on each push") {
+		t.Errorf("message %q does not say HQ judges the change on a push to it", answer.Message)
+	}
 
-			head, out, err := lab.hq.matePush("main", wantBranch, recipeProdTier, leanProduction)
-			if err != nil {
-				t.Fatalf("HQ refused the agent's push to %s: %v\n%s", wantBranch, err, out)
-			}
+	head, out, err := lab.hq.matePush("main", wantBranch, recipeProdTier, leanProduction)
+	if err != nil {
+		t.Fatalf("HQ refused the agent's push to %s: %v\n%s", wantBranch, err, out)
+	}
 
-			if outcome := lab.proposeRecipe(client); outcome.Committed {
-				t.Errorf("a recipe pass pushed onto the Mate's own change: %+v", outcome)
-			}
-			if scaled, text := lab.proposeScaling(scalingRecipeClient(4, 1), "search"); scaled != nil {
-				t.Errorf("a scaling proposal went ahead beside the Mate's own change: %s", text)
-			}
-			if got := lab.hq.recipeHead(wantBranch); got != head {
-				t.Fatalf("the Mate's branch moved from %s to %s", head, got)
-			}
+	if outcome := lab.proposeRecipe(client); outcome.Committed {
+		t.Errorf("a recipe pass pushed onto the Mate's own change: %+v", outcome)
+	}
+	if scaled, text := lab.proposeScaling(scalingRecipeClient(4, 1), "search"); scaled != nil {
+		t.Errorf("a scaling proposal went ahead beside the Mate's own change: %s", text)
+	}
+	if got := lab.hq.recipeHead(wantBranch); got != head {
+		t.Fatalf("the Mate's branch moved from %s to %s", head, got)
+	}
 
-			lab.hq.mergeChange(hq.RecipeRepo, 2)
-			landed := lab.hq.recipeFiles("main")[recipeProdTier]
-			if !strings.Contains(landed, "cpuMode: SHARED") || strings.Contains(landed, "cpuMode: DEDICATED") {
-				t.Fatalf("the correction did not land:\n%s", landed)
-			}
-			if outcome := lab.proposeRecipe(client); outcome.Committed || outcome.Created {
-				t.Errorf("a pass proposed over the tier the Mate corrected: %+v", outcome)
-			}
-			if got := lab.hq.recipeFiles("main")[recipeProdTier]; got != landed {
-				t.Errorf("main's Small Production changed after the correction landed:\n%s", got)
-			}
-			// The project changes shape: zcp proposes its own tiers anew, and
-			// never the one the Mate corrected.
-			grown := recipeReconcileClient(
-				platform.ServiceStack{ID: "svc-search", Name: "search", Status: "ACTIVE",
-					ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "meilisearch:single@1.44", ServiceStackTypeCategoryName: "USER"},
-					CustomAutoscaling:    &platform.CustomAutoscaling{CPUMode: "SHARED", MinCPU: 1, MaxCPU: 8, MinRAM: 1, MaxRAM: 48, MinFreeRAMGB: 0.25}},
-				platform.ServiceStack{ID: "svc-cache", Name: "cache", Status: "ACTIVE",
-					ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "valkey:single@7", ServiceStackTypeCategoryName: "USER"}})
-			outcome := lab.proposeRecipe(grown)
-			if !slices.Contains(outcome.Replaced, "3 — Stage") {
-				t.Fatalf("the grown project proposed none of zcp's own tiers anew: %+v", outcome)
-			}
-			if slices.Contains(outcome.Replaced, "4 — Small Production") {
-				t.Errorf("zcp proposed the Small Production the Mate corrected anew: %+v", outcome)
-			}
-			if outcome.Change != 0 && outcome.Branch != "" {
-				if got := lab.hq.recipeFiles(outcome.Branch)[recipeProdTier]; got != landed {
-					t.Errorf("change #%d writes over the Small Production the Mate corrected:\n%s", outcome.Change, got)
-				}
-			}
-		})
+	lab.hq.mergeChange(hq.RecipeRepo, 2)
+	landed := lab.hq.recipeFiles("main")[recipeProdTier]
+	if !strings.Contains(landed, "cpuMode: SHARED") || strings.Contains(landed, "cpuMode: DEDICATED") {
+		t.Fatalf("the correction did not land:\n%s", landed)
+	}
+	if outcome := lab.proposeRecipe(client); outcome.Committed || outcome.Created {
+		t.Errorf("a pass proposed over the tier the Mate corrected: %+v", outcome)
+	}
+	if got := lab.hq.recipeFiles("main")[recipeProdTier]; got != landed {
+		t.Errorf("main's Small Production changed after the correction landed:\n%s", got)
+	}
+	// The project changes shape: zcp proposes its own tiers anew, and
+	// never the one the Mate corrected.
+	grown := recipeReconcileClient(
+		platform.ServiceStack{ID: "svc-search", Name: "search", Status: "ACTIVE",
+			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "meilisearch:single@1.44", ServiceStackTypeCategoryName: "USER"},
+			CustomAutoscaling:    &platform.CustomAutoscaling{CPUMode: "SHARED", MinCPU: 1, MaxCPU: 8, MinRAM: 1, MaxRAM: 48, MinFreeRAMGB: 0.25}},
+		platform.ServiceStack{ID: "svc-cache", Name: "cache", Status: "ACTIVE",
+			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "valkey:single@7", ServiceStackTypeCategoryName: "USER"}})
+	outcome := lab.proposeRecipe(grown)
+	if !slices.Contains(outcome.Replaced, "3 — Stage") {
+		t.Fatalf("the grown project proposed none of zcp's own tiers anew: %+v", outcome)
+	}
+	if slices.Contains(outcome.Replaced, "4 — Small Production") {
+		t.Errorf("zcp proposed the Small Production the Mate corrected anew: %+v", outcome)
+	}
+	if outcome.Change != 0 && outcome.Branch != "" {
+		if got := lab.hq.recipeFiles(outcome.Branch)[recipeProdTier]; got != landed {
+			t.Errorf("change #%d writes over the Small Production the Mate corrected:\n%s", outcome.Change, got)
+		}
 	}
 }
 

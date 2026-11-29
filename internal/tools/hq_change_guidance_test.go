@@ -133,7 +133,7 @@ func TestHQChange_DGHanded_TakesOrCutsAHandedChangeOnlyWhereTheCheckoutMayMove(t
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			app, head := "app-1", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-			state := hq.MateState{AppID: &app, OpenPerBranch: true, Changes: []hq.MateChange{
+			state := hq.MateState{AppID: &app, Changes: []hq.MateChange{
 				{Repo: "app", Number: 2, State: hq.ChangeOpen, Handed: true, Branch: "fix-login", Head: &head},
 				{Repo: "app", Number: 3, State: hq.ChangeOpen, Handed: true, Branch: "add-signup"},
 			}}
@@ -141,41 +141,6 @@ func TestHQChange_DGHanded_TakesOrCutsAHandedChangeOnlyWhereTheCheckoutMayMove(t
 			for _, want := range []string{"take that branch (" + tc.take + ")", "cut it from \"main\" (" + tc.cut + ")"} {
 				if !strings.Contains(text, want) {
 					t.Errorf("handed changes = %q; want %q", text, want)
-				}
-			}
-		})
-	}
-}
-
-// witness: internal/tools/hq_change.go | if _, free := route.mayMove(branch); !free || !renames { → if _, free := route.mayMove(branch); free || !renames {
-func TestHQChange_DGSingle_TakesTheOpenChangeOnlyWhereTheCheckoutMayMove(t *testing.T) {
-	t.Parallel()
-	hqc, err := hq.Open(http.DefaultClient, hq.Identity{Origin: "https://hq.example", Key: "key", ProjectID: "proj-1", OrgID: "org-1"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	branch := "mate/proj-1/1"
-	rename := "rename that one instead (`zcp git appdev branch -m mate/proj-1 mate/proj-1/1 && zcp git appdev checkout mate/proj-1/1`)"
-	for _, tc := range []struct {
-		name    string
-		copy    *workflow.WhereCopy
-		take    string
-		renames bool
-	}{
-		{"dirty on another branch", occupiedCopy(), "occupied by other: ask the person", false},
-		{"clean and handed over", handedOverCopy(), "`zcp git appdev fetch origin mate/proj-1/1 && zcp git appdev checkout mate/proj-1/1`", true},
-		{"not read", unreadCopy(), "unknown: checkout appdev branch was not read", false},
-		{"dev pool", nil, "`zerops_lease action=\"acquire\" pool=\"webpool\" branch=\"mate/proj-1/1\"`", false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			route := plannedRoute(tc.copy)
-			for _, text := range []string{
-				hqOpenChangeWork(route, hqc, workflow.HQChange{Number: 1, Repo: "app", Branch: branch}),
-				answeredOpenChange(route, hqc, "app", "add-signup", branch, 1),
-			} {
-				if !strings.Contains(text, "take it ("+tc.take+")") || strings.Contains(text, rename) != tc.renames {
-					t.Errorf("words = %q; want take it (%s), the rename given: %v", text, tc.take, tc.renames)
 				}
 			}
 		})
@@ -214,7 +179,7 @@ func TestHQChange_DGOwn_EveryLineMovesACheckoutHoldingOnlyTheMatesOwnWork(t *tes
 	handed := func(t *testing.T, route repoRoute) string {
 		t.Helper()
 		app, head := "app-1", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-		state := hq.MateState{AppID: &app, OpenPerBranch: true, Changes: []hq.MateChange{
+		state := hq.MateState{AppID: &app, Changes: []hq.MateChange{
 			{Repo: "app", Number: 2, State: hq.ChangeOpen, Handed: true, Branch: "fix-login", Head: &head},
 			{Repo: "app", Number: 3, State: hq.ChangeOpen, Handed: true, Branch: "add-signup"},
 		}}
@@ -222,9 +187,6 @@ func TestHQChange_DGOwn_EveryLineMovesACheckoutHoldingOnlyTheMatesOwnWork(t *tes
 	}
 	openChanges := func(_ *testing.T, route repoRoute) string {
 		return openChangesWords([]workflow.HQChange{{Number: 7, Branch: "feature"}}, route, time.Time{}, nil)
-	}
-	single := func(_ *testing.T, route repoRoute) string {
-		return hqOpenChangeWork(route, hqc, workflow.HQChange{Number: 1, Repo: "app", Branch: "mate/proj-1/1"})
 	}
 	for _, line := range []struct {
 		name    string
@@ -237,11 +199,6 @@ func TestHQChange_DGOwn_EveryLineMovesACheckoutHoldingOnlyTheMatesOwnWork(t *tes
 		{"a merged change's note", merged, "`zcp git appdev checkout main && zcp git appdev fetch origin && zcp git appdev merge --ff-only origin/main`", on("feature", false, &topology.BranchRef{Head: landed, Published: true})},
 		{"a handed change's take", handed, "`zcp git appdev fetch origin fix-login && zcp git appdev checkout fix-login`", on("fix-login", false, nil)},
 		{"a handed change's cut", handed, "`zcp git appdev fetch origin main && zcp git appdev checkout -b add-signup origin/main`", on("add-signup", false, nil)},
-		{"the single change's take", single, "`zcp git appdev fetch origin mate/proj-1/1 && zcp git appdev checkout mate/proj-1/1`", on("mate/proj-1", false, nil)},
-		{"an older zcp's rename", single, "`zcp git appdev branch -m mate/proj-1 mate/proj-1/1 && zcp git appdev checkout mate/proj-1/1`", on("mate/proj-1", false, nil)},
-		{"open-change's take of the change it holds", func(_ *testing.T, route repoRoute) string {
-			return answeredOpenChange(route, hqc, "app", "add-signup", "mate/proj-1/1", 1)
-		}, "`zcp git appdev fetch origin mate/proj-1/1 && zcp git appdev checkout mate/proj-1/1`", on("add-signup", false, nil)},
 		{"the realignment's cut", func(_ *testing.T, route repoRoute) string {
 			return divergedWords(hqc, "app-1", "app", route, "https://github.com/acme/app", "2026-10-28T10:00:00.000Z", false)
 		}, "`zcp git appdev checkout -b realign-github refs/remotes/github/default && zcp git appdev merge refs/remotes/hq/main`", on("fresh", true, nil)},

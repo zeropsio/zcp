@@ -186,7 +186,7 @@ func TestObserve_Environments_CurrentChanges(t *testing.T) {
 				if tt.landedWith > 0 {
 					change["landedWith"] = tt.landedWith
 				}
-				raw, err := json.Marshal(map[string]any{"rev": 1, "projectId": "P_MATE", "appId": "a1", "openPerBranch": true, "repos": []any{}, "chief": nil, "changes": []map[string]any{change}})
+				raw, err := json.Marshal(map[string]any{"rev": 1, "projectId": "P_MATE", "appId": "a1", "repos": []any{}, "chief": nil, "changes": []map[string]any{change}})
 				if err != nil {
 					t.Fatal(err)
 				}

@@ -40,8 +40,7 @@ func inTheLab(command string) string {
 // the ledger with its branch and said once with how to take that branch. Its
 // branch is where the work goes, whether its Mate named it or it is that
 // Mate's default, pushed to or not yet: the agent takes it as the words say
-// and pushes there, and on an HQ that keeps one open change per repository
-// open-change answers the handed change without asking HQ to open another.
+// and pushes there, and open-change on the branch answers the handed change.
 func TestHandedChange_IsThePairsAndTheWorkGoesOnItsBranch(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -80,12 +79,12 @@ func TestHandedChange_IsThePairsAndTheWorkGoesOnItsBranch(t *testing.T) {
 				t.Errorf("status does not name change #1 on %q:\n%s", tc.want, status)
 			}
 
-			answer, answered, isError := lab.openChangeFrom("other-work", "Other work")
+			answer, answered, isError := lab.openChangeFrom(tc.want, "Fix the login")
 			if isError || answer.Created || answer.PullRequest != number || answer.Branch != tc.want || !strings.Contains(answer.Message, tc.want) {
 				t.Errorf("open-change = %s, want handed change #%d on %q answered", answered, number, tc.want)
 			}
 			if n := lab.hq.callCount("POST /api/mate/changes"); n != 0 {
-				t.Errorf("open-change asked HQ to open a change %d time(s) while the Mate holds a handed one", n)
+				t.Errorf("open-change asked HQ to open a change %d time(s) on the handed branch", n)
 			}
 
 			take := takeCommand.FindStringSubmatch(text)

@@ -42,7 +42,6 @@ func TestAgentGitTexts_RenderedCommandsRunInTheService(t *testing.T) {
 	yes := true
 	behind := workflow.HQChangeTold{State: hq.ChangeOpen, Ready: &yes, Mergeability: hq.MergeClean, Behind: true}
 	conflict := workflow.HQChangeTold{State: hq.ChangeOpen, Ready: &yes, Mergeability: hq.MergeConflict}
-	released := "mate/" + labMate + "/1"
 	head := "0123456789abcdef0123456789abcdef01234567"
 	app := labApp
 
@@ -61,15 +60,14 @@ func TestAgentGitTexts_RenderedCommandsRunInTheService(t *testing.T) {
 	}
 	for name, route := range map[string]repoRoute{"its dev service": plain, "a dev pool": pool, "a lease": leased, "no pair here": none} {
 		texts["corePushWords, "+name] = corePushWords(6, 5, "badge", route, nil, true)
-		texts["takeChangeBranch, "+name] = takeChangeBranch(route, hqc, released)
-		texts["hqOpenChangeWork, "+name] = hqOpenChangeWork(route, hqc, workflow.HQChange{Number: 1, Repo: "appdev", Branch: released})
-		texts["handedWork, pushed, "+name] = handedWork(route, hq.MateChange{Number: 2, Head: &head}, "appdev", "fix-login", true)
-		texts["handedWork, unpushed, "+name] = handedWork(route, hq.MateChange{Number: 2}, "appdev", "fix-login", true)
+		texts["handedWork, pushed, "+name] = handedWork(route, hq.MateChange{Number: 2, Repo: "appdev", Branch: "fix-login", Head: &head})
+		texts["handedWork, unpushed, "+name] = handedWork(route, hq.MateChange{Number: 2, Repo: "appdev", Branch: "fix-login"})
 		texts["openChangesWords, "+name] = openChangesWords([]workflow.HQChange{{Number: 1, Branch: "fix-login"}}, route, time.Time{}, nil)
 		texts["standingWords behind, "+name] = standingWords(6, "badge", behind, workflow.HQChangeTold{}, route, nil, false)
 		texts["standingWords conflict, "+name] = standingWords(6, "badge", conflict, workflow.HQChangeTold{}, route, nil, false)
 		texts["mainTakesTheMerge, "+name] = mainTakesTheMerge(route)
-		texts["answeredOpenChange, "+name] = answeredOpenChange(route, hqc, "appdev", "add-signup", "fix-login", 1)
+		opened := hq.OpenedChange{Change: hq.Change{Repo: "appdev", Number: 1, Branch: "fix-login"}}
+		texts["openChangeWords, existing, "+name] = openChangeWords(changeTarget{Repo: "appdev", Branch: "fix-login"}, "", route, nil, opened, "", hq.MateState{}, false)
 	}
 	texts["corePushWords, its leases"] = corePushWords(6, 5, "badge", plain, []string{"webpool-3", "boxpool-6"}, false)
 	texts["standingWords behind, its leases"] = standingWords(6, "badge", behind, workflow.HQChangeTold{}, plain, []string{"webpool-3"}, false)

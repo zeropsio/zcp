@@ -37,22 +37,15 @@ func TestPoolMigrateWorkBranch_TheLedgersOneChangeOfTheRepository(t *testing.T) 
 }
 
 // TestLearnChangeLanding_ReadsAMissingChangeByTheStatesWindow: a change the
-// ledger keeps that the Mate's state no longer lists is read by that state's
-// window. An older HQ lists only the Mate's newest ten in a repository: a
-// change older than ten newer ones listed may be open, so it stays kept and
-// nothing is said; one missing from a window that is not full reads closed.
-// An HQ that keeps an open change per branch lists every open one: a missing
-// change settled, and is said no longer open — never closed without merging.
+// ledger keeps that a current Mate state no longer lists settled beyond its
+// window. A state older than the write leaves the ledger alone.
 // witness: internal/tools/hq_change.go | state.Rev < c.StateRev → state.Rev > c.StateRev
 func TestLearnChangeLanding_ReadsAMissingChangeByTheStatesWindow(t *testing.T) {
 	t.Parallel()
 	app := labApp
-	newer := func(n int) []hq.MateChange {
-		listed := make([]hq.MateChange, 0, n)
-		for i := range n {
-			listed = append(listed, hq.MateChange{Repo: "appsdev", Number: 20 - i, State: hq.ChangeMerged})
-		}
-		return listed
+	settled := make([]hq.MateChange, 0, 10)
+	for i := range 10 {
+		settled = append(settled, hq.MateChange{Repo: "appsdev", Number: 20 - i, State: hq.ChangeMerged})
 	}
 	tests := []struct {
 		name      string
@@ -61,11 +54,8 @@ func TestLearnChangeLanding_ReadsAMissingChangeByTheStatesWindow(t *testing.T) {
 		wantKept  bool
 		writeRev  int64
 	}{
-		{name: "a state older than the write", state: hq.MateState{Rev: 9, AppID: &app, OpenPerBranch: true}, writeRev: 10, wantKept: true},
-		{name: "an older HQ's full window", state: hq.MateState{AppID: &app, Changes: newer(hq.MateChangesPerRepo)}, wantKept: true},
-		{name: "an older HQ's window not full", state: hq.MateState{AppID: &app, Changes: newer(3)}, wantWords: "closed without merging"},
-		{name: "an HQ that lists every open change", state: hq.MateState{AppID: &app, Changes: newer(hq.MateChangesPerRepo), OpenPerBranch: true},
-			wantWords: "no longer open"},
+		{name: "a state older than the write", state: hq.MateState{Rev: 9, AppID: &app}, writeRev: 10, wantKept: true},
+		{name: "settled beyond the list", state: hq.MateState{Rev: 10, AppID: &app, Changes: settled}, writeRev: 10, wantWords: "no longer open"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -81,7 +71,7 @@ func TestLearnChangeLanding_ReadsAMissingChangeByTheStatesWindow(t *testing.T) {
 			if tt.wantWords == "" && words != "" || !strings.Contains(words, tt.wantWords) {
 				t.Errorf("said %q, want %q", words, tt.wantWords)
 			}
-			if strings.Contains(words, "closed without merging") && tt.state.OpenPerBranch {
+			if strings.Contains(words, "closed without merging") {
 				t.Errorf("a change settled out of the window is said closed: %q", words)
 			}
 			if _, found, err := workflow.ReadHQChange(stateDir, labApp, "appsdev", 2); err != nil || found != tt.wantKept {
