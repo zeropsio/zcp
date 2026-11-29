@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
@@ -275,7 +277,8 @@ func (r *previewStageRun) part(ctx context.Context, binding previewBinding, part
 		if err := step(phase, previewStarted); err != nil {
 			return fmt.Errorf("report %s start for the failed candidate: %w", phase, err)
 		}
-		return fail(phase, "the platform reported a "+phase+" failure")
+		lines, _ := ops.FetchVersionBuildLogs(ctx, r.d.client, r.d.logFetcher, r.d.rt.ProjectID, binding.stage.Part, part.AppVersionID, 200)
+		return fail(phase, previewVersionFailureReason(status, lines))
 	}
 	svc, found, err := reviewReadStageVersion(ctx, r.d, binding.id, r.candidate)
 	if err != nil {
@@ -368,6 +371,56 @@ func (r *previewStageRun) part(ctx context.Context, binding previewBinding, part
 	default:
 		return unavailable(reason)
 	}
+}
+
+// Build output can contain credentials. HQ receives a numeric exit status or
+// the recognized platform failure status when an exit status is unavailable.
+func previewVersionFailureReason(status string, lines []string) string {
+	if code, ok := strings.CutPrefix(reviewFailureLine(lines), "exit "); ok {
+		if exitStatus, err := strconv.ParseUint(code, 10, 8); err == nil && exitStatus != 0 {
+			return fmt.Sprintf("exit %d", exitStatus)
+		}
+	}
+	if reviewFailedStatus(status) {
+		return status
+	}
+	return ""
+}
+
+// Build output is unstructured: prefer the last recognizable diagnostic to
+// the builder's generic final wrapper, and retain a line when none is marked.
+func reviewFailureLine(entries []string) string {
+	lines := strings.Split(strings.Join(entries, "\n"), "\n")
+	fallback, wrapper := "", ""
+	for i := len(lines) - 1; i >= 0; i-- {
+		line := strings.TrimSpace(lines[i])
+		if line == "" {
+			continue
+		}
+		lower := strings.ToLower(line)
+		if lower == "[build error] running build commands failed" {
+			wrapper = line
+			continue
+		}
+		if strings.HasPrefix(lower, "npm notice") || strings.HasPrefix(line, "━━") || strings.HasPrefix(lower, "at ") {
+			continue
+		}
+		if fallback == "" {
+			fallback = line
+		}
+		if ops.IsErrorLogLine(line) {
+			return line
+		}
+		for _, marker := range []string{"not found", "undefined", "permission denied", "out of memory", "oom alert", "oom-kill", "killed"} {
+			if strings.Contains(lower, marker) {
+				return line
+			}
+		}
+	}
+	if fallback != "" {
+		return fallback
+	}
+	return wrapper
 }
 
 func (r *previewStageRun) probe(ctx context.Context, binding previewBinding, part *hq.PreviewBuildPart, svc *platform.ServiceStack, source reviewReadySource) (string, string) {
