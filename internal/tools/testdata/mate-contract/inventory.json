@@ -1,0 +1,40 @@
+{
+  "readAt": "2026-11-29T10:00:00Z",
+  "hosts": [
+    { "host": "devpool-1", "answered": true },
+    { "host": "devpool-2", "answered": false },
+    { "host": "webdev", "answered": true }
+  ],
+  "lines": [
+    {
+      "repo": "app",
+      "host": "devpool-1",
+      "branch": "layout",
+      "head": "1111111111111111111111111111111111111111",
+      "kind": "lease",
+      "alias": "devpool-1",
+      "unsaved": 2,
+      "unpushed": 1,
+      "address": "https://devpool-4001.example.test"
+    },
+    {
+      "repo": "app",
+      "host": "webdev",
+      "branch": "navigation",
+      "head": "2222222222222222222222222222222222222222",
+      "kind": "worktree",
+      "path": "/tmp/wt-navigation",
+      "unsaved": 1,
+      "unpushed": 0
+    },
+    {
+      "repo": "app",
+      "host": "webdev",
+      "branch": "search",
+      "head": "3333333333333333333333333333333333333333",
+      "kind": "branch",
+      "unsaved": 0,
+      "unpushed": 3
+    }
+  ]
+}

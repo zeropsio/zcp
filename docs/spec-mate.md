@@ -128,7 +128,7 @@ Anything else is a violation and needs this section changed first.
 
 | ID | Invariant |
 |---|---|
-| MA-6 | The Mate server spawns `zcp` with no argv outside the closed list `mate status`, `mate update` (§2.9 MU-2), `studio console serve`, `version`, `lease release --branch <branch> [--repo <repo URL>] --json` (`docs/spec-workflows.md` §8 DP-35: on a conversation's archive, never `--force`, gated on `zcp version` ≥ 9.223.0), `lease acquire --pool <pool> --branch <branch> [--repo <repo URL>] --json` (DP-39: a crew writer's copy, at Apply, gated on `zcp version` ≥ the first release with it), `lease release --lease-id <id> --json` (DP-40: a crew writer's copy at its removal, gated on the first zcp release with it), `lease task --lease-id <id> --task <taskId> --json` (§2.8: at binding a task's lease, gated on the first zcp release with it), `preview --lease <alias> --acquired-at <acquiredAt> --branch <branch> --json` or `preview --service <hostname> --branch <branch> --json` (to open a change's Draft, §2.8, gated on `zcp version` ≥ 9.298.0), `where [--lease <alias>] --json` (§2.8c: at a run's start, gated on `zcp version` ≥ 9.275.0, the first release that refuses an unknown verb instead of starting the MCP server), `self restart --json` (§2.9 step 7, MU-4: once the Mate has drained, gated on `zcp version` ≥ 9.226.0), `git <host> ls-remote` (§6.8: a checkout's remote health, run in the Mate's container), and the version run verbs (§2.8: gated on `run-version`). mate lint rule `t3code/zcp-verb-list`. |
+| MA-6 | The Mate server spawns `zcp` with no argv outside the closed list `mate status`, `mate update` (§2.9 MU-2), `studio console serve`, `version`, `lease release --branch <branch> [--repo <repo URL>] --json` (`docs/spec-workflows.md` §8 DP-35: on a conversation's archive, never `--force`, gated on `zcp version` ≥ 9.223.0), `lease acquire --pool <pool> --branch <branch> [--repo <repo URL>] --json` (DP-39: a crew writer's copy, at Apply, gated on `zcp version` ≥ the first release with it), `lease release --lease-id <id> --json` (DP-40: a crew writer's copy at its removal, gated on the first zcp release with it), `lease task --lease-id <id> --task <taskId> --json` (§2.8: at binding a task's lease, gated on the first zcp release with it), `preview --lease <alias> --acquired-at <acquiredAt> --branch <branch> --json` or `preview --service <hostname> --branch <branch> --json` (to open a change's Draft, §2.8, gated on `zcp version` ≥ 9.298.0), `where [--lease <alias>] --json` (§2.8c: at a run's start, gated on `zcp version` ≥ 9.275.0, the first release that refuses an unknown verb instead of starting the MCP server), `inventory --json` (§2.8d: gated on `inventory`), `self restart --json` (§2.9 step 7, MU-4: once the Mate has drained, gated on `zcp version` ≥ 9.226.0), `git <host> ls-remote` (§6.8: a checkout's remote health, run in the Mate's container), and the version run verbs (§2.8: gated on `run-version`). mate lint rule `t3code/zcp-verb-list`. |
 | MA-7 | The Mate server sends `ZCP_API_KEY` only to HQ, in the first frame of its link, and to Zerops for project and organisation reads and flag writes (§3.13, §8.1); it never forwards it anywhere else. |
 
 ## 1. Envelope on the wire
@@ -2570,6 +2570,7 @@ refusals in `zeropsio/mate-hq:spec/protocol.md` (Preview builds).
 | `dev-servers.declaration.json` | the §2.8a.1 example, `admin` with `autostart: false` |
 | `hq-change.receipt.json` | an HQ change record carrying the legacy receipt kept for existing readers |
 | `status.version-runs.json` | the §1.0a status file with a run reserving places and a running version with two addresses |
+| `inventory.json` | §2.8d with a lease, a worktree, a branch without a checkout and an unanswered host |
 
 - zcp checks the fixtures against the contract and exercises the writer once a surface emits its
   shape (`docs/spec-testing-architecture.md`).
@@ -2616,6 +2617,35 @@ unbuilt rows `refused` with the check's words, and a pool or stage that has a bu
 | W-4 | Reads share a 3 s deadline and are not retried. A failed or unanswered fact says `not read` and why; other facts remain in the answer. |
 | W-5 | At the start of each run that sends a message, never for a maintenance run or slash command, the Mate server asks once, passing the conversation's bound lease alias with `--lease`, and waits at most 5 s. It places `where`, including the caller's copy's step and labels, verbatim between `<zerops-where>` and `</zerops-where>` in front of the run's message and never parses it. Empty text, an error, exit 2, a missing zcp or no answer in time adds nothing and the run starts. |
 | W-6 | Nothing in zcp calls `where`; tool answers, envelopes, AGENTS.md blocks, atoms and status text are unchanged. |
+
+### 2.8d Copies and branches — `zcp inventory`
+
+Contract 2 adds the `inventory` capability to the JSON from `zcp mate status`, including `--local`.
+The Mate server calls `zcp inventory --json` only when that capability is listed.
+
+The last stdout line on exit 0 is `{readAt, hosts: [{host, answered}], lines: [line]}`.
+`readAt` is the start of the read in RFC 3339 UTC. A Mate with no repository has empty `hosts`
+and `lines`. A host that did not answer has `answered: false` and contributes no lines. The
+reader can retain its previous lines for those hosts. If the read fails before any host can
+be observed, zcp exits 1 with `{"error":"<words>"}`.
+
+A line is `{repo, host, branch, head, kind, alias?, path?, unsaved, unpushed, address?}`.
+`repo` is the repository's name in the application, and `host` is the service hostname or
+lease alias. `head` is the checkout or branch tip, empty for an unborn checkout. A detached
+checkout names `HEAD` as its branch.
+
+- `lease` is the working checkout of a pool place and carries `alias`.
+- `worktree` is any other checkout and carries its Git-side `path`.
+- `branch` is a local branch without a checkout whose tip reaches a commit outside the
+  repository's main history. Main itself has no branch-only line.
+
+`unsaved` counts files with uncommitted changes. `unpushed` counts commits missing from the
+branch's local tracking ref for HQ Git, or from its local tracking ref for main when the branch
+has never been pushed. `address` is present only for a copy with a running dev server at that
+address. zcp reports Git and dev server facts. The Mate server owns any association with its work.
+
+The read shares the 3 s deadline of W-4 across all hosts and makes no retries. It neither fetches
+nor starts a container, acquires or releases a place, writes state or takes a lease lock.
 
 ---
 
