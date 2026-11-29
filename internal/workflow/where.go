@@ -25,6 +25,10 @@ const EditUnknown = "unknown"
 // EditHandedOver is a step whose change is ready at the published head.
 const EditHandedOver = "handed over"
 
+// EditAccepting is a step whose draft the author accepted at the published
+// head: HQ builds it on the Preview, and nothing of it waits on the agent.
+const EditAccepting = "accepting"
+
 // EditRefreshBase is work needed before editing an otherwise handed-over draft.
 const EditRefreshBase = "before editing this draft, fetch origin and merge origin/main into its branch"
 
@@ -79,6 +83,7 @@ type EditChange struct {
 	Repo         string
 	Head         string
 	DraftKind    string
+	DraftReason  string
 	AcceptedHead string
 	Behind       bool
 }
@@ -148,12 +153,26 @@ func PlanEdit(copies []EditCopy, change *EditChange, fresh, beforeEdit bool) Edi
 		log := fmt.Sprintf("zerops_check_log repo=%q change=%d", change.Repo, change.Number)
 		return EditStep{Action: "read the Preview build failure (" + log + "), fix and verify in the same draft, commit, push and describe it", Copy: copies[0].Name}
 	}
-	handedOver := change.DraftKind == hq.DraftReady || (change.DraftKind == "" && change.AcceptedHead == change.Head)
+	handedOver := change.DraftKind == hq.DraftReady || change.DraftKind == hq.DraftAccepting ||
+		(change.DraftKind == "" && change.AcceptedHead == change.Head)
 	if beforeEdit && change.Behind {
 		return EditStep{Action: EditRefreshBase, Copy: copies[0].Name, ReadyToSwitch: handedOver}
 	}
 	if change.DraftKind == hq.DraftWorking {
 		return EditStep{Action: "describe change", Head: change.Head, Number: change.Number}
+	}
+	if change.DraftKind == hq.DraftAccepting {
+		return EditStep{Action: EditAccepting, Head: change.Head, Number: change.Number}
+	}
+	if change.DraftKind == hq.DraftBlocked {
+		why := ""
+		if change.DraftReason != "" {
+			why = " (" + change.DraftReason + ")"
+		}
+		return EditStep{Action: fmt.Sprintf("tell the author HQ holds Accept of draft #%d back%s: the Draft in Mate says what it waits for", change.Number, why)}
+	}
+	if change.DraftKind == hq.DraftRuleStopped {
+		return EditStep{Action: fmt.Sprintf("tell the person the rule that accepts draft #%d stopped after its failure or notice limit: a person who merges can try it again in Mate", change.Number)}
 	}
 	if !handedOver {
 		return EditStep{Action: EditUnknown, Reason: "HQ has not reported this draft ready or accepted"}
@@ -235,7 +254,8 @@ func handoverStep(classic *WhereCopy, occupied EditStep) (EditStep, bool) {
 		}
 	case classic.Step == nil:
 		return EditStep{Action: EditUnknown, Reason: "checkout " + classic.Name + " handover has not been checked"}, false
-	case classic.Step.Action != EditHandedOver && (classic.Step.Action != EditRefreshBase || !classic.Step.ReadyToSwitch):
+	case classic.Step.Action != EditHandedOver && classic.Step.Action != EditAccepting &&
+		(classic.Step.Action != EditRefreshBase || !classic.Step.ReadyToSwitch):
 		return occupied, false
 	}
 	return EditStep{}, true
@@ -248,6 +268,9 @@ func (step EditStep) Words() string {
 	}
 	if step.Action == EditHandedOver {
 		return fmt.Sprintf("handed over at %s (change #%d)", ShortEditHead(step.Head), step.Number)
+	}
+	if step.Action == EditAccepting {
+		return fmt.Sprintf("the author's Accept is building draft #%d at %s on the Preview: nothing waits on you until it settles, so end your turn", step.Number, ShortEditHead(step.Head))
 	}
 	if step.Copy != "" {
 		return step.Action + " in " + step.Copy

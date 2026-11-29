@@ -19,6 +19,7 @@
 - WH-HEAD — A change at another or unread head cannot establish handover of this copy.
 - WH-DESCRIBE — A draft at the published head is described before handover.
 - WH-HANDED — A draft ready at the clean, published head or an accepted version at that head is handed over.
+- WH-ACCEPTING — A draft whose Accept HQ is building at the clean, published head says so, with nothing to do until it settles, and its checkout may move as a handed-over one's. Breaks: where and describe call the handover unknown while the author's Accept builds, and the agent acts on a draft being built.
 - WH-REPAIR — HQ's failed draft at the published head directs the copy to read the Preview build failure, fix and verify in the same draft, then commit, push and describe it.
 - WH-STEPWORDS — A step names the copy or missing read, and a handed-over change names its first seven commit characters.
 - WH-EDITLINE — A copy's where line carries its edit step and HQ's standing for its change.

@@ -249,7 +249,7 @@ func TestWhere_WGGroup_UnreadOtherCopyPreventsHandover(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/hq_change_description.go | change.DraftKind = current.Standing.Draft.Kind → change.DraftKind = hq.DraftWorking
+// witness: internal/tools/hq_change_description.go | change.DraftKind, change.DraftReason = current.Standing.Draft.Kind, current.Standing.Draft.Reason → change.DraftKind, change.DraftReason = hq.DraftWorking, current.Standing.Draft.Reason
 func TestWhere_WGFailureStep_FreshFailureReachesPlanner(t *testing.T) {
 	t.Parallel()
 	head := "head"

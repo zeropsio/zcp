@@ -243,7 +243,7 @@ func editChange(current *hq.Change, repo string) *workflow.EditChange {
 	}
 	change := &workflow.EditChange{Number: current.Number, Repo: repo, Head: head, Behind: current.Behind}
 	if current.Standing.Draft != nil {
-		change.DraftKind = current.Standing.Draft.Kind
+		change.DraftKind, change.DraftReason = current.Standing.Draft.Kind, current.Standing.Draft.Reason
 	}
 	if current.AcceptedVersion != nil {
 		change.AcceptedHead = current.AcceptedVersion.Head
@@ -275,6 +275,10 @@ func (r *changeDescriptionResult) handover(head string, step workflow.EditStep, 
 			r.Message += ` Tell the author "You can look at it now at ` + strings.Join(r.DraftURLs, ", ") + `".`
 		}
 		r.Message += " Direct the author to press Accept on the Draft in Mate to put this version on the Preview. End your turn."
+	case describedAtHandedOverHead(number, head, step):
+		r.Message = prefix + ". This version is already accepted, so nothing waits for the author's Accept. End your turn."
+	case step.Action == workflow.EditAccepting:
+		r.Message = prefix + ": " + step.Words() + "."
 	case step.Action == "commit" && step.Copy != "":
 		r.Message = fmt.Sprintf("%s, but %s holds uncommitted work: not handed over.", prefix, step.Copy)
 	case step.Action == workflow.EditHandedOver:
@@ -516,7 +520,8 @@ func descriptionWriteFailure(stateDir string, ref changeRef, result changeDescri
 		result.Message = fmt.Sprintf("The description of %s was kept because HQ refused this Mate's access (%s). "+
 			"Call describe-change again once access is back. If HQ still refuses access, tell the person.", name, refusal)
 	} else if platform.ClassOf(err) == platform.ClassUnreachable {
-		result.Message = fmt.Sprintf("HQ at %s did not confirm the description of %s (%s). The words are kept for this commit.",
+		result.Message = fmt.Sprintf("HQ at %s did not confirm the description of %s (%s). The words are kept for this commit. "+
+			"Call describe-change again with the same words once HQ answers; if it still does not, tell the person HQ is not answering.",
 			address, name, hqNotServingWords(err))
 	} else {
 		result.Message = fmt.Sprintf("HQ did not take the description of %s (%v). The words are kept. Call describe-change again to put them on that work.", name, err)

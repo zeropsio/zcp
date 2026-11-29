@@ -337,10 +337,23 @@ func TestPlanEdit_WHHanded_ReadyOrAcceptedAtHead(t *testing.T) {
 	runEditCases(t, []editPlanCase{
 		{name: "ready", copies: copies, change: &EditChange{Number: 7, Head: "head", DraftKind: hq.DraftReady}, fresh: true, want: handed},
 		{name: "accepted", copies: copies, change: &EditChange{Number: 7, Head: "head", AcceptedHead: "head"}, fresh: true, want: handed},
-		{name: "accepting", copies: copies, change: &EditChange{Number: 7, Head: "head", DraftKind: "accepting"}, fresh: true, want: unknown},
-		{name: "blocked", copies: copies, change: &EditChange{Number: 7, Head: "head", DraftKind: "blocked"}, fresh: true, want: unknown},
 		{name: "accepted at another head", copies: copies, change: &EditChange{Number: 7, Head: "head", AcceptedHead: "old"}, fresh: true, want: unknown},
 	})
+}
+
+// witness: internal/workflow/where.go | if change.DraftKind == hq.DraftAccepting { → if change.DraftKind == hq.DraftReady {
+func TestPlanEdit_WHAccepting_AcceptBuildingAtHead(t *testing.T) {
+	t.Parallel()
+	copies := []EditCopy{{Name: "appdev", Ref: &topology.BranchRef{Head: "head", Published: true}}}
+	accepting := EditStep{Action: EditAccepting, Number: 7, Head: "head"}
+	runEditCases(t, []editPlanCase{
+		{name: "accepting", copies: copies, change: &EditChange{Number: 7, Head: "head", DraftKind: hq.DraftAccepting}, fresh: true, want: accepting},
+		{name: "accepting a newer draft", copies: copies, change: &EditChange{Number: 7, Head: "head", DraftKind: hq.DraftAccepting, AcceptedHead: "old"}, fresh: true, want: accepting},
+	})
+	classic := &WhereCopy{Name: "appdev", Branch: "feature", Step: &accepting}
+	if got := MissingEditCopyStep("other", classic); got != (EditStep{Action: "checkout other", Copy: "appdev"}) {
+		t.Errorf("a checkout whose draft is accepting gives %+v, want it free to move", got)
+	}
 }
 
 // witness: internal/workflow/where.go | if change.DraftKind == hq.DraftFailed { → if change.DraftKind != hq.DraftFailed {

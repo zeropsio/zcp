@@ -230,9 +230,12 @@ type StandingSide struct {
 const RevisionReady = "ready"
 
 const (
-	DraftWorking = "working"
-	DraftReady   = "ready"
-	DraftFailed  = "failed"
+	DraftWorking     = "working"
+	DraftAccepting   = "accepting"
+	DraftReady       = "ready"
+	DraftFailed      = "failed"
+	DraftBlocked     = "blocked"
+	DraftRuleStopped = "rule-stopped"
 )
 
 type AcceptedVersion struct {
