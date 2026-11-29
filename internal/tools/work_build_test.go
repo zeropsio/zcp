@@ -210,7 +210,7 @@ func (tc workBuildCase) run(t *testing.T) {
 	d.httpClient = fake
 	input := WorkflowInput{Action: "build", Service: "apidev", Branch: "feature", Asked: tc.asked}
 	engine := workflow.NewMateEngine(d.stateDir, workflow.EnvContainer, nil)
-	result, structured, err := handleWorkflowAction(t.Context(), "project", engine, d.client, d.httpClient, nil, nil, input, d.stateDir, "", nil, d.ssh, d.rt, "", nil)
+	result, structured, err := handleWorkflowAction(t.Context(), "project", engine, d.client, d.httpClient, nil, nil, input, d.stateDir, "", nil, d.ssh, d.rt, "", nil, nil)
 	if err != nil || structured != nil || result == nil {
 		t.Fatalf("build result = %+v, %v, %v", result, structured, err)
 	}
