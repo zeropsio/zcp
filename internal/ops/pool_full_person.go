@@ -64,6 +64,8 @@ func (e *LeasePoolFullError) PersonWords() (message, suggestion string) {
 		suggestion = "Free one: " + strings.Join(actions, ", or ") + "."
 	case u.otherHolders() > 0:
 		suggestion = "Ask one of the holders to free a container."
+	case len(u.runs) > 0:
+		suggestion = "A version run frees its container when it stops."
 	case len(u.stuck) > 0:
 		suggestion = "Check the affected containers in Zerops."
 	default:
@@ -105,6 +107,7 @@ func (u poolUsage) personPlaces(pool string) []string {
 		}
 		places = append(places, joinAnd(u.crewAliases())+crew)
 	}
+	places = append(places, u.runPlaces()...)
 	if others := u.otherHolders(); others > 0 {
 		places = append(places, fmt.Sprintf("%d by someone else", others))
 	}

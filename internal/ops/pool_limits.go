@@ -74,7 +74,7 @@ func leasedContainer(c platform.SwarmContainer) bool {
 }
 
 // poolUsage is a pool's containers as the orchestrator lists them, matched
-// against zcp's own lease records.
+// against zcp's working-copy and run records.
 type poolUsage struct {
 	listed bool // the containers were listed
 	max    int  // the pool's maximum; 0 when the limits were not read
@@ -83,6 +83,7 @@ type poolUsage struct {
 	// was read (byOldestActivity), by container number otherwise.
 	yours []LeaseView
 	crew  []LeaseView // Mate-held records, by container number; only the Mate releases them.
+	runs  []VersionRunHolder
 	// stuck are the listed containers no lease holds that no acquire takes,
 	// each still a place of the pool (stuckContainer).
 	stuck []platform.SwarmContainer
@@ -123,7 +124,15 @@ func readPoolUsage(ctx context.Context, d LeaseDeps, rp *resolvedPool) poolUsage
 		// Yours only while the orchestrator still renews the record's lease:
 		// a container another holder took is theirs, never read or named as
 		// yours; one it does not answer about is named, never read (DP-2).
-		owned := reservedOwnership(ctx, d, rp, own, containers)
+		for id, ownership := range reservedOwnership(ctx, d, rp, own, containers) {
+			if !ownership.lost() {
+				r := own[id]
+				mine = append(mine, r)
+				unverified[r.alias()] = ownership == leaseUnverified
+			}
+		}
+		// An unreadable ledger leaves the run holders unnamed in this refusal.
+		runs, _ := readVersionRuns(d.StateDir)
 		for _, c := range containers {
 			if !leasedContainer(c) {
 				if stuckContainer(c) {
@@ -132,17 +141,8 @@ func readPoolUsage(ctx context.Context, d LeaseDeps, rp *resolvedPool) poolUsage
 				continue
 			}
 			u.leased++
-			r, ok := own[c.ID]
-			if !ok {
-				continue
-			}
-			switch owned[c.ID] {
-			case leaseOurs:
-				mine = append(mine, r)
-			case leaseUnverified:
-				mine = append(mine, r)
-				unverified[r.alias()] = true
-			case leaseGone, leaseFree, leaseOther:
+			if holder := versionRunHolder(rp, c, mine, runs); holder.Kind == poolHolderRun {
+				u.runs = append(u.runs, holder)
 			}
 		}
 	}
@@ -199,7 +199,7 @@ func leasePoolFullError(ctx context.Context, d LeaseDeps, rp *resolvedPool, se *
 		release = fmt.Sprintf("Release a lease of yours you no longer need — ask the person first if this conversation did not take it (zerops_lease action=release lease=%s)", u.releaseCandidate())
 	case len(u.crew) > 0:
 		release = "None of these leases is yours to release: only the Mate releases its crew's leases"
-	case u.listed:
+	case u.listed && (len(u.runs) == 0 || u.otherHolders() > 0):
 		release = "None of these leases is yours: only their holders can release them"
 	}
 	atMaximum := se.AtServiceMaximum()
@@ -253,7 +253,7 @@ func (u poolUsage) leasedNote() string {
 	return fmt.Sprintf("%d containers are leased", u.leased)
 }
 
-// holdersNote names zcp's own leases and counts the others'. Once their
+// holdersNote names working copies and runs and counts the other holders. Once their
 // activity was read it lists them oldest activity first, each with how
 // recently it was active and what a release would lose (activitySummary).
 func (u poolUsage) holdersNote() string {
@@ -269,7 +269,7 @@ func (u poolUsage) holdersNote() string {
 	}
 	if len(names) > 0 {
 		label := "yours"
-		if u.listed && len(u.crew) == 0 && others == 0 {
+		if u.listed && len(u.crew) == 0 && len(u.runs) == 0 && others == 0 {
 			label = "all yours"
 		}
 		switch {
@@ -281,7 +281,7 @@ func (u poolUsage) holdersNote() string {
 			notes = append(notes, label+": "+strings.Join(names, ", "))
 		}
 	}
-	if u.listed && len(names) == 0 && len(u.crew) == 0 {
+	if u.listed && len(names) == 0 && len(u.crew) == 0 && len(u.runs) == 0 {
 		return fmt.Sprintf(" (none of them yours: %d held by other holders)", others)
 	}
 	if others > 0 {
@@ -299,6 +299,7 @@ func (u poolUsage) holdersNote() string {
 		}
 		notes = append(notes, who+joinAnd(u.crewAliases())+", which only the Mate releases")
 	}
+	notes = append(notes, u.runPlaces()...)
 	if len(notes) == 0 {
 		return ""
 	}
@@ -309,7 +310,15 @@ func (u poolUsage) otherHolders() int {
 	if !u.listed {
 		return 0
 	}
-	return u.leased - len(u.yours) - len(u.crew)
+	return u.leased - len(u.yours) - len(u.crew) - len(u.runs)
+}
+
+func (u poolUsage) runPlaces() []string {
+	places := make([]string, len(u.runs))
+	for i, holder := range u.runs {
+		places[i] = fmt.Sprintf("%s held by version run %s", holder.Alias, holder.RunID)
+	}
+	return places
 }
 
 func (u poolUsage) crewAliases() []string {

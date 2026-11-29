@@ -644,6 +644,8 @@ func versionRunPools(ctx context.Context, d LeaseDeps, members []*groupMember) (
 	return pools, nil
 }
 
+const poolHolderRun = "run"
+
 func versionRunHolder(pool *resolvedPool, c platform.SwarmContainer, working []leaseRecord, runs []VersionRunRecord) VersionRunHolder {
 	matches := func(place leaseRecord) bool { return place.PoolServiceID == pool.svc.ID && place.ContainerID == c.ID }
 	for _, place := range working {
@@ -657,10 +659,10 @@ func versionRunHolder(pool *resolvedPool, c platform.SwarmContainer, working []l
 	}
 	for _, run := range runs {
 		if i := slices.IndexFunc(run.Places, matches); i >= 0 {
-			return VersionRunHolder{Kind: "run", Alias: run.Places[i].alias(), RunID: run.Run.ID}
+			return VersionRunHolder{Kind: poolHolderRun, Alias: run.Places[i].alias(), RunID: run.Run.ID}
 		}
 	}
-	return VersionRunHolder{Kind: "unknown-holder", Alias: fmt.Sprintf("%s-%d", pool.svc.Name, c.Number)}
+	return VersionRunHolder{Kind: LeaseStateUnknownHolder, Alias: leaseAlias(pool.svc.Name, c.Number)}
 }
 
 func versionRunsPath(stateDir string) string { return filepath.Join(stateDir, "version-runs.json") }

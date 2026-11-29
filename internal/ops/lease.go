@@ -249,6 +249,7 @@ type LeaseView struct {
 	Pool              string `json:"pool"`
 	ContainerHostname string `json:"containerHostname"`
 	Branch            string `json:"branch,omitempty"`
+	RunID             string `json:"run,omitempty"`
 	// Repo is the repository the lease's group is keyed by beside Branch
 	// (DP-17), credential-free (topology.RepoIdentity); "" for a lease zcp
 	// holds no record of, or an older record that names none.
@@ -570,15 +571,14 @@ func noImageYetError(pool string) error {
 	return &LeasePrerequisiteError{PlatformError: pe, cause: prerequisitePoolUndeployed, pool: pool}
 }
 
-// LeaseList reports the leases of one pool, or of every pool the project
-// holds or zcp has a record for when none is named (LeaseStatus without the
-// pools it could not read).
+// LeaseList reports working-copy leases and unknown holders for the lease
+// envelope. Accepted-version places belong to the runs projection.
 func LeaseList(ctx context.Context, d LeaseDeps, pool string) ([]LeaseView, error) {
 	status, err := LeaseStatus(ctx, d, pool)
 	if err != nil {
 		return nil, err
 	}
-	return status.Leases, nil
+	return slices.DeleteFunc(status.Leases, func(v LeaseView) bool { return v.RunID != "" }), nil
 }
 
 // LeaseStatus reports the leases of one pool, or of every pool the project
@@ -586,9 +586,9 @@ func LeaseList(ctx context.Context, d LeaseDeps, pool string) ([]LeaseView, erro
 // truth, asked with each record's own lease (the renew, all at once, DP-2): a
 // record whose container is gone, being deleted, free or another holder's is
 // lost (never re-leased), one whose renew is not answered is unverified — its
-// state as the pool's listing gives it, nothing read from it — and a reserved
-// container with no record is an unknown holder (acquire has no idempotency key, so a lost response would
-// otherwise leak a container forever). A named pool that cannot be read is an error; when
+// state as the pool's listing gives it, nothing read from it. A reserved run
+// place names its run from the ledger. A reservation neither ledger names
+// is an unknown holder. A named pool that cannot be read is an error; when
 // every pool is listed, one that cannot be read (stopped, unreachable) never
 // fails the rest: its leases are zcp's records, marked unverified with why,
 // and the pool is named in Unread. With ssh, each lease zcp holds also
@@ -602,6 +602,10 @@ func LeaseStatus(ctx context.Context, d LeaseDeps, pool string) (LeaseStatusView
 	if err != nil {
 		return LeaseStatusView{}, err
 	}
+	runs, err := readVersionRuns(d.StateDir)
+	if err != nil {
+		return LeaseStatusView{}, fmt.Errorf("read run places for lease status: %w", err)
+	}
 	byPool := map[string][]leaseRecord{}
 	for _, r := range records {
 		byPool[r.PoolHostname] = append(byPool[r.PoolHostname], r)
@@ -613,7 +617,7 @@ func LeaseStatus(ctx context.Context, d LeaseDeps, pool string) (LeaseStatusView
 		if err != nil {
 			return LeaseStatusView{}, err
 		}
-		views, err := listPoolLeases(ctx, d, resolverFrom(d, services), pool, byPool[pool], true)
+		views, err := listPoolLeases(ctx, d, resolverFrom(d, services), pool, byPool[pool], runs, true)
 		if err != nil {
 			return LeaseStatusView{}, err
 		}
@@ -637,7 +641,7 @@ func LeaseStatus(ctx context.Context, d LeaseDeps, pool string) (LeaseStatusView
 	var status LeaseStatusView
 	var read []string
 	for _, name := range slices.Sorted(maps.Keys(names)) {
-		got, err := listPoolLeases(ctx, d, resolverFrom(d, services), name, byPool[name], false)
+		got, err := listPoolLeases(ctx, d, resolverFrom(d, services), name, byPool[name], runs, false)
 		if err != nil {
 			note := errorNote(err)
 			status.Leases = append(status.Leases, unreadPoolViews(services, name, byPool[name], note)...)
@@ -677,7 +681,7 @@ func unreadPoolViews(services []platform.ServiceStack, pool string, records []le
 // listPoolLeases reconciles one pool's records against its orchestrator,
 // the pool resolved through resolve. explicit: the caller named the pool, so
 // an unknown pool is an error unless records for it remain to be reported.
-func listPoolLeases(ctx context.Context, d LeaseDeps, resolve poolResolver, pool string, records []leaseRecord, explicit bool) ([]LeaseView, error) {
+func listPoolLeases(ctx context.Context, d LeaseDeps, resolve poolResolver, pool string, records []leaseRecord, runs []VersionRunRecord, explicit bool) ([]LeaseView, error) {
 	rp, err := resolve(ctx, pool)
 	if err != nil {
 		var pe *platform.PlatformError
@@ -724,9 +728,7 @@ func listPoolLeases(ctx context.Context, d LeaseDeps, resolve poolResolver, pool
 	}
 	entries := make([]*entry, 0, len(records))
 	var renews []*entry
-	recorded := map[string]bool{}
 	for _, r := range records {
-		recorded[r.ContainerID] = true
 		e := &entry{rec: r}
 		var listed *platform.SwarmContainer
 		if c, present := byID[r.ContainerID]; present {
@@ -774,13 +776,21 @@ func listPoolLeases(ctx context.Context, d LeaseDeps, resolve poolResolver, pool
 		views = append(views, v)
 	}
 	for _, c := range containers {
-		if !leasedContainer(c) || recorded[c.ID] {
+		if !leasedContainer(c) {
 			continue
 		}
-		views = append(views, LeaseView{
-			Alias: leaseAlias(pool, c.Number), Pool: pool, ContainerHostname: c.Hostname, State: LeaseStateUnknownHolder,
-			Note: "reserved on the pool but zcp holds no lease for it (a lost acquire answer leaves a container reserved); zcp never re-leases it, and only its holder or a pool admin can release it",
-		})
+		holder := versionRunHolder(rp, c, records, runs)
+		view := LeaseView{Alias: holder.Alias, Pool: pool, ContainerHostname: c.Hostname}
+		switch holder.Kind {
+		case poolHolderRun:
+			view.State, view.RunID = LeaseStateHeld, holder.RunID
+		case LeaseStateUnknownHolder:
+			view.State = LeaseStateUnknownHolder
+			view.Note = "reserved on the pool but zcp holds no lease for it (a lost acquire answer leaves a container reserved); zcp never re-leases it, and only its holder or a pool admin can release it"
+		default:
+			continue // The working-copy record was reconciled above.
+		}
+		views = append(views, view)
 	}
 	slices.SortFunc(views, func(a, b LeaseView) int { return cmp.Compare(leaseNumber(a.Alias), leaseNumber(b.Alias)) })
 	return views, nil

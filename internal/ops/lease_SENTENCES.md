@@ -17,6 +17,7 @@
 
 - LP-RUN-REQUEST — A repeated run request returns the recorded run even after it ends; a new request cannot start a second run for the same person without naming the active run to replace.
 - LP-RUN-CAPACITY — A run requires a place in every requested pool; a full pool names its holders and refuses before any run is replaced, counting only the named predecessor's places as available to the replacement.
+- LP-RUN-HOLDER — Lease status and a full-pool working-copy refusal identify a reserved run's place by its run ID. A reservation with neither record still reads as unknown in status.
 - LP-RUN-STOP — A stop by ID returns the addressed run if it already ended, even when a successor runs in the same chat; an archive stops the run of its own chat.
 - LP-RUN-PHASE — A run can serve only after place, checkout and install have finished and its dev servers answer; a stop is terminal even if a start result arrives later.
 - LP-RUN-PLACE — A two-part version checks out the pinned commit detached in each part, gets two addresses and never registers either alias as a working copy; stopping clears the row and resets both places.

@@ -921,7 +921,7 @@ func reuseHeldLease(ctx context.Context, d LeaseDeps, m *groupMember, repoURL, b
 	for _, r := range m.records {
 		own[r.alias()] = r
 	}
-	views, err := listPoolLeases(ctx, d, listingResolver(d), pool, m.records, true)
+	views, err := listPoolLeases(ctx, d, listingResolver(d), pool, m.records, nil, true)
 	if err != nil {
 		return LeaseView{}, false, nil, err
 	}

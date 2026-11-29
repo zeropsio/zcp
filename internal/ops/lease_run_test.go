@@ -661,6 +661,93 @@ func TestVersionRun_LPRunCapacity_RefusalNamesHoldersInEveryFullPool(t *testing.
 	}
 }
 
+// witness: internal/ops/lease_run.go | return VersionRunHolder{Kind: poolHolderRun, Alias: run.Places[i].alias(), RunID: run.Run.ID} → return VersionRunHolder{Kind: LeaseStateUnknownHolder, Alias: run.Places[i].alias()}
+func TestLease_LPRunHolder_StatusAndFullPoolNameTheRun(t *testing.T) {
+	t.Parallel()
+	const runID = "run-17"
+	for _, tc := range []struct {
+		name   string
+		places int64
+		check  func(t *testing.T, fx *leaseFixture)
+	}{
+		{
+			name:   "status distinguishes a working copy, run and unknown reservation",
+			places: 3,
+			check: func(t *testing.T, fx *leaseFixture) {
+				t.Helper()
+				copyPlace := fx.swarm.containers[0]
+				if err := writeLeaseRecord(fx.stateDir, leaseRecord{
+					PoolHostname: testPoolHost, PoolServiceID: copyPlace.ServiceID,
+					ContainerID: copyPlace.ID, ContainerNumber: copyPlace.Number, ContainerHostname: copyPlace.Hostname,
+					Lease: testLease, Branch: "draft", AcquiredAt: "2026-11-29T12:00:00Z",
+				}); err != nil {
+					t.Fatal(err)
+				}
+				status, err := LeaseStatus(t.Context(), fx.deps, testPoolHost)
+				if err != nil {
+					t.Fatal(err)
+				}
+				views := status.Leases
+				if len(views) != 3 {
+					t.Fatalf("status listed %d places, want 3", len(views))
+				}
+				if v := views[0]; v.Alias != "devpool-1" || v.State != LeaseStateHeld || v.Branch != "draft" || v.RunID != "" {
+					t.Errorf("status place 1 = %+v, want held working copy on draft", v)
+				}
+				if v := views[1]; v.Alias != "devpool-2" || v.State != LeaseStateUnknownHolder || v.RunID != "" {
+					t.Errorf("status place 2 = %+v, want unknown-holder", v)
+				}
+				if v := views[2]; v.Alias != "devpool-3" || v.State != LeaseStateHeld || v.RunID != runID || v.Note != "" {
+					t.Errorf("status place 3 state=%q run=%q note=%q, want held by %s with no lost-acquire note", v.State, v.RunID, v.Note, runID)
+				}
+			},
+		},
+		{
+			name:   "acquire refuses with the full pool's run",
+			places: 1,
+			check: func(t *testing.T, fx *leaseFixture) {
+				t.Helper()
+				fx.swarm.limits = platform.SwarmPool{MaximumContainerCount: 1}
+				fx.swarm.acquireErr = allReserved(causeAtMaximum)
+				_, err := LeaseAcquire(t.Context(), fx.deps, testPoolHost, testRepo, "draft")
+				var full *LeasePoolFullError
+				if !errors.As(err, &full) || full.APICode != platform.SwarmReasonAllReserved {
+					t.Fatalf("acquire = %v, want the full-pool refusal", err)
+				}
+				personMessage, personSuggestion := full.PersonWords()
+				for _, refusal := range []struct{ message, suggestion string }{
+					{full.Message, full.Suggestion}, {personMessage, personSuggestion},
+				} {
+					if !strings.Contains(refusal.message, runID) || !strings.Contains(refusal.message, "devpool-1") ||
+						strings.Contains(refusal.message+refusal.suggestion, LeaseStateUnknownHolder) ||
+						strings.Contains(refusal.message+refusal.suggestion, "lost acquire") {
+						t.Errorf("refusal = %q / %q, want devpool-1 held by run %s", refusal.message, refusal.suggestion, runID)
+					}
+				}
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			fx := newLeaseFixture(t)
+			fx.swarm.containers = reservedRange(tc.places)
+			place := fx.swarm.containers[tc.places-1]
+			record := VersionRunRecord{
+				Run: topology.VersionRun{ID: runID, State: topology.VersionRunRunning},
+				Places: []leaseRecord{{PoolHostname: testPoolHost, PoolServiceID: place.ServiceID,
+					ContainerID: place.ID, ContainerNumber: place.Number, ContainerHostname: place.Hostname, Lease: testLease}},
+			}
+			if err := editVersionRuns(VersionRunDeps{LeaseDeps: fx.deps}, false, func(records *[]VersionRunRecord) (bool, error) {
+				*records = []VersionRunRecord{record}
+				return true, nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			tc.check(t, fx)
+		})
+	}
+}
+
 // witness: internal/ops/lease_run_decide.go | if req.StopID != "" && req.StopID != rec.Run.ID || req.StopOrigin != "" && req.StopOrigin != rec.Run.Origin { → if req.StopOrigin != "" && req.StopOrigin != rec.Run.Origin {
 func TestVersionRun_LPRunStop_TheAddressedRunIsTheOnlyStopTarget(t *testing.T) {
 	t.Parallel()
