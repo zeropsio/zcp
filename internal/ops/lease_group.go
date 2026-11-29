@@ -768,7 +768,7 @@ func reuseHeldLease(ctx context.Context, d LeaseDeps, m *groupMember, repoURL, b
 				if unverified == nil {
 					unverified = &v
 				}
-			case heldView == nil || v.AcquiredAt < heldView.AcquiredAt:
+			case heldView == nil || compareLeaseAcquiredAt(v.AcquiredAt, heldView.AcquiredAt) < 0:
 				heldView = &v
 			}
 		case LeaseStateLost:
@@ -914,7 +914,7 @@ func reserveMember(ctx context.Context, d LeaseDeps, m *groupMember, repoURL, br
 	rec := leaseRecord{
 		PoolHostname: m.pool, PoolServiceID: rp.svc.ID,
 		ContainerID: got.Container.ID, ContainerNumber: got.Container.Number, ContainerHostname: got.Container.Hostname,
-		Lease: got.Lease.Secret(), Branch: branch, Repo: topology.CanonicalRepoURL(repoURL), AcquiredAt: time.Now().UTC().Format(time.RFC3339),
+		Lease: got.Lease.Secret(), Branch: branch, Repo: topology.CanonicalRepoURL(repoURL), AcquiredAt: time.Now().UTC().Format(time.RFC3339Nano),
 	}
 	if d.mateAcquire {
 		var id [16]byte
@@ -1212,9 +1212,14 @@ func leaseGroupRecords(stateDir, repo, branch string) ([]leaseRecord, error) {
 
 func orderedLeaseGroup(group []leaseRecord) []leaseRecord {
 	slices.SortFunc(group, func(a, b leaseRecord) int {
-		return cmp.Or(cmp.Compare(a.AcquiredAt, b.AcquiredAt), cmp.Compare(a.alias(), b.alias()))
+		return cmp.Or(compareLeaseAcquiredAt(a.AcquiredAt, b.AcquiredAt), cmp.Compare(a.alias(), b.alias()))
 	})
 	return group
+}
+
+func compareLeaseAcquiredAt(a, b string) int {
+	// The times are UTC. Drop Z so a whole second sorts before its fractions.
+	return cmp.Compare(strings.TrimSuffix(a, "Z"), strings.TrimSuffix(b, "Z"))
 }
 
 // releaseMember is one lease of a branch's release.

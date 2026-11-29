@@ -357,6 +357,7 @@ type leaseRecordFields struct {
 	Branch            string `json:"branch"`
 	Repo              string `json:"repo"`
 	AcquiredAt        string `json:"acquiredAt"`
+	Task              string `json:"task"`
 }
 
 // readLeaseRecordSnapshots reads zcp's lease records as unverified "held"
@@ -391,7 +392,7 @@ func readLeaseRecordSnapshots(stateDir string) []LeaseSnapshot {
 		out = append(out, LeaseSnapshot{
 			Alias: alias, Pool: r.PoolHostname, Branch: r.Branch,
 			ContainerHostname: r.ContainerHostname, State: leaseStateRecorded, Unverified: true,
-			AcquiredAt: r.AcquiredAt, Repo: topology.RepoIdentity(r.Repo),
+			AcquiredAt: r.AcquiredAt, Repo: topology.RepoIdentity(r.Repo), Task: r.Task,
 		})
 	}
 	return out

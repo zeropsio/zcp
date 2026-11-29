@@ -3,6 +3,12 @@
 - LP-MATE-ACQUIRE — A lease record adds its alias and branch to the Mate status file without exposing its credential, while retaining the other held leases.
 - LP-MATE-RELEASE — Dropping a lease record replaces the Mate's lease set without the released lease and retains the other held leases.
 
+- LP-TASKBIND — A held lease takes the task the Mate tells it and carries it in its view. A lease of another part in the same group keeps its own binding. Breaks: a task's draft opens off task, or a sibling takes a task the Mate never told it.
+- LP-TASKREPEAT — Telling the same task answers the holding without rewriting it or opening again. Breaks: retrying a tell sends a second open or changes the record.
+- LP-TASKDIFFERS — A lease already bound to a different task refuses the tell as task_differs. Breaks: a second task overwrites the first task's work.
+- LP-TASKMISSING — A missing or released holding refuses the tell as lease_not_found, even if its alias is held again. Breaks: a delayed tell binds the next lease of the container to the old task.
+- LP-TASKREWRITE — A checkout update made from a read before the tell keeps the task written in the meantime. Breaks: a checkout forgets the task before its branch is opened.
+
 - LP-RETAKEN — A lease the orchestrator answers unknown-lease for while it lists the container reserved is another holder's, lost, never ours.
 - LP-STOPPED — A lease whose container the orchestrator renews while stopping or starting it (a park, an unpark) stays ours.
 - LP-UNVERIFIED — A renew the orchestrator did not answer (any error that is not unknown-lease or container-not-found) is unverified: neither ours nor lost, so nothing reaches the container and its record stays.

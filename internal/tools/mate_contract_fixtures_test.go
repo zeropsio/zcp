@@ -633,8 +633,8 @@ func TestMateContractFixtures_LeaseStatus_RenderedByTheHandler(t *testing.T) {
 	hs := httptest.NewServer(&fakeOrchestrator{reserved: true})
 	t.Cleanup(hs.Close)
 	stateDir := t.TempDir()
-	writeContractLeaseRecord(t, stateDir, "devpool", "svc-pool", "c-abc", 3, "feat-a", "https://github.com/example/weather.git")
-	writeContractLeaseRecord(t, stateDir, "stoppool", "svc-stop", "c-2", 2, "feat-b", "https://github.com/example/weather-admin")
+	writeContractLeaseRecord(t, stateDir, "devpool", "svc-pool", "c-abc", 3, "feat-a", "https://github.com/example/weather.git", "task-1")
+	writeContractLeaseRecord(t, stateDir, "stoppool", "svc-stop", "c-2", 2, "feat-b", "https://github.com/example/weather-admin", "")
 	token := []platform.ServiceEnvVar{{Key: "API_TOKEN", Content: leaseTestToken, Sensitive: true}}
 	mock := platform.NewMock().
 		WithProject(&platform.Project{ID: "proj-weather", Name: "weather"}).
@@ -743,19 +743,79 @@ func TestMateContractFixtures_LeaseStatus_RenderedByTheHandler(t *testing.T) {
 	}
 }
 
+// witness: internal/tools/workflow.go | Repo: v.Repo, Task: v.Task, → Repo: v.Repo,
+func TestMateContractFixtures_HCLeaseTask_StatusCarriesOnlyBoundTasks(t *testing.T) {
+	t.Parallel()
+	stateDir := t.TempDir()
+	writeContractLeaseRecord(t, stateDir, "devpool", "svc-pool", "c-abc", 3, "feat-a", "https://github.com/example/weather.git", "task-1")
+	writeContractLeaseRecord(t, stateDir, "stoppool", "svc-stop", "c-2", 2, "feat-b", "https://github.com/example/weather-admin", "")
+	var want struct {
+		Leases []struct {
+			Alias string          `json:"alias"`
+			Task  json.RawMessage `json:"task"`
+		} `json:"leases"`
+	}
+	var fixture contractEnvelope
+	if err := json.Unmarshal(readContractFixture(t, "envelope.lease-status.json", &fixture), &want); err != nil {
+		t.Fatal(err)
+	}
+	if len(want.Leases) != 2 || string(want.Leases[0].Task) != `"task-1"` || want.Leases[1].Task != nil {
+		t.Fatalf("fixture leases = %+v, want task-1 on devpool-3 and no task key on stoppool-2", want.Leases)
+	}
+	for _, tc := range []struct {
+		name     string
+		fallback bool
+	}{
+		{name: "lease reader"},
+		{name: "record fallback", fallback: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			mock := platform.NewMock().WithProject(&platform.Project{ID: "proj-weather", Name: "weather"}).
+				WithServices([]platform.ServiceStack{swarmPoolService("svc-pool", "devpool", "STOPPED"), swarmPoolService("svc-stop", "stoppool", "STOPPED")})
+			var source platform.Client = mock
+			if tc.fallback {
+				source = nil
+			}
+			rt := runtime.Info{InContainer: true, ServiceName: "zcp"}
+			result, err := workflow.ComputeEnvelope(t.Context(), mock, stateDir, "proj-weather", rt, time.Date(2026, 10, 23, 20, 4, 0, 0, time.UTC),
+				workflow.WithLeaseReader(leaseReaderWith(source, "proj-weather", stateDir, nil, ops.LeaseHost{}, time.Second)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw, err := json.Marshal(result)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := want
+			got.Leases = nil
+			if err := json.Unmarshal(raw, &got); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got.Leases, want.Leases) {
+				t.Fatalf("lease aliases and tasks in %s differ from the fixture", raw)
+			}
+		})
+	}
+}
+
 // writeContractLeaseRecord is writeLeaseRecordFile for a lease of repo: the
 // record keeps the repository's identity as an acquire writes it.
-func writeContractLeaseRecord(t *testing.T, stateDir, pool, poolServiceID, containerID string, number int, branch, repo string) {
+func writeContractLeaseRecord(t *testing.T, stateDir, pool, poolServiceID, containerID string, number int, branch, repo, task string) {
 	t.Helper()
 	dir := filepath.Join(stateDir, "leases")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	raw, err := json.Marshal(map[string]any{
+	record := map[string]any{
 		"poolHostname": pool, "poolServiceId": poolServiceID, "containerId": containerID,
 		"containerNumber": number, "containerHostname": fmt.Sprintf("node-id-%d.runtime.%s.zerops", number, pool),
 		"lease": leaseTestLease, "branch": branch, "repo": topology.CanonicalRepoURL(repo), "acquiredAt": "2026-10-23T18:00:00Z",
-	})
+	}
+	if task != "" {
+		record["task"] = task
+	}
+	raw, err := json.Marshal(record)
 	if err != nil {
 		t.Fatal(err)
 	}

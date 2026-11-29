@@ -21,6 +21,7 @@ type LeaseTargetInfo struct {
 	// Repo is the canonical repository the lease checked out, "" when its
 	// record predates keeping it.
 	Repo string
+	Task string
 	// Parked: the pool's orchestrator lists the lease's container stopped
 	// (or stopping, or starting) and reserved (DP-28), so nothing answers on
 	// it until an unpark. Only LeaseTargetChecked asks it; LeaseTarget, which
@@ -44,6 +45,7 @@ func (r leaseRecord) targetInfo() LeaseTargetInfo {
 		ContainerHostname: r.ContainerHostname,
 		Branch:            r.Branch,
 		Repo:              r.Repo,
+		Task:              r.Task,
 		StableNumber:      r.StableNumber,
 		AcquiredAt:        r.AcquiredAt,
 	}

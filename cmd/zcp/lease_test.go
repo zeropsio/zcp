@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -129,5 +130,50 @@ func TestRunLeaseCmd_Acquire_DispatchesSinglePool(t *testing.T) {
 				t.Fatalf("unexpected answer %s", out.String())
 			}
 		})
+	}
+}
+
+// witness: cmd/zcp/lease.go | fs.String("task", "", → fs.String("task-id", "",
+func TestRunLeaseTask_GLTellTask_AnswersBindingOrRefusal(t *testing.T) {
+	t.Parallel()
+	const acquiredAt = "2026-10-23T18:00:00Z"
+	const leaseID = "devpool-3/" + acquiredAt
+	stateDir := t.TempDir()
+	dir := filepath.Join(stateDir, "leases")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "devpool-3.json"), []byte(`{"poolHostname":"devpool","containerNumber":3,"repo":"https://github.com/example/app","branch":"feat-x","acquiredAt":"`+acquiredAt+`"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	bind := func(ctx context.Context, id, task string) (ops.LeaseTaskResult, error) {
+		return ops.BindLeaseTask(ctx, stateDir, id, task, nil)
+	}
+	for _, tt := range []struct {
+		id, task, refused string
+		exit              int
+	}{
+		{leaseID, "task-1", "", 0},
+		{leaseID, "task-2", "task_differs", 3},
+		{"devpool-9/" + acquiredAt, "task-1", "lease_not_found", 3},
+	} {
+		var out bytes.Buffer
+		exit := runLeaseTaskCmd([]string{"--lease-id", tt.id, "--task", tt.task, "--json"}, &out, bind)
+		if exit != tt.exit {
+			t.Fatalf("lease %s task %s: exit %d, want %d, stdout %s", tt.id, tt.task, exit, tt.exit, out.String())
+		}
+		if tt.refused == "" {
+			var bound ops.LeaseTaskResult
+			if err := json.Unmarshal(out.Bytes(), &bound); err != nil || bound.LeaseID != tt.id || bound.Task != tt.task || bound.Opened != nil || bound.Error != "" {
+				t.Fatalf("binding = %s, want lease %s and task %s", &out, tt.id, tt.task)
+			}
+			continue
+		}
+		var refusal struct {
+			Refused ops.LeaseTaskRefusalError `json:"refused"`
+		}
+		if err := json.Unmarshal(out.Bytes(), &refusal); err != nil || refusal.Refused.Code != tt.refused || refusal.Refused.Message == "" {
+			t.Fatalf("refusal = %s, want %s with a message", &out, tt.refused)
+		}
 	}
 }

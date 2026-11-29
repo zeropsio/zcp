@@ -1,5 +1,7 @@
 # Develop guidance on a repository's branches (`hq_change.go`)
 
+- HC-LEASETASK — A status envelope carries the task of a told lease and omits the task of an untold lease, including when it can only read the records.
+
 - HC-DESCRIBE — A described Draft still ready on the addressed commit offers its author the running Draft's address and Accept. Breaks: the author cannot look at running draft work or is sent to a retired control or to Merge.
 - HC-WORKTRIGGER — A draft requires a Preview build for its first version, setup files, changed parts or a missing stage half, in that order. A stage with an unrecorded setup could cover one unmatched part. The setup repository and ordinary work require none. Breaks: a setup change is offered for Accept without a Preview build, or ordinary work builds before Accept.
 - HC-WORKADMIT — Describing a draft that requires a Preview build needs HQ's pass for a work build at its current head and main. A person asking for a build adds no requirement to describe. Breaks: a description offers Accept based on a pass for an older revision or main.

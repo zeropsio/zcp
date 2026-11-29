@@ -28,9 +28,10 @@ import (
 const (
 	leaseAcquireUsage = "usage: zcp lease acquire --pool <pool> --branch <branch> [--repo <repo URL>] --json"
 	leaseReleaseUsage = "usage: zcp lease release --branch <branch> [--repo <repo URL>] --json or zcp lease release --lease-id <id> --json"
+	leaseTaskUsage    = "usage: zcp lease task --lease-id <id> --task <taskId> --json"
 	// zcp starts warm-clone itself (ops.LeaseDeps.HoldWarmClone).
 	leaseWarmCloneUsage = "usage: zcp lease warm-clone --pool <pool> --container <container id>"
-	leaseUsage          = leaseAcquireUsage + "\n" + leaseReleaseUsage + "\n" + leaseWarmCloneUsage
+	leaseUsage          = leaseAcquireUsage + "\n" + leaseReleaseUsage + "\n" + leaseTaskUsage + "\n" + leaseWarmCloneUsage
 )
 
 // The verb supplies its name when the container prerequisite fails.
@@ -62,7 +63,7 @@ const leaseAcquireBudget = 900 * time.Second
 // its own holds it (runLeaseWarmClone).
 const leaseBackgroundWait = 20 * time.Second
 
-// runLeaseCmd dispatches acquire and release. args is everything after
+// runLeaseCmd dispatches the lease verbs. args is everything after
 // "lease"; resolve builds the lease operations' deps in this container.
 func runLeaseCmd(args []string, stdout io.Writer, resolve func(context.Context) (ops.LeaseDeps, error)) int {
 	launch := time.Now()
@@ -83,6 +84,9 @@ func runLeaseCmd(args []string, stdout io.Writer, resolve func(context.Context) 
 	}
 	if len(args) > 0 && args[0] == "warm-clone" {
 		return runLeaseWarmClone(args[1:], stdout, resolve)
+	}
+	if len(args) > 0 && args[0] == "task" {
+		return runLeaseTaskCmd(args[1:], stdout, bindLiveLeaseTask)
 	}
 	if len(args) == 0 || (!acquire && args[0] != "release") {
 		return fail(leaseUsage)
@@ -162,6 +166,45 @@ func runLeaseCmd(args []string, stdout io.Writer, resolve func(context.Context) 
 	}
 	waitWithin(&background, leaseBackgroundWait)
 	return code
+}
+
+func runLeaseTaskCmd(args []string, stdout io.Writer, bind func(context.Context, string, string) (ops.LeaseTaskResult, error)) int {
+	fs := flag.NewFlagSet("lease task", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	id := fs.String("lease-id", "", "the identity of the lease holding")
+	task := fs.String("task", "", "the task the Mate bound to the lease")
+	asJSON := fs.Bool("json", false, "answer as JSON")
+	if err := fs.Parse(args); err != nil || fs.NArg() > 0 || !*asJSON || strings.TrimSpace(*id) == "" || strings.TrimSpace(*task) == "" {
+		printLeaseJSON(stdout, tools.LeaseReleaseFailedAnswer(platform.NewPlatformError(platform.ErrInvalidUsage, leaseTaskUsage, "")))
+		return tools.LeaseReleaseExitFailed
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	ctx, cancel := context.WithTimeout(ctx, leaseCallBudget)
+	defer cancel()
+	answer, err := bind(ctx, *id, *task)
+	var refusal *ops.LeaseTaskRefusalError
+	switch {
+	case errors.As(err, &refusal):
+		printLeaseJSON(stdout, struct {
+			Refused *ops.LeaseTaskRefusalError `json:"refused"`
+		}{Refused: refusal})
+		return tools.LeaseReleaseExitRefused
+	case err != nil:
+		printLeaseJSON(stdout, tools.LeaseReleaseFailedAnswer(err))
+		return tools.LeaseReleaseExitFailed
+	}
+	printLeaseJSON(stdout, answer)
+	return 0
+}
+
+func bindLiveLeaseTask(ctx context.Context, id, task string) (ops.LeaseTaskResult, error) {
+	rt := runtime.DetectFrom(mate.LiveLookup(mate.LiveEnvStorePath))
+	if !rt.InContainer || !rt.MateEnabled {
+		return ops.LeaseTaskResult{}, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+			"zcp lease task runs inside the Mate's zcp container.", "")
+	}
+	return ops.BindLeaseTask(ctx, runtime.ContainerStateDir, id, task, nil)
 }
 
 // runLeaseWarmClone is `zcp lease warm-clone`: the process that holds the

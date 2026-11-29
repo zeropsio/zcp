@@ -250,6 +250,7 @@ type LeaseView struct {
 	// (DP-17), credential-free (topology.RepoIdentity); "" for a lease zcp
 	// holds no record of, or an older record that names none.
 	Repo  string `json:"repo,omitempty"`
+	Task  string `json:"task,omitempty"`
 	State string `json:"state"`
 	// Unverified marks a state read from zcp's own record because the pool's
 	// orchestrator could not be asked (LeaseStatus of every pool).
@@ -963,6 +964,7 @@ type leaseRecord struct {
 	Lease             string `json:"lease"`
 	Branch            string `json:"branch,omitempty"`
 	Repo              string `json:"repo,omitempty"` // the repository's identity (topology.CanonicalRepoURL), never cloned from nor a credential; "" in an older record
+	Task              string `json:"task,omitempty"`
 	// Base is the main commit the branch was cut from when it was new to
 	// origin, so a lease joining its group later is cut from it too (DP-17);
 	// "" when the branch was tracked from origin, or in an older record.
@@ -983,7 +985,7 @@ func (r leaseRecord) alias() string { return leaseAlias(r.PoolHostname, r.Contai
 func (r leaseRecord) view(state string) LeaseView {
 	return LeaseView{
 		HolderID: r.HolderID, Alias: r.alias(), Pool: r.PoolHostname, ContainerHostname: r.ContainerHostname,
-		Branch: r.Branch, Repo: topology.RepoIdentity(r.Repo), State: state, AcquiredAt: r.AcquiredAt,
+		Branch: r.Branch, Repo: topology.RepoIdentity(r.Repo), Task: r.Task, State: state, AcquiredAt: r.AcquiredAt,
 	}
 }
 
@@ -1056,12 +1058,14 @@ func rewriteLeaseRecord(stateDir string, rec leaseRecord) (kept string, err erro
 		return "", err
 	}
 	defer unlock()
-	if kept := keptRecordNote(stateDir, rec); kept != "" {
+	current, found, kept := leaseRecordToKeep(stateDir, rec)
+	if kept != "" {
 		return kept, nil
 	}
-	if _, err := os.Stat(filepath.Join(leaseDir(stateDir), rec.alias()+".json")); errors.Is(err, os.ErrNotExist) {
+	if !found {
 		return rec.alias() + "'s record is gone — a release elsewhere dropped it — so zcp did not write it again", nil
 	}
+	rec.Task = current.Task
 	return "", writeLeaseRecordLocked(stateDir, rec)
 }
 
@@ -1542,10 +1546,17 @@ const recordDroppedTail = "; the record is dropped"
 // container), or it cannot be read — and "" when it is rec's, or there is
 // none.
 func keptRecordNote(stateDir string, rec leaseRecord) string {
+	_, _, note := leaseRecordToKeep(stateDir, rec)
+	return note
+}
+
+// leaseRecordToKeep also gives a metadata rewrite the current task, so a
+// checkout started before the Mate told the task cannot overwrite it.
+func leaseRecordToKeep(stateDir string, rec leaseRecord) (leaseRecord, bool, string) {
 	alias := rec.alias()
 	raw, err := os.ReadFile(filepath.Join(leaseDir(stateDir), alias+".json"))
 	if errors.Is(err, os.ErrNotExist) {
-		return ""
+		return leaseRecord{}, false, ""
 	}
 	var cur leaseRecord
 	if err == nil {
@@ -1553,11 +1564,11 @@ func keptRecordNote(stateDir string, rec leaseRecord) string {
 	}
 	switch {
 	case err != nil:
-		return fmt.Sprintf("%s's record could not be read (%v), so zcp kept it rather than drop a record it cannot tell is this lease's: remove .zcp/state/leases/%s.json if no lease of yours should be recorded there", alias, err, alias)
+		return leaseRecord{}, false, fmt.Sprintf("%s's record could not be read (%v), so zcp kept it rather than drop a record it cannot tell is this lease's: remove .zcp/state/leases/%s.json if no lease of yours should be recorded there", alias, err, alias)
 	case cur.Lease != rec.Lease || cur.ContainerID != rec.ContainerID || cur.HolderID != rec.HolderID:
-		return alias + " now names another lease — a zcp sharing this state directory took the pool's container again under it — so zcp left that lease's record, ssh alias and mount alone"
+		return leaseRecord{}, false, alias + " now names another lease — a zcp sharing this state directory took the pool's container again under it — so zcp left that lease's record, ssh alias and mount alone"
 	}
-	return ""
+	return cur, true, ""
 }
 
 // leaseRecordReplaced reports whether the record at rec's alias is not rec's
