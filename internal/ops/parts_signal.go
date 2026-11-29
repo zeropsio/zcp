@@ -156,20 +156,29 @@ esac`
 	return parts, standing == "changed", nil
 }
 
-// HasPartWithoutStage relates declared build setups to their recorded stage
-// halves, including a stage that runs the part's alternate setup.
+// HasPartWithoutStage reports when the declared parts outnumber their possible
+// stage matches. An unrecorded setup could cover one otherwise uncovered part.
 func (s PartsSignal) HasPartWithoutStage(stages []topology.StageRef) bool {
 	covered := make(map[string]bool, len(stages))
+	unresolved := 0
 	for _, stage := range stages {
 		setup := stage.SetupName
-		if setup == "" && len(s.YAMLParts) == 1 {
-			setup = s.YAMLParts[0]
-		} else if part := s.environmentPart[setup]; part != "" {
+		if setup == "" {
+			unresolved++
+			continue
+		}
+		if part := s.environmentPart[setup]; part != "" {
 			setup = part
 		}
 		covered[setup] = true
 	}
-	return slices.ContainsFunc(s.YAMLParts, func(part string) bool { return !covered[part] })
+	missing := 0
+	for _, part := range s.YAMLParts {
+		if !covered[part] {
+			missing++
+		}
+	}
+	return missing > unresolved
 }
 
 func parsePartsSignal(out, hostname, devSetup string) PartsSignal {

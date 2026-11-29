@@ -23,27 +23,35 @@ import (
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
-// witness: internal/tools/work_build.go | case facts.setupFiles: → case facts.setupFiles && !facts.stageSetChanged:
+// witness: internal/ops/parts_signal.go | return missing > unresolved → return missing > 0
 func TestWorkBuildTrigger_HCWorkTrigger_PicksFirstRequiredBuild(t *testing.T) {
 	t.Parallel()
+	multiPart := ops.PartsSignal{YAMLParts: []string{"api", "web"}}
+	unrecordedSetups := []topology.StageRef{{Hostname: "apistage"}, {Hostname: "webstage"}}
 	for _, tt := range []struct {
-		name  string
-		facts workBuildFacts
-		want  hq.PreviewBuildTrigger
+		name   string
+		facts  workBuildFacts
+		parts  ops.PartsSignal
+		stages []topology.StageRef
+		want   hq.PreviewBuildTrigger
 	}{
-		{"first version", workBuildFacts{firstVersion: true}, "first_version"},
-		{"setup files", workBuildFacts{setupFiles: true}, "setup_files"},
-		{"stage set changed", workBuildFacts{stageSetChanged: true}, "parts_changed"},
-		{"part has no stage", workBuildFacts{pairMissing: true}, "pair_missing"},
-		{"ordinary diff", workBuildFacts{}, ""},
-		{"first version before other triggers", workBuildFacts{firstVersion: true, setupFiles: true, stageSetChanged: true, pairMissing: true}, "first_version"},
-		{"setup files before changed parts", workBuildFacts{setupFiles: true, stageSetChanged: true, pairMissing: true}, "setup_files"},
-		{"changed parts before missing stage", workBuildFacts{stageSetChanged: true, pairMissing: true}, "parts_changed"},
-		{"setup repository", workBuildFacts{repo: "group", firstVersion: true, setupFiles: true, stageSetChanged: true, pairMissing: true}, ""},
+		{name: "first version", facts: workBuildFacts{firstVersion: true}, want: "first_version"},
+		{name: "setup files", facts: workBuildFacts{setupFiles: true}, want: "setup_files"},
+		{name: "stage set changed", facts: workBuildFacts{stageSetChanged: true}, want: "parts_changed"},
+		{name: "part has no stage", parts: ops.PartsSignal{YAMLParts: []string{"api"}}, want: "pair_missing"},
+		{name: "ordinary diff", parts: multiPart, stages: []topology.StageRef{{Hostname: "apistage", SetupName: "api"}, {Hostname: "webstage", SetupName: "web"}}},
+		{name: "multi-part draft with unrecorded stage setups", parts: multiPart, stages: unrecordedSetups},
+		{name: "one unrecorded setup for two parts", parts: multiPart, stages: unrecordedSetups[:1], want: "pair_missing"},
+		{name: "first version before other triggers", facts: workBuildFacts{firstVersion: true, setupFiles: true, stageSetChanged: true, pairMissing: true}, want: "first_version"},
+		{name: "setup files before changed parts", facts: workBuildFacts{setupFiles: true, stageSetChanged: true, pairMissing: true}, want: "setup_files"},
+		{name: "changed parts before missing stage", facts: workBuildFacts{stageSetChanged: true, pairMissing: true}, want: "parts_changed"},
+		{name: "setup repository", facts: workBuildFacts{repo: "group", firstVersion: true, setupFiles: true, stageSetChanged: true, pairMissing: true}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := workBuildTrigger(tt.facts); got != tt.want {
+			facts := tt.facts
+			facts.pairMissing = facts.pairMissing || tt.parts.HasPartWithoutStage(tt.stages)
+			if got := workBuildTrigger(facts); got != tt.want {
 				t.Errorf("trigger = %q, want %q", got, tt.want)
 			}
 		})
