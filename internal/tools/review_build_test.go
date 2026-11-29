@@ -758,17 +758,17 @@ func (s *previewJoinedStage) GetProcess(_ context.Context, _ string) (*platform.
 	return &s.process, nil
 }
 
-// witness: internal/tools/review_build_run.go | return fmt.Sprintf("exit %d", exitStatus) → return "the platform reported a build failure"
-func TestReviewStage_RBFailReason_ReportsSafeExitStatus(t *testing.T) {
+// witness: internal/tools/review_build_run.go | reason = line → reason = "the platform reported a build failure"
+func TestReviewStage_RBFailReason_ReportsVersionBuildDiagnostic(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name, log, want string
 		logErr          error
 	}{
-		{name: "build command exits", log: "running build commands\nexit 1", want: "exit 1"},
-		{name: "builder wrapper follows the exit", log: "exit 1\n[BUILD ERROR] running build commands failed", want: "exit 1"},
-		{name: "arbitrary command output", log: "Error: private build output", want: "BUILD_FAILED"},
-		{name: "unreadable log", logErr: errors.New("log access unavailable"), want: "BUILD_FAILED"},
+		{name: "build command exits", log: "running build commands\nexit 1", want: "build: exit 1"},
+		{name: "builder wrapper follows diagnostic", log: "Error: build command returned exit 1\n[BUILD ERROR] running build commands failed", want: "build: Error: build command returned exit 1"},
+		{name: "long diagnostic", log: "Error: " + strings.Repeat("é", 300), want: "build: Error: " + strings.Repeat("é", 286)},
+		{name: "unreadable log", logErr: errors.New("log access unavailable"), want: "build: BUILD_FAILED"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
