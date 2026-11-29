@@ -21,7 +21,8 @@
 - RB-RESUME — A named in-flight candidate is waited to its result without starting another build.
 - RB-DEVWATCH — The dev git observer reads a replacement when its state watch reopens or uses its retry wake when reopening fails.
 - RB-WATCH — The Preview observer reads a replacement when its state watch reopens or uses its stand-up wake when reopening fails.
-- RB-QUEUE — The next observer pass can start a queued build again after a job that never sent Take. A job that did send Take keeps its claim until HQ retires the build.
+- RB-RELINK — When the Mate links, the Preview observer takes builds left in its queue once each, oldest first. A later link return does not take those builds again.
+- RB-QUEUE — A fresh observer wake can resume a queued build whose Take could not have been recorded, even if the wake arrives as the job exits. A refused or possibly recorded Take is kept until HQ retires the build.
 - RB-DESCRIBEHEAD — A description write addresses the checkout’s captured head so HQ refuses words for a moved change.
 - RB-NEEDED — An existing inactive version leaves its build unavailable. Observation under an inherited take cannot start a candidate that was never submitted.
 - RB-CURRENT — A named active candidate reports only its health. A stopped private service or an unhealthy public path fails the named part.
