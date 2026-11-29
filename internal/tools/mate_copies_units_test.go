@@ -110,6 +110,76 @@ func TestMateCopies_MCBoot_ClassicCopiesStartUnknown(t *testing.T) {
 	}
 }
 
+// witness: internal/tools/mate_copies.go | ops.StoreMateLeaseServers(d.StateDir, o.statusPath, info, states, read.ReadAt) → ops.StoreMateLeaseServers(d.StateDir, o.statusPath, info, states, time.Time{})
+func TestMateCopies_MCBootLeaseServers_PublishesCurrentServers(t *testing.T) {
+	t.Parallel()
+	const previewURL = "https://devpool-abc1-9003.prg1.zerops.app"
+	type server struct{ name, status, url string }
+	for _, tc := range []struct {
+		name   string
+		silent bool
+		want   []server
+	}{
+		{name: "held Draft with a running server", want: []server{{"web", "running", previewURL}, {"worker", "stopped", ""}}},
+		{name: "unread supervisor", silent: true, want: []server{{"web", "starting", previewURL}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				dir := t.TempDir()
+				path := filepath.Join(dir, "status.json")
+				writeDevpoolLeaseFile(t, dir)
+				previous := time.Now().UTC().Add(-time.Minute)
+				if err := ops.PublishMateLeases(dir, path); err != nil {
+					t.Fatal(err)
+				}
+				if err := mate.UpdateStatus(path, func(s *mate.Status) {
+					lease := &s.Copies.Leases[0]
+					lease.State, lease.StateAt = mate.CopyStarting, previous.Format(time.RFC3339Nano)
+					lease.DevServers = &[]topology.DevServerState{{Name: "web", Port: 3000, Status: "starting", URL: previewURL, ReadAt: previous}}
+					lease.DevServersReadAt = lease.StateAt
+				}); err != nil {
+					t.Fatal(err)
+				}
+				if err := ops.PublishMateLeasesAtBoot(dir, path, previous.Add(time.Second)); err != nil {
+					t.Fatal(err)
+				}
+				pool := platform.ServiceStack{ID: "svc-pool", Name: "devpool", ProjectID: "proj-1", Status: "ACTIVE", SubdomainAccess: true,
+					Ports:                []platform.Port{{Port: 9003, Protocol: "tcp", HTTPSupport: true}},
+					ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1"}}
+				client := platform.NewMock().WithServices([]platform.ServiceStack{pool}).WithService(&pool).
+					WithProject(&platform.Project{ID: "proj-1", SubdomainHost: "abc1.prg1.zerops.app"}).
+					WithServiceEnv("svc-pool", []platform.ServiceEnvVar{{Key: "API_TOKEN", Content: "test-bearer"}})
+				container := devservertest.NewSupervised(`{"version":1,"previewPortBase":9000,"servers":[{"name":"web","port":3000,"command":"run web","preview":true},{"name":"worker","command":"run worker"}]}`)
+				container.StableNumber = 3
+				container.Servers["worker"].Status = devsup.StatusStopped
+				container.Silent = tc.silent
+				deps := ops.LeaseDeps{Client: client, ProjectID: "proj-1", StateDir: dir, SSH: container,
+					Swarm: func(string, string) ops.SwarmAPI { return mateCopySwarm{} }, Env: func(string) (string, bool) { return "", false }}
+				observer := &mateCopyObserver{statusPath: path, log: func(message string) { t.Log(message) }}
+				for attempt := range 2 {
+					observer.bootLeases(t.Context(), deps)
+					synctest.Wait()
+					status, err := mate.ReadStatus(path)
+					if err != nil {
+						t.Fatal(err)
+					}
+					read := status.Copies.Leases[0].DevServers
+					var got []server
+					if read != nil {
+						for _, v := range *read {
+							got = append(got, server{v.Name, v.Status, v.URL})
+						}
+					}
+					if !slices.Equal(got, tc.want) {
+						t.Fatalf("boot read %d published %+v, want %+v", attempt+1, got, tc.want)
+					}
+				}
+			})
+		})
+	}
+}
+
 // witness: internal/tools/mate_copies.go | o.startWait(ctx, result.key, result.target, d) → _ = d
 func TestMateCopies_MCWrite_WaitsForTheNextEventAfterAWriteFailure(t *testing.T) {
 	t.Parallel()

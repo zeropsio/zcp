@@ -8,5 +8,6 @@
 - MC-WATCH-LOSS — When service metadata watch events are lost, the Mate copy list catches up with created and removed dev services without waiting for another metadata write.
 - MC-WRITE — When a state answer could not be written, its next transition still has one held wait.
 - MC-BOOT — Boot publishes a newly discovered or previously held classic copy as unknown, preserving a newer report.
+- MC-BOOT-LEASE-SERVERS — Boot refreshes a held Draft's dev-server statuses and preview address from a successful supervisor read, so an older Draft whose server is running has its address in Sites.
 - MC-ENDED — Opening a lease whose recorded identity no longer matches the Draft reports that the Draft ended.
 - MC-BRANCH — Opening a classic dev half refuses a Draft whose branch is no longer checked out there.
