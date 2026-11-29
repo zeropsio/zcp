@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"testing/synctest"
@@ -1277,19 +1278,160 @@ func TestPreviewFinish_RBFinish_ReplaysTheSameResult(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/review_build_watch.go | if result.job.retired || result.beforeTake { → if result.job.retired {
+// witness: internal/tools/review_build_watch.go | if action == previewTake && (o.taking != nil || previewMain(doc.Mate, build.Repo) == "") { → if action == previewTake && previewMain(doc.Mate, build.Repo) == "" {
+func TestPreviewWatch_RBRelink_ReturnClaimsQueuedBuildsOldestFirst(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, initialLink string
+		withStage         bool
+	}{
+		{"link returns with queued stage builds", hq.MateLinkNotLinked, true},
+		{"observer starts on a linked Mate", hq.MateLinkLinked, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				d := previewTestDeps(t)
+				if tc.withStage {
+					meta := &workflow.ServiceMeta{Hostname: "apidev", HQ: &workflow.HQRepoRef{AppID: "app", Repo: "code"},
+						Stages: []topology.StageRef{{Hostname: "apistage", SetupName: "api"}}}
+					if err := workflow.WriteServiceMeta(d.stateDir, meta); err != nil {
+						t.Fatal(err)
+					}
+				}
+				state := previewTestState(t, hqtest.PreviewQueued)
+				state.Link = tc.initialLink
+				const oldest, newest = "older", "newer"
+				state.Mate.PreviewBuilds[0].ID = oldest
+				second := state.Mate.PreviewBuilds[0]
+				second.ID, second.Number, second.At = newest, 8, "2026-11-28T12:01:00Z"
+				state.Mate.PreviewBuilds = append(state.Mate.PreviewBuilds, second)
+
+				releaseOldest := make(chan struct{})
+				oldestProgress := make(chan struct{})
+				var mu sync.Mutex
+				var claimed []string
+				const takeRoot = "/api/mate/preview-builds/"
+				d.httpClient = checkLogDoer(func(req *http.Request) (*http.Response, error) {
+					switch req.URL.Path {
+					case "/api/mate/recipe/mate":
+						return previewTestAnswer(hqtest.PreviewTierAbsent), nil
+					case takeRoot + oldest + "/take", takeRoot + newest + "/take":
+						id := strings.TrimSuffix(strings.TrimPrefix(req.URL.Path, takeRoot), "/take")
+						if id == oldest {
+							select {
+							case <-releaseOldest:
+							case <-req.Context().Done():
+								return nil, req.Context().Err()
+							}
+						}
+						mu.Lock()
+						defer mu.Unlock()
+						if slices.Contains(claimed, id) {
+							t.Errorf("repeated Take of %s", id)
+							return previewTestRefusal(http.StatusConflict, hqtest.PreviewAlreadyTaken), nil
+						}
+						claimed = append(claimed, id)
+						receipt := hqtest.PreviewTakenEmpty
+						if tc.withStage {
+							receipt = hqtest.PreviewTaken
+						}
+						return previewTestAnswer(strings.NewReplacer("build-1", id, "take-1", "take-"+id).Replace(receipt)), nil
+					case takeRoot + oldest + "/progress", takeRoot + newest + "/progress":
+						if req.URL.Path == takeRoot+oldest+"/progress" {
+							close(oldestProgress)
+						}
+						<-req.Context().Done()
+						return nil, req.Context().Err()
+					default:
+						return nil, fmt.Errorf("unexpected request %s", req.URL.Path)
+					}
+				})
+				changed := make(chan struct{}, 1)
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				o := previewObserver{read: func() (hq.MateStateDocument, error) { return state, nil }, deps: func(context.Context) (devGitDeps, bool) { return d, true },
+					log: func(line string) { t.Log(line) }, jobs: make(map[string]*previewJob), retry: make(chan previewRetry), done: make(chan previewDone)}
+				go o.run(ctx, changed, nil)
+				synctest.Wait()
+				if tc.initialLink == hq.MateLinkNotLinked {
+					if len(claimed) != 0 {
+						t.Fatalf("claims while offline: %v", claimed)
+					}
+					state.Link = hq.MateLinkLinked
+					changed <- struct{}{}
+					synctest.Wait()
+				}
+				if len(claimed) != 0 {
+					t.Fatalf("claimed %v while the oldest Take was pending", claimed)
+				}
+				close(releaseOldest)
+				synctest.Wait()
+				if !slices.Equal(claimed, []string{oldest, newest}) {
+					t.Fatalf("claims after one wake = %v, want [%s %s]", claimed, oldest, newest)
+				}
+				if tc.withStage {
+					select {
+					case <-oldestProgress:
+					default:
+						t.Fatal("the oldest claimed build did not reach stage progress")
+					}
+				}
+
+				// A wake before HQ's replacement lands can still read the old queue.
+				changed <- struct{}{}
+				synctest.Wait()
+				state.Link = hq.MateLinkNotLinked
+				changed <- struct{}{}
+				synctest.Wait()
+				building := ""
+				if tc.withStage {
+					first := strings.NewReplacer("build-1", oldest, "take-1", "take-"+oldest).Replace(hqtest.PreviewBuilding)
+					second := strings.NewReplacer("build-1", newest, "take-1", "take-"+newest).Replace(hqtest.PreviewBuilding)
+					building = first + "," + second
+				}
+				state = previewTestState(t, building)
+				changed <- struct{}{}
+				synctest.Wait()
+				if !slices.Equal(claimed, []string{oldest, newest}) {
+					t.Errorf("claims after a second link return = %v, want [%s %s]", claimed, oldest, newest)
+				}
+			})
+		})
+	}
+}
+
+// witness: internal/tools/review_build_watch.go | if job.beforeTake && job.pass != o.pass { → if job.beforeTake && job.pass == o.pass {
 func TestPreviewWatch_RBQueue_NextPassCanTakeAfterAnUnsentJob(t *testing.T) {
 	t.Parallel()
-	for _, failBeforeTake := range []bool{true, false} {
-		t.Run(fmt.Sprint(failBeforeTake), func(t *testing.T) {
+	for _, tc := range []struct {
+		name                            string
+		failBeforeTake, overlap, hqBusy bool
+	}{
+		{name: "link fails before Take", failBeforeTake: true},
+		{name: "link returns before the unsent job exits", failBeforeTake: true, overlap: true},
+		{name: "link drops after a pre-write failure", hqBusy: true},
+		{name: "HQ refuses the Take"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				d := previewTestDeps(t)
 				state := previewTestState(t, hqtest.PreviewQueued)
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				finishRead := make(chan struct{})
 				reads := 0
 				read := func() (hq.MateStateDocument, error) {
 					reads++
-					if failBeforeTake && reads == 2 {
+					if tc.failBeforeTake && reads == 2 {
+						if tc.overlap {
+							select {
+							case <-finishRead:
+							case <-ctx.Done():
+							}
+							return hq.MateStateDocument{Link: hq.MateLinkNotLinked}, nil
+						}
 						return hq.MateStateDocument{}, errors.New("the link state is temporarily unreadable")
 					}
 					return state, nil
@@ -1301,8 +1443,11 @@ func TestPreviewWatch_RBQueue_NextPassCanTakeAfterAnUnsentJob(t *testing.T) {
 					case "/api/mate/recipe/mate":
 						return previewTestAnswer(hqtest.PreviewTierAbsent), nil
 					case "/api/mate/preview-builds/build-1/take":
-						if !failBeforeTake && !took {
+						if !tc.failBeforeTake && !took {
 							took = true
+							if tc.hqBusy {
+								return previewTestRefusal(http.StatusServiceUnavailable, hqtest.PreviewHQBusy), nil
+							}
 							return previewTestRefusal(http.StatusConflict, hqtest.PreviewEnded), nil
 						}
 						state = previewTestState(t, "") // HQ passed the empty stage set.
@@ -1311,19 +1456,36 @@ func TestPreviewWatch_RBQueue_NextPassCanTakeAfterAnUnsentJob(t *testing.T) {
 						return nil, fmt.Errorf("unexpected request %s", req.URL.Path)
 					}
 				})
+				failed := make(chan struct{}, 1)
 				o := previewObserver{read: read, deps: func(context.Context) (devGitDeps, bool) { return d, true },
-					log: func(line string) { t.Log(line) }, jobs: make(map[string]*previewJob), retry: make(chan previewRetry), done: make(chan previewDone)}
-				ctx, cancel := context.WithCancel(t.Context())
-				defer cancel()
+					log: func(line string) {
+						t.Log(line)
+						select {
+						case failed <- struct{}{}:
+						default:
+						}
+					}, jobs: make(map[string]*previewJob), retry: make(chan previewRetry), done: make(chan previewDone)}
 				go o.run(ctx, changed, nil)
 				synctest.Wait()
+				if tc.hqBusy {
+					state.Link = hq.MateLinkNotLinked
+					changed <- struct{}{}
+					<-failed
+					synctest.Wait()
+					state.Link = hq.MateLinkLinked
+				}
 				if len(state.Mate.PreviewBuilds) != 1 {
 					t.Fatal("build settled on the first pass")
 				}
 				changed <- struct{}{}
 				synctest.Wait()
-				if passed := len(state.Mate.PreviewBuilds) == 0; passed != failBeforeTake {
-					t.Errorf("the queued build settled on the next pass: %t, want %t", passed, failBeforeTake)
+				if tc.overlap {
+					close(finishRead)
+					synctest.Wait()
+				}
+				wantPassed := tc.failBeforeTake || tc.hqBusy
+				if passed := len(state.Mate.PreviewBuilds) == 0; passed != wantPassed {
+					t.Errorf("the queued build settled on the next pass: %t, want %t", passed, wantPassed)
 				}
 			})
 		})

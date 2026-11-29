@@ -11,20 +11,29 @@ import (
 )
 
 type previewWork struct {
-	app           string
-	build         hq.PreviewBuild
-	read          func() (hq.MateStateDocument, error)
-	changed       <-chan struct{}
-	retryAt       func(context.Context, time.Time) error
-	takeAttempted bool
+	app       string
+	build     hq.PreviewBuild
+	read      func() (hq.MateStateDocument, error)
+	changed   <-chan struct{}
+	retryAt   func(context.Context, time.Time) error
+	afterTake func()
+	keepTake  bool // The Take was refused or may have been recorded.
+}
+
+func (w *previewWork) advanceQueue() {
+	if next := w.afterTake; next != nil {
+		w.afterTake = nil
+		next()
+	}
 }
 
 type previewJob struct {
-	head           string
-	changed, ready chan struct{}
-	cancel         context.CancelFunc
-	next           time.Time
-	done, retired  bool
+	head                      string
+	changed, ready            chan struct{}
+	cancel                    context.CancelFunc
+	next                      time.Time
+	pass                      uint64
+	done, retired, beforeTake bool
 }
 
 type previewRetry struct {
@@ -40,13 +49,16 @@ type previewDone struct {
 }
 
 type previewObserver struct {
-	read    func() (hq.MateStateDocument, error)
-	log     func(string)
-	deps    func(context.Context) (devGitDeps, bool)
-	jobs    map[string]*previewJob
-	retry   chan previewRetry
-	done    chan previewDone
-	workers sync.WaitGroup
+	read     func() (hq.MateStateDocument, error)
+	log      func(string)
+	deps     func(context.Context) (devGitDeps, bool)
+	jobs     map[string]*previewJob
+	retry    chan previewRetry
+	done     chan previewDone
+	taking   *previewJob
+	takeDone chan struct{}
+	pass     uint64
+	workers  sync.WaitGroup
 }
 
 // KeepMatePreviewBuild watches the link's actionable list. The observer owns
@@ -81,7 +93,8 @@ func (o *previewObserver) run(ctx context.Context, changed, standupDone <-chan s
 		}
 	}()
 
-	o.look(ctx)
+	o.takeDone = make(chan struct{})
+	o.look(ctx, true)
 	for {
 		var next time.Time
 		for _, job := range o.jobs {
@@ -110,13 +123,13 @@ func (o *previewObserver) run(ctx context.Context, changed, standupDone <-chan s
 				changed = nil
 				continue
 			}
-			o.look(ctx)
+			o.look(ctx, true)
 		case _, open := <-standupDone:
 			if !open {
 				standupDone = nil
 				continue
 			}
-			o.look(ctx)
+			o.look(ctx, true)
 		case retry := <-o.retry:
 			retry.job.next = retry.at
 		case now := <-alarm:
@@ -126,25 +139,42 @@ func (o *previewObserver) run(ctx context.Context, changed, standupDone <-chan s
 					job.ready <- struct{}{}
 				}
 			}
+		case <-o.takeDone:
+			o.taking = nil
+			o.look(ctx, false)
 		case result := <-o.done:
 			result.job.done = true
+			result.job.beforeTake = result.beforeTake
 			result.job.next = time.Time{}
-			if result.job.retired || result.beforeTake {
+			if result.job.retired {
 				delete(o.jobs, result.id)
 			}
 			if result.err != nil {
 				o.log(result.err.Error())
 			}
+			if o.taking == result.job {
+				o.taking = nil
+				o.look(ctx, false)
+			}
 		}
 	}
 }
 
-func (o *previewObserver) look(ctx context.Context) {
+func (o *previewObserver) look(ctx context.Context, woke bool) {
+	if woke {
+		o.pass++
+	}
 	doc, err := o.read()
 	if err != nil || doc.Link != hq.MateLinkLinked || doc.Mate == nil || doc.Mate.PreviewBuilds == nil {
 		return
 	}
 	for id, job := range o.jobs {
+		// A link wake can arrive before a worker reports that it never took
+		// the build. Keep that wake available when the worker finishes.
+		if job.beforeTake && job.pass != o.pass {
+			delete(o.jobs, id)
+			continue
+		}
 		build := previewBuildOn(doc.Mate, id)
 		if doc.Mate.AppID == nil || build == nil || build.Head != job.head || previewAdmission(doc.Link, *build) == previewIgnore {
 			job.cancel()
@@ -154,7 +184,7 @@ func (o *previewObserver) look(ctx context.Context) {
 			}
 			continue
 		}
-		if !job.done {
+		if woke && !job.done {
 			select {
 			case job.changed <- struct{}{}:
 			default:
@@ -164,12 +194,14 @@ func (o *previewObserver) look(ctx context.Context) {
 	if doc.Mate.AppID == nil {
 		return
 	}
+	// HQ supplies the list oldest first. Hold one turn through Take so
+	// worker scheduling cannot reverse that order.
 	for _, build := range doc.Mate.PreviewBuilds {
 		action := previewAdmission(doc.Link, build)
 		if o.jobs[build.ID] != nil || action == previewIgnore {
 			continue
 		}
-		if action == previewTake && previewMain(doc.Mate, build.Repo) == "" {
+		if action == previewTake && (o.taking != nil || previewMain(doc.Mate, build.Repo) == "") {
 			continue
 		}
 		if d, ok := o.deps(ctx); ok {
@@ -180,7 +212,7 @@ func (o *previewObserver) look(ctx context.Context) {
 
 func (o *previewObserver) start(ctx context.Context, d devGitDeps, mate *hq.MateState, build hq.PreviewBuild) {
 	run, cancel := context.WithCancel(ctx)
-	job := &previewJob{head: build.Head, changed: make(chan struct{}, 1), ready: make(chan struct{}, 1), cancel: cancel}
+	job := &previewJob{head: build.Head, changed: make(chan struct{}, 1), ready: make(chan struct{}, 1), cancel: cancel, pass: o.pass}
 	o.jobs[build.ID] = job
 	work := previewWork{app: *mate.AppID, build: build, read: o.read, changed: job.changed, retryAt: func(ctx context.Context, at time.Time) error {
 		select {
@@ -190,6 +222,15 @@ func (o *previewObserver) start(ctx context.Context, d devGitDeps, mate *hq.Mate
 		}
 		return previewChanged(ctx, job.ready)
 	}}
+	if build.State == hq.PreviewBuildQueued {
+		o.taking = job
+		work.afterTake = func() {
+			select {
+			case o.takeDone <- struct{}{}:
+			case <-ctx.Done():
+			}
+		}
+	}
 	o.workers.Go(func() {
 		defer cancel()
 		var err error
@@ -203,7 +244,7 @@ func (o *previewObserver) start(ctx context.Context, d devGitDeps, mate *hq.Mate
 				err = nil
 			}
 			select {
-			case o.done <- previewDone{id: build.ID, job: job, beforeTake: build.State == hq.PreviewBuildQueued && !work.takeAttempted, err: err}:
+			case o.done <- previewDone{id: build.ID, job: job, beforeTake: build.State == hq.PreviewBuildQueued && !work.keepTake, err: err}:
 			case <-ctx.Done():
 			}
 		}()
