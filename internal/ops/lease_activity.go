@@ -483,9 +483,7 @@ func leaseGroupsOf(records []leaseRecord) []leaseGroup {
 	for i := range groups {
 		g := &groups[i]
 		g.ambiguous = len(repos[g.branch]) > 1
-		slices.SortFunc(g.records, func(a, b leaseRecord) int {
-			return cmp.Or(cmp.Compare(a.AcquiredAt, b.AcquiredAt), cmp.Compare(a.alias(), b.alias()))
-		})
+		g.records = orderedLeaseGroup(g.records)
 	}
 	return groups
 }
