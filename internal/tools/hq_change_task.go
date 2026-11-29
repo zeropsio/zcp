@@ -42,7 +42,7 @@ func openBoundTask(ctx context.Context, hqc hq.Client, stateDir string, lease op
 		return ops.LeaseTaskChange{}, nil
 	}
 	change := open[i]
-	title := cmp.Or(change.Title, fmt.Sprintf("Work on %s", lease.Branch))
+	title := cmp.Or(change.Title, fmt.Sprintf("Work on #%d", change.Number))
 	ctx, cancel := context.WithTimeout(ctx, hqCallTimeout)
 	defer cancel()
 	opened, err := hqc.Once().OpenChangeWithTask(ctx, repo, title, lease.Branch, lease.Task)
