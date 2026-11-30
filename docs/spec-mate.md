@@ -2590,7 +2590,9 @@ phase and version status alone.
 
 The build tool takes the ID returned by HQ and returns its result from the same Take, progress
 and Finish path as Accept. A work pass records the running Preview and leaves the draft private.
-HQ can reuse a work pass for Accept at the same main and head. An Accept that zcp takes checks and
+The draft handover says that work pass still runs only when every part's app version is the current
+version in the Mate's published Preview set; a later build on any stage removes that claim. HQ can
+reuse a work pass for Accept at the same main and head. An Accept that zcp takes checks and
 finishes with the running versions, submitting nothing, when every taken stage's active app version
 is a work build's candidate of that main and head. Any other build ID that zcp takes has its own
 candidate. A public dynamic candidate declares the HTTP port its readiness check uses in its own
