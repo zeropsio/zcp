@@ -14,6 +14,7 @@ import (
 	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/hq/hqtest"
+	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/topology"
@@ -22,11 +23,22 @@ import (
 
 // witness: internal/tools/hq_change_description.go | server.Status == string(devsup.StatusRunning) → server.Status == string(devsup.StatusStopped)
 // witness: internal/tools/hq_change_description.go | if alreadyOnPreview { → if false {
+// witness: internal/tools/work_build.go | *(*preview)[i].AppVersionID != part.AppVersionID → *(*preview)[i].AppVersionID == part.AppVersionID
 func TestDescribe_HCDescribe_HandoverNamesAccept(t *testing.T) {
 	t.Parallel()
 	const head = hqtest.PreviewHead
 	const workingDraft = `{"number":7,"head":"` + head + `","standing":` + hqtest.ChangeDraftWorking + `}`
 	const draftURL = "https://devpool-abc1-9003.prg1.zerops.app"
+	workVersion, laterVersion := "work-version", "later-version"
+	build := &hq.PreviewBuild{Parts: []hq.PreviewBuildPart{{
+		PreviewStage: hq.PreviewStage{Part: "appstage"}, AppVersionID: workVersion,
+	}}}
+	current := []mate.PreviewStage{{Repo: "code", Part: "appstage", AppVersionID: &workVersion}}
+	replaced := []mate.PreviewStage{{Repo: "code", Part: "appstage", AppVersionID: &laterVersion}}
+	if !previewRunsWorkBuild("code", build, &current) || previewRunsWorkBuild("code", build, &replaced) || previewRunsWorkBuild("code", build, nil) {
+		t.Fatalf("work build current = %t, replaced = %t, unread = %t; want true, false, false",
+			previewRunsWorkBuild("code", build, &current), previewRunsWorkBuild("code", build, &replaced), previewRunsWorkBuild("code", build, nil))
+	}
 	servers := ops.DevServerStates(t.Context(), leasePoolMock(true), "proj-1", &ops.DevServerResult{
 		Hostname: "devpool-3", Pool: "devpool", Read: &ops.DevServers{
 			Hostname: "devpool-3", Service: "devpool",

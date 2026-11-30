@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/ops/git"
 	"github.com/zeropsio/zcp/internal/platform"
@@ -182,5 +183,24 @@ func requirePreviewBuildForDescribe(ctx context.Context, readGit git.SSHExecutor
 			"a Preview build is required: "+string(refusal),
 			fmt.Sprintf("Run zerops_workflow action=%q service=%q branch=%q, then describe the draft after the build passes.", changeVerbBuild, workcopy.name, workcopy.branch))
 	}
-	return workBuildPassed(build, workcopy.head, *repo.MainHead), nil
+	if !workBuildPassed(build, workcopy.head, *repo.MainHead) {
+		return false, nil
+	}
+	status, err := mate.ReadStatus(mate.StatusFilePath())
+	return err == nil && previewRunsWorkBuild(target.Repo, build, status.Preview), nil
+}
+
+func previewRunsWorkBuild(repo string, build *hq.PreviewBuild, preview *[]mate.PreviewStage) bool {
+	if build == nil || preview == nil || len(build.Parts) == 0 {
+		return false
+	}
+	for _, part := range build.Parts {
+		i := slices.IndexFunc(*preview, func(current mate.PreviewStage) bool {
+			return current.Repo == repo && current.Part == part.Part
+		})
+		if i < 0 || (*preview)[i].AppVersionID == nil || *(*preview)[i].AppVersionID != part.AppVersionID || part.AppVersionID == "" {
+			return false
+		}
+	}
+	return true
 }
