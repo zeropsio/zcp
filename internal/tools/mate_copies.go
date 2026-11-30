@@ -67,7 +67,7 @@ func EnsureMatePreview(ctx context.Context, d ops.LeaseDeps, httpClient ops.HTTP
 		return previewFailure("could not read the draft's preview server")
 	}
 	ds.Service = lease.Pool
-	server, ok := devsup.PreviewServer(ds.Servers())
+	server, ok := ds.Declared.PreviewForPool(lease.Pool)
 	if !ok {
 		return previewFailure("no preview server is declared for this draft")
 	}
@@ -124,7 +124,7 @@ func EnsureMatePreview(ctx context.Context, d ops.LeaseDeps, httpClient ops.HTTP
 			return previewFailure("preview server listens only on loopback")
 		}
 	}
-	current, ok := devsup.PreviewServer(result.Read.Servers())
+	current, ok := result.Read.Declared.PreviewForPool(lease.Pool)
 	if result.Read.DeclarationErr != nil || !ok || current.Name != server.Name || current.Port != server.Port {
 		return previewFailure("the draft's preview server changed while opening")
 	}

@@ -261,12 +261,17 @@ func TestMateCopies_MCWait_UnchangedStateKeepsOneWait(t *testing.T) {
 
 // non-parallel: the preview reporting entry point reads the process environment.
 // witness: internal/tools/mate_copies.go | reportPreviewCopy(ctx, d, req, lease, host, ds) →
+// witness: internal/ops/mate_server_wait.go | ds.Declared.PreviewForPool(service) → devsup.PreviewServer(ds.Declared.ForService(service))
 func TestMateCopies_MCPreviewState_PublishesThePreviewReport(t *testing.T) {
 	for _, tc := range []struct {
-		name   string
-		legacy bool
-		want   mate.CopyState
-	}{{"supported", false, mate.CopyRunning}, {"older supervisor", true, mate.CopyRunning}} {
+		name        string
+		legacy      bool
+		declaration string
+		want        mate.CopyState
+	}{
+		{"supported", false, `{"version":1,"previewPortBase":9000,"servers":[{"name":"web","port":3000,"command":"run web","preview":true}]}`, mate.CopyRunning},
+		{"older supervisor ignores a reserved listener", true, `{"version":1,"previewPortBase":9000,"servers":[{"name":"web","port":3000,"command":"run web"},{"name":"dos","port":9002,"command":"do not run"}]}`, mate.CopyRunning},
+	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
 			path := filepath.Join(dir, "status.json")
@@ -285,10 +290,12 @@ func TestMateCopies_MCPreviewState_PublishesThePreviewReport(t *testing.T) {
 				client := platform.NewMock().WithServices([]platform.ServiceStack{pool}).WithService(&pool).
 					WithProject(&platform.Project{ID: "proj-1", SubdomainHost: "abc1.prg1.zerops.app"}).
 					WithServiceEnv("svc-pool", []platform.ServiceEnvVar{{Key: "API_TOKEN", Content: "test-bearer"}})
-				c := devservertest.NewSupervised(`{"version":1,"previewPortBase":9000,"servers":[{"name":"web","port":3000,"command":"run web","preview":true}]}`)
+				c := devservertest.NewSupervised(tc.declaration)
 				c.StableNumber = 3
 				if tc.legacy {
 					c.Capabilities = nil
+					delete(c.Servers, "dos")
+					c.Servers["web"].PreviewPort = 9003
 				}
 				d := ops.LeaseDeps{Client: client, ProjectID: "proj-1", StateDir: dir, SSH: c,
 					Swarm: func(string, string) ops.SwarmAPI { return mateCopySwarm{} }, Env: func(string) (string, bool) { return "", false },
@@ -310,6 +317,8 @@ func TestMateCopies_MCPreviewState_PublishesThePreviewReport(t *testing.T) {
 }
 
 // witness: internal/tools/mate_copies.go | if state.Status == devsup.StatusStarting && ds.Supervisor.Supports(devsup.CapabilityWait) { → if true {
+// witness: internal/tools/mate_copies.go | ds.Declared.PreviewForPool(lease.Pool) → devsup.PreviewServer(ds.Servers())
+// witness: internal/tools/mate_copies.go | result.Read.Declared.PreviewForPool(lease.Pool) → devsup.PreviewServer(result.Read.Servers())
 func TestMateCopies_MCPreview_EnsuresTheSelectedServerAndReportsItsAddress(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -335,11 +344,13 @@ func TestMateCopies_MCPreview_EnsuresTheSelectedServerAndReportsItsAddress(t *te
 				client := platform.NewMock().WithServices([]platform.ServiceStack{pool}).WithService(&pool).
 					WithProject(&platform.Project{ID: "proj-1", SubdomainHost: "abc1.prg1.zerops.app"}).
 					WithServiceEnv("svc-pool", []platform.ServiceEnvVar{{Key: "API_TOKEN", Content: "test-bearer"}})
-				c := devservertest.NewSupervised(`{"version":1,"previewPortBase":9000,"servers":[{"name":"api","port":3001,"command":"run api"},{"name":"web","port":3000,"command":"run web","preview":true}]}`)
+				c := devservertest.NewSupervised(`{"version":1,"previewPortBase":9000,"servers":[{"name":"web","port":3000,"command":"run web"},{"name":"dos","port":9002,"command":"do not run"}]}`)
 				c.StableNumber = 3
+				delete(c.Servers, "dos")
+				c.Servers["web"].PreviewPort = 9003
 				if tc.initial == "starting" {
 					c.Servers["web"].Status = devsup.StatusStarting
-					c.WaitFinds = map[string]devsup.ServerState{"web": {Status: devsup.StatusRunning}}
+					c.WaitFinds = map[string]devsup.ServerState{"web": {Status: devsup.StatusRunning, PreviewPort: 9003}}
 				} else if tc.initial != "running" {
 					c.Servers["web"].Status = devsup.StatusStopped
 				}

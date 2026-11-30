@@ -117,7 +117,7 @@ func statusCopyReport(ds *DevServers, service string) (devsup.Status, bool) {
 	if ds.State.Format == 0 || ds.DeclarationErr != nil {
 		return "", false
 	}
-	server, ok := devsup.PreviewServer(ds.Declared.ForService(service))
+	server, ok := ds.Declared.PreviewForPool(service)
 	if !ok {
 		return devsup.StatusStopped, true
 	}
