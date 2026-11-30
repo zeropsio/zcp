@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
@@ -535,10 +536,6 @@ func (r *previewStageRun) observe(part *previewPart, read previewStageRead, stuc
 	if read.svc == nil {
 		return part.wait(seenNothing, "could not read the stage's candidate")
 	}
-	port, hasPort := ops.PreferredHTTPPort(read.svc.Ports)
-	if part.binding.public && !hasPort {
-		return part.wait(seenNothing, "the stage has no HTTP port")
-	}
 	found := read.found
 	if found.seen == seenAbsent && r.source == sourceRuns {
 		// Nothing is submitted for a stage that stopped running the source.
@@ -548,7 +545,8 @@ func (r *previewStageRun) observe(part *previewPart, read previewStageRead, stuc
 		}
 	}
 	part.read = previewStageRead{svc: read.svc, found: found}
-	part.source = reviewReadySource{source: r.deploy, setup: part.binding.stage.Setup, port: port.Port, public: part.binding.public,
+	part.source = reviewReadySource{source: r.deploy, setup: part.binding.stage.Setup, pool: part.binding.pool,
+		dynamic: part.binding.dynamic, public: part.binding.public,
 		path: new(string), tree: new(string), check: &ops.ReviewReadiness{}}
 	part.result.AppVersionID, part.result.Probe = found.id, nil
 	switch {
@@ -621,7 +619,7 @@ func (r *previewStageRun) submit(ctx context.Context, part *previewPart) (previe
 	}
 	var setupErr *reviewSetupError
 	if errors.As(err, &setupErr) {
-		return part.wait(submitRefused, "the stage setup is missing or invalid"), nil
+		return part.wait(submitRefused, previewReason(setupErr.Error())), nil
 	}
 	if reason := r.fetchFailure(ctx, part.result.Part, err); reason != "" {
 		if platform.ClassOf(err) == platform.ClassRefused {
@@ -999,13 +997,14 @@ func reviewReadStageVersion(ctx context.Context, d devGitDeps, serviceID, head, 
 // reviewReadySource changes only the build's setup, leaving its source tree
 // intact, and records the health path that setup gives the stage's probe.
 type reviewReadySource struct {
-	source ops.DeploySource
-	setup  string
-	port   int
-	public bool
-	path   *string
-	tree   *string
-	check  *ops.ReviewReadiness
+	source  ops.DeploySource
+	setup   string
+	pool    string
+	dynamic bool
+	public  bool
+	path    *string
+	tree    *string
+	check   *ops.ReviewReadiness
 }
 
 // readiness is the HTTP check the candidate's setup deploys with. A source the
@@ -1035,12 +1034,37 @@ func (s reviewReadySource) Open(ctx context.Context, repository, commit string) 
 		}
 		return ops.CommitSource{}, fmt.Errorf("open stage source: %w", err)
 	}
-	yaml, path, err := ops.ReviewStageSetup(opened.ZeropsYaml, s.setup, s.port, s.public)
+	listener, listens := devsup.Server{}, false
+	if !s.public && s.dynamic && s.pool != "" {
+		listener, listens = reviewDeclaredListener(opened.DevServersJSON, s.pool)
+	}
+	yaml, path, err := ops.ReviewStageSetup(opened.ZeropsYaml, s.setup, s.public || listens)
 	if err != nil {
 		_ = opened.Archive.Close()
+		var missingPort *ops.ReviewStagePortError
+		if listens && errors.As(err, &missingPort) {
+			err = fmt.Errorf("part %s's dev server %s listens on %d; setup %s declares no HTTP port in run.ports: add the port and a real start",
+				s.setup, listener.Name, listener.Port, s.setup)
+		}
 		return ops.CommitSource{}, &reviewSetupError{err: fmt.Errorf("prepare stage readiness: %w", err)}
 	}
 	*s.path, *s.tree, *s.check = path, opened.Tree, ops.ReviewReadinessOf(yaml, s.setup)
 	opened.ZeropsYaml = yaml
 	return opened, nil
+}
+
+// reviewDeclaredListener is the candidate declaration's proof that this
+// pooled part serves HTTP. Entries naming another pool or no pool say nothing
+// about this part; an entry without a port is a worker.
+func reviewDeclaredListener(body, pool string) (devsup.Server, bool) {
+	declaration, err := devsup.ParseDeclaration([]byte(body))
+	if err != nil {
+		return devsup.Server{}, false
+	}
+	for _, server := range declaration.Servers {
+		if server.Service == pool && server.Port > 0 {
+			return server, true
+		}
+	}
+	return devsup.Server{}, false
 }

@@ -182,6 +182,20 @@ func reviewStages(metas []*workflow.ServiceMeta, app, repo string) []topology.St
 	return stages
 }
 
+// reviewPoolForStage reads the pool half of stage's pair. A classic pair has
+// no pool and a stage outside this repository has no answer.
+func reviewPoolForStage(metas []*workflow.ServiceMeta, app, repo, stage string) string {
+	for _, meta := range metas {
+		if reviewPairOutside(meta, app, repo) || !meta.DevIsPool() {
+			continue
+		}
+		if slices.ContainsFunc(meta.Stages, func(candidate topology.StageRef) bool { return candidate.Hostname == stage }) {
+			return meta.Hostname
+		}
+	}
+	return ""
+}
+
 // reviewStageSetups fills an as-yet-unrecorded setup from the same tier rows
 // the stand-up uses. A missing row is not a hostname-shaped guess.
 func reviewStageSetups(stages []topology.StageRef, tier workflow.MateTier, repo string) error {

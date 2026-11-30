@@ -4,13 +4,23 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/zeropsio/zcp/internal/platform"
 	"gopkg.in/yaml.v3"
 )
 
+// ReviewStagePortError is a candidate setup that needs HTTP readiness but
+// declares no HTTP port of its own.
+type ReviewStagePortError struct{ Setup string }
+
+func (e *ReviewStagePortError) Error() string {
+	return fmt.Sprintf("setup %s declares no HTTP port in run.ports", e.Setup)
+}
+
 // ReviewStageSetup reads the candidate's HTTP probe path and wires it into
-// readiness when the stage already serves a public route. The platform keeps
-// the old version serving until readiness succeeds.
-func ReviewStageSetup(body, setup string, port int, public bool) (string, string, error) {
+// readiness when the candidate needs a public route. Its port comes from the
+// candidate setup, never the version currently serving. The platform keeps the
+// old version serving until readiness succeeds.
+func ReviewStageSetup(body, setup string, public bool) (string, string, error) {
 	var raw struct {
 		Zerops []map[string]any `yaml:"zerops"`
 		Other  map[string]any   `yaml:",inline"`
@@ -50,8 +60,9 @@ func ReviewStageSetup(body, setup string, port int, public bool) (string, string
 			}
 			return string(encoded), path, nil
 		}
-		if port <= 0 {
-			return "", "", fmt.Errorf("setup %s has no HTTP port for its readiness check", setup)
+		port, hasPort := reviewSetupHTTPPort(entry, get)
+		if !hasPort {
+			return "", "", &ReviewStagePortError{Setup: setup}
 		}
 		if deploy == nil {
 			deploy = make(map[string]any)
@@ -75,6 +86,28 @@ func ReviewStageSetup(body, setup string, port int, public bool) (string, string
 		return string(encoded), path, nil
 	}
 	return "", "", fmt.Errorf("setup %s is not in the version's zerops.yaml", setup)
+}
+
+// reviewSetupHTTPPort is the candidate setup's HTTP port: an explicit probe
+// port first, otherwise the preferred run.ports entry that declares HTTP
+// support. A plain TCP port is not an HTTP surface.
+func reviewSetupHTTPPort(entry, get map[string]any) (int, bool) {
+	if port, _ := get["port"].(int); port > 0 {
+		return port, true
+	}
+	run, _ := entry["run"].(map[string]any)
+	rawPorts, _ := run["ports"].([]any)
+	ports := make([]platform.Port, 0, len(rawPorts))
+	for _, raw := range rawPorts {
+		declared, _ := raw.(map[string]any)
+		port, _ := declared["port"].(int)
+		httpSupport, _ := declared["httpSupport"].(bool)
+		if port > 0 && httpSupport {
+			ports = append(ports, platform.Port{Port: port, HTTPSupport: true})
+		}
+	}
+	port, ok := PreferredHTTPPort(ports)
+	return port.Port, ok
 }
 
 // ReviewReadiness is the HTTP readiness check a stage setup deploys with; a
