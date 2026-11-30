@@ -382,7 +382,8 @@ func (o *previewObserver) start(ctx context.Context, d devGitDeps, mate *hq.Mate
 
 // Before Take, a bad stage inventory cannot be sent as an empty stage set:
 // an empty set would publish a version. Use the existing backoff before any
-// write to HQ, then leave the unsent Take for the next observer pass.
+// write to HQ, then leave the unsent Take for the next observer pass. A build
+// taken before a restart ends with its Finish.
 func (o *previewObserver) execute(ctx context.Context, d devGitDeps, work *previewWork) error {
 	hqc, err := hq.Open(d.httpClient, hqIdentity(d.rt))
 	if err != nil {
@@ -399,6 +400,9 @@ func (o *previewObserver) execute(ctx context.Context, d devGitDeps, work *previ
 			o.log(fmt.Sprintf("Preview build %s: %v", work.build.ID, err))
 		}
 		delay := reviewRetryDelay(work.waits.stage)
+		if delay == 0 && work.build.State == hq.PreviewBuildBuilding {
+			return finishUnreadPreviewBuild(ctx, hqc, work)
+		}
 		if delay == 0 {
 			return fmt.Errorf("the stage inventory was unavailable before Take")
 		}

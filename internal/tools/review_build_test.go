@@ -2182,6 +2182,24 @@ func (s *previewSlowInventory) ListServicesDirect(ctx context.Context, project s
 	return s.Client.ListServicesDirect(ctx, project)
 }
 
+// witness: internal/tools/review_build_watch.go | if delay == 0 && work.build.State == hq.PreviewBuildBuilding { → if delay == 0 && work.build.State == hq.PreviewBuildQueued {
+func TestPreviewWatch_RBUnreadStages_ATakenBuildEndsWithItsFinish(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		build := previewLineBuild(t, hqtest.PreviewBuilding, "a", "code")
+		r := newPreviewLineRun(t, build)
+		r.d.client.(*platform.Mock).WithError("ListServicesDirect", errors.New("the stages did not answer"))
+		r.watch()
+		time.Sleep(22 * time.Minute)
+		synctest.Wait()
+		want := hq.PreviewBuildFinish{TakeID: "take-a", Head: hqtest.PreviewHead, Outcome: hq.PreviewBuildUnavailable, Reason: "the stage inventory could not be read",
+			Parts: []hq.PreviewBuildPart{{PreviewStage: build.Parts[0].PreviewStage, Outcome: "not_run"}}}
+		if result, ended := r.finished("a"); !ended || !reflect.DeepEqual(result, want) {
+			t.Errorf("finished %t %+v, want %+v", ended, result, want)
+		}
+	})
+}
+
 // witness: internal/tools/review_build_take.go | if w.giveUp != nil { → if w.giveUp == nil {
 func TestPreviewWatch_RBGiveUp_ABuildThatWaitsForHQFreesItsStage(t *testing.T) {
 	t.Parallel()

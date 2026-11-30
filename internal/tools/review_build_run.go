@@ -133,6 +133,21 @@ func executePreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work 
 	return nil
 }
 
+// finishUnreadPreviewBuild ends a taken build whose stages could not be read.
+func finishUnreadPreviewBuild(ctx context.Context, hqc hq.Client, work *previewWork) error {
+	build := work.build
+	result := hq.PreviewBuildFinish{TakeID: build.TakeID, Head: build.Head, Outcome: hq.PreviewBuildUnavailable,
+		Reason: "the stage inventory could not be read", Parts: make([]hq.PreviewBuildPart, len(build.Parts))}
+	for i, part := range build.Parts {
+		result.Parts[i] = hq.PreviewBuildPart{PreviewStage: part.PreviewStage, Outcome: previewNotRun}
+	}
+	report := previewReport{hq: hqc, buildID: build.ID, waits: &work.waits, log: work.log}
+	if _, err := report.complete(ctx, result, nil); err != nil {
+		return fmt.Errorf("finish Preview build: %w", err)
+	}
+	return nil
+}
+
 func runPreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *previewWork, bindings []previewBinding) (hq.PreviewBuildFinish, error) {
 	build := work.build
 	result := hq.PreviewBuildFinish{Head: build.Head, Parts: make([]hq.PreviewBuildPart, len(bindings))}

@@ -24,6 +24,7 @@ The key after a sentence is its row in docs/spec-mate.md §2.8a.6; a sentence wi
 - RB-CUT — An upload that no build was asked for, as an interrupted run leaves it, is no candidate: it is removed before the candidate may be submitted. (P2)
 - RB-STAGES — A Preview build covers all recorded stages of its own repository and identifies an empty stage set. (B1)
 - RB-INVENTORY — A queued build needs every declared stage. A build already taken needs the stage set recorded on its take. (B1, B4)
+- RB-UNREADSTAGES — A taken build whose stages still cannot be read after its tries finishes unavailable with each taken part not run. Breaks: after a restart HQ shows a build as building that nothing runs. (B4, B5)
 - RB-SETUP — A stage whose setup is unrecorded takes the setup from its repository’s stand-up tier. An absent row stays unresolved. (B1)
 - RB-WAIT — Two builds on one Mate cannot hold the same stage at the same time. A run with no retry clock that finds its stage held ends unavailable at once. (W1)
 - RB-NAME — A stage version absent from the name search is not proof that the candidate needs another build. (P1)
