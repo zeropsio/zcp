@@ -70,16 +70,17 @@ type previewObservation struct {
 // previewNextReport is the report state machine. A report replaces the visible
 // steps, so a part can complete its current phase or start its next one. Older
 // observations and duplicates cannot change what was already acknowledged.
-// A stage that does not answer has three retry times, and a held one no last.
+// A stage that does not answer has three retry times, and a held one none.
 func previewNextReport(last hq.PreviewBuildProgress, observed previewObservation) (*hq.PreviewBuildProgress, hq.PreviewBuildState) {
 	next := last
 	next.Sequence++
+	if observed.waitReason == previewStageLocked {
+		// It ends with the stage's holder, at no time the run knows.
+		next.Wait, next.Reason, next.RetryAt = previewStageWait, previewStageLocked, ""
+		return &next, hq.PreviewBuildBuilding
+	}
 	if observed.waitReason != "" {
-		tries := observed.tries
-		if observed.waitReason == previewStageLocked {
-			tries = min(tries, 2) // It ends with the stage's holder.
-		}
-		delay := reviewRetryDelay(tries)
+		delay := reviewRetryDelay(observed.tries)
 		if delay == 0 {
 			return nil, hq.PreviewBuildUnavailable
 		}

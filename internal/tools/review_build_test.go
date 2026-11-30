@@ -597,9 +597,9 @@ func TestReviewRetry_RBRetry_Unavailable_IsBounded(t *testing.T) {
 		for tries, retryAt := range []string{"2026-11-28T12:01:00Z", "2026-11-28T12:05:00Z", "2026-11-28T12:15:00Z", ""} {
 			next, outcome := previewNextReport(last, previewObservation{waitReason: reason, tries: tries, now: at})
 			switch {
-			case retryAt == "" && reason == "stage_lock":
-				if next == nil || next.RetryAt != "2026-11-28T12:15:00Z" {
-					t.Errorf("a held stage after %d tries = %+v %s, want no give-up", tries, next, outcome)
+			case reason == "stage_lock":
+				if next == nil || next.Wait != "stage" || next.Reason != reason || next.RetryAt != "" {
+					t.Errorf("a held stage after %d tries = %+v %s, want a wait with no time", tries, next, outcome)
 				}
 			case retryAt == "":
 				if next != nil || outcome != "unavailable" {
@@ -1996,36 +1996,37 @@ func (r *previewLineRun) steps(id string) []previewLineReport {
 	return slices.DeleteFunc(slices.Clone(r.reports[id]), func(report previewLineReport) bool { return len(report.progress.Steps) == 0 })
 }
 
-// waits are the times a build's stage waits were reported and end at.
-func (r *previewLineRun) waits(id string) [][2]time.Duration {
+// waits are the times a build's waits for a held stage were reported at.
+func (r *previewLineRun) waits(id string) []time.Duration {
 	r.t.Helper()
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	var waits [][2]time.Duration
+	var waits []time.Duration
 	for _, report := range r.reports[id] {
 		if report.progress.Wait == "" {
 			continue
 		}
-		at, err := time.Parse(time.RFC3339Nano, report.progress.RetryAt)
-		if err != nil || report.progress.Wait != "stage" || report.progress.Reason != "stage_lock" {
-			r.t.Fatalf("%s reported the wait %+v: %v", id, report.progress, err)
+		if report.progress.Wait != "stage" || report.progress.Reason != "stage_lock" || report.progress.RetryAt != "" {
+			r.t.Fatalf("%s reported the wait %+v", id, report.progress)
 		}
-		waits = append(waits, [2]time.Duration{report.at, at.Sub(r.start)})
+		waits = append(waits, report.at)
 	}
 	return waits
 }
 
-// witness: internal/tools/review_build_run.go | previewLockStages(wait, d, work.place, bindings, nil) → previewLockStages(wait, d, work.place, bindings, cancel)
+// witness: internal/tools/review_build_run.go | release, err = previewLockStages(ctx, r.d, r.work.place, bindings, nil) → release, err = previewTryLockStages(ctx, r.d, r.work.place, bindings)
 func TestPreviewWatch_RBRelease_AHeldStageIsTakenOnItsRelease(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		r := newPreviewLineRun(t, previewLineBuild(t, hqtest.PreviewQueued, "a", "code"), previewLineBuild(t, hqtest.PreviewQueued, "b", "code"))
 		r.gates["a"] = make(chan struct{})
 		r.watch()
-		if waits := r.waits("b"); !slices.Equal(waits, [][2]time.Duration{{0, time.Minute}}) || len(r.steps("b")) != 0 {
-			t.Fatalf("behind a held stage: waits %v, steps %+v", waits, r.steps("b"))
+		time.Sleep(3 * time.Hour)
+		synctest.Wait()
+		_, ended := r.finishes["b"]
+		if waits := r.waits("b"); ended || !slices.Equal(waits, []time.Duration{0}) || len(r.steps("b")) != 0 {
+			t.Fatalf("behind a build of three hours: ended %t, waits %v, steps %+v", ended, waits, r.steps("b"))
 		}
-		time.Sleep(10 * time.Second)
 		close(r.gates["a"])
 		time.Sleep(time.Second)
 		synctest.Wait()
@@ -2040,7 +2041,7 @@ func TestPreviewWatch_RBRelease_AHeldStageIsTakenOnItsRelease(t *testing.T) {
 		if waits := r.waits("b"); len(waits) != 1 {
 			t.Errorf("waits reported after the release: %v", waits)
 		}
-		t.Logf("a ended its hold at 10s, b reported its first step at %s", steps[0].at)
+		t.Logf("a ended its hold at 3h, b reported its first step at %s", steps[0].at)
 	})
 }
 
@@ -2146,28 +2147,6 @@ func (s *previewSlowInventory) ListServicesDirect(ctx context.Context, project s
 		return nil, ctx.Err()
 	}
 	return s.Client.ListServicesDirect(ctx, project)
-}
-
-// witness: internal/tools/review_build_run.go | r.report.waits.retryAt != nil; told++ → r.report.waits.retryAt != nil && told < 3; told++
-func TestPreviewWatch_RBBehind_AHeldStageIsWaitedForUntilItsHolderEnds(t *testing.T) {
-	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		a, b := previewLineBuild(t, hqtest.PreviewQueued, "a", "code"), previewLineBuild(t, hqtest.PreviewQueued, "b", "code")
-		r := newPreviewLineRun(t, a, b)
-		r.gates["a"] = make(chan struct{})
-		r.watch()
-		time.Sleep(3 * time.Hour)
-		synctest.Wait()
-		if result, ended := r.finishes["b"]; ended || len(r.steps("b")) != 0 {
-			t.Fatalf("behind a build of three hours: finish %+v, steps %+v", result, r.steps("b"))
-		}
-		close(r.gates["a"])
-		time.Sleep(time.Second)
-		synctest.Wait()
-		if len(r.steps("b")) == 0 || r.finishes["b"].Outcome != hq.PreviewBuildFailed {
-			t.Errorf("after the holder ended: steps %+v, finish %+v, want its own result", r.steps("b"), r.finishes["b"])
-		}
-	})
 }
 
 // witness: internal/tools/review_build_take.go | if w.giveUp != nil { → if w.giveUp == nil {

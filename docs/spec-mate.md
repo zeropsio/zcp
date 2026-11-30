@@ -2624,7 +2624,8 @@ submits no other part. A run waits for three causes and for nothing else:
 | W2 | a stage does not answer | 1, 5 and 15 minutes | unavailable |
 | W3 | HQ does not answer | its own 1, 5 and 15 minutes | unavailable |
 
-In W1 a build keeps its turn among the builds for its stages, in take order. In W2 and W3 it gives
+In W1 a build keeps its turn among the builds for its stages, in take order, and its report
+names no retry time. In W2 and W3 it gives
 up its stages and its turn. Once it holds them again every part it did not see failed is
 read again. The finish reports each
 taken part and, on a pass, the built tree and environment snapshot. A passing public part

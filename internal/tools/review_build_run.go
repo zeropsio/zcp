@@ -108,33 +108,22 @@ func (p *previewReport) stageWait(ctx context.Context) (bool, error) {
 	if p.waits.retryAt == nil {
 		return false, nil
 	}
-	tries := p.waits.stage
+	next, _ := previewNextReport(p.last, previewObservation{waitReason: previewStageUnavailable, tries: p.waits.stage, now: time.Now()})
+	if next == nil {
+		return false, nil
+	}
 	p.waits.stage++
-	at, again, err := p.announceWait(ctx, previewStageUnavailable, tries)
-	if err != nil || !again {
-		return false, err
+	if err := p.send(ctx, *next); err != nil {
+		return false, fmt.Errorf("report the stage wait: %w", err)
+	}
+	at, err := time.Parse(time.RFC3339Nano, next.RetryAt)
+	if err != nil {
+		return false, fmt.Errorf("read the stage retry time: %w", err)
 	}
 	if err := p.waits.until(ctx, at); err != nil {
 		return false, fmt.Errorf("wait for the stage retry time: %w", err)
 	}
 	return true, nil
-}
-
-// announceWait reports a stage wait and the time it ends, or answers false
-// when its tries are spent.
-func (p *previewReport) announceWait(ctx context.Context, reason string, tries int) (time.Time, bool, error) {
-	next, _ := previewNextReport(p.last, previewObservation{waitReason: reason, tries: tries, now: time.Now()})
-	if next == nil {
-		return time.Time{}, false, nil
-	}
-	if err := p.send(ctx, *next); err != nil {
-		return time.Time{}, false, fmt.Errorf("report the stage wait: %w", err)
-	}
-	at, err := time.Parse(time.RFC3339Nano, next.RetryAt)
-	if err != nil {
-		return time.Time{}, false, fmt.Errorf("read the stage retry time: %w", err)
-	}
-	return at, true, nil
 }
 
 func executePreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *previewWork, bindings []previewBinding) error {
@@ -231,13 +220,13 @@ func (r *previewStageRun) hold(ctx context.Context, bindings []previewBinding) (
 	r.work.joinLine(stages)
 	defer r.work.leaveLine()
 	release, err := previewTryLockStages(ctx, r.d, r.work.place, bindings)
-	for told := 0; errors.Is(err, errPreviewStagesHeld) && r.report.waits.retryAt != nil; told++ {
-		at, _, waitErr := r.report.announceWait(ctx, previewStageLocked, told)
-		if waitErr != nil {
-			return false, fmt.Errorf("wait for a Preview stage lock: %w", waitErr)
+	if errors.Is(err, errPreviewStagesHeld) && r.report.waits.retryAt != nil {
+		next, _ := previewNextReport(r.report.last, previewObservation{waitReason: previewStageLocked})
+		if waitErr := r.report.send(ctx, *next); waitErr != nil {
+			return false, fmt.Errorf("report the wait for a Preview stage: %w", waitErr)
 		}
 		r.work.joinLine(stages) // A wait for HQ gives the turn up.
-		release, err = previewLockStagesUntil(ctx, r.d, r.work, bindings, at)
+		release, err = previewLockStages(ctx, r.d, r.work.place, bindings, nil)
 	}
 	if err != nil {
 		if ctx.Err() != nil {
@@ -256,26 +245,6 @@ func (r *previewStageRun) giveUp() {
 		r.release = nil
 	}
 	r.work.leaveLine()
-}
-
-// previewLockStagesUntil bounds the lock's own wait by the observer's clock.
-func previewLockStagesUntil(ctx context.Context, d devGitDeps, work *previewWork, bindings []previewBinding, at time.Time) (func(), error) {
-	wait, cancel := context.WithCancel(ctx)
-	defer cancel()
-	clock := make(chan struct{})
-	go func() {
-		defer close(clock)
-		defer cancel()
-		_ = work.waits.retryAt(wait, at)
-	}()
-	release, err := previewLockStages(wait, d, work.place, bindings, nil)
-	if err != nil && wait.Err() != nil {
-		err = errPreviewStagesHeld
-	}
-	// The clock is put down before the build's next wait sets it.
-	cancel()
-	<-clock
-	return release, err
 }
 
 func (r *previewStageRun) run(ctx context.Context, bindings []previewBinding, result *hq.PreviewBuildFinish) error {
