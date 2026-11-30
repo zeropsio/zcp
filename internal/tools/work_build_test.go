@@ -228,7 +228,7 @@ func (tc workBuildCase) run(t *testing.T) {
 		if err := workflow.WriteServiceMeta(d.stateDir, meta); err != nil {
 			t.Fatal(err)
 		}
-		name := previewCandidateName("build-1", hqtest.PreviewMain, hqtest.PreviewHead)
+		name := previewCandidateName(hq.PreviewBuildWork, "build-1", hqtest.PreviewMain, hqtest.PreviewHead)
 		d.client.(*platform.Mock).WithProjectProcesses([]platform.Process{reviewTestProcess(ops.AppVersionName(name), platform.ProcessStatusFailed)}).
 			WithServiceAppVersions("stage", []platform.AppVersionEvent{{ID: "version", Status: platform.BuildStatusBuildFailed}})
 	}

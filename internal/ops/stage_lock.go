@@ -70,7 +70,7 @@ func WaitStageVersions(ctx context.Context, client platform.Client, projectID, s
 func stageVersionProcessIDs(processes []platform.Process, serviceID string) ([]string, error) {
 	var ids []string
 	for _, process := range processes {
-		if !isStageVersionProcess(process, serviceID) {
+		if !IsStageVersionProcess(process, serviceID) {
 			continue
 		}
 		if process.ID == "" {
@@ -81,7 +81,9 @@ func stageVersionProcessIDs(processes []platform.Process, serviceID string) ([]s
 	return ids, nil
 }
 
-func isStageVersionProcess(process platform.Process, serviceID string) bool {
+// IsStageVersionProcess reports a live process that can change which app version
+// a service runs.
+func IsStageVersionProcess(process platform.Process, serviceID string) bool {
 	versionOperation := process.ActionName == actionStackBuild || process.ActionName == "stack.deploy" || process.ActionName == "stack.deploy.backup"
 	return IsProcessLive(process.Status) && versionOperation && touches(process, serviceID)
 }

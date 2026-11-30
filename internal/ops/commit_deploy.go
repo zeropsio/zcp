@@ -145,7 +145,7 @@ const (
 func commitFlight(processes []platform.Process, serviceID, name string, settled map[string]bool) (CommitDeployResult, flightDecision) {
 	var matching CommitDeployResult
 	for _, p := range processes {
-		if !isStageVersionProcess(p, serviceID) || settled[p.ID] {
+		if !IsStageVersionProcess(p, serviceID) || settled[p.ID] {
 			continue
 		}
 		if p.ActionName != actionStackBuild || p.AppVersion == nil {

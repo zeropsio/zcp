@@ -204,6 +204,9 @@ const (
 type reviewVersion struct {
 	action              reviewVersionAction
 	id, process, status string
+	// built is the active version's ID when a work build's candidate of the
+	// same source is active and this build has no candidate on the stage.
+	built string
 }
 
 // reviewVersionOf projects the named, direct stage versions and their builds.
@@ -243,6 +246,20 @@ func reviewVersionOf(head, service, active string, resumed bool, versions []plat
 		return reviewVersion{action: reviewUnknown, id: v.ID, status: v.Status}
 	}
 	return observed
+}
+
+// previewBuiltVersion is the stage's active version if it is a work build's
+// candidate of the source and nothing is changing the version the stage runs.
+func previewBuiltVersion(workSource, service, active string, versions []platform.AppVersionEvent, processes []platform.Process) string {
+	if workSource == "" || slices.ContainsFunc(processes, func(p platform.Process) bool { return ops.IsStageVersionProcess(p, service) }) {
+		return ""
+	}
+	for _, v := range versions {
+		if active == v.ID && strings.HasPrefix(v.Name, ops.AppVersionName(workSource)) {
+			return v.ID
+		}
+	}
+	return ""
 }
 
 func reviewTouches(p platform.Process, service string) bool {

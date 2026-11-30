@@ -156,8 +156,7 @@ func runPreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *pre
 	case release != nil:
 		defer release()
 		source := ops.NewHQPreviewDeploySource(d.httpClient, hqIdentity(d.rt), main, build.Head)
-		name := previewCandidateName(work.build.ID, main, build.Head)
-		run := previewStageRun{d: d, source: source, repository: work.app + "/" + build.Repo, candidate: name, report: &report}
+		run := previewRunOf(d, work, main, source, &report)
 		runErr = run.run(ctx, bindings, &result)
 	case errors.Is(runErr, errPreviewStagesLocked):
 		result.Outcome, result.Reason = hq.PreviewBuildUnavailable, errPreviewStagesLocked.Error()
@@ -245,6 +244,7 @@ func previewLockStagesUntil(ctx context.Context, d devGitDeps, work *previewWork
 
 func (r *previewStageRun) run(ctx context.Context, bindings []previewBinding, result *hq.PreviewBuildFinish) error {
 	submitted := make([]bool, len(bindings))
+	decided := r.workSource == "" || previewBuildBegun(r.report.last.Steps)
 	for {
 		if result.Snapshot == nil {
 			snapshot, err := readPreviewSnapshot(ctx, r.d)
@@ -253,12 +253,22 @@ func (r *previewStageRun) run(ctx context.Context, bindings []previewBinding, re
 			}
 		}
 		if result.Snapshot != nil {
+			var reads []previewStageRead
+			if !decided {
+				reads, decided = r.decide(ctx, bindings, result.Parts)
+			}
 			for i, binding := range bindings {
 				part := &result.Parts[i]
-				if part.Outcome == previewOK || part.Outcome == reviewOutcomeFailed {
+				if !decided || part.Outcome == previewOK || part.Outcome == reviewOutcomeFailed {
 					continue
 				}
-				if err := r.part(ctx, binding, part, &submitted[i]); err != nil {
+				var err error
+				if reads != nil {
+					err = r.advance(ctx, binding, reads[i], part, &submitted[i])
+				} else {
+					err = r.part(ctx, binding, part, &submitted[i])
+				}
+				if err != nil {
 					return fmt.Errorf("run Preview part %s: %w", binding.stage.Part, err)
 				}
 			}
@@ -368,10 +378,84 @@ type previewStageRun struct {
 	d                           devGitDeps
 	source                      ops.DeploySource
 	repository, candidate, tree string
+	workSource                  string // set for an Accept: the work candidates of its source
+	reuse                       bool   // the stages run one of these and are only checked
 	report                      *previewReport
 }
 
+// previewRunOf names the candidate of a taken build. Only an Accept may find
+// its source already running.
+func previewRunOf(d devGitDeps, work *previewWork, main string, source ops.DeploySource, report *previewReport) previewStageRun {
+	build := work.build
+	run := previewStageRun{d: d, source: source, repository: work.app + "/" + build.Repo, report: report,
+		candidate: previewCandidateName(build.Origin, build.ID, main, build.Head)}
+	if build.Origin == hq.PreviewBuildAccept {
+		run.workSource = previewWorkSource(main, build.Head)
+	}
+	return run
+}
+
+// previewBuildBegun reports a take whose recorded steps already build its
+// stages. It goes on building them.
+func previewBuildBegun(steps []hq.PreviewBuildStep) bool {
+	return slices.ContainsFunc(steps, func(s hq.PreviewBuildStep) bool { return s.Phase != previewPhaseHealth })
+}
+
+// previewStageRead is one read of a stage and its candidate.
+type previewStageRead struct {
+	svc   *platform.ServiceStack
+	found reviewVersion
+}
+
+// read reads the part's stage. A stage that does not answer is unavailable.
+func (r *previewStageRun) read(ctx context.Context, binding previewBinding, part *hq.PreviewBuildPart) (previewStageRead, bool) {
+	svc, found, err := reviewReadStageVersion(ctx, r.d, binding.id, r.candidate, r.workSource, r.report.resumed)
+	if err != nil {
+		part.Outcome, part.Phase, part.Reason = reviewUnavailable, "", "could not read the stage's candidate"
+		return previewStageRead{}, false
+	}
+	return previewStageRead{svc: svc, found: found}, true
+}
+
+// decide reads every stage of an Accept before its first step: either all of
+// them run the source and are only checked, or all of them are built. A stage
+// that could not be read is no proof of either and leaves it undecided.
+func (r *previewStageRun) decide(ctx context.Context, bindings []previewBinding, parts []hq.PreviewBuildPart) ([]previewStageRead, bool) {
+	reads := make([]previewStageRead, len(bindings))
+	running, unread := true, false
+	for i, binding := range bindings {
+		read, ok := r.read(ctx, binding, &parts[i])
+		if !ok {
+			unread = true
+			continue
+		}
+		reads[i] = read
+		running = running && read.found.built != ""
+	}
+	if !running {
+		return nil, true
+	}
+	r.reuse = !unread
+	return reads, r.reuse
+}
+
 func (r *previewStageRun) part(ctx context.Context, binding previewBinding, part *hq.PreviewBuildPart, submitted *bool) error {
+	read, ok := r.read(ctx, binding, part)
+	if !ok {
+		return nil
+	}
+	return r.advance(ctx, binding, read, part, submitted)
+}
+
+func (r *previewStageRun) advance(ctx context.Context, binding previewBinding, read previewStageRead, part *hq.PreviewBuildPart, submitted *bool) error {
+	svc, found := read.svc, read.found
+	if r.reuse {
+		// Nothing is submitted for a stage that stopped running the source.
+		found = reviewVersion{action: reviewProbe, id: found.built}
+		if found.id == "" {
+			found.action = reviewUnknown
+		}
+	}
 	step := func(phase, state string) error { return r.report.step(ctx, part.Part, phase, state) }
 	unavailable := func(reason string) error {
 		part.Outcome, part.Phase, part.Reason = reviewUnavailable, "", reason
@@ -408,10 +492,6 @@ func (r *previewStageRun) part(ctx context.Context, binding previewBinding, part
 			}
 		}
 		return fail(phase, reviewReason(phase, reason))
-	}
-	svc, found, err := reviewReadStageVersion(ctx, r.d, binding.id, r.candidate, r.report.resumed)
-	if err != nil {
-		return unavailable("could not read the stage's candidate")
 	}
 	path, tree := "", ""
 	port, hasPort := ops.PreferredHTTPPort(svc.Ports)
@@ -468,7 +548,7 @@ func (r *previewStageRun) part(ctx context.Context, binding previewBinding, part
 		if err != nil {
 			return unavailable("the candidate process did not answer")
 		}
-		svc, found, err = reviewReadStageVersion(ctx, r.d, binding.id, r.candidate, r.report.resumed)
+		svc, found, err = reviewReadStageVersion(ctx, r.d, binding.id, r.candidate, r.workSource, r.report.resumed)
 		if err != nil {
 			return unavailable("could not read the deployed candidate")
 		}
@@ -655,7 +735,7 @@ func waitPreviewProcess(ctx context.Context, client ops.ProcessGetter, id string
 	}
 }
 
-func reviewReadStageVersion(ctx context.Context, d devGitDeps, serviceID, head string, resumed bool) (*platform.ServiceStack, reviewVersion, error) {
+func reviewReadStageVersion(ctx context.Context, d devGitDeps, serviceID, head, workSource string, resumed bool) (*platform.ServiceStack, reviewVersion, error) {
 	svc, err := d.client.GetService(ctx, serviceID)
 	if err != nil {
 		return nil, reviewVersion{}, fmt.Errorf("read stage: %w", err)
@@ -690,30 +770,33 @@ func reviewReadStageVersion(ctx context.Context, d devGitDeps, serviceID, head s
 		active = svc.ActiveAppVersion.ID
 	}
 	found := reviewVersionOf(head, serviceID, active, resumed, versions, processes)
-	if found.action != reviewBuild || !missing {
-		return svc, found, nil
-	}
-	indexed, err := d.client.ListServiceAppVersionNames(ctx, d.rt.ProjectID, serviceID)
-	if err != nil {
-		return nil, reviewVersion{}, fmt.Errorf("read stage version names: %w", err)
-	}
-	for id, name := range indexed {
-		if _, known := names[id]; !known {
-			names[id] = name
-		}
-	}
-	for i := range versions {
-		versions[i].Name = names[versions[i].ID]
-	}
-	found = reviewVersionOf(head, serviceID, active, resumed, versions, processes)
 	if found.action != reviewBuild {
 		return svc, found, nil
 	}
-	for i := range versions {
-		if _, ok := names[versions[i].ID]; !ok {
-			return nil, reviewVersion{}, fmt.Errorf("stage version %s is not yet in the name search", versions[i].ID)
+	if missing {
+		indexed, err := d.client.ListServiceAppVersionNames(ctx, d.rt.ProjectID, serviceID)
+		if err != nil {
+			return nil, reviewVersion{}, fmt.Errorf("read stage version names: %w", err)
+		}
+		for id, name := range indexed {
+			if _, known := names[id]; !known {
+				names[id] = name
+			}
+		}
+		for i := range versions {
+			versions[i].Name = names[versions[i].ID]
+		}
+		found = reviewVersionOf(head, serviceID, active, resumed, versions, processes)
+		if found.action != reviewBuild {
+			return svc, found, nil
+		}
+		for i := range versions {
+			if _, ok := names[versions[i].ID]; !ok {
+				return nil, reviewVersion{}, fmt.Errorf("stage version %s is not yet in the name search", versions[i].ID)
+			}
 		}
 	}
+	found.built = previewBuiltVersion(workSource, serviceID, active, versions, processes)
 	return svc, found, nil
 }
 

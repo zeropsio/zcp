@@ -2557,8 +2557,10 @@ repository is excluded from Preview builds.
 
 The build tool takes the ID returned by HQ and returns its result from the same Take, progress
 and Finish path as Accept. A work pass records the running Preview and leaves the draft private.
-HQ can reuse a work pass for Accept at the same main and head. Each build ID that zcp takes
-has its own candidate.
+HQ can reuse a work pass for Accept at the same main and head. An Accept that zcp takes checks and
+finishes with the running versions, submitting nothing, when every taken stage's active app version
+is a work build's candidate of that main and head. Any other build ID that zcp takes has its own
+candidate.
 Only a passing Accept records an Accepted version, keeps its refs and queues GitHub delivery.
 
 The stage locks cover the taken build’s execution and bounded reporting to HQ. The observer

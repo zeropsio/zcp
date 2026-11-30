@@ -35,7 +35,8 @@
 - RB-NEEDED — A resumed take waits when it observes a named inactive version, an upload with an unknown outcome, or a named process whose version is absent.
 - RB-CURRENT — A named active candidate reports only its health. A stopped private service or an unhealthy public path fails the named part.
 - RB-PUBLICACCESS — A Preview build enables a built HTTP stage's requested subdomain and reports its verified URL. A private stage or a custom domain keeps its access setting. A failed enable cannot pass and can be retried against the same candidate.
-- RB-CANDIDATE — A candidate’s name identifies one build ID, main and head without masquerading as a Git commit.
+- RB-CANDIDATE — A candidate’s name identifies one build ID, main and head without masquerading as a Git commit. A work build’s name shows its main and head apart from its build ID.
+- RB-BUILT — An Accept only checks its stages and submits nothing when each one’s active version is a work build’s candidate of the same main and head. If one is not, it builds every stage; a stage that cannot be read is neither.
 - RB-WORKER — A private stage keeps its readiness check and relies on its active version and service status.
 - RB-READINESS — A public stage’s readiness check uses the same path as its probe and keeps the prior version serving.
 - RB-SETUPFAIL — A candidate with an invalid or missing stage setup reports a build failure.

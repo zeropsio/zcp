@@ -204,12 +204,24 @@ func previewMain(state *hq.MateState, repo string) string {
 	return ""
 }
 
-// Include build ID so a new Rebuild can build the same source again. The
-// marker and 32 hex digits fit the platform's commit-deploy name length and
-// cannot be mistaken for a Git commit in the stage envelope.
-func previewCandidateName(buildID, main, head string) string {
+// Include build ID so a new build can build the same source again. A name is
+// at most 40 characters, so it fits the platform's commit-deploy name length,
+// and its marker keeps it from being mistaken for a Git commit in the stage
+// envelope.
+func previewCandidateName(origin hq.PreviewBuildOrigin, buildID, main, head string) string {
+	if origin == hq.PreviewBuildWork {
+		build := sha256.Sum256([]byte(buildID))
+		return previewWorkSource(main, head) + fmt.Sprintf("%x", build[:5])
+	}
 	sum := sha256.Sum256([]byte(buildID + "\x00" + main + "\x00" + head))
 	return fmt.Sprintf("preview %x", sum[:16])
+}
+
+// previewWorkSource starts the name of every work build's candidate of one main
+// and head. An Accept finds such a candidate by it, whatever its build ID.
+func previewWorkSource(main, head string) string {
+	source := sha256.Sum256([]byte(main + "\x00" + head))
+	return fmt.Sprintf("work %x ", source[:12])
 }
 
 // The observer rereads the queue and main on each permitted attempt. The
