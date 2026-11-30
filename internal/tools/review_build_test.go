@@ -278,7 +278,7 @@ func TestDescriptionEdit_RBDescribeHead_BindsWordsToCommit(t *testing.T) {
 func TestReviewSetup_RBWorker_PreservesDeclaredReadiness(t *testing.T) {
 	t.Parallel()
 	body := "zerops:\n  - setup: worker\n    run:\n      start: worker\n    deploy:\n      temporaryShutdown: true\n      readinessCheck:\n        exec:\n          command: check-worker\n"
-	got, path, err := ops.ReviewStageSetup(body, "worker", false)
+	got, path, err := ops.ReviewStageSetup(body, "worker", 0, false, false)
 	if err != nil || path != "" {
 		t.Fatalf("worker setup: path %q, error %v", path, err)
 	}
@@ -305,7 +305,7 @@ func TestReviewSetup_RBReadiness_PublicStage_UsesProbePath(t *testing.T) {
 	t.Parallel()
 	body := "zerops:\n  - setup: base\n    run:\n      healthCheck:\n        httpGet:\n          path: /ready\n  - setup: web\n    extends: base\n    deploy:\n      temporaryShutdown: true\n"
 	body = strings.Replace(body, "path: /ready", "path: /ready\n          port: 3000", 1)
-	got, path, err := ops.ReviewStageSetup(body, "web", true)
+	got, path, err := ops.ReviewStageSetup(body, "web", 80, true, true)
 	if err != nil || path != "/ready" {
 		t.Fatalf("public setup: path %q, error %v", path, err)
 	}
@@ -332,12 +332,14 @@ func TestReviewSetup_RBReadiness_PublicStage_UsesProbePath(t *testing.T) {
 }
 
 // witness: internal/tools/review_build_run.go | s.public || listens → s.public
-// witness: internal/ops/review_readiness.go | port, hasPort := reviewSetupHTTPPort(entry, get) → port, hasPort := 0, false
+// witness: internal/ops/review_readiness.go | if dynamic { → if false {
+// witness: internal/tools/review_build_run.go | port: port.Port, → port: 0,
 func TestReviewStage_RBListener_PooledListenerNeedsCandidatePort(t *testing.T) {
 	t.Parallel()
 	const (
 		noPort   = "zerops:\n  - setup: app\n    run:\n      start: zsc noop --silent\n"
 		withPort = "zerops:\n  - setup: app\n    run:\n      start: node server.js\n      ports:\n        - port: 3000\n          httpSupport: true\n"
+		static   = "zerops:\n  - setup: app\n    build:\n      deployFiles: ./\n    run:\n      base: static@1\n"
 		listener = `{"version":1,"servers":[{"name":"apppool-1","port":3000,"command":"node server.js","service":"apppool"}]}`
 		worker   = `{"version":1,"servers":[{"name":"worker","command":"node worker.js","service":"apppool"}]}`
 	)
@@ -351,17 +353,19 @@ func TestReviewStage_RBListener_PooledListenerNeedsCandidatePort(t *testing.T) {
 		t.Fatalf("stage pool = %q, want apppool", pool)
 	}
 	for _, row := range []struct {
-		name, yaml, declaration string
-		wantBuild               bool
+		name, yaml, declaration    string
+		dynamic, public, wantBuild bool
 	}{
-		{name: "listening part without a stage port", yaml: noPort, declaration: listener},
-		{name: "worker without a listener", yaml: noPort, declaration: worker, wantBuild: true},
-		{name: "candidate adds the stage port", yaml: withPort, declaration: listener, wantBuild: true},
+		{name: "listening dynamic part without a stage port", yaml: noPort, declaration: listener, dynamic: true},
+		{name: "dynamic worker without a listener", yaml: noPort, declaration: worker, dynamic: true, wantBuild: true},
+		{name: "dynamic candidate adds the stage port", yaml: withPort, declaration: listener, dynamic: true, wantBuild: true},
+		{name: "public static stage uses its platform port", yaml: static, declaration: `{"version":1}`, public: true, wantBuild: true},
 	} {
 		d := previewTestDeps(t)
 		mock := d.client.(*platform.Mock).
 			WithServices([]platform.ServiceStack{{
 				ID: "stage", Name: "appstage", ProjectID: "project", Status: "ACTIVE",
+				Ports:                []platform.Port{{Port: 80, Scheme: "http"}},
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"},
 			}}).
 			WithError("BuildAndDeployAppVersion", errors.New("stop after opening the candidate source"))
@@ -375,7 +379,7 @@ func TestReviewStage_RBListener_PooledListenerNeedsCandidatePort(t *testing.T) {
 		run := previewStageRun{d: d, work: &previewWork{}, release: func() {}, deploy: source,
 			repository: "app/code", candidate: "candidate", report: &report}
 		binding := previewBinding{stage: hq.PreviewStage{Part: "appstage", Setup: "app", Stage: "appstage"},
-			id: "stage", pool: pool, dynamic: true}
+			id: "stage", pool: pool, dynamic: row.dynamic, public: row.public}
 		part, _, err := previewTestPass(t, &run, binding, partUnread)
 		if err != nil {
 			t.Fatalf("%s: %v", row.name, err)
@@ -396,7 +400,7 @@ func TestReviewStage_RBListener_PooledListenerNeedsCandidatePort(t *testing.T) {
 		}
 	}
 
-	rewritten, _, err := ops.ReviewStageSetup(withPort, "app", true)
+	rewritten, _, err := ops.ReviewStageSetup(withPort, "app", 80, true, true)
 	if err != nil {
 		t.Fatalf("candidate port: %v", err)
 	}
