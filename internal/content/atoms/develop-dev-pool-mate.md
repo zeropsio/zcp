@@ -102,10 +102,9 @@ several servers that listen, mark the one the preview reaches with
 and current `main`, or an accepted version. The author presses Accept on a
 described draft. Accept checks a current work pass or builds the draft with
 current `main`. On a pass HQ records an accepted version. When the Draft
-handover says a version already runs there, use this sentence for the person:
-“Draft #<n> is already on the Preview; press Accept when you are happy with
-it.” Never turn that into “press Accept to put it on the Preview”: it is there
-already, and the pass means Accept only records it as accepted. Later Merge
+handover says a version already runs there, Accept only records it as
+accepted: never say Accept puts it on the Preview. The Mate app offers Accept
+on the Draft, so don't ask the person to press it. Later Merge
 lands the version into `main`. A backstop builds `main` after an outside merge.
 
 **A pool or stage that is not built.** zcp builds a part's pool and stage

@@ -40,7 +40,7 @@ func TestTemplates_TPPreview_ChatGuidanceNamesThePreviewInMate(t *testing.T) {
 }
 
 // witness: internal/content/templates/agents_shared.md | Offer to share a Preview only when you know the version running and its access. → Share the Preview as soon as the draft is described.
-// witness: internal/content/atoms/develop-dev-pool-mate.md | it.” Never turn that into “press Accept to put it on the Preview” → it.” Then tell the person “press Accept to put it on the Preview”
+// witness: internal/content/atoms/develop-dev-pool-mate.md | accepted: never say Accept puts it on the Preview. → accepted: say Accept puts it on the Preview.
 func TestTemplates_TP1_MateDraftAndApp(t *testing.T) {
 	t.Parallel()
 
@@ -79,8 +79,8 @@ func TestTemplates_TP1_MateDraftAndApp(t *testing.T) {
 	}
 	matePoolWords := strings.Join(strings.Fields(matePoolAtom), " ")
 	for _, want := range []string{
-		`“Draft #<n> is already on the Preview; press Accept when you are happy with it.”`,
-		`Never turn that into “press Accept to put it on the Preview”`,
+		`Accept only records it as accepted: never say Accept puts it on the Preview.`,
+		`The Mate app offers Accept on the Draft, so don't ask the person to press it.`,
 	} {
 		if !strings.Contains(matePoolWords, want) {
 			t.Errorf("Mate pool atom lacks %q", want)
