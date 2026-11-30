@@ -1989,6 +1989,14 @@ func (r *previewLineRun) queue(builds ...hq.PreviewBuild) {
 	synctest.Wait()
 }
 
+// finished is the result a build's Finish reported, if it did.
+func (r *previewLineRun) finished(id string) (hq.PreviewBuildFinish, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	result, ended := r.finishes[id]
+	return result, ended
+}
+
 // steps are a build's reports of a stage step, in order.
 func (r *previewLineRun) steps(id string) []previewLineReport {
 	r.mu.Lock()
@@ -2092,7 +2100,7 @@ func TestPreviewWatch_RBTurn_WaitingBuildsGetTheStageInTakeOrder(t *testing.T) {
 			r.queue(a, c)
 			close(r.gates["a"])
 			started(t, r, "a", "c")
-			if _, ended := r.finishes["b"]; ended {
+			if _, ended := r.finished("b"); ended {
 				t.Error("the withdrawn build wrote a result")
 			}
 		})
@@ -2158,12 +2166,12 @@ func TestPreviewWatch_RBGiveUp_ABuildThatWaitsForHQFreesItsStage(t *testing.T) {
 		r.watch()
 		time.Sleep(30 * time.Second)
 		synctest.Wait()
-		if len(r.steps("a")) != 1 || r.finishes["b"].Outcome != hq.PreviewBuildFailed {
-			t.Fatalf("while a waits for HQ: a reported %+v, b finished %+v", r.steps("a"), r.finishes["b"])
+		if result, _ := r.finished("b"); len(r.steps("a")) != 1 || result.Outcome != hq.PreviewBuildFailed {
+			t.Fatalf("while a waits for HQ: a reported %+v, b finished %+v", r.steps("a"), result)
 		}
 		time.Sleep(7 * time.Minute)
 		synctest.Wait()
-		if result := r.finishes["a"]; result.Outcome != hq.PreviewBuildFailed || result.Parts[0].Phase != "build" {
+		if result, _ := r.finished("a"); result.Outcome != hq.PreviewBuildFailed || result.Parts[0].Phase != "build" {
 			t.Errorf("after HQ answered: a finished %+v, want its own result", result)
 		}
 	})
