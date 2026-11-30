@@ -1753,13 +1753,19 @@ func TestReviewStage_RBConflict_MergeConflictError_ReportsFiles(t *testing.T) {
 }
 
 // witness: internal/tools/review_build_run.go | if !errors.As(err, &fetch) { → if platform.ClassOf(err) == platform.ClassUnreachable || !errors.As(err, &fetch) {
+// witness: internal/tools/review_build_run.go | return part.wait(submitUnasked, reason), nil → return part.wait(submitRefused, reason), nil
+// witness: internal/tools/review_build_run.go | return reviewUnavailable, reason → return reviewOutcomeFailed, reason
 func TestPreviewBuild_RBSource_UnreachableGit_ReportsTheSourceFailure(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name, phase, version string
+		cause                error
+		refused              bool
 	}{
-		{name: "before submission", phase: "build"},
-		{name: "candidate already active", phase: "health", version: "version"},
+		{name: "refused before submission", phase: "build", cause: &hq.RefusedError{Status: http.StatusForbidden}, refused: true},
+		{name: "refused for an active candidate", phase: "health", version: "version", cause: &hq.RefusedError{Status: http.StatusForbidden}, refused: true},
+		{name: "unanswered before submission", phase: "build", cause: io.ErrUnexpectedEOF},
+		{name: "unanswered for an active candidate", phase: "health", version: "version", cause: io.ErrUnexpectedEOF},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -1777,16 +1783,17 @@ func TestPreviewBuild_RBSource_UnreachableGit_ReportsTheSourceFailure(t *testing
 						WithServiceAppVersions(service.ID, []platform.AppVersionEvent{{ID: tc.version, Status: "ACTIVE"}}).
 						WithAppVersionEvents([]platform.AppVersionEvent{{ID: tc.version, Name: "zcp candidate", ServiceStackID: service.ID}})
 				}
-				diagnostic := fmt.Errorf("git fetch: %w", io.ErrUnexpectedEOF)
+				diagnostic := fmt.Errorf("git fetch: %w", tc.cause)
 				source := reviewTestSource{err: &ops.PreviewFetchError{Err: diagnostic}}
 				var finish hq.PreviewBuildFinish
 				var steps []hq.PreviewBuildStep
+				waits := 0
 				hqc := previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
 					switch req.URL.Path {
 					case "/api/mate/preview-builds/build-1/progress":
 						progress, reply := previewAnswerProgress(t, req, "build-1")
 						if progress.Wait != "" {
-							t.Errorf("source failure reported a %q wait with reason %q", progress.Wait, progress.Reason)
+							waits++
 						}
 						steps = progress.Steps
 						return reply, nil
@@ -1814,23 +1821,27 @@ func TestPreviewBuild_RBSource_UnreachableGit_ReportsTheSourceFailure(t *testing
 				if _, err := report.complete(t.Context(), result, runErr); err != nil {
 					t.Fatal(err)
 				}
-				if finish.Outcome != hq.PreviewBuildFailed || len(finish.Parts) != 1 {
-					t.Fatalf("HQ received %+v, want a failed Preview part", finish)
+				outcome, phase, state, tries := "unavailable", "", "started", 3
+				if tc.refused {
+					outcome, phase, state, tries = "failed", tc.phase, "failed", 0
+				}
+				if string(finish.Outcome) != outcome || len(finish.Parts) != 1 || waits != tries {
+					t.Fatalf("HQ received %+v after %d waits, want %s after %d", finish, waits, outcome, tries)
 				}
 				part := finish.Parts[0]
-				if part.Outcome != "failed" || part.Phase != tc.phase || part.AppVersionID != tc.version ||
+				if part.Outcome != outcome || part.Phase != phase || part.AppVersionID != tc.version ||
 					!strings.Contains(part.Reason, "source") || !strings.Contains(part.Reason, "HQ") || strings.Contains(part.Reason, diagnostic.Error()) {
 					t.Errorf("HQ received %+v, want the source failure for %s", part, tc.phase)
 				}
-				if len(steps) == 0 || steps[len(steps)-1] != (hq.PreviewBuildStep{Part: binding.stage.Part, Phase: tc.phase, State: "failed"}) {
-					t.Errorf("HQ progress ended at %+v, want a failed %s", steps, tc.phase)
+				if len(steps) == 0 || steps[len(steps)-1] != (hq.PreviewBuildStep{Part: binding.stage.Part, Phase: tc.phase, State: state}) {
+					t.Errorf("HQ progress ended at %+v, want a %s %s", steps, state, tc.phase)
 				}
 				if !slices.ContainsFunc(journal, func(line string) bool {
 					return strings.Contains(line, "build-1") && strings.Contains(line, binding.stage.Part) && strings.Contains(line, diagnostic.Error())
 				}) {
 					t.Errorf("journal %q is missing the build, part or Git diagnostic", journal)
 				}
-				t.Logf("HQ finished %s with %q and no stage wait, journal %q", finish.Outcome, part.Reason, journal)
+				t.Logf("HQ finished %s with %q after %d waits, journal %q", finish.Outcome, part.Reason, waits, journal)
 			})
 		})
 	}

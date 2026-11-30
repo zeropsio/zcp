@@ -48,7 +48,7 @@ The key after a sentence is its row in docs/spec-mate.md §2.8a.6; a sentence wi
 - RB-READINESS — A public stage’s readiness check uses the same path as its probe and keeps the prior version serving. (P12)
 - RB-SETUPFAIL — A candidate with an invalid or missing stage setup reports a build failure. (P9)
 - RB-CONFLICT — A merge conflict reports its files as a failed build. (P9)
-- RB-SOURCE — A failed HQ Git fetch leaves its diagnostic in the journal and reports a source failure on the affected part without a stage wait. (P9, P12)
+- RB-SOURCE — A failed HQ Git fetch leaves its diagnostic in the journal and names the source on the affected part. Only HQ’s refusal fails the part; an unanswered fetch is tried again and then ends unavailable. Breaks: a moment without HQ ends an accepted change as failed. (P9, P10, P12)
 - RB-VOID — A build withdrawn from the actionable list stops at its next safe step and releases its stage locks. (B6)
 - RB-FINISH — An unanswered Finish is retried with the same take, build ID and result. If HQ remains unavailable through the retry budget, the Mate can settle an active take as unavailable. (B5, W3)
 - RB-SETTLEMENT — HQ receives a passing Finish after the candidate builds, deploys and passes its public probe. A refused progress or Finish report is journaled and settles that active take as failed with its reason. HQ's Stop still ends the take. (B5)

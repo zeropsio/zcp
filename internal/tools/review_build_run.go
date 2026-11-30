@@ -624,7 +624,10 @@ func (r *previewStageRun) submit(ctx context.Context, part *previewPart) (previe
 		return part.wait(submitRefused, "the stage setup is missing or invalid"), nil
 	}
 	if reason := r.fetchFailure(ctx, part.result.Part, err); reason != "" {
-		return part.wait(submitRefused, reason), nil
+		if platform.ClassOf(err) == platform.ClassRefused {
+			return part.wait(submitRefused, reason), nil
+		}
+		return part.wait(submitUnasked, reason), nil
 	}
 	if asked {
 		return part.wait(submitLost, "could not submit the Preview candidate"), nil
@@ -840,7 +843,10 @@ func (r *previewStageRun) probe(ctx context.Context, binding previewBinding, par
 		opened, err := source.Open(ctx, r.repository, r.candidate)
 		if err != nil {
 			if reason := r.fetchFailure(ctx, part.Part, err); reason != "" {
-				return reviewOutcomeFailed, reason
+				if platform.ClassOf(err) == platform.ClassRefused {
+					return reviewOutcomeFailed, reason
+				}
+				return reviewUnavailable, reason
 			}
 			return reviewUnavailable, "could not read the candidate's stage setup"
 		}
