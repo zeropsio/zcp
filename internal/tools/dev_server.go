@@ -45,7 +45,7 @@ func devServerInputSchema() *jsonschema.Schema {
 	return objectSchema(map[string]*jsonschema.Schema{
 		"action": {
 			Type:        "string",
-			Description: "Action to perform: start, stop, status, logs, restart. start has the supervisor run the named server and waits for the health endpoint to return 2xx. On a lease, a first undeclared start is runtime state in that container and does not edit the repository; on a classic dev service it declares the server in .zcp/dev-servers.json. stop ends the server's whole process group and frees its port. status reports the supervisor's state and probes the port — without name on a dev service with several servers, each of them. logs tails the server's own log. restart is stop+start.",
+			Description: "Action to perform: start, stop, status, logs, restart. start has the supervisor run the named server and waits for the health endpoint to return 2xx. On a lease whose pool already declares its Preview server, another undeclared start is runtime state in that container and does not edit the repository; without one it declares the server under the pool, as a classic dev service declares its first server. stop ends the server's whole process group and frees its port. status reports the supervisor's state and probes the port — without name on a dev service with several servers, each of them. logs tails the server's own log. restart is stop+start.",
 		},
 		"hostname": {
 			Type:        "string",
@@ -132,7 +132,7 @@ func RegisterDevServer(srv *mcp.Server, d DevServerDeps) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name: "zerops_dev_server",
 		Description: "Start, stop, probe, tail, or restart a named development server on a Zerops dev container. " +
-			"The dev servers run under zcp-devsup. Repository servers are declared in .zcp/dev-servers.json; an undeclared server first started on a lease lives only in that container's supervisor runtime state, so the tool does not turn it into a repository change. " +
+			"The dev servers run under zcp-devsup. Repository servers are declared in .zcp/dev-servers.json. A lease start declares its pool's first Preview server so later leases and version runs can find it; once the pool has one, another undeclared server lives only in that container's supervisor runtime state and does not become a repository change. " +
 			"Later starts reuse the server's command, port, health path and working directory. " +
 			"Each server is its own process group with its own log; stop ends the whole group and frees the port, and the other servers keep running. " +
 			"A declared server comes back by itself after its container restarts or is redeployed; one that crashes while starting is started once more after its siblings settle (status says so); any other crash stays down (status says crashed, with its exit) until you start it again. " +

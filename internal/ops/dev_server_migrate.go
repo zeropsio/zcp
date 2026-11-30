@@ -401,7 +401,7 @@ func DeclareDevServerForStart(ctx context.Context, ssh SSHDeployer, p DevServerP
 		return "", err
 	}
 	declared, isDeclared := ds.Server(name)
-	want, err := wantedServer(p, name, declared, isDeclared, isDeclared)
+	want, err := wantedServer(p, name, declared, isDeclared, isDeclared, false)
 	if err != nil {
 		return "", err
 	}
