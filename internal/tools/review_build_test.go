@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -1317,7 +1318,7 @@ func (s *previewJoinedStage) GetProcess(_ context.Context, _ string) (*platform.
 	return &s.process, nil
 }
 
-// witness: internal/tools/review_build_run.go | if status != platform.BuildStatusDeployFailed { → if status != "" {
+// witness: internal/tools/review_build_run.go | part.read.svc, line, reasonRedaction, → part.read.svc, limitPreviewReason(line), reasonRedaction,
 func TestReviewStage_RBFailReason_ReportsVersionBuildDiagnostic(t *testing.T) {
 	t.Parallel()
 	const (
@@ -1327,15 +1328,22 @@ func TestReviewStage_RBFailReason_ReportsVersionBuildDiagnostic(t *testing.T) {
 		before      = "2026-11-30T10:00:00Z"
 		created     = "2026-11-30T10:05:00Z"
 		after       = "2026-11-30T10:06:00Z"
+		stageValue  = "fixture-stage#value"
+		sharedValue = "fixture shared+value"
+		managed     = "fixture-managed-value"
+		cutValue    = "fixture-value-across-the-reason-limit"
+		schemeValue = "fixtureproto"
 	)
 	runtimeLine := func(at, container, message string) platform.LogEntry {
 		return platform.LogEntry{Timestamp: at, Facility: "local0", Tag: "zerops@zerops", ContainerID: container, Message: message}
 	}
 	servesOn := runtimeLine(before, "previous", "Error: logged before this version")
+	cutPrefix := "Error: " + strings.Repeat("é", 278) + " "
 	for _, tc := range []struct {
 		name, log, want string
 		logErr          error
 		failed          string
+		envRead         string
 		setup           string
 		private         bool
 		runtime         []platform.LogEntry
@@ -1343,6 +1351,15 @@ func TestReviewStage_RBFailReason_ReportsVersionBuildDiagnostic(t *testing.T) {
 		{name: "build command exits", log: "running build commands\nexit 1", want: "exit 1"},
 		{name: "builder wrapper follows diagnostic", log: "Error: build command returned exit 1\n[BUILD ERROR] running build commands failed", want: "Error: build command returned exit 1"},
 		{name: "long diagnostic", log: "Error: " + strings.Repeat("é", 300), want: "Error: " + strings.Repeat("é", 293)},
+		{name: "both environment scopes", log: "Error: " + stageValue + " and " + sharedValue + " (" + url.QueryEscape(sharedValue) + ") with " + managed + " refused",
+			want: "Error: [redacted] and [redacted] ([redacted]) with [redacted] refused"},
+		{name: "value crosses the reason limit", log: cutPrefix + cutValue + " end", want: cutPrefix + "[redacted] end"},
+		{name: "short and masked values", log: "Error: ready returned REDACTED", want: "Error: ready returned REDACTED"},
+		{name: "credential shapes and known values", log: "Error: bearer fixture-bearer and " + stageValue, want: "Error: bearer [redacted] and [redacted]"},
+		{name: "known value overlaps credential syntax", log: "Error: " + schemeValue + "://user:fixture-userinfo@example.org/path", want: "BUILD_FAILED"},
+		{name: "unreadable stage environment", envRead: "GetServiceEnv", log: "Error: unreadable build diagnostic", want: "BUILD_FAILED"},
+		{name: "unreadable project environment", envRead: "GetProjectEnv", failed: "DEPLOY_FAILED", setup: publicSetup,
+			runtime: []platform.LogEntry{runtimeLine(after, "new", "Error: unreadable runtime diagnostic")}, want: "DEPLOY_FAILED"},
 		{name: "unreadable log", logErr: errors.New("log access unavailable"), want: "BUILD_FAILED"},
 		{name: "build log reports only success", log: built, want: "BUILD_FAILED"},
 		{name: "deploy with an error in its container", failed: "DEPLOY_FAILED", log: built, setup: publicSetup,
@@ -1371,12 +1388,27 @@ func TestReviewStage_RBFailReason_ReportsVersionBuildDiagnostic(t *testing.T) {
 			}
 			containerCreated := created
 			d := previewTestDeps(t)
-			d.client.(*platform.Mock).
+			mock := d.client.(*platform.Mock).
 				WithServices([]platform.ServiceStack{{ID: "stage", Name: "apistage", ProjectID: "project", Status: "ACTIVE", Ports: []platform.Port{{Port: 3000, Scheme: "http"}}}}).
 				WithServiceAppVersions("stage", []platform.AppVersionEvent{{ID: "version", Status: status}}).
 				WithAppVersionEvents([]platform.AppVersionEvent{{ID: "version", ServiceStackID: "stage", Name: "zcp candidate", Build: &platform.BuildInfo{ContainerCreationStart: &containerCreated}}}).
 				WithProjectProcesses([]platform.Process{reviewTestProcess("zcp candidate", "FAILED")}).
-				WithLogAccess(&platform.LogAccess{URL: "https://logs.example"})
+				WithLogAccess(&platform.LogAccess{URL: "https://logs.example"}).
+				WithServiceEnv("stage", []platform.ServiceEnvVar{
+					{Key: "APP_VALUE", Content: stageValue, Sensitive: true},
+					{Key: "LONG_VALUE", Content: cutValue, Sensitive: true},
+					{Key: "SHORT_VALUE", Content: "ready", Sensitive: true},
+					{Key: "SCHEME_VALUE", Content: schemeValue, Sensitive: true},
+					{Key: ops.GitTokenEnvKey, Content: managed},
+					{Key: "MASKED_VALUE", Content: platform.MaskedEnvValue, Sensitive: true},
+				}).
+				WithProjectEnv([]platform.ProjectEnvVar{
+					{Key: "APP_VALUE", Content: sharedValue, Sensitive: true},
+					{Key: "MASKED_VALUE", Content: platform.MaskedEnvValue, Sensitive: true},
+				})
+			if tc.envRead != "" {
+				mock.WithError(tc.envRead, errors.New("environment unavailable"))
+			}
 			d.logFetcher = platform.NewMockLogFetcher().WithError(tc.logErr).WithEntries(append([]platform.LogEntry{
 				{Timestamp: after, Facility: "local0", Tag: "zbuilder@version", Message: tc.log},
 				{Timestamp: after, Facility: "local0", Tag: "zbuilder@other-version", Message: "exit 2"},

@@ -16,7 +16,10 @@ import (
 // sees (docs/spec-mate.md §5.8a): in any argument, `{{env:KEY}}` is replaced
 // with the value the container's live env store holds under KEY
 // (LiveEnvValues: the reader and the refusals of `zcp with`), and the result
-// goes back with the placeholder where the value was (browser_redact.go).
+// goes back with the placeholder where the value was (value_redact.go).
+
+// browserValueMaxLen bounds the values taken back out of browser output.
+const browserValueMaxLen = 4096
 
 // browserEnvRef is a `{{env:KEY}}` placeholder; what stands for KEY is
 // checked by the store's reader.
@@ -27,7 +30,7 @@ var browserEnvRef = regexp.MustCompile(`\{\{env:(.*?)\}\}`)
 // placeholders. The zero value is a call that held no placeholder.
 type browserEnvUse struct {
 	written, run [][]string
-	redactor     *browserRedactor
+	redactor     *valueRedactor
 }
 
 func browserEnvPlaceholder(key string) string { return "{{env:" + key + "}}" }
@@ -106,7 +109,13 @@ func substituteBrowserEnv(written [][]string, storePath string, inMate bool) ([]
 			})
 		}
 	}
-	return run, browserEnvUse{written: written, run: run, redactor: newBrowserRedactor(values)}, nil
+	// When several keys hold one value, the first key names it.
+	slices.Sort(keys)
+	masks := make([]valueMask, 0, len(keys))
+	for _, key := range keys {
+		masks = append(masks, valueMask{value: values[key], replacement: browserEnvPlaceholder(key)})
+	}
+	return run, browserEnvUse{written: written, run: run, redactor: newValueRedactor(masks)}, nil
 }
 
 // browserEnvScriptRefusal refuses a call whose JavaScript holds a
@@ -157,7 +166,7 @@ func browserEnvRefusal(refused *LiveEnvRefusal, inMate bool) error {
 }
 
 // browserWithheld is what a result says when the values could not be taken
-// out of it within the search's bound (browserRedactBudget): the text from
+// out of it within the search's bound (valueRedactBudget): the text from
 // the browser side is not returned, since it was not searched.
 const browserWithheld = "Text from the browser side is withheld: taking the {{env:…}} values out of this call's answer did not finish within its bound, " +
 	"so no step result or error, no errors, console or network output and nothing of agent-browser's own is returned — only each step's command as written and whether it succeeded. " +
@@ -180,7 +189,7 @@ type browserTakenBack struct {
 // zcp reads or composes anything from it. A step names its command as it was
 // written — put back by its place in the batch, byte for byte, never
 // searched — and so does the error of a step that got no answer. What came
-// from the browser side is searched for the values (browserRedactor): each
+// from the browser side is searched for the values (valueRedactor): each
 // step's result and error, and agent-browser's stderr — which, cut at its
 // cap (truncated), loses its end from where a form of a value may have
 // begun. When the search does not finish within its bound, the answer is

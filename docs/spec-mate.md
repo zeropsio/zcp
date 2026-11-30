@@ -2574,6 +2574,10 @@ zcp takes a queued build by ID, supplies current `main` and the Mate's complete 
 builds the taken head on that main. HQ settles an empty stage set in the Take. The setup
 repository is excluded from Preview builds.
 
+Preview failure reasons sent to HQ redact credentials and known values of stage and project
+secrets from log diagnostics. When either environment read fails, the report carries the failed
+phase and version status alone.
+
 The build tool takes the ID returned by HQ and returns its result from the same Take, progress
 and Finish path as Accept. A work pass records the running Preview and leaves the draft private.
 HQ can reuse a work pass for Accept at the same main and head. An Accept that zcp takes checks and

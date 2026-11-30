@@ -353,7 +353,7 @@ func TestBrowserBatch_EnvPlaceholder_APercentEncodedValueIsFoundWhicheverCharact
 // request body in the network lines, a page that logs JSON.stringify of what
 // it sent, a server's error echoing that again — and as HTML writes it, in a
 // snapshot or a `get html` of the form it was typed into.
-// witness: internal/ops/browser_match.go | for level := 1; level <= browserRedactJSONDepth; level++ { → for level := 1; level <= 1; level++ {
+// witness: internal/ops/browser_match.go | for level := 1; level <= valueRedactJSONDepth; level++ { → for level := 1; level <= 1; level++ {
 func TestBrowserBatch_EnvPlaceholder_AValueInNestedJSONOrHTMLIsFound(t *testing.T) {
 	const password = `pw"x\long<1>&'end`
 	nested := func(levels int) string {
@@ -557,7 +557,7 @@ func TestBrowserBatch_EnvPlaceholder_OverlappingValuesAreReplacedTogether(t *tes
 // names agent-browser wraps it in are not: a value that happens to be one of
 // those names is taken out of the page's value and the step still reads as
 // an eval's value.
-// witness: internal/ops/browser_redact.go | if depth >= 1 { → if depth >= 0 {
+// witness: internal/ops/value_redact.go | if depth >= 1 { → if depth >= 0 {
 func TestBrowserBatch_EnvPlaceholder_AnEvalsValueIsSearchedKeysAndNumbersToo(t *testing.T) {
 	runner := &pageRunner{answer: func(cmd []string) (any, string) {
 		if cmd[0] == "eval" {
@@ -607,7 +607,7 @@ func TestBrowserBatch_EnvPlaceholder_AMissingKeyIsWordedByWhereZcpRuns(t *testin
 // e-mail field trims it, a one-line field drops its line breaks, a textarea
 // gives LF for CRLF, a submitted form CRLF for LF, and a snapshot one text
 // per line. Each of those is the placeholder too.
-// witness: internal/ops/browser_redact.go | for _, form := range browserReturnForms(values[key]) { → for _, form := range []string{values[key]} {
+// witness: internal/ops/value_redact.go | for _, form := range valueReturnForms(mask.value) { → for _, form := range []string{mask.value} {
 func TestBrowserBatch_EnvPlaceholder_AValueTheBrowserNormalizedIsFound(t *testing.T) {
 	values := map[string]string{
 		"TEST_EMAIL":    " fen+test@Example.test ",
@@ -691,7 +691,7 @@ func TestBrowserBatch_EnvPlaceholder_InJavaScriptOutsideAQuotedStringIsRefused(t
 // What the page names is searched in any step, not only an eval's value: a
 // storage's keys are the page's own, and one that holds the e-mail or a
 // token comes back with the placeholder in it.
-// witness: internal/ops/browser_redact.go | key = leaf(key) →
+// witness: internal/ops/value_redact.go | key = leaf(key) →
 func TestBrowserBatch_EnvPlaceholder_PageOwnedKeysOfAnyStepAreSearched(t *testing.T) {
 	const email, token = "fen@example.test", "tok-of-the-session-1"
 	runner := &pageRunner{answer: func(cmd []string) (any, string) {
@@ -962,7 +962,7 @@ func TestBrowserBatch_EnvPlaceholder_AfterAComment_APageReadsIsRefusedInCode(t *
 // A capture cut at its cap does not keep the unfinished escape of a value's
 // first character either — a `%` and one hex digit, an entity without its
 // `;` — though no reading of the value had begun.
-// witness: internal/ops/browser_redact.go | limit = int32(min(pending, unfinishedEscape(text))) → limit = int32(pending)
+// witness: internal/ops/value_redact.go | limit = int32(min(pending, unfinishedEscape(text))) → limit = int32(pending)
 func TestBrowserBatch_EnvPlaceholder_ACutKeepsNoUnfinishedEscapeOfAValuesFirstCharacter(t *testing.T) {
 	tests := []struct{ name, value, tail string }{
 		{name: "a numeric entity", value: "!correct-horse", tail: "&#33"},

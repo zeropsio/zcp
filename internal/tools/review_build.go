@@ -403,14 +403,12 @@ var (
 
 const reasonRedaction = "[redacted]"
 
-// reviewLogReason is a log line as a reason. An application writes its log, so
-// the line's credentials, its URLs with user info and its queries are left out.
-func reviewLogReason(line string) string {
+// maskReviewLogCredentials removes recognizable credential shapes.
+func maskReviewLogCredentials(line string) string {
 	line = reasonURL.ReplaceAllString(line, reasonRedaction)
 	line = reasonQuery.ReplaceAllString(line, "$1")
 	line = reasonKeyValue.ReplaceAllString(line, "${1}"+reasonRedaction)
-	line = reasonBearer.ReplaceAllString(line, "${1}"+reasonRedaction)
-	return previewReason(line)
+	return reasonBearer.ReplaceAllString(line, "${1}"+reasonRedaction)
 }
 
 func limitPreviewReason(reason string) string {

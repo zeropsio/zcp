@@ -722,7 +722,7 @@ func (r *previewStageRun) fail(ctx context.Context, part *previewPart, seen prev
 		if err := r.report.step(ctx, name, phase, previewStarted); err != nil {
 			return fmt.Errorf("report %s start for the failed candidate: %w", phase, err)
 		}
-		part.reason = r.failureReason(ctx, part.binding, part.result.AppVersionID, status, part.source)
+		part.reason = r.failureReason(ctx, part, status)
 	}
 	part.result.Outcome, part.result.Phase, part.result.Reason = reviewOutcomeFailed, phase, part.reason
 	return r.report.step(ctx, name, phase, reviewOutcomeFailed)
@@ -742,28 +742,31 @@ func (r *previewStageRun) fetchFailure(ctx context.Context, part string, err err
 // failureReason reads a failed version's reason from the owner of its failed
 // phase. A version that failed to deploy was built: its container's runtime
 // log and the readiness check it did not pass say why, not its build log.
-func (r *previewStageRun) failureReason(ctx context.Context, binding previewBinding, versionID, status string, source reviewReadySource) string {
+func (r *previewStageRun) failureReason(ctx context.Context, part *previewPart, status string) string {
+	binding, versionID := part.binding, part.result.AppVersionID
+	var line string
 	if status != platform.BuildStatusDeployFailed {
 		lines, err := ops.FetchVersionBuildLogs(ctx, r.d.client, r.d.logFetcher, r.d.rt.ProjectID, binding.stage.Part, versionID, 200)
 		if err == nil {
-			if line := reviewFailureLine(lines); line != "" {
-				return reviewLogReason(line)
-			}
+			line = reviewFailureLine(lines)
 		}
-		return previewReason(status)
-	}
-	build, err := ops.VersionBuild(ctx, r.d.client, r.d.rt.ProjectID, versionID)
-	if err == nil {
+	} else if build, err := ops.VersionBuild(ctx, r.d.client, r.d.rt.ProjectID, versionID); err == nil {
 		created := containerCreationAnchor(&platform.AppVersionEvent{Build: build})
 		lines, err := ops.FetchVersionRuntimeLogs(ctx, r.d.client, r.d.logFetcher, r.d.rt.ProjectID, binding.id, created)
 		if err == nil {
-			if line, _ := reviewLogLines(lines); line != "" {
-				return reviewLogReason(line)
-			}
+			line, _ = reviewLogLines(lines)
 		}
 	}
-	if check, ok := source.readiness(ctx, r.repository, r.candidate); ok {
-		return reviewLogReason(fmt.Sprintf("the readiness check GET %s on port %d did not pass", check.Path, check.Port))
+	if line != "" {
+		redacted := ops.RedactEnvLogLine(ctx, r.d.client, r.d.rt.ProjectID, part.read.svc, line, reasonRedaction, maskReviewLogCredentials)
+		if redacted != "" {
+			return previewReason(redacted)
+		}
+	} else if status == platform.BuildStatusDeployFailed {
+		if check, ok := part.source.readiness(ctx, r.repository, r.candidate); ok {
+			line := fmt.Sprintf("the readiness check GET %s on port %d did not pass", check.Path, check.Port)
+			return previewReason(maskReviewLogCredentials(line))
+		}
 	}
 	return previewReason(status)
 }
