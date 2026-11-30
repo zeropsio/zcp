@@ -2199,6 +2199,7 @@ func (r *previewLineRun) waits(id string) []time.Duration {
 }
 
 // witness: internal/tools/review_build.go | next.Holder = observed.holder → next.Holder = ""
+// witness: internal/tools/review_build_run.go | if holder == reportedHolder || holderReportErr != nil { → if holder != reportedHolder || holderReportErr != nil {
 func TestPreviewWatch_RBHolder_ReportsOnlyABuildThatHoldsAStage(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -2240,11 +2241,44 @@ func TestPreviewWatch_RBHolder_ReportsOnlyABuildThatHoldsAStage(t *testing.T) {
 			})
 		})
 	}
+	t.Run("older build takes the stage after the wait began", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			a := previewLineBuild(t, hqtest.PreviewBuilding, "a", "code")
+			b := previewLineBuild(t, hqtest.PreviewBuilding, "b", "code")
+			r := newPreviewLineRun(t, a, b)
+			r.gates["a"] = make(chan struct{})
+			defer close(r.gates["a"])
+			inventory := make(chan struct{})
+			slow := r.d
+			slow.client = &previewSlowInventory{Client: r.d.client, answer: inventory}
+			first := true
+			r.deps = func() devGitDeps {
+				if first {
+					first = false
+					return slow
+				}
+				return r.d
+			}
+			r.watch()
+			reports := r.reported("b")
+			before := len(reports)
+			if before == 0 || reports[before-1].Reason != previewStageLocked || reports[before-1].Holder != "" {
+				t.Errorf("reports before the build ahead holds = %+v, want an unnamed stage lock wait", reports)
+			}
+			close(inventory)
+			synctest.Wait()
+			reports = r.reported("b")
+			if len(reports) != before+1 || reports[len(reports)-1].Reason != previewStageLocked || reports[len(reports)-1].Holder != "a" {
+				t.Fatalf("reports after the build ahead holds = %+v, want the wait reported again with holder a", reports)
+			}
+		})
+	})
 }
 
 // witness: internal/tools/review_build.go | if last.Wait == "" { → if last.Wait != "" {
 // witness: internal/tools/review_build_run.go | = build.Wait, build.Reason, build.RetryAt → = "", build.Reason, build.RetryAt
-// witness: internal/tools/review_build_run.go | release, err = previewLockStages(ctx, r.d, r.work.place, bindings, nil) → release, err = previewTryLockStages(ctx, r.d, r.work.place, bindings)
+// witness: internal/tools/review_build_run.go | release, err = previewLockStages(waitCtx, r.d, r.work.place, bindings, nil, func(holder string) { → release, err = previewLockStages(waitCtx, r.d, r.work.place, bindings, cancel, func(holder string) {
 func TestPreviewWatch_RBRelease_AHeldStageIsTakenOnItsRelease(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {

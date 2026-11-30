@@ -242,12 +242,42 @@ func (r *previewStageRun) hold(ctx context.Context, bindings []previewBinding) (
 	r.work.joinLine(stages)
 	release, err := previewTryLockStages(ctx, r.d, r.work.place, bindings)
 	if errors.Is(err, errPreviewStagesHeld) && r.report.waits.retryAt != nil {
-		next, _ := previewNextReport(r.report.last, previewObservation{waitReason: previewStageLocked, holder: r.work.holdingBuild()})
-		if waitErr := r.report.send(ctx, *next); waitErr != nil {
+		reportedHolder := r.work.holdingBuild()
+		reportWait := func(holder string) error {
+			next, _ := previewNextReport(r.report.last, previewObservation{waitReason: previewStageLocked, holder: holder})
+			return r.report.send(ctx, *next)
+		}
+		if waitErr := reportWait(reportedHolder); waitErr != nil {
 			return false, fmt.Errorf("report the wait for a Preview stage: %w", waitErr)
 		}
 		r.work.joinLine(stages) // A wait for HQ gives the turn up.
-		release, err = previewLockStages(ctx, r.d, r.work.place, bindings, nil)
+		for {
+			waitCtx, cancel := context.WithCancel(ctx)
+			var holderReportErr error
+			rejoin := false
+			release, err = previewLockStages(waitCtx, r.d, r.work.place, bindings, nil, func(holder string) {
+				if holder == reportedHolder || holderReportErr != nil {
+					return
+				}
+				holderReportErr = reportWait(holder)
+				if holderReportErr == nil {
+					reportedHolder = holder
+					rejoin = r.work.place == nil
+				}
+				if holderReportErr != nil || rejoin {
+					cancel()
+				}
+			})
+			cancel()
+			if holderReportErr != nil {
+				return false, fmt.Errorf("report the Preview stage holder: %w", holderReportErr)
+			}
+			if rejoin && ctx.Err() == nil {
+				r.work.joinLine(stages)
+				continue
+			}
+			break
+		}
 	}
 	if err != nil {
 		if ctx.Err() != nil {

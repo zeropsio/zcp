@@ -2651,7 +2651,8 @@ in P1, or a submitted part is in P1 or P3, the run submits no other part. A run 
 
 In W1 a build keeps its turn among the builds for its stages, in take order, and its report
 names no retry time. The observer reports the holding build's ID in `holder` when it knows which
-Preview build holds a needed stage. A run that holds its stages clears the wait and holder,
+Preview build holds a needed stage; if it learns the ID after reporting the wait, it reports the
+wait again with that holder. A run that holds its stages clears the wait and holder,
 including after a restart. In W2 and W3 it gives
 up its stages and its turn. Once it holds them again every part it did not see failed is
 read again. The finish reports each

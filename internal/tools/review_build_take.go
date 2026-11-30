@@ -167,7 +167,7 @@ var errPreviewStagesHeld = errors.New("another writer holds a Preview stage")
 func previewTryLockStages(ctx context.Context, d devGitDeps, place *previewPlace, stages []previewBinding) (func(), error) {
 	attempt, cancel := context.WithCancel(ctx)
 	defer cancel()
-	release, err := previewLockStages(attempt, d, place, stages, cancel)
+	release, err := previewLockStages(attempt, d, place, stages, cancel, nil)
 	if err != nil && attempt.Err() != nil {
 		return nil, errPreviewStagesHeld
 	}
@@ -176,8 +176,8 @@ func previewTryLockStages(ctx context.Context, d devGitDeps, place *previewPlace
 
 // previewLockStages waits for the build's turn and then for each stage in
 // service ID order until it holds them all or ctx ends, holding none then.
-func previewLockStages(ctx context.Context, d devGitDeps, place *previewPlace, stages []previewBinding, onWait func()) (func(), error) {
-	if err := place.turn(ctx, onWait); err != nil {
+func previewLockStages(ctx context.Context, d devGitDeps, place *previewPlace, stages []previewBinding, onWait func(), onHeld func(string)) (func(), error) {
+	if err := place.turn(ctx, onWait, onHeld); err != nil {
 		return nil, fmt.Errorf("take the build's turn: %w", err)
 	}
 	var held []func()

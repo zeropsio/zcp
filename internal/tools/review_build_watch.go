@@ -33,7 +33,10 @@ func (w *previewWork) joinLine(stages []hq.PreviewStage) {
 func (w *previewWork) heldStages() {
 	if w.place != nil {
 		w.line.mu.Lock()
-		w.place.holding = true
+		if !w.place.holding {
+			w.place.holding = true
+			close(w.place.held)
+		}
 		w.line.mu.Unlock()
 	}
 }
@@ -80,11 +83,12 @@ type previewPlace struct {
 	parts   []string
 	ahead   []*previewPlace // Earlier builds needing at least one of the same stages.
 	left    chan struct{}
-	holding bool // guarded by the line's mutex
+	held    chan struct{} // closed when this place first holds its stages
+	holding bool          // guarded by the line's mutex
 }
 
 func (l *previewLine) join(buildID string, stages []hq.PreviewStage) *previewPlace {
-	place := &previewPlace{buildID: buildID, left: make(chan struct{})}
+	place := &previewPlace{buildID: buildID, left: make(chan struct{}), held: make(chan struct{})}
 	for _, stage := range stages {
 		place.parts = append(place.parts, stage.Part)
 	}
@@ -109,8 +113,9 @@ func (l *previewLine) leave(place *previewPlace) {
 
 // turn waits until every earlier build for the same stage has left the line.
 // A build outside the observer has no place and no turn to wait for. onWait is
-// called once if an earlier build is still in the line.
-func (p *previewPlace) turn(ctx context.Context, onWait func()) error {
+// called once if an earlier build is still in the line. onHeld reports each
+// such build that takes its stages while this place still waits behind it.
+func (p *previewPlace) turn(ctx context.Context, onWait func(), onHeld func(string)) error {
 	if p == nil {
 		return nil
 	}
@@ -126,6 +131,22 @@ func (p *previewPlace) turn(ctx context.Context, onWait func()) error {
 		}
 		select {
 		case <-earlier.left:
+			continue
+		case <-earlier.held:
+			// A build that already left no longer holds up this one.
+			select {
+			case <-earlier.left:
+				continue
+			default:
+			}
+			if onHeld != nil {
+				onHeld(earlier.buildID)
+			}
+			select {
+			case <-earlier.left:
+			case <-ctx.Done():
+				return fmt.Errorf("wait behind an earlier Preview build: %w", ctx.Err())
+			}
 		case <-ctx.Done():
 			return fmt.Errorf("wait behind an earlier Preview build: %w", ctx.Err())
 		}
