@@ -17,7 +17,7 @@ ref_tip() {
 	git -C "$tree" rev-parse --verify --quiet "$1" || [ "$?" -eq 1 ]
 }
 ahead() {
-	if [ -z "$1" ]; then echo 0
+	if [ -z "$1" ] || [ "$1" = "$2" ]; then echo 0
 	else git -C "$tree" rev-list --count "$1" ${2:+^"$2"}
 	fi
 }
@@ -74,16 +74,18 @@ if [ -e "$tree/.git" ] || [ -L "$tree/.git" ]; then
 	main=$(ref_tip refs/remotes/origin/main) || exit 1
 	(git -C "$tree" worktree list --porcelain -z && printf '@@ branches\000') |
 		xargs -0 /bin/sh -c "$2" sh "$main" "$common" || exit 1
-	branches=$(git -C "$tree" for-each-ref --format='%(objectname) %(refname:strip=2)' refs/heads) || exit 1
-	while IFS=' ' read -r head branch; do
+	branches=$(git -C "$tree" for-each-ref --format='%(objectname) %(refname:strip=2)' \
+		${main:+--no-merged="$main"} refs/heads) || exit 1
+	tracked=$(git -C "$tree" for-each-ref --format='%(objectname) %(refname:strip=3)' refs/remotes/origin) || exit 1
+	branches=$(printf '%s\n@@\n%s\n' "$tracked" "$branches" | awk -v main="$main" '
+		/^@@$/ { localrefs=1; next }
+		!localrefs { tracking[$2]=$1; next }
+		NF { print $1, $2, ($2 in tracking ? tracking[$2] : main) }
+	') || exit 1
+	while IFS=' ' read -r head branch base; do
 		[ -n "$branch" ] || continue
-		base=$(branch_base "$branch") || exit 1
-		off_main=$(ahead "$head" "$main") || exit 1
-		unpushed=$off_main
-		if [ "$base" != "$main" ]; then
-			unpushed=$(ahead "$head" "$base") || exit 1
-		fi
-		printf '%s\000' "$branch" "$head" "$unpushed" "$off_main"
+		unpushed=$(ahead "$head" "$base") || exit 1
+		printf '%s\000' "$branch" "$head" "$unpushed" 1
 	done <<EOF
 $branches
 EOF
@@ -94,8 +96,9 @@ printf '@@ done\000'
 `
 
 type inventoryGitRead struct {
-	checkouts []inventoryCheckout
-	branches  []inventoryBranch
+	checkouts     []inventoryCheckout
+	branches      []inventoryBranch
+	contentOnMain map[string]bool
 }
 
 func readInventoryGit(ctx context.Context, ssh SSHDeployer, host, root string) (inventoryGitRead, error) {
@@ -104,7 +107,12 @@ func readInventoryGit(ctx context.Context, ssh SSHDeployer, host, root string) (
 	if err != nil {
 		return inventoryGitRead{}, fmt.Errorf("read inventory Git facts: %w", err)
 	}
-	return parseInventoryGit(string(output))
+	facts, err := parseInventoryGit(string(output))
+	if err != nil {
+		return inventoryGitRead{}, fmt.Errorf("parse inventory Git facts: %w", err)
+	}
+	facts.contentOnMain = readInventoryContent(ctx, ssh, host, root, facts)
+	return facts, nil
 }
 
 func parseInventoryGit(output string) (inventoryGitRead, error) {

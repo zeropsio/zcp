@@ -11,6 +11,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
@@ -79,6 +80,9 @@ func TestInventory_INRead_ObservesWorkWithoutTakingLeaseLocks(t *testing.T) {
 					<-ctx.Done()
 					return nil, ctx.Err()
 				}
+				if strings.Contains(cmd, "@@ tip") {
+					return nil, nil
+				}
 				return []byte(strings.Join([]string{"@@ inventory", DevRepoRoot, "feat", head, "2", "1", "@@ branches", "feat", head, "1", "1", "@@ done", ""}, "\x00")), nil
 			}}
 			fx.deps.SSH = ssh
@@ -102,7 +106,7 @@ func TestInventory_INRead_ObservesWorkWithoutTakingLeaseLocks(t *testing.T) {
 				start := time.Now()
 				ctx, cancel := context.WithTimeout(context.Background(), budget)
 				defer cancel()
-				got, err := ReadInventory(ctx, fx.stateDir, "", services, func(context.Context) (LeaseDeps, error) {
+				got, err := ReadInventory(ctx, fx.stateDir, "", hq.MateState{}, services, func(context.Context) (LeaseDeps, error) {
 					if len(services) == 0 {
 						t.Error("an empty inventory resolved project access")
 					}

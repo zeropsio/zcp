@@ -137,22 +137,11 @@ func leaseGroupsOnHQ(stateDir, address, appID string) []leaseGroupOnHQ {
 // terminalChangeOn is the newest change on branch only when it is merged or
 // dropped. An accepted open change deliberately remains non-terminal.
 func terminalChangeOn(changes []hq.MateChange, repo, branch string) *hq.MateChange {
-	var newest *hq.MateChange
-	for i := range changes {
-		change := &changes[i]
-		if change.Repo == repo && change.Branch == branch && (newest == nil || change.Number > newest.Number) {
-			newest = change
-		}
-	}
-	if newest == nil {
+	newest := hq.LatestChangeOn(changes, repo, branch)
+	if newest == nil || !newest.Settled() {
 		return nil
 	}
-	switch newest.State {
-	case hq.ChangeMerged, hq.ChangeClosed:
-		return newest
-	default:
-		return nil
-	}
+	return newest
 }
 
 // settlementUnprovenFor keeps a copy unless its whole-second acquisition is
@@ -248,7 +237,7 @@ func followLeaseSettlement(ctx context.Context, d devGitDeps) ([]string, bool) {
 		return nil, false
 	}
 	hqc, err := hq.Open(nil, hqIdentity(d.rt))
-	if err != nil || len(hqLeaseBranches(d.stateDir, hqc.Address())) == 0 {
+	if err != nil {
 		return nil, false
 	}
 	frame, err := hqc.ReadMateState()
@@ -259,6 +248,31 @@ func followLeaseSettlement(ctx context.Context, d devGitDeps) ([]string, bool) {
 	if alive == nil {
 		alive = workflow.ProcessAlive
 	}
-	return releaseSettledLeases(ctx, d.stateDir, hqc.Address(), frame.AppID, frame.Changes,
+	lines, waiting := releaseSettledLeases(ctx, d.stateDir, hqc.Address(), frame.AppID, frame.Changes,
 		func(context.Context) (hq.MateState, error) { return hqc.ReadMateState() }, d.release, alive)
+	if d.client != nil && d.ssh != nil {
+		if err := pruneSettledBranches(ctx, d, hqc); err != nil {
+			lines = append(lines, fmt.Sprintf("settled Git branches: %v", err))
+		}
+	}
+	return lines, waiting
+}
+
+func pruneSettledBranches(ctx context.Context, d devGitDeps, hqc hq.Client) error {
+	fresh, err := hqIdentity(d.rt).ReadMateState()
+	if err != nil {
+		return fmt.Errorf("read HQ state before branch cleanup: %w", err)
+	}
+	if fresh.Link != hq.MateLinkLinked || fresh.Mate == nil {
+		return nil
+	}
+	services, err := InventoryServices(d.stateDir, hqc.Address())
+	if err != nil {
+		return fmt.Errorf("find dev checkouts: %w", err)
+	}
+	deps := LeaseDepsFor(d.client, d.rt.ProjectID, d.stateDir, ops.NewSwarmFactory(&http.Client{Timeout: ops.LeaseCallTimeout}), nil, d.ssh, d.rt)
+	if err := ops.PruneInventoryBranches(ctx, deps, hqc.Address(), *fresh.Mate, services); err != nil {
+		return fmt.Errorf("prune local refs: %w", err)
+	}
+	return nil
 }

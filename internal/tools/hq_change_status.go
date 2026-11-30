@@ -223,16 +223,10 @@ func landedOn(state *hq.MateState, appID, repo, branch string) *workflow.HQChang
 	if state == nil || state.AppID == nil || *state.AppID != appID {
 		return nil
 	}
-	newest := -1
-	for i, c := range state.Changes {
-		if c.Repo == repo && c.Branch == branch && (newest < 0 || c.Number > state.Changes[newest].Number) {
-			newest = i
-		}
-	}
-	if newest < 0 || !state.Changes[newest].OnMain() {
+	c := hq.LatestChangeOn(state.Changes, repo, branch)
+	if c == nil || !c.OnMain() {
 		return nil
 	}
-	c := state.Changes[newest]
 	return &workflow.HQChangeLine{Number: c.Number, Branch: branch, Merged: c.State == hq.ChangeMerged, LandedWith: c.CarriedBy(),
 		Labels: workflow.ChangeStandingLabels(c.Standing, c.AcceptedVersion, c.Checks)}
 }

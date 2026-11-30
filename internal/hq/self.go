@@ -1,5 +1,17 @@
 package hq
 
+// LatestChangeOn returns the newest change of the repository's branch.
+func LatestChangeOn(changes []MateChange, repo, branch string) *MateChange {
+	var newest *MateChange
+	for i := range changes {
+		change := &changes[i]
+		if change.Repo == repo && change.Branch == branch && (newest == nil || change.Number > newest.Number) {
+			newest = change
+		}
+	}
+	return newest
+}
+
 // MateState is the Mate as HQ last sent it: its record, its
 // birth, written by the client that set it up, and the application HQ holds
 // it in with its changes there.
@@ -210,6 +222,11 @@ func (c MateChange) CarriedBy() int {
 // there by another change's landing (CarriedBy).
 func (c MateChange) OnMain() bool {
 	return c.State == ChangeMerged || c.CarriedBy() > 0
+}
+
+// Settled reports whether HQ decided the change through Merge or Drop.
+func (c MateChange) Settled() bool {
+	return c.State == ChangeMerged || c.State == ChangeClosed
 }
 
 // Problem is HQ's actionable finding, as given by the owning boundary.

@@ -19,13 +19,13 @@ type InventoryService struct {
 }
 
 type inventoryTarget struct {
-	host, repo, root string
-	lease            *leaseRecord
+	host, app, repo, root string
+	lease                 *leaseRecord
 }
 
 // ReadInventory observes Git and running addresses within ctx's shared
 // deadline. resolve supplies project access only when there are hosts to read.
-func ReadInventory(ctx context.Context, stateDir, hqOrigin string, services []InventoryService, resolve func(context.Context) (LeaseDeps, error)) (Inventory, error) {
+func ReadInventory(ctx context.Context, stateDir, hqOrigin string, state hq.MateState, services []InventoryService, resolve func(context.Context) (LeaseDeps, error)) (Inventory, error) {
 	records, err := readLeaseRecords(stateDir)
 	if err != nil {
 		return Inventory{}, fmt.Errorf("inventory: %w", err)
@@ -38,7 +38,7 @@ func ReadInventory(ctx context.Context, stateDir, hqOrigin string, services []In
 	if err != nil {
 		return Inventory{}, fmt.Errorf("inventory: could not resolve the project: %w", err)
 	}
-	return observeInventory(ctx, d, targets)
+	return observeInventory(ctx, d, targets, state)
 }
 
 func inventoryTargets(hqOrigin string, services []InventoryService, records []leaseRecord) map[string]inventoryTarget {
@@ -48,18 +48,20 @@ func inventoryTargets(hqOrigin string, services []InventoryService, records []le
 		if service.Root == "" {
 			pools[service.Host] = service
 		} else {
-			targets[service.Host] = inventoryTarget{host: service.Host, repo: service.Repo, root: service.Root}
+			app, _, _ := hq.RepoOfURL(hqOrigin, service.RemoteURL)
+			targets[service.Host] = inventoryTarget{host: service.Host, app: app, repo: service.Repo, root: service.Root}
 		}
 	}
 	for _, rec := range records {
-		_, repo, _ := hq.RepoOfURL(hqOrigin, rec.Repo)
+		app, repo, _ := hq.RepoOfURL(hqOrigin, rec.Repo)
 		pool := pools[rec.PoolHostname]
 		if repo == "" && (rec.Repo == "" || topology.SameRepoURL(rec.Repo, pool.RemoteURL)) {
 			repo = pool.Repo
+			app, _, _ = hq.RepoOfURL(hqOrigin, pool.RemoteURL)
 		}
 		if repo != "" {
 			host := rec.alias()
-			targets[host] = inventoryTarget{host: host, repo: repo, root: LeaseWorkDir, lease: &rec}
+			targets[host] = inventoryTarget{host: host, app: app, repo: repo, root: LeaseWorkDir, lease: &rec}
 		}
 	}
 	return targets
@@ -77,18 +79,19 @@ func (r inventoryReceipt) apply(reads map[string]inventoryHostRead) {
 		read.answered = true
 		read.checkouts = r.git.checkouts
 		read.branches = r.git.branches
+		read.contentOnMain = r.git.contentOnMain
 	} else {
 		read.servers = r.servers
 	}
 	reads[r.host] = read
 }
 
-func observeInventory(ctx context.Context, d LeaseDeps, targets map[string]inventoryTarget) (Inventory, error) {
+func observeInventory(ctx context.Context, d LeaseDeps, targets map[string]inventoryTarget, state hq.MateState) (Inventory, error) {
 	reads := make(map[string]inventoryHostRead, len(targets))
 	receipts := make(chan inventoryReceipt, 2*len(targets))
 	var readers sync.WaitGroup
 	for host, target := range targets {
-		read := inventoryHostRead{repo: target.repo}
+		read := inventoryHostRead{repo: target.repo, settledHeads: settledInventoryHeads(state, target)}
 		if target.lease != nil {
 			read.leaseRoot = target.root
 		}

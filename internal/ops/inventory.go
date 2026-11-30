@@ -41,6 +41,8 @@ type inventoryHostRead struct {
 	checkouts       []inventoryCheckout
 	branches        []inventoryBranch
 	servers         []inventoryServer
+	contentOnMain   map[string]bool
+	settledHeads    map[string]string
 }
 
 type inventoryCheckout struct {
@@ -58,6 +60,10 @@ type inventoryServer struct {
 	state     topology.DevServerState
 }
 
+func (r inventoryHostRead) settled(branch, head string) bool {
+	return head != "" && (head == r.settledHeads[branch] || r.contentOnMain[head])
+}
+
 func inventoryLines(reads map[string]inventoryHostRead) Inventory {
 	out := Inventory{Hosts: make([]InventoryHost, 0, len(reads)), Lines: []InventoryLine{}}
 	for _, host := range slices.Sorted(maps.Keys(reads)) {
@@ -71,6 +77,12 @@ func inventoryLines(reads map[string]inventoryHostRead) Inventory {
 		addresses := inventoryAddresses(read.checkouts, read.servers)
 		for i, copy := range read.checkouts {
 			checkedOut[copy.branch] = true
+			if read.settled(copy.branch, copy.head) {
+				if copy.unsaved == 0 {
+					continue
+				}
+				copy.unpushed = 0
+			}
 			line := InventoryLine{Repo: read.repo, Host: host, Branch: copy.branch, Head: copy.head,
 				Kind: "worktree", Path: copy.path, Unsaved: copy.unsaved, Unpushed: copy.unpushed, Address: addresses[i]}
 			if copy.path == read.leaseRoot {
@@ -80,6 +92,9 @@ func inventoryLines(reads map[string]inventoryHostRead) Inventory {
 		}
 		for _, branch := range read.branches {
 			if checkedOut[branch.name] || branch.name == leaseDefaultBranch || branch.offMain == 0 {
+				continue
+			}
+			if read.settled(branch.name, branch.head) {
 				continue
 			}
 			out.Lines = append(out.Lines, InventoryLine{Repo: read.repo, Host: host, Branch: branch.name,

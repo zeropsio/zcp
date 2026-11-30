@@ -2751,7 +2751,11 @@ checkout names `HEAD` as its branch.
 - `branch` is a local branch without a checkout whose tip reaches a commit outside the
   repository's main history. Main itself has no branch-only line.
 
-`unsaved` counts files with uncommitted changes. `unpushed` counts commits missing from the
+The inventory omits a change's merged or dropped branch at its settled head and clean work
+whose content already landed on main, including by squash. A checkout with later work can
+still report it. The Mate deletes the settled local branch once no checkout uses it.
+
+`unsaved` counts files with uncommitted changes. For commits still open as work, `unpushed` counts those missing from the
 branch's local tracking ref for HQ Git, or from its local tracking ref for main when the branch
 has never been pushed. For a detached checkout it counts commits absent from every cached HQ Git
 branch. `address` is present only for a copy with a running dev server at that address. zcp

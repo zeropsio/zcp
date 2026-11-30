@@ -1,7 +1,6 @@
 package main
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -14,7 +13,7 @@ import (
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/runtime"
-	"github.com/zeropsio/zcp/internal/workflow"
+	"github.com/zeropsio/zcp/internal/tools"
 )
 
 const inventoryVerb = "inventory"
@@ -62,30 +61,16 @@ func readLiveInventory(ctx context.Context) (ops.Inventory, error) {
 	if !rt.InContainer || rt.ProjectID == "" {
 		return ops.Inventory{}, errors.New("inventory runs inside the project's zcp container")
 	}
-	metas, err := workflow.ListServiceMetas(rt.StateDir)
+	identity := mate.HQIdentity(lookup)
+	services, err := tools.InventoryServices(rt.StateDir, identity.Origin)
 	if err != nil {
-		return ops.Inventory{}, fmt.Errorf("inventory: list repositories: %w", err)
+		return ops.Inventory{}, fmt.Errorf("inventory: %w", err)
 	}
-	origin := mate.HQIdentity(lookup).Origin
-	var services []ops.InventoryService
-	for _, meta := range metas {
-		_, repo, _ := hq.RepoOfURL(origin, meta.RemoteURL)
-		if meta.HQ != nil {
-			repo = cmp.Or(meta.HQ.Repo, repo)
-		}
-		if repo == "" {
-			continue
-		}
-		service := ops.InventoryService{Host: meta.Hostname, Repo: repo, RemoteURL: meta.RemoteURL}
-		switch {
-		case meta.DevIsPool():
-			services = append(services, service)
-		case meta.IsOneContainerDev(meta.Hostname):
-			// A pair's code volume has one Git directory. Its designated dev
-			// service owns the checkout even when other runtimes mount it.
-			service.Root = cmp.Or(meta.WorkingDirFor(meta.Hostname), ops.DevRepoRoot)
-			services = append(services, service)
+	var state hq.MateState
+	if rt.MateEnabled {
+		if doc, err := identity.ReadMateState(); err == nil && doc.Mate != nil {
+			state = *doc.Mate
 		}
 	}
-	return ops.ReadInventory(ctx, rt.StateDir, origin, services, resolveLiveLeaseDeps)
+	return ops.ReadInventory(ctx, rt.StateDir, identity.Origin, state, services, resolveLiveLeaseDeps)
 }
