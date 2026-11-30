@@ -24,6 +24,8 @@ type previewReport struct {
 	waits   *previewWaits
 	log     func(string)
 	last    hq.PreviewBuildProgress
+	// resumed is a take an earlier run may have reported.
+	resumed bool
 }
 
 var errPreviewProgressReceipt = errors.New("progress receipt does not match the Preview build")
@@ -33,8 +35,9 @@ func (p *previewReport) send(ctx context.Context, report hq.PreviewBuildProgress
 	if err != nil {
 		return fmt.Errorf("write Preview progress: %w", err)
 	}
-	// Only a run's first report can be behind what HQ recorded of the take.
-	if p.last.Sequence == 0 && sequence > report.Sequence {
+	// Only a run's first report can be behind what HQ recorded of the take. At
+	// a resumed take an equal receipt is the earlier run's report.
+	if p.last.Sequence == 0 && (sequence > report.Sequence || p.resumed && sequence == report.Sequence) {
 		report.Sequence = sequence + 1
 		sequence, err = p.writeProgress(ctx, report)
 		if err != nil {
@@ -166,10 +169,10 @@ func runPreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *pre
 	}
 	result.TakeID = take.TakeID
 
-	report := previewReport{hq: hqc, buildID: work.build.ID, waits: &work.waits, log: work.log,
+	report := previewReport{hq: hqc, buildID: work.build.ID, waits: &work.waits, log: work.log, resumed: build.State == hq.PreviewBuildBuilding,
 		// Progress replaces the whole step list, including the steps already on the card.
 		last: hq.PreviewBuildProgress{TakeID: result.TakeID, Steps: append([]hq.PreviewBuildStep{}, build.Steps...)}}
-	if build.State == hq.PreviewBuildBuilding {
+	if report.resumed {
 		report.last.Wait, report.last.Reason, report.last.RetryAt = build.Wait, build.Reason, build.RetryAt
 	}
 	source := ops.NewHQPreviewDeploySource(d.httpClient, hqIdentity(d.rt), main, build.Head)

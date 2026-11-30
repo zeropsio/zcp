@@ -8,7 +8,7 @@ The key after a sentence is its row in docs/spec-mate.md §2.8a.6; a sentence wi
 - RB-TAKERETRY — An Accept queued after a pre-write failure retries at most three times with current main. An already-taken refusal ends the attempt. (B3, W3)
 - RB-PROGRESS — Each part’s observed phases advance in order. An older or repeated step cannot replace a later one. (P4 to P12)
 - RB-RESUMEPROGRESS — A resumed Preview build carries the take’s recorded steps into its next report and continues above HQ’s recorded sequence. (B4)
-- RB-PROGRESSRECEIPT — Only the first progress report of a run can be resent above a higher receipt sequence. Every other receipt must match the report. (B4)
+- RB-PROGRESSRECEIPT — Only the first progress report of a run can be resent above a higher receipt sequence, and at a resumed take above an equal one. Every other receipt must match the report. Breaks: HQ keeps the report of the run before a restart and drops this run’s. (B4)
 - RB-HQPROGRESS — An unavailable HQ write retries the same progress on the observer’s clock. If HQ’s retries run out, the reporting error is journaled and the take ends unavailable. (W3)
 - RB-RETRY — A stage that does not answer is tried again at one, five and fifteen minutes, then ends unavailable. The report of a held stage names no time. (W1, W2)
 - RB-RELEASE — A taken build behind a held stage reports that wait once with no retry time, spends no try, never gives up, and takes the stage when its holder ends. A build that holds its stages clears the wait HQ has at once, also after a restart. Breaks: an accepted change ends unavailable because another build was long, or shows as building for ever. (W1)

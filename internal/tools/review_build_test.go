@@ -1015,9 +1015,10 @@ func TestPreviewBuild_RBResumeProgress_InheritedTake_ContinuesRecordedSteps(t *t
 			name: "HQ has no recorded progress",
 			want: []hq.PreviewBuildProgress{
 				{TakeID: "take-1", Sequence: 1, Steps: []hq.PreviewBuildStep{buildStarted}},
-				{TakeID: "take-1", Sequence: 2, Steps: []hq.PreviewBuildStep{built}},
-				{TakeID: "take-1", Sequence: 3, Steps: []hq.PreviewBuildStep{built, deploying}},
-				{TakeID: "take-1", Sequence: 4, Steps: []hq.PreviewBuildStep{built, deployFailed}},
+				{TakeID: "take-1", Sequence: 2, Steps: []hq.PreviewBuildStep{buildStarted}},
+				{TakeID: "take-1", Sequence: 3, Steps: []hq.PreviewBuildStep{built}},
+				{TakeID: "take-1", Sequence: 4, Steps: []hq.PreviewBuildStep{built, deploying}},
+				{TakeID: "take-1", Sequence: 5, Steps: []hq.PreviewBuildStep{built, deployFailed}},
 			},
 		},
 	} {
@@ -1075,16 +1076,20 @@ func TestPreviewBuild_RBResumeProgress_InheritedTake_ContinuesRecordedSteps(t *t
 	}
 }
 
-// witness: internal/tools/review_build_run.go | p.last.Sequence == 0 && sequence > report.Sequence → sequence > report.Sequence
+// witness: internal/tools/review_build_run.go | p.last.Sequence == 0 && (sequence > report.Sequence → (sequence > report.Sequence
+// witness: internal/tools/review_build_run.go | p.resumed && sequence == report.Sequence → p.resumed && sequence != report.Sequence
 func TestPreviewReport_RBProgressReceipt_SequenceMismatch_IsRefused(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name     string
 		receipts []int
 		requests []int
+		resumed  bool
 		refused  bool
 	}{
 		{name: "fresh take", receipts: []int{1, 2}, requests: []int{1, 2}},
+		{name: "resumed take whose one report was recorded", receipts: []int{1, 2, 3}, requests: []int{1, 2, 3}, resumed: true},
+		{name: "resumed take with an equal receipt of its second report", receipts: []int{7, 8, 8}, requests: []int{1, 8, 9}, resumed: true, refused: true},
 		{name: "lower first receipt", receipts: []int{0}, requests: []int{1}, refused: true},
 		{name: "higher receipt during the resend", receipts: []int{7, 9}, requests: []int{1, 8}, refused: true},
 		{name: "higher receipt after the first report", receipts: []int{7, 8, 10}, requests: []int{1, 8, 9}, refused: true},
@@ -1099,7 +1104,7 @@ func TestPreviewReport_RBProgressReceipt_SequenceMismatch_IsRefused(t *testing.T
 				if i >= len(tc.receipts) {
 					return nil, errors.New("unexpected progress request")
 				}
-				if !tc.refused {
+				if !tc.refused && !tc.resumed {
 					want := hq.PreviewBuildProgress{TakeID: "take-1", Sequence: i + 1, Steps: []hq.PreviewBuildStep{
 						{Part: "apistage", Phase: "build", State: []string{"started", "passed"}[i]},
 					}}
@@ -1109,7 +1114,7 @@ func TestPreviewReport_RBProgressReceipt_SequenceMismatch_IsRefused(t *testing.T
 				}
 				return previewTestAnswer(hqtest.PreviewProgress("build-1", tc.receipts[i])), nil
 			})
-			report := previewReport{hq: hqc, buildID: "build-1", waits: &previewWaits{},
+			report := previewReport{hq: hqc, buildID: "build-1", waits: &previewWaits{}, resumed: tc.resumed,
 				last: hq.PreviewBuildProgress{TakeID: "take-1"}}
 			err := report.step(t.Context(), "apistage", "build", "started")
 			if err == nil {
