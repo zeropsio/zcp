@@ -33,6 +33,45 @@ const (
 	openTaskEndpoint = "/api/mate/changes"
 )
 
+// witness: internal/tools/hq_change_description.go | acquireBranch, refusal := changeBranchOf(branch) → acquireBranch, refusal := changeBranchOf(target.Branch)
+func TestOpenChange_HCLeaseBranch_RefusesMovedCheckout(t *testing.T) {
+	// non-parallel: openHQ reads the live identity before the supplied link.
+	for _, tc := range []struct {
+		name, checkout, acquire string
+	}{
+		{"new work on another branch", "new-draft", "new-draft"},
+		{"checkout on main", "main", "<branch>"},
+		{"detached checkout", "", "<branch>"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stateDir, rt := openTaskState(t, openTaskRepo, "")
+			// The repository's first pair does not own the addressed lease.
+			if err := workflow.WriteServiceMeta(stateDir, &workflow.ServiceMeta{
+				Hostname: "anotherpool", HQ: &workflow.HQRepoRef{AppID: "app", Repo: openTaskRepo},
+				DevPool: &workflow.DevPoolRef{ServiceID: "svc-anotherpool"},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			ssh := &stubSSH{output: []byte("checkout-head:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\ncheckout-branch:" + tc.checkout + "\ncheckout-clean\n")}
+			doer := checkLogDoer(func(*http.Request) (*http.Response, error) {
+				t.Fatal("open reached HQ with a checkout on the wrong branch")
+				return nil, errors.New("unexpected request to HQ")
+			})
+			res, _, err := handleOpenChange(t.Context(), doer, ops.LeaseDeps{StateDir: stateDir, SSH: ssh}, rt,
+				WorkflowInput{Service: "devpool-3", Title: "The work", Description: "The draft's work."})
+			if err != nil || res == nil || !res.IsError {
+				t.Fatalf("open = %v, %v, want a tool refusal", res, err)
+			}
+			var refusal ErrorWire
+			want := fmt.Sprintf(`zerops_lease action=acquire branch=%q pool="devpool"`, tc.acquire)
+			if err := json.Unmarshal([]byte(resultText(t, res)), &refusal); err != nil ||
+				refusal.Code != platform.ErrPrerequisiteMissing || !strings.Contains(refusal.Suggestion, want) {
+				t.Fatalf("open refusal = %+v, %v, want %s with %q", refusal, err, platform.ErrPrerequisiteMissing, want)
+			}
+		})
+	}
+}
+
 // witness: internal/tools/hq_change.go | case standing != nil: → case standing != nil && standing.Draft != nil:
 func TestOpenChange_HCOpenWords_NamesTheDraftUntilAccept(t *testing.T) {
 	t.Parallel()

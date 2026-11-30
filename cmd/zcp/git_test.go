@@ -549,6 +549,39 @@ func TestRunGitCmd_GLNoRecord_RefusedWithAcquire(t *testing.T) {
 	}
 }
 
+// witness: cmd/zcp/git.go | gitChangesLeaseBranch(gitArgs) && platform.ValidateLeaseAlias(host) == nil → gitChangesLeaseBranch(gitArgs) && platform.ValidateLeaseAlias(host) != nil
+func TestRunGitCmd_GLLeaseBranch_RefusesWithAcquire(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		args   []string
+		refuse bool
+	}{
+		{"create a branch", []string{"apppool-3", "checkout", "-b", "next", "origin/main"}, true},
+		{"check out a branch", []string{"apppool-3", "checkout", "next", "--"}, true},
+		{"switch branches", []string{"apppool-3", "switch", "next"}, true},
+		{"check out a file", []string{"apppool-3", "checkout", "origin/main", "--", "index.html"}, false},
+		{"switch in a temporary worktree", []string{"apppool-3", "-C", "/tmp/wt-next", "switch", "next"}, false},
+		{"start a classic branch", []string{"appdev", "checkout", "-b", "next"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			stateDir := t.TempDir()
+			writeGitLeaseRecord(t, stateDir, false)
+			ssh := &fakeGitSSH{run: func(io.Reader, io.Writer, io.Writer) (int, error) { return 42, nil }}
+			deps, stdout, stderr := gitTestDeps(stateDir, ssh)
+			built := 0
+			deps.leaseDeps = gitLeaseDeps(&gitLeaseOrch{renew: ownedLease}, &built)
+			code := runGitCmd(t.Context(), tc.args, deps)
+			if tc.refuse {
+				assertGitRefused(t, tc.args, code, stdout, stderr, ssh, `zerops_lease action=acquire pool="apppool" branch=<branch>`)
+			} else if code != 42 {
+				t.Errorf("zcp git %q exit = %d, want Git's exit 42. stderr = %q", tc.args, code, stderr)
+			}
+		})
+	}
+}
+
 // TestRunGitCmd_LeaseAlias_NotVouched_RefusedBeforeSSH: a lease's container
 // is asked about before anything reaches it (DP-2). One that is no longer
 // the lease's — another holder's, gone — is refused naming the release that

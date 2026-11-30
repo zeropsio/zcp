@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -186,6 +187,10 @@ func runGitCmd(ctx context.Context, args []string, d gitCmdDeps) int {
 	if host == d.rt.ServiceName {
 		return refuse(fmt.Sprintf("%q is this container itself; %s", host, d.hostVerb().elsewhere))
 	}
+	if gitChangesLeaseBranch(gitArgs) && platform.ValidateLeaseAlias(host) == nil {
+		pool, _, _ := strings.Cut(host, "-")
+		return refuse(fmt.Sprintf("Lease %s keeps the branch it was acquired for. For another branch, use zerops_lease action=acquire pool=%q branch=<branch>. To check out files, pass -- before the paths.", host, pool))
+	}
 	target, stop, stopped := gitTargetOf(ctx, host, d)
 	if stopped {
 		return stop
@@ -227,6 +232,22 @@ func runGitCmd(ctx context.Context, args []string, d gitCmdDeps) int {
 	}
 	fmt.Fprintf(d.stderr, "zcp git: %v\n", err)
 	return gitExitSSHFailed
+}
+
+// gitChangesLeaseBranch checks commands that can move HEAD in the lease's
+// checkout. An explicit path checkout and a separate worktree can run there.
+func gitChangesLeaseBranch(args ops.BrokeredGitArgs) bool {
+	if args.Dir != "" {
+		return false
+	}
+	if args.Subcommand == "switch" {
+		return true
+	}
+	if args.Subcommand != "checkout" || len(args.Rest) == 0 {
+		return false
+	}
+	separator := slices.Index(args.Rest, "--")
+	return separator < 0 || separator == len(args.Rest)-1
 }
 
 // gitRefuse says why a call is refused, in one line, and is its exit code.

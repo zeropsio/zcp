@@ -147,7 +147,16 @@ func readDescriptionCopy(ctx context.Context, ssh ops.SSHDeployer, stateDir, add
 		}
 		return descriptionCopy{}, missingDescriptionCopy(target, &classic)
 	}
-	if head == "" || branch == "" || branch == hqBase || (target.Branch != "" && branch != target.Branch) {
+	if workcopy.lease && target.Branch != "" && branch != target.Branch {
+		acquireBranch, refusal := changeBranchOf(branch)
+		if refusal != nil {
+			acquireBranch = "<branch>"
+		}
+		pool, _, _ := strings.Cut(workcopy.name, "-")
+		message := fmt.Sprintf("The checkout in lease %s has moved off its acquired branch %q (current branch %q).", workcopy.name, target.Branch, branch)
+		return descriptionCopy{}, missingLeaseDescriptionCopy(message, acquireBranch, pool)
+	}
+	if head == "" || branch == "" || branch == hqBase {
 		return descriptionCopy{}, fmt.Errorf("the addressed checkout %s has branch %q and head %q; it must hold the named branch and a commit", workcopy.name, branch, head)
 	}
 	workcopy.head, workcopy.branch, workcopy.dirty = head, branch, dirty
@@ -168,19 +177,29 @@ func missingDescriptionCopy(target changeTarget, classic *workflow.WhereCopy) er
 	if classic == nil && target.Pair != nil && !target.Pair.DevIsPool() {
 		classic = &workflow.WhereCopy{Name: target.Pair.Hostname, WorkUnread: "checkout was not read"}
 	}
+	if classic == nil {
+		pool := ""
+		if target.Pair != nil {
+			pool = target.Pair.Hostname
+		}
+		return missingLeaseDescriptionCopy(message, branch, pool)
+	}
 	step := workflow.MissingEditCopyStep(branch, classic)
 	suggestion := step.Words()
-	if classic != nil && step.Action == workflow.EditUnknown {
+	if step.Action == workflow.EditUnknown {
 		suggestion += "; run zcp where"
-	}
-	if classic == nil {
-		suggestion = fmt.Sprintf("zerops_lease action=acquire branch=%q", branch)
-		if target.Pair != nil {
-			suggestion += fmt.Sprintf(" pool=%q", target.Pair.Hostname)
-		}
 	}
 	return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 		message, suggestion+"; then describe the change.")
+}
+
+func missingLeaseDescriptionCopy(message, branch, pool string) error {
+	suggestion := fmt.Sprintf("zerops_lease action=acquire branch=%q", branch)
+	if pool != "" {
+		suggestion += fmt.Sprintf(" pool=%q", pool)
+	}
+	return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+		message, suggestion+"; then use the returned lease alias for the change.")
 }
 
 func uniqueDescriptionCopy(candidates []descriptionCopy) (descriptionCopy, error) {
