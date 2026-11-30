@@ -896,7 +896,7 @@ func poolMigrateOriginRefusal(meta *workflow.ServiceMeta, rt runtime.Info) *pool
 		}
 		return &poolMigrateRefusal{
 			Reason:  poolMigrateRefuseNoOrigin,
-			Message: fmt.Sprintf("%s is not wired to this Mate's HQ yet, so its work has no origin to move through. A develop task wires it (zerops_workflow action=\"start\" workflow=\"develop\"); then call again.", dev),
+			Message: fmt.Sprintf("%s is not wired to this Mate's HQ yet, so its work has no origin to move through. A develop task wires it (zerops_workflow action=\"start\" workflow=\"develop\" intent=\"<what this task changes>\"); then call again.", dev),
 		}
 	}
 	setup := &topology.Recovery{Tool: "zerops_workflow", Action: actionGitPushSetup, Args: map[string]string{"service": dev}}

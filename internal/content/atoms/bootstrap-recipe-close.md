@@ -19,5 +19,5 @@ zerops_workflow action="complete" step="close" attestation="Recipe bootstrapped 
 After close, every service the recipe provisioned appears in the envelope with `bootstrapped: true` and `closeMode: unset`. Close-mode and git-push capability are configured in develop after the first deploy lands; the develop response surfaces the menu when actionable. Start develop next:
 
 ```
-zerops_workflow action="start" workflow="develop"
+zerops_workflow action="start" workflow="develop" intent="<what this task changes>"
 ```

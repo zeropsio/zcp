@@ -58,7 +58,7 @@ func requireWorkflowContext(engine *workflow.Engine, stateDir string, recipeProb
 		platform.ErrWorkflowRequired,
 		"No active workflow. This tool requires a workflow context.",
 		"Start a workflow: zerops_workflow action=\"start\" workflow=\"bootstrap\" (create/adopt infrastructure), "+
-			"or zerops_workflow action=\"start\" workflow=\"develop\" (develop/deploy/fix).",
+			"or zerops_workflow action=\"start\" workflow=\"develop\" intent=\"<what this task changes>\" (develop/deploy/fix).",
 	))
 }
 
