@@ -1,51 +1,53 @@
 # Preview build
 
-- RB-ADMISSION — The observer takes a queued Accept or Rebuild with HQ’s build ID and head and resumes a building entry under its recorded take. A description alone starts nothing.
-- RB-EMPTY — A Take supplies the queued head, current main, and complete stage set; an empty set supplies the snapshot and ends in the Take.
-- RB-RECEIPT — An unanswered Take is sent once and can be recovered only from the link’s matching building entry.
-- RB-TAKERETRY — An Accept queued after a pre-write failure retries at most three times with current main. An already-taken refusal ends the attempt.
-- RB-PROGRESS — Each part’s observed phases advance in order. An older or repeated step cannot replace a later one.
-- RB-RESUMEPROGRESS — A resumed Preview build carries the take’s recorded steps into its next report and continues above HQ’s recorded sequence.
-- RB-PROGRESSRECEIPT — Only the first progress report of a resumed take can be resent above a higher receipt sequence. Every other receipt must match the report.
-- RB-HQPROGRESS — An unavailable HQ write retries the same progress on the observer’s clock. If the retries run out, the reporting error is journaled and the take ends unavailable and releases its stages.
-- RB-RETRY — A held or unanswered stage reports its reason and a retry time at one, five and fifteen minutes, then ends unavailable. An unanswered stage is tried again at that time; a held stage is waited for until then.
-- RB-RELEASE — A taken build that finds its stage held takes it when it is released, before the reported retry time, and its first step clears the wait.
-- RB-TURN — The observer's taken builds that wait for the same stage get it in take order. A build that leaves its wait frees its turn and holds no stage.
+The key after a sentence is its row in docs/spec-mate.md §2.8a.6; a sentence without one is outside the run.
+
+- RB-ADMISSION — The observer takes a queued Accept or Rebuild with HQ’s build ID and head and resumes a building entry under its recorded take. A description alone starts nothing. (B1, B4)
+- RB-EMPTY — A Take supplies the queued head, current main, and complete stage set; an empty set supplies the snapshot and ends in the Take. (B1)
+- RB-RECEIPT — An unanswered Take is sent once and can be recovered only from the link’s matching building entry. (B2)
+- RB-TAKERETRY — An Accept queued after a pre-write failure retries at most three times with current main. An already-taken refusal ends the attempt. (B3, W3)
+- RB-PROGRESS — Each part’s observed phases advance in order. An older or repeated step cannot replace a later one. (P4 to P12)
+- RB-RESUMEPROGRESS — A resumed Preview build carries the take’s recorded steps into its next report and continues above HQ’s recorded sequence. (B4)
+- RB-PROGRESSRECEIPT — Only the first progress report of a resumed take can be resent above a higher receipt sequence. Every other receipt must match the report. (B4)
+- RB-HQPROGRESS — An unavailable HQ write retries the same progress on the observer’s clock. If the retries run out, the reporting error is journaled and the take ends unavailable and releases its stages. (W3)
+- RB-RETRY — A held or unanswered stage reports its reason and a retry time at one, five and fifteen minutes, then ends unavailable. An unanswered stage is tried again at that time; a held stage is waited for until then. (W1, W2)
+- RB-RELEASE — A taken build that finds its stage held takes it when it is released, before the reported retry time, and its first step clears the wait. (W1)
+- RB-TURN — The observer's taken builds that wait for the same stage get it in take order. A build that leaves its wait frees its turn and holds no stage. (W1)
 - RB-BOUND — A build whose stage is held past every reported retry time ends unavailable and leaves the stage to the build behind it.
-- RB-OUTCOME — A single failed part fails the build even when other parts passed or were unavailable.
-- RB-SNAPSHOT — Finish carries service identities and the vault revision digest; vault keys and values are absent.
-- RB-FLIGHT — A stage build already running for the named candidate is joined.
-- RB-ACTIVE — The stage’s active named candidate is probed without another build.
-- RB-FAILED — A known failed candidate is reported without another build.
-- RB-FAILREASON — A failed build or prepare reports a diagnostic of its version’s build log. A failed deploy reports an error line of its own container’s runtime log, else the HTTP readiness check it did not pass. Without either, the reason is the version status. A reason is never a builder’s success line, carries no credential and has at most 300 characters. Breaks: the person reads a success, another version’s error or a secret as the reason.
-- RB-CUT — An interrupted upload is removed before the candidate may be submitted.
-- RB-STAGES — A Preview build covers all recorded stages of its own repository and identifies an empty stage set.
-- RB-INVENTORY — A queued build needs every declared stage. A build already taken needs the stage set recorded on its take.
-- RB-SETUP — A stage whose setup is unrecorded takes the setup from its repository’s stand-up tier. An absent row stays unresolved.
-- RB-WAIT — Two builds on one Mate cannot hold the same stage at the same time. A run with no retry clock that finds its stage held ends unavailable at once.
-- RB-NAME — A stage version absent from the name search is not proof that the candidate needs another build.
-- RB-RESUME — A named in-flight candidate is waited to its result without starting another build.
-- RB-RESUMESUBMIT — A resumed take submits its candidate when the stage's versions and processes show no candidate for that take, even if HQ recorded build start.
+- RB-OUTCOME — A single failed part fails the build even when other parts passed or were unavailable. (B5)
+- RB-SNAPSHOT — Finish carries service identities and the vault revision digest; vault keys and values are absent. (B5)
+- RB-FLIGHT — A stage build already running for the named candidate is joined. (P4)
+- RB-ACTIVE — The stage’s active named candidate is probed without another build. (P5)
+- RB-FAILED — A known failed candidate is reported without another build. (P6)
+- RB-FAILREASON — A failed build or prepare reports a diagnostic of its version’s build log. A failed deploy reports an error line of its own container’s runtime log, else the HTTP readiness check it did not pass. Without either, the reason is the version status. A reason is never a builder’s success line, carries no credential and has at most 300 characters. Breaks: the person reads a success, another version’s error or a secret as the reason. (P6)
+- RB-CUT — An interrupted upload is removed before the candidate may be submitted. (P2)
+- RB-STAGES — A Preview build covers all recorded stages of its own repository and identifies an empty stage set. (B1)
+- RB-INVENTORY — A queued build needs every declared stage. A build already taken needs the stage set recorded on its take. (B1, B4)
+- RB-SETUP — A stage whose setup is unrecorded takes the setup from its repository’s stand-up tier. An absent row stays unresolved. (B1)
+- RB-WAIT — Two builds on one Mate cannot hold the same stage at the same time. A run with no retry clock that finds its stage held ends unavailable at once. (W1)
+- RB-NAME — A stage version absent from the name search is not proof that the candidate needs another build. (P1)
+- RB-RESUME — A named in-flight candidate is waited to its result without starting another build. (P4, P11)
+- RB-RESUMESUBMIT — A resumed take submits its candidate when the stage's versions and processes show no candidate for that take, even if HQ recorded build start. (P2)
 - RB-DEVWATCH — The dev git observer reads a replacement when its state watch reopens or uses its retry wake when reopening fails.
-- RB-WATCH — The Preview observer reads a replacement when its state watch reopens or uses its stand-up wake when reopening fails.
-- RB-STATEREAD — An unreadable Mate link state is journaled so an observer blocked from taking or resuming a Preview build can be diagnosed. An absent startup state is expected.
-- RB-RELINK — When the Mate links, the Preview observer takes builds left in its queue once each, oldest first. A later link return does not take those builds again.
-- RB-QUEUE — A fresh observer wake can resume a queued build whose Take could not have been recorded, even if the wake arrives as the job exits. A refused or possibly recorded Take is kept until HQ retires the build.
+- RB-WATCH — The Preview observer reads a replacement when its state watch reopens or uses its stand-up wake when reopening fails. (B1)
+- RB-STATEREAD — An unreadable Mate link state is journaled so an observer blocked from taking or resuming a Preview build can be diagnosed. An absent startup state is expected. (B1)
+- RB-RELINK — When the Mate links, the Preview observer takes builds left in its queue once each, oldest first. A later link return does not take those builds again. (B1)
+- RB-QUEUE — A fresh observer wake can resume a queued build whose Take could not have been recorded, even if the wake arrives as the job exits. A refused or possibly recorded Take is kept until HQ retires the build. (B3)
 - RB-DESCRIBEHEAD — A description write addresses the checkout’s captured head so HQ refuses words for a moved change.
-- RB-NEEDED — A resumed take waits when it observes a named inactive version, an upload with an unknown outcome, or a named process whose version is absent.
-- RB-CURRENT — A named active candidate reports only its health. A stopped private service or an unhealthy public path fails the named part.
-- RB-PUBLICACCESS — A Preview build enables a built HTTP stage's requested subdomain and reports its verified URL. A private stage or a custom domain keeps its access setting. A failed enable cannot pass and can be retried against the same candidate.
-- RB-CANDIDATE — A candidate’s name identifies one build ID, main and head without masquerading as a Git commit. A work build’s name shows its main and head apart from its build ID.
-- RB-BUILT — An Accept only checks its stages and submits nothing when each one’s active version is a work build’s candidate of the same main and head. If one is not, it builds every stage; a stage that cannot be read is neither.
-- RB-WORKER — A private stage keeps its readiness check and relies on its active version and service status.
-- RB-READINESS — A public stage’s readiness check uses the same path as its probe and keeps the prior version serving.
-- RB-SETUPFAIL — A candidate with an invalid or missing stage setup reports a build failure.
-- RB-CONFLICT — A merge conflict reports its files as a failed build.
-- RB-SOURCE — A failed HQ Git fetch leaves its diagnostic in the journal and reports a source failure on the affected part without a stage wait.
-- RB-VOID — A build withdrawn from the actionable list stops at its next safe step and releases its stage locks.
-- RB-FINISH — An unanswered Finish is retried with the same take, build ID and result. If HQ remains unavailable through the retry budget, the Mate can settle an active take as unavailable.
-- RB-SETTLEMENT — HQ receives a passing Finish after the candidate builds, deploys and passes its public probe. A refused progress or Finish report is journaled and settles that active take as failed with its reason. HQ's Stop still ends the take.
-- RB-SUBMISSION — An unanswered deploy request prevents a second submission in the same run, even when the stage has yet to show the candidate.
+- RB-NEEDED — A resumed take waits when it observes a named inactive version, an upload with an unknown outcome, or a named process whose version is absent. (P1)
+- RB-CURRENT — A named active candidate reports only its health. A stopped private service or an unhealthy public path fails the named part. (P5, P12)
+- RB-PUBLICACCESS — A Preview build enables a built HTTP stage's requested subdomain and reports its verified URL. A private stage or a custom domain keeps its access setting. A failed enable cannot pass and can be retried against the same candidate. (P12)
+- RB-CANDIDATE — A candidate’s name identifies one build ID, main and head without masquerading as a Git commit. A work build’s name shows its main and head apart from its build ID. (P2)
+- RB-BUILT — An Accept only checks its stages and submits nothing when each one’s active version is a work build’s candidate of the same main and head. If one is not, it builds every stage; a stage that cannot be read is neither. (P5)
+- RB-WORKER — A private stage keeps its readiness check and relies on its active version and service status. (P12)
+- RB-READINESS — A public stage’s readiness check uses the same path as its probe and keeps the prior version serving. (P12)
+- RB-SETUPFAIL — A candidate with an invalid or missing stage setup reports a build failure. (P9)
+- RB-CONFLICT — A merge conflict reports its files as a failed build. (P9)
+- RB-SOURCE — A failed HQ Git fetch leaves its diagnostic in the journal and reports a source failure on the affected part without a stage wait. (P9, P12)
+- RB-VOID — A build withdrawn from the actionable list stops at its next safe step and releases its stage locks. (B6)
+- RB-FINISH — An unanswered Finish is retried with the same take, build ID and result. If HQ remains unavailable through the retry budget, the Mate can settle an active take as unavailable. (B5, W3)
+- RB-SETTLEMENT — HQ receives a passing Finish after the candidate builds, deploys and passes its public probe. A refused progress or Finish report is journaled and settles that active take as failed with its reason. HQ's Stop still ends the take. (B5)
+- RB-SUBMISSION — An unanswered deploy request prevents a second submission in the same run, even when the stage has yet to show the candidate. (P8)
 - RB-WIRE — The link carries independent facts for the build queue and the accepted head. Queueing a build cannot release a dev copy.
 - RB-PREVIEW-STAGES — The Preview set has one entry per stage with deployed code of every repository that has Preview builds, ordered by repository and part; a stage a version process runs on, whoever started it, has a null version; a failed read leaves every version null and a Mate with no such repository has an empty set. Breaks: HQ names a version the stage does not run, or shows a Preview for a stage that has none.
 - RB-PREVIEW-SET — After a Preview build ends, however it ends, the status file names what each stage runs; a stage build left running reads null, and a failed status write leaves the build's finish and reports as they are. Breaks: HQ keeps the version from before the build, or a status write changes a build.
