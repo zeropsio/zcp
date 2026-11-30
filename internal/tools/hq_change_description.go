@@ -270,7 +270,7 @@ func editChange(current *hq.Change, repo string) *workflow.EditChange {
 	return change
 }
 
-func (r *changeDescriptionResult) handover(head string, step workflow.EditStep, current *hq.Change, readServers func() []topology.DevServerState) {
+func (r *changeDescriptionResult) handover(head string, step workflow.EditStep, current *hq.Change, alreadyOnPreview bool, readServers func() []topology.DevServerState) {
 	number := r.PullRequest
 	name := changeName(number, nil, false)
 	if current != nil && current.Number == number {
@@ -290,7 +290,11 @@ func (r *changeDescriptionResult) handover(head string, step workflow.EditStep, 
 		if len(r.DraftURLs) > 0 {
 			r.Message += ` Tell the author "You can look at it now at ` + strings.Join(r.DraftURLs, ", ") + `".`
 		}
-		r.Message += " Direct the author to press Accept on the Draft in Mate to put this version on the Preview. End your turn."
+		if alreadyOnPreview {
+			r.Message += " This version already runs on the Preview. Direct the author to press Accept on the Draft in Mate to record it as accepted. End your turn."
+		} else {
+			r.Message += " Direct the author to press Accept on the Draft in Mate to put this version on the Preview. End your turn."
+		}
 	case handedOver:
 		r.Message = prefix + ". This version is already accepted, so nothing waits for the author's Accept. End your turn."
 	case step.Action == workflow.EditAccepting:
@@ -472,8 +476,11 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 			return convertError(refusal, WithRecoveryStatus()), nil, nil
 		}
 	}
+	alreadyOnPreview := false
 	if rt.MateEnabled {
-		if err := requirePreviewBuildForDescribe(ctx, draftGit(ssh, httpClient, rt), hqc, stateDir, workcopy, target, number, fresh, stateErr); err != nil {
+		var err error
+		alreadyOnPreview, err = requirePreviewBuildForDescribe(ctx, draftGit(ssh, httpClient, rt), hqc, stateDir, workcopy, target, number, fresh, stateErr)
+		if err != nil {
 			return convertError(err, WithRecoveryStatus()), nil, nil
 		}
 	}
@@ -499,7 +506,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 		Described:      true,
 		Labels:         changeLabels(answered),
 	}
-	result.handover(workcopy.head, step, current, func() []topology.DevServerState {
+	result.handover(workcopy.head, step, current, alreadyOnPreview, func() []topology.DevServerState {
 		return readDraftServers(ctx, deps, copies)
 	})
 	return jsonResult(result), nil, nil

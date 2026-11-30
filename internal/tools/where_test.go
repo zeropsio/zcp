@@ -417,7 +417,7 @@ func TestDescribed_WGDescribedHead_OnlySameCommitHandedOver(t *testing.T) {
 			t.Parallel()
 			current := &hq.Change{Number: 7, Standing: hq.ChangeStanding{Draft: &hq.StandingSide{Kind: hq.DraftReady}}}
 			answer := changeDescriptionResult{PullRequest: 7}
-			answer.handover(head, tc.step, current, func() []topology.DevServerState { return nil })
+			answer.handover(head, tc.step, current, false, func() []topology.DevServerState { return nil })
 			if got := strings.Contains(answer.Message, "Accept"); got != tc.wantAccept {
 				t.Fatalf("handover = %q, want Accept mentioned: %v", answer.Message, tc.wantAccept)
 			}

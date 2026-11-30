@@ -154,33 +154,33 @@ func workStageSetChanged(change *hq.MateChange, stages []topology.StageRef) bool
 	})
 }
 
-func requirePreviewBuildForDescribe(ctx context.Context, readGit git.SSHExecutor, hqc hq.Client, stateDir string, workcopy descriptionCopy, target changeTarget, number int, state *hq.MateState, stateErr error) error {
+func requirePreviewBuildForDescribe(ctx context.Context, readGit git.SSHExecutor, hqc hq.Client, stateDir string, workcopy descriptionCopy, target changeTarget, number int, state *hq.MateState, stateErr error) (bool, error) {
 	if !hasPreviewBuilds(target.Repo) {
-		return nil
+		return false, nil
 	}
 	if stateErr != nil {
-		return draftPreviewUnavailable(stateErr)
+		return false, draftPreviewUnavailable(stateErr)
 	}
 	repo, change, err := workBuildState(target, number, state)
 	if err != nil {
-		return fmt.Errorf("read the draft's Preview build facts: %w", err)
+		return false, fmt.Errorf("read the draft's Preview build facts: %w", err)
 	}
 	metas, err := workflow.ListServiceMetas(stateDir)
 	if err != nil {
-		return fmt.Errorf("read the stage records: %w", err)
+		return false, fmt.Errorf("read the stage records: %w", err)
 	}
 	trigger, err := readWorkBuildTrigger(ctx, readGit, hqc, workcopy, target, repo, change, metas)
 	if err != nil {
-		return fmt.Errorf("check whether the draft needs a Preview build: %w", err)
+		return false, fmt.Errorf("check whether the draft needs a Preview build: %w", err)
 	}
 	var build *hq.PreviewBuild
 	if change != nil {
 		build = change.PreviewBuild
 	}
 	if refusal := describeAdmits(trigger, build, workcopy.head, *repo.MainHead); refusal != "" {
-		return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+		return false, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 			"a Preview build is required: "+string(refusal),
 			fmt.Sprintf("Run zerops_workflow action=%q service=%q branch=%q, then describe the draft after the build passes.", changeVerbBuild, workcopy.name, workcopy.branch))
 	}
-	return nil
+	return workBuildPassed(build, workcopy.head, *repo.MainHead), nil
 }

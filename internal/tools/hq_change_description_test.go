@@ -21,6 +21,7 @@ import (
 )
 
 // witness: internal/tools/hq_change_description.go | server.Status == string(devsup.StatusRunning) → server.Status == string(devsup.StatusStopped)
+// witness: internal/tools/hq_change_description.go | if alreadyOnPreview { → if false {
 func TestDescribe_HCDescribe_HandoverNamesAccept(t *testing.T) {
 	t.Parallel()
 	const head = hqtest.PreviewHead
@@ -36,14 +37,16 @@ func TestDescribe_HCDescribe_HandoverNamesAccept(t *testing.T) {
 		},
 	})
 	for _, tc := range []struct {
-		name      string
-		answer    string
-		dirtyCopy bool
-		servers   []topology.DevServerState
-		wantDraft []string
-		canAccept bool
+		name             string
+		answer           string
+		dirtyCopy        bool
+		servers          []topology.DevServerState
+		wantDraft        []string
+		canAccept        bool
+		alreadyOnPreview bool
 	}{
 		{name: "ready with a running draft", answer: hqtest.ChangeEditReady, servers: servers, wantDraft: []string{draftURL}, canAccept: true},
+		{name: "ready and already on Preview", answer: hqtest.ChangeEditReady, servers: servers, wantDraft: []string{draftURL}, canAccept: true, alreadyOnPreview: true},
 		{name: "ready without a running draft", answer: hqtest.ChangeEditReady, servers: []topology.DevServerState{{URL: draftURL, Status: "stopped"}}, canAccept: true},
 		{name: "another copy has work", answer: hqtest.ChangeEditReady, dirtyCopy: true, servers: servers},
 		{name: "working", answer: workingDraft},
@@ -61,7 +64,7 @@ func TestDescribe_HCDescribe_HandoverNamesAccept(t *testing.T) {
 			}
 			step := workflow.PlanEdit(copies, editChange(&change, "code"), true, false)
 			got := changeDescriptionResult{PullRequest: change.Number, Described: true}
-			got.handover(head, step, &change, func() []topology.DevServerState { return tc.servers })
+			got.handover(head, step, &change, tc.alreadyOnPreview, func() []topology.DevServerState { return tc.servers })
 			if !slices.Equal(got.DraftURLs, tc.wantDraft) {
 				t.Errorf("draftUrls = %v, want %v", got.DraftURLs, tc.wantDraft)
 			}
@@ -73,6 +76,12 @@ func TestDescribe_HCDescribe_HandoverNamesAccept(t *testing.T) {
 			}
 			if strings.Contains(got.Message, "Accept") != tc.canAccept {
 				t.Errorf("handover = %q, want Accept mentioned: %v", got.Message, tc.canAccept)
+			}
+			if strings.Contains(got.Message, "already runs on the Preview") != tc.alreadyOnPreview || strings.Contains(got.Message, "record it as accepted") != tc.alreadyOnPreview {
+				t.Errorf("handover = %q, already on Preview: %v", got.Message, tc.alreadyOnPreview)
+			}
+			if tc.alreadyOnPreview && strings.Contains(got.Message, "put this version on the Preview") {
+				t.Errorf("handover says Accept deploys the already-running version: %q", got.Message)
 			}
 			t.Logf("%s: %s", step.Action, got.Message)
 		})
