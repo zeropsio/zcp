@@ -3137,7 +3137,7 @@ func TestMatePreviewSet_RBPreviewStages_NamesWhatEachStageRuns(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got, _ := matePreviewSet(tc.metas, tc.services, tc.running, tc.err, tc.inFlight); got == nil || !reflect.DeepEqual(got, tc.want) {
+			if got := matePreviewSet(tc.metas, tc.services, tc.running, tc.err, tc.inFlight); got == nil || !reflect.DeepEqual(got, tc.want) {
 				t.Fatalf("set = %s, want %s", previewSetText(got), previewSetText(tc.want))
 			}
 		})
@@ -3194,7 +3194,6 @@ func TestPreviewBuild_RBPreviewSet_StatusNamesWhatTheStageRuns(t *testing.T) {
 			}
 			t.Setenv(mate.EnvStatusFile, path)
 			synctest.Test(t, func(t *testing.T) {
-				defer time.Sleep(previewFollowBound) // the stopped build is followed to the bound
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
 				d := previewTestDeps(t)
@@ -3304,7 +3303,7 @@ func TestMateBoot_RBPreviewBoot_UnreadZeropsLeavesNoEarlierVersion(t *testing.T)
 	live := map[string]string{"ZCP_MATE_ENABLED": "1", "serviceId": "service", "projectId": "project"}
 	unanswered, cancel := context.WithCancel(t.Context())
 	cancel()
-	PublishMatePreviewAtBoot(unanswered, func() func(string) string { return func(key string) string { return live[key] } }, stateDir, path, func(line string) { t.Error(line) })
+	PublishMatePreviewAtBoot(unanswered, func() func(string) string { return func(key string) string { return live[key] } }, stateDir, path, func(string) {})
 	status, err := mate.ReadStatus(path)
 	if want := []mate.PreviewStage{{Repo: "code", Part: "apistage"}}; err != nil || status.Preview == nil || !reflect.DeepEqual(*status.Preview, want) {
 		t.Fatalf("after boot the status file holds %+v (%v), want %s", status.Preview, err, previewSetText(want))

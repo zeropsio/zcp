@@ -194,8 +194,8 @@ runs on the stage, whoever started it. A stage of the recipe repository and a st
 code that no version process runs on have no entry. Entries are ordered by `repo`, then `part`, each
 hostname once. zcp replaces the whole set, when it differs from the stored one, at the end of a
 Preview build however it ends, of a deploy tool call to one of those stages, and of a stand-up's stage
-deploys, at the Mate's launch before the server starts, and when a version process seen at one of
-these ends, for as long as that zcp runs and for at most twenty minutes of one wait. The reader replaces its set with the array as given, including an empty array, and keeps
+deploys, at the Mate's launch before the server starts, and, while the Mate's zcp service runs, on
+each change Zerops pushes of the project's services or processes, whoever made it. The reader replaces its set with the array as given, including an empty array, and keeps
 its set when the key is absent. The key is additive and needs no version gate.
 
 ### 1.0 Two carriers, one reducer

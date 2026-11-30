@@ -6,12 +6,12 @@ import (
 	"fmt"
 	"os"
 	"slices"
-	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/platform/watch"
 	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
@@ -44,22 +44,17 @@ func matePreviewStages(metas []*workflow.ServiceMeta) []mate.PreviewStage {
 // matePreviewSet is what each Preview stage runs (docs/spec-mate.md §1.0a). A
 // stage without deployed code has no entry. The version is nil where the read
 // failed and where the stage is changing: a version process runs on it, or the
-// caller did not see its own build (inFlight) end. running is the ids of those
-// processes.
-func matePreviewSet(metas []*workflow.ServiceMeta, services []platform.ServiceStack, processes []platform.Process, readErr error, inFlight []string) (set []mate.PreviewStage, running []string) {
+// caller did not see its own build (inFlight) end.
+func matePreviewSet(metas []*workflow.ServiceMeta, services []platform.ServiceStack, processes []platform.Process, readErr error, inFlight []string) []mate.PreviewStage {
 	stages := matePreviewStages(metas)
 	if readErr != nil {
-		return stages, nil
+		return stages
 	}
-	set = make([]mate.PreviewStage, 0, len(stages))
+	set := make([]mate.PreviewStage, 0, len(stages))
 	for _, stage := range stages {
 		i := slices.IndexFunc(services, func(svc platform.ServiceStack) bool { return svc.Name == stage.Part })
-		changing := slices.Contains(inFlight, stage.Part)
-		for _, process := range processes {
-			if i >= 0 && ops.IsStageVersionProcess(process, services[i].ID) {
-				running, changing = append(running, process.ID), true
-			}
-		}
+		changing := slices.Contains(inFlight, stage.Part) || i >= 0 &&
+			slices.ContainsFunc(processes, func(process platform.Process) bool { return ops.IsStageVersionProcess(process, services[i].ID) })
 		switch {
 		case changing:
 		case i < 0 || !services[i].HasDeployedCode():
@@ -70,7 +65,7 @@ func matePreviewSet(metas []*workflow.ServiceMeta, services []platform.ServiceSt
 		}
 		set = append(set, stage)
 	}
-	return set, running
+	return set
 }
 
 // matePreview publishes what a Mate's Preview stages run.
@@ -98,10 +93,9 @@ func (p matePreview) read(ctx context.Context) ([]platform.ServiceStack, []platf
 	return services, processes, nil
 }
 
-// publish observes the Preview set with one read and publishes it. A process in
-// ended was seen to end, whatever the list still says. It answers the version
-// processes running on the stages. Its failure is only logged.
-func (p matePreview) publish(ctx context.Context, inFlight []string, ended map[string]bool) (running []string) {
+// publish observes the Preview set with one read and publishes it. Its failure
+// is only logged.
+func (p matePreview) publish(ctx context.Context, inFlight []string) {
 	ctx, cancel := context.WithTimeout(ctx, platform.DefaultAPITimeout)
 	defer cancel()
 	if err := ops.PublishMatePreview(ctx, p.stateDir, p.statusPath, func(ctx context.Context) ([]mate.PreviewStage, error) {
@@ -113,73 +107,29 @@ func (p matePreview) publish(ctx context.Context, inFlight []string, ended map[s
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "[zcp] read what the Preview stages run: %v\n", err)
 		}
-		processes = slices.DeleteFunc(slices.Clone(processes), func(process platform.Process) bool { return ended[process.ID] })
-		var set []mate.PreviewStage
-		set, running = matePreviewSet(metas, services, processes, err, inFlight)
-		return set, nil
+		return matePreviewSet(metas, services, processes, err, inFlight), nil
 	}); err != nil {
 		p.log(fmt.Sprintf("publish what the Preview stages run: %v", err))
 	}
-	return running
 }
 
-// follow publishes again when a version process of a stage ends, whoever
-// started it, and follows each process once. A process that outlives
-// previewFollowBound, or a failed wait, leaves its stage to the next publish.
-func (p matePreview) follow(ctx context.Context, running []string) {
-	type wait struct {
-		process string
-		err     error
-	}
-	done := make(chan wait)
-	followed, ended := map[string]bool{}, map[string]bool{}
-	for waiting := 0; ; {
-		for _, process := range running {
-			if followed[process] {
-				continue
-			}
-			followed[process] = true
-			waiting++
-			go func() { done <- wait{process, p.waitEnd(ctx, process)} }()
-		}
-		if waiting == 0 {
-			return
-		}
-		got := <-done
-		waiting--
-		running = nil
-		if got.err != nil {
-			p.log(fmt.Sprintf("follow stage process %s: %v", got.process, got.err))
-			continue
-		}
-		ended[got.process] = true
-		running = p.publish(ctx, nil, ended)
-	}
-}
-
-// previewFollowBound is the longest a stage's process is followed.
-const previewFollowBound = 20 * time.Minute
-
-// waitEnd waits for a process past the budgets of ops' own wait.
-func (p matePreview) waitEnd(ctx context.Context, process string) error {
-	ctx, cancel := context.WithTimeout(ctx, previewFollowBound)
-	defer cancel()
+// keep publishes again on each change Zerops pushes of the project's services
+// and processes, whoever made it, and after each (re)connect, until ctx ends.
+func (p matePreview) keep(ctx context.Context, pushes watch.Pushes) {
+	wakes := pushes(ctx)
 	for {
-		waited, err := ops.WaitProcesses(ctx, p.client, []string{process}, nil)
-		switch {
-		case err != nil:
-			return fmt.Errorf("wait for the process: %w", err)
-		case !waited.TimedOut:
-			return nil
-		case ctx.Err() != nil:
-			return fmt.Errorf("wait for the process: %w", ctx.Err())
+		select {
+		case <-ctx.Done():
+			return
+		case <-wakes:
+			p.publish(ctx, nil)
 		}
 	}
 }
 
-// publishMatePreview publishes what a Mate's stages run and follows the stages
-// still changing. It outlives the caller's cancellation and its failure is only
-// logged: the work that ended keeps its own outcome.
+// publishMatePreview publishes what a Mate's stages run. It outlives the
+// caller's cancellation and its failure is only logged: the work that ended
+// keeps its own outcome.
 func publishMatePreview(ctx context.Context, client platform.Client, projectID, stateDir string, rt runtime.Info, inFlight ...string) {
 	if !rt.MateEnabled {
 		return
@@ -187,15 +137,7 @@ func publishMatePreview(ctx context.Context, client platform.Client, projectID, 
 	ctx = context.WithoutCancel(ctx)
 	p := matePreview{client: client, projectID: projectID, stateDir: stateDir, statusPath: mate.StatusFilePath(),
 		log: func(line string) { fmt.Fprintf(os.Stderr, "[zcp] %s\n", line) }}
-	running := p.publish(ctx, inFlight, nil)
-	go func() {
-		if len(inFlight) > 0 {
-			// A build the caller did not see end is followed by its process. One
-			// Zerops then lists no process of no longer changes its stage.
-			running = p.publish(ctx, nil, nil)
-		}
-		p.follow(ctx, running)
-	}()
+	p.publish(ctx, inFlight)
 }
 
 // publishDeployedStages publishes after deploys to targets, when one of them is
@@ -225,7 +167,10 @@ func publishDeployedStage(ctx context.Context, client platform.Client, projectID
 }
 
 // PublishMatePreviewAtBoot replaces the set of the previous launch before the
-// server starts. A Zerops that does not answer leaves no version of it.
+// server starts, then keeps it while ctx lives (keep): Zerops pushes every
+// version process, a redeploy made in its own GUI included, and zcp starts
+// only some of them. A Zerops that does not answer leaves no version of it,
+// and no keeper: the set then changes only at zcp's own publishes.
 func PublishMatePreviewAtBoot(ctx context.Context, env func() func(string) string, stateDir, statusPath string, log func(string)) {
 	lookup := env()
 	rt := runtime.DetectFrom(lookup)
@@ -234,7 +179,24 @@ func PublishMatePreviewAtBoot(ctx context.Context, env func() func(string) strin
 	}
 	boot, cancel := context.WithTimeout(ctx, standupBootRead)
 	defer cancel()
-	client, err := platform.NewProjectClient(boot, lookup(hq.EnvKey), mate.ResolveAPIHost(lookup("ZCP_API_HOST")), rt.ProjectID)
+	apiHost := mate.ResolveAPIHost(lookup("ZCP_API_HOST"))
+	client, err := platform.NewProjectClient(boot, lookup(hq.EnvKey), apiHost, rt.ProjectID)
+	var orgID string
+	if err == nil {
+		orgID, err = client.OrgID(boot)
+	}
 	p := matePreview{client: client, unread: err, projectID: rt.ProjectID, stateDir: stateDir, statusPath: statusPath, log: log}
-	go p.follow(ctx, p.publish(boot, nil, nil))
+	p.publish(boot, nil)
+	if err != nil {
+		log(fmt.Sprintf("the Preview set is not kept: %v", err))
+		return
+	}
+	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				log(fmt.Sprintf("keeping the Preview set stopped: %v", r))
+			}
+		}()
+		p.keep(ctx, watch.ProjectPushes(apiHost, func() string { return env()(hq.EnvKey) }, orgID))
+	}()
 }
