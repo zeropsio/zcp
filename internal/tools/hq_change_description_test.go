@@ -89,10 +89,11 @@ func TestDescribe_HCDescribe_HandoverNamesAccept(t *testing.T) {
 			if strings.Contains(got.Message, "Accept") != tc.canAccept {
 				t.Errorf("handover = %q, want Accept mentioned: %v", got.Message, tc.canAccept)
 			}
-			if strings.Contains(got.Message, "already runs on the Preview") != tc.alreadyOnPreview || strings.Contains(got.Message, "record it as accepted") != tc.alreadyOnPreview {
+			personSentence := fmt.Sprintf(`Tell the author "Draft #%d is already on the Preview; press Accept when you are happy with it."`, change.Number)
+			if strings.Contains(got.Message, personSentence) != tc.alreadyOnPreview || strings.Contains(got.Message, "Accept only records this version as accepted") != tc.alreadyOnPreview {
 				t.Errorf("handover = %q, already on Preview: %v", got.Message, tc.alreadyOnPreview)
 			}
-			if tc.alreadyOnPreview && strings.Contains(got.Message, "put this version on the Preview") {
+			if tc.alreadyOnPreview && (strings.Contains(got.Message, "put this version on the Preview") || strings.Contains(got.Message, "put it on the Preview")) {
 				t.Errorf("handover says Accept deploys the already-running version: %q", got.Message)
 			}
 			t.Logf("%s: %s", step.Action, got.Message)

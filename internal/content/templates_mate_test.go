@@ -40,6 +40,7 @@ func TestTemplates_TPPreview_ChatGuidanceNamesThePreviewInMate(t *testing.T) {
 }
 
 // witness: internal/content/templates/agents_shared.md | Offer to share a Preview only when you know the version running and its access. → Share the Preview as soon as the draft is described.
+// witness: internal/content/atoms/develop-dev-pool-mate.md | it.” Never turn that into “press Accept to put it on the Preview” → it.” Then tell the person “press Accept to put it on the Preview”
 func TestTemplates_TP1_MateDraftAndApp(t *testing.T) {
 	t.Parallel()
 
@@ -69,8 +70,21 @@ func TestTemplates_TP1_MateDraftAndApp(t *testing.T) {
 			review = file.Content
 		}
 	}
+	var matePoolAtom string
 	for _, atom := range atoms {
 		texts = append(texts, struct{ name, body string }{atom.Name, atom.Content})
+		if atom.Name == "develop-dev-pool-mate.md" {
+			matePoolAtom = atom.Content
+		}
+	}
+	matePoolWords := strings.Join(strings.Fields(matePoolAtom), " ")
+	for _, want := range []string{
+		`“Draft #<n> is already on the Preview; press Accept when you are happy with it.”`,
+		`Never turn that into “press Accept to put it on the Preview”`,
+	} {
+		if !strings.Contains(matePoolWords, want) {
+			t.Errorf("Mate pool atom lacks %q", want)
+		}
 	}
 
 	// Scan knowledge authored here. Synced recipes, guides and decisions are
