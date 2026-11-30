@@ -917,31 +917,49 @@ func TestPreviewPart_RBPart_ChangesOnlyByItsRows(t *testing.T) {
 	}
 }
 
+// witness: internal/tools/review_build_run.go | (s.svc == nil || s.found.seen == seenAbsent) → s.svc != nil && s.found.seen == seenLive
 // witness: internal/tools/review_build_run.go | case found.seen == seenAbsent && stuck: → case found.seen == seenLive && stuck:
 func TestPreviewPass_RBStuck_AStuckCandidateHoldsBackEverySubmission(t *testing.T) {
 	t.Parallel()
-	d := previewTestDeps(t)
-	mock := d.client.(*platform.Mock)
-	mock.WithServices([]platform.ServiceStack{{ID: "stage", Name: "apistage", ProjectID: "project", Status: "ACTIVE"}, {ID: "web", Name: "webstage", ProjectID: "project", Status: "ACTIVE"}}).
-		WithServiceAppVersions("web", []platform.AppVersionEvent{{ID: "replaced", Status: "BACKUP"}}).
-		WithAppVersionEvents([]platform.AppVersionEvent{{ID: "replaced", Name: "zcp candidate", ServiceStackID: "web"}})
-	client := &previewSubmission{Client: mock}
-	d.client = client
-	hqc := previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
-		_, reply := previewAnswerProgress(t, req, "build-1")
-		return reply, nil
-	})
-	report := previewReport{hq: hqc, buildID: "build-1", last: hq.PreviewBuildProgress{TakeID: "take-1"}}
-	run := previewStageRun{d: d, work: &previewWork{}, release: func() {}, deploy: reviewTestSource{yaml: "zerops: [{setup: api}]"}, repository: "app/code", candidate: "candidate", report: &report}
-	web := previewBinding{stage: hq.PreviewStage{Part: "webstage", Setup: "api", Stage: "webstage"}, id: "web"}
-	var api hq.PreviewBuildPart
-	api.PreviewStage = previewTestBinding().stage
-	err := run.pass(t.Context(), []previewPart{
-		{binding: previewTestBinding(), result: &api},
-		{binding: web, state: partSubmitted, result: &hq.PreviewBuildPart{PreviewStage: web.stage}},
-	})
-	if err != nil || client.creates != 0 || api.Outcome != "unavailable" {
-		t.Errorf("beside a replaced candidate: %d submissions, %+v, %v", client.creates, api, err)
+	for _, tc := range []struct {
+		name  string
+		state previewPartState
+		web   []platform.ServiceStack
+		built bool
+	}{
+		{name: "a replaced candidate", state: partUnread, web: []platform.ServiceStack{{ID: "web", Name: "webstage", ProjectID: "project", Status: "ACTIVE"}}, built: true},
+		{name: "a submitted candidate that was replaced", state: partSubmitted, web: []platform.ServiceStack{{ID: "web", Name: "webstage", ProjectID: "project", Status: "ACTIVE"}}, built: true},
+		{name: "a submitted candidate the stage does not show", state: partSubmitted, web: []platform.ServiceStack{{ID: "web", Name: "webstage", ProjectID: "project", Status: "ACTIVE"}}},
+		{name: "a submitted candidate on a stage that does not answer", state: partSubmitted},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			d := previewTestDeps(t)
+			mock := d.client.(*platform.Mock)
+			mock.WithServices(append([]platform.ServiceStack{{ID: "stage", Name: "apistage", ProjectID: "project", Status: "ACTIVE"}}, tc.web...))
+			if tc.built {
+				mock.WithServiceAppVersions("web", []platform.AppVersionEvent{{ID: "replaced", Status: "BACKUP"}}).
+					WithAppVersionEvents([]platform.AppVersionEvent{{ID: "replaced", Name: "zcp candidate", ServiceStackID: "web"}})
+			}
+			client := &previewSubmission{Client: mock}
+			d.client = client
+			hqc := previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
+				_, reply := previewAnswerProgress(t, req, "build-1")
+				return reply, nil
+			})
+			report := previewReport{hq: hqc, buildID: "build-1", last: hq.PreviewBuildProgress{TakeID: "take-1"}}
+			run := previewStageRun{d: d, work: &previewWork{}, release: func() {}, deploy: reviewTestSource{yaml: "zerops: [{setup: api}]"}, repository: "app/code", candidate: "candidate", report: &report}
+			web := previewBinding{stage: hq.PreviewStage{Part: "webstage", Setup: "api", Stage: "webstage"}, id: "web"}
+			var api hq.PreviewBuildPart
+			api.PreviewStage = previewTestBinding().stage
+			err := run.pass(t.Context(), []previewPart{
+				{binding: previewTestBinding(), result: &api},
+				{binding: web, state: tc.state, result: &hq.PreviewBuildPart{PreviewStage: web.stage}},
+			})
+			if err != nil || client.creates != 0 || api.Outcome != "unavailable" {
+				t.Errorf("%d submissions beside it, %+v, %v", client.creates, api, err)
+			}
+		})
 	}
 }
 

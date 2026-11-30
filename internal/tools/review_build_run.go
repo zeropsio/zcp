@@ -344,7 +344,7 @@ func (r *previewStageRun) pass(ctx context.Context, parts []previewPart) error {
 	for i := range parts {
 		if !parts[i].settled() {
 			reads[i] = r.read(ctx, parts[i].binding)
-			stuck = stuck || reads[i].found.seen == seenInactive
+			stuck = stuck || reads[i].stuck(parts[i].state)
 		}
 	}
 	r.source = previewSourceOf(r.source, reads)
@@ -487,6 +487,12 @@ type previewStageRead struct {
 	found reviewVersion
 }
 
+// stuck is a candidate that neither serves nor builds, and a submitted one the
+// read does not show: the stage may run another build's version.
+func (s previewStageRead) stuck(state previewPartState) bool {
+	return s.found.seen == seenInactive || state == partSubmitted && (s.svc == nil || s.found.seen == seenAbsent)
+}
+
 func (r *previewStageRun) read(ctx context.Context, binding previewBinding) previewStageRead {
 	svc, found, err := reviewReadStageVersion(ctx, r.d, binding.id, r.candidate, r.workSource)
 	if err != nil {
@@ -552,7 +558,7 @@ func (r *previewStageRun) observe(part *previewPart, read previewStageRead, stuc
 	case found.seen == seenAbsent && r.source == sourceUnread:
 		return part.wait(seenNothing, "another stage could not be read")
 	case found.seen == seenAbsent && stuck:
-		return part.wait(seenNothing, "another stage's candidate is neither serving nor building")
+		return part.wait(seenNothing, "another stage does not show its candidate of this build")
 	}
 	return found.seen
 }
