@@ -1,1 +1,2 @@
 - HW-BRANCH — When wiring a pair cannot put the checkout on main, its report gives a named refusal and its remedy, or the exit status with the last non-empty line of Git output, capped at 200 characters with repository credentials redacted.
+- HW-POOLAPP — A wired pool pair follows its Mate into another HQ application after HQ ensures the same repository there, by updating its record alone. A refusal leaves the old repository recorded and the pass reports why. A pool without a wired repository is left to the plan or stand-up.

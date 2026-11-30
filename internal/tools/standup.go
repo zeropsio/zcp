@@ -920,12 +920,8 @@ func (d standupDeps) wire(ctx context.Context, hqc hq.Client, appID string, sp *
 	sp.wired = standupNow
 }
 
-// recordPoolRepository records the repository of the recipe's name in HQ on a
-// pair keyed by its dev pool — over no ssh: a pool holds no checkout of its
-// own, each lease checks its branch out from the repository (DP-16) — as the
-// wiring records it on a dev half (wiredHQRecord, wireHQOrigin's remote and
-// tracked branch). A repository the application does not have is refused
-// before anything is recorded, as wire refuses it.
+// recordPoolRepository verifies that the recipe's repository exists before
+// recording it on the pool-keyed pair.
 func (d standupDeps) recordPoolRepository(ctx context.Context, hqc hq.Client, appID string, sp *standupPair, meta *workflow.ServiceMeta, progress *standupProgress) {
 	pool := meta.Hostname
 	remote, err := hqc.RepoURL(appID, sp.pair.RepoName)
@@ -948,11 +944,7 @@ func (d standupDeps) recordPoolRepository(ctx context.Context, hqc hq.Client, ap
 			"Tell the person the recipe's buildFromGit for this part's stage names a repository that does not exist; the recipe repository's AI Agent tier needs fixing before this part can stand up.")
 		return
 	}
-	if err := workflow.UpdateServiceMeta(d.batch.stateDir, pool, func(m *workflow.ServiceMeta) error {
-		m.HQ, _ = wiredHQRecord(m.HQ, hq.Repo{AppID: appID, Name: sp.pair.RepoName})
-		m.GitPushState, m.RemoteURL, m.TrackedRef = topology.GitPushConfigured, remote, hqBase
-		return nil
-	}); err != nil {
+	if _, err := recordHQWiring(d.batch.stateDir, meta, hq.Repo{AppID: appID, Name: sp.pair.RepoName}, remote); err != nil {
 		sp.fail(fmt.Sprintf("recording %s for the dev pool %s failed: %v", sp.repository, pool, err), "Call zerops_standup again; it continues from here.")
 		return
 	}

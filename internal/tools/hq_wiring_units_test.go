@@ -2,16 +2,104 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"strings"
 	"testing"
 
+	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
+
+// witness: internal/tools/hq_wiring.go | if !m.DevIsPool() { → if m.Hostname != "" {
+func TestHQPass_HWPoolApp_RecordsTheRepositoryInTheNewApplication(t *testing.T) {
+	t.Parallel()
+	const oldRemote = "https://hq.example/git/org/old/app.git"
+	const newRemote = "https://hq.example/git/org/new/app.git"
+	tests := []struct {
+		name, app, remote, wantReport string
+		unwired, refused, wired       bool
+	}{
+		{name: "Mate in another application", app: "new", remote: newRemote, wired: true, wantReport: "#7 stays"},
+		{name: "new application refuses repository", app: "old", remote: oldRemote, refused: true, wantReport: "HQ refused a repository named"},
+		{name: "pool has no repository", unwired: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			stateDir := t.TempDir()
+			meta := &workflow.ServiceMeta{
+				Hostname: testPool, DevPool: &workflow.DevPoolRef{ServiceID: testPoolID},
+				Mode: topology.PlanModeStandard, Stages: []topology.StageRef{{Hostname: "appstage", SetupName: "app"}},
+				BootstrapSession: "test", BootstrappedAt: "2026-11-30",
+			}
+			if !tt.unwired {
+				meta.HQ = &workflow.HQRepoRef{AppID: "old", Repo: "app", Change: 7}
+				meta.RemoteURL = oldRemote
+			}
+			if err := workflow.WriteServiceMeta(stateDir, meta); err != nil {
+				t.Fatal(err)
+			}
+			rt := runtime.Info{InContainer: true, MateEnabled: true, OrgID: "org", HQ: &runtime.HQLink{
+				Origin: "https://hq.example", ProjectID: "project", Key: "fixture-key",
+			}}
+			var ensured string
+			doer := checkLogDoer(func(req *http.Request) (*http.Response, error) {
+				var input struct {
+					Name string `json:"name"`
+				}
+				if req.Method != http.MethodPost || req.URL.Path != "/api/mate/repos" {
+					t.Fatalf("unexpected HQ request: %s %s", req.Method, req.URL.Path)
+				}
+				if err := json.NewDecoder(req.Body).Decode(&input); err != nil {
+					t.Fatal(err)
+				}
+				if tt.refused {
+					return previewTestRefusal(http.StatusConflict, `{"code":"conflict"}`), nil
+				}
+				ensured = input.Name
+				return previewTestAnswer(`{"appId":"new","name":"app"}`), nil
+			})
+			hqc, ok := openHQ(doer, rt)
+			if !ok {
+				t.Fatal("could not open HQ")
+			}
+			app := "new"
+			self := func() (hq.MateState, error) { return hq.MateState{AppID: &app}, nil }
+			ssh := &hostLogSSH{}
+			line, wired := passHQPair(t.Context(), doer, ssh, rt, stateDir, hqc, self, hqc.Address(), testPool)
+			if wired != tt.wired || (tt.wantReport != "" && !strings.Contains(line, tt.wantReport)) {
+				t.Errorf("pass wired = %v, report = %q", wired, line)
+			}
+			if len(ssh.hosts) != 0 {
+				t.Errorf("repository pass ran SSH on %v", ssh.hosts)
+			}
+			got, err := workflow.FindServiceMeta(stateDir, testPool)
+			if err != nil || got == nil {
+				t.Fatalf("read pool pair: %v", err)
+			}
+			if tt.unwired {
+				if got.HQ != nil || ensured != "" {
+					t.Fatal("the pass gave an unwired pool its first repository")
+				}
+				return
+			}
+			if got.HQ == nil || got.HQ.AppID != tt.app || got.HQ.Repo != "app" || got.RemoteURL != tt.remote {
+				t.Fatalf("pair points at %+v, %q; want app in %s", got.HQ, got.RemoteURL, tt.app)
+			}
+			if tt.wired && (ensured != "app" || got.HQ.Change != 0 || got.GitPushState != topology.GitPushConfigured || got.TrackedRef != "main") {
+				t.Errorf("ensured %q, record %+v, git-push %s, tracked ref %q", ensured, got.HQ, got.GitPushState, got.TrackedRef)
+			}
+			if tt.refused && got.HQ.Change != 7 {
+				t.Errorf("refused move dropped change #7: %+v", got.HQ)
+			}
+		})
+	}
+}
 
 type branchFailureSSH struct {
 	stubSSHDeployer

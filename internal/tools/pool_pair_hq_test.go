@@ -130,20 +130,13 @@ func assertNoDevStub(t *testing.T, stateDir string) {
 	}
 }
 
-// TestHQPass_PoolDevHalf_NeverWiredOverSSH: a pass wires a pair by running
-// git-push setup and git on its dev service's checkout, which a pair keyed by
-// its dev pool has not. Such a pair is never one to wire, and when HQ holds
-// the Mate in another application it is not wired there either: the pass
-// says so, asks HQ for no repository and reaches the pool over no ssh. A
-// pair already wired is kept the same way, and no pass gives the pool a Git
-// credential: an acquire answers HQ through the relay with the Mate's project
-// key, and the pool's GIT_TOKEN is the user's.
+// TestHQPass_PoolDevHalf_NeverWiredOverSSH covers a pool pair already in the
+// Mate's application, including one whose git-push is unconfigured.
 func TestHQPass_PoolDevHalf_NeverWiredOverSSH(t *testing.T) {
 	// Non-parallel: newHQLab sets HOME and package tuning knobs.
 	tests := []struct {
-		name     string
-		arrange  func(t *testing.T, lab *hqLab)
-		wantLine string
+		name    string
+		arrange func(t *testing.T, lab *hqLab)
 	}{
 		{
 			name: "git-push is no longer configured on the pair",
@@ -160,15 +153,6 @@ func TestHQPass_PoolDevHalf_NeverWiredOverSSH(t *testing.T) {
 		{
 			name:    "the pair is wired on the Mate's HQ",
 			arrange: func(*testing.T, *hqLab) {},
-		},
-		{
-			name: "HQ holds the Mate in another application",
-			arrange: func(t *testing.T, lab *hqLab) {
-				t.Helper()
-				lab.hq.moveMate("app-2")
-				lab.snapshotMate(t.Context())
-			},
-			wantLine: testPool,
 		},
 	}
 	for _, tt := range tests {
@@ -189,9 +173,6 @@ func TestHQPass_PoolDevHalf_NeverWiredOverSSH(t *testing.T) {
 				if n := ssh.reached(host); n != 0 {
 					t.Errorf("the pass reached %s over ssh %d time(s): %s", host, n, report)
 				}
-			}
-			if tt.wantLine != "" && !strings.Contains(report, tt.wantLine) {
-				t.Errorf("the report does not name %q: %s", tt.wantLine, report)
 			}
 			if got := lab.poolMeta().HQ.AppID; got != labApp {
 				t.Errorf("the pair's repository moved to application %q", got)

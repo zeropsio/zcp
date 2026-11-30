@@ -252,10 +252,7 @@ func reconcileHQPairs(
 	address := hqc.Address()
 	pending := make([]*workflow.ServiceMeta, 0, len(metas))
 	for _, m := range metas {
-		// A pair keyed by its dev pool takes a turn only once wired: it is
-		// never wired (hqPairNeedsRepository), and no step of its turn
-		// reaches a container of the pool.
-		if hqPairWired(m) || (!m.DevIsPool() && hqPairGetsRepository(m, address, rt)) {
+		if hqPairWired(m) || hqPairGetsRepository(m, address, rt) {
 			pending = append(pending, m)
 		}
 	}
@@ -542,10 +539,9 @@ func hqPairGetsRepository(m *workflow.ServiceMeta, address string, rt runtime.In
 // other remote is the user's own. Deciding that before HQ is asked matters: HQ
 // makes the repository it is asked for.
 //
-// A pair keyed by its dev pool never needs wiring: wiring sets git-push up on
-// the dev service's checkout and puts it on `main`, and a pool holds no
-// checkout of its own. The pool migration moves only a pair that already has
-// its origin.
+// A pool-keyed pair gets its first repository from its plan or stand-up, or
+// inherits one on migration. A wired pool pair follows an application move
+// through keepHQPairCurrent.
 func hqPairNeedsRepository(m *workflow.ServiceMeta, address string) bool {
 	if m == nil || !m.IsComplete() || m.DevIsPool() {
 		return false
@@ -597,7 +593,8 @@ type hqWiringOutcome struct {
 // bootstrapped, and the repository the group's recipe names for a pair a
 // stand-up adopted from it (standup.go). A pair whose Mate HQ now holds in another application
 // is wired again there: the repository of the same name in the new
-// application, its change in the old one left where it is.
+// application, its change in the old one left where it is. For a pool this
+// only records the repository: checkouts belong to its leases.
 func wireHQPair(
 	ctx context.Context,
 	httpClient ops.HTTPDoer,
@@ -609,9 +606,6 @@ func wireHQPair(
 	m *workflow.ServiceMeta,
 	repoName string,
 ) hqWiringOutcome {
-	if m.DevIsPool() {
-		return hqWiringOutcome{line: poolPairNotWired(m)}
-	}
 	if line, remedy := reservedRepository(m.Hostname, repoName); line != "" {
 		return hqWiringOutcome{line: line, remedy: remedy}
 	}
@@ -627,13 +621,41 @@ func wireHQPair(
 	case err != nil:
 		return hqWiringOutcome{line: fmt.Sprintf("could not reach HQ for a repository (%v) — retrying on the next pass.", err)}
 	}
-	relayed, err := hqRelayed(sshDeployer, httpClient, rt)
-	if err != nil {
-		return hqWiringOutcome{line: fmt.Sprintf("repository %q is ready in HQ but git cannot reach it: %v — retrying on the next pass.", repo.Name, err)}
-	}
 	remote, err := hqc.RepoURL(repo.AppID, repo.Name)
 	if err != nil {
 		return hqWiringOutcome{line: fmt.Sprintf("repository %q is ready in HQ but git cannot be pointed at it: %v — retrying on the next pass.", repo.Name, err)}
+	}
+	if !m.DevIsPool() {
+		if attempt := wireHQCheckout(ctx, httpClient, sshDeployer, rt, stateDir, hqc, m, repo.Name, remote); attempt.line != "" {
+			return attempt
+		}
+	}
+	left, err := recordHQWiring(stateDir, m, repo, remote)
+	if err != nil {
+		return hqWiringOutcome{line: fmt.Sprintf("repository %q is wired but recording it failed (%v) — the next pass re-reads it.", repo.Name, err)}
+	}
+	// Wiring can keep the origin it replaced as a remote of its own. Read
+	// how the code is kept so hqPairOrigin can drop a remote HQ now mirrors.
+	if state, err := self(); err == nil {
+		recordHQOrigin(stateDir, m, state)
+	}
+
+	line := fmt.Sprintf("repository %q wired in HQ; work goes on branches cut from %q and lands on it by a person's merge, never by pushing %q", repo.Name, hqBase, hqBase)
+	if left != 0 {
+		line += fmt.Sprintf(". This Mate moved to another application, and #%d stays in the one it was opened in", left)
+	}
+	if kept := hqPairOrigin(ctx, sshDeployer, stateDir, hqc, m); kept != "" {
+		line += "; " + kept
+	}
+	return hqWiringOutcome{line: line, wired: true}
+}
+
+// wireHQCheckout points a classic pair's checkout at the repository and
+// puts it on a main that descends from HQ's main.
+func wireHQCheckout(ctx context.Context, httpClient ops.HTTPDoer, sshDeployer ops.SSHDeployer, rt runtime.Info, stateDir string, hqc hq.Client, m *workflow.ServiceMeta, repoName, remote string) hqWiringOutcome {
+	relayed, err := hqRelayed(sshDeployer, httpClient, rt)
+	if err != nil {
+		return hqWiringOutcome{line: fmt.Sprintf("repository %q is ready in HQ but git cannot reach it: %v — retrying on the next pass.", repoName, err)}
 	}
 	// A wired pair's remote on an HQ the Mate no longer links to is zcp's
 	// own wiring: it moves to the current HQ first.
@@ -648,16 +670,16 @@ func wireHQPair(
 	if m.RemoteURL != "" && !sameGitRepository(m.RemoteURL, remote) && !ops.IsHQRemote(m.RemoteURL, hqc.Address()) {
 		return hqWiringOutcome{
 			line: fmt.Sprintf("%s already pushes to %s, not to its repository %q in HQ — that remote is left as the user's own.",
-				m.Hostname, topology.RedactRepoURLCredentials(m.RemoteURL), repo.Name),
+				m.Hostname, topology.RedactRepoURLCredentials(m.RemoteURL), repoName),
 			usersOwn: true,
 		}
 	}
 
 	if line := wireHQOrigin(ctx, sshDeployer, stateDir, hqc.Address(), m, remote); line != "" {
-		return hqWiringOutcome{line: fmt.Sprintf("repository %q is ready in HQ but %s — retrying on the next pass.", repo.Name, line)}
+		return hqWiringOutcome{line: fmt.Sprintf("repository %q is ready in HQ but %s — retrying on the next pass.", repoName, line)}
 	}
 	if line, remedy := completeShallowCheckout(ctx, sshDeployer, m); line != "" {
-		return hqWiringOutcome{line: fmt.Sprintf("repository %q is ready in HQ but %s", repo.Name, line), remedy: remedy}
+		return hqWiringOutcome{line: fmt.Sprintf("repository %q is ready in HQ but %s", repoName, line), remedy: remedy}
 	}
 
 	// The push source's checkout has to DESCEND from the repository's `main`:
@@ -666,7 +688,7 @@ func wireHQPair(
 	// refuses still has its repository, and the next pass tries again.
 	if out, branchErr := relayed.ExecSSH(ctx, m.Hostname,
 		ops.BuildBaseBranchCommand(hqPairWorkingDir(m))); branchErr != nil {
-		prefix := fmt.Sprintf("repository %q is ready in HQ, but %s could not be put on %q", repo.Name, m.Hostname, hqBase)
+		prefix := fmt.Sprintf("repository %q is ready in HQ, but %s could not be put on %q", repoName, m.Hostname, hqBase)
 		output := string(out)
 		refusal := ops.BaseBranchRefusal(output)
 		// The remedy's git runs in the dev service through zcp git, which
@@ -685,36 +707,28 @@ func wireHQPair(
 		}
 		return hqWiringOutcome{line: fmt.Sprintf("%s (%s) — a branch cut from it could not land on %q; retrying on the next pass.", prefix, status, hqBase)}
 	}
+	return hqWiringOutcome{}
+}
+
+// recordHQWiring records an available repository. A pool's delivery fields
+// follow in the same write because it has no checkout to point at origin.
+func recordHQWiring(stateDir string, m *workflow.ServiceMeta, repo hq.Repo, remote string) (int, error) {
 	var (
 		left     int
-		recorded *workflow.HQRepoRef
+		recorded *workflow.ServiceMeta
 	)
-	if err := workflow.UpsertServiceMeta(stateDir, m.Hostname, func(meta *workflow.ServiceMeta, existed bool) error {
-		if !existed {
-			return fmt.Errorf("meta for %q vanished", m.Hostname)
-		}
+	if err := workflow.UpdateServiceMeta(stateDir, m.Hostname, func(meta *workflow.ServiceMeta) error {
 		meta.HQ, left = wiredHQRecord(meta.HQ, repo)
-		recorded = meta.HQ
+		if meta.DevIsPool() {
+			meta.GitPushState, meta.RemoteURL, meta.TrackedRef = topology.GitPushConfigured, remote, hqBase
+		}
+		recorded = meta
 		return nil
 	}); err != nil {
-		return hqWiringOutcome{line: fmt.Sprintf("repository %q is wired but recording it failed (%v) — the next pass re-reads it.", repo.Name, err)}
+		return 0, fmt.Errorf("record HQ wiring: %w", err)
 	}
-	m.HQ = recorded
-	// git-push-setup pointed origin at HQ, keeping the origin it replaced as a
-	// remote of its own: read how the code is kept, so the wiring drops that
-	// remote when it names the GitHub repository HQ mirrors (hqPairOrigin).
-	if state, err := self(); err == nil {
-		recordHQOrigin(stateDir, m, state)
-	}
-
-	line := fmt.Sprintf("repository %q wired in HQ; work goes on branches cut from %q and lands on it by a person's merge, never by pushing %q", repo.Name, hqBase, hqBase)
-	if left != 0 {
-		line += fmt.Sprintf(". This Mate moved to another application, and #%d stays in the one it was opened in", left)
-	}
-	if kept := hqPairOrigin(ctx, sshDeployer, stateDir, hqc, m); kept != "" {
-		line += "; " + kept
-	}
-	return hqWiringOutcome{line: line, wired: true}
+	*m = *recorded
+	return left, nil
 }
 
 var hqBranchURLAuthority = regexp.MustCompile(`(?i)https?://[^\s\p{Z}/?#<>"]*@[^\s\p{Z}/?#<>"]*`)
@@ -746,19 +760,6 @@ func redactHQBranchURLAuthority(authority string) string {
 		return scheme + redacted[len(scheme):]
 	}
 	return scheme + "://***"
-}
-
-// poolPairNotWired is why a pass does not wire a pair keyed by its dev pool —
-// reached when HQ holds the Mate in another application than the pair's
-// repository: wiring runs git-push setup and git on the dev service's
-// checkout, and the pool's hostname reaches a random container of the pool,
-// possibly someone's lease. The pair keeps its repository where it is.
-func poolPairNotWired(m *workflow.ServiceMeta) string {
-	kept := "it has no repository in HQ"
-	if hqPairWired(m) {
-		kept = fmt.Sprintf("it keeps its repository %q in the application it was wired in", m.HQ.Repo)
-	}
-	return fmt.Sprintf("the pair keyed by the dev pool %s is not wired again: a pool holds no checkout of its own to wire, and its hostname reaches a random one of its containers; %s, and a lease of the pool checks out whichever repository it is given", m.Hostname, kept)
 }
 
 // reservedRepository is why the pair hostname gets no repository repoName in

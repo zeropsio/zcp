@@ -446,12 +446,6 @@ func groupRecipeWaits(services []ops.ServiceInfo, metas, wired []*workflow.Servi
 			said[meta.Hostname] = true
 			_, remedy := reservedRepository(meta.Hostname, meta.Hostname)
 			leftOut = append(leftOut, fmt.Sprintf("pair %q is not in the recipe: it gets no repository in HQ. %s", meta.Hostname, remedy))
-		case meta != nil && meta.DevIsPool() && hqPairWired(meta) && meta.HQ.AppID != appID:
-			// No pass wires a pair keyed by its dev pool again (wireHQPair):
-			// waiting for it would hold the recipe back for good.
-			said[meta.Hostname] = true
-			leftOut = append(leftOut, fmt.Sprintf(
-				"pair %q is not in the recipe: its repository is in another application of HQ than the recipe's, and its dev half is a dev pool, which no pass wires again", meta.Hostname))
 		case meta != nil && hqPairWired(meta) && meta.HQ.AppID != appID:
 			said[meta.Hostname] = true
 			names = append(names, meta.Hostname)

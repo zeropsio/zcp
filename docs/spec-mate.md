@@ -5637,7 +5637,8 @@ through `confirmGitPushSetupContainer`, and a remote of the user's own stays the
   attempt; an agent's step waits up to 2 min and then runs no git and says why.
 - **A Mate HQ now holds in another application** is wired there on its next pass: the repository of
   the same name in the new application, made if new, `origin` pointed at it and the checkout put on
-  its `main`; its change in the old application stays where it is.
+  its `main`; its change in the old application stays where it is. For a pool-keyed pair, only the
+  pair's record follows the repository, and existing leases keep their original checkouts.
 - **The credential.** A dev service holds none. The wiring points origin at the repository and
   records the pair as pushing there (`wireHQOrigin`) — no `git-push-setup`, no token, no probe — and
   every git zcp runs there against HQ (the base-branch fetch, the `main` check) is a relayed script
