@@ -4071,16 +4071,12 @@ so the workspace `CLAUDE.md` zcp writes, which imports each pair's repository `C
 (`@<host>/CLAUDE.md`), loads a repository's own instructions at session start; a lease's load once
 the agent reads a file in its lease (`docs/spec-workflows.md` §5.1).
 
-**Release on archive and on completion.** When the person archives a conversation bound to a lease,
+**Release on archive.** When the person archives a conversation bound to a lease,
 Mate runs `zcp lease release --branch <branch> --repo <repo> --json` (MA-6, `docs/spec-workflows.md` §8
 DP-35) for the bound lease's repository and branch. Its answer is DP-35's: exit 0 lists in `released[]`
 every lease it released (a branch release takes every lease of the branch); exit 3 — a lease holds
 unsaved work, or another live zcp session shares it — is a refusal that keeps the leases; anything
-else is a failure. zcp itself releases a branch's leases once its change in HQ is merged or closed
-(DP-34), on its HQ pass and its service's look. The service's look asks HQ nothing: it reads the
-Mate's changes from the file the Mate's server keeps from its link's `state` frames
-(`~/.zcp/hq/state.json`, §2.8), at its service's start and each time the file is replaced, never on a
-timer. Idleness never releases (§0 rule 4).
+else is a failure. The branch's lease lifetime follows DP-34.
 
 ### 6.5 What stays on the mount, and why
 

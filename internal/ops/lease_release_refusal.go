@@ -13,8 +13,7 @@ import (
 
 // A branch release refused for unsaved work (docs/spec-workflows.md §8 DP-4,
 // DP-23) says so in prose for the agent. A caller that is no agent — the
-// Mate's server through `zcp lease release`, the HQ pass releasing a merged or
-// closed change's leases (DP-34, DP-35) — names each lease's work from the
+// Mate's server through `zcp lease release` (DP-35) — names each lease's work from the
 // same reads instead, through LeaseUnsavedError: the refusal is still the
 // PREREQUISITE_MISSING one, unchanged, and carries the work beside it.
 

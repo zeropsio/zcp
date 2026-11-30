@@ -3180,7 +3180,7 @@ func TestPreviewState_RBWire_AcceptedHeadAndQueuedBuildAreIndependent(t *testing
 	t.Parallel()
 	for _, tc := range []struct {
 		accepted, builds string
-		released         bool
+		hasAcceptedHead  bool
 	}{
 		{"null", "", false},
 		{"null", hqtest.PreviewQueued, false},
@@ -3195,7 +3195,7 @@ func TestPreviewState_RBWire_AcceptedHeadAndQueuedBuildAreIndependent(t *testing
 		if err != nil {
 			t.Fatal(err)
 		}
-		if (acceptedChangeOn(current.Changes, "code", "feature") != nil) != tc.released || len(current.PreviewBuilds) != (map[bool]int{false: 0, true: 1})[tc.builds != ""] {
+		if (current.Changes[0].AcceptedHead != nil) != tc.hasAcceptedHead || len(current.PreviewBuilds) != (map[bool]int{false: 0, true: 1})[tc.builds != ""] {
 			t.Errorf("link with %s and %s: %+v", tc.accepted, tc.builds, current)
 		}
 	}

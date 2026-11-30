@@ -1,7 +1,7 @@
-# Mate-wide copies (`mate_copies.go`, `hq_lease_completion.go`)
+# Mate-wide copies (`mate_copies.go`, `hq_change.go`)
 
 - MC-CLASSIC — A non-pool dev half appears in the Mate status file with its checked-out branch, while a pool does not appear as a classic dev half.
-- MC-MERGE — After HQ accepts the current head, only a clean checkout still at that head with no unpushed commits is released. A checkout at a different head stays held without a release failure.
+- MC-LEASELIFE — Accept, Merge and Drop keep the branch copy available to the conversation. Merge tells the agent which copies it still holds. An explicit release still hands a clean copy back.
 - MC-PREVIEW — Opening a held Draft returns its declared preview server's address once it runs, starts it when stopped, and reports a failed start without an address.
 - MC-PREVIEW-STATE — Opening a held Draft reports its preview server's state to the Mate, read from its supervisor's status where the supervisor lacks the copy-state capability, so an older pool image never leaves a running Draft unknown.
 - MC-WAIT — Replacing the status file without changing a copy's state keeps its single existing supervisor wait.

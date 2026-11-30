@@ -1,0 +1,82 @@
+package tools
+
+import (
+	"context"
+	"errors"
+	"net/http"
+
+	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/ops"
+	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/runtime"
+)
+
+// LeaseDepsFor is what zerops_lease runs its operations on in the container
+// rt describes, and so what every release beside the tool runs on — including
+// `zcp lease release` (DP-35): the lease operations over
+// client and swarm, a lease's ssh alias and mount through mounter (nil: no
+// host side), git in its container through ssh, each pool's warm container
+// (DP-27), the HQ a repository is recognised on, and — inside a Mate — git
+// against that HQ relayed (DP-16), a warm clone of a repository there held by
+// a zcp process of its own (DP-32).
+func LeaseDepsFor(client platform.Client, projectID, stateDir string, swarm ops.SwarmFactory, mounter ops.Mounter, ssh ops.SSHDeployer, rt runtime.Info) ops.LeaseDeps {
+	deps := leaseDeps(client, projectID, stateDir, swarm, mounter, ssh)
+	deps.HoldWarmClone = startHeldWarmClone
+	return leaseDepsIn(deps, rt)
+}
+
+// leaseDepsIn is deps in the container rt describes: the HQ a repository is
+// recognised on and, inside a Mate, zcp's git against it in a leased
+// container run relayed (DP-12, DP-16).
+func leaseDepsIn(deps ops.LeaseDeps, rt runtime.Info) ops.LeaseDeps {
+	if rt.InContainer {
+		deps.SupervisorRelease = ops.NewLeaseSupervisorRelease(rt.ZCPVersion)
+	}
+	// The HQ a repository is recognised on is the one the container rt
+	// presents itself to, read at each acquire, as the wiring reads it for a
+	// dev service.
+	deps.HQAddress = func() string { return hqAddress(rt) }
+	if rt.MateEnabled {
+		if deps.StartSource.State == nil {
+			deps.StartSource = ops.LeaseStartSource{
+				State: func() (hq.MateStateDocument, error) { return hqIdentity(rt).ReadMateState() },
+				Ref: func(ctx context.Context, remote, ref string) (string, error) {
+					return ops.ReadLeaseStartRef(ctx, hqIdentity(rt), remote, ref)
+				},
+			}
+		}
+		// Inside a Mate zcp answers a lease's git against HQ with the Mate's
+		// project key over the session, as it answers a wired dev service's;
+		// the pool stores no HQ credential. An ssh that runs no relayed
+		// session leaves that git unanswered, and its checkout says so.
+		if relayed, err := hqRelayed(deps.SSH, &http.Client{Timeout: hqCallTimeout}, rt); err == nil {
+			deps.HQGit = relayed
+		}
+	}
+	return deps
+}
+
+// ReleaseLeaseBranch is the tool's release of a branch, unforced: every lease
+// zcp holds of branch of repo (repo empty: the one repository zcp leases the
+// branch for), all or none, refused while any holds work a release would lose
+// (ops.LeaseUnsavedError) — the path the tool and `zcp lease release` share.
+func ReleaseLeaseBranch(ctx context.Context, deps ops.LeaseDeps, repo, branch string) (ops.LeaseChange, error) {
+	return releaseLeaseBranch(ctx, deps, repo, branch, false)
+}
+
+// releaseLeaseBranch is zerops_lease action=release branch=<branch>: the
+// group's release (ops.LeaseReleaseGroupChange), git's stderr from an ssh
+// failure put into the refusal (withLeaseSSHStderr), a refusal for unsaved
+// work kept as it is so its typed reader still finds it.
+func releaseLeaseBranch(ctx context.Context, deps ops.LeaseDeps, repo, branch string, force bool) (ops.LeaseChange, error) {
+	change, err := ops.LeaseReleaseGroupChange(ctx, deps, repo, branch, force)
+	return change, leaseBranchReleaseError(err)
+}
+
+func leaseBranchReleaseError(err error) error {
+	var unsaved *ops.LeaseUnsavedError
+	if err != nil && !errors.As(err, &unsaved) {
+		return withLeaseSSHStderr(err)
+	}
+	return err
+}

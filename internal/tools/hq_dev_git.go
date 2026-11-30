@@ -35,9 +35,6 @@ type devGitDeps struct {
 	ssh        ops.SSHDeployer
 	rt         runtime.Info
 	stateDir   string
-	// release releases an accepted change's leases (followLeaseCompletion,
-	// DP-34); nil releases none.
-	release leaseBranchRelease
 }
 
 // devGitSSHWithin bounds each command the Mate's service runs on a dev
@@ -55,10 +52,8 @@ type devGitRetryClock struct {
 }
 
 // KeepMateDevGit keeps every wired pair's dev service on this Mate's HQ
-// (keepMateDevGit) for as long as ctx lasts, and releases the leases of every
-// branch at its accepted head (followLeaseCompletion,
-// docs/spec-workflows.md §8 DP-34) each time the Mate's server puts a `state`
-// frame's changes in place (hq.WatchReplacedFile): the Mate's own service runs it
+// (keepMateDevGit) for as long as ctx lasts, looking again each time the Mate's
+// server puts a `state` frame's changes in place (hq.WatchReplacedFile). The Mate's own service runs it
 // beside the server it supervises. env is the container's live env store as
 // it is at each call — the unit's own environment carries neither the key nor
 // the project — and a container that is no Mate returns at once. Each line
@@ -98,7 +93,6 @@ func liveDevGitDeps(env func() func(string) string, log func(string)) func(conte
 	httpClient := &http.Client{Timeout: hqCallTimeout}
 	logFetcher := platform.NewLogFetcher()
 	sshDeployer := platform.NewSystemSSHDeployer()
-	mounter := platform.NewSystemMounter()
 	stateDir := runtime.ContainerStateDir
 	return func(ctx context.Context) (devGitDeps, bool) {
 		lookup := env()
@@ -125,18 +119,14 @@ func liveDevGitDeps(env func() func(string) string, log func(string)) func(conte
 			key, client, orgID = current, built, bound
 		}
 		rt.OrgID = orgID
-		// A lease's release runs git over its own ssh, never the look's
-		// bounded one: its guard and its rewire have bounds of their own.
-		release := leaseBranchReleaseFor(client, rt.ProjectID, stateDir, mounter, sshDeployer, rt)
-		return devGitDeps{client: client, logFetcher: logFetcher, httpClient: httpClient, ssh: sshDeployer, rt: rt, stateDir: stateDir, release: release}, true
+		return devGitDeps{client: client, logFetcher: logFetcher, httpClient: httpClient, ssh: sshDeployer, rt: rt, stateDir: stateDir}, true
 	}
 }
 
 // keepMateDevGit keeps every wired pair's dev service on this Mate's HQ for
 // as long as ctx lasts. An unsettled start runs again on a state replacement
 // or on hqAttemptDue's backoff. Once settled, its retry clock stops until a
-// state replacement leaves work outstanding. Accepted heads are looked for
-// at the start and on each state replacement (followLeaseCompletion). Missing
+// state replacement leaves work outstanding. Missing
 // dependencies leave the start unsettled. Each new line from a look goes to log.
 func keepMateDevGit(ctx context.Context, deps func(context.Context) (devGitDeps, bool), started time.Time, clock devGitRetryClock, stateChanged <-chan struct{}, log func(string)) {
 	var (
@@ -153,7 +143,7 @@ func keepMateDevGit(ctx context.Context, deps func(context.Context) (devGitDeps,
 		}
 		return saying
 	}
-	var saidStart, saidCompletion map[string]bool
+	var saidStart map[string]bool
 	start := func(d devGitDeps, at time.Time) {
 		if settled || !hqAttemptDue(retry, at) {
 			return
@@ -162,9 +152,6 @@ func keepMateDevGit(ctx context.Context, deps func(context.Context) (devGitDeps,
 		lines, settled = startDevGit(ctx, d.httpClient, d.ssh, d.rt, d.stateDir)
 		retry = nextHQAttempt(retry, at, "", false)
 		saidStart = sayNew(saidStart, lines)
-	}
-	complete := func(d devGitDeps) {
-		saidCompletion = sayNew(saidCompletion, followLeaseCompletion(ctx, d))
 	}
 	look := func(turn func(devGitDeps)) {
 		wasSettled := settled
@@ -178,10 +165,7 @@ func keepMateDevGit(ctx context.Context, deps func(context.Context) (devGitDeps,
 			clock.arm(!settled)
 		}
 	}
-	look(func(d devGitDeps) {
-		start(d, started)
-		complete(d)
-	})
+	look(func(d devGitDeps) { start(d, started) })
 	for {
 		select {
 		case <-ctx.Done():
@@ -197,7 +181,6 @@ func keepMateDevGit(ctx context.Context, deps func(context.Context) (devGitDeps,
 				continue
 			}
 			look(func(d devGitDeps) {
-				complete(d)
 				if !settled || devGitStateChanged(d.rt, d.stateDir) {
 					settled, retry = false, hqPairState{}
 					start(d, time.Now())

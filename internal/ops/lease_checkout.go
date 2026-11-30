@@ -1459,8 +1459,6 @@ type leaseGuardResult struct {
 	// is no longer this lease's — why — so nothing was checked and nothing is
 	// released (releaseGuarded drops the record as lost).
 	lost string
-	// headMoved keeps an accepted branch's checkout at a different head.
-	headMoved bool
 	// woken: the release started the parked lease's container to check it
 	// (wakeParkedForGuard, DP-28).
 	woken bool
@@ -1504,35 +1502,6 @@ func inspectUnsavedWork(ctx context.Context, d LeaseDeps, rec leaseRecord) (leas
 		w.unpushed = 0
 	}
 	return guard, w, nil
-}
-
-func inspectGroupReleaseWork(ctx context.Context, d LeaseDeps, rec leaseRecord, acceptedHead string) (leaseGuardResult, unsavedWork, error) {
-	if acceptedHead == "" {
-		return inspectUnsavedWork(ctx, d, rec)
-	}
-	guard, work, err := inspectLeaseRelease(ctx, d, rec)
-	if err != nil {
-		return guard, work, fmt.Errorf("inspect %s for accepted-head release: %w", rec.alias(), err)
-	}
-	if guard.lost != "" {
-		return guard, work, nil
-	}
-	var compareErr error
-	if len(work.files) == 0 && work.unpushed > 0 {
-		work, compareErr = compareWithOrigin(ctx, d, rec, work, IsHQRemote(rec.Repo, d.hqAddress()))
-	}
-	out, err := d.SSH.ExecSSH(ctx, rec.alias(), leaseGitRead+shellQuote(LeaseWorkDir)+" rev-parse --verify HEAD")
-	if err != nil {
-		return guard, work, fmt.Errorf("read the checkout head of %s: %w", rec.alias(), err)
-	}
-	if strings.TrimSpace(string(out)) != acceptedHead {
-		guard.headMoved = true
-		return guard, unsavedWork{}, nil
-	}
-	if compareErr != nil {
-		return guard, work, fmt.Errorf("check pushed work on %s: %w", rec.alias(), compareErr)
-	}
-	return guard, work, nil
 }
 
 // leaseGuardFetchCommand brings the checkout's remote-tracking refs up to

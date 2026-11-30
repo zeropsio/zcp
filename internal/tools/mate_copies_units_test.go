@@ -5,6 +5,7 @@ import (
 	"errors"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/fsnotify/fsnotify"
 	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/hq/hqtest"
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/ops/devservertest"
@@ -464,73 +466,53 @@ func (mateCopySwarm) Release(_ context.Context, id, _ string, _ bool) (platform.
 	return platform.SwarmContainer{ID: id}, nil
 }
 
-// non-parallel: the lease change publishes through the process environment.
-// witness: internal/ops/lease.go | publishMateLeases(stateDir, "release") →
-// witness: internal/ops/lease_checkout.go | strings.TrimSpace(string(out)) != acceptedHead → strings.TrimSpace(string(out)) == acceptedHead
-// witness: internal/tools/hq_lease_completion.go | *newest.Head != *newest.AcceptedHead → *newest.Head == *newest.AcceptedHead
-// witness: internal/tools/hq_lease_completion.go | if err != nil || len(released.Leases) > 0 { → if confirmed != "" {
-// witness: internal/ops/lease_group.go | m.guard.headMoved = again.headMoved →
-func TestMateCopies_MCMerge_ReleaseReplacesTheLeaseSet(t *testing.T) {
+// non-parallel: explicit release publishes through the process environment.
+// witness: internal/tools/hq_change.go | if len(held) == 0 { → if len(held) != 0 {
+func TestMateCopies_MCLeaseLife_ChangeStandingKeepsTheCopy(t *testing.T) {
 	for _, tc := range []struct {
-		name, checkout, nextHead, visible, files, unpushed string
-		accepted, releases, quiet                          bool
+		name, state string
+		settled     bool
 	}{
-		{name: "clean accepted checkout", checkout: completionHead, visible: completionHead, accepted: true, releases: true},
-		{name: "described only", checkout: completionHead, visible: completionHead},
-		{name: "newer working head at HQ", checkout: completionHead, visible: "newer", accepted: true},
-		{name: "newer checkout even if pushed", checkout: "newer", visible: completionHead, accepted: true, quiet: true},
-		{name: "checkout moved before the last guard", checkout: completionHead, nextHead: "newer", visible: completionHead, accepted: true, quiet: true},
-		{name: "another head with local changes", checkout: "newer", visible: completionHead, files: "?? scratch.txt", accepted: true, quiet: true},
-		{name: "changed and untracked files", checkout: completionHead, visible: completionHead, files: "?? scratch.txt", accepted: true},
-		{name: "another local branch has unpushed work", checkout: completionHead, visible: completionHead, unpushed: "1", accepted: true},
+		{name: "accepted", state: hq.ChangeOpen},
+		{name: "merged", state: hq.ChangeMerged, settled: true},
+		{name: "dropped", state: hq.ChangeClosed, settled: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
-			path := filepath.Join(dir, "status.json")
 			t.Setenv("ZCP_MATE_ENABLED", "1")
-			t.Setenv(mate.EnvStatusFile, path)
+			t.Setenv(mate.EnvStatusFile, filepath.Join(dir, "status.json"))
 			synctest.Test(t, func(t *testing.T) {
-				writeHQLeaseRecord(t, dir, "webpool", 1, completionRepo, "feature")
-				writeHQLeaseRecord(t, dir, "webpool", 2, completionRepo, "other")
-				if err := ops.PublishMateLeases(dir, path); err != nil {
+				const app, repo, branch, alias = "app-1", "appdev", "feature", "webpool-1"
+				hqc := previewTestHQ(t, nil)
+				writeHQLeaseRecord(t, dir, "webpool", 1, leaseReleaseHQRepo, branch)
+				if err := recordHQChange(dir, app, repo, 4, branch, "Feature", alias, 1); err != nil {
 					t.Fatal(err)
 				}
+				appID, head := app, hqtest.PreviewHead
+				state := hq.MateState{AppID: &appID, Rev: 2, Changes: []hq.MateChange{{
+					Repo: repo, Number: 4, State: tc.state, Head: &head, AcceptedHead: &head, Branch: branch,
+				}}}
+				lines := strings.Join(hqChangesPass(t.Context(), dir, hqc, state, false, nil), "\n")
+				if tc.settled && !strings.Contains(lines, alias) {
+					t.Fatalf("%s report does not name held copy %s: %q", tc.state, alias, lines)
+				}
+				if held := leaseRecordsLeft(t, dir); !slices.Equal(held, []string{alias}) {
+					t.Fatalf("%s left leases %v, want %s", tc.state, held, alias)
+				}
+
 				client := platform.NewMock().
 					WithProject(&platform.Project{ID: "p1"}).
 					WithServices([]platform.ServiceStack{{ID: "svc-webpool", Name: "webpool", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1"}}}).
 					WithServiceEnv("svc-webpool", []platform.ServiceEnvVar{{Key: "API_TOKEN", Content: "test-bearer"}})
-				ssh := &acceptedLeaseSSH{guardSSH: guardSSH{files: map[string]string{"webpool-1": tc.files}}, head: tc.checkout, nextHead: tc.nextHead, unpushed: tc.unpushed}
-				deps := ops.LeaseDeps{Client: client, ProjectID: "p1", StateDir: dir, SSH: ssh, HQGit: ssh,
+				deps := ops.LeaseDeps{Client: client, ProjectID: "p1", StateDir: dir, SSH: &guardSSH{},
 					Swarm: func(string, string) ops.SwarmAPI { return mateCopySwarm{} }, Env: func(string) (string, bool) { return "", false }}
-				app, head := "app-1", completionHead
-				change := hq.MateChange{Repo: "appdev", Number: 4, State: hq.ChangeOpen, Head: &tc.visible, Branch: "feature", UpdatedAt: "2026-11-27T07:00:00Z"}
-				if tc.accepted {
-					change.AcceptedHead = &head
+				released, err := ReleaseLeaseBranch(t.Context(), deps, leaseReleaseHQRepo, branch)
+				if err != nil || len(released.Leases) != 1 || released.Leases[0].Alias != alias {
+					t.Fatalf("explicit release = %+v, %v, want %s", released, err, alias)
 				}
-				state := hq.MateState{AppID: &app, Changes: []hq.MateChange{change}}
-				lines := releaseCompletedLeases(t.Context(), dir, completionHQ, &app, state.Changes, completionState(state), func(ctx context.Context, repo, branch string, accepted func([]ops.LeaseTargetInfo) string) (ops.LeaseChange, error) {
-					return ops.LeaseReleaseGroupAccepted(ctx, deps, repo, branch, accepted)
-				})
-				if tc.quiet && len(lines) != 0 {
-					t.Errorf("keeping a checkout at another head reported %v", lines)
-				}
-				status, err := mate.ReadStatus(path)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if status.Copies == nil {
-					t.Fatal("no copy status")
-				}
-				aliases := make([]string, 0, len(status.Copies.Leases))
-				for _, lease := range status.Copies.Leases {
-					aliases = append(aliases, lease.Alias)
-				}
-				want := []string{"webpool-1", "webpool-2"}
-				if tc.releases {
-					want = want[1:]
-				}
-				if !slices.Equal(aliases, want) {
-					t.Errorf("leases = %v, want %v", aliases, want)
+				status, err := mate.ReadStatus(mate.StatusFilePath())
+				if err != nil || status.Copies == nil || len(status.Copies.Leases) != 0 {
+					t.Fatalf("after release copy status = %+v, %v, want no leases", status.Copies, err)
 				}
 			})
 		})

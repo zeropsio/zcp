@@ -1166,9 +1166,6 @@ type hqLab struct {
 	mock     *platform.Mock
 	ssh      *labSSH
 	rt       runtime.Info
-	// completion is the release a pass gives a finished change's leases
-	// (withLeaseCompletion); nil passes none.
-	completion leaseBranchRelease
 }
 
 func newHQLab(t *testing.T) *hqLab {
@@ -1281,12 +1278,7 @@ func (l *hqLab) devGit() ops.RelayedSSH {
 func (l *hqLab) wire() []string {
 	l.t.Helper()
 	l.snapshotMate(l.t.Context())
-	var opts []hqPassOption
-	if l.completion != nil {
-		opts = append(opts, withLeaseCompletion(l.completion))
-	}
-	opts = append(opts, withRecipeSchemas(l.schemas))
-	report := reconcileHQRepositories(l.t.Context(), l.mock, l.hq.srv.Client(), l.ssh, l.rt, l.stateDir, hqPassBackedOff, opts...)
+	report := reconcileHQRepositories(l.t.Context(), l.mock, l.hq.srv.Client(), l.ssh, l.rt, l.stateDir, hqPassBackedOff, withRecipeSchemas(l.schemas))
 	l.snapshotMate(l.t.Context())
 	return report
 }

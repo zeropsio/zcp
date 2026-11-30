@@ -34,7 +34,7 @@ func leaseHQLink(t *testing.T) *runtime.HQLink {
 // Mate's project key, the acquire's checkout lands on HQ's main, and neither
 // the pool's variables, the leased container's git config nor zcp's state
 // holds a credential for it.
-// witness: internal/tools/hq_lease_completion.go | deps.HQGit = relayed → _ = relayed
+// witness: internal/tools/lease_release.go | deps.HQGit = relayed → _ = relayed
 func TestLeaseAcquire_HQRepoInAMate_ClonedThroughTheRelay_NoHQCredentialInThePool(t *testing.T) {
 	t.Parallel()
 	fake := newFakeHQ(t)

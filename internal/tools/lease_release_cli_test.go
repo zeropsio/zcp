@@ -8,13 +8,18 @@ package tools
 import (
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
@@ -126,7 +131,7 @@ func TestLeaseReleaseAnswer_Contract(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			srv, _, deps := completionLeaseServer(t, &guardSSH{files: tt.files})
+			srv, deps := leaseReleaseTestServer(t, &guardSSH{files: tt.files})
 			res := callTool(t, srv, "zerops_lease", map[string]any{"action": "acquire", "pools": []string{"webpool", "hqpool"}, "repo": leaseTestRepo, "branch": "feat-x"})
 			if res.IsError {
 				t.Fatalf("group acquire failed: %s", getTextContent(t, res))
@@ -170,7 +175,7 @@ func TestLeaseReleaseAnswer_Contract(t *testing.T) {
 // exit 0, nothing listed.
 func TestLeaseReleaseAnswer_SecondCallReleasesNothing(t *testing.T) {
 	t.Parallel()
-	srv, _, deps := completionLeaseServer(t, &guardSSH{})
+	srv, deps := leaseReleaseTestServer(t, &guardSSH{})
 	if res := callTool(t, srv, "zerops_lease", map[string]any{"action": "acquire", "pools": []string{"webpool", "hqpool"}, "repo": leaseTestRepo, "branch": "feat-x"}); res.IsError {
 		t.Fatalf("group acquire failed: %s", getTextContent(t, res))
 	}
@@ -237,14 +242,14 @@ func TestReleaseLeaseID_Holder_ControlsRelease(t *testing.T) {
 			t.Parallel()
 			orch := &fakeOrchestrator{}
 			deps := acquireCLIDeps(t, orch)
-			got, code := AcquireLeaseAnswer(t.Context(), deps, "devpool", completionRepo, branch, time.Time{})
+			got, code := AcquireLeaseAnswer(t.Context(), deps, "devpool", leaseReleaseHQRepo, branch, time.Time{})
 			if code != 0 {
 				t.Fatalf("acquire exit %d: %s", code, got.Error)
 			}
 			id := got.Lease.ID
 			if tt.lost {
 				orch.reserved = false
-				lost, code := AcquireLeaseAnswer(t.Context(), deps, "devpool", completionRepo, branch, time.Time{})
+				lost, code := AcquireLeaseAnswer(t.Context(), deps, "devpool", leaseReleaseHQRepo, branch, time.Time{})
 				if code != 3 || lost.Refused == nil || !strings.Contains(lost.Refused.Suggestion, "--lease-id") {
 					t.Fatal("lost acquire did not name the id release")
 				}
@@ -256,16 +261,13 @@ func TestReleaseLeaseID_Holder_ControlsRelease(t *testing.T) {
 					t.Fatalf("want a holder refusal for %s, got %v", alias, err)
 				}
 			}
-			_, err := ops.LeaseAcquireGroup(t.Context(), deps, []string{"devpool"}, completionRepo, branch)
+			_, err := ops.LeaseAcquireGroup(t.Context(), deps, []string{"devpool"}, leaseReleaseHQRepo, branch)
 			denied(err)
 			for _, force := range []bool{false, true} {
 				_, err = ops.LeaseReleaseChange(t.Context(), deps, alias, force)
 				denied(err)
 				_, err = releaseLeaseBranch(t.Context(), deps, "", branch, force)
 				denied(err)
-			}
-			if groups := leaseGroupsOnHQ(deps.StateDir, completionHQ, "app-1"); len(groups) != 0 {
-				t.Fatal("completion selected the writer")
 			}
 			check := func(answer LeaseReleaseAnswer, exit, wantExit int, want string) {
 				t.Helper()
@@ -296,4 +298,55 @@ func TestReleaseLeaseID_Holder_ControlsRelease(t *testing.T) {
 			}
 		})
 	}
+}
+
+const leaseReleaseHQRepo = "https://hq.example/git/org-1/app-1/appdev"
+
+// leaseRecordsLeft is the aliases zcp still records leases of, sorted.
+func leaseRecordsLeft(t *testing.T, stateDir string) []string {
+	t.Helper()
+	leases, err := ops.LeaseBranches(stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := make([]string, 0, len(leases))
+	for _, l := range leases {
+		out = append(out, l.Alias)
+	}
+	return out
+}
+
+func leaseReleaseTestServer(t *testing.T, ssh ops.SSHDeployer) (*mcp.Server, ops.LeaseDeps) {
+	t.Helper()
+	orchs := map[string]*poolOrchestrator{
+		"hqpool":  {pool: "hqpool", token: "hq-orchestrator-fixture", number: 3},
+		"webpool": {pool: "webpool", token: "web-orchestrator-fixture", number: 7},
+	}
+	urls := map[string]string{}
+	for name, o := range orchs {
+		hs := httptest.NewServer(o)
+		t.Cleanup(hs.Close)
+		urls["http://orch."+name+".zerops"] = hs.URL
+	}
+	mock := platform.NewMock().
+		WithProject(&platform.Project{ID: "proj-1", Name: "proj"}).
+		WithServices([]platform.ServiceStack{
+			{ID: "svc-hqpool", Name: "hqpool", Status: "ACTIVE", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1", ServiceStackTypeCategoryName: "USER"}},
+			{ID: "svc-webpool", Name: "webpool", Status: "ACTIVE", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1", ServiceStackTypeCategoryName: "USER"}},
+		}).
+		WithServiceEnv("svc-hqpool", []platform.ServiceEnvVar{{Key: "API_TOKEN", Content: orchs["hqpool"].token, Sensitive: true}}).
+		WithServiceEnv("svc-webpool", []platform.ServiceEnvVar{{Key: "API_TOKEN", Content: orchs["webpool"].token, Sensitive: true}})
+	factory := func(baseURL, token string) ops.SwarmAPI {
+		return platform.NewSwarmClient(urls[baseURL], token, http.DefaultClient)
+	}
+	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
+	stateDir := t.TempDir()
+	registerLeaseTool(t, srv, mock, "proj-1", stateDir, factory, nil, ssh, runtime.Info{})
+	deps := LeaseDepsFor(mock, "proj-1", stateDir, factory, nil, ssh, runtime.Info{})
+	// The warm policy's creates and clones outlive the release that starts
+	// them; they finish before the state dir is removed.
+	var background sync.WaitGroup
+	deps.Warm.Go = background.Go
+	t.Cleanup(background.Wait)
+	return srv, deps
 }

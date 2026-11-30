@@ -326,13 +326,9 @@ func outcomeOf(state hq.MateState, c workflow.HQChange) (changeOutcome, *hq.Mate
 // Passes, describes and the launch refusal ask, so a merge landed since the
 // last read is known before the caller acts on the change.
 //
-// A merged change's note names the leases zcp still holds on its branch —
-// which a Mate's HQ pass can release at their accepted head
-// (releaseCompletedLeases, DP-34), so the note names no release for the
-// agent to run (address is this Mate's HQ, which names the leases'
-// repository), then what
-// a merge does where the application has a production or a Stage
-// (applicationMergedWords). A change
+// A settled change's note names the leases zcp still holds on its branch
+// (DP-34). For a merge it also says what follows where the application
+// has a production or a Stage (applicationMergedWords). A change
 // that landed with another is said as that, never as closed without merging
 // — a Mate told nothing of it is on main does the work again — and takes the
 // merged change's note, none of which reads a squash of the change's own.
@@ -357,16 +353,17 @@ func learnChangeLanding(stateDir, address string, c workflow.HQChange, state hq.
 	switch outcome {
 	case changeMerged:
 		return fmt.Sprintf("change #%d is merged — this Mate's work is on %q now; %s", c.Number, hqBase, mainTakesTheMerge(route)) +
-			mergedLeases(stateDir, address, c) + applicationMergedWords(state)
+			heldChangeLeases(stateDir, address, c) + applicationMergedWords(state)
 	case changeLandedWith:
 		with := s.CarriedBy()
 		return fmt.Sprintf("change #%d was merged as part of #%d — #%d was built on it and merged first, so its merge carried every commit of this one and HQ closed it with nothing lost and nothing to do again: all of its work is on %q now; %s",
 			c.Number, with, with, hqBase, mainTakesTheMerge(route)) +
-			mergedLeases(stateDir, address, c) + applicationMergedWords(state)
+			heldChangeLeases(stateDir, address, c) + applicationMergedWords(state)
 	case changeUnlisted:
 		return fmt.Sprintf("#%d is no longer open — HQ no longer lists it for this Mate, so whether it merged is its review's to say (%s)", c.Number, changeBranchWords(c))
 	case changeClosed:
-		return fmt.Sprintf("%s was closed without merging — none of its work is on %q", mateChangeName(*s), hqBase)
+		return fmt.Sprintf("%s was closed without merging — none of its work is on %q", mateChangeName(*s), hqBase) +
+			heldChangeLeases(stateDir, address, c)
 	case changeStillOpen, changeUnknown:
 	}
 	return ""
@@ -386,17 +383,14 @@ func mainTakesTheMerge(route repoRoute) string {
 		route.where(), route.moved(hqBase, "checkout "+hqBase, "fetch origin", "merge --ff-only origin/"+hqBase))
 }
 
-// mergedLeases names the leases zcp still holds on the branch of a change
-// whose work is on main — merged, or landed with another — "" for none: a
-// Mate's HQ pass releases them by itself once nothing unsaved is left in them
-// (DP-34), so what keeps one is work to commit and push.
-func mergedLeases(stateDir, address string, c workflow.HQChange) string {
+// heldChangeLeases names the copies a conversation can keep working in.
+func heldChangeLeases(stateDir, address string, c workflow.HQChange) string {
 	held := leasesOnBranch(stateDir, address, c.AppID, c.Repo, c.Branch)
 	if len(held) == 0 {
 		return ""
 	}
-	return fmt.Sprintf("; the leases %s still hold its branch %q: zcp releases a merged or closed change's leases on its own once nothing unsaved is left in them — commit and push what is there, never force — and cut the next work's branch from %q",
-		strings.Join(held, ", "), c.Branch, hqBase)
+	return fmt.Sprintf("; the leases %s still hold its branch %q. Release the copies you took once you are done using them",
+		strings.Join(held, ", "), c.Branch)
 }
 
 // leasesOnBranch is the aliases of the leases zcp holds on branch of appID's

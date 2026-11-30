@@ -161,8 +161,7 @@ type mateRepositoryReport struct {
 // silent when there is nothing to do. Pairs an older zcp left without stages
 // get them back first, so the recipe names every stage. pace is the
 // repository pass's (a develop start runs it now). Inside a Mate the pass
-// releases a finished change's leases (DP-34) over the lease operations of
-// projectID, a lease's mount through mounter, and leaves the Mate's own
+// leaves the Mate's own
 // import-files change in conflict to the recipe reconcile that follows it
 // (recipeChangeTurn).
 func reconcileMateRepositories(
@@ -170,9 +169,7 @@ func reconcileMateRepositories(
 	client platform.Client,
 	httpClient ops.HTTPDoer,
 	sshDeployer ops.SSHDeployer,
-	mounter ops.Mounter,
 	rt runtime.Info,
-	projectID string,
 	stateDir string,
 	pace hqPassPace,
 	schemas *schema.Cache,
@@ -182,7 +179,7 @@ func reconcileMateRepositories(
 	}
 	rebuildMateStages(ctx, httpClient, rt, stateDir, recipePairMountRoot)
 	report := mateRepositoryReport{lines: reconcileHQRepositories(ctx, client, httpClient, sshDeployer, rt, stateDir, pace,
-		withLeaseCompletion(leaseBranchReleaseFor(client, projectID, stateDir, mounter, sshDeployer, rt)), withRecipeFollowing(), withRecipeSchemas(schemas))}
+		withRecipeFollowing(), withRecipeSchemas(schemas))}
 	recipe := groupRecipeOutcome(ctx, client, httpClient, rt, stateDir, schemas)
 	if recipe.Line != "" {
 		report.lines = append(report.lines, "the group's recipe: "+recipe.Line)
@@ -202,10 +199,6 @@ func reconcileMateRepositories(
 // It NEVER blocks bootstrap. Every failure it can meet — a Mate not linked
 // yet, HQ refusing or not answering, an SSH hiccup — leaves the pair exactly
 // as it was and returns a line saying so. The next pass tries again.
-//
-// With withLeaseCompletion its changes' turn also releases the leases of
-// every branch at its accepted head (releaseCompletedLeases,
-// docs/spec-workflows.md §8 DP-34).
 //
 // Returns one report line per pair that has something to say, by hostname so
 // the message is stable.
@@ -285,9 +278,8 @@ func reconcileHQPairs(
 	// The changes are the repositories', not a pair's: their turn comes once
 	// a pair's turn read the Mate's state, at develop's start, or — with no
 	// pair to take a turn (work only in leases) — at every pass, while a
-	// wired pair, the ledger or an HQ lease names a repository. An accepted
-	// change's leases are released first (DP-34), so what a merged change's
-	// note names is what is still held. Develop's start also reads with no
+	// wired pair, the ledger or an HQ lease names a repository. Develop's
+	// start also reads with no
 	// repositories, so app findings do not depend on an open change.
 	changesDue := selfRead() || ((pace == hqPassNow || len(pending) == 0) && hqChangesHaveRepo(stateDir, address, pending))
 	if changesDue || pace == hqPassNow {
@@ -298,7 +290,6 @@ func reconcileHQPairs(
 			if !changesDue {
 				return report
 			}
-			report = append(report, releaseCompletedLeases(ctx, stateDir, address, state.AppID, state.Changes, func(context.Context) (hq.MateState, error) { return hqc.ReadMateState() }, cfg.release)...)
 			read := classicCopyRead(ctx, ops.LeaseDeps{SSH: sshDeployer, StateDir: stateDir}, rt)
 			report = append(report, hqChangesPass(ctx, stateDir, hqc, state, pace == hqPassNow, read)...)
 			report = append(report, hqMirrorPass(ctx, stateDir, hqc, state, read)...)
@@ -313,6 +304,37 @@ func reconcileHQPairs(
 // holds of a repository on this Mate's HQ (address).
 func hqChangesHaveRepo(stateDir, address string, pending []*workflow.ServiceMeta) bool {
 	return slices.ContainsFunc(pending, hqPairWired) || len(hqChanges(stateDir)) > 0 || len(hqLeaseBranches(stateDir, address)) > 0
+}
+
+// hqPassOption configures a repository pass (reconcileHQRepositories).
+type hqPassOption func(*hqPassConfig)
+
+// hqPassConfig is what a pass's options set.
+type hqPassConfig struct {
+	schemas *schema.Cache
+	// recipeFollows: the recipe reconcile runs right after the pass
+	// (reconcileMateRepositories), so the pass leaves a conflicting
+	// import-files change to it (recipeChangeTurn).
+	recipeFollows bool
+}
+
+// withRecipeFollowing says the recipe reconcile runs right after the pass.
+func withRecipeFollowing() hqPassOption {
+	return func(c *hqPassConfig) { c.recipeFollows = true }
+}
+
+// hqPassConfigOf is the config opts set.
+func hqPassConfigOf(opts []hqPassOption) hqPassConfig {
+	var cfg hqPassConfig
+	for _, opt := range opts {
+		opt(&cfg)
+	}
+	return cfg
+}
+
+// withRecipeSchemas shares the server schema cache with recipe conflict passes.
+func withRecipeSchemas(schemas *schema.Cache) hqPassOption {
+	return func(c *hqPassConfig) { c.schemas = schemas }
 }
 
 // hqPassPace is whether a pass keeps each pair's backoff.
