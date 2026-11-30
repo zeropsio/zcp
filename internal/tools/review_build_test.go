@@ -1135,42 +1135,85 @@ func (s *previewJoinedStage) GetProcess(_ context.Context, _ string) (*platform.
 	return &s.process, nil
 }
 
-// witness: internal/tools/review_build_run.go | reason = line → reason = "the platform reported a build failure"
+// witness: internal/tools/review_build_run.go | if status != platform.BuildStatusDeployFailed { → if status != "" {
 func TestReviewStage_RBFailReason_ReportsVersionBuildDiagnostic(t *testing.T) {
 	t.Parallel()
+	const (
+		publicSetup = "zerops: [{setup: api, deploy: {readinessCheck: {httpGet: {path: /healthz, port: 3000}}}}]"
+		readiness   = "the readiness check GET /healthz on port 3000 did not pass"
+		built       = "✅ ALL BUILD COMMANDS FINISHED\n┃   PREPARING BUILD.DEPLOY FILES AND FOLDERS   ┃\n✅ BUILD ARTEFACTS READY TO DEPLOY"
+		before      = "2026-11-30T10:00:00Z"
+		created     = "2026-11-30T10:05:00Z"
+		after       = "2026-11-30T10:06:00Z"
+	)
+	runtimeLine := func(at, container, message string) platform.LogEntry {
+		return platform.LogEntry{Timestamp: at, Facility: "local0", Tag: "zerops@zerops", ContainerID: container, Message: message}
+	}
+	servesOn := runtimeLine(before, "previous", "Error: logged before this version")
 	for _, tc := range []struct {
 		name, log, want string
 		logErr          error
+		failed          string
+		setup           string
+		private         bool
+		runtime         []platform.LogEntry
 	}{
-		{name: "build command exits", log: "running build commands\nexit 1", want: "build: exit 1"},
-		{name: "builder wrapper follows diagnostic", log: "Error: build command returned exit 1\n[BUILD ERROR] running build commands failed", want: "build: Error: build command returned exit 1"},
-		{name: "long diagnostic", log: "Error: " + strings.Repeat("é", 300), want: "build: Error: " + strings.Repeat("é", 286)},
-		{name: "unreadable log", logErr: errors.New("log access unavailable"), want: "build: BUILD_FAILED"},
+		{name: "build command exits", log: "running build commands\nexit 1", want: "exit 1"},
+		{name: "builder wrapper follows diagnostic", log: "Error: build command returned exit 1\n[BUILD ERROR] running build commands failed", want: "Error: build command returned exit 1"},
+		{name: "long diagnostic", log: "Error: " + strings.Repeat("é", 300), want: "Error: " + strings.Repeat("é", 293)},
+		{name: "unreadable log", logErr: errors.New("log access unavailable"), want: "BUILD_FAILED"},
+		{name: "build log reports only success", log: built, want: "BUILD_FAILED"},
+		{name: "deploy with an error in its container", failed: "DEPLOY_FAILED", log: built, setup: publicSetup,
+			runtime: []platform.LogEntry{servesOn, runtimeLine(after, "new", "Error: connect ECONNREFUSED 127.0.0.1:5432"),
+				runtimeLine(after, "new", "Listening on 3000"), runtimeLine(after, "previous", "Error: the version still serving")},
+			want: "Error: connect ECONNREFUSED 127.0.0.1:5432"},
+		{name: "deploy error holds a credential", failed: "DEPLOY_FAILED", log: built, setup: publicSetup,
+			runtime: []platform.LogEntry{runtimeLine(after, "new", "Error: connect postgres://app:hunter22@db:5432/app?sslmode=off with token=abcd1234 on /hook?key=abcd1234")},
+			want:    "Error: connect [redacted] with token=[redacted] on /hook"},
+		{name: "deploy without an error line", failed: "DEPLOY_FAILED", log: built, setup: publicSetup,
+			runtime: []platform.LogEntry{servesOn, runtimeLine(after, "new", "Listening on 3000")}, want: readiness},
+		{name: "only the serving version logs an error", failed: "DEPLOY_FAILED", log: built, setup: publicSetup,
+			runtime: []platform.LogEntry{servesOn, runtimeLine(after, "previous", "Error: the version still serving")}, want: readiness},
+		{name: "private stage keeps its HTTP check", failed: "DEPLOY_FAILED", log: built, private: true,
+			setup: "zerops: [{setup: base, deploy: {readinessCheck: {httpGet: {path: /live, port: 8080}}}}, {setup: api, extends: base}]",
+			want:  "the readiness check GET /live on port 8080 did not pass"},
+		{name: "private worker without an HTTP check", failed: "DEPLOY_FAILED", log: built, private: true,
+			setup: "zerops: [{setup: api, deploy: {readinessCheck: {exec: {command: check-worker}}}}]", want: "DEPLOY_FAILED"},
+		{name: "unreadable runtime log", failed: "DEPLOY_FAILED", logErr: errors.New("log access unavailable"), setup: publicSetup, want: readiness},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
+			status, phase := "BUILD_FAILED", reviewPhaseBuild
+			if tc.failed != "" {
+				status, phase = tc.failed, reviewPhaseDeploy
+			}
+			containerCreated := created
 			d := previewTestDeps(t)
 			d.client.(*platform.Mock).
-				WithServiceAppVersions("stage", []platform.AppVersionEvent{{ID: "version", Status: "BUILD_FAILED", Build: &platform.BuildInfo{}}}).
+				WithServices([]platform.ServiceStack{{ID: "stage", Name: "apistage", ProjectID: "project", Status: "ACTIVE", Ports: []platform.Port{{Port: 3000, Scheme: "http"}}}}).
+				WithServiceAppVersions("stage", []platform.AppVersionEvent{{ID: "version", Status: status}}).
+				WithAppVersionEvents([]platform.AppVersionEvent{{ID: "version", ServiceStackID: "stage", Name: "zcp candidate", Build: &platform.BuildInfo{ContainerCreationStart: &containerCreated}}}).
 				WithProjectProcesses([]platform.Process{reviewTestProcess("zcp candidate", "FAILED")}).
 				WithLogAccess(&platform.LogAccess{URL: "https://logs.example"})
-			d.logFetcher = platform.NewMockLogFetcher().WithError(tc.logErr).WithEntries([]platform.LogEntry{
-				{Facility: "local0", Tag: "zbuilder@version", Message: tc.log},
-				{Facility: "local0", Tag: "zbuilder@other-version", Message: "exit 2"},
-			})
+			d.logFetcher = platform.NewMockLogFetcher().WithError(tc.logErr).WithEntries(append([]platform.LogEntry{
+				{Timestamp: after, Facility: "local0", Tag: "zbuilder@version", Message: tc.log},
+				{Timestamp: after, Facility: "local0", Tag: "zbuilder@other-version", Message: "exit 2"},
+			}, tc.runtime...))
 			binding := previewTestBinding()
-			binding.stage.Stage, binding.public = "api.example", true
+			if binding.public = !tc.private; binding.public {
+				binding.stage.Stage = "api.example"
+			}
 			hqc := previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
 				_, reply := previewAnswerProgress(t, req, "build-1")
 				return reply, nil
 			})
 			report := &previewReport{hq: hqc, buildID: "build-1", resumed: true, last: hq.PreviewBuildProgress{TakeID: "take-1"}}
-			run := previewStageRun{d: d, candidate: "candidate", report: report}
+			run := previewStageRun{d: d, source: reviewTestSource{yaml: tc.setup}, repository: "app/code", candidate: "candidate", report: report}
 			part := hq.PreviewBuildPart{PreviewStage: binding.stage}
 			submitted := false
 			err := run.part(t.Context(), binding, &part, &submitted)
-			if err != nil || part.Outcome != "failed" || part.Phase != "build" || part.AppVersionID != "version" || part.Reason != tc.want {
-				t.Fatalf("failed build reported %+v, error %v, want reason %q", part, err, tc.want)
+			if err != nil || part.Outcome != "failed" || part.Phase != phase || part.AppVersionID != "version" || part.Reason != tc.want {
+				t.Fatalf("failed version reported %+v, error %v, want phase %q and reason %q", part, err, phase, tc.want)
 			}
 		})
 	}

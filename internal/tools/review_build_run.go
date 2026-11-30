@@ -512,6 +512,9 @@ func (r *previewStageRun) advance(ctx context.Context, binding previewBinding, r
 		}
 		return step(reviewPhaseDeploy, previewStarted)
 	}
+	path, tree, check := "", "", ops.ReviewReadiness{}
+	port, hasPort := ops.PreferredHTTPPort(svc.Ports)
+	source := reviewReadySource{source: r.source, setup: binding.stage.Setup, port: port.Port, public: binding.public, path: &path, tree: &tree, check: &check}
 	failVersion := func(status string) error {
 		phase, reported := reviewFailurePhase(status), r.report.phase(part.Part)
 		if previewPhaseOrder(reported) > previewPhaseOrder(phase) {
@@ -525,21 +528,11 @@ func (r *previewStageRun) advance(ctx context.Context, binding previewBinding, r
 		if err := step(phase, previewStarted); err != nil {
 			return fmt.Errorf("report %s start for the failed candidate: %w", phase, err)
 		}
-		reason := status
-		lines, err := ops.FetchVersionBuildLogs(ctx, r.d.client, r.d.logFetcher, r.d.rt.ProjectID, binding.stage.Part, part.AppVersionID, 200)
-		if err == nil && len(lines) > 0 {
-			if line := reviewFailureLine(lines); line != "" {
-				reason = line
-			}
-		}
-		return fail(phase, reviewReason(phase, reason))
+		return fail(phase, r.failureReason(ctx, binding, part.AppVersionID, status, source))
 	}
-	path, tree := "", ""
-	port, hasPort := ops.PreferredHTTPPort(svc.Ports)
 	if binding.public && !hasPort {
 		return unavailable("the stage has no HTTP port")
 	}
-	source := reviewReadySource{source: r.source, setup: binding.stage.Setup, port: port.Port, public: binding.public, path: &path, tree: &tree}
 	part.AppVersionID, part.Probe = found.id, nil
 	if found.action == reviewProbe || found.action == reviewFailed {
 		r.buildEnded(part.Part)
@@ -646,9 +639,48 @@ func (r *previewStageRun) fetchFailure(ctx context.Context, part string, err err
 	return "could not fetch the Preview source from HQ"
 }
 
-// Build output is unstructured: prefer the last recognizable diagnostic to
-// the builder's generic final wrapper, and retain a line when none is marked.
+// failureReason reads a failed version's reason from the owner of its failed
+// phase. A version that failed to deploy was built: its container's runtime
+// log and the readiness check it did not pass say why, not its build log.
+func (r *previewStageRun) failureReason(ctx context.Context, binding previewBinding, versionID, status string, source reviewReadySource) string {
+	if status != platform.BuildStatusDeployFailed {
+		lines, err := ops.FetchVersionBuildLogs(ctx, r.d.client, r.d.logFetcher, r.d.rt.ProjectID, binding.stage.Part, versionID, 200)
+		if err == nil {
+			if line := reviewFailureLine(lines); line != "" {
+				return reviewLogReason(line)
+			}
+		}
+		return previewReason(status)
+	}
+	build, err := ops.VersionBuild(ctx, r.d.client, r.d.rt.ProjectID, versionID)
+	if err == nil {
+		created := containerCreationAnchor(&platform.AppVersionEvent{Build: build})
+		lines, err := ops.FetchVersionRuntimeLogs(ctx, r.d.client, r.d.logFetcher, r.d.rt.ProjectID, binding.id, created)
+		if err == nil {
+			if line, _ := reviewLogLines(lines); line != "" {
+				return reviewLogReason(line)
+			}
+		}
+	}
+	if check, ok := source.readiness(ctx, r.repository, r.candidate); ok {
+		return reviewLogReason(fmt.Sprintf("the readiness check GET %s on port %d did not pass", check.Path, check.Port))
+	}
+	return previewReason(status)
+}
+
+// A build's failure can go unmarked: a line of its commands then stands for it.
 func reviewFailureLine(entries []string) string {
+	diagnostic, last := reviewLogLines(entries)
+	if diagnostic != "" {
+		return diagnostic
+	}
+	return last
+}
+
+// Build and runtime output is unstructured: the last recognizable diagnostic,
+// and the last line that is not the builder's own progress. The builder's
+// generic final wrapper is that line only when nothing else is.
+func reviewLogLines(entries []string) (diagnostic, last string) {
 	lines := strings.Split(strings.Join(entries, "\n"), "\n")
 	fallback, wrapper := "", ""
 	for i := len(lines) - 1; i >= 0; i-- {
@@ -661,25 +693,33 @@ func reviewFailureLine(entries []string) string {
 			wrapper = line
 			continue
 		}
-		if strings.HasPrefix(lower, "npm notice") || strings.HasPrefix(line, "━━") || strings.HasPrefix(lower, "at ") {
+		if strings.HasPrefix(lower, "npm notice") || strings.HasPrefix(lower, "at ") || reviewProgressLine(line) {
 			continue
 		}
 		if fallback == "" {
 			fallback = line
 		}
 		if ops.IsErrorLogLine(line) {
-			return line
+			return line, ""
 		}
 		for _, marker := range []string{"not found", "undefined", "permission denied", "out of memory", "oom alert", "oom-kill", "killed"} {
 			if strings.Contains(lower, marker) {
-				return line
+				return line, ""
 			}
 		}
 	}
 	if fallback != "" {
-		return fallback
+		return "", fallback
 	}
-	return wrapper
+	return "", wrapper
+}
+
+// reviewProgressLine names the builder's own frames, separators, command
+// headings and success marks.
+func reviewProgressLine(line string) bool {
+	return slices.ContainsFunc([]string{"✅", "━━", "┏", "┃", "┗", "▒"}, func(mark string) bool {
+		return strings.HasPrefix(line, mark)
+	})
 }
 
 func (r *previewStageRun) probe(ctx context.Context, binding previewBinding, part *hq.PreviewBuildPart, svc *platform.ServiceStack, source reviewReadySource) (string, string) {
@@ -859,6 +899,20 @@ type reviewReadySource struct {
 	public bool
 	path   *string
 	tree   *string
+	check  *ops.ReviewReadiness
+}
+
+// readiness is the HTTP check the candidate's setup deploys with. A source the
+// run already opened is not opened again.
+func (s reviewReadySource) readiness(ctx context.Context, repository, commit string) (ops.ReviewReadiness, bool) {
+	if *s.tree == "" {
+		opened, err := s.Open(ctx, repository, commit)
+		if err != nil {
+			return ops.ReviewReadiness{}, false
+		}
+		_ = opened.Archive.Close()
+	}
+	return *s.check, s.check.Path != "" && s.check.Port > 0
 }
 
 type reviewSetupError struct{ err error }
@@ -880,7 +934,7 @@ func (s reviewReadySource) Open(ctx context.Context, repository, commit string) 
 		_ = opened.Archive.Close()
 		return ops.CommitSource{}, &reviewSetupError{err: fmt.Errorf("prepare stage readiness: %w", err)}
 	}
-	*s.path, *s.tree = path, opened.Tree
+	*s.path, *s.tree, *s.check = path, opened.Tree, ops.ReviewReadinessOf(yaml, s.setup)
 	opened.ZeropsYaml = yaml
 	return opened, nil
 }

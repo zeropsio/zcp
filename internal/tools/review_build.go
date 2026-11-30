@@ -2,6 +2,7 @@ package tools
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -286,10 +287,23 @@ func previewReason(reason string) string {
 	return limitPreviewReason(strings.Join(strings.Fields(reason), " "))
 }
 
-func reviewReason(step, reason string) string {
-	lines := strings.Split(strings.TrimSpace(reason), "\n")
-	last := strings.TrimSpace(lines[len(lines)-1])
-	return limitPreviewReason(step + ": " + last)
+var (
+	reasonURL      = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*://\S*[@?]\S*`)
+	reasonQuery    = regexp.MustCompile(`(/[^\s?]*)\?\S+`)
+	reasonKeyValue = regexp.MustCompile(`(?i)([\w-]*(?:password|passwd|secret|token|api[_-]?key|access[_-]?key|authorization)["']?\s*[=:]\s*["']?)(?:(?:bearer|basic)\s+)?[^\s"',;}]{4,}`)
+	reasonBearer   = regexp.MustCompile(`(?i)\b(bearer\s+)\S{8,}`)
+)
+
+const reasonRedaction = "[redacted]"
+
+// reviewLogReason is a log line as a reason. An application writes its log, so
+// the line's credentials, its URLs with user info and its queries are left out.
+func reviewLogReason(line string) string {
+	line = reasonURL.ReplaceAllString(line, reasonRedaction)
+	line = reasonQuery.ReplaceAllString(line, "$1")
+	line = reasonKeyValue.ReplaceAllString(line, "${1}"+reasonRedaction)
+	line = reasonBearer.ReplaceAllString(line, "${1}"+reasonRedaction)
+	return previewReason(line)
 }
 
 func limitPreviewReason(reason string) string {

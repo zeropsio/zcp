@@ -76,3 +76,32 @@ func ReviewStageSetup(body, setup string, port int, public bool) (string, string
 	}
 	return "", "", fmt.Errorf("setup %s is not in the version's zerops.yaml", setup)
 }
+
+// ReviewReadiness is the HTTP readiness check a stage setup deploys with; a
+// setup without one has no port.
+type ReviewReadiness struct {
+	Path string
+	Port int
+}
+
+// ReviewReadinessOf reads the check from a setup ReviewStageSetup prepared.
+func ReviewReadinessOf(body, setup string) ReviewReadiness {
+	var raw struct {
+		Zerops []map[string]any `yaml:"zerops"`
+	}
+	if err := yaml.Unmarshal([]byte(body), &raw); err != nil {
+		return ReviewReadiness{}
+	}
+	for _, entry := range resolveExtends(raw.Zerops) {
+		if entry["setup"] != setup {
+			continue
+		}
+		deploy, _ := entry["deploy"].(map[string]any)
+		check, _ := deploy["readinessCheck"].(map[string]any)
+		get, _ := check["httpGet"].(map[string]any)
+		path, _ := get["path"].(string)
+		port, _ := get["port"].(int)
+		return ReviewReadiness{Path: strings.TrimSpace(path), Port: port}
+	}
+	return ReviewReadiness{}
+}

@@ -68,15 +68,7 @@ func FetchVersionBuildLogs(ctx context.Context, client platform.Client, fetcher 
 			// build container and its timing for untagged error alerts.
 			var searchErr error
 			if event.Build == nil {
-				event.Build = &platform.BuildInfo{}
-				var indexed []platform.AppVersionEvent
-				indexed, searchErr = client.SearchAppVersions(ctx, projectID, buildLogSearchLimit)
-				for _, candidate := range indexed {
-					if candidate.ID == event.ID && candidate.Build != nil {
-						event.Build = candidate.Build
-						break
-					}
-				}
+				event.Build, searchErr = VersionBuild(ctx, client, projectID, event.ID)
 			}
 			entries, _, err := fetchBuildLog(ctx, client, fetcher, projectID, &event, "", limit, true)
 			if err != nil {
@@ -89,6 +81,21 @@ func FetchVersionBuildLogs(ctx context.Context, client platform.Client, fetcher 
 		}
 	}
 	return nil, fmt.Errorf("version %s not found on stage %s", versionID, stage)
+}
+
+// VersionBuild reads a version's build facts, which only the project's version
+// search carries. A version the search does not list has empty facts.
+func VersionBuild(ctx context.Context, client platform.Client, projectID, versionID string) (*platform.BuildInfo, error) {
+	indexed, err := client.SearchAppVersions(ctx, projectID, buildLogSearchLimit)
+	if err != nil {
+		return &platform.BuildInfo{}, fmt.Errorf("search app versions: %w", err)
+	}
+	for _, candidate := range indexed {
+		if candidate.ID == versionID && candidate.Build != nil {
+			return candidate.Build, nil
+		}
+	}
+	return &platform.BuildInfo{}, nil
 }
 
 // stageServiceIDs resolves the stage host through the platform's routing
@@ -325,6 +332,52 @@ func FetchRuntimeLogs(
 		return nil
 	}
 	return messagesOf(entries)
+}
+
+// FetchVersionRuntimeLogs reads what the containers of a version created at
+// created logged. The version before it can serve on and log in the same
+// service, so a container that logged before created is left out. When the
+// newest lines the log serves do not reach back to created, nothing tells the
+// containers apart and the read fails.
+func FetchVersionRuntimeLogs(ctx context.Context, client platform.Client, fetcher platform.LogFetcher, projectID, serviceID string, created time.Time) ([]string, error) {
+	if client == nil || fetcher == nil || serviceID == "" || created.IsZero() {
+		return nil, fmt.Errorf("read version runtime log: service, container creation or platform access missing")
+	}
+	logAccess, err := client.GetProjectLog(ctx, projectID)
+	if err != nil {
+		return nil, fmt.Errorf("project log access: %w", err)
+	}
+	entries, err := fetcher.FetchLogs(ctx, logAccess, platform.LogFetchParams{
+		ServiceID: serviceID,
+		Facility:  "application",
+		Limit:     platform.LogLimitMax,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("runtime log: %w", err)
+	}
+	var since []platform.LogEntry
+	earlier := map[string]bool{}
+	for _, e := range entries {
+		at, err := time.Parse(time.RFC3339, e.Timestamp)
+		switch {
+		case err != nil:
+			// A line without a time belongs to no version.
+		case at.Before(created):
+			earlier[e.ContainerID] = true
+		default:
+			since = append(since, e)
+		}
+	}
+	if len(earlier) == 0 && len(entries) >= platform.LogLimitMax {
+		return nil, fmt.Errorf("runtime log does not reach back to the container's creation")
+	}
+	var lines []string
+	for _, e := range since {
+		if !earlier[e.ContainerID] {
+			lines = append(lines, e.Message)
+		}
+	}
+	return lines, nil
 }
 
 func messagesOf(entries []platform.LogEntry) []string {
