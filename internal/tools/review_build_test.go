@@ -454,7 +454,7 @@ func TestPreviewTake_RBReceipt_AnUnansweredTakeUsesTheLink(t *testing.T) {
 			work := previewTestWork(state, build)
 			work.read = func() (hq.MateStateDocument, error) { return state, nil }
 			work.changed = ended
-			receipt, err := previewTakeReceipt(ctx, client, work, &take, &previewRetries{})
+			receipt, err := previewTakeReceipt(ctx, client, work, &take)
 			if calls != 1 || (err != nil) != (reply == "HQ refused") {
 				t.Fatalf("Take calls %d, receipt %+v, error %v", calls, receipt, err)
 			}
@@ -510,12 +510,12 @@ func TestPreviewTake_RBTakeRetry_PreWriteFailureRetriesWithCurrentMain(t *testin
 				})
 				start := time.Now()
 				var waits []time.Duration
-				retries := &previewRetries{retryAt: func(_ context.Context, at time.Time) error {
+				work.waits.retryAt = func(_ context.Context, at time.Time) error {
 					waits = append(waits, at.Sub(start))
 					return nil
-				}}
+				}
 				take := hq.PreviewBuildTake{Head: build.Head, Stages: []hq.PreviewStage{previewTestBinding().stage}}
-				receipt, err := previewTakeReceipt(t.Context(), client, work, &take, retries)
+				receipt, err := previewTakeReceipt(t.Context(), client, work, &take)
 				if (err != nil) != tc.wantErr || !tc.wantErr && receipt.TakeID != "take-1" {
 					t.Fatalf("Take = %+v, %v", receipt, err)
 				}
@@ -597,6 +597,10 @@ func TestReviewRetry_RBRetry_Unavailable_IsBounded(t *testing.T) {
 		for tries, retryAt := range []string{"2026-11-28T12:01:00Z", "2026-11-28T12:05:00Z", "2026-11-28T12:15:00Z", ""} {
 			next, outcome := previewNextReport(last, previewObservation{waitReason: reason, tries: tries, now: at})
 			switch {
+			case retryAt == "" && reason == "stage_lock":
+				if next == nil || next.RetryAt != "2026-11-28T12:15:00Z" {
+					t.Errorf("a held stage after %d tries = %+v %s, want no give-up", tries, next, outcome)
+				}
 			case retryAt == "":
 				if next != nil || outcome != "unavailable" {
 					t.Errorf("%s after %d tries = %+v %s, want unavailable", reason, tries, next, outcome)
@@ -806,7 +810,7 @@ func TestPreviewBuild_RBBuilt_AcceptOfARunningSource_IsOnlyChecked(t *testing.T)
 						return nil, fmt.Errorf("unexpected HQ request %s", req.URL.Path)
 					}
 				})
-				report := previewReport{hq: hqc, buildID: "build-1", resumed: len(tc.recorded) > 0, retries: &previewRetries{},
+				report := previewReport{hq: hqc, buildID: "build-1", resumed: len(tc.recorded) > 0, waits: &previewWaits{},
 					last: hq.PreviewBuildProgress{TakeID: "take-1", Steps: slices.Clone(tc.recorded)}}
 				result := hq.PreviewBuildFinish{TakeID: "take-1", Head: hqtest.PreviewHead}
 				for _, binding := range bindings {
@@ -996,7 +1000,7 @@ func TestPreviewReport_RBProgressReceipt_SequenceMismatch_IsRefused(t *testing.T
 				}
 				return previewTestAnswer(hqtest.PreviewProgress("build-1", tc.receipts[i])), nil
 			})
-			report := previewReport{hq: hqc, buildID: "build-1", retries: &previewRetries{}, resumed: tc.resumed,
+			report := previewReport{hq: hqc, buildID: "build-1", waits: &previewWaits{}, resumed: tc.resumed,
 				last: hq.PreviewBuildProgress{TakeID: "take-1"}}
 			err := report.step(t.Context(), "apistage", "build", "started")
 			if err == nil {
@@ -1030,7 +1034,7 @@ func TestReviewStage_RBResume_HeadInFlight_WaitsForVersion(t *testing.T) {
 				return reply, nil
 			})
 			report := previewReport{hq: hqc, buildID: "build-1", resumed: true, last: hq.PreviewBuildProgress{TakeID: "take-1"}}
-			runner := previewStageRun{d: d, source: reviewTestSource{yaml: "zerops: [{setup: api}]"}, repository: "app/code", candidate: name, report: &report}
+			runner := previewStageRun{d: d, work: &previewWork{}, release: func() {}, source: reviewTestSource{yaml: "zerops: [{setup: api}]"}, repository: "app/code", candidate: name, report: &report}
 			part := hq.PreviewBuildPart{PreviewStage: binding.stage}
 			submitted := false
 			if err := runner.part(t.Context(), binding, &part, &submitted); err != nil {
@@ -1093,10 +1097,10 @@ func TestPreviewBuild_RBResumeSubmit_MissingCandidate_SubmitsOnTheTakenStages(t 
 				}
 			})
 			binding := previewTestBinding()
-			report := previewReport{hq: hqc, buildID: "build-1", resumed: true, retries: &previewRetries{},
+			report := previewReport{hq: hqc, buildID: "build-1", resumed: true, waits: &previewWaits{},
 				last: hq.PreviewBuildProgress{TakeID: "take-1", Steps: []hq.PreviewBuildStep{{Part: binding.stage.Part, Phase: "build", State: "started"}}}}
 			source := reviewTestSource{yaml: "zerops: [{setup: api}]"}
-			run := previewStageRun{d: d, source: source, repository: "app/code", candidate: candidate, report: &report}
+			run := previewStageRun{d: d, work: &previewWork{}, source: source, repository: "app/code", candidate: candidate, report: &report}
 			result := hq.PreviewBuildFinish{TakeID: "take-1", Head: hqtest.PreviewHead,
 				Parts: []hq.PreviewBuildPart{{PreviewStage: binding.stage, Outcome: previewNotRun}}}
 			runErr := run.run(t.Context(), []previewBinding{binding}, &result)
@@ -1208,7 +1212,7 @@ func TestReviewStage_RBFailReason_ReportsVersionBuildDiagnostic(t *testing.T) {
 				return reply, nil
 			})
 			report := &previewReport{hq: hqc, buildID: "build-1", resumed: true, last: hq.PreviewBuildProgress{TakeID: "take-1"}}
-			run := previewStageRun{d: d, source: reviewTestSource{yaml: tc.setup}, repository: "app/code", candidate: "candidate", report: report}
+			run := previewStageRun{d: d, work: &previewWork{}, release: func() {}, source: reviewTestSource{yaml: tc.setup}, repository: "app/code", candidate: "candidate", report: report}
 			part := hq.PreviewBuildPart{PreviewStage: binding.stage}
 			submitted := false
 			err := run.part(t.Context(), binding, &part, &submitted)
@@ -1247,7 +1251,7 @@ func TestReviewVersion_RBNeeded_ExistingInactiveCandidate_DoesNotBuildAgain(t *t
 				return reply, nil
 			})
 			report := &previewReport{hq: hqc, buildID: "build-1", resumed: true, last: hq.PreviewBuildProgress{TakeID: "take-1"}}
-			run := previewStageRun{d: d, source: reviewTestSource{yaml: "zerops: [{setup: api}]"}, repository: "app/code", candidate: "candidate", report: report}
+			run := previewStageRun{d: d, work: &previewWork{}, release: func() {}, source: reviewTestSource{yaml: "zerops: [{setup: api}]"}, repository: "app/code", candidate: "candidate", report: report}
 			part := hq.PreviewBuildPart{PreviewStage: previewTestBinding().stage}
 			submitted := false
 			err := run.part(t.Context(), previewTestBinding(), &part, &submitted)
@@ -1287,7 +1291,7 @@ func TestReviewStage_RBCut_InterruptedUpload_CleansBeforeBuild(t *testing.T) {
 				return reply, nil
 			})
 			report := previewReport{hq: hqc, buildID: "build-1", last: hq.PreviewBuildProgress{TakeID: "take-1"}}
-			runner := previewStageRun{d: d, source: reviewTestSource{yaml: "zerops: [{setup: api}]"}, repository: "app/code", candidate: "candidate", report: &report}
+			runner := previewStageRun{d: d, work: &previewWork{}, release: func() {}, source: reviewTestSource{yaml: "zerops: [{setup: api}]"}, repository: "app/code", candidate: "candidate", report: &report}
 			binding := previewTestBinding()
 			part := hq.PreviewBuildPart{PreviewStage: binding.stage}
 			submitted := false
@@ -1364,7 +1368,7 @@ func TestReviewStage_RBCurrent_ActiveVersion_ProbesWithoutRebuilding(t *testing.
 			})
 			source := reviewTestSource{yaml: "zerops:\n  - setup: base\n    run:\n      healthCheck:\n        httpGet:\n          path: /ready\n  - setup: api\n    extends: base\n"}
 			report := previewReport{hq: hqc, buildID: "build-1", last: hq.PreviewBuildProgress{TakeID: "take-1"}}
-			run := previewStageRun{d: d, source: source, repository: "app/code", candidate: name, report: &report}
+			run := previewStageRun{d: d, work: &previewWork{}, release: func() {}, source: source, repository: "app/code", candidate: name, report: &report}
 			part := hq.PreviewBuildPart{PreviewStage: binding.stage}
 			submitted := false
 			err := run.part(t.Context(), binding, &part, &submitted)
@@ -1468,12 +1472,12 @@ func TestPreviewStage_RBPublicAccess_FinishReportsTheDeployedAddress(t *testing.
 				_, reply := previewAnswerProgress(t, req, "build-1")
 				return reply, nil
 			})
-			report := previewReport{hq: hqc, buildID: "build-1", last: hq.PreviewBuildProgress{TakeID: "take-1"}, retries: &previewRetries{}}
+			report := previewReport{hq: hqc, buildID: "build-1", last: hq.PreviewBuildProgress{TakeID: "take-1"}, waits: &previewWaits{}}
 			if tc.retry {
-				report.retries.retryAt = func(context.Context, time.Time) error { return nil }
+				report.waits.retryAt = func(context.Context, time.Time) error { return nil }
 			}
 			source := reviewTestSource{yaml: "zerops:\n  - setup: api\n    run:\n      healthCheck:\n        httpGet:\n          path: /ready\n"}
-			run := previewStageRun{d: d, source: source, repository: "app/code", candidate: candidate, report: &report}
+			run := previewStageRun{d: d, work: &previewWork{}, source: source, repository: "app/code", candidate: candidate, report: &report}
 			binding := previewTestBinding()
 			result := hq.PreviewBuildFinish{TakeID: "take-1", Head: hqtest.PreviewHead, Parts: []hq.PreviewBuildPart{{PreviewStage: binding.stage}}}
 			runErr := run.run(t.Context(), []previewBinding{binding}, &result)
@@ -1552,7 +1556,7 @@ func TestReviewStage_RBSetupFail_InvalidSetup_ReportsFailure(t *testing.T) {
 			_, reply := previewAnswerProgress(t, req, "build-1")
 			return reply, nil
 		}), buildID: "build-1", last: hq.PreviewBuildProgress{TakeID: "take-1"}}
-		runner := previewStageRun{d: d, source: reviewTestSource{yaml: tc.yaml, err: tc.err}, repository: "app/code", candidate: "candidate", report: &report}
+		runner := previewStageRun{d: d, work: &previewWork{}, release: func() {}, source: reviewTestSource{yaml: tc.yaml, err: tc.err}, repository: "app/code", candidate: "candidate", report: &report}
 		binding := previewTestBinding()
 		part := hq.PreviewBuildPart{PreviewStage: binding.stage}
 		submitted := false
@@ -1572,7 +1576,7 @@ func TestReviewStage_RBConflict_MergeConflictError_ReportsFiles(t *testing.T) {
 			_, reply := previewAnswerProgress(t, req, "build-1")
 			return reply, nil
 		}), buildID: "build-1", last: hq.PreviewBuildProgress{TakeID: "take-1"}}
-		run := previewStageRun{d: d, source: reviewTestSource{err: &ops.MergeConflictError{Paths: files}}, repository: "app/code", candidate: "candidate", report: &report}
+		run := previewStageRun{d: d, work: &previewWork{}, release: func() {}, source: reviewTestSource{err: &ops.MergeConflictError{Paths: files}}, repository: "app/code", candidate: "candidate", report: &report}
 		binding := previewTestBinding()
 		part := hq.PreviewBuildPart{PreviewStage: binding.stage}
 		submitted := false
@@ -1635,9 +1639,9 @@ func TestPreviewBuild_RBSource_UnreachableGit_ReportsTheSourceFailure(t *testing
 				})
 				var journal []string
 				report := previewReport{hq: hqc, buildID: "build-1", last: hq.PreviewBuildProgress{TakeID: "take-1"},
-					retries: &previewRetries{retryAt: func(context.Context, time.Time) error { return nil }},
-					log:     func(line string) { journal = append(journal, line) }}
-				run := previewStageRun{d: d, source: source, repository: "app/code", candidate: "candidate", report: &report}
+					waits: &previewWaits{retryAt: func(context.Context, time.Time) error { return nil }},
+					log:   func(line string) { journal = append(journal, line) }}
+				run := previewStageRun{d: d, work: &previewWork{}, source: source, repository: "app/code", candidate: "candidate", report: &report}
 				binding := previewTestBinding()
 				result := hq.PreviewBuildFinish{TakeID: "take-1", Head: hqtest.PreviewHead,
 					Parts: []hq.PreviewBuildPart{{PreviewStage: binding.stage, Outcome: previewNotRun}}}
@@ -1736,21 +1740,23 @@ type previewLineReport struct {
 // previewLineRun runs the observer over builds whose candidates have failed,
 // so each ends at its first stage step. A gated build holds its stage there.
 type previewLineRun struct {
-	t        *testing.T
-	d        devGitDeps
-	start    time.Time
-	changed  chan struct{}
-	gates    map[string]chan struct{}
-	deps     func() devGitDeps
-	mu       sync.Mutex
-	state    hq.MateStateDocument
-	reports  map[string][]previewLineReport
-	finishes map[string]hq.PreviewBuildFinish
+	t       *testing.T
+	d       devGitDeps
+	start   time.Time
+	changed chan struct{}
+	gates   map[string]chan struct{}
+	// unanswered is how many of a build's reports HQ does not answer.
+	unanswered map[string]int
+	deps       func() devGitDeps
+	mu         sync.Mutex
+	state      hq.MateStateDocument
+	reports    map[string][]previewLineReport
+	finishes   map[string]hq.PreviewBuildFinish
 }
 
 func newPreviewLineRun(t *testing.T, builds ...hq.PreviewBuild) *previewLineRun {
 	t.Helper()
-	r := &previewLineRun{t: t, d: previewTestDeps(t), start: time.Now(), changed: make(chan struct{}, 1), gates: make(map[string]chan struct{}),
+	r := &previewLineRun{t: t, d: previewTestDeps(t), start: time.Now(), changed: make(chan struct{}, 1), gates: make(map[string]chan struct{}), unanswered: make(map[string]int),
 		reports: make(map[string][]previewLineReport), finishes: make(map[string]hq.PreviewBuildFinish)}
 	r.deps = func() devGitDeps { return r.d }
 	services := make([]platform.ServiceStack, 0, 2)
@@ -1807,7 +1813,14 @@ func (r *previewLineRun) answer(req *http.Request) (*http.Response, error) {
 		report, reply := previewAnswerProgress(r.t, req, id)
 		r.mu.Lock()
 		r.reports[id] = append(r.reports[id], previewLineReport{time.Since(r.start), report})
+		unanswered := r.unanswered[id] > 0
+		if unanswered {
+			r.unanswered[id]--
+		}
 		r.mu.Unlock()
+		if unanswered {
+			return previewTestRefusal(http.StatusServiceUnavailable, hqtest.PreviewHQBusy), nil
+		}
 		if gate := r.gates[id]; gate != nil && len(report.Steps) > 0 {
 			select {
 			case <-gate:
@@ -2012,30 +2025,76 @@ func (s *previewSlowInventory) ListServicesDirect(ctx context.Context, project s
 	return s.Client.ListServicesDirect(ctx, project)
 }
 
-// witness: internal/tools/review_build_run.go | previewLockStagesUntil(ctx, d, work, bindings, at) → previewLockStagesUntil(ctx, d, work, bindings, at.Add(time.Minute))
-func TestPreviewWatch_RBBound_AStageHeldPastEveryRetryTimeEndsUnavailable(t *testing.T) {
+// witness: internal/tools/review_build_run.go | r.report.waits.retryAt != nil; told++ → r.report.waits.retryAt != nil && told < 3; told++
+func TestPreviewWatch_RBBehind_AHeldStageIsWaitedForUntilItsHolderEnds(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		a, b, c := previewLineBuild(t, hqtest.PreviewQueued, "a", "code"), previewLineBuild(t, hqtest.PreviewQueued, "b", "code"), previewLineBuild(t, hqtest.PreviewQueued, "c", "code")
+		a, b := previewLineBuild(t, hqtest.PreviewQueued, "a", "code"), previewLineBuild(t, hqtest.PreviewQueued, "b", "code")
 		r := newPreviewLineRun(t, a, b)
 		r.gates["a"] = make(chan struct{})
 		r.watch()
-		time.Sleep(10 * time.Minute)
-		r.queue(a, b, c)
-		time.Sleep(11*time.Minute + time.Second)
+		time.Sleep(3 * time.Hour)
 		synctest.Wait()
-		want := [][2]time.Duration{{0, time.Minute}, {time.Minute, 6 * time.Minute}, {6 * time.Minute, 21 * time.Minute}}
-		if waits := r.waits("b"); !slices.Equal(waits, want) {
-			t.Errorf("waits reported at, until = %v, want %v", waits, want)
-		}
-		if result := r.finishes["b"]; result.Outcome != hq.PreviewBuildUnavailable || result.Reason != "could not lock the Preview stages" || len(r.steps("b")) != 0 {
-			t.Errorf("after the last wait: %+v, steps %+v", result, r.steps("b"))
+		if result, ended := r.finishes["b"]; ended || len(r.steps("b")) != 0 {
+			t.Fatalf("behind a build of three hours: finish %+v, steps %+v", result, r.steps("b"))
 		}
 		close(r.gates["a"])
 		time.Sleep(time.Second)
 		synctest.Wait()
-		if len(r.steps("c")) == 0 {
-			t.Error("the build behind an unavailable one did not get the released stage")
+		if len(r.steps("b")) == 0 || r.finishes["b"].Outcome != hq.PreviewBuildFailed {
+			t.Errorf("after the holder ended: steps %+v, finish %+v, want its own result", r.steps("b"), r.finishes["b"])
+		}
+	})
+}
+
+// witness: internal/tools/review_build_take.go | if w.giveUp != nil { → if w.giveUp == nil {
+func TestPreviewWatch_RBGiveUp_ABuildThatWaitsForHQFreesItsStage(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		r := newPreviewLineRun(t, previewLineBuild(t, hqtest.PreviewQueued, "a", "code"), previewLineBuild(t, hqtest.PreviewQueued, "b", "code"))
+		r.unanswered["a"] = 2
+		r.watch()
+		time.Sleep(30 * time.Second)
+		synctest.Wait()
+		if len(r.steps("a")) != 1 || r.finishes["b"].Outcome != hq.PreviewBuildFailed {
+			t.Fatalf("while a waits for HQ: a reported %+v, b finished %+v", r.steps("a"), r.finishes["b"])
+		}
+		time.Sleep(7 * time.Minute)
+		synctest.Wait()
+		if result := r.finishes["a"]; result.Outcome != hq.PreviewBuildFailed || result.Parts[0].Phase != "build" {
+			t.Errorf("after HQ answered: a finished %+v, want its own result", result)
+		}
+	})
+}
+
+// witness: internal/tools/review_build_take.go | delay := reviewRetryDelay(w.hq) → delay := reviewRetryDelay(w.hq + w.stage)
+func TestPreviewWaits_RBOwnTries_EachCausePaysOnlyForItself(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		var waits []time.Duration
+		var sent []hq.PreviewBuildProgress
+		client := previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
+			report, reply := previewAnswerProgress(t, req, "build-1")
+			sent = append(sent, report)
+			if len(sent) == 1 {
+				return previewTestRefusal(http.StatusServiceUnavailable, hqtest.PreviewHQBusy), nil
+			}
+			return reply, nil
+		})
+		report := previewReport{hq: client, buildID: "build-1", last: hq.PreviewBuildProgress{TakeID: "take-1"},
+			waits: &previewWaits{retryAt: func(_ context.Context, at time.Time) error {
+				waits = append(waits, at.Sub(start))
+				return nil
+			}}}
+		for range 3 {
+			if again, err := report.stageWait(t.Context()); err != nil || !again {
+				t.Fatalf("stage wait %v, %v", again, err)
+			}
+		}
+		again, err := report.stageWait(t.Context())
+		if want := []time.Duration{time.Minute, time.Minute, 5 * time.Minute, 15 * time.Minute}; err != nil || again || !slices.Equal(waits, want) {
+			t.Errorf("waits %v, again %t, %v; want HQ's one minute and the stage's own three %v", waits, again, err, want)
 		}
 	})
 }
@@ -2263,7 +2322,7 @@ func TestPreviewFinish_RBFinish_ReplaysTheSameResult(t *testing.T) {
 				})
 				start := time.Now()
 				var waits []time.Duration
-				report := previewReport{hq: client, buildID: "build-1", retries: &previewRetries{retryAt: func(_ context.Context, at time.Time) error {
+				report := previewReport{hq: client, buildID: "build-1", waits: &previewWaits{retryAt: func(_ context.Context, at time.Time) error {
 					waits = append(waits, at.Sub(start))
 					return nil
 				}}}
@@ -2353,10 +2412,10 @@ func TestPreviewBuild_RBSettlement_ReportsTheObservedResult(t *testing.T) {
 					}
 				})
 				var journal []string
-				report := previewReport{hq: hqc, buildID: "build-1", retries: &previewRetries{},
+				report := previewReport{hq: hqc, buildID: "build-1", waits: &previewWaits{},
 					last: hq.PreviewBuildProgress{TakeID: "take-1"}, log: func(line string) { journal = append(journal, line) }}
 				source := reviewTestSource{yaml: "zerops: [{setup: api, run: {healthCheck: {httpGet: {path: /ready}}}}]"}
-				run := previewStageRun{d: d, source: source, repository: "app/code", candidate: "candidate", report: &report}
+				run := previewStageRun{d: d, work: &previewWork{}, source: source, repository: "app/code", candidate: "candidate", report: &report}
 				binding := previewTestBinding()
 				binding.public = true
 				result := hq.PreviewBuildFinish{TakeID: "take-1", Head: hqtest.PreviewHead,
@@ -2639,7 +2698,7 @@ func TestPreviewDeploy_RBSubmission_AnUnansweredSubmissionIsNeverRepeated(t *tes
 				_, reply := previewAnswerProgress(t, req, "build-1")
 				return reply, nil
 			}), buildID: "build-1", last: hq.PreviewBuildProgress{TakeID: "take-1"}}
-			run := previewStageRun{d: d, source: reviewTestSource{yaml: "zerops: [{setup: api}]"}, repository: "app/code", candidate: "candidate", report: &report}
+			run := previewStageRun{d: d, work: &previewWork{}, release: func() {}, source: reviewTestSource{yaml: "zerops: [{setup: api}]"}, repository: "app/code", candidate: "candidate", report: &report}
 			submitted := alreadySubmitted
 			for i := range 2 {
 				part := hq.PreviewBuildPart{PreviewStage: binding.stage}
@@ -2928,12 +2987,12 @@ func TestPreviewBuild_RBPreviewSet_StatusNamesWhatTheStageRuns(t *testing.T) {
 					}
 					return previewTestAnswer(hqtest.PreviewFinished), nil
 				})
-				report := previewReport{hq: hqc, buildID: "build-1", retries: &previewRetries{}, last: hq.PreviewBuildProgress{TakeID: "take-1"}}
+				report := previewReport{hq: hqc, buildID: "build-1", waits: &previewWaits{}, last: hq.PreviewBuildProgress{TakeID: "take-1"}}
 				source := reviewTestSource{yaml: "zerops: [{setup: api, run: {healthCheck: {httpGet: {path: /ready}}}}]"}
-				run := previewStageRun{d: d, source: source, repository: "app/code", candidate: "candidate", report: &report}
+				run := previewStageRun{d: d, work: &previewWork{}, source: source, repository: "app/code", candidate: "candidate", report: &report}
 				binding := previewTestBinding()
 				binding.public = true
-				got, err := run.build(ctx, &previewWork{}, []previewBinding{binding}, hq.PreviewBuildFinish{TakeID: "take-1", Head: hqtest.PreviewHead,
+				got, err := run.build(ctx, []previewBinding{binding}, hq.PreviewBuildFinish{TakeID: "take-1", Head: hqtest.PreviewHead,
 					Parts: []hq.PreviewBuildPart{{PreviewStage: binding.stage, Outcome: previewNotRun}}})
 				if (err != nil) != tc.stop || got.Outcome != tc.wantRunOutcome || finish.Outcome != tc.wantRunOutcome {
 					t.Fatalf("the build ended %+v, HQ received %+v, error %v", got, finish, err)

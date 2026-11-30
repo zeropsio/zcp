@@ -154,11 +154,17 @@ func readPreviewSnapshot(ctx context.Context, d devGitDeps) (*hq.PreviewBuildSna
 	return previewSnapshot(serviceFacts, revisions), nil
 }
 
+var errPreviewStagesHeld = errors.New("another writer holds a Preview stage")
+
 // previewTryLockStages gives up at the first stage that is not free.
 func previewTryLockStages(ctx context.Context, d devGitDeps, place *previewPlace, stages []previewBinding) (func(), error) {
 	attempt, cancel := context.WithCancel(ctx)
 	defer cancel()
-	return previewLockStages(attempt, d, place, stages, cancel)
+	release, err := previewLockStages(attempt, d, place, stages, cancel)
+	if err != nil && attempt.Err() != nil {
+		return nil, errPreviewStagesHeld
+	}
+	return release, err
 }
 
 // previewLockStages waits for the build's turn and then for each stage in
@@ -226,7 +232,7 @@ func previewWorkSource(main, head string) string {
 
 // The observer rereads the queue and main on each permitted attempt. The
 // work caller holds the ID and its main and receives the single Take answer.
-func previewTakeReceipt(ctx context.Context, hqc hq.Client, work *previewWork, take *hq.PreviewBuildTake, retries *previewRetries) (hq.PreviewBuildReceipt, error) {
+func previewTakeReceipt(ctx context.Context, hqc hq.Client, work *previewWork, take *hq.PreviewBuildTake) (hq.PreviewBuildReceipt, error) {
 	for {
 		if err := ctx.Err(); err != nil {
 			return hq.PreviewBuildReceipt{}, fmt.Errorf("take Preview build: %w", err)
@@ -258,7 +264,7 @@ func previewTakeReceipt(ctx context.Context, hqc hq.Client, work *previewWork, t
 			return hq.PreviewBuildReceipt{}, errors.New("take receipt does not match the work build")
 		case previewTakeCanRetry(err):
 			work.keepTake = false
-			if err := retries.afterFailure(ctx, err); err != nil {
+			if err := work.waits.hqWait(ctx, err); err != nil {
 				return hq.PreviewBuildReceipt{}, fmt.Errorf("retry Preview take: %w", err)
 			}
 		case platform.ClassOf(err) == platform.ClassRefused:
@@ -351,21 +357,33 @@ func previewChanged(ctx context.Context, changed <-chan struct{}) error {
 
 var errPreviewRetriesSpent = errors.New("preview build unavailable after its retries")
 
-type previewRetries struct {
-	used    int
-	retryAt func(context.Context, time.Time) error
+// previewWaits are a build's waits for what does not answer. Each has its own
+// tries, so one outage never pays for the other.
+type previewWaits struct {
+	retryAt   func(context.Context, time.Time) error // nil on a run with no retry clock
+	giveUp    func()                                 // frees the taken build's stages and turn; nil before its run
+	stage, hq int
 }
 
-func (r *previewRetries) afterFailure(ctx context.Context, cause error) error {
+// until sleeps to at, holding no stage and no turn.
+func (w *previewWaits) until(ctx context.Context, at time.Time) error {
+	if w.giveUp != nil {
+		w.giveUp()
+	}
+	return w.retryAt(ctx, at)
+}
+
+// hqWait waits out one try of an HQ that does not answer.
+func (w *previewWaits) hqWait(ctx context.Context, cause error) error {
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("wait to retry Preview build: %w", err)
 	}
-	delay := reviewRetryDelay(r.used)
-	if delay == 0 || r.retryAt == nil {
+	delay := reviewRetryDelay(w.hq)
+	if delay == 0 || w.retryAt == nil {
 		return fmt.Errorf("%w: %w", errPreviewRetriesSpent, cause)
 	}
-	r.used++
-	if err := r.retryAt(ctx, time.Now().Add(delay)); err != nil {
+	w.hq++
+	if err := w.until(ctx, time.Now().Add(delay)); err != nil {
 		return fmt.Errorf("wait to retry Preview build: %w", err)
 	}
 	return nil
@@ -373,7 +391,7 @@ func (r *previewRetries) afterFailure(ctx context.Context, cause error) error {
 
 // Each Progress and Finish retry replays the same request on the observer's
 // clock. HQ deduplicates it by take and sequence or terminal result.
-func previewWrite(ctx context.Context, retries *previewRetries, send func() error) error {
+func previewWrite(ctx context.Context, waits *previewWaits, send func() error) error {
 	for {
 		if err := ctx.Err(); err != nil {
 			return fmt.Errorf("write Preview build: %w", err)
@@ -385,7 +403,7 @@ func previewWrite(ctx context.Context, retries *previewRetries, send func() erro
 		if platform.ClassOf(err) != platform.ClassUnreachable {
 			return fmt.Errorf("write Preview build: %w", err)
 		}
-		if err := retries.afterFailure(ctx, err); err != nil {
+		if err := waits.hqWait(ctx, err); err != nil {
 			return fmt.Errorf("retry Preview write: %w", err)
 		}
 	}
