@@ -240,10 +240,9 @@ func (r *previewStageRun) hold(ctx context.Context, bindings []previewBinding) (
 		stages[i] = binding.stage
 	}
 	r.work.joinLine(stages)
-	defer r.work.leaveLine()
 	release, err := previewTryLockStages(ctx, r.d, r.work.place, bindings)
 	if errors.Is(err, errPreviewStagesHeld) && r.report.waits.retryAt != nil {
-		next, _ := previewNextReport(r.report.last, previewObservation{waitReason: previewStageLocked})
+		next, _ := previewNextReport(r.report.last, previewObservation{waitReason: previewStageLocked, holder: r.work.holdingBuild()})
 		if waitErr := r.report.send(ctx, *next); waitErr != nil {
 			return false, fmt.Errorf("report the wait for a Preview stage: %w", waitErr)
 		}
@@ -257,6 +256,7 @@ func (r *previewStageRun) hold(ctx context.Context, bindings []previewBinding) (
 		return false, fmt.Errorf("%w: %w", errPreviewStagesLocked, err)
 	}
 	r.release = release
+	r.work.heldStages()
 	// The report of it can wait for HQ and give the stages up again.
 	if next, _ := previewNextReport(r.report.last, previewObservation{held: true}); next != nil {
 		if err := r.report.send(ctx, *next); err != nil {

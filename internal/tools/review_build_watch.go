@@ -26,8 +26,30 @@ type previewWork struct {
 
 func (w *previewWork) joinLine(stages []hq.PreviewStage) {
 	if w.line != nil && w.place == nil {
-		w.place = w.line.join(stages)
+		w.place = w.line.join(w.build.ID, stages)
 	}
+}
+
+func (w *previewWork) heldStages() {
+	if w.place != nil {
+		w.line.mu.Lock()
+		w.place.holding = true
+		w.line.mu.Unlock()
+	}
+}
+
+func (w *previewWork) holdingBuild() string {
+	if w.place == nil {
+		return ""
+	}
+	w.line.mu.Lock()
+	defer w.line.mu.Unlock()
+	for _, earlier := range w.place.ahead {
+		if earlier.holding {
+			return earlier.buildID
+		}
+	}
+	return ""
 }
 
 // leaveLine frees the build's turn.
@@ -47,20 +69,22 @@ func (w *previewWork) tookOnce() {
 }
 
 // previewLine orders the observer's taken builds that wait for a stage. A
-// build keeps its place from its Take until it holds its stages or stops.
+// build keeps its place from its Take until it releases its stages or stops.
 type previewLine struct {
 	mu     sync.Mutex
 	places []*previewPlace
 }
 
 type previewPlace struct {
-	parts []string
-	ahead []*previewPlace // The earlier builds that wait for a stage of this one.
-	left  chan struct{}
+	buildID string
+	parts   []string
+	ahead   []*previewPlace // Earlier builds needing at least one of the same stages.
+	left    chan struct{}
+	holding bool // guarded by the line's mutex
 }
 
-func (l *previewLine) join(stages []hq.PreviewStage) *previewPlace {
-	place := &previewPlace{left: make(chan struct{})}
+func (l *previewLine) join(buildID string, stages []hq.PreviewStage) *previewPlace {
+	place := &previewPlace{buildID: buildID, left: make(chan struct{})}
 	for _, stage := range stages {
 		place.parts = append(place.parts, stage.Part)
 	}
@@ -79,6 +103,7 @@ func (l *previewLine) leave(place *previewPlace) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.places = slices.DeleteFunc(l.places, func(p *previewPlace) bool { return p == place })
+	place.holding = false
 	close(place.left)
 }
 

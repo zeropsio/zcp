@@ -392,6 +392,7 @@ type PreviewBuildProgress struct {
 	Wait     string             `json:"wait,omitempty"`
 	Reason   string             `json:"reason,omitempty"`
 	RetryAt  string             `json:"retryAt,omitempty"`
+	Holder   string             `json:"holder,omitempty"`
 }
 
 type PreviewBuildFinish struct {

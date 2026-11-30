@@ -2198,6 +2198,50 @@ func (r *previewLineRun) waits(id string) []time.Duration {
 	return waits
 }
 
+// witness: internal/tools/review_build.go | next.Holder = observed.holder → next.Holder = ""
+func TestPreviewWatch_RBHolder_ReportsOnlyABuildThatHoldsAStage(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, want string
+		foreign    bool
+	}{
+		{name: "older build holds the stage", want: "a"},
+		{name: "older build itself waits for an unidentified writer", foreign: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				a := previewLineBuild(t, hqtest.PreviewQueued, "a", "code")
+				b := previewLineBuild(t, hqtest.PreviewQueued, "b", "code")
+				r := newPreviewLineRun(t, a)
+				if tc.foreign {
+					unlock, err := ops.LockStage(t.Context(), r.d.stateDir, "stage")
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer unlock()
+				} else {
+					r.gates["a"] = make(chan struct{})
+				}
+				r.watch()
+				r.queue(a, b)
+				reports := r.reported("b")
+				if len(reports) != 1 || reports[0].Reason != previewStageLocked || reports[0].Holder != tc.want {
+					t.Fatalf("wait reports = %+v, want one stage lock wait with holder %q", reports, tc.want)
+				}
+				if !tc.foreign {
+					close(r.gates["a"])
+					synctest.Wait()
+					reports = r.reported("b")
+					if len(reports) < 2 || reports[1].Wait != "" || reports[1].Holder != "" {
+						t.Errorf("reports after release = %+v, want the wait and holder cleared", reports)
+					}
+				}
+			})
+		})
+	}
+}
+
 // witness: internal/tools/review_build.go | if last.Wait == "" { → if last.Wait != "" {
 // witness: internal/tools/review_build_run.go | = build.Wait, build.Reason, build.RetryAt → = "", build.Reason, build.RetryAt
 // witness: internal/tools/review_build_run.go | release, err = previewLockStages(ctx, r.d, r.work.place, bindings, nil) → release, err = previewTryLockStages(ctx, r.d, r.work.place, bindings)
