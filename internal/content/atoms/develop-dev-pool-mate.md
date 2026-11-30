@@ -44,7 +44,10 @@ its containers away from the app.
    `starting` while it still compiles — and the preview server's `url`.
    Check a `starting` one with
    `zerops_dev_server action=status hostname="<alias>" name="<server>"`.
-2. Work in `/var/www/<alias>`. Run the part's dev servers with
+2. Work in `/var/www/<alias>`. The acquire's `devServers[].url` is the Draft
+   address. For a static part, its preview server already serves this checkout:
+   edit the files and reload that address; start no other server to look at
+   them. Start any server the declaration still needs with
    `zerops_dev_server action=start hostname="<alias>" ...`.
 3. Commit and push from the leased container yourself: run every git
    command inside the lease, over SSH to the alias —
@@ -86,12 +89,13 @@ nothing: a lease untouched for a day is `idle`, its `idle.next` naming the
 release or what a release would lose. `warm` shows each pool's warm
 container.
 
-**Draft address.** With `previewPortBase` in `.zcp/dev-servers.json`, a lease
-answers on `previewPortBase + ZEROPS_StableNumber`, and the dev-server
-result's `previewUrl` is the pool's subdomain on that port: look at each
-edit there. Its first page after a start compiles for a minute or two; sign
-in there once. With several servers that listen, mark the one the preview
-reaches with `"preview": true` — one per pool.
+**Draft address.** Use the `url` in the acquire's `devServers`; never derive a
+port from the lease alias or start a duplicate server to get another address.
+With `previewPortBase` in `.zcp/dev-servers.json`, the dev-server result's
+`previewUrl` is that same Draft address: look at each edit there. Its first
+page after a start compiles for a minute or two; sign in there once. With
+several servers that listen, mark the one the preview reaches with
+`"preview": true` — one per pool.
 
 **The Preview.** The part’s paired stage service can run work built from a draft
 and current `main`, or an accepted version. The author presses Accept on a

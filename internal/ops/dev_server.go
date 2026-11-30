@@ -272,6 +272,10 @@ type DevServerParams struct {
 	LogCursors *DevServerLogCursors
 	// lease is the lease Hostname names, resolved by ExecuteDevServer.
 	lease *LeaseTargetInfo
+	// previewPortBase and draftAddress are the declaration and public address
+	// of a lease's one Draft; wantedServer reads them only for its port guard.
+	previewPortBase int
+	draftAddress    func() string
 }
 
 // DevServer action names — kept as constants so callers and tests
@@ -930,12 +934,29 @@ func wantedServer(p DevServerParams, name string, declared devsup.Server, isDecl
 	case p.NoHTTPProbe && !isDeclared:
 		want.Port = 0
 	}
+	if leasePreviewPortReserved(p, want.Port) {
+		address := "the Draft address returned by zerops_lease"
+		if p.draftAddress != nil {
+			if resolved := p.draftAddress(); resolved != "" {
+				address = resolved
+			}
+		}
+		return devsup.Server{}, platform.NewPlatformError(platform.ErrInvalidParameter,
+			fmt.Sprintf("Port %d is reserved for Draft previews of pool %s (%d through %d); this lease's Draft address is %s.",
+				want.Port, p.lease.Pool, p.previewPortBase+1, p.previewPortBase+poolContainerCeiling, address),
+			fmt.Sprintf("Use a dev-server port outside %d through %d and open this Draft at %s.",
+				p.previewPortBase+1, p.previewPortBase+poolContainerCeiling, address))
+	}
 	if want.Port == 0 && !p.NoHTTPProbe && (!isDeclared || declared.Port != 0) {
 		return devsup.Server{}, platform.NewPlatformError(platform.ErrInvalidParameter,
 			fmt.Sprintf("Invalid port %d", p.Port),
 			"Pass the HTTP port the dev server listens on (e.g. 3000 for NestJS, 5173 for Vite). For services with no HTTP surface (NATS/queue workers, cron runners), set noHttpProbe=true to skip the health probe entirely.")
 	}
 	return want, nil
+}
+
+func leasePreviewPortReserved(p DevServerParams, port int) bool {
+	return p.lease != nil && p.previewPortBase > 0 && port > p.previewPortBase && port <= p.previewPortBase+poolContainerCeiling
 }
 
 // startDevServer declares the server when the set (or its entry) changes,
@@ -955,6 +976,13 @@ func startDevServer(ctx context.Context, ssh SSHDeployer, client platform.Client
 		return nil, err
 	}
 	declared, isDeclared := ds.Server(name)
+	if p.lease != nil {
+		p.previewPortBase = ds.Declared.PreviewPortBase
+		p.draftAddress = func() string {
+			port := leaseDraftPort(p, ds)
+			return leasePreviewURL(ctx, client, projectID, p.lease.Pool, port, false)
+		}
+	}
 	want, err := wantedServer(p, name, declared, isDeclared)
 	if err != nil {
 		return nil, err
@@ -1007,6 +1035,21 @@ func startDevServer(ctx context.Context, ssh SSHDeployer, client platform.Client
 		wiring.apply(result)
 	}
 	return result, err
+}
+
+// leaseDraftPort is the forward the supervisor reports for its preview
+// server, falling back to the declaration and the lease's recorded stable
+// number before that server has reported state.
+func leaseDraftPort(p DevServerParams, ds *DevServers) int {
+	for _, server := range ds.Servers() {
+		if port := ds.State.Servers[server.Name].PreviewPort; port > 0 {
+			return port
+		}
+	}
+	if p.lease != nil && p.lease.StableNumber > 0 && ds.Declared.PreviewPortBase > 0 {
+		return ds.Declared.PreviewPortBase + p.lease.StableNumber
+	}
+	return 0
 }
 
 // settleNoProbe decides a portless start from the supervisor's status after a
