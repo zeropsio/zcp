@@ -431,7 +431,7 @@ func TestDescribeChange_HCWorkDescribe_RequiresPassBeforeWriting(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/work_build.go | return draftPreviewUnavailable(stateErr) → return draftPreviewUnavailable(nil)
+// witness: internal/tools/work_build.go | return false, draftPreviewUnavailable(stateErr) → return false, draftPreviewUnavailable(nil)
 func TestDescribeChange_HCWorkRead_PreservesStateReadFailure(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
