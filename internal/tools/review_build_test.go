@@ -2031,7 +2031,7 @@ func TestPreviewWatch_RBRelease_AHeldStageIsTakenOnItsRelease(t *testing.T) {
 		r.watch()
 		time.Sleep(3 * time.Hour)
 		synctest.Wait()
-		_, ended := r.finishes["b"]
+		_, ended := r.finished("b")
 		if waits := r.waits("b"); ended || !slices.Equal(waits, []time.Duration{0}) || len(r.steps("b")) != 0 {
 			t.Fatalf("behind a build of three hours: ended %t, waits %v, steps %+v", ended, waits, r.steps("b"))
 		}
