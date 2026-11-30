@@ -140,12 +140,24 @@ func releasedAliases(views []ops.LeaseView) []string {
 	return out
 }
 
-// leaseSessionsInUse is how many live zcp sessions other than its acquirer's
-// reused lease since it was acquired: sessions of this lease (its acquire
-// time), returned it reused, whose process alive says still runs, the
-// acquirer's own process excepted (a conversation's own repeat acquire). 0 for
-// a lease no other live session reused.
+// leaseSessionsInUse is how many live zcp sessions use this lease: records of
+// this lease (its acquire time) whose process still runs. A terminal change
+// releases only once this is zero (DP-34).
 func leaseSessionsInUse(stateDir string, lease ops.LeaseTargetInfo, alive func(pid int, start string) bool) int {
+	sessions := readLeaseSessions(stateDir, lease.Alias)
+	n := 0
+	for _, s := range sessions {
+		if s.AcquiredAt == lease.AcquiredAt && alive(s.PID, s.Start) {
+			n++
+		}
+	}
+	return n
+}
+
+// leaseSessionsSharing is how many live sessions other than the acquirer's
+// reused the lease. A conversation archive may end its own acquirer's copy,
+// but not one another live conversation shares (DP-35).
+func leaseSessionsSharing(stateDir string, lease ops.LeaseTargetInfo, alive func(pid int, start string) bool) int {
 	sessions := readLeaseSessions(stateDir, lease.Alias)
 	acquirer := 0
 	for _, s := range sessions {

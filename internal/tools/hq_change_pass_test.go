@@ -78,7 +78,7 @@ func TestHQPass_MergedChangeNamesItsLeasesAndStages(t *testing.T) {
 	report := lab.passReport()
 
 	for _, want := range []string{"change #1 is merged", `"fix-login"`, "boxpool-6", "hqpool-4",
-		"Release the copies you took once you are done using them"} {
+		"zcp releases them when that turn ends"} {
 		if !strings.Contains(report, want) {
 			t.Errorf("the merged note lacks %q:\n%s", want, report)
 		}

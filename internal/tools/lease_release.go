@@ -12,8 +12,8 @@ import (
 )
 
 // LeaseDepsFor is what zerops_lease runs its operations on in the container
-// rt describes, and so what every release beside the tool runs on — including
-// `zcp lease release` (DP-35): the lease operations over
+// rt describes, and so what every release beside the tool runs on — the
+// terminal-change pass (DP-34) and `zcp lease release` (DP-35): the lease operations over
 // client and swarm, a lease's ssh alias and mount through mounter (nil: no
 // host side), git in its container through ssh, each pool's warm container
 // (DP-27), the HQ a repository is recognised on, and — inside a Mate — git

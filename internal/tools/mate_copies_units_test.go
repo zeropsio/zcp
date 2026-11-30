@@ -2,10 +2,11 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/ops/devservertest"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
@@ -466,16 +468,18 @@ func (mateCopySwarm) Release(_ context.Context, id, _ string, _ bool) (platform.
 	return platform.SwarmContainer{ID: id}, nil
 }
 
-// non-parallel: explicit release publishes through the process environment.
-// witness: internal/tools/hq_change.go | if len(held) == 0 { → if len(held) != 0 {
-func TestMateCopies_MCLeaseLife_ChangeStandingKeepsTheCopy(t *testing.T) {
+// non-parallel: terminal release publishes through the process environment.
+// witness: internal/tools/hq_lease_completion.go | case hq.ChangeMerged, hq.ChangeClosed: → case hq.ChangeOpen, hq.ChangeClosed:
+// witness: internal/tools/hq_lease_completion.go | if leaseSessionsInUse(stateDir, lease, alive) > 0 { → if false {
+// witness: internal/tools/hq_dev_git.go | if completionPending { → if false {
+func TestMateCopies_MCLeaseLife_TerminalChangeReleasesAfterTheTurn(t *testing.T) {
 	for _, tc := range []struct {
 		name, state string
-		settled     bool
+		terminal    bool
 	}{
 		{name: "accepted", state: hq.ChangeOpen},
-		{name: "merged", state: hq.ChangeMerged, settled: true},
-		{name: "dropped", state: hq.ChangeClosed, settled: true},
+		{name: "merged", state: hq.ChangeMerged, terminal: true},
+		{name: "dropped", state: hq.ChangeClosed, terminal: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -483,38 +487,121 @@ func TestMateCopies_MCLeaseLife_ChangeStandingKeepsTheCopy(t *testing.T) {
 			t.Setenv(mate.EnvStatusFile, filepath.Join(dir, "status.json"))
 			synctest.Test(t, func(t *testing.T) {
 				const app, repo, branch, alias = "app-1", "appdev", "feature", "webpool-1"
-				hqc := previewTestHQ(t, nil)
 				writeHQLeaseRecord(t, dir, "webpool", 1, leaseReleaseHQRepo, branch)
-				if err := recordHQChange(dir, app, repo, 4, branch, "Feature", alias, 1); err != nil {
-					t.Fatal(err)
-				}
+				writeLeaseSession(t, dir, alias, acquiredAtOf(t, dir, alias), 4242, false)
 				appID, head := app, hqtest.PreviewHead
 				state := hq.MateState{AppID: &appID, Rev: 2, Changes: []hq.MateChange{{
 					Repo: repo, Number: 4, State: tc.state, Head: &head, AcceptedHead: &head, Branch: branch,
+					UpdatedAt: "2026-10-26T10:00:00Z",
 				}}}
-				lines := strings.Join(hqChangesPass(t.Context(), dir, hqc, state, false, nil), "\n")
-				if tc.settled && !strings.Contains(lines, alias) {
-					t.Fatalf("%s report does not name held copy %s: %q", tc.state, alias, lines)
-				}
-				if held := leaseRecordsLeft(t, dir); !slices.Equal(held, []string{alias}) {
-					t.Fatalf("%s left leases %v, want %s", tc.state, held, alias)
-				}
-
 				client := platform.NewMock().
 					WithProject(&platform.Project{ID: "p1"}).
 					WithServices([]platform.ServiceStack{{ID: "svc-webpool", Name: "webpool", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1"}}}).
 					WithServiceEnv("svc-webpool", []platform.ServiceEnvVar{{Key: "API_TOKEN", Content: "test-bearer"}})
 				deps := ops.LeaseDeps{Client: client, ProjectID: "p1", StateDir: dir, SSH: &guardSSH{},
 					Swarm: func(string, string) ops.SwarmAPI { return mateCopySwarm{} }, Env: func(string) (string, bool) { return "", false }}
-				released, err := ReleaseLeaseBranch(t.Context(), deps, leaseReleaseHQRepo, branch)
-				if err != nil || len(released.Leases) != 1 || released.Leases[0].Alias != alias {
-					t.Fatalf("explicit release = %+v, %v, want %s", released, err, alias)
+				live := true
+				alive := func(pid int, _ string) bool { return live && pid == 4242 }
+				attempts := 0
+				release := func(ctx context.Context, repo, branch string, confirm func([]ops.LeaseTargetInfo) bool) (ops.LeaseChange, error) {
+					attempts++
+					return ops.LeaseReleaseGroupConfirmed(ctx, deps, repo, branch, confirm)
 				}
-				status, err := mate.ReadStatus(mate.StatusFilePath())
-				if err != nil || status.Copies == nil || len(status.Copies.Leases) != 0 {
-					t.Fatalf("after release copy status = %+v, %v, want no leases", status.Copies, err)
+				read := func(context.Context) (hq.MateState, error) { return state, nil }
+				lines, waiting := releaseSettledLeases(t.Context(), dir, "https://hq.example", state.AppID, state.Changes, read, release, alive)
+				if held := leaseRecordsLeft(t, dir); !slices.Equal(held, []string{alias}) {
+					t.Fatalf("while the turn runs, %s left leases %v, want %s", tc.state, held, alias)
+				}
+				if tc.terminal != waiting || len(lines) != 0 || attempts != map[bool]int{false: 0, true: 1}[tc.terminal] {
+					t.Fatalf("while the turn runs, %s: waiting %t, attempts %d, lines %q", tc.state, waiting, attempts, lines)
+				}
+				live = false
+				lines, waiting = releaseSettledLeases(t.Context(), dir, "https://hq.example", state.AppID, state.Changes, read, release, alive)
+				if !tc.terminal {
+					if held := leaseRecordsLeft(t, dir); !slices.Equal(held, []string{alias}) || waiting || len(lines) != 0 || attempts != 0 {
+						t.Fatalf("Accept changed its copy: held %v, waiting %t, attempts %d, lines %q", held, waiting, attempts, lines)
+					}
+					return
+				}
+				if held := leaseRecordsLeft(t, dir); len(held) != 0 || waiting || len(lines) != 1 || attempts != 2 {
+					t.Fatalf("after the turn ended, %s: held %v, waiting %t, attempts %d, lines %q", tc.state, held, waiting, attempts, lines)
 				}
 			})
 		})
 	}
+	t.Run("the Mate retries after the turn ends", func(t *testing.T) {
+		dir := t.TempDir()
+		t.Setenv("ZCP_MATE_ENABLED", "1")
+		t.Setenv(mate.EnvStatusFile, filepath.Join(dir, "status.json"))
+		const app, branch, alias = "app-1", "feature", "webpool-1"
+		writeHQLeaseRecord(t, dir, "webpool", 1, leaseReleaseHQRepo, branch)
+		writeLeaseSession(t, dir, alias, acquiredAtOf(t, dir, alias), 4242, false)
+		appID := app
+		state := hq.MateState{Rev: 2, ProjectID: "p1", AppID: &appID, Repos: []hq.MateRepo{}, Changes: []hq.MateChange{{
+			Repo: "appdev", Number: 4, State: hq.ChangeMerged, Branch: branch, UpdatedAt: "2026-10-26T10:00:00Z",
+		}}}
+		statePath := filepath.Join(dir, "hq-state.json")
+		raw, err := json.Marshal(struct {
+			Link string       `json:"link"`
+			Mate hq.MateState `json:"mate"`
+		}{Link: hq.MateLinkLinked, Mate: state})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(statePath, raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		client := platform.NewMock().
+			WithProject(&platform.Project{ID: "p1"}).
+			WithServices([]platform.ServiceStack{{ID: "svc-webpool", Name: "webpool", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1"}}}).
+			WithServiceEnv("svc-webpool", []platform.ServiceEnvVar{{Key: "API_TOKEN", Content: "test-bearer"}})
+		leaseDeps := ops.LeaseDeps{Client: client, ProjectID: "p1", StateDir: dir, SSH: &guardSSH{},
+			Swarm: func(string, string) ops.SwarmAPI { return mateCopySwarm{} }, Env: func(string) (string, bool) { return "", false }}
+		attempted := make(chan struct{}, 2)
+		release := func(ctx context.Context, repo, branch string, confirm func([]ops.LeaseTargetInfo) bool) (ops.LeaseChange, error) {
+			change, err := ops.LeaseReleaseGroupConfirmed(ctx, leaseDeps, repo, branch, confirm)
+			attempted <- struct{}{}
+			return change, err
+		}
+		turn := make(chan struct{})
+		d := devGitDeps{client: client, stateDir: dir, rt: runtime.Info{InContainer: true, MateEnabled: true, ProjectID: "p1",
+			HQ: &runtime.HQLink{Origin: "https://hq.example", ProjectID: "p1", Key: "test-key", StatePath: statePath}},
+			release: release, alive: func(pid int, _ string) bool {
+				select {
+				case <-turn:
+					return false
+				default:
+					return pid == 4242
+				}
+			}}
+		ticks := make(chan time.Time, 1)
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			keepMateDevGit(ctx, func(context.Context) (devGitDeps, bool) { return d, true }, time.Now(), devGitRetryClock{ticks, func(bool) {}}, nil, func(string) {})
+		}()
+		defer func() {
+			cancel()
+			<-done
+		}()
+		select {
+		case <-attempted:
+		case <-time.After(2 * time.Second):
+			t.Fatal("the Mate did not inspect the terminal change")
+		}
+		if held := leaseRecordsLeft(t, dir); !slices.Equal(held, []string{alias}) {
+			t.Fatalf("running turn left leases %v, want %s", held, alias)
+		}
+		close(turn)
+		ticks <- time.Now()
+		select {
+		case <-attempted:
+		case <-time.After(2 * time.Second):
+			t.Fatal("the Mate did not retry after the turn ended")
+		}
+		if held := leaseRecordsLeft(t, dir); len(held) != 0 {
+			t.Fatalf("after the turn ended, leases = %v, want none", held)
+		}
+	})
 }

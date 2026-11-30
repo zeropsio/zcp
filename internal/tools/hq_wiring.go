@@ -161,7 +161,8 @@ type mateRepositoryReport struct {
 // silent when there is nothing to do. Pairs an older zcp left without stages
 // get them back first, so the recipe names every stage. pace is the
 // repository pass's (a develop start runs it now). Inside a Mate the pass
-// leaves the Mate's own
+// releases terminal changes' copies (DP-34) over projectID's lease operations
+// and leaves the Mate's own
 // import-files change in conflict to the recipe reconcile that follows it
 // (recipeChangeTurn).
 func reconcileMateRepositories(
@@ -169,7 +170,9 @@ func reconcileMateRepositories(
 	client platform.Client,
 	httpClient ops.HTTPDoer,
 	sshDeployer ops.SSHDeployer,
+	mounter ops.Mounter,
 	rt runtime.Info,
+	projectID string,
 	stateDir string,
 	pace hqPassPace,
 	schemas *schema.Cache,
@@ -179,6 +182,7 @@ func reconcileMateRepositories(
 	}
 	rebuildMateStages(ctx, httpClient, rt, stateDir, recipePairMountRoot)
 	report := mateRepositoryReport{lines: reconcileHQRepositories(ctx, client, httpClient, sshDeployer, rt, stateDir, pace,
+		withLeaseCompletion(leaseBranchReleaseFor(client, projectID, stateDir, mounter, sshDeployer, rt)),
 		withRecipeFollowing(), withRecipeSchemas(schemas))}
 	recipe := groupRecipeOutcome(ctx, client, httpClient, rt, stateDir, schemas)
 	if recipe.Line != "" {
@@ -290,6 +294,9 @@ func reconcileHQPairs(
 			if !changesDue {
 				return report
 			}
+			settled, _ := releaseSettledLeases(ctx, stateDir, address, state.AppID, state.Changes,
+				func(context.Context) (hq.MateState, error) { return hqc.ReadMateState() }, cfg.release, workflow.ProcessAlive)
+			report = append(report, settled...)
 			read := classicCopyRead(ctx, ops.LeaseDeps{SSH: sshDeployer, StateDir: stateDir}, rt)
 			report = append(report, hqChangesPass(ctx, stateDir, hqc, state, pace == hqPassNow, read)...)
 			report = append(report, hqMirrorPass(ctx, stateDir, hqc, state, read)...)
@@ -312,10 +319,19 @@ type hqPassOption func(*hqPassConfig)
 // hqPassConfig is what a pass's options set.
 type hqPassConfig struct {
 	schemas *schema.Cache
+	// release releases merged or dropped changes' copies once no live session
+	// uses them (DP-34); nil releases none.
+	release leaseBranchRelease
 	// recipeFollows: the recipe reconcile runs right after the pass
 	// (reconcileMateRepositories), so the pass leaves a conflicting
 	// import-files change to it (recipeChangeTurn).
 	recipeFollows bool
+}
+
+// withLeaseCompletion lets the Mate's repository pass release copies of
+// terminal changes through the lease owner's guarded operation.
+func withLeaseCompletion(release leaseBranchRelease) hqPassOption {
+	return func(c *hqPassConfig) { c.release = release }
 }
 
 // withRecipeFollowing says the recipe reconcile runs right after the pass.

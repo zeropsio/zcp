@@ -151,7 +151,7 @@ func releaseLeaseBranchAnswer(ctx context.Context, deps ops.LeaseDeps, repo, bra
 	}
 	var inUse []LeaseRefusedEntry
 	for _, l := range group {
-		if n := leaseSessionsInUse(deps.StateDir, l, alive); n > 0 {
+		if n := leaseSessionsSharing(deps.StateDir, l, alive); n > 0 {
 			inUse = append(inUse, LeaseRefusedEntry{Lease: l.Alias, InUse: &LeaseInUseEntry{Sessions: n}})
 		}
 	}
