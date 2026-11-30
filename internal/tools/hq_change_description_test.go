@@ -23,6 +23,7 @@ import (
 
 // witness: internal/tools/hq_change_description.go | server.Status == string(devsup.StatusRunning) → server.Status == string(devsup.StatusStopped)
 // witness: internal/tools/hq_change_description.go | if alreadyOnPreview { → if false {
+// witness: internal/tools/hq_change_description.go | which the Mate app offers on the Draft; don't ask the person to press it. → press Accept on the Draft in Mate.
 // witness: internal/tools/work_build.go | *(*preview)[i].AppVersionID != part.AppVersionID → *(*preview)[i].AppVersionID == part.AppVersionID
 func TestDescribe_HCDescribe_HandoverNamesAccept(t *testing.T) {
 	t.Parallel()
@@ -80,8 +81,12 @@ func TestDescribe_HCDescribe_HandoverNamesAccept(t *testing.T) {
 			if !slices.Equal(got.DraftURLs, tc.wantDraft) {
 				t.Errorf("draftUrls = %v, want %v", got.DraftURLs, tc.wantDraft)
 			}
-			if strings.Contains(got.Message, "press Accept") != tc.canAccept || strings.Contains(got.Message, "Merge") {
-				t.Errorf("handover = %q, want Accept offered: %v", got.Message, tc.canAccept)
+			if strings.Contains(got.Message, "the Mate app offers") != tc.canAccept || strings.Contains(got.Message, "Merge") {
+				t.Errorf("handover = %q, want Accept left to the Mate app: %v", got.Message, tc.canAccept)
+			}
+			if strings.Contains(got.Message, "don't ask the person to press it") != tc.canAccept ||
+				strings.Contains(got.Message, "press Accept") || strings.Contains(got.Message, "Direct the author") {
+				t.Errorf("handover = %q, want the agent told not to relay Accept: %v", got.Message, tc.canAccept)
 			}
 			if strings.Contains(got.Message, "You can look at it now at "+draftURL) != (len(tc.wantDraft) > 0) {
 				t.Errorf("handover = %q, want to offer addresses %v", got.Message, tc.wantDraft)
@@ -89,8 +94,8 @@ func TestDescribe_HCDescribe_HandoverNamesAccept(t *testing.T) {
 			if strings.Contains(got.Message, "Accept") != tc.canAccept {
 				t.Errorf("handover = %q, want Accept mentioned: %v", got.Message, tc.canAccept)
 			}
-			personSentence := fmt.Sprintf(`Tell the author "Draft #%d is already on the Preview; press Accept when you are happy with it."`, change.Number)
-			if strings.Contains(got.Message, personSentence) != tc.alreadyOnPreview || strings.Contains(got.Message, "Accept only records this version as accepted") != tc.alreadyOnPreview {
+			onPreview := fmt.Sprintf("Draft #%d is already on the Preview", change.Number)
+			if strings.Contains(got.Message, onPreview) != tc.alreadyOnPreview || strings.Contains(got.Message, "Accept only records this version as accepted") != tc.alreadyOnPreview {
 				t.Errorf("handover = %q, already on Preview: %v", got.Message, tc.alreadyOnPreview)
 			}
 			if tc.alreadyOnPreview && (strings.Contains(got.Message, "put this version on the Preview") || strings.Contains(got.Message, "put it on the Preview")) {

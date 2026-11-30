@@ -291,9 +291,9 @@ func (r *changeDescriptionResult) handover(head string, step workflow.EditStep, 
 			r.Message += ` Tell the author "You can look at it now at ` + strings.Join(r.DraftURLs, ", ") + `".`
 		}
 		if alreadyOnPreview {
-			r.Message += fmt.Sprintf(` Tell the author "Draft #%d is already on the Preview; press Accept when you are happy with it." Accept only records this version as accepted. End your turn.`, number)
+			r.Message += fmt.Sprintf(" Draft #%d is already on the Preview; Accept only records this version as accepted, and the Mate app offers it on the Draft; don't ask the person to press it. End your turn.", number)
 		} else {
-			r.Message += " Direct the author to press Accept on the Draft in Mate to put this version on the Preview. End your turn."
+			r.Message += fmt.Sprintf(" Draft #%d is ready for the author's Accept, which the Mate app offers on the Draft; don't ask the person to press it. End your turn.", number)
 		}
 	case handedOver:
 		r.Message = prefix + ". This version is already accepted, so nothing waits for the author's Accept. End your turn."
