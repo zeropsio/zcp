@@ -74,6 +74,37 @@ func TestWorkBuildTrigger_HCWorkTrigger_PicksFirstRequiredBuild(t *testing.T) {
 	})
 }
 
+// witness: internal/tools/work_build.go | if trigger := workBuildTrigger(facts); trigger != "" { → if trigger := workBuildTrigger(facts); facts.setupFiles && trigger != "" {
+func TestWorkBuildTrigger_HCFirstHistory_UsesTheFirstVersionVerdictBeforeGit(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name         string
+		firstVersion bool
+		want         hq.PreviewBuildTrigger
+		wantErr      bool
+	}{
+		{name: "first history", firstVersion: true, want: hq.PreviewTriggerFirstVersion},
+		{name: "later history with unreadable diff", wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			hqc, err := hq.Open(nil, hq.Identity{Origin: "https://hq.example", ProjectID: "project", OrgID: "org", Key: "test"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ssh := &leaseStubSSH{fn: func(string) ([]byte, error) { return nil, errors.New("no merge base") }}
+			main := hqtest.PreviewMain
+			repo := &hq.MateRepo{FirstVersion: &tc.firstVersion, MainHead: &main}
+			workcopy := descriptionCopy{name: "appdev", root: "/var/www", head: hqtest.PreviewHead}
+			target := changeTarget{AppID: "app", Repo: "code"}
+			got, err := readWorkBuildTrigger(t.Context(), ssh, hqc, workcopy, target, repo, nil, nil)
+			if got != tc.want || (err != nil) != tc.wantErr {
+				t.Fatalf("trigger = %q, err = %v, want %q, error %t", got, err, tc.want, tc.wantErr)
+			}
+		})
+	}
+}
+
 // witness: internal/tools/work_build.go | build.Head == head && build.Main == main → build.Head == head && build.Main != ""
 func TestDescribeAdmits_HCWorkAdmit_RequiresAPassForHeadAndMain(t *testing.T) {
 	t.Parallel()

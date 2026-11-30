@@ -96,6 +96,10 @@ func draftGit(ssh ops.SSHDeployer, httpClient ops.HTTPDoer, rt runtime.Info) git
 }
 
 func readWorkBuildTrigger(ctx context.Context, readGit git.SSHExecutor, hqc hq.Client, workcopy descriptionCopy, target changeTarget, repo *hq.MateRepo, change *hq.MateChange, metas []*workflow.ServiceMeta) (hq.PreviewBuildTrigger, error) {
+	facts := workBuildFacts{repo: target.Repo, firstVersion: *repo.FirstVersion}
+	if trigger := workBuildTrigger(facts); trigger != "" {
+		return trigger, nil
+	}
 	var devSetups []string
 	for _, meta := range metas {
 		if reviewPairOutside(meta, target.AppID, target.Repo) {
@@ -121,10 +125,8 @@ func readWorkBuildTrigger(ctx context.Context, readGit git.SSHExecutor, hqc hq.C
 			fmt.Sprintf("Fetch the repository's main (zcp git %s fetch origin) and try again.", workcopy.name))
 	}
 	stages := reviewStages(metas, target.AppID, target.Repo)
-	facts := workBuildFacts{
-		repo: target.Repo, firstVersion: *repo.FirstVersion, setupFiles: setupFiles,
-		stageSetChanged: workStageSetChanged(change, stages),
-	}
+	facts.setupFiles = setupFiles
+	facts.stageSetChanged = workStageSetChanged(change, stages)
 	if trigger := workBuildTrigger(facts); trigger != "" || !parts.HasPartWithoutStage(stages) {
 		return trigger, nil
 	}
