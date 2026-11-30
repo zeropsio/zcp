@@ -154,6 +154,9 @@ func runPreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *pre
 	report := previewReport{hq: hqc, buildID: work.build.ID, waits: &work.waits, log: work.log,
 		// Progress replaces the whole step list, including the steps already on the card.
 		last: hq.PreviewBuildProgress{TakeID: result.TakeID, Steps: append([]hq.PreviewBuildStep{}, build.Steps...)}}
+	if build.State == hq.PreviewBuildBuilding {
+		report.last.Wait, report.last.Reason, report.last.RetryAt = build.Wait, build.Reason, build.RetryAt
+	}
 	source := ops.NewHQPreviewDeploySource(d.httpClient, hqIdentity(d.rt), main, build.Head)
 	run := previewRunOf(d, work, main, source, &report)
 	return run.build(ctx, bindings, result)
@@ -235,6 +238,12 @@ func (r *previewStageRun) hold(ctx context.Context, bindings []previewBinding) (
 		return false, fmt.Errorf("%w: %w", errPreviewStagesLocked, err)
 	}
 	r.release = release
+	// The report of it can wait for HQ and give the stages up again.
+	if next, _ := previewNextReport(r.report.last, previewObservation{held: true}); next != nil {
+		if err := r.report.send(ctx, *next); err != nil {
+			return false, fmt.Errorf("report the Preview stages held: %w", err)
+		}
+	}
 	return true, nil
 }
 
@@ -262,6 +271,9 @@ func (r *previewStageRun) run(ctx context.Context, bindings []previewBinding, re
 			for i := range parts {
 				parts[i].giveUp()
 			}
+		}
+		if lockErr == nil && r.release == nil {
+			continue
 		}
 		if lockErr == nil && result.Snapshot == nil {
 			snapshot, err := readPreviewSnapshot(ctx, r.d)

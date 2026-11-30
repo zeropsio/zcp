@@ -63,6 +63,7 @@ func hasPreviewBuilds(repo string) bool { return repo != hq.RecipeRepo }
 type previewObservation struct {
 	step       hq.PreviewBuildStep
 	waitReason string
+	held       bool // the run holds its stages: the wait is over
 	tries      int
 	now        time.Time
 }
@@ -86,6 +87,14 @@ func previewNextReport(last hq.PreviewBuildProgress, observed previewObservation
 		}
 		next.Wait, next.Reason = previewStageWait, observed.waitReason
 		next.RetryAt = observed.now.Add(delay).UTC().Format(time.RFC3339Nano)
+		return &next, hq.PreviewBuildBuilding
+	}
+
+	if observed.held {
+		if last.Wait == "" {
+			return nil, hq.PreviewBuildBuilding
+		}
+		next.Wait, next.Reason, next.RetryAt = "", "", ""
 		return &next, hq.PreviewBuildBuilding
 	}
 

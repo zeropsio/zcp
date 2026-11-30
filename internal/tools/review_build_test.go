@@ -1997,6 +1997,17 @@ func (r *previewLineRun) finished(id string) (hq.PreviewBuildFinish, bool) {
 	return result, ended
 }
 
+// reported are a build's reports, in order.
+func (r *previewLineRun) reported(id string) []hq.PreviewBuildProgress {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	reports := make([]hq.PreviewBuildProgress, 0, len(r.reports[id]))
+	for _, report := range r.reports[id] {
+		reports = append(reports, report.progress)
+	}
+	return reports
+}
+
 // steps are a build's reports of a stage step, in order.
 func (r *previewLineRun) steps(id string) []previewLineReport {
 	r.mu.Lock()
@@ -2022,6 +2033,8 @@ func (r *previewLineRun) waits(id string) []time.Duration {
 	return waits
 }
 
+// witness: internal/tools/review_build.go | if last.Wait == "" { → if last.Wait != "" {
+// witness: internal/tools/review_build_run.go | = build.Wait, build.Reason, build.RetryAt → = "", build.Reason, build.RetryAt
 // witness: internal/tools/review_build_run.go | release, err = previewLockStages(ctx, r.d, r.work.place, bindings, nil) → release, err = previewTryLockStages(ctx, r.d, r.work.place, bindings)
 func TestPreviewWatch_RBRelease_AHeldStageIsTakenOnItsRelease(t *testing.T) {
 	t.Parallel()
@@ -2042,6 +2055,9 @@ func TestPreviewWatch_RBRelease_AHeldStageIsTakenOnItsRelease(t *testing.T) {
 		if len(steps) == 0 {
 			t.Fatal("the stage was released and the build behind it did not start")
 		}
+		if held := r.reported("b")[1]; !reflect.DeepEqual(held, hq.PreviewBuildProgress{TakeID: "take-b", Sequence: 2, Steps: []hq.PreviewBuildStep{}}) {
+			t.Errorf("holding the stage reported %+v, want the same steps and no wait", held)
+		}
 		first := steps[0].progress
 		if !slices.Equal(first.Steps, []hq.PreviewBuildStep{{Part: "apistage", Phase: "build", State: "started"}}) || first.Wait != "" || first.Reason != "" || first.RetryAt != "" {
 			t.Errorf("first step after the wait = %+v", first)
@@ -2050,6 +2066,15 @@ func TestPreviewWatch_RBRelease_AHeldStageIsTakenOnItsRelease(t *testing.T) {
 			t.Errorf("waits reported after the release: %v", waits)
 		}
 		t.Logf("a ended its hold at 3h, b reported its first step at %s", steps[0].at)
+	})
+	synctest.Test(t, func(t *testing.T) {
+		resumed := previewLineBuild(t, hqtest.PreviewBuilding, "a", "code")
+		resumed.Wait, resumed.Reason = "stage", "stage_lock"
+		r := newPreviewLineRun(t, resumed)
+		r.watch()
+		if reports := r.reported("a"); len(reports) == 0 || !reflect.DeepEqual(reports[0], hq.PreviewBuildProgress{TakeID: "take-a", Sequence: 1, Steps: []hq.PreviewBuildStep{}}) {
+			t.Errorf("a resumed build that holds its stage reported %+v, want its recorded wait cleared first", reports)
+		}
 	})
 }
 

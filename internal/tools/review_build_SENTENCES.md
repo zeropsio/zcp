@@ -11,7 +11,7 @@ The key after a sentence is its row in docs/spec-mate.md §2.8a.6; a sentence wi
 - RB-PROGRESSRECEIPT — Only the first progress report of a run can be resent above a higher receipt sequence. Every other receipt must match the report. (B4)
 - RB-HQPROGRESS — An unavailable HQ write retries the same progress on the observer’s clock. If HQ’s retries run out, the reporting error is journaled and the take ends unavailable. (W3)
 - RB-RETRY — A stage that does not answer is tried again at one, five and fifteen minutes, then ends unavailable. The report of a held stage names no time. (W1, W2)
-- RB-RELEASE — A taken build behind a held stage reports that wait once with no retry time, spends no try, never gives up, and takes the stage when its holder ends. Its first step clears the wait. Breaks: an accepted change ends unavailable because another build was long. (W1)
+- RB-RELEASE — A taken build behind a held stage reports that wait once with no retry time, spends no try, never gives up, and takes the stage when its holder ends. A build that holds its stages clears the wait HQ has at once, also after a restart. Breaks: an accepted change ends unavailable because another build was long, or shows as building for ever. (W1)
 - RB-TURN — The observer's taken builds that wait for the same stage get it in take order. A build that leaves its wait frees its turn and holds no stage. (W1)
 - RB-GIVEUP — A build that waits for HQ or an unanswered stage holds no stage and no turn. Breaks: a healthy build behind it waits out an outage that is not its own. (W2, W3)
 - RB-OWNTRIES — A wait for HQ spends no try of a stage, and a stage’s no try of HQ. Breaks: one outage ends a build that the other one could still finish. (W2, W3)
