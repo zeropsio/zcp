@@ -84,7 +84,7 @@ func TestDevServer_DSTLeasePreview_OneAddressAndReservedPorts(t *testing.T) {
 	}
 }
 
-// witness: internal/ops/dev_server.go | runtimeEntry := p.lease != nil && !isDeclared → runtimeEntry := false
+// witness: internal/ops/dev_server.go | runtimeEntry := p.lease != nil && !isDeclared && leaseHasDeclaredPreview(ds.Declared, p.lease.Pool) → runtimeEntry := false
 // witness: internal/ops/dev_server.go | if runtimeEntry && !ds.Supervisor.Supports(devsup.CapabilityRun) { → if false {
 func TestDevServer_DSTLeaseRuntime_StartDoesNotEditRepository(t *testing.T) {
 	const declaration = `{"version":1,"previewPortBase":9000,"servers":[{"name":"devpool","port":3999,"command":"python3 -m http.server 3999","service":"devpool","preview":true}]}`

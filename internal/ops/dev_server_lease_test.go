@@ -548,6 +548,31 @@ func TestDevServer_DevServiceNotALease_NoEnvCall(t *testing.T) {
 	}
 }
 
+// witness: internal/ops/dev_server.go | runtimeEntry := p.lease != nil && !isDeclared && leaseHasDeclaredPreview(ds.Declared, p.lease.Pool) → runtimeEntry := p.lease != nil && !isDeclared
+func TestDevServer_LeaseDeclaresItsPoolAsService(t *testing.T) {
+	t.Parallel()
+	// The repository's one declaration holds every part's servers; a lease's
+	// supervisor runs only those naming its pool (or none).
+	c := devservertest.NewSupervised(`{"version":1,"servers":[{"name":"hq","port":8080,"command":"go run .","cwd":"apps/hq","service":"hqpool"}]}`)
+	stateDir := leaseState(t)
+
+	if _, err := ExecuteDevServer(context.Background(), c, poolClient(0), "p1",
+		DevServerParams{Action: "start", Hostname: "devpool-3", Name: "web", Command: "pnpm dev", Port: 3000, StateDir: stateDir}); err != nil {
+		t.Fatal(err)
+	}
+	d, err := devsup.ParseDeclaration([]byte(c.Declaration))
+	if err != nil {
+		t.Fatal(err)
+	}
+	services := map[string]string{}
+	for _, s := range d.Servers {
+		services[s.Name] = s.Service
+	}
+	if want := map[string]string{"hq": "hqpool", "web": "devpool"}; !maps.Equal(services, want) {
+		t.Errorf("declared services = %v, want %v (the new entry names the lease's pool)", services, want)
+	}
+}
+
 func TestDevServer_LeaseLeavesADeclaredEntryWithoutServiceAsIs(t *testing.T) {
 	t.Parallel()
 	c := devservertest.NewSupervised(previewDeclaration)

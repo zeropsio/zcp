@@ -77,7 +77,8 @@ const DeclarationPath = ".zcp/dev-servers.json"
 
 // Declaration is the repo's .zcp/dev-servers.json: the authored set of named
 // dev servers. A supervisor only reads it; zcp may add a classic dev service's
-// first entry, while an undeclared lease server stays a runtime entry.
+// first entry or a pool's first Preview server. Once that pool has one, another
+// undeclared lease server stays a runtime entry.
 type Declaration struct {
 	Version int `json:"version"`
 	// PreviewPortBase, when set, has a supervisor whose container has a
