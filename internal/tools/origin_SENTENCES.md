@@ -1,0 +1,2 @@
+- OR-REPO — An origin ask for a hostname of a wired pair names its HQ repository, and its git guidance follows that repository's checkout route, using a lease alias for a pool.
+- OR-WITHDRAW — A withdrawal by a hostname of a wired pair names the same HQ repository as the ask.

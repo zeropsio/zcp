@@ -15,8 +15,23 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/hq/hqtest"
+	"github.com/zeropsio/zcp/internal/ops"
+	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
+
+func originPoolState(t *testing.T) string {
+	t.Helper()
+	stateDir := t.TempDir()
+	if err := workflow.WriteServiceMeta(stateDir, &workflow.ServiceMeta{
+		Hostname: testPool, DevPool: &workflow.DevPoolRef{ServiceID: testPoolID},
+		Stages: []topology.StageRef{{Hostname: "appstage", SetupName: "app"}},
+		HQ:     &workflow.HQRepoRef{AppID: "a1", Repo: "app"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return stateDir
+}
 
 // originHQ writes the Mate's state ("" omits repos) and records HQ requests.
 func originHQ(t *testing.T, repos string) (srv *mcp.Server, others func() []string) {
@@ -91,7 +106,7 @@ func TestOriginRequest_WritesNothing_NamesTheRepositoryThePairWillWire(t *testin
 	for _, want := range []string{
 		"Mate asks where the code of appdev is kept — on GitHub at https://github.com/zeropsio/mate, or in Mate, only following it",
 		"Never ask for a token in the chat",
-		"Either way take the code from HQ first: " + originFromHQ("appdev"),
+		"Either way take the code from HQ first: " + originFromHQ(repoRoute{host: "appdev"}),
 		"Kept on GitHub: the checkout's origin is its repository in HQ, which mirrors GitHub both ways — ZCP keeps it there: never point origin at GitHub and never add GitHub as a remote. Work on it in its dev service as on any repository: `zcp git appdev fetch origin`",
 		"a branch of your own (`zcp git appdev checkout -b <branch> origin/main`)",
 		"`zcp git appdev push origin <branch>`, and open a draft with `zerops_workflow action=\"open-change\"",
@@ -129,6 +144,31 @@ func TestOriginRequest_WritesNothing_NamesTheRepositoryThePairWillWire(t *testin
 	}
 	if got := others(); len(got) != 0 {
 		t.Errorf("a request sent HQ more than its read: %v", got)
+	}
+}
+
+// witness: internal/tools/origin.go | req.Repo = repo →
+func TestOriginRequest_ORRepo_WiredPoolNamesItsRepoAndLease(t *testing.T) {
+	t.Parallel()
+	stateDir := originPoolState(t)
+	app := "a1"
+	state := hq.MateState{AppID: &app, Repos: []hq.MateRepo{{Name: "app"}}}
+	for _, name := range []string{testPool, "appstage", "app"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			req := ops.OriginRequest{URL: "https://github.com/example/code", Repo: name, Why: "to deliver finished work back"}
+			got := originAnswerOf(req, state, "https://hq.example", "org", stateDir)
+			if got.Requested == nil || got.Requested.Origin.Repo != "app" {
+				t.Fatalf("request for %q gave %+v, want repository app", name, got.Requested)
+			}
+			if !strings.Contains(got.NextActions, "in a lease of the dev pool "+testPool) ||
+				!strings.Contains(got.NextActions, "zcp git <alias> fetch origin main") ||
+				strings.Contains(got.NextActions, "zcp git "+testPool+" ") ||
+				strings.Contains(got.NextActions, "zcp git appstage ") ||
+				strings.Contains(got.NextActions, "zcp git app ") {
+				t.Errorf("next actions did not take the code in a lease of %s: %s", testPool, got.NextActions)
+			}
+		})
 	}
 }
 
@@ -277,7 +317,7 @@ func TestOriginRequest_OriginConnectedToTheRepository_AnswersConnected(t *testin
 	for _, want := range []string{
 		"Nothing was asked: https://github.com/acme/app is already the origin of appdev in HQ.",
 		"never ask for a token",
-		originFromHQ("appdev"),
+		originFromHQ(repoRoute{host: "appdev"}),
 		"HQ does not say which way the person keeps it: ask them in one sentence",
 		"Kept on GitHub: the checkout's origin is its repository in HQ",
 		"Kept in Mate: HQ stays the origin and GitHub is only followed",
@@ -317,7 +357,7 @@ func TestOriginRequest_OriginConnectedUnderAnotherRepository_NamesThatRepository
 		"Nothing was asked: https://github.com/acme/app is already the origin of web in HQ, not of appdev.",
 		"Its code comes from that repository, web",
 		"never ask for a token",
-		originFromHQ("web"),
+		originFromHQ(repoRoute{host: "web"}),
 	} {
 		if !strings.Contains(answer.NextActions, want) {
 			t.Errorf("nextActions lacks %q: %s", want, answer.NextActions)
@@ -355,7 +395,7 @@ func TestOriginRequest_OriginConnectedUnderAnotherProjectsRepository_FetchesItFr
 		if strings.Contains(answer.NextActions, "ssh web") {
 			t.Errorf("nextActions names web, no service of this project, as a host: %s", answer.NextActions)
 		}
-		want := originTake("appdev", "fetch "+address+"/git/"+labOrg+"/a1/web.git main")
+		want := originTake(repoRoute{host: "appdev"}, "fetch "+address+"/git/"+labOrg+"/a1/web.git main")
 		if !strings.Contains(answer.NextActions, want) {
 			t.Errorf("nextActions lacks the fetch from HQ %s: %s", want, answer.NextActions)
 		}
@@ -386,7 +426,7 @@ func TestOriginRequest_OriginConnectedToTheRepository_SetsUpTheWayHQSaysItIsKept
 			if answer.Connected == nil {
 				t.Fatalf("want connected: %s", text)
 			}
-			for _, want := range []string{tt.want, originFromHQ("appdev")} {
+			for _, want := range []string{tt.want, originFromHQ(repoRoute{host: "appdev"})} {
 				if !strings.Contains(answer.NextActions, want) {
 					t.Errorf("nextActions lacks %q: %s", want, answer.NextActions)
 				}

@@ -18,7 +18,7 @@ import (
 type OriginInput struct {
 	Action string `json:"action"         jsonschema:"request, or withdraw: take back an ask no longer needed (re-planned, repository retired, asked by mistake)"`
 	URL    string `json:"url,omitempty"  jsonschema:"The repository's https address as the person gave it (withdraw: as it was asked), without a token"`
-	Repo   string `json:"repo,omitempty" jsonschema:"The repository in HQ the pair will wire: the dev service's hostname. withdraw: the repository the ask named; omit to withdraw every ask naming the address"`
+	Repo   string `json:"repo,omitempty" jsonschema:"The HQ repository where the code will live. Use the plan's repository (for one part, its name, such as app) or the dev service's hostname in a project without a pool. For withdraw, name the asked repository or omit repo to withdraw every ask of the address."`
 	Why    string `json:"why,omitempty"  jsonschema:"request: one line, why finished work would go back there"`
 }
 
@@ -56,11 +56,11 @@ type originAnswer struct {
 func RegisterOrigin(srv *mcp.Server, httpClient hq.Doer, projectID, orgID, stateDir string) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "zerops_origin",
-		Description: "Before a repository's code comes in, ask the person where it is kept: on GitHub, mounted in HQ as its origin, or in Mate, only followed. Writes nothing: Mate shows a card for repo, the pair's dev hostname; a message brings their pick. Never ask for a token. action=withdraw url (repo) closes an unneeded ask — not in chat.",
+		Description: "Before a repository's code comes in, ask where it is kept, on GitHub or in Mate. Use the plan's HQ repository (one part uses its name, e.g. app) or the dev hostname without a pool. Mate sends their pick. Never ask for a token. action=withdraw closes the card, not in chat.",
 		Annotations: &mcp.ToolAnnotations{Title: "Ask where a repository's code is kept", ReadOnlyHint: true, IdempotentHint: true, DestructiveHint: boolPtr(false), OpenWorldHint: boolPtr(false)},
 	}, func(_ context.Context, _ *mcp.CallToolRequest, in OriginInput) (*mcp.CallToolResult, any, error) {
 		if in.Action == originActionWithdraw {
-			return originWithdraw(in), nil, nil
+			return originWithdraw(in, stateDir), nil, nil
 		}
 		if in.Action != "request" {
 			return convertError(platform.NewPlatformError(platform.ErrInvalidParameter,
@@ -103,11 +103,12 @@ const originActionWithdraw = "withdraw"
 // HQ nothing: Mate closes the card of every ask naming the address — the one
 // of repo alone when repo is named — from the answer, so the agent never
 // tells the person in chat that a card is outdated (docs/spec-mate.md §5.10).
-func originWithdraw(in OriginInput) *mcp.CallToolResult {
+func originWithdraw(in OriginInput, stateDir string) *mcp.CallToolResult {
 	w, err := ops.NewOriginWithdrawal(in.URL, in.Repo)
 	if err != nil {
 		return convertError(err)
 	}
+	w.Repo, _ = originRepository(stateDir, w.Repo)
 	which := "every ask naming " + w.URL + " is withdrawn"
 	if w.Repo != "" {
 		which = fmt.Sprintf("the ask of where %s's code is kept, at %s, is withdrawn", w.Repo, w.URL)
@@ -119,6 +120,19 @@ func originWithdraw(in OriginInput) *mcp.CallToolResult {
 	})
 }
 
+// originRepository resolves a pair's hostname to its wired repository. Keep
+// the pair for the checkout route when the repository is named before wiring.
+func originRepository(stateDir, name string) (string, *workflow.ServiceMeta) {
+	if name == "" {
+		return "", nil
+	}
+	pair, _ := workflow.FindServiceMeta(stateDir, name)
+	if hqPairWired(pair) {
+		return hqRepoNameOf(pair), pair
+	}
+	return name, pair
+}
+
 // originWithdrawWords says how an ask is taken back once the agent no
 // longer needs the pick: withdrawn, so Mate closes its card — never said in
 // chat to be outdated.
@@ -128,33 +142,48 @@ func originWithdrawWords(req ops.OriginRequest) string {
 
 // originAnswerOf answers a checked request from the Mate's state in HQ:
 // connected when the asked address already is the origin of the asked
-// repository, or of another one of the application; else asked. hqAddress and stateDir say where
-// the code comes in (originFromHolder, originHost).
+// repository, or of another one of the application; else asked.
 func originAnswerOf(req ops.OriginRequest, state hq.MateState, hqAddress, orgID, stateDir string) originAnswer {
-	host := originHost(stateDir, req.Repo)
+	repo, pair := originRepository(stateDir, req.Repo)
+	req.Repo = repo
+	appID := ""
+	if state.AppID != nil {
+		appID = *state.AppID
+	}
+	route := repoDevHost(stateDir, appID, repo)
+	if route.host == "" && !route.leased() {
+		switch {
+		case pair == nil:
+			route.host = repo
+		case pair.DevIsPool():
+			route.pool = pair.Hostname
+		default:
+			route.host = pair.Hostname
+		}
+	}
 	if holder, origin := originHolder(req, state); holder != "" {
 		connected := &originConnected{Origin: req, Repo: holder}
 		if holder == req.Repo {
 			return originAnswer{Connected: connected,
 				NextActions: fmt.Sprintf("Nothing was asked: %s is already the origin of %s in HQ. Take its code first, and never ask for a token: %s. %s",
-					req.URL, holder, originFromHQ(host), originKept(req, origin.Mode, host, state.MergeLimited))}
+					req.URL, holder, originFromHQ(route), originKept(req, origin.Mode, route, state.MergeLimited))}
 		}
 		return originAnswer{Connected: connected,
 			NextActions: fmt.Sprintf("Nothing was asked: %s is already the origin of %s in HQ, not of %s. Its code comes from that repository, %s, never from the asked address, and never ask for a token: %s.",
-				req.URL, holder, req.Repo, holder, originFromHolder(req.Repo, holder, state, hqAddress, orgID, stateDir))}
+				req.URL, holder, req.Repo, holder, originFromHolder(route, holder, appID, hqAddress, orgID, stateDir))}
 	}
 	if !ops.IsGitHubRepository(req.URL) {
 		return originAnswer{
 			Requested: &originRequested{Origin: req},
 			NextActions: fmt.Sprintf("Now waiting on the person: Mate asks whether %[2]s follows %[1]s — a repository outside GitHub is only followed, never pushed to; the code is kept in Mate. Tell them in one sentence why, and nothing about how they pick. Never ask for a token in the chat. A message of its own tells you how it ended. Followed: take the code from HQ — %[3]s — then %[4]s; only a public one can be fetched. Declined: nothing changes. %[5]s End your turn.",
-				req.URL, req.Repo, originFromHQ(host), originFollowed(req, host), originWithdrawWords(req)),
+				req.URL, req.Repo, originFromHQ(route), originFollowed(req, route), originWithdrawWords(req)),
 		}
 	}
 	return originAnswer{
 		Requested: &originRequested{Origin: req},
 		NextActions: fmt.Sprintf("Now waiting on the person: Mate asks where the code of %[2]s is kept — on GitHub at %[1]s, or in Mate, only following it. Tell them in one sentence why, and nothing about how they pick. Never ask for a token in the chat. A message of its own tells you what they picked. Either way take the code from HQ first: %[3]s. %[4]s Which they picked, that message says. %[5]s %[6]s Declined: nothing changes; should its code still come in, %[7]s. %[8]s End your turn.",
-			req.URL, req.Repo, originFromHQ(host), originMainFromGitHub, "Kept on GitHub: "+originOnGitHub(host, state.MergeLimited), originInMate(req, host),
-			originAsItsOwnBranch(host, "fetch "+req.URL+" HEAD:<branch>"), originWithdrawWords(req)),
+			req.URL, req.Repo, originFromHQ(route), originMainFromGitHub, "Kept on GitHub: "+originOnGitHub(route, state.MergeLimited), originInMate(req, route),
+			originAsItsOwnBranch(route, "fetch "+req.URL+" HEAD:<branch>"), originWithdrawWords(req)),
 	}
 }
 
@@ -168,45 +197,45 @@ const originMainFromGitHub = "Connected, HQ takes the repository's `main` from G
 	"your own setup goes in after it, as an ordinary change on a branch cut from that `main` — on GitHub a pull request, merged by squash."
 
 // originAsItsOwnBranch is how code HQ takes from no origin comes in: its
-// history, put on a branch by onto (a git command's arguments, run in host's
-// dev service), pushed exactly as it is and its change opened from that
+// history, put on a branch by onto (a git command's arguments), pushed
+// exactly as it is and its change opened from that
 // branch — merged, HQ makes that history `main`. It is never merged or
 // rebased onto the initial commit HQ made `main` with, which would leave
 // `main` holding commits its origin never had.
-func originAsItsOwnBranch(host, onto string) string {
+func originAsItsOwnBranch(route repoRoute, onto string) string {
 	return fmt.Sprintf("its history goes in exactly as it is, as a branch of its own (%s) "+
 		"on which you open a draft with `zerops_workflow action=\"open-change\" branch=\"<branch>\" title=\"<what it brings in>\"`. "+
 		"HQ makes that history `main` on merge. Never merge or rebase it onto `main`'s initial commit, or merge that commit into it",
-		inDevService(host, onto, "push origin <branch>"))
+		route.git(onto, "push origin <branch>"))
 }
 
-// inDevService is cmds — each a git command's arguments — run one after
-// another in host's dev service through `zcp git`, which runs git in the
-// checkout zcp's record names and answers it for HQ and, to read, GitHub
-// (docs/spec-mate.md §6.8): one command line in backticks, stopping at the
-// first that fails.
-func inDevService(host string, cmds ...string) string {
-	return repoRoute{host: host}.git(cmds...)
+// originGitWhere names the checkout for the origin guidance. Classic
+// guidance names its hostname in the git commands.
+func originGitWhere(route repoRoute) string {
+	if route.leased() {
+		return route.where()
+	}
+	return "in its dev service"
 }
 
 // originKept is what the way HQ says the person keeps a connected origin's
-// code means for the pair's checkout, in host's dev service. An HQ older than
+// code means for the pair's checkout. An HQ older than
 // that way says none, and the agent asks the person rather than guess.
-func originKept(req ops.OriginRequest, mode, host string, limited bool) string {
+func originKept(req ops.OriginRequest, mode string, route repoRoute, limited bool) string {
 	switch {
 	case !ops.IsGitHubRepository(req.URL):
-		return "It is only followed: " + originFollowed(req, host) + "; only a public one can be fetched."
+		return "It is only followed: " + originFollowed(req, route) + "; only a public one can be fetched."
 	case mode == hq.OriginOnGitHub:
-		return "Kept on GitHub: " + originOnGitHub(host, limited)
+		return "Kept on GitHub: " + originOnGitHub(route, limited)
 	case mode == hq.OriginFollowed:
-		return originInMate(req, host)
+		return originInMate(req, route)
 	}
 	return fmt.Sprintf("HQ does not say which way the person keeps it: ask them in one sentence — on GitHub, or in Mate, only following it — and end your turn; their answer picks one of these. %s %s",
-		"Kept on GitHub: "+originOnGitHub(host, limited), originInMate(req, host))
+		"Kept on GitHub: "+originOnGitHub(route, limited), originInMate(req, route))
 }
 
 // originOnGitHub is how a repository whose code is kept on GitHub is worked
-// on in host's dev service: as every other. Its checkout's origin is its
+// on in its checkout. Its origin is its
 // repository in HQ, which mirrors GitHub both ways — the wiring keeps it
 // there (hqPairOrigin), never GitHub, never a second remote; work goes on a
 // branch of the agent's own, pushed to origin, and its change is opened
@@ -216,50 +245,40 @@ func originKept(req ops.OriginRequest, mode, host string, limited bool) string {
 // and `zcp git` refuses a push to GitHub (docs/spec-mate.md §6.8) — so
 // neither the agent's own pull request nor its own push there is where the
 // work ends.
-func originOnGitHub(host string, limited bool) string {
+func originOnGitHub(route repoRoute, limited bool) string {
 	return fmt.Sprintf("the checkout's origin is its repository in HQ, which mirrors GitHub both ways — ZCP keeps it there: never point origin at GitHub and never add GitHub as a remote. "+
-		"Work on it in its dev service as on any repository: %s, a branch of your own (%s), commit, %s, and open a draft with `zerops_workflow action=\"open-change\" branch=\"<branch>\" title=\"<what it does>\"`. "+
+		"Work on it %s as on any repository: %s, a branch of your own (%s), commit, %s, and open a draft with `zerops_workflow action=\"open-change\" branch=\"<branch>\" title=\"<what it does>\"`. "+
 		"After Accept, HQ alone puts that branch on GitHub and opens its pull request there. %s "+
 		"Never push to GitHub — HQ alone does, and `zcp git` refuses it. Never push `main` and never force-push: `main` moves only by a merge, and GitHub's default branch with it.",
-		inDevService(host, "fetch origin"), inDevService(host, "checkout -b <branch> origin/main"), inDevService(host, "push origin <branch>"),
+		originGitWhere(route), route.git("fetch origin"), route.git("checkout -b <branch> origin/main"), route.git("push origin <branch>"),
 		sentenceOf(whoMerges(limited)+" merges the accepted work in Mate"))
 }
 
 // originInMate keeps HQ the checkout's origin and follows the repository.
-func originInMate(req ops.OriginRequest, host string) string {
-	return "Kept in Mate: HQ stays the origin and GitHub is only followed — " + originFollowed(req, host) +
+func originInMate(req ops.OriginRequest, route repoRoute) string {
+	return "Kept in Mate: HQ stays the origin and GitHub is only followed — " + originFollowed(req, route) +
 		"; a private one is read with HQ's read token for it, and when HQ holds none, say so."
 }
 
-// originHost is the dev service whose checkout repo's code comes into: the
-// dev half of the pair the records keep under that hostname — `zcp git` runs
-// git in the directory the record says its deploys run in, a code-volume
-// pair's volume — else repo itself, a service the records do not name yet.
-func originHost(stateDir, repo string) string {
-	if meta, err := workflow.FindServiceMeta(stateDir, repo); err == nil && meta != nil {
-		return meta.Hostname
-	}
-	return repo
-}
-
 // originFollowed adds the repository as a fetch-only `upstream` beside HQ's
-// origin, in host's dev service: a push to it is refused by git itself. A
+// origin in the checkout. A push to it is refused by git itself. A
 // GitHub one is fetched through `zcp git`, which zcp answers for the
 // repository's origin with HQ's read token for a private one when HQ holds
 // one, and HQ takes its `main` itself; one elsewhere first comes in as a
 // branch of its own (originAsItsOwnBranch), its new work merged only once
 // `main` shares its history.
-func originFollowed(req ops.OriginRequest, host string) string {
-	follow := inDevService(host, "remote add upstream "+req.URL, "remote set-url --push upstream no_push", "fetch upstream")
-	merge := inDevService(host, "merge upstream/main")
+func originFollowed(req ops.OriginRequest, route repoRoute) string {
+	where := originGitWhere(route)
+	follow := route.git("remote add upstream "+req.URL, "remote set-url --push upstream no_push", "fetch upstream")
+	merge := route.git("merge upstream/main")
 	if ops.IsGitHubRepository(req.URL) {
-		return fmt.Sprintf("in its dev service: %s, and take its new work in on a branch of your own with %s", follow, merge)
+		return fmt.Sprintf("%s: %s, and take its new work in on a branch of your own with %s", where, follow, merge)
 	}
 	// HQ takes `main` from GitHub alone: a repository followed elsewhere
 	// first comes in as a branch of its own.
-	return fmt.Sprintf("in its dev service: %s; "+
+	return fmt.Sprintf("%s: %s; "+
 		"while `main` still holds only HQ's initial commit, %s; after that, take its new work in on a branch of your own with %s",
-		follow, originAsItsOwnBranch(host, "checkout -b <branch> upstream/main"), merge)
+		where, follow, originAsItsOwnBranch(route, "checkout -b <branch> upstream/main"), merge)
 }
 
 // originHolder is the repository in HQ the asked address already is the
@@ -281,11 +300,11 @@ func originHolder(req ops.OriginRequest, state hq.MateState) (string, hq.RepoOri
 	return holder, held
 }
 
-// originFromHQ takes the code of the checkout's origin into host's checkout
+// originFromHQ takes the code of the checkout's origin into the checkout
 // (originTake).
-func originFromHQ(host string) string { return originTake(host, "fetch origin main") }
+func originFromHQ(route repoRoute) string { return originTake(route, "fetch origin main") }
 
-// originTake runs fetch — a git fetch's arguments — in host's dev service
+// originTake runs fetch — a git fetch's arguments — in the checkout
 // through `zcp git` and takes the fetched main in. Taken onto an untouched
 // repository, main is the origin's own history and shares nothing with HQ's
 // seed, so a checkout holding only the seed — one commit of the empty tree,
@@ -297,37 +316,36 @@ func originFromHQ(host string) string { return originTake(host, "fetch origin ma
 // so a `zcp git` that fails — ssh, a restarting service — stops the chain
 // before anything is decided; a merge-base that fails for any reason but "no
 // common history" (its status 1) decides nothing either.
-func originTake(host, fetch string) string {
-	git := func(args string) string { return "zcp git " + host + " " + args }
-	return fmt.Sprintf("in its dev service: `%s && n=$(%s) && t=$(%s) && "+
+func originTake(route repoRoute, fetch string) string {
+	git := route.gitCommand
+	return fmt.Sprintf("%s: `%s && n=$(%s) && t=$(%s) && "+
 		"if [ \"$n\" = 1 ] && [ -z \"$t\" ]; then %s; "+
 		"elif %s >/dev/null; then %s; "+
 		"elif [ $? = 1 ]; then h=$(%s) && %s && %s; fi` — work of its own sharing no history with that main stays on its branch `own-history-<commit>`; carry what it needs over with %s onto a branch cut from main",
-		git(fetch), git("rev-list --count HEAD"), git("ls-tree HEAD"),
+		originGitWhere(route), git(fetch), git("rev-list --count HEAD"), git("ls-tree HEAD"),
 		git("reset --keep FETCH_HEAD"),
 		git("merge-base HEAD FETCH_HEAD"), git("merge --no-edit FETCH_HEAD"),
 		git("rev-parse --short=12 HEAD"), git(`branch -f "own-history-$h"`), git("reset --keep FETCH_HEAD"),
-		inDevService(host, "cherry-pick <commit>"))
+		route.git("cherry-pick <commit>"))
 }
 
 // originFromHolder takes the code of holder, another repository in HQ, into
-// a pair's checkout: into holder's own, when it is one of this project's
-// services; else, since an HQ repository of the application can belong to a
-// sibling Mate's project and name no host here, fetched into the asked
-// repository's from HQ — also when the person keeps holder's code on GitHub:
+// its checkout if the project has one, else fetched into the asked
+// repository's checkout from HQ — also when the person keeps holder's code on GitHub:
 // HQ's `main` is GitHub's default branch while the two follow each other,
 // under the one name `main`, and the Mate's own credential answers it.
-func originFromHolder(repo, holder string, state hq.MateState, hqAddress, orgID, stateDir string) string {
-	if meta, err := workflow.FindServiceMeta(stateDir, holder); err == nil && meta != nil {
-		return originFromHQ(meta.Hostname)
+func originFromHolder(asked repoRoute, holder, appID, hqAddress, orgID, stateDir string) string {
+	route := repoDevHost(stateDir, appID, holder)
+	if route.host != "" || route.leased() {
+		return originFromHQ(route)
 	}
-	appID := ""
-	if state.AppID != nil {
-		appID = *state.AppID
+	// A classic pair can have a local checkout before it is wired.
+	if _, pair := originRepository(stateDir, holder); pair != nil && !hqPairWired(pair) && !pair.DevIsPool() {
+		return originFromHQ(repoRoute{host: pair.Hostname})
 	}
 	holderURL, err := hq.RepoURLAt(hqAddress, orgID, appID, holder)
 	if err != nil {
 		return "(HQ's address for it cannot be built: " + err.Error() + ")"
 	}
-	return originTake(originHost(stateDir, repo), "fetch "+holderURL+" main")
+	return originTake(asked, "fetch "+holderURL+" main")
 }

@@ -16,10 +16,12 @@ import (
 type OriginRequest struct {
 	// URL is the origin's https address, canonical (topology.CanonicalRepoURL).
 	URL string `json:"url"`
-	// Repo is the repository in HQ the pair will wire: its dev hostname.
+	// Repo is where the code will live in HQ. A pooled plan names it.
 	Repo string `json:"repo"`
 	Why  string `json:"why"`
 }
+
+const originRepoPlanHelp = "Use the plan's repository (for one part, its name, such as app) or the dev service's hostname in a project without a pool."
 
 // NewOriginRequest checks an origin request and writes nothing.
 func NewOriginRequest(rawURL, repo, why string) (OriginRequest, error) {
@@ -28,7 +30,7 @@ func NewOriginRequest(rawURL, repo, why string) (OriginRequest, error) {
 		return OriginRequest{}, err
 	}
 	if perr := platform.ValidateHostname(repo); perr != nil {
-		perr.Suggestion = "repo is the repository in HQ the pair will wire: the dev service's hostname, as you will bootstrap it (appdev)."
+		perr.Suggestion = "repo is the HQ repository where the code will live. " + originRepoPlanHelp
 		return OriginRequest{}, perr
 	}
 	if err := validateRequestLine("why", why, RequestWhyMax,
@@ -47,7 +49,7 @@ type OriginWithdrawal struct {
 }
 
 // NewOriginWithdrawal checks a withdrawal and writes nothing: the address is
-// checked as a request's is, and repo, when given, is a hostname.
+// checked as a request's is, and a given repo names the requested repository.
 func NewOriginWithdrawal(rawURL, repo string) (OriginWithdrawal, error) {
 	origin, err := originURL(rawURL)
 	if err != nil {
@@ -55,7 +57,7 @@ func NewOriginWithdrawal(rawURL, repo string) (OriginWithdrawal, error) {
 	}
 	if repo = strings.TrimSpace(repo); repo != "" {
 		if perr := platform.ValidateHostname(repo); perr != nil {
-			perr.Suggestion = "repo is the repository in HQ the ask named — the dev service's hostname — or omit it to withdraw every ask naming the address."
+			perr.Suggestion = "Pass the repository the ask named or omit repo to withdraw every ask of the address. " + originRepoPlanHelp
 			return OriginWithdrawal{}, perr
 		}
 	}

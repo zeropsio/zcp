@@ -12,8 +12,7 @@ import (
 // with the person's GitHub accounts and repositories, and the person connects
 // it through HQ themselves, so no token or address crosses the conversation.
 type MirrorRequest struct {
-	// Repo is the repository in HQ to connect: its name in the application,
-	// a dev hostname.
+	// Repo is the name of the repository in HQ to connect.
 	Repo string `json:"repo"`
 	// Why is the one line the card shows, "" when the agent gives none.
 	Why string `json:"why,omitempty"`
@@ -59,17 +58,17 @@ func NewMirrorWithdrawal(repo string) (MirrorWithdrawal, error) {
 	return MirrorWithdrawal{Repo: repo}, nil
 }
 
-// mirrorRepo is repo checked as the name of a repository in HQ, which names
-// each after its pair's dev hostname.
+// mirrorRepo validates the name of an application repository.
 func mirrorRepo(repo string) (string, error) {
+	const hint = "Use the name of the repository in HQ to connect (hqRepo in status)."
 	repo = strings.TrimSpace(repo)
 	if repo == hq.RecipeRepo {
 		return "", platform.NewPlatformError(platform.ErrInvalidParameter,
 			"The recipe repository cannot be connected to GitHub",
-			"repo is the repository in HQ to connect, by its name in the application — the dev service's hostname (app).")
+			hint)
 	}
 	if perr := platform.ValidateHostname(repo); perr != nil {
-		perr.Suggestion = "repo is the repository in HQ to connect, by its name in the application — the dev service's hostname (app)."
+		perr.Suggestion = hint
 		return "", perr
 	}
 	return repo, nil

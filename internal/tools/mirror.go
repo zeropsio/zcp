@@ -19,7 +19,7 @@ import (
 // it through HQ themselves.
 type MirrorInput struct {
 	Action string `json:"action"        jsonschema:"request, or withdraw: take back an ask no longer needed (re-planned, asked by mistake)"`
-	Repo   string `json:"repo"          jsonschema:"The repository in HQ to connect to GitHub, by its name in the application: the dev service's hostname (app)"`
+	Repo   string `json:"repo"          jsonschema:"The repository in HQ to connect to GitHub, by its name in the application (hqRepo in status)"`
 	Why    string `json:"why,omitempty" jsonschema:"request: one short line the card shows, why the code goes to GitHub"`
 }
 

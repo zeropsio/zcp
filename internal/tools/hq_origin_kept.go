@@ -322,7 +322,7 @@ func hqKeptOnGitHub(stateDir string, limited bool) []string {
 			continue
 		}
 		lines = append(lines, fmt.Sprintf("%s: its code is on GitHub at %s, which HQ mirrors, and its checkout's origin is its repository in HQ: %s",
-			m.Hostname, m.HQ.Origin.URL, originOnGitHub(m.Hostname, limited)))
+			m.Hostname, m.HQ.Origin.URL, originOnGitHub(repoRoute{host: m.Hostname}, limited)))
 	}
 	return lines
 }

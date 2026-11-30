@@ -3692,28 +3692,29 @@ reaches with a person's token, is only ever followed. The person picks in HQ the
 crosses the conversation.
 
 - **zcp.** `zerops_origin action=request` (Mate-gated, §2.0) takes `url`, the repository's https
-  address (canonical, `topology.CanonicalRepoURL`); `repo`, the repository in HQ the pair will
-  wire — its dev hostname (§6, `hqRepoNameOf`); and a one-line `why`. A URL carrying a credential,
+  address (canonical, `topology.CanonicalRepoURL`), `repo`, the repository in HQ where the code will
+  live, and a one-line `why`. Use the plan's repository (for one part, its name, such as `app`), or
+  the dev service's hostname in a project without a pool. zcp resolves the hostname of either half
+  of a wired pair to the repository in its record. A URL carrying a credential,
   a query or a fragment is refused, and no refusal echoes the URL; an address past `owner/name`,
   a page inside the repository, is refused asking for the repository's address. No input takes a
   token. It writes nothing and reads the Mate's state (§2.8) once: `connected` (`origin`; `repo`, the
   HQ repository holding it), nothing asked, when `url` already is the origin of `repo` in HQ's
   `repos`, or else of another repository of the application, which the answer names as where the
-  code comes from: in that repository's own working copy when it is one of this project's
-  services (`FindServiceMeta`), else fetched into `repo`'s from HQ's
-  `/git/<orgId>/<appId>/<name>.git` — also when the person keeps that repository's code on GitHub:
+  code comes from: in that repository's own working copy when this project has one, else fetched
+  into `repo`'s from HQ's `/git/<orgId>/<appId>/<name>.git` — also when the person keeps that
+  repository's code on GitHub:
   HQ's `main` is GitHub's default branch while the two follow each other — since an application's
   repository can be a sibling Mate's and name no host here — compared by
   `topology.SameRepoURL` (canonical form, any case). Otherwise, and from an HQ older than `repos`,
   `requested` (`origin`: `url`, `repo`, `why`), telling the agent to say only why, in one sentence,
-  and end its turn. Both answers say how the code comes in, all of it in the pair's dev service
-  through `zcp git <host>` (§6.8), which runs git in the checkout zcp's record names — a
-  code-volume pair's volume — never on the mount: first `main` from the checkout's origin, a
+  and end its turn. Both answers say how the code comes in, through `zcp git <alias>` in a lease
+  of the repository's dev pool or `zcp git <host>` in the dev service (§6.8), including a
+  code-volume pair's checkout. First comes `main` from the checkout's origin, a
   checkout holding only HQ's seed moving onto it, one sharing history merging it, one with work
   sharing none keeping that work on its branch `own-history-<commit>` and moving onto it — each read
   the decision rests on an assignment chained with `&&` (`n=$(zcp git <host> rev-list --count HEAD)
-  && …`), so a failed call stops the take before anything is decided
-  (`TestOriginTake_SubstitutionsFailClosedThroughZcpGit`); then per pick — kept on
+  && …`), so a failed call stops the take before anything is decided. Then per pick — kept on
   GitHub, the checkout's origin stays its repository in HQ (below), never GitHub and never a second
   remote, and work goes on a branch of the agent's own, pushed to that origin, its change opened
   after the push (`open-change`): HQ puts the branch on GitHub and opens its pull request, and the
@@ -3733,8 +3734,8 @@ crosses the conversation.
   only after that. The tool's description says the ask comes before a repository's code does.
 - **Withdraw.** `zerops_origin action=withdraw` takes `url` (required: the address as it was asked,
   checked and canonicalised as a request's) and `repo` (optional: the HQ repository the ask named,
-  a hostname). The agent withdraws an ask it no longer needs — it re-planned, the repository was
-  retired, it asked by mistake — instead of telling the person in chat that a card is outdated (the
+  resolved as for a request). The agent withdraws an ask it no longer needs — it re-planned, the
+  repository was retired, it asked by mistake — instead of telling the person in chat that a card is outdated (the
   tool description and every `requested` answer say so). It writes nothing and asks HQ nothing; it
   answers `{"withdrawn":{"origin":{"url":"<url>","repo":"<repo>"}},"nextActions":"…"}` —
   `withdrawn.origin.repo` is the repository the withdrawn ask named (never `connected.repo`, the one
@@ -3955,7 +3956,7 @@ mirrors it (§5.10, *A repository HQ mirrors to GitHub*). No
 token or address crosses the conversation.
 
 - **Request.** `zerops_mirror action=request` (Mate-gated, §2.0) takes `repo`, the repository in
-  HQ by its name in the application — a dev hostname — and an optional one-line `why` the card
+  HQ by its name in the application (`hqRepo` in status), and an optional one-line `why` the card
   shows. It writes nothing. It reads the Mate's state (§2.8) once for the application, then the
   application's repositories with their remotes (`GET /api/apps/:appId/repos`, the project key;
   `hq.Client.AppRepos`). A `repo` the application does not have, or the recipe repository (`group`), is refused naming the ones it has;
