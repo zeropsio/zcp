@@ -333,7 +333,7 @@ func TestReviewSetup_RBReadiness_PublicStage_UsesProbePath(t *testing.T) {
 
 // witness: internal/tools/review_build_run.go | s.public || listens → s.public
 // witness: internal/ops/review_readiness.go | if dynamic { → if false {
-// witness: internal/tools/review_build_run.go | port: port.Port, → port: port.Port + 1,
+// witness: internal/tools/review_build_run.go | port, hasPort := ops.PreferredHTTPPort(read.svc.Ports) → port, _ := ops.PreferredHTTPPort(read.svc.Ports); hasPort := false
 func TestReviewStage_RBListener_PooledListenerNeedsCandidatePort(t *testing.T) {
 	t.Parallel()
 	const (
