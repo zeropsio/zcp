@@ -2582,8 +2582,51 @@ is a work build's candidate of that main and head. Any other build ID that zcp t
 candidate.
 Only a passing Accept records an Accepted version, keeps its refs and queues GitHub delivery.
 
-The stage locks cover the taken build’s execution and bounded reporting to HQ. The observer
-uses the link to reconcile an ambiguous Take for Accept or Rebuild. The finish reports each
+The stage locks cover the taken build’s execution and its reports. The observer
+uses the link to reconcile an ambiguous Take for Accept or Rebuild. The tables below are the
+whole model of a run. A build is one of:
+
+| Row | Build state | Event | Next |
+| --- | --- | --- | --- |
+| B1 | queued on the link | no other build is being taken and `main` is known | taking |
+| B2 | taking | HQ answered the Take, or may have recorded it | taken |
+| B3 | taking | the attempt ended and HQ cannot have recorded the Take | to take, on the next link wake |
+| B4 | building on the link, no run here | zcp started, or the link came back | taken |
+| B5 | taken | a part failed, every part passed, or a wait gave up | ended, with its Finish |
+| B6 | taking, taken | HQ withdrew the build (Stop or void) | withdrawn: no Finish, its stages and turn are free |
+
+Each part of a taken build has one state. Its first is unread, also after a restart of zcp: a
+resumed take is a fresh read into the same rows, and only the steps HQ recorded are carried over.
+
+| Row | Part state | Observation | Next |
+| --- | --- | --- | --- |
+| P1 | unread, submitted | the stage did not answer, or the candidate neither serves nor builds | unchanged, W2 |
+| P2 | unread | the stage has no candidate of this build | to submit |
+| P3 | submitted | the stage has no candidate of this build | unchanged, W2 |
+| P4 | unread, submitted | the candidate's build is live | building |
+| P5 | unread, submitted | the candidate is the active version | probing |
+| P6 | unread, submitted | the candidate failed | failed in that phase, the reason from the phase's owner |
+| P7 | to submit | the submit was accepted | building |
+| P8 | to submit | the submit was asked and its answer is lost | submitted |
+| P9 | to submit | the source cannot be built (conflict, setup, fetch) | failed in build |
+| P10 | to submit | the submit was not asked | unread, W2 |
+| P11 | building | the process ended and the stage was read again | as P5 or P6, else submitted, W2 |
+| P12 | probing | healthy; unhealthy; could not be verified | passed; failed in health; submitted, W2 |
+
+A part is submitted at most once in one run. An Accept first reads every stage: when each one's
+active version is a work build's candidate of its main and head, P5 reads that version as the
+candidate and no part is submitted in this take, also after a restart. While one part's candidate is in P1 the run
+submits no other part. A run waits for three causes and for nothing else:
+
+| Row | Wait | Tries | Ends |
+| --- | --- | --- | --- |
+| W1 | another writer holds a stage | none | with that holder, a Stop or a void |
+| W2 | a stage does not answer | 1, 5 and 15 minutes | unavailable |
+| W3 | HQ does not answer | its own 1, 5 and 15 minutes | unavailable |
+
+In W1 a build keeps its turn among the builds for its stages, in take order. In W2 and W3 it gives
+up its stages and its turn. Once it holds them again every part it did not see failed is
+read again. The finish reports each
 taken part and, on a pass, the built tree and environment snapshot. A passing public part
 carries the deployed version's public probe URL. A part with no public route by intent or
 without HTTP service can pass without a public probe. The snapshot carries service
