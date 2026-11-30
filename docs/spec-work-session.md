@@ -289,6 +289,10 @@ Infrastructure session is rendered without a Work Session block.
 
 ### 6.1 `action="start" workflow="develop"`
 
+A start trims `intent` and refuses an empty value before reading topology,
+choosing an edit or pool briefing, or changing a work session. The stated task
+is required even for a stateless develop variant.
+
 1. Gather ServiceMetas. If empty and live services exist → auto-adopt
    (bootstrap fast-path, transparent).
 2. Filter to complete runtime metas.

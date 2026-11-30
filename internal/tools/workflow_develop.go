@@ -69,6 +69,13 @@ func blockedManualHosts(stateDir string, scope []string) []string {
 // Synthesize → BuildPlan → RenderStatus): runtime, strategy, mode and
 // environment axes of the envelope drive which atoms match.
 func handleDevelopBriefing(ctx context.Context, engine *workflow.Engine, client platform.Client, projectID string, input WorkflowInput, rt runtime.Info, sshDeployer ops.SSHDeployer) (*mcp.CallToolResult, any, error) {
+	input.Intent = strings.TrimSpace(input.Intent)
+	if input.Intent == "" {
+		return convertError(platform.NewPlatformError(
+			platform.ErrInvalidParameter,
+			"Develop start requires a non-empty intent.",
+			"Pass intent with one sentence saying what this task will change or verify."), WithRecoveryStatus()), nil, nil
+	}
 	if envelope, edit := editScopeEnvelope(ctx, client, engine.StateDir(), projectID, rt, input.Scope); edit {
 		return renderEditBriefing(ctx, engine, client, projectID, rt, sshDeployer, envelope, input.Scope), nil, nil
 	}
@@ -354,7 +361,7 @@ type developRuntimeList struct {
 // A pool keying its pair (DevIsPool) is no runtime develop deploys or
 // verifies — its containers are leased, one per branch, and its stage
 // deploys from a lease of it (docs/spec-workflows.md §13 PM-10). Its key
-// goes to devPools; a scope naming it is refused by name.
+// goes to devPools; a scope naming it stands for the pair's stages.
 func developRuntimes(metas []*workflow.ServiceMeta) developRuntimeList {
 	allRuntimes := workflow.ManagedRuntimeIndex(metas)
 	out := developRuntimeList{
@@ -363,12 +370,14 @@ func developRuntimes(metas []*workflow.ServiceMeta) developRuntimeList {
 	}
 	for h, m := range allRuntimes {
 		switch {
+		case m.DevIsPool() && h == m.Hostname:
+			// The pool marker is stronger than a legacy mode left on the
+			// re-keyed record: the pool key is never a local project key.
+			out.devPools[h] = m
 		case m.Mode == topology.PlanModeLocalOnly:
 			out.hasLocalOnly = true
 		case m.Mode == topology.PlanModeLocalStage && h == m.Hostname:
 			// the project-name key; the stage-hostname key remains
-		case m.DevIsPool() && h == m.Hostname:
-			out.devPools[h] = m
 		case !m.IsComplete(), m.Mode == "" && !m.HasStage():
 		default:
 			out.metas[h] = m
