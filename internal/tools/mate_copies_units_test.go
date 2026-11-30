@@ -481,7 +481,7 @@ func (mateCopySwarm) Release(_ context.Context, id, _ string, _ bool) (platform.
 
 // non-parallel: terminal release publishes through the process environment.
 // witness: internal/tools/hq_lease_completion.go | case hq.ChangeMerged, hq.ChangeClosed: → case hq.ChangeOpen, hq.ChangeClosed:
-// witness: internal/tools/hq_lease_completion.go | if leaseSessionsInUse(stateDir, lease, alive) > 0 { → if false {
+// witness: internal/tools/hq_lease_completion.go | if leaseSessionsInUse(stateDir, lease, alive) > 0 { → if leaseSessionsInUse(stateDir, lease, alive) < 0 {
 // witness: internal/tools/hq_dev_git.go | if completionPending { → if false {
 func TestMateCopies_MCLeaseLife_TerminalChangeReleasesAfterTheTurn(t *testing.T) {
 	for _, tc := range []struct {

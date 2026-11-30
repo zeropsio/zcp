@@ -333,7 +333,7 @@ func TestReviewSetup_RBReadiness_PublicStage_UsesProbePath(t *testing.T) {
 
 // witness: internal/tools/review_build_run.go | s.public || listens → s.public
 // witness: internal/ops/review_readiness.go | if dynamic { → if false {
-// witness: internal/tools/review_build_run.go | port: port.Port, → port: 0,
+// witness: internal/tools/review_build_run.go | port: port.Port, → port: port.Port + 1,
 func TestReviewStage_RBListener_PooledListenerNeedsCandidatePort(t *testing.T) {
 	t.Parallel()
 	const (
@@ -2278,7 +2278,7 @@ func TestPreviewWatch_RBHolder_ReportsOnlyABuildThatHoldsAStage(t *testing.T) {
 
 // witness: internal/tools/review_build.go | if last.Wait == "" { → if last.Wait != "" {
 // witness: internal/tools/review_build_run.go | = build.Wait, build.Reason, build.RetryAt → = "", build.Reason, build.RetryAt
-// witness: internal/tools/review_build_run.go | release, err = previewLockStages(waitCtx, r.d, r.work.place, bindings, nil, func(holder string) { → release, err = previewLockStages(waitCtx, r.d, r.work.place, bindings, cancel, func(holder string) {
+// witness: internal/tools/review_build_run.go | waitCtx, cancel := context.WithCancel(ctx) → waitCtx, cancel := context.WithCancel(ctx); cancel()
 func TestPreviewWatch_RBRelease_AHeldStageIsTakenOnItsRelease(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
