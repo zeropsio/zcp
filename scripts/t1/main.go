@@ -8,8 +8,8 @@
 // after "- "). Its case is the one top-level Test function in a tracked *_test.go without a
 // //go:build line whose second "_"-separated name segment equals the id without its hyphens,
 // compared case-insensitively (SV-READY names TestStandupVerdict_SVReady_…). Every id is mapped
-// before anything runs; the cases then run in one go test command. The budget counts the
-// packages' own run time from go test's JSON stream, not compilation, which the build cache owns.
+// before anything runs; one go test command selects the cases and reuses cached package results.
+// The budget counts the packages' own run time from go test's JSON stream, not compilation.
 // Everything goes to stderr; the last line is "T1: N cases, S.Ss".
 package main
 
@@ -107,7 +107,7 @@ func runCases(root string, cases []unit.Case) error {
 	}
 	sort.Strings(dirs)
 
-	args := append([]string{"test", "-count=1", "-json", "-run", "^(" + strings.Join(names, "|") + ")$"}, dirs...)
+	args := append([]string{"test", "-json", "-run", "^(" + strings.Join(names, "|") + ")$"}, dirs...)
 	cmd := exec.CommandContext(context.Background(), "go", args...)
 	cmd.Dir = root
 	cmd.Stderr = os.Stderr
@@ -122,6 +122,7 @@ func runCases(root string, cases []unit.Case) error {
 	output := map[string]*bytes.Buffer{} // package + "\x00" + test → its output
 	var failed []string
 	passed, elapsed := 0, 0.0
+	cachedPackages := 0
 	sc := bufio.NewScanner(stdout)
 	sc.Buffer(make([]byte, 0, 1<<16), 1<<24)
 	for sc.Scan() {
@@ -135,6 +136,9 @@ func runCases(root string, cases []unit.Case) error {
 		case "build-output":
 			fmt.Fprint(os.Stderr, e.Output)
 		case "output":
+			if e.Test == "" && strings.HasPrefix(e.Output, "ok  \t"+e.Package+"\t(cached)") {
+				cachedPackages++
+			}
 			if output[key] == nil {
 				output[key] = &bytes.Buffer{}
 			}
@@ -175,6 +179,7 @@ func runCases(root string, cases []unit.Case) error {
 	if passed != len(cases) && len(failed) == 0 {
 		red = append(red, fmt.Sprintf("%d of %d cases passed", passed, len(cases)))
 	}
+	fmt.Fprintf(os.Stderr, "T1 cache hits: %d of %d packages\n", cachedPackages, len(dirs))
 	fmt.Fprintf(os.Stderr, "T1: %d cases, %.1fs\n", len(cases), elapsed)
 	if elapsed > budgetSeconds {
 		fmt.Fprintf(os.Stderr, "T1 over budget: %.1fs > %.0fs\n", elapsed, budgetSeconds)
