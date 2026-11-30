@@ -8,6 +8,8 @@ import (
 	"sync"
 	"testing"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -249,5 +251,63 @@ func TestPooledPlan_PPRetry_RefusedBirthLeavesDiscoverForTheSamePlan(t *testing.
 		if err != nil || state.Bootstrap.CurrentStepName() != workflow.StepDiscover || state.Bootstrap.Plan != nil {
 			t.Fatalf("after call %d the bootstrap is not at discover without a plan: %v %+v", call, err, state)
 		}
+	}
+}
+
+// witness: internal/tools/pooled_part.go | stageType: rt.StageEffectiveType(), → stageType: rt.Type,
+func TestPooledPlan_PPStage_BirthAndProvisionAgreeOnStageType(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, stageType, wantStage string
+	}{
+		{name: "dev type by default", wantStage: "nodejs@22"},
+		{name: "static stage with Node.js tooling", stageType: "static", wantStage: "static"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			plan := pooledParts("site")
+			plan[0].Runtime.StageType = tt.stageType
+			parts := pooledPartsFromPlan(plan)
+
+			client := platform.NewMock().WithImportResult(&platform.ImportResult{})
+			birth := pooledBirth{d: standupDeps{batch: batchDeployer{client: client, projectID: "p1",
+				rtInfo: runtime.Info{ServiceName: "zcp"},
+			}}}
+			if err := birth.importParts(t.Context(), parts); err != nil {
+				t.Fatalf("import pooled part: %v", err)
+			}
+			var imported struct {
+				Services []struct {
+					Hostname string `yaml:"hostname"`
+					Type     string `yaml:"type"`
+				} `yaml:"services"`
+			}
+			if err := yaml.Unmarshal([]byte(client.CapturedImportYAML), &imported); err != nil {
+				t.Fatalf("decode parts import: %v", err)
+			}
+			types := make(map[string]string, len(imported.Services))
+			live := make([]platform.ServiceStack, 0, len(imported.Services))
+			for _, svc := range imported.Services {
+				types[svc.Hostname] = svc.Type
+				live = append(live, platform.ServiceStack{
+					Name: svc.Hostname, Status: serviceStatusRunning,
+					ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: svc.Type},
+				})
+			}
+			if types["sitepool"] != "swarm@1" || types["sitestage"] != tt.wantStage {
+				t.Errorf("imported types = %v, want sitepool swarm@1 and sitestage %s", types, tt.wantStage)
+			}
+			if tier := parts[0].tierPair("site", ""); tier.Dev.Type != "swarm@1" || tier.Stages[0].Type != tt.wantStage {
+				t.Errorf("stand-up pair = %+v, want pool swarm@1 and stage %s", tier, tt.wantStage)
+			}
+			checker := checkProvision(client.WithServices(live), nil, "p1", nil)
+			got, err := checker(t.Context(), &workflow.ServicePlan{Targets: pooledPlanTargets(plan)}, nil)
+			if err != nil {
+				t.Fatalf("check provision: %v", err)
+			}
+			if !got.Passed {
+				t.Errorf("provision failed on the imported types: %+v", got.Checks)
+			}
+		})
 	}
 }

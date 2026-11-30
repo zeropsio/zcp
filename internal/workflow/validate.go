@@ -161,8 +161,8 @@ type RuntimeTarget struct {
 	ExplicitStage string        `json:"stageHostname,omitempty"` // explicit stage hostname for standard mode
 	// StageType is the stage half's runtime type when it differs from Type
 	// (cross-type pair, e.g. dev nodejs → stage static). Empty means the
-	// stage half is the same type as Type. Derive-only (DeriveRecipePlan sets
-	// it from the recipe shape); agent-authored plans leave it empty.
+	// stage half is the same type as Type. Recipe plans derive it from their
+	// shape. A Mate's pooled plan can choose it separately from the dev toolchain.
 	StageType string `json:"stageType,omitempty"`
 	// BuildFromGit is the recipe runtime's buildFromGit source URL. Derive-only
 	// (DeriveRecipePlan sets it from the recipe shape); agent-authored plans
@@ -209,8 +209,7 @@ type RuntimeTarget struct {
 
 // StageEffectiveType returns the stage half's runtime type: StageType when set
 // (cross-type pair, e.g. nodejs dev → static stage), else Type. Consumers that
-// validate/check/snapshot the stage half MUST use this — reading Type directly
-// mis-types a cross-type stage as the dev type (R3-P4 / Codex #4).
+// create, check or snapshot the stage half use this.
 func (r RuntimeTarget) StageEffectiveType() string {
 	if r.StageType != "" {
 		return r.StageType

@@ -36,13 +36,14 @@ const SeedPreviewPortBase = 4000
 const seedIdleStart = "zsc noop --silent"
 
 // PoolPart is one pooled part as the template reads it: the part (its stage
-// setup's name), its pool and stage hostnames, the part's runtime type and
+// setup's name), its pool and stage hostnames, the dev and resolved stage types, and
 // the pool's maxContainers (bundle.DefaultPoolMaxContainers for 0).
 type PoolPart struct {
 	Part          string
 	Pool          string
 	Stage         string
-	Type          string
+	DevType       string
+	StageType     string
 	MaxContainers int
 }
 
@@ -95,12 +96,13 @@ func (e *SeedBaseError) Error() string {
 }
 
 type seedPartBases struct {
-	build, poolRun, stageRun string
+	build, poolRun string
 }
 
-// seedBases maps the part's type to the bases of its pool and stage setups.
-func seedBases(typ string, catalog *schema.Schemas) (seedPartBases, error) {
-	bases := seedPartBases{build: typ, poolRun: typ, stageRun: typ}
+// seedBases uses the dev type for the build and pool run bases and checks
+// the stage run base the plan resolved.
+func seedBases(typ, stageType string, catalog *schema.Schemas) (seedPartBases, error) {
+	bases := seedPartBases{build: typ, poolRun: typ}
 	switch topology.RuntimeClassFor(typ) {
 	case topology.RuntimeStatic:
 		base, ok := catalog.NewestBuildBase("nodejs")
@@ -129,10 +131,11 @@ func seedBases(typ string, catalog *schema.Schemas) (seedPartBases, error) {
 	if !catalog.HasBuildBase(bases.build) {
 		return seedPartBases{}, &SeedBaseError{Type: typ, Field: "build.base", Base: bases.build}
 	}
-	for _, base := range []string{bases.poolRun, bases.stageRun} {
-		if !catalog.HasRunBase(base) {
-			return seedPartBases{}, &SeedBaseError{Type: typ, Field: "run.base", Base: base}
-		}
+	if !catalog.HasRunBase(bases.poolRun) {
+		return seedPartBases{}, &SeedBaseError{Type: typ, Field: "run.base", Base: bases.poolRun}
+	}
+	if !catalog.HasRunBase(stageType) {
+		return seedPartBases{}, &SeedBaseError{Type: stageType, Field: "run.base", Base: stageType}
 	}
 	return bases, nil
 }
@@ -142,7 +145,7 @@ func SeedFiles(parts []PoolPart, catalog *schema.Schemas) (map[string]string, er
 	doc := seedDoc{Zerops: make([]seedSetup, 0, 2*len(parts))}
 	servers := []devsup.Server{}
 	for _, p := range parts {
-		bases, err := seedBases(p.Type, catalog)
+		bases, err := seedBases(p.DevType, p.StageType, catalog)
 		if err != nil {
 			var baseErr *SeedBaseError
 			if errors.As(err, &baseErr) {
@@ -164,11 +167,11 @@ func SeedFiles(parts []PoolPart, catalog *schema.Schemas) (map[string]string, er
 				Start:           DevsupStart,
 			},
 		})
-		stage := seedSetup{Setup: p.Part, Build: seedBuild{Base: bases.build, DeployFiles: "./"}, Run: seedRun{Base: bases.stageRun}}
-		if topology.RuntimeClassFor(p.Type) == topology.RuntimeDynamic {
+		stage := seedSetup{Setup: p.Part, Build: seedBuild{Base: bases.build, DeployFiles: "./"}, Run: seedRun{Base: p.StageType}}
+		if topology.RuntimeClassFor(p.StageType) == topology.RuntimeDynamic {
 			stage.Run.Start = seedIdleStart
 		}
-		if topology.RuntimeClassFor(p.Type) == topology.RuntimeStatic {
+		if topology.RuntimeClassFor(p.DevType) == topology.RuntimeStatic {
 			// Each declaration's ports must be distinct, even across pools.
 			port := SeedPreviewPortBase - 1 - len(servers)
 			servers = append(servers, devsup.Server{

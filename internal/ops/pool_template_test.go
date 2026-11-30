@@ -62,7 +62,7 @@ func TestPoolTemplate_PTSeedBases_EachTypeTakesItsTablesBases(t *testing.T) {
 	} {
 		t.Run(tc.typ, func(t *testing.T) {
 			t.Parallel()
-			files, err := SeedFiles([]PoolPart{{Part: "app", Pool: "apppool", Stage: "appstage", Type: tc.typ}}, seedCatalog())
+			files, err := SeedFiles([]PoolPart{{Part: "app", Pool: "apppool", Stage: "appstage", DevType: tc.typ, StageType: tc.typ}}, seedCatalog())
 			if tc.field != "" {
 				var baseErr *SeedBaseError
 				if !errors.As(err, &baseErr) {
@@ -84,7 +84,7 @@ func TestPoolTemplate_PTSeedBases_EachTypeTakesItsTablesBases(t *testing.T) {
 		})
 	}
 	noConcrete := &schema.Schemas{ZeropsYml: &schema.ZeropsYmlSchema{BuildBases: []string{"nodejs@latest"}, RunBases: []string{"static"}}}
-	files, err := SeedFiles([]PoolPart{{Part: "web", Pool: "webpool", Type: "static"}}, noConcrete)
+	files, err := SeedFiles([]PoolPart{{Part: "web", Pool: "webpool", DevType: "static", StageType: "static"}}, noConcrete)
 	var baseErr *SeedBaseError
 	if !errors.As(err, &baseErr) || baseErr.Part != "web" || baseErr.Field != "build.base" || baseErr.Base != "" || len(files) != 0 {
 		t.Errorf("no concrete Node.js: files = %v, error = %v", files, err)
@@ -105,7 +105,7 @@ func TestPoolTemplate_PTSeedWeb_EveryWebServerTypeZeropsOffers(t *testing.T) {
 			continue
 		}
 		count++
-		files, err := SeedFiles([]PoolPart{{Part: "web", Pool: "webpool", Type: typ}}, catalog)
+		files, err := SeedFiles([]PoolPart{{Part: "web", Pool: "webpool", DevType: typ, StageType: typ}}, catalog)
 		if err != nil {
 			t.Errorf("type %q: %v", typ, err)
 			continue
@@ -127,7 +127,7 @@ func TestPoolTemplate_PTSeedWeb_EveryWebServerTypeZeropsOffers(t *testing.T) {
 // witness: internal/ops/pool_template.go | Base:            bases.poolRun, → Base:            bundle.PoolType,
 func TestPoolTemplate_PTSeedPool_PoolSetupOnPartTypeUnderSupervisor(t *testing.T) {
 	t.Parallel()
-	files, err := SeedFiles([]PoolPart{{Part: "app", Pool: "apppool", Stage: "appstage", Type: "nodejs@22"}}, seedCatalog())
+	files, err := SeedFiles([]PoolPart{{Part: "app", Pool: "apppool", Stage: "appstage", DevType: "nodejs@22", StageType: "nodejs@22"}}, seedCatalog())
 	if err != nil {
 		t.Fatalf("SeedFiles: %v", err)
 	}
@@ -152,7 +152,7 @@ func TestPoolTemplate_PTSeedPool_PoolSetupOnPartTypeUnderSupervisor(t *testing.T
 // witness: internal/ops/pool_template.go | for port := SeedPreviewPortBase + 1; → for port := SeedPreviewPortBase;
 func TestPoolTemplate_PTSeedPorts_ExactlyOnePreviewPortPerContainer(t *testing.T) {
 	t.Parallel()
-	files, err := SeedFiles([]PoolPart{{Part: "app", Pool: "apppool", Stage: "appstage", Type: "nodejs@22", MaxContainers: 5}}, seedCatalog())
+	files, err := SeedFiles([]PoolPart{{Part: "app", Pool: "apppool", Stage: "appstage", DevType: "nodejs@22", StageType: "nodejs@22", MaxContainers: 5}}, seedCatalog())
 	if err != nil {
 		t.Fatalf("SeedFiles: %v", err)
 	}
@@ -166,7 +166,7 @@ func TestPoolTemplate_PTSeedPorts_ExactlyOnePreviewPortPerContainer(t *testing.T
 	}
 }
 
-// witness: internal/ops/pool_template.go | if topology.RuntimeClassFor(p.Type) == topology.RuntimeStatic { → if topology.RuntimeClassFor(p.Type) != topology.RuntimeStatic {
+// witness: internal/ops/pool_template.go | if topology.RuntimeClassFor(p.DevType) == topology.RuntimeStatic { → if topology.RuntimeClassFor(p.DevType) != topology.RuntimeStatic {
 func TestPoolTemplate_PTSeedPreview_StaticPoolsGetPreviewServers(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -176,17 +176,17 @@ func TestPoolTemplate_PTSeedPreview_StaticPoolsGetPreviewServers(t *testing.T) {
 	}{
 		{
 			name:  "static",
-			parts: []PoolPart{{Part: "web", Pool: "webpool", Type: "static"}},
+			parts: []PoolPart{{Part: "web", Pool: "webpool", DevType: "static", StageType: "static"}},
 			want:  []devsup.Server{{Name: "webpool", Service: "webpool", Port: 3999, Cwd: ".", Preview: true, Command: "npx --yes node-http-server@9.0.2 --port 3999"}},
 		},
 		{
 			name:  "node unchanged",
-			parts: []PoolPart{{Part: "api", Pool: "apipool", Type: "nodejs@22"}},
+			parts: []PoolPart{{Part: "api", Pool: "apipool", DevType: "nodejs@22", StageType: "nodejs@22"}},
 			want:  []devsup.Server{},
 		},
 		{
 			name:  "mixed parts",
-			parts: []PoolPart{{Part: "web", Pool: "webpool", Type: "static"}, {Part: "api", Pool: "apipool", Type: "nodejs@22"}, {Part: "docs", Pool: "docspool", Type: "alpine/nginx@1.22"}},
+			parts: []PoolPart{{Part: "web", Pool: "webpool", DevType: "static", StageType: "static"}, {Part: "api", Pool: "apipool", DevType: "nodejs@22", StageType: "nodejs@22"}, {Part: "docs", Pool: "docspool", DevType: "alpine/nginx@1.22", StageType: "alpine/nginx@1.22"}},
 			want: []devsup.Server{
 				{Name: "webpool", Service: "webpool", Port: 3999, Cwd: ".", Preview: true, Command: "npx --yes node-http-server@9.0.2 --port 3999"},
 				{Name: "docspool", Service: "docspool", Port: 3998, Cwd: ".", Preview: true, Command: "npx --yes node-http-server@9.0.2 --port 3998"},
@@ -213,12 +213,14 @@ func TestPoolTemplate_PTSeedPreview_StaticPoolsGetPreviewServers(t *testing.T) {
 // PT-SEED-STAGE — A seed gives each part a stage setup named after the part
 // that deploys ./, with the idle start for a runtime that takes a start
 // command and none for a static one.
-// witness: internal/ops/pool_template.go | if topology.RuntimeClassFor(p.Type) == topology.RuntimeDynamic { → if topology.RuntimeClassFor(p.Type) != topology.RuntimeDynamic {
+// witness: internal/ops/pool_template.go | if topology.RuntimeClassFor(p.StageType) == topology.RuntimeDynamic { → if topology.RuntimeClassFor(p.StageType) != topology.RuntimeDynamic {
+// witness: internal/ops/pool_template.go | Run: seedRun{Base: p.StageType} → Run: seedRun{Base: p.DevType}
 func TestPoolTemplate_PTSeedStage_StageSetupIdleStartOnlyWhereTaken(t *testing.T) {
 	t.Parallel()
 	files, err := SeedFiles([]PoolPart{
-		{Part: "api", Pool: "apipool", Stage: "apistage", Type: "nodejs@22"},
-		{Part: "web", Pool: "webpool", Stage: "webstage", Type: "static"},
+		{Part: "api", Pool: "apipool", Stage: "apistage", DevType: "nodejs@22", StageType: "nodejs@22"},
+		{Part: "web", Pool: "webpool", Stage: "webstage", DevType: "static", StageType: "static"},
+		{Part: "site", Pool: "sitepool", Stage: "sitestage", DevType: "nodejs@22", StageType: "static"},
 	}, seedCatalog())
 	if err != nil {
 		t.Fatalf("SeedFiles: %v", err)
@@ -227,6 +229,7 @@ func TestPoolTemplate_PTSeedStage_StageSetupIdleStartOnlyWhereTaken(t *testing.T
 	for _, tc := range []struct{ part, build, run, start string }{
 		{part: "api", build: "nodejs@22", run: "nodejs@22", start: "zsc noop --silent"},
 		{part: "web", build: "nodejs@24", run: "static", start: ""},
+		{part: "site", build: "nodejs@22", run: "static", start: ""},
 	} {
 		stage, ok := setups[tc.part]
 		if !ok {
@@ -265,8 +268,8 @@ func TestPoolTemplate_PTCheckMissing_CodeWithoutSetups_NamesEachGap(t *testing.T
 func TestPoolTemplate_PTCheckSeed_SeedPassesTheCheck(t *testing.T) {
 	t.Parallel()
 	parts := []PoolPart{
-		{Part: "api", Pool: "apipool", Stage: "apistage", Type: "nodejs@22", MaxContainers: 4},
-		{Part: "web", Pool: "webpool", Stage: "webstage", Type: "static"},
+		{Part: "api", Pool: "apipool", Stage: "apistage", DevType: "nodejs@22", StageType: "nodejs@22", MaxContainers: 4},
+		{Part: "web", Pool: "webpool", Stage: "webstage", DevType: "static", StageType: "static"},
 	}
 	files, err := SeedFiles(parts, seedCatalog())
 	if err != nil {

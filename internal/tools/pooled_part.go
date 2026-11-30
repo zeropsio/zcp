@@ -66,12 +66,28 @@ func (s *Standup) birth(ctx context.Context, req *mcp.CallToolRequest) *pooledBi
 
 // pooledPlanPart is one part of a Mate's plan.
 type pooledPlanPart struct {
-	part, pool, stage, typ string
+	part, pool, stage  string
+	devType, stageType string
+}
+
+// pooledPartsFromPlan derives the parts from a validated pooled plan.
+func pooledPartsFromPlan(plan []workflow.BootstrapTarget) []pooledPlanPart {
+	parts := make([]pooledPlanPart, 0, len(plan))
+	for _, target := range plan {
+		rt := target.Runtime
+		pool, stage, part, _ := matePooledPart(rt)
+		parts = append(parts, pooledPlanPart{
+			part: part, pool: pool, stage: stage,
+			devType:   rt.Type,
+			stageType: rt.StageEffectiveType(),
+		})
+	}
+	return parts
 }
 
 // poolPart is the part as the pool template reads it.
 func (p pooledPlanPart) poolPart() ops.PoolPart {
-	return ops.PoolPart{Part: p.part, Pool: p.pool, Stage: p.stage, Type: p.typ, MaxContainers: bundle.DefaultPoolMaxContainers}
+	return ops.PoolPart{Part: p.part, Pool: p.pool, Stage: p.stage, DevType: p.devType, StageType: p.stageType, MaxContainers: bundle.DefaultPoolMaxContainers}
 }
 
 // tierPair is the part as the stand-up's tier names it: the pool pair keyed
@@ -80,7 +96,7 @@ func (p pooledPlanPart) tierPair(repository, repositoryURL string) workflow.Mate
 	return workflow.MateTierPair{
 		Repository: repositoryURL, RepoName: repository, DevPool: true,
 		Dev:    workflow.MateTierRuntime{Hostname: p.pool, Type: bundle.PoolType, Setup: p.pool},
-		Stages: []workflow.MateTierRuntime{{Hostname: p.stage, Type: p.typ, Setup: p.part}},
+		Stages: []workflow.MateTierRuntime{{Hostname: p.stage, Type: p.stageType, Setup: p.part}},
 	}
 }
 
@@ -140,11 +156,7 @@ func handleMatePooledPlan(ctx context.Context, engine *workflow.Engine, client p
 		pe.Subcode = bootstrapPlanSubcode(err)
 		return convertError(pe, WithRecoveryStatus())
 	}
-	parts := make([]pooledPlanPart, 0, len(input.Plan))
-	for _, target := range input.Plan {
-		pool, stage, part, _ := matePooledPart(target.Runtime)
-		parts = append(parts, pooledPlanPart{part: part, pool: pool, stage: stage, typ: target.Runtime.Type})
-	}
+	parts := pooledPartsFromPlan(input.Plan)
 	repository := strings.TrimSpace(input.Repository)
 	if repository == "" && len(parts) == 1 {
 		repository = parts[0].part
@@ -247,7 +259,7 @@ func recordedPlanWords(plan *workflow.ServicePlan) string {
 		if stages := t.Runtime.StageHostnames(); len(stages) > 0 {
 			row.WriteString(" → " + strings.Join(stages, " + "))
 		}
-		row.WriteString(" (" + t.Runtime.Type + ")")
+		row.WriteString(" (" + t.Runtime.StageEffectiveType() + ")")
 		for _, d := range t.Dependencies {
 			fmt.Fprintf(&row, " with %s (%s)", d.Hostname, d.Type)
 		}
@@ -691,7 +703,7 @@ func (b *pooledBirth) importParts(ctx context.Context, parts []pooledPlanPart) e
 			names = append(names, p.pool)
 		}
 		if live[p.stage] == nil {
-			services = append(services, map[string]any{"hostname": p.stage, "type": p.typ})
+			services = append(services, map[string]any{"hostname": p.stage, "type": p.stageType})
 			names = append(names, p.stage)
 		}
 	}
