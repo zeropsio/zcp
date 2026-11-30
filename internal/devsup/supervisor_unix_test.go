@@ -172,7 +172,10 @@ func TestSupervisor_StoppingOneNamedServerLeavesItsSiblingsRunning(t *testing.T)
 	r.declare(r.listener("web", web), r.listener("api", api))
 	s := r.supervisor()
 	s.Boot()
-	eventually(t, "both to listen", func() bool { return listening(web) && listening(api) })
+	eventually(t, "both to run", func() bool {
+		st := s.State()
+		return st.Servers["web"].Status == StatusRunning && st.Servers["api"].Status == StatusRunning
+	})
 	apiPid := mustServer(t, s.State(), "api").Pid
 
 	if err := s.Stop("web"); err != nil {

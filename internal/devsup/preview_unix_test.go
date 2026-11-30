@@ -288,10 +288,12 @@ func TestSupervisor_PreviewActivity_KeptAcrossServerRestartsNeverInStateFile(t *
 	s.Boot()
 	forwarded := func() bool {
 		s.mu.Lock()
-		defer s.mu.Unlock()
-		return s.fwd != nil && s.fwd.name == "web"
+		open := s.fwd != nil && s.fwd.name == "web"
+		s.mu.Unlock()
+		view, _ := s.previewView("web")
+		return open && view.kind == previewForward
 	}
-	eventually(t, "web's preview forward to open", forwarded)
+	eventually(t, "web's preview forward to carry traffic", forwarded)
 
 	st := s.State()
 	if w := mustServer(t, st, "web"); w.PreviewOpenConns == nil || *w.PreviewOpenConns != 0 || w.PreviewLastConnAt != nil {

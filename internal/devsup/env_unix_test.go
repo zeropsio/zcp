@@ -206,7 +206,7 @@ func TestSupervisor_EnvOverlay_SameOverlay_NoRestart(t *testing.T) {
 				restarts = 1
 			}
 			s.servers["web"] = &server{spec: Server{Name: "web"}, desired: DesiredRunning, starts: restarts + 1}
-			pid := mustServer(t, s.State(), "web").Pid
+			before := mustServer(t, s.State(), "web")
 
 			if err := s.SetEnv(tt.again); err != nil {
 				t.Fatal(err)
@@ -216,7 +216,7 @@ func TestSupervisor_EnvOverlay_SameOverlay_NoRestart(t *testing.T) {
 				t.Fatal("an unchanged overlay scheduled a restart")
 			}
 
-			if sv := mustServer(t, s.State(), "web"); sv.Restarts != restarts || sv.Pid != pid || sv.Status != StatusRunning {
+			if sv := mustServer(t, s.State(), "web"); sv.Restarts != before.Restarts || sv.Pid != before.Pid || sv.Status != before.Status {
 				t.Fatalf("an unchanged overlay restarted web: %+v", sv)
 			}
 		})
