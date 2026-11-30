@@ -11,6 +11,34 @@ import (
 	"github.com/zeropsio/zcp/internal/runtime"
 )
 
+// witness: internal/content/templates/agents_shared.md | @in-mate - **The Preview** is the name to use in chat for the Mate's build target. → @outside-mate - **The Preview** is the name to use in chat for the Mate's build target.
+func TestTemplates_TPPreview_ChatGuidanceNamesThePreviewInMate(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		mate bool
+	}{
+		{name: "Mate", mate: true},
+		{name: "standalone"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			body, err := BuildAgentsMD(runtime.Info{InContainer: true, ServiceName: "zcp", MateEnabled: tc.mate}, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, words, found := strings.Cut(body, "\n## Words for the person\n")
+			if !found {
+				t.Fatal("missing chat vocabulary")
+			}
+			words, _, _ = strings.Cut(words, "\n## ")
+			if preview := strings.Contains(words, "\n- **The Preview** "); preview != tc.mate {
+				t.Errorf("chat vocabulary uses the Mate Preview label = %t, want %t", preview, tc.mate)
+			}
+		})
+	}
+}
+
 // witness: internal/content/templates/agents_shared.md | Offer to share a Preview only when you know the version running and its access. → Share the Preview as soon as the draft is described.
 func TestTemplates_TP1_MateDraftAndApp(t *testing.T) {
 	t.Parallel()

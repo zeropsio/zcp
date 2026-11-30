@@ -97,7 +97,7 @@ page after a start compiles for a minute or two; sign in there once. With
 several servers that listen, mark the one the preview reaches with
 `"preview": true` — one per pool.
 
-**The Preview.** The part’s paired stage service can run work built from a draft
+**The Preview.** Each part's Preview can run work built from a Draft
 and current `main`, or an accepted version. The author presses Accept on a
 described draft. Accept checks a current work pass or builds the draft with
 current `main`. On a pass HQ records an accepted version. Later Merge lands

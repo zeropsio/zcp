@@ -39,9 +39,9 @@ Verify the draft in the selected dev copy. Commit and push, then open the work w
 
 ### Outside a Mate
 
-A formal deploy promotes the dev work to the stage service — a production-shaped build (build commands + health-check start, the way production will). Do it at a checkpoint, not per slice: a milestone worth a clean built-verification, before showing the user something durable (outside a dev pool, call its address their preview), before launch, or to prove the app builds from scratch (not just in the living dev runtime).
+A checkpoint deploy builds a preview with the build commands and startup health check production will use. Deploy before sharing a durable preview, before launch, or to prove the app builds from scratch.
 
-Deploy through `zerops_deploy` on the develop pipeline; the work session scopes it. After a stage deploy, `zerops_verify` the stage URL. If a deploy fails, redeploy through the same tool and follow its recovery guidance — don't reach around it.
+Deploy with `zerops_deploy` in the develop work session. Then check the preview URL with `zerops_verify`. If the deploy fails, follow the tool's recovery guidance and redeploy through the same tool.
 
 ## Step 4 — narrate
 

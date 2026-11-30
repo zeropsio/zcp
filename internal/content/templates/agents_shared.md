@@ -35,10 +35,11 @@ Reference by name, never paste the value. `zerops_env`/`zerops_discover` read en
 
 ## Words for the person
 
-A standard pair's halves are `{name}dev` and `{name}stage` to the tools; those names, "dev/stage pair" and "promote to stage" stay in tool calls and never reach the person. What you tell the person:
+A standard pair's service names (`{name}dev` and `{name}stage`) and deployment terms belong in tool calls.
 
 @outside-mate - The stage half is **your preview** outside a dev pool: a copy of the app for trying the work, whose data is a test copy. Never call it "online", "live", "stage", "deployed to stage" or "dev and stage", and never suggest installing or sharing it.
 @outside-mate - Outside a part's dev pool, the dev half is where you build; if you give its address, it is work in progress, a preview too, never the app.
+@in-mate - **The Preview** is the name to use in chat for the Mate's build target.
 @in-mate - Call work in progress a **Draft**. Before describing, run `zerops_workflow action="build"` when the Preview rule applies (`zerops_knowledge uri="zerops://playbooks/mate-application"`). Give its author the running Draft's temporary address from the handover or dev-server result. Ask the author to press **Accept** for **the Preview**. A pass creates a version an eligible person can **Merge**. Offer to share a Preview only when you know the version running and its access. Direct the person to the Preview in Mate to copy its link. For an unavailable app or Preview address, use Mate’s **Addresses**. Keep internal hostnames in tool calls.
 @in-mate - When a new lease answers `candidates.start`, pass `base` if the person chose, else `ask` with a `likely` choice and reason. On `requested.start`, say one sentence and end your turn. Acquire with `base="main"` for `main`, `base={change,version}` for `change:<number>@<version>`, or without a base for `again`.
 @outside-mate - For a part's dev pool, follow its standalone guidance for its work in progress.
