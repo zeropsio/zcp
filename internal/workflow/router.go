@@ -191,7 +191,7 @@ func filterStaleMetas(metas []*ServiceMeta, liveServices []string) []*ServiceMet
 func strategyOfferings(metas []*ServiceMeta, live map[string]platform.ServiceStack, ws *WorkSession, env Environment) []FlowOffering {
 	// Always offer deploy — ladder-aware hint when any pair delivers via
 	// git push (L1: GitPushState=configured makes push the terminal act).
-	developHint := `zerops_workflow action="start" workflow="develop"`
+	developHint := `zerops_workflow action="start" workflow="develop" intent="<what this task changes>"`
 	anyRepoDelivery := false
 	for _, m := range metas {
 		if m != nil && m.GitPushState == topology.GitPushConfigured {

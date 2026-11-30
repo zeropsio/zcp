@@ -252,7 +252,7 @@ func standupPooledNext(pooled pooledOutcome) string {
 	case mate.HeadlineDone:
 		next = "Every pooled part's pool and stages run main. " +
 			"The person tries a draft in Mate once its dev server is running and verified. " +
-			"Work on a part goes through zerops_workflow action=\"start\" workflow=\"develop\" scope=[\"<pool>\"], each branch in a lease of its own."
+			"Work on a part goes through zerops_workflow action=\"start\" workflow=\"develop\" intent=\"<what this task changes>\" scope=[\"<pool>\"], each branch in a lease of its own."
 	case mate.HeadlineReady:
 		next = "The pools are ready to work and lease; a stage is not built — its verdict row says why and its next step how to fix it. " +
 			"The person tries a draft in Mate after its dev server is running."

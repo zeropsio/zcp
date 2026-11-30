@@ -85,7 +85,7 @@ func TestDevelopStart_WD15_EditBeforeBootstrapGate(t *testing.T) {
 					t.Fatalf("other conversation's status = %#v, %v", status, err)
 				}
 			}
-			result, _, err := handleStart(context.Background(), "project", engine, client, nil, WorkflowInput{Workflow: workflowDevelop, Scope: []string{tt.scope}}, rt, nil)
+			result, _, err := handleStart(context.Background(), "project", engine, client, nil, WorkflowInput{Workflow: workflowDevelop, Intent: "change the app", Scope: []string{tt.scope}}, rt, nil)
 			if err != nil || result == nil || result.IsError != tt.wantError {
 				t.Fatalf("start = %#v, %v; want error %v", result, err, tt.wantError)
 			}

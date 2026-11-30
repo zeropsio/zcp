@@ -291,7 +291,9 @@ Infrastructure session is rendered without a Work Session block.
 
 A start trims `intent` and refuses an empty value before reading topology,
 choosing an edit or pool briefing, or changing a work session. The stated task
-is required even for a stateless develop variant.
+is required even for a stateless develop variant. Every agent-facing hint that
+starts develop includes `intent="<what this task changes>"`; a bare start is
+never offered.
 
 1. Gather ServiceMetas. If empty and live services exist → auto-adopt
    (bootstrap fast-path, transparent).
