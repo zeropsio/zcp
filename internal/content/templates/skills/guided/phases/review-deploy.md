@@ -35,7 +35,7 @@ Surface the composite to the user. State it as the composite ("acceptance tests 
 
 ### In a Mate
 
-Verify the draft in the selected dev copy. Commit and push, then open the work with a description or describe the existing draft. Once the Draft is ready, its author's **Accept**, which Mate offers on the Draft, puts it on **the Preview**: never ask them to press it. If Accept fails, read the failure, fix and verify in the same draft, then commit, push and describe it again.
+Verify the draft in the selected dev copy. Commit and push, then open the work with a description or describe the existing draft. Follow the Draft handover.
 
 ### Outside a Mate
 

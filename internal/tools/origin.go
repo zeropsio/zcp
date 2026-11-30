@@ -248,7 +248,7 @@ func originKept(req ops.OriginRequest, mode string, route repoRoute, limited boo
 func originOnGitHub(route repoRoute, limited bool) string {
 	return fmt.Sprintf("the checkout's origin is its repository in HQ, which mirrors GitHub both ways — ZCP keeps it there: never point origin at GitHub and never add GitHub as a remote. "+
 		"Work on it %s as on any repository: %s, a branch of your own (%s), commit, %s, and open a draft with `zerops_workflow action=\"open-change\" branch=\"<branch>\" title=\"<what it does>\"`. "+
-		"After Accept, HQ alone puts that branch on GitHub and opens its pull request there. %s "+
+		"Once the change has an accepted version, HQ alone puts that branch on GitHub and opens its pull request there. %s "+
 		"Never push to GitHub — HQ alone does, and `zcp git` refuses it. Never push `main` and never force-push: `main` moves only by a merge, and GitHub's default branch with it.",
 		originGitWhere(route), route.git("fetch origin"), route.git("checkout -b <branch> origin/main"), route.git("push origin <branch>"),
 		sentenceOf(whoMerges(limited)+" merges the accepted work in Mate"))

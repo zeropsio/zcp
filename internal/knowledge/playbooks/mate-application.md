@@ -12,7 +12,7 @@ HQ holds this Mate in an application, whose stage and production are other Zerop
 
 The `zerops_*` tools that set or manage act on this Mate's own project only, and a domain or a port in stage or production is the person's to set in Mate. Look there before you provision anything of your own — what you are about to build may already run. Code reaches stage and production only through the repository: a person merges a change and releases it, never from here, and another Mate's work reaches you through `main`.
 
-Inside this project the part’s paired stage service serves **the Preview**. A work build can run a private **Draft** there. Use the Preview’s standing in Mate to say what runs and who can open it. The author presses **Accept** on the Draft in Mate to put it on the Preview. HQ can use a work pass at the same head and `main`. Otherwise Accept builds the Draft for the Preview. HQ records an accepted version on a pass. Someone with permission can then **Merge** the change. The application’s separate Stage builds from `main` after Merge.
+Inside this project the part’s paired stage service serves **the Preview**. A work build can run a private **Draft** there. Use the Preview’s standing in Mate to say what runs and who can open it. Read `zerops_knowledge uri="zerops://atoms/develop-mate-accept"` for how a Draft becomes an accepted version. The application’s separate Stage builds from `main` after Merge.
 
 After committing work on an open Draft, call `zerops_workflow action="build"` with its branch or lease before describing it when any of these applies. The build publishes the committed head to HQ.
 

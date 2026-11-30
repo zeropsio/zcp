@@ -345,7 +345,7 @@ func formatEnvVarsForGuide(envVars map[string][]string) string {
 // secret (e.g. Laravel's APP_KEY) is never lost.
 // mateRecipeStageNote says in a Mate what the recipe YAML's stage is, whatever
 // the recipe author's comments call it; the YAML itself is upstream text.
-const mateRecipeStageNote = "In a Mate, this YAML’s stage service serves **the Preview**. The author presses **Accept** on a described **draft** in Mate. A passing build creates an accepted version."
+const mateRecipeStageNote = "In a Mate, this YAML’s stage service serves **the Preview**. Read `zerops_knowledge uri=\"zerops://atoms/develop-mate-accept\"` for Drafts and the Preview."
 
 func formatRecipeImportYAMLForGuide(match *RecipeMatch, step string, inMate bool) string {
 	var sb strings.Builder

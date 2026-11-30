@@ -50,6 +50,7 @@ func TestBootstrapGuide_BGURLs_LabelsStageByEnvironment(t *testing.T) {
 func TestBootstrapGuide_BGRecipe_MateNamesTheRecipeStage(t *testing.T) {
 	t.Parallel()
 	const yaml = "services:\n  - hostname: appdev\n    type: nodejs@22\n    zeropsSetup: dev\n  # appstage: production-mode container for staging previews.\n  - hostname: appstage\n    type: nodejs@22\n    zeropsSetup: prod\n"
+	const acceptReference = `zerops_knowledge uri="zerops://atoms/develop-mate-accept"`
 	for _, tc := range []struct {
 		name string
 		step string
@@ -68,6 +69,9 @@ func TestBootstrapGuide_BGRecipe_MateNamesTheRecipeStage(t *testing.T) {
 			mate := bs.buildGuide(tc.step, 0, EnvContainer, true)
 			if strings.Count(mate, mateRecipeStageNote) != 1 || !strings.Contains(mate, mateRecipeStageNote+"\n\n```yaml\n") {
 				t.Fatalf("Mate guide lacks the stage note once before the YAML:\n%s", mate)
+			}
+			if strings.Count(mate, acceptReference) != 1 || strings.Contains(standalone, acceptReference) {
+				t.Errorf("Draft and Preview reference should appear once in the Mate guide only")
 			}
 			if strings.Contains(standalone, mateRecipeStageNote) || strings.Replace(mate, mateRecipeStageNote+"\n\n", "", 1) != standalone {
 				t.Fatalf("standalone guide differs from the Mate guide beyond the note:\n%s", standalone)

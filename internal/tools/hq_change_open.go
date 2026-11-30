@@ -148,7 +148,7 @@ func handleOpenChange(
 			result.PullRequestURL = hqc.ChangeURL(target.AppID, target.Repo, h.Number)
 			result.Message = sentenceOf(handedWork(route, h)) + fmt.Sprintf(" It holds the work on %q, so nothing else was opened.", branch)
 			if workcopy == nil {
-				result.Message += ` Write what it does and how you checked it with zerops_workflow action="describe-change" description="…" (markdown) so its author can Accept.`
+				result.Message += ` Write what it does and how you checked it with zerops_workflow action="describe-change" description="…" (markdown).`
 			}
 			result.Message += applicationOpenedWords(state) + mergeLimitedNote(state.MergeLimited)
 			unlock()
@@ -396,7 +396,7 @@ func openChangeWords(target changeTarget, origin string, route repoRoute, handed
 	if describing {
 		words += "."
 	} else {
-		words += fmt.Sprintf(": push the work there (%s) — never force-push — and write what it does and how you checked it with zerops_workflow action=\"describe-change\" description=\"…\" (markdown) so its author can Accept.", route.git("push origin "+branch))
+		words += fmt.Sprintf(": push the work there (%s) — never force-push — and write what it does and how you checked it with zerops_workflow action=\"describe-change\" description=\"…\" (markdown).", route.git("push origin "+branch))
 	}
 	return lostNote + words + mirrored + handedNote + applicationOpenedWords(state) + mergeLimitedNote(limited)
 }

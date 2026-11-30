@@ -6,7 +6,7 @@ Goal: build one serial slice, or a reviewed safe sibling lane, to working softwa
 
 ### In a Mate
 
-Work in the selected dev copy and verify the draft. Commit, push and describe it for the author to Accept for the Preview (phase 5).
+Work in the selected dev copy and verify the draft. Commit, push and describe it and follow its handover (phase 5).
 
 ### Outside a Mate
 

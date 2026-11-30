@@ -403,9 +403,9 @@ func TestDescribed_WGDescribedHead_OnlySameCommitHandedOver(t *testing.T) {
 	head := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	other := "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 	for _, tc := range []struct {
-		name       string
-		step       workflow.EditStep
-		wantAccept bool
+		name        string
+		step        workflow.EditStep
+		wantTurnEnd bool
 	}{
 		{"same change and head", workflow.EditStep{Action: workflow.EditHandedOver, Head: head, Number: 7}, true},
 		{"other head", workflow.EditStep{Action: workflow.EditHandedOver, Head: other, Number: 7}, false},
@@ -418,8 +418,8 @@ func TestDescribed_WGDescribedHead_OnlySameCommitHandedOver(t *testing.T) {
 			current := &hq.Change{Number: 7, Standing: hq.ChangeStanding{Draft: &hq.StandingSide{Kind: hq.DraftReady}}}
 			answer := changeDescriptionResult{PullRequest: 7}
 			answer.handover(head, tc.step, current, false, func() []topology.DevServerState { return nil })
-			if got := strings.Contains(answer.Message, "Accept"); got != tc.wantAccept {
-				t.Fatalf("handover = %q, want Accept mentioned: %v", answer.Message, tc.wantAccept)
+			if got := strings.Contains(answer.Message, "End your turn"); got != tc.wantTurnEnd {
+				t.Fatalf("handover = %q, want end of turn: %v", answer.Message, tc.wantTurnEnd)
 			}
 			if tc.step.Copy != "" && !strings.Contains(answer.Message, tc.step.Copy) {
 				t.Fatalf("answer omitted the copy holding work: %s", answer.Message)

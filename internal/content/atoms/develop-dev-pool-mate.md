@@ -6,6 +6,7 @@ mate: [in]
 runtimes: [pool]
 environments: [container]
 multiService: aggregate
+pointer-atoms: [develop-mate-accept]
 title: "A part's dev pool — lease a container, work, push, open a draft, release"
 references-fields: [ops.DeployResult.Warnings, ops.LeaseView.Reused, ops.LeaseView.DevServers, ops.LeaseSyncMember.UnwatchedServers, ops.LeaseView.Idle, ops.LeaseIdle.Next, tools.leaseToolResult.Warm, ops.LeaseView.NotAnswering]
 ---
@@ -98,19 +99,12 @@ page after a start compiles for a minute or two; sign in there once. With
 several servers that listen, mark the one the preview reaches with
 `"preview": true` — one per pool.
 
-**The Preview.** Each part's Preview can run work built from a Draft
-and current `main`, or an accepted version. The author presses Accept on a
-described draft. Accept checks a current work pass or builds the draft with
-current `main`. On a pass HQ records an accepted version. When the Draft
-handover says a version already runs there, Accept only records it as
-accepted: never say Accept puts it on the Preview. The Mate app offers Accept
-on the Draft, so don't ask the person to press it. Later Merge
-lands the version into `main`. A backstop builds `main` after an outside merge.
+**The Preview.** Read `zerops_knowledge uri="zerops://atoms/develop-mate-accept"`
+for Drafts and the Preview.
 
 **A pool or stage that is not built.** zcp builds a part's pool and stage
 from `main` at the Mate's birth; `zerops_standup` gives each one's state,
-cause and `next` step. If Accept fails, use `zerops_check_log`, fix and
-verify the same draft, then commit, push and describe it for the author.
+cause and `next` step.
 
 **Data.** Every lease of a part uses the part's dev database. The pool's
 service env reaches every leased container, so each branch's app connects

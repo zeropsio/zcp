@@ -1,1 +1,1 @@
-- AL-PRESSES — The content lint rejects a retired press anywhere in the embedded agent text or the Go strings agents receive. Breaks: a playbook tells the author to use a retired press.
+- AL-PRESSES — Content lint rejects retired change actions and keeps Accept guidance in the Mate reference atom. The guidance check reads embedded agent text and Go strings. Breaks: a playbook directs the author to a retired action or takes over the Mate app's Accept.

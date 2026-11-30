@@ -214,10 +214,12 @@ func TestPoolBriefing_IG7_UsesThePlacementGuidance(t *testing.T) {
 				if !ok {
 					t.Fatal("Mate pool guidance has no unbuilt section after stage")
 				}
-				stage = strings.Join(strings.Fields(stage), " ")
-				if !strings.Contains(stage, "The author presses Accept on a described draft") || !strings.Contains(stage, "On a pass HQ records an accepted version") || strings.Contains(stage, "zerops_deploy") {
-					t.Errorf("Mate Preview guidance misses the author’s Accept or accepted version: %s", stage)
+				if !strings.Contains(stage, `zerops_knowledge uri="zerops://atoms/develop-mate-accept"`) || strings.Contains(stage, "zerops_deploy") {
+					t.Errorf("Mate Preview guidance lacks the one reference or offers a deploy: %s", stage)
 				}
+			}
+			if body, found, reference := LookupReferenceAtomBody(corpus, "develop-mate-accept"); !found || !reference || body == "" {
+				t.Error("Mate Preview guidance points to an unreadable atom")
 			}
 		})
 	}

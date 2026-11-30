@@ -222,8 +222,8 @@ func actionCallViolations(ctx atomLintCtx) []AtomLintViolation {
 	return out
 }
 
-// LintAtomCorpus applies the atom authoring rules and checks for retired
-// presses in the embedded agent text and the Go strings in source.
+// LintAtomCorpus applies the atom authoring rules and checks change-action
+// guidance in embedded agent text and Go strings.
 func LintAtomCorpus(source fs.FS) ([]AtomLintViolation, error) {
 	atoms, err := ReadAllAtoms()
 	if err != nil {
@@ -261,6 +261,10 @@ func LintAtomCorpus(source fs.FS) ([]AtomLintViolation, error) {
 var retiredPresses = regexp.MustCompile(strings.ReplaceAll(
 	`(?i)\b(?:(?-i:Open [Dd]raft)|Add to your app|adding to your app|add(?:ing)? (?:it |the draft )?to the app|add(?:ing)? (?:it|the draft) to your app|Review build|failed add|adding (?:it|the draft) starts (?:its|the) build)\b`, " ", `\s+`))
 
+const mateAcceptAtom = "atoms/develop-mate-accept.md"
+
+var acceptGuidance = regexp.MustCompile(`\bAccept\b|(?i:\b(?:press(?:es|ed|ing)?|click(?:s|ed|ing)?)\s+(?:the\s+)?[\x60*]*accept\b)`)
+
 func lintEmbeddedPresses(files fs.FS, dir, name string) ([]AtomLintViolation, error) {
 	var violations []AtomLintViolation
 	err := fs.WalkDir(files, dir, func(file string, d fs.DirEntry, err error) error {
@@ -275,7 +279,7 @@ func lintEmbeddedPresses(files fs.FS, dir, name string) ([]AtomLintViolation, er
 			return fmt.Errorf("read agent text: %w", err)
 		}
 		rel := strings.TrimPrefix(file, dir+"/")
-		violations = append(violations, lintRetiredPresses(path.Join(name, rel), string(body), 1)...)
+		violations = append(violations, lintChangePresses(path.Join(name, rel), string(body), 1)...)
 		return nil
 	})
 	return violations, err
@@ -309,7 +313,7 @@ func lintSourcePresses(source fs.FS, dir string) ([]AtomLintViolation, error) {
 		ast.Inspect(parsed, func(node ast.Node) bool {
 			value, ok := literalText(node)
 			if ok {
-				violations = append(violations, lintRetiredPresses(file, value, positions.Position(node.Pos()).Line)...)
+				violations = append(violations, lintChangePresses(file, value, positions.Position(node.Pos()).Line)...)
 			}
 			return !ok
 		})
@@ -337,14 +341,23 @@ func literalText(node ast.Node) (string, bool) {
 	return "", false
 }
 
-func lintRetiredPresses(file, body string, line int) []AtomLintViolation {
-	matches := retiredPresses.FindAllStringIndex(body, -1)
+func lintChangePresses(file, body string, line int) []AtomLintViolation {
+	violations := lintPressPattern(file, body, line, retiredPresses, "retired-press")
+	// A bare literal also names the HTTP header.
+	if file != mateAcceptAtom && body != "Accept" {
+		violations = append(violations, lintPressPattern(file, body, line, acceptGuidance, "accept-guidance")...)
+	}
+	return violations
+}
+
+func lintPressPattern(file, body string, line int, pattern *regexp.Regexp, category string) []AtomLintViolation {
+	matches := pattern.FindAllStringIndex(body, -1)
 	violations := make([]AtomLintViolation, 0, len(matches))
 	for _, match := range matches {
 		violations = append(violations, AtomLintViolation{
 			AtomFile: file,
-			Category: "retired-press",
-			Pattern:  "retired-press",
+			Category: category,
+			Pattern:  category,
 			Line:     line + strings.Count(body[:match[0]], "\n"),
 			Snippet:  body[match[0]:match[1]],
 		})

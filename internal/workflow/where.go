@@ -169,10 +169,10 @@ func PlanEdit(copies []EditCopy, change *EditChange, fresh, beforeEdit bool) Edi
 		if change.DraftReason != "" {
 			why = " (" + change.DraftReason + ")"
 		}
-		return EditStep{Action: fmt.Sprintf("tell the author HQ holds Accept of draft #%d back%s: the Draft in Mate says what it waits for", change.Number, why)}
+		return EditStep{Action: fmt.Sprintf("draft #%d is blocked%s. Mate shows its standing", change.Number, why)}
 	}
 	if change.DraftKind == hq.DraftRuleStopped {
-		return EditStep{Action: fmt.Sprintf("tell the person the rule that accepts draft #%d stopped after its failure or notice limit: a person who merges can try it again in Mate", change.Number)}
+		return EditStep{Action: fmt.Sprintf("the rule for draft #%d stopped at its failure or notice limit. Mate shows the Draft's standing", change.Number)}
 	}
 	if !handedOver {
 		return EditStep{Action: EditUnknown, Reason: "HQ has not reported this draft ready or accepted"}
@@ -270,7 +270,7 @@ func (step EditStep) Words() string {
 		return fmt.Sprintf("handed over at %s (change #%d)", ShortEditHead(step.Head), step.Number)
 	}
 	if step.Action == EditAccepting {
-		return fmt.Sprintf("the author's Accept is building draft #%d at %s on the Preview: nothing waits on you until it settles, so end your turn", step.Number, ShortEditHead(step.Head))
+		return fmt.Sprintf("draft #%d at %s is awaiting its Preview build result. End your turn", step.Number, ShortEditHead(step.Head))
 	}
 	if step.Copy != "" {
 		return step.Action + " in " + step.Copy

@@ -206,7 +206,7 @@ func hqLaunchProductionNextStep(httpClient ops.HTTPDoer, rt runtime.Info, stateD
 	production += "." + mergeLimitedNote(limited)
 	if len(open) > 0 {
 		return "Tell the person which work is still open in HQ: " + strings.Join(open, ", and ") +
-			". Any drafts need Accept. Once " + whoMerges(limited) + " merges the accepted work, " + production
+			". A release can include that work once it reaches main. In Mate, " + production
 	}
 	if merged {
 		return "Tell the person: " + production

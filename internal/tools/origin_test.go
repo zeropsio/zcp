@@ -110,7 +110,7 @@ func TestOriginRequest_WritesNothing_NamesTheRepositoryThePairWillWire(t *testin
 		"Kept on GitHub: the checkout's origin is its repository in HQ, which mirrors GitHub both ways — ZCP keeps it there: never point origin at GitHub and never add GitHub as a remote. Work on it in its dev service as on any repository: `zcp git appdev fetch origin`",
 		"a branch of your own (`zcp git appdev checkout -b <branch> origin/main`)",
 		"`zcp git appdev push origin <branch>`, and open a draft with `zerops_workflow action=\"open-change\"",
-		"After Accept, HQ alone puts that branch on GitHub and opens its pull request there. The person merges the accepted work in Mate",
+		"Once the change has an accepted version, HQ alone puts that branch on GitHub and opens its pull request there. The person merges the accepted work in Mate",
 		"Never push to GitHub — HQ alone does, and `zcp git` refuses it",
 		"Never push `main` and never force-push",
 		"Kept in Mate: HQ stays the origin and GitHub is only followed — in its dev service: `zcp git appdev remote add upstream https://github.com/zeropsio/mate && zcp git appdev remote set-url --push upstream no_push && zcp git appdev fetch upstream`",

@@ -21,27 +21,35 @@ import (
 // the per-axis allowlists in atoms_lint_seed_allowlist.go with a
 // documented rationale.
 // witness: internal/content/atoms_lint.go | (?-i:Open [Dd]raft)| →
-func TestAtomAuthoringLint_ALPresses_RejectsRetiredPresses(t *testing.T) {
+// witness: internal/content/atoms_lint.go | \bAccept\b| →
+func TestAtomAuthoringLint_ALPresses_ChangeActionsKeepTheirHome(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
-		line string
-		want int
+		dir, file, line, want string
 	}{
-		{line: "Press add to your app.", want: 1},
-		{line: "Press Open draft.", want: 1},
-		{line: "Continue work in the open draft.", want: 0},
+		{dir: "playbooks", file: "draft.md", line: "Press add to your app.", want: "retired-press"},
+		{dir: "playbooks", file: "draft.md", line: "Press Open draft.", want: "retired-press"},
+		{dir: "playbooks", file: "draft.md", line: "Continue work in the open draft."},
+		{dir: "playbooks", file: "draft.md", line: "The author's **Accept** puts the Draft on the Preview.", want: "accept-guidance"},
+		{dir: "playbooks", file: "draft.md", line: "Ask them to press accept.", want: "accept-guidance"},
+		{dir: "atoms", file: "develop-mate-accept.md", line: "Accept checks the work build already on the Preview."},
 	} {
-		playbooks := fstest.MapFS{"draft.md": {Data: []byte("# Draft\n" + tc.line + "\n")}}
-		planted, err := lintEmbeddedPresses(playbooks, ".", "playbooks")
-		if err != nil || len(planted) != tc.want {
-			t.Errorf("planted playbook line %q: got %+v, err = %v", tc.line, planted, err)
-		}
-		for _, violation := range planted {
-			if violation.Category != "retired-press" || violation.AtomFile != "playbooks/draft.md" || violation.Line != 2 {
-				t.Errorf("planted playbook line %q: got %+v", tc.line, violation)
+		t.Run(tc.line, func(t *testing.T) {
+			t.Parallel()
+			files := fstest.MapFS{tc.file: {Data: []byte("# Draft\n" + tc.line + "\n")}}
+			found, err := lintEmbeddedPresses(files, ".", tc.dir)
+			if err != nil {
+				t.Fatal(err)
 			}
-		}
+			if tc.want == "" {
+				if len(found) != 0 {
+					t.Errorf("got %+v, want no violation", found)
+				}
+			} else if len(found) != 1 || found[0].Category != tc.want || found[0].AtomFile != tc.dir+"/"+tc.file || found[0].Line != 2 {
+				t.Errorf("got %+v, want %s at %s/%s:2", found, tc.want, tc.dir, tc.file)
+			}
+		})
 	}
 
 	violations, err := LintAtomCorpus(os.DirFS("../.."))

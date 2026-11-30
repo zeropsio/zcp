@@ -18,7 +18,7 @@ Then do what it leaves you: start each remaining dev half's dev server with `zer
 
 ## 3. The second call
 
-Then call `zerops_standup` again in the same turn: it builds the stages, and once they stand, tell the person the setup is ready. Later, the author's Accept puts a described Draft on the Preview. Nothing is committed, pushed or proposed by stand-up.
+Then call `zerops_standup` again in the same turn: it builds the stages, and once they stand, tell the person the setup is ready. Nothing is committed, pushed or proposed by stand-up.
 
 ## 4. A failure
 

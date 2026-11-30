@@ -40,7 +40,7 @@ func TestTemplates_TPPreview_ChatGuidanceNamesThePreviewInMate(t *testing.T) {
 }
 
 // witness: internal/content/templates/agents_shared.md | Offer to share a Preview only when you know the version running and its access. → Share the Preview as soon as the draft is described.
-// witness: internal/content/atoms/develop-dev-pool-mate.md | accepted: never say Accept puts it on the Preview. → accepted: say Accept puts it on the Preview.
+// witness: internal/content/templates/agents_application.md | zerops://atoms/develop-mate-accept → zerops://playbooks/mate-application
 func TestTemplates_TP1_MateDraftAndApp(t *testing.T) {
 	t.Parallel()
 
@@ -63,27 +63,26 @@ func TestTemplates_TP1_MateDraftAndApp(t *testing.T) {
 
 	texts := make([]struct{ name, body string }, 0, 1+len(skill)+len(atoms))
 	texts = append(texts, struct{ name, body string }{"rendered Mate AGENTS.md", agents})
-	var review string
+	var prd, review string
 	for _, file := range skill {
 		texts = append(texts, struct{ name, body string }{file.RelPath, file.Content})
-		if file.RelPath == "phases/review-deploy.md" {
+		switch file.RelPath {
+		case "phases/prd.md":
+			prd = file.Content
+		case "phases/review-deploy.md":
 			review = file.Content
 		}
 	}
-	var matePoolAtom string
 	for _, atom := range atoms {
 		texts = append(texts, struct{ name, body string }{atom.Name, atom.Content})
-		if atom.Name == "develop-dev-pool-mate.md" {
-			matePoolAtom = atom.Content
-		}
 	}
-	matePoolWords := strings.Join(strings.Fields(matePoolAtom), " ")
-	for _, want := range []string{
-		`Accept only records it as accepted: never say Accept puts it on the Preview.`,
-		`The Mate app offers Accept on the Draft, so don't ask the person to press it.`,
+	const acceptReference = `zerops_knowledge uri="zerops://atoms/develop-mate-accept"`
+	for _, tc := range []struct{ name, body string }{
+		{"rendered Mate AGENTS.md", agents},
+		{"guided PRD", prd},
 	} {
-		if !strings.Contains(matePoolWords, want) {
-			t.Errorf("Mate pool atom lacks %q", want)
+		if !strings.Contains(tc.body, acceptReference) {
+			t.Errorf("%s lacks the Draft and Preview reference", tc.name)
 		}
 	}
 
@@ -124,7 +123,8 @@ func TestTemplates_TP1_MateDraftAndApp(t *testing.T) {
 		uri   string
 		wants []string
 	}{
-		{"zerops://playbooks/standup", []string{"the author's Accept puts a described Draft on the Preview"}},
+		{"zerops://playbooks/hq-git", []string{acceptReference}},
+		{"zerops://playbooks/mate-application", []string{acceptReference}},
 		{"zerops://playbooks/preview-pane", []string{"stage setup for its part", "Keep an existing setup's name"}},
 	} {
 		doc, getErr := store.Get(docCase.uri)
@@ -188,7 +188,7 @@ func TestTemplates_TP1_MateDraftAndApp(t *testing.T) {
 	if !found {
 		t.Fatal("guided review lacks the standalone path")
 	}
-	for _, want := range []string{"Commit and push", "describe", "Accept"} {
+	for _, want := range []string{"Commit and push", "describe", "Draft handover"} {
 		if !strings.Contains(mate, want) {
 			t.Errorf("guided Mate handover lacks %q", want)
 		}

@@ -24,7 +24,7 @@ A follow-up continues its open draft on its own branch; status lists each reposi
 
 Never open a change only to record another's merge or to update a plan, roadmap or log: put it in the change doing the work, or in the next one that has work in it. A file every change appends to — a work log, a diary kept in one file — makes each open change conflict with `main` once another merges: give each change an entry of its own, such as a file per change, or per day and change. An HQ that keeps one open change per repository answers its open one instead, and open-change then says the work goes on that change's branch.
 
-Describe the private draft with `zerops_workflow action="describe-change"`. Its author opens it in Mate and presses **Accept** to build it for **the Preview**. On a pass HQ records an accepted version. If Accept fails, read the failure, fix, verify, push and describe the same draft so the author can Accept it again. Someone with permission can then **Merge** an accepted change.
+Describe the private draft with `zerops_workflow action="describe-change"`. Follow the Draft handover. Read `zerops_knowledge uri="zerops://atoms/develop-mate-accept"` for Preview builds and how to recover from a failed build.
 
 ## 4. A repository kept on GitHub
 

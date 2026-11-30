@@ -23,12 +23,13 @@ import (
 
 // witness: internal/tools/hq_change_description.go | server.Status == string(devsup.StatusRunning) → server.Status == string(devsup.StatusStopped)
 // witness: internal/tools/hq_change_description.go | if alreadyOnPreview { → if false {
-// witness: internal/tools/hq_change_description.go | which the Mate app offers on the Draft; don't ask the person to press it. → press Accept on the Draft in Mate.
+// witness: internal/tools/hq_change_description.go | Leave the Draft's actions to the Mate app. → Ask the author to press Accept.
 // witness: internal/tools/work_build.go | *(*preview)[i].AppVersionID != part.AppVersionID → *(*preview)[i].AppVersionID == part.AppVersionID
-func TestDescribe_HCDescribe_HandoverNamesAccept(t *testing.T) {
+func TestDescribe_HCDescribe_HandoverReportsStanding(t *testing.T) {
 	t.Parallel()
 	const head = hqtest.PreviewHead
 	const workingDraft = `{"number":7,"head":"` + head + `","standing":` + hqtest.ChangeDraftWorking + `}`
+	const waitingDraft = `{"number":7,"head":"` + head + `","standing":` + hqtest.ChangeDraftWaitStage + `}`
 	const draftURL = "https://devpool-abc1-9003.prg1.zerops.app"
 	workVersion, laterVersion := "work-version", "later-version"
 	build := &hq.PreviewBuild{Parts: []hq.PreviewBuildPart{{
@@ -36,10 +37,6 @@ func TestDescribe_HCDescribe_HandoverNamesAccept(t *testing.T) {
 	}}}
 	current := []mate.PreviewStage{{Repo: "code", Part: "appstage", AppVersionID: &workVersion}}
 	replaced := []mate.PreviewStage{{Repo: "code", Part: "appstage", AppVersionID: &laterVersion}}
-	if !previewRunsWorkBuild("code", build, &current) || previewRunsWorkBuild("code", build, &replaced) || previewRunsWorkBuild("code", build, nil) {
-		t.Fatalf("work build current = %t, replaced = %t, unread = %t; want true, false, false",
-			previewRunsWorkBuild("code", build, &current), previewRunsWorkBuild("code", build, &replaced), previewRunsWorkBuild("code", build, nil))
-	}
 	servers := ops.DevServerStates(t.Context(), leasePoolMock(true), "proj-1", &ops.DevServerResult{
 		Hostname: "devpool-3", Pool: "devpool", Read: &ops.DevServers{
 			Hostname: "devpool-3", Service: "devpool",
@@ -50,19 +47,22 @@ func TestDescribe_HCDescribe_HandoverNamesAccept(t *testing.T) {
 		},
 	})
 	for _, tc := range []struct {
-		name             string
-		answer           string
-		dirtyCopy        bool
-		servers          []topology.DevServerState
-		wantDraft        []string
-		canAccept        bool
-		alreadyOnPreview bool
+		name         string
+		answer       string
+		dirtyCopy    bool
+		servers      []topology.DevServerState
+		preview      *[]mate.PreviewStage
+		wantDraft    []string
+		wantTurnEnd  bool
+		wantPreview  bool
+		wantDescribe bool
 	}{
-		{name: "ready with a running draft", answer: hqtest.ChangeEditReady, servers: servers, wantDraft: []string{draftURL}, canAccept: true},
-		{name: "ready and already on Preview", answer: hqtest.ChangeEditReady, servers: servers, wantDraft: []string{draftURL}, canAccept: true, alreadyOnPreview: true},
-		{name: "ready without a running draft", answer: hqtest.ChangeEditReady, servers: []topology.DevServerState{{URL: draftURL, Status: "stopped"}}, canAccept: true},
+		{name: "ready after another build superseded the Preview", answer: hqtest.ChangeEditReady, servers: servers, preview: &replaced, wantDraft: []string{draftURL}, wantTurnEnd: true},
+		{name: "ready and already on Preview", answer: hqtest.ChangeEditReady, servers: servers, preview: &current, wantDraft: []string{draftURL}, wantTurnEnd: true, wantPreview: true},
+		{name: "ready without a running draft", answer: hqtest.ChangeEditReady, servers: []topology.DevServerState{{URL: draftURL, Status: "stopped"}}, wantTurnEnd: true},
 		{name: "another copy has work", answer: hqtest.ChangeEditReady, dirtyCopy: true, servers: servers},
-		{name: "working", answer: workingDraft},
+		{name: "working", answer: workingDraft, wantDescribe: true},
+		{name: "waiting on the Preview stage", answer: waitingDraft, wantTurnEnd: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -77,29 +77,26 @@ func TestDescribe_HCDescribe_HandoverNamesAccept(t *testing.T) {
 			}
 			step := workflow.PlanEdit(copies, editChange(&change, "code"), true, false)
 			got := changeDescriptionResult{PullRequest: change.Number, Described: true}
-			got.handover(head, step, &change, tc.alreadyOnPreview, func() []topology.DevServerState { return tc.servers })
+			alreadyOnPreview := previewRunsWorkBuild("code", build, tc.preview)
+			got.handover(head, step, &change, alreadyOnPreview, func() []topology.DevServerState { return tc.servers })
 			if !slices.Equal(got.DraftURLs, tc.wantDraft) {
 				t.Errorf("draftUrls = %v, want %v", got.DraftURLs, tc.wantDraft)
 			}
-			if strings.Contains(got.Message, "the Mate app offers") != tc.canAccept || strings.Contains(got.Message, "Merge") {
-				t.Errorf("handover = %q, want Accept left to the Mate app: %v", got.Message, tc.canAccept)
-			}
-			if strings.Contains(got.Message, "don't ask the person to press it") != tc.canAccept ||
-				strings.Contains(got.Message, "press Accept") || strings.Contains(got.Message, "Direct the author") {
-				t.Errorf("handover = %q, want the agent told not to relay Accept: %v", got.Message, tc.canAccept)
+			if strings.Contains(got.Message, "Accept") || strings.Contains(got.Message, "Merge") {
+				t.Errorf("handover narrates a person’s action: %q", got.Message)
 			}
 			if strings.Contains(got.Message, "You can look at it now at "+draftURL) != (len(tc.wantDraft) > 0) {
 				t.Errorf("handover = %q, want to offer addresses %v", got.Message, tc.wantDraft)
 			}
-			if strings.Contains(got.Message, "Accept") != tc.canAccept {
-				t.Errorf("handover = %q, want Accept mentioned: %v", got.Message, tc.canAccept)
-			}
 			onPreview := fmt.Sprintf("Draft #%d is already on the Preview", change.Number)
-			if strings.Contains(got.Message, onPreview) != tc.alreadyOnPreview || strings.Contains(got.Message, "Accept only records this version as accepted") != tc.alreadyOnPreview {
-				t.Errorf("handover = %q, already on Preview: %v", got.Message, tc.alreadyOnPreview)
+			if strings.Contains(got.Message, onPreview) != tc.wantPreview {
+				t.Errorf("handover = %q, want Preview confirmation: %v", got.Message, tc.wantPreview)
 			}
-			if tc.alreadyOnPreview && (strings.Contains(got.Message, "put this version on the Preview") || strings.Contains(got.Message, "put it on the Preview")) {
-				t.Errorf("handover says Accept deploys the already-running version: %q", got.Message)
+			if strings.Contains(got.Message, "End your turn") != tc.wantTurnEnd {
+				t.Errorf("handover = %q, want end of turn: %v", got.Message, tc.wantTurnEnd)
+			}
+			if strings.Contains(got.Message, "describe change") != tc.wantDescribe {
+				t.Errorf("handover = %q, want describe step: %v", got.Message, tc.wantDescribe)
 			}
 			t.Logf("%s: %s", step.Action, got.Message)
 		})

@@ -494,6 +494,5 @@ func releaseOpenChangesWords(rt runtime.Info, stateDir string) string {
 	if state == nil {
 		asLastRead = " (as last read)"
 	}
-	return "A release takes main as it is and leaves out work still open in " + strings.Join(named, ", and ") + asLastRead +
-		". To release that work, Accept any drafts, then have " + whoMerges(state != nil && state.MergeLimited) + " merge the accepted work."
+	return "A release takes main as it is and leaves out work still open in " + strings.Join(named, ", and ") + asLastRead + "."
 }
