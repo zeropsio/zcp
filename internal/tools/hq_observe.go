@@ -11,6 +11,7 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
 )
 
@@ -40,28 +41,29 @@ func RegisterObserve(srv *mcp.Server, httpClient hq.Doer, projectID, stateDir st
 		Annotations: &mcp.ToolAnnotations{Title: "Observe stage and production", ReadOnlyHint: true, IdempotentHint: true, DestructiveHint: boolPtr(false)},
 		InputSchema: observeInputSchema(),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in ObserveInput) (*mcp.CallToolResult, any, error) {
-		failure := func(message string) *mcp.CallToolResult {
-			return observeFailure(message + "; fix it and call zerops_observe again.")
+		const again = "; fix it and call zerops_observe again."
+		failure := func(code, message string) *mcp.CallToolResult {
+			return convertError(platform.NewPlatformError(code, message+again, ""))
 		}
 		in, err := in.Normalize()
 		if err != nil {
 			message := err.Error()
-			return failure(strings.ToUpper(message[:1]) + message[1:]), nil, nil
+			return failure(platform.ErrInvalidParameter, strings.ToUpper(message[:1])+message[1:]), nil, nil
 		}
 		id := hqIdentity(rt)
 		if id.ProjectID != projectID {
-			return failure("Configured HQ source belongs to another project"), nil, nil
+			return failure(platform.ErrPrerequisiteMissing, "Configured HQ source belongs to another project"), nil, nil
 		}
 		client, err := hq.OpenObservation(httpClient, id)
 		if err != nil {
-			return failure(fmt.Sprintf("HQ could not be addressed: %v", err)), nil, nil
+			return failure(platform.ErrPrerequisiteMissing, fmt.Sprintf("HQ could not be addressed: %v", err)), nil, nil
 		}
 
 		ctx, cancel := context.WithTimeout(ctx, hq.ObserveBound)
 		defer cancel()
 		body, err := client.Observe(ctx, in)
 		if err != nil {
-			return readFailure(err, failure), nil, nil
+			return readFailure(err, again), nil, nil
 		}
 		if in.Action == observeEnvironments {
 			// Existing own-project change metadata retains its native authority.
@@ -81,10 +83,10 @@ func RegisterObserve(srv *mcp.Server, httpClient hq.Doer, projectID, stateDir st
 		}
 
 		if err != nil {
-			return failure(fmt.Sprintf("Observation could not be rendered: %v", err)), nil, nil
+			return failure(platform.ErrAPIError, fmt.Sprintf("Observation could not be rendered: %v", err)), nil, nil
 		}
 		if len(body) > hq.ObserveOutputLimit {
-			return failure("Observation exceeds the output limit"), nil, nil
+			return failure(platform.ErrAPIError, "Observation exceeds the output limit"), nil, nil
 		}
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(body)}}}, nil, nil
 	})
@@ -108,34 +110,27 @@ func observeInputSchema() *jsonschema.Schema {
 	return s
 }
 
-func observeFailure(text string) *mcp.CallToolResult {
-	return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: text}}}
-}
-
-// readFailure distinguishes an unavailable HQ from a refused read or output bound.
-// Neither path retries; authorization and input failures remain visible.
-func readFailure(err error, failure func(string) *mcp.CallToolResult) *mcp.CallToolResult {
+// readFailure distinguishes an unavailable HQ from a refused read or output
+// bound; again ends any other failure's words. Neither path retries;
+// authorization and input failures remain visible.
+func readFailure(err error, again string) *mcp.CallToolResult {
 	var unavailable *hq.UnavailableError
 	if errors.As(err, &unavailable) {
+		words := "HQ is not serving right now; try again later — nothing to fix on your side."
 		if unavailable.Code == "zerops_unavailable" {
-			return observeFailure("HQ could not read Zerops right now (zerops_unavailable); try again later — nothing to fix on your side.")
+			words = "HQ could not read Zerops right now; try again later — nothing to fix on your side."
 		}
-		detail := unavailable.Code
-		if detail == "" && unavailable.Err != nil {
-			detail = unavailable.Err.Error()
-		}
-		return observeFailure(fmt.Sprintf("HQ is not serving right now (%s); try again later — nothing to fix on your side.", detail))
+		failure := causedError(err, platform.ErrAPIError, words, "")
+		failure.APICode, failure.Diagnostic = unavailable.Code, unavailable.Error()
+		return convertError(failure)
 	}
 	var refused *hq.RefusedError
 	if errors.As(err, &refused) {
+		words := refused.Words()
 		if refused.Code == "observation_output_too_large" {
-			return observeFailure(fmt.Sprintf("HQ refused the observation: %d observation_output_too_large; reduce limit or narrow from/till and try zerops_observe again. A single record over the output limit cannot be returned.", refused.Status))
+			words = "HQ refused the observation: its output is too large; reduce limit or narrow from/till and try zerops_observe again. A single record over the output limit cannot be returned."
 		}
-		refusal := fmt.Sprintf("%d %s", refused.Status, refused.Code)
-		if refused.Reason != "" && refused.Reason != refused.Code {
-			refusal += " (" + refused.Reason + ")"
-		}
-		return observeFailure("HQ refused the observation: " + refusal + ".")
+		return convertError(causedError(err, platform.ErrAPIError, words, ""))
 	}
-	return failure(err.Error())
+	return convertError(causedError(err, platform.ErrAPIError, err.Error()+again, ""))
 }

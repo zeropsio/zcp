@@ -231,7 +231,7 @@ func handleGroupRecipeScaling(
 			return files, err
 		})
 	if err != nil {
-		return scalingProposalFailed(err.Error()), nil, nil
+		return scalingProposalFailed(err), nil, nil
 	}
 	tiers := plan.tiers
 	changed := changedTiers(tiers, host)
@@ -266,8 +266,8 @@ func handleGroupRecipeScaling(
 	return jsonResult(result), nil, nil
 }
 
-func scalingProposalFailed(reason string) *mcp.CallToolResult {
-	return convertError(platform.NewPlatformError(platform.ErrAPIError,
-		"The scaling proposal was not made: "+reason,
+func scalingProposalFailed(err error) *mcp.CallToolResult {
+	return convertError(causedError(err, platform.ErrAPIError,
+		"The scaling proposal was not made: "+err.Error(),
 		"Retry the call; the project is unaffected."), WithRecoveryStatus())
 }

@@ -76,10 +76,10 @@ type aiKeyVariable struct {
 // passes from HQ's answer to the vault write and nowhere else: not the
 // answer, an error or a log.
 func setOrgAIKey(ctx context.Context, client platform.Client, projectID, selfHostname string, aiKey *orgAIKey, input EnvInput, onProgress ops.ProgressCallback) *mcp.CallToolResult {
-	nothingSet := func(code, message, suggestion string) *mcp.CallToolResult {
-		return convertError(platform.NewPlatformError(code, message+"; nothing was set.", suggestion))
-	}
 	hqc, err := hq.Open(aiKey.http, liveHQIdentity())
+	nothingSet := func(code, message, suggestion string) *mcp.CallToolResult {
+		return convertError(causedError(err, code, message+"; nothing was set.", suggestion))
+	}
 	switch {
 	case err != nil:
 		return nothingSet(platform.ErrPrerequisiteMissing,
@@ -101,8 +101,7 @@ func setOrgAIKey(ctx context.Context, client platform.Client, projectID, selfHos
 			"HQ is not answering now, so the organization's AI key could not be fetched",
 			"Try again in a minute; continue with what does not need the key meanwhile.")
 	case errors.As(err, &refused):
-		why := strings.TrimSpace(fmt.Sprintf("%d %s %s", refused.Status, refused.Code, refused.Reason))
-		return nothingSet(platform.ErrPermissionDenied, "HQ refused the organization's AI key ("+why+")", "")
+		return nothingSet(platform.ErrPermissionDenied, fmt.Sprintf("The organization's AI key could not be fetched (%v)", refused), "")
 	case err != nil:
 		return nothingSet(platform.ErrAPIError, err.Error(), "")
 	}
@@ -132,7 +131,7 @@ func setOrgAIKey(ctx context.Context, client platform.Client, projectID, selfHos
 	resp.ShadowWarnings, resp.ShadowUnverified = detectSetShadows(ctx, client, projectID, shared, selfHostname, set.Stored)
 	applyAutoRestart(ctx, client, projectID, shared, selfHostname, keys, false, &resp.envChangeResult, onProgress)
 	resp.NextActions = joinSentences(
-		processNext(resp.Process, fmt.Sprintf("Set %s (sensitive) and %s in the Shared vault. A service calls the model once its run.envVariables reads them under other names — `OPENAI_API_KEY: ${%s}` and `OPENAI_BASE_URL: ${%s}` — and it deploys.", key.Env, baseKey, key.Env, baseKey)),
+		fmt.Sprintf("Set %s (sensitive) and %s in the Shared vault. A service calls the model once its run.envVariables reads them under other names — `OPENAI_API_KEY: ${%s}` and `OPENAI_BASE_URL: ${%s}` — and it deploys.", key.Env, baseKey, key.Env, baseKey),
 		resp.NextActions)
-	return processResult(resp, resp.Process)
+	return processResult(resp, resp.Process, resp.restartLines()...)
 }

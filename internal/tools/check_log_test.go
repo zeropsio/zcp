@@ -87,7 +87,7 @@ func TestCheckLog_KL1_AsksHQForTheChecksOrOneChecksLog(t *testing.T) {
 			if err != nil || result == nil || result.IsError != tt.wantError || result.StructuredContent != nil {
 				t.Fatalf("call result: %+v, %v", result, err)
 			}
-			if tt.wantError && tt.status == 400 && extractText(result) != "HQ says `check` is not valid." {
+			if tt.wantError && tt.status == 400 && refusalText(result) != "HQ says `check` is not valid." {
 				t.Errorf("HQ's invalid field: %q", extractText(result))
 			}
 			if tt.name == "superseded log" && !strings.Contains(extractText(result), "This log is for commit old. The branch is now at abc123.") {

@@ -451,13 +451,13 @@ func handleGroupRecipeService(
 	if recipeManagedService(comp, host) {
 		planned, err := planRecipeManaged(ctx, comp, host)
 		if err != nil {
-			return serviceProposalFailed(err.Error()), nil, nil
+			return serviceProposalFailed(err), nil, nil
 		}
 		tiers = planned
 	} else {
 		t, err := readRecipeTiers(ctx, comp)
 		if err != nil {
-			return serviceProposalFailed(err.Error()), nil, nil
+			return serviceProposalFailed(err), nil, nil
 		}
 		part, found := t.partOf(host)
 		if open := openRecipeChange(comp.state); !found && open != nil && open.Title != nil && *open.Title == recipeServiceTitle(host) {
@@ -485,7 +485,7 @@ func handleGroupRecipeService(
 	written, err := writeRecipeChange(ctx, comp, openRecipeChange(comp.state), title,
 		"recipe: "+host+" in the group recipe, from "+comp.inputs.MateProjectName, recipeTierBodies(tiers))
 	if err != nil {
-		return serviceProposalFailed(err.Error()), nil, nil
+		return serviceProposalFailed(err), nil, nil
 	}
 	edits := serviceTierEdits(tiers)
 	result := map[string]any{"groupRepo": hq.RecipeRepo}
@@ -522,9 +522,9 @@ func handleGroupRecipeService(
 	return jsonResult(result), nil, nil
 }
 
-func serviceProposalFailed(reason string) *mcp.CallToolResult {
-	return convertError(platform.NewPlatformError(platform.ErrAPIError,
-		"The service proposal was not made: "+reason,
+func serviceProposalFailed(err error) *mcp.CallToolResult {
+	return convertError(causedError(err, platform.ErrAPIError,
+		"The service proposal was not made: "+err.Error(),
 		"Retry the call; the project is unaffected."), WithRecoveryStatus())
 }
 
@@ -539,7 +539,7 @@ func withdrawRecipeService(ctx context.Context, comp groupRecipeComposition, ope
 			return map[string]string{}, nil
 		})
 	if err != nil {
-		return serviceProposalFailed(err.Error())
+		return serviceProposalFailed(err)
 	}
 	if written.edited {
 		return recipeEditedRefusal("The withdrawal of "+host+"'s proposal", comp, written)

@@ -117,7 +117,7 @@ func handleCloseChange(
 		if closed.StateRev > 0 {
 			words = fmt.Sprintf("Whether %s in %q closed is unknown. HQ committed a write but did not confirm its answer (%v).", pick.Name, target.Repo, err)
 		}
-		return convertError(platform.NewPlatformError(platform.ErrAPIError,
+		return convertError(causedError(err, platform.ErrAPIError,
 			words,
 			`Call zerops_workflow action="close-change" again. The branch is kept.`), WithRecoveryStatus()), nil, nil
 	}

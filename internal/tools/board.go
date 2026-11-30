@@ -93,7 +93,7 @@ func RegisterBoard(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info, install
 			return convertError(err), nil, nil
 		}
 		if refusal := noBoard(rt, "nothing was proposed"); refusal != "" {
-			return observeFailure(refusal), nil, nil
+			return convertError(platform.NewPlatformError(platform.ErrPrerequisiteMissing, refusal, "")), nil, nil
 		}
 		// A Mate older than the card shows the call as a plain row: nobody
 		// would see the proposal, let alone put it on the board.
@@ -131,15 +131,15 @@ func RegisterBoard(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info, install
 		Annotations: &mcp.ToolAnnotations{Title: "List the board's open tasks", ReadOnlyHint: true, IdempotentHint: true, DestructiveHint: boolPtr(false), OpenWorldHint: boolPtr(false)},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
 		if refusal := noBoard(rt, "nothing was listed"); refusal != "" {
-			return observeFailure(refusal), nil, nil
+			return convertError(platform.NewPlatformError(platform.ErrPrerequisiteMissing, refusal, "")), nil, nil
 		}
 		client, ok := openHQ(httpClient, rt)
 		if !ok {
-			return observeFailure("HQ could not be addressed, so the board could not be read."), nil, nil
+			return convertError(platform.NewPlatformError(platform.ErrPrerequisiteMissing, "HQ could not be addressed, so the board could not be read.", "")), nil, nil
 		}
 		tasks, err := client.Once().Bounded(3*time.Second, 10*time.Second).OpenTasks(ctx)
 		if err != nil {
-			return observeFailure(boardListRefusal(err)), nil, nil
+			return convertError(causedError(err, platform.ErrAPIError, boardListRefusal(err), "")), nil, nil
 		}
 		return jsonResult(boardListOf(tasks, client.ProjectID())), nil, nil
 	})

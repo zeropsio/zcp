@@ -10,6 +10,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
 )
 
@@ -57,11 +58,11 @@ func RegisterMateMessages(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info) 
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
 		client, ok := open()
 		if !ok {
-			return observeFailure("HQ could not be addressed, so your person's Mates could not be listed."), nil, nil
+			return convertError(platform.NewPlatformError(platform.ErrPrerequisiteMissing, "HQ could not be addressed, so your person's Mates could not be listed.", "")), nil, nil
 		}
 		peers, err := client.Peers(ctx)
 		if err != nil {
-			return observeFailure(peersFailure(err, "your person's Mates could not be listed")), nil, nil
+			return convertError(causedError(err, platform.ErrAPIError, peersFailure(err, "your person's Mates could not be listed"), "")), nil, nil
 		}
 		return textResult(listMates(peers, chiefProject(rt))), nil, nil
 	})
@@ -73,15 +74,15 @@ func RegisterMateMessages(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info) 
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in MessageMateInput) (*mcp.CallToolResult, any, error) {
 		client, ok := open()
 		if !ok {
-			return observeFailure("HQ could not be addressed, so nothing was sent."), nil, nil
+			return convertError(platform.NewPlatformError(platform.ErrPrerequisiteMissing, "HQ could not be addressed, so nothing was sent.", "")), nil, nil
 		}
 		peers, err := client.Peers(ctx)
 		if err != nil {
-			return observeFailure(peersFailure(err, "nothing was sent")), nil, nil
+			return convertError(causedError(err, platform.ErrAPIError, peersFailure(err, "nothing was sent"), "")), nil, nil
 		}
 		peer, refusal := resolvePeer(peers, in.To)
 		if refusal != "" {
-			return observeFailure(refusal), nil, nil
+			return convertError(platform.NewPlatformError(platform.ErrInvalidParameter, refusal, "")), nil, nil
 		}
 		msg := hq.MessageSend{To: peer.ProjectID, Words: in.Words}
 		if in.AttachmentTitle != "" || in.AttachmentText != "" {
@@ -89,7 +90,7 @@ func RegisterMateMessages(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info) 
 		}
 		sent, err := client.SendMessage(ctx, msg)
 		if err != nil {
-			return observeFailure(sendRefusal(err)), nil, nil
+			return convertError(causedError(err, platform.ErrAPIError, sendRefusal(err), "")), nil, nil
 		}
 		return jsonResult(mateMessageSent{Message: sent, Note: sentWords(sent)}), nil, nil
 	})

@@ -73,10 +73,10 @@ func RegisterOrigin(srv *mcp.Server, httpClient hq.Doer, projectID, orgID, state
 		identity := liveHQIdentity()
 		client, err := hq.Open(httpClient, identity)
 		if err != nil {
-			return observeFailure(fmt.Sprintf("HQ could not be addressed, so nothing was asked: %v", err)), nil, nil
+			return convertError(causedError(err, platform.ErrPrerequisiteMissing, fmt.Sprintf("HQ could not be addressed, so nothing was asked: %v", err), "")), nil, nil
 		}
 		if client.ProjectID() != projectID {
-			return observeFailure("This Mate's key belongs to another project, so nothing was asked."), nil, nil
+			return convertError(platform.NewPlatformError(platform.ErrPrerequisiteMissing, "This Mate's key belongs to another project, so nothing was asked.", "")), nil, nil
 		}
 		doc, err := identity.ReadMateState()
 		var state hq.MateState
@@ -84,7 +84,7 @@ func RegisterOrigin(srv *mcp.Server, httpClient hq.Doer, projectID, orgID, state
 			state, err = doc.Heard()
 		}
 		if err != nil {
-			return observeFailure(fmt.Sprintf("The Mate's state could not be read, so whether %s already has an origin is unknown and nothing was asked: %v. Ask again later.", req.Repo, mate.StateReadError(err))), nil, nil
+			return convertError(causedError(err, platform.ErrAPIError, fmt.Sprintf("The Mate's state could not be read, so whether %s already has an origin is unknown and nothing was asked: %v. Ask again later.", req.Repo, mate.StateReadError(err)), "")), nil, nil
 		}
 		answer := originAnswerOf(req, state, client.Address(), orgID, stateDir)
 		if standing := doc.Standing(); standing != "" {

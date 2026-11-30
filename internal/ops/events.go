@@ -425,10 +425,17 @@ func resolveAppVersionCandidates(ctx context.Context, client platform.Client, se
 
 // mapActionName normalizes a Zerops action name.
 func mapActionName(name string) string {
-	if mapped, ok := actionNameMap[name]; ok {
+	if mapped, ok := ProcessActionWord(name); ok {
 		return mapped
 	}
 	return name
+}
+
+// ProcessActionWord is the human-readable word for a Zerops process's action
+// name; false for an action without one.
+func ProcessActionWord(name string) (string, bool) {
+	word, ok := actionNameMap[name]
+	return word, ok
 }
 
 // calcDuration calculates human-readable duration between two RFC3339 timestamps.

@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 )
@@ -86,6 +88,7 @@ func convertError(err error, opts ...ErrorOption) *mcp.CallToolResult {
 	if wire.Diagnostic == "" && errors.As(err, &sshErr) {
 		wire.Diagnostic = sshErr.Output
 	}
+	wordHQRefusal(&wire, err)
 	for _, opt := range opts {
 		opt(&wire)
 	}
@@ -115,30 +118,80 @@ func convertError(err error, opts ...ErrorOption) *mcp.CallToolResult {
 	}
 }
 
+// causedError is a PlatformError in a caller's own words that keeps the error
+// they answer, so convertError reads its class and HQ's refusal from it.
+func causedError(cause error, code, message, suggestion string) *platform.PlatformError {
+	pe := platform.NewPlatformError(code, message, suggestion)
+	pe.Cause = cause
+	return pe
+}
+
+// wordHQRefusal moves an HQ refusal's log line out of the error: HQ's words
+// stand for the whole message where no caller said its own (the line alone, or
+// Go wraps in front of it), and for the line inside a caller's words. HQ's
+// reason rides apiCode, the line the diagnostic.
+func wordHQRefusal(wire *ErrorWire, err error) {
+	var refused *hq.RefusedError
+	if !errors.As(err, &refused) {
+		return
+	}
+	if wire.APICode == "" {
+		wire.APICode = refused.Reason
+	}
+	if wire.APICode == "" {
+		wire.APICode = refused.Code
+	}
+	raw := refused.Error()
+	if strings.HasSuffix(wire.Error, raw) && wire.Error == unwordedMessage(err) {
+		raw = wire.Error
+		wire.Error = refused.Words()
+	} else {
+		wire.Error = strings.ReplaceAll(wire.Error, raw, strings.TrimSuffix(refused.Words(), "."))
+	}
+	switch {
+	case wire.Diagnostic == "":
+		wire.Diagnostic = raw
+	case !strings.Contains(wire.Diagnostic, raw):
+		wire.Diagnostic += "\n" + raw
+	}
+}
+
+// unwordedMessage is the message err has when nobody on its way worded it: a
+// plain error's own, or a PlatformError's cause's.
+func unwordedMessage(err error) string {
+	var pe *platform.PlatformError
+	if !errors.As(err, &pe) {
+		return err.Error()
+	}
+	if pe.Cause == nil {
+		return ""
+	}
+	return pe.Cause.Error()
+}
+
 // jsonResult marshals v to JSON and returns it as a CallToolResult.
 func jsonResult(v any) *mcp.CallToolResult {
 	b, err := json.Marshal(v)
 	if err != nil {
-		return &mcp.CallToolResult{
-			Content: []mcp.Content{&mcp.TextContent{Text: fmt.Sprintf("marshal error: %v", err)}},
-			IsError: true,
-		}
+		return convertError(fmt.Errorf("marshal error: %w", err))
 	}
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(b)}}}
 }
 
 // processResult is the tool result of a response whose operation ran as the
 // platform process proc (its final state, after pollManageProcess): v as JSON,
-// flagged as an error when proc ended FAILED or CANCELED, so a failed change
-// never reads as done. The body is unchanged — the agent still reads the
-// process, its failReason and its ids. A nil proc (the API answered without
-// one) or one still in flight (the poll timed out) stays a success.
-func processResult(v any, proc *platform.Process) *mcp.CallToolResult {
-	result := jsonResult(v)
-	if processFailed(proc) {
-		result.IsError = true
+// or processEndedError when proc ended FAILED or CANCELED, so a failed change
+// never reads as done. A nil proc (the API answered without one) or one still
+// in flight (the poll timed out) stays a success. also is what else the call
+// met, which a failure's diagnostic keeps.
+func processResult(v any, proc *platform.Process, also ...string) *mcp.CallToolResult {
+	if !processFailed(proc) {
+		return jsonResult(v)
 	}
-	return result
+	pe := causedError(processEndedError{proc}, platform.ErrAPIError, processFailedWords(proc),
+		"Nothing it was asked to change is confirmed; read the reason in diagnostic before calling again.")
+	pe.Diagnostic = strings.Join(append([]string{processLine(proc)}, also...), "\n")
+	return convertError(pe)
 }
 
 // processFailed reports whether proc is a platform process that ended FAILED
@@ -148,23 +201,39 @@ func processFailed(proc *platform.Process) bool {
 		(proc.Status == platform.ProcessStatusFailed || proc.Status == platform.ProcessStatusCanceled)
 }
 
-// processNext is a result's next action: next, or processFailedNext when proc
-// ended FAILED or CANCELED.
-func processNext(proc *platform.Process, next string) string {
-	if processFailed(proc) {
-		return processFailedNext(proc)
+// processEndedError is a platform process that ended FAILED or CANCELED.
+type processEndedError struct{ proc *platform.Process }
+
+func (e processEndedError) Error() string { return processLine(e.proc) }
+
+// Class is an operation that ran and failed (platform.Classed).
+func (e processEndedError) Class() platform.ErrorClass { return platform.ClassFailed }
+
+// processLine is a process as a diagnostic names it: its id, action and
+// status, and the platform's reason verbatim.
+func processLine(proc *platform.Process) string {
+	line := fmt.Sprintf("process %s (%s) %s", proc.ID, proc.ActionName, proc.Status)
+	if proc.FailReason != nil && *proc.FailReason != "" {
+		line += ": " + *proc.FailReason
 	}
-	return next
+	return line
 }
 
-// processFailedNext is the sentence a failed or canceled process puts in place
-// of a handler's success text.
-func processFailedNext(proc *platform.Process) string {
-	ended := fmt.Sprintf("The platform's %s process ended %s", proc.ActionName, proc.Status)
-	if proc.FailReason != nil && *proc.FailReason != "" {
-		ended += ": " + *proc.FailReason
+// processFailedWords says what Zerops did not do, without the service, which
+// the chat's row names. An action word of two parts is its object and what is
+// done to it ("env-update").
+func processFailedWords(proc *platform.Process) string {
+	word, known := ops.ProcessActionWord(proc.ActionName)
+	if !known {
+		return "Zerops could not finish this."
 	}
-	return ended + ". Nothing it was asked to change is confirmed; read the reason before calling again."
+	if proc.Status == platform.ProcessStatusCanceled {
+		return "Zerops canceled the " + strings.ReplaceAll(word, "-", " ") + "."
+	}
+	if object, verb, two := strings.Cut(word, "-"); two {
+		return fmt.Sprintf("Zerops could not %s its %s.", verb, object)
+	}
+	return "Zerops could not " + word + " it."
 }
 
 // textResult returns a plain text CallToolResult.

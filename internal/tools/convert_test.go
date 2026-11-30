@@ -5,9 +5,13 @@ package tools
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/hq/hqtest"
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
@@ -333,5 +337,108 @@ func TestErrorClass_E8_ToolErrorCarriesClassAndSSHOutput(t *testing.T) {
 	}
 	if wire.Class != platform.ClassUnreachable || wire.Diagnostic != out {
 		t.Fatalf("class %q, diagnostic %q; want unreachable and ssh's whole output", wire.Class, wire.Diagnostic)
+	}
+}
+
+// witness: internal/tools/convert.go | if !processFailed(proc) { → if proc == nil || !processFailed(proc) || proc.FailReason == nil {
+func TestErrorClass_E14_FailedProcessIsAnErrorInWords(t *testing.T) {
+	t.Parallel()
+	reason := `initialProcessStatusError: invalid initial status of "requested" process`
+	for _, tc := range []struct{ action, status, want string }{
+		{"stack.stop", platform.ProcessStatusFailed, "Zerops could not stop it."},
+		{"stack.stop", platform.ProcessStatusCanceled, "Zerops canceled the stop."},
+		{"stack.start", platform.ProcessStatusFailed, "Zerops could not start it."},
+		{"stack.start", platform.ProcessStatusCanceled, "Zerops canceled the start."},
+		{"stack.userDataFile", platform.ProcessStatusFailed, "Zerops could not update its env."},
+		{"stack.userDataFile", platform.ProcessStatusCanceled, "Zerops canceled the env update."},
+		{"stack.unheardOf", platform.ProcessStatusFailed, "Zerops could not finish this."},
+		{"stack.unheardOf", platform.ProcessStatusCanceled, "Zerops could not finish this."},
+	} {
+		for _, failReason := range []*string{nil, &reason} {
+			t.Run(fmt.Sprintf("%s %s reason %t", tc.action, tc.status, failReason != nil), func(t *testing.T) {
+				t.Parallel()
+				proc := &platform.Process{ID: "1rSFJQrASCGBnvqjQgDBFA", ActionName: tc.action, Status: tc.status, FailReason: failReason}
+				result := processResult(manageResponse{Process: proc, NextActions: nextActionManageStop}, proc, "its mount stayed")
+				var wire ErrorWire
+				if err := json.Unmarshal([]byte(getResultText(t, result)), &wire); err != nil || !result.IsError {
+					t.Fatalf("isError %t, %v", result.IsError, err)
+				}
+				if wire.Error != tc.want || wire.Code != platform.ErrAPIError || wire.Class != platform.ClassFailed ||
+					!strings.Contains(wire.Suggestion, "read the reason") {
+					t.Errorf("wire = %+v, want %q", wire, tc.want)
+				}
+				kept := []string{proc.ID, tc.action, tc.status, "its mount stayed"}
+				if failReason != nil {
+					kept = append(kept, reason)
+				}
+				for _, want := range kept {
+					if !strings.Contains(wire.Diagnostic, want) {
+						t.Errorf("diagnostic %q misses %q", wire.Diagnostic, want)
+					}
+				}
+			})
+		}
+	}
+	for _, proc := range []*platform.Process{
+		nil,
+		{ID: "p", ActionName: "stack.stop", Status: platform.ProcessStatusFinished},
+		{ID: "p", ActionName: "stack.stop", Status: "RUNNING"},
+	} {
+		body := manageResponse{Process: proc, NextActions: nextActionManageStop}
+		if result := processResult(body, proc); result.IsError || getResultText(t, result) != getResultText(t, jsonResult(body)) {
+			t.Errorf("process %+v: isError %t, body %s", proc, result.IsError, getResultText(t, result))
+		}
+	}
+}
+
+// witness: internal/tools/convert.go | wire.Error = refused.Words() → wire.Error = raw
+func TestErrorClass_E15_HQRefusalIsWordsAndKeepsItsLine(t *testing.T) {
+	t.Parallel()
+	moved := &hq.RefusedError{Status: 409, Code: "conflict", Reason: "main_moved"}
+	const movedLine = "hq refused: 409 conflict (main_moved)"
+	for _, tc := range []struct {
+		name                     string
+		err                      error
+		words, apiCode, diagnose string
+	}{
+		{"bare", moved, "HQ refused this: main moved.", moved.Reason, movedLine},
+		{"wrapped", fmt.Errorf("run Preview build b1: %w", moved), "HQ refused this: main moved.", moved.Reason, "run Preview build b1: " + movedLine},
+		{"code only", &hq.RefusedError{Status: 403, Code: "key_refused"}, "HQ refused this: key refused.", "key_refused", "hq refused: 403 key_refused"},
+		{"neither", &hq.RefusedError{Status: 502}, "HQ refused this.", "", "hq refused: 502"},
+		{"worded", causedError(moved, platform.ErrAPIError, "The base moved under this draft.", ""), "The base moved under this draft.", moved.Reason, movedLine},
+		{"worded around the line", causedError(moved, platform.ErrAPIError, fmt.Sprintf(`HQ did not open work in "code" (%v).`, moved), ""), `HQ did not open work in "code" (HQ refused this: main moved).`, moved.Reason, movedLine},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var wire ErrorWire
+			if err := json.Unmarshal([]byte(getResultText(t, convertError(tc.err))), &wire); err != nil {
+				t.Fatal(err)
+			}
+			if wire.Error != tc.words || wire.APICode != tc.apiCode || !strings.Contains(wire.Diagnostic, tc.diagnose) {
+				t.Errorf("wire = %+v, want %q, apiCode %q, diagnostic %q", wire, tc.words, tc.apiCode, tc.diagnose)
+			}
+		})
+	}
+}
+
+// witness: internal/tools/hq_change.go | causedError(err, platform.ErrPrerequisiteMissing, err.Error(), suggestion) → platform.NewPlatformError(platform.ErrPrerequisiteMissing, err.Error(), suggestion)
+func TestErrorClass_E16_WorkBuildRefusalIsWordsWithItsSuggestion(t *testing.T) {
+	t.Parallel()
+	var body struct {
+		Code   string `json:"code"`
+		Reason string `json:"reason"`
+	}
+	if err := json.Unmarshal([]byte(hqtest.PreviewMainMoved), &body); err != nil {
+		t.Fatal(err)
+	}
+	moved := fmt.Errorf("run Preview build build-1: %w", &hq.RefusedError{Status: 409, Code: body.Code, Reason: body.Reason})
+	var wire ErrorWire
+	if err := json.Unmarshal([]byte(getResultText(t, convertError(workBuildRefusal(moved), WithRecoveryStatus()))), &wire); err != nil {
+		t.Fatal(err)
+	}
+	if wire.Error != "HQ refused this: main moved." || wire.APICode != body.Reason || wire.Class != platform.ClassRefused ||
+		wire.Suggestion != "Stop the queued build, fetch main and call build again." ||
+		!strings.Contains(wire.Diagnostic, "hq refused: 409 conflict (main_moved)") {
+		t.Errorf("wire = %+v", wire)
 	}
 }

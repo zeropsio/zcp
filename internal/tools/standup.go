@@ -252,11 +252,13 @@ func (d standupDeps) standFrom(ctx context.Context, hqc hq.Client, src standupSo
 type standupStop struct {
 	code, message, suggestion string
 	class                     platform.ErrorClass
+	err                       error // the HQ call that failed, nil for a stop of zcp's own
 }
 
 // result is the stop as the agent's answer.
 func (s *standupStop) result() *mcp.CallToolResult {
-	return standupRefusal(s.code, s.message, s.suggestion)
+	return convertError(causedError(s.err, s.code, s.message, s.suggestion),
+		WithRecovery(&RecoveryHint{Tool: "zerops_standup"}))
 }
 
 // openTier opens HQ under the Mate's key and reads the tier.
@@ -300,7 +302,7 @@ func (d standupDeps) readTier(ctx context.Context, hqc hq.Client, progress *stan
 		case err != nil:
 			suggestion = "Nothing was touched. Change what HQ's refusal names, then run zerops_standup again."
 		}
-		return &standupStop{code: code, class: class, message: message, suggestion: suggestion}
+		return &standupStop{code: code, class: class, message: message, suggestion: suggestion, err: err}
 	}
 	inNoApplication := stop(platform.ErrPrerequisiteMissing, nil,
 		"HQ holds this Mate in no application yet, so there is no recipe repository to read the recipe from.")

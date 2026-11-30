@@ -363,8 +363,7 @@ func RegisterEnv(srv *mcp.Server, client platform.Client, projectID, selfHostnam
 				setKeys = append(setKeys, st.Key)
 			}
 			applyAutoRestart(ctx, client, projectID, input, selfHostname, setKeys, false, &resp, onProgress)
-			resp.NextActions = processNext(resp.Process, resp.NextActions)
-			return processResult(resp, resp.Process), nil, nil
+			return processResult(resp, resp.Process, resp.restartLines()...), nil, nil
 		case envActionDelete:
 			input, err := resolveEnvTarget(input, selfHostname, options.asks)
 			if err != nil {
@@ -380,8 +379,7 @@ func RegisterEnv(srv *mcp.Server, client platform.Client, projectID, selfHostnam
 			}
 			resp := envChangeResult{Process: delResult.Process, TimedOut: delTimedOut}
 			applyAutoRestart(ctx, client, projectID, input, selfHostname, input.Variables, true, &resp, onProgress)
-			resp.NextActions = processNext(resp.Process, resp.NextActions)
-			return processResult(resp, resp.Process), nil, nil
+			return processResult(resp, resp.Process, resp.restartLines()...), nil, nil
 		case envActionRequest:
 			// A request writes nothing: Mate draws a field for the person,
 			// whose value goes straight to the vault — it never enters the
@@ -433,6 +431,16 @@ func RegisterEnv(srv *mcp.Server, client platform.Client, projectID, selfHostnam
 				"Valid actions: get, set, delete, request, generate-dotenv. To read env vars for a service use get (or zerops_discover includeEnvs=true for all services at once). generate-dotenv is only for writing a local .env file from a local zerops.yaml.")), nil, nil
 		}
 	})
+}
+
+// restartLines is what the change's restarts met, which a failed change's
+// diagnostic keeps.
+func (r envChangeResult) restartLines() []string {
+	lines := make([]string, 0, len(r.RestartedProcesses)+len(r.RestartWarnings))
+	for _, proc := range r.RestartedProcesses {
+		lines = append(lines, processLine(proc))
+	}
+	return append(lines, r.RestartWarnings...)
 }
 
 // applyAutoRestart restarts the services that read the changed keys so the

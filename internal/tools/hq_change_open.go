@@ -252,20 +252,35 @@ func releaseRefusedOpen(ctx context.Context, deps ops.LeaseDeps, opening ops.Lea
 // answer, including an error answer, in the same model-facing JSON result.
 func openDescriptionResult(opened changeOpenResult, described *mcp.CallToolResult) *mcp.CallToolResult {
 	var description any = described.Content
+	text := ""
 	if len(described.Content) == 1 {
 		if content, ok := described.Content[0].(*mcp.TextContent); ok {
-			description = content.Text
-			if json.Valid([]byte(content.Text)) {
-				description = json.RawMessage(content.Text)
+			text = content.Text
+			description = text
+			if json.Valid([]byte(text)) {
+				description = json.RawMessage(text)
 			}
 		}
 	}
-	answer := jsonResult(struct {
+	if !described.IsError {
+		return jsonResult(struct {
+			changeOpenResult
+			Description any `json:"description"`
+		}{changeOpenResult: opened, Description: description})
+	}
+	// The description keeps its own wire; the answer's is what names the
+	// failure.
+	var failure ErrorWire
+	_ = json.Unmarshal([]byte(text), &failure)
+	body, err := json.Marshal(struct {
+		ErrorWire
 		changeOpenResult
 		Description any `json:"description"`
-	}{changeOpenResult: opened, Description: description})
-	answer.IsError = answer.IsError || described.IsError
-	return answer
+	}{ErrorWire{Code: failure.Code, Error: failure.Error, Class: failure.Class, Subcode: failure.Subcode}, opened, description})
+	if err != nil {
+		return convertError(fmt.Errorf("marshal error: %w", err))
+	}
+	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(body)}}, IsError: true}
 }
 
 // openChangeAtHQ sends the write and resolves its answer against the state
@@ -390,7 +405,7 @@ func openChangeWords(target changeTarget, origin string, route repoRoute, handed
 func openUnanswered(target changeTarget, branch string, openErr error, writeRev int64, before hq.MateState, beforeErr error, kept []workflow.HQChange) (hq.OpenedChange, *platform.PlatformError) {
 	var refused *hq.RefusedError
 	if writeRev == 0 && ((errors.As(openErr, &refused) && refused.Status < http.StatusInternalServerError) || hqNotReached(openErr)) {
-		return hq.OpenedChange{}, platform.NewPlatformError(platform.ErrAPIError,
+		return hq.OpenedChange{}, causedError(openErr, platform.ErrAPIError,
 			fmt.Sprintf("Nothing was opened in %q (%v).", target.Repo, openErr),
 			`Call zerops_workflow action="open-change" again; the branch you pushed stays as it is.`)
 	}

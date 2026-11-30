@@ -52,7 +52,7 @@ func RegisterManage(srv *mcp.Server, client platform.Client, projectID string) {
 				return convertError(err), nil, nil
 			}
 			finalProc, timedOut := pollManageProcess(ctx, client, proc, onProgress)
-			return processResult(manageResponse{Process: finalProc, TimedOut: timedOut, NextActions: processNext(finalProc, nextActionManageStart)}, finalProc), nil, nil
+			return processResult(manageResponse{Process: finalProc, TimedOut: timedOut, NextActions: nextActionManageStart}, finalProc), nil, nil
 		case "stop":
 			proc, svc, err := ops.Stop(ctx, client, projectID, input.ServiceHostname)
 			if err != nil {
@@ -60,7 +60,7 @@ func RegisterManage(srv *mcp.Server, client platform.Client, projectID string) {
 			}
 			finalProc, timedOut := pollManageProcess(ctx, client, proc, onProgress)
 			next := withBoxLifecycleNotice(svc, ops.BoxActionStop, nextActionManageStop)
-			return processResult(manageResponse{Process: finalProc, TimedOut: timedOut, NextActions: processNext(finalProc, next)}, finalProc), nil, nil
+			return processResult(manageResponse{Process: finalProc, TimedOut: timedOut, NextActions: next}, finalProc), nil, nil
 		case "restart":
 			proc, svc, err := ops.Restart(ctx, client, projectID, input.ServiceHostname)
 			if err != nil {
@@ -68,14 +68,14 @@ func RegisterManage(srv *mcp.Server, client platform.Client, projectID string) {
 			}
 			finalProc, timedOut := pollManageProcess(ctx, client, proc, onProgress)
 			next := withBoxLifecycleNotice(svc, ops.BoxActionRestart, nextActionManageRestart)
-			return processResult(manageResponse{Process: finalProc, TimedOut: timedOut, NextActions: processNext(finalProc, next)}, finalProc), nil, nil
+			return processResult(manageResponse{Process: finalProc, TimedOut: timedOut, NextActions: next}, finalProc), nil, nil
 		case "reload":
 			proc, err := ops.Reload(ctx, client, projectID, input.ServiceHostname)
 			if err != nil {
 				return convertError(err), nil, nil
 			}
 			finalProc, timedOut := pollManageProcess(ctx, client, proc, onProgress)
-			return processResult(manageResponse{Process: finalProc, TimedOut: timedOut, NextActions: processNext(finalProc, nextActionManageReload)}, finalProc), nil, nil
+			return processResult(manageResponse{Process: finalProc, TimedOut: timedOut, NextActions: nextActionManageReload}, finalProc), nil, nil
 		default:
 			return convertError(platform.NewPlatformError(
 				platform.ErrInvalidParameter, "Invalid action '"+input.Action+"'",

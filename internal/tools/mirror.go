@@ -73,10 +73,10 @@ func RegisterMirror(srv *mcp.Server, httpClient hq.Doer, projectID string) {
 		identity := liveHQIdentity()
 		client, err := hq.Open(httpClient, identity)
 		if err != nil {
-			return observeFailure(fmt.Sprintf("HQ could not be addressed, so nothing was asked: %v", err)), nil, nil
+			return convertError(causedError(err, platform.ErrPrerequisiteMissing, fmt.Sprintf("HQ could not be addressed, so nothing was asked: %v", err), "")), nil, nil
 		}
 		if client.ProjectID() != projectID {
-			return observeFailure("This Mate's key belongs to another project, so nothing was asked."), nil, nil
+			return convertError(platform.NewPlatformError(platform.ErrPrerequisiteMissing, "This Mate's key belongs to another project, so nothing was asked.", "")), nil, nil
 		}
 		ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 		defer cancel()
@@ -87,14 +87,14 @@ func RegisterMirror(srv *mcp.Server, httpClient hq.Doer, projectID string) {
 			state, err = doc.Heard()
 		}
 		if err != nil {
-			return observeFailure(fmt.Sprintf("The Mate's state could not be read, so whether %s already has a remote is unknown and nothing was asked: %v. Ask again later.", req.Repo, mate.StateReadError(err))), nil, nil
+			return convertError(causedError(err, platform.ErrAPIError, fmt.Sprintf("The Mate's state could not be read, so whether %s already has a remote is unknown and nothing was asked: %v. Ask again later.", req.Repo, mate.StateReadError(err)), "")), nil, nil
 		}
 		if state.AppID == nil {
-			return observeFailure(strings.TrimSpace("HQ holds this Mate in no application yet, so it has no repository to connect and nothing was asked. " + doc.Standing())), nil, nil
+			return convertError(platform.NewPlatformError(platform.ErrPrerequisiteMissing, strings.TrimSpace("HQ holds this Mate in no application yet, so it has no repository to connect and nothing was asked. "+doc.Standing()), "")), nil, nil
 		}
 		repos, err := once.AppRepos(ctx, *state.AppID)
 		if err != nil {
-			return observeFailure(fmt.Sprintf("HQ could not be read, so whether %s already has a remote is unknown and nothing was asked: %v. Ask again later.", req.Repo, err)), nil, nil
+			return convertError(causedError(err, platform.ErrAPIError, fmt.Sprintf("HQ could not be read, so whether %s already has a remote is unknown and nothing was asked: %v. Ask again later.", req.Repo, err), "")), nil, nil
 		}
 		answer, err := mirrorAnswerOf(req, repos)
 		if err != nil {

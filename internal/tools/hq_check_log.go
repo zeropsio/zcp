@@ -43,21 +43,21 @@ func RegisterCheckLog(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info, plat
 		Annotations: &mcp.ToolAnnotations{Title: "Read failing checks and logs", ReadOnlyHint: true, IdempotentHint: true, DestructiveHint: boolPtr(false)},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in CheckLogInput) (*mcp.CallToolResult, any, error) {
 		if in.Check != nil && in.Setup != "" {
-			return observeFailure("Choose either `check` or `setup`."), nil, nil
+			return convertError(platform.NewPlatformError(platform.ErrInvalidParameter, "Choose either `check` or `setup`.", "")), nil, nil
 		}
 		if in.Setup != "" && (in.From != nil || in.To != nil || in.Match != nil) {
-			return observeFailure("`from`, `to` and `match` select GitHub check logs; a Preview build returns its last lines."), nil, nil
+			return convertError(platform.NewPlatformError(platform.ErrInvalidParameter, "`from`, `to` and `match` select GitHub check logs; a Preview build returns its last lines.", "")), nil, nil
 		}
 		client, ok := openHQ(httpClient, rt)
 		if !ok {
-			return observeFailure("GitHub or HQ did not answer; nothing to fix on your side, ask again later."), nil, nil
+			return convertError(platform.NewPlatformError(platform.ErrPrerequisiteMissing, "GitHub or HQ did not answer; nothing to fix on your side, ask again later.", "")), nil, nil
 		}
 		client = client.Once().Bounded(3*time.Second, 10*time.Second)
 		var log *hq.CheckLogAnswer
 		if in.Check != nil {
 			answer, err := client.CheckLog(ctx, in.Repo, in.Change, *in.Check, hq.CheckLogQuery{From: in.From, To: in.To, Match: in.Match})
 			if err != nil {
-				return observeFailure(checkLogRefusal(in.Change, err)), nil, nil
+				return convertError(causedError(err, platform.ErrAPIError, checkLogRefusal(in.Change, err), "")), nil, nil
 			}
 			log = &answer
 		}
@@ -65,7 +65,7 @@ func RegisterCheckLog(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info, plat
 		// HQ in this call, after the log, rather than from the Mate state.
 		checks, err := client.FailingChecks(ctx, in.Repo, in.Change)
 		if err != nil {
-			return observeFailure(checkLogRefusal(in.Change, err)), nil, nil
+			return convertError(causedError(err, platform.ErrAPIError, checkLogRefusal(in.Change, err), "")), nil, nil
 		}
 		if in.Setup != "" {
 			return textResult(reviewBuildLog(ctx, platformClient, logFetcher, projectID, in.Setup, checks)), nil, nil

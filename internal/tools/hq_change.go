@@ -155,7 +155,7 @@ func workBuildRefusal(err error) error {
 	default:
 		suggestion = "Choose an open draft of this Mate and check its link to HQ."
 	}
-	failure := platform.NewPlatformError(platform.ErrPrerequisiteMissing, err.Error(), suggestion)
+	failure := causedError(err, platform.ErrPrerequisiteMissing, err.Error(), suggestion)
 	failure.APICode = code
 	return failure
 }

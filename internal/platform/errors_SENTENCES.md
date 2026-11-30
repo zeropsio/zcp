@@ -19,3 +19,6 @@ E11 — A platform call whose TLS handshake timed out is unreachable, so a wait 
 E12 — zcp's own refusal of its input (a PlatformError the API did not answer) is not called refused: only the API's own 4xx is.
 
 E13 — A refusal of the platform that names fields keeps them in its words: each field and its reason follow the message. Breaks: "Invalid parameter provided." alone reaches the agent and the person, who cannot tell what to change.
+E14 — A platform process that ended FAILED or CANCELED is an error of class failed whose words say what Zerops did not do, its id, action, status and reason in the diagnostic; any other process stays a success (case in `internal/tools/convert_test.go`). Breaks: the chat's work row shows the process as raw JSON, or a failed change reads as done.
+E15 — An HQ refusal no caller worded reads "HQ refused this" with HQ's reason in words, never its log line, which the diagnostic keeps beside HQ's reason as apiCode; a caller's own words stay (case in `internal/tools/convert_test.go`). Breaks: the chat's work row reads "hq refused: 409 conflict (main_moved)".
+E16 — A refused work build reads as any HQ refusal and keeps its suggestion (case in `internal/tools/convert_test.go`). Breaks: merging while a Preview build runs shows HQ's status line.

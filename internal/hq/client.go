@@ -34,6 +34,19 @@ func (r *RefusedError) Error() string {
 	return fmt.Sprintf("hq refused: %d %s", r.Status, r.Code)
 }
 
+// Words is the refusal as a person reads it, for a caller with no words of its
+// own: HQ's reason, or its code where it gave none. Error stays the log form.
+func (r *RefusedError) Words() string {
+	reason := r.Reason
+	if reason == "" {
+		reason = r.Code
+	}
+	if reason == "" {
+		return "HQ refused this."
+	}
+	return "HQ refused this: " + strings.ReplaceAll(reason, "_", " ") + "."
+}
+
 // Class is the refusal's error class (platform.Classed): HQ's own 5xx or 429
 // may change by waiting (unreachable); any other no will not (refused).
 func (r *RefusedError) Class() platform.ErrorClass {

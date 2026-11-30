@@ -403,7 +403,7 @@ func pooledHQError(what string, err error) error {
 	if errors.As(err, &refused) {
 		way = "Nothing was imported. Change what HQ's refusal names, then send the same plan again."
 	}
-	return platform.NewPlatformError(platform.ErrAPIError, fmt.Sprintf("%s (%s): %v.", what, class, err), way)
+	return causedError(err, platform.ErrAPIError, fmt.Sprintf("%s (%s): %v.", what, class, err), way)
 }
 
 // ensurePartRepository is step 1: the repository in the Mate's application,

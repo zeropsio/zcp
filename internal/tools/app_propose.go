@@ -202,9 +202,7 @@ func appAnswer(result *ops.OrgProposalResult, err error) (*mcp.CallToolResult, a
 	var unavailable *hq.UnavailableError
 	var refused *hq.RefusedError
 	if errors.As(err, &unavailable) || errors.As(err, &refused) || errors.Is(err, hq.ErrNoObserveCredential) {
-		return readFailure(err, func(message string) *mcp.CallToolResult {
-			return observeFailure(message + "; fix it and propose again.")
-		}), nil, nil
+		return readFailure(err, "; fix it and propose again."), nil, nil
 	}
 	return orgAnswer(result, err)
 }
@@ -300,7 +298,7 @@ func (a observedApp) keyed() (hq.Client, error) {
 // hqUnread is a read of HQ that did not answer what a proposal is checked
 // against: nothing is proposed on a guess.
 func hqUnread(what string, err error) error {
-	return platform.NewPlatformError(platform.ErrAPIError,
+	return causedError(err, platform.ErrAPIError,
 		fmt.Sprintf("HQ could not be read, so %s is unknown and nothing was proposed: %v", what, err), "Propose again later.")
 }
 

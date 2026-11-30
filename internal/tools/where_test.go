@@ -566,7 +566,7 @@ func TestOpenChange_WGOpenReply_KeepsOpenAndDescription(t *testing.T) {
 	}{
 		{"created and described", `{"described":true,"message":"handed over"}`, true, false},
 		{"existing and kept", `{"described":false,"kept":true}`, false, false},
-		{"description refused", `{"error":"description refused"}`, true, true},
+		{"description refused", `{"code":"API_ERROR","error":"description refused"}`, true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -579,9 +579,14 @@ func TestOpenChange_WGOpenReply_KeepsOpenAndDescription(t *testing.T) {
 				Landed      string          `json:"landed"`
 				Message     string          `json:"message"`
 				Description json.RawMessage `json:"description"`
+				Code        string          `json:"code"`
+				Error       string          `json:"error"`
 			}
 			if err := json.Unmarshal([]byte(resultText(t, answer)), &got); err != nil {
 				t.Fatal(err)
+			}
+			if tc.failed != (got.Code == "API_ERROR" && got.Error == "description refused") {
+				t.Errorf("code %q, error %q on a failed %v", got.Code, got.Error, tc.failed)
 			}
 			if got.Created != tc.created || got.Landed != opened.Landed || got.Message != opened.Message || string(got.Description) != tc.description || answer.IsError != tc.failed {
 				t.Fatalf("open and description = %+v, isError %v; want open %+v, description %s, isError %v", got, answer.IsError, opened, tc.description, tc.failed)

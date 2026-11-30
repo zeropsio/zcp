@@ -518,7 +518,7 @@ func descriptionWriteFailure(stateDir string, ref changeRef, result changeDescri
 	var gone *picturesGoneError
 	if errors.As(err, &gone) {
 		forgetChangeDescription(stateDir, ref, text, head)
-		return convertError(platform.NewPlatformError(
+		return convertError(causedError(err,
 			platform.ErrInvalidParameter,
 			fmt.Sprintf("Nothing was written onto %s (%v). %s", name, err, keptPicturesSentence(stateDir, ref.pictureTarget())),
 			pictureRetakeSuggestion,
@@ -526,7 +526,7 @@ func descriptionWriteFailure(stateDir string, ref changeRef, result changeDescri
 	}
 	if errors.Is(err, errCannotAttach) {
 		forgetChangeDescription(stateDir, ref, text, head)
-		return convertError(platform.NewPlatformError(
+		return convertError(causedError(err,
 			platform.ErrPrerequisiteMissing,
 			fmt.Sprintf("Nothing was written onto %s (%v). HQ refused the picture and the description was dropped.", name, err),
 			"Describe the work again without that picture, or with another screenshot of the same thing.",

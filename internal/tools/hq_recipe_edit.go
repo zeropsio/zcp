@@ -152,7 +152,9 @@ func groupRecipeEdit(ctx context.Context, httpClient ops.HTTPDoer, rt runtime.In
 	case errors.As(err, &refused) && refused.Reason == "invalid_ref":
 		return none, notABranchName(branch)
 	case err != nil:
-		return none, refuse(platform.ErrAPIError, fmt.Sprintf("HQ did not open a change in %q (%v).", hq.RecipeRepo, err), "Call again; nothing changed.")
+		failure := refuse(platform.ErrAPIError, fmt.Sprintf("HQ did not open a change in %q (%v).", hq.RecipeRepo, err), "Call again; nothing changed.")
+		failure.Cause = err
+		return none, failure
 	}
 	number := opened.Change.Number
 	result.Change, result.Created = number, opened.Created
