@@ -10,6 +10,25 @@ import (
 	"testing"
 )
 
+// witness: internal/tools/origin.go | w.Repo, _ = originRepository(stateDir, w.Repo) →
+func TestOriginWithdraw_ORWithdraw_WiredPoolClosesItsRepositoryAsk(t *testing.T) {
+	t.Parallel()
+	stateDir := originPoolState(t)
+	for _, name := range []string{testPool, "appstage"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			result := originWithdraw(OriginInput{URL: "https://github.com/example/code", Repo: name}, stateDir)
+			var got originAnswer
+			if err := json.Unmarshal([]byte(getTextContent(t, result)), &got); err != nil || result.IsError {
+				t.Fatalf("withdrawal failed: %v, %s", err, getTextContent(t, result))
+			}
+			if got.Withdrawn == nil || got.Withdrawn.Origin.Repo != "app" {
+				t.Errorf("withdrawal for %q gave %+v, want repository app", name, got.Withdrawn)
+			}
+		})
+	}
+}
+
 // TestOriginWithdraw_AnswersWhatItWithdrew: a withdraw writes nothing and asks
 // HQ nothing; it answers {"withdrawn":{"origin":{"url","repo"}},"nextActions"}
 // — the address canonical, as a request answers it, and repo the repository

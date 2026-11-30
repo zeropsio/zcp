@@ -42,7 +42,7 @@ func takeFromHQ(t *testing.T, pair string) (string, error) {
 // failing names ("" for none).
 func takeThroughZcpGit(t *testing.T, pair, failing string) (string, error) {
 	t.Helper()
-	text := originFromHQ("appdev")
+	text := originFromHQ(repoRoute{host: "appdev"})
 	_, command, ok := strings.Cut(text, "`")
 	command, _, closed := strings.Cut(command, "`")
 	if !ok || !closed || !strings.HasPrefix(command, "zcp git appdev ") {
@@ -171,7 +171,7 @@ func TestOriginFromHQ_CheckoutHoldingOnlyTheSeedMovesOntoHQMain(t *testing.T) {
 // own is never moved off without its branch.
 func TestOriginTake_SubstitutionsFailClosedThroughZcpGit(t *testing.T) {
 	t.Parallel()
-	text := originFromHQ("appdev")
+	text := originFromHQ(repoRoute{host: "appdev"})
 	for _, want := range []string{
 		"n=$(zcp git appdev rev-list --count HEAD) && t=$(zcp git appdev ls-tree HEAD) && if [ \"$n\" = 1 ] && [ -z \"$t\" ]; then",
 		"h=$(zcp git appdev rev-parse --short=12 HEAD) && zcp git appdev branch -f \"own-history-$h\" && zcp git appdev reset --keep FETCH_HEAD",

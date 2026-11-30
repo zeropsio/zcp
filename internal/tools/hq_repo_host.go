@@ -167,6 +167,12 @@ func (r repoRoute) leased() bool { return r.lease != "" || r.pool != "" }
 // a lease's own git over ssh holds none, and its blobless checkout fetches
 // old file contents from HQ on demand.
 func (r repoRoute) git(cmds ...string) string {
+	prefix := r.gitCommand("")
+	return "`" + prefix + strings.Join(cmds, " && "+prefix) + "`"
+}
+
+// gitCommand also serves shell expressions that need to capture git's output.
+func (r repoRoute) gitCommand(args string) string {
 	at := r.host
 	switch {
 	case r.leased():
@@ -177,8 +183,7 @@ func (r repoRoute) git(cmds ...string) string {
 	case at == "":
 		at = "<host>"
 	}
-	prefix := "zcp git " + at + " "
-	return "`" + prefix + strings.Join(cmds, " && "+prefix) + "`"
+	return "zcp git " + at + " " + args
 }
 
 // where names the place r runs git.

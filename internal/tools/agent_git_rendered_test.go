@@ -46,14 +46,14 @@ func TestAgentGitTexts_RenderedCommandsRunInTheService(t *testing.T) {
 	app := labApp
 
 	texts := map[string]string{
-		"originFromHQ":                        originFromHQ("appdev"),
-		"originTake, from GitHub by address":  originTake("appdev", "fetch https://github.com/acme/app main"),
-		"originOnGitHub":                      originOnGitHub("appdev", false),
-		"originFollowed, GitHub":              originFollowed(ops.OriginRequest{URL: "https://github.com/acme/app", Repo: "appdev"}, "appdev"),
-		"originFollowed, elsewhere":           originFollowed(ops.OriginRequest{URL: "https://gitlab.com/acme/app", Repo: "appdev"}, "appdev"),
-		"originAsItsOwnBranch":                originAsItsOwnBranch("appdev", "fetch https://github.com/acme/app HEAD:<branch>"),
-		"originFromHolder, a service here":    originFromHolder("appdev", "appdev", hq.MateState{}, "https://hq.example", labOrg, stateDir),
-		"originFromHolder, a sibling's in HQ": originFromHolder("appdev", "web", hq.MateState{AppID: &app}, "https://hq.example", labOrg, stateDir),
+		"originFromHQ":                        originFromHQ(plain),
+		"originTake, from GitHub by address":  originTake(plain, "fetch https://github.com/acme/app main"),
+		"originOnGitHub":                      originOnGitHub(plain, false),
+		"originFollowed, GitHub":              originFollowed(ops.OriginRequest{URL: "https://github.com/acme/app", Repo: "appdev"}, plain),
+		"originFollowed, elsewhere":           originFollowed(ops.OriginRequest{URL: "https://gitlab.com/acme/app", Repo: "appdev"}, plain),
+		"originAsItsOwnBranch":                originAsItsOwnBranch(plain, "fetch https://github.com/acme/app HEAD:<branch>"),
+		"originFromHolder, a service here":    originFromHolder(plain, "appdev", app, "https://hq.example", labOrg, stateDir),
+		"originFromHolder, a sibling's in HQ": originFromHolder(plain, "web", app, "https://hq.example", labOrg, stateDir),
 		"divergedWords":                       divergedWords(hqc, labApp, "appdev", plain, "https://github.com/acme/app", "2026-10-28T10:00:00.000Z", false),
 		"hqGitPushRefusal":                    hqGitPushRefusal("appdev", true).Suggestion,
 		"AGENTS.md":                           agentsMDForAMate(t),
