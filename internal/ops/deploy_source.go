@@ -102,6 +102,12 @@ type MergeConflictError struct{ Paths []string }
 
 func (e *MergeConflictError) Error() string { return "merge conflict: " + strings.Join(e.Paths, ", ") }
 
+// PreviewFetchError is a failed fetch of the taken main and head from HQ.
+type PreviewFetchError struct{ Err error }
+
+func (e *PreviewFetchError) Error() string { return e.Err.Error() }
+func (e *PreviewFetchError) Unwrap() error { return e.Err }
+
 // MissingDeployConfigError is a source tree with no root Zerops configuration.
 type MissingDeployConfigError struct{ Tree string }
 
@@ -156,7 +162,7 @@ func (g sourceGit) openMerge(ctx context.Context, repoURL, main, head string) (C
 	}
 	fetch := append(append([]string{"-c", "http.followRedirects=false"}, fetchLowSpeed...), "fetch", "-q", "--no-tags", repoURL, main, head)
 	if _, err := g.run(ctx, nil, fetch...); err != nil {
-		return CommitSource{}, err
+		return CommitSource{}, &PreviewFetchError{Err: err}
 	}
 	args := []string{"merge-tree", "--write-tree", "--name-only", "-z", main, head}
 	cmd := exec.CommandContext(ctx, "git", args...)

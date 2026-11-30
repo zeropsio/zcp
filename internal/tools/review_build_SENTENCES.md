@@ -22,13 +22,14 @@
 - RB-WAIT — Two builds on one Mate cannot hold the same stage at the same time. The contending build reports why it is waiting and ends unavailable after its retries are spent.
 - RB-NAME — A stage version absent from the name search is not proof that the candidate needs another build.
 - RB-RESUME — A named in-flight candidate is waited to its result without starting another build.
+- RB-RESUMESUBMIT — A resumed take submits its candidate when the stage's versions and processes show no candidate for that take, even if HQ recorded build start.
 - RB-DEVWATCH — The dev git observer reads a replacement when its state watch reopens or uses its retry wake when reopening fails.
 - RB-WATCH — The Preview observer reads a replacement when its state watch reopens or uses its stand-up wake when reopening fails.
 - RB-STATEREAD — An unreadable Mate link state is journaled so an observer blocked from taking or resuming a Preview build can be diagnosed. An absent startup state is expected.
 - RB-RELINK — When the Mate links, the Preview observer takes builds left in its queue once each, oldest first. A later link return does not take those builds again.
 - RB-QUEUE — A fresh observer wake can resume a queued build whose Take could not have been recorded, even if the wake arrives as the job exits. A refused or possibly recorded Take is kept until HQ retires the build.
 - RB-DESCRIBEHEAD — A description write addresses the checkout’s captured head so HQ refuses words for a moved change.
-- RB-NEEDED — An existing inactive version leaves its build unavailable. Observation under an inherited take cannot start a candidate that was never submitted.
+- RB-NEEDED — A resumed take waits when it observes a named inactive version, an upload with an unknown outcome, or a named process whose version is absent.
 - RB-CURRENT — A named active candidate reports only its health. A stopped private service or an unhealthy public path fails the named part.
 - RB-PUBLICACCESS — A Preview build enables a built HTTP stage's requested subdomain and reports its verified URL. A private stage or a custom domain keeps its access setting. A failed enable cannot pass and can be retried against the same candidate.
 - RB-CANDIDATE — A candidate’s name identifies one build ID, main and head without masquerading as a Git commit.
@@ -36,6 +37,7 @@
 - RB-READINESS — A public stage’s readiness check uses the same path as its probe and keeps the prior version serving.
 - RB-SETUPFAIL — A candidate with an invalid or missing stage setup reports a build failure.
 - RB-CONFLICT — A merge conflict reports its files as a failed build.
+- RB-SOURCE — A failed HQ Git fetch leaves its diagnostic in the journal and reports a source failure on the affected part without a stage wait.
 - RB-VOID — A build withdrawn from the actionable list stops at its next safe step and releases its stage locks.
 - RB-FINISH — An unanswered Finish is retried with the same take, build ID and result. If HQ remains unavailable through the retry budget, the Mate can settle an active take as unavailable.
 - RB-SETTLEMENT — HQ receives a passing Finish after the candidate builds, deploys and passes its public probe. A refused progress or Finish report is journaled and settles that active take as failed with its reason. HQ's Stop still ends the take.

@@ -207,22 +207,28 @@ type reviewVersion struct {
 }
 
 // reviewVersionOf projects the named, direct stage versions and their builds.
-func reviewVersionOf(head, service, active string, versions []platform.AppVersionEvent, processes []platform.Process) reviewVersion {
+func reviewVersionOf(head, service, active string, resumed bool, versions []platform.AppVersionEvent, processes []platform.Process) reviewVersion {
+	name := ops.AppVersionName(head)
+	observed := reviewVersion{action: reviewBuild}
 	for _, p := range processes {
-		if p.ActionName != "stack.build" || p.AppVersion == nil || p.AppVersion.ID == "" || p.AppVersion.Name != ops.AppVersionName(head) || !reviewTouches(p, service) {
+		if p.ActionName != "stack.build" || p.AppVersion == nil || p.AppVersion.ID == "" || p.AppVersion.Name != name || !reviewTouches(p, service) {
 			continue
 		}
 		if ops.IsProcessLive(p.Status) && p.ID != "" {
 			return reviewVersion{action: reviewJoin, id: p.AppVersion.ID, process: p.ID}
 		}
+		if resumed {
+			observed = reviewVersion{action: reviewUnknown, id: p.AppVersion.ID}
+		}
 	}
 	for _, v := range versions {
-		if v.ID == active && v.Name == ops.AppVersionName(head) {
+		if v.ID == active && v.Name == name {
 			return reviewVersion{action: reviewProbe, id: v.ID, status: v.Status}
 		}
 	}
 	for _, v := range versions {
-		if v.Name != ops.AppVersionName(head) || v.Status == platform.AppVersionStatusUploading {
+		// On restart a named upload could have been handed to the build already.
+		if v.Name != name || v.Status == platform.AppVersionStatusUploading && !resumed {
 			continue
 		}
 		failed := reviewFailedStatus(v.Status)
@@ -236,7 +242,7 @@ func reviewVersionOf(head, service, active string, versions []platform.AppVersio
 		}
 		return reviewVersion{action: reviewUnknown, id: v.ID, status: v.Status}
 	}
-	return reviewVersion{action: reviewBuild}
+	return observed
 }
 
 func reviewTouches(p platform.Process, service string) bool {

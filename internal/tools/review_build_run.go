@@ -372,7 +372,7 @@ func (r *previewStageRun) part(ctx context.Context, binding previewBinding, part
 		}
 		return fail(phase, reviewReason(phase, reason))
 	}
-	svc, found, err := reviewReadStageVersion(ctx, r.d, binding.id, r.candidate)
+	svc, found, err := reviewReadStageVersion(ctx, r.d, binding.id, r.candidate, r.report.resumed)
 	if err != nil {
 		return unavailable("could not read the stage's candidate")
 	}
@@ -389,7 +389,7 @@ func (r *previewStageRun) part(ctx context.Context, binding previewBinding, part
 	case reviewFailed:
 		return failVersion(found.status)
 	case reviewBuild:
-		if r.report.resumed || *submitted {
+		if *submitted {
 			return unavailable("the submitted candidate has not answered")
 		}
 		if err := step(reviewPhaseBuild, previewStarted); err != nil {
@@ -407,6 +407,9 @@ func (r *previewStageRun) part(ctx context.Context, binding previewBinding, part
 			var setupErr *reviewSetupError
 			if errors.As(err, &setupErr) {
 				return fail(reviewPhaseBuild, "the stage setup is missing or invalid")
+			}
+			if reason := r.fetchFailure(ctx, part.Part, err); reason != "" {
+				return fail(reviewPhaseBuild, reason)
 			}
 			return unavailable("could not submit the Preview candidate")
 		}
@@ -428,7 +431,7 @@ func (r *previewStageRun) part(ctx context.Context, binding previewBinding, part
 		if err != nil {
 			return unavailable("the candidate process did not answer")
 		}
-		svc, found, err = reviewReadStageVersion(ctx, r.d, binding.id, r.candidate)
+		svc, found, err = reviewReadStageVersion(ctx, r.d, binding.id, r.candidate, r.report.resumed)
 		if err != nil {
 			return unavailable("could not read the deployed candidate")
 		}
@@ -463,6 +466,17 @@ func (r *previewStageRun) part(ctx context.Context, binding previewBinding, part
 	default:
 		return unavailable(reason)
 	}
+}
+
+func (r *previewStageRun) fetchFailure(ctx context.Context, part string, err error) string {
+	var fetch *ops.PreviewFetchError
+	if !errors.As(err, &fetch) {
+		return ""
+	}
+	if ctx.Err() == nil && r.report.log != nil {
+		r.report.log(fmt.Sprintf("Preview build %s, part %s: %v", r.report.buildID, part, err))
+	}
+	return "could not fetch the Preview source from HQ"
 }
 
 // Build output is unstructured: prefer the last recognizable diagnostic to
@@ -521,6 +535,9 @@ func (r *previewStageRun) probe(ctx context.Context, binding previewBinding, par
 	if *source.tree == "" && (r.tree == "" || public) {
 		opened, err := source.Open(ctx, r.repository, r.candidate)
 		if err != nil {
+			if reason := r.fetchFailure(ctx, part.Part, err); reason != "" {
+				return reviewOutcomeFailed, reason
+			}
 			return reviewUnavailable, "could not read the candidate's stage setup"
 		}
 		_ = opened.Archive.Close()
@@ -601,7 +618,7 @@ func waitPreviewProcess(ctx context.Context, client ops.ProcessGetter, id string
 	}
 }
 
-func reviewReadStageVersion(ctx context.Context, d devGitDeps, serviceID, head string) (*platform.ServiceStack, reviewVersion, error) {
+func reviewReadStageVersion(ctx context.Context, d devGitDeps, serviceID, head string, resumed bool) (*platform.ServiceStack, reviewVersion, error) {
 	svc, err := d.client.GetService(ctx, serviceID)
 	if err != nil {
 		return nil, reviewVersion{}, fmt.Errorf("read stage: %w", err)
@@ -635,7 +652,7 @@ func reviewReadStageVersion(ctx context.Context, d devGitDeps, serviceID, head s
 	if svc.ActiveAppVersion != nil {
 		active = svc.ActiveAppVersion.ID
 	}
-	found := reviewVersionOf(head, serviceID, active, versions, processes)
+	found := reviewVersionOf(head, serviceID, active, resumed, versions, processes)
 	if found.action != reviewBuild || !missing {
 		return svc, found, nil
 	}
@@ -651,7 +668,7 @@ func reviewReadStageVersion(ctx context.Context, d devGitDeps, serviceID, head s
 	for i := range versions {
 		versions[i].Name = names[versions[i].ID]
 	}
-	found = reviewVersionOf(head, serviceID, active, versions, processes)
+	found = reviewVersionOf(head, serviceID, active, resumed, versions, processes)
 	if found.action != reviewBuild {
 		return svc, found, nil
 	}
