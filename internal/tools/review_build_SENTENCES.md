@@ -1,6 +1,6 @@
 # Preview build
 
-- RB-ADMISSION — Only a queued Accept or Rebuild with HQ’s build ID and head can start; a description alone starts nothing and an existing take is for observation.
+- RB-ADMISSION — The observer takes a queued Accept or Rebuild with HQ’s build ID and head and resumes a building entry under its recorded take. A description alone starts nothing.
 - RB-EMPTY — A Take supplies the queued head, current main, and complete stage set; an empty set supplies the snapshot and ends in the Take.
 - RB-RECEIPT — An unanswered Take is sent once and can be recovered only from the link’s matching building entry.
 - RB-TAKERETRY — An Accept queued after a pre-write failure retries at most three times with current main. An already-taken refusal ends the attempt.
@@ -41,5 +41,5 @@
 - RB-VOID — A build withdrawn from the actionable list stops at its next safe step and releases its stage locks.
 - RB-FINISH — An unanswered Finish is retried with the same take, build ID and result. If HQ remains unavailable through the retry budget, the Mate can settle an active take as unavailable.
 - RB-SETTLEMENT — HQ receives a passing Finish after the candidate builds, deploys and passes its public probe. A refused progress or Finish report is journaled and settles that active take as failed with its reason. HQ's Stop still ends the take.
-- RB-SUBMISSION — A stage candidate whose deploy request was sent is never submitted a second time.
+- RB-SUBMISSION — An unanswered deploy request prevents a second submission in the same run, even when the stage has yet to show the candidate.
 - RB-WIRE — The link carries independent facts for the build queue and the accepted head. Queueing a build cannot release a dev copy.

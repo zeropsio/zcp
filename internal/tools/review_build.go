@@ -18,7 +18,7 @@ type previewAction uint8
 const (
 	previewIgnore previewAction = iota
 	previewTake
-	previewObserve
+	previewResume
 )
 
 const (
@@ -37,8 +37,8 @@ const (
 	previewBuildEndedReason = "build_ended"
 )
 
-// HQ owns the offline wait of a queued build. A take already in the link
-// may be observed and finished, but never authorizes a fresh submission.
+// HQ owns the offline wait of a queued build. A building entry resumes
+// the recorded take.
 func previewAdmission(link string, build hq.PreviewBuild) previewAction {
 	if link != hq.MateLinkLinked || build.ID == "" || build.Repo == "" || build.Head == "" || !hasPreviewBuilds(build.Repo) ||
 		(build.Origin != hq.PreviewBuildAccept && build.Origin != hq.PreviewBuildRebuild) {
@@ -49,7 +49,7 @@ func previewAdmission(link string, build hq.PreviewBuild) previewAction {
 		return previewTake
 	case hq.PreviewBuildBuilding:
 		if build.TakeID != "" && build.Main != "" {
-			return previewObserve
+			return previewResume
 		}
 	case hq.PreviewBuildPassed, hq.PreviewBuildFailed, hq.PreviewBuildStopped, hq.PreviewBuildUnavailable, hq.PreviewBuildVoid:
 		return previewIgnore

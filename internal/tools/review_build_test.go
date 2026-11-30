@@ -373,7 +373,7 @@ func TestPreviewAdmission_RBAdmission_QueueStartsTheExactBuild(t *testing.T) {
 		{"queued Rebuild", "linked", hq.PreviewBuild{ID: queued.ID, Repo: queued.Repo, Head: queued.Head, Origin: "rebuild", State: "queued"}, previewTake},
 		{"work origin", "linked", hq.PreviewBuild{ID: queued.ID, Repo: queued.Repo, Head: queued.Head, Origin: "work", State: "queued"}, previewIgnore},
 		{"disconnected queue", "pending", queued, previewIgnore},
-		{"existing take", "linked", building, previewObserve},
+		{"existing take", "linked", building, previewResume},
 		{"stopped", "linked", hq.PreviewBuild{ID: queued.ID, Repo: queued.Repo, Head: queued.Head, Origin: "accept", State: "stopped"}, previewIgnore},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
