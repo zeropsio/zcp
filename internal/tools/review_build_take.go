@@ -249,13 +249,12 @@ func previewTakeReceipt(ctx context.Context, hqc hq.Client, work *previewWork, t
 			}
 		}
 		take.Main = main
-		work.keepTake = true
 		receipt, err := hqc.TakePreviewBuild(ctx, work.build.ID, *take)
 		switch {
 		case err == nil && previewTakeMatches(work.build.ID, *take, receipt):
 			// The next Take follows this build in the stage line.
 			work.joinLine(take.Stages)
-			work.advanceQueue()
+			work.tookOnce()
 			return receipt, nil
 		case work.build.Origin == hq.PreviewBuildWork:
 			if err != nil {
@@ -263,16 +262,16 @@ func previewTakeReceipt(ctx context.Context, hqc hq.Client, work *previewWork, t
 			}
 			return hq.PreviewBuildReceipt{}, errors.New("take receipt does not match the work build")
 		case previewTakeCanRetry(err):
-			work.keepTake = false
 			if err := work.waits.hqWait(ctx, err); err != nil {
 				return hq.PreviewBuildReceipt{}, fmt.Errorf("retry Preview take: %w", err)
 			}
 		case platform.ClassOf(err) == platform.ClassRefused:
+			work.tookOnce()
 			return hq.PreviewBuildReceipt{}, fmt.Errorf("take Preview build: %w", err)
 		default:
 			// The request was sent. Later builds can take their turn while
 			// this build waits for its own receipt on the link.
-			work.advanceQueue()
+			work.tookOnce()
 			return reconcilePreviewTake(ctx, work, *take)
 		}
 	}

@@ -2591,7 +2591,7 @@ func TestPreviewBuild_RBSettlement_ReportsTheObservedResult(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/review_build_watch.go | if action == previewTake && (o.taking != nil || previewMain(doc.Mate, build.Repo) == "") { → if action == previewTake && previewMain(doc.Mate, build.Repo) == "" {
+// witness: internal/tools/review_build_watch.go | if action == previewTake && (o.turnHeld() || previewMain(doc.Mate, build.Repo) == "") { → if action == previewTake && previewMain(doc.Mate, build.Repo) == "" {
 func TestPreviewWatch_RBRelink_ReturnClaimsQueuedBuildsOldestFirst(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -2714,7 +2714,7 @@ func TestPreviewWatch_RBRelink_ReturnClaimsQueuedBuildsOldestFirst(t *testing.T)
 	}
 }
 
-// witness: internal/tools/review_build_watch.go | if job.beforeTake && job.pass != o.pass { → if job.beforeTake && job.pass == o.pass {
+// witness: internal/tools/review_build_watch.go | if woke && job.state == jobToTake { → if !woke && job.state == jobToTake {
 func TestPreviewWatch_RBQueue_NextPassCanTakeAfterAnUnsentJob(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
