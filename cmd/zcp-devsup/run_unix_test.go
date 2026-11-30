@@ -155,8 +155,8 @@ func TestCtl_DrivesARunningSupervisor(t *testing.T) {
 	if code, _ := state1("start", "nope"); code != devsup.CodeUnknownName {
 		t.Fatalf("start nope: exit %d, want 3", code)
 	}
-	if code, st := state1("run", "--name", "crew-ada", "--cwd", ".", "--", "exec", "sleep", "300"); code != 0 ||
-		st.Servers["crew-ada"].Command != "exec sleep 300" || st.Servers["crew-ada"].Source != devsup.SourceRuntime {
+	if code, st := state1("run", "--name", "crew-ada", "--cwd", ".", "--health-path", "/ready", "--", "exec", "sleep", "300"); code != 0 ||
+		st.Servers["crew-ada"].Command != "exec sleep 300" || st.Servers["crew-ada"].HealthPath != "/ready" || st.Servers["crew-ada"].Source != devsup.SourceRuntime {
 		t.Fatalf("run: %d %+v", code, st)
 	}
 	if code, _ := ctl(t, state, "logs", "nope"); code != devsup.CodeUnknownName {
@@ -166,11 +166,11 @@ func TestCtl_DrivesARunningSupervisor(t *testing.T) {
 
 func TestParseCtl_FlagsAnywhereBeforeTheCommand(t *testing.T) {
 	t.Parallel()
-	got, err := parseCtl([]string{"run", "--json", "--name", "crew-ada", "--port", "4100", "--cwd", ".crew/ada", "--", "bun", "run", "dev", "--port", "4100"})
+	got, err := parseCtl([]string{"run", "--json", "--name", "crew-ada", "--port", "4100", "--cwd", ".crew/ada", "--health-path", "/ready", "--", "bun", "run", "dev", "--port", "4100"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := ctlArgs{verb: "run", name: "crew-ada", json: true, lines: 50, cwd: ".crew/ada", port: 4100, command: "bun run dev --port 4100"}
+	want := ctlArgs{verb: "run", name: "crew-ada", json: true, lines: 50, cwd: ".crew/ada", port: 4100, healthPath: "/ready", command: "bun run dev --port 4100"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v", got)
 	}
@@ -274,7 +274,7 @@ func TestCtl_VersionNamesCapabilities(t *testing.T) {
 	var got struct {
 		Capabilities []string `json:"capabilities"`
 	}
-	if err := json.Unmarshal([]byte(out), &got); code != 0 || err != nil || !reflect.DeepEqual(got.Capabilities, []string{"env", "activity", "hold", "logs-since", "start-phase"}) {
+	if err := json.Unmarshal([]byte(out), &got); code != 0 || err != nil || !reflect.DeepEqual(got.Capabilities, devsup.Capabilities) {
 		t.Fatalf("exit %d out %q", code, out)
 	}
 }

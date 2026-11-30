@@ -59,19 +59,25 @@ const CapabilityWait = "wait"
 // CapabilityCopyState names the read-only preview state snapshot and wait.
 const CapabilityCopyState = "copy-state"
 
+// CapabilityRun names runtime entries added with `ctl run`, including its
+// --health-path flag. Older supervisors have a run verb but do not promise
+// this complete contract, so zcp never sends it without the capability.
+const CapabilityRun = "run"
+
 // Capabilities lists the ctl verbs, flags and answer fields this supervisor
 // has that an older one lacks, and the behaviours a client reads off it;
 // `ctl version` reports them. An older ctl fails on a verb or flag it does
 // not know, so zcp sends one only to a supervisor that lists it, and reads
 // such a field only from one that lists it.
-var Capabilities = []string{CapabilityEnv, CapabilityActivity, CapabilityHold, CapabilityLogsSince, CapabilityStartPhase, CapabilityWait, CapabilityCopyState}
+var Capabilities = []string{CapabilityEnv, CapabilityActivity, CapabilityHold, CapabilityLogsSince, CapabilityStartPhase, CapabilityWait, CapabilityCopyState, CapabilityRun}
 
 // DeclarationPath is where a repo declares its dev servers, relative to the
 // repo root.
 const DeclarationPath = ".zcp/dev-servers.json"
 
-// Declaration is the repo's .zcp/dev-servers.json: the set of named dev
-// servers. It changes only when the set changes; start and stop never write it.
+// Declaration is the repo's .zcp/dev-servers.json: the authored set of named
+// dev servers. A supervisor only reads it; zcp may add a classic dev service's
+// first entry, while an undeclared lease server stays a runtime entry.
 type Declaration struct {
 	Version int `json:"version"`
 	// PreviewPortBase, when set, has a supervisor whose container has a
@@ -159,9 +165,9 @@ type Watch struct {
 }
 
 // SameRun reports whether two entries run the same thing; a change of
-// command, cwd, port or watch restarts the server.
+// command, cwd, port, health path or watch restarts the server.
 func (s Server) SameRun(o Server) bool {
-	if s.Command != o.Command || s.Cwd != o.Cwd || s.Port != o.Port || (s.Watch == nil) != (o.Watch == nil) {
+	if s.Command != o.Command || s.Cwd != o.Cwd || s.Port != o.Port || s.HealthPath != o.HealthPath || (s.Watch == nil) != (o.Watch == nil) {
 		return false
 	}
 	return s.Watch == nil || (slices.Equal(s.Watch.Paths, o.Watch.Paths) && slices.Equal(s.Watch.Ignore, o.Watch.Ignore))

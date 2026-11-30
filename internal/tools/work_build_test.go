@@ -24,6 +24,7 @@ import (
 )
 
 // witness: internal/ops/parts_signal.go | return !covered[part] }) → return covered[part] })
+// witness: internal/ops/parts_signal.go | -- zerops.yaml) → -- zerops.yaml .zcp/dev-servers.json)
 func TestWorkBuildTrigger_HCWorkTrigger_PicksFirstRequiredBuild(t *testing.T) {
 	t.Parallel()
 	multiPart := ops.PartsSignal{YAMLParts: []string{"api", "web"}}
@@ -54,6 +55,23 @@ func TestWorkBuildTrigger_HCWorkTrigger_PicksFirstRequiredBuild(t *testing.T) {
 			}
 		})
 	}
+	t.Run("dev-server declaration alone", func(t *testing.T) {
+		t.Parallel()
+		ssh := &leaseStubSSH{fn: func(command string) ([]byte, error) {
+			standing := "unchanged"
+			if strings.Contains(command, ".zcp/dev-servers.json") {
+				standing = "changed"
+			}
+			return []byte(standing + "\nzerops:\n  - setup: dev\n"), nil
+		}}
+		_, setupChanged, err := ops.ReadDraftParts(t.Context(), ssh, "appdev", "/var/www", hqtest.PreviewHead, hqtest.PreviewMain, "https://hq.example/git/app/code", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if setupChanged {
+			t.Error("a dev-server declaration-only diff counted as a stage setup change")
+		}
+	})
 }
 
 // witness: internal/tools/work_build.go | build.Head == head && build.Main == main → build.Head == head && build.Main != ""
@@ -253,7 +271,7 @@ func (tc workBuildCase) checkout(command string) ([]byte, error) {
 			status = "dirty"
 		}
 		return []byte("checkout-head:" + head + "\ncheckout-branch:feature\ncheckout-" + status), nil
-	case strings.Contains(command, hqtest.PreviewMain+"..."+head) && strings.Contains(command, "-- zerops.yaml .zcp/dev-servers.json"):
+	case strings.Contains(command, hqtest.PreviewMain+"..."+head) && strings.Contains(command, "-- zerops.yaml"):
 		return []byte(cmp.Or(tc.setupDiff, "unchanged") + "\n" + tc.configs), nil
 	default:
 		return nil, fmt.Errorf("unexpected checkout command %s", command)

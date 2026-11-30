@@ -45,7 +45,7 @@ func devServerInputSchema() *jsonschema.Schema {
 	return objectSchema(map[string]*jsonschema.Schema{
 		"action": {
 			Type:        "string",
-			Description: "Action to perform: start, stop, status, logs, restart. start has the dev service's supervisor run the named server (declaring it in the repo's .zcp/dev-servers.json the first time) and waits for the health endpoint to return 2xx. stop ends the server's whole process group and frees its port. status reports the supervisor's state and probes the port — without name on a dev service with several servers, each of them. logs tails the server's own log. restart is stop+start.",
+			Description: "Action to perform: start, stop, status, logs, restart. start has the supervisor run the named server and waits for the health endpoint to return 2xx. On a lease, a first undeclared start is runtime state in that container and does not edit the repository; on a classic dev service it declares the server in .zcp/dev-servers.json. stop ends the server's whole process group and frees its port. status reports the supervisor's state and probes the port — without name on a dev service with several servers, each of them. logs tails the server's own log. restart is stop+start.",
 		},
 		"hostname": {
 			Type:        "string",
@@ -53,19 +53,19 @@ func devServerInputSchema() *jsonschema.Schema {
 		},
 		"name": {
 			Type:        "string",
-			Description: "Name of the dev server in the repo's .zcp/dev-servers.json (e.g. web, api, worker) — lowercase letters, digits, dashes. Omit for the dev service's one server: it is named after the hostname. Name each server when the repo runs several on one dev service.",
+			Description: "Name of the declared or runtime dev server (e.g. web, api, worker) — lowercase letters, digits, dashes. Omit for the target's one server: a classic dev service names it after the hostname, and a lease reuses its sole server. Name each server when several run in one container.",
 		},
 		"command": {
 			Type:        "string",
-			Description: "Shell command that runs the dev server (run as `/bin/sh -c` in workDir, e.g. 'npm run start:dev', 'PORT=3000 bun --watch index.ts'). Required the first time a server is started; later starts reuse the declared one. Passing a different command replaces the declared one. Unused by stop/status/logs.",
+			Description: "Shell command that runs the dev server (run as `/bin/sh -c` in workDir, e.g. 'npm run start:dev', 'PORT=3000 bun --watch index.ts'). Required the first time a server is started; later starts reuse its declared or runtime state. Passing a different command replaces that server's run spec. Unused by stop/status/logs.",
 		},
 		"port": {
 			Type:        "integer",
-			Description: "HTTP port the dev server listens on. Required the first time a server with HTTP is started unless noHttpProbe=true; later calls reuse the declared port. Example: 3000 for NestJS, 5173 for Vite.",
+			Description: "HTTP port the dev server listens on. Required the first time a server with HTTP is started unless noHttpProbe=true; later calls reuse its declared or runtime port. Example: 3000 for NestJS, 5173 for Vite.",
 		},
 		"healthPath": {
 			Type:        "string",
-			Description: "HTTP path to probe for readiness. A start declares it for the server, so later calls probe it without passing it again; defaults to '/' when none is declared. Example: '/api/health', '/health', '/'. Must return 2xx or 3xx to count as ready. Ignored when noHttpProbe=true.",
+			Description: "HTTP path to probe for readiness. A start keeps it with the server's declaration or lease runtime state, so later calls reuse it; defaults to '/'. Example: '/api/health', '/health', '/'. Must return 2xx or 3xx to count as ready. Ignored when noHttpProbe=true.",
 		},
 		"waitSeconds": {
 			Type:        "integer",
@@ -77,7 +77,7 @@ func devServerInputSchema() *jsonschema.Schema {
 		},
 		"workDir": {
 			Type:        "string",
-			Description: "Absolute working directory inside the repo at /var/www (e.g. /var/www/apps/web). Defaults to /var/www. The dev-server command runs there. Set once, when the server is first declared; a declared server keeps the directory its declaration names.",
+			Description: "Absolute working directory inside the repo at /var/www (e.g. /var/www/apps/web). Defaults to /var/www. The dev-server command runs there. A declared server keeps the directory its declaration names; a lease runtime server keeps the directory in that container's supervisor state.",
 		},
 		"noHttpProbe": flexBoolSchema("Skip the HTTP health probe. Set true for worker services that have no HTTP port — NATS/Kafka consumers, disk-queue runners, cron-style processes. With noHttpProbe=true, 'port' becomes optional and the tool decides 'running' from the supervisor's status after a 3-second settle. This tool CANNOT verify a worker is actually consuming messages in no-probe mode — always follow up with zerops_logs to confirm the subscription loop is alive."),
 	}, "action", "hostname")
@@ -132,8 +132,8 @@ func RegisterDevServer(srv *mcp.Server, d DevServerDeps) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name: "zerops_dev_server",
 		Description: "Start, stop, probe, tail, or restart a named development server on a Zerops dev container. " +
-			"The dev servers run under the dev service's supervisor (zcp-devsup, the dev setup's run.start) and are declared in the repo's .zcp/dev-servers.json: " +
-			"the first start of a server declares it (command, port, working directory), later starts need only its name. " +
+			"The dev servers run under zcp-devsup. Repository servers are declared in .zcp/dev-servers.json; an undeclared server first started on a lease lives only in that container's supervisor runtime state, so the tool does not turn it into a repository change. " +
+			"Later starts reuse the server's command, port, health path and working directory. " +
 			"Each server is its own process group with its own log; stop ends the whole group and frees the port, and the other servers keep running. " +
 			"A declared server comes back by itself after its container restarts or is redeployed; one that crashes while starting is started once more after its siblings settle (status says so); any other crash stays down (status says crashed, with its exit) until you start it again. " +
 			"On a dev service whose dev setup does not run the supervisor yet, the first start moves it there: zcp adds two lines to the dev setup in zerops.yaml, declares the server, and redeploys the dev service once (uncommitted work stays); on a work branch zcp commits both files as a commit of its own first, else the result says what to commit. " +

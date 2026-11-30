@@ -48,8 +48,8 @@ type Source string
 const (
 	// SourceDeclared: an entry of .zcp/dev-servers.json.
 	SourceDeclared Source = "declared"
-	// SourceRuntime: added through `ctl run` (a crew app); it carries its own
-	// command, cwd and port and is not restored after a redeploy.
+	// SourceRuntime: added through `ctl run` (a lease-local server or crew
+	// app); it carries its own run spec and is not restored after a redeploy.
 	SourceRuntime Source = "runtime"
 )
 
@@ -120,13 +120,14 @@ type ServerState struct {
 	Source  Source  `json:"source"`
 	Desired Desired `json:"desired"`
 	Status  Status  `json:"status"`
-	// Command, Cwd and Port are set for runtime entries only; a declared
+	// Command, Cwd, Port and HealthPath are set for runtime entries only; a declared
 	// server's are in the declaration.
-	Command string `json:"command,omitempty"`
-	Cwd     string `json:"cwd,omitempty"`
-	Port    int    `json:"port,omitempty"`
-	Pid     int    `json:"pid"`
-	Pgid    int    `json:"pgid"`
+	Command    string `json:"command,omitempty"`
+	Cwd        string `json:"cwd,omitempty"`
+	Port       int    `json:"port,omitempty"`
+	HealthPath string `json:"healthPath,omitempty"`
+	Pid        int    `json:"pid"`
+	Pgid       int    `json:"pgid"`
 	// LeaderStart is the leader's start time (/proc/<pid>/stat field 22),
 	// the identity a stop checks before it signals the group.
 	LeaderStart int64      `json:"leaderStart"`

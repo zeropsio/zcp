@@ -140,7 +140,7 @@ func ReadDraftParts(ctx context.Context, exec git.SSHExecutor, hostname, root, h
 	}
 	script := `export GIT_NO_LAZY_FETCH=1 GIT_NO_REPLACE_OBJECTS=1
 git cat-file -e ` + shellQuote(main+"^{commit}") + ` 2>/dev/null || ` + hqGit("fetch -q --no-tags "+shellQuote(repoURL)+" "+shellQuote(baseBranch)) + ` || exit $?
-changed=$(git diff --no-renames --no-ext-diff --no-textconv --name-only ` + shellQuote(main+"..."+head) + ` -- zerops.yaml .zcp/dev-servers.json) || exit $?
+changed=$(git diff --no-renames --no-ext-diff --no-textconv --name-only ` + shellQuote(main+"..."+head) + ` -- zerops.yaml) || exit $?
 if [ -n "$changed" ]; then printf 'changed\n'; else printf 'unchanged\n'; fi
 files=$(git ls-tree --name-only ` + shellQuote(head) + ` -- zerops.yaml zerops.yml) || exit $?
 case "$files" in

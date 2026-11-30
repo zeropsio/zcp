@@ -62,8 +62,8 @@ func DevServerStates(ctx context.Context, client platform.Client, projectID stri
 		declared, _ := ds.Server(name)
 		entry := topology.DevServerState{
 			Name:   name,
-			Port:   declared.Port,
-			URL:    urls[declared.Port],
+			Port:   max(declared.Port, st.Port),
+			URL:    urls[max(declared.Port, st.Port)],
 			Status: string(st.Status),
 			ReadAt: ds.ReadAt.UTC(),
 		}
