@@ -283,7 +283,8 @@ func limitPreviewReason(reason string) string {
 	return string(runes)
 }
 
-// reviewRetryDelay bounds retries of an unreachable infrastructure call.
+// reviewRetryDelay bounds the retries of an unreachable infrastructure call and
+// the waits for a held stage.
 func reviewRetryDelay(tries int) time.Duration {
 	switch tries {
 	case 0:
