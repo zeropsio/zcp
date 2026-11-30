@@ -24,7 +24,6 @@ type previewReport struct {
 	waits   *previewWaits
 	log     func(string)
 	last    hq.PreviewBuildProgress
-	resumed bool
 }
 
 var errPreviewProgressReceipt = errors.New("progress receipt does not match the Preview build")
@@ -34,8 +33,8 @@ func (p *previewReport) send(ctx context.Context, report hq.PreviewBuildProgress
 	if err != nil {
 		return fmt.Errorf("write Preview progress: %w", err)
 	}
-	// Only the first report of an inherited take can be behind HQ.
-	if p.resumed && p.last.Sequence == 0 && sequence > report.Sequence {
+	// Only a run's first report can be behind what HQ recorded of the take.
+	if p.last.Sequence == 0 && sequence > report.Sequence {
 		report.Sequence = sequence + 1
 		sequence, err = p.writeProgress(ctx, report)
 		if err != nil {
@@ -163,12 +162,9 @@ func runPreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *pre
 	}
 	result.TakeID = take.TakeID
 
-	report := previewReport{hq: hqc, buildID: work.build.ID, waits: &work.waits, log: work.log, resumed: build.State == hq.PreviewBuildBuilding,
-		last: hq.PreviewBuildProgress{TakeID: result.TakeID, Steps: []hq.PreviewBuildStep{}}}
-	if report.resumed {
+	report := previewReport{hq: hqc, buildID: work.build.ID, waits: &work.waits, log: work.log,
 		// Progress replaces the whole step list, including the steps already on the card.
-		report.last.Steps = append(report.last.Steps, build.Steps...)
-	}
+		last: hq.PreviewBuildProgress{TakeID: result.TakeID, Steps: append([]hq.PreviewBuildStep{}, build.Steps...)}}
 	source := ops.NewHQPreviewDeploySource(d.httpClient, hqIdentity(d.rt), main, build.Head)
 	run := previewRunOf(d, work, main, source, &report)
 	return run.build(ctx, bindings, result)
@@ -470,18 +466,22 @@ func previewRunOf(d devGitDeps, work *previewWork, main string, source ops.Deplo
 	run := previewStageRun{d: d, work: work, deploy: source, repository: work.app + "/" + build.Repo, report: report,
 		candidate: previewCandidateName(build.Origin, build.ID, main, build.Head)}
 	if build.Origin == hq.PreviewBuildAccept {
-		run.workSource = previewWorkSource(main, build.Head)
-		if !previewBuildBegun(report.last.Steps) {
-			run.source = sourceUnread
-		}
+		run.workSource, run.source = previewWorkSource(main, build.Head), previewRecordedSource(report.last.Steps)
 	}
 	return run
 }
 
-// previewBuildBegun reports a take whose recorded steps already build its
-// stages. It goes on building them.
-func previewBuildBegun(steps []hq.PreviewBuildStep) bool {
-	return slices.ContainsFunc(steps, func(s hq.PreviewBuildStep) bool { return s.Phase != previewPhaseHealth })
+// previewRecordedSource is what an Accept's recorded steps say of its source. A
+// take that only checks its stages never goes on to build them.
+func previewRecordedSource(steps []hq.PreviewBuildStep) previewSource {
+	switch {
+	case len(steps) == 0:
+		return sourceUnread
+	case slices.ContainsFunc(steps, func(s hq.PreviewBuildStep) bool { return s.Phase != previewPhaseHealth }):
+		return sourceBuilt
+	default:
+		return sourceRuns
+	}
 }
 
 // previewStageRead is one read of a stage and its candidate. A stage that did
@@ -492,7 +492,7 @@ type previewStageRead struct {
 }
 
 func (r *previewStageRun) read(ctx context.Context, binding previewBinding) previewStageRead {
-	svc, found, err := reviewReadStageVersion(ctx, r.d, binding.id, r.candidate, r.workSource, r.report.resumed)
+	svc, found, err := reviewReadStageVersion(ctx, r.d, binding.id, r.candidate, r.workSource)
 	if err != nil {
 		return previewStageRead{}
 	}
@@ -917,7 +917,7 @@ func waitPreviewProcess(ctx context.Context, client ops.ProcessGetter, id string
 	}
 }
 
-func reviewReadStageVersion(ctx context.Context, d devGitDeps, serviceID, head, workSource string, resumed bool) (*platform.ServiceStack, reviewVersion, error) {
+func reviewReadStageVersion(ctx context.Context, d devGitDeps, serviceID, head, workSource string) (*platform.ServiceStack, reviewVersion, error) {
 	svc, err := d.client.GetService(ctx, serviceID)
 	if err != nil {
 		return nil, reviewVersion{}, fmt.Errorf("read stage: %w", err)
@@ -951,7 +951,7 @@ func reviewReadStageVersion(ctx context.Context, d devGitDeps, serviceID, head, 
 	if svc.ActiveAppVersion != nil {
 		active = svc.ActiveAppVersion.ID
 	}
-	found := reviewVersionOf(head, serviceID, active, resumed, versions, processes)
+	found := reviewVersionOf(head, serviceID, active, versions, processes)
 	if found.seen != seenAbsent {
 		return svc, found, nil
 	}
@@ -968,7 +968,7 @@ func reviewReadStageVersion(ctx context.Context, d devGitDeps, serviceID, head, 
 		for i := range versions {
 			versions[i].Name = names[versions[i].ID]
 		}
-		found = reviewVersionOf(head, serviceID, active, resumed, versions, processes)
+		found = reviewVersionOf(head, serviceID, active, versions, processes)
 		if found.seen != seenAbsent {
 			return svc, found, nil
 		}
