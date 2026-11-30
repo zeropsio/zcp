@@ -421,7 +421,7 @@ func TestErrorClass_E15_HQRefusalIsWordsAndKeepsItsLine(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/hq_change.go | causedError(err, platform.ErrPrerequisiteMissing, err.Error(), suggestion) → platform.NewPlatformError(platform.ErrPrerequisiteMissing, err.Error(), suggestion)
+// witness: internal/tools/hq_change.go | causedError(err, platform.ErrPrerequisiteMissing, message, suggestion) → platform.NewPlatformError(platform.ErrPrerequisiteMissing, message, suggestion)
 func TestErrorClass_E16_WorkBuildRefusalIsWordsWithItsSuggestion(t *testing.T) {
 	t.Parallel()
 	var body struct {
