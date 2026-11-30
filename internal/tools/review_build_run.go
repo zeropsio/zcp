@@ -86,27 +86,37 @@ func (p *previewReport) phase(part string) string {
 }
 
 func (p *previewReport) wait(ctx context.Context, reason string) (bool, error) {
-	if p.retries.retryAt == nil {
-		return false, nil
-	}
-	next, _ := previewNextReport(p.last, previewObservation{waitReason: reason, tries: p.retries.used, now: time.Now()})
-	if next == nil {
-		return false, nil
-	}
-	// Reserve the stage delay before sending its report so a failed write
-	// uses the next slot in the same budget.
-	p.retries.used++
-	if err := p.send(ctx, *next); err != nil {
-		return false, fmt.Errorf("report the stage wait: %w", err)
-	}
-	at, err := time.Parse(time.RFC3339Nano, next.RetryAt)
-	if err != nil {
-		return false, fmt.Errorf("read the stage retry time: %w", err)
+	at, again, err := p.announceWait(ctx, reason)
+	if err != nil || !again {
+		return false, err
 	}
 	if err := p.retries.retryAt(ctx, at); err != nil {
 		return false, fmt.Errorf("wait for the stage retry time: %w", err)
 	}
 	return true, nil
+}
+
+// announceWait reports a stage wait and the time it ends, or answers false
+// when the run has no retry clock or its retry times are spent.
+func (p *previewReport) announceWait(ctx context.Context, reason string) (time.Time, bool, error) {
+	if p.retries.retryAt == nil {
+		return time.Time{}, false, nil
+	}
+	next, _ := previewNextReport(p.last, previewObservation{waitReason: reason, tries: p.retries.used, now: time.Now()})
+	if next == nil {
+		return time.Time{}, false, nil
+	}
+	// Reserve the stage delay before sending its report so a failed write
+	// uses the next slot in the same budget.
+	p.retries.used++
+	if err := p.send(ctx, *next); err != nil {
+		return time.Time{}, false, fmt.Errorf("report the stage wait: %w", err)
+	}
+	at, err := time.Parse(time.RFC3339Nano, next.RetryAt)
+	if err != nil {
+		return time.Time{}, false, fmt.Errorf("read the stage retry time: %w", err)
+	}
+	return at, true, nil
 }
 
 func executePreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *previewWork, bindings []previewBinding) error {
@@ -141,7 +151,7 @@ func runPreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *pre
 		// Progress replaces the whole step list, including the steps already on the card.
 		report.last.Steps = append(report.last.Steps, build.Steps...)
 	}
-	release, runErr := lockPreviewBuildStages(ctx, d, &report, bindings)
+	release, runErr := lockPreviewBuildStages(ctx, d, work, &report, bindings)
 	switch {
 	case release != nil:
 		defer release()
@@ -190,20 +200,47 @@ func admitPreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *p
 
 var errPreviewStagesLocked = errors.New("could not lock the Preview stages")
 
-func lockPreviewBuildStages(ctx context.Context, d devGitDeps, report *previewReport, bindings []previewBinding) (func(), error) {
-	for {
-		unlock, err := previewLockStages(ctx, d, bindings)
-		if err == nil {
-			return unlock, nil
+// lockPreviewBuildStages takes the stages when they are released, within the
+// retry times it reports. It holds no stage while it reports.
+func lockPreviewBuildStages(ctx context.Context, d devGitDeps, work *previewWork, report *previewReport, bindings []previewBinding) (func(), error) {
+	stages := make([]hq.PreviewStage, len(bindings))
+	for i, binding := range bindings {
+		stages[i] = binding.stage
+	}
+	work.joinLine(stages)
+	defer work.leaveLine()
+	unlock, err := previewTryLockStages(ctx, d, work.place, bindings)
+	for err != nil {
+		at, again, waitErr := report.announceWait(ctx, previewStageLocked)
+		if waitErr != nil {
+			return nil, fmt.Errorf("wait for a Preview stage lock: %w", waitErr)
 		}
-		retry, err := report.wait(ctx, previewStageLocked)
-		if err != nil {
-			return nil, fmt.Errorf("wait for a Preview stage lock: %w", err)
-		}
-		if !retry {
+		if !again {
 			return nil, errPreviewStagesLocked
 		}
+		unlock, err = previewLockStagesUntil(ctx, d, work, bindings, at)
 	}
+	return unlock, nil
+}
+
+// previewLockStagesUntil bounds the lock's own wait by the observer's clock.
+func previewLockStagesUntil(ctx context.Context, d devGitDeps, work *previewWork, bindings []previewBinding, at time.Time) (func(), error) {
+	wait, cancel := context.WithCancel(ctx)
+	defer cancel()
+	clock := make(chan struct{})
+	go func() {
+		defer close(clock)
+		defer cancel()
+		_ = work.retryAt(wait, at)
+	}()
+	unlock, err := previewLockStages(wait, d, work.place, bindings, nil)
+	if err == nil {
+		cancel()
+	}
+	// The clock is put down before the build's next wait sets it. A stage that
+	// could not be tried is tried again at the reported time.
+	<-clock
+	return unlock, err
 }
 
 func (r *previewStageRun) run(ctx context.Context, bindings []previewBinding, result *hq.PreviewBuildFinish) error {

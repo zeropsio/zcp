@@ -154,11 +154,19 @@ func readPreviewSnapshot(ctx context.Context, d devGitDeps) (*hq.PreviewBuildSna
 	return previewSnapshot(serviceFacts, revisions), nil
 }
 
-func previewLockStages(ctx context.Context, d devGitDeps, stages []previewBinding) (func(), error) {
-	// The observer owns the retry time. Give up this acquisition immediately
-	// on contention so the entire set is acquired anew in service ID order.
+// previewTryLockStages gives up at the first stage that is not free.
+func previewTryLockStages(ctx context.Context, d devGitDeps, place *previewPlace, stages []previewBinding) (func(), error) {
 	attempt, cancel := context.WithCancel(ctx)
 	defer cancel()
+	return previewLockStages(attempt, d, place, stages, cancel)
+}
+
+// previewLockStages waits for the build's turn and then for each stage in
+// service ID order until it holds them all or ctx ends, holding none then.
+func previewLockStages(ctx context.Context, d devGitDeps, place *previewPlace, stages []previewBinding, onWait func()) (func(), error) {
+	if err := place.turn(ctx, onWait); err != nil {
+		return nil, fmt.Errorf("take the build's turn: %w", err)
+	}
 	var held []func()
 	release := func() {
 		for i := len(held) - 1; i >= 0; i-- {
@@ -166,11 +174,11 @@ func previewLockStages(ctx context.Context, d devGitDeps, stages []previewBindin
 		}
 	}
 	for _, stage := range stages {
-		if err := attempt.Err(); err != nil {
+		if err := ctx.Err(); err != nil {
 			release()
 			return nil, fmt.Errorf("lock %s: %w", stage.stage.Part, err)
 		}
-		unlock, err := ops.LockStageUntil(attempt, d.stateDir, stage.id, cancel)
+		unlock, err := ops.LockStageUntil(ctx, d.stateDir, stage.id, onWait)
 		if err != nil {
 			release()
 			return nil, fmt.Errorf("lock %s: %w", stage.stage.Part, err)
@@ -227,6 +235,8 @@ func previewTakeReceipt(ctx context.Context, hqc hq.Client, work *previewWork, t
 		receipt, err := hqc.TakePreviewBuild(ctx, work.build.ID, *take)
 		switch {
 		case err == nil && previewTakeMatches(work.build.ID, *take, receipt):
+			// The next Take follows this build in the stage line.
+			work.joinLine(take.Stages)
 			work.advanceQueue()
 			return receipt, nil
 		case work.build.Origin == hq.PreviewBuildWork:

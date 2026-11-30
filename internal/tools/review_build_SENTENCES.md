@@ -8,7 +8,10 @@
 - RB-RESUMEPROGRESS — A resumed Preview build carries the take’s recorded steps into its next report and continues above HQ’s recorded sequence.
 - RB-PROGRESSRECEIPT — Only the first progress report of a resumed take can be resent above a higher receipt sequence. Every other receipt must match the report.
 - RB-HQPROGRESS — An unavailable HQ write retries the same progress on the observer’s clock. If the retries run out, the reporting error is journaled and the take ends unavailable and releases its stages.
-- RB-RETRY — A locked or unanswered stage reports its reason and next retry at one, five and fifteen minutes, then ends unavailable.
+- RB-RETRY — A held or unanswered stage reports its reason and a retry time at one, five and fifteen minutes, then ends unavailable. An unanswered stage is tried again at that time; a held stage is waited for until then.
+- RB-RELEASE — A taken build that finds its stage held takes it when it is released, before the reported retry time, and its first step clears the wait.
+- RB-TURN — The observer's taken builds that wait for the same stage get it in take order. A build that leaves its wait frees its turn and holds no stage.
+- RB-BOUND — A build whose stage is held past every reported retry time ends unavailable and leaves the stage to the build behind it.
 - RB-OUTCOME — A single failed part fails the build even when other parts passed or were unavailable.
 - RB-SNAPSHOT — Finish carries service identities and the vault revision digest; vault keys and values are absent.
 - RB-FLIGHT — A stage build already running for the named candidate is joined.
@@ -19,7 +22,7 @@
 - RB-STAGES — A Preview build covers all recorded stages of its own repository and identifies an empty stage set.
 - RB-INVENTORY — A queued build needs every declared stage. A build already taken needs the stage set recorded on its take.
 - RB-SETUP — A stage whose setup is unrecorded takes the setup from its repository’s stand-up tier. An absent row stays unresolved.
-- RB-WAIT — Two builds on one Mate cannot hold the same stage at the same time. The contending build reports why it is waiting and ends unavailable after its retries are spent.
+- RB-WAIT — Two builds on one Mate cannot hold the same stage at the same time. A run with no retry clock that finds its stage held ends unavailable at once.
 - RB-NAME — A stage version absent from the name search is not proof that the candidate needs another build.
 - RB-RESUME — A named in-flight candidate is waited to its result without starting another build.
 - RB-RESUMESUBMIT — A resumed take submits its candidate when the stage's versions and processes show no candidate for that take, even if HQ recorded build start.

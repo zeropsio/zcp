@@ -1455,7 +1455,7 @@ func TestPreviewBuild_RBSource_UnreachableGit_ReportsTheSourceFailure(t *testing
 	}
 }
 
-// witness: internal/tools/review_build_take.go | d.stateDir, stage.id, cancel → d.stateDir, string(stage.stage.Setup), cancel
+// witness: internal/tools/review_build_take.go | d.stateDir, stage.id, onWait → d.stateDir, string(stage.stage.Setup), onWait
 func TestPreviewLock_RBWait_ConcurrentTakesShareOneStageLock(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -1484,19 +1484,15 @@ func TestPreviewLock_RBWait_ConcurrentTakesShareOneStageLock(t *testing.T) {
 		// build. The lock belongs to the service ID.
 		binding.stage.Setup = "other"
 		next := previewTestState(t, strings.Replace(hqtest.PreviewQueued, "build-1", "build-2", 1))
-		retries := 0
 		finished := false
 		second := previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
 			switch {
 			case strings.HasSuffix(req.URL.Path, "/take"):
 				return previewTestAnswer(strings.Replace(hqtest.PreviewTaken, "build-1", "build-2", 1)), nil
 			case strings.HasSuffix(req.URL.Path, "/progress"):
-				report, reply := previewAnswerProgress(t, req, "build-2")
-				if report.Wait != "stage" || report.Reason != "stage_lock" || report.RetryAt == "" || len(report.Steps) != 0 {
-					t.Errorf("contended stage started work: %+v", report)
-					reply.StatusCode = 409
-				}
-				return reply, nil
+				report, _ := previewAnswerProgress(t, req, "build-2")
+				t.Errorf("contended stage reported %+v", report)
+				return previewTestRefusal(http.StatusConflict, hqtest.PreviewEnded), nil
 			default:
 				finished = true
 				var result hq.PreviewBuildFinish
@@ -1509,14 +1505,326 @@ func TestPreviewLock_RBWait_ConcurrentTakesShareOneStageLock(t *testing.T) {
 				return previewTestAnswer(strings.Replace(hqtest.PreviewUnavailable, "build-1", "build-2", 1)), nil
 			}
 		})
+		start := time.Now()
 		work := previewTestWork(next, next.Mate.PreviewBuilds[0])
-		work.retryAt = func(_ context.Context, _ time.Time) error { retries++; return nil }
 		err := executePreviewBuild(t.Context(), d, second, work, []previewBinding{binding})
-		if err != nil || !finished || retries != 3 {
-			t.Fatalf("second take: retries %d, finished %t, error %v", retries, finished, err)
+		if err != nil || !finished || time.Since(start) != 0 {
+			t.Fatalf("second take: finished %t after %s, error %v", finished, time.Since(start), err)
 		}
 		cancelFirst()
 		<-done
+	})
+}
+
+type previewLineReport struct {
+	at       time.Duration
+	progress hq.PreviewBuildProgress
+}
+
+// previewLineRun runs the observer over builds whose candidates have failed,
+// so each ends at its first stage step. A gated build holds its stage there.
+type previewLineRun struct {
+	t        *testing.T
+	d        devGitDeps
+	start    time.Time
+	changed  chan struct{}
+	gates    map[string]chan struct{}
+	deps     func() devGitDeps
+	mu       sync.Mutex
+	state    hq.MateStateDocument
+	reports  map[string][]previewLineReport
+	finishes map[string]hq.PreviewBuildFinish
+}
+
+func newPreviewLineRun(t *testing.T, builds ...hq.PreviewBuild) *previewLineRun {
+	t.Helper()
+	r := &previewLineRun{t: t, d: previewTestDeps(t), start: time.Now(), changed: make(chan struct{}, 1), gates: make(map[string]chan struct{}),
+		reports: make(map[string][]previewLineReport), finishes: make(map[string]hq.PreviewBuildFinish)}
+	r.deps = func() devGitDeps { return r.d }
+	services := make([]platform.ServiceStack, 0, 2)
+	processes := make([]platform.Process, 0, 6)
+	mock := r.d.client.(*platform.Mock)
+	for _, repo := range []string{"code", "web"} {
+		dev, stage := "apidev", "apistage"
+		id := "stage"
+		if repo == "web" {
+			dev, stage, id = "webdev", "webstage", "web"
+		}
+		meta := &workflow.ServiceMeta{Hostname: dev, HQ: &workflow.HQRepoRef{AppID: "app", Repo: repo},
+			Stages: []topology.StageRef{{Hostname: stage, SetupName: "api"}}}
+		if err := workflow.WriteServiceMeta(r.d.stateDir, meta); err != nil {
+			t.Fatal(err)
+		}
+		services = append(services, platform.ServiceStack{ID: id, Name: stage, ProjectID: "project", Status: "ACTIVE"})
+		versions := make([]platform.AppVersionEvent, 0, 3)
+		for _, build := range []string{"a", "b", "c"} {
+			version := build + "-" + id
+			processes = append(processes, platform.Process{ID: version, ActionName: "stack.build", Status: platform.ProcessStatusFailed,
+				ServiceStacks: []platform.ServiceStackRef{{ID: id}}, AppVersion: &platform.ProcessAppVersion{ID: version,
+					Name: ops.AppVersionName(previewCandidateName(build, hqtest.PreviewMain, hqtest.PreviewHead))}})
+			versions = append(versions, platform.AppVersionEvent{ID: version, Status: platform.BuildStatusBuildFailed})
+		}
+		mock.WithServiceAppVersions(id, versions)
+	}
+	mock.WithServices(services).WithProjectProcesses(processes)
+	r.d.httpClient = checkLogDoer(r.answer)
+	r.state = previewTestState(t, "")
+	main := hqtest.PreviewMain
+	r.state.Mate.Repos = append(r.state.Mate.Repos, hq.MateRepo{Name: "web", MainHead: &main})
+	r.state.Mate.PreviewBuilds = builds
+	return r
+}
+
+func previewLineBuild(t *testing.T, fixture, id, repo string) hq.PreviewBuild {
+	t.Helper()
+	build := previewTestState(t, strings.NewReplacer("build-1", id, "take-1", "take-"+id).Replace(fixture)).Mate.PreviewBuilds[0]
+	build.Repo = repo
+	return build
+}
+
+func (r *previewLineRun) answer(req *http.Request) (*http.Response, error) {
+	if req.URL.Path == "/api/mate/recipe/mate" {
+		return previewTestAnswer(hqtest.PreviewTierAbsent), nil
+	}
+	id, operation, _ := strings.Cut(strings.TrimPrefix(req.URL.Path, "/api/mate/preview-builds/"), "/")
+	receipt := strings.NewReplacer("build-1", id, "take-1", "take-"+id)
+	switch operation {
+	case "take":
+		return previewTestAnswer(receipt.Replace(hqtest.PreviewTaken)), nil
+	case "progress":
+		report, reply := previewAnswerProgress(r.t, req, id)
+		r.mu.Lock()
+		r.reports[id] = append(r.reports[id], previewLineReport{time.Since(r.start), report})
+		r.mu.Unlock()
+		if gate := r.gates[id]; gate != nil && len(report.Steps) > 0 {
+			select {
+			case <-gate:
+			case <-req.Context().Done():
+				return nil, req.Context().Err()
+			}
+		}
+		return reply, nil
+	case "finish":
+		var result hq.PreviewBuildFinish
+		if err := json.NewDecoder(req.Body).Decode(&result); err != nil {
+			return nil, err
+		}
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.finishes[id] = result
+		return previewTestAnswer(receipt.Replace(strings.Replace(hqtest.PreviewFailed, "failed", string(result.Outcome), 1))), nil
+	default:
+		return nil, fmt.Errorf("unexpected request %s", req.URL.Path)
+	}
+}
+
+func (r *previewLineRun) watch() {
+	ctx, cancel := context.WithCancel(r.t.Context())
+	r.t.Cleanup(cancel)
+	o := previewObserver{read: func() (hq.MateStateDocument, error) {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		return r.state, nil
+	}, deps: func(context.Context) (devGitDeps, bool) { return r.deps(), true },
+		log: func(line string) { r.t.Log(line) }, jobs: make(map[string]*previewJob), retry: make(chan previewRetry), done: make(chan previewDone)}
+	go o.run(ctx, r.changed, nil)
+	synctest.Wait()
+}
+
+func (r *previewLineRun) queue(builds ...hq.PreviewBuild) {
+	r.mu.Lock()
+	mate := *r.state.Mate
+	mate.PreviewBuilds = builds
+	r.state.Mate = &mate
+	r.mu.Unlock()
+	r.changed <- struct{}{}
+	synctest.Wait()
+}
+
+// steps are a build's reports of a stage step, in order.
+func (r *previewLineRun) steps(id string) []previewLineReport {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.DeleteFunc(slices.Clone(r.reports[id]), func(report previewLineReport) bool { return len(report.progress.Steps) == 0 })
+}
+
+// waits are the times a build's stage waits were reported and end at.
+func (r *previewLineRun) waits(id string) [][2]time.Duration {
+	r.t.Helper()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var waits [][2]time.Duration
+	for _, report := range r.reports[id] {
+		if report.progress.Wait == "" {
+			continue
+		}
+		at, err := time.Parse(time.RFC3339Nano, report.progress.RetryAt)
+		if err != nil || report.progress.Wait != "stage" || report.progress.Reason != "stage_lock" {
+			r.t.Fatalf("%s reported the wait %+v: %v", id, report.progress, err)
+		}
+		waits = append(waits, [2]time.Duration{report.at, at.Sub(r.start)})
+	}
+	return waits
+}
+
+// witness: internal/tools/review_build_run.go | previewLockStages(wait, d, work.place, bindings, nil) → previewLockStages(wait, d, work.place, bindings, cancel)
+func TestPreviewWatch_RBRelease_AHeldStageIsTakenOnItsRelease(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		r := newPreviewLineRun(t, previewLineBuild(t, hqtest.PreviewQueued, "a", "code"), previewLineBuild(t, hqtest.PreviewQueued, "b", "code"))
+		r.gates["a"] = make(chan struct{})
+		r.watch()
+		if waits := r.waits("b"); !slices.Equal(waits, [][2]time.Duration{{0, time.Minute}}) || len(r.steps("b")) != 0 {
+			t.Fatalf("behind a held stage: waits %v, steps %+v", waits, r.steps("b"))
+		}
+		time.Sleep(10 * time.Second)
+		close(r.gates["a"])
+		time.Sleep(time.Second)
+		synctest.Wait()
+		steps := r.steps("b")
+		if len(steps) == 0 {
+			t.Fatal("the stage was released and the build behind it did not start")
+		}
+		first := steps[0].progress
+		if !slices.Equal(first.Steps, []hq.PreviewBuildStep{{Part: "apistage", Phase: "build", State: "started"}}) || first.Wait != "" || first.Reason != "" || first.RetryAt != "" {
+			t.Errorf("first step after the wait = %+v", first)
+		}
+		if waits := r.waits("b"); len(waits) != 1 {
+			t.Errorf("waits reported after the release: %v", waits)
+		}
+		t.Logf("a ended its hold at 10s, b reported its first step at %s", steps[0].at)
+	})
+}
+
+// witness: internal/tools/review_build_watch.go | return slices.Contains(place.parts, part) → return !slices.Contains(place.parts, part)
+func TestPreviewWatch_RBTurn_WaitingBuildsGetTheStageInTakeOrder(t *testing.T) {
+	t.Parallel()
+	started := func(t *testing.T, r *previewLineRun, want ...string) {
+		t.Helper()
+		time.Sleep(time.Second)
+		synctest.Wait()
+		var got []string
+		for _, id := range []string{"a", "b", "c"} {
+			if len(r.steps(id)) > 0 {
+				got = append(got, id)
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("started builds %v, want %v", got, want)
+		}
+	}
+	t.Run("the stage is released", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			a, b, c := previewLineBuild(t, hqtest.PreviewQueued, "a", "code"), previewLineBuild(t, hqtest.PreviewQueued, "b", "code"), previewLineBuild(t, hqtest.PreviewQueued, "c", "code")
+			r := newPreviewLineRun(t, a, b)
+			r.gates["a"], r.gates["b"] = make(chan struct{}), make(chan struct{})
+			r.watch()
+			time.Sleep(20 * time.Millisecond)
+			r.queue(a, b, c)
+			if len(r.waits("b")) != 1 || len(r.waits("c")) != 1 {
+				t.Fatalf("behind a held stage: b waits %v, c waits %v", r.waits("b"), r.waits("c"))
+			}
+			// The later build is the next to look at the lock.
+			time.Sleep(40 * time.Millisecond)
+			close(r.gates["a"])
+			started(t, r, "a", "b")
+			close(r.gates["b"])
+			started(t, r, "a", "b", "c")
+		})
+	})
+	t.Run("the build ahead is withdrawn", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			a, b, c := previewLineBuild(t, hqtest.PreviewQueued, "a", "code"), previewLineBuild(t, hqtest.PreviewQueued, "b", "code"), previewLineBuild(t, hqtest.PreviewQueued, "c", "code")
+			r := newPreviewLineRun(t, a, b, c)
+			r.gates["a"] = make(chan struct{})
+			r.watch()
+			r.queue(a, c)
+			close(r.gates["a"])
+			started(t, r, "a", "c")
+			if _, ended := r.finishes["b"]; ended {
+				t.Error("the withdrawn build wrote a result")
+			}
+		})
+	})
+	t.Run("the builds are resumed", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			r := newPreviewLineRun(t, previewLineBuild(t, hqtest.PreviewBuilding, "a", "code"), previewLineBuild(t, hqtest.PreviewBuilding, "b", "code"))
+			r.gates["a"] = make(chan struct{})
+			slow := r.d
+			inventory := make(chan struct{})
+			slow.client = &previewSlowInventory{Client: r.d.client, answer: inventory}
+			first := true
+			r.deps = func() devGitDeps {
+				if first {
+					first = false
+					return slow
+				}
+				return r.d
+			}
+			r.watch()
+			started(t, r)
+			close(inventory)
+			started(t, r, "a")
+			close(r.gates["a"])
+			started(t, r, "a", "b")
+		})
+	})
+	t.Run("a build of another stage waits for nothing", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			r := newPreviewLineRun(t, previewLineBuild(t, hqtest.PreviewQueued, "a", "code"), previewLineBuild(t, hqtest.PreviewQueued, "b", "code"), previewLineBuild(t, hqtest.PreviewQueued, "c", "web"))
+			r.gates["a"] = make(chan struct{})
+			r.watch()
+			started(t, r, "a", "c")
+			if len(r.waits("c")) != 0 {
+				t.Errorf("a free stage was waited for: %v", r.waits("c"))
+			}
+		})
+	})
+}
+
+type previewSlowInventory struct {
+	platform.Client
+	answer chan struct{}
+}
+
+func (s *previewSlowInventory) ListServicesDirect(ctx context.Context, project string) ([]platform.ServiceStack, error) {
+	select {
+	case <-s.answer:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	return s.Client.ListServicesDirect(ctx, project)
+}
+
+// witness: internal/tools/review_build_run.go | previewLockStagesUntil(ctx, d, work, bindings, at) → previewLockStagesUntil(ctx, d, work, bindings, at.Add(time.Minute))
+func TestPreviewWatch_RBBound_AStageHeldPastEveryRetryTimeEndsUnavailable(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		a, b, c := previewLineBuild(t, hqtest.PreviewQueued, "a", "code"), previewLineBuild(t, hqtest.PreviewQueued, "b", "code"), previewLineBuild(t, hqtest.PreviewQueued, "c", "code")
+		r := newPreviewLineRun(t, a, b)
+		r.gates["a"] = make(chan struct{})
+		r.watch()
+		time.Sleep(10 * time.Minute)
+		r.queue(a, b, c)
+		time.Sleep(11*time.Minute + time.Second)
+		synctest.Wait()
+		want := [][2]time.Duration{{0, time.Minute}, {time.Minute, 6 * time.Minute}, {6 * time.Minute, 21 * time.Minute}}
+		if waits := r.waits("b"); !slices.Equal(waits, want) {
+			t.Errorf("waits reported at, until = %v, want %v", waits, want)
+		}
+		if result := r.finishes["b"]; result.Outcome != hq.PreviewBuildUnavailable || result.Reason != "could not lock the Preview stages" || len(r.steps("b")) != 0 {
+			t.Errorf("after the last wait: %+v, steps %+v", result, r.steps("b"))
+		}
+		close(r.gates["a"])
+		time.Sleep(time.Second)
+		synctest.Wait()
+		if len(r.steps("c")) == 0 {
+			t.Error("the build behind an unavailable one did not get the released stage")
+		}
 	})
 }
 
@@ -1559,14 +1867,14 @@ func TestPreviewWatch_RBVoid_AStoppedBuildReleasesItsStage(t *testing.T) {
 		default:
 			t.Fatal("build never reached its first stage step")
 		}
-		if release, err := previewLockStages(ctx, d, []previewBinding{previewTestBinding()}); err == nil {
+		if release, err := previewTryLockStages(ctx, d, nil, []previewBinding{previewTestBinding()}); err == nil {
 			release()
 			t.Fatal("the first build did not hold the stage")
 		}
 		state = previewTestState(t, "")
 		changed <- struct{}{}
 		synctest.Wait()
-		release, err := previewLockStages(ctx, d, []previewBinding{previewTestBinding()})
+		release, err := previewTryLockStages(ctx, d, nil, []previewBinding{previewTestBinding()})
 		if err != nil {
 			t.Fatalf("void did not free the stage: %v", err)
 		}
@@ -1674,7 +1982,7 @@ func TestPreviewWatch_RBHQProgress_TransientProgressSettlesOnTheRetryClock(t *te
 				if !slices.Equal(reportAt, tc.reportAt) {
 					t.Errorf("progress sent at %v, want %v", reportAt, tc.reportAt)
 				}
-				release, err := previewLockStages(ctx, d, []previewBinding{previewTestBinding()})
+				release, err := previewTryLockStages(ctx, d, nil, []previewBinding{previewTestBinding()})
 				if err != nil {
 					t.Fatalf("settled build kept its stage: %v", err)
 				}

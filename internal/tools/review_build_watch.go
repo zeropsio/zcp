@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -20,6 +21,22 @@ type previewWork struct {
 	log       func(string)
 	afterTake func()
 	keepTake  bool // The Take was refused or may have been recorded.
+	line      *previewLine
+	place     *previewPlace
+}
+
+func (w *previewWork) joinLine(stages []hq.PreviewStage) {
+	if w.line != nil && w.place == nil {
+		w.place = w.line.join(stages)
+	}
+}
+
+// leaveLine frees the build's turn.
+func (w *previewWork) leaveLine() {
+	if w.place != nil {
+		w.line.leave(w.place)
+		w.place = nil
+	}
 }
 
 func (w *previewWork) advanceQueue() {
@@ -27,6 +44,68 @@ func (w *previewWork) advanceQueue() {
 		w.afterTake = nil
 		next()
 	}
+}
+
+// previewLine orders the observer's taken builds that wait for a stage. A
+// build keeps its place from its Take until it holds its stages or stops.
+type previewLine struct {
+	mu     sync.Mutex
+	places []*previewPlace
+}
+
+type previewPlace struct {
+	parts []string
+	ahead []*previewPlace // The earlier builds that wait for a stage of this one.
+	left  chan struct{}
+}
+
+func (l *previewLine) join(stages []hq.PreviewStage) *previewPlace {
+	place := &previewPlace{left: make(chan struct{})}
+	for _, stage := range stages {
+		place.parts = append(place.parts, stage.Part)
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, earlier := range l.places {
+		if slices.ContainsFunc(earlier.parts, func(part string) bool { return slices.Contains(place.parts, part) }) {
+			place.ahead = append(place.ahead, earlier)
+		}
+	}
+	l.places = append(l.places, place)
+	return place
+}
+
+func (l *previewLine) leave(place *previewPlace) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.places = slices.DeleteFunc(l.places, func(p *previewPlace) bool { return p == place })
+	close(place.left)
+}
+
+// turn waits until every earlier build for the same stage has left the line.
+// A build outside the observer has no place and no turn to wait for. onWait is
+// called once if an earlier build is still in the line.
+func (p *previewPlace) turn(ctx context.Context, onWait func()) error {
+	if p == nil {
+		return nil
+	}
+	for _, earlier := range p.ahead {
+		select {
+		case <-earlier.left:
+			continue
+		default:
+		}
+		if onWait != nil {
+			onWait()
+			onWait = nil
+		}
+		select {
+		case <-earlier.left:
+		case <-ctx.Done():
+			return fmt.Errorf("wait behind an earlier Preview build: %w", ctx.Err())
+		}
+	}
+	return nil
 }
 
 type previewJob struct {
@@ -38,9 +117,12 @@ type previewJob struct {
 	done, retired, beforeTake bool
 }
 
+// Each wait has its own ready channel: a wait that ended early leaves its
+// alarm to a channel nobody reads, never to the job's next wait.
 type previewRetry struct {
-	job *previewJob
-	at  time.Time
+	job   *previewJob
+	at    time.Time
+	ready chan struct{}
 }
 
 type previewDone struct {
@@ -60,6 +142,7 @@ type previewObserver struct {
 	taking   *previewJob
 	takeDone chan struct{}
 	pass     uint64
+	line     previewLine
 	workers  sync.WaitGroup
 }
 
@@ -133,7 +216,7 @@ func (o *previewObserver) run(ctx context.Context, changed, standupDone <-chan s
 			}
 			o.look(ctx, true)
 		case retry := <-o.retry:
-			retry.job.next = retry.at
+			retry.job.next, retry.job.ready = retry.at, retry.ready
 		case now := <-alarm:
 			for _, job := range o.jobs {
 				if !job.next.IsZero() && !job.next.After(now) {
@@ -220,15 +303,16 @@ func (o *previewObserver) look(ctx context.Context, woke bool) {
 
 func (o *previewObserver) start(ctx context.Context, d devGitDeps, mate *hq.MateState, build hq.PreviewBuild) {
 	run, cancel := context.WithCancel(ctx)
-	job := &previewJob{head: build.Head, changed: make(chan struct{}, 1), ready: make(chan struct{}, 1), cancel: cancel, pass: o.pass}
+	job := &previewJob{head: build.Head, changed: make(chan struct{}, 1), cancel: cancel, pass: o.pass}
 	o.jobs[build.ID] = job
-	work := previewWork{app: *mate.AppID, build: build, read: o.read, changed: job.changed, log: o.log, retryAt: func(ctx context.Context, at time.Time) error {
+	work := previewWork{app: *mate.AppID, build: build, read: o.read, changed: job.changed, log: o.log, line: &o.line, retryAt: func(ctx context.Context, at time.Time) error {
+		ready := make(chan struct{}, 1)
 		select {
-		case o.retry <- previewRetry{job: job, at: at}:
+		case o.retry <- previewRetry{job: job, at: at, ready: ready}:
 		case <-ctx.Done():
 			return fmt.Errorf("schedule Preview retry: %w", ctx.Err())
 		}
-		return previewChanged(ctx, job.ready)
+		return previewChanged(ctx, ready)
 	}}
 	if build.State == hq.PreviewBuildQueued {
 		o.taking = job
@@ -238,11 +322,19 @@ func (o *previewObserver) start(ctx context.Context, d devGitDeps, mate *hq.Mate
 			case <-ctx.Done():
 			}
 		}
+	} else {
+		// A resumed build is taken already. HQ's list gives its place.
+		stages := make([]hq.PreviewStage, len(build.Parts))
+		for i, part := range build.Parts {
+			stages[i] = part.PreviewStage
+		}
+		work.joinLine(stages)
 	}
 	o.workers.Go(func() {
 		defer cancel()
 		var err error
 		defer func() {
+			work.leaveLine()
 			switch {
 			case recover() != nil:
 				err = fmt.Errorf("run Preview build %s: stopped unexpectedly", build.ID)
@@ -273,6 +365,8 @@ func (o *previewObserver) execute(ctx context.Context, d devGitDeps, work *previ
 		if err == nil {
 			return executePreviewBuild(ctx, d, hqc, work, bindings)
 		}
+		// Without its stages the build waits for none and holds up no other.
+		work.leaveLine()
 		if ctx.Err() == nil {
 			o.log(fmt.Sprintf("Preview build %s: %v", work.build.ID, err))
 		}
