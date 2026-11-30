@@ -14,6 +14,7 @@ The key after a sentence is its row in docs/spec-mate.md §2.8a.6; a sentence wi
 - RB-RELEASE — A taken build behind a held stage reports that wait once with no retry time, spends no try, never gives up, and takes the stage when its holder ends. A build that holds its stages clears the wait HQ has at once, also after a restart. Breaks: an accepted change ends unavailable because another build was long, or shows as building for ever. (W1)
 - RB-TURN — The observer's taken builds that wait for the same stage get it in take order. A build that leaves its wait frees its turn and holds no stage. (W1)
 - RB-GIVEUP — A build that waits for HQ or an unanswered stage holds no stage and no turn. Breaks: a healthy build behind it waits out an outage that is not its own. (W2, W3)
+- RB-PASSHELD — A build passes only while it holds its stages: one that waited for HQ with its last step reads them again. Breaks: another build replaced the candidate during the wait, and HQ records the pass of a version no stage runs. (B5, W3)
 - RB-OWNTRIES — A wait for HQ spends no try of a stage, and a stage’s no try of HQ. Breaks: one outage ends a build that the other one could still finish. (W2, W3)
 - RB-OUTCOME — A single failed part fails the build even when other parts passed or were unavailable. (B5)
 - RB-SNAPSHOT — Finish carries service identities and the vault revision digest; vault keys and values are absent. (B5)

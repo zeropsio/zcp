@@ -304,6 +304,12 @@ func (r *previewStageRun) run(ctx context.Context, bindings []previewBinding, re
 				return err
 			}
 			result.Outcome = previewOutcome(result.Parts)
+			if result.Outcome == hq.PreviewBuildFailed {
+				break
+			}
+			if r.release == nil {
+				continue // HQ did not answer for a while; the stages are read again.
+			}
 			if result.Outcome == hq.PreviewBuildPassed {
 				result.BuiltTree = r.tree
 				if result.BuiltTree != "" {
@@ -312,12 +318,6 @@ func (r *previewStageRun) run(ctx context.Context, bindings []previewBinding, re
 				result.Outcome = hq.PreviewBuildUnavailable
 				result.Reason = "the built tree could not be read"
 				break
-			}
-			if result.Outcome == hq.PreviewBuildFailed {
-				break
-			}
-			if r.release == nil {
-				continue // HQ did not answer for a while; the stages are read again.
 			}
 		}
 		retry, err := r.report.stageWait(ctx)

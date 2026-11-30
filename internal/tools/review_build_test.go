@@ -2273,6 +2273,61 @@ func TestPreviewWatch_RBGiveUp_ABuildThatWaitsForHQFreesItsStage(t *testing.T) {
 	})
 }
 
+// witness: internal/tools/review_build_run.go | if result.Outcome == hq.PreviewBuildFailed { → if result.Outcome != hq.PreviewBuildUnavailable {
+func TestPreviewBuild_RBPassHeld_APassIsReadUnderTheStages(t *testing.T) {
+	t.Parallel()
+	for _, replaced := range []bool{false, true} {
+		t.Run(fmt.Sprintf("replaced %t", replaced), func(t *testing.T) {
+			t.Parallel()
+			d := previewTestDeps(t)
+			mock := d.client.(*platform.Mock)
+			stage := platform.ServiceStack{ID: "stage", Name: "apistage", ProjectID: "project", Status: "ACTIVE", ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: "version"}}
+			versions := []platform.AppVersionEvent{{ID: "version", Status: "ACTIVE"}}
+			mock.WithServices([]platform.ServiceStack{stage}).WithServiceAppVersions("stage", versions).
+				WithAppVersionEvents([]platform.AppVersionEvent{{ID: "version", Name: "zcp candidate", ServiceStackID: "stage"}})
+			healthy := hq.PreviewBuildStep{Part: "apistage", Phase: "health", State: "passed"}
+			waiting := false
+			var outcome hq.PreviewBuildState
+			hqc := previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
+				if strings.HasSuffix(req.URL.Path, "/finish") {
+					var finish hq.PreviewBuildFinish
+					if err := json.NewDecoder(req.Body).Decode(&finish); err != nil {
+						return nil, fmt.Errorf("decode Preview finish: %w", err)
+					}
+					outcome = finish.Outcome
+					return previewTestAnswer(strings.Replace(hqtest.PreviewFailed, "failed", string(outcome), 1)), nil
+				}
+				report, reply := previewAnswerProgress(t, req, "build-1")
+				if slices.Contains(report.Steps, healthy) && !waiting {
+					waiting = true
+					return previewTestRefusal(http.StatusServiceUnavailable, hqtest.PreviewHQBusy), nil
+				}
+				return reply, nil
+			})
+			report := previewReport{hq: hqc, buildID: "build-1", last: hq.PreviewBuildProgress{TakeID: "take-1"},
+				waits: &previewWaits{retryAt: func(context.Context, time.Time) error {
+					if replaced {
+						after := stage
+						after.ActiveAppVersion = &platform.ActiveAppVersionDigest{ID: "other"}
+						mock.WithServices([]platform.ServiceStack{after}).WithServiceAppVersions("stage", []platform.AppVersionEvent{{ID: "version", Status: "BACKUP"}})
+					}
+					return nil
+				}}}
+			run := previewStageRun{d: d, work: &previewWork{}, deploy: reviewTestSource{yaml: "zerops: [{setup: api}]"}, repository: "app/code", candidate: "candidate", report: &report}
+			binding := previewTestBinding()
+			_, err := run.build(t.Context(), []previewBinding{binding}, hq.PreviewBuildFinish{TakeID: "take-1", Head: hqtest.PreviewHead,
+				Parts: []hq.PreviewBuildPart{{PreviewStage: binding.stage, Outcome: previewNotRun}}})
+			want := hq.PreviewBuildPassed
+			if replaced {
+				want = hq.PreviewBuildUnavailable
+			}
+			if err != nil || !waiting || outcome != want {
+				t.Errorf("waited %t, finished %q, %v; want %s", waiting, outcome, err, want)
+			}
+		})
+	}
+}
+
 // witness: internal/tools/review_build_take.go | delay := reviewRetryDelay(w.hq) → delay := reviewRetryDelay(w.hq + w.stage)
 func TestPreviewWaits_RBOwnTries_EachCausePaysOnlyForItself(t *testing.T) {
 	t.Parallel()
