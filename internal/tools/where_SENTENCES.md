@@ -13,7 +13,7 @@
 - WG-NOCOPYREAD — When a classic checkout's branch was not read, a change in that repository says its copy is unknown instead of claiming none exists or telling the agent to switch branches.
 - WG-OPENBRANCH — Opening a change on a classic pair uses the addressed dev checkout's branch, and never opens from main.
 - WG-NEEDCOPY — Describing a branch without a copy names acquiring its pool lease or the classic dev half's checkout, occupied or unread state.
-- WG-DESCRIBEDHEAD — A description is handed over only if the branch-group plan still says the same change and commit are handed over.
+- WG-DESCRIBEDHEAD — Describe offers Accept for a ready Draft or reports that its writers hold Accept only when the branch-group plan still names the same change and commit. Breaks: the Mate talks about Accept for a commit it did not describe.
 - WG-KEPTHEAD — A new describe call binds its supplied words to its addressed commit, even when the same words were kept at another or an empty head; without a new call the words stay at their original head.
 - WG-MOVEDSTEP — When HQ refuses a description because its head moved, the kept words stay at their commit and the reply names the branch's next step.
 - WG-ACKHEAD — An acknowledgement for one commit cannot discard identical words kept for another commit.

@@ -397,29 +397,33 @@ func TestDescription_WGNeedCopy_NamesLeaseOrClassicNextStep(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/hq_change_description.go | step.Head == head → step.Head != head
+// witness: internal/tools/hq_change_description.go | atDescribedHead := step.Head == head && step.Number == number → atDescribedHead := step.Head != head && step.Number == number
 func TestDescribed_WGDescribedHead_OnlySameCommitHandedOver(t *testing.T) {
 	t.Parallel()
 	head := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	other := "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 	for _, tc := range []struct {
-		name string
-		step workflow.EditStep
-		want bool
+		name       string
+		step       workflow.EditStep
+		draftKind  string
+		wantAccept bool
 	}{
-		{"same change and head", workflow.EditStep{Action: "handed over", Head: head, Number: 7}, true},
-		{"other head", workflow.EditStep{Action: "handed over", Head: other, Number: 7}, false},
-		{"other change", workflow.EditStep{Action: "handed over", Head: head, Number: 8}, false},
-		{"other copy dirty", workflow.EditStep{Action: "commit", Copy: "pool-2"}, false},
-		{"unknown", workflow.EditStep{Action: workflow.EditUnknown, Reason: "HQ was not read"}, false},
+		{"same change and head", workflow.EditStep{Action: workflow.EditHandedOver, Head: head, Number: 7}, hq.DraftReady, true},
+		{"other head", workflow.EditStep{Action: workflow.EditHandedOver, Head: other, Number: 7}, hq.DraftReady, false},
+		{"other change", workflow.EditStep{Action: workflow.EditHandedOver, Head: head, Number: 8}, hq.DraftReady, false},
+		{"writer at described head", workflow.EditStep{Action: workflow.EditWaitForWriters, Head: head, Number: 7}, hq.DraftWorking, true},
+		{"writer at another head", workflow.EditStep{Action: workflow.EditWaitForWriters, Head: other, Number: 7}, hq.DraftWorking, false},
+		{"other copy dirty", workflow.EditStep{Action: "commit", Copy: "pool-2"}, hq.DraftReady, false},
+		{"unknown", workflow.EditStep{Action: workflow.EditUnknown, Reason: "HQ was not read"}, hq.DraftReady, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := describedAtHandedOverHead(7, head, tc.step); got != tc.want {
-				t.Fatalf("handed over = %v, want %v", got, tc.want)
-			}
+			current := &hq.Change{Number: 7, Standing: hq.ChangeStanding{Draft: &hq.StandingSide{Kind: tc.draftKind}}}
 			answer := changeDescriptionResult{PullRequest: 7}
-			answer.handover(head, tc.step, nil, nil)
+			answer.handover(head, tc.step, current, func() []topology.DevServerState { return nil })
+			if got := strings.Contains(answer.Message, "Accept"); got != tc.wantAccept {
+				t.Fatalf("handover = %q, want Accept mentioned: %v", answer.Message, tc.wantAccept)
+			}
 			if tc.step.Copy != "" && !strings.Contains(answer.Message, tc.step.Copy) {
 				t.Fatalf("answer omitted the copy holding work: %s", answer.Message)
 			}

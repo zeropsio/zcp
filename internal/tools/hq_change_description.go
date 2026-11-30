@@ -270,10 +270,6 @@ func editChange(current *hq.Change, repo string) *workflow.EditChange {
 	return change
 }
 
-func describedAtHandedOverHead(number int, head string, step workflow.EditStep) bool {
-	return step.Action == workflow.EditHandedOver && step.Head == head && step.Number == number
-}
-
 func (r *changeDescriptionResult) handover(head string, step workflow.EditStep, current *hq.Change, readServers func() []topology.DevServerState) {
 	number := r.PullRequest
 	name := changeName(number, nil, false)
@@ -281,8 +277,10 @@ func (r *changeDescriptionResult) handover(head string, step workflow.EditStep, 
 		name = changeName(number, &current.Standing, current.AcceptedVersion != nil)
 	}
 	prefix := fmt.Sprintf("Description saved for %s at %s", name, workflow.ShortEditHead(head))
+	atDescribedHead := step.Head == head && step.Number == number
+	handedOver := atDescribedHead && step.Action == workflow.EditHandedOver
 	switch {
-	case describedAtHandedOverHead(number, head, step) && current != nil &&
+	case handedOver && current != nil &&
 		current.Standing.Draft != nil && current.Standing.Draft.Kind == hq.DraftReady:
 		for _, server := range readServers() {
 			if server.Status == string(devsup.StatusRunning) && server.URL != "" && !slices.Contains(r.DraftURLs, server.URL) {
@@ -294,9 +292,9 @@ func (r *changeDescriptionResult) handover(head string, step workflow.EditStep, 
 			r.Message += ` Tell the author "You can look at it now at ` + strings.Join(r.DraftURLs, ", ") + `".`
 		}
 		r.Message += " Direct the author to press Accept on the Draft in Mate to put this version on the Preview. End your turn."
-	case describedAtHandedOverHead(number, head, step):
+	case handedOver:
 		r.Message = prefix + ". This version is already accepted, so nothing waits for the author's Accept. End your turn."
-	case step.Action == workflow.EditWaitForWriters && step.Head == head && step.Number == number:
+	case atDescribedHead && step.Action == workflow.EditWaitForWriters:
 		r.Message = fmt.Sprintf("Description saved for draft #%d. %s.", number, step.Words())
 	case step.Action == workflow.EditAccepting:
 		r.Message = prefix + ": " + step.Words() + "."
