@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/testgit"
 )
 
@@ -21,6 +22,7 @@ import (
 //     the enclosing checkout's configuration stays byte-identical.
 //   - GIT_SSL_CAINFO: zcp's own git against a fake HQ trusts its
 //     certificate, one fixed certificate for every httptest TLS server.
+//   - ZCP_STATUS_FILE: no case writes the machine's own Mate status file.
 //   - the step-4c session-auth loop tries twice without a pause.
 //
 // non-parallel: package Git environment, origin CA and retry controls are set once before tests.
@@ -47,6 +49,9 @@ func runPackageTests(m *testing.M) (int, error) {
 		return 0, err
 	}
 	if err := os.Setenv("GIT_SSL_CAINFO", caFile); err != nil {
+		return 0, err
+	}
+	if err := os.Setenv(mate.EnvStatusFile, filepath.Join(dir, "mate-status.json")); err != nil {
 		return 0, err
 	}
 	gitPushSessionAuthAttempts, gitPushSessionAuthDelay = 2, 0

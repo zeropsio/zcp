@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/zeropsio/zcp/internal/auth"
+	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -2332,5 +2334,42 @@ func TestDeployTool_PreFlight_BlocksWithoutZeropsYaml(t *testing.T) {
 	text := getTextContent(t, result)
 	if !strings.Contains(text, "zerops_yml_exists") && !strings.Contains(text, "zerops.yaml") {
 		t.Errorf("expected pre-flight to mention zerops.yaml, got: %s", text)
+	}
+}
+
+// non-parallel: the publisher finds the status file through the process environment.
+// witness: internal/tools/mate_preview.go | return slices.Contains(targets, stage.Part) → return !slices.Contains(targets, stage.Part)
+func TestDeploySSH_RBPreviewDeploy_StatusNamesWhatTheStageRuns(t *testing.T) {
+	for _, tc := range []struct{ name, process, want string }{
+		{"deployed", platform.ProcessStatusFinished, "version"},
+		{"failed", platform.ProcessStatusFailed, "prior"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "status.json")
+			t.Setenv(mate.EnvStatusFile, path)
+			stateDir := t.TempDir()
+			if err := workflow.WriteServiceMeta(stateDir, &workflow.ServiceMeta{Hostname: "apidev", HQ: &workflow.HQRepoRef{AppID: "app", Repo: "code"},
+				Stages: []topology.StageRef{{Hostname: "apistage"}}}); err != nil {
+				t.Fatal(err)
+			}
+			stage := platform.ServiceStack{ID: "stage", Name: "apistage", Status: platform.ServiceStatusActive,
+				ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: tc.want}}
+			mock := platform.NewMock().WithServices([]platform.ServiceStack{stage}).
+				WithServiceAppVersions("stage", []platform.AppVersionEvent{{ID: "version", ServiceStackID: "stage", Status: platform.BuildStatusDeployFailed, Source: "GIT", Sequence: 2}}).
+				WithAppVersionZeropsYaml("version", "run:\n  start: npm start\n").
+				WithRedeployAppVersionProcess(&platform.Process{ID: "process", Status: platform.ProcessStatusPending, ActionName: "stack.deploy"}).
+				WithProcess(&platform.Process{ID: "process", Status: tc.process, ActionName: "stack.deploy"})
+			srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
+			RegisterDeploySSH(srv, mock, okHTTP, "project", &countingSSH{}, &auth.Info{Key: func() string { return "t" }}, nil,
+				runtime.Info{MateEnabled: true}, stateDir, testDeployEngine(t), nil, DevsupSource{})
+			callTool(t, srv, "zerops_deploy", map[string]any{"targetService": "apistage", "appVersion": "latest", "setup": "api"})
+			if len(mock.CapturedRedeployAppVersion) != 1 {
+				t.Fatalf("the deploy was submitted %d times", len(mock.CapturedRedeployAppVersion))
+			}
+			status, err := mate.ReadStatus(path)
+			if want := []mate.PreviewStage{{Repo: "code", Part: "apistage", AppVersionID: &tc.want}}; err != nil || status.Preview == nil || !reflect.DeepEqual(*status.Preview, want) {
+				t.Fatalf("after the deploy the status file holds %+v (%v), want %s", status.Preview, err, previewSetText(want))
+			}
+		})
 	}
 }

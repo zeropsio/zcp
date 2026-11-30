@@ -1,8 +1,10 @@
 package ops
 
 import (
+	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/mate"
@@ -25,6 +27,37 @@ func publishMateLeases(stateDir, action string) {
 // lock. Reading inside that lock orders concurrent writers across aliases.
 func PublishMateLeases(stateDir, statusPath string) error {
 	return publishMateLeaseRecords(stateDir, statusPath, time.Time{})
+}
+
+// PublishMatePreview replaces the status file's Preview set with what observe
+// reads. The lock spans the read, so a set read earlier never lands over one
+// read later. Where observe cannot name the stages, no stored id is kept.
+func PublishMatePreview(ctx context.Context, stateDir, statusPath string, observe func(context.Context) ([]mate.PreviewStage, error)) error {
+	if err := os.MkdirAll(stateDir, 0o755); err != nil {
+		return fmt.Errorf("publish the Preview set: create the state directory: %w", err)
+	}
+	release, err := lockKey(ctx, filepath.Join(stateDir, "mate-preview.lock"), "Preview set", nil)
+	if err != nil {
+		return fmt.Errorf("publish the Preview set: %w", err)
+	}
+	defer release()
+	set, readErr := observe(ctx)
+	if err := mate.UpdatePreview(statusPath, func(stored []mate.PreviewStage) []mate.PreviewStage {
+		if readErr == nil {
+			return set
+		}
+		var unread []mate.PreviewStage
+		for _, stage := range stored {
+			unread = append(unread, mate.PreviewStage{Repo: stage.Repo, Part: stage.Part})
+		}
+		return unread
+	}); err != nil {
+		return fmt.Errorf("publish the Preview set: %w", err)
+	}
+	if readErr != nil {
+		return fmt.Errorf("name the Preview stages: %w", readErr)
+	}
+	return nil
 }
 
 // PublishMateLeasesAtBoot discovers held records without first publishing

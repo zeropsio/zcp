@@ -129,6 +129,7 @@ func (d standupDeps) bootRun(ctx, readCtx context.Context, progress *standupProg
 		d.session = newStandupPushes(d.pushes)
 		pairs, live := d.preparePairs(ctx, hqc, src, progress)
 		outcome := d.buildPooled(ctx, hqc, pairs, live, rows, progress)
+		d.publishStages(ctx, nil, outcome)
 		progress.st().end("")
 		progress.say(fmt.Sprintf("ended %s; %s", outcome.verdict.Headline, standupPooledNext(outcome)))
 	}

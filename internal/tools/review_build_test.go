@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/hq/hqtest"
+	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -2717,5 +2719,221 @@ func TestPreviewState_RBWire_AcceptedHeadAndQueuedBuildAreIndependent(t *testing
 		if (acceptedChangeOn(current.Changes, "code", "feature") != nil) != tc.released || len(current.PreviewBuilds) != (map[bool]int{false: 0, true: 1})[tc.builds != ""] {
 			t.Errorf("link with %s and %s: %+v", tc.accepted, tc.builds, current)
 		}
+	}
+}
+
+// witness: internal/tools/mate_preview.go | meta.HQ == nil || !hasPreviewBuilds(meta.HQ.Repo) → meta.HQ == nil
+func TestMatePreviewSet_RBPreviewStages_NamesWhatEachStageRuns(t *testing.T) {
+	t.Parallel()
+	pair := func(repo string, stages ...string) *workflow.ServiceMeta {
+		meta := &workflow.ServiceMeta{Hostname: repo + "dev", HQ: &workflow.HQRepoRef{AppID: "app", Repo: repo}}
+		for _, stage := range stages {
+			meta.Stages = append(meta.Stages, topology.StageRef{Hostname: stage})
+		}
+		return meta
+	}
+	runs := func(host, version string) platform.ServiceStack {
+		return platform.ServiceStack{Name: host, ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: version, Source: "GIT", Built: true}}
+	}
+	named := func(repo, part, version string) mate.PreviewStage {
+		return mate.PreviewStage{Repo: repo, Part: part, AppVersionID: &version}
+	}
+	web, api, recipe := pair("web", "awebstage"), pair("api", "workerstage", "apistage"), pair(hq.RecipeRepo, "recipestage")
+	unbound := &workflow.ServiceMeta{Hostname: "olddev", Stages: []topology.StageRef{{Hostname: "oldstage"}}}
+	services := []platform.ServiceStack{runs("awebstage", "v-web"), runs("workerstage", "v-worker"), runs("apistage", "v-api"),
+		runs("recipestage", "v-recipe"), runs("oldstage", "v-old")}
+	empty := platform.ServiceStack{Name: "workerstage", ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: "placeholder", Source: platform.AppVersionSourceNone}}
+	for _, tc := range []struct {
+		name     string
+		metas    []*workflow.ServiceMeta
+		services []platform.ServiceStack
+		err      error
+		inFlight []string
+		want     []mate.PreviewStage
+	}{
+		{name: "two repositories", metas: []*workflow.ServiceMeta{web, api}, services: services,
+			want: []mate.PreviewStage{named("api", "apistage", "v-api"), named("api", "workerstage", "v-worker"), named("web", "awebstage", "v-web")}},
+		{name: "a stage without deployed code", metas: []*workflow.ServiceMeta{web, api},
+			services: []platform.ServiceStack{runs("apistage", "v-api"), empty, {Name: "awebstage"}},
+			want:     []mate.PreviewStage{named("api", "apistage", "v-api")}},
+		{name: "a failed service read", metas: []*workflow.ServiceMeta{web, api}, err: errors.New("unanswered"),
+			want: []mate.PreviewStage{{Repo: "api", Part: "apistage"}, {Repo: "api", Part: "workerstage"}, {Repo: "web", Part: "awebstage"}}},
+		{name: "a build still in flight", metas: []*workflow.ServiceMeta{api}, services: services, inFlight: []string{"apistage"},
+			want: []mate.PreviewStage{{Repo: "api", Part: "apistage"}, named("api", "workerstage", "v-worker")}},
+		{name: "the recipe repository", metas: []*workflow.ServiceMeta{recipe}, services: services, want: []mate.PreviewStage{}},
+		{name: "no bound pair", metas: []*workflow.ServiceMeta{unbound}, services: services, want: []mate.PreviewStage{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := matePreviewSet(tc.metas, tc.services, tc.err, tc.inFlight); got == nil || !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("set = %s, want %s", previewSetText(got), previewSetText(tc.want))
+			}
+		})
+	}
+}
+
+func previewSetText(set []mate.PreviewStage) string {
+	var text strings.Builder
+	for _, stage := range set {
+		version := "unread"
+		if stage.AppVersionID != nil {
+			version = *stage.AppVersionID
+		}
+		fmt.Fprintf(&text, "[%s %s %s]", stage.Repo, stage.Part, version)
+	}
+	return text.String()
+}
+
+// previewRunningStage is a stage whose submitted build never ends by itself.
+type previewRunningStage struct {
+	platform.Client
+	stop context.CancelFunc
+}
+
+func (s *previewRunningStage) GetProcess(context.Context, string) (*platform.Process, error) {
+	s.stop()
+	process := reviewTestProcess("zcp candidate", "RUNNING")
+	return &process, nil
+}
+
+// non-parallel: the publisher finds the status file through the process environment.
+// witness: internal/tools/review_build_run.go | publishMatePreview(ctx, r.d.client, r.d.rt.ProjectID, r.d.stateDir, r.d.rt, r.inFlight...) → publishMatePreview(ctx, r.d.client, r.d.rt.ProjectID, r.d.stateDir, r.d.rt)
+func TestPreviewBuild_RBPreviewSet_StatusNamesWhatTheStageRuns(t *testing.T) {
+	var passed []string
+	for _, tc := range []struct {
+		name           string
+		failed, stop   bool
+		blocked        bool
+		want           string
+		wantRunOutcome hq.PreviewBuildState
+	}{
+		{name: "passed", wantRunOutcome: hq.PreviewBuildPassed},
+		{name: "status write failed", blocked: true, wantRunOutcome: hq.PreviewBuildPassed},
+		{name: "failed", failed: true, want: "prior", wantRunOutcome: hq.PreviewBuildFailed},
+		{name: "stopped after its submit", stop: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "status", "status.json")
+			if tc.blocked {
+				if err := os.WriteFile(filepath.Join(dir, "status"), []byte("block"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Setenv(mate.EnvStatusFile, path)
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				d := previewTestDeps(t)
+				d.rt.MateEnabled = true
+				if err := workflow.WriteServiceMeta(d.stateDir, &workflow.ServiceMeta{Hostname: "apidev", HQ: &workflow.HQRepoRef{AppID: "app", Repo: "code"},
+					Stages: []topology.StageRef{{Hostname: "apistage", SetupName: "api"}}}); err != nil {
+					t.Fatal(err)
+				}
+				mock := d.client.(*platform.Mock)
+				mock.WithProject(&platform.Project{ID: d.rt.ProjectID, SubdomainHost: "test.prg1.zerops.app"})
+				service, err := mock.GetService(ctx, "stage")
+				if err != nil {
+					t.Fatal(err)
+				}
+				service.SubdomainAccess = true
+				stage := &previewPublicStage{Mock: mock, ports: service.Ports, candidate: "candidate"}
+				d.client = stage
+				switch {
+				case tc.failed:
+					service.ActiveAppVersion = &platform.ActiveAppVersionDigest{ID: "prior"}
+					mock.WithServiceAppVersions("stage", []platform.AppVersionEvent{{ID: "version", Status: "BUILD_FAILED", Build: &platform.BuildInfo{}}}).
+						WithProjectProcesses([]platform.Process{reviewTestProcess("zcp candidate", "FAILED")}).
+						WithLogAccess(&platform.LogAccess{URL: "https://logs.example"})
+					d.logFetcher = platform.NewMockLogFetcher()
+				case tc.stop:
+					service.ActiveAppVersion = &platform.ActiveAppVersionDigest{ID: "prior"}
+					mock.WithProjectProcesses([]platform.Process{reviewTestProcess("zcp candidate", "RUNNING")})
+					d.client = &previewRunningStage{Client: mock, stop: cancel}
+				default:
+					service.Status = platform.ServiceStatusStopped
+				}
+				mock.WithServices([]platform.ServiceStack{*service})
+				stage.service = *service
+				d.httpClient = checkLogDoer(func(*http.Request) (*http.Response, error) {
+					return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
+				})
+				var sent []string
+				var finish hq.PreviewBuildFinish
+				hqc := previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
+					body, err := io.ReadAll(req.Body)
+					if err != nil {
+						return nil, fmt.Errorf("read the report: %w", err)
+					}
+					sent = append(sent, req.URL.Path+" "+string(body))
+					req.Body = io.NopCloser(strings.NewReader(string(body)))
+					if strings.HasSuffix(req.URL.Path, "/progress") {
+						_, reply := previewAnswerProgress(t, req, "build-1")
+						return reply, nil
+					}
+					if err := json.Unmarshal(body, &finish); err != nil {
+						return nil, fmt.Errorf("decode Preview finish: %w", err)
+					}
+					if finish.Outcome == hq.PreviewBuildFailed {
+						return previewTestAnswer(hqtest.PreviewFailed), nil
+					}
+					return previewTestAnswer(hqtest.PreviewFinished), nil
+				})
+				report := previewReport{hq: hqc, buildID: "build-1", retries: &previewRetries{}, last: hq.PreviewBuildProgress{TakeID: "take-1"}}
+				source := reviewTestSource{yaml: "zerops: [{setup: api, run: {healthCheck: {httpGet: {path: /ready}}}}]"}
+				run := previewStageRun{d: d, source: source, repository: "app/code", candidate: "candidate", report: &report}
+				binding := previewTestBinding()
+				binding.public = true
+				got, err := run.build(ctx, &previewWork{}, []previewBinding{binding}, hq.PreviewBuildFinish{TakeID: "take-1", Head: hqtest.PreviewHead,
+					Parts: []hq.PreviewBuildPart{{PreviewStage: binding.stage, Outcome: previewNotRun}}})
+				if (err != nil) != tc.stop || got.Outcome != tc.wantRunOutcome || finish.Outcome != tc.wantRunOutcome {
+					t.Fatalf("the build ended %+v, HQ received %+v, error %v", got, finish, err)
+				}
+				if tc.blocked {
+					if !slices.Equal(sent, passed) {
+						t.Fatalf("HQ received %q with the status write failing, %q without", sent, passed)
+					}
+					return
+				}
+				if tc.wantRunOutcome == hq.PreviewBuildPassed {
+					passed, tc.want = sent, finish.Parts[0].AppVersionID
+				}
+				status, err := mate.ReadStatus(path)
+				if err != nil || status.Preview == nil {
+					t.Fatalf("the status file has no Preview set: %+v, %v", status, err)
+				}
+				want := mate.PreviewStage{Repo: "code", Part: "apistage"}
+				if tc.want != "" {
+					want.AppVersionID = &tc.want
+				}
+				if !reflect.DeepEqual(*status.Preview, []mate.PreviewStage{want}) {
+					t.Fatalf("the status file names %s, want %s", previewSetText(*status.Preview), previewSetText([]mate.PreviewStage{want}))
+				}
+			})
+		})
+	}
+}
+
+// witness: internal/tools/mate_preview.go | return matePreviewSet(metas, services, err, inFlight), nil → return matePreviewSet(metas, services, nil, inFlight), nil
+func TestMateBoot_RBPreviewBoot_UnreadZeropsLeavesNoEarlierVersion(t *testing.T) {
+	t.Parallel()
+	stateDir, path := t.TempDir(), filepath.Join(t.TempDir(), "status.json")
+	if err := workflow.WriteServiceMeta(stateDir, &workflow.ServiceMeta{Hostname: "apidev", HQ: &workflow.HQRepoRef{AppID: "app", Repo: "code"},
+		Stages: []topology.StageRef{{Hostname: "apistage"}}}); err != nil {
+		t.Fatal(err)
+	}
+	earlier := "earlier"
+	if err := mate.UpdatePreview(path, func([]mate.PreviewStage) []mate.PreviewStage {
+		return []mate.PreviewStage{{Repo: "code", Part: "apistage", AppVersionID: &earlier}, {Repo: "code", Part: "gonestage", AppVersionID: &earlier}}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	live := map[string]string{"ZCP_MATE_ENABLED": "1", "serviceId": "service", "projectId": "project"}
+	unanswered, cancel := context.WithCancel(t.Context())
+	cancel()
+	PublishMatePreviewAtBoot(unanswered, func() func(string) string { return func(key string) string { return live[key] } }, stateDir, path, func(line string) { t.Error(line) })
+	status, err := mate.ReadStatus(path)
+	if want := []mate.PreviewStage{{Repo: "code", Part: "apistage"}}; err != nil || status.Preview == nil || !reflect.DeepEqual(*status.Preview, want) {
+		t.Fatalf("after boot the status file holds %+v (%v), want %s", status.Preview, err, previewSetText(want))
 	}
 }

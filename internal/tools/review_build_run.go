@@ -85,6 +85,24 @@ func (p *previewReport) phase(part string) string {
 	return ""
 }
 
+// inFlight is the parts whose recorded steps leave a stage build unended.
+func (p *previewReport) inFlight(bindings []previewBinding) []string {
+	var parts []string
+	for _, binding := range bindings {
+		index := previewLastStep(p.last.Steps, binding.stage.Part)
+		if index < 0 {
+			continue
+		}
+		step := p.last.Steps[index]
+		ended := step.State == reviewOutcomeFailed || step.Phase == previewPhaseHealth ||
+			step.Phase == reviewPhaseDeploy && step.State == previewPassed
+		if !ended {
+			parts = append(parts, binding.stage.Part)
+		}
+	}
+	return parts
+}
+
 func (p *previewReport) wait(ctx context.Context, reason string) (bool, error) {
 	at, again, err := p.announceWait(ctx, reason)
 	if err != nil || !again {
@@ -151,18 +169,28 @@ func runPreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *pre
 		// Progress replaces the whole step list, including the steps already on the card.
 		report.last.Steps = append(report.last.Steps, build.Steps...)
 	}
-	release, runErr := lockPreviewBuildStages(ctx, d, work, &report, bindings)
+	source := ops.NewHQPreviewDeploySource(d.httpClient, hqIdentity(d.rt), main, build.Head)
+	run := previewRunOf(d, work, main, source, &report)
+	return run.build(ctx, work, bindings, result)
+}
+
+// build runs a taken build to its finish. It publishes what the stages run
+// last, so the build's reports and its stage locks end without it.
+func (r *previewStageRun) build(ctx context.Context, work *previewWork, bindings []previewBinding, result hq.PreviewBuildFinish) (hq.PreviewBuildFinish, error) {
+	r.inFlight = r.report.inFlight(bindings)
+	defer func() {
+		publishMatePreview(ctx, r.d.client, r.d.rt.ProjectID, r.d.stateDir, r.d.rt, r.inFlight...)
+	}()
+	release, runErr := lockPreviewBuildStages(ctx, r.d, work, r.report, bindings)
 	switch {
 	case release != nil:
 		defer release()
-		source := ops.NewHQPreviewDeploySource(d.httpClient, hqIdentity(d.rt), main, build.Head)
-		run := previewRunOf(d, work, main, source, &report)
-		runErr = run.run(ctx, bindings, &result)
+		runErr = r.run(ctx, bindings, &result)
 	case errors.Is(runErr, errPreviewStagesLocked):
 		result.Outcome, result.Reason = hq.PreviewBuildUnavailable, errPreviewStagesLocked.Error()
 		runErr = nil
 	}
-	return report.complete(ctx, result, runErr)
+	return r.report.complete(ctx, result, runErr)
 }
 
 func admitPreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *previewWork, stages []hq.PreviewStage, retries *previewRetries) (hq.PreviewBuildReceipt, string, error) {
@@ -381,6 +409,19 @@ type previewStageRun struct {
 	workSource                  string // set for an Accept: the work candidates of its source
 	reuse                       bool   // the stages run one of these and are only checked
 	report                      *previewReport
+	// inFlight names the parts whose stage build was not seen to end: it can
+	// still change what the stage runs.
+	inFlight []string
+}
+
+func (r *previewStageRun) buildStarted(part string) {
+	if !slices.Contains(r.inFlight, part) {
+		r.inFlight = append(r.inFlight, part)
+	}
+}
+
+func (r *previewStageRun) buildEnded(part string) {
+	r.inFlight = slices.DeleteFunc(r.inFlight, func(p string) bool { return p == part })
 }
 
 // previewRunOf names the candidate of a taken build. Only an Accept may find
@@ -500,6 +541,9 @@ func (r *previewStageRun) advance(ctx context.Context, binding previewBinding, r
 	}
 	source := reviewReadySource{source: r.source, setup: binding.stage.Setup, port: port.Port, public: binding.public, path: &path, tree: &tree}
 	part.AppVersionID, part.Probe = found.id, nil
+	if found.action == reviewProbe || found.action == reviewFailed {
+		r.buildEnded(part.Part)
+	}
 	switch found.action {
 	case reviewUnknown:
 		return unavailable("the named candidate is neither serving nor building")
@@ -515,7 +559,11 @@ func (r *previewStageRun) advance(ctx context.Context, binding previewBinding, r
 		res, err := ops.CommitDeploy(ctx, r.d.client, source, ops.CommitDeployRequest{
 			ServiceID: binding.id, Hostname: part.Part, Setup: part.Setup, Repository: r.repository, Commit: r.candidate,
 		})
-		*submitted = res.BuildRequested || res.ProcessID != ""
+		requested := res.BuildRequested || res.ProcessID != ""
+		*submitted = requested
+		if requested {
+			r.buildStarted(part.Part)
+		}
 		if err != nil {
 			var conflict *ops.MergeConflictError
 			if errors.As(err, &conflict) {
@@ -538,6 +586,7 @@ func (r *previewStageRun) advance(ctx context.Context, binding previewBinding, r
 
 	if found.action == reviewJoin {
 		*submitted = true
+		r.buildStarted(part.Part)
 		if err := step(reviewPhaseBuild, previewStarted); err != nil {
 			return fmt.Errorf("report the running build: %w", err)
 		}
@@ -548,6 +597,7 @@ func (r *previewStageRun) advance(ctx context.Context, binding previewBinding, r
 		if err != nil {
 			return unavailable("the candidate process did not answer")
 		}
+		r.buildEnded(part.Part)
 		svc, found, err = reviewReadStageVersion(ctx, r.d, binding.id, r.candidate, r.workSource, r.report.resumed)
 		if err != nil {
 			return unavailable("could not read the deployed candidate")

@@ -323,18 +323,14 @@ func RegisterDeploySSH(
 			// A non-"latest" value is an appVersion id: rollback
 			// (docs/spec-workflows.md §12.6 GF-8), not the R2 newest-only
 			// recovery below.
+			var result *ops.DeployResult
+			var blocked *mcp.CallToolResult
 			if input.AppVersion != appVersionLatest {
-				result, blocked := runAppVersionRollback(ctx, client, projectID, stateDir, input.TargetService, input.AppVersion, "ssh")
-				if blocked != nil {
-					return blocked, nil, nil
-				}
-				return jsonResult(deploySSHResponse{
-					DeployResult:     result,
-					WorkSessionState: sessionAnnotationsForRuntime(stateDir, rtInfo),
-					Envelope:         freshEnvelope(ctx, stateDir, client, projectID, rtInfo),
-				}), nil, nil
+				result, blocked = runAppVersionRollback(ctx, client, projectID, stateDir, input.TargetService, input.AppVersion, "ssh")
+			} else {
+				result, blocked = runAppVersionRedeploy(ctx, client, httpClient, projectID, stateDir, input.TargetService, input.Setup, "ssh")
 			}
-			result, blocked := runAppVersionRedeploy(ctx, client, httpClient, projectID, stateDir, input.TargetService, input.Setup, "ssh")
+			publishDeployedStage(ctx, client, projectID, stateDir, rtInfo, input.TargetService, result)
 			if blocked != nil {
 				return blocked, nil, nil
 			}
@@ -584,6 +580,9 @@ func runDeploySSHZCLIPush(
 	// Default: zcli push to Zerops.
 	result, err := ops.DeploySSHFromListing(ctx, client, projectID, sshDeployer, leaseDeployGit(sshDeployer, httpClient, rtInfo), *authInfo, stateDir, services,
 		input.SourceService, input.TargetService, input.Setup, input.WorkingDir, input.SHA)
+	defer func() {
+		publishDeployedStage(ctx, client, projectID, stateDir, rtInfo, input.TargetService, result)
+	}()
 	if err != nil {
 		attempt.Error = err.Error()
 		// SSH/transport-layer failure — we never reached the build.

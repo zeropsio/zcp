@@ -242,8 +242,9 @@ func mateStartJob() (childWatch, error) {
 
 // mateLaunchSetup writes the status file the server reads (ZCP_STATUS_FILE,
 // mate.LaunchEnvLines), starts keeping the wired dev services' git on the
-// Mate's HQ (tools.KeepMateDevGit) and takes the stand-up's bounded first look
-// (tools.StandupAtBoot): where a pooled part has no build, the verdict says
+// Mate's HQ (tools.KeepMateDevGit), replaces the Preview set
+// (tools.PublishMatePreviewAtBoot) and takes the stand-up's bounded first look
+// (tools.StandupAtBoot) beside it: where a pooled part has no build, the verdict says
 // building before the server launches, so the server never reads a pooled
 // tier without one; the run itself goes on beside the server. The Mate's key
 // and project come from the live env store, as the guard's flag does: a unit's
@@ -262,12 +263,30 @@ func mateLaunchSetup() {
 	go keepMateCopies(env, path)
 	standupDone := make(chan struct{}, 1)
 	go keepMatePreviewBuild(env, standupDone)
-	if run := standupFirstLook(env, path); run != nil {
+	previewSet := make(chan struct{})
+	go func() {
+		defer close(previewSet)
+		mateBootPreview(env, path)
+	}()
+	run := standupFirstLook(env, path)
+	<-previewSet
+	if run != nil {
 		go func() {
 			standupRun(run)
 			standupDone <- struct{}{}
 		}()
 	}
+}
+
+// mateBootPreview replaces the Preview set the previous launch left, isolated
+// from the supervised server.
+func mateBootPreview(env func() func(string) string, statusPath string) {
+	defer func() {
+		if r := recover(); r != nil {
+			logMate(fmt.Sprintf("the Preview set at boot stopped: %v", r))
+		}
+	}()
+	tools.PublishMatePreviewAtBoot(context.Background(), env, runtime.ContainerStateDir, statusPath, logMate)
 }
 
 // keepMateCopies isolates the copy observer from the supervised Mate server.

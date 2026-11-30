@@ -109,6 +109,7 @@ func RegisterDeployBatch(
 		}
 
 		result := d.deploy(ctx, buildProgressCallback(ctx, req), input.Targets, services)
+		d.publishStages(ctx, result)
 		return jsonResult(deployBatchResponse{
 			DeployBatchResult: result,
 			WorkSessionState:  sessionAnnotationsForRuntime(stateDir, rtInfo),
@@ -338,6 +339,20 @@ func (d batchDeployer) deploy(ctx context.Context, onProgress ops.ProgressCallba
 	}
 
 	return result
+}
+
+// publishStages publishes what the Preview stages run after a batch.
+func (d batchDeployer) publishStages(ctx context.Context, result *ops.DeployBatchResult) {
+	var inFlight []string
+	targets := make([]string, 0, len(result.Entries))
+	for i := range result.Entries {
+		entry := &result.Entries[i]
+		targets = append(targets, entry.Target.TargetService)
+		if entry.Result != nil && entry.Result.TimedOut {
+			inFlight = append(inFlight, entry.Target.TargetService)
+		}
+	}
+	publishDeployedStages(ctx, d.client, d.projectID, d.stateDir, d.rtInfo, targets, inFlight...)
 }
 
 // deployBatchResponse wraps ops.DeployBatchResult with the same
