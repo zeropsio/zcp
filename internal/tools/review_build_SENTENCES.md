@@ -36,6 +36,8 @@ The key after a sentence is its row in docs/spec-mate.md §2.8a.6; a sentence wi
 - RB-RELINK — When the Mate links, the Preview observer takes builds left in its queue once each, oldest first. A later link return does not take those builds again. (B1)
 - RB-QUEUE — A fresh observer wake can resume a queued build whose Take could not have been recorded, even if the wake arrives as the job exits. A refused or possibly recorded Take is kept until HQ retires the build. (B3)
 - RB-DESCRIBEHEAD — A description write addresses the checkout’s captured head so HQ refuses words for a moved change.
+- RB-PART — A part’s state changes only by the rows of its table. A part of this run that gave its stages up is read again and never submitted again. Breaks: a stage gets two builds of one take. (P1 to P12)
+- RB-STUCK — While one part’s candidate neither serves nor builds, its build submits no other part. Breaks: a build whose stages ran another one in between leaves a Preview of two builds. (P1)
 - RB-NEEDED — A resumed take waits when it observes a named inactive version, an upload with an unknown outcome, or a named process whose version is absent. (P1)
 - RB-CURRENT — A named active candidate reports only its health. A stopped private service or an unhealthy public path fails the named part. (P5, P12)
 - RB-PUBLICACCESS — A Preview build enables a built HTTP stage's requested subdomain and reports its verified URL. A private stage or a custom domain keeps its access setting. A failed enable cannot pass and can be retried against the same candidate. (P12)
