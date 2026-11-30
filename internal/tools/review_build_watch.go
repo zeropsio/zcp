@@ -17,7 +17,7 @@ type previewWork struct {
 	build     hq.PreviewBuild
 	read      func() (hq.MateStateDocument, error)
 	changed   <-chan struct{}
-	retryAt   func(context.Context, time.Time) error
+	waits     previewWaits
 	log       func(string)
 	afterTake func()
 	keepTake  bool // The Take was refused or may have been recorded.
@@ -305,7 +305,7 @@ func (o *previewObserver) start(ctx context.Context, d devGitDeps, mate *hq.Mate
 	run, cancel := context.WithCancel(ctx)
 	job := &previewJob{head: build.Head, changed: make(chan struct{}, 1), cancel: cancel, pass: o.pass}
 	o.jobs[build.ID] = job
-	work := previewWork{app: *mate.AppID, build: build, read: o.read, changed: job.changed, log: o.log, line: &o.line, retryAt: func(ctx context.Context, at time.Time) error {
+	work := previewWork{app: *mate.AppID, build: build, read: o.read, changed: job.changed, log: o.log, line: &o.line, waits: previewWaits{retryAt: func(ctx context.Context, at time.Time) error {
 		ready := make(chan struct{}, 1)
 		select {
 		case o.retry <- previewRetry{job: job, at: at, ready: ready}:
@@ -313,7 +313,7 @@ func (o *previewObserver) start(ctx context.Context, d devGitDeps, mate *hq.Mate
 			return fmt.Errorf("schedule Preview retry: %w", ctx.Err())
 		}
 		return previewChanged(ctx, ready)
-	}}
+	}}}
 	if build.State == hq.PreviewBuildQueued {
 		o.taking = job
 		work.afterTake = func() {
@@ -360,7 +360,7 @@ func (o *previewObserver) execute(ctx context.Context, d devGitDeps, work *previ
 	if err != nil {
 		return fmt.Errorf("open HQ: %w", err)
 	}
-	for tries := 0; ; tries++ {
+	for {
 		bindings, err := preparePreviewBuild(ctx, d, hqc, *work)
 		if err == nil {
 			return executePreviewBuild(ctx, d, hqc, work, bindings)
@@ -370,11 +370,12 @@ func (o *previewObserver) execute(ctx context.Context, d devGitDeps, work *previ
 		if ctx.Err() == nil {
 			o.log(fmt.Sprintf("Preview build %s: %v", work.build.ID, err))
 		}
-		delay := reviewRetryDelay(tries)
+		delay := reviewRetryDelay(work.waits.stage)
 		if delay == 0 {
 			return fmt.Errorf("the stage inventory was unavailable before Take")
 		}
-		if err := work.retryAt(ctx, time.Now().Add(delay)); err != nil {
+		work.waits.stage++
+		if err := work.waits.until(ctx, time.Now().Add(delay)); err != nil {
 			return fmt.Errorf("wait for stage inventory: %w", err)
 		}
 	}

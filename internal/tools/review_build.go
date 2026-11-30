@@ -70,12 +70,16 @@ type previewObservation struct {
 // previewNextReport is the report state machine. A report replaces the visible
 // steps, so a part can complete its current phase or start its next one. Older
 // observations and duplicates cannot change what was already acknowledged.
-// A stage wait consumes one of the take's three retry times.
+// A stage that does not answer has three retry times, and a held one no last.
 func previewNextReport(last hq.PreviewBuildProgress, observed previewObservation) (*hq.PreviewBuildProgress, hq.PreviewBuildState) {
 	next := last
 	next.Sequence++
 	if observed.waitReason != "" {
-		delay := reviewRetryDelay(observed.tries)
+		tries := observed.tries
+		if observed.waitReason == previewStageLocked {
+			tries = min(tries, 2) // It ends with the stage's holder.
+		}
+		delay := reviewRetryDelay(tries)
 		if delay == 0 {
 			return nil, hq.PreviewBuildUnavailable
 		}
@@ -314,8 +318,7 @@ func limitPreviewReason(reason string) string {
 	return string(runes)
 }
 
-// reviewRetryDelay bounds the retries of an unreachable infrastructure call and
-// the waits for a held stage.
+// reviewRetryDelay bounds the retries of one thing that does not answer.
 func reviewRetryDelay(tries int) time.Duration {
 	switch tries {
 	case 0:
