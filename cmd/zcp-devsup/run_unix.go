@@ -85,6 +85,7 @@ type ctlArgs struct {
 	sinceSet   bool
 	cwd        string
 	port       int
+	healthPath string
 	timeout    int
 	timeoutSet bool
 	after      string
@@ -129,6 +130,8 @@ func parseCtl(args []string) (ctlArgs, error) {
 			a.name, err = value()
 		case "--cwd":
 			a.cwd, err = value()
+		case "--health-path":
+			a.healthPath, err = value()
 		case "--since":
 			a.since, err = value()
 			a.sinceSet = true
@@ -204,6 +207,9 @@ func runCtl(args []string, stdout, stderr io.Writer) int {
 	if a.timeoutSet && a.verb != devsup.VerbWait {
 		return fail(a, stdout, stderr, devsup.CodeFailed, errors.New("--timeout goes with wait only"))
 	}
+	if a.healthPath != "" && a.verb != devsup.VerbRun {
+		return fail(a, stdout, stderr, devsup.CodeFailed, errors.New("--health-path goes with run only"))
+	}
 	switch a.verb {
 	case "version":
 		return emit(a, stdout, map[string]any{"version": version, "formats": devsup.Formats, "capabilities": devsup.Capabilities}, version)
@@ -234,7 +240,7 @@ func runCtl(args []string, stdout, stderr io.Writer) int {
 			return fail(a, stdout, stderr, devsup.CodeFailed, errors.New("run needs --name and a command after --"))
 		}
 		req.Name = ""
-		req.Server = &devsup.Server{Name: a.name, Cwd: a.cwd, Port: a.port, Command: a.command}
+		req.Server = &devsup.Server{Name: a.name, Cwd: a.cwd, Port: a.port, HealthPath: a.healthPath, Command: a.command}
 	default:
 		return fail(a, stdout, stderr, devsup.CodeFailed, fmt.Errorf("unknown verb %q", a.verb))
 	}

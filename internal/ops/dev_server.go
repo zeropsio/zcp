@@ -782,10 +782,10 @@ func unresponsiveResult(action, hostname string, err *SupervisorUnresponsiveErro
 	}
 }
 
-// resolveServerName picks the declared server a call names: the given name,
-// else the one named after the hostname, else the only one declared. A start
-// of a repo that declares several, none named after the hostname, defaults to
-// the hostname too (a new single server).
+// resolveServerName picks the server a call names: the given name, else the
+// declared or runtime one named after the hostname, else the only declared or
+// supervised one. A start with several and none named after the hostname
+// defaults to the hostname too (a new single server).
 func resolveServerName(p DevServerParams, ds *DevServers, starting bool) (string, error) {
 	if p.Name != "" {
 		return p.Name, nil
@@ -793,9 +793,17 @@ func resolveServerName(p DevServerParams, ds *DevServers, starting bool) (string
 	if _, ok := ds.Server(p.Hostname); ok {
 		return p.Hostname, nil
 	}
+	if _, ok := ds.State.Servers[p.Hostname]; ok {
+		return p.Hostname, nil
+	}
 	servers := ds.Servers()
 	if len(servers) == 1 {
 		return servers[0].Name, nil
+	}
+	if len(servers) == 0 && len(ds.State.Servers) == 1 {
+		for name := range ds.State.Servers {
+			return name, nil
+		}
 	}
 	if starting || len(servers) == 0 {
 		return p.Hostname, nil
@@ -888,42 +896,46 @@ func declarationProblem(ds *DevServers) error {
 	return nil
 }
 
-// wantedServer is the declaration entry a start asks for: the declared one,
-// with what the call passes replacing its command, port, health path and cwd.
-// In variant B (a code volume's declaration, root set) it names the dev
-// service whose supervisor runs it. An entry a lease adds names the lease's
-// pool, so in a repository of several parts only that part's leases run it;
-// a declared entry keeps its service, or its lack of one.
-func wantedServer(p DevServerParams, name string, declared devsup.Server, isDeclared bool) (devsup.Server, error) {
-	want := declared
+// wantedServer is the server spec a start asks for: the declared or runtime
+// one, with what the call passes replacing its command, port, health path and
+// cwd. In variant B (a code volume's declaration, root set) a new classic
+// entry names the dev service whose supervisor runs it. A runtime entry on a
+// lease names no service: it belongs to that supervisor alone. A declared
+// entry keeps its service, or its lack of one.
+func wantedServer(p DevServerParams, name string, existing devsup.Server, isDeclared, isKnown bool) (devsup.Server, error) {
+	want := existing
 	want.Name = name
 	switch {
 	case p.lease != nil && !isDeclared:
-		want.Service = p.lease.Pool
+		want.Service = ""
 	case p.Root != "" && want.Service == "":
 		want.Service = p.Hostname
 	}
 	if p.HealthPath != "" {
 		want.HealthPath = p.HealthPath
 	}
-	if !isDeclared && strings.TrimSpace(p.Command) == "" {
+	if !isKnown && strings.TrimSpace(p.Command) == "" {
+		next := "Pass the exact shell command that starts the dev server, e.g. 'npm run start:dev' or 'vite --host 0.0.0.0'. zcp declares it in " + devsup.DeclarationPath + " once; later starts need only the name."
+		if p.lease != nil {
+			next = "Pass the exact shell command that starts the dev server, e.g. 'npm run start:dev' or 'vite --host 0.0.0.0'. The lease's supervisor keeps it as runtime state; later starts need only the name."
+		}
 		return devsup.Server{}, platform.NewPlatformError(platform.ErrInvalidParameter,
 			"Missing dev server command",
-			"Pass the exact shell command that starts the dev server, e.g. 'npm run start:dev' or 'vite --host 0.0.0.0'. zcp declares it in "+devsup.DeclarationPath+" once; later starts need only the name.")
+			next)
 	}
 	if strings.TrimSpace(p.Command) != "" {
 		want.Command = strings.TrimSpace(p.Command)
 	}
-	if p.WorkDir != "" || !isDeclared {
+	if p.WorkDir != "" || !isKnown {
 		cwd, err := devServerCwd(p.Root, p.WorkDir)
 		if err != nil {
 			return devsup.Server{}, err
 		}
 		// The declaration is the repo's: another directory (a crew copy)
 		// never rewrites a declared server's cwd (orchestrator decision D).
-		if isDeclared && cwd != path.Clean(declared.Cwd) {
+		if isDeclared && cwd != path.Clean(existing.Cwd) {
 			return devsup.Server{}, platform.NewPlatformError(platform.ErrInvalidParameter,
-				fmt.Sprintf("Dev server %s is declared in %s to run in %s, not %s", name, devsup.DeclarationPath, declared.Cwd, p.WorkDir),
+				fmt.Sprintf("Dev server %s is declared in %s to run in %s, not %s", name, devsup.DeclarationPath, existing.Cwd, p.WorkDir),
 				"To move it, edit its cwd in "+devsup.DeclarationPath+" and restart it. A copy of the repo runs as a supervisor runtime entry beside it: zcp-devsup ctl run --name <name> --cwd <dir> --port <port> -- <command> over SSH, and zcp-devsup ctl rm <name> ends it.")
 		}
 		want.Cwd = cwd
@@ -931,7 +943,7 @@ func wantedServer(p DevServerParams, name string, declared devsup.Server, isDecl
 	switch {
 	case p.Port > 0:
 		want.Port = p.Port
-	case p.NoHTTPProbe && !isDeclared:
+	case p.NoHTTPProbe && !isKnown:
 		want.Port = 0
 	}
 	if leasePreviewPortReserved(p, want.Port) {
@@ -947,7 +959,7 @@ func wantedServer(p DevServerParams, name string, declared devsup.Server, isDecl
 			fmt.Sprintf("Use a dev-server port outside %d through %d and open this Draft at %s.",
 				p.previewPortBase+1, p.previewPortBase+poolContainerCeiling, address))
 	}
-	if want.Port == 0 && !p.NoHTTPProbe && (!isDeclared || declared.Port != 0) {
+	if want.Port == 0 && !p.NoHTTPProbe && (!isKnown || existing.Port != 0) {
 		return devsup.Server{}, platform.NewPlatformError(platform.ErrInvalidParameter,
 			fmt.Sprintf("Invalid port %d", p.Port),
 			"Pass the HTTP port the dev server listens on (e.g. 3000 for NestJS, 5173 for Vite). For services with no HTTP surface (NATS/queue workers, cron runners), set noHttpProbe=true to skip the health probe entirely.")
@@ -959,9 +971,10 @@ func leasePreviewPortReserved(p DevServerParams, port int) bool {
 	return p.lease != nil && p.previewPortBase > 0 && port > p.previewPortBase && port <= p.previewPortBase+poolContainerCeiling
 }
 
-// startDevServer declares the server when the set (or its entry) changes,
-// asks the supervisor to start it and waits for its health probe — or, for a
-// server without HTTP, for the supervisor's status after a short settle.
+// startDevServer asks the supervisor to start the server and waits for its
+// health probe — or, for a server without HTTP, for status after a short
+// settle. An undeclared lease server is a runtime entry in that container;
+// classic and explicitly declared servers keep the repository declaration.
 func startDevServer(ctx context.Context, ssh SSHDeployer, client platform.Client, projectID string, p DevServerParams, ds *DevServers) (*DevServerResult, error) {
 	action := strings.ToLower(p.Action)
 	if err := declarationProblem(ds); err != nil {
@@ -975,7 +988,12 @@ func startDevServer(ctx context.Context, ssh SSHDeployer, client platform.Client
 	if err != nil {
 		return nil, err
 	}
-	declared, isDeclared := ds.Server(name)
+	existing, isDeclared := ds.Server(name)
+	isKnown := isDeclared
+	if state, ok := ds.State.Servers[name]; !isDeclared && ok && state.Source == devsup.SourceRuntime {
+		existing = devsup.Server{Name: name, Command: state.Command, Cwd: state.Cwd, Port: state.Port, HealthPath: state.HealthPath}
+		isKnown = true
+	}
 	if p.lease != nil {
 		p.previewPortBase = ds.Declared.PreviewPortBase
 		p.draftAddress = func() string {
@@ -983,9 +1001,13 @@ func startDevServer(ctx context.Context, ssh SSHDeployer, client platform.Client
 			return leasePreviewURL(ctx, client, projectID, p.lease.Pool, port, false)
 		}
 	}
-	want, err := wantedServer(p, name, declared, isDeclared)
+	want, err := wantedServer(p, name, existing, isDeclared, isKnown)
 	if err != nil {
 		return nil, err
+	}
+	runtimeEntry := p.lease != nil && !isDeclared
+	if runtimeEntry && !ds.Supervisor.Supports(devsup.CapabilityRun) {
+		return nil, leaseRuntimeUnsupported(*p.lease, ds.Supervisor)
 	}
 	// A lease's servers get the branch's sibling hostnames through the
 	// supervisor's overlay before anything starts or reloads them (DP-22).
@@ -997,24 +1019,36 @@ func startDevServer(ctx context.Context, ssh SSHDeployer, client platform.Client
 		}
 		wiring = &w
 	}
-	decl, changed := DeclareDevServer(ds.Declared, want)
-	if changed {
-		if err := WriteDevDeclaration(ctx, ssh, p.Hostname, p.Root, decl); err != nil {
-			return nil, err
-		}
-		if _, err := supervisorCtl(ctx, ssh, p.Hostname, "reload"); err != nil {
-			return nil, err
-		}
-	}
-	// A reload restarts a server whose run changed and starts a new one, and
-	// a changed overlay one that ran under the old; a restart of any other is
-	// the supervisor's own.
-	verb := devServerActionStart
-	if action == devServerActionRestart && isDeclared && declared.SameRun(want) && (wiring == nil || !wiring.restarted[name]) {
-		verb = devServerActionRestart
-	}
 	begun := time.Now()
-	st, err := supervisorCtl(ctx, ssh, p.Hostname, verb, name)
+	var st devsup.State
+	if runtimeEntry {
+		args := runtimeRunArgs(want)
+		// `run` replaces a changed spec and starts a stopped runtime entry. A
+		// restart of the same spec still needs the explicit restart verb unless
+		// the overlay already restarted it in this call.
+		if action == devServerActionRestart && isKnown && existing.SameRun(want) && (wiring == nil || !wiring.restarted[name]) {
+			args = []string{devServerActionRestart, name}
+		}
+		st, err = supervisorCtl(ctx, ssh, p.Hostname, args...)
+	} else {
+		decl, changed := DeclareDevServer(ds.Declared, want)
+		if changed {
+			if err := WriteDevDeclaration(ctx, ssh, p.Hostname, p.Root, decl); err != nil {
+				return nil, err
+			}
+			if _, err := supervisorCtl(ctx, ssh, p.Hostname, "reload"); err != nil {
+				return nil, err
+			}
+		}
+		// A reload restarts a server whose run changed and starts a new one, and
+		// a changed overlay one that ran under the old; a restart of any other is
+		// the supervisor's own.
+		verb := devServerActionStart
+		if action == devServerActionRestart && isDeclared && existing.SameRun(want) && (wiring == nil || !wiring.restarted[name]) {
+			verb = devServerActionRestart
+		}
+		st, err = supervisorCtl(ctx, ssh, p.Hostname, verb, name)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -1035,6 +1069,27 @@ func startDevServer(ctx context.Context, ssh SSHDeployer, client platform.Client
 		wiring.apply(result)
 	}
 	return result, err
+}
+
+// runtimeRunArgs is the complete ctl run spec kept by a lease's supervisor.
+func runtimeRunArgs(server devsup.Server) []string {
+	args := []string{devsup.CapabilityRun, "--name", server.Name, "--cwd", server.Cwd}
+	if server.Port > 0 {
+		args = append(args, "--port", strconv.Itoa(server.Port))
+	}
+	if server.HealthPath != "" {
+		args = append(args, "--health-path", server.HealthPath)
+	}
+	return append(args, "--", server.Command)
+}
+
+// leaseRuntimeUnsupported refuses the newer run contract before any lease
+// state changes and names the pool-image lifecycle that installs it.
+func leaseRuntimeUnsupported(lease LeaseTargetInfo, v SupervisorVersion) error {
+	return platform.NewPlatformError(platform.ErrPreflightFailed,
+		fmt.Sprintf("Not starting an undeclared dev server on lease %s: pool %s runs zcp-devsup %s, whose `ctl version` does not list run.",
+			lease.Alias, lease.Pool, cmp.Or(v.Version, "of unknown version")),
+		fmt.Sprintf("Point pool %s's zcp-devsup install line at a release that lists run, deploy the pool, release lease %q, roll the pool out, acquire the branch again, then start the server.", lease.Pool, lease.Alias))
 }
 
 // leaseDraftPort is the forward the supervisor reports for its preview
@@ -1196,13 +1251,16 @@ func applyLoopbackOnly(result *DevServerResult, name string, port int) {
 }
 
 // probedPath is the HTTP path a probe of name reads: the call's, else the
-// one its declaration names, else /.
+// one its declaration or runtime state names, else /.
 func probedPath(p DevServerParams, ds *DevServers, name string) string {
 	if p.HealthPath != "" {
 		return p.HealthPath
 	}
 	if declared, _ := ds.Server(name); declared.HealthPath != "" {
 		return declared.HealthPath
+	}
+	if state := ds.State.Servers[name]; state.Source == devsup.SourceRuntime && state.HealthPath != "" {
+		return state.HealthPath
 	}
 	return "/"
 }

@@ -460,7 +460,7 @@ func (c *Container) start(name string, restart bool) {
 	now := time.Date(2026, 10, 14, 21, 0, 0, 0, time.UTC)
 	st.StartedAt = &now
 	switch {
-	case c.Foreign[c.declaredPort(name)] != 0:
+	case c.Foreign[c.serverPort(name)] != 0:
 		st.Status, st.Pid, st.Pgid = devsup.StatusCrashed, 0, 0
 		st.Exit, st.RetryPending, st.TaskLimit = &devsup.Exit{Code: -1, Signal: devsup.ExitPortBusy, At: now}, false, nil
 	case c.Crash[name]:
@@ -487,7 +487,7 @@ func (c *Container) state(only string) devsup.State {
 	for n, s := range c.Servers {
 		if only == "" || n == only {
 			server := *s
-			if code, ok := c.HTTP[c.declaredPort(n)]; ok && code == 0 && server.Status == devsup.StatusRunning && c.declaredPort(n) != 0 {
+			if code, ok := c.HTTP[c.serverPort(n)]; ok && code == 0 && server.Status == devsup.StatusRunning && c.serverPort(n) != 0 {
 				server.Status, server.StartPhase = devsup.StatusStarting, cmp.Or(c.StartPhase[n], devsup.StartAwaitingPort)
 			}
 			if c.settling[n] > 0 {
@@ -541,7 +541,7 @@ func (c *Container) listen() string {
 	var b strings.Builder
 	b.WriteString("State  Recv-Q Send-Q Local Address:Port Peer Address:Port\n")
 	for name, s := range c.Servers {
-		port := c.declaredPort(name)
+		port := c.serverPort(name)
 		switch {
 		case port == 0 || s.Status != devsup.StatusRunning:
 		case c.Loopback[port]:
@@ -592,7 +592,7 @@ func (c *Container) ctl(command string) string {
 			*c.Servers[name] = found
 		}
 	case "start", "restart":
-		if _, ok := declared[name]; !ok {
+		if _, ok := c.Servers[name]; !ok {
 			return fail(3, "no server named "+name)
 		}
 		c.start(name, verb == "restart")
@@ -607,8 +607,8 @@ func (c *Container) ctl(command string) string {
 		if c.Declaration != "" && derr != nil {
 			return fail(4, derr.Error())
 		}
-		for n := range maps.Clone(c.Servers) {
-			if _, ok := declared[n]; !ok {
+		for n, state := range maps.Clone(c.Servers) {
+			if _, ok := declared[n]; state.Source == devsup.SourceDeclared && !ok {
 				delete(c.Servers, n)
 			}
 		}
@@ -629,6 +629,25 @@ func (c *Container) ctl(command string) string {
 			return fail(1, err.Error())
 		}
 		c.setEnv(env)
+	case "run":
+		if !slices.Contains(c.Capabilities, devsup.CapabilityRun) {
+			return fail(1, "unknown verb run")
+		}
+		spec, err := runtimeSpec(args[1:])
+		if err != nil {
+			return fail(1, err.Error())
+		}
+		if state := c.Servers[spec.Name]; state != nil && state.Source == devsup.SourceDeclared {
+			return fail(1, spec.Name+" is declared")
+		}
+		state := c.Servers[spec.Name]
+		restart := state != nil && (state.Command != spec.Command || state.Cwd != spec.Cwd || state.Port != spec.Port || state.HealthPath != spec.HealthPath)
+		if state == nil {
+			state = &devsup.ServerState{Source: devsup.SourceRuntime, LogPath: "/home/zerops/.zcp/devsup/logs/" + spec.Name + ".log"}
+			c.Servers[spec.Name] = state
+		}
+		state.Command, state.Cwd, state.Port, state.HealthPath = spec.Command, spec.Cwd, spec.Port, spec.HealthPath
+		c.start(spec.Name, restart)
 	default:
 		return fail(1, "unknown verb "+verb)
 	}
@@ -637,6 +656,50 @@ func (c *Container) ctl(command string) string {
 		only = name
 	}
 	return encode(c.state(only)) + "\n@@zcp-devsup ctl 0\n"
+}
+
+// runtimeSpec reads the complete `ctl run` spec from its already unquoted
+// arguments, including the command after --.
+func runtimeSpec(args []string) (devsup.Server, error) {
+	var spec devsup.Server
+	for i := 0; i < len(args); i++ {
+		value := func() (string, error) {
+			if i+1 >= len(args) {
+				return "", fmt.Errorf("%s needs a value", args[i])
+			}
+			i++
+			return args[i], nil
+		}
+		var err error
+		switch args[i] {
+		case "--name":
+			spec.Name, err = value()
+		case "--cwd":
+			spec.Cwd, err = value()
+		case "--port":
+			var raw string
+			if raw, err = value(); err == nil {
+				spec.Port, err = strconv.Atoi(raw)
+			}
+		case "--health-path":
+			spec.HealthPath, err = value()
+		case "--":
+			spec.Command = strings.Join(args[i+1:], " ")
+			i = len(args)
+		default:
+			err = fmt.Errorf("run: unexpected %q", args[i])
+		}
+		if err != nil {
+			return devsup.Server{}, err
+		}
+	}
+	if spec.Name == "" || spec.Command == "" {
+		return devsup.Server{}, errors.New("run needs --name and a command after --")
+	}
+	if spec.Cwd == "" {
+		spec.Cwd = "."
+	}
+	return spec, nil
 }
 
 // envArgs reads `env`'s flags: the --set pairs, or --clear alone.
@@ -755,7 +818,7 @@ func (c *Container) httpCode(command string) int {
 	}
 	port, _ := strconv.Atoi(m[1])
 	for name, st := range c.Servers {
-		if st.Status == devsup.StatusRunning && port != 0 && c.declaredPort(name) == port {
+		if st.Status == devsup.StatusRunning && port != 0 && c.serverPort(name) == port {
 			if code, ok := c.HTTP[port]; ok {
 				return code
 			}
@@ -765,8 +828,11 @@ func (c *Container) httpCode(command string) int {
 	return c.Foreign[port]
 }
 
-// declaredPort is name's port in the declaration, 0 when none.
-func (c *Container) declaredPort(name string) int {
+// serverPort is name's declared port or, for a runtime entry, its state port.
+func (c *Container) serverPort(name string) int {
+	if state := c.Servers[name]; state != nil && state.Source == devsup.SourceRuntime {
+		return state.Port
+	}
 	d, err := devsup.ParseDeclaration([]byte(c.Declaration))
 	if c.Declaration == "" || err != nil {
 		return 0
@@ -788,13 +854,34 @@ func encode(v any) string {
 	return string(b)
 }
 
-// ctlArgs reads the single-quoted arguments after "zcp-devsup ctl ".
+// ctlArgs reads the POSIX-single-quoted arguments after "zcp-devsup ctl ".
 func ctlArgs(command string) []string {
 	_, rest, _ := strings.Cut(command, "zcp-devsup ctl ")
-	rest, _, _ = strings.Cut(rest, " --")
+	rest, _, _ = strings.Cut(rest, " --json")
 	out := make([]string, 0, 2)
-	for f := range strings.FieldsSeq(rest) {
-		out = append(out, strings.Trim(f, "'"))
+	for rest = strings.TrimSpace(rest); rest != ""; rest = strings.TrimSpace(rest) {
+		if rest[0] != '\'' {
+			word, tail, _ := strings.Cut(rest, " ")
+			out, rest = append(out, word), tail
+			continue
+		}
+		var word strings.Builder
+		end := 1
+		for end < len(rest) {
+			if rest[end] != '\'' {
+				word.WriteByte(rest[end])
+				end++
+				continue
+			}
+			if strings.HasPrefix(rest[end:], `'\''`) {
+				word.WriteByte('\'')
+				end += 4
+				continue
+			}
+			end++
+			break
+		}
+		out, rest = append(out, word.String()), rest[end:]
 	}
 	if len(out) == 0 {
 		return []string{""}

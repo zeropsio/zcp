@@ -236,7 +236,7 @@ func New(cfg Config) (*Supervisor, error) {
 				sv.starts = p.Restarts + 1
 			}
 			if p.Source == SourceRuntime {
-				sv.spec = Server{Name: name, Command: p.Command, Cwd: p.Cwd, Port: p.Port}
+				sv.spec = Server{Name: name, Command: p.Command, Cwd: p.Cwd, Port: p.Port, HealthPath: p.HealthPath}
 			}
 			s.servers[name] = sv
 		}
@@ -1273,7 +1273,7 @@ func (s *Supervisor) serverState(name string, sv *server, preview int) ServerSta
 		ss.Restarts = sv.starts - 1
 	}
 	if sv.source == SourceRuntime {
-		ss.Command, ss.Cwd, ss.Port = sv.spec.Command, sv.spec.Cwd, sv.spec.Port
+		ss.Command, ss.Cwd, ss.Port, ss.HealthPath = sv.spec.Command, sv.spec.Cwd, sv.spec.Port, sv.spec.HealthPath
 	}
 	if sv.g != nil {
 		ss.Pid, ss.Pgid, ss.LeaderStart = sv.g.pgid, sv.g.pgid, sv.g.leaderStart
