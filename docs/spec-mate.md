@@ -2591,6 +2591,8 @@ phase and version status alone.
 
 The build tool takes the ID returned by HQ and returns its result from the same Take, progress
 and Finish path as Accept. A work pass records the running Preview and leaves the draft private.
+After `build_ended`, only the recorded result for that build identifies how it ended. A stopped
+work build for the Draft's head stays stopped until the person asks to build again.
 The draft handover says that work pass still runs only when every part's app version is the current
 version in the Mate's published Preview set; a later build on any stage removes that claim. HQ can
 reuse a work pass for Accept at the same main and head. An Accept that zcp takes checks and

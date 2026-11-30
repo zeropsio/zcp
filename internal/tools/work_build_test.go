@@ -268,20 +268,69 @@ func TestBuildChange_HCWorkBuild_TakesTheAskedBuildOnce(t *testing.T) {
 	}
 }
 
+// witness: internal/tools/hq_change.go | !input.Asked && workBuildStopped(build, workcopy.head) → workBuildStopped(build, workcopy.head)
+func TestBuildChange_HCWorkStop_RebuildNeedsARequestOrANewHead(t *testing.T) {
+	t.Parallel()
+	stopped := strings.Replace(hqtest.WorkBuildPassed, `"state":"passed"`, `"state":"stopped"`, 1)
+	for _, tc := range []workBuildCase{
+		{name: "another automated call", first: true, build: stopped, outcome: "stopped"},
+		{name: "person asks again", first: true, build: stopped, asked: true, trigger: "asked", outcome: "passed"},
+		{name: "new Draft head", first: true, build: strings.Replace(stopped, hqtest.PreviewHead, hqtest.PreviewMain, 1), trigger: "first_version", outcome: "passed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) { tc.run(t) })
+		})
+	}
+}
+
+// witness: internal/tools/hq_change.go | build.ID != work.build.ID || build.Origin != hq.PreviewBuildWork || build.Head != work.build.Head { → build.Origin != hq.PreviewBuildWork || build.Head != work.build.Head {
+func TestBuildChange_HCWorkEnded_ReturnsOnlyTheEndedBuildsResult(t *testing.T) {
+	t.Parallel()
+	stopped := strings.Replace(hqtest.WorkBuildPassed, `"state":"passed"`, `"state":"stopped"`, 1)
+	for _, tc := range []struct {
+		name, build string
+		want        hq.PreviewBuildState
+	}{
+		{name: "Stop on this build", build: strings.Replace(stopped, "earlier-build", "build-1", 1), want: hq.PreviewBuildStopped},
+		{name: "different terminal result", build: strings.Replace(hqtest.WorkBuildPassed, "earlier-build", "build-1", 1), want: hq.PreviewBuildPassed},
+		{name: "result is for another build", build: stopped},
+		{name: "result has not arrived"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				scenario := workBuildCase{first: true, trigger: "first_version", stage: true}
+				d := previewTestDeps(t)
+				scenario.prepare(t, &d)
+				hqFake := &workBuildHQFake{t: t, scenario: scenario}
+				d.httpClient = checkLogDoer(func(req *http.Request) (*http.Response, error) {
+					if req.URL.Path == "/api/mate/preview-builds/build-1/progress" {
+						writeWorkBuildState(t, &d, "", true, tc.build, "")
+						return previewTestRefusal(http.StatusConflict, hqtest.PreviewEnded), nil
+					}
+					return hqFake.Do(req)
+				})
+				got, err := buildChange(t.Context(), d, WorkflowInput{Action: "build", Service: "apidev", Branch: "feature"})
+				if tc.want != "" {
+					if err != nil || got.State != tc.want || got.BuildID != "build-1" {
+						t.Fatalf("build = %+v, %v, want build-1 %s", got, err, tc.want)
+					}
+					return
+				}
+				var refused *hq.RefusedError
+				if got.State != "" || !errors.As(err, &refused) || refused.Reason != "build_ended" {
+					t.Errorf("build = %+v, %v, want unknown terminal outcome", got, err)
+				}
+			})
+		})
+	}
+}
+
 func (tc workBuildCase) run(t *testing.T) {
 	t.Helper()
 	d := previewTestDeps(t)
-	meta := writeWorkBuildState(t, &d, tc.repo, tc.first, tc.build, tc.lastPassed)
-	if tc.stage {
-		meta.Stages = []topology.StageRef{{Hostname: "apistage", SetupName: "api"}}
-		if err := workflow.WriteServiceMeta(d.stateDir, meta); err != nil {
-			t.Fatal(err)
-		}
-		name := previewCandidateName(hq.PreviewBuildWork, "build-1", hqtest.PreviewMain, hqtest.PreviewHead)
-		d.client.(*platform.Mock).WithProjectProcesses([]platform.Process{reviewTestProcess(ops.AppVersionName(name), platform.ProcessStatusFailed)}).
-			WithServiceAppVersions("stage", []platform.AppVersionEvent{{ID: "version", Status: platform.BuildStatusBuildFailed}})
-	}
-	d.ssh = &leaseStubSSH{fn: tc.checkout}
+	tc.prepare(t, &d)
 	fake := &workBuildHQFake{t: t, scenario: tc}
 	d.httpClient = fake
 	input := WorkflowInput{Action: "build", Service: "apidev", Branch: "feature", Asked: tc.asked}
@@ -291,6 +340,21 @@ func (tc workBuildCase) run(t *testing.T) {
 		t.Fatalf("build result = %+v, %v, %v", result, structured, err)
 	}
 	fake.checkResult(result)
+}
+
+func (tc workBuildCase) prepare(t *testing.T, d *devGitDeps) {
+	t.Helper()
+	meta := writeWorkBuildState(t, d, tc.repo, tc.first, tc.build, tc.lastPassed)
+	d.ssh = &leaseStubSSH{fn: tc.checkout}
+	if tc.stage {
+		meta.Stages = []topology.StageRef{{Hostname: "apistage", SetupName: "api"}}
+		if err := workflow.WriteServiceMeta(d.stateDir, meta); err != nil {
+			t.Fatal(err)
+		}
+		name := previewCandidateName(hq.PreviewBuildWork, "build-1", hqtest.PreviewMain, hqtest.PreviewHead)
+		d.client.(*platform.Mock).WithProjectProcesses([]platform.Process{reviewTestProcess(ops.AppVersionName(name), platform.ProcessStatusFailed)}).
+			WithServiceAppVersions("stage", []platform.AppVersionEvent{{ID: "version", Status: platform.BuildStatusBuildFailed}})
+	}
 }
 
 func (tc workBuildCase) checkout(command string) ([]byte, error) {
@@ -426,7 +490,7 @@ func (f *workBuildHQFake) checkResult(result *mcp.CallToolResult) {
 			len(answer.Parts) != 1 || answer.Parts[0].Part != "apistage" || answer.Parts[0].Outcome != "failed" || !reflect.DeepEqual(answer.Parts, f.finished.Parts) {
 			f.t.Errorf("tool returned %s after Finish %+v", body, f.finished)
 		}
-	case tc.build != "":
+	case tc.build != "" && tc.trigger == "":
 		if answer.BuildID != "earlier-build" || len(answer.Parts) != 1 || answer.Parts[0].Outcome != "ok" {
 			f.t.Errorf("current pass = %s", body)
 		}
