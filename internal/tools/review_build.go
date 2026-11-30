@@ -196,18 +196,106 @@ func reviewStageSetups(stages []topology.StageRef, tier workflow.MateTier, repo 
 	return nil
 }
 
-type reviewVersionAction uint8
+// previewPartState is where one part of a taken build is. Its rows are
+// docs/spec-mate.md §2.8a.6.
+type previewPartState uint8
 
 const (
-	reviewBuild reviewVersionAction = iota
-	reviewJoin
-	reviewProbe
-	reviewFailed
-	reviewUnknown
+	partUnread previewPartState = iota
+	partToSubmit
+	partSubmitted // the stage has this run's candidate, or may get it
+	partBuilding
+	partProbing
+	partPassed
+	partFailed
 )
 
+// previewSeen is one observation of a part.
+type previewSeen uint8
+
+const (
+	seenNothing  previewSeen = iota // the stage did not answer
+	seenAbsent                      // the stage has no candidate of this build
+	seenInactive                    // its candidate neither serves nor builds
+	seenLive                        // its candidate's build is live
+	seenActive
+	seenFailed
+	seenGivenUp // the run gave the stages up and holds them again
+	submitAccepted
+	submitLost    // asked, and the answer is lost
+	submitRefused // the source cannot be built
+	submitUnasked
+	probeHealthy
+	probeUnhealthy
+	probeUnverified
+)
+
+// nextPart is the only decision on a part's state. Unread and submitted wait
+// for another pass; every other state leads on in the same pass.
+func nextPart(state previewPartState, seen previewSeen) previewPartState {
+	reading := state == partUnread || state == partSubmitted || state == partBuilding
+	switch {
+	case state == partFailed:
+		return partFailed
+	case seen == seenGivenUp && (state == partUnread || state == partToSubmit):
+		return partUnread
+	case seen == seenGivenUp:
+		return partSubmitted
+	case state == partPassed:
+		return partPassed
+	case reading && seen == seenActive:
+		return partProbing
+	case reading && seen == seenFailed:
+		return partFailed
+	case reading && seen == seenLive && state != partBuilding:
+		return partBuilding
+	case state == partUnread && seen == seenAbsent:
+		return partToSubmit
+	case state == partToSubmit && seen == submitAccepted:
+		return partBuilding
+	case state == partToSubmit && seen == submitRefused:
+		return partFailed
+	case state == partUnread, state == partToSubmit && seen != submitLost:
+		return partUnread
+	case state == partProbing && seen == probeHealthy:
+		return partPassed
+	case state == partProbing && seen == probeUnhealthy:
+		return partFailed
+	default:
+		return partSubmitted
+	}
+}
+
+// previewSource is whether the stages of a build are built or already run its
+// source. Only an Accept can find them running it.
+type previewSource uint8
+
+const (
+	sourceBuilt previewSource = iota
+	sourceUnread
+	sourceRuns // every stage runs a work build's candidate of it: nothing is submitted
+)
+
+// previewSourceOf decides it once, from one read of every stage. A stage that
+// could not be read is no proof of either.
+func previewSourceOf(source previewSource, reads []previewStageRead) previewSource {
+	if source != sourceUnread {
+		return source
+	}
+	source = sourceRuns
+	for _, read := range reads {
+		switch {
+		case read.svc == nil:
+			source = sourceUnread
+		case read.found.built == "":
+			return sourceBuilt
+		}
+	}
+	return source
+}
+
 type reviewVersion struct {
-	action              reviewVersionAction
+	seen                previewSeen
 	id, process, status string
 	// built is the active version's ID when a work build's candidate of the
 	// same source is active and this build has no candidate on the stage.
@@ -217,21 +305,21 @@ type reviewVersion struct {
 // reviewVersionOf projects the named, direct stage versions and their builds.
 func reviewVersionOf(head, service, active string, resumed bool, versions []platform.AppVersionEvent, processes []platform.Process) reviewVersion {
 	name := ops.AppVersionName(head)
-	observed := reviewVersion{action: reviewBuild}
+	observed := reviewVersion{seen: seenAbsent}
 	for _, p := range processes {
 		if p.ActionName != "stack.build" || p.AppVersion == nil || p.AppVersion.ID == "" || p.AppVersion.Name != name || !reviewTouches(p, service) {
 			continue
 		}
 		if ops.IsProcessLive(p.Status) && p.ID != "" {
-			return reviewVersion{action: reviewJoin, id: p.AppVersion.ID, process: p.ID}
+			return reviewVersion{seen: seenLive, id: p.AppVersion.ID, process: p.ID}
 		}
 		if resumed {
-			observed = reviewVersion{action: reviewUnknown, id: p.AppVersion.ID}
+			observed = reviewVersion{seen: seenInactive, id: p.AppVersion.ID}
 		}
 	}
 	for _, v := range versions {
 		if v.ID == active && v.Name == name {
-			return reviewVersion{action: reviewProbe, id: v.ID, status: v.Status}
+			return reviewVersion{seen: seenActive, id: v.ID, status: v.Status}
 		}
 	}
 	for _, v := range versions {
@@ -246,9 +334,9 @@ func reviewVersionOf(head, service, active string, resumed bool, versions []plat
 			}
 		}
 		if failed {
-			return reviewVersion{action: reviewFailed, id: v.ID, status: v.Status}
+			return reviewVersion{seen: seenFailed, id: v.ID, status: v.Status}
 		}
-		return reviewVersion{action: reviewUnknown, id: v.ID, status: v.Status}
+		return reviewVersion{seen: seenInactive, id: v.ID, status: v.Status}
 	}
 	return observed
 }
