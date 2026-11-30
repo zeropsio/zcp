@@ -25,6 +25,9 @@ const EditUnknown = "unknown"
 // EditHandedOver is a step whose change is ready at the published head.
 const EditHandedOver = "handed over"
 
+// EditWaitForWriters is a described draft whose branch still has a writer.
+const EditWaitForWriters = "wait for branch writers"
+
 // EditAccepting is a step whose draft the author accepted at the published
 // head: HQ builds it on the Preview, and nothing of it waits on the agent.
 const EditAccepting = "accepting"
@@ -82,6 +85,7 @@ type EditChange struct {
 	Number       int
 	Repo         string
 	Head         string
+	Revision     *hq.ChangeRevision
 	DraftKind    string
 	DraftReason  string
 	AcceptedHead string
@@ -159,6 +163,9 @@ func PlanEdit(copies []EditCopy, change *EditChange, fresh, beforeEdit bool) Edi
 		return EditStep{Action: EditRefreshBase, Copy: copies[0].Name, ReadyToSwitch: handedOver}
 	}
 	if change.DraftKind == hq.DraftWorking {
+		if change.Revision != nil && change.Revision.Head == change.Head && change.Revision.State == hq.RevisionReady {
+			return EditStep{Action: EditWaitForWriters, Head: change.Head, Number: change.Number}
+		}
 		return EditStep{Action: "describe change", Head: change.Head, Number: change.Number}
 	}
 	if change.DraftKind == hq.DraftAccepting {
@@ -268,6 +275,9 @@ func (step EditStep) Words() string {
 	}
 	if step.Action == EditHandedOver {
 		return fmt.Sprintf("handed over at %s (change #%d)", ShortEditHead(step.Head), step.Number)
+	}
+	if step.Action == EditWaitForWriters {
+		return "Accept opens once no conversation is writing on its branch (this turn's end, if this turn is the only one)"
 	}
 	if step.Action == EditAccepting {
 		return fmt.Sprintf("the author's Accept is building draft #%d at %s on the Preview: nothing waits on you until it settles, so end your turn", step.Number, ShortEditHead(step.Head))

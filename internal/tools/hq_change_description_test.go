@@ -23,12 +23,8 @@ import (
 // witness: internal/tools/hq_change_description.go | server.Status == string(devsup.StatusRunning) → server.Status == string(devsup.StatusStopped)
 func TestDescribe_HCDescribe_HandoverNamesAccept(t *testing.T) {
 	t.Parallel()
-	var change hq.Change
-	if err := json.Unmarshal([]byte(hqtest.ChangeEditReady), &change); err != nil {
-		t.Fatal(err)
-	}
-	head := change.Revision.Head
-	ready := workflow.EditStep{Action: workflow.EditHandedOver, Number: 7, Head: head}
+	const head = hqtest.PreviewHead
+	const workingDraft = `{"number":7,"head":"` + head + `","revision":{"head":"` + head + `","state":%q},"standing":` + hqtest.ChangeDraftWorking + `}`
 	const draftURL = "https://devpool-abc1-9003.prg1.zerops.app"
 	servers := ops.DevServerStates(t.Context(), leasePoolMock(true), "proj-1", &ops.DevServerResult{
 		Hostname: "devpool-3", Pool: "devpool", Read: &ops.DevServers{
@@ -40,20 +36,34 @@ func TestDescribe_HCDescribe_HandoverNamesAccept(t *testing.T) {
 		},
 	})
 	for _, tc := range []struct {
-		name      string
-		step      workflow.EditStep
-		servers   []topology.DevServerState
-		wantDraft []string
-		canAccept bool
+		name            string
+		answer          string
+		dirtyCopy       bool
+		servers         []topology.DevServerState
+		wantDraft       []string
+		canAccept       bool
+		waitsForWriters bool
 	}{
-		{name: "ready with a running draft", step: ready, servers: servers, wantDraft: []string{draftURL}, canAccept: true},
-		{name: "ready without a running draft", step: ready, servers: []topology.DevServerState{{URL: draftURL, Status: "stopped"}}, canAccept: true},
-		{name: "another copy has work", step: workflow.EditStep{Action: "commit", Copy: "pool-2"}, servers: servers},
+		{name: "ready with a running draft", answer: hqtest.ChangeEditReady, servers: servers, wantDraft: []string{draftURL}, canAccept: true},
+		{name: "ready without a running draft", answer: hqtest.ChangeEditReady, servers: []topology.DevServerState{{URL: draftURL, Status: "stopped"}}, canAccept: true},
+		{name: "another copy has work", answer: hqtest.ChangeEditReady, dirtyCopy: true, servers: servers},
+		{name: "working with a ready revision", answer: fmt.Sprintf(workingDraft, "ready"), waitsForWriters: true},
+		{name: "working with an undescribed revision", answer: fmt.Sprintf(workingDraft, "working")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
+			var change hq.Change
+			if err := json.Unmarshal([]byte(tc.answer), &change); err != nil {
+				t.Fatal(err)
+			}
+			ref := &topology.BranchRef{Head: head, Published: true}
+			copies := []workflow.EditCopy{{Name: "pool-1", Ref: ref}}
+			if tc.dirtyCopy {
+				copies = append(copies, workflow.EditCopy{Name: "pool-2", Ref: ref, Dirty: true})
+			}
+			step := workflow.PlanEdit(copies, editChange(&change, "code"), true, false)
 			got := changeDescriptionResult{PullRequest: change.Number, Described: true}
-			got.handover(head, tc.step, &change, func() []topology.DevServerState { return tc.servers })
+			got.handover(head, step, &change, func() []topology.DevServerState { return tc.servers })
 			if !slices.Equal(got.DraftURLs, tc.wantDraft) {
 				t.Errorf("draftUrls = %v, want %v", got.DraftURLs, tc.wantDraft)
 			}
@@ -63,7 +73,10 @@ func TestDescribe_HCDescribe_HandoverNamesAccept(t *testing.T) {
 			if strings.Contains(got.Message, "You can look at it now at "+draftURL) != (len(tc.wantDraft) > 0) {
 				t.Errorf("handover = %q, want to offer addresses %v", got.Message, tc.wantDraft)
 			}
-			t.Log(got.Message)
+			if mentionsAccept := tc.canAccept || tc.waitsForWriters; strings.Contains(got.Message, "Accept") != mentionsAccept {
+				t.Errorf("handover = %q, want Accept mentioned: %v", got.Message, mentionsAccept)
+			}
+			t.Logf("%s: %s", step.Action, got.Message)
 		})
 	}
 }
