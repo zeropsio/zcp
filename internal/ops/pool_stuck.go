@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
@@ -81,8 +82,8 @@ func (u poolUsage) stuckAdvice(pool string) string {
 	}
 	if len(failed) > 0 {
 		line := fmt.Sprintf("%s: a platform action on it failed (zerops_events serviceHostname=%q says which), so no acquire takes it, yet it counts toward the pool's maximum. zcp cannot remove it — the orchestrator removes only a container its holder leases, and no lease holds it", joinAnd(failed), pool)
-		if u.max > 0 && u.max < poolContainerCeiling {
-			line += fmt.Sprintf(". To lease beside it, ask the person whether to raise maxContainers by one (zerops_scale serviceHostname=%q maxContainers=%d); the failed container keeps its place until the platform removes it", pool, min(u.max+len(failed), poolContainerCeiling))
+		if u.max > 0 && u.max < devsup.PoolContainerCeiling {
+			line += fmt.Sprintf(". To lease beside it, ask the person whether to raise maxContainers by one (zerops_scale serviceHostname=%q maxContainers=%d); the failed container keeps its place until the platform removes it", pool, min(u.max+len(failed), devsup.PoolContainerCeiling))
 		}
 		advice = append(advice, line)
 	}

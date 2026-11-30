@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
@@ -667,7 +668,7 @@ func versionRunPools(ctx context.Context, d LeaseDeps, members []*groupMember) (
 		if err != nil {
 			return nil, fmt.Errorf("read places in %s: %w", m.pool, err)
 		}
-		pool := VersionRunPool{Pool: m.pool, Capacity: min(limits.MaximumContainerCount, poolContainerCeiling), Holders: []VersionRunHolder{}}
+		pool := VersionRunPool{Pool: m.pool, Capacity: min(limits.MaximumContainerCount, devsup.PoolContainerCeiling), Holders: []VersionRunHolder{}}
 		for _, c := range containers {
 			switch {
 			case leasedContainer(c):

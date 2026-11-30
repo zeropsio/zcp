@@ -341,11 +341,19 @@ func (s *Supervisor) reconcile(boot bool) map[string]action {
 	decl, err := LoadDeclaration(s.cfg.Root)
 
 	s.mu.Lock()
+	if err == nil {
+		s.previewBase = decl.PreviewPortBase
+	}
 	want := map[string]wanted{}
+	var skipped []Server
 	for name, sv := range s.servers {
 		// Runtime entries, and every known server while the declaration
 		// cannot be read: nothing changes until it reads again.
 		if sv.spec.Command != "" && (sv.source == SourceRuntime || err != nil) {
+			if s.reservesPreviewPort(sv.spec.Port) {
+				skipped = append(skipped, sv.spec)
+				continue
+			}
 			want[name] = wanted{server: sv.spec, desired: sv.desired}
 		}
 	}
@@ -355,8 +363,12 @@ func (s *Supervisor) reconcile(boot bool) map[string]action {
 		s.logf("declaration: %v", err)
 	} else {
 		s.decl = DeclarationInfo{Version: decl.Version}
-		mine := decl.ForService(s.cfg.Service)
-		s.previewBase, s.previewName = decl.PreviewPortBase, ""
+		mine, reserved := decl.RunnableForService(s.cfg.Service, s.slot > 0)
+		for _, spec := range reserved {
+			delete(want, spec.Name)
+		}
+		skipped = append(skipped, reserved...)
+		s.previewName = ""
 		if p, ok := PreviewServer(mine); ok {
 			s.previewName = p.Name
 		}
@@ -401,6 +413,9 @@ func (s *Supervisor) reconcile(boot bool) map[string]action {
 		}
 	}
 	s.mu.Unlock()
+	for _, spec := range skipped {
+		s.logf("skipping %s: port %d is reserved for a copy's preview forward", spec.Name, spec.Port)
+	}
 
 	var stop, start []string
 	for name, a := range acts {
@@ -1018,6 +1033,10 @@ func (s *Supervisor) RunEntry(spec Server) error {
 	s.op.Lock()
 	defer s.op.Unlock()
 	s.mu.Lock()
+	if s.reservesPreviewPort(norm.Port) {
+		s.mu.Unlock()
+		return fmt.Errorf("%q cannot listen on port %d reserved for a copy's preview forward", norm.Name, norm.Port)
+	}
 	sv, ok := s.servers[norm.Name]
 	if ok && sv.source == SourceDeclared {
 		s.mu.Unlock()
@@ -1449,6 +1468,11 @@ func stableNumber(env []string) int {
 		return 0
 	}
 	return n
+}
+
+// Callers hold mu.
+func (s *Supervisor) reservesPreviewPort(port int) bool {
+	return s.slot > 0 && ReservedPreviewPort(s.previewBase, port)
 }
 
 // previewPortLocked is the preview port of server name: previewPortBase plus

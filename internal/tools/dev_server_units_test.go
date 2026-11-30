@@ -10,7 +10,7 @@ import (
 )
 
 // witness: internal/tools/dev_server.go | explainLeasePreview(resp, states) → _ = states
-// witness: internal/ops/dev_server.go | if leasePreviewPortReserved(p, want.Port) { → if false {
+// witness: internal/ops/dev_server.go | if p.lease != nil && devsup.ReservedPreviewPort(p.previewPortBase, want.Port) { → if false {
 func TestDevServer_DSTLeasePreview_OneAddressAndReservedPorts(t *testing.T) {
 	const (
 		declaration = `{"version":1,"previewPortBase":9000,"servers":[{"name":"devpool","port":3999,"command":"npx --yes node-http-server@9.0.2 --port 3999","service":"devpool","preview":true},{"name":"dos","port":3000,"command":"python3 -m http.server 3000","service":"devpool"}]}`

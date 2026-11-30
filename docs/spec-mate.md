@@ -1685,6 +1685,10 @@ HTTP support is **not** declared here: it is the dev setup's `run.ports[].httpSu
 `zerops.yml`, read by zcp (verify, URL). A port not in `run.ports` is internal only.
 
 **A missing file** is an empty declaration: the supervisor starts nothing and stays up.
+In a pool, `previewPortBase + 1` through `previewPortBase + 10` belong to the forwards for copy addresses.
+The supervisor skips each server declared on a reserved listener port, logs its name and port,
+and selects the preview server from the remaining entries. The same reservation applies to
+runtime entries and to running an accepted version.
 On a classic dev service, `zerops_dev_server action=start` without `name` behaves as today (one
 server per dev service) and writes the file once with one entry named after the **dev service
 hostname**, so a single-part app reports one dev server under its hostname. On a lease whose pool

@@ -415,7 +415,7 @@ func checkPoolMigrateImage(in PoolMigrateImageInput, read poolMigrateCommitRead)
 // holds; fallback when the pool reads none.
 func PoolMaxContainers(pool platform.ServiceStack, fallback int) int {
 	if a := effectiveAutoscaling(&pool); a != nil && a.HorizontalMaxCount > 0 {
-		return min(int(a.HorizontalMaxCount), poolContainerCeiling)
+		return min(int(a.HorizontalMaxCount), devsup.PoolContainerCeiling)
 	}
 	return fallback
 }

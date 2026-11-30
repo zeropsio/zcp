@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
@@ -72,10 +73,10 @@ func (e *LeasePoolFullError) PersonWords() (message, suggestion string) {
 		suggestion = "Check who holds the containers in Zerops and ask a holder to free one."
 	}
 	switch {
-	case u.max >= poolContainerCeiling:
-		suggestion += fmt.Sprintf(" Raising the pool's maximum will not help: %d is the most a pool holds.", poolContainerCeiling)
+	case u.max >= devsup.PoolContainerCeiling:
+		suggestion += fmt.Sprintf(" Raising the pool's maximum will not help: %d is the most a pool holds.", devsup.PoolContainerCeiling)
 	case e.atMaximum && u.max > 0:
-		suggestion += fmt.Sprintf(" Or raise the pool's maximum containers in Zerops (up to %d); each container it adds needs its preview port declared in the pool's run.ports first.", poolContainerCeiling)
+		suggestion += fmt.Sprintf(" Or raise the pool's maximum containers in Zerops (up to %d); each container it adds needs its preview port declared in the pool's run.ports first.", devsup.PoolContainerCeiling)
 	}
 	return message, suggestion
 }

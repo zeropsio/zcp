@@ -75,6 +75,16 @@ var Capabilities = []string{CapabilityEnv, CapabilityActivity, CapabilityHold, C
 // repo root.
 const DeclarationPath = ".zcp/dev-servers.json"
 
+// PoolContainerCeiling is the platform's maximum number of containers in a
+// pool, and the last stable slot reserved for a preview forward.
+const PoolContainerCeiling = 10
+
+// ReservedPreviewPort reports whether port belongs to a copy's forward in a
+// pool that declares base.
+func ReservedPreviewPort(base, port int) bool {
+	return base > 0 && port > base && port <= base+PoolContainerCeiling
+}
+
 // Declaration is the repo's .zcp/dev-servers.json: the authored set of named
 // dev servers. A supervisor only reads it; zcp may add a classic dev service's
 // first entry or a pool's first Preview server. Once that pool has one, another
@@ -184,6 +194,29 @@ func (d Declaration) ForService(hostname string) []Server {
 		}
 	}
 	return out
+}
+
+// RunnableForService separates a container's declared servers from entries
+// whose listener would take a pool copy's preview forward.
+func (d Declaration) RunnableForService(hostname string, pool bool) (runnable, reserved []Server) {
+	mine := d.ForService(hostname)
+	if !pool {
+		return mine, nil
+	}
+	for _, s := range mine {
+		if ReservedPreviewPort(d.PreviewPortBase, s.Port) {
+			reserved = append(reserved, s)
+		} else {
+			runnable = append(runnable, s)
+		}
+	}
+	return runnable, reserved
+}
+
+// PreviewForPool selects a pool's preview server from runnable entries.
+func (d Declaration) PreviewForPool(hostname string) (Server, bool) {
+	servers, _ := d.RunnableForService(hostname, true)
+	return PreviewServer(servers)
 }
 
 var serverName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)

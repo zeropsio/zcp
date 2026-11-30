@@ -1,9 +1,65 @@
 package devsup
 
 import (
+	"slices"
 	"testing"
 	"time"
 )
+
+// witness: internal/devsup/declaration.go | if ReservedPreviewPort(d.PreviewPortBase, s.Port) { → if !ReservedPreviewPort(d.PreviewPortBase, s.Port) {
+func TestPreview_PVReserved_OnlyPoolCopiesExcludeReservedListeners(t *testing.T) {
+	t.Parallel()
+	decl := Declaration{PreviewPortBase: 4000, Servers: []Server{
+		{Name: "web", Service: "webpool", Port: 3999},
+		{Name: "extra", Service: "webpool", Port: 4002},
+		{Name: "api", Service: "apipool", Port: 8080},
+	}}
+	for _, tc := range []struct {
+		name        string
+		pool        bool
+		runnable    []Server
+		reserved    []Server
+		previewName string
+	}{
+		{name: "pool", pool: true, runnable: decl.Servers[:1], reserved: decl.Servers[1:2], previewName: "web"},
+		{name: "classic service", runnable: decl.Servers[:2]},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			runnable, reserved := decl.RunnableForService("webpool", tc.pool)
+			if !slices.Equal(runnable, tc.runnable) || !slices.Equal(reserved, tc.reserved) {
+				t.Fatalf("runnable %v, reserved %v, want %v and %v", runnable, reserved, tc.runnable, tc.reserved)
+			}
+			preview, _ := PreviewServer(runnable)
+			if preview.Name != tc.previewName {
+				t.Errorf("Preview server = %q, want %q", preview.Name, tc.previewName)
+			}
+		})
+	}
+}
+
+// witness: internal/devsup/declaration.go | port <= base+PoolContainerCeiling → port < base+PoolContainerCeiling
+func TestPreview_PVReservedRun_ReservesEveryCopySlot(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name       string
+		base, port int
+		reserved   bool
+	}{
+		{name: "before the first slot", base: 4000, port: 4000},
+		{name: "the first slot", base: 4000, port: 4001, reserved: true},
+		{name: "the last slot", base: 4000, port: 4010, reserved: true},
+		{name: "after the last slot", base: 4000, port: 4011},
+		{name: "pool without a forward", port: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := ReservedPreviewPort(tc.base, tc.port); got != tc.reserved {
+				t.Errorf("reserved port %d at base %d = %t, want %t", tc.port, tc.base, got, tc.reserved)
+			}
+		})
+	}
+}
 
 // witness: internal/devsup/preview.go | return !closed && listen != 0 && f.port > 0 → return !closed && listen != 0 && f.port > 0 && f.live
 func TestPreview_PVForward_EveryStatusOfThePreviewServerIsForwarded(t *testing.T) {

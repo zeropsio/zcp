@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
@@ -129,8 +130,8 @@ func parkedUnroutedNote(ctx context.Context, d LeaseDeps, rp *resolvedPool, rec 
 		"the platform routes a container started again only then, and the pool holds its maximum of %d containers with none free, so the unpark can neither replace a warm container nor create one; "+
 		"if its preview must answer when it runs again, release it instead once its work is pushed (zerops_lease action=release lease=%s) — in a full pool the release removes its container, and the branch's next acquire creates one whose preview is routed",
 		limit, alias)
-	if limit < poolContainerCeiling {
-		note += fmt.Sprintf(" — or raise the pool's maxContainers (zerops_scale serviceHostname=%q maxContainers=<up to %d>), which gives the unpark room to create one%s", rp.svc.Name, poolContainerCeiling, poolRaiseNote)
+	if limit < devsup.PoolContainerCeiling {
+		note += fmt.Sprintf(" — or raise the pool's maxContainers (zerops_scale serviceHostname=%q maxContainers=<up to %d>), which gives the unpark room to create one%s", rp.svc.Name, devsup.PoolContainerCeiling, poolRaiseNote)
 	}
 	return note
 }

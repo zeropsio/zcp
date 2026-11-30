@@ -9,14 +9,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/platform"
 )
-
-// poolContainerCeiling is the most containers a pool holds: the import
-// schema's bound for both pool types (poolContainerBounds), and what the
-// platform caps a higher maxContainers to (live, 2026-10-23: 11 is accepted
-// and the pool still holds 10).
-const poolContainerCeiling = 10
 
 // poolStopKeeps is what a stop and start (or a restart) of a pool keeps and
 // what it loses (live, 2026-10-23).
@@ -216,18 +211,18 @@ func leasePoolFullError(ctx context.Context, d LeaseDeps, rp *resolvedPool, se *
 		}
 		var raise string
 		switch {
-		case u.max >= poolContainerCeiling:
-			raise = fmt.Sprintf("Raising maxContainers will not help: the pool's maximum is already %d, the most a pool holds", poolContainerCeiling)
+		case u.max >= devsup.PoolContainerCeiling:
+			raise = fmt.Sprintf("Raising maxContainers will not help: the pool's maximum is already %d, the most a pool holds", devsup.PoolContainerCeiling)
 		case u.max > 0:
-			raise = fmt.Sprintf("raise the pool's maxContainers (zerops_scale serviceHostname=%q maxContainers=<up to %d>): a pool holds at most %d containers", pool, poolContainerCeiling, poolContainerCeiling)
+			raise = fmt.Sprintf("raise the pool's maxContainers (zerops_scale serviceHostname=%q maxContainers=<up to %d>): a pool holds at most %d containers", pool, devsup.PoolContainerCeiling, devsup.PoolContainerCeiling)
 		default:
-			raise = fmt.Sprintf("raise the pool's maxContainers (zerops_scale serviceHostname=%q) if it is below %d, the most a pool holds", pool, poolContainerCeiling)
+			raise = fmt.Sprintf("raise the pool's maxContainers (zerops_scale serviceHostname=%q) if it is below %d, the most a pool holds", pool, devsup.PoolContainerCeiling)
 		}
-		if u.max < poolContainerCeiling {
+		if u.max < devsup.PoolContainerCeiling {
 			raise += poolRaiseNote
 		}
 		switch {
-		case len(u.yours) > 0 && u.max < poolContainerCeiling:
+		case len(u.yours) > 0 && u.max < devsup.PoolContainerCeiling:
 			advice = append(advice, release+", or "+raise)
 		case release != "":
 			advice = append(advice, release, capitalize(raise))

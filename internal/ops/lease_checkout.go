@@ -170,7 +170,7 @@ func versionRunParts(decl devsup.Declaration, pools []string) ([]string, error) 
 		return nil, versionRunPoolPrerequisite("The accepted tree declares no dev servers.")
 	}
 	for _, pool := range parts {
-		if _, ok := devsup.PreviewServer(decl.ForService(pool)); !ok || decl.PreviewPortBase == 0 {
+		if _, ok := decl.PreviewForPool(pool); !ok || decl.PreviewPortBase == 0 {
 			return nil, versionRunPoolPrerequisite(fmt.Sprintf("Part %s needs a preview server and a forwarded port.", pool))
 		}
 	}
@@ -355,7 +355,7 @@ func serveVersionRun(ctx context.Context, d VersionRunDeps, rec *VersionRunRecor
 		}
 	}
 	err := forVersionRunPlaces(ctx, d.LeaseDeps, rec, func(ctx context.Context, place *leaseRecord, check func(context.Context) error) error {
-		preview, _ := devsup.PreviewServer(src.Declaration.ForService(place.PoolHostname))
+		preview, _ := src.Declaration.PreviewForPool(place.PoolHostname)
 		deps := d.LeaseDeps
 		deps.SSH = versionRunSSH{ssh: d.SSH, check: check}
 		return serveVersionRunPart(ctx, deps, place.ContainerHostname, preview, env)

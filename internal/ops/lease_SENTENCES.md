@@ -26,6 +26,7 @@
 - LP-RUN-LAST-PLACE — If a working copy takes the last place after run admission, the run refuses with that pool's holders, returns any places it already reserved and leaves no run behind, so the same request may try again.
 - LP-RUN-TREE — A missing kept ref or a different tree refuses with tree_missing before taking a place.
 - LP-RUN-POOL — A version whose servers have no dev pool to run on is refused with the one fact that is missing: no dev pool on this Mate, a server naming none among several, or a server naming a service that is not one. A server naming none runs on the only pool.
+- LP-RUN-RESERVED — A version run admits a pool with a usable preview server even if another declaration uses a reserved port. A pool whose only listener uses a reserved port cannot run the version. Breaks: a leaked server blocks a usable version or lands on another copy's public port.
 - LP-RUN-LOST — A lost acquire reply fails the run with the unknown-holder outcome, returns every known place and replays the failed run for the same request.
 - LP-RUN-PREFLIGHT — A launch whose Git or pool read fails before admission answers a failed run and records none, so a retry of the same request reads again instead of replaying the failure.
 - LP-RUN-BOUND — Recording a run removes the person's older ended runs and keeps their latest ended run, every active run and every run still holding places.

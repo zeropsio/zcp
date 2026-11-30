@@ -483,6 +483,37 @@ func TestVersionRun_LPRunPool_RefusalNamesTheMissingFact(t *testing.T) {
 	}
 }
 
+// witness: internal/ops/lease_checkout.go | decl.PreviewForPool(pool) → devsup.PreviewServer(decl.ForService(pool))
+func TestVersionRun_LPRunReserved_UsesOnlyAvailablePreviewListeners(t *testing.T) {
+	t.Parallel()
+	extra := devsup.Server{Name: "extra", Service: "webpool", Port: 4002}
+	web := devsup.Server{Name: "web", Service: "webpool", Port: 3999}
+	for _, tc := range []struct {
+		name    string
+		servers []devsup.Server
+		want    []string
+	}{
+		{name: "valid preview beside a leaked declaration", servers: []devsup.Server{extra, web}, want: []string{"webpool"}},
+		{name: "only listener is on another copy's port", servers: []devsup.Server{extra}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			parts, err := versionRunParts(devsup.Declaration{PreviewPortBase: 4000, Servers: tc.servers}, []string{"webpool"})
+			if !slices.Equal(parts, tc.want) {
+				t.Errorf("parts = %v, want %v, error %v", parts, tc.want, err)
+			}
+			var refusal *VersionRunRefusalError
+			if tc.want == nil {
+				if !errors.As(err, &refusal) || refusal.Code != "PREREQUISITE_MISSING" {
+					t.Errorf("error = %v, want missing Preview prerequisite", err)
+				}
+			} else if err != nil {
+				t.Errorf("error = %v, want a runnable version", err)
+			}
+		})
+	}
+}
+
 // witness: internal/ops/lease_run.go | may be held as unknown-holder until a pool admin → may be in use until a pool admin
 func TestVersionRun_LPRunLost_ReplaysFailedRunAfterAnUnansweredReservation(t *testing.T) {
 	t.Parallel()

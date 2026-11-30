@@ -949,7 +949,7 @@ func wantedServer(p DevServerParams, name string, existing devsup.Server, isDecl
 	case p.NoHTTPProbe && !isKnown:
 		want.Port = 0
 	}
-	if leasePreviewPortReserved(p, want.Port) {
+	if p.lease != nil && devsup.ReservedPreviewPort(p.previewPortBase, want.Port) {
 		address := "the Draft address returned by zerops_lease"
 		if p.draftAddress != nil {
 			if resolved := p.draftAddress(); resolved != "" {
@@ -958,9 +958,9 @@ func wantedServer(p DevServerParams, name string, existing devsup.Server, isDecl
 		}
 		return devsup.Server{}, platform.NewPlatformError(platform.ErrInvalidParameter,
 			fmt.Sprintf("Port %d is reserved for Draft previews of pool %s (%d through %d); this lease's Draft address is %s.",
-				want.Port, p.lease.Pool, p.previewPortBase+1, p.previewPortBase+poolContainerCeiling, address),
+				want.Port, p.lease.Pool, p.previewPortBase+1, p.previewPortBase+devsup.PoolContainerCeiling, address),
 			fmt.Sprintf("Use a dev-server port outside %d through %d and open this Draft at %s.",
-				p.previewPortBase+1, p.previewPortBase+poolContainerCeiling, address))
+				p.previewPortBase+1, p.previewPortBase+devsup.PoolContainerCeiling, address))
 	}
 	if want.Port == 0 && !p.NoHTTPProbe && (!isKnown || existing.Port != 0) {
 		return devsup.Server{}, platform.NewPlatformError(platform.ErrInvalidParameter,
@@ -968,10 +968,6 @@ func wantedServer(p DevServerParams, name string, existing devsup.Server, isDecl
 			"Pass the HTTP port the dev server listens on (e.g. 3000 for NestJS, 5173 for Vite). For services with no HTTP surface (NATS/queue workers, cron runners), set noHttpProbe=true to skip the health probe entirely.")
 	}
 	return want, nil
-}
-
-func leasePreviewPortReserved(p DevServerParams, port int) bool {
-	return p.lease != nil && p.previewPortBase > 0 && port > p.previewPortBase && port <= p.previewPortBase+poolContainerCeiling
 }
 
 // startDevServer asks the supervisor to start the server and waits for its
@@ -1077,7 +1073,7 @@ func startDevServer(ctx context.Context, ssh SSHDeployer, client platform.Client
 }
 
 func leaseHasDeclaredPreview(declaration devsup.Declaration, pool string) bool {
-	_, ok := devsup.PreviewServer(declaration.ForService(pool))
+	_, ok := declaration.PreviewForPool(pool)
 	return ok
 }
 
