@@ -2,83 +2,124 @@ package ops
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"slices"
 	"strings"
+
+	"github.com/zeropsio/zcp/internal/ops/inventory"
+	"github.com/zeropsio/zcp/internal/platform"
 )
 
-// A zerops_browser result goes back without the values its commands were
-// given (docs/spec-mate.md §5.8a): browserRedactor finds each one in the
-// text agent-browser and the page gave back, however that text spells it
-// (browser_match.go), and puts its placeholder there.
-//
-// A value is searched for as it is stored and as a browser hands it back
-// (browserReturnForms). Each of those is its characters in order, and each
+// RedactEnvLogLine masks known stage and project secrets and credential shapes
+// in a diagnostic. It withholds a line when it cannot safely redact it.
+func RedactEnvLogLine(ctx context.Context, client platform.Client, projectID string, svc *platform.ServiceStack, line, replacement string, maskShapes func(string) string) string {
+	service, err := FetchServiceEnv(ctx, client, svc.ID)
+	if err != nil {
+		return ""
+	}
+	project, err := inventory.FetchProjectEnvs(ctx, client, projectID)
+	if err != nil {
+		return ""
+	}
+	var masks []valueMask
+	add := func(row platform.EnvAccessor, serviceType string) {
+		value := row.GetContent()
+		// A value the platform masked is unknown. FetchServiceEnv blanks
+		// masked service values and project rows still carry the marker.
+		if value == "" || value == platform.MaskedEnvValue {
+			return
+		}
+		if _, secret := RedactEnvValue(row.GetKey(), value, serviceType, row.IsSensitive()); secret {
+			masks = append(masks, valueMask{value: value, replacement: replacement})
+		}
+	}
+	for _, row := range service {
+		if !row.Masked {
+			add(row, svc.ServiceStackTypeInfo.ServiceStackTypeVersionName)
+		}
+	}
+	for _, row := range project {
+		add(row, "")
+	}
+	redactor := newValueRedactor(masks)
+	byValue := redactor.text(line)
+	if byValue == "" {
+		return ""
+	}
+	byShape := maskShapes(line)
+	if byValue == line {
+		return byShape
+	}
+	both := maskShapes(byValue)
+	// A value can contain part of a URL or credential label. If the masks
+	// interfere, one order could leave part of the other secret exposed.
+	if byShape != line && redactor.text(byShape) != both {
+		return ""
+	}
+	return both
+}
+
+type valueMask struct {
+	value       string
+	replacement string
+}
+
+// A value is searched for as it is stored and in its textual variants
+// (valueReturnForms). Each of those is its characters in order, and each
 // character may be spelled as itself, as a JSON or JavaScript string writes
 // it — a short escape, or \uXXXX for any character — and so again inside up
-// to browserRedactJSONDepth levels of JSON; each byte of a spelling may
+// to valueRedactJSONDepth levels of JSON; each byte of a spelling may
 // stand as itself, as its %HH escape (a space also as `+`), or as the HTML
 // entity of its character. What is not found is any other transformation —
 // base64, a hash, a listed encoding applied once more than listed — and a
-// value under browserRedactMinLen.
+// value under valueRedactMinLen.
 //
-// The search is bounded (browserRedactBudget). A redactor that ran out
+// The search is bounded (valueRedactBudget). A redactor that ran out
 // answers no text at all from then on: what was not searched is withheld,
 // never returned.
 
-// browserRedactMinLen is the shortest form of a substituted value text from
-// the browser side is searched for. A shorter one is a common fragment of
-// ordinary output — a short word, a number — so replacing it would shred the
-// result, and it protects nothing a guess does not find. The command a value
-// was written in is never searched: it goes back as written whatever the
-// value's length.
-const browserRedactMinLen = 6
+// valueRedactMinLen excludes common fragments of ordinary output, such as
+// short words and numbers.
+const valueRedactMinLen = 6
 
-// browserRedactJSONDepth is how many times over a value may be JSON-escaped
+// valueRedactJSONDepth is how many times over a value may be JSON-escaped
 // and still be found: JSON inside a JSON string inside a JSON string.
-const browserRedactJSONDepth = 3
+const valueRedactJSONDepth = 3
 
-// browserValueMaxLen is the longest value a command may be given, in bytes:
-// long enough for a signed token or a private key, short enough that the
-// search for it stays within its budget on ordinary output.
-const browserValueMaxLen = 4096
-
-// browserRedactBudget bounds the search of one call's answer, in steps: one
+// valueRedactBudget bounds the search of one call's answer, in steps: one
 // per character read, one per reading of a value under way that the
 // character moves and one per reading it makes — a second or two of
 // work. An ordinary megabyte takes a few million; only a text that keeps
 // hundreds of readings alive at once — a value of one repeated character
 // against a text of that character — comes near it.
-const browserRedactBudget int64 = 100_000_000
+const valueRedactBudget int64 = 100_000_000
 
-// browserRedactor replaces the values of one call by their placeholders.
-type browserRedactor struct {
+// valueRedactor replaces the known values of one call.
+type valueRedactor struct {
 	matcher      *matcher
-	placeholders []string
+	replacements []string
 	budget       int64
 	// spent is set when the budget ran out: every text answered since is
 	// empty, and the call's answer is withheld (browserEnvUse.takeBack).
 	spent bool
 }
 
-// newBrowserRedactor is the redactor of the values a call substituted, by
-// key. Two keys holding one value are both that value: the first key, in
-// order, names it.
-func newBrowserRedactor(values map[string]string) *browserRedactor {
-	redactor := &browserRedactor{
+// newValueRedactor uses the first replacement for each distinct form.
+func newValueRedactor(masks []valueMask) *valueRedactor {
+	redactor := &valueRedactor{
 		matcher: &matcher{tries: map[rune]*runeTrie{}, entityStarts: map[rune][]int32{}},
-		budget:  browserRedactBudget,
+		budget:  valueRedactBudget,
 	}
 	var seen []string
-	for _, key := range slices.Sorted(maps.Keys(values)) {
-		placeholder := int32(len(redactor.placeholders))
-		redactor.placeholders = append(redactor.placeholders, browserEnvPlaceholder(key))
-		for _, form := range browserReturnForms(values[key]) {
-			if len(form) < browserRedactMinLen || slices.Contains(seen, form) {
+	for _, mask := range masks {
+		placeholder := int32(len(redactor.replacements))
+		redactor.replacements = append(redactor.replacements, mask.replacement)
+		for _, form := range valueReturnForms(mask.value) {
+			if len(form) < valueRedactMinLen || slices.Contains(seen, form) {
 				continue
 			}
 			seen = append(seen, form)
@@ -88,12 +129,9 @@ func newBrowserRedactor(values map[string]string) *browserRedactor {
 	return redactor
 }
 
-// browserReturnForms are a value as it is stored and as a browser hands it
-// back once it was typed into a page: trimmed of the whitespace around it
-// (an e-mail field), with its line breaks removed (a one-line field), with
-// each line break as LF (a textarea) and as CRLF (a submitted form), and
-// each of its lines on its own (a snapshot gives a text per line).
-func browserReturnForms(value string) []string {
+// valueReturnForms handles trimmed values, different line endings, values
+// flattened into one line, and values split across lines in a response.
+func valueReturnForms(value string) []string {
 	const space = " \t\n\f\r"
 	lf := strings.NewReplacer("\r\n", "\n", "\r", "\n")
 	forms := []string{value}
@@ -116,25 +154,24 @@ func browserReturnForms(value string) []string {
 	return forms
 }
 
-// text is a text from the browser side with each value it spells replaced
-// by its placeholder. Values that overlap are replaced together, by the
-// placeholders of each, so no part of one is left beside the other's. Once
+// text replaces every value it finds. Overlapping values are replaced
+// together so no part of one is left beside the other's. Once
 // the redactor's budget is spent it answers "" and says so in spent.
-func (r *browserRedactor) text(text string) string {
+func (r *valueRedactor) text(text string) string {
 	return r.search(text, false)
 }
 
 // cutText is text for a capture that was cut at its cap: redacted, and
 // without its end from where a form of a value may have begun — the cut may
 // have gone through one, and its beginning must not stay.
-func (r *browserRedactor) cutText(text string) string {
+func (r *valueRedactor) cutText(text string) string {
 	return r.search(text, true)
 }
 
 // search redacts text; cut also drops its end from where the earliest
 // reading of a value still under way at the text's end began, or from an
 // escape the cut left unfinished (unfinishedEscape), whichever is earlier.
-func (r *browserRedactor) search(text string, cut bool) string {
+func (r *valueRedactor) search(text string, cut bool) string {
 	if r == nil || len(r.matcher.patterns) == 0 {
 		return text
 	}
@@ -158,7 +195,7 @@ func (r *browserRedactor) search(text string, cut bool) string {
 		}
 		out.WriteString(text[from:span.start])
 		for _, placeholder := range span.placeholders {
-			out.WriteString(r.placeholders[placeholder])
+			out.WriteString(r.replacements[placeholder])
 		}
 		from = span.end
 	}
@@ -176,7 +213,7 @@ func (r *browserRedactor) search(text string, cut bool) string {
 // decoded, so a value is found at the level of JSON it stands in. A result
 // that holds no value goes back as it came; one that is no JSON goes back as
 // its redacted text.
-func (r *browserRedactor) json(raw json.RawMessage) json.RawMessage {
+func (r *valueRedactor) json(raw json.RawMessage) json.RawMessage {
 	if r == nil || len(r.matcher.patterns) == 0 || len(raw) == 0 {
 		return raw
 	}
@@ -200,7 +237,7 @@ func (r *browserRedactor) json(raw json.RawMessage) json.RawMessage {
 }
 
 // rewriteJSON copies the next value of decoder to out, redacted.
-func (r *browserRedactor) rewriteJSON(decoder *json.Decoder, out *bytes.Buffer, depth int, changed *bool) error {
+func (r *valueRedactor) rewriteJSON(decoder *json.Decoder, out *bytes.Buffer, depth int, changed *bool) error {
 	leaf := func(text string) string {
 		redacted := r.text(text)
 		if redacted != text {

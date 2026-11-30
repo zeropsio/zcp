@@ -9,7 +9,7 @@ import (
 	"unicode/utf8"
 )
 
-// The matcher of browserRedactor (browser_redact.go): it finds a value in
+// The matcher of valueRedactor (value_redact.go) finds a value in
 // text however a listed form spells it, in one pass over the text.
 //
 // A value is its characters in order. A character's spellings (runeForms)
@@ -70,7 +70,7 @@ type runeTrie struct {
 // the escape a JSON or JavaScript string writes it with — a short one where
 // the language has it, \uXXXX for any character (a surrogate pair where it
 // takes one) and \xHH for one up to U+00FF; and those escapes JSON-escaped
-// again, up to browserRedactJSONDepth levels in all.
+// again, up to valueRedactJSONDepth levels in all.
 func runeForms(r rune) [][]matchToken {
 	var raw []matchToken
 	if r < utf8.RuneSelf {
@@ -106,7 +106,7 @@ func runeForms(r rune) [][]matchToken {
 		// writes a control character.
 		escapes = append(escapes, []matchToken{backslash, literalToken('x'), hexToken(uint16(r) >> 4), hexToken(uint16(r))})
 	}
-	for level := 1; level <= browserRedactJSONDepth; level++ {
+	for level := 1; level <= valueRedactJSONDepth; level++ {
 		forms = append(forms, escapes...)
 		deeper := make([][]matchToken, 0, len(escapes))
 		for _, escape := range escapes {
