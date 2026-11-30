@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/google/jsonschema-go/jsonschema"
@@ -209,9 +210,11 @@ func RegisterDevServer(srv *mcp.Server, d DevServerDeps) {
 			// A lease's public address is its pool's subdomain on its preview
 			// port: the one the hook above just enabled, else whatever the
 			// pool's subdomain serves now.
-			result.PreviewURL = resp.SubdomainURL
-			if result.PreviewURL == "" {
-				result.PreviewURL = ops.LeasePreviewURL(ctx, client, projectID, result.Pool, result.PreviewPort)
+			if result.PreviewPort > 0 {
+				result.PreviewURL = resp.SubdomainURL
+				if result.PreviewURL == "" {
+					result.PreviewURL = ops.LeasePreviewURL(ctx, client, projectID, result.Pool, result.PreviewPort)
+				}
 			}
 			// The message's address is the container's own, which answers only
 			// inside the project: a browser opens the preview.
@@ -224,6 +227,7 @@ func RegisterDevServer(srv *mcp.Server, d DevServerDeps) {
 		if d.CarriesParts || result.Pool != "" || d.RtInfo.MateEnabled {
 			states = ops.DevServerStates(ctx, client, projectID, result)
 		}
+		explainLeasePreview(resp, states)
 		if d.RtInfo.MateEnabled && result.Read != nil {
 			target := ops.MateCopyTarget{Hostname: input.Hostname}
 			if isLease {
@@ -275,6 +279,37 @@ func devServerParams(input DevServerInput) ops.DevServerParams {
 		LogLines:    input.LogLines,
 		WorkDir:     input.WorkDir,
 		NoHTTPProbe: input.NoHTTPProbe.Bool(),
+	}
+}
+
+// explainLeasePreview corrects a lease result about a server the preview
+// forward does not reach. The projected server states already carry the
+// lease's one Draft address on the server it does reach.
+func explainLeasePreview(resp *devServerToolResult, states []topology.DevServerState) {
+	result := resp.DevServerResult
+	if result == nil || result.Pool == "" || result.PreviewPort > 0 || result.Unreported || result.Read == nil {
+		return
+	}
+	for _, state := range states {
+		previewPort := result.Read.State.Servers[state.Name].PreviewPort
+		if previewPort <= 0 {
+			continue
+		}
+		resp.SubdomainURL, resp.PublicAccess = "", nil
+		name := result.Name
+		if name == "" {
+			name = result.Hostname
+		}
+		if state.URL == "" {
+			result.Message += fmt.Sprintf(" %s has no public address. This lease answers only on preview port %d, whose Draft address is not available while the pool's route is off.", name, previewPort)
+			return
+		}
+		result.Message += fmt.Sprintf(" %s has no public address. This lease answers only on preview port %d, which reaches %s at %s.", name, previewPort, state.Name, state.URL)
+		if preview, ok := result.Read.Server(state.Name); ok && strings.Contains(preview.Command, "node-http-server") {
+			result.Message += " That preview server already serves this checkout: edit the files and reload " + state.URL + "; start no other server to view a static part."
+		}
+		result.Message += fmt.Sprintf(" To preview %s instead, make it the one server marked `\"preview\": true` in .zcp/dev-servers.json.", name)
+		return
 	}
 }
 
