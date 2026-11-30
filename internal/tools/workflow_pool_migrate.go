@@ -1016,7 +1016,7 @@ func renderPoolStanza(ctx context.Context, client platform.Client, dev platform.
 	scaling, err := ops.FetchServiceScaling(ctx, client, dev.ID)
 	switch {
 	case err != nil:
-		warnings = append(warnings, fmt.Sprintf("%s's scale could not be read (%v); the stanza leaves the pool's verticalAutoscaling to the platform's defaults.", dev.Name, err))
+		warnings = append(warnings, fmt.Sprintf("%s's scale could not be read (%v); the stanza gives the pool its least minRam and leaves the rest of its verticalAutoscaling to the platform's defaults.", dev.Name, err))
 	case scaling != nil:
 		stanza.Vertical = scaling
 	}

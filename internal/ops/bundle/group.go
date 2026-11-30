@@ -1266,9 +1266,9 @@ func managedVertical(m ManagedServiceEntry, policy groupTierPolicy) map[string]a
 	return ApplyResourceFloor(m.Type, vertical)
 }
 
-// resourceFloor is the least a kind of service is written with in a group
-// recipe: the minimal viable resources it needs to come up and do its work
-// on a fresh project, not a size for its load.
+// resourceFloor is the least a kind of service is written with: the minimal
+// viable resources it needs to come up and do its work on a fresh project,
+// not a size for its load.
 type resourceFloor struct {
 	minRAM       float64
 	minFreeRAMGB float64
@@ -1277,8 +1277,10 @@ type resourceFloor struct {
 // resourceFloors are the kinds that get a floor, by canonical base name. A
 // search engine reindexes in a burst that grows memory faster than vertical
 // autoscaling reacts — a Meilisearch stood up from a group recipe at 1 GB ran
-// out of memory reindexing — so it needs room up front and a buffer. Every
-// other kind keeps the source's numbers: runtimes are sized by their recipe
+// out of memory reindexing — so it needs room up front and a buffer. A
+// container pool's newborn container takes more than the platform's smallest
+// minimum before the autoscaler reacts, and one the kernel kills there can
+// leave the pool failed (docs/spec-workflows.md §8 DP-42). Every other kind keeps the source's numbers: runtimes are sized by their recipe
 // and their dev halves should stay light, a database's production scale is
 // its profile, an object storage has a size rather than memory, and no other
 // kind has failed for want of a floor.
@@ -1286,6 +1288,13 @@ var resourceFloors = map[string]resourceFloor{
 	"meilisearch":   {minRAM: 2, minFreeRAMGB: 0.5},
 	"elasticsearch": {minRAM: 2, minFreeRAMGB: 0.5},
 	"typesense":     {minRAM: 2, minFreeRAMGB: 0.5},
+	"swarm":         {minRAM: 0.5},
+}
+
+// MinRAMFloor is the least minRam, in GB, a service of serviceType runs with;
+// 0 for a kind with no floor.
+func MinRAMFloor(serviceType string) float64 {
+	return resourceFloors[topology.CanonicalBaseName(serviceType)].minRAM
 }
 
 // ApplyResourceFloor raises a service's vertical scale to its kind's floor

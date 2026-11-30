@@ -664,7 +664,11 @@ func (w *LeaseWarm) topUp(ctx context.Context, d LeaseDeps, rp *resolvedPool, re
 	w.spawn(func() {
 		cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), LeaseCallTimeout)
 		defer cancel()
-		created, err := rp.api.Create(cctx, n)
+		var created []platform.SwarmContainer
+		err := d.holdPoolMemory(cctx, rp)
+		if err == nil {
+			created, err = rp.api.Create(cctx, n)
+		}
 		w.recordCreate(d, pool, created, err)
 		unlock()
 		if err == nil {

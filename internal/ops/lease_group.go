@@ -1078,6 +1078,11 @@ func reserveMember(ctx context.Context, d LeaseDeps, m *groupMember, repoURL, br
 	// it is retried within its own deadline (DP-27).
 	acqCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), LeaseCallTimeout)
 	reserveBegun := d.now()
+	if err := d.holdPoolMemoryToAcquire(acqCtx, rp); err != nil {
+		cancel()
+		m.err = err
+		return
+	}
 	got, waitNote, err := acquireThroughPreparing(acqCtx, d, rp)
 	timings := &LeaseTimings{ReserveMs: d.sinceMs(reserveBegun)}
 	cancel()

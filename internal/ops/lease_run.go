@@ -406,6 +406,10 @@ func reserveVersionRunPlace(ctx context.Context, d VersionRunDeps, id string, m 
 		return versionRunAdmissionError(ctx, err)
 	}
 	callCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), LeaseCallTimeout)
+	if err := d.holdPoolMemoryToAcquire(callCtx, m.rp); err != nil {
+		cancel()
+		return err
+	}
 	got, err := m.rp.api.Acquire(callCtx, platform.SwarmAcquireRequest{Start: true, Clean: true})
 	cancel()
 	if err == nil && (got.Container.ID == "" || got.Lease.Secret() == "") {

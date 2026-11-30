@@ -46,6 +46,9 @@ func LeaseRollout(ctx context.Context, d LeaseDeps, pool string) (LeaseRolloutVi
 	if err != nil {
 		return LeaseRolloutView{}, err
 	}
+	if err := d.holdPoolMemory(ctx, rp); err != nil {
+		return LeaseRolloutView{}, err
+	}
 	got, err := rp.api.Rollout(ctx)
 	if err != nil {
 		return LeaseRolloutView{}, rolloutError(ctx, d, rp, err)

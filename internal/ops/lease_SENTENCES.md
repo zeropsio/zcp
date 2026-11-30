@@ -1,4 +1,4 @@
-# Lease and pool decisions (`lease_ownership.go`, `lease_group.go`, `lease_park.go`, `pool_preview_ports.go`, `lease_warm_clone.go`, `lease_checkout.go`, `lease_supervisor.go`)
+# Lease and pool decisions (`lease_ownership.go`, `lease_group.go`, `lease_park.go`, `pool_preview_ports.go`, `lease_warm_clone.go`, `lease_checkout.go`, `lease_supervisor.go`, `pool_memory.go`)
 
 - LP-MATE-ACQUIRE — A lease record adds its alias and branch to the Mate status file without exposing its credential, while retaining the other held leases.
 - LP-MATE-RELEASE — Dropping a lease record replaces the Mate's lease set without the released lease and retains the other held leases.
@@ -56,3 +56,4 @@
 - LP-SUP-ACTIVE — An answering supervisor with running declared servers is left in place, and the lease reports its version and why it was kept.
 - LP-SUP-DEV — A development build leaves a new lease on its image supervisor without a version probe for delivery or a binary copy.
 - LP-SUP-CHECKSUM — zcp holds only a companion binary verified by its exact release checksum, and an acquire can use those held bytes without fetching them again.
+- LP-POOL-MEMORY — An acquire and its warm top-up raise a pool's lower `minRam` to 0.5 GB once, before the orchestrator is asked for a container, and keep its other bounds; a higher one is left alone, and a refused raise of a running pool asks for no container. Breaks: a newborn container is killed for memory and the pool is left failed.

@@ -42,8 +42,7 @@ func PoolSSHIsolation(zcpHostname string) string {
 
 // PoolStanza is a part's dev pool as one import: its hostname, PoolType,
 // PoolMinContainers, MaxContainers (DefaultPoolMaxContainers when 0), its
-// subdomain, its vertical scale (Vertical's container counts are not read)
-// and the sshIsolation admitting ZcpHostname among its service variables. It
+// subdomain, its vertical scale (poolVertical) and the sshIsolation admitting ZcpHostname among its service variables. It
 // never carries a credential: GIT_TOKEN reaches a pool another way.
 type PoolStanza struct {
 	Hostname              string
@@ -65,22 +64,26 @@ type poolStanzaService struct {
 	MaxContainers int    `yaml:"maxContainers"`
 	// EnableSubdomainAccess switches the pool's subdomain on: each lease's
 	// preview is the pool's subdomain on the lease's preview port.
-	EnableSubdomainAccess bool                `yaml:"enableSubdomainAccess,omitempty"`
-	VerticalAutoscaling   *poolStanzaVertical `yaml:"verticalAutoscaling,omitempty"`
+	EnableSubdomainAccess bool           `yaml:"enableSubdomainAccess,omitempty"`
+	VerticalAutoscaling   map[string]any `yaml:"verticalAutoscaling"`
 	// Vault holds the pool's own service env. A service-level envVariables
 	// block is deprecated in the import schema, and sshIsolation reaches the
 	// pool's containers only as a service env variable.
 	Vault map[string]string `yaml:"vault"`
 }
 
-type poolStanzaVertical struct {
-	CPUMode string  `yaml:"cpuMode,omitempty"`
-	MinCPU  int     `yaml:"minCpu,omitempty"`
-	MaxCPU  int     `yaml:"maxCpu,omitempty"`
-	MinRAM  float64 `yaml:"minRam,omitempty"`
-	MaxRAM  float64 `yaml:"maxRam,omitempty"`
-	MinDisk float64 `yaml:"minDisk,omitempty"`
-	MaxDisk float64 `yaml:"maxDisk,omitempty"`
+// poolVertical is the vertical scale a pool of serviceType is born with: scale
+// (its container counts not read; nil is none) at no less than the type's
+// floor, nil for a type with neither.
+func poolVertical(serviceType string, scale *Scaling) map[string]any {
+	shape := map[string]any{}
+	if scale != nil {
+		vertical := *scale
+		vertical.MinContainers, vertical.MaxContainers = 0, 0
+		projectScaling(shape, &vertical)
+	}
+	vertical, _ := shape["verticalAutoscaling"].(map[string]any)
+	return ApplyResourceFloor(serviceType, vertical)
 }
 
 // Render is the stanza as the import YAML zcp names for it.
@@ -95,18 +98,8 @@ func (p PoolStanza) Render() (string, error) {
 		MinContainers:         PoolMinContainers,
 		MaxContainers:         maxContainers,
 		EnableSubdomainAccess: p.EnableSubdomainAccess,
+		VerticalAutoscaling:   poolVertical(PoolType, p.Vertical),
 		Vault:                 map[string]string{PoolSSHIsolationKey: PoolSSHIsolation(p.ZcpHostname)},
-	}
-	if s := p.Vertical; s != nil {
-		v := poolStanzaVertical{
-			CPUMode: s.CPUMode,
-			MinCPU:  s.MinCPU, MaxCPU: s.MaxCPU,
-			MinRAM: s.MinRAM, MaxRAM: s.MaxRAM,
-			MinDisk: s.MinDisk, MaxDisk: s.MaxDisk,
-		}
-		if v != (poolStanzaVertical{}) {
-			svc.VerticalAutoscaling = &v
-		}
 	}
 	var buf bytes.Buffer
 	enc := yaml.NewEncoder(&buf)
