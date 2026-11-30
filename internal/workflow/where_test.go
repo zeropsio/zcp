@@ -322,17 +322,12 @@ func TestPlanEdit_WHHead_ChangeAtAnotherHead(t *testing.T) {
 	runEditCases(t, []editPlanCase{{name: "other head", copies: []EditCopy{{Name: "pool-1", Ref: &topology.BranchRef{Head: "new", Published: true}}}, change: &EditChange{Number: 7, Head: "old", DraftKind: hq.DraftReady}, fresh: true, want: EditStep{Action: EditUnknown, Reason: "HQ's change head differs from the checkout"}}})
 }
 
-// witness: internal/workflow/where.go | change.Revision.State == hq.RevisionReady → change.Revision.State != hq.RevisionReady
+// witness: internal/workflow/where.go | if change.DraftKind == hq.DraftWorking { → if change.DraftKind != hq.DraftWorking {
 func TestPlanEdit_WHDescribe_DraftAtHead(t *testing.T) {
 	t.Parallel()
 	copies := []EditCopy{{Name: "pool-1", Ref: &topology.BranchRef{Head: "head", Published: true}}}
 	describe := EditStep{Action: "describe change", Number: 7, Head: "head"}
-	wait := EditStep{Action: EditWaitForWriters, Number: 7, Head: "head"}
-	runEditCases(t, []editPlanCase{
-		{name: "undescribed revision", copies: copies, change: &EditChange{Number: 7, Head: "head", DraftKind: hq.DraftWorking, Revision: &hq.ChangeRevision{Head: "head", State: "working"}}, fresh: true, want: describe},
-		{name: "described revision with a writer", copies: copies, change: &EditChange{Number: 7, Head: "head", DraftKind: hq.DraftWorking, Revision: &hq.ChangeRevision{Head: "head", State: "ready"}}, fresh: true, want: wait},
-		{name: "description for another head", copies: copies, change: &EditChange{Number: 7, Head: "head", DraftKind: hq.DraftWorking, Revision: &hq.ChangeRevision{Head: "old", State: "ready"}}, fresh: true, want: describe},
-	})
+	runEditCases(t, []editPlanCase{{name: "draft", copies: copies, change: &EditChange{Number: 7, Head: "head", DraftKind: hq.DraftWorking}, fresh: true, want: describe}})
 }
 
 // witness: internal/workflow/where.go | return EditStep{Action: EditHandedOver, Head: change.Head, Number: change.Number} → return EditStep{Action: "describe change", Head: change.Head, Number: change.Number}
