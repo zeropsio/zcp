@@ -21,9 +21,11 @@ import (
 )
 
 type previewBinding struct {
-	stage  hq.PreviewStage
-	id     string
-	public bool
+	stage   hq.PreviewStage
+	id      string
+	pool    string
+	dynamic bool
+	public  bool
 }
 
 func preparePreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work previewWork) ([]previewBinding, error) {
@@ -46,7 +48,7 @@ func preparePreviewBindings(ctx context.Context, d devGitDeps, hqc hq.Client, wo
 	if err := reviewResolveSetups(ctx, hqc, work, metas, stages); err != nil {
 		return nil, fmt.Errorf("confirm the complete Preview stage set: %w", err)
 	}
-	bindings, err := previewBindings(ctx, d, stages)
+	bindings, err := previewBindings(ctx, d, stages, metas, work.app, work.build.Repo)
 	if err != nil {
 		return nil, fmt.Errorf("read the stage bindings: %w", err)
 	}
@@ -60,7 +62,7 @@ func preparePreviewBindings(ctx context.Context, d devGitDeps, hqc hq.Client, wo
 	return bindings, nil
 }
 
-func previewBindings(ctx context.Context, d devGitDeps, stages []topology.StageRef) ([]previewBinding, error) {
+func previewBindings(ctx context.Context, d devGitDeps, stages []topology.StageRef, metas []*workflow.ServiceMeta, app, repo string) ([]previewBinding, error) {
 	bindings := make([]previewBinding, 0, len(stages))
 	if len(stages) == 0 {
 		return bindings, nil
@@ -90,7 +92,12 @@ func previewBindings(ctx context.Context, d devGitDeps, stages []topology.StageR
 		}
 		bindings = append(bindings, previewBinding{
 			stage: hq.PreviewStage{Part: stage.Hostname, Setup: stage.SetupName, Stage: host},
-			id:    svc.ID, public: access.Observed.Subdomain == topology.SubdomainOn || len(access.Domains) > 0,
+			id:    svc.ID,
+			pool:  reviewPoolForStage(metas, app, repo, stage.Hostname),
+			dynamic: topology.RuntimeClassFor(
+				svc.ServiceStackTypeInfo.ServiceStackTypeVersionName,
+			) == topology.RuntimeDynamic,
+			public: access.Observed.Subdomain == topology.SubdomainOn || len(access.Domains) > 0,
 		})
 	}
 	return bindings, nil

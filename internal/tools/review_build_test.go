@@ -278,7 +278,7 @@ func TestDescriptionEdit_RBDescribeHead_BindsWordsToCommit(t *testing.T) {
 func TestReviewSetup_RBWorker_PreservesDeclaredReadiness(t *testing.T) {
 	t.Parallel()
 	body := "zerops:\n  - setup: worker\n    run:\n      start: worker\n    deploy:\n      temporaryShutdown: true\n      readinessCheck:\n        exec:\n          command: check-worker\n"
-	got, path, err := ops.ReviewStageSetup(body, "worker", 0, false)
+	got, path, err := ops.ReviewStageSetup(body, "worker", false)
 	if err != nil || path != "" {
 		t.Fatalf("worker setup: path %q, error %v", path, err)
 	}
@@ -304,7 +304,8 @@ func TestReviewSetup_RBWorker_PreservesDeclaredReadiness(t *testing.T) {
 func TestReviewSetup_RBReadiness_PublicStage_UsesProbePath(t *testing.T) {
 	t.Parallel()
 	body := "zerops:\n  - setup: base\n    run:\n      healthCheck:\n        httpGet:\n          path: /ready\n  - setup: web\n    extends: base\n    deploy:\n      temporaryShutdown: true\n"
-	got, path, err := ops.ReviewStageSetup(body, "web", 3000, true)
+	body = strings.Replace(body, "path: /ready", "path: /ready\n          port: 3000", 1)
+	got, path, err := ops.ReviewStageSetup(body, "web", true)
 	if err != nil || path != "/ready" {
 		t.Fatalf("public setup: path %q, error %v", path, err)
 	}
@@ -327,6 +328,80 @@ func TestReviewSetup_RBReadiness_PublicStage_UsesProbePath(t *testing.T) {
 	check := doc.Zerops[1].Deploy.ReadinessCheck.HTTPGet
 	if doc.Zerops[1].Deploy.TemporaryShutdown || check.Path != path || check.Port != 3000 {
 		t.Fatalf("public deploy: %+v", doc.Zerops[1].Deploy)
+	}
+}
+
+// witness: internal/tools/review_build_run.go | s.public || listens → s.public
+// witness: internal/ops/review_readiness.go | port, hasPort := reviewSetupHTTPPort(entry, get) → port, hasPort := 0, false
+func TestReviewStage_RBListener_PooledListenerNeedsCandidatePort(t *testing.T) {
+	t.Parallel()
+	const (
+		noPort   = "zerops:\n  - setup: app\n    run:\n      start: zsc noop --silent\n"
+		withPort = "zerops:\n  - setup: app\n    run:\n      start: node server.js\n      ports:\n        - port: 3000\n          httpSupport: true\n"
+		listener = `{"version":1,"servers":[{"name":"apppool-1","port":3000,"command":"node server.js","service":"apppool"}]}`
+		worker   = `{"version":1,"servers":[{"name":"worker","command":"node worker.js","service":"apppool"}]}`
+	)
+	metas := []*workflow.ServiceMeta{{
+		Hostname: "apppool", DevPool: &workflow.DevPoolRef{},
+		HQ:     &workflow.HQRepoRef{AppID: "app", Repo: "code"},
+		Stages: []topology.StageRef{{Hostname: "appstage", SetupName: "app"}},
+	}}
+	pool := reviewPoolForStage(metas, "app", "code", "appstage")
+	if pool != "apppool" {
+		t.Fatalf("stage pool = %q, want apppool", pool)
+	}
+	for _, row := range []struct {
+		name, yaml, declaration string
+		wantBuild               bool
+	}{
+		{name: "listening part without a stage port", yaml: noPort, declaration: listener},
+		{name: "worker without a listener", yaml: noPort, declaration: worker, wantBuild: true},
+		{name: "candidate adds the stage port", yaml: withPort, declaration: listener, wantBuild: true},
+	} {
+		d := previewTestDeps(t)
+		mock := d.client.(*platform.Mock).
+			WithServices([]platform.ServiceStack{{
+				ID: "stage", Name: "appstage", ProjectID: "project", Status: "ACTIVE",
+				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"},
+			}}).
+			WithError("BuildAndDeployAppVersion", errors.New("stop after opening the candidate source"))
+		client := &previewSubmission{Client: mock}
+		d.client = client
+		report := previewReport{hq: previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
+			_, reply := previewAnswerProgress(t, req, "build-1")
+			return reply, nil
+		}), buildID: "build-1", last: hq.PreviewBuildProgress{TakeID: "take-1"}}
+		source := reviewTestSource{yaml: row.yaml, devServers: row.declaration}
+		run := previewStageRun{d: d, work: &previewWork{}, release: func() {}, deploy: source,
+			repository: "app/code", candidate: "candidate", report: &report}
+		binding := previewBinding{stage: hq.PreviewStage{Part: "appstage", Setup: "app", Stage: "appstage"},
+			id: "stage", pool: pool, dynamic: true}
+		part, _, err := previewTestPass(t, &run, binding, partUnread)
+		if err != nil {
+			t.Fatalf("%s: %v", row.name, err)
+		}
+		if row.wantBuild {
+			if client.creates != 1 || part.Outcome == reviewOutcomeFailed {
+				t.Errorf("%s: candidate creations %d, part %+v; want one private/candidate-port build", row.name, client.creates, part)
+			}
+			continue
+		}
+		if client.creates != 0 || part.Outcome != reviewOutcomeFailed || part.Phase != reviewPhaseBuild {
+			t.Errorf("%s: candidate creations %d, part %+v; want a build refusal", row.name, client.creates, part)
+		}
+		for _, want := range []string{"apppool-1", "3000", "setup app", "run.ports", "real start"} {
+			if !strings.Contains(part.Reason, want) {
+				t.Errorf("%s: reason %q lacks %q", row.name, part.Reason, want)
+			}
+		}
+	}
+
+	rewritten, _, err := ops.ReviewStageSetup(withPort, "app", true)
+	if err != nil {
+		t.Fatalf("candidate port: %v", err)
+	}
+	if readiness := ops.ReviewReadinessOf(rewritten, "app"); readiness.Port != 3000 {
+		t.Errorf("candidate readiness = %+v, want its own port 3000", readiness)
 	}
 }
 
@@ -965,8 +1040,9 @@ func TestPreviewPass_RBStuck_AStuckCandidateHoldsBackEverySubmission(t *testing.
 }
 
 type reviewTestSource struct {
-	yaml string
-	err  error
+	yaml       string
+	devServers string
+	err        error
 }
 
 const reviewTestTree = "cccccccccccccccccccccccccccccccccccccccc"
@@ -978,7 +1054,7 @@ func (s reviewTestSource) Open(_ context.Context, repository, _ string) (ops.Com
 	if repository != "app/code" {
 		return ops.CommitSource{}, errors.New("wrong repository")
 	}
-	return ops.CommitSource{Tree: reviewTestTree, ZeropsYaml: s.yaml, Archive: io.NopCloser(strings.NewReader(""))}, nil
+	return ops.CommitSource{Tree: reviewTestTree, ZeropsYaml: s.yaml, DevServersJSON: s.devServers, Archive: io.NopCloser(strings.NewReader(""))}, nil
 }
 
 func previewAnswerProgress(t *testing.T, req *http.Request, id string) (hq.PreviewBuildProgress, *http.Response) {
@@ -1745,12 +1821,12 @@ func (s *previewPublicStage) EnableSubdomainAccess(_ context.Context, _ string) 
 func TestReviewStage_RBSetupFail_InvalidSetup_ReportsFailure(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		yaml string
-		err  error
+		yaml, want string
+		err        error
 	}{
-		{"zerops: [", nil},
-		{"zerops: [{setup:other}]", nil},
-		{"", &ops.MissingDeployConfigError{Tree: "abc"}},
+		{yaml: "zerops: [", want: "read stage setup"},
+		{yaml: "zerops: [{setup:other}]", want: "setup api is not in the version's zerops.yaml"},
+		{err: &ops.MissingDeployConfigError{Tree: "abc"}, want: "commit abc has no zerops.yaml or zerops.yml"},
 	} {
 		d := previewTestDeps(t)
 		report := previewReport{hq: previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
@@ -1760,7 +1836,7 @@ func TestReviewStage_RBSetupFail_InvalidSetup_ReportsFailure(t *testing.T) {
 		runner := previewStageRun{d: d, work: &previewWork{}, release: func() {}, deploy: reviewTestSource{yaml: tc.yaml, err: tc.err}, repository: "app/code", candidate: "candidate", report: &report}
 		binding := previewTestBinding()
 		part, _, err := previewTestPass(t, &runner, binding, partUnread)
-		if err != nil || part.Outcome != "failed" || part.Phase != "build" || part.Reason != "the stage setup is missing or invalid" {
+		if err != nil || part.Outcome != "failed" || part.Phase != "build" || !strings.Contains(part.Reason, tc.want) {
 			t.Errorf("invalid setup: %+v, error %v", part, err)
 		}
 	}

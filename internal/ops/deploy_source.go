@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/platform"
 )
@@ -28,7 +29,8 @@ import (
 type DeploySource interface {
 	// Open reads commit in repository (as ServiceMeta holds it for the
 	// service: `<appId>/<name>`): the archive the Zerops upload takes and
-	// the commit's zerops.yaml. The caller closes the archive.
+	// the commit's zerops.yaml and optional dev-server declaration. The
+	// caller closes the archive.
 	Open(ctx context.Context, repository, commit string) (CommitSource, error)
 }
 
@@ -40,6 +42,9 @@ type CommitSource struct {
 	// none), read from the commit as HQ reads it, whatever .deployignore
 	// leaves out of the archive.
 	ZeropsYaml string
+	// DevServersJSON is the commit's optional .zcp/dev-servers.json, read
+	// from the same tree as ZeropsYaml and before .deployignore.
+	DevServersJSON string
 	// Tree is the Git tree before .deployignore and setup adjustments.
 	Tree string
 }
@@ -192,6 +197,10 @@ func (g sourceGit) openMerge(ctx context.Context, repoURL, main, head string) (C
 	if err != nil {
 		return CommitSource{}, err
 	}
+	devServers, err := g.optionalBlob(ctx, tree, devsup.DeclarationPath)
+	if err != nil {
+		return CommitSource{}, err
+	}
 	empty := filepath.Join(g.dir, "no-worktree")
 	if err := os.Mkdir(empty, 0o700); err != nil {
 		return CommitSource{}, fmt.Errorf("review source worktree: %w", err)
@@ -204,7 +213,7 @@ func (g sourceGit) openMerge(ctx context.Context, repoURL, main, head string) (C
 	if err != nil {
 		return CommitSource{}, err
 	}
-	return CommitSource{Archive: archive, ZeropsYaml: yaml, Tree: tree}, nil
+	return CommitSource{Archive: archive, ZeropsYaml: yaml, DevServersJSON: devServers, Tree: tree}, nil
 }
 
 // removeLeftScratches removes the scratch directories of deploy sources
@@ -259,6 +268,10 @@ func (g sourceGit) open(ctx context.Context, repoURL, commit string) (CommitSour
 	if err != nil {
 		return CommitSource{}, err
 	}
+	devServers, err := g.optionalBlob(ctx, commit, devsup.DeclarationPath)
+	if err != nil {
+		return CommitSource{}, err
+	}
 	empty := filepath.Join(g.dir, "no-worktree")
 	if err := os.Mkdir(empty, 0o700); err != nil {
 		return CommitSource{}, &deployError{class: platform.ClassFailed, step: "deploy source", err: err}
@@ -271,7 +284,16 @@ func (g sourceGit) open(ctx context.Context, repoURL, commit string) (CommitSour
 	if err != nil {
 		return CommitSource{}, err
 	}
-	return CommitSource{Archive: archive, ZeropsYaml: yaml}, nil
+	return CommitSource{Archive: archive, ZeropsYaml: yaml, DevServersJSON: devServers}, nil
+}
+
+// optionalBlob reads name from commit without making its absence an error.
+func (g sourceGit) optionalBlob(ctx context.Context, commit, name string) (string, error) {
+	entry, err := g.run(ctx, nil, "ls-tree", "-z", commit, "--", name)
+	if err != nil || entry == "" {
+		return "", err
+	}
+	return g.run(ctx, nil, "cat-file", "blob", commit+":"+name)
 }
 
 // zeropsYaml is the commit's root zerops.yaml, zerops.yml when it has
