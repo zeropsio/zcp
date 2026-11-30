@@ -24,7 +24,7 @@ import (
 func TestDescribe_HCDescribe_HandoverNamesAccept(t *testing.T) {
 	t.Parallel()
 	const head = hqtest.PreviewHead
-	const workingDraft = `{"number":7,"head":"` + head + `","revision":{"head":"` + head + `","state":%q},"standing":` + hqtest.ChangeDraftWorking + `}`
+	const workingDraft = `{"number":7,"head":"` + head + `","standing":` + hqtest.ChangeDraftWorking + `}`
 	const draftURL = "https://devpool-abc1-9003.prg1.zerops.app"
 	servers := ops.DevServerStates(t.Context(), leasePoolMock(true), "proj-1", &ops.DevServerResult{
 		Hostname: "devpool-3", Pool: "devpool", Read: &ops.DevServers{
@@ -36,19 +36,17 @@ func TestDescribe_HCDescribe_HandoverNamesAccept(t *testing.T) {
 		},
 	})
 	for _, tc := range []struct {
-		name            string
-		answer          string
-		dirtyCopy       bool
-		servers         []topology.DevServerState
-		wantDraft       []string
-		canAccept       bool
-		waitsForWriters bool
+		name      string
+		answer    string
+		dirtyCopy bool
+		servers   []topology.DevServerState
+		wantDraft []string
+		canAccept bool
 	}{
 		{name: "ready with a running draft", answer: hqtest.ChangeEditReady, servers: servers, wantDraft: []string{draftURL}, canAccept: true},
 		{name: "ready without a running draft", answer: hqtest.ChangeEditReady, servers: []topology.DevServerState{{URL: draftURL, Status: "stopped"}}, canAccept: true},
 		{name: "another copy has work", answer: hqtest.ChangeEditReady, dirtyCopy: true, servers: servers},
-		{name: "working with a ready revision", answer: fmt.Sprintf(workingDraft, "ready"), waitsForWriters: true},
-		{name: "working with an undescribed revision", answer: fmt.Sprintf(workingDraft, "working")},
+		{name: "working", answer: workingDraft},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -73,8 +71,8 @@ func TestDescribe_HCDescribe_HandoverNamesAccept(t *testing.T) {
 			if strings.Contains(got.Message, "You can look at it now at "+draftURL) != (len(tc.wantDraft) > 0) {
 				t.Errorf("handover = %q, want to offer addresses %v", got.Message, tc.wantDraft)
 			}
-			if mentionsAccept := tc.canAccept || tc.waitsForWriters; strings.Contains(got.Message, "Accept") != mentionsAccept {
-				t.Errorf("handover = %q, want Accept mentioned: %v", got.Message, mentionsAccept)
+			if strings.Contains(got.Message, "Accept") != tc.canAccept {
+				t.Errorf("handover = %q, want Accept mentioned: %v", got.Message, tc.canAccept)
 			}
 			t.Logf("%s: %s", step.Action, got.Message)
 		})

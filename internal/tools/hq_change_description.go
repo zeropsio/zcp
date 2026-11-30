@@ -260,7 +260,7 @@ func editChange(current *hq.Change, repo string) *workflow.EditChange {
 	if current.Head != nil {
 		head = *current.Head
 	}
-	change := &workflow.EditChange{Number: current.Number, Repo: repo, Head: head, Revision: current.Revision, Behind: current.Behind}
+	change := &workflow.EditChange{Number: current.Number, Repo: repo, Head: head, Behind: current.Behind}
 	if current.Standing.Draft != nil {
 		change.DraftKind, change.DraftReason = current.Standing.Draft.Kind, current.Standing.Draft.Reason
 	}
@@ -277,8 +277,7 @@ func (r *changeDescriptionResult) handover(head string, step workflow.EditStep, 
 		name = changeName(number, &current.Standing, current.AcceptedVersion != nil)
 	}
 	prefix := fmt.Sprintf("Description saved for %s at %s", name, workflow.ShortEditHead(head))
-	atDescribedHead := step.Head == head && step.Number == number
-	handedOver := atDescribedHead && step.Action == workflow.EditHandedOver
+	handedOver := step.Action == workflow.EditHandedOver && step.Head == head && step.Number == number
 	switch {
 	case handedOver && current != nil &&
 		current.Standing.Draft != nil && current.Standing.Draft.Kind == hq.DraftReady:
@@ -294,13 +293,11 @@ func (r *changeDescriptionResult) handover(head string, step workflow.EditStep, 
 		r.Message += " Direct the author to press Accept on the Draft in Mate to put this version on the Preview. End your turn."
 	case handedOver:
 		r.Message = prefix + ". This version is already accepted, so nothing waits for the author's Accept. End your turn."
-	case atDescribedHead && step.Action == workflow.EditWaitForWriters:
-		r.Message = fmt.Sprintf("Description saved for draft #%d. %s.", number, step.Words())
 	case step.Action == workflow.EditAccepting:
 		r.Message = prefix + ": " + step.Words() + "."
 	case step.Action == "commit" && step.Copy != "":
 		r.Message = fmt.Sprintf("%s, but %s holds uncommitted work: not handed over.", prefix, step.Copy)
-	case step.Action == workflow.EditHandedOver || step.Action == workflow.EditWaitForWriters:
+	case step.Action == workflow.EditHandedOver:
 		r.Message = prefix + ", but the branch now points to other work or another commit. The draft was not handed over."
 	default:
 		r.Message = prefix + ", but not handed over: " + step.Words() + "."

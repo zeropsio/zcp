@@ -397,7 +397,7 @@ func TestDescription_WGNeedCopy_NamesLeaseOrClassicNextStep(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/hq_change_description.go | atDescribedHead := step.Head == head && step.Number == number → atDescribedHead := step.Head != head && step.Number == number
+// witness: internal/tools/hq_change_description.go | step.Head == head && step.Number == number → step.Head != head && step.Number == number
 func TestDescribed_WGDescribedHead_OnlySameCommitHandedOver(t *testing.T) {
 	t.Parallel()
 	head := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
@@ -405,20 +405,17 @@ func TestDescribed_WGDescribedHead_OnlySameCommitHandedOver(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
 		step       workflow.EditStep
-		draftKind  string
 		wantAccept bool
 	}{
-		{"same change and head", workflow.EditStep{Action: workflow.EditHandedOver, Head: head, Number: 7}, hq.DraftReady, true},
-		{"other head", workflow.EditStep{Action: workflow.EditHandedOver, Head: other, Number: 7}, hq.DraftReady, false},
-		{"other change", workflow.EditStep{Action: workflow.EditHandedOver, Head: head, Number: 8}, hq.DraftReady, false},
-		{"writer at described head", workflow.EditStep{Action: workflow.EditWaitForWriters, Head: head, Number: 7}, hq.DraftWorking, true},
-		{"writer at another head", workflow.EditStep{Action: workflow.EditWaitForWriters, Head: other, Number: 7}, hq.DraftWorking, false},
-		{"other copy dirty", workflow.EditStep{Action: "commit", Copy: "pool-2"}, hq.DraftReady, false},
-		{"unknown", workflow.EditStep{Action: workflow.EditUnknown, Reason: "HQ was not read"}, hq.DraftReady, false},
+		{"same change and head", workflow.EditStep{Action: workflow.EditHandedOver, Head: head, Number: 7}, true},
+		{"other head", workflow.EditStep{Action: workflow.EditHandedOver, Head: other, Number: 7}, false},
+		{"other change", workflow.EditStep{Action: workflow.EditHandedOver, Head: head, Number: 8}, false},
+		{"other copy dirty", workflow.EditStep{Action: "commit", Copy: "pool-2"}, false},
+		{"unknown", workflow.EditStep{Action: workflow.EditUnknown, Reason: "HQ was not read"}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			current := &hq.Change{Number: 7, Standing: hq.ChangeStanding{Draft: &hq.StandingSide{Kind: tc.draftKind}}}
+			current := &hq.Change{Number: 7, Standing: hq.ChangeStanding{Draft: &hq.StandingSide{Kind: hq.DraftReady}}}
 			answer := changeDescriptionResult{PullRequest: 7}
 			answer.handover(head, tc.step, current, func() []topology.DevServerState { return nil })
 			if got := strings.Contains(answer.Message, "Accept"); got != tc.wantAccept {
