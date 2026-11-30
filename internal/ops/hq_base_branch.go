@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/zeropsio/zcp/internal/hq"
 )
 
 // The git zcp runs against a Mate's HQ in a pair's checkout: the wiring puts
@@ -17,7 +19,7 @@ const baseBranch = "main"
 
 // HQGitBound is the safety cap on one git command against HQ in all: a
 // transfer HQ keeps feeding is legitimate work however long it takes, so what
-// bounds it is the stall (hqGitStallSeconds). The cap catches the rest, a
+// bounds it is the stall (hq.GitStallSeconds). The cap catches the rest, a
 // connect HQ never answers among them, which curl would wait 300 s for; it
 // stays under the SSH runner's 5 min, so git
 // ends itself before the session is cut. A container without `timeout` runs
@@ -25,10 +27,6 @@ const baseBranch = "main"
 //
 //nolint:gochecknoglobals // tuning knob, initialized; test-narrowed
 var HQGitBound = 4 * time.Minute
-
-// hqGitStallSeconds ends a transfer HQ stops feeding, with git's own words:
-// below 1 byte/s for this long.
-const hqGitStallSeconds = 10
 
 // hqGit is `git <args>` against HQ — args already shell-quoted, the
 // credential helper among them — bounded by HQGitBound and the stall bound,
@@ -39,7 +37,7 @@ func hqGit(args string) string {
 	seconds := max(1, int(HQGitBound/time.Second))
 	return fmt.Sprintf(`{ if command -v timeout >/dev/null 2>&1; then bound="timeout %d"; else bound=; fi; `+
 		`GIT_TERMINAL_PROMPT=0 LC_ALL=C $bound git -c http.lowSpeedLimit=1 -c http.lowSpeedTime=%d %s; }`,
-		seconds, hqGitStallSeconds, args)
+		seconds, hq.GitStallSeconds, args)
 }
 
 // BuildBaseBranchCommand puts a Mate pair's working copy on `main`, SHARING

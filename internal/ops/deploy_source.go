@@ -237,9 +237,9 @@ const deployIgnore = ".deployignore"
 // stop.
 const gitWaitDelay = 5 * time.Second
 
-// fetchLowSpeed is the fetch's bound: git gives up once it moved under
-// 1 KiB/s for a minute, so a fetch HQ stopped answering ends.
-var fetchLowSpeed = []string{"-c", "http.lowSpeedLimit=1024", "-c", "http.lowSpeedTime=60"}
+// fetchLowSpeed is the fetch's bound, zcp's bound on git against HQ: a
+// fetch HQ stopped answering ends (hq.GitStallSeconds).
+var fetchLowSpeed = []string{"-c", "http.lowSpeedLimit=1", "-c", "http.lowSpeedTime=" + strconv.Itoa(hq.GitStallSeconds)}
 
 // open fetches commit and answers its zerops.yaml and its archive: the
 // commit's tree, less what its root .deployignore names when it has one.

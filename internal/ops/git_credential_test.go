@@ -394,7 +394,7 @@ func TestPersistedCredentialHelper_TheMatesShellAsksZcp(t *testing.T) {
 func TestBuildGitSessionAuthProbeCommand_BoundedAgainstHQ(t *testing.T) {
 	t.Parallel()
 	const hq = "https://hq.example"
-	if got := BuildGitSessionAuthProbeCommand(hq+"/git/a1/appdev.git", hq); !strings.Contains(got, "http.lowSpeedTime=10") {
+	if got := BuildGitSessionAuthProbeCommand(hq+"/git/a1/appdev.git", hq); !strings.Contains(got, "http.lowSpeedTime=30") {
 		t.Errorf("the probe against HQ is not bounded:\n%s", got)
 	}
 	if got := BuildGitSessionAuthProbeCommand("https://github.com/o/r.git", hq); strings.Contains(got, "lowSpeed") {

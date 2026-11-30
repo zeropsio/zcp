@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops/git"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
@@ -62,7 +63,7 @@ const leaseWarmStateFile = "zcp-warm"
 // leaseWarmCloneWait is how long a checkout waits for a running clone of its
 // own repository before it stops it: a clone that started before the checkout
 // finishes no later than a fresh one would, and a stalled transfer ends itself
-// (GIT_HTTP_LOW_SPEED_*).
+// (GIT_HTTP_LOW_SPEED_*, hq.GitStallSeconds).
 const leaseWarmCloneWait = 3 * time.Minute
 
 // leaseWarmCloneLaunchTimeout bounds one try of a detached launch: the ssh
@@ -189,7 +190,7 @@ func leaseWarmCloneCommand(workDir, repo, hqURL, tokenScope string, held bool) s
 		"flock -n " + fd + " || exit " + leaseWarmCloneNothingExit,
 		"cd " + wd + " || exit 1",
 		"[ -e .git ] && exit " + leaseWarmCloneNothingExit,
-		"export GIT_TERMINAL_PROMPT=0 GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=30",
+		"export GIT_TERMINAL_PROMPT=0 GIT_HTTP_LOW_SPEED_LIMIT=1 GIT_HTTP_LOW_SPEED_TIME=" + strconv.Itoa(hq.GitStallSeconds),
 		"git init -q || exit 1",
 		`printf 'repo %s\npid %s\n' ` + q(leaseWarmRepoKey(repo)) + ` "$$" > ` + state + " || exit 1",
 		"git remote add origin " + q(repo) + " && " +

@@ -57,12 +57,19 @@ func (c Client) gitEnv() []string {
 		"GIT_CONFIG_KEY_0=http."+c.Address()+"/.extraHeader",
 		"GIT_CONFIG_VALUE_0="+header,
 		"GIT_TERMINAL_PROMPT=0",
-		// A transfer from HQ slower than 1 KB/s for 30 s is cut: a stalled
-		// fetch never holds its caller.
-		"GIT_HTTP_LOW_SPEED_LIMIT=1000",
-		"GIT_HTTP_LOW_SPEED_TIME=30",
+		"GIT_HTTP_LOW_SPEED_LIMIT=1",
+		"GIT_HTTP_LOW_SPEED_TIME="+strconv.Itoa(GitStallSeconds),
 	)
 }
+
+// GitStallSeconds bounds every git zcp runs against HQ: a transfer under
+// 1 byte/s for this long ends ("Operation too slow"), so a dead connection
+// never holds its caller. The rate is curl's lowest on purpose: while it
+// counts a large repository's objects, upload-pack sends nothing but 5-byte
+// keepalives, and any higher rate cuts a working answer. Curl reads the rate
+// over its last 5 s, so keepalives keep the answer alive only when they come
+// at least every 2 s; git's default of every 5 s reads as 0 bytes/s.
+const GitStallSeconds = 30
 
 // OpenScratch is an empty scratch repository for the repository repo of the
 // application appID. Close removes it.

@@ -13,7 +13,7 @@ import (
 // command and never global config, ends a transfer HQ stops feeding.
 func TestHQGit_EveryCommandCarriesTheStallBound(t *testing.T) {
 	t.Parallel()
-	if command := BuildBaseBranchCommand("/var/www"); !strings.Contains(command, "-c http.lowSpeedLimit=1 -c http.lowSpeedTime=10") {
+	if command := BuildBaseBranchCommand("/var/www"); !strings.Contains(command, "-c http.lowSpeedLimit=1 -c http.lowSpeedTime=30") {
 		t.Errorf("the base branch step runs git against HQ without the stall bound:\n%s", command)
 	}
 }

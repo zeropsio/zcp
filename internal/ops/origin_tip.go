@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
@@ -54,7 +55,7 @@ type originBounds struct {
 
 // defaultOriginBounds are the bounds of every origin read, list and tag.
 func defaultOriginBounds() originBounds {
-	return originBounds{call: 2 * time.Minute, stallSeconds: hqGitStallSeconds}
+	return originBounds{call: 2 * time.Minute, stallSeconds: hq.GitStallSeconds}
 }
 
 // originGitWaitDelay is how long a git call killed at its deadline may keep
