@@ -198,6 +198,43 @@ func TestOpenChange_HCTaskRefusal_PreservesHQReason(t *testing.T) {
 	}
 }
 
+// witness: internal/tools/hq_change_open.go | refusal.APICode = reasonTooManyOpen → refusal.APICode = ""
+func TestOpenChange_HCOpenLimit_CarriesHQsReasonBesideTheWords(t *testing.T) {
+	t.Parallel()
+	lab := newHQLab(t)
+	lab.wire()
+	for i := 1; i <= labOpenCap; i++ {
+		if answer, text, isError := lab.openChangeFrom(fmt.Sprintf("work-%d", i), fmt.Sprintf("Work %d", i)); isError || !answer.Created {
+			t.Fatalf("open #%d: %s", i, text)
+		}
+	}
+	// With the Mate's state, then with none to read.
+	for _, stateRead := range []bool{true, false} {
+		if !stateRead {
+			if err := os.Remove(lab.rt.HQ.StatePath); err != nil {
+				t.Fatal(err)
+			}
+		}
+		_, text, isError := lab.openChangeFrom("work-6", "Work 6")
+		var answer ErrorWire
+		if err := json.Unmarshal([]byte(text), &answer); err != nil || !isError {
+			t.Fatalf("state read %t: want a refusal, got %v: %s", stateRead, err, text)
+		}
+		if answer.Code != platform.ErrPrerequisiteMissing || answer.APICode != "too_many_open" || answer.Class != platform.ClassRefused {
+			t.Errorf("state read %t: code %q, apiCode %q, class %q; want %q, too_many_open, refused", stateRead, answer.Code, answer.APICode, answer.Class, platform.ErrPrerequisiteMissing)
+		}
+		if !strings.Contains(answer.Error, "Nothing was opened") || !strings.Contains(answer.Suggestion, "must merge or an open draft must be discarded") {
+			t.Errorf("state read %t: the refusal lost its words: %s", stateRead, text)
+		}
+		for i := 1; i <= labOpenCap; i++ {
+			named := fmt.Sprintf(`#%d on "work-%d"`, i, i)
+			if strings.Contains(answer.Error, named) != stateRead {
+				t.Errorf("state read %t: want the refusal to name %s only then: %s", stateRead, named, answer.Error)
+			}
+		}
+	}
+}
+
 // witness: internal/tools/hq_change_open.go | c.Repo != target.Repo || c.Branch != branch || !hq.ChangeIsOpen(c.State) || c.Handed → c.Repo != target.Repo || !hq.ChangeIsOpen(c.State) || c.Handed
 func TestOpenChange_HCBranchRead_MatchesTheAddressedBranch(t *testing.T) {
 	t.Parallel()

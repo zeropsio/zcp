@@ -306,7 +306,7 @@ func openChangeAtHQ(ctx context.Context, hqc hq.Client, stateDir string, target 
 			return hq.OpenedChange{}, "", branchNotOwn(branch)
 		case "invalid_ref":
 			return hq.OpenedChange{}, "", notABranchName(branch)
-		case "too_many_open":
+		case reasonTooManyOpen:
 			return hq.OpenedChange{}, "", tooManyOpen(target, branch, state, stateErr)
 		}
 	}
@@ -480,6 +480,9 @@ func handedElsewhere(handed []hq.MateChange, repo string) string {
 	return fmt.Sprintf(" Handed to this Mate from a Mate that is gone, %s in %q stays open too, its work on its own branch.", strings.Join(named, " and "), repo)
 }
 
+// reasonTooManyOpen is HQ's reason for an open past its limit.
+const reasonTooManyOpen = "too_many_open"
+
 // tooManyOpen refuses an open past as many open changes as HQ keeps the Mate
 // in the repository, naming them from the Mate's state when it was read — a
 // handed one labelled. Each unrelated draft stays separate.
@@ -504,8 +507,10 @@ func tooManyOpen(target changeTarget, branch string, state hq.MateState, stateEr
 		held += ": " + strings.Join(named, ", ")
 	}
 	suggestion := `An open change must merge or an open draft must be discarded before another can be opened. You can close an abandoned draft of this Mate with zerops_workflow action="close-change" branch="<its branch>". Keep unrelated drafts separate. The branch you pushed is kept.`
-	return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+	refusal := platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 		fmt.Sprintf("Nothing was opened for %q: this Mate already holds, in %q, %s.", branch, target.Repo, held), suggestion)
+	refusal.APICode = reasonTooManyOpen
+	return refusal
 }
 
 // changeBranchOf is the branch a change is opened from, as its short name:

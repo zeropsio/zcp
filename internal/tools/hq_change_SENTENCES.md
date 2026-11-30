@@ -3,6 +3,7 @@
 - HC-LEASETASK — A status envelope carries the task of a told lease and omits the task of an untold lease, including when it can only read the records.
 - HC-OPENTASK — An open carries the task of its lease's branch; an untold lease, a classic pair and a recipe open without `task`.
 - HC-TASKREFUSAL — The open tool preserves HQ's `not_taken_here` and `task_differs` reasons as separate refusals.
+- HC-OPENLIMIT — Past HQ's open limit the open's refusal carries HQ's reason `too_many_open` as its apiCode and the refused class beside the words that name the open ones. Breaks: the Mate's client cannot tell a full limit from a draft that needs a fix.
 - HC-LATETASK — The first tell reuses this Mate's change already open on its branch; a branch with no known open sends nothing, and an unanswered replay keeps the task for the next open.
 - HC-BRANCHREAD — When HQ's open reply is lost, a change in the Mate's state answers only the branch it belongs to. Breaks: a sibling change is reported as the new branch's change.
 - HC-OPENWORDS — A newly opened branch is a draft, and a branch with an accepted version is a change even when it has newer draft work. Breaks: the Mate calls a draft a change before its author presses Accept.
