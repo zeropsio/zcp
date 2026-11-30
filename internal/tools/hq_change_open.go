@@ -28,6 +28,7 @@ type changeOpenResult struct {
 	Branch         string             `json:"branch,omitempty"`
 	PullRequest    int                `json:"pullRequest"`
 	PullRequestURL string             `json:"pullRequestUrl"`
+	Task           string             `json:"task,omitempty"`
 	Created        bool               `json:"created"`
 	Message        string             `json:"message"`
 	Holds          []hq.ChangeHolding `json:"holds,omitempty"`
@@ -104,6 +105,12 @@ func handleOpenChange(
 		return convertError(err, WithRecoveryStatus()), nil, nil
 	}
 	defer unlock()
+	if rt.TakenTask != "" {
+		if opening.Task != "" && opening.Task != rt.TakenTask {
+			return convertError(openTaskRefusal("task_differs"), WithRecoveryStatus()), nil, nil
+		}
+		opening.Task = rt.TakenTask
+	}
 
 	// The Mate's state says how the repository's code is kept and names the
 	// changes handed to it. One on this branch is its change, and HQ is not asked
@@ -167,6 +174,7 @@ func handleOpenChange(
 	number := opened.Change.Number
 	result.PullRequest, result.Created = number, opened.Created
 	result.PullRequestURL = hqc.ChangeURL(target.AppID, target.Repo, number)
+	result.Task = opening.Task
 	result.Branch = opened.Change.Branch
 	result.Holds = opened.Change.Holds
 	source := workflow.HQChangeFromOpen

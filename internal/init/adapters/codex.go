@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/zeropsio/zcp/internal/runtime"
 )
 
 // Canonical MCP server name. Matches templates/mcp-config.json and
@@ -174,6 +176,7 @@ func codexMCPServerEntry() map[string]any {
 			// The gates runtime.Detect reads.
 			"ZCP_MATE_ENABLED",
 			"ZCP_AUTHORING",
+			runtime.TakenTaskEnv,
 			// Process basics for subprocess execution.
 			"PATH",
 			"HOME",

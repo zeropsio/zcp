@@ -426,7 +426,12 @@ func runServer(mcpStdout io.Writer, tel telemetry.Emitter) (*server.Server, erro
 	// (a crewmate under Cursor) is still the Mate's and still reaches HQ
 	// (docs/spec-mate.md §2.0).
 	getenv := mate.LiveLookup(mate.LiveEnvStorePath)
-	rtInfo := runtime.DetectFrom(getenv)
+	rtInfo := runtime.DetectFrom(func(name string) string {
+		if name == runtime.TakenTaskEnv {
+			return os.Getenv(name)
+		}
+		return getenv(name)
+	})
 	// Org mode (docs/spec-mate.md §2.11, §3.11): the Chief HQ says this Mate
 	// answers to names the project this serve belongs to.
 	if rtInfo.MateEnabled {

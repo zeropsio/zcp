@@ -273,7 +273,7 @@ func (c Client) OpenChange(ctx context.Context, repo, title, branch string) (Ope
 	return c.OpenChangeWithTask(ctx, repo, title, branch, "")
 }
 
-// OpenChangeWithTask names the lease's task on the opening write. HQ validates
+// OpenChangeWithTask names the task on the opening write. HQ validates
 // the task and owns the link, including when the write reuses an open change.
 func (c Client) OpenChangeWithTask(ctx context.Context, repo, title, branch, task string) (OpenedChange, error) {
 	return c.OpenChangeWithLease(ctx, repo, title, branch, task, nil)

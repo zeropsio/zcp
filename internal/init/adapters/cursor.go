@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/zeropsio/zcp/internal/runtime"
 )
 
 // Cursor implements Adapter for the Cursor IDE's headless CLI
@@ -204,10 +206,11 @@ func cursorMCPServerEntry() map[string]any {
 		"command": "zcp",
 		"args":    []any{"serve"},
 		"env": map[string]any{
-			"ZCP_API_KEY": "${env:ZCP_API_KEY}",
-			"serviceId":   "${env:serviceId}",
-			"hostname":    "${env:hostname}",
-			"projectId":   "${env:projectId}",
+			"ZCP_API_KEY":        "${env:ZCP_API_KEY}",
+			"serviceId":          "${env:serviceId}",
+			"hostname":           "${env:hostname}",
+			"projectId":          "${env:projectId}",
+			runtime.TakenTaskEnv: "${env:" + runtime.TakenTaskEnv + "}",
 		},
 	}
 }

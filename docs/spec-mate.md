@@ -1494,10 +1494,18 @@ The same tell again answers the record with no write. Exit 3 answers `{"refused"
 already names another task. Exit 1 answers `{"error":"…","code":"…"}` when the tell could not
 be applied.
 
-The open for a lease's branch sends its task as `task` in `POST /api/mate/changes` (HQ
-`spec/protocol.md`, Opening). An open with no task on its lease omits the key, as do opens from a
-classic dev pair or for a recipe. HQ refuses `409 conflict` with `not_taken_here` if the task is
-no longer this Mate's and `task_differs` if the branch's change carries another task. If zcp already
+The Mate server supplies its run's taken Board task as `ZCP_TAKEN_TASK_ID=<task UUID>` in the
+environment of the provider session's `zcp serve`. It starts a session with the run's value before
+sending work with a different task or no task. An absent, blank or malformed value counts as no run
+task. This launch input is additive to contract 2. A zcp without a reader ignores it.
+
+`zerops_workflow action="open-change"` sends the run's task as `task` in `POST /api/mate/changes`
+(HQ `spec/protocol.md`, Opening), including when reusing an open change. Without a run task it sends
+the task of the addressed lease, if any. If both name different tasks, zcp refuses `task_differs`
+before the opening write. HQ refuses `409 conflict` with `not_taken_here` if the task is no longer
+this Mate's and `task_differs` if the branch's change carries another task. The open answer carries
+`task` only after HQ confirms the explicit link. A Mate can still link a change from an older zcp's
+answer without `task` through HQ's `POST /api/mate/tasks/:taskId/change`. If zcp already
 knows of the Mate's open change on the branch when the lease first takes a task, it opens the same
 branch with the task so HQ can link the change in the opening write. The tell's exit 0 answer then
 also carries `opened: {repo, number}`, or `error` if HQ did not confirm that open. A later open
@@ -4601,10 +4609,9 @@ client (`POST /api/apps/:appId/tasks`, HQ's person door) and settles the card "O
 From a `proposed.board.plan` answer it draws one card for the plan — its tasks, their order and what
 each needs — whose Put on board posts them in one write (`POST /api/apps/:appId/tasks/plan`), each
 key's needs as the plan names them.
-When the person took a task into this Mate, the conversation working it links its change to the
-task from zcp's answer to `zerops_workflow action="open-change"` alone: the answer's `pullRequest`
-(the change's number) and `pullRequestUrl` (`…/changes/<appId>/<repo>/<number>`) are part of this
-seam, and the Mate posts them to HQ under the project key (`POST /api/mate/tasks/:taskId/change`).
+When a run works a task a person took on this Mate, the opening carries the task (§2.8).
+The answer to `zerops_workflow action="open-change"` gives `pullRequest` (the change's number)
+and `pullRequestUrl` (`…/changes/<appId>/<repo>/<number>`).
 
 **Where the agent reads it.** AGENTS.md's *What one change holds* names `zerops_board_propose` for
 unasked work found outside every open change and points at

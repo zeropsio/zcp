@@ -1,7 +1,9 @@
 # Develop guidance on a repository's branches (`hq_change.go`)
 
 - HC-LEASETASK — A status envelope carries the task of a told lease and omits the task of an untold lease, including when it can only read the records.
-- HC-OPENTASK — An open carries the task of its lease's branch; an untold lease, a classic pair and a recipe open without `task`.
+- HC-OPENTASK — With no run task, an open carries the task of its lease's branch. An untold lease, a classic pair and a recipe omit `task`.
+- HC-RUNTASK — The taken task in the Mate's launch context goes to HQ in the opening write for an unbound lease, a classic pair or a reused change. The answer names the confirmed task. A malformed launch value leaves the lease's task in use.
+- HC-TASKMISMATCH — A run and a lease naming different tasks refuse `task_differs` before opening the change.
 - HC-TASKREFUSAL — The open tool preserves HQ's `not_taken_here` and `task_differs` reasons as separate refusals.
 - HC-OPENLIMIT — Past HQ's open limit the open's refusal carries HQ's reason `too_many_open` as its apiCode and the refused class beside the words that name the open ones. Breaks: the Mate's client cannot tell a full limit from a draft that needs a fix.
 - HC-LATETASK — The first tell reuses this Mate's change already open on its branch; a branch with no known open sends nothing, and an unanswered replay keeps the task for the next open.

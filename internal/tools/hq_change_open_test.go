@@ -30,6 +30,7 @@ const (
 	openTaskRepo     = "web"
 	openTaskLeaseID  = "devpool-3/2026-10-23T18:00:00Z"
 	openTaskID       = "task-1"
+	takenTaskID      = "f0f88f88-c5a4-4a2d-8da8-60a716f6eecc"
 	openTaskEndpoint = "/api/mate/changes"
 )
 
@@ -164,6 +165,76 @@ func TestOpenChange_HCOpenTask_CarriesOnlyTheBranchLeaseTask(t *testing.T) {
 				if len(kept) != 1 || kept[0].StateRev != 2 || kept[0].Source != workflow.HQChangeFromHanded {
 					t.Fatalf("handed change ledger = %+v, want a handed change at revision 2", kept)
 				}
+			}
+		})
+	}
+}
+
+// witness: internal/tools/hq_change_open.go | if rt.TakenTask != "" { → if rt.TakenTask != "" && opening.Task != "" {
+func TestOpenChange_HCRunTask_SendsTheTakenTaskAtOpen(t *testing.T) {
+	// non-parallel: openHQ reads the live identity before the supplied link.
+	for _, tc := range []struct {
+		name, service, launch, lease, want string
+		handed                             bool
+	}{
+		{name: "classic pair", service: "webdev", launch: takenTaskID, want: takenTaskID},
+		{name: "unbound lease", service: "devpool-3", launch: takenTaskID, want: takenTaskID},
+		{name: "handed change", service: "devpool-3", launch: takenTaskID, want: takenTaskID, handed: true},
+		{name: "matching bound lease", service: "devpool-3", launch: takenTaskID, lease: takenTaskID, want: takenTaskID},
+		{name: "malformed launch", service: "devpool-3", launch: "unresolved", lease: openTaskID, want: openTaskID},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, rt := openTaskState(t, openTaskRepo, tc.lease)
+			env := map[string]string{"serviceId": "container", "ZCP_MATE_ENABLED": "1", "ZCP_TAKEN_TASK_ID": tc.launch}
+			rt.TakenTask = runtime.DetectFrom(func(name string) string { return env[name] }).TakenTask
+			if tc.service == "webdev" {
+				if err := workflow.WriteServiceMeta(dir, &workflow.ServiceMeta{
+					Hostname: tc.service, HQ: &workflow.HQRepoRef{AppID: "app", Repo: openTaskRepo},
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.handed {
+				writeOpenTaskState(t, rt, `[{"repo":"web","number":7,"branch":"feature","state":"open","handed":true}]`)
+			}
+			doer := checkLogDoer(func(r *http.Request) (*http.Response, error) {
+				assertTaskOpenRequest(t, r, openTaskRepo, tc.want)
+				return taskOpenAnswer(http.StatusOK, `{"change":{"repo":"web","number":7,"branch":"feature","state":"open"}}`, "2"), nil
+			})
+			res, _, err := handleOpenChange(t.Context(), doer, ops.LeaseDeps{StateDir: dir}, rt,
+				WorkflowInput{Service: tc.service, Branch: openTaskBranch, Title: "The work"})
+			if err != nil || res.IsError {
+				t.Fatalf("open = %v, %v, want the change", res, err)
+			}
+			var answer changeOpenResult
+			if err := json.Unmarshal([]byte(resultText(t, res)), &answer); err != nil || answer.Task != tc.want {
+				t.Fatalf("opening task = %q, %v, want %q", answer.Task, err, tc.want)
+			}
+			if kept := changesIn(hqChanges(dir), "app", openTaskRepo); len(kept) != 1 || kept[0].StateRev != 2 {
+				t.Fatalf("kept = %+v, want the change from HQ's opening write at revision 2", kept)
+			}
+		})
+	}
+}
+
+// witness: internal/tools/hq_change_open.go | if opening.Task != "" && opening.Task != rt.TakenTask { → if opening.Task != "" && target.Lease == "" && opening.Task != rt.TakenTask {
+func TestOpenChange_HCTaskMismatch_RefusesBeforeHQ(t *testing.T) {
+	// non-parallel: openHQ reads the live identity before the supplied link.
+	for _, service := range []string{"devpool-3", ""} {
+		t.Run("service="+service, func(t *testing.T) {
+			dir, rt := openTaskState(t, openTaskRepo, openTaskID)
+			rt.TakenTask = takenTaskID
+			unexpected := checkLogDoer(func(*http.Request) (*http.Response, error) {
+				return nil, errors.New("open reached HQ with conflicting tasks")
+			})
+			res, _, err := handleOpenChange(t.Context(), unexpected, ops.LeaseDeps{StateDir: dir}, rt,
+				WorkflowInput{Service: service, Branch: openTaskBranch, Title: "The work"})
+			if err != nil || !res.IsError {
+				t.Fatalf("open = %v, %v, want a refusal", res, err)
+			}
+			var answer ErrorWire
+			if err := json.Unmarshal([]byte(resultText(t, res)), &answer); err != nil || answer.APICode != "task_differs" {
+				t.Fatalf("refusal = %+v, %v, want task_differs", answer, err)
 			}
 		})
 	}
