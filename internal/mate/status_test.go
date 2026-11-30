@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/zeropsio/zcp/internal/mate"
+	"github.com/zeropsio/zcp/internal/topology"
 )
 
 // TestUpdateStatus_WritesSchemaV1 pins the file the mate server reads
@@ -244,6 +245,67 @@ func TestMarkLaunch(t *testing.T) {
 			}
 			if tt.wantStandup == mate.StandupFailed && (got.Standup.Error == "" || got.Standup.EndedAt != "2026-10-01T18:00:00Z") {
 				t.Errorf("a stopped stand-up must say why and when: error=%q endedAt=%q", got.Standup.Error, got.Standup.EndedAt)
+			}
+		})
+	}
+}
+
+// witness: internal/mate/status.go | json:"preview,omitempty" → json:"preview"
+func TestStatus_MSPreview_UnrelatedWritesPreserveTheSet(t *testing.T) {
+	t.Parallel()
+	fixture, err := os.ReadFile("../tools/testdata/mate-contract/status.preview.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	preview := func(body []byte) string {
+		var doc map[string]json.RawMessage
+		if err := json.Unmarshal(body, &doc); err != nil {
+			t.Fatal(err)
+		}
+		return string(doc["preview"])
+	}
+	id := "Yx2kQ9mTRzWm7dPq1LbVhA"
+	set := []mate.PreviewStage{{Repo: "api", Part: "apistage", AppVersionID: &id}, {Repo: "web", Part: "webstage"}}
+	for _, tc := range []struct {
+		name  string
+		seed  []byte
+		equal []mate.PreviewStage
+	}{
+		{"published set", fixture, set},
+		{"empty set", []byte(`{"version":1,"updatedAt":"2026-11-30T11:00:00Z","preview":[]}`), []mate.PreviewStage{}},
+		{"absent set", []byte(`{"version":1,"updatedAt":"2026-11-30T11:00:00Z"}`), nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			path := filepath.Join(t.TempDir(), "status.json")
+			if err := os.WriteFile(path, tc.seed, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := mate.UpdatePreview(path, func([]mate.PreviewStage) []mate.PreviewStage { return tc.equal }); err != nil {
+				t.Fatal(err)
+			}
+			kept, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(kept) != string(tc.seed) {
+				t.Fatalf("an equal set rewrote the file: %s", kept)
+			}
+			for section, change := range map[string]func(*mate.Status){
+				"standup": func(s *mate.Status) { s.Standup.State = mate.StandupRunning },
+				"copies":  func(s *mate.Status) { s.Copies = &mate.CopyStatus{} },
+				"runs":    func(s *mate.Status) { s.Runs = &[]topology.VersionRun{} },
+			} {
+				if err := mate.UpdateStatus(path, change); err != nil {
+					t.Fatal(err)
+				}
+				written, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got, want := preview(written), preview(tc.seed); got != want {
+					t.Fatalf("preview after a %s write = %q, want %q", section, got, want)
+				}
 			}
 		})
 	}

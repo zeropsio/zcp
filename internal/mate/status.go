@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/platform"
@@ -65,6 +66,24 @@ type Status struct {
 	Copies    *CopyStatus   `json:"copies,omitempty"`
 	// An empty run list clears the reader's rows. An absent list leaves them alone.
 	Runs *[]topology.VersionRun `json:"runs,omitempty"`
+	// Preview is what each stage of the Mate runs. An empty set says the Mate
+	// has none; an absent one says nothing.
+	Preview *[]PreviewStage `json:"preview,omitempty"`
+}
+
+// PreviewStage names the app version one stage half runs (docs/spec-mate.md
+// §1.0a). A nil AppVersionID is a version zcp could not read.
+type PreviewStage struct {
+	Repo         string  `json:"repo"`
+	Part         string  `json:"part"`
+	AppVersionID *string `json:"appVersionId"`
+}
+
+func (s PreviewStage) same(o PreviewStage) bool {
+	if s.Repo != o.Repo || s.Part != o.Part || (s.AppVersionID == nil) != (o.AppVersionID == nil) {
+		return false
+	}
+	return s.AppVersionID == nil || *s.AppVersionID == *o.AppVersionID
 }
 
 // CopyStatus is the Mate-wide projection of its working copies. A nil
@@ -296,7 +315,11 @@ func UpdateStatusChecked(path string, change func(*Status) error) error {
 	defer unlock()
 
 	current, _ := ReadStatus(path)
-	if err := change(&current); err != nil {
+	err = change(&current)
+	if errors.Is(err, errStatusUnchanged) {
+		return nil
+	}
+	if err != nil {
 		return fmt.Errorf("status file: update: %w", err)
 	}
 	normalizeStatus(&current)
@@ -324,6 +347,27 @@ func UpdateStatusChecked(path string, change func(*Status) error) error {
 		return fmt.Errorf("status file: rename onto %s: %w", path, err)
 	}
 	return nil
+}
+
+// errStatusUnchanged ends an update whose section already holds what it would
+// write: the file's replacement is the event to the Mate.
+var errStatusUnchanged = errors.New("the status section is unchanged")
+
+// UpdatePreview replaces the Preview set whole with what change makes of the
+// stored one. An equal set, or a nil one, leaves the file alone.
+func UpdatePreview(path string, change func(stored []PreviewStage) []PreviewStage) error {
+	return UpdateStatusChecked(path, func(s *Status) error {
+		var stored []PreviewStage
+		if s.Preview != nil {
+			stored = *s.Preview
+		}
+		set := change(stored)
+		if set == nil || s.Preview != nil && slices.EqualFunc(stored, set, PreviewStage.same) {
+			return errStatusUnchanged
+		}
+		s.Preview = &set
+		return nil
+	})
 }
 
 // UpdateStandup changes the stand-up's section.

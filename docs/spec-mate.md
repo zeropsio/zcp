@@ -139,7 +139,7 @@ stream. It never reads `.zcp/state` and never calls the Zerops API for lifecycle
 work the envelope has to survive the trip from the MCP handler, through the provider CLI, to
 the mate server's reducer.
 
-### 1.0a Mate copy and run state
+### 1.0a Mate copy, run and Preview state
 
 The file named by `ZCP_STATUS_FILE` carries a `copies` section independent of tool results. zcp
 replaces the whole file under its lock, preserving other sections; replacement is the event to the
@@ -179,6 +179,17 @@ replaces the status file on every run state or phase change and when it removes 
 run leaves the array. The reader replaces its set with the array as given, including an empty array,
 and keeps its set when the key is absent. If several replacements occur before a read, the latest
 file is authoritative. The status file is the carrier for run state, independent of tool results.
+
+The top-level `preview` array sits beside `copies` and `runs`: one
+`{"repo": …, "part": …, "appVersionId": …}` per stage half of this Mate's applications that holds
+deployed code. `repo` is the repository's name in HQ, `part` the stage's hostname, `appVersionId`
+the stage's ACTIVE Zerops app version id, or null when zcp could not read it or a build zcp no longer
+waits for can still change it. A stage of the recipe repository and a stage without deployed code
+have no entry. Entries are ordered by `repo`, then `part`, each hostname once. zcp replaces the whole set, when it
+differs from the stored one, at the end of a Preview build however it ends, of a deploy tool call to
+one of those stages, and of a stand-up's stage deploys, and at the Mate's launch before the server
+starts. The reader replaces its set with the array as given, including an empty array, and keeps
+its set when the key is absent. The key is additive and needs no version gate.
 
 ### 1.0 Two carriers, one reducer
 
@@ -333,7 +344,8 @@ not.
 On a Mate's envelope (`"mate": true`) the services[] entry of each pair's stage carries `"version": {"id": …, "commit": …, "at": …}`, the stage's ACTIVE Zerops app version only, never a building, waiting or failed one: `id` the app version id, `at` its created time as Zerops gives it (RFC 3339), `commit` only ever a real git commit, the whole commit a zcp commit deploy built it from (§2.8b B-1): absent on a version a Preview build deployed from its candidate (§2.8a.6) and on every version zcp did not commit-deploy; the key is omitted when the stage has no ACTIVE version holding code, when Zerops does not answer or refuses the read, and on every envelope that is not a Mate's; it is additive and needs no version gate.
 
 Each envelope reads the version afresh. A version the Zerops search has not indexed yet reads as
-unanswered, so its key appears on a later envelope.
+unanswered, so its key appears on a later envelope. The status file's `preview` (§1.0a) is the
+Mate-wide statement of what each stage runs; the envelope's key is the per-conversation one.
 
 ---
 
@@ -820,7 +832,7 @@ Every launch adds six more on top (`mate.LaunchEnvLines`), whatever init wrote:
 | `T3CODE_BASE_PATH` | `mate.BasePath` (§2.7) |
 | `ZCP_MATE_UPDATE_STATE_FILE` | the automatic-update coordinator state (`mate.UpdateStatePath`) |
 | `ZCP_MATE_BOOT_FILE` | the file a booting server reports its progress in until it accepts commands (`mate.BootFilePath`, §2.1d) |
-| `ZCP_STATUS_FILE` | zcp's status file, carrying setup, copy and run state (§1.0a) |
+| `ZCP_STATUS_FILE` | zcp's status file, carrying setup, copy, run and Preview state (§1.0a) |
 | `ZCP_MATE_STATE_FILE` | the file the server keeps the Mate's state in (`hq.MateStatePath`) |
 
 ### 2.4 nginx — locations outside the cookie gate, behind the Mate gate
@@ -2589,6 +2601,7 @@ refusals in `zeropsio/mate-hq:spec/protocol.md` (Preview builds).
 | `dev-servers.declaration.json` | the §2.8a.1 example, `admin` with `autostart: false` |
 | `hq-change.receipt.json` | an HQ change record carrying the legacy receipt kept for existing readers |
 | `status.version-runs.json` | the §1.0a status file with a run reserving places and a running version with two addresses |
+| `status.preview.json` | the §1.0a status file with one stage's running version and one stage whose version zcp could not read |
 | `inventory.json` | §2.8d with a lease, a worktree, a branch without a checkout and an unanswered host |
 
 - zcp checks the fixtures against the contract and exercises the writer once a surface emits its

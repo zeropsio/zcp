@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "updatedAt": "2026-11-30T11:00:00Z",
+  "standup": {
+    "state": "done",
+    "phase": "",
+    "startedAt": "",
+    "endedAt": "",
+    "services": [],
+    "error": ""
+  },
+  "copies": {
+    "leases": [],
+    "devServices": []
+  },
+  "runs": [],
+  "preview": [
+    {
+      "repo": "api",
+      "part": "apistage",
+      "appVersionId": "Yx2kQ9mTRzWm7dPq1LbVhA"
+    },
+    {
+      "repo": "web",
+      "part": "webstage",
+      "appVersionId": null
+    }
+  ]
+}
