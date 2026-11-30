@@ -2584,8 +2584,10 @@ HQ queues a Preview build for Accept, Rebuild or a Mate's `zerops_workflow actio
 own pushed draft ([DP-8](spec-workflows.md)). HQ holds the build's ID, origin, pinned head,
 progress and per-part result. The Mate server writes the link state with the actionable builds,
 each repository's `firstVersion`, and each change's accepted head, latest build and `lastPassed`
-stage set (§6.3). HQ's `firstVersion` verdict suffices to require a work build, even when the
-Draft brings in a first history with no common ancestor with `main`.
+stage set (§6.3). HQ's `firstVersion` is true until that application's repository has a passed
+work or Accept Preview build. It requires a work build even when the Draft brings in a first
+history with no common ancestor with `main`. The first pass clears this trigger for every Draft
+in the repository.
 zcp takes a queued build by ID, supplies current `main` and the Mate's complete stage set, and
 builds the taken head on that main. HQ settles an empty stage set in the Take. The setup
 repository is excluded from Preview builds.
