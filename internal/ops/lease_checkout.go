@@ -138,15 +138,26 @@ func versionRunPoolPrerequisite(message string) *VersionRunRefusalError {
 		Suggestion: "Check the version's dev servers and the pools wired for this repository."}
 }
 
+func missingVersionRunPool() *VersionRunRefusalError {
+	return &VersionRunRefusalError{Code: platform.ErrPrerequisiteMissing, Message: "Run this version needs a dev pool for this repository, and this Mate has none.",
+		Suggestion: "Ask the Mate to move this repository's development onto a dev pool, then run the version again."}
+}
+
 func versionRunParts(decl devsup.Declaration, pools []string) ([]string, error) {
+	if len(pools) == 0 {
+		return nil, missingVersionRunPool()
+	}
 	selected := map[string]bool{}
 	for _, server := range decl.Servers {
 		pool := server.Service
 		if pool == "" && len(pools) == 1 {
 			pool = pools[0]
 		}
-		if !slices.Contains(pools, pool) {
+		if pool == "" {
 			return nil, versionRunPoolPrerequisite("The accepted tree must name a dev pool for each server in a multi-part repository.")
+		}
+		if !slices.Contains(pools, pool) {
+			return nil, versionRunPoolPrerequisite(fmt.Sprintf("The accepted tree's dev server %s runs on %s, which is not a dev pool of this repository.", server.Name, pool))
 		}
 		selected[pool] = true
 	}

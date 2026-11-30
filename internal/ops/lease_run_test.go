@@ -448,6 +448,41 @@ func TestVersionRun_LPRunTree_WrongOrAbsentTreeReservesNothing(t *testing.T) {
 	}
 }
 
+// witness: internal/ops/lease_checkout.go | if len(pools) == 0 { → if false {
+func TestVersionRun_LPRunPool_RefusalNamesTheMissingFact(t *testing.T) {
+	t.Parallel()
+	const noPool = "Run this version needs a dev pool for this repository, and this Mate has none."
+	for _, tc := range []struct {
+		name, service string
+		pools         []string
+		refusal       string
+	}{
+		{name: "no pools, server without service", refusal: noPool},
+		{name: "no pools, server naming a service", service: "appdev", refusal: noPool},
+		{name: "two pools, server without service", pools: []string{"apipool", "webpool"},
+			refusal: "The accepted tree must name a dev pool for each server in a multi-part repository."},
+		{name: "one pool, server naming another service", service: "appdev", pools: []string{"webpool"},
+			refusal: "The accepted tree's dev server web runs on appdev, which is not a dev pool of this repository."},
+		{name: "one pool, server without service", pools: []string{"webpool"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			decl := devsup.Declaration{PreviewPortBase: 5000, Servers: []devsup.Server{{Name: "web", Service: tc.service, Port: 3000, Command: "pnpm dev"}}}
+			parts, err := versionRunParts(decl, tc.pools)
+			if tc.refusal == "" {
+				if err != nil || !slices.Equal(parts, tc.pools) {
+					t.Fatalf("the only pool was not selected: parts = %v, error = %v", parts, err)
+				}
+				return
+			}
+			var refusal *VersionRunRefusalError
+			if !errors.As(err, &refusal) || refusal.Code != "PREREQUISITE_MISSING" || refusal.Message != tc.refusal {
+				t.Fatalf("wanted PREREQUISITE_MISSING %q, got %v", tc.refusal, err)
+			}
+		})
+	}
+}
+
 // witness: internal/ops/lease_run.go | may be held as unknown-holder until a pool admin → may be in use until a pool admin
 func TestVersionRun_LPRunLost_ReplaysFailedRunAfterAnUnansweredReservation(t *testing.T) {
 	t.Parallel()
