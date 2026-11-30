@@ -2,6 +2,9 @@ package topology
 
 import "strings"
 
+// RuntimeMinRAMGB is the starting memory minimum for application runtimes.
+const RuntimeMinRAMGB = 0.5
+
 // RuntimeClassFor maps a service type to its RuntimeClass. Pure string-in,
 // enum-out classification — no platform calls, no per-instance state.
 //

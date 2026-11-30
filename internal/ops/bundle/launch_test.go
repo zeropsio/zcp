@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
@@ -557,6 +559,50 @@ func TestBuildLaunch_PoolAsRuntime_Refused(t *testing.T) {
 			if !strings.Contains(err.Error(), "not an app runtime") || !strings.Contains(err.Error(), typ) {
 				t.Errorf("refusal must name the type and say it is not an app runtime, got: %v", err)
 			}
+		})
+	}
+}
+
+// witness: internal/ops/bundle/launch.go | if ApplyRuntimeResourceFloor(entry) { → if r.Scaling != nil && ApplyRuntimeResourceFloor(entry) {
+func TestBuildLaunch_LNRuntimeRAM_LaunchRuntime_IsBornAtTheFloor(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		scaling *Scaling
+		minRAM  float64
+	}{
+		{name: "no source scale", minRAM: 0.5},
+		{name: "small source", scaling: &Scaling{MinRAM: 0.125}, minRAM: 0.5},
+		{name: "larger source", scaling: &Scaling{MinRAM: 2}, minRAM: 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			in := launchInputsWith(launchYAMLNoDBRef, nil)
+			in.Runtimes[0].Scaling = tc.scaling
+			bundle, err := BuildLaunch(in, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var doc struct {
+				Services []struct {
+					Hostname string `yaml:"hostname"`
+					Vertical struct {
+						MinRAM float64 `yaml:"minRam"`
+					} `yaml:"verticalAutoscaling"`
+				} `yaml:"services"`
+			}
+			if err := yaml.Unmarshal([]byte(bundle.ImportYAML), &doc); err != nil {
+				t.Fatal(err)
+			}
+			for _, service := range doc.Services {
+				if service.Hostname == "app" {
+					if service.Vertical.MinRAM != tc.minRAM {
+						t.Errorf("launch minRam = %g, want %g", service.Vertical.MinRAM, tc.minRAM)
+					}
+					return
+				}
+			}
+			t.Fatal("launch import has no app runtime")
 		})
 	}
 }

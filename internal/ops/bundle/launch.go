@@ -360,6 +360,9 @@ func runtimeEntryFromInput(r LaunchRuntimeInput, classifications map[string]topo
 	}
 	va["cpuMode"] = runtimeProductionCPUMode
 	entry["verticalAutoscaling"] = va
+	if ApplyRuntimeResourceFloor(entry) {
+		warnings = append(warnings, fmt.Sprintf("prod policy: %s minRam raised to %g GB", r.ProdHostname, topology.RuntimeMinRAMGB))
+	}
 
 	svcVault, svcWarnings := composeServiceVault(r.ServiceEnvs, classifications)
 	warnings = append(warnings, svcWarnings...)

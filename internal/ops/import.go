@@ -11,6 +11,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/zeropsio/zcp/internal/ops/bundle"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
 )
@@ -154,18 +155,22 @@ func Import(
 		return nil, err
 	}
 
-	// Sole remarshal point: doc was mutated above (project: stripped,
-	// override: true injected, secrets marked) — re-serialize once so every
-	// mutation lands in the YAML sent to the API, keeping the preprocessor
-	// header, without which every `<@…>` would be stored as literal text.
-	// When nothing changed, the original yamlContent passes through
-	// byte-for-byte.
-	if hasProject || override || secretsMarked {
+	memoryRaised := false
+	services, _ := doc["services"].([]any)
+	for _, raw := range services {
+		if entry, ok := raw.(map[string]any); ok && bundle.ApplyRuntimeResourceFloor(entry) {
+			memoryRaised = true
+		}
+	}
+
+	// Serialize any mutations together and keep the preprocessor header,
+	// without which every `<@…>` would be stored as literal text.
+	if hasProject || override || secretsMarked || memoryRaised {
 		remarshaled, err := yaml.Marshal(doc)
 		if err != nil {
 			return nil, platform.NewPlatformError(
 				platform.ErrInvalidImportYml,
-				fmt.Sprintf("re-marshal after project/override handling: %v", err),
+				fmt.Sprintf("render service import: %v", err),
 				"Report this as a zcp bug.",
 			)
 		}

@@ -99,6 +99,15 @@ func CommitDeploy(ctx context.Context, client platform.Client, source DeploySour
 		}
 	}
 submit:
+	if len(settled) > 0 {
+		service, err = client.GetService(ctx, req.ServiceID)
+		if err != nil {
+			return CommitDeployResult{}, fmt.Errorf("read deploy target after waiting: %w", err)
+		}
+	}
+	if err := holdStageMemory(ctx, client, service); err != nil {
+		return CommitDeployResult{}, fmt.Errorf("prepare the stage for deploy: %w", err)
+	}
 	for try := 0; ; try++ {
 		if err := run.removeCutUploads(ctx, ""); err != nil {
 			return CommitDeployResult{}, err

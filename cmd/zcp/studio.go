@@ -205,25 +205,11 @@ func runStudioDeploy(args []string) {
 			fmt.Fprintf(os.Stderr, "  %s\n", message)
 		}
 	}
-	var releaseStage func()
-	if runtime.DetectFrom(mate.LiveLookup(mate.LiveEnvStorePath)).MateEnabled {
-		target, err := ops.LookupService(ctx, client, projectID, *service)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "deploy: resolve target: %v\n", err)
-			os.Exit(1)
-		}
-		stateDir := runtime.ContainerStateDir
-		release, err := ops.LockStage(ctx, stateDir, target.ID)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "deploy: %v\n", err)
-			os.Exit(1)
-		}
-		if err := ops.WaitStageVersions(ctx, client, projectID, target.ID); err != nil {
-			release()
-			fmt.Fprintf(os.Stderr, "deploy: %v\n", err)
-			os.Exit(1)
-		}
-		releaseStage = release
+	mateEnabled := runtime.DetectFrom(mate.LiveLookup(mate.LiveEnvStorePath)).MateEnabled
+	releaseStage, err := tools.LockMateDeploy(ctx, client, projectID, runtime.ContainerStateDir, *service, mateEnabled)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "deploy: %v\n", err)
+		os.Exit(1)
 	}
 
 	result, err := deployStudioAndWait(ctx, client, projectID, authInfo, *service, setupName, *workingDir, onProgress, releaseStage)

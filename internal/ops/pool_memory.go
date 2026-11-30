@@ -38,15 +38,45 @@ func (d LeaseDeps) holdPoolMemory(ctx context.Context, rp *resolvedPool) error {
 	if err != nil {
 		return fmt.Errorf("raise pool %s (status %s) to minRam %g GB before it makes a container: %w", pool, current.Status, want, err)
 	}
-	if result.Process == nil || result.Process.ID == "" {
-		return nil
-	}
-	proc, err := PollProcess(ctx, d.Client, result.Process.ID, nil)
-	if err != nil {
+	if err := waitMemoryScale(ctx, d.Client, result.Process); err != nil {
 		return fmt.Errorf("raise pool %s to minRam %g GB before it makes a container: %w", pool, want, err)
 	}
+	return nil
+}
+
+// holdStageMemory sets the stage's RAM floor before a new deploy. The stage
+// lock orders this write with other stand-up and Preview deploys.
+func holdStageMemory(ctx context.Context, client platform.Client, stage *platform.ServiceStack) error {
+	want := bundle.RuntimeMinRAMFloor(stage.ServiceStackTypeInfo.ServiceStackTypeVersionName)
+	scale := effectiveAutoscaling(stage)
+	if want == 0 || (scale != nil && scale.MinRAM >= want) {
+		return nil
+	}
+	params := platform.AutoscalingParams{ServiceMode: stage.Mode, VerticalMinRAM: &want}
+	if scale != nil && scale.MaxRAM > 0 && scale.MaxRAM < want {
+		params.VerticalMaxRAM = &want
+	}
+	fillOmittedAutoscaling(&params, stage.CustomAutoscaling, false, false)
+	process, err := client.SetAutoscaling(ctx, stage.ID, params)
+	if err != nil {
+		return fmt.Errorf("raise %s to minRam %g GB: %w", stage.Name, want, err)
+	}
+	if err := waitMemoryScale(ctx, client, process); err != nil {
+		return fmt.Errorf("raise %s to minRam %g GB: %w", stage.Name, want, err)
+	}
+	return nil
+}
+
+func waitMemoryScale(ctx context.Context, client platform.Client, process *platform.Process) error {
+	if process == nil || process.ID == "" {
+		return nil
+	}
+	proc, err := PollProcess(ctx, client, process.ID, nil)
+	if err != nil {
+		return fmt.Errorf("wait for scaling: %w", err)
+	}
 	if proc.Status != platform.ProcessStatusFinished {
-		return fmt.Errorf("raise pool %s to minRam %g GB before it makes a container: scaling process %s ended %s", pool, want, proc.ID, proc.Status)
+		return fmt.Errorf("scaling process ended %s", proc.Status)
 	}
 	return nil
 }

@@ -32,6 +32,8 @@ type DeployBatchTarget struct {
 	ConfigFile string `json:"-"`
 	// LockVersion orders this Mate writer with other writers of the target.
 	LockVersion bool `json:"-"`
+	// Stage marks the target as a Mate's stage.
+	Stage bool `json:"-"`
 }
 
 // DeployBatchEntryResult is the outcome for one target inside a batch. The
@@ -163,7 +165,7 @@ func DeployBatchSSH(
 					return
 				}
 				defer release()
-				if err := WaitStageVersions(ctx, client, projectID, target.ID); err != nil {
+				if err := PrepareLockedDeploy(ctx, client, projectID, target, tgt.Stage); err != nil {
 					entry.failed(err)
 					return
 				}

@@ -860,6 +860,7 @@ func TestImport_ZeropsYamlPassthrough(t *testing.T) {
 			content: `services:
   - hostname: app
     type: nodejs@22
+    verticalAutoscaling: {minRam: 0.5}
     mode: NON_HA
     zeropsYaml: |
       zerops:
@@ -873,6 +874,7 @@ func TestImport_ZeropsYamlPassthrough(t *testing.T) {
 			content: `services:
   - hostname: app
     type: nodejs@22
+    verticalAutoscaling: {minRam: 0.5}
     mode: NON_HA
     zeropsYaml:
       zerops:
@@ -886,6 +888,7 @@ func TestImport_ZeropsYamlPassthrough(t *testing.T) {
 			content: `services:
   - hostname: app
     type: nodejs@22
+    verticalAutoscaling: {minRam: 0.5}
     mode: NON_HA
     zeropsYaml:
       zerops:
@@ -953,6 +956,7 @@ func TestImport_Override_Disabled_Passthrough(t *testing.T) {
 	content := `services:
   - hostname: appdev
     type: php-nginx@8.4
+    verticalAutoscaling: {minRam: 0.5}
 `
 	mock := importMock()
 	if _, err := Import(context.Background(), mock, "proj-1", content, "", false); err != nil {
@@ -1232,5 +1236,45 @@ func TestImport_ServiceSecrets_WiringStaysReadable(t *testing.T) {
 	}
 	if item, ok := vault["APP_SECRET"].(map[string]any); !ok || item["sensitive"] != true {
 		t.Errorf("APP_SECRET = %v, want sensitive", vault["APP_SECRET"])
+	}
+}
+
+// witness: internal/ops/import.go | if entry, ok := raw.(map[string]any); ok && bundle.ApplyRuntimeResourceFloor(entry) { → if entry, ok := raw.(map[string]any); ok && override && bundle.ApplyRuntimeResourceFloor(entry) {
+func TestImport_IMRuntimeRAM_RuntimeWithoutTier_IsBornAtTheFloor(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, serviceType, vertical string
+		wantMin, wantMax, wantCPU   float64
+	}{
+		{name: "plan stage", serviceType: "ubuntu/nodejs@24", wantMin: 0.5},
+		{name: "runtime with lower cap", serviceType: "php-nginx@8.4", vertical: "{minRam: 0.125, maxRam: 0.25, minCpu: 2}", wantMin: 0.5, wantMax: 0.5, wantCPU: 2},
+		{name: "runtime already sized", serviceType: "alpine/python@3.13", vertical: "{minRam: 1, maxRam: 4}", wantMin: 1, wantMax: 4},
+		{name: "static", serviceType: "static@1", vertical: "{minRam: 0.125}", wantMin: 0.125},
+		{name: "nginx", serviceType: "nginx@1.30", vertical: "{minRam: 0.125}", wantMin: 0.125},
+		{name: "managed", serviceType: "postgresql:single@18", vertical: "{minRam: 0.25}", wantMin: 0.25},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			mock := importMock()
+			content := "services:\n  - hostname: appstage\n    type: " + tc.serviceType + "\n"
+			if tc.vertical != "" {
+				content += "    verticalAutoscaling: " + tc.vertical + "\n"
+			}
+			if _, err := Import(t.Context(), mock, "proj", content, "", false); err != nil {
+				t.Fatal(err)
+			}
+			var doc struct {
+				Services []struct {
+					Vertical map[string]float64 `yaml:"verticalAutoscaling"`
+				} `yaml:"services"`
+			}
+			if err := yaml.Unmarshal([]byte(mock.CapturedImportYAML), &doc); err != nil || len(doc.Services) != 1 {
+				t.Fatalf("import did not send one service: %v", err)
+			}
+			scale := doc.Services[0].Vertical
+			if scale["minRam"] != tc.wantMin || scale["maxRam"] != tc.wantMax || scale["minCpu"] != tc.wantCPU {
+				t.Errorf("sent scaling = %v, want RAM %g..%g and minCpu %g", scale, tc.wantMin, tc.wantMax, tc.wantCPU)
+			}
+		})
 	}
 }

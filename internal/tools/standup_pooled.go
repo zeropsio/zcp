@@ -449,7 +449,7 @@ func (d standupDeps) commitDeployOne(ctx context.Context, sp *standupPair, s poo
 	})
 	if err != nil {
 		rows.set(s.host, func(in *ops.StandupRowInput) {
-			in.Class, in.Cause = platform.ClassOf(err), fmt.Sprintf("the commit deploy of %s into %s did not start: %s", shortCommit(commit), s.host, platform.WordsOf(err))
+			in.Class, in.Cause = classOr(err), fmt.Sprintf("the commit deploy of %s into %s did not start: %s", shortCommit(commit), s.host, platform.WordsOf(err))
 		})
 		return false
 	}

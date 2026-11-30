@@ -315,7 +315,7 @@ func RegisterDeploySSH(
 			if blocked := validateAppVersionParam(input.AppVersion); blocked != nil {
 				return blocked, nil, nil
 			}
-			release, err := lockMateDeploy(ctx, client, projectID, stateDir, input.TargetService, rtInfo.MateEnabled)
+			release, err := LockMateDeploy(ctx, client, projectID, stateDir, input.TargetService, rtInfo.MateEnabled)
 			if err != nil {
 				return convertError(err, WithRecoveryStatus()), nil, nil
 			}
@@ -448,7 +448,7 @@ func RegisterDeploySSH(
 			configFile = resolved.configFile
 		}
 
-		release, err := lockMateDeployInput(ctx, client, projectID, stateDir, input, rtInfo.MateEnabled)
+		release, err := lockMateDeployInput(ctx, client, projectID, stateDir, input, rtInfo.MateEnabled, fromLease)
 		if err != nil {
 			return convertError(err, WithRecoveryStatus()), nil, nil
 		}
@@ -464,24 +464,24 @@ func RegisterDeploySSH(
 	})
 }
 
-func lockMateDeployInput(ctx context.Context, client platform.Client, projectID, stateDir string, input DeploySSHInput, enabled bool) (func(), error) {
+func lockMateDeployInput(ctx context.Context, client platform.Client, projectID, stateDir string, input DeploySSHInput, enabled, fromLease bool) (func(), error) {
 	targets := []string{input.TargetService}
 	if enabled && input.Strategy == deployStrategyGitPush {
 		meta, _ := workflow.FindServiceMeta(stateDir, input.TargetService)
 		targets = deployBuildHosts(input.TargetService, anticipatedBuilds(meta))
 	}
-	return lockMateDeploys(ctx, client, projectID, stateDir, targets, enabled)
+	return lockMateDeploys(ctx, client, projectID, stateDir, targets, enabled, fromLease)
 }
 
-// lockMateDeploy resolves the agent's hostname before taking the shared
-// service-id lock. It also covers a Mate target without local pair metadata.
-func lockMateDeploy(ctx context.Context, client platform.Client, projectID, stateDir, hostname string, enabled bool) (func(), error) {
-	return lockMateDeploys(ctx, client, projectID, stateDir, []string{hostname}, enabled)
+// LockMateDeploy resolves the hostname and prepares the target under the
+// shared service lock. It also orders a Mate deploy without pair metadata.
+func LockMateDeploy(ctx context.Context, client platform.Client, projectID, stateDir, hostname string, enabled bool) (func(), error) {
+	return lockMateDeploys(ctx, client, projectID, stateDir, []string{hostname}, enabled, false)
 }
 
 // A git push may build every stage of a pair. Their ids determine lock order,
 // so two multi-stage writers cannot hold the same locks in opposite orders.
-func lockMateDeploys(ctx context.Context, client platform.Client, projectID, stateDir string, hostnames []string, enabled bool) (func(), error) {
+func lockMateDeploys(ctx context.Context, client platform.Client, projectID, stateDir string, hostnames []string, enabled, fromLease bool) (func(), error) {
 	if !enabled {
 		return func() {}, nil
 	}
@@ -489,13 +489,13 @@ func lockMateDeploys(ctx context.Context, client platform.Client, projectID, sta
 	if err != nil {
 		return nil, fmt.Errorf("resolve deploy targets: %w", err)
 	}
-	targets := make(map[string]string, len(hostnames))
+	targets := make(map[string]*platform.ServiceStack, len(hostnames))
 	for _, hostname := range hostnames {
 		service, err := ops.FindService(services, hostname)
 		if err != nil {
 			return nil, fmt.Errorf("resolve deploy target %s: %w", hostname, err)
 		}
-		targets[service.ID] = hostname
+		targets[service.ID] = service
 	}
 	ids := make([]string, 0, len(targets))
 	for id := range targets {
@@ -514,17 +514,28 @@ func lockMateDeploys(ctx context.Context, client platform.Client, projectID, sta
 		release, err := ops.LockStage(lockCtx, stateDir, id)
 		if err != nil {
 			releaseAll()
-			return nil, fmt.Errorf("order deploy %s: %w", targets[id], err)
+			return nil, fmt.Errorf("order deploy %s: %w", targets[id].Name, err)
 		}
 		releases = append(releases, release)
 	}
 	for _, id := range ids {
-		if err := ops.WaitStageVersions(ctx, client, projectID, id); err != nil {
+		target := targets[id]
+		if err := ops.PrepareLockedDeploy(ctx, client, projectID, target, stageDeployTarget(stateDir, target.Name, fromLease)); err != nil {
 			releaseAll()
-			return nil, fmt.Errorf("order deploy %s: %w", targets[id], err)
+			return nil, fmt.Errorf("prepare deploy to %s: %w", target.Name, err)
 		}
 	}
 	return releaseAll, nil
+}
+
+// A lease deploys to a stage even if adopt did not record it as one (DP-8).
+func stageDeployTarget(stateDir, hostname string, fromLease bool) bool {
+	if fromLease {
+		return true
+	}
+	meta, _ := workflow.FindServiceMeta(stateDir, hostname)
+	_, stage := meta.StageFor(hostname)
+	return stage
 }
 
 func deployBuildHosts(source string, builds []topology.StageRef) []string {

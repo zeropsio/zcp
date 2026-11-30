@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/zeropsio/zcp/internal/ops/bundle"
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
@@ -37,9 +38,27 @@ func LockStageUntil(ctx context.Context, stateDir, serviceID string, onWait func
 	return release, nil
 }
 
-// WaitStageVersions is called under the lock before a writer starts. A prior
-// writer's bounded wait may have ended while its platform operation continued.
-func WaitStageVersions(ctx context.Context, client platform.Client, projectID, serviceID string) error {
+// PrepareLockedDeploy waits for other version writers and enforces the
+// stage's memory minimum before the caller submits a new deploy under its lock.
+func PrepareLockedDeploy(ctx context.Context, client platform.Client, projectID string, target *platform.ServiceStack, stage bool) error {
+	if err := waitStageVersions(ctx, client, projectID, target.ID); err != nil {
+		return fmt.Errorf("wait for earlier deploys: %w", err)
+	}
+	if !stage || bundle.RuntimeMinRAMFloor(target.ServiceStackTypeInfo.ServiceStackTypeVersionName) == 0 {
+		return nil
+	}
+	current, err := client.GetService(ctx, target.ID)
+	if err != nil {
+		return fmt.Errorf("read the stage's current scale: %w", err)
+	}
+	if err := holdStageMemory(ctx, client, current); err != nil {
+		return fmt.Errorf("prepare the stage for deploy: %w", err)
+	}
+	return nil
+}
+
+// A prior writer's bounded wait may have ended while its deploy continued.
+func waitStageVersions(ctx context.Context, client platform.Client, projectID, serviceID string) error {
 	waitCtx, cancel := context.WithTimeout(ctx, 20*time.Minute)
 	defer cancel()
 	processes, err := client.GetProjectProcessesDirect(waitCtx, projectID)

@@ -5,6 +5,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -470,5 +471,62 @@ func TestDeployTool_LeaseToOwnPool_NextActionsNamesRollout(t *testing.T) {
 	}
 	if strings.Contains(parsed.NextActions, "release webpool-3 and acquire") {
 		t.Errorf("next actions %q still claim a fresh lease gets the new version", parsed.NextActions)
+	}
+}
+
+// witness: internal/ops/stage_lock.go | if !stage || bundle.RuntimeMinRAMFloor(target.ServiceStackTypeInfo.ServiceStackTypeVersionName) == 0 { → if stage || bundle.RuntimeMinRAMFloor(target.ServiceStackTypeInfo.ServiceStackTypeVersionName) == 0 {
+func TestMateDeploy_MDStageRAM_RefusedRaise_PreventsDeploy(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, serviceType string
+		lease, recorded   bool
+		wantRefusal       bool
+	}{
+		{name: "stage from lease", serviceType: "ubuntu/nodejs@24", lease: true, wantRefusal: true},
+		{name: "recorded stage", serviceType: "ubuntu/nodejs@24", recorded: true, wantRefusal: true},
+		{name: "static stage", serviceType: "static@1", recorded: true},
+		{name: "standalone runtime", serviceType: "ubuntu/nodejs@24"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			stateDir := t.TempDir()
+			target := platform.ServiceStack{
+				ID: "target", Name: "appstage", ProjectID: "project", Status: platform.ServiceStatusActive,
+				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: tc.serviceType},
+				CurrentAutoscaling:   &platform.CustomAutoscaling{MinRAM: 0.125, MaxRAM: 6},
+			}
+			source := "appdev"
+			if tc.lease {
+				writeLeaseFile(t, stateDir)
+				source = "webpool-3"
+			}
+			if tc.recorded {
+				if err := workflow.WriteServiceMeta(stateDir, &workflow.ServiceMeta{
+					Hostname: source, Mode: topology.ModeStandard,
+					Stages: []topology.StageRef{{Hostname: target.Name}},
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			refused := errors.New("the platform refused the memory raise")
+			services := []platform.ServiceStack{target}
+			client := platform.NewMock().WithServices(services).WithService(&target).WithError("SetAutoscaling", refused)
+			unlock, err := lockMateDeployInput(t.Context(), client, "project", stateDir, DeploySSHInput{
+				SourceService: source, TargetService: target.Name,
+			}, true, tc.lease)
+			if unlock != nil {
+				unlock()
+			}
+			if tc.wantRefusal && !errors.Is(err, refused) || !tc.wantRefusal && err != nil {
+				t.Fatalf("single deploy admission = %v, want memory refusal %t", err, tc.wantRefusal)
+			}
+			if tc.wantRefusal {
+				batch := batchDeployer{client: client, projectID: "project", stateDir: stateDir, rtInfo: runtime.Info{MateEnabled: true}}
+				result := batch.deploy(t.Context(), nil, []ops.DeployBatchTarget{{SourceService: source, TargetService: target.Name}}, services)
+				if got := result.Entries[0].Err; !errors.Is(got, refused) {
+					t.Errorf("batch deploy admission = %v, want the memory refusal", got)
+				}
+			}
+		})
 	}
 }

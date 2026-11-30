@@ -659,7 +659,8 @@ func pushSeed(ctx context.Context, scratch *hq.Scratch, opened hq.OpenedChange, 
 
 // importParts is step 3: one import, through ops.Import as zerops_import
 // makes it, of every part's pool (the one PoolStanza) and stage (the part's
-// type, no build: its first build is the commit deploy) the project lacks.
+// type, with its memory minimum supplied by ops.Import). Its first build is
+// the commit deploy.
 // Services already there are left as they are.
 func (b *pooledBirth) importParts(ctx context.Context, parts []pooledPlanPart) error {
 	d := b.d

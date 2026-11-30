@@ -3,6 +3,8 @@ package ops
 import (
 	"context"
 	"errors"
+	"io"
+	"strings"
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/platform"
@@ -76,6 +78,90 @@ func TestLeaseAcquire_LPPoolMemory_RaisedBeforeAContainerIsAskedFor(t *testing.T
 			for _, sent := range client.sent {
 				if *sent.VerticalMinRAM != 0.5 || *sent.VerticalMaxRAM != 8 || *sent.HorizontalMaxCount != 4 {
 					t.Errorf("sent %+v, want minRam 0.5 with maxRam 8 and 4 containers kept", sent)
+				}
+			}
+		})
+	}
+}
+
+type stageMemoryClient struct {
+	*platform.Mock
+	requested platform.AutoscalingParams
+	applied   platform.AutoscalingParams
+	stageMin  float64
+}
+
+func (c *stageMemoryClient) SetAutoscaling(ctx context.Context, id string, params platform.AutoscalingParams) (*platform.Process, error) {
+	c.requested = params
+	return c.Mock.SetAutoscaling(ctx, id, params)
+}
+
+func (c *stageMemoryClient) GetProcess(ctx context.Context, id string) (*platform.Process, error) {
+	process, err := c.Mock.GetProcess(ctx, id)
+	if err == nil && process.Status == platform.ProcessStatusFinished {
+		c.applied = c.requested
+		c.stageMin = *c.applied.VerticalMinRAM
+	}
+	return process, err
+}
+
+func (c *stageMemoryClient) BuildAndDeployAppVersion(ctx context.Context, id, config, setup string) (*platform.Process, error) {
+	if c.stageMin < 0.5 {
+		return nil, errors.New("the stage started below 0.5 GB")
+	}
+	return c.Mock.BuildAndDeployAppVersion(ctx, id, config, setup)
+}
+
+type stageMemorySource struct{}
+
+func (stageMemorySource) Open(context.Context, string, string) (CommitSource, error) {
+	return CommitSource{Archive: io.NopCloser(strings.NewReader("source"))}, nil
+}
+
+// witness: internal/ops/commit_deploy.go | if err := holdStageMemory(ctx, client, service); err != nil { → if err := holdStageMemory(ctx, client, service); err != nil && platform.ClassOf(err) == platform.ClassRefused {
+func TestCommitDeploy_SVStageMemory_UndersizedStage_ScalesBeforeDeploy(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name                    string
+		minRAM, maxRAM, wantMax float64
+		scaleStatus             string
+		wantDeploy              bool
+	}{
+		{name: "platform default", minRAM: 0.125, maxRAM: 6, scaleStatus: platform.ProcessStatusFinished, wantDeploy: true},
+		{name: "low custom cap", minRAM: 0.125, maxRAM: 0.25, wantMax: 0.5, scaleStatus: platform.ProcessStatusFinished, wantDeploy: true},
+		{name: "already large enough", minRAM: 2, maxRAM: 6, wantDeploy: true},
+		{name: "raise failed", minRAM: 0.125, maxRAM: 6, scaleStatus: platform.ProcessStatusFailed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			stage := &platform.ServiceStack{
+				ID: "stage", ProjectID: "project", Name: "appstage", Status: platform.ServiceStatusActive,
+				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "ubuntu/nodejs@24"},
+				CurrentAutoscaling:   &platform.CustomAutoscaling{MinRAM: tc.minRAM, MaxRAM: tc.maxRAM, MinCPU: 2},
+				CustomAutoscaling:    &platform.CustomAutoscaling{MaxRAM: tc.wantMax / 2, MinCPU: 2},
+			}
+			client := &stageMemoryClient{Mock: platform.NewMock().WithService(stage), stageMin: tc.minRAM}
+			if tc.scaleStatus != "" {
+				proc := &platform.Process{ID: "scale", Status: tc.scaleStatus}
+				client.WithAutoscalingProcess(proc).WithProcess(proc)
+			}
+			res, err := CommitDeploy(t.Context(), client, stageMemorySource{}, CommitDeployRequest{
+				ServiceID: stage.ID, Hostname: stage.Name, Setup: "app", Repository: "app/code", Commit: "abc123",
+			})
+			if (err == nil) != tc.wantDeploy || res.BuildRequested != tc.wantDeploy {
+				t.Fatalf("deploy = %+v, %v, want submitted %t", res, err, tc.wantDeploy)
+			}
+			if tc.minRAM >= 0.5 {
+				if client.stageMin != tc.minRAM || client.requested.VerticalMinRAM != nil {
+					t.Errorf("stage minimum changed from %g to %g", tc.minRAM, client.stageMin)
+				}
+			} else if tc.wantDeploy {
+				applied := client.applied
+				if applied.VerticalMinRAM == nil || *applied.VerticalMinRAM != 0.5 || applied.VerticalMinCPU == nil || *applied.VerticalMinCPU != 2 {
+					t.Fatalf("applied scale = %+v, want minRam 0.5 and minCpu 2", applied)
+				}
+				if got := applied.VerticalMaxRAM; got == nil && tc.wantMax != 0 || got != nil && *got != tc.wantMax {
+					t.Errorf("applied maxRam = %v, want %g (zero means platform default)", got, tc.wantMax)
 				}
 			}
 		})

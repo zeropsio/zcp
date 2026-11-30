@@ -1280,10 +1280,8 @@ type resourceFloor struct {
 // out of memory reindexing — so it needs room up front and a buffer. A
 // container pool's newborn container takes more than the platform's smallest
 // minimum before the autoscaler reacts, and one the kernel kills there can
-// leave the pool failed (docs/spec-workflows.md §8 DP-42). Every other kind keeps the source's numbers: runtimes are sized by their recipe
-// and their dev halves should stay light, a database's production scale is
-// its profile, an object storage has a size rather than memory, and no other
-// kind has failed for want of a floor.
+// leave the pool failed (docs/spec-workflows.md §8 DP-42). The application
+// runtime minimum is shared with the authored recipe tiers.
 var resourceFloors = map[string]resourceFloor{
 	"meilisearch":   {minRAM: 2, minFreeRAMGB: 0.5},
 	"elasticsearch": {minRAM: 2, minFreeRAMGB: 0.5},
@@ -1291,10 +1289,40 @@ var resourceFloors = map[string]resourceFloor{
 	"swarm":         {minRAM: 0.5},
 }
 
+// RuntimeMinRAMFloor returns the memory minimum for a runtime that runs
+// application code, or zero for other service types.
+func RuntimeMinRAMFloor(serviceType string) float64 {
+	class := topology.RuntimeClassFor(serviceType)
+	if (class == topology.RuntimeDynamic || class == topology.RuntimeImplicitWeb) && !topology.IsUtilityType(serviceType) {
+		return topology.RuntimeMinRAMGB
+	}
+	return 0
+}
+
 // MinRAMFloor is the least minRam, in GB, a service of serviceType runs with;
 // 0 for a kind with no floor.
 func MinRAMFloor(serviceType string) float64 {
-	return resourceFloors[topology.CanonicalBaseName(serviceType)].minRAM
+	return max(resourceFloors[topology.CanonicalBaseName(serviceType)].minRAM, RuntimeMinRAMFloor(serviceType))
+}
+
+// ApplyRuntimeResourceFloor normalizes an import entry for an application
+// runtime. It reports whether the entry needs to be written again.
+func ApplyRuntimeResourceFloor(entry map[string]any) bool {
+	serviceType, _ := entry["type"].(string)
+	want := RuntimeMinRAMFloor(serviceType)
+	if want == 0 {
+		return false
+	}
+	raw := entry["verticalAutoscaling"]
+	vertical, ok := raw.(map[string]any)
+	if raw != nil && !ok {
+		return false
+	}
+	if current, numeric := scalingNumber(vertical["minRam"]); !numeric || current >= want {
+		return false
+	}
+	entry["verticalAutoscaling"] = ApplyResourceFloor(serviceType, vertical)
+	return true
 }
 
 // ApplyResourceFloor raises a service's vertical scale to its kind's floor
@@ -1302,34 +1330,40 @@ func MinRAMFloor(serviceType string) float64 {
 // raised only when it would fall below minRam. It never lowers a value, and a
 // kind with no floor is returned as it came.
 func ApplyResourceFloor(serviceType string, vertical map[string]any) map[string]any {
-	floor, ok := resourceFloors[topology.CanonicalBaseName(serviceType)]
-	if !ok {
+	floor := resourceFloors[topology.CanonicalBaseName(serviceType)]
+	floor.minRAM = max(floor.minRAM, RuntimeMinRAMFloor(serviceType))
+	if floor.minRAM == 0 {
 		return vertical
 	}
 	if vertical == nil {
 		vertical = map[string]any{}
 	}
-	if scalingNumber(vertical["minRam"]) < floor.minRAM {
-		vertical["minRam"] = floor.minRAM
+	if minRAM, numeric := scalingNumber(vertical["minRam"]); numeric {
+		if minRAM < floor.minRAM {
+			minRAM = floor.minRAM
+			vertical["minRam"] = minRAM
+		}
+		if maxRAM, numeric := scalingNumber(vertical["maxRam"]); numeric && vertical["maxRam"] != nil && maxRAM < minRAM {
+			vertical["maxRam"] = minRAM
+		}
 	}
-	if maxRAM, ok := vertical["maxRam"]; ok && scalingNumber(maxRAM) < scalingNumber(vertical["minRam"]) {
-		vertical["maxRam"] = vertical["minRam"]
-	}
-	if scalingNumber(vertical["minFreeRamGB"]) < floor.minFreeRAMGB {
+	if freeRAM, numeric := scalingNumber(vertical["minFreeRamGB"]); numeric && freeRAM < floor.minFreeRAMGB {
 		vertical["minFreeRamGB"] = floor.minFreeRAMGB
 	}
 	return vertical
 }
 
-// scalingNumber reads a vertical scale value as a number; 0 when absent.
-func scalingNumber(v any) float64 {
+// scalingNumber reads a scaling value, treating an omitted bound as zero.
+func scalingNumber(v any) (float64, bool) {
 	switch n := v.(type) {
+	case nil:
+		return 0, true
 	case float64:
-		return n
+		return n, true
 	case int:
-		return float64(n)
+		return float64(n), true
 	}
-	return 0
+	return 0, false
 }
 
 // groupRuntimeEntry composes one runtime's services[] entry under a policy:

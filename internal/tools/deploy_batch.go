@@ -249,8 +249,9 @@ func (d batchDeployer) deploy(ctx context.Context, onProgress ops.ProgressCallba
 	ctx = deployFollowUpContext(ctx)
 	configFiles := make(map[string]string, len(targets))
 	for i := range targets {
-		targets[i].LockVersion = d.rtInfo.MateEnabled
-		t := targets[i]
+		t := &targets[i]
+		t.LockVersion = d.rtInfo.MateEnabled
+		t.Stage = t.LockVersion && stageDeployTarget(d.stateDir, t.TargetService, isLease(d.stateDir, t.SourceService))
 		configFiles[t.TargetService] = t.ConfigFile
 	}
 	pollFn := func(c context.Context, r *ops.DeployResult, cb ops.ProgressCallback, lf platform.LogFetcher, s ops.SSHDeployer) {

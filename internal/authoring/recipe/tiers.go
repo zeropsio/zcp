@@ -8,6 +8,8 @@ package recipe
 import (
 	"fmt"
 	"strconv"
+
+	"github.com/zeropsio/zcp/internal/topology"
 )
 
 // Tier is a Zerops environment tier — one of six product-defined scales
@@ -41,7 +43,7 @@ var tiers = [6]Tier{
 		Index: 0, Folder: "0 — AI Agent", Label: "AI Agent", Suffix: "agent",
 		RunsDevContainer: true, ServiceMode: "NON_HA",
 		RuntimeMinContainers: 1,
-		RuntimeMinRAM:        0.5, ManagedMinRAM: 0.25,
+		RuntimeMinRAM:        topology.RuntimeMinRAMGB, ManagedMinRAM: 0.25,
 	},
 	{
 		// Run-32 fix — canonical "Remote (CDE)" matches Folder; the
@@ -51,27 +53,27 @@ var tiers = [6]Tier{
 		Index: 1, Folder: "1 — Remote (CDE)", Label: "Remote (CDE)", Suffix: "remote",
 		RunsDevContainer: true, ServiceMode: "NON_HA",
 		RuntimeMinContainers: 1,
-		RuntimeMinRAM:        0.5, ManagedMinRAM: 0.25,
+		RuntimeMinRAM:        topology.RuntimeMinRAMGB, ManagedMinRAM: 0.25,
 	},
 	{
 		Index: 2, Folder: "2 — Local", Label: "Local", Suffix: "local",
 		ServiceMode:          "NON_HA",
 		RuntimeMinContainers: 1,
-		RuntimeMinRAM:        0.5, ManagedMinRAM: 0.25,
+		RuntimeMinRAM:        topology.RuntimeMinRAMGB, ManagedMinRAM: 0.25,
 	},
 	{
 		Index: 3, Folder: "3 — Stage", Label: "Stage", Suffix: "stage",
 		ServiceMode:          "NON_HA",
 		RuntimeMinContainers: 1,
 		MinFreeRAMGB:         0.25,
-		RuntimeMinRAM:        0.5, ManagedMinRAM: 0.25,
+		RuntimeMinRAM:        topology.RuntimeMinRAMGB, ManagedMinRAM: 0.25,
 	},
 	{
 		Index: 4, Folder: "4 — Small Production", Label: "Small Production", Suffix: "small-prod",
 		ServiceMode:          "NON_HA",
 		RuntimeMinContainers: 2,
 		MinFreeRAMGB:         0.25,
-		RuntimeMinRAM:        0.5, ManagedMinRAM: 0.25,
+		RuntimeMinRAM:        topology.RuntimeMinRAMGB, ManagedMinRAM: 0.25,
 	},
 	{
 		Index: 5, Folder: "5 — Highly-available Production", Label: "Highly-available Production", Suffix: "ha-prod",
@@ -80,7 +82,7 @@ var tiers = [6]Tier{
 		CPUMode:              "DEDICATED",
 		CorePackage:          "SERIOUS",
 		MinFreeRAMGB:         0.5,
-		RuntimeMinRAM:        0.5, ManagedMinRAM: 1,
+		RuntimeMinRAM:        topology.RuntimeMinRAMGB, ManagedMinRAM: 1,
 	},
 }
 
