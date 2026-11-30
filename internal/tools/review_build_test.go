@@ -46,12 +46,31 @@ func TestReviewVersion_RBFlight_Restart_JoinsHead(t *testing.T) {
 }
 
 // witness: internal/tools/review_build.go | v.ID == active → v.ID != active
+// witness: internal/tools/review_build.go | seen = seenInactive → seen = seenActive
 func TestReviewVersion_RBActive_ActiveHead_Probes(t *testing.T) {
 	t.Parallel()
-	for _, status := range []string{"FINISHED", "FAILED"} {
-		got := reviewVersionOf("abcdef", "stage", "version", []platform.AppVersionEvent{{ID: "version", Name: "zcp abcdef", Status: "ACTIVE"}}, []platform.Process{reviewTestProcess("zcp abcdef", status)})
-		if got.seen != seenActive || got.id != "version" {
-			t.Fatalf("%s: got %+v", status, got)
+	other := reviewTestProcess("zcp other", "RUNNING")
+	other.AppVersion.ID = "other"
+	ended, elsewhere, unnamed, own := other, other, other, other
+	ended.Status, unnamed.AppVersion = "FINISHED", nil
+	elsewhere.ServiceStacks = []platform.ServiceStackRef{{ID: "web"}}
+	own.ActionName, own.AppVersion = "stack.deploy", &platform.ProcessAppVersion{ID: "version", Name: "zcp abcdef"}
+	for _, tc := range []struct {
+		name    string
+		process platform.Process
+		want    previewSeen
+	}{
+		{"its build finished", reviewTestProcess("zcp abcdef", "FINISHED"), seenActive},
+		{"its build failed", reviewTestProcess("zcp abcdef", "FAILED"), seenActive},
+		{"its own deploy is live", own, seenActive},
+		{"another build ended", ended, seenActive},
+		{"another stage builds", elsewhere, seenActive},
+		{"another build is live", other, seenInactive},
+		{"a process without a version is live", unnamed, seenInactive},
+	} {
+		got := reviewVersionOf("abcdef", "stage", "version", []platform.AppVersionEvent{{ID: "version", Name: "zcp abcdef", Status: "ACTIVE"}}, []platform.Process{tc.process})
+		if got.seen != tc.want || got.id != "version" {
+			t.Errorf("%s: got %+v, want %d", tc.name, got, tc.want)
 		}
 	}
 }

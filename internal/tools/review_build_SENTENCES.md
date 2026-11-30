@@ -18,7 +18,7 @@ The key after a sentence is its row in docs/spec-mate.md §2.8a.6; a sentence wi
 - RB-OUTCOME — A single failed part fails the build even when other parts passed or were unavailable. (B5)
 - RB-SNAPSHOT — Finish carries service identities and the vault revision digest; vault keys and values are absent. (B5)
 - RB-FLIGHT — A stage build already running for the named candidate is joined. (P4)
-- RB-ACTIVE — The stage’s active named candidate is probed without another build. (P5)
+- RB-ACTIVE — The stage’s active named candidate is probed without another build. While another version’s process is live on the stage it waits instead. Breaks: a build passes on a stage that is about to run another one. (P1, P5)
 - RB-FAILED — A known failed candidate is reported without another build. (P6)
 - RB-FAILREASON — A failed build or prepare reports a diagnostic of its version’s build log. A failed deploy reports an error line of its own container’s runtime log, else the HTTP readiness check it did not pass. Without either, the reason is the version status. A reason is never a builder’s success line, carries no credential and has at most 300 characters. Breaks: the person reads a success, another version’s error or a secret as the reason. (P6)
 - RB-CUT — An upload that no build was asked for, as an interrupted run leaves it, is no candidate: it is removed before the candidate may be submitted. (P2)

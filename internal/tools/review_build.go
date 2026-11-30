@@ -313,6 +313,7 @@ type reviewVersion struct {
 }
 
 // reviewVersionOf projects the named, direct stage versions and their builds.
+// An active version is not settled while another one's process is live.
 func reviewVersionOf(head, service, active string, versions []platform.AppVersionEvent, processes []platform.Process) reviewVersion {
 	name := ops.AppVersionName(head)
 	observed := reviewVersion{seen: seenAbsent}
@@ -327,7 +328,13 @@ func reviewVersionOf(head, service, active string, versions []platform.AppVersio
 	}
 	for _, v := range versions {
 		if v.ID == active && v.Name == name {
-			return reviewVersion{seen: seenActive, id: v.ID, status: v.Status}
+			seen := seenActive
+			if slices.ContainsFunc(processes, func(p platform.Process) bool {
+				return ops.IsStageVersionProcess(p, service) && (p.AppVersion == nil || p.AppVersion.ID != v.ID)
+			}) {
+				seen = seenInactive
+			}
+			return reviewVersion{seen: seen, id: v.ID, status: v.Status}
 		}
 	}
 	for _, v := range versions {
