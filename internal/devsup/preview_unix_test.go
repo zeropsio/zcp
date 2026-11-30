@@ -40,10 +40,19 @@ func TestSupervisor_PreviewForward_SlotPort(t *testing.T) {
 	t.Parallel()
 	r := newRig(t)
 	r.env = []string{"ZEROPS_StableNumber=3"}
-	web, api := freePort(t), freePort(t)
 	preview := freePort(t)
+	base := preview - 3
+	serverPort := func() int {
+		for {
+			port := freePort(t)
+			if !ReservedPreviewPort(base, port) {
+				return port
+			}
+		}
+	}
+	web, api := serverPort(), serverPort()
 	// The marked server is the one forwarded when several have a port.
-	r.writeDeclaration(`{"version":1,"previewPortBase":` + strconv.Itoa(preview-3) + `,"servers":[` +
+	r.writeDeclaration(`{"version":1,"previewPortBase":` + strconv.Itoa(base) + `,"servers":[` +
 		`{"name":"web","port":` + strconv.Itoa(web) + `,"command":` + strconv.Quote(r.echoer("web", web).Command) + `},` +
 		`{"name":"api","port":` + strconv.Itoa(api) + `,"preview":true,"command":` + strconv.Quote(r.echoer("api", api).Command) + `}]}`)
 	s := r.supervisor()
