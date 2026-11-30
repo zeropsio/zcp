@@ -2776,7 +2776,7 @@ func TestMatePreviewSet_RBPreviewStages_NamesWhatEachStageRuns(t *testing.T) {
 		return meta
 	}
 	runs := func(host, version string) platform.ServiceStack {
-		return platform.ServiceStack{Name: host, ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: version, Source: "GIT", Built: true}}
+		return platform.ServiceStack{ID: host + "-id", Name: host, ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: version, Source: "GIT", Built: true}}
 	}
 	named := func(repo, part, version string) mate.PreviewStage {
 		return mate.PreviewStage{Repo: repo, Part: part, AppVersionID: &version}
@@ -2792,6 +2792,7 @@ func TestMatePreviewSet_RBPreviewStages_NamesWhatEachStageRuns(t *testing.T) {
 		services []platform.ServiceStack
 		err      error
 		inFlight []string
+		running  []platform.Process
 		want     []mate.PreviewStage
 	}{
 		{name: "two repositories", metas: []*workflow.ServiceMeta{web, api}, services: services,
@@ -2803,12 +2804,16 @@ func TestMatePreviewSet_RBPreviewStages_NamesWhatEachStageRuns(t *testing.T) {
 			want: []mate.PreviewStage{{Repo: "api", Part: "apistage"}, {Repo: "api", Part: "workerstage"}, {Repo: "web", Part: "awebstage"}}},
 		{name: "a build still in flight", metas: []*workflow.ServiceMeta{api}, services: services, inFlight: []string{"apistage"},
 			want: []mate.PreviewStage{{Repo: "api", Part: "apistage"}, named("api", "workerstage", "v-worker")}},
+		{name: "a build someone else started", metas: []*workflow.ServiceMeta{api}, services: services, running: []platform.Process{
+			{ID: "build", ActionName: "stack.build", Status: platform.ProcessStatusRunning, ServiceStacks: []platform.ServiceStackRef{{ID: "apistage-id"}}},
+			{ID: "ended", ActionName: "stack.deploy", Status: platform.ProcessStatusFinished, ServiceStacks: []platform.ServiceStackRef{{ID: "workerstage-id"}}}},
+			want: []mate.PreviewStage{{Repo: "api", Part: "apistage"}, named("api", "workerstage", "v-worker")}},
 		{name: "the recipe repository", metas: []*workflow.ServiceMeta{recipe}, services: services, want: []mate.PreviewStage{}},
 		{name: "no bound pair", metas: []*workflow.ServiceMeta{unbound}, services: services, want: []mate.PreviewStage{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := matePreviewSet(tc.metas, tc.services, tc.err, tc.inFlight); got == nil || !reflect.DeepEqual(got, tc.want) {
+			if got, _ := matePreviewSet(tc.metas, tc.services, tc.running, tc.err, tc.inFlight); got == nil || !reflect.DeepEqual(got, tc.want) {
 				t.Fatalf("set = %s, want %s", previewSetText(got), previewSetText(tc.want))
 			}
 		})
@@ -2840,7 +2845,7 @@ func (s *previewRunningStage) GetProcess(context.Context, string) (*platform.Pro
 }
 
 // non-parallel: the publisher finds the status file through the process environment.
-// witness: internal/tools/review_build_run.go | publishMatePreview(ctx, r.d.client, r.d.rt.ProjectID, r.d.stateDir, r.d.rt, r.inFlight...) → publishMatePreview(ctx, r.d.client, r.d.rt.ProjectID, r.d.stateDir, r.d.rt)
+// witness: internal/tools/review_build_run.go | defer func() { → func() {
 func TestPreviewBuild_RBPreviewSet_StatusNamesWhatTheStageRuns(t *testing.T) {
 	var passed []string
 	for _, tc := range []struct {
@@ -2865,6 +2870,7 @@ func TestPreviewBuild_RBPreviewSet_StatusNamesWhatTheStageRuns(t *testing.T) {
 			}
 			t.Setenv(mate.EnvStatusFile, path)
 			synctest.Test(t, func(t *testing.T) {
+				defer time.Sleep(previewFollowBound) // the stopped build is followed to the bound
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
 				d := previewTestDeps(t)
@@ -2957,7 +2963,7 @@ func TestPreviewBuild_RBPreviewSet_StatusNamesWhatTheStageRuns(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/mate_preview.go | return matePreviewSet(metas, services, err, inFlight), nil → return matePreviewSet(metas, services, nil, inFlight), nil
+// witness: internal/tools/mate_preview.go | matePreviewSet(metas, services, processes, err, inFlight) → matePreviewSet(metas, services, processes, nil, inFlight)
 func TestMateBoot_RBPreviewBoot_UnreadZeropsLeavesNoEarlierVersion(t *testing.T) {
 	t.Parallel()
 	stateDir, path := t.TempDir(), filepath.Join(t.TempDir(), "status.json")
