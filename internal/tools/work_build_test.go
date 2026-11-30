@@ -27,6 +27,8 @@ import (
 
 // witness: internal/ops/parts_signal.go | return !covered[part] }) → return covered[part] })
 // witness: internal/ops/parts_signal.go | -- zerops.yaml) → -- zerops.yaml .zcp/dev-servers.json)
+// witness: internal/ops/parts_signal.go | base, fetchRef, separator = *lastPassedHead, *lastPassedHead, ".." → base, fetchRef, separator = main, baseBranch, "..."
+// witness: internal/tools/work_build.go | return part.Part == stage.Hostname && part.Setup == stage.SetupName → return part.Part == stage.Hostname
 func TestWorkBuildTrigger_HCWorkTrigger_PicksFirstRequiredBuild(t *testing.T) {
 	t.Parallel()
 	multiPart := ops.PartsSignal{YAMLParts: []string{"api", "web"}}
@@ -57,6 +59,66 @@ func TestWorkBuildTrigger_HCWorkTrigger_PicksFirstRequiredBuild(t *testing.T) {
 			}
 		})
 	}
+	const passedHead = "cccccccccccccccccccccccccccccccccccccccc"
+	passed := &hq.LastPassedBuild{Head: passedHead, Main: "dddddddddddddddddddddddddddddddddddddddd",
+		Parts: []hq.PreviewBuildPart{{PreviewStage: hq.PreviewStage{Part: "apistage", Setup: "api"}}}}
+	for _, tc := range []struct {
+		name                             string
+		lastPassed                       *hq.LastPassedBuild
+		changedFromMain, changedFromPass bool
+		want                             hq.PreviewBuildTrigger
+	}{
+		{
+			name: "setup changed since the pass", lastPassed: passed,
+			changedFromPass: true, want: hq.PreviewTriggerSetupFiles,
+		},
+		{
+			name: "already built setup differs from main", lastPassed: passed,
+			changedFromMain: true,
+		},
+		{
+			name: "setup differs from main before any pass", changedFromMain: true, want: hq.PreviewTriggerSetupFiles,
+		},
+		{
+			name: "stage now uses another setup", lastPassed: &hq.LastPassedBuild{Head: passedHead,
+				Parts: []hq.PreviewBuildPart{{PreviewStage: hq.PreviewStage{Part: "apistage", Setup: "old-api"}}}},
+			want: hq.PreviewTriggerPartsChanged,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			hqc, err := hq.Open(nil, hq.Identity{Origin: "https://hq.example", ProjectID: "project", OrgID: "org", Key: "test"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			main, head, firstVersion := hqtest.PreviewMain, hqtest.PreviewHead, false
+			ssh := &leaseStubSSH{fn: func(command string) ([]byte, error) {
+				var changed bool
+				switch {
+				case strings.Contains(command, main+"..."+head):
+					changed = tc.changedFromMain
+				case strings.Contains(command, passedHead+".."+head):
+					changed = tc.changedFromPass
+				default:
+					return nil, errors.New("unexpected setup diff base")
+				}
+				if changed {
+					return []byte("changed\nzerops: [{setup: api}]"), nil
+				}
+				return []byte("unchanged\nzerops: [{setup: api}]"), nil
+			}}
+			workcopy := descriptionCopy{name: "apidev", root: "/var/www", head: head}
+			target := changeTarget{AppID: "app", Repo: "code"}
+			repo := &hq.MateRepo{FirstVersion: &firstVersion, MainHead: &main}
+			change := &hq.MateChange{LastPassed: tc.lastPassed}
+			metas := []*workflow.ServiceMeta{{HQ: &workflow.HQRepoRef{AppID: "app", Repo: "code"},
+				Stages: []topology.StageRef{{Hostname: "apistage", SetupName: "api"}}}}
+			got, err := readWorkBuildTrigger(t.Context(), ssh, hqc, workcopy, target, repo, change, metas)
+			if err != nil || got != tc.want {
+				t.Fatalf("trigger = %q, err = %v, want %q", got, err, tc.want)
+			}
+		})
+	}
 	t.Run("dev-server declaration alone", func(t *testing.T) {
 		t.Parallel()
 		ssh := &leaseStubSSH{fn: func(command string) ([]byte, error) {
@@ -66,7 +128,7 @@ func TestWorkBuildTrigger_HCWorkTrigger_PicksFirstRequiredBuild(t *testing.T) {
 			}
 			return []byte(standing + "\nzerops:\n  - setup: dev\n"), nil
 		}}
-		_, setupChanged, err := ops.ReadDraftParts(t.Context(), ssh, "appdev", "/var/www", hqtest.PreviewHead, hqtest.PreviewMain, "https://hq.example/git/app/code", nil)
+		_, setupChanged, err := ops.ReadDraftParts(t.Context(), ssh, "appdev", "/var/www", hqtest.PreviewHead, hqtest.PreviewMain, "https://hq.example/git/app/code", nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -205,19 +267,20 @@ func TestWorkBuildState_HCWorkState_KeepsHQsVerdictAndWorkBuild(t *testing.T) {
 				t.Fatalf("last passed parts = %+v, want %+v", last.Parts, wantParts)
 			}
 			last.Parts[0].Stage = "worker.preview.example.test"
-			api, worker := topology.StageRef{Hostname: "apistage"}, topology.StageRef{Hostname: "workerstage"}
+			api := topology.StageRef{Hostname: "apistage", SetupName: "api"}
+			worker := topology.StageRef{Hostname: "workerstage", SetupName: "worker"}
 			for _, tc := range []struct {
 				name    string
-				change  *hq.MateChange
+				pass    *hq.LastPassedBuild
 				stages  []topology.StageRef
 				changed bool
 			}{
-				{"reordered with a public address", change, []topology.StageRef{api, worker}, false},
-				{"removed a stage", change, []topology.StageRef{api}, true},
-				{"replaced a stage", change, []topology.StageRef{api, {Hostname: "otherstage"}}, true},
+				{"reordered with a public address", last, []topology.StageRef{api, worker}, false},
+				{"removed a stage", last, []topology.StageRef{api}, true},
+				{"replaced a stage", last, []topology.StageRef{api, {Hostname: "otherstage"}}, true},
 				{"no last pass", nil, []topology.StageRef{api}, false},
 			} {
-				if got := workStageSetChanged(tc.change, tc.stages); got != tc.changed {
+				if got := workStageSetChanged(tc.pass, tc.stages); got != tc.changed {
 					t.Errorf("%s: stage set changed = %t, want %t", tc.name, got, tc.changed)
 				}
 			}
@@ -452,7 +515,7 @@ func (tc workBuildCase) checkout(command string) ([]byte, error) {
 			status = "dirty"
 		}
 		return []byte("checkout-head:" + head + "\ncheckout-branch:feature\ncheckout-" + status), nil
-	case strings.Contains(command, hqtest.PreviewMain+"..."+head) && strings.Contains(command, "-- zerops.yaml"):
+	case strings.Contains(command, "-- zerops.yaml"):
 		return []byte(cmp.Or(tc.setupDiff, "unchanged") + "\n" + tc.configs), nil
 	default:
 		return nil, fmt.Errorf("unexpected checkout command %s", command)

@@ -129,18 +129,20 @@ func ReadPartsSignal(ctx context.Context, ssh SSHDeployer, hostname, devSetup st
 	return parsePartsSignal(string(out), hostname, devSetup), nil
 }
 
-// ReadDraftParts reads the pinned draft's setup and its own setup-file diff
-// against the merge base with main, without reading the working tree. main
-// is HQ's: a checkout that has not fetched it since main moved fetches
-// HQ's main from repoURL first, which only a relayed session (RelayedSSH)
-// answers; over plain ssh that fetch fails and the read with it.
-func ReadDraftParts(ctx context.Context, exec git.SSHExecutor, hostname, root, head, main, repoURL string, devSetups []string) (PartsSignal, bool, error) {
-	if !topology.IsCommitID(head) || !topology.IsCommitID(main) {
-		return PartsSignal{}, false, fmt.Errorf("the draft head or main is not a commit ID")
+// ReadDraftParts reads the pinned draft's setup and compares it with the
+// change's last passed head or, before its first pass, the merge base with
+// HQ's main. A missing base is fetched from HQ through the Git relay.
+func ReadDraftParts(ctx context.Context, exec git.SSHExecutor, hostname, root, head, main, repoURL string, lastPassedHead *string, devSetups []string) (PartsSignal, bool, error) {
+	base, fetchRef, separator := main, baseBranch, "..."
+	if lastPassedHead != nil {
+		base, fetchRef, separator = *lastPassedHead, *lastPassedHead, ".."
+	}
+	if !topology.IsCommitID(head) || !topology.IsCommitID(base) {
+		return PartsSignal{}, false, fmt.Errorf("the draft head or setup diff base is not a commit ID")
 	}
 	script := `export GIT_NO_LAZY_FETCH=1 GIT_NO_REPLACE_OBJECTS=1
-git cat-file -e ` + shellQuote(main+"^{commit}") + ` 2>/dev/null || ` + hqGit("fetch -q --no-tags "+shellQuote(repoURL)+" "+shellQuote(baseBranch)) + ` || exit $?
-changed=$(git diff --no-renames --no-ext-diff --no-textconv --name-only ` + shellQuote(main+"..."+head) + ` -- zerops.yaml) || exit $?
+git cat-file -e ` + shellQuote(base+"^{commit}") + ` 2>/dev/null || ` + hqGit("fetch -q --no-tags "+shellQuote(repoURL)+" "+shellQuote(fetchRef)) + ` || exit $?
+changed=$(git diff --no-renames --no-ext-diff --no-textconv --name-only ` + shellQuote(base+separator+head) + ` -- zerops.yaml) || exit $?
 if [ -n "$changed" ]; then printf 'changed\n'; else printf 'unchanged\n'; fi
 files=$(git ls-tree --name-only ` + shellQuote(head) + ` -- zerops.yaml zerops.yml) || exit $?
 case "$files" in

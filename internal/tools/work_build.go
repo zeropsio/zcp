@@ -123,8 +123,7 @@ func publishWorkBuildHead(ctx context.Context, d devGitDeps, hqc hq.Client, targ
 
 // draftGit is the executor of a draft checkout's git reads: a relayed session
 // (hqRelayed), whose git HQ answers with the Mate's project key, so the read
-// fetches HQ's main when the checkout lacks it; plain ssh where this zcp's
-// ssh runs no relayed session, whose read then asks the agent to fetch it.
+// can fetch a missing base from HQ, or plain ssh when no relay is available.
 func draftGit(ssh ops.SSHDeployer, httpClient ops.HTTPDoer, rt runtime.Info) git.SSHExecutor {
 	if relayed, err := hqRelayed(ssh, httpClient, rt); err == nil {
 		return relayed
@@ -155,21 +154,27 @@ func readWorkBuildTrigger(ctx context.Context, readGit git.SSHExecutor, hqc hq.C
 	if err != nil {
 		return "", fmt.Errorf("name the repository in HQ: %w", err)
 	}
-	parts, setupFiles, err := ops.ReadDraftParts(ctx, readGit, workcopy.name, workcopy.root, workcopy.head, *repo.MainHead, repoURL, devSetups)
+	var lastPassed *hq.LastPassedBuild
+	var lastPassedHead *string
+	if change != nil && change.LastPassed != nil {
+		lastPassed = change.LastPassed
+		lastPassedHead = &lastPassed.Head
+	}
+	parts, setupFiles, err := ops.ReadDraftParts(ctx, readGit, workcopy.name, workcopy.root, workcopy.head, *repo.MainHead, repoURL, lastPassedHead, devSetups)
 	if err != nil {
 		return "", platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-			fmt.Sprintf("The draft's setup diff could not be read: %v", err),
-			fmt.Sprintf("Fetch the repository's main (zcp git %s fetch origin) and try again.", workcopy.name))
+			withSSHStderr("The draft's setup diff could not be read", err),
+			fmt.Sprintf("Fetch the repository's history (zcp git %s fetch origin) and try again.", workcopy.name))
+	}
+	facts.setupFiles = setupFiles
+	if setupFiles {
+		return workBuildTrigger(facts), nil
 	}
 	stages := reviewStages(metas, target.AppID, target.Repo)
-	facts.setupFiles = setupFiles
-	facts.stageSetChanged = workStageSetChanged(change, stages)
-	if trigger := workBuildTrigger(facts); trigger != "" || !parts.HasPartWithoutStage(stages) {
-		return trigger, nil
-	}
-	// Only an unrecorded setup could still cover the part: fill it from the
-	// Mate tier, as Accept does.
-	if slices.ContainsFunc(stages, func(stage topology.StageRef) bool { return stage.SetupName == "" }) {
+	// An unrecorded setup can cover a part and can match the last pass. Use
+	// the Mate tier to resolve it as Accept does.
+	if (lastPassed != nil || parts.HasPartWithoutStage(stages)) &&
+		slices.ContainsFunc(stages, func(stage topology.StageRef) bool { return stage.SetupName == "" }) {
 		tier, err := readStageTier(ctx, hqc, target.AppID, metas)
 		if err != nil {
 			return "", err
@@ -178,18 +183,19 @@ func readWorkBuildTrigger(ctx context.Context, readGit git.SSHExecutor, hqc hq.C
 			return "", fmt.Errorf("read the draft's stage setups: %w", err)
 		}
 	}
+	facts.stageSetChanged = workStageSetChanged(lastPassed, stages)
 	facts.pairMissing = parts.HasPartWithoutStage(stages)
 	return workBuildTrigger(facts), nil
 }
 
-func workStageSetChanged(change *hq.MateChange, stages []topology.StageRef) bool {
-	if change == nil || change.LastPassed == nil {
+func workStageSetChanged(lastPassed *hq.LastPassedBuild, stages []topology.StageRef) bool {
+	if lastPassed == nil {
 		return false
 	}
-	parts := change.LastPassed.Parts
+	parts := lastPassed.Parts
 	return len(parts) != len(stages) || slices.ContainsFunc(stages, func(stage topology.StageRef) bool {
 		return !slices.ContainsFunc(parts, func(part hq.PreviewBuildPart) bool {
-			return part.Part == stage.Hostname
+			return part.Part == stage.Hostname && part.Setup == stage.SetupName
 		})
 	})
 }

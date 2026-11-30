@@ -2594,8 +2594,12 @@ draft's branch in HQ holds the checkout's committed head. When the branch needs 
 pushes that commit without force and uses HQ's Git publication receipt. HQ holds the build's ID,
 origin, pinned head, progress and per-part result. The Mate server writes the link state with the
 actionable builds, each repository's `firstVersion`, and each change's accepted head, latest build
-and `lastPassed` stage set (§6.3). HQ's `firstVersion` is true until that application's repository has a passed
-work or Accept Preview build. It requires a work build even when the Draft brings in a first
+and `lastPassed` (§6.3). HQ keeps the change's last passed work or Accept build across head moves
+and later attempts. Its `head` is the base for the setup-file diff and its `parts` supply the stage
+bindings for the changed-parts trigger. Without a pass for the change, the setup-file diff starts
+at the Draft's merge base with HQ's `main`.
+HQ's `firstVersion` is true until that application's repository has a passed work or Accept
+Preview build. It requires a work build even when the Draft brings in a first
 history with no common ancestor with `main`. The first pass clears this trigger for every Draft
 in the repository.
 zcp takes a queued build by ID, supplies current `main` and the Mate's complete stage set, and
