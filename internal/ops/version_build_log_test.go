@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/zeropsio/zcp/internal/platform"
 )
@@ -50,7 +51,7 @@ func TestVersionBuildLog_VBL1_ReadsOnlyTheNamedVersion(t *testing.T) {
 	}
 }
 
-// witness: internal/ops/build_logs.go | if len(entries) == 0 && searchErr != nil { → if false && searchErr != nil {
+// witness: internal/ops/build_logs.go | projectID, &event, "", limit, true) → projectID, &event, "", limit)
 func TestVersionBuildLog_VBL2_SeparatesUnavailableReadsFromEmptyLogs(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
@@ -60,14 +61,14 @@ func TestVersionBuildLog_VBL2_SeparatesUnavailableReadsFromEmptyLogs(t *testing.
 	}{
 		{"empty", "", false, false, false},
 		{"version list failed", "ListServiceAppVersions", false, false, true},
-		{"build event unreadable", "SearchAppVersions", false, false, true},
+		{"search unavailable", "SearchAppVersions", false, false, false},
 		{"log access failed", "GetProjectLog", false, false, true},
 		{"log backend failed", "", true, false, true},
 		{"build alerts failed", "", false, true, true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			event := platform.AppVersionEvent{ID: "v1"}
+			event := platform.AppVersionEvent{ID: "v1", Build: &platform.BuildInfo{}}
 			if tt.alertError {
 				stack, started := "build-svc", "2026-11-26T20:00:00Z"
 				event.Build = &platform.BuildInfo{ServiceStackID: &stack, PipelineStart: &started}
@@ -117,6 +118,63 @@ func TestVersionBuildLog_VBL3_UsesOnlyTheNamedPublicStageRouting(t *testing.T) {
 			}
 			if err != nil && !strings.Contains(err.Error(), "stage") {
 				t.Errorf("error does not name the stage: %v", err)
+			}
+		})
+	}
+}
+
+// witness: internal/ops/logs_build.go | return versions[i], true, nil → return platform.AppVersionEvent{ID: versions[i].ID, Status: versions[i].Status}, true, nil
+func TestServiceBuildLog_VBLDirect_LatestBuild_ReadsDirectBuildFacts(t *testing.T) {
+	t.Parallel()
+	const (
+		stack     = "builder"
+		start     = "2026-11-30T18:59:31Z"
+		before    = "2026-11-30T18:59:30Z"
+		after     = "2026-11-30T18:59:41Z"
+		buildLine = "Building the application"
+		alert     = "OOM Alert: build container exceeded its memory limit"
+	)
+	for _, tc := range []struct {
+		name      string
+		withBuild bool
+		want      []string
+	}{
+		{name: "direct build facts", withBuild: true, want: []string{buildLine, alert}},
+		{name: "tag without build stack", want: []string{buildLine}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			svc := platform.ServiceStack{ID: "stage", Name: "appstage", ProjectID: "project"}
+			version := platform.AppVersionEvent{ID: "version", Source: "CLI", Status: platform.BuildStatusBuildFailed}
+			if tc.withBuild {
+				stackID, pipelineStart := stack, start
+				version.Build = &platform.BuildInfo{ServiceStackID: &stackID, PipelineStart: &pipelineStart}
+			}
+			client := platform.NewMock().WithServices([]platform.ServiceStack{svc}).
+				WithServiceAppVersions(svc.ID, []platform.AppVersionEvent{version}).
+				WithLogAccess(&platform.LogAccess{URL: "https://logs.example"}).
+				WithError("SearchAppVersions", errors.New("search unavailable"))
+			fetcher := newRecordingLogFetcher([]platform.LogEntry{
+				{Timestamp: before, Facility: "local0", Severity: "Error", Message: "earlier build error"},
+				{Timestamp: start, Facility: "local0", Severity: "Informational", Tag: "zbuilder@version", Message: buildLine},
+				{Timestamp: after, Facility: "local0", Severity: "Error", Message: alert},
+			})
+			got, err := FetchLogs(t.Context(), client, fetcher, svc.ProjectID, svc.Name, LogFacilityBuild, "", "", 10, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			lines := make([]string, 0, len(got.Entries))
+			for _, entry := range got.Entries {
+				lines = append(lines, entry.Message)
+			}
+			if !slices.Equal(lines, tc.want) {
+				t.Errorf("log = %q, want %q", lines, tc.want)
+			}
+			if tc.withBuild {
+				query := fetcher.lastCall(t)
+				if query.ServiceID != stack || query.Since.Format(time.RFC3339) != start {
+					t.Errorf("alert read addresses %q at %s, want %q at %s", query.ServiceID, query.Since, stack, start)
+				}
 			}
 		})
 	}

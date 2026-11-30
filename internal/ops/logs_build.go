@@ -7,10 +7,6 @@ import (
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
-// buildLogSearchLimit is how many of the project's newest app versions the
-// activity search is asked for, to find the build facts of the one read.
-const buildLogSearchLimit = 50
-
 // BuildLogSource names the build a zerops_logs facility=build read came from.
 type BuildLogSource struct {
 	AppVersionID string `json:"appVersionId"`
@@ -36,7 +32,7 @@ func fetchServiceBuildLog(
 	limit int,
 	search string,
 ) (*LogsResult, error) {
-	event, found, err := newestServiceBuild(ctx, client, projectID, svc.ID)
+	event, found, err := newestServiceBuild(ctx, client, svc.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -86,37 +82,16 @@ func fetchServiceBuildLog(
 	return result, nil
 }
 
-// newestServiceBuild is the service's newest app version that came from a
-// build — not the empty one a service started without code holds. Picked from
-// the direct app-version list, which no search lag hides (docs/spec-
-// workflows.md §3.5); its build facts come from the activity search once it
-// has indexed the build, and without them the build's own lines are still
-// read by its tag.
-func newestServiceBuild(ctx context.Context, client platform.Client, projectID, serviceID string) (platform.AppVersionEvent, bool, error) {
+// newestServiceBuild uses the direct list to pick a build and read its facts.
+func newestServiceBuild(ctx context.Context, client platform.Client, serviceID string) (platform.AppVersionEvent, bool, error) {
 	versions, err := client.ListServiceAppVersions(ctx, serviceID)
 	if err != nil {
 		return platform.AppVersionEvent{}, false, fmt.Errorf("list app versions: %w", err)
 	}
-	var newest *platform.AppVersionEvent
 	for i := range versions {
-		// The direct list carries no build facts, so this is its source alone.
 		if !isStartWithoutCodeEvent(&versions[i]) {
-			newest = &versions[i]
-			break
+			return versions[i], true, nil
 		}
 	}
-	if newest == nil {
-		return platform.AppVersionEvent{}, false, nil
-	}
-	event := *newest
-	event.Build = &platform.BuildInfo{}
-	if indexed, err := client.SearchAppVersions(ctx, projectID, buildLogSearchLimit); err == nil {
-		for _, av := range indexed {
-			if av.ID == event.ID && av.Build != nil {
-				event.Build = av.Build
-				break
-			}
-		}
-	}
-	return event, true, nil
+	return platform.AppVersionEvent{}, false, nil
 }

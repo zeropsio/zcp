@@ -270,9 +270,7 @@ func (z *ZeropsClient) ListServiceAppVersionNames(ctx context.Context, projectID
 // DIRECT service-stack app-version list) onto AppVersionEvent — the same
 // wire shape ES-backed SearchAppVersions returns (mapEsAppVersionEvent in
 // zerops_event_mappers.go), so callers can treat both sources
-// interchangeably. Kept self-contained here rather than sharing that
-// mapper: the two source DTOs (output.EsAppVersion / output.GetAppVersion)
-// are structurally similar but distinct generated types.
+// interchangeably. Both source DTOs carry the same build facts.
 func mapDirectAppVersion(av output.GetAppVersion) AppVersionEvent {
 	event := AppVersionEvent{
 		ID:             av.Id.TypedString().String(),
@@ -283,6 +281,7 @@ func mapDirectAppVersion(av output.GetAppVersion) AppVersionEvent {
 		Sequence:       av.Sequence.Native(),
 		Created:        av.Created.Format(time.RFC3339Nano),
 		LastUpdate:     av.LastUpdate.Format(time.RFC3339Nano),
+		Build:          mapAppVersionBuild(av.Build),
 	}
 	if av.PublicGitSource != nil {
 		event.PublicGitSource = &AppVersionGitSource{

@@ -893,8 +893,8 @@ service's newest app version that came from a build (not a start-without-code on
 picked from the direct app-version list so no search lag hides a build just started
 (§3.5), while it runs too, by the build's `zbuilder@<appVersionId>` tag — the same read
 a failed deploy's `buildLogs` and an event's `buildLogTail` use (`ops.fetchBuildLog`:
-the runtime prepare phase logged under the tag, and the build container's alerts once
-the activity search has indexed the build's facts). `since` does not apply; `search`,
+the runtime prepare phase logged under the tag, and alerts from the build
+container identified by the version's build facts). `since` does not apply; `search`,
 `severity` and `limit` do. The result's `build` names the app version, its status and
 whether it still runs; a service never built answers empty, saying so. The
 `BUILDING` and `BUILD_FAILED` event hints point at it, so no agent needs

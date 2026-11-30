@@ -461,12 +461,12 @@ func (d standupDeps) commitDeployOne(ctx context.Context, sp *standupPair, s poo
 		return true
 	}
 	version := d.appVersion(ctx, svc.ID, res.AppVersionID)
-	var buildLog string
+	var failureLogs []string
 	if version != nil && ops.StandupRowOf(ops.StandupRowInput{AppVersionStatus: version.Status, ProcessStatus: processStatus}).State == mate.RowFailed {
-		buildLog = d.failedBuildLog(ctx, version)
+		failureLogs = d.failedVersionLogs(ctx, svc, version)
 	}
 	rows.set(s.host, func(in *ops.StandupRowInput) {
-		in.ProcessStatus, in.BuildLog = processStatus, buildLog
+		in.ProcessStatus, in.FailureLogs = processStatus, failureLogs
 		if version == nil {
 			in.Class = platform.ClassUnreachable
 			in.Cause = fmt.Sprintf("%s's app version %s could not be read after its build", s.host, res.AppVersionID)
@@ -601,46 +601,27 @@ func (d standupDeps) confirmBearer(ctx context.Context, pool string, rows *stand
 	}
 }
 
-// standupLogRead and standupLogLines bound a failed build's evidence: one
-// read of its log's newest standupLogRead lines, of which at most
-// standupLogLines, each cut at standupLogWidth bytes, go into the cause.
-const (
-	standupLogRead  = 200
-	standupLogLines = 5
-	standupLogWidth = 300
-)
-
-// failedBuildLog is a failed build's evidence for its row's cause, from one
-// read of its log: the lines the builder marks failing (❌), else the log's
-// last lines, bounded; words saying so when the log could not be read.
-func (d standupDeps) failedBuildLog(ctx context.Context, version *platform.AppVersionEvent) string {
-	const unread = "its build log could not be read"
+// failedVersionLogs reads the failed phase's log. Only redacted log lines
+// enter the verdict, which the Mate sends to people and HQ.
+func (d standupDeps) failedVersionLogs(ctx context.Context, svc *platform.ServiceStack, version *platform.AppVersionEvent) []string {
+	const limit = 200
 	if d.batch.logFetcher == nil {
-		return unread
-	}
-	logs, tail := ops.FetchBuildLogTail(ctx, d.batch.client, d.batch.logFetcher, d.batch.projectID, version, standupLogRead, standupLogLines)
-	if len(logs) == 0 {
-		return unread
+		return nil
 	}
 	var lines []string
-	for _, line := range logs {
-		if strings.Contains(line, "❌") {
-			lines = append(lines, line)
-		}
+	if version.Status == platform.BuildStatusDeployFailed {
+		lines = ops.FetchDeployRuntimeErrors(ctx, d.batch.client, d.batch.logFetcher, d.batch.projectID, svc.ID, version, limit)
+	} else {
+		lines = ops.FetchBuildLogs(ctx, d.batch.client, d.batch.logFetcher, d.batch.projectID, version, limit)
 	}
 	if len(lines) == 0 {
-		lines = tail
+		return nil
 	}
-	lines = lines[max(0, len(lines)-standupLogLines):]
-	out := make([]string, 0, len(lines))
-	for _, line := range lines {
-		line = strings.TrimSpace(line)
-		if len(line) > standupLogWidth {
-			line = strings.ToValidUTF8(line[:standupLogWidth], "") + "…"
-		}
-		out = append(out, line)
+	log := ops.RedactEnvLogLine(ctx, d.batch.client, d.batch.projectID, svc, strings.Join(lines, "\n"), reasonRedaction, maskReviewLogCredentials)
+	if log == "" {
+		return nil
 	}
-	return "build log: " + strings.Join(out, " | ")
+	return strings.Split(log, "\n")
 }
 
 // leaseDeps is what the bearer's writer reads the pool through.

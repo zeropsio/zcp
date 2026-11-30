@@ -64,38 +64,14 @@ func FetchVersionBuildLogs(ctx context.Context, client platform.Client, fetcher 
 			if event.ID != versionID {
 				continue
 			}
-			// The direct list owns version identity; the search only adds the
-			// build container and its timing for untagged error alerts.
-			var searchErr error
-			if event.Build == nil {
-				event.Build, searchErr = VersionBuild(ctx, client, projectID, event.ID)
-			}
 			entries, _, err := fetchBuildLog(ctx, client, fetcher, projectID, &event, "", limit, true)
 			if err != nil {
 				return nil, fmt.Errorf("read version build log: %w", err)
-			}
-			if len(entries) == 0 && searchErr != nil {
-				return nil, fmt.Errorf("read build event: %w", searchErr)
 			}
 			return messagesOf(entries), nil
 		}
 	}
 	return nil, fmt.Errorf("version %s not found on stage %s", versionID, stage)
-}
-
-// VersionBuild reads a version's build facts, which only the project's version
-// search carries. A version the search does not list has empty facts.
-func VersionBuild(ctx context.Context, client platform.Client, projectID, versionID string) (*platform.BuildInfo, error) {
-	indexed, err := client.SearchAppVersions(ctx, projectID, buildLogSearchLimit)
-	if err != nil {
-		return &platform.BuildInfo{}, fmt.Errorf("search app versions: %w", err)
-	}
-	for _, candidate := range indexed {
-		if candidate.ID == versionID && candidate.Build != nil {
-			return candidate.Build, nil
-		}
-	}
-	return &platform.BuildInfo{}, nil
 }
 
 // stageServiceIDs resolves the stage host through the platform's routing
@@ -179,9 +155,6 @@ func fetchBuildLog(
 	limit int,
 	strictAlerts ...bool,
 ) ([]platform.LogEntry, string, error) {
-	if event == nil || event.Build == nil {
-		return nil, "", nil
-	}
 	tag := buildTagForEvent(event)
 	if tag == "" {
 		return nil, "", nil
@@ -224,7 +197,7 @@ func fetchBuildContainerAlerts(
 	tag string,
 	limit int,
 ) ([]platform.LogEntry, error) {
-	if event.Build.ServiceStackID == nil || *event.Build.ServiceStackID == "" || event.Build.PipelineStart == nil {
+	if event.Build == nil || event.Build.ServiceStackID == nil || *event.Build.ServiceStackID == "" || event.Build.PipelineStart == nil {
 		return nil, nil
 	}
 	since, err := time.Parse(time.RFC3339, *event.Build.PipelineStart)
@@ -315,19 +288,47 @@ func FetchRuntimeLogs(
 	containerCreationStart time.Time,
 	limit int,
 ) []string {
-	if serviceID == "" {
+	return fetchRuntimeLog(ctx, client, fetcher, projectID, platform.LogFetchParams{
+		ServiceID: serviceID,
+		Facility:  "application",
+		Since:     containerCreationStart,
+		Limit:     limit,
+	})
+}
+
+// FetchDeployRuntimeErrors reads errors on this version's runtime stack.
+// Platform alerts can have no application tag or facility.
+func FetchDeployRuntimeErrors(ctx context.Context, client platform.Client, fetcher platform.LogFetcher, projectID, serviceID string, version *platform.AppVersionEvent, limit int) []string {
+	if version == nil {
+		return nil
+	}
+	var since time.Time
+	if version.Build != nil && version.Build.PipelineStart != nil {
+		since, _ = time.Parse(time.RFC3339, *version.Build.PipelineStart)
+	}
+	if since.IsZero() {
+		since, _ = time.Parse(time.RFC3339, version.Created)
+	}
+	if since.IsZero() {
+		return nil
+	}
+	return fetchRuntimeLog(ctx, client, fetcher, projectID, platform.LogFetchParams{
+		ServiceID: serviceID,
+		Severity:  "error",
+		Since:     since,
+		Limit:     limit,
+	})
+}
+
+func fetchRuntimeLog(ctx context.Context, client platform.Client, fetcher platform.LogFetcher, projectID string, params platform.LogFetchParams) []string {
+	if params.ServiceID == "" || client == nil || fetcher == nil {
 		return nil
 	}
 	logAccess, err := client.GetProjectLog(ctx, projectID)
 	if err != nil {
 		return nil
 	}
-	entries, err := fetcher.FetchLogs(ctx, logAccess, platform.LogFetchParams{
-		ServiceID: serviceID,
-		Facility:  "application",
-		Since:     containerCreationStart,
-		Limit:     limit,
-	})
+	entries, err := fetcher.FetchLogs(ctx, logAccess, params)
 	if err != nil {
 		return nil
 	}

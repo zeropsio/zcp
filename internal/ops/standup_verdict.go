@@ -1,6 +1,8 @@
 package ops
 
 import (
+	"strings"
+
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/platform"
 )
@@ -23,9 +25,8 @@ type StandupRowInput struct {
 	// Pool is a stage row's part's pool, whose row says whether the stage
 	// can be worked on in a lease of it (StandupRowsOf).
 	Pool string
-	// BuildLog is a failed build's failing log lines, or words saying the
-	// log could not be read: the cause's evidence beside the ids.
-	BuildLog string
+	// FailureLogs carries redacted evidence from the phase that failed.
+	FailureLogs []string
 	// Class and Cause are a failure met on the way ("" for none): one the
 	// caller no longer waits on. A ClassUnreachable failure is passed only
 	// once its bounded wait is over; while the bound lasts the caller passes
@@ -148,10 +149,38 @@ func versionWords(in StandupRowInput) string {
 		}
 		words += " is " + in.ProcessStatus
 	}
-	if in.BuildLog != "" {
-		words += ": " + in.BuildLog
+	return words + failureLogWords(in)
+}
+
+func failureLogWords(in StandupRowInput) string {
+	name := "build log"
+	lines := in.FailureLogs
+	if in.AppVersionStatus == platform.BuildStatusDeployFailed {
+		name = "runtime log"
+	} else {
+		var marked []string
+		for _, line := range lines {
+			if strings.Contains(line, "❌") {
+				marked = append(marked, line)
+			}
+		}
+		if len(marked) > 0 {
+			lines = marked
+		}
 	}
-	return words
+	if len(lines) == 0 {
+		return ""
+	}
+	const maxLines, maxBytes = 5, 300
+	var tail []string
+	for _, line := range lines[max(0, len(lines)-maxLines):] {
+		line = strings.TrimSpace(line)
+		if len(line) > maxBytes {
+			line = strings.ToValidUTF8(line[:maxBytes], "") + "…"
+		}
+		tail = append(tail, line)
+	}
+	return ": " + name + ": " + strings.Join(tail, " | ")
 }
 
 // rerunStep ends every step that changes main: no agent tool commit-deploys

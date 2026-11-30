@@ -1470,8 +1470,8 @@ func TestReviewStage_RBFailReason_ReportsVersionBuildDiagnostic(t *testing.T) {
 			d := previewTestDeps(t)
 			mock := d.client.(*platform.Mock).
 				WithServices([]platform.ServiceStack{{ID: "stage", Name: "apistage", ProjectID: "project", Status: "ACTIVE", Ports: []platform.Port{{Port: 3000, Scheme: "http"}}}}).
-				WithServiceAppVersions("stage", []platform.AppVersionEvent{{ID: "version", Status: status}}).
-				WithAppVersionEvents([]platform.AppVersionEvent{{ID: "version", ServiceStackID: "stage", Name: "zcp candidate", Build: &platform.BuildInfo{ContainerCreationStart: &containerCreated}}}).
+				WithServiceAppVersions("stage", []platform.AppVersionEvent{{ID: "version", Status: status, Build: &platform.BuildInfo{ContainerCreationStart: &containerCreated}}}).
+				WithError("SearchAppVersions", errors.New("search unavailable")).
 				WithProjectProcesses([]platform.Process{reviewTestProcess("zcp candidate", "FAILED")}).
 				WithLogAccess(&platform.LogAccess{URL: "https://logs.example"}).
 				WithServiceEnv("stage", []platform.ServiceEnvVar{

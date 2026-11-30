@@ -13,10 +13,13 @@ import (
 
 // buildLogFixture is a service whose newest build (av-new, BUILDING) logs
 // under its tag beside an older build's lines and the running app's.
-func buildLogFixture(searchIndexed bool) (*platform.Mock, *platform.MockLogFetcher) {
+func buildLogFixture(withBuildFacts bool) (*platform.Mock, *platform.MockLogFetcher) {
 	buildStack := "build-stack-1"
 	start := recentTS(-300)
 	running := platform.AppVersionEvent{ID: "av-new", ServiceStackID: "svc-1", Source: "CLI", Status: statusBuilding, Sequence: 3}
+	if withBuildFacts {
+		running.Build = &platform.BuildInfo{ServiceStackID: &buildStack, PipelineStart: &start}
+	}
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: platform.ServiceStatusActive}}).
 		WithLogAccess(&platform.LogAccess{URL: "https://logs.example.com"}).
@@ -25,11 +28,7 @@ func buildLogFixture(searchIndexed bool) (*platform.Mock, *platform.MockLogFetch
 			{ID: "av-old", ServiceStackID: "svc-1", Source: "CLI", Status: statusActive, Sequence: 2},
 			{ID: "av-none", ServiceStackID: "svc-1", Source: "NONE", Status: "BACKUP", Sequence: 1},
 		})
-	if searchIndexed {
-		indexed := running
-		indexed.Build = &platform.BuildInfo{ServiceStackID: &buildStack, PipelineStart: &start}
-		mock = mock.WithAppVersionEvents([]platform.AppVersionEvent{indexed})
-	}
+
 	fetcher := platform.NewMockLogFetcher().WithEntries([]platform.LogEntry{
 		{Timestamp: recentTS(-3000), Severity: "Informational", Facility: "local0", Tag: "zbuilder@av-old", Message: "old build: npm ci"},
 		{Timestamp: recentTS(-240), Severity: "Informational", Facility: "local0", Tag: "zbuilder@av-new", Message: "new build: npm ci"},
@@ -45,14 +44,14 @@ func buildLogFixture(searchIndexed bool) (*platform.Mock, *platform.MockLogFetch
 // none of an older build's lines or the app's, and says which build it read.
 func TestFetchLogs_Build_ReadsTheNewestBuildWhileItRuns(t *testing.T) {
 	t.Parallel()
-	for _, indexed := range []bool{true, false} {
-		name := "indexed by the activity search"
-		if !indexed {
-			name = "not yet indexed by the activity search"
+	for _, withBuildFacts := range []bool{true, false} {
+		name := "with build facts"
+		if !withBuildFacts {
+			name = "before build facts are available"
 		}
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			mock, fetcher := buildLogFixture(indexed)
+			mock, fetcher := buildLogFixture(withBuildFacts)
 			result, err := FetchLogs(context.Background(), mock, fetcher, "proj-1", "api", LogFacilityBuild, "", "", 100, "")
 			if err != nil {
 				t.Fatalf("FetchLogs: %v", err)

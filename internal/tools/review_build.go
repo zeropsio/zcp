@@ -324,6 +324,7 @@ func previewSourceOf(source previewSource, reads []previewStageRead) previewSour
 type reviewVersion struct {
 	seen                previewSeen
 	id, process, status string
+	build               *platform.BuildInfo
 	// built is the active version's ID when a work build's candidate of the
 	// same source is active and this build has no candidate on the stage.
 	built string
@@ -366,7 +367,7 @@ func reviewVersionOf(head, service, active string, versions []platform.AppVersio
 			}
 		}
 		if failed {
-			return reviewVersion{seen: seenFailed, id: v.ID, status: v.Status}
+			return reviewVersion{seen: seenFailed, id: v.ID, status: v.Status, build: v.Build}
 		}
 		return reviewVersion{seen: seenInactive, id: v.ID, status: v.Status}
 	}

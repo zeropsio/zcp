@@ -1,2 +1,3 @@
 - SR-POOLED — The report of a project whose every part is pooled says the pooled parts' verdict and, for each pool or stage that is not done, its state, class and cause, and counts no pairs. Breaks: the agent reads "0 of 0 pairs stand" and tells its person nothing of what was refused.
 - SR-TERMS — The stand-up and pooled plan direct the person to drafts in Mate while reporting whether the stage is queued, built or failed.
+- SR-FAILURE-LOG — A failed build reads its build evidence and a failed deploy reads the stage's runtime errors during the version's pipeline, including an untagged memory alert. Breaks: the setup shows a successful build's output for a startup crash.

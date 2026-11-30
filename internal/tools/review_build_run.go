@@ -782,8 +782,8 @@ func (r *previewStageRun) failureReason(ctx context.Context, part *previewPart, 
 		if err == nil {
 			line = reviewFailureLine(lines)
 		}
-	} else if build, err := ops.VersionBuild(ctx, r.d.client, r.d.rt.ProjectID, versionID); err == nil {
-		created := containerCreationAnchor(&platform.AppVersionEvent{Build: build})
+	} else {
+		created := containerCreationAnchor(&platform.AppVersionEvent{Build: part.read.found.build})
 		lines, err := ops.FetchVersionRuntimeLogs(ctx, r.d.client, r.d.logFetcher, r.d.rt.ProjectID, binding.id, created)
 		if err == nil {
 			line, _ = reviewLogLines(lines)
