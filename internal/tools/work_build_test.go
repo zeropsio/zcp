@@ -2,9 +2,11 @@ package tools
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -234,7 +236,7 @@ type workBuildCase struct {
 	outcome                            hq.PreviewBuildState
 }
 
-// witness: internal/tools/hq_change.go | if change.Head == nil || *change.Head != workcopy.head { → if change.Head == nil {
+// witness: internal/tools/hq_change.go | if workcopy.dirty { → if workcopy.dirty && input.Asked {
 func TestBuildChange_HCWorkBuild_TakesTheAskedBuildOnce(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []workBuildCase{
@@ -245,7 +247,6 @@ func TestBuildChange_HCWorkBuild_TakesTheAskedBuildOnce(t *testing.T) {
 		{name: "ordinary draft", message: "does not require a Preview build"},
 		{name: "person asked", first: true, asked: true, trigger: "asked", outcome: "passed"},
 		{name: "unsaved work", first: true, dirty: true, message: "unsaved work"},
-		{name: "unpushed commit", first: true, head: hqtest.PreviewMain, message: "does not match the draft head"},
 		{name: "setup repository", repo: "group", asked: true, message: "setup repository"},
 		{name: "current pass", first: true, build: hqtest.WorkBuildPassed, outcome: "passed"},
 		{name: "HQ rejects invalid ask", first: true, trigger: "first_version", askStatus: 400, askBody: hqtest.WorkBuildInvalid, refusal: "invalid"},
@@ -266,6 +267,91 @@ func TestBuildChange_HCWorkBuild_TakesTheAskedBuildOnce(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) { tc.run(t) })
 		})
 	}
+}
+
+// witness: internal/tools/hq_change.go | if !published { → if head == nil {
+func TestBuildChange_HCWorkPublish_PublishesTheCheckoutBeforeQueue(t *testing.T) {
+	t.Parallel()
+	const newHead = "cccccccccccccccccccccccccccccccccccccccc"
+	for _, tc := range []struct {
+		name       string
+		startHead  string
+		number     int
+		pushStatus int
+		pushMoves  bool
+		wantState  hq.PreviewBuildState
+	}{
+		{"local commit", hqtest.PreviewHead, 7, 0, true, hq.PreviewBuildPassed},
+		{"link still shows the old head", newHead, 7, 0, false, hq.PreviewBuildPassed},
+		{"HQ has a stop for the published head", newHead, 7, 0, false, hq.PreviewBuildStopped},
+		{"push reply lost after publication", hqtest.PreviewHead, 7, 1, true, hq.PreviewBuildPassed},
+		{"HQ refused the push", hqtest.PreviewHead, 7, 1, false, ""},
+		{"the selected draft closed", hqtest.PreviewHead, 0, 0, true, ""},
+		{"another draft opened on that branch", hqtest.PreviewHead, 8, 0, true, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			scenario := workBuildCase{head: newHead, first: true, trigger: "first_version"}
+			d := previewTestDeps(t)
+			scenario.prepare(t, &d)
+			remoteHead := tc.startHead
+			if remoteHead != newHead {
+				d.ssh = workBuildPublishSSH{d.ssh.(*leaseStubSSH), func(host, command string) int {
+					if host != "apidev" || !strings.Contains(command, "https://hq.example/git/org/app/code.git") ||
+						!strings.Contains(command, newHead+":refs/heads/feature") || strings.Contains(command, "--force") {
+						t.Errorf("the push must publish only the captured commit to its draft branch in HQ")
+					}
+					if tc.pushMoves {
+						remoteHead = newHead
+					}
+					return tc.pushStatus
+				}}
+			}
+			hqFake := &workBuildHQFake{t: t, scenario: scenario}
+			d.httpClient = checkLogDoer(func(req *http.Request) (*http.Response, error) {
+				switch req.Method + " " + req.URL.Path {
+				case "GET /api/mate/changes":
+					query := req.URL.Query()
+					if query.Get("repo") != "code" || query.Get("branch") != "feature" {
+						t.Errorf("looked up the wrong draft: %v", query)
+					}
+					if tc.number == 0 {
+						return previewTestAnswer(`{"change":null}`), nil
+					}
+					build := ""
+					if tc.wantState == hq.PreviewBuildStopped {
+						build = `,"previewBuild":` + strings.NewReplacer(hqtest.PreviewHead, newHead, `"state":"passed"`, `"state":"stopped"`).Replace(hqtest.WorkBuildPassed)
+					}
+					return previewTestAnswer(fmt.Sprintf(`{"change":{"appId":"app","repo":"code","branch":"feature","number":%d,"head":%q,"state":"open"%s}}`, tc.number, remoteHead, build)), nil
+				case "POST /api/mate/changes/code/7/preview-build":
+					if tc.number != 7 || remoteHead != newHead {
+						t.Errorf("HQ was asked to build %s while draft #%d holds %s", newHead, tc.number, remoteHead)
+						return previewTestRefusal(http.StatusConflict, hqtest.WorkBuildRevisionMoved), nil
+					}
+				}
+				return hqFake.Do(req)
+			})
+			got, err := buildChange(t.Context(), d, WorkflowInput{Action: "build", Service: "apidev", Branch: "feature"})
+			if tc.wantState == "" {
+				if err == nil || remoteHead != tc.startHead || got.BuildID != "" {
+					t.Errorf("unpublished draft returned %+v, %v with remote head %s", got, err, remoteHead)
+				}
+				return
+			}
+			if err != nil || got.Head != newHead || got.State != tc.wantState || remoteHead != newHead {
+				t.Errorf("build = %+v, %v with remote head %s, want %s at %s", got, err, remoteHead, tc.wantState, newHead)
+			}
+		})
+	}
+}
+
+type workBuildPublishSSH struct {
+	*leaseStubSSH
+	push func(host, command string) int
+}
+
+func (s workBuildPublishSSH) ExecSSHStdio(_ context.Context, host, command string, _ io.Reader, _, _ io.Writer) (int, error) {
+	return s.push(host, command), nil
 }
 
 // witness: internal/tools/hq_change.go | !input.Asked && workBuildStopped(build, workcopy.head) → workBuildStopped(build, workcopy.head)
@@ -421,7 +507,7 @@ func (f *workBuildHQFake) requestBuild(req *http.Request) (*http.Response, error
 		return nil, fmt.Errorf("decode T17: %w", err)
 	}
 	tc := f.scenario
-	if next.Head != hqtest.PreviewHead || next.Trigger != hq.PreviewBuildTrigger(tc.trigger) || next.RequestID == "" {
+	if next.Head != cmp.Or(tc.head, hqtest.PreviewHead) || next.Trigger != hq.PreviewBuildTrigger(tc.trigger) || next.RequestID == "" {
 		f.t.Errorf("T17 = %+v, want pushed head and %q", next, tc.trigger)
 	}
 	if first := f.ask.RequestID == ""; !first && (!tc.retry || f.queued || next != f.ask) {
@@ -453,7 +539,7 @@ func (f *workBuildHQFake) takeBuild(req *http.Request) (*http.Response, error) {
 		return nil, fmt.Errorf("decode Take: %w", err)
 	}
 	tc := f.scenario
-	if take.Head != hqtest.PreviewHead || take.Main != hqtest.PreviewMain || take.Stages == nil || (len(take.Stages) == 1) != tc.stage {
+	if take.Head != cmp.Or(tc.head, hqtest.PreviewHead) || take.Main != hqtest.PreviewMain || take.Stages == nil || (len(take.Stages) == 1) != tc.stage {
 		f.t.Errorf("Take = %+v", take)
 	}
 	if tc.takeStatus != 0 {

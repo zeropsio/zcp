@@ -49,8 +49,8 @@ its containers away from the app.
    edit the files and reload that address; start no other server to look at
    them. Start any server the declaration still needs with
    `zerops_dev_server action=start hostname="<alias>" ...`.
-3. Commit and push from the leased container yourself: run every git
-   command inside the lease, over SSH to the alias —
+3. Run Git inside the lease. To publish a new branch before opening a draft,
+   commit and push over SSH to the alias —
    `ssh <alias> "cd /var/www && git add -A && git commit -m '<what>' && git push -u origin <branch>"`
    (the first push of a new branch sets its upstream). The same pool secret
    authenticates it there. For a repository on this Mate's HQ run git
@@ -67,8 +67,9 @@ its containers away from the app.
    `zerops_workflow action="build" service="<alias>"`. After any required build passes, describe the draft with
    `zerops_workflow action="describe-change" service="<alias>" description="…"`.
    Follow the Draft handover and AGENTS.md's "Words for the person".
-   Describe the new draft work after pushing again. To add work after releasing
-   the lease, lease the same branch again.
+   For later commits on the same draft, follow the work build and description
+   steps. When the draft needs only a description, push the commits first.
+   To add work after releasing the lease, lease the same branch again.
 5. Keep a Draft's lease for its author to try. Once the lease is no longer
    needed, `zerops_lease action=release lease="<alias>"` hands it back. The
    container is reset as the pool's warm container, or removed when the pool

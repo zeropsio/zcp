@@ -2589,10 +2589,12 @@ zcp `TestBuildGroupRecipe_OnePart_ComposesAsBeforeStages`, `TestBuildGroupRecipe
 #### 2.8a.6 Preview builds
 
 HQ queues a Preview build for Accept, Rebuild or a Mate's `zerops_workflow action="build"` on its
-own pushed draft ([DP-8](spec-workflows.md)). HQ holds the build's ID, origin, pinned head,
-progress and per-part result. The Mate server writes the link state with the actionable builds,
-each repository's `firstVersion`, and each change's accepted head, latest build and `lastPassed`
-stage set (§6.3). HQ's `firstVersion` is true until that application's repository has a passed
+own draft ([DP-8](spec-workflows.md)). Before asking HQ for a work build, zcp ensures the open
+draft's branch in HQ holds the checkout's committed head. When the branch needs to move, zcp
+pushes that commit without force and uses HQ's Git publication receipt. HQ holds the build's ID,
+origin, pinned head, progress and per-part result. The Mate server writes the link state with the
+actionable builds, each repository's `firstVersion`, and each change's accepted head, latest build
+and `lastPassed` stage set (§6.3). HQ's `firstVersion` is true until that application's repository has a passed
 work or Accept Preview build. It requires a work build even when the Draft brings in a first
 history with no common ancestor with `main`. The first pass clears this trigger for every Draft
 in the repository.

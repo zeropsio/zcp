@@ -193,6 +193,7 @@ type Change struct {
 	Revision        *ChangeRevision  `json:"revision,omitempty"`
 	Standing        ChangeStanding   `json:"standing"`
 	AcceptedVersion *AcceptedVersion `json:"acceptedVersion,omitempty"`
+	PreviewBuild    *PreviewBuild    `json:"previewBuild,omitempty"`
 	ChecksGivenUp   *ChecksGivenUp   `json:"checksGivenUp,omitempty"`
 	PullRequest     *struct {
 		Checks string `json:"checks,omitempty"`

@@ -86,7 +86,7 @@ func buildChange(ctx context.Context, d devGitDeps, input WorkflowInput) (workBu
 	}
 	if workcopy.dirty {
 		return workBuildResult{}, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-			"The draft's checkout has unsaved work.", "Commit and push the work, then call build again.")
+			"The draft's checkout has unsaved work.", "Commit the work before building the draft.")
 	}
 	target.Branch = workcopy.branch
 	state, err := hqc.ReadMateState()
@@ -105,12 +105,17 @@ func buildChange(ctx context.Context, d devGitDeps, input WorkflowInput) (workBu
 		return workBuildResult{}, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 			"The Mate's state shows no work open on this branch.", "Push the branch and open a draft on it, then call build once the draft appears in Mate.")
 	}
-	if change.Head == nil || *change.Head != workcopy.head {
-		return workBuildResult{}, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-			"The checkout does not match the draft head in HQ.", "Push your commits and wait for the draft to show that head, then call build again.")
-	}
 	main := *repo.MainHead
-	if build := change.PreviewBuild; workBuildPassed(build, workcopy.head, main) || !input.Asked && workBuildStopped(build, workcopy.head) {
+	head, build := change.Head, change.PreviewBuild
+	if head == nil || *head != workcopy.head {
+		current, err := readWorkBuildDraft(ctx, hqc, target, change.Number)
+		if err != nil {
+			return workBuildResult{}, fmt.Errorf("check the open draft before publishing: %w", err)
+		}
+		head, build = current.Head, current.PreviewBuild
+	}
+	published := head != nil && *head == workcopy.head
+	if published && (workBuildPassed(build, workcopy.head, main) || !input.Asked && workBuildStopped(build, workcopy.head)) {
 		return workBuildAnswer(build), nil
 	}
 	metas, err := workflow.ListServiceMetas(d.stateDir)
@@ -135,6 +140,11 @@ func buildChange(ctx context.Context, d devGitDeps, input WorkflowInput) (workBu
 	bindings, err := preparePreviewBindings(ctx, d, hqc, work, metas)
 	if err != nil {
 		return workBuildResult{}, fmt.Errorf("prepare the draft's Preview: %w", err)
+	}
+	if !published {
+		if err := publishWorkBuildHead(ctx, d, hqc, target, change.Number, workcopy); err != nil {
+			return workBuildResult{}, fmt.Errorf("publish the head for the draft's Preview: %w", err)
+		}
 	}
 	finished, err := runPreviewBuild(ctx, d, hqc, &work, bindings)
 	if err != nil {
@@ -187,7 +197,8 @@ func workBuildRefusal(err error) error {
 	var suggestion string
 	switch code {
 	case "revision_moved":
-		suggestion = "Sync the draft's checkout to its pushed head and call build again."
+		message = "The draft's head moved in HQ during this Preview request."
+		suggestion = "Review the draft's current head in Mate."
 	case "build_open", "build_taken":
 		suggestion = "Let the open Preview build or Acceptance finish in Mate before asking again."
 	case previewBuildEndedReason:

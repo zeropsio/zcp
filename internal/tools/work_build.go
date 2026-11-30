@@ -84,6 +84,43 @@ func draftPreviewUnavailable(cause error) *platform.PlatformError {
 	return failure
 }
 
+// readWorkBuildDraft confirms the selected draft through HQ when the link
+// still shows another head.
+func readWorkBuildDraft(ctx context.Context, hqc hq.Client, target changeTarget, number int) (*hq.Change, error) {
+	current, err := hqc.OpenChangeOnBranch(ctx, target.Repo, target.Branch)
+	if err != nil {
+		return nil, fmt.Errorf("read the open draft in HQ: %w", err)
+	}
+	if current == nil || current.AppID != target.AppID || current.Number != number {
+		return nil, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+			"The selected draft is no longer open on this branch.", "Choose an open draft to build.")
+	}
+	return current, nil
+}
+
+// publishWorkBuildHead uses the Git push's publication receipt. The link's
+// next state frame can arrive independently of that receipt.
+func publishWorkBuildHead(ctx context.Context, d devGitDeps, hqc hq.Client, target changeTarget, number int, workcopy descriptionCopy) error {
+	repoURL, err := hqc.RepoURL(target.AppID, target.Repo)
+	if err != nil {
+		return fmt.Errorf("name the draft's repository in HQ: %w", err)
+	}
+	relayed, err := hqRelayed(d.ssh, d.httpClient, d.rt)
+	if err != nil {
+		return fmt.Errorf("relay Git to HQ: %w", err)
+	}
+	if err := ops.PushHQDraftHead(ctx, relayed, workcopy.name, workcopy.root, repoURL, workcopy.branch, workcopy.head); err != nil {
+		// Another push of this commit can win, or HQ's reply can be lost.
+		latest, readErr := readWorkBuildDraft(ctx, hqc, target, number)
+		if readErr == nil && latest.Head != nil && *latest.Head == workcopy.head {
+			return nil
+		}
+		return causedError(err, platform.ErrPrerequisiteMissing, withSSHStderr("Could not publish the draft's commit to HQ", err),
+			"Resolve the Git error on the draft's branch.")
+	}
+	return nil
+}
+
 // draftGit is the executor of a draft checkout's git reads: a relayed session
 // (hqRelayed), whose git HQ answers with the Mate's project key, so the read
 // fetches HQ's main when the checkout lacks it; plain ssh where this zcp's
