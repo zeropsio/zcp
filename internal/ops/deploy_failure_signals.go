@@ -33,6 +33,8 @@ func failureSignals() []failureSignal {
 	return signalsCache
 }
 
+const runtimeOOMSignal = "init:oom-killed"
+
 var (
 	signalsOnce  sync.Once
 	signalsCache []failureSignal
@@ -235,7 +237,7 @@ func buildSignalLibrary() []failureSignal {
 			build:      initPermissionDenied,
 		},
 		{
-			id:         "init:oom-killed",
+			id:         runtimeOOMSignal,
 			phases:     []DeployFailurePhase{PhaseInit},
 			logRegex:   regexp.MustCompile(`(?:OOMKilled|OOM Alert|Killed\s+(?:node|python|ruby|php|java)|JavaScript heap out of memory)`),
 			requireLog: true,
@@ -703,7 +705,7 @@ func initOOMKilled(_ string) *topology.DeployFailureClassification {
 		Category:        topology.FailureClassStart,
 		LikelyCause:     "Runtime container OOM-killed.",
 		SuggestedAction: "Scale up memory: `zerops_scale serviceHostname=<svc> minRam=<higher>`. For Node.js, also consider `--max-old-space-size`.",
-		Signals:         []string{"init:oom-killed"},
+		Signals:         []string{runtimeOOMSignal},
 	}
 }
 

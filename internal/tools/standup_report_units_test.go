@@ -29,7 +29,7 @@ func TestStandupReport_SRPooled_SaysTheRowsNotThePairs(t *testing.T) {
 		want   []string
 		absent string
 	}{
-		{"pooled", []*standupPair{pool}, []string{"verdict is failed", "hellopool failed (refused), process process-1, app version version-1: pool build.base refused", "hellostage failed (refused): stage build.base refused", "a/repo was built at 234567890123", "z/repo's main is at 123456789012"}, "pairs stand"},
+		{"pooled", []*standupPair{pool}, []string{"verdict is failed", "hellopool failed (refused): pool build.base refused", "hellostage failed (refused): stage build.base refused", "a/repo was built at 234567890123", "z/repo's main is at 123456789012"}, "pairs stand"},
 		{"mixed", []*standupPair{pool, container}, []string{"1 of 1 pairs stand"}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -40,8 +40,10 @@ func TestStandupReport_SRPooled_SaysTheRowsNotThePairs(t *testing.T) {
 					t.Errorf("message %q lacks %q", message, want)
 				}
 			}
-			if tc.absent != "" && strings.Contains(message, tc.absent) {
-				t.Errorf("message %q contains %q", message, tc.absent)
+			for _, absent := range []string{tc.absent, "process-1", "version-1"} {
+				if absent != "" && strings.Contains(message, absent) {
+					t.Errorf("message %q contains %q", message, absent)
+				}
 			}
 			if tc.name == "pooled" && strings.Index(message, "a/repo") > strings.Index(message, "z/repo") {
 				t.Errorf("repositories not sorted: %q", message)
@@ -81,6 +83,42 @@ func TestStandupReport_SRTerms_SeparatesPreviewAndStage(t *testing.T) {
 				if strings.Contains(tc.text, wrong) {
 					t.Errorf("report %q contains %q", tc.text, wrong)
 				}
+			}
+		})
+	}
+}
+
+// witness: internal/tools/pooled_part.go | failure.Diagnostic = strings.Join(diagnostics, "\n") → failure.Message += strings.Join(diagnostics, "\n")
+func TestPooledPlan_SRPlanDiagnostic_FailedStage_KeepsEvidenceBesideMessage(t *testing.T) {
+	t.Parallel()
+	const (
+		cause  = "The stage ran out of memory while starting."
+		detail = "runtime log: OOM Alert"
+	)
+	for _, tc := range []struct {
+		name, detail string
+	}{
+		{name: "with log evidence", detail: detail},
+		{name: "without log evidence"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			report := standupResponse{StandUp: standupFailed, Services: []standupService{{
+				Hostname: "appstage",
+				Verdict: &mate.StandupRow{
+					Hostname: "appstage", Kind: mate.RowStage, State: mate.RowFailed, Class: platform.ClassFailed,
+					AppVersionID: "version-id", Cause: cause, Detail: tc.detail,
+				},
+			}}}
+			failed := pooledPlanFailed(report)
+			if !strings.Contains(failed.Message, cause) || strings.Contains(failed.Message, detail) || strings.Contains(failed.Message, "version-id") {
+				t.Errorf("message %q should carry the person's explanation", failed.Message)
+			}
+			if tc.detail != "" && !strings.Contains(failed.Diagnostic, tc.detail) {
+				t.Errorf("diagnostic %q lost the evidence %q", failed.Diagnostic, tc.detail)
+			}
+			if tc.detail == "" && failed.Diagnostic != "" {
+				t.Errorf("diagnostic = %q with no evidence", failed.Diagnostic)
 			}
 		})
 	}

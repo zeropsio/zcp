@@ -1,6 +1,7 @@
 package ops
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/zeropsio/zcp/internal/mate"
@@ -31,14 +32,14 @@ type StandupRowInput struct {
 	// caller no longer waits on. A ClassUnreachable failure is passed only
 	// once its bounded wait is over; while the bound lasts the caller passes
 	// none, and the row stays building.
-	Class platform.ErrorClass
-	Cause string
+	Class  platform.ErrorClass
+	Cause  string
+	Detail string
 }
 
 // StandupRowOf is the one derivation of a service's verdict row and the one
-// owner of its next step. A failed version wins over every other cause, and
-// its Cause is the build's words, not a failure met on the way (a failed
-// first pool build leaves its bearer reference literal: one cause, not two).
+// owner of its next step. A failed version wins over an accompanying
+// failure, such as a bearer still literal after the pool's first build.
 // A version a newer one replaced (BACKUP) failed too: the commit no longer
 // runs. A pool is done only when its version is active and its bearer
 // reference resolves, never from the version alone. Next is "" unless the
@@ -81,13 +82,15 @@ func standupRowOf(in StandupRowInput, leasable bool) mate.StandupRow {
 	switch {
 	case versionFailed(in.AppVersionStatus, in.ProcessStatus):
 		row.State, row.Class = mate.RowFailed, platform.ClassFailed
-		row.Cause, row.Next = versionWords(in), rebuildStep(in, leasable)
+		row.Cause, row.Next = failedVersionVerdict(in, leasable)
+		row.Detail = failureLogDetail(in)
 	case in.AppVersionStatus == platform.BuildStatusBackup:
 		row.State, row.Class = mate.RowFailed, platform.ClassFailed
-		row.Cause = versionWords(in) + ": a newer version replaced it"
+		row.Cause = "A newer version replaced the one setup built."
 		row.Next = rerunStep
 	case in.Class != "":
 		row.State, row.Class = mate.RowFailed, in.Class
+		row.Detail = in.Detail
 		switch {
 		case active && bearerMissing && in.Class == platform.ClassUnreachable:
 			row.Cause, row.Next = bearerCause(in)
@@ -131,28 +134,38 @@ const (
 	appVersionStatusCancelled   = "CANCELLED"
 )
 
-// versionWords is the platform's words for the version and its process,
-// naming only what is known.
-func versionWords(in StandupRowInput) string {
-	words := "app version"
-	if in.AppVersionID != "" {
-		words += " " + in.AppVersionID
-	}
-	if in.Commit != "" {
-		words += " of " + in.Commit
-	}
-	words += " is " + orNamed(in.AppVersionStatus, "unknown")
-	if in.ProcessStatus != "" {
-		words += ", process"
-		if in.ProcessID != "" {
-			words += " " + in.ProcessID
+// failedVersionVerdict gives the person's explanation and the way to
+// continue. The logs and identifiers are available on the verdict row.
+func failedVersionVerdict(in StandupRowInput, leasable bool) (cause, next string) {
+	switch in.AppVersionStatus {
+	case platform.BuildStatusDeployFailed:
+		service := "The stage"
+		if in.Kind == mate.RowPool {
+			service = "The dev pool"
 		}
-		words += " is " + in.ProcessStatus
+		failure := ClassifyDeployFailure(FailureInput{Phase: PhaseInit, Status: in.AppVersionStatus, RuntimeLogs: in.FailureLogs})
+		if failure != nil && slices.Contains(failure.Signals, runtimeOOMSignal) {
+			return service + " ran out of memory while starting.", "raise " + in.Hostname + "'s minimum memory with zerops_scale before trying setup again"
+		}
+		cause = service + " could not finish starting after the build completed."
+	case platform.BuildStatusBuildFailed:
+		cause = "The build failed during setup."
+	case platform.BuildStatusPreparingRuntimeFail:
+		cause = "The build could not prepare the runtime."
+	case buildStatusValidationFailed:
+		cause = "Zerops rejected the build configuration."
+	case appVersionStatusCancelled:
+		return "The setup deploy was canceled.", rerunStep
+	default:
+		if in.ProcessStatus == statusCanceled {
+			return "The setup deploy was canceled.", rerunStep
+		}
+		cause = "The build and deploy did not finish."
 	}
-	return words + failureLogWords(in)
+	return cause, rebuildStep(in, leasable)
 }
 
-func failureLogWords(in StandupRowInput) string {
+func failureLogDetail(in StandupRowInput) string {
 	name := "build log"
 	lines := in.FailureLogs
 	if in.AppVersionStatus == platform.BuildStatusDeployFailed {
@@ -180,7 +193,7 @@ func failureLogWords(in StandupRowInput) string {
 		}
 		tail = append(tail, line)
 	}
-	return ": " + name + ": " + strings.Join(tail, " | ")
+	return name + ": " + strings.Join(tail, " | ")
 }
 
 // rerunStep ends every step that changes main: no agent tool commit-deploys
@@ -195,7 +208,7 @@ const rerunStep = "run zerops_standup again: it commit-deploys main"
 // branch lease of its pool, or where its pool's is when the pool has no build
 // to lease (leasable false).
 func rebuildStep(in StandupRowInput, leasable bool) string {
-	evidence := "the build log of " + orNamed(in.ProcessID, "its build")
+	evidence := "the build log"
 	if in.AppVersionStatus == platform.BuildStatusDeployFailed {
 		evidence = in.Hostname + "'s runtime log"
 	}

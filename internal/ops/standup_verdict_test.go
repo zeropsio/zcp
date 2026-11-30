@@ -159,17 +159,18 @@ func TestStandupVerdict_SVF4_RefusedBeforeBuild_FailedRefused(t *testing.T) {
 	}
 }
 
-// SV-F5 — A failed first pool build is one "failed" row with its commit and
-// build process and the build's words, not the bearer failure met beside it,
+// SV-F5 — A failed first pool build is one "failed" row with its build evidence
+// and identifiers in separate fields from the explanation,
 // and its next step fixes the code on zcp's own container.
 // witness: internal/ops/standup_verdict.go | case versionFailed(in.AppVersionStatus, in.ProcessStatus): → case in.Class == "" && versionFailed(in.AppVersionStatus, in.ProcessStatus):
 func TestStandupVerdict_SVF5_FailedFirstPoolBuild_OneRowFixOnZcp(t *testing.T) {
 	t.Parallel()
 	const bearerWords = "pwpool_LEASE_TOKEN is still ${pwpool_API_TOKEN}"
+	const log = "❌ Unable to install package"
 	row := StandupRowOf(StandupRowInput{
 		Hostname: "pwpool", Kind: mate.RowPool, Commit: "3f1c2a9",
 		AppVersionID: "yNHYDse6", AppVersionStatus: "BUILD_FAILED", ProcessID: "pr2", ProcessStatus: "FAILED",
-		Class: platform.ClassUnreachable, Cause: bearerWords,
+		Class: platform.ClassUnreachable, Cause: bearerWords, FailureLogs: []string{log},
 	})
 	if row.State != mate.RowFailed || row.Class != platform.ClassFailed {
 		t.Fatalf("state, class = %q, %q, want %q, %q", row.State, row.Class, mate.RowFailed, platform.ClassFailed)
@@ -177,10 +178,58 @@ func TestStandupVerdict_SVF5_FailedFirstPoolBuild_OneRowFixOnZcp(t *testing.T) {
 	if row.Commit != "3f1c2a9" || row.ProcessID != "pr2" {
 		t.Errorf("commit, process = %q, %q, want 3f1c2a9, pr2", row.Commit, row.ProcessID)
 	}
-	if !strings.Contains(row.Cause, "BUILD_FAILED") || strings.Contains(row.Cause, bearerWords) {
-		t.Errorf("cause %q: want the build's words, not the bearer's", row.Cause)
+	if !strings.Contains(row.Cause, "build") || strings.Contains(row.Cause, bearerWords) || strings.Contains(row.Cause, log) {
+		t.Errorf("cause %q should explain the build failure", row.Cause)
+	}
+	if !strings.Contains(row.Detail, log) {
+		t.Errorf("detail %q should carry the build evidence", row.Detail)
 	}
 	if !strings.Contains(row.Next, "zcp's own container") {
 		t.Errorf("next %q does not fix the code on zcp's own container", row.Next)
+	}
+}
+
+// witness: internal/ops/standup_verdict.go | Phase: PhaseInit, Status: in.AppVersionStatus → Phase: PhaseBuild, Status: in.AppVersionStatus
+func TestStandupVerdict_SVStageCause_FailedStartup_ExplainsItToThePerson(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, status, log, cause, next string
+	}{
+		{name: "out of memory", status: platform.BuildStatusDeployFailed,
+			log:   "OOM Alert: Process 'MainThread' terminated - memory limit exceeded.",
+			cause: "out of memory", next: "zerops_scale"},
+		{name: "other startup failure", status: platform.BuildStatusDeployFailed,
+			log: "Connection refused", cause: "starting after the build", next: "runtime log"},
+		{name: "build out of memory", status: platform.BuildStatusBuildFailed,
+			log:   "OOM Alert: Process 'node' terminated - memory limit exceeded.",
+			cause: "build failed", next: "build log"},
+		{name: "replaced", status: platform.BuildStatusBackup, cause: "newer version replaced", next: "zerops_standup"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			in := StandupRowInput{
+				Kind: mate.RowStage, Hostname: "appstage", Commit: "commit-id",
+				AppVersionID: "version-id", AppVersionStatus: tc.status,
+				ProcessID: "process-id", ProcessStatus: platform.ProcessStatusFinished,
+			}
+			if tc.log != "" {
+				in.FailureLogs = []string{tc.log}
+			}
+			row := StandupRowOf(in)
+			if row.State != mate.RowFailed || !strings.Contains(row.Cause, tc.cause) || !strings.Contains(row.Next, tc.next) {
+				t.Fatalf("row = %+v, want a failed row naming %q and pointing to %q", row, tc.cause, tc.next)
+			}
+			for _, id := range []string{in.Commit, in.AppVersionID, in.ProcessID, in.AppVersionStatus} {
+				if strings.Contains(row.Cause, id) || strings.Contains(row.Next, id) {
+					t.Errorf("the explanation or next step exposes %q: %+v", id, row)
+				}
+			}
+			if row.AppVersionID != in.AppVersionID || row.ProcessID != in.ProcessID || row.Commit != in.Commit {
+				t.Errorf("row lost its diagnostic identifiers: %+v", row)
+			}
+			if tc.log != "" && (strings.Contains(row.Cause, tc.log) || !strings.Contains(row.Detail, tc.log)) {
+				t.Errorf("log should appear in the detail alone: %+v", row)
+			}
+		})
 	}
 }

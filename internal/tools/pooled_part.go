@@ -322,12 +322,15 @@ func standupBuildIDs(row *mate.StandupRow) string {
 // pooledPlanFailed is the plan's answer when its parts did not stand: each
 // failed row with its cause and next step; nothing was completed.
 func pooledPlanFailed(stood standupResponse) *platform.PlatformError {
-	var rows []string
+	var rows, diagnostics []string
 	for _, s := range stood.Services {
 		if s.Verdict == nil || s.Verdict.State == mate.RowDone {
 			continue
 		}
-		row := standupRowWords(s.Verdict)
+		row := strings.TrimSuffix(standupRowWords(s.Verdict), ".")
+		if s.Verdict.Detail != "" {
+			diagnostics = append(diagnostics, s.Verdict.Hostname+": "+s.Verdict.Detail)
+		}
 		// A row's own next step names zerops_standup, which reads a recipe
 		// a plan's parts are not stood up from: the way on is this plan.
 		if next := s.Verdict.Next; next != "" && !strings.Contains(next, "zerops_standup") {
@@ -335,9 +338,11 @@ func pooledPlanFailed(stood standupResponse) *platform.PlatformError {
 		}
 		rows = append(rows, row)
 	}
-	return platform.NewPlatformError(platform.ErrDeployFailed,
+	failure := platform.NewPlatformError(platform.ErrDeployFailed,
 		fmt.Sprintf("The plan's parts did not stand (verdict %s): %s.", stood.StandUp, strings.Join(rows, "; ")),
 		"Nothing of the bootstrap was completed. Fix what each row names, then send the same plan again: it continues from here, keeps what was made and builds only what has no build.")
+	failure.Diagnostic = strings.Join(diagnostics, "\n")
+	return failure
 }
 
 // ensurePooledParts is the parts' whole birth, idempotent: the repository

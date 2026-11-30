@@ -10,7 +10,8 @@
 - SV-BEARER-WAIT — A pool whose version is active but whose bearer reference does not resolve yet is "building", not leasable from the active version alone.
 - SV-F10 — A pool whose bearer still does not resolve once the wait is over is "failed" and its cause names the variable `<pool>_LEASE_TOKEN`, never "restart zcp".
 - SV-F4 — A refusal before any build is "failed" with class "refused" and the refusal's own words.
-- SV-F5 — A failed first pool build is one "failed" row with its commit and build process and the build's words, not the bearer failure met beside it, and its next step fixes the code on zcp's own container.
+- SV-F5 — A failed first pool build is one failed row with a build failure explanation, separate build evidence and identifiers, and a next step that repairs it on zcp's own container.
 - SV-COMMIT-FLIGHT — A live build of the requested commit is joined; a different or unnamed build of that service is waited on before the requested commit is built.
 - SV-COMMIT-NAME — A commit deploy names its version with the whole commit so distinct heads cannot share a name.
 - SV-STAGE-MEMORY — A commit deploy of a stage below 0.5 GB waits for the floor to be applied before submitting the build. A failed raise prevents the deploy and a higher minimum is kept.
+- SV-STAGE-CAUSE — A failed stage deploy with an out-of-memory alert explains the startup memory failure and points to raising memory. A deploy without that evidence names the startup failure. The explanation stays free of version, process and commit IDs.

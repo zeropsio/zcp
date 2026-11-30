@@ -336,11 +336,11 @@ func (d standupDeps) buildPooledPair(ctx context.Context, hqc hq.Client, sp *sta
 	}
 	lacks, err := poolSetupLacks(ctx, scratch, commit, sp, live)
 	if err != nil {
-		failAll(classOr(err), fmt.Sprintf("%s at %s: %s", sp.repository, shortCommit(commit), platform.WordsOf(err)))
+		failAll(classOr(err), fmt.Sprintf("The setup for %s on main could not be read: %s", sp.repository, platform.WordsOf(err)))
 		return "", false, ""
 	}
 	if len(lacks) > 0 {
-		cause := fmt.Sprintf("%s at %s lacks the part's pool setup: %s", sp.repository, shortCommit(commit), strings.Join(lacks, " "))
+		cause := fmt.Sprintf("%s's main branch lacks the part's pool setup: %s", sp.repository, strings.Join(lacks, " "))
 		for _, s := range toBuild {
 			rows.set(s.host, func(in *ops.StandupRowInput) {
 				in.Commit, in.Class, in.Cause = commit, platform.ClassRefused, cause
@@ -438,7 +438,9 @@ func (d standupDeps) commitDeployOne(ctx context.Context, sp *standupPair, s poo
 		release, err := ops.LockStage(ctx, d.batch.stateDir, svc.ID)
 		if err != nil {
 			rows.set(s.host, func(in *ops.StandupRowInput) {
-				in.Class, in.Cause = platform.ClassUnreachable, err.Error()
+				in.Class = platform.ClassUnreachable
+				in.Cause = fmt.Sprintf("Setup could not reserve %s for deployment.", s.host)
+				in.Detail = err.Error()
 			})
 			return false
 		}
@@ -449,7 +451,7 @@ func (d standupDeps) commitDeployOne(ctx context.Context, sp *standupPair, s poo
 	})
 	if err != nil {
 		rows.set(s.host, func(in *ops.StandupRowInput) {
-			in.Class, in.Cause = classOr(err), fmt.Sprintf("the commit deploy of %s into %s did not start: %s", shortCommit(commit), s.host, platform.WordsOf(err))
+			in.Class, in.Cause = classOr(err), fmt.Sprintf("The deploy to %s did not start: %s", s.host, platform.WordsOf(err))
 		})
 		return false
 	}
@@ -469,7 +471,7 @@ func (d standupDeps) commitDeployOne(ctx context.Context, sp *standupPair, s poo
 		in.ProcessStatus, in.FailureLogs = processStatus, failureLogs
 		if version == nil {
 			in.Class = platform.ClassUnreachable
-			in.Cause = fmt.Sprintf("%s's app version %s could not be read after its build", s.host, res.AppVersionID)
+			in.Cause = fmt.Sprintf("The deployed version of %s could not be read.", s.host)
 			return
 		}
 		in.AppVersionStatus = version.Status

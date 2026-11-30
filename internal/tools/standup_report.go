@@ -187,13 +187,12 @@ func buildStandupResponse(src standupSource, pairs []*standupPair, live map[stri
 	return resp
 }
 
-// standupRowWords is the verdict row's state, build identifiers and cause.
+// standupRowWords gives the failed row's state and explanation.
 func standupRowWords(row *mate.StandupRow) string {
 	words := fmt.Sprintf("%s %s", row.Hostname, row.State)
 	if row.Class != "" {
 		words += " (" + string(row.Class) + ")"
 	}
-	words += standupBuildIDs(row)
 	if row.Cause != "" {
 		words += ": " + row.Cause
 	}
@@ -207,7 +206,7 @@ func standupPooledMessage(pooled pooledOutcome) string {
 	for i := range pooled.verdict.Rows {
 		row := &pooled.verdict.Rows[i]
 		if row.State != mate.RowDone {
-			fmt.Fprintf(&message, " %s.", standupRowWords(row))
+			fmt.Fprintf(&message, " %s.", strings.TrimSuffix(standupRowWords(row), "."))
 		}
 	}
 	repos := make([]string, 0, len(pooled.main))
