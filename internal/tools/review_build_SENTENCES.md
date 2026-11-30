@@ -47,7 +47,7 @@ The key after a sentence is its row in docs/spec-mate.md §2.8a.6; a sentence wi
 - RB-BUILT — An Accept only checks its stages and submits nothing when each one’s active version is a work build’s candidate of the same main and head. If one is not, it builds every stage; a stage that cannot be read is neither. A resumed take that only checked goes on only checking. (P5)
 - RB-WORKER — A private stage keeps its readiness check and relies on its active version and service status. (P12)
 - RB-READINESS — A public stage’s readiness check uses the same path as its probe and keeps the prior version serving. (P12)
-- RB-LISTENER — A pooled part whose dev server declares a port fails its build when its stage setup declares no HTTP port, naming the server and setup; a part whose dev servers declare no port builds as a private stage. (P9, P12)
+- RB-LISTENER — A dynamic pooled part whose dev server declares a port fails its build when its stage setup declares no HTTP port, naming the server and setup; a dynamic part whose dev servers declare no port builds as a private stage. A public static or implicit-web stage keeps the platform's HTTP port and needs no candidate `run.ports`. (P9, P12)
 - RB-SETUPFAIL — A candidate with an invalid or missing stage setup reports its setup error as a build failure. (P9)
 - RB-CONFLICT — A merge conflict reports its files as a failed build. (P9)
 - RB-SOURCE — A failed HQ Git fetch leaves its diagnostic in the journal and names the source on the affected part. Only HQ’s refusal fails the part; an unanswered fetch is tried again and then ends unavailable. Breaks: a moment without HQ ends an accepted change as failed. (P9, P10, P12)

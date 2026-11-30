@@ -2590,7 +2590,9 @@ and Finish path as Accept. A work pass records the running Preview and leaves th
 HQ can reuse a work pass for Accept at the same main and head. An Accept that zcp takes checks and
 finishes with the running versions, submitting nothing, when every taken stage's active app version
 is a work build's candidate of that main and head. Any other build ID that zcp takes has its own
-candidate.
+candidate. A public dynamic candidate declares the HTTP port its readiness check uses in its own
+`run.ports`; static, nginx, php-nginx and php-apache keep the platform HTTP port their runtime
+provides implicitly, whether or not the candidate setup declares a port.
 Only a passing Accept records an Accepted version, keeps its refs and queues GitHub delivery.
 
 The stage locks cover the taken build’s execution and its reports. The observer

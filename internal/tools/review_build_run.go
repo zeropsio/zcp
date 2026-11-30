@@ -545,8 +545,12 @@ func (r *previewStageRun) observe(part *previewPart, read previewStageRead, stuc
 		}
 	}
 	part.read = previewStageRead{svc: read.svc, found: found}
+	port, hasPort := ops.PreferredHTTPPort(read.svc.Ports)
+	if part.binding.public && !part.binding.dynamic && !hasPort {
+		return part.wait(seenNothing, "the stage has no HTTP port")
+	}
 	part.source = reviewReadySource{source: r.deploy, setup: part.binding.stage.Setup, pool: part.binding.pool,
-		dynamic: part.binding.dynamic, public: part.binding.public,
+		dynamic: part.binding.dynamic, public: part.binding.public, port: port.Port,
 		path: new(string), tree: new(string), check: &ops.ReviewReadiness{}}
 	part.result.AppVersionID, part.result.Probe = found.id, nil
 	switch {
@@ -1002,6 +1006,7 @@ type reviewReadySource struct {
 	pool    string
 	dynamic bool
 	public  bool
+	port    int
 	path    *string
 	tree    *string
 	check   *ops.ReviewReadiness
@@ -1038,7 +1043,7 @@ func (s reviewReadySource) Open(ctx context.Context, repository, commit string) 
 	if !s.public && s.dynamic && s.pool != "" {
 		listener, listens = reviewDeclaredListener(opened.DevServersJSON, s.pool)
 	}
-	yaml, path, err := ops.ReviewStageSetup(opened.ZeropsYaml, s.setup, s.public || listens)
+	yaml, path, err := ops.ReviewStageSetup(opened.ZeropsYaml, s.setup, s.port, s.public || listens, s.dynamic)
 	if err != nil {
 		_ = opened.Archive.Close()
 		var missingPort *ops.ReviewStagePortError

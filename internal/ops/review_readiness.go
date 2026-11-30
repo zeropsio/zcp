@@ -17,10 +17,11 @@ func (e *ReviewStagePortError) Error() string {
 }
 
 // ReviewStageSetup reads the candidate's HTTP probe path and wires it into
-// readiness when the candidate needs a public route. Its port comes from the
-// candidate setup, never the version currently serving. The platform keeps the
-// old version serving until readiness succeeds.
-func ReviewStageSetup(body, setup string, public bool) (string, string, error) {
+// readiness when the candidate needs a public route. A dynamic candidate owns
+// its port; a static or implicit-web runtime keeps the platform port it serves
+// on without declaring run.ports. The platform keeps the old version serving
+// until readiness succeeds.
+func ReviewStageSetup(body, setup string, platformPort int, public, dynamic bool) (string, string, error) {
 	var raw struct {
 		Zerops []map[string]any `yaml:"zerops"`
 		Other  map[string]any   `yaml:",inline"`
@@ -60,9 +61,16 @@ func ReviewStageSetup(body, setup string, public bool) (string, string, error) {
 			}
 			return string(encoded), path, nil
 		}
-		port, hasPort := reviewSetupHTTPPort(entry, get)
-		if !hasPort {
-			return "", "", &ReviewStagePortError{Setup: setup}
+		port := platformPort
+		if dynamic {
+			var hasPort bool
+			port, hasPort = reviewSetupHTTPPort(entry, get)
+			if !hasPort {
+				return "", "", &ReviewStagePortError{Setup: setup}
+			}
+		}
+		if port <= 0 {
+			return "", "", fmt.Errorf("setup %s has no platform HTTP port for its readiness check", setup)
 		}
 		if deploy == nil {
 			deploy = make(map[string]any)
