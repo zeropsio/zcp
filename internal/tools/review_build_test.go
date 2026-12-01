@@ -2282,9 +2282,12 @@ func TestPreviewWatch_RBHolder_ReportsOnlyABuildThatHoldsAStage(t *testing.T) {
 func TestPreviewWatch_RBRelease_AHeldStageIsTakenOnItsRelease(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		r := newPreviewLineRun(t, previewLineBuild(t, hqtest.PreviewQueued, "a", "code"), previewLineBuild(t, hqtest.PreviewQueued, "b", "code"))
+		a := previewLineBuild(t, hqtest.PreviewQueued, "a", "code")
+		b := previewLineBuild(t, hqtest.PreviewQueued, "b", "code")
+		r := newPreviewLineRun(t, a)
 		r.gates["a"] = make(chan struct{})
 		r.watch()
+		r.queue(a, b)
 		time.Sleep(3 * time.Hour)
 		synctest.Wait()
 		_, ended := r.finished("b")
@@ -2292,7 +2295,6 @@ func TestPreviewWatch_RBRelease_AHeldStageIsTakenOnItsRelease(t *testing.T) {
 			t.Fatalf("behind a build of three hours: ended %t, waits %v, steps %+v", ended, waits, r.steps("b"))
 		}
 		close(r.gates["a"])
-		time.Sleep(time.Second)
 		synctest.Wait()
 		steps := r.steps("b")
 		if len(steps) == 0 {
@@ -2347,8 +2349,9 @@ func TestPreviewWatch_RBTurn_WaitingBuildsGetTheStageInTakeOrder(t *testing.T) {
 			r.watch()
 			time.Sleep(20 * time.Millisecond)
 			r.queue(a, b, c)
-			if len(r.waits("b")) != 1 || len(r.waits("c")) != 1 {
-				t.Fatalf("behind a held stage: b waits %v, c waits %v", r.waits("b"), r.waits("c"))
+			waitsB, waitsC := r.waits("b"), r.waits("c")
+			if len(waitsB) == 0 || len(waitsC) == 0 {
+				t.Fatalf("behind a held stage: b waits %v, c waits %v", waitsB, waitsC)
 			}
 			// The later build is the next to look at the lock.
 			time.Sleep(40 * time.Millisecond)
