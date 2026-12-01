@@ -103,7 +103,7 @@ func checkLogHeadRefusal(expected, setup string, checks hq.ChecksAnswer, log *hq
 	return nil
 }
 
-const readinessRepairWords = "Repair the app in the Draft. Verify its configured readiness check there with the same method, path and port. Ask the person before changing the check. Follow their deployment instructions. A failed Accept gives no permission to deploy."
+const readinessRepairWords = "Repair the app in the Draft. Verify its configured readiness check there with the same method, path and port. Ask the person before changing the check. Follow their deployment instructions. The failed Preview build gives no permission to deploy. Read zerops_knowledge uri=\"zerops://atoms/develop-mate-accept\" for the repair steps."
 
 func isCurrentAcceptFailure(checks hq.ChecksAnswer) bool {
 	build := checks.PreviewBuild

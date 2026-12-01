@@ -195,7 +195,7 @@ func TestCheckLog_KLRepair_ReadsOnlyTheFailedRevisionAndPreservesReadiness(t *te
 			}
 			want := tt.want
 			if !tt.refused {
-				want = append(want, "Ask the person before changing the check", "Follow their deployment instructions", "A failed Accept gives no permission to deploy.")
+				want = append(want, "Ask the person before changing the check", "Follow their deployment instructions", "The failed Preview build gives no permission to deploy.", "zerops://atoms/develop-mate-accept")
 			}
 			for _, text := range want {
 				if !strings.Contains(got, text) {
