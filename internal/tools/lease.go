@@ -70,7 +70,7 @@ func leaseInputSchema() *jsonschema.Schema {
 			main(), objectSchema(map[string]*jsonschema.Schema{"change": {Type: "integer"}, "version": {Type: "integer"}}, "change", "version"),
 		}},
 		"ask": objectSchema(map[string]*jsonschema.Schema{
-			"likely": {AnyOf: []*jsonschema.Schema{main(), {Type: "integer"}}},
+			"likely": {AnyOf: []*jsonschema.Schema{main(), {Type: "integer"}}, Description: "Use main with nothing-in-common, or the number of the listed change with same-files."},
 			"reason": {Type: "string", Enum: []any{"same-files", "nothing-in-common"}},
 			"work":   {Type: "string", Description: "The new work's name in a few words, as its change will likely be titled."},
 		}, "likely", "reason", "work"),
@@ -116,6 +116,9 @@ func leaseStartInput(input LeaseInput) (ops.LeaseStartRequest, error) {
 		if ask.Reason != "same-files" && ask.Reason != "nothing-in-common" {
 			return refuse("Ask needs reason same-files or nothing-in-common.")
 		}
+		if (ask.Likely == 0 && ask.Reason == "same-files") || (ask.Likely != 0 && ask.Reason == "nothing-in-common") {
+			return refuse("Pair likely main with nothing-in-common, or a listed change number with same-files.")
+		}
 		if n := utf8.RuneCountInString(ask.Work); n == 0 || n > leaseStartWorkMax || strings.ContainsAny(ask.Work, "\r\n") {
 			return refuse("Ask needs work: the new work's name in a few words, on one line.")
 		}
@@ -147,7 +150,7 @@ func leaseStartOffer(offer *ops.LeaseStartOffer) *mcp.CallToolResult {
 	if offer.Ask == nil {
 		return jsonResult(map[string]any{
 			"candidates":  map[string]leaseStartChoices{"start": choices},
-			"nextActions": `If the person named the starting base, acquire again with base="main" or base={"change":number,"version":version}. Otherwise acquire again with ask, naming the new work in a few words as work, marking likely as main or one listed number and reason as same-files or nothing-in-common.`,
+			"nextActions": `If the person named the starting base, acquire again with base="main" or base={"change":number,"version":version}. Otherwise acquire again with ask and name the new work in a few words as work. For a listed change that touches the same files, give its number as likely and same-files as reason. For unrelated work, give main as likely and nothing-in-common as reason.`,
 		})
 	}
 	likely := json.RawMessage(`"main"`)

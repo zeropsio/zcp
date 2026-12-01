@@ -1515,7 +1515,8 @@ An agent's acquire for a branch new to origin takes `base: "main" | {change, ver
 `ask: {likely: "main" | <change number>, reason: "same-files" | "nothing-in-common", work}`,
 or `combine: [<change number>, …]` (§10.10). `work` names the new work in a few words, as its
 change will likely be titled; zcp trims it and refuses one that is empty, longer than 80
-characters or more than one line. `candidates.start` carries `{repo, candidates}` when the agent
+characters or more than one line. The recommendation pairs `main` with `nothing-in-common`
+or a listed change with `same-files`. `candidates.start` carries `{repo, candidates}` when the agent
 needs to resolve a base. An `ask` answers `requested.start` with
 `{id, repo, work, candidates, likely, reason}`. In both replies an entry is
 `{number, version, title, authorUserId, acceptedAt}`. Main is always a choice. Both replies

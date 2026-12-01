@@ -31,7 +31,7 @@ import (
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
-// witness: internal/tools/lease.go | likely = strconv.AppendInt(nil, int64(offer.Ask.Likely), 10) → likely = strconv.AppendInt(nil, int64(offer.Ask.Likely)+1, 10)
+// witness: internal/tools/lease.go | if (ask.Likely == 0 && ask.Reason == "same-files") || (ask.Likely != 0 && ask.Reason == "nothing-in-common") { → if ask.Likely == 0 && ask.Reason == "same-files" {
 func TestLeaseStart_HCStartAsk_PreservesTheOfferAndAnswerInputs(t *testing.T) {
 	t.Parallel()
 	const choices = `[{"number":8,"version":2,"title":"Inputs","authorUserId":"author","acceptedAt":"2026-11-29T10:00:00Z"},{"number":4,"version":1,"title":"Outputs","authorUserId":null,"acceptedAt":"2026-11-28T10:00:00Z"}]`
@@ -105,14 +105,24 @@ func TestLeaseStart_HCStartAsk_PreservesTheOfferAndAnswerInputs(t *testing.T) {
 			}
 		})
 	}
+	for _, ask := range []leaseStartAskInput{
+		{Likely: json.RawMessage(`"main"`), Reason: "same-files", Work: "Working card fix"},
+		{Likely: json.RawMessage(`8`), Reason: "nothing-in-common", Work: "Working card fix"},
+	} {
+		request, err := leaseStartInput(LeaseInput{Ask: &ask})
+		var refused *platform.PlatformError
+		if !errors.As(err, &refused) || refused.Code != platform.ErrInvalidParameter || request.Ask != nil {
+			t.Errorf("ask for %s with %s = %+v, %v, want refusal without a question", ask.Likely, ask.Reason, request, err)
+		}
+	}
 	for _, work := range []string{"", "  ", "Working\ncard fix", "Working card fix\r\nand more", strings.Repeat("é", 81)} {
-		_, err := leaseStartInput(LeaseInput{Ask: &leaseStartAskInput{Likely: json.RawMessage(`"main"`), Reason: "same-files", Work: work}})
+		_, err := leaseStartInput(LeaseInput{Ask: &leaseStartAskInput{Likely: json.RawMessage(`"main"`), Reason: "nothing-in-common", Work: work}})
 		var refused *platform.PlatformError
 		if !errors.As(err, &refused) || refused.Code != platform.ErrInvalidParameter {
 			t.Errorf("ask with work %q = %v, want %s", work, err, platform.ErrInvalidParameter)
 		}
 	}
-	if _, err := leaseStartInput(LeaseInput{Ask: &leaseStartAskInput{Likely: json.RawMessage(`"main"`), Reason: "same-files", Work: strings.Repeat("é", 80)}}); err != nil {
+	if _, err := leaseStartInput(LeaseInput{Ask: &leaseStartAskInput{Likely: json.RawMessage(`"main"`), Reason: "nothing-in-common", Work: strings.Repeat("é", 80)}}); err != nil {
 		t.Errorf("ask with an 80-character work refused: %v", err)
 	}
 }

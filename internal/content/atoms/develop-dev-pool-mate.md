@@ -32,8 +32,9 @@ its containers away from the app.
    checks the branch out there. When the person names a starting base, pass `base`
    with `main` or the chosen `change` and `version`. If acquire returns
    `candidates.start`, use their choice when known, or call acquire with `ask`.
-   Set `work` to the new work's name in a few words, `likely` to `main` or a
-   listed change number and `reason` to `same-files` or `nothing-in-common`.
+   Set `work` to the new work's name in a few words. If a listed change touches
+   the same files, use its number as `likely` with `reason: same-files`. For
+   unrelated work, use `likely: main` with `reason: nothing-in-common`.
    On `requested.start`, say one sentence and end your turn.
    For `main`, acquire with `base="main"`. For `change:<number>@<version>`, pass
    those `change` and `version` values in `base`; the version can be newer than
