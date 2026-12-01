@@ -4699,8 +4699,9 @@ its application, made or joined (`POST /api/mate/repos`); its changes in a repos
 branch it names beside its one change opened naming none. HQ lists every open change in the
 Mate's state (`POST /api/mate/changes`, `PATCH …/:repo/:n`, `POST …/attachments`); its failing
 checks (`GET /api/mate/changes/:repo/:n/checks`) and a check's log (`GET
-/api/mate/changes/:repo/:n/checks/:check/log`), shown by `zerops_check_log` as HQ answers, without
-zcp's judgement; a tier of the recipe
+/api/mate/changes/:repo/:n/checks/:check/log`), shown by `zerops_check_log`. A repair call can name its
+full `expectedHead` to refuse a moved branch or a selected log from a different commit. HQ owns the
+recorded failure and its revision. A tier of the recipe
 (`GET /api/mate/recipe/:tier`); the organization's AI key (`POST /api/mate/ai-key`, §5.8); a Chief's
 reads of its organisation as its registered person (`POST /api/mate/chief/read`, §3.11); its
 application's open tasks (`GET /api/mate/tasks`, §6.11); a read

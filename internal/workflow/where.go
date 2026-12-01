@@ -30,6 +30,7 @@ const EditHandedOver = "handed over"
 const EditAccepting = "accepting"
 
 const editRepairConflict = "repair conflict"
+const editRepairPreview = "repair failed Preview"
 const editDescribe = "describe change"
 
 // EditRefreshBase is work needed before editing an otherwise handed-over draft.
@@ -98,6 +99,7 @@ type EditStep struct {
 	Action        string
 	Copy          string
 	Branch        string
+	Repo          string
 	Reason        string
 	Head          string
 	Number        int
@@ -156,8 +158,7 @@ func PlanEdit(copies []EditCopy, change *EditChange, fresh, beforeEdit bool) Edi
 		return EditStep{Action: EditUnknown, Reason: "HQ's change head differs from the checkout"}
 	}
 	if change.DraftKind == hq.DraftFailed {
-		log := fmt.Sprintf("zerops_check_log repo=%q change=%d", change.Repo, change.Number)
-		return EditStep{Action: "read the Preview build failure (" + log + "), fix and verify in the same draft, commit, push and describe it", Copy: copies[0].Name}
+		return EditStep{Action: editRepairPreview, Copy: copies[0].Name, Repo: change.Repo, Head: change.Head, Number: change.Number}
 	}
 	handedOver := change.DraftKind == hq.DraftReady || change.DraftKind == hq.DraftAccepting ||
 		(change.DraftKind == "" && change.AcceptedHead == change.Head)
@@ -285,6 +286,9 @@ func (step EditStep) Words() string {
 	}
 	if step.Action == editRepairConflict {
 		return fmt.Sprintf("If asked to repair change #%d at %s, fetch origin and merge origin/main into %q in %s. Resolve, verify and push, then run zerops_workflow action=describe-change on that branch with expectedHead set to the pushed commit. Keep the Accepted version in place", step.Number, ShortEditHead(step.Head), step.Branch, step.Copy)
+	}
+	if step.Action == editRepairPreview {
+		return fmt.Sprintf("Read the failed Preview with zerops_check_log repo=%q change=%d expectedHead=%q. Fix the app in %s, verify its original readiness check in that Draft, then commit, push and describe it. Ask before changing the check. Keep the person's deployment instructions", step.Repo, step.Number, step.Head, step.Copy)
 	}
 	if step.Action == editDescribe && step.Branch != "" {
 		return fmt.Sprintf("Describe the pushed revision of change #%d with zerops_workflow action=describe-change service=%q branch=%q expectedHead=%q", step.Number, step.Copy, step.Branch, step.Head)

@@ -125,6 +125,7 @@ func TestSessionAnnotation_WDHandoff_OnlyStandaloneStageChange(t *testing.T) {
 }
 
 // witness: internal/tools/deploy_local.go | rt.MateEnabled && state.Status == sessionStatusNone → !rt.MateEnabled && state.Status == sessionStatusNone
+// witness: internal/tools/deploy_local.go | Keep any instruction to leave deployment to the person during a repair. → A repair overrides the person's deployment instructions.
 func TestSessionAnnotation_WDNoSession_StageRuleOnlyInMate(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -139,6 +140,9 @@ func TestSessionAnnotation_WDNoSession_StageRuleOnlyInMate(t *testing.T) {
 			got := sessionAnnotationsForRuntime(t.TempDir(), runtime.Info{MateEnabled: tc.mate})
 			if got.Status != "none" || strings.Contains(got.Note, "Building the stage because") != tc.mate {
 				t.Fatalf("untracked deploy annotation = %+v, want Mate stage rule %v", got, tc.mate)
+			}
+			if strings.Contains(got.Note, "Keep any instruction to leave deployment to the person during a repair") != tc.mate {
+				t.Errorf("untracked deploy annotation = %q, want repair rule %v", got.Note, tc.mate)
 			}
 		})
 	}

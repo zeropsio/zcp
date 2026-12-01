@@ -16,6 +16,10 @@ actions to the Mate app.
 work build at the Draft's head and current `main`. Otherwise it builds the Draft
 with current `main`. On a pass HQ records a numbered accepted version.
 
-If Accept fails, read `zerops_check_log`, fix and verify the same Draft, then
-commit, push and describe it again. A separate merge lands the accepted version
-in `main`. A backstop builds `main` after an outside merge.
+If Accept fails, read `zerops_check_log` for the failed revision. Fix the
+application in that Draft. Verify it there with the original readiness
+method, path and port. Ask the person before changing the readiness check.
+Follow their deployment instructions. A failed Accept gives you no permission
+to deploy. Commit, push and describe the repaired Draft. A separate merge
+lands the accepted version in `main`. A backstop builds `main` after an outside
+merge.

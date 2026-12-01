@@ -359,14 +359,21 @@ func TestPlanEdit_WHAccepting_AcceptBuildingAtHead(t *testing.T) {
 }
 
 // witness: internal/workflow/where.go | if change.DraftKind == hq.DraftFailed { → if change.DraftKind != hq.DraftFailed {
+// witness: internal/workflow/where.go | verify its original readiness check in that Draft → verify any readiness check
 func TestPlanEdit_WHRepair_FailedAcceptAtHead(t *testing.T) {
 	t.Parallel()
 	copies := []EditCopy{{Name: "appdev", Ref: &topology.BranchRef{Head: "head", Published: true}}}
-	repair := EditStep{Action: `read the Preview build failure (zerops_check_log repo="app" change=7), fix and verify in the same draft, commit, push and describe it`, Copy: "appdev"}
+	repair := EditStep{Action: editRepairPreview, Repo: "app", Copy: "appdev", Head: "head", Number: 7}
 	runEditCases(t, []editPlanCase{
 		{name: "first Accept failed", copies: copies, change: &EditChange{Number: 7, Repo: "app", Head: "head", DraftKind: hq.DraftFailed}, fresh: true, want: repair},
 		{name: "new draft failed", copies: copies, change: &EditChange{Number: 7, Repo: "app", Head: "head", DraftKind: hq.DraftFailed, AcceptedHead: "old"}, fresh: true, want: repair},
 	})
+	for _, want := range []string{`zerops_check_log repo="app" change=7 expectedHead="head"`, "Fix the app in appdev",
+		"verify its original readiness check in that Draft", "Ask before changing the check", "Keep the person's deployment instructions", "push and describe it"} {
+		if words := repair.Words(); !strings.Contains(words, want) {
+			t.Errorf("repair words %q lack %q", words, want)
+		}
+	}
 }
 
 // witness: internal/workflow/where.go | expectedHead set to the pushed commit → the conflicts are resolved

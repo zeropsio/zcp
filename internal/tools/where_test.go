@@ -252,15 +252,22 @@ func TestWhere_WGGroup_UnreadOtherCopyPreventsHandover(t *testing.T) {
 // witness: internal/tools/hq_change_description.go | change.DraftKind, change.DraftReason = current.Standing.Draft.Kind, current.Standing.Draft.Reason → change.DraftKind, change.DraftReason = hq.DraftWorking, current.Standing.Draft.Reason
 func TestWhere_WGFailureStep_FreshFailureReachesPlanner(t *testing.T) {
 	t.Parallel()
-	head := "head"
-	facts := workflow.WhereFacts{Copies: []workflow.WhereCopy{{Name: "appdev", Branch: "feature", HasHQ: true}}}
-	branches := map[string]whereEvent{"appdev": {value: "feature", head: head}}
-	refs := map[string]whereEvent{"appdev": {ref: &topology.BranchRef{Head: head, Published: true}}}
-	reads := map[string]whereEvent{"appdev": {change: &hq.Change{Number: 7, Head: &head, Standing: hq.ChangeStanding{Draft: &hq.StandingSide{Kind: hq.DraftFailed}}}}}
-	planWhereEdits(&facts, map[string]string{"appdev": "app"}, branches, refs, reads)
-	step := facts.Copies[0].Step
-	if step == nil || step.Words() != `read the Preview build failure (zerops_check_log repo="app" change=7), fix and verify in the same draft, commit, push and describe it in appdev` {
-		t.Fatalf("step = %+v; want HQ's failed draft repair step", step)
+	for _, tt := range []struct{ name, checkout, want string }{
+		{"failed revision", "head", `zerops_check_log repo="app" change=7 expectedHead="head"`},
+		{"different revision", "other", "HQ's change head differs from the checkout"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			head := "head"
+			facts := workflow.WhereFacts{Copies: []workflow.WhereCopy{{Name: "appdev", Branch: "feature", HasHQ: true}}}
+			branches := map[string]whereEvent{"appdev": {value: "feature", head: tt.checkout}}
+			refs := map[string]whereEvent{"appdev": {ref: &topology.BranchRef{Head: tt.checkout, Published: true}}}
+			reads := map[string]whereEvent{"appdev": {change: &hq.Change{Number: 7, Head: &head, Standing: hq.ChangeStanding{Draft: &hq.StandingSide{Kind: hq.DraftFailed}}}}}
+			planWhereEdits(&facts, map[string]string{"appdev": "app"}, branches, refs, reads)
+			if step := facts.Copies[0].Step; step == nil || !strings.Contains(step.Words(), tt.want) {
+				t.Fatalf("step = %+v, want %q", step, tt.want)
+			}
+		})
 	}
 }
 

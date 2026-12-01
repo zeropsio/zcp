@@ -12,6 +12,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/hq/hqtest"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
 )
@@ -138,6 +139,70 @@ func TestCheckLog_KL1_AsksHQForTheChecksOrOneChecksLog(t *testing.T) {
 			if err != nil || len(listed.Tools) != 0 {
 				t.Fatalf("unavailable tool listed: %+v, %v", listed, err)
 			}
+		})
+	}
+}
+
+// witness: internal/tools/hq_check_log.go | checks.Head == nil || *checks.Head != expected → false
+// witness: internal/tools/hq_check_log.go | setup != "" && checks.PreviewBuild != nil && checks.PreviewBuild.Head != expected → false
+// witness: internal/tools/hq_check_log.go | same method, path and port → a method, path and port of your choosing
+func TestCheckLog_KLRepair_ReadsOnlyTheFailedRevisionAndPreservesReadiness(t *testing.T) {
+	// non-parallel: opening the live identity also reads the process environment.
+	for _, tt := range []struct {
+		name, current, failed, phase, setup string
+		want                                []string
+		refused                             bool
+	}{
+		{"notice opens the failing checks list", hqtest.PreviewHead, hqtest.PreviewHead, "deploy", "",
+			[]string{"the readiness check GET /healthz on port 3000 did not pass", "Call zerops_check_log with setup"}, false},
+		{"deploy readiness", hqtest.PreviewHead, hqtest.PreviewHead, "deploy", "app",
+			[]string{"the readiness check GET /healthz on port 3000 did not pass", "same method, path and port"}, false},
+		{"health probe", hqtest.PreviewHead, hqtest.PreviewHead, "health", "app",
+			[]string{"Probe https://preview.example/healthz", "HTTP 500"}, false},
+		{"moved branch", hqtest.PreviewMain, hqtest.PreviewHead, "health", "app", []string{"The branch now reports " + hqtest.PreviewMain}, true},
+		{"different build", hqtest.PreviewHead, hqtest.PreviewMain, "health", "app", []string{"The selected log is for a different commit"}, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			status := http.StatusInternalServerError
+			answer := hq.ChecksAnswer{Head: &tt.current, PreviewBuild: &hq.PreviewBuild{
+				Head: tt.failed, Origin: hq.PreviewBuildAccept, State: hq.PreviewBuildFailed,
+				Parts: []hq.PreviewBuildPart{{
+					PreviewStage: hq.PreviewStage{Part: "appstage", Setup: "app", Stage: "preview.example"},
+					Outcome:      "failed", Phase: tt.phase, AppVersionID: "v6",
+					Reason: "the readiness check GET /healthz on port 3000 did not pass",
+					Probe:  &hq.PreviewBuildProbe{URL: "https://preview.example/healthz", Status: &status, At: "2026-12-01T11:53:00Z"},
+				}},
+			}}
+			body, err := json.Marshal(answer)
+			if err != nil {
+				t.Fatal(err)
+			}
+			doer := checkLogDoer(func(req *http.Request) (*http.Response, error) {
+				if req.Method != http.MethodGet || req.URL.Path != "/api/mate/changes/code/6/checks" {
+					t.Errorf("unexpected request %s %s", req.Method, req.URL.Path)
+				}
+				return previewTestAnswer(string(body)), nil
+			})
+			rt := runtime.Info{InContainer: true, MateEnabled: true, HQ: &runtime.HQLink{Origin: "https://hq.example", ProjectID: "p1", Key: "unit-key"}}
+			srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1"}, nil)
+			RegisterCheckLog(srv, doer, rt, nil, nil, "p1")
+			result := callTool(t, srv, "zerops_check_log", map[string]any{
+				"repo": "code", "change": 6, "setup": tt.setup, "expectedHead": hqtest.PreviewHead,
+			})
+			got := extractText(result)
+			if result.IsError != tt.refused || result.StructuredContent != nil {
+				t.Fatalf("readiness answer = %q, want refusal=%t", got, tt.refused)
+			}
+			want := tt.want
+			if !tt.refused {
+				want = append(want, "Ask the person before changing the check", "Follow their deployment instructions", "A failed Accept gives no permission to deploy.")
+			}
+			for _, text := range want {
+				if !strings.Contains(got, text) {
+					t.Errorf("answer %q lacks %q", got, text)
+				}
+			}
+			t.Log(got)
 		})
 	}
 }

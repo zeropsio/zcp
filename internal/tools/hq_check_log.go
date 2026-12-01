@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/topology"
 )
 
 // CheckLogInput names a change and, optionally, the check and lines to read.
@@ -24,6 +26,8 @@ type CheckLogInput struct {
 	From   *int64  `json:"from,omitempty"  jsonschema:"First log line, numbered from 1."`
 	To     *int64  `json:"to,omitempty"    jsonschema:"Last log line, inclusive."`
 	Match  *string `json:"match,omitempty" jsonschema:"RE2 pattern selecting log lines."`
+
+	ExpectedHead string `json:"expectedHead,omitempty" jsonschema:"Full commit from a repair notice. Refuses if the branch or selected log is at a different revision."`
 }
 
 // RegisterCheckLog lets a Mate read its own change's checks through HQ.
@@ -42,6 +46,10 @@ func RegisterCheckLog(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info, plat
 		Description: "Read failing GitHub checks and Preview build parts on your change. Without check or setup, list both; with check, read its GitHub log, optionally from..to or matching match; with setup, read that Preview build's platform log or health observation.",
 		Annotations: &mcp.ToolAnnotations{Title: "Read failing checks and logs", ReadOnlyHint: true, IdempotentHint: true, DestructiveHint: boolPtr(false)},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in CheckLogInput) (*mcp.CallToolResult, any, error) {
+		if in.ExpectedHead != "" && !topology.IsCommitID(in.ExpectedHead) {
+			return convertError(platform.NewPlatformError(platform.ErrInvalidParameter,
+				"expectedHead must be a full Git commit ID.", "Use the commit named by the repair notice.")), nil, nil
+		}
 		if in.Check != nil && in.Setup != "" {
 			return convertError(platform.NewPlatformError(platform.ErrInvalidParameter, "Choose either `check` or `setup`.", "")), nil, nil
 		}
@@ -67,11 +75,44 @@ func RegisterCheckLog(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info, plat
 		if err != nil {
 			return convertError(causedError(err, platform.ErrAPIError, checkLogRefusal(in.Change, err), "")), nil, nil
 		}
+		if refusal := checkLogHeadRefusal(in.ExpectedHead, in.Setup, checks, log); refusal != nil {
+			return convertError(refusal), nil, nil
+		}
 		if in.Setup != "" {
 			return textResult(reviewBuildLog(ctx, platformClient, logFetcher, projectID, in.Setup, checks)), nil, nil
 		}
 		return textResult(checkLogText(in.Repo, in.Change, checks, log)), nil, nil
 	})
+}
+
+func checkLogHeadRefusal(expected, setup string, checks hq.ChecksAnswer, log *hq.CheckLogAnswer) *platform.PlatformError {
+	if expected == "" {
+		return nil
+	}
+	if checks.Head == nil || *checks.Head != expected {
+		return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+			fmt.Sprintf("The repair addresses commit %s. The branch now reports %s.", expected, checkLogValue(checks.Head)),
+			"Read the draft's current standing before acting on the notice.")
+	}
+	if log != nil && (log.Head == nil || *log.Head != expected) ||
+		setup != "" && checks.PreviewBuild != nil && checks.PreviewBuild.Head != expected {
+		return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+			fmt.Sprintf("The selected log is for a different commit than %s.", expected),
+			"Read the current checks for this draft before acting on the notice.")
+	}
+	return nil
+}
+
+const readinessRepairWords = "Repair the app in the Draft. Verify its configured readiness check there with the same method, path and port. Ask the person before changing the check. Follow their deployment instructions. A failed Accept gives no permission to deploy."
+
+func isCurrentAcceptFailure(checks hq.ChecksAnswer) bool {
+	build := checks.PreviewBuild
+	return build != nil && checks.Head != nil && build.Head == *checks.Head &&
+		build.Origin == hq.PreviewBuildAccept && build.State == hq.PreviewBuildFailed
+}
+
+func isDeploymentFailure(part hq.PreviewBuildPart) bool {
+	return part.Outcome == reviewOutcomeFailed && (part.Phase == previewPhaseHealth || part.Phase == reviewPhaseDeploy)
 }
 
 // checkLogText renders HQ's checks or log without choosing among its lines.
@@ -100,6 +141,9 @@ func checkLogText(repo string, change int, checks hq.ChecksAnswer, log *hq.Check
 				fmt.Fprintf(&b, "\n- setup %s, stage %s, phase %s, app version %s: %s", part.Setup, part.Stage, part.Phase, part.AppVersionID, part.Reason)
 			}
 			b.WriteString("\nCall zerops_check_log with setup to read a part.")
+			if isCurrentAcceptFailure(checks) && slices.ContainsFunc(checks.PreviewBuild.Parts, isDeploymentFailure) {
+				b.WriteString("\n" + readinessRepairWords)
+			}
 		}
 		return b.String()
 	}
@@ -123,17 +167,21 @@ func checkLogText(repo string, change int, checks hq.ChecksAnswer, log *hq.Check
 
 // reviewBuildLog reads the setup HQ named, from the platform rather than HQ.
 func reviewBuildLog(ctx context.Context, client platform.Client, fetcher platform.LogFetcher, projectID, setup string, checks hq.ChecksAnswer) string {
-	if checks.PreviewBuild == nil {
+	build := checks.PreviewBuild
+	if build == nil {
 		return fmt.Sprintf("No failing Preview build part for setup %s.", setup)
 	}
-	for _, part := range checks.PreviewBuild.Parts {
+	for _, part := range build.Parts {
 		if part.Setup != setup {
 			continue
 		}
 		var b strings.Builder
-		fmt.Fprintf(&b, "Preview build setup %s, stage %s, commit %s, phase %s, app version %s: %s.", part.Setup, part.Stage, checks.PreviewBuild.Head, part.Phase, part.AppVersionID, part.Reason)
-		if checks.Head != nil && checks.PreviewBuild.Head != *checks.Head {
-			fmt.Fprintf(&b, " This Preview build is for commit %s. The branch is now at %s.", checks.PreviewBuild.Head, *checks.Head)
+		fmt.Fprintf(&b, "Preview build setup %s, stage %s, commit %s, phase %s, app version %s: %s.", part.Setup, part.Stage, build.Head, part.Phase, part.AppVersionID, part.Reason)
+		if checks.Head != nil && build.Head != *checks.Head {
+			fmt.Fprintf(&b, " This Preview build is for commit %s. The branch is now at %s.", build.Head, *checks.Head)
+		}
+		if isCurrentAcceptFailure(checks) && isDeploymentFailure(part) {
+			b.WriteString(" " + readinessRepairWords)
 		}
 		if part.Phase == previewPhaseHealth {
 			if part.Probe != nil {
