@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/zeropsio/zcp/internal/auth"
+	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
@@ -49,7 +51,7 @@ func devServerInputSchema() *jsonschema.Schema {
 		},
 		"hostname": {
 			Type:        "string",
-			Description: "Target dev-container hostname (e.g. apidev, appdev, workerdev) in the current project, or a dev-pool lease alias <pool>-<number> from zerops_lease (result carries its previewUrl).",
+			Description: "Target dev-container hostname in the current project, or a dev-pool lease alias <pool>-<number> from zerops_lease.",
 		},
 		"name": {
 			Type:        "string",
@@ -137,8 +139,8 @@ func RegisterDevServer(srv *mcp.Server, d DevServerDeps) {
 			"Each server is its own process group with its own log; stop ends the whole group and frees the port, and the other servers keep running. " +
 			"A declared server comes back by itself after its container restarts or is redeployed; one that crashes while starting is started once more after its siblings settle (status says so); any other crash stays down (status says crashed, with its exit) until you start it again. " +
 			"On a dev service whose dev setup does not run the supervisor yet, the first start moves it there: zcp adds two lines to the dev setup in zerops.yaml, declares the server, and redeploys the dev service once (uncommitted work stays); on a work branch zcp commits both files as a commit of its own first, else the result says what to commit. " +
-			"Results are structured {running, startMillis, healthStatus, url, previewUrl, logTail, reason} with a reason code on failure (crashed, port_in_use, supervisor_unresponsive, start_stalled, port_elsewhere, health_probe_*) so the agent can diagnose without a follow-up call; starting is no failure: action=status with waitSeconds waits for it in one call; a status adds newLog, the current run's log lines since this zcp's previous status of that server (by any caller) with error lines first, and on a lease unsaved, what releasing it would lose; a lease's previewUrl is the address to open in a browser, its url answers only inside the project. " +
-			"The health probe asks one HTTP request from inside the container: a page that arrives but renders nothing passes it, so look at the page itself (zerops_verify on a lease opens its preview in the browser). " +
+			"Results include running, startMillis, healthStatus, url, logTail and a reason code on failure (crashed, port_in_use, supervisor_unresponsive, start_stalled, port_elsewhere, health_probe_*). action=status with waitSeconds waits for a starting server in one call. Status adds newLog, the current run's log lines since the previous status, and on a lease unsaved, what releasing it would lose. Open a running Mate Draft at draftUrl. Outside a Mate a lease's browser address is previewUrl. A lease's url answers only inside the project. The Mate's Preview is on its stage half. " +
+			"The health probe asks one HTTP request from inside the container: a page that arrives but renders nothing passes it, so look at the page itself (zerops_verify on a lease opens the dev copy in the browser). " +
 			"For worker services with no HTTP port (NATS/queue consumers, cron runners), pass noHttpProbe=true. " +
 			"Prefer this tool over raw Bash + ssh for every dev-server lifecycle operation.",
 		InputSchema: devServerInputSchema(),
@@ -216,18 +218,13 @@ func RegisterDevServer(srv *mcp.Server, d DevServerDeps) {
 					result.PreviewURL = ops.LeasePreviewURL(ctx, client, projectID, result.Pool, result.PreviewPort)
 				}
 			}
-			// The message's address is the container's own, which answers only
-			// inside the project: a browser opens the preview.
-			if result.Running && result.PreviewURL != "" && result.Reason != ops.ReasonLoopbackOnly &&
-				(isDevServerStartAction(input.Action) || input.Action == actionStatus) {
-				result.Message += " Open it in a browser at its preview, " + result.PreviewURL + ": the container's address answers only inside the project, and a dev server that checks its Host refuses it there too."
-			}
 		}
 		var states []topology.DevServerState
 		if d.CarriesParts || result.Pool != "" || d.RtInfo.MateEnabled {
 			states = ops.DevServerStates(ctx, client, projectID, result)
 		}
 		explainLeasePreview(resp, states)
+		resp.nameBrowserAddress(input.Action, d.RtInfo.MateEnabled, states)
 		if d.RtInfo.MateEnabled && result.Read != nil {
 			target := ops.MateCopyTarget{Hostname: input.Hostname}
 			if isLease {
@@ -313,6 +310,33 @@ func explainLeasePreview(resp *devServerToolResult, states []topology.DevServerS
 	}
 }
 
+func (r *devServerToolResult) nameBrowserAddress(action string, inMate bool, states []topology.DevServerState) {
+	copyURL := r.DevServerResult.PreviewURL
+	if !inMate {
+		r.PreviewURL = copyURL
+	}
+	if !r.Running || r.Reason == ops.ReasonLoopbackOnly {
+		return
+	}
+	label := "its preview"
+	if inMate {
+		label = "the Draft address"
+		if r.Pool == "" {
+			copyURL = r.SubdomainURL
+			for _, state := range states {
+				if state.Name == cmp.Or(r.Name, r.Hostname) && state.Status == string(devsup.StatusRunning) && state.URL != "" {
+					copyURL = state.URL
+					break
+				}
+			}
+		}
+		r.DraftURL = copyURL
+	}
+	if copyURL != "" && (isDevServerStartAction(action) || action == actionStatus) {
+		r.Message += " Open " + label + " in a browser at " + copyURL + "."
+	}
+}
+
 // isDevServerStartAction reports whether action is one that can bring up a
 // listener — start or restart. status/stop/logs never do.
 func isDevServerStartAction(action string) bool {
@@ -329,6 +353,9 @@ func isDevServerStartAction(action string) bool {
 // start-success hook adds (S7, docs/spec-workflows.md §8 O3/E9).
 type devServerToolResult struct {
 	*ops.DevServerResult
+	// Browser addresses are named for the surface they reach.
+	DraftURL   string `json:"draftUrl,omitempty"`
+	PreviewURL string `json:"previewUrl,omitempty"`
 	// MigratedToSupervisor is true when this start moved the host onto the
 	// supervisor and redeployed it (docs/spec-mate.md §2.8a.2); omitted
 	// otherwise. The Mate acts on this field, never on the message sentence.

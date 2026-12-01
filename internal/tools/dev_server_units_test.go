@@ -2,26 +2,45 @@ package tools
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops/devservertest"
+	"github.com/zeropsio/zcp/internal/runtime"
 )
 
-// witness: internal/tools/dev_server.go | explainLeasePreview(resp, states) → _ = states
-// witness: internal/ops/dev_server.go | if p.lease != nil && devsup.ReservedPreviewPort(p.previewPortBase, want.Port) { → if false {
+// witness: internal/tools/dev_server.go | r.DraftURL = copyURL → r.PreviewURL = copyURL
 func TestDevServer_DSTLeasePreview_OneAddressAndReservedPorts(t *testing.T) {
+	// non-parallel: the Mate status path is process environment.
+	t.Setenv(mate.EnvStatusFile, filepath.Join(t.TempDir(), "status.json"))
 	const (
 		declaration = `{"version":1,"previewPortBase":9000,"servers":[{"name":"devpool","port":3999,"command":"npx --yes node-http-server@9.0.2 --port 3999","service":"devpool","preview":true},{"name":"dos","port":3000,"command":"python3 -m http.server 3000","service":"devpool"}]}`
 		draftURL    = "https://devpool-abc1-9003.prg1.zerops.app"
 	)
 	tests := []struct {
-		name      string
-		args      map[string]any
-		wantError bool
-		want      []string
+		name        string
+		args        map[string]any
+		inMate      bool
+		wantError   bool
+		want        []string
+		wantDraft   string
+		wantPreview string
 	}{
+		{
+			name:      "the running Mate draft has a Draft address",
+			args:      map[string]any{"action": "status", "hostname": "devpool-3", "name": "devpool"},
+			inMate:    true,
+			want:      []string{"Draft address in a browser at " + draftURL},
+			wantDraft: draftURL,
+		},
+		{
+			name:        "a standalone lease keeps its address field",
+			args:        map[string]any{"action": "status", "hostname": "devpool-3", "name": "devpool"},
+			wantPreview: draftURL,
+		},
 		{
 			name: "a non-preview server names the one Draft address",
 			args: map[string]any{"action": "start", "hostname": "devpool-3", "name": "dos"},
@@ -44,7 +63,7 @@ func TestDevServer_DSTLeasePreview_OneAddressAndReservedPorts(t *testing.T) {
 			srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
 			RegisterDevServer(srv, DevServerDeps{
 				Client: leasePoolMock(true), HTTPClient: okHTTP, ProjectID: "proj-1",
-				SSH: container, StateDir: dir, vouch: vouchHeld,
+				SSH: container, StateDir: dir, vouch: vouchHeld, RtInfo: runtime.Info{MateEnabled: tt.inMate},
 			})
 
 			result := callTool(t, srv, "zerops_dev_server", tt.args)
@@ -65,6 +84,7 @@ func TestDevServer_DSTLeasePreview_OneAddressAndReservedPorts(t *testing.T) {
 			}
 			var got struct {
 				Message      string          `json:"message"`
+				DraftURL     string          `json:"draftUrl"`
 				PreviewURL   string          `json:"previewUrl"`
 				SubdomainURL string          `json:"subdomainUrl"`
 				PublicAccess json.RawMessage `json:"publicAccess"`
@@ -77,9 +97,13 @@ func TestDevServer_DSTLeasePreview_OneAddressAndReservedPorts(t *testing.T) {
 					t.Errorf("message does not contain %q: %s", want, got.Message)
 				}
 			}
-			if got.PreviewURL != "" || got.SubdomainURL != "" || len(got.PublicAccess) != 0 {
+			if got.DraftURL != tt.wantDraft || got.PreviewURL != tt.wantPreview {
+				t.Errorf("Draft/Preview addresses = %q/%q, want %q/%q", got.DraftURL, got.PreviewURL, tt.wantDraft, tt.wantPreview)
+			}
+			if tt.wantDraft == "" && tt.wantPreview == "" && (got.SubdomainURL != "" || len(got.PublicAccess) != 0) {
 				t.Errorf("public claims = preview %q, subdomain %q, access %s; want none", got.PreviewURL, got.SubdomainURL, got.PublicAccess)
 			}
+			t.Logf("Draft address %q, Preview address %q", got.DraftURL, got.PreviewURL)
 		})
 	}
 }

@@ -270,7 +270,7 @@ func (step EditStep) Words() string {
 		return fmt.Sprintf("handed over at %s (change #%d)", ShortEditHead(step.Head), step.Number)
 	}
 	if step.Action == EditAccepting {
-		return fmt.Sprintf("draft #%d at %s is awaiting its Preview build result. End your turn", step.Number, ShortEditHead(step.Head))
+		return fmt.Sprintf("Mate shows the Preview build and merge outcome for draft #%d at %s. End your turn", step.Number, ShortEditHead(step.Head))
 	}
 	if step.Copy != "" {
 		return step.Action + " in " + step.Copy

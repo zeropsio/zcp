@@ -31,9 +31,9 @@ one of two things — tell which before you touch it:
     Mate a paired pool gets edit guidance; otherwise a paired pool opens a
     deploy session on its stage. An unpaired pool opens no session: nothing
     deploys or verifies a pool itself.
-  - Look at each edit on the lease's preview, in seconds:
+  - Look at each edit at the Draft's address:
     `zerops_dev_server action=status hostname="<alias>" name="<server>"`
-    names its `previewUrl`, and `zerops_verify serviceHostname="<alias>"`
+    names its `draftUrl`, and `zerops_verify serviceHostname="<alias>"`
     opens it in the browser.
 - **Infrastructure an app uses.** The app calls its orchestrator with
   `${<pool>_API_TOKEN}`. Leave it to the app: a lease takes one of its

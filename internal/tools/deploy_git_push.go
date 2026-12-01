@@ -309,7 +309,7 @@ func leaseGitPushRefusal(lease ops.LeaseTargetInfo, rt runtime.Info) *platform.P
 	}
 	next := fmt.Sprintf("%s, and try the branch on the lease's preview URL (zerops_dev_server action=status hostname=%q names it as previewUrl). For the branch's stage check, deploy it with zerops_deploy sourceService=%q targetService=<stage> and verify it with zerops_verify serviceHostname=<stage>", push, alias, alias)
 	if rt.MateEnabled {
-		next = fmt.Sprintf("%s, and try the branch on the lease's preview URL (zerops_dev_server action=status hostname=%q names it as previewUrl). %s For a permitted stage deploy, name sourceService=%q.", push, alias, mateStageRule, alias)
+		next = fmt.Sprintf("%s, and try the branch at its Draft address (zerops_dev_server action=status hostname=%q names it as draftUrl). %s For a permitted stage deploy, name sourceService=%q.", push, alias, mateStageRule, alias)
 	}
 	return platform.NewPlatformError(platform.ErrInvalidUsage,
 		fmt.Sprintf("git-push from the lease %s did not run: a lease pushes its own branch, and this strategy pushes the target's tracked branch", alias),

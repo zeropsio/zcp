@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -65,12 +66,12 @@ type changeDescriptionResult struct {
 	PullRequestURL string   `json:"pullRequestUrl,omitempty"`
 	Described      bool     `json:"described"`
 	Kept           bool     `json:"kept,omitempty"`
-	// Labels are the described change's standing in HQ's answer to the
-	// write (describedLabels), as status labels it.
+	// Labels are HQ's standing for the described head at handover.
 	Labels []string `json:"labels,omitempty"`
 	// DraftURLs are the running Draft's temporary browser addresses.
-	DraftURLs []string `json:"draftUrls,omitempty"`
-	Message   string   `json:"message"`
+	DraftURLs         []string             `json:"draftUrls,omitempty"`
+	PreviewBuildState hq.PreviewBuildState `json:"previewBuildState,omitempty"`
+	Message           string               `json:"message"`
 }
 
 // descriptionCopy identifies the checkout whose words are being written.
@@ -270,13 +271,34 @@ func editChange(current *hq.Change, repo string) *workflow.EditChange {
 	return change
 }
 
-func (r *changeDescriptionResult) handover(head string, step workflow.EditStep, current *hq.Change, alreadyOnPreview bool, readServers func() []topology.DevServerState) {
+func (r *changeDescriptionResult) handover(head string, step workflow.EditStep, current *hq.Change, heard *hq.MateChange, alreadyOnPreview bool, readServers func() []topology.DevServerState) {
 	number := r.PullRequest
-	name := changeName(number, nil, false)
-	if current != nil && current.Number == number {
-		name = changeName(number, &current.Standing, current.AcceptedVersion != nil)
+	at := workflow.ShortEditHead(head)
+	if heard != nil && heard.OnMain() {
+		if landed := cmp.Or(heard.LandedHead, heard.Head); landed != nil && *landed == head {
+			r.Labels = workflow.ChangeStandingLabels(heard.Standing, heard.AcceptedVersion, heard.Checks)
+			if carried := heard.CarriedBy(); carried > 0 {
+				r.Message = fmt.Sprintf("Change #%d at %s merged as part of #%d. End your turn.", number, at, carried)
+			} else {
+				r.Message = fmt.Sprintf("Change #%d at %s merged into main. End your turn.", number, at)
+			}
+			return
+		}
 	}
-	prefix := fmt.Sprintf("Description saved for %s at %s", name, workflow.ShortEditHead(head))
+	name := changeName(number, nil, false)
+	if current != nil && current.Number == number && current.Head != nil && *current.Head == head {
+		name = changeName(number, &current.Standing, current.AcceptedVersion != nil)
+		r.Labels = changeLabels(*current)
+		if build, fromLink := handoverBuild(head, current.PreviewBuild, heard); build != nil {
+			r.PreviewBuildState = build.State
+			if fromLink {
+				r.Labels = workflow.ChangeStandingLabels(heard.Standing, heard.AcceptedVersion, heard.Checks)
+			}
+		}
+	} else {
+		current = nil
+	}
+	prefix := fmt.Sprintf("Description saved for %s at %s", name, at)
 	handedOver := step.Action == workflow.EditHandedOver && step.Head == head && step.Number == number
 	switch {
 	case handedOver && current != nil &&
@@ -288,23 +310,56 @@ func (r *changeDescriptionResult) handover(head string, step workflow.EditStep, 
 		}
 		r.Message = fmt.Sprintf("Draft #%d is ready at %s. Tell the author what is ready in the Draft.", number, workflow.ShortEditHead(head))
 		if len(r.DraftURLs) > 0 {
-			r.Message += ` Tell the author "You can look at it now at ` + strings.Join(r.DraftURLs, ", ") + `".`
+			r.Message += " The running Draft address is " + strings.Join(r.DraftURLs, ", ") + "."
 		}
 		if alreadyOnPreview {
 			r.Message += fmt.Sprintf(" Draft #%d is already on the Preview.", number)
 		}
 		r.Message += " Leave the Draft's actions to the Mate app. End your turn."
-	case handedOver:
+	case handedOver && current != nil:
 		r.Message = prefix + ". This version is already accepted. End your turn."
-	case step.Action == workflow.EditAccepting:
-		r.Message = prefix + ": " + step.Words() + "."
+	case step.Action == workflow.EditAccepting && current != nil:
+		r.Message = prefix + ". Mate shows the current Preview build and merge outcome. End your turn."
+		switch r.PreviewBuildState {
+		case hq.PreviewBuildQueued, hq.PreviewBuildBuilding:
+			r.Message = fmt.Sprintf("%s. Its Preview build was %s at this read. Mate shows its outcome. End your turn.", prefix, r.PreviewBuildState)
+		case hq.PreviewBuildPassed, hq.PreviewBuildFailed, hq.PreviewBuildStopped, hq.PreviewBuildUnavailable, hq.PreviewBuildVoid:
+			r.Message = fmt.Sprintf("%s. Its Preview build result is %s. Mate shows the change's standing. End your turn.", prefix, r.PreviewBuildState)
+		}
 	case step.Action == "commit" && step.Copy != "":
 		r.Message = fmt.Sprintf("%s, but %s holds uncommitted work: not handed over.", prefix, step.Copy)
-	case step.Action == workflow.EditHandedOver:
-		r.Message = prefix + ", but the branch now points to other work or another commit. The draft was not handed over."
+	case current == nil:
+		r.Message = prefix + ". Check the revision's current standing in Mate before reporting its outcome."
 	default:
 		r.Message = prefix + ", but not handed over: " + step.Words() + "."
 	}
+}
+
+// handoverBuild uses a terminal event only for the same Accept, including
+// when it arrived on the link after the branch read.
+func handoverBuild(head string, build *hq.PreviewBuild, heard *hq.MateChange) (*hq.PreviewBuild, bool) {
+	if build == nil || build.Head != head || build.Origin != hq.PreviewBuildAccept {
+		return nil, false
+	}
+	if (build.State == hq.PreviewBuildQueued || build.State == hq.PreviewBuildBuilding) && heard != nil {
+		if next := heard.PreviewBuild; next != nil && next.ID == build.ID && next.Head == head && next.Origin == hq.PreviewBuildAccept {
+			switch next.State {
+			case hq.PreviewBuildPassed, hq.PreviewBuildFailed, hq.PreviewBuildStopped, hq.PreviewBuildUnavailable, hq.PreviewBuildVoid:
+				return next, true
+			case hq.PreviewBuildQueued, hq.PreviewBuildBuilding:
+			}
+		}
+	}
+	return build, false
+}
+
+func descriptionOutcome(hqc hq.Client, ref changeRef, writeRev int64) *hq.MateChange {
+	state, err := hqc.ReadMateState()
+	if err != nil || state.AppID == nil || *state.AppID != ref.AppID {
+		return nil
+	}
+	_, change := outcomeOf(state, workflow.HQChange{Repo: ref.Repo, Number: ref.Number, StateRev: writeRev})
+	return change
 }
 
 func readDraftServers(ctx context.Context, deps ops.LeaseDeps, copies []descriptionCopy) []topology.DevServerState {
@@ -503,9 +558,12 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 		PullRequest:    number,
 		PullRequestURL: url,
 		Described:      true,
-		Labels:         changeLabels(answered),
 	}
-	result.handover(workcopy.head, step, current, alreadyOnPreview, func() []topology.DevServerState {
+	var heard *hq.MateChange
+	if rt.MateEnabled && (current == nil || current.Number != number || current.Head == nil || *current.Head != workcopy.head || step.Action == workflow.EditAccepting) {
+		heard = descriptionOutcome(hqc, ref, answered.StateRev)
+	}
+	result.handover(workcopy.head, step, current, heard, alreadyOnPreview, func() []topology.DevServerState {
 		return readDraftServers(ctx, deps, copies)
 	})
 	return jsonResult(result), nil, nil

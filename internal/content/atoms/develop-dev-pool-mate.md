@@ -96,7 +96,7 @@ container.
 **Draft address.** Use the `url` in the acquire's `devServers`; never derive a
 port from the lease alias or start a duplicate server to get another address.
 With `previewPortBase` in `.zcp/dev-servers.json`, the dev-server result's
-`previewUrl` is that same Draft address: look at each edit there. Its first
+`draftUrl` is that same Draft address: look at each edit there. Its first
 page after a start compiles for a minute or two; sign in there once. With
 several servers that listen, mark the one the preview reaches with
 `"preview": true` — one per pool.

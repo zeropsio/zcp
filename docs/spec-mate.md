@@ -2055,6 +2055,10 @@ and answers that the supervisor is older than the declaration, naming both.
 
 #### 2.8a.3 The envelope — `stages[]` and `devServers[]`
 
+The Mate's `zerops_dev_server` result calls a running dev copy's browser address `draftUrl`.
+The Preview's address belongs to the stage half. Outside a Mate a lease's address remains
+`previewUrl` (docs/spec-workflows.md §8 DP-19).
+
 Both ride the dev service's `ServiceSnapshot` (the snapshot whose `hostname` keys the pair).
 
 A pair whose dev half is a dev pool (`spec-workflows.md` §13 PM-10) is keyed by the pool, so `stages`
