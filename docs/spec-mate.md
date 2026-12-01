@@ -2784,7 +2784,10 @@ The inventory omits a change's merged or dropped branch at its settled head and 
 whose content already landed on main, including by squash. An open Draft that provably
 contains a piece's work replaces its independent line. A checkout with later work keeps its
 line. A crew worktree represents its clean backing copy when it contains that copy's head.
-The Mate deletes a settled local branch once no checkout uses it.
+The Mate deletes a settled local branch once no checkout uses it. For the reported
+branches, cleanup uses `inventoryBranches` in the Mate's last heard state, including
+settled heads beyond the recent change list. When a branch has no entry, cleanup uses
+the recent change list. See [HQ's inventory protocol](https://github.com/zeropsio/mate-hq/blob/main/spec/protocol.md#inventory).
 
 `unsaved` counts files with uncommitted changes. For commits still open as work, `unpushed` counts those missing from the
 branch's local tracking ref for HQ Git, or from its local tracking ref for main when the branch

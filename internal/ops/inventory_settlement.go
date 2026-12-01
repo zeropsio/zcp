@@ -42,18 +42,44 @@ func inventorySettlementFor(state hq.MateState, target inventoryTarget) inventor
 		if hq.LatestChangeOn(state.Changes, change.Repo, change.Branch) != change {
 			continue
 		}
-		if !change.Settled() {
-			settlement.open[change.Branch] = true
-			if change.State == hq.ChangeOpen && change.Head != nil && topology.IsCommitID(*change.Head) {
-				settlement.draftHeads = append(settlement.draftHeads, *change.Head)
-			}
-		} else if knownHead {
-			settlement.heads[change.Branch] = *head
+		settlement.recordBranch(change.Branch, change.State, head)
+		if change.State == hq.ChangeOpen && change.Head != nil && topology.IsCommitID(*change.Head) {
+			settlement.draftHeads = append(settlement.draftHeads, *change.Head)
 		}
 	}
 	slices.Sort(settlement.draftHeads)
 	settlement.draftHeads = slices.Compact(settlement.draftHeads)
 	return settlement
+}
+
+// inventoryPruneSettlementFor uses the reported answers for cleanup. The inventory read
+// keeps observing these refs until cleanup acts on them.
+func inventoryPruneSettlementFor(state hq.MateState, target inventoryTarget) inventorySettlement {
+	settlement := inventorySettlementFor(state, target)
+	if settlement.heads == nil {
+		return settlement
+	}
+	for _, branch := range state.InventoryBranches {
+		if branch.Repo == target.repo && branch.Branch != "" && branch.Branch != leaseDefaultBranch {
+			settlement.recordBranch(branch.Branch, branch.State, branch.Head)
+		}
+	}
+	return settlement
+}
+
+func (s inventorySettlement) recordBranch(branch, state string, head *string) {
+	delete(s.heads, branch)
+	delete(s.open, branch)
+	switch state {
+	case hq.ChangeMerged, hq.ChangeClosed:
+		if head != nil && topology.IsCommitID(*head) {
+			s.heads[branch] = *head
+		}
+	case hq.InventoryBranchUnknown:
+		// This branch has no recorded change. Patch evidence can still prove its work landed.
+	default:
+		s.open[branch] = true
+	}
 }
 
 func inventoryPruneHeads(settlement inventorySettlement, read inventoryContentRead) map[string]string {
@@ -80,7 +106,7 @@ func PruneInventoryBranches(ctx context.Context, d LeaseDeps, origin string, sta
 	targets := inventoryTargets(origin, services, records)
 	for _, host := range slices.Sorted(maps.Keys(targets)) {
 		target := targets[host]
-		settlement := inventorySettlementFor(state, target)
+		settlement := inventoryPruneSettlementFor(state, target)
 		if len(settlement.heads) == 0 && len(settlement.landings) == 0 {
 			continue
 		}

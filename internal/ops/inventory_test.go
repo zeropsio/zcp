@@ -1,7 +1,10 @@
 package ops
 
 import (
+	"encoding/json"
 	"reflect"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/hq"
@@ -267,10 +270,17 @@ func TestInventory_INPrune_UsesOnlyTheNewestSettledChange(t *testing.T) {
 	dropped := hq.MateChange{Repo: "code", Branch: "topic", Number: 2, State: hq.ChangeClosed, Head: &head}
 	open := hq.MateChange{Repo: "code", Branch: "topic", Number: 3, State: hq.ChangeOpen, Head: &head}
 	const candidate = "@@ branch topic " + inventoryFollowupTip + "\n"
+	const reportedMerged = `{"inventoryBranches":[{"repo":"code","branch":"topic","state":"merged","head":"` + inventorySettledTip + `"}]}`
+	recent := make([]hq.MateChange, 0, 10)
+	for number := 11; number >= 2; number-- {
+		recent = append(recent, hq.MateChange{Repo: "code", Branch: "later-" + strconv.Itoa(number), Number: number, State: hq.ChangeMerged, Head: &head})
+	}
 	for _, tt := range []struct {
 		name, app, facts string
 		changes          []hq.MateChange
+		reported         string
 		want             string
+		checkPrune       bool
 	}{
 		{name: "the head merged", app: app, changes: []hq.MateChange{merged}, want: landed},
 		{name: "the newest head dropped", app: app, changes: []hq.MateChange{dropped, merged}, want: head},
@@ -278,15 +288,36 @@ func TestInventory_INPrune_UsesOnlyTheNewestSettledChange(t *testing.T) {
 		{name: "a later commit is still new", app: app, changes: []hq.MateChange{merged}, facts: candidate + inventoryFollowupPatches + inventorySplitHistory + inventoryFirstLanding, want: landed},
 		{name: "the tree alone matches", app: app, changes: []hq.MateChange{merged}, facts: candidate + "@@ held " + inventoryFollowupTip + "\n", want: landed},
 		{name: "a newer change is open", app: app, changes: []hq.MateChange{open, merged}, facts: candidate + inventorySplitPatches},
-		{name: "another application", app: "other", changes: []hq.MateChange{merged}},
+		{name: "the eleventh-latest merged branch", app: app, changes: recent, reported: reportedMerged, want: landed, checkPrune: true},
+		{name: "reported dropped branch", app: app, changes: recent, reported: `{"inventoryBranches":[{"repo":"code","branch":"topic","state":"closed","head":"` + inventoryLandedTip + `"}]}`, want: head},
+		{name: "reported unknown branch", app: app, reported: `{"inventoryBranches":[{"repo":"code","branch":"topic","state":"unknown","head":null}]}`},
+		{name: "reported branch in another repository", app: app, reported: `{"inventoryBranches":[{"repo":"other","branch":"topic","state":"merged","head":"` + inventorySettledTip + `"}]}`},
+		{name: "another application", app: "other", changes: []hq.MateChange{merged}, reported: reportedMerged},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			state := hq.MateState{AppID: &app, Changes: tt.changes}
-			settlement := inventorySettlementFor(state, inventoryTarget{app: tt.app, repo: "code"})
+			if tt.reported != "" {
+				if err := json.Unmarshal([]byte(tt.reported), &state); err != nil {
+					t.Fatal(err)
+				}
+			}
+			settlement := inventoryPruneSettlementFor(state, inventoryTarget{app: tt.app, repo: "code"})
 			got := inventoryPruneHeads(settlement, inventoryContentOnMain(tt.facts))["topic"]
 			if got != tt.want {
 				t.Errorf("head authorized for deletion = %q, want %q", got, tt.want)
+			}
+			if tt.checkPrune {
+				const origin = "https://hq.example.test"
+				ssh := &mockSSHDeployer{}
+				service := InventoryService{Host: "dev", Repo: "code", Root: "/checkout", RemoteURL: origin + "/git/org/app/code.git"}
+				if err := PruneInventoryBranches(t.Context(), LeaseDeps{SSH: ssh}, origin, state, []InventoryService{service}); err != nil {
+					t.Fatal(err)
+				}
+				wantArgs := " 'refs/heads/topic' '" + tt.want + "'"
+				if len(ssh.calls) != 1 || ssh.calls[0].hostname != "dev" || !strings.HasSuffix(ssh.calls[0].command, wantArgs) {
+					t.Errorf("cleanup calls = %+v, want one call to dev ending in %s", ssh.calls, wantArgs)
+				}
 			}
 		})
 	}

@@ -29,6 +29,8 @@ type MateState struct {
 	// Changes are, in each of that application's repositories, the Mate's
 	// changes, newest first: every open one and up to ten settled ones.
 	Changes []MateChange `json:"changes"`
+	// InventoryBranches is HQ's answer for the repository and branch names the Mate reported.
+	InventoryBranches []InventoryBranch `json:"inventoryBranches,omitempty"`
 	// StartCandidates is keyed by repository name, newest acceptance first.
 	StartCandidates map[string][]StartCandidate `json:"startCandidates"`
 	NewWorkStart    string                      `json:"newWorkStart"`
@@ -143,6 +145,18 @@ const (
 	OriginOnGitHub = "github"
 	OriginFollowed = "follow"
 )
+
+// InventoryBranch is the newest change of this Mate on a reported branch.
+// A branch with no such change reads InventoryBranchUnknown with a nil head.
+type InventoryBranch struct {
+	Repo   string  `json:"repo"`
+	Branch string  `json:"branch"`
+	State  string  `json:"state"`
+	Head   *string `json:"head"`
+}
+
+// InventoryBranchUnknown means HQ has no change of the Mate on that reported branch.
+const InventoryBranchUnknown = "unknown"
 
 // MateChange is one of the Mate's own changes, as it reads its outcome.
 type MateChange struct {
