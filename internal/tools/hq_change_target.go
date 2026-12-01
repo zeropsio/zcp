@@ -41,8 +41,10 @@ type changeTarget struct {
 	// Branch is the branch the call named, or the lease's it named; "" for
 	// none.
 	Branch string
-	// Lease is the lease alias the call named, "" for none.
-	Lease string
+	// Lease is the lease alias the call named, "" for none. Its pool and
+	// acquisition time identify which checkout it addressed.
+	Lease                      string
+	leasePool, leaseAcquiredAt string
 	// Pair is the pair the call named, else the first wired pair of the
 	// repository by hostname; nil when only leases name it.
 	Pair *workflow.ServiceMeta
@@ -132,7 +134,10 @@ func changeTargetOfService(stateDir, address, service, named, verb string, lease
 				fmt.Sprintf("The lease %s holds the branch %q, not %q.", service, lease.Branch, named),
 				fmt.Sprintf("Name the branch alone (branch=%q), or the lease alone (service=%q) for its branch %q.", named, service, lease.Branch))
 		}
-		return changeTarget{AppID: appID, Repo: repo, Branch: lease.Branch, Lease: service, Pair: firstPairOf(stateDir, appID, repo)}, nil
+		return changeTarget{
+			AppID: appID, Repo: repo, Branch: lease.Branch, Pair: firstPairOf(stateDir, appID, repo),
+			Lease: service, leasePool: lease.Pool, leaseAcquiredAt: lease.AcquiredAt,
+		}, nil
 	}
 	meta, err := workflow.FindServiceMeta(stateDir, service)
 	if err != nil {

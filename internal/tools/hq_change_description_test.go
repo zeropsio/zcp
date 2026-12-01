@@ -4,9 +4,12 @@
 package tools
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -16,10 +19,169 @@ import (
 	"github.com/zeropsio/zcp/internal/hq/hqtest"
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
+	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
+
+// witness: internal/tools/hq_change_description.go | if servesHTTP == nil && len(urls) == 0 { → if len(urls) == 0 {
+func TestDescribe_HCDraftPicture_RequiresEvidenceBeforePublishing(t *testing.T) {
+	t.Parallel()
+	const words = "Displays the count of open items."
+	const reason = "The Draft is an API with no user-facing page."
+	const png = "\x89PNG\r\n\x1a\n-screenshot"
+	const picturePath = "/api/apps/app/changes/code/7/attachments/att-1"
+	for _, tc := range []struct {
+		name                         string
+		serves, lease, open, picture bool
+		reason, url                  string
+		refuse                       bool
+	}{
+		{name: "recorded HTTP without a picture", serves: true, refuse: true},
+		{name: "running pool without an HTTP record", lease: true, refuse: true, url: "https://devpool-abc1-9003.prg1.zerops.app"},
+		{name: "kept picture", serves: true, picture: true},
+		{name: "non-HTTP"},
+		{name: "explicit reason", serves: true, reason: reason},
+		{name: "open with a description", serves: true, open: true, refuse: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			d := previewTestDeps(t)
+			pair := writeWorkBuildState(t, &d, "code", false, "", "")
+			pair.SetServesHTTP(pair.Hostname, tc.serves)
+			if err := workflow.WriteServiceMeta(d.stateDir, pair); err != nil {
+				t.Fatal(err)
+			}
+			input := WorkflowInput{Service: pair.Hostname, Branch: "feature", Title: "Show open items", Description: words, NoPictureReason: tc.reason}
+			wantBody := words
+			if tc.picture {
+				id := keptScreenshot(t, d.stateDir, []byte(png), 1280, 720)
+				input.Description += "\n\n![Open items](" + id + ")"
+				wantBody += "\n\n" + `<img alt="Open items" width="720" height="405" src="https://hq.example` + picturePath + `">`
+			}
+			if tc.reason != "" {
+				wantBody += "\n\n**Why there is no picture**\n\n" + tc.reason
+			}
+			checkout := workBuildCase{}
+			deps := ops.LeaseDeps{StateDir: d.stateDir, SSH: &leaseStubSSH{fn: checkout.checkout}}
+			if tc.lease {
+				input.Service = "devpool-3"
+				deps = runningDraftLease(t, d.stateDir, d.rt.HQ.Origin)
+			}
+			deps.GitRelay = func(context.Context, string, ...string) ([]byte, error) {
+				return []byte(hqtest.PreviewHead + "\trefs/heads/feature\n"), nil
+			}
+			var edit hq.ChangeEdit
+			var attachments []string
+			doer := checkLogDoer(func(req *http.Request) (*http.Response, error) {
+				switch req.Method + " " + req.URL.Path {
+				case "POST /api/mate/changes":
+					if tc.open {
+						answer := previewTestAnswer(`{"created":true,"change":` + hqtest.ChangeEditReady + `}`)
+						answer.Header.Set("Mate-State-Rev", "2")
+						return answer, nil
+					}
+				case "GET /api/mate/changes":
+					return previewTestAnswer(`{"change":` + hqtest.ChangeEditReady + `}`), nil
+				case "POST /api/mate/changes/code/7/attachments":
+					data, err := io.ReadAll(req.Body)
+					if err != nil {
+						return nil, fmt.Errorf("read attached picture: %w", err)
+					}
+					attachments = append(attachments, string(data))
+					answer := previewTestAnswer(`{"id":"att-1","path":"` + picturePath + `"}`)
+					answer.Header.Set("Mate-State-Rev", "3")
+					return answer, nil
+				case "PATCH /api/mate/changes/code/7":
+					if err := json.NewDecoder(req.Body).Decode(&edit); err != nil {
+						return nil, fmt.Errorf("decode description: %w", err)
+					}
+					answer := previewTestAnswer(hqtest.ChangeEditReady)
+					answer.Header.Set("Mate-State-Rev", "4")
+					return answer, nil
+				}
+				t.Errorf("unexpected %s %s", req.Method, req.URL.Path)
+				return nil, fmt.Errorf("unexpected change request %s", req.Method)
+			})
+			run := handleDescribeChange
+			if tc.open {
+				run = handleOpenChange
+			}
+			result, _, err := run(t.Context(), doer, deps, d.rt, input)
+			if err != nil || result == nil {
+				t.Fatalf("change result = %v, %v", result, err)
+			}
+			body := resultText(t, result)
+			if tc.refuse {
+				var wire ErrorWire
+				if tc.open {
+					var opened struct {
+						changeOpenResult
+						Description ErrorWire `json:"description"`
+					}
+					if err := json.Unmarshal([]byte(body), &opened); err != nil || !opened.Created || opened.PullRequest != 7 {
+						t.Fatalf("open result = %s, want opened draft #7 with a description refusal", body)
+					}
+					wire = opened.Description
+				} else if err := json.Unmarshal([]byte(body), &wire); err != nil {
+					t.Fatal(err)
+				}
+				url := cmp.Or(tc.url, "<draft>")
+				call := "zerops_browser url=" + url + " screenshot=true"
+				if !result.IsError || wire.Code != platform.ErrPrerequisiteMissing || !strings.Contains(wire.Suggestion, call) ||
+					!strings.Contains(wire.Suggestion, "](shot-N)") {
+					t.Errorf("describe result = %s, want %s and %s", body, platform.ErrPrerequisiteMissing, call)
+				}
+				kept, found, err := workflow.ReadHQChange(d.stateDir, "app", "code", 7)
+				if err != nil || found != tc.open || kept.Description != nil || edit.Body != nil || len(attachments) != 0 {
+					t.Errorf("refused description reached the ledger or HQ: %+v, %+v, %v", kept.Description, edit, err)
+				}
+				t.Logf("description refused with %s and %s. No description or picture was kept or sent.", wire.Code, call)
+				return
+			}
+			var described changeDescriptionResult
+			if err := json.Unmarshal([]byte(body), &described); err != nil {
+				t.Fatal(err)
+			}
+			if result.IsError || !described.Described || edit.Body == nil || *edit.Body != wantBody || edit.ExpectedHead != hqtest.PreviewHead {
+				t.Fatalf("describe result = %s, edit = %+v, want the described revision with %q", body, edit, wantBody)
+			}
+			var wantAttachments []string
+			if tc.picture {
+				wantAttachments = []string{png}
+			}
+			if !slices.Equal(attachments, wantAttachments) {
+				t.Errorf("HQ received %d attachments, want %d with the kept bytes", len(attachments), len(wantAttachments))
+			}
+			t.Logf("revision %s published %q with %d attachments", edit.ExpectedHead, *edit.Body, len(attachments))
+		})
+	}
+}
+
+func runningDraftLease(t *testing.T, dir, hqOrigin string) ops.LeaseDeps {
+	t.Helper()
+	pool := swarmPoolService("svc-pool", "devpool", "ACTIVE")
+	pool.SubdomainAccess = true
+	pool.Ports = []platform.Port{{Port: 9003, HTTPSupport: true}}
+	client := leasePoolMock(true).WithServices([]platform.ServiceStack{pool}).WithService(&pool).
+		WithServiceEnv(pool.ID, []platform.ServiceEnvVar{{Key: "API_TOKEN", Content: leaseTestToken, Sensitive: true}})
+	writeContractLeaseRecord(t, dir, pool.Name, pool.ID, "c-abc", 3, "feature", hqOrigin+"/git/org/app/code", "")
+	meta := &workflow.ServiceMeta{Hostname: pool.Name, DevPool: &workflow.DevPoolRef{ServiceID: pool.ID}, HQ: &workflow.HQRepoRef{AppID: "app", Repo: "code"}}
+	if err := workflow.WriteServiceMeta(dir, meta); err != nil {
+		t.Fatal(err)
+	}
+	checkout := workBuildCase{}
+	ssh := &leaseStubSSH{fn: func(command string) ([]byte, error) {
+		if strings.Contains(command, "zcp-devsup ctl status --json") {
+			return []byte("{}\n@@zcp-devsup version 0\n" +
+				`{"format":1,"servers":{"web":{"status":"running","previewPort":9003}}}` +
+				"\n@@zcp-devsup status 0\n@@zcp-devsup declaration 1\n"), nil
+		}
+		return checkout.checkout(command)
+	}}
+	return ops.LeaseDeps{Client: client, ProjectID: "proj-1", StateDir: dir, SSH: ssh, Swarm: func(_, _ string) ops.SwarmAPI { return mateCopySwarm{} }}
+}
 
 // witness: internal/tools/hq_change_description.go | return next, true → return build, false
 func TestDescribe_HCDescribe_HandoverReportsStanding(t *testing.T) {

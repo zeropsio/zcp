@@ -78,7 +78,7 @@ type changeDescriptionResult struct {
 type descriptionCopy struct {
 	name, root, branch, head string
 	lease                    bool
-	acquiredAt               string
+	pool, acquiredAt         string
 	dirty                    bool
 }
 
@@ -87,7 +87,10 @@ func readDescriptionCopy(ctx context.Context, ssh ops.SSHDeployer, stateDir, add
 	var candidates []descriptionCopy
 	switch {
 	case target.Lease != "":
-		candidates = append(candidates, descriptionCopy{name: target.Lease, root: ops.LeaseWorkDir, lease: true})
+		candidates = append(candidates, descriptionCopy{
+			name: target.Lease, root: ops.LeaseWorkDir, lease: true,
+			pool: target.leasePool, acquiredAt: target.leaseAcquiredAt,
+		})
 	case named != "" && target.Pair != nil && !target.Pair.DevIsPool():
 		candidates = append(candidates, descriptionCopy{name: target.Pair.Hostname})
 	default:
@@ -97,10 +100,11 @@ func readDescriptionCopy(ctx context.Context, ssh ops.SSHDeployer, stateDir, add
 		}
 		for _, lease := range leases {
 			app, repo, ok := hq.RepoOfURL(address, lease.Repo)
-			if !ok || app != target.AppID || repo != target.Repo || (target.Branch != "" && lease.Branch != target.Branch) || (named != "" && target.Pair != nil && lease.Pool != target.Pair.Hostname) {
+			if !ok || app != target.AppID || repo != target.Repo || (target.Branch != "" && lease.Branch != target.Branch) ||
+				(named != "" && target.Pair != nil && lease.Pool != target.Pair.Hostname) {
 				continue
 			}
-			candidates = append(candidates, descriptionCopy{name: lease.Alias, root: ops.LeaseWorkDir, lease: true})
+			candidates = append(candidates, descriptionCopy{name: lease.Alias, root: ops.LeaseWorkDir, lease: true, pool: lease.Pool, acquiredAt: lease.AcquiredAt})
 		}
 		if len(candidates) == 0 && named == "" {
 			metas, err := workflow.ListServiceMetas(stateDir)
@@ -153,9 +157,8 @@ func readDescriptionCopy(ctx context.Context, ssh ops.SSHDeployer, stateDir, add
 		if refusal != nil {
 			acquireBranch = "<branch>"
 		}
-		pool, _, _ := strings.Cut(workcopy.name, "-")
 		message := fmt.Sprintf("The checkout in lease %s has moved off its acquired branch %q (current branch %q).", workcopy.name, target.Branch, branch)
-		return descriptionCopy{}, missingLeaseDescriptionCopy(message, acquireBranch, pool)
+		return descriptionCopy{}, missingLeaseDescriptionCopy(message, acquireBranch, workcopy.pool)
 	}
 	if head == "" || branch == "" || branch == hqBase {
 		return descriptionCopy{}, fmt.Errorf("the addressed checkout %s has branch %q and head %q; it must hold the named branch and a commit", workcopy.name, branch, head)
@@ -307,11 +310,7 @@ func (r *changeDescriptionResult) handover(head string, step workflow.EditStep, 
 	switch {
 	case handedOver && current != nil &&
 		current.Standing.Draft != nil && current.Standing.Draft.Kind == hq.DraftReady:
-		for _, server := range readServers() {
-			if server.Status == string(devsup.StatusRunning) && server.URL != "" && !slices.Contains(r.DraftURLs, server.URL) {
-				r.DraftURLs = append(r.DraftURLs, server.URL)
-			}
-		}
+		r.DraftURLs = runningDraftURLs(readServers())
 		r.Message = fmt.Sprintf("Draft #%d is ready at %s. Tell the author what is ready in the Draft.", number, workflow.ShortEditHead(head))
 		if len(r.DraftURLs) > 0 {
 			r.Message += " The running Draft address is " + strings.Join(r.DraftURLs, ", ") + "."
@@ -393,6 +392,16 @@ func readDraftServers(ctx context.Context, deps ops.LeaseDeps, copies []descript
 	return servers
 }
 
+func runningDraftURLs(servers []topology.DevServerState) []string {
+	var urls []string
+	for _, server := range servers {
+		if server.Status == string(devsup.StatusRunning) && server.URL != "" && !slices.Contains(urls, server.URL) {
+			urls = append(urls, server.URL)
+		}
+	}
+	return urls
+}
+
 // errCannotAttach is a picture HQ will never keep for a change — larger than
 // it takes, or refused for what it is (pictureRefused): nothing is written
 // then, never a description with a broken picture, and words that show it are
@@ -439,9 +448,9 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 			"Say what the work does in your answer instead.",
 		), WithRecoveryStatus()), nil, nil
 	}
-	text := strings.TrimSpace(input.Description)
-	if refusal := describeTextRefusal(text); refusal != nil {
-		return convertError(refusal, WithRecoveryStatus()), nil, nil
+	text, textRefusal := describeText(input)
+	if textRefusal != nil {
+		return convertError(textRefusal, WithRecoveryStatus()), nil, nil
 	}
 	title := strings.TrimSpace(input.Title)
 	if refusal := describeTitleRefusal(title); refusal != nil {
@@ -543,6 +552,9 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 			return convertError(refusal, WithRecoveryStatus()), nil, nil
 		}
 	}
+	if err := describeDraftPictureRefusal(ctx, deps, workcopy, text, input.NoPictureReason); err != nil {
+		return convertError(err, WithRecoveryStatus()), nil, nil
+	}
 	alreadyOnPreview := false
 	if rt.MateEnabled {
 		var err error
@@ -603,7 +615,7 @@ func descriptionWriteFailure(stateDir string, ref changeRef, result changeDescri
 		return convertError(causedError(err,
 			platform.ErrPrerequisiteMissing,
 			fmt.Sprintf("Nothing was written onto %s (%v). HQ refused the picture and the description was dropped.", name, err),
-			"Describe the work again without that picture, or with another screenshot of the same thing.",
+			"Describe the work again without that picture. "+pictureRetakeSuggestion,
 		), WithRecoveryStatus())
 	}
 	if keepErr != nil {
@@ -611,13 +623,13 @@ func descriptionWriteFailure(stateDir string, ref changeRef, result changeDescri
 	}
 	if refusal := accessRefusal(err); refusal != "" {
 		result.Message = fmt.Sprintf("The description of %s was kept because HQ refused this Mate's access (%s). "+
-			"Call describe-change again once access is back. If HQ still refuses access, tell the person.", name, refusal)
+			"Call describe-change again with the same input once access is back. If HQ still refuses access, tell the person.", name, refusal)
 	} else if platform.ClassOf(err) == platform.ClassUnreachable {
 		result.Message = fmt.Sprintf("HQ at %s did not confirm the description of %s (%s). The words are kept for this commit. "+
-			"Call describe-change again with the same words once HQ answers; if it still does not, tell the person HQ is not answering.",
+			"Call describe-change again with the same input once HQ answers. If it still does not, tell the person HQ is not answering.",
 			address, name, hqNotServingWords(err))
 	} else {
-		result.Message = fmt.Sprintf("HQ did not take the description of %s (%v). The words are kept. Call describe-change again to put them on that work.", name, err)
+		result.Message = fmt.Sprintf("HQ did not take the description of %s (%v). The words are kept. Call describe-change again with the same input.", name, err)
 	}
 	return jsonResult(result)
 }
@@ -692,32 +704,64 @@ func describedChangeGone(stateDir string, target changeTarget, pick changePick, 
 		pick.Name, target.Repo)
 }
 
-// describeTextRefusal refuses words no description can carry: none, longer
-// than HQ keeps, or a NUL — which no text in HQ keeps. Nil for words that can
-// go on; their pictures are checked for the change (describePicturesRefusal).
-func describeTextRefusal(text string) *platform.PlatformError {
+// describeText prepares the words carried by the addressed revision, including
+// the caller's reason when it has no picture.
+func describeText(input WorkflowInput) (string, *platform.PlatformError) {
+	text := strings.TrimSpace(input.Description)
 	if text == "" {
-		return platform.NewPlatformError(
+		return "", platform.NewPlatformError(
 			platform.ErrInvalidParameter,
 			`describe-change needs the words: pass description="…" in markdown.`,
 			"Say what the change does and why, and how you checked it.",
 		)
 	}
+	if reason := strings.TrimSpace(input.NoPictureReason); reason != "" && len(workflow.PictureRefs(text)) == 0 {
+		text += "\n\n**Why there is no picture**\n\n" + reason
+	}
 	if strings.ContainsRune(text, 0) {
-		return platform.NewPlatformError(
+		return "", platform.NewPlatformError(
 			platform.ErrInvalidParameter,
 			"The description holds a NUL character, which no description keeps.",
 			"Pass the words without it.",
 		)
 	}
 	if n := utf8.RuneCountInString(text); n > changeDescriptionMaxRunes {
-		return platform.NewPlatformError(
+		return "", platform.NewPlatformError(
 			platform.ErrInvalidParameter,
 			fmt.Sprintf("The description is %d characters long; a change's description holds at most %d.", n, changeDescriptionMaxRunes),
 			"Keep it to what the change does and why, and how you checked it — logs and long output belong in the conversation, not in the review.",
 		)
 	}
-	return nil
+	return text, nil
+}
+
+// describeDraftPictureRefusal checks the addressed copy before its description
+// is kept or published. A running Draft is evidence of HTTP when the pair has
+// no record yet, as on a new dev pool.
+func describeDraftPictureRefusal(ctx context.Context, deps ops.LeaseDeps, workcopy descriptionCopy, text, reason string) error {
+	if len(workflow.PictureRefs(text)) > 0 || strings.TrimSpace(reason) != "" {
+		return nil
+	}
+	host := cmp.Or(workcopy.pool, workcopy.name)
+	pair, err := workflow.FindServiceMeta(deps.StateDir, host)
+	if err != nil {
+		return fmt.Errorf("read the Draft's pair %s: %w", host, err)
+	}
+	servesHTTP := pair.ServesHTTPFor(host)
+	if servesHTTP != nil && !*servesHTTP {
+		return nil
+	}
+	urls := runningDraftURLs(readDraftServers(ctx, deps, []descriptionCopy{workcopy}))
+	if servesHTTP == nil && len(urls) == 0 {
+		return nil
+	}
+	capture := fmt.Sprintf("Find draftUrl with zerops_dev_server action=status hostname=%q, then run zerops_browser url=<draft> screenshot=true.", workcopy.name)
+	if len(urls) > 0 {
+		capture = "Run zerops_browser url=" + urls[0] + " screenshot=true."
+	}
+	return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+		fmt.Sprintf("The Draft on %s needs a picture.", workcopy.name),
+		capture+" Add ![what it shows](shot-N) to description. If nothing is visible, give noPictureReason.")
 }
 
 // describePicturesRefusal refuses words that show a picture the change target
@@ -900,7 +944,7 @@ func pictureTag(alt, url string, width, height int) string {
 
 // pictureRetakeSuggestion is what to do about a picture this Mate does not
 // keep.
-const pictureRetakeSuggestion = "Show a picture it keeps, or take the screenshot again with zerops_browser screenshot=true and show the picture its result names — or leave the picture out."
+const pictureRetakeSuggestion = "Use a kept picture or retake it with zerops_browser screenshot=true and use the new picture ID. If an HTTP Draft has nothing visible, remove the picture reference and give noPictureReason."
 
 // pictureRefused reports HQ refusing an attachment for the picture itself:
 // larger than it takes (413 too_large) or no raster picture (400 invalid,

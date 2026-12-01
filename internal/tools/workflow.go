@@ -74,13 +74,14 @@ type WorkflowInput struct {
 	TrackedRef  string                     `json:"trackedRef,omitempty"  jsonschema:"Optional tracked ref for action=git-push-setup confirm (the branch stage/prod builds from). Overrides auto-detection; omit to let ZCP detect it. Recorded once."`
 	Scaling     string                     `json:"scaling,omitempty"     jsonschema:"For action=group-recipe: propose this service hostname's scale into the group recipe's tiers."`
 	MateOnly    map[string]bool            `json:"mateOnly,omitempty"    jsonschema:"For action=group-recipe: the person's answer to what serves only this Mate — {\"<host>\": true} keeps a utility or stage (and a volume only it uses) on the AI Agent tier, false carries it in Stage and Small Production. Never without the person."`
-	Description string                     `json:"description,omitempty" jsonschema:"Markdown for action=open-change or describe-change: what the change does and why, how you checked it, and ![what it shows](shot-N) for a zerops_browser screenshot. Describe the current draft revision."`
+	Description string                     `json:"description,omitempty" jsonschema:"Markdown for action=open-change or describe-change. Say what the change does and why, and how you checked it. If the Draft serves HTTP, include ![what it shows](shot-N) for a kept zerops_browser screenshot or give noPictureReason. Describe the current Draft revision."`
 	Asked       bool                       `json:"asked,omitempty"       jsonschema:"For action=build, set true when the person asked to build the draft on the Preview."`
 	Title       string                     `json:"title,omitempty"       jsonschema:"For action=open-change and describe-change: what this repository's change does, one line of a few words (max 120) — its own title, not the whole task."`
 	Branch      string                     `json:"branch,omitempty"      jsonschema:"For action=open-change, describe-change, build and close-change: the change's branch, as pushed. group-recipe: your branch for a tier edit."`
 	Force       FlexBool                   `json:"force,omitempty"       jsonschema:"Discard-and-replace flag for action=start workflow=develop. Required when the active session's services include a CloseDeployMode ∈ {manual, unset} and the new intent differs — auto-close cannot fire on those services, so the prior session needs an explicit close (or a force-discard via this flag) before a fresh session takes over (deploy-decomp P6 §3.4 Scenario D). action=retire: leave the unsaved work wouldDestroy names, once the person agreed by name."`
 
-	ExpectedHead string `json:"expectedHead,omitempty" jsonschema:"For describe-change: the full pushed commit the description is for. Refuses when the addressed copy has moved."`
+	ExpectedHead    string `json:"expectedHead,omitempty"    jsonschema:"For describe-change: the full pushed commit the description is for. Refuses when the addressed copy has moved."`
+	NoPictureReason string `json:"noPictureReason,omitempty" jsonschema:"For open-change or describe-change with description, give an explicit reason nothing is visible in the Draft. The reason is published with the description when it has no kept picture."`
 
 	// Repository is the HQ repository every part of a Mate's plan shares
 	// (docs/spec-mate.md §2.8b B-9): one plan, one repository.
