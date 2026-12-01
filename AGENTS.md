@@ -1,45 +1,56 @@
 # ZCP — Zerops Control Plane
 
-Go binary: MCP server + CLI for Zerops PaaS.
-Shared rules: every change follows `zeropsio/mate:docs/engineering-rules.md` (<https://github.com/zeropsio/mate/blob/main/docs/engineering-rules.md>), the rules this repository shares with Mate and HQ. Read it before the first edit, from your own checkout of that repository or from GitHub; this file adds only this repository's map, commands and traps.
-Read private tooling/access policy in `CLAUDE.local.md` when present; worktrees also check the main checkout (`git worktree list`). Never commit it/credentials or edit it without a local-policy request.
+Go MCP server and CLI for Zerops PaaS.
+
+## Start here
+
+Read the shared engineering and testing rules before the first edit. They bind every change.
+
+```sh
+curl --fail-early -fsSL 'https://raw.githubusercontent.com/zeropsio/mate/main/docs/{engineering-rules,testing-rules}.md'
+```
+
+Read `CLAUDE.local.md` when present. In a linked worktree, also check the main checkout (`git worktree list`).
+
+1. From the worktree root, run `make setup` to configure the Git hooks. Authenticate the GitHub CLI for knowledge sync, then run `make sync` and `go build -o bin/zcp ./cmd/zcp`.
+2. Read the [owning docs](#where-knowledge-lives) and update them and the relevant test sentences with the change.
+3. Exercise the change once and record what you saw. Use your own [Mate test environment](README.md#test-a-container-build) for container checks. See [Tests](#tests).
+4. Commit the change. With permission to land on `main`, run `scripts/land`. Otherwise run `scripts/gate` before pushing a branch and open a pull request for a maintainer.
+5. Maintainers run `make release` from `main`. See the [release procedure](README.md#release).
 
 ## Where knowledge lives
 
-Map only. Authority: tests → code → specs → this map. Homes:
+- Behaviour → the unit's sentence in `*_SENTENCES.md` and its case. Mechanism → code.
+- Platform facts → the [Zerops documentation](https://docs.zerops.io) or live. Recipe gotchas → `internal/knowledge/recipes/<slug>.md`. Universal mechanics → `internal/content/atoms/`.
+- Shared engineering rules §6 governs what belongs in docs. Use the homes below and keep scratch work in gitignored `plans/`.
 
-- Behaviour → a unit's sentence (a line of a `*_SENTENCES.md`) and its case; mechanism → code; the seam other repositories build against → docs/spec-mate.md. A docs/spec-*.md listed below holds only what the shared rules §6 admit outside code and tests (a contract between separately released parts, who owns a fact or a decision, a trust boundary, a term, a platform fact, steps a person performs, a rule that binds changes not yet written, a limit kept on purpose), never what one package does. A file not listed here is not a home.
-- Platform facts → the Zerops documentation (`zeropsio/docs`, <https://docs.zerops.io>) or live, never training data; recipe gotchas → `internal/knowledge/recipes/<slug>.md`; universal mechanics → `internal/content/atoms/`.
-- Disciplines → the shared rules, this repository's own in `AGENTS.md`; dev-loop ops → `CLAUDE.local.md`.
-- `plans/` is a local, untracked scratch directory for whoever uses it, never authoritative.
+Read the relevant home before editing.
 
-Read the home before changes:
-
-- `docs/spec-workflows.md` — workflows, envelopes, deploy/close modes, public access, recovery, export, launch.
-- `docs/spec-work-session.md` — PID sessions, compaction, auto-close.
-- `docs/spec-knowledge-distribution.md` — atom corpus/authoring.
-- `docs/spec-knowledge-architecture.md` — tools-only retrieval.
-- `docs/spec-content-surfaces.md` — recipe quality/fact classification.
-- `docs/spec-authoring-boundary.md` — maintainer domain/gate.
-- `docs/spec-guided-mode.md` — guided init/marker/block/skill.
-- `docs/spec-architecture.md` — layers/dependencies/packages.
-- `docs/spec-local-dev.md` — local/container development.
-- `docs/spec-capture-inspector.md` — evidence/UI security/CLI boundary.
-- `docs/spec-welcome-mode.md` — onboarding/bridge/bootstrap/skills/wizard.
-- `docs/spec-scenarios.md` — walkthroughs/eval matrix (`scenarios_test.go`, `TestEvalMatrix_*`).
-- `docs/spec-testing-architecture.md` — test/eval tiers/drift guards/manifest.
-- `docs/spec-eval-farm.md` — bundles/runs/safety/oracles/verdicts/observer/console.
-- `docs/schema-integration.md` — validation ownership.
-- `docs/spec-oss-port-flow.md` — foreign OSS porting gate.
-- `docs/spec-dataconsole.md` — data surfaces/write authority/families/fidelity/install.
-- `docs/spec-dataconsole-testing.md` — proof coverage/matrix/live lanes/versions.
-- `docs/spec-onboarding.md` — "onboard me to Zerops": trigger block, playbooks, consent.
-- `docs/spec-skill-packs.md` — community skill packs: catalog, selection, skill roots.
-- `docs/spec-env-handling.md` — local `.env` rendering: channels, precedence, render policy.
-- `docs/spec-zerops-env-lifecycle.md` — platform env: scopes, precedence, isolation, propagation, secrets.
-- `docs/telemetry-runbook.md` — operating telemetry: deploy order, migrations, outages, erasure.
-- `docs/spec-mate.md` — envelopes/install/client/lifecycle/SSH git; `zcp git` in the dev service, relayed credentials (§6.8); `zcp run`, a command in its service (§6.9); the Mate's own vault, `zcp with` and `{{env:KEY}}`, a command or a page with its values (§5.8a); a Mate messages its person's other Mates (§6.10); a Mate proposes a task for its application's board (§6.11); trust and credentials (§3); org mode, the Chief (§2.11); fork rules → `zeropsio/mate:docs/internals/zerops/`; private HQ architecture → `zeropsio/mate-hq:docs/architecture/README.md` when available.
-- `docs/spec-telemetry.md` — ingest/trusted IP.
+- `docs/spec-workflows.md` — workflow contracts.
+- `docs/spec-work-session.md` — PID work sessions.
+- `docs/spec-knowledge-distribution.md` — atom authoring.
+- `docs/spec-knowledge-architecture.md` — knowledge retrieval.
+- `docs/spec-content-surfaces.md` — recipe quality and fact classification.
+- `docs/spec-authoring-boundary.md` — maintainer tool access.
+- `docs/spec-guided-mode.md` — guided mode integration.
+- `docs/spec-architecture.md` — package dependency layers.
+- `docs/spec-local-dev.md` — application development outside containers.
+- `docs/spec-capture-inspector.md` — capture inspector trust boundary.
+- `docs/spec-welcome-mode.md` — welcome flow and auth bridge.
+- `docs/spec-scenarios.md` — walkthroughs and eval matrix.
+- `docs/spec-testing-architecture.md` — test and eval placement.
+- `docs/spec-eval-farm.md` — running evals remotely.
+- `docs/schema-integration.md` — schema validation authority.
+- `docs/spec-oss-port-flow.md` — foreign OSS porting.
+- `docs/spec-dataconsole.md` — Data Console access.
+- `docs/spec-dataconsole-testing.md` — Data Console verification.
+- `docs/spec-onboarding.md` — Zerops onboarding.
+- `docs/spec-skill-packs.md` — community skill packs.
+- `docs/spec-env-handling.md` — local `.env` rendering.
+- `docs/spec-zerops-env-lifecycle.md` — platform environment variables.
+- `docs/telemetry-runbook.md` — operating telemetry.
+- `docs/spec-mate.md` — zcp↔Mate seam. §2.8 is the contract.
+- `docs/spec-telemetry.md` — telemetry ingest trust.
 - `schema.URLs` — ZCP_API_HOST-derived live schemas (`schema.CanonicalAPIHost` for dev); `internal/platform/errors.go` — error catalog.
 
 ## Architecture
@@ -48,17 +59,18 @@ L1 `platform/` → L2 `topology/` → L3 peers `workflow/` + `ops/` → L4 `cmd/
 
 ## Tests
 
-Unit cases (ids in `*_SENTENCES.md`; an id's case is the one untagged `Test*` whose second `_` segment is the id without hyphens, case-insensitive: `SV-READY` ↔ `TestStandupVerdict_SVReady_…`) run as T1 (`scripts/t1`) in `scripts/gate` on every landing and block; every other test runs only when the owner asks (the dispatch-only `Tests` workflow, `make test*`, `scripts/check-changed.sh --tests`). Normal verification is `scripts/gate`: the witness check replays new witnesses and refuses new untagged cases outside the units; it also runs native lint of `origin/main..HEAD`, `go vet` (default and build-tagged), `go build ./...` and T1. A test you write or change: table-driven `Test{Op}_{Scenario}_{Result}`; `t.Parallel()` only with safe global state (document why not); long tests honor `testing.Short()`.
+`scripts/gate` replays new witnesses, rejects new untagged cases outside units, and runs lint, vet, build and T1 (`go run ./scripts/t1`). An ID in `*_SENTENCES.md` names one untagged `Test*` whose second `_` segment is the ID without hyphens, case-insensitive (`SV-READY` ↔ `TestStandupVerdict_SVReady_…`). Run other tests only at a maintainer's request (`make test*`, `scripts/check-changed.sh --tests`, or the manual `Tests` workflow).
 
-Admission, level and removal: the shared testing rules, `zeropsio/mate:docs/testing-rules.md`. `scripts/check-witness.go` enforces witness lines and drop trailers (touched test files per staged commit in `make check-changed`, touched owners per pushed range in pre-push). New tool → also `annotations_test.go`. Layers: `./internal/...`, `./internal/tools/...`, live `./e2e/ -tags e2e`; Zerops response shapes come only from `e2e/recordings/`, written by `go test ./e2e -tags e2e -run TestRecord` and decoded by `internal/platform`'s RC-DECODE. The zcp↔Mate seam's live case installs a released Mate through download → SHA-256 → install and boots `mate serve` (`TestMateInstall_Release_Serves`).
+Write table-driven `Test{Op}_{Scenario}_{Result}` cases and honor `testing.Short()` in long tests. Use `t.Parallel()` only with safe global state. `scripts/check-witness.go` checks witness lines and drop trailers for staged commits and pushed ranges. New tool → also `annotations_test.go`.
 
-## Commands
+Use `e2e/recordings/` for Zerops response shapes. Write recordings with `go test ./e2e -tags e2e -run TestRecord` and decode them via `internal/platform`'s RC-DECODE. The zcp↔Mate seam's live install case is `TestMateInstall_Release_Serves`.
 
-- `make setup` — dev tools and git hooks.
-- `make check-changed` — witness lines and native lint of affected packages from the staged diff (also pre-commit); `scripts/check-changed.sh --base <ref>` checks a review range; `--plan` prints selection and unresolved ownership.
-- `scripts/land` — lands the committed HEAD on `main`: lock, rebase onto `origin/main`, `scripts/gate`, fast-forward push; last line `LANDED <sha>` or `land: refused <class>: <reason>`. A clone whose git config sets `land.requireBranch` (extended regex) lands only matching branches, and its pre-push lets `main` move only through `scripts/land`.
-- CI runs build (all platforms), `go vet` (default and build-tagged), lint and the static witness check, no test. Pre-push runs only the static witness checks and, under `land.requireBranch`, the main rule; the gate replays witnesses and refuses new untagged cases outside the units. `make release` tags `origin/main` and pushes only the tag. `make lint-fast` and `make lint-local` are manual all-package lint.
-- Knowledge sync (gitignored markdown, pull before build): `zcp sync pull recipes [<slug>]` / `pull guides`; `zcp sync push recipes <slug> [--dry-run]` / `push guides` → GitHub PR; `zcp sync cache-clear [<slug>]`; `zcp sync recipe {create-repo,push-app,publish,export}`. Loop: pull → edit → push → merge → cache-clear → pull. Config: `.sync.yaml`, `.env STRAPI_API_TOKEN`.
+`make check-changed` checks staged witness lines and lints affected packages before commit. Use `scripts/check-changed.sh --base <ref>` for a review range and `--plan` for its selection. `make lint-fast` and `make lint-local` lint all packages.
+
+## Knowledge sync
+
+- Recipes → `zcp sync pull recipes [<slug>]` → edit → `zcp sync push recipes <slug> [--dry-run]` → merge the PR → `zcp sync cache-clear [<slug>]` → pull. Use `zcp sync recipe {create-repo,push-app,publish,export}` for recipe repositories. Sync uses `.sync.yaml` and cache clearing reads `STRAPI_API_TOKEN` from `.env`.
+- Guides → [sync with `zeropsio/docs`](README.md#guide-sync).
 
 ## How to work
 
@@ -108,6 +120,6 @@ Read the home before new call sites:
 
 ## Maintenance
 
-Keep only traps an agent can violate before checks, or knowledge routes. One line per route/trap, cite its spec/test; traps ≤~30 lines. No cached values/summaries, dates, hashes, quotes or journals. Delete stale/redundant content; history is git. A docs line names no test and carries no measurement, review reply or account of what was before; whoever edits a line removes the ones it holds.
+Keep knowledge routes and traps a contributor can hit before checks. Give each one line and cite its spec or test. Keep about 30 traps at most. A `docs/` line names no test, measurement, review reply or former behaviour. Remove stale and duplicate lines when editing.
 
 Error codes → `internal/platform/errors.go`. Global state: `// non-parallel: <reason>` in the package seed test.

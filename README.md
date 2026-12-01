@@ -221,23 +221,33 @@ Bootstrap sessions survive process restart and can be reattached via `route=resu
 
 ## Development
 
-Every change follows the engineering rules this repository shares with Zerops Mate and HQ:
-[`zeropsio/mate:docs/engineering-rules.md`](https://github.com/zeropsio/mate/blob/main/docs/engineering-rules.md).
-[`AGENTS.md`](AGENTS.md) is the repository map for coding agents.
+Follow the [contributor workflow](AGENTS.md#start-here).
 
-```bash
-go build -o bin/zcp ./cmd/zcp    # Build
-go vet ./...                     # Vet
-make lint-fast                   # Lint (~3s)
+### Test a container build
+
+Connect to your own Mate test environment over its project VPN. From the ZCP worktree, set
+`EVAL_REMOTE_HOST` to the test container's SSH host and run the dev push.
+
+```sh
+EVAL_REMOTE_HOST=your-mate-ssh-host ./eval/scripts/mate-dev-push.sh zcp
 ```
 
-Tests run only on explicit request (`make test-short`, `make test-race`, or the manually dispatched `Tests` workflow). E2E tests need a real Zerops project: `go test ./e2e/ -tags e2e` (requires `ZCP_API_KEY`: an integration token with no organisation access and ADMIN on one dedicated project, sudo).
+Use `mate` for a Mate build or `all` for both. Set `MATE_REPO` to your Mate checkout for these modes.
+
+To exercise a release download after a dev push, use a test container with `current` pointing to
+`versions/dev` and the target release absent from `~/.zcp/mate/versions/`. Run these commands as the
+container user.
+
+```sh
+sudo systemctl stop zerops@mate.service
+zcp mate pin --end
+rm ~/.zcp/mate/current
+rm -r ~/.zcp/mate/versions/dev
+sudo systemctl start zerops@mate.service
+```
 
 ## Release
 
-```bash
-make release        # Minor bump (e.g. v8.104.0 → v8.105.0)
-make release-patch  # Patch bump (e.g. v8.104.0 → v8.104.1)
-```
-
-Both run `go vet` and lint before tagging. If either fails, the release is aborted. Requires a clean worktree (no uncommitted changes to tracked files; untracked files are ignored).
+From a clean checkout at `origin/main`, run `make release` for a minor bump, `make release-patch`
+for a patch, or `make release V=x.y.z` for a specific version. The tag starts the GitHub release
+workflow.
