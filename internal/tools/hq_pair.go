@@ -93,6 +93,7 @@ const matePooledPlanNote = "**This Mate keeps its code in HQ and creates each pa
 	"Plan each runtime as `devHostname=\"<part>pool\"`, `stageHostname=\"<part>stage\"`, its type and `bootstrapMode=\"standard\"` (apppool → appstage), " +
 	"and name the HQ repository all parts share with `repository` (one part defaults to its name). " +
 	"Completing discover with that plan creates the repository, its first commit, the pools and the stages and builds them — it takes minutes and reports progress; " +
+	"on a repository whose `main` already holds code without the parts' dev pool setups, it opens this Mate's setup change that adds them and builds the parts from that change, which is the first work to finish and merge; " +
 	"the same plan again continues where it stopped, and once discover is complete it answers where the bootstrap is; after zcp restarted, its answer names the interrupted bootstrap to resume. A plan with a dev service or another pairing is refused. " + matePooledPlanKeeps
 
 // appendMatePooledPlanNote adds matePooledPlanNote to the discover step's

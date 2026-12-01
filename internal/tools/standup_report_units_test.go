@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/mate"
+	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
@@ -70,7 +71,7 @@ func TestStandupReport_SRTerms_SeparatesPreviewAndStage(t *testing.T) {
 		{"pooled stage not built", standupPooledNext(pooledOutcome{verdict: mate.StandupVerdict{Headline: mate.HeadlineReady}}), []string{"a stage is not built", "draft in Mate"}},
 		{"pooled failed", standupPooledNext(pooledOutcome{verdict: mate.StandupVerdict{Headline: mate.HeadlineFailed}}), []string{"verdict row names its state"}},
 		{"stage service", standupStageService(pair, pair.stages[0]).Next, []string{"part's stage running main", "https://stage.example"}},
-		{"pooled plan", pooledPlanStoodLine(mate.HeadlineReady, nil, nil), []string{"stage that is not built", "draft in Mate"}},
+		{"pooled plan", pooledPlanStoodLine(mate.HeadlineReady, nil, nil, nil), []string{"stage that is not built", "draft in Mate"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -121,5 +122,27 @@ func TestPooledPlan_SRPlanDiagnostic_FailedStage_KeepsEvidenceBesideMessage(t *t
 				t.Errorf("diagnostic = %q with no evidence", failed.Diagnostic)
 			}
 		})
+	}
+}
+
+// SR-SETUP-CHANGE — Parts built from the Mate's setup change send the agent
+// to that change first: the plan's answer and the stand-up's way on name its
+// number, lease its branch, say it is merged before other work starts, and
+// say the person is never handed a file or a command.
+// witness: internal/tools/pooled_part.go | branch = setups[0].Branch → branch = "<your branch>"
+func TestStandupReport_SRSetupChange_TheSetupChangeIsTheFirstWork(t *testing.T) {
+	t.Parallel()
+	setups := []standupSetupChange{{Repository: "a/docs", Number: 3, Branch: ops.SetupBranch}}
+	plan := pooledPlanStoodLine(mate.HeadlineDone, nil, []pooledPlanPart{{part: "docs", pool: "docspool", stage: "docsstage"}}, setups)
+	next := standupPooledNext(pooledOutcome{verdict: mate.StandupVerdict{Headline: mate.HeadlineDone}, setup: map[string]int{"a/docs": 3}})
+	for name, text := range map[string]string{"plan": plan, "stand-up": next} {
+		for _, want := range []string{"setup change #3", "merged", "never hand them a file"} {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s answer lacks %q:\n%s", name, want, text)
+			}
+		}
+	}
+	if !strings.Contains(plan, `branch="mate-setup"`) {
+		t.Errorf("the plan's lease is not on the setup branch:\n%s", plan)
 	}
 }

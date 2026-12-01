@@ -2,3 +2,4 @@
 - SR-TERMS — The stand-up and pooled plan direct the person to drafts in Mate while reporting whether the stage is queued, built or failed.
 - SR-FAILURE-LOG — A failed build reads its build evidence and a failed deploy reads the stage's runtime errors during the version's pipeline, including an untagged memory alert. Breaks: the setup shows a successful build's output for a startup crash.
 - SR-PLAN-DIAGNOSTIC — A failed plan explains the failed stage in its message and carries the logged evidence for the agent in the diagnostic field.
+- SR-SETUP-CHANGE — Parts built from the Mate's setup change send the agent to that change first: the plan's answer and the stand-up's way on name its number, lease its branch, say it is merged before other work starts, and say the person is never handed a file or a command. Breaks: the agent starts work on a branch from main that lacks the setups, or hands the person a patch to apply by hand.

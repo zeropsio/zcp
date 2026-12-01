@@ -311,3 +311,25 @@ func TestPooledPlan_PPStage_BirthAndProvisionAgreeOnStageType(t *testing.T) {
 		})
 	}
 }
+
+// PP-UNBORN-ORIGIN — A plan onto a repository with no main yet, whose origin
+// HQ is still bringing in, is refused naming that origin and the wait, never
+// as a repository a person made empty.
+// witness: internal/tools/pooled_part.go | if r.Name == repo && r.Origin != nil { → if r.Name == repo && r.Origin == nil {
+func TestPooledPlan_PPUnbornOrigin_StillBroughtInFromItsOrigin(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name  string
+		repos []hq.MateRepo
+		want  string
+	}{
+		{"kept on GitHub, main not in yet", []hq.MateRepo{{Name: "docs", Origin: &hq.RepoOrigin{URL: "https://github.com/acme/docs", Mode: "github"}}}, "https://github.com/acme/docs"},
+		{"no origin", []hq.MateRepo{{Name: "docs"}}, ""},
+		{"another repository's origin", []hq.MateRepo{{Name: "web", Origin: &hq.RepoOrigin{URL: "https://github.com/acme/web"}}}, ""},
+	}
+	for _, tt := range tests {
+		if got := originOf(tt.repos, "docs"); got != tt.want {
+			t.Errorf("%s: originOf = %q, want %q", tt.name, got, tt.want)
+		}
+	}
+}

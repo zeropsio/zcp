@@ -3,6 +3,7 @@ package tools
 import (
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/zeropsio/zcp/internal/hq"
@@ -60,13 +61,24 @@ const (
 
 // standupResponse is zerops_standup's result.
 type standupResponse struct {
-	StandUp   string                  `json:"standUp"`
-	GroupRepo string                  `json:"groupRepo"`
-	Tier      string                  `json:"tier"`
-	Message   string                  `json:"message"`
-	Services  []standupService        `json:"services"`
-	Next      string                  `json:"next"`
-	Envelope  *workflow.StateEnvelope `json:"envelope,omitempty"`
+	StandUp   string           `json:"standUp"`
+	GroupRepo string           `json:"groupRepo"`
+	Tier      string           `json:"tier"`
+	Message   string           `json:"message"`
+	Services  []standupService `json:"services"`
+	Next      string           `json:"next"`
+	// SetupChanges are the Mate's setup changes pooled parts were built
+	// from while their repository's main lacks the parts' setups (B-10).
+	SetupChanges []standupSetupChange    `json:"setupChanges,omitempty"`
+	Envelope     *workflow.StateEnvelope `json:"envelope,omitempty"`
+}
+
+// standupSetupChange is a setup change pooled parts were built from: its
+// repository, number and branch.
+type standupSetupChange struct {
+	Repository string `json:"repository"`
+	Number     int    `json:"number"`
+	Branch     string `json:"branch"`
 }
 
 // standupService is one service of the tier after the stand-up.
@@ -107,6 +119,7 @@ func buildStandupResponse(src standupSource, pairs []*standupPair, live map[stri
 	for _, r := range pooled.verdict.Rows {
 		rows[r.Hostname] = r
 	}
+	resp.SetupChanges = setupChangesOf(pooled)
 	stood, devs, queued, pools := 0, 0, 0, 0
 	names := make([]string, 0, len(pairs))
 	for _, sp := range pairs {
@@ -177,7 +190,7 @@ func buildStandupResponse(src standupSource, pairs []*standupPair, live map[stri
 			resp.Message += fmt.Sprintf(" The %d pooled parts' verdict is %s.", pools, pooled.verdict.Headline)
 			for repo, commit := range pooled.main {
 				if pooled.built[repo] {
-					resp.Message += fmt.Sprintf(" %s was built at %s.", repo, shortCommit(commit))
+					resp.Message += builtWords(repo, commit, pooled.setup[repo])
 				} else {
 					resp.Message += fmt.Sprintf(" %s's main is at %s; nothing was built.", repo, shortCommit(commit))
 				}
@@ -217,7 +230,7 @@ func standupPooledMessage(pooled pooledOutcome) string {
 	for _, repo := range repos {
 		commit := pooled.main[repo]
 		if pooled.built[repo] {
-			fmt.Fprintf(&message, " %s was built at %s.", repo, shortCommit(commit))
+			message.WriteString(builtWords(repo, commit, pooled.setup[repo]))
 		} else {
 			fmt.Fprintf(&message, " %s's main is at %s; nothing was built.", repo, shortCommit(commit))
 		}
@@ -260,10 +273,52 @@ func standupPooledNext(pooled pooledOutcome) string {
 			"zerops_standup continues from there and never builds twice."
 	}
 	for repo, head := range pooled.ahead {
-		next += fmt.Sprintf(" %s's main is at %s, ahead of what was built (%s).",
-			repo, shortCommit(head), shortCommit(pooled.main[repo]))
+		ahead := hqBase
+		if pooled.setup[repo] > 0 {
+			ahead = "setup change #" + strconv.Itoa(pooled.setup[repo])
+		}
+		next += fmt.Sprintf(" %s's %s is at %s, ahead of what was built (%s).",
+			repo, ahead, shortCommit(head), shortCommit(pooled.main[repo]))
+	}
+	for _, c := range setupChangesOf(pooled) {
+		next += " " + setupChangeNext(c)
 	}
 	return next
+}
+
+// builtWords says what a repository's pooled parts were built at: main's
+// head, or the head of the setup change built in its place.
+func builtWords(repo, commit string, setup int) string {
+	if setup > 0 {
+		return fmt.Sprintf(" %s was built at %s, the head of setup change #%d, because its main lacks the parts' setups.", repo, shortCommit(commit), setup)
+	}
+	return fmt.Sprintf(" %s was built at %s.", repo, shortCommit(commit))
+}
+
+// setupChangesOf are the setup changes the pooled outcome built from, by
+// repository.
+func setupChangesOf(pooled pooledOutcome) []standupSetupChange {
+	repos := make([]string, 0, len(pooled.setup))
+	for repo := range pooled.setup {
+		repos = append(repos, repo)
+	}
+	sort.Strings(repos)
+	out := make([]standupSetupChange, 0, len(repos))
+	for _, repo := range repos {
+		out = append(out, standupSetupChange{Repository: repo, Number: pooled.setup[repo], Branch: ops.SetupBranch})
+	}
+	return out
+}
+
+// setupChangeNext is the agent's way on with a setup change the parts run:
+// it is the first work, merged before any other, for a branch cut from main
+// before then lacks the setups.
+func setupChangeNext(c standupSetupChange) string {
+	return fmt.Sprintf("%s's parts run setup change #%d (branch %q), which adds the setups its main lacks; main holds them once the person accepts and merges #%d in Mate. "+
+		"Work on it first: lease branch %q, start the part's dev server and verify it, describe the change and hand it over. "+
+		"Start other work only once #%d is merged: a branch cut from main before then lacks the setups. "+
+		"Tell the person what #%d adds in plain words; never hand them a file in this container or a command to run.",
+		c.Repository, c.Number, c.Branch, c.Number, c.Branch, c.Number, c.Number)
 }
 
 // standupCallAgain is the next step of a half the call left undecided.

@@ -145,49 +145,19 @@ func SeedFiles(parts []PoolPart, catalog *schema.Schemas) (map[string]string, er
 	doc := seedDoc{Zerops: make([]seedSetup, 0, 2*len(parts))}
 	servers := []devsup.Server{}
 	for _, p := range parts {
-		bases, err := seedBases(p.DevType, p.StageType, catalog)
+		bases, err := partBases(p, catalog)
 		if err != nil {
-			var baseErr *SeedBaseError
-			if errors.As(err, &baseErr) {
-				baseErr.Part = p.Part
-			}
 			return nil, fmt.Errorf("compose seed: %w", err)
 		}
-		ports := make([]seedPort, 0, p.maxContainers())
-		for port := SeedPreviewPortBase + 1; port <= SeedPreviewPortBase+p.maxContainers(); port++ {
-			ports = append(ports, seedPort{Port: port, HTTPSupport: true})
-		}
-		doc.Zerops = append(doc.Zerops, seedSetup{
-			Setup: p.Pool,
-			Build: seedBuild{Base: bases.build},
-			Run: seedRun{
-				Base:            bases.poolRun,
-				Ports:           ports,
-				PrepareCommands: []string{DevsupPrepareCommand(DevsupLatestURL)},
-				Start:           DevsupStart,
-			},
-		})
-		stage := seedSetup{Setup: p.Part, Build: seedBuild{Base: bases.build, DeployFiles: "./"}, Run: seedRun{Base: p.StageType}}
-		if topology.RuntimeClassFor(p.StageType) == topology.RuntimeDynamic {
-			stage.Run.Start = seedIdleStart
-		}
+		doc.Zerops = append(doc.Zerops, poolSetupOf(p, bases, SeedPreviewPortBase))
 		if topology.RuntimeClassFor(p.DevType) == topology.RuntimeStatic {
 			// Each declaration's ports must be distinct, even across pools.
-			port := SeedPreviewPortBase - 1 - len(servers)
-			servers = append(servers, devsup.Server{
-				Name: p.Pool, Service: p.Pool, Port: port, Preview: true,
-				Command: "npx --yes node-http-server@9.0.2 --port " + strconv.Itoa(port),
-			})
+			servers = append(servers, staticPreviewServer(p, SeedPreviewPortBase-1-len(servers)))
 		}
-		doc.Zerops = append(doc.Zerops, stage)
+		doc.Zerops = append(doc.Zerops, stageSetupOf(p, bases))
 	}
-	var yamlBuf strings.Builder
-	enc := yaml.NewEncoder(&yamlBuf)
-	enc.SetIndent(2)
-	if err := enc.Encode(doc); err != nil {
-		return nil, fmt.Errorf("encode the seed's %s: %w", zeropsYmlPrimary, err)
-	}
-	if err := enc.Close(); err != nil {
+	body, err := encodeSetups(doc)
+	if err != nil {
 		return nil, fmt.Errorf("encode the seed's %s: %w", zeropsYmlPrimary, err)
 	}
 	decl, err := json.MarshalIndent(devsup.Declaration{Version: 1, PreviewPortBase: SeedPreviewPortBase, Servers: servers}, "", "  ")
@@ -195,9 +165,75 @@ func SeedFiles(parts []PoolPart, catalog *schema.Schemas) (map[string]string, er
 		return nil, fmt.Errorf("encode the seed's %s: %w", devsup.DeclarationPath, err)
 	}
 	return map[string]string{
-		zeropsYmlPrimary:       yamlBuf.String(),
+		zeropsYmlPrimary:       body,
 		devsup.DeclarationPath: string(decl) + "\n",
 	}, nil
+}
+
+// partBases is the part's build and pool run bases, a base the catalog does
+// not list refused naming the part.
+func partBases(p PoolPart, catalog *schema.Schemas) (seedPartBases, error) {
+	bases, err := seedBases(p.DevType, p.StageType, catalog)
+	if err != nil {
+		var baseErr *SeedBaseError
+		if errors.As(err, &baseErr) {
+			baseErr.Part = p.Part
+		}
+		return seedPartBases{}, err
+	}
+	return bases, nil
+}
+
+// poolSetupOf is the part's pool setup: the part's toolchain under the
+// supervisor, one preview port per container above previewPortBase.
+func poolSetupOf(p PoolPart, bases seedPartBases, previewPortBase int) seedSetup {
+	ports := make([]seedPort, 0, p.maxContainers())
+	for port := previewPortBase + 1; port <= previewPortBase+p.maxContainers(); port++ {
+		ports = append(ports, seedPort{Port: port, HTTPSupport: true})
+	}
+	return seedSetup{
+		Setup: p.Pool,
+		Build: seedBuild{Base: bases.build},
+		Run: seedRun{
+			Base:            bases.poolRun,
+			Ports:           ports,
+			PrepareCommands: []string{DevsupPrepareCommand(DevsupLatestURL)},
+			Start:           DevsupStart,
+		},
+	}
+}
+
+// stageSetupOf is the part's stage setup: the checkout deployed as it is on
+// the resolved stage type, idle where that type takes a start command.
+func stageSetupOf(p PoolPart, bases seedPartBases) seedSetup {
+	stage := seedSetup{Setup: p.Part, Build: seedBuild{Base: bases.build, DeployFiles: "./"}, Run: seedRun{Base: p.StageType}}
+	if topology.RuntimeClassFor(p.StageType) == topology.RuntimeDynamic {
+		stage.Run.Start = seedIdleStart
+	}
+	return stage
+}
+
+// staticPreviewServer is a static part's preview server on port: it serves
+// the checkout, scoped to the part's pool.
+func staticPreviewServer(p PoolPart, port int) devsup.Server {
+	return devsup.Server{
+		Name: p.Pool, Service: p.Pool, Port: port, Preview: true,
+		Command: "npx --yes node-http-server@9.0.2 --port " + strconv.Itoa(port),
+	}
+}
+
+// encodeSetups is doc as a zerops.yaml, two spaces an indent.
+func encodeSetups(doc any) (string, error) {
+	var buf strings.Builder
+	enc := yaml.NewEncoder(&buf)
+	enc.SetIndent(2)
+	if err := enc.Encode(doc); err != nil {
+		return "", err
+	}
+	if err := enc.Close(); err != nil {
+		return "", err
+	}
+	return buf.String(), nil
 }
 
 // SeedTitle is the seed change's title and its commit's message head.

@@ -40,14 +40,15 @@ service serving several parts is never where the repo ends up, and neither is a 
 service per part: each holds a full checkout, and in a Mate each pair asks HQ for a
 repository of its own, which splits one repo into several — zcp refuses that split.
 
-1. **In a Mate**, go through one dev service: plan one dev service holding the
-   repository with a stage per part (§3a) — one pair, so HQ holds the repo as one
-   repository — then, before building on it, run
-   `zerops_workflow workflow="pool-migrate" service="<dev>"`. It moves each part onto
-   a dev pool of its own, keyed to that one repository, and retires the dev service
-   once every part has moved. Its steps name what each part's pool needs in the
-   repository — a setup named after the pool, the dev-server declaration — and the
-   commit it deploys.
+1. **In a Mate**, plan each part as a runtime of its own —
+   `devHostname="<part>pool"`, `stageHostname="<part>stage"`, `<part>` the part's
+   setup name in `zerops.yaml` — all naming the one repository they share
+   (`repository="<name>"`). Completing discover creates every pool and stage from
+   that repository. When its `main` holds code without the pools' setups, discover
+   opens this Mate's setup change that adds them and builds the parts from it: that
+   change is the first work, finished and merged before any other. A dev service is
+   never planned in a Mate; one a project already has moves onto pools with
+   `zerops_workflow workflow="pool-migrate" service="<dev>"`.
 2. **Outside a Mate**, give each part its own dev pool beside its stage. The pool's
    import stanza, its setup and a declaration several parts share:
    `zerops_knowledge uri="zerops://themes/pools-and-box"`, section "A part's dev pool".
@@ -101,7 +102,7 @@ repository of its own, which splits one repo into several — zcp refuses that s
 
 ## 3a. Stages in the bootstrap plan
 
-A plan for a repo with several parts names every stage with its setup: put
+Outside a Mate, a plan for a repo with several parts names every stage with its setup: put
 `"stages": [{"hostname": "webstage", "setupName": "web"}, {"hostname": "apistage", "setupName": "api"}]`
 inside `runtime` instead of `stageHostname`, and use one spelling, never both. The dev
 service and all its stages are then one pair on one repository — the pair pool-migrate

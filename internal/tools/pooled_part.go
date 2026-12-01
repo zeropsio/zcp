@@ -12,6 +12,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"gopkg.in/yaml.v3"
 
+	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
@@ -26,7 +27,8 @@ import (
 // A part planned in a Mate is born pooled by its plan (docs/spec-mate.md
 // §2.8b B-9): the plan's discover call ensures the repository all its parts
 // share in HQ, seeds its `main` from the one pool template when it is HQ's
-// empty first commit (B-10) or checks the parts' setups on it, imports each part's dev
+// empty first commit (B-10), or opens the Mate's setup change on a `main`
+// holding code without the parts' setups, imports each part's dev
 // pool and stage the project lacks, and then runs the stand-up's own pooled
 // build (standFrom) from the plan's parts in place of the recipe's tier —
 // under the stand-up's one lock and status, with its rows and verdict. Every
@@ -42,6 +44,7 @@ type partRepositories interface {
 	EnsureRepo(ctx context.Context, name string) (hq.Repo, error)
 	OpenScratch(ctx context.Context, appID, repo string) (*hq.Scratch, error)
 	OpenChange(ctx context.Context, repo, title, branch string) (hq.OpenedChange, error)
+	OpenChangeOnBranch(ctx context.Context, repo, branch string) (*hq.Change, error)
 	SeedChange(ctx context.Context, repo string, number int) (hq.Change, error)
 	CloseChange(ctx context.Context, repo string, number int) (hq.Change, error)
 	ReadMateState() (hq.MateState, error)
@@ -218,7 +221,7 @@ func handleMatePooledPlan(ctx context.Context, engine *workflow.Engine, client p
 		populateStacks(ctx, resp, schemaCache)
 	}
 	rows := pooledPlanRows(stood)
-	resp.Message = strings.TrimSpace(pooledPlanStoodLine(mate.StandupHeadline(stood.StandUp), rows, parts) + " " + resp.Message)
+	resp.Message = strings.TrimSpace(pooledPlanStoodLine(mate.StandupHeadline(stood.StandUp), rows, parts, stood.SetupChanges) + " " + resp.Message)
 	return jsonResult(pooledPlanResponse{
 		bootstrapResponse: bootstrapResponse{BootstrapResponse: resp, Envelope: freshEnvelope(ctx, engine.StateDir(), client, projectID, rt)},
 		Parts:             rows,
@@ -296,8 +299,9 @@ func pooledPlanRefusal(err error, touched string) *platform.PlatformError {
 
 // pooledPlanStoodLine is what the plan's answer says of its parts once they
 // stand: the verdict and each row, what a stage that is not built means, and
-// the lease that works in a part.
-func pooledPlanStoodLine(headline mate.StandupHeadline, rows []pooledPlanRow, parts []pooledPlanPart) string {
+// the lease that works in a part — on the setup change's branch first where
+// the parts were built from it.
+func pooledPlanStoodLine(headline mate.StandupHeadline, rows []pooledPlanRow, parts []pooledPlanPart, setups []standupSetupChange) string {
 	said := make([]string, 0, len(rows))
 	for _, r := range rows {
 		row := fmt.Sprintf("%s %s", r.Hostname, r.State)
@@ -313,11 +317,20 @@ func pooledPlanStoodLine(headline mate.StandupHeadline, rows []pooledPlanRow, pa
 	for _, p := range parts {
 		pools = append(pools, fmt.Sprintf("%q", p.pool))
 	}
-	line := fmt.Sprintf("The plan's parts stand, verdict %s: %s.", headline, strings.Join(said, ", "))
+	var line strings.Builder
+	fmt.Fprintf(&line, "The plan's parts stand, verdict %s: %s.", headline, strings.Join(said, ", "))
 	if headline == mate.HeadlineReady {
-		line += " A stage that is not built has its row's cause; the person tries the draft in Mate."
+		line.WriteString(" A stage that is not built has its row's cause; the person tries the draft in Mate.")
 	}
-	return line + fmt.Sprintf(" Work in a part through a lease of its pool, a branch per lease: zerops_lease action=\"acquire\" pools=[%s] branch=\"<your branch>\".", strings.Join(pools, ", "))
+	for _, c := range setups {
+		line.WriteString(" " + setupChangeNext(c))
+	}
+	branch := "<your branch>"
+	if len(setups) > 0 {
+		branch = setups[0].Branch
+	}
+	fmt.Fprintf(&line, " Work in a part through a lease of its pool, a branch per lease: zerops_lease action=\"acquire\" pools=[%s] branch=%q.", strings.Join(pools, ", "), branch)
+	return line.String()
 }
 
 func standupBuildIDs(row *mate.StandupRow) string {
@@ -446,10 +459,10 @@ func (b *pooledBirth) ensurePartRepository(ctx context.Context, repos partReposi
 // seed, from the one pool template, as the repository's first change, which
 // HQ's Core lands at zcp's ask (B-10; zcp never pushes `main`); a `main`
 // holding code is written nothing — a seed change an earlier run left open
-// there is closed unless main holds it — and is refused when it lacks a
-// part's setups, naming each one and its file; a repository with no `main` is
-// refused before any change is opened, for HQ lands a first change only onto
-// its own empty first commit.
+// there is closed unless main holds it — and, when it lacks a part's setups,
+// gets the Mate's setup change that adds them, which the parts are born
+// from; a repository with no `main` is refused before any change is opened,
+// for HQ lands a first change only onto its own empty first commit.
 func (b *pooledBirth) seedOrCheckMain(ctx context.Context, repos partRepositories, appID, repository string, parts []pooledPlanPart, schemas *schema.Schemas) error {
 	full := appID + "/" + repository
 	scratch, err := repos.OpenScratch(ctx, appID, repository)
@@ -466,18 +479,20 @@ func (b *pooledBirth) seedOrCheckMain(ctx context.Context, repos partRepositorie
 		if err := b.closeSeedsLeftOpen(ctx, repos, scratch, full, repository); err != nil {
 			return err
 		}
-		return checkMainSetups(ctx, scratch, appID, repository, head, parts)
+		held, err := readSetupFiles(ctx, scratch, head)
+		if err != nil {
+			return pooledHQError(fmt.Sprintf("Could not read %s at %s", full, shortCommit(head)), err)
+		}
+		if lacks := ops.CheckPoolSetups(held.zeropsYaml, held.declaration, poolPartsOf(parts)); len(lacks) > 0 {
+			return b.ensureSetupChange(ctx, repos, scratch, full, repository, head, parts, held, schemas)
+		}
+		return b.closeSetupLeftOpen(ctx, repos, scratch, full, repository)
 	case ops.SeedMainUnborn:
-		return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-			fmt.Sprintf("%s has no %s (refused): a person made it empty, and HQ lands a Mate's first change only onto the empty first commit of a repository HQ made, so zcp cannot seed it", full, hqBase),
-			"Nothing was opened, written or imported. A person writes main's first commit, holding the parts' pool setups, or the plan names a repository the Mate makes (repository=\"<new name>\"); then send the plan again.")
+		return unbornMainRefusal(repos, full, repository)
 	case ops.SeedMainEmpty:
 	}
 
-	poolParts := make([]ops.PoolPart, 0, len(parts))
-	for _, p := range parts {
-		poolParts = append(poolParts, p.poolPart())
-	}
+	poolParts := poolPartsOf(parts)
 	if schemas == nil || schemas.ZeropsYml == nil || len(schemas.ZeropsYml.BuildBases) == 0 || len(schemas.ZeropsYml.RunBases) == 0 {
 		schemas = schema.Embedded()
 	}
@@ -531,6 +546,168 @@ func (b *pooledBirth) seedOrCheckMain(ctx context.Context, repos partRepositorie
 		return pooledHQError(fmt.Sprintf("%s's %s was written meanwhile, and seed #%d could not be closed", full, hqBase, change.Number), err)
 	}
 	return checkMainSetups(ctx, scratch, appID, repository, head, parts)
+}
+
+// ensureSetupChange gives a main at head holding code without the parts'
+// setups (held, what it holds of them) the Mate's setup change that adds
+// them (B-10): on ops.SetupBranch, opened unless it is open, one commit on
+// main's head written unless its head holds the setups already. The parts
+// are then born from that head (B-1), and the change is accepted and merged
+// in Mate like any other. Setups a person wrote that a pool cannot run are
+// refused before anything is opened: only a person rewrites them.
+func (b *pooledBirth) ensureSetupChange(ctx context.Context, repos partRepositories, scratch *hq.Scratch, full, repository, head string, parts []pooledPlanPart, held setupFiles, schemas *schema.Schemas) error {
+	var open *hq.Change
+	if err := b.d.askHQ(ctx, b.progress, "the setup change", func(ctx context.Context) (err error) {
+		open, err = repos.OpenChangeOnBranch(ctx, repository, ops.SetupBranch)
+		return err
+	}); err != nil {
+		return pooledHQError("Could not read the setup change of "+full, err)
+	}
+	if open != nil && open.Title != ops.SetupTitle {
+		return foreignSetupChange(full, open)
+	}
+	branchHead, branchFound, err := scratch.FetchTip(ctx, ops.SetupBranch)
+	if err != nil {
+		return pooledHQError("Could not read the setup change of "+full, err)
+	}
+	if open != nil && branchFound {
+		onBranch, err := readSetupFiles(ctx, scratch, branchHead)
+		if err != nil {
+			return pooledHQError(fmt.Sprintf("Could not read setup change #%d of %s", open.Number, full), err)
+		}
+		if lacks := ops.CheckPoolSetups(onBranch.zeropsYaml, onBranch.declaration, poolPartsOf(parts)); len(lacks) > 0 {
+			return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+				fmt.Sprintf("Setup change #%d of %s, on branch %s, lacks what a dev pool needs (refused): %s", open.Number, full, ops.SetupBranch, strings.Join(lacks, " ")),
+				fmt.Sprintf("Nothing was imported. Have the person close #%d in Mate, then send the same plan again: a new setup change is opened.", open.Number))
+		}
+		return nil
+	}
+
+	if schemas == nil || schemas.ZeropsYml == nil || len(schemas.ZeropsYml.BuildBases) == 0 || len(schemas.ZeropsYml.RunBases) == 0 {
+		schemas = schema.Embedded()
+	}
+	files, err := ops.SetupFiles(poolPartsOf(parts), schemas, held.name, held.zeropsYaml, held.declaration)
+	var refused *ops.SetupRefusedError
+	var baseErr *ops.SeedBaseError
+	switch {
+	case errors.As(err, &refused):
+		return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+			fmt.Sprintf("%s's %s at %s holds setups a dev pool cannot run, and zcp never rewrites what a person wrote (refused): %s", full, hqBase, shortCommit(head), refused.Error()),
+			"Nothing was opened, written or imported. Tell the person what this names; once a change of theirs fixes it on main, send the same plan again.")
+	case errors.As(err, &baseErr):
+		return platform.NewPlatformError(platform.ErrInvalidParameter, baseErr.Error(),
+			"Nothing was opened, written or imported. Choose a type whose bases Zerops lists, then send the plan again.")
+	case err != nil:
+		return platform.NewPlatformError(platform.ErrAPIError, fmt.Sprintf("Could not write the setup change of %s: %v.", full, err), "Nothing was imported.")
+	}
+	tree, err := scratch.TreeWith(ctx, head, files)
+	if err != nil {
+		return pooledHQError("Could not write the setup change's tree", err)
+	}
+	commit, err := scratch.Commit(ctx, hq.CommitSpec{Tree: tree, Parents: ops.SetupParents(head, branchHead),
+		Message: setupCommitMessage(files),
+		Name:    ops.DeployGitIdentity.Name, Email: ops.DeployGitIdentity.Email})
+	if err != nil {
+		return pooledHQError("Could not write the setup change's commit", err)
+	}
+	if open == nil {
+		b.progress.say("opening the setup change of " + full)
+		var opened hq.OpenedChange
+		if err := b.d.askHQ(ctx, b.progress, "the setup change", func(ctx context.Context) (err error) {
+			opened, err = repos.OpenChange(ctx, repository, ops.SetupTitle, ops.SetupBranch)
+			return err
+		}); err != nil {
+			return pooledHQError("HQ did not open the setup change of "+full, err)
+		}
+		if !opened.Created && opened.Change.Title != ops.SetupTitle {
+			return foreignSetupChange(full, &opened.Change)
+		}
+	}
+	b.progress.say("writing the setup change of " + full)
+	if err := scratch.Push(ctx, commit, ops.SetupBranch); err != nil {
+		return pooledHQError("Could not push the setup change of "+full, err)
+	}
+	return nil
+}
+
+// setupCommitMessage is the setup commit's message: its title, then what
+// each file gains, for the person who reviews it in Mate or on GitHub.
+func setupCommitMessage(files map[string]string) string {
+	paths := make([]string, 0, len(files))
+	for path := range files {
+		paths = append(paths, path)
+	}
+	slices.Sort(paths)
+	lines := []string{ops.SetupTitle, ""}
+	for _, path := range paths {
+		if path == devsup.DeclarationPath {
+			lines = append(lines, "- "+path+": the dev pool's preview ports (previewPortBase) and its dev servers.")
+		} else {
+			lines = append(lines, "- "+path+": the dev pool's setup, which each branch's container runs, beside the stage's.")
+		}
+	}
+	return strings.Join(append(lines, "", "Each branch Mate works on runs in a container of the dev pool; nothing else changes."), "\n") + "\n"
+}
+
+// foreignSetupChange refuses a change on the setup branch that is not the
+// setup change: nothing is written onto another change's work.
+func foreignSetupChange(full string, c *hq.Change) error {
+	return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+		fmt.Sprintf("%s's branch %s holds this Mate's change #%d (%q), not its setup change, so the setups are not written there.", full, ops.SetupBranch, c.Number, c.Title),
+		fmt.Sprintf("Nothing was written to #%d and nothing was imported. Have the person settle #%d, then send the same plan again.", c.Number, c.Number))
+}
+
+// closeSetupLeftOpen closes, on a main holding the parts' setups, the
+// Mate's open setup change that main does not hold: another change wrote
+// the setups meanwhile. A setup change main holds is merged, never open.
+func (b *pooledBirth) closeSetupLeftOpen(ctx context.Context, repos partRepositories, scratch *hq.Scratch, full, repository string) error {
+	open, err := repos.OpenChangeOnBranch(ctx, repository, ops.SetupBranch)
+	if err != nil {
+		return pooledHQError("Could not read the setup change of "+full, err)
+	}
+	if open == nil || open.Title != ops.SetupTitle {
+		return nil
+	}
+	if err := b.closeOrphanedSeed(ctx, repos, scratch, repository, open.Number, open.Branch); err != nil {
+		return pooledHQError(fmt.Sprintf("%s's %s holds the setups, and setup change #%d could not be closed", full, hqBase, open.Number), err)
+	}
+	return nil
+}
+
+// unbornMainRefusal refuses a repository with no main: still being brought
+// in from the origin connected to it, as the Mate's state names one, or
+// made empty by a person.
+func unbornMainRefusal(repos partRepositories, full, repository string) error {
+	if state, err := repos.ReadMateState(); err == nil {
+		if origin := originOf(state.Repos, repository); origin != "" {
+			return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+				fmt.Sprintf("%s has no %s yet (refused): HQ brings it in from %s, the origin connected to it, which takes a moment after the person connects it — or that repository holds no commit yet", full, hqBase, origin),
+				"Nothing was opened, written or imported. Send the same plan again once HQ holds main; if the repository at the origin is empty, a person pushes its first commit there.")
+		}
+	}
+	return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+		fmt.Sprintf("%s has no %s (refused): a person made it empty, and HQ lands a Mate's first change only onto the empty first commit of a repository HQ made, so zcp cannot seed it", full, hqBase),
+		"Nothing was opened, written or imported. A person writes main's first commit, holding the parts' pool setups, or the plan names a repository the Mate makes (repository=\"<new name>\"); then send the plan again.")
+}
+
+// originOf is the origin connected to repo among repos, the application's
+// repositories as the Mate's state names them; "" for none.
+func originOf(repos []hq.MateRepo, repo string) string {
+	for _, r := range repos {
+		if r.Name == repo && r.Origin != nil {
+			return r.Origin.URL
+		}
+	}
+	return ""
+}
+
+// poolPartsOf is the plan's parts as the pool template reads them.
+func poolPartsOf(parts []pooledPlanPart) []ops.PoolPart {
+	out := make([]ops.PoolPart, 0, len(parts))
+	for _, p := range parts {
+		out = append(out, p.poolPart())
+	}
+	return out
 }
 
 // closeSeedsLeftOpen closes, on a `main` holding code, each seed change of

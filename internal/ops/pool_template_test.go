@@ -149,7 +149,7 @@ func TestPoolTemplate_PTSeedPool_PoolSetupOnPartTypeUnderSupervisor(t *testing.T
 // PT-SEED-PORTS — A seed's pool setup declares exactly the ports
 // previewPortBase + 1 … previewPortBase + maxContainers, each with
 // httpSupport.
-// witness: internal/ops/pool_template.go | for port := SeedPreviewPortBase + 1; → for port := SeedPreviewPortBase;
+// witness: internal/ops/pool_template.go | for port := previewPortBase + 1; → for port := previewPortBase;
 func TestPoolTemplate_PTSeedPorts_ExactlyOnePreviewPortPerContainer(t *testing.T) {
 	t.Parallel()
 	files, err := SeedFiles([]PoolPart{{Part: "app", Pool: "apppool", Stage: "appstage", DevType: "nodejs@22", StageType: "nodejs@22", MaxContainers: 5}}, seedCatalog())
