@@ -40,6 +40,16 @@ func needsStacks(resp *workflow.BootstrapResponse) bool {
 }
 
 func handleBootstrapComplete(ctx context.Context, engine *workflow.Engine, client platform.Client, httpClient ops.HTTPDoer, schemaCache *schema.Cache, input WorkflowInput, logFetcher platform.LogFetcher, projectID string, stateDir string, mounter ops.Mounter, sshDeployer ops.SSHDeployer, rt runtime.Info, birth *pooledBirth) (*mcp.CallToolResult, any, error) {
+	if input.Step == "" {
+		return convertError(platform.NewPlatformError(
+			platform.ErrInvalidParameter,
+			"Step is required for complete action",
+			"Specify step name (e.g., step=\"discover\")"), WithRecoveryStatus()), nil, nil
+	}
+	if resp := engine.CompletedBootstrap(); resp != nil {
+		return bootstrapResult(ctx, resp, engine, client, projectID, rt), nil, nil
+	}
+
 	// Schema-derived catalog for plan validation + stack listing (the single
 	// client-side source; nil-safe when the cache is absent).
 	var schemas *schema.Schemas
@@ -57,13 +67,6 @@ func handleBootstrapComplete(ctx context.Context, engine *workflow.Engine, clien
 			Transport: &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12}},
 		}
 	}
-	if input.Step == "" {
-		return convertError(platform.NewPlatformError(
-			platform.ErrInvalidParameter,
-			"Step is required for complete action",
-			"Specify step name (e.g., step=\"discover\")"), WithRecoveryStatus()), nil, nil
-	}
-
 	// Structured plan routing for the "discover" step. route=adopt and route=recipe
 	// both DERIVE the plan (the agent authors nothing): adopt from live discovery,
 	// recipe from the matched recipe's import YAML. An empty/omitted plan derives;

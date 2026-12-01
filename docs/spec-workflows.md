@@ -408,6 +408,7 @@ stateDiagram-v2
 
 **Progress**: `action="complete" step="{name}" attestation="..."` (min 10 chars).
 - Optional checker validates before allowing completion. Failure → step stays, agent gets details.
+- While the engine retains a completed bootstrap, `complete` returns its completed progress as success.
 
 **Skip**: `action="skip" step="{name}" reason="..."`.
 - `discover` and `provision`: NEVER skippable.
@@ -560,8 +561,9 @@ branch (`deployStates: [never-deployed]` atoms) — scaffold
 1. **Managed-only** — the plan has no runtime targets (`len(Targets)==0`).
    No runtime ServiceMeta to write (managed services are API-authoritative).
 2. **Pure-adoption** — every runtime target in the plan has
-   `IsExisting=true` (`plan.IsAllExisting()`). ServiceMeta for adopted
-   services is written inline from the provision step (see §3.2).
+   `IsExisting=true` and every dependency has resolution `EXISTS`.
+   The discover completion reports `close` as `skipped`. Completing
+   `provision` writes ServiceMeta and finishes the bootstrap (see §3.2).
 
 In both shapes the bootstrap walks discover → provision → SKIP close.
 Mixed plans (some new runtime targets + some adopted) walk the full

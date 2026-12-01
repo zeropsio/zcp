@@ -335,8 +335,12 @@ func (b *BootstrapState) BuildResponse(sessionID, intent string, iteration int, 
 	completed := 0
 	summaries := make([]BootstrapStepSummary, len(b.Steps))
 	for i, s := range b.Steps {
-		summaries[i] = BootstrapStepSummary{Name: s.Name, Status: s.Status}
-		if s.Status == stepComplete || s.Status == stepSkipped {
+		status := s.Status
+		if s.Name == StepClose && status == stepPending && b.Plan.IsAllExisting() {
+			status = stepSkipped
+		}
+		summaries[i] = BootstrapStepSummary{Name: s.Name, Status: status}
+		if status == stepComplete || status == stepSkipped {
 			completed++
 		}
 	}

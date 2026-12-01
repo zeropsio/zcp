@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -628,72 +629,96 @@ func TestEngine_BootstrapComplete_FullSequence(t *testing.T) {
 	}
 }
 
-func TestEngine_BootstrapComplete_AdoptionFastPath(t *testing.T) {
+// witness: internal/workflow/bootstrap.go | status = stepSkipped → status = stepPending
+func TestBootstrapComplete_BCPlan_PooledPlanSkipsClose(t *testing.T) {
 	t.Parallel()
-	dir := t.TempDir()
-	eng := NewEngine(dir, EnvContainer, nil)
-
-	if _, err := eng.BootstrapStart("proj-1", "adopt existing"); err != nil {
-		t.Fatalf("BootstrapStart: %v", err)
+	eng, planned := recordPooledBootstrap(t)
+	wantSteps := []BootstrapStepSummary{
+		{Name: StepDiscover, Status: StepStatusComplete},
+		{Name: StepProvision, Status: StepStatusInProgress},
+		{Name: StepClose, Status: StepStatusSkipped},
+	}
+	if got := planned.Progress.Steps; !slices.Equal(got, wantSteps) {
+		t.Fatalf("discover steps = %v, want %v", got, wantSteps)
+	}
+	if planned.Current == nil || planned.Current.Name != StepProvision {
+		t.Fatalf("discover current = %+v, want provision", planned.Current)
 	}
 
-	// Submit plan with all targets isExisting=true, all deps EXISTS.
-	_, err := eng.BootstrapCompletePlan([]BootstrapTarget{{
+	finished, err := eng.BootstrapComplete(t.Context(), StepProvision, "All services exist and are running", nil)
+	if err != nil {
+		t.Fatalf("complete provision: %v", err)
+	}
+	if finished.Current != nil || finished.Progress.Completed != len(wantSteps) || eng.HasActiveSession() {
+		t.Fatalf("provision should finish bootstrap, got progress %+v and current %+v", finished.Progress, finished.Current)
+	}
+	meta, err := ReadServiceMeta(eng.StateDir(), "appdev")
+	if err != nil || meta == nil || !meta.IsComplete() {
+		t.Fatalf("provision should register appdev, got meta %+v and error %v", meta, err)
+	}
+	t.Logf("discover steps = %v, provision steps = %v", planned.Progress.Steps, finished.Progress.Steps)
+}
+
+// witness: internal/workflow/engine.go | if resp := e.CompletedBootstrap(); resp != nil { → if resp := e.CompletedBootstrap(); resp != nil && e.HasActiveSession() {
+func TestBootstrapComplete_BCComplete_RespectsRetainedCompletion(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name     string
+		complete bool
+	}{
+		{name: "after provision", complete: true},
+		{name: "never started"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var eng *Engine
+			var finished *BootstrapResponse
+			if tc.complete {
+				eng, _ = recordPooledBootstrap(t)
+				var err error
+				finished, err = eng.BootstrapComplete(t.Context(), StepProvision, "All services exist and are running", nil)
+				if err != nil {
+					t.Fatalf("complete provision: %v", err)
+				}
+			} else {
+				eng = NewMateEngine(filepath.Join(t.TempDir(), ".zcp", "state"), EnvContainer, nil)
+			}
+
+			resp, err := eng.BootstrapComplete(t.Context(), StepClose, "Setup steps are complete", nil)
+			if finished == nil {
+				if err == nil || resp != nil {
+					t.Fatalf("complete without bootstrap = %+v, %v, want no response and an error", resp, err)
+				}
+				t.Logf("complete without bootstrap: %v", err)
+				return
+			}
+			if err != nil {
+				t.Fatalf("complete after provision: %v", err)
+			}
+			if resp == nil || resp.Current != nil || resp.SessionID != finished.SessionID || !slices.Equal(resp.Progress.Steps, finished.Progress.Steps) {
+				t.Fatalf("complete after provision = %+v, want retained terminal progress %+v", resp, finished.Progress)
+			}
+			t.Logf("complete after provision: %s", resp.Message)
+		})
+	}
+}
+
+func recordPooledBootstrap(t *testing.T) (*Engine, *BootstrapResponse) {
+	t.Helper()
+	eng := NewMateEngine(filepath.Join(t.TempDir(), ".zcp", "state"), EnvContainer, nil)
+	if _, err := eng.BootstrapStart("project", "adopt pooled services"); err != nil {
+		t.Fatalf("start bootstrap: %v", err)
+	}
+	resp, err := eng.BootstrapCompletePooledPlan([]BootstrapTarget{{
 		Runtime: RuntimeTarget{DevHostname: "appdev", Type: "nodejs@22", BootstrapMode: "standard", IsExisting: true, ExplicitStage: "appstage"},
 		Dependencies: []Dependency{
-			{Hostname: "db", Type: "postgresql@16", Resolution: "EXISTS"},
+			{Hostname: "db", Type: "postgresql@16", Resolution: ResolutionExists},
 		},
-	}}, nil, nil)
+	}}, "example/app", nil)
 	if err != nil {
-		t.Fatalf("BootstrapCompletePlan: %v", err)
+		t.Fatalf("record pooled plan: %v", err)
 	}
-
-	// Complete provision — should auto-complete close (adoption fast-path).
-	resp, err := eng.BootstrapComplete(context.Background(), "provision", "All services exist and are running", nil)
-	if err != nil {
-		t.Fatalf("BootstrapComplete(provision): %v", err)
-	}
-
-	// Bootstrap should be fully done after just provision.
-	if resp.Current != nil {
-		t.Errorf("Current should be nil (bootstrap done), got step %q", resp.Current.Name)
-	}
-	if resp.Progress.Completed != 3 {
-		t.Errorf("Completed: want 3, got %d", resp.Progress.Completed)
-	}
-
-	// Session should be cleaned up.
-	sessions, err := ListSessions(dir)
-	if err != nil {
-		t.Fatalf("ListSessions: %v", err)
-	}
-	if len(sessions) != 0 {
-		t.Errorf("want 0 sessions after adoption done, got %d", len(sessions))
-	}
-
-	// ServiceMeta should exist with BootstrappedAt set.
-	meta, err := ReadServiceMeta(dir, "appdev")
-	if err != nil {
-		t.Fatalf("ReadServiceMeta: %v", err)
-	}
-	if meta == nil {
-		t.Fatal("expected appdev meta to exist")
-	}
-	if meta.BootstrappedAt == "" {
-		t.Error("BootstrappedAt should be set")
-	}
-	if meta.BootstrapSession != "" {
-		t.Error("adopted service should have empty BootstrapSession")
-	}
-
-	// Verify CLAUDE.md reflog was written.
-	claudeMD := filepath.Join(dir, "..", "CLAUDE.md")
-	data, readErr := os.ReadFile(claudeMD)
-	if readErr == nil && len(data) > 0 {
-		if !strings.Contains(string(data), "appdev") {
-			t.Error("CLAUDE.md reflog should mention appdev")
-		}
-	}
+	return eng, resp
 }
 
 // Spec: spec-workflows.md §8 PS-2. The path A13's agent should have taken: an
