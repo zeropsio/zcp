@@ -632,7 +632,8 @@ func TestEngine_BootstrapComplete_FullSequence(t *testing.T) {
 // witness: internal/workflow/bootstrap.go | status = stepSkipped → status = stepPending
 func TestBootstrapComplete_BCPlan_PooledPlanSkipsClose(t *testing.T) {
 	t.Parallel()
-	eng, planned := recordPooledBootstrap(t)
+	eng := NewMateEngine(filepath.Join(t.TempDir(), ".zcp", "state"), EnvContainer, nil)
+	planned := recordPooledBootstrap(t, eng)
 	wantSteps := []BootstrapStepSummary{
 		{Name: StepDiscover, Status: StepStatusComplete},
 		{Name: StepProvision, Status: StepStatusInProgress},
@@ -659,29 +660,23 @@ func TestBootstrapComplete_BCPlan_PooledPlanSkipsClose(t *testing.T) {
 	t.Logf("discover steps = %v, provision steps = %v", planned.Progress.Steps, finished.Progress.Steps)
 }
 
-// witness: internal/workflow/engine.go | if resp := e.CompletedBootstrap(); resp != nil { → if resp := e.CompletedBootstrap(); resp != nil && e.HasActiveSession() {
+// witness: internal/workflow/engine.go | if resp := e.completedBootstrapResponse(state); resp != nil { → if resp := e.completedBootstrapResponse(state); resp != nil && state.Bootstrap.Active {
 func TestBootstrapComplete_BCComplete_RespectsRetainedCompletion(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name     string
-		complete bool
+		name   string
+		finish func(*testing.T, *Engine) *BootstrapResponse
 	}{
-		{name: "after provision", complete: true},
+		{name: "after provision", finish: finishPooledBootstrap},
+		{name: "after skipping close", finish: finishManagedOnlyBootstrap},
 		{name: "never started"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			var eng *Engine
+			eng := NewMateEngine(filepath.Join(t.TempDir(), ".zcp", "state"), EnvContainer, nil)
 			var finished *BootstrapResponse
-			if tc.complete {
-				eng, _ = recordPooledBootstrap(t)
-				var err error
-				finished, err = eng.BootstrapComplete(t.Context(), StepProvision, "All services exist and are running", nil)
-				if err != nil {
-					t.Fatalf("complete provision: %v", err)
-				}
-			} else {
-				eng = NewMateEngine(filepath.Join(t.TempDir(), ".zcp", "state"), EnvContainer, nil)
+			if tc.finish != nil {
+				finished = tc.finish(t, eng)
 			}
 
 			resp, err := eng.BootstrapComplete(t.Context(), StepClose, "Setup steps are complete", nil)
@@ -693,19 +688,46 @@ func TestBootstrapComplete_BCComplete_RespectsRetainedCompletion(t *testing.T) {
 				return
 			}
 			if err != nil {
-				t.Fatalf("complete after provision: %v", err)
+				t.Fatalf("complete after bootstrap finished: %v", err)
 			}
 			if resp == nil || resp.Current != nil || resp.SessionID != finished.SessionID || !slices.Equal(resp.Progress.Steps, finished.Progress.Steps) {
-				t.Fatalf("complete after provision = %+v, want retained terminal progress %+v", resp, finished.Progress)
+				t.Fatalf("complete after bootstrap finished = %+v, want retained terminal progress %+v", resp, finished.Progress)
 			}
-			t.Logf("complete after provision: %s", resp.Message)
+			t.Logf("complete after bootstrap finished: %s", resp.Message)
 		})
 	}
 }
 
-func recordPooledBootstrap(t *testing.T) (*Engine, *BootstrapResponse) {
+func finishPooledBootstrap(t *testing.T, eng *Engine) *BootstrapResponse {
 	t.Helper()
-	eng := NewMateEngine(filepath.Join(t.TempDir(), ".zcp", "state"), EnvContainer, nil)
+	recordPooledBootstrap(t, eng)
+	resp, err := eng.BootstrapComplete(t.Context(), StepProvision, "All services exist and are running", nil)
+	if err != nil {
+		t.Fatalf("complete provision: %v", err)
+	}
+	return resp
+}
+
+func finishManagedOnlyBootstrap(t *testing.T, eng *Engine) *BootstrapResponse {
+	t.Helper()
+	if _, err := eng.BootstrapStart("project", "adopt managed services"); err != nil {
+		t.Fatalf("start bootstrap: %v", err)
+	}
+	if _, err := eng.BootstrapCompletePlan(nil, nil, nil); err != nil {
+		t.Fatalf("record managed-only plan: %v", err)
+	}
+	if _, err := eng.BootstrapComplete(t.Context(), StepProvision, "Managed services are running", nil); err != nil {
+		t.Fatalf("complete provision: %v", err)
+	}
+	resp, err := eng.BootstrapSkip(StepClose, "managed-only project")
+	if err != nil {
+		t.Fatalf("skip close: %v", err)
+	}
+	return resp
+}
+
+func recordPooledBootstrap(t *testing.T, eng *Engine) *BootstrapResponse {
+	t.Helper()
 	if _, err := eng.BootstrapStart("project", "adopt pooled services"); err != nil {
 		t.Fatalf("start bootstrap: %v", err)
 	}
@@ -718,7 +740,7 @@ func recordPooledBootstrap(t *testing.T) (*Engine, *BootstrapResponse) {
 	if err != nil {
 		t.Fatalf("record pooled plan: %v", err)
 	}
-	return eng, resp
+	return resp
 }
 
 // Spec: spec-workflows.md §8 PS-2. The path A13's agent should have taken: an

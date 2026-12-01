@@ -473,10 +473,17 @@ func buildDiscoveryMessage(options []BootstrapRouteOption) string {
 
 // CompletedBootstrap returns the response for a bootstrap the engine has finished.
 func (e *Engine) CompletedBootstrap() *BootstrapResponse {
-	if e.sessionID != "" || e.completedState == nil {
+	state, err := e.loadState()
+	if err != nil {
 		return nil
 	}
-	state := e.completedState
+	return e.completedBootstrapResponse(state)
+}
+
+func (e *Engine) completedBootstrapResponse(state *WorkflowState) *BootstrapResponse {
+	if state.Bootstrap == nil || state.Bootstrap.Active {
+		return nil
+	}
 	resp := state.Bootstrap.BuildResponse(state.SessionID, state.Intent, state.Iteration, e.environment, e.mate)
 	resp.Message = "Bootstrap is already complete."
 	return resp
@@ -492,14 +499,14 @@ func (e *Engine) CompletedBootstrap() *BootstrapResponse {
 // mutations after the checker pick up any writes the checker made via the
 // on-disk session file reload pattern used elsewhere in this package.
 func (e *Engine) BootstrapComplete(ctx context.Context, stepName string, attestation string, checker StepChecker) (*BootstrapResponse, error) {
-	if resp := e.CompletedBootstrap(); resp != nil {
-		return resp, nil
-	}
 	state, err := e.loadState()
 	if err != nil {
 		return nil, fmt.Errorf("bootstrap complete: %w", err)
 	}
-	if state.Bootstrap == nil || !state.Bootstrap.Active {
+	if resp := e.completedBootstrapResponse(state); resp != nil {
+		return resp, nil
+	}
+	if state.Bootstrap == nil {
 		return nil, fmt.Errorf("bootstrap complete: bootstrap not active")
 	}
 
