@@ -1512,14 +1512,19 @@ also carries `opened: {repo, number}`, or `error` if HQ did not confirm that ope
 still carries the saved task.
 
 An agent's acquire for a branch new to origin takes `base: "main" | {change, version}`,
-`ask: {likely: "main" | <change number>, reason: "same-files" | "nothing-in-common"}`,
-or `combine: [<change number>, …]` (§10.10). `candidates.start` carries `{repo, candidates}`
-when the agent needs to resolve a base. An `ask` answers `requested.start` with
-`{id, repo, candidates, likely?, reason?}`. In both replies an entry is
+`ask: {likely: "main" | <change number>, reason: "same-files" | "nothing-in-common", work}`,
+or `combine: [<change number>, …]` (§10.10). `work` names the new work in a few words, as its
+change will likely be titled; zcp trims it and refuses one that is empty, longer than 80
+characters or more than one line. `candidates.start` carries `{repo, candidates}` when the agent
+needs to resolve a base. An `ask` answers `requested.start` with
+`{id, repo, work, candidates, likely, reason}`. In both replies an entry is
 `{number, version, title, authorUserId, acceptedAt}`. Main is always a choice. Both replies
 reserve nothing. On `requested.start` the agent says one sentence and ends its turn. Mate
-opens the `start` ask with that payload. Its answer is `main`, `change:<number>@<version>`
-or `again`. The agent calls acquire with the answered `base`, or without a base after `again`.
+opens the `start` ask with that payload. Its answer is `main` or `change:<number>@<version>`,
+where the change is an offered candidate and the version its Accepted version when the person
+answered, which can be newer than the one offered. The agent calls acquire with the answered
+`base`; a version that no longer holds is refused with `base_moved`. `work` is additive: a
+Mate server that does not read it shows the question without it.
 
 To open a Draft, the Mate runs `zcp preview --lease <alias> --acquired-at <acquiredAt> --branch
 <branch> --json` for a lease, or `zcp preview --service <hostname> --branch <branch> --json` for

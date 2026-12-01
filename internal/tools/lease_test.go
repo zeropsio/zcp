@@ -42,26 +42,33 @@ func TestLeaseStart_HCStartAsk_PreservesTheOfferAndAnswerInputs(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		name, likely, reason string
-		ask                  *ops.LeaseStartAsk
+		ask                  *leaseStartAskInput
 		follow               string
 		input                LeaseInput
 		wantBase             *topology.ChangeVersion
 	}{
 		{name: "read choices", follow: "the person named the starting base"},
-		{name: "main", likely: `"main"`, reason: "nothing-in-common", ask: &ops.LeaseStartAsk{Reason: "nothing-in-common"},
+		{name: "main", likely: `"main"`, reason: "nothing-in-common", ask: &leaseStartAskInput{Likely: json.RawMessage(`"main"`), Reason: "nothing-in-common", Work: " Working card fix\t"},
 			follow: `main, acquire with base="main"`, input: LeaseInput{Base: json.RawMessage(`"main"`)}, wantBase: &topology.ChangeVersion{}},
-		{name: "change:8@2", likely: "8", reason: "same-files", ask: &ops.LeaseStartAsk{Likely: 8, Reason: "same-files"},
+		{name: "change:8@3", likely: "8", reason: "same-files", ask: &leaseStartAskInput{Likely: json.RawMessage(`8`), Reason: "same-files", Work: "Working card fix"},
 			follow: `change:<number>@<version>, acquire with base={"change":number,"version":version}`,
-			input:  LeaseInput{Base: json.RawMessage(`{"change":8,"version":2}`)}, wantBase: &topology.ChangeVersion{Number: 8, Version: 2}},
-		{name: "again", likely: "8", reason: "same-files", ask: &ops.LeaseStartAsk{Likely: 8, Reason: "same-files"},
-			follow: "again, acquire without base or ask"},
+			input:  LeaseInput{Base: json.RawMessage(`{"change":8,"version":3}`)}, wantBase: &topology.ChangeVersion{Number: 8, Version: 3}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			result := leaseStartOffer(&ops.LeaseStartOffer{Repo: "web", Candidates: candidates, Ask: tc.ask})
+			offer := &ops.LeaseStartOffer{Repo: "web", Candidates: candidates}
+			if tc.ask != nil {
+				request, err := leaseStartInput(LeaseInput{Ask: tc.ask})
+				if err != nil {
+					t.Fatalf("ask %+v refused: %v", tc.ask, err)
+				}
+				offer.Ask = request.Ask
+			}
+			result := leaseStartOffer(offer)
 			type start struct {
 				ID         string          `json:"id"`
 				Repo       string          `json:"repo"`
+				Work       string          `json:"work"`
 				Candidates json.RawMessage `json:"candidates"`
 				Likely     json.RawMessage `json:"likely"`
 				Reason     string          `json:"reason"`
@@ -76,9 +83,9 @@ func TestLeaseStart_HCStartAsk_PreservesTheOfferAndAnswerInputs(t *testing.T) {
 			if err := decoder.Decode(&answer); err != nil {
 				t.Fatal(err)
 			}
-			offered := answer.Candidates["start"]
+			offered, work := answer.Candidates["start"], ""
 			if tc.ask != nil {
-				offered = answer.Requested["start"]
+				offered, work = answer.Requested["start"], "Working card fix"
 				if offered.ID == "" || len(answer.Candidates) != 0 ||
 					!strings.Contains(answer.Next, "Say one sentence") || !strings.Contains(answer.Next, "end your turn") {
 					t.Fatalf("requested.start = %+v; follow-on %q", offered, answer.Next)
@@ -89,14 +96,24 @@ func TestLeaseStart_HCStartAsk_PreservesTheOfferAndAnswerInputs(t *testing.T) {
 			var compact bytes.Buffer
 			// Compare the contained JSON's exact fields and order, including null author.
 			if err := json.Compact(&compact, offered.Candidates); err != nil || offered.Repo != "web" || compact.String() != choices ||
-				string(offered.Likely) != tc.likely || offered.Reason != tc.reason || !strings.Contains(answer.Next, tc.follow) {
-				t.Fatalf("start for %s = %s, likely %s reason %s, next %q", offered.Repo, offered.Candidates, offered.Likely, offered.Reason, answer.Next)
+				offered.Work != work || string(offered.Likely) != tc.likely || offered.Reason != tc.reason || !strings.Contains(answer.Next, tc.follow) {
+				t.Fatalf("start for %s = %s, work %q likely %s reason %s, next %q", offered.Repo, offered.Candidates, offered.Work, offered.Likely, offered.Reason, answer.Next)
 			}
 			request, err := leaseStartInput(tc.input)
 			if err != nil || !reflect.DeepEqual(request.Base, tc.wantBase) || request.Ask != nil || request.Combine != nil {
 				t.Fatalf("acquire after %s = %+v, %v, want base %+v", tc.name, request, err, tc.wantBase)
 			}
 		})
+	}
+	for _, work := range []string{"", "  ", "Working\ncard fix", "Working card fix\r\nand more", strings.Repeat("é", 81)} {
+		_, err := leaseStartInput(LeaseInput{Ask: &leaseStartAskInput{Likely: json.RawMessage(`"main"`), Reason: "same-files", Work: work}})
+		var refused *platform.PlatformError
+		if !errors.As(err, &refused) || refused.Code != platform.ErrInvalidParameter {
+			t.Errorf("ask with work %q = %v, want %s", work, err, platform.ErrInvalidParameter)
+		}
+	}
+	if _, err := leaseStartInput(LeaseInput{Ask: &leaseStartAskInput{Likely: json.RawMessage(`"main"`), Reason: "same-files", Work: strings.Repeat("é", 80)}}); err != nil {
+		t.Errorf("ask with an 80-character work refused: %v", err)
 	}
 }
 

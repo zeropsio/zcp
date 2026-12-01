@@ -32,11 +32,12 @@ its containers away from the app.
    checks the branch out there. When the person names a starting base, pass `base`
    with `main` or the chosen `change` and `version`. If acquire returns
    `candidates.start`, use their choice when known, or call acquire with `ask`.
-   Set `likely` to `main` or a listed change number and `reason` to `same-files`
-   or `nothing-in-common`. On `requested.start`, say one sentence and end your turn.
+   Set `work` to the new work's name in a few words, `likely` to `main` or a
+   listed change number and `reason` to `same-files` or `nothing-in-common`.
+   On `requested.start`, say one sentence and end your turn.
    For `main`, acquire with `base="main"`. For `change:<number>@<version>`, pass
-   those `change` and `version` values in `base`. For `again`, acquire without
-   `base` or `ask`. To put this Mate's open drafts or changes together, pass their
+   those `change` and `version` values in `base`; the version can be newer than
+   the one listed. To put this Mate's open drafts or changes together, pass their
    numbers in `combine`. The repository defaults to the pool's recorded repository.
    The clone uses the pool's `GIT_TOKEN` service secret; zcp clones a
    repository on this Mate's HQ itself with the Mate's project key, storing

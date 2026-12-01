@@ -17,7 +17,11 @@ type LeaseStartRequest struct {
 	Combine []int
 }
 
+// LeaseStartAsk is the agent's ask for the person's choice of base. Work
+// names the new work the question is about, as its change will likely be
+// titled.
 type LeaseStartAsk struct {
+	Work   string
 	Likely int // Zero names main.
 	Reason string
 }

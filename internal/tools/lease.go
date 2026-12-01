@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -49,7 +50,11 @@ type LeaseInput struct {
 type leaseStartAskInput struct {
 	Likely json.RawMessage `json:"likely"`
 	Reason string          `json:"reason"`
+	Work   string          `json:"work"`
 }
+
+// leaseStartWorkMax bounds the new work's name a start question shows.
+const leaseStartWorkMax = 80
 
 // leaseInputSchema is explicit because force is a FlexBool (an agent that
 // stringifies booleans must not be bounced by the schema).
@@ -67,7 +72,8 @@ func leaseInputSchema() *jsonschema.Schema {
 		"ask": objectSchema(map[string]*jsonschema.Schema{
 			"likely": {AnyOf: []*jsonschema.Schema{main(), {Type: "integer"}}},
 			"reason": {Type: "string", Enum: []any{"same-files", "nothing-in-common"}},
-		}, "likely", "reason"),
+			"work":   {Type: "string", Description: "The new work's name in a few words, as its change will likely be titled."},
+		}, "likely", "reason", "work"),
 		"combine": {Type: "array", Items: &jsonschema.Schema{Type: "integer"}, Description: "acquire: combine these open changes of this Mate on a new branch from main."},
 		"repo":    {Type: "string", Description: "acquire: https clone URL; default the pool's recorded repository. release: the branch's, if several."},
 		"lease":   {Type: "string", Description: "release, sync, park, unpark: the lease alias <pool>-<number> from acquire or status (not a secret)."},
@@ -101,7 +107,7 @@ func leaseStartInput(input LeaseInput) (ops.LeaseStartRequest, error) {
 		if input.Combine != nil {
 			return refuse("Choose one of base, ask or combine.")
 		}
-		ask := ops.LeaseStartAsk{Reason: input.Ask.Reason}
+		ask := ops.LeaseStartAsk{Work: strings.TrimSpace(input.Ask.Work), Reason: input.Ask.Reason}
 		if string(input.Ask.Likely) != `"main"` {
 			if err := json.Unmarshal(input.Ask.Likely, &ask.Likely); err != nil || ask.Likely <= 0 {
 				return refuse("Likely is main or one change number.")
@@ -109,6 +115,9 @@ func leaseStartInput(input LeaseInput) (ops.LeaseStartRequest, error) {
 		}
 		if ask.Reason != "same-files" && ask.Reason != "nothing-in-common" {
 			return refuse("Ask needs reason same-files or nothing-in-common.")
+		}
+		if n := utf8.RuneCountInString(ask.Work); n == 0 || n > leaseStartWorkMax || strings.ContainsAny(ask.Work, "\r\n") {
+			return refuse("Ask needs work: the new work's name in a few words, on one line.")
 		}
 		request.Ask = &ask
 	}
@@ -138,7 +147,7 @@ func leaseStartOffer(offer *ops.LeaseStartOffer) *mcp.CallToolResult {
 	if offer.Ask == nil {
 		return jsonResult(map[string]any{
 			"candidates":  map[string]leaseStartChoices{"start": choices},
-			"nextActions": `If the person named the starting base, acquire again with base="main" or base={"change":number,"version":version}. Otherwise acquire again with ask, marking likely as main or one listed number and reason as same-files or nothing-in-common.`,
+			"nextActions": `If the person named the starting base, acquire again with base="main" or base={"change":number,"version":version}. Otherwise acquire again with ask, naming the new work in a few words as work, marking likely as main or one listed number and reason as same-files or nothing-in-common.`,
 		})
 	}
 	likely := json.RawMessage(`"main"`)
@@ -146,14 +155,16 @@ func leaseStartOffer(offer *ops.LeaseStartOffer) *mcp.CallToolResult {
 		likely = strconv.AppendInt(nil, int64(offer.Ask.Likely), 10)
 	}
 	question := struct {
-		ID string `json:"id"`
-		leaseStartChoices
-		Likely json.RawMessage `json:"likely"`
-		Reason string          `json:"reason"`
-	}{ID: rand.Text(), leaseStartChoices: choices, Likely: likely, Reason: offer.Ask.Reason}
+		ID         string                `json:"id"`
+		Repo       string                `json:"repo"`
+		Work       string                `json:"work"`
+		Candidates []leaseStartCandidate `json:"candidates"`
+		Likely     json.RawMessage       `json:"likely"`
+		Reason     string                `json:"reason"`
+	}{ID: rand.Text(), Repo: choices.Repo, Work: offer.Ask.Work, Candidates: choices.Candidates, Likely: likely, Reason: offer.Ask.Reason}
 	return jsonResult(map[string]any{
 		"requested":   map[string]any{"start": question},
-		"nextActions": `Say one sentence that you asked where to start in the card, then end your turn. When the answer is main, acquire with base="main". For change:<number>@<version>, acquire with base={"change":number,"version":version}. For again, acquire without base or ask to read the current choices.`,
+		"nextActions": `Say one sentence that you asked where to start in the card, then end your turn. When the answer is main, acquire with base="main". For change:<number>@<version>, acquire with base={"change":number,"version":version}; the version is the one in the answer, which can be newer than the one listed.`,
 	})
 }
 
