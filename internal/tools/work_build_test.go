@@ -675,6 +675,84 @@ func TestDescribeChange_HCWorkDescribe_RequiresPassBeforeWriting(t *testing.T) {
 	}
 }
 
+// witness: internal/tools/hq_change_description.go | input.ExpectedHead != "" && workcopy.head != input.ExpectedHead → false
+func TestDescribeChange_HCRepairHead_DescribesOnlyTheRequestedPushedRepair(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, expected, code, errorText string
+	}{
+		{name: "pushed repair", expected: hqtest.PreviewHead},
+		{name: "moved", expected: hqtest.PreviewMain, code: platform.ErrPrerequisiteMissing, errorText: "addressed copy moved"},
+		{name: "short", expected: hqtest.PreviewHead[:7], code: platform.ErrInvalidParameter, errorText: "full Git commit ID"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			d := previewTestDeps(t)
+			meta := writeWorkBuildState(t, &d, "code", false, "", "")
+			checkout := workBuildCase{}
+			d.ssh = &leaseStubSSH{fn: checkout.checkout}
+			const description = "Resolves the main merge conflicts and preserves the item count."
+			var edits int
+			ready := strings.TrimSuffix(hqtest.ChangeEditReady, "}") +
+				`,"acceptedVersion":{"number":1,"head":"` + hqtest.PreviewMain + `"}}`
+			d.httpClient = checkLogDoer(func(req *http.Request) (*http.Response, error) {
+				if tt.code != "" {
+					t.Errorf("refused repair sent %s to HQ", req.Method)
+					return nil, errors.New("unexpected call to HQ")
+				}
+				switch req.Method + " " + req.URL.Path {
+				case "PATCH /api/mate/changes/code/7":
+					edits++
+					var edit hq.ChangeEdit
+					if err := json.NewDecoder(req.Body).Decode(&edit); err != nil {
+						return nil, fmt.Errorf("decode repair description: %w", err)
+					}
+					if edit.ExpectedHead != hqtest.PreviewHead || edit.Body == nil || *edit.Body != description || edit.Title != nil {
+						t.Errorf("edit = %+v, want only the description of the repair", edit)
+					}
+					answer := previewTestAnswer(ready)
+					answer.Header = http.Header{"Mate-State-Rev": {"2"}}
+					return answer, nil
+				case "GET /api/mate/changes":
+					return previewTestAnswer(`{"change":` + ready + `}`), nil
+				default:
+					return nil, fmt.Errorf("unexpected %s %s", req.Method, req.URL.Path)
+				}
+			})
+			input := WorkflowInput{Action: "describe-change", Service: "apidev", Branch: "feature", Description: description, ExpectedHead: tt.expected}
+			deps := ops.LeaseDeps{SSH: d.ssh, StateDir: d.stateDir,
+				GitRelay: func(_ context.Context, alias string, args ...string) ([]byte, error) {
+					if alias != "apidev" || strings.Join(args, " ") != "ls-remote origin refs/heads/feature" {
+						t.Errorf("remote read addressed %s %v", alias, args)
+					}
+					return []byte(hqtest.PreviewHead + "\trefs/heads/feature\n"), nil
+				},
+			}
+			result, structured, err := handleDescribeChange(t.Context(), d.httpClient, deps, d.rt, input)
+			if err != nil || structured != nil || result == nil {
+				t.Fatalf("describe repair = %+v, %v, %v", result, structured, err)
+			}
+			body := result.Content[0].(*mcp.TextContent).Text
+			if tt.code != "" {
+				var wire ErrorWire
+				if err := json.Unmarshal([]byte(body), &wire); err != nil || !result.IsError || wire.Code != tt.code ||
+					!strings.Contains(wire.Error, tt.errorText) || edits != 0 {
+					t.Errorf("refusal = %s, want %s and no write", body, tt.code)
+				}
+				if _, kept, err := workflow.ReadHQChange(d.stateDir, "app", meta.HQ.Repo, 7); err != nil || kept {
+					t.Errorf("kept a refused description: %t, %v", kept, err)
+				}
+				return
+			}
+			var answer changeDescriptionResult
+			if err := json.Unmarshal([]byte(body), &answer); err != nil || result.IsError || !answer.Described ||
+				answer.PullRequest != 7 || edits != 1 || !strings.Contains(answer.Message, "Draft #7 is ready at "+hqtest.PreviewHead[:7]) {
+				t.Errorf("describe = %s with %d edits, want Draft #7 ready at the repair", body, edits)
+			}
+		})
+	}
+}
+
 // witness: internal/tools/work_build.go | return false, draftPreviewUnavailable(stateErr) → return false, draftPreviewUnavailable(nil)
 func TestDescribeChange_HCWorkRead_PreservesStateReadFailure(t *testing.T) {
 	t.Parallel()

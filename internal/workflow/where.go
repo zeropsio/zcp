@@ -29,6 +29,9 @@ const EditHandedOver = "handed over"
 // head: HQ builds it on the Preview, and nothing of it waits on the agent.
 const EditAccepting = "accepting"
 
+const editRepairConflict = "repair conflict"
+const editDescribe = "describe change"
+
 // EditRefreshBase is work needed before editing an otherwise handed-over draft.
 const EditRefreshBase = "before editing this draft, fetch origin and merge origin/main into its branch"
 
@@ -81,9 +84,11 @@ type EditCopy struct {
 type EditChange struct {
 	Number       int
 	Repo         string
+	Branch       string
 	Head         string
 	DraftKind    string
 	DraftReason  string
+	Conflicts    bool
 	AcceptedHead string
 	Behind       bool
 }
@@ -92,6 +97,7 @@ type EditChange struct {
 type EditStep struct {
 	Action        string
 	Copy          string
+	Branch        string
 	Reason        string
 	Head          string
 	Number        int
@@ -155,11 +161,17 @@ func PlanEdit(copies []EditCopy, change *EditChange, fresh, beforeEdit bool) Edi
 	}
 	handedOver := change.DraftKind == hq.DraftReady || change.DraftKind == hq.DraftAccepting ||
 		(change.DraftKind == "" && change.AcceptedHead == change.Head)
+	if change.Conflicts && change.DraftKind == "" && change.AcceptedHead == change.Head {
+		return EditStep{Action: editRepairConflict, Copy: copies[0].Name, Branch: change.Branch, Head: change.Head, Number: change.Number, ReadyToSwitch: true}
+	}
+	if change.DraftKind == hq.DraftWorking && change.AcceptedHead != "" && change.AcceptedHead != change.Head {
+		return EditStep{Action: editDescribe, Copy: copies[0].Name, Branch: change.Branch, Head: change.Head, Number: change.Number}
+	}
 	if beforeEdit && change.Behind {
 		return EditStep{Action: EditRefreshBase, Copy: copies[0].Name, ReadyToSwitch: handedOver}
 	}
 	if change.DraftKind == hq.DraftWorking {
-		return EditStep{Action: "describe change", Head: change.Head, Number: change.Number}
+		return EditStep{Action: editDescribe, Head: change.Head, Number: change.Number}
 	}
 	if change.DraftKind == hq.DraftAccepting {
 		return EditStep{Action: EditAccepting, Head: change.Head, Number: change.Number}
@@ -254,8 +266,7 @@ func handoverStep(classic *WhereCopy, occupied EditStep) (EditStep, bool) {
 		}
 	case classic.Step == nil:
 		return EditStep{Action: EditUnknown, Reason: "checkout " + classic.Name + " handover has not been checked"}, false
-	case classic.Step.Action != EditHandedOver && classic.Step.Action != EditAccepting &&
-		(classic.Step.Action != EditRefreshBase || !classic.Step.ReadyToSwitch):
+	case classic.Step.Action != EditHandedOver && classic.Step.Action != EditAccepting && !classic.Step.ReadyToSwitch:
 		return occupied, false
 	}
 	return EditStep{}, true
@@ -271,6 +282,12 @@ func (step EditStep) Words() string {
 	}
 	if step.Action == EditAccepting {
 		return fmt.Sprintf("Mate shows the Preview build and merge outcome for draft #%d at %s. End your turn", step.Number, ShortEditHead(step.Head))
+	}
+	if step.Action == editRepairConflict {
+		return fmt.Sprintf("If asked to repair change #%d at %s, fetch origin and merge origin/main into %q in %s. Resolve, verify and push, then run zerops_workflow action=describe-change on that branch with expectedHead set to the pushed commit. Keep the Accepted version in place", step.Number, ShortEditHead(step.Head), step.Branch, step.Copy)
+	}
+	if step.Action == editDescribe && step.Branch != "" {
+		return fmt.Sprintf("Describe the pushed revision of change #%d with zerops_workflow action=describe-change service=%q branch=%q expectedHead=%q", step.Number, step.Copy, step.Branch, step.Head)
 	}
 	if step.Copy != "" {
 		return step.Action + " in " + step.Copy

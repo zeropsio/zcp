@@ -79,6 +79,8 @@ type WorkflowInput struct {
 	Branch      string                     `json:"branch,omitempty"      jsonschema:"For action=open-change, describe-change, build and close-change: the change's branch, as pushed. group-recipe: your branch for a tier edit."`
 	Force       FlexBool                   `json:"force,omitempty"       jsonschema:"Discard-and-replace flag for action=start workflow=develop. Required when the active session's services include a CloseDeployMode ∈ {manual, unset} and the new intent differs — auto-close cannot fire on those services, so the prior session needs an explicit close (or a force-discard via this flag) before a fresh session takes over (deploy-decomp P6 §3.4 Scenario D). action=retire: leave the unsaved work wouldDestroy names, once the person agreed by name."`
 
+	ExpectedHead string `json:"expectedHead,omitempty" jsonschema:"For describe-change: the full pushed commit the description is for. Refuses when the addressed copy has moved."`
+
 	// Repository is the HQ repository every part of a Mate's plan shares
 	// (docs/spec-mate.md §2.8b B-9): one plan, one repository.
 	Repository string `json:"repository,omitempty" jsonschema:"Mate, step=discover: the HQ repository all parts of this plan share; one part defaults to its name."`
@@ -486,6 +488,10 @@ func RegisterWorkflow(srv *mcp.Server, client platform.Client, httpClient ops.HT
 		},
 		InputSchema: workflowInputSchema(),
 	}, namingRepoConfigFile(engine, func(ctx context.Context, req *mcp.CallToolRequest, input WorkflowInput) (*mcp.CallToolResult, any, error) {
+		if input.ExpectedHead != "" && input.Action != changeVerbDescribe {
+			return convertError(platform.NewPlatformError(platform.ErrInvalidParameter,
+				"expectedHead is for describe-change.", "Pass it with the description of the pushed revision.")), nil, nil
+		}
 		// retire is pool-migrate's last step: stateless like the flow, and
 		// it unmounts the dev and asks the pool's orchestrator about its
 		// lease (workflow_pool_migrate_retire.go).

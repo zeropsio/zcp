@@ -5925,7 +5925,9 @@ still the whole prompt (`TestHandleDevelopBriefing_MateStandUp_LeavesTheStageOut
 what it holds and nothing more, while the person reviews it by what it says. So the
 Mate writes it: `zerops_workflow action="describe-change" branch=… description=…` — markdown, at
 most 20000 characters and no NUL, which no text in HQ keeps — sets the body of the open change on that
-branch (`PATCH /api/mate/changes/:repo/:n {body}`); `service=` a lease alias names its branch, and
+branch (`PATCH /api/mate/changes/:repo/:n {body}`). A caller handing over a repair can pass
+`expectedHead=` the full pushed commit. zcp refuses a different checkout head before it keeps or
+writes the description. `service=` a lease alias names its branch, and
 with neither the repository's only open change is the one — several open is a refusal listing each
 one's `branch=`, number and title, never the newest (`TestDescribeChange_ByBranch`,
 `TestDescribeChange_SeveralOpenNoBranch_Refused`, `TestResolveChange_SeveralOpen_RefusesListingEach`,

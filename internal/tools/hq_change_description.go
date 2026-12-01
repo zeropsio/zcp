@@ -215,10 +215,11 @@ func uniqueDescriptionCopy(candidates []descriptionCopy) (descriptionCopy, error
 
 // readHandoverStep reads each copy and HQ through the same owners as where,
 // then lets the shared planner decide what remains for the branch group.
-func readHandoverStep(ctx context.Context, ssh ops.SSHDeployer, hqc hq.Client, stateDir string, target changeTarget, addressed descriptionCopy) (workflow.EditStep, *hq.Change, []descriptionCopy) {
+func readHandoverStep(ctx context.Context, deps ops.LeaseDeps, hqc hq.Client, target changeTarget, addressed descriptionCopy) (workflow.EditStep, *hq.Change, []descriptionCopy) {
+	ssh := deps.SSH
 	group := []descriptionCopy{addressed}
 	if addressed.lease {
-		leases, err := ops.LeaseBranches(stateDir)
+		leases, err := ops.LeaseBranches(deps.StateDir)
 		if err != nil {
 			return workflow.EditStep{Action: workflow.EditUnknown, Reason: "branch leases were not read"}, nil, nil
 		}
@@ -241,7 +242,7 @@ func readHandoverStep(ctx context.Context, ssh ops.SSHDeployer, hqc hq.Client, s
 			item.Unread = "checkout was not read"
 		} else if head, branch, dirty, err := ops.ReadEditHead(ctx, ssh, copy.name, copy.root); err != nil || head == "" || branch != addressed.branch {
 			item.Unread = "checkout head, branch or work was not read"
-		} else if ref, err := ops.ReadBranchRef(ctx, ssh, nil, copy.name, copy.root, branch, head); err != nil {
+		} else if ref, err := ops.ReadBranchRef(ctx, ssh, deps.GitRelay, copy.name, copy.root, branch, head); err != nil {
 			item.Unread = "branch remote ref or checkout history was not read"
 		} else {
 			item.Dirty, item.Ref = dirty, &ref
@@ -261,9 +262,12 @@ func editChange(current *hq.Change, repo string) *workflow.EditChange {
 	if current.Head != nil {
 		head = *current.Head
 	}
-	change := &workflow.EditChange{Number: current.Number, Repo: repo, Head: head, Behind: current.Behind}
+	change := &workflow.EditChange{Number: current.Number, Repo: repo, Branch: current.Branch, Head: head, Behind: current.Behind}
 	if current.Standing.Draft != nil {
 		change.DraftKind, change.DraftReason = current.Standing.Draft.Kind, current.Standing.Draft.Reason
+	}
+	if current.Standing.Change != nil {
+		change.Conflicts = current.Standing.Change.Kind == hq.StandingConflict || current.Mergeability == hq.StandingConflict
 	}
 	if current.AcceptedVersion != nil {
 		change.AcceptedHead = current.AcceptedVersion.Head
@@ -443,6 +447,10 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	if refusal := describeTitleRefusal(title); refusal != nil {
 		return convertError(refusal, WithRecoveryStatus()), nil, nil
 	}
+	if input.ExpectedHead != "" && !topology.IsCommitID(input.ExpectedHead) {
+		return convertError(platform.NewPlatformError(platform.ErrInvalidParameter,
+			"expectedHead must be a full Git commit ID.", "Pass the commit you pushed for this draft."), WithRecoveryStatus()), nil, nil
+	}
 	target, err := resolveChangeTarget(stateDir, hqc.Address(), changeAsk{Service: input.Service, Branch: input.Branch, Verb: changeVerbDescribe})
 	if err != nil {
 		return convertError(err, WithRecoveryStatus()), nil, nil
@@ -455,6 +463,11 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 		if err != nil {
 			return convertError(err, WithRecoveryStatus()), nil, nil
 		}
+	}
+	if input.ExpectedHead != "" && workcopy.head != input.ExpectedHead {
+		return convertError(platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+			fmt.Sprintf("The addressed copy moved from %s to %s before it could be described.", input.ExpectedHead, workcopy.head),
+			"Run zcp where to find the requested revision. Describe it only on its own pushed branch."), WithRecoveryStatus()), nil, nil
 	}
 	target.Branch = workcopy.branch
 	service, parts := changeService(stateDir, hqc.Address(), target, input.Service, target.Branch)
@@ -546,12 +559,12 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	if err != nil {
 		result := changeDescriptionResult{Service: service, Parts: parts, PullRequest: number, PullRequestURL: url, Kept: true}
 		readStep := func() workflow.EditStep {
-			step, _, _ := readHandoverStep(ctx, ssh, hqc, stateDir, target, workcopy)
+			step, _, _ := readHandoverStep(ctx, deps, hqc, target, workcopy)
 			return step
 		}
 		return descriptionWriteFailure(stateDir, ref, result, pick.Name, text, workcopy.head, hqc.Address(), err, keepErr, readStep), nil, nil
 	}
-	step, current, copies := readHandoverStep(ctx, ssh, hqc, stateDir, target, workcopy)
+	step, current, copies := readHandoverStep(ctx, deps, hqc, target, workcopy)
 	result := changeDescriptionResult{
 		Service:        service,
 		Parts:          parts,

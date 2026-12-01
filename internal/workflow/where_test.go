@@ -369,6 +369,46 @@ func TestPlanEdit_WHRepair_FailedAcceptAtHead(t *testing.T) {
 	})
 }
 
+// witness: internal/workflow/where.go | expectedHead set to the pushed commit → the conflicts are resolved
+// witness: internal/workflow/where.go | change.DraftKind == hq.DraftWorking && change.AcceptedHead != "" && change.AcceptedHead != change.Head → false
+func TestPlanEdit_WHConflict_EndsRepairWithDescriptionOfThePushedHead(t *testing.T) {
+	t.Parallel()
+	const accepted = "aa0db2f75b8ff6d84565d776c6967fc2d7530762"
+	const repaired = "aeab739e24f93a386063142a73426ca7dcf633b70"
+	for _, tt := range []struct {
+		name, head, checkout, draft, action string
+		words                               []string
+		move                                bool
+	}{
+		{"accepted conflict", accepted, accepted, "", editRepairConflict,
+			[]string{"If asked to repair change #7 at aa0db2f", `merge origin/main into "fix-items" in appdev`, "push", "action=describe-change", "expectedHead set to the pushed commit", "Keep the Accepted version"}, true},
+		{"pushed repair draft", repaired, repaired, hq.DraftWorking, editDescribe,
+			[]string{`action=describe-change service="appdev" branch="fix-items" expectedHead="` + repaired + `"`}, false},
+		{"checkout moved", accepted, repaired, "", EditUnknown,
+			[]string{"HQ's change head differs from the checkout"}, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			copies := []EditCopy{{Name: "appdev", Ref: &topology.BranchRef{Head: tt.checkout, Published: true}}}
+			change := &EditChange{Number: 7, Repo: "app", Branch: "fix-items", Head: tt.head, Behind: true,
+				Conflicts: tt.draft == "", AcceptedHead: accepted, DraftKind: tt.draft}
+			step := PlanEdit(copies, change, true, true)
+			if step.Action != tt.action {
+				t.Errorf("action = %q, want %q", step.Action, tt.action)
+			}
+			for _, want := range tt.words {
+				if got := step.Words(); !strings.Contains(got, want) {
+					t.Errorf("words %q lack %q", got, want)
+				}
+			}
+			classic := &WhereCopy{Name: "appdev", Branch: change.Branch, Step: &step}
+			if moved := MissingEditCopyStep("other", classic).Action == "checkout other"; moved != tt.move {
+				t.Errorf("can hand a classic copy to unrelated work = %t, want %t", moved, tt.move)
+			}
+		})
+	}
+}
+
 // witness: internal/workflow/where.go | if beforeEdit && change.Behind { → if beforeEdit && !change.Behind {
 func TestPlanEdit_WHBase_RefreshOnlyBeforeTheNextEdit(t *testing.T) {
 	t.Parallel()
