@@ -47,7 +47,8 @@ const (
 	workflowLaunchProduction = "launch-production"
 	// actionGitPushSetup names the chained recovery action shared by the
 	// launch gate blockers + credentialsRequired asks.
-	actionGitPushSetup = "git-push-setup"
+	actionGitPushSetup   = "git-push-setup"
+	actionDescribeChange = "describe-change"
 )
 
 // WorkflowInput is the input type for zerops_workflow.
@@ -488,7 +489,7 @@ func RegisterWorkflow(srv *mcp.Server, client platform.Client, httpClient ops.HT
 		},
 		InputSchema: workflowInputSchema(),
 	}, namingRepoConfigFile(engine, func(ctx context.Context, req *mcp.CallToolRequest, input WorkflowInput) (*mcp.CallToolResult, any, error) {
-		if input.ExpectedHead != "" && input.Action != changeVerbDescribe {
+		if input.ExpectedHead != "" && input.Action != actionDescribeChange {
 			return convertError(platform.NewPlatformError(platform.ErrInvalidParameter,
 				"expectedHead is for describe-change.", "Pass it with the description of the pushed revision.")), nil, nil
 		}
@@ -742,7 +743,7 @@ func handleWorkflowAction(ctx context.Context, projectID string, engine *workflo
 		// The agent's own branch, opened as its change (hq_change_open.go).
 		deps := LeaseDepsFor(client, projectID, stateDir, swarm, mounter, sshDeployer, rt)
 		return handleOpenChange(ctx, httpClient, deps, rt, input)
-	case "describe-change":
+	case actionDescribeChange:
 		// The Mate's words about its change, which the person reviews it by:
 		// its change's description in HQ (hq_change_description.go).
 		deps := ops.LeaseDeps{Client: client, ProjectID: projectID, StateDir: stateDir, SSH: sshDeployer, Swarm: swarm}

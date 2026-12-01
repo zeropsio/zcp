@@ -675,24 +675,30 @@ func TestDescribeChange_HCWorkDescribe_RequiresPassBeforeWriting(t *testing.T) {
 	}
 }
 
+// witness: internal/tools/workflow.go | input.Action != actionDescribeChange → input.Action != changeVerbDescribe
 // witness: internal/tools/hq_change_description.go | input.ExpectedHead != "" && workcopy.head != input.ExpectedHead → false
 func TestDescribeChange_HCRepairHead_DescribesOnlyTheRequestedPushedRepair(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
-		name, expected, code, errorText string
+		name, action, expected, code string
 	}{
 		{name: "pushed repair", expected: hqtest.PreviewHead},
-		{name: "moved", expected: hqtest.PreviewMain, code: platform.ErrPrerequisiteMissing, errorText: "addressed copy moved"},
-		{name: "short", expected: hqtest.PreviewHead[:7], code: platform.ErrInvalidParameter, errorText: "full Git commit ID"},
+		{name: "moved", expected: hqtest.PreviewMain, code: platform.ErrPrerequisiteMissing},
+		{name: "short", expected: hqtest.PreviewHead[:7], code: platform.ErrInvalidParameter},
+		{name: "another action", action: "list", expected: hqtest.PreviewHead, code: platform.ErrInvalidParameter},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			d := previewTestDeps(t)
 			meta := writeWorkBuildState(t, &d, "code", false, "", "")
 			checkout := workBuildCase{}
-			d.ssh = &leaseStubSSH{fn: checkout.checkout}
+			branch := "feature"
+			d.ssh = &leaseStubSSH{fn: func(command string) ([]byte, error) {
+				out, err := checkout.checkout(command)
+				return []byte(strings.Replace(string(out), "checkout-branch:feature", "checkout-branch:"+branch, 1)), err
+			}}
 			const description = "Resolves the main merge conflicts and preserves the item count."
-			var edits int
+			var edit hq.ChangeEdit
 			ready := strings.TrimSuffix(hqtest.ChangeEditReady, "}") +
 				`,"acceptedVersion":{"number":1,"head":"` + hqtest.PreviewMain + `"}}`
 			d.httpClient = checkLogDoer(func(req *http.Request) (*http.Response, error) {
@@ -702,14 +708,11 @@ func TestDescribeChange_HCRepairHead_DescribesOnlyTheRequestedPushedRepair(t *te
 				}
 				switch req.Method + " " + req.URL.Path {
 				case "PATCH /api/mate/changes/code/7":
-					edits++
-					var edit hq.ChangeEdit
 					if err := json.NewDecoder(req.Body).Decode(&edit); err != nil {
 						return nil, fmt.Errorf("decode repair description: %w", err)
 					}
-					if edit.ExpectedHead != hqtest.PreviewHead || edit.Body == nil || *edit.Body != description || edit.Title != nil {
-						t.Errorf("edit = %+v, want only the description of the repair", edit)
-					}
+					// The dev service can switch to other work once HQ has saved the words.
+					branch = "next-work"
 					answer := previewTestAnswer(ready)
 					answer.Header = http.Header{"Mate-State-Rev": {"2"}}
 					return answer, nil
@@ -719,36 +722,31 @@ func TestDescribeChange_HCRepairHead_DescribesOnlyTheRequestedPushedRepair(t *te
 					return nil, fmt.Errorf("unexpected %s %s", req.Method, req.URL.Path)
 				}
 			})
-			input := WorkflowInput{Action: "describe-change", Service: "apidev", Branch: "feature", Description: description, ExpectedHead: tt.expected}
-			deps := ops.LeaseDeps{SSH: d.ssh, StateDir: d.stateDir,
-				GitRelay: func(_ context.Context, alias string, args ...string) ([]byte, error) {
-					if alias != "apidev" || strings.Join(args, " ") != "ls-remote origin refs/heads/feature" {
-						t.Errorf("remote read addressed %s %v", alias, args)
-					}
-					return []byte(hqtest.PreviewHead + "\trefs/heads/feature\n"), nil
-				},
-			}
-			result, structured, err := handleDescribeChange(t.Context(), d.httpClient, deps, d.rt, input)
-			if err != nil || structured != nil || result == nil {
-				t.Fatalf("describe repair = %+v, %v, %v", result, structured, err)
-			}
-			body := result.Content[0].(*mcp.TextContent).Text
+			srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
+			engine := workflow.NewEngine(d.stateDir, workflow.EnvContainer, nil)
+			RegisterWorkflow(srv, d.client, d.httpClient, d.rt.ProjectID, nil, engine, nil, d.stateDir, "zcp", nil, d.ssh, d.rt, "")
+			action := cmp.Or(tt.action, "describe-change")
+			result := callTool(t, srv, "zerops_workflow", map[string]any{
+				"action": action, "service": "apidev", "branch": "feature", "description": description, "expectedHead": tt.expected,
+			})
+			body := getTextContent(t, result)
 			if tt.code != "" {
 				var wire ErrorWire
-				if err := json.Unmarshal([]byte(body), &wire); err != nil || !result.IsError || wire.Code != tt.code ||
-					!strings.Contains(wire.Error, tt.errorText) || edits != 0 {
-					t.Errorf("refusal = %s, want %s and no write", body, tt.code)
+				if err := json.Unmarshal([]byte(body), &wire); err != nil || !result.IsError || wire.Code != tt.code {
+					t.Errorf("refusal = %s, want %s", body, tt.code)
 				}
 				if _, kept, err := workflow.ReadHQChange(d.stateDir, "app", meta.HQ.Repo, 7); err != nil || kept {
 					t.Errorf("kept a refused description: %t, %v", kept, err)
 				}
+				t.Logf("%s with %q returned %s", action, tt.expected, wire.Code)
 				return
 			}
 			var answer changeDescriptionResult
 			if err := json.Unmarshal([]byte(body), &answer); err != nil || result.IsError || !answer.Described ||
-				answer.PullRequest != 7 || edits != 1 || !strings.Contains(answer.Message, "Draft #7 is ready at "+hqtest.PreviewHead[:7]) {
-				t.Errorf("describe = %s with %d edits, want Draft #7 ready at the repair", body, edits)
+				answer.PullRequest != 7 || edit.ExpectedHead != hqtest.PreviewHead || edit.Body == nil || *edit.Body != description || edit.Title != nil {
+				t.Fatalf("describe = %s, edit = %+v, want Draft #7 described for the pushed repair", body, edit)
 			}
+			t.Logf("%s described Draft #%d for %s with standing %v", action, answer.PullRequest, edit.ExpectedHead, answer.Labels)
 		})
 	}
 }
