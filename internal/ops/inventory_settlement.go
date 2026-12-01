@@ -13,20 +13,48 @@ import (
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
-func settledInventoryHeads(state hq.MateState, target inventoryTarget) map[string]string {
+type inventorySettlement struct {
+	heads    map[string]string
+	open     map[string]bool
+	landings []inventoryLanding
+}
+
+type inventoryLanding struct {
+	head, merge string
+}
+
+func inventorySettlementFor(state hq.MateState, target inventoryTarget) inventorySettlement {
 	if state.AppID == nil || *state.AppID != target.app || target.app == "" {
-		return nil
+		return inventorySettlement{}
 	}
-	heads := make(map[string]string)
+	settlement := inventorySettlement{heads: make(map[string]string), open: make(map[string]bool)}
 	for i := range state.Changes {
 		change := &state.Changes[i]
-		if change.Repo != target.repo || change.Branch == "" || change.Branch == leaseDefaultBranch ||
-			!change.Settled() || hq.LatestChangeOn(state.Changes, change.Repo, change.Branch) != change {
+		if change.Repo != target.repo || change.Branch == "" || change.Branch == leaseDefaultBranch {
 			continue
 		}
 		head := cmp.Or(change.LandedHead, change.Head)
-		if head != nil && topology.IsCommitID(*head) {
-			heads[change.Branch] = *head
+		knownHead := head != nil && topology.IsCommitID(*head)
+		if change.State == hq.ChangeMerged && knownHead && change.MergedSha != nil && topology.IsCommitID(*change.MergedSha) {
+			settlement.landings = append(settlement.landings, inventoryLanding{head: *head, merge: *change.MergedSha})
+		}
+		if hq.LatestChangeOn(state.Changes, change.Repo, change.Branch) != change {
+			continue
+		}
+		if !change.Settled() {
+			settlement.open[change.Branch] = true
+		} else if knownHead {
+			settlement.heads[change.Branch] = *head
+		}
+	}
+	return settlement
+}
+
+func inventoryPruneHeads(settlement inventorySettlement, read inventoryContentRead) map[string]string {
+	heads := maps.Clone(settlement.heads)
+	for branch, head := range read.branches {
+		if !settlement.open[branch] && read.held[head] == inventoryPatchesHeld {
+			heads[branch] = head
 		}
 	}
 	return heads
@@ -46,18 +74,18 @@ func PruneInventoryBranches(ctx context.Context, d LeaseDeps, origin string, sta
 	targets := inventoryTargets(origin, services, records)
 	for _, host := range slices.Sorted(maps.Keys(targets)) {
 		target := targets[host]
-		heads := settledInventoryHeads(state, target)
-		if len(heads) == 0 {
+		settlement := inventorySettlementFor(state, target)
+		if len(settlement.heads) == 0 && len(settlement.landings) == 0 {
 			continue
 		}
-		if err := pruneInventoryHost(ctx, d, target, heads); err != nil {
+		if err := pruneInventoryHost(ctx, d, target, settlement); err != nil {
 			failures = append(failures, fmt.Errorf("remove settled branches on %s: %w", target.host, err))
 		}
 	}
 	return errors.Join(failures...)
 }
 
-func pruneInventoryHost(ctx context.Context, d LeaseDeps, target inventoryTarget, heads map[string]string) error {
+func pruneInventoryHost(ctx context.Context, d LeaseDeps, target inventoryTarget, settlement inventorySettlement) error {
 	host := target.host
 	if rec := target.lease; rec != nil {
 		if rec.HolderID != "" || recordRepo(*rec) == "" {
@@ -81,9 +109,19 @@ func pruneInventoryHost(ctx context.Context, d LeaseDeps, target inventoryTarget
 		}
 		host = current.ContainerHostname
 	}
-	_, err := d.SSH.ExecSSH(ctx, host, pruneInventoryCommand(target.root, heads))
-	if err != nil {
-		return fmt.Errorf("update local branch refs: %w", err)
+	var read inventoryContentRead
+	var readErr error
+	if len(settlement.landings) != 0 {
+		read, readErr = readInventoryContent(ctx, d.SSH, host, target.root, settlement.landings, nil)
+	}
+	heads := inventoryPruneHeads(settlement, read)
+	if len(heads) != 0 {
+		if _, err := d.SSH.ExecSSH(ctx, host, pruneInventoryCommand(target.root, heads)); err != nil {
+			return errors.Join(readErr, fmt.Errorf("update local branch refs: %w", err))
+		}
+	}
+	if readErr != nil {
+		return fmt.Errorf("find branches with landed patches: %w", readErr)
 	}
 	return nil
 }

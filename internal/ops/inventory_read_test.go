@@ -23,13 +23,14 @@ func TestInventory_INRead_ObservesWorkWithoutTakingLeaseLocks(t *testing.T) {
 	leased := InventoryLine{Repo: "app", Host: alias, Kind: "lease", Alias: alias, Branch: "feat", Head: head, Unsaved: 2, Unpushed: 1}
 	plain := InventoryLine{Repo: "app", Host: "webdev", Kind: "worktree", Path: DevRepoRoot, Branch: "feat", Head: head, Unsaved: 2, Unpushed: 1}
 	for _, tt := range []struct {
-		name      string
-		lease     bool
-		released  bool
-		silent    string
-		plain     bool
-		wantHosts []InventoryHost
-		wantLines []InventoryLine
+		name        string
+		lease       bool
+		released    bool
+		silent      string
+		plain       bool
+		slowContent bool
+		wantHosts   []InventoryHost
+		wantLines   []InventoryLine
 	}{
 		{
 			name: "held lease is read while its record lock is held", lease: true,
@@ -45,6 +46,10 @@ func TestInventory_INRead_ObservesWorkWithoutTakingLeaseLocks(t *testing.T) {
 		},
 		{
 			name: "the only host never answers", plain: true, silent: "webdev",
+		},
+		{
+			name: "slow content comparison keeps the observed checkout", plain: true, slowContent: true,
+			wantHosts: []InventoryHost{{Host: "webdev", Answered: true}}, wantLines: []InventoryLine{plain},
 		},
 		{
 			name:      "no repository needs no project access",
@@ -81,6 +86,10 @@ func TestInventory_INRead_ObservesWorkWithoutTakingLeaseLocks(t *testing.T) {
 					return nil, ctx.Err()
 				}
 				if strings.Contains(cmd, "@@ tip") {
+					if tt.slowContent {
+						<-ctx.Done()
+						return nil, ctx.Err()
+					}
 					return nil, nil
 				}
 				return []byte(strings.Join([]string{"@@ inventory", DevRepoRoot, "feat", head, "2", "1", "@@ branches", "feat", head, "1", "1", "@@ done", ""}, "\x00")), nil
@@ -115,7 +124,7 @@ func TestInventory_INRead_ObservesWorkWithoutTakingLeaseLocks(t *testing.T) {
 				if (err != nil) != (tt.wantHosts == nil) || !reflect.DeepEqual(got.Hosts, tt.wantHosts) || !reflect.DeepEqual(got.Lines, tt.wantLines) {
 					t.Errorf("inventory = %+v, error = %v, want %+v %+v", got, err, tt.wantHosts, tt.wantLines)
 				}
-				if tt.silent != "" && time.Since(start) != budget {
+				if (tt.silent != "" || tt.slowContent) && time.Since(start) != budget {
 					t.Errorf("an unanswered host took %s, want %s", time.Since(start), budget)
 				}
 			})

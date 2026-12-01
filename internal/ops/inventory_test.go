@@ -137,34 +137,48 @@ func TestInventory_INProjection_ReportsEachObservedCopyAndBranch(t *testing.T) {
 	}
 }
 
-// witness: internal/ops/inventory.go | (head == r.settledHeads[branch] || r.contentOnMain[head]) → r.contentOnMain[head]
+const (
+	inventorySettledTip  = "1111111111111111111111111111111111111111"
+	inventoryFollowupTip = "2222222222222222222222222222222222222222"
+	inventoryLandedTip   = "3333333333333333333333333333333333333333"
+	inventoryFirstPatch  = "4444444444444444444444444444444444444444"
+	inventoryNextPatch   = "5555555555555555555555555555555555555555"
+
+	inventoryFollowupPatches = "@@ tip-patches " + inventoryFollowupTip + " fork 2\n" +
+		inventoryFirstPatch + " " + inventorySettledTip + "\n" + inventoryNextPatch + " " + inventoryFollowupTip + "\n"
+	inventoryFirstLanding  = "@@ merged-patches first\n" + inventoryFirstPatch + " " + inventorySettledTip + "\n"
+	inventorySecondLanding = "@@ merged-patches second\n" + inventoryNextPatch + " " + inventoryLandedTip + "\n"
+	inventorySplitHistory  = "@@ landing edit second\n@@ landing second first\n@@ landing first fork\n"
+	inventorySplitPatches  = inventoryFollowupPatches + inventorySplitHistory + inventoryFirstLanding + inventorySecondLanding
+)
+
+// witness: internal/ops/inventory.go | (head == r.settledHeads[branch] || r.contentOnMain[head] != 0) → r.contentOnMain[head] != 0
 func TestInventory_INSettled_ReportsOnlyTheWorkStillOpen(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
-		name        string
-		head        string
-		unsaved     int
-		checkedOut  bool
-		alreadyHeld bool
-		want        []InventoryLine
+		name, head, facts string
+		unsaved           int
+		checkedOut        bool
+		want              []InventoryLine
 	}{
-		{name: "settled branch with no copy", head: "settled", want: []InventoryLine{}},
-		{name: "settled head in a clean worktree", head: "settled", checkedOut: true, want: []InventoryLine{}},
-		{name: "squashed branch with no copy", head: "squashed", alreadyHeld: true, want: []InventoryLine{}},
-		{name: "squashed head in a clean worktree", head: "squashed", alreadyHeld: true, checkedOut: true, want: []InventoryLine{}},
-		{name: "new edits on the old head", head: "settled", unsaved: 1, checkedOut: true, want: []InventoryLine{
-			{Repo: "app", Host: "dev", Branch: "topic", Head: "settled", Kind: "worktree", Path: "/tmp/topic", Unsaved: 1},
+		{name: "settled branch with no copy", head: inventorySettledTip, want: []InventoryLine{}},
+		{name: "settled head in a clean worktree", head: inventorySettledTip, checkedOut: true, want: []InventoryLine{}},
+		{name: "squashed branch with no copy", head: "squashed", facts: "@@ held squashed\n", want: []InventoryLine{}},
+		{name: "squashed head in a clean worktree", head: "squashed", facts: "@@ held squashed\n", checkedOut: true, want: []InventoryLine{}},
+		{name: "branch one past the settled head landed in a second change", head: inventoryFollowupTip, facts: inventorySplitPatches, want: []InventoryLine{}},
+		{name: "new edits on the old head", head: inventorySettledTip, unsaved: 1, checkedOut: true, want: []InventoryLine{
+			{Repo: "app", Host: "dev", Branch: "topic", Head: inventorySettledTip, Kind: "worktree", Path: "/tmp/topic", Unsaved: 1},
 		}},
-		{name: "new commit on the same branch", head: "new", want: []InventoryLine{
-			{Repo: "app", Host: "dev", Branch: "topic", Head: "new", Kind: "branch", Unpushed: 1},
+		{name: "new commit on the same branch", head: inventoryFollowupTip, facts: inventoryFollowupPatches + inventorySplitHistory + inventoryFirstLanding, want: []InventoryLine{
+			{Repo: "app", Host: "dev", Branch: "topic", Head: inventoryFollowupTip, Kind: "branch", Unpushed: 1},
 		}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			read := inventoryHostRead{
 				repo: "app", answered: true,
-				settledHeads:  map[string]string{"topic": "settled"},
-				contentOnMain: map[string]bool{tt.head: tt.alreadyHeld},
+				settledHeads:  map[string]string{"topic": inventorySettledTip},
+				contentOnMain: inventoryContentOnMain(tt.facts).held,
 				branches:      []inventoryBranch{{name: "topic", head: tt.head, unpushed: 1, offMain: 1}},
 			}
 			if tt.checkedOut {
@@ -178,38 +192,41 @@ func TestInventory_INSettled_ReportsOnlyTheWorkStillOpen(t *testing.T) {
 	}
 }
 
-// witness: internal/ops/inventory_settlement.go | !change.Settled() || hq.LatestChangeOn(state.Changes, change.Repo, change.Branch) != change { → !change.Settled() {
+// witness: internal/ops/inventory_settlement.go | if !settlement.open[branch] && read.held[head] == inventoryPatchesHeld { → if read.held[head] == inventoryPatchesHeld {
 func TestInventory_INPrune_UsesOnlyTheNewestSettledChange(t *testing.T) {
 	t.Parallel()
 	app := "app"
-	head := "1111111111111111111111111111111111111111"
-	landed := "2222222222222222222222222222222222222222"
+	head, landed := inventoryLandedTip, inventorySettledTip
 	merged := hq.MateChange{Repo: "code", Branch: "topic", Number: 1, State: hq.ChangeMerged, Head: &head, LandedHead: &landed}
 	dropped := hq.MateChange{Repo: "code", Branch: "topic", Number: 2, State: hq.ChangeClosed, Head: &head}
 	open := hq.MateChange{Repo: "code", Branch: "topic", Number: 3, State: hq.ChangeOpen, Head: &head}
+	const candidate = "@@ branch topic " + inventoryFollowupTip + "\n"
 	for _, tt := range []struct {
-		name    string
-		app     string
-		changes []hq.MateChange
-		want    string
+		name, app, facts string
+		changes          []hq.MateChange
+		want             string
 	}{
 		{name: "the head merged", app: app, changes: []hq.MateChange{merged}, want: landed},
 		{name: "the newest head dropped", app: app, changes: []hq.MateChange{dropped, merged}, want: head},
-		{name: "a newer change is open", app: app, changes: []hq.MateChange{open, merged}},
+		{name: "all work landed across two changes", app: app, changes: []hq.MateChange{merged}, facts: candidate + inventorySplitPatches, want: inventoryFollowupTip},
+		{name: "a later commit is still new", app: app, changes: []hq.MateChange{merged}, facts: candidate + inventoryFollowupPatches + inventorySplitHistory + inventoryFirstLanding, want: landed},
+		{name: "the tree alone matches", app: app, changes: []hq.MateChange{merged}, facts: candidate + "@@ held " + inventoryFollowupTip + "\n", want: landed},
+		{name: "a newer change is open", app: app, changes: []hq.MateChange{open, merged}, facts: candidate + inventorySplitPatches},
 		{name: "another application", app: "other", changes: []hq.MateChange{merged}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			state := hq.MateState{AppID: &app, Changes: tt.changes}
-			got := settledInventoryHeads(state, inventoryTarget{app: tt.app, repo: "code"})["topic"]
+			settlement := inventorySettlementFor(state, inventoryTarget{app: tt.app, repo: "code"})
+			got := inventoryPruneHeads(settlement, inventoryContentOnMain(tt.facts))["topic"]
 			if got != tt.want {
-				t.Errorf("settled head = %q, want %q", got, tt.want)
+				t.Errorf("head authorized for deletion = %q, want %q", got, tt.want)
 			}
 		})
 	}
 }
 
-// witness: internal/ops/inventory_content.go | history[:fork] → history[fork:]
+// witness: internal/ops/inventory_content.go | return !exists || at >= fork → return exists && at >= fork
 func TestInventory_INContent_ProvesTheBranchChangeIsAlreadyHeld(t *testing.T) {
 	t.Parallel()
 	const first = ":100644 100644 old new M\tfirst file"
@@ -217,25 +234,36 @@ func TestInventory_INContent_ProvesTheBranchChangeIsAlreadyHeld(t *testing.T) {
 	const delta = first + "\n" + second + "\n"
 	const tip = "@@ tip topic fork\n" + delta
 	for _, tt := range []struct {
-		name, facts string
-		want        bool
+		name, facts, head string
+		want              inventoryContentProof
 	}{
-		{name: "net change already on main", facts: "@@ held topic\n", want: true},
+		{name: "net change already on main", facts: "@@ held topic\n", want: inventoryTreeHeld},
 		{name: "the main tree has all the changed paths", facts: tip + "@@ tree\n" +
-			"100644 blob new\tfirst file\n100644 blob y\tsecond file \n100644 blob extra\tunrelated\n", want: true},
+			"100644 blob new\tfirst file\n100644 blob y\tsecond file \n100644 blob extra\tunrelated\n", want: inventoryTreeHeld},
 		{name: "main has a different file mode", facts: tip + "@@ tree\n" +
 			"100755 blob new\tfirst file\n100644 blob y\tsecond file \n"},
 		{name: "squashed then edited again", facts: tip + "@@ landing newest squash\n" +
-			":100644 100644 new later M\tfirst file\n@@ landing squash fork\n" + delta, want: true},
+			":100644 100644 new later M\tfirst file\n@@ landing squash fork\n" + delta, want: inventoryTreeHeld},
 		{name: "only part appeared in a main commit", facts: tip + "@@ landing squash fork\n" + first + "\n"},
 		{name: "same change from before this branch", facts: tip + "@@ landing after fork\n@@ landing fork before\n" +
 			"@@ landing before prior\n" + delta},
 		{name: "fork outside the observed history", facts: tip + "@@ landing squash other\n" + delta},
+		{name: "patches landed across two squashes", facts: inventorySplitPatches, head: inventoryFollowupTip, want: inventoryPatchesHeld},
+		{name: "one patch has no landing", facts: inventoryFollowupPatches + inventorySplitHistory + inventoryFirstLanding, head: inventoryFollowupTip},
+		{name: "a patch match from before the fork", facts: inventoryFollowupPatches + "@@ landing first fork\n@@ landing fork second\n@@ landing second parent\n" +
+			inventoryFirstLanding + inventorySecondLanding, head: inventoryFollowupTip},
+		{name: "source is missing a blob", facts: inventorySplitPatches + "incomplete\n", head: inventoryFollowupTip},
+		{name: "not every commit produced a patch", facts: "@@ tip-patches " + inventoryFollowupTip + " fork 2\n" +
+			inventoryFirstPatch + " " + inventorySettledTip + "\n" + inventorySplitHistory + inventoryFirstLanding, head: inventoryFollowupTip},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := inventoryContentOnMain(tt.facts)["topic"]; got != tt.want {
-				t.Errorf("main holds the branch change = %v, want %v", got, tt.want)
+			head := tt.head
+			if head == "" {
+				head = "topic"
+			}
+			if got := inventoryContentOnMain(tt.facts).held[head]; got != tt.want {
+				t.Errorf("content proof = %v, want %v", got, tt.want)
 			}
 		})
 	}

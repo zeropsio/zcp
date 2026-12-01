@@ -41,7 +41,7 @@ type inventoryHostRead struct {
 	checkouts       []inventoryCheckout
 	branches        []inventoryBranch
 	servers         []inventoryServer
-	contentOnMain   map[string]bool
+	contentOnMain   map[string]inventoryContentProof
 	settledHeads    map[string]string
 }
 
@@ -61,7 +61,7 @@ type inventoryServer struct {
 }
 
 func (r inventoryHostRead) settled(branch, head string) bool {
-	return head != "" && (head == r.settledHeads[branch] || r.contentOnMain[head])
+	return head != "" && (head == r.settledHeads[branch] || r.contentOnMain[head] != 0)
 }
 
 func inventoryLines(reads map[string]inventoryHostRead) Inventory {

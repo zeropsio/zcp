@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"path"
 	"slices"
 	"strconv"
@@ -96,9 +97,8 @@ printf '@@ done\000'
 `
 
 type inventoryGitRead struct {
-	checkouts     []inventoryCheckout
-	branches      []inventoryBranch
-	contentOnMain map[string]bool
+	checkouts []inventoryCheckout
+	branches  []inventoryBranch
 }
 
 func readInventoryGit(ctx context.Context, ssh SSHDeployer, host, root string) (inventoryGitRead, error) {
@@ -111,8 +111,22 @@ func readInventoryGit(ctx context.Context, ssh SSHDeployer, host, root string) (
 	if err != nil {
 		return inventoryGitRead{}, fmt.Errorf("parse inventory Git facts: %w", err)
 	}
-	facts.contentOnMain = readInventoryContent(ctx, ssh, host, root, facts)
 	return facts, nil
+}
+
+func (r inventoryGitRead) contentHeads() []string {
+	heads := make(map[string]bool)
+	for _, copy := range r.checkouts {
+		if copy.branch != leaseDefaultBranch && copy.head != "" {
+			heads[copy.head] = true
+		}
+	}
+	for _, branch := range r.branches {
+		if branch.name != leaseDefaultBranch && branch.offMain != 0 {
+			heads[branch.head] = true
+		}
+	}
+	return slices.Sorted(maps.Keys(heads))
 }
 
 func parseInventoryGit(output string) (inventoryGitRead, error) {
