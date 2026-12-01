@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
@@ -46,6 +47,84 @@ func allReserved(cause string) *platform.SwarmError {
 		Status: 400, Code: "containerAction", Reason: platform.SwarmReasonAllReserved, Retryable: true,
 		Message: "all 10 container(s) of the pool that can serve the request are taken and another could not be created - retry once one is released",
 		Cause:   cause,
+	}
+}
+
+// witness: internal/ops/pool_limits.go | u.read && !v.Unverified && livenessOf(v).previewSeen && releasable(v) → u.read && !v.Unverified
+func TestLeaseAcquire_LPFull_NamesTheWorkAndOffersOnlySafeRelease(t *testing.T) {
+	t.Parallel()
+	const repo = "https://hq.example.test/git/org/app/code"
+	for _, tt := range []struct {
+		name        string
+		files       []string
+		unpushed    int
+		connections int
+		unread      bool
+		release     bool
+		activity    string
+	}{
+		{name: "clean", release: true, activity: "nothing unsaved"},
+		{name: "unsaved", files: []string{"?? notes.md"}, activity: "1 uncommitted or untracked file"},
+		{name: "unpushed", unpushed: 1, activity: "1 unpushed commit"},
+		{name: "in use", connections: 1, activity: "in use now"},
+		{name: "unread", unread: true, activity: "unsaved work unknown"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			fx := newLeaseFixture(t)
+			fx.swarm.containers, fx.swarm.limits = reservedRange(2), platform.SwarmPool{MaximumContainerCount: 2}
+			fx.swarm.acquireErr = allReserved(causeAtMaximum)
+			fx.deps.Now = func() time.Time { return idleNow }
+			fx.deps.HQAddress = func() string { return "https://hq.example.test" }
+			fx.deps.StartSource.State = func() (hq.MateStateDocument, error) {
+				app, title := "app", "Office hours"
+				return hq.MateStateDocument{Mate: &hq.MateState{AppID: &app, Changes: []hq.MateChange{{
+					Repo: "code", Number: 7, State: hq.ChangeOpen, Branch: "office-hours", Title: &title,
+					Standing: hq.ChangeStanding{Draft: &hq.StandingSide{Kind: hq.DraftReady}},
+				}}}}, nil
+			}
+			since := idleNow.Add(-48 * time.Hour)
+			recordLeaseAt(t, fx.stateDir, testPoolHost, "svc-pool", 1, "office-hours", repo, since)
+			crew := fx.swarm.containers[1]
+			if err := writeLeaseRecord(fx.stateDir, leaseRecord{
+				PoolHostname: testPoolHost, PoolServiceID: crew.ServiceID, ContainerID: crew.ID,
+				ContainerNumber: crew.Number, ContainerHostname: crew.Hostname, Lease: testLease, HolderID: "crew-run",
+				Branch: "crewtree/finn", Repo: repo, AcquiredAt: since.Format(time.RFC3339),
+			}); err != nil {
+				t.Fatal(err)
+			}
+			fx.deps.SSH = &ctxSSH{fn: func(context.Context, string, string) ([]byte, error) {
+				if tt.unread {
+					return nil, errors.New("checkout unavailable")
+				}
+				return []byte(idleAnswer(since, tt.files, tt.unpushed, time.Time{}, tt.connections)), nil
+			}}
+
+			_, err := LeaseAcquire(t.Context(), fx.deps, testPoolHost, testRepo, "new-work")
+			var full *LeasePoolFullError
+			if !errors.As(err, &full) || full.APICode != platform.SwarmReasonAllReserved {
+				t.Fatalf("acquire = %v, want the full pool's refusal", err)
+			}
+			personMessage, personSuggestion := full.PersonWords()
+			for _, message := range []string{full.Message, personMessage} {
+				for _, want := range []string{"all 2 of its 2 containers", "Draft #7 “Office hours”", "finn's crew copy", tt.activity} {
+					if !strings.Contains(message, want) {
+						t.Errorf("refusal %q lacks %q", message, want)
+					}
+				}
+			}
+			command := "zerops_lease action=release lease=devpool-1"
+			if strings.Contains(full.Suggestion, command) != tt.release ||
+				strings.Contains(personSuggestion, "You can ask your Mate to release the copy for Draft #7") != tt.release {
+				t.Errorf("agent suggestion %q, person suggestion %q, want safe release offer=%t", full.Suggestion, personSuggestion, tt.release)
+			}
+			if tt.release && !strings.Contains(full.Suggestion, "With the person's agreement") {
+				t.Errorf("the tool's release offer lacks consent: %q", full.Suggestion)
+			}
+			if len(fx.swarm.acquireReqs) != 1 {
+				t.Errorf("made %d acquire requests, want a single refusal", len(fx.swarm.acquireReqs))
+			}
+		})
 	}
 }
 

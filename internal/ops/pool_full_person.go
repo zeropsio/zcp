@@ -1,11 +1,13 @@
 package ops
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/devsup"
+	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
@@ -23,6 +25,10 @@ func (e *LeasePoolFullError) Unwrap() error { return e.PlatformError }
 
 // PersonWords returns the two sentences or sentence pairs the Mate joins at Apply.
 func (e *LeasePoolFullError) PersonWords() (message, suggestion string) {
+	return e.words(false)
+}
+
+func (e *LeasePoolFullError) words(agent bool) (message, suggestion string) {
 	u := e.usage
 	message = "The pool " + e.pool + " is full"
 	if e.cause != "" && !e.atMaximum {
@@ -53,16 +59,13 @@ func (e *LeasePoolFullError) PersonWords() (message, suggestion string) {
 		message += fmt.Sprintf(" Zerops could not add a container: “%s”.", e.cause)
 	}
 
-	var actions []string
-	if len(u.yours) > 0 {
-		actions = append(actions, "archive a conversation that holds one")
-	}
-	if len(u.crew) > 0 {
-		actions = append(actions, "remove a builder from the crew")
-	}
 	switch {
-	case len(actions) > 0:
-		suggestion = "Free one: " + strings.Join(actions, ", or ") + "."
+	case u.read && len(u.yours) > 0:
+		suggestion = "Keep the work in its copy. Save and push any changes before asking your Mate to release a copy you no longer need."
+	case len(u.yours) > 0:
+		suggestion = "Ask your Mate to check the work in a copy before requesting its release."
+	case len(u.crew) > 0:
+		suggestion = "The crew can return its places when it has finished its work."
 	case u.otherHolders() > 0:
 		suggestion = "Ask one of the holders to free a container."
 	case len(u.runs) > 0:
@@ -71,6 +74,13 @@ func (e *LeasePoolFullError) PersonWords() (message, suggestion string) {
 		suggestion = "Check the affected containers in Zerops."
 	default:
 		suggestion = "Check who holds the containers in Zerops and ask a holder to free one."
+	}
+	if candidate, ok := u.safeReleaseCandidate(); ok {
+		name := u.nameWork(candidate)
+		suggestion = "You can ask your Mate to release the copy for " + name + " if you no longer need it."
+		if agent {
+			suggestion = fmt.Sprintf("Offer to release the copy for %s. With the person's agreement, use zerops_lease action=release lease=%s.", name, candidate.Alias)
+		}
 	}
 	switch {
 	case u.max >= devsup.PoolContainerCeiling:
@@ -92,9 +102,12 @@ func (u poolUsage) personPlaces(pool string) []string {
 	var places []string
 	conversations := make([]string, 0, len(u.yours))
 	for _, v := range u.yours {
-		name := v.Alias
+		name := u.nameWork(v)
 		if u.read {
 			name += " (" + personActivity(v, u.now) + ")"
+		}
+		if v.Unverified {
+			name += " (last recorded)"
 		}
 		conversations = append(conversations, name)
 	}
@@ -106,7 +119,15 @@ func (u poolUsage) personPlaces(pool string) []string {
 		if len(conversations) > 0 {
 			crew = " by its crew"
 		}
-		places = append(places, joinAnd(u.crewAliases())+crew)
+		names := make([]string, 0, len(u.crew))
+		for _, v := range u.crew {
+			name := u.nameWork(v)
+			if v.Unverified {
+				name += " (last recorded)"
+			}
+			names = append(names, name)
+		}
+		places = append(places, joinAnd(names)+crew)
 	}
 	places = append(places, u.runPlaces()...)
 	if others := u.otherHolders(); others > 0 {
@@ -120,6 +141,46 @@ func (u poolUsage) personPlaces(pool string) []string {
 		places = append(places, leaseAlias(pool, c.Number)+" ("+state+")")
 	}
 	return places
+}
+
+func (u poolUsage) nameWork(v LeaseView) string {
+	return cmp.Or(u.work[v.Alias], v.Branch, v.Alias)
+}
+
+// Use the last report from HQ only to name records for its own application.
+// The pool observation and the release guard own reservation and work facts.
+func poolWorkNames(d LeaseDeps, records []leaseRecord) map[string]string {
+	if d.StartSource.State == nil || len(records) == 0 {
+		return nil
+	}
+	doc, _ := d.StartSource.State()
+	origin := ""
+	if d.HQAddress != nil {
+		origin = d.HQAddress()
+	}
+	out := make(map[string]string, len(records))
+	for _, r := range records {
+		if handle, crew := strings.CutPrefix(r.Branch, "crewtree/"); r.HolderID != "" && crew && handle != "" {
+			out[r.alias()] = handle + "'s crew copy"
+			continue
+		}
+		app, repo, onHQ := hq.RepoOfURL(origin, recordRepo(r))
+		if !onHQ || doc.Mate == nil || doc.Mate.AppID == nil || *doc.Mate.AppID != app {
+			continue
+		}
+		if change := hq.LatestChangeOn(doc.Mate.Changes, repo, r.Branch); change != nil {
+			kind := "Change"
+			if change.State == hq.ChangeOpen && change.Standing.Draft != nil {
+				kind = "Draft"
+			}
+			name := fmt.Sprintf("%s #%d", kind, change.Number)
+			if change.Title != nil && *change.Title != "" {
+				name += " “" + *change.Title + "”"
+			}
+			out[r.alias()] = name
+		}
+	}
+	return out
 }
 
 func personActivity(v LeaseView, now time.Time) string {

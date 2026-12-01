@@ -79,6 +79,7 @@ type poolUsage struct {
 	yours []LeaseView
 	crew  []LeaseView // Mate-held records, by container number; only the Mate releases them.
 	runs  []VersionRunHolder
+	work  map[string]string // Mate's words for a held copy, by alias.
 	// stuck are the listed containers no lease holds that no acquire takes,
 	// each still a place of the pool (stuckContainer).
 	stuck []platform.SwarmContainer
@@ -150,6 +151,7 @@ func readPoolUsage(ctx context.Context, d LeaseDeps, rp *resolvedPool) poolUsage
 			u.yours = append(u.yours, v)
 		}
 	}
+	u.work = poolWorkNames(d, mine)
 	byNumber := func(a, b LeaseView) int { return cmp.Compare(leaseNumber(a.Alias), leaseNumber(b.Alias)) }
 	slices.SortFunc(u.yours, byNumber)
 	slices.SortFunc(u.crew, byNumber)
@@ -161,17 +163,15 @@ func readPoolUsage(ctx context.Context, d LeaseDeps, rp *resolvedPool) poolUsage
 	return u
 }
 
-// releaseCandidate is the lease of yours a full pool's refusal names the
-// release of: the first, oldest activity first, that a release would free
-// without losing what the guard reads and that is not in use now; the first
-// of all when none is.
-func (u poolUsage) releaseCandidate() string {
+// safeReleaseCandidate is the oldest checked checkout with no unsaved work
+// and no observed preview use.
+func (u poolUsage) safeReleaseCandidate() (LeaseView, bool) {
 	for _, v := range u.yours {
-		if u.read && releasable(v) {
-			return v.Alias
+		if u.read && !v.Unverified && livenessOf(v).previewSeen && releasable(v) {
+			return v, true
 		}
 	}
-	return u.yours[0].Alias
+	return LeaseView{}, false
 }
 
 // leasePoolFullError is an acquire refused because every container that could
@@ -186,18 +186,29 @@ func (u poolUsage) releaseCandidate() string {
 func leasePoolFullError(ctx context.Context, d LeaseDeps, rp *resolvedPool, se *platform.SwarmError) error {
 	pool := rp.svc.Name
 	u := readPoolUsage(ctx, d, rp)
+	atMaximum := se.AtServiceMaximum()
+	if d.StartSource.State != nil {
+		full := &LeasePoolFullError{pool: pool, usage: u, cause: se.Cause, atMaximum: atMaximum}
+		msg, advice := full.words(true)
+		full.PlatformError = platform.NewPlatformError(platform.ErrAPIError, msg, advice)
+		full.APICode, full.Cause = se.Reason, se
+		return full
+	}
 	var msg string
 	var advice []string
 	release := ""
 	switch {
 	case len(u.yours) > 0:
-		release = fmt.Sprintf("Release a lease of yours you no longer need — ask the person first if this conversation did not take it (zerops_lease action=release lease=%s)", u.releaseCandidate())
+		alias := u.yours[0].Alias
+		if candidate, ok := u.safeReleaseCandidate(); ok {
+			alias = candidate.Alias
+		}
+		release = fmt.Sprintf("Release a lease of yours you no longer need — ask the person first if this conversation did not take it (zerops_lease action=release lease=%s)", alias)
 	case len(u.crew) > 0:
 		release = "None of these leases is yours to release: only the Mate releases its crew's leases"
 	case u.listed && (len(u.runs) == 0 || u.otherHolders() > 0):
 		release = "None of these leases is yours: only their holders can release them"
 	}
-	atMaximum := se.AtServiceMaximum()
 	if se.Cause != "" && !atMaximum {
 		msg = fmt.Sprintf("Pool '%s' has no free container and the platform would not create another: %s%s", pool, se.Cause, u.countNote())
 		advice = append(advice, "Raising maxContainers will not help: the platform refused for another reason than the pool's maximum")
