@@ -71,7 +71,7 @@ type inventoryReceipt struct {
 	host    string
 	git     *inventoryGitRead
 	servers []inventoryServer
-	content map[string]inventoryContentProof
+	content *inventoryContentRead
 }
 
 func (r inventoryReceipt) apply(reads map[string]inventoryHostRead) {
@@ -82,7 +82,7 @@ func (r inventoryReceipt) apply(reads map[string]inventoryHostRead) {
 		read.checkouts = r.git.checkouts
 		read.branches = r.git.branches
 	case r.content != nil:
-		read.contentOnMain = r.content
+		read.content = r.content
 	default:
 		read.servers = r.servers
 	}
@@ -95,12 +95,12 @@ func observeInventory(ctx context.Context, d LeaseDeps, targets map[string]inven
 	var readers sync.WaitGroup
 	for host, target := range targets {
 		settlement := inventorySettlementFor(state, target)
-		read := inventoryHostRead{repo: target.repo, settledHeads: settlement.heads}
+		read := inventoryHostRead{app: target.app, repo: target.repo, settlement: settlement}
 		if target.lease != nil {
 			read.leaseRoot = target.root
 		}
 		reads[host] = read
-		readers.Go(func() { readInventoryHost(ctx, d, target, settlement.landings, receipts, &readers) })
+		readers.Go(func() { readInventoryHost(ctx, d, target, settlement, receipts, &readers) })
 	}
 	go func() {
 		readers.Wait()
@@ -132,7 +132,7 @@ observe:
 	return Inventory{}, errors.New("inventory: no host answered")
 }
 
-func readInventoryHost(ctx context.Context, d LeaseDeps, target inventoryTarget, landings []inventoryLanding, receipts chan<- inventoryReceipt, readers *sync.WaitGroup) {
+func readInventoryHost(ctx context.Context, d LeaseDeps, target inventoryTarget, settlement inventorySettlement, receipts chan<- inventoryReceipt, readers *sync.WaitGroup) {
 	if target.lease != nil {
 		lease := readLeaseOwnership(ctx, d, *target.lease)
 		switch {
@@ -160,9 +160,10 @@ func readInventoryHost(ctx context.Context, d LeaseDeps, target inventoryTarget,
 	}
 	receipts <- inventoryReceipt{host: target.host, git: &git}
 	if heads := git.contentHeads(); len(heads) != 0 {
-		content, err := readInventoryContent(ctx, d.SSH, target.host, target.root, landings, heads)
+		backing, lane := git.crewBacking(target)
+		content, err := readInventoryContent(ctx, d.SSH, target.host, target.root, settlement, heads, backing, lane)
 		if err == nil && ctx.Err() == nil {
-			receipts <- inventoryReceipt{host: target.host, content: content.held}
+			receipts <- inventoryReceipt{host: target.host, content: &content}
 		}
 	}
 }

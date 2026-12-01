@@ -8,7 +8,7 @@ import (
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
-// witness: internal/ops/inventory.go | checkedOut[branch.name] || branch.name == leaseDefaultBranch || branch.offMain == 0 → checkedOut[branch.name] || branch.name == leaseDefaultBranch || branch.unpushed == 0
+// witness: internal/ops/inventory.go | copy.path == read.leaseRoot && copy.unsaved == 0 && read.content != nil && read.content.crewBacking → false
 func TestInventory_INProjection_ReportsEachObservedCopyAndBranch(t *testing.T) {
 	t.Parallel()
 	const repo = "app"
@@ -124,6 +124,48 @@ func TestInventory_INProjection_ReportsEachObservedCopyAndBranch(t *testing.T) {
 			},
 		},
 		{
+			name: "a crew worktree represents its covered backing copy",
+			reads: map[string]inventoryHostRead{
+				"pool-1": {repo: repo, leaseRoot: LeaseWorkDir, answered: true,
+					content: &inventoryContentRead{crewBacking: true},
+					checkouts: []inventoryCheckout{
+						{path: LeaseWorkDir, branch: "crewtree/markup", head: "a", unpushed: 1},
+						{path: LeaseWorkDir + "/.crew/markup", branch: "crew/markup", head: "b", unpushed: 2},
+					},
+				},
+				"webdev": {repo: repo, answered: true, branches: []inventoryBranch{
+					{name: "crew/markup", head: "b", offMain: 2, unpushed: 2},
+					{name: "crew/markup", head: "c", offMain: 2, unpushed: 2},
+				}},
+			},
+			want: Inventory{
+				Hosts: []InventoryHost{{Host: "pool-1", Answered: true}, {Host: "webdev", Answered: true}},
+				Lines: []InventoryLine{
+					{Repo: repo, Host: "pool-1", Branch: "crew/markup", Head: "b", Kind: "worktree", Path: LeaseWorkDir + "/.crew/markup", Unpushed: 2},
+					{Repo: repo, Host: "webdev", Branch: "crew/markup", Head: "c", Kind: "branch", Unpushed: 2},
+				},
+			},
+		},
+		{
+			name: "dirty backing contains independent work",
+			reads: map[string]inventoryHostRead{
+				"pool-1": {repo: repo, leaseRoot: LeaseWorkDir, answered: true,
+					content: &inventoryContentRead{crewBacking: true},
+					checkouts: []inventoryCheckout{
+						{path: LeaseWorkDir, branch: "crewtree/markup", head: "a", unsaved: 1},
+						{path: LeaseWorkDir + "/.crew/markup", branch: "crew/markup", head: "b", unpushed: 2},
+					},
+				},
+			},
+			want: Inventory{
+				Hosts: []InventoryHost{{Host: "pool-1", Answered: true}},
+				Lines: []InventoryLine{
+					{Repo: repo, Host: "pool-1", Branch: "crewtree/markup", Head: "a", Kind: "lease", Alias: "pool-1", Unsaved: 1},
+					{Repo: repo, Host: "pool-1", Branch: "crew/markup", Head: "b", Kind: "worktree", Path: LeaseWorkDir + "/.crew/markup", Unpushed: 2},
+				},
+			},
+		},
+		{
 			name: "no repository has empty arrays",
 			want: Inventory{Hosts: []InventoryHost{}, Lines: []InventoryLine{}},
 		},
@@ -132,6 +174,8 @@ func TestInventory_INProjection_ReportsEachObservedCopyAndBranch(t *testing.T) {
 			t.Parallel()
 			if got := inventoryLines(tt.reads); !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("inventory = %+v, want %+v", got, tt.want)
+			} else {
+				t.Logf("inventory lines = %+v", got.Lines)
 			}
 		})
 	}
@@ -150,15 +194,22 @@ const (
 	inventorySecondLanding = "@@ merged-patches second\n" + inventoryNextPatch + " " + inventoryLandedTip + "\n"
 	inventorySplitHistory  = "@@ landing edit second\n@@ landing second first\n@@ landing first fork\n"
 	inventorySplitPatches  = inventoryFollowupPatches + inventorySplitHistory + inventoryFirstLanding + inventorySecondLanding
+
+	inventoryCopiedPatch = "@@ draft-tip " + inventoryLandedTip + " fork\n:100644 100644 base changed M\tsite.html\n" +
+		"@@ draft-patches " + inventoryLandedTip + " fork\n" + inventoryFirstPatch + " " + inventoryLandedTip + "\n"
+	inventoryExperimentPatch = "@@ draft-source " + inventoryFollowupTip + " fork 1\n" + inventoryFirstPatch + " " + inventoryFollowupTip + "\n"
+	inventoryExperimentMore  = "@@ draft-source " + inventoryFollowupTip + " fork 2\n" +
+		inventoryFirstPatch + " " + inventorySettledTip + "\n" + inventoryNextPatch + " " + inventoryFollowupTip + "\n"
 )
 
-// witness: internal/ops/inventory.go | (head == r.settledHeads[branch] || r.contentOnMain[head] != 0) → r.contentOnMain[head] != 0
+// witness: internal/ops/inventory.go | !r.settlement.open[branch] && r.content.inDraft[head] → false
 func TestInventory_INSettled_ReportsOnlyTheWorkStillOpen(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
 		name, head, facts string
 		unsaved           int
 		checkedOut        bool
+		open              bool
 		want              []InventoryLine
 	}{
 		{name: "settled branch with no copy", head: inventorySettledTip, want: []InventoryLine{}},
@@ -172,14 +223,28 @@ func TestInventory_INSettled_ReportsOnlyTheWorkStillOpen(t *testing.T) {
 		{name: "new commit on the same branch", head: inventoryFollowupTip, facts: inventoryFollowupPatches + inventorySplitHistory + inventoryFirstLanding, want: []InventoryLine{
 			{Repo: "app", Host: "dev", Branch: "topic", Head: inventoryFollowupTip, Kind: "branch", Unpushed: 1},
 		}},
+		{name: "experiment copied at another commit into a Draft", head: inventoryFollowupTip, checkedOut: true,
+			facts: inventoryCopiedPatch + inventoryExperimentPatch, want: []InventoryLine{}},
+		{name: "another Draft has the patch but this branch has its own Draft", head: inventoryFollowupTip, checkedOut: true, open: true,
+			facts: inventoryCopiedPatch + inventoryExperimentPatch, want: []InventoryLine{
+				{Repo: "app", Host: "dev", Branch: "topic", Head: inventoryFollowupTip, Kind: "worktree", Path: "/tmp/topic", Unpushed: 1},
+			}},
+		{name: "unpushed experiment follow-up stays", head: inventoryFollowupTip, facts: inventoryCopiedPatch + inventoryExperimentMore, want: []InventoryLine{
+			{Repo: "app", Host: "dev", Branch: "topic", Head: inventoryFollowupTip, Kind: "branch", Unpushed: 1},
+		}},
+		{name: "unsaved experiment follow-up stays", head: inventoryFollowupTip, checkedOut: true, unsaved: 1,
+			facts: inventoryCopiedPatch + inventoryExperimentPatch, want: []InventoryLine{
+				{Repo: "app", Host: "dev", Branch: "topic", Head: inventoryFollowupTip, Kind: "worktree", Path: "/tmp/topic", Unsaved: 1},
+			}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+			content := inventoryContentOnMain(tt.facts)
 			read := inventoryHostRead{
 				repo: "app", answered: true,
-				settledHeads:  map[string]string{"topic": inventorySettledTip},
-				contentOnMain: inventoryContentOnMain(tt.facts).held,
-				branches:      []inventoryBranch{{name: "topic", head: tt.head, unpushed: 1, offMain: 1}},
+				settlement: inventorySettlement{heads: map[string]string{"topic": inventorySettledTip}, open: map[string]bool{"topic": tt.open}},
+				content:    &content,
+				branches:   []inventoryBranch{{name: "topic", head: tt.head, unpushed: 1, offMain: 1}},
 			}
 			if tt.checkedOut {
 				read.checkouts = []inventoryCheckout{{path: "/tmp/topic", branch: "topic", head: tt.head, unsaved: tt.unsaved, unpushed: 1}}
@@ -188,6 +253,7 @@ func TestInventory_INSettled_ReportsOnlyTheWorkStillOpen(t *testing.T) {
 			if !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("inventory lines = %+v, want %+v", got, tt.want)
 			}
+			t.Logf("inventory lines = %+v", got)
 		})
 	}
 }

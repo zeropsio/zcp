@@ -2778,8 +2778,10 @@ checkout names `HEAD` as its branch.
   repository's main history. Main itself has no branch-only line.
 
 The inventory omits a change's merged or dropped branch at its settled head and clean work
-whose content already landed on main, including by squash. A checkout with later work can
-still report it. The Mate deletes the settled local branch once no checkout uses it.
+whose content already landed on main, including by squash. An open Draft that provably
+contains a piece's work replaces its independent line. A checkout with later work keeps its
+line. A crew worktree represents its clean backing copy when it contains that copy's head.
+The Mate deletes a settled local branch once no checkout uses it.
 
 `unsaved` counts files with uncommitted changes. For commits still open as work, `unpushed` counts those missing from the
 branch's local tracking ref for HQ Git, or from its local tracking ref for main when the branch

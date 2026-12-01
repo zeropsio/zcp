@@ -20,6 +20,7 @@ func TestInventory_INRead_ObservesWorkWithoutTakingLeaseLocks(t *testing.T) {
 	t.Parallel()
 	const alias = "devpool-3"
 	const head = "1111111111111111111111111111111111111111"
+	app, draftHead := "app", inventoryLandedTip
 	leased := InventoryLine{Repo: "app", Host: alias, Kind: "lease", Alias: alias, Branch: "feat", Head: head, Unsaved: 2, Unpushed: 1}
 	plain := InventoryLine{Repo: "app", Host: "webdev", Kind: "worktree", Path: DevRepoRoot, Branch: "feat", Head: head, Unsaved: 2, Unpushed: 1}
 	for _, tt := range []struct {
@@ -29,6 +30,7 @@ func TestInventory_INRead_ObservesWorkWithoutTakingLeaseLocks(t *testing.T) {
 		silent      string
 		plain       bool
 		slowContent bool
+		draft       bool
 		wantHosts   []InventoryHost
 		wantLines   []InventoryLine
 	}{
@@ -52,6 +54,11 @@ func TestInventory_INRead_ObservesWorkWithoutTakingLeaseLocks(t *testing.T) {
 			wantHosts: []InventoryHost{{Host: "webdev", Answered: true}}, wantLines: []InventoryLine{plain},
 		},
 		{
+			name:  "a patch-copied experiment is represented by its Draft",
+			plain: true, draft: true,
+			wantHosts: []InventoryHost{{Host: "webdev", Answered: true}}, wantLines: []InventoryLine{},
+		},
+		{
 			name:      "no repository needs no project access",
 			wantHosts: []InventoryHost{}, wantLines: []InventoryLine{},
 		},
@@ -70,6 +77,13 @@ func TestInventory_INRead_ObservesWorkWithoutTakingLeaseLocks(t *testing.T) {
 			if tt.plain {
 				services = append(services, InventoryService{Host: "webdev", Repo: "app", Root: DevRepoRoot})
 			}
+			const origin = "https://hq.example.test"
+			var state hq.MateState
+			if tt.draft {
+				services[0].RemoteURL = origin + "/git/org/app/app.git"
+				state.AppID = &app
+				state.Changes = []hq.MateChange{{Repo: "app", Branch: "combined", State: hq.ChangeOpen, Head: &draftHead, Number: 7}}
+			}
 			ssh := &ctxSSH{fn: func(ctx context.Context, host, cmd string) ([]byte, error) {
 				if tt.released {
 					t.Error("inventory read a released place over SSH")
@@ -86,13 +100,23 @@ func TestInventory_INRead_ObservesWorkWithoutTakingLeaseLocks(t *testing.T) {
 					return nil, ctx.Err()
 				}
 				if strings.Contains(cmd, "@@ tip") {
+					if tt.draft {
+						if !strings.HasSuffix(cmd, " '"+draftHead+"' '' '' '"+head+"'") {
+							t.Errorf("inventory did not address HQ's Draft head")
+						}
+						return []byte(inventoryCopiedPatch + strings.Replace(inventoryExperimentPatch, inventoryFollowupTip, head, 2)), nil
+					}
 					if tt.slowContent {
 						<-ctx.Done()
 						return nil, ctx.Err()
 					}
 					return nil, nil
 				}
-				return []byte(strings.Join([]string{"@@ inventory", DevRepoRoot, "feat", head, "2", "1", "@@ branches", "feat", head, "1", "1", "@@ done", ""}, "\x00")), nil
+				files := "2"
+				if tt.draft {
+					files = "0"
+				}
+				return []byte(strings.Join([]string{"@@ inventory", DevRepoRoot, "feat", head, files, "1", "@@ branches", "feat", head, "1", "1", "@@ done", ""}, "\x00")), nil
 			}}
 			fx.deps.SSH = ssh
 			var before []leaseRecord
@@ -115,7 +139,7 @@ func TestInventory_INRead_ObservesWorkWithoutTakingLeaseLocks(t *testing.T) {
 				start := time.Now()
 				ctx, cancel := context.WithTimeout(context.Background(), budget)
 				defer cancel()
-				got, err := ReadInventory(ctx, fx.stateDir, "", hq.MateState{}, services, func(context.Context) (LeaseDeps, error) {
+				got, err := ReadInventory(ctx, fx.stateDir, origin, state, services, func(context.Context) (LeaseDeps, error) {
 					if len(services) == 0 {
 						t.Error("an empty inventory resolved project access")
 					}

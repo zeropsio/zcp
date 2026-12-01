@@ -101,6 +101,28 @@ type inventoryGitRead struct {
 	branches  []inventoryBranch
 }
 
+// A leased crew workspace has a backing checkout and the builder's Git
+// worktree in the same repository. The copy carrying the work represents both
+// only while it contains the backing checkout's entire history.
+func (r inventoryGitRead) crewBacking(target inventoryTarget) (backing, lane string) {
+	if target.lease == nil || target.lease.HolderID == "" {
+		return "", ""
+	}
+	handle, ok := strings.CutPrefix(target.lease.Branch, "crewtree/")
+	if !ok || handle == "" {
+		return "", ""
+	}
+	for _, copy := range r.checkouts {
+		switch {
+		case copy.path == target.root && copy.branch == target.lease.Branch:
+			backing = copy.head
+		case copy.path == path.Join(target.root, ".crew", handle) && copy.branch == "crew/"+handle:
+			lane = copy.head
+		}
+	}
+	return backing, lane
+}
+
 func readInventoryGit(ctx context.Context, ssh SSHDeployer, host, root string) (inventoryGitRead, error) {
 	cmd := "/bin/sh -c " + shellQuote(inventoryGitScript) + " sh " + shellQuote(root) + " " + shellQuote(inventoryWorktreeScript)
 	output, err := ssh.ExecSSH(ctx, host, cmd)

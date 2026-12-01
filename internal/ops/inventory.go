@@ -36,13 +36,13 @@ type InventoryLine struct {
 }
 
 type inventoryHostRead struct {
-	repo, leaseRoot string
-	answered        bool
-	checkouts       []inventoryCheckout
-	branches        []inventoryBranch
-	servers         []inventoryServer
-	contentOnMain   map[string]inventoryContentProof
-	settledHeads    map[string]string
+	app, repo, leaseRoot string
+	answered             bool
+	checkouts            []inventoryCheckout
+	branches             []inventoryBranch
+	servers              []inventoryServer
+	content              *inventoryContentRead
+	settlement           inventorySettlement
 }
 
 type inventoryCheckout struct {
@@ -61,11 +61,27 @@ type inventoryServer struct {
 }
 
 func (r inventoryHostRead) settled(branch, head string) bool {
-	return head != "" && (head == r.settledHeads[branch] || r.contentOnMain[head] != 0)
+	return head != "" && (head == r.settlement.heads[branch] || r.content != nil && (r.content.held[head] != 0 ||
+		!r.settlement.open[branch] && r.content.inDraft[head]))
+}
+
+type inventoryBranchIdentity struct {
+	app, repo, branch, head string
 }
 
 func inventoryLines(reads map[string]inventoryHostRead) Inventory {
 	out := Inventory{Hosts: make([]InventoryHost, 0, len(reads)), Lines: []InventoryLine{}}
+	represented := make(map[inventoryBranchIdentity]bool)
+	for _, read := range reads {
+		if !read.answered {
+			continue
+		}
+		for _, copy := range read.checkouts {
+			if copy.head != "" {
+				represented[inventoryBranchIdentity{read.app, read.repo, copy.branch, copy.head}] = true
+			}
+		}
+	}
 	for _, host := range slices.Sorted(maps.Keys(reads)) {
 		read := reads[host]
 		out.Hosts = append(out.Hosts, InventoryHost{Host: host, Answered: read.answered})
@@ -77,6 +93,9 @@ func inventoryLines(reads map[string]inventoryHostRead) Inventory {
 		addresses := inventoryAddresses(read.checkouts, read.servers)
 		for i, copy := range read.checkouts {
 			checkedOut[copy.branch] = true
+			if copy.path == read.leaseRoot && copy.unsaved == 0 && read.content != nil && read.content.crewBacking {
+				continue
+			}
 			if read.settled(copy.branch, copy.head) {
 				if copy.unsaved == 0 {
 					continue
@@ -97,6 +116,11 @@ func inventoryLines(reads map[string]inventoryHostRead) Inventory {
 			if read.settled(branch.name, branch.head) {
 				continue
 			}
+			identity := inventoryBranchIdentity{read.app, read.repo, branch.name, branch.head}
+			if represented[identity] {
+				continue
+			}
+			represented[identity] = true
 			out.Lines = append(out.Lines, InventoryLine{Repo: read.repo, Host: host, Branch: branch.name,
 				Head: branch.head, Kind: "branch", Unpushed: branch.unpushed})
 		}

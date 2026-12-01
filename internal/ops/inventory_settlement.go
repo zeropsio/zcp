@@ -14,9 +14,10 @@ import (
 )
 
 type inventorySettlement struct {
-	heads    map[string]string
-	open     map[string]bool
-	landings []inventoryLanding
+	heads      map[string]string
+	open       map[string]bool
+	landings   []inventoryLanding
+	draftHeads []string
 }
 
 type inventoryLanding struct {
@@ -43,10 +44,15 @@ func inventorySettlementFor(state hq.MateState, target inventoryTarget) inventor
 		}
 		if !change.Settled() {
 			settlement.open[change.Branch] = true
+			if change.State == hq.ChangeOpen && change.Head != nil && topology.IsCommitID(*change.Head) {
+				settlement.draftHeads = append(settlement.draftHeads, *change.Head)
+			}
 		} else if knownHead {
 			settlement.heads[change.Branch] = *head
 		}
 	}
+	slices.Sort(settlement.draftHeads)
+	settlement.draftHeads = slices.Compact(settlement.draftHeads)
 	return settlement
 }
 
@@ -112,7 +118,7 @@ func pruneInventoryHost(ctx context.Context, d LeaseDeps, target inventoryTarget
 	var read inventoryContentRead
 	var readErr error
 	if len(settlement.landings) != 0 {
-		read, readErr = readInventoryContent(ctx, d.SSH, host, target.root, settlement.landings, nil)
+		read, readErr = readInventoryContent(ctx, d.SSH, host, target.root, inventorySettlement{landings: settlement.landings}, nil, "", "")
 	}
 	heads := inventoryPruneHeads(settlement, read)
 	if len(heads) != 0 {

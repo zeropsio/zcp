@@ -17,8 +17,14 @@ export LC_ALL=C GIT_OPTIONAL_LOCKS=0 GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL=''
 set -f
 tree=$1
 landings=$2
-shift 2
+drafts=$3
+backing=$4
+lane=$5
+shift 5
 [ -e "$tree/.git" ] || [ -L "$tree/.git" ] || exit 0
+if [ -n "$backing" ] && [ -n "$lane" ] && git -C "$tree" merge-base --is-ancestor "$backing" "$lane" 2>/dev/null; then
+	printf '@@ crew-backing\n'
+fi
 main=$(ref_tip refs/remotes/origin/main) || exit 1
 [ -n "$main" ] || exit 0
 entries() {
@@ -26,10 +32,12 @@ entries() {
 }
 # Keep a failed diff visible even when patch-id accepts the partial input.
 patch_ids() {
+	mode=$1
+	shift
 	{
 		{ git -C "$tree" log --format=%H --no-show-signature --patch --binary --diff-merges=first-parent \
 			--no-color --no-ext-diff --no-textconv --no-renames "$@" -- 2>/dev/null || printf 'incomplete\n' >&3; } |
-			git -C "$tree" patch-id --stable
+			git -C "$tree" patch-id "$mode"
 	} 3>&1 || printf 'incomplete\n'
 }
 patches_only=
@@ -58,16 +66,30 @@ for head do
 			raw_needed=1
 			printf '@@ tip %s %s\n%s\n' "$head" "$fork" "$delta"
 		fi
+		if [ -n "$drafts" ] && [ -n "$delta" ]; then
+			count=$(git -C "$tree" rev-list --count "$fork..$head") || continue
+			printf '@@ draft-source %s %s %s\n' "$head" "$fork" "$count"
+			patch_ids --verbatim "$fork..$head"
+		fi
+		# An empty working delta still needs landing evidence for pruning.
 		[ -n "$delta" ] || [ -n "$landings" ] || continue
 	fi
 	forks="$forks $fork"
 	if [ -n "$landings" ]; then
 		count=$(git -C "$tree" rev-list --count "$fork..$head") || continue
 		printf '@@ tip-patches %s %s %s\n' "$head" "$fork" "$count"
-		patch_ids "$fork..$head"
+		patch_ids --stable "$fork..$head"
 	fi
 done
 [ -n "$forks" ] || exit 0
+for draft in $drafts; do
+	fork=$(git -C "$tree" merge-base "$main" "$draft" 2>/dev/null) || continue
+	delta=$(entries "$fork" "$draft" 2>/dev/null) || continue
+	[ -n "$delta" ] || continue
+	printf '@@ draft-tip %s %s\n%s\n' "$draft" "$fork" "$delta"
+	printf '@@ draft-patches %s %s\n' "$draft" "$fork"
+	patch_ids --verbatim "$fork..$draft"
+done
 cut=$(git -C "$tree" merge-base --octopus "$main" $forks) || exit 1
 set --
 if [ -n "$raw_needed" ]; then
@@ -82,27 +104,28 @@ for landing in $landings; do
 	base=$(ref_tip "$merge^1") || continue
 	[ -n "$base" ] || continue
 	printf '@@ merged-patches %s\n' "$merge"
-	patch_ids "$source" "^$base"
+	patch_ids --stable "$source" "^$base"
 done
 `
 
 // With heads supplied, read their content. With none, observe the unused local
 // branch refs and collect only the evidence needed for pruning them.
-func readInventoryContent(ctx context.Context, ssh SSHDeployer, host, root string, landings []inventoryLanding, heads []string) (inventoryContentRead, error) {
-	output, err := ssh.ExecSSH(ctx, host, inventoryContentCommand(root, landings, heads))
+func readInventoryContent(ctx context.Context, ssh SSHDeployer, host, root string, settlement inventorySettlement, heads []string, backing, lane string) (inventoryContentRead, error) {
+	output, err := ssh.ExecSSH(ctx, host, inventoryContentCommand(root, settlement, heads, backing, lane))
 	if err != nil {
 		return inventoryContentRead{}, fmt.Errorf("read inventory Git content: %w", err)
 	}
 	return inventoryContentOnMain(string(output)), nil
 }
 
-func inventoryContentCommand(root string, landings []inventoryLanding, heads []string) string {
+func inventoryContentCommand(root string, settlement inventorySettlement, heads []string, backing, lane string) string {
 	var merged strings.Builder
-	for _, landing := range landings {
+	for _, landing := range settlement.landings {
 		merged.WriteString(landing.merge + ":" + landing.head + " ")
 	}
 	var cmd strings.Builder
 	cmd.WriteString("/bin/sh -c " + shellQuote(inventoryContentScript) + " sh " + shellQuote(root) + " " + shellQuote(merged.String()))
+	cmd.WriteString(" " + shellQuote(strings.Join(settlement.draftHeads, " ")) + " " + shellQuote(backing) + " " + shellQuote(lane))
 	for _, head := range heads {
 		cmd.WriteString(" " + shellQuote(head))
 	}
@@ -127,8 +150,10 @@ const (
 )
 
 type inventoryContentRead struct {
-	held     map[string]inventoryContentProof
-	branches map[string]string
+	held        map[string]inventoryContentProof
+	branches    map[string]string
+	inDraft     map[string]bool
+	crewBacking bool
 }
 
 // The log is newest first. A squash can cover the branch only after its
@@ -138,6 +163,8 @@ func inventoryContentOnMain(output string) inventoryContentRead {
 	forkAt := make(map[string]int)
 	var tips []inventoryTipDelta
 	var tipPatches []inventoryTipPatches
+	var draftTips []inventoryTipDelta
+	var draftSources, draftPatches []inventoryTipPatches
 	mergedPatches := make(map[string][]string)
 	var history []map[string]bool
 	var current map[string]inventoryTreeEntry
@@ -145,12 +172,23 @@ func inventoryContentOnMain(output string) inventoryContentRead {
 		first, raw, _ := strings.Cut(block, "\n")
 		fields := strings.Fields(first)
 		switch {
+		case first == "crew-backing":
+			read.crewBacking = true
 		case len(fields) == 2 && fields[0] == "held":
 			read.held[fields[1]] = inventoryTreeHeld
 		case len(fields) == 3 && fields[0] == "branch" && topology.IsCommitID(fields[2]):
 			read.branches[fields[1]] = fields[2]
 		case len(fields) == 3 && fields[0] == "tip" && strings.HasPrefix(raw, ":"):
 			tips = append(tips, inventoryTipDelta{fields[1], fields[2], strings.Split(strings.TrimRight(raw, "\n"), "\n")})
+		case len(fields) == 3 && fields[0] == "draft-tip" && strings.HasPrefix(raw, ":"):
+			draftTips = append(draftTips, inventoryTipDelta{fields[1], fields[2], strings.Split(strings.TrimRight(raw, "\n"), "\n")})
+		case len(fields) == 3 && fields[0] == "draft-patches":
+			draftPatches = append(draftPatches, inventoryTipPatches{fields[1], fields[2], readInventoryPatchIDs(raw)})
+		case len(fields) == 4 && fields[0] == "draft-source":
+			count, _ := strconv.Atoi(fields[3])
+			if ids := readInventoryPatchIDs(raw); count > 0 && len(ids) == count {
+				draftSources = append(draftSources, inventoryTipPatches{fields[1], fields[2], ids})
+			}
 		case len(fields) == 4 && fields[0] == "tip-patches":
 			count, _ := strconv.Atoi(fields[3])
 			ids := readInventoryPatchIDs(raw)
@@ -200,7 +238,32 @@ func inventoryContentOnMain(output string) inventoryContentRead {
 			read.held[tip.head] = inventoryPatchesHeld
 		}
 	}
+	read.inDraft = inventoryDraftCoverage(tips, draftTips, draftSources, draftPatches)
 	return read
+}
+
+// Each piece must be proved in one HQ Draft from the same fork. Verbatim
+// patch IDs preserve whitespace, and an incomplete source proves nothing.
+func inventoryDraftCoverage(tips, drafts []inventoryTipDelta, sources, patches []inventoryTipPatches) map[string]bool {
+	if len(drafts) == 0 {
+		return nil
+	}
+	covered := make(map[string]bool)
+	for _, draft := range drafts {
+		for _, tip := range tips {
+			if tip.fork == draft.fork && !slices.ContainsFunc(tip.entries, func(entry string) bool { return !slices.Contains(draft.entries, entry) }) {
+				covered[tip.head] = true
+			}
+		}
+	}
+	for _, draft := range patches {
+		for _, tip := range sources {
+			if tip.fork == draft.fork && !slices.ContainsFunc(tip.ids, func(id string) bool { return !slices.Contains(draft.ids, id) }) {
+				covered[tip.head] = true
+			}
+		}
+	}
+	return covered
 }
 
 func readInventoryPatchIDs(raw string) []string {
