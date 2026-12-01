@@ -281,6 +281,27 @@ type standupSource struct {
 	tier      workflow.MateTier
 }
 
+// recipeRepoHasMain is whether the application's recipe repository has a
+// main, as the Mate's state names its repositories: false only when the
+// state says it has none — an application made without a recipe — and true
+// when the state cannot say.
+func recipeRepoHasMain(hqc hq.Client, repo string) bool {
+	state, err := hqc.ReadMateState()
+	return err != nil || repoHasMain(state.Repos, repo)
+}
+
+// repoHasMain is whether repos, the application's repositories as the
+// Mate's state names them, give repo a main: false only for a repo listed
+// with none, true when the list does not say.
+func repoHasMain(repos []hq.MateRepo, repo string) bool {
+	for _, r := range repos {
+		if r.Name == repo {
+			return r.MainHead != nil
+		}
+	}
+	return true
+}
+
 // readTier reads the AI Agent tier on main of the recipe repository of the
 // application HQ holds the Mate in, and parses it. An HQ that does not answer
 // is waited on, bounded (F1); a refusal stops at once with HQ's words (F12).
@@ -323,6 +344,12 @@ func (d standupDeps) readTier(ctx context.Context, hqc hq.Client, progress *stan
 			fmt.Sprintf("Could not read %s@%s:%s from HQ: %v.", src.groupRepo, hqBase, path, err))
 	}
 	if read.State != hq.RecipePresent {
+		if !recipeRepoHasMain(hqc, src.groupRepo) {
+			s := stop(platform.ErrPrerequisiteMissing, nil,
+				fmt.Sprintf("This application has no recipe: its recipe repository %s has no %s, so there is nothing to stand up from.", src.groupRepo, hqBase))
+			s.suggestion = "Nothing was touched. Set the application up from its code instead: zerops_workflow action=\"start\" workflow=\"bootstrap\" intent=\"<what the code is>\", whose plan creates each part as a dev pool beside its stage."
+			return standupSource{}, s
+		}
 		return standupSource{}, stop(platform.ErrPrerequisiteMissing, nil,
 			fmt.Sprintf("%s has no %s on %s: the project's recipe is not merged yet, so there is nothing to stand up from.",
 				src.groupRepo, path, hqBase))

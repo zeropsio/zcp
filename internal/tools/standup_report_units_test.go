@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
@@ -144,5 +145,30 @@ func TestStandupReport_SRSetupChange_TheSetupChangeIsTheFirstWork(t *testing.T) 
 	}
 	if !strings.Contains(plan, `branch="mate-setup"`) {
 		t.Errorf("the plan's lease is not on the setup branch:\n%s", plan)
+	}
+}
+
+// SR-NO-RECIPE — An application whose recipe repository has no main has no
+// recipe at all: the stand-up says so and sends the agent to the bootstrap,
+// never "not merged yet"; a recipe repository the state does not list, or
+// one with a main, keeps the recipe's own refusal.
+// witness: internal/tools/standup.go | return r.MainHead != nil → return true
+func TestStandupReport_SRNoRecipe_AnApplicationWithoutARecipe(t *testing.T) {
+	t.Parallel()
+	head := "abc123"
+	tests := []struct {
+		name  string
+		repos []hq.MateRepo
+		want  bool
+	}{
+		{"recipe repository with no main", []hq.MateRepo{{Name: "group"}, {Name: "docs", MainHead: &head}}, false},
+		{"recipe repository with a main", []hq.MateRepo{{Name: "group", MainHead: &head}}, true},
+		{"not listed", []hq.MateRepo{{Name: "docs", MainHead: &head}}, true},
+		{"an HQ that lists no repositories", nil, true},
+	}
+	for _, tt := range tests {
+		if got := repoHasMain(tt.repos, "group"); got != tt.want {
+			t.Errorf("%s: repoHasMain = %v, want %v", tt.name, got, tt.want)
+		}
 	}
 }
