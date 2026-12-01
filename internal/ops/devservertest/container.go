@@ -270,6 +270,9 @@ func (c *Container) ExecSSHStdio(_ context.Context, _, command string, _ io.Read
 	if !strings.Contains(command, "zcp-devsup ctl copy-state") || !c.Installed || !c.Running || !slices.Contains(c.Capabilities, devsup.CapabilityCopyState) {
 		return 1, errors.New("copy-state wait unavailable")
 	}
+	if strings.Contains(command, " --after-servers ") && !slices.Contains(c.Capabilities, devsup.CapabilityCopyServers) {
+		return 1, errors.New("copy-servers unavailable")
+	}
 	declaration, err := devsup.ParseDeclaration([]byte(c.Declaration))
 	if err != nil {
 		return 1, fmt.Errorf("parse wait declaration: %w", err)
@@ -281,6 +284,9 @@ func (c *Container) ExecSSHStdio(_ context.Context, _, command string, _ io.Read
 	answer, ok := c.WaitFinds[preview.Name]
 	if !ok {
 		return 1, errors.New("no next copy state")
+	}
+	if server := c.Servers[preview.Name]; server != nil {
+		server.Status, server.Exit = answer.Status, answer.Exit
 	}
 	if _, err := io.WriteString(stdout, encode(map[string]any{"status": answer.Status})); err != nil {
 		return 1, fmt.Errorf("write wait answer: %w", err)

@@ -116,13 +116,13 @@ func portFree(port int) bool {
 		return false
 	}
 	_ = l.Close()
-	return !portAccepts(port)
+	return !portAccepts(context.Background(), port)
 }
 
 // portAccepts reports whether something accepts TCP on the loopback port.
-func portAccepts(port int) bool {
+func portAccepts(ctx context.Context, port int) bool {
 	d := net.Dialer{Timeout: 200 * time.Millisecond}
-	c, err := d.DialContext(context.Background(), "tcp", "127.0.0.1:"+strconv.Itoa(port))
+	c, err := d.DialContext(ctx, "tcp", "127.0.0.1:"+strconv.Itoa(port))
 	if err != nil {
 		return false
 	}

@@ -18,10 +18,17 @@ type copyStateSSH interface {
 
 // copyServerState is one read-only snapshot or one held supervisor wait.
 // The wait uses the SSH transport without ExecSSH's five-minute ceiling.
-func copyServerState(ctx context.Context, ssh SSHDeployer, host string, after devsup.Status) (devsup.Status, error) {
+func copyServerState(ctx context.Context, ssh SSHDeployer, host string, after devsup.Status, servers map[string]devsup.Status) (devsup.Status, error) {
 	cmd := "zcp-devsup ctl copy-state"
 	if after != "" {
 		cmd += " --after " + shellQuote(string(after))
+	}
+	if servers != nil {
+		raw, err := json.Marshal(servers)
+		if err != nil {
+			return "", fmt.Errorf("encode copy wait server statuses: %w", err)
+		}
+		cmd += " --after-servers " + shellQuote(string(raw))
 	}
 	cmd += " --json"
 	var output []byte
@@ -91,7 +98,7 @@ func ReportMateCopy(ctx context.Context, d LeaseDeps, statusPath string, target 
 	case ds == nil:
 	case ds.Supervisor.Supports(devsup.CapabilityCopyState):
 		var status devsup.Status
-		status, readErr = copyServerState(ctx, d.SSH, target.Hostname, "")
+		status, readErr = copyServerState(ctx, d.SSH, target.Hostname, "", nil)
 		if readErr == nil {
 			event = mate.CopyEvent{Kind: mate.CopyReport, Report: string(status)}
 		}
@@ -128,50 +135,65 @@ func statusCopyReport(ds *DevServers, service string) (devsup.Status, bool) {
 	return state.Status, true
 }
 
-// AwaitMateServer holds one wait for a copy and writes its answer only over
-// the state on which it was armed. A lost connection writes unknown once. A
-// supervisor without the copy-state verb holds no wait: its copy keeps the
-// state its last report gave, and nothing is written (a write would arm the
-// next wait on the same state). If
-// publishing an answer fails, next names the answered state so the observer
-// can wait for its next transition without retrying the failed write.
-func AwaitMateServer(ctx context.Context, d LeaseDeps, statusPath, root string, target MateCopyTarget) (next mate.CopyState, err error) {
+// AwaitMateServer holds one wait for a copy and refreshes the server list
+// when the supervisor answers. A lost connection writes unknown once. A
+// supervisor without copy-state holds no wait. If publishing fails, next
+// carries the observation to wait from without retrying the failed write.
+func AwaitMateServer(ctx context.Context, d LeaseDeps, statusPath, root string, target MateCopyTarget) (next MateCopyTarget, err error) {
 	if target.Pool != "" {
 		lease, ok, err := LeaseTargetChecked(ctx, d, target.Hostname, "observed")
 		if err != nil {
-			return "", recordLostCopy(ctx, d, statusPath, target, err)
+			return next, recordLostCopy(ctx, d, statusPath, target, err)
 		}
 		if !ok || lease.AcquiredAt != target.AcquiredAt || lease.Branch != target.Branch {
-			return "", nil
+			return next, nil
 		}
 		if lease.Parked {
 			if err := StoreMateCopyEvent(d.StateDir, statusPath, target, mate.CopyEvent{Kind: mate.CopyPark}, d.now().UTC(), target.StateAt); err != nil {
-				return "", fmt.Errorf("store parked copy: %w", err)
+				return next, fmt.Errorf("store parked copy: %w", err)
 			}
-			return "", nil
+			return next, nil
 		}
 	}
 	ds, err := readDevServers(ctx, d.SSH, target.Hostname, root, d.now)
 	if err != nil {
-		return "", recordLostCopy(ctx, d, statusPath, target, err)
+		return next, recordLostCopy(ctx, d, statusPath, target, err)
 	}
 	if !ds.Supervisor.Supports(devsup.CapabilityCopyState) {
-		return "", nil
+		return next, nil
 	}
 	after := copyWaitAfter(target.State)
 	if after == "" {
-		return "", nil
+		return next, nil
 	}
-	status, err := copyServerState(ctx, d.SSH, target.Hostname, after)
+	var statuses map[string]devsup.Status
+	if ds.Supervisor.Supports(devsup.CapabilityCopyServers) {
+		statuses = map[string]devsup.Status{}
+		if target.DevServers != nil {
+			for _, server := range *target.DevServers {
+				statuses[server.Name] = devsup.Status(server.Status)
+			}
+		}
+	}
+	status, err := copyServerState(ctx, d.SSH, target.Hostname, after, statuses)
 	if err != nil {
-		return "", recordLostCopy(ctx, d, statusPath, target, err)
+		return next, recordLostCopy(ctx, d, statusPath, target, err)
 	}
+	at := d.now().UTC()
+	read, err := readDevServers(ctx, d.SSH, target.Hostname, root, d.now)
+	if err != nil {
+		return next, recordLostCopy(ctx, d, statusPath, target, err)
+	}
+	read.Service = target.Pool
+	servers := DevServerStates(ctx, d.Client, d.ProjectID, &DevServerResult{Hostname: target.Hostname, Pool: target.Pool, Read: read})
 	event := mate.CopyEvent{Kind: mate.CopyReport, Report: string(status)}
-	if err := StoreMateCopyEvent(d.StateDir, statusPath, target, event, d.now().UTC(), target.StateAt); err != nil {
-		next, _ = mate.NextCopyState(target.State, event)
+	if err := storeMateCopyEvent(d.StateDir, statusPath, target, event, at, target.StateAt, &mateCopyServerRead{servers, read.ReadAt}); err != nil {
+		next = target
+		next.State, _ = mate.NextCopyState(target.State, event)
+		next.DevServers = &servers
 		return next, fmt.Errorf("store waited copy: %w", err)
 	}
-	return "", nil
+	return next, nil
 }
 
 func recordLostCopy(ctx context.Context, d LeaseDeps, statusPath string, target MateCopyTarget, cause error) error {

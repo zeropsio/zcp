@@ -1327,9 +1327,12 @@ func (sv *server) facts() statusFacts {
 // status derives the server's status now; it probes the port of a live group
 // whose healthPath answered, so it runs outside mu, on a copy.
 func (sv *server) status() Status {
-	f := sv.facts()
+	return sv.facts().currentStatus(context.Background())
+}
+
+func (f statusFacts) currentStatus(ctx context.Context) Status {
 	if f.live && f.port > 0 && f.answered {
-		f.accepts = portAccepts(f.port)
+		f.accepts = portAccepts(ctx, f.port)
 	}
 	return deriveStatus(f)
 }
@@ -1399,9 +1402,10 @@ type CopySnapshot struct {
 	Status Status `json:"status"`
 }
 
-// WaitCopy captures the state and receipt under the same lock. It does not
-// probe the port: losing a listener while its leader lives emits no transition.
-func (s *Supervisor) WaitCopy(ctx context.Context, after Status) (CopySnapshot, error) {
+// WaitCopy captures the state and receipt under the same lock. The preview
+// state uses transition facts alone. When the caller includes named statuses,
+// each receipt also checks those against the same status read as ctl status.
+func (s *Supervisor) WaitCopy(ctx context.Context, after Status, afterServers map[string]Status) (CopySnapshot, error) {
 	switch after {
 	case "", StatusStopped, StatusStarting, StatusRunning, StatusCrashed:
 	default:
@@ -1418,10 +1422,23 @@ func (s *Supervisor) WaitCopy(ctx context.Context, after Status) (CopySnapshot, 
 				status = StatusCrashed
 			}
 		}
-		changed := s.changedLocked()
-		s.mu.Unlock()
-		if after == "" || status != after {
+		if after == "" || status != after || (afterServers != nil && len(s.servers) != len(afterServers)) {
+			s.mu.Unlock()
 			return CopySnapshot{Status: status}, nil
+		}
+		changed := s.changedLocked()
+		var servers map[string]statusFacts
+		if len(afterServers) > 0 {
+			servers = make(map[string]statusFacts, len(s.servers))
+			for name, sv := range s.servers {
+				servers[name] = sv.facts()
+			}
+		}
+		s.mu.Unlock()
+		for name, facts := range servers {
+			if facts.currentStatus(ctx) != afterServers[name] {
+				return CopySnapshot{Status: status}, nil
+			}
 		}
 		select {
 		case <-ctx.Done():

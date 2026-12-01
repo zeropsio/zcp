@@ -159,7 +159,7 @@ func eventually(t *testing.T, what string, cond func() bool) {
 }
 
 func listening(port int) bool {
-	return portAccepts(port)
+	return portAccepts(context.Background(), port)
 }
 
 // processAlive reports whether pid exists and is not a zombie we already reaped.

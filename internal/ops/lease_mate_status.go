@@ -165,9 +165,8 @@ func StoreMateLeaseServers(stateDir, statusPath string, target LeaseTargetInfo, 
 		for i := range s.Copies.Leases {
 			v := &s.Copies.Leases[i]
 			if v.Alias == target.Alias && v.AcquiredAt == target.AcquiredAt && v.Branch == target.Branch {
-				if v.DevServersReadAt == "" || readAt.After(parseCopyTime(v.DevServersReadAt)) {
-					v.DevServers, v.DevServersReadAt = &servers, readAt.UTC().Format(time.RFC3339Nano)
-				}
+				read := mateCopyServerRead{servers, readAt}
+				read.store(&v.DevServers, &v.DevServersReadAt)
 				return
 			}
 		}
@@ -187,12 +186,28 @@ type MateCopyTarget struct {
 	Hostname, Pool, Branch, AcquiredAt string
 	State                              mate.CopyState
 	StateAt                            string
+	DevServers                         *[]topology.DevServerState
+}
+
+type mateCopyServerRead struct {
+	servers []topology.DevServerState
+	at      time.Time
+}
+
+func (read *mateCopyServerRead) store(servers **[]topology.DevServerState, at *string) {
+	if read != nil && read.at.After(parseCopyTime(*at)) {
+		*servers, *at = &read.servers, read.at.UTC().Format(time.RFC3339Nano)
+	}
 }
 
 // StoreMateCopyEvent orders the event under the status lock. A held wait may
 // write only over the state from which it was armed; a late snapshot may not
 // overwrite a newer event. Lease identity is checked under the record lock.
 func StoreMateCopyEvent(stateDir, statusPath string, target MateCopyTarget, event mate.CopyEvent, at time.Time, expected string) error {
+	return storeMateCopyEvent(stateDir, statusPath, target, event, at, expected, nil)
+}
+
+func storeMateCopyEvent(stateDir, statusPath string, target MateCopyTarget, event mate.CopyEvent, at time.Time, expected string, read *mateCopyServerRead) error {
 	if target.Pool != "" {
 		unlock, err := lockLeaseRecord(stateDir, target.Hostname)
 		if err != nil {
@@ -211,7 +226,7 @@ func StoreMateCopyEvent(stateDir, statusPath string, target MateCopyTarget, even
 		if s.Copies == nil {
 			return
 		}
-		apply := func(state *mate.CopyState, stateAt *string) {
+		apply := func(state *mate.CopyState, stateAt *string, servers **[]topology.DevServerState, serversAt *string) {
 			if expected != "" && *stateAt != expected {
 				return
 			}
@@ -224,12 +239,13 @@ func StoreMateCopyEvent(stateDir, statusPath string, target MateCopyTarget, even
 				return
 			}
 			*state, *stateAt = next, at.UTC().Format(time.RFC3339Nano)
+			read.store(servers, serversAt)
 		}
 		if target.Pool != "" {
 			for i := range s.Copies.Leases {
 				v := &s.Copies.Leases[i]
 				if v.Alias == target.Hostname && v.AcquiredAt == target.AcquiredAt && v.Branch == target.Branch {
-					apply(&v.State, &v.StateAt)
+					apply(&v.State, &v.StateAt, &v.DevServers, &v.DevServersReadAt)
 					return
 				}
 			}
@@ -237,7 +253,7 @@ func StoreMateCopyEvent(stateDir, statusPath string, target MateCopyTarget, even
 			for i := range s.Copies.DevServices {
 				v := &s.Copies.DevServices[i]
 				if v.Hostname == target.Hostname {
-					apply(&v.State, &v.StateAt)
+					apply(&v.State, &v.StateAt, &v.DevServers, &v.DevServersReadAt)
 					return
 				}
 			}

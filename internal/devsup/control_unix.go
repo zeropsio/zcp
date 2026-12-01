@@ -54,8 +54,9 @@ type Request struct {
 	// Env is the whole overlay `env` sets; absent or empty clears it.
 	Env map[string]string `json:"env,omitempty"`
 	// TimeoutSeconds bounds a wait; required for VerbWait.
-	TimeoutSeconds int    `json:"timeoutSeconds,omitempty"`
-	After          Status `json:"after,omitempty"`
+	TimeoutSeconds int               `json:"timeoutSeconds,omitempty"`
+	After          Status            `json:"after,omitempty"`
+	AfterServers   map[string]Status `json:"afterServers,omitzero"`
 }
 
 // Response answers a Request with the state after it was applied.
@@ -120,7 +121,7 @@ func (s *Supervisor) handle(c net.Conn) {
 		if req.After != "" {
 			go func() { _, _ = io.Copy(io.Discard, c); cancel() }()
 		}
-		snapshot, err := s.WaitCopy(ctx, req.After)
+		snapshot, err := s.WaitCopy(ctx, req.After, req.AfterServers)
 		resp.Copy, resp.Code = &snapshot, CodeOK
 		if err != nil {
 			resp.Code, resp.Error = CodeFailed, err.Error()

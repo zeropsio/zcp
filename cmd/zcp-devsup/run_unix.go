@@ -81,15 +81,16 @@ type ctlArgs struct {
 	lines      int
 	// since is --since's cursor; sinceSet tells an empty cursor (a first
 	// read) from none.
-	since      string
-	sinceSet   bool
-	cwd        string
-	port       int
-	healthPath string
-	timeout    int
-	timeoutSet bool
-	after      string
-	command    string
+	since        string
+	sinceSet     bool
+	cwd          string
+	port         int
+	healthPath   string
+	timeout      int
+	timeoutSet   bool
+	after        string
+	afterServers map[string]devsup.Status
+	command      string
 	// env holds the --set pairs; clear is --clear. Either makes `env`
 	// replace the overlay with exactly the pairs.
 	env   map[string]string
@@ -124,6 +125,14 @@ func parseCtl(args []string) (ctlArgs, error) {
 			}
 		case "--after":
 			a.after, err = value()
+		case "--after-servers":
+			var jsonStatuses string
+			if jsonStatuses, err = value(); err == nil {
+				err = json.Unmarshal([]byte(jsonStatuses), &a.afterServers)
+				if err == nil && a.afterServers == nil {
+					err = errors.New("--after-servers needs a JSON object")
+				}
+			}
 		case "--state":
 			a.state, err = value()
 		case "--name":
@@ -210,6 +219,9 @@ func runCtl(args []string, stdout, stderr io.Writer) int {
 	if a.healthPath != "" && a.verb != devsup.VerbRun {
 		return fail(a, stdout, stderr, devsup.CodeFailed, errors.New("--health-path goes with run only"))
 	}
+	if a.afterServers != nil && (a.verb != devsup.VerbCopyState || a.after == "") {
+		return fail(a, stdout, stderr, devsup.CodeFailed, errors.New("--after-servers needs copy-state with --after"))
+	}
 	switch a.verb {
 	case "version":
 		return emit(a, stdout, map[string]any{"version": version, "formats": devsup.Formats, "capabilities": devsup.Capabilities}, version)
@@ -225,6 +237,7 @@ func runCtl(args []string, stdout, stderr io.Writer) int {
 		req.Env = a.env
 	case devsup.VerbCopyState:
 		req.After = devsup.Status(a.after)
+		req.AfterServers = a.afterServers
 	case devsup.VerbStatus, devsup.VerbReload:
 	case devsup.VerbWait:
 		if a.name == "" || !a.timeoutSet || a.timeout < 1 || a.timeout > int(devsup.ListenWait/time.Second) {

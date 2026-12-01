@@ -470,10 +470,10 @@ func (o *mateCopyObserver) observe(ctx context.Context) {
 		}
 	}
 	for _, v := range status.Copies.Leases {
-		start(ops.MateCopyTarget{Hostname: v.Alias, Pool: v.Pool, Branch: v.Branch, AcquiredAt: v.AcquiredAt, State: v.State, StateAt: v.StateAt})
+		start(ops.MateCopyTarget{Hostname: v.Alias, Pool: v.Pool, Branch: v.Branch, AcquiredAt: v.AcquiredAt, State: v.State, StateAt: v.StateAt, DevServers: v.DevServers})
 	}
 	for _, v := range status.Copies.DevServices {
-		start(ops.MateCopyTarget{Hostname: v.Hostname, State: v.State, StateAt: v.StateAt})
+		start(ops.MateCopyTarget{Hostname: v.Hostname, State: v.State, StateAt: v.StateAt, DevServers: v.DevServers})
 	}
 	for key, active := range o.active {
 		if !present[key] {
@@ -499,10 +499,7 @@ func (o *mateCopyObserver) startWait(ctx context.Context, key mateCopyWaitKey, t
 		result := mateCopyWaited{key: key}
 		if err != nil && waitCtx.Err() == nil {
 			o.log("copy observer could not wait for a dev server")
-			if next != "" {
-				target.State = next
-				result.target = target
-			}
+			result.target = next
 		}
 		select {
 		case o.done <- result:

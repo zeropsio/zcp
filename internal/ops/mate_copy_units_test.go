@@ -12,6 +12,8 @@ import (
 	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops/devservertest"
+	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/topology"
 )
 
 // non-parallel: the lease publisher reads the process environment.
@@ -51,39 +53,96 @@ func TestDevServer_DSCopyWake_OnlyALostLinkBecomesUnknown(t *testing.T) {
 	}
 }
 
-// witness: internal/ops/mate_server_wait.go | if err := StoreMateCopyEvent(d.StateDir, statusPath, target, event, d.now().UTC(), target.StateAt); err != nil { → if err := error(nil); err != nil {
+// non-parallel: recording a lease consults the process environment.
+// witness: internal/ops/lease_mate_status.go | read.store(servers, serversAt) →
 func TestDevServer_DSCopyWait_StoresTheSupervisorAnswer(t *testing.T) {
-	t.Parallel()
+	t.Setenv("ZCP_MATE_ENABLED", "0")
 	base := time.Date(2026, 11, 27, 7, 0, 0, 0, time.UTC)
 	for _, tc := range []struct {
-		name   string
-		before mate.CopyState
-		answer devsup.Status
-		want   mate.CopyState
-	}{{"listened", mate.CopyStarting, devsup.StatusRunning, mate.CopyRunning}, {"stopped", mate.CopyRunning, devsup.StatusStopped, mate.CopyStopped}} {
+		name        string
+		lease       bool
+		previewOnly bool
+		terminal    devsup.Status
+		want        mate.CopyState
+	}{
+		{"lease stops", true, false, devsup.StatusStopped, mate.CopyStopped},
+		{"development service crashes", false, false, devsup.StatusCrashed, mate.CopyFailed},
+		{"older copy-state supervisor", false, true, devsup.StatusStopped, mate.CopyStopped},
+	} {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			path := filepath.Join(t.TempDir(), "status.json")
+			fixture := newLeaseFixture(t)
+			d := fixture.deps
+			path := filepath.Join(d.StateDir, "status.json")
+			c := devservertest.NewSupervised(`{"version":1,"servers":[{"name":"web","port":3000,"command":"run","preview":true}]}`)
+			c.Servers["web"].Status = devsup.StatusStarting
+			if tc.previewOnly {
+				c.Capabilities = []string{devsup.CapabilityCopyState}
+			}
+			d.SSH = c
+			initial := []topology.DevServerState{{Name: "web", Status: "starting", Port: 3000, ReadAt: base}}
+			target := MateCopyTarget{Hostname: "appdev", State: mate.CopyStarting, StateAt: base.Format(time.RFC3339Nano), DevServers: &initial}
+			if tc.lease {
+				reserved := reservedContainer("c1", 1)
+				fixture.swarm.containers = []platform.SwarmContainer{reserved}
+				rec := leaseRecord{PoolHostname: testPoolHost, PoolServiceID: "svc-pool", ContainerNumber: 1,
+					ContainerID: reserved.ID, ContainerHostname: reserved.Hostname, Lease: testLease, Branch: "feature", AcquiredAt: "2026-11-27T06:59:00Z"}
+				if err := writeLeaseRecord(d.StateDir, rec); err != nil {
+					t.Fatal(err)
+				}
+				target.Hostname, target.Pool, target.Branch, target.AcquiredAt = rec.alias(), rec.PoolHostname, rec.Branch, rec.AcquiredAt
+			}
 			if err := mate.UpdateStatus(path, func(s *mate.Status) {
 				s.Standup.Error = "kept"
-				s.Copies = &mate.CopyStatus{DevServices: []mate.DevCopyStatus{{Hostname: "appdev", State: tc.before, StateAt: base.Format(time.RFC3339Nano)}}}
+				s.Copies = &mate.CopyStatus{}
+				if tc.lease {
+					s.Copies.Leases = []mate.LeaseCopyStatus{{Alias: target.Hostname, Pool: target.Pool, Branch: target.Branch,
+						AcquiredAt: target.AcquiredAt, State: target.State, StateAt: target.StateAt,
+						DevServers: &initial, DevServersReadAt: target.StateAt}}
+				} else {
+					s.Copies.DevServices = []mate.DevCopyStatus{{Hostname: target.Hostname, State: target.State, StateAt: target.StateAt,
+						DevServers: &initial, DevServersReadAt: target.StateAt}}
+				}
 			}); err != nil {
 				t.Fatal(err)
 			}
-			c := devservertest.NewSupervised(`{"version":1,"servers":[{"name":"web","port":3000,"command":"run","preview":true}]}`)
-			c.WaitFinds = map[string]devsup.ServerState{"web": {Status: tc.answer}}
-			d := LeaseDeps{SSH: c, Now: func() time.Time { return base.Add(time.Minute) }}
-			target := MateCopyTarget{Hostname: "appdev", State: tc.before, StateAt: base.Format(time.RFC3339Nano)}
-			next, err := AwaitMateServer(t.Context(), d, path, "", target)
-			if err != nil || next != "" {
-				t.Fatalf("wait = %s, %v", next, err)
-			}
-			status, err := mate.ReadStatus(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if status.Copies.DevServices[0].State != tc.want || status.Standup.Error != "kept" {
-				t.Fatalf("stored = %+v, want %s and preserved standup", status, tc.want)
+			for i, transition := range []struct {
+				status devsup.Status
+				state  mate.CopyState
+			}{{devsup.StatusRunning, mate.CopyRunning}, {tc.terminal, tc.want}} {
+				now := base.Add(time.Duration(i+1) * time.Second)
+				d.Now = func() time.Time { return now }
+				c.WaitFinds = map[string]devsup.ServerState{"web": {Status: transition.status}}
+				next, err := AwaitMateServer(t.Context(), d, path, "", target)
+				if err != nil || next.State != "" {
+					t.Fatalf("wait = %+v, %v", next, err)
+				}
+				status, err := mate.ReadStatus(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var state mate.CopyState
+				var at, serversAt string
+				var servers *[]topology.DevServerState
+				if tc.lease {
+					v := status.Copies.Leases[0]
+					state, at, servers, serversAt = v.State, v.StateAt, v.DevServers, v.DevServersReadAt
+				} else {
+					v := status.Copies.DevServices[0]
+					state, at, servers, serversAt = v.State, v.StateAt, v.DevServers, v.DevServersReadAt
+				}
+				if state != transition.state || status.Standup.Error != "kept" {
+					t.Fatalf("state = %s, want %s and preserved standup", state, transition.state)
+				}
+				if servers == nil || len(*servers) != 1 {
+					t.Fatalf("servers = %v, want web", servers)
+				}
+				server := (*servers)[0]
+				if server.Name != "web" || server.Port != 3000 || server.Status != string(transition.status) ||
+					!server.ReadAt.Equal(now) || serversAt != now.Format(time.RFC3339Nano) {
+					t.Fatalf("server = %+v, readAt = %s, want web:3000 %s at %s", server, serversAt, transition.status, now)
+				}
+				t.Logf("%s: web:%d %s at %s", target.Hostname, server.Port, server.Status, serversAt)
+				target.State, target.StateAt, target.DevServers = state, at, servers
 			}
 		})
 	}
@@ -128,7 +187,7 @@ func TestDevServer_DSCopyBootRecord_NewAndExistingLeasesStartUnknown(t *testing.
 	}
 }
 
-// witness: internal/ops/mate_server_wait.go | next, _ = mate.NextCopyState(target.State, event) → next, _ = mate.NextCopyState(target.State, mate.CopyEvent{Kind: mate.CopyLinkLost})
+// witness: internal/ops/mate_server_wait.go | next.State, _ = mate.NextCopyState(target.State, event) → next.State, _ = mate.NextCopyState(target.State, mate.CopyEvent{Kind: mate.CopyLinkLost})
 func TestDevServer_DSCopyWrite_FailedPublicationKeepsTheAnsweredState(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -149,8 +208,8 @@ func TestDevServer_DSCopyWrite_FailedPublicationKeepsTheAnsweredState(t *testing
 			d := LeaseDeps{SSH: c}
 			target := MateCopyTarget{Hostname: "appdev", State: tc.before, StateAt: "2026-11-27T07:00:00Z"}
 			next, err := AwaitMateServer(t.Context(), d, filepath.Join(block, "status.json"), "", target)
-			if err == nil || next != tc.want {
-				t.Fatalf("write failure = %s, %v; want %s and an error", next, err, tc.want)
+			if err == nil || next.State != tc.want || next.DevServers == nil || len(*next.DevServers) != 1 || (*next.DevServers)[0].Status != string(tc.answer) {
+				t.Fatalf("write failure = %+v, %v; want %s with its server status and an error", next, err, tc.want)
 			}
 		})
 	}
