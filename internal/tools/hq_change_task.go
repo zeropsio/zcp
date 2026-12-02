@@ -18,7 +18,7 @@ import (
 // it asks HQ to link any change already known open on the lease's branch.
 func BindLeaseTask(ctx context.Context, stateDir string, rt runtime.Info, httpClient ops.HTTPDoer, id, task string) (ops.LeaseTaskResult, error) {
 	hqc, linked := openHQ(httpClient, rt)
-	return ops.BindLeaseTask(ctx, stateDir, hqc.Address(), id, task, func(ctx context.Context, lease ops.LeaseTargetInfo) (ops.LeaseTaskChange, error) {
+	return ops.BindLeaseTask(ctx, stateDir, id, task, func(ctx context.Context, lease ops.LeaseTargetInfo) (ops.LeaseTaskChange, error) {
 		if !linked {
 			return ops.LeaseTaskChange{}, nil
 		}
@@ -27,10 +27,11 @@ func BindLeaseTask(ctx context.Context, stateDir string, rt runtime.Info, httpCl
 }
 
 func openBoundTask(ctx context.Context, hqc hq.Client, stateDir string, lease ops.LeaseTargetInfo) (ops.LeaseTaskChange, error) {
-	appID, repo, ok := hq.RepoOfURL(hqc.Address(), lease.Repo)
-	if !ok || repo == hq.RecipeRepo {
+	ref, placed := copyRepo(nil, &lease)
+	if !placed || ref.Repo == hq.RecipeRepo {
 		return ops.LeaseTaskChange{}, nil
 	}
+	appID, repo := ref.AppID, ref.Repo
 	kept := changesIn(hqChanges(stateDir), appID, repo)
 	state, _ := hqc.ReadMateState()
 	if state.AppID == nil || *state.AppID != appID {

@@ -155,9 +155,8 @@ func hqLaunchProductionNextStep(httpClient ops.HTTPDoer, rt runtime.Info, stateD
 	limited := false
 	if metas, err := workflow.ListServiceMetas(stateDir); err == nil {
 		self := func() (hq.MateState, error) { return hq.MateState{}, hq.ErrNoIdentity }
-		address := ""
 		if hqc, linked := openHQ(httpClient, rt); linked {
-			self, address = lazySelf(hqc), hqc.Address()
+			self = lazySelf(hqc)
 		}
 		var repos []changeRef
 		for _, m := range metas {
@@ -176,7 +175,7 @@ func hqLaunchProductionNextStep(httpClient ops.HTTPDoer, rt runtime.Info, stateD
 			}
 			limited = state.MergeLimited
 			for _, c := range changesIn(hqChanges(stateDir), repo.AppID, repo.Repo) {
-				learnChangeLanding(stateDir, address, c, state, repoDevHost(stateDir, c.AppID, c.Repo))
+				learnChangeLanding(stateDir, c, state, repoDevHost(stateDir, c.AppID, c.Repo))
 			}
 			// HQ keeps the merged history: read it there, rather than keeping
 			// a second last-merge record.

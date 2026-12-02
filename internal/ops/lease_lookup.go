@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
@@ -21,6 +22,7 @@ type LeaseTargetInfo struct {
 	// Repo is the canonical repository the lease checked out, "" when its
 	// record predates keeping it.
 	Repo string
+	HQ   *hq.RepoRef
 	Task string
 	// Parked: the pool's orchestrator lists the lease's container stopped
 	// (or stopping, or starting) and reserved (DP-28), so nothing answers on
@@ -45,10 +47,54 @@ func (r leaseRecord) targetInfo() LeaseTargetInfo {
 		ContainerHostname: r.ContainerHostname,
 		Branch:            r.Branch,
 		Repo:              r.Repo,
+		HQ:                r.HQ,
 		Task:              r.Task,
 		StableNumber:      r.StableNumber,
 		AcquiredAt:        r.AcquiredAt,
 	}
+}
+
+// BackfillLeaseRepositories places older leases whose recorded Git address
+// identifies a repository on this Mate's HQ. It holds the branch before
+// writing so a task bind sees the same repository throughout its call.
+func BackfillLeaseRepositories(ctx context.Context, stateDir, origin string) error {
+	records, err := readLeaseRecords(stateDir)
+	if err != nil {
+		return fmt.Errorf("read leases for HQ placement: %w", err)
+	}
+	var failure error
+	for _, rec := range records {
+		if rec.HQ != nil || rec.Repo == "" {
+			continue
+		}
+		app, repo, ok := hq.RepoOfURL(origin, rec.Repo)
+		if !ok {
+			continue
+		}
+		if err := placeLease(ctx, stateDir, rec, hq.RepoRef{AppID: app, Repo: repo}); err != nil {
+			failure = errors.Join(failure, fmt.Errorf("place %s in HQ: %w", rec.alias(), err))
+		}
+	}
+	return failure
+}
+
+func placeLease(ctx context.Context, stateDir string, rec leaseRecord, ref hq.RepoRef) error {
+	unlockGroup, err := lockRecordGroup(ctx, stateDir, rec)
+	if err != nil {
+		return fmt.Errorf("lock branch: %w", err)
+	}
+	defer unlockGroup()
+	unlock, err := lockLeaseRecord(stateDir, rec.alias())
+	if err != nil {
+		return fmt.Errorf("lock record: %w", err)
+	}
+	defer unlock()
+	current, found, kept := leaseRecordToKeep(stateDir, rec)
+	if kept != "" || !found || current.HQ != nil {
+		return nil
+	}
+	current.HQ = &ref
+	return writeLeaseRecordLocked(stateDir, current)
 }
 
 // LeaseTarget reports whether host is the alias of a lease zcp holds (a

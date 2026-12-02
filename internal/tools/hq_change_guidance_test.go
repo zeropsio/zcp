@@ -114,7 +114,7 @@ func TestHQChange_DGMerged_BringsMainUpToDateOnlyWhereTheCheckoutMayMove(t *test
 				t.Fatal(err)
 			}
 			state := hq.MateState{AppID: &app, Changes: []hq.MateChange{{Repo: "app", Number: 7, Branch: "feature", State: hq.ChangeMerged}}}
-			if text := learnChangeLanding(stateDir, "https://hq.example", c, state, plannedRoute(tc.copy)); !strings.HasPrefix(text, "change #7 is merged") || !strings.Contains(text, tc.main) {
+			if text := learnChangeLanding(stateDir, c, state, plannedRoute(tc.copy)); !strings.HasPrefix(text, "change #7 is merged") || !strings.Contains(text, tc.main) {
 				t.Errorf("merge note = %q, want change #7 named as merged and %q", text, tc.main)
 			}
 		})
@@ -178,7 +178,7 @@ func TestHQChange_DGOwn_EveryLineMovesACheckoutHoldingOnlyTheMatesOwnWork(t *tes
 			t.Fatal(err)
 		}
 		state := hq.MateState{AppID: &app, Changes: []hq.MateChange{{Repo: "app", Number: 7, Branch: "feature", State: hq.ChangeMerged, Head: &landed}}}
-		return learnChangeLanding(stateDir, "https://hq.example", c, state, route)
+		return learnChangeLanding(stateDir, c, state, route)
 	}
 	handed := func(t *testing.T, route repoRoute) string {
 		t.Helper()

@@ -1,6 +1,42 @@
 package ops
 
-import "testing"
+import (
+	"reflect"
+	"testing"
+
+	"github.com/zeropsio/zcp/internal/hq"
+)
+
+// witness: internal/ops/lease_lookup.go | HQ:                r.HQ, → HQ:                nil,
+func TestLeaseTarget_LPHQRepo_KeepsPlacementAcrossAddressChanges(t *testing.T) {
+	const origin = "https://new.hq.example"
+	placed := &hq.RepoRef{AppID: "app", Repo: "code"}
+	for _, row := range []struct {
+		name   string
+		remote string
+		hq     *hq.RepoRef
+		want   *hq.RepoRef
+	}{
+		{name: "recorded", remote: "https://old.hq.example/git/org/app/code.git", hq: placed, want: placed},
+		{name: "backfilled", remote: origin + "/git/org/app/code.git", want: placed},
+		{name: "unplaced", remote: "https://old.hq.example/git/org/app/code.git"},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			dir := t.TempDir()
+			rec := leaseRecord{PoolHostname: "webpool", ContainerNumber: 3, Branch: "work", Repo: row.remote, HQ: row.hq}
+			if err := writeLeaseRecord(dir, rec); err != nil {
+				t.Fatal(err)
+			}
+			if err := BackfillLeaseRepositories(t.Context(), dir, origin); err != nil {
+				t.Fatal(err)
+			}
+			target, held, err := LeaseTarget(dir, rec.alias())
+			if err != nil || !held || !reflect.DeepEqual(target.HQ, row.want) {
+				t.Errorf("held = %v, HQ = %+v, error = %v, want HQ = %+v", held, target.HQ, err, row.want)
+			}
+		})
+	}
+}
 
 func TestLeaseTarget_ResolvesRecordedAliasOnly(t *testing.T) {
 	t.Parallel()

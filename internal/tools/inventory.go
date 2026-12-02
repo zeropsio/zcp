@@ -17,23 +17,25 @@ func InventoryServices(stateDir, origin string) ([]ops.InventoryService, error) 
 	}
 	var services []ops.InventoryService
 	for _, meta := range metas {
-		_, repo, _ := hq.RepoOfURL(origin, meta.RemoteURL)
-		if meta.HQ != nil {
-			repo = cmp.Or(meta.HQ.Repo, repo)
-		}
-		if repo == "" {
+		if meta.DevIsPool() || !meta.IsOneContainerDev(meta.Hostname) {
 			continue
 		}
-		service := ops.InventoryService{Host: meta.Hostname, Repo: repo, RemoteURL: meta.RemoteURL}
-		switch {
-		case meta.DevIsPool():
-			services = append(services, service)
-		case meta.IsOneContainerDev(meta.Hostname):
-			// A pair's code volume has one Git directory. Its designated dev
-			// service owns the checkout even when other runtimes mount it.
-			service.Root = cmp.Or(meta.WorkingDirFor(meta.Hostname), ops.DevRepoRoot)
-			services = append(services, service)
+		ref, placed := copyRepo(meta, nil)
+		if !placed {
+			app, repo, ok := hq.RepoOfURL(origin, meta.RemoteURL)
+			if !ok {
+				continue
+			}
+			ref = hq.RepoRef{AppID: app, Repo: repo}
 		}
+		if ref.Repo == "" {
+			continue
+		}
+		// Its designated dev service owns the Git directory even when other runtimes mount it.
+		services = append(services, ops.InventoryService{
+			Host: meta.Hostname, App: ref.AppID, Repo: ref.Repo,
+			Root: cmp.Or(meta.WorkingDirFor(meta.Hostname), ops.DevRepoRoot),
+		})
 	}
 	return services, nil
 }

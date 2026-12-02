@@ -77,7 +77,7 @@ func handleOpenChange(
 		return convertError(refusal, WithRecoveryStatus()), nil, nil
 	}
 	_ = hqChanges(stateDir)
-	target, addressedCopy, err := resolveOpenChangeTarget(ctx, ssh, stateDir, hqc.Address(), changeAsk{Service: input.Service, Branch: input.Branch, Verb: changeVerbOpen})
+	target, addressedCopy, err := resolveOpenChangeTarget(ctx, ssh, stateDir, changeAsk{Service: input.Service, Branch: input.Branch, Verb: changeVerbOpen})
 	if err != nil {
 		return convertError(err, WithRecoveryStatus()), nil, nil
 	}
@@ -89,7 +89,7 @@ func handleOpenChange(
 		}
 		workcopy = addressedCopy
 		if workcopy == nil {
-			work, readErr := readDescriptionCopy(ctx, ssh, stateDir, hqc.Address(), target, input.Service)
+			work, readErr := readDescriptionCopy(ctx, ssh, stateDir, target, input.Service)
 			if readErr != nil {
 				return convertError(readErr, WithRecoveryStatus()), nil, nil
 			}
@@ -103,7 +103,7 @@ func handleOpenChange(
 	place := repoDevHost(stateDir, target.AppID, target.Repo).readingCopy(classicCopyRead(ctx, ops.LeaseDeps{SSH: ssh, StateDir: stateDir}, rt), target.Repo)
 	route := changeRoute(stateDir, target, place)
 	var result changeOpenResult
-	result.Service, result.Parts = changeService(stateDir, hqc.Address(), target, input.Service, branch)
+	result.Service, result.Parts = changeService(stateDir, target, input.Service, branch)
 	opening, unlock, err := holdOpenLease(ctx, stateDir, hqc, target, input.Service, rt.MateEnabled)
 	if err != nil {
 		return convertError(err, WithRecoveryStatus()), nil, nil
@@ -128,7 +128,7 @@ func handleOpenChange(
 	state, stateErr := hqc.ReadMateState()
 	learnSettled := func() {
 		if stateErr == nil {
-			result.Landed = learnRepoLandings(ctx, stateDir, hqc.Address(), target.AppID, keptBefore, state, place)
+			result.Landed = learnRepoLandings(ctx, stateDir, target.AppID, keptBefore, state, place)
 		}
 	}
 	origin := ""
@@ -223,7 +223,7 @@ func holdOpenLease(ctx context.Context, stateDir string, hqc hq.Client, target c
 	if classic {
 		return ops.LeaseOpening{}, unlock, nil
 	}
-	opening, err := ops.ReadLeaseOpening(stateDir, hqc.Address(), target.AppID, target.Repo, target.Branch, target.Lease)
+	opening, err := ops.ReadLeaseOpening(stateDir, target.AppID, target.Repo, target.Branch, target.Lease)
 	if err != nil {
 		unlock()
 		return ops.LeaseOpening{}, nil, fmt.Errorf("read the change's lease: %w", err)
@@ -468,7 +468,7 @@ func openedIn(state hq.MateState, target changeTarget, branch string) (hq.Change
 // longer open and saying it once (learnChangeLanding); "" when every one is
 // open, or state is of another application. A change another step holds (a
 // describe) is left to it. place is where the repository's git runs.
-func learnRepoLandings(ctx context.Context, stateDir, address, appID string, kept []workflow.HQChange, state hq.MateState, place repoRoute) string {
+func learnRepoLandings(ctx context.Context, stateDir, appID string, kept []workflow.HQChange, state hq.MateState, place repoRoute) string {
 	if state.AppID == nil || *state.AppID != appID {
 		return ""
 	}
@@ -478,7 +478,7 @@ func learnRepoLandings(ctx context.Context, stateDir, address, appID string, kep
 		if err != nil {
 			continue
 		}
-		line := learnChangeLanding(stateDir, address, c, state, place)
+		line := learnChangeLanding(stateDir, c, state, place)
 		release()
 		if line != "" {
 			learned = append(learned, sentenceOf(line))

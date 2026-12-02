@@ -276,7 +276,7 @@ func leaseHandoverStep(ctx context.Context, deps ops.LeaseDeps, httpClient ops.H
 		return ""
 	}
 	lease := leases[0]
-	target, err := resolveChangeTarget(deps.StateDir, hqAddress(rt), changeAsk{Service: lease.Alias, Verb: changeVerbDescribe})
+	target, err := resolveChangeTarget(deps.StateDir, changeAsk{Service: lease.Alias, Verb: changeVerbDescribe})
 	if err != nil || target.Branch == "" || target.Branch == hqBase {
 		return "Step: unknown: the lease's change was not read."
 	}
@@ -383,13 +383,13 @@ func registerLease(srv *mcp.Server, deps ops.LeaseDeps, httpClient ops.HTTPDoer,
 				views = []ops.LeaseView{}
 			}
 			return jsonResult(leaseToolResult{
-				Action: input.Action, Leases: views, UnreadPools: status.Unread, Warm: status.Warm, PoolNotices: ops.LeasePoolPreviewNotices(ctx, deps, input.Pool), NextActions: joinNext(leaseStatusNext(views), leaseGroupChanges(stateDir, hqAddress(rt), views, leaseHQState(rt))), Envelope: envelope(ctx, views...),
+				Action: input.Action, Leases: views, UnreadPools: status.Unread, Warm: status.Warm, PoolNotices: ops.LeasePoolPreviewNotices(ctx, deps, input.Pool), NextActions: joinNext(leaseStatusNext(views), leaseGroupChanges(stateDir, views, leaseHQState(rt))), Envelope: envelope(ctx, views...),
 			}), nil, nil
 		case leaseActionRelease:
 			// The change on each released branch, as lease status names it
 			// (leaseGroupChanges): the Mate's state read once, inside a Mate.
 			releasedChanges := func(released []ops.LeaseView) string {
-				return leaseReleaseChanges(stateDir, hqAddress(rt), released, leaseHQState(rt))
+				return leaseReleaseChanges(stateDir, released, leaseHQState(rt))
 			}
 			force := false
 			if f := input.Force.Ptr(); f != nil {
@@ -429,7 +429,7 @@ func registerLease(srv *mcp.Server, deps ops.LeaseDeps, httpClient ops.HTTPDoer,
 			if err != nil {
 				// A push refused as non-fast-forward names HQ's own push as
 				// its cause when it is one: the Mate's state read once.
-				err = corePushSyncRefusal(err, stateDir, hqAddress(rt), input.Lease, leaseHQState(rt))
+				err = corePushSyncRefusal(err, stateDir, input.Lease, leaseHQState(rt))
 				return convertError(withLeaseSSHStderr(err), WithMatePoolCredential(rt.MateEnabled, leaseSyncSourcePools(rt.MateEnabled, stateDir, input.Lease)...)), nil, nil
 			}
 			return jsonResult(leaseSyncToolResult{Action: input.Action, Sync: view, NextActions: leaseSyncNext(view, rt.MateEnabled), Envelope: envelope(ctx)}), nil, nil

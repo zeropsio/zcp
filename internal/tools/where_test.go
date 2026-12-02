@@ -441,7 +441,7 @@ func TestOpenChange_WGOpenBranch_UsesClassicCheckout(t *testing.T) {
 			dir := t.TempDir()
 			writeWiredPair(t, dir, "appdev", "app")
 			ssh := &stubSSH{output: []byte("checkout-head:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\ncheckout-branch:" + tc.branch + "\ncheckout-clean\n")}
-			target, workcopy, err := resolveOpenChangeTarget(context.Background(), ssh, dir, targetHQ, changeAsk{Service: "appdev", Verb: changeVerbOpen})
+			target, workcopy, err := resolveOpenChangeTarget(context.Background(), ssh, dir, changeAsk{Service: "appdev", Verb: changeVerbOpen})
 			if tc.wantErr {
 				if err == nil {
 					t.Fatal("open from main was accepted")
@@ -478,7 +478,7 @@ func TestDescription_WGNeedCopy_NamesLeaseOrClassicNextStep(t *testing.T) {
 			if tc.baseReadFails {
 				ssh.pushErr = errors.New("checkout did not answer")
 			}
-			_, err := readDescriptionCopy(context.Background(), ssh, dir, targetHQ, changeTarget{AppID: "app", Repo: "app", Branch: "feature", Pair: tc.pair}, tc.service)
+			_, err := readDescriptionCopy(context.Background(), ssh, dir, changeTarget{AppID: "app", Repo: "app", Branch: "feature", Pair: tc.pair}, tc.service)
 			var refusal *platform.PlatformError
 			if !errors.As(err, &refusal) || refusal.Code != platform.ErrPrerequisiteMissing || !strings.Contains(refusal.Suggestion, tc.want) {
 				t.Fatalf("refusal = %v; want next step %q", err, tc.want)

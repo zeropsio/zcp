@@ -83,7 +83,7 @@ type descriptionCopy struct {
 }
 
 // readDescriptionCopy reads Git before a change operation reaches HQ.
-func readDescriptionCopy(ctx context.Context, ssh ops.SSHDeployer, stateDir, address string, target changeTarget, named string) (descriptionCopy, error) {
+func readDescriptionCopy(ctx context.Context, ssh ops.SSHDeployer, stateDir string, target changeTarget, named string) (descriptionCopy, error) {
 	var candidates []descriptionCopy
 	switch {
 	case target.Lease != "":
@@ -99,8 +99,8 @@ func readDescriptionCopy(ctx context.Context, ssh ops.SSHDeployer, stateDir, add
 			return descriptionCopy{}, fmt.Errorf("read the branch's leases: %w", err)
 		}
 		for _, lease := range leases {
-			app, repo, ok := hq.RepoOfURL(address, lease.Repo)
-			if !ok || app != target.AppID || repo != target.Repo || (target.Branch != "" && lease.Branch != target.Branch) ||
+			ref, placed := copyRepo(nil, &lease)
+			if !placed || ref.AppID != target.AppID || ref.Repo != target.Repo || (target.Branch != "" && lease.Branch != target.Branch) ||
 				(named != "" && target.Pair != nil && lease.Pool != target.Pair.Hostname) {
 				continue
 			}
@@ -227,8 +227,8 @@ func readHandoverStep(ctx context.Context, deps ops.LeaseDeps, hqc hq.Client, ta
 			return workflow.EditStep{Action: workflow.EditUnknown, Reason: "branch leases were not read"}, nil, nil
 		}
 		for _, lease := range leases {
-			app, repo, ok := hq.RepoOfURL(hqc.Address(), lease.Repo)
-			if !ok || app != target.AppID || repo != target.Repo || lease.Branch != addressed.branch {
+			ref, placed := copyRepo(nil, &lease)
+			if !placed || ref.AppID != target.AppID || ref.Repo != target.Repo || lease.Branch != addressed.branch {
 				continue
 			}
 			if lease.Alias == addressed.name {
@@ -460,7 +460,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 		return convertError(platform.NewPlatformError(platform.ErrInvalidParameter,
 			"expectedHead must be a full Git commit ID.", "Pass the commit you pushed for this draft."), WithRecoveryStatus()), nil, nil
 	}
-	target, err := resolveChangeTarget(stateDir, hqc.Address(), changeAsk{Service: input.Service, Branch: input.Branch, Verb: changeVerbDescribe})
+	target, err := resolveChangeTarget(stateDir, changeAsk{Service: input.Service, Branch: input.Branch, Verb: changeVerbDescribe})
 	if err != nil {
 		return convertError(err, WithRecoveryStatus()), nil, nil
 	}
@@ -468,7 +468,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	if openedCopy != nil {
 		workcopy = *openedCopy
 	} else {
-		workcopy, err = readDescriptionCopy(ctx, ssh, stateDir, hqc.Address(), target, input.Service)
+		workcopy, err = readDescriptionCopy(ctx, ssh, stateDir, target, input.Service)
 		if err != nil {
 			return convertError(err, WithRecoveryStatus()), nil, nil
 		}
@@ -479,7 +479,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 			"Run zcp where to find the requested revision. Describe it only on its own pushed branch."), WithRecoveryStatus()), nil, nil
 	}
 	target.Branch = workcopy.branch
-	service, parts := changeService(stateDir, hqc.Address(), target, input.Service, target.Branch)
+	service, parts := changeService(stateDir, target, input.Service, target.Branch)
 	kept := changesIn(hqChanges(stateDir), target.AppID, target.Repo)
 	// The change the ledger names, when it names one, is checked before HQ
 	// is asked anything: a picture this Mate keeps for no change is refused
@@ -498,7 +498,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 		fresh = &state
 		if openedPick == nil {
 			place := repoDevHost(stateDir, target.AppID, target.Repo).readingCopy(classicCopyRead(ctx, ops.LeaseDeps{SSH: ssh, StateDir: stateDir}, rt), target.Repo)
-			if learned := learnDescribedLandings(stateDir, hqc.Address(), target, kept, state, place); learned != "" {
+			if learned := learnDescribedLandings(stateDir, target, kept, state, place); learned != "" {
 				return jsonResult(changeDescriptionResult{
 					Service: service, Parts: parts,
 					Message: learned + " The description was not written because its work is no longer open. If these words describe new work, describe its draft once it is open." +
@@ -523,7 +523,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	if pick.Branch != "" && pick.Branch != target.Branch {
 		// The change picked names the branch the call did not: its part is
 		// the one leasing that branch.
-		service, parts = changeService(stateDir, hqc.Address(), target, input.Service, pick.Branch)
+		service, parts = changeService(stateDir, target, input.Service, pick.Branch)
 	}
 	number := pick.Number
 	if number == 0 && stateErr != nil {
@@ -653,13 +653,13 @@ func describedWhere(target changeTarget) string {
 // "" when every one is open. Words are never put on another change then:
 // with no branch named, which one they were for is the Mate's to say. place
 // is where the repository's git runs.
-func learnDescribedLandings(stateDir, address string, target changeTarget, kept []workflow.HQChange, state hq.MateState, place repoRoute) string {
+func learnDescribedLandings(stateDir string, target changeTarget, kept []workflow.HQChange, state hq.MateState, place repoRoute) string {
 	var learned []string
 	for _, c := range kept {
 		if target.Branch != "" && c.Branch != target.Branch {
 			continue
 		}
-		if line := learnChangeLanding(stateDir, address, c, state, place); line != "" {
+		if line := learnChangeLanding(stateDir, c, state, place); line != "" {
 			learned = append(learned, sentenceOf(line))
 		}
 	}

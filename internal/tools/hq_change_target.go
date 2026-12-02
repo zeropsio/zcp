@@ -10,7 +10,6 @@ import (
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
-	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
@@ -50,11 +49,22 @@ type changeTarget struct {
 	Pair *workflow.ServiceMeta
 }
 
+// copyRepo reads the placement from the addressed copy's own record.
+func copyRepo(meta *workflow.ServiceMeta, lease *ops.LeaseTargetInfo) (hq.RepoRef, bool) {
+	switch {
+	case lease != nil && lease.HQ != nil:
+		return *lease.HQ, true
+	case lease == nil && meta != nil && hqPairWired(meta):
+		return hq.RepoRef{AppID: meta.HQ.AppID, Repo: meta.HQ.Repo}, true
+	default:
+		return hq.RepoRef{}, false
+	}
+}
+
 // resolveChangeTarget is the repository, and the branch, a change call
 // means, from zcp's own records alone — before anything asks HQ:
 //
-//   - service a lease alias: its record's repository, which must be on this
-//     Mate's HQ (address), and its branch, never `main`;
+//   - service a lease alias: its recorded HQ repository and its branch, never `main`;
 //   - service a pair: its repository;
 //   - neither: the one repository of the Mate's wired pairs and HQ leases —
 //     pairs sharing a repository count once — else the one whose leases hold
@@ -62,7 +72,7 @@ type changeTarget struct {
 //
 // open-change needs a named or leased branch, or a named classic pair whose
 // branch resolveOpenChangeTarget reads from its dev checkout.
-func resolveChangeTarget(stateDir, address string, ask changeAsk) (changeTarget, error) {
+func resolveChangeTarget(stateDir string, ask changeAsk) (changeTarget, error) {
 	named := strings.TrimSpace(ask.Branch)
 	if named != "" {
 		branch, refusal := changeBranchOf(named)
@@ -78,9 +88,9 @@ func resolveChangeTarget(stateDir, address string, ask changeAsk) (changeTarget,
 	var target changeTarget
 	switch service := strings.TrimSpace(ask.Service); {
 	case service != "":
-		target, err = changeTargetOfService(stateDir, address, service, named, ask.Verb, leases)
+		target, err = changeTargetOfService(stateDir, service, named, ask.Verb, leases)
 	default:
-		target, err = changeTargetOfRepository(stateDir, address, named, ask.Verb, leases)
+		target, err = changeTargetOfRepository(stateDir, named, ask.Verb, leases)
 	}
 	if err != nil {
 		return changeTarget{}, err
@@ -98,12 +108,12 @@ func resolveChangeTarget(stateDir, address string, ask changeAsk) (changeTarget,
 
 // resolveOpenChangeTarget also reads an explicitly addressed classic pair's
 // checkout when the call leaves its branch implicit.
-func resolveOpenChangeTarget(ctx context.Context, ssh ops.SSHDeployer, stateDir, address string, ask changeAsk) (changeTarget, *descriptionCopy, error) {
-	target, err := resolveChangeTarget(stateDir, address, ask)
+func resolveOpenChangeTarget(ctx context.Context, ssh ops.SSHDeployer, stateDir string, ask changeAsk) (changeTarget, *descriptionCopy, error) {
+	target, err := resolveChangeTarget(stateDir, ask)
 	if err != nil || target.Branch != "" {
 		return target, nil, err
 	}
-	workcopy, err := readDescriptionCopy(ctx, ssh, stateDir, address, target, ask.Service)
+	workcopy, err := readDescriptionCopy(ctx, ssh, stateDir, target, ask.Service)
 	if err != nil {
 		return changeTarget{}, nil, fmt.Errorf("read the open change's checkout: %w", err)
 	}
@@ -116,14 +126,14 @@ func resolveOpenChangeTarget(ctx context.Context, ssh ops.SSHDeployer, stateDir,
 }
 
 // changeTargetOfService is the repository a pair or lease alias names.
-func changeTargetOfService(stateDir, address, service, named, verb string, leases []ops.LeaseTargetInfo) (changeTarget, error) {
+func changeTargetOfService(stateDir, service, named, verb string, leases []ops.LeaseTargetInfo) (changeTarget, error) {
 	if i := slices.IndexFunc(leases, func(l ops.LeaseTargetInfo) bool { return l.Alias == service }); i >= 0 {
 		lease := leases[i]
-		appID, repo, ok := hq.RepoOfURL(address, lease.Repo)
+		ref, ok := copyRepo(nil, &lease)
 		switch {
 		case !ok:
 			return changeTarget{}, platform.NewPlatformError(platform.ErrInvalidParameter,
-				fmt.Sprintf("The lease %s holds %s, which is not this Mate's HQ: it has no change to %s here.", service, topology.RedactRepoURLCredentials(cmp.Or(lease.Repo, "a repository zcp does not know")), verb),
+				fmt.Sprintf("The lease %s has no recorded HQ repository, so it has no change to %s here.", service, verb),
 				"Name a lease or pair of a repository in this Mate's HQ.")
 		case lease.Branch == hqBase:
 			return changeTarget{}, platform.NewPlatformError(platform.ErrInvalidParameter,
@@ -135,7 +145,7 @@ func changeTargetOfService(stateDir, address, service, named, verb string, lease
 				fmt.Sprintf("Name the branch alone (branch=%q), or the lease alone (service=%q) for its branch %q.", named, service, lease.Branch))
 		}
 		return changeTarget{
-			AppID: appID, Repo: repo, Branch: lease.Branch, Pair: firstPairOf(stateDir, appID, repo),
+			AppID: ref.AppID, Repo: ref.Repo, Branch: lease.Branch, Pair: firstPairOf(stateDir, ref.AppID, ref.Repo),
 			Lease: service, leasePool: lease.Pool, leaseAcquiredAt: lease.AcquiredAt,
 		}, nil
 	}
@@ -148,12 +158,13 @@ func changeTargetOfService(stateDir, address, service, named, verb string, lease
 			fmt.Sprintf("No pair or lease of this Mate is named %q.", service),
 			fmt.Sprintf("Pass the dev or the stage hostname of a pair, or a lease's alias (zerops_lease action=status lists them), whose change this %ss.", verb))
 	}
-	if !hqPairWired(meta) {
+	ref, placed := copyRepo(meta, nil)
+	if !placed {
 		return changeTarget{}, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 			fmt.Sprintf("%s has no repository in HQ yet, so it has no change to %s.", meta.Hostname, verb),
 			noRepositoryYet)
 	}
-	return changeTarget{AppID: meta.HQ.AppID, Repo: meta.HQ.Repo, Pair: meta}, nil
+	return changeTarget{AppID: ref.AppID, Repo: ref.Repo, Pair: meta}, nil
 }
 
 // changeRepository is one HQ repository the Mate works in, with the pairs and
@@ -166,7 +177,7 @@ type changeRepository struct {
 
 // changeRepositories is every HQ repository the Mate's wired pairs and HQ
 // leases name, each once, by name.
-func changeRepositories(stateDir, address string, leases []ops.LeaseTargetInfo) []*changeRepository {
+func changeRepositories(stateDir string, leases []ops.LeaseTargetInfo) []*changeRepository {
 	byKey := map[string]*changeRepository{}
 	of := func(appID, repo string) *changeRepository {
 		key := appID + "/" + repo
@@ -177,14 +188,14 @@ func changeRepositories(stateDir, address string, leases []ops.LeaseTargetInfo) 
 	}
 	metas, _ := workflow.ListServiceMetas(stateDir)
 	for _, m := range metas {
-		if hqPairWired(m) {
-			r := of(m.HQ.AppID, m.HQ.Repo)
+		if ref, placed := copyRepo(m, nil); placed {
+			r := of(ref.AppID, ref.Repo)
 			r.pairs = append(r.pairs, m)
 		}
 	}
 	for _, l := range leases {
-		if appID, repo, ok := hq.RepoOfURL(address, l.Repo); ok {
-			r := of(appID, repo)
+		if ref, placed := copyRepo(nil, &l); placed {
+			r := of(ref.AppID, ref.Repo)
 			r.leases = append(r.leases, l)
 		}
 	}
@@ -210,8 +221,8 @@ func (r *changeRepository) target() changeTarget {
 
 // changeTargetOfRepository is the one repository a call naming no service
 // can mean.
-func changeTargetOfRepository(stateDir, address, named, verb string, leases []ops.LeaseTargetInfo) (changeTarget, error) {
-	repos := changeRepositories(stateDir, address, leases)
+func changeTargetOfRepository(stateDir, named, verb string, leases []ops.LeaseTargetInfo) (changeTarget, error) {
+	repos := changeRepositories(stateDir, leases)
 	switch len(repos) {
 	case 0:
 		return changeTarget{}, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
@@ -269,7 +280,7 @@ func firstPairOf(stateDir, appID, repo string) *workflow.ServiceMeta {
 // names none and lists their pools (parts, sorted), and a branch no lease
 // holds names none — zcp records no part's directory, so the paths a change
 // touched cannot say whose it is.
-func changeService(stateDir, address string, target changeTarget, named, branch string) (string, []string) {
+func changeService(stateDir string, target changeTarget, named, branch string) (string, []string) {
 	if named = strings.TrimSpace(named); named != "" {
 		return named, nil
 	}
@@ -287,8 +298,7 @@ func changeService(stateDir, address string, target changeTarget, named, branch 
 	if branch != "" {
 		leases, _ := ops.LeaseBranches(stateDir)
 		for _, l := range leases {
-			app, repo, ok := hq.RepoOfURL(address, l.Repo)
-			if ok && app == target.AppID && repo == target.Repo && l.Branch == branch && l.Pool != "" && !slices.Contains(parts, l.Pool) {
+			if ref, placed := copyRepo(nil, &l); placed && ref.AppID == target.AppID && ref.Repo == target.Repo && l.Branch == branch && l.Pool != "" && !slices.Contains(parts, l.Pool) {
 				parts = append(parts, l.Pool)
 			}
 		}

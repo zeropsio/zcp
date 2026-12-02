@@ -1,5 +1,6 @@
 # Lease and pool decisions (`lease_ownership.go`, `lease_group.go`, `lease_park.go`, `pool_preview_ports.go`, `lease_warm_clone.go`, `lease_checkout.go`, `lease_supervisor.go`, `pool_memory.go`)
 
+- LP-HQ-REPO — A lease answers its recorded HQ application and repository after an address move. The wiring pass places an older lease only when its saved remote names a repository on the current HQ. Breaks: the Mate loses the change for its held copy after HQ moves.
 - LP-MATE-ACQUIRE — A lease record adds its alias and branch to the Mate status file without exposing its credential, while retaining the other held leases.
 - LP-MATE-RELEASE — Dropping a lease record replaces the Mate's lease set without the released lease and retains the other held leases.
 - LP-ARCHIVEID — Release by agent lease ID affects only the matching holding, even if another lease shares its branch. A stale ID leaves the current holding alone. Breaks: archiving resets a copy that belongs to another conversation.

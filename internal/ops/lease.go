@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops/git"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
@@ -256,6 +257,7 @@ type LeaseView struct {
 	// (DP-17), credential-free (topology.RepoIdentity); "" for a lease zcp
 	// holds no record of, or an older record that names none.
 	Repo  string               `json:"repo,omitempty"`
+	HQ    *hq.RepoRef          `json:"-"`
 	Task  string               `json:"task,omitempty"`
 	State string               `json:"state"`
 	Start *topology.LeaseStart `json:"start,omitempty"`
@@ -980,6 +982,7 @@ type leaseRecord struct {
 	Lease             string               `json:"lease"`
 	Branch            string               `json:"branch,omitempty"`
 	Repo              string               `json:"repo,omitempty"` // the repository's identity (topology.CanonicalRepoURL), never cloned from nor a credential; "" in an older record
+	HQ                *hq.RepoRef          `json:"hq,omitempty"`
 	Task              string               `json:"task,omitempty"`
 	Start             *topology.LeaseStart `json:"start,omitempty"`
 	StartHead         string               `json:"startHead,omitempty"`
@@ -1005,7 +1008,7 @@ func (r leaseRecord) alias() string { return leaseAlias(r.PoolHostname, r.Contai
 func (r leaseRecord) view(state string) LeaseView {
 	return LeaseView{
 		HolderID: r.HolderID, Alias: r.alias(), Pool: r.PoolHostname, ContainerHostname: r.ContainerHostname,
-		Branch: r.Branch, Repo: topology.RepoIdentity(r.Repo), Task: r.Task, State: state, AcquiredAt: r.AcquiredAt, Start: r.Start,
+		Branch: r.Branch, Repo: topology.RepoIdentity(r.Repo), HQ: r.HQ, Task: r.Task, State: state, AcquiredAt: r.AcquiredAt, Start: r.Start,
 	}
 }
 
@@ -1086,6 +1089,7 @@ func rewriteLeaseRecord(stateDir string, rec leaseRecord) (kept string, err erro
 		return rec.alias() + "'s record is gone — a release elsewhere dropped it — so zcp did not write it again", nil
 	}
 	rec.Task = current.Task
+	rec.HQ = current.HQ
 	return "", writeLeaseRecordLocked(stateDir, rec)
 }
 

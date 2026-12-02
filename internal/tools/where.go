@@ -145,7 +145,7 @@ func (g *whereGatherer) start(ctx context.Context) {
 		g.send(ctx, whereEvent{kind: "envelope", envelope: env, err: err})
 	}()
 	go func() {
-		changes, _, _, _, _ := statusHQChanges(g.rt, deps.StateDir, hqAddress(g.rt), g.now, false)
+		changes, _, _, _, _ := statusHQChanges(g.rt, deps.StateDir, g.now, false)
 		g.send(ctx, whereEvent{kind: "changes", changes: changes})
 	}()
 }
@@ -248,9 +248,8 @@ func (g *whereGatherer) startLeases(ctx context.Context) {
 	for _, lease := range g.env.LeaseList() {
 		if ctx.Err() == nil && lease.State == ops.LeaseStateHeld && !lease.Unverified {
 			g.startStatus(ctx, lease.Alias, true)
-			_, repo, _ := hq.RepoOfURL(hqAddress(g.rt), lease.Repo)
-			if g.rt.MateEnabled && repo != "" {
-				g.startHead(ctx, lease.Alias, ops.LeaseWorkDir, repo, true)
+			if g.rt.MateEnabled && lease.HQ != nil {
+				g.startHead(ctx, lease.Alias, ops.LeaseWorkDir, lease.HQ.Repo, true)
 			}
 		}
 	}
@@ -494,7 +493,10 @@ func whereFacts(env workflow.StateEnvelope, versions, branches map[string]whereE
 		if lease.State == "unknown-holder" {
 			continue
 		}
-		_, repo, _ := hq.RepoOfURL(hqAddress(rt), lease.Repo)
+		repo := ""
+		if lease.HQ != nil {
+			repo = lease.HQ.Repo
+		}
 		workingCopy := workflow.WhereCopy{
 			Name: lease.Alias, Pool: lease.Pool, Path: editCheckoutPath(lease.Alias, ops.LeaseWorkDir),
 			Part: lease.Part, Branch: lease.Branch, Task: lease.Task, Lease: true,

@@ -30,10 +30,17 @@ func writeHQLeaseRecord(t *testing.T, stateDir, pool string, number int, repo, b
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
+	var placement *hq.RepoRef
+	if _, path, ok := strings.Cut(repo, "/git/"); ok {
+		parts := strings.Split(strings.TrimSuffix(path, ".git"), "/")
+		if len(parts) == 3 {
+			placement = &hq.RepoRef{AppID: parts[1], Repo: parts[2]}
+		}
+	}
 	raw, err := json.Marshal(map[string]any{
 		"poolHostname": pool, "poolServiceId": "svc-" + pool, "containerId": fmt.Sprintf("c-%s-%d", pool, number),
 		"containerNumber": number, "containerHostname": fmt.Sprintf("node-id-%d.runtime.%s.zerops", number, pool),
-		"lease": "lease-secret", "branch": branch, "repo": repo, "acquiredAt": "2026-10-25T10:00:00Z",
+		"lease": "lease-secret", "branch": branch, "repo": repo, "hq": placement, "acquiredAt": "2026-10-25T10:00:00Z",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -90,14 +97,14 @@ func TestResolveChange_LeaseAliasNamesRepoAndBranch(t *testing.T) {
 	writeHQLeaseRecord(t, stateDir, "docpool", 2, "https://github.com/acme/docs", "fix-docs")
 	writeHQLeaseRecord(t, stateDir, "webpool", 5, targetHQ+"/git/"+labOrg+"/"+labApp+"/appsdev", "main")
 
-	target, err := resolveChangeTarget(stateDir, targetHQ, changeAsk{Service: "hqpool-4", Verb: changeVerbOpen})
+	target, err := resolveChangeTarget(stateDir, changeAsk{Service: "hqpool-4", Verb: changeVerbOpen})
 	if err != nil {
 		t.Fatalf("resolve: %v", err)
 	}
 	if target.AppID != labApp || target.Repo != "appsdev" || target.Branch != "mate-test-badge" || target.Lease != "hqpool-4" {
 		t.Errorf("target = %+v, want appsdev on mate-test-badge from hqpool-4", target)
 	}
-	if target, err = resolveChangeTarget(stateDir, targetHQ, changeAsk{Service: "boxpool-6", Branch: "mate-test-badge", Verb: changeVerbDescribe}); err != nil || target.Branch != "mate-test-badge" {
+	if target, err = resolveChangeTarget(stateDir, changeAsk{Service: "boxpool-6", Branch: "mate-test-badge", Verb: changeVerbDescribe}); err != nil || target.Branch != "mate-test-badge" {
 		t.Errorf("the lease's own branch named beside it = %+v (%v)", target, err)
 	}
 
@@ -109,7 +116,7 @@ func TestResolveChange_LeaseAliasNamesRepoAndBranch(t *testing.T) {
 		{name: "another branch than the lease's", ask: changeAsk{Service: "hqpool-4", Branch: "other", Verb: changeVerbOpen},
 			want: []string{"hqpool-4", "mate-test-badge", "other"}},
 		{name: "a repository not on this HQ", ask: changeAsk{Service: "docpool-2", Verb: changeVerbOpen},
-			want: []string{"docpool-2", "not this Mate's HQ"}},
+			want: []string{"docpool-2", "no recorded HQ repository"}},
 		{name: "a lease on main", ask: changeAsk{Service: "webpool-5", Verb: changeVerbOpen},
 			want: []string{"webpool-5", "main"}},
 		{name: "neither a pair nor a lease", ask: changeAsk{Service: "nosuch-9", Verb: changeVerbDescribe},
@@ -117,7 +124,7 @@ func TestResolveChange_LeaseAliasNamesRepoAndBranch(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			_, err := resolveChangeTarget(stateDir, targetHQ, tt.ask)
+			_, err := resolveChangeTarget(stateDir, tt.ask)
 			pe := refusalOf(t, err)
 			for _, want := range tt.want {
 				if !strings.Contains(pe.Code+" "+pe.Message+" "+pe.Suggestion, want) {
@@ -136,24 +143,24 @@ func TestResolveChange_PairsSharingARepositoryAreOne(t *testing.T) {
 	t.Parallel()
 	stateDir := kara(t)
 
-	target, err := resolveChangeTarget(stateDir, targetHQ, changeAsk{Branch: "mate-test-badge", Verb: changeVerbOpen})
+	target, err := resolveChangeTarget(stateDir, changeAsk{Branch: "mate-test-badge", Verb: changeVerbOpen})
 	if err != nil {
 		t.Fatalf("four pairs on one repository were refused: %v", err)
 	}
 	if target.Repo != "appsdev" || target.Branch != "mate-test-badge" || target.Pair == nil {
 		t.Errorf("target = %+v, want appsdev on mate-test-badge with a pair of it", target)
 	}
-	if target, err = resolveChangeTarget(stateDir, targetHQ, changeAsk{Service: "webpool", Branch: "x", Verb: changeVerbOpen}); err != nil || target.Repo != "appsdev" || target.Pair.Hostname != "webpool" {
+	if target, err = resolveChangeTarget(stateDir, changeAsk{Service: "webpool", Branch: "x", Verb: changeVerbOpen}); err != nil || target.Repo != "appsdev" || target.Pair.Hostname != "webpool" {
 		t.Errorf("a pair named = %+v (%v), want appsdev from webpool", target, err)
 	}
 
 	writeWiredPair(t, stateDir, "docsdev", "docsdev")
-	_, err = resolveChangeTarget(stateDir, targetHQ, changeAsk{Branch: "fix-docs", Verb: changeVerbOpen})
+	_, err = resolveChangeTarget(stateDir, changeAsk{Branch: "fix-docs", Verb: changeVerbOpen})
 	pe := refusalOf(t, err)
 	if pe.Code != platform.ErrServiceRequired || !strings.Contains(pe.Suggestion, `"appsdev"`) || !strings.Contains(pe.Suggestion, `"docsdev"`) {
 		t.Errorf("two repositories: %s — %s (%s), want SERVICE_REQUIRED naming a pair of each", pe.Code, pe.Message, pe.Suggestion)
 	}
-	if target, err = resolveChangeTarget(stateDir, targetHQ, changeAsk{Branch: "mate-test-badge", Verb: changeVerbOpen}); err != nil || target.Repo != "appsdev" {
+	if target, err = resolveChangeTarget(stateDir, changeAsk{Branch: "mate-test-badge", Verb: changeVerbOpen}); err != nil || target.Repo != "appsdev" {
 		t.Errorf("a branch leased in one repository only = %+v (%v), want appsdev", target, err)
 	}
 }
@@ -176,7 +183,7 @@ func titled(s string) *string { return &s }
 func TestResolveChange_SeveralOpen_RefusesListingEach(t *testing.T) {
 	t.Parallel()
 	stateDir := kara(t)
-	target, err := resolveChangeTarget(stateDir, targetHQ, changeAsk{Verb: changeVerbDescribe})
+	target, err := resolveChangeTarget(stateDir, changeAsk{Verb: changeVerbDescribe})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,7 +222,7 @@ func TestResolveChange_SeveralOpen_RefusesListingEach(t *testing.T) {
 func TestResolveChange_NeverTheNewest(t *testing.T) {
 	t.Parallel()
 	stateDir := kara(t)
-	target, err := resolveChangeTarget(stateDir, targetHQ, changeAsk{Verb: changeVerbDescribe})
+	target, err := resolveChangeTarget(stateDir, changeAsk{Verb: changeVerbDescribe})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,7 +241,7 @@ func TestResolveChange_NeverTheNewest(t *testing.T) {
 		t.Errorf("the ledger's one change with the state unread = %+v (%v), want #2", pick, err)
 	}
 
-	target, err = resolveChangeTarget(stateDir, targetHQ, changeAsk{Service: "appsdev", Verb: changeVerbOpen})
+	target, err = resolveChangeTarget(stateDir, changeAsk{Service: "appsdev", Verb: changeVerbOpen})
 	if err != nil || target.Pair == nil || target.Branch != "" {
 		t.Errorf("open-change on a classic pair should leave its branch to the checkout read: %+v (%v)", target, err)
 	}
@@ -268,7 +275,7 @@ func TestChangeService_NamesOnePartOrNone(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			service, parts := changeService(stateDir, targetHQ, tt.target, tt.named, tt.branch)
+			service, parts := changeService(stateDir, tt.target, tt.named, tt.branch)
 			if service != tt.wantService || strings.Join(parts, ",") != strings.Join(tt.wantParts, ",") {
 				t.Errorf("changeService = %q %v, want %q %v", service, parts, tt.wantService, tt.wantParts)
 			}

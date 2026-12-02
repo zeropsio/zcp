@@ -519,7 +519,7 @@ func TestMateCopies_MCLeaseLife_TerminalChangeReleasesAfterTheTurn(t *testing.T)
 					return ops.LeaseReleaseGroupConfirmed(ctx, deps, repo, branch, confirm)
 				}
 				read := func(context.Context) (hq.MateState, error) { return state, nil }
-				lines, waiting := releaseSettledLeases(t.Context(), dir, "https://hq.example", state.AppID, state.Changes, read, release, alive)
+				lines, waiting := releaseSettledLeases(t.Context(), dir, state.AppID, state.Changes, read, release, alive)
 				if held := leaseRecordsLeft(t, dir); !slices.Equal(held, []string{alias}) {
 					t.Fatalf("while the turn runs, %s left leases %v, want %s", tc.state, held, alias)
 				}
@@ -527,7 +527,7 @@ func TestMateCopies_MCLeaseLife_TerminalChangeReleasesAfterTheTurn(t *testing.T)
 					t.Fatalf("while the turn runs, %s: waiting %t, attempts %d, lines %q", tc.state, waiting, attempts, lines)
 				}
 				live = false
-				lines, waiting = releaseSettledLeases(t.Context(), dir, "https://hq.example", state.AppID, state.Changes, read, release, alive)
+				lines, waiting = releaseSettledLeases(t.Context(), dir, state.AppID, state.Changes, read, release, alive)
 				if !tc.terminal {
 					if held := leaseRecordsLeft(t, dir); !slices.Equal(held, []string{alias}) || waiting || len(lines) != 0 || attempts != 0 {
 						t.Fatalf("Accept changed its copy: held %v, waiting %t, attempts %d, lines %q", held, waiting, attempts, lines)

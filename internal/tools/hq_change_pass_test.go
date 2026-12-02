@@ -363,7 +363,7 @@ func TestLeaseGroupChanges_CorePushAtHead_SaysItInEachLease(t *testing.T) {
 		"read now":     func() *hq.MateState { return state },
 		"as last read": func() *hq.MateState { return nil },
 	} {
-		got := leaseGroupChanges(stateDir, targetHQ, views, read)
+		got := leaseGroupChanges(stateDir, views, read)
 
 		for _, want := range []string{"group appsdev@mate-test-badge: #6 (ready)",
 			"HQ brought main into #6 after #5 merged: fetch and fast-forward `mate-test-badge` before your next push",
@@ -406,7 +406,7 @@ func TestLeaseSyncRefusal_AfterHQsPush_NamesTheCause(t *testing.T) {
 
 	reads := 0
 	read := stateWith(true)
-	named := corePushSyncRefusal(nonFF(), stateDir, targetHQ, "hqpool-4", func() *hq.MateState { reads++; return read() })
+	named := corePushSyncRefusal(nonFF(), stateDir, "hqpool-4", func() *hq.MateState { reads++; return read() })
 
 	pe := refusalOf(t, named)
 	for _, want := range []string{"HQ brought main into #6 after #5 merged",
@@ -423,15 +423,15 @@ func TestLeaseSyncRefusal_AfterHQsPush_NamesTheCause(t *testing.T) {
 		t.Errorf("the Mate's state was read %d times, want once", reads)
 	}
 
-	if plain := refusalOf(t, corePushSyncRefusal(nonFF(), stateDir, targetHQ, "hqpool-4", stateWith(false))); strings.Contains(plain.Suggestion, "HQ brought main") {
+	if plain := refusalOf(t, corePushSyncRefusal(nonFF(), stateDir, "hqpool-4", stateWith(false))); strings.Contains(plain.Suggestion, "HQ brought main") {
 		t.Errorf("a change without HQ's push names it: %s", plain.Suggestion)
 	}
-	if none := refusalOf(t, corePushSyncRefusal(nonFF(), stateDir, targetHQ, "hqpool-4", nil)); strings.Contains(none.Suggestion, "HQ brought main") {
+	if none := refusalOf(t, corePushSyncRefusal(nonFF(), stateDir, "hqpool-4", nil)); strings.Contains(none.Suggestion, "HQ brought main") {
 		t.Errorf("with no reader the refusal names HQ's push: %s", none.Suggestion)
 	}
 	other := platform.NewPlatformError(platform.ErrPermissionDenied, "Origin refused branch mate-test-badge", "Push a branch of your own")
 	reads = 0
-	if got := corePushSyncRefusal(other, stateDir, targetHQ, "hqpool-4", func() *hq.MateState { reads++; return read() }); got != other || reads != 0 {
+	if got := corePushSyncRefusal(other, stateDir, "hqpool-4", func() *hq.MateState { reads++; return read() }); got != other || reads != 0 {
 		t.Errorf("another refusal was changed (%v) or read the Mate's state %d times", got, reads)
 	}
 }
@@ -650,7 +650,7 @@ func TestLeaseGroupChanges_NamesEachGroupsChange(t *testing.T) {
 	}
 	views := []ops.LeaseView{{Alias: "hqpool-4", Branch: "mate-test-badge"}, {Alias: "boxpool-6", Branch: "mate-test-badge"}, {Alias: "hqpool-3", Branch: "pool-previews"}}
 
-	got := leaseGroupChanges(stateDir, targetHQ, views, nil)
+	got := leaseGroupChanges(stateDir, views, nil)
 
 	for _, want := range []string{"group appsdev@mate-test-badge: #6 (draft)", "group appsdev@pool-previews: no change yet"} {
 		if !strings.Contains(got, want) {
@@ -680,7 +680,7 @@ func TestLeaseStatus_MergedBranchSaysSo_NotNoChangeYet(t *testing.T) {
 	lab.snapshotMate(t.Context())
 	views := []ops.LeaseView{{Alias: told, Branch: "fix-login"}, {Alias: unseen, Branch: "add-signup"}}
 
-	got := leaseGroupChanges(lab.stateDir, lab.hq.srv.URL, views, func() *hq.MateState { return hqStateNow(lab.rt) })
+	got := leaseGroupChanges(lab.stateDir, views, func() *hq.MateState { return hqStateNow(lab.rt) })
 
 	for _, want := range []string{"group appdev@fix-login: change #1 merged — release this lease", "group appdev@add-signup: change #2 merged — release this lease", "or start new work from main"} {
 		if !strings.Contains(got, want) {
@@ -726,12 +726,12 @@ func TestLeaseRelease_ResultNamesTheReleasedBranchsChange(t *testing.T) {
 		}
 	}
 	views := []ops.LeaseView{
-		{Alias: released, Repo: repo, Branch: "fix-login", State: ops.LeaseStateReleased},
-		{Alias: other, Repo: repo, Branch: "add-signup", State: ops.LeaseStateReleased},
+		{Alias: released, Repo: repo, HQ: &hq.RepoRef{AppID: labApp, Repo: "appdev"}, Branch: "fix-login", State: ops.LeaseStateReleased},
+		{Alias: other, Repo: repo, HQ: &hq.RepoRef{AppID: labApp, Repo: "appdev"}, Branch: "add-signup", State: ops.LeaseStateReleased},
 	}
 	reads := 0
 
-	got := leaseReleaseChanges(lab.stateDir, lab.hq.srv.URL, views, func() *hq.MateState {
+	got := leaseReleaseChanges(lab.stateDir, views, func() *hq.MateState {
 		reads++
 		return hqStateNow(lab.rt)
 	})
@@ -749,7 +749,7 @@ func TestLeaseRelease_ResultNamesTheReleasedBranchsChange(t *testing.T) {
 		t.Errorf("the Mate's state was read %d times, want once", reads)
 	}
 
-	unanswered := leaseReleaseChanges(lab.stateDir, lab.hq.srv.URL, views[1:], func() *hq.MateState { return nil })
+	unanswered := leaseReleaseChanges(lab.stateDir, views[1:], func() *hq.MateState { return nil })
 	if !strings.Contains(unanswered, "as last read") || !strings.Contains(unanswered, "group appdev@add-signup: #2") {
 		t.Errorf("with HQ not answering the release result is not the ledger's, as last read: %s", unanswered)
 	}
@@ -765,12 +765,12 @@ func TestStatusHQChanges_OutsideAMate_AsLastRead(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	changes, asLastRead, problems, standing, state := statusHQChanges(runtime.Info{InContainer: true}, stateDir, targetHQ, time.Now(), true)
+	changes, asLastRead, problems, standing, state := statusHQChanges(runtime.Info{InContainer: true}, stateDir, time.Now(), true)
 
 	if len(changes) == 0 || !asLastRead || len(problems) != 0 || standing != "" || state != nil {
 		t.Errorf("outside a Mate status names %+v with asLastRead=%v, want the ledger's, as last read", changes, asLastRead)
 	}
-	if changes, asLastRead, problems, standing, state := statusHQChanges(runtime.Info{InContainer: true}, t.TempDir(), targetHQ, time.Now(), true); len(changes) != 0 || asLastRead || len(problems) != 0 || standing != "" || state != nil {
+	if changes, asLastRead, problems, standing, state := statusHQChanges(runtime.Info{InContainer: true}, t.TempDir(), time.Now(), true); len(changes) != 0 || asLastRead || len(problems) != 0 || standing != "" || state != nil {
 		t.Errorf("with nothing to name status says %+v, asLastRead=%v", changes, asLastRead)
 	}
 }

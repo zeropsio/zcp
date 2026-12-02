@@ -79,5 +79,5 @@ func readProjectInventory(ctx context.Context, rt runtime.Info, identity hq.Iden
 			state = *doc.Mate
 		}
 	}
-	return ops.ReadInventory(ctx, rt.StateDir, identity.Origin, state, services, resolveLiveLeaseDeps)
+	return ops.ReadInventory(ctx, rt.StateDir, state, services, resolveLiveLeaseDeps)
 }

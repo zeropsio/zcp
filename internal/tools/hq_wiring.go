@@ -258,6 +258,9 @@ func reconcileHQPairs(
 	now := time.Now().UTC()
 	self, selfRead := trackedSelf(hqc)
 	var report []string
+	if err := ops.BackfillLeaseRepositories(ctx, stateDir, address); err != nil {
+		report = append(report, "HQ repositories of older leases: "+err.Error())
+	}
 	for _, m := range pending {
 		state := readHQPairState(stateDir, m.Hostname)
 		if pace == hqPassBackedOff && !hqAttemptDue(state, now) {
@@ -285,7 +288,7 @@ func reconcileHQPairs(
 	// wired pair, the ledger or an HQ lease names a repository. Develop's
 	// start also reads with no
 	// repositories, so app findings do not depend on an open change.
-	changesDue := selfRead() || ((pace == hqPassNow || len(pending) == 0) && hqChangesHaveRepo(stateDir, address, pending))
+	changesDue := selfRead() || ((pace == hqPassNow || len(pending) == 0) && hqChangesHaveRepo(stateDir, pending))
 	if changesDue || pace == hqPassNow {
 		if state, err := self(); err == nil {
 			if problems := workflow.RenderHQProblems(hqStateProblems(state)); problems != "" {
@@ -294,11 +297,11 @@ func reconcileHQPairs(
 			if !changesDue {
 				return report
 			}
-			settled, _ := releaseSettledLeases(ctx, stateDir, address, state.AppID, state.Changes,
+			settled, _ := releaseSettledLeases(ctx, stateDir, state.AppID, state.Changes,
 				func(context.Context) (hq.MateState, error) { return hqc.ReadMateState() }, cfg.release, workflow.ProcessAlive)
 			report = append(report, settled...)
 			read := classicCopyRead(ctx, ops.LeaseDeps{SSH: sshDeployer, StateDir: stateDir}, rt)
-			report = append(report, hqChangesPass(ctx, stateDir, hqc, state, pace == hqPassNow, read)...)
+			report = append(report, hqChangesPass(ctx, stateDir, state, pace == hqPassNow, read)...)
 			report = append(report, hqMirrorPass(ctx, stateDir, hqc, state, read)...)
 			report = append(report, recipeChangeTurn(ctx, client, httpClient, rt, stateDir, hqc, state, cfg.recipeFollows, cfg.schemas)...)
 		}
@@ -309,8 +312,8 @@ func reconcileHQPairs(
 // hqChangesHaveRepo reports whether a changes' turn has a repository to turn
 // to: a wired pair among pending, a change the ledger keeps, or a lease zcp
 // holds of a repository on this Mate's HQ (address).
-func hqChangesHaveRepo(stateDir, address string, pending []*workflow.ServiceMeta) bool {
-	return slices.ContainsFunc(pending, hqPairWired) || len(hqChanges(stateDir)) > 0 || len(hqLeaseBranches(stateDir, address)) > 0
+func hqChangesHaveRepo(stateDir string, pending []*workflow.ServiceMeta) bool {
+	return slices.ContainsFunc(pending, hqPairWired) || len(hqChanges(stateDir)) > 0 || len(hqLeaseBranches(stateDir)) > 0
 }
 
 // hqPassOption configures a repository pass (reconcileHQRepositories).

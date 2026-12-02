@@ -1218,7 +1218,7 @@ func handleLifecycleStatus(ctx context.Context, engine *workflow.Engine, client 
 	if err != nil {
 		return convertError(wrapStageErr("Compute envelope", err), WithRecoveryStatus()), nil, nil
 	}
-	changes, asLastRead, problems, standing, mateState := statusHQChanges(rt, engine.StateDir(), hqAddress(rt), time.Now(), true)
+	changes, asLastRead, problems, standing, mateState := statusHQChanges(rt, engine.StateDir(), time.Now(), true)
 	envelope.HQChanges, envelope.HQChangesAsLastRead, envelope.HQProblems, envelope.HQStateStanding = changes, asLastRead, problems, standing
 	attachHQStateOrigins(envelope.Services, engine.StateDir(), mateState)
 	// Both read the dev halves over ssh, each its own fields: beside each

@@ -208,6 +208,10 @@ func leaseAcquireGroup(ctx context.Context, d LeaseDeps, pools []string, repo, b
 		return LeaseAcquireOutcome{}, unresolvedRepoRefusal(services, pools, err)
 	}
 	app, hqRepo, onHQ := hq.RepoOfURL(d.hqAddress(), repoURL)
+	var placement *hq.RepoRef
+	if onHQ {
+		placement = &hq.RepoRef{AppID: app, Repo: hqRepo}
+	}
 	hqBranch := onHQ && hqRepo != hq.RecipeRepo
 	choosesStart := request != nil && d.StartSource.State != nil && hqBranch
 	if !choosesStart {
@@ -281,7 +285,7 @@ func leaseAcquireGroup(ctx context.Context, d LeaseDeps, pools []string, repo, b
 		case d.reservationStartPassed():
 			m.err = reservationStartRefusal(branch, m.pool)
 		default:
-			reserveMember(ctx, d, m, repoURL, branch, decision)
+			reserveMember(ctx, d, m, repoURL, branch, placement, decision)
 		}
 	})
 	if !failed() && base == "" && len(fresh) != 0 && decision.Start != nil && decision.Start.Base != nil {
@@ -1067,7 +1071,7 @@ func deliverGroupSupervisors(ctx context.Context, d LeaseDeps, fresh []*groupMem
 // container with no expiry, the request run to its own deadline), writes its
 // record and gives it its alias and mount. A record that cannot be written
 // hands the fresh container straight back.
-func reserveMember(ctx context.Context, d LeaseDeps, m *groupMember, repoURL, branch string, decision leaseStartDecision) {
+func reserveMember(ctx context.Context, d LeaseDeps, m *groupMember, repoURL, branch string, placement *hq.RepoRef, decision leaseStartDecision) {
 	rp := m.rp
 	// The orchestrator reserves the container before it answers, and an
 	// acquire carries no idempotency key: one cut short by its caller would
@@ -1092,6 +1096,7 @@ func reserveMember(ctx context.Context, d LeaseDeps, m *groupMember, repoURL, br
 	}
 	rec := receivedPlace(rp, got)
 	rec.Branch, rec.Repo, rec.AcquiredAt = branch, topology.CanonicalRepoURL(repoURL), time.Now().UTC().Format(time.RFC3339Nano)
+	rec.HQ = placement
 	rec.Start, rec.StartHead, rec.Combine = decision.Start, decision.Head, decision.Merge
 	if d.mateAcquire {
 		var id [16]byte

@@ -92,8 +92,9 @@ type LeaseSnapshot struct {
 	// (topology.RepoIdentity) — so a client binds and rebinds a conversation
 	// by repository and branch, never by branch alone (docs/spec-mate.md §6.3);
 	// absent for a lease zcp holds no record of, or an older record naming none.
-	Repo string `json:"repo,omitempty"`
-	Task string `json:"task,omitempty"`
+	Repo string      `json:"repo,omitempty"`
+	HQ   *hq.RepoRef `json:"-"`
+	Task string      `json:"task,omitempty"`
 	// Start is where a new branch began, until its change owns that fact.
 	Start *topology.LeaseStart `json:"start,omitempty"`
 	// Part is the part the lease's pool serves — its dev server's name, else

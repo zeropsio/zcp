@@ -43,12 +43,12 @@ type hqLeaseBranch struct {
 
 // hqLeaseBranches is every lease zcp holds of a repository on this Mate's HQ
 // (address), by alias.
-func hqLeaseBranches(stateDir, address string) []hqLeaseBranch {
+func hqLeaseBranches(stateDir string) []hqLeaseBranch {
 	leases, _ := ops.LeaseBranches(stateDir)
 	var out []hqLeaseBranch
 	for _, l := range leases {
-		if appID, repo, ok := hq.RepoOfURL(address, l.Repo); ok {
-			out = append(out, hqLeaseBranch{alias: l.Alias, appID: appID, repo: repo, branch: l.Branch})
+		if ref, placed := copyRepo(nil, &l); placed {
+			out = append(out, hqLeaseBranch{alias: l.Alias, appID: ref.AppID, repo: ref.Repo, branch: l.Branch})
 		}
 	}
 	return out
@@ -69,8 +69,8 @@ func hqStateNow(rt runtime.Info) *hq.MateState {
 
 // statusHQChanges reads the last-heard state once for changes and unresolved
 // app findings. Without a state, only the ledger's changes remain.
-func statusHQChanges(rt runtime.Info, stateDir, address string, now time.Time, includeProblems bool) (changes []workflow.HQRepoChanges, asLastRead bool, problems []hq.Problem, standing string, state *hq.MateState) {
-	local, leases := hqChanges(stateDir), hqLeaseBranches(stateDir, address)
+func statusHQChanges(rt runtime.Info, stateDir string, now time.Time, includeProblems bool) (changes []workflow.HQRepoChanges, asLastRead bool, problems []hq.Problem, standing string, state *hq.MateState) {
+	local, leases := hqChanges(stateDir), hqLeaseBranches(stateDir)
 	if !rt.MateEnabled {
 		kept := hqChangesStatus(local, leases, now, nil)
 		return kept, len(kept) > 0, nil, "", nil
@@ -291,8 +291,8 @@ func changeUpdatedWords(told *workflow.HQChangeTold, now time.Time) string {
 // them. read (nil: none) reads the Mate's state once, only when there is a
 // group to name; its standing now is said then, the ledger's as last read
 // when it answers nil.
-func leaseGroupChanges(stateDir, address string, views []ops.LeaseView, read func() *hq.MateState) string {
-	leases := hqLeaseBranches(stateDir, address)
+func leaseGroupChanges(stateDir string, views []ops.LeaseView, read func() *hq.MateState) string {
+	leases := hqLeaseBranches(stateDir)
 	var groups []hqLeaseBranch
 	for _, v := range views {
 		i := slices.IndexFunc(leases, func(l hqLeaseBranch) bool { return l.alias == v.Alias })
@@ -401,15 +401,14 @@ func groupAliases(leases []hqLeaseBranch, g hqLeaseBranch) []string {
 // answers nil. A change merged or landed with another names the branch's
 // leases still held, with the branch release; "" when no released lease is
 // of an HQ repository.
-func leaseReleaseChanges(stateDir, address string, released []ops.LeaseView, read func() *hq.MateState) string {
+func leaseReleaseChanges(stateDir string, released []ops.LeaseView, read func() *hq.MateState) string {
 	var groups []hqLeaseBranch
 	for _, v := range released {
-		appID, repo, ok := hq.RepoOfURL(address, v.Repo)
 		branch := cmp.Or(v.Branch, hqBase)
-		if !ok || branch == hqBase {
+		if v.HQ == nil || branch == hqBase {
 			continue
 		}
-		g := hqLeaseBranch{appID: appID, repo: repo, branch: branch}
+		g := hqLeaseBranch{appID: v.HQ.AppID, repo: v.HQ.Repo, branch: branch}
 		if !slices.Contains(groups, g) {
 			groups = append(groups, g)
 		}
@@ -421,7 +420,7 @@ func leaseReleaseChanges(stateDir, address string, released []ops.LeaseView, rea
 	if read != nil {
 		state = read()
 	}
-	changes, leases := hqChanges(stateDir), hqLeaseBranches(stateDir, address)
+	changes, leases := hqChanges(stateDir), hqLeaseBranches(stateDir)
 	named := make([]string, 0, len(groups))
 	for _, g := range groups {
 		words, landed, _ := groupChange(changes, state, g)

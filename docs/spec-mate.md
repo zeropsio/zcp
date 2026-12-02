@@ -5414,11 +5414,14 @@ through `confirmGitPushSetupContainer`, and a remote of the user's own stays the
   decode (a write cut short) is listed by no reader; the next write of that change moves it aside as
   `<number>.json.corrupt` and writes the change afresh, so it never fails a write for good
   (`TestHQChangeLedger_UndecodableFileIsMovedAsideOnTheNextWrite`). A call names its change: by
-  `branch`, or by `service=` a lease alias — its record's repository on this Mate's HQ
-  (`hq.RepoOfURL`) and its branch, never `main` — or a pair, which names the repository; with
+  `branch`, or by `service=` a lease alias — its recorded HQ application and repository, and its
+  branch, never `main` — or a pair, which names the repository; with
   neither, the one repository of the Mate's wired pairs and HQ leases, pairs that share one counting
   once (`resolveChangeTarget`, `TestResolveChange_LeaseAliasNamesRepoAndBranch`,
-  `TestResolveChange_PairsSharingARepositoryAreOne`). The `service` an open-change or
+  `TestResolveChange_PairsSharingARepositoryAreOne`). A lease records its HQ application and
+  repository when cut, independent of the address its checkout uses. The wiring pass fills in
+  older records from their stored repository URL on the current HQ origin. A lease whose URL
+  yields no identity stays unplaced. The `service` an open-change or
   describe-change answer names is the pair or lease alias the call named; else the repository's
   only pair; else the part whose dev pool leases the change's branch — never the repository's first
   pair: a branch leased in several parts names none and lists their pools in `parts`, and a branch

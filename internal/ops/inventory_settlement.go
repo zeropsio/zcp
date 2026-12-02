@@ -94,7 +94,7 @@ func inventoryPruneHeads(settlement inventorySettlement, read inventoryContentRe
 
 // PruneInventoryBranches removes the settled refs from the repositories this
 // Mate observes. Leases of the change itself still end through lease release.
-func PruneInventoryBranches(ctx context.Context, d LeaseDeps, origin string, state hq.MateState, services []InventoryService) error {
+func PruneInventoryBranches(ctx context.Context, d LeaseDeps, state hq.MateState, services []InventoryService) error {
 	if d.SSH == nil || state.AppID == nil {
 		return nil
 	}
@@ -103,7 +103,7 @@ func PruneInventoryBranches(ctx context.Context, d LeaseDeps, origin string, sta
 		return fmt.Errorf("read leases for branch cleanup: %w", err)
 	}
 	var failures []error
-	targets := inventoryTargets(origin, services, records)
+	targets := inventoryTargets(services, records)
 	for _, host := range slices.Sorted(maps.Keys(targets)) {
 		target := targets[host]
 		settlement := inventoryPruneSettlementFor(state, target)

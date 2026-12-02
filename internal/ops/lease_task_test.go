@@ -46,7 +46,7 @@ func TestLeaseTask_LPTaskBind_OnlyTheToldLeaseCarriesTheTask(t *testing.T) {
 				}
 			}
 			writeTaskTestLease(t, dir, "apipool", "", "")
-			got, err := BindLeaseTask(t.Context(), dir, "", tt.id, "task-1", nil)
+			got, err := BindLeaseTask(t.Context(), dir, tt.id, "task-1", nil)
 			if err != nil || got.LeaseID != tt.id || got.Task != "task-1" {
 				t.Fatalf("tell = %+v, %v", got, err)
 			}
@@ -82,7 +82,7 @@ func TestLeaseTask_LPTaskRepeat_SameTaskKeepsTheRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := "webpool-3/" + taskTestAcquiredAt
-	got, err := BindLeaseTask(t.Context(), dir, "", id, "task-1", func(context.Context, LeaseTargetInfo) (LeaseTaskChange, error) {
+	got, err := BindLeaseTask(t.Context(), dir, id, "task-1", func(context.Context, LeaseTargetInfo) (LeaseTaskChange, error) {
 		return LeaseTaskChange{Repo: "web", Number: 7}, nil
 	})
 	if err != nil || got.Task != "task-1" || got.LeaseID != id || got.Opened != nil || got.Error != "" {
@@ -99,7 +99,7 @@ func TestLeaseTask_LPTaskDiffers_OtherTaskIsRefused(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	writeTaskTestLease(t, dir, "webpool", "", "task-1")
-	_, err := BindLeaseTask(t.Context(), dir, "", "webpool-3/"+taskTestAcquiredAt, "task-2", nil)
+	_, err := BindLeaseTask(t.Context(), dir, "webpool-3/"+taskTestAcquiredAt, "task-2", nil)
 	assertTaskRefusal(t, err, "task_differs")
 	rec, err := loadLeaseRecord(dir, "webpool-3")
 	if err != nil || rec.Task != "task-1" {
@@ -124,7 +124,7 @@ func TestLeaseTask_LPTaskMissing_OnlyTheCurrentHoldingCanBeTold(t *testing.T) {
 			if tt.held {
 				writeTaskTestLease(t, dir, "webpool", "", "")
 			}
-			_, err := BindLeaseTask(t.Context(), dir, "", tt.id, "task-1", nil)
+			_, err := BindLeaseTask(t.Context(), dir, tt.id, "task-1", nil)
 			assertTaskRefusal(t, err, "lease_not_found")
 		})
 	}
@@ -135,7 +135,7 @@ func TestLeaseTask_LPTaskRewrite_OlderCheckoutKeepsTheCurrentTask(t *testing.T) 
 	t.Parallel()
 	dir := t.TempDir()
 	old := writeTaskTestLease(t, dir, "webpool", "", "")
-	if _, err := BindLeaseTask(t.Context(), dir, "", "webpool-3/"+taskTestAcquiredAt, "task-1", nil); err != nil {
+	if _, err := BindLeaseTask(t.Context(), dir, "webpool-3/"+taskTestAcquiredAt, "task-1", nil); err != nil {
 		t.Fatal(err)
 	}
 	old.StableNumber = 5

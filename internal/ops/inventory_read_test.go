@@ -68,19 +68,23 @@ func TestInventory_INRead_ObservesWorkWithoutTakingLeaseLocks(t *testing.T) {
 			fx := newLeaseFixture(t)
 			var services []InventoryService
 			if tt.lease {
-				writeRawLeaseRecord(t, fx.stateDir, "c-3", "3")
-				services = append(services, InventoryService{Host: testPoolHost, Repo: "app"})
+				rec := leaseRecord{
+					PoolHostname: testPoolHost, PoolServiceID: "svc-pool", ContainerID: "c-3", ContainerNumber: 3,
+					ContainerHostname: "node-id-3.runtime.devpool.zerops", Lease: testLease, Branch: "feat",
+					HQ: &hq.RepoRef{AppID: app, Repo: "app"},
+				}
+				if err := writeLeaseRecord(fx.stateDir, rec); err != nil {
+					t.Fatal(err)
+				}
 				if !tt.released {
 					fx.swarm.containers = []platform.SwarmContainer{reservedContainer("c-3", 3)}
 				}
 			}
 			if tt.plain {
-				services = append(services, InventoryService{Host: "webdev", Repo: "app", Root: DevRepoRoot})
+				services = append(services, InventoryService{Host: "webdev", App: app, Repo: "app", Root: DevRepoRoot})
 			}
-			const origin = "https://hq.example.test"
 			var state hq.MateState
 			if tt.draft {
-				services[0].RemoteURL = origin + "/git/org/app/app.git"
 				state.AppID = &app
 				state.Changes = []hq.MateChange{{Repo: "app", Branch: "combined", State: hq.ChangeOpen, Head: &draftHead, Number: 7}}
 			}
@@ -139,8 +143,8 @@ func TestInventory_INRead_ObservesWorkWithoutTakingLeaseLocks(t *testing.T) {
 				start := time.Now()
 				ctx, cancel := context.WithTimeout(context.Background(), budget)
 				defer cancel()
-				got, err := ReadInventory(ctx, fx.stateDir, origin, state, services, func(context.Context) (LeaseDeps, error) {
-					if len(services) == 0 {
+				got, err := ReadInventory(ctx, fx.stateDir, state, services, func(context.Context) (LeaseDeps, error) {
+					if len(services) == 0 && !tt.lease {
 						t.Error("an empty inventory resolved project access")
 					}
 					return fx.deps, nil

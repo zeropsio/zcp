@@ -5,7 +5,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/workflow"
@@ -26,10 +25,6 @@ func unproposedLeaseBranches(stateDir string, rt runtime.Info, pools []string) [
 	if !rt.MateEnabled || stateDir == "" {
 		return nil
 	}
-	address := hqAddress(rt)
-	if address == "" {
-		return nil
-	}
 	leases, err := ops.LeaseBranches(stateDir)
 	if err != nil {
 		return nil
@@ -44,16 +39,16 @@ func unproposedLeaseBranches(stateDir string, rt runtime.Info, pools []string) [
 		if l.Branch == "" || l.Branch == hqBase || strings.HasPrefix(l.Branch, "mate/") {
 			continue
 		}
-		appID, repo, ok := hq.RepoOfURL(address, l.Repo)
-		if !ok {
+		ref, placed := copyRepo(nil, &l)
+		if !placed {
 			continue
 		}
-		key := appID + "/" + repo + "/" + l.Branch
+		key := ref.AppID + "/" + ref.Repo + "/" + l.Branch
 		if seen[key] {
 			continue
 		}
 		seen[key] = true
-		inRepo := changesIn(changes, appID, repo)
+		inRepo := changesIn(changes, ref.AppID, ref.Repo)
 		if slices.ContainsFunc(inRepo, func(c workflow.HQChange) bool { return c.Branch == l.Branch }) {
 			continue
 		}

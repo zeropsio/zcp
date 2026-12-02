@@ -72,7 +72,7 @@ func buildChange(ctx context.Context, d devGitDeps, input WorkflowInput) (workBu
 		return workBuildResult{}, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 			"A Preview build requires a Mate linked to HQ.", "Build from the Mate that owns the draft.")
 	}
-	target, err := resolveChangeTarget(d.stateDir, hqc.Address(), changeAsk{Service: input.Service, Branch: input.Branch, Verb: changeVerbBuild})
+	target, err := resolveChangeTarget(d.stateDir, changeAsk{Service: input.Service, Branch: input.Branch, Verb: changeVerbBuild})
 	if err != nil {
 		return workBuildResult{}, fmt.Errorf("select the draft to build: %w", err)
 	}
@@ -80,7 +80,7 @@ func buildChange(ctx context.Context, d devGitDeps, input WorkflowInput) (workBu
 		return workBuildResult{}, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 			"The setup repository has no Preview build.", "Choose a draft in an application repository.")
 	}
-	workcopy, err := readDescriptionCopy(ctx, d.ssh, d.stateDir, hqc.Address(), target, input.Service)
+	workcopy, err := readDescriptionCopy(ctx, d.ssh, d.stateDir, target, input.Service)
 	if err != nil {
 		return workBuildResult{}, fmt.Errorf("select the draft's checkout: %w", err)
 	}
@@ -393,7 +393,7 @@ func outcomeOf(state hq.MateState, c workflow.HQChange) (changeOutcome, *hq.Mate
 // where c's repository's git runs (repoDevHost); a checkout still on c's
 // branch at the head HQ landed holds only the Mate's own work, which main
 // already has, so the note may move it to main.
-func learnChangeLanding(stateDir, address string, c workflow.HQChange, state hq.MateState, route repoRoute) string {
+func learnChangeLanding(stateDir string, c workflow.HQChange, state hq.MateState, route repoRoute) string {
 	outcome, s := outcomeOf(state, c)
 	if outcome == changeStillOpen || outcome == changeUnknown {
 		return ""
@@ -409,17 +409,17 @@ func learnChangeLanding(stateDir, address string, c workflow.HQChange, state hq.
 	switch outcome {
 	case changeMerged:
 		return fmt.Sprintf("change #%d is merged — this Mate's work is on %q now; %s", c.Number, hqBase, mainTakesTheMerge(route)) +
-			heldChangeLeases(stateDir, address, c) + applicationMergedWords(state)
+			heldChangeLeases(stateDir, c) + applicationMergedWords(state)
 	case changeLandedWith:
 		with := s.CarriedBy()
 		return fmt.Sprintf("change #%d was merged as part of #%d — #%d was built on it and merged first, so its merge carried every commit of this one and HQ closed it with nothing lost and nothing to do again: all of its work is on %q now; %s",
 			c.Number, with, with, hqBase, mainTakesTheMerge(route)) +
-			heldChangeLeases(stateDir, address, c) + applicationMergedWords(state)
+			heldChangeLeases(stateDir, c) + applicationMergedWords(state)
 	case changeUnlisted:
 		return fmt.Sprintf("#%d is no longer open — HQ no longer lists it for this Mate, so whether it merged is its review's to say (%s)", c.Number, changeBranchWords(c))
 	case changeClosed:
 		return fmt.Sprintf("%s was closed without merging — none of its work is on %q", mateChangeName(*s), hqBase) +
-			heldChangeLeases(stateDir, address, c)
+			heldChangeLeases(stateDir, c)
 	case changeStillOpen, changeUnknown:
 	}
 	return ""
@@ -441,8 +441,8 @@ func mainTakesTheMerge(route repoRoute) string {
 
 // heldChangeLeases names copies a terminal-change release still waits to
 // hand back, including one a live turn uses (DP-34).
-func heldChangeLeases(stateDir, address string, c workflow.HQChange) string {
-	held := leasesOnBranch(stateDir, address, c.AppID, c.Repo, c.Branch)
+func heldChangeLeases(stateDir string, c workflow.HQChange) string {
+	held := leasesOnBranch(stateDir, c.AppID, c.Repo, c.Branch)
 	if len(held) == 0 {
 		return ""
 	}
@@ -452,14 +452,14 @@ func heldChangeLeases(stateDir, address string, c workflow.HQChange) string {
 
 // leasesOnBranch is the aliases of the leases zcp holds on branch of appID's
 // repo on this Mate's HQ (address), by alias; none for no branch.
-func leasesOnBranch(stateDir, address, appID, repo, branch string) []string {
+func leasesOnBranch(stateDir, appID, repo, branch string) []string {
 	if branch == "" {
 		return nil
 	}
 	leases, _ := ops.LeaseBranches(stateDir)
 	var held []string
 	for _, l := range leases {
-		if app, name, ok := hq.RepoOfURL(address, l.Repo); ok && app == appID && name == repo && l.Branch == branch {
+		if ref, placed := copyRepo(nil, &l); placed && ref.AppID == appID && ref.Repo == repo && l.Branch == branch {
 			held = append(held, l.Alias)
 		}
 	}
@@ -621,7 +621,7 @@ func changeBranchWords(c workflow.HQChange) string {
 // other Mates work or a production is attached (applicationStartWords). read
 // reads a plain pair's checkout, once per repository of the pass, for words
 // that would switch its branch (repoRoute.readingCopy).
-func hqChangesPass(ctx context.Context, stateDir string, hqc hq.Client, state hq.MateState, atStart bool, read copyReader) []string {
+func hqChangesPass(ctx context.Context, stateDir string, state hq.MateState, atStart bool, read copyReader) []string {
 	if state.AppID == nil {
 		return nil
 	}
@@ -635,11 +635,11 @@ func hqChangesPass(ctx context.Context, stateDir string, hqc hq.Client, state hq
 			}
 		}
 	}
-	for _, repo := range hqChangeRepos(stateDir, hqc.Address(), app, changes) {
+	for _, repo := range hqChangeRepos(stateDir, app, changes) {
 		route := repoDevHost(stateDir, app, repo).readingCopy(read, repo)
 		var said []string
 		for _, c := range changesIn(changes, app, repo) {
-			if line := passChange(ctx, stateDir, hqc.Address(), c, state, route); line != "" {
+			if line := passChange(ctx, stateDir, c, state, route); line != "" {
 				said = append(said, line)
 			}
 		}
@@ -667,7 +667,7 @@ func hqChangesPass(ctx context.Context, stateDir string, hqc hq.Client, state hq
 // became of it, or — still open — its standing when it differs from what was
 // told, kept as told. "" when there is nothing to say, or another step holds
 // it. route is where c's repository's git runs.
-func passChange(ctx context.Context, stateDir, address string, c workflow.HQChange, state hq.MateState, route repoRoute) string {
+func passChange(ctx context.Context, stateDir string, c workflow.HQChange, state hq.MateState, route repoRoute) string {
 	release, err := workflow.HoldHQChange(ctx, stateDir, c.AppID, c.Repo, c.Number, 0)
 	if err != nil {
 		return ""
@@ -678,14 +678,14 @@ func passChange(ctx context.Context, stateDir, address string, c workflow.HQChan
 		return ""
 	}
 	c = current
-	if line := learnChangeLanding(stateDir, address, c, state, route); line != "" {
+	if line := learnChangeLanding(stateDir, c, state, route); line != "" {
 		return line
 	}
 	outcome, s := outcomeOf(state, c)
 	if outcome != changeStillOpen {
 		return ""
 	}
-	words, now := hqChangeStanding(c, *s, route, leasesOnBranch(stateDir, address, c.AppID, c.Repo, c.Branch), state.MergeLimited)
+	words, now := hqChangeStanding(c, *s, route, leasesOnBranch(stateDir, c.AppID, c.Repo, c.Branch), state.MergeLimited)
 	if c.Told == nil || *c.Told != now {
 		_ = workflow.UpsertHQChange(stateDir, c.AppID, c.Repo, c.Number, func(kept *workflow.HQChange, existed bool) error {
 			if !existed || kept.StateRev > state.Rev {
@@ -761,7 +761,7 @@ func openChangesWords(kept []workflow.HQChange, route repoRoute, now time.Time, 
 // each one the ledger keeps a change in, and each a wired pair has or a lease
 // zcp holds of on this Mate's HQ (address) — a change may be handed there —
 // by name.
-func hqChangeRepos(stateDir, address, app string, changes []workflow.HQChange) []string {
+func hqChangeRepos(stateDir, app string, changes []workflow.HQChange) []string {
 	var repos []string
 	add := func(repo string) {
 		if !slices.Contains(repos, repo) {
@@ -779,7 +779,7 @@ func hqChangeRepos(stateDir, address, app string, changes []workflow.HQChange) [
 			add(m.HQ.Repo)
 		}
 	}
-	for _, l := range hqLeaseBranches(stateDir, address) {
+	for _, l := range hqLeaseBranches(stateDir) {
 		if l.appID == app {
 			add(l.repo)
 		}

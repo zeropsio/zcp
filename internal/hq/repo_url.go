@@ -5,14 +5,18 @@ import (
 	"strings"
 )
 
+// RepoRef identifies a repository in HQ independently of its Git address.
+type RepoRef struct {
+	AppID string `json:"appId"`
+	Repo  string `json:"repo"`
+}
+
 // RepoOfURL is the application and repository remote names on the HQ at
 // address — `<address>/git/<orgId>/<appId>/<repo>`, `.git` or not, https, its
 // host whatever its case and its port as address's: the address RepoURLAt
 // builds — and false for a remote of any other host, or of no repository
-// there, an address naming no organisation among them (HQ answers it 404): a
-// lease's record keeps the repository it cloned as such an address, and only
-// one on this Mate's HQ has a change here (ops.IsHQRemote names the host
-// alone). The organisation is not compared: the application names the
+// there, an address naming no organisation among them (HQ answers it 404).
+// The organisation is not compared: the application names the
 // repository's place in HQ.
 func RepoOfURL(address, remote string) (appID, repo string, ok bool) {
 	hqURL, err := url.Parse(strings.TrimRight(address, "/"))

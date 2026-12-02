@@ -50,12 +50,12 @@ func leaseSyncInputRefusal(input LeaseInput) error {
 // a fast-forward when the lease has no commits of its own since, a merge
 // otherwise, never a rebase, and syncs again. err as it is for any other
 // refusal, any other lease, no reader, or a state that names no such change.
-func corePushSyncRefusal(err error, stateDir, address, alias string, read func() *hq.MateState) error {
+func corePushSyncRefusal(err error, stateDir, alias string, read func() *hq.MateState) error {
 	var pe *platform.PlatformError
 	if read == nil || !errors.As(err, &pe) || pe.Code != platform.ErrGitPushNonFastForward {
 		return err
 	}
-	leases := hqLeaseBranches(stateDir, address)
+	leases := hqLeaseBranches(stateDir)
 	i := slices.IndexFunc(leases, func(l hqLeaseBranch) bool { return l.alias == alias })
 	if i < 0 || leases[i].branch == hqBase {
 		return err

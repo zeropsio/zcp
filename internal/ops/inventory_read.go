@@ -9,13 +9,11 @@ import (
 	"sync"
 
 	"github.com/zeropsio/zcp/internal/hq"
-	"github.com/zeropsio/zcp/internal/topology"
 )
 
-// InventoryService names a repository from the project's service records. A
-// pool has no checkout at its service hostname, so its Root is empty.
+// InventoryService names a repository and its classic checkout.
 type InventoryService struct {
-	Host, Repo, RemoteURL, Root string
+	Host, App, Repo, Root string
 }
 
 type inventoryTarget struct {
@@ -25,12 +23,12 @@ type inventoryTarget struct {
 
 // ReadInventory observes Git and running addresses within ctx's shared
 // deadline. resolve supplies project access only when there are hosts to read.
-func ReadInventory(ctx context.Context, stateDir, hqOrigin string, state hq.MateState, services []InventoryService, resolve func(context.Context) (LeaseDeps, error)) (Inventory, error) {
+func ReadInventory(ctx context.Context, stateDir string, state hq.MateState, services []InventoryService, resolve func(context.Context) (LeaseDeps, error)) (Inventory, error) {
 	records, err := readLeaseRecords(stateDir)
 	if err != nil {
 		return Inventory{}, fmt.Errorf("inventory: %w", err)
 	}
-	targets := inventoryTargets(hqOrigin, services, records)
+	targets := inventoryTargets(services, records)
 	if len(targets) == 0 {
 		return inventoryLines(nil), nil
 	}
@@ -41,27 +39,17 @@ func ReadInventory(ctx context.Context, stateDir, hqOrigin string, state hq.Mate
 	return observeInventory(ctx, d, targets, state)
 }
 
-func inventoryTargets(hqOrigin string, services []InventoryService, records []leaseRecord) map[string]inventoryTarget {
+func inventoryTargets(services []InventoryService, records []leaseRecord) map[string]inventoryTarget {
 	targets := make(map[string]inventoryTarget)
-	pools := make(map[string]InventoryService)
 	for _, service := range services {
-		if service.Root == "" {
-			pools[service.Host] = service
-		} else {
-			app, _, _ := hq.RepoOfURL(hqOrigin, service.RemoteURL)
-			targets[service.Host] = inventoryTarget{host: service.Host, app: app, repo: service.Repo, root: service.Root}
+		if service.Root != "" {
+			targets[service.Host] = inventoryTarget{host: service.Host, app: service.App, repo: service.Repo, root: service.Root}
 		}
 	}
 	for _, rec := range records {
-		app, repo, _ := hq.RepoOfURL(hqOrigin, rec.Repo)
-		pool := pools[rec.PoolHostname]
-		if repo == "" && (rec.Repo == "" || topology.SameRepoURL(rec.Repo, pool.RemoteURL)) {
-			repo = pool.Repo
-			app, _, _ = hq.RepoOfURL(hqOrigin, pool.RemoteURL)
-		}
-		if repo != "" {
+		if rec.HQ != nil {
 			host := rec.alias()
-			targets[host] = inventoryTarget{host: host, app: app, repo: repo, root: LeaseWorkDir, lease: &rec}
+			targets[host] = inventoryTarget{host: host, app: rec.HQ.AppID, repo: rec.HQ.Repo, root: LeaseWorkDir, lease: &rec}
 		}
 	}
 	return targets

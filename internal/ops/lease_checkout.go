@@ -1071,8 +1071,11 @@ func checkoutLease(ctx context.Context, d LeaseDeps, rec leaseRecord, repo, bran
 func resumeLeaseCheckout(ctx context.Context, d LeaseDeps, rec leaseRecord, repo, branch, base, from string) (leaseCheckedOut, error) {
 	var startErr error
 	if rec.Base == "" && rec.Start != nil && rec.Start.Base != nil {
-		app, name, _ := hq.RepoOfURL(d.hqAddress(), repo)
-		startErr = verifyLeaseStart(d.StartSource, app, name, rec.Start.Base, rec.StartHead)
+		if rec.HQ == nil {
+			startErr = leaseStartUnavailable("This lease has no recorded HQ repository.")
+		} else {
+			startErr = verifyLeaseStart(d.StartSource, rec.HQ.AppID, rec.HQ.Repo, rec.Start.Base, rec.StartHead)
+		}
 	}
 	got, err := runLeaseCheckout(ctx, d, rec, repo, branch, func(hqURL, tokenScope string) string {
 		return leaseResumeCommandFrom(LeaseWorkDir, repo, branch, base, from, hqURL, tokenScope, rec, startErr != nil)

@@ -49,7 +49,7 @@ type leaseGroupOnHQ struct {
 // after the turn can have ended.
 func releaseSettledLeases(
 	ctx context.Context,
-	stateDir, address string,
+	stateDir string,
 	appID *string,
 	changes []hq.MateChange,
 	readState func(context.Context) (hq.MateState, error),
@@ -59,7 +59,7 @@ func releaseSettledLeases(
 	if release == nil || readState == nil || alive == nil || appID == nil {
 		return nil, false
 	}
-	for _, group := range leaseGroupsOnHQ(stateDir, address, *appID) {
+	for _, group := range leaseGroupsOnHQ(stateDir, *appID) {
 		if terminalChangeOn(changes, group.repo, group.branch) == nil {
 			continue
 		}
@@ -108,22 +108,22 @@ func releaseSettledLeases(
 
 // leaseGroupsOnHQ is every agent-held lease group of appID on this HQ,
 // ordered by repository and branch. Crew writers are released by holder ID.
-func leaseGroupsOnHQ(stateDir, address, appID string) []leaseGroupOnHQ {
+func leaseGroupsOnHQ(stateDir, appID string) []leaseGroupOnHQ {
 	leases, _ := ops.LeaseBranches(stateDir)
 	var groups []leaseGroupOnHQ
 	for _, lease := range leases {
 		if lease.MateHeld {
 			continue
 		}
-		app, repo, ok := hq.RepoOfURL(address, lease.Repo)
-		if !ok || app != appID {
+		ref, placed := copyRepo(nil, &lease)
+		if !placed || ref.AppID != appID {
 			continue
 		}
 		i := slices.IndexFunc(groups, func(group leaseGroupOnHQ) bool {
-			return group.repo == repo && group.branch == lease.Branch
+			return group.repo == ref.Repo && group.branch == lease.Branch
 		})
 		if i < 0 {
-			groups = append(groups, leaseGroupOnHQ{repo: repo, repoURL: lease.Repo, branch: lease.Branch})
+			groups = append(groups, leaseGroupOnHQ{repo: ref.Repo, repoURL: lease.Repo, branch: lease.Branch})
 			i = len(groups) - 1
 		}
 		groups[i].leases = append(groups[i].leases, lease)
@@ -248,7 +248,7 @@ func followLeaseSettlement(ctx context.Context, d devGitDeps) ([]string, bool) {
 	if alive == nil {
 		alive = workflow.ProcessAlive
 	}
-	lines, waiting := releaseSettledLeases(ctx, d.stateDir, hqc.Address(), frame.AppID, frame.Changes,
+	lines, waiting := releaseSettledLeases(ctx, d.stateDir, frame.AppID, frame.Changes,
 		func(context.Context) (hq.MateState, error) { return hqc.ReadMateState() }, d.release, alive)
 	if d.client != nil && d.ssh != nil {
 		if err := pruneSettledBranches(ctx, d, hqc); err != nil {
@@ -271,7 +271,7 @@ func pruneSettledBranches(ctx context.Context, d devGitDeps, hqc hq.Client) erro
 		return fmt.Errorf("find dev checkouts: %w", err)
 	}
 	deps := LeaseDepsFor(d.client, d.rt.ProjectID, d.stateDir, ops.NewSwarmFactory(&http.Client{Timeout: ops.LeaseCallTimeout}), nil, d.ssh, d.rt)
-	if err := ops.PruneInventoryBranches(ctx, deps, hqc.Address(), *fresh.Mate, services); err != nil {
+	if err := ops.PruneInventoryBranches(ctx, deps, *fresh.Mate, services); err != nil {
 		return fmt.Errorf("prune local refs: %w", err)
 	}
 	return nil

@@ -48,7 +48,7 @@ func handleCloseChange(
 			"Link this Mate to HQ before calling close-change.",
 		), WithRecoveryStatus()), nil, nil
 	}
-	target, err := resolveChangeTarget(stateDir, hqc.Address(), changeAsk{Service: input.Service, Branch: input.Branch, Verb: changeVerbClose})
+	target, err := resolveChangeTarget(stateDir, changeAsk{Service: input.Service, Branch: input.Branch, Verb: changeVerbClose})
 	if err != nil {
 		return convertError(err, WithRecoveryStatus()), nil, nil
 	}
@@ -71,7 +71,7 @@ func handleCloseChange(
 	}
 	kept := changesIn(hqChanges(stateDir), target.AppID, target.Repo)
 	place := repoDevHost(stateDir, target.AppID, target.Repo).readingCopy(classicCopyRead(ctx, ops.LeaseDeps{SSH: ssh, StateDir: stateDir}, rt), target.Repo)
-	if learned := learnDescribedLandings(stateDir, hqc.Address(), target, kept, state, place); learned != "" {
+	if learned := learnDescribedLandings(stateDir, target, kept, state, place); learned != "" {
 		result.Message = learned + " Nothing else was closed."
 		return jsonResult(result), nil, nil
 	}
@@ -136,7 +136,7 @@ func handleCloseChange(
 	result.Closed = true
 	result.Message = sentenceOf(fmt.Sprintf("%s on %q was closed without merging by this Mate", pick.Name, target.Branch)) +
 		" The person sees it closed in the conversation. The branch stays in HQ. Opening a draft on it again opens a new number."
-	if held := leasesOnBranch(stateDir, hqc.Address(), target.AppID, target.Repo, target.Branch); len(held) > 0 {
+	if held := leasesOnBranch(stateDir, target.AppID, target.Repo, target.Branch); len(held) > 0 {
 		result.Message += fmt.Sprintf(" The leases %s still hold the branch: release them when you are done with it (`%s`).",
 			strings.Join(held, ", "), ops.LeaseReleaseBranchCall(target.Branch, "", false))
 	}

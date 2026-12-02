@@ -40,7 +40,7 @@ func (e *LeaseTaskRefusalError) Error() string { return e.Message }
 // BindLeaseTask records the Mate server's task for this holding. The lease
 // group lock orders it with release, and the HQ branch lock orders the bind
 // and its reconciliation with opens of the change.
-func BindLeaseTask(ctx context.Context, stateDir, address, id, task string, onBound func(context.Context, LeaseTargetInfo) (LeaseTaskChange, error)) (LeaseTaskResult, error) {
+func BindLeaseTask(ctx context.Context, stateDir, id, task string, onBound func(context.Context, LeaseTargetInfo) (LeaseTaskChange, error)) (LeaseTaskResult, error) {
 	if id == "" || task == "" {
 		return LeaseTaskResult{}, platform.NewPlatformError(platform.ErrInvalidParameter, "A lease id and task are required", "")
 	}
@@ -59,9 +59,17 @@ func BindLeaseTask(ctx context.Context, stateDir, address, id, task string, onBo
 			return LeaseTaskResult{}, fmt.Errorf("hold lease branch for task binding: %w", err)
 		}
 		defer unlock()
+		current, found, err := readLeaseRecord(stateDir, candidate.alias())
+		if err != nil {
+			return LeaseTaskResult{}, fmt.Errorf("read the lease for task binding: %w", err)
+		}
+		if !found || !current.matchesTaskLeaseID(id) {
+			return LeaseTaskResult{}, leaseTaskNotFound()
+		}
+		candidate = current
 	}
-	if appID, repo, ok := hq.RepoOfURL(address, candidate.Repo); ok && repo != hq.RecipeRepo {
-		unlockOpen, err := LockHQOpenBranch(ctx, stateDir, appID, repo, candidate.Branch)
+	if ref := candidate.HQ; ref != nil && ref.Repo != hq.RecipeRepo {
+		unlockOpen, err := LockHQOpenBranch(ctx, stateDir, ref.AppID, ref.Repo, candidate.Branch)
 		if err != nil {
 			return LeaseTaskResult{}, fmt.Errorf("hold HQ branch for task binding: %w", err)
 		}
@@ -128,15 +136,14 @@ type LeaseOpening struct {
 
 // ReadLeaseOpening reads under the branch's opening lock. A branch alone can
 // name the task shared by the leases that have been told one.
-func ReadLeaseOpening(stateDir, address, appID, repo, branch, alias string) (LeaseOpening, error) {
+func ReadLeaseOpening(stateDir, appID, repo, branch, alias string) (LeaseOpening, error) {
 	records, err := readLeaseRecords(stateDir)
 	if err != nil {
 		return LeaseOpening{}, fmt.Errorf("read leases for the HQ branch: %w", err)
 	}
 	var opening LeaseOpening
 	for _, r := range records {
-		leaseApp, leaseRepo, ok := hq.RepoOfURL(address, r.Repo)
-		if r.Branch != branch || !ok || leaseApp != appID || leaseRepo != repo {
+		if r.Branch != branch || r.HQ == nil || *r.HQ != (hq.RepoRef{AppID: appID, Repo: repo}) {
 			continue
 		}
 		if r.HolderID == "" {

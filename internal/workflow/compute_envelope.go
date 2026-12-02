@@ -330,6 +330,7 @@ func readLeases(ctx context.Context, cfg envelopeConfig, records []LeaseSnapshot
 			return r.Alias == leases[i].Alias && r.AcquiredAt == leases[i].AcquiredAt
 		}); record >= 0 {
 			leases[i].Start = records[record].Start
+			leases[i].HQ = records[record].HQ
 		}
 		read := reads[leases[i].Alias]
 		leases[i].Activity, leases[i].Unsaved, leases[i].NotAnswering = read.Activity, read.Unsaved, read.NotAnswering
@@ -347,7 +348,7 @@ func readLeases(ctx context.Context, cfg envelopeConfig, records []LeaseSnapshot
 }
 
 func removeOpenedLeaseStarts(stateDir string, id hq.Identity, records []LeaseSnapshot) {
-	if id.Origin == "" || !slices.ContainsFunc(records, func(r LeaseSnapshot) bool { return r.Start != nil }) {
+	if !slices.ContainsFunc(records, func(r LeaseSnapshot) bool { return r.Start != nil && r.HQ != nil }) {
 		return
 	}
 	// The ledger covers an open response before the link sends it. The link
@@ -356,13 +357,10 @@ func removeOpenedLeaseStarts(stateDir string, id hq.Identity, records []LeaseSna
 	doc, _ := id.ReadMateState()
 	for i := range records {
 		r := &records[i]
-		if r.Start == nil {
+		if r.Start == nil || r.HQ == nil {
 			continue
 		}
-		app, repo, ok := hq.RepoOfURL(id.Origin, r.Repo)
-		if !ok {
-			continue
-		}
+		app, repo := r.HQ.AppID, r.HQ.Repo
 		if slices.ContainsFunc(kept, func(c HQChange) bool {
 			return c.AppID == app && c.Repo == repo && c.Branch == r.Branch
 		}) || (doc.Mate != nil && doc.Mate.AppID != nil && *doc.Mate.AppID == app && slices.ContainsFunc(doc.Mate.Changes, func(c hq.MateChange) bool {
@@ -396,6 +394,7 @@ type leaseRecordFields struct {
 	ContainerHostname string               `json:"containerHostname"`
 	Branch            string               `json:"branch"`
 	Repo              string               `json:"repo"`
+	HQ                *hq.RepoRef          `json:"hq"`
 	AcquiredAt        string               `json:"acquiredAt"`
 	Task              string               `json:"task"`
 	Start             *topology.LeaseStart `json:"start"`
@@ -437,7 +436,7 @@ func readLeaseRecordSnapshots(stateDir string) []LeaseSnapshot {
 		out = append(out, LeaseSnapshot{
 			Alias: alias, Pool: r.PoolHostname, Branch: r.Branch,
 			ContainerHostname: r.ContainerHostname, State: leaseStateRecorded, Unverified: true,
-			AcquiredAt: r.AcquiredAt, Repo: topology.RepoIdentity(r.Repo), Task: r.Task, Start: r.Start,
+			AcquiredAt: r.AcquiredAt, Repo: topology.RepoIdentity(r.Repo), HQ: r.HQ, Task: r.Task, Start: r.Start,
 		})
 	}
 	return out

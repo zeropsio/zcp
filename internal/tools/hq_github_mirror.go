@@ -49,7 +49,7 @@ func hqMirrorPass(ctx context.Context, stateDir string, hqc hq.Client, state hq.
 			mirrored[r.Name] = true
 		}
 	}
-	repos := hqChangeRepos(stateDir, hqc.Address(), app, hqChanges(stateDir))
+	repos := hqChangeRepos(stateDir, app, hqChanges(stateDir))
 	var listing []string
 	for _, repo := range repos {
 		if mirrored[repo] {

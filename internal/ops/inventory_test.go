@@ -308,10 +308,9 @@ func TestInventory_INPrune_UsesOnlyTheNewestSettledChange(t *testing.T) {
 				t.Errorf("head authorized for deletion = %q, want %q", got, tt.want)
 			}
 			if tt.checkPrune {
-				const origin = "https://hq.example.test"
 				ssh := &mockSSHDeployer{}
-				service := InventoryService{Host: "dev", Repo: "code", Root: "/checkout", RemoteURL: origin + "/git/org/app/code.git"}
-				if err := PruneInventoryBranches(t.Context(), LeaseDeps{SSH: ssh}, origin, state, []InventoryService{service}); err != nil {
+				service := InventoryService{Host: "dev", App: app, Repo: "code", Root: "/checkout"}
+				if err := PruneInventoryBranches(t.Context(), LeaseDeps{SSH: ssh}, state, []InventoryService{service}); err != nil {
 					t.Fatal(err)
 				}
 				wantArgs := " 'refs/heads/topic' '" + tt.want + "'"

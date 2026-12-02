@@ -37,7 +37,7 @@ func TestStatusHQChanges_ReadsTheHQTheInstalledMateDeclares(t *testing.T) {
 	if err := workflow.RecordHQChange(stateDir, workflow.HQChange{AppID: labApp, Repo: "appsdev", Number: 2, Branch: "pool-previews"}); err != nil {
 		t.Fatal(err)
 	}
-	changes, asLastRead, problems, standing, state := statusHQChanges(runtime.Info{InContainer: true, MateEnabled: true}, stateDir, srv.URL, time.Now(), true)
+	changes, asLastRead, problems, standing, state := statusHQChanges(runtime.Info{InContainer: true, MateEnabled: true}, stateDir, time.Now(), true)
 	if asLastRead || len(problems) != 0 || standing == "" || state == nil || len(changes) != 1 || len(changes[0].Changes) != 1 || !changes[0].Changes[0].Merged {
 		t.Errorf("changes = %+v, last read = %v, want appsdev #2 merged", changes, asLastRead)
 	}
