@@ -2792,10 +2792,12 @@ checkout names `HEAD` as its branch.
 - `branch` is a local branch without a checkout whose tip reaches a commit outside the
   repository's main history. Main itself has no branch-only line.
 
-The inventory omits a change's merged or dropped branch at its settled head and clean work
-whose content already landed on main, including by squash. An open Draft that provably
-contains a piece's work replaces its independent line. A checkout with later work keeps its
-line. A crew worktree represents its clean backing copy when it contains that copy's head.
+The inventory uses Git content proof to omit clean work already on main, including by squash.
+An open Draft that provably contains a piece's work replaces its independent line. A checkout
+with later work keeps its line. A crew worktree represents its clean backing copy when it
+contains that copy's head. HQ's work projection filters the lines the inventory reports at
+the exact head of a merged or closed change. A line at that head with unsaved files stays in
+the projection with `unpushed: 0`.
 With its HQ link up, the Mate reads `inventoryBranches` to decide whether to delete an
 unused ref or release a lease. A merged or closed answer applies only to the exact head it
 names. Lease release also checks the checkout and its unsaved work. An explicit `unknown`
@@ -2803,11 +2805,12 @@ allows ref cleanup when Git proves every patch landed. An open answer or a missi
 keeps the branch and its leases. The recent changes provide merge commits for the patch
 proof. See [HQ's inventory protocol](https://github.com/zeropsio/mate-hq/blob/main/spec/protocol.md#inventory).
 
-`unsaved` counts files with uncommitted changes. For commits still open as work, `unpushed` counts those missing from the
+`unsaved` counts files with uncommitted changes. `unpushed` counts commits missing from the
 branch's local tracking ref for HQ Git, or from its local tracking ref for main when the branch
 has never been pushed. For a detached checkout it counts commits absent from every cached HQ Git
-branch. `address` is present only for a copy with a running dev server at that address. zcp
-reports Git and dev server facts. The Mate server owns any association with its work.
+branch. A copy whose commits are covered by Git content proof reports `unpushed: 0`. `address`
+is present only for a copy with a running dev server at that address. zcp reports Git and dev
+server facts. The Mate server owns any association with its work.
 
 The read shares the 3 s deadline of W-4 across all hosts and makes no retries. It neither fetches
 nor starts a container, acquires or releases a place, writes state or takes a lease lock.

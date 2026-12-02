@@ -1,6 +1,7 @@
 package ops
 
 import (
+	"context"
 	"reflect"
 	"strconv"
 	"strings"
@@ -204,7 +205,7 @@ const (
 		inventoryFirstPatch + " " + inventorySettledTip + "\n" + inventoryNextPatch + " " + inventoryFollowupTip + "\n"
 )
 
-// witness: internal/ops/inventory.go | !r.settlement.open[branch] && r.content.inDraft[head] → false
+// witness: internal/ops/inventory.go | !r.draftBranches[branch] && r.content.inDraft[head] → false
 func TestInventory_INSettled_ReportsGitHeads(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
@@ -214,13 +215,17 @@ func TestInventory_INSettled_ReportsGitHeads(t *testing.T) {
 		open              bool
 		want              []InventoryLine
 	}{
-		{name: "settled branch with no copy", head: inventorySettledTip, want: []InventoryLine{}},
-		{name: "settled head in a clean worktree", head: inventorySettledTip, checkedOut: true, want: []InventoryLine{}},
-		{name: "squashed branch with no copy", head: "squashed", facts: "@@ held squashed\n", want: []InventoryLine{}},
-		{name: "squashed head in a clean worktree", head: "squashed", facts: "@@ held squashed\n", checkedOut: true, want: []InventoryLine{}},
+		{name: "settled branch with no copy", head: inventorySettledTip, want: []InventoryLine{
+			{Repo: "app", Host: "dev", Branch: "topic", Head: inventorySettledTip, Kind: "branch", Unpushed: 1},
+		}},
+		{name: "settled head in a clean worktree", head: inventorySettledTip, checkedOut: true, want: []InventoryLine{
+			{Repo: "app", Host: "dev", Branch: "topic", Head: inventorySettledTip, Kind: "worktree", Path: "/tmp/topic", Unpushed: 1},
+		}},
+		{name: "squashed branch with no copy", head: inventorySettledTip, facts: "@@ held " + inventorySettledTip + "\n", want: []InventoryLine{}},
+		{name: "squashed head in a clean worktree", head: inventorySettledTip, facts: "@@ held " + inventorySettledTip + "\n", checkedOut: true, want: []InventoryLine{}},
 		{name: "branch one past the settled head landed in a second change", head: inventoryFollowupTip, facts: inventorySplitPatches, want: []InventoryLine{}},
 		{name: "new edits on the old head", head: inventorySettledTip, unsaved: 1, checkedOut: true, want: []InventoryLine{
-			{Repo: "app", Host: "dev", Branch: "topic", Head: inventorySettledTip, Kind: "worktree", Path: "/tmp/topic", Unsaved: 1},
+			{Repo: "app", Host: "dev", Branch: "topic", Head: inventorySettledTip, Kind: "worktree", Path: "/tmp/topic", Unsaved: 1, Unpushed: 1},
 		}},
 		{name: "new commit on the same branch", head: inventoryFollowupTip, facts: inventoryFollowupPatches + inventorySplitHistory + inventoryFirstLanding, want: []InventoryLine{
 			{Repo: "app", Host: "dev", Branch: "topic", Head: inventoryFollowupTip, Kind: "branch", Unpushed: 1},
@@ -241,21 +246,38 @@ func TestInventory_INSettled_ReportsGitHeads(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			content := inventoryContentOnMain(tt.facts)
-			read := inventoryHostRead{
-				repo: "app", answered: true,
-				settlement: inventorySettlement{heads: map[string]string{"topic": inventorySettledTip}, open: map[string]bool{"topic": tt.open}},
-				content:    &content,
-				branches:   []inventoryBranch{{name: "topic", head: tt.head, unpushed: 1, offMain: 1}},
+			app, settledHead, draftHead := "app-id", inventorySettledTip, inventoryLandedTip
+			state := hq.MateState{AppID: &app, Changes: []hq.MateChange{
+				{Repo: "app", Branch: "topic", Number: 1, State: hq.ChangeMerged, Head: &settledHead},
+				{Repo: "app", Branch: "combined", Number: 2, State: hq.ChangeOpen, Head: &draftHead},
+			}}
+			if tt.open {
+				state.Changes = append(state.Changes, hq.MateChange{Repo: "app", Branch: "topic", Number: 3, State: hq.ChangeOpen, Head: &tt.head})
 			}
+			gitFacts := []string{"@@ inventory"}
 			if tt.checkedOut {
-				read.checkouts = []inventoryCheckout{{path: "/tmp/topic", branch: "topic", head: tt.head, unsaved: tt.unsaved, unpushed: 1}}
+				gitFacts = append(gitFacts, "/tmp/topic", "topic", tt.head, strconv.Itoa(tt.unsaved), "1")
 			}
-			got := inventoryLines(map[string]inventoryHostRead{"dev": read}).Lines
-			if !reflect.DeepEqual(got, tt.want) {
-				t.Errorf("inventory lines = %+v, want %+v", got, tt.want)
+			gitFacts = append(gitFacts, "@@ branches", "topic", tt.head, "1", "1", "@@ done", "")
+			ssh := &ctxSSH{fn: func(_ context.Context, _, cmd string) ([]byte, error) {
+				switch {
+				case strings.Contains(cmd, "@@ inventory"):
+					return []byte(strings.Join(gitFacts, "\x00")), nil
+				case strings.Contains(cmd, "@@ tip"):
+					return []byte(tt.facts), nil
+				default:
+					return nil, nil
+				}
+			}}
+			targets := map[string]inventoryTarget{"dev": {host: "dev", app: app, repo: "app", root: "/tmp/topic"}}
+			got, err := observeInventory(t.Context(), LeaseDeps{SSH: ssh}, targets, state)
+			if err != nil {
+				t.Fatal(err)
 			}
-			t.Logf("inventory lines = %+v", got)
+			if !reflect.DeepEqual(got.Lines, tt.want) {
+				t.Errorf("inventory lines = %+v, want %+v", got.Lines, tt.want)
+			}
+			t.Logf("inventory lines = %+v", got.Lines)
 		})
 	}
 }

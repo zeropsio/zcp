@@ -1,7 +1,6 @@
 package ops
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -10,71 +9,7 @@ import (
 	"strings"
 
 	"github.com/zeropsio/zcp/internal/hq"
-	"github.com/zeropsio/zcp/internal/topology"
 )
-
-type inventorySettlement struct {
-	heads      map[string]string
-	open       map[string]bool
-	landings   []inventoryLanding
-	draftHeads []string
-}
-
-type inventoryLanding struct {
-	head, merge string
-}
-
-func inventoryLandings(changes []hq.MateChange, repo string) []inventoryLanding {
-	var landings []inventoryLanding
-	for _, change := range changes {
-		if change.Repo != repo || change.Branch == "" || change.Branch == leaseDefaultBranch || change.State != hq.ChangeMerged {
-			continue
-		}
-		head := cmp.Or(change.LandedHead, change.Head)
-		if head != nil && topology.IsCommitID(*head) && change.MergedSha != nil && topology.IsCommitID(*change.MergedSha) {
-			landings = append(landings, inventoryLanding{head: *head, merge: *change.MergedSha})
-		}
-	}
-	return landings
-}
-
-func inventorySettlementFor(state hq.MateState, target inventoryTarget) inventorySettlement {
-	if state.AppID == nil || *state.AppID != target.app || target.app == "" {
-		return inventorySettlement{}
-	}
-	settlement := inventorySettlement{heads: make(map[string]string), open: make(map[string]bool), landings: inventoryLandings(state.Changes, target.repo)}
-	for i := range state.Changes {
-		change := &state.Changes[i]
-		if change.Repo != target.repo || change.Branch == "" || change.Branch == leaseDefaultBranch {
-			continue
-		}
-		if latest, known := state.ChangeOn(change.Repo, change.Branch); !known || latest != change {
-			continue
-		}
-		settlement.recordBranch(change.Branch, change.State, cmp.Or(change.LandedHead, change.Head))
-		if change.State == hq.ChangeOpen && change.Head != nil && topology.IsCommitID(*change.Head) {
-			settlement.draftHeads = append(settlement.draftHeads, *change.Head)
-		}
-	}
-	slices.Sort(settlement.draftHeads)
-	settlement.draftHeads = slices.Compact(settlement.draftHeads)
-	return settlement
-}
-
-func (s inventorySettlement) recordBranch(branch, state string, head *string) {
-	delete(s.heads, branch)
-	delete(s.open, branch)
-	switch state {
-	case hq.ChangeMerged, hq.ChangeClosed:
-		if head != nil && topology.IsCommitID(*head) {
-			s.heads[branch] = *head
-		}
-	case hq.InventoryBranchUnknown:
-		// This branch has no recorded change. Patch evidence can still prove its work landed.
-	default:
-		s.open[branch] = true
-	}
-}
 
 type inventoryPrunePlan struct {
 	heads    map[string]string
@@ -181,7 +116,7 @@ func pruneInventoryHost(ctx context.Context, d LeaseDeps, target inventoryTarget
 	var read inventoryContentRead
 	var readErr error
 	if len(plan.landings) != 0 {
-		read, readErr = readInventoryContent(ctx, d.SSH, host, target.root, inventorySettlement{landings: plan.landings}, nil, "", "")
+		read, readErr = readInventoryContent(ctx, d.SSH, host, target.root, inventoryContentSources{landings: plan.landings}, nil, "", "")
 	}
 	heads := inventoryPruneHeads(plan, read)
 	if len(heads) != 0 {

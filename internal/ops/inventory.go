@@ -41,8 +41,8 @@ type inventoryHostRead struct {
 	checkouts            []inventoryCheckout
 	branches             []inventoryBranch
 	servers              []inventoryServer
+	draftBranches        map[string]bool
 	content              *inventoryContentRead
-	settlement           inventorySettlement
 }
 
 type inventoryCheckout struct {
@@ -60,9 +60,9 @@ type inventoryServer struct {
 	state     topology.DevServerState
 }
 
-func (r inventoryHostRead) settled(branch, head string) bool {
-	return head != "" && (head == r.settlement.heads[branch] || r.content != nil && (r.content.held[head] != 0 ||
-		!r.settlement.open[branch] && r.content.inDraft[head]))
+func (r inventoryHostRead) contentCovers(branch, head string) bool {
+	return head != "" && r.content != nil && (r.content.held[head] != 0 ||
+		!r.draftBranches[branch] && r.content.inDraft[head])
 }
 
 type inventoryBranchIdentity struct {
@@ -96,7 +96,7 @@ func inventoryLines(reads map[string]inventoryHostRead) Inventory {
 			if copy.path == read.leaseRoot && copy.unsaved == 0 && read.content != nil && read.content.crewBacking {
 				continue
 			}
-			if read.settled(copy.branch, copy.head) {
+			if read.contentCovers(copy.branch, copy.head) {
 				if copy.unsaved == 0 {
 					continue
 				}
@@ -113,7 +113,7 @@ func inventoryLines(reads map[string]inventoryHostRead) Inventory {
 			if checkedOut[branch.name] || branch.name == leaseDefaultBranch || branch.offMain == 0 {
 				continue
 			}
-			if read.settled(branch.name, branch.head) {
+			if read.contentCovers(branch.name, branch.head) {
 				continue
 			}
 			identity := inventoryBranchIdentity{read.app, read.repo, branch.name, branch.head}

@@ -82,13 +82,13 @@ func observeInventory(ctx context.Context, d LeaseDeps, targets map[string]inven
 	receipts := make(chan inventoryReceipt, 3*len(targets))
 	var readers sync.WaitGroup
 	for host, target := range targets {
-		settlement := inventorySettlementFor(state, target)
-		read := inventoryHostRead{app: target.app, repo: target.repo, settlement: settlement}
+		sources := inventoryContentSourcesFor(state, target)
+		read := inventoryHostRead{app: target.app, repo: target.repo, draftBranches: sources.draftBranches}
 		if target.lease != nil {
 			read.leaseRoot = target.root
 		}
 		reads[host] = read
-		readers.Go(func() { readInventoryHost(ctx, d, target, settlement, receipts, &readers) })
+		readers.Go(func() { readInventoryHost(ctx, d, target, sources, receipts, &readers) })
 	}
 	go func() {
 		readers.Wait()
@@ -120,7 +120,7 @@ observe:
 	return Inventory{}, errors.New("inventory: no host answered")
 }
 
-func readInventoryHost(ctx context.Context, d LeaseDeps, target inventoryTarget, settlement inventorySettlement, receipts chan<- inventoryReceipt, readers *sync.WaitGroup) {
+func readInventoryHost(ctx context.Context, d LeaseDeps, target inventoryTarget, sources inventoryContentSources, receipts chan<- inventoryReceipt, readers *sync.WaitGroup) {
 	if target.lease != nil {
 		lease := readLeaseOwnership(ctx, d, *target.lease)
 		switch {
@@ -149,7 +149,7 @@ func readInventoryHost(ctx context.Context, d LeaseDeps, target inventoryTarget,
 	receipts <- inventoryReceipt{host: target.host, git: &git}
 	if heads := git.contentHeads(); len(heads) != 0 {
 		backing, lane := git.crewBacking(target)
-		content, err := readInventoryContent(ctx, d.SSH, target.host, target.root, settlement, heads, backing, lane)
+		content, err := readInventoryContent(ctx, d.SSH, target.host, target.root, sources, heads, backing, lane)
 		if err == nil && ctx.Err() == nil {
 			receipts <- inventoryReceipt{host: target.host, content: &content}
 		}

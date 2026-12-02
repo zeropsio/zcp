@@ -1,14 +1,63 @@
 package ops
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/topology"
 )
+
+type inventoryContentSources struct {
+	landings      []inventoryLanding
+	draftHeads    []string
+	draftBranches map[string]bool
+}
+
+type inventoryLanding struct {
+	head, merge string
+}
+
+func inventoryLandings(changes []hq.MateChange, repo string) []inventoryLanding {
+	var landings []inventoryLanding
+	for _, change := range changes {
+		if change.Repo != repo || change.Branch == "" || change.Branch == leaseDefaultBranch || change.State != hq.ChangeMerged {
+			continue
+		}
+		head := cmp.Or(change.LandedHead, change.Head)
+		if head != nil && topology.IsCommitID(*head) && change.MergedSha != nil && topology.IsCommitID(*change.MergedSha) {
+			landings = append(landings, inventoryLanding{head: *head, merge: *change.MergedSha})
+		}
+	}
+	return landings
+}
+
+func inventoryContentSourcesFor(state hq.MateState, target inventoryTarget) inventoryContentSources {
+	if state.AppID == nil || *state.AppID != target.app || target.app == "" {
+		return inventoryContentSources{}
+	}
+	sources := inventoryContentSources{landings: inventoryLandings(state.Changes, target.repo), draftBranches: make(map[string]bool)}
+	for i := range state.Changes {
+		change := &state.Changes[i]
+		if change.Repo != target.repo || change.Branch == "" || change.Branch == leaseDefaultBranch || change.State != hq.ChangeOpen {
+			continue
+		}
+		if latest, known := state.ChangeOn(change.Repo, change.Branch); !known || latest != change {
+			continue
+		}
+		sources.draftBranches[change.Branch] = true
+		if change.Head != nil && topology.IsCommitID(*change.Head) {
+			sources.draftHeads = append(sources.draftHeads, *change.Head)
+		}
+	}
+	slices.Sort(sources.draftHeads)
+	sources.draftHeads = slices.Compact(sources.draftHeads)
+	return sources
+}
 
 // Raw deltas need only trees. Patch IDs also need blobs, so a failed patch
 // read leaves the existing tree evidence usable in a partial clone.
@@ -110,22 +159,22 @@ done
 
 // With heads supplied, read their content. With none, observe the unused local
 // branch refs and collect only the evidence needed for pruning them.
-func readInventoryContent(ctx context.Context, ssh SSHDeployer, host, root string, settlement inventorySettlement, heads []string, backing, lane string) (inventoryContentRead, error) {
-	output, err := ssh.ExecSSH(ctx, host, inventoryContentCommand(root, settlement, heads, backing, lane))
+func readInventoryContent(ctx context.Context, ssh SSHDeployer, host, root string, sources inventoryContentSources, heads []string, backing, lane string) (inventoryContentRead, error) {
+	output, err := ssh.ExecSSH(ctx, host, inventoryContentCommand(root, sources, heads, backing, lane))
 	if err != nil {
 		return inventoryContentRead{}, fmt.Errorf("read inventory Git content: %w", err)
 	}
 	return inventoryContentOnMain(string(output)), nil
 }
 
-func inventoryContentCommand(root string, settlement inventorySettlement, heads []string, backing, lane string) string {
+func inventoryContentCommand(root string, sources inventoryContentSources, heads []string, backing, lane string) string {
 	var merged strings.Builder
-	for _, landing := range settlement.landings {
+	for _, landing := range sources.landings {
 		merged.WriteString(landing.merge + ":" + landing.head + " ")
 	}
 	var cmd strings.Builder
 	cmd.WriteString("/bin/sh -c " + shellQuote(inventoryContentScript) + " sh " + shellQuote(root) + " " + shellQuote(merged.String()))
-	cmd.WriteString(" " + shellQuote(strings.Join(settlement.draftHeads, " ")) + " " + shellQuote(backing) + " " + shellQuote(lane))
+	cmd.WriteString(" " + shellQuote(strings.Join(sources.draftHeads, " ")) + " " + shellQuote(backing) + " " + shellQuote(lane))
 	for _, head := range heads {
 		cmd.WriteString(" " + shellQuote(head))
 	}
