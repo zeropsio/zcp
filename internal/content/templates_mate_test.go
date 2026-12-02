@@ -39,6 +39,32 @@ func TestTemplates_TPPreview_ChatGuidanceNamesThePreviewInMate(t *testing.T) {
 	}
 }
 
+// witness: internal/content/templates/agents_git_host.md | one Draft for all, a Draft for each, or separate tasks on the board → a Draft for each
+// witness: internal/knowledge/playbooks/board.md | one task holding all of them, or a task for each → a task for each
+func TestTemplates_TPSplit_AsksOnceHowToSplitSeveralPieces(t *testing.T) {
+	t.Parallel()
+	agents, err := BuildAgentsMD(runtime.Info{InContainer: true, ServiceName: "zcp", MateEnabled: true}, false)
+	if err != nil {
+		t.Fatalf("render Mate guidance: %v", err)
+	}
+	store, err := knowledge.GetEmbeddedStore()
+	if err != nil {
+		t.Fatalf("load embedded knowledge: %v", err)
+	}
+	board, err := store.Get("zerops://playbooks/board")
+	if err != nil {
+		t.Fatalf("read the board playbook: %v", err)
+	}
+	for _, tc := range []struct{ name, body, choices string }{
+		{"rendered Mate AGENTS.md", agents, "ask once before starting, naming the pieces, with your question tool where you have one (else one short question in your reply): one Draft for all, a Draft for each, or separate tasks on the board"},
+		{"board playbook", board.Content, "ask once first, with your question tool where you have one (else one short question in your reply): one task holding all of them, or a task for each"},
+	} {
+		if !strings.Contains(strings.Join(strings.Fields(tc.body), " "), tc.choices) {
+			t.Errorf("%s does not ask once how to split several pieces: want %q", tc.name, tc.choices)
+		}
+	}
+}
+
 // witness: internal/content/templates/agents_shared.md | Offer to share a Preview only when you know the version running and its access. → Share the Preview as soon as the draft is described.
 // witness: internal/content/templates/agents_application.md | zerops://atoms/develop-mate-accept → zerops://playbooks/mate-application
 func TestTemplates_TP1_MateDraftAndApp(t *testing.T) {

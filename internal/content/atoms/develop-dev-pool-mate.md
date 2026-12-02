@@ -160,7 +160,8 @@ leases are keyed by branch, so they never meet.
 - Each acquires its own group on its branch and pushes there. An
   independent piece opens and describes its own draft (step 4). For subagents
   on one piece, merge their branches into one and open the draft from it.
-- Describe each piece of work as its own draft. Follow-ups continue that draft.
+- Describe each piece of work as its own draft, unless the person chose one
+  Draft for them. Follow-ups continue that draft.
   Unrelated work starts with its own acquire (step 1).
 - Before editing an open draft when `main` moved, in a lease of it run
   `zcp git <alias> fetch origin` then `zcp git <alias> merge origin/main`
