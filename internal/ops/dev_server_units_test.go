@@ -396,3 +396,23 @@ func TestDevServer_DSWaitAnswer_WhatTheSupervisorReportsWhenItsWaitEnds(t *testi
 		}
 	})
 }
+
+// witness: internal/ops/dev_server_supervisor.go | at := slices.Index(args, "--") → at := -1
+func TestDevServer_DSRunCommand_RunsTheCommandAsGiven(t *testing.T) {
+	t.Parallel()
+	const command = "sh -c 'exec python3 -m http.server 2222 --bind 0.0.0.0 -d /var/www/dist/apps/catalogue'"
+	c := devservertest.NewSupervised(previewDeclaration)
+	result, err := ExecuteDevServer(context.Background(), c, poolClient(0), "p1", DevServerParams{
+		Action: "start", Hostname: "devpool-3", Name: "catalogue", Command: command,
+		Port: 2222, HealthPath: "/", WorkDir: "/var/www", StateDir: leaseState(t),
+	})
+	if err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	if got := c.Servers["catalogue"]; got == nil || got.Source != devsup.SourceRuntime || got.Command != command {
+		t.Errorf("supervisor runs %+v, want the runtime entry running %q", got, command)
+	}
+	if !result.Running {
+		t.Errorf("result = %+v, want catalogue running", result)
+	}
+}

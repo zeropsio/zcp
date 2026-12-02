@@ -571,12 +571,17 @@ func (c *Container) ctl(command string) string {
 		return "{\"code\":2,\"error\":\"no zcp-devsup is running here\"}\n@@zcp-devsup ctl 2\n"
 	}
 	c.applyEnvRestarts()
-	args := ctlArgs(command)
+	// Without --json, ctl answers its human text on stdout and its failure on
+	// stderr, which the call discards.
+	args, asJSON := ctlArgs(command)
 	verb, name := args[0], ""
 	if len(args) > 1 {
 		name = args[1]
 	}
 	fail := func(code int, msg string) string {
+		if !asJSON {
+			return fmt.Sprintf("\n@@zcp-devsup ctl %d\n", code)
+		}
 		return fmt.Sprintf("%s\n@@zcp-devsup ctl %d\n", encode(map[string]any{"code": code, "error": msg}), code)
 	}
 	declared := map[string]devsup.Server{}
@@ -660,6 +665,9 @@ func (c *Container) ctl(command string) string {
 	only := ""
 	if verb == "status" || verb == waitVerb {
 		only = name
+	}
+	if !asJSON {
+		return fmt.Sprintf("zcp-devsup %s pid 1\n@@zcp-devsup ctl 0\n", c.SupervisorVersion)
 	}
 	return encode(c.state(only)) + "\n@@zcp-devsup ctl 0\n"
 }
@@ -771,7 +779,7 @@ func (c *Container) applyEnvRestarts() {
 }
 
 func (c *Container) logs(command string) ([]byte, error) {
-	args := ctlArgs(command)
+	args, _ := ctlArgs(command)
 	name := ""
 	if len(args) > 1 {
 		name = args[1]
@@ -860,39 +868,53 @@ func encode(v any) string {
 	return string(b)
 }
 
-// ctlArgs reads the POSIX-single-quoted arguments after "zcp-devsup ctl ".
-func ctlArgs(command string) []string {
+// ctlArgs reads the POSIX-single-quoted arguments after "zcp-devsup ctl " up
+// to its stderr redirect as zcp-devsup's parser reads them: a --json before
+// "--" asks for JSON and is dropped, and every word after "--" is the
+// command's, a --json there included.
+func ctlArgs(command string) (args []string, asJSON bool) {
 	_, rest, _ := strings.Cut(command, "zcp-devsup ctl ")
-	rest, _, _ = strings.Cut(rest, " --json")
 	out := make([]string, 0, 2)
+	inCommand := false
 	for rest = strings.TrimSpace(rest); rest != ""; rest = strings.TrimSpace(rest) {
+		var word string
 		if rest[0] != '\'' {
-			word, tail, _ := strings.Cut(rest, " ")
-			out, rest = append(out, word), tail
-			continue
-		}
-		var word strings.Builder
-		end := 1
-		for end < len(rest) {
-			if rest[end] != '\'' {
-				word.WriteByte(rest[end])
+			word, rest, _ = strings.Cut(rest, " ")
+			if strings.HasPrefix(word, "2>") {
+				break
+			}
+		} else {
+			var b strings.Builder
+			end := 1
+			for end < len(rest) {
+				if rest[end] != '\'' {
+					b.WriteByte(rest[end])
+					end++
+					continue
+				}
+				if strings.HasPrefix(rest[end:], `'\''`) {
+					b.WriteByte('\'')
+					end += 4
+					continue
+				}
 				end++
-				continue
+				break
 			}
-			if strings.HasPrefix(rest[end:], `'\''`) {
-				word.WriteByte('\'')
-				end += 4
-				continue
-			}
-			end++
-			break
+			word, rest = b.String(), rest[end:]
 		}
-		out, rest = append(out, word.String()), rest[end:]
+		switch {
+		case word == "--json" && !inCommand:
+			asJSON = true
+			continue
+		case word == "--":
+			inCommand = true
+		}
+		out = append(out, word)
 	}
 	if len(out) == 0 {
-		return []string{""}
+		return []string{""}, asJSON
 	}
-	return out
+	return out, asJSON
 }
 
 // firstQuoted unquotes the POSIX single-quoted word right after prefix.

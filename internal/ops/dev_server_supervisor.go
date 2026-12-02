@@ -515,11 +515,18 @@ func supervisorWait(ctx context.Context, ssh SSHDeployer, hostname, name string,
 }
 
 func supervisorCtlWithin(ctx context.Context, ssh SSHDeployer, hostname string, timeout time.Duration, args ...string) (devsup.State, error) {
-	quoted := make([]string, 0, len(args))
+	quoted := make([]string, 0, len(args)+1)
 	for _, a := range args {
 		quoted = append(quoted, shellQuote(a))
 	}
-	cmd := fmt.Sprintf(`if command -v zcp-devsup >/dev/null 2>&1; then zcp-devsup ctl %s --json 2>/dev/null; c=$?; echo; echo "@@zcp-devsup ctl $c"; else echo "@@zcp-devsup ctl 127"; fi`,
+	// --json is ctl's own flag, so it goes before a run's "--": ctl reads
+	// every word after that as the server's command.
+	at := slices.Index(args, "--")
+	if at < 0 {
+		at = len(args)
+	}
+	quoted = slices.Insert(quoted, at, "--json")
+	cmd := fmt.Sprintf(`if command -v zcp-devsup >/dev/null 2>&1; then zcp-devsup ctl %s 2>/dev/null; c=$?; echo; echo "@@zcp-devsup ctl $c"; else echo "@@zcp-devsup ctl 127"; fi`,
 		strings.Join(quoted, " "))
 	ctlCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
