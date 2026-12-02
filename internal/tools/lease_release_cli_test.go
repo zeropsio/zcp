@@ -277,8 +277,13 @@ func TestReleaseLeaseID_Holder_ControlsRelease(t *testing.T) {
 			if tt.lost {
 				orch.reserved = false
 				lost, code := AcquireLeaseAnswer(t.Context(), deps, "devpool", leaseReleaseHQRepo, branch, time.Time{})
-				if code != 3 || lost.Refused == nil || !strings.Contains(lost.Refused.Suggestion, "--lease-id") {
-					t.Fatal("lost acquire did not name the id release")
+				want := acquireRefusal{
+					Code:       platform.ErrPrerequisiteMissing,
+					Message:    "Container devpool-3 on pool devpool is no longer this Mate's for branch crew/writer.",
+					Suggestion: "Remove this builder from the crew and Apply, then add it again.",
+				}
+				if code != LeaseAcquireExitRefused || lost.Refused == nil || *lost.Refused != want {
+					t.Fatalf("lost acquire exit %d, refusal %+v, want exit 3 and %+v", code, lost.Refused, want)
 				}
 			}
 			denied := func(err error) {
