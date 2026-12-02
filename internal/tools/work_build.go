@@ -40,17 +40,6 @@ func workBuildTrigger(facts workBuildFacts) hq.PreviewBuildTrigger {
 	}
 }
 
-// describeAdmits returns the trigger that still requires a Preview build.
-func describeAdmits(trigger hq.PreviewBuildTrigger, build *hq.PreviewBuild, head, main string) hq.PreviewBuildTrigger {
-	if trigger == "" || trigger == hq.PreviewTriggerAsked {
-		return ""
-	}
-	if workBuildPassed(build, head, main) {
-		return ""
-	}
-	return trigger
-}
-
 func workBuildPassed(build *hq.PreviewBuild, head, main string) bool {
 	return build != nil && build.Origin == hq.PreviewBuildWork && build.State == hq.PreviewBuildPassed &&
 		head != "" && main != "" && build.Head == head && build.Main == main
@@ -70,18 +59,9 @@ func workBuildState(target changeTarget, number int, state *hq.MateState) (*hq.M
 			return repo, nil, nil
 		}
 	}
-	return nil, nil, draftPreviewUnavailable(nil)
-}
-
-func draftPreviewUnavailable(cause error) *platform.PlatformError {
-	failure := platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+	return nil, nil, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 		"Your Mate couldn't check this draft's Preview. Ask it to check its connection and try again.",
 		"Check the link to HQ and the repository's Preview state before trying again.")
-	if cause != nil {
-		failure.Cause = cause
-		failure.Diagnostic = cause.Error()
-	}
-	return failure
 }
 
 // readWorkBuildDraft confirms the selected draft through HQ when the link
@@ -200,39 +180,19 @@ func workStageSetChanged(lastPassed *hq.LastPassedBuild, stages []topology.Stage
 	})
 }
 
-func requirePreviewBuildForDescribe(ctx context.Context, readGit git.SSHExecutor, hqc hq.Client, stateDir string, workcopy descriptionCopy, target changeTarget, number int, state *hq.MateState, stateErr error) (bool, error) {
-	if !hasPreviewBuilds(target.Repo) {
-		return false, nil
-	}
-	if stateErr != nil {
-		return false, draftPreviewUnavailable(stateErr)
+// describedHeadOnPreview answers whether the Preview still runs the passed
+// work build of the described head and current main. Describing never waits
+// on a Preview build: Accept builds the Draft.
+func describedHeadOnPreview(target changeTarget, number int, head string, state *hq.MateState) bool {
+	if state == nil {
+		return false
 	}
 	repo, change, err := workBuildState(target, number, state)
-	if err != nil {
-		return false, fmt.Errorf("read the draft's Preview build facts: %w", err)
-	}
-	metas, err := workflow.ListServiceMetas(stateDir)
-	if err != nil {
-		return false, fmt.Errorf("read the stage records: %w", err)
-	}
-	trigger, err := readWorkBuildTrigger(ctx, readGit, hqc, workcopy, target, repo, change, metas)
-	if err != nil {
-		return false, fmt.Errorf("check whether the draft needs a Preview build: %w", err)
-	}
-	var build *hq.PreviewBuild
-	if change != nil {
-		build = change.PreviewBuild
-	}
-	if refusal := describeAdmits(trigger, build, workcopy.head, *repo.MainHead); refusal != "" {
-		return false, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-			"a Preview build is required: "+string(refusal),
-			fmt.Sprintf("Run zerops_workflow action=%q service=%q branch=%q, then describe the draft after the build passes.", changeVerbBuild, workcopy.name, workcopy.branch))
-	}
-	if !workBuildPassed(build, workcopy.head, *repo.MainHead) {
-		return false, nil
+	if err != nil || change == nil || !workBuildPassed(change.PreviewBuild, head, *repo.MainHead) {
+		return false
 	}
 	status, err := mate.ReadStatus(mate.StatusFilePath())
-	return err == nil && previewRunsWorkBuild(target.Repo, build, status.Preview), nil
+	return err == nil && previewRunsWorkBuild(target.Repo, change.PreviewBuild, status.Preview)
 }
 
 func previewRunsWorkBuild(repo string, build *hq.PreviewBuild, preview *[]mate.PreviewStage) bool {

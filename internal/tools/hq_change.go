@@ -131,7 +131,7 @@ func buildChange(ctx context.Context, d devGitDeps, input WorkflowInput) (workBu
 	}
 	if trigger == "" {
 		return workBuildResult{}, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-			"This draft does not require a Preview build before it is described.", "Describe the draft, or pass asked=true if the person asked for a Preview build.")
+			"This draft does not require a Preview build.", "Describe the draft, or pass asked=true if the person asked for a Preview build.")
 	}
 	work := previewWork{app: target.AppID, build: hq.PreviewBuild{
 		Repo: target.Repo, Number: change.Number, Head: workcopy.head, Main: main,

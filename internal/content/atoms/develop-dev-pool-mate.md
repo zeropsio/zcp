@@ -65,13 +65,12 @@ its containers away from the app.
    from this container: no credential reaches the mount, so a fetch or push
    there fails asking for one. A release never commits for you.
 4. Open a draft for the branch in HQ with `zerops_workflow action="open-change" service="<alias>" title="<what it does>"`
-   — the repository and the branch come from the lease. For the work builds listed in
-   `zerops_knowledge uri="zerops://playbooks/mate-application"`, call
-   `zerops_workflow action="build" service="<alias>"`. After any required build passes, describe the draft with
-   `zerops_workflow action="describe-change" service="<alias>" description="…"`.
+   — the repository and the branch come from the lease. Describe the draft with
+   `zerops_workflow action="describe-change" service="<alias>" description="…"`;
+   describing never waits on a Preview build. For a work build on the Preview, see
+   `zerops_knowledge uri="zerops://playbooks/mate-application"`.
    Follow the Draft handover and AGENTS.md's "Words for the person".
-   For later commits on the same draft, follow the work build and description
-   steps. When the draft needs only a description, push the commits first.
+   For later commits on the same draft, push the commits first, then describe it again.
    To add work after releasing the lease, lease the same branch again.
 5. Keep a Draft's lease for its author to try. Once the lease is no longer
    needed, `zerops_lease action=release lease="<alias>"` hands it back. The

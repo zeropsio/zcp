@@ -14,7 +14,7 @@ The `zerops_*` tools that set or manage act on this Mate's own project only, and
 
 Inside this project the part’s paired stage service serves **the Preview**. A work build can run a private **Draft** there. Use the Preview’s standing in Mate to say what runs and who can open it. Read `zerops_knowledge uri="zerops://atoms/develop-mate-accept"` for how a Draft becomes an accepted version. The application’s separate Stage builds from `main` after Merge.
 
-After committing work on an open Draft, call `zerops_workflow action="build"` with its branch or lease before describing it when any of these applies. The build publishes the committed head to HQ.
+Describe a Draft once its work is committed and pushed. Describing never waits on a Preview build. `zerops_workflow action="build"` with its branch or lease runs a work build on the Preview first and publishes the committed head to HQ. It builds when any of these applies.
 
 - The repository is on its first version.
 - The draft changes the root `zerops.yaml`.
@@ -22,7 +22,7 @@ After committing work on an open Draft, call `zerops_workflow action="build"` wi
 - A part the draft builds has no stage half on this Mate.
 - The person asks for a Preview build. Pass `asked=true` for this case.
 
-For the first four cases, `describe-change` requires a pass at the Draft’s exact head and current `main`. If the build reports a failed part, fix it, commit the fix, and build again.
+If the build reports a failed part, fix it, commit the fix, and build again.
 
 ## 2. A secret stage or production needs
 

@@ -542,6 +542,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 		return refusal, nil, nil
 	}
 	defer release()
+	alreadyOnPreview := rt.MateEnabled && describedHeadOnPreview(target, number, workcopy.head, fresh)
 	if gone := describedChangeGone(stateDir, target, pick, kept); gone != "" {
 		return jsonResult(changeDescriptionResult{Service: service, Parts: parts, Message: gone}), nil, nil
 	}
@@ -554,14 +555,6 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	}
 	if err := describeDraftPictureRefusal(ctx, deps, workcopy, text, input.NoPictureReason); err != nil {
 		return convertError(err, WithRecoveryStatus()), nil, nil
-	}
-	alreadyOnPreview := false
-	if rt.MateEnabled {
-		var err error
-		alreadyOnPreview, err = requirePreviewBuildForDescribe(ctx, draftGit(ssh, httpClient, rt), hqc, stateDir, workcopy, target, number, fresh, stateErr)
-		if err != nil {
-			return convertError(err, WithRecoveryStatus()), nil, nil
-		}
 	}
 	ref := changeRef{AppID: target.AppID, Repo: target.Repo, Number: number}
 	keepErr := keepChangeDescription(stateDir, ref, pick, text, title, workcopy.head)

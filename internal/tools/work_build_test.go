@@ -169,38 +169,6 @@ func TestWorkBuildTrigger_HCFirstHistory_UsesTheFirstVersionVerdictBeforeGit(t *
 	}
 }
 
-// witness: internal/tools/work_build.go | build.Head == head && build.Main == main → build.Head == head && build.Main != ""
-func TestDescribeAdmits_HCWorkAdmit_RequiresAPassForHeadAndMain(t *testing.T) {
-	t.Parallel()
-	const head, main = "draft-head", "current-main"
-	for _, tt := range []struct {
-		name    string
-		trigger hq.PreviewBuildTrigger
-		build   *hq.PreviewBuild
-		want    hq.PreviewBuildTrigger
-	}{
-		{"ordinary draft", "", nil, ""},
-		{"requested build", "asked", nil, ""},
-		{"no work build", "first_version", nil, "first_version"},
-		{"passed", "setup_files", &hq.PreviewBuild{Origin: "work", State: "passed", Head: head, Main: main}, ""},
-		{"other head", "setup_files", &hq.PreviewBuild{Origin: "work", State: "passed", Head: "earlier-head", Main: main}, "setup_files"},
-		{"older main", "parts_changed", &hq.PreviewBuild{Origin: "work", State: "passed", Head: head, Main: "earlier-main"}, "parts_changed"},
-		{"accept passed", "first_version", &hq.PreviewBuild{Origin: "accept", State: "passed", Head: head, Main: main}, "first_version"},
-		{"queued", "first_version", &hq.PreviewBuild{Origin: "work", State: "queued", Head: head}, "first_version"},
-		{"failed", "pair_missing", &hq.PreviewBuild{Origin: "work", State: "failed", Head: head, Main: main}, "pair_missing"},
-		{"stopped", "setup_files", &hq.PreviewBuild{Origin: "work", State: "stopped", Head: head, Main: main}, "setup_files"},
-		{"void", "setup_files", &hq.PreviewBuild{Origin: "work", State: "void", Head: head, Main: main}, "setup_files"},
-		{"unavailable", "setup_files", &hq.PreviewBuild{Origin: "work", State: "unavailable", Head: head, Main: main}, "setup_files"},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			if got := describeAdmits(tt.trigger, tt.build, head, main); got != tt.want {
-				t.Errorf("refusal = %q, want %q", got, tt.want)
-			}
-		})
-	}
-}
-
 // witness: internal/hq/self.go | json:"parts" → json:"-"
 func TestWorkBuildState_HCWorkState_KeepsHQsVerdictAndWorkBuild(t *testing.T) {
 	t.Parallel()
@@ -251,7 +219,7 @@ func TestWorkBuildState_HCWorkState_KeepsHQsVerdictAndWorkBuild(t *testing.T) {
 			}
 			build := state.Changes[0].PreviewBuild
 			if build == nil || build.ID != "build-1" || build.Trigger != "first_version" ||
-				describeAdmits("first_version", build, head, main) != "" || len(build.Parts) != 1 || build.Parts[0].Outcome != "ok" {
+				!workBuildPassed(build, head, main) || len(build.Parts) != 1 || build.Parts[0].Outcome != "ok" {
 				t.Errorf("terminal work build = %+v", build)
 			}
 			change := &state.Changes[0]
@@ -651,22 +619,17 @@ func (f *workBuildHQFake) checkResult(result *mcp.CallToolResult) {
 }
 
 type describeWorkBuildCase struct {
-	name, repo, build, setupDiff, refusal string
-	first                                 bool
+	name, setupDiff, configs string
+	first                    bool
 }
 
-// witness: internal/tools/work_build.go | refusal := describeAdmits(trigger, build, workcopy.head, *repo.MainHead); refusal != "" → refusal := describeAdmits(trigger, build, workcopy.head, *repo.MainHead); refusal != "" && build != nil
-func TestDescribeChange_HCWorkDescribe_RequiresPassBeforeWriting(t *testing.T) {
+// witness: internal/tools/hq_change_description.go | if gone := describedChangeGone(stateDir, target, pick, kept); gone != "" { → if gone := describedChangeGone(stateDir, target, pick, kept); gone != "" || !alreadyOnPreview {
+func TestDescribeChange_HCNoBuild_DescribesWithoutAPreviewBuild(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []describeWorkBuildCase{
-		{name: "first version without a pass", first: true, refusal: "first_version"},
-		{name: "setup edit without a pass", setupDiff: "changed", refusal: "setup_files"},
-		{name: "pass on an older main", first: true, build: strings.Replace(hqtest.WorkBuildPassed, hqtest.PreviewMain, hqtest.PreviewHead, 1), refusal: "first_version"},
-		{name: "pass on an older head", first: true, build: strings.Replace(hqtest.WorkBuildPassed, hqtest.PreviewHead, hqtest.PreviewMain, 1), refusal: "first_version"},
-		{name: "current pass", first: true, build: hqtest.WorkBuildPassed},
-		{name: "ordinary draft"},
-		{name: "requested build failed", build: strings.NewReplacer(`"trigger":"first_version"`, `"trigger":"asked"`, `"state":"passed"`, `"state":"failed"`).Replace(hqtest.WorkBuildPassed)},
-		{name: "setup repository", repo: "group", first: true, setupDiff: "changed"},
+		{name: "part without a stage half", configs: "zerops: [{setup: api}]"},
+		{name: "setup edit", setupDiff: "changed"},
+		{name: "first version", first: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -751,57 +714,11 @@ func TestDescribeChange_HCRepairHead_DescribesOnlyTheRequestedPushedRepair(t *te
 	}
 }
 
-// witness: internal/tools/work_build.go | return false, draftPreviewUnavailable(stateErr) → return false, draftPreviewUnavailable(nil)
-func TestDescribeChange_HCWorkRead_PreservesStateReadFailure(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		name, document, diagnostic string
-	}{
-		{"unreadable state", `{"link":"linked","mate":{`, "unexpected end of JSON input"},
-		{"state not heard", `{"link":"not-linked","mate":null}`, hq.ErrMateStateUnheard.Error()},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			d := previewTestDeps(t)
-			meta := writeWorkBuildState(t, &d, "code", true, "", "")
-			if err := os.WriteFile(d.rt.HQ.StatePath, []byte(tc.document), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			draft := workflow.HQChange{AppID: meta.HQ.AppID, Repo: meta.HQ.Repo, Number: 7, Branch: "feature", Source: workflow.HQChangeFromOpen}
-			if err := workflow.RecordHQChange(d.stateDir, draft); err != nil {
-				t.Fatal(err)
-			}
-			httpClient := checkLogDoer(func(req *http.Request) (*http.Response, error) {
-				t.Errorf("refused describe sent %s to HQ", req.Method)
-				return nil, errors.New("unexpected call to HQ")
-			})
-			checkout := workBuildCase{}
-			deps := ops.LeaseDeps{SSH: &leaseStubSSH{fn: checkout.checkout}, StateDir: d.stateDir}
-			input := WorkflowInput{Action: "describe-change", Service: "apidev", Branch: draft.Branch, Description: "Displays the count of open items."}
-			result, structured, err := handleDescribeChange(t.Context(), httpClient, deps, d.rt, input)
-			if err != nil || structured != nil || result == nil || !result.IsError {
-				t.Fatalf("describe result = %+v, %v, %v", result, structured, err)
-			}
-			var wire ErrorWire
-			body := result.Content[0].(*mcp.TextContent).Text
-			if err := json.Unmarshal([]byte(body), &wire); err != nil {
-				t.Fatalf("decode refusal %q: %v", body, err)
-			}
-			if wire.Code != platform.ErrPrerequisiteMissing || !strings.Contains(wire.Diagnostic, tc.diagnostic) {
-				t.Errorf("refusal = %s, want %s with diagnostic containing %q", body, platform.ErrPrerequisiteMissing, tc.diagnostic)
-			}
-			if kept, found, err := workflow.ReadHQChange(d.stateDir, draft.AppID, draft.Repo, draft.Number); err != nil || !found || kept.Description != nil {
-				t.Errorf("draft after refused describe = %+v, found %t, error %v", kept, found, err)
-			}
-		})
-	}
-}
-
 func (tc describeWorkBuildCase) run(t *testing.T) {
 	t.Helper()
 	d := previewTestDeps(t)
-	meta := writeWorkBuildState(t, &d, tc.repo, tc.first, tc.build, "")
-	checkout := workBuildCase{setupDiff: tc.setupDiff}
+	meta := writeWorkBuildState(t, &d, "", tc.first, "", "")
+	checkout := workBuildCase{setupDiff: tc.setupDiff, configs: tc.configs}
 	edit := hq.ChangeEdit{}
 	d.ssh = &leaseStubSSH{fn: func(command string) ([]byte, error) {
 		if edit.Body != nil {
@@ -811,10 +728,6 @@ func (tc describeWorkBuildCase) run(t *testing.T) {
 	}}
 	const text = "Displays the count of open items."
 	d.httpClient = checkLogDoer(func(req *http.Request) (*http.Response, error) {
-		if tc.refusal != "" {
-			t.Errorf("refused describe sent %s to HQ", req.Method)
-			return nil, errors.New("unexpected call to HQ")
-		}
 		switch req.Method + " " + req.URL.Path {
 		case "PATCH /api/mate/changes/" + meta.HQ.Repo + "/7":
 			if err := json.NewDecoder(req.Body).Decode(&edit); err != nil {
@@ -840,17 +753,6 @@ func (tc describeWorkBuildCase) run(t *testing.T) {
 		t.Fatalf("describe result = %+v, %v, %v", result, structured, err)
 	}
 	body := result.Content[0].(*mcp.TextContent).Text
-	if tc.refusal != "" {
-		var wire ErrorWire
-		if err := json.Unmarshal([]byte(body), &wire); err != nil || !result.IsError ||
-			!strings.Contains(wire.Error, "a Preview build is required: "+tc.refusal) || !strings.Contains(wire.Suggestion, `zerops_workflow action="build"`) {
-			t.Errorf("refusal = %s, want %s with the build action", body, tc.refusal)
-		}
-		if _, kept, err := workflow.ReadHQChange(d.stateDir, "app", meta.HQ.Repo, 7); err != nil || kept {
-			t.Errorf("refused words were kept: %t, %v", kept, err)
-		}
-		return
-	}
 	var answer changeDescriptionResult
 	if err := json.Unmarshal([]byte(body), &answer); err != nil || result.IsError || !answer.Described || answer.PullRequest != 7 ||
 		edit.Body == nil || *edit.Body != text || edit.ExpectedHead != hqtest.PreviewHead || edit.Title != nil {
