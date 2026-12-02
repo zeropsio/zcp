@@ -40,7 +40,7 @@ type whereEvent struct {
 	ids               map[string]string
 	changes           []workflow.HQRepoChanges
 	read              ops.DevServerRead
-	dirty             bool
+	dirty, lease      bool
 	err               error
 }
 
@@ -215,15 +215,22 @@ func (g *whereGatherer) process(ctx context.Context, event whereEvent) error {
 		g.pending--
 		g.branches[event.host] = event
 		if event.err == nil && g.rt.MateEnabled && event.repo != "" && event.value != "" && event.head != "" {
-			if event.value == hqBase {
+			if !event.lease {
 				g.startBaseRead(ctx, event)
-			} else {
+			}
+			if event.value != hqBase {
 				g.startEditReads(ctx, event)
 			}
 		}
-	case "ref", "base":
+	case "ref":
 		g.pending--
+		event.baseUnpushed = g.refs[event.host].baseUnpushed
 		g.refs[event.host] = event
+	case "base":
+		g.pending--
+		ref := g.refs[event.host]
+		ref.baseUnpushed = event.baseUnpushed
+		g.refs[event.host] = ref
 	case "hq":
 		g.pending--
 		g.hqReads[event.host] = event
@@ -243,7 +250,7 @@ func (g *whereGatherer) startLeases(ctx context.Context) {
 			g.startStatus(ctx, lease.Alias, true)
 			_, repo, _ := hq.RepoOfURL(hqAddress(g.rt), lease.Repo)
 			if g.rt.MateEnabled && repo != "" {
-				g.startHead(ctx, lease.Alias, ops.LeaseWorkDir, repo)
+				g.startHead(ctx, lease.Alias, ops.LeaseWorkDir, repo, true)
 			}
 		}
 	}
@@ -273,7 +280,7 @@ func (g *whereGatherer) startDev(ctx context.Context, host, repo string) {
 		return
 	}
 	g.startStatus(ctx, host, false)
-	g.startHead(ctx, host, devCheckoutRoot(g.deps.StateDir, host), repo)
+	g.startHead(ctx, host, devCheckoutRoot(g.deps.StateDir, host), repo, false)
 }
 
 // devCheckoutRoot is the checkout a plain pair's dev service host works in.
@@ -300,7 +307,7 @@ func classicCopyRead(ctx context.Context, deps ops.LeaseDeps, rt runtime.Info) c
 			events: make(chan whereEvent, 4), branches: map[string]whereEvent{},
 			refs: map[string]whereEvent{}, hqReads: map[string]whereEvent{},
 		}
-		g.startHead(ctx, host, devCheckoutRoot(stateDir, host), repo)
+		g.startHead(ctx, host, devCheckoutRoot(stateDir, host), repo, false)
 		_ = g.receive(ctx) // A read unanswered at the bound stays unread.
 		got, read := g.branches[host]
 		facts := workflow.WhereFacts{Copies: []workflow.WhereCopy{classicWhereCopy(host, "", repo != "", got, read)}}
@@ -310,7 +317,7 @@ func classicCopyRead(ctx context.Context, deps ops.LeaseDeps, rt runtime.Info) c
 }
 
 // startHead reads the actual root checkout, including its branch and commit.
-func (g *whereGatherer) startHead(ctx context.Context, host, root, repo string) {
+func (g *whereGatherer) startHead(ctx context.Context, host, root, repo string, lease bool) {
 	if g.deps.SSH == nil {
 		g.branches[host] = whereEvent{err: fmt.Errorf("no SSH reader")}
 		return
@@ -332,14 +339,13 @@ func (g *whereGatherer) startHead(ctx context.Context, host, root, repo string) 
 		if ctx.Err() != nil {
 			err = ctx.Err()
 		}
-		g.send(ctx, whereEvent{kind: "branch", host: host, value: branch, head: head, repo: repo, root: root, dirty: dirty, err: err})
+		g.send(ctx, whereEvent{kind: "branch", host: host, value: branch, head: head, repo: repo, root: root, dirty: dirty, lease: lease, err: err})
 	}()
 }
 
 // readBaseUnpushed reads the checkout's local origin/main ref over SSH. A
 // missing ref or object cannot establish that the base holds no unpushed work.
-func readBaseUnpushed(ctx context.Context, ssh ops.SSHDeployer, workcopy whereEvent) whereEvent {
-	result := whereEvent{kind: "base", host: workcopy.host}
+func readBaseUnpushed(ctx context.Context, ssh ops.SSHDeployer, workcopy whereEvent) *int {
 	runner := git.SSHRunner{Executor: ssh, Hostname: workcopy.host}
 	const readGit = "GIT_OPTIONAL_LOCKS=0 GIT_NO_LAZY_FETCH=1 git "
 	baseRef := "refs/remotes/origin/" + hqBase
@@ -347,16 +353,13 @@ func readBaseUnpushed(ctx context.Context, ssh ops.SSHDeployer, workcopy whereEv
 		readGit + "rev-list --count --missing=print " + ops.ShellQuote(workcopy.head) + " --not " + ops.ShellQuote(baseRef)
 	out, _, err := runner.Run(ctx, workcopy.root, script)
 	if err != nil {
-		result.err = fmt.Errorf("read unpushed commits: %w", err)
-		return result
+		return nil
 	}
 	count, err := strconv.Atoi(strings.TrimSpace(out))
 	if err != nil || count < 0 {
-		result.err = errors.New("unpushed commits were not read")
-		return result
+		return nil
 	}
-	result.baseUnpushed = &count
-	return result
+	return &count
 }
 
 func (g *whereGatherer) startBaseRead(ctx context.Context, workcopy whereEvent) {
@@ -365,13 +368,13 @@ func (g *whereGatherer) startBaseRead(ctx context.Context, workcopy whereEvent) 
 	}
 	g.pending++
 	go func() {
-		g.send(ctx, readBaseUnpushed(ctx, g.deps.SSH, workcopy))
+		count := readBaseUnpushed(ctx, g.deps.SSH, workcopy)
+		g.send(ctx, whereEvent{kind: "base", host: workcopy.host, baseUnpushed: count})
 	}()
 }
 
-// startEditReads asks both owners once, in parallel under where's deadline:
-// the branch's ref on origin, then what of its head origin's main lacks
-// (readBaseUnpushed), and HQ's open change on it.
+// startEditReads reads the branch's ref on origin and HQ's open change on
+// it, in parallel under where's deadline.
 func (g *whereGatherer) startEditReads(ctx context.Context, workcopy whereEvent) {
 	if ctx.Err() != nil {
 		return
@@ -379,8 +382,7 @@ func (g *whereGatherer) startEditReads(ctx context.Context, workcopy whereEvent)
 	g.pending += 2
 	go func() {
 		ref, err := ops.ReadBranchRef(ctx, g.deps.SSH, g.deps.GitRelay, workcopy.host, workcopy.root, workcopy.value, workcopy.head)
-		base := readBaseUnpushed(ctx, g.deps.SSH, workcopy)
-		g.send(ctx, whereEvent{kind: "ref", host: workcopy.host, ref: &ref, err: err, baseUnpushed: base.baseUnpushed})
+		g.send(ctx, whereEvent{kind: "ref", host: workcopy.host, ref: &ref, err: err})
 	}()
 	go func() {
 		client, ok := openHQ(http.DefaultClient, g.rt)
@@ -593,9 +595,7 @@ func planWhereEdits(facts *workflow.WhereFacts, repos map[string]string, branche
 				workcopy.Step = &step
 				continue
 			}
-			if base, found := refs[workcopy.Name]; found && base.err == nil {
-				workcopy.BaseUnpushed = base.baseUnpushed
-			}
+			workcopy.BaseUnpushed = refs[workcopy.Name].baseUnpushed
 			continue
 		}
 		switch {
@@ -615,15 +615,13 @@ func planWhereEdits(facts *workflow.WhereFacts, repos map[string]string, branche
 			input.Unread = "working copy was not read"
 		default:
 			input.Dirty = branch.dirty
-			ref, found := refs[workcopy.Name]
-			if found && ref.err == nil {
+			ref := refs[workcopy.Name]
+			if ref.ref != nil && ref.err == nil {
 				input.Ref = ref.ref
 			} else {
 				input.Unread = "branch remote ref or checkout history was not read"
 			}
-			if found {
-				workcopy.BaseUnpushed = ref.baseUnpushed
-			}
+			workcopy.BaseUnpushed = ref.baseUnpushed
 		}
 		workcopy.BranchRef = input.Ref
 		inputs[workcopy.Name] = input

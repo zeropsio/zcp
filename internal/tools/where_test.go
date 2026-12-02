@@ -101,6 +101,73 @@ func (s *whereBlockedSSH) ExecSSHBackground(ctx context.Context, host, cmd strin
 	return s.ExecSSH(ctx, host, cmd)
 }
 
+// witness: internal/tools/where.go | if !event.lease { → if event.lease {
+func TestWhere_WGBaseRead_ReadsMainBesideTheClassicRef(t *testing.T) {
+	t.Parallel()
+	const head = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	for _, tt := range []struct {
+		name, root string
+		lease      bool
+	}{
+		{name: "classic", root: ops.DevRepoRoot},
+		{name: "lease", root: ops.LeaseWorkDir, lease: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				releaseRef := make(chan struct{})
+				g := whereGatherer{
+					rt:       runtime.Info{MateEnabled: true, HQ: &runtime.HQLink{}},
+					events:   make(chan whereEvent, 4),
+					branches: map[string]whereEvent{},
+					refs:     map[string]whereEvent{},
+					hqReads:  map[string]whereEvent{},
+					deps: ops.LeaseDeps{
+						SSH: checkoutSSH{head: head, branch: "feature", work: "checkout-clean", unpushed: "0"},
+						GitRelay: func(ctx context.Context, _ string, _ ...string) ([]byte, error) {
+							select {
+							case <-releaseRef:
+								return []byte(head + "\trefs/heads/feature\n"), nil
+							case <-ctx.Done():
+								return nil, ctx.Err()
+							}
+						},
+					},
+				}
+				g.startHead(ctx, "checkout", tt.root, "app", tt.lease)
+				done := make(chan error, 1)
+				go func() { done <- g.receive(ctx) }()
+				synctest.Wait()
+				if got := g.refs["checkout"]; tt.lease {
+					if got.baseUnpushed != nil {
+						t.Errorf("lease read %d commits against main while the ref was pending", *got.baseUnpushed)
+					}
+				} else if got.baseUnpushed == nil || *got.baseUnpushed != 0 {
+					t.Error("classic copy did not read zero unpushed commits while the ref was pending")
+				}
+				close(releaseRef)
+				if err := <-done; err != nil {
+					t.Fatal(err)
+				}
+				got := g.refs["checkout"]
+				if got.ref == nil || !got.ref.Published || got.ref.Head != head {
+					t.Fatalf("ref = %+v, want the published head %s", got.ref, head)
+				}
+				if tt.lease != (got.baseUnpushed == nil) {
+					t.Fatal("the remote ref displaced the independent base result")
+				}
+				if tt.lease {
+					t.Log("lease returned the published head without a base count")
+				} else {
+					t.Log("classic checkout returned zero unpushed commits before the published head")
+				}
+			})
+		})
+	}
+}
+
 // WG-BOUND — A read still unanswered when the bound passes leaves its fact not read and the answer still comes with every fact that was read.
 // witness: internal/tools/where.go | return g.render(), nil → return "", ctx.Err()
 func TestWhere_WGBound_KeepsIndependentFacts(t *testing.T) {

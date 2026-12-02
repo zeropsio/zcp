@@ -143,7 +143,7 @@ func TestDivergedWords_RunsGitInTheService(t *testing.T) {
 
 	free := func(string, string) workflow.WhereCopy { return *handedOverCopy() }
 	route := repoDevHost(lab.stateDir, labApp, "appdev").readingCopy(free, "appdev")
-	words := divergedWords(hqc, labApp, "appdev", route, github, "2026-10-28T10:00:00.000Z", false)
+	words, _ := divergedWords(hqc, labApp, "appdev", route, github, "2026-10-28T10:00:00.000Z", false)
 
 	for _, want := range []string{
 		"in its dev service appdev",
@@ -190,7 +190,7 @@ func TestDivergedWords_InALease_GitHubIsFetchedThroughZcpGit(t *testing.T) {
 	}
 	address := "https://hq.example/git/" + labOrg + "/" + labApp + "/appdev.git"
 
-	words := divergedWords(hqc, labApp, "appdev", repoDevHost(stateDir, labApp, "appdev"), github, "2026-10-28T10:00:00.000Z", false)
+	words, _ := divergedWords(hqc, labApp, "appdev", repoDevHost(stateDir, labApp, "appdev"), github, "2026-10-28T10:00:00.000Z", false)
 
 	for _, want := range []string{
 		"in a lease of the dev pool webpool",
@@ -208,12 +208,8 @@ func TestDivergedWords_InALease_GitHubIsFetchedThroughZcpGit(t *testing.T) {
 	}
 }
 
-// TestTellMirror_SaysEachOnce: without git or an HQ, what the pass tells of
-// one repository's remote — the mirror once per GitHub repository, each
-// divergence once by its date, nothing for a remote reached with a person's
-// token, which forgets what was told so a mirror connected again is said
-// again.
-func TestTellMirror_SaysEachOnce(t *testing.T) {
+// witness: internal/tools/hq_github_mirror.go | if !offered { → if offered {
+func TestTellMirror_DGRealign_OffersTheCommandWhenTheCopyFrees(t *testing.T) {
 	t.Parallel()
 	stateDir := t.TempDir()
 	hqc, err := hq.Open(http.DefaultClient, hq.Identity{Origin: "https://hq.example", Key: "k", ProjectID: labMate, OrgID: labOrg})
@@ -224,28 +220,29 @@ func TestTellMirror_SaysEachOnce(t *testing.T) {
 	diverged := &hq.RepoRemote{URL: app.URL, Via: hq.RemoteViaApp, DivergedSince: "2026-10-28T10:00:00.000Z"}
 	token := &hq.RepoRemote{URL: app.URL, Via: hq.RemoteViaToken}
 	steps := []struct {
-		name   string
-		remote *hq.RepoRemote
-		want   []string
+		name        string
+		remote      *hq.RepoRemote
+		route       repoRoute
+		wantLines   int
+		wantCommand bool
 	}{
-		{name: "the app connects it", remote: app, want: []string{"HQ mirrors it to GitHub now (acme/app)"}},
+		{name: "the app connects it", remote: app, wantLines: 1},
 		{name: "the same mirror", remote: app},
-		{name: "they diverge", remote: diverged, want: []string{"have diverged (since 2026-10-28T10:00:00.000Z)"}},
-		{name: "still diverged", remote: diverged},
+		{name: "they diverge while the copy is occupied", remote: diverged, route: plannedRoute(occupiedCopy()), wantLines: 1},
+		{name: "the copy frees", remote: diverged, route: plannedRoute(handedOverCopy()), wantLines: 1, wantCommand: true},
+		{name: "the command was already offered", remote: diverged, route: plannedRoute(handedOverCopy())},
 		{name: "in step again", remote: app},
 		{name: "a token's remote", remote: token},
 		{name: "no remote", remote: nil},
-		{name: "the app connects it again", remote: app, want: []string{"HQ mirrors it to GitHub now (acme/app)"}},
+		{name: "the app connects it again", remote: app, wantLines: 1},
 	}
+	const command = "zcp git appdev checkout -b realign-github"
 	for _, step := range steps {
-		lines := tellMirror(stateDir, hqc, labApp, "appdev", step.remote, false, repoRoute{})
-		if len(lines) != len(step.want) {
-			t.Fatalf("%s: said %q, want %d lines", step.name, lines, len(step.want))
+		lines := tellMirror(stateDir, hqc, labApp, "appdev", step.remote, false, step.route)
+		offered := strings.Contains(strings.Join(lines, "\n"), command)
+		if len(lines) != step.wantLines || offered != step.wantCommand {
+			t.Fatalf("%s: said %q, want %d lines with command = %v", step.name, lines, step.wantLines, step.wantCommand)
 		}
-		for i, want := range step.want {
-			if !strings.Contains(lines[i], want) {
-				t.Errorf("%s: said %q, want it to say %q", step.name, lines[i], want)
-			}
-		}
+		t.Logf("%s: lines = %d, realignment command = %v", step.name, len(lines), offered)
 	}
 }

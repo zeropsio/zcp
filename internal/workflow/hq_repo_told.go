@@ -29,8 +29,7 @@ type HQRepoTold struct {
 	// ended since.
 	Mirror string `json:"mirror,omitempty"`
 	// DivergedSince is the divergence of GitHub's default branch and HQ's
-	// `main` the agent was told of, as HQ dates it; "" while none, or they
-	// are in step again.
+	// `main` the agent was given the realignment command for, as HQ dates it.
 	DivergedSince string `json:"divergedSince,omitempty"`
 }
 

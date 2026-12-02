@@ -18,13 +18,10 @@ import (
 // HQ alone pushes to GitHub: the checkout's origin is the repository in HQ
 // (hqPairOrigin), and `zcp git` answers GitHub for reads only
 // (docs/spec-mate.md §6.8).
-// A Mate that syncs GitHub by hand — Filip on flip.studio cherry-picked
-// every merged change onto GitHub's master in a clone of its own, as its
-// memory said to — fights that follow: a commit on GitHub's default branch
-// HQ's `main` lacks leaves neither holding the other, and HQ then moves
-// neither (divergedSince). The pass says once that HQ mirrors a repository,
-// and once that the two diverged, with the one change that brings them back
-// in step (protocol "Realignment").
+// Manual sync can leave GitHub's default branch and HQ's `main` with
+// commits the other lacks. HQ then moves neither (divergedSince). The
+// realignment command is offered once per divergence when the checkout can
+// move (protocol "Realignment").
 
 // realignBranch is the branch the realignment's change is cut on.
 const realignBranch = "realign-github"
@@ -32,10 +29,9 @@ const realignBranch = "realign-github"
 // hqMirrorPass is the GitHub mirror's turn of a repository pass, after its
 // changes': for each repository of the application HQ holds the Mate in that
 // the pass turns to (hqChangeRepos), what the agent was not told yet of its
-// mirror (workflow.TellHQRepo) — that HQ mirrors it to GitHub now, and that
-// GitHub's default branch and HQ's `main` diverged — each said once, and
-// forgotten once it no longer holds, so a mirror connected again or a later
-// divergence is said anew. The Mate's state names a repository's origin
+// mirror (workflow.TellHQRepo) — that HQ mirrors it to GitHub now, and the
+// command to realign divergent branches — each said once, and forgotten
+// once it no longer holds. The Mate's state names a repository's origin
 // `github` exactly when the organisation's app connects its remote, so the
 // application's repositories with their remotes (GET /api/apps/:appId/repos)
 // are read only while the state names one so; a read HQ does not answer says
@@ -99,9 +95,8 @@ func hqMirrorPass(ctx context.Context, stateDir string, hqc hq.Client, state hq.
 // tellMirror is what the agent is told now of repo's remote: that HQ mirrors
 // it to GitHub, when the organisation's app connects it and the agent was
 // not told so of that GitHub repository; that GitHub and HQ diverged, when
-// they did since a time the agent was not told of. What it says is recorded
-// in the same hold; a record that cannot be written leaves it to be said
-// again rather than never. route is where repo's git runs.
+// the agent still needs its realignment command. A notice that supplies the
+// command records it in the same hold. route is where repo's git runs.
 func tellMirror(stateDir string, hqc hq.Client, app, repo string, remote *hq.RepoRemote, limited bool, route repoRoute) []string {
 	now := workflow.HQRepoTold{}
 	if remote != nil && remote.Via == hq.RemoteViaApp {
@@ -109,14 +104,18 @@ func tellMirror(stateDir string, hqc hq.Client, app, repo string, remote *hq.Rep
 	}
 	var lines []string
 	_ = workflow.TellHQRepo(stateDir, app, repo, func(told *workflow.HQRepoTold) error {
-		if *told == now {
-			return workflow.ErrSkipWrite
-		}
 		if now.Mirror != "" && now.Mirror != told.Mirror {
 			lines = append(lines, mirroredWords(now.Mirror))
 		}
 		if now.DivergedSince != "" && now.DivergedSince != told.DivergedSince {
-			lines = append(lines, divergedWords(hqc, app, repo, route, remote.URL, now.DivergedSince, limited))
+			line, offered := divergedWords(hqc, app, repo, route, remote.URL, now.DivergedSince, limited)
+			lines = append(lines, line)
+			if !offered {
+				now.DivergedSince = ""
+			}
+		}
+		if *told == now {
+			return workflow.ErrSkipWrite
 		}
 		*told = now
 		return nil
@@ -144,15 +143,20 @@ func mirroredWords(name string) string {
 // squash. Its git runs where the repository's git runs (route), every
 // command of it through `zcp git` — in a lease by its alias, whose own git
 // over ssh holds no credential for GitHub or for HQ's address — and its
-// branch is cut only where the checkout may move (moved). The
+// branch is cut only where the checkout may move. It also reports whether
+// the line includes the command to cut the branch. The
 // checkout's origin is HQ, whose `main` no longer is GitHub's, so GitHub's
 // tip is fetched by its address, which zcp answers in a fetch's argv with a
 // read token; the fetch and the push of HQ name its address, answered with
 // the Mate's credential.
-func divergedWords(hqc hq.Client, app, repo string, route repoRoute, github, since string, limited bool) string {
+func divergedWords(hqc hq.Client, app, repo string, route repoRoute, github, since string, limited bool) (string, bool) {
 	address, err := hqc.RepoURL(app, repo)
 	if err != nil {
 		address = "<its repository's address in HQ>"
+	}
+	cut, offered := route.mayMove(realignBranch)
+	if offered {
+		cut = route.git("checkout -b "+realignBranch+" "+gitHubTipRef, "merge refs/remotes/hq/main")
 	}
 	return fmt.Sprintf("GitHub's default branch and HQ's `main` have diverged (since %s): neither holds the other, so HQ's follow moves neither. "+
 		"One change brings them back in step — a branch holding both, which %s merges in Mate: HQ squash-merges its pull request on GitHub and moves `main` onto that squash. "+
@@ -164,8 +168,7 @@ func divergedWords(hqc hq.Client, app, repo string, route repoRoute, github, sin
 		since, whoMerges(limited), route.where(),
 		route.git("fetch "+github+" +HEAD:"+gitHubTipRef),
 		route.git("fetch "+address+" +main:refs/remotes/hq/main"),
-		route.moved(realignBranch, "checkout -b "+realignBranch+" "+gitHubTipRef, "merge refs/remotes/hq/main"),
-		route.git("push "+address+" "+realignBranch), realignBranch)
+		cut, route.git("push "+address+" "+realignBranch), realignBranch), offered
 }
 
 // gitHubTipRef is where the realignment keeps GitHub's default branch as

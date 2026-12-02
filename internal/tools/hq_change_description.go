@@ -144,7 +144,7 @@ func readDescriptionCopy(ctx context.Context, ssh ops.SSHDeployer, stateDir, add
 			read := whereEvent{host: workcopy.name, root: workcopy.root, value: branch, head: head, dirty: dirty}
 			refs := map[string]whereEvent{}
 			if !dirty && head != "" {
-				refs[workcopy.name] = readBaseUnpushed(ctx, ssh, read)
+				refs[workcopy.name] = whereEvent{baseUnpushed: readBaseUnpushed(ctx, ssh, read)}
 			}
 			facts := workflow.WhereFacts{Copies: []workflow.WhereCopy{classic}}
 			planWhereEdits(&facts, nil, map[string]whereEvent{workcopy.name: read}, refs, nil)

@@ -3,6 +3,7 @@
 - WG-PART — A paired copy and its stage use the part named by status even when its dev server has another name; a separate dev server remains visible.
 
 - WG-BOUND — A read still unanswered when the bound passes leaves its fact not read and the answer still comes with every fact that was read.
+- WG-BASEREAD — A classic checkout's unpushed count against main can arrive while its remote branch ref is pending. A lease does not need that count.
 - WG-WIRE — The early envelope snapshot exposes stages before lease reconciliation without changing the envelope tools return.
 - WG-STANDING — Where lists only open changes without a working copy, while their standing leaves existing tool JSON unchanged.
 - WG-FRESH — A copy's edit step uses HQ's answer to this call; a last-heard change or absence remains unknown.

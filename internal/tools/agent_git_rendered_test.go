@@ -44,6 +44,7 @@ func TestAgentGitTexts_RenderedCommandsRunInTheService(t *testing.T) {
 	conflict := workflow.HQChangeTold{State: hq.ChangeOpen, Ready: &yes, Change: "conflict"}
 	head := "0123456789abcdef0123456789abcdef01234567"
 	app := labApp
+	realignment, _ := divergedWords(hqc, labApp, "appdev", plain, "https://github.com/acme/app", "2026-10-28T10:00:00.000Z", false)
 
 	texts := map[string]string{
 		"originFromHQ":                        originFromHQ(plain),
@@ -54,7 +55,7 @@ func TestAgentGitTexts_RenderedCommandsRunInTheService(t *testing.T) {
 		"originAsItsOwnBranch":                originAsItsOwnBranch(plain, "fetch https://github.com/acme/app HEAD:<branch>"),
 		"originFromHolder, a service here":    originFromHolder(plain, "appdev", app, "https://hq.example", labOrg, stateDir),
 		"originFromHolder, a sibling's in HQ": originFromHolder(plain, "web", app, "https://hq.example", labOrg, stateDir),
-		"divergedWords":                       divergedWords(hqc, labApp, "appdev", plain, "https://github.com/acme/app", "2026-10-28T10:00:00.000Z", false),
+		"divergedWords":                       realignment,
 		"hqGitPushRefusal":                    hqGitPushRefusal("appdev", true).Suggestion,
 		"AGENTS.md":                           agentsMDForAMate(t),
 	}
