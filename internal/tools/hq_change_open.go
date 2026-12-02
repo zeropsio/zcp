@@ -95,7 +95,7 @@ func handleOpenChange(
 			}
 			workcopy = &work
 		}
-		if err := describeDraftPictureRefusal(ctx, deps, *workcopy, text, input.NoPictureReason); err != nil {
+		if err := describeDraftPictureRefusal(ctx, deps, *workcopy, text); err != nil {
 			return convertError(err, WithRecoveryStatus()), nil, nil
 		}
 	}
@@ -405,7 +405,7 @@ func openChangeWords(target changeTarget, origin string, route repoRoute, handed
 	return lostNote + words + mirrored + handedNote + applicationOpenedWords(state) + mergeLimitedNote(limited)
 }
 
-const draftPictureWords = " For a Draft that serves HTTP, take a screenshot at its Draft address with zerops_browser screenshot=true and include ![what it shows](shot-N). If nothing is visible, give noPictureReason."
+const draftPictureWords = " For a Draft that serves HTTP or has unknown HTTP state, take a screenshot at its Draft address with zerops_browser screenshot=true and include ![what it shows](shot-N)."
 
 // openUnanswered decides an open HQ did not answer. HQ's own refusal, and a
 // try that surely never reached it (hqNotReached), opened nothing. Any other

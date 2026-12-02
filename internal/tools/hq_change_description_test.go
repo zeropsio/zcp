@@ -25,11 +25,10 @@ import (
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
-// witness: internal/tools/hq_change_open.go | if err := describeDraftPictureRefusal(ctx, deps, *workcopy, text, input.NoPictureReason); err != nil { → if err := describeDraftPictureRefusal(ctx, deps, *workcopy, text, input.NoPictureReason); err != nil && false {
+// witness: internal/tools/hq_change_description.go | urls := runningDraftURLs(readDraftServers(ctx, deps, []descriptionCopy{workcopy})) → urls := runningDraftURLs(readDraftServers(ctx, deps, []descriptionCopy{workcopy})); if servesHTTP == nil && len(urls) == 0 { return nil }
 func TestDescribe_HCDraftPicture_RequiresEvidenceBeforePublishing(t *testing.T) {
 	t.Parallel()
 	const words = "Displays the count of open items."
-	const reason = "The Draft is an API with no user-facing page."
 	const png = "\x89PNG\r\n\x1a\n-screenshot"
 	const picturePath = "/api/apps/app/changes/code/7/attachments/att-1"
 	for _, tc := range []struct {
@@ -40,11 +39,12 @@ func TestDescribe_HCDraftPicture_RequiresEvidenceBeforePublishing(t *testing.T) 
 	}{
 		{name: "recorded HTTP without a picture", serves: true, refuse: true},
 		{name: "running pool without an HTTP record", lease: true, refuse: true, url: "https://devpool-abc1-9003.prg1.zerops.app"},
+		{name: "open a running pool without an HTTP record or URL", lease: true, open: true, refuse: true},
 		{name: "kept picture", serves: true, picture: true},
 		{name: "non-HTTP"},
-		{name: "explicit reason", serves: true, reason: reason},
+		{name: "recorded HTTP with a reason", serves: true, reason: "The Draft is an API with no user-facing page.", refuse: true},
 		{name: "open without a picture", serves: true, open: true, refuse: true},
-		{name: "open with an explicit reason", serves: true, open: true, reason: reason},
+		{name: "open a non-HTTP Draft with a reason", open: true, reason: "The change runs as a background worker."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -68,7 +68,7 @@ func TestDescribe_HCDraftPicture_RequiresEvidenceBeforePublishing(t *testing.T) 
 			deps := ops.LeaseDeps{StateDir: d.stateDir, SSH: &leaseStubSSH{fn: checkout.checkout}}
 			if tc.lease {
 				input.Service = "devpool-3"
-				deps = runningDraftLease(t, d.stateDir, d.rt.HQ.Origin)
+				deps = runningDraftLease(t, d.stateDir, d.rt.HQ.Origin, tc.url != "")
 			}
 			deps.GitRelay = func(context.Context, string, ...string) ([]byte, error) {
 				return []byte(hqtest.PreviewHead + "\trefs/heads/feature\n"), nil
@@ -163,10 +163,10 @@ func TestDescribe_HCDraftPicture_RequiresEvidenceBeforePublishing(t *testing.T) 
 	}
 }
 
-func runningDraftLease(t *testing.T, dir, hqOrigin string) ops.LeaseDeps {
+func runningDraftLease(t *testing.T, dir, hqOrigin string, subdomainAccess bool) ops.LeaseDeps {
 	t.Helper()
 	pool := swarmPoolService("svc-pool", "devpool", "ACTIVE")
-	pool.SubdomainAccess = true
+	pool.SubdomainAccess = subdomainAccess
 	pool.Ports = []platform.Port{{Port: 9003, HTTPSupport: true}}
 	client := leasePoolMock(true).WithServices([]platform.ServiceStack{pool}).WithService(&pool).
 		WithServiceEnv(pool.ID, []platform.ServiceEnvVar{{Key: "API_TOKEN", Content: leaseTestToken, Sensitive: true}})

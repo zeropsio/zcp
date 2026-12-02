@@ -1192,6 +1192,7 @@ func newHQLabWithHQ(t *testing.T, fake *fakeHQ) *hqLab {
 	if err := workflow.WriteServiceMeta(lab.stateDir, &workflow.ServiceMeta{
 		Hostname: "appdev", Mode: topology.PlanModeStandard, Stages: []topology.StageRef{{Hostname: "appstage"}},
 		BootstrapSession: "test", BootstrappedAt: "2026-10-02",
+		ServesHTTPByHost: map[string]bool{"appdev": false},
 	}); err != nil {
 		t.Fatal(err)
 	}

@@ -554,7 +554,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 		}
 	}
 	if openedCopy == nil {
-		if err := describeDraftPictureRefusal(ctx, deps, workcopy, text, input.NoPictureReason); err != nil {
+		if err := describeDraftPictureRefusal(ctx, deps, workcopy, text); err != nil {
 			return convertError(err, WithRecoveryStatus()), nil, nil
 		}
 	}
@@ -731,10 +731,9 @@ func describeText(input WorkflowInput) (string, *platform.PlatformError) {
 }
 
 // describeDraftPictureRefusal checks the addressed copy before its description
-// is kept or published. A running Draft is evidence of HTTP when the pair has
-// no record yet, as on a new dev pool.
-func describeDraftPictureRefusal(ctx context.Context, deps ops.LeaseDeps, workcopy descriptionCopy, text, reason string) error {
-	if len(workflow.PictureRefs(text)) > 0 || strings.TrimSpace(reason) != "" {
+// is kept or published. Only a recorded non-HTTP copy can omit the picture.
+func describeDraftPictureRefusal(ctx context.Context, deps ops.LeaseDeps, workcopy descriptionCopy, text string) error {
+	if len(workflow.PictureRefs(text)) > 0 {
 		return nil
 	}
 	host := cmp.Or(workcopy.pool, workcopy.name)
@@ -747,16 +746,13 @@ func describeDraftPictureRefusal(ctx context.Context, deps ops.LeaseDeps, workco
 		return nil
 	}
 	urls := runningDraftURLs(readDraftServers(ctx, deps, []descriptionCopy{workcopy}))
-	if servesHTTP == nil && len(urls) == 0 {
-		return nil
-	}
 	capture := fmt.Sprintf("Find draftUrl with zerops_dev_server action=status hostname=%q, then run zerops_browser url=<draft> screenshot=true.", workcopy.name)
 	if len(urls) > 0 {
 		capture = "Run zerops_browser url=" + urls[0] + " screenshot=true."
 	}
 	return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 		fmt.Sprintf("The Draft on %s needs a picture.", workcopy.name),
-		capture+" Add ![what it shows](shot-N) to description. If nothing is visible, give noPictureReason.")
+		capture+" Add ![what it shows](shot-N) to description.")
 }
 
 // describePicturesRefusal refuses words that show a picture the change target
@@ -939,7 +935,7 @@ func pictureTag(alt, url string, width, height int) string {
 
 // pictureRetakeSuggestion is what to do about a picture this Mate does not
 // keep.
-const pictureRetakeSuggestion = "Use a kept picture or retake it with zerops_browser screenshot=true and use the new picture ID. If an HTTP Draft has nothing visible, remove the picture reference and give noPictureReason."
+const pictureRetakeSuggestion = "Use a kept picture or retake it with zerops_browser screenshot=true and use the new picture ID. A Draft recorded as having no HTTP surface can be described without a picture."
 
 // pictureRefused reports HQ refusing an attachment for the picture itself:
 // larger than it takes (413 too_large) or no raster picture (400 invalid,

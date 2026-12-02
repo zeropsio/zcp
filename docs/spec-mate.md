@@ -5966,12 +5966,12 @@ A call sends the description once. The Mate reports HQ's typed refusal when it h
 If the request may have reached HQ and the answer was lost, its outcome is unknown and the
 description is kept for the addressed head.
 
-**A change's pictures.** A description needs a kept picture when the addressed Draft serves HTTP.
-zcp uses the pair's HTTP record and, where that is unknown, the running Draft's confirmed address.
+**A change's pictures.** A description needs a kept picture when the addressed Draft serves HTTP
+or its HTTP state is unknown. The pair's record that the addressed copy has no HTTP surface
+allows a description without a picture, with an optional `noPictureReason=` at its addressed revision.
 This applies to `describe-change`, including resubmitted words, and `open-change` with `description=`.
 An inline picture refusal comes before an HQ opening or takeover.
-If nothing is visible, the caller can give an explicit `noPictureReason=`. The description carries
-that reason at its addressed revision. A refusal gives the Draft address when known and the
+A refusal gives the confirmed Draft address when known and the
 `zerops_browser` call with `screenshot=true`. The pictures that prove a change
 are the screenshots `zerops_browser` takes, and each is kept as one of the Mate's pictures
 (`workflow.KeepPicture`, under the state dir) and named in the tool's result — `screenshot.picture`,

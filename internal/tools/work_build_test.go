@@ -770,6 +770,7 @@ func writeWorkBuildState(t *testing.T, d *devGitDeps, repo string, first bool, b
 		t.Fatal(err)
 	}
 	meta := &workflow.ServiceMeta{Hostname: "apidev", PrimarySetupName: "dev", HQ: &workflow.HQRepoRef{AppID: "app", Repo: repo}}
+	meta.SetServesHTTP(meta.Hostname, false)
 	if err := workflow.WriteServiceMeta(d.stateDir, meta); err != nil {
 		t.Fatal(err)
 	}
