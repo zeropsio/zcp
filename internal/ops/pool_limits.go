@@ -187,7 +187,7 @@ func leasePoolFullError(ctx context.Context, d LeaseDeps, rp *resolvedPool, se *
 	pool := rp.svc.Name
 	u := readPoolUsage(ctx, d, rp)
 	atMaximum := se.AtServiceMaximum()
-	if d.StartSource.State != nil {
+	if d.MateEnabled {
 		full := &LeasePoolFullError{pool: pool, usage: u, cause: se.Cause, atMaximum: atMaximum}
 		msg, advice := full.words(true)
 		full.PlatformError = platform.NewPlatformError(platform.ErrAPIError, msg, advice)

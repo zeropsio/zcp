@@ -74,6 +74,7 @@ func TestLeaseAcquire_LPFull_NamesTheWorkAndOffersOnlySafeRelease(t *testing.T) 
 			fx := newLeaseFixture(t)
 			fx.swarm.containers, fx.swarm.limits = reservedRange(2), platform.SwarmPool{MaximumContainerCount: 2}
 			fx.swarm.acquireErr = allReserved(causeAtMaximum)
+			fx.deps.MateEnabled = true
 			fx.deps.Now = func() time.Time { return idleNow }
 			fx.deps.HQAddress = func() string { return "https://hq.example.test" }
 			fx.deps.StartSource.State = func() (hq.MateStateDocument, error) {
@@ -124,6 +125,53 @@ func TestLeaseAcquire_LPFull_NamesTheWorkAndOffersOnlySafeRelease(t *testing.T) 
 			if len(fx.swarm.acquireReqs) != 1 {
 				t.Errorf("made %d acquire requests, want a single refusal", len(fx.swarm.acquireReqs))
 			}
+		})
+	}
+}
+
+// witness: internal/ops/pool_limits.go | if d.MateEnabled { → if d.StartSource.State != nil {
+func TestLeaseAcquire_LPFullVoice_UsesTheRuntimeAudience(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name        string
+		mate, state bool
+		want, avoid string
+	}{
+		{
+			name: "Mate without a state reader", mate: true,
+			want:  "Check the work in your copies with zerops_lease action=status",
+			avoid: "action=release",
+		},
+		{
+			name: "outside a Mate with a state reader", state: true,
+			want:  "zerops_lease action=release lease=devpool-1",
+			avoid: "Check the work in your copies",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			fx := newLeaseFixture(t)
+			fx.swarm.containers, fx.swarm.limits = reservedRange(1), platform.SwarmPool{MaximumContainerCount: 1}
+			fx.swarm.acquireErr = allReserved(causeAtMaximum)
+			fx.deps.MateEnabled = tc.mate
+			if tc.state {
+				fx.deps.StartSource.State = func() (hq.MateStateDocument, error) { return hq.MateStateDocument{}, nil }
+			}
+			recordLeaseAt(t, fx.stateDir, testPoolHost, "svc-pool", 1, "office-hours", testRepo, idleNow)
+
+			_, err := LeaseAcquire(t.Context(), fx.deps, testPoolHost, testRepo, "new-work")
+			var full *LeasePoolFullError
+			if !errors.As(err, &full) || full.APICode != platform.SwarmReasonAllReserved {
+				t.Fatalf("acquire = %v, want the full pool's refusal", err)
+			}
+			if !strings.Contains(full.Suggestion, tc.want) || strings.Contains(full.Suggestion, tc.avoid) {
+				t.Errorf("tool suggestion = %q, want %q and no %q", full.Suggestion, tc.want, tc.avoid)
+			}
+			_, person := full.PersonWords()
+			if !strings.Contains(person, "Ask your Mate to check the work in a copy") {
+				t.Errorf("person suggestion = %q, want to ask the Mate to check the copy", person)
+			}
+			t.Logf("tool suggestion: %s", full.Suggestion)
 		})
 	}
 }

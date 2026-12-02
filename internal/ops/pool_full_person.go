@@ -59,34 +59,48 @@ func (e *LeasePoolFullError) words(agent bool) (message, suggestion string) {
 		message += fmt.Sprintf(" Zerops could not add a container: “%s”.", e.cause)
 	}
 
+	candidate, canRelease := u.safeReleaseCandidate()
+	var agentSuggestion string
 	switch {
-	case u.read && len(u.yours) > 0:
-		suggestion = "Keep the work in its copy. Save and push any changes before asking your Mate to release a copy you no longer need."
-	case len(u.yours) > 0:
-		suggestion = "Ask your Mate to check the work in a copy before requesting its release."
-	case len(u.crew) > 0:
-		suggestion = "The crew can return its places when it has finished its work."
-	case u.otherHolders() > 0:
-		suggestion = "Ask one of the holders to free a container."
-	case len(u.runs) > 0:
-		suggestion = "A version run frees its container when it stops."
-	case len(u.stuck) > 0:
-		suggestion = "Check the affected containers in Zerops."
-	default:
-		suggestion = "Check who holds the containers in Zerops and ask a holder to free one."
-	}
-	if candidate, ok := u.safeReleaseCandidate(); ok {
+	case canRelease:
 		name := u.nameWork(candidate)
 		suggestion = "You can ask your Mate to release the copy for " + name + " if you no longer need it."
-		if agent {
-			suggestion = fmt.Sprintf("Offer to release the copy for %s. With the person's agreement, use zerops_lease action=release lease=%s.", name, candidate.Alias)
-		}
+		agentSuggestion = fmt.Sprintf("Offer to release the copy for %s. With the person's agreement, use zerops_lease action=release lease=%s.", name, candidate.Alias)
+	case u.read && len(u.yours) > 0:
+		suggestion = "Keep the work in its copy. Save and push any changes before asking your Mate to release a copy you no longer need."
+		agentSuggestion = "Tell the person what the checkout check found. Keep each copy until you can confirm its work is saved and pushed and the person agrees to release it."
+	case len(u.yours) > 0:
+		suggestion = "Ask your Mate to check the work in a copy before requesting its release."
+		agentSuggestion = "Check the work in your copies with zerops_lease action=status. Ask the person before releasing a copy."
+	case len(u.crew) > 0:
+		suggestion = "The crew can return its places when it has finished its work."
+		agentSuggestion = "Tell the person the crew can return its places after finishing its work."
+	case u.otherHolders() > 0:
+		suggestion = "Ask one of the holders to free a container."
+		agentSuggestion = "Tell the person a holder needs to free a container."
+	case len(u.runs) > 0:
+		suggestion = "A version run frees its container when it stops."
+		agentSuggestion = "Tell the person that stopping a version run frees its container."
+	case len(u.stuck) > 0:
+		suggestion = "Check the affected containers in Zerops."
+		agentSuggestion = "Check the affected containers with zerops_lease action=status and tell the person which still take a place."
+	default:
+		suggestion = "Check who holds the containers in Zerops and ask a holder to free one."
+		agentSuggestion = "Use zerops_lease action=status to check who is holding containers, then tell the person a holder must free one."
+	}
+	if agent {
+		suggestion = agentSuggestion
 	}
 	switch {
 	case u.max >= devsup.PoolContainerCeiling:
 		suggestion += fmt.Sprintf(" Raising the pool's maximum will not help: %d is the most a pool holds.", devsup.PoolContainerCeiling)
 	case e.atMaximum && u.max > 0:
-		suggestion += fmt.Sprintf(" Or raise the pool's maximum containers in Zerops (up to %d); each container it adds needs its preview port declared in the pool's run.ports first.", devsup.PoolContainerCeiling)
+		if agent {
+			suggestion += " Tell the person they can also"
+		} else {
+			suggestion += " Or"
+		}
+		suggestion += fmt.Sprintf(" raise the pool's maximum containers in Zerops (up to %d). Each new container needs its preview port declared in the pool's run.ports first.", devsup.PoolContainerCeiling)
 	}
 	return message, suggestion
 }

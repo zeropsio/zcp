@@ -57,6 +57,8 @@ type LeaseDeps struct {
 	ProjectID string
 	StateDir  string
 	Swarm     SwarmFactory
+	// MateEnabled comes from the container runtime.
+	MateEnabled bool
 	// Host is the ssh alias and mount side of a lease; the zero value does neither.
 	Host LeaseHost
 	// SSH runs git inside a leased container by its alias; nil means no

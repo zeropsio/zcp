@@ -29,6 +29,7 @@ func LeaseDepsFor(client platform.Client, projectID, stateDir string, swarm ops.
 // recognised on and, inside a Mate, zcp's git against it in a leased
 // container run relayed (DP-12, DP-16).
 func leaseDepsIn(deps ops.LeaseDeps, rt runtime.Info) ops.LeaseDeps {
+	deps.MateEnabled = rt.MateEnabled
 	if rt.InContainer {
 		deps.SupervisorRelease = ops.NewLeaseSupervisorRelease(rt.ZCPVersion)
 	}

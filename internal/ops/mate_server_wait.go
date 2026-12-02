@@ -88,8 +88,8 @@ func copyWaitAfter(state mate.CopyState) devsup.Status {
 
 // ReportMateCopy records one supervisor snapshot. Its start time prevents an
 // older read from replacing a later event. A supervisor without the copy-state
-// verb (pool images pin older ones) is reported from the status ds read; a
-// read that holds no status means link lost.
+// verb is reported from the status ds read. A read that holds no status means
+// link lost.
 func ReportMateCopy(ctx context.Context, d LeaseDeps, statusPath string, target MateCopyTarget, ds *DevServers) error {
 	at := d.now().UTC()
 	event := mate.CopyEvent{Kind: mate.CopyLinkLost}
