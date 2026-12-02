@@ -41,8 +41,7 @@ type hqLeaseBranch struct {
 	alias, appID, repo, branch string
 }
 
-// hqLeaseBranches is every lease zcp holds of a repository on this Mate's HQ
-// (address), by alias.
+// hqLeaseBranches lists held leases with a recorded HQ repository, by alias.
 func hqLeaseBranches(stateDir string) []hqLeaseBranch {
 	leases, _ := ops.LeaseBranches(stateDir)
 	var out []hqLeaseBranch

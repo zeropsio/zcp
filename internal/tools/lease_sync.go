@@ -41,15 +41,11 @@ func leaseSyncInputRefusal(input LeaseInput) error {
 	return nil
 }
 
-// corePushSyncRefusal is a sync of the lease alias refused as non-fast-forward
-// (err) with HQ's own push named as the cause when it is one: the open change
-// on the lease's branch of a repository on this Mate's HQ (address), as the
-// Mate's state names it now — read once through read, only for that refusal —
-// carries HQ's merge commit at its head (hq.CorePush), which origin's branch
-// holds and the lease does not. The agent brings it in over ssh in the lease,
-// a fast-forward when the lease has no commits of its own since, a merge
-// otherwise, never a rebase, and syncs again. err as it is for any other
-// refusal, any other lease, no reader, or a state that names no such change.
+// corePushSyncRefusal identifies HQ's own push in a non-fast-forward lease
+// sync refusal. It reads the Mate's state once to look up the open change
+// for the lease's branch and recorded HQ repository. When the change's head
+// is HQ's merge commit (hq.CorePush), the refusal tells the agent to bring it
+// into the checkout through zcp git and sync again.
 func corePushSyncRefusal(err error, stateDir, alias string, read func() hq.MateRead) error {
 	var pe *platform.PlatformError
 	if read == nil || !errors.As(err, &pe) || pe.Code != platform.ErrGitPushNonFastForward {

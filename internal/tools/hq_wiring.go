@@ -322,9 +322,9 @@ func reconcileHQPairs(
 	return report
 }
 
-// hqChangesHaveRepo reports whether a changes' turn has a repository to turn
-// to: a wired pair among pending, a change the ledger keeps, or a lease zcp
-// holds of a repository on this Mate's HQ (address).
+// hqChangesHaveRepo reports whether the pass has a repository to check for
+// changes. A wired pair among pending, a ledger entry or a lease with a
+// recorded HQ repository supplies one.
 func hqChangesHaveRepo(stateDir string, pending []*workflow.ServiceMeta) bool {
 	return slices.ContainsFunc(pending, hqPairWired) || len(hqChanges(stateDir)) > 0 || len(hqLeaseBranches(stateDir)) > 0
 }

@@ -454,8 +454,8 @@ func heldChangeLeases(stateDir string, c workflow.HQChange) string {
 		strings.Join(held, ", "), c.Branch)
 }
 
-// leasesOnBranch is the aliases of the leases zcp holds on branch of appID's
-// repo on this Mate's HQ (address), by alias; none for no branch.
+// leasesOnBranch lists held leases on branch whose recorded HQ application
+// and repository match appID and repo, in alias order.
 func leasesOnBranch(stateDir, appID, repo, branch string) []string {
 	if branch == "" {
 		return nil
@@ -761,10 +761,9 @@ func openChangesWords(kept []workflow.HQChange, route repoRoute, now time.Time, 
 		strings.Join(named, ", "), route.take("<branch>"), start)
 }
 
-// hqChangeRepos is every repository of app a pass turns to for its changes:
-// each one the ledger keeps a change in, and each a wired pair has or a lease
-// zcp holds of on this Mate's HQ (address) — a change may be handed there —
-// by name.
+// hqChangeRepos lists app's repositories with a change in the ledger, a wired
+// pair or a held lease that records the repository. The pass looks for handed
+// changes there too. Repositories are ordered by name.
 func hqChangeRepos(stateDir, app string, changes []workflow.HQChange) []string {
 	var repos []string
 	add := func(repo string) {
