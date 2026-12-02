@@ -292,10 +292,37 @@ func (s *Scratch) Commit(ctx context.Context, spec CommitSpec) (string, error) {
 	return s.git(ctx, strings.NewReader(spec.Message), args...)
 }
 
-// Push sends commit to HQ as branch. git's own words come back on a
-// refusal: HQ's ref rules, a branch moved on by another push.
+// Push sends commit to HQ as branch, from the scratch's whole history: HQ's
+// git box refuses a sender whose history stops at a tip FetchTip took
+// ("shallow update not allowed"), so a shallow scratch first deepens every
+// branch it holds. git's own words come back on a refusal: HQ's ref rules, a
+// branch moved on by another push.
 func (s *Scratch) Push(ctx context.Context, commit, branch string) error {
+	if err := s.deepen(ctx); err != nil {
+		return err
+	}
 	_, err := s.git(ctx, nil, "push", "-q", s.url, commit+":refs/heads/"+branch)
+	return err
+}
+
+// deepen gives a shallow scratch the whole history of every branch it holds,
+// as Fetch does for one; a scratch that is not shallow is left as it is.
+func (s *Scratch) deepen(ctx context.Context) error {
+	shallow, err := s.git(ctx, nil, "rev-parse", "--is-shallow-repository")
+	if err != nil || shallow != "true" {
+		return err
+	}
+	refs, err := s.git(ctx, nil, "for-each-ref", "--format=%(refname)", "refs/heads/")
+	if err != nil {
+		return err
+	}
+	args := []string{"fetch", "-q", "--no-tags", "--depth=2147483647", s.url}
+	for ref := range strings.SplitSeq(refs, "\n") {
+		if ref != "" {
+			args = append(args, "+"+ref+":"+ref)
+		}
+	}
+	_, err = s.git(ctx, nil, args...)
 	return err
 }
 

@@ -5,10 +5,76 @@ package hq
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 )
+
+// TestScratchPush_SCPush_SendsWholeHistory: the setup change reads main with
+// FetchTip and pushes its commit on main's tip. HQ's git box refuses a
+// shallow sender, which stock git accepts, so the case reads the scratch
+// itself after the push.
+// witness: internal/hq/scratch.go | if err != nil || shallow != "true" { → if err != nil || shallow != "never" {
+func TestScratchPush_SCPush_SendsWholeHistory(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	ctx := t.Context()
+	dir := t.TempDir()
+	env := []string{"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null"}
+	for _, entry := range os.Environ() {
+		if !strings.HasPrefix(entry, "GIT_") {
+			env = append(env, entry)
+		}
+	}
+	run := func(args ...string) string {
+		t.Helper()
+		cmd := exec.CommandContext(ctx, "git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"}, args...)...) //nolint:gosec // G204: a test's own git
+		cmd.Env = env
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	work, origin := filepath.Join(dir, "work"), filepath.Join(dir, "origin.git")
+	run("init", "-q", "-b", "main", work)
+	for _, message := range []string{"one", "two", "three"} {
+		run("-C", work, "commit", "-q", "--allow-empty", "-m", message)
+	}
+	run("clone", "-q", "--bare", work, origin)
+
+	c := Client{id: Identity{Origin: "https://hq.example.com", Key: "the-key", OrgID: "org-1"}}
+	scratch, err := c.OpenScratch(ctx, "app-1", "docs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(scratch.Close)
+	scratch.url = "file://" + origin
+	head, found, err := scratch.FetchTip(ctx, "main")
+	if err != nil || !found {
+		t.Fatalf("FetchTip(main) = %q, %v, %v", head, found, err)
+	}
+	tree, err := scratch.Tree(ctx, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	commit, err := scratch.Commit(ctx, CommitSpec{Tree: tree, Parents: []string{head}, Message: "Set up development in Mate", Name: "Mate", Email: "mate@example.invalid"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := scratch.Push(ctx, commit, "mate-setup"); err != nil {
+		t.Fatal(err)
+	}
+	if shallow, err := scratch.git(ctx, nil, "rev-parse", "--is-shallow-repository"); err != nil || shallow != "false" {
+		t.Errorf("the scratch pushed from a shallow history (%q, %v); HQ refuses a shallow sender", shallow, err)
+	}
+	if got := run("-C", origin, "rev-parse", "refs/heads/mate-setup"); got != commit {
+		t.Errorf("mate-setup = %s, want %s", got, commit)
+	}
+}
 
 func TestGitEnv_DoesNotExposeAuthorizationThroughInheritedTracing(t *testing.T) {
 	// non-parallel: t.Setenv changes the process environment.
