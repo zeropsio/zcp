@@ -14,9 +14,8 @@ import (
 //
 //	<stateDir>/hq/repos/<appId>/<repo>.json   (0600)
 //
-// A pass says a mirror or a divergence once, when it differs from what the
-// file holds, and writes what it said in the same hold, so passes running at
-// once never both say it.
+// The record holds the GitHub mirror last announced and the divergence for
+// which the agent received the realignment command.
 
 // hqReposDir is the told records' directory under the state dir.
 const hqReposDir = "hq/repos"
@@ -59,11 +58,9 @@ func ReadHQRepoTold(stateDir, appID, repo string) HQRepoTold {
 	return told
 }
 
-// TellHQRepo reads what the agent was told of appID's repo — nothing yet
-// for none, or for a record that does not decode — lets fn change it, and
-// writes it, all while holding the record, so of two passes at once only one
-// says a thing. fn returning ErrSkipWrite writes nothing; any other error is
-// returned.
+// TellHQRepo reads, updates and writes the repository's record in one hold.
+// An absent record or one that does not decode is empty. If fn returns
+// ErrSkipWrite, the record stays as it was. Other errors are returned.
 func TellHQRepo(stateDir, appID, repo string, fn func(told *HQRepoTold) error) error {
 	path, err := hqRepoToldPath(stateDir, appID, repo)
 	if err != nil {
