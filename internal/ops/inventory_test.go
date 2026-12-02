@@ -205,7 +205,7 @@ const (
 )
 
 // witness: internal/ops/inventory.go | !r.settlement.open[branch] && r.content.inDraft[head] → false
-func TestInventory_INSettled_ReportsOnlyTheWorkStillOpen(t *testing.T) {
+func TestInventory_INSettled_ReportsGitHeads(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
 		name, head, facts string
