@@ -436,8 +436,8 @@ func handleDescribeChange(
 	return describeChange(ctx, httpClient, deps, rt, input, nil, nil)
 }
 
-// describeChange accepts the copy and change already selected by open-change;
-// that copy's head was read before the open reached HQ.
+// describeChange accepts the copy and change already selected by open-change.
+// The open reads that copy's head and checks its picture requirement before writing to HQ.
 func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.LeaseDeps, rt runtime.Info, input WorkflowInput, openedCopy *descriptionCopy, openedPick *changePick) (*mcp.CallToolResult, any, error) {
 	ssh, stateDir := deps.SSH, deps.StateDir
 	hqc, linked := openHQ(httpClient, rt)
@@ -553,8 +553,10 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 			return convertError(refusal, WithRecoveryStatus()), nil, nil
 		}
 	}
-	if err := describeDraftPictureRefusal(ctx, deps, workcopy, text, input.NoPictureReason); err != nil {
-		return convertError(err, WithRecoveryStatus()), nil, nil
+	if openedCopy == nil {
+		if err := describeDraftPictureRefusal(ctx, deps, workcopy, text, input.NoPictureReason); err != nil {
+			return convertError(err, WithRecoveryStatus()), nil, nil
+		}
 	}
 	ref := changeRef{AppID: target.AppID, Repo: target.Repo, Number: number}
 	keepErr := keepChangeDescription(stateDir, ref, pick, text, title, workcopy.head)

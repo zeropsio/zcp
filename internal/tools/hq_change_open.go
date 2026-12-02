@@ -83,7 +83,8 @@ func handleOpenChange(
 	}
 	var workcopy *descriptionCopy
 	if strings.TrimSpace(input.Description) != "" {
-		if _, refusal := describeText(input); refusal != nil {
+		text, refusal := describeText(input)
+		if refusal != nil {
 			return convertError(refusal, WithRecoveryStatus()), nil, nil
 		}
 		workcopy = addressedCopy
@@ -93,6 +94,9 @@ func handleOpenChange(
 				return convertError(readErr, WithRecoveryStatus()), nil, nil
 			}
 			workcopy = &work
+		}
+		if err := describeDraftPictureRefusal(ctx, deps, *workcopy, text, input.NoPictureReason); err != nil {
+			return convertError(err, WithRecoveryStatus()), nil, nil
 		}
 	}
 	branch := target.Branch

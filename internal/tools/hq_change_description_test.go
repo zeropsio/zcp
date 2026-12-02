@@ -25,7 +25,7 @@ import (
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
-// witness: internal/tools/hq_change_description.go | if servesHTTP == nil && len(urls) == 0 { → if len(urls) == 0 {
+// witness: internal/tools/hq_change_open.go | if err := describeDraftPictureRefusal(ctx, deps, *workcopy, text, input.NoPictureReason); err != nil { → if err := describeDraftPictureRefusal(ctx, deps, *workcopy, text, input.NoPictureReason); err != nil && false {
 func TestDescribe_HCDraftPicture_RequiresEvidenceBeforePublishing(t *testing.T) {
 	t.Parallel()
 	const words = "Displays the count of open items."
@@ -43,7 +43,8 @@ func TestDescribe_HCDraftPicture_RequiresEvidenceBeforePublishing(t *testing.T) 
 		{name: "kept picture", serves: true, picture: true},
 		{name: "non-HTTP"},
 		{name: "explicit reason", serves: true, reason: reason},
-		{name: "open with a description", serves: true, open: true, refuse: true},
+		{name: "open without a picture", serves: true, open: true, refuse: true},
+		{name: "open with an explicit reason", serves: true, open: true, reason: reason},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -74,10 +75,12 @@ func TestDescribe_HCDraftPicture_RequiresEvidenceBeforePublishing(t *testing.T) 
 			}
 			var edit hq.ChangeEdit
 			var attachments []string
+			openedAtHQ := false
 			doer := checkLogDoer(func(req *http.Request) (*http.Response, error) {
 				switch req.Method + " " + req.URL.Path {
 				case "POST /api/mate/changes":
 					if tc.open {
+						openedAtHQ = true
 						answer := previewTestAnswer(`{"created":true,"change":` + hqtest.ChangeEditReady + `}`)
 						answer.Header.Set("Mate-State-Rev", "2")
 						return answer, nil
@@ -115,16 +118,7 @@ func TestDescribe_HCDraftPicture_RequiresEvidenceBeforePublishing(t *testing.T) 
 			body := resultText(t, result)
 			if tc.refuse {
 				var wire ErrorWire
-				if tc.open {
-					var opened struct {
-						changeOpenResult
-						Description ErrorWire `json:"description"`
-					}
-					if err := json.Unmarshal([]byte(body), &opened); err != nil || !opened.Created || opened.PullRequest != 7 {
-						t.Fatalf("open result = %s, want opened draft #7 with a description refusal", body)
-					}
-					wire = opened.Description
-				} else if err := json.Unmarshal([]byte(body), &wire); err != nil {
+				if err := json.Unmarshal([]byte(body), &wire); err != nil {
 					t.Fatal(err)
 				}
 				url := cmp.Or(tc.url, "<draft>")
@@ -133,15 +127,25 @@ func TestDescribe_HCDraftPicture_RequiresEvidenceBeforePublishing(t *testing.T) 
 					!strings.Contains(wire.Suggestion, "](shot-N)") {
 					t.Errorf("describe result = %s, want %s and %s", body, platform.ErrPrerequisiteMissing, call)
 				}
-				kept, found, err := workflow.ReadHQChange(d.stateDir, "app", "code", 7)
-				if err != nil || found != tc.open || kept.Description != nil || edit.Body != nil || len(attachments) != 0 {
-					t.Errorf("refused description reached the ledger or HQ: %+v, %+v, %v", kept.Description, edit, err)
+				_, found, err := workflow.ReadHQChange(d.stateDir, "app", "code", 7)
+				if err != nil || openedAtHQ || found || edit.Body != nil || len(attachments) != 0 {
+					t.Fatalf("refused description reached the ledger or HQ: opened=%t kept=%t edit=%+v attachments=%d err=%v",
+						openedAtHQ, found, edit, len(attachments), err)
 				}
-				t.Logf("description refused with %s and %s. No description or picture was kept or sent.", wire.Code, call)
+				t.Logf("description refused with %s and %s. No opening, description or picture reached HQ.", wire.Code, call)
 				return
 			}
 			var described changeDescriptionResult
-			if err := json.Unmarshal([]byte(body), &described); err != nil {
+			if tc.open {
+				var opened struct {
+					changeOpenResult
+					Description changeDescriptionResult `json:"description"`
+				}
+				if err := json.Unmarshal([]byte(body), &opened); err != nil || !openedAtHQ || !opened.Created || opened.PullRequest != 7 {
+					t.Fatalf("open result = %s, want opened draft #7", body)
+				}
+				described = opened.Description
+			} else if err := json.Unmarshal([]byte(body), &described); err != nil {
 				t.Fatal(err)
 			}
 			if result.IsError || !described.Described || edit.Body == nil || *edit.Body != wantBody || edit.ExpectedHead != hqtest.PreviewHead {

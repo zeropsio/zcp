@@ -5961,6 +5961,7 @@ description is kept for the addressed head.
 **A change's pictures.** A description needs a kept picture when the addressed Draft serves HTTP.
 zcp uses the pair's HTTP record and, where that is unknown, the running Draft's confirmed address.
 This applies to `describe-change`, including resubmitted words, and `open-change` with `description=`.
+An inline picture refusal comes before an HQ opening or takeover.
 If nothing is visible, the caller can give an explicit `noPictureReason=`. The description carries
 that reason at its addressed revision. A refusal gives the Draft address when known and the
 `zerops_browser` call with `screenshot=true`. The pictures that prove a change
