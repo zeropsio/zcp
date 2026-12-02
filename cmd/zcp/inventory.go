@@ -61,14 +61,21 @@ func readLiveInventory(ctx context.Context) (ops.Inventory, error) {
 	if !rt.InContainer || rt.ProjectID == "" {
 		return ops.Inventory{}, errors.New("inventory runs inside the project's zcp container")
 	}
-	identity := mate.HQIdentity(lookup)
+	return readProjectInventory(ctx, rt, mate.HQIdentity(lookup))
+}
+
+func readProjectInventory(ctx context.Context, rt runtime.Info, identity hq.Identity) (ops.Inventory, error) {
 	services, err := tools.InventoryServices(rt.StateDir, identity.Origin)
 	if err != nil {
 		return ops.Inventory{}, fmt.Errorf("inventory: %w", err)
 	}
 	var state hq.MateState
 	if rt.MateEnabled {
-		if doc, err := identity.ReadMateState(); err == nil && doc.Mate != nil {
+		doc, err := identity.ReadMateState()
+		if err != nil && !errors.Is(err, hq.ErrMateStateAbsent) {
+			return ops.Inventory{}, fmt.Errorf("inventory: %w", err)
+		}
+		if doc.Mate != nil {
 			state = *doc.Mate
 		}
 	}

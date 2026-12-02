@@ -6,13 +6,16 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
+	"github.com/zeropsio/zcp/internal/runtime"
 )
 
 // witness: cmd/zcp/inventory.go | json:"readAt" → json:"observedAt"
@@ -70,6 +73,44 @@ func TestInventory_INWire_EmitsTheContractTwoFixture(t *testing.T) {
 			}
 			if !reflect.DeepEqual(got, want) {
 				t.Errorf("stdout = %s, want %s", body.Bytes(), tt.want)
+			}
+		})
+	}
+}
+
+// witness: cmd/zcp/inventory.go | if err != nil && !errors.Is(err, hq.ErrMateStateAbsent) { → if err != nil && errors.Is(err, hq.ErrMateStateAbsent) {
+func TestInventory_INState_DistinguishesUnreadableFromAbsent(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, file string
+		mate       bool
+		unreadable bool
+	}{
+		{name: "unreadable", file: "invalid json", mate: true, unreadable: true},
+		{name: "no file", mate: true},
+		{name: "no state heard", file: `{"link":"not-linked","mate":null}`, mate: true},
+		{name: "Mate disabled", file: "invalid json"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			path := filepath.Join(dir, "state.json")
+			if tt.file != "" {
+				if err := os.WriteFile(path, []byte(tt.file), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			rt := runtime.Info{StateDir: dir, MateEnabled: tt.mate}
+			identity := hq.Identity{State: hq.NewFileMateStateSource(path, "project")}
+			inventory, err := readProjectInventory(t.Context(), rt, identity)
+			if tt.unreadable {
+				var syntax *json.SyntaxError
+				if !errors.As(err, &syntax) {
+					t.Fatalf("inventory error = %v, want the state decode failure", err)
+				}
+				t.Logf("inventory reported %v", err)
+			} else if err != nil || len(inventory.Hosts) != 0 || len(inventory.Lines) != 0 {
+				t.Fatalf("inventory = %+v, error = %v, want an empty project inventory", inventory, err)
 			}
 		})
 	}
