@@ -13,15 +13,8 @@ import (
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
-// `zcp lease release --branch <branch> [--repo <repo URL>] --json` is how the
-// Mate's server releases a conversation's branch when the person archives it
-// (docs/spec-workflows.md §8 DP-35, docs/spec-mate.md MA-6): the tool's branch
-// release (ReleaseLeaseBranch), never forced, refused while another live zcp
-// session shares one of the branch's leases (leaseSessionsInUse). Its answer
-// is a contract the Mate decodes by exit code: 0 released (every lease the
-// call released, by alias — a branch holding none is released already), 3
-// refused (nothing released: each lease that keeps the branch, with its
-// unsaved work or the other sessions using it), 1 anything else.
+// The Mate releases leases through `zcp lease release` (DP-35 and DP-40).
+// Its answer is a contract the Mate decodes by exit code.
 
 // The exit codes of `zcp lease release`.
 const (
@@ -164,9 +157,28 @@ func releaseLeaseBranchAnswer(ctx context.Context, deps ops.LeaseDeps, repo, bra
 	return releaseLeaseAnswer(change, err, branch)
 }
 
-// ReleaseLeaseIDAnswer releases the Mate's writer copy, without an MCP session check.
+// ReleaseLeaseIDAnswer releases one holding. Agent leases keep the same
+// sharing refusal as branch release.
 func ReleaseLeaseIDAnswer(ctx context.Context, deps ops.LeaseDeps, id string) (LeaseReleaseAnswer, int) {
-	change, err := ops.LeaseReleaseByID(ctx, deps, id)
+	return releaseLeaseIDAnswer(ctx, deps, id, workflow.ProcessAlive)
+}
+
+func releaseLeaseIDAnswer(ctx context.Context, deps ops.LeaseDeps, id string, alive func(pid int, start string) bool) (LeaseReleaseAnswer, int) {
+	var refused []LeaseRefusedEntry
+	change, err := ops.LeaseReleaseByID(ctx, deps, id, func(lease ops.LeaseTargetInfo) bool {
+		if lease.MateHeld {
+			return true
+		}
+		n := leaseSessionsSharing(deps.StateDir, lease, alive)
+		if n > 0 {
+			refused = append(refused, LeaseRefusedEntry{Lease: lease.Alias, InUse: &LeaseInUseEntry{Sessions: n}})
+		}
+		return n == 0
+	})
+	if len(refused) != 0 {
+		return LeaseReleaseAnswer{Refused: refused}, LeaseReleaseExitRefused
+	}
+	forgetLeaseSessions(deps.StateDir, releasedAliases(change.Leases))
 	return releaseLeaseAnswer(change, leaseBranchReleaseError(err), "")
 }
 

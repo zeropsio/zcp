@@ -1,8 +1,4 @@
-// Tests for: tools/lease_release_cli.go — `zcp lease release`'s answer, the
-// Mate server's release of a branch when a person archives its conversation
-// (docs/spec-workflows.md §8 DP-35): the tool's branch release, never forced,
-// refused while another live session shares a lease, idempotent, its JSON
-// the contract the Mate decodes.
+// Tests for the Mate's lease release wire (DP-35 and DP-40).
 package tools
 
 import (
@@ -51,6 +47,37 @@ func acquiredAtOf(t *testing.T, stateDir, alias string) string {
 		t.Fatalf("lease %s: %v, %v", alias, ok, err)
 	}
 	return info.AcquiredAt
+}
+
+// witness: internal/tools/lease_release_cli.go | return n == 0 → return n <= 1
+func TestLeaseRelease_LRSharing_RefusesOnlyTheSharedHolding(t *testing.T) {
+	t.Parallel()
+	const acquiredAt = "2026-10-23T18:00:00Z"
+	const shared = "hqpool-3"
+	const other = "webpool-7"
+	const repo = "https://git.example.com/team/repo"
+	dir := t.TempDir()
+	writeContractLeaseRecord(t, dir, "hqpool", "svc-hqpool", "c-3", 3, "feature", repo, "")
+	writeContractLeaseRecord(t, dir, "webpool", "svc-webpool", "c-7", 7, "feature", repo, "")
+	writeLeaseSession(t, dir, shared, acquiredAt, 4242, true)
+	// Both pools are gone from the project. An otherwise releasable lease is
+	// reported lost and its record is dropped without reaching a container.
+	deps := ops.LeaseDeps{Client: platform.NewMock(), ProjectID: "proj-1", StateDir: dir}
+	alive := func(pid int, _ string) bool { return pid == 4242 }
+
+	answer, code := releaseLeaseIDAnswer(t.Context(), deps, shared+"/"+acquiredAt, alive)
+	if code != LeaseReleaseExitRefused || len(answer.Refused) != 1 || answer.Refused[0].Lease != shared ||
+		answer.Refused[0].InUse == nil || answer.Refused[0].InUse.Sessions != 1 {
+		t.Errorf("shared release exit %d (%s), want refusal for %s with 1 live session", code, answer.Error, shared)
+	}
+	answer, code = releaseLeaseIDAnswer(t.Context(), deps, other+"/"+acquiredAt, alive)
+	if code != LeaseReleaseExitReleased || len(answer.Released) != 1 || answer.Released[0].Lease != other ||
+		answer.Released[0].Outcome != ops.LeaseOutcomeLost {
+		t.Errorf("other release exit %d (%s), want only %s reported lost", code, answer.Error, other)
+	}
+	if left := leaseRecordsLeft(t, dir); !slices.Equal(left, []string{shared}) {
+		t.Errorf("remaining leases %v, want only %s", left, shared)
+	}
 }
 
 // TestLeaseReleaseAnswer_Contract: `zcp lease release --json` answers, by its
@@ -224,7 +251,7 @@ func TestLeaseTool_Acquire_RecordsItsSession(t *testing.T) {
 	}
 }
 
-// witness: internal/ops/lease.go | if candidate.HolderID != id { → if candidate.HolderID == id {
+// witness: internal/ops/lease.go | return r.HolderID == id → return r.HolderID != id
 func TestReleaseLeaseID_Holder_ControlsRelease(t *testing.T) {
 	t.Parallel()
 	const branch = "crew/writer"

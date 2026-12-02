@@ -11,8 +11,7 @@ import (
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
-// WH-COPY — The where text names each working copy with its part, branch, what is uncommitted and unpushed, its change and each dev server's state, the caller's own first and marked, and is empty when there is nothing to name.
-// witness: internal/workflow/where.go | worktree.Name == alias → worktree.Part == alias
+// witness: internal/workflow/where.go | slices.Contains(aliases, worktree.Name) → slices.Contains(aliases[:min(len(aliases), 1)], worktree.Name)
 func TestWhere_WHCOPY_NamesWorkingCopies(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)
@@ -26,15 +25,18 @@ func TestWhere_WHCOPY_NamesWorkingCopies(t *testing.T) {
 	header := "Where the work stands, read by zcp at 2026-11-25T12:00:00Z. A tool result you received after that is newer."
 	first := "pool-1: part api, branch feat/a, 2 files uncommitted, 3 commits unpushed, no change yet; dev server api running at http://api:3000, dev server jobs stopped"
 	second := "pool-2: part web, branch feat/b, clean, change #42 (draft · behind main); no dev server"
+	firstNamed := strings.Replace(first, "pool-1:", "pool-1 (this conversation's):", 1)
+	secondNamed := strings.Replace(second, "pool-2:", "pool-2 (this conversation's):", 1)
 	dev := "webdev: part web, branch main, uncommitted changes; dev server web starting"
 	for _, tc := range []struct {
 		name  string
 		facts WhereFacts
 		want  string
 	}{
-		{"named second", WhereFacts{ReadAt: at, Lease: "pool-2", Copies: copies}, header + "\n" + strings.Replace(second, "pool-2:", "pool-2 (this conversation's):", 1) + "\n" + first + "\n" + dev},
+		{"named second", WhereFacts{ReadAt: at, LeaseAliases: []string{"pool-2"}, Copies: copies}, header + "\n" + secondNamed + "\n" + first + "\n" + dev},
+		{"two named leases", WhereFacts{ReadAt: at, LeaseAliases: []string{"pool-2", "webdev", "pool-1", "pool-2"}, Copies: copies}, header + "\n" + firstNamed + "\n" + secondNamed + "\n" + dev},
 		{"no alias", WhereFacts{ReadAt: at, Copies: copies}, header + "\n" + first + "\n" + second + "\n" + dev},
-		{"unknown alias", WhereFacts{ReadAt: at, Lease: "missing", Copies: copies}, header + "\n" + first + "\n" + second + "\n" + dev},
+		{"unknown alias", WhereFacts{ReadAt: at, LeaseAliases: []string{"missing"}, Copies: copies}, header + "\n" + first + "\n" + second + "\n" + dev},
 		{"base has unpushed commits", WhereFacts{ReadAt: at, Copies: []WhereCopy{{Name: "appdev", Part: "api", Branch: "main", NothingToHandOver: true, BaseUnpushed: &two, DevServers: []topology.DevServerState{}}}}, header + "\nappdev: part api, branch main, 2 commits unpushed; no dev server"},
 		{"base unpushed unread", WhereFacts{ReadAt: at, Copies: []WhereCopy{{Name: "appdev", Part: "api", Branch: "main", NothingToHandOver: true, DevServers: []topology.DevServerState{}}}}, header + "\nappdev: part api, branch main, unpushed commits not read; no dev server"},
 		{"base dirty and unpushed", WhereFacts{ReadAt: at, Copies: []WhereCopy{{Name: "appdev", Part: "api", Branch: "main", Dirty: true, NothingToHandOver: true, BaseUnpushed: &two, DevServers: []topology.DevServerState{}}}}, header + "\nappdev: part api, branch main, uncommitted changes, 2 commits unpushed; no dev server"},
@@ -130,8 +132,7 @@ func TestWhere_WHSTAGE_PreservesActiveVersionName(t *testing.T) {
 	}
 }
 
-// WH-SIZE — The text never passes 1024 bytes: line 1 and the caller's copy stay, later whole lines give way to one line counting them.
-// witness: internal/workflow/where.go | lines = lines[:len(lines)-1] → lines = lines[1:]
+// witness: internal/workflow/where.go | return fitWhereLines(lines, copies[:named]) → return fitWhereLines(lines, copies[:min(named, 1)])
 func TestWhere_WHSIZE_KeepsNamedCopyAndWholeLines(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)
@@ -139,7 +140,7 @@ func TestWhere_WHSIZE_KeepsNamedCopyAndWholeLines(t *testing.T) {
 	for _, branch := range []string{"feature-with-a-long-name-for-work", "feature-\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c"} {
 		t.Run(branch, func(t *testing.T) {
 			t.Parallel()
-			facts := WhereFacts{ReadAt: at, Lease: "pool-30"}
+			facts := WhereFacts{ReadAt: at, LeaseAliases: []string{"pool-30"}}
 			for _, alias := range aliases {
 				facts.Copies = append(facts.Copies, WhereCopy{Name: alias, Part: "api", Branch: branch, Lease: true, State: "held", Unsaved: &topology.LeaseUnsaved{}, DevServers: []topology.DevServerState{}})
 			}
@@ -155,7 +156,7 @@ func TestWhere_WHSIZE_KeepsNamedCopyAndWholeLines(t *testing.T) {
 		})
 	}
 	{ // A long branch and reason must leave the named step and labels visible.
-		facts := WhereFacts{ReadAt: at, Lease: "pool-1", Copies: []WhereCopy{{
+		facts := WhereFacts{ReadAt: at, LeaseAliases: []string{"pool-1"}, Copies: []WhereCopy{{
 			Name: "pool-1", Part: "api", Branch: strings.Repeat("\u754c", 255), Lease: true, State: "held",
 			Unsaved: &topology.LeaseUnsaved{}, HasHQ: true,
 			Change: &HQChangeLine{Number: 7, Labels: []string{"ready", "GitHub's checks failed", "Could not check the build (" + strings.Repeat("\u754c", 300) + ")"}},
@@ -172,10 +173,33 @@ func TestWhere_WHSIZE_KeepsNamedCopyAndWholeLines(t *testing.T) {
 		for i := range servers {
 			servers[i] = topology.DevServerState{Name: "api", Status: "running"}
 		}
-		facts := WhereFacts{ReadAt: at, Lease: "pool-1", Copies: []WhereCopy{{Name: "pool-1", Part: "api", Branch: "feature", Lease: true, State: "held", Unsaved: &topology.LeaseUnsaved{}, DevServers: servers}}}
+		facts := WhereFacts{ReadAt: at, LeaseAliases: []string{"pool-1"}, Copies: []WhereCopy{{Name: "pool-1", Part: "api", Branch: "feature", Lease: true, State: "held", Unsaved: &topology.LeaseUnsaved{}, DevServers: servers}}}
 		got := RenderWhere(facts)
 		if len(got) > WhereBudgetBytes || !strings.Contains(got, "pool-1 (this conversation's):") || !strings.Contains(got, "dev server api running") || !strings.HasSuffix(got, "more (zcp status)") {
 			t.Errorf("oversized server list: %d bytes\n%s", len(got), got)
+		}
+	})
+	t.Run("two leases with long server lists", func(t *testing.T) {
+		t.Parallel()
+		servers := make([]topology.DevServerState, 30)
+		for i := range servers {
+			servers[i] = topology.DevServerState{Name: fmt.Sprintf("preview-server-%02d", i+1), Status: "running"}
+		}
+		facts := WhereFacts{
+			ReadAt: at, LeaseAliases: []string{"pool-3", "pool-2"},
+			Copies: []WhereCopy{
+				{Name: "pool-1", Part: "api", Branch: "other", Lease: true, State: "held"},
+				{Name: "pool-2", Part: "api", Branch: "feat/a", Task: "task-a", Lease: true, State: "held", DevServers: servers},
+				{Name: "pool-3", Part: "web", Branch: "feat/b", Task: "task-b", Lease: true, State: "held", DevServers: servers},
+			},
+		}
+		got := RenderWhere(facts)
+		lines := strings.Split(got, "\n")
+		if len(got) > WhereBudgetBytes || !utf8.ValidString(got) || len(lines) != 4 ||
+			!strings.HasPrefix(lines[1], "pool-2 (this conversation's) [task task-a]:") ||
+			!strings.HasPrefix(lines[2], "pool-3 (this conversation's) [task task-b]:") ||
+			lines[3] != whereMoreLines(1) {
+			t.Errorf("bounded where did not keep both lease headings and count the omitted copy: %d bytes\n%s", len(got), got)
 		}
 	})
 }
@@ -462,7 +486,7 @@ func TestEditStep_WHStepWords_NamesStepAndShortCommit(t *testing.T) {
 func TestWhere_WHEditLine_ShowsStepAndStanding(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)
-	facts := WhereFacts{ReadAt: at, Lease: "pool-1", Copies: []WhereCopy{{Name: "pool-1", Part: "api", Branch: "feature", Lease: true, State: "held", Unsaved: &topology.LeaseUnsaved{}, HasHQ: true, Change: &HQChangeLine{Number: 7, Labels: []string{"Change mergeable"}}, Step: &EditStep{Action: "handed over", Head: "abcdef0", Number: 7}, DevServers: []topology.DevServerState{}}}}
+	facts := WhereFacts{ReadAt: at, LeaseAliases: []string{"pool-1"}, Copies: []WhereCopy{{Name: "pool-1", Part: "api", Branch: "feature", Lease: true, State: "held", Unsaved: &topology.LeaseUnsaved{}, HasHQ: true, Change: &HQChangeLine{Number: 7, Labels: []string{"Change mergeable"}}, Step: &EditStep{Action: "handed over", Head: "abcdef0", Number: 7}, DevServers: []topology.DevServerState{}}}}
 	got := RenderWhere(facts)
 	if !strings.Contains(got, "handed over at abcdef0") || !strings.Contains(got, "Change mergeable") {
 		t.Errorf("where omitted the step or standing: %s", got)

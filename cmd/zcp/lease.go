@@ -121,7 +121,7 @@ func runLeaseCmd(args []string, stdout io.Writer, resolve func(context.Context) 
 	if acquire {
 		fs.StringVar(&pool, "pool", "", "the pool service hostname")
 	} else {
-		fs.StringVar(&leaseID, "lease-id", "", "the id returned by the writer’s acquire")
+		fs.StringVar(&leaseID, "lease-id", "", "the agent lease's alias/acquiredAt or the id returned by a writer's acquire")
 	}
 	repo := fs.String("repo", "", "the repository's clone URL, when zcp leases the branch for several")
 	fs.Bool("json", false, "answer as JSON")

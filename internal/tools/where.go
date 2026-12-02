@@ -49,7 +49,7 @@ type whereEvent struct {
 type whereGatherer struct {
 	deps         ops.LeaseDeps
 	rt           runtime.Info
-	alias        string
+	aliases      []string
 	now          time.Time
 	active       ActiveVersionReader
 	events       chan whereEvent
@@ -68,20 +68,20 @@ type whereGatherer struct {
 
 // WhereAnswer reads the facts for a turn without changing a checkout or a
 // supervisor. The caller supplies the shared deadline and the read time.
-func WhereAnswer(ctx context.Context, deps ops.LeaseDeps, rt runtime.Info, alias string, now time.Time, active ActiveVersionReader) (string, error) {
-	g := newWhereGatherer(deps, rt, alias, now, active)
+func WhereAnswer(ctx context.Context, deps ops.LeaseDeps, rt runtime.Info, aliases []string, now time.Time, active ActiveVersionReader) (string, error) {
+	g := newWhereGatherer(deps, rt, aliases, now, active)
 	if err := g.gather(ctx); err != nil {
 		return "", err
 	}
 	return g.render(), nil
 }
 
-func newWhereGatherer(deps ops.LeaseDeps, rt runtime.Info, alias string, now time.Time, active ActiveVersionReader) *whereGatherer {
+func newWhereGatherer(deps ops.LeaseDeps, rt runtime.Info, aliases []string, now time.Time, active ActiveVersionReader) *whereGatherer {
 	if deps.Client == nil || deps.ProjectID == "" {
 		return nil
 	}
 	return &whereGatherer{
-		deps: deps, rt: rt, alias: alias, now: now, active: active,
+		deps: deps, rt: rt, aliases: aliases, now: now, active: active,
 		events: make(chan whereEvent, 256), pending: 2,
 		versions: map[string]whereEvent{}, branches: map[string]whereEvent{},
 		servers: map[string]ops.DevServerRead{}, work: map[string]ops.DevServerRead{},
@@ -176,11 +176,11 @@ func (g *whereGatherer) atDeadline(ctx context.Context) error {
 }
 
 func (g *whereGatherer) render() string {
-	return renderWhereAnswer(g.env, g.versions, g.branches, g.servers, g.work, g.changes, g.rt, g.alias, g.now, g.refs, g.hqReads)
+	return renderWhereAnswer(g.env, g.versions, g.branches, g.servers, g.work, g.changes, g.rt, g.aliases, g.now, g.refs, g.hqReads)
 }
 
 func (g *whereGatherer) facts() workflow.WhereFacts {
-	return whereFacts(g.env, g.versions, g.branches, g.servers, g.work, g.changes, g.rt, g.alias, g.now, g.refs, g.hqReads)
+	return whereFacts(g.env, g.versions, g.branches, g.servers, g.work, g.changes, g.rt, g.aliases, g.now, g.refs, g.hqReads)
 }
 
 func (g *whereGatherer) process(ctx context.Context, event whereEvent) error {
@@ -429,11 +429,11 @@ func (g *whereGatherer) waitRead(ctx context.Context, kind, host string, receipt
 	}
 }
 
-func renderWhereAnswer(env workflow.StateEnvelope, versions, branches map[string]whereEvent, servers, work map[string]ops.DevServerRead, changes []workflow.HQRepoChanges, rt runtime.Info, alias string, now time.Time, refs, hqReads map[string]whereEvent) string {
-	return workflow.RenderWhere(whereFacts(env, versions, branches, servers, work, changes, rt, alias, now, refs, hqReads))
+func renderWhereAnswer(env workflow.StateEnvelope, versions, branches map[string]whereEvent, servers, work map[string]ops.DevServerRead, changes []workflow.HQRepoChanges, rt runtime.Info, aliases []string, now time.Time, refs, hqReads map[string]whereEvent) string {
+	return workflow.RenderWhere(whereFacts(env, versions, branches, servers, work, changes, rt, aliases, now, refs, hqReads))
 }
 
-func whereFacts(env workflow.StateEnvelope, versions, branches map[string]whereEvent, servers, work map[string]ops.DevServerRead, changes []workflow.HQRepoChanges, rt runtime.Info, alias string, now time.Time, refs, hqReads map[string]whereEvent) workflow.WhereFacts {
+func whereFacts(env workflow.StateEnvelope, versions, branches map[string]whereEvent, servers, work map[string]ops.DevServerRead, changes []workflow.HQRepoChanges, rt runtime.Info, aliases []string, now time.Time, refs, hqReads map[string]whereEvent) workflow.WhereFacts {
 	serverStates := make(map[string][]topology.DevServerState, len(servers))
 	for host, read := range servers {
 		serverStates[host] = read.Servers
@@ -449,7 +449,7 @@ func whereFacts(env workflow.StateEnvelope, versions, branches map[string]whereE
 			}
 		}
 	}
-	facts := workflow.WhereFacts{ReadAt: now, Lease: alias, EditSteps: rt.MateEnabled}
+	facts := workflow.WhereFacts{ReadAt: now, LeaseAliases: aliases, EditSteps: rt.MateEnabled}
 	repos := map[string]string{}
 	classicDevs := map[string]string{}
 	unreadClassic := map[string]string{}
@@ -495,7 +495,11 @@ func whereFacts(env workflow.StateEnvelope, versions, branches map[string]whereE
 			continue
 		}
 		_, repo, _ := hq.RepoOfURL(hqAddress(rt), lease.Repo)
-		workingCopy := workflow.WhereCopy{Name: lease.Alias, Pool: lease.Pool, Path: editCheckoutPath(lease.Alias, ops.LeaseWorkDir), Part: lease.Part, Branch: lease.Branch, Lease: true, State: lease.State, Unverified: lease.Unverified, HasHQ: repo != ""}
+		workingCopy := workflow.WhereCopy{
+			Name: lease.Alias, Pool: lease.Pool, Path: editCheckoutPath(lease.Alias, ops.LeaseWorkDir),
+			Part: lease.Part, Branch: lease.Branch, Task: lease.Task, Lease: true,
+			State: lease.State, Unverified: lease.Unverified, HasHQ: repo != "",
+		}
 		repos[lease.Alias] = repo
 		if lease.State == ops.LeaseStateHeld && !lease.Unverified {
 			if got, ok := work[lease.Alias]; ok {

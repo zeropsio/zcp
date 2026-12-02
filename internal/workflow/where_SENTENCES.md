@@ -1,11 +1,11 @@
 # Where the work stands (`where.go`)
 
-- WH-COPY — The where text names each working copy with its part, branch, what is uncommitted and unpushed, its change and each dev server's state, the caller's own first and marked, and is empty when there is nothing to name. Breaks: an agent back from a compaction works in another conversation's copy, or asks status to learn its branch.
+- WH-COPY — The where text names each working copy with its part, branch, unsaved work, change and dev servers, putting all the conversation's leases first by alias and marking each. An empty project produces empty text. Breaks: the agent works in another conversation's copy or misses one of its Drafts.
 - WH-COUNTS — A working copy names one uncommitted file or unpushed commit in the singular and larger counts in the plural.
 - WH-DETACHED — A detached working copy's branch is named as detached, while a named branch keeps its name.
 - WH-UNREAD — A fact that was not read says not read with why, never clean, none or nothing. Breaks: a copy whose container did not answer reads clean and its unsaved work is released.
 - WH-STAGE — A stage's line says the name of the version it runs exactly as the platform holds it, and says when it runs none. Breaks: the agent rebuilds a stage that already runs its commit, or tests one that runs another branch.
-- WH-SIZE — The text never passes 1024 bytes: line 1 and the caller's copy stay, later whole lines give way to one line counting them. Breaks: every message of a Mate with many leases carries kilobytes, or the cut drops the caller's own copy.
+- WH-SIZE — Where stays within 1024 bytes and preserves the header and the conversation's lease headings when they fit. Unnamed lines give way first and the answer counts omitted lines. Breaks: one Draft with many servers hides another Draft of the same conversation.
 - WH-ACQUIRE — With no pool copy on a branch, the next edit step is to acquire one.
 - WH-CHECKOUT — With no copy of a change's branch on a classic pair, a clean dev half can check it out when handed over, on main with nothing unpushed, or on a branch whose head origin's main holds.
 - WH-OCCUPIED — A classic dev half is occupied when dirty, when main has unpushed commits, or when another branch with work main lacks is not handed over; an unread checkout, unpushed work or handover cannot authorize a checkout.

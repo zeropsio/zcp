@@ -2037,7 +2037,7 @@ func TestLeaseOwnership_AliasReusedByTheSameBranch_NoRewireWithoutIt(t *testing.
 	stale := of.records(t)[ownHQAlias]
 	of.reacquireHQOn(t, "feat-x")
 
-	change, err := releaseLost(context.Background(), of.deps, stale, "the lease ended outside zcp")
+	change, err := releaseLost(context.Background(), of.deps, stale, "the lease ended outside zcp", false)
 	if err != nil {
 		t.Fatalf("releaseLost: %v", err)
 	}
@@ -2155,7 +2155,7 @@ func TestLeaseTargetChecked_TheOrchestratorVouchesOnce(t *testing.T) {
 	}
 }
 
-// witness: internal/ops/lease.go | !found || rec.HolderID != id → !found || rec.HolderID == id
+// witness: internal/ops/lease.go | !found || !rec.matchesReleaseID(id) → !found || rec.matchesReleaseID(id)
 func TestLeaseReleaseByID_ReassignedAlias_PreservesNewHolding(t *testing.T) {
 	t.Parallel()
 	for _, currentID := range []string{"", "new-writer"} {

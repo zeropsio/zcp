@@ -2,6 +2,7 @@
 
 - LP-MATE-ACQUIRE — A lease record adds its alias and branch to the Mate status file without exposing its credential, while retaining the other held leases.
 - LP-MATE-RELEASE — Dropping a lease record replaces the Mate's lease set without the released lease and retains the other held leases.
+- LP-ARCHIVEID — Release by agent lease ID affects only the matching holding, even if another lease shares its branch. A stale ID leaves the current holding alone. Breaks: archiving resets a copy that belongs to another conversation.
 
 - LP-TASKBIND — A held lease takes the task the Mate tells it and carries it in its view. A lease of another part in the same group keeps its own binding. Breaks: a task's draft opens off task, or a sibling takes a task the Mate never told it.
 - LP-TASKREPEAT — Telling the same task answers the holding without rewriting it or opening again. Breaks: retrying a tell sends a second open or changes the record.

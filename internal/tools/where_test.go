@@ -43,7 +43,7 @@ func TestWhere_WGPart_UsesTheStatusPartName(t *testing.T) {
 			leases := []workflow.LeaseSnapshot{{Alias: "pool-1", Pool: "pool", State: "held", Branch: "feature"}}
 			env := workflow.StateEnvelope{Services: services, Leases: &leases}
 			servers := map[string]ops.DevServerRead{"pool-1": {Servers: []topology.DevServerState{{Name: tc.server, Status: "running"}}}}
-			facts := whereFacts(env, nil, nil, servers, nil, nil, runtime.Info{}, "", time.Time{}, nil, nil)
+			facts := whereFacts(env, nil, nil, servers, nil, nil, runtime.Info{}, nil, time.Time{}, nil, nil)
 			if len(facts.Copies) != 1 || facts.Copies[0].Part != tc.want || len(facts.Copies[0].DevServers) != 1 || facts.Copies[0].DevServers[0].Name != tc.server {
 				t.Fatalf("copies = %+v, want part %q and server %q", facts.Copies, tc.want, tc.server)
 			}
@@ -51,6 +51,22 @@ func TestWhere_WGPart_UsesTheStatusPartName(t *testing.T) {
 				t.Errorf("stages = %+v, want part %q", facts.Stages, tc.want)
 			}
 		})
+	}
+}
+
+// witness: internal/tools/where.go | Task: lease.Task → Task: ""
+func TestWhere_WGTask_UsesEachBoundLeasesTask(t *testing.T) {
+	t.Parallel()
+	leases := []workflow.LeaseSnapshot{
+		{Alias: "pool-1", Branch: "fix-a", Task: "task-a", State: "held"},
+		{Alias: "pool-2", Branch: "fix-b", Task: "task-b", State: "held"},
+	}
+	env := workflow.StateEnvelope{Leases: &leases}
+	answer := renderWhereAnswer(env, nil, nil, nil, nil, nil, runtime.Info{}, []string{"pool-1", "pool-2"}, time.Time{}, nil, nil)
+	for _, want := range []string{"pool-1 (this conversation's) [task task-a]", "pool-2 (this conversation's) [task task-b]"} {
+		if !strings.Contains(answer, want) {
+			t.Errorf("where lacks %q:\n%s", want, answer)
+		}
 	}
 }
 
@@ -78,7 +94,7 @@ func TestWhere_WGStanding_ListsOnlyOpenChanges(t *testing.T) {
 			if err != nil || line.Open != tc.open || string(wire) != tc.wire {
 				t.Fatalf("open = %v; wire = %s, err = %v; want %v and %s", line.Open, wire, err, tc.open, tc.wire)
 			}
-			got := renderWhereAnswer(workflow.StateEnvelope{}, nil, nil, nil, nil, []workflow.HQRepoChanges{{Repo: "app", Changes: []workflow.HQChangeLine{line}}}, runtime.Info{}, "", at, nil, nil)
+			got := renderWhereAnswer(workflow.StateEnvelope{}, nil, nil, nil, nil, []workflow.HQRepoChanges{{Repo: "app", Changes: []workflow.HQChangeLine{line}}}, runtime.Info{}, nil, at, nil, nil)
 			if got != tc.want {
 				t.Fatalf("where = %q; want %q", got, tc.want)
 			}
@@ -199,7 +215,7 @@ func TestWhere_WGBound_KeepsIndependentFacts(t *testing.T) {
 		}
 		result := make(chan answer, 1)
 		go func() {
-			text, err := WhereAnswer(ctx, deps, runtime.Info{}, "devpool-3", at, func(context.Context, string, string) (string, error) {
+			text, err := WhereAnswer(ctx, deps, runtime.Info{}, []string{"devpool-3"}, at, func(context.Context, string, string) (string, error) {
 				close(ssh.version)
 				return "main 7e2d4c1", nil
 			})
@@ -377,7 +393,7 @@ func TestWhere_WGNoCopy_SelectsTheRepositorysDevHalf(t *testing.T) {
 				if tc.baseReadFails {
 					ssh.err = errors.New("checkout did not answer")
 				}
-				g := newWhereGatherer(ops.LeaseDeps{Client: platform.NewMock(), ProjectID: "proj-1", SSH: ssh}, runtime.Info{MateEnabled: true}, "", time.Time{}, nil)
+				g := newWhereGatherer(ops.LeaseDeps{Client: platform.NewMock(), ProjectID: "proj-1", SSH: ssh}, runtime.Info{MateEnabled: true}, nil, time.Time{}, nil)
 				g.pending = 1
 				err := g.process(context.Background(), whereEvent{kind: "branch", host: "appdev", root: "/var/www", repo: "classic", value: tc.branch, head: head, dirty: tc.dirty})
 				if err != nil {
@@ -388,7 +404,7 @@ func TestWhere_WGNoCopy_SelectsTheRepositorysDevHalf(t *testing.T) {
 				}
 				branches, refs = g.branches, g.refs
 			}
-			answer := renderWhereAnswer(env, nil, branches, nil, nil, changes, runtime.Info{MateEnabled: true}, "", time.Time{}, refs, reads)
+			answer := renderWhereAnswer(env, nil, branches, nil, nil, changes, runtime.Info{MateEnabled: true}, nil, time.Time{}, refs, reads)
 			for _, want := range []string{"change #7 feature: no working copy; step: " + tc.want, "change #8 other: no working copy; step: acquire"} {
 				if !strings.Contains(answer, want) {
 					t.Errorf("where = %q; missing %q", answer, want)
@@ -403,7 +419,7 @@ func TestWhere_WGNoCopyRead_UnreadClassicBranchIsUnknown(t *testing.T) {
 	t.Parallel()
 	env := workflow.StateEnvelope{Services: []workflow.ServiceSnapshot{{Hostname: "appdev", StageHostname: "appstage", HQRepo: "app"}}}
 	changes := []workflow.HQRepoChanges{{Repo: "app", Changes: []workflow.HQChangeLine{{Number: 7, Branch: "feature", Open: true}}}}
-	answer := renderWhereAnswer(env, nil, map[string]whereEvent{"appdev": {err: errors.New("unreachable")}}, nil, nil, changes, runtime.Info{MateEnabled: true}, "", time.Time{}, nil, nil)
+	answer := renderWhereAnswer(env, nil, map[string]whereEvent{"appdev": {err: errors.New("unreachable")}}, nil, nil, changes, runtime.Info{MateEnabled: true}, nil, time.Time{}, nil, nil)
 	want := "change #7 feature: working copy not read (checkout appdev branch was not read); step: unknown: checkout appdev branch was not read"
 	if !strings.Contains(answer, want) || strings.Contains(answer, "no working copy; step: checkout") {
 		t.Fatalf("where = %q; want %q", answer, want)

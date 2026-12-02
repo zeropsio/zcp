@@ -32,7 +32,11 @@ func runWhereCmd(args []string) int {
 	}
 	flags := flag.NewFlagSet("where", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
-	alias := flags.String("lease", "", "")
+	var aliases []string
+	flags.Func("lease", "alias of a lease bound to this conversation; repeat for each lease", func(alias string) error {
+		aliases = append(aliases, alias)
+		return nil
+	})
 	asJSON := flags.Bool("json", false, "")
 	if err := flags.Parse(args); err != nil {
 		return whereError(jsonOutput, fmt.Errorf("where: invalid flags"))
@@ -59,7 +63,7 @@ func runWhereCmd(args []string) int {
 	if !ok {
 		return whereError(jsonOutput, fmt.Errorf("where: no platform client"))
 	}
-	answer, err := tools.WhereAnswer(ctx, deps, rt, *alias, started, client.ActiveAppVersionName)
+	answer, err := tools.WhereAnswer(ctx, deps, rt, aliases, started, client.ActiveAppVersionName)
 	if err != nil {
 		return whereError(jsonOutput, err)
 	}

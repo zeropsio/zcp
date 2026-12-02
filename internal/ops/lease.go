@@ -1213,7 +1213,7 @@ func LeaseReleaseChange(ctx context.Context, d LeaseDeps, alias string, force bo
 	if rec.HolderID != "" {
 		return LeaseChange{}, mateHeldRefusal(alias)
 	}
-	return releaseSingleLease(ctx, d, rec, force, guardLeaseRelease)
+	return releaseSingleLease(ctx, d, rec, force, guardLeaseRelease, false)
 }
 
 const mateLeaseReleaseCall = "zcp lease release --lease-id <id> --json"
@@ -1232,46 +1232,54 @@ func mateHeldRefusal(aliases ...string) *platform.PlatformError {
 	return platform.NewPlatformError(platform.ErrPermissionDenied, strings.Join(aliases, ", ")+" are held by the Mate (zcp lease acquire); only the Mate releases them", mateLeaseReleaseCall)
 }
 
-// LeaseReleaseByID releases exactly the holding named by id. Take the same
-// group and key locks as a release before confirming the id or reaching the
-// container, so simultaneous removals see the first one's result.
-func LeaseReleaseByID(ctx context.Context, d LeaseDeps, id string) (LeaseChange, error) {
+// LeaseReleaseByID releases exactly the holding named by id. Hold the group
+// and key locks from the identity and sharing checks through the release.
+func LeaseReleaseByID(ctx context.Context, d LeaseDeps, id string, confirm func(LeaseTargetInfo) bool) (LeaseChange, error) {
 	if id == "" {
 		return LeaseChange{}, platform.NewPlatformError(platform.ErrInvalidParameter, "A lease id is required", mateLeaseReleaseCall)
 	}
 	records, err := readLeaseRecords(d.StateDir)
 	if err != nil {
-		return LeaseChange{}, err
+		return LeaseChange{}, fmt.Errorf("read leases for release: %w", err)
 	}
-	for _, candidate := range records {
-		if candidate.HolderID != id {
-			continue
-		}
-		unlock, err := lockReleaseGroup(ctx, d, []leaseRecord{candidate}, mateLeaseReleaseCall)
-		if err != nil {
-			return LeaseChange{}, err
-		}
-		defer unlock()
-		rec, found, err := matchLeaseID(d.StateDir, candidate.alias(), id)
-		if !found || err != nil {
-			return LeaseChange{}, err
-		}
-		var work []LeaseUnsavedWork
-		guard := func(ctx context.Context, d LeaseDeps, rec leaseRecord) (leaseGuardResult, error) {
-			result, w, err := inspectUnsavedWork(ctx, d, rec)
-			if err == nil && w.any() {
-				work = []LeaseUnsavedWork{unsavedWorkOf(ctx, d, rec.alias(), w)}
-				err = unsavedWorkRefusal(rec.alias(), w, IsHQRemote(rec.Repo, d.hqAddress()))
-			}
-			return result, err
-		}
-		change, err := releaseSingleLease(ctx, d, rec, false, guard)
-		if len(work) > 0 {
-			err = &LeaseUnsavedError{Cause: err, Leases: work}
-		}
-		return change, err
+	i := slices.IndexFunc(records, func(r leaseRecord) bool { return r.matchesReleaseID(id) })
+	if i < 0 {
+		return LeaseChange{}, nil
 	}
-	return LeaseChange{}, nil
+	candidate := records[i]
+	unlock, err := lockReleaseGroup(ctx, d, []leaseRecord{candidate}, mateLeaseReleaseCall)
+	if err != nil {
+		return LeaseChange{}, fmt.Errorf("lock lease for release: %w", err)
+	}
+	defer unlock()
+	rec, found, err := matchLeaseID(d.StateDir, candidate.alias(), id)
+	if err != nil {
+		return LeaseChange{}, fmt.Errorf("match lease for release: %w", err)
+	}
+	if !found || !confirm(rec.targetInfo()) {
+		return LeaseChange{}, nil
+	}
+	var work []LeaseUnsavedWork
+	guard := func(ctx context.Context, d LeaseDeps, rec leaseRecord) (leaseGuardResult, error) {
+		result, w, err := inspectUnsavedWork(ctx, d, rec)
+		if err == nil && w.any() {
+			work = []LeaseUnsavedWork{unsavedWorkOf(ctx, d, rec.alias(), w)}
+			err = unsavedWorkRefusal(rec.alias(), w, IsHQRemote(rec.Repo, d.hqAddress()))
+		}
+		return result, err
+	}
+	change, err := releaseSingleLease(ctx, d, rec, false, guard, true)
+	if len(work) > 0 {
+		err = &LeaseUnsavedError{Cause: err, Leases: work}
+	}
+	return change, err
+}
+
+func (r leaseRecord) matchesReleaseID(id string) bool {
+	if r.HolderID != "" {
+		return r.HolderID == id
+	}
+	return r.matchesTaskLeaseID(id)
 }
 
 func matchLeaseID(stateDir, alias, id string) (leaseRecord, bool, error) {
@@ -1281,21 +1289,21 @@ func matchLeaseID(stateDir, alias, id string) (leaseRecord, bool, error) {
 	}
 	defer unlock()
 	rec, found, err := readLeaseRecord(stateDir, alias)
-	if err != nil || !found || rec.HolderID != id {
+	if err != nil || !found || !rec.matchesReleaseID(id) {
 		return leaseRecord{}, false, err
 	}
 	return rec, true, nil
 }
 
 // An id release already holds these locks from before its record match.
-func lockSingleRelease(ctx context.Context, d LeaseDeps, rec leaseRecord, force bool) (func(), error) {
-	if rec.HolderID != "" {
+func lockSingleRelease(ctx context.Context, d LeaseDeps, rec leaseRecord, force, groupLocked bool) (func(), error) {
+	if groupLocked {
 		return func() {}, nil
 	}
 	return lockReleaseGroup(ctx, d, []leaseRecord{rec}, leaseReleaseCall(rec.alias(), force))
 }
 
-func releaseSingleLease(ctx context.Context, d LeaseDeps, rec leaseRecord, force bool, check func(context.Context, LeaseDeps, leaseRecord) (leaseGuardResult, error)) (LeaseChange, error) {
+func releaseSingleLease(ctx context.Context, d LeaseDeps, rec leaseRecord, force bool, check func(context.Context, LeaseDeps, leaseRecord) (leaseGuardResult, error), groupLocked bool) (LeaseChange, error) {
 	alias := rec.alias()
 	var err error
 	// Check before mutate (O3): a container that is no longer this lease's is
@@ -1304,7 +1312,7 @@ func releaseSingleLease(ctx context.Context, d LeaseDeps, rec leaseRecord, force
 	verdict := readLeaseOwnership(ctx, d, rec)
 	switch {
 	case verdict.own.lost():
-		return releaseLost(ctx, d, rec, verdict.why)
+		return releaseLost(ctx, d, rec, verdict.why, groupLocked)
 	case verdict.own == leaseUnverified:
 		return LeaseChange{}, unverifiedLeaseRefusal(alias, "released", verdict)
 	}
@@ -1317,7 +1325,7 @@ func releaseSingleLease(ctx context.Context, d LeaseDeps, rec leaseRecord, force
 		if wake, err = wakeParkedForGuard(ctx, d, rec, verdict); err != nil {
 			if why, ended := leaseEnded(err); ended {
 				// Another holder's container now, or none: never re-parked.
-				return releaseLost(ctx, d, rec, why)
+				return releaseLost(ctx, d, rec, why, groupLocked)
 			}
 			return LeaseChange{}, reparkAfterRefusal(ctx, d, rec, wake, err)
 		}
@@ -1330,7 +1338,7 @@ func releaseSingleLease(ctx context.Context, d LeaseDeps, rec leaseRecord, force
 	// The rewire, the release and the drop of the record run under the
 	// group's lock (lockLeaseGroup): a release of a sibling, or an acquire's
 	// rewire, computes its overlay before or after this one, never across it.
-	unlockGroup, err := lockSingleRelease(ctx, d, rec, force)
+	unlockGroup, err := lockSingleRelease(ctx, d, rec, force, groupLocked)
 	if err != nil {
 		return LeaseChange{}, reparkAfterRefusal(ctx, d, rec, wake, err)
 	}
@@ -1372,8 +1380,8 @@ func releaseSingleLease(ctx context.Context, d LeaseDeps, rec leaseRecord, force
 // and the lease's key lock (lockReleaseGroup). Nothing is read from
 // the container and the orchestrator releases and deletes nothing: a free
 // container is reset by a release whatever lease it carries.
-func releaseLost(ctx context.Context, d LeaseDeps, rec leaseRecord, why string) (LeaseChange, error) {
-	unlock, err := lockSingleRelease(ctx, d, rec, false)
+func releaseLost(ctx context.Context, d LeaseDeps, rec leaseRecord, why string, groupLocked bool) (LeaseChange, error) {
+	unlock, err := lockSingleRelease(ctx, d, rec, false, groupLocked)
 	if err != nil {
 		return LeaseChange{}, err
 	}

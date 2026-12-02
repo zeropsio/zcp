@@ -38,12 +38,12 @@ const EditRefreshBase = "before editing this draft, fetch origin and merge origi
 
 // WhereFacts holds the facts read for a turn, including reasons for missed reads.
 type WhereFacts struct {
-	ReadAt    time.Time
-	Lease     string
-	EditSteps bool
-	Copies    []WhereCopy
-	Stages    []WhereStage
-	Changes   []WhereChange // open changes without a working copy
+	ReadAt       time.Time
+	LeaseAliases []string
+	EditSteps    bool
+	Copies       []WhereCopy
+	Stages       []WhereStage
+	Changes      []WhereChange // open changes without a working copy
 }
 
 // WhereChange names the step to get a copy of an open change's branch.
@@ -57,6 +57,7 @@ type WhereChange struct {
 type WhereCopy struct {
 	Name, Part, Branch string
 	Pool, Path         string
+	Task               string
 	Lease              bool
 	State              string
 	Unverified         bool
@@ -319,8 +320,9 @@ func RenderWhere(facts WhereFacts) string {
 	}
 	copies := slices.Clone(facts.Copies)
 	slices.SortStableFunc(copies, func(a, b WhereCopy) int {
-		if whereIsNamed(a, facts.Lease) != whereIsNamed(b, facts.Lease) {
-			if whereIsNamed(a, facts.Lease) {
+		aNamed, bNamed := whereIsNamed(a, facts.LeaseAliases), whereIsNamed(b, facts.LeaseAliases)
+		if aNamed != bNamed {
+			if aNamed {
 				return -1
 			}
 			return 1
@@ -342,9 +344,13 @@ func RenderWhere(facts WhereFacts) string {
 
 	header := "Where the work stands, read by zcp at " + facts.ReadAt.UTC().Format(time.RFC3339) + ". A tool result you received after that is newer."
 	lines := []string{header}
-	named := len(copies) > 0 && whereIsNamed(copies[0], facts.Lease)
+	named := 0
 	for _, worktree := range copies {
-		lines = append(lines, whereCopyLine(worktree, whereIsNamed(worktree, facts.Lease), 0))
+		owned := whereIsNamed(worktree, facts.LeaseAliases)
+		if owned {
+			named++
+		}
+		lines = append(lines, whereCopyLine(worktree, owned, 0))
 	}
 	for _, stage := range stages {
 		version := "runs " + stage.Version
@@ -366,36 +372,58 @@ func RenderWhere(facts WhereFacts) string {
 		}
 		lines = append(lines, line)
 	}
-	if len(strings.Join(lines, "\n")) <= WhereBudgetBytes {
-		return strings.Join(lines, "\n")
+	return fitWhereLines(lines, copies[:named])
+}
+
+func fitWhereLines(lines []string, named []WhereCopy) string {
+	full := strings.Join(lines, "\n")
+	if len(full) <= WhereBudgetBytes {
+		return full
 	}
 
-	// The named line is protected even if its list of servers is oversized.
-	// Reserve room for the worst-case count of other lines dropped below.
-	if named {
-		reserve := 0
-		if len(lines) > 2 {
-			reserve = 1 + len(whereMoreLines(len(lines)-2))
-		}
-		limit := WhereBudgetBytes - len(header) - 1 - reserve
-		lines[1] = whereCopyLine(copies[0], true, limit)
-	}
-	protected := 1
-	if named {
-		protected++
-	}
 	original := len(lines)
-	for len(lines) > protected && len(strings.Join(append(lines, whereMoreLines(original-len(lines))), "\n")) > WhereBudgetBytes {
+	size := len(full)
+	for len(lines) > len(named)+1 {
+		size -= 1 + len(lines[len(lines)-1])
 		lines = lines[:len(lines)-1]
+		footer := whereMoreLines(original - len(lines))
+		if size+1+len(footer) <= WhereBudgetBytes {
+			return strings.Join(append(lines, footer), "\n")
+		}
 	}
+
+	// Reserve each named copy's heading before sharing the remaining bytes
+	// among their details, even when one copy has a long list of servers.
+	budget := WhereBudgetBytes - len(lines[0])
+	headings := make([]int, len(named))
+	minimum := 0
+	for i, copy := range named {
+		headings[i] = len(whereCopyName(copy, true))
+		minimum += 1 + headings[i]
+	}
+	if original > len(lines) || minimum > budget {
+		budget -= 1 + len(whereMoreLines(original-1))
+	}
+	for minimum > budget {
+		minimum -= 1 + headings[len(named)-1]
+		named = named[:len(named)-1]
+	}
+	extra := budget - minimum
+	for i, copy := range named {
+		limit := headings[i] + extra/(len(named)-i)
+		line := whereCopyLine(copy, true, limit)
+		lines[i+1] = line
+		extra -= len(line) - headings[i]
+	}
+	lines = lines[:len(named)+1]
 	if dropped := original - len(lines); dropped > 0 {
 		lines = append(lines, whereMoreLines(dropped))
 	}
 	return strings.Join(lines, "\n")
 }
 
-func whereIsNamed(worktree WhereCopy, alias string) bool {
-	return worktree.Lease && alias != "" && worktree.Name == alias
+func whereIsNamed(worktree WhereCopy, aliases []string) bool {
+	return worktree.Lease && slices.Contains(aliases, worktree.Name)
 }
 
 func whereMoreLines(n int) string {
@@ -409,10 +437,21 @@ func whereCountWord(count int, word string) string {
 	return word + "s"
 }
 
-func whereCopyLine(worktree WhereCopy, named bool, limit int) string {
+func whereCopyName(worktree WhereCopy, named bool) string {
 	name := worktree.Name
 	if named {
 		name += " (this conversation's)"
+		if worktree.Task != "" {
+			name += " [task " + worktree.Task + "]"
+		}
+	}
+	return name
+}
+
+func whereCopyLine(worktree WhereCopy, named bool, limit int) string {
+	name := whereCopyName(worktree, named)
+	if limit > 0 && limit < len(name)+len(": …") {
+		return name
 	}
 	work := "clean"
 	switch {
@@ -527,6 +566,9 @@ func whereCopyLine(worktree WhereCopy, named bool, limit int) string {
 		}
 	}
 	suffix := fmt.Sprintf("; +%d more (zcp status)", len(servers))
+	if limit-len(suffix) < len(name)+len(": …") {
+		return whereClip(line, limit)
+	}
 	return whereClip(base, limit-len(suffix)) + suffix
 }
 

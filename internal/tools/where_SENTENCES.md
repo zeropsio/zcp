@@ -1,6 +1,7 @@
 # Where answers (`where.go`)
 
 - WG-PART — A paired copy and its stage use the part named by status even when its dev server has another name; a separate dev server remains visible.
+- WG-TASK — Where names the task bound to each of the conversation's leases. Breaks: a conversation with two Drafts loses the task for one or acts on the wrong task.
 
 - WG-BOUND — A read still unanswered when the bound passes leaves its fact not read and the answer still comes with every fact that was read.
 - WG-BASEREAD — A classic checkout's unpushed count against main can arrive while its remote branch ref is pending. A lease does not need that count.

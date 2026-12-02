@@ -60,6 +60,69 @@ func TestLease_LPUnverified_RenewUnanswered_NeitherOursNorLost(t *testing.T) {
 	}
 }
 
+// witness: internal/ops/lease.go | return r.matchesTaskLeaseID(id) → return strings.HasPrefix(id, r.alias()+"/")
+func TestLease_LPArchiveID_ReleasesOnlyThatHolding(t *testing.T) {
+	t.Parallel()
+	const target = "webpool-7"
+	const sibling = "hqpool-3"
+	const acquiredAt = "2026-12-02T13:00:00Z"
+
+	for _, tt := range []struct {
+		name       string
+		acquiredAt string
+		wantReset  bool
+	}{
+		{name: "bound holding", acquiredAt: acquiredAt, wantReset: true},
+		{name: "reused alias", acquiredAt: "2026-12-02T12:59:00Z"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			gf := newGroupFixture(t)
+			for _, pool := range []struct {
+				orch   *poolOrch
+				id     string
+				number int64
+			}{
+				{orch: gf.hq, id: "c-hq", number: 3},
+				{orch: gf.web, id: "c-web", number: 7},
+			} {
+				host := nodeHostnameOf(pool.orch.pool, pool.number)
+				pool.orch.put(platform.SwarmContainer{ID: pool.id, Number: pool.number, Hostname: host,
+					Status: platform.SwarmContainerActive, LockState: leaseLockReserved}, testLease)
+				if err := writeLeaseRecord(gf.stateDir, leaseRecord{
+					PoolHostname: pool.orch.pool, PoolServiceID: pool.orch.svcID,
+					ContainerID: pool.id, ContainerNumber: pool.number, ContainerHostname: host,
+					Lease: testLease, Branch: "feat", Repo: testRepo, AcquiredAt: acquiredAt,
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			gf.answerGuard(map[string]string{sibling: "?? other-draft.txt\n"}, nil)
+
+			change, err := LeaseReleaseByID(t.Context(), gf.deps, target+"/"+tt.acquiredAt, func(l LeaseTargetInfo) bool {
+				return l.Alias == target
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			records := gf.records(t)
+			if _, held := records[sibling]; !held {
+				t.Fatal("release lost the other copy of the branch")
+			}
+			if _, held := records[target]; held == tt.wantReset {
+				t.Errorf("target held = %t after release, want %t", held, !tt.wantReset)
+			}
+			if !tt.wantReset {
+				if len(change.Leases) != 0 {
+					t.Errorf("stale release listed %d leases, want none", len(change.Leases))
+				}
+			} else if len(change.Leases) != 1 || change.Leases[0].Alias != target || change.Leases[0].ReleaseOutcome() != LeaseOutcomeReset {
+				t.Error("release did not report a reset of only the addressed lease")
+			}
+		})
+	}
+}
+
 // LP-DIRTY-BRANCH — Releasing a branch whose one lease holds uncommitted
 // files or unpushed commits refuses the whole branch and releases none.
 // witness: internal/ops/lease_group.go | return m.err != nil || m.work.any() → return m.err != nil

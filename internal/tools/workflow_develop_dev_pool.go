@@ -46,7 +46,7 @@ type editBriefingContent struct {
 func readEditBriefing(ctx context.Context, client platform.Client, projectID, stateDir string, rt runtime.Info, ssh ops.SSHDeployer, envelope workflow.StateEnvelope, scope []string, corpus []workflow.KnowledgeAtom) (editBriefingContent, error) {
 	deps := ops.LeaseDeps{Client: client, ProjectID: projectID, StateDir: stateDir, SSH: ssh,
 		Swarm: ops.NewSwarmFactory(&http.Client{Timeout: leaseStatusTimeout}), Host: envelopeLeaseHost(rt)}
-	g := newWhereGatherer(deps, rt, "", time.Now(), nil)
+	g := newWhereGatherer(deps, rt, nil, time.Now(), nil)
 	var facts workflow.WhereFacts
 	read := false
 	if g != nil {
