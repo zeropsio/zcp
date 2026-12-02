@@ -303,13 +303,12 @@ func reconcileHQPairs(
 		if !changesDue || !frame.Current() {
 			return report
 		}
-		app, known := frame.App()
+		_, known := frame.App()
 		if !known {
 			return append(report, frame.FactError("appId").Error())
 		}
 		state, _ := frame.Heard()
-		settled, _ := releaseSettledLeases(ctx, stateDir, app, state.Changes,
-			func(context.Context) (hq.MateState, error) { return currentMateState(hqc.ReadMate()) }, cfg.release, workflow.ProcessAlive)
+		settled, _ := releaseSettledLeases(ctx, stateDir, frame, hqc.ReadMate, cfg.release, workflow.ProcessAlive)
 		report = append(report, settled...)
 		read := classicCopyRead(ctx, ops.LeaseDeps{SSH: sshDeployer, StateDir: stateDir}, rt)
 		report = append(report, hqChangesPass(ctx, stateDir, state, pace == hqPassNow, read)...)

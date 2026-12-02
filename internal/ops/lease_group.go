@@ -1442,6 +1442,8 @@ type releaseMember struct {
 	work unsavedWork
 	err  error
 	view LeaseView
+	// atHead is proven by the final checkout read of an automatic release.
+	atHead bool
 	// wake is what the release did to read a parked lease (DP-28).
 	wake leaseWake
 	// verdict is whose its container is, as the orchestrator answered before
@@ -1480,7 +1482,7 @@ func LeaseReleaseGroup(ctx context.Context, d LeaseDeps, repo, branch string, fo
 // members leave; one the orchestrator would not release is rewired after
 // those that went (DP-26).
 func LeaseReleaseGroupChange(ctx context.Context, d LeaseDeps, repo, branch string, force bool) (LeaseChange, error) {
-	return leaseReleaseGroupChange(ctx, d, repo, branch, force, nil)
+	return leaseReleaseGroupChange(ctx, d, repo, branch, force, nil, "")
 }
 
 // LeaseReleaseGroupConfirmed captures the branch's records before confirm
@@ -1490,10 +1492,19 @@ func LeaseReleaseGroupConfirmed(ctx context.Context, d LeaseDeps, repo, branch s
 	if confirm == nil {
 		return LeaseChange{}, errors.New("confirm branch release: confirmation is required")
 	}
-	return leaseReleaseGroupChange(ctx, d, repo, branch, false, confirm)
+	return leaseReleaseGroupChange(ctx, d, repo, branch, false, confirm, "")
 }
 
-func leaseReleaseGroupChange(ctx context.Context, d LeaseDeps, repo, branch string, force bool, confirm func([]LeaseTargetInfo) bool) (LeaseChange, error) {
+// LeaseReleaseGroupAtHead releases a confirmed group only when each of its
+// remaining checkouts is still on the branch at head after the guards run.
+func LeaseReleaseGroupAtHead(ctx context.Context, d LeaseDeps, repo, branch, head string, confirm func([]LeaseTargetInfo) bool) (LeaseChange, error) {
+	if confirm == nil || !topology.IsCommitID(head) {
+		return LeaseChange{}, errors.New("release settled branch: confirmation and a commit ID are required")
+	}
+	return leaseReleaseGroupChange(ctx, d, repo, branch, false, confirm, head)
+}
+
+func leaseReleaseGroupChange(ctx context.Context, d LeaseDeps, repo, branch string, force bool, confirm func([]LeaseTargetInfo) bool, settledHead string) (LeaseChange, error) {
 	if err := validateLeaseBranch(branch); err != nil {
 		return LeaseChange{}, err
 	}
@@ -1582,8 +1593,15 @@ func leaseReleaseGroupChange(ctx context.Context, d LeaseDeps, repo, branch stri
 			var again leaseGuardResult
 			again, m.work, m.err = inspectUnsavedWork(ctx, d, m.rec)
 			m.guard.lost, m.guard.note = again.lost, joinNotes(m.guard.note, again.note)
+			if settledHead != "" && !m.work.any() && m.err == nil && m.guard.lost == "" {
+				head, checkedOut, dirty, err := ReadEditHead(ctx, d.SSH, m.rec.alias(), LeaseWorkDir)
+				m.atHead, m.err = head == settledHead && checkedOut == branch && !dirty, err
+			}
 		})
-		if release, err := branchReleaseGuard(d, members, repo, branch); !release {
+		moved := settledHead != "" && slices.ContainsFunc(members, func(m *releaseMember) bool {
+			return m.lost == "" && m.guard.lost == "" && !m.atHead
+		})
+		if release, err := branchReleaseGuard(d, members, repo, branch); !release || moved {
 			err = dropEndedOnCall(ctx, d, members, reparkMembers(ctx, d, members, err))
 			after, note := rewireGroupAfterFailure(ctx, d, members, siblings, rewired, false)
 			err = withNote(err, note)

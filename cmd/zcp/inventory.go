@@ -75,7 +75,9 @@ func readProjectInventory(ctx context.Context, rt runtime.Info, identity hq.Iden
 		if read.Kind == hq.MateUnreadable {
 			return ops.Inventory{}, fmt.Errorf("inventory: %w", read.Err())
 		}
-		state, _ = read.Heard()
+		if read.Current() {
+			state, _ = read.Heard()
+		}
 	}
 	return ops.ReadInventory(ctx, rt.StateDir, state, services, resolveLiveLeaseDeps)
 }

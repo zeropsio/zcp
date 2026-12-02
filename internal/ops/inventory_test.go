@@ -1,7 +1,6 @@
 package ops
 
 import (
-	"encoding/json"
 	"reflect"
 	"strconv"
 	"strings"
@@ -261,62 +260,80 @@ func TestInventory_INSettled_ReportsOnlyTheWorkStillOpen(t *testing.T) {
 	}
 }
 
-// witness: internal/ops/inventory_settlement.go | if !settlement.open[branch] && read.held[head] == inventoryPatchesHeld { → if read.held[head] == inventoryPatchesHeld {
-func TestInventory_INPrune_UsesOnlyTheNewestSettledChange(t *testing.T) {
+// witness: internal/ops/inventory_settlement.go | if !read.Current() { → if read.Kind != hq.MateHeard {
+func TestInventory_INPrune_UsesCurrentBranchAnswers(t *testing.T) {
 	t.Parallel()
+	const repo, branch = "code", "topic"
 	app := "app"
-	head, landed := inventoryLandedTip, inventorySettledTip
-	merged := hq.MateChange{Repo: "code", Branch: "topic", Number: 1, State: hq.ChangeMerged, Head: &head, LandedHead: &landed}
-	dropped := hq.MateChange{Repo: "code", Branch: "topic", Number: 2, State: hq.ChangeClosed, Head: &head}
-	open := hq.MateChange{Repo: "code", Branch: "topic", Number: 3, State: hq.ChangeOpen, Head: &head}
+	head, landed, merge := inventoryLandedTip, inventorySettledTip, "4444444444444444444444444444444444444444"
+	merged := hq.InventoryBranch{Repo: repo, Branch: branch, State: hq.ChangeMerged, Head: &landed}
+	closed := hq.InventoryBranch{Repo: repo, Branch: branch, State: hq.ChangeClosed, Head: &head}
+	open := hq.InventoryBranch{Repo: repo, Branch: branch, State: hq.ChangeOpen, Head: &head}
+	unknown := hq.InventoryBranch{Repo: repo, Branch: branch, State: hq.InventoryBranchUnknown}
+	otherRepo := hq.InventoryBranch{Repo: "other", Branch: branch, State: hq.ChangeMerged, Head: &landed}
 	const candidate = "@@ branch topic " + inventoryFollowupTip + "\n"
-	const reportedMerged = `{"inventoryBranches":[{"repo":"code","branch":"topic","state":"merged","head":"` + inventorySettledTip + `"}]}`
-	recent := make([]hq.MateChange, 0, 10)
-	for number := 11; number >= 2; number-- {
-		recent = append(recent, hq.MateChange{Repo: "code", Branch: "later-" + strconv.Itoa(number), Number: number, State: hq.ChangeMerged, Head: &head})
+	recent := []hq.MateChange{{Repo: repo, Branch: branch, Number: 1, State: hq.ChangeMerged, Head: &head, LandedHead: &landed, MergedSha: &merge}}
+	var later []hq.MateChange
+	for number := 12; number >= 2; number-- {
+		later = append(later, hq.MateChange{Repo: repo, Branch: "later-" + strconv.Itoa(number), Number: number, State: hq.ChangeMerged, Head: &head})
 	}
 	for _, tt := range []struct {
-		name, app, facts string
-		changes          []hq.MateChange
-		reported         string
-		want             string
-		checkPrune       bool
+		name, facts, want string
+		answer            *hq.InventoryBranch
+		changes           []hq.MateChange
+		stale, otherApp   bool
 	}{
-		{name: "the head merged", app: app, changes: []hq.MateChange{merged}, want: landed},
-		{name: "the newest head dropped", app: app, changes: []hq.MateChange{dropped, merged}, want: head},
-		{name: "all work landed across two changes", app: app, changes: []hq.MateChange{merged}, facts: candidate + inventorySplitPatches, want: inventoryFollowupTip},
-		{name: "a later commit is still new", app: app, changes: []hq.MateChange{merged}, facts: candidate + inventoryFollowupPatches + inventorySplitHistory + inventoryFirstLanding, want: landed},
-		{name: "the tree alone matches", app: app, changes: []hq.MateChange{merged}, facts: candidate + "@@ held " + inventoryFollowupTip + "\n", want: landed},
-		{name: "a newer change is open", app: app, changes: []hq.MateChange{open, merged}, facts: candidate + inventorySplitPatches},
-		{name: "the eleventh-latest merged branch", app: app, changes: recent, reported: reportedMerged, want: landed, checkPrune: true},
-		{name: "reported dropped branch", app: app, changes: recent, reported: `{"inventoryBranches":[{"repo":"code","branch":"topic","state":"closed","head":"` + inventoryLandedTip + `"}]}`, want: head},
-		{name: "reported unknown branch", app: app, reported: `{"inventoryBranches":[{"repo":"code","branch":"topic","state":"unknown","head":null}]}`},
-		{name: "reported branch in another repository", app: app, reported: `{"inventoryBranches":[{"repo":"other","branch":"topic","state":"merged","head":"` + inventorySettledTip + `"}]}`},
-		{name: "another application", app: "other", changes: []hq.MateChange{merged}, reported: reportedMerged},
+		{name: "merged beyond recent changes", answer: &merged, changes: later, want: landed},
+		{name: "closed", answer: &closed, want: head},
+		{name: "already heard before disconnection", answer: &merged, stale: true},
+		{name: "recent change with no answer", changes: recent, facts: candidate + inventorySplitPatches},
+		{name: "eleven later settlements with no answer", changes: later},
+		{name: "open even after the patches landed", answer: &open, changes: recent, facts: candidate + inventorySplitPatches},
+		{name: "settled head with later patches on the branch", answer: &merged, changes: recent, facts: candidate + inventorySplitPatches, want: landed},
+		{name: "unknown and every patch landed", answer: &unknown, changes: recent, facts: candidate + inventorySplitPatches, want: inventoryFollowupTip},
+		{name: "unknown and some work remains", answer: &unknown, changes: recent, facts: candidate + inventoryFollowupPatches + inventorySplitHistory + inventoryFirstLanding},
+		{name: "unknown and only the tree matches", answer: &unknown, changes: recent, facts: candidate + "@@ held " + inventoryFollowupTip + "\n"},
+		{name: "another repository", answer: &otherRepo},
+		{name: "another application", answer: &merged, otherApp: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			state := hq.MateState{AppID: &app, Changes: tt.changes}
-			if tt.reported != "" {
-				if err := json.Unmarshal([]byte(tt.reported), &state); err != nil {
-					t.Fatal(err)
+			if tt.answer != nil {
+				state.InventoryBranches = []hq.InventoryBranch{*tt.answer}
+			}
+			link := hq.MateLinkLinked
+			if tt.stale {
+				link = hq.MateLinkNotLinked
+			}
+			service := InventoryService{Host: "dev", App: app, Repo: repo, Root: "/checkout"}
+			if tt.otherApp {
+				service.App = "other"
+			}
+			ssh := &mockSSHDeployer{output: []byte(tt.facts)}
+			err := PruneInventoryBranches(t.Context(), LeaseDeps{SSH: ssh, StateDir: t.TempDir()}, hq.HeardMateRead(state, link), []InventoryService{service})
+			if tt.stale {
+				if err == nil || !strings.Contains(err.Error(), "last heard state") {
+					t.Errorf("stale read: %v, want the link standing", err)
+				}
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			var deletes []sshCall
+			for _, call := range ssh.calls {
+				if strings.Contains(call.command, "update-ref --no-deref -d") {
+					deletes = append(deletes, call)
 				}
 			}
-			settlement := inventoryPruneSettlementFor(state, inventoryTarget{app: tt.app, repo: "code"})
-			got := inventoryPruneHeads(settlement, inventoryContentOnMain(tt.facts))["topic"]
-			if got != tt.want {
-				t.Errorf("head authorized for deletion = %q, want %q", got, tt.want)
+			if tt.want == "" {
+				if len(deletes) != 0 {
+					t.Fatalf("cleanup deleted a ref without evidence: %+v", deletes)
+				}
+				return
 			}
-			if tt.checkPrune {
-				ssh := &mockSSHDeployer{}
-				service := InventoryService{Host: "dev", App: app, Repo: "code", Root: "/checkout"}
-				if err := PruneInventoryBranches(t.Context(), LeaseDeps{SSH: ssh}, state, []InventoryService{service}); err != nil {
-					t.Fatal(err)
-				}
-				wantArgs := " 'refs/heads/topic' '" + tt.want + "'"
-				if len(ssh.calls) != 1 || ssh.calls[0].hostname != "dev" || !strings.HasSuffix(ssh.calls[0].command, wantArgs) {
-					t.Errorf("cleanup calls = %+v, want one call to dev ending in %s", ssh.calls, wantArgs)
-				}
+			wantArgs := " 'refs/heads/topic' '" + tt.want + "'"
+			if len(deletes) != 1 || deletes[0].hostname != "dev" || !strings.HasSuffix(deletes[0].command, wantArgs) {
+				t.Errorf("cleanup calls = %+v, want one deletion on dev ending in %s", deletes, wantArgs)
 			}
 		})
 	}

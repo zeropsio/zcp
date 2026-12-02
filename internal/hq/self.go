@@ -1,5 +1,7 @@
 package hq
 
+import "github.com/zeropsio/zcp/internal/topology"
+
 // MateState is the Mate as HQ last sent it: its record, its
 // birth, written by the client that set it up, and the application HQ holds
 // it in with its changes there.
@@ -148,6 +150,14 @@ type InventoryBranch struct {
 
 // InventoryBranchUnknown means HQ has no change of the Mate on that reported branch.
 const InventoryBranchUnknown = "unknown"
+
+// SettledHead is the exact head HQ says merged or closed.
+func (b *InventoryBranch) SettledHead() (string, bool) {
+	if b == nil || (b.State != ChangeMerged && b.State != ChangeClosed) || b.Head == nil || !topology.IsCommitID(*b.Head) {
+		return "", false
+	}
+	return *b.Head, true
+}
 
 // MateChange is one of the Mate's own changes, as it reads its outcome.
 type MateChange struct {
