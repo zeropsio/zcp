@@ -152,9 +152,9 @@ func hqLaunchProductionRefusal(httpClient ops.HTTPDoer, rt runtime.Info, stateDi
 func hqLaunchProductionNextStep(httpClient ops.HTTPDoer, rt runtime.Info, stateDir string) string {
 	var open []string
 	merged := false
-	limited := false
+	guide := mergeGuidance{known: true}
 	if metas, err := workflow.ListServiceMetas(stateDir); err == nil {
-		self := func() (hq.MateState, error) { return hq.MateState{}, hq.ErrNoIdentity }
+		self := func() hq.MateRead { return hq.MateRead{Kind: hq.MateUnreadable, Cause: hq.ErrNoIdentity} }
 		if hqc, linked := openHQ(httpClient, rt); linked {
 			self = lazySelf(hqc)
 		}
@@ -166,23 +166,31 @@ func hqLaunchProductionNextStep(httpClient ops.HTTPDoer, rt runtime.Info, stateD
 		}
 		slices.SortFunc(repos, func(a, b changeRef) int { return strings.Compare(a.Repo, b.Repo) })
 		for _, repo := range repos {
-			state, err := self()
-			if err != nil {
-				return fmt.Sprintf("This Mate could not read its changes from HQ (%v), so whether its work reached main is unknown. Ask again once HQ can be reached; production is added with Put it live on the project's card and released with Release in Mate.", err)
+			read := self()
+			app, known := read.App()
+			changes, complete := read.Changes(repo.Repo)
+			if !known || !complete {
+				cause := read.ChangeReadError(repo.Repo)
+				if !known {
+					cause = read.FactError("appId")
+				}
+				return fmt.Sprintf("Whether its work reached main is unknown because the Mate's state was not read (%v). Production is added with Put it live on the project's card and released with Release in Mate.", cause)
 			}
-			if state.AppID == nil || *state.AppID != repo.AppID {
+			if app == nil || *app != repo.AppID {
 				continue
 			}
-			limited = state.MergeLimited
-			for _, c := range changesIn(hqChanges(stateDir), repo.AppID, repo.Repo) {
-				learnChangeLanding(stateDir, c, state, repoDevHost(stateDir, c.AppID, c.Repo))
+			guide = mergeGuidanceOf(read)
+			if read.Current() {
+				state, _ := read.Heard()
+				for _, c := range changesIn(hqChanges(stateDir), repo.AppID, repo.Repo) {
+					learnChangeLanding(stateDir, c, state, repoDevHost(stateDir, c.AppID, c.Repo))
+				}
 			}
 			// HQ keeps the merged history: read it there, rather than keeping
 			// a second last-merge record.
 			var entries []hq.MateChange
-			for _, change := range state.Changes {
+			for _, change := range changes {
 				switch {
-				case change.Repo != repo.Repo:
 				case change.OnMain():
 					merged = true
 				case hq.ChangeIsOpen(change.State):
@@ -200,10 +208,10 @@ func hqLaunchProductionNextStep(httpClient ops.HTTPDoer, rt runtime.Info, stateD
 		}
 	}
 	production := "production is added with Put it live on the project's card and released with Release in Mate"
-	if limited {
-		production += ", by " + whoMerges(true)
+	if guide.limited || !guide.known {
+		production += ", by " + guide.who()
 	}
-	production += "." + mergeLimitedNote(limited)
+	production += "." + guide.note()
 	if len(open) > 0 {
 		return "Tell the person which work is still open in HQ: " + strings.Join(open, ", and ") +
 			". A release can include that work once it reaches main. In Mate, " + production

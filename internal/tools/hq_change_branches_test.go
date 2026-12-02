@@ -189,7 +189,7 @@ func TestTooManyOpen_OffersFoldingFirstWhetherOrNotMergingIsLimited(t *testing.T
 	app := "app-1"
 	target := changeTarget{AppID: app, Repo: "web"}
 	for _, limited := range []bool{false, true} {
-		refusal := tooManyOpen(target, "work-6", hq.MateState{AppID: &app, MergeLimited: limited}, nil)
+		refusal := tooManyOpen(target, "work-6", hq.MateState{AppID: &app, MergeLimited: limited})
 		if !strings.Contains(refusal.Suggestion, "Keep unrelated drafts separate") || strings.Contains(refusal.Suggestion, "fold") {
 			t.Errorf("merging limited %v: refusal must keep drafts separate: %s", limited, refusal.Suggestion)
 		}
@@ -206,7 +206,7 @@ func TestTooManyOpen_LabelsAHandedChange(t *testing.T) {
 		{Repo: "web", Number: 1, State: hq.ChangeOpen, Branch: "sort-orders"},
 		{Repo: "web", Number: 2, State: hq.ChangeOpen, Branch: "mate/gone/2", Handed: true},
 	}}
-	refusal := tooManyOpen(changeTarget{AppID: app, Repo: "web"}, "work-6", state, nil)
+	refusal := tooManyOpen(changeTarget{AppID: app, Repo: "web"}, "work-6", state)
 	if !strings.Contains(refusal.Message, `#2 on "mate/gone/2" (`+handedToYou+`)`) || strings.Contains(refusal.Message, `#1 on "sort-orders" (`+handedToYou) {
 		t.Errorf("the refusal does not label the handed change alone: %s", refusal.Message)
 	}

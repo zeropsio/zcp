@@ -20,7 +20,8 @@ func TestMateState_UnheldLock_ReportsNoServer(t *testing.T) {
 			if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			doc, err := NewFileMateStateSource(path, "p1").Read()
+			doc := NewFileMateStateSource(path, "p1").Read()
+			err := doc.Err()
 			if err != nil || doc.Link != "not-linked" || doc.Reason != "no_server" {
 				t.Fatalf("standing = %q/%q, error %v; want not-linked/no_server", doc.Link, doc.Reason, err)
 			}
@@ -39,9 +40,11 @@ func TestMateState_UnknownKey_Decodes(t *testing.T) {
 			if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			doc, err := NewFileMateStateSource(path, "p1").Read()
-			if err != nil || doc.Mate == nil || doc.Mate.ProjectID != "p1" {
-				t.Fatalf("state = %+v, error %v for %s", doc.Mate, err, strings.TrimSpace(extra))
+			doc := NewFileMateStateSource(path, "p1").Read()
+			err := doc.Err()
+			state, heard := doc.Heard()
+			if err != nil || !heard || state.ProjectID != "p1" {
+				t.Fatalf("state = %+v, error %v for %s", state, err, strings.TrimSpace(extra))
 			}
 		})
 	}
@@ -59,11 +62,15 @@ func TestClient_Self_Changes_DecodeLandedWith(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	changes, complete := doc.Changes("")
+	if !complete || len(changes) != 4 {
+		t.Fatalf("changes = %+v, complete %v", changes, complete)
+	}
 	for i, want := range []struct {
 		carriedBy int
 		onMain    bool
 	}{{0, true}, {38, true}, {0, false}, {0, false}} {
-		c := doc.Mate.Changes[i]
+		c := changes[i]
 		if c.CarriedBy() != want.carriedBy || c.OnMain() != want.onMain {
 			t.Errorf("#%d: carried by %d, on main %v; want %d, %v", c.Number, c.CarriedBy(), c.OnMain(), want.carriedBy, want.onMain)
 		}

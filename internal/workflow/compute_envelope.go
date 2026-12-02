@@ -354,18 +354,18 @@ func removeOpenedLeaseStarts(stateDir string, id hq.Identity, records []LeaseSna
 	// The ledger covers an open response before the link sends it. The link
 	// also covers branches that were opened or handed over directly in HQ.
 	kept, _ := ListHQChanges(stateDir)
-	doc, _ := id.ReadMateState()
+	read := id.ReadMate()
+	application, _ := read.App()
 	for i := range records {
 		r := &records[i]
 		if r.Start == nil || r.HQ == nil {
 			continue
 		}
 		app, repo := r.HQ.AppID, r.HQ.Repo
+		change, known := read.ChangeOn(repo, r.Branch)
 		if slices.ContainsFunc(kept, func(c HQChange) bool {
 			return c.AppID == app && c.Repo == repo && c.Branch == r.Branch
-		}) || (doc.Mate != nil && doc.Mate.AppID != nil && *doc.Mate.AppID == app && slices.ContainsFunc(doc.Mate.Changes, func(c hq.MateChange) bool {
-			return c.Repo == repo && c.Branch == r.Branch
-		})) {
+		}) || (application != nil && *application == app && known && change != nil) {
 			r.Start = nil
 		}
 	}

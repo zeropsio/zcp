@@ -310,7 +310,7 @@ const originMovedMarker = "ZCP_ORIGIN_MOVED"
 // kept in HQ, or followed, gets none. A pair keyed
 // by its dev pool has no checkout for the line to name — its work is checked
 // out in a lease of the pool — so it gets none.
-func hqKeptOnGitHub(stateDir string, limited bool) []string {
+func hqKeptOnGitHub(stateDir string, guide mergeGuidance) []string {
 	metas, err := workflow.ListServiceMetas(stateDir)
 	if err != nil {
 		return nil
@@ -322,7 +322,7 @@ func hqKeptOnGitHub(stateDir string, limited bool) []string {
 			continue
 		}
 		lines = append(lines, fmt.Sprintf("%s: its code is on GitHub at %s, which HQ mirrors, and its checkout's origin is its repository in HQ: %s",
-			m.Hostname, m.HQ.Origin.URL, originOnGitHub(repoRoute{host: m.Hostname}, limited)))
+			m.Hostname, m.HQ.Origin.URL, originOnGitHub(repoRoute{host: m.Hostname}, guide)))
 	}
 	return lines
 }

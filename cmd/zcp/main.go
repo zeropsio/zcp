@@ -521,21 +521,16 @@ func chiefAccess(id hq.Identity, stderr io.Writer) bool {
 	if id.ProjectID == "" || id.Key == "" {
 		return false
 	}
-	doc, err := id.ReadMateState()
-	if err == nil {
-		if standing := doc.Standing(); standing != "" {
-			fmt.Fprintln(stderr, "zcp:", standing)
-		}
-	}
-	var state hq.MateState
-	if err == nil {
-		state, err = doc.Heard()
-	}
-	if err != nil {
-		fmt.Fprintf(stderr, "zcp: %v; serving the single-project surface\n", mate.StateReadError(err))
+	read := id.ReadMate()
+	chief, known := read.Chief()
+	if !known {
+		fmt.Fprintf(stderr, "zcp: %v; serving the single-project surface\n", mate.StateReadError(read.Err()))
 		return false
 	}
-	return state.Chief != nil && state.Chief.ProjectID == id.ProjectID
+	if standing := read.Standing(); standing != "" {
+		fmt.Fprintln(stderr, "zcp:", standing)
+	}
+	return chief != nil && chief.ProjectID == id.ProjectID
 }
 
 // runOrgServer serves org mode: the organization read through HQ's Chief

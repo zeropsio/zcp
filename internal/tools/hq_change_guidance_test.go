@@ -204,7 +204,7 @@ func TestHQChange_DGOwn_EveryLineMovesACheckoutHoldingOnlyTheMatesOwnWork(t *tes
 		{"a handed change's take", handed, "`zcp git appdev fetch origin fix-login && zcp git appdev checkout fix-login`", on("fix-login", false, nil)},
 		{"a handed change's cut", handed, "`zcp git appdev fetch origin main && zcp git appdev checkout -b add-signup origin/main`", on("add-signup", false, nil)},
 		{"the realignment's cut", func(_ *testing.T, route repoRoute) string {
-			words, _ := divergedWords(hqc, "app-1", "app", route, "https://github.com/acme/app", "2026-10-28T10:00:00.000Z", false)
+			words, _ := divergedWords(hqc, "app-1", "app", route, "https://github.com/acme/app", "2026-10-28T10:00:00.000Z", mergeGuidance{known: true})
 			return words
 		}, "`zcp git appdev checkout -b realign-github refs/remotes/github/default && zcp git appdev merge refs/remotes/hq/main`", on("fresh", true, nil)},
 	} {

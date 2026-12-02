@@ -39,6 +39,7 @@ type whereEvent struct {
 	envelope          workflow.StateEnvelope
 	ids               map[string]string
 	changes           []workflow.HQRepoChanges
+	standing          string
 	read              ops.DevServerRead
 	dirty, lease      bool
 	err               error
@@ -62,6 +63,7 @@ type whereGatherer struct {
 	servers      map[string]ops.DevServerRead
 	work         map[string]ops.DevServerRead
 	changes      []workflow.HQRepoChanges
+	standing     string
 	refs         map[string]whereEvent
 	hqReads      map[string]whereEvent
 }
@@ -145,8 +147,8 @@ func (g *whereGatherer) start(ctx context.Context) {
 		g.send(ctx, whereEvent{kind: "envelope", envelope: env, err: err})
 	}()
 	go func() {
-		changes, _, _, _, _ := statusHQChanges(g.rt, deps.StateDir, g.now, false)
-		g.send(ctx, whereEvent{kind: "changes", changes: changes})
+		changes, _, _, standing, _ := statusHQChanges(g.rt, deps.StateDir, g.now, false)
+		g.send(ctx, whereEvent{kind: "changes", changes: changes, standing: standing})
 	}()
 }
 
@@ -176,7 +178,11 @@ func (g *whereGatherer) atDeadline(ctx context.Context) error {
 }
 
 func (g *whereGatherer) render() string {
-	return renderWhereAnswer(g.env, g.versions, g.branches, g.servers, g.work, g.changes, g.rt, g.aliases, g.now, g.refs, g.hqReads)
+	answer := renderWhereAnswer(g.env, g.versions, g.branches, g.servers, g.work, g.changes, g.rt, g.aliases, g.now, g.refs, g.hqReads)
+	if g.standing != "" {
+		answer = strings.TrimRight(answer, "\n") + "\n\n" + g.standing + "\n"
+	}
+	return answer
 }
 
 func (g *whereGatherer) facts() workflow.WhereFacts {
@@ -207,7 +213,7 @@ func (g *whereGatherer) process(ctx context.Context, event whereEvent) error {
 		g.startLeases(ctx)
 	case "changes":
 		g.pending--
-		g.changes = event.changes
+		g.changes, g.standing = event.changes, event.standing
 	case whereVersionEvent:
 		g.pending--
 		g.versions[event.host] = event

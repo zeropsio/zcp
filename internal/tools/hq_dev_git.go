@@ -255,14 +255,12 @@ func watchMateState(ctx context.Context, watch func(context.Context) (<-chan str
 // devGitStateChanged wakes a settled start only for an application or a
 // wired repository's origin that differs from its recorded value.
 func devGitStateChanged(rt runtime.Info, stateDir string) bool {
-	doc, err := hqIdentity(rt).ReadMateState()
-	if err != nil {
+	read := hqIdentity(rt).ReadMate()
+	app, known := read.App()
+	if !read.Current() || !known {
 		return false
 	}
-	state, err := doc.Heard()
-	if err != nil {
-		return false
-	}
+	state, _ := read.Heard()
 	metas, err := workflow.ListServiceMetas(stateDir)
 	if err != nil {
 		return false
@@ -271,8 +269,11 @@ func devGitStateChanged(rt runtime.Info, stateDir string) bool {
 		if !hqPairWired(m) {
 			continue
 		}
-		if state.AppID == nil || *state.AppID != m.HQ.AppID {
+		if app == nil || *app != m.HQ.AppID {
 			return true
+		}
+		if _, known := read.Repo(m.HQ.Repo); !known {
+			continue
 		}
 		origin, ok := hqOriginIn(state, m.HQ)
 		if ok && (m.HQ.Origin == nil || *m.HQ.Origin != origin) {
@@ -300,23 +301,7 @@ func startDevGit(
 		return nil, true
 	}
 	settled = true
-	var state hq.MateState
-	var stateErr error
-	read := false
-	self := func() (hq.MateState, error) {
-		if !read {
-			read = true
-			doc, err := hqIdentity(rt).ReadMateState()
-			if err == nil {
-				state, err = doc.Heard()
-				if standing := doc.Standing(); standing != "" {
-					lines = append(lines, standing)
-				}
-			}
-			stateErr = mate.StateReadError(err)
-		}
-		return state, stateErr
-	}
+	self := lazySelf(hqc)
 	for _, hostname := range pairs {
 		line, done := withPairLocked(ctx, stateDir, hostname, func(m *workflow.ServiceMeta) (string, bool) {
 			return startPairDevGit(ctx, sshDeployer, stateDir, hqc, self, m)
@@ -335,7 +320,7 @@ func startPairDevGit(
 	sshDeployer ops.SSHDeployer,
 	stateDir string,
 	hqc hq.Client,
-	self func() (hq.MateState, error),
+	self func() hq.MateRead,
 	m *workflow.ServiceMeta,
 ) (string, bool) {
 	var said []string
@@ -353,15 +338,20 @@ func startPairDevGit(
 	if m.GitPushState != topology.GitPushConfigured {
 		return strings.Join(said, "; "), settled
 	}
-	if state, err := self(); err == nil {
-		recordHQOrigin(stateDir, m, state)
-		line := hqPairOrigin(ctx, sshDeployer, stateDir, hqc, m)
-		say(line)
-		settled = settled && !strings.Contains(line, "could not")
-	} else {
-		say(fmt.Sprintf("the Mate's state could not be read: %v", err))
-		settled = false
+	read := self()
+	if !read.Current() {
+		say(read.Standing())
+		return strings.Join(said, "; "), false
 	}
+	if err := mateRepositoryReadError(read); err != nil {
+		say(mate.StateReadError(err).Error())
+		return strings.Join(said, "; "), false
+	}
+	state, _ := read.Heard()
+	recordHQOrigin(stateDir, m, state)
+	line = hqPairOrigin(ctx, sshDeployer, stateDir, hqc, m)
+	say(line)
+	settled = settled && !strings.Contains(line, "could not")
 	return strings.Join(said, "; "), settled
 }
 

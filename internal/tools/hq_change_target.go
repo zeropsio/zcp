@@ -328,6 +328,25 @@ type changePick struct {
 // there. state is the Mate's own state, nil when it could not be read; ledger
 // is zcp's record of its changes, read instead. Several open and no branch is
 // a refusal listing each; none is the zero pick.
+func (t changeTarget) readState(read hq.MateRead) (hq.MateState, error) {
+	app, known := read.App()
+	if !known {
+		return hq.MateState{}, read.FactError("appId")
+	}
+	state, _ := read.Heard()
+	if app == nil || *app != t.AppID {
+		return state, nil
+	}
+	if t.Branch == "" {
+		if err := read.ChangeReadError(t.Repo); err != nil {
+			return hq.MateState{}, fmt.Errorf("read changes in %q: %w", t.Repo, err)
+		}
+	} else if _, known := read.ChangeOn(t.Repo, t.Branch); !known {
+		return hq.MateState{}, fmt.Errorf("read the change on %q: %w", t.Branch, read.ChangeReadError(t.Repo))
+	}
+	return state, nil
+}
+
 func (t changeTarget) pick(state *hq.MateState, ledger []workflow.HQChange, verb string) (changePick, error) {
 	candidates := t.openCandidates(state, ledger)
 	if t.Branch != "" {

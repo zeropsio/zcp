@@ -77,12 +77,12 @@ func TestLeaseAcquire_LPFull_NamesTheWorkAndOffersOnlySafeRelease(t *testing.T) 
 			fx.deps.MateEnabled = true
 			fx.deps.Now = func() time.Time { return idleNow }
 			fx.deps.HQAddress = func() string { return "https://hq.example.test" }
-			fx.deps.StartSource.State = func() (hq.MateStateDocument, error) {
+			fx.deps.StartSource.State = func() hq.MateRead {
 				app, title := "app", "Office hours"
-				return hq.MateStateDocument{Mate: &hq.MateState{AppID: &app, Changes: []hq.MateChange{{
+				return hq.HeardMateRead(hq.MateState{AppID: &app, Changes: []hq.MateChange{{
 					Repo: "code", Number: 7, State: hq.ChangeOpen, Branch: "office-hours", Title: &title,
 					Standing: hq.ChangeStanding{Draft: &hq.StandingSide{Kind: hq.DraftReady}},
-				}}}}, nil
+				}}}, hq.MateLinkNotLinked)
 			}
 			since := idleNow.Add(-48 * time.Hour)
 			recordLeaseAt(t, fx.stateDir, testPoolHost, "svc-pool", 1, "office-hours", repo, since)
@@ -155,7 +155,7 @@ func TestLeaseAcquire_LPFullVoice_UsesTheRuntimeAudience(t *testing.T) {
 			fx.swarm.acquireErr = allReserved(causeAtMaximum)
 			fx.deps.MateEnabled = tc.mate
 			if tc.state {
-				fx.deps.StartSource.State = func() (hq.MateStateDocument, error) { return hq.MateStateDocument{}, nil }
+				fx.deps.StartSource.State = func() hq.MateRead { return hq.MateRead{} }
 			}
 			recordLeaseAt(t, fx.stateDir, testPoolHost, "svc-pool", 1, "office-hours", testRepo, idleNow)
 

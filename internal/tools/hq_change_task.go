@@ -33,9 +33,13 @@ func openBoundTask(ctx context.Context, hqc hq.Client, stateDir string, lease op
 	}
 	appID, repo := ref.AppID, ref.Repo
 	kept := changesIn(hqChanges(stateDir), appID, repo)
-	state, _ := hqc.ReadMateState()
+	target := changeTarget{AppID: appID, Repo: repo, Branch: lease.Branch}
+	state, stateErr := target.readState(hqc.ReadMate())
+	if stateErr != nil {
+		return ops.LeaseTaskChange{}, fmt.Errorf("the task's open change is unknown, nothing was asked: %w", stateErr)
+	}
 	if state.AppID == nil || *state.AppID != appID {
-		state.Changes = nil
+		return ops.LeaseTaskChange{}, nil
 	}
 	open := openChangesOf(state, appID, repo, kept)
 	i := slices.IndexFunc(open, func(c workflow.HQChange) bool { return c.Branch == lease.Branch })

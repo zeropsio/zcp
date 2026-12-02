@@ -143,7 +143,7 @@ func TestDivergedWords_RunsGitInTheService(t *testing.T) {
 
 	free := func(string, string) workflow.WhereCopy { return *handedOverCopy() }
 	route := repoDevHost(lab.stateDir, labApp, "appdev").readingCopy(free, "appdev")
-	words, _ := divergedWords(hqc, labApp, "appdev", route, github, "2026-10-28T10:00:00.000Z", false)
+	words, _ := divergedWords(hqc, labApp, "appdev", route, github, "2026-10-28T10:00:00.000Z", mergeGuidance{known: true})
 
 	for _, want := range []string{
 		"in its dev service appdev",
@@ -190,7 +190,7 @@ func TestDivergedWords_InALease_GitHubIsFetchedThroughZcpGit(t *testing.T) {
 	}
 	address := "https://hq.example/git/" + labOrg + "/" + labApp + "/appdev.git"
 
-	words, _ := divergedWords(hqc, labApp, "appdev", repoDevHost(stateDir, labApp, "appdev"), github, "2026-10-28T10:00:00.000Z", false)
+	words, _ := divergedWords(hqc, labApp, "appdev", repoDevHost(stateDir, labApp, "appdev"), github, "2026-10-28T10:00:00.000Z", mergeGuidance{known: true})
 
 	for _, want := range []string{
 		"in a lease of the dev pool webpool",
@@ -238,7 +238,7 @@ func TestTellMirror_DGRealign_OffersTheCommandWhenTheCopyFrees(t *testing.T) {
 	}
 	const command = "zcp git appdev checkout -b realign-github"
 	for _, step := range steps {
-		lines := tellMirror(stateDir, hqc, labApp, "appdev", step.remote, false, step.route)
+		lines := tellMirror(stateDir, hqc, labApp, "appdev", step.remote, mergeGuidance{known: true}, step.route)
 		offered := strings.Contains(strings.Join(lines, "\n"), command)
 		if len(lines) != step.wantLines || offered != step.wantCommand {
 			t.Fatalf("%s: said %q, want %d lines with command = %v", step.name, lines, step.wantLines, step.wantCommand)

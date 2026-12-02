@@ -290,19 +290,33 @@ func reconcileHQPairs(
 	// repositories, so app findings do not depend on an open change.
 	changesDue := selfRead() || ((pace == hqPassNow || len(pending) == 0) && hqChangesHaveRepo(stateDir, pending))
 	if changesDue || pace == hqPassNow {
-		if state, err := self(); err == nil {
-			if problems := workflow.RenderHQProblems(hqStateProblems(state)); problems != "" {
-				report = append(report, problems)
-			}
-			if !changesDue {
-				return report
-			}
-			settled, _ := releaseSettledLeases(ctx, stateDir, state.AppID, state.Changes,
-				func(context.Context) (hq.MateState, error) { return hqc.ReadMateState() }, cfg.release, workflow.ProcessAlive)
-			report = append(report, settled...)
-			read := classicCopyRead(ctx, ops.LeaseDeps{SSH: sshDeployer, StateDir: stateDir}, rt)
-			report = append(report, hqChangesPass(ctx, stateDir, state, pace == hqPassNow, read)...)
+		frame := self()
+		if standing := frame.Standing(); standing != "" && !slices.Contains(report, standing) {
+			report = append(report, standing)
+		}
+		if problems := workflow.RenderHQProblems(hqStateProblems(frame)); problems != "" {
+			report = append(report, problems)
+		}
+		if problem := frame.ChangeReadError(""); frame.Kind == hq.MateHeard && problem != nil {
+			report = append(report, problem.Error())
+		}
+		if !changesDue || !frame.Current() {
+			return report
+		}
+		app, known := frame.App()
+		if !known {
+			return append(report, frame.FactError("appId").Error())
+		}
+		state, _ := frame.Heard()
+		settled, _ := releaseSettledLeases(ctx, stateDir, app, state.Changes,
+			func(context.Context) (hq.MateState, error) { return currentMateState(hqc.ReadMate()) }, cfg.release, workflow.ProcessAlive)
+		report = append(report, settled...)
+		read := classicCopyRead(ctx, ops.LeaseDeps{SSH: sshDeployer, StateDir: stateDir}, rt)
+		report = append(report, hqChangesPass(ctx, stateDir, state, pace == hqPassNow, read)...)
+		if _, known := frame.Repos(); known {
 			report = append(report, hqMirrorPass(ctx, stateDir, hqc, state, read)...)
+		}
+		if _, complete := frame.Changes(hq.RecipeRepo); complete {
 			report = append(report, recipeChangeTurn(ctx, client, httpClient, rt, stateDir, hqc, state, cfg.recipeFollows, cfg.schemas)...)
 		}
 	}
@@ -377,7 +391,7 @@ func passHQPair(
 	rt runtime.Info,
 	stateDir string,
 	hqc hq.Client,
-	self func() (hq.MateState, error),
+	self func() hq.MateRead,
 	address string,
 	hostname string,
 ) (string, bool) {
@@ -399,18 +413,15 @@ func passHQPair(
 
 // lazySelf reads the Mate's last-heard state at most once, when first asked:
 // one read serves every pair of a pass.
-func lazySelf(hqc hq.Client) func() (hq.MateState, error) {
-	var (
-		state hq.MateState
-		err   error
-		read  bool
-	)
-	return func() (hq.MateState, error) {
+func lazySelf(hqc hq.Client) func() hq.MateRead {
+	var state hq.MateRead
+	var read bool
+	return func() hq.MateRead {
 		if !read {
-			state, err = hqc.ReadMateState()
+			state = hqc.ReadMate()
 			read = true
 		}
-		return state, err
+		return state
 	}
 }
 
@@ -428,21 +439,28 @@ func keepHQPairCurrent(
 	rt runtime.Info,
 	stateDir string,
 	hqc hq.Client,
-	self func() (hq.MateState, error),
+	self func() hq.MateRead,
 	m *workflow.ServiceMeta,
 ) (string, bool) {
 	moved, _ := moveFromRetiredHQ(ctx, sshDeployer, stateDir, hqc, m)
-	state, err := self()
-	if err != nil {
-		// Saying nothing beats saying anything a failed read cannot know.
-		return moved, false
+	read := self()
+	if !read.Current() {
+		return joinNext(moved, read.Standing()), false
 	}
-	if state.AppID == nil {
+	app, known := read.App()
+	if !known {
+		return joinNext(moved, read.FactError("appId").Error()), false
+	}
+	if app == nil {
 		return "HQ holds this Mate in no application now, so its repository takes nothing from it — it will once the Mate is in one; nothing else is blocked.", false
 	}
-	if *state.AppID != m.HQ.AppID {
+	if *app != m.HQ.AppID {
 		attempt := wireHQPair(ctx, httpClient, sshDeployer, rt, stateDir, hqc, self, m, m.HQ.Repo)
 		return attempt.line, attempt.wired
+	}
+	state, _ := read.Heard()
+	if _, known := read.Repo(m.HQ.Repo); !known {
+		return joinNext(moved, read.FactError("repos").Error()), false
 	}
 	recordHQOrigin(stateDir, m, state)
 	lines := []string{}
@@ -643,7 +661,7 @@ func wireHQPair(
 	rt runtime.Info,
 	stateDir string,
 	hqc hq.Client,
-	self func() (hq.MateState, error),
+	self func() hq.MateRead,
 	m *workflow.ServiceMeta,
 	repoName string,
 ) hqWiringOutcome {
@@ -677,7 +695,9 @@ func wireHQPair(
 	}
 	// Wiring can keep the origin it replaced as a remote of its own. Read
 	// how the code is kept so hqPairOrigin can drop a remote HQ now mirrors.
-	if state, err := self(); err == nil {
+	read := self()
+	if err := mateRepositoryReadError(read); err == nil && read.Current() {
+		state, _ := read.Heard()
 		recordHQOrigin(stateDir, m, state)
 	}
 

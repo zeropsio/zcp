@@ -137,8 +137,8 @@ func leaseGroupsOnHQ(stateDir, appID string) []leaseGroupOnHQ {
 // terminalChangeOn is the newest change on branch only when it is merged or
 // dropped. An accepted open change deliberately remains non-terminal.
 func terminalChangeOn(changes []hq.MateChange, repo, branch string) *hq.MateChange {
-	newest := hq.LatestChangeOn(changes, repo, branch)
-	if newest == nil || !newest.Settled() {
+	newest, known := (hq.MateState{Changes: changes}).ChangeOn(repo, branch)
+	if !known || newest == nil || !newest.Settled() {
 		return nil
 	}
 	return newest
@@ -240,16 +240,17 @@ func followLeaseSettlement(ctx context.Context, d devGitDeps) ([]string, bool) {
 	if err != nil {
 		return nil, false
 	}
-	frame, err := hqc.ReadMateState()
-	if err != nil {
-		return nil, false
+	read := hqc.ReadMate()
+	if !read.Current() {
+		return []string{read.Standing()}, false
 	}
+	frame, _ := read.Heard()
 	alive := d.alive
 	if alive == nil {
 		alive = workflow.ProcessAlive
 	}
 	lines, waiting := releaseSettledLeases(ctx, d.stateDir, frame.AppID, frame.Changes,
-		func(context.Context) (hq.MateState, error) { return hqc.ReadMateState() }, d.release, alive)
+		func(context.Context) (hq.MateState, error) { return currentMateState(hqc.ReadMate()) }, d.release, alive)
 	if d.client != nil && d.ssh != nil {
 		if err := pruneSettledBranches(ctx, d, hqc); err != nil {
 			lines = append(lines, fmt.Sprintf("settled Git branches: %v", err))
@@ -259,20 +260,26 @@ func followLeaseSettlement(ctx context.Context, d devGitDeps) ([]string, bool) {
 }
 
 func pruneSettledBranches(ctx context.Context, d devGitDeps, hqc hq.Client) error {
-	fresh, err := hqIdentity(d.rt).ReadMateState()
+	read := hqIdentity(d.rt).ReadMate()
+	state, err := currentMateState(read)
 	if err != nil {
 		return fmt.Errorf("read HQ state before branch cleanup: %w", err)
-	}
-	if fresh.Link != hq.MateLinkLinked || fresh.Mate == nil {
-		return nil
 	}
 	services, err := InventoryServices(d.stateDir, hqc.Address())
 	if err != nil {
 		return fmt.Errorf("find dev checkouts: %w", err)
 	}
 	deps := LeaseDepsFor(d.client, d.rt.ProjectID, d.stateDir, ops.NewSwarmFactory(&http.Client{Timeout: ops.LeaseCallTimeout}), nil, d.ssh, d.rt)
-	if err := ops.PruneInventoryBranches(ctx, deps, *fresh.Mate, services); err != nil {
+	if err := ops.PruneInventoryBranches(ctx, deps, state, services); err != nil {
 		return fmt.Errorf("prune local refs: %w", err)
 	}
 	return nil
+}
+
+func currentMateState(read hq.MateRead) (hq.MateState, error) {
+	if !read.Current() {
+		return hq.MateState{}, fmt.Errorf("%s", read.Standing())
+	}
+	state, _ := read.Heard()
+	return state, nil
 }

@@ -144,7 +144,7 @@ func TestLeaseStart_LPStartCut_UsesTheFrozenHeadAndKeepsTheExcludedChanges(t *te
 				}
 			}
 			// A retry's from cannot move either copy, even if HQ is unavailable.
-			gf.deps.StartSource.State = func() (hq.MateStateDocument, error) { return hq.MateStateDocument{}, errors.New("unheard") }
+			gf.deps.StartSource.State = func() hq.MateRead { return hq.MateRead{Kind: hq.MateUnheard} }
 			result, err = LeaseAcquireStart(t.Context(), gf.deps, []string{groupHQPool}, startTestRepo, startTestBranch, startTestWorking, LeaseStartRequest{})
 			if err != nil || len(result.Leases) != 1 || !result.Leases[0].Reused || result.Leases[0].Alias != "hqpool-3" {
 				t.Errorf("held branch acquire = %+v, %v", result, err)
@@ -165,9 +165,9 @@ func TestLeaseStart_LPStartMoved_HandsBackEveryReservationBeforeCut(t *testing.T
 			entries[0].AcceptedVersion++
 			moved.StartCandidates = map[string][]hq.StartCandidate{"web": entries}
 			firstState := gf.deps.StartSource.State
-			gf.deps.StartSource.State = func() (hq.MateStateDocument, error) {
+			gf.deps.StartSource.State = func() hq.MateRead {
 				if poolIsReserved(t, gf.hq) {
-					return hq.MateStateDocument{Link: hq.MateLinkLinked, Mate: &moved}, nil
+					return hq.HeardMateRead(moved, hq.MateLinkLinked)
 				}
 				return firstState()
 			}
@@ -252,7 +252,7 @@ func TestLeaseStart_LPStartOffer_OffersCurrentChoicesWithoutHoldingACopy(t *test
 			t.Parallel()
 			gf, state := newStartGroup(t)
 			if tc.unheard {
-				gf.deps.StartSource.State = func() (hq.MateStateDocument, error) { return hq.MateStateDocument{Mate: state}, nil }
+				gf.deps.StartSource.State = func() hq.MateRead { return hq.HeardMateRead(*state, hq.MateLinkNotLinked) }
 			}
 			if tc.gitDown {
 				gf.deps.StartSource.Ref = func(context.Context, string, string) (string, error) { return "", errors.New("git did not answer") }
@@ -294,8 +294,8 @@ func newStartGroup(t *testing.T) (*groupFixture, *hq.MateState) {
 		},
 	}}
 	gf.deps.StartSource = LeaseStartSource{
-		State: func() (hq.MateStateDocument, error) {
-			return hq.MateStateDocument{Link: hq.MateLinkLinked, Mate: state}, nil
+		State: func() hq.MateRead {
+			return hq.HeardMateRead(*state, hq.MateLinkLinked)
 		},
 		Ref: func(context.Context, string, string) (string, error) { return "", nil },
 	}

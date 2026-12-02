@@ -78,7 +78,7 @@ func TestInventory_INWire_EmitsTheContractTwoFixture(t *testing.T) {
 	}
 }
 
-// witness: cmd/zcp/inventory.go | if err != nil && !errors.Is(err, hq.ErrMateStateAbsent) { → if err != nil && errors.Is(err, hq.ErrMateStateAbsent) {
+// witness: cmd/zcp/inventory.go | if read.Kind == hq.MateUnreadable { → if read.Kind == hq.MateAbsent {
 func TestInventory_INState_DistinguishesUnreadableFromAbsent(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {

@@ -239,7 +239,7 @@ func TestStatus_PoolDevHalf_ReadsNoCheckoutOriginOverSSH(t *testing.T) {
 	if services[0].HQCheckoutOrigin != "" || services[0].HQOriginPending != "" {
 		t.Errorf("status names a checkout origin of the pool: %+v", services[0])
 	}
-	for _, line := range hqKeptOnGitHub(stateDir, false) {
+	for _, line := range hqKeptOnGitHub(stateDir, mergeGuidance{known: true}) {
 		if strings.Contains(line, testPool) {
 			t.Errorf("develop's start names a checkout of the pool: %s", line)
 		}

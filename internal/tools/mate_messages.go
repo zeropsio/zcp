@@ -64,7 +64,17 @@ func RegisterMateMessages(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info) 
 		if err != nil {
 			return convertError(causedError(err, platform.ErrAPIError, peersFailure(err, "your person's Mates could not be listed"), "")), nil, nil
 		}
-		return textResult(listMates(peers, chiefProject(rt))), nil, nil
+		read := hqIdentity(rt).ReadMate()
+		chief, _ := read.Chief()
+		var project string
+		if chief != nil {
+			project = chief.ProjectID
+		}
+		words := listMates(peers, project)
+		if standing := read.Standing(); standing != "" {
+			words += "\n" + standing
+		}
+		return textResult(words), nil, nil
 	})
 
 	mcp.AddTool(srv, &mcp.Tool{
@@ -136,21 +146,6 @@ func peerLines(peers []hq.Peer, chief string) string {
 		fmt.Fprintf(&b, "\n- %s: %s; projectId %s", label, peerState(p), p.ProjectID)
 	}
 	return b.String()
-}
-
-// chiefProject is the project of the person's Chief, as the Mate's state
-// names it (docs/spec-mate.md §2.8), "" while no state is heard or it names
-// none. HQ's peers do not mark the Chief, so the list does.
-func chiefProject(rt runtime.Info) string {
-	doc, err := hqIdentity(rt).ReadMateState()
-	if err != nil {
-		return ""
-	}
-	state, err := doc.Heard()
-	if err != nil || state.Chief == nil {
-		return ""
-	}
-	return state.Chief.ProjectID
 }
 
 const noPeers = "Your person has no other Mates you can message."

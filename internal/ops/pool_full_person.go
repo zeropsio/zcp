@@ -167,17 +167,18 @@ func poolWorkNames(d LeaseDeps, records []leaseRecord) map[string]string {
 	if d.StartSource.State == nil || len(records) == 0 {
 		return nil
 	}
-	doc, _ := d.StartSource.State()
+	read := d.StartSource.State()
+	app, _ := read.App()
 	out := make(map[string]string, len(records))
 	for _, r := range records {
 		if handle, crew := strings.CutPrefix(r.Branch, "crewtree/"); r.HolderID != "" && crew && handle != "" {
 			out[r.alias()] = handle + "'s crew copy"
 			continue
 		}
-		if r.HQ == nil || doc.Mate == nil || doc.Mate.AppID == nil || *doc.Mate.AppID != r.HQ.AppID {
+		if r.HQ == nil || app == nil || *app != r.HQ.AppID {
 			continue
 		}
-		if change := hq.LatestChangeOn(doc.Mate.Changes, r.HQ.Repo, r.Branch); change != nil {
+		if change, known := read.ChangeOn(r.HQ.Repo, r.Branch); known && change != nil {
 			kind := "Change"
 			if change.State == hq.ChangeOpen && change.Standing.Draft != nil {
 				kind = "Draft"

@@ -156,7 +156,7 @@ func reservationStartRefusal(branch, pool string) error {
 
 // LeaseStartSource reads the current facts before an agent starts a branch.
 type LeaseStartSource struct {
-	State func() (hq.MateStateDocument, error)
+	State func() hq.MateRead
 	Ref   func(ctx context.Context, remote, ref string) (string, error)
 }
 
@@ -409,11 +409,10 @@ func planLeaseStart(ctx context.Context, source LeaseStartSource, remote, branch
 	if head != "" {
 		return leaseStartDecision{}, nil, nil
 	}
-	state, err := readLeaseStartState(source, app)
+	read, candidates, preference, err := readLeaseStartState(source, app, repo)
 	if err != nil {
 		return leaseStartDecision{}, nil, err
 	}
-	candidates := state.StartCandidates[repo]
 	if from != "" && request.Base == nil && request.Ask == nil && request.Combine == nil && topology.IsCommitID(from) {
 		for _, c := range candidates {
 			if c.AcceptedHead != from {
@@ -428,13 +427,13 @@ func planLeaseStart(ctx context.Context, source LeaseStartSource, remote, branch
 	}
 	var own []hq.MateChange
 	if request.Combine != nil {
-		for _, change := range state.Changes {
-			if change.Repo == repo {
-				own = append(own, change)
-			}
+		var complete bool
+		own, complete = read.Changes(repo)
+		if !complete {
+			return leaseStartDecision{}, nil, leaseStartUnavailable(read.ChangeReadError(repo).Error())
 		}
 	}
-	decision, err := decideStart(candidates, state.NewWorkStart, request, own)
+	decision, err := decideStart(candidates, preference, request, own)
 	if err != nil {
 		return leaseStartDecision{}, nil, err
 	}
@@ -448,28 +447,39 @@ func planLeaseStart(ctx context.Context, source LeaseStartSource, remote, branch
 	return decision, nil, nil
 }
 
-func readLeaseStartState(source LeaseStartSource, app string) (hq.MateState, error) {
+func readLeaseStartState(source LeaseStartSource, app, repo string) (hq.MateRead, []hq.StartCandidate, string, error) {
 	if source.State == nil {
-		return hq.MateState{}, leaseStartUnavailable("HQ did not answer with the current starting choices.")
+		return hq.MateRead{}, nil, "", leaseStartUnavailable("HQ did not answer with the current starting choices.")
 	}
-	doc, err := source.State()
-	if err != nil || doc.Link != hq.MateLinkLinked || doc.Mate == nil || doc.Mate.AppID == nil || *doc.Mate.AppID != app || doc.Mate.StartCandidates == nil {
-		return hq.MateState{}, leaseStartUnavailable("HQ did not answer with the current starting choices.")
+	read := source.State()
+	if !read.Current() {
+		return read, nil, "", leaseStartUnavailable(read.Standing())
 	}
-	switch doc.Mate.NewWorkStart {
+	appID, appKnown := read.App()
+	if !appKnown {
+		return read, nil, "", leaseStartUnavailable(read.FactError("appId").Error())
+	}
+	if appID == nil || *appID != app {
+		return read, nil, "", leaseStartUnavailable("This Mate is no longer in the repository's application.")
+	}
+	candidates, known := read.StartCandidates(repo)
+	if !known {
+		return read, nil, "", leaseStartUnavailable(read.FactError("startCandidates").Error())
+	}
+	preference, _ := read.NewWorkStart()
+	switch preference {
 	case hq.NewWorkAsk, hq.NewWorkMain, hq.NewWorkNewest:
-		return *doc.Mate, nil
+		return read, candidates, preference, nil
 	default:
-		return hq.MateState{}, leaseStartUnavailable("HQ did not answer with the current starting preference.")
+		return read, nil, "", leaseStartUnavailable("HQ did not answer with the current starting preference.")
 	}
 }
 
 func verifyLeaseStart(source LeaseStartSource, app, repo string, base *topology.ChangeVersion, head string) error {
-	state, err := readLeaseStartState(source, app)
+	_, candidates, _, err := readLeaseStartState(source, app, repo)
 	if err != nil {
 		return fmt.Errorf("verify starting version: %w", err)
 	}
-	candidates := state.StartCandidates[repo]
 	i := startCandidate(candidates, base.Number)
 	if i < 0 || candidates[i].AcceptedVersion != base.Version || candidates[i].AcceptedHead != head || !topology.IsCommitID(head) {
 		return LeaseBaseMoved()

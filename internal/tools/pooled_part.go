@@ -47,7 +47,7 @@ type partRepositories interface {
 	OpenChangeOnBranch(ctx context.Context, repo, branch string) (*hq.Change, error)
 	SeedChange(ctx context.Context, repo string, number int) (hq.Change, error)
 	CloseChange(ctx context.Context, repo string, number int) (hq.Change, error)
-	ReadMateState() (hq.MateState, error)
+	ReadMate() hq.MateRead
 }
 
 // pooledBirth is one call's way to create a Mate's plan's parts: the server's
@@ -678,12 +678,15 @@ func (b *pooledBirth) closeSetupLeftOpen(ctx context.Context, repos partReposito
 // in from the origin connected to it, as the Mate's state names one, or
 // made empty by a person.
 func unbornMainRefusal(repos partRepositories, full, repository string) error {
-	if state, err := repos.ReadMateState(); err == nil {
-		if origin := originOf(state.Repos, repository); origin != "" {
-			return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-				fmt.Sprintf("%s has no %s yet (refused): HQ brings it in from %s, the origin connected to it, which takes a moment after the person connects it — or that repository holds no commit yet", full, hqBase, origin),
-				"Nothing was opened, written or imported. Send the same plan again once HQ holds main; if the repository at the origin is empty, a person pushes its first commit there.")
-		}
+	read := repos.ReadMate()
+	rows, known := read.Repos()
+	if !known {
+		return pooledHQError(fmt.Sprintf("%s has no %s and its origin is unknown. Nothing was opened, written or imported", full, hqBase), read.FactError("repos"))
+	}
+	if origin := originOf(rows, repository); origin != "" {
+		return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+			fmt.Sprintf("%s has no %s yet (refused): HQ brings it in from %s, the origin connected to it, which takes a moment after the person connects it — or that repository holds no commit yet", full, hqBase, origin),
+			"Nothing was opened, written or imported. Send the same plan again once HQ holds main; if the repository at the origin is empty, a person pushes its first commit there.")
 	}
 	return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 		fmt.Sprintf("%s has no %s (refused): a person made it empty, and HQ lands a Mate's first change only onto the empty first commit of a repository HQ made, so zcp cannot seed it", full, hqBase),
@@ -715,12 +718,13 @@ func poolPartsOf(parts []pooledPlanPart) []ops.PoolPart {
 // stopped while main was empty) that main does not hold: the Mate's changes
 // as HQ lists them in its state are the one source of which are open.
 func (b *pooledBirth) closeSeedsLeftOpen(ctx context.Context, repos partRepositories, scratch *hq.Scratch, full, repository string) error {
-	state, err := repos.ReadMateState()
-	if err != nil {
-		return pooledHQError("Could not read this Mate's changes in "+full, err)
+	read := repos.ReadMate()
+	changes, complete := read.Changes(repository)
+	if !complete {
+		return pooledHQError("Could not read this Mate's changes in "+full, read.ChangeReadError(repository))
 	}
-	for _, c := range state.Changes {
-		if c.Repo != repository || c.Title == nil || !ops.SeedLeftOpen(*c.Title, c.State) {
+	for _, c := range changes {
+		if c.Title == nil || !ops.SeedLeftOpen(*c.Title, c.State) {
 			continue
 		}
 		if err := b.closeOrphanedSeed(ctx, repos, scratch, repository, c.Number, c.Branch); err != nil {

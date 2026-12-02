@@ -50,7 +50,7 @@ func leaseSyncInputRefusal(input LeaseInput) error {
 // a fast-forward when the lease has no commits of its own since, a merge
 // otherwise, never a rebase, and syncs again. err as it is for any other
 // refusal, any other lease, no reader, or a state that names no such change.
-func corePushSyncRefusal(err error, stateDir, alias string, read func() *hq.MateState) error {
+func corePushSyncRefusal(err error, stateDir, alias string, read func() hq.MateRead) error {
 	var pe *platform.PlatformError
 	if read == nil || !errors.As(err, &pe) || pe.Code != platform.ErrGitPushNonFastForward {
 		return err
@@ -62,13 +62,12 @@ func corePushSyncRefusal(err error, stateDir, alias string, read func() *hq.Mate
 	}
 	l := leases[i]
 	state := read()
-	if state == nil || state.AppID == nil || *state.AppID != l.appID {
+	app, known := state.App()
+	if !known || app == nil || *app != l.appID {
 		return err
 	}
-	for _, c := range state.Changes {
-		if c.Repo != l.repo || c.Branch != l.branch || !hq.ChangeIsOpen(c.State) || !c.CorePushAtHead() {
-			continue
-		}
+	c, known := state.ChangeOn(l.repo, l.branch)
+	if known && c != nil && hq.ChangeIsOpen(c.State) && c.CorePushAtHead() {
 		named := *pe
 		named.Suggestion = fmt.Sprintf("HQ brought main into #%d after #%d merged: origin's %s is HQ's merge commit on what this lease had, and %s lacks it. Bring it in through zcp, which holds HQ's credential — `zcp git %s fetch origin`, then `zcp git %s merge --no-edit origin/%s`, a fast-forward when the lease has no commits of its own since, a merge otherwise; never rebase, never force-push, never a plain ssh git, which has no credential for HQ and none of the old file contents the checkout leaves on HQ — then sync again: %s",
 			c.Number, c.CorePush.Landed, l.branch, alias, alias, alias, l.branch, ops.LeaseSyncCall(alias))

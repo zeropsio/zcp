@@ -1280,30 +1280,30 @@ func (c *relayCall) allows(repo string) bool {
 // person keeps the code on is the call's Mirror too.
 func (c *relayCall) liveOrigin() string {
 	repo := c.relay.LiveOrigin
-	doc, err := c.relay.Identity.ReadMateState()
-	var state hq.MateState
-	if err == nil {
-		state, err = doc.Heard()
-	}
-	if err != nil {
-		c.say(fmt.Sprintf("The Mate's origin of %s is unknown: %v", repo.Repo, mate.StateReadError(err)))
+	read := c.relay.Identity.ReadMate()
+	app, appKnown := read.App()
+	if !appKnown {
+		c.say(fmt.Sprintf("The Mate's origin of %s is unknown: %v", repo.Repo, mate.StateReadError(read.FactError("appId"))))
 		return ""
 	}
-	if standing := doc.Standing(); standing != "" {
+	if standing := read.Standing(); standing != "" {
 		c.say(standing)
 	}
-	if state.AppID == nil || *state.AppID != repo.AppID {
+	if app == nil || *app != repo.AppID {
 		return ""
 	}
-	for _, r := range state.Repos {
-		if r.Name == repo.Repo && r.Origin != nil {
-			if r.Origin.Mode == hq.OriginOnGitHub {
-				c.relay.Mirror = r.Origin.URL
-			}
-			return r.Origin.URL
-		}
+	row, known := read.Repo(repo.Repo)
+	if !known {
+		c.say(fmt.Sprintf("The Mate's origin of %s is unknown: %v", repo.Repo, read.FactError("repos")))
+		return ""
 	}
-	return ""
+	if row == nil || row.Origin == nil {
+		return ""
+	}
+	if row.Origin.Mode == hq.OriginOnGitHub {
+		c.relay.Mirror = row.Origin.URL
+	}
+	return row.Origin.URL
 }
 
 // cached answers request (git's credential attributes, as hq.AnswerGit

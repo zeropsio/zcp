@@ -210,8 +210,8 @@ func previewRepo(state *hq.MateState, repo string) *hq.MateRepo {
 	return nil
 }
 
-func previewMain(state *hq.MateState, repo string) string {
-	if row := previewRepo(state, repo); row != nil && row.MainHead != nil {
+func previewMain(read hq.MateRead, repo string) string {
+	if row, known := read.Repo(repo); known && row != nil && row.MainHead != nil {
 		return *row.MainHead
 	}
 	return ""
@@ -285,18 +285,19 @@ func previewTakeReceipt(ctx context.Context, hqc hq.Client, work *previewWork, t
 }
 
 func previewQueuedMain(work *previewWork) (string, error) {
-	doc, err := work.read()
-	if err != nil {
-		return "", fmt.Errorf("read the Preview queue before Take: %w", err)
+	read := work.read()
+	if !read.Current() {
+		return "", fmt.Errorf("the Preview queue is unavailable before Take. %s", read.Standing())
 	}
-	if doc.Link != hq.MateLinkLinked || doc.Mate == nil {
-		return "", fmt.Errorf("the Preview queue is unavailable before Take")
+	builds, known := read.PreviewBuilds()
+	if !known {
+		return "", fmt.Errorf("read the Preview queue before Take: %w", read.FactError("previewBuilds"))
 	}
-	current := previewBuildOn(doc.Mate, work.build.ID)
-	if current == nil || current.Head != work.build.Head || previewAdmission(doc.Link, *current) != previewTake {
+	current := previewBuildOn(builds, work.build.ID)
+	if current == nil || current.Head != work.build.Head || previewAdmission(read.Link, *current) != previewTake {
 		return "", nil
 	}
-	main := previewMain(doc.Mate, work.build.Repo)
+	main := previewMain(read, work.build.Repo)
 	if main == "" {
 		return "", fmt.Errorf("the repository main is unavailable before Take")
 	}
@@ -327,9 +328,9 @@ func previewTakeCanRetry(err error) bool {
 
 func reconcilePreviewTake(ctx context.Context, work *previewWork, take hq.PreviewBuildTake) (hq.PreviewBuildReceipt, error) {
 	for {
-		doc, readErr := work.read()
-		if readErr == nil && doc.Link == hq.MateLinkLinked && doc.Mate != nil {
-			current := previewBuildOn(doc.Mate, work.build.ID)
+		read := work.read()
+		if builds, known := read.PreviewBuilds(); read.Current() && known {
+			current := previewBuildOn(builds, work.build.ID)
 			if current != nil && current.Head == take.Head && current.Main == take.Main && current.State == hq.PreviewBuildBuilding && current.TakeID != "" && len(take.Stages) > 0 {
 				return hq.PreviewBuildReceipt{BuildID: work.build.ID, TakeID: current.TakeID, State: current.State}, nil
 			}
@@ -340,10 +341,10 @@ func reconcilePreviewTake(ctx context.Context, work *previewWork, take hq.Previe
 	}
 }
 
-func previewBuildOn(state *hq.MateState, id string) *hq.PreviewBuild {
-	for i := range state.PreviewBuilds {
-		if state.PreviewBuilds[i].ID == id {
-			return &state.PreviewBuilds[i]
+func previewBuildOn(builds []hq.PreviewBuild, id string) *hq.PreviewBuild {
+	for i := range builds {
+		if builds[i].ID == id {
+			return &builds[i]
 		}
 	}
 	return nil

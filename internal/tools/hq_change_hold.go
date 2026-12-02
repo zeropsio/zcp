@@ -16,10 +16,8 @@ import (
 // record and the Mate's own state, the only word on which one is open,
 // could not be read: nothing was written, and nothing is kept. where names
 // the branch or repository looked at.
-func describeStateUnknown(address, where string, err error) string {
-	return fmt.Sprintf("Nothing was written. Whether work is open %s is unknown because HQ at %s did not tell (%s). "+
-		`Call describe-change again once HQ answers; if it still does not, tell the person HQ is not answering.`,
-		where, address, hqNotServingWords(err))
+func describeStateUnknown(where string, err error) string {
+	return fmt.Sprintf("Nothing was asked. Whether work is open %s is unknown (%v). Call describe-change again once the Mate's state can be read.", where, err)
 }
 
 // hqChangeHoldWait bounds how long a describe waits for its change while

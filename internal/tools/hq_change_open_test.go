@@ -107,7 +107,7 @@ func TestOpenChange_HCOpenWords_NamesTheDraftUntilAccept(t *testing.T) {
 			}}
 			target := changeTarget{AppID: app, Repo: "web", Branch: "feature"}
 			state := hq.MateState{AppID: &app, Changes: tc.known}
-			if got := openChangeWords(target, "", repoRoute{}, nil, opened, "", state, true); !strings.HasPrefix(got, tc.want) {
+			if got := openChangeWords(target, "", repoRoute{}, nil, opened, "", hq.HeardMateRead(state, hq.MateLinkLinked), true); !strings.HasPrefix(got, tc.want) {
 				t.Errorf("open answer = %q, want it to start with %q", got, tc.want)
 			}
 		})
@@ -324,7 +324,7 @@ func TestOpenChange_HCBranchRead_MatchesTheAddressedBranch(t *testing.T) {
 			}}
 			lost := &hq.RefusedError{Status: http.StatusBadGateway}
 			target := changeTarget{AppID: app, Repo: "web", Branch: "feature"}
-			opened, refusal := openUnanswered(target, target.Branch, lost, 0, state, nil, nil)
+			opened, refusal := openUnanswered(target, target.Branch, lost, 0, state, nil)
 			if opened.Change.Number != tc.wantNumber {
 				t.Fatalf("answered change #%d, want #%d", opened.Change.Number, tc.wantNumber)
 			}
@@ -622,9 +622,10 @@ func TestOpenChange_OpensTheChangeOnTheAgentsOwnBranch(t *testing.T) {
 	}
 	hqc, _ := openHQ(lab.hq.srv.Client(), lab.rt)
 	lab.snapshotMate(t.Context())
-	state, err := hqc.ReadMateState()
-	if err != nil || len(state.Changes) != 1 || state.Changes[0].Head == nil || *state.Changes[0].Head != lab.git("rev-parse", "HEAD") {
-		t.Fatalf("HQ's change does not hold the pushed branch: %+v (%v)", state.Changes, err)
+	read := hqc.ReadMate()
+	state, ok := read.Heard()
+	if !ok || len(state.Changes) != 1 || state.Changes[0].Head == nil || *state.Changes[0].Head != lab.git("rev-parse", "HEAD") {
+		t.Fatalf("HQ's change does not hold the pushed branch: %+v (%v)", state.Changes, read.Err())
 	}
 	if words, isError := lab.describe("appdev", describedWords); isError || !strings.Contains(words, `"described":true`) {
 		t.Errorf("the opened change could not be described: %s", words)

@@ -203,13 +203,14 @@ func TestWorkBuildState_HCWorkState_KeepsHQsVerdictAndWorkBuild(t *testing.T) {
 			if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			doc, err := hq.NewFileMateStateSource(path, "project").Read()
+			doc := hq.NewFileMateStateSource(path, "project").Read()
+			err := doc.Err()
 			if err != nil {
 				t.Fatal(err)
 			}
-			state, err := doc.Heard()
-			if err != nil {
-				t.Fatal(err)
+			state, heard := doc.Heard()
+			if !heard {
+				t.Fatal(doc.Err())
 			}
 			if len(state.Repos) != 1 || len(state.Changes) != 1 {
 				t.Fatalf("decoded %d repositories and %d changes, want one of each", len(state.Repos), len(state.Changes))

@@ -69,7 +69,7 @@ func TestHQPass_HWPoolApp_RecordsTheRepositoryInTheNewApplication(t *testing.T) 
 				t.Fatal("could not open HQ")
 			}
 			app := "new"
-			self := func() (hq.MateState, error) { return hq.MateState{AppID: &app}, nil }
+			self := func() hq.MateRead { return hq.HeardMateRead(hq.MateState{AppID: &app}, hq.MateLinkLinked) }
 			ssh := &hostLogSSH{}
 			line, wired := passHQPair(t.Context(), doer, ssh, rt, stateDir, hqc, self, hqc.Address(), testPool)
 			if wired != tt.wired || (tt.wantReport != "" && !strings.Contains(line, tt.wantReport)) {

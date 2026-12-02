@@ -107,7 +107,7 @@ func renderHQChanges(b *strings.Builder, env StateEnvelope) {
 		return
 	}
 	if env.HQChangesAsLastRead {
-		fmt.Fprintln(b, "Changes (zcp's record; no state heard):")
+		fmt.Fprintln(b, "Changes (zcp's records):")
 	} else {
 		fmt.Fprintln(b, "Changes (as HQ last sent it):")
 	}

@@ -59,21 +59,24 @@ func handleCloseChange(
 	}
 	result := changeCloseResult{Service: strings.TrimSpace(input.Service), Branch: target.Branch}
 
-	state, err := hqc.ReadMateState()
+	read := hqc.ReadMate()
+	state, err := target.readState(read)
 	if why := accessRefusal(err); why != "" {
 		result.Message = closeAccessRefusedWords(why)
 		return jsonResult(result), nil, nil
 	}
 	if err != nil {
 		return convertError(platform.NewPlatformError(platform.ErrAPIError,
-			fmt.Sprintf("Nothing was closed. Whether this Mate has work open on %q in %q is unknown because HQ at %s did not tell (%s).", target.Branch, target.Repo, hqc.Address(), hqNotServingWords(err)),
+			fmt.Sprintf("Nothing was asked. Whether this Mate has work open on %q in %q is unknown (%v).", target.Branch, target.Repo, err),
 			`Call zerops_workflow action="close-change" again once HQ answers.`), WithRecoveryStatus()), nil, nil
 	}
 	kept := changesIn(hqChanges(stateDir), target.AppID, target.Repo)
-	place := repoDevHost(stateDir, target.AppID, target.Repo).readingCopy(classicCopyRead(ctx, ops.LeaseDeps{SSH: ssh, StateDir: stateDir}, rt), target.Repo)
-	if learned := learnDescribedLandings(stateDir, target, kept, state, place); learned != "" {
-		result.Message = learned + " Nothing else was closed."
-		return jsonResult(result), nil, nil
+	if read.Current() {
+		place := repoDevHost(stateDir, target.AppID, target.Repo).readingCopy(classicCopyRead(ctx, ops.LeaseDeps{SSH: ssh, StateDir: stateDir}, rt), target.Repo)
+		if learned := learnDescribedLandings(stateDir, target, kept, state, place); learned != "" {
+			result.Message = learned + " Nothing else was closed."
+			return jsonResult(result), nil, nil
+		}
 	}
 	pick, err := target.pick(&state, kept, changeVerbClose)
 	if err != nil {

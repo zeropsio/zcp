@@ -170,7 +170,8 @@ func readPoolPartHQOrigin(ctx context.Context, rt runtime.Info, meta *workflow.S
 	}
 	if !found {
 		e.said = fmt.Sprintf("its repository in HQ holds no %s yet", hqBase)
-		e.fix = fmt.Sprintf("The part's work reaches %s in HQ through a change %s merges; call again once one has.", hqBase, whoMerges(mergeLimitedHeard(hqIdentity(rt))))
+		guide := mergeGuidanceOf(hqIdentity(rt).ReadMate())
+		e.fix = fmt.Sprintf("The part's work reaches %s in HQ through a change %s merges. Call again once one has.", hqBase, guide.who()) + guide.note()
 		return nil, e
 	}
 	body := ""

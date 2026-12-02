@@ -81,18 +81,16 @@ func RegisterMirror(srv *mcp.Server, httpClient hq.Doer, projectID string) {
 		ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 		defer cancel()
 		once := client.Once()
-		doc, err := identity.ReadMateState()
-		var state hq.MateState
-		if err == nil {
-			state, err = doc.Heard()
-		}
+		read := identity.ReadMate()
+		err = mateRepositoryReadError(read)
 		if err != nil {
 			return convertError(causedError(err, platform.ErrAPIError, fmt.Sprintf("The Mate's state could not be read, so whether %s already has a remote is unknown and nothing was asked: %v. Ask again later.", req.Repo, mate.StateReadError(err)), "")), nil, nil
 		}
-		if state.AppID == nil {
-			return convertError(platform.NewPlatformError(platform.ErrPrerequisiteMissing, strings.TrimSpace("HQ holds this Mate in no application yet, so it has no repository to connect and nothing was asked. "+doc.Standing()), "")), nil, nil
+		app, _ := read.App()
+		if app == nil {
+			return convertError(platform.NewPlatformError(platform.ErrPrerequisiteMissing, strings.TrimSpace("HQ holds this Mate in no application yet, so it has no repository to connect and nothing was asked. "+read.Standing()), "")), nil, nil
 		}
-		repos, err := once.AppRepos(ctx, *state.AppID)
+		repos, err := once.AppRepos(ctx, *app)
 		if err != nil {
 			return convertError(causedError(err, platform.ErrAPIError, fmt.Sprintf("HQ could not be read, so whether %s already has a remote is unknown and nothing was asked: %v. Ask again later.", req.Repo, err), "")), nil, nil
 		}
@@ -100,7 +98,7 @@ func RegisterMirror(srv *mcp.Server, httpClient hq.Doer, projectID string) {
 		if err != nil {
 			return convertError(err), nil, nil
 		}
-		if standing := doc.Standing(); standing != "" {
+		if standing := read.Standing(); standing != "" {
 			answer.NextActions += " " + standing
 		}
 		return jsonResult(answer), nil, nil

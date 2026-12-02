@@ -54,49 +54,39 @@ func hqLeaseBranches(stateDir string) []hqLeaseBranch {
 	return out
 }
 
-// hqStateNow is the Mate's state as the link last heard it.
-func hqStateNow(rt runtime.Info) *hq.MateState {
-	doc, err := hqIdentity(rt).ReadMateState()
-	if err != nil {
-		return nil
-	}
-	state, err := doc.Heard()
-	if err != nil {
-		return nil
-	}
-	return &state
-}
-
-// statusHQChanges reads the last-heard state once for changes and unresolved
-// app findings. Without a state, only the ledger's changes remain.
+// statusHQChanges reads changes and findings from one state. Unread entries
+// leave the ledger intact and are named alongside the entries that decoded.
 func statusHQChanges(rt runtime.Info, stateDir string, now time.Time, includeProblems bool) (changes []workflow.HQRepoChanges, asLastRead bool, problems []hq.Problem, standing string, state *hq.MateState) {
 	local, leases := hqChanges(stateDir), hqLeaseBranches(stateDir)
 	if !rt.MateEnabled {
 		kept := hqChangesStatus(local, leases, now, nil)
 		return kept, len(kept) > 0, nil, "", nil
 	}
-	doc, err := hqIdentity(rt).ReadMateState()
-	if err != nil {
-		return hqChangesStatus(local, leases, now, nil), true, nil, fmt.Sprintf("HQ cannot be reached (%v).", err), nil
+	read := hqIdentity(rt).ReadMate()
+	heard, ok := read.Heard()
+	standing = read.Standing()
+	if !ok {
+		return hqChangesStatus(local, leases, now, nil), true, nil, standing, nil
 	}
-	heard, err := doc.Heard()
+	if _, known := read.App(); !known {
+		standing = joinNext(standing, read.FactError("appId").Error()+".")
+	}
+	if err := read.ChangeReadError(""); err != nil {
+		standing = joinNext(standing, err.Error())
+	}
 	if includeProblems {
-		problems = hqStateProblems(heard)
-	}
-	if err != nil || doc.Link != hq.MateLinkLinked {
-		standing = "HQ has not sent the Mate's state."
-		if doc.Link != hq.MateLinkLinked {
-			standing = "HQ cannot be reached. " + doc.Standing()
+		problems = hqStateProblems(read)
+		if _, known := read.Problems(); !known {
+			standing = joinNext(standing, read.FactError("problems").Error()+".")
 		}
-		return hqChangesStatus(local, leases, now, nil), true, problems, standing, nil
 	}
-	return hqChangesStatus(local, leases, now, &heard), false, problems, "", &heard
+	return hqChangesStatus(local, leases, now, &heard), false, problems, standing, &heard
 }
 
 // hqStateProblems forwards every HQ finding from the last-heard state.
 // The same finding can occur at app, change and validation level; render an
 // identical finding once, without choosing a verdict or dropping distinct ones.
-func hqStateProblems(state hq.MateState) []hq.Problem {
+func hqStateProblems(read hq.MateRead) []hq.Problem {
 	var problems []hq.Problem
 	add := func(findings []hq.Problem) {
 		for _, finding := range findings {
@@ -105,8 +95,11 @@ func hqStateProblems(state hq.MateState) []hq.Problem {
 			}
 		}
 	}
-	add(state.Problems)
-	for _, change := range state.Changes {
+	if findings, known := read.Problems(); known {
+		add(findings)
+	}
+	changes, _ := read.Changes("")
+	for _, change := range changes {
 		add(change.Problems)
 		if change.RecipeValidation != nil {
 			add(change.RecipeValidation.Problems)
@@ -223,8 +216,8 @@ func landedOn(state *hq.MateState, appID, repo, branch string) *workflow.HQChang
 	if state == nil || state.AppID == nil || *state.AppID != appID {
 		return nil
 	}
-	c := hq.LatestChangeOn(state.Changes, repo, branch)
-	if c == nil || !c.OnMain() {
+	c, known := state.ChangeOn(repo, branch)
+	if !known || c == nil || !c.OnMain() {
 		return nil
 	}
 	return &workflow.HQChangeLine{Number: c.Number, Branch: branch, Merged: c.State == hq.ChangeMerged, LandedWith: c.CarriedBy(),
@@ -291,7 +284,7 @@ func changeUpdatedWords(told *workflow.HQChangeTold, now time.Time) string {
 // them. read (nil: none) reads the Mate's state once, only when there is a
 // group to name; its standing now is said then, the ledger's as last read
 // when it answers nil.
-func leaseGroupChanges(stateDir string, views []ops.LeaseView, read func() *hq.MateState) string {
+func leaseGroupChanges(stateDir string, views []ops.LeaseView, read func() hq.MateRead) string {
 	leases := hqLeaseBranches(stateDir)
 	var groups []hqLeaseBranch
 	for _, v := range views {
@@ -308,8 +301,19 @@ func leaseGroupChanges(stateDir string, views []ops.LeaseView, read func() *hq.M
 		return ""
 	}
 	var state *hq.MateState
+	var standing string
 	if read != nil {
-		state = read()
+		got := read()
+		standing = got.Standing()
+		if heard, ok := got.Heard(); ok {
+			state = &heard
+			for _, group := range groups {
+				if _, known := got.ChangeOn(group.repo, group.branch); !known {
+					standing = joinNext(standing, got.ChangeReadError(group.repo).Error())
+					break
+				}
+			}
+		}
 	}
 	changes := hqChanges(stateDir)
 	named := make([]string, 0, len(groups))
@@ -320,7 +324,7 @@ func leaseGroupChanges(stateDir string, views []ops.LeaseView, read func() *hq.M
 	if state == nil {
 		prefix = "Work in HQ by branch, as last read: "
 	}
-	return prefix + strings.Join(named, "; ") + "."
+	return joinNext(prefix+strings.Join(named, "; ")+".", standing)
 }
 
 // groupChangeWords is what lease status says of the change on group g's
@@ -361,7 +365,19 @@ func landedSaid(line workflow.HQChangeLine) string {
 // words then do not name. open is the ledger's open change words name, its
 // Told the standing they name it with; nil for none.
 func groupChange(changes []workflow.HQChange, state *hq.MateState, g hqLeaseBranch) (words string, landed *workflow.HQChangeLine, open *workflow.HQChange) {
-	words, landed = "no change yet", landedOn(state, g.appID, g.repo, g.branch)
+	words, landed = "change not read", landedOn(state, g.appID, g.repo, g.branch)
+	if state != nil && state.AppID != nil && *state.AppID == g.appID {
+		if change, known := state.ChangeOn(g.repo, g.branch); known {
+			switch {
+			case change == nil:
+				words = "no change yet"
+			case hq.ChangeIsOpen(change.State):
+				words = mateChangeName(*change)
+			default:
+				words = fmt.Sprintf("change #%d %s", change.Number, change.State)
+			}
+		}
+	}
 	for _, c := range changesIn(changes, g.appID, g.repo) {
 		if c.Branch != g.branch {
 			continue
@@ -401,7 +417,7 @@ func groupAliases(leases []hqLeaseBranch, g hqLeaseBranch) []string {
 // answers nil. A change merged or landed with another names the branch's
 // leases still held, with the branch release; "" when no released lease is
 // of an HQ repository.
-func leaseReleaseChanges(stateDir string, released []ops.LeaseView, read func() *hq.MateState) string {
+func leaseReleaseChanges(stateDir string, released []ops.LeaseView, read func() hq.MateRead) string {
 	var groups []hqLeaseBranch
 	for _, v := range released {
 		branch := cmp.Or(v.Branch, hqBase)
@@ -417,8 +433,19 @@ func leaseReleaseChanges(stateDir string, released []ops.LeaseView, read func() 
 		return ""
 	}
 	var state *hq.MateState
+	var standing string
 	if read != nil {
-		state = read()
+		got := read()
+		standing = got.Standing()
+		if heard, ok := got.Heard(); ok {
+			state = &heard
+			for _, group := range groups {
+				if _, known := got.ChangeOn(group.repo, group.branch); !known {
+					standing = joinNext(standing, got.ChangeReadError(group.repo).Error())
+					break
+				}
+			}
+		}
 	}
 	changes, leases := hqChanges(stateDir), hqLeaseBranches(stateDir)
 	named := make([]string, 0, len(groups))
@@ -441,7 +468,7 @@ func leaseReleaseChanges(stateDir string, released []ops.LeaseView, read func() 
 	if state == nil {
 		prefix = strings.TrimSuffix(prefix, ": ") + ", as last read: "
 	}
-	return prefix + strings.Join(named, "; ") + "."
+	return joinNext(prefix+strings.Join(named, "; ")+".", standing)
 }
 
 // releaseOpenChangesWords is what the release handoff says of the open
@@ -459,8 +486,16 @@ func releaseOpenChangesWords(rt runtime.Info, stateDir string) string {
 		return ""
 	}
 	var state *hq.MateState
+	var standing string
 	if rt.MateEnabled {
-		state = hqStateNow(rt)
+		read := hqIdentity(rt).ReadMate()
+		standing = read.Standing()
+		if heard, ok := read.Heard(); ok {
+			state = &heard
+			if err := read.ChangeReadError(""); err != nil {
+				standing = joinNext(standing, err.Error())
+			}
+		}
 	}
 	slices.SortStableFunc(kept, func(a, b workflow.HQChange) int { return cmp.Compare(a.Number, b.Number) })
 	byRepo := map[string][]string{}
@@ -493,5 +528,5 @@ func releaseOpenChangesWords(rt runtime.Info, stateDir string) string {
 	if state == nil {
 		asLastRead = " (as last read)"
 	}
-	return "A release takes main as it is and leaves out work still open in " + strings.Join(named, ", and ") + asLastRead + "."
+	return joinNext("A release takes main as it is and leaves out work still open in "+strings.Join(named, ", and ")+asLastRead+".", standing)
 }

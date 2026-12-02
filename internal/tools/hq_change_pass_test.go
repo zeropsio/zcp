@@ -152,7 +152,7 @@ func TestHQChangeStanding_SaysOnlyWhatChanged(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			c := workflow.HQChange{AppID: labApp, Repo: "appsdev", Number: 6, Branch: "badge", Told: tt.told}
-			words, now := hqChangeStanding(c, tt.now, appsdevRoute(t), tt.leases, false)
+			words, now := hqChangeStanding(c, tt.now, appsdevRoute(t), tt.leases, mergeGuidance{known: true})
 			if strings.Contains(words, "(`git ") || strings.Contains(words, "own shell") {
 				t.Errorf("words %q run git outside the dev service or a lease", words)
 			}
@@ -244,7 +244,7 @@ func TestHQChangeStanding_CorePushAtHead_SaidOnce(t *testing.T) {
 			c := workflow.HQChange{AppID: labApp, Repo: "appsdev", Number: 6, Branch: "badge",
 				Told: &workflow.HQChangeTold{State: hq.ChangeOpen, Ready: &yes}}
 
-			words, now := hqChangeStanding(c, tt.now, appsdevRoute(t), tt.leases, false)
+			words, now := hqChangeStanding(c, tt.now, appsdevRoute(t), tt.leases, mergeGuidance{known: true})
 
 			if len(tt.want) == 0 && words != "" {
 				t.Errorf("said %q, want nothing", words)
@@ -268,7 +268,7 @@ func TestHQChangeStanding_CorePushAtHead_SaidOnce(t *testing.T) {
 			}
 
 			c.Told = &now
-			if again, _ := hqChangeStanding(c, tt.now, appsdevRoute(t), tt.leases, false); again != "" {
+			if again, _ := hqChangeStanding(c, tt.now, appsdevRoute(t), tt.leases, mergeGuidance{known: true}); again != "" {
 				t.Errorf("the next pass says again: %q", again)
 			}
 		})
@@ -359,9 +359,9 @@ func TestLeaseGroupChanges_CorePushAtHead_SaysItInEachLease(t *testing.T) {
 	state := &hq.MateState{AppID: &app, Changes: []hq.MateChange{badge,
 		{Repo: "appsdev", Number: 2, State: hq.ChangeOpen, Branch: "pool-previews", Head: &previews, Revision: &hq.ChangeRevision{Head: previews, State: hq.RevisionReady}, Mergeability: hq.MergeClean}}}
 
-	for name, read := range map[string]func() *hq.MateState{
-		"read now":     func() *hq.MateState { return state },
-		"as last read": func() *hq.MateState { return nil },
+	for name, read := range map[string]func() hq.MateRead{
+		"read now":     func() hq.MateRead { return hq.HeardMateRead(*state, hq.MateLinkLinked) },
+		"as last read": func() hq.MateRead { return hq.MateRead{} },
 	} {
 		got := leaseGroupChanges(stateDir, views, read)
 
@@ -396,17 +396,17 @@ func TestLeaseSyncRefusal_AfterHQsPush_NamesTheCause(t *testing.T) {
 			"Origin's mate-test-badge has commits lease hqpool-4 lacks ([rejected] (fetch first)), so nothing was pushed and no other lease was touched",
 			"Integrate origin/mate-test-badge in hqpool-4 over ssh, then sync again: zerops_lease action=sync lease=hqpool-4")
 	}
-	stateWith := func(push bool) func() *hq.MateState {
+	stateWith := func(push bool) func() hq.MateRead {
 		badge := corePushed(corePushMerge, push, false)
 		badge.Branch = "mate-test-badge"
-		return func() *hq.MateState {
-			return &hq.MateState{AppID: &app, Changes: []hq.MateChange{badge}}
+		return func() hq.MateRead {
+			return hq.HeardMateRead(hq.MateState{AppID: &app, Changes: []hq.MateChange{badge}}, hq.MateLinkLinked)
 		}
 	}
 
 	reads := 0
 	read := stateWith(true)
-	named := corePushSyncRefusal(nonFF(), stateDir, "hqpool-4", func() *hq.MateState { reads++; return read() })
+	named := corePushSyncRefusal(nonFF(), stateDir, "hqpool-4", func() hq.MateRead { reads++; return read() })
 
 	pe := refusalOf(t, named)
 	for _, want := range []string{"HQ brought main into #6 after #5 merged",
@@ -431,7 +431,7 @@ func TestLeaseSyncRefusal_AfterHQsPush_NamesTheCause(t *testing.T) {
 	}
 	other := platform.NewPlatformError(platform.ErrPermissionDenied, "Origin refused branch mate-test-badge", "Push a branch of your own")
 	reads = 0
-	if got := corePushSyncRefusal(other, stateDir, "hqpool-4", func() *hq.MateState { reads++; return read() }); got != other || reads != 0 {
+	if got := corePushSyncRefusal(other, stateDir, "hqpool-4", func() hq.MateRead { reads++; return read() }); got != other || reads != 0 {
 		t.Errorf("another refusal was changed (%v) or read the Mate's state %d times", got, reads)
 	}
 }
@@ -652,7 +652,7 @@ func TestLeaseGroupChanges_NamesEachGroupsChange(t *testing.T) {
 
 	got := leaseGroupChanges(stateDir, views, nil)
 
-	for _, want := range []string{"group appsdev@mate-test-badge: #6 (draft)", "group appsdev@pool-previews: no change yet"} {
+	for _, want := range []string{"group appsdev@mate-test-badge: #6 (draft)", "group appsdev@pool-previews: change not read"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("lease status lacks %q: %s", want, got)
 		}
@@ -680,7 +680,7 @@ func TestLeaseStatus_MergedBranchSaysSo_NotNoChangeYet(t *testing.T) {
 	lab.snapshotMate(t.Context())
 	views := []ops.LeaseView{{Alias: told, Branch: "fix-login"}, {Alias: unseen, Branch: "add-signup"}}
 
-	got := leaseGroupChanges(lab.stateDir, views, func() *hq.MateState { return hqStateNow(lab.rt) })
+	got := leaseGroupChanges(lab.stateDir, views, func() hq.MateRead { return hqIdentity(lab.rt).ReadMate() })
 
 	for _, want := range []string{"group appdev@fix-login: change #1 merged — release this lease", "group appdev@add-signup: change #2 merged — release this lease", "or start new work from main"} {
 		if !strings.Contains(got, want) {
@@ -731,9 +731,9 @@ func TestLeaseRelease_ResultNamesTheReleasedBranchsChange(t *testing.T) {
 	}
 	reads := 0
 
-	got := leaseReleaseChanges(lab.stateDir, views, func() *hq.MateState {
+	got := leaseReleaseChanges(lab.stateDir, views, func() hq.MateRead {
 		reads++
-		return hqStateNow(lab.rt)
+		return hqIdentity(lab.rt).ReadMate()
 	})
 
 	for _, want := range []string{"group appdev@fix-login: change #1 merged", kept, ops.LeaseReleaseBranchCall("fix-login", "", false),
@@ -749,7 +749,7 @@ func TestLeaseRelease_ResultNamesTheReleasedBranchsChange(t *testing.T) {
 		t.Errorf("the Mate's state was read %d times, want once", reads)
 	}
 
-	unanswered := leaseReleaseChanges(lab.stateDir, views[1:], func() *hq.MateState { return nil })
+	unanswered := leaseReleaseChanges(lab.stateDir, views[1:], func() hq.MateRead { return hq.MateRead{} })
 	if !strings.Contains(unanswered, "as last read") || !strings.Contains(unanswered, "group appdev@add-signup: #2") {
 		t.Errorf("with HQ not answering the release result is not the ledger's, as last read: %s", unanswered)
 	}

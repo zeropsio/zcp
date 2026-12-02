@@ -372,7 +372,7 @@ func readSessionAnnotations(stateDir string, rt runtime.Info) *WorkSessionState 
 	if closed, closedAt, reason := workflow.DeriveCloseState(stateDir, ws); closed {
 		note := closedSessionNote(closedAt, reason)
 		if sessionHandsOverAChange(stateDir, ws, rt) {
-			note += " " + hqHandoffNote(mergeLimitedHeard(hqIdentity(rt)))
+			note += " " + hqHandoffNote(mergeGuidanceOf(hqIdentity(rt).ReadMate()))
 		}
 		return &WorkSessionState{
 			Status:      "auto-closed",
@@ -421,10 +421,10 @@ func sessionHandsOverAChange(stateDir string, ws *workflow.WorkSession, rt runti
 
 // hqHandoffNote points the person to Review, or to the merge request when
 // the application limits who may merge.
-func hqHandoffNote(limited bool) string {
-	change := "the change to review, by its link, and that they can press Review to look it over and merge it."
-	if limited {
-		change = "the change, by its link." + mergeLimitedNote(true)
+func hqHandoffNote(guide mergeGuidance) string {
+	change := "the change to review, by its link, and that they can press Review to look it over and merge it." + guide.note()
+	if guide.limited || !guide.known {
+		change = "the change, by its link." + guide.note()
 	}
 	return "In your closing message tell the person: " + change + " Production setup belongs to the project's card; Mate shows the available release actions. Once Mate has told you production runs a release, that address is the app: give it for anything real, and yours only as their preview."
 }

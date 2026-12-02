@@ -290,14 +290,14 @@ func hqReleaseHandoff(rt runtime.Info, stateDir string) *mcp.CallToolResult {
 	nextStep := "Tell the person: they release in Mate, from this conversation."
 	press := "they press"
 	if rt.InContainer && rt.MateEnabled {
-		limited := mergeLimitedHeard(hqIdentity(rt))
-		pipeline = hqReleaseOutcomeWords(limited)
-		nextStep = "Propose it: zerops_propose_release reason=\"<why now, in one line>\" puts a card in this conversation where " + whoMerges(limited) + " reviews what goes out and releases with their own access; it says so when nothing waits."
-		if limited {
-			nextStep += mergeLimitedNote(true)
-			press = whoMerges(true) + " presses"
+		guide := mergeGuidanceOf(hqIdentity(rt).ReadMate())
+		pipeline = hqReleaseOutcomeWords(guide)
+		nextStep = "Propose it: zerops_propose_release reason=\"<why now, in one line>\" puts a card in this conversation where " + guide.who() + " reviews what goes out and releases with their own access; it says so when nothing waits."
+		if guide.limited || !guide.known {
+			nextStep += guide.note()
+			press = guide.who() + " presses"
 		} else {
-			nextStep += " They can also release in Mate themselves."
+			nextStep += " They can also release in Mate themselves." + guide.note()
 		}
 	}
 	answer := map[string]string{
@@ -316,8 +316,8 @@ func hqReleaseHandoff(rt runtime.Info, stateDir string) *mcp.CallToolResult {
 // reads how one ended: zerops_observe's deployments, never an assumption.
 // limited, in an application that limits who merges, names who releases as
 // someone who may.
-func hqReleaseOutcomeWords(limited bool) string {
-	return "HQ Core delivers each approved release to the application's production, creating the services its production tier declares first. Once " + whoMerges(limited) + " releases, read zerops_observe action=deployments for how it ended: a job that did not go out carries reason and evidence.processes[].error. If a service could not be created, say so in plain words, name the service and propose creating it again with zerops_propose_create_service; never tell the person to run the deploy again."
+func hqReleaseOutcomeWords(guide mergeGuidance) string {
+	return "HQ Core delivers each approved release to the application's production, creating the services its production tier declares first. Once " + guide.who() + " releases, read zerops_observe action=deployments for how it ended: a job that did not go out carries reason and evidence.processes[].error. If a service could not be created, say so in plain words, name the service and propose creating it again with zerops_propose_create_service; never tell the person to run the deploy again."
 }
 
 // releaseTagSuggestion reads the remote's v* tags (authenticated — works

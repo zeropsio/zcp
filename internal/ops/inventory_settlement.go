@@ -39,7 +39,7 @@ func inventorySettlementFor(state hq.MateState, target inventoryTarget) inventor
 		if change.State == hq.ChangeMerged && knownHead && change.MergedSha != nil && topology.IsCommitID(*change.MergedSha) {
 			settlement.landings = append(settlement.landings, inventoryLanding{head: *head, merge: *change.MergedSha})
 		}
-		if hq.LatestChangeOn(state.Changes, change.Repo, change.Branch) != change {
+		if latest, known := state.ChangeOn(change.Repo, change.Branch); !known || latest != change {
 			continue
 		}
 		settlement.recordBranch(change.Branch, change.State, head)

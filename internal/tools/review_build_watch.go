@@ -2,7 +2,6 @@ package tools
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"sync"
@@ -15,7 +14,7 @@ import (
 type previewWork struct {
 	app     string
 	build   hq.PreviewBuild
-	read    func() (hq.MateStateDocument, error)
+	read    func() hq.MateRead
 	changed <-chan struct{}
 	waits   previewWaits
 	log     func(string)
@@ -192,7 +191,7 @@ type previewDone struct {
 }
 
 type previewObserver struct {
-	read    func() (hq.MateStateDocument, error)
+	read    func() hq.MateRead
 	log     func(string)
 	deps    func(context.Context) (devGitDeps, bool)
 	jobs    map[string]*previewJob
@@ -215,8 +214,8 @@ func KeepMatePreviewBuild(ctx context.Context, env func() func(string) string, s
 	changed := watchMateState(watchCtx, hqIdentity(rt).State.Watch, func(err error) {
 		log(fmt.Sprintf("Preview build state watch: %v", err))
 	})
-	o := previewObserver{read: func() (hq.MateStateDocument, error) {
-		return hqIdentity(runtime.DetectFrom(env())).ReadMateState()
+	o := previewObserver{read: func() hq.MateRead {
+		return hqIdentity(runtime.DetectFrom(env())).ReadMate()
 	}, log: log, deps: liveDevGitDeps(env, log), jobs: make(map[string]*previewJob),
 		retry: make(chan previewRetry), done: make(chan previewDone)}
 	o.run(watchCtx, changed, standupDone)
@@ -315,14 +314,14 @@ func (o *previewObserver) end(id string, job *previewJob) {
 }
 
 func (o *previewObserver) look(ctx context.Context, woke bool) {
-	doc, err := o.read()
-	if err != nil {
-		if !errors.Is(err, hq.ErrMateStateAbsent) {
-			o.log(fmt.Sprintf("read Preview build state: %v", err))
-		}
+	read := o.read()
+	if read.Kind == hq.MateUnreadable {
+		o.log(fmt.Sprintf("read Preview build state: %v", read.Err()))
 		return
 	}
-	if doc.Link != hq.MateLinkLinked || doc.Mate == nil || doc.Mate.PreviewBuilds == nil {
+	builds, buildsKnown := read.PreviewBuilds()
+	app, appKnown := read.App()
+	if !read.Current() || !buildsKnown || builds == nil || !appKnown {
 		return
 	}
 	for id, job := range o.jobs {
@@ -330,8 +329,8 @@ func (o *previewObserver) look(ctx context.Context, woke bool) {
 			delete(o.jobs, id)
 			continue
 		}
-		build := previewBuildOn(doc.Mate, id)
-		if doc.Mate.AppID == nil || build == nil || build.Head != job.head || previewAdmission(doc.Link, *build) == previewIgnore {
+		build := previewBuildOn(builds, id)
+		if app == nil || build == nil || build.Head != job.head || previewAdmission(read.Link, *build) == previewIgnore {
 			job.cancel()
 			if job.running() {
 				job.state = jobWithdrawn
@@ -347,21 +346,21 @@ func (o *previewObserver) look(ctx context.Context, woke bool) {
 			}
 		}
 	}
-	if doc.Mate.AppID == nil {
+	if app == nil {
 		return
 	}
 	// HQ supplies the list oldest first. Hold one turn through Take so
 	// worker scheduling cannot reverse that order.
-	for _, build := range doc.Mate.PreviewBuilds {
-		action := previewAdmission(doc.Link, build)
+	for _, build := range builds {
+		action := previewAdmission(read.Link, build)
 		if o.jobs[build.ID] != nil || action == previewIgnore {
 			continue
 		}
-		if action == previewTake && (o.turnHeld() || previewMain(doc.Mate, build.Repo) == "") {
+		if action == previewTake && (o.turnHeld() || previewMain(read, build.Repo) == "") {
 			continue
 		}
 		if d, ok := o.deps(ctx); ok {
-			o.start(ctx, d, doc.Mate, build)
+			o.start(ctx, d, *app, build)
 		}
 	}
 }
@@ -375,11 +374,11 @@ func (o *previewObserver) turnHeld() bool {
 	return false
 }
 
-func (o *previewObserver) start(ctx context.Context, d devGitDeps, mate *hq.MateState, build hq.PreviewBuild) {
+func (o *previewObserver) start(ctx context.Context, d devGitDeps, app string, build hq.PreviewBuild) {
 	run, cancel := context.WithCancel(ctx)
 	job := &previewJob{head: build.Head, changed: make(chan struct{}, 1), cancel: cancel, state: jobTaken}
 	o.jobs[build.ID] = job
-	work := previewWork{app: *mate.AppID, build: build, read: o.read, changed: job.changed, log: o.log, line: &o.line, waits: previewWaits{retryAt: func(ctx context.Context, at time.Time) error {
+	work := previewWork{app: app, build: build, read: o.read, changed: job.changed, log: o.log, line: &o.line, waits: previewWaits{retryAt: func(ctx context.Context, at time.Time) error {
 		ready := make(chan struct{}, 1)
 		select {
 		case o.retry <- previewRetry{job: job, at: at, ready: ready}:

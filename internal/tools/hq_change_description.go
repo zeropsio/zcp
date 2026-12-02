@@ -357,10 +357,12 @@ func handoverBuild(head string, build *hq.PreviewBuild, heard *hq.MateChange) (*
 }
 
 func descriptionOutcome(hqc hq.Client, ref changeRef, writeRev int64) *hq.MateChange {
-	state, err := hqc.ReadMateState()
-	if err != nil || state.AppID == nil || *state.AppID != ref.AppID {
+	read := hqc.ReadMate()
+	app, known := read.App()
+	if !known || app == nil || *app != ref.AppID {
 		return nil
 	}
+	state, _ := read.Heard()
 	_, change := outcomeOf(state, workflow.HQChange{Repo: ref.Repo, Number: ref.Number, StateRev: writeRev})
 	return change
 }
@@ -492,22 +494,23 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	// The ledger is only as fresh as the last read of the Mate's state, and
 	// words are never put on a change that merged or closed in between:
 	// they were written for it, and the next change is another.
-	state, stateErr := hqc.ReadMateState()
-	var fresh *hq.MateState
-	if stateErr == nil {
-		fresh = &state
-		if openedPick == nil {
-			place := repoDevHost(stateDir, target.AppID, target.Repo).readingCopy(classicCopyRead(ctx, ops.LeaseDeps{SSH: ssh, StateDir: stateDir}, rt), target.Repo)
-			if learned := learnDescribedLandings(stateDir, target, kept, state, place); learned != "" {
-				return jsonResult(changeDescriptionResult{
-					Service: service, Parts: parts,
-					Message: learned + " The description was not written because its work is no longer open. If these words describe new work, describe its draft once it is open." +
-						stillOpenWords(target, state),
-				}), nil, nil
-			}
-		}
-		kept = changesIn(hqChanges(stateDir), target.AppID, target.Repo)
+	read := hqc.ReadMate()
+	state, stateErr := target.readState(read)
+	if stateErr != nil {
+		return jsonResult(changeDescriptionResult{Service: service, Parts: parts, Message: describeStateUnknown(describedWhere(target), stateErr)}), nil, nil
 	}
+	if read.Current() && openedPick == nil {
+		place := repoDevHost(stateDir, target.AppID, target.Repo).readingCopy(classicCopyRead(ctx, ops.LeaseDeps{SSH: ssh, StateDir: stateDir}, rt), target.Repo)
+		if learned := learnDescribedLandings(stateDir, target, kept, state, place); learned != "" {
+			return jsonResult(changeDescriptionResult{
+				Service: service, Parts: parts,
+				Message: learned + " The description was not written because its work is no longer open. If these words describe new work, describe its draft once it is open." +
+					stillOpenWords(target, state),
+			}), nil, nil
+		}
+	}
+	kept = changesIn(hqChanges(stateDir), target.AppID, target.Repo)
+	fresh := &state
 	pick, err := target.pick(fresh, kept, changeVerbDescribe)
 	if openedPick != nil {
 		name := openedPick.Name
@@ -526,9 +529,6 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 		service, parts = changeService(stateDir, target, input.Service, pick.Branch)
 	}
 	number := pick.Number
-	if number == 0 && stateErr != nil {
-		return jsonResult(changeDescriptionResult{Service: service, Parts: parts, Message: describeStateUnknown(hqc.Address(), describedWhere(target), stateErr)}), nil, nil
-	}
 	if number == 0 {
 		// Words describe the work a change carries: nothing is kept for a
 		// change that is not open.

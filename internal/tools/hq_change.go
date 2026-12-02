@@ -89,9 +89,13 @@ func buildChange(ctx context.Context, d devGitDeps, input WorkflowInput) (workBu
 			"The draft's checkout has unsaved work.", "Commit the work before building the draft.")
 	}
 	target.Branch = workcopy.branch
-	state, err := hqc.ReadMateState()
+	read := hqc.ReadMate()
+	state, err := target.readState(read)
 	if err != nil {
-		return workBuildResult{}, fmt.Errorf("read the draft's state before building: %w", err)
+		return workBuildResult{}, fmt.Errorf("the draft's state is unknown, nothing was asked: %w", err)
+	}
+	if _, known := read.Repo(target.Repo); !known {
+		return workBuildResult{}, fmt.Errorf("the draft's repository is unknown, nothing was asked: %w", read.FactError("repos"))
 	}
 	pick, err := target.pick(&state, changesIn(hqChanges(d.stateDir), target.AppID, target.Repo), changeVerbBuild)
 	if err != nil {
@@ -167,11 +171,13 @@ func workBuildStopped(build *hq.PreviewBuild, head string) bool {
 }
 
 func recordedWorkBuildEnd(hqc hq.Client, work previewWork) *hq.PreviewBuild {
-	state, err := hqc.ReadMateState()
-	if err != nil || state.AppID == nil || *state.AppID != work.app {
+	read := hqc.ReadMate()
+	app, known := read.App()
+	if !known || app == nil || *app != work.app {
 		return nil
 	}
-	for _, change := range state.Changes {
+	changes, _ := read.Changes(work.build.Repo)
+	for _, change := range changes {
 		build := change.PreviewBuild
 		if change.Repo != work.build.Repo || change.Number != work.build.Number || build == nil ||
 			build.ID != work.build.ID || build.Origin != hq.PreviewBuildWork || build.Head != work.build.Head {
@@ -356,23 +362,21 @@ func outcomeOf(state hq.MateState, c workflow.HQChange) (changeOutcome, *hq.Mate
 	if state.Rev < c.StateRev {
 		return changeUnknown, nil
 	}
-	for i := range state.Changes {
-		s := &state.Changes[i]
-		if s.Repo != c.Repo || s.Number != c.Number {
-			continue
-		}
-		switch s.State {
-		case hq.ChangeOpen:
-			return changeStillOpen, s
-		case hq.ChangeMerged:
-			return changeMerged, s
-		}
-		if s.CarriedBy() > 0 {
-			return changeLandedWith, s
-		}
+	s, known := state.Change(c.Repo, c.Number)
+	switch {
+	case !known:
+		return changeUnknown, nil
+	case s == nil:
+		return changeUnlisted, nil
+	case s.State == hq.ChangeOpen:
+		return changeStillOpen, s
+	case s.State == hq.ChangeMerged:
+		return changeMerged, s
+	case s.CarriedBy() > 0:
+		return changeLandedWith, s
+	default:
 		return changeClosed, s
 	}
-	return changeUnlisted, nil
 }
 
 // learnChangeLanding reads what became of c, a change the ledger keeps, from
@@ -551,14 +555,14 @@ func corePushWords(number, landed int, branch string, route repoRoute, leases []
 // nothing. leases are the leases on c's branch; limited says the application
 // limits who merges (standingWords). It answers the standing to keep as told. Never a rebase, never a force: a branch takes main by a
 // merge, checked on its own preview before it is pushed.
-func hqChangeStanding(c workflow.HQChange, s hq.MateChange, route repoRoute, leases []string, limited bool) (string, workflow.HQChangeTold) {
+func hqChangeStanding(c workflow.HQChange, s hq.MateChange, route repoRoute, leases []string, guide mergeGuidance) (string, workflow.HQChangeTold) {
 	now := standingOf(s)
 	told := workflow.HQChangeTold{}
 	if c.Told != nil {
 		told = *c.Told
 	}
 	branch := cmp.Or(c.Branch, cmp.Or(s.Branch, "its branch"))
-	standing := standingWords(mateChangeName(s), branch, now, told, route, leases, limited)
+	standing := standingWords(mateChangeName(s), branch, now, told, route, leases, guide)
 	if now.CoreHead == "" || now.CoreHead == told.CoreHead {
 		return standing, now
 	}
@@ -575,7 +579,7 @@ func hqChangeStanding(c workflow.HQChange, s hq.MateChange, route repoRoute, lea
 // leases are the leases on the branch, whose git runs there through `zcp git <alias>`; with
 // none, its git runs where route says. limited, in an application that limits
 // who merges, names who merges the change as that, never as the person.
-func standingWords(name, branch string, now, told workflow.HQChangeTold, route repoRoute, leases []string, limited bool) string {
+func standingWords(name, branch string, now, told workflow.HQChangeTold, route repoRoute, leases []string, guide mergeGuidance) string {
 	label := standingLabel(now)
 	if label == "" || label == standingLabel(told) {
 		return ""
@@ -594,7 +598,7 @@ func standingWords(name, branch string, now, told workflow.HQChangeTold, route r
 			name, branch, where, merge, push, sync, describe)
 	case "behind":
 		return fmt.Sprintf("%s on %q is behind main and still merges cleanly — to check it with main: %s, %s, check it works there, push it (%s)%s, and %s, a new draft the author accepts again; or leave it, and %s merges it on top of what it was not checked with",
-			name, branch, where, merge, push, sync, describe, whoMerges(limited))
+			name, branch, where, merge, push, sync, describe, guide.who()) + guide.note()
 	}
 	return fmt.Sprintf("%s on %q is ready to describe once its latest push is verified (zerops_workflow action=\"describe-change\" branch=%q description=\"…\")",
 		name, branch, branch)
@@ -685,7 +689,7 @@ func passChange(ctx context.Context, stateDir string, c workflow.HQChange, state
 	if outcome != changeStillOpen {
 		return ""
 	}
-	words, now := hqChangeStanding(c, *s, route, leasesOnBranch(stateDir, c.AppID, c.Repo, c.Branch), state.MergeLimited)
+	words, now := hqChangeStanding(c, *s, route, leasesOnBranch(stateDir, c.AppID, c.Repo, c.Branch), mergeGuidanceOf(hq.HeardMateRead(state, hq.MateLinkLinked)))
 	if c.Told == nil || *c.Told != now {
 		_ = workflow.UpsertHQChange(stateDir, c.AppID, c.Repo, c.Number, func(kept *workflow.HQChange, existed bool) error {
 			if !existed || kept.StateRev > state.Rev {
@@ -791,10 +795,10 @@ func hqChangeRepos(stateDir, app string, changes []workflow.HQChange) []string {
 // trackedSelf is lazySelf with whether a pass read the state at all: the
 // changes' turn runs only once a pair's turn asked HQ, so the pairs' backoff
 // paces it too.
-func trackedSelf(hqc hq.Client) (self func() (hq.MateState, error), read func() bool) {
+func trackedSelf(hqc hq.Client) (self func() hq.MateRead, read func() bool) {
 	lazy := lazySelf(hqc)
 	asked := false
-	return func() (hq.MateState, error) {
+	return func() hq.MateRead {
 		asked = true
 		return lazy()
 	}, func() bool { return asked }

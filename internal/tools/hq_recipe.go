@@ -170,7 +170,7 @@ func GroupRecipeAtStart(ctx context.Context, client platform.Client, httpClient 
 // adopt and the agent's ask still propose it.
 func groupRecipeUnasked(ctx context.Context, client platform.Client, httpClient ops.HTTPDoer, rt runtime.Info, stateDir string, schemas *schema.Cache) string {
 	if hqc, linked := openHQ(httpClient, rt); linked {
-		if state, err := hqc.ReadMateState(); err == nil && recipeDeclinedAtStart(ctx, hqc, state) {
+		if state, err := (changeTarget{Repo: hq.RecipeRepo}).readRecipeState(hqc.ReadMate()); err == nil && recipeDeclinedAtStart(ctx, hqc, state) {
 			return ""
 		}
 	}
@@ -496,7 +496,7 @@ func composeGroupRecipe(
 	// The Mate's state names the application, and its own change in the
 	// recipe repository when one is open: what a proposal moves forward
 	// rather than opens again.
-	state, err := hqc.ReadMateState()
+	state, err := (changeTarget{AppID: repo.AppID, Repo: hq.RecipeRepo}).readRecipeState(hqc.ReadMate())
 	if err != nil {
 		return groupRecipeComposition{}, recipeOutcome{Line: fmt.Sprintf("could not read this Mate's changes in HQ to propose the recipe (%v) — retrying on the next pass.", err)}, false
 	}
@@ -628,6 +628,21 @@ func openRecipeChange(state hq.MateState) *hq.MateChange {
 
 // A recipe pass must not open or choose a proposal using state older than
 // this Mate's own write to the recipe repository.
+func (t changeTarget) readRecipeState(read hq.MateRead) (hq.MateState, error) {
+	app, known := read.App()
+	if !known {
+		return hq.MateState{}, read.FactError("appId")
+	}
+	if app != nil && t.AppID != "" && *app != t.AppID {
+		return hq.MateState{}, fmt.Errorf("HQ holds the Mate in a different application")
+	}
+	if err := read.ChangeReadError(hq.RecipeRepo); err != nil {
+		return hq.MateState{}, fmt.Errorf("read the Mate's recipe changes: %w", err)
+	}
+	state, _ := read.Heard()
+	return state, nil
+}
+
 func recipeStateBehind(stateDir, appID string, state hq.MateState) bool {
 	return slices.ContainsFunc(changesIn(hqChanges(stateDir), appID, hq.RecipeRepo), func(c workflow.HQChange) bool {
 		return state.Rev < c.StateRev

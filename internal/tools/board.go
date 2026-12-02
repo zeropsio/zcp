@@ -167,15 +167,12 @@ func boardProposal(in BoardProposeInput) (ops.BoardProposal, error) {
 // one or its state is not heard: HQ holds it in no application. undone says
 // what that left undone.
 func noBoard(rt runtime.Info, undone string) string {
-	doc, err := hqIdentity(rt).ReadMateState()
-	if err != nil {
+	read := hqIdentity(rt).ReadMate()
+	app, known := read.App()
+	if !known || app != nil {
 		return ""
 	}
-	state, err := doc.Heard()
-	if err != nil || state.AppID != nil {
-		return ""
-	}
-	return strings.TrimSpace("HQ holds this Mate in no application yet, so it has no board and " + undone + ". " + doc.Standing())
+	return strings.TrimSpace("HQ holds this Mate in no application yet, so it has no board and " + undone + ". " + read.Standing())
 }
 
 // boardListOf tells the open tasks HQ listed, at most boardListMax of them,

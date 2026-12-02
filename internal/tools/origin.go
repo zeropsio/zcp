@@ -78,16 +78,14 @@ func RegisterOrigin(srv *mcp.Server, httpClient hq.Doer, projectID, orgID, state
 		if client.ProjectID() != projectID {
 			return convertError(platform.NewPlatformError(platform.ErrPrerequisiteMissing, "This Mate's key belongs to another project, so nothing was asked.", "")), nil, nil
 		}
-		doc, err := identity.ReadMateState()
-		var state hq.MateState
-		if err == nil {
-			state, err = doc.Heard()
-		}
+		read := identity.ReadMate()
+		err = mateRepositoryReadError(read)
 		if err != nil {
 			return convertError(causedError(err, platform.ErrAPIError, fmt.Sprintf("The Mate's state could not be read, so whether %s already has an origin is unknown and nothing was asked: %v. Ask again later.", req.Repo, mate.StateReadError(err)), "")), nil, nil
 		}
+		state, _ := read.Heard()
 		answer := originAnswerOf(req, state, client.Address(), orgID, stateDir)
-		if standing := doc.Standing(); standing != "" {
+		if standing := read.Standing(); standing != "" {
 			answer.NextActions += " " + standing
 		}
 		return jsonResult(answer), nil, nil
@@ -166,7 +164,7 @@ func originAnswerOf(req ops.OriginRequest, state hq.MateState, hqAddress, orgID,
 		if holder == req.Repo {
 			return originAnswer{Connected: connected,
 				NextActions: fmt.Sprintf("Nothing was asked: %s is already the origin of %s in HQ. Take its code first, and never ask for a token: %s. %s",
-					req.URL, holder, originFromHQ(route), originKept(req, origin.Mode, route, state.MergeLimited))}
+					req.URL, holder, originFromHQ(route), originKept(req, origin.Mode, route, mergeGuidanceOf(hq.HeardMateRead(state, hq.MateLinkLinked))))}
 		}
 		return originAnswer{Connected: connected,
 			NextActions: fmt.Sprintf("Nothing was asked: %s is already the origin of %s in HQ, not of %s. Its code comes from that repository, %s, never from the asked address, and never ask for a token: %s.",
@@ -182,7 +180,7 @@ func originAnswerOf(req ops.OriginRequest, state hq.MateState, hqAddress, orgID,
 	return originAnswer{
 		Requested: &originRequested{Origin: req},
 		NextActions: fmt.Sprintf("Now waiting on the person: Mate asks where the code of %[2]s is kept — on GitHub at %[1]s, or in Mate, only following it. Tell them in one sentence why, and nothing about how they pick. Never ask for a token in the chat. A message of its own tells you what they picked. Either way take the code from HQ first: %[3]s. %[4]s Which they picked, that message says. %[5]s %[6]s Declined: nothing changes; should its code still come in, %[7]s. %[8]s End your turn.",
-			req.URL, req.Repo, originFromHQ(route), originMainFromGitHub, "Kept on GitHub: "+originOnGitHub(route, state.MergeLimited), originInMate(req, route),
+			req.URL, req.Repo, originFromHQ(route), originMainFromGitHub, "Kept on GitHub: "+originOnGitHub(route, mergeGuidanceOf(hq.HeardMateRead(state, hq.MateLinkLinked))), originInMate(req, route),
 			originAsItsOwnBranch(route, "fetch "+req.URL+" HEAD:<branch>"), originWithdrawWords(req)),
 	}
 }
@@ -221,17 +219,17 @@ func originGitWhere(route repoRoute) string {
 // originKept is what the way HQ says the person keeps a connected origin's
 // code means for the pair's checkout. An HQ older than
 // that way says none, and the agent asks the person rather than guess.
-func originKept(req ops.OriginRequest, mode string, route repoRoute, limited bool) string {
+func originKept(req ops.OriginRequest, mode string, route repoRoute, guide mergeGuidance) string {
 	switch {
 	case !ops.IsGitHubRepository(req.URL):
 		return "It is only followed: " + originFollowed(req, route) + "; only a public one can be fetched."
 	case mode == hq.OriginOnGitHub:
-		return "Kept on GitHub: " + originOnGitHub(route, limited)
+		return "Kept on GitHub: " + originOnGitHub(route, guide)
 	case mode == hq.OriginFollowed:
 		return originInMate(req, route)
 	}
 	return fmt.Sprintf("HQ does not say which way the person keeps it: ask them in one sentence — on GitHub, or in Mate, only following it — and end your turn; their answer picks one of these. %s %s",
-		"Kept on GitHub: "+originOnGitHub(route, limited), originInMate(req, route))
+		"Kept on GitHub: "+originOnGitHub(route, guide), originInMate(req, route))
 }
 
 // originOnGitHub is how a repository whose code is kept on GitHub is worked
@@ -245,13 +243,13 @@ func originKept(req ops.OriginRequest, mode string, route repoRoute, limited boo
 // and `zcp git` refuses a push to GitHub (docs/spec-mate.md §6.8) — so
 // neither the agent's own pull request nor its own push there is where the
 // work ends.
-func originOnGitHub(route repoRoute, limited bool) string {
+func originOnGitHub(route repoRoute, guide mergeGuidance) string {
 	return fmt.Sprintf("the checkout's origin is its repository in HQ, which mirrors GitHub both ways — ZCP keeps it there: never point origin at GitHub and never add GitHub as a remote. "+
 		"Work on it %s as on any repository: %s, a branch of your own (%s), commit, %s, and open a draft with `zerops_workflow action=\"open-change\" branch=\"<branch>\" title=\"<what it does>\"`. "+
 		"Once the change has an accepted version, HQ alone puts that branch on GitHub and opens its pull request there. %s "+
 		"Never push to GitHub — HQ alone does, and `zcp git` refuses it. Never push `main` and never force-push: `main` moves only by a merge, and GitHub's default branch with it.",
 		originGitWhere(route), route.git("fetch origin"), route.git("checkout -b <branch> origin/main"), route.git("push origin <branch>"),
-		sentenceOf(whoMerges(limited)+" merges the accepted work in Mate"))
+		sentenceOf(guide.who()+" merges the accepted work in Mate")+guide.note())
 }
 
 // originInMate keeps HQ the checkout's origin and follows the repository.
@@ -348,4 +346,15 @@ func originFromHolder(asked repoRoute, holder, appID, hqAddress, orgID, stateDir
 		return "(HQ's address for it cannot be built: " + err.Error() + ")"
 	}
 	return originTake(asked, "fetch "+holderURL+" main")
+}
+
+// mateRepositoryReadError is the state needed to act on an application repo.
+func mateRepositoryReadError(read hq.MateRead) error {
+	if _, known := read.App(); !known {
+		return read.FactError("appId")
+	}
+	if _, known := read.Repos(); !known {
+		return read.FactError("repos")
+	}
+	return nil
 }

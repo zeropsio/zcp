@@ -115,9 +115,9 @@ func groupRecipeEdit(ctx context.Context, httpClient ops.HTTPDoer, rt runtime.In
 	}
 	defer release()
 
-	state, err := hqc.ReadMateState()
+	state, err := (changeTarget{Repo: hq.RecipeRepo}).readRecipeState(hqc.ReadMate())
 	if err != nil {
-		return none, refuse(platform.ErrAPIError, fmt.Sprintf("HQ did not answer with this Mate's state (%v).", err), "Call again; nothing changed.")
+		return none, refuse(platform.ErrAPIError, fmt.Sprintf("Whether this Mate already has a recipe change is unknown. Nothing was asked (%v).", err), "Call again; nothing changed.")
 	}
 	if state.AppID == nil || *state.AppID == "" {
 		return none, refuse(platform.ErrPrerequisiteMissing, "this Mate is in no application in HQ yet, so it has no recipe repository.", "")

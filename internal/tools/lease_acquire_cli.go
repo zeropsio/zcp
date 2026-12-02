@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"slices"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
@@ -113,17 +112,19 @@ func VersionRunErrorAnswer(err error) (any, int) {
 
 func openVersionRunTree(ctx context.Context, deps ops.LeaseDeps, rt runtime.Info, target ops.VersionRunTarget) (ops.VersionRunSource, error) {
 	id := hqIdentity(rt)
-	doc, err := id.ReadMateState()
-	if err != nil {
+	read := id.ReadMate()
+	app, appKnown := read.App()
+	repo, repoKnown := read.Repo(target.Repo)
+	if !appKnown {
+		return ops.VersionRunSource{}, runRepositoryUnread(read.FactError("appId"))
+	}
+	if !repoKnown {
+		return ops.VersionRunSource{}, runRepositoryUnread(read.FactError("repos"))
+	}
+	if app == nil || repo == nil {
 		return ops.VersionRunSource{}, runRepositoryUnavailable()
 	}
-	state, err := doc.Heard()
-	if err != nil || state.AppID == nil {
-		return ops.VersionRunSource{}, runRepositoryUnavailable()
-	}
-	if !slices.ContainsFunc(state.Repos, func(repo hq.MateRepo) bool { return repo.Name == target.Repo }) {
-		return ops.VersionRunSource{}, runRepositoryUnavailable()
-	}
+	var err error
 	if id.OrgID == "" {
 		id.OrgID, err = deps.Client.OrgID(ctx)
 		if err != nil {
@@ -136,15 +137,21 @@ func openVersionRunTree(ctx context.Context, deps ops.LeaseDeps, rt runtime.Info
 	}
 	var pools []string
 	for _, meta := range metas {
-		if meta.DevIsPool() && meta.HQ != nil && meta.HQ.AppID == *state.AppID && meta.HQ.Repo == target.Repo {
+		if meta.DevIsPool() && meta.HQ != nil && meta.HQ.AppID == *app && meta.HQ.Repo == target.Repo {
 			pools = append(pools, meta.Hostname)
 		}
 	}
-	src, err := ops.ReadVersionRunSource(ctx, id, *state.AppID, target, pools)
+	src, err := ops.ReadVersionRunSource(ctx, id, *app, target, pools)
 	if err != nil {
 		return ops.VersionRunSource{}, fmt.Errorf("read version source: %w", err)
 	}
 	return src, nil
+}
+
+func runRepositoryUnread(cause error) *ops.VersionRunRefusalError {
+	refusal := runRepositoryUnavailable()
+	refusal.Message = fmt.Sprintf("The requested repository is unknown. Nothing was asked (%v).", mate.StateReadError(cause))
+	return refusal
 }
 
 func runRepositoryUnavailable() *ops.VersionRunRefusalError {

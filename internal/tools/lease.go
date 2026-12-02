@@ -704,9 +704,9 @@ func withLeaseSSHStderr(err error) error {
 
 // leaseHQState is lease status's reader of the Mate's own state in HQ, for
 // leaseGroupChanges: inside a Mate; nil — never read — outside a Mate.
-func leaseHQState(rt runtime.Info) func() *hq.MateState {
+func leaseHQState(rt runtime.Info) func() hq.MateRead {
 	if !rt.MateEnabled {
 		return nil
 	}
-	return func() *hq.MateState { return hqStateNow(rt) }
+	return func() hq.MateRead { return hqIdentity(rt).ReadMate() }
 }

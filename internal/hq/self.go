@@ -1,17 +1,5 @@
 package hq
 
-// LatestChangeOn returns the newest change of the repository's branch.
-func LatestChangeOn(changes []MateChange, repo, branch string) *MateChange {
-	var newest *MateChange
-	for i := range changes {
-		change := &changes[i]
-		if change.Repo == repo && change.Branch == branch && (newest == nil || change.Number > newest.Number) {
-			newest = change
-		}
-	}
-	return newest
-}
-
 // MateState is the Mate as HQ last sent it: its record, its
 // birth, written by the client that set it up, and the application HQ holds
 // it in with its changes there.
@@ -62,6 +50,9 @@ type MateState struct {
 	// Chief is the Chief this Mate answers to: itself if it is a registered
 	// Chief, otherwise its owner's usable Chief; nil while it has none.
 	Chief *Chief `json:"chief"`
+
+	unread        map[string]error
+	unreadChanges []unreadChange
 }
 
 const (

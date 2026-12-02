@@ -85,7 +85,7 @@ func hqMirrorPass(ctx context.Context, stateDir string, hqc hq.Client, state hq.
 			continue
 		}
 		route := repoDevHost(stateDir, app, repo).readingCopy(read, repo)
-		for _, line := range tellMirror(stateDir, hqc, app, repo, remote, state.MergeLimited, route) {
+		for _, line := range tellMirror(stateDir, hqc, app, repo, remote, mergeGuidanceOf(hq.HeardMateRead(state, hq.MateLinkLinked)), route) {
 			lines = append(lines, fmt.Sprintf("repository %q: %s", repo, line))
 		}
 	}
@@ -97,7 +97,7 @@ func hqMirrorPass(ctx context.Context, stateDir string, hqc hq.Client, state hq.
 // not told so of that GitHub repository; that GitHub and HQ diverged, when
 // the agent still needs its realignment command. A notice that supplies the
 // command records it in the same hold. route is where repo's git runs.
-func tellMirror(stateDir string, hqc hq.Client, app, repo string, remote *hq.RepoRemote, limited bool, route repoRoute) []string {
+func tellMirror(stateDir string, hqc hq.Client, app, repo string, remote *hq.RepoRemote, guide mergeGuidance, route repoRoute) []string {
 	now := workflow.HQRepoTold{}
 	if remote != nil && remote.Via == hq.RemoteViaApp {
 		now = workflow.HQRepoTold{Mirror: gitHubRepoName(remote.URL), DivergedSince: remote.DivergedSince}
@@ -108,7 +108,7 @@ func tellMirror(stateDir string, hqc hq.Client, app, repo string, remote *hq.Rep
 			lines = append(lines, mirroredWords(now.Mirror))
 		}
 		if now.DivergedSince != "" && now.DivergedSince != told.DivergedSince {
-			line, offered := divergedWords(hqc, app, repo, route, remote.URL, now.DivergedSince, limited)
+			line, offered := divergedWords(hqc, app, repo, route, remote.URL, now.DivergedSince, guide)
 			lines = append(lines, line)
 			if !offered {
 				now.DivergedSince = ""
@@ -149,7 +149,7 @@ func mirroredWords(name string) string {
 // tip is fetched by its address, which zcp answers in a fetch's argv with a
 // read token; the fetch and the push of HQ name its address, answered with
 // the Mate's credential.
-func divergedWords(hqc hq.Client, app, repo string, route repoRoute, github, since string, limited bool) (string, bool) {
+func divergedWords(hqc hq.Client, app, repo string, route repoRoute, github, since string, guide mergeGuidance) (string, bool) {
 	address, err := hqc.RepoURL(app, repo)
 	if err != nil {
 		address = "<its repository's address in HQ>"
@@ -165,10 +165,10 @@ func divergedWords(hqc hq.Client, app, repo string, route repoRoute, github, sin
 		"then push it to HQ, never to GitHub (%s: HQ makes its branch on GitHub and pushes it, which the realignment needs), "+
 		"open a draft with zerops_workflow action=\"open-change\" branch=%q title=\"Bring HQ and GitHub back in step\" and describe it. "+
 		"Never push to GitHub — HQ alone does — and never force-push.",
-		since, whoMerges(limited), route.where(),
+		since, guide.who(), route.where(),
 		route.git("fetch "+github+" +HEAD:"+gitHubTipRef),
 		route.git("fetch "+address+" +main:refs/remotes/hq/main"),
-		cut, route.git("push "+address+" "+realignBranch), realignBranch), offered
+		cut, route.git("push "+address+" "+realignBranch), realignBranch) + guide.note(), offered
 }
 
 // gitHubTipRef is where the realignment keeps GitHub's default branch as

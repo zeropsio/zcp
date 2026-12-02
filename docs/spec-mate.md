@@ -1469,10 +1469,16 @@ file already holds for its own project and writes `not-linked`, `starting`; on e
 `linked`; when the link ends or is refused it writes `not-linked` with why and keeps `mate`; when it
 stops it writes `stopped`. A failed write leaves the old file. zcp only reads it, at each use, and its
 service watches it replaced, never on a timer. zcp reads `linked` only while `zcp service start mate`
-holds `~/.zcp/hq/state.lock`; with the lock free the server is not running. No file is no Mate server
-here; a file zcp cannot decode is unreadable, never empty; keys zcp does not know are ignored. The state carries a required non-negative `rev`, the HQ revision at which it was read. Chief,
-the wired repositories' origins, changes, the stand-up's application and link status come from
-this file. `mergeLimited: true` is present while the application limits who merges and changes only
+holds `~/.zcp/hq/state.lock`; with the lock free the server is not running. The read separates an
+absent file, a file with no state heard from HQ, and an unreadable file or lock. A heard state is
+current while linked and otherwise retains the last facts with their time and link reason. The
+state carries a required non-negative `rev`, its project identity and its Chief standing. zcp
+ignores keys it does not know and decodes each remaining section and change independently.
+An unread entry gives its cause. Other parts remain available, including changes whose identity
+and standing the read can establish. A caller that reports facts says when a part was unread or
+was last heard on a link that is now down. A caller that needs to ask HQ can use a known target
+from either linked or last-heard state. Local effects require current facts.
+`mergeLimited: true` is present while the application limits who merges and changes only
 what zcp says (§10.10 *An application that limits who merges*). HQ also says
 what the application has: `production: "zerops" | "git" | "outside"` (how its production is
 run; absent while it has none), `hasStage: true` (absent when false) and `mates`, how many Mates
