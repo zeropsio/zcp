@@ -147,16 +147,19 @@ func TestCheck_RenameOntoAnotherPackagesTitle_FailsRatchet(t *testing.T) {
 	}
 }
 
-// witness: scripts/check-witness.go | approved = approved || c.added[w] → approved = approved || c.added[w] || c.sha != ""
+// witness: scripts/check-witness.go | for _, w := range c.removed[title] { → for w := range c.added {
 func TestCheck_RewordedDropWithoutSameWitnessCase_Fails(t *testing.T) {
+	// A witness shared with the range base does not prove a rewording if
+	// the case had a different witness immediately before the rename.
 	problems := check(input{
-		base:    parsed(t, map[string]string{"calc/calc_test.go": "package calc\n\nimport \"testing\"\n\n// witness: calc/calc.go | return n * 2 → return n * 3\nfunc TestDouble(t *testing.T) {}\n"}),
+		base:    parsed(t, map[string]string{"calc/calc_test.go": "package calc\n\nimport \"testing\"\n\n// witness: calc/calc.go | func Double → func Twice\nfunc TestDouble(t *testing.T) {}\n"}),
 		head:    parsed(t, map[string]string{"calc/calc_test.go": "package calc\n\nimport \"testing\"\n\n// witness: calc/calc.go | func Double → func Twice\nfunc TestDouble_Doubles(t *testing.T) {}\n"}),
 		touched: map[string]bool{"calc/calc_test.go": true},
 		owner:   owners(map[string]string{"calc/calc.go": ownerSource}),
 		drops:   true,
 		commits: []commit{{sha: "c0ffee0123456789", trailers: []string{"Drops-test: TestDouble — reworded"},
-			added: map[string]bool{"calc/calc.go | func Double → func Twice": true}}},
+			added:   map[string]bool{"calc/calc.go | func Double → func Twice": true},
+			removed: map[string][]string{"TestDouble": {"calc/calc.go | return n * 2 → return n * 3"}}}},
 	})
 	if !problemWith(problems, "Drops-test: TestDouble — reworded needs commit c0ffee012345 to add a case carrying the dropped case's witness line.") {
 		t.Fatalf("want the reworded drop refused, got %q", problems)

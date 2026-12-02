@@ -260,9 +260,10 @@ type commit struct {
 	trailers []string
 	// legacy commits predate classed trailers.
 	legacy bool
-	// added holds the witness lines on cases this commit adds; filled for
-	// commits carrying a `reworded` trailer.
-	added map[string]bool
+	// A rewording compares the cases on either side of this commit. The
+	// witness may have been updated earlier in the range.
+	added   map[string]bool
+	removed map[string][]string
 }
 
 // input is what the rules read; the git layer fills it per mode.
@@ -432,7 +433,6 @@ func (in input) dropProblems(before, after map[string]bool) []string {
 		if after[title] {
 			continue
 		}
-		witnesses := map[string]bool{}
 		deleted := false
 		for file, f := range in.base {
 			for _, c := range f.cases {
@@ -441,9 +441,6 @@ func (in input) dropProblems(before, after map[string]bool) []string {
 				}
 				_, kept := in.head[file]
 				deleted = deleted || (droppedFiles[file] && !kept)
-				for _, w := range c.witnesses {
-					witnesses[w] = true
-				}
 			}
 		}
 		approved := deleted
@@ -457,7 +454,7 @@ func (in input) dropProblems(before, after map[string]bool) []string {
 			}
 		}
 		for _, c := range reworded {
-			for w := range witnesses {
+			for _, w := range c.removed[title] {
 				approved = approved || c.added[w]
 			}
 		}
@@ -932,7 +929,7 @@ func (g repo) commits(ctx context.Context, base, head string) ([]commit, error) 
 				continue
 			}
 			if strings.HasSuffix(value, " — reworded") && c.added == nil {
-				if c.added, err = g.addedWitnesses(ctx, c.sha); err != nil {
+				if c.added, c.removed, err = g.changedCaseWitnesses(ctx, c.sha); err != nil {
 					return nil, err
 				}
 			}
@@ -945,16 +942,17 @@ func (g repo) commits(ctx context.Context, base, head string) ([]commit, error) 
 	return commits, nil
 }
 
-// addedWitnesses returns the witness lines on the cases a commit adds.
-func (g repo) addedWitnesses(ctx context.Context, sha string) (map[string]bool, error) {
+// changedCaseWitnesses collects witnesses on added cases and witnesses by
+// title on removed cases, using the commit's parent for the latter.
+func (g repo) changedCaseWitnesses(ctx context.Context, sha string) (map[string]bool, map[string][]string, error) {
 	out, err := g.git(ctx, "diff-tree", "--root", "--no-commit-id", "-r", "--name-only", "--no-renames", "-z", sha)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	files := strings.Split(out, "\x00")
 	parent, current, err := g.sides(ctx, files, sha+"^:", sha+":")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	before := titles(parent)
 	added := map[string]bool{}
@@ -967,7 +965,16 @@ func (g repo) addedWitnesses(ctx context.Context, sha string) (map[string]bool, 
 			}
 		}
 	}
-	return added, nil
+	after := titles(current)
+	removed := map[string][]string{}
+	for _, f := range parent {
+		for _, c := range f.cases {
+			if !after[c.title] {
+				removed[c.title] = append(removed[c.title], c.witnesses...)
+			}
+		}
+	}
+	return added, removed, nil
 }
 
 // replayable refuses a replay whose files differ from the pushed revision:
