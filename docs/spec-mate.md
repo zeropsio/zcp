@@ -1520,7 +1520,9 @@ An agent's acquire for a branch new to origin takes `base: "main" | {change, ver
 or `combine: [<change number>, …]` (§10.10). `work` names the new work in a few words, as its
 change will likely be titled; zcp trims it and refuses one that is empty, longer than 80
 characters or more than one line. The recommendation pairs `main` with `nothing-in-common`
-or a listed change with `same-files`. `candidates.start` carries `{repo, candidates}` when the agent
+or a listed change with `same-files`. Where the person's default is to be asked, an `ask` with
+`nothing-in-common` starts the branch from main and asks nobody: only work that touches a waiting
+change's files is the person's call. `candidates.start` carries `{repo, candidates}` when the agent
 needs to resolve a base. An `ask` answers `requested.start` with
 `{id, repo, work, candidates, likely, reason}`. In both replies an entry is
 `{number, version, title, authorUserId, acceptedAt}`. Main is always a choice. Both replies

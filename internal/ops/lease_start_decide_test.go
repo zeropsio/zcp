@@ -76,6 +76,27 @@ func TestLeaseStart_LPStartDecide_UsesTheOwnersDecision(t *testing.T) {
 	}
 }
 
+// witness: internal/ops/lease_start_decide.go | case request.Ask != nil && request.Ask.Reason == StartNothingInCommon: → case request.Ask != nil && request.Ask.Reason == "":
+func TestLeaseStart_LPStartObvious_UnrelatedWorkStartsFromMainUnasked(t *testing.T) {
+	t.Parallel()
+	waiting := []hq.StartCandidate{
+		{Number: 4, AcceptedVersion: 2, AcceptedHead: "4444444444444444444444444444444444444444"},
+		{Number: 9, AcceptedVersion: 1, AcceptedHead: "9999999999999999999999999999999999999999"},
+	}
+	unrelated := LeaseStartRequest{Ask: &LeaseStartAsk{Work: "Solid pop-ups", Reason: StartNothingInCommon}}
+	got, err := decideStart(waiting, hq.NewWorkAsk, unrelated, nil)
+	if err != nil || got.Ask || !reflect.DeepEqual(got.Start, &topology.LeaseStart{Without: []int{4, 9}}) {
+		t.Fatalf("unrelated work: ask = %v, start = %#v, error = %v; want main without #4 and #9, unasked", got.Ask, got.Start, err)
+	}
+	overlapping := LeaseStartRequest{Ask: &LeaseStartAsk{Work: "Pop-ups", Likely: 4, Reason: StartSameFiles}}
+	if got, err := decideStart(waiting, hq.NewWorkAsk, overlapping, nil); err != nil || !got.Ask {
+		t.Fatalf("work on the same files: ask = %v, error = %v; want the person asked", got.Ask, err)
+	}
+	if got, err := decideStart(waiting, hq.NewWorkNewest, unrelated, nil); err != nil || got.Ask || got.Start.Base == nil || got.Start.Base.Number != 4 {
+		t.Fatalf("owner's newest default: start = %#v, error = %v; want #4", got.Start, err)
+	}
+}
+
 // witness: internal/ops/lease_checkout.go | base = cmp.Or(rec.StartHead, base) → base = cmp.Or(base, "")
 func TestLeaseStart_LPStartCut_UsesTheFrozenHeadAndKeepsTheExcludedChanges(t *testing.T) {
 	t.Parallel()

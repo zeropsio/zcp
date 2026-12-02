@@ -113,10 +113,10 @@ func leaseStartInput(input LeaseInput) (ops.LeaseStartRequest, error) {
 				return refuse("Likely is main or one change number.")
 			}
 		}
-		if ask.Reason != "same-files" && ask.Reason != "nothing-in-common" {
+		if ask.Reason != ops.StartSameFiles && ask.Reason != ops.StartNothingInCommon {
 			return refuse("Ask needs reason same-files or nothing-in-common.")
 		}
-		if (ask.Likely == 0 && ask.Reason == "same-files") || (ask.Likely != 0 && ask.Reason == "nothing-in-common") {
+		if (ask.Likely == 0 && ask.Reason == ops.StartSameFiles) || (ask.Likely != 0 && ask.Reason == ops.StartNothingInCommon) {
 			return refuse("Pair likely main with nothing-in-common, or a listed change number with same-files.")
 		}
 		if n := utf8.RuneCountInString(ask.Work); n == 0 || n > leaseStartWorkMax || strings.ContainsAny(ask.Work, "\r\n") {
@@ -150,7 +150,7 @@ func leaseStartOffer(offer *ops.LeaseStartOffer) *mcp.CallToolResult {
 	if offer.Ask == nil {
 		return jsonResult(map[string]any{
 			"candidates":  map[string]leaseStartChoices{"start": choices},
-			"nextActions": `If the person named the starting base, acquire again with base="main" or base={"change":number,"version":version}. Otherwise acquire again with ask and name the new work in a few words as work. For a listed change that touches the same files, give its number as likely and same-files as reason. For unrelated work, give main as likely and nothing-in-common as reason.`,
+			"nextActions": `If the person named the starting base, acquire again with base="main" or base={"change":number,"version":version}. Otherwise acquire again with ask and name the new work in a few words as work. For a listed change that touches the same files, give its number as likely and same-files as reason: the person is asked. For unrelated work, give main as likely and nothing-in-common as reason: the lease starts from main without asking anyone.`,
 		})
 	}
 	likely := json.RawMessage(`"main"`)

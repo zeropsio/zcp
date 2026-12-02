@@ -31,7 +31,7 @@ import (
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
-// witness: internal/tools/lease.go | if (ask.Likely == 0 && ask.Reason == "same-files") || (ask.Likely != 0 && ask.Reason == "nothing-in-common") { → if ask.Likely == 0 && ask.Reason == "same-files" {
+// witness: internal/tools/lease.go | if (ask.Likely == 0 && ask.Reason == ops.StartSameFiles) || (ask.Likely != 0 && ask.Reason == ops.StartNothingInCommon) { → if ask.Likely == 0 && ask.Reason == ops.StartSameFiles {
 func TestLeaseStart_HCStartAsk_PreservesTheOfferAndAnswerInputs(t *testing.T) {
 	t.Parallel()
 	const choices = `[{"number":8,"version":2,"title":"Inputs","authorUserId":"author","acceptedAt":"2026-11-29T10:00:00Z"},{"number":4,"version":1,"title":"Outputs","authorUserId":null,"acceptedAt":"2026-11-28T10:00:00Z"}]`

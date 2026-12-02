@@ -17,9 +17,16 @@ type LeaseStartRequest struct {
 	Combine []int
 }
 
+// The agent's reasons for its likely base: the new work touches the files of
+// a listed change, or shares nothing with any of them.
+const (
+	StartSameFiles       = "same-files"
+	StartNothingInCommon = "nothing-in-common"
+)
+
 // LeaseStartAsk is the agent's ask for the person's choice of base. Work
 // names the new work the question is about, as its change will likely be
-// titled.
+// titled. One with nothing in common starts from main and asks nobody.
 type LeaseStartAsk struct {
 	Work   string
 	Likely int // Zero names main.
@@ -65,6 +72,10 @@ func decideStart(candidates []hq.StartCandidate, setting string, request LeaseSt
 		return startOn(candidates, &candidates[0]), nil
 	case len(candidates) == 1 && candidates[0].Own && candidates[0].MergesByItself:
 		return startOn(candidates, &candidates[0]), nil
+	case request.Ask != nil && request.Ask.Reason == StartNothingInCommon:
+		// Work that shares nothing with any waiting change has one answer:
+		// main. Only work that touches a change's files is the person's call.
+		return startOn(candidates, nil), nil
 	default:
 		return leaseStartDecision{Ask: true}, nil
 	}

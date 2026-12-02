@@ -34,7 +34,8 @@ its containers away from the app.
    `candidates.start`, use their choice when known, or call acquire with `ask`.
    Set `work` to the new work's name in a few words. If a listed change touches
    the same files, use its number as `likely` with `reason: same-files`. For
-   unrelated work, use `likely: main` with `reason: nothing-in-common`.
+   unrelated work, use `likely: main` with `reason: nothing-in-common`: the
+   lease then starts from main and nobody is asked.
    On `requested.start`, say one sentence and end your turn.
    For `main`, acquire with `base="main"`. For `change:<number>@<version>`, pass
    those `change` and `version` values in `base`; the version can be newer than
