@@ -73,7 +73,8 @@ func TestInventory_INRead_ObservesWorkWithoutTakingLeaseLocks(t *testing.T) {
 					ContainerHostname: "node-id-3.runtime.devpool.zerops", Lease: testLease, Branch: "feat",
 					HQ: &hq.RepoRef{AppID: app, Repo: "app"},
 				}
-				if err := writeLeaseRecord(fx.stateDir, rec); err != nil {
+				// Seed the private fixture before the reader or any lease lock exists.
+				if err := writeLeaseRecordLocked(fx.stateDir, rec); err != nil {
 					t.Fatal(err)
 				}
 				if !tt.released {

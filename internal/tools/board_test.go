@@ -223,7 +223,7 @@ func TestBoardList_BD4_SaysEachFailureAndWhetherToAskAgain(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/board.go | if err != nil || state.AppID != nil { → if err != nil || state.AppID == nil {
+// witness: internal/tools/board.go | if !known || app != nil { → if !known || app == nil {
 func TestBoard_BD5_AMateInNoApplicationHasNoBoard(t *testing.T) {
 	t.Parallel()
 	for _, call := range []struct {

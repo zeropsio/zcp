@@ -31,21 +31,28 @@ func TestOpenBoundTask_HCTaskRead_AsksOnlyForAKnownOpenChange(t *testing.T) {
 	app := "app"
 	open := hq.MateState{AppID: &app, Changes: []hq.MateChange{{Repo: "web", Branch: "fix", Number: 7, State: hq.ChangeOpen}}}
 	for _, tc := range []struct {
-		name, why string
-		read      hq.MateRead
-		number    int
+		name, why, linkErr string
+		read               hq.MateRead
+		number             int
+		noAddress          bool
 	}{
-		{name: "absent", why: "has not written"},
+		{name: "absent", why: "has not written", noAddress: true},
 		{name: "unheard", read: hq.MateRead{Kind: hq.MateUnheard, Reason: "starting"}, why: "starting"},
 		{name: "unreadable", read: hq.MateRead{Kind: hq.MateUnreadable, Cause: errors.New("invalid project")}, why: "invalid project"},
+		{name: "outside this Mate's application", read: hq.HeardMateRead(hq.MateState{}, hq.MateLinkLinked), why: "outside this Mate's application"},
 		{name: "known absence", read: hq.HeardMateRead(hq.MateState{AppID: &app}, hq.MateLinkLinked)},
 		{name: "open", read: hq.HeardMateRead(open, hq.MateLinkLinked), number: 7},
+		{name: "open with no HQ address", read: hq.HeardMateRead(open, hq.MateLinkLinked), noAddress: true, linkErr: "cannot address its HQ"},
 		{name: "last heard open", read: hq.HeardMateRead(open, hq.MateLinkNotLinked), number: 7},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			calls := 0
-			client, err := hq.Open(checkLogDoer(func(req *http.Request) (*http.Response, error) {
+			identity := hq.Identity{Origin: "https://hq.example.test", ProjectID: "project", Key: "test-key", State: taskStateSource{read: tc.read}}
+			if tc.noAddress {
+				identity.Origin = ""
+			}
+			doer := checkLogDoer(func(req *http.Request) (*http.Response, error) {
 				calls++
 				var asked struct {
 					Task   string `json:"task"`
@@ -62,18 +69,20 @@ func TestOpenBoundTask_HCTaskRead_AsksOnlyForAKnownOpenChange(t *testing.T) {
 				reply := previewTestAnswer(`{"created":false,"change":{"number":7,"branch":"fix"}}`)
 				reply.Header.Set("Mate-State-Rev", "8")
 				return reply, nil
-			}), hq.Identity{Origin: "https://hq.example.test", ProjectID: "project", Key: "test-key", State: taskStateSource{read: tc.read}})
-			if err != nil {
-				t.Fatal(err)
-			}
-			got, err := openBoundTask(t.Context(), client, t.TempDir(), ops.LeaseTargetInfo{
+			})
+			got, err := openBoundTask(t.Context(), identity, doer, t.TempDir(), ops.LeaseTargetInfo{
 				HQ: &hq.RepoRef{AppID: app, Repo: "web"}, Branch: "fix", Task: "task-1",
 			})
-			if tc.why != "" {
+			switch {
+			case tc.why != "":
 				if err == nil || !strings.Contains(err.Error(), "unknown, nothing was asked") || !strings.Contains(err.Error(), tc.why) {
 					t.Errorf("error %v, want unknown with %s", err, tc.why)
 				}
-			} else if err != nil {
+			case tc.linkErr != "":
+				if err == nil || !strings.Contains(err.Error(), tc.linkErr) {
+					t.Errorf("error %v, want the link failure %s", err, tc.linkErr)
+				}
+			case err != nil:
 				t.Errorf("link task: %v", err)
 			}
 			if got.Number != tc.number || (calls == 1) != (tc.number > 0) || calls > 1 {

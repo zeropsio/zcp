@@ -633,9 +633,9 @@ func TestMateContractFixtures_LeaseStatus_RenderedByTheHandler(t *testing.T) {
 	hs := httptest.NewServer(&fakeOrchestrator{reserved: true})
 	t.Cleanup(hs.Close)
 	stateDir := t.TempDir()
-	writeContractLeaseRecord(t, stateDir, "devpool", "svc-pool", "c-abc", 3, "feat-a", "https://github.com/example/weather.git", "task-1",
+	writeContractLeaseRecord(t, stateDir, "devpool", "svc-pool", "c-abc", 3, "feat-a", "https://github.com/example/weather.git", "task-1", nil,
 		&topology.LeaseStart{Base: &topology.ChangeVersion{Number: 2, Version: 3}, Without: []int{4, 1}})
-	writeContractLeaseRecord(t, stateDir, "stoppool", "svc-stop", "c-2", 2, "feat-b", "https://github.com/example/weather-admin", "")
+	writeContractLeaseRecord(t, stateDir, "stoppool", "svc-stop", "c-2", 2, "feat-b", "https://github.com/example/weather-admin", "", nil)
 	token := []platform.ServiceEnvVar{{Key: "API_TOKEN", Content: leaseTestToken, Sensitive: true}}
 	mock := platform.NewMock().
 		WithProject(&platform.Project{ID: "proj-weather", Name: "weather"}).
@@ -748,8 +748,8 @@ func TestMateContractFixtures_LeaseStatus_RenderedByTheHandler(t *testing.T) {
 func TestMateContractFixtures_HCLeaseTask_StatusCarriesOnlyBoundTasks(t *testing.T) {
 	t.Parallel()
 	stateDir := t.TempDir()
-	writeContractLeaseRecord(t, stateDir, "devpool", "svc-pool", "c-abc", 3, "feat-a", "https://github.com/example/weather.git", "task-1")
-	writeContractLeaseRecord(t, stateDir, "stoppool", "svc-stop", "c-2", 2, "feat-b", "https://github.com/example/weather-admin", "")
+	writeContractLeaseRecord(t, stateDir, "devpool", "svc-pool", "c-abc", 3, "feat-a", "https://github.com/example/weather.git", "task-1", nil)
+	writeContractLeaseRecord(t, stateDir, "stoppool", "svc-stop", "c-2", 2, "feat-b", "https://github.com/example/weather-admin", "", nil)
 	var want struct {
 		Leases []struct {
 			Alias string          `json:"alias"`
@@ -853,7 +853,7 @@ func TestMateContractFixtures_HCStartSnapshot_ProjectsTheStartUntilTheChange(t *
 
 // writeContractLeaseRecord is writeLeaseRecordFile for a lease of repo: the
 // record keeps the repository's identity as an acquire writes it.
-func writeContractLeaseRecord(t *testing.T, stateDir, pool, poolServiceID, containerID string, number int, branch, repo, task string, start ...*topology.LeaseStart) {
+func writeContractLeaseRecord(t *testing.T, stateDir, pool, poolServiceID, containerID string, number int, branch, repo, task string, placement *hq.RepoRef, start ...*topology.LeaseStart) {
 	t.Helper()
 	dir := filepath.Join(stateDir, "leases")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -866,6 +866,9 @@ func writeContractLeaseRecord(t *testing.T, stateDir, pool, poolServiceID, conta
 	}
 	if task != "" {
 		record["task"] = task
+	}
+	if placement != nil {
+		record["hq"] = placement
 	}
 	if len(start) != 0 {
 		record["start"] = start[0]

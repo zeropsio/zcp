@@ -291,6 +291,13 @@ func TestOpenChange_HCOpenLimit_CarriesHQsReasonBesideTheWords(t *testing.T) {
 		if err := json.Unmarshal([]byte(text), &answer); err != nil || !isError {
 			t.Fatalf("state read %t: want a refusal, got %v: %s", stateRead, err, text)
 		}
+		if !stateRead {
+			if answer.Code != platform.ErrAPIError || answer.APICode != "" ||
+				!strings.Contains(answer.Error, "is unknown") || !strings.Contains(answer.Error, "Nothing was asked") {
+				t.Errorf("with no state, want the unread refusal before an HQ request: %s", text)
+			}
+			continue
+		}
 		if answer.Code != platform.ErrPrerequisiteMissing || answer.APICode != "too_many_open" || answer.Class != platform.ClassRefused {
 			t.Errorf("state read %t: code %q, apiCode %q, class %q; want %q, too_many_open, refused", stateRead, answer.Code, answer.APICode, answer.Class, platform.ErrPrerequisiteMissing)
 		}
@@ -299,8 +306,8 @@ func TestOpenChange_HCOpenLimit_CarriesHQsReasonBesideTheWords(t *testing.T) {
 		}
 		for i := 1; i <= labOpenCap; i++ {
 			named := fmt.Sprintf(`#%d on "work-%d"`, i, i)
-			if strings.Contains(answer.Error, named) != stateRead {
-				t.Errorf("state read %t: want the refusal to name %s only then: %s", stateRead, named, answer.Error)
+			if !strings.Contains(answer.Error, named) {
+				t.Errorf("want the refusal to name %s: %s", named, answer.Error)
 			}
 		}
 	}
@@ -408,10 +415,12 @@ func TestLeaseTask_HCLateTask_ReusesTheKnownOpenChange(t *testing.T) {
 func openTaskState(t *testing.T, repo, task string, start ...*topology.LeaseStart) (string, runtime.Info) {
 	t.Helper()
 	dir := t.TempDir()
-	writeContractLeaseRecord(t, dir, "devpool", "svc-pool", "c-abc", 3, openTaskBranch, openTaskOrigin+"/git/org/app/"+repo, task, start...)
+	placement := &hq.RepoRef{AppID: "app", Repo: repo}
+	writeContractLeaseRecord(t, dir, "devpool", "svc-pool", "c-abc", 3, openTaskBranch, openTaskOrigin+"/git/org/app/"+repo, task, placement, start...)
 	rt := runtime.Info{InContainer: true, MateEnabled: true, OrgID: "org", HQ: &runtime.HQLink{
 		Origin: openTaskOrigin, ProjectID: "project", Key: "unit-key", StatePath: filepath.Join(dir, "mate-state.json"),
 	}}
+	writeOpenTaskState(t, rt, "[]")
 	return dir, rt
 }
 

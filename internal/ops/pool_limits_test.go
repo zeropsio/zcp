@@ -85,7 +85,15 @@ func TestLeaseAcquire_LPFull_NamesTheWorkAndOffersOnlySafeRelease(t *testing.T) 
 				}}}, hq.MateLinkNotLinked)
 			}
 			since := idleNow.Add(-48 * time.Hour)
-			recordLeaseAt(t, fx.stateDir, testPoolHost, "svc-pool", 1, "office-hours", repo, since)
+			own := fx.swarm.containers[0]
+			if err := writeLeaseRecord(fx.stateDir, leaseRecord{
+				PoolHostname: testPoolHost, PoolServiceID: own.ServiceID, ContainerID: own.ID,
+				ContainerNumber: own.Number, ContainerHostname: own.Hostname, Lease: testLease,
+				Branch: "office-hours", Repo: repo, HQ: &hq.RepoRef{AppID: "app", Repo: "code"},
+				AcquiredAt: since.Format(time.RFC3339),
+			}); err != nil {
+				t.Fatal(err)
+			}
 			crew := fx.swarm.containers[1]
 			if err := writeLeaseRecord(fx.stateDir, leaseRecord{
 				PoolHostname: testPoolHost, PoolServiceID: crew.ServiceID, ContainerID: crew.ID,

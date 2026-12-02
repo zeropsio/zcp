@@ -366,12 +366,12 @@ func TestOriginRequest_OriginConnectedUnderAnotherRepository_NamesThatRepository
 }
 
 // A state without repos cannot establish where code is kept.
-// witness: internal/hq/mate_state.go | if _, ok := required[key]; !ok { → if _, ok := required[key]; !ok && key != "repos" {
+// witness: internal/hq/mate_state.go | decodeMateFact(state, fields, "repos", &state.Repos, true, false) → decodeMateFact(state, fields, "repos", &state.Repos, false, false)
 func TestOriginRequest_StateWithoutRepos_Refuses(t *testing.T) {
 	older, _ := originHQ(t, "")
 	result := callTool(t, older, "zerops_origin", map[string]any{"action": "request", "url": "https://github.com/acme/app", "repo": "appdev", "why": "to deliver finished work back"})
-	if text := getTextContent(t, result); !result.IsError || !strings.Contains(text, "unreadable") {
-		t.Errorf("a state without repos must be unreadable: %s", text)
+	if text := getTextContent(t, result); !result.IsError || !strings.Contains(text, "mate.repos is missing") || !strings.Contains(text, "nothing was asked") {
+		t.Errorf("a missing repos part must prevent the ask: %s", text)
 	}
 }
 

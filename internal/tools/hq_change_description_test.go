@@ -170,7 +170,7 @@ func runningDraftLease(t *testing.T, dir, hqOrigin string, subdomainAccess bool)
 	pool.Ports = []platform.Port{{Port: 9003, HTTPSupport: true}}
 	client := leasePoolMock(true).WithServices([]platform.ServiceStack{pool}).WithService(&pool).
 		WithServiceEnv(pool.ID, []platform.ServiceEnvVar{{Key: "API_TOKEN", Content: leaseTestToken, Sensitive: true}})
-	writeContractLeaseRecord(t, dir, pool.Name, pool.ID, "c-abc", 3, "feature", hqOrigin+"/git/org/app/code", "")
+	writeContractLeaseRecord(t, dir, pool.Name, pool.ID, "c-abc", 3, "feature", hqOrigin+"/git/org/app/code", "", &hq.RepoRef{AppID: "app", Repo: "code"})
 	meta := &workflow.ServiceMeta{Hostname: pool.Name, DevPool: &workflow.DevPoolRef{ServiceID: pool.ID}, HQ: &workflow.HQRepoRef{AppID: "app", Repo: "code"}}
 	if err := workflow.WriteServiceMeta(dir, meta); err != nil {
 		t.Fatal(err)

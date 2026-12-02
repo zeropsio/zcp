@@ -261,7 +261,7 @@ func TestInventory_INSettled_ReportsOnlyTheWorkStillOpen(t *testing.T) {
 }
 
 // witness: internal/ops/inventory_settlement.go | if !read.Current() { → if read.Kind != hq.MateHeard {
-func TestInventory_INPrune_UsesCurrentBranchAnswers(t *testing.T) {
+func TestInventory_INPrune_UsesOnlyTheNewestSettledChange(t *testing.T) {
 	t.Parallel()
 	const repo, branch = "code", "topic"
 	app := "app"

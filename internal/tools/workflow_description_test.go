@@ -120,6 +120,9 @@ func TestSessionAnnotation_WDHandoff_OnlyStandaloneStageChange(t *testing.T) {
 			if got := strings.Contains(annotation.Note, "Review"); got != tc.want {
 				t.Errorf("closing annotation points to Review = %v, want %v", got, tc.want)
 			}
+			if tc.want && (!strings.Contains(annotation.Note, "Who can merge or release is unknown") || strings.Contains(annotation.Note, "and merge it")) {
+				t.Errorf("closing annotation must leave unread merge access unknown: %s", annotation.Note)
+			}
 		})
 	}
 }

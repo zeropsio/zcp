@@ -57,8 +57,8 @@ func TestLeaseRelease_LRSharing_RefusesOnlyTheSharedHolding(t *testing.T) {
 	const other = "webpool-7"
 	const repo = "https://git.example.com/team/repo"
 	dir := t.TempDir()
-	writeContractLeaseRecord(t, dir, "hqpool", "svc-hqpool", "c-3", 3, "feature", repo, "")
-	writeContractLeaseRecord(t, dir, "webpool", "svc-webpool", "c-7", 7, "feature", repo, "")
+	writeContractLeaseRecord(t, dir, "hqpool", "svc-hqpool", "c-3", 3, "feature", repo, "", nil)
+	writeContractLeaseRecord(t, dir, "webpool", "svc-webpool", "c-7", 7, "feature", repo, "", nil)
 	writeLeaseSession(t, dir, shared, acquiredAt, 4242, true)
 	// Both pools are gone from the project. An otherwise releasable lease is
 	// reported lost and its record is dropped without reaching a container.

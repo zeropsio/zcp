@@ -17,16 +17,12 @@ import (
 // BindLeaseTask handles the Mate server's tell. After persisting a new task,
 // it asks HQ to link any change already known open on the lease's branch.
 func BindLeaseTask(ctx context.Context, stateDir string, rt runtime.Info, httpClient ops.HTTPDoer, id, task string) (ops.LeaseTaskResult, error) {
-	hqc, linked := openHQ(httpClient, rt)
 	return ops.BindLeaseTask(ctx, stateDir, id, task, func(ctx context.Context, lease ops.LeaseTargetInfo) (ops.LeaseTaskChange, error) {
-		if !linked {
-			return ops.LeaseTaskChange{}, nil
-		}
-		return openBoundTask(ctx, hqc, stateDir, lease)
+		return openBoundTask(ctx, hqIdentity(rt), httpClient, stateDir, lease)
 	})
 }
 
-func openBoundTask(ctx context.Context, hqc hq.Client, stateDir string, lease ops.LeaseTargetInfo) (ops.LeaseTaskChange, error) {
+func openBoundTask(ctx context.Context, identity hq.Identity, httpClient ops.HTTPDoer, stateDir string, lease ops.LeaseTargetInfo) (ops.LeaseTaskChange, error) {
 	ref, placed := copyRepo(nil, &lease)
 	if !placed || ref.Repo == hq.RecipeRepo {
 		return ops.LeaseTaskChange{}, nil
@@ -34,17 +30,24 @@ func openBoundTask(ctx context.Context, hqc hq.Client, stateDir string, lease op
 	appID, repo := ref.AppID, ref.Repo
 	kept := changesIn(hqChanges(stateDir), appID, repo)
 	target := changeTarget{AppID: appID, Repo: repo, Branch: lease.Branch}
-	state, stateErr := target.readState(hqc.ReadMate())
+	state, stateErr := target.readState(identity.ReadMate())
 	if stateErr != nil {
 		return ops.LeaseTaskChange{}, fmt.Errorf("the task's open change is unknown, nothing was asked: %w", stateErr)
 	}
 	if state.AppID == nil || *state.AppID != appID {
-		return ops.LeaseTaskChange{}, nil
+		return ops.LeaseTaskChange{}, errors.New("the task's open change is unknown, nothing was asked: the lease's repository is outside this Mate's application")
 	}
 	open := openChangesOf(state, appID, repo, kept)
 	i := slices.IndexFunc(open, func(c workflow.HQChange) bool { return c.Branch == lease.Branch })
 	if i < 0 {
 		return ops.LeaseTaskChange{}, nil
+	}
+	if httpClient == nil {
+		return ops.LeaseTaskChange{}, errors.New("the task's change could not be linked: no HQ HTTP client")
+	}
+	hqc, err := hq.Open(httpClient, identity)
+	if err != nil {
+		return ops.LeaseTaskChange{}, fmt.Errorf("the task's change could not be linked: %w", err)
 	}
 	change := open[i]
 	title := cmp.Or(change.Title, fmt.Sprintf("Work on #%d", change.Number))
