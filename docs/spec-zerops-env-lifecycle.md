@@ -6,8 +6,8 @@
 ## Evidence tiers
 | Tag | Source | Authority |
 |---|---|---|
-| `[LIVE]` | Direct REST + in-container SSH on a ZCP container project, 2026-05-27/28 (+ REST 2026-05-14) | **Highest** — observed |
-| `[LIVE 05-28]` | Fresh throwaway `service`-mode projects via admin REST (`zcp-isotest`/`zcp-prectest`/`zcp-avtest`, all deleted) | **Highest** — observed on default-mode projects |
+| `[LIVE]` | REST and in-container SSH on a test project using `none`, 2026-05-27/28 (+ REST 2026-05-14) | **Highest** — observed |
+| `[LIVE 05-28]` | REST on fresh test projects using the default `service` | **Highest** — observed |
 | `[SDK]` | `zerops-go@v1.0.20` env DTOs/enums | High — API shape |
 | `[GUI]` | `zeropsio/frontend-legacy` (platform's own GUI) | High — platform model |
 | `[DOC-A]` | Zerops-authored docs | Medium — documented intent |
@@ -64,20 +64,16 @@ system/platform  >  yaml-baked run.envVariables (ENV)  >  service userData (user
 
 ## 3. Bare-vs-aliased model + cross-service injection
 
-Prefixed aliases observed **under `envIsolation=none`** (a ZCP container project's mode) `[LIVE E3, E4]`:
-
 | Alias | Meaning | Present when |
 |---|---|---|
-| `<KEY>` (bare) | §2 precedence winner | always |
+| `<KEY>` (bare) | §2 precedence winner | always `[LIVE E3]` |
 | `PROJECT_<KEY>` | the project-scope value (even when shadowed) | for project vars `[LIVE]`; `[DOC-A]` does NOT document this prefix |
-| `<hostname>_<KEY>` | a sibling's resolved value | for sibling vars **under `envIsolation=none`** |
+| `<hostname>_<KEY>` | a sibling's resolved value | when the source's isolation rules admit the reader (§4) |
 | `RUNTIME_<KEY>` | this service's runtime var, readable during build | `[DOC-A][GUI]` |
 | `BUILD_<KEY>` | a build var readable at runtime | ✗ REFUTED `[LIVE 2026-06-02]`: `${BUILD_x}` reaches the runtime process as a literal string — build vars are NOT carried into the runtime env |
 
-- Under `none`, cross-service injection is extensive: each sibling's fully-resolved env (incl. secrets + yaml-baked) lands as `<host>_KEY` (observed `core_JWT_SECRET`, `zcp_ZCP_API_KEY`). Bare keys do NOT leak cross-service. `[LIVE E4]`
-- **Under default `envIsolation=service` this auto-injection does NOT happen** `[LIVE PENDING-2✓]`: a service receives NO `<host>_KEY` sibling vars (confirmed in-container + zembed + env-file render). The "every sibling var" behavior above is **`none`-mode only**.
-- **Gating applies to MANAGED vars too, not just user-defined** `[LIVE 05-28]`: on a fresh default-`service` project (`zcp-isotest`: managed `db` + runtime `app`), `app`'s env-file render showed **ZERO `db_*` keys** (`overrideEnvIsolation=service` → 0 `db_*`; `=none` → all 21: `db_hostname`, `db_password`, `db_connectionString`, …). So a runtime service does NOT auto-see a managed DB's connection vars under `service` — it MUST reference `${db_*}` explicitly (or set the DB to `none`, per `[DOC-A]` tip *"set a database service to `envIsolation: none` to expose its connection details without having to manually reference them"*). This closes the one sub-case PENDING-2 left open (it had tested user-defined vars only).
-- **`none` is a publish/SOURCE semantic, directional:** setting service Y to `none` exposes Y's vars to siblings; it does NOT make Y *receive* others'. To make X auto-receive Y's vars without an explicit ref, the SOURCE Y (or the whole project) must be `none`. `[LIVE]`
+- With `none`, siblings receive resolved values, including sensitive and YAML-baked values, as `<host>_KEY` aliases. `[LIVE E4]`
+- The default `service` rule keeps automatic sibling aliases off for user-defined and managed variables. `[LIVE PENDING-2✓][LIVE 05-28]`
 - **Project→service inheritance is NOT gated:** `PVAR` + `PROJECT_PVAR` reach a service even under `service` mode; only service→service sharing is gated. `[LIVE]` Still so `[LIVE 2026-10-07]` for unreferenced Shared and own-service values (non-strict) — strict isolation ends it, and ZCP acts as if it had (§3b).
 - **Explicit refs resolve regardless of isolation:** `BREF=${aaa_AVAR}` resolved to `aval` under `service` even though `aaa_AVAR` is not an injected key — refs resolve at deploy/interpolation, independent of the auto-injection gate. `[LIVE]`
 - The parser treats `_` as the cross-service ref delimiter (`local` vs `external` ref). Service hostnames are `[a-z0-9]` only (dashes/underscores/uppercase rejected `serviceStackNameInvalid`), so no dash→underscore rewrite applies — a dashed hostname cannot exist. `[GUI][LIVE 2026-06-02]`
@@ -106,16 +102,18 @@ A service's process reads exactly the entries of its zerops.yaml `run.envVariabl
 
 ## 4. envIsolation — modes + mutability
 
-`envIsolation` is a `SYSTEM` project var, **`Editable=true`** `[LIVE 05-14][SDK]`. Set at project/service **creation** (import `project.envIsolation` / `services[].envIsolation`); the existing SYSTEM var is **likely updatable post-creation via PUT/GUI** (Editable=true) — the live `POST` only proved you can't create a *second* `envIsolation` (`projectEnvDuplicateKey`), NOT that it's immutable. Enum: `service` (default) \| `none` (legacy). `[SDK][DOC-A]`
+`envIsolation` is an editable `SYSTEM` project variable with default `service`.
+Set it at import with `project.envIsolation` or `services[].envIsolation`. Update
+the existing project entry in place. A duplicate returns `projectEnvDuplicateKey`.
+`[LIVE 05-14][LIVE 05-28][SDK]`
 
-| Mode | Behavior | Status |
-|---|---|---|
-| `none` (legacy) | a service in `none` PUBLISHES its vars to all siblings as `<host>_` (source-side) | **CONFIRMED** `[LIVE]` |
-| `service` (default) | siblings NOT auto-injected; service sees only own + project vars + explicit `${host_var}` refs | **CONFIRMED `[LIVE PENDING-2✓]`** — DOC-A correct |
+The source service's rules govern automatic sharing. A service inherits the
+project rules unless it sets its own. `none` shares with all siblings and
+`service@<host>` grants sharing to a named sibling. `-service@<host>` takes
+precedence over either grant. [Zerops isolation rules](https://docs.zerops.io/features/env-variables#isolation-rules).
 
-- **`envIsolation` is SOURCE-side and directional** `[LIVE PENDING-2✓]`: flipping service Y to `none` exposes Y's vars to siblings; it does NOT make Y receive others'. (Confirmed: `bbb`→`none` left bbb blind to `aaa`, but `aaa` gained all `bbb_*` keys.) Receipt is governed by the SOURCE's mode or the project mode — not the receiver's.
-- **Default on a brand-new project is `service`** `[LIVE 05-28]`: a project imported with NO `envIsolation` field reads back `envIsolation="service"` (env-file render). So every fresh user project (GUI- or import-created) is isolated.
-- **⚠ ZCP-managed *container* projects are `none` by ZCP's own choice** `[LIVE][GUI]`: the project where a ZCP agent container runs (any project carrying `ZCP_API_KEY` + `sshIsolation: vpn service@zcp`) is set to `none` so the ZCP container can read sibling env for discovery/management. This is a **ZCP deployment choice, NOT the platform default**. Consequence: **such a project (and every flow-eval run on it) is `none`, so it does NOT represent the `service`-isolated reality of user projects + production.** Anything ZCP/atoms/evals do that depends on auto-injection passes there and breaks for a real user. (The fix: ZCP corpus already teaches explicit `${host_var}` refs — see §recipe-readiness — which work in both modes.)
+New Mate projects use `service service@<container>` to share with the Mate's
+container. [Mate contract C-14](spec-mate.md#28-the-zcpmate-contract).
 
 ---
 
@@ -196,13 +194,7 @@ An **observed sample** (~119 bare on ONE no-config alpine — not a guaranteed u
 
 ## 13. ZCP production-readiness rule (derived)
 
-ZCP operates across BOTH modes: container-dev projects are `none` (ZCP's choice, §4),
-but **user dev (local) + every `launch-production` project are `service`** (§4 —
-default; launch bundle sets no `envIsolation`). Therefore **ZCP must always emit
-cross-service wiring as explicit `${host_var}` refs in `run.envVariables`** — never
-rely on `<host>_KEY` auto-injection (none-only). This single rule makes ZCP output
-correct on every project type. Most recipe corpus files already do this.
-The vault model extends the rule to every value (§3b): ZCP output references each
-Shared and own vault value the app reads in `run.envVariables`, never relying on
-unreferenced injection.
+In generated setups, reference cross-service values as `${host_var}` in
+`run.envVariables` (§3). Reference every Shared and own-service vault value the
+app reads there as well (§3b).
 
