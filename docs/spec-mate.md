@@ -2676,10 +2676,12 @@ resumed take is a fresh read into the same rows, and only the steps HQ recorded 
 | P11 | building | the process ended and the stage was read again | as P5 or P6, else submitted, W2 |
 | P12 | probing | healthy; unhealthy or HQ refused the source's fetch; could not be verified | passed; failed in health; submitted, W2 |
 
-A part is submitted at most once in one run. An Accept first reads every stage: when each one's
-active version is a work build's candidate of its main and head, P5 reads that version as the
-candidate and no part is submitted in this take, also after a restart. While one part's candidate is there and
-in P1, or a submitted part is in P1 or P3, the run submits no other part. A run waits for three causes and for nothing else:
+zcp submits all ready parts before following their candidate processes together. It reports each
+part's progress as observed. A part is submitted at most once in one run. An Accept first reads
+every stage. When each stage's active version is a work build's candidate of its main and head,
+P5 reads that version as the candidate and no part is submitted in this take, also after a restart.
+While one part's candidate is there and in P1, or a submitted part is in P1 or P3, the run
+submits no other part. A run waits for three causes and for nothing else:
 
 | Row | Wait | Tries | Ends |
 | --- | --- | --- | --- |

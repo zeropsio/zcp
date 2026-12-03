@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -185,9 +186,10 @@ func runPreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *pre
 // last, so the build's reports and its stage locks end without it.
 func (r *previewStageRun) build(ctx context.Context, bindings []previewBinding, result hq.PreviewBuildFinish) (hq.PreviewBuildFinish, error) {
 	r.inFlight = r.report.inFlight(bindings)
-	defer func() {
+	publish := func() {
 		publishMatePreview(ctx, r.d.client, r.d.rt.ProjectID, r.d.stateDir, r.d.rt, r.inFlight...)
-	}()
+	}
+	defer publish()
 	r.report.waits.giveUp = r.giveUp
 	defer r.giveUp()
 	runErr := r.run(ctx, bindings, &result)
@@ -298,6 +300,9 @@ func (r *previewStageRun) hold(ctx context.Context, bindings []previewBinding) (
 
 // giveUp frees the run's stages and its turn in their line.
 func (r *previewStageRun) giveUp() {
+	if r.stopFollowing != nil {
+		r.stopFollowing()
+	}
 	if r.release != nil {
 		r.release()
 		r.release = nil
@@ -371,7 +376,8 @@ func (r *previewStageRun) run(ctx context.Context, bindings []previewBinding, re
 	return nil
 }
 
-// pass reads every part that is not settled and moves each as far as it goes.
+// pass reads the whole stage set and submits its ready parts before following
+// the candidate processes.
 func (r *previewStageRun) pass(ctx context.Context, parts []previewPart) error {
 	reads := make([]previewStageRead, len(parts))
 	stuck := false
@@ -382,13 +388,94 @@ func (r *previewStageRun) pass(ctx context.Context, parts []previewPart) error {
 		}
 	}
 	r.source = previewSourceOf(r.source, reads)
+	type observation struct {
+		part *previewPart
+		seen previewSeen
+	}
+	var observed []observation
 	for i := range parts {
 		part := &parts[i]
-		if r.release == nil || part.settled() {
+		if r.release == nil {
+			return nil
+		}
+		if part.settled() {
 			continue
 		}
-		if err := r.advance(ctx, part, r.observe(part, reads[i], stuck)); err != nil {
+		seen := r.observe(part, reads[i], stuck)
+		if nextPart(part.state, seen) != partToSubmit {
+			observed = append(observed, observation{part: part, seen: seen})
+			continue
+		}
+		if err := r.advance(ctx, part, seen); err != nil {
 			return fmt.Errorf("run Preview part %s: %w", part.result.Part, err)
+		}
+	}
+	for _, read := range observed {
+		if r.release == nil {
+			return nil
+		}
+		if err := r.advance(ctx, read.part, read.seen); err != nil {
+			return fmt.Errorf("run Preview part %s: %w", read.part.result.Part, err)
+		}
+	}
+	return r.follow(ctx, parts)
+}
+
+type previewProcessReceipt struct {
+	part      *previewPart
+	deploying bool
+	status    string
+	err       error
+}
+
+// Each waiter reads its own process. The run alone uses the receipts to update
+// parts and report progress to HQ.
+func (r *previewStageRun) follow(ctx context.Context, parts []previewPart) error {
+	if r.release == nil {
+		return nil
+	}
+	wait, cancel := context.WithCancel(ctx)
+	r.stopFollowing = cancel
+	var waiters sync.WaitGroup
+	defer func() {
+		cancel()
+		waiters.Wait()
+		r.stopFollowing = nil
+	}()
+	// Each waiter can send one deploy receipt and one terminal receipt.
+	receipts := make(chan previewProcessReceipt, 2*len(parts))
+	pending := 0
+	for i := range parts {
+		part := &parts[i]
+		if part.state != partBuilding {
+			continue
+		}
+		id := part.read.found.process
+		pending++
+		waiters.Go(func() {
+			status, err := waitPreviewProcess(wait, r.d.client, id, func() {
+				receipts <- previewProcessReceipt{part: part, deploying: true}
+			})
+			receipts <- previewProcessReceipt{part: part, status: status, err: err}
+		})
+	}
+	for pending > 0 && r.release != nil {
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("follow Preview builds: %w", ctx.Err())
+		case receipt := <-receipts:
+			part := receipt.part
+			if receipt.deploying {
+				if err := r.advanceDeploy(ctx, part); err != nil {
+					return fmt.Errorf("report candidate deploy for %s: %w", part.result.Part, err)
+				}
+				continue
+			}
+			pending--
+			observed := r.readBuiltCandidate(ctx, part, receipt.status, receipt.err)
+			if err := r.advance(ctx, part, observed); err != nil {
+				return fmt.Errorf("run Preview part %s: %w", part.result.Part, err)
+			}
 		}
 	}
 	return nil
@@ -468,7 +555,8 @@ func (p *previewReport) finish(ctx context.Context, result hq.PreviewBuildFinish
 type previewStageRun struct {
 	d                           devGitDeps
 	work                        *previewWork
-	release                     func() // nil while the run holds no stage
+	release                     func()             // nil while the run holds no stage
+	stopFollowing               context.CancelFunc // cancels the waits for this held pass
 	deploy                      ops.DeploySource
 	repository, candidate, tree string
 	workSource                  string // set for an Accept: the work candidates of its source
@@ -598,8 +686,7 @@ func (r *previewStageRun) observe(part *previewPart, read previewStageRead, stuc
 	return found.seen
 }
 
-// advance moves a part from one observation until it is settled or waits. A
-// state that leads on leads only forward, so a pass ends.
+// advance applies observations and leaves building parts for follow.
 func (r *previewStageRun) advance(ctx context.Context, part *previewPart, seen previewSeen) error {
 	for {
 		part.state = nextPart(part.state, seen)
@@ -611,7 +698,8 @@ func (r *previewStageRun) advance(ctx context.Context, part *previewPart, seen p
 		case partToSubmit:
 			seen, err = r.submit(ctx, part)
 		case partBuilding:
-			seen, err = r.join(ctx, part)
+			r.buildStarted(part.result.Part)
+			return r.report.step(ctx, part.result.Part, reviewPhaseBuild, previewStarted)
 		case partProbing:
 			seen, err = r.check(ctx, part)
 		case partPassed:
@@ -667,32 +755,24 @@ func (r *previewStageRun) submit(ctx context.Context, part *previewPart) (previe
 	return part.wait(submitUnasked, "could not submit the Preview candidate"), nil
 }
 
-// join waits for the candidate's build and reads the stage it left.
-func (r *previewStageRun) join(ctx context.Context, part *previewPart) (previewSeen, error) {
-	r.buildStarted(part.result.Part)
-	if err := r.report.step(ctx, part.result.Part, reviewPhaseBuild, previewStarted); err != nil {
-		return seenNothing, fmt.Errorf("report the running build: %w", err)
-	}
-	status, reportErr, err := waitPreviewProcess(ctx, r.d.client, part.read.found.process, func() error { return r.advanceDeploy(ctx, part) })
-	if reportErr != nil {
-		return seenNothing, fmt.Errorf("report candidate deploy: %w", reportErr)
-	}
-	if err != nil {
-		return part.wait(seenNothing, "the candidate process did not answer"), nil //nolint:nilerr // the lost wait is the observation
+// readBuiltCandidate reads the stage after a terminal process receipt.
+func (r *previewStageRun) readBuiltCandidate(ctx context.Context, part *previewPart, status string, waitErr error) previewSeen {
+	if waitErr != nil {
+		return part.wait(seenNothing, "the candidate process did not answer")
 	}
 	r.buildEnded(part.result.Part)
 	read := r.read(ctx, part.binding)
 	if read.svc == nil {
-		return part.wait(seenNothing, "could not read the deployed candidate"), nil
+		return part.wait(seenNothing, "could not read the deployed candidate")
 	}
 	part.read = read
 	switch {
 	case read.found.seen == seenFailed || status == platform.ProcessStatusFailed || status == platform.ProcessStatusCanceled:
-		return seenFailed, nil
+		return seenFailed
 	case read.found.seen == seenActive:
-		return seenActive, nil
+		return seenActive
 	default:
-		return part.wait(seenInactive, "the built candidate is not active"), nil
+		return part.wait(seenInactive, "the built candidate is not active")
 	}
 }
 
@@ -918,47 +998,41 @@ func (r *previewStageRun) probe(ctx context.Context, binding previewBinding, par
 // while the platform's build-and-deploy is still in flight.
 type previewProcess struct {
 	ops.ProcessGetter
-	deploy    func() error
-	reportErr error
+	deploy func()
 }
 
 func (p *previewProcess) GetProcess(ctx context.Context, id string) (*platform.Process, error) {
 	process, err := p.ProcessGetter.GetProcess(ctx, id)
-	if err == nil && process != nil && process.AppVersion != nil {
+	if p.deploy != nil && err == nil && process != nil && process.AppVersion != nil {
 		switch process.AppVersion.Status {
 		case platform.BuildStatusDeploying, platform.BuildStatusDeployFailed, platform.BuildStatusPreparingRuntimeFail:
-			p.reportErr = p.deploy()
-			if p.reportErr != nil {
-				return nil, p.reportErr
-			}
+			p.deploy()
+			p.deploy = nil
 		}
 	}
 	return process, err
 }
 
-func waitPreviewProcess(ctx context.Context, client ops.ProcessGetter, id string, deploy func() error) (string, error, error) {
+func waitPreviewProcess(ctx context.Context, client ops.ProcessGetter, id string, deploy func()) (string, error) {
 	if id == "" {
-		return "", nil, fmt.Errorf("the candidate has no process id")
+		return "", fmt.Errorf("the candidate has no process id")
 	}
 	wait, cancel := context.WithTimeout(ctx, standupBuildWait)
 	defer cancel()
 	getter := &previewProcess{ProcessGetter: client, deploy: deploy}
 	for {
 		result, err := ops.WaitProcesses(wait, getter, []string{id}, nil)
-		if getter.reportErr != nil {
-			return "", getter.reportErr, nil
-		}
 		if err != nil {
-			return "", nil, fmt.Errorf("wait for candidate: %w", err)
+			return "", fmt.Errorf("wait for candidate: %w", err)
 		}
 		if wait.Err() != nil {
-			return "", nil, fmt.Errorf("wait for candidate: %w", wait.Err())
+			return "", fmt.Errorf("wait for candidate: %w", wait.Err())
 		}
 		if !result.TimedOut {
 			if len(result.Processes) == 0 {
-				return "", nil, fmt.Errorf("the candidate process was not returned")
+				return "", fmt.Errorf("the candidate process was not returned")
 			}
-			return result.Processes[0].Status, nil, nil
+			return result.Processes[0].Status, nil
 		}
 	}
 }

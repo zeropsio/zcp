@@ -999,6 +999,103 @@ func TestPreviewPart_RBPart_ChangesOnlyByItsRows(t *testing.T) {
 	}
 }
 
+// witness: internal/tools/review_build_run.go | if err := r.advance(ctx, part, seen); err != nil { → if err := r.advance(ctx, part, seen); err != nil || r.follow(ctx, parts[i:i+1]) != nil {
+func TestPreviewPass_RBSubmitSet_ReadyPartsBuildTogether(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		const candidate = "candidate"
+		d := previewTestDeps(t)
+		stages := &previewHeldBuilds{Mock: d.client.(*platform.Mock), ended: make(map[string]chan struct{})}
+		d.client = stages
+		names := []string{"api", "web", "worker"}
+		parts := make([]previewPart, len(names))
+		services := make([]platform.ServiceStack, len(names))
+		versions := make([]platform.AppVersionEvent, len(names))
+		for i, name := range names {
+			stage := hq.PreviewStage{Part: name, Setup: name, Stage: name}
+			parts[i] = previewPart{binding: previewBinding{id: name, stage: stage}, result: &hq.PreviewBuildPart{PreviewStage: stage}}
+			services[i] = platform.ServiceStack{ID: name, Name: name, ProjectID: "project", Status: platform.ServiceStatusActive}
+			version := platform.AppVersionEvent{ID: "av-" + name + "-zcp candidate", Name: "zcp candidate", ServiceStackID: name}
+			versions[i] = version
+			stages.ended["build-"+version.ID] = make(chan struct{})
+		}
+		stages.WithServices(services).WithAppVersionEvents(versions)
+		hqc := previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
+			_, reply := previewAnswerProgress(t, req, "build-1")
+			return reply, nil
+		})
+		report := previewReport{hq: hqc, buildID: "build-1", waits: &previewWaits{}, last: hq.PreviewBuildProgress{TakeID: "take-1"}}
+		source := reviewTestSource{yaml: "zerops: [{setup: api}, {setup: web}, {setup: worker}]"}
+		run := previewStageRun{d: d, release: func() {}, deploy: source, repository: "app/code", candidate: candidate, report: &report}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		finished := make(chan error, 1)
+		go func() { finished <- run.pass(ctx, parts) }()
+
+		synctest.Wait()
+		for _, version := range versions {
+			process, err := stages.Mock.GetProcess(ctx, "build-"+version.ID)
+			if err != nil || process.Status != platform.ProcessStatusPending {
+				t.Fatalf("before any build ends, %s must have a pending build, got %v (%v)", version.ServiceStackID, process, err)
+			}
+		}
+		t.Logf("all part builds pending together: %v", names)
+
+		end := func(i int, status, processStatus string) {
+			version := versions[i]
+			version.Status = status
+			id := "build-" + version.ID
+			stages.WithServiceAppVersions(version.ServiceStackID, []platform.AppVersionEvent{version}).
+				WithProcess(&platform.Process{ID: id, Status: processStatus})
+			close(stages.ended[id])
+		}
+		serving := slices.Clone(services)
+		for i := 1; i < len(serving); i++ {
+			serving[i].ActiveAppVersion = &platform.ActiveAppVersionDigest{ID: versions[i].ID}
+		}
+		stages.WithServices(serving)
+		for i := 1; i < len(serving); i++ {
+			end(i, platform.AppVersionStatusActive, platform.ProcessStatusFinished)
+		}
+		synctest.Wait()
+		if parts[1].result.Outcome != previewOK || parts[2].result.Outcome != previewOK || parts[0].settled() {
+			t.Fatalf("web and worker must pass while api is still pending, got api=%q web=%q worker=%q",
+				parts[0].result.Outcome, parts[1].result.Outcome, parts[2].result.Outcome)
+		}
+		end(0, platform.BuildStatusBuildFailed, platform.ProcessStatusFailed)
+		if err := <-finished; err != nil {
+			t.Fatal(err)
+		}
+		if result := parts[0].result; result.Outcome != reviewOutcomeFailed || result.Phase != reviewPhaseBuild {
+			t.Fatalf("api must fail in build after web and worker pass, got %+v", result)
+		}
+		t.Log("web and worker passed independently, then api reported a build failure")
+	})
+}
+
+type previewHeldBuilds struct {
+	*platform.Mock
+	ended map[string]chan struct{}
+}
+
+func (s *previewHeldBuilds) BuildAndDeployAppVersion(ctx context.Context, id, yaml, setup string) (*platform.Process, error) {
+	process, err := s.Mock.BuildAndDeployAppVersion(ctx, id, yaml, setup)
+	if err != nil {
+		return nil, fmt.Errorf("submit stage build: %w", err)
+	}
+	s.WithProcess(process)
+	return process, nil
+}
+
+func (s *previewHeldBuilds) GetProcess(ctx context.Context, id string) (*platform.Process, error) {
+	select {
+	case <-s.ended[id]:
+		return s.Mock.GetProcess(ctx, id)
+	case <-ctx.Done():
+		return nil, fmt.Errorf("wait on stage build: %w", ctx.Err())
+	}
+}
+
 // witness: internal/tools/review_build_run.go | (s.svc == nil || s.found.seen == seenAbsent) → s.svc != nil && s.found.seen == seenLive
 // witness: internal/tools/review_build_run.go | case found.seen == seenAbsent && stuck: → case found.seen == seenLive && stuck:
 func TestPreviewPass_RBStuck_AStuckCandidateHoldsBackEverySubmission(t *testing.T) {
@@ -1018,29 +1115,40 @@ func TestPreviewPass_RBStuck_AStuckCandidateHoldsBackEverySubmission(t *testing.
 			t.Parallel()
 			d := previewTestDeps(t)
 			mock := d.client.(*platform.Mock)
-			mock.WithServices(append([]platform.ServiceStack{{ID: "stage", Name: "apistage", ProjectID: "project", Status: "ACTIVE"}}, tc.web...))
+			mock.WithServices(append([]platform.ServiceStack{
+				{ID: "stage", Name: "apistage", ProjectID: "project", Status: "ACTIVE"},
+				{ID: "worker", Name: "workerstage", ProjectID: "project", Status: "ACTIVE"},
+			}, tc.web...))
 			if tc.built {
 				mock.WithServiceAppVersions("web", []platform.AppVersionEvent{{ID: "replaced", Status: "BACKUP"}}).
 					WithAppVersionEvents([]platform.AppVersionEvent{{ID: "replaced", Name: "zcp candidate", ServiceStackID: "web"}})
 			}
-			client := &previewSubmission{Client: mock}
-			d.client = client
 			hqc := previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
 				_, reply := previewAnswerProgress(t, req, "build-1")
 				return reply, nil
 			})
-			report := previewReport{hq: hqc, buildID: "build-1", last: hq.PreviewBuildProgress{TakeID: "take-1"}}
+			report := previewReport{hq: hqc, buildID: "build-1", waits: &previewWaits{}, last: hq.PreviewBuildProgress{TakeID: "take-1"}}
 			run := previewStageRun{d: d, work: &previewWork{}, release: func() {}, deploy: reviewTestSource{yaml: "zerops: [{setup: api}]"}, repository: "app/code", candidate: "candidate", report: &report}
+			api := previewTestBinding()
+			worker := previewBinding{stage: hq.PreviewStage{Part: "workerstage", Setup: "api", Stage: "workerstage"}, id: "worker"}
 			web := previewBinding{stage: hq.PreviewStage{Part: "webstage", Setup: "api", Stage: "webstage"}, id: "web"}
-			var api hq.PreviewBuildPart
-			api.PreviewStage = previewTestBinding().stage
-			err := run.pass(t.Context(), []previewPart{
-				{binding: previewTestBinding(), result: &api},
+			parts := []previewPart{
+				{binding: api, result: &hq.PreviewBuildPart{PreviewStage: api.stage}},
+				{binding: worker, result: &hq.PreviewBuildPart{PreviewStage: worker.stage}},
 				{binding: web, state: tc.state, result: &hq.PreviewBuildPart{PreviewStage: web.stage}},
-			})
-			if err != nil || client.creates != 0 || api.Outcome != "unavailable" {
-				t.Errorf("%d submissions beside it, %+v, %v", client.creates, api, err)
 			}
+			if err := run.pass(t.Context(), parts); err != nil {
+				t.Fatal(err)
+			}
+			for _, part := range parts[:2] {
+				if result := part.result; result.Outcome != reviewUnavailable || result.AppVersionID != "" {
+					t.Errorf("ready part was not held back by webstage: %+v", result)
+				}
+			}
+			if len(report.last.Steps) != 0 {
+				t.Errorf("reported build progress beside a stuck candidate: %+v", report.last.Steps)
+			}
+			t.Log("apistage and workerstage were both unavailable with no candidate submitted beside the stuck webstage")
 		})
 	}
 }
@@ -3369,7 +3477,7 @@ func (s *previewRunningStage) GetProcess(context.Context, string) (*platform.Pro
 }
 
 // non-parallel: the publisher finds the status file through the process environment.
-// witness: internal/tools/review_build_run.go | defer func() { → func() {
+// witness: internal/tools/review_build_run.go | defer publish() → publish()
 func TestPreviewBuild_RBPreviewSet_StatusNamesWhatTheStageRuns(t *testing.T) {
 	var passed []string
 	for _, tc := range []struct {
