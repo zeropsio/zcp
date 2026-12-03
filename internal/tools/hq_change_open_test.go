@@ -802,7 +802,7 @@ func TestOpenChange_HCOpenWait_KeepsTheRefusedBranchAndNamesTheSlots(t *testing.
 	if len(waiting) != 1 || waiting[0].Branch != "guestbook" || waiting[0].Title != "Sign the guestbook" || waiting[0].Repo != "appdev" {
 		t.Fatalf("waiting opens = %+v; want the refused branch kept with its title", waiting)
 	}
-	changes, _, _, _, _ := statusHQChanges(lab.rt, lab.stateDir, time.Now(), false)
+	changes := hqChangesStatus(lab.ledger(), nil, workflow.ListHQWaitingOpens(lab.stateDir), time.Now(), nil)
 	listed := false
 	for _, repo := range changes {
 		for _, w := range repo.Waiting {

@@ -83,19 +83,7 @@ func handleOpenChange(
 	}
 	var workcopy *descriptionCopy
 	if strings.TrimSpace(input.Description) != "" {
-		text, refusal := describeText(input)
-		if refusal != nil {
-			return convertError(refusal, WithRecoveryStatus()), nil, nil
-		}
-		workcopy = addressedCopy
-		if workcopy == nil {
-			work, readErr := readDescriptionCopy(ctx, deps, target, input.Service, true)
-			if readErr != nil {
-				return convertError(readErr, WithRecoveryStatus()), nil, nil
-			}
-			workcopy = &work
-		}
-		if err := describeDraftPictureRefusal(ctx, deps, *workcopy, text, ""); err != nil {
+		if workcopy, err = openDescriptionCopy(ctx, deps, target, input, addressedCopy); err != nil {
 			return convertError(err, WithRecoveryStatus()), nil, nil
 		}
 	}
@@ -158,7 +146,6 @@ func handleOpenChange(
 			continue
 		}
 		_ = recordHQChange(stateDir, target.AppID, target.Repo, h.Number, branch, titleOf(h), workflow.HQChangeFromHanded, 0)
-		_, _ = workflow.ForgetHQWaitingOpen(stateDir, target.AppID, target.Repo, branch)
 		result.Branch, result.PullRequest = branch, h.Number
 		result.Holds = h.Holds
 		result.PullRequestURL = hqc.ChangeURL(target.AppID, target.Repo, h.Number)
@@ -182,16 +169,12 @@ func handleOpenChange(
 		if reason := openBaseRefusal(err); reason != "" {
 			err = releaseRefusedOpen(ctx, deps, opening, unlock, reason)
 		}
-		if full := (*platform.PlatformError)(nil); errors.As(err, &full) && full.APICode == reasonTooManyOpen {
-			waitToOpen(stateDir, workflow.HQWaitingOpen{
-				AppID: target.AppID, Repo: target.Repo, Branch: branch, Title: title,
-				Service: strings.TrimSpace(input.Service), Task: opening.Task,
-			}, full)
-		}
+		waitToOpen(stateDir, workflow.HQWaitingOpen{
+			AppID: target.AppID, Repo: target.Repo, Branch: branch, Title: title,
+			Service: strings.TrimSpace(input.Service), Task: opening.Task,
+		}, err)
 		return convertError(err, WithRecoveryStatus()), nil, nil
 	}
-	// An open on the branch ends its wait, whoever's slot it took.
-	_, _ = workflow.ForgetHQWaitingOpen(stateDir, target.AppID, target.Repo, branch)
 	number := opened.Change.Number
 	result.PullRequest, result.Created = number, opened.Created
 	result.PullRequestURL = hqc.ChangeURL(target.AppID, target.Repo, number)
@@ -216,6 +199,29 @@ func handleOpenChange(
 		return openDescriptionResult(result, described), nil, err
 	}
 	return jsonResult(result), nil, nil
+}
+
+// openDescriptionCopy is the copy an open with a description describes —
+// addressed, the one the target's resolution read, else read now — once the
+// words and the Draft's picture pass. Every check runs before HQ is asked to
+// open anything.
+func openDescriptionCopy(ctx context.Context, deps ops.LeaseDeps, target changeTarget, input WorkflowInput, addressed *descriptionCopy) (*descriptionCopy, error) {
+	text, refusal := describeText(input)
+	if refusal != nil {
+		return nil, refusal
+	}
+	workcopy := addressed
+	if workcopy == nil {
+		work, err := readDescriptionCopy(ctx, deps, target, input.Service, true)
+		if err != nil {
+			return nil, err
+		}
+		workcopy = &work
+	}
+	if err := describeDraftPictureRefusal(ctx, deps, *workcopy, text, ""); err != nil {
+		return nil, err
+	}
+	return workcopy, nil
 }
 
 // holdOpenLease orders the opening with task binding and lease acquisition.
@@ -557,11 +563,16 @@ func tooManyOpen(target changeTarget, branch string, state hq.MateState, now tim
 	return refusal
 }
 
-// waitToOpen keeps the refused branch as waiting to open (an
-// HQWaitingOpen) and says so in full's words: what lists it, and the moment
-// zcp opens it by itself. Where it cannot be kept, the words say that
+// waitToOpen keeps a branch refused past the open limit (refused is
+// tooManyOpen's refusal; any other is left alone) as waiting to open, an
+// HQWaitingOpen, and says so in the refusal's words: what lists it, and the
+// moment zcp opens it by itself. Where it cannot be kept, the words say that
 // instead, and the branch is the Mate's to open again.
-func waitToOpen(stateDir string, w workflow.HQWaitingOpen, full *platform.PlatformError) {
+func waitToOpen(stateDir string, w workflow.HQWaitingOpen, refused error) {
+	var full *platform.PlatformError
+	if !errors.As(refused, &full) || full.APICode != reasonTooManyOpen {
+		return
+	}
 	if err := workflow.RecordHQWaitingOpen(stateDir, w); err != nil {
 		full.Message += fmt.Sprintf(" zcp could not keep %q waiting to open (%v): open it again once a slot is free.", w.Branch, err)
 		return

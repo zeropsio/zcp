@@ -452,8 +452,9 @@ func TestBootstrapOwnership_SO9_InterruptedUntilResumedOrReset(t *testing.T) {
 		t.Fatalf("register a work session: %v", err)
 	}
 	named := func() string {
-		var ids []string
-		for _, s := range InterruptedBootstraps(dir) {
+		interrupted := InterruptedBootstraps(dir)
+		ids := make([]string, 0, len(interrupted))
+		for _, s := range interrupted {
 			ids = append(ids, s.SessionID)
 		}
 		return strings.Join(ids, " ")

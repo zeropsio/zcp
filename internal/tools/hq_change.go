@@ -258,12 +258,17 @@ func mateChangeName(c hq.MateChange) string {
 	return changeName(c.Number, &c.Standing, c.AcceptedVersion > 0 || c.State == hq.ChangeMerged || c.CarriedBy() > 0)
 }
 
-// recordHQChange keeps change number of appID's repo, on branch, in the ledger.
+// recordHQChange keeps change number of appID's repo, on branch, in the
+// ledger. A change on the branch ends its wait to open (HQWaitingOpen),
+// whoever's slot it took.
 func recordHQChange(stateDir, appID, repo string, number int, branch, title, source string, rev int64) error {
 	if err := workflow.RecordHQChange(stateDir, workflow.HQChange{
 		AppID: appID, Repo: repo, Number: number, Branch: branch, Title: title, Source: source, StateRev: rev,
 	}); err != nil {
 		return fmt.Errorf("record HQ entry #%d: %w", number, err)
+	}
+	if branch != "" {
+		_, _ = workflow.ForgetHQWaitingOpen(stateDir, appID, repo, branch)
 	}
 	return nil
 }
