@@ -113,7 +113,7 @@ func resolveOpenChangeTarget(ctx context.Context, ssh ops.SSHDeployer, stateDir 
 	if err != nil || target.Branch != "" {
 		return target, nil, err
 	}
-	workcopy, err := readDescriptionCopy(ctx, ssh, stateDir, target, ask.Service)
+	workcopy, err := readDescriptionCopy(ctx, ops.LeaseDeps{SSH: ssh, StateDir: stateDir}, target, ask.Service, false)
 	if err != nil {
 		return changeTarget{}, nil, fmt.Errorf("read the open change's checkout: %w", err)
 	}

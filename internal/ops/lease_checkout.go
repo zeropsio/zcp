@@ -1786,6 +1786,21 @@ func zcpGitRelay(ctx context.Context, alias string, args ...string) ([]byte, err
 	return out, nil
 }
 
+// ReadPushedHead is the commit branch points at on the origin of alias's
+// checkout, read through relay (nil: zcpGitRelay) as ReadBranchRef reads it;
+// "" for a branch never pushed there.
+func ReadPushedHead(ctx context.Context, relay GitRelay, alias, branch string) (string, error) {
+	if relay == nil {
+		relay = zcpGitRelay
+	}
+	name := "refs/heads/" + branch
+	out, err := relay(ctx, alias, "ls-remote", "origin", name)
+	if err != nil {
+		return "", fmt.Errorf("branch remote ref was not read: %w", err)
+	}
+	return parseRemoteRef(string(out), name)
+}
+
 // ReadBranchRef compares this checkout to the branch's current origin ref,
 // read through relay (nil: zcpGitRelay), the same credential relay as a
 // person's git command; the read does not fetch or change the checkout's
@@ -1795,15 +1810,7 @@ func ReadBranchRef(ctx context.Context, ssh SSHDeployer, relay GitRelay, alias, 
 	if !topology.IsCommitID(head) {
 		return ref, errors.New("checkout head was not read")
 	}
-	if relay == nil {
-		relay = zcpGitRelay
-	}
-	name := "refs/heads/" + branch
-	out, err := relay(ctx, alias, "ls-remote", "origin", name)
-	if err != nil {
-		return ref, fmt.Errorf("branch remote ref was not read: %w", err)
-	}
-	remote, err := parseRemoteRef(string(out), name)
+	remote, err := ReadPushedHead(ctx, relay, alias, branch)
 	if err != nil || remote == "" {
 		return ref, err
 	}
@@ -1831,7 +1838,7 @@ func ReadBranchRef(ctx context.Context, ssh SSHDeployer, relay GitRelay, alias, 
 		"elif zcp_git merge-base --is-ancestor " + shellQuote(remote) + " " + shellQuote(head) + "; then printf 'ahead '; " +
 		"zcp_git rev-list --count " + shellQuote(remote+".."+head) + "; else " +
 		"zcp_git rev-list --left-right --count " + shellQuote(head+"..."+remote) + "; fi"
-	out, err = ssh.ExecSSH(ctx, alias, script)
+	out, err := ssh.ExecSSH(ctx, alias, script)
 	if err != nil {
 		return ref, fmt.Errorf("checkout history was not read: %w", err)
 	}

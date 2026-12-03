@@ -14,7 +14,8 @@
 - WG-NOCOPY — An unheld change uses its own repository's classic copy and fresh handover plan, or its clean main checkout with nothing unpushed, or a lease for a pool-only repository.
 - WG-NOCOPYREAD — When a classic checkout's branch was not read, a change in that repository says its copy is unknown instead of claiming none exists or telling the agent to switch branches.
 - WG-OPENBRANCH — Opening a change on a classic pair uses the addressed dev checkout's branch, and never opens from main.
-- WG-NEEDCOPY — Describing a branch without a copy names acquiring its pool lease or the classic dev half's checkout, occupied or unread state.
+- WG-NEEDCOPY — Describing a branch without a copy names acquiring its pool lease, or, for a branch never pushed, the classic dev half's checkout, occupied or unread state.
+- WG-PUSHEDHEAD — Describing a branch the classic dev half does not hold describes the branch's pushed head, and the checkout's other branch and its unsaved work decide nothing of its handover. Breaks: on one dev service shared by a Mate's Drafts, an older Draft cannot be described, or its words are bound to another branch's commit.
 - WG-DESCRIBEDHEAD — Describe hands over a ready Draft only when the branch-group plan still names the same change and commit. Breaks: the Mate reports another commit as ready and ends the turn.
 - WG-KEPTHEAD — A new describe call binds its supplied words to its addressed commit, even when the same words were kept at another or an empty head; without a new call the words stay at their original head.
 - WG-MOVEDSTEP — When HQ refuses a description because its head moved, the kept words stay at their commit and the reply names the branch's next step.

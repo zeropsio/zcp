@@ -5958,7 +5958,9 @@ Mate writes it: `zerops_workflow action="describe-change" branch=… description
 most 20000 characters and no NUL, which no text in HQ keeps — sets the body of the open change on that
 branch (`PATCH /api/mate/changes/:repo/:n {body}`). A caller handing over a repair can pass
 `expectedHead=` the full pushed commit. zcp refuses a different checkout head before it keeps or
-writes the description. `service=` a lease alias names its branch, and
+writes the description. A branch the classic dev service does not hold is described at its pushed
+head, read from the dev service's origin: one dev service moves between the Mate's Drafts, and
+words need no working tree. `service=` a lease alias names its branch, and
 with neither the repository's only open change is the one — several open is a refusal listing each
 one's `branch=`, number and title, never the newest (`TestDescribeChange_ByBranch`,
 `TestDescribeChange_SeveralOpenNoBranch_Refused`, `TestResolveChange_SeveralOpen_RefusesListingEach`,
@@ -5988,7 +5990,9 @@ allows a description without a picture, with an optional `noPictureReason=` at i
 This applies to `describe-change`, including resubmitted words, and `open-change` with `description=`.
 An inline picture refusal comes before an HQ opening or takeover.
 A refusal gives the confirmed Draft address when known and the
-`zerops_browser` call with `screenshot=true`. The pictures that prove a change
+`zerops_browser` call with `screenshot=true`. A Draft whose branch its dev service does not hold
+has no running app there: its refusal says no picture can be taken and names the pictures kept for
+it. The pictures that prove a change
 are the screenshots `zerops_browser` takes, and each is kept as one of the Mate's pictures
 (`workflow.KeepPicture`, under the state dir) and named in the tool's result — `screenshot.picture`,
 `shot-3`, an id never given twice, with how long it is kept (`screenshot.keptFor`). The bound is

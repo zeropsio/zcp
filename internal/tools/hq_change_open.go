@@ -89,13 +89,13 @@ func handleOpenChange(
 		}
 		workcopy = addressedCopy
 		if workcopy == nil {
-			work, readErr := readDescriptionCopy(ctx, ssh, stateDir, target, input.Service)
+			work, readErr := readDescriptionCopy(ctx, deps, target, input.Service, true)
 			if readErr != nil {
 				return convertError(readErr, WithRecoveryStatus()), nil, nil
 			}
 			workcopy = &work
 		}
-		if err := describeDraftPictureRefusal(ctx, deps, *workcopy, text); err != nil {
+		if err := describeDraftPictureRefusal(ctx, deps, *workcopy, text, ""); err != nil {
 			return convertError(err, WithRecoveryStatus()), nil, nil
 		}
 	}

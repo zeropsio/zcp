@@ -80,7 +80,7 @@ func buildChange(ctx context.Context, d devGitDeps, input WorkflowInput) (workBu
 		return workBuildResult{}, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 			"The setup repository has no Preview build.", "Choose a draft in an application repository.")
 	}
-	workcopy, err := readDescriptionCopy(ctx, d.ssh, d.stateDir, target, input.Service)
+	workcopy, err := readDescriptionCopy(ctx, ops.LeaseDeps{SSH: d.ssh, StateDir: d.stateDir}, target, input.Service, false)
 	if err != nil {
 		return workBuildResult{}, fmt.Errorf("select the draft's checkout: %w", err)
 	}

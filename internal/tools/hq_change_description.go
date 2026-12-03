@@ -75,15 +75,24 @@ type changeDescriptionResult struct {
 }
 
 // descriptionCopy identifies the checkout whose words are being written.
+// checkout is the branch a classic dev half holds instead of the described
+// one, whose head is then the branch's pushed head (readDescriptionCopy); ""
+// when the checkout holds the described branch.
 type descriptionCopy struct {
 	name, root, branch, head string
 	lease                    bool
 	pool, acquiredAt         string
 	dirty                    bool
+	checkout                 string
 }
 
-// readDescriptionCopy reads Git before a change operation reaches HQ.
-func readDescriptionCopy(ctx context.Context, ssh ops.SSHDeployer, stateDir string, target changeTarget, named string) (descriptionCopy, error) {
+// readDescriptionCopy reads Git before a change operation reaches HQ. A
+// classic dev half holding another branch is no copy of the named branch;
+// with fromPushed (a describe: words need no working tree) the branch's
+// pushed head stands in for it, as one dev service moves between the Mate's
+// drafts and an older draft is described where it is no longer checked out.
+func readDescriptionCopy(ctx context.Context, deps ops.LeaseDeps, target changeTarget, named string, fromPushed bool) (descriptionCopy, error) {
+	ssh, stateDir := deps.SSH, deps.StateDir
 	var candidates []descriptionCopy
 	switch {
 	case target.Lease != "":
@@ -139,6 +148,17 @@ func readDescriptionCopy(ctx context.Context, ssh ops.SSHDeployer, stateDir stri
 		return descriptionCopy{}, fmt.Errorf("read the addressed checkout %s: %w", workcopy.name, err)
 	}
 	if !workcopy.lease && target.Branch != "" && branch != target.Branch {
+		if fromPushed {
+			pushed, err := ops.ReadPushedHead(ctx, deps.GitRelay, workcopy.name, target.Branch)
+			if err != nil {
+				return descriptionCopy{}, fmt.Errorf("read the pushed head of %q from %s: %w", target.Branch, workcopy.name, err)
+			}
+			if pushed != "" {
+				// A detached checkout names HEAD as its branch (§2.8d).
+				workcopy.head, workcopy.branch, workcopy.checkout = pushed, target.Branch, cmp.Or(branch, "HEAD")
+				return workcopy, nil
+			}
+		}
 		classic := workflow.WhereCopy{Name: workcopy.name, Branch: branch, Dirty: dirty, HasHQ: true}
 		if branch == hqBase {
 			read := whereEvent{host: workcopy.name, root: workcopy.root, value: branch, head: head, dirty: dirty}
@@ -241,7 +261,11 @@ func readHandoverStep(ctx context.Context, deps ops.LeaseDeps, hqc hq.Client, ta
 	copies := make([]workflow.EditCopy, 0, len(group))
 	for _, copy := range group {
 		item := workflow.EditCopy{Name: copy.name}
-		if ssh == nil {
+		if copy.checkout != "" {
+			// The branch as pushed is the whole copy: the checkout holds
+			// another branch's work, none of this one's.
+			item.Ref = &topology.BranchRef{Head: copy.head, Published: true}
+		} else if ssh == nil {
 			item.Unread = "checkout was not read"
 		} else if head, branch, dirty, err := ops.ReadEditHead(ctx, ssh, copy.name, copy.root); err != nil || head == "" || branch != addressed.branch {
 			item.Unread = "checkout head, branch or work was not read"
@@ -380,6 +404,9 @@ func readDraftServers(ctx context.Context, deps ops.LeaseDeps, copies []descript
 		if ctx.Err() != nil {
 			break
 		}
+		if copy.checkout != "" {
+			continue // its servers run another branch
+		}
 		pool := ""
 		if copy.lease {
 			lease, ok, err := ops.LeaseTargetChecked(ctx, deps, copy.name, "read for the Draft's address")
@@ -470,7 +497,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	if openedCopy != nil {
 		workcopy = *openedCopy
 	} else {
-		workcopy, err = readDescriptionCopy(ctx, ssh, stateDir, target, input.Service)
+		workcopy, err = readDescriptionCopy(ctx, deps, target, input.Service, true)
 		if err != nil {
 			return convertError(err, WithRecoveryStatus()), nil, nil
 		}
@@ -554,7 +581,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 		}
 	}
 	if openedCopy == nil {
-		if err := describeDraftPictureRefusal(ctx, deps, workcopy, text); err != nil {
+		if err := describeDraftPictureRefusal(ctx, deps, workcopy, text, workflow.PictureTarget(target.AppID, target.Repo, number)); err != nil {
 			return convertError(err, WithRecoveryStatus()), nil, nil
 		}
 	}
@@ -586,6 +613,10 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	result.handover(workcopy.head, step, current, heard, alreadyOnPreview, func() []topology.DevServerState {
 		return readDraftServers(ctx, deps, copies)
 	})
+	if workcopy.checkout != "" {
+		result.Message = fmt.Sprintf("%s holds %q, so these words describe %q at its pushed head %s. ",
+			workcopy.name, workcopy.checkout, workcopy.branch, workflow.ShortEditHead(workcopy.head)) + result.Message
+	}
 	return jsonResult(result), nil, nil
 }
 
@@ -732,7 +763,10 @@ func describeText(input WorkflowInput) (string, *platform.PlatformError) {
 
 // describeDraftPictureRefusal checks the addressed copy before its description
 // is kept or published. Only a recorded non-HTTP copy can omit the picture.
-func describeDraftPictureRefusal(ctx context.Context, deps ops.LeaseDeps, workcopy descriptionCopy, text string) error {
+// A copy that does not hold the Draft's branch runs another branch's app: no
+// picture of the Draft can be taken there, so the refusal names the pictures
+// kept for pictureTarget (the Draft's change, "" before it is open) instead.
+func describeDraftPictureRefusal(ctx context.Context, deps ops.LeaseDeps, workcopy descriptionCopy, text, pictureTarget string) error {
 	if len(workflow.PictureRefs(text)) > 0 {
 		return nil
 	}
@@ -744,6 +778,13 @@ func describeDraftPictureRefusal(ctx context.Context, deps ops.LeaseDeps, workco
 	servesHTTP := pair.ServesHTTPFor(host)
 	if servesHTTP != nil && !*servesHTTP {
 		return nil
+	}
+	if workcopy.checkout != "" {
+		return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+			fmt.Sprintf("The Draft on %q needs a picture, and none can be taken: %s holds %q, so no running app shows this Draft. %s",
+				workcopy.branch, workcopy.name, workcopy.checkout, keptPicturesSentence(deps.StateDir, pictureTarget)),
+			fmt.Sprintf("Show a kept picture of this Draft with ![what it shows](shot-N), or once %s can hold %q (zcp where), check it out, take a screenshot of its running app with zerops_browser screenshot=true and describe again.",
+				workcopy.name, workcopy.branch))
 	}
 	urls := runningDraftURLs(readDraftServers(ctx, deps, []descriptionCopy{workcopy}))
 	capture := fmt.Sprintf("Find draftUrl with zerops_dev_server action=status hostname=%q, then run zerops_browser url=<draft> screenshot=true.", workcopy.name)

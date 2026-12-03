@@ -4,6 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
+	"net/http"
 	"strings"
 	"sync"
 	"testing"
@@ -478,10 +481,51 @@ func TestDescription_WGNeedCopy_NamesLeaseOrClassicNextStep(t *testing.T) {
 			if tc.baseReadFails {
 				ssh.pushErr = errors.New("checkout did not answer")
 			}
-			_, err := readDescriptionCopy(context.Background(), ssh, dir, changeTarget{AppID: "app", Repo: "app", Branch: "feature", Pair: tc.pair}, tc.service)
+			neverPushed := func(context.Context, string, ...string) ([]byte, error) { return nil, nil }
+			_, err := readDescriptionCopy(context.Background(), ops.LeaseDeps{SSH: ssh, StateDir: dir, GitRelay: neverPushed},
+				changeTarget{AppID: "app", Repo: "app", Branch: "feature", Pair: tc.pair}, tc.service, true)
 			var refusal *platform.PlatformError
 			if !errors.As(err, &refusal) || refusal.Code != platform.ErrPrerequisiteMissing || !strings.Contains(refusal.Suggestion, tc.want) {
 				t.Fatalf("refusal = %v; want next step %q", err, tc.want)
+			}
+		})
+	}
+}
+
+// witness: internal/tools/hq_change_description.go | workcopy.head, workcopy.branch, workcopy.checkout = pushed, target.Branch, cmp.Or(branch, "HEAD") → workcopy.branch, workcopy.checkout = target.Branch, cmp.Or(branch, "HEAD")
+func TestDescription_WGPushedHead_DescribesTheBranchWhereItIsNotCheckedOut(t *testing.T) {
+	t.Parallel()
+	const checkoutHead = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	const pushed = "cccccccccccccccccccccccccccccccccccccccc"
+	for _, status := range []string{"clean", "dirty"} {
+		t.Run(status, func(t *testing.T) {
+			t.Parallel()
+			ssh := &stubSSHWithCommands{statusOutput: []byte("checkout-head:" + checkoutHead + "\ncheckout-branch:newer-draft\ncheckout-" + status + "\n")}
+			relay := func(_ context.Context, alias string, args ...string) ([]byte, error) {
+				if alias != "appdev" || strings.Join(args, " ") != "ls-remote origin refs/heads/older-draft" {
+					return nil, fmt.Errorf("unexpected relay %s %v", alias, args)
+				}
+				return []byte(pushed + "\trefs/heads/older-draft\n"), nil
+			}
+			deps := ops.LeaseDeps{SSH: ssh, StateDir: t.TempDir(), GitRelay: relay}
+			target := changeTarget{AppID: "app", Repo: "app", Branch: "older-draft", Pair: &workflow.ServiceMeta{Hostname: "appdev"}}
+
+			workcopy, err := readDescriptionCopy(context.Background(), deps, target, "appdev", true)
+
+			if err != nil || workcopy.head != pushed || workcopy.branch != "older-draft" || workcopy.checkout != "newer-draft" || workcopy.dirty {
+				t.Fatalf("copy = %+v, %v; want older-draft at its pushed head, the checkout's newer-draft and its work left out", workcopy, err)
+			}
+			answer := `{"change":{"number":7,"repo":"app","branch":"older-draft","state":"open","head":"` + pushed + `","standing":{"draft":{"kind":"working"}}}}`
+			doer := checkLogDoer(func(*http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(answer))}, nil
+			})
+			hqc, err := hq.Open(doer, hq.Identity{Origin: "https://hq.example", ProjectID: "p1", Key: "unit-key"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			step, _, _ := readHandoverStep(context.Background(), deps, hqc, target, workcopy)
+			if step.Head != pushed || step.Number != 7 || step.Copy != "" {
+				t.Fatalf("handover step = %+v; want draft #7 at its pushed head, decided by no checkout", step)
 			}
 		})
 	}
