@@ -104,10 +104,7 @@ Touchpoints between mate and zcp, closed list:
   lease on archive, DP-35),
   `zcp lease task --lease-id <id> --task <taskId> --json` (a task's lease at binding, §2.8),
   `zcp lease release --branch` (branch release, `docs/spec-workflows.md` §8 DP-35),
-  `zcp preview --lease <alias> --acquired-at <acquiredAt> --branch <branch> --json` or
-  `zcp preview --service <hostname> --branch <branch> --json` (to open a change's Draft, §2.8, gated on `zcp version` ≥ 9.298.0),
-  `zcp where
-  [--lease <alias>]... --json` (at a run's start, §2.8c), and
+  `zcp where [--lease <alias>]... --json` (at a run's start, §2.8c), and
   `zcp self restart` (§2.9 step 7, MU-4), and `zcp git <host> ls-remote` for a checkout's remote
   health, run in the Mate's container, never by git in the dev service (§6.8), and, run there too for a
   crew run that works in an open Draft, on `<alias>`, a lease alias a crew writer's copy holds (DP-39):
@@ -138,7 +135,7 @@ Anything else is a violation and needs this section changed first.
 
 | ID | Invariant |
 |---|---|
-| MA-6 | The Mate server spawns `zcp` with no argv outside the closed list `mate status`, `mate update` (§2.9 MU-2), `studio console serve`, `version`, `lease release --branch <branch> [--repo <repo URL>] --json` (`docs/spec-workflows.md` §8 DP-35, available from zcp 9.223.0), `lease acquire --pool <pool> --branch <branch> [--repo <repo URL>] --json` (DP-39: a crew writer's copy, at Apply, gated on `zcp version` ≥ the first release with it), `lease release --lease-id <id> --json` (DP-35 and DP-40, versioned in §6.3), `lease task --lease-id <id> --task <taskId> --json` (§2.8: at binding a task's lease, gated on the first zcp release with it), `preview --lease <alias> --acquired-at <acquiredAt> --branch <branch> --json` or `preview --service <hostname> --branch <branch> --json` (to open a change's Draft, §2.8, gated on `zcp version` ≥ 9.298.0), `where [--lease <alias>]... --json` (§2.8c, versioned in W-5), `inventory --json` (§2.8d: gated on `inventory`), `self restart --json` (§2.9 step 7, MU-4: once the Mate has drained, gated on `zcp version` ≥ 9.226.0), `git <host> ls-remote` (§6.8: a checkout's remote health, run in the Mate's container), run there too for a crew run that works in an open Draft, on `<alias>`, a lease alias a crew writer's copy holds (DP-39): `git <alias> fetch origin refs/heads/<branch>` (to bring the copy to the Draft's head before the run's first task there), `git <alias> fetch origin --stdin` (the object ids on stdin of the file contents the copy's blobless clone lacks for that head, in one call before its tree moves there; at most §6.8's 1 MiB of stdin) and `git <alias> push origin <commit>:refs/heads/<branch>` (to hand the run's verified head back into the Draft's branch at finish, DP-33, never forced: no `--force`, `--force-with-lease`, `-f` or `+` refspec, and a push Git refuses as non-fast-forward is the answer), and the version run verbs (§2.8: gated on `run-version`). mate lint rule `t3code/zcp-verb-list`. |
+| MA-6 | The Mate server spawns `zcp` with no argv outside the closed list `mate status`, `mate update` (§2.9 MU-2), `studio console serve`, `version`, `lease release --branch <branch> [--repo <repo URL>] --json` (`docs/spec-workflows.md` §8 DP-35, available from zcp 9.223.0), `lease acquire --pool <pool> --branch <branch> [--repo <repo URL>] --json` (DP-39: a crew writer's copy, at Apply, gated on `zcp version` ≥ the first release with it), `lease release --lease-id <id> --json` (DP-35 and DP-40, versioned in §6.3), `lease task --lease-id <id> --task <taskId> --json` (§2.8: at binding a task's lease, gated on the first zcp release with it), `where [--lease <alias>]... --json` (§2.8c, versioned in W-5), `inventory --json` (§2.8d: gated on `inventory`), `self restart --json` (§2.9 step 7, MU-4: once the Mate has drained, gated on `zcp version` ≥ 9.226.0), `git <host> ls-remote` (§6.8: a checkout's remote health, run in the Mate's container), run there too for a crew run that works in an open Draft, on `<alias>`, a lease alias a crew writer's copy holds (DP-39): `git <alias> fetch origin refs/heads/<branch>` (to bring the copy to the Draft's head before the run's first task there), `git <alias> fetch origin --stdin` (the object ids on stdin of the file contents the copy's blobless clone lacks for that head, in one call before its tree moves there; at most §6.8's 1 MiB of stdin) and `git <alias> push origin <commit>:refs/heads/<branch>` (to hand the run's verified head back into the Draft's branch at finish, DP-33, never forced: no `--force`, `--force-with-lease`, `-f` or `+` refspec, and a push Git refuses as non-fast-forward is the answer), and the version run verbs (§2.8: gated on `run-version`). mate lint rule `t3code/zcp-verb-list`. |
 | MA-7 | The Mate server sends `ZCP_API_KEY` only to HQ, in the first frame of its link, and to Zerops for project and organisation reads and flag writes (§3.13, §8.1); it never forwards it anywhere else. |
 
 ## 1. Envelope on the wire
@@ -182,10 +179,9 @@ status change can refresh the observation while the copy's state stays the same.
 supporting only `copy-state` wakes the wait for the preview server's transitions. The Mate shows
 `state` as written and derives nothing from `stateAt`, `devServersReadAt` or a server's
 `status`. `running` means the process listened at its last transition; a listener that goes away
-while its leader lives emits no event and is not chased here. The Mate opens a Draft with
-`zcp preview` (§2.8), never by treating this state as authority to reach it. A reader replaces each
-set when its array is present, keeps its prior set for null, and ignores an absent section. The
-additive fields do not change the envelope or require a version gate.
+while its leader lives emits no event and is not chased here. A reader replaces each set when its
+array is present, keeps its prior set for null, and ignores an absent section. The additive fields
+do not change the envelope or require a version gate.
 
 The top-level `runs` array sits beside `copies`. Each entry is the version run value in §2.8. zcp
 replaces the status file on every run state or phase change and when it removes a row. A stopped
@@ -1542,14 +1538,14 @@ answered, which can be newer than the one offered. The agent calls acquire with 
 `base`; a version that no longer holds is refused with `base_moved`. `work` is additive: a
 Mate server that does not read it shows the question without it.
 
-To open a Draft, the Mate runs `zcp preview --lease <alias> --acquired-at <acquiredAt> --branch
-<branch> --json` for a lease, or `zcp preview --service <hostname> --branch <branch> --json` for
-a classic dev half. The identity is the one in `copies` (§1.0a). zcp ensures the copy's declared
-preview server runs and waits for its start within the existing start bound. It answers one JSON
-document: `{"status":"running","url":"<address>"}` or `{"status":"failed","reason":"<one line>"}`;
-the exit code is 0 or 1 respectively. A lease or branch that is no longer that copy answers failed
-with reason `draft ended`. Its supervisor answer is also a writer report applied to the copy state (§1.0a); while it is
-pending the Mate says the Draft is opening.
+`zcp preview` opens a Draft. From zcp 9.298.0, it accepts
+`zcp preview --lease <alias> --acquired-at <acquiredAt> --branch <branch> --json` for a lease or
+`zcp preview --service <hostname> --branch <branch> --json` for a classic dev half. The identity is
+the one in `copies` (§1.0a). zcp ensures the copy's declared preview server runs and waits for its
+start within the existing start bound. It answers one JSON document, either
+`{"status":"running","url":"<address>"}` (exit 0) or `{"status":"failed","reason":"<one line>"}`
+(exit 1). A lease or branch that is no longer that copy answers failed with reason `draft ended`.
+Its supervisor answer is also a writer report applied to the copy state (§1.0a).
 
 **Run an accepted version.** The `capabilities` array in the JSON from `zcp mate status` (including
 `--local`) lists `run-version` when zcp supports the following three argv forms. The Mate server
