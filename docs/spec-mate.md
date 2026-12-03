@@ -1546,6 +1546,7 @@ start within the existing start bound. It answers one JSON document, either
 `{"status":"running","url":"<address>"}` (exit 0) or `{"status":"failed","reason":"<one line>"}`
 (exit 1). A lease or branch that is no longer that copy answers failed with reason `draft ended`.
 Its supervisor answer is also a writer report applied to the copy state (§1.0a).
+`zcp preview` has no caller in the Mate server.
 
 **Run an accepted version.** The `capabilities` array in the JSON from `zcp mate status` (including
 `--local`) lists `run-version` when zcp supports the following three argv forms. The Mate server
