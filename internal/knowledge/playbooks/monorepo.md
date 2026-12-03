@@ -46,7 +46,8 @@ repository of its own, which splits one repo into several — zcp refuses that s
    (`repository="<name>"`). Completing discover creates every pool and stage from
    that repository. When its `main` holds code without the pools' setups, discover
    opens this Mate's setup change that adds them and builds the parts from it: that
-   change is the first work, finished and merged before any other. A dev service is
+   change is the first work, finished and merged before any other. Its stage setups
+   deploy a placeholder page, never the checkout: write each part's build there. A dev service is
    never planned in a Mate; one a project already has moves onto pools with
    `zerops_workflow workflow="pool-migrate" service="<dev>"`.
 2. **Outside a Mate**, give each part its own dev pool beside its stage. The pool's

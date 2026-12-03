@@ -67,8 +67,9 @@ type seedSetup struct {
 }
 
 type seedBuild struct {
-	Base        string `yaml:"base"`
-	DeployFiles string `yaml:"deployFiles,omitempty"`
+	Base          string   `yaml:"base"`
+	BuildCommands []string `yaml:"buildCommands,omitempty"`
+	DeployFiles   string   `yaml:"deployFiles,omitempty"`
 }
 
 type seedRun struct {
@@ -203,10 +204,28 @@ func poolSetupOf(p PoolPart, bases seedPartBases, previewPortBase int) seedSetup
 	}
 }
 
-// stageSetupOf is the part's stage setup: the checkout deployed as it is on
-// the resolved stage type, idle where that type takes a start command.
+// stagePlaceholderDir is where the template's stage setup builds its one
+// page, inside the build's own copy of the checkout.
+const stagePlaceholderDir = ".zcp/stage-placeholder"
+
+// stageSetupOf is the part's stage setup: one page saying the part is not
+// built yet, deployed on the resolved stage type, idle where that type takes
+// a start command. zcp does not know the part's build, and a static or PHP
+// stage serves every file it is given, so the checkout is never deployed:
+// the repository's source would be served on the stage's public address.
 func stageSetupOf(p PoolPart, bases seedPartBases) seedSetup {
-	stage := seedSetup{Setup: p.Part, Build: seedBuild{Base: bases.build, DeployFiles: "./"}, Run: seedRun{Base: p.StageType}}
+	page := fmt.Sprintf(`<!doctype html><meta charset="utf-8"><title>Not built yet</title>`+
+		`<p>This stage shows a placeholder. Its setup %q does not build the part yet: write its build there and deploy again.</p>`, p.Part)
+	stage := seedSetup{
+		Setup: p.Part,
+		Build: seedBuild{
+			Base: bases.build,
+			BuildCommands: []string{"mkdir -p " + stagePlaceholderDir + " && printf '%s\\n' " + shellQuote(page) +
+				" > " + stagePlaceholderDir + "/index.html"},
+			DeployFiles: stagePlaceholderDir + "/~",
+		},
+		Run: seedRun{Base: p.StageType},
+	}
 	if topology.RuntimeClassFor(p.StageType) == topology.RuntimeDynamic {
 		stage.Run.Start = seedIdleStart
 	}

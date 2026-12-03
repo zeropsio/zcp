@@ -211,32 +211,40 @@ func TestPoolTemplate_PTSeedPreview_StaticPoolsGetPreviewServers(t *testing.T) {
 }
 
 // PT-SEED-STAGE — A seed gives each part a stage setup named after the part
-// that deploys ./, with the idle start for a runtime that takes a start
+// that builds and deploys one placeholder page, never the checkout, on the
+// resolved stage type, with the idle start for a runtime that takes a start
 // command and none for a static one.
 // witness: internal/ops/pool_template.go | if topology.RuntimeClassFor(p.StageType) == topology.RuntimeDynamic { → if topology.RuntimeClassFor(p.StageType) != topology.RuntimeDynamic {
-// witness: internal/ops/pool_template.go | Run: seedRun{Base: p.StageType} → Run: seedRun{Base: p.DevType}
-func TestPoolTemplate_PTSeedStage_StageSetupIdleStartOnlyWhereTaken(t *testing.T) {
+// witness: internal/ops/pool_template.go | Run: seedRun{Base: p.StageType}, → Run: seedRun{Base: p.DevType},
+// witness: internal/ops/pool_template.go | DeployFiles: stagePlaceholderDir + "/~", → DeployFiles: "./",
+func TestPoolTemplate_PTSeedStage_StageSetupDeploysAPlaceholderNotTheCheckout(t *testing.T) {
 	t.Parallel()
 	files, err := SeedFiles([]PoolPart{
 		{Part: "api", Pool: "apipool", Stage: "apistage", DevType: "nodejs@22", StageType: "nodejs@22"},
 		{Part: "web", Pool: "webpool", Stage: "webstage", DevType: "static", StageType: "static"},
 		{Part: "site", Pool: "sitepool", Stage: "sitestage", DevType: "nodejs@22", StageType: "static"},
+		{Part: "shop", Pool: "shoppool", Stage: "shopstage", DevType: "php-nginx@8.4", StageType: "php-nginx@8.4"},
 	}, seedCatalog())
 	if err != nil {
 		t.Fatalf("SeedFiles: %v", err)
 	}
 	setups := seedSetupsOf(t, files)
+	const deployed, page = ".zcp/stage-placeholder/~", "> .zcp/stage-placeholder/index.html"
 	for _, tc := range []struct{ part, build, run, start string }{
 		{part: "api", build: "nodejs@22", run: "nodejs@22", start: "zsc noop --silent"},
 		{part: "web", build: "nodejs@24", run: "static", start: ""},
 		{part: "site", build: "nodejs@22", run: "static", start: ""},
+		{part: "shop", build: "php@8.4", run: "php-nginx@8.4", start: ""},
 	} {
 		stage, ok := setups[tc.part]
 		if !ok {
 			t.Fatalf("seed has no stage setup %q:\n%s", tc.part, files["zerops.yaml"])
 		}
-		if stage.Build.Base != tc.build || stage.Run.Base != tc.run || stage.Build.DeployFiles != "./" {
-			t.Errorf("stage %q = build %q deployFiles %q, run %q; want %q, ./, %q", tc.part, stage.Build.Base, stage.Build.DeployFiles, stage.Run.Base, tc.build, tc.run)
+		if stage.Build.Base != tc.build || stage.Run.Base != tc.run {
+			t.Errorf("stage %q = build %q, run %q; want %q, %q", tc.part, stage.Build.Base, stage.Run.Base, tc.build, tc.run)
+		}
+		if stage.Build.DeployFiles != deployed || len(stage.Build.BuildCommands) != 1 || !strings.HasSuffix(stage.Build.BuildCommands[0], page) {
+			t.Errorf("stage %q deploys %q built by %q; want only the placeholder page, %q written by its build", tc.part, stage.Build.DeployFiles, stage.Build.BuildCommands, deployed)
 		}
 		if stage.Run.Start != tc.start {
 			t.Errorf("stage %q run.start = %q, want %q", tc.part, stage.Run.Start, tc.start)
