@@ -450,6 +450,20 @@ func workflowLaunchClause(rt runtime.Info) string {
 	return "launch-production (PROMOTE an existing working dev/stage Zerops project to a SEPARATE production Zerops project — bundle composition with HA managed deps + production runtime scaling + tag-trigger CD pipeline guidance + delegated-mint-first token trust model (a one-time platform delegation lets ZCP mint the launch token itself with no value crossing the conversation; an explicit launchKey is the fallback); trigger phrases the agent should route here: \"launch production\", \"deploy to prod\", \"promote to production\", \"make a production project\", \"create production environment\", \"transfer to prod\", \"go live\", \"udělej produkční projekt\", \"přesuň to na produkci\", \"nasaď to na prod\" — requires existing source dev/stage, NOT for greenfield-from-scratch which goes through workflow=\"bootstrap\")"
 }
 
+// describeOnlyRefusal refuses describe-change's own arguments on a call of
+// another action; nil when it carries none.
+func describeOnlyRefusal(input WorkflowInput) *platform.PlatformError {
+	switch {
+	case input.ExpectedHead != "":
+		return platform.NewPlatformError(platform.ErrInvalidParameter,
+			"expectedHead is for describe-change.", "Pass it with the description of the pushed revision.")
+	case len(input.Shoot) > 0:
+		return platform.NewPlatformError(platform.ErrInvalidParameter,
+			"shoot is for describe-change.", "Open the change, then describe it with shoot.")
+	}
+	return nil
+}
+
 // workflowDescription is zerops_workflow's description. It offers
 // git-push-setup and build-integration for CI/CD exactly where the handler
 // accepts them (hqRepositoryActionsRefused); where a Mate refuses them it says
@@ -493,13 +507,10 @@ func RegisterWorkflow(srv *mcp.Server, client platform.Client, httpClient ops.HT
 		},
 		InputSchema: workflowInputSchema(),
 	}, namingRepoConfigFile(engine, func(ctx context.Context, req *mcp.CallToolRequest, input WorkflowInput) (*mcp.CallToolResult, any, error) {
-		if input.ExpectedHead != "" && input.Action != actionDescribeChange {
-			return convertError(platform.NewPlatformError(platform.ErrInvalidParameter,
-				"expectedHead is for describe-change.", "Pass it with the description of the pushed revision.")), nil, nil
-		}
-		if len(input.Shoot) > 0 && input.Action != actionDescribeChange {
-			return convertError(platform.NewPlatformError(platform.ErrInvalidParameter,
-				"shoot is for describe-change.", "Open the change, then describe it with shoot.")), nil, nil
+		if input.Action != actionDescribeChange {
+			if refusal := describeOnlyRefusal(input); refusal != nil {
+				return convertError(refusal), nil, nil
+			}
 		}
 		// retire is pool-migrate's last step: stateless like the flow, and
 		// it unmounts the dev and asks the pool's orchestrator about its

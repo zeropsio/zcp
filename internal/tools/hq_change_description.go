@@ -512,24 +512,12 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	kept := changesIn(hqChanges(stateDir), target.AppID, target.Repo)
 	// The change the ledger names, when it names one, is checked before HQ
 	// is asked anything: a picture this Mate keeps for no change is refused
-	// at once.
+	// at once. The pages the caller names are pictured then too: a page that
+	// does not answer writes nothing.
 	known, _ := target.pick(nil, kept, changeVerbDescribe)
-	if refusal := describePicturesRefusal(stateDir, text, workflow.PictureTarget(target.AppID, target.Repo, known.Number)); refusal != nil {
-		return convertError(refusal, WithRecoveryStatus()), nil, nil
-	}
-	// The pages the caller names are pictured before HQ is asked anything:
-	// a page that does not answer writes nothing.
-	var shot []string
-	if len(input.Shoot) > 0 {
-		shown, ids, err := shootDraft(ctx, deps, workcopy, input.Shoot, workflow.PictureTarget(target.AppID, target.Repo, known.Number))
-		if err != nil {
-			return convertError(err, WithRecoveryStatus()), nil, nil
-		}
-		text += shown
-		if refusal := describeLengthRefusal(text); refusal != nil {
-			return convertError(refusal, WithRecoveryStatus()), nil, nil
-		}
-		shot = ids
+	text, shotWords, err := describeKnownPictures(ctx, deps, workcopy, input.Shoot, text, workflow.PictureTarget(target.AppID, target.Repo, known.Number))
+	if err != nil {
+		return convertError(err, WithRecoveryStatus()), nil, nil
 	}
 
 	// The ledger is only as fresh as the last read of the Mate's state, and
@@ -631,9 +619,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 		result.Message = fmt.Sprintf("%s holds %q, so these words describe %q at its pushed head %s. ",
 			workcopy.name, workcopy.checkout, workcopy.branch, workflow.ShortEditHead(workcopy.head)) + result.Message
 	}
-	if len(shot) > 0 {
-		result.Message = "zcp pictured " + strings.Join(shot, ", ") + " and shows them at the end of the description. " + result.Message
-	}
+	result.Message = shotWords + result.Message
 	return jsonResult(result), nil, nil
 }
 
@@ -825,6 +811,15 @@ func describeDraftPictureRefusal(ctx context.Context, deps ops.LeaseDeps, workco
 	return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 		fmt.Sprintf("The Draft on %s needs a picture.", workcopy.name),
 		capture)
+}
+
+// describeKnownPictures checks the pictures text shows for the change
+// target, then pictures the pages shots names (withDraftShots).
+func describeKnownPictures(ctx context.Context, deps ops.LeaseDeps, workcopy descriptionCopy, shots []DraftShot, text, target string) (string, string, error) {
+	if refusal := describePicturesRefusal(deps.StateDir, text, target); refusal != nil {
+		return "", "", refusal
+	}
+	return withDraftShots(ctx, deps, workcopy, shots, text, target)
 }
 
 // describePicturesRefusal refuses words that show a picture the change target

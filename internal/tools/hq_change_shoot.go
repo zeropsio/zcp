@@ -69,6 +69,24 @@ func draftShotPath(path string) (*url.URL, error) {
 	return ref, nil
 }
 
+// withDraftShots is text with the pages shots names pictured at its end
+// (shootDraft), and the words that tell the caller which picture each is;
+// text as it is when shots names none.
+func withDraftShots(ctx context.Context, deps ops.LeaseDeps, workcopy descriptionCopy, shots []DraftShot, text, pictureTarget string) (string, string, error) {
+	if len(shots) == 0 {
+		return text, "", nil
+	}
+	shown, ids, err := shootDraft(ctx, deps, workcopy, shots, pictureTarget)
+	if err != nil {
+		return "", "", err
+	}
+	text += shown
+	if refusal := describeLengthRefusal(text); refusal != nil {
+		return "", "", refusal
+	}
+	return text, "zcp pictured " + strings.Join(ids, ", ") + " and shows them at the end of the description. ", nil
+}
+
 // shootDraft pictures each page shots names on the addressed copy's first
 // running dev server — the copy that serves the Draft — keeps each as one
 // of the Mate's pictures, as a screenshot the caller took, and answers the
