@@ -517,6 +517,20 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	if refusal := describePicturesRefusal(stateDir, text, workflow.PictureTarget(target.AppID, target.Repo, known.Number)); refusal != nil {
 		return convertError(refusal, WithRecoveryStatus()), nil, nil
 	}
+	// The pages the caller names are pictured before HQ is asked anything:
+	// a page that does not answer writes nothing.
+	var shot []string
+	if len(input.Shoot) > 0 {
+		shown, ids, err := shootDraft(ctx, deps, workcopy, input.Shoot, workflow.PictureTarget(target.AppID, target.Repo, known.Number))
+		if err != nil {
+			return convertError(err, WithRecoveryStatus()), nil, nil
+		}
+		text += shown
+		if refusal := describeLengthRefusal(text); refusal != nil {
+			return convertError(refusal, WithRecoveryStatus()), nil, nil
+		}
+		shot = ids
+	}
 
 	// The ledger is only as fresh as the last read of the Mate's state, and
 	// words are never put on a change that merged or closed in between:
@@ -616,6 +630,9 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	if workcopy.checkout != "" {
 		result.Message = fmt.Sprintf("%s holds %q, so these words describe %q at its pushed head %s. ",
 			workcopy.name, workcopy.checkout, workcopy.branch, workflow.ShortEditHead(workcopy.head)) + result.Message
+	}
+	if len(shot) > 0 {
+		result.Message = "zcp pictured " + strings.Join(shot, ", ") + " and shows them at the end of the description. " + result.Message
 	}
 	return jsonResult(result), nil, nil
 }
@@ -751,14 +768,26 @@ func describeText(input WorkflowInput) (string, *platform.PlatformError) {
 			"Pass the words without it.",
 		)
 	}
+	if refusal := describeLengthRefusal(text); refusal != nil {
+		return "", refusal
+	}
+	if refusal := draftShotsRefusal(input.Shoot); refusal != nil {
+		return "", refusal
+	}
+	return text, nil
+}
+
+// describeLengthRefusal refuses words longer than a change's description
+// holds, the pictures shoot adds included.
+func describeLengthRefusal(text string) *platform.PlatformError {
 	if n := utf8.RuneCountInString(text); n > changeDescriptionMaxRunes {
-		return "", platform.NewPlatformError(
+		return platform.NewPlatformError(
 			platform.ErrInvalidParameter,
 			fmt.Sprintf("The description is %d characters long; a change's description holds at most %d.", n, changeDescriptionMaxRunes),
 			"Keep it to what the change does and why, and how you checked it — logs and long output belong in the conversation, not in the review.",
 		)
 	}
-	return text, nil
+	return nil
 }
 
 // describeDraftPictureRefusal checks the addressed copy before its description
@@ -787,13 +816,15 @@ func describeDraftPictureRefusal(ctx context.Context, deps ops.LeaseDeps, workco
 				workcopy.name, workcopy.branch))
 	}
 	urls := runningDraftURLs(readDraftServers(ctx, deps, []descriptionCopy{workcopy}))
-	capture := fmt.Sprintf("Find draftUrl with zerops_dev_server action=status hostname=%q, then run zerops_browser url=<draft> screenshot=true.", workcopy.name)
+	capture := `Name the pages that show the work in shoot=[{"path":"/","caption":"what it shows"}]: zcp pictures them where the Draft's copy serves it and adds them to the description.`
 	if len(urls) > 0 {
-		capture = "Run zerops_browser url=" + urls[0] + " screenshot=true."
+		capture += " Or run zerops_browser url=" + urls[0] + " screenshot=true and add ![what it shows](shot-N) to description."
+	} else {
+		capture += " Or add ![what it shows](shot-N) to description for a kept picture."
 	}
 	return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 		fmt.Sprintf("The Draft on %s needs a picture.", workcopy.name),
-		capture+" Add ![what it shows](shot-N) to description.")
+		capture)
 }
 
 // describePicturesRefusal refuses words that show a picture the change target

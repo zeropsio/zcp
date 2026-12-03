@@ -74,7 +74,7 @@ type WorkflowInput struct {
 	TrackedRef  string                     `json:"trackedRef,omitempty"  jsonschema:"Optional tracked ref for action=git-push-setup confirm (the branch stage/prod builds from). Overrides auto-detection; omit to let ZCP detect it. Recorded once."`
 	Scaling     string                     `json:"scaling,omitempty"     jsonschema:"For action=group-recipe: propose this service hostname's scale into the group recipe's tiers."`
 	MateOnly    map[string]bool            `json:"mateOnly,omitempty"    jsonschema:"For action=group-recipe: the person's answer to what serves only this Mate — {\"<host>\": true} keeps a utility or stage (and a volume only it uses) on the AI Agent tier, false carries it in Stage and Small Production. Never without the person."`
-	Description string                     `json:"description,omitempty" jsonschema:"Markdown for action=open-change or describe-change. Say what the change does and why, and how you checked it. If the Draft serves HTTP or has unknown HTTP state, include ![what it shows](shot-N) for a kept zerops_browser screenshot. Describe the current Draft revision."`
+	Description string                     `json:"description,omitempty" jsonschema:"Markdown for action=open-change or describe-change. Say what the change does and why, and how you checked it. If the Draft serves HTTP or has unknown HTTP state, include ![what it shows](shot-N) for a kept zerops_browser screenshot, or name its pages in shoot. Describe the current Draft revision."`
 	Asked       bool                       `json:"asked,omitempty"       jsonschema:"For action=build, set true when the person asked to build the draft on the Preview."`
 	Title       string                     `json:"title,omitempty"       jsonschema:"For action=open-change and describe-change: what this repository's change does, one line of a few words (max 120) — its own title, not the whole task."`
 	Branch      string                     `json:"branch,omitempty"      jsonschema:"For action=open-change, describe-change, build and close-change: the change's branch, as pushed. group-recipe: your branch for a tier edit."`
@@ -82,6 +82,9 @@ type WorkflowInput struct {
 
 	ExpectedHead    string `json:"expectedHead,omitempty"    jsonschema:"For describe-change: the full pushed commit the description is for. Refuses when the addressed copy has moved."`
 	NoPictureReason string `json:"noPictureReason,omitempty" jsonschema:"For a Draft recorded as having no HTTP surface, an optional reason published with a picture-free description."`
+	// Shoot is the pages of the Draft describe-change pictures itself
+	// (hq_change_shoot.go).
+	Shoot []DraftShot `json:"shoot,omitempty" jsonschema:"For describe-change: pages of the Draft for zcp to picture with its own browser where the Draft's copy serves it, at most 4, each {path, caption}; each picture is appended to the description as ![caption](shot-N). A page that does not answer refuses the describe, naming it and why."`
 
 	// Repository is the HQ repository every part of a Mate's plan shares
 	// (docs/spec-mate.md §2.8b B-9): one plan, one repository.
@@ -493,6 +496,10 @@ func RegisterWorkflow(srv *mcp.Server, client platform.Client, httpClient ops.HT
 		if input.ExpectedHead != "" && input.Action != actionDescribeChange {
 			return convertError(platform.NewPlatformError(platform.ErrInvalidParameter,
 				"expectedHead is for describe-change.", "Pass it with the description of the pushed revision.")), nil, nil
+		}
+		if len(input.Shoot) > 0 && input.Action != actionDescribeChange {
+			return convertError(platform.NewPlatformError(platform.ErrInvalidParameter,
+				"shoot is for describe-change.", "Open the change, then describe it with shoot.")), nil, nil
 		}
 		// retire is pool-migrate's last step: stateless like the flow, and
 		// it unmounts the dev and asks the pool's orchestrator about its

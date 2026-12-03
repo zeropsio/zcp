@@ -4,7 +4,6 @@
 package tools
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -121,10 +120,12 @@ func TestDescribe_HCDraftPicture_RequiresEvidenceBeforePublishing(t *testing.T) 
 				if err := json.Unmarshal([]byte(body), &wire); err != nil {
 					t.Fatal(err)
 				}
-				url := cmp.Or(tc.url, "<draft>")
-				call := "zerops_browser url=" + url + " screenshot=true"
+				call := "shoot="
+				if tc.url != "" {
+					call = "zerops_browser url=" + tc.url + " screenshot=true"
+				}
 				if !result.IsError || wire.Code != platform.ErrPrerequisiteMissing || !strings.Contains(wire.Suggestion, call) ||
-					!strings.Contains(wire.Suggestion, "](shot-N)") {
+					!strings.Contains(wire.Suggestion, "shoot=") || !strings.Contains(wire.Suggestion, "](shot-N)") {
 					t.Errorf("describe result = %s, want %s and %s", body, platform.ErrPrerequisiteMissing, call)
 				}
 				_, found, err := workflow.ReadHQChange(d.stateDir, "app", "code", 7)

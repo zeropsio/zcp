@@ -5996,11 +5996,23 @@ or its HTTP state is unknown. The pair's record that the addressed copy has no H
 allows a description without a picture, with an optional `noPictureReason=` at its addressed revision.
 This applies to `describe-change`, including resubmitted words, and `open-change` with `description=`.
 An inline picture refusal comes before an HQ opening or takeover.
-A refusal gives the confirmed Draft address when known and the
+A refusal names `shoot` (below) and, with the confirmed Draft address when known, the
 `zerops_browser` call with `screenshot=true`. A Draft whose branch its dev service does not hold
 has no running app there: its refusal says no picture can be taken and names the pictures kept for
-it. The pictures that prove a change
-are the screenshots `zerops_browser` takes, and each is kept as one of the Mate's pictures
+it. `describe-change` takes `shoot=[{path, caption}]`, at most 4, so a caller with no browser
+(a crew's lead) names the pages and zcp takes the pictures: each `path` a page on the Draft's
+address, starting with a single `/` (a query allowed), each `caption` one line of at most 200
+characters without `]`. zcp opens each with its own browser (`zerops_browser`'s walk, a minute at
+most per page) at the address of the addressed copy's first running dev server, the copy that serves
+the Draft, keeps it as one of the Mate's pictures exactly as a screenshot the caller took, and
+appends `![<caption>](shot-N)` to the description in the order asked, before HQ is asked anything;
+the answer names each page's picture. A page that does not answer (the browser could not open it,
+its document answered HTTP 4xx or 5xx, the supervisor's page answered instead of the app, or no
+screenshot came) refuses the describe naming that path and why. A copy that holds another branch, or
+runs no dev server with an address, refuses saying no copy serves the Draft and names the pictures
+kept for it, those already on the Draft among them. Neither keeps nor writes the words. `shoot` is
+for `describe-change` only; an open-change carrying it is refused. The pictures that prove a change
+are the screenshots `zerops_browser` and `shoot` take, and each is kept as one of the Mate's pictures
 (`workflow.KeepPicture`, under the state dir) and named in the tool's result — `screenshot.picture`,
 `shot-3`, an id never given twice, with how long it is kept (`screenshot.keptFor`). The bound is
 time and bytes, not a count: a picture is kept for a week after it is taken
