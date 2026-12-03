@@ -113,6 +113,9 @@ func ClassifySessions(sessions []SessionEntry) (alive, dead []SessionEntry) {
 // resumes it (claimSession), resets it or finishes it, each of which leaves
 // this list; the agent is told its resume where a tool asks for a workflow.
 func InterruptedBootstraps(stateDir string) []SessionEntry {
+	if stateDir == "" {
+		return nil
+	}
 	sessions, err := ListSessions(stateDir)
 	if err != nil {
 		return nil
