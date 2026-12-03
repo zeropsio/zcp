@@ -813,6 +813,18 @@ func (e *Engine) BootstrapSkip(stepName, reason string) (*BootstrapResponse, err
 	}
 
 	state.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+	if !state.Bootstrap.Active {
+		// A skip that finishes the bootstrap ends its session as completion
+		// does: a finished session left registered reads as interrupted work
+		// once this process ends, and is offered for resume forever.
+		resp := state.Bootstrap.BuildResponse(state.SessionID, state.Intent, state.Iteration, e.environment, e.mate)
+		if err := ResetSessionByID(e.stateDir, state.SessionID); err != nil {
+			resp.Message += "\n\nWarning: session cleanup failed: " + err.Error()
+		}
+		e.completedState = state
+		e.clearSessionID()
+		return resp, nil
+	}
 	if err := saveSessionState(e.stateDir, e.sessionID, state); err != nil {
 		return nil, fmt.Errorf("bootstrap skip save: %w", err)
 	}

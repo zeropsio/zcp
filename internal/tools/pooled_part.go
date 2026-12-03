@@ -284,7 +284,7 @@ func pooledPlanRefusal(err error, touched string) *platform.PlatformError {
 	if held := (*workflow.HostnameHeldError)(nil); errors.As(err, &held) && held.Interrupted {
 		return platform.NewPlatformError(platform.ErrWorkflowActive,
 			fmt.Sprintf("The plan's %q is held by bootstrap session %s, interrupted when its process ended.", held.Hostname, held.SessionID),
-			fmt.Sprintf("%s To continue that bootstrap, resume it with zerops_workflow action=\"resume\" sessionId=%q; then zerops_workflow action=\"status\", or the plan it recorded sent again, answers where it stopped. To abandon it, resume it and reset it with zerops_workflow action=\"reset\".", touched, held.SessionID))
+			fmt.Sprintf("%s To continue that bootstrap, %s; then zerops_workflow action=\"status\", or the plan it recorded sent again, answers where it stopped. To abandon it, %s.", touched, resumeBootstrapWords(held.SessionID), abandonBootstrapWords))
 	}
 	if held := (*workflow.HostnameHeldError)(nil); errors.As(err, &held) {
 		return platform.NewPlatformError(platform.ErrWorkflowActive,

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/zeropsio/zcp/internal/ops"
@@ -54,13 +55,35 @@ func requireWorkflowContext(engine *workflow.Engine, stateDir string, recipeProb
 	if recipeProbe != nil && recipeProbe.HasAnySession() {
 		return nil
 	}
-	return convertError(platform.NewPlatformError(
-		platform.ErrWorkflowRequired,
-		"No active workflow. This tool requires a workflow context.",
-		"Start a workflow: zerops_workflow action=\"start\" workflow=\"bootstrap\" (create/adopt infrastructure), "+
-			"or zerops_workflow action=\"start\" workflow=\"develop\" intent=\"<what this task changes>\" (develop/deploy/fix).",
-	))
+	message := "No active workflow. This tool requires a workflow context."
+	suggestion := "Start a workflow: zerops_workflow action=\"start\" workflow=\"bootstrap\" (create/adopt infrastructure), " +
+		"or zerops_workflow action=\"start\" workflow=\"develop\" intent=\"<what this task changes>\" (develop/deploy/fix)."
+	// A restart ends the process a bootstrap ran in: name it, so the agent
+	// resumes it instead of starting a second one beside it.
+	if interrupted := workflow.InterruptedBootstraps(stateDir); len(interrupted) > 0 {
+		named := make([]string, 0, len(interrupted))
+		for _, s := range interrupted {
+			named = append(named, fmt.Sprintf("%s (%q, started %s)", s.SessionID, s.Intent, s.CreatedAt))
+		}
+		id := interrupted[0].SessionID
+		if len(interrupted) > 1 {
+			id = "<its id>"
+		}
+		message += fmt.Sprintf(" Bootstrap %s was interrupted when its process ended.", strings.Join(named, ", "))
+		suggestion = fmt.Sprintf("To continue it, %s. To abandon it, %s. Start a new workflow only for other work: ",
+			resumeBootstrapWords(id), abandonBootstrapWords) + suggestion
+	}
+	return convertError(platform.NewPlatformError(platform.ErrWorkflowRequired, message, suggestion))
 }
+
+// resumeBootstrapWords is the call that resumes an interrupted bootstrap.
+func resumeBootstrapWords(sessionID string) string {
+	return fmt.Sprintf("resume it with zerops_workflow action=\"resume\" sessionId=%q", sessionID)
+}
+
+// abandonBootstrapWords is how an interrupted bootstrap is abandoned: a
+// process holds a session before it can reset it.
+const abandonBootstrapWords = "resume it and reset it with zerops_workflow action=\"reset\""
 
 // requireAdoption checks that all given hostnames are tracked by ServiceMeta
 // (bootstrapped or adopted). Returns nil if all are known.

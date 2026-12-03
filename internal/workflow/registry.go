@@ -107,6 +107,30 @@ func ClassifySessions(sessions []SessionEntry) (alive, dead []SessionEntry) {
 	return alive, dead
 }
 
+// InterruptedBootstraps is each bootstrap whose process ended before it
+// finished: registered, its process gone, its session file still active. A
+// running, finished or unreadable one is none. It stays one until a process
+// resumes it (claimSession), resets it or finishes it, each of which leaves
+// this list; the agent is told its resume where a tool asks for a workflow.
+func InterruptedBootstraps(stateDir string) []SessionEntry {
+	sessions, err := ListSessions(stateDir)
+	if err != nil {
+		return nil
+	}
+	var out []SessionEntry
+	for _, s := range sessions {
+		if s.Workflow != WorkflowBootstrap || isProcessAlive(s.PID, s.StartTime) {
+			continue
+		}
+		state, err := LoadSessionByID(stateDir, s.SessionID)
+		if err != nil || state.Bootstrap == nil || !state.Bootstrap.Active {
+			continue
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
 // InFlightBootstrapHostnames returns the SET of runtime hostnames that an
 // ALIVE (process-running) bootstrap session is actively provisioning — i.e.
 // the session has REACHED the provision step, so its `zerops_import` has run

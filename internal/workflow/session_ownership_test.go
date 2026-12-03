@@ -427,3 +427,89 @@ func TestBootstrapOwnership_SO8_UnreadableRegistryHoldsEveryPlannedHostname(t *t
 		})
 	}
 }
+
+// witness: internal/workflow/registry.go | if err != nil || state.Bootstrap == nil || !state.Bootstrap.Active { → if err != nil || state.Bootstrap == nil {
+func TestBootstrapOwnership_SO9_InterruptedUntilResumedOrReset(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	save := func(id string, entry SessionEntry, active bool) {
+		t.Helper()
+		state := &WorkflowState{SessionID: id, ProjectID: "project", Workflow: WorkflowBootstrap, Bootstrap: &BootstrapState{Active: active, Plan: &ServicePlan{},
+			Steps: []BootstrapStep{{Name: StepDiscover, Status: stepInProgress}}}}
+		if err := SaveSessionState(dir, id, state); err != nil {
+			t.Fatalf("save %s: %v", id, err)
+		}
+		entry.SessionID, entry.Workflow, entry.ProjectID = id, WorkflowBootstrap, "project"
+		if err := RegisterSession(dir, entry); err != nil {
+			t.Fatalf("register %s: %v", id, err)
+		}
+	}
+	save("interrupted", SessionEntry{}, true)
+	save("abandoned", SessionEntry{}, true)
+	save("finished", SessionEntry{}, false)
+	save("running", SessionEntry{PID: os.Getpid(), StartTime: CurrentProcessStartTime()}, true)
+	if err := RegisterSession(dir, SessionEntry{SessionID: "work-0", Workflow: WorkflowWork}); err != nil {
+		t.Fatalf("register a work session: %v", err)
+	}
+	named := func() string {
+		var ids []string
+		for _, s := range InterruptedBootstraps(dir) {
+			ids = append(ids, s.SessionID)
+		}
+		return strings.Join(ids, " ")
+	}
+
+	if got := named(); got != "interrupted abandoned" {
+		t.Fatalf("after the restart, interrupted = %q; want the two unfinished bootstraps whose process ended", got)
+	}
+	if _, err := NewMateEngine(dir, EnvContainer, nil).Resume("interrupted"); err != nil {
+		t.Fatalf("resume: %v", err)
+	}
+	abandoning := NewMateEngine(dir, EnvContainer, nil)
+	if _, err := abandoning.Resume("abandoned"); err != nil {
+		t.Fatalf("resume to abandon: %v", err)
+	}
+	if err := abandoning.Reset(); err != nil {
+		t.Fatalf("reset: %v", err)
+	}
+	if got := named(); got != "" {
+		t.Fatalf("after a resume and a reset, interrupted = %q; want none", got)
+	}
+}
+
+// witness: internal/workflow/engine.go | if err := ResetSessionByID(e.stateDir, state.SessionID); err != nil { → if err := saveSessionState(e.stateDir, e.sessionID, state); err != nil {
+func TestBootstrapOwnership_SO10_SkipThatFinishesEndsTheSession(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	state := &WorkflowState{SessionID: "managed", ProjectID: "project", Workflow: WorkflowBootstrap, Bootstrap: &BootstrapState{
+		Active: true, Plan: &ServicePlan{}, CurrentStep: 2,
+		Steps: []BootstrapStep{{Name: StepDiscover, Status: stepComplete}, {Name: StepProvision, Status: stepComplete}, {Name: StepClose, Status: stepInProgress}},
+	}}
+	if err := SaveSessionState(dir, "managed", state); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	if err := RegisterSession(dir, SessionEntry{SessionID: "managed", Workflow: WorkflowBootstrap, ProjectID: "project"}); err != nil {
+		t.Fatalf("register: %v", err)
+	}
+	engine := NewMateEngine(dir, EnvContainer, nil)
+	if _, err := engine.Resume("managed"); err != nil {
+		t.Fatalf("resume: %v", err)
+	}
+
+	if _, err := engine.BootstrapSkip(StepClose, "managed-only project"); err != nil {
+		t.Fatalf("skip close: %v", err)
+	}
+
+	sessions, err := ListSessions(dir)
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	for _, s := range sessions {
+		if s.SessionID == "managed" {
+			t.Fatalf("the bootstrap finished by its skip stays registered: %+v", s)
+		}
+	}
+	if resp, err := engine.BootstrapComplete(t.Context(), StepClose, "again", nil); err != nil || resp.Message != "Bootstrap is already complete." {
+		t.Fatalf("a later complete = %+v, %v; want the retained terminal progress", resp, err)
+	}
+}
