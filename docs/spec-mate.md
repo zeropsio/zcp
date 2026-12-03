@@ -169,19 +169,18 @@ tombstone. The lease owner records, parks, wakes and releases the lease; the sup
 starts, listening, stops and exits. An identity-checked park is authoritative even from `starting`
 or `unknown`, and release is authoritative from every state. A report, including `zcp preview`,
 restores a state after a lost link. zcp applies these events through one transition function and
-drops an answer for an earlier lease or older report. The Mate projects the latest state: events
-superseded before it reads the file need not be replayed.
+drops an answer for an earlier lease or older report. The latest status file supersedes earlier
+replacements.
 
 Each entry may also carry `devServers` and `devServersReadAt`: the envelope's per-server details
 and their read time; an absent array means unread and an empty one means read and none. A supervisor
 transition refreshes this observation independently of tool results. With `copy-servers`, a server's
 status change can refresh the observation while the copy's state stays the same. A supervisor
-supporting only `copy-state` wakes the wait for the preview server's transitions. The Mate shows
-`state` as written and derives nothing from `stateAt`, `devServersReadAt` or a server's
-`status`. `running` means the process listened at its last transition; a listener that goes away
-while its leader lives emits no event and is not chased here. A reader replaces each set when its
-array is present, keeps its prior set for null, and ignores an absent section. The additive fields
-do not change the envelope or require a version gate.
+supporting only `copy-state` wakes the wait for the preview server's transitions. `running` means
+the process listened at its last transition. A listener that goes away while its leader lives
+emits no event and is not chased here. A reader replaces each set when its array is present, keeps
+its prior set for null, and ignores an absent section. The additive fields do not change the
+envelope or require a version gate.
 
 The top-level `runs` array sits beside `copies`. Each entry is the version run value in §2.8. zcp
 replaces the status file on every run state or phase change and when it removes a row. A stopped
