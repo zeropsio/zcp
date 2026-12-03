@@ -312,6 +312,69 @@ func TestPooledPlan_PPStage_BirthAndProvisionAgreeOnStageType(t *testing.T) {
 	}
 }
 
+// PP-POOL-SCALE — A new part's pool is imported at the vertical scale of the
+// project's part pool with the most memory, never a Box's, and at the
+// template's 0.5 GB floor only where the project has no other pool.
+// witness: internal/tools/pooled_part.go | vertical = b.siblingPoolScale(ctx, live) → vertical = nil
+// witness: internal/tools/pooled_part.go | scale.MinRAM > chosen.MinRAM || → scale.MinRAM < chosen.MinRAM ||
+// witness: internal/tools/pooled_part.go | if !topology.IsPoolType(typ) || topology.IsPoolVMType(typ) { → if !topology.IsPoolType(typ) {
+func TestPooledPlan_PPPoolScale_NewPoolTakesItsSiblingsScale(t *testing.T) {
+	t.Parallel()
+	pool := func(id, name, typ string, minCPU int32, minRAM, maxRAM float64) platform.ServiceStack {
+		return platform.ServiceStack{ID: id, Name: name, Status: serviceStatusRunning,
+			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: typ},
+			CustomAutoscaling: &platform.CustomAutoscaling{HorizontalMaxCount: 3, CPUMode: "SHARED",
+				MinCPU: minCPU, MaxCPU: 8, MinRAM: minRAM, MaxRAM: maxRAM, MinDisk: 1, MaxDisk: 250}}
+	}
+	for _, tt := range []struct {
+		name           string
+		live           []platform.ServiceStack
+		minRAM, maxRAM float64
+		minCPU         int
+	}{
+		{name: "the roomiest sibling pool, not the Box", live: []platform.ServiceStack{
+			pool("s1", "docspool", "swarm@1", 1, 1, 8),
+			pool("s2", "webpool", "swarm@1", 2, 4, 48),
+			pool("s3", "box", "swarm-vm@1", 4, 8, 16),
+		}, minRAM: 4, maxRAM: 48, minCPU: 2},
+		{name: "no sibling pool: the floor", minRAM: 0.5},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			client := platform.NewMock().WithImportResult(&platform.ImportResult{}).WithServices(tt.live)
+			birth := pooledBirth{d: standupDeps{batch: batchDeployer{client: client, projectID: "p1",
+				rtInfo: runtime.Info{ServiceName: "zcp"},
+			}}}
+			if err := birth.importParts(t.Context(), pooledPartsFromPlan(pooledParts("catalogue"))); err != nil {
+				t.Fatalf("import pooled part: %v", err)
+			}
+			var imported struct {
+				Services []struct {
+					Hostname string `yaml:"hostname"`
+					Vertical struct {
+						MinCPU int     `yaml:"minCpu"`
+						MinRAM float64 `yaml:"minRam"`
+						MaxRAM float64 `yaml:"maxRam"`
+					} `yaml:"verticalAutoscaling"`
+				} `yaml:"services"`
+			}
+			if err := yaml.Unmarshal([]byte(client.CapturedImportYAML), &imported); err != nil {
+				t.Fatalf("decode parts import: %v", err)
+			}
+			for _, svc := range imported.Services {
+				if svc.Hostname != "cataloguepool" {
+					continue
+				}
+				if got := svc.Vertical; got.MinRAM != tt.minRAM || got.MaxRAM != tt.maxRAM || got.MinCPU != tt.minCPU {
+					t.Errorf("cataloguepool scale = %+v, want minRam %v, maxRam %v, minCpu %d", got, tt.minRAM, tt.maxRAM, tt.minCPU)
+				}
+				return
+			}
+			t.Fatalf("no cataloguepool in the import:\n%s", client.CapturedImportYAML)
+		})
+	}
+}
+
 // PP-UNBORN-ORIGIN — A plan onto a repository with no main yet, whose origin
 // HQ is still bringing in, is refused naming that origin and the wait, never
 // as a repository a person made empty.

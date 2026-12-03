@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -856,7 +857,8 @@ func pushSeed(ctx context.Context, scratch *hq.Scratch, opened hq.OpenedChange, 
 }
 
 // importParts is step 3: one import, through ops.Import as zerops_import
-// makes it, of every part's pool (the one PoolStanza) and stage (the part's
+// makes it, of every part's pool (the one PoolStanza, at the scale of the
+// project's other part pools: siblingPoolScale) and stage (the part's
 // type, with its memory minimum supplied by ops.Import). Its first build is
 // the commit deploy.
 // Services already there are left as they are.
@@ -868,9 +870,13 @@ func (b *pooledBirth) importParts(ctx context.Context, parts []pooledPlanPart) e
 	}
 	var services []any
 	var names []string
+	var vertical *bundle.Scaling
+	if slices.ContainsFunc(parts, func(p pooledPlanPart) bool { return live[p.pool] == nil }) {
+		vertical = b.siblingPoolScale(ctx, live)
+	}
 	for _, p := range parts {
 		if live[p.pool] == nil {
-			stanza, err := bundle.PoolStanza{Hostname: p.pool, EnableSubdomainAccess: true, ZcpHostname: d.batch.rtInfo.ServiceName}.Render()
+			stanza, err := bundle.PoolStanza{Hostname: p.pool, EnableSubdomainAccess: true, Vertical: vertical, ZcpHostname: d.batch.rtInfo.ServiceName}.Render()
 			if err != nil {
 				return platform.NewPlatformError(platform.ErrAPIError, fmt.Sprintf("Could not write %s's import: %v.", p.pool, err), "Nothing was imported.")
 			}
@@ -914,4 +920,35 @@ func (b *pooledBirth) importParts(ctx context.Context, parts []pooledPlanPart) e
 			"The repository and its main stay. Fix what the platform names, then send the same plan again; it continues from here.")
 	}
 	return nil
+}
+
+// siblingPoolScale is the vertical scale a new part's pool is born with: that
+// of the project's part pool (a container pool, never a Box) with the most
+// memory, then CPU, read by id — the scale the application's parts are found
+// to need, where the template's floor is too little for a real dev server and
+// its checks. Nil when the project has no other pool, or none whose scale can
+// be read: the pool takes the template's floor. A pool whose scale cannot be
+// read is named in the call's progress and passed over.
+func (b *pooledBirth) siblingPoolScale(ctx context.Context, live map[string]*platform.ServiceStack) *bundle.Scaling {
+	hostnames := slices.Sorted(maps.Keys(live))
+	var chosen *bundle.Scaling
+	for _, hostname := range hostnames {
+		svc := live[hostname]
+		typ := svc.ServiceStackTypeInfo.ServiceStackTypeVersionName
+		if !topology.IsPoolType(typ) || topology.IsPoolVMType(typ) {
+			continue
+		}
+		scale, err := ops.FetchServiceScaling(ctx, b.d.batch.client, svc.ID)
+		switch {
+		case err != nil:
+			b.progress.say(fmt.Sprintf("could not read %s's scale (%v); the new pool does not take it", hostname, err))
+			continue
+		case scale == nil:
+			continue
+		}
+		if chosen == nil || scale.MinRAM > chosen.MinRAM || scale.MinRAM == chosen.MinRAM && scale.MinCPU > chosen.MinCPU {
+			chosen = scale
+		}
+	}
+	return chosen
 }
