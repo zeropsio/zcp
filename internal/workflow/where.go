@@ -44,6 +44,7 @@ type WhereFacts struct {
 	Copies       []WhereCopy
 	Stages       []WhereStage
 	Changes      []WhereChange // open changes without a working copy
+	Waiting      []HQWaitingLine
 }
 
 // WhereChange names the step to get a copy of an open change's branch.
@@ -315,7 +316,7 @@ type WhereStage struct {
 
 // RenderWhere is the one wording of the facts sent to an agent starting work.
 func RenderWhere(facts WhereFacts) string {
-	if len(facts.Copies)+len(facts.Stages)+len(facts.Changes) == 0 {
+	if len(facts.Copies)+len(facts.Stages)+len(facts.Changes)+len(facts.Waiting) == 0 {
 		return ""
 	}
 	copies := slices.Clone(facts.Copies)
@@ -371,6 +372,9 @@ func RenderWhere(facts WhereFacts) string {
 			line += "; step: " + change.Step.Words()
 		}
 		lines = append(lines, line)
+	}
+	for _, waiting := range facts.Waiting {
+		lines = append(lines, waiting.Words())
 	}
 	return fitWhereLines(lines, copies[:named])
 }

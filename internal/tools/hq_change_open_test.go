@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
@@ -778,5 +779,52 @@ func TestOpenChange_InARepositoryKeptOnGitHubThePullRequestIsHQs(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// witness: internal/tools/hq_change_open.go | if err := workflow.RecordHQWaitingOpen(stateDir, w); err != nil { → if err := error(nil); err != nil {
+func TestOpenChange_HCOpenWait_KeepsTheRefusedBranchAndNamesTheSlots(t *testing.T) {
+	t.Parallel()
+	lab := newHQLab(t)
+	lab.wire()
+	for i := 1; i <= labOpenCap; i++ {
+		if answer, text, isError := lab.openChangeFrom(fmt.Sprintf("work-%d", i), fmt.Sprintf("Work %d", i)); isError || !answer.Created {
+			t.Fatalf("open #%d: %s", i, text)
+		}
+	}
+
+	_, text, isError := lab.openChangeFrom("guestbook", "Sign the guestbook")
+
+	if !isError {
+		t.Fatalf("want the open past the limit refused: %s", text)
+	}
+	waiting := workflow.ListHQWaitingOpens(lab.stateDir)
+	if len(waiting) != 1 || waiting[0].Branch != "guestbook" || waiting[0].Title != "Sign the guestbook" || waiting[0].Repo != "appdev" {
+		t.Fatalf("waiting opens = %+v; want the refused branch kept with its title", waiting)
+	}
+	changes, _, _, _, _ := statusHQChanges(lab.rt, lab.stateDir, time.Now(), false)
+	listed := false
+	for _, repo := range changes {
+		for _, w := range repo.Waiting {
+			listed = listed || (repo.Repo == "appdev" && w.Branch == "guestbook" && w.Title == "Sign the guestbook")
+		}
+	}
+	if !listed {
+		t.Errorf("status changes = %+v; want the waiting branch listed", changes)
+	}
+
+	// The refusal names each Draft holding a slot by number, branch, title
+	// and when HQ last changed it.
+	app := "app-1"
+	now := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
+	title := "Old work"
+	state := hq.MateState{AppID: &app, Changes: []hq.MateChange{
+		{Repo: "web", Number: 3, State: hq.ChangeOpen, Branch: "old-work", Title: &title, UpdatedAt: "2026-11-30T12:00:00Z"},
+	}}
+	refusal := tooManyOpen(changeTarget{AppID: app, Repo: "web"}, "guestbook", state, now)
+	for _, want := range []string{`#3 on "old-work"`, `"Old work"`, "3 d"} {
+		if !strings.Contains(refusal.Message, want) {
+			t.Errorf("the refusal does not name %s: %s", want, refusal.Message)
+		}
 	}
 }

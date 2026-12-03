@@ -2,9 +2,12 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -24,6 +27,9 @@ type changeCloseResult struct {
 	PullRequestURL string `json:"pullRequestUrl,omitempty"`
 	Closed         bool   `json:"closed"`
 	Message        string `json:"message"`
+	// Opened is open-change's answer for the branch that waited to open in
+	// the repository, opened in the slot this close freed.
+	Opened json.RawMessage `json:"opened,omitempty"`
 }
 
 // handleCloseChange is zerops_workflow action="close-change": the Mate closes
@@ -31,15 +37,18 @@ type changeCloseResult struct {
 // change nobody will review — named by its branch, or by a lease of it; never
 // inferred, not even as the only open one. Its branch stays, and so do the
 // leases on it. If HQ refuses permission to close it, the answer points the
-// person to its review. Nothing closes on idleness.
+// person to its review. Nothing closes on idleness. A close frees a slot of
+// HQ's open limit: the repository's branch that waited longest to open is
+// opened in it (openWaiting). A branch that only waits to open, with no
+// change on it, stops waiting.
 func handleCloseChange(
 	ctx context.Context,
 	httpClient ops.HTTPDoer,
-	ssh ops.SSHDeployer,
+	deps ops.LeaseDeps,
 	rt runtime.Info,
-	stateDir string,
 	input WorkflowInput,
 ) (*mcp.CallToolResult, any, error) {
+	ssh, stateDir := deps.SSH, deps.StateDir
 	hqc, linked := openHQ(httpClient, rt)
 	if !linked {
 		return convertError(platform.NewPlatformError(
@@ -84,6 +93,9 @@ func handleCloseChange(
 	}
 	if pick.Number == 0 {
 		result.Message = fmt.Sprintf("This Mate has no work open on the branch %q in %q, so nothing was closed. A Mate closes only its own work.", target.Branch, target.Repo)
+		if forgot, _ := workflow.ForgetHQWaitingOpen(stateDir, target.AppID, target.Repo, target.Branch); forgot {
+			result.Message = fmt.Sprintf("%q no longer waits to open in %q, and nothing was opened or closed. Its branch stays in HQ.", target.Branch, target.Repo)
+		}
 		return jsonResult(result), nil, nil
 	}
 	result.PullRequest = pick.Number
@@ -143,7 +155,40 @@ func handleCloseChange(
 		result.Message += fmt.Sprintf(" The leases %s still hold the branch: release them when you are done with it (`%s`).",
 			strings.Join(held, ", "), ops.LeaseReleaseBranchCall(target.Branch, "", false))
 	}
+	result.Message, result.Opened = openWaiting(ctx, httpClient, deps, rt, target, result.Message)
 	return jsonResult(result), nil, nil
+}
+
+// openWaiting opens, in the slot a close freed, the branch of target's
+// repository that waited longest to open, as open-change opens it — under the
+// task its refused open carried, never the closing run's — and says so after
+// words; nothing when none waits. Its answer, a refusal included, is
+// open-change's own: a branch HQ still refuses keeps waiting.
+func openWaiting(ctx context.Context, httpClient ops.HTTPDoer, deps ops.LeaseDeps, rt runtime.Info, target changeTarget, words string) (string, json.RawMessage) {
+	waiting := workflow.ListHQWaitingOpens(deps.StateDir)
+	i := slices.IndexFunc(waiting, func(w workflow.HQWaitingOpen) bool {
+		return w.AppID == target.AppID && w.Repo == target.Repo
+	})
+	if i < 0 {
+		return words, nil
+	}
+	w := waiting[i]
+	rt.TakenTask = w.Task
+	answer, _, _ := handleOpenChange(ctx, httpClient, deps, rt, WorkflowInput{Action: "open-change", Branch: w.Branch, Title: w.Title, Service: w.Service})
+	text := ""
+	if len(answer.Content) == 1 {
+		if content, ok := answer.Content[0].(*mcp.TextContent); ok {
+			text = content.Text
+		}
+	}
+	if !json.Valid([]byte(text)) {
+		text = strconv.Quote(text)
+	}
+	said := fmt.Sprintf(" In the slot this freed, zcp opened %q, which waited to open (%q): `opened` is its answer — push and describe it as any open draft.", w.Branch, w.Title)
+	if answer.IsError {
+		said = fmt.Sprintf(" zcp tried to open %q, which waited to open, in the slot this freed: `opened` is the refusal.", w.Branch)
+	}
+	return words + said, json.RawMessage(text)
 }
 
 // changeProjectRefusal names an upstream refusal or a project confirmed gone;

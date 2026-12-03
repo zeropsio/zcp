@@ -8,12 +8,27 @@ import (
 )
 
 // HQRepoChanges is one repository's changes as status names them, in one
-// line: each change the ledger keeps there, and each branch zcp's leases hold
-// there with no change yet.
+// line: each change the ledger keeps there, each branch zcp's leases hold
+// there with no change yet, and each branch waiting to open past HQ's open
+// limit (HQWaitingOpen).
 type HQRepoChanges struct {
-	Repo     string         `json:"repo"`
-	Changes  []HQChangeLine `json:"changes"`
-	Branches []HQBranchLine `json:"branches"`
+	Repo     string          `json:"repo"`
+	Changes  []HQChangeLine  `json:"changes"`
+	Branches []HQBranchLine  `json:"branches"`
+	Waiting  []HQWaitingLine `json:"waiting,omitempty"`
+}
+
+// HQWaitingLine is a branch waiting to open, by its title.
+type HQWaitingLine struct {
+	Branch string `json:"branch"`
+	Title  string `json:"title"`
+}
+
+// Words say what waits and the Mate's two ways on: open it once a slot is
+// free, or let it go.
+func (w HQWaitingLine) Words() string {
+	return fmt.Sprintf(`branch %s waits to open (%q): HQ's open limit was full; open-change branch=%q title=%q once a draft closes or merges, or close-change branch=%q to let it go`,
+		w.Branch, w.Title, w.Branch, w.Title, w.Branch)
 }
 
 // HQChangeLine is one change: its number and branch, its standing (ready or
@@ -112,7 +127,7 @@ func renderHQChanges(b *strings.Builder, env StateEnvelope) {
 		fmt.Fprintln(b, "Changes (as HQ last sent it):")
 	}
 	for _, repo := range env.HQChanges {
-		items := make([]string, 0, len(repo.Changes)+len(repo.Branches))
+		items := make([]string, 0, len(repo.Changes)+len(repo.Branches)+len(repo.Waiting))
 		for _, c := range repo.Changes {
 			item := fmt.Sprintf("#%d %s", c.Number, c.Branch)
 			if c.Branch == "" {
@@ -136,6 +151,9 @@ func renderHQChanges(b *strings.Builder, env StateEnvelope) {
 				item += ": no change yet"
 			}
 			items = append(items, item)
+		}
+		for _, w := range repo.Waiting {
+			items = append(items, w.Words())
 		}
 		fmt.Fprintf(b, "  - HQ %s: %s\n", repo.Repo, strings.Join(items, "; "))
 	}

@@ -648,6 +648,9 @@ func hqChangesPass(ctx context.Context, stateDir string, state hq.MateState, atS
 			}
 		}
 		kept := changesIn(hqChanges(stateDir), app, repo)
+		if len(kept) < len(changesIn(changes, app, repo)) {
+			said = append(said, slotFreedWords(stateDir, app, repo)...)
+		}
 		handed := hqTakeHanded(stateDir, state, app, repo, kept, route)
 		said = append(said, handed...)
 		if atStart && len(handed) == 0 {
@@ -662,6 +665,21 @@ func hqChangesPass(ctx context.Context, stateDir string, state hq.MateState, atS
 	if atStart {
 		if words := applicationStartWords(state); words != "" {
 			lines = append(lines, words)
+		}
+	}
+	return lines
+}
+
+// slotFreedWords names, once a pass learned that a change of appID's repo
+// is no longer open, each branch there waiting to open and the call that
+// opens it in the slot that freed: a merge reaches zcp only as such a
+// learning, with no step of the Mate's to open it in.
+func slotFreedWords(stateDir, appID, repo string) []string {
+	var lines []string
+	for _, w := range workflow.ListHQWaitingOpens(stateDir) {
+		if w.AppID == appID && w.Repo == repo {
+			lines = append(lines, fmt.Sprintf("%q waits to open (%q) and a slot is free now: open it with zerops_workflow action=\"open-change\" branch=%q title=%q",
+				w.Branch, w.Title, w.Branch, w.Title))
 		}
 	}
 	return lines

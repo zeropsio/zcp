@@ -158,6 +158,7 @@ func handleOpenChange(
 			continue
 		}
 		_ = recordHQChange(stateDir, target.AppID, target.Repo, h.Number, branch, titleOf(h), workflow.HQChangeFromHanded, 0)
+		_, _ = workflow.ForgetHQWaitingOpen(stateDir, target.AppID, target.Repo, branch)
 		result.Branch, result.PullRequest = branch, h.Number
 		result.Holds = h.Holds
 		result.PullRequestURL = hqc.ChangeURL(target.AppID, target.Repo, h.Number)
@@ -181,8 +182,16 @@ func handleOpenChange(
 		if reason := openBaseRefusal(err); reason != "" {
 			err = releaseRefusedOpen(ctx, deps, opening, unlock, reason)
 		}
+		if full := (*platform.PlatformError)(nil); errors.As(err, &full) && full.APICode == reasonTooManyOpen {
+			waitToOpen(stateDir, workflow.HQWaitingOpen{
+				AppID: target.AppID, Repo: target.Repo, Branch: branch, Title: title,
+				Service: strings.TrimSpace(input.Service), Task: opening.Task,
+			}, full)
+		}
 		return convertError(err, WithRecoveryStatus()), nil, nil
 	}
+	// An open on the branch ends its wait, whoever's slot it took.
+	_, _ = workflow.ForgetHQWaitingOpen(stateDir, target.AppID, target.Repo, branch)
 	number := opened.Change.Number
 	result.PullRequest, result.Created = number, opened.Created
 	result.PullRequestURL = hqc.ChangeURL(target.AppID, target.Repo, number)
@@ -342,7 +351,7 @@ func openChangeAtHQ(ctx context.Context, hqc hq.Client, stateDir string, target 
 		case "invalid_ref":
 			return hq.OpenedChange{}, "", notABranchName(branch)
 		case reasonTooManyOpen:
-			return hq.OpenedChange{}, "", tooManyOpen(target, branch, state)
+			return hq.OpenedChange{}, "", tooManyOpen(target, branch, state, time.Now())
 		}
 	}
 	found, refusal := openUnanswered(target, branch, err, opened.StateRev, state, keptBefore)
@@ -515,15 +524,21 @@ const reasonTooManyOpen = "too_many_open"
 
 // tooManyOpen refuses an open past as many open changes as HQ keeps the Mate
 // in the repository, naming them from the Mate's state when it was read — a
-// handed one labelled. Each unrelated draft stays separate.
-func tooManyOpen(target changeTarget, branch string, state hq.MateState) *platform.PlatformError {
+// handed one labelled, each with its title and how long ago HQ last changed
+// it at now, so the Mate and the person can pick one to free. Each unrelated
+// draft stays separate.
+func tooManyOpen(target changeTarget, branch string, state hq.MateState, now time.Time) *platform.PlatformError {
 	open := target
 	open.Branch = ""
 	candidates := open.openCandidates(&state, nil)
 	named := make([]string, 0, len(candidates))
 	for _, c := range candidates {
 		name := fmt.Sprintf("%s on %q", c.Name, c.Branch)
-		if labels := openChangeLabels(c.Handed, nil, nil, time.Time{}); len(labels) > 0 {
+		var told *workflow.HQChangeTold
+		if i := slices.IndexFunc(state.Changes, func(s hq.MateChange) bool { return s.Repo == target.Repo && s.Number == c.Number }); i >= 0 {
+			told = &workflow.HQChangeTold{UpdatedAt: state.Changes[i].UpdatedAt}
+		}
+		if labels := openChangeLabels(c.Handed, nil, told, now); len(labels) > 0 {
 			name += " (" + strings.Join(labels, " · ") + ")"
 		}
 		if c.Title != "" {
@@ -540,6 +555,20 @@ func tooManyOpen(target changeTarget, branch string, state hq.MateState) *platfo
 		fmt.Sprintf("Nothing was opened for %q: this Mate already holds, in %q, %s.", branch, target.Repo, held), suggestion)
 	refusal.APICode = reasonTooManyOpen
 	return refusal
+}
+
+// waitToOpen keeps the refused branch as waiting to open (an
+// HQWaitingOpen) and says so in full's words: what lists it, and the moment
+// zcp opens it by itself. Where it cannot be kept, the words say that
+// instead, and the branch is the Mate's to open again.
+func waitToOpen(stateDir string, w workflow.HQWaitingOpen, full *platform.PlatformError) {
+	if err := workflow.RecordHQWaitingOpen(stateDir, w); err != nil {
+		full.Message += fmt.Sprintf(" zcp could not keep %q waiting to open (%v): open it again once a slot is free.", w.Branch, err)
+		return
+	}
+	full.Message += fmt.Sprintf(" zcp keeps %q waiting to open as %q: zerops_workflow action=\"status\" and zcp where list it until it opens.", w.Branch, w.Title)
+	full.Suggestion += fmt.Sprintf(` Once this Mate closes a draft in %q with close-change, zcp opens %q by itself in the slot it frees; after a merge frees one, open it with zerops_workflow action="open-change" branch=%q title=%q. To let it go instead, call close-change branch=%q.`,
+		w.Repo, w.Branch, w.Branch, w.Title, w.Branch)
 }
 
 // changeBranchOf is the branch a change is opened from, as its short name:

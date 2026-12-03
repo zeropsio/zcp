@@ -56,16 +56,16 @@ func hqLeaseBranches(stateDir string) []hqLeaseBranch {
 // statusHQChanges reads changes and findings from one state. Unread entries
 // leave the ledger intact and are named alongside the entries that decoded.
 func statusHQChanges(rt runtime.Info, stateDir string, now time.Time, includeProblems bool) (changes []workflow.HQRepoChanges, asLastRead bool, problems []hq.Problem, standing string, state *hq.MateState) {
-	local, leases := hqChanges(stateDir), hqLeaseBranches(stateDir)
+	local, leases, waiting := hqChanges(stateDir), hqLeaseBranches(stateDir), workflow.ListHQWaitingOpens(stateDir)
 	if !rt.MateEnabled {
-		kept := hqChangesStatus(local, leases, now, nil)
+		kept := hqChangesStatus(local, leases, waiting, now, nil)
 		return kept, len(kept) > 0, nil, "", nil
 	}
 	read := hqIdentity(rt).ReadMate()
 	heard, ok := read.Heard()
 	standing = read.Standing()
 	if !ok {
-		return hqChangesStatus(local, leases, now, nil), true, nil, standing, nil
+		return hqChangesStatus(local, leases, waiting, now, nil), true, nil, standing, nil
 	}
 	if _, known := read.App(); !known {
 		standing = joinNext(standing, read.FactError("appId").Error()+".")
@@ -79,7 +79,7 @@ func statusHQChanges(rt runtime.Info, stateDir string, now time.Time, includePro
 			standing = joinNext(standing, read.FactError("problems").Error()+".")
 		}
 	}
-	return hqChangesStatus(local, leases, now, &heard), false, problems, standing, &heard
+	return hqChangesStatus(local, leases, waiting, now, &heard), false, problems, standing, &heard
 }
 
 // hqStateProblems forwards every HQ finding from the last-heard state.
@@ -107,8 +107,10 @@ func hqStateProblems(read hq.MateRead) []hq.Problem {
 	return problems
 }
 
-// hqChangesStatus joins the link's open changes and the ledger with local leases.
-func hqChangesStatus(changes []workflow.HQChange, leases []hqLeaseBranch, now time.Time, state *hq.MateState) []workflow.HQRepoChanges {
+// hqChangesStatus joins the link's open changes and the ledger with local
+// leases and the branches waiting to open. A waiting branch that has a change
+// listed already is that change's.
+func hqChangesStatus(changes []workflow.HQChange, leases []hqLeaseBranch, waiting []workflow.HQWaitingOpen, now time.Time, state *hq.MateState) []workflow.HQRepoChanges {
 	if state != nil && state.AppID != nil {
 		changes = slices.Clone(changes)
 		app := *state.AppID
@@ -135,6 +137,9 @@ func hqChangesStatus(changes []workflow.HQChange, leases []hqLeaseBranch, now ti
 			add(repoKey{l.appID, l.repo})
 		}
 	}
+	for _, w := range waiting {
+		add(repoKey{w.AppID, w.Repo})
+	}
 	slices.SortFunc(keys, func(a, b repoKey) int { return cmp.Or(cmp.Compare(a.repo, b.repo), cmp.Compare(a.appID, b.appID)) })
 	held := func(k repoKey, branch string) []string {
 		var aliases []string
@@ -160,6 +165,12 @@ func hqChangesStatus(changes []workflow.HQChange, leases []hqLeaseBranch, now ti
 			}
 			repo.Changes = append(repo.Changes, line)
 			branches = append(branches, c.Branch)
+		}
+		for _, w := range waiting {
+			if w.AppID == k.appID && w.Repo == k.repo && !slices.Contains(branches, w.Branch) {
+				repo.Waiting = append(repo.Waiting, workflow.HQWaitingLine{Branch: w.Branch, Title: w.Title})
+				branches = append(branches, w.Branch)
+			}
 		}
 		for _, l := range leases {
 			if l.appID != k.appID || l.repo != k.repo || l.branch == hqBase || slices.Contains(branches, l.branch) {

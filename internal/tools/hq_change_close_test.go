@@ -14,13 +14,15 @@ import (
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/workflow"
 )
 
 // closeChange is zerops_workflow action="close-change" in the lab.
 func (l *hqLab) closeChange(service, branch string) (changeCloseResult, string, bool) {
 	l.t.Helper()
-	res, typed, err := handleCloseChange(context.Background(), l.hq.srv.Client(), nil, l.rt, l.stateDir, WorkflowInput{Service: service, Branch: branch})
+	res, typed, err := handleCloseChange(context.Background(), l.hq.srv.Client(), ops.LeaseDeps{StateDir: l.stateDir}, l.rt, WorkflowInput{Service: service, Branch: branch})
 	if err != nil {
 		l.t.Fatalf("handleCloseChange: %v", err)
 	}
@@ -136,7 +138,7 @@ func TestCloseChange_RefusedKey_SaysSoAndNoRetry(t *testing.T) {
 	rt := runtime.Info{OrgID: labOrg, HQ: &runtime.HQLink{Origin: "https://hq.example.invalid", ProjectID: labMate, Key: labKey, StatePath: statePath}}
 	refusing := refusingDoer{status: http.StatusUnauthorized, body: `{"code":"key_refused"}`}
 
-	res, _, err := handleCloseChange(context.Background(), refusing, nil, rt, stateDir, WorkflowInput{Branch: "fix-login"})
+	res, _, err := handleCloseChange(context.Background(), refusing, ops.LeaseDeps{StateDir: stateDir}, rt, WorkflowInput{Branch: "fix-login"})
 	if err != nil {
 		t.Fatalf("handleCloseChange: %v", err)
 	}
@@ -162,4 +164,45 @@ type refusingDoer struct {
 func (d refusingDoer) Do(req *http.Request) (*http.Response, error) {
 	return &http.Response{StatusCode: d.status, Header: http.Header{"Content-Type": {"application/json"}},
 		Body: io.NopCloser(strings.NewReader(d.body)), Request: req}, nil
+}
+
+// witness: internal/tools/hq_change_close.go | if i < 0 { → if i >= 0 {
+func TestCloseChange_HCSlotOpen_OpensTheWaitingBranchInTheFreedSlot(t *testing.T) {
+	t.Parallel()
+	lab := newHQLab(t)
+	lab.wire()
+	for i := 1; i <= labOpenCap; i++ {
+		if answer, text, isError := lab.openChangeFrom(fmt.Sprintf("work-%d", i), fmt.Sprintf("Work %d", i)); isError || !answer.Created {
+			t.Fatalf("open #%d: %s", i, text)
+		}
+	}
+	if _, text, isError := lab.openChangeFrom("guestbook", "Sign the guestbook"); !isError {
+		t.Fatalf("want the open past the limit refused: %s", text)
+	}
+
+	answer, text, isError := lab.closeChange("", "work-1")
+
+	if isError || !answer.Closed || len(answer.Opened) == 0 {
+		t.Fatalf("want work-1 closed and the waiting branch opened: %s", text)
+	}
+	var opened changeOpenResult
+	if err := json.Unmarshal(answer.Opened, &opened); err != nil || !opened.Created || opened.Branch != "guestbook" {
+		t.Fatalf("opened = %s (%v); want a new draft on guestbook", answer.Opened, err)
+	}
+	if c := lab.hq.change(opened.PullRequest); c == nil || c.Title != "Sign the guestbook" || c.State != hq.ChangeOpen {
+		t.Fatalf("HQ's change #%d = %+v; want it open with the waiting title", opened.PullRequest, c)
+	}
+	if waiting := workflow.ListHQWaitingOpens(lab.stateDir); len(waiting) != 0 {
+		t.Fatalf("waiting opens = %+v; want none once it opened", waiting)
+	}
+
+	// A branch that only waits is let go by close-change, which closes
+	// nothing.
+	if _, text, isError := lab.openChangeFrom("later", "Later work"); !isError {
+		t.Fatalf("want the next open past the limit refused: %s", text)
+	}
+	answer, text, isError = lab.closeChange("", "later")
+	if isError || answer.Closed || len(answer.Opened) != 0 || len(workflow.ListHQWaitingOpens(lab.stateDir)) != 0 {
+		t.Fatalf("want the waiting branch let go and nothing closed: %s", text)
+	}
 }

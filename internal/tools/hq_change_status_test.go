@@ -30,7 +30,7 @@ func statusWithStanding(t *testing.T, state string, version int, standing string
 	if state != hq.ChangeOpen {
 		ledger = append(ledger, workflow.HQChange{AppID: app, Repo: "code", Number: 7, Branch: "feature"})
 	}
-	repos := hqChangesStatus(ledger, nil, time.Time{}, &hq.MateState{AppID: &app, Changes: []hq.MateChange{change}})
+	repos := hqChangesStatus(ledger, nil, nil, time.Time{}, &hq.MateState{AppID: &app, Changes: []hq.MateChange{change}})
 	if len(repos) != 1 || len(repos[0].Changes) != 1 {
 		t.Fatalf("status lacks the HQ change: %+v", repos)
 	}

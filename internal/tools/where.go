@@ -536,6 +536,7 @@ func whereFacts(env workflow.StateEnvelope, versions, branches map[string]whereE
 		}
 	}
 	for _, repo := range changes {
+		facts.Waiting = append(facts.Waiting, repo.Waiting...)
 		for _, change := range repo.Changes {
 			held := false
 			for i := range facts.Copies {
