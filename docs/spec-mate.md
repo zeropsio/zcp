@@ -5428,9 +5428,9 @@ through `confirmGitPushSetupContainer`, and a remote of the user's own stays the
   neither, the one repository of the Mate's wired pairs and HQ leases, pairs that share one counting
   once (`resolveChangeTarget`, `TestResolveChange_LeaseAliasNamesRepoAndBranch`,
   `TestResolveChange_PairsSharingARepositoryAreOne`). A lease records its HQ application and
-  repository when cut, independent of the address its checkout uses. The wiring pass fills in
-  older records from their stored repository URL on the current HQ origin. A lease whose URL
-  yields no identity stays unplaced. The `service` an open-change or
+  repository when cut, independent of the address its checkout uses. Each zcp start in a Mate,
+  before it serves a tool, and each wiring pass fill in older records from their stored
+  repository URL on the current HQ origin. A lease whose URL yields no identity stays unplaced. The `service` an open-change or
   describe-change answer names is the pair or lease alias the call named; else the repository's
   only pair; else the part whose dev pool leases the change's branch — never the repository's first
   pair: a branch leased in several parts names none and lists their pools in `parts`, and a branch

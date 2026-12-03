@@ -230,6 +230,29 @@ func reconcileHQRepositories(
 	return reconcileHQPairs(ctx, client, httpClient, sshDeployer, rt, stateDir, hqc, pace, hqPassConfigOf(opts))
 }
 
+// leasePlacementAtStartWait bounds PlaceOlderLeasesAtStart: it waits for a
+// branch only while another zcp holds that branch's leases, and a start never
+// waits longer than this on it.
+const leasePlacementAtStartWait = 2 * time.Second
+
+// PlaceOlderLeasesAtStart records the HQ repository of each lease an older
+// zcp recorded with its Git address alone (ops.BackfillLeaseRepositories),
+// so a zcp updated mid-work describes and builds those leases' changes from
+// its first tool call rather than from the next wiring pass. zcp's start runs
+// it before it serves (server.New); a lease it cannot place in time stays as
+// it was for the next start or wiring pass.
+func PlaceOlderLeasesAtStart(ctx context.Context, rt runtime.Info, stateDir string) error {
+	if !rt.InContainer || !rt.MateEnabled {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, leasePlacementAtStartWait)
+	defer cancel()
+	if err := ops.BackfillLeaseRepositories(ctx, stateDir, hqAddress(rt)); err != nil {
+		return fmt.Errorf("HQ repositories of older leases: %w", err)
+	}
+	return nil
+}
+
 // reconcileHQPairs is the pairs' half of the repository pass
 // (reconcileHQRepositories), with the HQ client it opened.
 func reconcileHQPairs(

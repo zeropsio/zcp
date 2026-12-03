@@ -191,6 +191,13 @@ func New(ctx context.Context, client platform.Client, authInfo *auth.Info, store
 		s.recipeFollower = follower
 	}
 
+	// Leases an older zcp recorded by Git address alone get their HQ
+	// repository before any tool reads them: a zcp updated mid-work describes
+	// and builds them from its first call. Bounded, and a failure only logs.
+	if err := tools.PlaceOlderLeasesAtStart(ctx, rtInfo, stateDir); err != nil {
+		fmt.Fprintf(os.Stderr, "zcp: %v\n", err)
+	}
+
 	receive, send := keepAlive(keepAliveInterval, keepAliveGap)
 	srv.AddReceivingMiddleware(s.observe(), s.followRecipe(), s.followRepos(), receive, decodeStringifiedArguments())
 	srv.AddSendingMiddleware(send)

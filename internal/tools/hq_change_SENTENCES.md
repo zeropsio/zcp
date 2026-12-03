@@ -1,5 +1,6 @@
 # Develop guidance on a repository's branches (`hq_change.go`)
 
+- HC-OLDLEASE — A lease an older zcp recorded with only its Git address on this Mate's HQ answers describe and build from zcp's start, before any workflow starts. Breaks: a Mate that updates zcp mid-work refuses its held lease's change until it starts a workflow.
 - HC-LEASETASK — A status envelope carries the task of a told lease and omits the task of an untold lease, including when it can only read the records.
 - HC-OPENTASK — With no run task, an open carries the task of its lease's branch. An untold lease, a classic pair and a recipe omit `task`.
 - HC-RUNTASK — The taken task in the Mate's launch context goes to HQ in the opening write for an unbound lease, a classic pair or a reused change. The answer names the confirmed task. A malformed launch value leaves the lease's task in use.

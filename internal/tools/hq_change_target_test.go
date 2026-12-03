@@ -16,6 +16,7 @@ import (
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
@@ -132,6 +133,40 @@ func TestResolveChange_LeaseAliasNamesRepoAndBranch(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A lease an older zcp recorded with its Git address alone on this Mate's
+// HQ, and no HQ repository, answers describe and build once zcp has started.
+// witness: internal/tools/hq_wiring.go | ops.BackfillLeaseRepositories(ctx, stateDir, hqAddress(rt)) → ops.BackfillLeaseRepositories(ctx, stateDir, "")
+func TestPlaceOlderLeasesAtStart_HCOldLease_DescribesAndBuilds(t *testing.T) {
+	t.Parallel()
+	stateDir := t.TempDir()
+	dir := filepath.Join(stateDir, "leases")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(map[string]any{
+		"poolHostname": "webpool", "poolServiceId": "svc-webpool", "containerId": "c-webpool-3",
+		"containerNumber": 3, "containerHostname": "node-id-3.runtime.webpool.zerops", "lease": "lease-secret",
+		"branch": "fix-header", "repo": targetHQ + "/git/" + labOrg + "/" + labApp + "/apps",
+		"acquiredAt": "2026-12-02T10:00:00Z", "stableNumber": 3,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "webpool-3.json"), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rt := runtime.Info{InContainer: true, MateEnabled: true, HQ: &runtime.HQLink{Origin: targetHQ, ProjectID: "mate-1", Key: "unit-key"}}
+	if err := PlaceOlderLeasesAtStart(t.Context(), rt, stateDir); err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	for _, verb := range []string{changeVerbDescribe, changeVerbBuild} {
+		target, err := resolveChangeTarget(stateDir, changeAsk{Service: "webpool-3", Verb: verb})
+		if err != nil || target.AppID != labApp || target.Repo != "apps" || target.Branch != "fix-header" {
+			t.Errorf("%s: target = %+v, error = %v, want apps on fix-header", verb, target, err)
+		}
 	}
 }
 
