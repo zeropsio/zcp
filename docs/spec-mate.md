@@ -1503,22 +1503,25 @@ The same tell again answers the record with no write. Exit 3 answers `{"refused"
 already names another task. Exit 1 answers `{"error":"…","code":"…"}` when the tell could not
 be applied.
 
-The Mate server supplies its run's taken Board task as `ZCP_TAKEN_TASK_ID=<task UUID>` in the
-environment of the provider session's `zcp serve`. It starts a session with the run's value before
-sending work with a different task or no task. An absent, blank or malformed value counts as no run
-task. This launch input is additive to contract 2. A zcp without a reader ignores it.
+The agent names the task a Draft does. The Mate server gives the agent a taken task's id with
+each turn of that task's chapter: the turn of the task's brief and each later turn until another
+task's brief reaches the agent. `zerops_workflow action="open-change"` takes it as `task=<task
+UUID>`, which the agent passes only when the Draft does that task's work. zcp sends it as `task` in
+`POST /api/mate/changes` (HQ `spec/protocol.md`, Opening), including when reusing an open change.
+Without it, zcp sends the task of the addressed lease, if any. If both name different tasks, zcp
+refuses `task_differs` before the opening write. HQ refuses `409 conflict` with `not_taken_here` if
+the task is no longer this Mate's and `task_differs` if the branch's change carries another task.
+The open answer carries `task` only after HQ confirms the link. If zcp already knows of the Mate's
+open change on the branch when the lease first takes a task, it opens the same branch with the task
+so HQ can link the change in the opening write. The tell's exit 0 answer then also carries
+`opened: {repo, number}`, or `error` if HQ did not confirm that open. A later open still carries the
+saved task. Neither side links a change to a task outside an opening write.
 
-`zerops_workflow action="open-change"` sends the run's task as `task` in `POST /api/mate/changes`
-(HQ `spec/protocol.md`, Opening), including when reusing an open change. Without a run task it sends
-the task of the addressed lease, if any. If both name different tasks, zcp refuses `task_differs`
-before the opening write. HQ refuses `409 conflict` with `not_taken_here` if the task is no longer
-this Mate's and `task_differs` if the branch's change carries another task. The open answer carries
-`task` only after HQ confirms the explicit link. A Mate can still link a change from an older zcp's
-answer without `task` through HQ's `POST /api/mate/tasks/:taskId/change`. If zcp already
-knows of the Mate's open change on the branch when the lease first takes a task, it opens the same
-branch with the task so HQ can link the change in the opening write. The tell's exit 0 answer then
-also carries `opened: {repo, number}`, or `error` if HQ did not confirm that open. A later open
-still carries the saved task.
+`task` is the agent's argument, not a contract fact. A zcp without it refuses the call as an unknown
+argument, and a Draft the agent then opens without it links no task; zcp releases it before a Mate
+release names it, and a container restart installs zcp before the Mate (§2.9). zcp reads no task from
+the provider session's environment: an older Mate's launch value is ignored, and its Drafts link
+only a lease's task.
 
 An agent's acquire for a branch new to origin takes `base: "main" | {change, version}`,
 `ask: {likely: "main" | <change number>, reason: "same-files" | "nothing-in-common", work}`,
@@ -4654,7 +4657,8 @@ client (`POST /api/apps/:appId/tasks`, HQ's person door) and settles the card "O
 From a `proposed.board.plan` answer it draws one card for the plan — its tasks, their order and what
 each needs — whose Put on board posts them in one write (`POST /api/apps/:appId/tasks/plan`), each
 key's needs as the plan names them.
-When a run works a task a person took on this Mate, the opening carries the task (§2.8).
+When a Draft does the work of a task a person took on this Mate, the agent's open names the task
+(§2.8).
 The answer to `zerops_workflow action="open-change"` gives `pullRequest` (the change's number)
 and `pullRequestUrl` (`…/changes/<appId>/<repo>/<number>`).
 
