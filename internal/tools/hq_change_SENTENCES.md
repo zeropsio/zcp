@@ -2,9 +2,9 @@
 
 - HC-OLDLEASE — A lease an older zcp recorded with only its Git address on this Mate's HQ answers describe and build from zcp's start, before any workflow starts. Breaks: a Mate that updates zcp mid-work refuses its held lease's change until it starts a workflow.
 - HC-LEASETASK — A status envelope carries the task of a told lease and omits the task of an untold lease, including when it can only read the records.
-- HC-OPENTASK — With no run task, an open carries the task of its lease's branch. An untold lease, a classic pair and a recipe omit `task`.
-- HC-RUNTASK — The taken task in the Mate's launch context goes to HQ in the opening write for an unbound lease, a classic pair or a reused change. The answer names the confirmed task. A malformed launch value leaves the lease's task in use.
-- HC-TASKMISMATCH — A run and a lease naming different tasks refuse `task_differs` before opening the change.
+- HC-OPENTASK — An open that names no task carries the task of its lease's branch. An untold lease, a classic pair and a recipe omit `task`. Breaks: a lease acquired for a task opens a Draft the Board never links, or work on a classic pair is linked to a task nobody named.
+- HC-NAMEDTASK — The task the agent names goes to HQ in the opening write for an unbound lease, a classic pair or a reused change. The answer names the confirmed task. Breaks: a Draft doing a taken task's work never ends its task when it merges.
+- HC-TASKMISMATCH — A named task and a lease naming a different task refuse `task_differs` before opening the change. Breaks: one Draft is linked to a task its lease's work is not.
 - HC-TASKREFUSAL — The open tool preserves HQ's `not_taken_here` and `task_differs` reasons as separate refusals.
 - HC-OPENLIMIT — Past HQ's open limit the open's refusal carries HQ's reason `too_many_open` as its apiCode and the refused class beside the words that name the open ones. With unread change state, the tool reports the unknown branch standing before it asks HQ. Breaks: the Mate's client cannot tell a full limit from a draft that needs a fix.
 - HC-OPENWAIT — Past HQ's open limit, the refused branch is kept as waiting to open with its title and listed by status, and the refusal names each open Draft holding a slot by number, branch, title and when HQ last changed it. Breaks: the person's finished work sits on a branch no Draft shows, and nobody can tell which Draft to free.

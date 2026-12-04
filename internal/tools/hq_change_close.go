@@ -161,9 +161,9 @@ func handleCloseChange(
 
 // openWaiting opens, in the slot a close freed, the branch of target's
 // repository that waited longest to open, as open-change opens it — under the
-// task its refused open carried, never the closing run's — and says so after
-// words; nothing when none waits. Its answer, a refusal included, is
-// open-change's own: a branch HQ still refuses keeps waiting.
+// task its refused open carried — and says so after words; nothing when none
+// waits. Its answer, a refusal included, is open-change's own: a branch HQ
+// still refuses keeps waiting.
 func openWaiting(ctx context.Context, httpClient ops.HTTPDoer, deps ops.LeaseDeps, rt runtime.Info, target changeTarget, words string) (string, json.RawMessage) {
 	waiting := workflow.ListHQWaitingOpens(deps.StateDir)
 	i := slices.IndexFunc(waiting, func(w workflow.HQWaitingOpen) bool {
@@ -173,8 +173,7 @@ func openWaiting(ctx context.Context, httpClient ops.HTTPDoer, deps ops.LeaseDep
 		return words, nil
 	}
 	w := waiting[i]
-	rt.TakenTask = w.Task
-	answer, _, _ := handleOpenChange(ctx, httpClient, deps, rt, WorkflowInput{Action: "open-change", Branch: w.Branch, Title: w.Title, Service: w.Service})
+	answer, _, _ := handleOpenChange(ctx, httpClient, deps, rt, WorkflowInput{Action: "open-change", Branch: w.Branch, Title: w.Title, Service: w.Service, Task: w.Task})
 	text := ""
 	if len(answer.Content) == 1 {
 		if content, ok := answer.Content[0].(*mcp.TextContent); ok {

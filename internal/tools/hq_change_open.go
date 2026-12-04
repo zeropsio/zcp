@@ -97,11 +97,12 @@ func handleOpenChange(
 		return convertError(err, WithRecoveryStatus()), nil, nil
 	}
 	defer unlock()
-	if rt.TakenTask != "" {
-		if opening.Task != "" && opening.Task != rt.TakenTask {
+	// The agent names the task its Draft does; a lease's task stands without one.
+	if task := strings.TrimSpace(input.Task); task != "" {
+		if opening.Task != "" && opening.Task != task {
 			return convertError(openTaskRefusal("task_differs"), WithRecoveryStatus()), nil, nil
 		}
-		opening.Task = rt.TakenTask
+		opening.Task = task
 	}
 
 	// The Mate's state says how the repository's code is kept and names the

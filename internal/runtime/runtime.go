@@ -6,8 +6,6 @@ import (
 	"net/url"
 	"os"
 	"strings"
-
-	"github.com/google/uuid"
 )
 
 // Info holds runtime environment detection results.
@@ -55,9 +53,6 @@ type Info struct {
 	// Spec: docs/spec-mate.md §2.
 	MateEnabled bool
 
-	// TakenTask is the Board task the Mate supplied to this provider session's zcp.
-	TakenTask string
-
 	// Chief is org mode: this project is the Chief's — the person's Mate for
 	// the whole organization, which reads the organization instead of acting on
 	// this project. HQ's mark decides it (the Mate's state names this
@@ -103,9 +98,6 @@ type HQLink struct {
 // of the /var/www workspace every agent of the container works from.
 const ContainerStateDir = "/var/www/.zcp/state"
 
-// TakenTaskEnv names the Mate's optional launch input for open-change.
-const TakenTaskEnv = "ZCP_TAKEN_TASK_ID"
-
 // Detect reads Zerops container env vars and returns runtime info.
 // The serviceId env var is injected by Zerops into every container — its
 // presence is the definitive signal for container detection. The
@@ -123,7 +115,7 @@ func DetectFrom(getenv func(string) string) Info {
 	if serviceID == "" {
 		return Info{Authoring: authoring, MateEnabled: mateEnabled}
 	}
-	info := Info{
+	return Info{
 		InContainer:     true,
 		ServiceName:     getenv("hostname"),
 		ServiceID:       serviceID,
@@ -133,12 +125,6 @@ func DetectFrom(getenv func(string) string) Info {
 		Authoring:       authoring,
 		MateEnabled:     mateEnabled,
 	}
-	if mateEnabled {
-		if task, err := uuid.Parse(strings.TrimSpace(getenv(TakenTaskEnv))); err == nil {
-			info.TakenTask = task.String()
-		}
-	}
-	return info
 }
 
 // urlOrigin is raw's scheme://host[:port] when raw is an http(s) URL with a
