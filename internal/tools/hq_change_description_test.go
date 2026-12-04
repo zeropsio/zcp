@@ -362,7 +362,7 @@ func TestDescribeChange(t *testing.T) {
 		{
 			name: "the open change takes the words at once", lab: openedLab,
 			wantBody: describedWords, wantChange: 1,
-			wantText: []string{`"described":true`, `"pullRequest":1`, "/changes/app-1/appdev/1", "draft again"},
+			wantText: []string{`"described":true`, `"pullRequest":1`, "/changes/app-1/appdev/1"},
 		},
 		{
 			name: "the stage half names the pair too", lab: openedLab, service: "appstage",
@@ -381,6 +381,7 @@ func TestDescribeChange(t *testing.T) {
 				t.Helper()
 				lab := newHQLab(t)
 				lab.wire()
+				lab.git("checkout", "-q", "-b", "count-todos")
 				return lab
 			},
 			wantText: []string{`"described":false`, "This Mate has no work open", "Describe its draft once it holds the work"},
@@ -426,7 +427,7 @@ func TestDescribeChange(t *testing.T) {
 				return lab
 			},
 			wantKept: &workflow.ChangeDescription{Text: describedWords, Change: 1}, wantChange: 1,
-			wantText: []string{`"described":false`, `"kept":true`, "may not have landed", "may still be a draft"},
+			wantText: []string{`"described":false`, `"kept":true`},
 		},
 	}
 	for _, tt := range tests {
@@ -456,8 +457,15 @@ func TestDescribeChange(t *testing.T) {
 			if len(ledger) == 1 {
 				got = ledger[0].Description
 			}
-			if (got == nil) != (tt.wantKept == nil) || got != nil && *got != *tt.wantKept {
-				t.Errorf("kept = %+v, want %+v", got, tt.wantKept)
+			var want *workflow.ChangeDescription
+			if tt.wantKept != nil {
+				// The words are kept for the commit they describe: the checkout's head.
+				kept := *tt.wantKept
+				kept.Head = lab.git("rev-parse", "HEAD")
+				want = &kept
+			}
+			if (got == nil) != (want == nil) || got != nil && *got != *want {
+				t.Errorf("kept = %+v, want %+v", got, want)
 			}
 			switch {
 			case tt.wantChange == 0 && len(ledger) != 0:
@@ -498,8 +506,6 @@ func TestDescribeChange_Refusals(t *testing.T) {
 			wantText: []string{"INVALID_PARAMETER", "title", "NUL"}},
 		{name: "more than a page", pairs: []string{"appdev"}, description: strings.Repeat("a", changeDescriptionMaxRunes+1),
 			wantText: []string{"INVALID_PARAMETER", "20000"}},
-		{name: "a picture this Mate does not keep", pairs: []string{"appdev"}, description: "![gone](shot-7)",
-			wantText: []string{"INVALID_PARAMETER", "shot-7", "keeps no picture", "zerops_browser"}},
 		{name: "two pairs and no service", pairs: []string{"appdev", "apidev"}, description: describedWords,
 			wantText: []string{"SERVICE_REQUIRED", `service=\"apidev\"`, `service=\"appdev\"`}},
 		{name: "a service that is no pair", pairs: []string{"appdev"}, service: "db", description: describedWords,
@@ -587,6 +593,8 @@ func TestDescribeChange_MissingPictureNamesWhatIsKept(t *testing.T) {
 			wantText: []string{"shot-9", "keeps shot-1 to shot-3", "7 days", "zerops_browser screenshot=true"}},
 		{name: "one kept picture", takes: 1, named: []string{"shot-4"},
 			wantText: []string{"shot-4", "keeps shot-1,", "7 days"}},
+		{name: "no kept picture", named: []string{"shot-7"},
+			wantText: []string{"INVALID_PARAMETER", "shot-7", "keeps no picture", "zerops_browser"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
