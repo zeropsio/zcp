@@ -308,7 +308,7 @@ func (l *hqLab) describe(service, words string) (text string, isError bool) {
 // describeTitled is describe-change with a title for the change.
 func (l *hqLab) describeTitled(service, title, words string) (text string, isError bool) {
 	l.t.Helper()
-	res, typed, err := handleDescribeChange(context.Background(), l.hq.srv.Client(), ops.LeaseDeps{SSH: l.ssh, StateDir: l.stateDir}, l.rt, WorkflowInput{Service: service, Title: title, Description: words})
+	res, typed, err := handleDescribeChange(context.Background(), l.hq.srv.Client(), ops.LeaseDeps{SSH: l.ssh, StateDir: l.stateDir, GitRelay: l.gitRelay}, l.rt, WorkflowInput{Service: service, Title: title, Description: words})
 	if err != nil {
 		l.t.Fatalf("handleDescribeChange: %v", err)
 	}
@@ -322,7 +322,7 @@ func (l *hqLab) describeTitled(service, title, words string) (text string, isErr
 // describedWords.
 func (l *hqLab) describeOn(branch string) (text string, isError bool) {
 	l.t.Helper()
-	res, typed, err := handleDescribeChange(context.Background(), l.hq.srv.Client(), ops.LeaseDeps{SSH: l.ssh, StateDir: l.stateDir}, l.rt, WorkflowInput{Branch: branch, Description: describedWords})
+	res, typed, err := handleDescribeChange(context.Background(), l.hq.srv.Client(), ops.LeaseDeps{SSH: l.ssh, StateDir: l.stateDir, GitRelay: l.gitRelay}, l.rt, WorkflowInput{Branch: branch, Description: describedWords})
 	if err != nil {
 		l.t.Fatalf("handleDescribeChange: %v", err)
 	}

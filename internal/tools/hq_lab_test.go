@@ -1276,6 +1276,16 @@ func (l *hqLab) devGit() ops.RelayedSSH {
 	return ops.RelayedSSH{SSH: l.ssh, Relay: ops.BrokeredGitRelay{Identity: hqIdentity(l.rt), HTTPClient: l.hq.srv.Client()}}
 }
 
+// gitRelay is the git relay (ops.GitRelay) as `zcp git <alias>` is: git in
+// the alias's checkout, through the relay to HQ.
+func (l *hqLab) gitRelay(ctx context.Context, alias string, args ...string) ([]byte, error) {
+	quoted := make([]string, len(args))
+	for i, arg := range args {
+		quoted[i] = ops.ShellQuote(arg)
+	}
+	return l.devGit().ExecSSH(ctx, alias, "cd /var/www && git "+strings.Join(quoted, " "))
+}
+
 func (l *hqLab) wire() []string {
 	l.t.Helper()
 	l.snapshotMate(l.t.Context())
@@ -1287,7 +1297,8 @@ func (l *hqLab) wire() []string {
 // openChange puts the pair's work up as the Mate's change, "Build the app",
 // the way plain git
 // and HQ's API do, with nothing of zcp's: the working tree committed, the
-// change opened in HQ, HEAD pushed to the change's branch. It answers the
+// change opened in HQ, the checkout on the change's branch and that branch
+// pushed. It answers the
 // change as HQ opened it — or the open one HQ answered with.
 func (l *hqLab) openChange() hq.Change {
 	l.t.Helper()
@@ -1303,6 +1314,8 @@ func (l *hqLab) openChange() hq.Change {
 	if err != nil {
 		l.t.Fatalf("opening the change: %v", err)
 	}
+	// The Mate's work sits on its own branch: its checkout holds that branch.
+	l.git("checkout", "-q", "-B", strings.TrimPrefix(opened.Change.Branch, "refs/heads/"))
 	push := "cd /var/www && git push -q origin HEAD:refs/heads/" + opened.Change.Branch
 	if out, err := l.devGit().ExecSSH(l.t.Context(), "appdev", push); err != nil {
 		l.t.Fatalf("pushing the change's branch: %v\n%s", err, out)
