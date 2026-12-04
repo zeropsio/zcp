@@ -331,34 +331,6 @@ func TestDescribeChange_ByBranch(t *testing.T) {
 	}
 }
 
-// TestDescribeChange_SeveralOpenNoBranch_Refused: with several changes open
-// and no branch named, nothing is written — the refusal lists each open
-// change with the branch that names it.
-func TestDescribeChange_SeveralOpenNoBranch_Refused(t *testing.T) {
-	lab := twoOpenChanges(t)
-
-	text, isError := lab.describe("", describedWords)
-
-	if !isError {
-		t.Fatalf("want a refusal, got: %s", text)
-	}
-	for _, want := range []string{`branch=\"fix-login\"`, `#1 \"Fix the login\"`, `branch=\"add-signup\"`, `#2 \"Add the signup\"`} {
-		if !strings.Contains(text, want) {
-			t.Errorf("the refusal lacks %s: %s", want, text)
-		}
-	}
-	for _, n := range []int{1, 2} {
-		if calls := lab.hq.callCount(fmt.Sprintf("PATCH /api/mate/changes/appdev/%d", n)); calls != 0 || lab.hq.change(n).Body != "" {
-			t.Errorf("change #%d was written %d time(s): %q", n, calls, lab.hq.change(n).Body)
-		}
-	}
-	for _, c := range lab.ledger() {
-		if c.Description != nil {
-			t.Errorf("change #%d keeps %+v after a refusal", c.Number, c.Description)
-		}
-	}
-}
-
 // twoOpenChanges is a lab on an HQ that keeps an open change per branch, with
 // change #1 open on fix-login and #2 on add-signup.
 func twoOpenChanges(t *testing.T) *hqLab {
@@ -406,27 +378,5 @@ func TestHandedChange_AnotherBranchOpensItsOwnChange(t *testing.T) {
 	}
 	if kept := lab.kept(number); kept == nil || kept.Branch != "fix-login" || kept.Source != workflow.HQChangeFromHanded {
 		t.Errorf("the ledger keeps %+v, want handed #%d on fix-login", kept, number)
-	}
-}
-
-// TestDescribeChange_ALandedChangeNamesTheOneStillOpen: a describe naming no
-// branch, while a change the ledger keeps merged meanwhile, writes nothing —
-// the words may have been for the merged one — and names the branch of the
-// change still open, the call that describes it.
-func TestDescribeChange_ALandedChangeNamesTheOneStillOpen(t *testing.T) {
-	lab := twoOpenChanges(t)
-	lab.hq.mergeChange("appdev", 1)
-	lab.snapshotMate(t.Context())
-
-	text, isError := lab.describe("", describedWords)
-
-	if isError || !strings.Contains(text, "#1 is merged") || !strings.Contains(text, "not written") {
-		t.Fatalf("want #1's merge said and nothing written: %s", text)
-	}
-	if !strings.Contains(text, `branch=\"add-signup\"`) {
-		t.Errorf("the answer does not name the open change's branch: %s", text)
-	}
-	if body := lab.hq.change(2).Body; body != "" {
-		t.Errorf("words went onto #2 with no branch named: %q", body)
 	}
 }

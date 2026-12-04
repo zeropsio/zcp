@@ -5767,7 +5767,7 @@ through `confirmGitPushSetupContainer`, and a remote of the user's own stays the
 `TestBaseBranchRefusalRemedy_TheNextAttemptWires`, `TestHQGit_*`, `TestHQRetry_TriesOnlyWhileHQCannotServe`,
 `TestHQNotServingWords`, `TestUpsertServiceMeta_LegacyPendingDelivery_IsDropped`,
 `TestClient_Bounded_EndsATryHQDoesNotAnswer`, `TestAPassSkipsAPairHeldElsewhere`, `TestLockPair`,
-`TestDescribeChange_WaitsWhileItsChangeIsHeld`, `TestDescribeChange_ByBranch`, `TestDescribeChange_SeveralOpenNoBranch_Refused`, `TestClient_*`, `TestGitCredential_*`,
+`TestDescribeChange_WaitsWhileItsChangeIsHeld`, `TestDescribeChange_ByBranch`, `TestClient_*`, `TestGitCredential_*`,
 `TestPersistedCredentialHelper_*`.
 
 **A new Mate stands up from its recipe in one call.** Adding a Mate to an application —
@@ -5967,11 +5967,14 @@ branch (`PATCH /api/mate/changes/:repo/:n {body}`). A caller handing over a repa
 `expectedHead=` the full pushed commit. zcp refuses a different checkout head before it keeps or
 writes the description. A branch the classic dev service does not hold is described at its pushed
 head, read from the dev service's origin: one dev service moves between the Mate's Drafts, and
-words need no working tree. `service=` a lease alias names its branch, and
-with neither the repository's only open change is the one — several open is a refusal listing each
-one's `branch=`, number and title, never the newest (`TestDescribeChange_ByBranch`,
-`TestDescribeChange_SeveralOpenNoBranch_Refused`, `TestResolveChange_SeveralOpen_RefusesListingEach`,
-`TestResolveChange_NeverTheNewest`) — and replaces what was there; a `title=…` given with it retitles
+words need no working tree. `service=` a lease alias names its branch. With neither, the describe
+addresses a copy — the named dev service's checkout, else the repository's one lease, else its one
+classic dev service; two copies that could hold the words are a refusal asking for the lease or dev
+service — and describes the change open on the branch that copy holds, never another open change
+(`TestDescribeChange_ByBranch`). No copy is a refusal naming the step that makes one; a copy that
+holds no branch, `main` or no commit is a refusal: it must hold the named branch and a commit; and
+with no change open on its branch the Mate is told so and nothing is kept. The words replace what
+was there; a `title=…` given with it retitles
 the change in the same edit. The words are kept with the change in the ledger first, so none are
 lost while HQ does not answer: they wait for the change they were written for. A describe holds its
 change (`workflow.HoldHQChange`), never its pair, so a pass never forgets the change while a describe
