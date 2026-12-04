@@ -167,7 +167,9 @@ func keepMateDevGit(ctx context.Context, deps func(context.Context) (devGitDeps,
 	look := func(turn func(devGitDeps)) {
 		wasSettled := settled
 		if d, ok := deps(ctx); ok {
-			d.ssh = boundedSSH{SSHDeployer: d.ssh}
+			if d.ssh != nil {
+				d.ssh = boundedSSH{SSHDeployer: d.ssh}
+			}
 			turn(d)
 		} else {
 			settled = false
