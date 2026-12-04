@@ -60,7 +60,7 @@ func describedChanges(t *testing.T) *hqLab {
 }
 
 // TestHQPass_MergedChangeNamesItsLeasesAndStages: a merged change's note names
-// its branch and the leases zcp still holds on that branch for the conversation.
+// its branch and the leases zcp still holds on that branch.
 // A stage keeps what it runs, so the note names no call for it.
 func TestHQPass_MergedChangeNamesItsLeasesAndStages(t *testing.T) {
 	lab := newHQLab(t)
@@ -77,8 +77,7 @@ func TestHQPass_MergedChangeNamesItsLeasesAndStages(t *testing.T) {
 
 	report := lab.passReport()
 
-	for _, want := range []string{"change #1 is merged", `"fix-login"`, "boxpool-6", "hqpool-4",
-		"zcp releases them when that turn ends"} {
+	for _, want := range []string{"change #1 is merged", `"fix-login"`, "boxpool-6", "hqpool-4"} {
 		if !strings.Contains(report, want) {
 			t.Errorf("the merged note lacks %q:\n%s", want, report)
 		}

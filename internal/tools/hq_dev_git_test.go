@@ -172,7 +172,7 @@ func TestMateService_AStartThatDidNotSettleIsTakenAgainOnlyOnceItsWaitIsOver(t *
 	}
 }
 
-// witness: internal/tools/hq_dev_git.go | clock.arm(!settled || completionPending) → clock.arm(true)
+// witness: internal/tools/hq_dev_git.go | clock.arm(!settled) → clock.arm(true)
 func TestMateService_SettledGitStopsItsClockUntilAStateChangeNeedsARetry(t *testing.T) {
 	t.Parallel()
 	lab := newHQLab(t)

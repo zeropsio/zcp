@@ -93,12 +93,12 @@ func TestLeaseRelease_LRSettled_ReleasesOnlyTheAnsweredHead(t *testing.T) {
 			release := func(ctx context.Context, repo, branch, head string, confirm func([]ops.LeaseTargetInfo) bool) (ops.LeaseChange, error) {
 				return ops.LeaseReleaseGroupAtHead(ctx, deps, repo, branch, head, confirm)
 			}
-			lines, waiting := releaseSettledLeases(t.Context(), dir, frame, func() hq.MateRead {
+			lines := releaseSettledLeases(t.Context(), dir, frame, func() hq.MateRead {
 				return hq.HeardMateRead(state, link)
-			}, release, func(int, string) bool { return false })
+			}, release)
 			records := leaseRecordsLeft(t, dir)
-			if waiting || (len(records) == 0) != tc.release || (!tc.release && !slices.Equal(records, []string{alias})) {
-				t.Fatalf("held = %v, waiting = %t, lines = %q, want released: %t", records, waiting, lines, tc.release)
+			if (len(records) == 0) != tc.release || (!tc.release && !slices.Equal(records, []string{alias})) {
+				t.Fatalf("held = %v, lines = %q, want released: %t", records, lines, tc.release)
 			}
 			if tc.release && (len(lines) != 1 || !strings.Contains(lines[0], tc.answer+" at "+head[:12])) {
 				t.Errorf("release lines = %q, want the answered state and head", lines)

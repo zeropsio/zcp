@@ -431,8 +431,8 @@ func patchFlexBoolProperty(s *jsonschema.Schema, key string) {
 // (its code not in yet) is a step the Mate's setup is not done without, and
 // a project that changed shape since (a pool migration) has tiers of zcp's
 // own to propose anew (spec-mate §10.10).
-func handleDevelopStart(ctx context.Context, projectID string, engine *workflow.Engine, client platform.Client, httpClient ops.HTTPDoer, schemaCache *schema.Cache, input WorkflowInput, stateDir string, rt runtime.Info, mounter ops.Mounter, sshDeployer ops.SSHDeployer) (*mcp.CallToolResult, any, error) {
-	report := reconcileMateRepositories(ctx, client, httpClient, sshDeployer, mounter, rt, projectID, stateDir, hqPassNow, schemaCache)
+func handleDevelopStart(ctx context.Context, projectID string, engine *workflow.Engine, client platform.Client, httpClient ops.HTTPDoer, schemaCache *schema.Cache, input WorkflowInput, stateDir string, rt runtime.Info, sshDeployer ops.SSHDeployer) (*mcp.CallToolResult, any, error) {
+	report := reconcileMateRepositories(ctx, client, httpClient, sshDeployer, rt, stateDir, hqPassNow, schemaCache)
 	report.lines = append(report.lines, tellHQOriginMoved(stateDir)...)
 	report.lines = append(report.lines, hqKeptOnGitHub(stateDir, mergeGuidanceOf(hqIdentity(rt).ReadMate()))...)
 	result, _, err := handleStart(ctx, projectID, engine, client, schemaCache, input, rt, sshDeployer)
@@ -656,7 +656,7 @@ func handleWorkflowAction(ctx context.Context, projectID string, engine *workflo
 			return handlePoolMigrate(ctx, projectID, client, sshDeployer, input, stateDir, rt)
 		}
 		if input.Workflow == workflowDevelop {
-			return handleDevelopStart(ctx, projectID, engine, client, httpClient, schemaCache, input, stateDir, rt, mounter, sshDeployer)
+			return handleDevelopStart(ctx, projectID, engine, client, httpClient, schemaCache, input, stateDir, rt, sshDeployer)
 		}
 		return handleStart(ctx, projectID, engine, client, schemaCache, input, rt, sshDeployer)
 	case "reset":

@@ -14,7 +14,6 @@ import (
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/topology"
-	"github.com/zeropsio/zcp/internal/workflow"
 )
 
 // leaseBranchRelease guards and releases the confirmed group at head.
@@ -43,21 +42,19 @@ type leaseGroupOnHQ struct {
 }
 
 // releaseSettledLeases releases copies at the branch's head HQ answers as
-// merged or closed. waiting is true only when a live zcp
-// session prevented a terminal release, so the Mate service knows to retry
-// after the turn can have ended.
+// merged or closed, subject to the branch's unforced release guard.
 func releaseSettledLeases(
 	ctx context.Context,
 	stateDir string,
 	frame hq.MateRead,
 	readState func() hq.MateRead,
 	release leaseBranchRelease,
-	alive func(int, string) bool,
-) (lines []string, waiting bool) {
+) []string {
 	appID, known := frame.App()
-	if release == nil || readState == nil || alive == nil || !frame.Current() || !known || appID == nil {
-		return nil, false
+	if release == nil || readState == nil || !frame.Current() || !known || appID == nil {
+		return nil
 	}
+	var lines []string
 	for _, group := range leaseGroupsOnHQ(stateDir, *appID) {
 		answer, _ := frame.InventoryBranch(group.repo, group.branch)
 		head, settled := answer.SettledHead()
@@ -66,7 +63,6 @@ func releaseSettledLeases(
 		}
 		checked := false
 		confirmed := false
-		groupWaiting := false
 		released, err := release(ctx, group.repoURL, group.branch, head, func(leases []ops.LeaseTargetInfo) bool {
 			checked = true
 			group.leases = leases
@@ -89,16 +85,11 @@ func releaseSettledLeases(
 				if lease.HQ == nil || lease.HQ.AppID != *appID || lease.HQ.Repo != group.repo {
 					return false
 				}
-				if leaseSessionsInUse(stateDir, lease, alive) > 0 {
-					groupWaiting = true
-					return false
-				}
 			}
 			answer = latest
 			confirmed = true
 			return true
 		})
-		waiting = waiting || groupWaiting
 		if !confirmed {
 			if !checked && err != nil && !errors.Is(err, ops.ErrNoLeaseOfBranch) {
 				lines = append(lines, fmt.Sprintf("repository %q: could not inspect copies on %q (%s); the next pass tries again", group.repo, group.branch, err))
@@ -109,7 +100,7 @@ func releaseSettledLeases(
 			lines = append(lines, fmt.Sprintf("repository %q: %s", group.repo, settlementWords(*answer, head, group, released, err)))
 		}
 	}
-	return lines, waiting
+	return lines
 }
 
 // leaseGroupsOnHQ is every agent-held lease group of appID on this HQ,
@@ -207,30 +198,25 @@ func releaseOutcomeWords(outcome string) string {
 }
 
 // followLeaseSettlement is the Mate service's look at the latest state file.
-// waiting keeps its retry clock armed only while a terminal copy is in use.
-func followLeaseSettlement(ctx context.Context, d devGitDeps) ([]string, bool) {
+func followLeaseSettlement(ctx context.Context, d devGitDeps) []string {
 	if d.release == nil {
-		return nil, false
+		return nil
 	}
 	hqc, err := hq.Open(nil, hqIdentity(d.rt))
 	if err != nil {
-		return nil, false
+		return nil
 	}
 	read := hqc.ReadMate()
 	if !read.Current() {
-		return []string{read.Standing()}, false
+		return []string{read.Standing()}
 	}
-	alive := d.alive
-	if alive == nil {
-		alive = workflow.ProcessAlive
-	}
-	lines, waiting := releaseSettledLeases(ctx, d.stateDir, read, hqc.ReadMate, d.release, alive)
+	lines := releaseSettledLeases(ctx, d.stateDir, read, hqc.ReadMate, d.release)
 	if d.client != nil && d.ssh != nil {
 		if err := pruneSettledBranches(ctx, d, hqc); err != nil {
 			lines = append(lines, fmt.Sprintf("settled Git branches: %v", err))
 		}
 	}
-	return lines, waiting
+	return lines
 }
 
 func pruneSettledBranches(ctx context.Context, d devGitDeps, hqc hq.Client) error {

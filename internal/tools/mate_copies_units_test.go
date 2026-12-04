@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -480,81 +481,61 @@ func (mateCopySwarm) Release(_ context.Context, id, _ string, _ bool) (platform.
 }
 
 // non-parallel: terminal release publishes through the process environment.
-// witness: internal/tools/hq_lease_completion.go | if leaseSessionsInUse(stateDir, lease, alive) > 0 { → if leaseSessionsInUse(stateDir, lease, alive) < 0 {
-// witness: internal/tools/hq_dev_git.go | if completionPending { → if false {
-func TestMateCopies_MCLeaseLife_TerminalChangeReleasesAfterTheTurn(t *testing.T) {
-	t.Run("the Mate retries after the turn ends", func(t *testing.T) {
-		dir := t.TempDir()
-		t.Setenv("ZCP_MATE_ENABLED", "1")
-		t.Setenv(mate.EnvStatusFile, filepath.Join(dir, "status.json"))
-		const app, branch, alias = "app-1", "feature", "webpool-1"
-		writeHQLeaseRecord(t, dir, "webpool", 1, leaseReleaseHQRepo, branch)
-		writeLeaseSession(t, dir, alias, acquiredAtOf(t, dir, alias), 4242, false)
-		appID, head := app, hqtest.PreviewHead
-		state := hq.MateState{Rev: 2, ProjectID: "p1", AppID: &appID, Repos: []hq.MateRepo{}, Changes: []hq.MateChange{},
-			InventoryBranches: []hq.InventoryBranch{{Repo: "appdev", Branch: branch, State: hq.ChangeMerged, Head: &head}}}
-		statePath := filepath.Join(dir, "hq-state.json")
-		raw, err := json.Marshal(struct {
-			Link string       `json:"link"`
-			Mate hq.MateState `json:"mate"`
-		}{Link: hq.MateLinkLinked, Mate: state})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(statePath, raw, 0o600); err != nil {
-			t.Fatal(err)
-		}
-		unlock, err := hq.LockMateState(filepath.Join(dir, "state.lock"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(unlock)
-		deps := settlementLeaseDeps(dir, &settlementSSH{checkout: checkoutSSH{head: head, branch: branch, work: "checkout-clean"}})
-		attempted := make(chan struct{}, 2)
-		release := func(ctx context.Context, repo, branch, head string, confirm func([]ops.LeaseTargetInfo) bool) (ops.LeaseChange, error) {
-			change, err := ops.LeaseReleaseGroupAtHead(ctx, deps, repo, branch, head, confirm)
-			attempted <- struct{}{}
-			return change, err
-		}
-		turn := make(chan struct{})
-		d := devGitDeps{client: deps.Client, stateDir: dir, rt: runtime.Info{InContainer: true, MateEnabled: true, ProjectID: "p1",
-			HQ: &runtime.HQLink{Origin: "https://hq.example", ProjectID: "p1", Key: "test-key", StatePath: statePath}},
-			release: release, alive: func(pid int, _ string) bool {
-				select {
-				case <-turn:
-					return false
-				default:
-					return pid == 4242
-				}
-			}}
-		ticks := make(chan time.Time, 1)
-		ctx, cancel := context.WithCancel(t.Context())
-		done := make(chan struct{})
-		go func() {
-			defer close(done)
-			keepMateDevGit(ctx, func(context.Context) (devGitDeps, bool) { return d, true }, time.Now(), devGitRetryClock{ticks, func(bool) {}}, nil, func(string) {})
-		}()
-		defer func() {
-			cancel()
-			<-done
-		}()
-		select {
-		case <-attempted:
-		case <-time.After(2 * time.Second):
-			t.Fatal("the Mate did not inspect the terminal change")
-		}
-		if held := leaseRecordsLeft(t, dir); !slices.Equal(held, []string{alias}) {
-			t.Fatalf("running turn left leases %v, want %s", held, alias)
-		}
-		close(turn)
-		ticks <- time.Now()
-		select {
-		case <-attempted:
-		case <-time.After(2 * time.Second):
-			t.Fatal("the Mate did not retry after the turn ended")
-		}
-		if held := leaseRecordsLeft(t, dir); len(held) != 0 {
-			t.Fatalf("after the turn ended, leases = %v, want none", held)
-		}
-	})
+// witness: internal/tools/hq_lease_completion.go | if lease.HQ == nil || lease.HQ.AppID != *appID || lease.HQ.Repo != group.repo { → if lease.HQ == nil || lease.HQ.AppID != *appID || lease.HQ.Repo != group.repo || len(readLeaseSessions(stateDir, lease.Alias)) > 0 {
+func TestMateCopies_MCLeaseLife_TerminalChangeReleasesCleanCopyWhileConversationStaysOpen(t *testing.T) {
+	const app, branch, alias = "app-1", "feature", "webpool-1"
+	for _, tc := range []struct {
+		name, checkoutHead, unsavedFiles string
+		wantHeld                         []string
+	}{
+		{name: "clean at the merged head", checkoutHead: hqtest.PreviewHead},
+		{name: "uncommitted file", checkoutHead: hqtest.PreviewHead, unsavedFiles: " M local.txt\n", wantHeld: []string{alias}},
+		{name: "later pushed head", checkoutHead: "ffffffffffffffffffffffffffffffffffffffff", wantHeld: []string{alias}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Setenv("ZCP_MATE_ENABLED", "1")
+			t.Setenv(mate.EnvStatusFile, filepath.Join(dir, "status.json"))
+			writeHQLeaseRecord(t, dir, "webpool", 1, leaseReleaseHQRepo, branch)
+			writeLeaseSession(t, dir, alias, acquiredAtOf(t, dir, alias), os.Getpid(), false)
+			appID, head := app, hqtest.PreviewHead
+			state := hq.MateState{Rev: 2, ProjectID: "p1", AppID: &appID, Repos: []hq.MateRepo{}, Changes: []hq.MateChange{},
+				InventoryBranches: []hq.InventoryBranch{{Repo: "appdev", Branch: branch, State: hq.ChangeMerged, Head: &head}}}
+			statePath := filepath.Join(dir, "hq-state.json")
+			raw, err := json.Marshal(struct {
+				Link string       `json:"link"`
+				Mate hq.MateState `json:"mate"`
+			}{Link: hq.MateLinkLinked, Mate: state})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(statePath, raw, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			unlock, err := hq.LockMateState(filepath.Join(dir, "state.lock"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(unlock)
+			ssh := &settlementSSH{checkout: checkoutSSH{head: tc.checkoutHead, branch: branch, work: "checkout-clean"}}
+			ssh.files = map[string]string{alias: tc.unsavedFiles}
+			deps := settlementLeaseDeps(dir, ssh)
+			d := devGitDeps{stateDir: dir, rt: runtime.Info{InContainer: true, MateEnabled: true, ProjectID: "p1",
+				HQ: &runtime.HQLink{Origin: "https://hq.example", ProjectID: "p1", Key: "test-key", StatePath: statePath}},
+				release: func(ctx context.Context, repo, branch, head string, confirm func([]ops.LeaseTargetInfo) bool) (ops.LeaseChange, error) {
+					return ops.LeaseReleaseGroupAtHead(ctx, deps, repo, branch, head, confirm)
+				}}
+			ticks := make(chan time.Time)
+			close(ticks)
+			var lines []string
+			keepMateDevGit(t.Context(), func(context.Context) (devGitDeps, bool) { return d, true }, time.Time{},
+				devGitRetryClock{C: ticks, arm: func(bool) {}}, nil, func(line string) { lines = append(lines, line) })
+			if held := leaseRecordsLeft(t, dir); !slices.Equal(held, tc.wantHeld) {
+				t.Fatalf("leases after startup = %v, want %v; report = %q", held, tc.wantHeld, lines)
+			}
+			if tc.unsavedFiles != "" && (len(lines) != 1 || !strings.Contains(lines[0], "local.txt")) {
+				t.Errorf("release lines = %q, want the unsaved file", lines)
+			}
+		})
+	}
 }

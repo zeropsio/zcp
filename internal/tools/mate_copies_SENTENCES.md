@@ -1,7 +1,7 @@
 # Mate-wide copies (`mate_copies.go`, `hq_change.go`)
 
 - MC-CLASSIC — A non-pool dev half appears in the Mate status file with its checked-out branch, while a pool does not appear as a classic dev half.
-- MC-LEASELIFE — A running turn keeps its clean, settled copy. The Mate retries while the turn uses it and releases the matching copy after the turn ends.
+- MC-LEASELIFE — A clean copy at the settled head is released at HQ's terminal state even while the conversation that took it stays open; unsaved work keeps it.
 - MC-PREVIEW — Opening a held Draft returns its pool's runnable preview server's address once it runs, starts it when stopped, and reports a failed start without an address; copy-forward listener ports are not servers.
 - MC-PREVIEW-STATE — Opening a held Draft reports its pool's runnable preview server's state to the Mate, read from its supervisor's status where the supervisor lacks the copy-state capability, so an older pool image never leaves a running Draft unknown and never reports a copy-forward listener as its server.
 - MC-WAIT — Replacing the status file without changing a copy's state keeps its single existing supervisor wait.

@@ -448,15 +448,13 @@ func mainTakesTheMerge(route repoRoute) string {
 		route.where(), route.moved(hqBase, "checkout "+hqBase, "fetch origin", "merge --ff-only origin/"+hqBase))
 }
 
-// heldChangeLeases names copies a terminal-change release still waits to
-// hand back, including one a live turn uses (DP-34).
+// heldChangeLeases names copies zcp still holds on a settled branch (DP-34).
 func heldChangeLeases(stateDir string, c workflow.HQChange) string {
 	held := leasesOnBranch(stateDir, c.AppID, c.Repo, c.Branch)
 	if len(held) == 0 {
 		return ""
 	}
-	return fmt.Sprintf("; the leases %s still hold its branch %q while a turn uses them; zcp releases them when that turn ends",
-		strings.Join(held, ", "), c.Branch)
+	return fmt.Sprintf("; the leases %s still hold its branch %q", strings.Join(held, ", "), c.Branch)
 }
 
 // leasesOnBranch lists held leases on branch whose recorded HQ application
