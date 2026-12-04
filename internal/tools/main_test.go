@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/mate"
@@ -25,8 +26,17 @@ import (
 //   - ZCP_STATUS_FILE: no case writes the machine's own Mate status file.
 //   - the step-4c session-auth loop tries twice without a pause.
 //
+// zcp runs its own binary for some work (`zcp git <alias>` as the git relay,
+// `zcp lease warm-clone`); inside `go test` that binary is this one, which
+// would run every test again in each child and spawn further children. A
+// call with a command, never a test flag, is such a run: it fails at once.
+//
 // non-parallel: package Git environment, origin CA and retry controls are set once before tests.
 func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && !strings.HasPrefix(os.Args[1], "-") {
+		fmt.Fprintf(os.Stderr, "%s is a test binary, not zcp: refusing %q\n", filepath.Base(os.Args[0]), os.Args[1:])
+		os.Exit(2)
+	}
 	code, err := runPackageTests(m)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
