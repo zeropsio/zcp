@@ -75,7 +75,9 @@ func services() map[string]execConfig {
 		},
 		"vscode": {
 			binary: "code-server",
-			args:   []string{"code-server", "--auth", "none", "--bind-addr", "0.0.0.0:8081", "--disable-workspace-trust", "/var/www"},
+			// code-server lets $PORT override the port in --bind-addr, and only --port beats $PORT.
+			// A PORT variable that the user sets on the service would otherwise move code-server off the port nginx proxies to.
+			args: []string{"code-server", "--auth", "none", "--bind-addr", "0.0.0.0:8081", "--port", "8081", "--disable-workspace-trust", "/var/www"},
 			// code-server + the in-container AI agents (claude/codex/…) it hosts
 			// spawn many subprocesses (language servers, terminals, tool calls);
 			// the unit's default TasksMax (300 observed live, ~121 used at idle)
