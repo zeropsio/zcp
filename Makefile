@@ -1,4 +1,4 @@
-.PHONY: help setup check-changed test test-short test-race lint lint-fast lint-local vet build build-nocorpuscheck install all clean release release-patch schema-sync catalog-sync e2e-build e2e-deploy e2e-zcp e2e-zcp-fast e2e-zcp-deploy flow-eval-local dc-live dc-live-full dc-live-remote
+.PHONY: help setup check-changed test test-short test-race lint lint-fast lint-local vet build build-nocorpuscheck install all clean release release-patch release-after-ci schema-sync catalog-sync e2e-build e2e-deploy e2e-zcp e2e-zcp-fast e2e-zcp-deploy flow-eval-local dc-live dc-live-full dc-live-remote
 
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo "dev")
 COMMIT  ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo "none")
@@ -102,51 +102,64 @@ clean: ## Remove build artifacts
 # RELEASE #
 ###########
 release: ## Minor bump of origin/main: vet, lint, tag, push the tag (e.g. v2.61.0 → v2.62.0). Use V=x.y.z for explicit version.
-	@$(MAKE) _release BUMP=minor
-
 release-patch: ## Patch bump of origin/main: vet, lint, tag, push the tag (e.g. v2.61.0 → v2.61.1). Use V=x.y.z for explicit version.
-	@$(MAKE) _release BUMP=patch
+release-after-ci: ## Tag and push a commit whose main CI passed (requires V=x.y.z).
 
-_release:
-	@if [ -n "$$(git diff --name-only 2>/dev/null)$$(git diff --cached --name-only 2>/dev/null)" ]; then \
+release release-patch release-after-ci: export V := $(V)
+release release-patch release-after-ci:
+	@if [ "$@" = release-after-ci ] && [ -z "$$V" ]; then \
+		echo "ERROR: release-after-ci requires V=x.y.z."; exit 1; \
+	fi; \
+	if [ -n "$$(git diff --name-only 2>/dev/null)$$(git diff --cached --name-only 2>/dev/null)" ]; then \
 		echo "ERROR: working tree is dirty. Commit first."; exit 1; \
 	fi; \
-	echo "Fetching remote tags..."; \
-	git fetch --tags --force || { echo "ERROR: cannot fetch tags from remote"; exit 1; }; \
-	git fetch -q origin main || { echo "ERROR: cannot fetch origin main"; exit 1; }; \
-	if [ "$$(git rev-parse HEAD)" != "$$(git rev-parse origin/main)" ]; then \
+	echo "Fetching origin/main and tags..."; \
+	git fetch -q --tags --force origin main || { echo "ERROR: cannot fetch origin/main and tags"; exit 1; }; \
+	SHA=$$(git rev-parse HEAD) || exit 1; \
+	if [ "$$SHA" != "$$(git rev-parse origin/main)" ]; then \
 		echo "ERROR: HEAD is not origin/main. A release tags what main already holds; land first."; exit 1; \
 	fi; \
-	if [ -n "$(V)" ]; then \
-		NEXT="v$$(echo '$(V)' | sed 's/^v//')"; \
+	LATEST=$$(git tag -l 'v*' --sort=-v:refname | head -1); \
+	if [ -n "$$V" ]; then \
+		NEXT="v$${V#v}"; \
 	else \
-		LATEST=$$(git tag -l 'v*' --sort=-v:refname | head -1); \
 		if [ -z "$$LATEST" ]; then echo "ERROR: no existing tags found"; exit 1; fi; \
 		MAJOR=$$(echo "$$LATEST" | sed 's/^v//' | cut -d. -f1); \
 		MINOR=$$(echo "$$LATEST" | sed 's/^v//' | cut -d. -f2); \
 		PATCH=$$(echo "$$LATEST" | sed 's/^v//' | cut -d. -f3); \
-		if [ "$(BUMP)" = "minor" ]; then \
+		if [ "$@" = release ]; then \
 			NEXT="v$$MAJOR.$$((MINOR + 1)).0"; \
 		else \
 			NEXT="v$$MAJOR.$$MINOR.$$((PATCH + 1))"; \
 		fi; \
 	fi; \
-	LATEST=$${LATEST:-$$(git tag -l 'v*' --sort=-v:refname | head -1)}; \
-	COMMITS=$$(git rev-list "$${LATEST:-HEAD}"..HEAD --count 2>/dev/null || echo 0); \
+	COMMITS=$$(git rev-list "$${LATEST:-$$SHA}".."$$SHA" --count 2>/dev/null || echo 0); \
 	if [ "$$COMMITS" = "0" ]; then \
+		if [ "$@" = release-after-ci ]; then \
+			echo "ERROR: no new commits to release."; exit 1; \
+		fi; \
 		printf "\033[33mWarning:\033[0m no new commits since $${LATEST:-HEAD}\n"; \
 		printf "Release \033[1m$$NEXT\033[0m anyway? [y/N] "; \
 		read ans; \
 		case "$$ans" in [yY]*) ;; *) echo "Aborted."; exit 1;; esac; \
 	fi; \
-	printf "Running vet and lint...\n"; \
-	go vet ./... || { echo "ERROR: go vet failed, aborting release."; exit 1; }; \
-	$(LINT) run ./... || { echo "ERROR: lint failed, aborting release."; exit 1; }; \
+	if [ "$@" != release-after-ci ]; then \
+		printf "Running vet and lint...\n"; \
+		go vet ./... || { echo "ERROR: go vet failed, aborting release."; exit 1; }; \
+		$(LINT) run ./... || { echo "ERROR: lint failed, aborting release."; exit 1; }; \
+	fi; \
 	go run ./cmd/mate-release-check || { echo "ERROR: compatible Mate release is not published, aborting release."; exit 1; }; \
-	echo "Tagging $$NEXT ($$COMMITS commits since $${LATEST:-no previous tag})..."; \
-	git tag -a "$$NEXT" -m "Release $$NEXT"; \
+	TAG=$$(git rev-parse --quiet --verify "refs/tags/$$NEXT" || true); \
+	if [ -z "$$TAG" ]; then \
+		echo "Tagging $$NEXT ($$COMMITS commits since $${LATEST:-no previous tag})..."; \
+		git tag -a "$$NEXT" -m "Release $$NEXT" "$$SHA" || exit 1; \
+		TAG=$$(git rev-parse --verify "refs/tags/$$NEXT") || exit 1; \
+	fi; \
+	if [ "$$(git rev-parse "$$TAG^{commit}")" != "$$SHA" ]; then \
+		echo "ERROR: $$NEXT already tags a different commit."; exit 1; \
+	fi; \
 	echo "Pushing $$NEXT..."; \
-	git push origin "$$NEXT" || { echo "ERROR: push failed, aborting release."; exit 1; }; \
+	git push origin "$$TAG:refs/tags/$$NEXT" || { echo "ERROR: push failed, aborting release."; exit 1; }; \
 	echo "Done: $$NEXT pushed. GitHub Actions will build and publish."
 
 ########
