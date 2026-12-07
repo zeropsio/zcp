@@ -410,7 +410,7 @@ installed or launched anything.
 |---|---|---|
 | prepare | `zcp init`, once per container boot | writes the server's configuration, creates the unit and the keep job's timer, starts the unit; installs and repairs nothing |
 | start | `zcp service start mate`, the unit's command, at every start of the unit | the only installer and the only writer of `current`, `last-good` and the failed version: starts the version to run and judges whether it came up (§2.1a) |
-| keep | `zcp mate fuse`, the timer every 5 minutes, and `zcp mate update` at once | decides when the Mate restarts, nothing else (§2.1d) |
+| keep | `zcp mate fuse`, started by its timer or by `zcp mate update` | decides when the Mate restarts, nothing else (§2.1d) |
 
 **Prepare** is init's last step, **Zerops Mate (mate)**, after Agent adapters. It is registered only
 when there is something to reconcile — `MateEnabled`, or a leftover unit file a now-off flag has to
@@ -604,7 +604,7 @@ are never pinned; the dev pin (§2.1a) concerns hand-placed builds only.
 `DesiredRelease()` reads `https://github.com/zeropsio/mate/releases/latest/download/stable.json`
 (GitHub's own "latest release" redirect; a release marked *pre-release* is never "latest", which is
 the rollback lever: mark the bad release as pre-release, re-mark the previous one as latest). Every
-decision reads it when it decides: each start job, each keep run (every 5–7 minutes) and each
+decision reads it when it decides: each start job, each keep run and each
 `zcp mate status` makes one plain download of that file, bounded by 5 s; no copy answers in its
 place. A read that fails says so and decides on no release list: the start job starts `current`
 and logs the miss (with nothing installed the start fails and systemd retries), the keep job logs
@@ -656,9 +656,10 @@ Auto-update protocol 1 is probed before it is used.
 
 The keep job decides when the Mate restarts, nothing else. It runs outside the Mate server as the
 systemd template service `zcp-mate-fuse@<way>.service` (`cmd/zcp/mate_fuse.go`): its timer
-`zcp-mate-fuse.timer` runs `zcp-mate-fuse@automatic` 10 minutes after boot, then 5 minutes after each
-run, each with up to 2 minutes of jitter; `zcp mate update` starts `zcp-mate-fuse@attended` (or
-`@automatic` with `--automatic`, `@forced` with `--force`) at once. Prepare writes both under `/etc/systemd/system`, reloads
+`zcp-mate-fuse.timer` runs `zcp-mate-fuse@automatic` 60 seconds after boot and after each run,
+with up to 30 seconds of jitter and one second of systemd timer coalescing. `zcp mate update`
+starts `zcp-mate-fuse@attended` (or `@automatic` with `--automatic`, `@forced` with `--force`)
+at once. Prepare writes both under `/etc/systemd/system`, reloads
 systemd when either changed, and enables and starts the timer, so it runs while the Mate's unit is
 down or crash-looping and starts at boot even when `zcp init` fails before its Mate step. Disabling
 Mate (§2.1b) removes them. The names stay "fuse": a renamed timer would leave the old one enabled on

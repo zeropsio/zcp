@@ -18,8 +18,8 @@ import (
 )
 
 // `zcp mate fuse` is the keep job (docs/spec-mate.md §2.1d): it decides when the
-// Mate restarts, nothing else. Its systemd timer runs it every few minutes
-// outside the Mate server, and `zcp mate update` runs it at once. Each run takes
+// Mate restarts, nothing else. Its systemd timer runs it outside the Mate
+// server, and `zcp mate update` runs it at once. Each run takes
 // the install lock without waiting, so it does nothing while a start job
 // installs or judges a boot, or while another run asks. Then, in order:
 //

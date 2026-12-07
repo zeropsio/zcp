@@ -11,14 +11,12 @@ import (
 	"github.com/zeropsio/zcp/internal/runtime"
 )
 
-// The keep job's units (docs/spec-mate.md §2.1d): systemd runs `zcp mate fuse`
-// every few minutes with jitter, independent of the Mate's own unit, so it runs
-// while that unit is down or crash-looping. The service is a template whose
-// instance is the way it asks the Mate: `automatic` (the timer's, and the
-// server's own automatic update) or `attended` (a person's or an operator's
-// `zcp mate update`). The timer is enabled, so systemd starts it at boot even
-// when `zcp init` fails before its Mate step. The names stay "fuse": a renamed
-// timer would leave the old one enabled on every running container.
+// The keep job's units (docs/spec-mate.md §2.1d) let systemd run `zcp mate
+// fuse` while the Mate's own unit is down or crash-looping. The service
+// template uses `automatic` for the timer and the server's automatic update,
+// and `attended` for a person's or an operator's `zcp mate update`. The enabled
+// timer starts at boot even when `zcp init` fails before its Mate step. Keep
+// the "fuse" unit names because containers already enable the timer by name.
 const (
 	mateFuseName = mate.KeepUnitName
 	mateFuseDir  = "/etc/systemd/system"
@@ -47,7 +45,8 @@ func installMateFuse() error {
 			"[Service]\nType=oneshot\nUser=" + me.Uid + "\nEnvironment=HOME=" + runtime.HomeDir() + "\n" +
 			"ExecStart=" + bin + " mate fuse --%i\nTimeoutStartSec=20min\n",
 		mateFuseName + ".timer": "[Unit]\nDescription=zcp: Mate keep job\n\n" +
-			"[Timer]\nOnBootSec=10min\nOnUnitInactiveSec=5min\nRandomizedDelaySec=2min\nUnit=" + mateFuseName + "@automatic.service\n\n" +
+			"[Timer]\nOnBootSec=60s\nOnUnitInactiveSec=60s\nRandomizedDelaySec=30s\nAccuracySec=1s\n" +
+			"Unit=" + mateFuseName + "@automatic.service\n\n" +
 			"[Install]\nWantedBy=timers.target\n",
 	}
 	changed := false
