@@ -12,11 +12,19 @@ curl --fail-early -fsSL 'https://raw.githubusercontent.com/zeropsio/mate/main/do
 
 Read `CLAUDE.local.md` when present. In a linked worktree, also check the main checkout (`git worktree list`).
 
-1. From the worktree root, run `make setup` to configure the Git hooks. Authenticate the GitHub CLI for knowledge sync, then run `make sync` and `go build -o bin/zcp ./cmd/zcp`.
+1. From the worktree root, run `make setup` to check the tools the gate needs (Go, Python 3, jq) and configure the Git hooks. Authenticate the GitHub CLI for knowledge sync, then run `make sync` and `go build -o bin/zcp ./cmd/zcp`.
 2. Read the [owning docs](#where-knowledge-lives) and update them and the relevant test sentences with the change.
 3. Exercise the change once and record what you saw. Use your own [Mate test environment](README.md#test-a-container-build) for container checks. See [Tests](#tests).
 4. Commit the change. With permission to land on `main`, run `scripts/land`. Otherwise run `scripts/gate` before pushing a branch and open a pull request for a maintainer.
 5. Maintainers run `make release` from `main`. See the [release procedure](README.md#release).
+
+## Pipelines work for everyone
+
+Several people work on zcp in different ways: by hand, with a laptop agent, through an automated board, or with a Mate developing zcp inside Mate. CI on GitHub (`.github/workflows/`), the Zerops build (`zerops.yml`), `scripts/gate`, `scripts/land` and the release behave the same for all of them.
+
+- No step assumes a particular machine, operating system, path, secret store, local tool, branch name or the board. CI starts on `main`, pull requests, tags and manual dispatch, and its proofs name only those.
+- What a contributor must provide is documented in this repository. The tools are listed in step 1. A release needs permission to push tags. Secrets come from GitHub's own token or the repository's Actions secrets.
+- A change to a build is proven on the hosted Zerops builder as well as in CI and on a laptop.
 
 ## Where knowledge lives
 
