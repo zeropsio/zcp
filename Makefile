@@ -17,13 +17,15 @@ help: ## Show available targets
 setup: ## Bootstrap development environment (install all tools)
 	@echo "==> Checking prerequisites..."
 	@command -v go >/dev/null 2>&1 || { echo "ERROR: Go not installed"; exit 1; }
-	@command -v jq >/dev/null 2>&1 || { echo "ERROR: jq not installed (brew install jq)"; exit 1; }
+	@command -v python3 >/dev/null 2>&1 || { echo "ERROR: Python 3 not installed (scripts/gate and scripts/land run it)"; exit 1; }
+	@command -v jq >/dev/null 2>&1 || { echo "ERROR: jq not installed"; exit 1; }
 	@echo "==> Configuring git hooks..."
 	@git config core.hooksPath .githooks
 	@chmod +x .githooks/* 2>/dev/null || true
 	@chmod +x .claude/hooks/*.sh 2>/dev/null || true
 	@echo "==> Verifying..."
 	@go version
+	@python3 --version
 	@$(LINT) version
 	@jq --version
 	@echo "==> Setup complete."
