@@ -1,10 +1,8 @@
 # Build & run config for the "ingest" service in the zcp-telemetry project.
 #
-# The ingest source lives in the zcp repo (cmd/zcp-ingest + internal/ingest +
-# internal/telemetry/wire). This file is the canonical copy of its deploy
-# config; it must sit at the ROOT of whatever gets pushed (zcli push from the
-# zcp repo root, setup=ingest — add this entry to the zcp repo's zerops.yml if
-# one already exists there, or push with this file present).
+# Its source is cmd/zcp-ingest, internal/ingest and internal/telemetry/wire,
+# which build from the Go module alone, with no synced knowledge corpus.
+# Deploy steps: docs/telemetry-runbook.md §1.
 zerops:
   - setup: ingest
     build:
