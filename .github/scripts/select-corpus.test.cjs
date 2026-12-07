@@ -5,7 +5,7 @@ const { selectCorpus } = require('./select-corpus.cjs');
 const sha = 'a'.repeat(40);
 const digest = 'b'.repeat(64);
 const repo = { owner: 'zeropsio', repo: 'zcp' };
-const run = { id: 12, run_attempt: 2, head_sha: sha, head_branch: 'wt/keys',
+const run = { id: 12, run_attempt: 2, head_sha: sha, head_branch: 'main',
   head_repository: { full_name: 'zeropsio/zcp' }, event: 'push',
   status: 'completed', conclusion: 'success' };
 const artifact = { name: `knowledge-v1-${sha}-12-2-${digest}`, expired: false,
@@ -37,7 +37,7 @@ test('Exact successful integration SHA with full coverage returns the immutable 
 });
 
 test('Main and manual dispatch can provide full CI proof', async () => {
-  assert.ok(await select([{ ...run, head_branch: 'main', event: 'workflow_dispatch' }]));
+  assert.ok(await select([{ ...run, event: 'workflow_dispatch' }]));
 });
 
 for (const [scenario, patch] of Object.entries({

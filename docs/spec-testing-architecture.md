@@ -187,7 +187,7 @@ SEMANTIC rot. Both are required — neither subsumes the other.
 
 ### 5.1 CI corpus identity and release reuse
 
-CI runs on pushes to exactly `main` and `wt/keys`, on pull requests, and on
+CI runs on pushes to exactly `main`, on pull requests, and on
 manual dispatch. Ordinary worktree pushes do not start CI. CI builds every target
 platform, vets the default and build-tagged packages, lints and checks witness
 lines; it runs no test. Test suites run only in the dispatch-only `Tests`
@@ -212,7 +212,7 @@ Decision: A tree without a green verdict is always checked in full; a release st
 
 A release can reuse a retained archive only from successful CI on the exact
 checked-out source commit in this repository, triggered by a push or manual
-dispatch on `main` or `wt/keys`, with both build and lint successful in that run
+dispatch on `main`, with both build and lint successful in that run
 attempt, or with that attempt's preparation having verified a reused verdict.
 It verifies the digest before reusing acceptance and before each build.
 Decision: Releasing a commit whose CI already passed does not rerun its checks; releasing a commit whose CI is still running waits for that run's verdict instead of starting another.

@@ -13,7 +13,7 @@ function isOwnGreenRun(run, repo) {
 
 function isFullCIRun(run, repo, sha) {
   return run.head_sha === sha && ['push', 'workflow_dispatch'].includes(run.event) &&
-    ['main', 'wt/keys'].includes(run.head_branch) &&
+    run.head_branch === 'main' &&
     run.head_repository?.full_name === `${repo.owner}/${repo.repo}`;
 }
 
