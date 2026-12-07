@@ -252,7 +252,7 @@ func TestRunSelfCmd_Restart_RefusedOnlyWhenDefinite(t *testing.T) {
 // its record of a zcp restart when the platform accepted it or refused it
 // because the service is FAILED — only a stop and start from outside the
 // container ends that, so asking again would drain a working Mate for the
-// same release every 5 to 7 minutes. Any other refusal or an unconfirmed
+// same release on every keep run. Any other refusal or an unconfirmed
 // answer forgets the record and the next run asks again.
 //
 // witness: cmd/zcp/mate_fuse.go | return answer.Error == "" || answer.ServiceFailed → return answer.Error == "" || false
