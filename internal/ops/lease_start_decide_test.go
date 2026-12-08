@@ -144,7 +144,7 @@ func TestLeaseStart_LPStartCut_UsesTheFrozenHeadAndKeepsTheExcludedChanges(t *te
 				}
 			}
 			// A retry's from cannot move either copy, even if HQ is unavailable.
-			gf.deps.StartSource.State = func() hq.MateRead { return hq.MateRead{Kind: hq.MateUnheard} }
+			gf.deps.StartSource.State = func() hq.MateRead { return hq.MateRead{Cause: &hq.UnavailableError{Code: "unavailable"}} }
 			result, err = LeaseAcquireStart(t.Context(), gf.deps, []string{groupHQPool}, startTestRepo, startTestBranch, startTestWorking, LeaseStartRequest{})
 			if err != nil || len(result.Leases) != 1 || !result.Leases[0].Reused || result.Leases[0].Alias != "hqpool-3" {
 				t.Errorf("held branch acquire = %+v, %v", result, err)
@@ -167,7 +167,7 @@ func TestLeaseStart_LPStartMoved_HandsBackEveryReservationBeforeCut(t *testing.T
 			firstState := gf.deps.StartSource.State
 			gf.deps.StartSource.State = func() hq.MateRead {
 				if poolIsReserved(t, gf.hq) {
-					return hq.HeardMateRead(moved, hq.MateLinkLinked)
+					return hq.HeardMateRead(moved)
 				}
 				return firstState()
 			}
@@ -237,22 +237,22 @@ func TestLeaseStart_LPStartOffer_OffersCurrentChoicesWithoutHoldingACopy(t *test
 	for _, tc := range []struct {
 		name, code string
 		ask        *LeaseStartAsk
-		unheard    bool
+		hqDown     bool
 		gitDown    bool
 		published  bool
 	}{
 		{name: "read the choices"},
 		{name: "ask with a likely change", ask: &LeaseStartAsk{Likely: 5, Reason: "same-files"}},
 		{name: "likely is not a choice", ask: &LeaseStartAsk{Likely: 17, Reason: "same-files"}, code: platform.ErrInvalidParameter},
-		{name: "link unheard", unheard: true, code: platform.ErrPrerequisiteMissing},
+		{name: "HQ unavailable", hqDown: true, code: platform.ErrPrerequisiteMissing},
 		{name: "Git down", gitDown: true, code: platform.ErrPrerequisiteMissing},
-		{name: "published branch with link unheard", published: true, unheard: true},
+		{name: "published branch with HQ unavailable", published: true, hqDown: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			gf, state := newStartGroup(t)
-			if tc.unheard {
-				gf.deps.StartSource.State = func() hq.MateRead { return hq.HeardMateRead(*state, hq.MateLinkNotLinked) }
+			if tc.hqDown {
+				gf.deps.StartSource.State = func() hq.MateRead { return hq.MateRead{Cause: &hq.UnavailableError{Code: "unavailable"}} }
 			}
 			if tc.gitDown {
 				gf.deps.StartSource.Ref = func(context.Context, string, string) (string, error) { return "", errors.New("git did not answer") }
@@ -295,7 +295,7 @@ func newStartGroup(t *testing.T) (*groupFixture, *hq.MateState) {
 	}}
 	gf.deps.StartSource = LeaseStartSource{
 		State: func() hq.MateRead {
-			return hq.HeardMateRead(*state, hq.MateLinkLinked)
+			return hq.HeardMateRead(*state)
 		},
 		Ref: func(context.Context, string, string) (string, error) { return "", nil },
 	}

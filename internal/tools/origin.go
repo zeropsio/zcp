@@ -6,7 +6,6 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/zeropsio/zcp/internal/hq"
-	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
@@ -81,13 +80,10 @@ func RegisterOrigin(srv *mcp.Server, httpClient hq.Doer, projectID, orgID, state
 		read := identity.ReadMate()
 		err = mateRepositoryReadError(read)
 		if err != nil {
-			return convertError(causedError(err, platform.ErrAPIError, fmt.Sprintf("The Mate's state could not be read, so whether %s already has an origin is unknown and nothing was asked: %v. Ask again later.", req.Repo, mate.StateReadError(err)), "")), nil, nil
+			return convertError(causedError(err, platform.ErrAPIError, fmt.Sprintf("The Mate's state could not be read, so whether %s already has an origin is unknown and nothing was asked: %v. Ask again later.", req.Repo, err), "")), nil, nil
 		}
 		state, _ := read.Heard()
 		answer := originAnswerOf(req, state, client.Address(), orgID, stateDir)
-		if standing := read.Standing(); standing != "" {
-			answer.NextActions += " " + standing
-		}
 		return jsonResult(answer), nil, nil
 	})
 }
@@ -164,7 +160,7 @@ func originAnswerOf(req ops.OriginRequest, state hq.MateState, hqAddress, orgID,
 		if holder == req.Repo {
 			return originAnswer{Connected: connected,
 				NextActions: fmt.Sprintf("Nothing was asked: %s is already the origin of %s in HQ. Take its code first, and never ask for a token: %s. %s",
-					req.URL, holder, originFromHQ(route), originKept(req, origin.Mode, route, mergeGuidanceOf(hq.HeardMateRead(state, hq.MateLinkLinked))))}
+					req.URL, holder, originFromHQ(route), originKept(req, origin.Mode, route, mergeGuidanceOf(hq.HeardMateRead(state))))}
 		}
 		return originAnswer{Connected: connected,
 			NextActions: fmt.Sprintf("Nothing was asked: %s is already the origin of %s in HQ, not of %s. Its code comes from that repository, %s, never from the asked address, and never ask for a token: %s.",
@@ -180,7 +176,7 @@ func originAnswerOf(req ops.OriginRequest, state hq.MateState, hqAddress, orgID,
 	return originAnswer{
 		Requested: &originRequested{Origin: req},
 		NextActions: fmt.Sprintf("Now waiting on the person: Mate asks where the code of %[2]s is kept — on GitHub at %[1]s, or in Mate, only following it. Tell them in one sentence why, and nothing about how they pick. Never ask for a token in the chat. A message of its own tells you what they picked. Either way take the code from HQ first: %[3]s. %[4]s Which they picked, that message says. %[5]s %[6]s Declined: nothing changes; should its code still come in, %[7]s. %[8]s End your turn.",
-			req.URL, req.Repo, originFromHQ(route), originMainFromGitHub, "Kept on GitHub: "+originOnGitHub(route, mergeGuidanceOf(hq.HeardMateRead(state, hq.MateLinkLinked))), originInMate(req, route),
+			req.URL, req.Repo, originFromHQ(route), originMainFromGitHub, "Kept on GitHub: "+originOnGitHub(route, mergeGuidanceOf(hq.HeardMateRead(state))), originInMate(req, route),
 			originAsItsOwnBranch(route, "fetch "+req.URL+" HEAD:<branch>"), originWithdrawWords(req)),
 	}
 }

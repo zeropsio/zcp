@@ -141,6 +141,14 @@ func (g *standupHQ) start(t *testing.T) *httptest.Server {
 			_ = json.NewEncoder(w).Encode(body)
 		}
 		path := r.URL.Path
+		if path == "/api/mate/state" {
+			var app any
+			if g.appID != "" {
+				app = g.appID
+			}
+			write(http.StatusOK, map[string]any{"mate": map[string]any{"rev": 1, "projectId": "p1", "appId": app, "repos": []any{}, "changes": []any{}, "chief": nil}})
+			return
+		}
 		if repo, ok := strings.CutPrefix(path, "/git/"+labOrg+"/"+g.appID+"/"); ok && g.appID != "" {
 			// zcp's own reads present the key; the dev service's git, only the
 			// Mate's Git credential.
@@ -487,12 +495,10 @@ func newStandupFixture(t *testing.T) *standupFixture {
 	f.mounter = &standupMounter{}
 	f.identity = hq.Identity{Origin: f.srv.URL, OrgID: labOrg, ProjectID: "p1", Key: standupKey}
 	statePath := filepath.Join(f.root, ".zcp", "hq", "state.json")
-	release, err := hq.LockMateState(filepath.Join(filepath.Dir(statePath), "state.lock"))
-	if err != nil {
+	if err := os.MkdirAll(filepath.Dir(statePath), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(release)
-	f.identity.State = hq.NewFileMateStateSource(statePath, "p1")
+	f.identity.State = hq.NewHQMateStateSource(f.srv.Client(), f.identity, statePath)
 	// The branch cut puts main's files in each dev half; the mount shows them.
 	for _, pair := range []string{"medusa", "nextstore"} {
 		dir := filepath.Join(f.root, pair+"dev")
@@ -545,21 +551,6 @@ func (f *standupFixture) run(t *testing.T) (*mcp.CallToolResult, standupResponse
 // deps supplies the same stand-up consumer used by the MCP handler.
 func (f *standupFixture) deps(t *testing.T) standupDeps {
 	t.Helper()
-	f.hq.mu.Lock()
-	appID := f.hq.appID
-	f.hq.mu.Unlock()
-	var app any
-	if appID != "" {
-		app = appID
-	}
-	state := map[string]any{"link": "linked", "mate": map[string]any{"rev": 1, "projectId": "p1", "appId": app, "repos": []any{}, "changes": []any{}, "chief": nil}}
-	raw, err := json.Marshal(state)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(f.root, ".zcp", "hq", "state.json"), raw, 0o600); err != nil {
-		t.Fatal(err)
-	}
 	var client platform.Client = f.mock
 	pushes := watch.Pushes(func(context.Context) <-chan struct{} { return nil })
 	if f.importing != nil {

@@ -150,7 +150,7 @@ func openVersionRunTree(ctx context.Context, deps ops.LeaseDeps, rt runtime.Info
 
 func runRepositoryUnread(cause error) *ops.VersionRunRefusalError {
 	refusal := runRepositoryUnavailable()
-	refusal.Message = fmt.Sprintf("The requested repository is unknown. Nothing was asked (%v).", mate.StateReadError(cause))
+	refusal.Message = fmt.Sprintf("The requested repository is unknown. Nothing was asked (%v).", cause)
 	return refusal
 }
 

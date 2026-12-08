@@ -38,5 +38,5 @@
 - DG-OWN — Develop guidance for switching a plain pair's dev checkout gives its Git command when the copy planner finds it free or holding only the Mate's own work. An occupied checkout gives the planner's reason. Breaks: a line moves another conversation's work or asks the person about the Mate's own work.
 - DG-REALIGN — A divergence notice that withholds the realignment command leaves it due when the checkout can move. A notice that supplies the command settles it for that divergence.
 
-- HC-TASK-READ — A taken task's change link reports unknown when the Mate's state or target change was unread. A heard state can name no open change or identify the change for HQ to link, including on a down link.
+- HC-TASK-READ — A taken task's change link reports unknown when the Mate's state or target change was unread. HQ's answer can name no open change or identify the change for HQ to link.
 - HC-STATE-READ — Status and release guidance name the unread fact and its cause. Where shows the other decoded changes, and unread merge access never advises the person they can merge or release.

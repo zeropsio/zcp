@@ -44,6 +44,7 @@ import (
 
 	"github.com/fsnotify/fsnotify"
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/hq/hqtest"
 )
 
 // --- unit: frames on the ssh stderr ----------------------------------------
@@ -1397,23 +1398,14 @@ func TestBrokeredGit_Relay_NoRecordedOrigin_AnswersHQsLiveOriginReadOnce(t *test
 			other, _ := l.repo(t, true, "acme/other")
 			checkout := l.checkout(t, url)
 			l.git(t, checkout, "remote", "add", "evil", other)
-			path := filepath.Join(t.TempDir(), "state.json")
-			release, err := hq.LockMateState(filepath.Join(filepath.Dir(path), "state.lock"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(release)
 			appID := relayLabAppID
 			state := hq.MateState{ProjectID: "p1", AppID: &appID, Repos: []hq.MateRepo{{Name: "appdev", Origin: &hq.RepoOrigin{URL: url, Mode: hq.OriginOnGitHub}}}, Changes: []hq.MateChange{}}
-			raw, err := json.Marshal(map[string]any{"link": "linked", "mate": state})
+			raw, err := json.Marshal(state)
 			if err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(path, raw, 0o600); err != nil {
 				t.Fatal(err)
 			}
 			relay := l.relay()
-			relay.Identity.State = hq.NewFileMateStateSource(path, "p1")
+			relay.Identity.State = hq.NewHQMateStateSource(hqtest.StateHQ(string(raw), nil), relay.Identity, filepath.Join(t.TempDir(), "state.json"))
 			relay.LiveOrigin = &BrokeredGitHQRepo{AppID: relayLabAppID, Repo: "appdev"}
 			l.run(t, sh, checkout, relay, "", "log", "-p", "--format=%H").mustSucceed(t, "log -p")
 			if mints := l.minted(); len(mints) != 1 || mints[0].path != "acme/shop" {

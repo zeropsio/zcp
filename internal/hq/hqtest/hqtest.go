@@ -1,6 +1,6 @@
 // Package hqtest makes a test's container a Mate linked to a fake HQ: the
-// environment a Mate's zcp reads its identity from, and the Git credential
-// file its server keeps.
+// environment a Mate's zcp reads its identity from, HQ's answer to the Mate's
+// state read, and the Git credential file its server keeps.
 package hqtest
 
 import (
@@ -20,20 +20,6 @@ func Link(t *testing.T, origin, projectID, key string) {
 	t.Setenv(hq.EnvOrigin, origin)
 	t.Setenv(hq.EnvProjectID, projectID)
 	t.Setenv(hq.EnvKey, key)
-}
-
-// State writes a linked server's literal Mate state for a non-parallel test.
-func State(t *testing.T, mate string) {
-	t.Helper()
-	path := hq.MateStatePath()
-	release, err := hq.LockMateState(hq.MateStateLockPath())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(release)
-	if err := os.WriteFile(path, []byte(`{"link":"linked","mate":`+mate+`}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
 }
 
 // GitCredential writes a credential the Mate's server would hold to the file
@@ -78,14 +64,16 @@ const (
 	WorkBuildPassed        = `{"id":"earlier-build","origin":"work","trigger":"first_version","state":"passed","head":"` + PreviewHead + `","main":"` + PreviewMain + `","parts":[{"part":"apistage","setup":"api","stage":"apistage","outcome":"ok"}]}`
 )
 
+// PreviewState is HQ's answer to the Mate's state read with builds queued.
 func PreviewState(builds string) string {
-	return `{"link":"linked","mate":{"projectId":"project","rev":1,"chief":null,"appId":"app","repos":[{"name":"code","mainHead":"` + PreviewMain + `"}],"changes":[{"number":7,"repo":"code","state":"open","head":"` + PreviewHead + `","acceptedHead":null,"title":"A description"}],"previewBuilds":[` + builds + `]}}`
+	return `{"mate":{"projectId":"project","rev":1,"chief":null,"appId":"app","repos":[{"name":"code","mainHead":"` + PreviewMain + `"}],"changes":[{"number":7,"repo":"code","state":"open","head":"` + PreviewHead + `","acceptedHead":null,"title":"A description"}],"previewBuilds":[` + builds + `]}}`
 }
 
+// WorkBuildState is the Mate's state with one open change.
 func WorkBuildState(repo string, first bool, build, lastPassed string) string {
-	return fmt.Sprintf(`{"link":"linked","mate":{"projectId":"project","rev":1,"chief":null,"appId":"app",`+
+	return fmt.Sprintf(`{"projectId":"project","rev":1,"chief":null,"appId":"app",`+
 		`"repos":[{"name":%q,"firstVersion":%t,"mainHead":"`+PreviewMain+`"}],"changes":[{"repo":%q,"number":7,`+
-		`"branch":"feature","state":"open","head":"`+PreviewHead+`","previewBuild":%s,"lastPassed":%s}],"previewBuilds":[]}}`,
+		`"branch":"feature","state":"open","head":"`+PreviewHead+`","previewBuild":%s,"lastPassed":%s}],"previewBuilds":[]}`,
 		repo, first, repo, build, lastPassed)
 }
 

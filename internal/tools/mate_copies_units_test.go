@@ -501,27 +501,16 @@ func TestMateCopies_MCLeaseLife_TerminalChangeReleasesCleanCopyWhileConversation
 			appID, head := app, hqtest.PreviewHead
 			state := hq.MateState{Rev: 2, ProjectID: "p1", AppID: &appID, Repos: []hq.MateRepo{}, Changes: []hq.MateChange{},
 				InventoryBranches: []hq.InventoryBranch{{Repo: "appdev", Branch: branch, State: hq.ChangeMerged, Head: &head}}}
-			statePath := filepath.Join(dir, "hq-state.json")
-			raw, err := json.Marshal(struct {
-				Link string       `json:"link"`
-				Mate hq.MateState `json:"mate"`
-			}{Link: hq.MateLinkLinked, Mate: state})
+			raw, err := json.Marshal(state)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(statePath, raw, 0o600); err != nil {
-				t.Fatal(err)
-			}
-			unlock, err := hq.LockMateState(filepath.Join(dir, "state.lock"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(unlock)
 			ssh := &settlementSSH{checkout: checkoutSSH{head: tc.checkoutHead, branch: branch, work: "checkout-clean"}}
 			ssh.files = map[string]string{alias: tc.unsavedFiles}
 			deps := settlementLeaseDeps(dir, ssh)
 			d := devGitDeps{stateDir: dir, rt: runtime.Info{InContainer: true, MateEnabled: true, ProjectID: "p1",
-				HQ: &runtime.HQLink{Origin: "https://hq.example", ProjectID: "p1", Key: "test-key", StatePath: statePath}},
+				HQ: &runtime.HQLink{Origin: "https://hq.example", ProjectID: "p1", Key: "test-key",
+					StatePath: filepath.Join(dir, "hq-state.json"), HTTP: hqtest.StateHQ(string(raw), nil)}},
 				release: func(ctx context.Context, repo, branch, head string, confirm func([]ops.LeaseTargetInfo) bool) (ops.LeaseChange, error) {
 					return ops.LeaseReleaseGroupAtHead(ctx, deps, repo, branch, head, confirm)
 				}}

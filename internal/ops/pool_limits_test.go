@@ -82,7 +82,7 @@ func TestLeaseAcquire_LPFull_NamesTheWorkAndOffersOnlySafeRelease(t *testing.T) 
 				return hq.HeardMateRead(hq.MateState{AppID: &app, Changes: []hq.MateChange{{
 					Repo: "code", Number: 7, State: hq.ChangeOpen, Branch: "office-hours", Title: &title,
 					Standing: hq.ChangeStanding{Draft: &hq.StandingSide{Kind: hq.DraftReady}},
-				}}}, hq.MateLinkNotLinked)
+				}}})
 			}
 			since := idleNow.Add(-48 * time.Hour)
 			own := fx.swarm.containers[0]

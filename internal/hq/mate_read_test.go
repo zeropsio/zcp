@@ -2,7 +2,9 @@ package hq
 
 import (
 	"errors"
-	"os"
+	"fmt"
+	"io"
+	"net/http"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -16,66 +18,108 @@ const stateFacts = `"rev":7,"projectId":"project","appId":"app","chief":{"projec
 	`{"repo":"web","number":2,"branch":"sibling","state":"open","previewBuild":null},` +
 	`{"repo":"api","number":1,"branch":"elsewhere","state":"open"}]`
 
-// witness: internal/hq/mate_read.go | return r.Kind == MateHeard && r.Link == MateLinkLinked → return r.Kind == MateHeard || r.Link == MateLinkLinked
-func TestMateRead_MSRead_PreservesStandingAndKnownFacts(t *testing.T) {
+type mateStateDoer func(*http.Request) (*http.Response, error)
+
+func (f mateStateDoer) Do(req *http.Request) (*http.Response, error) { return f(req) }
+
+// readMateFrom is one read of the Mate's state from an HQ that answers status
+// and body to GET /api/mate/state under the project key, and 404 to anything else.
+func readMateFrom(t *testing.T, status int, body string) MateRead {
+	t.Helper()
+	id := Identity{Origin: "https://hq.example", Key: "key", ProjectID: "project"}
+	doer := mateStateDoer(func(req *http.Request) (*http.Response, error) {
+		if req.Method != http.MethodGet || req.URL.Path != "/api/mate/state" || req.Header.Get("Authorization") != "Project key" {
+			status, body = http.StatusNotFound, `{"code":"not_found"}`
+		}
+		return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
+	})
+	return (Identity{State: NewHQMateStateSource(doer, id, filepath.Join(t.TempDir(), "state.json"))}).ReadMate()
+}
+
+// knownFacts is whether each fact the Mate's state answers is known.
+func knownFacts(read MateRead) map[string]bool {
+	_, app := read.App()
+	_, repo := read.Repo("web")
+	_, changes := read.Changes("web")
+	_, change := read.ChangeOn("web", "feature")
+	_, chief := read.Chief()
+	_, limited := read.MergeLimited()
+	_, builds := read.PreviewBuilds()
+	_, problems := read.Problems()
+	_, branch := read.InventoryBranch("web", "feature")
+	_, candidates := read.StartCandidates("web")
+	return map[string]bool{
+		"app": app, "repo": repo, "changes": changes, "change": change, "chief": chief,
+		"merge rule": limited, "preview builds": builds, "problems": problems, "inventory branch": branch, "start candidates": candidates,
+	}
+}
+
+// witness: internal/hq/mate_state.go | const mateStatePath = "/api/mate/state" → const mateStatePath = "/api/mate/self"
+func TestMateRead_MSRead_AnswersOnlyFromHQsAnswer(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name, file, standing string
-		kind                 MateReadKind
-		err                  error
-		current              bool
+		name, body string
+		status     int
+		heard      bool
+		cause      string
 	}{
-		{name: "absent", kind: MateAbsent, err: ErrMateStateAbsent, standing: "has not written"},
-		{name: "unheard", file: `{"link":"not-linked","reason":"starting","mate":null}`, kind: MateUnheard, err: ErrMateStateUnheard, standing: "starting"},
-		{name: "current", file: `{"link":"linked","mate":{` + stateFacts + `}}`, kind: MateHeard, current: true},
-		{name: "last heard", file: `{"link":"not-linked","reason":"reconnecting","heardAt":"2026-12-01T10:00:00Z","mate":{` + stateFacts + `}}`, kind: MateHeard, standing: "2026-12-01T10:00:00Z"},
-		{name: "foreign project", file: `{"link":"linked","mate":{` + strings.Replace(stateFacts, `"projectId":"project"`, `"projectId":"other"`, 1) + `}}`, kind: MateUnreadable, standing: "does not name this project"},
+		{name: "answered", status: http.StatusOK, body: `{"mate":{` + stateFacts + `}}`, heard: true},
+		{name: "another project", status: http.StatusOK, body: `{"mate":{` + strings.Replace(stateFacts, `"projectId":"project"`, `"projectId":"other"`, 1) + `}}`, cause: "does not name this project"},
+		{name: "no Mate", status: http.StatusOK, body: `{"mate":null}`, cause: "no Mate"},
+		{name: "refused", status: http.StatusForbidden, body: `{"code":"forbidden"}`, cause: "forbidden"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			dir := t.TempDir()
-			unlock, err := LockMateState(filepath.Join(dir, "state.lock"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(unlock)
-			path := filepath.Join(dir, "state.json")
-			if tc.file != "" {
-				if err := os.WriteFile(path, []byte(tc.file), 0o600); err != nil {
-					t.Fatal(err)
-				}
-			}
-			read := (Identity{State: NewFileMateStateSource(path, "project")}).ReadMate()
+			read := readMateFrom(t, tc.status, tc.body)
 			_, heard := read.Heard()
-			if read.Kind != tc.kind || heard != (tc.kind == MateHeard) || read.Current() != tc.current ||
-				(tc.err != nil && !errors.Is(read.Err(), tc.err)) || (tc.kind == MateUnreadable && read.Cause == nil) {
-				t.Fatalf("read kind %d, heard %t, current %t, cause %v, error %v", read.Kind, heard, read.Current(), read.Cause, read.Err())
+			if heard != tc.heard || (read.Err() == nil) != tc.heard || !strings.Contains(fmt.Sprint(read.Err()), tc.cause) {
+				t.Fatalf("heard %t, error %v; want heard %t, cause %q", heard, read.Err(), tc.heard, tc.cause)
 			}
-			if standing := read.Standing(); !strings.Contains(standing, tc.standing) || (tc.standing == "" && standing != "") {
-				t.Errorf("standing %q, want %q", standing, tc.standing)
-			}
-			app, appKnown := read.App()
-			repo, repoKnown := read.Repo("web")
-			changes, changesKnown := read.Changes("web")
-			change, changeKnown := read.ChangeOn("web", "feature")
-			chief, chiefKnown := read.Chief()
-			limited, limitedKnown := read.MergeLimited()
-			_, buildsKnown := read.PreviewBuilds()
-			_, problemsKnown := read.Problems()
-			branch, branchKnown := read.InventoryBranch("web", "feature")
-			_, candidatesKnown := read.StartCandidates("web")
-			for name, known := range map[string]bool{
-				"app": appKnown, "repo": repoKnown, "changes": changesKnown, "change": changeKnown, "chief": chiefKnown,
-				"merge rule": limitedKnown, "preview builds": buildsKnown, "problems": problemsKnown, "inventory branch": branchKnown, "start candidates": candidatesKnown,
-			} {
-				if known != heard {
-					t.Errorf("%s known %t, want %t", name, known, heard)
+			for name, known := range knownFacts(read) {
+				if known != tc.heard {
+					t.Errorf("%s known %t, want %t", name, known, tc.heard)
 				}
 			}
-			if heard && (app == nil || *app != "app" || repo == nil || repo.Name != "web" || len(changes) != 2 ||
+			if !tc.heard {
+				return
+			}
+			app, _ := read.App()
+			repo, _ := read.Repo("web")
+			changes, _ := read.Changes("web")
+			change, _ := read.ChangeOn("web", "feature")
+			chief, _ := read.Chief()
+			limited, _ := read.MergeLimited()
+			branch, _ := read.InventoryBranch("web", "feature")
+			if app == nil || *app != "app" || repo == nil || repo.Name != "web" || len(changes) != 2 ||
 				change == nil || change.Number != 3 || chief == nil || chief.ProjectID != "chief" || !limited ||
-				branch == nil || branch.State != ChangeOpen) {
+				branch == nil || branch.State != ChangeOpen {
 				t.Errorf("facts app %v, repo %+v, changes %+v, Chief %+v, limited %t, branch %+v", app, repo, changes, chief, limited, branch)
+			}
+		})
+	}
+}
+
+// witness: internal/hq/mate_read.go | return fmt.Errorf("the Mate's state was not read from HQ: %w", r.Cause) → return fmt.Errorf("the Mate's state was not read from HQ: %v", r.Cause)
+func TestMateRead_MSDown_HQNotAnsweringIsUnavailable(t *testing.T) {
+	t.Parallel()
+	id := Identity{Origin: "https://hq.example", Key: "key", ProjectID: "project"}
+	for name, doer := range map[string]mateStateDoer{
+		"no connection": func(*http.Request) (*http.Response, error) { return nil, errors.New("connection refused") },
+		"503": func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: http.StatusServiceUnavailable, Body: io.NopCloser(strings.NewReader(`{"code":"unavailable"}`)), Header: make(http.Header)}, nil
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			read := (Identity{State: NewHQMateStateSource(doer, id, filepath.Join(t.TempDir(), "state.json"))}).ReadMate()
+			var unavailable *UnavailableError
+			if _, heard := read.Heard(); heard || !errors.As(read.Err(), &unavailable) {
+				t.Fatalf("heard %t, error %v; want HQ unavailable", heard, read.Err())
+			}
+			for fact, known := range knownFacts(read) {
+				if known {
+					t.Errorf("%s known while HQ is unavailable", fact)
+				}
 			}
 		})
 	}
@@ -96,9 +140,9 @@ func TestMateRead_MSPart_ContainsUnreadFacts(t *testing.T) {
 	} {
 		t.Run(tc.field, func(t *testing.T) {
 			t.Parallel()
-			raw := `{"link":"linked","mate":{` + strings.Replace(stateFacts, tc.old, tc.newer, 1) + `}}`
-			read, err := decodeMateState([]byte(raw), "project")
-			if err != nil || !read.Current() {
+			raw := `{"mate":{` + strings.Replace(stateFacts, tc.old, tc.newer, 1) + `}}`
+			read, err := decodeMateAnswer([]byte(raw), "project")
+			if err != nil || read.Err() != nil {
 				t.Fatalf("read %d, err %v, want a heard state", read.Kind, err)
 			}
 			_, app := read.App()

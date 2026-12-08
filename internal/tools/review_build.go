@@ -40,8 +40,8 @@ const (
 
 // HQ owns the offline wait of a queued build. A building entry resumes
 // the recorded take.
-func previewAdmission(link string, build hq.PreviewBuild) previewAction {
-	if link != hq.MateLinkLinked || build.ID == "" || build.Repo == "" || build.Head == "" || !hasPreviewBuilds(build.Repo) ||
+func previewAdmission(build hq.PreviewBuild) previewAction {
+	if build.ID == "" || build.Repo == "" || build.Head == "" || !hasPreviewBuilds(build.Repo) ||
 		(build.Origin != hq.PreviewBuildAccept && build.Origin != hq.PreviewBuildRebuild) {
 		return previewIgnore
 	}

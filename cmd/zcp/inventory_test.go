@@ -5,10 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -78,35 +81,31 @@ func TestInventory_INWire_EmitsTheContractTwoFixture(t *testing.T) {
 	}
 }
 
-// witness: cmd/zcp/inventory.go | if read.Kind == hq.MateUnreadable { → if read.Kind == hq.MateAbsent {
-func TestInventory_INState_DistinguishesUnreadableFromAbsent(t *testing.T) {
+// witness: cmd/zcp/inventory.go | if err := read.Err(); err != nil && !hq.IsUnavailable(err) { → if err := read.Err(); err != nil {
+func TestInventory_INState_ReportsAnUnreadStateButNotAnUnavailableHQ(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
-		name, file string
-		mate       bool
-		unreadable bool
+		name   string
+		status int
+		body   string
+		mate   bool
+		failed bool
 	}{
-		{name: "unreadable", file: "invalid json", mate: true, unreadable: true},
-		{name: "no file", mate: true},
-		{name: "no state heard", file: `{"link":"not-linked","mate":null}`, mate: true},
-		{name: "Mate disabled", file: "invalid json"},
+		{name: "undecodable answer", status: http.StatusOK, body: "invalid json", mate: true, failed: true},
+		{name: "HQ refuses", status: http.StatusForbidden, body: `{"code":"forbidden"}`, mate: true, failed: true},
+		{name: "HQ unavailable", status: http.StatusServiceUnavailable, body: `{"code":"unavailable"}`, mate: true},
+		{name: "Mate disabled", status: http.StatusOK, body: "invalid json"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
-			path := filepath.Join(dir, "state.json")
-			if tt.file != "" {
-				if err := os.WriteFile(path, []byte(tt.file), 0o600); err != nil {
-					t.Fatal(err)
-				}
-			}
 			rt := runtime.Info{StateDir: dir, MateEnabled: tt.mate}
-			identity := hq.Identity{State: hq.NewFileMateStateSource(path, "project")}
+			identity := hq.Identity{Origin: "https://hq.example.test", Key: "project-key", ProjectID: "project"}
+			identity.State = hq.NewHQMateStateSource(stateAnswer{status: tt.status, body: tt.body}, identity, filepath.Join(dir, "state.json"))
 			inventory, err := readProjectInventory(t.Context(), rt, identity)
-			if tt.unreadable {
-				var syntax *json.SyntaxError
-				if !errors.As(err, &syntax) {
-					t.Fatalf("inventory error = %v, want the state decode failure", err)
+			if tt.failed {
+				if err == nil || hq.IsUnavailable(err) {
+					t.Fatalf("inventory error = %v, want the state read failure", err)
 				}
 				t.Logf("inventory reported %v", err)
 			} else if err != nil || len(inventory.Hosts) != 0 || len(inventory.Lines) != 0 {
@@ -114,6 +113,17 @@ func TestInventory_INState_DistinguishesUnreadableFromAbsent(t *testing.T) {
 			}
 		})
 	}
+}
+
+// stateAnswer is an HQ answering every request with one status and body.
+type stateAnswer struct {
+	status int
+	body   string
+}
+
+func (a stateAnswer) Do(*http.Request) (*http.Response, error) {
+	return &http.Response{StatusCode: a.status, Header: http.Header{"Content-Type": {"application/json"}},
+		Body: io.NopCloser(strings.NewReader(a.body))}, nil
 }
 
 // witness: cmd/zcp/mate.go | "run-version", inventoryVerb → "run-version"

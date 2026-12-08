@@ -6,33 +6,24 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
+	"net/http"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/zeropsio/zcp/internal/runtime"
 )
 
-// ErrMateStateAbsent means the server has not written a state file here.
-var ErrMateStateAbsent = errors.New("the Mate server has not written its state")
-
-// The state file's link values.
-const (
-	MateLinkLinked    = "linked"
-	MateLinkNotLinked = "not-linked"
-)
-
-// ErrMateStateUnheard means the server has not yet heard a state from HQ.
-var ErrMateStateUnheard = errors.New("the Mate server has not heard its state from HQ")
-
-// MateStateSource is the server's last state and current link standing.
-// A watch signals replacement; callers read again after each signal.
+// MateStateSource is the Mate's state as HQ answers it now, and the wake the
+// Mate's server gives by replacing its link file. A reader asks again after
+// each wake; nothing keeps an earlier answer.
 type MateStateSource interface {
 	Read() MateRead
 	Watch(context.Context) (<-chan struct{}, error)
 }
 
-// MateStatePath is the file the server replaces on each link state.
+// MateStatePath is the file the server replaces on each change of its link's
+// standing and on each Preview build HQ delivers (docs/spec-mate.md §2.8).
 func MateStatePath() string {
 	return filepath.Join(runtime.HomeDir(), ".zcp", "hq", "state.json")
 }
@@ -40,67 +31,62 @@ func MateStatePath() string {
 // MateStateLockPath is held by the supervisor for the server's lifetime.
 func MateStateLockPath() string { return filepath.Join(filepath.Dir(MateStatePath()), "state.lock") }
 
-type fileMateStateSource struct {
-	path, projectID string
+// mateStatePath is HQ's read of the Mate's state under its project key.
+const mateStatePath = "/api/mate/state"
+
+// mateStateAnswerBound is how long a read waits for HQ's answer once
+// connected: the read stands between an agent's call and its answer, and
+// HQ's state read holds its connection about a second at its median.
+const mateStateAnswerBound = 20 * time.Second
+
+type hqMateStateSource struct {
+	client Client
+	open   error
+	file   string
 }
 
-// NewFileMateStateSource reads the file written for projectID.
-func NewFileMateStateSource(path, projectID string) MateStateSource {
-	return fileMateStateSource{path: path, projectID: projectID}
+// NewHQMateStateSource asks the HQ id names for the Mate's state over doer,
+// each call once, and wakes on each replacement of file.
+func NewHQMateStateSource(doer Doer, id Identity, file string) MateStateSource {
+	client, err := Open(doer, id)
+	return hqMateStateSource{client: client.Once().Bounded(hqConnectBound, mateStateAnswerBound), open: err, file: file}
 }
 
-func (s fileMateStateSource) Watch(ctx context.Context) (<-chan struct{}, error) {
-	return WatchReplacedFile(ctx, s.path)
+func (s hqMateStateSource) Watch(ctx context.Context) (<-chan struct{}, error) {
+	return WatchReplacedFile(ctx, s.file)
 }
 
-func (s fileMateStateSource) Read() MateRead {
-	raw, err := os.ReadFile(s.path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return MateRead{}
+// Read is HQ's answer now. HQ not answering is an UnavailableError cause,
+// never an earlier state.
+func (s hqMateStateSource) Read() MateRead {
+	if s.open != nil {
+		return MateRead{Kind: MateUnreadable, Cause: s.open}
 	}
-	if err != nil {
-		return MateRead{Kind: MateUnreadable, Cause: fmt.Errorf("read state file: %w", err)}
-	}
-	doc, err := decodeMateState(raw, s.projectID)
-	if err != nil {
+	var raw json.RawMessage
+	if err := s.client.call.json(context.Background(), http.MethodGet, mateStatePath, s.client.authorization(), nil, &raw); err != nil {
 		return MateRead{Kind: MateUnreadable, Cause: err}
 	}
-	held, err := stateLockHeld(filepath.Join(filepath.Dir(s.path), "state.lock"))
+	read, err := decodeMateAnswer(raw, s.client.id.ProjectID)
 	if err != nil {
-		return MateRead{Kind: MateUnreadable, Cause: fmt.Errorf("read the Mate server's lock: %w", err)}
+		return MateRead{Kind: MateUnreadable, Cause: fmt.Errorf("hq %s: %w", mateStatePath, err)}
 	}
-	if !held {
-		doc.Link, doc.Reason = MateLinkNotLinked, "no_server"
-	}
-	return doc
+	return read
 }
 
-func decodeMateState(raw []byte, projectID string) (MateRead, error) {
+// errNoMate is HQ's answer for a project it holds no Mate on.
+var errNoMate = errors.New("HQ holds no Mate on this project")
+
+func decodeMateAnswer(raw []byte, projectID string) (MateRead, error) {
 	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &fields); err != nil {
-		return MateRead{}, fmt.Errorf("decode document: %w", err)
-	}
-	var doc MateRead
-	if err := json.Unmarshal(fields["link"], &doc.Link); err != nil || (doc.Link != MateLinkLinked && doc.Link != MateLinkNotLinked) {
-		return MateRead{}, errors.New("link must be linked or not-linked")
-	}
-	if reason, ok := fields["reason"]; ok {
-		if err := json.Unmarshal(reason, &doc.Reason); err != nil || jsonNull(reason) {
-			return MateRead{}, errors.New("reason must be a string")
-		}
-	}
-	if heardAt, ok := fields["heardAt"]; ok {
-		if err := json.Unmarshal(heardAt, &doc.HeardAt); err != nil {
-			return MateRead{}, errors.New("heardAt must be a string or null")
-		}
+	if err := json.Unmarshal(raw, &fields); err != nil || fields == nil {
+		return MateRead{}, errors.New("the answer must be an object")
 	}
 	mateRaw, ok := fields["mate"]
 	if !ok {
 		return MateRead{}, errors.New("mate is missing")
 	}
 	if jsonNull(mateRaw) {
-		doc.Kind = MateUnheard
-		return doc, nil
+		return MateRead{}, errNoMate
 	}
 	var required map[string]json.RawMessage
 	if err := json.Unmarshal(mateRaw, &required); err != nil || required == nil {
@@ -119,16 +105,14 @@ func decodeMateState(raw []byte, projectID string) (MateRead, error) {
 	if state.Rev < 0 {
 		return MateRead{}, errors.New("mate.rev must not be negative")
 	}
-	if state.ProjectID == "" || (projectID != "" && state.ProjectID != projectID) {
+	if state.ProjectID == "" || state.ProjectID != projectID {
 		return MateRead{}, errors.New("mate.projectId does not name this project")
 	}
 	if state.Chief != nil && state.Chief.ProjectID == "" {
 		return MateRead{}, errors.New("mate.chief.projectId must be a project ID")
 	}
 	decodeMateFacts(required, &state)
-	read := HeardMateRead(state, doc.Link)
-	read.Reason, read.HeardAt = doc.Reason, doc.HeardAt
-	return read, nil
+	return HeardMateRead(state), nil
 }
 
 func decodeMateFacts(fields map[string]json.RawMessage, state *MateState) {
@@ -221,16 +205,4 @@ func LockMateState(path string) (func(), error) {
 		return nil, fmt.Errorf("mate state lock: take: %w", err)
 	}
 	return func() { _ = f.Close() }, nil
-}
-
-func stateLockHeld(path string) (bool, error) {
-	f, err := os.OpenFile(path, os.O_RDWR, 0)
-	if errors.Is(err, fs.ErrNotExist) {
-		return false, nil
-	}
-	if err != nil {
-		return false, fmt.Errorf("open: %w", err)
-	}
-	defer f.Close()
-	return probeMateStateLock(f)
 }

@@ -9,7 +9,6 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/zeropsio/zcp/internal/hq"
-	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 )
@@ -84,11 +83,11 @@ func RegisterMirror(srv *mcp.Server, httpClient hq.Doer, projectID string) {
 		read := identity.ReadMate()
 		err = mateRepositoryReadError(read)
 		if err != nil {
-			return convertError(causedError(err, platform.ErrAPIError, fmt.Sprintf("The Mate's state could not be read, so whether %s already has a remote is unknown and nothing was asked: %v. Ask again later.", req.Repo, mate.StateReadError(err)), "")), nil, nil
+			return convertError(causedError(err, platform.ErrAPIError, fmt.Sprintf("The Mate's state could not be read, so whether %s already has a remote is unknown and nothing was asked: %v. Ask again later.", req.Repo, err), "")), nil, nil
 		}
 		app, _ := read.App()
 		if app == nil {
-			return convertError(platform.NewPlatformError(platform.ErrPrerequisiteMissing, strings.TrimSpace("HQ holds this Mate in no application yet, so it has no repository to connect and nothing was asked. "+read.Standing()), "")), nil, nil
+			return convertError(platform.NewPlatformError(platform.ErrPrerequisiteMissing, "HQ holds this Mate in no application yet, so it has no repository to connect and nothing was asked.", "")), nil, nil
 		}
 		repos, err := once.AppRepos(ctx, *app)
 		if err != nil {
@@ -97,9 +96,6 @@ func RegisterMirror(srv *mcp.Server, httpClient hq.Doer, projectID string) {
 		answer, err := mirrorAnswerOf(req, repos)
 		if err != nil {
 			return convertError(err), nil, nil
-		}
-		if standing := read.Standing(); standing != "" {
-			answer.NextActions += " " + standing
 		}
 		return jsonResult(answer), nil, nil
 	})

@@ -3,7 +3,6 @@ package tools
 import (
 	"encoding/json"
 	"maps"
-	"os"
 	"strings"
 	"testing"
 
@@ -13,33 +12,21 @@ import (
 
 const actionableProblem = `{"code":"recipe_invalid","what":"The declared minimum CPU is invalid","where":{"appId":"app-1","projectId":"project-1","environment":"Production","service":"api","tier":"production","file":"production/import.yaml","repo":"group","change":7,"head":"bad-head","releaseTag":"v1.2.3","operationId":"operation-1"},"rule":{"source":"zerops-schema","code":"minimum","schemaUrl":"https://schema.example/import.json","schemaDigest":"sha256:abc","schemaPath":"/properties/minCpu/minimum","instancePath":"/services/0/minCpu"},"next":{"actor":"Mate","action":"Correct the minimum CPU and propose the corrected tier","target":"production/import.yaml"},"evidence":{"processId":"process-1","appVersionId":"version-1","logUrl":"https://logs.example/process-1"}}`
 
-// problemState writes the link frame the tool will read.
+// problemState sets the state HQ answers the tool.
 func problemState(t *testing.T, lab *hqLab, fields string) {
 	t.Helper()
 	lab.snapshotMate(t.Context())
-	raw, err := os.ReadFile(lab.rt.HQ.StatePath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var doc struct {
-		Link string                     `json:"link"`
-		Mate map[string]json.RawMessage `json:"mate"`
-	}
-	if err := json.Unmarshal(raw, &doc); err != nil {
-		t.Fatal(err)
-	}
+	mate := lab.hq.answeredMate(t)
 	var extra map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(fields), &extra); err != nil {
 		t.Fatal(err)
 	}
-	maps.Copy(doc.Mate, extra)
-	raw, err = json.Marshal(doc)
+	maps.Copy(mate, extra)
+	raw, err := json.Marshal(mate)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(lab.rt.HQ.StatePath, raw, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	lab.hq.answerMate(raw)
 }
 
 func problemToolResult(t *testing.T, lab *hqLab, fields string, develop bool) string {

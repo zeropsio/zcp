@@ -172,7 +172,7 @@ func noBoard(rt runtime.Info, undone string) string {
 	if !known || app != nil {
 		return ""
 	}
-	return strings.TrimSpace("HQ holds this Mate in no application yet, so it has no board and " + undone + ". " + read.Standing())
+	return "HQ holds this Mate in no application yet, so it has no board and " + undone + "."
 }
 
 // boardListOf tells the open tasks HQ listed, at most boardListMax of them,

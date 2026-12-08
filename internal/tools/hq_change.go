@@ -710,7 +710,7 @@ func passChange(ctx context.Context, stateDir string, c workflow.HQChange, state
 	if outcome != changeStillOpen {
 		return ""
 	}
-	words, now := hqChangeStanding(c, *s, route, leasesOnBranch(stateDir, c.AppID, c.Repo, c.Branch), mergeGuidanceOf(hq.HeardMateRead(state, hq.MateLinkLinked)))
+	words, now := hqChangeStanding(c, *s, route, leasesOnBranch(stateDir, c.AppID, c.Repo, c.Branch), mergeGuidanceOf(hq.HeardMateRead(state)))
 	if c.Told == nil || *c.Told != now {
 		_ = workflow.UpsertHQChange(stateDir, c.AppID, c.Repo, c.Number, func(kept *workflow.HQChange, existed bool) error {
 			if !existed || kept.StateRev > state.Rev {

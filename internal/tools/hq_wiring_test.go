@@ -954,9 +954,7 @@ func TestStatus_AWiredPairNotReadYetAsksHQHowItsCodeIsKept(t *testing.T) {
 			}
 			lab.hq.keepOn(hq.RepoOrigin{URL: github, Mode: hq.OriginOnGitHub})
 			if tc.down {
-				if err := os.Remove(lab.rt.HQ.StatePath); err != nil {
-					t.Fatal(err)
-				}
+				lab.hq.answerMate(nil)
 			} else {
 				lab.snapshotMate(t.Context())
 			}

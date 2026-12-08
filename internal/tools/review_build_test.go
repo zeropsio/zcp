@@ -409,12 +409,19 @@ func TestReviewStage_RBListener_PooledListenerNeedsCandidatePort(t *testing.T) {
 	}
 }
 
+// previewStateFixture is HQ's answer to the Mate's state read; while Down,
+// HQ does not answer it.
 type previewStateFixture struct {
-	Link string        `json:"link"`
 	Mate *hq.MateState `json:"mate"`
+	Down bool          `json:"-"`
 }
 
-func (s *previewStateFixture) read() hq.MateRead { return hq.HeardMateRead(*s.Mate, s.Link) }
+func (s *previewStateFixture) read() hq.MateRead {
+	if s.Down {
+		return hq.MateRead{Cause: &hq.UnavailableError{Code: "unavailable"}}
+	}
+	return hq.HeardMateRead(*s.Mate)
+}
 
 func previewTestState(t *testing.T, builds string) previewStateFixture {
 	t.Helper()
@@ -467,21 +474,20 @@ func TestPreviewAdmission_RBAdmission_QueueStartsTheExactBuild(t *testing.T) {
 	queued := previewTestState(t, hqtest.PreviewQueued).Mate.PreviewBuilds[0]
 	building := previewTestState(t, hqtest.PreviewBuilding).Mate.PreviewBuilds[0]
 	for _, tc := range []struct {
-		name, link string
-		build      hq.PreviewBuild
-		want       previewAction
+		name  string
+		build hq.PreviewBuild
+		want  previewAction
 	}{
-		{"described change alone", "linked", hq.PreviewBuild{Repo: "code", Head: queued.Head, Origin: "accept", State: "queued"}, previewIgnore},
-		{"queued Accept", "linked", queued, previewTake},
-		{"queued Rebuild", "linked", hq.PreviewBuild{ID: queued.ID, Repo: queued.Repo, Head: queued.Head, Origin: "rebuild", State: "queued"}, previewTake},
-		{"work origin", "linked", hq.PreviewBuild{ID: queued.ID, Repo: queued.Repo, Head: queued.Head, Origin: "work", State: "queued"}, previewIgnore},
-		{"disconnected queue", "pending", queued, previewIgnore},
-		{"existing take", "linked", building, previewResume},
-		{"stopped", "linked", hq.PreviewBuild{ID: queued.ID, Repo: queued.Repo, Head: queued.Head, Origin: "accept", State: "stopped"}, previewIgnore},
+		{"described change alone", hq.PreviewBuild{Repo: "code", Head: queued.Head, Origin: "accept", State: "queued"}, previewIgnore},
+		{"queued Accept", queued, previewTake},
+		{"queued Rebuild", hq.PreviewBuild{ID: queued.ID, Repo: queued.Repo, Head: queued.Head, Origin: "rebuild", State: "queued"}, previewTake},
+		{"work origin", hq.PreviewBuild{ID: queued.ID, Repo: queued.Repo, Head: queued.Head, Origin: "work", State: "queued"}, previewIgnore},
+		{"existing take", building, previewResume},
+		{"stopped", hq.PreviewBuild{ID: queued.ID, Repo: queued.Repo, Head: queued.Head, Origin: "accept", State: "stopped"}, previewIgnore},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := previewAdmission(tc.link, tc.build); got != tc.want {
+			if got := previewAdmission(tc.build); got != tc.want {
 				t.Errorf("action = %v, want %v", got, tc.want)
 			}
 		})
@@ -3036,11 +3042,11 @@ func TestPreviewBuild_RBSettlement_ReportsTheObservedResult(t *testing.T) {
 func TestPreviewWatch_RBRelink_ReturnClaimsQueuedBuildsOldestFirst(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name, initialLink string
-		withStage         bool
+		name                   string
+		initialDown, withStage bool
 	}{
-		{"link returns with queued stage builds", hq.MateLinkNotLinked, true},
-		{"observer starts on a linked Mate", hq.MateLinkLinked, false},
+		{"HQ answers again with queued stage builds", true, true},
+		{"observer starts with HQ answering", false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -3054,7 +3060,7 @@ func TestPreviewWatch_RBRelink_ReturnClaimsQueuedBuildsOldestFirst(t *testing.T)
 					}
 				}
 				state := previewTestState(t, hqtest.PreviewQueued)
-				state.Link = tc.initialLink
+				state.Down = tc.initialDown
 				const oldest, newest = "older", "newer"
 				state.Mate.PreviewBuilds[0].ID = oldest
 				second := state.Mate.PreviewBuilds[0]
@@ -3108,11 +3114,11 @@ func TestPreviewWatch_RBRelink_ReturnClaimsQueuedBuildsOldestFirst(t *testing.T)
 					log: func(line string) { t.Log(line) }, jobs: make(map[string]*previewJob), retry: make(chan previewRetry), done: make(chan previewDone)}
 				go o.run(ctx, changed, nil)
 				synctest.Wait()
-				if tc.initialLink == hq.MateLinkNotLinked {
+				if tc.initialDown {
 					if len(claimed) != 0 {
 						t.Fatalf("claims while offline: %v", claimed)
 					}
-					state.Link = hq.MateLinkLinked
+					state.Down = false
 					changed <- struct{}{}
 					synctest.Wait()
 				}
@@ -3135,7 +3141,7 @@ func TestPreviewWatch_RBRelink_ReturnClaimsQueuedBuildsOldestFirst(t *testing.T)
 				// A wake before HQ's replacement lands can still read the old queue.
 				changed <- struct{}{}
 				synctest.Wait()
-				state.Link = hq.MateLinkNotLinked
+				state.Down = true
 				changed <- struct{}{}
 				synctest.Wait()
 				building := ""
@@ -3184,7 +3190,7 @@ func TestPreviewWatch_RBQueue_NextPassCanTakeAfterAnUnsentJob(t *testing.T) {
 							case <-finishRead:
 							case <-ctx.Done():
 							}
-							return hq.MateRead{Kind: hq.MateUnheard, Link: hq.MateLinkNotLinked}
+							return hq.MateRead{Cause: &hq.UnavailableError{Code: "unavailable"}}
 						}
 						return hq.MateRead{Kind: hq.MateUnreadable, Cause: errors.New("the link state is temporarily unreadable")}
 					}
@@ -3214,6 +3220,9 @@ func TestPreviewWatch_RBQueue_NextPassCanTakeAfterAnUnsentJob(t *testing.T) {
 				o := previewObserver{read: read, deps: func(context.Context) (devGitDeps, bool) { return d, true },
 					log: func(line string) {
 						t.Log(line)
+						if strings.HasPrefix(line, "read Preview build state") {
+							return
+						}
 						select {
 						case failed <- struct{}{}:
 						default:
@@ -3222,11 +3231,11 @@ func TestPreviewWatch_RBQueue_NextPassCanTakeAfterAnUnsentJob(t *testing.T) {
 				go o.run(ctx, changed, nil)
 				synctest.Wait()
 				if tc.hqBusy {
-					state.Link = hq.MateLinkNotLinked
+					state.Down = true
 					changed <- struct{}{}
 					<-failed
 					synctest.Wait()
-					state.Link = hq.MateLinkLinked
+					state.Down = false
 				}
 				if len(state.Mate.PreviewBuilds) != 1 {
 					t.Fatal("build settled on the first pass")
@@ -3345,28 +3354,25 @@ func TestReviewWatch_RBWatch_Ended_ContinuesReading(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/review_build_watch.go | if read.Kind == hq.MateUnreadable { → if read.Kind != hq.MateUnreadable {
-func TestPreviewWatch_RBStateRead_UnreadableLinkIsJournaled(t *testing.T) {
+// witness: internal/tools/review_build_watch.go | if err := read.Err(); err != nil { → if err := read.Err(); err != nil && false {
+func TestPreviewWatch_RBStateRead_UnreadStateIsJournaled(t *testing.T) {
 	t.Parallel()
+	state := previewTestState(t, "")
 	for _, tc := range []struct {
-		err     error
-		journal bool
+		name    string
+		read    hq.MateRead
+		journal string
 	}{
-		{fmt.Errorf("read initial state: %w", hq.ErrMateStateAbsent), false},
-		{errors.New("decode mate: invalid state"), true},
+		{"HQ unavailable", hq.MateRead{Cause: &hq.UnavailableError{Code: "unavailable", Err: errors.New("connection refused")}}, "connection refused"},
+		{"undecodable answer", hq.MateRead{Cause: errors.New("decode mate: invalid state")}, "invalid state"},
+		{"heard", state.read(), ""},
 	} {
 		var line string
-		o := previewObserver{read: func() hq.MateRead {
-			if tc.journal {
-				return hq.MateRead{Kind: hq.MateUnreadable, Cause: tc.err}
-			}
-			return hq.MateRead{}
-		},
-			log: func(message string) { line = message }}
+		o := previewObserver{read: func() hq.MateRead { return tc.read }, log: func(message string) { line = message }}
 		o.look(t.Context(), true)
-		if tc.journal && (!strings.Contains(line, "Preview build state") || !strings.Contains(line, tc.err.Error())) ||
-			!tc.journal && line != "" {
-			t.Errorf("reading %v logged %q, want diagnostic: %t", tc.err, line, tc.journal)
+		if tc.journal != "" && (!strings.Contains(line, "Preview build state") || !strings.Contains(line, tc.journal)) ||
+			tc.journal == "" && line != "" {
+			t.Errorf("%s logged %q, want %q", tc.name, line, tc.journal)
 		}
 	}
 }

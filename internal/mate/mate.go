@@ -467,13 +467,12 @@ func installedPackageIn(dir string) (installedPackage, string, error) {
 // start — the unit's supervisor, a plain shell — never inherits the origin the
 // server publishes to its children.
 func HQIdentity(getenv func(string) string) hq.Identity {
-	id := hq.IdentityFrom(getenv)
-	if id.Origin == "" {
+	return hq.IdentityFrom(getenv, func() string {
 		if pkg, _, err := installedPackageIn(CurrentLink()); err == nil {
-			id.Origin = strings.TrimRight(strings.TrimSpace(pkg.Mate.HQOrigin), "/")
+			return pkg.Mate.HQOrigin
 		}
-	}
-	return id
+		return ""
+	})
 }
 
 // Replacing says what StageRelease does with a directory that holds the

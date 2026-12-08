@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 )
 
@@ -41,20 +42,24 @@ type Identity struct {
 	// that resolved the project sets it; nothing else needs it, so check()
 	// does not.
 	OrgID string
-	// State is the Mate server's last state and link standing.
+	// State is the Mate's state, asked of HQ at each read.
 	State MateStateSource
 }
 
 // IdentityFrom reads the identity from getenv — in a container the live env
-// store, so a regenerated key is the one presented.
-func IdentityFrom(getenv func(string) string) Identity {
-	return Identity{
+// store, so a regenerated key is the one presented — with HQ's origin from
+// declared when getenv names none.
+func IdentityFrom(getenv func(string) string, declared func() string) Identity {
+	id := Identity{
 		Origin:    strings.TrimRight(strings.TrimSpace(getenv(EnvOrigin)), "/"),
 		Key:       strings.TrimSpace(getenv(EnvKey)),
 		ProjectID: strings.TrimSpace(getenv(EnvProjectID)),
-
-		State: NewFileMateStateSource(MateStatePath(), strings.TrimSpace(getenv(EnvProjectID))),
 	}
+	if id.Origin == "" {
+		id.Origin = strings.TrimRight(strings.TrimSpace(declared()), "/")
+	}
+	id.State = NewHQMateStateSource(http.DefaultClient, id, MateStatePath())
+	return id
 }
 
 // check says what the identity lacks, or nil.

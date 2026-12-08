@@ -282,7 +282,7 @@ func TestInventory_INSettled_ReportsGitHeads(t *testing.T) {
 	}
 }
 
-// witness: internal/ops/inventory_settlement.go | if !read.Current() { → if read.Kind != hq.MateHeard {
+// witness: internal/ops/inventory_settlement.go | return read.FactError("appId") → return nil
 func TestInventory_INPrune_UsesHQBranchAnswers(t *testing.T) {
 	t.Parallel()
 	const repo, branch = "code", "topic"
@@ -303,11 +303,11 @@ func TestInventory_INPrune_UsesHQBranchAnswers(t *testing.T) {
 		name, facts, want string
 		answer            *hq.InventoryBranch
 		changes           []hq.MateChange
-		stale, otherApp   bool
+		down, otherApp    bool
 	}{
 		{name: "merged beyond recent changes", answer: &merged, changes: later, want: landed},
 		{name: "closed", answer: &closed, want: head},
-		{name: "already heard before disconnection", answer: &merged, stale: true},
+		{name: "HQ unavailable", answer: &merged, down: true},
 		{name: "recent change with no answer", changes: recent, facts: candidate + inventorySplitPatches},
 		{name: "eleven later settlements with no answer", changes: later},
 		{name: "open even after the patches landed", answer: &open, changes: recent, facts: candidate + inventorySplitPatches},
@@ -324,19 +324,19 @@ func TestInventory_INPrune_UsesHQBranchAnswers(t *testing.T) {
 			if tt.answer != nil {
 				state.InventoryBranches = []hq.InventoryBranch{*tt.answer}
 			}
-			link := hq.MateLinkLinked
-			if tt.stale {
-				link = hq.MateLinkNotLinked
+			read := hq.HeardMateRead(state)
+			if tt.down {
+				read = hq.MateRead{Cause: &hq.UnavailableError{Code: "unavailable"}}
 			}
 			service := InventoryService{Host: "dev", App: app, Repo: repo, Root: "/checkout"}
 			if tt.otherApp {
 				service.App = "other"
 			}
 			ssh := &mockSSHDeployer{output: []byte(tt.facts)}
-			err := PruneInventoryBranches(t.Context(), LeaseDeps{SSH: ssh, StateDir: t.TempDir()}, hq.HeardMateRead(state, link), []InventoryService{service})
-			if tt.stale {
-				if err == nil || !strings.Contains(err.Error(), "last heard state") {
-					t.Errorf("stale read: %v, want the link standing", err)
+			err := PruneInventoryBranches(t.Context(), LeaseDeps{SSH: ssh, StateDir: t.TempDir()}, read, []InventoryService{service})
+			if tt.down {
+				if !hq.IsUnavailable(err) {
+					t.Errorf("read HQ did not answer: %v, want HQ unavailable", err)
 				}
 			} else if err != nil {
 				t.Fatal(err)

@@ -129,12 +129,10 @@ func handleOpenChange(
 			"Select a copy of a repository in this Mate's application."), WithRecoveryStatus()), nil, nil
 	}
 	learnSettled := func() {
-		if read.Current() {
-			result.Landed = learnRepoLandings(ctx, stateDir, target.AppID, keptBefore, state, place)
-		}
+		result.Landed = learnRepoLandings(ctx, stateDir, target.AppID, keptBefore, state, place)
 	}
 	origin := ""
-	if target.Pair != nil && read.Current() {
+	if target.Pair != nil {
 		recordHQOrigin(stateDir, target.Pair, state)
 	}
 	if kept, ok := hqOriginIn(state, &workflow.HQRepoRef{AppID: target.AppID, Repo: target.Repo}); ok {

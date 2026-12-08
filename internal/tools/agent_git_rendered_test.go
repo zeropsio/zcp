@@ -68,7 +68,7 @@ func TestAgentGitTexts_RenderedCommandsRunInTheService(t *testing.T) {
 		texts["standingWords conflict, "+name] = standingWords("draft #6", "badge", conflict, workflow.HQChangeTold{}, route, nil, mergeGuidance{known: true})
 		texts["mainTakesTheMerge, "+name] = mainTakesTheMerge(route)
 		opened := hq.OpenedChange{Change: hq.Change{Repo: "appdev", Number: 1, Branch: "fix-login"}}
-		texts["openChangeWords, existing, "+name] = openChangeWords(changeTarget{Repo: "appdev", Branch: "fix-login"}, "", route, nil, opened, "", hq.HeardMateRead(hq.MateState{}, hq.MateLinkLinked), false)
+		texts["openChangeWords, existing, "+name] = openChangeWords(changeTarget{Repo: "appdev", Branch: "fix-login"}, "", route, nil, opened, "", hq.HeardMateRead(hq.MateState{}), false)
 	}
 	texts["corePushWords, its leases"] = corePushWords(6, 5, "badge", plain, []string{"webpool-3", "boxpool-6"}, false)
 	texts["standingWords behind, its leases"] = standingWords("draft #6", "badge", behind, workflow.HQChangeTold{}, plain, []string{"webpool-3"}, mergeGuidance{known: true})

@@ -3,7 +3,6 @@
 package tools
 
 import (
-	"os"
 	"strings"
 	"testing"
 
@@ -111,9 +110,7 @@ func TestProductionGuidance_HQUnavailableIsUnknown(t *testing.T) {
 	t.Parallel()
 	lab := newHQLab(t)
 	lab.wire()
-	if err := os.Remove(lab.rt.HQ.StatePath); err != nil {
-		t.Fatal(err)
-	}
+	lab.hq.answerMate(nil)
 	text := hqLaunchProductionNextStep(lab.hq.srv.Client(), lab.rt, lab.stateDir)
 	if !strings.Contains(text, "could not read") || !strings.Contains(text, "Ask again") || strings.Contains(text, "none of this Mate's work") {
 		t.Fatalf("HQ's failure must be visible, with a manual next step: %s", text)

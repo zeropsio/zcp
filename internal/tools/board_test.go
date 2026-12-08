@@ -6,13 +6,13 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/zeropsio/zcp/internal/hq/hqtest"
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/runtime"
 )
@@ -41,26 +41,23 @@ func (h *boardHQ) seen() []string {
 	return append([]string(nil), h.requests...)
 }
 
-// boardRuntime is a Mate's container linked to HQ, its state heard: HQ holds
+// boardRuntime is a Mate's container whose HQ answers its state: HQ holds
 // it in an application when app is true, in none when false.
 func boardRuntime(t *testing.T, app bool) runtime.Info {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "state.json")
 	var appID any
 	if app {
 		appID = "app-1"
 	}
-	raw, err := json.Marshal(map[string]any{"link": "linked", "mate": map[string]any{
+	raw, err := json.Marshal(map[string]any{
 		"rev": 1, "projectId": "mate-1", "appId": appID, "repos": []any{}, "changes": []any{}, "chief": nil,
-	}})
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, raw, 0o600); err != nil {
-		t.Fatal(err)
-	}
 	return runtime.Info{InContainer: true, MateEnabled: true,
-		HQ: &runtime.HQLink{Origin: "https://hq.example", ProjectID: "mate-1", Key: "unit-key", StatePath: path}}
+		HQ: &runtime.HQLink{Origin: "https://hq.example", ProjectID: "mate-1", Key: "unit-key",
+			StatePath: filepath.Join(t.TempDir(), "state.json"), HTTP: hqtest.StateHQ(string(raw), nil)}}
 }
 
 // callBoard calls one board tool with args on a server RegisterBoard alone

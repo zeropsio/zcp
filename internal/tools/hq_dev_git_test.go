@@ -7,9 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
-	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -155,9 +153,7 @@ func TestMateService_AStartThatDidNotSettleIsTakenAgainOnlyOnceItsWaitIsOver(t *
 		lab.ssh.mu.Unlock()
 		d, ok := lab.devGitDeps(ctx)
 		if len(sessions) == 1 {
-			if err := os.Remove(filepath.Join(filepath.Dir(lab.rt.HQ.StatePath), "state.json")); err != nil {
-				t.Fatal(err)
-			}
+			lab.hq.answerMate(nil)
 		}
 		return d, ok
 	}

@@ -202,8 +202,10 @@ type previewObserver struct {
 	workers sync.WaitGroup
 }
 
-// KeepMatePreviewBuild watches the link's actionable list. The observer owns
-// one runner per build ID and the clock for their bounded retries.
+// KeepMatePreviewBuild asks HQ for the actionable list at its start, after the
+// stand-up and on each wake from the Mate's server (hq.MateStateSource). The
+// observer owns one runner per build ID and the clock for their bounded
+// retries.
 func KeepMatePreviewBuild(ctx context.Context, env func() func(string) string, standupDone <-chan struct{}, log func(string)) {
 	rt := runtime.DetectFrom(env())
 	if !rt.InContainer || !rt.MateEnabled {
@@ -315,13 +317,13 @@ func (o *previewObserver) end(id string, job *previewJob) {
 
 func (o *previewObserver) look(ctx context.Context, woke bool) {
 	read := o.read()
-	if read.Kind == hq.MateUnreadable {
-		o.log(fmt.Sprintf("read Preview build state: %v", read.Err()))
+	if err := read.Err(); err != nil {
+		o.log(fmt.Sprintf("read Preview build state: %v", err))
 		return
 	}
 	builds, buildsKnown := read.PreviewBuilds()
 	app, appKnown := read.App()
-	if !read.Current() || !buildsKnown || builds == nil || !appKnown {
+	if !buildsKnown || builds == nil || !appKnown {
 		return
 	}
 	for id, job := range o.jobs {
@@ -330,7 +332,7 @@ func (o *previewObserver) look(ctx context.Context, woke bool) {
 			continue
 		}
 		build := previewBuildOn(builds, id)
-		if app == nil || build == nil || build.Head != job.head || previewAdmission(read.Link, *build) == previewIgnore {
+		if app == nil || build == nil || build.Head != job.head || previewAdmission(*build) == previewIgnore {
 			job.cancel()
 			if job.running() {
 				job.state = jobWithdrawn
@@ -352,7 +354,7 @@ func (o *previewObserver) look(ctx context.Context, woke bool) {
 	// HQ supplies the list oldest first. Hold one turn through Take so
 	// worker scheduling cannot reverse that order.
 	for _, build := range builds {
-		action := previewAdmission(read.Link, build)
+		action := previewAdmission(build)
 		if o.jobs[build.ID] != nil || action == previewIgnore {
 			continue
 		}

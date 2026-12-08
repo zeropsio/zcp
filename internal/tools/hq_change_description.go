@@ -528,7 +528,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	if stateErr != nil {
 		return jsonResult(changeDescriptionResult{Service: service, Parts: parts, Message: describeStateUnknown(describedWhere(target), stateErr)}), nil, nil
 	}
-	if read.Current() && openedPick == nil {
+	if openedPick == nil {
 		place := repoDevHost(stateDir, target.AppID, target.Repo).readingCopy(classicCopyRead(ctx, ops.LeaseDeps{SSH: ssh, StateDir: stateDir}, rt), target.Repo)
 		if learned := learnDescribedLandings(stateDir, target, kept, state, place); learned != "" {
 			return jsonResult(changeDescriptionResult{

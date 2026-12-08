@@ -5,9 +5,9 @@ package tools
 import (
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/workflow"
@@ -90,33 +90,17 @@ func TestDescribeChange_PicturePrunedWhileDescribing(t *testing.T) {
 	lab := openedLab(t)
 	kept := keptScreenshot(t, lab.stateDir, []byte("\x89PNG\r\n\x1a\n-kept"), 800, 600)
 	gone := keptScreenshot(t, lab.stateDir, []byte("\x89PNG\r\n\x1a\n-pruned"), 800, 600)
-	// The state read blocks until the prune has happened, after the quick check.
-	path := lab.rt.HQ.StatePath
-	state, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Remove(path); err != nil {
-		t.Fatal(err)
-	}
-	if err := exec.CommandContext(t.Context(), "mkfifo", path).Run(); err != nil {
-		t.Fatal(err)
-	}
+	// HQ answers the state read only after the prune has happened, after the
+	// quick check.
+	var once sync.Once
 	pruned := make(chan error, 1)
-	go func() {
-		file, openErr := os.OpenFile(path, os.O_WRONLY, 0)
-		if openErr != nil {
-			pruned <- openErr
-			return
+	lab.hq.mu.Lock()
+	lab.hq.before = func(r *http.Request) {
+		if r.URL.Path == "/api/mate/state" {
+			once.Do(func() { pruned <- os.Remove(filepath.Join(lab.stateDir, "pictures", gone+".png")) })
 		}
-		defer file.Close()
-		if removeErr := os.Remove(filepath.Join(lab.stateDir, "pictures", gone+".png")); removeErr != nil {
-			pruned <- removeErr
-			return
-		}
-		_, writeErr := file.Write(state)
-		pruned <- writeErr
-	}()
+	}
+	lab.hq.mu.Unlock()
 
 	text, isError := lab.describeTitled("", "", "![after]("+kept+")\n![before]("+gone+")")
 	if err := <-pruned; err != nil {

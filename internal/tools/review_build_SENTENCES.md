@@ -34,8 +34,8 @@ The key after a sentence is its row in docs/spec-mate.md §2.8a.6; a sentence wi
 - RB-UPDATE — A take an older zcp recorded is read by the same rows: its candidate is found under the same name and submitted only where the stage has none. Breaks: a zcp update under a running build builds it twice or loses it. (B4, P2, P5)
 - RB-DEVWATCH — The dev git observer reads a replacement when its state watch reopens or uses its retry wake when reopening fails.
 - RB-WATCH — The Preview observer reads a replacement when its state watch reopens or uses its stand-up wake when reopening fails. (B1)
-- RB-STATEREAD — An unreadable Mate link state is journaled so an observer blocked from taking or resuming a Preview build can be diagnosed. An absent startup state is expected. (B1)
-- RB-RELINK — When the Mate links, the Preview observer takes builds left in its queue once each, oldest first. A later link return does not take those builds again. (B1)
+- RB-STATEREAD — A Mate's state HQ did not answer or answered undecodably is journaled so an observer blocked from taking or resuming a Preview build can be diagnosed. A heard state logs nothing. (B1)
+- RB-RELINK — When HQ answers the Mate's state again, the Preview observer takes builds left in its queue once each, oldest first. A later return does not take those builds again. (B1)
 - RB-QUEUE — A fresh observer wake can resume a queued build whose Take could not have been recorded, even if the wake arrives as the job exits. A refused or possibly recorded Take is kept until HQ retires the build. (B3)
 - RB-DESCRIBEHEAD — A description write addresses the checkout’s captured head so HQ refuses words for a moved change.
 - RB-PART — A part’s state changes only by the rows of its table. A part of this run that gave its stages up is read again and never submitted again. Breaks: a stage gets two builds of one take. (P1 to P12)

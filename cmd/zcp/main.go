@@ -510,8 +510,7 @@ func runServer(mcpStdout io.Writer, tel telemetry.Emitter) (*server.Server, erro
 	return srv, err
 }
 
-// chiefAccess reports whether this project is the Chief, from the state the
-// Mate's server last heard.
+// chiefAccess reports whether this project is the Chief, as HQ answers it.
 func chiefAccess(id hq.Identity, stderr io.Writer) bool {
 	if id.ProjectID == "" || id.Key == "" {
 		return false
@@ -519,11 +518,8 @@ func chiefAccess(id hq.Identity, stderr io.Writer) bool {
 	read := id.ReadMate()
 	chief, known := read.Chief()
 	if !known {
-		fmt.Fprintf(stderr, "zcp: %v; serving the single-project surface\n", mate.StateReadError(read.Err()))
+		fmt.Fprintf(stderr, "zcp: %v; serving the single-project surface\n", read.Err())
 		return false
-	}
-	if standing := read.Standing(); standing != "" {
-		fmt.Fprintln(stderr, "zcp:", standing)
 	}
 	return chief != nil && chief.ProjectID == id.ProjectID
 }

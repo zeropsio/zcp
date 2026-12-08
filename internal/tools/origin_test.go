@@ -6,8 +6,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -52,25 +50,15 @@ func originHQIn(t *testing.T, stateDir, repos string) (srv *mcp.Server, others f
 	body += "}"
 	var mu sync.Mutex
 	var unexpected []string
-	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	fake := httptest.NewServer(hqtest.StateRoute(body, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		unexpected = append(unexpected, r.Method+" "+r.URL.Path)
 		mu.Unlock()
 		w.WriteHeader(http.StatusNotFound)
-	}))
+	})))
 	t.Cleanup(fake.Close)
 	hqtest.Link(t, fake.URL, "P_MATE", "good")
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	path := filepath.Join(home, ".zcp", "hq", "state.json")
-	release, err := hq.LockMateState(filepath.Join(filepath.Dir(path), "state.lock"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(release)
-	if err := os.WriteFile(path, []byte(`{"link":"linked","mate":`+body+`}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	t.Setenv("HOME", t.TempDir())
 	srv = mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1"}, nil)
 	RegisterOrigin(srv, fake.Client(), "P_MATE", labOrg, stateDir)
 	return srv, func() []string {

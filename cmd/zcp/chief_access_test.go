@@ -4,41 +4,32 @@ package main
 
 import (
 	"bytes"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/hq/hqtest"
 )
 
 func TestChiefAccess_TheChiefHQNamesDecidesWhetherThisProjectServesOrgMode(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name       string
-		body       string
+		mate       string
 		wantChief  bool
 		wantStderr string
 	}{
-		{name: "a Chief naming this project is the Chief", body: `{"link":"linked","mate":{"rev":1,"projectId":"p-me","appId":null,"repos":[],"changes":[],"chief":{"projectId":"p-me"}}}`, wantChief: true},
-		{name: "a Chief naming another project is no Chief", body: `{"link":"linked","mate":{"rev":1,"projectId":"p-me","appId":null,"repos":[],"changes":[],"chief":{"projectId":"p-other"}}}`},
-		{name: "no Chief named is no Chief", body: `{"link":"linked","mate":{"rev":1,"projectId":"p-me","appId":null,"repos":[],"changes":[],"chief":null}}`},
-		{name: "an unreadable state is no Chief, and says so", body: `{}`, wantStderr: "serving the single-project surface"},
+		{name: "a Chief naming this project is the Chief", mate: `{"rev":1,"projectId":"p-me","appId":null,"repos":[],"changes":[],"chief":{"projectId":"p-me"}}`, wantChief: true},
+		{name: "a Chief naming another project is no Chief", mate: `{"rev":1,"projectId":"p-me","appId":null,"repos":[],"changes":[],"chief":{"projectId":"p-other"}}`},
+		{name: "no Chief named is no Chief", mate: `{"rev":1,"projectId":"p-me","appId":null,"repos":[],"changes":[],"chief":null}`},
+		{name: "a state HQ did not answer is no Chief, and says so", mate: "", wantStderr: "serving the single-project surface"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			dir := t.TempDir()
-			path := filepath.Join(dir, "state.json")
-			if err := os.WriteFile(path, []byte(tt.body), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			release, err := hq.LockMateState(filepath.Join(dir, "state.lock"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(release)
-			id := hq.Identity{Key: "project-key", ProjectID: "p-me", State: hq.NewFileMateStateSource(path, "p-me")}
+			id := hq.Identity{Origin: "https://hq.example.test", Key: "project-key", ProjectID: "p-me"}
+			id.State = hq.NewHQMateStateSource(hqtest.StateHQ(tt.mate, nil), id, filepath.Join(t.TempDir(), "state.json"))
 			var stderr bytes.Buffer
 
 			chief := chiefAccess(id, &stderr)

@@ -251,7 +251,7 @@ func watchMateState(ctx context.Context, watch func(context.Context) (<-chan str
 func devGitStateChanged(rt runtime.Info, stateDir string) bool {
 	read := hqIdentity(rt).ReadMate()
 	app, known := read.App()
-	if !read.Current() || !known {
+	if !known {
 		return false
 	}
 	state, _ := read.Heard()
@@ -333,12 +333,8 @@ func startPairDevGit(
 		return strings.Join(said, "; "), settled
 	}
 	read := self()
-	if !read.Current() {
-		say(read.Standing())
-		return strings.Join(said, "; "), false
-	}
 	if err := mateRepositoryReadError(read); err != nil {
-		say(mate.StateReadError(err).Error())
+		say(err.Error())
 		return strings.Join(said, "; "), false
 	}
 	state, _ := read.Heard()

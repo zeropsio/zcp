@@ -51,7 +51,7 @@ func releaseSettledLeases(
 	release leaseBranchRelease,
 ) []string {
 	appID, known := frame.App()
-	if release == nil || readState == nil || !frame.Current() || !known || appID == nil {
+	if release == nil || readState == nil || !known || appID == nil {
 		return nil
 	}
 	var lines []string
@@ -68,7 +68,7 @@ func releaseSettledLeases(
 			group.leases = leases
 			read := readState()
 			currentApp, known := read.App()
-			if !read.Current() || !known || currentApp == nil || *currentApp != *appID {
+			if !known || currentApp == nil || *currentApp != *appID {
 				return false
 			}
 			latest, _ := read.InventoryBranch(group.repo, group.branch)
@@ -197,7 +197,8 @@ func releaseOutcomeWords(outcome string) string {
 	}
 }
 
-// followLeaseSettlement is the Mate service's look at the latest state file.
+// followLeaseSettlement is the Mate service's look, at each wake, at the
+// branches HQ answers settled.
 func followLeaseSettlement(ctx context.Context, d devGitDeps) []string {
 	if d.release == nil {
 		return nil
@@ -207,25 +208,25 @@ func followLeaseSettlement(ctx context.Context, d devGitDeps) []string {
 		return nil
 	}
 	read := hqc.ReadMate()
-	if !read.Current() {
+	if read.Err() != nil {
 		return []string{read.Standing()}
 	}
 	lines := releaseSettledLeases(ctx, d.stateDir, read, hqc.ReadMate, d.release)
 	if d.client != nil && d.ssh != nil {
-		if err := pruneSettledBranches(ctx, d, hqc); err != nil {
+		if err := pruneSettledBranches(ctx, d, hqc.Address(), read); err != nil {
 			lines = append(lines, fmt.Sprintf("settled Git branches: %v", err))
 		}
 	}
 	return lines
 }
 
-func pruneSettledBranches(ctx context.Context, d devGitDeps, hqc hq.Client) error {
-	services, err := InventoryServices(d.stateDir, hqc.Address())
+func pruneSettledBranches(ctx context.Context, d devGitDeps, address string, read hq.MateRead) error {
+	services, err := InventoryServices(d.stateDir, address)
 	if err != nil {
 		return fmt.Errorf("find dev checkouts: %w", err)
 	}
 	deps := LeaseDepsFor(d.client, d.rt.ProjectID, d.stateDir, ops.NewSwarmFactory(&http.Client{Timeout: ops.LeaseCallTimeout}), nil, d.ssh, d.rt)
-	if err := ops.PruneInventoryBranches(ctx, deps, hqc.ReadMate(), services); err != nil {
+	if err := ops.PruneInventoryBranches(ctx, deps, read, services); err != nil {
 		return fmt.Errorf("prune local refs: %w", err)
 	}
 	return nil

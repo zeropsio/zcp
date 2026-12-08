@@ -5,13 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/hq/hqtest"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -36,14 +36,13 @@ func TestOpenBoundTask_HCTaskRead_AsksOnlyForAKnownOpenChange(t *testing.T) {
 		number             int
 		noAddress          bool
 	}{
-		{name: "absent", why: "has not written", noAddress: true},
-		{name: "unheard", read: hq.MateRead{Kind: hq.MateUnheard, Reason: "starting"}, why: "starting"},
+		{name: "nothing read", why: "not read from HQ", noAddress: true},
+		{name: "HQ unavailable", read: hq.MateRead{Cause: &hq.UnavailableError{Code: "unavailable"}}, why: "not read from HQ"},
 		{name: "unreadable", read: hq.MateRead{Kind: hq.MateUnreadable, Cause: errors.New("invalid project")}, why: "invalid project"},
-		{name: "outside this Mate's application", read: hq.HeardMateRead(hq.MateState{}, hq.MateLinkLinked), why: "outside this Mate's application"},
-		{name: "known absence", read: hq.HeardMateRead(hq.MateState{AppID: &app}, hq.MateLinkLinked)},
-		{name: "open", read: hq.HeardMateRead(open, hq.MateLinkLinked), number: 7},
-		{name: "open with no HQ address", read: hq.HeardMateRead(open, hq.MateLinkLinked), noAddress: true, linkErr: "cannot address its HQ"},
-		{name: "last heard open", read: hq.HeardMateRead(open, hq.MateLinkNotLinked), number: 7},
+		{name: "outside this Mate's application", read: hq.HeardMateRead(hq.MateState{}), why: "outside this Mate's application"},
+		{name: "known absence", read: hq.HeardMateRead(hq.MateState{AppID: &app})},
+		{name: "open", read: hq.HeardMateRead(open), number: 7},
+		{name: "open with no HQ address", read: hq.HeardMateRead(open), noAddress: true, linkErr: "cannot address its HQ"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -96,30 +95,27 @@ func TestOpenBoundTask_HCTaskRead_AsksOnlyForAKnownOpenChange(t *testing.T) {
 func TestWhere_HCStateRead_NamesUnreadFacts(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name, body, unread string
+		name, mate, unread string
 		wantChanges        bool
 	}{
-		{name: "unheard", body: `{"link":"not-linked","reason":"starting","mate":null}`, unread: "starting"},
-		{name: "a change and the merge rule are unread", body: `{"link":"linked","mate":{"rev":7,"projectId":"project","appId":"app","repos":[],"chief":null,"mergeLimited":"unknown","changes":[` +
+		{name: "HQ unavailable", unread: "not read from HQ"},
+		{name: "a change and the merge rule are unread", mate: `{"rev":7,"projectId":"project","appId":"app","repos":[],"chief":null,"mergeLimited":"unknown","changes":[` +
 			`{"repo":"web","number":3,"branch":"feature","state":"open"},` +
 			`{"repo":"api","number":2,"branch":"sibling","state":"open","previewBuild":"foreign"},` +
-			`{"repo":"api","number":1,"branch":"elsewhere","state":"open"}]}}`,
+			`{"repo":"api","number":1,"branch":"elsewhere","state":"open"}]}`,
 			unread: "api change #2 was not read", wantChanges: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
-			path := filepath.Join(dir, "state.json")
-			if err := os.WriteFile(path, []byte(tc.body), 0o600); err != nil {
-				t.Fatal(err)
+			var doer hq.Doer = checkLogDoer(func(*http.Request) (*http.Response, error) {
+				return nil, errors.New("connection refused")
+			})
+			if tc.mate != "" {
+				doer = hqtest.StateHQ(tc.mate, nil)
 			}
-			unlock, err := hq.LockMateState(filepath.Join(dir, "state.lock"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(unlock)
-			rt := runtime.Info{InContainer: true, MateEnabled: true,
-				HQ: &runtime.HQLink{ProjectID: "project", StatePath: path}}
+			rt := runtime.Info{InContainer: true, MateEnabled: true, HQ: &runtime.HQLink{Origin: "https://hq.example.test",
+				ProjectID: "project", Key: "test-key", StatePath: filepath.Join(dir, "state.json"), HTTP: doer}}
 			project := platform.NewMock().WithProject(&platform.Project{ID: "project", Name: "Where"})
 			answer, err := WhereAnswer(t.Context(), ops.LeaseDeps{Client: project, ProjectID: "project", StateDir: dir},
 				rt, nil, time.Now(), nil)

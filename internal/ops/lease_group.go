@@ -452,7 +452,7 @@ func readLeaseStartState(source LeaseStartSource, app, repo string) (hq.MateRead
 		return hq.MateRead{}, nil, "", leaseStartUnavailable("HQ did not answer with the current starting choices.")
 	}
 	read := source.State()
-	if !read.Current() {
+	if read.Err() != nil {
 		return read, nil, "", leaseStartUnavailable(read.Standing())
 	}
 	appID, appKnown := read.App()

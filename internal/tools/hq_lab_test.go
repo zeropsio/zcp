@@ -55,7 +55,9 @@ type fakeHQ struct {
 	srv      *httptest.Server
 	caFile   string
 
-	mu    sync.Mutex
+	mu sync.Mutex
+	// mate is HQ's answer to the Mate's state read; nil answers it 503.
+	mate  []byte
 	appID string
 	rev   int64
 	// appName is the application's name HQ answers, "" for none.
@@ -158,21 +160,47 @@ func newFakeHQReady(t *testing.T) *fakeHQ {
 }
 
 // link is a container of the lab's Mate linked to this HQ: its identity, and
-// a file of its own for the last `state` frame's changes the Mate's server
-// keeps, which nothing has written yet.
+// the file the Mate's server replaces to wake the Mate's service, which
+// nothing has written yet.
 func (f *fakeHQ) link(t *testing.T) *runtime.HQLink {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), ".zcp", "hq")
-	release, err := hq.LockMateState(filepath.Join(dir, "state.lock"))
-	if err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(release)
 	return &runtime.HQLink{Origin: f.srv.URL, ProjectID: labMate, Key: labKey,
-		StatePath: filepath.Join(dir, "state.json")}
+		StatePath: filepath.Join(dir, "state.json"), HTTP: f.srv.Client()}
 }
 
-// snapshotMate writes the server's current state for the lab's Mate.
+// answerMate sets HQ's answer to the Mate's state read: mate is the JSON of
+// the Mate's state, or nil for an HQ that does not answer it.
+func (f *fakeHQ) answerMate(mate []byte) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if mate == nil {
+		f.mate = nil
+		return
+	}
+	f.mate = []byte(`{"mate":` + string(mate) + `}`)
+}
+
+// answeredMate is the Mate's state HQ answers now, as a JSON object.
+func (f *fakeHQ) answeredMate(t *testing.T) map[string]json.RawMessage {
+	t.Helper()
+	f.mu.Lock()
+	raw := f.mate
+	f.mu.Unlock()
+	var doc struct {
+		Mate map[string]json.RawMessage `json:"mate"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	return doc.Mate
+}
+
+// snapshotMate makes HQ answer the state read with its current state for the
+// lab's Mate, and wakes the Mate's service as the Mate's server does.
 func (l *hqLab) snapshotMate(ctx context.Context) {
 	l.t.Helper()
 	l.hq.mu.Lock()
@@ -186,12 +214,13 @@ func (l *hqLab) snapshotMate(ctx context.Context) {
 		state["changes"] = []any{}
 	}
 	state["chief"] = nil
-	raw, err := json.Marshal(map[string]any{"link": "linked", "mate": state})
+	raw, err := json.Marshal(state)
 	if err != nil {
 		l.t.Fatal(err)
 	}
+	l.hq.answerMate(raw)
 	path := l.rt.HQ.StatePath
-	if err := os.WriteFile(path+".tmp", raw, 0o600); err != nil {
+	if err := os.WriteFile(path+".tmp", []byte(`{"link":"linked","builds":[]}`), 0o600); err != nil {
 		l.t.Fatal(err)
 	}
 	if err := os.Rename(path+".tmp", path); err != nil {
@@ -208,6 +237,10 @@ func (f *fakeHQ) serve(w http.ResponseWriter, r *http.Request, backend http.Hand
 	}
 	if after != nil {
 		defer after(r)
+	}
+	if r.Method == http.MethodGet && r.URL.Path == "/api/mate/state" {
+		f.answerState(w)
+		return
 	}
 	f.mu.Lock()
 	f.calls = append(f.calls, r.Method+" "+r.URL.Path)
@@ -269,6 +302,26 @@ func (f *fakeHQ) serve(w http.ResponseWriter, r *http.Request, backend http.Hand
 		return
 	}
 	f.api(w, r)
+}
+
+// answerState answers the Mate's state read, which the lab keeps out of its
+// recorded calls: it is HQ's answer the test set, unavailable while HQ is down.
+func (f *fakeHQ) answerState(w http.ResponseWriter) {
+	f.mu.Lock()
+	down, mate := f.down, f.mate
+	f.mu.Unlock()
+	switch {
+	case down:
+		if conn, _, err := w.(http.Hijacker).Hijack(); err == nil {
+			_ = conn.Close()
+		}
+	case mate == nil:
+		w.Header().Set("Retry-After", "1")
+		writeHQJSON(w, http.StatusServiceUnavailable, map[string]string{"code": "unavailable"})
+	default:
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(mate)
+	}
 }
 
 // committedWrite answers a change write: only one HQ commits moves the

@@ -20,7 +20,6 @@ import (
 	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
-	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
 )
@@ -1275,7 +1274,7 @@ func (c *relayCall) allows(repo string) bool {
 	return false
 }
 
-// liveOrigin is the origin the Mate's last state names for the record's
+// liveOrigin is the origin the Mate's state names for the record's
 // repository, "" when it names none or cannot be read (said once); one the
 // person keeps the code on is the call's Mirror too.
 func (c *relayCall) liveOrigin() string {
@@ -1283,11 +1282,8 @@ func (c *relayCall) liveOrigin() string {
 	read := c.relay.Identity.ReadMate()
 	app, appKnown := read.App()
 	if !appKnown {
-		c.say(fmt.Sprintf("The Mate's origin of %s is unknown: %v", repo.Repo, mate.StateReadError(read.FactError("appId"))))
+		c.say(fmt.Sprintf("The Mate's origin of %s is unknown: %v", repo.Repo, read.FactError("appId")))
 		return ""
-	}
-	if standing := read.Standing(); standing != "" {
-		c.say(standing)
 	}
 	if app == nil || *app != repo.AppID {
 		return ""

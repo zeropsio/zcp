@@ -359,7 +359,7 @@ func TestLeaseGroupChanges_CorePushAtHead_SaysItInEachLease(t *testing.T) {
 		{Repo: "appsdev", Number: 2, State: hq.ChangeOpen, Branch: "pool-previews", Head: &previews, Revision: &hq.ChangeRevision{Head: previews, State: hq.RevisionReady}, Mergeability: hq.MergeClean}}}
 
 	for name, read := range map[string]func() hq.MateRead{
-		"read now":     func() hq.MateRead { return hq.HeardMateRead(*state, hq.MateLinkLinked) },
+		"read now":     func() hq.MateRead { return hq.HeardMateRead(*state) },
 		"as last read": func() hq.MateRead { return hq.MateRead{} },
 	} {
 		got := leaseGroupChanges(stateDir, views, read)
@@ -399,7 +399,7 @@ func TestLeaseSyncRefusal_AfterHQsPush_NamesTheCause(t *testing.T) {
 		badge := corePushed(corePushMerge, push, false)
 		badge.Branch = "mate-test-badge"
 		return func() hq.MateRead {
-			return hq.HeardMateRead(hq.MateState{AppID: &app, Changes: []hq.MateChange{badge}}, hq.MateLinkLinked)
+			return hq.HeardMateRead(hq.MateState{AppID: &app, Changes: []hq.MateChange{badge}})
 		}
 	}
 
@@ -593,17 +593,10 @@ func TestStatus_ChangesReadFresh_AsLastReadWhileHQIsDown(t *testing.T) {
 	}
 
 	lab.hq.mergeChange("appdev", 2)
-	frame, err := os.ReadFile(lab.rt.HQ.StatePath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	frame = []byte(strings.Replace(string(frame), `"link":"linked"`, `"link":"not-linked"`, 1))
-	if err := os.WriteFile(lab.rt.HQ.StatePath, frame, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	lab.hq.answerMate(nil)
 	status = lab.status()
 
-	if !strings.Contains(status, "as HQ last sent it") || !strings.Contains(status, "link to HQ is not up") || !strings.Contains(status, "#2 add-signup (ready · behind main)") {
+	if !strings.Contains(status, "not read from HQ") || !strings.Contains(status, "#2 add-signup") {
 		t.Errorf("with HQ down status does not name the ledger's changes as last read:\n%s", status)
 	}
 }
@@ -826,9 +819,7 @@ func TestHandleRelease_LeavesOutTheChangesHQSaysSettled(t *testing.T) {
 		t.Error("the handoff forgot change #1: saying the merge, once, is the pass's")
 	}
 
-	if err := os.Remove(lab.rt.HQ.StatePath); err != nil {
-		t.Fatal(err)
-	}
+	lab.hq.answerMate(nil)
 	text = lab.release()
 
 	if !strings.Contains(text, "as last read") || !strings.Contains(text, "#1 and #2") {

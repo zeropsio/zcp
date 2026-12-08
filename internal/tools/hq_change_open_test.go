@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -18,6 +17,7 @@ import (
 	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/hq/hqtest"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -108,7 +108,7 @@ func TestOpenChange_HCOpenWords_NamesTheDraftUntilAccept(t *testing.T) {
 			}}
 			target := changeTarget{AppID: app, Repo: "web", Branch: "feature"}
 			state := hq.MateState{AppID: &app, Changes: tc.known}
-			if got := openChangeWords(target, "", repoRoute{}, nil, opened, "", hq.HeardMateRead(state, hq.MateLinkLinked), true); !strings.HasPrefix(got, tc.want) {
+			if got := openChangeWords(target, "", repoRoute{}, nil, opened, "", hq.HeardMateRead(state), true); !strings.HasPrefix(got, tc.want) {
 				t.Errorf("open answer = %q, want it to start with %q", got, tc.want)
 			}
 		})
@@ -279,9 +279,7 @@ func TestOpenChange_HCOpenLimit_CarriesHQsReasonBesideTheWords(t *testing.T) {
 	// With the Mate's state, then with none to read.
 	for _, stateRead := range []bool{true, false} {
 		if !stateRead {
-			if err := os.Remove(lab.rt.HQ.StatePath); err != nil {
-				t.Fatal(err)
-			}
+			lab.hq.answerMate(nil)
 		}
 		_, text, isError := lab.openChangeFrom("work-6", "Work 6")
 		var answer ErrorWire
@@ -546,10 +544,7 @@ func TestOpenChange_HCOpenHolds_CarriesHQsFourHoldings(t *testing.T) {
 
 func writeOpenTaskState(t *testing.T, rt runtime.Info, changes string) {
 	t.Helper()
-	state := `{"link":"linked","mate":{"rev":1,"projectId":"project","appId":"app","repos":[],"changes":` + changes + `,"chief":null}}`
-	if err := os.WriteFile(rt.HQ.StatePath, []byte(state), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	rt.HQ.HTTP = hqtest.StateHQ(`{"rev":1,"projectId":"project","appId":"app","repos":[],"changes":`+changes+`,"chief":null}`, nil)
 }
 
 func assertTaskOpenRequest(t *testing.T, r *http.Request, repo, task string) {

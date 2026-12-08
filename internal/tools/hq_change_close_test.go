@@ -8,12 +8,12 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/hq/hqtest"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/workflow"
@@ -129,13 +129,10 @@ func TestCloseChange_RefusedKey_SaysSoAndNoRetry(t *testing.T) {
 	t.Parallel()
 	stateDir := t.TempDir()
 	writeWiredPair(t, stateDir, "appdev", "appdev")
-	statePath := filepath.Join(t.TempDir(), "state.json")
 	mate := `{"rev":1,"projectId":"` + labMate + `","appId":"` + labApp + `","repos":[],"chief":null,` +
 		`"changes":[{"repo":"appdev","number":1,"title":"Fix the login","state":"open","branch":"fix-login","head":null,"mergedSha":null,"landedHead":null}]}`
-	if err := os.WriteFile(statePath, []byte(`{"link":"linked","mate":`+mate+`}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	rt := runtime.Info{OrgID: labOrg, HQ: &runtime.HQLink{Origin: "https://hq.example.invalid", ProjectID: labMate, Key: labKey, StatePath: statePath}}
+	rt := runtime.Info{OrgID: labOrg, HQ: &runtime.HQLink{Origin: "https://hq.example.invalid", ProjectID: labMate, Key: labKey,
+		StatePath: filepath.Join(t.TempDir(), "state.json"), HTTP: hqtest.StateHQ(mate, nil)}}
 	refusing := refusingDoer{status: http.StatusUnauthorized, body: `{"code":"key_refused"}`}
 
 	res, _, err := handleCloseChange(context.Background(), refusing, ops.LeaseDeps{StateDir: stateDir}, rt, WorkflowInput{Branch: "fix-login"})

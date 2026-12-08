@@ -50,14 +50,11 @@ func inventoryPruneHeads(plan inventoryPrunePlan, read inventoryContentRead) map
 	return heads
 }
 
-// PruneInventoryBranches removes the settled refs from the repositories this
-// Mate observes. Leases of the change itself still end through lease release.
+// PruneInventoryBranches removes the refs HQ's read answers settled from the
+// repositories this Mate observes; a read HQ did not answer removes none. Leases of the change itself still end through lease release.
 func PruneInventoryBranches(ctx context.Context, d LeaseDeps, read hq.MateRead, services []InventoryService) error {
 	if d.SSH == nil {
 		return nil
-	}
-	if !read.Current() {
-		return errors.New(read.Standing())
 	}
 	app, known := read.App()
 	if !known {

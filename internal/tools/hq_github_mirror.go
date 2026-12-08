@@ -85,7 +85,7 @@ func hqMirrorPass(ctx context.Context, stateDir string, hqc hq.Client, state hq.
 			continue
 		}
 		route := repoDevHost(stateDir, app, repo).readingCopy(read, repo)
-		for _, line := range tellMirror(stateDir, hqc, app, repo, remote, mergeGuidanceOf(hq.HeardMateRead(state, hq.MateLinkLinked)), route) {
+		for _, line := range tellMirror(stateDir, hqc, app, repo, remote, mergeGuidanceOf(hq.HeardMateRead(state)), route) {
 			lines = append(lines, fmt.Sprintf("repository %q: %s", repo, line))
 		}
 	}

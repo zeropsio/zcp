@@ -2,7 +2,7 @@ package hq
 
 import "github.com/zeropsio/zcp/internal/topology"
 
-// MateState is the Mate as HQ last sent it: its record, its
+// MateState is the Mate as HQ answers it: its record, its
 // birth, written by the client that set it up, and the application HQ holds
 // it in with its changes there.
 type MateState struct {

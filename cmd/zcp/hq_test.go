@@ -24,6 +24,10 @@ func TestRunHQCmd_Status_NamesAddressedOriginAndUsesProjectMode(t *testing.T) {
 			var path string
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				path = r.URL.Path
+				if path == "/api/mate/state" {
+					_, _ = io.WriteString(w, `{"mate":{"rev":1,"projectId":"project","appId":null,"repos":[],"changes":[],"chief":null}}`)
+					return
+				}
 				_, _ = io.WriteString(w, `{}`)
 			}))
 			defer server.Close()
@@ -32,17 +36,6 @@ func TestRunHQCmd_Status_NamesAddressedOriginAndUsesProjectMode(t *testing.T) {
 			t.Setenv("projectId", "project")
 			t.Setenv("ZCP_API_KEY", "test-key")
 			t.Setenv(hq.EnvOrigin, "")
-			if enabled {
-				release, err := hq.LockMateState(hq.MateStateLockPath())
-				if err != nil {
-					t.Fatal(err)
-				}
-				t.Cleanup(release)
-				state := `{"link":"linked","mate":{"rev":1,"projectId":"project","appId":null,"repos":[],"changes":[],"chief":null}}`
-				if err := os.WriteFile(hq.MateStatePath(), []byte(state), 0o600); err != nil {
-					t.Fatal(err)
-				}
-			}
 			packagePath := filepath.Join(mate.CurrentLink(), "node_modules", mate.PackageName, "package.json")
 			if err := os.MkdirAll(filepath.Dir(packagePath), 0o755); err != nil {
 				t.Fatal(err)
@@ -60,7 +53,7 @@ func TestRunHQCmd_Status_NamesAddressedOriginAndUsesProjectMode(t *testing.T) {
 			}
 			wantPath := "/api/project/self"
 			if enabled {
-				wantPath = ""
+				wantPath = "/api/mate/state"
 			}
 			if path != wantPath {
 				t.Errorf("probe path = %q, want %q", path, wantPath)

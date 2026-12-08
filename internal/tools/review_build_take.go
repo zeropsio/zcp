@@ -286,7 +286,7 @@ func previewTakeReceipt(ctx context.Context, hqc hq.Client, work *previewWork, t
 
 func previewQueuedMain(work *previewWork) (string, error) {
 	read := work.read()
-	if !read.Current() {
+	if read.Err() != nil {
 		return "", fmt.Errorf("the Preview queue is unavailable before Take. %s", read.Standing())
 	}
 	builds, known := read.PreviewBuilds()
@@ -294,7 +294,7 @@ func previewQueuedMain(work *previewWork) (string, error) {
 		return "", fmt.Errorf("read the Preview queue before Take: %w", read.FactError("previewBuilds"))
 	}
 	current := previewBuildOn(builds, work.build.ID)
-	if current == nil || current.Head != work.build.Head || previewAdmission(read.Link, *current) != previewTake {
+	if current == nil || current.Head != work.build.Head || previewAdmission(*current) != previewTake {
 		return "", nil
 	}
 	main := previewMain(read, work.build.Repo)
@@ -329,7 +329,7 @@ func previewTakeCanRetry(err error) bool {
 func reconcilePreviewTake(ctx context.Context, work *previewWork, take hq.PreviewBuildTake) (hq.PreviewBuildReceipt, error) {
 	for {
 		read := work.read()
-		if builds, known := read.PreviewBuilds(); read.Current() && known {
+		if builds, known := read.PreviewBuilds(); known {
 			current := previewBuildOn(builds, work.build.ID)
 			if current != nil && current.Head == take.Head && current.Main == take.Main && current.State == hq.PreviewBuildBuilding && current.TakeID != "" && len(take.Stages) > 0 {
 				return hq.PreviewBuildReceipt{BuildID: work.build.ID, TakeID: current.TakeID, State: current.State}, nil

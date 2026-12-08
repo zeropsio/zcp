@@ -160,19 +160,8 @@ func TestObserve_Environments_CurrentChanges(t *testing.T) {
 			}); err != nil {
 				t.Fatal(err)
 			}
-			var environmentReads atomic.Int32
-			fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.URL.Path != "/api/mate/observe" || r.Method != http.MethodPost || r.Header.Get("Authorization") != "Observe "+observeTestToken {
-					t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
-					w.WriteHeader(http.StatusNotFound)
-					return
-				}
-				environmentReads.Add(1)
-				_, _ = w.Write([]byte(observeTestWire(t, "environments", `{"appId":"a1","environments":[]}`, 200)))
-			}))
-			defer fake.Close()
-			hqtest.Link(t, fake.URL, "P_MATE", "good")
-			observeTestProfile(t)
+			// HQ answers the Mate's state while it answers at all.
+			var mate string
 			if tt.status == http.StatusOK {
 				change := map[string]any{"repo": "group", "number": 1, "branch": "setup", "state": tt.state, "head": "abc123", "ready": true, "mergeability": "clean", "behind": true}
 				if tt.landedWith > 0 {
@@ -182,8 +171,21 @@ func TestObserve_Environments_CurrentChanges(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				hqtest.State(t, string(raw))
+				mate = string(raw)
 			}
+			var environmentReads atomic.Int32
+			fake := httptest.NewServer(hqtest.StateRoute(mate, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/api/mate/observe" || r.Method != http.MethodPost || r.Header.Get("Authorization") != "Observe "+observeTestToken {
+					t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+					w.WriteHeader(http.StatusNotFound)
+					return
+				}
+				environmentReads.Add(1)
+				_, _ = w.Write([]byte(observeTestWire(t, "environments", `{"appId":"a1","environments":[]}`, 200)))
+			})))
+			defer fake.Close()
+			hqtest.Link(t, fake.URL, "P_MATE", "good")
+			observeTestProfile(t)
 			srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1"}, nil)
 			RegisterObserve(srv, fake.Client(), "P_MATE", stateDir, runtime.Info{InContainer: true, MateEnabled: true})
 			result := callTool(t, srv, "zerops_observe", map[string]any{"action": "environments"})

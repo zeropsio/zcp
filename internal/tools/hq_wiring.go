@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"os"
 	"path"
@@ -92,8 +93,12 @@ func hqIdentity(rt runtime.Info) hq.Identity {
 		if rt.HQ.StatePath != "" {
 			path = rt.HQ.StatePath
 		}
-		id = hq.Identity{Origin: rt.HQ.Origin, Key: rt.HQ.Key, ProjectID: rt.HQ.ProjectID,
-			State: hq.NewFileMateStateSource(path, rt.HQ.ProjectID)}
+		var doer hq.Doer = http.DefaultClient
+		if rt.HQ.HTTP != nil {
+			doer = rt.HQ.HTTP
+		}
+		id = hq.Identity{Origin: rt.HQ.Origin, Key: rt.HQ.Key, ProjectID: rt.HQ.ProjectID}
+		id.State = hq.NewHQMateStateSource(doer, id, path)
 	}
 	id.OrgID = rt.OrgID
 	return id
@@ -318,7 +323,7 @@ func reconcileHQPairs(
 		if problem := frame.ChangeReadError(""); frame.Kind == hq.MateHeard && problem != nil {
 			report = append(report, problem.Error())
 		}
-		if !changesDue || !frame.Current() {
+		if !changesDue || frame.Err() != nil {
 			return report
 		}
 		_, known := frame.App()
@@ -417,8 +422,8 @@ func passHQPair(
 	return "", false
 }
 
-// lazySelf reads the Mate's last-heard state at most once, when first asked:
-// one read serves every pair of a pass.
+// lazySelf asks HQ for the Mate's state at most once, when first asked: one
+// read serves every pair of a pass.
 func lazySelf(hqc hq.Client) func() hq.MateRead {
 	var state hq.MateRead
 	var read bool
@@ -450,7 +455,7 @@ func keepHQPairCurrent(
 ) (string, bool) {
 	moved, _ := moveFromRetiredHQ(ctx, sshDeployer, stateDir, hqc, m)
 	read := self()
-	if !read.Current() {
+	if read.Err() != nil {
 		return joinNext(moved, read.Standing()), false
 	}
 	app, known := read.App()
@@ -702,7 +707,7 @@ func wireHQPair(
 	// Wiring can keep the origin it replaced as a remote of its own. Read
 	// how the code is kept so hqPairOrigin can drop a remote HQ now mirrors.
 	read := self()
-	if err := mateRepositoryReadError(read); err == nil && read.Current() {
+	if err := mateRepositoryReadError(read); err == nil {
 		state, _ := read.Heard()
 		recordHQOrigin(stateDir, m, state)
 	}

@@ -1,0 +1,54 @@
+package hqtest
+
+import (
+	"io"
+	"net/http"
+	"strings"
+
+	"github.com/zeropsio/zcp/internal/hq"
+)
+
+// StateHQ is an HQ that answers {"mate": mate} to the Mate's state read
+// (GET /api/mate/state), or 503 when mate is "", and hands every other
+// request to next, or answers it 404 when next is nil.
+func StateHQ(mate string, next hq.Doer) hq.Doer { return stateHQ{mate: mate, next: next} }
+
+type stateHQ struct {
+	mate string
+	next hq.Doer
+}
+
+func (s stateHQ) Do(req *http.Request) (*http.Response, error) {
+	if req.Method == http.MethodGet && req.URL.Path == "/api/mate/state" {
+		if s.mate == "" {
+			return answer(http.StatusServiceUnavailable, `{"code":"unavailable"}`), nil
+		}
+		return answer(http.StatusOK, `{"mate":`+s.mate+`}`), nil
+	}
+	if s.next != nil {
+		return s.next.Do(req)
+	}
+	return answer(http.StatusNotFound, `{"code":"not_found"}`), nil
+}
+
+// StateRoute is handler with the Mate's state read answered {"mate": mate},
+// or 503 when mate is "", for a test's HQ server.
+func StateRoute(mate string, handler http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/api/mate/state" {
+			w.Header().Set("Content-Type", "application/json")
+			if mate == "" {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				_, _ = io.WriteString(w, `{"code":"unavailable"}`)
+				return
+			}
+			_, _ = io.WriteString(w, `{"mate":`+mate+`}`)
+			return
+		}
+		handler.ServeHTTP(w, r)
+	})
+}
+
+func answer(status int, body string) *http.Response {
+	return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}
+}

@@ -38,11 +38,10 @@ func TestServer_EveryToolDescriptionReachesClaudeCodeWhole(t *testing.T) {
 	t.Cleanup(restore)
 
 	// A Mate whose person has a Chief offers to ask it.
-	chiefHQ := httptest.NewServer(http.NotFoundHandler())
+	chiefHQ := httptest.NewServer(hqtest.StateRoute(`{"rev":1,"projectId":"p1","appId":null,"repos":[],"changes":[],"chief":{"projectId":"chief"}}`, http.NotFoundHandler()))
 	t.Cleanup(chiefHQ.Close)
 	t.Setenv("HOME", t.TempDir())
 	hqtest.Link(t, chiefHQ.URL, "p1", "fixture")
-	hqtest.State(t, `{"rev":1,"projectId":"p1","appId":null,"repos":[],"changes":[],"chief":{"projectId":"chief"}}`)
 
 	store, err := knowledge.GetEmbeddedStore()
 	if err != nil {

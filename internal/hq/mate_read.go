@@ -6,82 +6,68 @@ import (
 	"strings"
 )
 
-// MateReadKind is how far the Mate got in reading its state.
+// MateReadKind is whether HQ answered the read of the Mate's state.
 type MateReadKind uint8
 
 const (
-	MateAbsent MateReadKind = iota
-	MateUnheard
+	MateUnreadable MateReadKind = iota
 	MateHeard
-	MateUnreadable
 )
 
-// MateRead preserves the state last heard and the standing of that read.
+// MateRead is HQ's answer to one read of the Mate's state, or why there is
+// none: HQ unavailable (an UnavailableError cause), its refusal, or an answer
+// zcp cannot decode.
 type MateRead struct {
-	Kind    MateReadKind
-	Cause   error
-	Link    string
-	Reason  string
-	HeardAt string
+	Kind  MateReadKind
+	Cause error
 
 	state MateState
 }
 
-// HeardMateRead carries a state received from HQ.
-func HeardMateRead(state MateState, link string) MateRead {
-	return MateRead{Kind: MateHeard, Link: link, state: state}
+// HeardMateRead carries a state HQ answered.
+func HeardMateRead(state MateState) MateRead {
+	return MateRead{Kind: MateHeard, state: state}
 }
 
+// ReadMate asks HQ for the Mate's state now; ErrNoIdentity without a source.
 func (id Identity) ReadMate() MateRead {
 	if id.State == nil {
-		return MateRead{}
+		return MateRead{Cause: ErrNoIdentity}
 	}
 	return id.State.Read()
 }
 
 func (c Client) ReadMate() MateRead { return c.id.ReadMate() }
 
-// Heard returns the state even when the link is down. Check each fact's
-// presence before using it as evidence of absence.
+// Heard returns the state HQ answered. Check each fact's presence before
+// using it as evidence of absence.
 func (r MateRead) Heard() (MateState, bool) { return r.state, r.Kind == MateHeard }
 
-// Current reports whether the last heard state stands on a live link.
-func (r MateRead) Current() bool { return r.Kind == MateHeard && r.Link == MateLinkLinked }
-
+// Err is why HQ gave no state, nil for a heard one; errors.As reaches the
+// UnavailableError or RefusedError behind it.
 func (r MateRead) Err() error {
 	switch r.Kind {
 	case MateHeard:
 		return nil
-	case MateUnheard:
-		if r.Reason != "" {
-			return fmt.Errorf("%w: %s", ErrMateStateUnheard, r.Reason)
-		}
-		return ErrMateStateUnheard
 	case MateUnreadable:
-		return fmt.Errorf("the Mate's state is unreadable: %w", r.Cause)
-	case MateAbsent:
-		return ErrMateStateAbsent
+		if r.Cause == nil {
+			return errors.New("the Mate's state was not read from HQ")
+		}
+		return fmt.Errorf("the Mate's state was not read from HQ: %w", r.Cause)
 	}
 	return fmt.Errorf("unknown Mate read kind %d", r.Kind)
 }
 
-// Standing reports a read failure or how long the last heard state has stood.
+// Standing is the sentence that reports a read HQ did not answer, "" for a
+// heard one.
 func (r MateRead) Standing() string {
-	if err := r.Err(); err != nil {
-		return fmt.Sprintf("The Mate's state was not read (%v).", err)
-	}
-	if r.Current() {
+	switch {
+	case r.Kind == MateHeard:
 		return ""
+	case r.Cause == nil:
+		return "The Mate's state was not read from HQ."
 	}
-	line := "The Mate's link to HQ is not up"
-	if r.Reason != "" {
-		line += " (" + r.Reason + ")"
-	}
-	line += ". This is its last heard state"
-	if r.HeardAt != "" {
-		line += " from " + r.HeardAt
-	}
-	return line + "."
+	return fmt.Sprintf("The Mate's state was not read from HQ (%v).", r.Cause)
 }
 
 // FactError explains an unread fact to a caller that needs it before acting.

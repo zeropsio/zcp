@@ -3,6 +3,7 @@
 package runtime
 
 import (
+	"net/http"
 	"net/url"
 	"os"
 	"strings"
@@ -85,13 +86,16 @@ type Info struct {
 }
 
 // HQLink is the identity a test's container presents to HQ (Info.HQ): HQ's
-// origin, the project and its key, and the file the Mate's server keeps the
-// link's last `state` frame's changes in. A pointer on
-// Info, so a test relinking its container mid-way reaches every copy of the
-// Info it handed out.
+// origin, the project and its key, the file whose replacement by the Mate's
+// server wakes its service, and the HTTP the Mate's state is asked over (nil:
+// the network). A pointer on Info, so a test relinking its container mid-way
+// reaches every copy of the Info it handed out.
 type HQLink struct {
 	Origin, ProjectID, Key string
 	StatePath              string
+	HTTP                   interface {
+		Do(*http.Request) (*http.Response, error)
+	}
 }
 
 // ContainerStateDir is the one state directory of a zcp container: .zcp/state

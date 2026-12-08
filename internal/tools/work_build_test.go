@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 
@@ -192,18 +193,15 @@ func TestWorkBuildState_HCWorkState_KeepsHQsVerdictAndWorkBuild(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			const head, main = hqtest.PreviewHead, hqtest.PreviewMain
-			path := filepath.Join(t.TempDir(), "state.json")
-			body := `{"link":"linked","mate":{"rev":1,"projectId":"project","chief":null,"appId":"app",` +
+			mate := `{"rev":1,"projectId":"project","chief":null,"appId":"app",` +
 				`"repos":[{"name":"code","mainHead":"` + main + `","firstVersion":` + tt.firstVersion + `}],` +
 				`"previewBuilds":[],"changes":[{"repo":"code","number":7,"state":"open","head":"` + head + `","acceptedHead":null,` +
 				`"previewBuild":{"id":"build-1","repo":"code","number":7,"head":"` + head + `","main":"` + main + `",` +
 				`"origin":"work","trigger":"first_version","state":"passed",` +
 				`"parts":[{"part":"apistage","setup":"api","stage":"apistage","outcome":"ok"}]},` +
-				`"lastPassed":` + string(fixture.Value) + `}]}}`
-			if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			doc := hq.NewFileMateStateSource(path, "project").Read()
+				`"lastPassed":` + string(fixture.Value) + `}]}`
+			id := hq.Identity{Origin: "https://hq.example.test", Key: "test-key", ProjectID: "project"}
+			doc := hq.NewHQMateStateSource(hqtest.StateHQ(mate, nil), id, filepath.Join(t.TempDir(), "state.json")).Read()
 			err := doc.Err()
 			if err != nil {
 				t.Fatal(err)
@@ -761,15 +759,37 @@ func (tc describeWorkBuildCase) run(t *testing.T) {
 	}
 }
 
+// stateAnswerHQ is an HQ whose answer to the Mate's state read the test
+// changes while the code under test holds its identity.
+type stateAnswerHQ struct {
+	mu   sync.Mutex
+	mate string
+}
+
+func (h *stateAnswerHQ) set(mate string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.mate = mate
+}
+
+func (h *stateAnswerHQ) Do(req *http.Request) (*http.Response, error) {
+	h.mu.Lock()
+	mate := h.mate
+	h.mu.Unlock()
+	return hqtest.StateHQ(mate, nil).Do(req)
+}
+
 func writeWorkBuildState(t *testing.T, d *devGitDeps, repo string, first bool, build, lastPassed string) *workflow.ServiceMeta {
 	t.Helper()
 	repo = cmp.Or(repo, "code")
 	d.rt.MateEnabled = true
 	d.rt.HQ.StatePath = filepath.Join(d.stateDir, "mate-state.json")
-	body := hqtest.WorkBuildState(repo, first, cmp.Or(build, "null"), cmp.Or(lastPassed, "null"))
-	if err := os.WriteFile(d.rt.HQ.StatePath, []byte(body), 0o600); err != nil {
-		t.Fatal(err)
+	answer, ok := d.rt.HQ.HTTP.(*stateAnswerHQ)
+	if !ok {
+		answer = &stateAnswerHQ{}
+		d.rt.HQ.HTTP = answer
 	}
+	answer.set(hqtest.WorkBuildState(repo, first, cmp.Or(build, "null"), cmp.Or(lastPassed, "null")))
 	meta := &workflow.ServiceMeta{Hostname: "apidev", PrimarySetupName: "dev", HQ: &workflow.HQRepoRef{AppID: "app", Repo: repo}}
 	meta.SetServesHTTP(meta.Hostname, false)
 	if err := workflow.WriteServiceMeta(d.stateDir, meta); err != nil {
