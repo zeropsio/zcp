@@ -1457,11 +1457,11 @@ per organisation and project in the session. A colleague's Mate or a stale read 
 starting a turn and provider login do not establish the context (§3.3, §3.6).
 
 The Mate's state is HQ's, and zcp asks HQ for it at the moment a tool or the Mate's service needs
-it, never keeping a copy: `GET /api/mate/state` under the project key answers `{ "mate": object|null }`,
-`mate` the value the link's `state` frame carries (HQ's protocol). A read HQ does not answer is
+it, never keeping a copy: `GET /api/mate/state` under the project key answers `{ "mate": object }`,
+the value the link's `state` frame carries, or HQ's refusal, `404 mate_not_found` for a project
+HQ holds no Mate on (HQ's protocol). A read HQ does not answer is
 "HQ unavailable" (`UnavailableError`), and the reader says so; it never answers from an older state.
-HQ's refusal or an answer zcp cannot decode is the read's cause, and `mate: null` is a project HQ
-holds no Mate on. The state carries a required non-negative `rev`, its project identity and its
+HQ's refusal or an answer zcp cannot decode is the read's cause. The state carries a required non-negative `rev`, its project identity and its
 Chief standing. zcp ignores keys it does not know and decodes each remaining section and change
 independently. An unread entry gives its cause. Other parts remain available, including changes
 whose identity and standing the read can establish; a caller that reports facts says when a part
