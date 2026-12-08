@@ -37,12 +37,14 @@ type UpdateReadiness struct {
 // then, so this file is the only receipt of a boot still on its way.
 func BootFilePath() string { return filepath.Join(Prefix(), "boot.json") }
 
-// bootFile is one receipt in BootFilePath.
+// bootFile is one receipt in BootFilePath. ReadyAt is when the server came
+// to accept commands, "" before.
 type bootFile struct {
 	Protocol int    `json:"protocol"`
 	PID      int    `json:"pid"`
 	Progress int64  `json:"progress"`
 	Error    string `json:"error,omitempty"`
+	ReadyAt  string `json:"readyAt,omitempty"`
 }
 
 // UpdateRequest calls Mate's loopback updater API; a non-200 answer is an *UpdateHTTPError.

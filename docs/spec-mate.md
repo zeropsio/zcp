@@ -521,7 +521,8 @@ lock without waiting and:
 4. **Launches and judges.** "Up" is the process this start launched answering the loopback updater
    readiness (§2.1d) with its version; whether it is idle plays no part. The boot file
    (`ZCP_MATE_BOOT_FILE`) contains `{protocol, pid, progress, error}` and the server's own record
-   of its boot steps (`startedAt`, `steps`, `readyAt`), which zcp does not read. Only an advance
+   of its boot steps (`startedAt`, `steps`, `readyAt`); zcp reads only `readyAt`, for the stage
+   `zcp mate status` answers. Only an advance
    of `progress` restarts the boot window (`mate.BootWindow`, 2 minutes), so a boot that keeps
    advancing is never judged by elapsed time.
    - Up → `last-good` names the version (never a dev build, nor one below the floor), a failed
@@ -544,9 +545,16 @@ The server's rule that makes this safe: it refuses to start on state written by 
 (mate 0f1db9f6cf). A change of stored shape is the server's own migration. zcp never reads, copies,
 moves or restores the server's state.
 
-**`zcp mate status --json`** answers `{installed, minimum, belowFloor, latest, contract,
-updateAvailable, updater, zcp, restartNeeded, why}` — the one reader of "is there a newer mate" in the
-whole product. `installed` is `current`; `updateAvailable` is `current` older than the version to
+**`zcp mate status --json`** answers `{stage, linkReason, installed, minimum, belowFloor, latest,
+contract, updateAvailable, updater, zcp, restartNeeded, why}` — the one reader of "is there a newer
+mate" in the whole product. **`stage`** is where the container stands on its way to being a Mate,
+derived at each status by `mate.StageOf` from `ZCP_MATE_ENABLED` in the live env store, the boot
+file's `readyAt` and the state file's `link` and `reason` (§2.8), and never stored: `plain` (the
+flag is off), `installing` (the server has not accepted commands in this start, or its state file
+says `stopped`), `mate` (`linked`), `unclaimed` (`no_key`: installed, waiting for its owner's key),
+`refused` (`key_refused`), else `linking` (a key, no open link: `starting`, `closed`, any other
+reason). **`linkReason`** is the state file's `reason`, present when it names one. The text status
+opens with `stage: <stage>`, the reason in parentheses. `installed` is `current`; `updateAvailable` is `current` older than the version to
 run; `updater` is `{protocol: 1, phase: "idle", runningVersion: current, failedVersion}` while a
 Mate is installed, with `failedVersion` only when it is newer than `current`. While the keep job's
 record holds a deferral whose `from` is `current` (the running Mate answered its last question not

@@ -86,6 +86,24 @@ func readMateStateNamed(path string) MateStateNamed {
 	return MateStateNamed{builds: file.Builds, merged: *file.Merged, merges: true}
 }
 
+// ReadMateLink is the link's standing the state file at path names: `link`
+// and `reason` (docs/spec-mate.md §2.8), both "" when there is no file or zcp
+// cannot read it.
+func ReadMateLink(path string) (link, reason string) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return "", ""
+	}
+	var file struct {
+		Link   string `json:"link"`
+		Reason string `json:"reason"`
+	}
+	if json.Unmarshal(raw, &file) != nil {
+		return "", ""
+	}
+	return file.Link, file.Reason
+}
+
 // Moved reports whether a replacement of the state file naming n asks HQ for
 // the Mate's state, heard being what the file named at zcp's last read HQ
 // answered, nil before one: a file that names no merges asks each time, any

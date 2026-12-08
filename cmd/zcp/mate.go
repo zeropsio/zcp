@@ -57,11 +57,14 @@ func runMateCmd(args []string) int {
 const mateVerbStatus = "status"
 
 // mateStatusResult is `zcp mate status --json`'s answer (spec-mate.md
-// §2.1a, MD-17): what zcp knows about the installed and latest mate release,
+// §2.1a, MD-17): where the container stands on its way to being a Mate, what
+// zcp knows about the installed and latest mate release,
 // from the same resolver DesiredRelease() (LastReadRelease() under --local) —
 // never a fresh install — and about this zcp against its latest release, with
 // whether a container restart would change either (§2.9).
 type mateStatusResult struct {
+	Stage           mate.Stage          `json:"stage"`
+	LinkReason      string              `json:"linkReason,omitempty"`
 	Installed       string              `json:"installed"`
 	Minimum         string              `json:"minimum"`
 	BelowFloor      bool                `json:"belowFloor"`
@@ -107,6 +110,7 @@ func readMateStatus(zcpVersion string, local bool) mateStatusResult {
 		Minimum:      mate.MinimumMateVersion,
 		CheckedAt:    time.Now().UTC().Format(time.RFC3339),
 	}
+	result.Stage, result.LinkReason = mate.ReadStage(runtime.DetectFrom(mate.LiveLookup(mate.LiveEnvStorePath)).MateEnabled)
 	versions := mate.ReadVersions()
 	result.Installed = versions.Current
 	result.DevPin = versions.DevPin
@@ -150,6 +154,11 @@ func printMateStatus(result mateStatusResult, asJSON bool) {
 		return
 	}
 
+	if result.LinkReason != "" {
+		fmt.Fprintf(os.Stdout, "stage: %s (%s)\n", result.Stage, result.LinkReason)
+	} else {
+		fmt.Fprintf(os.Stdout, "stage: %s\n", result.Stage)
+	}
 	installed := result.Installed
 	if installed == "" {
 		installed = "not installed"
