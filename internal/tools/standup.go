@@ -354,7 +354,11 @@ func (d standupDeps) readTier(ctx context.Context, hqc hq.Client, progress *stan
 			fmt.Sprintf("%s has no %s on %s: the project's recipe is not merged yet, so there is nothing to stand up from.",
 				src.groupRepo, path, hqBase))
 	}
-	appID, err := standupApplication(hqc.ReadMate())
+	var appID string
+	err = d.askHQ(ctx, progress, "the Mate's state", func(context.Context) (err error) {
+		appID, err = standupApplication(hqc.ReadMate())
+		return err
+	})
 	if err != nil {
 		return standupSource{}, stop(platform.ErrAPIError, err,
 			fmt.Sprintf("Could not read the application HQ holds this Mate in: %v.", err))
