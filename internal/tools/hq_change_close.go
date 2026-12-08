@@ -110,7 +110,7 @@ func handleCloseChange(
 		if recordErr := recordHQChange(stateDir, target.AppID, target.Repo, pick.Number, pick.Branch, pick.Title, workflow.HQChangeFromState, closed.StateRev); recordErr != nil {
 			return convertError(platform.NewPlatformError(platform.ErrAPIError,
 				fmt.Sprintf("HQ committed a write for %s in %q, but zcp could not record it (%v).", pick.Name, target.Repo, recordErr),
-				"Restore access to the local state directory. The Mate's state will report the entry when its link catches up."), WithRecoveryStatus()), nil, nil
+				"Restore access to the local state directory. HQ holds the entry: the next read of the Mate's state reports it."), WithRecoveryStatus()), nil, nil
 		}
 	}
 	if refusal := accessRefusal(err); refusal != "" {
@@ -144,7 +144,7 @@ func handleCloseChange(
 	}); err != nil {
 		return convertError(platform.NewPlatformError(platform.ErrAPIError,
 			fmt.Sprintf("HQ closed %s in %q, but zcp could not record it (%v).", pick.Name, target.Repo, err),
-			"Restore access to the local state directory; the Mate's state will report the close when its link catches up."), WithRecoveryStatus()), nil, nil
+			"Restore access to the local state directory. HQ holds the close: the next read of the Mate's state reports it."), WithRecoveryStatus()), nil, nil
 	}
 	result.Closed = true
 	result.Message = sentenceOf(fmt.Sprintf("%s on %q was closed without merging by this Mate", pick.Name, target.Branch)) +

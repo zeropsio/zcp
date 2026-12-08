@@ -37,7 +37,7 @@ import (
 // zcp answers a frame only for a host and path built from zcp-side records
 // and the call's own argv — HQ's host from the identity (any path, the Mate
 // credential), the record's HQ origin or the origin of its repository in
-// the Mate's last state, and URLs the argv writes literally — never from the dev
+// the Mate's state HQ answers, and URLs the argv writes literally — never from the dev
 // checkout's config, which the dev service writes, and never from the
 // record's RemoteURL, written from the checkout's live origin: HQ mints a
 // token for any repository the application mounts. An allowed remote is
@@ -69,7 +69,7 @@ type BrokeredGitRelay struct {
 	// RemoteURL, never anything the checkout's config names.
 	Repos []string
 	// LiveOrigin is the record's repository when the record names no
-	// origin: the Mate's last state is read for its origin once, on the first
+	// origin: the Mate's state is read from HQ for its origin once, on the first
 	// GitHub request none of Repos matches.
 	LiveOrigin *BrokeredGitHQRepo
 	// Mirror is the GitHub repository HQ mirrors the record's repository to

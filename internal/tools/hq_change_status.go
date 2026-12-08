@@ -82,7 +82,7 @@ func statusHQChanges(rt runtime.Info, stateDir string, now time.Time, includePro
 	return hqChangesStatus(local, leases, waiting, now, &heard), false, problems, standing, &heard
 }
 
-// hqStateProblems forwards every HQ finding from the last-heard state.
+// hqStateProblems forwards every HQ finding from the Mate's state HQ answered.
 // The same finding can occur at app, change and validation level; render an
 // identical finding once, without choosing a verdict or dropping distinct ones.
 func hqStateProblems(read hq.MateRead) []hq.Problem {

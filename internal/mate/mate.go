@@ -668,8 +668,8 @@ const EnvBasePath = "T3CODE_BASE_PATH"
 // LaunchEnvLines is what a mate launch adds to the server's environment on
 // top of the live env store and the identity contract: its public prefix, the
 // status file it reads a new Mate's setup from (status.go), the file it reports
-// its boot progress in (BootFilePath), and the file it keeps its last state
-// in.
+// its boot progress in (BootFilePath), and the file it writes its link and
+// the builds to take in (docs/spec-mate.md §2.8).
 func LaunchEnvLines() []string {
 	return []string{
 		EnvBasePath + "=" + BasePath,

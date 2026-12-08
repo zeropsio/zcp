@@ -59,7 +59,7 @@ func hqOriginIn(state hq.MateState, ref *workflow.HQRepoRef) (workflow.HQOrigin,
 	return workflow.HQOrigin{}, false
 }
 
-// attachHQStateOrigins projects the current status from the last heard state.
+// attachHQStateOrigins projects the current status from the Mate's state HQ answered.
 func attachHQStateOrigins(services []workflow.ServiceSnapshot, stateDir string, state *hq.MateState) {
 	for i := range services {
 		if services[i].HQRepo == "" {

@@ -386,7 +386,7 @@ func isRelayedGit(rt runtime.Info, target gitTarget) bool {
 // brokeredGitRelayFor is what a relayed call to meta's pair answers from:
 // the Mate's identity — HQ's host, any path — the record's HQ origin, which
 // zcp writes from HQ's own state, or, while the record names none, the origin
-// of its repository in the Mate's last state; and the URLs args write literally.
+// of its repository in the Mate's state HQ answers; and the URLs args write literally.
 // A record's origin the person keeps the code on is the relay's Mirror, the
 // one GitHub repository a refused push is pointed to origin for.
 // Never the record's RemoteURL, written from the checkout's live origin. A

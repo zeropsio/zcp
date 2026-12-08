@@ -142,9 +142,9 @@ type recipeOutcome struct {
 // it is. Nothing about the proposal is stored: each pass composes it anew
 // and finds the change in the Mate's state. That read is good only until
 // another pass writes, so passes run one at a time on the Mate, across every
-// zcp it runs (holdRecipePass): the second waits for the first and reads
-// the last-heard state. A recipe write newer than that state holds the next
-// proposal until the link catches up.
+// zcp it runs (holdRecipePass): the second waits for the first and then
+// reads the Mate's state from HQ. A state older than this Mate's own recipe
+// write holds the next proposal (recipeStateBehind).
 func reconcileGroupRecipe(
 	ctx context.Context,
 	client platform.Client,
