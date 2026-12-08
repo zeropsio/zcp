@@ -516,9 +516,11 @@ func TestMateCopies_MCLeaseLife_TerminalChangeReleasesCleanCopyWhileConversation
 				}}
 			ticks := make(chan time.Time)
 			close(ticks)
+			stateRead := make(chan hq.MateRead, 1)
+			stateRead <- hqIdentity(d.rt).ReadMate()
 			var lines []string
 			keepMateDevGit(t.Context(), func(context.Context) (devGitDeps, bool) { return d, true }, time.Time{},
-				devGitRetryClock{C: ticks, arm: func(bool) {}}, nil, func(line string) { lines = append(lines, line) })
+				devGitRetryClock{C: ticks, arm: func(bool) {}}, stateRead, func(line string) { lines = append(lines, line) })
 			if held := leaseRecordsLeft(t, dir); !slices.Equal(held, tc.wantHeld) {
 				t.Fatalf("leases after startup = %v, want %v; report = %q", held, tc.wantHeld, lines)
 			}
