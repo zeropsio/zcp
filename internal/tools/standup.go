@@ -354,10 +354,10 @@ func (d standupDeps) readTier(ctx context.Context, hqc hq.Client, progress *stan
 			fmt.Sprintf("%s has no %s on %s: the project's recipe is not merged yet, so there is nothing to stand up from.",
 				src.groupRepo, path, hqBase))
 	}
-	appID, err := d.ensureGroupRepository(ctx, hqc, progress)
+	appID, err := standupApplication(hqc.ReadMate())
 	if err != nil {
 		return standupSource{}, stop(platform.ErrAPIError, err,
-			fmt.Sprintf("Could not ensure %s in HQ: %v.", src.groupRepo, err))
+			fmt.Sprintf("Could not read the application HQ holds this Mate in: %v.", err))
 	}
 	src.appID = appID
 	// The pairs zcp already records: a variant-B pair among them is read as
@@ -377,22 +377,19 @@ func (d standupDeps) readTier(ctx context.Context, hqc hq.Client, progress *stan
 	return src, nil
 }
 
-// ensureGroupRepository is the stand-up's duty at birth that the Mate's
-// application has its recipe repository, and answers the application HQ
-// holds the Mate in, from HQ's answer. The recipe was just read from that
-// repository, so HQ makes nothing here. The application comes from HQ, never
-// from the Mate server's file: at zcp's first boot the server has written
-// none yet. One place, so the source can become HQ's recipe answer.
-func (d standupDeps) ensureGroupRepository(ctx context.Context, hqc hq.Client, progress *standupProgress) (string, error) {
-	var repo hq.Repo
-	err := d.askHQ(ctx, progress, "the recipe repository", func(ctx context.Context) (err error) {
-		repo, err = hqc.EnsureRepo(ctx, hq.RecipeRepo)
-		return err
-	})
-	if err == nil && repo.AppID == "" {
-		err = errors.New("HQ named no application")
+// standupApplication is the application HQ holds the Mate in, from HQ's
+// answer to the Mate's state read. The recipe was just read from that
+// application's recipe repository, so the repository exists and nothing is
+// asked of HQ to make it.
+func standupApplication(read hq.MateRead) (string, error) {
+	app, known := read.App()
+	switch {
+	case !known:
+		return "", read.FactError("appId")
+	case app == nil || *app == "":
+		return "", errors.New("HQ named no application")
 	}
-	return repo.AppID, err
+	return *app, nil
 }
 
 // standupRefusal is a stand-up that stopped before touching anything: an

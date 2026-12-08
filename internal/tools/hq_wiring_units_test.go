@@ -194,3 +194,39 @@ func TestWireHQPair_HWBranch_ReportsGitFailureOrNamedRefusal(t *testing.T) {
 		})
 	}
 }
+
+// witness: internal/tools/hq_recipe.go | if appKnown && reposKnown && app != nil && listed != nil { → if appKnown && reposKnown && app != nil && listed != nil && false {
+func TestRecipeRepository_HWRecipeRepo_AsksHQOnlyForAnUnlistedRepository(t *testing.T) {
+	t.Parallel()
+	app := "app-1"
+	for _, tc := range []struct {
+		name    string
+		read    hq.MateRead
+		ensured bool
+	}{
+		{name: "listed", read: hq.HeardMateRead(hq.MateState{AppID: &app, Repos: []hq.MateRepo{{Name: hq.RecipeRepo}}})},
+		{name: "not listed", read: hq.HeardMateRead(hq.MateState{AppID: &app, Repos: []hq.MateRepo{{Name: "appdev"}}}), ensured: true},
+		{name: "state not read", read: hq.MateRead{Cause: &hq.UnavailableError{Code: "unavailable"}}, ensured: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ensures := 0
+			doer := checkLogDoer(func(req *http.Request) (*http.Response, error) {
+				if req.Method != http.MethodPost || req.URL.Path != "/api/mate/repos" {
+					t.Errorf("unexpected %s %s", req.Method, req.URL.Path)
+				}
+				ensures++
+				return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}},
+					Body: io.NopCloser(strings.NewReader(`{"appId":"app-1","name":"group"}`))}, nil
+			})
+			hqc, err := hq.Open(doer, hq.Identity{Origin: "https://hq.example", Key: "unit-key", ProjectID: "p1"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			repo, err := recipeRepository(t.Context(), hqc, tc.read)
+			if err != nil || repo.AppID != app || repo.Name != hq.RecipeRepo || (ensures == 1) != tc.ensured || ensures > 1 {
+				t.Errorf("repo = %+v, %v after %d ensures, want app-1/group with ensured %t", repo, err, ensures, tc.ensured)
+			}
+		})
+	}
+}

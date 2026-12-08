@@ -463,6 +463,21 @@ func recipePassReady(client platform.Client, httpClient ops.HTTPDoer, rt runtime
 	return hqc, metas, recipeOutcome{}, true
 }
 
+// recipeRepository is the application's recipe repository: the one HQ's
+// state answer lists, and only when it lists none is HQ asked to make it.
+func recipeRepository(ctx context.Context, hqc hq.Client, read hq.MateRead) (hq.Repo, error) {
+	app, appKnown := read.App()
+	listed, reposKnown := read.Repo(hq.RecipeRepo)
+	if appKnown && reposKnown && app != nil && listed != nil {
+		return hq.Repo{AppID: *app, Name: listed.Name}, nil
+	}
+	repo, err := hqc.EnsureRepo(ctx, hq.RecipeRepo)
+	if err != nil {
+		return hq.Repo{}, fmt.Errorf("ensure the recipe repository: %w", err)
+	}
+	return repo, nil
+}
+
 // composeGroupRecipe composes the application's recipe from this Mate's live
 // project. ok is false when something stops it, with the outcome saying
 // what (Blocked, or a Line for the reconcile).
@@ -479,7 +494,8 @@ func composeGroupRecipe(
 		return groupRecipeComposition{}, blocked, false
 	}
 
-	repo, err := hqc.EnsureRepo(ctx, hq.RecipeRepo)
+	read := hqc.ReadMate()
+	repo, err := recipeRepository(ctx, hqc, read)
 	if err != nil {
 		return groupRecipeComposition{}, recipeOutcome{Line: fmt.Sprintf("the group recipe is not proposed yet (could not reach the recipe repository %q in HQ: %v) — retrying on the next pass.", hq.RecipeRepo, err)}, false
 	}
@@ -496,7 +512,7 @@ func composeGroupRecipe(
 	// The Mate's state names the application, and its own change in the
 	// recipe repository when one is open: what a proposal moves forward
 	// rather than opens again.
-	state, err := (changeTarget{AppID: repo.AppID, Repo: hq.RecipeRepo}).readRecipeState(hqc.ReadMate())
+	state, err := (changeTarget{AppID: repo.AppID, Repo: hq.RecipeRepo}).readRecipeState(read)
 	if err != nil {
 		return groupRecipeComposition{}, recipeOutcome{Line: fmt.Sprintf("could not read this Mate's changes in HQ to propose the recipe (%v) — retrying on the next pass.", err)}, false
 	}
