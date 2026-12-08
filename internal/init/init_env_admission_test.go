@@ -1,6 +1,6 @@
-// Tests for: the project variable sharing step of `zcp init` in a Mate's
-// container (docs/spec-mate.md C-14) — a step that must never cost any
-// container its start.
+// Tests for: the project variable sharing step `zcp init` runs, as `zcp mate
+// configure`, in a Mate's container holding its key (docs/spec-mate.md C-14)
+// — a step that must never cost any container its start.
 //
 // NOT parallel — every test redirects HOME, the command runner and the
 // unit-file path, all package-level (newMateRig).
@@ -19,9 +19,10 @@ import (
 	"github.com/zeropsio/zcp/internal/ops"
 )
 
-// witness: internal/init/init.go | "a service whose variables do not reach this container answers no_credentials in the data console"} → ""}
+// witness: internal/init/init.go | "run `zcp mate configure` once the cause is fixed"} → ""}
 func TestRun_MateContainer_AdmissionRefused_InitCompletes(t *testing.T) {
 	rig := newMateRig(t)
+	t.Setenv("ZCP_API_KEY", "mate-key")
 	rig.installBundle(t)
 	info := containerInfo()
 	info.ServiceName = "zcp"
@@ -45,6 +46,7 @@ func TestRun_MateContainer_AdmissionRefused_InitCompletes(t *testing.T) {
 // witness: internal/init/init.go | if rt.InContainer && rt.MateEnabled { → if rt.InContainer {
 func TestRun_MateDisabled_NoAdmission(t *testing.T) {
 	rig := newMateRig(t)
+	t.Setenv("ZCP_API_KEY", "mate-key")
 	info := containerInfo()
 	info.ServiceName = "zcp"
 	info.MateEnabled = false

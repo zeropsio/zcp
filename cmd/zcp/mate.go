@@ -11,6 +11,7 @@ import (
 	"slices"
 	"time"
 
+	zcpinit "github.com/zeropsio/zcp/internal/init"
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/server"
@@ -22,11 +23,11 @@ import (
 const statusManifestTimeout = 5 * time.Second
 
 // runMateCmd implements `zcp mate status [--json] [--local]`,
-// `zcp mate update [--json] [--automatic|--force]`, `zcp mate pin`, the dev pin's one
-// writer, and `zcp mate fuse`, the keep job its systemd units run
-// (mate_fuse.go). args is everything after "mate".
+// `zcp mate update [--json] [--automatic|--force]`, `zcp mate configure`,
+// `zcp mate pin`, the dev pin's one writer, and `zcp mate fuse`, the keep job
+// its systemd units run (mate_fuse.go). args is everything after "mate".
 func runMateCmd(args []string) int {
-	const usage = "usage: zcp mate <status|update> [--json] [--local] [--automatic|--force] | zcp mate pin [--for <duration> --reason <text> | --end]"
+	const usage = "usage: zcp mate <status|update> [--json] [--local] [--automatic|--force] | zcp mate configure | zcp mate pin [--for <duration> --reason <text> | --end]"
 	if len(args) == 0 {
 		log.Print(usage)
 		return 1
@@ -40,6 +41,8 @@ func runMateCmd(args []string) int {
 		return runMateStatus(args[1:])
 	case "update":
 		return runMateUpdate(args[1:])
+	case "configure":
+		return runMateConfigure(args[1:])
 	case "pin":
 		return runMatePin(args[1:])
 	case "fuse":
@@ -204,6 +207,33 @@ func devPinLine(pin *mate.DevPin) string {
 		return "no dev pin: a release newer than a dev build's base replaces it"
 	}
 	return fmt.Sprintf("dev builds pinned until %s (since %s): %s", pin.Until.Format(time.RFC3339), pin.Since.Format(time.RFC3339), pin.Reason)
+}
+
+// runMateConfigure implements `zcp mate configure`: the steps of a Mate's
+// container that need its owner's key (zcpinit.Configure), which `zcp init`
+// runs when the key is there at the start, and which a Mate started without
+// it runs once its key is written (docs/spec-mate.md §2.1). Safe to run
+// again. Container-only, with ZCP_MATE_ENABLED on; both read from the live
+// env store, as the key is.
+func runMateConfigure(args []string) int {
+	if _, code, done := commandFlags("usage: zcp mate configure", args); done {
+		return code
+	}
+	rt := runtime.DetectFrom(mate.LiveLookup(mate.LiveEnvStorePath))
+	if !rt.InContainer {
+		fmt.Fprintln(os.Stderr, "zcp mate configure only runs inside a Zerops container")
+		return 1
+	}
+	if !rt.MateEnabled {
+		fmt.Fprintln(os.Stderr, "ZCP_MATE_ENABLED is off — mate is not managed on this container")
+		return 1
+	}
+	if err := zcpinit.Configure(rt, initOptions()...); err != nil {
+		fmt.Fprintf(os.Stderr, "mate configure: %v\n", err)
+		return 1
+	}
+	fmt.Fprintln(os.Stderr, "mate: configured")
+	return 0
 }
 
 // runMatePin implements `zcp mate pin`, the dev pin's one writer

@@ -44,6 +44,8 @@ func (o options) envAdmissionStep(_ string, rt runtime.Info) error {
 	}
 	if got.Changed {
 		fmt.Fprintf(os.Stderr, "    → project envIsolation %q → %q: %s now reads every service's variables that inherit it\n", got.Before, got.After, rt.ServiceName)
+	} else {
+		fmt.Fprintf(os.Stderr, "    → project envIsolation %q admits %s already\n", got.Before, rt.ServiceName)
 	}
 	return nil
 }

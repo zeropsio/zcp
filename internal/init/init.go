@@ -121,11 +121,11 @@ func Run(baseDir string, rt runtime.Info, opts ...Option) error {
 		// run.init command, so failing loudly costs no container start.
 		steps = append(steps, step{"MCP config", generateMCPConfig, ""})
 	}
-	// A Mate's container is a reader of its project's service variables:
-	// the data console reads a secret the API withholds from the Mate's key
-	// in the container's live env store (docs/spec-mate.md C-14).
+	// A Mate's steps that need its owner's key are `zcp mate configure`'s;
+	// a container started without the key runs them once the key arrives
+	// (docs/spec-mate.md §2.1).
 	if rt.InContainer && rt.MateEnabled {
-		steps = append(steps, step{"Project variable sharing", o.envAdmissionStep, "a service whose variables do not reach this container answers no_credentials in the data console"})
+		steps = append(steps, step{"Mate configuration (zcp mate configure)", o.configureStep, "run `zcp mate configure` once the cause is fixed"})
 	}
 	// The Mate step runs last, after container adapters, so its start sees
 	// every preceding init step. Register it only when there is a Mate to
