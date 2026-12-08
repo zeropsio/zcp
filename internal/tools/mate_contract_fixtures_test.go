@@ -804,23 +804,23 @@ func TestMateContractFixtures_HCLeaseTask_StatusCarriesOnlyBoundTasks(t *testing
 func TestMateContractFixtures_HCStartSnapshot_ProjectsTheStartUntilTheChange(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name, branch, repo string
-		link, unverified   bool
-		wantStart          bool
+		name, branch, repo  string
+		inState, unverified bool
+		wantStart           bool
 	}{
 		{name: "no change", wantStart: true},
 		{name: "unverified lease", unverified: true, wantStart: true},
 		{name: "change just opened", branch: openTaskBranch, repo: openTaskRepo},
-		{name: "change on the link", branch: openTaskBranch, repo: openTaskRepo, link: true},
+		{name: "change in HQ's state", branch: openTaskBranch, repo: openTaskRepo, inState: true},
 		{name: "sibling branch", branch: "other", repo: openTaskRepo, wantStart: true},
-		{name: "same branch in another repository", branch: openTaskBranch, repo: "docs", link: true, wantStart: true},
+		{name: "same branch in another repository", branch: openTaskBranch, repo: "docs", inState: true, wantStart: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			start := &topology.LeaseStart{Base: &topology.ChangeVersion{Number: 2, Version: 3}, Without: []int{4, 1}}
 			dir, rt := openTaskState(t, openTaskRepo, "", start)
 			switch {
-			case tc.link:
+			case tc.inState:
 				writeOpenTaskState(t, rt, fmt.Sprintf(`[{"repo":%q,"number":7,"branch":%q,"state":"open"}]`, tc.repo, tc.branch))
 			case tc.branch != "":
 				err := workflow.RecordHQChange(dir, workflow.HQChange{AppID: "app", Repo: tc.repo, Branch: tc.branch, Number: 7})

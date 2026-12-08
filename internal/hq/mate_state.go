@@ -15,7 +15,7 @@ import (
 )
 
 // MateStateSource is the Mate's state as HQ answers it now, and the wake the
-// Mate's server gives by replacing its link file. A reader asks again after
+// Mate's server gives by replacing its state file. A reader asks again after
 // each wake; nothing keeps an earlier answer.
 type MateStateSource interface {
 	Read() MateRead

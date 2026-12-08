@@ -55,7 +55,7 @@ func workBuildState(target changeTarget, number int, state *hq.MateState) (*hq.M
 					return repo, change, nil
 				}
 			}
-			// open-change can name the new change before the link carries it.
+			// open-change can name the new change before HQ's state answer lists it.
 			return repo, nil, nil
 		}
 	}
@@ -64,8 +64,8 @@ func workBuildState(target changeTarget, number int, state *hq.MateState) (*hq.M
 		"Check the link to HQ and the repository's Preview state before trying again.")
 }
 
-// readWorkBuildDraft confirms the selected draft through HQ when the link
-// still shows another head.
+// readWorkBuildDraft confirms the selected draft through HQ's branch read
+// when the Mate's state HQ answers still shows another head.
 func readWorkBuildDraft(ctx context.Context, hqc hq.Client, target changeTarget, number int) (*hq.Change, error) {
 	current, err := hqc.OpenChangeOnBranch(ctx, target.Repo, target.Branch)
 	if err != nil {
@@ -78,8 +78,8 @@ func readWorkBuildDraft(ctx context.Context, hqc hq.Client, target changeTarget,
 	return current, nil
 }
 
-// publishWorkBuildHead uses the Git push's publication receipt. The link's
-// next state frame can arrive independently of that receipt.
+// publishWorkBuildHead uses the Git push's publication receipt. HQ's answer
+// to the Mate's state can name the new head independently of that receipt.
 func publishWorkBuildHead(ctx context.Context, d devGitDeps, hqc hq.Client, target changeTarget, number int, workcopy descriptionCopy) error {
 	repoURL, err := hqc.RepoURL(target.AppID, target.Repo)
 	if err != nil {

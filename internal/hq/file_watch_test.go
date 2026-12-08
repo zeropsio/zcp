@@ -1,6 +1,6 @@
 // Tests for: hq/file_watch.go — the Mate's service wakes when the
-// Mate's server renames a `state` frame's changes into place, including when
-// the link's directory did not exist yet as the watch began.
+// Mate's server renames its state file into place, including when the file's
+// directory did not exist yet as the watch began.
 package hq
 
 import (

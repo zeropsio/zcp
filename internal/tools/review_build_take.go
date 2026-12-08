@@ -277,7 +277,8 @@ func previewTakeReceipt(ctx context.Context, hqc hq.Client, work *previewWork, t
 			return hq.PreviewBuildReceipt{}, fmt.Errorf("take Preview build: %w", err)
 		default:
 			// The request was sent. Later builds can take their turn while
-			// this build waits for its own receipt on the link.
+			// this build waits for its own receipt in HQ's answer to the
+			// Mate's state.
 			work.tookOnce()
 			return reconcilePreviewTake(ctx, work, *take)
 		}

@@ -74,7 +74,7 @@ type LeaseDeps struct {
 	// each use ("" — or nil — for none): a repository on it is checked out as
 	// HQ's git user (DP-12).
 	HQAddress func() string
-	// StartSource reads HQ's current branch and the Mate's current link state.
+	// StartSource reads HQ's current branch and the Mate's state HQ answers now.
 	// Only the agent's acquire uses it.
 	StartSource LeaseStartSource
 	// PoolRepository reads the repository a pool's leases are of from the

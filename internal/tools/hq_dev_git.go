@@ -56,8 +56,8 @@ type devGitRetryClock struct {
 
 // KeepMateDevGit keeps every wired pair's dev service on this Mate's HQ
 // (keepMateDevGit) for as long as ctx lasts. It releases terminal changes'
-// copies at startup and when the Mate's server puts a `state` frame's changes
-// in place (hq.WatchReplacedFile). The Mate's own service runs it
+// copies at startup and when the Mate's server replaces its state file
+// (hq.WatchReplacedFile), asking HQ for the Mate's state at each wake. The Mate's own service runs it
 // beside the server it supervises. env is the container's live env store as
 // it is at each call — the unit's own environment carries neither the key nor
 // the project — and a container that is no Mate returns at once. Each line

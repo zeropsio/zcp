@@ -59,8 +59,8 @@ func newRecipeLab(t *testing.T) *hqLab {
 }
 
 // proposeRecipe is one pass of the recipe reconcile over the lab, between
-// states the Mate's server heard: HQ's before the pass, and the one after
-// the pass's own writes.
+// two of HQ's answers to the Mate's state: before the pass, and after the
+// pass's own writes.
 func (l *hqLab) proposeRecipe(client platform.Client) recipeOutcome {
 	l.t.Helper()
 	l.snapshotMate(l.t.Context())

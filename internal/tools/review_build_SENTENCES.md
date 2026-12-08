@@ -4,7 +4,7 @@ The key after a sentence is its row in docs/spec-mate.md §2.8a.6; a sentence wi
 
 - RB-ADMISSION — The observer takes a queued Accept or Rebuild with HQ’s build ID and head and resumes a building entry under its recorded take. A description alone starts nothing. (B1, B4)
 - RB-EMPTY — A Take supplies the queued head, current main, and complete stage set; an empty set supplies the snapshot and ends in the Take. (B1)
-- RB-RECEIPT — An unanswered Take is sent once and can be recovered only from the link’s matching building entry. (B2)
+- RB-RECEIPT — An unanswered Take is sent once and can be recovered only from the matching building entry in HQ's answer to the Mate's state. (B2)
 - RB-TAKERETRY — An Accept queued after a pre-write failure retries at most three times with current main. An already-taken refusal ends the attempt. (B3, W3)
 - RB-PROGRESS — Each part’s observed phases advance in order. An older or repeated step cannot replace a later one. (P4 to P12)
 - RB-RESUMEPROGRESS — A resumed Preview build carries the take’s recorded steps into its next report and continues above HQ’s recorded sequence. (B4)

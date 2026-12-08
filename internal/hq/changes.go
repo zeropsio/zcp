@@ -315,8 +315,8 @@ func (c Client) OpenChangeOnBranch(ctx context.Context, repo, branch string) (*C
 	return change, nil
 }
 
-// PreviewBuild is HQ's build record. A building entry on the Mate link also
-// names its existing TakeID.
+// PreviewBuild is HQ's build record. A building entry in the Mate's state
+// also names its existing TakeID.
 type PreviewBuild struct {
 	ID      string              `json:"id"`
 	Repo    string              `json:"repo"`

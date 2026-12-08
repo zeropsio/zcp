@@ -281,14 +281,14 @@ func TestWhere_WGWire_PreservesExistingEnvelope(t *testing.T) {
 }
 
 // witness: internal/tools/where.go | fresh := answered && answer.err == nil → fresh := answered || answer.err == nil
-func TestWhere_WGFresh_LastHeardCannotOpenChange(t *testing.T) {
+func TestWhere_WGFresh_UnansweredReadCannotOpenChange(t *testing.T) {
 	t.Parallel()
 	facts := workflow.WhereFacts{Copies: []workflow.WhereCopy{{Name: "pool-1", Part: "api", Branch: "feature", Lease: true, State: "held", HasHQ: true}}}
 	branches := map[string]whereEvent{"pool-1": {value: "feature", head: "head"}}
 	refs := map[string]whereEvent{"pool-1": {ref: &topology.BranchRef{Head: "head", Published: true}}}
 	planWhereEdits(&facts, map[string]string{"pool-1": "app"}, branches, refs, nil)
 	if got := facts.Copies[0].Step; got == nil || got.Action != workflow.EditUnknown || got.Reason != "HQ was not read" || facts.Copies[0].HasHQ {
-		t.Errorf("last-heard absence was accepted: %+v", facts.Copies[0])
+		t.Errorf("an unanswered absence was accepted: %+v", facts.Copies[0])
 	}
 }
 

@@ -124,7 +124,7 @@ func groupRecipeEdit(ctx context.Context, httpClient ops.HTTPDoer, rt runtime.In
 	}
 	appID := *state.AppID
 	if recipeStateBehind(stateDir, appID, state) {
-		return none, refuse(platform.ErrAPIError, "the recipe is waiting for HQ's state after its last change.", "Call again once the Mate's link receives the state.")
+		return none, refuse(platform.ErrAPIError, "the recipe is waiting for HQ's state after its last change.", "Call again once HQ's answer includes the last change.")
 	}
 	result := recipeEditResult{GroupRepo: hq.RecipeRepo}
 	if url, err := hqc.RepoURL(appID, hq.RecipeRepo); err == nil {

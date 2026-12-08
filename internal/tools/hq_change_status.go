@@ -107,7 +107,8 @@ func hqStateProblems(read hq.MateRead) []hq.Problem {
 	return problems
 }
 
-// hqChangesStatus joins the link's open changes and the ledger with local
+// hqChangesStatus joins the open changes in HQ's answer to the Mate's state
+// and the ledger with local
 // leases and the branches waiting to open. A waiting branch that has a change
 // listed already is that change's.
 func hqChangesStatus(changes []workflow.HQChange, leases []hqLeaseBranch, waiting []workflow.HQWaitingOpen, now time.Time, state *hq.MateState) []workflow.HQRepoChanges {
@@ -189,7 +190,7 @@ func hqChangesStatus(changes []workflow.HQChange, leases []hqLeaseBranch, waitin
 	return out
 }
 
-// changeLineNow reports the current HQ standing when the link has it and
+// changeLineNow reports the current HQ standing when HQ's answer has it and
 // keeps the local identity when that standing is unknown.
 func changeLineNow(c workflow.HQChange, state *hq.MateState) (workflow.HQChangeLine, *workflow.HQChangeTold, string) {
 	line := workflow.HQChangeLine{Number: c.Number, Branch: c.Branch}

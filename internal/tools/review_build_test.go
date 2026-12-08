@@ -578,7 +578,7 @@ func TestPreviewTake_RBEmpty_StageLessAcceptCarriesSnapshot(t *testing.T) {
 }
 
 // witness: internal/tools/review_build_take.go | current.Head == take.Head → current.Head != take.Head
-func TestPreviewTake_RBReceipt_AnUnansweredTakeUsesTheLink(t *testing.T) {
+func TestPreviewTake_RBReceipt_AnUnansweredTakeUsesHQsState(t *testing.T) {
 	t.Parallel()
 	for _, reply := range []string{"lost answer", "gateway error", "HQ refused"} {
 		t.Run(reply, func(t *testing.T) {
@@ -3205,7 +3205,7 @@ func TestPreviewWatch_RBRelink_ReturnClaimsQueuedBuildsOldestFirst(t *testing.T)
 				changed <- struct{}{}
 				synctest.Wait()
 				if !slices.Equal(claimed, []string{oldest, newest}) {
-					t.Errorf("claims after a second link return = %v, want [%s %s]", claimed, oldest, newest)
+					t.Errorf("claims after HQ answers a second time = %v, want [%s %s]", claimed, oldest, newest)
 				}
 			})
 		})
@@ -3219,9 +3219,9 @@ func TestPreviewWatch_RBQueue_NextPassCanTakeAfterAnUnsentJob(t *testing.T) {
 		name                            string
 		failBeforeTake, overlap, hqBusy bool
 	}{
-		{name: "link fails before Take", failBeforeTake: true},
-		{name: "link returns before the unsent job exits", failBeforeTake: true, overlap: true},
-		{name: "link drops after a pre-write failure", hqBusy: true},
+		{name: "HQ's state read fails before Take", failBeforeTake: true},
+		{name: "HQ answers again before the unsent job exits", failBeforeTake: true, overlap: true},
+		{name: "HQ stops answering after a pre-write failure", hqBusy: true},
 		{name: "HQ refuses the Take"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -3243,7 +3243,7 @@ func TestPreviewWatch_RBQueue_NextPassCanTakeAfterAnUnsentJob(t *testing.T) {
 							}
 							return hq.MateRead{Cause: &hq.UnavailableError{Code: "unavailable"}}
 						}
-						return hq.MateRead{Kind: hq.MateUnreadable, Cause: errors.New("the link state is temporarily unreadable")}
+						return hq.MateRead{Kind: hq.MateUnreadable, Cause: errors.New("HQ's state answer is temporarily unreadable")}
 					}
 					return state.read()
 				}

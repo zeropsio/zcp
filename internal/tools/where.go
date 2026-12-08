@@ -590,8 +590,8 @@ func editCheckoutPath(host, root string) string {
 	return path.Join(ops.DevRepoRoot, host, rel)
 }
 
-// planWhereEdits keeps each copy's own reads separate; no last-heard HQ
-// state can establish the change or its absence for this call.
+// planWhereEdits keeps each copy's own reads separate; only HQ's answer to
+// this call can establish the change or its absence.
 func planWhereEdits(facts *workflow.WhereFacts, repos map[string]string, branches, refs, hqReads map[string]whereEvent) {
 	inputs := make(map[string]workflow.EditCopy, len(facts.Copies))
 	for i := range facts.Copies {
@@ -653,7 +653,7 @@ func planWhereEdits(facts *workflow.WhereFacts, repos map[string]string, branche
 			change = editChange(current, repos[workcopy.Name])
 			workcopy.Change = &workflow.HQChangeLine{Number: current.Number, Branch: current.Branch, Labels: changeLabels(*current), Open: true}
 		} else if !fresh {
-			workcopy.HasHQ = false // The last-heard state cannot establish absence.
+			workcopy.HasHQ = false // Without this call's answer, absence is unknown.
 		}
 		group := []workflow.EditCopy{input}
 		if workcopy.Lease {

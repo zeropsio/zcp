@@ -24,7 +24,7 @@ type MateState struct {
 	// StartCandidates is keyed by repository name, newest acceptance first.
 	StartCandidates map[string][]StartCandidate `json:"startCandidates"`
 	NewWorkStart    string                      `json:"newWorkStart"`
-	// PreviewBuilds is the actionable list, oldest first, in the last link state.
+	// PreviewBuilds is the actionable list, oldest first, in HQ's answer.
 	PreviewBuilds []PreviewBuild `json:"previewBuilds"`
 	// Problems are HQ's unresolved application findings, independent of changes.
 	// nil from an HQ that does not send findings.
@@ -98,7 +98,7 @@ type MateRepo struct {
 	Name     string      `json:"name"`
 	MainHead *string     `json:"mainHead"`
 	Origin   *RepoOrigin `json:"origin"`
-	// FirstVersion is HQ's verdict. Nil means the link has supplied no verdict.
+	// FirstVersion is HQ's verdict. Nil means HQ's answer supplied no verdict.
 	FirstVersion *bool `json:"firstVersion,omitempty"`
 }
 

@@ -161,7 +161,7 @@ const (
 	jobTaking    previewJobState = iota // its Take may still be sent: it has the queue's one turn
 	jobTaken                            // HQ answered the Take or may have recorded it
 	jobWithdrawn                        // cancelled, and gone when its worker ends
-	jobToTake                           // ended before HQ can have recorded a Take: a link wake starts it again
+	jobToTake                           // ended before HQ can have recorded a Take: the next wake starts it again
 	jobEnded
 )
 
@@ -307,7 +307,7 @@ func (o *previewObserver) end(id string, job *previewJob) {
 	if job.state == jobTaking {
 		job.state = jobToTake
 		select {
-		case <-job.changed: // A link wake came before the worker ended.
+		case <-job.changed: // A wake came before the worker ended.
 		default:
 			return
 		}

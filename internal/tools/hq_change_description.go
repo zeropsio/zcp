@@ -320,9 +320,9 @@ func (r *changeDescriptionResult) handover(head string, step workflow.EditStep, 
 	if current != nil && current.Number == number && current.Head != nil && *current.Head == head {
 		name = changeName(number, &current.Standing, current.AcceptedVersion != nil)
 		r.Labels = changeLabels(*current)
-		if build, fromLink := handoverBuild(head, current.PreviewBuild, heard); build != nil {
+		if build, fromState := handoverBuild(head, current.PreviewBuild, heard); build != nil {
 			r.PreviewBuildState = build.State
-			if fromLink {
+			if fromState {
 				r.Labels = workflow.ChangeStandingLabels(heard.Standing, heard.AcceptedVersion, heard.Checks)
 			}
 		}
@@ -363,7 +363,7 @@ func (r *changeDescriptionResult) handover(head string, step workflow.EditStep, 
 }
 
 // handoverBuild uses a terminal event only for the same Accept, including
-// when it arrived on the link after the branch read.
+// when it is in HQ's state answer after the branch read.
 func handoverBuild(head string, build *hq.PreviewBuild, heard *hq.MateChange) (*hq.PreviewBuild, bool) {
 	if build == nil || build.Head != head || build.Origin != hq.PreviewBuildAccept {
 		return nil, false
