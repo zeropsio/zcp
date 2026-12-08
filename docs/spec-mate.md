@@ -1482,8 +1482,9 @@ the application holds, this one included — always present from an HQ that send
 absent from an older one. An absent `production` alone does not tell an application without one
 from an HQ that sends none of them, so zcp reads "no production" only beside a `mates`; a kind
 zcp does not know says nothing about production. They too change only what zcp says (§10.10
-*What the application has*). Each successful change write returns `Mate-State-Rev`; zcp records that revision with
-the change it wrote and does not decide its standing from a state with an older revision. No authorization is decided from the state. What zcp does with
+*What the application has*). A change write's answer may carry `Mate-State-Rev`, a positive revision; zcp records it with
+the change it wrote and does not decide its standing from a state with an older revision. An answer without it is read
+with no revision, and HQ's state then decides that change's standing. No authorization is decided from the state. What zcp does with
 it: §6.3,
 _Release on archive and on completion_ (zcp `internal/hq/mate_state.go`,
 `internal/tools/hq_dev_git.go`, `internal/hq/file_watch.go`).

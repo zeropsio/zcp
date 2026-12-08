@@ -245,19 +245,14 @@ func (c hqClient) sendOnce(caller context.Context, method, path, authorization, 
 		return 0, &UnavailableError{Err: c.unanswered(caller, ctx, connected, path, fmt.Errorf("hq %s: %w", path, err))}
 	}
 	defer resp.Body.Close()
-	// An error can follow an already committed write. HQ includes its
-	// revision even then, so callers can keep the snapshot from overruling it.
-	if rev != nil {
-		header := resp.Header.Get("Mate-State-Rev")
-		if header != "" {
-			v, parseErr := strconv.ParseInt(header, 10, 64)
-			if parseErr != nil || v <= 0 {
-				return 0, fmt.Errorf("hq %s: answer has an invalid Mate-State-Rev", path)
-			}
-			*rev = v
-		} else if resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusNoContent {
-			return 0, fmt.Errorf("hq %s: answer has no Mate-State-Rev", path)
+	// An error can follow an already committed write, so a revision HQ names
+	// is kept even then. An answer that names none leaves rev 0.
+	if header := resp.Header.Get("Mate-State-Rev"); rev != nil && header != "" {
+		v, parseErr := strconv.ParseInt(header, 10, 64)
+		if parseErr != nil || v <= 0 {
+			return 0, fmt.Errorf("hq %s: answer has an invalid Mate-State-Rev", path)
 		}
+		*rev = v
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, answerLimit+1))
 	if err != nil {

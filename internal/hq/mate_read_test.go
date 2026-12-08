@@ -183,3 +183,38 @@ func TestMateRead_MSPart_ContainsUnreadFacts(t *testing.T) {
 		})
 	}
 }
+
+// witness: internal/hq/client.go | if header := resp.Header.Get("Mate-State-Rev"); rev != nil && header != "" { → if header := resp.Header.Get("Mate-State-Rev"); rev != nil {
+func TestChangeWrite_MSWriteRev_ReadsAnAnswerWithOrWithoutTheRevision(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		header  http.Header
+		wantRev int64
+	}{
+		{name: "without Mate-State-Rev", header: http.Header{}},
+		{name: "with Mate-State-Rev", header: http.Header{"Mate-State-Rev": {"12"}}, wantRev: 12},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			doer := mateStateDoer(func(req *http.Request) (*http.Response, error) {
+				if req.Method != http.MethodPost || req.URL.Path != "/api/mate/changes" {
+					return nil, fmt.Errorf("unexpected %s %s", req.Method, req.URL.Path)
+				}
+				body := `{"created":true,"change":{"repo":"web","number":3,"branch":"feature","state":"open"}}`
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body)), Header: tc.header}, nil
+			})
+			client, err := Open(doer, Identity{Origin: "https://hq.example", Key: "key", ProjectID: "project"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			opened, err := client.OpenChange(t.Context(), "web", "Add a list", "feature")
+			if err != nil {
+				t.Fatalf("open: %v", err)
+			}
+			if opened.StateRev != tc.wantRev || !opened.Created || opened.Change.Number != 3 || opened.Change.Branch != "feature" {
+				t.Errorf("opened %+v, want change #3 on feature with revision %d", opened, tc.wantRev)
+			}
+		})
+	}
+}
