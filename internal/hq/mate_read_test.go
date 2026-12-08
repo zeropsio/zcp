@@ -65,7 +65,8 @@ func TestMateRead_MSRead_AnswersOnlyFromHQsAnswer(t *testing.T) {
 	}{
 		{name: "answered", status: http.StatusOK, body: `{"mate":{` + stateFacts + `}}`, heard: true},
 		{name: "another project", status: http.StatusOK, body: `{"mate":{` + strings.Replace(stateFacts, `"projectId":"project"`, `"projectId":"other"`, 1) + `}}`, cause: "does not name this project"},
-		{name: "no Mate", status: http.StatusOK, body: `{"mate":null}`, cause: "no Mate"},
+		{name: "no Mate", status: http.StatusNotFound, body: `{"code":"not_found","reason":"mate_not_found"}`, cause: "mate_not_found"},
+		{name: "null Mate", status: http.StatusOK, body: `{"mate":null}`, cause: "must be an object"},
 		{name: "refused", status: http.StatusForbidden, body: `{"code":"forbidden"}`, cause: "forbidden"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

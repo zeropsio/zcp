@@ -73,9 +73,6 @@ func (s hqMateStateSource) Read() MateRead {
 	return read
 }
 
-// errNoMate is HQ's answer for a project it holds no Mate on.
-var errNoMate = errors.New("HQ holds no Mate on this project")
-
 func decodeMateAnswer(raw []byte, projectID string) (MateRead, error) {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &fields); err != nil || fields == nil {
@@ -85,12 +82,9 @@ func decodeMateAnswer(raw []byte, projectID string) (MateRead, error) {
 	if !ok {
 		return MateRead{}, errors.New("mate is missing")
 	}
-	if jsonNull(mateRaw) {
-		return MateRead{}, errNoMate
-	}
 	var required map[string]json.RawMessage
 	if err := json.Unmarshal(mateRaw, &required); err != nil || required == nil {
-		return MateRead{}, errors.New("mate must be an object or null")
+		return MateRead{}, errors.New("mate must be an object")
 	}
 	var state MateState
 	if err := decodePart(required, "rev", &state.Rev, true, false); err != nil {
