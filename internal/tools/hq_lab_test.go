@@ -76,8 +76,6 @@ type fakeHQ struct {
 	failCode   string
 	failReason string
 	failOn     func(*http.Request) bool
-	// down: HQ does not answer at all — every connection is dropped.
-	down bool
 	// reposless: HQ from before the Mate's state named its repositories.
 	reposless bool
 	// untitled: HQ from before the Mate's state named its changes' titles.
@@ -244,13 +242,6 @@ func (f *fakeHQ) serve(w http.ResponseWriter, r *http.Request, backend http.Hand
 	}
 	f.mu.Lock()
 	f.calls = append(f.calls, r.Method+" "+r.URL.Path)
-	if f.down {
-		f.mu.Unlock()
-		if conn, _, err := w.(http.Hijacker).Hijack(); err == nil {
-			_ = conn.Close()
-		}
-		return
-	}
 	if f.failing > 0 && (f.failOn == nil || f.failOn(r)) {
 		f.failing--
 		status, refusal := f.failStatus, map[string]string{"code": f.failCode}
@@ -305,23 +296,18 @@ func (f *fakeHQ) serve(w http.ResponseWriter, r *http.Request, backend http.Hand
 }
 
 // answerState answers the Mate's state read, which the lab keeps out of its
-// recorded calls: it is HQ's answer the test set, unavailable while HQ is down.
+// recorded calls: it is HQ's answer the test set, unavailable while none is.
 func (f *fakeHQ) answerState(w http.ResponseWriter) {
 	f.mu.Lock()
-	down, mate := f.down, f.mate
+	mate := f.mate
 	f.mu.Unlock()
-	switch {
-	case down:
-		if conn, _, err := w.(http.Hijacker).Hijack(); err == nil {
-			_ = conn.Close()
-		}
-	case mate == nil:
+	if mate == nil {
 		w.Header().Set("Retry-After", "1")
 		writeHQJSON(w, http.StatusServiceUnavailable, map[string]string{"code": "unavailable"})
-	default:
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write(mate)
+		return
 	}
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write(mate)
 }
 
 // committedWrite answers a change write: only one HQ commits moves the
@@ -506,7 +492,7 @@ func (f *fakeHQ) api(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// self is the link frame: the Mate's latest changes per repository of the
+// self is HQ's answer to the Mate's state: the Mate's latest changes per repository of the
 // application it is in, newest first, with their heads as git has them.
 func (f *fakeHQ) self(ctx context.Context) map[string]any {
 	state := map[string]any{"projectId": labMate, "name": "Ada", "face": "face-1",
@@ -1055,13 +1041,6 @@ func (f *fakeHQ) around(before, after func(*http.Request)) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.before, f.after = before, after
-}
-
-// setDown makes HQ stop answering, or answer again.
-func (f *fakeHQ) setDown(down bool) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.down = down
 }
 
 // change is the Mate's change number in appdev of the application it was

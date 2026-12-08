@@ -1,4 +1,4 @@
-// Tests for: tools/hq_change_status.go — status reads the state kept for this Mate.
+// Tests for: tools/hq_change_status.go — status reads the Mate's state HQ answers.
 package tools
 
 import (
@@ -31,8 +31,8 @@ func TestStatusHQChanges_ReadsTheHQTheInstalledMateDeclares(t *testing.T) {
 		t.Fatal(err)
 	}
 	changes, asLastRead, problems, standing, state := statusHQChanges(runtime.Info{InContainer: true, MateEnabled: true}, stateDir, time.Now(), true)
-	if asLastRead || len(problems) != 0 || standing == "" || state == nil || len(changes) != 1 || len(changes[0].Changes) != 1 || !changes[0].Changes[0].Merged {
-		t.Errorf("changes = %+v, last read = %v, want appsdev #2 merged", changes, asLastRead)
+	if asLastRead || len(problems) != 0 || standing != "" || state == nil || len(changes) != 1 || len(changes[0].Changes) != 1 || !changes[0].Changes[0].Merged {
+		t.Errorf("changes = %+v, last read = %v, standing %q, want appsdev #2 merged and no standing note", changes, asLastRead, standing)
 	}
 	if requests != 0 {
 		t.Errorf("status asked HQ %d times beyond the state read, want none", requests)

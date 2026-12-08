@@ -419,11 +419,11 @@ func TestDescribeChange(t *testing.T) {
 			wantText: []string{`"described":false`, "closed without merging", "not written"},
 		},
 		{
-			name: "HQ does not answer: the words stay kept for that change",
+			name: "HQ answers the state but not the write: the words stay kept for that change",
 			lab: func(t *testing.T) *hqLab {
 				t.Helper()
 				lab := openedLab(t)
-				lab.hq.setDown(true)
+				lab.hq.answerWith(http.StatusServiceUnavailable, "unavailable", 1000, nil)
 				return lab
 			},
 			wantKept: &workflow.ChangeDescription{Text: describedWords, Change: 1}, wantChange: 1,

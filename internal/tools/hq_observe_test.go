@@ -90,6 +90,9 @@ func TestObserve_UnderTheKey_ReadsAndFailures(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			var reads atomic.Int32
 			fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if observeAnswersState(w, r) {
+					return
+				}
 				reads.Add(1)
 				if r.Method != http.MethodPost || r.URL.String() != tt.path || r.Header.Get("Authorization") != "Observe "+observeTestToken {
 					t.Errorf("unexpected request %s %s", r.Method, r.URL)
@@ -362,6 +365,16 @@ func observeTestWire(t *testing.T, action, body string, status int) string {
 	return string(encoded)
 }
 
+// observeAnswersState answers the Mate's state read the environments action
+// makes after its observation, kept apart from the observation requests.
+func observeAnswersState(w http.ResponseWriter, r *http.Request) bool {
+	if r.Method != http.MethodGet || r.URL.Path != "/api/mate/state" {
+		return false
+	}
+	writeHQJSON(w, http.StatusOK, map[string]any{"mate": map[string]any{"rev": 1, "projectId": "P_MATE", "repos": []any{}, "changes": []any{}, "chief": nil}})
+	return true
+}
+
 func TestObserve_AllActions_FixedInputsAndCredentialRotationReachMCP(t *testing.T) {
 	// non-parallel: fixed profile HOME and project identity are process state.
 	observeTestProfile(t)
@@ -369,6 +382,9 @@ func TestObserve_AllActions_FixedInputsAndCredentialRotationReachMCP(t *testing.
 	var expectedParent string
 	var requests int
 	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if observeAnswersState(w, r) {
+			return
+		}
 		requests++
 		if r.Method != http.MethodPost || r.URL.Path != "/api/mate/observe" || r.Header.Get("Authorization") != expectedAuthorization || r.Header.Get("X-Api-Key") != expectedParent {
 			t.Error("wrong observation route or authority")
