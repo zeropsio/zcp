@@ -1421,7 +1421,7 @@ setting older releases may lack rides the environment instead, never a probed fl
   not by an hourly idle-link sweep.
 - **Link.** The Mate dials HQ over native IPv6 only, then reconnects with backoff after the link
   ends. HQ sends JSON `{"type":"ping"}` and the Mate answers JSON `{"type":"pong"}`; HQ closes a
-  silent link `4408`, counting any received application frame as liveness. When a state frame first
+  silent link `4408`, counting any received application frame as liveness. When the `welcome` frame first
   advertises `pingIntervalMs`, the Mate also closes the link after no inbound frame for three of
   those intervals; an older HQ that never advertises it does not arm that deadline (mate HL5).
 - **Stand-up.** Once the server sends stand-up, zcp asks HQ for the Mate's state and, if applicable, the
@@ -1504,7 +1504,7 @@ zcp does not know says nothing about production. They too change only what zcp s
 the change it wrote and does not decide its standing from a state with an older revision. An answer without it is read
 with no revision, and HQ's state then decides that change's standing. No authorization is decided from the state. What zcp does with
 it: §6.3,
-_Release on archive and on completion_ (zcp `internal/hq/mate_state.go`,
+_Release on archive_ (zcp `internal/hq/mate_state.go`,
 `internal/tools/hq_dev_git.go`, `internal/hq/file_watch.go`).
 
 The monorepo facts C-8…C-12 continue this table in §2.8a.
