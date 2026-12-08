@@ -56,22 +56,16 @@ type devGitRetryClock struct {
 
 // KeepMateDevGit keeps every wired pair's dev service on this Mate's HQ
 // (keepMateDevGit) for as long as ctx lasts. It releases terminal changes'
-// copies at startup and when the Mate's server replaces its state file
-// (hq.WatchReplacedFile), asking HQ for the Mate's state at each wake. The Mate's own service runs it
-// beside the server it supervises. env is the container's live env store as
-// it is at each call — the unit's own environment carries neither the key nor
-// the project — and a container that is no Mate returns at once. Each line
-// said goes to log.
-func KeepMateDevGit(ctx context.Context, env func() func(string) string, log func(string)) {
+// copies on each read of the Mate's state ShareMateState hands it, the
+// start's first. The Mate's own service runs it beside the server it
+// supervises. env is the container's live env store as it is at each call —
+// the unit's own environment carries neither the key nor the project — and a
+// container that is no Mate returns at once. Each line said goes to log.
+func KeepMateDevGit(ctx context.Context, env func() func(string) string, stateRead <-chan hq.MateRead, log func(string)) {
 	rt := runtime.DetectFrom(env())
 	if !rt.InContainer || !rt.MateEnabled {
 		return
 	}
-	watchCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	stateChanged := watchMateState(watchCtx, hqIdentity(rt).State.Watch, func(err error) {
-		log(fmt.Sprintf("the dev services' git is looked at only at the service's start and on retries: %v", err))
-	})
 	ticker := time.NewTicker(devGitLookEvery)
 	defer ticker.Stop()
 	clock := devGitRetryClock{C: ticker.C, arm: func(on bool) {
@@ -81,7 +75,7 @@ func KeepMateDevGit(ctx context.Context, env func() func(string) string, log fun
 			ticker.Stop()
 		}
 	}}
-	keepMateDevGit(ctx, liveDevGitDeps(env, log), time.Now(), clock, stateChanged, log)
+	keepMateDevGit(ctx, liveDevGitDeps(env, log), time.Now(), clock, stateRead, log)
 }
 
 // liveDevGitDeps is devGitDeps from the container's live env store: the
@@ -131,12 +125,12 @@ func liveDevGitDeps(env func() func(string) string, log func(string)) func(conte
 }
 
 // keepMateDevGit keeps every wired pair's dev service on this Mate's HQ for
-// as long as ctx lasts. An unsettled start runs again on a state replacement
-// or on hqAttemptDue's backoff. Once settled, its retry clock stops until a
-// state replacement leaves work outstanding. Missing dependencies leave the
-// start unsettled. Lease settlement follows startup and state replacements.
-// Each new line from a look goes to log.
-func keepMateDevGit(ctx context.Context, deps func(context.Context) (devGitDeps, bool), started time.Time, clock devGitRetryClock, stateChanged <-chan struct{}, log func(string)) {
+// as long as ctx lasts. The first read from stateRead is the start's; an
+// unsettled start runs again on a later read or on hqAttemptDue's backoff.
+// Once settled, its retry clock stops until a read leaves work outstanding.
+// Missing dependencies leave the start unsettled. Lease settlement follows
+// each read. Each new line from a look goes to log.
+func keepMateDevGit(ctx context.Context, deps func(context.Context) (devGitDeps, bool), started time.Time, clock devGitRetryClock, stateRead <-chan hq.MateRead, log func(string)) {
 	var (
 		settled bool
 		retry   hqPairState
@@ -164,14 +158,19 @@ func keepMateDevGit(ctx context.Context, deps func(context.Context) (devGitDeps,
 	complete := func(d devGitDeps, self func() hq.MateRead) {
 		saidCompletion = sayNew(saidCompletion, followLeaseSettlement(ctx, d, self))
 	}
-	// Every reader of one look shares one read of the Mate's state.
-	look := func(turn func(devGitDeps, func() hq.MateRead)) {
+	// Every reader of one look shares one read of the Mate's state: the one
+	// handed over, or else one asked of HQ when first needed.
+	look := func(handed func() hq.MateRead, turn func(devGitDeps, func() hq.MateRead)) {
 		wasSettled := settled
 		if d, ok := deps(ctx); ok {
 			if d.ssh != nil {
 				d.ssh = boundedSSH{SSHDeployer: d.ssh}
 			}
-			turn(d, lazySelf(hqIdentity(d.rt).ReadMate))
+			self := handed
+			if self == nil {
+				self = lazySelf(hqIdentity(d.rt).ReadMate)
+			}
+			turn(d, self)
 		} else {
 			settled = false
 		}
@@ -179,10 +178,18 @@ func keepMateDevGit(ctx context.Context, deps func(context.Context) (devGitDeps,
 			clock.arm(!settled)
 		}
 	}
-	look(func(d devGitDeps, self func() hq.MateRead) {
-		start(d, self, started)
-		complete(d, self)
-	})
+	// The first read is the start's; reads that ended are the loop's to see.
+	select {
+	case <-ctx.Done():
+		return
+	case read, open := <-stateRead:
+		if open {
+			look(func() hq.MateRead { return read }, func(d devGitDeps, self func() hq.MateRead) {
+				start(d, self, started)
+				complete(d, self)
+			})
+		}
+	}
 	for {
 		select {
 		case <-ctx.Done():
@@ -191,15 +198,15 @@ func keepMateDevGit(ctx context.Context, deps func(context.Context) (devGitDeps,
 			if !open {
 				return
 			}
-			look(func(d devGitDeps, self func() hq.MateRead) {
+			look(nil, func(d devGitDeps, self func() hq.MateRead) {
 				start(d, self, at)
 			})
-		case _, open := <-stateChanged:
+		case read, open := <-stateRead:
 			if !open {
-				stateChanged = nil
+				stateRead = nil
 				continue
 			}
-			look(func(d devGitDeps, self func() hq.MateRead) {
+			look(func() hq.MateRead { return read }, func(d devGitDeps, self func() hq.MateRead) {
 				complete(d, self)
 				if !settled || devGitStateChanged(self(), d.stateDir) {
 					settled, retry = false, hqPairState{}
@@ -208,43 +215,6 @@ func keepMateDevGit(ctx context.Context, deps func(context.Context) (devGitDeps,
 			})
 		}
 	}
-}
-
-// watchMateState restarts an ended watch once and wakes the consumer after
-// registration, so it also reads any replacement that happened in the gap.
-// A failed registration is said and the consumer keeps its other wakes.
-func watchMateState(ctx context.Context, watch func(context.Context) (<-chan struct{}, error), log func(error)) <-chan struct{} {
-	changed, err := watch(ctx)
-	if err != nil {
-		log(err)
-		return nil
-	}
-	wake := make(chan struct{}, 1)
-	go func() {
-		defer close(wake)
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case _, open := <-changed:
-				if !open {
-					if ctx.Err() != nil {
-						return
-					}
-					changed, err = watch(ctx)
-					if err != nil {
-						log(err)
-						return
-					}
-				}
-				select {
-				case wake <- struct{}{}:
-				default:
-				}
-			}
-		}
-	}()
-	return wake
 }
 
 // devGitStateChanged wakes a settled start only for an application or a

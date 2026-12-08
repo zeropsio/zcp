@@ -32,9 +32,10 @@ The key after a sentence is its row in docs/spec-mate.md §2.8a.6; a sentence wi
 - RB-RESUME — A named in-flight candidate is waited to its result without starting another build. (P4, P11)
 - RB-RESUMESUBMIT — A resumed take submits its candidate when the stage’s versions and processes show no candidate for that take, even if HQ recorded build start. (P2)
 - RB-UPDATE — A take an older zcp recorded is read by the same rows: its candidate is found under the same name and submitted only where the stage has none. Breaks: a zcp update under a running build builds it twice or loses it. (B4, P2, P5)
-- RB-DEVWATCH — The dev git observer reads a replacement when its state watch reopens or uses its retry wake when reopening fails.
-- RB-DEVREAD — One state replacement asks HQ for the Mate's state once: lease settlement and the dev git look read that one answer.
-- RB-WATCH — The Preview observer reads a replacement when its state watch reopens or uses its stand-up wake when reopening fails. (B1)
+- RB-DEVWATCH — The dev git observer looks at each read of the Mate's state the shared watch hands it, its reopened watch's included, and uses its retry wake once the watch cannot reopen.
+- RB-DEVREAD — A read of the Mate's state handed to the dev git observer is the one its look uses: lease settlement and the dev git look ask HQ nothing more.
+- RB-SHARE — The Mate's service asks HQ for the Mate's state once at its start and once per replacement of its state file that names a Preview build or a merge its last answered read did not, and hands that one read to both the dev git and the Preview observer; a replacement that moved only the link asks nothing once a read was answered. Breaks: every link up and down reads the Mate's whole state from HQ, each observer reads it again, or a delivered build or merge reaches one observer only.
+- RB-WATCH — The Preview observer looks at each read of the Mate's state the shared watch hands it, its reopened watch's included, and uses its stand-up wake once the watch cannot reopen. (B1)
 - RB-STATEREAD — A Mate's state HQ did not answer or answered undecodably is journaled so an observer blocked from taking or resuming a Preview build can be diagnosed. A heard state logs nothing. (B1)
 - RB-RELINK — When HQ answers the Mate's state again, the Preview observer takes builds left in its queue once each, oldest first. A later return does not take those builds again. (B1)
 - RB-QUEUE — A fresh observer wake can resume a queued build whose Take could not have been recorded, even if the wake arrives as the job exits. A refused or possibly recorded Take is kept until HQ retires the build. (B3)

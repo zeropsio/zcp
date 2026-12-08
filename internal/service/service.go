@@ -241,8 +241,10 @@ func mateStartJob() (childWatch, error) {
 }
 
 // mateLaunchSetup writes the status file the server reads (ZCP_STATUS_FILE,
-// mate.LaunchEnvLines), starts keeping the wired dev services' git on the
-// Mate's HQ (tools.KeepMateDevGit), replaces the Preview set
+// mate.LaunchEnvLines), starts the one watch of the Mate's state
+// (tools.ShareMateState) whose reads keep the wired dev services' git on the
+// Mate's HQ (tools.KeepMateDevGit) and take Preview builds
+// (tools.KeepMatePreviewBuild), replaces the Preview set
 // (tools.PublishMatePreviewAtBoot) and takes the stand-up's bounded first look
 // (tools.StandupAtBoot) beside it: where a pooled part has no build, the verdict says
 // building before the server launches, so the server never reads a pooled
@@ -259,10 +261,12 @@ func mateLaunchSetup() {
 		fmt.Fprintf(os.Stderr, "[zcp] service mate: %v\n", err)
 	}
 	env := func() func(string) string { return mate.LiveLookup(store) }
-	go keepMateDevGit(env)
+	devGitReads, previewReads := make(chan hq.MateRead, 1), make(chan hq.MateRead, 1)
+	go shareMateState(env, devGitReads, previewReads)
+	go keepMateDevGit(env, devGitReads)
 	go keepMateCopies(env, path)
 	standupDone := make(chan struct{}, 1)
-	go keepMatePreviewBuild(env, standupDone)
+	go keepMatePreviewBuild(env, previewReads, standupDone)
 	previewSet := make(chan struct{})
 	go func() {
 		defer close(previewSet)
@@ -299,26 +303,37 @@ func keepMateCopies(env func() func(string) string, statusPath string) {
 	tools.KeepMateCopies(context.Background(), env, statusPath, logMate)
 }
 
+// shareMateState isolates the one watch of the Mate's state from the
+// supervised server; its readers close when it stops.
+func shareMateState(env func() func(string) string, readers ...chan hq.MateRead) {
+	defer func() {
+		if r := recover(); r != nil {
+			logHQ(fmt.Sprintf("the Mate's state watch stopped: %v", r))
+		}
+	}()
+	tools.ShareMateState(context.Background(), env, logHQ, readers...)
+}
+
 // keepMatePreviewBuild isolates the Preview observer from the supervised server.
-func keepMatePreviewBuild(env func() func(string) string, standupDone <-chan struct{}) {
+func keepMatePreviewBuild(env func() func(string) string, stateRead <-chan hq.MateRead, standupDone <-chan struct{}) {
 	defer func() {
 		if r := recover(); r != nil {
 			logHQ(fmt.Sprintf("Preview build observer stopped: %v", r))
 		}
 	}()
-	tools.KeepMatePreviewBuild(context.Background(), env, standupDone, logHQ)
+	tools.KeepMatePreviewBuild(context.Background(), env, stateRead, standupDone, logHQ)
 }
 
 // keepMateDevGit runs tools.KeepMateDevGit for as long as this process
 // does. A panic in it stops only the keeping, said on stderr: this process
 // supervises the Mate's server, which must outlive it.
-func keepMateDevGit(env func() func(string) string) {
+func keepMateDevGit(env func() func(string) string, stateRead <-chan hq.MateRead) {
 	defer func() {
 		if r := recover(); r != nil {
 			logHQ(fmt.Sprintf("keeping the dev services' git stopped: %v", r))
 		}
 	}()
-	tools.KeepMateDevGit(context.Background(), env, logHQ)
+	tools.KeepMateDevGit(context.Background(), env, stateRead, logHQ)
 }
 
 // standupFirstLook takes tools.StandupAtBoot's bounded first look and hands

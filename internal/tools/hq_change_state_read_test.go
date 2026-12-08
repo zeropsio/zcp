@@ -25,6 +25,8 @@ func (taskStateSource) Watch(context.Context) (<-chan struct{}, error) {
 	return nil, errors.ErrUnsupported
 }
 
+func (taskStateSource) Named() hq.MateStateNamed { return hq.MateStateNamed{} }
+
 // witness: internal/tools/hq_change_task.go | if stateErr != nil { → if stateErr != nil && false {
 func TestOpenBoundTask_HCTaskRead_AsksOnlyForAKnownOpenChange(t *testing.T) {
 	t.Parallel()

@@ -158,7 +158,9 @@ func TestMateService_AStartThatDidNotSettleIsTakenAgainOnlyOnceItsWaitIsOver(t *
 		return d, ok
 	}
 
-	keepMateDevGit(t.Context(), deps, started, devGitRetryClock{ticks, func(bool) {}}, nil, func(string) {})
+	stateRead := make(chan hq.MateRead, 1)
+	stateRead <- hqIdentity(lab.rt).ReadMate()
+	keepMateDevGit(t.Context(), deps, started, devGitRetryClock{ticks, func(bool) {}}, stateRead, func(string) {})
 
 	if sessions[2] != sessions[1] {
 		t.Errorf("a look within the wait reached the dev service %d time(s)", sessions[2]-sessions[1])
@@ -175,24 +177,30 @@ func TestMateService_SettledGitStopsItsClockUntilAStateChangeNeedsARetry(t *test
 	lab.wire()
 	ticks := make(chan time.Time)
 	receipts := make(chan bool, 2)
-	clock := devGitRetryClock{ticks, func(armed bool) { receipts <- armed }}
-	changed := make(chan struct{}, 1)
+	stateRead := make(chan hq.MateRead, 1)
+	stateRead <- hqIdentity(lab.rt).ReadMate()
+	clock := devGitRetryClock{ticks, func(armed bool) {
+		if len(receipts) == 0 {
+			// A read handed after the start names an origin connected while the dev service is down.
+			lab.hq.keepOn(hq.RepoOrigin{URL: "https://github.com/acme/app", Mode: hq.OriginOnGitHub})
+			lab.snapshotMate(t.Context())
+			stateRead <- hqIdentity(lab.rt).ReadMate()
+		}
+		receipts <- armed
+	}}
 	firstLook := true
 	deps := func(ctx context.Context) (devGitDeps, bool) {
 		if firstLook {
 			firstLook = false
-			changed <- struct{}{}
 			return lab.devGitDeps(ctx)
 		}
-		// The replacement frame connects an origin while the dev service is down.
-		lab.hq.keepOn(hq.RepoOrigin{URL: "https://github.com/acme/app", Mode: hq.OriginOnGitHub})
 		d, ok := lab.devGitDeps(ctx)
 		d.ssh = &unansweringSSH{}
 		close(ticks)
 		return d, ok
 	}
 
-	keepMateDevGit(t.Context(), deps, time.Now(), clock, changed, func(string) {})
+	keepMateDevGit(t.Context(), deps, time.Now(), clock, stateRead, func(string) {})
 	close(receipts)
 	for _, step := range []struct {
 		after string
@@ -307,7 +315,9 @@ func TestMateService_EveryCommandOnADevServiceIsBounded(t *testing.T) {
 	transport.DisableKeepAlives = true
 	client.Transport = transport
 	synctest.Test(t, func(t *testing.T) {
-		keepMateDevGit(t.Context(), deps, time.Time{}, devGitRetryClock{ticks, func(bool) {}}, nil, func(string) {})
+		stateRead := make(chan hq.MateRead, 1)
+		stateRead <- hqIdentity(lab.rt).ReadMate()
+		keepMateDevGit(t.Context(), deps, time.Time{}, devGitRetryClock{ticks, func(bool) {}}, stateRead, func(string) {})
 	})
 
 	if len(ssh.within) == 0 {

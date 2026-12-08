@@ -202,28 +202,23 @@ type previewObserver struct {
 	workers sync.WaitGroup
 }
 
-// KeepMatePreviewBuild asks HQ for the actionable list at its start, after the
-// stand-up and on each wake from the Mate's server (hq.MateStateSource). The
-// observer owns one runner per build ID and the clock for their bounded
-// retries.
-func KeepMatePreviewBuild(ctx context.Context, env func() func(string) string, standupDone <-chan struct{}, log func(string)) {
+// KeepMatePreviewBuild looks at HQ's actionable list in each read of the
+// Mate's state ShareMateState hands it, the start's first, and asks HQ for it
+// after the stand-up. The observer owns one runner per build ID and the clock
+// for their bounded retries.
+func KeepMatePreviewBuild(ctx context.Context, env func() func(string) string, stateRead <-chan hq.MateRead, standupDone <-chan struct{}, log func(string)) {
 	rt := runtime.DetectFrom(env())
 	if !rt.InContainer || !rt.MateEnabled {
 		return
 	}
-	watchCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	changed := watchMateState(watchCtx, hqIdentity(rt).State.Watch, func(err error) {
-		log(fmt.Sprintf("Preview build state watch: %v", err))
-	})
 	o := previewObserver{read: func() hq.MateRead {
 		return hqIdentity(runtime.DetectFrom(env())).ReadMate()
 	}, log: log, deps: liveDevGitDeps(env, log), jobs: make(map[string]*previewJob),
 		retry: make(chan previewRetry), done: make(chan previewDone)}
-	o.run(watchCtx, changed, standupDone)
+	o.run(ctx, stateRead, standupDone)
 }
 
-func (o *previewObserver) run(ctx context.Context, changed, standupDone <-chan struct{}) {
+func (o *previewObserver) run(ctx context.Context, stateRead <-chan hq.MateRead, standupDone <-chan struct{}) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer func() {
 		cancel()
@@ -237,7 +232,6 @@ func (o *previewObserver) run(ctx context.Context, changed, standupDone <-chan s
 	}()
 
 	o.taken = make(chan *previewJob)
-	o.look(ctx, true)
 	for {
 		var next time.Time
 		for _, job := range o.jobs {
@@ -261,18 +255,18 @@ func (o *previewObserver) run(ctx context.Context, changed, standupDone <-chan s
 		select {
 		case <-ctx.Done():
 			return
-		case _, open := <-changed:
+		case read, open := <-stateRead:
 			if !open {
-				changed = nil
+				stateRead = nil
 				continue
 			}
-			o.look(ctx, true)
+			o.look(ctx, true, read)
 		case _, open := <-standupDone:
 			if !open {
 				standupDone = nil
 				continue
 			}
-			o.look(ctx, true)
+			o.look(ctx, true, o.read())
 		case retry := <-o.retry:
 			retry.job.next, retry.job.ready = retry.at, retry.ready
 		case now := <-alarm:
@@ -286,13 +280,13 @@ func (o *previewObserver) run(ctx context.Context, changed, standupDone <-chan s
 			if job.state == jobTaking {
 				job.state = jobTaken
 			}
-			o.look(ctx, false)
+			o.look(ctx, false, o.read())
 		case result := <-o.done:
 			o.end(result.id, result.job)
 			if result.err != nil {
 				o.log(result.err.Error())
 			}
-			o.look(ctx, false)
+			o.look(ctx, false, o.read())
 		}
 	}
 }
@@ -315,8 +309,7 @@ func (o *previewObserver) end(id string, job *previewJob) {
 	delete(o.jobs, id)
 }
 
-func (o *previewObserver) look(ctx context.Context, woke bool) {
-	read := o.read()
+func (o *previewObserver) look(ctx context.Context, woke bool, read hq.MateRead) {
 	if err := read.Err(); err != nil {
 		o.log(fmt.Sprintf("read Preview build state: %v", err))
 		return

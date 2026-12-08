@@ -9,21 +9,23 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/runtime"
 )
 
-// MateStateSource is the Mate's state as HQ answers it now, and the wake the
-// Mate's server gives by replacing its state file. A reader asks again after
-// each wake; nothing keeps an earlier answer.
+// MateStateSource is the Mate's state as HQ answers it now, the wake the
+// Mate's server gives by replacing its state file, and what that file names.
+// Nothing keeps an earlier answer.
 type MateStateSource interface {
 	Read() MateRead
 	Watch(context.Context) (<-chan struct{}, error)
+	Named() MateStateNamed
 }
 
 // MateStatePath is the file the server replaces on each change of its link's
-// standing and on each Preview build HQ delivers (docs/spec-mate.md §2.8).
+// standing and on each Preview build or merge HQ delivers (docs/spec-mate.md §2.8).
 func MateStatePath() string {
 	return filepath.Join(runtime.HomeDir(), ".zcp", "hq", "state.json")
 }
@@ -54,6 +56,58 @@ func NewHQMateStateSource(doer Doer, id Identity, file string) MateStateSource {
 
 func (s hqMateStateSource) Watch(ctx context.Context) (<-chan struct{}, error) {
 	return WatchReplacedFile(ctx, s.file)
+}
+
+// Named is what the state file names as it stands now.
+func (s hqMateStateSource) Named() MateStateNamed { return readMateStateNamed(s.file) }
+
+// MateStateNamed is what one version of the Mate's state file names
+// (docs/spec-mate.md §2.8): the IDs of the Preview builds and of the merges HQ
+// delivered. merges is whether the file names merges at all: one without
+// `merged` is a server's that names no merge, and one zcp cannot read names
+// nothing it can rely on.
+type MateStateNamed struct {
+	builds, merged []string
+	merges         bool
+}
+
+func readMateStateNamed(path string) MateStateNamed {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return MateStateNamed{}
+	}
+	var file struct {
+		Builds []string  `json:"builds"`
+		Merged *[]string `json:"merged"`
+	}
+	if json.Unmarshal(raw, &file) != nil || file.Merged == nil {
+		return MateStateNamed{}
+	}
+	return MateStateNamed{builds: file.Builds, merged: *file.Merged, merges: true}
+}
+
+// Moved reports whether a replacement of the state file naming n asks HQ for
+// the Mate's state, heard being what the file named at zcp's last read HQ
+// answered, nil before one: a file that names no merges asks each time, any
+// other only when it names a Preview build or a merge heard did not. A
+// replacement that moved only the link's standing asks nothing: a delivery
+// HQ could not hand over while the link was down arrives named on its next
+// link.
+func (n MateStateNamed) Moved(heard *MateStateNamed) bool {
+	if !n.merges || heard == nil {
+		return true
+	}
+	for _, id := range n.builds {
+		if !slices.Contains(heard.builds, id) {
+			return true
+		}
+	}
+	for _, id := range n.merged {
+		if !slices.Contains(heard.merged, id) {
+			return true
+		}
+	}
+	return false
 }
 
 // Read is HQ's answer now. HQ not answering is an UnavailableError cause,

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -216,5 +217,41 @@ func TestChangeWrite_MSWriteRev_ReadsAnAnswerWithOrWithoutTheRevision(t *testing
 				t.Errorf("opened %+v, want change #3 on feature with revision %d", opened, tc.wantRev)
 			}
 		})
+	}
+}
+
+// witness: internal/hq/mate_state.go | if !n.merges || heard == nil { → if heard == nil {
+func TestMateStateFile_MSMoved_OnlyANewDeliveryAsks(t *testing.T) {
+	t.Parallel()
+	const heardFile = `{"link":"linked","builds":["b1"],"merged":["m1"]}`
+	for _, tc := range []struct {
+		name, heard, now string
+		asks             bool
+	}{
+		{"no read answered yet", "", `{"link":"linked","builds":[],"merged":[]}`, true},
+		{"the link went down", heardFile, `{"link":"not-linked","reason":"closed","builds":["b1"],"merged":["m1"]}`, false},
+		{"the link came up", heardFile, `{"link":"linked","builds":["b1"],"merged":["m1"]}`, false},
+		{"a Preview build delivered", heardFile, `{"link":"linked","builds":["b1","b2"],"merged":["m1"]}`, true},
+		{"a merge delivered", heardFile, `{"link":"linked","builds":["b1"],"merged":["m1","m2"]}`, true},
+		{"an older ID no longer named", heardFile, `{"link":"linked","builds":[],"merged":["m1"]}`, false},
+		{"a server that names no merge", heardFile, `{"link":"linked","builds":["b1"]}`, true},
+		{"a file zcp cannot read", heardFile, `{"link":`, true},
+	} {
+		dir := t.TempDir()
+		named := func(name, doc string) MateStateNamed {
+			path := filepath.Join(dir, name)
+			if err := os.WriteFile(path, []byte(doc), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			return NewHQMateStateSource(nil, Identity{}, path).Named()
+		}
+		var heard *MateStateNamed
+		if tc.heard != "" {
+			was := named("heard.json", tc.heard)
+			heard = &was
+		}
+		if got := named("state.json", tc.now).Moved(heard); got != tc.asks {
+			t.Errorf("%s: asks HQ = %t, want %t", tc.name, got, tc.asks)
+		}
 	}
 }

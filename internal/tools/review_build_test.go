@@ -182,7 +182,7 @@ func TestReviewSetups_RBSetup_Tier_ResolvesOnlyTheRepository(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/hq_dev_git.go | case _, open := <-stateChanged: → case _, open := <-ctx.Done():
+// witness: internal/tools/hq_dev_git.go | stateRead = nil → return
 func TestMateWatch_RBDevwatch_Ended_ContinuesReading(t *testing.T) {
 	t.Parallel()
 	for _, fail := range []bool{false, true} {
@@ -204,7 +204,11 @@ func TestMateWatch_RBDevwatch_Ended_ContinuesReading(t *testing.T) {
 					return next, nil
 				}
 				var said string
-				changed := watchMateState(ctx, watch, func(err error) { said = err.Error() })
+				file := mateStateTestFile(t)
+				file.name(`"builds":[]`)
+				stateRead := make(chan hq.MateRead, 1)
+				go shareMateState(ctx, watchMateState(ctx, watch, func(err error) { said = err.Error() }), file.named,
+					func() hq.MateRead { return hq.HeardMateRead(hq.MateState{}) }, []chan hq.MateRead{stateRead})
 				ticks := make(chan time.Time, 1)
 				reads := make(chan string, 4)
 				state := "first"
@@ -212,12 +216,13 @@ func TestMateWatch_RBDevwatch_Ended_ContinuesReading(t *testing.T) {
 					reads <- state
 					return devGitDeps{rt: runtime.Info{ProjectID: state}}, false
 				}
-				go keepMateDevGit(ctx, deps, time.Time{}, devGitRetryClock{ticks, func(bool) {}}, changed, func(string) {})
+				go keepMateDevGit(ctx, deps, time.Time{}, devGitRetryClock{ticks, func(bool) {}}, stateRead, func(string) {})
 				synctest.Wait()
 				if got := <-reads; got != "first" {
 					t.Fatalf("initial state = %q", got)
 				}
 				state = "after"
+				file.name(`"builds":["b1"]`)
 				close(first)
 				synctest.Wait()
 				if fail {
@@ -237,6 +242,7 @@ func TestMateWatch_RBDevwatch_Ended_ContinuesReading(t *testing.T) {
 				}
 				if !fail {
 					state = "next"
+					file.name(`"builds":["b1","b2"]`)
 					next <- struct{}{}
 					synctest.Wait()
 					select {
@@ -269,19 +275,107 @@ func TestMateWatch_RBDevread_OneWakeReadsStateOnce(t *testing.T) {
 			release: func(context.Context, string, string, string, func([]ops.LeaseTargetInfo) bool) (ops.LeaseChange, error) {
 				return ops.LeaseChange{}, nil
 			}}
-		changed := make(chan struct{}, 1)
+		stateRead := make(chan hq.MateRead, 1)
+		stateRead <- hqIdentity(d.rt).ReadMate()
 		go keepMateDevGit(ctx, func(context.Context) (devGitDeps, bool) { return d, true }, time.Time{},
-			devGitRetryClock{make(chan time.Time), func(bool) {}}, changed, func(string) {})
+			devGitRetryClock{make(chan time.Time), func(bool) {}}, stateRead, func(string) {})
 		synctest.Wait()
+		handed := hqIdentity(d.rt).ReadMate()
 		before := counted.reads()
-		changed <- struct{}{}
+		stateRead <- handed
 		synctest.Wait()
-		if got := counted.reads() - before; got != 1 {
-			t.Fatalf("one state replacement asked HQ for the state %d times, want 1", got)
+		if got := counted.reads() - before; got != 0 {
+			t.Fatalf("a handed read of the Mate's state was followed by %d more reads of HQ, want 0", got)
 		}
 		cancel()
 		synctest.Wait()
 	})
+}
+
+// witness: internal/tools/mate_state_reads.go | if _, ok := answer.Heard(); ok { → if _, ok := answer.Heard(); !ok {
+func TestMateStateShare_RBShare_OneReadPerNamedMoveForBothObservers(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		file := mateStateTestFile(t)
+		file.name(`"builds":[],"merged":[]`)
+		answer := hq.HeardMateRead(hq.MateState{})
+		reads := 0
+		changed := make(chan struct{})
+		devGit, preview := make(chan hq.MateRead, 1), make(chan hq.MateRead, 1)
+		go shareMateState(ctx, changed, file.named, func() hq.MateRead { reads++; return answer }, []chan hq.MateRead{devGit, preview})
+		for _, step := range []struct {
+			name, names string
+			down        bool
+			reads       int
+		}{
+			{name: "the service's start", reads: 1},
+			{name: "the link came up", names: `"link":"linked","builds":[],"merged":[]`},
+			{name: "a Preview build delivered", names: `"link":"linked","builds":["b1"],"merged":[]`, reads: 1},
+			{name: "a merge delivered", names: `"link":"linked","builds":["b1"],"merged":["m1"]`, reads: 1},
+			{name: "the link went down", names: `"link":"not-linked","reason":"closed","builds":["b1"],"merged":["m1"]`},
+			{name: "a build HQ did not answer the read of", names: `"link":"linked","builds":["b1","b2"],"merged":["m1"]`, down: true, reads: 1},
+			{name: "the link after an unanswered read", names: `"link":"not-linked","reason":"closed","builds":["b1","b2"],"merged":["m1"]`, reads: 1},
+			{name: "the link after it was answered", names: `"link":"linked","builds":["b1","b2"],"merged":["m1"]`},
+		} {
+			answer = hq.HeardMateRead(hq.MateState{})
+			if step.down {
+				answer = hq.MateRead{Cause: &hq.UnavailableError{Code: "unavailable"}}
+			}
+			before := reads
+			if step.names != "" {
+				file.name(step.names)
+				changed <- struct{}{}
+			}
+			synctest.Wait()
+			if got := reads - before; got != step.reads {
+				t.Fatalf("%s: HQ was asked %d times, want %d", step.name, got, step.reads)
+			}
+			for observer, reader := range map[string]chan hq.MateRead{"dev git": devGit, "Preview": preview} {
+				select {
+				case <-reader:
+					if step.reads == 0 {
+						t.Errorf("%s: the %s observer was handed a read", step.name, observer)
+					}
+				default:
+					if step.reads == 1 {
+						t.Errorf("%s: the %s observer was not handed the read", step.name, observer)
+					}
+				}
+			}
+		}
+	})
+}
+
+// mateStateFile is the Mate's state file its server replaces.
+type mateStateFile struct {
+	t    *testing.T
+	path string
+}
+
+func mateStateTestFile(t *testing.T) mateStateFile {
+	t.Helper()
+	return mateStateFile{t: t, path: filepath.Join(t.TempDir(), "state.json")}
+}
+
+// name replaces the file with one naming fields, which hold the link's
+// standing unless they name it.
+func (f mateStateFile) name(fields string) {
+	f.t.Helper()
+	if !strings.Contains(fields, `"link"`) {
+		fields = `"link":"linked",` + fields
+	}
+	if !strings.Contains(fields, `"merged"`) {
+		fields += `,"merged":[]`
+	}
+	if err := os.WriteFile(f.path, []byte("{"+fields+"}"), 0o600); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func (f mateStateFile) named() hq.MateStateNamed {
+	return hq.NewHQMateStateSource(nil, hq.Identity{}, f.path).Named()
 }
 
 // stateReadCount is an HQ that counts the Mate's state reads it answers.
@@ -2198,7 +2292,7 @@ type previewLineRun struct {
 	t       *testing.T
 	d       devGitDeps
 	start   time.Time
-	changed chan struct{}
+	changed chan hq.MateRead
 	gates   map[string]chan struct{}
 	// unanswered is how many of a build's reports HQ does not answer.
 	unanswered map[string]int
@@ -2211,7 +2305,7 @@ type previewLineRun struct {
 
 func newPreviewLineRun(t *testing.T, builds ...hq.PreviewBuild) *previewLineRun {
 	t.Helper()
-	r := &previewLineRun{t: t, d: previewTestDeps(t), start: time.Now(), changed: make(chan struct{}, 1), gates: make(map[string]chan struct{}), unanswered: make(map[string]int),
+	r := &previewLineRun{t: t, d: previewTestDeps(t), start: time.Now(), changed: make(chan hq.MateRead, 1), gates: make(map[string]chan struct{}), unanswered: make(map[string]int),
 		reports: make(map[string][]previewLineReport), finishes: make(map[string]hq.PreviewBuildFinish)}
 	r.deps = func() devGitDeps { return r.d }
 	services := make([]platform.ServiceStack, 0, 2)
@@ -2307,6 +2401,7 @@ func (r *previewLineRun) watch() {
 		return r.state.read()
 	}, deps: func(context.Context) (devGitDeps, bool) { return r.deps(), true },
 		log: func(line string) { r.t.Log(line) }, jobs: make(map[string]*previewJob), retry: make(chan previewRetry), done: make(chan previewDone)}
+	r.changed <- o.read()
 	go o.run(ctx, r.changed, nil)
 	synctest.Wait()
 }
@@ -2316,8 +2411,9 @@ func (r *previewLineRun) queue(builds ...hq.PreviewBuild) {
 	mate := *r.state.Mate
 	mate.PreviewBuilds = builds
 	r.state.Mate = &mate
+	read := r.state.read()
 	r.mu.Unlock()
-	r.changed <- struct{}{}
+	r.changed <- read
 	synctest.Wait()
 }
 
@@ -2730,7 +2826,7 @@ func TestPreviewWatch_RBVoid_AStoppedBuildReleasesItsStage(t *testing.T) {
 		if err := workflow.WriteServiceMeta(d.stateDir, meta); err != nil {
 			t.Fatal(err)
 		}
-		changed := make(chan struct{}, 1)
+		changed := make(chan hq.MateRead, 1)
 		state := previewTestState(t, hqtest.PreviewQueued)
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
@@ -2752,6 +2848,7 @@ func TestPreviewWatch_RBVoid_AStoppedBuildReleasesItsStage(t *testing.T) {
 		})
 		o := previewObserver{read: state.read, deps: func(context.Context) (devGitDeps, bool) { return d, true },
 			log: func(line string) { t.Log(line) }, jobs: make(map[string]*previewJob), retry: make(chan previewRetry), done: make(chan previewDone)}
+		changed <- state.read()
 		go o.run(ctx, changed, nil)
 		synctest.Wait()
 		select {
@@ -2764,7 +2861,7 @@ func TestPreviewWatch_RBVoid_AStoppedBuildReleasesItsStage(t *testing.T) {
 			t.Fatal("the first build did not hold the stage")
 		}
 		state = previewTestState(t, "")
-		changed <- struct{}{}
+		changed <- state.read()
 		synctest.Wait()
 		release, err := previewTryLockStages(ctx, d, nil, []previewBinding{previewTestBinding()})
 		if err != nil {
@@ -2846,7 +2943,9 @@ func TestPreviewWatch_RBHQProgress_TransientProgressSettlesOnTheRetryClock(t *te
 					log: func(line string) { reports <- line }, jobs: make(map[string]*previewJob), retry: make(chan previewRetry), done: make(chan previewDone)}
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
-				go o.run(ctx, nil, nil)
+				started := make(chan hq.MateRead, 1)
+				started <- state.read()
+				go o.run(ctx, started, nil)
 				select {
 				case result := <-finished:
 					if result.TakeID != "take-1" || result.Outcome != tc.outcome || len(result.Parts) != 1 || result.Parts[0].Part != "apistage" || result.Parts[0].Outcome != tc.partOutcome {
@@ -3158,11 +3257,12 @@ func TestPreviewWatch_RBRelink_ReturnClaimsQueuedBuildsOldestFirst(t *testing.T)
 						return nil, fmt.Errorf("unexpected request %s", req.URL.Path)
 					}
 				})
-				changed := make(chan struct{}, 1)
+				changed := make(chan hq.MateRead, 1)
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
 				o := previewObserver{read: state.read, deps: func(context.Context) (devGitDeps, bool) { return d, true },
 					log: func(line string) { t.Log(line) }, jobs: make(map[string]*previewJob), retry: make(chan previewRetry), done: make(chan previewDone)}
+				changed <- state.read()
 				go o.run(ctx, changed, nil)
 				synctest.Wait()
 				if tc.initialDown {
@@ -3170,7 +3270,7 @@ func TestPreviewWatch_RBRelink_ReturnClaimsQueuedBuildsOldestFirst(t *testing.T)
 						t.Fatalf("claims while offline: %v", claimed)
 					}
 					state.Down = false
-					changed <- struct{}{}
+					changed <- state.read()
 					synctest.Wait()
 				}
 				if len(claimed) != 0 {
@@ -3190,10 +3290,10 @@ func TestPreviewWatch_RBRelink_ReturnClaimsQueuedBuildsOldestFirst(t *testing.T)
 				}
 
 				// A wake before HQ's replacement lands can still read the old queue.
-				changed <- struct{}{}
+				changed <- state.read()
 				synctest.Wait()
 				state.Down = true
-				changed <- struct{}{}
+				changed <- state.read()
 				synctest.Wait()
 				building := ""
 				if tc.withStage {
@@ -3202,7 +3302,7 @@ func TestPreviewWatch_RBRelink_ReturnClaimsQueuedBuildsOldestFirst(t *testing.T)
 					building = first + "," + second
 				}
 				state = previewTestState(t, building)
-				changed <- struct{}{}
+				changed <- state.read()
 				synctest.Wait()
 				if !slices.Equal(claimed, []string{oldest, newest}) {
 					t.Errorf("claims after HQ answers a second time = %v, want [%s %s]", claimed, oldest, newest)
@@ -3247,7 +3347,7 @@ func TestPreviewWatch_RBQueue_NextPassCanTakeAfterAnUnsentJob(t *testing.T) {
 					}
 					return state.read()
 				}
-				changed := make(chan struct{}, 1)
+				changed := make(chan hq.MateRead, 1)
 				took := false
 				d.httpClient = checkLogDoer(func(req *http.Request) (*http.Response, error) {
 					switch req.URL.Path {
@@ -3279,11 +3379,12 @@ func TestPreviewWatch_RBQueue_NextPassCanTakeAfterAnUnsentJob(t *testing.T) {
 						default:
 						}
 					}, jobs: make(map[string]*previewJob), retry: make(chan previewRetry), done: make(chan previewDone)}
+				changed <- read()
 				go o.run(ctx, changed, nil)
 				synctest.Wait()
 				if tc.hqBusy {
 					state.Down = true
-					changed <- struct{}{}
+					changed <- read()
 					<-failed
 					synctest.Wait()
 					state.Down = false
@@ -3291,7 +3392,7 @@ func TestPreviewWatch_RBQueue_NextPassCanTakeAfterAnUnsentJob(t *testing.T) {
 				if len(state.Mate.PreviewBuilds) != 1 {
 					t.Fatal("build settled on the first pass")
 				}
-				changed <- struct{}{}
+				changed <- read()
 				synctest.Wait()
 				if tc.overlap {
 					close(finishRead)
@@ -3355,7 +3456,7 @@ func (s *previewSubmission) CreateAppVersion(ctx context.Context, id, name strin
 	return s.Client.CreateAppVersion(ctx, id, name)
 }
 
-// witness: internal/tools/review_build_watch.go | case _, open := <-changed: → case _, open := <-o.done:
+// witness: internal/tools/review_build_watch.go | stateRead = nil → return
 func TestReviewWatch_RBWatch_Ended_ContinuesReading(t *testing.T) {
 	t.Parallel()
 	for _, fail := range []bool{false, true} {
@@ -3378,12 +3479,18 @@ func TestReviewWatch_RBWatch_Ended_ContinuesReading(t *testing.T) {
 				}, func(error) {})
 				standup := make(chan struct{}, 1)
 				draft := previewTestState(t, "")
-				o := previewObserver{read: func() hq.MateRead { reads++; return draft.read() }}
-				go o.run(ctx, wake, standup)
+				read := func() hq.MateRead { reads++; return draft.read() }
+				file := mateStateTestFile(t)
+				file.name(`"builds":[]`)
+				stateRead := make(chan hq.MateRead, 1)
+				go shareMateState(ctx, wake, file.named, read, []chan hq.MateRead{stateRead})
+				o := previewObserver{read: read}
+				go o.run(ctx, stateRead, standup)
 				synctest.Wait()
 				if reads != 1 {
 					t.Fatalf("startup reads %d, want 1", reads)
 				}
+				file.name(`"builds":["b1"]`)
 				close(first)
 				synctest.Wait()
 				if fail {
@@ -3394,6 +3501,7 @@ func TestReviewWatch_RBWatch_Ended_ContinuesReading(t *testing.T) {
 					t.Fatalf("resumed reads %d, want 2", reads)
 				}
 				if !fail {
+					file.name(`"builds":["b1","b2"]`)
 					next <- struct{}{}
 					synctest.Wait()
 					if reads != 3 {
@@ -3420,7 +3528,7 @@ func TestPreviewWatch_RBStateRead_UnreadStateIsJournaled(t *testing.T) {
 	} {
 		var line string
 		o := previewObserver{read: func() hq.MateRead { return tc.read }, log: func(message string) { line = message }}
-		o.look(t.Context(), true)
+		o.look(t.Context(), true, tc.read)
 		if tc.journal != "" && (!strings.Contains(line, "Preview build state") || !strings.Contains(line, tc.journal)) ||
 			tc.journal == "" && line != "" {
 			t.Errorf("%s logged %q, want %q", tc.name, line, tc.journal)
