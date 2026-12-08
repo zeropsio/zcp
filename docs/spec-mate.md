@@ -126,7 +126,7 @@ Touchpoints between mate and zcp, closed list:
   `/var/www/<host>` sshfs layout (§6.1);
 - files the Mate writes and zcp reads:
   `~/.zcp/hq/observe-credential` for Observe (§2.8; zcp
-  `internal/hq/observe_credential.go`); `~/.zcp/hq/state.json`, whose replacement wakes zcp's Mate
+  `internal/hq/observe_credential.go`); `~/.zcp/hq/state.json`, whose named moves wake zcp's Mate
   service (§2.8; zcp `internal/hq/mate_state.go`);
   and `~/.zcp/hq/state.lock`, held by `zcp service start mate` while it supervises the server.
 
@@ -844,7 +844,7 @@ Every launch adds six more on top (`mate.LaunchEnvLines`), whatever init wrote:
 | `ZCP_MATE_UPDATE_STATE_FILE` | the automatic-update coordinator state (`mate.UpdateStatePath`) |
 | `ZCP_MATE_BOOT_FILE` | the file a booting server reports its progress in until it accepts commands (`mate.BootFilePath`, §2.1d) |
 | `ZCP_STATUS_FILE` | zcp's status file, carrying setup, copy, run and Preview state (§1.0a) |
-| `ZCP_MATE_STATE_FILE` | the file the server keeps its link's standing and delivered Preview builds in (`hq.MateStatePath`, §2.8) |
+| `ZCP_MATE_STATE_FILE` | the file the server keeps its link's standing, delivered Preview builds and delivered merges in (`hq.MateStatePath`, §2.8) |
 
 ### 2.4 nginx — locations outside the cookie gate, behind the Mate gate
 
@@ -1468,12 +1468,30 @@ whose identity and standing the read can establish; a caller that reports facts 
 was unread.
 The Mate's server keeps `~/.zcp/hq/state.json` at the path its launch environment names
 (`ZCP_MATE_STATE_FILE`, §2.3), replaced whole in one rename: `{ "link": "linked"|"not-linked",
-"reason"?: string, "builds": [string] }`, its link's standing and the IDs of the Preview builds HQ
-delivered for the Mate to take, never a credential. The server replaces it at least whenever its
-link opens or closes and whenever HQ delivers a state frame. A server whose launch names no file writes none,
-and the server hands the variable to nothing it spawns. zcp reads nothing in the file: its
-replacement wakes the Mate's service, which then asks HQ (the Preview build watch, §2.8a.6; the
-release of settled copies, §6.3), never on a timer.
+"reason"?: string, "builds": [string], "merged"?: [string] }`, never a credential. `link` and
+`reason` are its link's standing. `builds` names the IDs of the Preview builds HQ delivered for the
+Mate to take (HQ's `build` delivery), `merged` the delivery IDs of the merges HQ delivered (HQ's
+`merged` delivery: `main` of a repository of the Mate's application moved); each holds the latest
+32 it heard, the latest last, an ID once. The server replaces the file whenever its link opens or
+closes and whenever HQ delivers a Preview build or a merge, and acknowledges that delivery only once
+the file names it. A link's opening or end changes only `link` and `reason`. A server whose launch
+names no file writes none, and the server hands the variable to nothing it spawns.
+zcp's trigger is a move the file names: on a replacement the Mate's service asks HQ (the Preview
+build watch, §2.8a.6; the release of settled copies, §6.3) only when `builds` or `merged` names an
+ID the file it last asked HQ on did not, and asks once for both; at its start it asks once, on the
+file as it then stands. A
+replacement that changes only `link` or `reason` reads nothing: a delivery HQ could not hand over
+while the link was down reaches the Mate again on its next link until the Mate acknowledges it
+(HQ's protocol, *Deliveries and link values*), so it arrives named. Nothing is read on a timer. A
+file without `merged` is a server's that names no merge: zcp asks HQ at each replacement of it. A
+zcp that reads nothing in the file and asks HQ at each replacement keeps working.
+The file names no other move. HQ sends no `state` frame and delivers neither a move of the Mate to
+another application, nor a repository's origin moving (a following or an unfollowing), nor a change
+closed without a merge (HQ's protocol, *Mate link*), so no server can name them; zcp needs none as a
+wake. Each bootstrap, adopt and develop start reads the Mate's state from HQ, wires each pair to the
+application HQ holds the Mate in now and keeps the origin its repository has there (§10.10, *A
+Mate's git*); the service's start keeps the origins too. A closed change's copies are released by
+the lease's own release (§6.3 *Release on archive*) or the next named move.
 `mergeLimited: true` is present while the application limits who merges and changes only
 what zcp says (§10.10 *An application that limits who merges*). HQ also says
 what the application has: `production: "zerops" | "git" | "outside"` (how its production is
