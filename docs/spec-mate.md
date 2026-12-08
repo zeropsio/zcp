@@ -1478,11 +1478,11 @@ the file names it. A link's opening or end changes only `link` and `reason`. A s
 names no file writes none, and the server hands the variable to nothing it spawns.
 zcp's trigger is a move the file names: on a replacement the Mate's service asks HQ (the Preview
 build watch, §2.8a.6; the release of settled copies, §6.3) only when `builds` or `merged` names an
-ID the file it last asked HQ on did not, and asks once for both; at its start it asks once, on the
-file as it then stands. A
-replacement that changes only `link` or `reason` reads nothing: a delivery HQ could not hand over
-while the link was down reaches the Mate again on its next link until the Mate acknowledges it
-(HQ's protocol, *Deliveries and link values*), so it arrives named. Nothing is read on a timer. A
+ID that the file of its last read HQ answered did not, and asks once for both; at its start it asks
+once, on the file as it then stands. A replacement that changes only `link` or `reason` reads
+nothing once HQ answered a read on every ID the file names: a delivery HQ could not hand over
+while the link was down reaches the Mate again on its next link until the Mate acknowledges it or
+it expires after 24 hours (HQ's protocol, *Deliveries and link values*), so it arrives named. Nothing is read on a timer. A
 file without `merged` is a server's that names no merge: zcp asks HQ at each replacement of it. A
 zcp that reads nothing in the file and asks HQ at each replacement keeps working.
 The file names no other move. HQ sends no `state` frame and delivers neither a move of the Mate to
