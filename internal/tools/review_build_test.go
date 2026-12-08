@@ -578,7 +578,7 @@ func TestPreviewTake_RBEmpty_StageLessAcceptCarriesSnapshot(t *testing.T) {
 }
 
 // witness: internal/tools/review_build_take.go | current.Head == take.Head → current.Head != take.Head
-func TestPreviewTake_RBReceipt_AnUnansweredTakeUsesHQsState(t *testing.T) {
+func TestPreviewTake_RBReceipt_AnUnansweredTakeUsesTheLink(t *testing.T) {
 	t.Parallel()
 	for _, reply := range []string{"lost answer", "gateway error", "HQ refused"} {
 		t.Run(reply, func(t *testing.T) {

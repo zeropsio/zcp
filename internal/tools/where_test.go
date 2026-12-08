@@ -281,7 +281,7 @@ func TestWhere_WGWire_PreservesExistingEnvelope(t *testing.T) {
 }
 
 // witness: internal/tools/where.go | fresh := answered && answer.err == nil → fresh := answered || answer.err == nil
-func TestWhere_WGFresh_UnansweredReadCannotOpenChange(t *testing.T) {
+func TestWhere_WGFresh_LastHeardCannotOpenChange(t *testing.T) {
 	t.Parallel()
 	facts := workflow.WhereFacts{Copies: []workflow.WhereCopy{{Name: "pool-1", Part: "api", Branch: "feature", Lease: true, State: "held", HasHQ: true}}}
 	branches := map[string]whereEvent{"pool-1": {value: "feature", head: "head"}}
