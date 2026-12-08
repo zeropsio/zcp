@@ -23,6 +23,15 @@ const (
 	StageMate Stage = "mate"
 )
 
+// The link's standing as the state file names it (docs/spec-mate.md §2.8):
+// the values StageOf reads.
+const (
+	linkLinked       = "linked"
+	reasonStopped    = "stopped"
+	reasonNoKey      = "no_key"
+	reasonKeyRefused = "key_refused"
+)
+
 // StageOf is the one derivation of the stage: flag is ZCP_MATE_ENABLED, up
 // whether the server accepted commands in this start (its boot file), link
 // and reason the link's standing its state file names (§2.8).
@@ -30,13 +39,13 @@ func StageOf(flag, up bool, link, reason string) Stage {
 	switch {
 	case !flag:
 		return StagePlain
-	case !up || reason == "stopped":
+	case !up || reason == reasonStopped:
 		return StageInstalling
-	case link == "linked":
+	case link == linkLinked:
 		return StageMate
-	case reason == "no_key":
+	case reason == reasonNoKey:
 		return StageUnclaimed
-	case reason == "key_refused":
+	case reason == reasonKeyRefused:
 		return StageRefused
 	default:
 		return StageLinking

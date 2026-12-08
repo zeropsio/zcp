@@ -29,7 +29,7 @@ func TestStageOf_StagePlain_FlagOffIsNoMate(t *testing.T) {
 	})
 }
 
-// witness: internal/mate/stage.go | case !up || reason == "stopped": → case reason == "stopped":
+// witness: internal/mate/stage.go | case !up || reason == reasonStopped: → case reason == reasonStopped:
 func TestStageOf_StageInstalling_ServerNotUpInThisStart(t *testing.T) {
 	checkStages(t, mate.StageInstalling, []stageCase{
 		{"an earlier start's linked file", true, false, "linked", ""},
@@ -61,7 +61,7 @@ func TestStageOf_StageRefused_KeyRefused(t *testing.T) {
 	})
 }
 
-// witness: internal/mate/stage.go | case link == "linked": → case link == "linked" && reason != "":
+// witness: internal/mate/stage.go | case link == linkLinked: → case link == linkLinked && reason != "":
 func TestStageOf_StageMate_Linked(t *testing.T) {
 	checkStages(t, mate.StageMate, []stageCase{
 		{"linked", true, true, "linked", ""},
