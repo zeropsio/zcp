@@ -1458,7 +1458,7 @@ starting a turn and provider login do not establish the context (§3.3, §3.6).
 
 The Mate's state is HQ's, and zcp asks HQ for it at the moment a tool or the Mate's service needs
 it, never keeping a copy: `GET /api/mate/state` under the project key answers `{ "mate": object }`,
-the value the link's `state` frame carries, or HQ's refusal, `404 mate_not_found` for a project
+the Mate's state as HQ's protocol defines it, or HQ's refusal, `404 mate_not_found` for a project
 HQ holds no Mate on (HQ's protocol). A read HQ does not answer is
 "HQ unavailable" (`UnavailableError`), and the reader says so; it never answers from an older state.
 HQ's refusal or an answer zcp cannot decode is the read's cause. The state carries a required non-negative `rev`, its project identity and its
@@ -1664,9 +1664,9 @@ count.
 | C-9 | `zcp-devsup`, run by the dev setup's `run.start`, runs the declared servers; its runtime state lives in `$HOME/.zcp/devsup/` and zcp drives it with `zcp-devsup ctl` over SSH (§2.8a.2) | zcp repo `cmd/zcp-devsup` |
 | C-10 | The envelope's dev-service snapshot carries `stages[]` and `devServers[]` (§2.8a.3) | zcp `workflow.ServiceSnapshot`, the fork; the shared fixtures (§2.8a.7) |
 | C-11 | A tier names a part by `zeropsSetup` beside its hostname (§2.8a.5) | zcp composer, HQ `tierRuntimes` |
-| C-12 | HQ assigns Preview builds by build ID in the Mate link state. The Mate server writes that state verbatim and zcp reports the assigned build to HQ (§2.8a.6) | HQ change record |
+| C-12 | HQ delivers the IDs of the Preview builds it assigns on the Mate's link; the Mate server writes them to `builds` in its state file (§2.8), and zcp reads each build from HQ and reports it to HQ (§2.8a.6) | HQ change record |
 
-New envelope keys follow the field order in §2.8a.3. The server forwards HQ’s state without interpreting the Preview build fields, so C-12 keeps contract 2.
+New envelope keys follow the field order in §2.8a.3. The server writes the delivered build IDs without interpreting them, so C-12 keeps contract 2.
 
 #### 2.8a.1 The declaration — `.zcp/dev-servers.json`
 
@@ -2650,15 +2650,15 @@ provides implicitly, whether or not the candidate setup declares a port.
 Only a passing Accept records an Accepted version, keeps its refs and queues GitHub delivery.
 
 The stage locks cover the taken build’s execution and its reports. The observer
-uses the link to reconcile an ambiguous Take for Accept or Rebuild. The tables below are the
+reconciles an ambiguous Take for Accept or Rebuild from the Mate's state HQ answers (§2.8). The tables below are the
 whole model of a run. A build is one of:
 
 | Row | Build state | Event | Next |
 | --- | --- | --- | --- |
-| B1 | queued on the link | no other build is being taken and `main` is known | taking |
+| B1 | queued in HQ's state | no other build is being taken and `main` is known | taking |
 | B2 | taking | HQ answered the Take, or may have recorded it | taken |
-| B3 | taking | the attempt ended and HQ cannot have recorded the Take | to take, on the next link wake |
-| B4 | building on the link, no run here | zcp started, or the link came back | taken |
+| B3 | taking | the attempt ended and HQ cannot have recorded the Take | to take, on the next wake |
+| B4 | building in HQ's state, no run here | zcp started, or HQ answers again | taken |
 | B5 | taken | a part failed, every part passed while the run holds the stages, or a wait gave up, the read of the taken stage set included | ended, with its Finish |
 | B6 | taking, taken | HQ withdrew the build (Stop or void) | withdrawn: no Finish, its stages and turn are free |
 
@@ -2952,9 +2952,9 @@ holds as many as it has people who registered one. It lives in its own otherwise
 that person registers as their Chief in HQ; how it links, what the registration is and what it may
 read are §3.11's. zcp serves it in **org mode**.
 
-**Switching it on.** `zcp serve` reads the Mate's state at start from the file its server keeps (§2.8);
-a state whose `chief` names this Mate's own project turns org mode on (`runtime.Info.Chief`); no state
-heard is no Chief. A registration made or lost later restarts zcp: the Mate's server restarts
+**Switching it on.** `zcp serve` asks HQ for the Mate's state at start (§2.8);
+a state whose `chief` names this Mate's own project turns org mode on (`runtime.Info.Chief`); while
+HQ does not answer there is no Chief. A registration made or lost later restarts zcp: the Mate's server restarts
 it when the `chief` of its link's `state` frame changes (§3.11), so org mode follows the registration
 both ways. No service variable switches it and no credential of its own exists.
 
@@ -4747,8 +4747,8 @@ side. §10.10 is what zcp does with it.
 (`zeropsio/mate-hq:spec/protocol.md`, Changes). A branch read returns the Mate's open record
 or `{change:null}`. A description names its expected head and returns the resulting revision and
 standing. HQ gives the draft and change standings separately, with the current reader's `may`
-and `asks`. The change read carries the latest accepted version as an object and the link
-state carries its number. Either standing may be null. Unknown standing kinds retain their wire values.
+and `asks`. The change read carries the latest accepted version as an object and the Mate's
+state HQ answers (§2.8) carries its number. Either standing may be null. Unknown standing kinds retain their wire values.
 
 **A profile's application observation.** `zerops_observe` needs no SSH. It is available
 in a Mate's enabled container and in standalone zcp with an explicitly configured HQ
@@ -5487,10 +5487,10 @@ through `confirmGitPushSetupContainer`, and a remote of the user's own stays the
   reaches HQ through `zcp git` alone — and says that way. The person reviews a change by its description:
   `zerops_workflow action="describe-change"` sets it on the pair's open change (MB-34).
 - **Where new work starts.** For a branch new to origin, the agent's acquire uses HQ's
-  `startCandidates` and `newWorkStart` for the repository (HQ `spec/protocol.md`, Mate link state).
+  `startCandidates` and `newWorkStart` for the repository from the Mate's state HQ answers (§2.8).
   An explicit base decides. Otherwise no candidates or `main` starts from main, `newest` takes the
   first candidate, and `ask` takes the sole candidate when it is the author's and merges by itself.
-  The other `ask` cases return the choices in §2.8. A link with no current state or a Git read that
+  The other `ask` cases return the choices in §2.8. A Mate's state HQ does not answer or a Git read that
   does not answer produces no question or checkout. A branch already on origin keeps its head.
   The new branch starts from the Accepted head at its kept ref. Opening it sends `base: {number,
   version}` with the branch to HQ. If the base moved at acquire, or HQ refuses the open with
@@ -5566,8 +5566,8 @@ through `confirmGitPushSetupContainer`, and a remote of the user's own stays the
   was; that clause is said beside a production or other Mates and nowhere else
   (`TestApplicationWords_SayWhatAChangeHoldsBesideAProductionOrOtherMates`) (MB-52).
 - **What became of the change** (merged with `mergedSha`, closed, or closed with `landedWith`) is
-  read from the Mate's state (§2.8) by every `describe-change` and reconcile pass: HQ sends it on
-  the link when the change settles. A state older than zcp's own write of a change does not settle
+  read from the Mate's state HQ answers (§2.8) by every `describe-change` and reconcile pass: HQ's
+  answer names it once the change settles. A state older than zcp's own write of a change does not settle
   or forget it. A merged change's note tells the agent to bring
   `main` up to date and cut the next work's branch from it; it carries no CI line (§10.8). A change
   HQ closed because another change's landing on `main` carried every commit of it — a change built
@@ -5632,7 +5632,7 @@ through `confirmGitPushSetupContainer`, and a remote of the user's own stays the
   pair: its Changes section is one line per repository — each change zcp's ledger keeps, by number
   and branch, the leases on its branch, an open one's last update ("updated 2 h ago"), an old one labelled (no lease holds it, untouched in HQ for
   days; a label, never an act), and each branch leases hold with no change yet. Status reads
-  draft and change standing from HQ's link state (§2.8), with their details and the latest accepted
+  draft and change standing from the Mate's state HQ answers (§2.8), with their details and the latest accepted
   version. If HQ cannot be reached, the section names only the local change and lease records.
   Status writes nothing, so the develop pass can still report a change in standing.
 
@@ -5681,11 +5681,11 @@ through `confirmGitPushSetupContainer`, and a remote of the user's own stays the
   still reads "no change yet" (opening again there is a new change). The launch refusal and the
   release handoff name every open change once per repository, however many pairs share it — a
   release takes `main` only (`TestLaunchProduction_ListsEveryOpenChangeOnce`,
-  `TestHandleRelease_NamesTheOpenChangesItLeavesOut`). The release handoff reads the Mate's state
-  once from the file (§2.8, inside a Mate, only when the ledger keeps a change) and leaves out a change
+  `TestHandleRelease_NamesTheOpenChangesItLeavesOut`). The release handoff asks HQ for the Mate's state
+  once (§2.8, inside a Mate, only when the ledger keeps a change) and leaves out a change
   it names merged, closed or no longer listed, so a change merged since the last pass is never
   named as left out; it writes nothing, so the pass still says the merge once. Unread — outside a
-  Mate, or no state heard — it names the ledger's, as last read
+  Mate, or while HQ does not answer — it names the ledger's, as last read
   (`TestHandleRelease_LeavesOutTheChangesHQSaysSettled`).
 - **A change handed to the Mate.** A person hands an open change whose Mate is gone to another
   Mate of the application; HQ keeps its branch — one its Mate named, or `mate/<old>/<n>` — and
