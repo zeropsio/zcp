@@ -152,25 +152,26 @@ func keepMateDevGit(ctx context.Context, deps func(context.Context) (devGitDeps,
 		return saying
 	}
 	var saidStart, saidCompletion map[string]bool
-	start := func(d devGitDeps, at time.Time) {
+	start := func(d devGitDeps, self func() hq.MateRead, at time.Time) {
 		if settled || !hqAttemptDue(retry, at) {
 			return
 		}
 		var lines []string
-		lines, settled = startDevGit(ctx, d.httpClient, d.ssh, d.rt, d.stateDir)
+		lines, settled = startDevGit(ctx, d.httpClient, d.ssh, d.rt, d.stateDir, self)
 		retry = nextHQAttempt(retry, at, "", false)
 		saidStart = sayNew(saidStart, lines)
 	}
-	complete := func(d devGitDeps) {
-		saidCompletion = sayNew(saidCompletion, followLeaseSettlement(ctx, d))
+	complete := func(d devGitDeps, self func() hq.MateRead) {
+		saidCompletion = sayNew(saidCompletion, followLeaseSettlement(ctx, d, self))
 	}
-	look := func(turn func(devGitDeps)) {
+	// Every reader of one look shares one read of the Mate's state.
+	look := func(turn func(devGitDeps, func() hq.MateRead)) {
 		wasSettled := settled
 		if d, ok := deps(ctx); ok {
 			if d.ssh != nil {
 				d.ssh = boundedSSH{SSHDeployer: d.ssh}
 			}
-			turn(d)
+			turn(d, lazySelf(hqIdentity(d.rt).ReadMate))
 		} else {
 			settled = false
 		}
@@ -178,9 +179,9 @@ func keepMateDevGit(ctx context.Context, deps func(context.Context) (devGitDeps,
 			clock.arm(!settled)
 		}
 	}
-	look(func(d devGitDeps) {
-		start(d, started)
-		complete(d)
+	look(func(d devGitDeps, self func() hq.MateRead) {
+		start(d, self, started)
+		complete(d, self)
 	})
 	for {
 		select {
@@ -190,19 +191,19 @@ func keepMateDevGit(ctx context.Context, deps func(context.Context) (devGitDeps,
 			if !open {
 				return
 			}
-			look(func(d devGitDeps) {
-				start(d, at)
+			look(func(d devGitDeps, self func() hq.MateRead) {
+				start(d, self, at)
 			})
 		case _, open := <-stateChanged:
 			if !open {
 				stateChanged = nil
 				continue
 			}
-			look(func(d devGitDeps) {
-				complete(d)
-				if !settled || devGitStateChanged(d.rt, d.stateDir) {
+			look(func(d devGitDeps, self func() hq.MateRead) {
+				complete(d, self)
+				if !settled || devGitStateChanged(self(), d.stateDir) {
 					settled, retry = false, hqPairState{}
-					start(d, time.Now())
+					start(d, self, time.Now())
 				}
 			})
 		}
@@ -248,8 +249,7 @@ func watchMateState(ctx context.Context, watch func(context.Context) (<-chan str
 
 // devGitStateChanged wakes a settled start only for an application or a
 // wired repository's origin that differs from its recorded value.
-func devGitStateChanged(rt runtime.Info, stateDir string) bool {
-	read := hqIdentity(rt).ReadMate()
+func devGitStateChanged(read hq.MateRead, stateDir string) bool {
 	app, known := read.App()
 	if !known {
 		return false
@@ -282,20 +282,21 @@ func devGitStateChanged(rt runtime.Info, stateDir string) bool {
 // (moveFromRetiredHQ), and origin is its repository in HQ, moved there from
 // GitHub where an older zcp pointed it (hqPairOrigin) — a move develop's
 // start tells the agent, since nothing said here reaches it. settled is false when a pair could not be brought there —
-// HQ or the dev service not answering — so the caller tries again.
+// HQ or the dev service not answering — so the caller tries again. self is
+// the look's read of the Mate's state.
 func startDevGit(
 	ctx context.Context,
 	httpClient ops.HTTPDoer,
 	sshDeployer ops.SSHDeployer,
 	rt runtime.Info,
 	stateDir string,
+	self func() hq.MateRead,
 ) (lines []string, settled bool) {
 	hqc, pairs, ok := wiredDevGitPairs(httpClient, sshDeployer, rt, stateDir)
 	if !ok {
 		return nil, true
 	}
 	settled = true
-	self := lazySelf(hqc)
 	for _, hostname := range pairs {
 		line, done := withPairLocked(ctx, stateDir, hostname, func(m *workflow.ServiceMeta) (string, bool) {
 			return startPairDevGit(ctx, sshDeployer, stateDir, hqc, self, m)

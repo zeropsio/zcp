@@ -23,7 +23,7 @@ func TestDevGit_PoolKeyingAPairWiredAtARetiredHQ_MovesOnlyTheRecord(t *testing.T
 	}{
 		{name: "the Mate's start", run: func(l *hqLab, ssh *hostLogSSH) {
 			l.snapshotMate(l.t.Context())
-			startDevGit(l.t.Context(), l.hq.srv.Client(), ssh, l.rt, l.stateDir)
+			startDevGit(l.t.Context(), l.hq.srv.Client(), ssh, l.rt, l.stateDir, lazySelf(hqIdentity(l.rt).ReadMate))
 		}},
 		{name: "the repository pass", run: func(l *hqLab, ssh *hostLogSSH) {
 			reconcileHQRepositories(l.t.Context(), l.mock, l.hq.srv.Client(), ssh, l.rt, l.stateDir, hqPassNow)

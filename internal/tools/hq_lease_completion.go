@@ -198,8 +198,8 @@ func releaseOutcomeWords(outcome string) string {
 }
 
 // followLeaseSettlement is the Mate service's look, at each wake, at the
-// branches HQ answers settled.
-func followLeaseSettlement(ctx context.Context, d devGitDeps) []string {
+// branches HQ answers settled in the wake's read of the Mate's state, self.
+func followLeaseSettlement(ctx context.Context, d devGitDeps, self func() hq.MateRead) []string {
 	if d.release == nil {
 		return nil
 	}
@@ -207,7 +207,7 @@ func followLeaseSettlement(ctx context.Context, d devGitDeps) []string {
 	if err != nil {
 		return nil
 	}
-	read := hqc.ReadMate()
+	read := self()
 	if read.Err() != nil {
 		return []string{read.Standing()}
 	}

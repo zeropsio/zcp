@@ -816,7 +816,7 @@ func hqChangeRepos(stateDir, app string, changes []workflow.HQChange) []string {
 // changes' turn runs only once a pair's turn asked HQ, so the pairs' backoff
 // paces it too.
 func trackedSelf(hqc hq.Client) (self func() hq.MateRead, read func() bool) {
-	lazy := lazySelf(hqc)
+	lazy := lazySelf(hqc.ReadMate)
 	asked := false
 	return func() hq.MateRead {
 		asked = true

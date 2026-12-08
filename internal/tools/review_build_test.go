@@ -255,6 +255,57 @@ func TestMateWatch_RBDevwatch_Ended_ContinuesReading(t *testing.T) {
 	}
 }
 
+// witness: internal/tools/hq_dev_git.go | devGitStateChanged(self(), d.stateDir) → devGitStateChanged(hqIdentity(d.rt).ReadMate(), d.stateDir)
+func TestMateWatch_RBDevread_OneWakeReadsStateOnce(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		dir := t.TempDir()
+		counted := &stateReadCount{hq: hqtest.StateHQ(`{"rev":1,"projectId":"p1","appId":"app-1","repos":[],"changes":[]}`, nil)}
+		d := devGitDeps{stateDir: dir, rt: runtime.Info{InContainer: true, MateEnabled: true, ProjectID: "p1",
+			HQ: &runtime.HQLink{Origin: "https://hq.example", ProjectID: "p1", Key: "test-key",
+				StatePath: filepath.Join(dir, "hq-state.json"), HTTP: counted}},
+			release: func(context.Context, string, string, string, func([]ops.LeaseTargetInfo) bool) (ops.LeaseChange, error) {
+				return ops.LeaseChange{}, nil
+			}}
+		changed := make(chan struct{}, 1)
+		go keepMateDevGit(ctx, func(context.Context) (devGitDeps, bool) { return d, true }, time.Time{},
+			devGitRetryClock{make(chan time.Time), func(bool) {}}, changed, func(string) {})
+		synctest.Wait()
+		before := counted.reads()
+		changed <- struct{}{}
+		synctest.Wait()
+		if got := counted.reads() - before; got != 1 {
+			t.Fatalf("one state replacement asked HQ for the state %d times, want 1", got)
+		}
+		cancel()
+		synctest.Wait()
+	})
+}
+
+// stateReadCount is an HQ that counts the Mate's state reads it answers.
+type stateReadCount struct {
+	hq hq.Doer
+	mu sync.Mutex
+	n  int
+}
+
+func (c *stateReadCount) Do(req *http.Request) (*http.Response, error) {
+	if req.URL.Path == "/api/mate/state" {
+		c.mu.Lock()
+		c.n++
+		c.mu.Unlock()
+	}
+	return c.hq.Do(req)
+}
+
+func (c *stateReadCount) reads() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.n
+}
+
 // witness: internal/tools/hq_change_description.go | ExpectedHead: head → ExpectedHead: ""
 func TestDescriptionEdit_RBDescribeHead_BindsWordsToCommit(t *testing.T) {
 	t.Parallel()

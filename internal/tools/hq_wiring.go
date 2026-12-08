@@ -422,14 +422,14 @@ func passHQPair(
 	return "", false
 }
 
-// lazySelf asks HQ for the Mate's state at most once, when first asked: one
-// read serves every pair of a pass.
-func lazySelf(hqc hq.Client) func() hq.MateRead {
+// lazySelf asks HQ for the Mate's state through ask at most once, when first
+// asked: one read serves every reader of a pass or a wake.
+func lazySelf(ask func() hq.MateRead) func() hq.MateRead {
 	var state hq.MateRead
 	var read bool
 	return func() hq.MateRead {
 		if !read {
-			state = hqc.ReadMate()
+			state = ask()
 			read = true
 		}
 		return state
@@ -547,7 +547,7 @@ func rewireHQPair(
 	m *workflow.ServiceMeta,
 	repoName string,
 ) hqWiringOutcome {
-	attempt := wireHQPair(ctx, httpClient, sshDeployer, rt, stateDir, hqc, lazySelf(hqc), m, repoName)
+	attempt := wireHQPair(ctx, httpClient, sshDeployer, rt, stateDir, hqc, lazySelf(hqc.ReadMate), m, repoName)
 	recordHQAttempt(stateDir, m.Hostname, readHQPairState(stateDir, m.Hostname), time.Now().UTC(), attempt.line, attempt.wired)
 	return attempt
 }

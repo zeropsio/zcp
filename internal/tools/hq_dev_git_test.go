@@ -63,7 +63,7 @@ func (l *hqLab) gitConfig(key string) string {
 func (l *hqLab) mateStart() []string {
 	l.t.Helper()
 	l.snapshotMate(l.t.Context())
-	lines, _ := startDevGit(l.t.Context(), l.hq.srv.Client(), l.ssh, l.rt, l.stateDir)
+	lines, _ := startDevGit(l.t.Context(), l.hq.srv.Client(), l.ssh, l.rt, l.stateDir, lazySelf(hqIdentity(l.rt).ReadMate))
 	return lines
 }
 

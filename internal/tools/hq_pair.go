@@ -156,7 +156,7 @@ func hqLaunchProductionNextStep(httpClient ops.HTTPDoer, rt runtime.Info, stateD
 	if metas, err := workflow.ListServiceMetas(stateDir); err == nil {
 		self := func() hq.MateRead { return hq.MateRead{Kind: hq.MateUnreadable, Cause: hq.ErrNoIdentity} }
 		if hqc, linked := openHQ(httpClient, rt); linked {
-			self = lazySelf(hqc)
+			self = lazySelf(hqc.ReadMate)
 		}
 		var repos []changeRef
 		for _, m := range metas {

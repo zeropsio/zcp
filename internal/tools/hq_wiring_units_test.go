@@ -183,7 +183,7 @@ func TestWireHQPair_HWBranch_ReportsGitFailureOrNamedRefusal(t *testing.T) {
 			}
 			ssh := &branchFailureSSH{output: tc.output, status: tc.status}
 
-			got := wireHQPair(t.Context(), httpClient, ssh, rt, stateDir, hqc, lazySelf(hqc), meta, "appdev")
+			got := wireHQPair(t.Context(), httpClient, ssh, rt, stateDir, hqc, lazySelf(hqc.ReadMate), meta, "appdev")
 
 			if got.line != tc.wantLine {
 				t.Errorf("line = %q, want %q", got.line, tc.wantLine)
