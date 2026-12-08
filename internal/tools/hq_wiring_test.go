@@ -925,8 +925,9 @@ func TestStatus_SaysWhatTheCheckoutsOriginIsNow(t *testing.T) {
 }
 
 // TestStatus_AWiredPairNotReadYetAsksHQHowItsCodeIsKept: status names how a
-// wired pair's code is kept from the last-heard state. With no state,
-// status says the way is unknown and does not change the pair record.
+// wired pair's code is kept from HQ's answer to the Mate's state. While HQ
+// does not answer, status says the way is unknown and does not change the
+// pair record.
 func TestStatus_AWiredPairNotReadYetAsksHQHowItsCodeIsKept(t *testing.T) {
 	t.Parallel()
 	const github = "https://github.com/acme/app"

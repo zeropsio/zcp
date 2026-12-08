@@ -3449,7 +3449,7 @@ func TestPreviewState_RBWire_AcceptedHeadAndQueuedBuildAreIndependent(t *testing
 			t.Fatal("the test state was not heard")
 		}
 		if (current.Changes[0].AcceptedHead != nil) != tc.hasAcceptedHead || len(current.PreviewBuilds) != (map[bool]int{false: 0, true: 1})[tc.builds != ""] {
-			t.Errorf("link with %s and %s: %+v", tc.accepted, tc.builds, current)
+			t.Errorf("state with %s and %s: %+v", tc.accepted, tc.builds, current)
 		}
 	}
 }

@@ -312,7 +312,7 @@ func TestBuildChange_HCWorkPublish_PublishesTheCheckoutBeforeQueue(t *testing.T)
 		wantState  hq.PreviewBuildState
 	}{
 		{"local commit", hqtest.PreviewHead, 7, 0, true, hq.PreviewBuildPassed},
-		{"link still shows the old head", newHead, 7, 0, false, hq.PreviewBuildPassed},
+		{"the state still shows the old head", newHead, 7, 0, false, hq.PreviewBuildPassed},
 		{"HQ has a stop for the published head", newHead, 7, 0, false, hq.PreviewBuildStopped},
 		{"push reply lost after publication", hqtest.PreviewHead, 7, 1, true, hq.PreviewBuildPassed},
 		{"HQ refused the push", hqtest.PreviewHead, 7, 1, false, ""},
