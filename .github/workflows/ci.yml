@@ -86,7 +86,6 @@ jobs:
           go vet -tags livegit ./...
 
   # T1: every unit case and no other test (scripts/t1), the same run scripts/gate makes.
-  # setup-go restores the module and build caches keyed by go.sum.
   t1:
     name: t1
     needs: knowledge
@@ -96,9 +95,25 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      # setup-go's shared go.sum cache holds the other jobs' builds, not the test binaries'
+      # packages, which took ~50 s of a 60 s budget to compile; this job keeps its own.
       - uses: actions/setup-go@v6
+        id: go
         with:
           go-version-file: "go.mod"
+          cache: false
+
+      # GitHub caches are immutable: save each commit and restore the newest compatible cache.
+      - name: Restore Go module and test build caches
+        uses: actions/cache@v4
+        continue-on-error: true
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: t1-go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            t1-go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-
 
       - uses: ./.github/actions/restore-knowledge
         with:
