@@ -44,6 +44,8 @@ Tiers in increasing cost/coupling:
 | **UI-drive** | *(not a build tag — Node)* | the ASSEMBLED embedded UI against a live container | puppeteer-core, mutates |
 | **behavioral eval** | *(NOT a build tag)* | non-deterministic AGENT-decision quality | full agent run |
 
+**Development check** (no tier, no test): a board builder verifies a change live with `zboard dev`, which deploys its tree's committed zcp to alfa's Mates under its card's lease and brings alfa's VPN up; what it learns becomes a recording or a default-tier case.
+
 **The tier rule** (apply top-down; the first tier that can prove the behavior is its home):
 
 - **default (untagged)** — anything provable without the live platform: units,
