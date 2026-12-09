@@ -21,6 +21,14 @@ func SubdomainURLForPort(ctx context.Context, client platform.Client, projectID 
 	return subdomainURLForPort(ctx, client, proj.SubdomainHost, svc, port, nil)
 }
 
+// SubdomainAddress is svc's subdomain address on port given the project's
+// subdomain host as GetProject answers it: built from a full host, else read
+// from the service's advertised list (a bare host prefix, or none). Port 0
+// takes a single advertised address. "" while none is known.
+func SubdomainAddress(ctx context.Context, client platform.Client, subdomainHost string, svc *platform.ServiceStack, port int) string {
+	return subdomainURLForPort(ctx, client, subdomainHost, svc, port, nil)
+}
+
 // subdomainURLForPort is the public-address projection for a selected port.
 // Full project hosts can be built without reading envs. Bare hosts and env-only
 // discovery use the same platform URL-list projection. A missing cached key

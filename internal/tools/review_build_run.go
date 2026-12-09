@@ -875,14 +875,10 @@ func (r *previewRun) probe(ctx context.Context, part *previewPart) (string, stri
 	}
 }
 
-// address is svc's public address on port, as a tier's address is written:
-// the project's subdomain host read once per run, else the service's own
-// advertised list.
+// address is svc's public address on port, the one the runs value names
+// (ops.SubdomainAddress over the project's subdomain host read once per run).
 func (r *previewRun) address(ctx context.Context, svc *platform.ServiceStack, port int) string {
-	if address := ops.BuildSubdomainURL(svc.Name, r.subdomainHost, port); address != "" {
-		return address
-	}
-	return ops.SubdomainURLForPort(ctx, r.d.client, r.d.rt.ProjectID, svc, port)
+	return ops.SubdomainAddress(ctx, r.d.client, r.subdomainHost, svc, port)
 }
 
 // wiring is what a part's preview, service, deploys with from its source's

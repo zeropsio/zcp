@@ -109,8 +109,9 @@ func TestMateRuns_MRRuns_NamesWhatRunsInItsOrder(t *testing.T) {
 				{Service: webc15, Mark: runsTestMark("webstage", topology.PreviewCaller)},
 			},
 			failed: map[string]bool{}, unread: map[string]bool{"webstage-id": true},
-			names:         map[string]string{"apistage-id": "zcp " + commit('c')},
-			subdomainHost: runsTestSubdomainHost,
+			names: map[string]string{"apistage-id": "zcp " + commit('c')},
+			addresses: map[string]string{"apic15-id": "https://apic15-1df2-3000.prg1.zerops.app",
+				"webc15-id": "https://webc15-1df2.prg1.zerops.app", "apistage-id": "https://apistage-1df2-3000.prg1.zerops.app"},
 		}},
 		{name: "versions zcp built no commit into", read: mateRunsRead{
 			metas:    []*workflow.ServiceMeta{api},
@@ -118,8 +119,9 @@ func TestMateRuns_MRRuns_NamesWhatRunsInItsOrder(t *testing.T) {
 			services: []platform.ServiceStack{apistage, apic15},
 			previews: []ops.PreviewService{{Service: apic15, Mark: runsTestMark("apistage", topology.PreviewChanged)}},
 			failed:   map[string]bool{}, unread: map[string]bool{},
-			names:         map[string]string{"apistage-id": "redeployed by hand"},
-			subdomainHost: runsTestSubdomainHost,
+			names: map[string]string{"apistage-id": "redeployed by hand"},
+			addresses: map[string]string{"apic15-id": "https://apic15-1df2-3000.prg1.zerops.app",
+				"apistage-id": "https://apistage-1df2-3000.prg1.zerops.app"},
 		}, want: json.RawMessage(`[
 			{"slot":"preview","repo":"api","part":"apistage","host":"apic15","change":{"repo":"api","number":15},"role":"changed","commit":null,"address":"https://apic15-1df2-3000.prg1.zerops.app","state":"running"},
 			{"slot":"main","repo":"api","part":"apistage","host":"apistage","commit":null,"address":"https://apistage-1df2-3000.prg1.zerops.app","state":"running"}
@@ -177,8 +179,8 @@ func TestMateRuns_MRPush_PublishesWhatZeropsPushes(t *testing.T) {
 			process        platform.Process
 			state, address string
 		}{
-			{"stopped", platform.ServiceStatusStopped, ended, mate.RunAsleep, ""},
-			{"a redeploy runs", platform.ServiceStatusActive, deploy, mate.RunBuilding, ""},
+			{"stopped", platform.ServiceStatusStopped, ended, mate.RunAsleep, "https://apic15-1df2-3000.prg1.zerops.app"},
+			{"a redeploy runs", platform.ServiceStatusActive, deploy, mate.RunBuilding, "https://apic15-1df2-3000.prg1.zerops.app"},
 			{"the redeploy ended", platform.ServiceStatusActive, ended, mate.RunRunning, "https://apic15-1df2-3000.prg1.zerops.app"},
 		} {
 			mock.WithProjectProcesses([]platform.Process{step.process}).WithServices(preview(step.status))
@@ -349,5 +351,50 @@ func TestPreviewPass_MRMains_DeploysMainWhereNoVersionOfItIs(t *testing.T) {
 	}
 	if !slices.Equal(deployed, want) {
 		t.Fatalf("main was deployed to %v, want %v", deployed, want)
+	}
+}
+
+// witness: internal/tools/mate_runs.go | read.addresses[svc.ID] = ops.SubdomainAddress(ctx, p.client, subdomainHost, &svc, port.Port) → read.addresses[svc.ID] = ops.BuildSubdomainURL(svc.Name, subdomainHost, port.Port)
+// witness: internal/tools/mate_runs.go | 		if svc.SubdomainAccess { → 		if true {
+func TestMateRuns_MRAddress_AnEnabledSubdomainIsTheRunsAddress(t *testing.T) {
+	t.Parallel()
+	path, stateDir := filepath.Join(t.TempDir(), "status.json"), t.TempDir()
+	if err := workflow.WriteServiceMeta(stateDir, runsTestPair("appdev", "", "appstage")); err != nil {
+		t.Fatal(err)
+	}
+	advertised := func(url string) []platform.ServiceEnvVar {
+		return []platform.ServiceEnvVar{{Key: "zeropsSubdomain", Content: url}}
+	}
+	appc7, appc8, appstage := runsTestService("appc7", 3000, "v7"), runsTestService("appc8", 3000, "v8"), runsTestService("appstage", 3000, "vm")
+	appc8.SubdomainAccess = false
+	mark := func(number int) platform.ServiceEnvVar {
+		return platform.ServiceEnvVar{Key: topology.PreviewMarkKey, Content: topology.PreviewMark{Repo: "appdev", Number: number, Part: "appstage", Role: topology.PreviewChanged}.Encode()}
+	}
+	// The project answers its subdomain host as a bare prefix: each address
+	// comes from the service's own advertised list.
+	mock := platform.NewMock().WithProject(&platform.Project{ID: "project", SubdomainHost: "1df2"}).
+		WithServices([]platform.ServiceStack{appstage, appc7, appc8}).
+		WithServiceEnv("appc7-id", append(advertised("https://appc7-1df2-3000.prg1.zerops.app"), mark(7))).
+		WithServiceEnv("appc8-id", append(advertised("https://appc8-1df2-3000.prg1.zerops.app"), mark(8))).
+		WithServiceEnv("appstage-id", advertised("https://appstage-1df2-3000.prg1.zerops.app"))
+	p := mateRuns{client: mock, projectID: "project", stateDir: stateDir, statusPath: path, log: func(line string) { t.Error(line) }}
+	p.publish(t.Context())
+	status, err := mate.ReadStatus(path)
+	if err != nil || status.Runs == nil {
+		t.Fatalf("the status file holds no runs (%v)", err)
+	}
+	want := map[string]string{
+		"appc7":    "https://appc7-1df2-3000.prg1.zerops.app",
+		"appc8":    "",
+		"appstage": "https://appstage-1df2-3000.prg1.zerops.app",
+	}
+	for _, run := range *status.Runs {
+		if address, ok := want[run.Host]; !ok || run.Address != address {
+			t.Errorf("%s (%s) address = %q, want %q", run.Host, run.Slot, run.Address, address)
+		}
+		delete(want, run.Host)
+	}
+	if len(want) > 0 {
+		t.Errorf("runs lack %v", want)
 	}
 }

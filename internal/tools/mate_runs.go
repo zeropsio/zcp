@@ -22,17 +22,17 @@ import (
 // records, the copies the status file holds, and Zerops's services. err is
 // why Zerops could not be read; its runs are then unknown.
 type mateRunsRead struct {
-	metas         []*workflow.ServiceMeta
-	copies        *mate.CopyStatus
-	records       map[string]ops.PreviewRecord
-	services      []platform.ServiceStack
-	processes     []platform.Process
-	previews      []ops.PreviewService
-	failed        map[string]bool   // service ID: its newest version failed
-	unread        map[string]bool   // service ID: its versions could not be read
-	names         map[string]string // service ID: its active version's name
-	subdomainHost string
-	err           error
+	metas     []*workflow.ServiceMeta
+	copies    *mate.CopyStatus
+	records   map[string]ops.PreviewRecord
+	services  []platform.ServiceStack
+	processes []platform.Process
+	previews  []ops.PreviewService
+	failed    map[string]bool   // service ID: its newest version failed
+	unread    map[string]bool   // service ID: its versions could not be read
+	names     map[string]string // service ID: its active version's name
+	addresses map[string]string // service ID: its subdomain's address, while enabled
+	err       error
 }
 
 // mateRunsOf is the runs value (docs/spec-mate.md §2.8e The runs value):
@@ -60,7 +60,7 @@ func mateRunsOf(read mateRunsRead, stored []mate.Run) []mate.Run {
 		if record, ok := read.records[svc.ID]; ok && svc.ActiveAppVersion != nil && record.AppVersionID == svc.ActiveAppVersion.ID && record.Commit != "" {
 			run.Commit = &record.Commit
 		}
-		run.Address = read.address(&svc, run.State)
+		run.Address = read.address(&svc)
 		runs = append(runs, run)
 	}
 	for _, stage := range slices.Sorted(maps.Keys(parts)) {
@@ -74,7 +74,7 @@ func mateRunsOf(read mateRunsRead, stored []mate.Run) []mate.Run {
 		if commit := topology.AppVersionCommit(read.names[svc.ID]); commit != "" {
 			run.Commit = &commit
 		}
-		run.Address = read.address(&svc, run.State)
+		run.Address = read.address(&svc)
 		runs = append(runs, run)
 	}
 	return orderMateRuns(runs, read.records)
@@ -194,16 +194,10 @@ func (r mateRunsRead) stateOf(svc *platform.ServiceStack) string {
 	return mate.RunRunning
 }
 
-// address is a running service's subdomain on its preferred HTTP port.
-func (r mateRunsRead) address(svc *platform.ServiceStack, state string) string {
-	if state != mate.RunRunning || !svc.SubdomainAccess {
-		return ""
-	}
-	port, ok := ops.PreferredHTTPPort(svc.Ports)
-	if !ok {
-		return ""
-	}
-	return ops.BuildSubdomainURL(svc.Name, r.subdomainHost, port.Port)
+// address is a service's subdomain address, as the read resolved it while
+// the subdomain is enabled.
+func (r mateRunsRead) address(svc *platform.ServiceStack) string {
+	return r.addresses[svc.ID]
 }
 
 // orderMateRuns groups runs by slot, then by change (a preview by its change,
@@ -275,10 +269,11 @@ func (p mateRuns) read(ctx context.Context, read *mateRunsRead) {
 	if read.previews, read.err = ops.ReadPreviewServices(ctx, p.client, read.services); read.err != nil {
 		return
 	}
+	subdomainHost := ""
 	if project, err := p.client.GetProject(ctx, p.projectID); err == nil && project != nil {
-		read.subdomainHost = project.SubdomainHost
+		subdomainHost = project.SubdomainHost
 	}
-	read.failed, read.unread, read.names = map[string]bool{}, map[string]bool{}, map[string]string{}
+	read.failed, read.unread, read.names, read.addresses = map[string]bool{}, map[string]bool{}, map[string]string{}, map[string]string{}
 	targets := make([]platform.ServiceStack, 0, len(read.previews))
 	for _, preview := range read.previews {
 		targets = append(targets, preview.Service)
@@ -290,6 +285,10 @@ func (p mateRuns) read(ctx context.Context, read *mateRunsRead) {
 		}
 	}
 	for _, svc := range targets {
+		if svc.SubdomainAccess {
+			port, _ := ops.PreferredHTTPPort(svc.Ports)
+			read.addresses[svc.ID] = ops.SubdomainAddress(ctx, p.client, subdomainHost, &svc, port.Port)
+		}
 		versions, err := p.client.ListServiceAppVersions(ctx, svc.ID)
 		if err != nil {
 			read.unread[svc.ID] = true
