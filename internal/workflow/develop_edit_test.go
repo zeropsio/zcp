@@ -206,7 +206,7 @@ func TestPoolBriefing_IG7_UsesThePlacementGuidance(t *testing.T) {
 						t.Errorf("Mate pool briefing is missing starting guidance %q", instruction)
 					}
 				}
-				_, stage, ok := strings.Cut(match.Body, "**The Preview.**")
+				_, stage, ok := strings.Cut(match.Body, "**A change's previews.**")
 				if !ok {
 					t.Fatal("Mate pool guidance has no stage section")
 				}
