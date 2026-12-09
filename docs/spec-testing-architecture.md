@@ -53,10 +53,10 @@ Tiers in increasing cost/coupling:
   subprocess `update` binary-swap test. If it needs no `ZCP_API_KEY` and no
   the E2E project, it belongs here — and ONLY here. Its unit cases (ids in `*_SENTENCES.md`;
   the case is the one untagged `Test*` whose second `_` segment is the id without
-  hyphens) run as T1 (`scripts/t1`) in `scripts/gate` on every landing and block;
-  the gate's witness check replays new witnesses and refuses new untagged cases
-  outside units, while pre-push and CI stay static. Every other test runs only
-  when the owner asks.
+  hyphens) run as T1 (`scripts/t1`) in `scripts/gate` on every landing and in CI
+  and block; the gate's witness check replays new witnesses and refuses new
+  untagged cases outside units, while the pre-push and CI witness checks stay
+  static. Every other test runs only when the owner asks.
 - **`api`** — read-mostly REAL platform: the SDK-decode / status / error-code
   CONTRACT (what the wire actually decodes to, which no mock can pin honestly),
   the live catalog + recipe audits, the export-composer audit against live
@@ -192,9 +192,9 @@ SEMANTIC rot. Both are required — neither subsumes the other.
 CI runs on pushes to exactly `main`, on pull requests, and on
 manual dispatch. Ordinary worktree pushes do not start CI. CI builds every target
 platform, vets the default and build-tagged packages, lints and checks witness
-lines; it runs no test. Test suites run only in the dispatch-only `Tests`
-workflow (`.github/workflows/tests.yml`).
-Decision: No test suite runs automatically — not on push, pull request, schedule, pre-commit, pre-push or release; tests run only when the owner explicitly asks (the owner, 2026-11-07).
+lines, and runs T1 as a blocking job; it runs no other test. Every other test
+suite runs only in the dispatch-only `Tests` workflow (`.github/workflows/tests.yml`).
+Decision: T1 runs whole in the gate and in every CI run and blocks; every other test suite runs only when the owner explicitly asks (d_49d930af).
 
 Preparation hydrates knowledge once, restores tracked overrides, and publishes the
 six embedded knowledge trees as one immutable archive identified by source commit,

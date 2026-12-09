@@ -85,6 +85,29 @@ jobs:
           go vet -tags e2e ./...
           go vet -tags livegit ./...
 
+  # T1: every unit case and no other test (scripts/t1), the same run scripts/gate makes.
+  # setup-go restores the module and build caches keyed by go.sum.
+  t1:
+    name: t1
+    needs: knowledge
+    if: needs.knowledge.outputs.reused != 'true'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: "go.mod"
+
+      - uses: ./.github/actions/restore-knowledge
+        with:
+          artifact: ${{ needs.knowledge.outputs.artifact }}
+          digest: ${{ needs.knowledge.outputs.digest }}
+
+      - name: T1
+        run: go run ./scripts/t1
+
   lint:
     name: lint
     needs: knowledge
@@ -150,7 +173,7 @@ jobs:
           verify: false
 
       # Static witness lines and drop trailers for the event's range (the
-      # pre-push check, scripts/witness-check.sh); no test runs here.
+      # pre-push check, scripts/witness-check.sh); no test runs here, T1 is its own job.
       # A new ref, a dispatch or a tag has no usable before-SHA: its range starts at main.
       # A cancelled main push's commits are not checked here; the pre-push hook is the gate.
       - name: Witness lines
