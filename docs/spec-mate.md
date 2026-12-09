@@ -59,6 +59,10 @@ by the ownership table below.
    standing in for an owner's answer ("after 30 min assume it ended"); a side effect nobody asked
    for — a timer that silently compares and fixes, the Gitea era's magic; retrying a definitive
    refusal; and repeating a non-idempotent side effect without first reading its own handle.
+   One clock may act, by the owner's word (2026-12-09): a change's previews sleep when nobody used
+   them for an hour, found by a sweep every 30 minutes (§2.8e *Sleep and wake*). Sleeping only stops
+   them, keeping their build and address, and only a press wakes them; idleness acts on nothing
+   else.
 
 Every fact has one owner and one path to the client:
 
@@ -1481,22 +1485,25 @@ was unread.
 The Mate's server keeps `~/.zcp/hq/state.json` at the path its launch environment names
 (`ZCP_MATE_STATE_FILE`, §2.3), replaced whole in one rename: `{ "link": "linked"|"not-linked",
 "reason"?: string, "builds": [string], "merged"?: [string], "ended"?: [string], "closed"?:
-[string] }`, never a credential. `link` and `reason` are its link's standing. `builds` names the IDs
+[string], "wake"?: [{ "delivery": string, "repo": string, "number": number }] }`, never a
+credential. `link` and `reason` are its link's standing. `builds` names the IDs
 of the Preview builds HQ delivered for the Mate to take (HQ's `build` delivery), `merged` the
 delivery IDs of the merges HQ delivered (HQ's `merged` delivery: `main` of a repository of the
 Mate's application moved), `ended` the delivery IDs of HQ's `change-ended` deliveries (a change of
-the Mate's merged or closed) and `closed` the delivery IDs of HQ's `preview-closed` deliveries (a
-change of the Mate's has newer work than its latest Accepted version); each holds the latest 32 it
-heard, the latest last, an ID once. The server replaces the file whenever its link opens or closes
-and whenever HQ delivers one of those four, and acknowledges that delivery only once the file names
-it. A link's opening or end changes only `link` and `reason`. A server whose launch names no file
+the Mate's merged or closed), `closed` the delivery IDs of HQ's `preview-closed` deliveries (a
+change of the Mate's has newer work than its latest Accepted version) and `wake` HQ's `wake`
+deliveries, each with the change it names (a person opened that change's previews, §2.8e *Sleep and
+wake*); each holds the latest 32 it heard, the latest last, a delivery once. The server replaces the
+file whenever its link opens or closes and whenever HQ delivers one of those five, and acknowledges
+that delivery only once the file names it. A link's opening or end changes only `link` and `reason`. A server whose launch names no file
 writes none, and the server hands the variable to nothing it spawns. A server that advertises
-previews to HQ writes `ended` and `closed` (§2.8e *Who builds previews*).
+previews to HQ writes `ended` and `closed`, and one that advertises their protocol 2 also `wake`
+(§2.8e *Who builds previews*).
 zcp's trigger is a move the file names: on a replacement the Mate's service asks HQ (the Preview
 build watch, §2.8a.6; the preview pass, §2.8e, which also releases settled copies,
 `docs/spec-workflows.md` §8 DP-34) when
-`builds`, `merged`, `ended` or `closed` names an ID that the file of its last read HQ answered with
-the Mate's state did not, or when `link` turned `linked` from anything else, and asks once for all
+`builds`, `merged`, `ended`, `closed` or `wake` names an ID that the file of its last read HQ
+answered with the Mate's state did not, or when `link` turned `linked` from anything else, and asks once for all
 of them; at its start it asks once, on the file as it then stands, and until HQ answers a read it
 asks at each replacement. Any other replacement reads nothing once HQ answered a read on every ID
 the file names: a delivery HQ could not hand over while the link was down reaches the Mate again on
@@ -1584,7 +1591,8 @@ Mate server that does not read it shows the question without it.
 `zcp preview --lease <alias> --acquired-at <acquiredAt> --branch <branch> --json` for a lease or
 `zcp preview --service <hostname> --branch <branch> --json` for a classic dev half. The identity is
 the one in `copies` (§1.0a). zcp ensures the copy's declared preview server runs and waits for its
-start within the existing start bound. It answers one JSON document, either
+start within the existing start bound; a parked lease is woken first, as `zerops_lease
+action=unpark` wakes it (`docs/spec-workflows.md` §8 DP-28), never refused for being asleep. It answers one JSON document, either
 `{"status":"running","url":"<address>"}` (exit 0) or `{"status":"failed","reason":"<one line>"}`
 (exit 1). A lease or branch that is no longer that copy answers failed with reason `draft ended`.
 Its supervisor answer is also a writer report applied to the copy state (§1.0a).
@@ -2859,19 +2867,22 @@ in a setup's `run.envVariables` beats a service variable of the same key, and Ze
 same key on the service (live-verified 2026-12-09), so wiring rides the copy, never the service.
 
 **Lifecycle.** Each preview service has one state, keyed by its mark. A run of a Preview build
-(§2.8a.6) and the preview pass are its only writers; a read of Zerops observes it.
+(§2.8a.6), the preview pass and the sweep (*Sleep and wake*) are its only writers; a read of Zerops
+observes it.
 
 | Row | State | Event | Next | Writer |
 | --- | --- | --- | --- | --- |
 | L1 | none | a taken build's part has no service of its change | `building`: imported with its mark | the build run (P2, P13) |
-| L2 | `running`, `asleep`, `failed` | a taken build of its change takes its part | `building`: started where stopped, then deployed | the build run (P3, P7) |
+| L2 | `running`, `waking`, `asleep`, `failed` | a taken build of its change takes its part | `building`: started where stopped, then deployed | the build run (P3, P7) |
 | L3 | `building` | its candidate is active, its subdomain enabled where it has an HTTP port, and the private probe healthy | `running` | the build run (P12) |
 | L4 | `building` | its candidate or its probe failed | `failed` | the build run (P6, P12) |
 | L5 | `building` | HQ withdrew the build, or the run ended unavailable | as a read of Zerops shows it, handed to the preview pass | the build run (B6, W2, W3) |
 | L6 | `running`, `failed` | the preview pass reads `previews: "stop"` for its change | `asleep`: stopped | the preview pass |
 | L7 | any but `building` | the preview pass reads its change merged or closed, or not among the Mate's changes | gone: deleted | the preview pass |
-| L8 | `running`, `asleep`, `failed` | a build of its change passed without taking its part | gone: deleted | the build run |
-| L9 | any but `building` | a read of Zerops shows it stopped, active, its newest version failed, or missing, or cannot read it | `asleep`, `running`, `failed`, gone, or `unknown` | the read |
+| L8 | `running`, `waking`, `asleep`, `failed` | a build of its change passed without taking its part | gone: deleted | the build run |
+| L9 | any but `building` | a read of Zerops shows it stopped, being started (a start process runs on it), active, its newest version failed, or missing, or cannot read it | `asleep`, `waking`, `running`, `failed`, gone, or `unknown` | the read |
+| L10 | `running`, `failed` | the sweep finds its change unused for an hour (*Sleep and wake*) | `asleep`: stopped, with every service of its change | the sweep |
+| L11 | `asleep` | the preview pass works a `wake` of its change while HQ's state lists the change open with `previews: "run"` | `waking`: started, with every service of its change | the preview pass |
 
 **The preview pass.** On every read of the Mate's state its zcp service makes and HQ answers (§2.8:
 at the service's start, at each link opening, on each delivery the state file names), zcp makes the
@@ -2879,16 +2890,51 @@ project match it in one pass: each main's preview runs its repository's `main` (
 each marked service whose change the state lists merged or closed, or does not list at all though it
 read that repository's changes whole (the state lists every open change of the Mate's), is deleted;
 one whose change is open with `previews: "stop"` is stopped where it runs; one whose change is open
-with `previews: "run"` is left as it is; and the dev copies of an ended change are released through
+with `previews: "run"` is left as it is, and woken where the state file names a `wake` of it the
+pass has not worked (*Sleep and wake*); and the dev copies of an ended change are released through
 the unforced branch guard (`docs/spec-workflows.md` §8 DP-34). The pass passes by a service a build
 run holds; a run that ends without a pass hands its services to the pass that follows its end. A
-pass deletes and stops nothing on a read HQ did not answer, and nothing of a repository whose changes
-it could not read whole. It runs on no clock: only the service's start, a link's opening and a
-delivery trigger it (§0 rule 4). A preview
+pass deletes, stops and wakes nothing on a read HQ did not answer, and nothing of a repository whose
+changes it could not read whole. Its stops, deletes and wakes come first, then what runs is written,
+then main's previews are brought to `main`. It runs on no clock: only the service's start, a link's
+opening and a delivery trigger it (§0 rule 4). A preview
 HQ's state wants and Zerops no longer holds has no run; the next build of its change makes it again.
 A pass ends once the main's preview deploys it started ended, and a Preview build is taken only after
 a pass finished a read naming the same `main` of every repository (§2.8a.6 B1): after a `merged`,
 main's previews run the moved `main` before any build, rechecks included, reaches them.
+
+**Sleep and wake.** The unit is the change: every preview service of a change, its callers and parts
+with no HTTP port included, sleeps and wakes with the others. Sleeping is a stop, which keeps each
+service's build, subdomain and address; a request to an asleep preview gets Zerops's 502 page and
+wakes nothing.
+
+- **The sweep.** While the Mate's zcp service runs and the state file carries `wake` (the key, empty
+  or not: the Mate's server can then relay a wake, §2.8), it sweeps every 30 minutes, the one clock
+  §0 rule 4 admits. A sweep reads the Mate's state from HQ and the project's own L7 balancer access
+  log through the Zerops API: the log backend the project's log access opens, with
+  `tags=zl7nginx_access`, `from=` the previous sweep's time (the service's start for the first),
+  newest first, at most 1000 lines. Each line names the requested host in quotes; a preview service
+  `<hostname>` is requested when a line names a host whose first label is `<hostname>-`, the
+  project's `zeropsSubdomainHost` and an optional `-<port>`. A change is *quiet through* a sweep's
+  window when every preview service of it that runs now also ran at the previous sweep, no line names
+  any of them, and no build of the change is queued or building (HQ's `previewBuilds`) or held by a
+  run here. The sweep stops, in parallel, every running preview service of each change quiet through
+  windows that together reach an hour without a break, and writes what runs. A change that runs and
+  is not quiet through the window starts its count again; one that does not run has none. A sweep
+  whose HQ read or log read fails, or whose log read returns its 1000 lines (it may not reach the
+  previous sweep), stops nothing and starts every count again. Counts are the service's memory alone:
+  a restart starts them again, so a preview sleeps later, never sooner. (Live-verified 2026-12-09:
+  `from` is honoured and `since` ignored; lines arrive within seconds; a request to a stopped service
+  is logged with its host and 502.)
+- **Waking.** Only a press wakes previews: the next build of the change (L2 starts a stopped
+  service before it deploys), and a person opening an asleep preview through Mate, which HQ delivers
+  to the change's Mate as `wake` (HQ's protocol, *Deliveries and link values*). The server names it
+  in the state file (§2.8) and the preview pass works it once (L11): it starts every stopped preview
+  service of the change, all at once, writes what runs as soon as the starts are asked (each
+  `waking`), and writes it again when they end. A wake of a change the read does not list open with
+  `previews: "run"` is worked as nothing. The pass also works the wakes the file names at the
+  service's start: a wake whose starts a restart cut is not lost, and starting what runs changes
+  nothing.
 
 **Only zcp writes them.** A marked service and a stage half belong to the preview machinery alone.
 Every other reader of the project's services in zcp passes a marked service by — the envelope,
@@ -2906,8 +2952,13 @@ builds nothing onto a stage half, and no other Preview build path exists. The Ma
 into its state file (§2.8), relays the runs value, and the zcp it last read lists `previews`; it
 sends its overview's identity again when that changes. HQ queues Accept and Rebuild builds, and
 leaves `change-ended` and `preview-closed`, only for a Mate that advertises it, and refuses Accept
-and Rebuild with `mate_cannot_preview` otherwise. The capability keeps contract 2: a server that
-does not read it advertises nothing, and HQ queues its Mate no build.
+and Rebuild with `mate_cannot_preview` otherwise. zcp also lists `previews-wake` when it sweeps and
+wakes previews as *Sleep and wake* says; the server then advertises `{ "protocol": 2 }` while it also
+writes `wake` into its state file, always carrying the key. HQ delivers `wake` only to a Mate that
+advertises protocol 2 or above, and the Mate's clients offer to wake only such a Mate's previews
+(HQ's protocol, Preview builds). The capability keeps contract 2: a server that does not read it
+advertises nothing, and HQ queues its Mate no build; a server that writes no `wake` key leaves its
+previews unswept, so no preview sleeps that nobody could wake.
 
 **The runs value.** zcp composes the status file's `runs` (§1.0a): what runs for the Mate's
 application in its project, whole, one entry per run; the Mate server sends it to HQ unchanged as
@@ -2925,16 +2976,19 @@ role?, commit, address?, state}`:
 | `role` | `preview` only: `changed` or `caller` from its mark |
 | `commit` | the full commit it runs: a copy's checkout head; for a preview or a stage, the commit its active version was deployed from (a changed part: the build's head; a caller: its repository's `main`; a stage: `main`); `null` when zcp cannot tell |
 | `address` | its public HTTPS address: a copy's dev address (`draftUrl`) while its dev server runs; a preview's or stage's zerops.app subdomain on its HTTP port while that subdomain is enabled, whatever the service's state |
-| `state` | `building`, `running`, `asleep`, `failed` or `unknown` |
+| `state` | `building`, `waking`, `running`, `asleep`, `failed` or `unknown` |
 
 A copy's `state` follows its copy state (§1.0a): `starting` is `building`, `parked` and `stopped`
 are `asleep`, the others keep their name. A preview's follows its lifecycle; gone and none leave the
-value. A main's preview is `building` while a deploy of it runs, `asleep` while it is stopped,
+value. A main's preview is `building` while a deploy of it runs, `waking` while a start of it runs,
+`asleep` while it is stopped,
 `failed` while its newest deploy failed, `unknown` while unread and `running` otherwise. Runs are
 grouped by `slot` and then by change (a preview by its `change`, a copy by `repo` and `branch`, a
 main's preview by `repo`); within a group a part comes before every part it calls (*What a change
 touches*), else by `host`. So a change's first run is a part none of its others calls: the one a
-person opens. The key is additive to the status file and needs no version gate.
+person opens. The key is additive to the status file and needs no version gate; a Mate server that
+does not know a state (`waking`, before previews protocol 2) keeps the value it holds until zcp
+writes one without it.
 
 ---
 
