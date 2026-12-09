@@ -728,9 +728,9 @@ func devsupPageFailure(mark, says string) (*platform.PlatformError, bool) {
 	}
 	var suggestion string
 	if mark == devsup.PageMarkHold {
-		suggestion = "Read zerops_dev_server action=status on the dev service or lease alias this address belongs to with waitSeconds, then call again."
+		suggestion = "Read zerops_dev_server action=status hostname=\"<the dev service or lease alias this address belongs to>\" with waitSeconds, then call again."
 	} else {
-		suggestion = "Read zerops_dev_server action=status on the dev service or lease alias this address belongs to for its exit and log, fix it, start it, then call again."
+		suggestion = "Read zerops_dev_server action=status hostname=\"<the dev service or lease alias this address belongs to>\" for its exit and log, fix it, start it, then call again."
 	}
 	return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 		fmt.Sprintf("The dev server's supervisor answered instead of the app: %q", says), suggestion), true
