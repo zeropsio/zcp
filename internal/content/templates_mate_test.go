@@ -11,7 +11,7 @@ import (
 	"github.com/zeropsio/zcp/internal/runtime"
 )
 
-// witness: internal/content/templates/agents_shared.md | @in-mate - **The Preview** is the name to use in chat for the Mate's build target. → @outside-mate - **The Preview** is the name to use in chat for the Mate's build target.
+// witness: internal/content/templates/agents_shared.md | @in-mate - **The Preview** is the name to use in chat for an accepted change's own services, which zcp builds; a part's stage runs only main. → @outside-mate - **The Preview** is the name to use in chat for an accepted change's own services, which zcp builds; a part's stage runs only main.
 func TestTemplates_TPPreview_ChatGuidanceNamesThePreviewInMate(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
