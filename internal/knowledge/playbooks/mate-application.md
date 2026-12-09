@@ -12,17 +12,9 @@ HQ holds this Mate in an application, whose stage and production are other Zerop
 
 The `zerops_*` tools that set or manage act on this Mate's own project only, and a domain or a port in stage or production is the person's to set in Mate. Look there before you provision anything of your own — what you are about to build may already run. Code reaches stage and production only through the repository: a person merges a change and releases it, never from here, and another Mate's work reaches you through `main`.
 
-Inside this project the part’s paired stage service serves **the Preview**. A work build can run a private **Draft** there. Use the Preview’s standing in Mate to say what runs and who can open it. Read `zerops_knowledge uri="zerops://atoms/develop-mate-accept"` for how a Draft becomes an accepted version. The application’s separate Stage builds from `main` after Merge.
+Inside this project each part’s paired stage service is its **main’s preview**: it runs only `main`, and zcp keeps it there. While you work, people open a **Draft** at its dev server; once a person accepts it, zcp builds the change’s own previews, which only zcp deploys. Read `zerops_knowledge uri="zerops://atoms/develop-mate-accept"` for how a Draft becomes an accepted version. The application’s separate Stage builds from `main` after Merge.
 
-Describe a Draft once its work is committed and pushed. Describing never waits on a Preview build. `zerops_workflow action="build"` with its branch or lease runs a work build on the Preview first and publishes the committed head to HQ. It builds when any of these applies.
-
-- The repository is on its first version.
-- The draft changes the root `zerops.yaml`.
-- The stage set differs from the last build that passed.
-- A part the draft builds has no stage half on this Mate.
-- The person asks for a Preview build. Pass `asked=true` for this case.
-
-If the build reports a failed part, fix it, commit the fix, and build again.
+Describe a Draft once its work is committed and pushed. Describing never waits on a build.
 
 ## 2. A secret stage or production needs
 

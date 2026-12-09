@@ -68,8 +68,8 @@ its containers away from the app.
 4. Open a draft for the branch in HQ with `zerops_workflow action="open-change" service="<alias>" title="<what it does>"`
    — the repository and the branch come from the lease. Describe the draft with
    `zerops_workflow action="describe-change" service="<alias>" description="…"`;
-   describing never waits on a Preview build. For a work build on the Preview, see
-   `zerops_knowledge uri="zerops://playbooks/mate-application"`.
+   describing never waits on a build: zcp builds the Draft's previews once the
+   person accepts it.
    Follow the Draft handover and AGENTS.md's "Words for the person".
    For later commits on the same draft, push the commits first, then describe it again.
    To add work after releasing the lease, lease the same branch again.
@@ -101,8 +101,8 @@ page after a start compiles for a minute or two; sign in there once. With
 several servers that listen, mark the one the preview reaches with
 `"preview": true` — one per pool.
 
-**The Preview.** Read `zerops_knowledge uri="zerops://atoms/develop-mate-accept"`
-for Drafts and the Preview.
+**A change's previews.** Read `zerops_knowledge uri="zerops://atoms/develop-mate-accept"`
+for Drafts, accepting them and the previews zcp builds.
 
 **A pool or stage that is not built.** zcp builds a part's pool and stage
 from `main` at the Mate's birth; `zerops_standup` gives each one's state,
