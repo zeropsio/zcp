@@ -33,10 +33,11 @@ func KeepMatePreviews(ctx context.Context, env func() func(string) string, state
 				return
 			}
 			if d, ok := deps(ctx); ok {
-				for _, line := range previewPass(ctx, d, read) {
+				published := func() { publishMateRuns(ctx, d.client, d.rt.ProjectID, d.stateDir, d.rt) }
+				for _, line := range previewPass(ctx, d, read, published) {
 					log("preview pass: " + line)
 				}
-				publishMateRuns(ctx, d.client, d.rt.ProjectID, d.stateDir, d.rt)
+				published()
 			}
 		}
 	}
@@ -84,10 +85,11 @@ func previewFateOf(read hq.MateRead, repo string, number int, live bool) preview
 }
 
 // previewPass makes the project match one read of the Mate's state: each
-// main's preview runs its repository's main, and each change's preview is
-// kept, stopped or deleted as previewFateOf decides. It answers what it
-// could not do.
-func previewPass(ctx context.Context, d devGitDeps, read hq.MateRead) []string {
+// change's preview is kept, stopped or deleted as previewFateOf decides, and
+// once those stops and deletes ended what runs is written (published), before
+// each main's preview is brought to its repository's main, whose upload can
+// take minutes. It answers what it could not do.
+func previewPass(ctx context.Context, d devGitDeps, read hq.MateRead, published func()) []string {
 	app, known := read.App()
 	if _, heard := read.Heard(); !heard || !known || app == nil {
 		return nil
@@ -97,28 +99,40 @@ func previewPass(ctx context.Context, d devGitDeps, read hq.MateRead) []string {
 		return []string{fmt.Sprintf("could not read the project's services: %v", err)}
 	}
 	var lines []string
-	lines = append(lines, keepMainsOnMain(ctx, d, read, *app, services)...)
 	previews, err := ops.ReadPreviewServices(ctx, d.client, services)
 	if err != nil {
-		return append(lines, fmt.Sprintf("could not read which services are previews: %v", err))
+		lines = append(lines, fmt.Sprintf("could not read which services are previews: %v", err))
 	}
+	acted := false
 	for _, preview := range previews {
 		svc, mark := preview.Service, preview.Mark
+		var process *platform.Process
 		switch previewFateOf(read, mark.Repo, mark.Number, svc.IsLive()) {
 		case previewStop:
-			if _, err := d.client.StopService(ctx, svc.ID); err != nil {
+			if process, err = d.client.StopService(ctx, svc.ID); err != nil {
 				lines = append(lines, fmt.Sprintf("could not stop %s: %v", svc.Name, err))
+				continue
 			}
 		case previewDelete:
-			if _, err := d.client.DeleteService(ctx, svc.ID); err != nil {
+			if process, err = d.client.DeleteService(ctx, svc.ID); err != nil {
 				lines = append(lines, fmt.Sprintf("could not delete %s: %v", svc.Name, err))
 				continue
 			}
 			_ = ops.RecordPreview(ctx, d.stateDir, svc.ID, nil)
 		case previewKeep:
+			continue
+		}
+		acted = true
+		if process != nil && process.ID != "" {
+			if _, err := waitPreviewProcess(ctx, d.client, process.ID, nil); err != nil {
+				lines = append(lines, fmt.Sprintf("could not see %s's stop or delete end: %v", svc.Name, err))
+			}
 		}
 	}
-	return lines
+	if acted {
+		published()
+	}
+	return append(lines, keepMainsOnMain(ctx, d, read, *app, services)...)
 }
 
 // keepMainsOnMain commit-deploys each born main's preview whose active version

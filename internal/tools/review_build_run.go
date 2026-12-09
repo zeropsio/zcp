@@ -169,10 +169,14 @@ func runPreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *pre
 	return run.build(ctx, bindings, result)
 }
 
-// build runs a taken build to its finish.
+// build runs a taken build to its finish, then writes what runs.
 func (r *previewRun) build(ctx context.Context, bindings []previewBinding, result hq.PreviewBuildFinish) (hq.PreviewBuildFinish, error) {
 	runErr := r.run(ctx, bindings, &result)
-	return r.report.complete(ctx, result, runErr)
+	finished, err := r.report.complete(ctx, result, runErr)
+	if r.work.published != nil {
+		r.work.published()
+	}
+	return finished, err
 }
 
 func admitPreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *previewWork, parts []hq.PreviewPart) (hq.PreviewBuildReceipt, string, error) {

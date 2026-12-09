@@ -3,6 +3,8 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -397,4 +399,62 @@ func TestMateRuns_MRAddress_AnEnabledSubdomainIsTheRunsAddress(t *testing.T) {
 	if len(want) > 0 {
 		t.Errorf("runs lack %v", want)
 	}
+}
+
+// witness: internal/tools/preview_pass.go | if acted { → if !acted {
+// witness: internal/tools/preview_pass.go | 		acted = true → 		acted = false
+// witness: internal/tools/review_build_run.go | if r.work.published != nil { → if r.work.published == nil {
+func TestPreviewPass_MRWritten_RunsAreWrittenOnceThePassOrABuildActed(t *testing.T) {
+	t.Parallel()
+	t.Run("the pass", func(t *testing.T) {
+		t.Parallel()
+		main, older := strings.Repeat("c", 40), strings.Repeat("b", 40)
+		stage, preview := runsTestService("apistage", 3000, "v-old"), runsTestService("apic15", 3000, "v-15")
+		stage.ProjectID, preview.ProjectID = "project", "project"
+		mock := platform.NewMock().WithProject(&platform.Project{ID: "project"}).WithServices([]platform.ServiceStack{stage, preview}).
+			WithServiceEnv("apic15-id", []platform.ServiceEnvVar{{Key: topology.PreviewMarkKey, Content: runsTestMark("apistage", topology.PreviewChanged).Encode()}}).
+			WithServiceAppVersions("apistage-id", []platform.AppVersionEvent{{ID: "v-old", ServiceStackID: "apistage-id", Status: platform.AppVersionStatusActive, Name: "zcp " + older}}).
+			WithAppVersionEvents([]platform.AppVersionEvent{{ID: "v-old", ServiceStackID: "apistage-id", Status: platform.AppVersionStatusActive, Name: "zcp " + older}})
+		stateDir := t.TempDir()
+		if err := workflow.WriteServiceMeta(stateDir, runsTestPair("api", "", "apistage")); err != nil {
+			t.Fatal(err)
+		}
+		app := "app"
+		read := hq.HeardMateRead(hq.MateState{AppID: &app, Repos: []hq.MateRepo{{Name: "api", MainHead: &main}},
+			Changes: []hq.MateChange{{Repo: "api", Number: 15, State: hq.ChangeMerged}}, PreviewBuilds: []hq.PreviewBuild{}})
+		d := devGitDeps{client: mock, stateDir: stateDir, rt: runtime.Info{ProjectID: "project",
+			HQ: &runtime.HQLink{Origin: "https://hq.example", ProjectID: "project", Key: "test-key"}}}
+		var at []string
+		lines := previewPass(t.Context(), d, read, func() {
+			at = append(at, fmt.Sprintf("deleted %d, main read %d", mock.CallCount("DeleteService"), mock.CallCount("GetService")))
+		})
+		if want := []string{"deleted 1, main read 0"}; !slices.Equal(at, want) {
+			t.Fatalf("runs written at %v, want %v: once the delete ended, before main's preview is looked at", at, want)
+		}
+		// HQ's identity names no organisation, so the deploy the pass then
+		// starts ends in its answer.
+		if !slices.ContainsFunc(lines, func(line string) bool { return strings.HasPrefix(line, "could not deploy main to apistage") }) {
+			t.Fatalf("the pass did not go on to main's preview after writing the runs: %v", lines)
+		}
+	})
+	t.Run("a build", func(t *testing.T) {
+		t.Parallel()
+		var order []string
+		hqc := previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
+			if strings.HasSuffix(req.URL.Path, "/finish") {
+				order = append(order, "finish")
+				return previewTestAnswer(`{"buildId":"build-1","state":"unavailable"}`), nil
+			}
+			return nil, fmt.Errorf("unexpected %s", req.URL.Path)
+		})
+		report := previewReport{hq: hqc, buildID: "build-1", waits: &previewWaits{}, last: hq.PreviewBuildProgress{TakeID: "take-1"}}
+		run := previewTestRun(t, previewTestDeps(t), &report, reviewTestSource{})
+		run.work.published = func() { order = append(order, "runs") }
+		if _, err := run.build(t.Context(), nil, hq.PreviewBuildFinish{TakeID: "take-1", Parts: []hq.PreviewBuildPart{}}); err != nil {
+			t.Fatal(err)
+		}
+		if want := []string{"finish", "runs"}; !slices.Equal(order, want) {
+			t.Fatalf("a build did %v, want %v", order, want)
+		}
+	})
 }

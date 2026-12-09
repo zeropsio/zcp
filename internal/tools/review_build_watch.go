@@ -18,6 +18,9 @@ type previewWork struct {
 	waits   previewWaits
 	log     func(string)
 	taken   func() // tells the observer that the Take is not to be sent again
+	// published writes what runs once the build finished: its previews
+	// built and their subdomains enabled.
+	published func()
 }
 
 // tookOnce frees the queue's turn: HQ answered the Take or may have recorded it.
@@ -255,7 +258,7 @@ func (o *previewObserver) start(ctx context.Context, d devGitDeps, app string, b
 			return fmt.Errorf("schedule Preview retry: %w", ctx.Err())
 		}
 		return previewChanged(ctx, ready)
-	}}}
+	}}, published: func() { publishMateRuns(ctx, d.client, d.rt.ProjectID, d.stateDir, d.rt) }}
 	if build.State == hq.PreviewBuildQueued {
 		job.state = jobTaking
 		work.taken = func() {
