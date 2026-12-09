@@ -2676,7 +2676,8 @@ secrets from log diagnostics. When either environment read fails, the report car
 phase and version status alone.
 
 The build tool takes the ID returned by HQ and returns its result from the same Take, progress
-and Finish path as Accept. A work pass records the running Preview and leaves the draft private.
+and Finish path as Accept. A work pass records the running Preview and leaves the Draft
+unaccepted: it makes no change.
 After `build_ended`, only the recorded result for that build identifies how it ended. A stopped
 work build for the Draft's head stays stopped until the person asks to build again.
 The draft handover says that work pass still runs only when every part's app version is the current
