@@ -253,7 +253,7 @@ func TestDevelopGitPushStartFromRemoteAtom_WiredPairRunsGitInItsDevService(t *te
 		"zcp git <push-source-host> -C /tmp/wt-<branch> merge origin/main",
 		"zcp git <push-source-host> -C /tmp/wt-<branch> push origin HEAD:<branch>",
 		"zcp git <push-source-host> worktree remove /tmp/wt-<branch>",
-		"Nothing runs or deploys from it",
+		"Nothing runs or deploys from that worktree",
 		"`zcp git <push-source-host> branch <name>`",
 		"`zcp git <push-source-host> reset --keep origin/main`",
 	} {
@@ -291,7 +291,7 @@ func TestDevelopDevPoolAtom_OpensTheBranchsChangeFromALease(t *testing.T) {
 	for _, want := range []string{
 		`zerops_workflow action="open-change" service="<alias>"`,
 		`action="describe-change" service="<alias>"`,
-		"one group, one branch, one change",
+		"The parts share one draft on their branch",
 		"**Parallel work.**",
 		"a branch of its own",
 		"git merge origin/main",

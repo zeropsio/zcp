@@ -679,7 +679,9 @@ func TestBuildAgentsMD_Container_GroupAndGitHost(t *testing.T) {
 // CI, proposed wiring a webhook, and demoted appstage to "the sandbox half"
 // until the user asked for the dev→stage cross-deploy the develop workflow
 // had prescribed all along. Both variants must scope the pipeline to other
-// projects and keep the in-project promotion in the ZCP workflow.
+// projects. Outside a Mate the in-project promotion stays the ZCP workflow's
+// cross-deploy; a Mate's Stage and production are other projects in HQ, which
+// Merge and a release reach.
 func TestBuildAgentsMD_Container_PipelineScopedToOtherProjects(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -690,12 +692,12 @@ func TestBuildAgentsMD_Container_PipelineScopedToOtherProjects(t *testing.T) {
 		{
 			name: "not a Mate",
 			rt:   runtime.Info{InContainer: true, ServiceName: "zcp"},
-			want: []string{"Code reaches another project through the repository's pipeline", "it is not a separate stage project"},
+			want: []string{"Code reaches another project through the repository's pipeline", "it is not a separate stage project", "`zerops_deploy sourceService="},
 		},
 		{
 			name: "a Mate",
 			rt:   runtime.Info{InContainer: true, ServiceName: "zcp", MateEnabled: true},
-			want: []string{"Code reaches stage and production only through the repository", "it is not the application's stage"},
+			want: []string{"Its Stage and production are other projects in HQ", "The application's Stage builds from main after Merge", "Production changes through a release"},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -713,7 +715,7 @@ func TestBuildAgentsMD_Container_PipelineScopedToOtherProjects(t *testing.T) {
 					t.Errorf("container AGENTS.md keeps unscoped pipeline wording %q", unscoped)
 				}
 			}
-			for _, want := range append(tc.want, "`zerops_deploy sourceService=") {
+			for _, want := range tc.want {
 				if !strings.Contains(out, want) {
 					t.Errorf("container AGENTS.md missing in-project scoping %q", want)
 				}
@@ -785,10 +787,10 @@ func TestBuildAgentsMD_Container_GitHostOneChangePerBranch(t *testing.T) {
 		"In a dev pool, acquire that branch with `zerops_lease action=\"acquire\"`",
 		"In a classic dev service, cut it from up-to-date `main`",
 		"pass `base`",
-		"`ask` with a `likely` choice",
+		"a `likely` choice and reason",
 		"one sentence",
 		"end your turn",
-		"describe it again",
+		"Describe each pushed revision",
 		"never rebase",
 	} {
 		if !strings.Contains(out, want) {
@@ -851,9 +853,9 @@ func TestBuildAgentsMD_Local_HasNoMateContext(t *testing.T) {
 // the project." once, and without the route the model improvised an adopt
 // and one deploy after another (the Beviro trial, 2026-09-29, sixteen
 // minutes). In a Mate the agent context routes that message, before the
-// rules a first message would otherwise take, to the standup playbook and
-// zerops_standup; what to say first and the fallback are the playbook's. A
-// container without the Mate flag has no such tool and is never told of one.
+// rules a first message would otherwise take, to the standup playbook, which
+// calls zerops_standup; what to say first and the fallback are the playbook's.
+// A container without the Mate flag has no such tool and is never told of one.
 func TestBuildAgentsMD_Container_StandUpRoutesToTheTool(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -871,7 +873,8 @@ func TestBuildAgentsMD_Container_StandUpRoutesToTheTool(t *testing.T) {
 			if err != nil {
 				t.Fatalf("BuildAgentsMD: %v", err)
 			}
-			if got := strings.Contains(out, "zerops_standup"); got != tc.want {
+			const route = `zerops_knowledge uri="zerops://playbooks/standup"`
+			if got := strings.Contains(out, route); got != tc.want {
 				t.Fatalf("stand-up route present = %v, want %v", got, tc.want)
 			}
 			if !tc.want {
@@ -884,7 +887,7 @@ func TestBuildAgentsMD_Container_StandUpRoutesToTheTool(t *testing.T) {
 					t.Errorf("stand-up route missing %q", want)
 				}
 			}
-			if strings.Index(out, "zerops_standup") > strings.Index(out, "## Zerops onboarding") {
+			if strings.Index(out, route) > strings.Index(out, "## Zerops onboarding") {
 				t.Error("the stand-up route must come before the routing a first message would otherwise take")
 			}
 		})
