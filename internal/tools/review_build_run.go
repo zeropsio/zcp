@@ -507,10 +507,12 @@ type previewPart struct {
 	// again, only read for.
 	imported bool
 	svc      *platform.ServiceStack
-	found    reviewVersion
-	source   reviewReadySource
-	reason   string // why the part waits or failed
-	result   *hq.PreviewBuildPart
+	// calls are the parts the preview's wiring named.
+	calls  []string
+	found  reviewVersion
+	source reviewReadySource
+	reason string // why the part waits or failed
+	result *hq.PreviewBuildPart
 }
 
 func (p *previewPart) settled() bool { return p.state == partPassed || p.state == partFailed }
@@ -542,7 +544,11 @@ func (r *previewRun) observe(ctx context.Context, part *previewPart, view previe
 	part.source = reviewReadySource{source: r.merged, setup: part.binding.part.Setup, pool: part.binding.pool,
 		dynamic: part.binding.dynamic, public: part.binding.http, port: port.Port,
 		path: new(string), tree: new(string), check: &ops.ReviewReadiness{},
-		wire: func(declaration string) ops.PreviewWiring { return r.wiring(part.binding, svc.Name, declaration) }}
+		wire: func(declaration string) ops.PreviewWiring {
+			wiring, calls := r.wiring(part.binding, svc.Name, declaration)
+			part.calls = calls
+			return wiring
+		}}
 	if part.binding.part.Role == topology.PreviewCaller {
 		part.source.source = r.plain
 	}
@@ -634,6 +640,10 @@ func (r *previewRun) submit(ctx context.Context, part *previewPart) (previewSeen
 	if err == nil {
 		part.result.AppVersionID = res.AppVersionID
 		part.found = reviewVersion{seen: seenLive, id: res.AppVersionID, process: res.ProcessID}
+		record := ops.PreviewRecord{Part: part.binding.part.Part, AppVersionID: res.AppVersionID, Commit: r.commit(part.binding), Calls: part.calls}
+		if err := ops.RecordPreview(ctx, r.d.stateDir, part.svc.ID, &record); err != nil && r.report.log != nil {
+			r.report.log(fmt.Sprintf("Preview build %s: record %s: %v", r.report.buildID, part.svc.Name, err))
+		}
 		return submitAccepted, nil
 	}
 	var conflict *ops.MergeConflictError
@@ -878,24 +888,34 @@ func (r *previewRun) address(ctx context.Context, svc *platform.ServiceStack, po
 // wiring is what a part's preview, service, deploys with from its source's
 // declaration: each variable naming a pool set to the hostname
 // (siblingEnv) or address (siblingPreviewEnv) of that pool's part as this
-// change runs it, its own preview for itself.
-func (r *previewRun) wiring(b previewBinding, service, declaration string) ops.PreviewWiring {
+// change runs it, its own preview for itself; and the other parts it named,
+// the parts this one calls.
+func (r *previewRun) wiring(b previewBinding, service, declaration string) (ops.PreviewWiring, []string) {
 	wiring := ops.PreviewWiring{Set: map[string]string{}, Stage: b.part.Part, Service: service}
 	parsed, err := devsup.ParseDeclaration([]byte(declaration))
 	if err != nil {
-		return wiring
+		return wiring, nil
+	}
+	var calls []string
+	called := func(pool string) {
+		if part := r.pools[pool]; part != "" && part != b.part.Part && !slices.Contains(calls, part) {
+			calls = append(calls, part)
+		}
 	}
 	for name, pool := range parsed.SiblingEnv {
 		if host, _, ok := r.reach(b, service, pool); ok {
 			wiring.Set[name] = host
+			called(pool)
 		}
 	}
 	for name, pool := range parsed.SiblingPreviewEnv {
 		if _, address, ok := r.reach(b, service, pool); ok && address != "" {
 			wiring.Set[name] = address
+			called(pool)
 		}
 	}
-	return wiring
+	slices.Sort(calls)
+	return wiring, calls
 }
 
 // reach is the hostname and address of the part pool names, as the change

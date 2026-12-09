@@ -13,8 +13,9 @@ import (
 // once at its start, and once at each replacement of the file that names a
 // delivery the file of its last read HQ answered did not or opens the link
 // (hq.MateStateNamed.Moved), and hands that one read to every reader: the dev
-// git observer (KeepMateDevGit) and the Preview build observer
-// (KeepMatePreviewBuild). Any other replacement reads nothing. Each reader has room for one read; a newer read replaces one not
+// git observer (KeepMateDevGit), the Preview build observer
+// (KeepMatePreviewBuild) and the preview pass (KeepMatePreviews). Any other
+// replacement reads nothing. Each reader has room for one read; a newer read replaces one not
 // yet taken. The readers close when the watch ends. A container that is no
 // Mate returns at once, as its observers do.
 func ShareMateState(ctx context.Context, env func() func(string) string, log func(string), readers ...chan hq.MateRead) {

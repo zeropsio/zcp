@@ -246,8 +246,9 @@ func mateStartJob() (childWatch, error) {
 // mate.LaunchEnvLines), starts the one watch of the Mate's state
 // (tools.ShareMateState) whose reads keep the wired dev services' git on the
 // Mate's HQ (tools.KeepMateDevGit) and take Preview builds
-// (tools.KeepMatePreviewBuild), replaces the Preview set
-// (tools.PublishMatePreviewAtBoot) and takes the stand-up's bounded first look
+// (tools.KeepMatePreviewBuild) and run the preview pass
+// (tools.KeepMatePreviews), replaces the runs value
+// (tools.PublishMateRunsAtBoot) and takes the stand-up's bounded first look
 // (tools.StandupAtBoot) beside it: where a pooled part has no build, the verdict says
 // building before the server launches, so the server never reads a pooled
 // tier without one; the run itself goes on beside the server. The Mate's key
@@ -263,19 +264,20 @@ func mateLaunchSetup() {
 		fmt.Fprintf(os.Stderr, "[zcp] service mate: %v\n", err)
 	}
 	env := func() func(string) string { return mate.LiveLookup(store) }
-	devGitReads, previewReads := make(chan hq.MateRead, 1), make(chan hq.MateRead, 1)
-	go shareMateState(env, devGitReads, previewReads)
+	devGitReads, previewReads, passReads := make(chan hq.MateRead, 1), make(chan hq.MateRead, 1), make(chan hq.MateRead, 1)
+	go shareMateState(env, devGitReads, previewReads, passReads)
 	go keepMateDevGit(env, devGitReads)
+	go keepMatePreviews(env, passReads)
 	go keepMateCopies(env, path)
 	standupDone := make(chan struct{}, 1)
 	go keepMatePreviewBuild(env, previewReads, standupDone)
-	previewSet := make(chan struct{})
+	runsSet := make(chan struct{})
 	go func() {
-		defer close(previewSet)
-		mateBootPreview(env, path)
+		defer close(runsSet)
+		mateBootRuns(env, path)
 	}()
 	run := standupFirstLook(env, path)
-	<-previewSet
+	<-runsSet
 	if run != nil {
 		go func() {
 			standupRun(run)
@@ -284,15 +286,25 @@ func mateLaunchSetup() {
 	}
 }
 
-// mateBootPreview replaces the Preview set the previous launch left, isolated
+// mateBootRuns replaces the runs value the previous launch left, isolated
 // from the supervised server.
-func mateBootPreview(env func() func(string) string, statusPath string) {
+func mateBootRuns(env func() func(string) string, statusPath string) {
 	defer func() {
 		if r := recover(); r != nil {
-			logMate(fmt.Sprintf("the Preview set at boot stopped: %v", r))
+			logMate(fmt.Sprintf("the runs at boot stopped: %v", r))
 		}
 	}()
-	tools.PublishMatePreviewAtBoot(context.Background(), env, runtime.ContainerStateDir, statusPath, logMate)
+	tools.PublishMateRunsAtBoot(context.Background(), env, runtime.ContainerStateDir, statusPath, logMate)
+}
+
+// keepMatePreviews isolates the preview pass from the supervised server.
+func keepMatePreviews(env func() func(string) string, stateRead <-chan hq.MateRead) {
+	defer func() {
+		if r := recover(); r != nil {
+			logHQ(fmt.Sprintf("the preview pass stopped: %v", r))
+		}
+	}()
+	tools.KeepMatePreviews(context.Background(), env, stateRead, logHQ)
 }
 
 // keepMateCopies isolates the copy observer from the supervised Mate server.

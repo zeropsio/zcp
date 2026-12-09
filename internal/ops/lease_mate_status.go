@@ -29,33 +29,20 @@ func PublishMateLeases(stateDir, statusPath string) error {
 	return publishMateLeaseRecords(stateDir, statusPath, time.Time{})
 }
 
-// PublishMatePreview replaces the status file's Preview set with what observe
-// reads. The lock spans the read, so a set read earlier never lands over one
-// read later. Where observe cannot name the stages, no stored id is kept.
-func PublishMatePreview(ctx context.Context, stateDir, statusPath string, observe func(context.Context) ([]mate.PreviewStage, error)) error {
+// PublishMateRuns replaces the status file's runs value with what compose
+// makes of the stored one. The lock spans the reads compose makes, so a value
+// read earlier never lands over one read later.
+func PublishMateRuns(ctx context.Context, stateDir, statusPath string, compose func(ctx context.Context, stored []mate.Run) []mate.Run) error {
 	if err := os.MkdirAll(stateDir, 0o755); err != nil {
-		return fmt.Errorf("publish the Preview set: create the state directory: %w", err)
+		return fmt.Errorf("publish the runs: create the state directory: %w", err)
 	}
-	release, err := lockKey(ctx, filepath.Join(stateDir, "mate-preview.lock"), "Preview set", nil)
+	release, err := lockKey(ctx, filepath.Join(stateDir, "mate-runs.lock"), "runs", nil)
 	if err != nil {
-		return fmt.Errorf("publish the Preview set: %w", err)
+		return fmt.Errorf("publish the runs: %w", err)
 	}
 	defer release()
-	set, readErr := observe(ctx)
-	if err := mate.UpdatePreview(statusPath, func(stored []mate.PreviewStage) []mate.PreviewStage {
-		if readErr == nil {
-			return set
-		}
-		var unread []mate.PreviewStage
-		for _, stage := range stored {
-			unread = append(unread, mate.PreviewStage{Repo: stage.Repo, Part: stage.Part})
-		}
-		return unread
-	}); err != nil {
-		return fmt.Errorf("publish the Preview set: %w", err)
-	}
-	if readErr != nil {
-		return fmt.Errorf("name the Preview stages: %w", readErr)
+	if err := mate.UpdateRuns(statusPath, func(stored []mate.Run) []mate.Run { return compose(ctx, stored) }); err != nil {
+		return fmt.Errorf("publish the runs: %w", err)
 	}
 	return nil
 }

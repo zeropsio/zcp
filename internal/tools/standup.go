@@ -240,7 +240,7 @@ func (d standupDeps) standFrom(ctx context.Context, hqc hq.Client, src standupSo
 	d.deployAll(ctx, classic, live, src.tier.ProjectEnvs, progress)
 	d.observeDevServers(ctx, classic)
 	wg.Wait()
-	d.publishStages(ctx, classic, outcome)
+	publishMateRuns(ctx, d.batch.client, d.batch.projectID, d.batch.stateDir, d.batch.rtInfo)
 
 	resp := buildStandupResponse(src, pairs, live, outcome)
 	resp.Envelope = freshEnvelope(ctx, d.batch.stateDir, d.batch.client, d.batch.projectID, d.batch.rtInfo)

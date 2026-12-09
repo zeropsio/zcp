@@ -103,13 +103,18 @@ func runMateStatusFor(args []string, zcpVersion string) int {
 	return 0
 }
 
+// mateCapabilityPreviews says this zcp builds a change's previews in services
+// of its own and keeps each stage on main (docs/spec-mate.md §2.8e Who builds
+// previews): it keeps no stage lock and builds nothing onto a stage half.
+const mateCapabilityPreviews = "previews"
+
 // readMateStatus is the one reader behind `zcp mate status`: the installed
 // and latest Mate, the version to run, and this zcp of version zcpVersion
 // against its latest release.
 func readMateStatus(zcpVersion string, local bool) mateStatusResult {
 	result := mateStatusResult{
 		Contract:     mate.SupportedContract,
-		Capabilities: []string{inventoryVerb},
+		Capabilities: []string{inventoryVerb, mateCapabilityPreviews},
 		Minimum:      mate.MinimumMateVersion,
 		CheckedAt:    time.Now().UTC().Format(time.RFC3339),
 	}

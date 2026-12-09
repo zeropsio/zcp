@@ -7,12 +7,34 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 )
+
+// witness: cmd/zcp/mate.go | []string{inventoryVerb, mateCapabilityPreviews} → []string{inventoryVerb}
+func TestMateStatus_GLPreviews_AdvertisesPreviews(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		body, err := json.Marshal(readMateStatus("v9.400.0", true))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var answer struct {
+			Capabilities []string `json:"capabilities"`
+		}
+		if err := json.Unmarshal(body, &answer); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Contains(answer.Capabilities, "previews") {
+			t.Fatalf("capabilities = %v, want previews", answer.Capabilities)
+		}
+	})
+}
 
 // TestCLIDispatch_LeaseIsAVerb: `zcp lease …` is a CLI verb, never MCP serve
 // mode — which would wait on stdin for a client that never comes.

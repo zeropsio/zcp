@@ -21,7 +21,6 @@ import (
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/hq/hqtest"
-	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -2978,97 +2977,6 @@ func TestPreviewState_RBWire_AcceptedHeadAndQueuedBuildAreIndependent(t *testing
 	}
 }
 
-// witness: internal/tools/mate_preview.go | meta.HQ == nil || !hasPreviewBuilds(meta.HQ.Repo) → meta.HQ == nil
-func TestMatePreviewSet_RBPreviewStages_NamesWhatEachStageRuns(t *testing.T) {
-	t.Parallel()
-	pair := func(repo string, stages ...string) *workflow.ServiceMeta {
-		meta := &workflow.ServiceMeta{Hostname: repo + "dev", HQ: &workflow.HQRepoRef{AppID: "app", Repo: repo}}
-		for _, stage := range stages {
-			meta.Stages = append(meta.Stages, topology.StageRef{Hostname: stage})
-		}
-		return meta
-	}
-	runs := func(host, version string) platform.ServiceStack {
-		return platform.ServiceStack{ID: host + "-id", Name: host, ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: version, Source: "GIT", Built: true}}
-	}
-	named := func(repo, part, version string) mate.PreviewStage {
-		return mate.PreviewStage{Repo: repo, Part: part, AppVersionID: &version}
-	}
-	web, api, recipe := pair("web", "awebstage"), pair("api", "workerstage", "apistage"), pair(hq.RecipeRepo, "recipestage")
-	unbound := &workflow.ServiceMeta{Hostname: "olddev", Stages: []topology.StageRef{{Hostname: "oldstage"}}}
-	services := []platform.ServiceStack{runs("awebstage", "v-web"), runs("workerstage", "v-worker"), runs("apistage", "v-api"),
-		runs("recipestage", "v-recipe"), runs("oldstage", "v-old")}
-	empty := platform.ServiceStack{Name: "workerstage", ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: "placeholder", Source: platform.AppVersionSourceNone}}
-	for _, tc := range []struct {
-		name     string
-		metas    []*workflow.ServiceMeta
-		services []platform.ServiceStack
-		err      error
-		inFlight []string
-		running  []platform.Process
-		want     []mate.PreviewStage
-	}{
-		{name: "two repositories", metas: []*workflow.ServiceMeta{web, api}, services: services,
-			want: []mate.PreviewStage{named("api", "apistage", "v-api"), named("api", "workerstage", "v-worker"), named("web", "awebstage", "v-web")}},
-		{name: "a stage without deployed code", metas: []*workflow.ServiceMeta{web, api},
-			services: []platform.ServiceStack{runs("apistage", "v-api"), empty, {Name: "awebstage"}},
-			want:     []mate.PreviewStage{named("api", "apistage", "v-api")}},
-		{name: "a failed service read", metas: []*workflow.ServiceMeta{web, api}, err: errors.New("unanswered"),
-			want: []mate.PreviewStage{{Repo: "api", Part: "apistage"}, {Repo: "api", Part: "workerstage"}, {Repo: "web", Part: "awebstage"}}},
-		{name: "a build still in flight", metas: []*workflow.ServiceMeta{api}, services: services, inFlight: []string{"apistage"},
-			want: []mate.PreviewStage{{Repo: "api", Part: "apistage"}, named("api", "workerstage", "v-worker")}},
-		{name: "a build someone else started", metas: []*workflow.ServiceMeta{api}, services: services, running: []platform.Process{
-			{ID: "build", ActionName: "stack.build", Status: platform.ProcessStatusRunning, ServiceStacks: []platform.ServiceStackRef{{ID: "apistage-id"}}},
-			{ID: "ended", ActionName: "stack.deploy", Status: platform.ProcessStatusFinished, ServiceStacks: []platform.ServiceStackRef{{ID: "workerstage-id"}}}},
-			want: []mate.PreviewStage{{Repo: "api", Part: "apistage"}, named("api", "workerstage", "v-worker")}},
-		{name: "the recipe repository", metas: []*workflow.ServiceMeta{recipe}, services: services, want: []mate.PreviewStage{}},
-		{name: "no bound pair", metas: []*workflow.ServiceMeta{unbound}, services: services, want: []mate.PreviewStage{}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			if got := matePreviewSet(tc.metas, tc.services, tc.running, tc.err, tc.inFlight); got == nil || !reflect.DeepEqual(got, tc.want) {
-				t.Fatalf("set = %s, want %s", previewSetText(got), previewSetText(tc.want))
-			}
-		})
-	}
-}
-
-func previewSetText(set []mate.PreviewStage) string {
-	var text strings.Builder
-	for _, stage := range set {
-		version := "unread"
-		if stage.AppVersionID != nil {
-			version = *stage.AppVersionID
-		}
-		fmt.Fprintf(&text, "[%s %s %s]", stage.Repo, stage.Part, version)
-	}
-	return text.String()
-}
-
-// witness: internal/tools/mate_preview.go | matePreviewSet(metas, services, processes, err, inFlight) → matePreviewSet(metas, services, processes, nil, inFlight)
-func TestMateBoot_RBPreviewBoot_UnreadZeropsLeavesNoEarlierVersion(t *testing.T) {
-	t.Parallel()
-	stateDir, path := t.TempDir(), filepath.Join(t.TempDir(), "status.json")
-	if err := workflow.WriteServiceMeta(stateDir, &workflow.ServiceMeta{Hostname: "apidev", HQ: &workflow.HQRepoRef{AppID: "app", Repo: "code"},
-		Stages: []topology.StageRef{{Hostname: "apistage"}}}); err != nil {
-		t.Fatal(err)
-	}
-	earlier := "earlier"
-	if err := mate.UpdatePreview(path, func([]mate.PreviewStage) []mate.PreviewStage {
-		return []mate.PreviewStage{{Repo: "code", Part: "apistage", AppVersionID: &earlier}, {Repo: "code", Part: "gonestage", AppVersionID: &earlier}}
-	}); err != nil {
-		t.Fatal(err)
-	}
-	live := map[string]string{"ZCP_MATE_ENABLED": "1", "serviceId": "service", "projectId": "project"}
-	unanswered, cancel := context.WithCancel(t.Context())
-	cancel()
-	PublishMatePreviewAtBoot(unanswered, func() func(string) string { return func(key string) string { return live[key] } }, stateDir, path, func(string) {})
-	status, err := mate.ReadStatus(path)
-	if want := []mate.PreviewStage{{Repo: "code", Part: "apistage"}}; err != nil || status.Preview == nil || !reflect.DeepEqual(*status.Preview, want) {
-		t.Fatalf("after boot the status file holds %+v (%v), want %s", status.Preview, err, previewSetText(want))
-	}
-}
-
 // witness: internal/tools/review_build_take.go | for _, wiring := range []map[string]string{parsed.SiblingEnv, parsed.SiblingPreviewEnv} { → for _, wiring := range []map[string]string{parsed.SiblingEnv} {
 // witness: internal/tools/review_build_take.go | if pools[pool] { → if pool != "" {
 // witness: internal/tools/review_build_take.go | part := like → part := hq.PreviewPart{Repo: repo, Role: topology.PreviewChanged}
@@ -3231,7 +3139,7 @@ func TestPreviewRun_RBWired_EachPoolNamesThePartAsTheChangeRunsIt(t *testing.T) 
 			want:        map[string]string{"API_HOST": "apic7", "SELF_HOST": "adminc7"}},
 	} {
 		binding := previewBinding{part: hq.PreviewPart{Repo: "code", Part: tc.part, Role: tc.role}}
-		got := run.wiring(binding, tc.service, tc.declaration)
+		got, _ := run.wiring(binding, tc.service, tc.declaration)
 		if want := (ops.PreviewWiring{Set: tc.want, Stage: tc.part, Service: tc.service}); !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: wiring = %+v, want %+v", tc.name, got, want)
 		}

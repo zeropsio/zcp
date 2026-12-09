@@ -327,7 +327,6 @@ func RegisterDeploySSH(
 			} else {
 				result, blocked = runAppVersionRedeploy(ctx, client, httpClient, projectID, stateDir, input.TargetService, input.Setup, "ssh")
 			}
-			publishDeployedStage(ctx, client, projectID, stateDir, rtInfo, input.TargetService, result)
 			if blocked != nil {
 				return blocked, nil, nil
 			}
@@ -559,9 +558,6 @@ func runDeploySSHZCLIPush(
 	// Default: zcli push to Zerops.
 	result, err := ops.DeploySSHFromListing(ctx, client, projectID, sshDeployer, leaseDeployGit(sshDeployer, httpClient, rtInfo), *authInfo, stateDir, services,
 		input.SourceService, input.TargetService, input.Setup, input.WorkingDir, input.SHA)
-	defer func() {
-		publishDeployedStage(ctx, client, projectID, stateDir, rtInfo, input.TargetService, result)
-	}()
 	if err != nil {
 		attempt.Error = err.Error()
 		// SSH/transport-layer failure — we never reached the build.

@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
+	"reflect"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/platform"
@@ -64,24 +64,49 @@ type Status struct {
 	UpdatedAt string        `json:"updatedAt"`
 	Standup   StandupStatus `json:"standup"`
 	Copies    *CopyStatus   `json:"copies,omitempty"`
-	// Preview is what each stage of the Mate runs. An empty set says the Mate
-	// has none; an absent one says nothing.
-	Preview *[]PreviewStage `json:"preview,omitempty"`
+	// Runs is what runs for the Mate's application in its project, whole
+	// (docs/spec-mate.md §2.8e The runs value). An empty list says nothing
+	// runs; an absent one says nothing.
+	Runs *[]Run `json:"runs,omitempty"`
 }
 
-// PreviewStage names the app version one stage half runs (docs/spec-mate.md
-// §1.0a). A nil AppVersionID is a version zcp could not read.
-type PreviewStage struct {
-	Repo         string  `json:"repo"`
-	Part         string  `json:"part"`
-	AppVersionID *string `json:"appVersionId"`
+// The run's slot: a dev copy holding a branch other than main, a change's
+// preview service, or a part's main's preview.
+const (
+	RunDev     = "dev"
+	RunPreview = "preview"
+	RunMain    = "main"
+)
+
+// The run's state.
+const (
+	RunBuilding = "building"
+	RunRunning  = "running"
+	RunAsleep   = "asleep"
+	RunFailed   = "failed"
+	RunUnknown  = "unknown"
+)
+
+// Run is one entry of the runs value: where a part runs, what it runs and
+// how it stands. Branch is a dev run's only, Change and Role a preview's
+// only; a nil Commit is one zcp cannot tell.
+type Run struct {
+	Slot    string     `json:"slot"`
+	Repo    string     `json:"repo"`
+	Part    string     `json:"part"`
+	Host    string     `json:"host"`
+	Branch  string     `json:"branch,omitempty"`
+	Change  *RunChange `json:"change,omitempty"`
+	Role    string     `json:"role,omitempty"`
+	Commit  *string    `json:"commit"`
+	Address string     `json:"address,omitempty"`
+	State   string     `json:"state"`
 }
 
-func (s PreviewStage) same(o PreviewStage) bool {
-	if s.Repo != o.Repo || s.Part != o.Part || (s.AppVersionID == nil) != (o.AppVersionID == nil) {
-		return false
-	}
-	return s.AppVersionID == nil || *s.AppVersionID == *o.AppVersionID
+// RunChange names the change a preview runs for.
+type RunChange struct {
+	Repo   string `json:"repo"`
+	Number int    `json:"number"`
 }
 
 // CopyStatus is the Mate-wide projection of its working copies. A nil
@@ -351,19 +376,20 @@ func UpdateStatusChecked(path string, change func(*Status) error) error {
 // write: the file's replacement is the event to the Mate.
 var errStatusUnchanged = errors.New("the status section is unchanged")
 
-// UpdatePreview replaces the Preview set whole with what change makes of the
-// stored one. An equal set, or a nil one, leaves the file alone.
-func UpdatePreview(path string, change func(stored []PreviewStage) []PreviewStage) error {
+// UpdateRuns replaces the runs value whole with what change makes of the
+// stored one. An equal value, or a nil one, leaves the file alone: its
+// replacement is the event to the Mate.
+func UpdateRuns(path string, change func(stored []Run) []Run) error {
 	return UpdateStatusChecked(path, func(s *Status) error {
-		var stored []PreviewStage
-		if s.Preview != nil {
-			stored = *s.Preview
+		var stored []Run
+		if s.Runs != nil {
+			stored = *s.Runs
 		}
-		set := change(stored)
-		if set == nil || s.Preview != nil && slices.EqualFunc(stored, set, PreviewStage.same) {
+		runs := change(stored)
+		if runs == nil || s.Runs != nil && reflect.DeepEqual(stored, runs) {
 			return errStatusUnchanged
 		}
-		s.Preview = &set
+		s.Runs = &runs
 		return nil
 	})
 }

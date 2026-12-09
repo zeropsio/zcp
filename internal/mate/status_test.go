@@ -1,6 +1,7 @@
 package mate_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -249,30 +250,44 @@ func TestMarkLaunch(t *testing.T) {
 	}
 }
 
-// witness: internal/mate/status.go | json:"preview,omitempty" → json:"preview"
-func TestStatus_MSPreview_UnrelatedWritesPreserveTheSet(t *testing.T) {
+// witness: internal/mate/status.go | Runs *[]Run `json:"runs,omitempty"` → Runs *[]Run `json:"runs"`
+// witness: internal/mate/status.go | Commit  *string    `json:"commit"` → Commit  *string    `json:"commit,omitempty"`
+// witness: internal/mate/status.go | if runs == nil || s.Runs != nil && reflect.DeepEqual(stored, runs) { → if runs == nil || s.Runs == nil && reflect.DeepEqual(stored, runs) {
+func TestStatus_MSRunValue_UnrelatedWritesPreserveTheRuns(t *testing.T) {
 	t.Parallel()
-	fixture, err := os.ReadFile("../tools/testdata/mate-contract/status.preview.json")
+	fixture, err := os.ReadFile("../tools/testdata/mate-contract/status.runs.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	preview := func(body []byte) string {
+	runs := func(body []byte) string {
 		var doc map[string]json.RawMessage
 		if err := json.Unmarshal(body, &doc); err != nil {
 			t.Fatal(err)
 		}
-		return string(doc["preview"])
+		raw, ok := doc["runs"]
+		if !ok {
+			return "absent"
+		}
+		var compact bytes.Buffer
+		if err := json.Compact(&compact, raw); err != nil {
+			t.Fatal(err)
+		}
+		return compact.String()
 	}
-	id := "Yx2kQ9mTRzWm7dPq1LbVhA"
-	set := []mate.PreviewStage{{Repo: "api", Part: "apistage", AppVersionID: &id}, {Repo: "web", Part: "webstage"}}
+	var published struct {
+		Runs []mate.Run `json:"runs"`
+	}
+	if err := json.Unmarshal(fixture, &published); err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		name  string
 		seed  []byte
-		equal []mate.PreviewStage
+		equal []mate.Run
 	}{
-		{"published set", fixture, set},
-		{"empty set", []byte(`{"version":1,"updatedAt":"2026-11-30T11:00:00Z","preview":[]}`), []mate.PreviewStage{}},
-		{"absent set", []byte(`{"version":1,"updatedAt":"2026-11-30T11:00:00Z"}`), nil},
+		{"published runs", fixture, published.Runs},
+		{"empty runs", []byte(`{"version":1,"updatedAt":"2026-12-09T15:00:00Z","runs":[]}`), []mate.Run{}},
+		{"absent runs", []byte(`{"version":1,"updatedAt":"2026-12-09T15:00:00Z"}`), nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -280,7 +295,7 @@ func TestStatus_MSPreview_UnrelatedWritesPreserveTheSet(t *testing.T) {
 			if err := os.WriteFile(path, tc.seed, 0o600); err != nil {
 				t.Fatal(err)
 			}
-			if err := mate.UpdatePreview(path, func([]mate.PreviewStage) []mate.PreviewStage { return tc.equal }); err != nil {
+			if err := mate.UpdateRuns(path, func([]mate.Run) []mate.Run { return tc.equal }); err != nil {
 				t.Fatal(err)
 			}
 			kept, err := os.ReadFile(path)
@@ -288,7 +303,7 @@ func TestStatus_MSPreview_UnrelatedWritesPreserveTheSet(t *testing.T) {
 				t.Fatal(err)
 			}
 			if string(kept) != string(tc.seed) {
-				t.Fatalf("an equal set rewrote the file: %s", kept)
+				t.Fatalf("an equal value rewrote the file: %s", kept)
 			}
 			for section, change := range map[string]func(*mate.Status){
 				"standup": func(s *mate.Status) { s.Standup.State = mate.StandupRunning },
@@ -301,8 +316,8 @@ func TestStatus_MSPreview_UnrelatedWritesPreserveTheSet(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if got, want := preview(written), preview(tc.seed); got != want {
-					t.Fatalf("preview after a %s write = %q, want %q", section, got, want)
+				if got, want := runs(written), runs(tc.seed); got != want {
+					t.Fatalf("runs after a %s write = %s, want %s", section, got, want)
 				}
 			}
 		})

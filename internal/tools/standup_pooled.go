@@ -389,25 +389,6 @@ func (d standupDeps) buildPooledPair(ctx context.Context, hqc hq.Client, sp *sta
 	return commit, true, ahead, setup
 }
 
-// publishStages publishes what the Preview stages run once the stand-up's
-// stage deploys ended. A stage whose build was not seen to end can still change.
-func (d standupDeps) publishStages(ctx context.Context, classic []*standupPair, pooled pooledOutcome) {
-	var inFlight []string
-	for _, sp := range classic {
-		for _, stage := range sp.stages {
-			if stage.deploy != nil && stage.deploy.Status == standupInFlight {
-				inFlight = append(inFlight, stage.rt.Hostname)
-			}
-		}
-	}
-	for _, row := range pooled.verdict.Rows {
-		if row.Kind == mate.RowStage && row.State == mate.RowFailed && row.Class == platform.ClassUnreachable && row.AppVersionID != "" {
-			inFlight = append(inFlight, row.Hostname)
-		}
-	}
-	publishMatePreview(ctx, d.batch.client, d.batch.projectID, d.batch.stateDir, d.batch.rtInfo, inFlight...)
-}
-
 // keepBuilt is a service that has a build: never written, its row read from
 // the version it runs, and for a pool its bearer confirmed.
 func (d standupDeps) keepBuilt(ctx context.Context, s pooledService, svc *platform.ServiceStack, rows *standupVerdictRows) {

@@ -1,3 +1,3 @@
 # Mate status file
 
-- MS-PREVIEW — A stand-up or copies write preserves the Preview set; an empty array remains empty and an absent key stays absent; null ids are written as null. Publishing a set equal to the stored one leaves the file as it is. Breaks: an unrelated write drops what the stages run, or every observation reads as a change.
+- MS-RUNVALUE — A stand-up or copies write preserves the runs value; an empty list remains empty, an absent key stays absent and a null commit stays null. Publishing a value equal to the stored one leaves the file as it is. Breaks: an unrelated write drops what runs, or every publish reads to the Mate as a change.

@@ -1,0 +1,69 @@
+{
+  "version": 1,
+  "updatedAt": "2026-12-09T15:00:00Z",
+  "standup": {
+    "state": "idle",
+    "phase": "",
+    "startedAt": "",
+    "endedAt": "",
+    "services": [],
+    "error": ""
+  },
+  "runs": [
+    {
+      "slot": "dev",
+      "repo": "app",
+      "part": "webstage",
+      "host": "webpool-3",
+      "branch": "feature/cart",
+      "commit": null,
+      "address": "https://webpool-1df2-4003.prg1.zerops.app",
+      "state": "running"
+    },
+    {
+      "slot": "preview",
+      "repo": "app",
+      "part": "webstage",
+      "host": "webc15",
+      "change": {
+        "repo": "api",
+        "number": 15
+      },
+      "role": "caller",
+      "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "address": "https://webc15-1df2.prg1.zerops.app",
+      "state": "running"
+    },
+    {
+      "slot": "preview",
+      "repo": "api",
+      "part": "apistage",
+      "host": "apic15",
+      "change": {
+        "repo": "api",
+        "number": 15
+      },
+      "role": "changed",
+      "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "address": "https://apic15-1df2-3000.prg1.zerops.app",
+      "state": "running"
+    },
+    {
+      "slot": "main",
+      "repo": "api",
+      "part": "apistage",
+      "host": "apistage",
+      "commit": "cccccccccccccccccccccccccccccccccccccccc",
+      "address": "https://apistage-1df2-3000.prg1.zerops.app",
+      "state": "running"
+    },
+    {
+      "slot": "main",
+      "repo": "app",
+      "part": "webstage",
+      "host": "webstage",
+      "commit": null,
+      "state": "unknown"
+    }
+  ]
+}
