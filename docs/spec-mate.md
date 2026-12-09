@@ -6031,7 +6031,8 @@ HQ owns change standing and the available actions (`zeropsio/mate-hq:spec/protoc
 “Change standing”). The Mate app presents those actions to the person. The describe result carries
 HQ's standing and reports when the addressed Draft is ready and whether its work build still runs
 on the Preview. Its optional `draftUrls` gives the running Draft's confirmed temporary dev-server
-addresses. The agent reports those facts and leaves change actions to the Mate app. Agent guidance
+addresses, which the Mate app shows on the change. The agent reports the rest by the change's
+number, never writes a Draft address, and leaves change actions to the Mate app. Agent guidance
 on Accept lives in the Mate reference atom reached with
 `zerops_knowledge uri="zerops://atoms/develop-mate-accept"`.
 

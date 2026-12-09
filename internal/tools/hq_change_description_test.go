@@ -278,8 +278,8 @@ func TestDescribe_HCDescribe_HandoverReportsStanding(t *testing.T) {
 			if strings.Contains(got.Message, "Accept") || strings.Contains(got.Message, "Merge") {
 				t.Errorf("handover narrates a person’s action: %q", got.Message)
 			}
-			if strings.Contains(got.Message, "The running Draft address is "+draftURL) != (len(tc.wantDraft) > 0) {
-				t.Errorf("handover = %q, want to offer addresses %v", got.Message, tc.wantDraft)
+			if strings.Contains(got.Message, draftURL) {
+				t.Errorf("handover = %q writes the Draft's address, which Mate shows", got.Message)
 			}
 			onPreview := fmt.Sprintf("Draft #%d is already on the Preview", got.PullRequest)
 			if strings.Contains(got.Message, onPreview) != tc.wantPreview {
