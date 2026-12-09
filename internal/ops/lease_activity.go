@@ -100,7 +100,7 @@ func readLeaseActivities(ctx context.Context, d LeaseDeps, records []leaseRecord
 	for i := range views {
 		v := &views[i]
 		rec, recorded := byAlias[v.Alias]
-		if v.RunID != "" || !recorded || (v.State != LeaseStateHeld && v.State != LeaseStateUnmounted) {
+		if !recorded || (v.State != LeaseStateHeld && v.State != LeaseStateUnmounted) {
 			continue
 		}
 		if why := leaseActivitySkip(d, *v); why != "" {
@@ -504,9 +504,7 @@ func markIdleLeases(d LeaseDeps, records []leaseRecord, views []LeaseView) {
 	now := d.now()
 	at := make(map[string]int, len(views))
 	for i, v := range views {
-		if v.RunID == "" {
-			at[v.Alias] = i
-		}
+		at[v.Alias] = i
 	}
 	for _, g := range leaseGroupsOf(records) {
 		var held []int

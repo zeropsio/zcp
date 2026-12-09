@@ -252,7 +252,6 @@ type LeaseView struct {
 	Pool              string `json:"pool"`
 	ContainerHostname string `json:"containerHostname"`
 	Branch            string `json:"branch,omitempty"`
-	RunID             string `json:"run,omitempty"`
 	// Repo is the repository the lease's group is keyed by beside Branch
 	// (DP-17), credential-free (topology.RepoIdentity); "" for a lease zcp
 	// holds no record of, or an older record that names none.
@@ -576,13 +575,13 @@ func noImageYetError(pool string) error {
 }
 
 // LeaseList reports working-copy leases and unknown holders for the lease
-// envelope. Accepted-version places belong to the runs projection.
+// envelope.
 func LeaseList(ctx context.Context, d LeaseDeps, pool string) ([]LeaseView, error) {
 	status, err := LeaseStatus(ctx, d, pool)
 	if err != nil {
 		return nil, err
 	}
-	return slices.DeleteFunc(status.Leases, func(v LeaseView) bool { return v.RunID != "" }), nil
+	return status.Leases, nil
 }
 
 // LeaseStatus reports the leases of one pool, or of every pool the project
@@ -590,9 +589,8 @@ func LeaseList(ctx context.Context, d LeaseDeps, pool string) ([]LeaseView, erro
 // truth, asked with each record's own lease (the renew, all at once, DP-2): a
 // record whose container is gone, being deleted, free or another holder's is
 // lost (never re-leased), one whose renew is not answered is unverified — its
-// state as the pool's listing gives it, nothing read from it. A reserved run
-// place names its run from the ledger. A reservation neither ledger names
-// is an unknown holder. A named pool that cannot be read is an error; when
+// state as the pool's listing gives it, nothing read from it. A reservation
+// no record names is an unknown holder. A named pool that cannot be read is an error; when
 // every pool is listed, one that cannot be read (stopped, unreachable) never
 // fails the rest: its leases are zcp's records, marked unverified with why,
 // and the pool is named in Unread. With ssh, each lease zcp holds also
@@ -606,10 +604,6 @@ func LeaseStatus(ctx context.Context, d LeaseDeps, pool string) (LeaseStatusView
 	if err != nil {
 		return LeaseStatusView{}, err
 	}
-	runs, err := readVersionRuns(d.StateDir)
-	if err != nil {
-		return LeaseStatusView{}, fmt.Errorf("read run places for lease status: %w", err)
-	}
 	byPool := map[string][]leaseRecord{}
 	for _, r := range records {
 		byPool[r.PoolHostname] = append(byPool[r.PoolHostname], r)
@@ -621,7 +615,7 @@ func LeaseStatus(ctx context.Context, d LeaseDeps, pool string) (LeaseStatusView
 		if err != nil {
 			return LeaseStatusView{}, err
 		}
-		views, err := listPoolLeases(ctx, d, resolverFrom(d, services), pool, byPool[pool], runs, true)
+		views, err := listPoolLeases(ctx, d, resolverFrom(d, services), pool, byPool[pool], true)
 		if err != nil {
 			return LeaseStatusView{}, err
 		}
@@ -645,7 +639,7 @@ func LeaseStatus(ctx context.Context, d LeaseDeps, pool string) (LeaseStatusView
 	var status LeaseStatusView
 	var read []string
 	for _, name := range slices.Sorted(maps.Keys(names)) {
-		got, err := listPoolLeases(ctx, d, resolverFrom(d, services), name, byPool[name], runs, false)
+		got, err := listPoolLeases(ctx, d, resolverFrom(d, services), name, byPool[name], false)
 		if err != nil {
 			note := errorNote(err)
 			status.Leases = append(status.Leases, unreadPoolViews(services, name, byPool[name], note)...)
@@ -685,7 +679,7 @@ func unreadPoolViews(services []platform.ServiceStack, pool string, records []le
 // listPoolLeases reconciles one pool's records against its orchestrator,
 // the pool resolved through resolve. explicit: the caller named the pool, so
 // an unknown pool is an error unless records for it remain to be reported.
-func listPoolLeases(ctx context.Context, d LeaseDeps, resolve poolResolver, pool string, records []leaseRecord, runs []VersionRunRecord, explicit bool) ([]LeaseView, error) {
+func listPoolLeases(ctx context.Context, d LeaseDeps, resolve poolResolver, pool string, records []leaseRecord, explicit bool) ([]LeaseView, error) {
 	rp, err := resolve(ctx, pool)
 	if err != nil {
 		var pe *platform.PlatformError
@@ -783,18 +777,14 @@ func listPoolLeases(ctx context.Context, d LeaseDeps, resolve poolResolver, pool
 		if !leasedContainer(c) {
 			continue
 		}
-		holder := versionRunHolder(rp, c, records, runs)
-		view := LeaseView{Alias: holder.Alias, Pool: pool, ContainerHostname: c.Hostname}
-		switch holder.Kind {
-		case poolHolderRun:
-			view.State, view.RunID = LeaseStateHeld, holder.RunID
-		case LeaseStateUnknownHolder:
-			view.State = LeaseStateUnknownHolder
-			view.Note = "reserved on the pool but zcp holds no lease for it (a lost acquire answer leaves a container reserved); zcp never re-leases it, and only its holder or a pool admin can release it"
-		default:
+		if slices.ContainsFunc(records, func(place leaseRecord) bool {
+			return place.PoolServiceID == rp.svc.ID && place.ContainerID == c.ID
+		}) {
 			continue // The working-copy record was reconciled above.
 		}
-		views = append(views, view)
+		views = append(views, LeaseView{Alias: leaseAlias(rp.svc.Name, c.Number), Pool: pool, ContainerHostname: c.Hostname,
+			State: LeaseStateUnknownHolder,
+			Note:  "reserved on the pool but zcp holds no lease for it (a lost acquire answer leaves a container reserved); zcp never re-leases it, and only its holder or a pool admin can release it"})
 	}
 	slices.SortFunc(views, func(a, b LeaseView) int { return cmp.Compare(leaseNumber(a.Alias), leaseNumber(b.Alias)) })
 	return views, nil
@@ -1516,8 +1506,7 @@ type reservedPlaceRelease struct {
 	needsDelete bool
 }
 
-// releaseReservedPlace is the orchestrator hand-back shared by working
-// leases and version runs. The caller updates its own record on success.
+// releaseReservedPlace is the orchestrator hand-back of a working lease. The caller updates its own record on success.
 func releaseReservedPlace(ctx context.Context, d LeaseDeps, rp *resolvedPool, rec leaseRecord, alias string, reset bool) (reservedPlaceRelease, error) {
 	// Asked right before the release: the orchestrator checks no lease on a
 	// free container, so a release of one this lease no longer holds would

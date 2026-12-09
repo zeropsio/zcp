@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/zeropsio/zcp/internal/mate"
-	"github.com/zeropsio/zcp/internal/topology"
 )
 
 // TestUpdateStatus_WritesSchemaV1 pins the file the mate server reads
@@ -294,7 +293,6 @@ func TestStatus_MSPreview_UnrelatedWritesPreserveTheSet(t *testing.T) {
 			for section, change := range map[string]func(*mate.Status){
 				"standup": func(s *mate.Status) { s.Standup.State = mate.StandupRunning },
 				"copies":  func(s *mate.Status) { s.Copies = &mate.CopyStatus{} },
-				"runs":    func(s *mate.Status) { s.Runs = &[]topology.VersionRun{} },
 			} {
 				if err := mate.UpdateStatus(path, change); err != nil {
 					t.Fatal(err)

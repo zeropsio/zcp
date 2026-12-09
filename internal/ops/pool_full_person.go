@@ -78,9 +78,6 @@ func (e *LeasePoolFullError) words(agent bool) (message, suggestion string) {
 	case u.otherHolders() > 0:
 		suggestion = "Ask one of the holders to free a container."
 		agentSuggestion = "Tell the person a holder needs to free a container."
-	case len(u.runs) > 0:
-		suggestion = "A version run frees its container when it stops."
-		agentSuggestion = "Tell the person that stopping a version run frees its container."
 	case len(u.stuck) > 0:
 		suggestion = "Check the affected containers in Zerops."
 		agentSuggestion = "Check the affected containers with zerops_lease action=status and tell the person which still take a place."
@@ -143,7 +140,6 @@ func (u poolUsage) personPlaces(pool string) []string {
 		}
 		places = append(places, joinAnd(names)+crew)
 	}
-	places = append(places, u.runPlaces()...)
 	if others := u.otherHolders(); others > 0 {
 		places = append(places, fmt.Sprintf("%d by someone else", others))
 	}

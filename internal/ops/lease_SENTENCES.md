@@ -18,25 +18,8 @@
 - LP-START-COMBINE — Combining starts from main and takes each named open change's working head whole. A change that is settled or absent from this Mate's repository refuses the cut before reservation. Breaks: the combined branch drops a piece of work or absorbs a colleague's change.
 - LP-START-OFFER — The offer exposes the current repository's candidates and a valid likely mark without reserving or cutting, and refuses a missing link or unanswered Git read. Breaks: the card offers a choice HQ did not give or takes capacity before a choice.
 
-- LP-RUN-REQUEST — A repeated run request returns the recorded run even after it ends; a new request cannot start a second run for the same person without naming the active run to replace.
-- LP-RUN-CAPACITY — A run requires a place in every requested pool; a full pool names its holders and refuses before any run is replaced, counting only the named predecessor's places as available to the replacement.
-- LP-RUN-HOLDER — Lease status and a full-pool working-copy refusal identify a reserved run's place by its run ID. A reservation with neither record still reads as unknown in status.
 - LP-FULL — A full-pool Mate refusal names the Draft and crew work holding places. It offers unforced release of the person's checked, unused copy with nothing to save or push. A busy, dirty, unpushed or unread copy gets no release offer.
 - LP-FULLVOICE — A full-pool refusal in a Mate tells the agent what it can do, even without a Mate state reader. A reader alone does not select Mate guidance. The crew editor gets person-facing guidance from the same refusal.
-- LP-RUN-STOP — A stop by ID returns the addressed run if it already ended, even when a successor runs in the same chat; an archive stops the run of its own chat.
-- LP-RUN-PHASE — A run can serve only after place, checkout and install have finished and its dev servers answer; a stop is terminal even if a start result arrives later.
-- LP-RUN-PLACE — A two-part version checks out the pinned commit detached in each part, gets two addresses and never registers either alias as a working copy; stopping clears the row and resets both places.
-- LP-RUN-PENDING-STOP — Stop removes a starting version from status and returns its known places while reservation or install is outstanding; a late receipt is returned and a late install cannot revive the run.
-- LP-RUN-RESERVATIONS — An Apply on one branch can reserve a place while another branch on the same pool is still waiting for its reservation.
-- LP-RUN-LAST-PLACE — If a working copy takes the last place after run admission, the run refuses with that pool's holders, returns any places it already reserved and leaves no run behind, so the same request may try again.
-- LP-RUN-TREE — A missing kept ref or a different tree refuses with tree_missing before taking a place.
-- LP-RUN-POOL — A version whose servers have no dev pool to run on is refused with the one fact that is missing: no dev pool on this Mate, a server naming none among several, or a server naming a service that is not one. A server naming none runs on the only pool.
-- LP-RUN-RESERVED — A version run admits a pool with a usable preview server even if another declaration uses a reserved port. A pool whose only listener uses a reserved port cannot run the version. Breaks: a leaked server blocks a usable version or lands on another copy's public port.
-- LP-RUN-LOST — A lost acquire reply fails the run with the unknown-holder outcome, returns every known place and replays the failed run for the same request.
-- LP-RUN-PREFLIGHT — A launch whose Git or pool read fails before admission answers a failed run and records none, so a retry of the same request reads again instead of replaying the failure.
-- LP-RUN-BOUND — Recording a run removes the person's older ended runs and keeps their latest ended run, every active run and every run still holding places.
-- LP-RUN-ARCHIVE — An archive's stop by origin that arrives while a launch from that chat is still reading its tree waits for the launch's record and stops that run.
-- LP-RUN-CHECK — The read-only check sends today's typed environment snapshot with an opaque vault digest and no vault names or values.
 
 - LP-RETAKEN — A lease the orchestrator answers unknown-lease for while it lists the container reserved is another holder's, lost, never ours.
 - LP-STOPPED — A lease whose container the orchestrator renews while stopping or starting it (a park, an unpark) stays ours.

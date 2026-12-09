@@ -109,7 +109,7 @@ func runMateStatusFor(args []string, zcpVersion string) int {
 func readMateStatus(zcpVersion string, local bool) mateStatusResult {
 	result := mateStatusResult{
 		Contract:     mate.SupportedContract,
-		Capabilities: []string{"run-version", inventoryVerb},
+		Capabilities: []string{inventoryVerb},
 		Minimum:      mate.MinimumMateVersion,
 		CheckedAt:    time.Now().UTC().Format(time.RFC3339),
 	}
