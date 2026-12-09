@@ -463,7 +463,7 @@ func handleDescribeChange(
 }
 
 // describeChange accepts the copy and change already selected by open-change.
-// The open reads that copy's head and checks its picture requirement before writing to HQ.
+// The open reads that copy's head before writing to HQ.
 func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.LeaseDeps, rt runtime.Info, input WorkflowInput, openedCopy *descriptionCopy, openedPick *changePick) (*mcp.CallToolResult, any, error) {
 	ssh, stateDir := deps.SSH, deps.StateDir
 	hqc, linked := openHQ(httpClient, rt)
@@ -577,11 +577,6 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	if number != known.Number {
 		if refusal := describePicturesRefusal(stateDir, text, workflow.PictureTarget(target.AppID, target.Repo, number)); refusal != nil {
 			return convertError(refusal, WithRecoveryStatus()), nil, nil
-		}
-	}
-	if openedCopy == nil {
-		if err := describeDraftPictureRefusal(ctx, deps, workcopy, text, workflow.PictureTarget(target.AppID, target.Repo, number)); err != nil {
-			return convertError(err, WithRecoveryStatus()), nil, nil
 		}
 	}
 	ref := changeRef{AppID: target.AppID, Repo: target.Repo, Number: number}
@@ -730,8 +725,7 @@ func describedChangeGone(stateDir string, target changeTarget, pick changePick, 
 		pick.Name, target.Repo)
 }
 
-// describeText prepares the words carried by the addressed revision, including
-// the caller's reason when it has no picture.
+// describeText prepares the words carried by the addressed revision.
 func describeText(input WorkflowInput) (string, *platform.PlatformError) {
 	text := strings.TrimSpace(input.Description)
 	if text == "" {
@@ -740,9 +734,6 @@ func describeText(input WorkflowInput) (string, *platform.PlatformError) {
 			`describe-change needs the words: pass description="…" in markdown.`,
 			"Say what the change does and why, and how you checked it.",
 		)
-	}
-	if reason := strings.TrimSpace(input.NoPictureReason); reason != "" && len(workflow.PictureRefs(text)) == 0 {
-		text += "\n\n**Why there is no picture**\n\n" + reason
 	}
 	if strings.ContainsRune(text, 0) {
 		return "", platform.NewPlatformError(
@@ -771,43 +762,6 @@ func describeLengthRefusal(text string) *platform.PlatformError {
 		)
 	}
 	return nil
-}
-
-// describeDraftPictureRefusal checks the addressed copy before its description
-// is kept or published. Only a recorded non-HTTP copy can omit the picture.
-// A copy that does not hold the Draft's branch runs another branch's app: no
-// picture of the Draft can be taken there, so the refusal names the pictures
-// kept for pictureTarget (the Draft's change, "" before it is open) instead.
-func describeDraftPictureRefusal(ctx context.Context, deps ops.LeaseDeps, workcopy descriptionCopy, text, pictureTarget string) error {
-	if len(workflow.PictureRefs(text)) > 0 {
-		return nil
-	}
-	host := cmp.Or(workcopy.pool, workcopy.name)
-	pair, err := workflow.FindServiceMeta(deps.StateDir, host)
-	if err != nil {
-		return fmt.Errorf("read the Draft's pair %s: %w", host, err)
-	}
-	servesHTTP := pair.ServesHTTPFor(host)
-	if servesHTTP != nil && !*servesHTTP {
-		return nil
-	}
-	if workcopy.checkout != "" {
-		return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-			fmt.Sprintf("The Draft on %q needs a picture, and none can be taken: %s holds %q, so no running app shows this Draft. %s",
-				workcopy.branch, workcopy.name, workcopy.checkout, keptPicturesSentence(deps.StateDir, pictureTarget)),
-			fmt.Sprintf("Show a kept picture of this Draft with ![what it shows](shot-N), or once %s can hold %q (zcp where), check it out, take a screenshot of its running app with zerops_browser screenshot=true and describe again.",
-				workcopy.name, workcopy.branch))
-	}
-	urls := runningDraftURLs(readDraftServers(ctx, deps, []descriptionCopy{workcopy}))
-	capture := `Name the pages that show the work in shoot=[{"path":"/","caption":"what it shows"}]: zcp pictures them where the Draft's copy serves it and adds them to the description.`
-	if len(urls) > 0 {
-		capture += " Or run zerops_browser url=" + urls[0] + " screenshot=true and add ![what it shows](shot-N) to description."
-	} else {
-		capture += " Or add ![what it shows](shot-N) to description for a kept picture."
-	}
-	return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-		fmt.Sprintf("The Draft on %s needs a picture.", workcopy.name),
-		capture)
 }
 
 // describeKnownPictures checks the pictures text shows for the change
@@ -999,7 +953,7 @@ func pictureTag(alt, url string, width, height int) string {
 
 // pictureRetakeSuggestion is what to do about a picture this Mate does not
 // keep.
-const pictureRetakeSuggestion = "Use a kept picture or retake it with zerops_browser screenshot=true and use the new picture ID. A Draft recorded as having no HTTP surface can be described without a picture."
+const pictureRetakeSuggestion = "Use a kept picture or retake it with zerops_browser screenshot=true and use the new picture ID, or leave the picture out."
 
 // pictureRefused reports HQ refusing an attachment for the picture itself:
 // larger than it takes (413 too_large) or no raster picture (400 invalid,

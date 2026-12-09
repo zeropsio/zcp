@@ -150,7 +150,7 @@ func handleOpenChange(
 		result.PullRequestURL = hqc.ChangeURL(target.AppID, target.Repo, h.Number)
 		result.Message = sentenceOf(handedWork(route, h)) + fmt.Sprintf(" It holds the work on %q, so nothing else was opened.", branch)
 		if workcopy == nil {
-			result.Message += ` Write what it does and how you checked it with zerops_workflow action="describe-change" description="…" (markdown).` + draftPictureWords
+			result.Message += ` Write what it does and how you checked it with zerops_workflow action="describe-change" description="…" (markdown).`
 		}
 		result.Message += applicationOpenedWords(state) + mergeGuidanceOf(read).note()
 		unlock()
@@ -202,11 +202,9 @@ func handleOpenChange(
 
 // openDescriptionCopy is the copy an open with a description describes —
 // addressed, the one the target's resolution read, else read now — once the
-// words and the Draft's picture pass. Every check runs before HQ is asked to
-// open anything.
+// words pass. Every check runs before HQ is asked to open anything.
 func openDescriptionCopy(ctx context.Context, deps ops.LeaseDeps, target changeTarget, input WorkflowInput, addressed *descriptionCopy) (*descriptionCopy, error) {
-	text, refusal := describeText(input)
-	if refusal != nil {
+	if _, refusal := describeText(input); refusal != nil {
 		return nil, refusal
 	}
 	workcopy := addressed
@@ -216,9 +214,6 @@ func openDescriptionCopy(ctx context.Context, deps ops.LeaseDeps, target changeT
 			return nil, err
 		}
 		workcopy = &work
-	}
-	if err := describeDraftPictureRefusal(ctx, deps, *workcopy, text, ""); err != nil {
-		return nil, err
 	}
 	return workcopy, nil
 }
@@ -404,7 +399,7 @@ func openChangeWords(target changeTarget, origin string, route repoRoute, handed
 	if !opened.Created {
 		words := fmt.Sprintf("%s on %q is already open: it stays.", name, branch)
 		if !describing {
-			words += fmt.Sprintf(" Push to it (%s), never force-pushing, and describe the new draft work with zerops_workflow action=\"describe-change\" branch=%q description=\"…\" once the push is ready.", route.git("push origin "+branch), branch) + draftPictureWords
+			words += fmt.Sprintf(" Push to it (%s), never force-pushing, and describe the new draft work with zerops_workflow action=\"describe-change\" branch=%q description=\"…\" once the push is ready.", route.git("push origin "+branch), branch)
 		}
 		return lostNote + words + guide.note()
 	}
@@ -420,12 +415,10 @@ func openChangeWords(target changeTarget, origin string, route repoRoute, handed
 	if describing {
 		words += "."
 	} else {
-		words += fmt.Sprintf(": push the work there (%s) — never force-push — and write what it does and how you checked it with zerops_workflow action=\"describe-change\" description=\"…\" (markdown).", route.git("push origin "+branch)) + draftPictureWords
+		words += fmt.Sprintf(": push the work there (%s) — never force-push — and write what it does and how you checked it with zerops_workflow action=\"describe-change\" description=\"…\" (markdown).", route.git("push origin "+branch))
 	}
 	return lostNote + words + mirrored + handedNote + applicationOpenedWords(state) + guide.note()
 }
-
-const draftPictureWords = " For a Draft that serves HTTP or has unknown HTTP state, take a screenshot at its Draft address with zerops_browser screenshot=true and include ![what it shows](shot-N)."
 
 // openUnanswered decides an open HQ did not answer. HQ's own refusal, and a
 // try that surely never reached it (hqNotReached), opened nothing. Any other

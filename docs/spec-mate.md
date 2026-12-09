@@ -6040,15 +6040,8 @@ A call sends the description once. The Mate reports HQ's typed refusal when it h
 If the request may have reached HQ and the answer was lost, its outcome is unknown and the
 description is kept for the addressed head.
 
-**A change's pictures.** A description needs a kept picture when the addressed Draft serves HTTP
-or its HTTP state is unknown. The pair's record that the addressed copy has no HTTP surface
-allows a description without a picture, with an optional `noPictureReason=` at its addressed revision.
-This applies to `describe-change`, including resubmitted words, and `open-change` with `description=`.
-An inline picture refusal comes before an HQ opening or takeover.
-A refusal names `shoot` (below) and, with the confirmed Draft address when known, the
-`zerops_browser` call with `screenshot=true`. A Draft whose branch its dev service does not hold
-has no running app there: its refusal says no picture can be taken and names the pictures kept for
-it. `describe-change` takes `shoot=[{path, caption}]`, at most 4, so a caller with no browser
+**A change's pictures.** A description may show the Mate's kept pictures; none is required.
+`describe-change` takes `shoot=[{path, caption}]`, at most 4, so a caller with no browser
 (a crew's lead) names the pages and zcp takes the pictures: each `path` a page on the Draft's
 address, starting with a single `/` (a query allowed), each `caption` one line of at most 200
 characters without `]`. zcp opens each with its own browser (`zerops_browser`'s walk, a minute at
@@ -6060,7 +6053,7 @@ its document answered HTTP 4xx or 5xx, the supervisor's page answered instead of
 screenshot came) refuses the describe naming that path and why. A copy that holds another branch, or
 runs no dev server with an address, refuses saying no copy serves the Draft and names the pictures
 kept for it, those already on the Draft among them. Neither keeps nor writes the words. `shoot` is
-for `describe-change` only; an open-change carrying it is refused. The pictures that prove a change
+for `describe-change` only; an open-change carrying it is refused. The pictures a description shows
 are the screenshots `zerops_browser` and `shoot` take, and each is kept as one of the Mate's pictures
 (`workflow.KeepPicture`, under the state dir) and named in the tool's result — `screenshot.picture`,
 `shot-3`, an id never given twice, with how long it is kept (`screenshot.keptFor`). The bound is
