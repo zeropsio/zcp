@@ -338,7 +338,7 @@ func RegisterEnv(srv *mcp.Server, client platform.Client, projectID, selfHostnam
 			}
 			return jsonResult(got), nil, nil
 		case "set":
-			input, err := resolveEnvTarget(input, selfHostname, options.asks)
+			input, err := resolveEnvWriteTarget(ctx, client, projectID, input, selfHostname, options.asks)
 			if err != nil {
 				return convertError(err), nil, nil
 			}
@@ -365,7 +365,7 @@ func RegisterEnv(srv *mcp.Server, client platform.Client, projectID, selfHostnam
 			applyAutoRestart(ctx, client, projectID, input, selfHostname, setKeys, false, &resp, onProgress)
 			return processResult(resp, resp.Process, resp.restartLines()...), nil, nil
 		case envActionDelete:
-			input, err := resolveEnvTarget(input, selfHostname, options.asks)
+			input, err := resolveEnvWriteTarget(ctx, client, projectID, input, selfHostname, options.asks)
 			if err != nil {
 				return convertError(err), nil, nil
 			}
@@ -388,7 +388,7 @@ func RegisterEnv(srv *mcp.Server, client platform.Client, projectID, selfHostnam
 			if !options.asks {
 				return noAskCard(input.Key), nil, nil
 			}
-			input, err := resolveEnvTarget(input, selfHostname, options.asks)
+			input, err := resolveEnvWriteTarget(ctx, client, projectID, input, selfHostname, options.asks)
 			if err != nil {
 				return convertError(err), nil, nil
 			}
@@ -823,6 +823,17 @@ func resolveEnvTarget(input EnvInput, selfHostname string, inMate bool) (EnvInpu
 	}
 	input.ServiceHostname = selfHostname
 	return input, refuseOwnVaultNames(input)
+}
+
+// resolveEnvWriteTarget is resolveEnvTarget for a write, which where zcp
+// serves a Mate (inMate) refuses a change's preview's own vault
+// (refuseKeptService): the Shared vault is no service's.
+func resolveEnvWriteTarget(ctx context.Context, client platform.Client, projectID string, input EnvInput, selfHostname string, inMate bool) (EnvInput, error) {
+	input, err := resolveEnvTarget(input, selfHostname, inMate)
+	if err != nil || input.Project.Bool() {
+		return input, err
+	}
+	return input, refuseKeptService(ctx, client, projectID, "", inMate, input.ServiceHostname, "")
 }
 
 // envActionDelete is zerops_env's action that removes keys.

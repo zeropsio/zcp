@@ -8,6 +8,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
@@ -35,8 +36,9 @@ type SubdomainInput struct {
 // dynamic idling on the `zsc noop --silent` keepalive) skip the probe, since
 // 502 is the expected steady state until `zerops_dev_server action=start` runs.
 // Empty stateDir (no Work Session, recipe-authoring scaffold path) leaves
-// meta nil and the probe runs unconditionally.
-func RegisterSubdomain(srv *mcp.Server, client platform.Client, httpClient ops.HTTPDoer, projectID, stateDir string) {
+// meta nil and the probe runs unconditionally. In a Mate it refuses a change's
+// preview (refuseKeptService).
+func RegisterSubdomain(srv *mcp.Server, client platform.Client, httpClient ops.HTTPDoer, projectID, stateDir string, rt runtime.Info) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "zerops_subdomain",
 		Description: "Enable or disable the zerops.app subdomain on a service in the CURRENT project. Idempotent. First deploy auto-enables it for eligible modes (dev/stage/simple/standard/local-stage); this tool is for explicit recovery or disable. For a SEPARATE launched production project use zerops_workflow action=\"prod-ops\" prodOperation=\"enable-subdomain\" (this tool can't reach it). Check zerops_discover for status/URL.",
@@ -46,6 +48,9 @@ func RegisterSubdomain(srv *mcp.Server, client platform.Client, httpClient ops.H
 			DestructiveHint: boolPtr(false),
 		},
 	}, func(ctx context.Context, req *mcp.CallToolRequest, input SubdomainInput) (*mcp.CallToolResult, any, error) {
+		if err := refuseKeptService(ctx, client, projectID, stateDir, rt.MateEnabled, input.ServiceHostname, ""); err != nil {
+			return convertError(err), nil, nil
+		}
 		result, err := ops.Subdomain(ctx, client, projectID, input.ServiceHostname, input.Action)
 		if err != nil {
 			return convertError(err), nil, nil

@@ -1057,7 +1057,7 @@ func handleBootstrapStart(ctx context.Context, projectID string, engine *workflo
 
 	// Discovery pass — no route specified, no session committed.
 	if route == "" {
-		existing, listErr := listExistingServices(ctx, client, projectID)
+		existing, listErr := listExistingServices(ctx, client, projectID, rt)
 		if listErr != nil {
 			return convertError(platform.NewPlatformError(
 				platform.ErrAPIError,
@@ -1101,7 +1101,7 @@ func handleBootstrapStart(ctx context.Context, projectID string, engine *workflo
 	// so it names the config file each keeps (namingRepoConfigFile) even when
 	// the agent skipped the route menu that reads them too.
 	if route == workflow.BootstrapRouteAdopt {
-		if existing, listErr := listExistingServices(ctx, client, projectID); listErr == nil {
+		if existing, listErr := listExistingServices(ctx, client, projectID, rt); listErr == nil {
 			readExistingRepos(ctx, existing, sshDeployer, rt, engine)
 		}
 	}
@@ -1141,12 +1141,18 @@ func pruneOrphanMetasBeforeBootstrap(ctx context.Context, client platform.Client
 }
 
 // listExistingServices is a best-effort wrapper around ops.ListProjectServices
-// that tolerates a nil client (test fixtures without platform access).
-func listExistingServices(ctx context.Context, client platform.Client, projectID string) ([]platform.ServiceStack, error) {
+// that tolerates a nil client (test fixtures without platform access). In a
+// Mate it passes a change's previews by: bootstrap and adopt discovery never
+// offer one (passPreviews).
+func listExistingServices(ctx context.Context, client platform.Client, projectID string, rt runtime.Info) ([]platform.ServiceStack, error) {
 	if client == nil || projectID == "" {
 		return nil, nil
 	}
-	return ops.ListProjectServices(ctx, client, projectID)
+	services, err := ops.ListProjectServices(ctx, client, projectID)
+	if err != nil {
+		return nil, fmt.Errorf("list existing services: %w", err)
+	}
+	return passPreviews(ctx, client, rt.MateEnabled, services)
 }
 
 func handleListSessions(engine *workflow.Engine) (*mcp.CallToolResult, any, error) {

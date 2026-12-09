@@ -17,6 +17,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/runtime"
 )
 
 // scaleSentClient records every autoscaling change sent to the platform.
@@ -75,13 +76,13 @@ func scalePoolServer(t *testing.T, orch http.Handler) (srv *mcp.Server, client *
 		WithServiceEnv("svc-pool", []platform.ServiceEnvVar{{Key: "API_TOKEN", Content: leaseTestToken, Sensitive: true}})}
 	srv = mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
 	if orch == nil {
-		RegisterScale(srv, client, "proj-1", nil)
+		RegisterScale(srv, client, "proj-1", runtime.Info{}, nil)
 		return srv, client, stateDir
 	}
 	hs := httptest.NewServer(orch)
 	t.Cleanup(hs.Close)
 	factory := func(_, token string) ops.SwarmAPI { return platform.NewSwarmClient(hs.URL, token, hs.Client()) }
-	RegisterScale(srv, client, "proj-1", nil, WithPoolOrchestratorsForScale(stateDir, factory))
+	RegisterScale(srv, client, "proj-1", runtime.Info{}, nil, WithPoolOrchestratorsForScale(stateDir, factory))
 	return srv, client, stateDir
 }
 

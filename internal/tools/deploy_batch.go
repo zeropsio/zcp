@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -84,6 +85,11 @@ func RegisterDeployBatch(
 					WithRecoveryStatus()), nil, nil
 			}
 			seen[t.TargetService] = true
+			// In a Mate a change's preview and a stage half are zcp's to
+			// deploy (DP-8).
+			if err := refuseKeptService(ctx, client, projectID, stateDir, rtInfo.MateEnabled, t.TargetService, cmp.Or(t.SourceService, t.TargetService)); err != nil {
+				return convertError(err, WithRecoveryStatus()), nil, nil
+			}
 		}
 		d := batchDeployer{
 			client: client, httpClient: httpClient, projectID: projectID, sshDeployer: sshDeployer,

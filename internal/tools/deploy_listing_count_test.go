@@ -102,7 +102,7 @@ func TestManageTool_StopRestart_ListsTheServicesOnce(t *testing.T) {
 			t.Parallel()
 			mock := listingCountMock()
 			srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-			RegisterManage(srv, mock, "proj-1")
+			RegisterManage(srv, mock, "proj-1", runtime.Info{})
 
 			result := callTool(t, srv, "zerops_manage", map[string]any{"action": action, "serviceHostname": "appstage"})
 			if result.IsError {

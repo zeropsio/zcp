@@ -14,6 +14,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
@@ -51,7 +52,7 @@ func TestSubdomainTool_EnableReturnsUrls(t *testing.T) {
 		})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	RegisterSubdomain(srv, mock, okHTTP, "proj-1", "")
+	RegisterSubdomain(srv, mock, okHTTP, "proj-1", "", runtime.Info{})
 
 	result := callTool(t, srv, "zerops_subdomain", map[string]any{
 		"serviceHostname": "app", "action": "enable",
@@ -98,7 +99,7 @@ func TestSubdomainTool_EnableReturnsUrls_BarePrefix(t *testing.T) {
 		})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	RegisterSubdomain(srv, mock, okHTTP, "proj-1", "")
+	RegisterSubdomain(srv, mock, okHTTP, "proj-1", "", runtime.Info{})
 
 	result := callTool(t, srv, "zerops_subdomain", map[string]any{
 		"serviceHostname": "app", "action": "enable",
@@ -131,7 +132,7 @@ func TestSubdomainTool_Enable_PollsProcess(t *testing.T) {
 		})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	RegisterSubdomain(srv, mock, okHTTP, "proj-1", "")
+	RegisterSubdomain(srv, mock, okHTTP, "proj-1", "", runtime.Info{})
 
 	result := callTool(t, srv, "zerops_subdomain", map[string]any{
 		"serviceHostname": "api", "action": "enable",
@@ -166,7 +167,7 @@ func TestSubdomainTool_Disable_PollsProcess(t *testing.T) {
 		})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	RegisterSubdomain(srv, mock, okHTTP, "proj-1", "")
+	RegisterSubdomain(srv, mock, okHTTP, "proj-1", "", runtime.Info{})
 
 	result := callTool(t, srv, "zerops_subdomain", map[string]any{
 		"serviceHostname": "api", "action": "disable",
@@ -194,7 +195,7 @@ func TestSubdomainTool_InvalidAction(t *testing.T) {
 		WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "api"}})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	RegisterSubdomain(srv, mock, okHTTP, "proj-1", "")
+	RegisterSubdomain(srv, mock, okHTTP, "proj-1", "", runtime.Info{})
 
 	result := callTool(t, srv, "zerops_subdomain", map[string]any{
 		"serviceHostname": "api", "action": "toggle",
@@ -211,7 +212,7 @@ func TestSubdomainTool_EmptyHostname(t *testing.T) {
 		WithServices([]platform.ServiceStack{})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	RegisterSubdomain(srv, mock, okHTTP, "proj-1", "")
+	RegisterSubdomain(srv, mock, okHTTP, "proj-1", "", runtime.Info{})
 
 	result := callTool(t, srv, "zerops_subdomain", map[string]any{
 		"serviceHostname": "", "action": "enable",
@@ -243,7 +244,7 @@ func TestSubdomainTool_Enable_FailedProcess_TreatedAsAlreadyEnabled(t *testing.T
 		})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	RegisterSubdomain(srv, mock, okHTTP, "proj-1", "")
+	RegisterSubdomain(srv, mock, okHTTP, "proj-1", "", runtime.Info{})
 
 	result := callTool(t, srv, "zerops_subdomain", map[string]any{
 		"serviceHostname": "app", "action": "enable",
@@ -301,7 +302,7 @@ func TestSubdomainTool_Enable_FailedWithFailReason_PreservedInWarnings(t *testin
 		})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	RegisterSubdomain(srv, mock, okHTTP, "proj-1", "")
+	RegisterSubdomain(srv, mock, okHTTP, "proj-1", "", runtime.Info{})
 
 	result := callTool(t, srv, "zerops_subdomain", map[string]any{
 		"serviceHostname": "app", "action": "enable",
@@ -355,7 +356,7 @@ func TestSubdomainTool_Enable_PollFailure_SurfacedAsWarning(t *testing.T) {
 		})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	RegisterSubdomain(srv, mock, okHTTP, "proj-1", "")
+	RegisterSubdomain(srv, mock, okHTTP, "proj-1", "", runtime.Info{})
 
 	result := callTool(t, srv, "zerops_subdomain", map[string]any{
 		"serviceHostname": "app", "action": "enable",
@@ -431,7 +432,7 @@ func TestSubdomainTool_Enable_WaitsForHTTPReady(t *testing.T) {
 		stub := &sequencingHTTPFor500{remaining5xx: 2}
 
 		srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-		RegisterSubdomain(srv, mock, stub, "proj-1", "")
+		RegisterSubdomain(srv, mock, stub, "proj-1", "", runtime.Info{})
 
 		result := callTool(t, srv, "zerops_subdomain", map[string]any{
 			"serviceHostname": "app", "action": "enable",
@@ -488,7 +489,7 @@ func TestSubdomainTool_Enable_HTTPReadyTimeout_WarningNotFatal(t *testing.T) {
 		stub := &sequencingHTTPFor500{remaining5xx: 999}
 
 		srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-		RegisterSubdomain(srv, mock, stub, "proj-1", "")
+		RegisterSubdomain(srv, mock, stub, "proj-1", "", runtime.Info{})
 
 		result := callTool(t, srv, "zerops_subdomain", map[string]any{
 			"serviceHostname": "app", "action": "enable",
@@ -520,7 +521,7 @@ func TestSubdomainTool_EmptyAction(t *testing.T) {
 		WithServices([]platform.ServiceStack{})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	RegisterSubdomain(srv, mock, okHTTP, "proj-1", "")
+	RegisterSubdomain(srv, mock, okHTTP, "proj-1", "", runtime.Info{})
 
 	result := callTool(t, srv, "zerops_subdomain", map[string]any{
 		"serviceHostname": "api", "action": "",
@@ -578,7 +579,7 @@ func TestSubdomainTool_Enable_DeferredStart_SkipsProbe(t *testing.T) {
 	stub := &sequencingHTTPFor500{remaining5xx: 999}
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	RegisterSubdomain(srv, mock, stub, "proj-1", dir)
+	RegisterSubdomain(srv, mock, stub, "proj-1", dir, runtime.Info{})
 
 	result := callTool(t, srv, "zerops_subdomain", map[string]any{
 		"serviceHostname": "app", "action": "enable",
@@ -644,7 +645,7 @@ func TestSubdomainTool_Enable_DeferredStart_StaticStillProbes(t *testing.T) {
 		stub := &sequencingHTTPFor500{remaining5xx: 999}
 
 		srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-		RegisterSubdomain(srv, mock, stub, "proj-1", dir)
+		RegisterSubdomain(srv, mock, stub, "proj-1", dir, runtime.Info{})
 
 		result := callTool(t, srv, "zerops_subdomain", map[string]any{
 			"serviceHostname": "app", "action": "enable",
@@ -724,7 +725,7 @@ func TestSubdomainTool_Enable_StandardPairStageHalf_StillProbes(t *testing.T) {
 		stub := &sequencingHTTPFor500{remaining5xx: 999}
 
 		srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-		RegisterSubdomain(srv, mock, stub, "proj-1", dir)
+		RegisterSubdomain(srv, mock, stub, "proj-1", dir, runtime.Info{})
 
 		result := callTool(t, srv, "zerops_subdomain", map[string]any{
 			"serviceHostname": "appstage", "action": "enable",
@@ -796,7 +797,7 @@ func TestSubdomainTool_EnableDisable_RecordsIntent_Table(t *testing.T) {
 				})
 
 			srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-			RegisterSubdomain(srv, mock, okHTTP, "proj-1", dir)
+			RegisterSubdomain(srv, mock, okHTTP, "proj-1", dir, runtime.Info{})
 
 			result := callTool(t, srv, "zerops_subdomain", map[string]any{
 				"serviceHostname": "app", "action": tc.action,

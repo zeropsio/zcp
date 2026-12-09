@@ -9,6 +9,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/runtime"
 )
 
 func TestManageTool_Start(t *testing.T) {
@@ -21,7 +22,7 @@ func TestManageTool_Start(t *testing.T) {
 		})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	RegisterManage(srv, mock, "proj-1")
+	RegisterManage(srv, mock, "proj-1", runtime.Info{})
 
 	result := callTool(t, srv, "zerops_manage", map[string]any{
 		"action": "start", "serviceHostname": "api",
@@ -53,7 +54,7 @@ func TestManageTool_Stop(t *testing.T) {
 		})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	RegisterManage(srv, mock, "proj-1")
+	RegisterManage(srv, mock, "proj-1", runtime.Info{})
 
 	result := callTool(t, srv, "zerops_manage", map[string]any{
 		"action": "stop", "serviceHostname": "api",
@@ -85,7 +86,7 @@ func TestManageTool_Restart(t *testing.T) {
 		})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	RegisterManage(srv, mock, "proj-1")
+	RegisterManage(srv, mock, "proj-1", runtime.Info{})
 
 	result := callTool(t, srv, "zerops_manage", map[string]any{
 		"action": "restart", "serviceHostname": "api",
@@ -112,7 +113,7 @@ func TestManageTool_MissingAction(t *testing.T) {
 	mock := platform.NewMock()
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	RegisterManage(srv, mock, "proj-1")
+	RegisterManage(srv, mock, "proj-1", runtime.Info{})
 
 	// SDK schema validation rejects missing required "action" field.
 	err := callToolMayError(t, srv, "zerops_manage", map[string]any{
@@ -128,7 +129,7 @@ func TestManageTool_MissingService(t *testing.T) {
 	mock := platform.NewMock()
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	RegisterManage(srv, mock, "proj-1")
+	RegisterManage(srv, mock, "proj-1", runtime.Info{})
 
 	// SDK schema validation rejects missing required "serviceHostname" field.
 	err := callToolMayError(t, srv, "zerops_manage", map[string]any{
@@ -144,7 +145,7 @@ func TestManageTool_EmptyAction(t *testing.T) {
 	mock := platform.NewMock()
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	RegisterManage(srv, mock, "proj-1")
+	RegisterManage(srv, mock, "proj-1", runtime.Info{})
 
 	result := callTool(t, srv, "zerops_manage", map[string]any{
 		"action": "", "serviceHostname": "api",
@@ -160,7 +161,7 @@ func TestManageTool_EmptyServiceHostname(t *testing.T) {
 	mock := platform.NewMock()
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	RegisterManage(srv, mock, "proj-1")
+	RegisterManage(srv, mock, "proj-1", runtime.Info{})
 
 	result := callTool(t, srv, "zerops_manage", map[string]any{
 		"action": "start", "serviceHostname": "",
@@ -181,7 +182,7 @@ func TestManageTool_Reload(t *testing.T) {
 		})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	RegisterManage(srv, mock, "proj-1")
+	RegisterManage(srv, mock, "proj-1", runtime.Info{})
 
 	result := callTool(t, srv, "zerops_manage", map[string]any{
 		"action": "reload", "serviceHostname": "api",
@@ -208,7 +209,7 @@ func TestManageTool_InvalidAction(t *testing.T) {
 	mock := platform.NewMock()
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	RegisterManage(srv, mock, "proj-1")
+	RegisterManage(srv, mock, "proj-1", runtime.Info{})
 
 	result := callTool(t, srv, "zerops_manage", map[string]any{
 		"action": "explode", "serviceHostname": "api",
@@ -250,7 +251,7 @@ func TestManageTool_Box_RestartStop_WarnSandboxesLoseMemory(t *testing.T) {
 				WithServices([]platform.ServiceStack{box, api}).
 				WithProcess(&platform.Process{ID: "proc-" + tt.action + "-svc-" + tt.host, Status: statusFinished})
 			srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-			RegisterManage(srv, mock, "proj-1")
+			RegisterManage(srv, mock, "proj-1", runtime.Info{})
 
 			result := callTool(t, srv, "zerops_manage", map[string]any{"action": tt.action, "serviceHostname": tt.host})
 			text := getTextContent(t, result)
@@ -279,7 +280,7 @@ func TestManageTool_Box_RestartStop_WarnSandboxesLoseMemory(t *testing.T) {
 func TestManageTool_DescriptionKeepsTheReloadRules(t *testing.T) {
 	t.Parallel()
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	RegisterManage(srv, platform.NewMock(), "proj-1")
+	RegisterManage(srv, platform.NewMock(), "proj-1", runtime.Info{})
 	st, ct := mcp.NewInMemoryTransports()
 	if _, err := srv.Connect(t.Context(), st, nil); err != nil {
 		t.Fatal(err)

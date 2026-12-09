@@ -306,6 +306,11 @@ func RegisterDeploySSH(
 			DestructiveHint: boolPtr(true),
 		},
 	}, func(ctx context.Context, req *mcp.CallToolRequest, input DeploySSHInput) (*mcp.CallToolResult, any, error) {
+		// In a Mate a change's preview and a stage half are zcp's to deploy,
+		// in every form of the call (DP-8).
+		if err := refuseKeptService(ctx, client, projectID, stateDir, rtInfo.MateEnabled, input.TargetService, cmp.Or(input.SourceService, input.TargetService)); err != nil {
+			return convertError(err, WithRecoveryStatus()), nil, nil
+		}
 		// R2 in-place recovery (docs/spec-workflows.md §8 R2): appVersion
 		// redeploy has no source to resolve and no cross/self distinction —
 		// dispatch BEFORE strategy validation, the adoption gate, and the

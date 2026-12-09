@@ -86,8 +86,9 @@ type scaleResponse struct {
 // once a scale change landed (GroupRecipeSteer). Lowering a pool's
 // maxContainers is checked against its orchestrator first, and a lowering
 // that would delete a leased container — or that cannot be checked — needs
-// confirmDestructive (spec-workflows §8 PS-7).
-func RegisterScale(srv *mcp.Server, client platform.Client, projectID string, steer GroupRecipeSteer, opts ...ScaleToolOption) {
+// confirmDestructive (spec-workflows §8 PS-7). In a Mate it refuses a change's
+// preview (refuseKeptService).
+func RegisterScale(srv *mcp.Server, client platform.Client, projectID string, rt runtime.Info, steer GroupRecipeSteer, opts ...ScaleToolOption) {
 	var cfg scaleToolConfig
 	for _, opt := range opts {
 		opt(&cfg)
@@ -106,6 +107,9 @@ func RegisterScale(srv *mcp.Server, client platform.Client, projectID string, st
 			return convertError(platform.NewPlatformError(
 				platform.ErrServiceRequired, "Service hostname is required",
 				"Provide serviceHostname parameter")), nil, nil
+		}
+		if err := refuseKeptService(ctx, client, projectID, "", rt.MateEnabled, input.ServiceHostname, ""); err != nil {
+			return convertError(err), nil, nil
 		}
 
 		var refused *DiagnosedDestruction

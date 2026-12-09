@@ -47,10 +47,10 @@ func mutatingToolRegistrySnapshot() *mcp.Server {
 	logFetcher := platform.NewMockLogFetcher()
 
 	RegisterProcess(srv, client, projectID)
-	RegisterManage(srv, client, projectID)
-	RegisterScale(srv, client, projectID, nil)
+	RegisterManage(srv, client, projectID, rt)
+	RegisterScale(srv, client, projectID, rt, nil)
 	RegisterDelete(srv, client, projectID, "", mounter, rt)
-	RegisterSubdomain(srv, client, nil, projectID, "")
+	RegisterSubdomain(srv, client, nil, projectID, "", rt)
 	RegisterEnv(srv, client, projectID, "")
 	RegisterImport(srv, client, projectID, nil, "", nil, rt)
 	RegisterMount(srv, client, projectID, mounter, rt, "", nil, nil)

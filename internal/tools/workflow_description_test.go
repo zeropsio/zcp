@@ -141,7 +141,7 @@ func TestSessionAnnotation_WDNoSession_StageRuleOnlyInMate(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := sessionAnnotationsForRuntime(t.TempDir(), runtime.Info{MateEnabled: tc.mate})
-			if got.Status != "none" || strings.Contains(got.Note, "Building the stage because") != tc.mate {
+			if got.Status != "none" || strings.Contains(got.Note, "zcp alone deploys a part's stage") != tc.mate {
 				t.Fatalf("untracked deploy annotation = %+v, want Mate stage rule %v", got, tc.mate)
 			}
 			if strings.Contains(got.Note, "Keep any instruction to leave deployment to the person during a repair") != tc.mate {
@@ -164,14 +164,14 @@ func TestPushRefusal_WDPairPush_StageRuleOnlyInMate(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := hqGitPushRefusal("appdev", tc.mate).Suggestion
-			if strings.Contains(got, "Building the stage because") != tc.mate || (!tc.mate && !strings.Contains(got, `strategy "ssh"`)) {
+			if strings.Contains(got, "zcp alone deploys a part's stage") != tc.mate || (!tc.mate && !strings.Contains(got, `strategy "ssh"`)) {
 				t.Fatalf("push suggestion = %q, want Mate stage rule %v", got, tc.mate)
 			}
 		})
 	}
 }
 
-// witness: internal/tools/deploy_git_push.go | mateStageRule, alias) → "", alias)
+// witness: internal/tools/deploy_git_push.go | push, alias, mateStageRule) → push, alias, "")
 func TestPushRefusal_WDLeasePush_StageRuleOnlyInMate(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -184,7 +184,7 @@ func TestPushRefusal_WDLeasePush_StageRuleOnlyInMate(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := leaseGitPushRefusal(ops.LeaseTargetInfo{Alias: "pool-1"}, runtime.Info{MateEnabled: tc.mate}).Suggestion
-			if strings.Contains(got, "Building the stage because") != tc.mate || (!tc.mate && !strings.Contains(got, "stage check")) {
+			if strings.Contains(got, "zcp alone deploys a part's stage") != tc.mate || (!tc.mate && !strings.Contains(got, "stage check")) {
 				t.Fatalf("lease suggestion = %q, want Mate stage rule %v", got, tc.mate)
 			}
 		})

@@ -179,7 +179,7 @@ func recordMateOnly(ctx context.Context, stateDir string, choice map[string]bool
 // Box (a tier carries it where a runtime it carries reads it), or what the
 // recipe carries on no tier. None for a utility or a stage of a pair.
 func mateOnlyRefusals(ctx context.Context, client platform.Client, projectID, stateDir string, choice map[string]bool) ([]string, error) {
-	discovered, err := ops.Discover(ctx, client, projectID, "", false, false, false)
+	discovered, err := discoverWithoutPreviews(ctx, client, projectID)
 	if err != nil {
 		return nil, fmt.Errorf("could not read this Mate's project (%w)", err)
 	}

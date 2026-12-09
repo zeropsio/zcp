@@ -567,12 +567,12 @@ func (s *Server) registerTools() {
 	tools.RegisterCheckLog(s.server, httpClient, s.rtInfo, s.client, s.logFetcher, projectID)
 	s.registerMateCards(httpClient, projectID, stateDir)
 	tools.RegisterExport(s.server, s.client, projectID)
-	tools.RegisterManage(s.server, s.client, projectID)
+	tools.RegisterManage(s.server, s.client, projectID, s.rtInfo)
 	recipeSteer := tools.NewGroupRecipeSteer(s.client, httpClient, s.rtInfo, stateDir, schemaCache)
 	// Lowering a pool's maxContainers deletes its highest-numbered containers,
 	// leases included: scale reads the pool's orchestrator first
 	// (docs/spec-workflows.md §8 PS-7).
-	tools.RegisterScale(s.server, s.client, projectID, recipeSteer,
+	tools.RegisterScale(s.server, s.client, projectID, s.rtInfo, recipeSteer,
 		tools.WithPoolOrchestratorsForScale(stateDir, ops.NewSwarmFactory(&http.Client{Timeout: ops.LeaseCallTimeout})))
 	// A Mate puts its organization's AI key in the Shared vault for an app
 	// (zerops_env action=ai-key, docs/spec-mate.md §5.8): Mate-gated like every
@@ -597,7 +597,7 @@ func (s *Server) registerTools() {
 	tools.RegisterImportSteered(s.server, s.client, projectID, wfEngine, stateDir, recipeProbe, s.rtInfo, recipeSteer, tools.WithBoxSetup(boxFactory))
 	tools.RegisterBox(s.server, s.client, projectID, boxFactory)
 	tools.RegisterDelete(s.server, s.client, projectID, stateDir, s.mounter, s.rtInfo)
-	tools.RegisterSubdomain(s.server, s.client, httpClient, projectID, stateDir)
+	tools.RegisterSubdomain(s.server, s.client, httpClient, projectID, stateDir, s.rtInfo)
 	tools.RegisterMount(s.server, s.client, projectID, s.mounter, s.rtInfo, stateDir, wfEngine, recipeProbe,
 		tools.WithPoolOrchestratorsForMount(ops.NewSwarmFactory(&http.Client{Timeout: ops.LeaseCallTimeout})))
 	// A dev pool's container is leased through its orchestrator, which answers

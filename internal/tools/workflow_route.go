@@ -31,8 +31,13 @@ func handleRoute(ctx context.Context, _ *workflow.Engine, client platform.Client
 
 	if client != nil && projectID != "" {
 		// The direct read: its active app version names its source, which
-		// is how a runtime imported without code reads as not deployed.
-		if svcs, err := client.ListServicesDirect(ctx, projectID); err == nil {
+		// is how a runtime imported without code reads as not deployed. A
+		// change's preview is never offered for adoption.
+		svcs, err := client.ListServicesDirect(ctx, projectID)
+		if err == nil {
+			svcs, err = passPreviews(ctx, client, rt.MateEnabled, svcs)
+		}
+		if err == nil {
 			for _, s := range svcs {
 				if s.IsSystem() || (selfHostname != "" && s.Name == selfHostname) {
 					continue

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -54,6 +55,12 @@ type LeaseRead struct {
 // the same wait as its leases.
 type VersionNames func(ctx context.Context, serviceID string) (map[string]string, error)
 
+// PreviewNames reads which of services are a change's previews
+// (docs/spec-mate.md §2.8e): the hostname of each service whose mark decodes.
+// It is injected (WithPreviewNames) on a Mate's envelope, so workflow does not
+// import ops.
+type PreviewNames func(ctx context.Context, services []platform.ServiceStack) (map[string]bool, error)
+
 // EnvelopeOption tunes ComputeEnvelope's inputs beyond the platform client.
 type EnvelopeOption func(*envelopeConfig)
 
@@ -63,6 +70,7 @@ type envelopeConfig struct {
 	leasesAlways bool
 	leaseHQ      hq.Identity
 	versionNames VersionNames
+	previewNames PreviewNames
 	preview      func(StateEnvelope, []platform.ServiceStack)
 	edit         bool
 }
@@ -113,6 +121,14 @@ func WithLeaseActivity(reads map[string]LeaseRead) EnvelopeOption {
 // stage runs (ServiceSnapshot.Version). Without it no envelope carries one.
 func WithVersionNames(r VersionNames) EnvelopeOption {
 	return func(c *envelopeConfig) { c.versionNames = r }
+}
+
+// WithPreviewNames injects the reader of a change's previews: the envelope
+// passes each by, so a marked service is never a pair or a service of the
+// envelope (docs/spec-mate.md §2.8e "Only zcp writes them"). The envelope
+// errs on a read that fails, as on a failed service list.
+func WithPreviewNames(r PreviewNames) EnvelopeOption {
+	return func(c *envelopeConfig) { c.previewNames = r }
 }
 
 // ComputeEnvelope is the single entry point for computing state. Every
@@ -170,6 +186,13 @@ func ComputeEnvelope(
 
 	if servicesErr != nil {
 		return StateEnvelope{}, servicesErr
+	}
+	if cfg.previewNames != nil {
+		marked, err := cfg.previewNames(ctx, services)
+		if err != nil {
+			return StateEnvelope{}, fmt.Errorf("read previews: %w", err)
+		}
+		services = slices.DeleteFunc(slices.Clone(services), func(svc platform.ServiceStack) bool { return marked[svc.Name] })
 	}
 	if metasErr != nil {
 		return StateEnvelope{}, metasErr

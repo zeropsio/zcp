@@ -55,6 +55,10 @@ func RegisterDelete(srv *mcp.Server, client platform.Client, projectID string, s
 				"Delete this service manually via zcli or Zerops GUI.",
 			), WithRecoveryStatus()), nil, nil
 		}
+		// A change's preview is deleted by the preview pass, never here.
+		if err := refuseKeptService(ctx, client, projectID, stateDir, rtInfo.MateEnabled, input.ServiceHostname, ""); err != nil {
+			return convertError(err), nil, nil
+		}
 
 		// A dev service the pool migration is retiring is deleted there, by
 		// the id the retire recorded and after its bundle: a delete here

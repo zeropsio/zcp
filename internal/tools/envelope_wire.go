@@ -159,20 +159,33 @@ func freshEnvelope(
 // from. The first is the default lease reader: the project's leases
 // reconciled against the pool orchestrators within timeout, with a held
 // lease's alias and mount checked on this host (envelopeLeaseHost). The
-// second is the stage version reader, within the same timeout. Then come
-// extra, where a later reader replaces an earlier one. A stage whose pair's
-// dev half is a pool deploys from a held lease of it, so an envelope without
-// the leases plans a lease that is already held (docs/spec-workflows.md §13
-// PM-10).
+// second is the stage version reader, within the same timeout. A Mate's
+// envelope adds its HQ and the reader of a change's previews, which it passes
+// by. Then come extra, where a later reader replaces an earlier one. A stage
+// whose pair's dev half is a pool deploys from a held lease of it, so an
+// envelope without the leases plans a lease that is already held
+// (docs/spec-workflows.md §13 PM-10).
 func leaseEnvelopeOptions(client platform.Client, projectID, stateDir string, rt runtime.Info, timeout time.Duration, extra ...workflow.EnvelopeOption) []workflow.EnvelopeOption {
 	options := []workflow.EnvelopeOption{
 		workflow.WithLeaseReader(leaseReader(client, projectID, stateDir, envelopeLeaseHost(rt), timeout)),
 		workflow.WithVersionNames(stageVersionNames(client, projectID, timeout)),
 	}
 	if rt.MateEnabled {
-		options = append(options, workflow.WithLeaseHQ(hqIdentity(rt)))
+		options = append(options, workflow.WithLeaseHQ(hqIdentity(rt)), workflow.WithPreviewNames(previewNames(client)))
 	}
 	return append(options, extra...)
+}
+
+// previewNames reads which services are a change's previews, so a Mate's
+// envelope passes them by (docs/spec-mate.md §2.8e).
+func previewNames(client platform.Client) workflow.PreviewNames {
+	return func(ctx context.Context, services []platform.ServiceStack) (map[string]bool, error) {
+		previews, err := ops.ReadPreviewServices(ctx, client, services)
+		if err != nil {
+			return nil, fmt.Errorf("read previews: %w", err)
+		}
+		return ops.PreviewHostnames(previews), nil
+	}
 }
 
 // stageVersionNames reads a stage's version names from the Zerops search,

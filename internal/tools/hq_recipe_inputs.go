@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -17,6 +18,28 @@ import (
 	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
+
+// discoverWithoutPreviews is the recipe pass's read of the Mate's project:
+// ops.Discover's, with a change's previews passed by, so none is a part or a
+// tier's service (docs/spec-mate.md §2.8e). A mark that cannot be read is the
+// error.
+func discoverWithoutPreviews(ctx context.Context, client platform.Client, projectID string) (*ops.DiscoverResult, error) {
+	discovered, err := ops.Discover(ctx, client, projectID, "", false, false, false)
+	if err != nil {
+		return nil, fmt.Errorf("discover: %w", err)
+	}
+	stacks := make([]platform.ServiceStack, 0, len(discovered.Services))
+	for _, svc := range discovered.Services {
+		stacks = append(stacks, platform.ServiceStack{ID: svc.ServiceID, Name: svc.Hostname})
+	}
+	previews, err := ops.ReadPreviewServices(ctx, client, stacks)
+	if err != nil {
+		return nil, fmt.Errorf("pass previews by: %w", err)
+	}
+	marked := ops.PreviewHostnames(previews)
+	discovered.Services = slices.DeleteFunc(discovered.Services, func(svc ops.ServiceInfo) bool { return marked[svc.Hostname] })
+	return discovered, nil
+}
 
 // composeGroupRecipeInputs reads the Mate's own project and folds it, with
 // what ZCP already knows about each pair, into the composer's inputs.
@@ -55,7 +78,7 @@ func composeGroupRecipeInputs(
 	metas, wired []*workflow.ServiceMeta,
 	readMain recipeRepoSetup,
 ) (bundle.GroupRecipeInputs, []string, error) {
-	discovered, err := ops.Discover(ctx, client, projectID, "", false, false, false)
+	discovered, err := discoverWithoutPreviews(ctx, client, projectID)
 	if err != nil {
 		return bundle.GroupRecipeInputs{}, nil, fmt.Errorf("could not read this Mate's project: %w", err)
 	}

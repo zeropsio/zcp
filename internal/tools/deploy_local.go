@@ -443,7 +443,7 @@ func closedSessionNote(closedAt, reason string) string {
 	return fmt.Sprintf("Develop session lifecycle marker at %s (reason: %s). Keep deploying into this session for more changes if this task is still active (nothing is lost). Call zerops_workflow action=\"close\" workflow=\"develop\" when this task is done, or action=\"start\" to begin a different task.", closedAt, reason)
 }
 
-const mateStageRule = `In a Mate, build the stage in your own turn only for an app's first pass, to work on a build or infrastructure change, or when the person asks, and say: Building the stage because <reason>. Keep any instruction to leave deployment to the person during a repair.`
+const mateStageRule = `In a Mate, zcp alone deploys a part's stage, which runs only main, and a change's previews, which it builds when the person accepts the change: people try your work on the lease's dev server before that. Keep any instruction to leave deployment to the person during a repair.`
 
 const noActiveSessionNote = "No active develop session — deploy not tracked. Start one via zerops_workflow action=\"start\" workflow=\"develop\" intent=\"...\" scope=[...] to pick up auto-close + verify tracking."
 

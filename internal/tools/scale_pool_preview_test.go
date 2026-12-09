@@ -38,7 +38,7 @@ func TestScaleTool_PoolRaisePastThePreviewPorts_RefusedWithTheStep(t *testing.T)
 	t.Cleanup(hs.Close)
 	factory := func(_, token string) ops.SwarmAPI { return platform.NewSwarmClient(hs.URL, token, hs.Client()) }
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	RegisterScale(srv, client, "proj-1", nil, WithPoolOrchestratorsForScale(stateDir, factory))
+	RegisterScale(srv, client, "proj-1", runtime.Info{}, nil, WithPoolOrchestratorsForScale(stateDir, factory))
 	writeLeaseRecordFile(t, stateDir, "devpool", "svc-pool", "c-3", 3, "feat-x")
 
 	res := callTool(t, srv, "zerops_scale", map[string]any{"serviceHostname": "devpool", "maxContainers": 4})
@@ -94,7 +94,7 @@ func TestScaleTool_PoolAlreadyPastThePreviewPorts_NonRaiseScalesAndSaysSo(t *tes
 	t.Cleanup(hs.Close)
 	factory := func(_, token string) ops.SwarmAPI { return platform.NewSwarmClient(hs.URL, token, hs.Client()) }
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	RegisterScale(srv, client, "proj-1", nil, WithPoolOrchestratorsForScale(stateDir, factory))
+	RegisterScale(srv, client, "proj-1", runtime.Info{}, nil, WithPoolOrchestratorsForScale(stateDir, factory))
 	writeLeaseRecordFile(t, stateDir, "devpool", "svc-pool", "c-3", 3, "feat-x")
 
 	res := callTool(t, srv, "zerops_scale", map[string]any{"serviceHostname": "devpool", "minRam": 4})

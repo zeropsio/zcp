@@ -77,6 +77,9 @@ func handleBootstrapComplete(ctx context.Context, engine *workflow.Engine, clien
 	if input.Step == "discover" {
 		if bootstrapSessionRoute(engine) == workflow.BootstrapRouteAdopt {
 			existing, listErr := ops.ListProjectServices(ctx, client, projectID)
+			if listErr == nil {
+				existing, listErr = passPreviews(ctx, client, rt.MateEnabled, existing)
+			}
 			if listErr != nil {
 				return convertError(platform.NewPlatformError(
 					platform.ErrAPIError,

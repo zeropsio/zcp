@@ -10,6 +10,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/runtime"
 )
 
 func TestScaleTool_Success(t *testing.T) {
@@ -18,7 +19,7 @@ func TestScaleTool_Success(t *testing.T) {
 		WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "api"}})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	RegisterScale(srv, mock, "proj-1", nil)
+	RegisterScale(srv, mock, "proj-1", runtime.Info{}, nil)
 
 	result := callTool(t, srv, "zerops_scale", map[string]any{
 		"serviceHostname": "api",
@@ -56,7 +57,7 @@ func TestScaleTool_PollsToFinished(t *testing.T) {
 		})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	RegisterScale(srv, mock, "proj-1", nil)
+	RegisterScale(srv, mock, "proj-1", runtime.Info{}, nil)
 
 	result := callTool(t, srv, "zerops_scale", map[string]any{
 		"serviceHostname": "api",
@@ -87,7 +88,7 @@ func TestScaleTool_WithDisk(t *testing.T) {
 		WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "db"}})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	RegisterScale(srv, mock, "proj-1", nil)
+	RegisterScale(srv, mock, "proj-1", runtime.Info{}, nil)
 
 	result := callTool(t, srv, "zerops_scale", map[string]any{
 		"serviceHostname": "db",
@@ -106,7 +107,7 @@ func TestScaleTool_WithThresholds(t *testing.T) {
 		WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "api"}})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	RegisterScale(srv, mock, "proj-1", nil)
+	RegisterScale(srv, mock, "proj-1", runtime.Info{}, nil)
 
 	result := callTool(t, srv, "zerops_scale", map[string]any{
 		"serviceHostname":   "api",
@@ -137,7 +138,7 @@ func TestScaleTool_ThresholdOnly(t *testing.T) {
 		WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "api"}})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	RegisterScale(srv, mock, "proj-1", nil)
+	RegisterScale(srv, mock, "proj-1", runtime.Info{}, nil)
 
 	result := callTool(t, srv, "zerops_scale", map[string]any{
 		"serviceHostname": "api",
@@ -162,7 +163,7 @@ func TestScaleTool_MissingService(t *testing.T) {
 	mock := platform.NewMock()
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	RegisterScale(srv, mock, "proj-1", nil)
+	RegisterScale(srv, mock, "proj-1", runtime.Info{}, nil)
 
 	// SDK schema validation rejects missing required "serviceHostname" field.
 	err := callToolMayError(t, srv, "zerops_scale", map[string]any{
@@ -178,7 +179,7 @@ func TestScaleTool_EmptyServiceHostname(t *testing.T) {
 	mock := platform.NewMock()
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	RegisterScale(srv, mock, "proj-1", nil)
+	RegisterScale(srv, mock, "proj-1", runtime.Info{}, nil)
 
 	result := callTool(t, srv, "zerops_scale", map[string]any{
 		"serviceHostname": "",
@@ -227,7 +228,7 @@ func TestScaleTool_SteersTheGroupRecipe(t *testing.T) {
 				return tt.steer
 			}
 			srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-			RegisterScale(srv, mock, "proj-1", steer)
+			RegisterScale(srv, mock, "proj-1", runtime.Info{}, steer)
 			result := callTool(t, srv, "zerops_scale", map[string]any{"serviceHostname": "api", "minRam": 2})
 			var parsed map[string]any
 			_ = json.Unmarshal([]byte(getTextContent(t, result)), &parsed)
@@ -250,7 +251,7 @@ func TestScaleTool_FinishedScaleReportsTheEffectiveValuesAndNamesTheClamp(t *tes
 		WithProcess(&platform.Process{ID: "proc-scale-1", Status: statusFinished, ActionName: "scale"})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	RegisterScale(srv, mock, "proj-1", nil)
+	RegisterScale(srv, mock, "proj-1", runtime.Info{}, nil)
 
 	result := callTool(t, srv, "zerops_scale", map[string]any{
 		"serviceHostname": "webdev",
@@ -281,7 +282,7 @@ func TestScaleTool_FinishedScaleReportsTheEffectiveValuesAndNamesTheClamp(t *tes
 func TestScaleTool_Description_NamesPools(t *testing.T) {
 	t.Parallel()
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	RegisterScale(srv, platform.NewMock(), "proj-1", nil)
+	RegisterScale(srv, platform.NewMock(), "proj-1", runtime.Info{}, nil)
 
 	st, ct := mcp.NewInMemoryTransports()
 	ss, err := srv.Connect(t.Context(), st, nil)
@@ -319,7 +320,7 @@ func TestScaleTool_Pool_ResultCarriesTheContainerCountNotice(t *testing.T) {
 		CustomAutoscaling:    &platform.CustomAutoscaling{HorizontalMinCount: 1, HorizontalMaxCount: 4},
 	}})
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	RegisterScale(srv, mock, "proj-1", nil)
+	RegisterScale(srv, mock, "proj-1", runtime.Info{}, nil)
 
 	result := callTool(t, srv, "zerops_scale", map[string]any{"serviceHostname": "pool", "minContainers": 0, "maxContainers": 4})
 	if result.IsError {

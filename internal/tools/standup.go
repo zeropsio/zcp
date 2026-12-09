@@ -675,10 +675,14 @@ func pairHosts(p workflow.MateTierPair) []string {
 }
 
 // liveServices reads the project's services straight from the database — the
-// only read that tells a runtime imported empty from a deployed one.
+// only read that tells a runtime imported empty from a deployed one. A
+// change's preview is passed by: it never stands for a tier's half.
 func (d standupDeps) liveServices(ctx context.Context) (map[string]*platform.ServiceStack, error) {
 	services, err := d.batch.client.ListServicesDirect(ctx, d.batch.projectID)
 	if err != nil {
+		return nil, fmt.Errorf("list services: %w", err)
+	}
+	if services, err = passPreviews(ctx, d.batch.client, d.batch.rtInfo.MateEnabled, services); err != nil {
 		return nil, fmt.Errorf("list services: %w", err)
 	}
 	live := make(map[string]*platform.ServiceStack, len(services))

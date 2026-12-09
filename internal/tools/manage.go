@@ -6,6 +6,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/runtime"
 )
 
 // manageResponse wraps a Process with NextActions for the MCP response.
@@ -21,8 +22,9 @@ type ManageInput struct {
 	ServiceHostname string `json:"serviceHostname" jsonschema:"Hostname of the service to manage."`
 }
 
-// RegisterManage registers the zerops_manage tool.
-func RegisterManage(srv *mcp.Server, client platform.Client, projectID string) {
+// RegisterManage registers the zerops_manage tool. In a Mate it refuses a
+// change's preview (refuseKeptService).
+func RegisterManage(srv *mcp.Server, client platform.Client, projectID string, rt runtime.Info) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "zerops_manage",
 		Description: "Manage service lifecycle: start, stop, restart, reload. After an env change restart, NOT reload — a runtime keeps its boot env; PHP-FPM keeps its boot config. reload (~4s) is for graceful config/code reloads. A Zerops Box is the opposite: reload applies an API key change, keeping sandboxes running; restart/stop kill them.",
@@ -41,6 +43,9 @@ func RegisterManage(srv *mcp.Server, client platform.Client, projectID string) {
 			return convertError(platform.NewPlatformError(
 				platform.ErrServiceRequired, "Service hostname is required",
 				"Provide serviceHostname parameter")), nil, nil
+		}
+		if err := refuseKeptService(ctx, client, projectID, "", rt.MateEnabled, input.ServiceHostname, ""); err != nil {
+			return convertError(err), nil, nil
 		}
 
 		onProgress := buildProgressCallback(ctx, req)
