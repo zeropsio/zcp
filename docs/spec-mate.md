@@ -2841,10 +2841,9 @@ zcp enables the subdomain after the service's first deploy, before which Zerops 
 public address. Its address is its zerops.app subdomain on the port its readiness check uses,
 written as §10.10 writes a tier's address (`https://<hostname>-${zeropsSubdomainHost}-<port>.`
 and the project's domain, no `-<port>` for port 80), so it is known before the service exists. A
-part with no HTTP port has no subdomain and no address. (Live-verified 2026-12-09: an import
-creates a service in about 1.5 s; `zcli push --setup <name>` deploys a named setup into a
-differently named service; a stopped service answers 502, and after a start the subdomain answers
-on its first request.)
+part with no HTTP port has no subdomain and no address. (Live-verified 2026-12-09:
+`zcli push --setup <name>` deploys a named setup into a differently named service; a stopped
+service answers 502, and after a start the subdomain answers on its first request.)
 
 **Wiring.** A part's preview is deployed from a copy of its source's zerops.yaml in which only the
 deployed setup's `run.envVariables` change: each variable the source's declaration names in
