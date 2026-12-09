@@ -293,6 +293,7 @@ func TestMateWatch_RBDevread_OneWakeReadsStateOnce(t *testing.T) {
 }
 
 // witness: internal/tools/mate_state_reads.go | if _, ok := answer.Heard(); ok { → if _, ok := answer.Heard(); !ok {
+// witness: internal/tools/mate_state_reads.go | previous = names → _ = names
 func TestMateStateShare_RBShare_OneReadPerNamedMoveForBothObservers(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -311,13 +312,16 @@ func TestMateStateShare_RBShare_OneReadPerNamedMoveForBothObservers(t *testing.T
 			reads       int
 		}{
 			{name: "the service's start", reads: 1},
-			{name: "the link came up", names: `"link":"linked","builds":[],"merged":[]`},
+			{name: "a replacement with the link up", names: `"link":"linked","builds":[],"merged":[]`},
 			{name: "a Preview build delivered", names: `"link":"linked","builds":["b1"],"merged":[]`, reads: 1},
 			{name: "a merge delivered", names: `"link":"linked","builds":["b1"],"merged":["m1"]`, reads: 1},
 			{name: "the link went down", names: `"link":"not-linked","reason":"closed","builds":["b1"],"merged":["m1"]`},
 			{name: "a build HQ did not answer the read of", names: `"link":"linked","builds":["b1","b2"],"merged":["m1"]`, down: true, reads: 1},
 			{name: "the link after an unanswered read", names: `"link":"not-linked","reason":"closed","builds":["b1","b2"],"merged":["m1"]`, reads: 1},
-			{name: "the link after it was answered", names: `"link":"linked","builds":["b1","b2"],"merged":["m1"]`},
+			{name: "the link opened after it was answered", names: `"link":"linked","builds":["b1","b2"],"merged":["m1"]`, reads: 1},
+			{name: "a closed preview delivered", names: `"link":"linked","builds":["b1","b2"],"merged":["m1"],"ended":[],"closed":["c1"]`, reads: 1},
+			{name: "an ended change delivered", names: `"link":"linked","builds":["b1","b2"],"merged":["m1"],"ended":["e1"],"closed":["c1"]`, reads: 1},
+			{name: "a replacement naming nothing new", names: `"link":"linked","builds":["b1","b2"],"merged":["m1"],"ended":["e1"],"closed":["c1"]`},
 		} {
 			answer = hq.HeardMateRead(hq.MateState{})
 			if step.down {

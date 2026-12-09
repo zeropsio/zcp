@@ -11,11 +11,10 @@ import (
 // ShareMateState is the Mate's service's one watch of the state file its
 // server replaces (docs/spec-mate.md §2.8). It asks HQ for the Mate's state
 // once at its start, and once at each replacement of the file that names a
-// Preview build or a merge the file of its last read HQ answered did not
+// delivery the file of its last read HQ answered did not or opens the link
 // (hq.MateStateNamed.Moved), and hands that one read to every reader: the dev
 // git observer (KeepMateDevGit) and the Preview build observer
-// (KeepMatePreviewBuild). A replacement that moved only the link reads
-// nothing. Each reader has room for one read; a newer read replaces one not
+// (KeepMatePreviewBuild). Any other replacement reads nothing. Each reader has room for one read; a newer read replaces one not
 // yet taken. The readers close when the watch ends. A container that is no
 // Mate returns at once, as its observers do.
 func ShareMateState(ctx context.Context, env func() func(string) string, log func(string), readers ...chan hq.MateRead) {
@@ -51,7 +50,8 @@ func shareMateState(ctx context.Context, changed <-chan struct{}, named func() h
 			handOver(reader, answer)
 		}
 	}
-	ask(named())
+	previous := named()
+	ask(previous)
 	for {
 		select {
 		case <-ctx.Done():
@@ -60,9 +60,11 @@ func shareMateState(ctx context.Context, changed <-chan struct{}, named func() h
 			if !open {
 				return
 			}
-			if names := named(); names.Moved(heard) {
+			names := named()
+			if names.Moved(heard, &previous) {
 				ask(names)
 			}
+			previous = names
 		}
 	}
 }

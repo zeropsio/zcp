@@ -25,7 +25,8 @@ type MateStateSource interface {
 }
 
 // MateStatePath is the file the server replaces on each change of its link's
-// standing and on each Preview build or merge HQ delivers (docs/spec-mate.md §2.8).
+// standing and on each Preview build, merge, ended change and closed preview
+// HQ delivers (docs/spec-mate.md §2.8).
 func MateStatePath() string {
 	return filepath.Join(runtime.HomeDir(), ".zcp", "hq", "state.json")
 }
@@ -62,13 +63,14 @@ func (s hqMateStateSource) Watch(ctx context.Context) (<-chan struct{}, error) {
 func (s hqMateStateSource) Named() MateStateNamed { return readMateStateNamed(s.file) }
 
 // MateStateNamed is what one version of the Mate's state file names
-// (docs/spec-mate.md §2.8): the IDs of the Preview builds and of the merges HQ
-// delivered. merges is whether the file names merges at all: one without
-// `merged` is a server's that names no merge, and one zcp cannot read names
-// nothing it can rely on.
+// (docs/spec-mate.md §2.8): its link's standing and the IDs of the Preview
+// builds, merges, ended changes and closed previews HQ delivered. merges is
+// whether the file names merges at all: one without `merged` is a server's
+// that names no merge, and one zcp cannot read names nothing it can rely on.
 type MateStateNamed struct {
-	builds, merged []string
-	merges         bool
+	link                          string
+	builds, merged, ended, closed []string
+	merges                        bool
 }
 
 func readMateStateNamed(path string) MateStateNamed {
@@ -77,13 +79,16 @@ func readMateStateNamed(path string) MateStateNamed {
 		return MateStateNamed{}
 	}
 	var file struct {
+		Link   string    `json:"link"`
 		Builds []string  `json:"builds"`
 		Merged *[]string `json:"merged"`
+		Ended  []string  `json:"ended"`
+		Closed []string  `json:"closed"`
 	}
 	if json.Unmarshal(raw, &file) != nil || file.Merged == nil {
-		return MateStateNamed{}
+		return MateStateNamed{link: file.Link}
 	}
-	return MateStateNamed{builds: file.Builds, merged: *file.Merged, merges: true}
+	return MateStateNamed{link: file.Link, builds: file.Builds, merged: *file.Merged, ended: file.Ended, closed: file.Closed, merges: true}
 }
 
 // ReadMateLink is the link's standing the state file at path names: `link`
@@ -105,28 +110,33 @@ func ReadMateLink(path string) (link, reason string) {
 }
 
 // Moved reports whether a replacement of the state file naming n asks HQ for
-// the Mate's state, heard being what the file named at zcp's last read HQ
-// answered, nil before one: a file that names no merges asks each time, any
-// other only when it names a Preview build or a merge heard did not. A
-// replacement that moved only the link's standing asks nothing: a delivery
-// HQ could not hand over while the link was down arrives named on its next
-// link.
-func (n MateStateNamed) Moved(heard *MateStateNamed) bool {
+// the Mate's state. heard is what the file named at zcp's last read HQ
+// answered, nil before one; previous is what it named at the replacement
+// before this one, nil before one. A file that names no merges asks each
+// time; any other asks when it names a Preview build, merge, ended change or
+// closed preview heard did not, or when its link turned linked from anything
+// else: a delivery HQ could not hand over while the link was down arrives
+// named on its next link, and the read at the link's opening covers one that
+// expired. Any other replacement asks nothing.
+func (n MateStateNamed) Moved(heard, previous *MateStateNamed) bool {
 	if !n.merges || heard == nil {
 		return true
 	}
-	for _, id := range n.builds {
-		if !slices.Contains(heard.builds, id) {
-			return true
-		}
+	if n.link == MateLinked && (previous == nil || previous.link != MateLinked) {
+		return true
 	}
-	for _, id := range n.merged {
-		if !slices.Contains(heard.merged, id) {
-			return true
+	for _, ids := range [][2][]string{{n.builds, heard.builds}, {n.merged, heard.merged}, {n.ended, heard.ended}, {n.closed, heard.closed}} {
+		for _, id := range ids[0] {
+			if !slices.Contains(ids[1], id) {
+				return true
+			}
 		}
 	}
 	return false
 }
+
+// MateLinked is the state file's `link` while the Mate's link to HQ is open.
+const MateLinked = "linked"
 
 // Read is HQ's answer now. HQ not answering is an UnavailableError cause,
 // never an earlier state.
