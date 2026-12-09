@@ -8,6 +8,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -61,6 +64,19 @@ func (l *hqLab) leaseOf(pool string, number int, branch string) string {
 	}
 	writeHQLeaseRecord(l.t, l.stateDir, pool, number, repo, branch)
 	return fmt.Sprintf("%s-%d", pool, number)
+}
+
+// leaseCheckoutOf gives the lab a host for alias: its own checkout of branch
+// as pushed from the pair, as an acquire leaves the lease's /var/www.
+func (l *hqLab) leaseCheckoutOf(alias, branch string) {
+	l.t.Helper()
+	dir := filepath.Join(l.t.TempDir(), alias)
+	cmd := exec.CommandContext(l.t.Context(), "git", "clone", "-q", "--branch", branch, l.pair, dir) //nolint:gosec // G204: a test's own git
+	cmd.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		l.t.Fatalf("cloning %s for %s: %v\n%s", branch, alias, err, out)
+	}
+	l.ssh.dirs[alias] = dir
 }
 
 // branchesOf is the ledger's changes as "#n@branch", by number.
@@ -136,6 +152,7 @@ func TestOpenChange_FromLeaseAlias(t *testing.T) {
 	lab.wire()
 	alias := lab.leaseOf("hqpool", 4, "badge")
 	lab.pushFromMain("badge", map[string]string{"badge.js": "the badge\n"})
+	lab.leaseCheckoutOf(alias, "badge")
 
 	answer, text, isError := lab.openFrom(alias, "", "Show a test badge")
 
