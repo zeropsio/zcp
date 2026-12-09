@@ -7,7 +7,7 @@ import (
 
 // witness: internal/topology/preview.go | part := strings.TrimSuffix(stage, "stage") → part := stage
 // witness: internal/topology/preview.go | for try := 1; try <= 9; try++ { → for try := 1; try <= 8; try++ {
-func TestPreviewServiceName_PVName_FitsAndAvoidsTakenNames(t *testing.T) {
+func TestPreviewServiceName_CPName_FitsAndAvoidsTakenNames(t *testing.T) {
 	t.Parallel()
 	all := []string{"apic15", "apic15x2", "apic15x3", "apic15x4", "apic15x5", "apic15x6", "apic15x7", "apic15x8"}
 	for _, tc := range []struct {
@@ -33,7 +33,7 @@ func TestPreviewServiceName_PVName_FitsAndAvoidsTakenNames(t *testing.T) {
 
 // witness: internal/topology/preview.go | mark.Role != PreviewChanged && mark.Role != PreviewCaller → mark.Role == ""
 // witness: internal/topology/preview.go | decoder.DisallowUnknownFields() → decoder.UseNumber()
-func TestParsePreviewMark_PVMark_OnlyAWholeMarkReads(t *testing.T) {
+func TestParsePreviewMark_CPMark_OnlyAWholeMarkReads(t *testing.T) {
 	t.Parallel()
 	want := PreviewMark{Repo: "code", Number: 15, Part: "apistage", Role: PreviewChanged}
 	if got, ok := ParsePreviewMark(want.Encode()); !ok || got != want {
