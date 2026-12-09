@@ -32,9 +32,7 @@ const (
 	previewPhaseHealth      = "health"
 	previewStarted          = "started"
 	previewPassed           = "passed"
-	previewStageWait        = "stage"
-	previewStageLocked      = "stage_lock"
-	previewStageUnavailable = "stage_unavailable"
+	previewWaitUnavailable  = "unavailable"
 	previewBuildEndedReason = "build_ended"
 )
 
@@ -61,43 +59,26 @@ func previewAdmission(build hq.PreviewBuild) previewAction {
 func hasPreviewBuilds(repo string) bool { return repo != hq.RecipeRepo }
 
 type previewObservation struct {
-	step       hq.PreviewBuildStep
-	waitReason string
-	holder     string
-	held       bool // the run holds its stages: the wait is over
-	tries      int
-	now        time.Time
+	step        hq.PreviewBuildStep
+	unavailable bool // Zerops or a part's service did not answer
+	tries       int
+	now         time.Time
 }
 
 // previewNextReport is the report state machine. A report replaces the visible
 // steps, so a part can complete its current phase or start its next one. Older
 // observations and duplicates cannot change what was already acknowledged.
-// A stage that does not answer has three retry times, and a held one none.
+// What does not answer has three retry times.
 func previewNextReport(last hq.PreviewBuildProgress, observed previewObservation) (*hq.PreviewBuildProgress, hq.PreviewBuildState) {
 	next := last
 	next.Sequence++
-	next.Holder = ""
-	if observed.waitReason == previewStageLocked {
-		// It ends with the stage's holder, at no time the run knows.
-		next.Wait, next.Reason, next.RetryAt = previewStageWait, previewStageLocked, ""
-		next.Holder = observed.holder
-		return &next, hq.PreviewBuildBuilding
-	}
-	if observed.waitReason != "" {
+	if observed.unavailable {
 		delay := reviewRetryDelay(observed.tries)
 		if delay == 0 {
 			return nil, hq.PreviewBuildUnavailable
 		}
-		next.Wait, next.Reason = previewStageWait, observed.waitReason
+		next.Wait = previewWaitUnavailable
 		next.RetryAt = observed.now.Add(delay).UTC().Format(time.RFC3339Nano)
-		return &next, hq.PreviewBuildBuilding
-	}
-
-	if observed.held {
-		if last.Wait == "" {
-			return nil, hq.PreviewBuildBuilding
-		}
-		next.Wait, next.Reason, next.RetryAt = "", "", ""
 		return &next, hq.PreviewBuildBuilding
 	}
 
@@ -122,7 +103,7 @@ func previewNextReport(last hq.PreviewBuildProgress, observed previewObservation
 		next.Steps = slices.Clone(last.Steps)
 		next.Steps[index] = step
 	}
-	next.Wait, next.Reason, next.RetryAt = "", "", ""
+	next.Wait, next.RetryAt = "", ""
 	return &next, hq.PreviewBuildBuilding
 }
 
@@ -229,8 +210,9 @@ type previewPartState uint8
 
 const (
 	partUnread previewPartState = iota
+	partToCreate
 	partToSubmit
-	partSubmitted // the stage has this run's candidate, or may get it
+	partSubmitted // the service has this run's candidate, or may get it
 	partBuilding
 	partProbing
 	partPassed
@@ -241,13 +223,16 @@ const (
 type previewSeen uint8
 
 const (
-	seenNothing  previewSeen = iota // the stage did not answer
-	seenAbsent                      // the stage has no candidate of this build
+	seenNothing  previewSeen = iota // Zerops or the part's service did not answer
+	seenMissing                     // the change has no service of the part
+	seenAbsent                      // the service has no candidate of this build
 	seenInactive                    // its candidate neither serves nor builds
 	seenLive                        // its candidate's build is live
 	seenActive
 	seenFailed
-	seenGivenUp // the run gave the stages up and holds them again
+	importAsked   // the import was answered, or asked and its answer lost
+	importRefused // no hostname is free, or Zerops refused the import
+	importUnasked
 	submitAccepted
 	submitLost    // asked, and the answer is lost
 	submitRefused // the source cannot be built
@@ -264,12 +249,14 @@ func nextPart(state previewPartState, seen previewSeen) previewPartState {
 	switch {
 	case state == partFailed:
 		return partFailed
-	case seen == seenGivenUp && (state == partUnread || state == partToSubmit):
-		return partUnread
-	case seen == seenGivenUp:
-		return partSubmitted
 	case state == partPassed:
 		return partPassed
+	case state == partUnread && seen == seenMissing:
+		return partToCreate
+	case state == partToCreate && seen == importRefused:
+		return partFailed
+	case state == partToCreate:
+		return partUnread
 	case reading && seen == seenActive:
 		return partProbing
 	case reading && seen == seenFailed:

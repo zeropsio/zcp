@@ -206,13 +206,12 @@ func runStudioDeploy(args []string) {
 		}
 	}
 	mateEnabled := runtime.DetectFrom(mate.LiveLookup(mate.LiveEnvStorePath)).MateEnabled
-	releaseStage, err := tools.LockMateDeploy(ctx, client, projectID, runtime.ContainerStateDir, *service, mateEnabled)
-	if err != nil {
+	if err := tools.PrepareMateDeploy(ctx, client, projectID, runtime.ContainerStateDir, *service, mateEnabled); err != nil {
 		fmt.Fprintf(os.Stderr, "deploy: %v\n", err)
 		os.Exit(1)
 	}
 
-	result, err := deployStudioAndWait(ctx, client, projectID, authInfo, *service, setupName, *workingDir, onProgress, releaseStage)
+	result, err := deployStudioAndWait(ctx, client, projectID, authInfo, *service, setupName, *workingDir, onProgress)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "deploy: %v\n", err)
 		os.Exit(1)
@@ -220,10 +219,7 @@ func runStudioDeploy(args []string) {
 	emitJSON(result)
 }
 
-func deployStudioAndWait(ctx context.Context, client platform.Client, projectID string, authInfo *auth.Info, service, setup, workingDir string, onProgress ops.ProgressCallback, release func()) (*ops.DeployResult, error) {
-	if release != nil {
-		defer release()
-	}
+func deployStudioAndWait(ctx context.Context, client platform.Client, projectID string, authInfo *auth.Info, service, setup, workingDir string, onProgress ops.ProgressCallback) (*ops.DeployResult, error) {
 	result, err := ops.DeployLocal(ctx, client, projectID, *authInfo, service, setup, workingDir, "")
 	if err != nil {
 		return nil, fmt.Errorf("deploy local: %w", err)

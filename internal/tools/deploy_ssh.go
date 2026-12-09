@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sort"
 	"strings"
 	"time"
 
@@ -315,11 +314,9 @@ func RegisterDeploySSH(
 			if blocked := validateAppVersionParam(input.AppVersion); blocked != nil {
 				return blocked, nil, nil
 			}
-			release, err := LockMateDeploy(ctx, client, projectID, stateDir, input.TargetService, rtInfo.MateEnabled)
-			if err != nil {
+			if err := PrepareMateDeploy(ctx, client, projectID, stateDir, input.TargetService, rtInfo.MateEnabled); err != nil {
 				return convertError(err, WithRecoveryStatus()), nil, nil
 			}
-			defer release()
 			// A non-"latest" value is an appVersion id: rollback
 			// (docs/spec-workflows.md §12.6 GF-8), not the R2 newest-only
 			// recovery below.
@@ -448,11 +445,9 @@ func RegisterDeploySSH(
 			configFile = resolved.configFile
 		}
 
-		release, err := lockMateDeployInput(ctx, client, projectID, stateDir, input, rtInfo.MateEnabled, fromLease)
-		if err != nil {
+		if err := prepareMateDeployInput(ctx, client, projectID, stateDir, input, rtInfo.MateEnabled, fromLease); err != nil {
 			return convertError(err, WithRecoveryStatus()), nil, nil
 		}
-		defer release()
 
 		// Route: git-push strategy pushes to the external git remote, then
 		// follows the integration-triggered build to terminal (§6.1 watch).
@@ -464,68 +459,41 @@ func RegisterDeploySSH(
 	})
 }
 
-func lockMateDeployInput(ctx context.Context, client platform.Client, projectID, stateDir string, input DeploySSHInput, enabled, fromLease bool) (func(), error) {
+func prepareMateDeployInput(ctx context.Context, client platform.Client, projectID, stateDir string, input DeploySSHInput, enabled, fromLease bool) error {
 	targets := []string{input.TargetService}
 	if enabled && input.Strategy == deployStrategyGitPush {
 		meta, _ := workflow.FindServiceMeta(stateDir, input.TargetService)
 		targets = deployBuildHosts(input.TargetService, anticipatedBuilds(meta))
 	}
-	return lockMateDeploys(ctx, client, projectID, stateDir, targets, enabled, fromLease)
+	return prepareMateDeploys(ctx, client, projectID, stateDir, targets, enabled, fromLease)
 }
 
-// LockMateDeploy resolves the hostname and prepares the target under the
-// shared service lock. It also orders a Mate deploy without pair metadata.
-func LockMateDeploy(ctx context.Context, client platform.Client, projectID, stateDir, hostname string, enabled bool) (func(), error) {
-	return lockMateDeploys(ctx, client, projectID, stateDir, []string{hostname}, enabled, false)
+// PrepareMateDeploy resolves the hostname and prepares the target for a
+// Mate's deploy (ops.PrepareDeploy), also one without pair metadata.
+func PrepareMateDeploy(ctx context.Context, client platform.Client, projectID, stateDir, hostname string, enabled bool) error {
+	return prepareMateDeploys(ctx, client, projectID, stateDir, []string{hostname}, enabled, false)
 }
 
-// A git push may build every stage of a pair. Their ids determine lock order,
-// so two multi-stage writers cannot hold the same locks in opposite orders.
-func lockMateDeploys(ctx context.Context, client platform.Client, projectID, stateDir string, hostnames []string, enabled, fromLease bool) (func(), error) {
+// prepareMateDeploys prepares every service a Mate's deploy builds: a git
+// push may build every stage of a pair.
+func prepareMateDeploys(ctx context.Context, client platform.Client, projectID, stateDir string, hostnames []string, enabled, fromLease bool) error {
 	if !enabled {
-		return func() {}, nil
+		return nil
 	}
 	services, err := ops.ListProjectServices(ctx, client, projectID)
 	if err != nil {
-		return nil, fmt.Errorf("resolve deploy targets: %w", err)
+		return fmt.Errorf("resolve deploy targets: %w", err)
 	}
-	targets := make(map[string]*platform.ServiceStack, len(hostnames))
 	for _, hostname := range hostnames {
-		service, err := ops.FindService(services, hostname)
+		target, err := ops.FindService(services, hostname)
 		if err != nil {
-			return nil, fmt.Errorf("resolve deploy target %s: %w", hostname, err)
+			return fmt.Errorf("resolve deploy target %s: %w", hostname, err)
 		}
-		targets[service.ID] = service
-	}
-	ids := make([]string, 0, len(targets))
-	for id := range targets {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
-	var releases []func()
-	releaseAll := func() {
-		for i := len(releases) - 1; i >= 0; i-- {
-			releases[i]()
+		if err := ops.PrepareDeploy(ctx, client, projectID, target, stageDeployTarget(stateDir, target.Name, fromLease)); err != nil {
+			return fmt.Errorf("prepare deploy to %s: %w", target.Name, err)
 		}
 	}
-	lockCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
-	defer cancel()
-	for _, id := range ids {
-		release, err := ops.LockStage(lockCtx, stateDir, id)
-		if err != nil {
-			releaseAll()
-			return nil, fmt.Errorf("order deploy %s: %w", targets[id].Name, err)
-		}
-		releases = append(releases, release)
-	}
-	for _, id := range ids {
-		target := targets[id]
-		if err := ops.PrepareLockedDeploy(ctx, client, projectID, target, stageDeployTarget(stateDir, target.Name, fromLease)); err != nil {
-			releaseAll()
-			return nil, fmt.Errorf("prepare deploy to %s: %w", target.Name, err)
-		}
-	}
-	return releaseAll, nil
+	return nil
 }
 
 // A lease deploys to a stage even if adopt did not record it as one (DP-8).

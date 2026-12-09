@@ -188,7 +188,10 @@ type MateChange struct {
 	AcceptedHead    *string `json:"acceptedHead"`
 	AcceptedVersion int     `json:"acceptedVersion,omitempty"`
 	// PreviewBuild is HQ's latest build of the working head on an open change.
-	PreviewBuild  *PreviewBuild  `json:"previewBuild,omitempty"`
+	PreviewBuild *PreviewBuild `json:"previewBuild,omitempty"`
+	// Previews is whether the open change's previews run (PreviewsRun) or are
+	// stopped (PreviewsStop); "" on a settled change (docs/spec-mate.md §2.8e).
+	Previews      string         `json:"previews,omitempty"`
 	ChecksGivenUp *ChecksGivenUp `json:"checksGivenUp,omitempty"`
 	// UpdatedAt is when HQ last changed its record of the change, RFC 3339;
 	// "" from an HQ older than it.
@@ -207,6 +210,13 @@ type MateChange struct {
 	Problems         []Problem         `json:"problems,omitempty"`
 	RecipeValidation *RecipeValidation `json:"recipeValidation,omitempty"`
 }
+
+// What HQ wants of an open change's previews: running while its current
+// revision is its latest Accepted version's, stopped otherwise.
+const (
+	PreviewsRun  = "run"
+	PreviewsStop = "stop"
+)
 
 // ChecksGivenUp is HQ's reason for handing off the accepted head's checks.
 type ChecksGivenUp struct {

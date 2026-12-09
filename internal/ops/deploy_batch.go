@@ -30,8 +30,8 @@ type DeployBatchTarget struct {
 	// (zerops.yaml or zerops.yml); the target's failure classification
 	// names it. Not an input either.
 	ConfigFile string `json:"-"`
-	// LockVersion orders this Mate writer with other writers of the target.
-	LockVersion bool `json:"-"`
+	// Prepare readies the target of a Mate's deploy (PrepareDeploy).
+	Prepare bool `json:"-"`
 	// Stage marks the target as a Mate's stage.
 	Stage bool `json:"-"`
 }
@@ -147,7 +147,7 @@ func DeployBatchSSH(
 				entry.EndedAt = time.Now().UTC().Format(time.RFC3339)
 				entries[idx] = entry
 			}()
-			if tgt.LockVersion {
+			if tgt.Prepare {
 				var target *platform.ServiceStack
 				var err error
 				if services == nil {
@@ -156,16 +156,10 @@ func DeployBatchSSH(
 					target, err = FindService(services, tgt.TargetService)
 				}
 				if err != nil {
-					entry.failed(fmt.Errorf("resolve stage writer target: %w", err))
+					entry.failed(fmt.Errorf("resolve the deploy target: %w", err))
 					return
 				}
-				release, err := LockStage(ctx, stateDir, target.ID)
-				if err != nil {
-					entry.failed(err)
-					return
-				}
-				defer release()
-				if err := PrepareLockedDeploy(ctx, client, projectID, target, tgt.Stage); err != nil {
+				if err := PrepareDeploy(ctx, client, projectID, target, tgt.Stage); err != nil {
 					entry.failed(err)
 					return
 				}

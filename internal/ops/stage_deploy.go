@@ -2,45 +2,16 @@ package ops
 
 import (
 	"context"
-	"crypto/sha256"
 	"fmt"
-	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/ops/bundle"
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
-// LockStage orders stage writers with a five-minute acquisition budget.
-func LockStage(ctx context.Context, stateDir, serviceID string) (func(), error) {
-	wait, cancel := context.WithTimeout(ctx, 5*time.Minute)
-	defer cancel()
-	return LockStageUntil(wait, stateDir, serviceID, nil)
-}
-
-// LockStageUntil orders zcp writers of a service's stage version across
-// processes until ctx ends. onWait is called once if another writer holds it.
-func LockStageUntil(ctx context.Context, stateDir, serviceID string, onWait func()) (func(), error) {
-	if stateDir == "" || serviceID == "" {
-		return nil, fmt.Errorf("lock stage: state directory and service id are required")
-	}
-	dir := filepath.Join(stateDir, "stage-locks")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, fmt.Errorf("lock stage: create directory: %w", err)
-	}
-	key := sha256.Sum256([]byte(serviceID))
-	path := filepath.Join(dir, fmt.Sprintf("%x.lock", key))
-	release, err := lockKey(ctx, path, "stage", onWait)
-	if err != nil {
-		return nil, fmt.Errorf("lock stage %s: %w", serviceID, err)
-	}
-	return release, nil
-}
-
-// PrepareLockedDeploy waits for other version writers and enforces the
-// stage's memory minimum before the caller submits a new deploy under its lock.
-func PrepareLockedDeploy(ctx context.Context, client platform.Client, projectID string, target *platform.ServiceStack, stage bool) error {
+// PrepareDeploy waits for other version writers of target and enforces the
+// stage's memory minimum before the caller submits a new deploy.
+func PrepareDeploy(ctx context.Context, client platform.Client, projectID string, target *platform.ServiceStack, stage bool) error {
 	if err := waitStageVersions(ctx, client, projectID, target.ID); err != nil {
 		return fmt.Errorf("wait for earlier deploys: %w", err)
 	}

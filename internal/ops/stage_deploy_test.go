@@ -2,7 +2,6 @@ package ops
 
 import (
 	"context"
-	"errors"
 	"slices"
 	"testing"
 
@@ -48,7 +47,7 @@ func TestCommitFlight_SVCommitFlight_RequestedHead_OrdersBuilds(t *testing.T) {
 	}
 }
 
-// witness: internal/ops/stage_lock.go | process.ActionName == actionStackBuild → process.ActionName != actionStackBuild
+// witness: internal/ops/stage_deploy.go | process.ActionName == actionStackBuild → process.ActionName != actionStackBuild
 func TestStageBuilds_SLPending_LiveBuilds_IdentifyTargets(t *testing.T) {
 	t.Parallel()
 	process := func(id, action, status, service string) platform.Process {
@@ -89,34 +88,6 @@ func TestCommitName_SVCommitName_WholeCommit_DistinguishesHeads(t *testing.T) {
 		if got := AppVersionName(tc.commit); got != tc.want {
 			t.Errorf("AppVersionName(%q) = %q, want %q", tc.commit, got, tc.want)
 		}
-	}
-}
-
-// SL-ORDER — Stage locks share one key only for the same service.
-// witness: internal/ops/stage_lock.go | key := sha256.Sum256([]byte(serviceID)) → key := sha256.Sum256([]byte("stage"))
-func TestStageLock_SLOrder_Services_SerializeIndependently(t *testing.T) {
-	// non-parallel: the parent must hold the lock until both subtests finish.
-	dir := t.TempDir()
-	release, err := LockStage(context.Background(), dir, "stage-a")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer release()
-	for _, tc := range []struct {
-		service string
-		blocked bool
-	}{{"stage-a", true}, {"stage-b", false}} {
-		t.Run(tc.service, func(t *testing.T) {
-			ctx, cancel := context.WithCancel(context.Background())
-			cancel()
-			unlock, err := LockStage(ctx, dir, tc.service)
-			if unlock != nil {
-				unlock()
-			}
-			if tc.blocked && !errors.Is(err, context.Canceled) || !tc.blocked && err != nil {
-				t.Fatalf("lock error = %v, blocked = %t", err, tc.blocked)
-			}
-		})
 	}
 }
 

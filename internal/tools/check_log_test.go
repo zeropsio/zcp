@@ -15,6 +15,7 @@ import (
 	"github.com/zeropsio/zcp/internal/hq/hqtest"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/topology"
 )
 
 type checkLogDoer func(*http.Request) (*http.Response, error)
@@ -167,8 +168,8 @@ func TestCheckLog_KLRepair_ReadsOnlyTheFailedRevisionAndPreservesReadiness(t *te
 			answer := hq.ChecksAnswer{Head: &tt.current, PreviewBuild: &hq.PreviewBuild{
 				Head: tt.failed, Origin: hq.PreviewBuildAccept, State: hq.PreviewBuildFailed,
 				Parts: []hq.PreviewBuildPart{{
-					PreviewStage: hq.PreviewStage{Part: "appstage", Setup: "app", Stage: "preview.example"},
-					Outcome:      "failed", Phase: tt.phase, AppVersionID: "v6",
+					PreviewPart: hq.PreviewPart{Repo: "code", Part: "appstage", Setup: "app", Role: topology.PreviewChanged}, Service: "appc7",
+					Outcome: "failed", Phase: tt.phase, AppVersionID: "v6",
 					Reason: "the readiness check GET /healthz on port 3000 did not pass",
 					Probe:  &hq.PreviewBuildProbe{URL: "https://preview.example/healthz", Status: &status, At: "2026-12-01T11:53:00Z"},
 				}},
@@ -285,7 +286,7 @@ func TestCheckLog_KL4_ListsReviewPartsBesideGitHubAndNamesSupersededHeads(t *tes
 		name, answer string
 		want         []string
 	}{
-		{"both sources", `{"head":"new","checks":[{"id":9,"name":"test","conclusion":"failure","url":"https://github.example/9"}],"previewBuild":{"head":"new","parts":[{"part":"apistage","setup":"api","stage":"api.example","outcome":"failed","phase":"build","appVersionId":"v1","reason":"compile failed"}]}}`, []string{"test: failure, check run 9", "Preview build failed", "setup api, stage api.example, phase build, app version v1: compile failed"}},
+		{"both sources", `{"head":"new","checks":[{"id":9,"name":"test","conclusion":"failure","url":"https://github.example/9"}],"previewBuild":{"head":"new","parts":[{"repo":"code","part":"apistage","setup":"api","role":"changed","service":"apic7","outcome":"failed","phase":"build","appVersionId":"v1","reason":"compile failed"}]}}`, []string{"test: failure, check run 9", "Preview build failed", "setup api, preview apic7, phase build, app version v1: compile failed"}},
 		{"superseded review", `{"head":"new","checks":[],"previewBuild":{"head":"old","parts":[{"part":"api","setup":"api","stage":"api","outcome":"failed","phase":"deploy","appVersionId":"v2","reason":"deploy failed"}]}}`, []string{"Preview build is for commit old. The branch is now at new", "setup api"}},
 	}
 	for _, tt := range tests {
@@ -306,14 +307,14 @@ func TestCheckLog_KL4_ListsReviewPartsBesideGitHubAndNamesSupersededHeads(t *tes
 }
 
 // witness: internal/tools/hq_check_log.go | if part.Setup != setup { → if part.Setup == setup {
-// witness: internal/tools/hq_check_log.go | projectID, part.Part, part.AppVersionID, 100 → projectID, part.Stage, part.AppVersionID, 100
+// witness: internal/tools/hq_check_log.go | projectID, part.Service, part.AppVersionID, 100 → projectID, part.Setup, part.AppVersionID, 100
 func TestCheckLog_KL5_ReadsTheNamedReviewPartAndKeepsReadFailuresDistinct(t *testing.T) {
 	t.Parallel()
 	status := 503
 	head := "new"
 	checks := hq.ChecksAnswer{Head: &head, PreviewBuild: &hq.PreviewBuild{Head: "old", Parts: []hq.PreviewBuildPart{
-		{PreviewStage: hq.PreviewStage{Part: "stage", Setup: "api", Stage: "stage.example"}, Outcome: "failed", Phase: "build", AppVersionID: "v1", Reason: "build failed"},
-		{PreviewStage: hq.PreviewStage{Part: "webstage", Setup: "web", Stage: "web.example"}, Outcome: "failed", Phase: "health", AppVersionID: "v2", Reason: "unhealthy", Probe: &hq.PreviewBuildProbe{URL: "https://web.example/health", Status: &status, At: "2026-11-26T20:00:00Z"}},
+		{PreviewPart: hq.PreviewPart{Repo: "code", Part: "stage", Setup: "api", Role: topology.PreviewChanged}, Service: "stage", Outcome: "failed", Phase: "build", AppVersionID: "v1", Reason: "build failed"},
+		{PreviewPart: hq.PreviewPart{Repo: "code", Part: "webstage", Setup: "web", Role: topology.PreviewChanged}, Service: "webc7", Outcome: "failed", Phase: "health", AppVersionID: "v2", Reason: "unhealthy", Probe: &hq.PreviewBuildProbe{URL: "https://web.example/health", Status: &status, At: "2026-11-26T20:00:00Z"}},
 	}}}
 	tests := []struct {
 		name, setup string
@@ -457,7 +458,7 @@ source, and unpacking it on the container.
 				WithServiceAppVersions("svc", []platform.AppVersionEvent{{ID: "v1"}}).
 				WithLogAccess(&platform.LogAccess{URL: "https://logs.example"})
 			fetcher := platform.NewMockLogFetcher().WithEntries([]platform.LogEntry{{Facility: "local0", Tag: "zbuilder@v1", Message: tc.log}})
-			checks := hq.ChecksAnswer{PreviewBuild: &hq.PreviewBuild{Head: "head", Parts: []hq.PreviewBuildPart{{PreviewStage: hq.PreviewStage{Part: "stage", Setup: "api", Stage: "stage.example"}, Phase: "build", AppVersionID: "v1", Reason: "failed"}}}}
+			checks := hq.ChecksAnswer{PreviewBuild: &hq.PreviewBuild{Head: "head", Parts: []hq.PreviewBuildPart{{PreviewPart: hq.PreviewPart{Repo: "code", Part: "stage", Setup: "api", Role: topology.PreviewChanged}, Service: "stage", Phase: "build", AppVersionID: "v1", Reason: "failed"}}}}
 			got := reviewBuildLog(context.Background(), client, fetcher, "project", "api", checks)
 			const prefix = " Last platform log lines:\n"
 			_, body, found := strings.Cut(got, prefix)

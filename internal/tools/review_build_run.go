@@ -4,9 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
-	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
+	"github.com/zeropsio/zcp/internal/workflow"
 )
 
 type previewReport struct {
@@ -87,44 +89,27 @@ func (p *previewReport) phase(part string) string {
 	return ""
 }
 
-// inFlight is the parts whose recorded steps leave a stage build unended.
-func (p *previewReport) inFlight(bindings []previewBinding) []string {
-	var parts []string
-	for _, binding := range bindings {
-		index := previewLastStep(p.last.Steps, binding.stage.Part)
-		if index < 0 {
-			continue
-		}
-		step := p.last.Steps[index]
-		ended := step.State == reviewOutcomeFailed || step.Phase == previewPhaseHealth ||
-			step.Phase == reviewPhaseDeploy && step.State == previewPassed
-		if !ended {
-			parts = append(parts, binding.stage.Part)
-		}
-	}
-	return parts
-}
-
-// stageWait reports a stage that does not answer and waits its try out, or
-// answers false when the run has no retry clock or its tries are spent.
-func (p *previewReport) stageWait(ctx context.Context) (bool, error) {
+// unavailableWait reports that Zerops or a part's service does not answer and
+// waits its try out, or answers false when the run has no retry clock or its
+// tries are spent.
+func (p *previewReport) unavailableWait(ctx context.Context) (bool, error) {
 	if p.waits.retryAt == nil {
 		return false, nil
 	}
-	next, _ := previewNextReport(p.last, previewObservation{waitReason: previewStageUnavailable, tries: p.waits.stage, now: time.Now()})
+	next, _ := previewNextReport(p.last, previewObservation{unavailable: true, tries: p.waits.stage, now: time.Now()})
 	if next == nil {
 		return false, nil
 	}
 	p.waits.stage++
 	if err := p.send(ctx, *next); err != nil {
-		return false, fmt.Errorf("report the stage wait: %w", err)
+		return false, fmt.Errorf("report the wait: %w", err)
 	}
 	at, err := time.Parse(time.RFC3339Nano, next.RetryAt)
 	if err != nil {
-		return false, fmt.Errorf("read the stage retry time: %w", err)
+		return false, fmt.Errorf("read the retry time: %w", err)
 	}
 	if err := p.waits.until(ctx, at); err != nil {
-		return false, fmt.Errorf("wait for the stage retry time: %w", err)
+		return false, fmt.Errorf("wait for the retry time: %w", err)
 	}
 	return true, nil
 }
@@ -136,13 +121,13 @@ func executePreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work 
 	return nil
 }
 
-// finishUnreadPreviewBuild ends a taken build whose stages could not be read.
+// finishUnreadPreviewBuild ends a taken build whose parts could not be read.
 func finishUnreadPreviewBuild(ctx context.Context, hqc hq.Client, work *previewWork) error {
 	build := work.build
 	result := hq.PreviewBuildFinish{TakeID: build.TakeID, Head: build.Head, Outcome: hq.PreviewBuildUnavailable,
-		Reason: "the stage inventory could not be read", Parts: make([]hq.PreviewBuildPart, len(build.Parts))}
+		Reason: "the part set could not be read", Parts: make([]hq.PreviewBuildPart, len(build.Parts))}
 	for i, part := range build.Parts {
-		result.Parts[i] = hq.PreviewBuildPart{PreviewStage: part.PreviewStage, Outcome: previewNotRun}
+		result.Parts[i] = hq.PreviewBuildPart{PreviewPart: part.PreviewPart, Outcome: previewNotRun}
 	}
 	report := previewReport{hq: hqc, buildID: build.ID, waits: &work.waits, log: work.log}
 	if _, err := report.complete(ctx, result, nil); err != nil {
@@ -154,12 +139,12 @@ func finishUnreadPreviewBuild(ctx context.Context, hqc hq.Client, work *previewW
 func runPreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *previewWork, bindings []previewBinding) (hq.PreviewBuildFinish, error) {
 	build := work.build
 	result := hq.PreviewBuildFinish{Head: build.Head, Parts: make([]hq.PreviewBuildPart, len(bindings))}
-	stages := make([]hq.PreviewStage, len(bindings))
+	parts := make([]hq.PreviewPart, len(bindings))
 	for i, binding := range bindings {
-		stages[i] = binding.stage
-		result.Parts[i] = hq.PreviewBuildPart{PreviewStage: binding.stage, Outcome: previewNotRun}
+		parts[i] = binding.part
+		result.Parts[i] = hq.PreviewBuildPart{PreviewPart: binding.part, Outcome: previewNotRun}
 	}
-	take, main, err := admitPreviewBuild(ctx, d, hqc, work, stages)
+	take, main, err := admitPreviewBuild(ctx, d, hqc, work, parts)
 	if err != nil {
 		return hq.PreviewBuildFinish{}, fmt.Errorf("admit Preview build: %w", err)
 	}
@@ -173,34 +158,30 @@ func runPreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *pre
 		// Progress replaces the whole step list, including the steps already on the card.
 		last: hq.PreviewBuildProgress{TakeID: result.TakeID, Steps: append([]hq.PreviewBuildStep{}, build.Steps...)}}
 	if report.resumed {
-		report.last.Wait, report.last.Reason, report.last.RetryAt = build.Wait, build.Reason, build.RetryAt
+		report.last.Wait, report.last.RetryAt = build.Wait, build.RetryAt
 	}
-	source := ops.NewHQPreviewDeploySource(d.httpClient, hqIdentity(d.rt), main, build.Head)
-	run := previewRunOf(d, work, main, source, &report)
+	for i := range bindings {
+		if bindings[i].part.Role == topology.PreviewChanged {
+			bindings[i].main = main
+		}
+	}
+	run := previewRunOf(ctx, d, work, main, &report)
 	return run.build(ctx, bindings, result)
 }
 
-// build runs a taken build to its finish. It publishes what the stages run
-// last, so the build's reports and its stage locks end without it.
-func (r *previewStageRun) build(ctx context.Context, bindings []previewBinding, result hq.PreviewBuildFinish) (hq.PreviewBuildFinish, error) {
-	r.inFlight = r.report.inFlight(bindings)
-	publish := func() {
-		publishMatePreview(ctx, r.d.client, r.d.rt.ProjectID, r.d.stateDir, r.d.rt, r.inFlight...)
-	}
-	defer publish()
-	r.report.waits.giveUp = r.giveUp
-	defer r.giveUp()
+// build runs a taken build to its finish.
+func (r *previewRun) build(ctx context.Context, bindings []previewBinding, result hq.PreviewBuildFinish) (hq.PreviewBuildFinish, error) {
 	runErr := r.run(ctx, bindings, &result)
 	return r.report.complete(ctx, result, runErr)
 }
 
-func admitPreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *previewWork, stages []hq.PreviewStage) (hq.PreviewBuildReceipt, string, error) {
+func admitPreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *previewWork, parts []hq.PreviewPart) (hq.PreviewBuildReceipt, string, error) {
 	build := work.build
 	if build.State == hq.PreviewBuildBuilding {
 		return hq.PreviewBuildReceipt{State: build.State, TakeID: build.TakeID}, build.Main, nil
 	}
-	take := hq.PreviewBuildTake{Head: build.Head, Stages: stages}
-	if len(stages) == 0 {
+	take := hq.PreviewBuildTake{Head: build.Head, Parts: parts}
+	if len(parts) == 0 {
 		snapshot, err := readPreviewSnapshot(ctx, d)
 		if err != nil {
 			return hq.PreviewBuildReceipt{}, "", fmt.Errorf("read the empty Preview snapshot: %w", err)
@@ -214,114 +195,18 @@ func admitPreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *p
 	return answer, take.Main, nil
 }
 
-var errPreviewStagesLocked = errors.New("could not lock the Preview stages")
-
-// hold takes the run's stages and answers whether it did not hold them before.
-// Stages another writer holds are waited for until it lets go: such a wait
-// spends no try. Only a run with no retry clock does not wait.
-func (r *previewStageRun) hold(ctx context.Context, bindings []previewBinding) (bool, error) {
-	if r.release != nil {
-		return false, nil
-	}
-	stages := make([]hq.PreviewStage, len(bindings))
-	for i, binding := range bindings {
-		stages[i] = binding.stage
-	}
-	r.work.joinLine(stages)
-	release, err := previewTryLockStages(ctx, r.d, r.work.place, bindings)
-	if errors.Is(err, errPreviewStagesHeld) && r.report.waits.retryAt != nil {
-		reportedHolder := r.work.holdingBuild()
-		reportWait := func(holder string) error {
-			next, _ := previewNextReport(r.report.last, previewObservation{waitReason: previewStageLocked, holder: holder})
-			return r.report.send(ctx, *next)
-		}
-		if waitErr := reportWait(reportedHolder); waitErr != nil {
-			return false, fmt.Errorf("report the wait for a Preview stage: %w", waitErr)
-		}
-		r.work.joinLine(stages) // A wait for HQ gives the turn up.
-		for {
-			waitCtx, cancel := context.WithCancel(ctx)
-			var holderReportErr error
-			rejoin := false
-			release, err = previewLockStages(waitCtx, r.d, r.work.place, bindings, nil, func(holder string) {
-				if holder == reportedHolder || holderReportErr != nil {
-					return
-				}
-				holderReportErr = reportWait(holder)
-				if holderReportErr == nil {
-					reportedHolder = holder
-					rejoin = r.work.place == nil
-				}
-				if holderReportErr != nil || rejoin {
-					cancel()
-				}
-			})
-			cancel()
-			if holderReportErr != nil {
-				return false, fmt.Errorf("report the Preview stage holder: %w", holderReportErr)
-			}
-			if rejoin && ctx.Err() == nil {
-				r.work.joinLine(stages)
-				continue
-			}
-			break
-		}
-	}
-	if err != nil {
-		if ctx.Err() != nil {
-			return false, fmt.Errorf("lock the Preview stages: %w", ctx.Err())
-		}
-		return false, fmt.Errorf("%w: %w", errPreviewStagesLocked, err)
-	}
-	r.release = release
-	r.work.heldStages()
-	// The report of it can wait for HQ and give the stages up again.
-	if next, _ := previewNextReport(r.report.last, previewObservation{held: true}); next != nil {
-		if err := r.report.send(ctx, *next); err != nil {
-			return false, fmt.Errorf("report the Preview stages held: %w", err)
-		}
-	}
-	return true, nil
-}
-
-// giveUp frees the run's stages and its turn in their line.
-func (r *previewStageRun) giveUp() {
-	if r.stopFollowing != nil {
-		r.stopFollowing()
-	}
-	if r.release != nil {
-		r.release()
-		r.release = nil
-	}
-	r.work.leaveLine()
-}
-
-func (r *previewStageRun) run(ctx context.Context, bindings []previewBinding, result *hq.PreviewBuildFinish) error {
+func (r *previewRun) run(ctx context.Context, bindings []previewBinding, result *hq.PreviewBuildFinish) error {
 	parts := make([]previewPart, len(bindings))
 	for i := range parts {
 		parts[i] = previewPart{binding: bindings[i], result: &result.Parts[i]}
 	}
 	for {
-		taken, lockErr := r.hold(ctx, bindings)
-		if lockErr != nil && !errors.Is(lockErr, errPreviewStagesLocked) {
-			return lockErr
-		}
-		if taken {
-			// Another build can have run on stages this one gave up.
-			for i := range parts {
-				parts[i].giveUp()
-			}
-		}
-		if lockErr == nil && r.release == nil {
-			continue
-		}
-		if lockErr == nil && result.Snapshot == nil {
-			snapshot, err := readPreviewSnapshot(ctx, r.d)
-			if err == nil {
+		if result.Snapshot == nil {
+			if snapshot, err := readPreviewSnapshot(ctx, r.d); err == nil {
 				result.Snapshot = snapshot
 			}
 		}
-		if lockErr == nil && result.Snapshot != nil {
+		if result.Snapshot != nil {
 			if err := r.pass(ctx, parts); err != nil {
 				return err
 			}
@@ -329,32 +214,26 @@ func (r *previewStageRun) run(ctx context.Context, bindings []previewBinding, re
 			if result.Outcome == hq.PreviewBuildFailed {
 				break
 			}
-			if r.release == nil {
-				continue // HQ did not answer for a while; the stages are read again.
-			}
 			if result.Outcome == hq.PreviewBuildPassed {
 				result.BuiltTree = r.tree
-				if result.BuiltTree != "" {
+				if result.BuiltTree == "" {
+					result.Outcome = hq.PreviewBuildUnavailable
+					result.Reason = "the built tree could not be read"
 					break
 				}
-				result.Outcome = hq.PreviewBuildUnavailable
-				result.Reason = "the built tree could not be read"
+				r.deleteUntaken(ctx, bindings)
 				break
 			}
 		}
-		retry, err := r.report.stageWait(ctx)
+		retry, err := r.report.unavailableWait(ctx)
 		if err != nil {
-			return fmt.Errorf("wait for a Preview stage: %w", err)
+			return fmt.Errorf("wait for Zerops: %w", err)
 		}
 		if !retry {
 			result.Outcome = hq.PreviewBuildUnavailable
-			switch {
-			case lockErr != nil:
-				result.Reason = errPreviewStagesLocked.Error()
-			case result.Snapshot == nil:
+			result.Reason = "a part's preview did not answer"
+			if result.Snapshot == nil {
 				result.Reason = "the Preview environment snapshot could not be read"
-			default:
-				result.Reason = "a Preview stage did not answer"
 			}
 			break
 		}
@@ -362,16 +241,24 @@ func (r *previewStageRun) run(ctx context.Context, bindings []previewBinding, re
 	return nil
 }
 
-// pass reads the whole stage set and submits its ready parts before following
-// the candidate processes.
-func (r *previewStageRun) pass(ctx context.Context, parts []previewPart) error {
-	reads := make([]previewStageRead, len(parts))
-	stuck := false
+// pass reads the change's preview services, creates every missing one before
+// it submits any part, then submits the ready parts before following their
+// candidate processes.
+func (r *previewRun) pass(ctx context.Context, parts []previewPart) error {
+	view := r.readPreviews(ctx)
+	var created bool
 	for i := range parts {
-		if !parts[i].settled() {
-			reads[i] = r.read(ctx, parts[i].binding)
-			stuck = stuck || reads[i].stuck(parts[i].state)
+		part := &parts[i]
+		if part.settled() || part.imported || view.err != nil || view.of(part.binding.part) != nil {
+			continue
 		}
+		if err := r.advance(ctx, part, seenMissing); err != nil {
+			return fmt.Errorf("create the preview of %s: %w", part.result.Part, err)
+		}
+		created = created || part.imported
+	}
+	if created {
+		view = r.readPreviews(ctx)
 	}
 	type observation struct {
 		part *previewPart
@@ -380,13 +267,10 @@ func (r *previewStageRun) pass(ctx context.Context, parts []previewPart) error {
 	var observed []observation
 	for i := range parts {
 		part := &parts[i]
-		if r.release == nil {
-			return nil
-		}
 		if part.settled() {
 			continue
 		}
-		seen := r.observe(part, reads[i], stuck)
+		seen := r.observe(ctx, part, view)
 		if nextPart(part.state, seen) != partToSubmit {
 			observed = append(observed, observation{part: part, seen: seen})
 			continue
@@ -396,9 +280,6 @@ func (r *previewStageRun) pass(ctx context.Context, parts []previewPart) error {
 		}
 	}
 	for _, read := range observed {
-		if r.release == nil {
-			return nil
-		}
 		if err := r.advance(ctx, read.part, read.seen); err != nil {
 			return fmt.Errorf("run Preview part %s: %w", read.part.result.Part, err)
 		}
@@ -415,17 +296,12 @@ type previewProcessReceipt struct {
 
 // Each waiter reads its own process. The run alone uses the receipts to update
 // parts and report progress to HQ.
-func (r *previewStageRun) follow(ctx context.Context, parts []previewPart) error {
-	if r.release == nil {
-		return nil
-	}
+func (r *previewRun) follow(ctx context.Context, parts []previewPart) error {
 	wait, cancel := context.WithCancel(ctx)
-	r.stopFollowing = cancel
 	var waiters sync.WaitGroup
 	defer func() {
 		cancel()
 		waiters.Wait()
-		r.stopFollowing = nil
 	}()
 	// Each waiter can send one deploy receipt and one terminal receipt.
 	receipts := make(chan previewProcessReceipt, 2*len(parts))
@@ -435,7 +311,7 @@ func (r *previewStageRun) follow(ctx context.Context, parts []previewPart) error
 		if part.state != partBuilding {
 			continue
 		}
-		id := part.read.found.process
+		id := part.found.process
 		pending++
 		waiters.Go(func() {
 			status, err := waitPreviewProcess(wait, r.d.client, id, func() {
@@ -444,7 +320,7 @@ func (r *previewStageRun) follow(ctx context.Context, parts []previewPart) error
 			receipts <- previewProcessReceipt{part: part, status: status, err: err}
 		})
 	}
-	for pending > 0 && r.release != nil {
+	for pending > 0 {
 		select {
 		case <-ctx.Done():
 			return fmt.Errorf("follow Preview builds: %w", ctx.Err())
@@ -537,75 +413,107 @@ func (p *previewReport) finish(ctx context.Context, result hq.PreviewBuildFinish
 	})
 }
 
-type previewStageRun struct {
-	d                           devGitDeps
-	work                        *previewWork
-	release                     func()             // nil while the run holds no stage
-	stopFollowing               context.CancelFunc // cancels the waits for this held pass
-	deploy                      ops.DeploySource
-	repository, candidate, tree string
-	report                      *previewReport
-	// inFlight names the parts whose stage build was not seen to end: it can
-	// still change what the stage runs.
-	inFlight []string
+// previewRun is one taken build's run over its part set.
+type previewRun struct {
+	d          devGitDeps
+	work       *previewWork
+	main, tree string
+	app        string
+	// merged is the change's source: its head merged onto main; plain reads
+	// a caller's repository at its main.
+	merged, plain ops.DeploySource
+	// pools names each pool's part, every repository's of the application.
+	pools  map[string]string
+	report *previewReport
+	// subdomainHost is the project's, "" while unread: an address is known
+	// before its service exists.
+	subdomainHost string
+	// view is the run's latest read of the change's preview services.
+	view previewView
 }
 
-func (r *previewStageRun) buildStarted(part string) {
-	if !slices.Contains(r.inFlight, part) {
-		r.inFlight = append(r.inFlight, part)
+// previewRunOf names the sources of a taken build.
+func previewRunOf(ctx context.Context, d devGitDeps, work *previewWork, main string, report *previewReport) previewRun {
+	run := previewRun{d: d, work: work, main: main, app: work.app, report: report, pools: map[string]string{},
+		merged: ops.NewHQPreviewDeploySource(d.httpClient, hqIdentity(d.rt), main, work.build.Head),
+		plain:  ops.NewHQDeploySource(d.httpClient, hqIdentity(d.rt))}
+	if metas, err := workflow.ListServiceMetas(d.stateDir); err == nil {
+		for _, meta := range metas {
+			if meta.DevIsPool() && meta.HQ != nil && meta.HQ.AppID == work.app && len(meta.Stages) > 0 {
+				run.pools[meta.Hostname] = meta.Stages[0].Hostname
+			}
+		}
 	}
-}
-
-func (r *previewStageRun) buildEnded(part string) {
-	r.inFlight = slices.DeleteFunc(r.inFlight, func(p string) bool { return p == part })
-}
-
-// previewRunOf names the candidate of a taken build.
-func previewRunOf(d devGitDeps, work *previewWork, main string, source ops.DeploySource, report *previewReport) previewStageRun {
-	build := work.build
-	return previewStageRun{d: d, work: work, deploy: source, repository: work.app + "/" + build.Repo, report: report,
-		candidate: previewCandidateName(build.ID, main, build.Head)}
-}
-
-// previewStageRead is one read of a stage and its candidate. A stage that did
-// not answer has no service.
-type previewStageRead struct {
-	svc   *platform.ServiceStack
-	found reviewVersion
-}
-
-// stuck is a candidate that neither serves nor builds, and a submitted one the
-// read does not show: the stage may run another build's version.
-func (s previewStageRead) stuck(state previewPartState) bool {
-	return s.found.seen == seenInactive || state == partSubmitted && (s.svc == nil || s.found.seen == seenAbsent)
-}
-
-func (r *previewStageRun) read(ctx context.Context, binding previewBinding) previewStageRead {
-	svc, found, err := reviewReadStageVersion(ctx, r.d, binding.id, r.candidate)
-	if err != nil {
-		return previewStageRead{}
+	if project, err := d.client.GetProject(ctx, d.rt.ProjectID); err == nil && project != nil {
+		run.subdomainHost = project.SubdomainHost
 	}
-	return previewStageRead{svc: svc, found: found}
+	return run
 }
 
-// previewPart is one part of a run: its state, its last read and its result.
+// candidate is the name of the app version a part's preview is built as:
+// for its build ID, main and head, a caller's for its build ID and its
+// repository's main.
+func (r *previewRun) candidate(b previewBinding) string {
+	if b.part.Role == topology.PreviewCaller {
+		return previewCandidateName(r.work.build.ID, b.main, b.main)
+	}
+	return previewCandidateName(r.work.build.ID, r.main, r.work.build.Head)
+}
+
+// commit is the commit a part's preview is built from.
+func (r *previewRun) commit(b previewBinding) string {
+	if b.part.Role == topology.PreviewCaller {
+		return b.main
+	}
+	return r.work.build.Head
+}
+
+// previewView is one read of the project's services and which of them are
+// previews. A read that failed names none.
+type previewView struct {
+	services []platform.ServiceStack
+	previews []ops.PreviewService
+	err      error
+	change   hq.PreviewBuild
+}
+
+func (r *previewRun) readPreviews(ctx context.Context) previewView {
+	view := previewView{change: r.work.build}
+	view.services, view.err = ops.ListProjectServicesDirect(ctx, r.d.client, r.d.rt.ProjectID)
+	if view.err == nil {
+		view.previews, view.err = ops.ReadPreviewServices(ctx, r.d.client, view.services)
+	}
+	r.view = view
+	return view
+}
+
+// of is the change's preview service of part, found by its mark.
+func (v previewView) of(part hq.PreviewPart) *platform.ServiceStack {
+	for i := range v.previews {
+		mark := v.previews[i].Mark
+		if mark.Repo == v.change.Repo && mark.Number == v.change.Number && mark.Part == part.Part && mark.Role == part.Role {
+			return &v.previews[i].Service
+		}
+	}
+	return nil
+}
+
+// previewPart is one part of a run: its state, its preview service, its last
+// read and its result.
 type previewPart struct {
 	binding previewBinding
 	state   previewPartState
-	read    previewStageRead
-	source  reviewReadySource
-	reason  string // why the part waits or failed
-	result  *hq.PreviewBuildPart
+	// imported: this run asked for the part's service; it is never imported
+	// again, only read for.
+	imported bool
+	svc      *platform.ServiceStack
+	found    reviewVersion
+	source   reviewReadySource
+	reason   string // why the part waits or failed
+	result   *hq.PreviewBuildPart
 }
 
 func (p *previewPart) settled() bool { return p.state == partPassed || p.state == partFailed }
-
-func (p *previewPart) giveUp() {
-	p.state = nextPart(p.state, seenGivenUp)
-	if p.result.Outcome == previewOK {
-		p.result.Outcome = previewNotRun
-	}
-}
 
 // wait is an observation that leaves the part to another pass, and why.
 func (p *previewPart) wait(seen previewSeen, reason string) previewSeen {
@@ -613,37 +521,43 @@ func (p *previewPart) wait(seen previewSeen, reason string) previewSeen {
 	return seen
 }
 
-// observe is what a read shows of the part. While a candidate is stuck on one
-// stage, nothing is submitted to another.
-func (r *previewStageRun) observe(part *previewPart, read previewStageRead, stuck bool) previewSeen {
-	if read.svc == nil {
-		return part.wait(seenNothing, "could not read the stage's candidate")
+// observe is what one read shows of the part.
+func (r *previewRun) observe(ctx context.Context, part *previewPart, view previewView) previewSeen {
+	if view.err != nil {
+		return part.wait(seenNothing, "could not read the change's preview services")
 	}
-	found := read.found
-	part.read = previewStageRead{svc: read.svc, found: found}
-	port, hasPort := ops.PreferredHTTPPort(read.svc.Ports)
-	if part.binding.public && !part.binding.dynamic && !hasPort {
-		return part.wait(seenNothing, "the stage has no HTTP port")
+	svc := view.of(part.binding.part)
+	if svc == nil {
+		// Only the pass's first step imports: a part whose import was not
+		// asked, or whose service is not there yet, is read again later.
+		return part.wait(seenNothing, "the change has no preview of the part yet")
 	}
-	part.source = reviewReadySource{source: r.deploy, setup: part.binding.stage.Setup, pool: part.binding.pool,
-		dynamic: part.binding.dynamic, public: part.binding.public, port: port.Port,
-		path: new(string), tree: new(string), check: &ops.ReviewReadiness{}}
+	part.svc, part.result.Service = svc, svc.Name
+	read, found, err := reviewReadStageVersion(ctx, r.d, svc.ID, r.candidate(part.binding))
+	if err != nil {
+		return part.wait(seenNothing, "could not read the preview's candidate")
+	}
+	part.svc, part.found = read, found
+	port, _ := ops.PreferredHTTPPort(part.binding.stage.Ports)
+	part.source = reviewReadySource{source: r.merged, setup: part.binding.part.Setup, pool: part.binding.pool,
+		dynamic: part.binding.dynamic, public: part.binding.http, port: port.Port,
+		path: new(string), tree: new(string), check: &ops.ReviewReadiness{},
+		wire: func(declaration string) ops.PreviewWiring { return r.wiring(part.binding, svc.Name, declaration) }}
+	if part.binding.part.Role == topology.PreviewCaller {
+		part.source.source = r.plain
+	}
 	part.result.AppVersionID, part.result.Probe = found.id, nil
 	switch {
 	case found.seen == seenInactive:
 		return part.wait(seenInactive, "the named candidate is neither serving nor building")
-	case found.seen == seenActive, found.seen == seenFailed:
-		r.buildEnded(part.result.Part)
 	case found.seen == seenAbsent && part.state == partSubmitted:
 		return part.wait(seenAbsent, "the submitted candidate has not answered")
-	case found.seen == seenAbsent && stuck:
-		return part.wait(seenNothing, "another stage does not show its candidate of this build")
 	}
 	return found.seen
 }
 
 // advance applies observations and leaves building parts for follow.
-func (r *previewStageRun) advance(ctx context.Context, part *previewPart, seen previewSeen) error {
+func (r *previewRun) advance(ctx context.Context, part *previewPart, seen previewSeen) error {
 	for {
 		part.state = nextPart(part.state, seen)
 		var err error
@@ -651,10 +565,11 @@ func (r *previewStageRun) advance(ctx context.Context, part *previewPart, seen p
 		case partUnread, partSubmitted:
 			part.result.Outcome, part.result.Phase, part.result.Reason = reviewUnavailable, "", part.reason
 			return nil
+		case partToCreate:
+			seen = r.create(ctx, part)
 		case partToSubmit:
 			seen, err = r.submit(ctx, part)
 		case partBuilding:
-			r.buildStarted(part.result.Part)
 			return r.report.step(ctx, part.result.Part, reviewPhaseBuild, previewStarted)
 		case partProbing:
 			seen, err = r.check(ctx, part)
@@ -670,25 +585,55 @@ func (r *previewStageRun) advance(ctx context.Context, part *previewPart, seen p
 	}
 }
 
-// submit starts the part's build. The report before it can have given the
-// stages up.
-func (r *previewStageRun) submit(ctx context.Context, part *previewPart) (previewSeen, error) {
+// create imports the part's preview service under the first free name, the
+// project's names read again first: the run chooses and imports one name at a
+// time.
+func (r *previewRun) create(ctx context.Context, part *previewPart) previewSeen {
+	services, err := ops.ListProjectServicesDirect(ctx, r.d.client, r.d.rt.ProjectID)
+	if err != nil {
+		return part.wait(importUnasked, "could not read the project's services")
+	}
+	build := r.work.build
+	name, free := topology.PreviewServiceName(part.binding.part.Part, build.Number, func(name string) bool {
+		return slices.ContainsFunc(services, func(svc platform.ServiceStack) bool { return svc.Name == name })
+	})
+	if !free {
+		return part.wait(importRefused, fmt.Sprintf("no hostname is free for the preview of %s: %sc%d and its nine variants are taken",
+			part.binding.part.Part, strings.TrimSuffix(part.binding.part.Part, "stage"), build.Number))
+	}
+	mark := topology.PreviewMark{Repo: build.Repo, Number: build.Number, Part: part.binding.part.Part, Role: part.binding.part.Role}
+	err = ops.ImportPreviewService(ctx, r.d.client, r.d.rt.ProjectID, name,
+		part.binding.stage.ServiceStackTypeInfo.ServiceStackTypeVersionName, mark, part.binding.http)
+	if err == nil || platform.ClassOf(err) == platform.ClassUnreachable {
+		part.imported = true
+		return part.wait(importAsked, "")
+	}
+	if platform.ClassOf(err) == platform.ClassRefused {
+		return part.wait(importRefused, previewReason(err.Error()))
+	}
+	return part.wait(importUnasked, "could not import the preview service")
+}
+
+// submit starts the part's build into its preview service, started first
+// where it was stopped.
+func (r *previewRun) submit(ctx context.Context, part *previewPart) (previewSeen, error) {
 	if err := r.report.step(ctx, part.result.Part, reviewPhaseBuild, previewStarted); err != nil {
 		return seenNothing, fmt.Errorf("report build start: %w", err)
 	}
-	if r.release == nil {
-		return submitUnasked, nil
+	if part.svc.Status == platform.ServiceStatusStopped && !r.start(ctx, part.svc) {
+		return part.wait(submitUnasked, "could not start the stopped preview service"), nil
 	}
 	res, err := ops.CommitDeploy(ctx, r.d.client, part.source, ops.CommitDeployRequest{
-		ServiceID: part.binding.id, Hostname: part.result.Part, Setup: part.result.Setup, Repository: r.repository, Commit: r.candidate,
+		ServiceID: part.svc.ID, Hostname: part.svc.Name, Setup: part.binding.part.Setup,
+		Repository: r.app + "/" + part.binding.part.Repo, Commit: r.candidate(part.binding),
 	})
 	asked := res.BuildRequested || res.ProcessID != ""
 	if asked {
-		r.buildStarted(part.result.Part)
+		part.result.Commit, part.result.Main = r.commit(part.binding), part.binding.main
 	}
 	if err == nil {
 		part.result.AppVersionID = res.AppVersionID
-		part.read.found = reviewVersion{seen: seenLive, id: res.AppVersionID, process: res.ProcessID}
+		part.found = reviewVersion{seen: seenLive, id: res.AppVersionID, process: res.ProcessID}
 		return submitAccepted, nil
 	}
 	var conflict *ops.MergeConflictError
@@ -711,47 +656,59 @@ func (r *previewStageRun) submit(ctx context.Context, part *previewPart) (previe
 	return part.wait(submitUnasked, "could not submit the Preview candidate"), nil
 }
 
-// readBuiltCandidate reads the stage after a terminal process receipt.
-func (r *previewStageRun) readBuiltCandidate(ctx context.Context, part *previewPart, status string, waitErr error) previewSeen {
+// start starts a stopped preview service and waits for the start to end,
+// answering whether it did; a start that did not is read for again.
+func (r *previewRun) start(ctx context.Context, svc *platform.ServiceStack) bool {
+	process, err := r.d.client.StartService(ctx, svc.ID)
+	if err != nil {
+		return false
+	}
+	if process == nil || process.ID == "" {
+		return true
+	}
+	_, err = waitPreviewProcess(ctx, r.d.client, process.ID, nil)
+	return err == nil
+}
+
+// readBuiltCandidate reads the service after a terminal process receipt.
+func (r *previewRun) readBuiltCandidate(ctx context.Context, part *previewPart, status string, waitErr error) previewSeen {
 	if waitErr != nil {
 		return part.wait(seenNothing, "the candidate process did not answer")
 	}
-	r.buildEnded(part.result.Part)
-	read := r.read(ctx, part.binding)
-	if read.svc == nil {
+	svc, found, err := reviewReadStageVersion(ctx, r.d, part.svc.ID, r.candidate(part.binding))
+	if err != nil {
 		return part.wait(seenNothing, "could not read the deployed candidate")
 	}
-	part.read = read
+	part.svc, part.found = svc, found
 	switch {
-	case read.found.seen == seenFailed || status == platform.ProcessStatusFailed || status == platform.ProcessStatusCanceled:
+	case found.seen == seenFailed || status == platform.ProcessStatusFailed || status == platform.ProcessStatusCanceled:
 		return seenFailed
-	case read.found.seen == seenActive:
+	case found.seen == seenActive:
 		return seenActive
 	default:
 		return part.wait(seenInactive, "the built candidate is not active")
 	}
 }
 
-// check probes the active candidate. The reports before it can have given the
-// stages up.
-func (r *previewStageRun) check(ctx context.Context, part *previewPart) (previewSeen, error) {
+// check probes the active candidate.
+func (r *previewRun) check(ctx context.Context, part *previewPart) (previewSeen, error) {
 	name := part.result.Part
 	if r.report.phase(name) == reviewPhaseBuild {
 		if err := r.advanceDeploy(ctx, part); err != nil {
 			return seenNothing, fmt.Errorf("report the observed deploy: %w", err)
 		}
 	}
-	part.result.AppVersionID = part.read.found.id
+	part.result.AppVersionID = part.found.id
+	if part.result.Commit == "" {
+		part.result.Commit, part.result.Main = r.commit(part.binding), part.binding.main
+	}
 	if err := r.report.step(ctx, name, reviewPhaseDeploy, previewPassed); err != nil {
 		return seenNothing, fmt.Errorf("report deploy completion: %w", err)
 	}
 	if err := r.report.step(ctx, name, previewPhaseHealth, previewStarted); err != nil {
 		return seenNothing, fmt.Errorf("report health check start: %w", err)
 	}
-	if r.release == nil {
-		return probeUnverified, nil
-	}
-	outcome, reason := r.probe(ctx, part.binding, part.result, part.read.svc, part.source)
+	outcome, reason := r.probe(ctx, part)
 	switch outcome {
 	case previewOK:
 		return probeHealthy, nil
@@ -763,7 +720,7 @@ func (r *previewStageRun) check(ctx context.Context, part *previewPart) (preview
 }
 
 // advanceDeploy reports that the part's build passed and its deploy started.
-func (r *previewStageRun) advanceDeploy(ctx context.Context, part *previewPart) error {
+func (r *previewRun) advanceDeploy(ctx context.Context, part *previewPart) error {
 	if err := r.report.step(ctx, part.result.Part, reviewPhaseBuild, previewPassed); err != nil {
 		return fmt.Errorf("report build completion: %w", err)
 	}
@@ -771,13 +728,22 @@ func (r *previewStageRun) advanceDeploy(ctx context.Context, part *previewPart) 
 }
 
 // fail settles a part by the observation that failed it.
-func (r *previewStageRun) fail(ctx context.Context, part *previewPart, seen previewSeen) error {
+func (r *previewRun) fail(ctx context.Context, part *previewPart, seen previewSeen) error {
 	name, phase := part.result.Part, reviewPhaseBuild
 	if seen == probeUnhealthy {
 		phase = previewPhaseHealth
 	}
+	if seen == importRefused {
+		phase = reviewPhaseDeploy
+		if err := r.report.step(ctx, name, reviewPhaseBuild, previewStarted); err != nil {
+			return fmt.Errorf("report build start for the part without a service: %w", err)
+		}
+		if err := r.advanceDeploy(ctx, part); err != nil {
+			return fmt.Errorf("report deploy start for the part without a service: %w", err)
+		}
+	}
 	if seen == seenFailed {
-		status, reported := part.read.found.status, r.report.phase(name)
+		status, reported := part.found.status, r.report.phase(name)
 		phase = reviewFailurePhase(status)
 		if previewPhaseOrder(reported) > previewPhaseOrder(phase) {
 			phase = reported
@@ -796,7 +762,7 @@ func (r *previewStageRun) fail(ctx context.Context, part *previewPart, seen prev
 	return r.report.step(ctx, name, phase, reviewOutcomeFailed)
 }
 
-func (r *previewStageRun) fetchFailure(ctx context.Context, part string, err error) string {
+func (r *previewRun) fetchFailure(ctx context.Context, part string, err error) string {
 	var fetch *ops.PreviewFetchError
 	if !errors.As(err, &fetch) {
 		return ""
@@ -810,33 +776,170 @@ func (r *previewStageRun) fetchFailure(ctx context.Context, part string, err err
 // failureReason reads a failed version's reason from the owner of its failed
 // phase. A version that failed to deploy was built: its container's runtime
 // log and the readiness check it did not pass say why, not its build log.
-func (r *previewStageRun) failureReason(ctx context.Context, part *previewPart, status string) string {
-	binding, versionID := part.binding, part.result.AppVersionID
+func (r *previewRun) failureReason(ctx context.Context, part *previewPart, status string) string {
+	versionID := part.result.AppVersionID
 	var line string
 	if status != platform.BuildStatusDeployFailed {
-		lines, err := ops.FetchVersionBuildLogs(ctx, r.d.client, r.d.logFetcher, r.d.rt.ProjectID, binding.stage.Part, versionID, 200)
+		lines, err := ops.FetchVersionBuildLogs(ctx, r.d.client, r.d.logFetcher, r.d.rt.ProjectID, part.svc.Name, versionID, 200)
 		if err == nil {
 			line = reviewFailureLine(lines)
 		}
 	} else {
-		created := containerCreationAnchor(&platform.AppVersionEvent{Build: part.read.found.build})
-		lines, err := ops.FetchVersionRuntimeLogs(ctx, r.d.client, r.d.logFetcher, r.d.rt.ProjectID, binding.id, created)
+		created := containerCreationAnchor(&platform.AppVersionEvent{Build: part.found.build})
+		lines, err := ops.FetchVersionRuntimeLogs(ctx, r.d.client, r.d.logFetcher, r.d.rt.ProjectID, part.svc.ID, created)
 		if err == nil {
 			line, _ = reviewLogLines(lines)
 		}
 	}
 	if line != "" {
-		redacted := ops.RedactEnvLogLine(ctx, r.d.client, r.d.rt.ProjectID, part.read.svc, line, reasonRedaction, maskReviewLogCredentials)
+		redacted := ops.RedactEnvLogLine(ctx, r.d.client, r.d.rt.ProjectID, part.svc, line, reasonRedaction, maskReviewLogCredentials)
 		if redacted != "" {
 			return previewReason(redacted)
 		}
 	} else if status == platform.BuildStatusDeployFailed {
-		if check, ok := part.source.readiness(ctx, r.repository, r.candidate); ok {
+		if check, ok := part.source.readiness(ctx, r.app+"/"+part.binding.part.Repo, r.candidate(part.binding)); ok {
 			line := fmt.Sprintf("the readiness check GET %s on port %d did not pass", check.Path, check.Port)
 			return previewReason(maskReviewLogCredentials(line))
 		}
 	}
 	return previewReason(status)
+}
+
+// probe checks the active candidate through its service's private hostname,
+// its subdomain enabled first where the part serves HTTP. A part with no HTTP
+// port passes on its active candidate and a running service, with no probe.
+func (r *previewRun) probe(ctx context.Context, part *previewPart) (string, string) {
+	svc, result, source := part.svc, part.result, part.source
+	if !svc.IsLive() {
+		return reviewOutcomeFailed, "the preview service is not running"
+	}
+	repository, candidate := r.app+"/"+part.binding.part.Repo, r.candidate(part.binding)
+	if *source.tree == "" {
+		opened, err := source.Open(ctx, repository, candidate)
+		if err != nil {
+			if reason := r.fetchFailure(ctx, result.Part, err); reason != "" {
+				if platform.ClassOf(err) == platform.ClassRefused {
+					return reviewOutcomeFailed, reason
+				}
+				return reviewUnavailable, reason
+			}
+			return reviewUnavailable, "could not read the candidate's setup"
+		}
+		_ = opened.Archive.Close()
+	}
+	if part.binding.part.Role == topology.PreviewChanged && r.tree == "" {
+		r.tree = *source.tree
+	}
+	port := source.check.Port
+	if port == 0 {
+		chosen, _ := ops.PreferredHTTPPort(svc.Ports)
+		port = chosen.Port
+	}
+	if part.binding.http {
+		if _, err := enablePublicSubdomain(ctx, r.d.client, r.d.rt.ProjectID, svc.Name); err != nil {
+			return reviewUnavailable, "could not enable the preview's subdomain"
+		}
+	}
+	private := "http://" + net.JoinHostPort(svc.Name, strconv.Itoa(port))
+	probe := ops.ProbeStage(ctx, r.d.client, r.d.httpClient, svc.ID, result.AppVersionID, private, *source.path, part.binding.http)
+	if !probe.At.IsZero() {
+		result.Probe = &hq.PreviewBuildProbe{URL: probe.URL, At: probe.At.UTC().Format(time.RFC3339)}
+		if probe.Status != 0 {
+			result.Probe.Status = &probe.Status
+		}
+	}
+	switch probe.Outcome {
+	case previewOK:
+		if part.binding.http {
+			result.Address = r.address(ctx, svc, port)
+		}
+		return previewOK, ""
+	case reviewOutcomeFailed:
+		reason := "the health probe failed"
+		if probe.Status != 0 {
+			reason = fmt.Sprintf("the health probe returned HTTP %d", probe.Status)
+		}
+		return reviewOutcomeFailed, reason
+	default:
+		return reviewUnavailable, "the named candidate could not be verified by its health probe"
+	}
+}
+
+// address is svc's public address on port, as a tier's address is written:
+// the project's subdomain host read once per run, else the service's own
+// advertised list.
+func (r *previewRun) address(ctx context.Context, svc *platform.ServiceStack, port int) string {
+	if address := ops.BuildSubdomainURL(svc.Name, r.subdomainHost, port); address != "" {
+		return address
+	}
+	return ops.SubdomainURLForPort(ctx, r.d.client, r.d.rt.ProjectID, svc, port)
+}
+
+// wiring is what a part's preview, service, deploys with from its source's
+// declaration: each variable naming a pool set to the hostname
+// (siblingEnv) or address (siblingPreviewEnv) of that pool's part as this
+// change runs it, its own preview for itself.
+func (r *previewRun) wiring(b previewBinding, service, declaration string) ops.PreviewWiring {
+	wiring := ops.PreviewWiring{Set: map[string]string{}, Stage: b.part.Part, Service: service}
+	parsed, err := devsup.ParseDeclaration([]byte(declaration))
+	if err != nil {
+		return wiring
+	}
+	for name, pool := range parsed.SiblingEnv {
+		if host, _, ok := r.reach(b, service, pool); ok {
+			wiring.Set[name] = host
+		}
+	}
+	for name, pool := range parsed.SiblingPreviewEnv {
+		if _, address, ok := r.reach(b, service, pool); ok && address != "" {
+			wiring.Set[name] = address
+		}
+	}
+	return wiring
+}
+
+// reach is the hostname and address of the part pool names, as the change
+// runs it: its own preview for the part being wired, the change's preview of
+// a part it touches, else that part's main's preview; the address on the
+// port that part's main's preview serves. False for a pool of no part.
+func (r *previewRun) reach(b previewBinding, service, pool string) (string, string, bool) {
+	part, ok := r.pools[pool]
+	if !ok {
+		return "", "", false
+	}
+	host := part
+	if part == b.part.Part {
+		host = service
+	} else if svc := r.view.of(hq.PreviewPart{Part: part, Role: topology.PreviewChanged}); svc != nil {
+		host = svc.Name
+	}
+	address := ""
+	if i := slices.IndexFunc(r.view.services, func(svc platform.ServiceStack) bool { return svc.Name == part }); i >= 0 {
+		if port, ok := ops.PreferredHTTPPort(r.view.services[i].Ports); ok {
+			address = ops.BuildSubdomainURL(host, r.subdomainHost, port.Port)
+		}
+	}
+	return host, address, true
+}
+
+// deleteUntaken deletes the change's previews of parts a passing build did
+// not take: the part set shrank.
+func (r *previewRun) deleteUntaken(ctx context.Context, bindings []previewBinding) {
+	view := r.readPreviews(ctx)
+	if view.err != nil {
+		return
+	}
+	for _, preview := range view.previews {
+		mark := preview.Mark
+		if mark.Repo != r.work.build.Repo || mark.Number != r.work.build.Number || slices.ContainsFunc(bindings, func(b previewBinding) bool {
+			return b.part.Part == mark.Part && b.part.Role == mark.Role
+		}) {
+			continue
+		}
+		if _, err := r.d.client.DeleteService(ctx, preview.Service.ID); err != nil && r.report.log != nil {
+			r.report.log(fmt.Sprintf("Preview build %s: delete %s, a part it no longer takes: %v", r.report.buildID, preview.Service.Name, err))
+		}
+	}
 }
 
 // A build's failure can go unmarked: a line of its commands then stands for it.
@@ -891,63 +994,6 @@ func reviewProgressLine(line string) bool {
 	return slices.ContainsFunc([]string{"✅", "━━", "┏", "┃", "┗", "▒"}, func(mark string) bool {
 		return strings.HasPrefix(line, mark)
 	})
-}
-
-func (r *previewStageRun) probe(ctx context.Context, binding previewBinding, part *hq.PreviewBuildPart, svc *platform.ServiceStack, source reviewReadySource) (string, string) {
-	if !svc.IsLive() {
-		return reviewOutcomeFailed, "the stage service is not running"
-	}
-	listener := slices.ContainsFunc(svc.Ports, ops.IsHTTPPort)
-	access := &ops.DeployResult{}
-	observed := ensurePublicAccess(ctx, r.d.client, r.d.httpClient, r.d.rt.ProjectID, r.d.stateDir, part.Part, access, listener)
-	if access.PublicAccess == nil {
-		return reviewUnavailable, "could not read the stage's public access"
-	}
-	publicURL := observed.Address()
-	intent := topology.PublicAccessIntent(access.PublicAccess.Intent)
-	public := observed.Observed.Subdomain == topology.SubdomainOn || len(observed.Domains) > 0 ||
-		intent == topology.PublicAccessSubdomain || (intent == topology.PublicAccessAuto && listener)
-	if public && publicURL == "" {
-		return reviewUnavailable, "the stage's public access has no reachable address yet"
-	}
-	if *source.tree == "" && (r.tree == "" || public) {
-		opened, err := source.Open(ctx, r.repository, r.candidate)
-		if err != nil {
-			if reason := r.fetchFailure(ctx, part.Part, err); reason != "" {
-				if platform.ClassOf(err) == platform.ClassRefused {
-					return reviewOutcomeFailed, reason
-				}
-				return reviewUnavailable, reason
-			}
-			return reviewUnavailable, "could not read the candidate's stage setup"
-		}
-		_ = opened.Archive.Close()
-	}
-	if r.tree == "" {
-		r.tree = *source.tree
-	}
-	probe := ops.ProbeStage(ctx, r.d.client, r.d.httpClient, binding.id, part.AppVersionID, publicURL, *source.path, public)
-	if !probe.At.IsZero() {
-		if address, err := url.Parse(probe.URL); err == nil {
-			address.User, address.RawQuery, address.Fragment = nil, "", ""
-			part.Probe = &hq.PreviewBuildProbe{URL: address.String(), At: probe.At.UTC().Format(time.RFC3339)}
-			if probe.Status != 0 {
-				part.Probe.Status = &probe.Status
-			}
-		}
-	}
-	switch probe.Outcome {
-	case previewOK:
-		return previewOK, ""
-	case reviewOutcomeFailed:
-		reason := "the public health probe failed"
-		if probe.Status != 0 {
-			reason = fmt.Sprintf("the public health probe returned HTTP %d", probe.Status)
-		}
-		return reviewOutcomeFailed, reason
-	default:
-		return reviewUnavailable, "the named candidate could not be verified by its health probe"
-	}
 }
 
 // Use the existing process wait's observation of deploy so it is visible even
@@ -1058,7 +1104,8 @@ func reviewReadStageVersion(ctx context.Context, d devGitDeps, serviceID, head s
 }
 
 // reviewReadySource changes only the build's setup, leaving its source tree
-// intact, and records the health path that setup gives the stage's probe.
+// intact: its readiness, which it records for the preview's probe, and the
+// change's wiring.
 type reviewReadySource struct {
 	source  ops.DeploySource
 	setup   string
@@ -1069,6 +1116,9 @@ type reviewReadySource struct {
 	path    *string
 	tree    *string
 	check   *ops.ReviewReadiness
+	// wire is the change's wiring of the setup, from the source's own
+	// declaration.
+	wire func(declaration string) ops.PreviewWiring
 }
 
 // readiness is the HTTP check the candidate's setup deploys with. A source the
@@ -1113,6 +1163,13 @@ func (s reviewReadySource) Open(ctx context.Context, repository, commit string) 
 		return ops.CommitSource{}, &reviewSetupError{err: fmt.Errorf("prepare stage readiness: %w", err)}
 	}
 	*s.path, *s.tree, *s.check = path, opened.Tree, ops.ReviewReadinessOf(yaml, s.setup)
+	if s.wire != nil {
+		yaml, err = ops.WirePreviewSetup(yaml, s.setup, s.wire(opened.DevServersJSON))
+		if err != nil {
+			_ = opened.Archive.Close()
+			return ops.CommitSource{}, &reviewSetupError{err: fmt.Errorf("wire the preview: %w", err)}
+		}
+	}
 	opened.ZeropsYaml = yaml
 	return opened, nil
 }

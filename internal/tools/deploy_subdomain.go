@@ -53,12 +53,12 @@ func ensurePublicAccess(
 	projectID, stateDir, hostname string,
 	result *ops.DeployResult,
 	listenerOverride ...bool,
-) ops.PublicAccessObservation {
+) {
 	var listener *bool
 	if len(listenerOverride) > 0 {
 		listener = &listenerOverride[0]
 	}
-	return ensurePublicAccessAt(ctx, client, httpClient, projectID, stateDir, hostname, result, listener, nil)
+	ensurePublicAccessAt(ctx, client, httpClient, projectID, stateDir, hostname, result, listener, nil)
 }
 
 // ensureDevServerPublicAccess is PA-1's second hook (docs/spec-workflows.md
@@ -100,7 +100,7 @@ func ensurePublicAccessAt(
 	result *ops.DeployResult,
 	listenerOverride *bool,
 	address func() string,
-) ops.PublicAccessObservation {
+) {
 	// A dev-pool lease is a container of its pool: the pool is the service
 	// that has a subdomain, an intent and a stamp (PA-1/PA-2 act on it, never
 	// on the alias).
@@ -112,10 +112,10 @@ func ensurePublicAccessAt(
 	if err != nil {
 		result.Warnings = append(result.Warnings,
 			fmt.Sprintf("public access was not checked: %s could not be read%s: %v (subdomain state unknown)", hostname, platform.ClassOf(err).Note(), err))
-		return ops.PublicAccessObservation{}
+		return
 	}
 	if !eligible {
-		return ops.PublicAccessObservation{}
+		return
 	}
 
 	deferredStart := isDeferredStartTarget(meta, svc, hostname)
@@ -128,7 +128,7 @@ func ensurePublicAccessAt(
 	if err != nil {
 		result.Warnings = append(result.Warnings,
 			fmt.Sprintf("observe public access failed%s: %v (subdomain state unknown)", platform.ClassOf(err).Note(), err))
-		return ops.PublicAccessObservation{}
+		return
 	}
 	obs.Observed.Listener = listener
 
@@ -212,7 +212,6 @@ func ensurePublicAccessAt(
 				fmt.Sprintf("subdomain %s not HTTP-ready: %v (next zerops_verify may need to retry)", result.SubdomainURL, waitErr))
 		}
 	}
-	return obs
 }
 
 func enablePublicSubdomain(ctx context.Context, client platform.Client, projectID, hostname string) (*ops.SubdomainResult, error) {

@@ -474,7 +474,7 @@ func TestDeployTool_LeaseToOwnPool_NextActionsNamesRollout(t *testing.T) {
 	}
 }
 
-// witness: internal/ops/stage_lock.go | if !stage || bundle.RuntimeMinRAMFloor(target.ServiceStackTypeInfo.ServiceStackTypeVersionName) == 0 { → if stage || bundle.RuntimeMinRAMFloor(target.ServiceStackTypeInfo.ServiceStackTypeVersionName) == 0 {
+// witness: internal/ops/stage_deploy.go | if !stage || bundle.RuntimeMinRAMFloor(target.ServiceStackTypeInfo.ServiceStackTypeVersionName) == 0 { → if stage || bundle.RuntimeMinRAMFloor(target.ServiceStackTypeInfo.ServiceStackTypeVersionName) == 0 {
 func TestMateDeploy_MDStageRAM_RefusedRaise_PreventsDeploy(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -511,12 +511,9 @@ func TestMateDeploy_MDStageRAM_RefusedRaise_PreventsDeploy(t *testing.T) {
 			refused := errors.New("the platform refused the memory raise")
 			services := []platform.ServiceStack{target}
 			client := platform.NewMock().WithServices(services).WithService(&target).WithError("SetAutoscaling", refused)
-			unlock, err := lockMateDeployInput(t.Context(), client, "project", stateDir, DeploySSHInput{
+			err := prepareMateDeployInput(t.Context(), client, "project", stateDir, DeploySSHInput{
 				SourceService: source, TargetService: target.Name,
 			}, true, tc.lease)
-			if unlock != nil {
-				unlock()
-			}
 			if tc.wantRefusal && !errors.Is(err, refused) || !tc.wantRefusal && err != nil {
 				t.Fatalf("single deploy admission = %v, want memory refusal %t", err, tc.wantRefusal)
 			}

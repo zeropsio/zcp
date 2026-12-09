@@ -354,17 +354,21 @@ const (
 	PreviewBuildVoid        PreviewBuildState = "void"
 )
 
-// PreviewStage identifies a service in the complete set supplied at Take.
-type PreviewStage struct {
-	Part  string `json:"part"`
-	Setup string `json:"setup"`
-	Stage string `json:"stage"`
+// PreviewPart is one part of the complete set supplied at Take
+// (docs/spec-mate.md §2.8a.6): the part's repository, the hostname of its
+// main's preview, the setup its previews deploy and why it runs (a part the
+// change touches, or a caller).
+type PreviewPart struct {
+	Repo  string               `json:"repo"`
+	Part  string               `json:"part"`
+	Setup string               `json:"setup"`
+	Role  topology.PreviewRole `json:"role"`
 }
 
 type PreviewBuildTake struct {
 	Head     string                `json:"head"`
 	Main     string                `json:"main"`
-	Stages   []PreviewStage        `json:"stages"`
+	Parts    []PreviewPart         `json:"parts"`
 	Snapshot *PreviewBuildSnapshot `json:"snapshot,omitempty"`
 }
 
@@ -379,9 +383,7 @@ type PreviewBuildProgress struct {
 	Sequence int                `json:"sequence"`
 	Steps    []PreviewBuildStep `json:"steps"`
 	Wait     string             `json:"wait,omitempty"`
-	Reason   string             `json:"reason,omitempty"`
 	RetryAt  string             `json:"retryAt,omitempty"`
-	Holder   string             `json:"holder,omitempty"`
 }
 
 type PreviewBuildFinish struct {
@@ -394,8 +396,15 @@ type PreviewBuildFinish struct {
 	Reason    string                `json:"reason,omitempty"`
 }
 
+// PreviewBuildPart is one taken part's result: its preview service once
+// made, the commit it was built from and its repository's main once
+// submitted, and its public address once it serves one.
 type PreviewBuildPart struct {
-	PreviewStage
+	PreviewPart
+	Service      string             `json:"service,omitempty"`
+	Commit       string             `json:"commit,omitempty"`
+	Main         string             `json:"main,omitempty"`
+	Address      string             `json:"address,omitempty"`
 	Outcome      string             `json:"outcome"`
 	Phase        string             `json:"phase,omitempty"`
 	AppVersionID string             `json:"appVersionId,omitempty"`

@@ -451,18 +451,6 @@ func (d standupDeps) builtCommit(ctx context.Context, versionID string) string {
 func (d standupDeps) commitDeployOne(ctx context.Context, sp *standupPair, s pooledService, svc *platform.ServiceStack, commit string, rows *standupVerdictRows, progress *standupProgress) bool {
 	progress.say(fmt.Sprintf("building %s at %s into %s", sp.repository, shortCommit(commit), s.host))
 	rows.set(s.host, func(in *ops.StandupRowInput) { in.Commit, in.Class, in.Cause = commit, "", "" })
-	if s.kind == mate.RowStage {
-		release, err := ops.LockStage(ctx, d.batch.stateDir, svc.ID)
-		if err != nil {
-			rows.set(s.host, func(in *ops.StandupRowInput) {
-				in.Class = platform.ClassUnreachable
-				in.Cause = fmt.Sprintf("Setup could not reserve %s for deployment.", s.host)
-				in.Detail = err.Error()
-			})
-			return false
-		}
-		defer release()
-	}
 	res, err := ops.CommitDeploy(ctx, d.batch.client, d.source, ops.CommitDeployRequest{
 		ServiceID: svc.ID, Hostname: s.host, Setup: s.setup, Repository: sp.repository, Commit: commit,
 	})

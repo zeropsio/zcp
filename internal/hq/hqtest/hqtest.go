@@ -39,7 +39,7 @@ const (
 	PreviewHead         = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	PreviewMain         = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 	PreviewQueued       = `{"id":"build-1","repo":"code","number":7,"head":"` + PreviewHead + `","origin":"accept","state":"queued","at":"2026-11-28T12:00:00Z"}`
-	PreviewBuilding     = `{"id":"build-1","repo":"code","number":7,"head":"` + PreviewHead + `","main":"` + PreviewMain + `","origin":"accept","state":"building","takeId":"take-1","parts":[{"part":"apistage","setup":"api","stage":"taken.example.test","outcome":"not_run"}],"at":"2026-11-28T12:00:00Z"}`
+	PreviewBuilding     = `{"id":"build-1","repo":"code","number":7,"head":"` + PreviewHead + `","main":"` + PreviewMain + `","origin":"accept","state":"building","takeId":"take-1","parts":[{"repo":"code","part":"apistage","setup":"api","role":"changed","outcome":"not_run"}],"at":"2026-11-28T12:00:00Z"}`
 	PreviewTaken        = `{"buildId":"build-1","takeId":"take-1","state":"building"}`
 	PreviewTakenEmpty   = `{"buildId":"build-1","takeId":"take-1","state":"passed","version":1}`
 	PreviewFinished     = `{"buildId":"build-1","state":"passed","version":1}`

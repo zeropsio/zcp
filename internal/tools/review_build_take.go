@@ -1,17 +1,19 @@
 package tools
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
-	"net/url"
 	"slices"
 	"strings"
 	"syscall"
 	"time"
 
+	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/ops/inventory"
@@ -20,12 +22,21 @@ import (
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
+// previewBinding is one part of a build's part set and what the run reads of
+// it: the part's main's preview (its type and ports), its pool, and the main
+// of its repository the part's preview is built against.
 type previewBinding struct {
-	stage   hq.PreviewStage
-	id      string
+	part    hq.PreviewPart
+	stage   *platform.ServiceStack
 	pool    string
 	dynamic bool
-	public  bool
+	// http: the part serves HTTP, so its preview gets a subdomain and a
+	// private probe.
+	http bool
+	// main is the main of the part's repository the run builds against: the
+	// build's for a part the change touches, its repository's at the take for
+	// a caller.
+	main string
 }
 
 func preparePreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work previewWork) ([]previewBinding, error) {
@@ -36,69 +47,165 @@ func preparePreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work 
 	return preparePreviewBindings(ctx, d, hqc, work, metas)
 }
 
+// preparePreviewBindings is a build's part set: a taken build's as HQ
+// recorded it, else every part of its repository and every caller of one
+// (docs/spec-mate.md §2.8e What a change touches), each with its setup.
 func preparePreviewBindings(ctx context.Context, d devGitDeps, hqc hq.Client, work previewWork, metas []*workflow.ServiceMeta) ([]previewBinding, error) {
-	stages := reviewStages(metas, work.app, work.build.Repo)
-	parts := work.build.Parts
-	if work.build.State == hq.PreviewBuildBuilding {
-		stages = make([]topology.StageRef, 0, len(parts))
-		for _, part := range parts {
-			stages = append(stages, topology.StageRef{Hostname: part.Part, SetupName: part.Setup})
+	build, read := work.build, work.read()
+	var parts []hq.PreviewPart
+	if build.State == hq.PreviewBuildBuilding {
+		if len(build.Parts) == 0 {
+			return nil, fmt.Errorf("confirm the complete Preview part set: the taken part set is missing")
 		}
+		for _, part := range build.Parts {
+			parts = append(parts, part.PreviewPart)
+		}
+	} else {
+		var tier *workflow.MateTier
+		changed, err := previewRepoParts(ctx, hqc, work.app, build.Repo, metas, hq.PreviewPart{Repo: build.Repo, Role: topology.PreviewChanged}, &tier)
+		if err != nil {
+			return nil, fmt.Errorf("confirm the complete Preview part set: %w", err)
+		}
+		parts = changed
+		callers, err := previewCallers(ctx, d, hqc, work.app, read, metas, changed, &tier)
+		if err != nil {
+			return nil, fmt.Errorf("read the parts that call this change's: %w", err)
+		}
+		parts = append(parts, callers...)
 	}
-	if err := reviewResolveSetups(ctx, hqc, work, metas, stages); err != nil {
-		return nil, fmt.Errorf("confirm the complete Preview stage set: %w", err)
-	}
-	bindings, err := previewBindings(ctx, d, stages, metas, work.app, work.build.Repo)
+	bindings, err := previewBindings(ctx, d, parts, metas, work.app, build.Main, read)
 	if err != nil {
-		return nil, fmt.Errorf("read the stage bindings: %w", err)
+		return nil, fmt.Errorf("read the parts' main previews: %w", err)
 	}
-	if work.build.State == hq.PreviewBuildBuilding {
-		// Echo the taken identities even if the stage routes have moved.
-		for i, part := range parts {
-			bindings[i].stage = part.PreviewStage
-		}
-	}
-	slices.SortFunc(bindings, func(a, b previewBinding) int { return strings.Compare(a.id, b.id) })
+	slices.SortFunc(bindings, func(a, b previewBinding) int {
+		return cmp.Or(cmp.Compare(a.part.Repo, b.part.Repo), cmp.Compare(a.part.Part, b.part.Part))
+	})
 	return bindings, nil
 }
 
-func previewBindings(ctx context.Context, d devGitDeps, stages []topology.StageRef, metas []*workflow.ServiceMeta, app, repo string) ([]previewBinding, error) {
-	bindings := make([]previewBinding, 0, len(stages))
-	if len(stages) == 0 {
+// previewRepoParts is every part of repo the Mate's pairs record, with its
+// setup: its recorded one, else the one the Mate tier names (read once into
+// tier). like gives each part's repository and role.
+func previewRepoParts(ctx context.Context, hqc hq.Client, app, repo string, metas []*workflow.ServiceMeta, like hq.PreviewPart, tier **workflow.MateTier) ([]hq.PreviewPart, error) {
+	stages := reviewStages(metas, app, repo)
+	if *tier == nil {
+		read, err := readStageTier(ctx, hqc, app, metas)
+		if err != nil {
+			return nil, err
+		}
+		*tier = &read
+	}
+	for _, pair := range (*tier).Pairs {
+		if pair.RepoName != repo {
+			continue
+		}
+		for _, stage := range pair.Stages {
+			if !slices.ContainsFunc(stages, func(recorded topology.StageRef) bool { return recorded.Hostname == stage.Hostname }) {
+				return nil, fmt.Errorf("the stage record for %s has not been written", stage.Hostname)
+			}
+		}
+	}
+	if err := reviewStageSetups(stages, **tier, repo); err != nil {
+		return nil, err
+	}
+	parts := make([]hq.PreviewPart, 0, len(stages))
+	for _, stage := range stages {
+		part := like
+		part.Part, part.Setup = stage.Hostname, stage.SetupName
+		parts = append(parts, part)
+	}
+	return parts, nil
+}
+
+// previewCallers is every part of another repository of the application
+// whose declaration on its repository's main names, in siblingEnv or
+// siblingPreviewEnv, the pool of a part in changed: a direct caller only.
+func previewCallers(ctx context.Context, d devGitDeps, hqc hq.Client, app string, read hq.MateRead, metas []*workflow.ServiceMeta, changed []hq.PreviewPart, tier **workflow.MateTier) ([]hq.PreviewPart, error) {
+	touched := make(map[string]bool)
+	for _, part := range changed {
+		if pool := reviewPoolForStage(metas, app, part.Repo, part.Part); pool != "" {
+			touched[pool] = true
+		}
+	}
+	if len(touched) == 0 {
+		return nil, nil
+	}
+	repos := map[string]bool{}
+	for _, meta := range metas {
+		if meta != nil && meta.HQ != nil && meta.HQ.AppID == app && hasPreviewBuilds(meta.HQ.Repo) && meta.HQ.Repo != changed[0].Repo {
+			repos[meta.HQ.Repo] = true
+		}
+	}
+	var callers []hq.PreviewPart
+	source := ops.NewHQDeploySource(d.httpClient, hqIdentity(d.rt))
+	for _, repo := range slices.Sorted(maps.Keys(repos)) {
+		main := previewMain(read, repo)
+		if main == "" {
+			return nil, fmt.Errorf("the main of %s is unknown", repo)
+		}
+		opened, err := source.Open(ctx, app+"/"+repo, main)
+		if err != nil {
+			return nil, fmt.Errorf("read the declaration of %s's main: %w", repo, err)
+		}
+		_ = opened.Archive.Close()
+		if !previewCalls(opened.DevServersJSON, touched) {
+			continue
+		}
+		parts, err := previewRepoParts(ctx, hqc, app, repo, metas, hq.PreviewPart{Repo: repo, Role: topology.PreviewCaller}, tier)
+		if err != nil {
+			return nil, err
+		}
+		callers = append(callers, parts...)
+	}
+	return callers, nil
+}
+
+// previewCalls reports whether a repository's declaration names one of
+// pools in siblingEnv or siblingPreviewEnv. A declaration that does not parse
+// names none.
+func previewCalls(declaration string, pools map[string]bool) bool {
+	parsed, err := devsup.ParseDeclaration([]byte(declaration))
+	if err != nil {
+		return false
+	}
+	for _, wiring := range []map[string]string{parsed.SiblingEnv, parsed.SiblingPreviewEnv} {
+		for _, pool := range wiring {
+			if pools[pool] {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// previewBindings reads each part's main's preview. A caller is built
+// against its repository's main as the state names it now; a part the change
+// touches against the build's main.
+func previewBindings(ctx context.Context, d devGitDeps, parts []hq.PreviewPart, metas []*workflow.ServiceMeta, app, main string, read hq.MateRead) ([]previewBinding, error) {
+	bindings := make([]previewBinding, 0, len(parts))
+	if len(parts) == 0 {
 		return bindings, nil
 	}
 	services, err := ops.ListProjectServicesDirect(ctx, d.client, d.rt.ProjectID)
 	if err != nil {
 		return nil, fmt.Errorf("read services: %w", err)
 	}
-	targets := make([]*platform.ServiceStack, 0, len(stages))
-	for _, stage := range stages {
-		svc, err := ops.FindService(services, stage.Hostname)
+	for _, part := range parts {
+		stage, err := ops.FindService(services, part.Part)
 		if err != nil {
-			return nil, fmt.Errorf("find stage %s: %w", stage.Hostname, err)
+			return nil, fmt.Errorf("find the main's preview %s: %w", part.Part, err)
 		}
-		targets = append(targets, svc)
-	}
-	observed, err := ops.ObservePublicAccessAll(ctx, d.client, d.rt.ProjectID, targets)
-	if err != nil {
-		return nil, fmt.Errorf("read public stage access: %w", err)
-	}
-	for i, stage := range stages {
-		svc := targets[i]
-		access := observed[svc.Name]
-		host := stage.Hostname
-		if parsed, err := url.Parse(access.Address()); err == nil && parsed.Hostname() != "" {
-			host = parsed.Hostname()
+		binding := previewBinding{part: part, stage: stage, main: main,
+			pool:    reviewPoolForStage(metas, app, part.Repo, part.Part),
+			dynamic: topology.RuntimeClassFor(stage.ServiceStackTypeInfo.ServiceStackTypeVersionName) == topology.RuntimeDynamic,
+			http:    stage.SubdomainAccess || slices.ContainsFunc(stage.Ports, ops.IsHTTPPort)}
+		if part.Role == topology.PreviewCaller {
+			binding.main = previewMain(read, part.Repo)
+			if binding.main == "" {
+				return nil, fmt.Errorf("the main of %s is unknown", part.Repo)
+			}
 		}
-		bindings = append(bindings, previewBinding{
-			stage: hq.PreviewStage{Part: stage.Hostname, Setup: stage.SetupName, Stage: host},
-			id:    svc.ID,
-			pool:  reviewPoolForStage(metas, app, repo, stage.Hostname),
-			dynamic: topology.RuntimeClassFor(
-				svc.ServiceStackTypeInfo.ServiceStackTypeVersionName,
-			) == topology.RuntimeDynamic,
-			public: access.Observed.Subdomain == topology.SubdomainOn || len(access.Domains) > 0,
-		})
+		bindings = append(bindings, binding)
 	}
 	return bindings, nil
 }
@@ -128,6 +235,11 @@ func readPreviewSnapshot(ctx context.Context, d devGitDeps) (*hq.PreviewBuildSna
 	if err != nil {
 		return nil, fmt.Errorf("read snapshot services: %w", err)
 	}
+	previews, err := ops.ReadPreviewServices(ctx, d.client, services)
+	if err != nil {
+		return nil, fmt.Errorf("read which services are previews: %w", err)
+	}
+	marked := ops.PreviewHostnames(previews)
 	project, err := inventory.FetchProjectEnvs(ctx, d.client, d.rt.ProjectID)
 	if err != nil {
 		return nil, fmt.Errorf("read Shared vault revisions: %w", err)
@@ -140,7 +252,7 @@ func readPreviewSnapshot(ctx context.Context, d devGitDeps) (*hq.PreviewBuildSna
 	}
 	serviceFacts := make([]hq.PreviewBuildService, 0, len(services))
 	for _, svc := range services {
-		if svc.IsSystem() {
+		if svc.IsSystem() || marked[svc.Name] {
 			continue
 		}
 		typ, version, _ := strings.Cut(svc.ServiceStackTypeInfo.ServiceStackTypeVersionName, "@")
@@ -159,55 +271,6 @@ func readPreviewSnapshot(ctx context.Context, d devGitDeps) (*hq.PreviewBuildSna
 		}
 	}
 	return previewSnapshot(serviceFacts, revisions), nil
-}
-
-var errPreviewStagesHeld = errors.New("another writer holds a Preview stage")
-
-// previewTryLockStages gives up at the first stage that is not free.
-func previewTryLockStages(ctx context.Context, d devGitDeps, place *previewPlace, stages []previewBinding) (func(), error) {
-	attempt, cancel := context.WithCancel(ctx)
-	defer cancel()
-	release, err := previewLockStages(attempt, d, place, stages, cancel, nil)
-	if err != nil && attempt.Err() != nil {
-		return nil, errPreviewStagesHeld
-	}
-	return release, err
-}
-
-// previewLockStages waits for the build's turn and then for each stage in
-// service ID order until it holds them all or ctx ends, holding none then.
-func previewLockStages(ctx context.Context, d devGitDeps, place *previewPlace, stages []previewBinding, onWait func(), onHeld func(string)) (func(), error) {
-	if err := place.turn(ctx, onWait, onHeld); err != nil {
-		return nil, fmt.Errorf("take the build's turn: %w", err)
-	}
-	var held []func()
-	release := func() {
-		for i := len(held) - 1; i >= 0; i-- {
-			held[i]()
-		}
-	}
-	for _, stage := range stages {
-		if err := ctx.Err(); err != nil {
-			release()
-			return nil, fmt.Errorf("lock %s: %w", stage.stage.Part, err)
-		}
-		unlock, err := ops.LockStageUntil(ctx, d.stateDir, stage.id, onWait)
-		if err != nil {
-			release()
-			return nil, fmt.Errorf("lock %s: %w", stage.stage.Part, err)
-		}
-		held = append(held, unlock)
-	}
-	return release, nil
-}
-
-func previewRepo(state *hq.MateState, repo string) *hq.MateRepo {
-	for i := range state.Repos {
-		if state.Repos[i].Name == repo {
-			return &state.Repos[i]
-		}
-	}
-	return nil
 }
 
 func previewMain(read hq.MateRead, repo string) string {
@@ -243,8 +306,6 @@ func previewTakeReceipt(ctx context.Context, hqc hq.Client, work *previewWork, t
 		receipt, err := hqc.TakePreviewBuild(ctx, work.build.ID, *take)
 		switch {
 		case err == nil && previewTakeMatches(work.build.ID, *take, receipt):
-			// The next Take follows this build in the stage line.
-			work.joinLine(take.Stages)
 			work.tookOnce()
 			return receipt, nil
 		case previewTakeCanRetry(err):
@@ -286,7 +347,7 @@ func previewQueuedMain(work *previewWork) (string, error) {
 
 func previewTakeMatches(id string, take hq.PreviewBuildTake, receipt hq.PreviewBuildReceipt) bool {
 	want := hq.PreviewBuildBuilding
-	if len(take.Stages) == 0 {
+	if len(take.Parts) == 0 {
 		want = hq.PreviewBuildPassed
 	}
 	return receipt.BuildID == id && receipt.TakeID != "" && receipt.State == want
@@ -311,7 +372,7 @@ func reconcilePreviewTake(ctx context.Context, work *previewWork, take hq.Previe
 		read := work.read()
 		if builds, known := read.PreviewBuilds(); known {
 			current := previewBuildOn(builds, work.build.ID)
-			if current != nil && current.Head == take.Head && current.Main == take.Main && current.State == hq.PreviewBuildBuilding && current.TakeID != "" && len(take.Stages) > 0 {
+			if current != nil && current.Head == take.Head && current.Main == take.Main && current.State == hq.PreviewBuildBuilding && current.TakeID != "" && len(take.Parts) > 0 {
 				return hq.PreviewBuildReceipt{BuildID: work.build.ID, TakeID: current.TakeID, State: current.State}, nil
 			}
 		}
@@ -348,15 +409,11 @@ var errPreviewRetriesSpent = errors.New("preview build unavailable after its ret
 // tries, so one outage never pays for the other.
 type previewWaits struct {
 	retryAt   func(context.Context, time.Time) error // nil on a run with no retry clock
-	giveUp    func()                                 // frees the taken build's stages and turn; nil before its run
 	stage, hq int
 }
 
-// until sleeps to at, holding no stage and no turn.
+// until sleeps to at.
 func (w *previewWaits) until(ctx context.Context, at time.Time) error {
-	if w.giveUp != nil {
-		w.giveUp()
-	}
 	return w.retryAt(ctx, at)
 }
 
@@ -394,31 +451,6 @@ func previewWrite(ctx context.Context, waits *previewWaits, send func() error) e
 			return fmt.Errorf("retry Preview write: %w", err)
 		}
 	}
-}
-
-func reviewResolveSetups(ctx context.Context, hqc hq.Client, work previewWork, metas []*workflow.ServiceMeta, stages []topology.StageRef) error {
-	repo := work.build.Repo
-	if work.build.State == hq.PreviewBuildBuilding {
-		if len(work.build.Parts) == 0 {
-			return fmt.Errorf("the taken stage set is missing")
-		}
-		return nil
-	}
-	tier, err := readStageTier(ctx, hqc, work.app, metas)
-	if err != nil {
-		return err
-	}
-	for _, pair := range tier.Pairs {
-		if pair.RepoName != repo {
-			continue
-		}
-		for _, stage := range pair.Stages {
-			if !slices.ContainsFunc(stages, func(recorded topology.StageRef) bool { return recorded.Hostname == stage.Hostname }) {
-				return fmt.Errorf("the stage record for %s has not been written", stage.Hostname)
-			}
-		}
-	}
-	return reviewStageSetups(stages, tier, repo)
 }
 
 // readStageTier reads the Mate tier whose rows reviewStageSetups fills an

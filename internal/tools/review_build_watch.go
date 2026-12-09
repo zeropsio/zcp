@@ -3,7 +3,6 @@ package tools
 import (
 	"context"
 	"fmt"
-	"slices"
 	"sync"
 	"time"
 
@@ -19,47 +18,6 @@ type previewWork struct {
 	waits   previewWaits
 	log     func(string)
 	taken   func() // tells the observer that the Take is not to be sent again
-	line    *previewLine
-	place   *previewPlace
-}
-
-func (w *previewWork) joinLine(stages []hq.PreviewStage) {
-	if w.line != nil && w.place == nil {
-		w.place = w.line.join(w.build.ID, stages)
-	}
-}
-
-func (w *previewWork) heldStages() {
-	if w.place != nil {
-		w.line.mu.Lock()
-		if !w.place.holding {
-			w.place.holding = true
-			close(w.place.held)
-		}
-		w.line.mu.Unlock()
-	}
-}
-
-func (w *previewWork) holdingBuild() string {
-	if w.place == nil {
-		return ""
-	}
-	w.line.mu.Lock()
-	defer w.line.mu.Unlock()
-	for _, earlier := range w.place.ahead {
-		if earlier.holding {
-			return earlier.buildID
-		}
-	}
-	return ""
-}
-
-// leaveLine frees the build's turn.
-func (w *previewWork) leaveLine() {
-	if w.place != nil {
-		w.line.leave(w.place)
-		w.place = nil
-	}
 }
 
 // tookOnce frees the queue's turn: HQ answered the Take or may have recorded it.
@@ -68,89 +26,6 @@ func (w *previewWork) tookOnce() {
 		w.taken = nil
 		taken()
 	}
-}
-
-// previewLine orders the observer's taken builds that wait for a stage. A
-// build keeps its place from its Take until it releases its stages or stops.
-type previewLine struct {
-	mu     sync.Mutex
-	places []*previewPlace
-}
-
-type previewPlace struct {
-	buildID string
-	parts   []string
-	ahead   []*previewPlace // Earlier builds needing at least one of the same stages.
-	left    chan struct{}
-	held    chan struct{} // closed when this place first holds its stages
-	holding bool          // guarded by the line's mutex
-}
-
-func (l *previewLine) join(buildID string, stages []hq.PreviewStage) *previewPlace {
-	place := &previewPlace{buildID: buildID, left: make(chan struct{}), held: make(chan struct{})}
-	for _, stage := range stages {
-		place.parts = append(place.parts, stage.Part)
-	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	for _, earlier := range l.places {
-		if slices.ContainsFunc(earlier.parts, func(part string) bool { return slices.Contains(place.parts, part) }) {
-			place.ahead = append(place.ahead, earlier)
-		}
-	}
-	l.places = append(l.places, place)
-	return place
-}
-
-func (l *previewLine) leave(place *previewPlace) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.places = slices.DeleteFunc(l.places, func(p *previewPlace) bool { return p == place })
-	place.holding = false
-	close(place.left)
-}
-
-// turn waits until every earlier build for the same stage has left the line.
-// A build outside the observer has no place and no turn to wait for. onWait is
-// called once if an earlier build is still in the line. onHeld reports each
-// such build that takes its stages while this place still waits behind it.
-func (p *previewPlace) turn(ctx context.Context, onWait func(), onHeld func(string)) error {
-	if p == nil {
-		return nil
-	}
-	for _, earlier := range p.ahead {
-		select {
-		case <-earlier.left:
-			continue
-		default:
-		}
-		if onWait != nil {
-			onWait()
-			onWait = nil
-		}
-		select {
-		case <-earlier.left:
-			continue
-		case <-earlier.held:
-			// A build that already left no longer holds up this one.
-			select {
-			case <-earlier.left:
-				continue
-			default:
-			}
-			if onHeld != nil {
-				onHeld(earlier.buildID)
-			}
-			select {
-			case <-earlier.left:
-			case <-ctx.Done():
-				return fmt.Errorf("wait behind an earlier Preview build: %w", ctx.Err())
-			}
-		case <-ctx.Done():
-			return fmt.Errorf("wait behind an earlier Preview build: %w", ctx.Err())
-		}
-	}
-	return nil
 }
 
 // previewJobState is where the observer has a build. Only the observer writes
@@ -198,7 +73,6 @@ type previewObserver struct {
 	retry   chan previewRetry
 	done    chan previewDone
 	taken   chan *previewJob
-	line    previewLine
 	workers sync.WaitGroup
 }
 
@@ -373,7 +247,7 @@ func (o *previewObserver) start(ctx context.Context, d devGitDeps, app string, b
 	run, cancel := context.WithCancel(ctx)
 	job := &previewJob{head: build.Head, changed: make(chan struct{}, 1), cancel: cancel, state: jobTaken}
 	o.jobs[build.ID] = job
-	work := previewWork{app: app, build: build, read: o.read, changed: job.changed, log: o.log, line: &o.line, waits: previewWaits{retryAt: func(ctx context.Context, at time.Time) error {
+	work := previewWork{app: app, build: build, read: o.read, changed: job.changed, log: o.log, waits: previewWaits{retryAt: func(ctx context.Context, at time.Time) error {
 		ready := make(chan struct{}, 1)
 		select {
 		case o.retry <- previewRetry{job: job, at: at, ready: ready}:
@@ -390,19 +264,11 @@ func (o *previewObserver) start(ctx context.Context, d devGitDeps, app string, b
 			case <-ctx.Done():
 			}
 		}
-	} else {
-		// A resumed build is taken already. HQ's list gives its place.
-		stages := make([]hq.PreviewStage, len(build.Parts))
-		for i, part := range build.Parts {
-			stages[i] = part.PreviewStage
-		}
-		work.joinLine(stages)
 	}
 	o.workers.Go(func() {
 		defer cancel()
 		var err error
 		defer func() {
-			work.leaveLine()
 			switch {
 			case recover() != nil:
 				err = fmt.Errorf("run Preview build %s: stopped unexpectedly", build.ID)
@@ -420,8 +286,8 @@ func (o *previewObserver) start(ctx context.Context, d devGitDeps, app string, b
 	})
 }
 
-// Before Take, a bad stage inventory cannot be sent as an empty stage set:
-// an empty set would publish a version. Use the existing backoff before any
+// Before Take, a bad part set cannot be sent as an empty one: an empty set
+// would publish a version. Use the existing backoff before any
 // write to HQ, then leave the unsent Take for the next observer pass. A build
 // taken before a restart ends with its Finish.
 func (o *previewObserver) execute(ctx context.Context, d devGitDeps, work *previewWork) error {
@@ -434,8 +300,6 @@ func (o *previewObserver) execute(ctx context.Context, d devGitDeps, work *previ
 		if err == nil {
 			return executePreviewBuild(ctx, d, hqc, work, bindings)
 		}
-		// Without its stages the build waits for none and holds up no other.
-		work.leaveLine()
 		if ctx.Err() == nil {
 			o.log(fmt.Sprintf("Preview build %s: %v", work.build.ID, err))
 		}
@@ -444,11 +308,11 @@ func (o *previewObserver) execute(ctx context.Context, d devGitDeps, work *previ
 			return finishUnreadPreviewBuild(ctx, hqc, work)
 		}
 		if delay == 0 {
-			return fmt.Errorf("the stage inventory was unavailable before Take")
+			return fmt.Errorf("the part set was unavailable before Take")
 		}
 		work.waits.stage++
 		if err := work.waits.until(ctx, time.Now().Add(delay)); err != nil {
-			return fmt.Errorf("wait for stage inventory: %w", err)
+			return fmt.Errorf("wait for the part set: %w", err)
 		}
 	}
 }

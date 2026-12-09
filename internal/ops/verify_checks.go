@@ -280,16 +280,18 @@ type StageProbe struct {
 const stageProbeFailed = "failed"
 
 // ProbeStage checks a built version without changing lifecycle verification.
-// The caller supplies whether the part is public and its public address; a
-// public part without an address cannot be verified. The active version must
-// be the requested version on both sides of the HTTP observation.
-func ProbeStage(ctx context.Context, client platform.Client, doer HTTPDoer, serviceID, versionID, publicURL, healthPath string, public bool) StageProbe {
-	if !public {
+// The caller supplies whether the part serves HTTP and the address it is
+// asked at (a preview's private hostname and port); a part that serves HTTP
+// without an address cannot be verified, and one that serves none passes
+// without a request. The active version must be the requested version on
+// both sides of the HTTP observation.
+func ProbeStage(ctx context.Context, client platform.Client, doer HTTPDoer, serviceID, versionID, baseURL, healthPath string, servesHTTP bool) StageProbe {
+	if !servesHTTP {
 		return StageProbe{Outcome: "ok"}
 	}
-	result := StageProbe{Outcome: "unavailable", URL: strings.TrimRight(publicURL, "/") + probePath(healthPath)}
-	if serviceID == "" || versionID == "" || publicURL == "" {
-		result.Reason = "stage version or public address is unavailable"
+	result := StageProbe{Outcome: "unavailable", URL: strings.TrimRight(baseURL, "/") + probePath(healthPath)}
+	if serviceID == "" || versionID == "" || baseURL == "" {
+		result.Reason = "the version or the address to ask is unavailable"
 		return result
 	}
 	active := func() (string, error) {

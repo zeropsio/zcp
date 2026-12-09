@@ -38,10 +38,10 @@ type CommitDeployResult struct {
 // CommitDeploy builds a commit HQ holds into a service with no container's
 // checkout: it creates an app version named by the commit, streams the
 // commit's deploy source from source into it and starts build-and-deploy.
-// Every build into a pool or a stage goes through it.
+// Every build into a pool, a stage or a change's preview goes through it.
 //
-// Its caller orders writers with the stage lock. A live build of this commit
-// is joined; a different build is waited to its end before this one starts.
+// A live build of this commit is joined; a different build is waited to its
+// end before this one starts.
 //   - a different build is given the stand-up's 20-minute wait;
 //   - a version a cut upload left UPLOADING (a zcp restart mid-upload; the
 //     platform keeps it so for 14 min and more) is deleted before each try,

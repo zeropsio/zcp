@@ -138,7 +138,7 @@ func checkLogText(repo string, change int, checks hq.ChecksAnswer, log *hq.Check
 				fmt.Fprintf(&b, " This Preview build is for commit %s. The branch is now at %s.", checks.PreviewBuild.Head, *checks.Head)
 			}
 			for _, part := range checks.PreviewBuild.Parts {
-				fmt.Fprintf(&b, "\n- setup %s, stage %s, phase %s, app version %s: %s", part.Setup, part.Stage, part.Phase, part.AppVersionID, part.Reason)
+				fmt.Fprintf(&b, "\n- setup %s, preview %s, phase %s, app version %s: %s", part.Setup, part.Service, part.Phase, part.AppVersionID, part.Reason)
 			}
 			b.WriteString("\nCall zerops_check_log with setup to read a part.")
 			if isCurrentAcceptFailure(checks) && slices.ContainsFunc(checks.PreviewBuild.Parts, isDeploymentFailure) {
@@ -176,7 +176,7 @@ func reviewBuildLog(ctx context.Context, client platform.Client, fetcher platfor
 			continue
 		}
 		var b strings.Builder
-		fmt.Fprintf(&b, "Preview build setup %s, stage %s, commit %s, phase %s, app version %s: %s.", part.Setup, part.Stage, build.Head, part.Phase, part.AppVersionID, part.Reason)
+		fmt.Fprintf(&b, "Preview build setup %s, preview %s, commit %s, phase %s, app version %s: %s.", part.Setup, part.Service, build.Head, part.Phase, part.AppVersionID, part.Reason)
 		if checks.Head != nil && build.Head != *checks.Head {
 			fmt.Fprintf(&b, " This Preview build is for commit %s. The branch is now at %s.", build.Head, *checks.Head)
 		}
@@ -193,7 +193,7 @@ func reviewBuildLog(ctx context.Context, client platform.Client, fetcher platfor
 			}
 			return b.String()
 		}
-		lines, err := ops.FetchVersionBuildLogs(ctx, client, fetcher, projectID, part.Part, part.AppVersionID, 100)
+		lines, err := ops.FetchVersionBuildLogs(ctx, client, fetcher, projectID, part.Service, part.AppVersionID, 100)
 		switch {
 		case err != nil:
 			fmt.Fprintf(&b, " The platform log could not be read: %v.", err)
