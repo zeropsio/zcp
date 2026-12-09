@@ -71,6 +71,7 @@ Every fact has one owner and one path to the client:
 | what the platform is doing now                         | Zerops API, user token                                                                     | client overlay                                                                                                      |
 | where the agent is in the workflow                     | the envelope in a tool result                                                              | mate server reducer → lifecycle feed (§1)                                                                           |
 | where the work stands, for an agent starting a turn | zcp, one read (`zcp where`, §2.8c) | mate server → in front of the run's message, for the agent only |
+| what runs for the Mate's application: dev copies, previews, main's previews | zcp, the runs value (§2.8e) | mate server → HQ's `runs` → the client |
 | which services are mounted                             | the container's mount table                                                                | mate server (§6.1)                                                                                                  |
 | agent sign-in                                          | the agent CLI's own status + the platform flag                                             | mate server (§8)                                                                                                    |
 | thread state                                           | mate server, `~/.t3`                                                                       | mate server                                                                                                         |
@@ -81,8 +82,9 @@ The seam names each fact by its scope:
 | Scope | Facts | Key and owner |
 |---|---|---|
 | Container (the Mate) | project, services, pairs, stages, pools, lease set, HQ link and zcp state | the Mate's container; zcp and the platform |
-| Copy (a lease or a classic dev half) | branch, working tree, head, dev servers and Preview address | lease alias and acquisition time, or dev hostname; Git and the supervisor |
-| Change | branch's draft, description, accepted version and standing | application, repository and branch or change number; HQ |
+| Copy (a lease or a classic dev half) | branch, working tree, head, dev servers and dev address | lease alias and acquisition time, or dev hostname; Git and the supervisor |
+| Change | branch's draft, description, accepted version, standing and whether its previews run | application, repository and branch or change number; HQ |
+| Preview (a change's preview service, or a part's main's preview) | what it runs, its address and state | the service's mark or the part's stage hostname (§2.8e); zcp and the platform |
 | Conversation | copy binding, turns, notices and open session | conversation id in the Mate, session id in zcp |
 | Process | no fact | none; a zcp process is a transport |
 
@@ -137,7 +139,7 @@ Anything else is a violation and needs this section changed first.
 
 | ID | Invariant |
 |---|---|
-| MA-6 | The Mate server spawns `zcp` with no argv outside the closed list `mate status`, `mate update` (§2.9 MU-2), `mate configure` (§2.1: once the key arrives in a Mate started without it, gated on the first zcp release with it), `studio console serve`, `version`, `lease release --branch <branch> [--repo <repo URL>] --json` (`docs/spec-workflows.md` §8 DP-35, available from zcp 9.223.0), `lease acquire --pool <pool> --branch <branch> [--repo <repo URL>] --json` (DP-39: a crew writer's copy, at Apply, gated on `zcp version` ≥ the first release with it), `lease release --lease-id <id> --json` (DP-35 and DP-40, versioned in §6.3), `lease task --lease-id <id> --task <taskId> --json` (§2.8: at binding a task's lease, gated on the first zcp release with it), `where [--lease <alias>]... --json` (§2.8c, versioned in W-5), `inventory --json` (§2.8d: gated on `inventory`), `self restart --json` (§2.9 step 7, MU-4: once the Mate has drained, gated on `zcp version` ≥ 9.226.0), `git <host> ls-remote` (§6.8: a checkout's remote health, run in the Mate's container), run there too for a crew run that works in an open Draft, on `<alias>`, a lease alias a crew writer's copy holds (DP-39) or the Mate's own lease of that Draft's branch: `git <alias> fetch origin refs/heads/<branch>` (to bring the copy to the Draft's head before the run's first task there, and the Mate's own copy to each head handed to the Draft during the run), `git <alias> fetch origin --stdin` (the object ids on stdin of the file contents the copy's blobless clone lacks for that head, in one call before its tree moves there; at most §6.8's 1 MiB of stdin) and `git <alias> push origin <commit>:refs/heads/<branch>` (a crew writer's copy only: to hand a landing's head, and the run's verified head at finish, into the Draft's branch, DP-33, never forced: no `--force`, `--force-with-lease`, `-f` or `+` refspec, and a push Git refuses as non-fast-forward is the answer), and the version run verbs (§2.8: gated on `run-version`). mate lint rule `t3code/zcp-verb-list`. |
+| MA-6 | The Mate server spawns `zcp` with no argv outside the closed list `mate status`, `mate update` (§2.9 MU-2), `mate configure` (§2.1: once the key arrives in a Mate started without it, gated on the first zcp release with it), `studio console serve`, `version`, `lease release --branch <branch> [--repo <repo URL>] --json` (`docs/spec-workflows.md` §8 DP-35, available from zcp 9.223.0), `lease acquire --pool <pool> --branch <branch> [--repo <repo URL>] --json` (DP-39: a crew writer's copy, at Apply, gated on `zcp version` ≥ the first release with it), `lease release --lease-id <id> --json` (DP-35 and DP-40, versioned in §6.3), `lease task --lease-id <id> --task <taskId> --json` (§2.8: at binding a task's lease, gated on the first zcp release with it), `where [--lease <alias>]... --json` (§2.8c, versioned in W-5), `inventory --json` (§2.8d: gated on `inventory`), `self restart --json` (§2.9 step 7, MU-4: once the Mate has drained, gated on `zcp version` ≥ 9.226.0), `git <host> ls-remote` (§6.8: a checkout's remote health, run in the Mate's container), run there too for a crew run that works in an open Draft, on `<alias>`, a lease alias a crew writer's copy holds (DP-39) or the Mate's own lease of that Draft's branch: `git <alias> fetch origin refs/heads/<branch>` (to bring the copy to the Draft's head before the run's first task there, and the Mate's own copy to each head handed to the Draft during the run), `git <alias> fetch origin --stdin` (the object ids on stdin of the file contents the copy's blobless clone lacks for that head, in one call before its tree moves there; at most §6.8's 1 MiB of stdin) and `git <alias> push origin <commit>:refs/heads/<branch>` (a crew writer's copy only: to hand a landing's head, and the run's verified head at finish, into the Draft's branch, DP-33, never forced: no `--force`, `--force-with-lease`, `-f` or `+` refspec, and a push Git refuses as non-fast-forward is the answer). mate lint rule `t3code/zcp-verb-list`. |
 | MA-7 | The Mate server sends `ZCP_API_KEY` only to HQ, in the first frame of its link, and to Zerops for project and organisation reads and flag writes (§3.13, §8.1); it never forwards it anywhere else. |
 
 ## 1. Envelope on the wire
@@ -148,7 +150,7 @@ stream. It never reads `.zcp/state` and never calls the Zerops API for lifecycle
 work the envelope has to survive the trip from the MCP handler, through the provider CLI, to
 the mate server's reducer.
 
-### 1.0a Mate copy, run and Preview state
+### 1.0a Mate copy state and the runs value
 
 The file named by `ZCP_STATUS_FILE` carries a `copies` section independent of tool results. zcp
 replaces the whole file under its lock, preserving other sections; replacement is the event to the
@@ -184,23 +186,13 @@ emits no event and is not chased here. A reader replaces each set when its array
 its prior set for null, and ignores an absent section. The additive fields do not change the
 envelope or require a version gate.
 
-The top-level `runs` array sits beside `copies`. Each entry is the version run value in §2.8. zcp
-replaces the status file on every run state or phase change and when it removes a row. A stopped
-run leaves the array. The reader replaces its set with the array as given, including an empty array,
-and keeps its set when the key is absent. If several replacements occur before a read, the latest
-file is authoritative. The status file is the carrier for run state, independent of tool results.
-
-The top-level `preview` array sits beside `copies` and `runs`: one
-`{"repo": …, "part": …, "appVersionId": …}` per stage half of this Mate's applications that holds
-deployed code. `repo` is the repository's name in HQ, `part` the stage's hostname, `appVersionId`
-the stage's ACTIVE Zerops app version id, or null when zcp could not read it or a version process
-runs on the stage, whoever started it. A stage of the recipe repository and a stage without deployed
-code that no version process runs on have no entry. Entries are ordered by `repo`, then `part`, each
-hostname once. zcp replaces the whole set, when it differs from the stored one, at the end of a
-Preview build however it ends, of a deploy tool call to one of those stages, and of a stand-up's stage
-deploys, at the Mate's launch before the server starts, and, while the Mate's zcp service runs, on
-each change Zerops pushes of the project's services or processes, whoever made it. The reader replaces its set with the array as given, including an empty array, and keeps
-its set when the key is absent. The key is additive and needs no version gate.
+The top-level `runs` array sits beside `copies`: the runs value, what runs for the Mate's
+application in its project (§2.8e *The runs value*). zcp replaces it whole, when it differs from the
+stored one, on each of its own transitions of a run, at the Mate's launch before the server starts,
+and, while the Mate's zcp service runs, on each change Zerops pushes of the project's services or
+processes, whoever made it. The reader replaces its set with the array as given, including an empty
+array, and keeps its set when the key is absent. If several replacements occur before a read, the
+latest file is authoritative.
 
 ### 1.0 Two carriers, one reducer
 
@@ -352,10 +344,10 @@ not.
 
 ### 1.7 The version a stage runs
 
-On a Mate's envelope (`"mate": true`) the services[] entry of each pair's stage carries `"version": {"id": …, "commit": …, "at": …}`, the stage's ACTIVE Zerops app version only, never a building, waiting or failed one: `id` the app version id, `at` its created time as Zerops gives it (RFC 3339), `commit` only ever a real git commit, the whole commit a zcp commit deploy built it from (§2.8b B-1): absent on a version a Preview build deployed from its candidate (§2.8a.6) and on every version zcp did not commit-deploy; the key is omitted when the stage has no ACTIVE version holding code, when Zerops does not answer or refuses the read, and on every envelope that is not a Mate's; it is additive and needs no version gate.
+On a Mate's envelope (`"mate": true`) the services[] entry of each pair's stage carries `"version": {"id": …, "commit": …, "at": …}`, the stage's ACTIVE Zerops app version only, never a building, waiting or failed one: `id` the app version id, `at` its created time as Zerops gives it (RFC 3339), `commit` only ever a real git commit, the whole commit a zcp commit deploy built it from (§2.8b B-1): absent on every version zcp did not commit-deploy; the key is omitted when the stage has no ACTIVE version holding code, when Zerops does not answer or refuses the read, and on every envelope that is not a Mate's; it is additive and needs no version gate.
 
 Each envelope reads the version afresh. A version the Zerops search has not indexed yet reads as
-unanswered, so its key appears on a later envelope. The status file's `preview` (§1.0a) is the
+unanswered, so its key appears on a later envelope. The status file's `runs` (§1.0a) is the
 Mate-wide statement of what each stage runs; the envelope's key is the per-conversation one.
 
 ---
@@ -863,8 +855,8 @@ Every launch adds six more on top (`mate.LaunchEnvLines`), whatever init wrote:
 | `T3CODE_BASE_PATH` | `mate.BasePath` (§2.7) |
 | `ZCP_MATE_UPDATE_STATE_FILE` | the automatic-update coordinator state (`mate.UpdateStatePath`) |
 | `ZCP_MATE_BOOT_FILE` | the file a booting server reports its progress in until it accepts commands (`mate.BootFilePath`, §2.1d) |
-| `ZCP_STATUS_FILE` | zcp's status file, carrying setup, copy, run and Preview state (§1.0a) |
-| `ZCP_MATE_STATE_FILE` | the file the server keeps its link's standing, delivered Preview builds and delivered merges in (`hq.MateStatePath`, §2.8) |
+| `ZCP_STATUS_FILE` | zcp's status file, carrying setup and copy state and the runs value (§1.0a) |
+| `ZCP_MATE_STATE_FILE` | the file the server keeps its link's standing and HQ's deliveries for zcp in: Preview builds, merges, ended changes and closed previews (`hq.MateStatePath`, §2.8) |
 
 ### 2.4 nginx — locations outside the cookie gate, behind the Mate gate
 
@@ -1488,31 +1480,38 @@ whose identity and standing the read can establish; a caller that reports facts 
 was unread.
 The Mate's server keeps `~/.zcp/hq/state.json` at the path its launch environment names
 (`ZCP_MATE_STATE_FILE`, §2.3), replaced whole in one rename: `{ "link": "linked"|"not-linked",
-"reason"?: string, "builds": [string], "merged"?: [string] }`, never a credential. `link` and
-`reason` are its link's standing. `builds` names the IDs of the Preview builds HQ delivered for the
-Mate to take (HQ's `build` delivery), `merged` the delivery IDs of the merges HQ delivered (HQ's
-`merged` delivery: `main` of a repository of the Mate's application moved); each holds the latest
-32 it heard, the latest last, an ID once. The server replaces the file whenever its link opens or
-closes and whenever HQ delivers a Preview build or a merge, and acknowledges that delivery only once
-the file names it. A link's opening or end changes only `link` and `reason`. A server whose launch
-names no file writes none, and the server hands the variable to nothing it spawns.
+"reason"?: string, "builds": [string], "merged"?: [string], "ended"?: [string], "closed"?:
+[string] }`, never a credential. `link` and `reason` are its link's standing. `builds` names the IDs
+of the Preview builds HQ delivered for the Mate to take (HQ's `build` delivery), `merged` the
+delivery IDs of the merges HQ delivered (HQ's `merged` delivery: `main` of a repository of the
+Mate's application moved), `ended` the delivery IDs of HQ's `change-ended` deliveries (a change of
+the Mate's merged or closed) and `closed` the delivery IDs of HQ's `preview-closed` deliveries (a
+change of the Mate's has newer work than its latest Accepted version); each holds the latest 32 it
+heard, the latest last, an ID once. The server replaces the file whenever its link opens or closes
+and whenever HQ delivers one of those four, and acknowledges that delivery only once the file names
+it. A link's opening or end changes only `link` and `reason`. A server whose launch names no file
+writes none, and the server hands the variable to nothing it spawns. A server that advertises
+previews to HQ writes `ended` and `closed` (§2.8e *Who builds previews*).
 zcp's trigger is a move the file names: on a replacement the Mate's service asks HQ (the Preview
-build watch, §2.8a.6; the release of settled copies, §6.3) only when `builds` or `merged` names an
-ID that the file of its last read HQ answered with the Mate's state did not, and asks once for both;
-at its start it asks once, on the file as it then stands, and until HQ answers a read it asks at
-each replacement. A replacement that changes only `link` or `reason` reads
-nothing once HQ answered a read on every ID the file names: a delivery HQ could not hand over
-while the link was down reaches the Mate again on its next link until the Mate acknowledges it or
-it expires after 24 hours (HQ's protocol, *Deliveries and link values*), so it arrives named. Nothing is read on a timer. A
-file without `merged` is a server's that names no merge: zcp asks HQ at each replacement of it. A
-zcp that reads nothing in the file and asks HQ at each replacement keeps working.
+build watch, §2.8a.6; the preview pass, §2.8e, which also releases settled copies,
+`docs/spec-workflows.md` §8 DP-34) when
+`builds`, `merged`, `ended` or `closed` names an ID that the file of its last read HQ answered with
+the Mate's state did not, or when `link` turned `linked` from anything else, and asks once for all
+of them; at its start it asks once, on the file as it then stands, and until HQ answers a read it
+asks at each replacement. Any other replacement reads nothing once HQ answered a read on every ID
+the file names: a delivery HQ could not hand over while the link was down reaches the Mate again on
+its next link until the Mate acknowledges it or it expires after 24 hours (HQ's protocol,
+*Deliveries and link values*), so it arrives named, and the read at each link's opening covers one
+that expired. Nothing is read on a timer. A file without `merged` is a server's that names no merge:
+zcp asks HQ at each replacement of it. A zcp that reads nothing in the file and asks HQ at each
+replacement keeps working.
 The file names no other move. HQ sends no `state` frame and delivers neither a move of the Mate to
-another application, nor a repository's origin moving (a following or an unfollowing), nor a change
-closed without a merge (HQ's protocol, *Mate link*), so no server can name them; zcp needs none as a
-wake. Each bootstrap, adopt and develop start reads the Mate's state from HQ, wires each pair to the
-application HQ holds the Mate in now and keeps the origin its repository has there (§10.10, *A
-Mate's git*); the service's start keeps the origins too. A closed change's copies are released by
-the lease's own release (§6.3 *Release on archive*) or the next named move.
+another application nor a repository's origin moving, a following or an unfollowing (HQ's
+protocol, *Mate link*), so no server can name them; zcp needs neither as a wake. Each bootstrap,
+adopt and develop start reads the Mate's state from HQ, wires each pair to the application HQ holds
+the Mate in now and keeps the origin its repository has there (§10.10, *A Mate's git*); the
+service's start keeps the origins too. An ended change's copies are released, and its previews
+deleted, by the preview pass its `change-ended` wakes (§2.8e).
 `mergeLimited: true` is present while the application limits who merges and changes only
 what zcp says (§10.10 *An application that limits who merges*). HQ also says
 what the application has: `production: "zerops" | "git" | "outside"` (how its production is
@@ -1525,7 +1524,7 @@ zcp does not know says nothing about production. They too change only what zcp s
 the change it wrote and does not decide its standing from a state with an older revision. An answer without it is read
 with no revision, and HQ's state then decides that change's standing. No authorization is decided from the state. What zcp does with
 it: §6.3,
-_Release on archive_ (zcp `internal/hq/mate_state.go`,
+_Release on archive_; the preview pass, §2.8e (zcp `internal/hq/mate_state.go`,
 `internal/tools/hq_dev_git.go`, `internal/hq/file_watch.go`).
 
 The monorepo facts C-8…C-12 continue this table in §2.8a.
@@ -1591,61 +1590,6 @@ start within the existing start bound. It answers one JSON document, either
 Its supervisor answer is also a writer report applied to the copy state (§1.0a).
 `zcp preview` has no caller in the Mate server.
 
-**Run an accepted version.** The `capabilities` array in the JSON from `zcp mate status` (including
-`--local`) lists `run-version` when zcp supports the following three argv forms. The Mate server
-uses them only when it reads that capability. They are part of MA-6's closed list and additive to
-contract 2.
-
-```text
-zcp lease run-check --repo <repo> --ref <builtRef> --commit <builtTree> --json
-zcp lease run --repo <repo> --ref <builtRef> --commit <builtTree> --change <number> --version <n> --person <id> --origin <opaque> --request <id> [--replace <run id>] --json
-zcp lease run-stop (--run <id> | --origin <opaque>) --json
-```
-
-The Mate passes the selected change's repository name and its accepted version's `builtRef` and
-`builtTree` as given by [HQ's protocol](https://github.com/zeropsio/mate-hq/blob/main/spec/protocol.md#change-refs).
-The ref belongs to that repository. Its commit's tree must equal `builtTree`. Each part runs a
-detached checkout of that commit. Its alias identifies the run's place and is unavailable to
-operations on working copies. A run leaves the Preview and its stage locks alone and starts the
-part's dev servers without running deploy, migration or init steps.
-
-`run-check` reads today's `snapshot` (`{services,vaultDigest,lockfileDigest?}`) and the `pools`
-(`{pool,capacity,free,holders}`). A holder includes its `kind` and `alias`, and where known its
-`branch` or `run` ID. The vault digest is opaque. `lockfileDiffers` is true when the version's
-lockfiles differ from a pool image with known source. The snapshot carries a lockfile digest
-when all the relevant images have the same known digest. This command takes no place and can
-be retried freely.
-
-`run` and `run-stop` answer a run value with `id`, `person`, `change`, `version`, `commit` (the
-accepted `builtTree` value), `origin`, `state`, `phase`, `parts` and optional `reason`. `state` is
-`starting`, `running`, `failed` or `stopped`. `phase` is `place`, `checkout`, `install` or `start`
-and identifies the current or last start step. Each entry in `parts` carries `pool`, `alias` and
-`address`, with the address set once that part serves. zcp publishes these values through §1.0a.
-Starting and running versions end on Stop, on replacement, on archive of their starting chat or
-on Mate deletion. A stop publishes the end without waiting for checkout, install or server start
-to answer. It returns the places whose leases zcp has received. The launch returns a place whose
-reservation answers after the stop. The server uses `--origin` for chat archive and `--run` for a
-stop on a particular row.
-
-Each Mate has at most one active run per person. A repeat of the same `--request` reads the recorded
-run without reserving again. The server uses a new request ID for a new launch. Recording a run
-removes the person's older ended runs and keeps their latest one: a repeat of a removed run's request
-starts a new run, and a stop of its ID answers JSON null. A launch that fails before it reserves (its
-tree or pools unreadable) and a `pool_full` refusal record no run, so their repeat tries again. A
-stop of an ended ID returns that run without changing any successor. A stop may be retried. A stop
-by `--origin` waits for a launch of that origin that zcp is still admitting and stops the run it
-records.
-
-Refusal codes are `run_exists`, naming the person's active run (`--replace` must name that ID),
-`pool_full`, naming the holders of the full pools, and `tree_missing`, for a kept ref that is
-absent or has a different tree. The usual lease usage and pre-reservation timeout refusals also
-apply ([DP-39](spec-workflows.md#8-invariants)).
-The refusal answer is `{refused:{code,message,suggestion,run?,pools?}}`, exit 3. A failed launch
-answers its run value with exit 1. A stop that matches no run answers JSON null. A started
-attempt with a lost reservation reply ends failed
-and names the pool where a place may be held as `unknown-holder` until a pool admin releases it.
-zcp releases the places whose leases it received.
-
 A project without a Mate uses the plain-project door (§6.7); it does not change this Mate
 contract. Once the project has a Mate, zcp uses the
 existing Mate routes and credential flow at the same repository addresses.
@@ -1690,7 +1634,7 @@ Mate release artifact contains the server and no web client (C-6).
 | MD-16 | Every flag in `ServeArgv` belongs to contract 2's flag list (C-2), asserted on the zcp side against a literal list and on the fork side by CI against `mate serve --help`; the env contract's key set is exactly `T3CODE_ZEROPS_{PROJECT_ID,API_HOST}`, both always written and nothing else. `TestServeArgv_FlagsAreContract1`, `TestEnvContract_KeysAreTheSpecList`, `TestEnvLines`, `TestRun_Mate_WritesEnvContract`; fork: `serve-contract.test.ts`. |
 | MD-17 | `zcp mate status --json` reads `DesiredRelease()` and the versions the container holds and never installs; `zcp mate update` starts the keep job and answers at once; both answer JSON a caller can act on without parsing prose; every status but `--local` reads the release source (§2.1a). `TestMateStatus_*`, `TestMateUpdate_*`. |
 
-### 2.8a Monorepo: dev servers, stage halves and Preview (C-8…C-12)
+### 2.8a Monorepo: dev servers, stage halves and Preview builds (C-8…C-12)
 
 An application is made of **parts**; a part is the `zeropsSetup` its stage/production
 service names. This section is the cross-seam shape every monorepo lane builds against. Each fact
@@ -1704,9 +1648,9 @@ count.
 | C-9 | `zcp-devsup`, run by the dev setup's `run.start`, runs the declared servers; its runtime state lives in `$HOME/.zcp/devsup/` and zcp drives it with `zcp-devsup ctl` over SSH (§2.8a.2) | zcp repo `cmd/zcp-devsup` |
 | C-10 | The envelope's dev-service snapshot carries `stages[]` and `devServers[]` (§2.8a.3) | zcp `workflow.ServiceSnapshot`, the fork; the shared fixtures (§2.8a.7) |
 | C-11 | A tier names a part by `zeropsSetup` beside its hostname (§2.8a.5) | zcp composer, HQ `tierRuntimes` |
-| C-12 | HQ delivers the IDs of the Preview builds it assigns on the Mate's link; the Mate server writes them to `builds` in its state file (§2.8), and zcp reads each build from HQ and reports it to HQ (§2.8a.6) | HQ change record |
+| C-12 | HQ delivers the IDs of the Preview builds it assigns on the Mate's link; the Mate server writes them to `builds` in its state file (§2.8), and zcp reads each build from HQ and reports it to HQ (§2.8a.6). HQ's `merged`, `change-ended` and `preview-closed` deliveries reach zcp the same way, as delivery IDs in `merged`, `ended` and `closed` | HQ change record |
 
-New envelope keys follow the field order in §2.8a.3. The server writes the delivered build IDs without interpreting them, so C-12 keeps contract 2.
+New envelope keys follow the field order in §2.8a.3. The server writes the delivered IDs without interpreting them, so C-12 keeps contract 2.
 
 #### 2.8a.1 The declaration — `.zcp/dev-servers.json`
 
@@ -1758,13 +1702,13 @@ In a pool, `previewPortBase + 1` through `previewPortBase + 10` belong to the fo
 The supervisor skips each server declared on a reserved listener port, logs its name and port,
 and selects the preview server from the remaining entries. Every reader of a pool copy, including
 the Mate's Draft opening and state report, makes the same selection. The same reservation applies
-to runtime entries and to running an accepted version.
+to runtime entries.
 On a classic dev service, `zerops_dev_server action=start` without `name` behaves as today (one
 server per dev service) and writes the file once with one entry named after the **dev service
 hostname**, so a single-part app reports one dev server under its hostname. On a lease whose pool
 already declares a Preview server, an undeclared start writes no file: it creates a runtime entry
 in that container's supervisor. Without one, the start declares the server under the pool so the
-Preview forward, later leases and version runs can find it. **An invalid file** (parse error or a broken rule) is
+Preview forward and later leases can find it. **An invalid file** (parse error or a broken rule) is
 never overwritten by zcp; the supervisor keeps what it runs, starts nothing new and records the
 error in its state.
 
@@ -2111,7 +2055,7 @@ and answers that the supervisor is older than the declaration, naming both.
 #### 2.8a.3 The envelope — `stages[]` and `devServers[]`
 
 The Mate's `zerops_dev_server` result calls a running dev copy's browser address `draftUrl`.
-The Preview's address belongs to the stage half. Outside a Mate a lease's address remains
+A preview's address belongs to its own service (§2.8e). Outside a Mate a lease's address remains
 `previewUrl` (docs/spec-workflows.md §8 DP-19).
 
 Both ride the dev service's `ServiceSnapshot` (the snapshot whose `hostname` keys the pair).
@@ -2269,7 +2213,7 @@ record (§6.3), never a field here:
 | `acquiredAt` | when zcp acquired the lease (RFC 3339, UTC), from its record — also when the record stands in, unverified; absent for a lease zcp has no record of (`unknown-holder`). The leases of one branch are one group (`spec-workflows.md` §8 DP-17): it is the key a client can rebind by when the bound lease ends while others of its branch stay held (the earliest acquired). Additive (`TestEnvelopeJSON_LeaseAcquiredAt`, `TestComputeEnvelope_OrchestratorUnreachable_LeasesUnverified`) |
 | `repo` | the repository the lease's group is keyed by beside `branch` (`spec-workflows.md` §8 DP-17): the record's identity, canonical (no `.git`, no trailing slash) and credential-free — no userinfo, query or fragment ever rides it (`topology.RepoIdentity`) — after `acquiredAt`; absent for a lease zcp has no record of (`unknown-holder`) and for a record older than keeping it. Two apps of one Mate both on `main` hold leases of the same branch: a client binds and rebinds by `repo` and `branch` together, never by branch alone (§6.3). Additive (`TestLeaseViews_CarryTheRepository`, `TestComputeEnvelope_LeaseRecords_CarryTheRepository`, `TestMateContractFixtures_LeaseStatus_RenderedByTheHandler`) |
 | `activity` | present only on a call that read the lease's checkout — `zerops_lease action=status`, for each lease zcp holds (`spec-workflows.md` §8 DP-21), and `zerops_dev_server action=status` on the lease's alias, for that lease, a read beside its supervisor's — exactly as that read found it: `lastChangeAt` (the checkout's last change), `previewLastConnAt` and `previewOpenConns` (the preview forward's last connection and open connections, when the lease's supervisor reports them; one that reports them and runs no dev server on a preview port reads `previewOpenConns: 0`, since no preview connection can be open), `acquiredAt`, `readAt` (when zcp read it), all times RFC 3339 UTC, and `note` (what could not be read, and why). Inside it too a fact not read is absent, never zero: a lease status did not read (`unverified`, its ssh alias missing) carries `activity` with only `acquiredAt` and `note`; a read that failed (the container unreachable, the read cut at its budget) carries its `readAt`, keeps what it did read and says what failed in `note`. zcp's own `idle` label (`spec-workflows.md` §8 DP-25) rides the result only, never the envelope: a client draws idleness from these facts (`TestEnvelopeJSON_LeaseActivity`, `TestLeaseTool_EnvelopeCarriesActivityOnStatus`, `TestLeaseTool_Status_IdleLease_NamesWhatFreesIt`) |
-| `unsaved` | on the same calls, what releasing the lease would lose, read with the release guard's own reads (`spec-workflows.md` §8 DP-4): `files` (the first 20 `git status --porcelain` lines), `fileCount` (all of them), `unpushedCommits`. A clean checkout is `{"fileCount":0,"unpushedCommits":0}`; absent when either read did not answer. Files git ignores and stashes are never in it, and a release loses them too. The per-ask `zerops_dev_server` status carries it, so a client can say that the Preview holds work no change has; that result names the same object at its top level (`TestEnvelopeJSON_LeaseActivity`, `TestLeaseTool_EnvelopeCarriesActivityOnStatus`, `TestDevServer_DSUnsaved_AStatusOfALeaseCarriesItsUnsavedWork`) |
+| `unsaved` | on the same calls, what releasing the lease would lose, read with the release guard's own reads (`spec-workflows.md` §8 DP-4): `files` (the first 20 `git status --porcelain` lines), `fileCount` (all of them), `unpushedCommits`. A clean checkout is `{"fileCount":0,"unpushedCommits":0}`; absent when either read did not answer. Files git ignores and stashes are never in it, and a release loses them too. The per-ask `zerops_dev_server` status carries it, so a client can say that the dev copy holds work no change has; that result names the same object at its top level (`TestEnvelopeJSON_LeaseActivity`, `TestLeaseTool_EnvelopeCarriesActivityOnStatus`, `TestDevServer_DSUnsaved_AStatusOfALeaseCarriesItsUnsavedWork`) |
 | `notAnswering` | why a `zerops_lease` status call's read of the lease's container found it not answering, on that call's envelope only: one of zcp's own fixed reasons — the container at its process limit (fork answered `resource temporarily unavailable`), or ssh not reaching it — never ssh's or the container's output, so it is credential-free (`spec-workflows.md` §8 DP-21). zcp records none of it; every other call that runs in the lease says it in its own result or refusal. Absent when the read reached the container, or none ran. Additive |
 
 - **Absent means "not read"; `[]` means "read, none held".** The key is emitted whenever zcp read
@@ -2653,46 +2597,37 @@ zcp `TestBuildGroupRecipe_OnePart_ComposesAsBeforeStages`, `TestBuildGroupRecipe
 
 #### 2.8a.6 Preview builds
 
-HQ queues a Preview build for Accept, Rebuild or a Mate's `zerops_workflow action="build"` on its
-own draft ([DP-8](spec-workflows.md)). Before asking HQ for a work build, zcp ensures the open
-draft's branch in HQ holds the checkout's committed head. When the branch needs to move, zcp
-pushes that commit without force and uses HQ's Git publication receipt. HQ holds the build's ID,
-origin, pinned head, progress and per-part result. The Mate's state HQ answers (§2.8) carries the
-actionable builds, each repository's `firstVersion`, and each change's accepted head, latest build
-and `lastPassed` (§6.3). HQ keeps the change's last passed work or Accept build across head moves
-and later attempts. Its `head` is the base for the setup-file diff and its `parts` supply the stage
-bindings for the changed-parts trigger. Without a pass for the change, the setup-file diff starts
-at the Draft's merge base with HQ's `main`.
-HQ's `firstVersion` is true until that application's repository has a passed work or Accept
-Preview build. It requires a work build even when the Draft brings in a first
-history with no common ancestor with `main`. The first pass clears this trigger for every Draft
-in the repository.
-zcp takes a queued build by ID, supplies current `main` and the Mate's complete stage set, and
-builds the taken head on that main. HQ settles an empty stage set in the Take. The setup
-repository is excluded from Preview builds.
+HQ queues a Preview build for Accept or Rebuild, and only for a Mate that builds previews (§2.8e
+*Who builds previews*). HQ holds the build's ID, origin, pinned head, progress and per-part result.
+The Mate's state HQ answers (§2.8) carries the actionable builds, each repository's `mainHead` and
+`firstVersion`, and each change's accepted head, latest build and `previews`. zcp takes a queued
+build by ID, supplies current `main` and the build's complete part set, and builds each part into
+the change's own preview service of it (§2.8e): a part the change touches from the taken head merged
+onto that `main`, a caller from its repository's `main` as the state names it at the take. HQ
+settles an empty part set in the Take. The setup repository is excluded from Preview builds.
 
-Preview failure reasons sent to HQ redact credentials and known values of stage and project
-secrets from log diagnostics. When either environment read fails, the report carries the failed
-phase and version status alone.
+The part set is `[{repo, part, setup, role}]`, one entry per part the change touches (`role:
+"changed"`) and per caller (`role: "caller"`, §2.8e *What a change touches*): `repo` the part's
+repository, `part` the hostname of its main's preview, `setup` the setup that stage deploys (its
+recorded setup, else the one its repository's stand-up tier names; Mate's preview variant where the
+stage deploys one, §10.10). Each part is deployed with that setup from a copy of its source's
+zerops.yaml that carries the change's wiring (§2.8e *Wiring*). A run creates every missing service
+of its part set before it submits any part, then runs the parts side by side; no build waits for
+another, and HQ holds one open build per change.
 
-The build tool takes the ID returned by HQ and returns its result from the same Take, progress
-and Finish path as Accept. A work pass records the running Preview and leaves the Draft
-unaccepted: it makes no change.
-After `build_ended`, only the recorded result for that build identifies how it ended. A stopped
-work build for the Draft's head stays stopped until the person asks to build again.
-The draft handover says that work pass still runs only when every part's app version is the current
-version in the Mate's published Preview set; a later build on any stage removes that claim. HQ can
-reuse a work pass for Accept at the same main and head. An Accept that zcp takes checks and
-finishes with the running versions, submitting nothing, when every taken stage's active app version
-is a work build's candidate of that main and head. Any other build ID that zcp takes has its own
-candidate. A public dynamic candidate declares the HTTP port its readiness check uses in its own
-`run.ports`; static, nginx, php-nginx and php-apache keep the platform HTTP port their runtime
-provides implicitly, whether or not the candidate setup declares a port.
-Only a passing Accept records an Accepted version, keeps its refs and queues GitHub delivery.
+Preview failure reasons sent to HQ redact credentials and known values of the part's and the
+project's secrets from log diagnostics. When either environment read fails, the report carries the
+failed phase and version status alone.
 
-The stage locks cover the taken build’s execution and its reports. The observer
-reconciles an ambiguous Take for Accept or Rebuild from the Mate's state HQ answers (§2.8). The tables below are the
-whole model of a run. A build is one of:
+After `build_ended`, only the recorded result for that build identifies how it ended. A candidate
+is the app version a run submits to a part's service, named for its build ID, `main` and head (a
+caller's for its build ID and its repository's `main`). A public dynamic part's setup declares the
+HTTP port its readiness check uses in its own `run.ports`; static, nginx, php-nginx and php-apache
+keep the platform HTTP port their runtime provides implicitly, whether or not the setup declares a
+port. Only a passing Accept records an Accepted version, keeps its refs and queues GitHub delivery.
+
+The observer reconciles an ambiguous Take from the Mate's state HQ answers (§2.8). The tables below
+are the whole model of a run. A build is one of:
 
 | Row | Build state | Event | Next |
 | --- | --- | --- | --- |
@@ -2700,52 +2635,49 @@ whole model of a run. A build is one of:
 | B2 | taking | HQ answered the Take, or may have recorded it | taken |
 | B3 | taking | the attempt ended and HQ cannot have recorded the Take | to take, on the next wake |
 | B4 | building in HQ's state, no run here | zcp started, or HQ answers again | taken |
-| B5 | taken | a part failed, every part passed while the run holds the stages, or a wait gave up, the read of the taken stage set included | ended, with its Finish |
-| B6 | taking, taken | HQ withdrew the build (Stop or void) | withdrawn: no Finish, its stages and turn are free |
+| B5 | taken | a part failed, every part passed, or a wait gave up, the read of the taken part set included | ended, with its Finish |
+| B6 | taking, taken | HQ withdrew the build (Stop or void) | withdrawn: no Finish, its services handed to the preview pass (§2.8e) |
 
 Each part of a taken build has one state. Its first is unread, also after a restart of zcp: a
 resumed take is a fresh read into the same rows, and only the steps HQ recorded are carried over.
+A part's service is the change's preview service of that part, found by its mark (§2.8e).
 
 | Row | Part state | Observation | Next |
 | --- | --- | --- | --- |
-| P1 | unread, submitted | the stage did not answer, the candidate neither serves nor builds, or another version's process is live on the stage the candidate serves | unchanged, W2 |
-| P2 | unread | the stage has no candidate of this build | to submit |
-| P3 | submitted | the stage has no candidate of this build | unchanged, W2 |
+| P1 | unread, submitted | Zerops did not answer, the candidate neither serves nor builds, or a submitted part's service shows no candidate | unchanged, W2 |
+| P2 | unread | the change has no service of the part | to create |
+| P3 | unread | the service has no candidate of this build | to submit |
 | P4 | unread, submitted | the candidate's build is live | building |
-| P5 | unread, submitted | the candidate is the active version and no other version's process is live | probing |
+| P5 | unread, submitted | the candidate is the active version | probing |
 | P6 | unread, submitted | the candidate failed | failed in that phase, the reason from the phase's owner |
-| P7 | to submit | the submit was accepted | building |
+| P7 | to submit | the service, started first where it was stopped, accepted the submit | building |
 | P8 | to submit | the submit was asked and its answer is lost | submitted |
 | P9 | to submit | the source cannot be built (conflict, setup, HQ refused its fetch) | failed in build |
-| P10 | to submit | the submit was not asked, the source's fetch unanswered included | unread, W2 |
-| P11 | building | the process ended and the stage was read again | as P5 or P6, else submitted, W2 |
-| P12 | probing | healthy; unhealthy or HQ refused the source's fetch; could not be verified | passed; failed in health; submitted, W2 |
+| P10 | to create, to submit | the call was not asked, the source's fetch unanswered included | unread, W2 |
+| P11 | building | the process ended and the service was read again | as P5 or P6, else submitted, W2 |
+| P12 | probing | healthy through the service's private hostname, its subdomain enabled where it has an HTTP port; unhealthy or HQ refused the source's fetch; could not be verified, the enable included | passed; failed in health; submitted, W2 |
+| P13 | to create | the import was answered, or asked with its answer lost, and a read finds the marked service | to submit |
+| P14 | to create | no hostname is free (§2.8e *The name*) or Zerops refused the import | failed in deploy |
 
 zcp submits all ready parts before following their candidate processes together. It reports each
-part's progress as observed. A part is submitted at most once in one run. An Accept first reads
-every stage. When each stage's active version is a work build's candidate of its main and head,
-P5 reads that version as the candidate and no part is submitted in this take, also after a restart.
-While one part's candidate is there and in P1, or a submitted part is in P1 or P3, the run
-submits no other part. A run waits for three causes and for nothing else:
+part's progress as observed. A part is imported at most once and submitted at most once in one run:
+an import or submit whose answer is lost is read for until it shows, never asked again. A part with
+no HTTP port passes on its active candidate and a running service, with no probe. A run waits for
+two causes and for nothing else:
 
 | Row | Wait | Tries | Ends |
 | --- | --- | --- | --- |
-| W1 | another writer holds a stage | none | with that holder, a Stop or a void |
-| W2 | a stage does not answer | 1, 5 and 15 minutes | unavailable |
+| W2 | Zerops or a part's service does not answer | 1, 5 and 15 minutes | unavailable |
 | W3 | HQ does not answer | its own 1, 5 and 15 minutes | unavailable |
 
-In W1 a build keeps its turn among the builds for its stages, in take order, and its report
-names no retry time. The observer reports the holding build's ID in `holder` when it knows which
-Preview build holds a needed stage; if it learns the ID after reporting the wait, it reports the
-wait again with that holder. A run that holds its stages clears the wait and holder,
-including after a restart. In W2 and W3 it gives
-up its stages and its turn. Once it holds them again every part it did not see failed is
-read again. The finish reports each
-taken part and, on a pass, the built tree and environment snapshot. A passing public part
-carries the deployed version's public probe URL. A part with no public route by intent or
-without HTTP service can pass without a public probe. The snapshot carries service
-identities and an opaque vault digest. Zerops owns the active app versions. HQ owns the Preview build wire and its
-refusals in `zeropsio/mate-hq:spec/protocol.md` (Preview builds).
+A wait spends no try of the other. Every part a run did not see failed is read again when its wait
+ends. The finish reports each taken part and, on a pass, the built tree and environment snapshot.
+Each part's result names its preview service, the commit it was built from and the `main` of its
+repository it ran against once submitted, and its public address once it serves one; its probe is
+the private request. A passing build deletes the change's preview services of parts it did not take
+(the part set shrank). The snapshot carries service identities and an opaque vault digest. Zerops
+owns the active app versions. HQ owns the Preview build wire and its refusals in
+`zeropsio/mate-hq:spec/protocol.md` (Preview builds).
 
 #### 2.8a.7 Shared fixtures
 
@@ -2764,8 +2696,7 @@ refusals in `zeropsio/mate-hq:spec/protocol.md` (Preview builds).
 | `dev-server.status-starting.json` | a status of a server whose port is still awaited (`startPhase: awaiting_port`): `running` false, `reason: "starting"` with when to read it again, its `newLog` with an error line first, the entry's `status: "starting"` |
 | `dev-servers.declaration.json` | the §2.8a.1 example, `admin` with `autostart: false` |
 | `hq-change.receipt.json` | an HQ change record carrying the legacy receipt kept for existing readers |
-| `status.version-runs.json` | the §1.0a status file with a run reserving places and a running version with two addresses |
-| `status.preview.json` | the §1.0a status file with one stage's running version and one stage whose version zcp could not read |
+| `status.runs.json` | the §1.0a status file's runs value (§2.8e): a lease's dev copy, a change's two preview services (one `changed`, one `caller`), a running main's preview and one zcp could not read |
 | `inventory.json` | §2.8d with a lease, a worktree, a branch without a checkout and an unanswered host |
 
 - zcp checks the fixtures against the contract and exercises the writer once a surface emits its
@@ -2788,7 +2719,7 @@ file's version stays 1, and the verdict is a field an older reader ignores.
 
 | # | The fact | Owned by |
 |---|---|---|
-| B-1 | **Birth by commit deploy.** zcp commit-deploys `main`'s head, as the Mate's HQ holds it when the run reads it — or, while `main` lacks the part's setups, the head of the Mate's open setup change that holds them (B-10), as HQ answers for its branch — to every pool and stage of a pooled part that has no build, all at once: a new app version named `zcp <full commit>`, the commit's deploy source uploaded to it — the commit fetched from HQ by zcp, what its root `.deployignore` leaves out left out, as HQ's rule for a deploy source says — then build and deploy with the commit's zerops.yaml and the part's setup. A version of the same commit waiting, building, deploying or active is never built twice; one left `UPLOADING` by a cut upload is deleted by the next run and the deploy submitted again. A Zerops call answering 5xx or 429, or not at all, is tried three times, then fails with its last answer and its class. No container holds a checkout for it, no lease is taken and no stage is a checkout host. A pool or stage that has a build is never written; its row is read from the version it runs. After birth the stage is the agent's test bench (`spec-workflows.md` DP-8) | zcp `ops.CommitDeploy`, the stand-up |
+| B-1 | **Birth by commit deploy.** zcp commit-deploys `main`'s head, as the Mate's HQ holds it when the run reads it — or, while `main` lacks the part's setups, the head of the Mate's open setup change that holds them (B-10), as HQ answers for its branch — to every pool and stage of a pooled part that has no build, all at once: a new app version named `zcp <full commit>`, the commit's deploy source uploaded to it — the commit fetched from HQ by zcp, what its root `.deployignore` leaves out left out, as HQ's rule for a deploy source says — then build and deploy with the commit's zerops.yaml and the part's setup. A version of the same commit waiting, building, deploying or active is never built twice; one left `UPLOADING` by a cut upload is deleted by the next run and the deploy submitted again. A Zerops call answering 5xx or 429, or not at all, is tried three times, then fails with its last answer and its class. No container holds a checkout for it, no lease is taken and no stage is a checkout host. A pool or stage that has a build is never written by the stand-up; its row is read from the version it runs. After birth the stage is the part's main's preview, which the preview pass keeps on `main` (§2.8e) | zcp `ops.CommitDeploy`, the stand-up |
 | B-2 | **Who runs it.** zcp's Mate service runs the stand-up at its start in a project that holds a Swarm pool, for the pooled parts only: before the Mate's server launches, a first look bounded to 15 s (the live services, HQ's tier) writes the verdict `building` where a pooled part has no build, so the server never reads a pooled tier without a verdict, and the build then runs beside the server; a tier with no pooled part, nothing to build, a run already going or a first look that failed writes nothing; the agent's `zerops_standup` runs the same stand-up, the classic pairs with it. One run per project at a time: a second — the boot run beside the agent's call, either way round — starts nothing and answers the first's start and its verdict so far | zcp |
 | B-3 | **The application is HQ's answer.** The stand-up takes the application from HQ, never from the Mate server's state file | zcp, HQ |
 | B-4 | **Bearer.** Each pool's bearer reference is written at adoption, before any deploy, by its one writer (`spec-workflows.md` DP-3), and resolves with the pool's first successful build. A pool's row is done only once it resolves; one still unresolved after the run's bounded asks is failed, naming `<pool>_LEASE_TOKEN` | zcp `ops.EnsureBearer` |
@@ -2797,7 +2728,7 @@ file's version stays 1, and the verdict is a field an older reader ignores.
 | B-7 | **One starter.** While a verdict exists, the Mate server starts no stand-up of its own and does not hold the composer; without one, today's path applies (§10.10) | the Mate server |
 | B-8 | **The action on a failed verdict.** When the headline is `failed` and no row is `building`, members who may operate the Mate get one action that starts an agent turn carrying the verdict, on the conversation's own agent; it starts at most one turn per verdict | the Mate server |
 | B-9 | **Born by the plan.** A part planned in a Mate is born pooled by the same run as B-1…B-8: the plan's discover step ensures the repository (one for all parts of the plan), the seed (B-10), the import and the pool pair's record, then runs the stand-up's pooled build from the plan's parts instead of the tier's. The pool is `swarm@1`, imported at the vertical scale of the project's part pool (never a Box) with the most memory, then CPU, as read by id, or at the pool template's floor where the project has none; the plan's `type` selects its dev toolchain. The plan's `stageType` selects the stage type when supplied and defaults to `type`. Seed, import, stand-up and provision use that same stage type. One run per project (B-2's lock), the same verdict (B-5). While the plan's stand-up waits for builds, the call's progress and the bootstrap status name each building row's process, app version, phase and elapsed time. A plan outside a Mate is unchanged | zcp, the plan route |
-| B-10 | **The seed.** On a `main` that is HQ's empty first commit, zcp opens the seed as the repository's first change (a commit with no parent, from the one pool template, holding exactly two files) and asks HQ to land it (`POST /api/mate/changes/:repo/:n/land`); HQ's Core lands it with no person, recorded as merged by Core with the Mate its author. zcp never pushes `main`. A repository with no `main` (a person made it empty) is never seeded: HQ lands a first change only onto its own empty first commit, so the plan is refused before any change is opened, naming a person as the one who writes `main`. The seed is written only onto a change opened for it: when HQ answers the open with another open change of the Mate (its default change of code), or with a seed change whose head holds other files, the plan is refused naming that change and writes nothing onto it. A plan sent again finds its own open seed change and asks on it, its head kept when it is the seed already; whatever HQ answers to the ask, zcp reads `main` again and judges it as below, closes the seed change when `main` was written by another (the seed's head not in its whole history), and a `main` still without the setups refuses the plan with HQ's reason, nothing imported. A plan sent onto a `main` holding code closes, the same way, each open seed change of the Mate in the repository that an earlier run left there (the Mate's open changes titled the seed's, as HQ's state lists them); HQ answering a close `change_not_open` (the seed landed beneath a later change, or was closed meanwhile) settles it and fails nothing. `zerops.yaml` gives each part a pool setup named after its pool (`<part>pool`: `run.ports` `previewPortBase + 1` … `previewPortBase + maxContainers` each with `httpSupport: true`, `run.prepareCommands` the one `zcp-devsup` install line, `start: zcp-devsup run`; nothing baked, a branch's install is its dev server's `prepare`) and a stage setup named after the part (`<part>`: a build command writing one page that says the part is not built yet into `.zcp/stage-placeholder`, `build.deployFiles: .zcp/stage-placeholder/~`, and `run.start: zsc noop --silent` for a runtime class that takes a start command; never the checkout, which a static or PHP stage would serve, source and all, on its public address — the part's own build is the agent's to write there). For a static or nginx dev type, both builds and the pool run use the newest concrete `nodejs` build base the catalog lists. For a php-nginx or php-apache dev type, both builds use `php@<the type's PHP version>` (the version after `@`, up to `+` if present) and the pool runs the dev type. All other dev types are used for both builds and the pool run. The stage runs the stage type from B-9. A mapped base carries the type's OS prefix. A base absent from the catalog's build or run lists refuses the plan before any change is opened or service imported, naming the part, type, field and base; a person may write main with the two setups and send the plan again. `.zcp/dev-servers.json` has `version: 1`, `previewPortBase: 4000` and a preview server for each part with a static or nginx dev type, scoped to its pool, serving the checkout with a distinct local port. Other parts start with no declared server; a lease's first `zerops_dev_server action=start` declares that server under its pool, making it the Preview server that later leases and version runs start (`spec-workflows.md` DP-22). Nothing else: no README, no `.gitignore`, no application file. A `main` holding the parts' setups is written nothing, and the Mate's open setup change is closed unless `main` holds it. A `main` holding code without them gets the **setup change**: the Mate's change titled `Set up development in Mate` on branch `mate-setup`, opened unless open, one commit on `main`'s head — and on the branch's earlier head when one is there, so the push only moves it forward — that appends each absent pool and stage setup, as the template composes them, to the zerops file `main` holds after every byte a person wrote, and sets `previewPortBase` in the declaration where unset, keeping its keys and servers; a setup change whose head holds the setups is written nothing. The parts are born from its head (B-1), and it is accepted and merged in Mate like any change: it is the agent's first work. A pool setup or `previewPortBase` a person wrote that a pool cannot run, or a file that does not parse, is refused before anything is opened, naming each gap: zcp never rewrites it. A repository with no `main` whose origin HQ is still bringing in is refused naming that origin, never as one a person made empty | zcp, the pool template |
+| B-10 | **The seed.** On a `main` that is HQ's empty first commit, zcp opens the seed as the repository's first change (a commit with no parent, from the one pool template, holding exactly two files) and asks HQ to land it (`POST /api/mate/changes/:repo/:n/land`); HQ's Core lands it with no person, recorded as merged by Core with the Mate its author. zcp never pushes `main`. A repository with no `main` (a person made it empty) is never seeded: HQ lands a first change only onto its own empty first commit, so the plan is refused before any change is opened, naming a person as the one who writes `main`. The seed is written only onto a change opened for it: when HQ answers the open with another open change of the Mate (its default change of code), or with a seed change whose head holds other files, the plan is refused naming that change and writes nothing onto it. A plan sent again finds its own open seed change and asks on it, its head kept when it is the seed already; whatever HQ answers to the ask, zcp reads `main` again and judges it as below, closes the seed change when `main` was written by another (the seed's head not in its whole history), and a `main` still without the setups refuses the plan with HQ's reason, nothing imported. A plan sent onto a `main` holding code closes, the same way, each open seed change of the Mate in the repository that an earlier run left there (the Mate's open changes titled the seed's, as HQ's state lists them); HQ answering a close `change_not_open` (the seed landed beneath a later change, or was closed meanwhile) settles it and fails nothing. `zerops.yaml` gives each part a pool setup named after its pool (`<part>pool`: `run.ports` `previewPortBase + 1` … `previewPortBase + maxContainers` each with `httpSupport: true`, `run.prepareCommands` the one `zcp-devsup` install line, `start: zcp-devsup run`; nothing baked, a branch's install is its dev server's `prepare`) and a stage setup named after the part (`<part>`: a build command writing one page that says the part is not built yet into `.zcp/stage-placeholder`, `build.deployFiles: .zcp/stage-placeholder/~`, and `run.start: zsc noop --silent` for a runtime class that takes a start command; never the checkout, which a static or PHP stage would serve, source and all, on its public address — the part's own build is the agent's to write there). For a static or nginx dev type, both builds and the pool run use the newest concrete `nodejs` build base the catalog lists. For a php-nginx or php-apache dev type, both builds use `php@<the type's PHP version>` (the version after `@`, up to `+` if present) and the pool runs the dev type. All other dev types are used for both builds and the pool run. The stage runs the stage type from B-9. A mapped base carries the type's OS prefix. A base absent from the catalog's build or run lists refuses the plan before any change is opened or service imported, naming the part, type, field and base; a person may write main with the two setups and send the plan again. `.zcp/dev-servers.json` has `version: 1`, `previewPortBase: 4000` and a preview server for each part with a static or nginx dev type, scoped to its pool, serving the checkout with a distinct local port. Other parts start with no declared server; a lease's first `zerops_dev_server action=start` declares that server under its pool, making it the Preview server that later leases start (`spec-workflows.md` DP-22). Nothing else: no README, no `.gitignore`, no application file. A `main` holding the parts' setups is written nothing, and the Mate's open setup change is closed unless `main` holds it. A `main` holding code without them gets the **setup change**: the Mate's change titled `Set up development in Mate` on branch `mate-setup`, opened unless open, one commit on `main`'s head — and on the branch's earlier head when one is there, so the push only moves it forward — that appends each absent pool and stage setup, as the template composes them, to the zerops file `main` holds after every byte a person wrote, and sets `previewPortBase` in the declaration where unset, keeping its keys and servers; a setup change whose head holds the setups is written nothing. The parts are born from its head (B-1), and it is accepted and merged in Mate like any change: it is the agent's first work. A pool setup or `previewPortBase` a person wrote that a pool cannot run, or a file that does not parse, is refused before anything is opened, naming each gap: zcp never rewrites it. A repository with no `main` whose origin HQ is still bringing in is refused naming that origin, never as one a person made empty | zcp, the pool template |
 
 Before any commit deploy the stand-up checks that `main` holds each pooled part's pool setup with the one setup check
 (`ops.CheckPoolSetups` over `main`'s zerops.yaml and `.zcp/dev-servers.json`, read from HQ); a miss fails the part's
@@ -2857,6 +2788,147 @@ server facts. The Mate server owns any association with its work.
 
 The read shares the 3 s deadline of W-4 across all hosts and makes no retries. It neither fetches
 nor starts a container, acquires or releases a place, writes state or takes a lease lock.
+
+### 2.8e Previews — main's and each accepted change's
+
+In a Mate every part has a **main's preview**, its stage half, which runs only its repository's
+`main`, and every accepted change has **its previews**: a runtime service of the change's own for
+each part it touches and for each caller, running the change's accepted version (a caller: `main`)
+and reaching every other part at its main's preview. Both are built by Zerops's pipeline with the
+setup the stage deploys, as Stage and Production build the same code; only the variables that wire
+parts to each other differ. No preview ever reaches another change's preview. HQ's state says what
+should exist (each open change's `previews`, `zeropsio/mate-hq:spec/protocol.md`, Preview builds);
+zcp alone creates, deploys, stops, starts and deletes these services and reports what runs (*The
+runs value*); the Mate's clients draw what HQ keeps of that report. A person opens a change's dev
+copy before Accept and its preview after, never both (HQ's `open`).
+
+**Main's preview.** zcp commit-deploys each stage half with its repository's `main` as HQ's state
+names it (`repos[].mainHead`): at the part's birth (§2.8b B-1) and in every preview pass whose read
+names a `main` the stage runs no version of. The deploy is B-1's: a version named `zcp <full
+commit>`, never built twice. A commit whose deploy failed on the stage is left failed until `main`
+moves, and a part whose setups `main` does not hold yet stays as its birth left it. Nothing else
+deploys a stage half in a Mate: a Preview build writes only its change's own services, and the
+agent's tools refuse a stage half as a deploy target (`docs/spec-workflows.md` §8 DP-8).
+
+**What a change touches.** A change touches every part of its repository: each stage the Mate's
+pairs of that repository record. A **caller** is a part of another repository of the application
+whose declaration on its repository's `main` (`.zcp/dev-servers.json`, §2.8a.1) names, in
+`siblingEnv` or `siblingPreviewEnv`, the pool of a part the change touches; it comes along at its
+repository's `main`. Only a direct caller comes along. A part calls another when its repository's
+declaration names that part's pool; the same reading orders runs (*The runs value*).
+
+**The name.** A change's preview service of a part is named `<part>c<number>`: `<part>` the hostname
+of the part's main's preview without a trailing `stage` (`apistage` → `api`), `<number>` the
+change's number (`apic15`). A Zerops hostname is 1 to 25 characters of `a-z0-9`, so `<part>` is cut
+from its end until the name fits. A name a service of the project already holds is taken: zcp tries
+`<part>c<number>x2` through `<part>c<number>x9` in turn, cutting `<part>` until each fits, and
+imports under the first free one; with all nine taken the part fails in `deploy`, naming the
+hostname. zcp chooses and imports names one at a time. The name is chosen once, at creation; zcp
+finds a preview service by its mark, never by its name.
+
+**The mark.** Every preview service carries `ZCP_PREVIEW`, a service variable set in the import that
+creates it and never changed: compact JSON `{"repo":…,"number":…,"part":…,"role":…}` naming the
+change (its repository and number), the part (the hostname of its main's preview) and the role
+(`changed` or `caller`). A `ZCP_*` name is hidden from every vault (C-15). A service whose
+`ZCP_PREVIEW` does not decode is no preview: zcp neither reports nor touches it.
+
+**The service.** zcp imports it with the type of the part's main's preview, one container, its mark
+and, for a setup with an HTTP port, `enableSubdomainAccess`; nothing else is set on it. Shared
+storage is mounted by the part's own `run.initCommands` (`zsc shared-storage mount`): an import's
+`mount:` is refused. The import's `enableSubdomainAccess` only creates the subdomain's variable;
+zcp enables the subdomain after the service's first deploy, before which Zerops refuses it
+(`serviceStackIsReadyToDeploy`). zcp probes the service through its private hostname, never its
+public address. Its address is its zerops.app subdomain on the port its readiness check uses,
+written as §10.10 writes a tier's address (`https://<hostname>-${zeropsSubdomainHost}-<port>.`
+and the project's domain, no `-<port>` for port 80), so it is known before the service exists. A
+part with no HTTP port has no subdomain and no address. (Live-verified 2026-12-09: an import
+creates a service in about 1.5 s; `zcli push --setup <name>` deploys a named setup into a
+differently named service; a stopped service answers 502, and after a start the subdomain answers
+on its first request.)
+
+**Wiring.** A part's preview is deployed from a copy of its source's zerops.yaml in which only the
+deployed setup's `run.envVariables` change: each variable the source's declaration names in
+`siblingEnv` is set to the hostname, and each it names in `siblingPreviewEnv` to the address, of the
+named pool's part as this change runs it: the change's preview service of that part where the
+change touches it, else that part's main's preview. A variable naming the pool of no part keeps the
+setup's value. The copy lives for the deploy alone; zcp writes nothing into any repository. A value
+in a setup's `run.envVariables` beats a service variable of the same key, and Zerops refuses the
+same key on the service (live-verified 2026-12-09), so wiring rides the copy, never the service.
+
+**Lifecycle.** Each preview service has one state, keyed by its mark. A run of a Preview build
+(§2.8a.6) and the preview pass are its only writers; a read of Zerops observes it.
+
+| Row | State | Event | Next | Writer |
+| --- | --- | --- | --- | --- |
+| L1 | none | a taken build's part has no service of its change | `building`: imported with its mark | the build run (P2, P13) |
+| L2 | `running`, `asleep`, `failed` | a taken build of its change takes its part | `building`: started where stopped, then deployed | the build run (P3, P7) |
+| L3 | `building` | its candidate is active, its subdomain enabled where it has an HTTP port, and the private probe healthy | `running` | the build run (P12) |
+| L4 | `building` | its candidate or its probe failed | `failed` | the build run (P6, P12) |
+| L5 | `building` | HQ withdrew the build, or the run ended unavailable | as a read of Zerops shows it, handed to the preview pass | the build run (B6, W2, W3) |
+| L6 | `running`, `failed` | the preview pass reads `previews: "stop"` for its change | `asleep`: stopped | the preview pass |
+| L7 | any but `building` | the preview pass reads its change merged or closed, or not among the Mate's changes | gone: deleted | the preview pass |
+| L8 | `running`, `asleep`, `failed` | a build of its change passed without taking its part | gone: deleted | the build run |
+| L9 | any but `building` | a read of Zerops shows it stopped, active, its newest version failed, or missing, or cannot read it | `asleep`, `running`, `failed`, gone, or `unknown` | the read |
+
+**The preview pass.** On every read of the Mate's state its zcp service makes and HQ answers (§2.8:
+at the service's start, at each link opening, on each delivery the state file names), zcp makes the
+project match it in one pass: each main's preview runs its repository's `main` (*Main's preview*);
+each marked service whose change the state lists merged or closed, or does not list at all though it
+read that repository's changes whole (the state lists every open change of the Mate's), is deleted;
+one whose change is open with `previews: "stop"` is stopped where it runs; one whose change is open
+with `previews: "run"` is left as it is; and the dev copies of an ended change are released through
+the unforced branch guard (`docs/spec-workflows.md` §8 DP-34). The pass passes by a service a build
+run holds; a run that ends without a pass hands its services to the pass that follows its end. A
+pass deletes and stops nothing on a read HQ did not answer, and nothing of a repository whose changes
+it could not read whole. It runs on no clock: only the service's start, a link's opening and a
+delivery trigger it (§0 rule 4). A preview
+HQ's state wants and Zerops no longer holds has no run; the next build of its change makes it again.
+
+**Only zcp writes them.** A marked service and a stage half belong to the preview machinery alone.
+Every other reader of the project's services in zcp passes a marked service by — the envelope,
+bootstrap and adopt discovery, the stand-up, `zcp where`, the recipe pass (MB-44, MB-45) and every
+tier it composes — so it is never a pair, a part or a tier's service. Every agent tool that writes a
+service (deploy, start, stop, restart, scale, delete, its variables, its subdomain) refuses a marked
+service, naming it a change's preview that zcp keeps; in a Mate `zerops_deploy` also refuses a stage
+half as its target (DP-8). Reading one (its logs, its build log, `zerops_check_log`) stays open to
+the agent.
+
+**Who builds previews.** zcp lists `previews` in the `capabilities` of `zcp mate status --json`
+(`--local` included) when it builds previews as this section says; it then keeps no stage lock and
+builds nothing onto a stage half, and no other Preview build path exists. The Mate server advertises
+`identity.previews = { "protocol": 1 }` in its overview to HQ while it writes `ended` and `closed`
+into its state file (§2.8), relays the runs value, and the zcp it last read lists `previews`; it
+sends its overview's identity again when that changes. HQ queues Accept and Rebuild builds, and
+leaves `change-ended` and `preview-closed`, only for a Mate that advertises it, and refuses Accept
+and Rebuild with `mate_cannot_preview` otherwise. The capability keeps contract 2: a server that
+does not read it advertises nothing, and HQ queues its Mate no build.
+
+**The runs value.** zcp composes the status file's `runs` (§1.0a): what runs for the Mate's
+application in its project, whole, one entry per run; the Mate server sends it to HQ unchanged as
+its `runs` up value (HQ's protocol, *Runs*). A run is `{slot, repo, part, host, branch?, change?,
+role?, commit, address?, state}`:
+
+| Field | Value |
+| --- | --- |
+| `slot` | `dev` (a copy of §1.0a holding a branch other than `main`), `preview` (a change's preview service) or `main` (a part's main's preview) |
+| `repo` | the part's repository, by its name in HQ |
+| `part` | the hostname of the part's main's preview |
+| `host` | the lease alias or dev service hostname (`dev`), the preview service's hostname (`preview`), the stage's hostname (`main`) |
+| `branch` | `dev` only: the copy's branch |
+| `change` | `preview` only: `{repo, number}` from its mark |
+| `role` | `preview` only: `changed` or `caller` from its mark |
+| `commit` | the full commit it runs: a copy's checkout head; for a preview or a stage, the commit its active version was deployed from (a changed part: the build's head; a caller: its repository's `main`; a stage: `main`); `null` when zcp cannot tell |
+| `address` | its public HTTPS address while it serves one: a copy's dev address (`draftUrl`), a preview's or stage's subdomain on its readiness port |
+| `state` | `building`, `running`, `asleep`, `failed` or `unknown` |
+
+A copy's `state` follows its copy state (§1.0a): `starting` is `building`, `parked` and `stopped`
+are `asleep`, the others keep their name. A preview's follows its lifecycle; gone and none leave the
+value. A main's preview is `building` while a deploy of it runs, `asleep` while it is stopped,
+`failed` while its newest deploy failed, `unknown` while unread and `running` otherwise. Runs are
+grouped by `slot` and then by change (a preview by its `change`, a copy by `repo` and `branch`, a
+main's preview by `repo`); within a group a part comes before every part it calls (*What a change
+touches*), else by `host`. So a change's first run is a part none of its others calls: the one a
+person opens. The key is additive to the status file and needs no version gate.
 
 ---
 
@@ -5355,10 +5427,10 @@ says so (MB-40).
 **A Mate's git.** A Mate's code reaches its
 repository by plain git, as on a laptop: the agent brings `main` up to date, cuts a branch of its
 own, commits and pushes it, and `main` moves only by a merge — a person's in HQ, or GitHub's for a
-repository kept there (§5.10). zcp never commits, opens a change or pushes for the agent: a stage
-deploy deploys and delivers nothing, and no deploy response carries a `pullRequest`. Only a
-dev/stage pair can be a Mate's: the dev half is the checkout, the stage half the verified basis a
-production is promoted from. A part a Mate plans is born pooled (§2.8b B-9): zcp's classic route
+repository kept there (§5.10). zcp never commits, opens a change or pushes for the agent: the agent
+deploys no stage half and no preview (§2.8e), and no deploy response carries a `pullRequest`. Only a
+dev/stage pair can be a Mate's: the dev half is the checkout, the stage half the part's main's
+preview (§2.8e), the build of `main` a production is promoted from. A part a Mate plans is born pooled (§2.8b B-9): zcp's classic route
 refuses a plan that gives a Mate a runtime other than a part's dev pool beside its one stage
 (`<part>pool`, `<part>stage`, `bootstrapMode` standard), naming that plan to re-submit — and says the
 rule before any plan: a Mate's classic discover step states that each part is a dev pool beside its
@@ -6029,8 +6101,7 @@ and nothing is kept, and words kept for a change that is gone are dropped rather
 the next one. Describing never opens a change, and with none open there is nothing to describe yet.
 HQ owns change standing and the available actions (`zeropsio/mate-hq:spec/protocol.md`,
 “Change standing”). The Mate app presents those actions to the person. The describe result carries
-HQ's standing and reports when the addressed Draft is ready and whether its work build still runs
-on the Preview. Its optional `draftUrls` gives the running Draft's confirmed temporary dev-server
+HQ's standing and reports when the addressed Draft is ready. Its optional `draftUrls` gives the running Draft's confirmed temporary dev-server
 addresses, which the Mate app shows on the change. The agent reports the rest by the change's
 number, never writes a Draft address, and leaves change actions to the Mate app. Agent guidance
 on Accept lives in the Mate reference atom reached with
