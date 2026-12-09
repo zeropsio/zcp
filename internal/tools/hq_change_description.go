@@ -302,7 +302,7 @@ func editChange(current *hq.Change, repo string) *workflow.EditChange {
 	return change
 }
 
-func (r *changeDescriptionResult) handover(head string, step workflow.EditStep, current *hq.Change, heard *hq.MateChange, alreadyOnPreview bool, readServers func() []topology.DevServerState) {
+func (r *changeDescriptionResult) handover(head string, step workflow.EditStep, current *hq.Change, heard *hq.MateChange, readServers func() []topology.DevServerState) {
 	number := r.PullRequest
 	at := workflow.ShortEditHead(head)
 	if heard != nil && heard.OnMain() {
@@ -336,9 +336,6 @@ func (r *changeDescriptionResult) handover(head string, step workflow.EditStep, 
 		current.Standing.Draft != nil && current.Standing.Draft.Kind == hq.DraftReady:
 		r.DraftURLs = runningDraftURLs(readServers())
 		r.Message = fmt.Sprintf("Draft #%d is ready at %s. Tell the author about #%d as AGENTS.md's \"Words for the person\" says; Mate shows its address.", number, workflow.ShortEditHead(head), number)
-		if alreadyOnPreview {
-			r.Message += fmt.Sprintf(" Draft #%d is already on the Preview.", number)
-		}
 		r.Message += " Leave the Draft's actions to the Mate app. End your turn."
 	case handedOver && current != nil:
 		r.Message = prefix + ". This version is already accepted. End your turn."
@@ -568,7 +565,6 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 		return refusal, nil, nil
 	}
 	defer release()
-	alreadyOnPreview := rt.MateEnabled && describedHeadOnPreview(target, number, workcopy.head, fresh)
 	if gone := describedChangeGone(stateDir, target, pick, kept); gone != "" {
 		return jsonResult(changeDescriptionResult{Service: service, Parts: parts, Message: gone}), nil, nil
 	}
@@ -604,7 +600,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	if rt.MateEnabled && (current == nil || current.Number != number || current.Head == nil || *current.Head != workcopy.head || step.Action == workflow.EditAccepting) {
 		heard = descriptionOutcome(hqc, ref, answered.StateRev)
 	}
-	result.handover(workcopy.head, step, current, heard, alreadyOnPreview, func() []topology.DevServerState {
+	result.handover(workcopy.head, step, current, heard, func() []topology.DevServerState {
 		return readDraftServers(ctx, deps, copies)
 	})
 	if workcopy.checkout != "" {

@@ -9,7 +9,6 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/zeropsio/zcp/internal/ops/git"
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
@@ -66,8 +65,6 @@ type PartsSignal struct {
 	// DeclaresBase is true when a setup of the root zerops.yaml names a
 	// build.base or a run.base.
 	DeclaresBase bool
-	// environmentPart maps an alternate setup to the part whose code it runs.
-	environmentPart map[string]string
 }
 
 // MultiPart is the mechanical multi-part signal: the repo's zerops.yaml
@@ -127,53 +124,6 @@ func ReadPartsSignal(ctx context.Context, ssh SSHDeployer, hostname, devSetup st
 		return PartsSignal{}, fmt.Errorf("read parts of %s: %w", hostname, err)
 	}
 	return parsePartsSignal(string(out), hostname, devSetup), nil
-}
-
-// ReadDraftParts reads the pinned draft's setup and compares it with the
-// change's last passed head or, before its first pass, the merge base with
-// HQ's main. A missing base is fetched from HQ through the Git relay.
-func ReadDraftParts(ctx context.Context, exec git.SSHExecutor, hostname, root, head, main, repoURL string, lastPassedHead *string, devSetups []string) (PartsSignal, bool, error) {
-	base, fetchRef, separator := main, baseBranch, "..."
-	if lastPassedHead != nil {
-		base, fetchRef, separator = *lastPassedHead, *lastPassedHead, ".."
-	}
-	if !topology.IsCommitID(head) || !topology.IsCommitID(base) {
-		return PartsSignal{}, false, fmt.Errorf("the draft head or setup diff base is not a commit ID")
-	}
-	script := `export GIT_NO_LAZY_FETCH=1 GIT_NO_REPLACE_OBJECTS=1
-git cat-file -e ` + shellQuote(base+"^{commit}") + ` 2>/dev/null || ` + hqGit("fetch -q --no-tags "+shellQuote(repoURL)+" "+shellQuote(fetchRef)) + ` || exit $?
-changed=$(git diff --no-renames --no-ext-diff --no-textconv --name-only ` + shellQuote(base+separator+head) + ` -- zerops.yaml) || exit $?
-if [ -n "$changed" ]; then printf 'changed\n'; else printf 'unchanged\n'; fi
-files=$(git ls-tree --name-only ` + shellQuote(head) + ` -- zerops.yaml zerops.yml) || exit $?
-case "$files" in
-  *zerops.yaml*) git cat-file blob ` + shellQuote(head+":zerops.yaml") + ` ;;
-  *zerops.yml*)  git cat-file blob ` + shellQuote(head+":zerops.yml") + ` ;;
-esac`
-	out, _, err := (git.SSHRunner{Executor: exec, Hostname: hostname}).Run(ctx, root, script)
-	if err != nil {
-		return PartsSignal{}, false, fmt.Errorf("read the draft setup from Git: %w", err)
-	}
-	standing, config, ok := strings.Cut(out, "\n")
-	if !ok || (standing != "changed" && standing != "unchanged") {
-		return PartsSignal{}, false, fmt.Errorf("read the draft's setup diff: invalid Git response")
-	}
-	var parts PartsSignal
-	readYAMLSetups([]byte(config), func(setup string) bool { return slices.Contains(devSetups, setup) }, &parts)
-	return parts, standing == "changed", nil
-}
-
-// HasPartWithoutStage reports a declared part no stage's setup matches. The
-// caller fills every unrecorded setup first, from the Mate tier as Accept does.
-func (s PartsSignal) HasPartWithoutStage(stages []topology.StageRef) bool {
-	covered := make(map[string]bool, len(stages))
-	for _, stage := range stages {
-		setup := stage.SetupName
-		if part := s.environmentPart[setup]; part != "" {
-			setup = part
-		}
-		covered[setup] = true
-	}
-	return slices.ContainsFunc(s.YAMLParts, func(part string) bool { return !covered[part] })
 }
 
 func parsePartsSignal(out, hostname, devSetup string) PartsSignal {
@@ -258,10 +208,6 @@ func readYAMLSetups(data []byte, isDev func(string) bool, sig *PartsSignal) {
 		if code := setupCode(e); code != "" {
 			if part := partCodes[code]; part != "" {
 				sig.YAMLEnvironments = append(sig.YAMLEnvironments, e.Setup)
-				if sig.environmentPart == nil {
-					sig.environmentPart = make(map[string]string)
-				}
-				sig.environmentPart[e.Setup] = part
 				continue
 			}
 			partCodes[code] = e.Setup

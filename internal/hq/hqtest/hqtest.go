@@ -51,17 +51,6 @@ const (
 	PreviewEnded        = `{"code":"conflict","reason":"build_ended"}`
 	PreviewTierAbsent   = `{"state":"absent"}`
 	PreviewTierParts    = `{"state":"present","mainHead":"` + PreviewMain + `","importYaml":"services:\n  - hostname: apidev\n    type: nodejs@22\n    buildFromGit: https://hq.example/git/app/code\n    zeropsSetup: dev\n  - hostname: apistage\n    type: nodejs@22\n    buildFromGit: https://hq.example/git/app/code\n    zeropsSetup: api\n  - hostname: workerdev\n    type: nodejs@22\n    buildFromGit: https://hq.example/git/app/code\n    zeropsSetup: workerdev\n  - hostname: workerstage\n    type: nodejs@22\n    buildFromGit: https://hq.example/git/app/code\n    zeropsSetup: worker\n"}`
-
-	WorkBuildQueued        = `{"buildId":"build-1","state":"queued"}`
-	WorkBuildTakenEmpty    = `{"buildId":"build-1","takeId":"take-1","state":"passed"}`
-	WorkBuildInvalid       = `{"code":"invalid"}`
-	WorkBuildNoChange      = `{"code":"change_not_found"}`
-	WorkBuildRevisionMoved = `{"code":"revision_moved"}`
-	WorkBuildChangeNotOpen = `{"code":"conflict","reason":"change_not_open"}`
-	WorkBuildOpen          = `{"code":"conflict","reason":"build_open"}`
-	WorkBuildRecipeChange  = `{"code":"conflict","reason":"recipe_change"}`
-	WorkBuildMateGone      = `{"code":"conflict","reason":"mate_gone"}`
-	WorkBuildPassed        = `{"id":"earlier-build","origin":"work","trigger":"first_version","state":"passed","head":"` + PreviewHead + `","main":"` + PreviewMain + `","parts":[{"part":"apistage","setup":"api","stage":"apistage","outcome":"ok"}]}`
 )
 
 // PreviewState is HQ's answer to the Mate's state read with builds queued.
@@ -69,12 +58,12 @@ func PreviewState(builds string) string {
 	return `{"mate":{"projectId":"project","rev":1,"chief":null,"appId":"app","repos":[{"name":"code","mainHead":"` + PreviewMain + `"}],"changes":[{"number":7,"repo":"code","state":"open","head":"` + PreviewHead + `","acceptedHead":null,"title":"A description"}],"previewBuilds":[` + builds + `]}}`
 }
 
-// WorkBuildState is the Mate's state with one open change.
-func WorkBuildState(repo string, first bool, build, lastPassed string) string {
+// DraftState is the Mate's state with one open change, #7 of repo.
+func DraftState(repo string) string {
 	return fmt.Sprintf(`{"projectId":"project","rev":1,"chief":null,"appId":"app",`+
-		`"repos":[{"name":%q,"firstVersion":%t,"mainHead":"`+PreviewMain+`"}],"changes":[{"repo":%q,"number":7,`+
-		`"branch":"feature","state":"open","head":"`+PreviewHead+`","previewBuild":%s,"lastPassed":%s}],"previewBuilds":[]}`,
-		repo, first, repo, build, lastPassed)
+		`"repos":[{"name":%q,"mainHead":"`+PreviewMain+`"}],"changes":[{"repo":%q,"number":7,`+
+		`"branch":"feature","state":"open","head":"`+PreviewHead+`","previewBuild":null}],"previewBuilds":[]}`,
+		repo, repo)
 }
 
 // PreviewProgress answers the highest recorded sequence for the given take.

@@ -162,7 +162,7 @@ func TestPlaceOlderLeasesAtStart_HCOldLease_DescribesAndBuilds(t *testing.T) {
 	if err := PlaceOlderLeasesAtStart(t.Context(), rt, stateDir); err != nil {
 		t.Fatalf("start: %v", err)
 	}
-	for _, verb := range []string{changeVerbDescribe, changeVerbBuild} {
+	for _, verb := range []string{changeVerbDescribe} {
 		target, err := resolveChangeTarget(stateDir, changeAsk{Service: "webpool-3", Verb: verb})
 		if err != nil || target.AppID != labApp || target.Repo != "apps" || target.Branch != "fix-header" {
 			t.Errorf("%s: target = %+v, error = %v, want apps on fix-header", verb, target, err)

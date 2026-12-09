@@ -293,41 +293,10 @@ func nextPart(state previewPartState, seen previewSeen) previewPartState {
 	}
 }
 
-// previewSource is whether the stages of a build are built or already run its
-// source. Only an Accept can find them running it.
-type previewSource uint8
-
-const (
-	sourceBuilt previewSource = iota
-	sourceUnread
-	sourceRuns // every stage runs a work build's candidate of it: nothing is submitted
-)
-
-// previewSourceOf decides it once, from one read of every stage. A stage that
-// could not be read is no proof of either.
-func previewSourceOf(source previewSource, reads []previewStageRead) previewSource {
-	if source != sourceUnread {
-		return source
-	}
-	source = sourceRuns
-	for _, read := range reads {
-		switch {
-		case read.svc == nil:
-			source = sourceUnread
-		case read.found.built == "":
-			return sourceBuilt
-		}
-	}
-	return source
-}
-
 type reviewVersion struct {
 	seen                previewSeen
 	id, process, status string
 	build               *platform.BuildInfo
-	// built is the active version's ID when a work build's candidate of the
-	// same source is active and this build has no candidate on the stage.
-	built string
 }
 
 // reviewVersionOf projects the named, direct stage versions and their builds.
@@ -372,20 +341,6 @@ func reviewVersionOf(head, service, active string, versions []platform.AppVersio
 		return reviewVersion{seen: seenInactive, id: v.ID, status: v.Status}
 	}
 	return observed
-}
-
-// previewBuiltVersion is the stage's active version if it is a work build's
-// candidate of the source and nothing is changing the version the stage runs.
-func previewBuiltVersion(workSource, service, active string, versions []platform.AppVersionEvent, processes []platform.Process) string {
-	if workSource == "" || slices.ContainsFunc(processes, func(p platform.Process) bool { return ops.IsStageVersionProcess(p, service) }) {
-		return ""
-	}
-	for _, v := range versions {
-		if active == v.ID && strings.HasPrefix(v.Name, ops.AppVersionName(workSource)) {
-			return v.ID
-		}
-	}
-	return ""
 }
 
 func reviewTouches(p platform.Process, service string) bool {

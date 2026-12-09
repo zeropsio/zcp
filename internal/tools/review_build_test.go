@@ -919,27 +919,22 @@ func TestPreviewSnapshot_RBSnapshot_FinishCarriesOnlyAnOpaqueVaultDigest(t *test
 }
 
 // witness: internal/tools/review_build_take.go | buildID + "\x00" + main → main + "\x00" + main
-// witness: internal/tools/review_build_take.go | []byte(main + "\x00" + head) → []byte(head + "\x00" + head)
+// witness: internal/tools/review_build_take.go | []byte(buildID + "\x00" + main + "\x00" + head) → []byte(buildID + "\x00" + main + "\x00" + main)
 func TestReviewCandidate_RBCandidate_MainAndHead_IdentifyTheSource(t *testing.T) {
 	t.Parallel()
-	for _, origin := range []hq.PreviewBuildOrigin{hq.PreviewBuildAccept, hq.PreviewBuildRebuild, hq.PreviewBuildWork} {
-		a := previewCandidateName(origin, "build-1", "main-one", "feature")
-		for _, tc := range []struct {
-			id, main, head string
-			same, source   bool
-		}{
-			{"build-1", "main-one", "feature", true, true},
-			{"build-1", "main-two", "feature", false, false},
-			{"build-1", "main-one", "another", false, false},
-			{"build-2", "main-one", "feature", false, true},
-		} {
-			got := previewCandidateName(origin, tc.id, tc.main, tc.head)
-			if (got == a) != tc.same || len(got) > 40 || topology.AppVersionCommit(ops.AppVersionName(got)) != "" {
-				t.Errorf("%s candidate for %+v = %s", origin, tc, got)
-			}
-			if strings.HasPrefix(got, previewWorkSource("main-one", "feature")) != (tc.source && origin == hq.PreviewBuildWork) {
-				t.Errorf("%s candidate %s for %+v, want a work build of the same main and head to show it", origin, got, tc)
-			}
+	a := previewCandidateName("build-1", "main-one", "feature")
+	for _, tc := range []struct {
+		id, main, head string
+		same           bool
+	}{
+		{"build-1", "main-one", "feature", true},
+		{"build-1", "main-two", "feature", false},
+		{"build-1", "main-one", "another", false},
+		{"build-2", "main-one", "feature", false},
+	} {
+		got := previewCandidateName(tc.id, tc.main, tc.head)
+		if (got == a) != tc.same || len(got) > 40 || topology.AppVersionCommit(ops.AppVersionName(got)) != "" {
+			t.Errorf("candidate for %+v = %s", tc, got)
 		}
 	}
 }
@@ -968,142 +963,6 @@ func (s *previewBuiltStages) BuildAndDeployAppVersion(_ context.Context, id, _, 
 		return &process, nil
 	}
 	return nil, fmt.Errorf("unexpected submission of %s", id)
-}
-
-// witness: internal/tools/review_build.go | case read.found.built == "": → case read.found.built != "":
-func TestPreviewBuild_RBBuilt_AcceptOfARunningSource_IsOnlyChecked(t *testing.T) {
-	t.Parallel()
-	const other = "dddddddddddddddddddddddddddddddddddddddd"
-	candidate := func(origin hq.PreviewBuildOrigin, id, main, head string) string {
-		return ops.AppVersionName(previewCandidateName(origin, id, main, head))
-	}
-	work := candidate(hq.PreviewBuildWork, "work-1", hqtest.PreviewMain, hqtest.PreviewHead)
-	buildStarted := []hq.PreviewBuildStep{{Part: "api", Phase: "build", State: "started"}}
-	for _, tc := range []struct {
-		name     string
-		origin   hq.PreviewBuildOrigin
-		api, web string // the name of the stage's active version
-		versions []platform.AppVersionEvent
-		process  string // the name behind a running build of web
-		recorded []hq.PreviewBuildStep
-		stopped  bool
-		checked  bool
-		want     hq.PreviewBuildState
-	}{
-		{name: "Accept of the running work build", origin: "accept", api: work, web: work, checked: true, want: "passed"},
-		{name: "main moved", origin: "accept", api: candidate("work", "work-1", other, hqtest.PreviewHead), web: candidate("work", "work-1", other, hqtest.PreviewHead), want: "passed"},
-		{name: "another head", origin: "accept", api: candidate("work", "work-1", hqtest.PreviewMain, other), web: candidate("work", "work-1", hqtest.PreviewMain, other), want: "passed"},
-		{name: "one of two stages differs", origin: "accept", api: work, web: candidate("work", "work-1", hqtest.PreviewMain, other), want: "passed"},
-		{name: "the work candidate failed", origin: "accept", api: work, web: "zcp older",
-			versions: []platform.AppVersionEvent{{ID: "web-failed", Name: work, ServiceStackID: "web-id", Status: platform.BuildStatusBuildFailed}}, want: "passed"},
-		{name: "a work build is in flight", origin: "accept", api: work, web: work, process: candidate("work", "work-2", hqtest.PreviewMain, hqtest.PreviewHead), want: "passed"},
-		{name: "Rebuild of the running source", origin: "rebuild", api: work, web: work, want: "passed"},
-		{name: "second work build", origin: "work", api: work, web: work, want: "passed"},
-		{name: "Accept after a failed Accept", origin: "accept", api: candidate("accept", "accept-1", hqtest.PreviewMain, hqtest.PreviewHead), web: candidate("accept", "accept-1", hqtest.PreviewMain, hqtest.PreviewHead), want: "passed"},
-		{name: "a resumed take had begun to build", origin: "accept", api: work, web: work, recorded: buildStarted, want: "passed"},
-		{name: "a resumed check of a stage that moved on", origin: "accept", api: work, web: "zcp older",
-			recorded: []hq.PreviewBuildStep{{Part: "api", Phase: "health", State: "started"}}, checked: true, want: "unavailable"},
-		{name: "the running work build is unhealthy", origin: "accept", api: work, web: work, stopped: true, checked: true, want: "failed"},
-		{name: "a stage could not be read", origin: "accept", api: work, web: work,
-			versions: []platform.AppVersionEvent{{ID: "web-nameless", ServiceStackID: "web-id", Status: "BACKUP"}}, checked: true, want: "unavailable"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			synctest.Test(t, func(t *testing.T) {
-				d := previewTestDeps(t)
-				mock := d.client.(*platform.Mock)
-				work := previewWork{app: "app", build: hq.PreviewBuild{ID: "build-1", Repo: "code", Head: hqtest.PreviewHead, Origin: tc.origin}}
-				bindings := make([]previewBinding, 0, 2)
-				stages := &previewBuiltStages{Mock: mock, candidate: previewCandidateName(tc.origin, "build-1", hqtest.PreviewMain, hqtest.PreviewHead)}
-				names := slices.Clone(tc.versions)
-				for _, part := range []struct{ name, active string }{{"api", tc.api}, {"web", tc.web}} {
-					id := part.name + "-id"
-					service := platform.ServiceStack{ID: id, Name: part.name, ProjectID: "project", Status: "ACTIVE",
-						ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: part.name + "-active"}}
-					if tc.stopped {
-						service.Status = platform.ServiceStatusStopped
-					}
-					stages.services = append(stages.services, service)
-					bindings = append(bindings, previewBinding{stage: hq.PreviewStage{Part: part.name, Setup: part.name, Stage: part.name}, id: id})
-					active := platform.AppVersionEvent{ID: part.name + "-active", Name: part.active, ServiceStackID: id, Status: platform.AppVersionStatusActive}
-					names = append(names, active)
-					listed := []platform.AppVersionEvent{{ID: active.ID, Status: active.Status}}
-					for _, v := range tc.versions {
-						if v.ServiceStackID == id {
-							listed = append(listed, platform.AppVersionEvent{ID: v.ID, Status: v.Status})
-						}
-					}
-					mock.WithServiceAppVersions(id, listed)
-				}
-				named := slices.DeleteFunc(names, func(v platform.AppVersionEvent) bool { return v.Name == "" })
-				mock.WithServices(stages.services).WithAppVersionEvents(named)
-				if tc.process != "" {
-					running := reviewTestProcess(tc.process, platform.ProcessStatusRunning)
-					running.ID, running.AppVersion.ID, running.ServiceStacks = "in-flight", "web-in-flight", []platform.ServiceStackRef{{ID: "web-id"}}
-					finished := running
-					finished.Status = platform.ProcessStatusFinished
-					mock.WithProjectProcesses([]platform.Process{running}).WithProcess(&finished)
-				}
-				d.client = stages
-
-				var steps []hq.PreviewBuildStep
-				var finish hq.PreviewBuildFinish
-				hqc := previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
-					switch req.URL.Path {
-					case "/api/mate/preview-builds/build-1/progress":
-						progress, reply := previewAnswerProgress(t, req, "build-1")
-						steps = progress.Steps
-						return reply, nil
-					case "/api/mate/preview-builds/build-1/finish":
-						if err := json.NewDecoder(req.Body).Decode(&finish); err != nil {
-							return nil, fmt.Errorf("decode Preview finish: %w", err)
-						}
-						answer := map[hq.PreviewBuildState]string{"passed": hqtest.PreviewFinished, "failed": hqtest.PreviewFailed, "unavailable": hqtest.PreviewUnavailable}
-						return previewTestAnswer(answer[finish.Outcome]), nil
-					default:
-						return nil, fmt.Errorf("unexpected HQ request %s", req.URL.Path)
-					}
-				})
-				report := previewReport{hq: hqc, buildID: "build-1", waits: &previewWaits{},
-					last: hq.PreviewBuildProgress{TakeID: "take-1", Steps: slices.Clone(tc.recorded)}}
-				result := hq.PreviewBuildFinish{TakeID: "take-1", Head: hqtest.PreviewHead}
-				for _, binding := range bindings {
-					result.Parts = append(result.Parts, hq.PreviewBuildPart{PreviewStage: binding.stage, Outcome: previewNotRun})
-				}
-				run := previewRunOf(d, &work, hqtest.PreviewMain, reviewTestSource{yaml: "zerops: [{setup: api}, {setup: web}]"}, &report)
-				runErr := run.run(t.Context(), bindings, &result)
-				if _, err := report.complete(t.Context(), result, runErr); err != nil {
-					t.Fatal(err)
-				}
-
-				if finish.Outcome != tc.want || len(finish.Parts) != 2 {
-					t.Fatalf("finished as %+v, want %s", finish, tc.want)
-				}
-				for i, svc := range stages.services {
-					running := svc.ActiveAppVersion.ID
-					if (running == svc.Name+"-active") != tc.checked {
-						t.Errorf("%s runs %s, want only checked %t", svc.Name, running, tc.checked)
-					}
-					if tc.want != hq.PreviewBuildUnavailable && finish.Parts[i].AppVersionID != running {
-						t.Errorf("%s finished with version %q, the stage runs %s", svc.Name, finish.Parts[i].AppVersionID, running)
-					}
-				}
-				if tc.checked && slices.ContainsFunc(steps, func(s hq.PreviewBuildStep) bool { return s.Phase != "health" }) {
-					t.Errorf("steps = %+v, want health only", steps)
-				}
-				if tc.want == hq.PreviewBuildPassed && (finish.BuiltTree != reviewTestTree || finish.Snapshot == nil) {
-					t.Errorf("passed without the built tree or the snapshot: %+v", finish)
-				}
-				if !tc.checked && !slices.ContainsFunc(steps, func(s hq.PreviewBuildStep) bool { return s.Phase == "build" }) {
-					t.Errorf("steps = %+v, want a build", steps)
-				}
-				if tc.stopped && (finish.Parts[0].Outcome != "failed" || finish.Parts[0].Phase != "health") {
-					t.Errorf("unhealthy part = %+v, want a failed health check", finish.Parts[0])
-				}
-				t.Logf("%s finished %s with versions %v", tc.name, finish.Outcome, []string{finish.Parts[0].AppVersionID, finish.Parts[1].AppVersionID})
-			})
-		})
-	}
 }
 
 // previewTestPass runs one pass of one part that starts in state.
@@ -1376,7 +1235,7 @@ func TestPreviewBuild_RBResumeProgress_InheritedTake_ContinuesRecordedSteps(t *t
 
 			d := previewTestDeps(t)
 			mock := d.client.(*platform.Mock)
-			name := ops.AppVersionName(previewCandidateName(build.Origin, build.ID, build.Main, build.Head))
+			name := ops.AppVersionName(previewCandidateName(build.ID, build.Main, build.Head))
 			process := reviewTestProcess(name, "RUNNING")
 			mock.WithProjectProcesses([]platform.Process{process}).WithServices([]platform.ServiceStack{
 				{ID: api.id, Name: "apistage", ProjectID: "project", Status: "ACTIVE"},
@@ -1480,7 +1339,7 @@ func TestReviewStage_RBResume_HeadInFlight_WaitsForVersion(t *testing.T) {
 			t.Parallel()
 			d := previewTestDeps(t)
 			binding := previewTestBinding()
-			name := previewCandidateName(hq.PreviewBuildAccept, "build-1", hqtest.PreviewMain, hqtest.PreviewHead)
+			name := previewCandidateName("build-1", hqtest.PreviewMain, hqtest.PreviewHead)
 			mock := d.client.(*platform.Mock)
 			process := reviewTestProcess(ops.AppVersionName(name), "RUNNING")
 			mock.WithProjectProcesses([]platform.Process{process})
@@ -1530,7 +1389,7 @@ func TestPreviewBuild_RBResumeSubmit_MissingCandidate_SubmitsOnTheTakenStages(t 
 				mock.WithServiceAppVersions(service.ID, []platform.AppVersionEvent{{ID: "prior", Status: "BACKUP"}}).
 					WithAppVersionEvents([]platform.AppVersionEvent{{ID: "prior", Name: "zcp prior", ServiceStackID: service.ID}})
 			}
-			candidate := previewCandidateName(hq.PreviewBuildAccept, "build-1", hqtest.PreviewMain, hqtest.PreviewHead)
+			candidate := previewCandidateName("build-1", hqtest.PreviewMain, hqtest.PreviewHead)
 			stage := &previewPublicStage{Mock: mock, service: *service, candidate: candidate}
 			d.client = stage
 			var finish hq.PreviewBuildFinish
@@ -1852,7 +1711,7 @@ func TestReviewStage_RBName_SearchLag_DoesNotBuildAgain(t *testing.T) {
 	t.Parallel()
 	d := previewTestDeps(t)
 	d.client.(*platform.Mock).WithServiceAppVersions("stage", []platform.AppVersionEvent{{ID: "version", Status: "BACKUP"}})
-	_, _, err := reviewReadStageVersion(t.Context(), d, "stage", "candidate", "")
+	_, _, err := reviewReadStageVersion(t.Context(), d, "stage", "candidate")
 	if err == nil || !strings.Contains(err.Error(), "not yet in the name search") {
 		t.Fatalf("nameless candidate gave %v", err)
 	}
@@ -1877,7 +1736,7 @@ func TestReviewStage_RBCurrent_ActiveVersion_ProbesWithoutRebuilding(t *testing.
 			d := previewTestDeps(t)
 			binding := previewTestBinding()
 			binding.public = tc.public
-			name := previewCandidateName(hq.PreviewBuildAccept, "build-1", hqtest.PreviewMain, hqtest.PreviewHead)
+			name := previewCandidateName("build-1", hqtest.PreviewMain, hqtest.PreviewHead)
 			service := platform.ServiceStack{ID: "stage", Name: "apistage", Status: "STOPPED", SubdomainAccess: tc.public, ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: "version"}}
 			if tc.live {
 				service.Status = "ACTIVE"
@@ -2328,7 +2187,7 @@ func newPreviewLineRun(t *testing.T, builds ...hq.PreviewBuild) *previewLineRun 
 			version := build + "-" + id
 			processes = append(processes, platform.Process{ID: version, ActionName: "stack.build", Status: platform.ProcessStatusFailed,
 				ServiceStacks: []platform.ServiceStackRef{{ID: id}}, AppVersion: &platform.ProcessAppVersion{ID: version,
-					Name: ops.AppVersionName(previewCandidateName(hq.PreviewBuildAccept, build, hqtest.PreviewMain, hqtest.PreviewHead))}})
+					Name: ops.AppVersionName(previewCandidateName(build, hqtest.PreviewMain, hqtest.PreviewHead))}})
 			versions = append(versions, platform.AppVersionEvent{ID: version, Status: platform.BuildStatusBuildFailed})
 		}
 		mock.WithServiceAppVersions(id, versions)
@@ -2893,7 +2752,7 @@ func TestPreviewWatch_RBHQProgress_TransientProgressSettlesOnTheRetryClock(t *te
 				if err := workflow.WriteServiceMeta(d.stateDir, meta); err != nil {
 					t.Fatal(err)
 				}
-				candidate := previewCandidateName(hq.PreviewBuildAccept, "build-1", hqtest.PreviewMain, hqtest.PreviewHead)
+				candidate := previewCandidateName("build-1", hqtest.PreviewMain, hqtest.PreviewHead)
 				d.client.(*platform.Mock).WithProjectProcesses([]platform.Process{reviewTestProcess(ops.AppVersionName(candidate), platform.ProcessStatusFailed)}).
 					WithServiceAppVersions("stage", []platform.AppVersionEvent{{ID: "version", Status: platform.BuildStatusBuildFailed}})
 				start := time.Now()

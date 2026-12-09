@@ -3,18 +3,13 @@ package tools
 import (
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
-	"net/http"
 	"slices"
 	"strings"
 	"time"
 
-	"github.com/modelcontextprotocol/go-sdk/mcp"
-
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
-	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
@@ -29,198 +24,8 @@ import (
 // hqBase is the branch a change lands on.
 const hqBase = "main"
 
-const changeVerbBuild = "build"
-
 // changeTitleRunes bounds a title: HQ keeps at most 120 characters.
 const changeTitleRunes = 120
-
-type workBuildResult struct {
-	BuildID     string                `json:"buildId"`
-	State       hq.PreviewBuildState  `json:"state"`
-	Head        string                `json:"head"`
-	Main        string                `json:"main"`
-	Parts       []hq.PreviewBuildPart `json:"parts"`
-	Reason      string                `json:"reason,omitempty"`
-	NextActions string                `json:"nextActions,omitempty"`
-}
-
-const stoppedWorkBuildNext = "Wait for the person to request another Preview build before starting one."
-
-func workBuildAnswer(build *hq.PreviewBuild) workBuildResult {
-	parts := build.Parts
-	if parts == nil {
-		parts = []hq.PreviewBuildPart{}
-	}
-	result := workBuildResult{BuildID: build.ID, State: build.State, Head: build.Head, Main: build.Main, Parts: parts, Reason: build.Reason}
-	if build.State == hq.PreviewBuildStopped {
-		result.NextActions = stoppedWorkBuildNext
-	}
-	return result
-}
-
-func handleBuildChange(ctx context.Context, d devGitDeps, input WorkflowInput) (*mcp.CallToolResult, any, error) {
-	result, err := buildChange(ctx, d, input)
-	if err != nil {
-		return convertError(workBuildRefusal(err), WithRecoveryStatus()), nil, nil
-	}
-	return jsonResult(result), nil, nil
-}
-
-func buildChange(ctx context.Context, d devGitDeps, input WorkflowInput) (workBuildResult, error) {
-	hqc, linked := openHQ(d.httpClient, d.rt)
-	if !d.rt.MateEnabled || !linked {
-		return workBuildResult{}, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-			"A Preview build requires a Mate linked to HQ.", "Build from the Mate that owns the draft.")
-	}
-	target, err := resolveChangeTarget(d.stateDir, changeAsk{Service: input.Service, Branch: input.Branch, Verb: changeVerbBuild})
-	if err != nil {
-		return workBuildResult{}, fmt.Errorf("select the draft to build: %w", err)
-	}
-	if !hasPreviewBuilds(target.Repo) {
-		return workBuildResult{}, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-			"The setup repository has no Preview build.", "Choose a draft in an application repository.")
-	}
-	workcopy, err := readDescriptionCopy(ctx, ops.LeaseDeps{SSH: d.ssh, StateDir: d.stateDir}, target, input.Service, false)
-	if err != nil {
-		return workBuildResult{}, fmt.Errorf("select the draft's checkout: %w", err)
-	}
-	if workcopy.dirty {
-		return workBuildResult{}, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-			"The draft's checkout has unsaved work.", "Commit the work before building the draft.")
-	}
-	target.Branch = workcopy.branch
-	read := hqc.ReadMate()
-	state, err := target.readState(read)
-	if err != nil {
-		return workBuildResult{}, fmt.Errorf("the draft's state is unknown, nothing was asked: %w", err)
-	}
-	if _, known := read.Repo(target.Repo); !known {
-		return workBuildResult{}, fmt.Errorf("the draft's repository is unknown, nothing was asked: %w", read.FactError("repos"))
-	}
-	pick, err := target.pick(&state, changesIn(hqChanges(d.stateDir), target.AppID, target.Repo), changeVerbBuild)
-	if err != nil {
-		return workBuildResult{}, fmt.Errorf("select the open draft: %w", err)
-	}
-	repo, change, err := workBuildState(target, pick.Number, &state)
-	if err != nil {
-		return workBuildResult{}, fmt.Errorf("read the draft's Preview build facts: %w", err)
-	}
-	if change == nil {
-		return workBuildResult{}, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-			"The Mate's state shows no work open on this branch.", "Push the branch and open a draft on it, then call build once the draft appears in Mate.")
-	}
-	main := *repo.MainHead
-	head, build := change.Head, change.PreviewBuild
-	if head == nil || *head != workcopy.head {
-		current, err := readWorkBuildDraft(ctx, hqc, target, change.Number)
-		if err != nil {
-			return workBuildResult{}, fmt.Errorf("check the open draft before publishing: %w", err)
-		}
-		head, build = current.Head, current.PreviewBuild
-	}
-	published := head != nil && *head == workcopy.head
-	if published && (workBuildPassed(build, workcopy.head, main) || !input.Asked && workBuildStopped(build, workcopy.head)) {
-		return workBuildAnswer(build), nil
-	}
-	metas, err := workflow.ListServiceMetas(d.stateDir)
-	if err != nil {
-		return workBuildResult{}, fmt.Errorf("read the stage records: %w", err)
-	}
-	trigger := hq.PreviewTriggerAsked
-	if !input.Asked {
-		trigger, err = readWorkBuildTrigger(ctx, draftGit(d.ssh, d.httpClient, d.rt), hqc, workcopy, target, repo, change, metas)
-		if err != nil {
-			return workBuildResult{}, fmt.Errorf("check whether the draft needs a Preview build: %w", err)
-		}
-	}
-	if trigger == "" {
-		return workBuildResult{}, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-			"This draft does not require a Preview build.", "Describe the draft, or pass asked=true if the person asked for a Preview build.")
-	}
-	work := previewWork{app: target.AppID, build: hq.PreviewBuild{
-		Repo: target.Repo, Number: change.Number, Head: workcopy.head, Main: main,
-		Origin: hq.PreviewBuildWork, Trigger: trigger, State: hq.PreviewBuildQueued,
-	}}
-	bindings, err := preparePreviewBindings(ctx, d, hqc, work, metas)
-	if err != nil {
-		return workBuildResult{}, fmt.Errorf("prepare the draft's Preview: %w", err)
-	}
-	if !published {
-		if err := publishWorkBuildHead(ctx, d, hqc, target, change.Number, workcopy); err != nil {
-			return workBuildResult{}, fmt.Errorf("publish the head for the draft's Preview: %w", err)
-		}
-	}
-	finished, err := runPreviewBuild(ctx, d, hqc, &work, bindings)
-	if err != nil {
-		var refused *hq.RefusedError
-		if work.build.ID != "" && errors.As(err, &refused) && refused.Status == http.StatusConflict && refused.Reason == previewBuildEndedReason {
-			if build := recordedWorkBuildEnd(hqc, work); build != nil {
-				return workBuildAnswer(build), nil
-			}
-		}
-		if work.build.ID != "" {
-			return workBuildResult{}, fmt.Errorf("run Preview build %s: %w", work.build.ID, err)
-		}
-		return workBuildResult{}, fmt.Errorf("run the draft's Preview build: %w", err)
-	}
-	return workBuildResult{BuildID: work.build.ID, State: finished.Outcome, Head: finished.Head, Main: main, Parts: finished.Parts, Reason: finished.Reason}, nil
-}
-
-func workBuildStopped(build *hq.PreviewBuild, head string) bool {
-	return build != nil && build.Origin == hq.PreviewBuildWork && build.State == hq.PreviewBuildStopped && build.Head == head
-}
-
-func recordedWorkBuildEnd(hqc hq.Client, work previewWork) *hq.PreviewBuild {
-	read := hqc.ReadMate()
-	app, known := read.App()
-	if !known || app == nil || *app != work.app {
-		return nil
-	}
-	changes, _ := read.Changes(work.build.Repo)
-	for _, change := range changes {
-		build := change.PreviewBuild
-		if change.Repo != work.build.Repo || change.Number != work.build.Number || build == nil ||
-			build.ID != work.build.ID || build.Origin != hq.PreviewBuildWork || build.Head != work.build.Head {
-			continue
-		}
-		switch build.State {
-		case hq.PreviewBuildQueued, hq.PreviewBuildBuilding:
-			continue
-		case hq.PreviewBuildPassed, hq.PreviewBuildFailed, hq.PreviewBuildStopped, hq.PreviewBuildUnavailable, hq.PreviewBuildVoid:
-			return build
-		}
-	}
-	return nil
-}
-
-func workBuildRefusal(err error) error {
-	var refused *hq.RefusedError
-	if !errors.As(err, &refused) || platform.ClassOf(err) != platform.ClassRefused {
-		return fmt.Errorf("build draft: %w", err)
-	}
-	code := cmp.Or(refused.Reason, refused.Code)
-	message := err.Error()
-	var suggestion string
-	switch code {
-	case "revision_moved":
-		message = "The draft's head moved in HQ during this Preview request."
-		suggestion = "Review the draft's current head in Mate."
-	case "build_open", "build_taken":
-		suggestion = "Let the open Preview build or Acceptance finish in Mate before asking again."
-	case previewBuildEndedReason:
-		message = "HQ ended this Preview build. The Draft's current standing is in Mate."
-		suggestion = stoppedWorkBuildNext
-	case "main_moved":
-		suggestion = "Stop the queued build, fetch main and call build again."
-	case "recipe_change":
-		suggestion = "Choose a draft in an application repository."
-	default:
-		suggestion = "Choose an open draft of this Mate and check its link to HQ."
-	}
-	failure := causedError(err, platform.ErrPrerequisiteMissing, message, suggestion)
-	failure.APICode = code
-	return failure
-}
 
 // hqChanges is every change the ledger keeps, the pairs' records an older zcp
 // wrote moved into it first (workflow.HQChanges). A ledger that cannot be

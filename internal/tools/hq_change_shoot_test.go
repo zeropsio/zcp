@@ -88,7 +88,7 @@ func TestDescribe_HCShoot_PicturesTheNamedPagesWhereTheDraftRuns(t *testing.T) {
 			runner := &draftPageRunner{png: shot.Bytes(), status: tc.status}
 			defer ops.OverrideBrowserRunnerForTest(runner)()
 			d := previewTestDeps(t)
-			writeWorkBuildState(t, &d, "code", false, "", "")
+			writeDraftState(t, &d, "code")
 			deps := runningDraftLease(t, d.stateDir, d.rt.HQ.Origin, tc.running)
 			deps.GitRelay = func(context.Context, string, ...string) ([]byte, error) {
 				return []byte(hqtest.PreviewHead + "\trefs/heads/feature\n"), nil

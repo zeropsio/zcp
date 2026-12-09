@@ -11,8 +11,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/google/uuid"
-
 	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
@@ -209,18 +207,6 @@ func admitPreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *p
 		}
 		take.Snapshot = snapshot
 	}
-	if build.Origin == hq.PreviewBuildWork {
-		answer, err := hqc.RequestWorkBuild(ctx, build.Repo, build.Number, hq.WorkBuildRequest{
-			RequestID: uuid.NewString(), Head: build.Head, Trigger: build.Trigger,
-		})
-		if err != nil {
-			return hq.PreviewBuildReceipt{}, "", fmt.Errorf("ask HQ for a Preview build: %w", err)
-		}
-		if answer.BuildID == "" || answer.State != hq.PreviewBuildQueued {
-			return hq.PreviewBuildReceipt{}, "", errors.New("HQ did not return a queued work build")
-		}
-		work.build.ID = answer.BuildID
-	}
 	answer, err := previewTakeReceipt(ctx, hqc, work, &take)
 	if err != nil {
 		return hq.PreviewBuildReceipt{}, "", fmt.Errorf("receive the Preview take: %w", err)
@@ -387,7 +373,6 @@ func (r *previewStageRun) pass(ctx context.Context, parts []previewPart) error {
 			stuck = stuck || reads[i].stuck(parts[i].state)
 		}
 	}
-	r.source = previewSourceOf(r.source, reads)
 	type observation struct {
 		part *previewPart
 		seen previewSeen
@@ -559,8 +544,6 @@ type previewStageRun struct {
 	stopFollowing               context.CancelFunc // cancels the waits for this held pass
 	deploy                      ops.DeploySource
 	repository, candidate, tree string
-	workSource                  string // set for an Accept: the work candidates of its source
-	source                      previewSource
 	report                      *previewReport
 	// inFlight names the parts whose stage build was not seen to end: it can
 	// still change what the stage runs.
@@ -577,29 +560,11 @@ func (r *previewStageRun) buildEnded(part string) {
 	r.inFlight = slices.DeleteFunc(r.inFlight, func(p string) bool { return p == part })
 }
 
-// previewRunOf names the candidate of a taken build. Only an Accept may find
-// its source already running.
+// previewRunOf names the candidate of a taken build.
 func previewRunOf(d devGitDeps, work *previewWork, main string, source ops.DeploySource, report *previewReport) previewStageRun {
 	build := work.build
-	run := previewStageRun{d: d, work: work, deploy: source, repository: work.app + "/" + build.Repo, report: report,
-		candidate: previewCandidateName(build.Origin, build.ID, main, build.Head)}
-	if build.Origin == hq.PreviewBuildAccept {
-		run.workSource, run.source = previewWorkSource(main, build.Head), previewRecordedSource(report.last.Steps)
-	}
-	return run
-}
-
-// previewRecordedSource is what an Accept's recorded steps say of its source. A
-// take that only checks its stages never goes on to build them.
-func previewRecordedSource(steps []hq.PreviewBuildStep) previewSource {
-	switch {
-	case len(steps) == 0:
-		return sourceUnread
-	case slices.ContainsFunc(steps, func(s hq.PreviewBuildStep) bool { return s.Phase != previewPhaseHealth }):
-		return sourceBuilt
-	default:
-		return sourceRuns
-	}
+	return previewStageRun{d: d, work: work, deploy: source, repository: work.app + "/" + build.Repo, report: report,
+		candidate: previewCandidateName(build.ID, main, build.Head)}
 }
 
 // previewStageRead is one read of a stage and its candidate. A stage that did
@@ -616,7 +581,7 @@ func (s previewStageRead) stuck(state previewPartState) bool {
 }
 
 func (r *previewStageRun) read(ctx context.Context, binding previewBinding) previewStageRead {
-	svc, found, err := reviewReadStageVersion(ctx, r.d, binding.id, r.candidate, r.workSource)
+	svc, found, err := reviewReadStageVersion(ctx, r.d, binding.id, r.candidate)
 	if err != nil {
 		return previewStageRead{}
 	}
@@ -655,13 +620,6 @@ func (r *previewStageRun) observe(part *previewPart, read previewStageRead, stuc
 		return part.wait(seenNothing, "could not read the stage's candidate")
 	}
 	found := read.found
-	if found.seen == seenAbsent && r.source == sourceRuns {
-		// Nothing is submitted for a stage that stopped running the source.
-		found.seen, found.id = seenActive, found.built
-		if found.built == "" {
-			found.seen = seenInactive
-		}
-	}
 	part.read = previewStageRead{svc: read.svc, found: found}
 	port, hasPort := ops.PreferredHTTPPort(read.svc.Ports)
 	if part.binding.public && !part.binding.dynamic && !hasPort {
@@ -678,8 +636,6 @@ func (r *previewStageRun) observe(part *previewPart, read previewStageRead, stuc
 		r.buildEnded(part.result.Part)
 	case found.seen == seenAbsent && part.state == partSubmitted:
 		return part.wait(seenAbsent, "the submitted candidate has not answered")
-	case found.seen == seenAbsent && r.source == sourceUnread:
-		return part.wait(seenNothing, "another stage could not be read")
 	case found.seen == seenAbsent && stuck:
 		return part.wait(seenNothing, "another stage does not show its candidate of this build")
 	}
@@ -1037,7 +993,7 @@ func waitPreviewProcess(ctx context.Context, client ops.ProcessGetter, id string
 	}
 }
 
-func reviewReadStageVersion(ctx context.Context, d devGitDeps, serviceID, head, workSource string) (*platform.ServiceStack, reviewVersion, error) {
+func reviewReadStageVersion(ctx context.Context, d devGitDeps, serviceID, head string) (*platform.ServiceStack, reviewVersion, error) {
 	svc, err := d.client.GetService(ctx, serviceID)
 	if err != nil {
 		return nil, reviewVersion{}, fmt.Errorf("read stage: %w", err)
@@ -1098,7 +1054,6 @@ func reviewReadStageVersion(ctx context.Context, d devGitDeps, serviceID, head, 
 			}
 		}
 	}
-	found.built = previewBuiltVersion(workSource, serviceID, active, versions, processes)
 	return svc, found, nil
 }
 

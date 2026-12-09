@@ -11,7 +11,6 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/zeropsio/zcp/internal/hq"
-	"github.com/zeropsio/zcp/internal/hq/hqtest"
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
@@ -418,27 +417,5 @@ func TestErrorClass_E15_HQRefusalIsWordsAndKeepsItsLine(t *testing.T) {
 				t.Errorf("wire = %+v, want %q, apiCode %q, diagnostic %q", wire, tc.words, tc.apiCode, tc.diagnose)
 			}
 		})
-	}
-}
-
-// witness: internal/tools/hq_change.go | causedError(err, platform.ErrPrerequisiteMissing, message, suggestion) → platform.NewPlatformError(platform.ErrPrerequisiteMissing, message, suggestion)
-func TestErrorClass_E16_WorkBuildRefusalIsWordsWithItsSuggestion(t *testing.T) {
-	t.Parallel()
-	var body struct {
-		Code   string `json:"code"`
-		Reason string `json:"reason"`
-	}
-	if err := json.Unmarshal([]byte(hqtest.PreviewMainMoved), &body); err != nil {
-		t.Fatal(err)
-	}
-	moved := fmt.Errorf("run Preview build build-1: %w", &hq.RefusedError{Status: 409, Code: body.Code, Reason: body.Reason})
-	var wire ErrorWire
-	if err := json.Unmarshal([]byte(getResultText(t, convertError(workBuildRefusal(moved), WithRecoveryStatus()))), &wire); err != nil {
-		t.Fatal(err)
-	}
-	if wire.Error != "HQ refused this: main moved." || wire.APICode != body.Reason || wire.Class != platform.ClassRefused ||
-		wire.Suggestion != "Stop the queued build, fetch main and call build again." ||
-		!strings.Contains(wire.Diagnostic, "hq refused: 409 conflict (main_moved)") {
-		t.Errorf("wire = %+v", wire)
 	}
 }

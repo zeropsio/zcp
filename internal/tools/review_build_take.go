@@ -221,39 +221,23 @@ func previewMain(read hq.MateRead, repo string) string {
 // at most 40 characters, so it fits the platform's commit-deploy name length,
 // and its marker keeps it from being mistaken for a Git commit in the stage
 // envelope.
-func previewCandidateName(origin hq.PreviewBuildOrigin, buildID, main, head string) string {
-	if origin == hq.PreviewBuildWork {
-		build := sha256.Sum256([]byte(buildID))
-		return previewWorkSource(main, head) + fmt.Sprintf("%x", build[:5])
-	}
+func previewCandidateName(buildID, main, head string) string {
 	sum := sha256.Sum256([]byte(buildID + "\x00" + main + "\x00" + head))
 	return fmt.Sprintf("preview %x", sum[:16])
 }
 
-// previewWorkSource starts the name of every work build's candidate of one main
-// and head. An Accept finds such a candidate by it, whatever its build ID.
-func previewWorkSource(main, head string) string {
-	source := sha256.Sum256([]byte(main + "\x00" + head))
-	return fmt.Sprintf("work %x ", source[:12])
-}
-
-// The observer rereads the queue and main on each permitted attempt. The
-// work caller holds the ID and its main and receives the single Take answer.
+// The observer rereads the queue and main on each permitted attempt.
 func previewTakeReceipt(ctx context.Context, hqc hq.Client, work *previewWork, take *hq.PreviewBuildTake) (hq.PreviewBuildReceipt, error) {
 	for {
 		if err := ctx.Err(); err != nil {
 			return hq.PreviewBuildReceipt{}, fmt.Errorf("take Preview build: %w", err)
 		}
-		main := work.build.Main
-		if work.build.Origin != hq.PreviewBuildWork {
-			var err error
-			main, err = previewQueuedMain(work)
-			if err != nil {
-				return hq.PreviewBuildReceipt{}, fmt.Errorf("confirm the Preview take: %w", err)
-			}
-			if main == "" {
-				return hq.PreviewBuildReceipt{}, nil
-			}
+		main, err := previewQueuedMain(work)
+		if err != nil {
+			return hq.PreviewBuildReceipt{}, fmt.Errorf("confirm the Preview take: %w", err)
+		}
+		if main == "" {
+			return hq.PreviewBuildReceipt{}, nil
 		}
 		take.Main = main
 		receipt, err := hqc.TakePreviewBuild(ctx, work.build.ID, *take)
@@ -263,11 +247,6 @@ func previewTakeReceipt(ctx context.Context, hqc hq.Client, work *previewWork, t
 			work.joinLine(take.Stages)
 			work.tookOnce()
 			return receipt, nil
-		case work.build.Origin == hq.PreviewBuildWork:
-			if err != nil {
-				return hq.PreviewBuildReceipt{}, fmt.Errorf("take Preview build: %w", err)
-			}
-			return hq.PreviewBuildReceipt{}, errors.New("take receipt does not match the work build")
 		case previewTakeCanRetry(err):
 			if err := work.waits.hqWait(ctx, err); err != nil {
 				return hq.PreviewBuildReceipt{}, fmt.Errorf("retry Preview take: %w", err)
