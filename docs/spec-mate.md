@@ -2917,7 +2917,7 @@ role?, commit, address?, state}`:
 | `change` | `preview` only: `{repo, number}` from its mark |
 | `role` | `preview` only: `changed` or `caller` from its mark |
 | `commit` | the full commit it runs: a copy's checkout head; for a preview or a stage, the commit its active version was deployed from (a changed part: the build's head; a caller: its repository's `main`; a stage: `main`); `null` when zcp cannot tell |
-| `address` | its public HTTPS address while it serves one: a copy's dev address (`draftUrl`), a preview's or stage's subdomain on its readiness port |
+| `address` | its public HTTPS address: a copy's dev address (`draftUrl`) while its dev server runs; a preview's or stage's zerops.app subdomain on its HTTP port while that subdomain is enabled, whatever the service's state |
 | `state` | `building`, `running`, `asleep`, `failed` or `unknown` |
 
 A copy's `state` follows its copy state (§1.0a): `starting` is `building`, `parked` and `stopped`
