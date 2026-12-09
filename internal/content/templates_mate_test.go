@@ -236,7 +236,8 @@ func assertMateAddressGuidance(t *testing.T, agents, standalone string) {
 	t.Helper()
 	for _, want := range []string{
 		"Call work in progress a **Draft** and name it by its change number, \"#N\".",
-		"reply in three short parts in the person's words: what you made, what to try, what you chose for them.",
+		"Every reply on a ready Draft, a small change's included, comes in three short parts in the person's words: what you made, what to try, what you chose for them.",
+		"Write in the person's language for the whole turn.",
 		"Files, configuration, ports and checks go in the change's description, never in the reply.",
 		"Never write a host: Mate shows the Draft's address on its card, and hostnames stay in tool calls.",
 		"\"stage\" means only Stage, never the Preview.",
