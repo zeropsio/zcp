@@ -277,6 +277,7 @@ func TestPreviewPass_MRPass_KeepsStopsOrDeletesByTheChange(t *testing.T) {
 
 // witness: internal/tools/preview_pass.go | if main == "" || stage.SetupName == "" || i < 0 || !services[i].HasDeployedCode() { → if main == "" || stage.SetupName == "" || i < 0 {
 // witness: internal/tools/preview_pass.go | found.seen != seenAbsent { → found.seen == seenActive || found.seen == seenLive {
+// witness: internal/tools/preview_pass.go | return topology.VersionBuiltFrom(name, commit), true → return topology.AppVersionCommit(name) == commit, true
 func TestPreviewPass_MRMains_DeploysMainWhereNoVersionOfItIs(t *testing.T) {
 	t.Parallel()
 	main := strings.Repeat("c", 40)
@@ -300,6 +301,9 @@ func TestPreviewPass_MRMains_DeploysMainWhereNoVersionOfItIs(t *testing.T) {
 		{built("buildstage", "v-old3"), []platform.AppVersionEvent{
 			{ID: "v-build", Status: platform.BuildStatusBuilding, Name: "zcp " + main},
 			{ID: "v-old3", Status: platform.AppVersionStatusActive, Name: "zcp " + strings.Repeat("b", 40)}}, false},
+		{built("standstage", "v-stand"), []platform.AppVersionEvent{{ID: "v-stand", Status: platform.AppVersionStatusActive, Name: "main " + main[:7]}}, false},
+		{built("barestage", "v-bare"), []platform.AppVersionEvent{{ID: "v-bare", Status: platform.AppVersionStatusActive, Name: main}}, false},
+		{built("dirtystage", "v-dirty"), []platform.AppVersionEvent{{ID: "v-dirty", Status: platform.AppVersionStatusActive, Name: "main " + main[:7] + "-dirty"}}, true},
 		{unborn, nil, false},
 	}
 	meta := runsTestPair("api", "", "")

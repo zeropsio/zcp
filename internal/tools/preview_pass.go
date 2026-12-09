@@ -9,6 +9,7 @@ import (
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
@@ -120,9 +121,11 @@ func previewPass(ctx context.Context, d devGitDeps, read hq.MateRead) []string {
 	return lines
 }
 
-// keepMainsOnMain commit-deploys each born main's preview whose repository's
-// main it runs, builds or failed on no version of (B-1's deploy, never built
-// twice). A stage with no build yet is the stand-up's to birth.
+// keepMainsOnMain commit-deploys each born main's preview whose active version
+// was not built from its repository's main, whatever deploy named it, and
+// that builds or failed on no version of it (B-1's deploy, never built twice).
+// A stage with no build yet is the stand-up's to birth, and one whose active
+// version's name zcp cannot read is left as it is.
 func keepMainsOnMain(ctx context.Context, d devGitDeps, read hq.MateRead, app string, services []platform.ServiceStack) []string {
 	metas, err := workflow.ListServiceMetas(d.stateDir)
 	if err != nil {
@@ -138,6 +141,14 @@ func keepMainsOnMain(ctx context.Context, d devGitDeps, read hq.MateRead, app st
 		for _, stage := range meta.Stages {
 			i := slices.IndexFunc(services, func(svc platform.ServiceStack) bool { return svc.Name == stage.Hostname })
 			if main == "" || stage.SetupName == "" || i < 0 || !services[i].HasDeployedCode() {
+				continue
+			}
+			runs, known := stageRunsCommit(ctx, d, &services[i], main)
+			if !known {
+				lines = append(lines, fmt.Sprintf("could not tell which commit %s runs; it is left as it is", stage.Hostname))
+				continue
+			}
+			if runs {
 				continue
 			}
 			if _, found, err := reviewReadStageVersion(ctx, d, services[i].ID, main); err != nil || found.seen != seenAbsent {
@@ -156,4 +167,19 @@ func keepMainsOnMain(ctx context.Context, d devGitDeps, read hq.MateRead, app st
 		}
 	}
 	return lines
+}
+
+// stageRunsCommit reports whether svc's active version was built from commit
+// (topology.VersionBuiltFrom), and whether its name could be read: the direct
+// read names no version, and the name search can lag a new one.
+func stageRunsCommit(ctx context.Context, d devGitDeps, svc *platform.ServiceStack, commit string) (runs, known bool) {
+	if svc.ActiveAppVersion == nil {
+		return false, true
+	}
+	names, err := d.client.ListServiceAppVersionNames(ctx, d.rt.ProjectID, svc.ID)
+	name, named := names[svc.ActiveAppVersion.ID]
+	if err != nil || !named {
+		return false, false
+	}
+	return topology.VersionBuiltFrom(name, commit), true
 }

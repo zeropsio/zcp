@@ -55,3 +55,32 @@ func TestParsePreviewMark_CPMark_OnlyAWholeMarkReads(t *testing.T) {
 		}
 	}
 }
+
+// witness: internal/topology/app_version_name.go | return strings.HasPrefix(commit, short) → return false
+// witness: internal/topology/app_version_name.go | if IsCommitID(name) { → if false {
+// witness: internal/topology/app_version_name.go | len(short) != shortCommitLen { → len(short) > shortCommitLen {
+func TestVersionBuiltFrom_CPBuiltFrom_NamesOfEveryDeployOfTheCommit(t *testing.T) {
+	t.Parallel()
+	const main = "5e0d1c3b9a8f7e6d5c4b3a2918071625f4e3d2c1"
+	for _, tc := range []struct {
+		name string
+		want bool
+	}{
+		{"zcp " + main, true},
+		{main, true},
+		{"main 5e0d1c3", true},
+		{"commit 5e0d1c3", true},
+		{"feature/cart 5e0d1c3", true},
+		{"main 5e0d1c3-dirty", false},
+		{"main b87012c", false},
+		{"main 5e0d1c", false},
+		{"zcp " + "b" + main[1:], false},
+		{"preview 0123456789abcdef0123456789abcdef", false},
+		{"5e0d1c3", false},
+		{"", false},
+	} {
+		if got := VersionBuiltFrom(tc.name, main); got != tc.want {
+			t.Errorf("VersionBuiltFrom(%q) = %t, want %t", tc.name, got, tc.want)
+		}
+	}
+}
