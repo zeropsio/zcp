@@ -53,9 +53,9 @@ var axisKAllowlist = map[string]string{
 	"develop-push-git-deploy-local.md::credential manager). `GIT_TOKEN` and `.netrc` are container-only and do":                                        "spec §11.5 axis-K signal-#3: credential-channel separation",
 
 	// Negation tied to action — signal #1 (`Don't run X`, `Do NOT run`).
-	"bootstrap-recipe-import.md::services. Don't edit resource limits, `buildFromGit`, `priority`,":        "spec §11.5 axis-K signal-#1: recipe-import field-mutability guardrail",
-	"develop-first-deploy-write-app.md::**Don't run `git init` from the ZCP-side mount.** Push-dev deploy": "spec §11.5 axis-K signal-#1: prevents user-init reflex on dev container",
-	"export.md::non-fatal issues. Do NOT run `git init`, `git config user.*`, or":                          "spec §11.5 axis-K signal-#1: export procedure forbids manual git init",
+	"bootstrap-recipe-import.md::services. Don't edit resource limits, `buildFromGit`, `priority`,":            "spec §11.5 axis-K signal-#1: recipe-import field-mutability guardrail",
+	"develop-first-deploy-write-app.md::**Don't run `git init` on the ZCP-side mount**: over SSHFS it creates": "spec §11.5 axis-K signal-#1: prevents user-init reflex on dev container",
+	"export.md::non-fatal issues. Do NOT run `git init`, `git config user.*`, or":                              "spec §11.5 axis-K signal-#1: export procedure forbids manual git init",
 }
 
 // axisMAllowlist: <atomFile>::<exact trimmed line> → rationale.
