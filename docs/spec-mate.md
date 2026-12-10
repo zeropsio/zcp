@@ -59,10 +59,10 @@ by the ownership table below.
    standing in for an owner's answer ("after 30 min assume it ended"); a side effect nobody asked
    for — a timer that silently compares and fixes, the Gitea era's magic; retrying a definitive
    refusal; and repeating a non-idempotent side effect without first reading its own handle.
-   One clock may act, by the owner's word (2026-12-09): a change's previews sleep when nobody used
-   them for an hour, found by a sweep every 30 minutes (§2.8e *Sleep and wake*). Sleeping only stops
-   them, keeping their build and address, and only a press wakes them; idleness acts on nothing
-   else.
+   One clock may act, by the owner's word (2026-12-09, for dev pools 2026-12-10): a change's
+   previews, and each dev pool of a Mate, sleep when nobody used them for an hour, found by a sweep
+   every 30 minutes (§2.8e *Sleep and wake*, §2.8f). Sleeping only stops them, keeping their build,
+   address, leases and files, and only a press wakes them; idleness acts on nothing else.
 
 Every fact has one owner and one path to the client:
 
@@ -133,7 +133,7 @@ Touchpoints between mate and zcp, closed list:
 - files the Mate writes and zcp reads:
   `~/.zcp/hq/observe-credential` for Observe (§2.8; zcp
   `internal/hq/observe_credential.go`); `~/.zcp/hq/state.json`, whose named moves wake zcp's Mate
-  service (§2.8; zcp `internal/hq/mate_state.go`);
+  service and whose `turn` says whether the Mate runs a turn (§2.8; zcp `internal/hq/mate_state.go`);
   and `~/.zcp/hq/state.lock`, held by `zcp service start mate` while it supervises the server.
 
 Anything else is a violation and needs this section changed first.
@@ -1542,8 +1542,8 @@ was unread.
 The Mate's server keeps `~/.zcp/hq/state.json` at the path its launch environment names
 (`ZCP_MATE_STATE_FILE`, §2.3), replaced whole in one rename: `{ "link": "linked"|"not-linked",
 "reason"?: string, "builds": [string], "merged"?: [string], "ended"?: [string], "closed"?:
-[string], "wake"?: [{ "delivery": string, "number": number }] }`, never a
-credential. `link` and `reason` are its link's standing. `builds` names the IDs
+[string], "wake"?: [{ "delivery": string, "number": number }], "turn"?: { "running": boolean,
+"at": string } }`, never a credential. `link` and `reason` are its link's standing. `builds` names the IDs
 of the Preview builds HQ delivered for the Mate to take (HQ's `build` delivery), `merged` the
 delivery IDs of the merges HQ delivered (HQ's `merged` delivery: `main` of a repository of the
 Mate's application moved), `ended` the delivery IDs of HQ's `change-ended` deliveries (a change of
@@ -1555,7 +1555,10 @@ file whenever its link opens or closes and whenever HQ delivers one of those fiv
 that delivery only once the file names it. A link's opening or end changes only `link` and `reason`. A server whose launch names no file
 writes none, and the server hands the variable to nothing it spawns. A server that advertises
 previews to HQ writes `ended` and `closed`, and one that advertises their protocol 2 also `wake`
-(§2.8e *Who builds previews*).
+(§2.8e *Who builds previews*). `turn` says whether a turn runs in the Mate now: `running` while any
+run of any of its conversations or crews runs, on any provider, and `at` when that last changed, RFC
+3339 UTC; the server's start writes `running: false` at its start, and the server replaces the file
+each time `running` changes. A server that writes it writes it always (§2.8f).
 zcp's trigger is a move the file names: on a replacement the Mate's service asks HQ (the Preview
 build watch, §2.8a.6; the preview pass, §2.8e, which also releases settled copies,
 `docs/spec-workflows.md` §8 DP-34) when
@@ -1569,7 +1572,8 @@ its next link until the Mate acknowledges it or it expires after 24 hours (HQ's 
 that expired. Nothing is read on a timer. A file without `merged` is a server's that names no merge:
 zcp asks HQ at each replacement of it. A zcp that reads nothing in the file and asks HQ at each
 replacement keeps working.
-The file names no other move. HQ sends no `state` frame and delivers neither a move of the Mate to
+A replacement that changes only `turn` asks HQ nothing; zcp's Mate service reads it for its dev
+pools (§2.8f). The file names no other move. HQ sends no `state` frame and delivers neither a move of the Mate to
 another application nor a repository's origin moving, a following or an unfollowing (HQ's
 protocol, *Mate link*), so no server can name them; zcp needs neither as a wake. Each bootstrap,
 adopt and develop start reads the Mate's state from HQ, wires each pair to the application HQ holds
@@ -2968,7 +2972,7 @@ wakes nothing.
 
 - **The sweep.** While the Mate's zcp service runs and the state file carries `wake` (the key, empty
   or not: the Mate's server can then relay a wake, §2.8), it sweeps every 30 minutes, the one clock
-  §0 rule 4 admits. A sweep reads the Mate's state from HQ and the project's own L7 balancer access
+  §0 rule 4 admits; the same sweep judges dev pools while the file carries `turn` (§2.8f). A sweep reads the Mate's state from HQ and the project's own L7 balancer access
   log through the Zerops API: the log backend the project's log access opens, with
   `tags=zl7nginx_access`, `from=` the previous sweep's time (the service's start for the first),
   newest first, at most 1000 lines. Each line names the requested host in quotes; a preview service
@@ -3017,7 +3021,11 @@ writes `wake` into its state file, always carrying the key. HQ delivers `wake` o
 advertises protocol 2 or above, and the Mate's clients offer to wake only such a Mate's previews
 (HQ's protocol, Preview builds). The capability keeps contract 2: a server that does not read it
 advertises nothing, and HQ queues its Mate no build; a server that writes no `wake` key leaves its
-previews unswept, so no preview sleeps that nobody could wake.
+previews unswept, so no preview sleeps that nobody could wake. zcp lists `pools-sleep` too when it
+puts its dev pools to sleep and wakes them as §2.8f says; the server then advertises `{ "protocol": 3
+}` while it also writes `turn` into its state file, always carrying the key, and HQ wakes a change
+whose `open` is its dev copy only for a Mate at protocol 3 or above. A server that writes no `turn`
+leaves the pools unswept.
 
 **Who names changes by number.** zcp lists `change-numbers` in the same `capabilities` when it names a
 change by its application's number alone: HQ's change routes, the mark, the runs value and the state
@@ -3044,11 +3052,12 @@ role?, commit, address?, state}`:
 | `change` | `preview` only: the change's number from its mark |
 | `role` | `preview` only: `changed` or `caller` from its mark |
 | `commit` | the full commit it runs: a copy's checkout head; for a preview or a stage, the commit its active version was deployed from (a changed part: the build's head; a caller: its repository's `main`; a stage: `main`); `null` when zcp cannot tell |
-| `address` | its public HTTPS address: a copy's dev address (`draftUrl`) while its dev server runs; a preview's or stage's zerops.app subdomain on its HTTP port while that subdomain is enabled, whatever the service's state |
+| `address` | its public HTTPS address: a copy's dev address (`draftUrl`) while its dev server runs, and the one it last served while its pool is stopped or starting (§2.8f); a preview's or stage's zerops.app subdomain on its HTTP port while that subdomain is enabled, whatever the service's state |
 | `state` | `building`, `waking`, `running`, `asleep`, `failed` or `unknown` |
 
 A copy's `state` follows its copy state (§1.0a): `starting` is `building`, `parked` and `stopped`
-are `asleep`, the others keep their name. A preview's follows its lifecycle; gone and none leave the
+are `asleep`, the others keep their name; a lease whose pool is stopped is `asleep` and one whose pool
+a start runs on `waking`, whatever its copy state (§2.8f). A preview's follows its lifecycle; gone and none leave the
 value. A main's preview is `building` while a deploy of it runs, `waking` while a start of it runs,
 `asleep` while it is stopped,
 `failed` while its newest deploy failed, `unknown` while unread and `running` otherwise. Runs are
@@ -3058,6 +3067,51 @@ touches*), else by `host`. So a change's first run is a part none of its others 
 person opens. The key is additive to the status file and needs no version gate; a Mate server that
 does not know a state (`waking`, before previews protocol 2) keeps the value it holds until zcp
 writes one without it.
+
+### 2.8f Dev pools — sleep and wake
+
+A dev pool's containers hold the Mate's Drafts and its warm spare, and live until their branch is
+released, so a pool sleeps like a change's previews: stopped when nobody used it for an hour, woken
+by a press.
+
+- **The unit.** The whole pool service sleeps and wakes, by a service stop and start (`PUT
+  /service-stack/{id}/stop` and `/start`), never one container: a container the orchestrator starts
+  again stays off the pool's public routes until the pool's containers change, and every orchestrator
+  stop or removal stalls all the pool's routes for seconds (`docs/spec-workflows.md` §8 DP-28). A
+  service stop and start keeps each container's id, number, hostname, lease, `/var/www` and `$HOME`
+  (DP-10) and routes every slot again at once (live-verified 2026-12-10: a stop takes 8.6 s, a start
+  6.4 s, and every slot's address answered on its first request 7 s after the start, three runs).
+- **The sweep.** The preview sweep (§2.8e *Sleep and wake*) also judges each pool of the Mate's parts
+  (the pools its pairs record) while the state file carries `turn`. A pool is *quiet through* a sweep's
+  window when it ran at the previous sweep and runs now; no line of the window names it (a host whose
+  first label is `<pool>-`, the project's `zeropsSubdomainHost` and an optional `-<port>`, read as a
+  preview's); no turn ran in the window (`turn.running` false, `turn.at` before the window's start);
+  no use marked it in the window (*Use*); and no Zerops process runs on it. A pool quiet through
+  windows that together reach an hour without a break sleeps: under its pool lock zcp reads its use
+  mark again, unmounts each of its leases (a stopped container's mount hangs whatever reads it; one
+  that will not unmount keeps the pool up), stops the service and records each of its copies `parked`
+  (§1.0a); a refused stop mounts them again. A sweep whose read fails, a file without `turn`, and an
+  unreadable use mark stop no pool and start every pool's count again; counts are the service's memory.
+- **Use.** In a Mate every zcp call that reaches a pool's leases marks the pool used, then wakes it
+  where it is stopped or starting and waits for it: every `zerops_lease` action that names a pool, a
+  lease or a branch (status only reads, DP-25), the same verbs run as `zcp lease`, `zerops_dev_server`,
+  `zerops_deploy`, `zerops_verify` and `zerops_mount` on a lease, `zcp git <alias>` and `zcp preview`.
+  The mark is the modification time of `<state dir>/pools/<pool>.used`.
+- **Waking.** Only a press wakes a pool: a use; a turn starting (a replacement of the state file whose
+  `turn.running` is true where the one before was not, or whose `at` moved while true), which wakes
+  every stopped pool of the Mate's parts; and a person opening a Draft whose `open` is its dev copy,
+  which HQ delivers as `wake` (HQ's protocol, *Preview builds*): the preview pass works a wake of a
+  change the read lists open with `previews: "stop"` by waking each stopped pool holding a lease of
+  the change's branch, once, as it works a preview's (L11). Waking starts the service (none while a
+  start already runs on it), waits until it is `ACTIVE`, and then, for each of its leases, waits for
+  its ssh, mounts it and makes sure its supervisor runs with the branch's sibling overlay, as an
+  unpark does (DP-28) without its reroute; the supervisor starts each server its kept state wants
+  running (§2.8a.2). Each lease's copy is reported again once it answers. One waker holds a pool's
+  lock at a time: a second waits for it and finds the pool awake; the sweep passes a pool whose lock
+  is held.
+- **Reported.** A stopped pool's leases run `asleep` and a starting one's `waking` (§2.8e *The runs
+  value*), each with the address it last served, so HQ's `open` and the client say so. zcp writes the
+  runs value on each change Zerops pushes of the pool, as of every service.
 
 ---
 
