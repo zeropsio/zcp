@@ -113,6 +113,19 @@ func TestParseDocsBundle_DBSplit_SeparatorInsideAPageKeepsItsText(t *testing.T) 
 	}
 }
 
+// witness: internal/knowledge/docs_index.go | if strings.HasPrefix(strings.TrimSpace(text), "<") { → if false {
+func TestParseDocsBundleHash_DHHTML_AnHTMLPageSaysTheFileIsNotPublished(t *testing.T) {
+	t.Parallel()
+	_, err := ParseDocsBundleHash("<!doctype html>\n<html><head><title>Zerops Docs</title></head></html>\n")
+	if err == nil || !strings.Contains(err.Error(), "HTML page") {
+		t.Errorf("err = %v; want one naming the HTML page", err)
+	}
+	hash := strings.Repeat("ab", 32)
+	if got, err := ParseDocsBundleHash(hash + "  llms-full.txt\n"); err != nil || got != hash {
+		t.Errorf("sha256sum line: %q, %v", got, err)
+	}
+}
+
 // witness: internal/knowledge/docs_index.go | if !ValidDocsPath(p) { → if false {
 func TestParseDocsBundle_DBPath_PathOutsideTheDocsDirIsRefused(t *testing.T) {
 	t.Parallel()

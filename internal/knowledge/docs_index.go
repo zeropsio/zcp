@@ -55,6 +55,9 @@ var sha256HexRe = regexp.MustCompile(`^[0-9a-f]{64}$`)
 func ParseDocsBundleHash(text string) (string, error) {
 	fields := strings.Fields(text)
 	if len(fields) == 0 || !sha256HexRe.MatchString(fields[0]) {
+		if strings.HasPrefix(strings.TrimSpace(text), "<") {
+			return "", fmt.Errorf("%s/%s answered an HTML page, not a hash: the docs site does not publish the file", DocsBaseURL, DocsBundleHashFile)
+		}
 		return "", fmt.Errorf("%s holds no SHA-256 hash", DocsBundleHashFile)
 	}
 	return fields[0], nil
