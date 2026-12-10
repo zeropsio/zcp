@@ -155,11 +155,19 @@ func scrubSecrets(text string, secrets []string) string {
 // found none is the empty slice, which the envelope sends as [] (the client
 // replaces its last read with it). A read that fails leaves them unread
 // (nil): the acquire's notes already say what is wrong with the supervisor,
-// and zerops_dev_server action=status reads it.
-func acquiredDevServers(ctx context.Context, d LeaseDeps, rec leaseRecord, subdomainOn bool) []topology.DevServerState {
+// and zerops_dev_server action=status reads it. Beside them it answers the
+// lease's Draft (LeaseDraft) from the same read's previewPortBase.
+func acquiredDevServers(ctx context.Context, d LeaseDeps, rec leaseRecord, subdomainOn bool) ([]topology.DevServerState, *LeaseDraft) {
 	ds, err := ReadDevServers(ctx, d.SSH, rec.alias(), "")
 	if err != nil {
-		return nil
+		return nil, nil
+	}
+	var draft *LeaseDraft
+	if base := ds.Declared.PreviewPortBase; base > 0 {
+		draft = &LeaseDraft{From: base + 1, To: base + devsup.PoolContainerCeiling}
+		if rec.StableNumber > 0 {
+			draft.URL = leasePreviewURL(ctx, d.Client, d.ProjectID, rec.PoolHostname, base+rec.StableNumber, false)
+		}
 	}
 	ds.Service = rec.PoolHostname
 	servers := DevServerStates(ctx, d.Client, d.ProjectID, &DevServerResult{Hostname: rec.alias(), Pool: rec.PoolHostname, Read: ds, subdomainOn: subdomainOn})
@@ -172,7 +180,7 @@ func acquiredDevServers(ctx context.Context, d LeaseDeps, rec leaseRecord, subdo
 			fmt.Fprintf(os.Stderr, "[zcp] publish lease servers: %v\n", err)
 		}
 	}
-	return servers
+	return servers, draft
 }
 
 // leaseCheckoutRead is what an acquire reads in the container after its

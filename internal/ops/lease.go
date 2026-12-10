@@ -245,6 +245,15 @@ const (
 	LeaseStateParked = "parked"
 )
 
+// LeaseDraft is a lease's Draft address and the pool's preview ports, From
+// through To: zcp-devsup forwards the lease's own port among them to the dev
+// server, which listens on a port outside them.
+type LeaseDraft struct {
+	URL  string `json:"url,omitempty"`
+	From int    `json:"reservedFrom"`
+	To   int    `json:"reservedTo"`
+}
+
 // LeaseView is a lease as the agent sees it.
 type LeaseView struct {
 	HolderID          string `json:"-"` // Only the DP-39 CLI answer carries this id.
@@ -290,6 +299,11 @@ type LeaseView struct {
 	// view, on a lease returned reused, for a pool whose image carries no
 	// zcp-devsup, and when the read failed.
 	DevServers []topology.DevServerState `json:"devServers,omitempty"`
+	// Draft is where a lease this acquire took is looked at and which ports
+	// its dev server leaves alone: the pool's preview ports, each a lease's
+	// Draft forward. nil on every other view and for a pool whose
+	// declaration names no previewPortBase.
+	Draft *LeaseDraft `json:"draft,omitempty"`
 	// SiblingEnv is the sibling overlay the acquire handed the supervisor of
 	// a lease it took (DP-22): the values its servers run with, hostnames and
 	// URLs, never a secret. nil when the declaration names no sibling

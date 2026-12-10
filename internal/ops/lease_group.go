@@ -393,7 +393,7 @@ func finishLeaseAcquire(ctx context.Context, d LeaseDeps, groupKey, branch strin
 				}
 			}
 			begun := d.now()
-			m.view.DevServers = acquiredDevServers(ctx, d, m.rec, on)
+			m.view.DevServers, m.view.Draft = acquiredDevServers(ctx, d, m.rec, on)
 			if m.view.Timings != nil {
 				m.view.Timings.DevServersMs = d.sinceMs(begun)
 			}

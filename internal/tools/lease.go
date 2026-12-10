@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -509,7 +510,26 @@ func leaseAcquireNext(views []ops.LeaseView) string {
 	if views[0].Start != nil && !views[0].Reused {
 		next += fmt.Sprintf(" Push this branch to HQ with zcp git %s push origin %s before opening its change.", views[0].Alias, views[0].Branch)
 	}
-	return next + leaseDevServersNext(views) + leaseParkedNext(views) + " zerops_lease action=status shows every lease."
+	return next + leaseDevServersNext(views) + leaseDraftNext(views) + leaseParkedNext(views) + " zerops_lease action=status shows every lease."
+}
+
+// leaseDraftNext names, for each lease an acquire took that runs no preview
+// server yet, the port its dev server starts on and the Draft address the
+// supervisor forwards to it (LA-DRAFT-PORT); "" when every such lease has one.
+func leaseDraftNext(views []ops.LeaseView) string {
+	var next strings.Builder
+	for _, v := range views {
+		if v.Draft == nil || slices.ContainsFunc(v.DevServers, func(s topology.DevServerState) bool { return s.URL != "" }) {
+			continue
+		}
+		address := fmt.Sprintf("its Draft address (zerops_dev_server action=status hostname=%q names it)", v.Alias)
+		if v.Draft.URL != "" {
+			address = "its Draft address " + v.Draft.URL
+		}
+		fmt.Fprintf(&next, " %s runs no preview server yet: start its dev server with zerops_dev_server action=start hostname=%q on the app's own port (3000, 5173, 8000, ...), never %d through %d — those are the pool's Draft forwards, and zcp-devsup forwards %s to the server you start.",
+			v.Alias, v.Alias, v.Draft.From, v.Draft.To, address)
+	}
+	return next.String()
 }
 
 // leaseDevServersNext names, among the dev servers an acquire read on the

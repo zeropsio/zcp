@@ -49,10 +49,14 @@ its containers away from the app.
    Check a `starting` one with
    `zerops_dev_server action=status hostname="<alias>" name="<server>"`.
 2. Work in `/var/www/<alias>`. The acquire's `devServers[].url` is the Draft
-   address. For a static part, its preview server already serves this checkout:
-   edit the files and reload that address; start no other server to look at
-   them. Start any server the declaration still needs with
-   `zerops_dev_server action=start hostname="<alias>" ...`.
+   address, and `draft.url` while the lease runs no preview server yet. For a
+   static part, its preview server already serves this checkout: edit the
+   files and reload that address; start no other server to look at them.
+   Start any server the declaration still needs with
+   `zerops_dev_server action=start hostname="<alias>" ...` on the app's own
+   port (3000, 8000, ...), never one of `draft.reservedFrom` through
+   `draft.reservedTo` (the pool's `run.ports`): those are the Draft
+   forwards, and zcp-devsup forwards the Draft address to your server.
 3. Run Git inside the lease. To publish a new branch before opening a draft,
    commit and push over SSH to the alias —
    `ssh <alias> "cd /var/www && git add -A && git commit -m '<what>' && git push -u origin <branch>"`
@@ -93,7 +97,7 @@ nothing: a lease untouched for a day is `idle`, its `idle.next` naming the
 release or what a release would lose. `warm` shows each pool's warm
 container.
 
-**Draft address.** Use the `url` in the acquire's `devServers`; never derive a
+**Draft address.** Use the `url` in the acquire's `devServers` (or its `draft.url`); never derive a
 port from the lease alias or start a duplicate server to get another address.
 With `previewPortBase` in `.zcp/dev-servers.json`, the dev-server result's
 `draftUrl` is that same Draft address: look at each edit there. Its first
