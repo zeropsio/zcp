@@ -2972,23 +2972,24 @@ wakes nothing.
 
 - **The sweep.** While the Mate's zcp service runs and the state file carries `wake` (the key, empty
   or not: the Mate's server can then relay a wake, §2.8), it sweeps every 30 minutes, the one clock
-  §0 rule 4 admits; the same sweep judges dev pools while the file carries `turn` (§2.8f). A sweep reads the Mate's state from HQ and the project's own L7 balancer access
-  log through the Zerops API: the log backend the project's log access opens, with
-  `tags=zl7nginx_access`, `from=` the previous sweep's time (the service's start for the first),
-  newest first, at most 1000 lines. Each line names the requested host in quotes; a preview service
+  §0 rule 4 admits; the same sweep judges dev pools while the file carries `turn` (§2.8f). A sweep
+  judges each change from facts that outlive zcp's service, never from its own memory, so a restart
+  of zcp neither delays nor hastens a sleep. It reads the Mate's state from HQ, the project's
+  processes and the project's own L7 balancer access log through the Zerops API: the log backend the
+  project's log access opens, with `tags=zl7nginx_access`, `from=` an hour before the sweep, newest
+  first, at most 1000 lines. Each line names the requested host in quotes; a preview service
   `<hostname>` is requested when a line names a host whose first label is `<hostname>-`, the
-  project's `zeropsSubdomainHost` and an optional `-<port>`. A change is *quiet through* a sweep's
-  window when every preview service of it that runs now also ran at the previous sweep, no line names
-  any of them, no build of the change is queued or building (HQ's `previewBuilds`), and no Zerops
-  process runs on any of its preview services (a build's deploy, a start). The sweep stops, in
-  parallel, every running preview service of each change quiet through windows that together reach
-  an hour without a break, and writes what runs. A change that runs and
-  is not quiet through the window starts its count again; one that does not run has none. A sweep
-  whose HQ read or log read fails, or whose log read returns its 1000 lines (it may not reach the
-  previous sweep), stops nothing and starts every count again. Counts are the service's memory alone:
-  a restart starts them again, so a preview sleeps later, never sooner. (Live-verified 2026-12-09:
-  `from` is honoured and `since` ignored; lines arrive within seconds; a request to a stopped service
-  is logged with its host and 502.)
+  project's `zeropsSubdomainHost` and an optional `-<port>`. A change is *quiet since* the latest
+  of: the newest line naming any of its running preview services; the end of the newest Zerops
+  process on any of them (a build's deploy, a wake's start); and, when the log read returns its 1000
+  lines, its oldest line, before which any host may have been requested. It is *held* while a build
+  of the change is queued or building (HQ's `previewBuilds`) or a Zerops process runs on any of its
+  preview services. The sweep stops, in parallel, every running preview service of each change not
+  held and quiet since an hour or more before the sweep, and writes what runs. A sweep whose HQ,
+  process or log read fails stops nothing. (Live-verified 2026-12-09: `from` is honoured and `since`
+  ignored; lines arrive within seconds; a request to a stopped service is logged with its host and
+  502. Live-verified 2026-12-10: the project's process list, `GET /project/{id}/process`, names
+  finished processes too, newest first, each with its `finished` time.)
 - **Waking.** Only a press wakes previews: the next build of the change (L2 starts a stopped
   service before it deploys), and a person opening an asleep preview through Mate, which HQ delivers
   to the change's Mate as `wake` (HQ's protocol, *Deliveries and link values*). The server names it
@@ -3086,21 +3087,24 @@ by a press.
   dev servers answer at the start's end, and a reset one runs no supervisor (DP-13) until zcp starts
   it, whose dev servers then answer within 4 s.
 - **The sweep.** The preview sweep (§2.8e *Sleep and wake*) also judges each pool of the Mate's parts
-  (the pools its pairs record) while the state file carries `turn`. A pool is *quiet through* a sweep's
-  window when it ran at the previous sweep and runs now; no line of the window names it (a host whose
+  (the pools its pairs record) while the state file carries `turn`, from facts that outlive zcp's
+  service. A running pool is *quiet since* the latest of: the newest line naming it (a host whose
   first label is `<pool>-`, the project's `zeropsSubdomainHost` and an optional `-<port>`, read as a
-  preview's); no turn ran in the window (`turn.running` false, `turn.at` before the window's start);
-  no use marked it in the window (*Use*); and no Zerops process runs on it. A pool quiet through
-  windows that together reach an hour without a break sleeps: under its pool lock zcp reads its use
-  mark again, unmounts each of its leases (a stopped container's mount hangs whatever reads it; one
-  that will not unmount keeps the pool up), stops the service and records each of its copies `parked`
-  (§1.0a); a refused stop mounts them again. A sweep whose read fails, a file without `turn`, and an
-  unreadable use mark stop no pool and start every pool's count again; counts are the service's memory.
+  preview's), or the oldest line of a log read cut at its 1000 lines; its use mark (*Use*); the
+  turn's `at`; and the end of the newest Zerops process on it (a wake's start). It is *held* while
+  `turn.running` is true or a Zerops process runs on it. A pool not held and quiet since an hour or
+  more before the sweep sleeps: under its pool lock zcp reads its use mark again (a use within the
+  hour keeps it up), unmounts each of its leases (a stopped container's mount hangs whatever reads
+  it; one that will not unmount keeps the pool up), stops the service and records each of its copies
+  `parked` (§1.0a); a refused stop mounts them again. A sweep whose read fails, a file without
+  `turn`, and an unreadable use mark stop no pool. A pool just woken is quiet since its wake: the
+  wake marks it used and its start is a process.
 - **Use.** In a Mate every zcp call that reaches a pool's leases marks the pool used, then wakes it
   where it is stopped or starting and waits for it: every `zerops_lease` action that names a pool, a
   lease or a branch (status only reads, DP-25), the same verbs run as `zcp lease`, `zerops_dev_server`,
   `zerops_deploy`, `zerops_verify` and `zerops_mount` on a lease, `zcp git <alias>` and `zcp preview`.
-  The mark is the modification time of `<state dir>/pools/<pool>.used`.
+  The mark is the modification time of `<state dir>/pools/<pool>.used`, which outlives zcp's
+  service.
 - **Waking.** Only a press wakes a pool: a use; a turn starting (a replacement of the state file whose
   `turn.running` is true where the one before was not, or whose `at` moved while true), which wakes
   every stopped pool of the Mate's parts; and a person opening a Draft whose `open` is its dev copy,
