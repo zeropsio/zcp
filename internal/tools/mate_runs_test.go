@@ -284,7 +284,7 @@ func TestPreviewPass_MRPass_KeepsStopsOrDeletesByTheChange(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/preview_pass.go | changes[i].Previews != hq.PreviewsRun { → false {
+// witness: internal/tools/preview_pass.go | case changes[i].Previews != hq.PreviewsRun: → case false:
 // witness: internal/tools/preview_pass.go | if preview.Mark.Number == wake.Number && svc.Status → if svc.Status
 // witness: internal/tools/preview_pass.go | svc.Status == platform.ServiceStatusStopped && → true &&
 // witness: internal/tools/preview_pass.go | if worked[wake.Delivery] || slices.Contains(works, wake.Delivery) { → if slices.Contains(works, wake.Delivery) {
@@ -293,8 +293,10 @@ func TestPreviewPass_MRWake_AWakeStartsItsChangesStoppedPreviews(t *testing.T) {
 	change := func(number int, previews string) hq.MateChange {
 		return hq.MateChange{Repo: "api", Number: number, State: hq.ChangeOpen, Previews: previews}
 	}
+	draft := change(16, hq.PreviewsStop)
+	draft.Branch = "mate/p/16"
 	read := hq.HeardMateRead(hq.MateState{Changes: []hq.MateChange{
-		change(15, hq.PreviewsRun), change(16, hq.PreviewsStop), change(17, hq.PreviewsRun), change(18, hq.PreviewsRun),
+		change(15, hq.PreviewsRun), draft, change(17, hq.PreviewsRun), change(18, hq.PreviewsRun),
 		{Repo: "api", Number: 19, State: hq.ChangeMerged},
 	}})
 	preview := func(name string, number int, live bool) ops.PreviewService {
@@ -312,7 +314,7 @@ func TestPreviewPass_MRWake_AWakeStartsItsChangesStoppedPreviews(t *testing.T) {
 		{Delivery: "w0", Number: 18}, {Delivery: "w1", Number: 15}, {Delivery: "w2", Number: 16},
 		{Delivery: "w3", Number: 19}, {Delivery: "w4", Number: 99}, {Delivery: "w1", Number: 15},
 	}
-	start, works := previewWakes(read, wakes, map[string]bool{"w0": true}, previews)
+	start, drafts, works := previewWakes(read, wakes, map[string]bool{"w0": true}, previews)
 	started := make([]string, 0, len(start))
 	for _, svc := range start {
 		started = append(started, svc.Name)
@@ -322,6 +324,9 @@ func TestPreviewPass_MRWake_AWakeStartsItsChangesStoppedPreviews(t *testing.T) {
 	}
 	if want := []string{"w1", "w2", "w3", "w4"}; !slices.Equal(works, want) {
 		t.Errorf("worked %v, want %v: every wake not worked before, once", works, want)
+	}
+	if want := []string{"mate/p/16"}; !slices.Equal(drafts, want) {
+		t.Errorf("drafts %v, want %v: a woken change whose previews stop wakes its Draft's pools, never its previews", drafts, want)
 	}
 }
 

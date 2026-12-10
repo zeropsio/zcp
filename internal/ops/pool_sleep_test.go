@@ -1,0 +1,152 @@
+// Tests for: ops/pool_sleep.go — a Mate's dev pool sleeps whole and wakes on
+// use (docs/spec-mate.md §2.8f, docs/spec-workflows.md §8 DP-43).
+package ops
+
+import (
+	"context"
+	"slices"
+	"sync"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/zeropsio/zcp/internal/platform"
+)
+
+// poolPowerClient is the platform client whose pool service svc-pool starts
+// and stops as asked, recording each in events.
+type poolPowerClient struct {
+	*platform.Mock
+	mu     sync.Mutex
+	status string
+	events *[]string
+}
+
+func (c *poolPowerClient) GetService(ctx context.Context, id string) (*platform.ServiceStack, error) {
+	svc, err := c.Mock.GetService(ctx, id)
+	if err != nil || id != "svc-pool" {
+		return svc, err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	read := *svc
+	read.Status = c.status
+	return &read, nil
+}
+
+func (c *poolPowerClient) StartService(ctx context.Context, id string) (*platform.Process, error) {
+	c.mu.Lock()
+	c.status = platform.ServiceStatusActive
+	*c.events = append(*c.events, "service-start")
+	c.mu.Unlock()
+	return c.Mock.StartService(ctx, id)
+}
+
+func (c *poolPowerClient) StopService(ctx context.Context, id string) (*platform.Process, error) {
+	c.mu.Lock()
+	c.status = platform.ServiceStatusStopped
+	*c.events = append(*c.events, "service-stop")
+	c.mu.Unlock()
+	return c.Mock.StopService(ctx, id)
+}
+
+// newPoolSleepFixture holds devpool-3 in a Mate whose pool svc-pool reads
+// status: running and mounted, or, for a stopped pool, unmounted as its
+// sleep left it.
+func newPoolSleepFixture(t *testing.T, status string) (*parkFixture, *poolPowerClient) {
+	t.Helper()
+	pf := newParkFixture(t, false)
+	mock := pf.deps.Client.(*platform.Mock)
+	mock.WithProcess(&platform.Process{ID: "proc-stop-svc-pool", Status: platform.ProcessStatusFinished})
+	client := &poolPowerClient{Mock: mock, status: status, events: &pf.events}
+	pf.deps.Client, pf.deps.MateEnabled = client, true
+	if status == platform.ServiceStatusStopped {
+		delete(pf.mounter.states, "/var/www/devpool-3")
+	}
+	return pf, client
+}
+
+// witness: internal/ops/pool_sleep.go | if err != nil || svc == nil || svc.IsLive() { → if err != nil || svc == nil {
+// witness: internal/ops/pool_sleep.go | v, err := unparkStarted(ctx, d, rp, rec, true, false, nil) → v, err := LeaseView{}, error(nil)
+// witness: internal/ops/pool_sleep.go | if !d.MateEnabled || d.StateDir == "" || d.Client == nil || pool == "" { → if d.StateDir == "" || d.Client == nil || pool == "" {
+// witness: internal/ops/pool_sleep.go | if err := MarkPoolUsed(d.StateDir, pool, d.now()); err != nil { → if err := error(nil); err != nil {
+func TestPoolWake_LPPoolWake_AUseStartsAStoppedPoolAndBringsItsLeasesBack(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		status string
+		mate   bool
+		want   []string
+		marked bool
+	}{
+		{"a stopped pool in a Mate", platform.ServiceStatusStopped, true, []string{"service-start", "ssh-ready", "mount", "supervisor"}, true},
+		{"a running pool in a Mate", platform.ServiceStatusActive, true, nil, true},
+		{"a stopped pool outside a Mate", platform.ServiceStatusStopped, false, nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			pf, _ := newPoolSleepFixture(t, tc.status)
+			pf.deps.MateEnabled = tc.mate
+			var err error
+			synctest.Test(t, func(t *testing.T) {
+				_, err = WakePool(context.Background(), pf.deps, testPoolHost)
+			})
+			if err != nil {
+				t.Fatalf("WakePool: %v", err)
+			}
+			var got []string
+			for _, e := range pf.events {
+				if !slices.Contains(got, e) && e != "install-aliases" {
+					got = append(got, e)
+				}
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("events = %v, want %v: the service started, then each lease's ssh, mount and supervisor, and never an orchestrator start or reroute", got, tc.want)
+			}
+			if tc.want != nil && pf.mounter.states["/var/www/devpool-3"] != platform.MountStateActive {
+				t.Error("/var/www/devpool-3 is not mounted again")
+			}
+			if _, marked, _ := PoolUsedAt(pf.stateDir, testPoolHost); marked != tc.marked {
+				t.Errorf("use marked = %t, want %t", marked, tc.marked)
+			}
+		})
+	}
+}
+
+// witness: internal/ops/pool_sleep.go | if marked && used.After(quietFrom) { → if false {
+// witness: internal/ops/pool_sleep.go | if err := d.Host.unmountLease(ctx, d, rec); err != nil { → if err := error(nil); err != nil {
+func TestPoolSleep_LPPoolSleep_AQuietPoolUnmountsThenStops(t *testing.T) {
+	t.Parallel()
+	quietFrom := parkNow.Add(-30 * time.Minute)
+	for _, tc := range []struct {
+		name   string
+		usedAt time.Time
+		slept  bool
+		want   []string
+	}{
+		{"nobody used it since the sweep read it", quietFrom.Add(-time.Hour), true, []string{"unmount", "service-stop"}},
+		{"a call used it since", quietFrom.Add(time.Minute), false, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			pf, client := newPoolSleepFixture(t, platform.ServiceStatusActive)
+			if err := MarkPoolUsed(pf.stateDir, testPoolHost, tc.usedAt); err != nil {
+				t.Fatal(err)
+			}
+			svc, err := client.GetService(context.Background(), "svc-pool")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var out PoolSlept
+			synctest.Test(t, func(t *testing.T) {
+				out, err = SleepPool(context.Background(), pf.deps, svc, quietFrom)
+			})
+			if err != nil {
+				t.Fatalf("SleepPool: %v", err)
+			}
+			if out.Slept != tc.slept || !slices.Equal(pf.events, tc.want) {
+				t.Errorf("slept %t with events %v, want %t with %v: a pool sleeps only unused, and unmounts each lease before its stop", out.Slept, pf.events, tc.slept, tc.want)
+			}
+		})
+	}
+}

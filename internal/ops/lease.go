@@ -1207,6 +1207,9 @@ func LeaseReleaseChange(ctx context.Context, d LeaseDeps, alias string, force bo
 	if rec.HolderID != "" {
 		return LeaseChange{}, mateHeldRefusal(alias)
 	}
+	if err := wakeLeasePools(ctx, d, alias); err != nil {
+		return LeaseChange{}, err
+	}
 	return releaseSingleLease(ctx, d, rec, force, guardLeaseRelease, false)
 }
 
@@ -1241,6 +1244,9 @@ func LeaseReleaseByID(ctx context.Context, d LeaseDeps, id string, confirm func(
 		return LeaseChange{}, nil
 	}
 	candidate := records[i]
+	if err := wakeLeasePools(ctx, d, candidate.alias()); err != nil {
+		return LeaseChange{}, err
+	}
 	unlock, err := lockReleaseGroup(ctx, d, []leaseRecord{candidate}, mateLeaseReleaseCall)
 	if err != nil {
 		return LeaseChange{}, fmt.Errorf("lock lease for release: %w", err)

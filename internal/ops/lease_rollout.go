@@ -42,6 +42,9 @@ type LeaseRolloutSkip struct {
 // rolled out again; force needs the admin token and would take a lease from
 // its holder.
 func LeaseRollout(ctx context.Context, d LeaseDeps, pool string) (LeaseRolloutView, error) {
+	if _, err := WakePool(ctx, d, pool); err != nil {
+		return LeaseRolloutView{}, err
+	}
 	rp, err := resolvePool(ctx, d, pool)
 	if err != nil {
 		return LeaseRolloutView{}, err

@@ -206,6 +206,9 @@ func previewCopy(ctx context.Context, d ops.LeaseDeps, req MatePreviewRequest, h
 		if !ok || !previewLeaseMatches(lease, req) {
 			return lease, previewDraftEnded
 		}
+		if err := ops.WakeLeasePool(ctx, d, host); err != nil {
+			return lease, "could not wake the draft's pool: " + strings.Join(strings.Fields(err.Error()), " ")
+		}
 		for woken := false; ; woken = true {
 			lease, ok, err = ops.LeaseTargetChecked(ctx, d, host, "opened")
 			if ops.IsLeaseLost(err) {

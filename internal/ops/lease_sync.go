@@ -152,6 +152,17 @@ func LeaseSync(ctx context.Context, d LeaseDeps, alias string) (LeaseSyncView, e
 	if err != nil {
 		return LeaseSyncView{}, err
 	}
+	// A sync reaches its repository's leases of the branch's group (DP-24):
+	// each sleeping pool of them wakes first (DP-43).
+	if group, err := syncGroup(d.StateDir, rec); err == nil {
+		aliases := make([]string, 0, len(group))
+		for _, member := range group {
+			aliases = append(aliases, member.Alias)
+		}
+		if err := wakeLeasePools(ctx, d, aliases...); err != nil {
+			return LeaseSyncView{}, err
+		}
+	}
 	branch := recordBranch(rec)
 	if branch == leaseDefaultBranch {
 		return LeaseSyncView{}, platform.NewPlatformError(platform.ErrInvalidParameter,

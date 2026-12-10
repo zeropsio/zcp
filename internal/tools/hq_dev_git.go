@@ -33,8 +33,11 @@ type devGitDeps struct {
 	logFetcher platform.LogFetcher
 	httpClient ops.HTTPDoer
 	ssh        ops.SSHDeployer
-	rt         runtime.Info
-	stateDir   string
+	// mounter mounts and unmounts a lease of a pool that sleeps and wakes
+	// (leaseDeps); nil mounts nothing.
+	mounter  ops.Mounter
+	rt       runtime.Info
+	stateDir string
 	// release returns a merged or dropped change's copies (DP-34); nil
 	// releases none.
 	release leaseBranchRelease
@@ -119,7 +122,7 @@ func liveDevGitDeps(env func() func(string) string, log func(string)) func(conte
 		}
 		rt.OrgID = orgID
 		release := leaseBranchReleaseFor(client, rt.ProjectID, stateDir, mounter, sshDeployer, rt)
-		return devGitDeps{client: client, logFetcher: logFetcher, httpClient: httpClient, ssh: sshDeployer, rt: rt, stateDir: stateDir,
+		return devGitDeps{client: client, logFetcher: logFetcher, httpClient: httpClient, ssh: sshDeployer, mounter: mounter, rt: rt, stateDir: stateDir,
 			release: release}, true
 	}
 }
@@ -425,4 +428,10 @@ func (b boundedSSH) ExecSSH(ctx context.Context, hostname, command string) ([]by
 	ctx, cancel := context.WithTimeout(ctx, devGitSSHWithin)
 	defer cancel()
 	return b.SSHDeployer.ExecSSH(ctx, hostname, command)
+}
+
+// leaseDeps are the lease dependencies the Mate's service sleeps and wakes a
+// dev pool with (docs/spec-mate.md §2.8f).
+func (d devGitDeps) leaseDeps() ops.LeaseDeps {
+	return LeaseDepsFor(d.client, d.rt.ProjectID, d.stateDir, ops.NewSwarmFactory(&http.Client{Timeout: ops.LeaseCallTimeout}), d.mounter, d.ssh, d.rt)
 }

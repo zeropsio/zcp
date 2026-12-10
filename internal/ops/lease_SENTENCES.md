@@ -1,4 +1,4 @@
-# Lease and pool decisions (`lease_ownership.go`, `lease_group.go`, `lease_park.go`, `pool_preview_ports.go`, `lease_warm_clone.go`, `lease_checkout.go`, `lease_supervisor.go`, `pool_memory.go`)
+# Lease and pool decisions (`lease_ownership.go`, `lease_group.go`, `lease_park.go`, `pool_preview_ports.go`, `lease_warm_clone.go`, `lease_checkout.go`, `lease_supervisor.go`, `pool_memory.go`, `pool_sleep.go`)
 
 - LP-HQ-REPO — A lease answers its recorded HQ application and repository after an address move. The wiring pass places an older lease only when its saved remote names a repository on the current HQ. Breaks: the Mate loses the change for its held copy after HQ moves.
 - LP-MATE-ACQUIRE — A lease record adds its alias and branch to the Mate status file without exposing its credential, while retaining the other held leases.
@@ -48,3 +48,5 @@
 - LP-SUP-DEV — A development build leaves a new lease on its image supervisor without a version probe for delivery or a binary copy.
 - LP-SUP-CHECKSUM — zcp holds only a companion binary verified by its exact release checksum, and an acquire can use those held bytes without fetching them again.
 - LP-POOL-MEMORY — An acquire and its warm top-up raise a pool's lower `minRam` to 0.5 GB once, before the orchestrator is asked for a container, and keep its other bounds; a higher one is left alone, and a refused raise of a running pool asks for no container. Breaks: a newborn container is killed for memory and the pool is left failed.
+- LP-POOLWAKE — In a Mate a use of a pool marks it used and, where its service is stopped, starts the service and brings each of its leases back: its ssh answers, it is mounted and its supervisor runs, with no orchestrator start and no reroute; a running pool is only marked, and outside a Mate nothing happens. Breaks: an agent's call on a sleeping pool fails, a woken lease has no mount or dev server, or a wake reroutes containers and stalls every slot's address.
+- LP-POOLSLEEP — The sweep's sleep of a pool unmounts each of its leases before it stops the service, and stops nothing when a call used the pool after the sweep read it. Breaks: whatever reads a lease's mount hangs on a stopped container, or a pool stops under a call that just began.

@@ -1,0 +1,375 @@
+package ops
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/zeropsio/zcp/internal/mate"
+	"github.com/zeropsio/zcp/internal/platform"
+)
+
+// A Mate's dev pool sleeps whole (docs/spec-mate.md §2.8f, DP-43): the sweep
+// stops its service once nobody used it for an hour, and a use, a turn
+// starting or a person's open starts it again. A service stop and start keeps
+// every container's id, number, hostname, lease, /var/www and $HOME and
+// routes every slot again at once, where a container the orchestrator starts
+// again stays off the pool's routes (DP-28), so the unit is the service.
+//
+// One waker or sleeper holds a pool's lock at a time (lockPool): a use that
+// finds the lock held waits for it and reads the pool again, so it never
+// reaches a lease the wake has not mounted and supervised yet, nor one the
+// sleep is unmounting. Every use marks the pool first (MarkPoolUsed), and the
+// sleep reads the mark again under the lock, so a call that began before the
+// sweep decided keeps its pool up.
+
+// poolUsedDir holds each pool's use mark, <stateDir>/pools/<pool>.used, whose
+// modification time is the pool's last use.
+const poolUsedDir = "pools"
+
+// poolWakeWait bounds a wake's wait for its service to run: a start took
+// 6.4 s live (2026-12-10), a VM pool's longer.
+const poolWakeWait = 5 * time.Minute
+
+// poolWakeEvery is how often a wake reads its service while it waits.
+const poolWakeEvery = 2 * time.Second
+
+func poolUsedPath(stateDir, pool string) string {
+	return filepath.Join(stateDir, poolUsedDir, pool+".used")
+}
+
+func poolLockPath(stateDir, pool string) string {
+	return filepath.Join(stateDir, leaseLocksDir, "pool-"+pool+".lock")
+}
+
+// MarkPoolUsed records that a call used pool at at.
+func MarkPoolUsed(stateDir, pool string, at time.Time) error {
+	path := poolUsedPath(stateDir, pool)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return fmt.Errorf("create the pools' use directory: %w", err)
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return fmt.Errorf("open %s's use mark: %w", pool, err)
+	}
+	if err := f.Close(); err != nil {
+		return fmt.Errorf("close %s's use mark: %w", pool, err)
+	}
+	if err := os.Chtimes(path, at, at); err != nil {
+		return fmt.Errorf("mark %s used: %w", pool, err)
+	}
+	return nil
+}
+
+// PoolUsedAt is when a call last used pool; ok is false when none ever did.
+func PoolUsedAt(stateDir, pool string) (at time.Time, ok bool, err error) {
+	info, err := os.Stat(poolUsedPath(stateDir, pool))
+	if errors.Is(err, os.ErrNotExist) {
+		return time.Time{}, false, nil
+	}
+	if err != nil {
+		return time.Time{}, false, fmt.Errorf("read %s's use mark: %w", pool, err)
+	}
+	return info.ModTime(), true, nil
+}
+
+// lockPool takes pool's lock, waiting until it is free or ctx ends; wait
+// false tries it once and answers ok false when another holds it. The caller
+// MUST call the returned release function when ok.
+func lockPool(ctx context.Context, stateDir, pool string, wait bool) (unlock func(), ok bool, err error) {
+	if err := os.MkdirAll(filepath.Join(stateDir, leaseLocksDir), 0o700); err != nil {
+		return nil, false, fmt.Errorf("create lease lock directory: %w", err)
+	}
+	lctx := ctx
+	if !wait {
+		var cancel context.CancelFunc
+		lctx, cancel = context.WithTimeout(ctx, 0)
+		defer cancel()
+	}
+	unlock, err = lockKey(lctx, poolLockPath(stateDir, pool), "pool", nil)
+	if err != nil {
+		if !wait && ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded) {
+			return nil, false, nil
+		}
+		return nil, false, fmt.Errorf("lock pool %s: %w", pool, err)
+	}
+	return unlock, true, nil
+}
+
+// poolRecords are the lease records zcp holds of pool.
+func poolRecords(stateDir, pool string) ([]leaseRecord, error) {
+	records, err := readLeaseRecords(stateDir)
+	if err != nil {
+		return nil, err
+	}
+	var out []leaseRecord
+	for _, rec := range records {
+		if rec.PoolHostname == pool {
+			out = append(out, rec)
+		}
+	}
+	return out, nil
+}
+
+// WakePool marks pool used and, in a Mate, wakes it where its service is
+// stopped or being started, waiting until it runs and each of its leases is
+// back (docs/spec-mate.md §2.8f). Outside a Mate it does nothing: there no
+// pool sleeps, and a stopped pool is reported as DP-10 says. A pool zcp
+// cannot find or read is left to the caller, whose own call says what is
+// wrong. It answers what the wake did, "" when the pool ran, and an error
+// when it did not wake.
+func WakePool(ctx context.Context, d LeaseDeps, pool string) (string, error) {
+	if !d.MateEnabled || d.StateDir == "" || d.Client == nil || pool == "" {
+		return "", nil
+	}
+	if err := MarkPoolUsed(d.StateDir, pool, d.now()); err != nil {
+		return "", err
+	}
+	id := poolServiceID(ctx, d, pool)
+	if id == "" {
+		return "", nil
+	}
+	unlock, _, err := lockPool(ctx, d.StateDir, pool, true)
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
+	svc, err := d.Client.GetService(ctx, id)
+	if err != nil || svc == nil || svc.IsLive() {
+		return "", nil
+	}
+	return wakePoolLocked(ctx, d, svc)
+}
+
+// WakePools wakes each of pools at once (WakePool) and answers what each
+// wake said, an error's words among them.
+func WakePools(ctx context.Context, d LeaseDeps, pools []string) []string {
+	var (
+		mu    sync.Mutex
+		lines []string
+		group sync.WaitGroup
+	)
+	for _, pool := range pools {
+		group.Go(func() {
+			note, err := WakePool(ctx, d, pool)
+			if err != nil {
+				note = err.Error()
+			}
+			if note != "" {
+				mu.Lock()
+				lines = append(lines, note)
+				mu.Unlock()
+			}
+		})
+	}
+	group.Wait()
+	return lines
+}
+
+// wakeLeasePools wakes the pools of the lease records named by aliases
+// before an operation reaches them. A record zcp cannot read wakes nothing:
+// the operation itself says so.
+func wakeLeasePools(ctx context.Context, d LeaseDeps, aliases ...string) error {
+	var pools []string
+	if records, err := readLeaseRecords(d.StateDir); err == nil {
+		for _, rec := range records {
+			if slices.Contains(aliases, rec.alias()) && !slices.Contains(pools, rec.PoolHostname) {
+				pools = append(pools, rec.PoolHostname)
+			}
+		}
+	}
+	return wakePoolsOrRefuse(ctx, d, pools)
+}
+
+// wakePoolsOrRefuse wakes each of pools in turn and refuses with the first
+// that did not wake.
+func wakePoolsOrRefuse(ctx context.Context, d LeaseDeps, pools []string) error {
+	for _, pool := range pools {
+		if _, err := WakePool(ctx, d, pool); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// WakeLeasePool wakes the pool of the lease alias names (WakePool), for a
+// call that reaches the lease's container: a dev server, a deploy, a verify,
+// a mount, a git run or a Draft's open.
+func WakeLeasePool(ctx context.Context, d LeaseDeps, alias string) error {
+	return wakeLeasePools(ctx, d, alias)
+}
+
+// poolServiceID is pool's service ID: a lease record's, else the project's
+// listing's; "" when neither names it.
+func poolServiceID(ctx context.Context, d LeaseDeps, pool string) string {
+	if records, err := poolRecords(d.StateDir, pool); err == nil {
+		for _, rec := range records {
+			if rec.PoolServiceID != "" {
+				return rec.PoolServiceID
+			}
+		}
+	}
+	svc, err := LookupService(ctx, d.Client, d.ProjectID, pool)
+	if err != nil || svc == nil {
+		return ""
+	}
+	return svc.ID
+}
+
+// wakePoolLocked starts svc where no start runs on it already, waits until it
+// runs, and brings each of its leases back as an unpark does, without the
+// reroute a service start does not need. The caller holds the pool's lock.
+func wakePoolLocked(ctx context.Context, d LeaseDeps, svc *platform.ServiceStack) (string, error) {
+	pool := svc.Name
+	if svc.Status == platform.ServiceStatusStopped {
+		if _, err := d.Client.StartService(ctx, svc.ID); err != nil {
+			return "", platform.NewPlatformError(platform.ErrAPIError,
+				fmt.Sprintf("Pool '%s' sleeps and did not wake: its start was refused (%v)", pool, err),
+				fmt.Sprintf("Start it with zerops_manage action=start serviceHostname=%q, then call again. %s", pool, poolStopKeeps))
+		}
+	}
+	running, err := waitPoolRunning(ctx, d, svc.ID)
+	if err != nil {
+		return "", platform.NewPlatformError(platform.ErrAPIError,
+			fmt.Sprintf("Pool '%s' sleeps and did not wake: %v", pool, err),
+			fmt.Sprintf("zerops_discover shows its status; call again once it is ACTIVE. %s", poolStopKeeps))
+	}
+	records, err := poolRecords(d.StateDir, pool)
+	if err != nil {
+		return "", err
+	}
+	if len(records) == 0 {
+		return fmt.Sprintf("pool %s woke", pool), nil
+	}
+	rp, err := orchestratorFor(ctx, d, running)
+	if err != nil {
+		return "", err
+	}
+	var (
+		mu    sync.Mutex
+		notes []string
+		group sync.WaitGroup
+	)
+	for _, rec := range records {
+		group.Go(func() {
+			v, err := unparkStarted(ctx, d, rp, rec, true, false, nil)
+			note := v.Note
+			if err != nil {
+				note = err.Error()
+			}
+			if note != "" {
+				mu.Lock()
+				notes = append(notes, rec.alias()+": "+note)
+				mu.Unlock()
+			}
+		})
+	}
+	group.Wait()
+	return joinNotes(append([]string{fmt.Sprintf("pool %s woke", pool)}, notes...)...), nil
+}
+
+// waitPoolRunning reads the pool's service every poolWakeEvery until it runs,
+// at most poolWakeWait, and answers it then.
+func waitPoolRunning(ctx context.Context, d LeaseDeps, id string) (*platform.ServiceStack, error) {
+	ctx, cancel := context.WithTimeout(ctx, poolWakeWait)
+	defer cancel()
+	for {
+		svc, err := d.Client.GetService(ctx, id)
+		if err == nil && svc != nil && svc.IsLive() {
+			return svc, nil
+		}
+		select {
+		case <-ctx.Done():
+			if err != nil {
+				return nil, fmt.Errorf("its service could not be read (%w)", err)
+			}
+			status := "unread"
+			if svc != nil {
+				status = svc.Status
+			}
+			return nil, fmt.Errorf("its service was still %s after %s", status, poolWakeWait)
+		case <-time.After(poolWakeEvery):
+		}
+	}
+}
+
+// PoolSlept is what SleepPool did: whether the pool sleeps now, and why not.
+type PoolSlept struct {
+	Slept bool
+	Why   string
+}
+
+// SleepPool puts pool svc to sleep for the sweep, unless a call holds its
+// lock or used it after quietFrom: it unmounts each of its leases (a stopped
+// container's mount hangs whatever reads it), stops the service, waits for the
+// stop and records each lease's copy parked. A lease that will not unmount
+// keeps the pool up, and a refused stop mounts them again.
+func SleepPool(ctx context.Context, d LeaseDeps, svc *platform.ServiceStack, quietFrom time.Time) (PoolSlept, error) {
+	pool := svc.Name
+	unlock, ok, err := lockPool(ctx, d.StateDir, pool, false)
+	if err != nil {
+		return PoolSlept{}, err
+	}
+	if !ok {
+		return PoolSlept{Why: "a call is using it"}, nil
+	}
+	defer unlock()
+	used, marked, err := PoolUsedAt(d.StateDir, pool)
+	if err != nil {
+		return PoolSlept{}, err
+	}
+	if marked && used.After(quietFrom) {
+		return PoolSlept{Why: "a call used it since the sweep read it"}, nil
+	}
+	records, err := poolRecords(d.StateDir, pool)
+	if err != nil {
+		return PoolSlept{}, err
+	}
+	remount := func() {
+		for _, rec := range records {
+			_ = d.Host.mountLease(ctx, rec)
+		}
+	}
+	for _, rec := range records {
+		if err := d.Host.unmountLease(ctx, d, rec); err != nil {
+			remount()
+			return PoolSlept{Why: fmt.Sprintf("lease %s would not unmount (%v)", rec.alias(), err)}, nil
+		}
+	}
+	process, err := d.Client.StopService(ctx, svc.ID)
+	if err != nil {
+		remount()
+		return PoolSlept{}, fmt.Errorf("stop pool %s: %w", pool, err)
+	}
+	if process != nil && process.ID != "" {
+		if _, err := PollProcess(ctx, d.Client, process.ID, nil); err != nil {
+			fmt.Fprintf(os.Stderr, "[zcp] pool %s: could not see its stop end: %v\n", pool, err)
+		}
+	}
+	for _, rec := range records {
+		publishMateLeaseEvent(d, rec, mate.CopyEvent{Kind: mate.CopyPark})
+	}
+	return PoolSlept{Slept: true}, nil
+}
+
+// LeasePoolsOfDraft are the pools holding a lease of the Draft on branch in
+// the HQ application app: its lease group (DP-17), across the application's
+// repositories, by zcp's records.
+func LeasePoolsOfDraft(stateDir, app, branch string) ([]string, error) {
+	group, err := leaseGroupRecords(stateDir, appGroupKey(app), branch)
+	if err != nil {
+		return nil, err
+	}
+	var pools []string
+	for _, rec := range group {
+		if !slices.Contains(pools, rec.PoolHostname) {
+			pools = append(pools, rec.PoolHostname)
+		}
+	}
+	return pools, nil
+}

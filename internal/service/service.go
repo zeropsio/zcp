@@ -285,7 +285,8 @@ func mateStartJob() (childWatch, error) {
 // (tools.ShareMateState) whose reads keep the wired dev services' git on the
 // Mate's HQ (tools.KeepMateDevGit) and take Preview builds
 // (tools.KeepMatePreviewBuild) and run the preview pass
-// (tools.KeepMatePreviews), replaces the runs value
+// (tools.KeepMatePreviews), wakes the dev pools when a turn starts
+// (tools.KeepMatePools), replaces the runs value
 // (tools.PublishMateRunsAtBoot) and takes the stand-up's bounded first look
 // (tools.StandupAtBoot) beside it: where a pooled part has no build, the verdict says
 // building before the server launches, so the server never reads a pooled
@@ -307,6 +308,7 @@ func mateLaunchSetup() {
 	go keepMateDevGit(env, devGitReads)
 	mains := tools.NewPreviewMains()
 	go keepMatePreviews(env, passReads, mains)
+	go keepMatePools(env)
 	go keepMateCopies(env, path)
 	standupDone := make(chan struct{}, 1)
 	go keepMatePreviewBuild(env, previewReads, standupDone, mains)
@@ -344,6 +346,17 @@ func keepMatePreviews(env func() func(string) string, stateRead <-chan hq.MateRe
 		}
 	}()
 	tools.KeepMatePreviews(context.Background(), env, stateRead, mains, logHQ)
+}
+
+// keepMatePools isolates the dev pools' wake on a turn from the supervised
+// server.
+func keepMatePools(env func() func(string) string) {
+	defer func() {
+		if r := recover(); r != nil {
+			logHQ(fmt.Sprintf("the dev pools' wake on a turn stopped: %v", r))
+		}
+	}()
+	tools.KeepMatePools(context.Background(), env, logHQ)
 }
 
 // keepMateCopies isolates the copy observer from the supervised Mate server.

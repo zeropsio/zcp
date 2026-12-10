@@ -18,6 +18,7 @@ import (
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/tools"
 	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
@@ -331,6 +332,16 @@ func gitLeaseTarget(ctx context.Context, host string, d gitCmdDeps) (target gitT
 	}
 	// What a refused lease check says the call would have done.
 	command := "zcp " + d.hostVerb().name
+	// In a Mate a sleeping pool wakes before the call reaches its lease
+	// (docs/spec-mate.md §2.8f).
+	if d.rt.MateEnabled {
+		if deps, err := resolve(ctx); err == nil && deps.Client != nil {
+			deps = tools.LeaseDepsFor(deps.Client, deps.ProjectID, d.stateDir, deps.Swarm, platform.NewSystemMounter(), platform.NewSystemSSHDeployer(), d.rt)
+			if err := ops.WakeLeasePool(ctx, deps, host); err != nil {
+				return gitTarget{}, gitRefuse(d, refusalLine(err)), true
+			}
+		}
+	}
 	lease, held, err := initLeaseCheck(resolve)(ctx, d.stateDir, host, "reached by "+command)
 	var refusal *platform.PlatformError
 	switch {

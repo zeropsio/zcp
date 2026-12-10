@@ -159,6 +159,9 @@ func LeasePark(ctx context.Context, d LeaseDeps, alias string) (LeaseView, error
 	if err != nil {
 		return LeaseView{}, err
 	}
+	if err := wakeLeasePools(ctx, d, alias); err != nil {
+		return LeaseView{}, err
+	}
 	verdict, err := leaseContainerFor(ctx, d, rec, "park")
 	if err != nil {
 		return LeaseView{}, err
@@ -241,6 +244,9 @@ func LeaseUnpark(ctx context.Context, d LeaseDeps, alias string) (LeaseView, err
 	if err != nil {
 		return LeaseView{}, err
 	}
+	if err := wakeLeasePools(ctx, d, alias); err != nil {
+		return LeaseView{}, err
+	}
 	verdict, err := leaseContainerFor(ctx, d, rec, "unpark")
 	if err != nil {
 		return LeaseView{}, err
@@ -262,6 +268,18 @@ func LeaseUnpark(ctx context.Context, d LeaseDeps, alias string) (LeaseView, err
 		}
 		return LeaseView{}, leaseOrchestratorError(ctx, d, rp, "unpark "+alias, err)
 	}
+	return unparkStarted(ctx, d, rp, rec, restarted, restarted, notes)
+}
+
+// unparkStarted brings back to work a lease whose container runs again:
+// restarted when it was stopped before, and reroute when the pool's
+// containers must change for the platform to route its preview again (an
+// orchestrator start; a service start routes every slot by itself, §2.8f of
+// docs/spec-mate.md). It records the wake, waits for the container's ssh,
+// mounts it and makes sure its supervisor runs with the branch's overlay; once
+// the container runs nothing fails it, and what it could not do is a note.
+func unparkStarted(ctx context.Context, d LeaseDeps, rp *resolvedPool, rec leaseRecord, restarted, reroute bool, notes []string) (LeaseView, error) {
+	alias := rec.alias()
 	publishMateLeaseWake(d, rec, restarted)
 	v := rec.view(LeaseStateHeld)
 	// ssh reaches the container through its alias: put back a stanza another
@@ -272,7 +290,7 @@ func LeaseUnpark(ctx context.Context, d LeaseDeps, alias string) (LeaseView, err
 			v.State = LeaseStateUnmounted
 			notes = append(notes, fmt.Sprintf("its container runs again but did not answer ssh within %s (%v), so zcp neither mounted it nor made sure its supervisor runs; %s does both once it answers",
 				d.startedSSHWait(), err, LeaseUnparkCall(alias)))
-			if restarted {
+			if reroute {
 				notes = append(notes, rerouteUnparked(ctx, d, rp, rec))
 			}
 			v.Note = joinNotes(notes...)
@@ -288,7 +306,7 @@ func LeaseUnpark(ctx context.Context, d LeaseDeps, alias string) (LeaseView, err
 			v.State = LeaseStateUnmounted
 			notes = append(notes, fmt.Sprintf("its container runs again, but the orchestrator did not answer whether it is still this lease's (%s), so zcp neither mounted it nor made sure its supervisor runs; %s does both once it answers",
 				fresh.why, LeaseUnparkCall(alias)))
-			if restarted {
+			if reroute {
 				notes = append(notes, rerouteUnparked(ctx, d, rp, rec))
 			}
 			v.Note = joinNotes(notes...)
@@ -307,7 +325,7 @@ func LeaseUnpark(ctx context.Context, d LeaseDeps, alias string) (LeaseView, err
 	if d.SSH != nil {
 		notes = append(notes, superviseUnparked(ctx, d, alias, &v))
 	}
-	if restarted {
+	if reroute {
 		notes = append(notes, rerouteUnparked(ctx, d, rp, rec))
 	}
 	if d.SSH != nil && runtime.DetectFrom(mate.LiveLookup(mate.LiveEnvStorePath)).MateEnabled {

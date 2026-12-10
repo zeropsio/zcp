@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -196,6 +197,13 @@ type leaseVouch func(ctx context.Context, lease ops.LeaseTargetInfo, what string
 // refused, zcp cannot tell whose the container is.
 func orchestratorVouch(client platform.Client, projectID, stateDir string, swarm ops.SwarmFactory) leaseVouch {
 	return func(ctx context.Context, lease ops.LeaseTargetInfo, what string) (ops.LeaseTargetInfo, error) {
+		// In a Mate a sleeping pool wakes before the call reaches its lease
+		// (docs/spec-mate.md §2.8f).
+		if swarm != nil {
+			if err := ops.WakeLeasePool(ctx, liveLeaseDeps(client, projectID, stateDir, swarm), lease.Alias); err != nil {
+				return lease, err
+			}
+		}
 		checked, ok, err := ops.LeaseTargetChecked(ctx, ops.LeaseDeps{Client: client, ProjectID: projectID, StateDir: stateDir, Swarm: swarm}, lease.Alias, what)
 		if err == nil && !ok {
 			// The record went between the two reads: nothing to vouch for.
@@ -205,6 +213,14 @@ func orchestratorVouch(client platform.Client, projectID, stateDir string, swarm
 		}
 		return checked, err
 	}
+}
+
+// liveLeaseDeps are the lease dependencies of a call in the container whose
+// live env store says whether it is a Mate's: the mount, ssh and supervisor
+// sides a wake of a sleeping pool brings each lease back with.
+func liveLeaseDeps(client platform.Client, projectID, stateDir string, swarm ops.SwarmFactory) ops.LeaseDeps {
+	rt := runtime.DetectFrom(mate.LiveLookup(mate.LiveEnvStorePath))
+	return LeaseDepsFor(client, projectID, stateDir, swarm, platform.NewSystemMounter(), platform.NewSystemSSHDeployer(), rt)
 }
 
 // checkedLeaseOf is the lease host names, vouched for by its pool's

@@ -199,6 +199,10 @@ func leaseAcquireGroup(ctx context.Context, d LeaseDeps, pools []string, repo, b
 	if err := validateLeaseBranch(branch); err != nil {
 		return LeaseAcquireOutcome{}, err
 	}
+	// A sleeping pool wakes before anything reaches it (DP-43).
+	if err := wakePoolsOrRefuse(ctx, d, pools); err != nil {
+		return LeaseAcquireOutcome{}, err
+	}
 	repoURL, err := resolveGroupRepo(d, pools, repo)
 	if err != nil {
 		services, listErr := ListProjectServices(ctx, d.Client, d.ProjectID)
@@ -1407,10 +1411,13 @@ func leaseGroupKey(repo string, placed *hq.RepoRef) string {
 	case repo == "":
 		return ""
 	case placed != nil && placed.AppID != "":
-		return "app\x00" + placed.AppID
+		return appGroupKey(placed.AppID)
 	}
 	return "repo\x00" + strings.ToLower(repo)
 }
+
+// appGroupKey is the group key of the leases placed in HQ application app.
+func appGroupKey(app string) string { return "app\x00" + app }
 
 // groupKey is the key of the record's group (leaseGroupKey).
 func (r leaseRecord) groupKey() string { return leaseGroupKey(r.Repo, r.HQ) }
@@ -1534,11 +1541,28 @@ func LeaseReleaseGroupAtHead(ctx context.Context, d LeaseDeps, repo, branch, hea
 	return leaseReleaseGroupChange(ctx, d, repo, branch, false, confirm, head)
 }
 
-func leaseReleaseGroupChange(ctx context.Context, d LeaseDeps, repo, branch string, force bool, confirm func([]LeaseTargetInfo) bool, settledHead string) (LeaseChange, error) {
+// groupToRelease is the branch's group a release reads, each sleeping pool
+// of it woken first: the guard reads each checkout (DP-43).
+func groupToRelease(ctx context.Context, d LeaseDeps, repo, branch string) ([]leaseRecord, error) {
 	if err := validateLeaseBranch(branch); err != nil {
-		return LeaseChange{}, err
+		return nil, err
 	}
 	group, err := branchLeaseRecords(d.StateDir, repo, branch)
+	if err != nil {
+		return nil, err
+	}
+	aliases := make([]string, 0, len(group))
+	for _, r := range group {
+		aliases = append(aliases, r.alias())
+	}
+	if err := wakeLeasePools(ctx, d, aliases...); err != nil {
+		return nil, err
+	}
+	return group, nil
+}
+
+func leaseReleaseGroupChange(ctx context.Context, d LeaseDeps, repo, branch string, force bool, confirm func([]LeaseTargetInfo) bool, settledHead string) (LeaseChange, error) {
+	group, err := groupToRelease(ctx, d, repo, branch)
 	if err != nil {
 		return LeaseChange{}, err
 	}
