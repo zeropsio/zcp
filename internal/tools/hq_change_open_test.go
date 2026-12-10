@@ -816,3 +816,69 @@ func TestOpenChange_HCOpenWait_KeepsTheRefusedBranchAndNamesTheSlots(t *testing.
 		}
 	}
 }
+
+// witness: internal/tools/hq_change_open.go | result.Joined = opened.Joined → result.Joined = false
+func TestOpenChange_HCOpenJoin_AnOpenFromAnotherRepositorysLeaseJoinsTheBranchsChange(t *testing.T) {
+	// non-parallel: openHQ reads the live identity before the supplied link.
+	dir, rt := openTaskState(t, openTaskRepo, "")
+	writeOpenTaskState(t, rt, `[{"number":7,"repos":[{"repo":"api"}],"branch":"feature","state":"open"}]`)
+	doer := checkLogDoer(func(r *http.Request) (*http.Response, error) {
+		assertTaskOpenRequest(t, r, openTaskRepo, "")
+		return taskOpenAnswer(http.StatusOK, `{"change":{"number":7,"repos":[{"repo":"api"},{"repo":"web"}],"branch":"feature","state":"open"},"created":false,"joined":true}`, "2"), nil
+	})
+	res, _, err := handleOpenChange(t.Context(), doer, ops.LeaseDeps{StateDir: dir}, rt,
+		WorkflowInput{Service: "devpool-3", Branch: openTaskBranch, Title: "The work"})
+	if err != nil || res.IsError {
+		t.Fatalf("open = %v, %v", res, err)
+	}
+	var answer changeOpenResult
+	if err := json.Unmarshal([]byte(resultText(t, res)), &answer); err != nil || answer.PullRequest != 7 || answer.Created ||
+		!answer.Joined || !slices.Equal(answer.Repos, []string{"api", "web"}) || !strings.Contains(answer.Message, "now spans api and web") {
+		t.Fatalf("open = %+v, %v; want change #7 joined, spanning api and web", answer, err)
+	}
+	if kept := hqChanges(dir); len(kept) != 1 || kept[0].Number != 7 || !kept[0].Touches("web") || !kept[0].Touches("api") {
+		t.Fatalf("ledger = %+v, want change #7 touching api and web", kept)
+	}
+}
+
+// witness: internal/tools/hq_change_open.go | case reasonBaseOneRepo: → case "base_one":
+func TestOpenChange_HCBaseOneRepo_NamesTheRefusal(t *testing.T) {
+	// non-parallel: openHQ reads the live identity before the supplied link.
+	dir, rt := openTaskState(t, openTaskRepo, "")
+	doer := checkLogDoer(func(*http.Request) (*http.Response, error) {
+		return taskOpenAnswer(http.StatusConflict, `{"code":"conflict","reason":"base_one_repo"}`, ""), nil
+	})
+	res, _, err := handleOpenChange(t.Context(), doer, ops.LeaseDeps{StateDir: dir}, rt,
+		WorkflowInput{Service: "devpool-3", Branch: openTaskBranch, Title: "The work"})
+	if err != nil || !res.IsError {
+		t.Fatalf("open = %v, %v, want a refusal", res, err)
+	}
+	var refusal ErrorWire
+	if err := json.Unmarshal([]byte(resultText(t, res)), &refusal); err != nil || refusal.APICode != "base_one_repo" ||
+		!strings.Contains(refusal.Error, "stays in its one repository") {
+		t.Fatalf("refusal = %+v, %v, want base_one_repo named", refusal, err)
+	}
+	if kept := hqChanges(dir); len(kept) != 0 {
+		t.Fatalf("ledger = %+v, want nothing kept for a refused open", kept)
+	}
+}
+
+// witness: internal/workflow/hq_changes.go | if repo != "" && !kept.Touches(repo) { → if repo != "" && len(kept.Repos) == 0 {
+func TestChangeLedger_HCLedger_AChangeIsKeptByItsNumberAcrossRepositories(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	for _, repo := range []string{"web", "api"} {
+		if err := recordHQChange(dir, "app", []string{repo}, 7, "feature", "", workflow.HQChangeFromOpen, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	kept := hqChanges(dir)
+	if len(kept) != 1 || kept[0].Number != 7 || !slices.Equal(kept[0].Repos, []string{"web", "api"}) {
+		t.Fatalf("ledger = %+v, want one change #7 touching web and api", kept)
+	}
+	for _, repo := range []string{"web", "api"} {
+		if in := changesIn(kept, "app", repo); len(in) != 1 || in[0].Number != 7 {
+			t.Errorf("changes in %s = %+v, want #7", repo, in)
+		}
+	}
+}

@@ -3254,3 +3254,188 @@ func TestPreviewMains_RBMainsFirst_TakeWaitsForThePassOnTheReadsMains(t *testing
 		}
 	}
 }
+
+// The heads and mains of change #7 built across the repositories code and
+// web, with admin a repository it leaves alone.
+const (
+	twoReposCodeHead  = "1111111111111111111111111111111111111111"
+	twoReposWebHead   = "2222222222222222222222222222222222222222"
+	twoReposCodeMain  = "3333333333333333333333333333333333333333"
+	twoReposWebMain   = "4444444444444444444444444444444444444444"
+	twoReposAdminMain = "5555555555555555555555555555555555555555"
+	twoReposCodeTree  = "6666666666666666666666666666666666666666"
+	twoReposWebTree   = "7777777777777777777777777777777777777777"
+)
+
+// previewTwoReposState is the Mate's state with change #7's build queued
+// across code and web, and each repository's main.
+func previewTwoReposState() previewStateFixture {
+	app, codeMain, webMain, adminMain := "app", twoReposCodeMain, twoReposWebMain, twoReposAdminMain
+	build := hq.PreviewBuild{ID: "build-1", Number: 7, Origin: hq.PreviewBuildAccept, State: hq.PreviewBuildQueued,
+		Repos: []hq.BuildRepo{{Repo: "code", Head: twoReposCodeHead}, {Repo: "web", Head: twoReposWebHead}}}
+	return previewStateFixture{Mate: &hq.MateState{AppID: &app, PreviewBuilds: []hq.PreviewBuild{build},
+		Repos: []hq.MateRepo{{Name: "code", MainHead: &codeMain}, {Name: "web", MainHead: &webMain}, {Name: "admin", MainHead: &adminMain}}}}
+}
+
+// twoReposTaken is each repository of change #7's build with its queued head
+// and the main a take names for it.
+var twoReposTaken = []hq.BuildRepo{{Repo: "code", Head: twoReposCodeHead, Main: twoReposCodeMain}, {Repo: "web", Head: twoReposWebHead, Main: twoReposWebMain}}
+
+// witness: internal/tools/review_build_take.go | repos[i] = hq.BuildRepo{Repo: r.Repo, Head: r.Head, Main: previewMain(read, r.Repo)} → repos[i] = hq.BuildRepo{Repo: r.Repo, Head: r.Head, Main: previewMain(read, build.Repos[0].Repo)}
+func TestPreviewTake_RBTakeRepos_EachRepositoryWithItsHeadAndMain(t *testing.T) {
+	t.Parallel()
+	state := previewTwoReposState()
+	work := previewTestWork(state, state.Mate.PreviewBuilds[0])
+	var got hq.PreviewBuildTake
+	client := previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
+		if err := json.NewDecoder(req.Body).Decode(&got); err != nil {
+			return nil, err
+		}
+		return previewTestAnswer(hqtest.PreviewTaken), nil
+	})
+	take := hq.PreviewBuildTake{Parts: []hq.PreviewPart{previewTestBinding().part}}
+	if _, err := previewTakeReceipt(t.Context(), client, work, &take, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got.Repos, twoReposTaken) {
+		t.Fatalf("Take repos = %+v, want %+v", got.Repos, twoReposTaken)
+	}
+}
+
+// witness: internal/tools/review_build_take.go | return repos[i] → return hq.BuildRepo{Repo: part.Repo, Main: repos[i].Main}
+func TestPreviewTake_RBCalls_EachPartCallsWhatItsOwnDeclarationNames(t *testing.T) {
+	t.Parallel()
+	declarations := &previewDeclarations{app: "app",
+		pools: map[string]string{"apipool": "apistage", "webpool": "webstage", "adminpool": "adminstage", "authpool": "authstage"},
+		cache: map[hq.BuildRepo]string{
+			twoReposTaken[0]:                         `{"version":1}`,
+			twoReposTaken[1]:                         `{"version":1,"siblingEnv":{"API_HOST":"apipool","AUTH_HOST":"authpool"}}`,
+			{Repo: "code", Main: twoReposCodeMain}:   `{"version":1}`,
+			{Repo: "web", Main: twoReposWebMain}:     `{"version":1}`,
+			{Repo: "admin", Main: twoReposAdminMain}: `{"version":1,"siblingPreviewEnv":{"API_URL":"apipool","SELF_URL":"adminpool"}}`,
+		}}
+	parts := []hq.PreviewPart{
+		{Repo: "code", Part: "apistage", Setup: "api", Role: topology.PreviewChanged},
+		{Repo: "web", Part: "webstage", Setup: "web", Role: topology.PreviewChanged},
+		{Repo: "admin", Part: "adminstage", Setup: "admin", Role: topology.PreviewCaller},
+	}
+	got, err := declarations.calls(t.Context(), parts, previewPartSource(twoReposTaken, func(string) string { return twoReposAdminMain }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := [][]string{nil, {"apistage"}, {"apistage"}}
+	for i, part := range got {
+		if !slices.Equal(part.Calls, want[i]) {
+			t.Errorf("%s calls %v, want %v", part.Part, part.Calls, want[i])
+		}
+	}
+}
+
+// witness: internal/tools/review_build_run.go | own, _ := repoOf(r.repos, b.part.Repo) → own := r.repos[0]
+func TestPreviewRun_RBRepoSource_EachPartBuildsFromItsOwnRepositorysHeadOnItsMain(t *testing.T) {
+	t.Parallel()
+	state := previewTwoReposState()
+	code, web := reviewTestSource{yaml: "code"}, reviewTestSource{yaml: "web"}
+	run := previewRun{work: &previewWork{app: "app", build: state.Mate.PreviewBuilds[0]}, repos: twoReposTaken,
+		merged: map[string]ops.DeploySource{"code": code, "web": web}}
+	for _, tc := range []struct {
+		repo, part, head, main string
+		source                 ops.DeploySource
+	}{
+		{"code", "apistage", twoReposCodeHead, twoReposCodeMain, code},
+		{"web", "webstage", twoReposWebHead, twoReposWebMain, web},
+	} {
+		binding := previewBinding{part: hq.PreviewPart{Repo: tc.repo, Part: tc.part, Role: topology.PreviewChanged}}
+		if got, want := run.candidate(binding), previewCandidateName("build-1", tc.main, tc.head); got != want {
+			t.Errorf("%s candidate = %s, want %s from its own head on its own main", tc.part, got, want)
+		}
+		if got := run.commit(binding); got != tc.head {
+			t.Errorf("%s commit = %s, want %s", tc.part, got, tc.head)
+		}
+		if got := run.source(binding); got != tc.source {
+			t.Errorf("%s source = %+v, want its repository's", tc.part, got)
+		}
+	}
+}
+
+// witness: internal/tools/review_build_run.go | tree := r.trees[repos[i].Repo] → tree := r.trees[repos[0].Repo]
+func TestPreviewFinish_RBFinishRepos_EachRepositoryWithItsHeadAndBuiltTree(t *testing.T) {
+	t.Parallel()
+	run := previewRun{trees: map[string]string{"code": twoReposCodeTree, "web": twoReposWebTree}}
+	result := hq.PreviewBuildFinish{TakeID: "take-1", Repos: previewFinishRepos(previewTwoReposState().Mate.PreviewBuilds[0]), Outcome: hq.PreviewBuildPassed, Parts: []hq.PreviewBuildPart{}}
+	if !run.builtTrees(t.Context(), result.Repos) {
+		t.Fatal("the built trees were not read")
+	}
+	body, err := json.Marshal(result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `"repos":[{"repo":"code","head":"` + twoReposCodeHead + `","builtTree":"` + twoReposCodeTree + `"},{"repo":"web","head":"` + twoReposWebHead + `","builtTree":"` + twoReposWebTree + `"}]`
+	if !strings.Contains(string(body), want) {
+		t.Fatalf("Finish = %s, want %s", body, want)
+	}
+}
+
+// witness: internal/tools/review_build_take.go | parts = append(parts, changed...) → parts = changed
+func TestPreviewParts_RBTouches_EveryPartOfEachRepositoryOfTheBuild(t *testing.T) {
+	t.Parallel()
+	client := previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
+		if req.Method != http.MethodGet || req.URL.Path != "/api/mate/recipe/mate" {
+			t.Errorf("unexpected request %s %s", req.Method, req.URL.Path)
+		}
+		return previewTestAnswer(hqtest.PreviewTierAbsent), nil
+	})
+	d := previewTestDeps(t)
+	web := previewTestMain()
+	web.ID, web.Name = "web", "webstage"
+	previewTestServices(d.client.(*platform.Mock), previewTestPreview(), web)
+	for _, meta := range []*workflow.ServiceMeta{
+		{Hostname: "apidev", HQ: &workflow.HQRepoRef{AppID: "app", Repo: "code"}, Stages: []topology.StageRef{{Hostname: "apistage", SetupName: "api"}}},
+		{Hostname: "webdev", HQ: &workflow.HQRepoRef{AppID: "app", Repo: "web"}, Stages: []topology.StageRef{{Hostname: "webstage", SetupName: "web"}}},
+	} {
+		if err := workflow.WriteServiceMeta(d.stateDir, meta); err != nil {
+			t.Fatal(err)
+		}
+	}
+	state := previewTwoReposState()
+	prepared, err := preparePreviewBuild(t.Context(), d, client, *previewTestWork(state, state.Mate.PreviewBuilds[0]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make([]hq.PreviewPart, 0, len(prepared.bindings))
+	for _, binding := range prepared.bindings {
+		got = append(got, binding.part)
+	}
+	want := []hq.PreviewPart{
+		{Repo: "code", Part: "apistage", Setup: "api", Role: topology.PreviewChanged},
+		{Repo: "web", Part: "webstage", Setup: "web", Role: topology.PreviewChanged},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("part set = %+v, want %+v", got, want)
+	}
+}
+
+// witness: internal/tools/review_build_take.go | if _, covered := build.In(meta.HQ.Repo); !covered { → if meta.HQ.Repo != build.Repos[0].Repo {
+func TestPreviewParts_RBCallers_OnlyARepositoryTheChangeLeavesAloneCalls(t *testing.T) {
+	t.Parallel()
+	pooled := func(pool, repo, stage, setup string) *workflow.ServiceMeta {
+		return &workflow.ServiceMeta{Hostname: pool, HQ: &workflow.HQRepoRef{AppID: "app", Repo: repo},
+			DevPool: &workflow.DevPoolRef{ServiceID: "svc-" + pool}, Stages: []topology.StageRef{{Hostname: stage, SetupName: setup}}}
+	}
+	metas := []*workflow.ServiceMeta{pooled("apipool", "code", "apistage", "api"), pooled("webpool", "web", "webstage", "web"), pooled("adminpool", "admin", "adminstage", "admin")}
+	declarations := &previewDeclarations{app: "app", pools: previewPools(metas, "app"), cache: map[hq.BuildRepo]string{
+		{Repo: "web", Main: twoReposWebMain}:     `{"version":1,"siblingEnv":{"API_HOST":"apipool"}}`,
+		{Repo: "admin", Main: twoReposAdminMain}: `{"version":1,"siblingPreviewEnv":{"API_URL":"apipool"}}`,
+	}}
+	state := previewTwoReposState()
+	changed := []hq.PreviewPart{
+		{Repo: "code", Part: "apistage", Setup: "api", Role: topology.PreviewChanged},
+		{Repo: "web", Part: "webstage", Setup: "web", Role: topology.PreviewChanged},
+	}
+	tier := &workflow.MateTier{}
+	got, err := previewCallers(t.Context(), declarations, hq.Client{}, "app", state.Mate.PreviewBuilds[0], state.read(), metas, changed, &tier)
+	want := []hq.PreviewPart{{Repo: "admin", Part: "adminstage", Setup: "admin", Role: topology.PreviewCaller}}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("callers = %+v, %v; want only admin's part", got, err)
+	}
+}

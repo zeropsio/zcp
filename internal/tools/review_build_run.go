@@ -511,8 +511,8 @@ func (r *previewRun) candidate(b previewBinding) string {
 	if b.part.Role == topology.PreviewCaller {
 		return previewCandidateName(r.work.build.ID, b.main, b.main)
 	}
-	repo, _ := repoOf(r.repos, b.part.Repo)
-	return previewCandidateName(r.work.build.ID, repo.Main, repo.Head)
+	own, _ := repoOf(r.repos, b.part.Repo)
+	return previewCandidateName(r.work.build.ID, own.Main, own.Head)
 }
 
 // commit is the commit a part's preview is built from: its repository's head
