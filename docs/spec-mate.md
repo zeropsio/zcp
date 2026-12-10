@@ -2822,6 +2822,13 @@ moves, and a part whose setups `main` does not hold yet stays as its birth left 
 deploys a stage half in a Mate: a Preview build writes only its change's own services, and the
 agent's tools refuse a stage half as a deploy target (`docs/spec-workflows.md` §8 DP-8).
 
+**Target, not built yet: a stage pair is its person's.** The owner's direction replaces the paragraph
+above: a Mate's stage pair belongs to the person working in that Mate and is never updated because
+another Mate merged; keeping a stage in step with `main` is the stage project's own job. The agent
+judges dev itself and keeps the stage pair available, building it only when it has a reason (the
+part's first build, an infrastructure change, or the person saying the work is done), never on every
+request. Until a change builds this, the paragraph above describes what runs.
+
 **What a change touches.** A change touches every part of its repository: each stage the Mate's
 pairs of that repository record. A **caller** is a part of another repository of the application
 whose declaration on its repository's `main` (`.zcp/dev-servers.json`, §2.8a.1) names, in
@@ -4355,6 +4362,9 @@ live env store at each call, its Zerops calls included, so a regenerated key is 
 without a restart of zcp or of the agent that started it. A refusal is HQ's word on
 the key (`key_refused`, `key_too_wide`, `key_not_sensitive`, `not_a_mate`), said once and asked again
 on the bounded backoff of §0 rule 4; a call HQ or Zerops does not answer is retried the same way.
+*Target, not built yet:* a commit zcp delivers to HQ is tried at a short interval at most three times,
+then fails and reports the failure where the person sees it, because a delivery retried without a
+count hides an HQ that is down.
 A dev service stores no Git credential: a relayed call — `zcp git` or zcp's own wiring — presents
 the key over its ssh session only (§2.8, §3.3, §10.10).
 
