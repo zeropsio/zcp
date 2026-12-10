@@ -3079,8 +3079,12 @@ by a press.
   again stays off the pool's public routes until the pool's containers change, and every orchestrator
   stop or removal stalls all the pool's routes for seconds (`docs/spec-workflows.md` §8 DP-28). A
   service stop and start keeps each container's id, number, hostname, lease, `/var/www` and `$HOME`
-  (DP-10) and routes every slot again at once (live-verified 2026-12-10: a stop takes 8.6 s, a start
-  6.4 s, and every slot's address answered on its first request 7 s after the start, three runs).
+  (DP-10) and routes every slot again at once. Live-verified 2026-12-10: a stop takes 8.4–8.6 s and
+  its service reads `STOPPING` for up to half a minute after, a start 6.4–8.5 s; while stopped the
+  orchestrator does not answer, ssh finds no host and every slot answers 502; a lease's uncommitted
+  files and `$HOME` survive; a container never reset runs `run.start` again, so its supervisor and
+  dev servers answer at the start's end, and a reset one runs no supervisor (DP-13) until zcp starts
+  it, whose dev servers then answer within 4 s.
 - **The sweep.** The preview sweep (§2.8e *Sleep and wake*) also judges each pool of the Mate's parts
   (the pools its pairs record) while the state file carries `turn`. A pool is *quiet through* a sweep's
   window when it ran at the previous sweep and runs now; no line of the window names it (a host whose
@@ -3102,8 +3106,8 @@ by a press.
   every stopped pool of the Mate's parts; and a person opening a Draft whose `open` is its dev copy,
   which HQ delivers as `wake` (HQ's protocol, *Preview builds*): the preview pass works a wake of a
   change the read lists open with `previews: "stop"` by waking each stopped pool holding a lease of
-  the change's branch, once, as it works a preview's (L11). Waking starts the service (none while a
-  start already runs on it), waits until it is `ACTIVE`, and then, for each of its leases, waits for
+  the change's branch, once, as it works a preview's (L11). Waking starts the service once it reads
+  `STOPPED` (none while a start already runs on it), waits until it is `ACTIVE`, and then, for each of its leases, waits for
   its ssh, mounts it and makes sure its supervisor runs with the branch's sibling overlay, as an
   unpark does (DP-28) without its reroute; the supervisor starts each server its kept state wants
   running (§2.8a.2). Each lease's copy is reported again once it answers. One waker holds a pool's
