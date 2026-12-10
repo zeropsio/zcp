@@ -345,6 +345,9 @@ func previewPass(ctx context.Context, d devGitDeps, read hq.MateRead, wakes []hq
 // was not built from its repository's main, whatever deploy named it, and
 // that builds or failed on no version of it (B-1's deploy, never built twice),
 // and waits for those deploys to end, so the pass ends with main running.
+// The stages are worked at once, at most buildsAtOnce of them from their
+// checks to their deploy's end; what it could not do is answered in the
+// stages' order, every deploy's own answer before any wait's.
 // A stage with no build yet is the stand-up's to birth, and one whose active
 // version's name zcp cannot read is left as it is.
 func keepMainsOnMain(ctx context.Context, d devGitDeps, read hq.MateRead, app string, services []platform.ServiceStack) []string {
@@ -352,9 +355,8 @@ func keepMainsOnMain(ctx context.Context, d devGitDeps, read hq.MateRead, app st
 	if err != nil {
 		return []string{fmt.Sprintf("could not read the stage records: %v", err)}
 	}
-	var lines []string
-	var deploys []string
 	source := ops.NewHQDeploySource(d.httpClient, hqIdentity(d.rt))
+	var stages []mainStage
 	for _, meta := range metas {
 		if meta == nil || meta.HQ == nil || meta.HQ.AppID != app || !hasPreviewBuilds(meta.HQ.Repo) {
 			continue
@@ -365,40 +367,68 @@ func keepMainsOnMain(ctx context.Context, d devGitDeps, read hq.MateRead, app st
 			if main == "" || stage.SetupName == "" || i < 0 || !services[i].HasDeployedCode() {
 				continue
 			}
-			runs, known := stageRunsCommit(ctx, d, &services[i], main)
-			if !known {
-				lines = append(lines, fmt.Sprintf("could not tell which commit %s runs; it is left as it is", stage.Hostname))
-				continue
-			}
-			if runs {
-				continue
-			}
-			if _, found, err := reviewReadStageVersion(ctx, d, services[i].ID, main); err != nil || found.seen != seenAbsent {
-				continue
-			}
-			if err := ops.PrepareDeploy(ctx, d.client, d.rt.ProjectID, &services[i], true); err != nil {
-				lines = append(lines, fmt.Sprintf("could not prepare %s for main: %v", stage.Hostname, err))
-				continue
-			}
-			deployed, err := ops.CommitDeploy(ctx, d.client, source, ops.CommitDeployRequest{
-				ServiceID: services[i].ID, Hostname: stage.Hostname, Setup: stage.SetupName,
-				Repository: app + "/" + meta.HQ.Repo, Commit: main,
-			})
-			if err != nil {
-				lines = append(lines, fmt.Sprintf("could not deploy main to %s: %v", stage.Hostname, err))
-				continue
-			}
-			if deployed.ProcessID != "" {
-				deploys = append(deploys, deployed.ProcessID)
-			}
+			stages = append(stages, mainStage{svc: &services[i], setup: stage.SetupName, repo: meta.HQ.Repo, main: main})
 		}
 	}
-	for _, id := range deploys {
-		if _, err := waitPreviewProcess(ctx, d.client, id, nil); err != nil {
-			lines = append(lines, fmt.Sprintf("could not see main's deploy %s end: %v", id, err))
+	deployed, waited := make([]string, len(stages)), make([]string, len(stages))
+	slots := make(chan struct{}, buildsAtOnce)
+	var group sync.WaitGroup
+	for n, stage := range stages {
+		group.Go(func() {
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			deployed[n], waited[n] = stage.keepOnMain(ctx, d, source, app)
+		})
+	}
+	group.Wait()
+	var lines []string
+	for _, line := range slices.Concat(deployed, waited) {
+		if line != "" {
+			lines = append(lines, line)
 		}
 	}
 	return lines
+}
+
+// mainStage is a born main's preview the pass checks against its
+// repository's main.
+type mainStage struct {
+	svc               *platform.ServiceStack
+	setup, repo, main string
+}
+
+// keepOnMain commit-deploys main to the stage when it runs and builds no
+// version of it, and waits for that deploy to end. It answers what it could
+// not do: deployed for the check and the deploy, waited for the wait.
+func (s mainStage) keepOnMain(ctx context.Context, d devGitDeps, source ops.DeploySource, app string) (deployed, waited string) {
+	hostname := s.svc.Name
+	runs, known := stageRunsCommit(ctx, d, s.svc, s.main)
+	if !known {
+		return fmt.Sprintf("could not tell which commit %s runs; it is left as it is", hostname), ""
+	}
+	if runs {
+		return "", ""
+	}
+	if _, found, err := reviewReadStageVersion(ctx, d, s.svc.ID, s.main); err != nil || found.seen != seenAbsent {
+		return "", ""
+	}
+	if err := ops.PrepareDeploy(ctx, d.client, d.rt.ProjectID, s.svc, true); err != nil {
+		return fmt.Sprintf("could not prepare %s for main: %v", hostname, err), ""
+	}
+	result, err := ops.CommitDeploy(ctx, d.client, source, ops.CommitDeployRequest{
+		ServiceID: s.svc.ID, Hostname: hostname, Setup: s.setup,
+		Repository: app + "/" + s.repo, Commit: s.main,
+	})
+	if err != nil {
+		return fmt.Sprintf("could not deploy main to %s: %v", hostname, err), ""
+	}
+	if result.ProcessID == "" {
+		return "", ""
+	}
+	if _, err := waitPreviewProcess(ctx, d.client, result.ProcessID, nil); err != nil {
+		return "", fmt.Sprintf("could not see main's deploy %s end: %v", result.ProcessID, err)
+	}
+	return "", ""
 }
 
 // stageRunsCommit reports whether svc's active version was built from commit

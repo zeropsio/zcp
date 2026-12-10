@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 
@@ -405,6 +406,77 @@ func TestPreviewPass_MRMains_DeploysMainWhereNoVersionOfItIs(t *testing.T) {
 	if !slices.Equal(deployed, want) {
 		t.Fatalf("main was deployed to %v, want %v", deployed, want)
 	}
+}
+
+// heldReads holds every read of a service until release closes, counting the
+// reads begun: CommitDeploy's first call, so each deploy the pass runs at once
+// waits there.
+type heldReads struct {
+	*platform.Mock
+	release chan struct{}
+	mu      sync.Mutex
+	begun   int
+}
+
+func (h *heldReads) GetService(ctx context.Context, serviceID string) (*platform.ServiceStack, error) {
+	h.mu.Lock()
+	h.begun++
+	h.mu.Unlock()
+	<-h.release
+	return h.Mock.GetService(ctx, serviceID)
+}
+
+// witness: internal/tools/preview_pass.go | slots := make(chan struct{}, buildsAtOnce) → slots := make(chan struct{}, 1)
+// witness: internal/tools/preview_pass.go | slots := make(chan struct{}, buildsAtOnce) → slots := make(chan struct{}, buildsAtOnce+1)
+func TestPreviewPass_MRTogether_MainsDeployAtMostFiveAtOnce(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		main, older := strings.Repeat("c", 40), strings.Repeat("b", 40)
+		meta := runsTestPair("api", "", "")
+		meta.Stages = nil
+		services := make([]platform.ServiceStack, 0, 6)
+		events := make([]platform.AppVersionEvent, 0, 6)
+		mock := platform.NewMock().WithProject(&platform.Project{ID: "project"})
+		for n := range 6 {
+			svc := runsTestService(fmt.Sprintf("stage%d", n), 3000, fmt.Sprintf("v-%d", n))
+			svc.ProjectID = "project"
+			version := []platform.AppVersionEvent{{ID: svc.ActiveAppVersion.ID, ServiceStackID: svc.ID, Status: platform.AppVersionStatusActive, Name: "zcp " + older}}
+			mock.WithServiceAppVersions(svc.ID, version)
+			services, events = append(services, svc), append(events, version...)
+			meta.Stages = append(meta.Stages, topology.StageRef{Hostname: svc.Name, SetupName: "api"})
+		}
+		mock.WithServices(services).WithAppVersionEvents(events)
+		stateDir := t.TempDir()
+		if err := workflow.WriteServiceMeta(stateDir, meta); err != nil {
+			t.Fatal(err)
+		}
+		client := &heldReads{Mock: mock, release: make(chan struct{})}
+		d := devGitDeps{client: client, stateDir: stateDir, rt: runtime.Info{ProjectID: "project",
+			HQ: &runtime.HQLink{Origin: "https://hq.example", ProjectID: "project", Key: "test-key"}}}
+		app := "app"
+		read := hq.HeardMateRead(hq.MateState{AppID: &app, Repos: []hq.MateRepo{{Name: "api", MainHead: &main}}})
+		done := make(chan []string)
+		go func() { done <- keepMainsOnMain(t.Context(), d, read, app, services) }()
+		synctest.Wait()
+		client.mu.Lock()
+		begun := client.begun
+		client.mu.Unlock()
+		if begun != 5 {
+			t.Errorf("%d of six main's previews began their deploy at once, want five", begun)
+		}
+		close(client.release)
+		// HQ's identity names no organisation, so no deploy source opens:
+		// every deploy ends in its answer, in the stages' order.
+		lines := <-done
+		deployed := make([]string, 0, len(lines))
+		for _, line := range lines {
+			stage, _, _ := strings.Cut(strings.TrimPrefix(line, "could not deploy main to "), ":")
+			deployed = append(deployed, stage)
+		}
+		if want := []string{"stage0", "stage1", "stage2", "stage3", "stage4", "stage5"}; !slices.Equal(deployed, want) {
+			t.Errorf("main was deployed to %v, want %v", deployed, want)
+		}
+	})
 }
 
 // witness: internal/tools/mate_runs.go | 		return mate.RunWaking → 		return mate.RunAsleep
