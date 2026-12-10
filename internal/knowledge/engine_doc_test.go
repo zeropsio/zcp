@@ -138,6 +138,62 @@ func TestParseDocument_Title(t *testing.T) {
 	}
 }
 
+// --- Guides & Decisions Embed Tests ---
+
+func TestStore_GuidesEmbedded(t *testing.T) {
+	store := newTestStore(t)
+	// The docs pages that zcp names in briefings, validators and skills.
+	guideURIs := []string{
+		"zerops://docs/features/env-variables",
+		"zerops://docs/features/scaling",
+		"zerops://docs/features/pipeline",
+		"zerops://docs/object-storage/how-to/access",
+		"zerops://docs/references/networking/public-access",
+		"zerops://docs/references/networking/internal-access",
+		"zerops://docs/zerops-yaml/specification",
+		"zerops://docs/agents/production-checklist",
+		"zerops://docs/seaweedfs/overview",
+		"zerops://docs/storage/overview",
+	}
+	for _, uri := range guideURIs {
+		doc, err := store.Get(uri)
+		if err != nil {
+			t.Errorf("guide %s not found: %v", uri, err)
+			continue
+		}
+		if len(doc.Content) < 50 {
+			t.Errorf("guide %s content too short (%d bytes)", uri, len(doc.Content))
+		}
+		if doc.Title == "" {
+			t.Errorf("guide %s has no title", uri)
+		}
+	}
+}
+
+func TestStore_DecisionsEmbedded(t *testing.T) {
+	store := newTestStore(t)
+	decisionURIs := []string{
+		"zerops://docs/agents/choose-database",
+		"zerops://docs/agents/choose-cache",
+		"zerops://docs/agents/choose-queue",
+		"zerops://docs/agents/choose-search",
+		"zerops://docs/agents/choose-runtime-base",
+	}
+	for _, uri := range decisionURIs {
+		doc, err := store.Get(uri)
+		if err != nil {
+			t.Errorf("decision %s not found: %v", uri, err)
+			continue
+		}
+		if len(doc.Content) < 50 {
+			t.Errorf("decision %s content too short (%d bytes)", uri, len(doc.Content))
+		}
+		if doc.Title == "" {
+			t.Errorf("decision %s has no title", uri)
+		}
+	}
+}
+
 func TestSearch_GuideSpecificQueries(t *testing.T) {
 	store := newTestStore(t)
 	tests := []struct {
