@@ -40,7 +40,7 @@ func TestMateStatus_LocalStartup_CapabilityWithoutNetwork(t *testing.T) {
 	if calls.Load() != 0 {
 		t.Fatalf("startup made %d network calls", calls.Load())
 	}
-	if result.Updater.Protocol != 1 || result.Updater.Phase != "idle" {
+	if result.Updater.Protocol != 2 || result.Updater.Phase != "idle" {
 		t.Fatalf("startup capability=%+v", result.Updater)
 	}
 }
@@ -74,7 +74,7 @@ func TestMateUpdate_WorkerStarted_ReportsPendingDecision(t *testing.T) {
 			t.Fatalf("exit = %d, want 0", code)
 		}
 	})
-	if want := "mate: keep job started; it restarts the Mate once the Mate agrees (zcp mate status)\n"; stderr != want {
+	if want := "mate: updater started; it updates once the Mate is idle (zcp mate status)\n"; stderr != want {
 		t.Errorf("update output = %q, want %q", stderr, want)
 	}
 }

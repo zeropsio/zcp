@@ -12,26 +12,6 @@ import (
 
 const downloadTimeout = 30 * time.Second
 
-// copyFile overwrites dst with contents of src, preserving dst's path.
-func copyFile(src, dst string) error {
-	in, err := os.Open(src)
-	if err != nil {
-		return fmt.Errorf("open source: %w", err)
-	}
-	defer in.Close()
-
-	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_TRUNC, 0o755)
-	if err != nil {
-		return fmt.Errorf("open target: %w", err)
-	}
-
-	if _, err := io.Copy(out, in); err != nil {
-		out.Close()
-		return fmt.Errorf("copy: %w", err)
-	}
-	return out.Close()
-}
-
 // CanWrite checks if the process can create files in dir.
 func CanWrite(dir string) bool {
 	f, err := os.CreateTemp(dir, ".zcp-write-test-*")
@@ -73,17 +53,12 @@ func Apply(ctx context.Context, info *Info, binaryPath string, client *http.Clie
 		return fmt.Errorf("download: HTTP %d", resp.StatusCode)
 	}
 
-	// Write to temp file in same directory for atomic rename.
-	// If the directory is not writable (e.g. /usr/local/bin/ as non-root),
-	// fall back to os.TempDir() and copy-based replacement.
+	// A temp file in the binary's own directory, renamed over it: the binary is always one whole
+	// file (design INV-W). A directory this process cannot write is the error.
 	dir := filepath.Dir(binaryPath)
 	tmp, err := os.CreateTemp(dir, "zcp-update-*")
-	sameFS := err == nil
-	if !sameFS {
-		tmp, err = os.CreateTemp("", "zcp-update-*")
-	}
 	if err != nil {
-		return fmt.Errorf("create temp file: %w", err)
+		return fmt.Errorf("create temp file in %s: %w", dir, err)
 	}
 	tmpPath := tmp.Name()
 
@@ -106,18 +81,9 @@ func Apply(ctx context.Context, info *Info, binaryPath string, client *http.Clie
 		return fmt.Errorf("chmod: %w", err)
 	}
 
-	if sameFS {
-		// Atomic rename (same filesystem).
-		if err := os.Rename(tmpPath, binaryPath); err != nil {
-			return fmt.Errorf("replace binary: %w", err)
-		}
-		tmpPath = "" // prevent deferred removal
-		return nil
-	}
-
-	// Cross-filesystem fallback: overwrite binary in place.
-	if err := copyFile(tmpPath, binaryPath); err != nil {
+	if err := os.Rename(tmpPath, binaryPath); err != nil {
 		return fmt.Errorf("replace binary: %w", err)
 	}
+	tmpPath = "" // prevent deferred removal
 	return nil
 }

@@ -8,17 +8,12 @@
 package main
 
 import (
-	"context"
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
-
-	"github.com/zeropsio/zcp/internal/mate"
 )
 
 // zcpReleaseServer is the zcp release source (GitHub's releases/latest, as
@@ -44,28 +39,6 @@ func zcpReleaseServer(t *testing.T, tag string) *atomic.Int32 {
 	return &calls
 }
 
-// readinessTransport answers the Mate's loopback updater readiness the way
-// one kind of Mate does — 404 for a Mate older than updater protocol 1 — and
-// counts the asks; every other request goes through.
-type readinessTransport struct {
-	status   int
-	body     string
-	err      error
-	calls    *atomic.Int32
-	fallback http.RoundTripper
-}
-
-func (p readinessTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	if req.URL.Path != "/api/mate/update/readiness" {
-		return p.fallback.RoundTrip(req)
-	}
-	p.calls.Add(1)
-	if p.err != nil {
-		return nil, p.err
-	}
-	return &http.Response{StatusCode: p.status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(p.body)), Request: req}, nil
-}
-
 // mateStatusJSON is the part of `zcp mate status --json` these tests read, with
 // the raw keys so an absent key is told from a zero one.
 type mateStatusJSON struct {
@@ -74,9 +47,7 @@ type mateStatusJSON struct {
 		Latest    string `json:"latest"`
 		Behind    bool   `json:"behind"`
 	} `json:"zcp"`
-	RestartNeeded bool   `json:"restartNeeded"`
-	Why           string `json:"why"`
-	raw           map[string]json.RawMessage
+	raw map[string]json.RawMessage
 }
 
 func decodeStatus(t *testing.T, stdout string) mateStatusJSON {
@@ -91,24 +62,6 @@ func decodeStatus(t *testing.T, stdout string) mateStatusJSON {
 	return got
 }
 
-// checkRestart: restartNeeded is always present, why only when it is true.
-func checkRestart(t *testing.T, got mateStatusJSON, wantRestart bool, wantWhy string) {
-	t.Helper()
-	if _, ok := got.raw["restartNeeded"]; !ok {
-		t.Error(`status has no "restartNeeded" key; it is always present`)
-	}
-	if got.RestartNeeded != wantRestart {
-		t.Errorf("restartNeeded = %v, want %v", got.RestartNeeded, wantRestart)
-	}
-	_, hasWhy := got.raw["why"]
-	switch {
-	case wantRestart && got.Why != wantWhy:
-		t.Errorf("why = %q, want %q", got.Why, wantWhy)
-	case !wantRestart && hasWhy:
-		t.Errorf("why = %q present while no restart is needed", got.Why)
-	}
-}
-
 // TestRunMateStatus_ZCPRelease_BehindFromTheCachedLatest: status always
 // reports this zcp, against the release install.sh installs, read from its
 // source on every status; --local answers from the release an earlier status
@@ -120,24 +73,22 @@ func TestRunMateStatus_ZCPRelease_BehindFromTheCachedLatest(t *testing.T) {
 		behind            bool
 	}
 	tests := []struct {
-		name        string
-		installed   string   // this zcp's version
-		lastRead    string   // the release an earlier status read ("" = none)
-		source      string   // what the release source answers now ("" = it fails)
-		args        []string // after "status"
-		wantZCP     zcpWant
-		wantRestart bool
-		wantWhy     string
-		wantCalls   int32 // asks of the release source by this status
+		name      string
+		installed string   // this zcp's version
+		lastRead  string   // the release an earlier status read ("" = none)
+		source    string   // what the release source answers now ("" = it fails)
+		args      []string // after "status"
+		wantZCP   zcpWant
+		wantCalls int32 // asks of the release source by this status
 	}{
 		{"latest unknown", "v9.220.0", "", "", []string{"--json"},
-			zcpWant{"v9.220.0", "", false}, false, "", 1},
+			zcpWant{"v9.220.0", "", false}, 1},
 		{"local reads only the last read", "v9.220.0", "v9.226.0", "v9.227.0", []string{"--json", "--local"},
-			zcpWant{"v9.220.0", "v9.226.0", true}, true, "zcp v9.226.0 is out; a restart installs it", 0},
+			zcpWant{"v9.220.0", "v9.226.0", true}, 0},
 		{"local with nothing read is unknown", "v9.220.0", "", "v9.227.0", []string{"--json", "--local"},
-			zcpWant{"v9.220.0", "", false}, false, "", 0},
+			zcpWant{"v9.220.0", "", false}, 0},
 		{"unpinned dev build is behind a release", "dev", "v9.226.0", "v9.227.0", []string{"--json"},
-			zcpWant{"dev", "v9.227.0", true}, true, "zcp v9.227.0 is out; a restart installs it", 1},
+			zcpWant{"dev", "v9.227.0", true}, 1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -169,87 +120,8 @@ func TestRunMateStatus_ZCPRelease_BehindFromTheCachedLatest(t *testing.T) {
 					t.Errorf("zcp = %s has no %q key; installed, latest and behind are always present", got.raw["zcp"], key)
 				}
 			}
-			checkRestart(t, got, tt.wantRestart, tt.wantWhy)
 			if n := calls.Load(); n != tt.wantCalls {
 				t.Errorf("release source asked %d times, want %d", n, tt.wantCalls)
-			}
-		})
-	}
-}
-
-// TestRunMateStatus_RestartNeeded_ZCPBehindOrMateWithoutUpdater: a restart is
-// needed when zcp is behind (the restart installs the latest) or when the
-// running Mate answers its loopback updater readiness with 404 — older than
-// protocol 1 — while a newer Mate is out, which the restart installs. Only an
-// exact 404 says so; an unknown answer is no reason. The Mate is asked only
-// in an enabled Mate container, and never by --local.
-func TestRunMateStatus_RestartNeeded_ZCPBehindOrMateWithoutUpdater(t *testing.T) {
-	tests := []struct {
-		name        string
-		zcp         string // this zcp's version
-		release     string // the zcp release install.sh installs
-		status      int    // the Mate's readiness answer
-		body        string
-		err         error
-		mateEnabled bool
-		args        []string // after "status"
-		wantRestart bool
-		wantWhy     string
-		wantProbes  int32
-	}{
-		{"zcp behind", "v9.220.0", "v9.226.0", http.StatusOK, `{"protocol":1}`, nil, true, []string{"--json"},
-			true, "zcp v9.226.0 is out; a restart installs it", 1},
-		{"mate without updater protocol 1", "v9.226.0", "v9.226.0", http.StatusNotFound, "not found", nil, true, []string{"--json"},
-			true, "mate 0.14.0 has no updater; a restart installs mate " + manifestVersion, 1},
-		{"zcp behind and mate without updater", "v9.220.0", "v9.226.0", http.StatusNotFound, "not found", nil, true, []string{"--json"},
-			true, "zcp v9.226.0 is out and mate 0.14.0 has no updater; a restart installs both", 1},
-		{"mate with updater protocol 1, zcp current", "v9.226.0", "v9.226.0", http.StatusOK, `{"protocol":1}`, nil, true, []string{"--json"},
-			false, "", 1},
-		{"mate updater unknown is no reason", "v9.226.0", "v9.226.0", 0, "", context.DeadlineExceeded, true, []string{"--json"},
-			false, "", 1},
-		{"mate answering another status is no reason", "v9.226.0", "v9.226.0", http.StatusServiceUnavailable, "starting", nil, true, []string{"--json"},
-			false, "", 1},
-		{"mate gate off never asks the Mate", "v9.226.0", "v9.226.0", http.StatusNotFound, "not found", nil, false, []string{"--json"},
-			false, "", 0},
-		{"local never asks the Mate", "v9.226.0", "v9.226.0", http.StatusNotFound, "not found", nil, true, []string{"--json", "--local"},
-			false, "", 0},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if !tt.mateEnabled {
-				if _, err := os.Stat(mate.LiveEnvStorePath); err == nil {
-					t.Skip("this host's live env store decides the Mate gate")
-				}
-			}
-			home := t.TempDir()
-			t.Setenv("HOME", home)
-			if tt.mateEnabled {
-				containerEnv(t)
-			} else {
-				t.Setenv("serviceId", "")
-				t.Setenv("ZCP_MATE_ENABLED", "")
-			}
-			seedInstalledBundle(t, home, "0.14.0")
-			manifestAndTarballServer(t)
-			zcpReleaseServer(t, tt.release)
-			var probes atomic.Int32
-			old := http.DefaultTransport
-			http.DefaultTransport = readinessTransport{tt.status, tt.body, tt.err, &probes, old}
-			t.Cleanup(func() { http.DefaultTransport = old })
-
-			// A first status reads both releases, so --local has a manifest
-			// and a release to answer from.
-			captureStdout(t, func() { runMateStatusFor([]string{"--json"}, tt.zcp) })
-			probes.Store(0)
-
-			stdout := captureStdout(t, func() {
-				if code := runMateStatusFor(tt.args, tt.zcp); code != 0 {
-					t.Errorf("exit %d, want 0", code)
-				}
-			})
-			checkRestart(t, decodeStatus(t, stdout), tt.wantRestart, tt.wantWhy)
-			if n := probes.Load(); n != tt.wantProbes {
-				t.Errorf("Mate readiness asked %d times, want %d", n, tt.wantProbes)
 			}
 		})
 	}
@@ -265,7 +137,7 @@ func TestRunMateStatus_Text_ZCPBehind_OneAddedLine(t *testing.T) {
 		release   string
 		want      string // the zcp line ("" = none)
 	}{
-		{"behind", "v9.220.0", "v9.226.0", "zcp: installed v9.220.0, v9.226.0 available; a restart installs it"},
+		{"behind", "v9.220.0", "v9.226.0", "zcp: installed v9.220.0, v9.226.0 available; the updater installs it once the Mate is idle"},
 		{"current", "v9.226.0", "v9.226.0", ""},
 	}
 	for _, tt := range tests {

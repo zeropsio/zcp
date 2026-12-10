@@ -110,9 +110,12 @@ jobs:
           pattern: zcp-*
           merge-multiple: true
 
-      - name: Checksum the lease supervisor
+      # The in-place updater checks its download against zcp-linux-amd64.sha256 (internal/update/asset.go).
+      - name: Checksum the lease supervisor and the container binary
         working-directory: ./builds
-        run: sha256sum zcp-devsup-linux-amd64 > zcp-devsup-linux-amd64.sha256
+        run: |
+          sha256sum zcp-devsup-linux-amd64 > zcp-devsup-linux-amd64.sha256
+          sha256sum zcp-linux-amd64 > zcp-linux-amd64.sha256
 
       - name: Create GitHub release
         env:
@@ -123,3 +126,4 @@ jobs:
           --repo "${{ github.repository }}"
           --title "${{ github.ref_name }}"
           --generate-notes
+          $(grep -qx prerelease RELEASE-CHANNEL 2>/dev/null && echo --prerelease)

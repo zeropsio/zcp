@@ -12,6 +12,14 @@
 
 set -e
 
+# A Mate container that crossed to the in-place updater keeps its committed zcp: the updater alone
+# replaces /usr/local/bin/zcp, after judging the new one (docs/spec-mate.md §2.9). An absolute
+# path, since initCommands run this as root with HOME=/.
+if [ -e /home/zerops/.zcp/zcp/last-good ]; then
+  echo "zcp: the in-place updater owns this container's zcp; installing nothing" >&2
+  exit 0
+fi
+
 case $(uname -sm) in
 "Darwin x86_64") target="darwin-amd64" ;;
 "Darwin arm64") target="darwin-arm64" ;;

@@ -9,6 +9,7 @@
 package adapters
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -307,6 +308,9 @@ func HasPath(data map[string]any, path ...string) bool {
 // new content — never a half-written file. Mirrors the pattern in
 // init.upsertManagedSection so behavior is consistent across the codebase.
 func atomicWrite(path string, data []byte) error {
+	if old, err := os.ReadFile(path); err == nil && bytes.Equal(old, data) {
+		return nil // write on change: a reconcile with nothing new touches no file (design §2.1)
+	}
 	dir := filepath.Dir(path)
 	if err := EnsureDir(dir); err != nil {
 		return err

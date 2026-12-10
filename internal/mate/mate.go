@@ -5,11 +5,12 @@
 // environment contract the mate server reads to recognise a Zerops project.
 //
 // mate rides in the zcp binary rather than in the platform's zcp@1 recipe: it is
-// installed and supervised by `zcp init` (a `run.init` command) and reached
-// through nginx on the container's existing 8080 origin. That is what lets a
-// plain service restart — which re-runs the recipe's install.sh and picks up
-// the latest zcp release — turn mate on for a container that predates it,
-// without a single platform-side change.
+// installed at birth by `zcp init` (a `run.init` command), supervised as
+// zerops@mate.service, and reached through nginx on the container's existing
+// 8080 origin. After birth zcp and the Mate update in place: the updater
+// (internal/updater, `zcp-update.service`) installs, judges and commits or
+// rolls back each new release while the container keeps running
+// (docs/spec-mate.md §2.1e, §2.9 step 7).
 //
 // Kept to stdlib plus internal/runtime (the container's home rule),
 // internal/schema (the canonical API host) and internal/hq (HQ identity and
@@ -38,6 +39,7 @@ import (
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/schema"
+	"github.com/zeropsio/zcp/internal/update"
 )
 
 const (
@@ -73,21 +75,18 @@ const (
 	// zerops@mate.service. Same primitive as the sshfs mounts.
 	UnitName = "mate"
 
-	// KeepUnitName names the keep job's systemd units (docs/spec-mate.md
-	// §2.1d): the template service zcp-mate-fuse@<way>.service and its timer.
-	KeepUnitName = "zcp-mate-fuse"
-
 	// UnitFilePath is where `zsc unit create` writes the unit file. Its
 	// presence is how `zcp init` tells "already registered" from "first boot"
 	// — `zsc unit` has only create and remove, no idempotent upsert.
 	UnitFilePath = "/usr/lib/systemd/system/zerops@" + UnitName + ".service"
 
-	// UnitCommand is the ExecStart `zsc unit create` is handed. It stays a
-	// bare verb on purpose: a unit's command is frozen at creation and units
-	// survive a container restart, so everything that can change between
-	// releases (the argv, the environment) must be resolved by this process
-	// at start time, never baked into the unit file.
-	UnitCommand = "zcp service start " + UnitName
+	// UnitCommand is the ExecStart `zsc unit create` is handed: the zcp store's
+	// last-good, the one zcp a judge passed (in-place updater design §2.1, INV2),
+	// which execs a zcp candidate only while the update record judges it. A
+	// unit's command is frozen at creation and units survive a container restart,
+	// so everything else that can change between releases (the argv, the
+	// environment) is resolved by this process at start time.
+	UnitCommand = update.MateHome + "/.zcp/zcp/last-good/zcp service start " + UnitName
 
 	// WorkspaceDir is the working directory mate bootstraps its project from:
 	// the same /var/www every zcp agent already works in, with each mounted

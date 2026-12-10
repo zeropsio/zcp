@@ -77,7 +77,7 @@ type mState struct {
 type mutation string
 
 func (s *mState) record() Record {
-	r := Record{Phase: s.Rec.Phase, To: verName[s.Rec.To], Failed: verName[s.Failed]}
+	r := Record{Phase: s.Rec.Phase, What: WhatZCP, To: verName[s.Rec.To], Failed: verName[s.Failed]}
 	if s.Rec.DrainBoot >= 0 {
 		r.DrainBootID = fmt.Sprint("m", s.Rec.DrainBoot)
 	}
@@ -103,7 +103,7 @@ func (s *mState) exe(mu mutation) mVer {
 	if mu == "noscope" {
 		boot = s.record().Boot
 	}
-	if ExecTarget(s.record(), boot, verName[s.LastGood]) == "c" {
+	if ExecTarget(s.record(), WhatZCP, boot, verName[s.LastGood]) == "c" {
 		return vC
 	}
 	return s.LastGood
@@ -511,7 +511,7 @@ func fairCycle(mu mutation, comp []mState) string {
 	return fmt.Sprintf("liveness: a fair cycle of %d states never reaches quiescence, e.g. %+v", len(comp), comp[0])
 }
 
-// witness: internal/update/inplace.go | if r.Phase == PhaseJudging && r.Boot == boot && r.To != "" && r.To != lastGood && r.To != r.Failed { → if r.Phase == PhaseJudging && r.To != "" && r.To != lastGood && r.To != r.Failed {
+// witness: internal/update/inplace.go | if r.Phase == PhaseJudging && r.What == what && r.Boot == boot && r.To != "" && r.To != lastGood && r.To != r.Failed { → if r.Phase == PhaseJudging && r.What == what && r.To != "" && r.To != lastGood && r.To != r.Failed {
 func TestInplace_IPModel_EveryInterleavingHolds(t *testing.T) {
 	t.Parallel()
 	quals := map[mQual]string{qGood: "good", qLoops: "loops", qFails: "fails", qHangs: "hangs"}

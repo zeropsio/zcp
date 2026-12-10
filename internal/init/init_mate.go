@@ -74,7 +74,7 @@ func disableMate() error {
 		fmt.Fprintf(os.Stderr, "    ! systemctl stop %s failed (continuing — the unit may already be stopped): %v\n", unit, err)
 	}
 
-	if err := removeMateFuse(); err != nil {
+	if err := removeUpdater(); err != nil {
 		return err
 	}
 	fmt.Fprintf(os.Stderr, "    → removing unit zerops@%s\n", mate.UnitName)
@@ -185,6 +185,5 @@ func ensureMateUnit() error {
 		// A failed disable must not stop the rest of the step.
 		fmt.Fprintf(os.Stderr, "    ! systemctl disable %s failed (boot start may stay enabled): %v\n", unit, err)
 	}
-	ensureMateFuse()
 	return nil
 }

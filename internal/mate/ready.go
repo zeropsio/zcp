@@ -8,11 +8,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/http/httptrace"
 	"net/url"
 	"os"
 	"path/filepath"
-	"sync"
 	"time"
 )
 
@@ -87,12 +85,12 @@ var ErrNotAnswering = errors.New("mate does not answer")
 // DrainUpdate asks the running Mate to prove idle behind its admission barrier.
 // The caller cancels on failure and switches only after this proof succeeds; a
 // failure wrapping ErrNotAnswering has no barrier to cancel.
-func DrainUpdate(version string, automatic bool) (UpdateReadiness, error) {
-	body, err := drainBody(version, automatic)
+func DrainUpdate(ctx context.Context, version string, automatic, force bool) (UpdateReadiness, error) {
+	body, err := drainBody(version, automatic, force)
 	if err != nil {
 		return UpdateReadiness{}, err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), drainBound)
+	ctx, cancel := context.WithTimeout(ctx, drainBound)
 	defer cancel()
 	var drain UpdateReadiness
 	if err := UpdateRequest(ctx, "drain", body, &drain); err != nil {
@@ -104,7 +102,7 @@ func DrainUpdate(version string, automatic bool) (UpdateReadiness, error) {
 		}
 		return drain, fmt.Errorf("drain Mate update: %w", err)
 	}
-	if drain.Protocol != 1 || !drain.Drained || drain.BootID == "" {
+	if !speaksUpdater(drain.Protocol) || !drain.Drained || drain.BootID == "" {
 		return drain, fmt.Errorf("mate did not prove idle before drain deadline")
 	}
 	return drain, nil
@@ -114,61 +112,17 @@ func DrainUpdate(version string, automatic bool) (UpdateReadiness, error) {
 const drainBound = 10*time.Minute + time.Second
 
 // drainBody is a drain request's body for version.
-func drainBody(version string, automatic bool) ([]byte, error) {
+func drainBody(version string, automatic, force bool) ([]byte, error) {
 	body, err := json.Marshal(struct {
 		Version    string `json:"version"`
 		DeadlineMS int    `json:"deadlineMs"`
 		Automatic  bool   `json:"automatic"`
-	}{version, 600000, automatic})
+		Force      bool   `json:"force,omitempty"`
+	}{version, 600000, automatic, force})
 	if err != nil {
 		return nil, fmt.Errorf("encode drain request: %w", err)
 	}
 	return body, nil
-}
-
-// CloseForUpdate closes the running Mate's intake for an operator's forced
-// update (docs/spec-mate.md §2.1d): it posts the attended drain for version
-// and returns once that request is written, without waiting for its answer.
-// The Mate closes intake as it reads the request and reopens it when the
-// request ends unanswered, so intake stays closed only while the request is
-// open. ended is closed when the request ends any way: answered, dropped by a
-// stopping Mate, or its own bound. A request that could not be written is the
-// error, and ended is nil.
-func CloseForUpdate(version string) (ended <-chan struct{}, err error) {
-	body, err := drainBody(version, false)
-	if err != nil {
-		return nil, err
-	}
-	written := make(chan struct{})
-	var once sync.Once
-	trace := &httptrace.ClientTrace{WroteRequest: func(info httptrace.WroteRequestInfo) {
-		if info.Err == nil {
-			once.Do(func() { close(written) })
-		}
-	}}
-	ctx, cancel := context.WithTimeout(httptrace.WithClientTrace(context.Background(), trace), drainBound)
-	done := make(chan struct{})
-	failed := make(chan error, 1)
-	go func() {
-		defer close(done)
-		defer cancel()
-		failed <- UpdateRequest(ctx, "drain", body, nil)
-	}()
-	select {
-	case <-written:
-		return done, nil
-	case err := <-failed:
-		// A request that ended at once was still written when the trace says so.
-		select {
-		case <-written:
-			return done, nil
-		default:
-		}
-		if err == nil {
-			err = errors.New("drain request ended unwritten")
-		}
-		return nil, fmt.Errorf("close Mate intake: %w", err)
-	}
 }
 
 // UpdateHTTPError is a non-200 answer from the loopback updater API.
@@ -191,9 +145,48 @@ func readBootFile() (bootFile, bool) {
 	return f, err == nil && f.Protocol == 1 && f.PID > 0
 }
 
+// speaksUpdater says a loopback answer is of a protocol this zcp reads: 1, or 2 with exit and force
+// (docs/spec-mate.md §2.1e).
+func speaksUpdater(protocol int) bool { return protocol == 1 || protocol == 2 }
+
+// ExitUpdate is the fenced exit (docs/spec-mate.md §2.1e): the Mate whose drain answered bootID
+// latches exiting and ends gracefully. refused is its 409: another boot, or the drain no longer holds.
+func ExitUpdate(ctx context.Context, bootID string) (refused bool, err error) {
+	body, err := json.Marshal(struct {
+		Protocol int    `json:"protocol"`
+		BootID   string `json:"bootId"`
+	}{2, bootID})
+	if err != nil {
+		return false, fmt.Errorf("encode exit request: %w", err)
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	err = UpdateRequest(ctx, "exit", body, nil)
+	var answered *UpdateHTTPError
+	if errors.As(err, &answered) && answered.Status == http.StatusConflict {
+		return true, nil
+	}
+	return false, err
+}
+
+// ReadUpdateReadiness is one loopback readiness read, bounded to 2 s; an answer of a protocol this
+// zcp does not read is an error.
+func ReadUpdateReadiness(ctx context.Context) (UpdateReadiness, error) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	var r UpdateReadiness
+	if err := UpdateRequest(ctx, "readiness", nil, &r); err != nil {
+		return r, err
+	}
+	if !speaksUpdater(r.Protocol) {
+		return r, fmt.Errorf("readiness: protocol %d", r.Protocol)
+	}
+	return r, nil
+}
+
 // PostUpdate sends one request to the loopback updater API, bounded to 5 s.
-func PostUpdate(path string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+func PostUpdate(ctx context.Context, path string) error {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	return UpdateRequest(ctx, path, []byte("{}"), nil)
 }

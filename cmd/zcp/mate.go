@@ -7,7 +7,6 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"os/exec"
 	"slices"
 	"time"
 
@@ -16,6 +15,7 @@ import (
 	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/server"
 	"github.com/zeropsio/zcp/internal/update"
+	"github.com/zeropsio/zcp/internal/updater"
 )
 
 // statusManifestTimeout bounds `zcp mate status`'s manifest fetch — a small
@@ -47,6 +47,8 @@ func runMateCmd(args []string) int {
 		return runMatePin(args[1:])
 	case "fuse":
 		return runMateFuse(args[1:])
+	case "reconcile":
+		return runMateReconcile(args[1:])
 	default:
 		log.Print(usage)
 		return 1
@@ -79,8 +81,6 @@ type mateStatusResult struct {
 	Error           string              `json:"error,omitempty"`
 	Updater         *mate.UpdaterStatus `json:"updater,omitempty"`
 	ZCP             zcpReleaseStatus    `json:"zcp"`
-	RestartNeeded   bool                `json:"restartNeeded"`
-	Why             string              `json:"why,omitempty"`
 	DevPin          *mate.DevPin        `json:"devPin,omitempty"`
 }
 
@@ -130,7 +130,7 @@ func readMateStatus(zcpVersion string, local bool) mateStatusResult {
 	if result.Installed != "" {
 		result.BelowFloor = mate.BelowFloor(result.Installed)
 	}
-	result.Updater = mate.UpdaterStatusOf(versions, readMateFuseRecord().Deferred)
+	result.Updater = updater.Status(update.MateStore(), versions)
 
 	ctx, cancel := context.WithTimeout(context.Background(), statusManifestTimeout)
 	defer cancel()
@@ -152,7 +152,6 @@ func readMateStatus(zcpVersion string, local bool) mateStatusResult {
 	}
 
 	result.ZCP = zcpRelease()
-	result.RestartNeeded, result.Why = restartVerdict(result.ZCP, result.Installed, result.Latest, !local && mateWithoutUpdater(result.UpdateAvailable))
 	return result
 }
 
@@ -184,6 +183,9 @@ func printMateStatus(result mateStatusResult, asJSON bool) {
 	default:
 		fmt.Fprintf(os.Stdout, "mate: installed %s, latest %s\n", installed, result.Latest)
 	}
+	if u := result.Updater; u != nil && u.Phase != mate.PhaseIdle && u.Phase != mate.PhasePostponed {
+		fmt.Fprintf(os.Stdout, "updater: %s%s%s\n", u.Phase, prefixed(" ", u.To), prefixed(" ", u.FailedVersion))
+	}
 	if u := result.Updater; u != nil && u.Phase == mate.PhasePostponed {
 		why := ""
 		if u.PostponedWhy != "" {
@@ -194,16 +196,13 @@ func printMateStatus(result mateStatusResult, asJSON bool) {
 	devZCP := !update.IsRelease(result.ZCP.Installed)
 	switch {
 	case result.ZCP.Behind:
-		fmt.Fprintf(os.Stdout, "zcp: installed %s, %s available; a restart installs it\n", result.ZCP.Installed, result.ZCP.Latest)
+		fmt.Fprintf(os.Stdout, "zcp: installed %s, %s available; the updater installs it once the Mate is idle\n", result.ZCP.Installed, result.ZCP.Latest)
 	case devZCP:
 		latest := result.ZCP.Latest
 		if latest == "" {
 			latest = "unknown"
 		}
 		fmt.Fprintf(os.Stdout, "zcp: installed %s (dev build), latest %s\n", result.ZCP.Installed, latest)
-	}
-	if result.RestartNeeded && !result.ZCP.Behind {
-		fmt.Fprintf(os.Stdout, "restart needed: %s\n", result.Why)
 	}
 	if devZCP || mate.IsDevVersion(result.Installed) {
 		fmt.Fprintln(os.Stdout, devPinLine(result.DevPin))
@@ -336,16 +335,11 @@ type mateUpdateResult struct {
 	Started   bool   `json:"started,omitempty"`
 }
 
-// runMateUpdate runs the keep job now (mate_fuse.go), outside the Mate server
-// that may be calling it: the server's call returns at once while the keep job
-// asks it whether it may restart, which can take the drain's ten minutes.
-// Without --automatic the keep job asks without the organization's policy (a
-// person's or an operator's update); with it, with the policy. `zcp mate
-// update --force` is an operator's forced update: it runs `zcp mate fuse
-// --forced`, which restarts past blockers that are no live work
-// (docs/spec-mate.md §2.1d); with --automatic it is a usage error. A start or
-// another keep run holding the install lock is reported, not waited for.
-// Container-only, with ZCP_MATE_ENABLED on.
+// runMateUpdate asks the in-place updater for a run now (design §2.0.2): a request, then a start of
+// zcp-update.service, so the Mate server that may be calling it gets its answer at once while the
+// updater asks it to drain. Without --automatic the drain asks without the organization's policy (a
+// person's or an operator's update); --force is an operator's forced update, whose drain does not
+// wait for the Mate's work to end. Container-only, with ZCP_MATE_ENABLED on.
 func runMateUpdate(args []string) int {
 	const usage = "usage: zcp mate update [--json] [--automatic|--force]"
 	flags, code, done := commandFlags(usage, args, "--json", "--automatic", "--force")
@@ -357,7 +351,6 @@ func runMateUpdate(args []string) int {
 		return 1
 	}
 	asJSON := flags["--json"]
-
 	rt := runtime.Detect()
 	if !rt.InContainer {
 		return failMateUpdate(asJSON, "zcp mate update only runs inside a Zerops container")
@@ -365,27 +358,13 @@ func runMateUpdate(args []string) int {
 	if !rt.MateEnabled {
 		return failMateUpdate(asJSON, "ZCP_MATE_ENABLED is off — mate is not managed on this container")
 	}
-	unlock, err := mate.LockInstall(0)
-	if err != nil {
-		return failMateUpdate(asJSON, "the Mate is starting or another update is asking it; try again shortly")
+	if !flags["--automatic"] {
+		if err := update.MateStore().AddRequest("", flags["--force"]); err != nil {
+			return failMateUpdate(asJSON, err.Error())
+		}
 	}
-	unlock()
-
-	way := mate.WayAttended
-	switch {
-	case flags["--automatic"]:
-		way = mate.WayAutomatic
-	case flags["--force"]:
-		way = mate.WayForced
-	}
-	unit := mate.KeepUnitName + "@" + string(way) + ".service"
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "sudo", "systemctl", "start", "--no-block", unit)
-	cmd.Stdout = os.Stderr
-	cmd.Stderr = os.Stderr
-	if err := cmd.Run(); err != nil {
-		return failMateUpdate(asJSON, fmt.Sprintf("start %s: %v", unit, err))
+	if err := startUpdater(); err != nil {
+		return failMateUpdate(asJSON, err.Error())
 	}
 	installed, _ := mate.InstalledVersion()
 	printMateUpdateResult(mateUpdateResult{Action: "none", From: installed, Started: true}, asJSON)
@@ -413,5 +392,13 @@ func printMateUpdateResult(result mateUpdateResult, asJSON bool) {
 		log.Printf("mate update: %s", result.Error)
 		return
 	}
-	fmt.Fprintln(os.Stderr, "mate: keep job started; it restarts the Mate once the Mate agrees (zcp mate status)")
+	fmt.Fprintln(os.Stderr, "mate: updater started; it updates once the Mate is idle (zcp mate status)")
+}
+
+// prefixed is s after p, "" for an empty s.
+func prefixed(p, s string) string {
+	if s == "" {
+		return ""
+	}
+	return p + s
 }

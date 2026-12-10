@@ -20,17 +20,38 @@ const (
 	PhaseRollingBack Phase = "rolling_back" // the candidate is marked failed; last-good is brought back
 )
 
+// What a transaction updates: zcp itself or the Mate server (design §2.2, one machine for both).
+const (
+	WhatZCP  = "zcp"
+	WhatMate = "mate"
+)
+
+// CandidateEnv marks a Mate server's boot under judgement (docs/spec-mate.md §2.1e): it admits no
+// work until the commit's cancel.
+const CandidateEnv = "ZCP_UPDATE_CANDIDATE"
+
 // Record is update.json, the one durable state of the updater. It is written (temp, rename, fsync)
 // before each side effect, so the disk always names a state the next run can finish.
 type Record struct {
 	Schema      int       `json:"schema"`
 	Phase       Phase     `json:"phase"`
+	What        string    `json:"what,omitempty"` // WhatZCP or WhatMate while a transaction is in flight
 	To          string    `json:"to,omitempty"`
 	ToSha       string    `json:"toSha,omitempty"`
 	Boot        string    `json:"boot,omitempty"`        // the container boot the candidate is in flight for
 	DrainBootID string    `json:"drainBootId,omitempty"` // the Mate boot whose drain said yes
 	Failed      string    `json:"failed,omitempty"`
-	At          time.Time `json:"at,omitzero"` // the judging write: the judge's deadline counts from it
+	At          time.Time `json:"at,omitzero"` // the last phase write: the judge's deadline counts from judging's
+	// FailedZCP and FailedMate are every rollback's mark per part, written in the same write as Failed,
+	// so staging never offers a marked version again (INV3) whichever part the next transaction moves.
+	FailedZCP  string `json:"failedZcp,omitempty"`
+	FailedMate string `json:"failedMate,omitempty"`
+	// Want is the version a request named (a test prerelease); "" offers the newest release.
+	Want string `json:"want,omitempty"`
+	// Postponed is the Mate's "not now" to the last drain, until the next offer or commit.
+	Postponed    string    `json:"postponed,omitempty"`
+	PostponedAt  time.Time `json:"postponedAt,omitzero"`
+	PostponedFor string    `json:"postponedFor,omitempty"` // the part and version the Mate postponed
 }
 
 // JudgeDeadline bounds a candidate that neither answers nor exits; its miss is a slow but good candidate
@@ -87,10 +108,11 @@ const (
 	ActRollBack                  // write rolling_back{failed: to}: from here the exec rule names last-good
 )
 
-// ExecTarget is the exec rule of zerops@mate's ExecStart (last-good's zcp): it names the candidate to
-// exec only while the record holds it in flight for this container boot, else "" (last-good runs).
-func ExecTarget(r Record, boot, lastGood string) string {
-	if r.Phase == PhaseJudging && r.Boot == boot && r.To != "" && r.To != lastGood && r.To != r.Failed {
+// ExecTarget is the exec rule of zerops@mate's ExecStart (last-good's zcp) and of the Mate's start
+// job: it names the candidate of part what (WhatZCP, WhatMate) to start only while the record holds it
+// in flight for this container boot, else "" (that part's last-good runs).
+func ExecTarget(r Record, what, boot, lastGood string) string {
+	if r.Phase == PhaseJudging && r.What == what && r.Boot == boot && r.To != "" && r.To != lastGood && r.To != r.Failed {
 		return r.To
 	}
 	return ""

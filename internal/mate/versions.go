@@ -1,7 +1,6 @@
 package mate
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -106,37 +105,17 @@ func canBeLastGood(version string) bool {
 	return !IsDevVersion(version) && !VersionOlder(version, MinimumMateVersion)
 }
 
-// writeFailedVersion records version as the newest version that did not come
-// up: written under a temporary name and renamed, so a crash leaves the old
-// record or the new one.
-func writeFailedVersion(version string) error {
-	tmp := FailedVersionPath() + ".tmp"
-	if err := os.WriteFile(tmp, []byte(version+"\n"), 0o600); err != nil {
-		return fmt.Errorf("write failed version: %w", err)
+// SetLastGood points the Mate's last-good at the installed version v: the updater's commit of a Mate
+// candidate (design §2.2), the one writer of it after birth.
+func SetLastGood(v string) error {
+	if _, err := installedVersionIn(VersionDir(v)); err != nil {
+		return fmt.Errorf("set Mate last-good to %s: %w", v, err)
 	}
-	if err := os.Rename(tmp, FailedVersionPath()); err != nil {
-		_ = os.Remove(tmp)
-		return fmt.Errorf("record failed version: %w", err)
+	if err := replaceLink(LastGoodLink(), VersionDir(v)); err != nil {
+		return err
 	}
-	return syncPrefix()
-}
-
-// forgetFailedVersion drops a failed version that version has left behind.
-func forgetFailedVersion(version string) error {
-	raw, err := os.ReadFile(FailedVersionPath())
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("read failed version: %w", err)
-	}
-	if VersionOlder(version, strings.TrimSpace(string(raw))) {
-		return nil
-	}
-	if err := os.Remove(FailedVersionPath()); err != nil && !os.IsNotExist(err) {
-		return fmt.Errorf("forget failed version: %w", err)
-	}
-	return syncPrefix()
+	pruneOldVersions(v)
+	return nil
 }
 
 func replaceLink(link, dir string) error {

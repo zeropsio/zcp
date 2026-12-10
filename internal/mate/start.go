@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"os"
 	"time"
+
+	"github.com/zeropsio/zcp/internal/update"
 )
 
 // BootWindow is how long a Mate's boot may go without a receipt of progress
@@ -27,9 +29,10 @@ const StartStageTimeout = time.Minute
 // decided whether that version came up. The start job is the only installer
 // and the only writer of current, last-good and the failed version.
 type Start struct {
-	version  string
-	lastGood string
-	unlock   func()
+	version   string
+	birth     bool
+	candidate bool
+	unlock    func()
 }
 
 // BeginStart readies the start job's launch. Under the install lock, taken
@@ -44,10 +47,19 @@ func BeginStart(logf func(format string, args ...any)) (*Start, error) {
 	if err != nil {
 		logf("%v; starting current as it is", err)
 		unlock = func() {}
-	} else {
-		switchToVersionToRun(logf)
 	}
+	s := &Start{unlock: unlock}
 	v := ReadVersions()
+	switch {
+	case err != nil:
+	case v.LastGood == "":
+		s.birth = true
+		switchToVersionToRun(logf)
+	case IsDevVersion(v.Current) && v.DevPin != nil:
+	default:
+		s.candidate = pointAtRecorded(v, logf)
+	}
+	v = ReadVersions()
 	if v.Current == "" {
 		unlock()
 		return nil, errors.New("no Mate is installed, and none could be")
@@ -58,7 +70,29 @@ func BeginStart(logf func(format string, args ...any)) (*Start, error) {
 	}
 	// Every boot receipt afterwards is this launch's server's.
 	_ = os.Remove(BootFilePath())
-	return &Start{version: v.Current, lastGood: v.LastGood, unlock: unlock}, nil
+	s.version = v.Current
+	return s, nil
+}
+
+// pointAtRecorded points current at the version the updater's record chooses (INV-M): the Mate
+// candidate it judges in this boot, otherwise last-good. Current is only its projection, read by the
+// launch's binary path; the record and last-good alone decide. It says the launch is a candidate.
+func pointAtRecorded(v Versions, logf func(format string, args ...any)) bool {
+	run, candidate := v.LastGood, false
+	rec, err := update.MateStore().ReadRecord()
+	if err != nil {
+		logf("update record: %v; starting last-good %s", err, v.LastGood)
+	} else if to := update.ExecTarget(rec, update.WhatMate, update.BootID(), v.LastGood); to != "" {
+		run, candidate = to, true
+	}
+	if run != v.Current {
+		if err := activate(VersionDir(run)); err != nil {
+			logf("switch to %s: %v; starting current %q", run, err, v.Current)
+			return false
+		}
+		logf("switched current %q -> %s", v.Current, run)
+	}
+	return candidate
 }
 
 // switchToVersionToRun points current at the version to run, downloading it
@@ -106,6 +140,9 @@ func switchToVersionToRun(logf func(format string, args ...any)) {
 // Version is the version this start launches.
 func (s *Start) Version() string { return s.version }
 
+// Candidate says this start launches a Mate candidate the updater judges.
+func (s *Start) Candidate() bool { return s.candidate }
+
 // Judge follows the launched server, child, until it is up or its boot ends,
 // then records the verdict and lets go of the install lock. Up: last-good
 // names the version. Not up: the server is ended; a version newer than
@@ -152,45 +189,23 @@ func (s *Start) Judge(child *os.Process, exited <-chan bool) error {
 	return s.down(err)
 }
 
+// up records a birth's version as last-good; after birth the updater alone moves last-good (its
+// commit), so a later start writes nothing.
 func (s *Start) up() error {
-	if !canBeLastGood(s.version) {
+	if !s.birth || !canBeLastGood(s.version) {
 		return nil
 	}
-	if s.version != s.lastGood {
-		if err := replaceLink(LastGoodLink(), VersionDir(s.version)); err != nil {
-			return fmt.Errorf("%s is up, last-good unchanged: %w", s.version, err)
-		}
-	}
-	if err := forgetFailedVersion(s.version); err != nil {
-		return err
+	if err := replaceLink(LastGoodLink(), VersionDir(s.version)); err != nil {
+		return fmt.Errorf("%s is up, last-good unchanged: %w", s.version, err)
 	}
 	pruneOldVersions(s.version)
 	return nil
 }
 
+// down switches nothing: a birth retries its install on the next start, and a candidate that does not
+// come up is the updater's to roll back (its judge reads the unit's restarts and deadline).
 func (s *Start) down(cause error) error {
-	if !s.switchesBack() {
-		return fmt.Errorf("%s did not come up: %w; nothing switched", s.version, cause)
-	}
-	// The switch back does not wait on the record: a failed version that
-	// could not be written still returns current to last-good, so the next
-	// start runs last-good rather than the version that did not come up.
-	recordErr := writeFailedVersion(s.version)
-	if err := activate(VersionDir(s.lastGood)); err != nil {
-		return errors.Join(fmt.Errorf("%s did not come up: %w", s.version, cause), recordErr, err)
-	}
-	if recordErr != nil {
-		return errors.Join(fmt.Errorf("%s did not come up: %w; %s starts next", s.version, cause, s.lastGood), recordErr)
-	}
-	return fmt.Errorf("%s did not come up: %w; %s starts next", s.version, cause, s.lastGood)
-}
-
-// switchesBack says a version that did not come up is remembered as failed and
-// left for last-good: a release newer than a last-good that refuses state a
-// newer version wrote.
-func (s *Start) switchesBack() bool {
-	return s.lastGood != "" && !IsDevVersion(s.version) && VersionOlder(s.lastGood, s.version) &&
-		!BelowFloor(s.lastGood)
+	return fmt.Errorf("%s did not come up: %w", s.version, cause)
 }
 
 // waitUp waits until the server process server answers on the local port with
@@ -214,7 +229,7 @@ func waitUp(version string, server int, window time.Duration, ended func() bool)
 		var r UpdateReadiness
 		answer := UpdateRequest(ctx, "readiness", nil, &r)
 		cancel()
-		if answer == nil && r.Protocol == 1 {
+		if answer == nil && speaksUpdater(r.Protocol) {
 			if r.Version == version {
 				return nil
 			}
@@ -253,7 +268,7 @@ func ServerThere(window time.Duration) (version string, there bool) {
 		var r UpdateReadiness
 		err := UpdateRequest(ctx, "readiness", nil, &r)
 		cancel()
-		if err == nil && r.Protocol == 1 {
+		if err == nil && speaksUpdater(r.Protocol) {
 			return r.Version, true
 		}
 		if f, ok := readBootFile(); ok && (!seen || f.PID != first.PID || f.Progress > first.Progress) {

@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"sort"
 	"strings"
 	"syscall"
@@ -19,6 +20,7 @@ import (
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/tools"
+	"github.com/zeropsio/zcp/internal/update"
 )
 
 // ErrMateDisabled is returned by Start("mate") when ZCP_MATE_ENABLED is off. Named
@@ -173,7 +175,11 @@ func mateFlagEnabled(storePath string) bool {
 // pairing behaviour, which is a diagnosable state. A unit that refuses to
 // launch is not.
 func mateExtraEnv() []string {
-	return append(mergeMateEnv(mate.LiveEnvStorePath, mate.EnvFilePath()), mate.LaunchEnvLines()...)
+	env := append(mergeMateEnv(mate.LiveEnvStorePath, mate.EnvFilePath()), mate.LaunchEnvLines()...)
+	if mateCandidate {
+		env = append(env, update.CandidateEnv+"=1")
+	}
+	return env
 }
 
 // mergeMateEnv reads and merges the live env store and the T3CODE_* env file
@@ -220,6 +226,37 @@ func mergeEnvLines(store, file []string) []string {
 	return append(merged, file...)
 }
 
+// mateCandidate says this launch runs a Mate candidate the updater judges; a zcp candidate carries
+// the mark in its inherited environment (execZCPCandidate).
+var mateCandidate bool
+
+// execZCPCandidate is the exec rule (design §2.1): the unit's ExecStart is last-good's zcp, which
+// becomes the zcp candidate the record judges in this boot, marked ZCP_UPDATE_CANDIDATE. Any other
+// record, a later boot or a failed candidate starts last-good, so a restart never resurrects one.
+// It returns only when no exec is due or the exec failed.
+func execZCPCandidate() error {
+	store := update.MateStore()
+	rec, err := store.ReadRecord()
+	if err != nil {
+		return err
+	}
+	to := update.ExecTarget(rec, update.WhatZCP, update.BootID(), store.LastGood())
+	if to == "" {
+		return nil
+	}
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	bin := store.Binary(to)
+	if resolved, err := filepath.EvalSymlinks(self); err == nil && resolved == bin {
+		return nil
+	}
+	fmt.Fprintf(os.Stderr, "[zcp] service mate: zcp candidate %s\n", to)
+	env := append(os.Environ(), update.CandidateEnv+"=1")
+	return syscall.Exec(bin, append([]string{bin}, os.Args[1:]...), env)
+}
+
 // mateStartJob is the Mate unit's start job (docs/spec-mate.md §2.1a): the
 // status file and the dev services' git first, then the version to run
 // (mate.BeginStart). The returned watch judges whether the launched server
@@ -233,6 +270,7 @@ func mateStartJob() (childWatch, error) {
 	if err != nil {
 		return nil, fmt.Errorf("start mate: %w", err)
 	}
+	mateCandidate = start.Candidate()
 	return func(child *os.Process, exited <-chan bool) {
 		if err := start.Judge(child, exited); err != nil {
 			fmt.Fprintf(os.Stderr, "[zcp] service mate: %v\n", err)
@@ -419,6 +457,9 @@ func Start(name string) error {
 		}
 	}
 	if name == mate.UnitName {
+		if err := execZCPCandidate(); err != nil {
+			fmt.Fprintf(os.Stderr, "[zcp] service mate: %v; starting with this zcp\n", err)
+		}
 		release, err := hq.LockMateState(hq.MateStateLockPath())
 		if err != nil {
 			return fmt.Errorf("start mate: %w", err)

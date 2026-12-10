@@ -117,7 +117,7 @@ func cliDispatch() map[string]func(rest []string, cfg telemetry.Config) int {
 		},
 		"preview": func(rest []string, _ telemetry.Config) int { return runPreviewCmd(rest) },
 		"self": func(rest []string, _ telemetry.Config) int {
-			return runSelfCmd(rest, os.Stdout, mate.LiveLookup(mate.LiveEnvStorePath), newSelfRestartClient)
+			return runSelfCmd(rest, os.Stdout, mate.LiveLookup(mate.LiveEnvStorePath))
 		},
 		"eval": func(rest []string, _ telemetry.Config) int {
 			// Preserve main's capture-scoped eval path: try the scoped-capture
@@ -191,6 +191,12 @@ func runInitCmd(args []string) int {
 		return code
 	}
 	rt := runtime.Detect()
+	// The crossing to the in-place updater goes first, before any step that can fail (design Part 5).
+	if rt.InContainer && rt.MateEnabled {
+		if err := crossToUpdater(false); err != nil {
+			fmt.Fprintf(os.Stderr, "  ! in-place updater: %v\n    (continuing — the next boot or the old keep timer crosses again)\n", err)
+		}
+	}
 	// Ahead of the steps, so an init that fails still retires them.
 	retireDevServerKeeperAtBoot(context.Background(), rt, platform.NewSystemUnits(), os.Stderr)
 	// `--guided` is a user-only flag: record the local per-project
@@ -269,6 +275,18 @@ func printVersion() {
 }
 
 func runUpdate(args []string) int {
+	if len(args) == 1 && args[0] == runVerbName {
+		return runUpdateRun()
+	}
+	if update.MateStore().Crossed() {
+		if len(args) == 1 && update.IsRelease(args[0]) {
+			return requestUpdate(args[0], false)
+		}
+		if _, code, done := commandFlags("usage: zcp update [vX.Y.Z]", args); done {
+			return code
+		}
+		return requestUpdate("", false)
+	}
 	if _, code, done := commandFlags("usage: zcp update", args); done {
 		return code
 	}

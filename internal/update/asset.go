@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // HoldAsset installs an asset of the running release at dest. Only verified
@@ -64,6 +65,53 @@ func (c *Checker) HoldAsset(ctx context.Context, name, dest string) error {
 		return fmt.Errorf("hold %s: %w", name, err)
 	}
 	return nil
+}
+
+// StageBinary downloads release tag's binary for this platform to dst (temp, rename), checked against
+// the release's .sha256 when it ships one; a release without one is checked by the caller's smoke only.
+func (c *Checker) StageBinary(ctx context.Context, tag, dst string) error {
+	const bound = 5 * time.Minute
+	ctx, cancel := context.WithTimeout(ctx, bound)
+	defer cancel()
+	client := *c.HTTPClient
+	client.Timeout = bound
+	target := c.downloadURL(tag)
+	sum := ""
+	if status, _, err := c.head(ctx, target+".sha256"); err == nil && status < http.StatusBadRequest {
+		if sum, err = assetChecksum(ctx, &client, target+".sha256"); err != nil {
+			return fmt.Errorf("read zcp %s checksum: %w", tag, err)
+		}
+	}
+	body, err := openReleaseAsset(ctx, &client, target)
+	if err != nil {
+		return fmt.Errorf("download zcp %s: %w", tag, err)
+	}
+	defer body.Close()
+	dir := filepath.Dir(dst)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return fmt.Errorf("stage zcp %s: %w", tag, err)
+	}
+	tmp, err := os.CreateTemp(dir, ".zcp-*")
+	if err != nil {
+		return fmt.Errorf("stage zcp %s: %w", tag, err)
+	}
+	defer os.Remove(tmp.Name())
+	hash := sha256.New()
+	_, copyErr := io.Copy(io.MultiWriter(tmp, hash), body)
+	syncErr := tmp.Sync()
+	if err := errors.Join(copyErr, syncErr, tmp.Close()); err != nil {
+		return fmt.Errorf("write zcp %s: %w", tag, err)
+	}
+	if sum != "" && !strings.EqualFold(hex.EncodeToString(hash.Sum(nil)), sum) {
+		return fmt.Errorf("SHA-256 mismatch for zcp %s", tag)
+	}
+	if err := os.Chmod(tmp.Name(), 0o755); err != nil {
+		return fmt.Errorf("stage zcp %s: %w", tag, err)
+	}
+	if err := os.Rename(tmp.Name(), dst); err != nil {
+		return fmt.Errorf("stage zcp %s: %w", tag, err)
+	}
+	return syncDir(dir)
 }
 
 func assetChecksum(ctx context.Context, client *http.Client, target string) (string, error) {
