@@ -47,14 +47,14 @@ type CheckLogAnswer struct {
 }
 
 // FailingChecks reads the Mate's open change's failing checks from HQ.
-func (c Client) FailingChecks(ctx context.Context, repo string, number int) (ChecksAnswer, error) {
+func (c Client) FailingChecks(ctx context.Context, number int) (ChecksAnswer, error) {
 	var answer ChecksAnswer
-	err := c.call.json(ctx, http.MethodGet, changePath(repo, number)+"/checks", c.authorization(), nil, &answer)
+	err := c.call.json(ctx, http.MethodGet, changePath(number)+"/checks", c.authorization(), nil, &answer)
 	return answer, err
 }
 
 // CheckLog reads one check's log with only the query fields supplied.
-func (c Client) CheckLog(ctx context.Context, repo string, number int, check int64, query CheckLogQuery) (CheckLogAnswer, error) {
+func (c Client) CheckLog(ctx context.Context, number int, check int64, query CheckLogQuery) (CheckLogAnswer, error) {
 	values := url.Values{}
 	if query.From != nil {
 		values.Set("from", strconv.FormatInt(*query.From, 10))
@@ -65,7 +65,7 @@ func (c Client) CheckLog(ctx context.Context, repo string, number int, check int
 	if query.Match != nil {
 		values.Set("match", *query.Match)
 	}
-	path := changePath(repo, number) + "/checks/" + strconv.FormatInt(check, 10) + "/log"
+	path := changePath(number) + "/checks/" + strconv.FormatInt(check, 10) + "/log"
 	if len(values) > 0 {
 		path += "?" + values.Encode()
 	}

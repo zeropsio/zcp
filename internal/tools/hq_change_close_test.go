@@ -79,7 +79,7 @@ func TestCloseChange_OwnByBranch(t *testing.T) {
 	}
 	closes := 0
 	for _, n := range []int{1, 2} {
-		closes += lab.hq.callCount(fmt.Sprintf("POST /api/mate/changes/appdev/%d/close", n))
+		closes += lab.hq.callCount(fmt.Sprintf("POST /api/mate/changes/%d/close", n))
 	}
 	if all := closeCalls(lab.hq); all != closes {
 		t.Errorf("HQ was asked to close %d change(s) besides this Mate's #1 and #2", all-closes)

@@ -94,7 +94,7 @@ func TestClient_OpenChange_DecodesTheChangeHQOpenedOrHeld(t *testing.T) {
 	}
 }
 
-// describedSample is HQ's answer to PATCH /api/mate/changes/appdev/3: the
+// describedSample is HQ's answer to PATCH /api/mate/changes/3: the
 // change, pushed, with the words the Mate wrote about it.
 const describedSample = `{"appId":"0b6e7c1e-8f7a-4a52-9d1c-2f1f5d0a3c11","repo":"appdev","number":3,` +
 	`"mateProjectId":"p-mate","title":"Add a todo list","body":"Adds a list.\n\n![the list](https://hq.example/a.png)",` +
@@ -118,14 +118,14 @@ func TestClient_EditChange_SendsOnlyWhatChanges(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			client, calls := answering(t, describedSample)
-			change, err := client.EditChange(context.Background(), "appdev", 3, tt.edit)
+			change, err := client.EditChange(context.Background(), 3, tt.edit)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if change.Number != 3 || change.Head == nil || *change.Head != "4b825dc642cb6eb9a060e54bf8d69288fbee4904" || change.Mergeability != "clean" {
 				t.Errorf("change = %+v", change)
 			}
-			want := hqCall{http.MethodPatch, "/api/mate/changes/appdev/3", "Project good", "application/json", tt.wantBody}
+			want := hqCall{http.MethodPatch, "/api/mate/changes/3", "Project good", "application/json", tt.wantBody}
 			if len(*calls) != 1 || (*calls)[0] != want {
 				t.Errorf("calls = %+v, want [%+v]", *calls, want)
 			}
@@ -136,22 +136,22 @@ func TestClient_EditChange_SendsOnlyWhatChanges(t *testing.T) {
 func TestClient_Attach_SendsThePictureItselfAsAPNG(t *testing.T) {
 	t.Parallel()
 	client, calls := answering(t,
-		`{"id":"7f1c2a90-3d4e-4b5f-8a6b-9c0d1e2f3a4b","path":"/api/apps/0b6e7c1e-8f7a-4a52-9d1c-2f1f5d0a3c11/changes/appdev/3/attachments/7f1c2a90-3d4e-4b5f-8a6b-9c0d1e2f3a4b"}`)
+		`{"id":"7f1c2a90-3d4e-4b5f-8a6b-9c0d1e2f3a4b","path":"/api/apps/0b6e7c1e-8f7a-4a52-9d1c-2f1f5d0a3c11/changes/3/attachments/7f1c2a90-3d4e-4b5f-8a6b-9c0d1e2f3a4b"}`)
 	png := "\x89PNG\r\n\x1a\nthe picture"
 
-	got, err := client.Attach(context.Background(), "appdev", 3, []byte(png))
+	got, err := client.Attach(context.Background(), 3, []byte(png))
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := Attachment{
 		StateRev: 1,
 		ID:       "7f1c2a90-3d4e-4b5f-8a6b-9c0d1e2f3a4b",
-		Path:     "/api/apps/0b6e7c1e-8f7a-4a52-9d1c-2f1f5d0a3c11/changes/appdev/3/attachments/7f1c2a90-3d4e-4b5f-8a6b-9c0d1e2f3a4b",
+		Path:     "/api/apps/0b6e7c1e-8f7a-4a52-9d1c-2f1f5d0a3c11/changes/3/attachments/7f1c2a90-3d4e-4b5f-8a6b-9c0d1e2f3a4b",
 	}
 	if got != want {
 		t.Errorf("attachment = %+v, want %+v", got, want)
 	}
-	wantCall := hqCall{http.MethodPost, "/api/mate/changes/appdev/3/attachments", "Project good", "image/png", png}
+	wantCall := hqCall{http.MethodPost, "/api/mate/changes/3/attachments", "Project good", "image/png", png}
 	if len(*calls) != 1 || (*calls)[0] != wantCall {
 		t.Errorf("calls = %+v, want [%+v]", *calls, wantCall)
 	}
@@ -381,9 +381,9 @@ func TestClient_Addresses(t *testing.T) {
 			t.Fatal(err)
 		}
 		for got, want := range map[string]string{
-			client.Address():                    "https://hq.example",
-			client.ChangeURL("a1", "appdev", 3): "https://hq.example/changes/a1/appdev/3",
-			client.AttachmentURL("/api/apps/a1/changes/appdev/3/attachments/x"): "https://hq.example/api/apps/a1/changes/appdev/3/attachments/x",
+			client.Address():          "https://hq.example",
+			client.ChangeURL("a1", 3): "https://hq.example/changes/a1/3",
+			client.AttachmentURL("/api/apps/a1/changes/3/attachments/x"): "https://hq.example/api/apps/a1/changes/3/attachments/x",
 		} {
 			if got != want {
 				t.Errorf("%s: got %q, want %q", address, got, want)
@@ -438,7 +438,7 @@ func TestClient_OpenChange_NamesTheAgentsBranch(t *testing.T) {
 	}
 }
 
-// closedSample is HQ's answer to POST /api/mate/changes/appdev/3/close: the
+// closedSample is HQ's answer to POST /api/mate/changes/3/close: the
 // change, closed without merging, its branch kept.
 const closedSample = `{"appId":"0b6e7c1e-8f7a-4a52-9d1c-2f1f5d0a3c11","repo":"appdev","number":3,` +
 	`"mateProjectId":"p-mate","title":"Add a todo list","branch":"add-list","body":"",` +
@@ -447,13 +447,13 @@ const closedSample = `{"appId":"0b6e7c1e-8f7a-4a52-9d1c-2f1f5d0a3c11","repo":"ap
 	`"mergeability":"clean","behind":false}`
 
 // TestClient_CloseChange_PostsTheCloseOfTheMatesOwnChange: a Mate closes its
-// own open change by POST /api/mate/changes/:repo/:n/close, as the Mate, and
+// own open change by POST /api/mate/changes/:n/close, as the Mate, and
 // reads the change closed.
 func TestClient_CloseChange_PostsTheCloseOfTheMatesOwnChange(t *testing.T) {
 	t.Parallel()
 	client, calls := answering(t, closedSample)
 
-	change, err := client.CloseChange(context.Background(), "appdev", 3)
+	change, err := client.CloseChange(context.Background(), 3)
 
 	if err != nil {
 		t.Fatal(err)
@@ -461,7 +461,7 @@ func TestClient_CloseChange_PostsTheCloseOfTheMatesOwnChange(t *testing.T) {
 	if change.State != ChangeClosed || change.Number != 3 || change.Branch != "add-list" {
 		t.Errorf("change = %+v, want #3 on add-list closed", change)
 	}
-	wantCall := hqCall{http.MethodPost, "/api/mate/changes/appdev/3/close", "Project good", "application/json", `{}`}
+	wantCall := hqCall{http.MethodPost, "/api/mate/changes/3/close", "Project good", "application/json", `{}`}
 	if len(*calls) != 1 || (*calls)[0] != wantCall {
 		t.Errorf("calls = %+v, want [%+v]", *calls, wantCall)
 	}

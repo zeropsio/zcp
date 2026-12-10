@@ -147,7 +147,7 @@ func handleOpenChange(
 		_ = recordHQChange(stateDir, target.AppID, target.Repo, h.Number, branch, titleOf(h), workflow.HQChangeFromHanded, 0)
 		result.Branch, result.PullRequest = branch, h.Number
 		result.Holds = h.Holds
-		result.PullRequestURL = hqc.ChangeURL(target.AppID, target.Repo, h.Number)
+		result.PullRequestURL = hqc.ChangeURL(target.AppID, h.Number)
 		result.Message = sentenceOf(handedWork(route, h)) + fmt.Sprintf(" It holds the work on %q, so nothing else was opened.", branch)
 		if workcopy == nil {
 			result.Message += ` Write what it does and how you checked it with zerops_workflow action="describe-change" description="…" (markdown).`
@@ -176,7 +176,7 @@ func handleOpenChange(
 	}
 	number := opened.Change.Number
 	result.PullRequest, result.Created = number, opened.Created
-	result.PullRequestURL = hqc.ChangeURL(target.AppID, target.Repo, number)
+	result.PullRequestURL = hqc.ChangeURL(target.AppID, number)
 	result.Task = opening.Task
 	result.Branch = opened.Change.Branch
 	result.Holds = opened.Change.Holds

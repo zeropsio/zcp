@@ -497,11 +497,11 @@ func handleGroupRecipeService(
 			fmt.Sprintf("The service proposal was not made: this Mate's change #%d in the recipe repository %q (%q) is open, and this Mate keeps one recipe proposal open at a time.",
 				written.other.number, hq.RecipeRepo, written.other.title),
 			fmt.Sprintf("Retry once change #%d is merged or closed (%s).", written.other.number,
-				comp.hqc.ChangeURL(comp.appID, hq.RecipeRepo, written.other.number))), WithRecoveryStatus()), nil, nil
+				comp.hqc.ChangeURL(comp.appID, written.other.number))), WithRecoveryStatus()), nil, nil
 	}
 	if written.number != 0 {
 		result["change"] = written.number
-		result["changeUrl"] = comp.hqc.ChangeURL(comp.appID, hq.RecipeRepo, written.number)
+		result["changeUrl"] = comp.hqc.ChangeURL(comp.appID, written.number)
 	}
 	if len(edits) == 0 {
 		message := fmt.Sprintf("The tiers on %q of the recipe repository %q already carry %s as this Mate runs it — nothing to propose.", hqBase, hq.RecipeRepo, what)
@@ -544,7 +544,7 @@ func withdrawRecipeService(ctx context.Context, comp groupRecipeComposition, ope
 	if written.edited {
 		return recipeEditedRefusal("The withdrawal of "+host+"'s proposal", comp, written)
 	}
-	url := comp.hqc.ChangeURL(comp.appID, hq.RecipeRepo, written.number)
+	url := comp.hqc.ChangeURL(comp.appID, written.number)
 	return jsonResult(map[string]any{
 		"groupRepo": hq.RecipeRepo,
 		"change":    written.number,
@@ -591,9 +591,9 @@ func recipeNewPartsTurn(ctx context.Context, comp groupRecipeComposition) (line 
 	case written.other != nil && slices.ContainsFunc(recipeTitleHosts(written.other.title), func(host string) bool { return slices.Contains(hosts, host) }):
 		// A part's own proposal, the agent's service= call, carries some of
 		// them: status names that change.
-		parts.Change, parts.ChangeURL = written.other.number, comp.hqc.ChangeURL(comp.appID, hq.RecipeRepo, written.other.number)
+		parts.Change, parts.ChangeURL = written.other.number, comp.hqc.ChangeURL(comp.appID, written.other.number)
 	case written.number != 0 && written.other == nil:
-		parts.Change, parts.ChangeURL = written.number, comp.hqc.ChangeURL(comp.appID, hq.RecipeRepo, written.number)
+		parts.Change, parts.ChangeURL = written.number, comp.hqc.ChangeURL(comp.appID, written.number)
 	}
 	switch {
 	case written.other != nil:

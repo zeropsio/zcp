@@ -135,7 +135,7 @@ func groupRecipeEdit(ctx context.Context, httpClient ops.HTTPDoer, rt runtime.In
 	// the one open.
 	if open := openRecipeChange(state); open != nil {
 		result.Change, result.Branch = open.Number, open.Branch
-		result.ChangeURL = hqc.ChangeURL(appID, hq.RecipeRepo, open.Number)
+		result.ChangeURL = hqc.ChangeURL(appID, open.Number)
 		result.Message = recipeEditOnOpen(result, titleOf(*open), branch)
 		return result, nil
 	}
@@ -162,7 +162,7 @@ func groupRecipeEdit(ctx context.Context, httpClient ops.HTTPDoer, rt runtime.In
 	if err := recordHQChange(stateDir, appID, hq.RecipeRepo, number, result.Branch, opened.Change.Title, workflow.HQChangeFromOpen, opened.StateRev); err != nil {
 		return none, refuse(platform.ErrAPIError, fmt.Sprintf("HQ answered recipe change #%d open, but zcp could not record it (%v).", number, err), "Restore access to the local state directory and call again.")
 	}
-	result.ChangeURL = hqc.ChangeURL(appID, hq.RecipeRepo, number)
+	result.ChangeURL = hqc.ChangeURL(appID, number)
 	if !opened.Created {
 		result.Message = recipeEditOnOpen(result, opened.Change.Title, branch)
 		return result, nil

@@ -615,7 +615,7 @@ func TestOpenChange_OpensTheChangeOnTheAgentsOwnBranch(t *testing.T) {
 	if isError || !answer.Created || answer.PullRequest != 1 || answer.Branch != "fix-login" {
 		t.Fatalf("want change #1 opened on fix-login, got: %s", text)
 	}
-	if !strings.Contains(answer.PullRequestURL, "/appdev/") || !strings.Contains(answer.Message, `action="describe-change"`) {
+	if !strings.HasSuffix(answer.PullRequestURL, "/changes/"+labApp+"/1") || !strings.Contains(answer.Message, `action="describe-change"`) {
 		t.Errorf("the answer names no link or next step: %s", text)
 	}
 	if kept := lab.kept(1); kept == nil || kept.Branch != "fix-login" {

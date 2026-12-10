@@ -22,7 +22,7 @@ type checkLogDoer func(*http.Request) (*http.Response, error)
 
 func (d checkLogDoer) Do(r *http.Request) (*http.Response, error) { return d(r) }
 
-// witness: internal/tools/hq_check_log.go | client.FailingChecks(ctx, in.Repo, in.Change) → client.FailingChecks(ctx, in.Repo, in.Change+1)
+// witness: internal/tools/hq_check_log.go | client.FailingChecks(ctx, in.Change) → client.FailingChecks(ctx, in.Change+1)
 func TestCheckLog_KL1_AsksHQForTheChecksOrOneChecksLog(t *testing.T) {
 	// non-parallel: opening the live identity also reads the process environment.
 	const listAnswer = `{"head":"abc123","checks":[]}`
@@ -33,14 +33,14 @@ func TestCheckLog_KL1_AsksHQForTheChecksOrOneChecksLog(t *testing.T) {
 		status               int
 		wantError            bool
 	}{
-		{"list", "/api/mate/changes/app/7/checks", listAnswer, map[string]any{"repo": "app", "change": 7}, 200, false},
-		{"range", "/api/mate/changes/app/7/checks/138175492335/log?from=300&to=340", logAnswer, map[string]any{"repo": "app", "change": 7, "check": int64(138175492335), "from": 300, "to": 340}, 200, false},
-		{"last lines", "/api/mate/changes/app/7/checks/138175492335/log", logAnswer, map[string]any{"repo": "app", "change": 7, "check": int64(138175492335)}, 200, false},
-		{"superseded log", "/api/mate/changes/app/7/checks/42/log", `{"check":{"id":42,"name":"build"},"head":"old","whole":true,"entries":[]}`, map[string]any{"repo": "app", "change": 7, "check": 42}, 200, false},
-		{"review setup", "/api/mate/changes/app/7/checks", `{"head":"new","checks":[],"previewBuild":{"head":"new","parts":[{"part":"stage","setup":"api","stage":"stage.example","outcome":"failed","phase":"health","reason":"unhealthy","probe":{"url":"https://stage.example/health","status":503,"at":"2026-11-26T20:00:00Z"}}]}}`, map[string]any{"repo": "app", "change": 7, "setup": "api"}, 200, false},
-		{"pattern", "/api/mate/changes/app/7/checks/138175492335/log?match=fail%7Cerror", logAnswer, map[string]any{"repo": "app", "change": 7, "check": int64(138175492335), "match": "fail|error"}, 200, false},
-		{"invalid values reach HQ", "/api/mate/changes/app/7/checks/0/log?from=0&match=", `{"code":"invalid","reason":"check"}`, map[string]any{"repo": "app", "change": 7, "check": 0, "from": 0, "match": ""}, 400, true},
-		{"unavailable is not retried", "/api/mate/changes/app/7/checks", `{"code":"unavailable"}`, map[string]any{"repo": "app", "change": 7}, 503, true},
+		{"list", "/api/mate/changes/7/checks", listAnswer, map[string]any{"repo": "app", "change": 7}, 200, false},
+		{"range", "/api/mate/changes/7/checks/138175492335/log?from=300&to=340", logAnswer, map[string]any{"repo": "app", "change": 7, "check": int64(138175492335), "from": 300, "to": 340}, 200, false},
+		{"last lines", "/api/mate/changes/7/checks/138175492335/log", logAnswer, map[string]any{"repo": "app", "change": 7, "check": int64(138175492335)}, 200, false},
+		{"superseded log", "/api/mate/changes/7/checks/42/log", `{"check":{"id":42,"name":"build"},"head":"old","whole":true,"entries":[]}`, map[string]any{"repo": "app", "change": 7, "check": 42}, 200, false},
+		{"review setup", "/api/mate/changes/7/checks", `{"head":"new","checks":[],"previewBuild":{"head":"new","parts":[{"part":"stage","setup":"api","stage":"stage.example","outcome":"failed","phase":"health","reason":"unhealthy","probe":{"url":"https://stage.example/health","status":503,"at":"2026-11-26T20:00:00Z"}}]}}`, map[string]any{"repo": "app", "change": 7, "setup": "api"}, 200, false},
+		{"pattern", "/api/mate/changes/7/checks/138175492335/log?match=fail%7Cerror", logAnswer, map[string]any{"repo": "app", "change": 7, "check": int64(138175492335), "match": "fail|error"}, 200, false},
+		{"invalid values reach HQ", "/api/mate/changes/7/checks/0/log?from=0&match=", `{"code":"invalid","reason":"check"}`, map[string]any{"repo": "app", "change": 7, "check": 0, "from": 0, "match": ""}, 400, true},
+		{"unavailable is not retried", "/api/mate/changes/7/checks", `{"code":"unavailable"}`, map[string]any{"repo": "app", "change": 7}, 503, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -56,7 +56,7 @@ func TestCheckLog_KL1_AsksHQForTheChecksOrOneChecksLog(t *testing.T) {
 					authorized   bool
 				}{r.Method, r.URL.RequestURI(), r.Header.Get("Authorization") == "Project unit-key"})
 				mu.Unlock()
-				if _, isCheck := tt.args["check"]; isCheck && r.URL.RequestURI() == "/api/mate/changes/app/7/checks" && tt.status == 200 {
+				if _, isCheck := tt.args["check"]; isCheck && r.URL.RequestURI() == "/api/mate/changes/7/checks" && tt.status == 200 {
 					return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(listAnswer))}, nil
 				}
 				return &http.Response{StatusCode: tt.status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(tt.response))}, nil
@@ -107,7 +107,7 @@ func TestCheckLog_KL1_AsksHQForTheChecksOrOneChecksLog(t *testing.T) {
 			if len(requests) != wantCount || requests[0].method != http.MethodGet || requests[0].path != tt.path || !requests[0].authorized {
 				t.Errorf("requests = %+v, want authorized GET %s and, after a log, the current checks", requests, tt.path)
 			}
-			if wantCount == 2 && len(requests) == 2 && (requests[1].method != http.MethodGet || requests[1].path != "/api/mate/changes/app/7/checks" || !requests[1].authorized) {
+			if wantCount == 2 && len(requests) == 2 && (requests[1].method != http.MethodGet || requests[1].path != "/api/mate/changes/7/checks" || !requests[1].authorized) {
 				t.Errorf("current checks request = %+v", requests[1])
 			}
 		})
@@ -179,7 +179,7 @@ func TestCheckLog_KLRepair_ReadsOnlyTheFailedRevisionAndPreservesReadiness(t *te
 				t.Fatal(err)
 			}
 			doer := checkLogDoer(func(req *http.Request) (*http.Response, error) {
-				if req.Method != http.MethodGet || req.URL.Path != "/api/mate/changes/code/6/checks" {
+				if req.Method != http.MethodGet || req.URL.Path != "/api/mate/changes/6/checks" {
 					t.Errorf("unexpected request %s %s", req.Method, req.URL.Path)
 				}
 				return previewTestAnswer(string(body)), nil
@@ -364,7 +364,7 @@ func TestCheckLog_KL6_SaysTheChangeStateInHQsRefusal(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, err = client.FailingChecks(context.Background(), "app", 7)
+			_, err = client.FailingChecks(context.Background(), 7)
 			if got := checkLogRefusal(7, err); got != tt.want {
 				t.Errorf("refusal = %q, want %q", got, tt.want)
 			}

@@ -211,7 +211,7 @@ func TestGroupRecipe_ProposedAsTheMatesChange(t *testing.T) {
 	if outcome.Blocked != "" || !outcome.Created || !outcome.Committed || outcome.Change != 1 {
 		t.Fatalf("outcome = %+v", outcome)
 	}
-	if want := lab.hq.srv.URL + "/changes/" + labApp + "/group/1"; outcome.ChangeURL != want || !strings.Contains(outcome.Line, want) {
+	if want := lab.hq.srv.URL + "/changes/" + labApp + "/1"; outcome.ChangeURL != want || !strings.Contains(outcome.Line, want) {
 		t.Errorf("change address = %q in %q, want %q", outcome.ChangeURL, outcome.Line, want)
 	}
 	if change := lab.hq.changeIn(hq.RecipeRepo, 1); change == nil || change.Title != hq.RecipeProposalTitle || change.Body != "" {
@@ -653,12 +653,12 @@ func TestHandleGroupRecipe_Table(t *testing.T) {
 	}{
 		{
 			name:     "proposed",
-			wantText: []string{`"groupRepo":"group"`, `"change":1`, "/changes/" + labApp + "/group/1", recipeBranch(1)},
+			wantText: []string{`"groupRepo":"group"`, `"change":1`, "/changes/" + labApp + "/1", recipeBranch(1)},
 		},
 		{
 			name:     "asked again, nothing changed — still answers with the change",
 			twice:    true,
-			wantText: []string{"already proposed", "change #1", "/changes/" + labApp + "/group/1"},
+			wantText: []string{"already proposed", "change #1", "/changes/" + labApp + "/1"},
 		},
 		// E2E F15: told that zcp "never proposes over" a tier on main, the agent
 		// reported a scale it was asked to carry into the recipe as blocked. A

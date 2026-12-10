@@ -242,7 +242,7 @@ func groupRecipeProposals(ctx context.Context, comp groupRecipeComposition, outc
 	open := openRecipeChange(comp.state)
 	if open != nil {
 		outcome.Change = open.Number
-		outcome.ChangeURL = comp.hqc.ChangeURL(comp.appID, hq.RecipeRepo, open.Number)
+		outcome.ChangeURL = comp.hqc.ChangeURL(comp.appID, open.Number)
 	}
 	var missing, replaced []recipe.File
 	written, err := writeRecipeChange(ctx, comp, open, hq.RecipeProposalTitle,
@@ -281,7 +281,7 @@ func groupRecipeProposals(ctx context.Context, comp groupRecipeComposition, outc
 		// The change is the Mate's agent's or a person's now: zcp proposes
 		// nothing on it, and says so on every pass while it stays open.
 		outcome.Change, outcome.Branch = written.number, written.branch
-		outcome.ChangeURL = comp.hqc.ChangeURL(comp.appID, hq.RecipeRepo, written.number)
+		outcome.ChangeURL = comp.hqc.ChangeURL(comp.appID, written.number)
 		outcome.Line = recipeEditedLine(outcome.Change, outcome.ChangeURL)
 		return outcome
 	}
@@ -303,7 +303,7 @@ func groupRecipeProposals(ctx context.Context, comp groupRecipeComposition, outc
 	outcome.Committed = written.pushed
 	if written.number != 0 {
 		outcome.Change, outcome.Created = written.number, written.created
-		outcome.ChangeURL = comp.hqc.ChangeURL(comp.appID, hq.RecipeRepo, written.number)
+		outcome.ChangeURL = comp.hqc.ChangeURL(comp.appID, written.number)
 		outcome.Branch = written.branch
 	}
 	switch {

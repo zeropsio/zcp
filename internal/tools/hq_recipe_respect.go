@@ -138,7 +138,7 @@ func recipeEditedLine(number int, url string) string {
 // proposal") refused because the Mate's change it would go on holds a commit
 // zcp did not write.
 func recipeEditedRefusal(what string, comp groupRecipeComposition, written recipeWrite) *mcp.CallToolResult {
-	url := comp.hqc.ChangeURL(comp.appID, hq.RecipeRepo, written.number)
+	url := comp.hqc.ChangeURL(comp.appID, written.number)
 	return convertError(platform.NewPlatformError(platform.ErrInvalidParameter,
 		fmt.Sprintf("%s was not made: this Mate's change #%d in the recipe repository %q holds a commit zcp did not write — the Mate's own edit or a person's — and zcp pushes nothing over it.",
 			what, written.number, hq.RecipeRepo),

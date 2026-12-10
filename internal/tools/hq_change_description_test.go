@@ -211,7 +211,7 @@ func TestDescribeChange(t *testing.T) {
 		{
 			name: "the open change takes the words at once", lab: openedLab,
 			wantBody: describedWords, wantChange: 1,
-			wantText: []string{`"described":true`, `"pullRequest":1`, "/changes/app-1/appdev/1"},
+			wantText: []string{`"described":true`, `"pullRequest":1`, "/changes/app-1/1"},
 		},
 		{
 			name: "the stage half names the pair too", lab: openedLab, service: "appstage",
@@ -527,7 +527,7 @@ func TestDescribeChange_Pictures(t *testing.T) {
 			t.Fatalf("attached %d times, want once per change", len(lab.hq.attachments))
 		}
 		want := `<img alt="The count reads &#34;3 open&#34; &amp; more" width="720" height="405" src="` +
-			lab.hq.srv.URL + `/api/apps/app-1/changes/appdev/1/attachments/att-1">`
+			lab.hq.srv.URL + `/api/apps/app-1/changes/1/attachments/att-1">`
 		if body := lab.hq.change(1).Body; !strings.Contains(body, want) || strings.Contains(body, "]("+id+")") {
 			t.Errorf("published body = %q, want the picture as %s", body, want)
 		}
@@ -646,7 +646,7 @@ func TestDescribeChange_HCRepairHead_DescribesOnlyTheRequestedPushedRepair(t *te
 					return nil, errors.New("unexpected call to HQ")
 				}
 				switch req.Method + " " + req.URL.Path {
-				case "PATCH /api/mate/changes/code/7":
+				case "PATCH /api/mate/changes/7":
 					if err := json.NewDecoder(req.Body).Decode(&edit); err != nil {
 						return nil, fmt.Errorf("decode repair description: %w", err)
 					}

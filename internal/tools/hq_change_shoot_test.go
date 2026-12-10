@@ -68,7 +68,7 @@ func (r *draftPageRunner) Run(_ context.Context, stdin string, _ time.Duration, 
 func TestDescribe_HCShoot_PicturesTheNamedPagesWhereTheDraftRuns(t *testing.T) {
 	// non-parallel: overrides the ops browser runner.
 	const draft = "https://devpool-abc1-9003.prg1.zerops.app"
-	const picturePath = "/api/apps/app/changes/code/7/attachments/att-1"
+	const picturePath = "/api/apps/app/changes/7/attachments/att-1"
 	img := image.NewRGBA(image.Rect(0, 0, 1280, 720))
 	var shot bytes.Buffer
 	if err := png.Encode(&shot, img); err != nil {
@@ -102,7 +102,7 @@ func TestDescribe_HCShoot_PicturesTheNamedPagesWhereTheDraftRuns(t *testing.T) {
 				switch req.Method + " " + req.URL.Path {
 				case "GET /api/mate/changes":
 					return previewTestAnswer(`{"change":` + hqtest.ChangeEditReady + `}`), nil
-				case "POST /api/mate/changes/code/7/attachments":
+				case "POST /api/mate/changes/7/attachments":
 					data, err := io.ReadAll(req.Body)
 					if err != nil {
 						return nil, fmt.Errorf("read attached picture: %w", err)
@@ -111,7 +111,7 @@ func TestDescribe_HCShoot_PicturesTheNamedPagesWhereTheDraftRuns(t *testing.T) {
 					answer := previewTestAnswer(`{"id":"att-1","path":"` + picturePath + `"}`)
 					answer.Header.Set("Mate-State-Rev", "3")
 					return answer, nil
-				case "PATCH /api/mate/changes/code/7":
+				case "PATCH /api/mate/changes/7":
 					if err := json.NewDecoder(req.Body).Decode(&edit); err != nil {
 						return nil, fmt.Errorf("decode description: %w", err)
 					}

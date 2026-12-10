@@ -125,7 +125,7 @@ func TestGroupRecipeEdit_AMergedTierCorrectedOnTheMatesOwnChange_ZcpLeavesItAlon
 	if answer.Branch != wantBranch || !strings.Contains(answer.Message, wantBranch) {
 		t.Errorf("branch = %q, message %q, want the change's branch %q named", answer.Branch, answer.Message, wantBranch)
 	}
-	if answer.ChangeURL != lab.hq.srv.URL+"/changes/"+labApp+"/"+hq.RecipeRepo+"/2" {
+	if answer.ChangeURL != lab.hq.srv.URL+"/changes/"+labApp+"/2" {
 		t.Errorf("changeUrl = %q", answer.ChangeURL)
 	}
 	repoURL, err := hq.RepoURLAt(lab.rt.HQ.Origin, labOrg, labApp, hq.RecipeRepo)

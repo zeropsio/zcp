@@ -46,8 +46,8 @@ type partRepositories interface {
 	OpenScratch(ctx context.Context, appID, repo string) (*hq.Scratch, error)
 	OpenChange(ctx context.Context, repo, title, branch string) (hq.OpenedChange, error)
 	OpenChangeOnBranch(ctx context.Context, repo, branch string) (*hq.Change, error)
-	SeedChange(ctx context.Context, repo string, number int) (hq.Change, error)
-	CloseChange(ctx context.Context, repo string, number int) (hq.Change, error)
+	SeedChange(ctx context.Context, number int) (hq.Change, error)
+	CloseChange(ctx context.Context, number int) (hq.Change, error)
 	ReadMate() hq.MateRead
 }
 
@@ -532,7 +532,7 @@ func (b *pooledBirth) seedOrCheckMain(ctx context.Context, repos partRepositorie
 	}
 
 	b.progress.say(fmt.Sprintf("asking HQ to land seed #%d of %s", change.Number, full))
-	_, seedErr := repos.SeedChange(ctx, repository, change.Number)
+	_, seedErr := repos.SeedChange(ctx, change.Number)
 	if seedErr == nil {
 		return nil
 	}
@@ -543,7 +543,7 @@ func (b *pooledBirth) seedOrCheckMain(ctx context.Context, repos partRepositorie
 	if err != nil || state != ops.SeedMainWritten {
 		return refusal
 	}
-	if err := b.closeOrphanedSeed(ctx, repos, scratch, repository, change.Number, change.Branch); err != nil {
+	if err := b.closeOrphanedSeed(ctx, repos, scratch, change.Number, change.Branch); err != nil {
 		return pooledHQError(fmt.Sprintf("%s's %s was written meanwhile, and seed #%d could not be closed", full, hqBase, change.Number), err)
 	}
 	return checkMainSetups(ctx, scratch, appID, repository, head, parts)
@@ -669,7 +669,7 @@ func (b *pooledBirth) closeSetupLeftOpen(ctx context.Context, repos partReposito
 	if open == nil || open.Title != ops.SetupTitle {
 		return nil
 	}
-	if err := b.closeOrphanedSeed(ctx, repos, scratch, repository, open.Number, open.Branch); err != nil {
+	if err := b.closeOrphanedSeed(ctx, repos, scratch, open.Number, open.Branch); err != nil {
 		return pooledHQError(fmt.Sprintf("%s's %s holds the setups, and setup change #%d could not be closed", full, hqBase, open.Number), err)
 	}
 	return nil
@@ -728,7 +728,7 @@ func (b *pooledBirth) closeSeedsLeftOpen(ctx context.Context, repos partReposito
 		if c.Title == nil || !ops.SeedLeftOpen(*c.Title, c.State) {
 			continue
 		}
-		if err := b.closeOrphanedSeed(ctx, repos, scratch, repository, c.Number, c.Branch); err != nil {
+		if err := b.closeOrphanedSeed(ctx, repos, scratch, c.Number, c.Branch); err != nil {
 			return pooledHQError(fmt.Sprintf("%s's %s holds code, and seed #%d from an earlier run could not be closed", full, hqBase, c.Number), err)
 		}
 	}
@@ -740,7 +740,7 @@ func (b *pooledBirth) closeSeedsLeftOpen(ctx context.Context, repos partReposito
 // main's whole history, so a seed Core landed whose answer was lost — main
 // its head, or a change landed on top of it since — is left as it is. HQ
 // answering the change no longer open is the seed settled, not a failure.
-func (b *pooledBirth) closeOrphanedSeed(ctx context.Context, repos partRepositories, scratch *hq.Scratch, repository string, number int, branch string) error {
+func (b *pooledBirth) closeOrphanedSeed(ctx context.Context, repos partRepositories, scratch *hq.Scratch, number int, branch string) error {
 	main, found, err := scratch.Fetch(ctx, hqBase)
 	if err != nil {
 		return fmt.Errorf("read main's history: %w", err)
@@ -759,7 +759,7 @@ func (b *pooledBirth) closeOrphanedSeed(ctx context.Context, repos partRepositor
 		return nil
 	}
 	b.progress.say(fmt.Sprintf("closing seed #%d because main was written by another", number))
-	if _, err := repos.CloseChange(ctx, repository, number); !ops.SeedCloseDone(err) {
+	if _, err := repos.CloseChange(ctx, number); !ops.SeedCloseDone(err) {
 		return fmt.Errorf("close seed #%d: %w", number, err)
 	}
 	return nil

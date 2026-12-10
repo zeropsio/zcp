@@ -143,8 +143,8 @@ func RepoURLAt(address, orgID, appID, repo string) (string, error) {
 
 // ChangeURL is a change's own address at HQ, which HQ leads into the client:
 // what zcp hands a person (hqChanges.ts changeUrl).
-func (c Client) ChangeURL(appID, repo string, number int) string {
-	return c.Address() + "/changes/" + url.PathEscape(appID) + "/" + url.PathEscape(repo) + "/" + strconv.Itoa(number)
+func (c Client) ChangeURL(appID string, number int) string {
+	return c.Address() + "/changes/" + url.PathEscape(appID) + "/" + strconv.Itoa(number)
 }
 
 // AttachmentURL is where a picture HQ keeps at path is shown from.
@@ -475,16 +475,17 @@ type ChangeEdit struct {
 	ExpectedHead string  `json:"expectedHead,omitempty"`
 }
 
-// EditChange retitles or describes the Mate's open change number in repo.
-func (c Client) EditChange(ctx context.Context, repo string, number int, edit ChangeEdit) (Change, error) {
+// EditChange retitles or describes the Mate's open change number.
+func (c Client) EditChange(ctx context.Context, number int, edit ChangeEdit) (Change, error) {
 	var change Change
-	err := c.call.jsonWithRevision(ctx, http.MethodPatch, changePath(repo, number), c.authorization(), edit, &change, &change.StateRev)
+	err := c.call.jsonWithRevision(ctx, http.MethodPatch, changePath(number), c.authorization(), edit, &change, &change.StateRev)
 	return change, err
 }
 
-// changePath is the Mate's change number in repo, as its API names it.
-func changePath(repo string, number int) string {
-	return "/api/mate/changes/" + url.PathEscape(repo) + "/" + strconv.Itoa(number)
+// changePath is the Mate's change number, as its API names it: a number
+// names one change in its application, whatever repository it touches.
+func changePath(number int) string {
+	return "/api/mate/changes/" + strconv.Itoa(number)
 }
 
 // Attachment is a picture HQ keeps for a change's description: its id, and
@@ -496,31 +497,31 @@ type Attachment struct {
 }
 
 // Attach keeps png, a PNG of at most 20 MiB, for the Mate's open change
-// number in repo.
-func (c Client) Attach(ctx context.Context, repo string, number int, png []byte) (Attachment, error) {
+// number.
+func (c Client) Attach(ctx context.Context, number int, png []byte) (Attachment, error) {
 	var kept Attachment
-	err := c.call.sendWithRevision(ctx, http.MethodPost, changePath(repo, number)+"/attachments", c.authorization(), "image/png", png, &kept, &kept.StateRev)
+	err := c.call.sendWithRevision(ctx, http.MethodPost, changePath(number)+"/attachments", c.authorization(), "image/png", png, &kept, &kept.StateRev)
 	return kept, err
 }
 
-// CloseChange closes the Mate's own open change number in repo without
+// CloseChange closes the Mate's own open change number without
 // merging it: its branch stays, and HQ shows the change closed by its Mate in
 // the change's conversation. HQ refuses a change that is not the Mate's own
 // (403) and one no longer open (409, reason "change_not_open").
-func (c Client) CloseChange(ctx context.Context, repo string, number int) (Change, error) {
+func (c Client) CloseChange(ctx context.Context, number int) (Change, error) {
 	var change Change
-	err := c.call.jsonWithRevision(ctx, http.MethodPost, changePath(repo, number)+"/close", c.authorization(), struct{}{}, &change, &change.StateRev)
+	err := c.call.jsonWithRevision(ctx, http.MethodPost, changePath(number)+"/close", c.authorization(), struct{}{}, &change, &change.StateRev)
 	return change, err
 }
 
-// SeedChange asks HQ to land the Mate's own open change number in repo as
+// SeedChange asks HQ to land the Mate's own open change number as
 // the first change into an empty repository: HQ's Core lands it, with no
 // person, and answers it merged. HQ refuses every other change `409
 // conflict` with its reason, leaving it open (mate-hq spec/protocol.md,
 // "A Mate's ask to land").
-func (c Client) SeedChange(ctx context.Context, repo string, number int) (Change, error) {
+func (c Client) SeedChange(ctx context.Context, number int) (Change, error) {
 	var change Change
-	err := c.call.jsonWithRevision(ctx, http.MethodPost, changePath(repo, number)+"/land", c.authorization(), nil, &change, &change.StateRev)
+	err := c.call.jsonWithRevision(ctx, http.MethodPost, changePath(number)+"/land", c.authorization(), nil, &change, &change.StateRev)
 	return change, err
 }
 

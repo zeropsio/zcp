@@ -172,7 +172,7 @@ func TestKeepPicture_PrunedPictureKeepsItsAddress(t *testing.T) {
 	t.Parallel()
 	start := time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)
 	bounds := pictureBounds{keepFor: 48 * time.Hour, maxBytes: 1 << 20}
-	url := "https://hq.example.invalid/api/apps/a1/changes/appdev/1/attachments/att-1"
+	url := "https://hq.example.invalid/api/apps/a1/changes/1/attachments/att-1"
 	tests := []struct {
 		name          string
 		currentChange int           // the pair's current change, 0 for none
@@ -459,7 +459,7 @@ func TestRecordPictureUpload(t *testing.T) {
 	if _, err := KeepPicture(stateDir, fakePNG(1), 800, 600); err != nil {
 		t.Fatal(err)
 	}
-	const url = "https://hq.example.invalid/api/apps/a1/changes/appdev/9/attachments/3f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b"
+	const url = "https://hq.example.invalid/api/apps/a1/changes/9/attachments/3f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b"
 	if err := RecordPictureUpload(stateDir, "shot-1", "a1/appdev#9", url); err != nil {
 		t.Fatalf("RecordPictureUpload: %v", err)
 	}
@@ -530,7 +530,7 @@ func TestKeepPicture_TheLedgersChangesKeepTheirPictures(t *testing.T) {
 			t.Fatalf("keep picture %d: %v", i, err)
 		}
 	}
-	url := "https://hq.example.invalid/api/apps/a1/changes/appdev/1/attachments/att-1"
+	url := "https://hq.example.invalid/api/apps/a1/changes/1/attachments/att-1"
 	if err := RecordPictureUpload(stateDir, "shot-1", PictureTarget("a1", "appdev", 1), url); err != nil {
 		t.Fatal(err)
 	}

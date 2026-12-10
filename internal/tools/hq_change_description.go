@@ -578,7 +578,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	ref := changeRef{AppID: target.AppID, Repo: target.Repo, Number: number}
 	keepErr := keepChangeDescription(stateDir, ref, pick, text, title, workcopy.head)
 
-	url := hqc.ChangeURL(target.AppID, target.Repo, number)
+	url := hqc.ChangeURL(target.AppID, number)
 	answered, err := putChangeDescription(ctx, hqc, stateDir, ref, text, title, workcopy.head)
 	if err != nil {
 		result := changeDescriptionResult{Service: service, Parts: parts, PullRequest: number, PullRequestURL: url, Kept: true}
@@ -844,7 +844,7 @@ func putChangeDescription(ctx context.Context, hqc hq.Client, stateDir string, r
 		return hq.Change{}, err
 	}
 	edit := descriptionEdit(body, title, head)
-	change, err := hqc.EditChange(ctx, ref.Repo, ref.Number, edit)
+	change, err := hqc.EditChange(ctx, ref.Number, edit)
 	if change.StateRev > 0 {
 		if recordErr := rememberChangeRevision(stateDir, ref, change.StateRev); recordErr != nil {
 			return hq.Change{}, fmt.Errorf("record HQ's write after edit: %w", recordErr)
@@ -904,7 +904,7 @@ func changeBody(ctx context.Context, hqc hq.Client, stateDir string, ref changeR
 				return "", fmt.Errorf("%w: %s is larger than the 20 MiB a picture of a change may be", errCannotAttach, id)
 			}
 			callCtx, cancel := context.WithTimeout(ctx, hqCallTimeout)
-			kept, err := hqc.Attach(callCtx, ref.Repo, ref.Number, png)
+			kept, err := hqc.Attach(callCtx, ref.Number, png)
 			cancel()
 			if kept.StateRev > 0 {
 				if recordErr := rememberChangeRevision(stateDir, ref, kept.StateRev); recordErr != nil {

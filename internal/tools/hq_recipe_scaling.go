@@ -244,11 +244,11 @@ func handleGroupRecipeScaling(
 			fmt.Sprintf("The scaling proposal was not made: this Mate's change #%d in the recipe repository %q (%q) is open, and this Mate keeps one recipe proposal open at a time.",
 				written.other.number, hq.RecipeRepo, written.other.title),
 			fmt.Sprintf("Retry once change #%d is merged or closed (%s).", written.other.number,
-				comp.hqc.ChangeURL(comp.appID, hq.RecipeRepo, written.other.number))), WithRecoveryStatus()), nil, nil
+				comp.hqc.ChangeURL(comp.appID, written.other.number))), WithRecoveryStatus()), nil, nil
 	}
 	if written.number != 0 {
 		result["change"] = written.number
-		result["changeUrl"] = comp.hqc.ChangeURL(comp.appID, hq.RecipeRepo, written.number)
+		result["changeUrl"] = comp.hqc.ChangeURL(comp.appID, written.number)
 	}
 	if len(changed) == 0 {
 		message := fmt.Sprintf("The group recipe on %q of the recipe repository %q already writes %s as this Mate runs it (floors applied), or names no %s — nothing to propose.",

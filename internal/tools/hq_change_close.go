@@ -97,14 +97,14 @@ func handleCloseChange(
 		return jsonResult(result), nil, nil
 	}
 	result.PullRequest = pick.Number
-	result.PullRequestURL = hqc.ChangeURL(target.AppID, target.Repo, pick.Number)
+	result.PullRequestURL = hqc.ChangeURL(target.AppID, pick.Number)
 	release, refusal := holdChange(ctx, stateDir, target, pick.Number, fmt.Sprintf("Nothing was closed for %s in %q", pick.Name, target.Repo), "close-change")
 	if refusal != nil {
 		return refusal, nil, nil
 	}
 	defer release()
 	callCtx, cancel := context.WithTimeout(ctx, hqCallTimeout)
-	closed, err := hqc.CloseChange(callCtx, target.Repo, pick.Number)
+	closed, err := hqc.CloseChange(callCtx, pick.Number)
 	cancel()
 	if closed.StateRev > 0 {
 		if recordErr := recordHQChange(stateDir, target.AppID, target.Repo, pick.Number, pick.Branch, pick.Title, workflow.HQChangeFromState, closed.StateRev); recordErr != nil {

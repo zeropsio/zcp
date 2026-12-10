@@ -63,7 +63,7 @@ func RegisterCheckLog(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info, plat
 		client = client.Once().Bounded(3*time.Second, 10*time.Second)
 		var log *hq.CheckLogAnswer
 		if in.Check != nil {
-			answer, err := client.CheckLog(ctx, in.Repo, in.Change, *in.Check, hq.CheckLogQuery{From: in.From, To: in.To, Match: in.Match})
+			answer, err := client.CheckLog(ctx, in.Change, *in.Check, hq.CheckLogQuery{From: in.From, To: in.To, Match: in.Match})
 			if err != nil {
 				return convertError(causedError(err, platform.ErrAPIError, checkLogRefusal(in.Change, err), "")), nil, nil
 			}
@@ -71,7 +71,7 @@ func RegisterCheckLog(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info, plat
 		}
 		// The log names the run's head. Read the change's current head from
 		// HQ in this call, after the log, rather than from the Mate state.
-		checks, err := client.FailingChecks(ctx, in.Repo, in.Change)
+		checks, err := client.FailingChecks(ctx, in.Change)
 		if err != nil {
 			return convertError(causedError(err, platform.ErrAPIError, checkLogRefusal(in.Change, err), "")), nil, nil
 		}

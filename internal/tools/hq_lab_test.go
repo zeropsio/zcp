@@ -412,9 +412,10 @@ func (f *fakeHQ) api(w http.ResponseWriter, r *http.Request) {
 			writeHQJSON(w, http.StatusOK, hq.OpenedChange{Change: wireChange(*open), Created: false})
 			return
 		}
+		// HQ numbers changes per application, across its repositories.
 		number := 1
 		for _, c := range f.changes {
-			if c.AppID == f.appID && c.Repo == in.Repo {
+			if c.AppID == f.appID {
 				number = max(number, c.Number+1)
 			}
 		}
@@ -444,10 +445,10 @@ func (f *fakeHQ) api(w http.ResponseWriter, r *http.Request) {
 		f.changes = append(f.changes, change)
 		f.writeRefs()
 		writeHQJSON(w, http.StatusOK, hq.OpenedChange{Change: wireChange(change), Created: true})
-	case len(parts) >= 5 && parts[2] == "changes":
-		number, _ := strconv.Atoi(parts[4])
-		change := f.find(f.appID, parts[3], number, "")
-		closing := r.Method == http.MethodPost && len(parts) == 6 && parts[5] == "close"
+	case len(parts) >= 4 && parts[2] == "changes":
+		number, _ := strconv.Atoi(parts[3])
+		change := f.numbered(f.appID, number)
+		closing := r.Method == http.MethodPost && len(parts) == 5 && parts[4] == "close"
 		switch {
 		case change == nil:
 			refuse(http.StatusNotFound, "change_not_found", "change_not_found")
@@ -461,7 +462,7 @@ func (f *fakeHQ) api(w http.ResponseWriter, r *http.Request) {
 			change.Head = f.branchHead(r.Context(), change)
 			f.writeRefs()
 			writeHQJSON(w, http.StatusOK, wireChange(*change))
-		case r.Method == http.MethodPatch && len(parts) == 5:
+		case r.Method == http.MethodPatch && len(parts) == 4:
 			var edit hq.ChangeEdit
 			_ = json.NewDecoder(r.Body).Decode(&edit)
 			if edit.Title != nil {
@@ -474,7 +475,7 @@ func (f *fakeHQ) api(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			writeHQJSON(w, http.StatusOK, wireChange(*change))
-		case r.Method == http.MethodPost && len(parts) == 6 && parts[5] == "attachments":
+		case r.Method == http.MethodPost && len(parts) == 5 && parts[4] == "attachments":
 			png, _ := io.ReadAll(r.Body)
 			if r.Header.Get("Content-Type") != "image/png" || !strings.HasPrefix(string(png), "\x89PNG") {
 				refuse(http.StatusBadRequest, "invalid", "not_raster")
@@ -483,7 +484,7 @@ func (f *fakeHQ) api(w http.ResponseWriter, r *http.Request) {
 			id := fmt.Sprintf("att-%d", len(f.attachments)+1)
 			f.attachments[id] = png
 			writeHQJSON(w, http.StatusOK, hq.Attachment{ID: id,
-				Path: fmt.Sprintf("/api/apps/%s/changes/%s/%d/attachments/%s", f.appID, change.Repo, change.Number, id)})
+				Path: fmt.Sprintf("/api/apps/%s/changes/%d/attachments/%s", f.appID, change.Number, id)})
 		default:
 			refuse(http.StatusNotFound, "not_found", "not_found")
 		}
@@ -706,7 +707,7 @@ func (f *fakeHQ) handOver(repo, title, branch string, files map[string]string) i
 	defer f.mu.Unlock()
 	number := 1
 	for _, c := range f.changes {
-		if c.AppID == f.appID && c.Repo == repo {
+		if c.AppID == f.appID {
 			number = max(number, c.Number+1)
 		}
 	}
@@ -735,6 +736,17 @@ func (f *fakeHQ) handOver(repo, title, branch string, files map[string]string) i
 	f.handed[fmt.Sprintf("%s#%d", repo, number)] = true
 	f.writeRefs()
 	return number
+}
+
+// numbered is the application's change number, nil for none: a number
+// names one change in its application.
+func (f *fakeHQ) numbered(app string, number int) *hq.Change {
+	for i := range f.changes {
+		if c := &f.changes[i]; c.AppID == app && c.Number == number {
+			return c
+		}
+	}
+	return nil
 }
 
 // find is a change of the application; number 0 is any, state "" any.

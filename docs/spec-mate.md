@@ -4876,7 +4876,7 @@ key's needs as the plan names them.
 When a Draft does the work of a task a person took on this Mate, the agent's open names the task
 (§2.8).
 The answer to `zerops_workflow action="open-change"` gives `pullRequest` (the change's number)
-and `pullRequestUrl` (`…/changes/<appId>/<repo>/<number>`).
+and `pullRequestUrl` (`…/changes/<appId>/<number>`).
 
 **Where the agent reads it.** AGENTS.md's *What one change holds* names `zerops_board_propose` for
 unasked work found outside every open change and points at
@@ -4944,7 +4944,7 @@ transport decoding remains native.
 **A Mate's side** (the project key in a header, §3.6, §6.6): its own state (§2.8); a repository of
 its application, made or joined (`POST /api/mate/repos`); its changes in a repository, one open per
 branch it names beside its one change opened naming none. HQ lists every open change in the
-Mate's state (`POST /api/mate/changes`, `PATCH …/:repo/:n`, `POST …/attachments`); its failing
+Mate's state (`POST /api/mate/changes`, `PATCH …/:n`, `POST …/attachments`); its failing
 checks (`GET /api/mate/changes/:n/checks`) and a check's log (`GET
 /api/mate/changes/:n/checks/:check/log`), shown by `zerops_check_log`. A repair call can name its
 full `expectedHead` to refuse a moved branch or a selected log from a different commit. HQ owns the
