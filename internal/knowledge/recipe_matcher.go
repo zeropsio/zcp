@@ -51,7 +51,7 @@ func (s *Store) FindRecipeCandidates(intent string, maxResults int) []RecipeCand
 
 	var candidates []RecipeCandidate
 	const recipePrefix = "zerops://recipes/"
-	for uri, doc := range s.docs {
+	for uri, doc := range s.all() {
 		slug, ok := strings.CutPrefix(uri, recipePrefix)
 		if !ok || doc.ImportYAML == "" {
 			continue
