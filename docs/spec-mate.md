@@ -803,6 +803,51 @@ without the policy (a person's or an operator's update); with it, with the polic
 it is an operator's forced update (above). `--force` with `--automatic` is a usage error (exit 1)
 before any other check. A held install lock is reported (`error`, exit 1), never waited for.
 
+### 2.1e The in-place updater's seam with the Mate server (protocol 2)
+
+From zcp R1 one unit, `zcp-update.service`, updates zcp and the Mate in place (design: mate-dev
+`notes/designs/2026-12-10-zcp-inplace-update.md`); the keep job of §2.1d and the container restart of
+§2.9 step 7 are its predecessors. This section is the seam the Mate server and zcp agree on; each side
+builds its half from it, and the Mate half ships first (the Mate release that carries it becomes R1's
+`MinimumMateVersion`).
+
+**The loopback updater speaks protocol 2.** `GET readiness` and `POST drain` answer as in §2.1d with
+`protocol: 2`; zcp accepts 1 or 2 in both and reads 2 as "this server has `exit` and `force`". Nothing
+else in protocol 1 changes.
+
+- **`POST drain` gains `force: true`** (optional, absent means false). With it the server passes the
+  overridable blockers (the `native resume ` ones, §2.1d) and only those: `drained: true` once the
+  other blockers are clear, otherwise `drained: false` naming the rest in `why`. A running turn is
+  never overridable. This replaces zcp's readiness-then-attended-drain sequence of the forced update.
+- **`POST exit` `{protocol: 2, bootId}`** is the fenced exit. In one synchronous step of its event
+  loop the server checks that `bootId` is its own boot id and that the drain it answered `drained:
+  true` still holds (not cancelled, not past its deadline, not reopened); if both hold it latches
+  `exiting` (admission closed for good in this process, no cancel or drain reopens it), answers
+  `200 {protocol: 2, exiting: true}` and then shuts down gracefully (§2.2's stop path: stores closed),
+  exiting with status 0. Otherwise it answers `409 {protocol: 2, exiting: false, why}` and changes
+  nothing. A second `exit` while exiting answers the same 200. systemd (`Restart=always`) starts the
+  unit again; nothing else restarts a Mate that answers.
+- **`ZCP_UPDATE_CANDIDATE=1`** in the server's environment marks a boot under judgement: zcp's
+  supervisor sets it only while it runs a candidate (zcp, Mate or both). Such a server starts and
+  answers readiness as usual (with a blocker `candidate: awaiting the updater's verdict`, so `ready` is
+  false) but admits no work, until zcp's `POST cancel` after its commit, which opens admission for the
+  rest of this boot. The bound is zcp's judge deadline (5 minutes): a candidate never opened is exited
+  and rolled back by zcp. A server without the variable admits work as today.
+- **The server's database under a candidate.** Before a migration the server writes a snapshot of its
+  database (`VACUUM INTO` a temporary file, renamed), named by the tuple of every migration chain's
+  highest applied id, and migrates in one transaction. A server that meets a database newer than
+  itself restores the snapshot its own tuple names, or refuses to start when none exists. zcp still
+  never reads, copies, moves or restores the server's state; the snapshot is the server's own.
+- **The version the server runs is zcp's choice** (I6): `zcp service start mate` starts the Mate version
+  `~/.zcp/zcp/update.json` names in flight for this boot, else the Mate's `last-good`. The server
+  writes no version link.
+- **Status protocol 2.** `zcp mate status --json`'s `updater` becomes `{protocol: 2, phase,
+  runningVersion, failedVersion?, zcpVersion, to?, postponed*}`, with `phase` one of `idle`,
+  `postponed`, `updating` (`to`: `zcp <v>`, `mate <v>` or both, comma-joined), `rolled-back`
+  (`failedVersion`) and `broken`. The server passes the updater object through to HQ as it is
+  (`operator.update.automaticPhase` carries `phase`); an unknown phase is shown as it is, never refused.
+  zcp posts `cancel` after every phase change, the server's cue to re-read `zcp mate status --local`.
+
 ### 2.2 The supervised process
 
 `zcp service start mate` runs `mate.ServeArgv(bin)` — never `npx` (resolving the package
