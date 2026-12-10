@@ -2,7 +2,10 @@ package devsup
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
+	"slices"
+	"strings"
 )
 
 // LiveEnvStorePath is the container's live env store, the platform's
@@ -29,6 +32,36 @@ func ReadLiveEnv(path string) map[string]string {
 		if s, ok := v.(string); ok && s != "" {
 			out[name] = s
 		}
+	}
+	return out
+}
+
+// serverStartEnv is a server's environment at its start: the service's
+// variables as the live store holds them now over the supervisor's own boot
+// environment, then the server's overlay over both.
+func serverStartEnv(boot []string, live func() map[string]string, overlay map[string]string) []string {
+	base := boot
+	if live != nil {
+		base = withOverlay(base, live())
+	}
+	return withOverlay(base, overlay)
+}
+
+// withOverlay is base with every overlay entry in place of base's own value
+// of that name, the overlay's entries last and in name order.
+func withOverlay(base []string, env map[string]string) []string {
+	if len(env) == 0 {
+		return base
+	}
+	out := make([]string, 0, len(base)+len(env))
+	for _, kv := range base {
+		name, _, _ := strings.Cut(kv, "=")
+		if _, ok := env[name]; !ok {
+			out = append(out, kv)
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(env)) {
+		out = append(out, name+"="+env[name])
 	}
 	return out
 }
