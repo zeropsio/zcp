@@ -9,7 +9,7 @@
 #   tools/inplace-accept.sh <fqdn> fail <tag> <good> a candidate that must not commit: expects <good> kept and <tag> failed
 #   tools/inplace-accept.sh <fqdn> session <cmd...> holds an ssh session printing a tick each second while <cmd...> runs
 #                                                   locally; PASS when no tick was missed (the session survived)
-#   tools/inplace-accept.sh <fqdn> plain <tag>      a plain zcp container (no Mate): zcp update <tag> fetches it in place
+#   tools/inplace-accept.sh <fqdn> plain <tag>      a plain zcp container (no Mate): sudo zcp update (latest; /usr/local/bin is root's) lands on <tag>
 #
 # KRLS only (owner rules): a marker file in /var/www stands for a person's data and is checked by every step.
 set -uo pipefail
@@ -87,7 +87,8 @@ session)
   ;;
 plain)
   tag=${1:?tag}
-  on "zcp update $tag" 2>&1 | sed 's/^/  /'
+  expect "zcp before the update is not the target" "" "$(on 'zcp version' | awk '{print $2}' | grep -x "$tag")"
+  on "sudo -E zcp update" 2>&1 | sed 's/^/  /'
   expect "zcp on PATH" "$tag" "$(on 'zcp version' | awk '{print $2}')"
   expect "no updater units" "" "$(on 'systemctl list-unit-files "zcp-update*" --no-legend 2>/dev/null' | awk '{print $1}')"
   ;;

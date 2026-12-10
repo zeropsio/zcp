@@ -141,18 +141,27 @@ func pointMateUnit(version string) error {
 	return nil
 }
 
-// removeOldKeep deletes the keep job's timer and template; a run of it that is in flight (the alias
-// that called Cross) ends by itself. A failure is named, never a stop: an old timer left runs the
-// alias, which crosses again.
+// removeOldKeep deletes the keep job's units: its timer, its template and the plain service an older
+// keep job wrote (zcp-mate-fuse.service, left on 51 of 116 Mates by R1's first crossing). A run of it
+// that is in flight (the alias that called Cross) ends by itself. A failure is named, never a stop: an
+// old timer left runs the alias, which crosses again.
 func removeOldKeep() {
 	timer := filepath.Join(unitDir, oldKeepName+".timer")
-	if _, err := os.Stat(timer); errors.Is(err, os.ErrNotExist) {
+	var present []string
+	for _, unit := range []string{timer, filepath.Join(unitDir, oldKeepName+"@.service"), filepath.Join(unitDir, oldKeepName+".service")} {
+		if _, err := os.Stat(unit); !errors.Is(err, os.ErrNotExist) {
+			present = append(present, unit)
+		}
+	}
+	if len(present) == 0 {
 		return
 	}
-	if err := commandRunner("sudo", "systemctl", "disable", "--now", oldKeepName+".timer"); err != nil {
-		fmt.Fprintf(os.Stderr, "    ! systemctl disable %s.timer failed (continuing): %v\n", oldKeepName, err)
+	if present[0] == timer {
+		if err := commandRunner("sudo", "systemctl", "disable", "--now", oldKeepName+".timer"); err != nil {
+			fmt.Fprintf(os.Stderr, "    ! systemctl disable %s.timer failed (continuing): %v\n", oldKeepName, err)
+		}
 	}
-	if err := commandRunner("sudo", "rm", "-f", timer, filepath.Join(unitDir, oldKeepName+"@.service")); err != nil {
+	if err := commandRunner("sudo", append([]string{"rm", "-f"}, present...)...); err != nil {
 		fmt.Fprintf(os.Stderr, "    ! remove %s units: %v\n", oldKeepName, err)
 		return
 	}
