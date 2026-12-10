@@ -2,73 +2,69 @@ package tools
 
 import (
 	"maps"
-	"reflect"
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/zeropsio/zcp/internal/platform"
 )
 
-// witness: internal/tools/preview_sleep.go | if count >= sleepAfter { → if count > sleepAfter {
-// witness: internal/tools/preview_sleep.go | return requested[host] || !slices.Contains(before.live, host) → return !slices.Contains(before.live, host)
-// witness: internal/tools/preview_sleep.go | return requested[host] || !slices.Contains(before.live, host) → return requested[host]
-// witness: internal/tools/preview_sleep.go | quiet := readOK && !busy[unit] && → quiet := readOK &&
-// witness: internal/tools/preview_sleep.go | quiet := readOK && !busy[unit] && → quiet := !busy[unit] &&
+// witness: internal/tools/preview_sleep.go | return !held && at.Sub(since) >= sleepAfter → return !held && at.Sub(since) > sleepAfter
+// witness: internal/tools/preview_sleep.go | since = later(since, f.requested[svc.Name]) → since = later(since, f.requested[""])
+// witness: internal/tools/preview_sleep.go | since = later(since, activity[svc.ID].ended) → since = later(since, time.Time{})
+// witness: internal/tools/preview_sleep.go | held = held || activity[svc.ID].running → held = held || false
+// witness: internal/tools/preview_sleep.go | since := f.cut → since := time.Time{}
+// witness: internal/tools/preview_sleep.go | if sleeps(services, f.building[change]) { → if sleeps(services, false) {
+// witness: internal/tools/preview_sleep.go | if f.wake { → if true {
 func TestPreviewSweep_MRSleep_AChangeUnusedForAnHourSleeps(t *testing.T) {
 	t.Parallel()
+	at := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	ago := func(d time.Duration) time.Time { return at.Add(-d) }
+	stamp := func(d time.Duration) *string { s := ago(d).Format(time.RFC3339Nano); return &s }
 	c15, c16 := previewChange(15), previewChange(16)
-	const half = 30 * time.Minute
+	changes := map[previewChange][]platform.ServiceStack{
+		c15: {{ID: "apic15-id", Name: "apic15"}, {ID: "webc15-id", Name: "webc15"}},
+		c16: {{ID: "apic16-id", Name: "apic16"}},
+	}
+	quietSince := map[string]time.Time{"apic15": ago(time.Hour), "webc15": ago(2 * time.Hour), "apic16": ago(3 * time.Hour)}
+	on := func(id string) []platform.ServiceStackRef { return []platform.ServiceStackRef{{ID: id}} }
 	for _, tc := range []struct {
 		name      string
-		previous  map[previewChange]sleepQuiet
-		live      map[previewChange][]string
-		requested []string
-		busy      []previewChange
-		readOK    bool
-		want      map[previewChange]sleepQuiet
+		requested map[string]time.Time
+		processes []platform.Process
+		building  []previewChange
+		cut       time.Time
+		noWake    bool
 		stop      []previewChange
 	}{
-		{name: "a second quiet half hour stops it, a request to another change's preview starts that one's count again",
-			previous: map[previewChange]sleepQuiet{c15: {live: []string{"apic15", "webc15"}, quiet: half}, c16: {live: []string{"apic16"}, quiet: half}},
-			live:     map[previewChange][]string{c15: {"apic15", "webc15"}, c16: {"apic16"}}, requested: []string{"apic16"}, readOK: true,
-			want: map[previewChange]sleepQuiet{c16: {live: []string{"apic16"}}}, stop: []previewChange{c15}},
-		{name: "a first quiet half hour counts",
-			previous: map[previewChange]sleepQuiet{c15: {live: []string{"apic15"}}},
-			live:     map[previewChange][]string{c15: {"apic15"}}, readOK: true,
-			want: map[previewChange]sleepQuiet{c15: {live: []string{"apic15"}, quiet: half}}},
-		{name: "a request to any of its previews starts its count again",
-			previous: map[previewChange]sleepQuiet{c15: {live: []string{"apic15", "webc15"}, quiet: half}},
-			live:     map[previewChange][]string{c15: {"apic15", "webc15"}}, requested: []string{"webc15"}, readOK: true,
-			want: map[previewChange]sleepQuiet{c15: {live: []string{"apic15", "webc15"}}}},
-		{name: "a build of it keeps it",
-			previous: map[previewChange]sleepQuiet{c15: {live: []string{"apic15"}, quiet: half}},
-			live:     map[previewChange][]string{c15: {"apic15"}}, busy: []previewChange{c15}, readOK: true,
-			want: map[previewChange]sleepQuiet{c15: {live: []string{"apic15"}}}},
-		{name: "one that did not run at the previous sweep starts at nothing",
-			live: map[previewChange][]string{c15: {"apic15"}}, readOK: true,
-			want: map[previewChange]sleepQuiet{c15: {live: []string{"apic15"}}}},
-		{name: "a preview that did not run at the previous sweep starts its change's count again",
-			previous: map[previewChange]sleepQuiet{c15: {live: []string{"apic15"}, quiet: half}},
-			live:     map[previewChange][]string{c15: {"apic15", "webc15"}}, readOK: true,
-			want: map[previewChange]sleepQuiet{c15: {live: []string{"apic15", "webc15"}}}},
-		{name: "a failed or truncated read stops nothing and starts every count again",
-			previous: map[previewChange]sleepQuiet{c15: {live: []string{"apic15"}, quiet: half}},
-			live:     map[previewChange][]string{c15: {"apic15"}}, readOK: false,
-			want: map[previewChange]sleepQuiet{c15: {live: []string{"apic15"}}}},
-		{name: "one that does not run keeps no count",
-			previous: map[previewChange]sleepQuiet{c15: {live: []string{"apic15"}, quiet: half}},
-			readOK:   true, want: map[previewChange]sleepQuiet{}},
+		{name: "the last line to any of a change's previews an hour before stops it, whatever zcp kept",
+			requested: quietSince, stop: []previewChange{c15, c16}},
+		{name: "a line to any of its previews within the hour keeps that change alone",
+			requested: map[string]time.Time{"apic15": ago(2 * time.Hour), "webc15": ago(59 * time.Minute)}, stop: []previewChange{c16}},
+		{name: "a process that ended on any of its previews within the hour keeps it: a wake's start, a build's deploy",
+			requested: quietSince, stop: []previewChange{c16},
+			processes: []platform.Process{{ActionName: "stack.start", Status: platform.ProcessStatusFinished, Finished: stamp(10 * time.Minute), ServiceStacks: on("webc15-id")},
+				{ActionName: "stack.build", Status: platform.ProcessStatusFinished, Finished: stamp(90 * time.Minute), ServiceStacks: on("apic16-id")}}},
+		{name: "a process running on any of its previews keeps it",
+			requested: quietSince, stop: []previewChange{c15},
+			processes: []platform.Process{{ActionName: "stack.build", Status: platform.ProcessStatusRunning, ServiceStacks: on("apic16-id")}}},
+		{name: "a build of it queued or building keeps it",
+			requested: quietSince, building: []previewChange{c15}, stop: []previewChange{c16}},
+		{name: "a log read cut at its most lines within the hour keeps every change it may not have reached",
+			cut: ago(20 * time.Minute)},
+		{name: "nothing within the hour stops each change",
+			stop: []previewChange{c15, c16}},
+		{name: "a state file without wake stops none",
+			noWake: true},
 	} {
-		requested := map[string]bool{}
-		for _, host := range tc.requested {
-			requested[host] = true
+		building := map[previewChange]bool{}
+		for _, change := range tc.building {
+			building[change] = true
 		}
-		busy := map[previewChange]bool{}
-		for _, change := range tc.busy {
-			busy[change] = true
-		}
-		next, stop := sleepDecide(tc.previous, half, tc.live, requested, busy, tc.readOK)
-		if !reflect.DeepEqual(next, tc.want) || !slices.Equal(stop, tc.stop) {
-			t.Errorf("%s: counts %v and stops %v, want %v and %v", tc.name, next, stop, tc.want, tc.stop)
+		stop, _ := sweepDecide(at, sweepFacts{wake: !tc.noWake, changes: changes, building: building,
+			requested: tc.requested, cut: tc.cut, processes: tc.processes})
+		if !slices.Equal(stop, tc.stop) {
+			t.Errorf("%s: stops %v, want %v", tc.name, stop, tc.stop)
 		}
 	}
 }

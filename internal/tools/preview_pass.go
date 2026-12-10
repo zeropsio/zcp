@@ -88,17 +88,16 @@ func KeepMatePreviews(ctx context.Context, env func() func(string) string, state
 	}
 	ticker := time.NewTicker(previewSweepEvery)
 	defer ticker.Stop()
-	keepMatePreviews(ctx, liveDevGitDeps(env, log), stateRead, mains, time.Now(), ticker.C, log)
+	keepMatePreviews(ctx, liveDevGitDeps(env, log), stateRead, mains, ticker.C, log)
 }
 
 // keepMatePreviews runs the preview pass on each read from stateRead,
-// recording each pass's end in mains, and the sweep on each tick, the first
-// sweep's window from started, until ctx ends or stateRead closes. A tick while the state file carries no `wake` sweeps
-// nothing and starts the sweep's memory again from it.
+// recording each pass's end in mains, and the sweep on each tick, until ctx
+// ends or stateRead closes. A tick while the state file carries neither
+// `wake` nor `turn` sweeps nothing.
 func keepMatePreviews(ctx context.Context, deps func(context.Context) (devGitDeps, bool), stateRead <-chan hq.MateRead,
-	mains *PreviewMains, started time.Time, ticks <-chan time.Time, log func(string)) {
+	mains *PreviewMains, ticks <-chan time.Time, log func(string)) {
 	worked := map[string]bool{}
-	sweep := previewSweep{at: started}
 	for {
 		select {
 		case <-ctx.Done():
@@ -123,11 +122,10 @@ func keepMatePreviews(ctx context.Context, deps func(context.Context) (devGitDep
 				named = hqIdentity(d.rt).State.Named()
 			}
 			if _, turns := named.Turn(); !ok || (!named.CarriesWake() && !turns) {
-				sweep = previewSweep{at: at}
 				continue
 			}
 			published := func() { publishMateRuns(ctx, d.client, d.rt.ProjectID, d.stateDir, d.rt) }
-			for _, line := range sweep.sweep(ctx, d, at, named, published) {
+			for _, line := range sleepSweep(ctx, d, at, named, published) {
 				log("preview sweep: " + line)
 			}
 		}

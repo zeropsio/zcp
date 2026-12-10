@@ -2,7 +2,6 @@ package tools
 
 import (
 	"encoding/json"
-	"maps"
 	"reflect"
 	"slices"
 	"testing"
@@ -42,33 +41,46 @@ func TestPoolWake_PSTurn_ATurnStartingWakesThePools(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/preview_sleep.go | if !turn.Running && turn.At.Before(from) { → if turn.At.Before(from) {
-// witness: internal/tools/preview_sleep.go | if !turn.Running && turn.At.Before(from) { → if !turn.Running {
-// witness: internal/tools/preview_sleep.go | return busy → return nil
-func TestPoolSweep_PSHeld_ATurnInTheWindowHoldsEveryPool(t *testing.T) {
+// witness: internal/tools/preview_sleep.go | f.used[pool], f.turn.At) { → time.Time{}, f.turn.At) {
+// witness: internal/tools/preview_sleep.go | f.used[pool], f.turn.At) { → f.used[pool], time.Time{}) {
+// witness: internal/tools/preview_sleep.go | f.turn.Running, f.used[pool] → false, f.used[pool]
+// witness: internal/tools/preview_sleep.go | if f.turns { → if true {
+func TestPoolSweep_PSHeld_APoolUnusedForAnHourSleeps(t *testing.T) {
 	t.Parallel()
-	from := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
-	pools := map[string][]string{"apipool": {"apipool"}, "webpool": {"webpool"}}
-	busy := map[string]bool{"webpool": true}
+	at := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	ago := func(d time.Duration) time.Time { return at.Add(-d) }
+	woke := ago(5 * time.Minute).Format(time.RFC3339Nano)
+	pools := map[string]platform.ServiceStack{"apipool": {ID: "apipool-id", Name: "apipool"}, "webpool": {ID: "webpool-id", Name: "webpool"}}
+	quiet := map[string]time.Time{"apipool": ago(2 * time.Hour), "webpool": ago(time.Hour)}
 	for _, tc := range []struct {
-		name string
-		turn hq.MateTurn
-		want []string
+		name      string
+		used      map[string]time.Time
+		turn      hq.MateTurn
+		noTurn    bool
+		requested map[string]time.Time
+		processes []platform.Process
+		want      []string
 	}{
-		{"a turn runs", hq.MateTurn{Running: true, At: from.Add(-3 * time.Hour)}, []string{"apipool", "webpool"}},
-		{"a turn ended in the window", hq.MateTurn{At: from.Add(10 * time.Minute)}, []string{"apipool", "webpool"}},
-		{"the last turn ended before the window", hq.MateTurn{At: from.Add(-time.Minute)}, []string{"webpool"}},
+		{name: "pools whose last use and turn are an hour before sleep, whatever zcp kept",
+			used: quiet, turn: hq.MateTurn{At: ago(time.Hour)}, want: []string{"apipool", "webpool"}},
+		{name: "a use within the hour keeps that pool alone",
+			used: map[string]time.Time{"apipool": ago(2 * time.Hour), "webpool": ago(30 * time.Minute)}, turn: hq.MateTurn{At: ago(3 * time.Hour)}, want: []string{"apipool"}},
+		{name: "a turn that ended within the hour keeps every pool",
+			used: quiet, turn: hq.MateTurn{At: ago(30 * time.Minute)}},
+		{name: "a running turn keeps every pool, however long ago it started",
+			used: quiet, turn: hq.MateTurn{Running: true, At: ago(3 * time.Hour)}},
+		{name: "a pool just woken keeps up: its start ended within the hour",
+			used: quiet, turn: hq.MateTurn{At: ago(3 * time.Hour)}, want: []string{"apipool"},
+			processes: []platform.Process{{ActionName: "stack.start", Status: platform.ProcessStatusFinished, Finished: &woke, ServiceStacks: []platform.ServiceStackRef{{ID: "webpool-id"}}}}},
+		{name: "a line naming a pool within the hour keeps it",
+			used: quiet, turn: hq.MateTurn{At: ago(3 * time.Hour)}, requested: map[string]time.Time{"apipool": ago(time.Minute)}, want: []string{"webpool"}},
+		{name: "a state file without turn sleeps no pool",
+			used: quiet, noTurn: true},
 	} {
-		held := poolsHeld(pools, busy, tc.turn, from)
-		got := slices.Sorted(maps.Keys(maps.Collect(func(yield func(string, bool) bool) {
-			for pool, on := range held {
-				if on && !yield(pool, on) {
-					return
-				}
-			}
-		})))
-		if !slices.Equal(got, tc.want) {
-			t.Errorf("%s: held %v, want %v", tc.name, got, tc.want)
+		_, sleep := sweepDecide(at, sweepFacts{pools: pools, used: tc.used, turn: tc.turn, turns: !tc.noTurn,
+			requested: tc.requested, processes: tc.processes})
+		if !slices.Equal(sleep, tc.want) {
+			t.Errorf("%s: sleeps %v, want %v", tc.name, sleep, tc.want)
 		}
 	}
 }
