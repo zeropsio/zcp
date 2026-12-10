@@ -637,7 +637,7 @@ recorded in `~/.zcp/mate/manifest.json`, which only `zcp mate status --local` re
 | Check | Rule |
 |---|---|
 | `contract` | must equal `mate.SupportedContract` (today `2` = C-1…C-12 in §2.8 and §2.8a). A manifest declaring a contract zcp does not know is refused with a message naming both numbers — the one case where an old zcp deliberately stays on the mate it has. |
-| `version` | must be ≥ `mate.MinimumMateVersion`, the oldest release zcp still drives (moves only when a contract fact changes; 0.16.195, the first release that keeps no member list (§3.13); 0.16.54 was the first rev 7 release, which answers HQ's tokened tickets). A manifest below it is refused, and so is a recorded one under `status --local`: the record holds what an earlier zcp checked against its own floor. |
+| `version` | must be ≥ `mate.MinimumMateVersion`, the oldest release zcp still drives (moves only when a contract fact changes; 0.16.533, the first with the in-place updater's `exit` (§2.1e); 0.16.195 was the first release that keeps no member list (§3.13); 0.16.54 was the first rev 7 release, which answers HQ's tokened tickets). A manifest below it is refused, and so is a recorded one under `status --local`: the record holds what an earlier zcp checked against its own floor. |
 | `sha256` | the downloaded tarball must match it — damage detection, nothing more. |
 
 **There is no trust chain, by decision.** The container installs zcp from a GitHub
@@ -659,7 +659,7 @@ release target and the release workflow fetch the published stable manifest and 
 publish unless its version reaches the floor and its contract equals `SupportedContract`.
 The release check uses the canonical stable channel, never a container's manifest override
 or recorded read. An older zcp ignores additive manifest metadata; no new `serve` flag is passed.
-The floor is 0.16.195, the first Mate that keeps no member list (§3.13); rev 7 HQ (0.16.54) refuses every ticket an older Mate
+The floor is 0.16.533, the first Mate with the in-place updater's `exit` (§2.1e); rev 7 HQ (0.16.54) refuses every ticket an older Mate
 asks for. A 0.16.195 prerelease sorts below the stable floor and cannot authorize publication. The supporting stable manifest must
 be published before zcp releases.
 Auto-update protocol 1 is probed before it is used.
@@ -812,15 +812,16 @@ From zcp R1 one unit, `zcp-update.service`, updates zcp and the Mate in place (d
 builds its half from it, and the Mate half ships first (the Mate release that carries it becomes R1's
 `MinimumMateVersion`).
 
-**The loopback updater speaks protocol 2.** `GET readiness` and `POST drain` answer as in §2.1d with
-`protocol: 2`; zcp accepts 1 or 2 in both and reads 2 as "this server has `exit` and `force`". Nothing
-else in protocol 1 changes.
+**Only `exit` is protocol 2.** `GET readiness`, `POST drain` and `POST cancel` keep answering protocol 1
+(the zcp releases before R1 require it); zcp accepts 1 or 2 in each. Every Mate zcp starts is at least
+`MinimumMateVersion` 0.16.533 (z3 220375903e), the first with `exit`, `force` and the candidate's closed
+admission, so zcp never probes for them.
 
 - **`POST drain` gains `force: true`** (optional, absent means false). With it the server passes the
   overridable blockers (one that starts with `native resume `, or whose text after the first `: ` does,
   §2.1d) and only those: `drained: true` once the
   other blockers are clear, otherwise `drained: false` naming the rest in `why`. A running turn is
-  never overridable. This replaces zcp's readiness-then-attended-drain sequence of the forced update.
+  never overridable, and the Mate seals its engine on that same forced view. This replaces zcp's readiness-then-attended-drain sequence of the forced update.
 - **`POST exit` `{protocol: 2, bootId}`** is the fenced exit. In one synchronous step of its event
   loop the server checks that `bootId` is its own boot id and that the drain it answered `drained:
   true` still holds (not cancelled, not past its deadline, not reopened); if both hold it latches
@@ -832,18 +833,20 @@ else in protocol 1 changes.
 - **`ZCP_UPDATE_CANDIDATE=1`** in the server's environment marks a boot under judgement: zcp's
   supervisor sets it only while it runs a candidate (zcp, Mate or both). Such a server starts and
   answers readiness as usual (with a blocker `candidate: awaiting the updater's verdict`, so `ready` is
-  false) but admits no work, until zcp's `POST cancel` after its commit, which opens admission for the
-  rest of this boot. The bound is zcp's judge deadline (5 minutes): a candidate never opened is exited
+  false even after a drain) but admits no work from boot, until zcp's `POST cancel` after its commit,
+  which drops the database snapshot and only then opens admission for the rest of this boot. A drop
+  that fails answers `{protocol: 1, reopened: false}`: the server stays a candidate, and zcp counts the
+  commit's open as not done and posts it again on its next run. The bound is zcp's judge deadline (5 minutes): a candidate never opened is exited
   and rolled back by zcp. A server without the variable admits work as today. The only `cancel` a
   candidate receives is its commit: zcp posts no phase cue while it judges, and a rollback drains the
   candidate and exits it with no cancel.
 - **The server's database under a candidate.** Before a migration the server writes a snapshot of its
   database (`VACUUM INTO` a temporary file, renamed), named by the tuple of every migration chain's
   highest applied id, and migrates in one transaction. A server that meets a database newer than
-  itself restores the snapshot its own tuple names, or refuses to start when none exists. A candidate
-  deletes its snapshot in the same step as the commit's `cancel` opens admission, so a committed
-  migration is never undone by a later restore; the server keeps at most one snapshot, replaced when it
-  writes a newer one. zcp depends on neither. zcp still
+  itself restores the snapshot its own tuple names, or refuses to start when none exists. Only a
+  candidate takes a snapshot; the commit's `cancel` drops it, so a committed migration is never undone
+  by a later restore, and a boot without the variable that restores nothing drops every snapshot. zcp
+  depends on none of this. zcp still
   never reads, copies, moves or restores the server's state; the snapshot is the server's own.
 - **The version the server runs is zcp's choice** (I6): `zcp service start mate` starts the Mate version
   `~/.zcp/zcp/update.json` names in flight for this boot, else the Mate's `last-good`. The server
@@ -854,7 +857,7 @@ else in protocol 1 changes.
   (`failedVersion`) and `broken`. The server passes the updater object through to HQ as it is
   (`operator.update.automaticPhase` carries `phase`); an unknown phase is shown as it is, never refused.
   zcp posts `cancel` after every phase change outside judging, the server's cue to re-read `zcp mate
-  status --local`; `cancel` answers `protocol: 2`, which zcp does not read. `exit` ends the server through
+  status --local`. `exit` ends the server through
   its graceful shutdown: sockets close with 1012 (restart), as on SIGTERM.
 
 ### 2.2 The supervised process

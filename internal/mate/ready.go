@@ -145,8 +145,8 @@ func readBootFile() (bootFile, bool) {
 	return f, err == nil && f.Protocol == 1 && f.PID > 0
 }
 
-// speaksUpdater says a loopback answer is of a protocol this zcp reads: 1, or 2 with exit and force
-// (docs/spec-mate.md §2.1e).
+// speaksUpdater says a loopback answer is of a protocol this zcp reads: 1, or 2 (exit's, docs/spec-mate.md
+// §2.1e).
 func speaksUpdater(protocol int) bool { return protocol == 1 || protocol == 2 }
 
 // ExitUpdate is the fenced exit (docs/spec-mate.md §2.1e): the Mate whose drain answered bootID
@@ -185,6 +185,34 @@ func ReadUpdateReadiness(ctx context.Context) (UpdateReadiness, error) {
 }
 
 // PostUpdate sends one request to the loopback updater API, bounded to 5 s.
+// OpenCommitted is the commit's cancel to a candidate (docs/spec-mate.md §2.1e): the Mate drops its
+// database snapshot and only then reopens; an answer of reopened false means the drop failed and the Mate
+// is still a candidate with admission closed.
+func OpenCommitted(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, updateLoopback+"cancel", bytes.NewReader([]byte("{}")))
+	if err != nil {
+		return fmt.Errorf("update request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("update cancel: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return &UpdateHTTPError{Path: "cancel", Status: resp.StatusCode}
+	}
+	var answer struct {
+		Reopened *bool `json:"reopened"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&answer); err == nil && answer.Reopened != nil && !*answer.Reopened {
+		return errors.New("the Mate kept admission closed: it could not drop its database snapshot")
+	}
+	return nil
+}
+
 func PostUpdate(ctx context.Context, path string) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()

@@ -49,9 +49,7 @@ type Runner struct {
 	offerWhat  string
 	restarts   int
 	restartSet bool
-	// mateProtocol is the serving Mate's updater protocol, last read.
-	mateProtocol int
-	waited       time.Duration
+	waited     time.Duration
 }
 
 // Run takes every request into the record, then steps until Next says done; a request that arrived
@@ -198,7 +196,7 @@ func (r *Runner) take(ctx context.Context, a update.Action, f update.Facts) (don
 	case update.ActOpen:
 		// Admission stays closed until the committed Mate acknowledges: a failure ends the run in
 		// judging, and the timer's next run opens it (finishCommit) instead of clearing a closed Mate.
-		if err := mate.PostUpdate(ctx, "cancel"); err != nil {
+		if err := mate.OpenCommitted(ctx); err != nil {
 			return false, fmt.Errorf("open admission of the committed Mate: %w", err)
 		}
 		r.mem.Opened = true
@@ -258,13 +256,9 @@ func (r *Runner) drain(ctx context.Context) (bool, error) {
 	return true, nil
 }
 
-// exit asks the Mate the drain bound to exit (fenced); a Mate of protocol 1 has no exit, so its unit
-// is restarted under the drain that holds, as the keep job did (docs/spec-mate.md §2.1e, until every
-// Mate speaks protocol 2).
+// exit asks the Mate the drain bound to exit (fenced, docs/spec-mate.md §2.1e); every Mate zcp starts
+// is at least MinimumMateVersion, the first with exit.
 func (r *Runner) exit(ctx context.Context) error {
-	if r.mateProtocol < 2 {
-		return r.systemctl(ctx, "restart", MateUnit)
-	}
 	refused, err := mate.ExitUpdate(ctx, r.rec.DrainBootID)
 	if refused {
 		r.Logf("the Mate refused the exit: its drain no longer holds")
@@ -364,7 +358,7 @@ func (r *Runner) facts(ctx context.Context) update.Facts {
 		return f
 	}
 	if ready, err := mate.ReadUpdateReadiness(ctx); err == nil {
-		f.Mate, f.MateBoot, r.mateProtocol = update.MateServing, ready.BootID, ready.Protocol
+		f.Mate, f.MateBoot = update.MateServing, ready.BootID
 		f.MateRuns = r.runs(ctx, what, unit.pid, ready.Version)
 		if f.MateRuns == r.rec.To && r.rec.Phase == update.PhaseJudging {
 			f.Healthy = r.healthy(ctx, what)

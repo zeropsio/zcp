@@ -41,7 +41,9 @@ const (
 	// file zcp reads (§2.8). 0.16.195 is the first release that keeps no
 	// member list: it makes no member search at Zerops and sends HQ no
 	// person hint (docs/spec-mate.md §3.13), and no longer passes --refresh.
-	MinimumMateVersion = "0.16.195"
+	// 0.16.533 is the first with the fenced exit and the candidate's closed
+	// admission the in-place updater needs (§2.1e).
+	MinimumMateVersion = "0.16.533"
 
 	// PartsMateVersion is the first mate release that accepts the envelope's
 	// stages[] and devServers[] (docs/spec-mate.md §2.8a.3, field-order
