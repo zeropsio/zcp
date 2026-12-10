@@ -119,13 +119,19 @@ const mateCapabilityPreviewsWake = "previews-wake"
 // names changes by number).
 const mateCapabilityChangeNumbers = "change-numbers"
 
+// mateCapabilityPoolsSleep says this zcp puts a Mate's dev pools to sleep
+// once nobody used them for an hour, judged with the state file's `turn`, and
+// wakes them on a use, a turn starting and HQ's `wake` of a Draft
+// (docs/spec-mate.md §2.8f).
+const mateCapabilityPoolsSleep = "pools-sleep"
+
 // readMateStatus is the one reader behind `zcp mate status`: the installed
 // and latest Mate, the version to run, and this zcp of version zcpVersion
 // against its latest release.
 func readMateStatus(zcpVersion string, local bool) mateStatusResult {
 	result := mateStatusResult{
 		Contract:     mate.SupportedContract,
-		Capabilities: []string{inventoryVerb, mateCapabilityPreviews, mateCapabilityPreviewsWake, mateCapabilityChangeNumbers},
+		Capabilities: []string{inventoryVerb, mateCapabilityPreviews, mateCapabilityPreviewsWake, mateCapabilityChangeNumbers, mateCapabilityPoolsSleep},
 		Minimum:      mate.MinimumMateVersion,
 		CheckedAt:    time.Now().UTC().Format(time.RFC3339),
 	}
