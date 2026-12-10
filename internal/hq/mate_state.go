@@ -65,16 +65,30 @@ func (s hqMateStateSource) Named() MateStateNamed { return readMateStateNamed(s.
 // MateStateNamed is what one version of the Mate's state file names
 // (docs/spec-mate.md §2.8): its link's standing, the IDs of the Preview
 // builds, merges, ended changes and closed previews HQ delivered, and HQ's
-// wakes of a change's previews. merges is whether the file names merges at
-// all: one without `merged` is a server's that names no merge, and one zcp
-// cannot read names nothing it can rely on. wakes is whether it carries
-// `wake` at all: only a server that can relay a wake writes the key.
+// wakes of a change's previews, and whether a turn runs in the Mate (turn).
+// merges is whether the file names merges at all: one without `merged` is a
+// server's that names no merge, and one zcp cannot read names nothing it can
+// rely on. wakes is whether it carries `wake` at all: only a server that can
+// relay a wake writes the key. turns is whether it carries a `turn` zcp reads.
 type MateStateNamed struct {
 	link                          string
 	builds, merged, ended, closed []string
 	wake                          []MateWake
-	merges, wakes                 bool
+	turn                          MateTurn
+	merges, wakes, turns          bool
 }
+
+// MateTurn is the state file's `turn` (docs/spec-mate.md §2.8): whether a
+// turn runs in the Mate now, and when that last changed.
+type MateTurn struct {
+	Running bool
+	At      time.Time
+}
+
+// Turn is the file's `turn`; ok is false when it carries none zcp can read:
+// a server that does not say whether a turn runs, whose dev pools never sleep
+// (docs/spec-mate.md §2.8f).
+func (n MateStateNamed) Turn() (turn MateTurn, ok bool) { return n.turn, n.turns }
 
 // MateWake is one of HQ's `wake` deliveries the state file names: a person
 // opened change #Number's asleep previews (docs/spec-mate.md §2.8e Sleep and
@@ -103,6 +117,10 @@ func readMateStateNamed(path string) MateStateNamed {
 		Ended  []string    `json:"ended"`
 		Closed []string    `json:"closed"`
 		Wake   *[]MateWake `json:"wake"`
+		Turn   *struct {
+			Running *bool  `json:"running"`
+			At      string `json:"at"`
+		} `json:"turn"`
 	}
 	if json.Unmarshal(raw, &file) != nil {
 		return MateStateNamed{link: file.Link}
@@ -110,6 +128,11 @@ func readMateStateNamed(path string) MateStateNamed {
 	named := MateStateNamed{link: file.Link}
 	if file.Wake != nil {
 		named.wake, named.wakes = *file.Wake, true
+	}
+	if file.Turn != nil && file.Turn.Running != nil {
+		if at, err := time.Parse(time.RFC3339Nano, file.Turn.At); err == nil {
+			named.turn, named.turns = MateTurn{Running: *file.Turn.Running, At: at}, true
+		}
 	}
 	if file.Merged == nil {
 		return named

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 const stateFacts = `"rev":7,"projectId":"project","appId":"app","chief":{"projectId":"chief"},` +
@@ -260,6 +261,34 @@ func TestMateStateFile_MSMoved_OnlyANewDeliveryAsks(t *testing.T) {
 		}
 		if got := named("state.json", tc.now).Moved(named("heard.json", tc.heard), named("previous.json", tc.previous)); got != tc.asks {
 			t.Errorf("%s: asks HQ = %t, want %t", tc.name, got, tc.asks)
+		}
+	}
+}
+
+// witness: internal/hq/mate_state.go | if file.Turn != nil && file.Turn.Running != nil { → if file.Turn != nil {
+// witness: internal/hq/mate_state.go | named.turn, named.turns = MateTurn{Running: *file.Turn.Running, At: at}, true → named.turn, named.turns = MateTurn{At: at}, true
+// witness: internal/hq/mate_state.go | if at, err := time.Parse(time.RFC3339Nano, file.Turn.At); err == nil { → if at, _ := time.Parse(time.RFC3339Nano, file.Turn.At); true {
+func TestMateStateFile_MSTurn_ATurnIsReadOnlyWhole(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 12, 10, 9, 30, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name, doc string
+		want      MateTurn
+		ok        bool
+	}{
+		{"a turn running", `{"link":"linked","turn":{"running":true,"at":"2026-12-10T09:30:00Z"}}`, MateTurn{Running: true, At: at}, true},
+		{"no turn running", `{"link":"linked","turn":{"running":false,"at":"2026-12-10T09:30:00.000Z"}}`, MateTurn{At: at}, true},
+		{"a server that says nothing of turns", `{"link":"linked","wake":[]}`, MateTurn{}, false},
+		{"a turn without running", `{"link":"linked","turn":{"at":"2026-12-10T09:30:00Z"}}`, MateTurn{}, false},
+		{"a turn whose time zcp cannot read", `{"link":"linked","turn":{"running":false,"at":"yesterday"}}`, MateTurn{}, false},
+	} {
+		path := filepath.Join(t.TempDir(), "state.json")
+		if err := os.WriteFile(path, []byte(tc.doc), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		got, ok := NewHQMateStateSource(nil, Identity{}, path).Named().Turn()
+		if ok != tc.ok || got.Running != tc.want.Running || !got.At.Equal(tc.want.At) {
+			t.Errorf("%s: turn %+v (%t), want %+v (%t)", tc.name, got, ok, tc.want, tc.ok)
 		}
 	}
 }
