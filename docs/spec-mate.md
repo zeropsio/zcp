@@ -2674,17 +2674,24 @@ zcp `TestBuildGroupRecipe_OnePart_ComposesAsBeforeStages`, `TestBuildGroupRecipe
 HQ queues a Preview build for Accept or Rebuild, and only for a Mate that builds previews (§2.8e
 *Who builds previews*). HQ holds the build's ID, origin, pinned head, progress and per-part result.
 The Mate's state HQ answers (§2.8) carries the actionable builds, each repository's `mainHead` and
-`firstVersion`, and each change's accepted head, latest build and `previews`. zcp takes a queued
-build by ID, supplies current `main` and the build's complete part set, and builds each part into
-the change's own preview service of it (§2.8e): a part the change touches from the taken head merged
-onto that `main`, a caller from its repository's `main` as the state names it at the take. HQ
+`firstVersion`, and each change's repositories with its head and accepted head in each, its latest
+build and `previews`. A build covers one or more repositories of its change, each with its queued
+head (HQ's build `repos`). zcp takes a queued build by ID, supplies, for each of the build's
+repositories, its head and the current `main` the state names (the take's `repos`), and the build's
+complete part set, and builds each part into the change's own preview service of it (§2.8e): a
+part the change touches from its repository's taken head merged onto that repository's `main`, a
+caller from its repository's `main` as the state names it at the take. Its finish reports each of
+the build's repositories with its head and, on a pass, its built tree. HQ
 settles an empty part set in the Take. The setup repository is excluded from Preview builds.
 
-The part set is `[{repo, part, setup, role}]`, one entry per part the change touches (`role:
+The part set is `[{repo, part, setup, role, calls?}]`, one entry per part the change touches (`role:
 "changed"`) and per caller (`role: "caller"`, §2.8e *What a change touches*): `repo` the part's
 repository, `part` the hostname of its main's preview, `setup` the setup that stage deploys (its
 recorded setup, else the one its repository's stand-up tier names; Mate's preview variant where the
-stage deploys one, §10.10). Each part is deployed with that setup from a copy of its source's
+stage deploys one, §10.10), and `calls` the other parts of the set it calls, absent when none: those
+whose pool the declaration it is deployed from names in `siblingEnv` or `siblingPreviewEnv`
+(§2.8a.1). HQ orders the change's repositories by these calls, and merges them in that order
+(`zeropsio/mate-hq:spec/protocol.md`, Merge). Each part is deployed with that setup from a copy of its source's
 zerops.yaml that carries the change's wiring (§2.8e *Wiring*). A run creates every missing service
 of its part set before it submits any part, then runs the parts side by side; no build waits for
 another, and HQ holds one open build per change. HQ's rechecks after a move of `main` (an origin
@@ -2888,11 +2895,12 @@ moves, and a part whose setups `main` does not hold yet stays as its birth left 
 deploys a stage half in a Mate: a Preview build writes only its change's own services, and the
 agent's tools refuse a stage half as a deploy target (`docs/spec-workflows.md` §8 DP-8).
 
-**What a change touches.** A change touches every part of its repository: each stage the Mate's
-pairs of that repository record. A **caller** is a part of another repository of the application
-whose declaration on its repository's `main` (`.zcp/dev-servers.json`, §2.8a.1) names, in
-`siblingEnv` or `siblingPreviewEnv`, the pool of a part the change touches; it comes along at its
-repository's `main`. Only a direct caller comes along. A part calls another when its repository's
+**What a change touches.** A change touches every part of each of its repositories (HQ's change
+`repos`; a build's `repos` while a repository of the change has merged): each stage the Mate's pairs
+of those repositories record. A **caller** is a part of a repository of the application the change
+does not touch whose declaration on its repository's `main` (`.zcp/dev-servers.json`, §2.8a.1)
+names, in `siblingEnv` or `siblingPreviewEnv`, the pool of a part the change touches; it comes along
+at its repository's `main`. Only a direct caller comes along. A part calls another when its repository's
 declaration names that part's pool; the same reading orders runs (*The runs value*).
 
 **The name.** A change's preview service of a part is named `<part>c<number>`: `<part>` the hostname
@@ -3039,15 +3047,19 @@ puts its dev pools to sleep and wakes them as §2.8f says; the server then adver
 whose `open` is its dev copy only for a Mate at protocol 3 or above. A server that writes no `turn`
 leaves the pools unswept.
 
-**Who names changes by number.** zcp lists `change-numbers` in the same `capabilities` when it names a
-change by its application's number alone: HQ's change routes, the mark, the runs value and the state
-file's `wake`. The Mate server advertises `identity.changes = { "protocol": 1 }` in its overview while
-it too names a change so (the deliveries it relays and writes) and the zcp it last read lists
-`change-numbers`, and sends its overview's identity again when that changes. HQ answers every Mate
-change route of a Mate that does not advertise it `409 conflict` `mate_needs_update`, and builds and
-wakes none of its previews (HQ's protocol, Changes). A server or zcp of the older numbering therefore
-writes no change until both are updated; HQ keeps no path for the older numbering. Neither side changes
-contract 2: a release that does not read the capability advertises nothing.
+**Who reads a change across repositories.** zcp lists `change-repos` in the same `capabilities`
+when it names a change by its application's number alone (HQ's change routes, the mark, the runs
+value and the state file's `wake`) and reads it as touching several repositories: the change's
+`repos` with a head and an accepted head in each, a revision's `heads`, a build's `repos` in its take
+and finish, the part set's `calls`, and an opening that joins its branch's change
+(`zeropsio/mate-hq:spec/protocol.md`, Changes). The Mate server advertises
+`identity.changes = { "protocol": 2 }` in its overview while it too names a change so (the
+deliveries it relays and writes) and the zcp it last read lists `change-repos`, and sends its
+overview's identity again when that changes. HQ answers every Mate change route of a Mate that does
+not advertise protocol 2 or above `409 conflict` `mate_needs_update`, and builds and wakes none of
+its previews (HQ's protocol, Changes). A server or zcp of an older protocol therefore writes no
+change until both are updated; HQ keeps no path for an older one. Neither side changes contract 2: a
+release that does not read the capability advertises nothing.
 
 **The runs value.** zcp composes the status file's `runs` (§1.0a): what runs for the Mate's
 application in its project, whole, one entry per run; the Mate server sends it to HQ unchanged as
@@ -5736,9 +5748,12 @@ through `confirmGitPushSetupContainer`, and a remote of the user's own stays the
   holds; no force, no deletion. The agent pushes a branch started from an Accepted version or
   a combination before opening so HQ can read its commits. It opens its change from that branch:
   `zerops_workflow action="open-change" branch=<branch> title=<…>` — `POST /api/mate/changes`
-  `{repo, title, branch}` binds the change to the branch; HQ refuses with `{code, reason}` —
-  `409 conflict/branch_taken`, `409 conflict/branch_in_other_repo` (a branch names one open change
-  in the whole application; zcp answers both alike), `409 conflict/protected_ref` (`main`, a full
+  `{repo, title, branch}` binds the change to the branch; on a branch whose change of this Mate's
+  touches other repositories, it joins that change, which then touches `repo` too (HQ answers
+  `joined: true`, and zcp's answer says the change now spans the repository); HQ refuses with
+  `{code, reason}` — `409 conflict/branch_taken`, `409 conflict/branch_in_other_repo` (the recipe
+  repository and a code change join nothing; zcp answers both alike), `409 conflict/base_one_repo`
+  (a change built on another change's version stays in its one repository), `409 conflict/protected_ref` (`main`, a full
   ref, `mate/`), `400 invalid/invalid_ref`, and, past five open changes of the Mate in its
   application, `409 conflict/too_many_open`. For `too_many_open`, zcp names the open entries from
   the Mate's state in every repository, each with its title and when HQ last changed it, and the answer's `apiCode` is
@@ -5751,8 +5766,8 @@ through `confirmGitPushSetupContainer`, and a remote of the user's own stays the
   in the slot it frees, under that task, and its answer carries the open's answer as `opened`; a
   pass that learns a change there merged or closed names each waiting branch and its open-change
   call. close-change on a branch that only waits lets it go. An open change is keyed by
-  (application, repository, branch), never a pair's. zcp keeps each change it knows of in its change
-  ledger, one file per change (`<stateDir>/hq/changes/<appId>/<repo>/<number>.json`, 0600, a write
+  (application, branch), never a pair's, and holds the repositories it touches. zcp keeps each change
+  it knows of in its change ledger, one file per change (`<stateDir>/hq/changes/<appId>/<number>.json`, 0600, a write
   lock per change; `workflow.HQChange`), so the zcp of every conversation and every subagent of one
   writes different files, and nothing is a session's "current" change. A change file that does not
   decode (a write cut short) is listed by no reader; the next write of that change moves it aside as
@@ -5827,7 +5842,10 @@ through `confirmGitPushSetupContainer`, and a remote of the user's own stays the
   change refers to it by that name. Opening a change is the default: work no open change of the
   Mate's takes opens its own, work the agent tells the person is done is in a change by then, and
   needing a change of its own never by itself stops, defers or drops work — work asked for together
-  that needs two changes gets both, with one sentence saying why there are two. A follow-up to an
+  that needs two changes gets both, with one sentence saying why there are two. Work on one piece
+  that spans parts in several repositories is one change: the same branch in each, leased together
+  (DP-17), opened from each repository's lease (the opens after the first join it), so one Accept
+  checks the parts together and one Merge lands them in order. A follow-up to an
   open draft, an undo or a revision included, continues that same draft, so its diff is the net
   result. An unrelated ask starts a draft of its own with the base chosen above. Before editing a draft
   whose base moved, the agent merges `origin/main` into its branch and keeps its description current.
