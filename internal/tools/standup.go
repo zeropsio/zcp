@@ -275,6 +275,9 @@ type standupSource struct {
 	appID     string
 	groupRepo string
 	tier      workflow.MateTier
+	// tierYAML is the tier as HQ answered it, what a pooled part the project
+	// lacks is imported from (importAbsentParts); "" for a plan's parts.
+	tierYAML string
 }
 
 // recipeRepoHasMain is whether the application's recipe repository has a
@@ -373,7 +376,7 @@ func (d standupDeps) readTier(ctx context.Context, hqc hq.Client, progress *stan
 		return standupSource{}, stop(platform.ErrInvalidImportYml, nil,
 			fmt.Sprintf("%s@%s:%s cannot be stood up: %v.", src.groupRepo, hqBase, path, err))
 	}
-	src.tier = tier
+	src.tier, src.tierYAML = tier, read.ImportYAML
 	return src, nil
 }
 
@@ -510,6 +513,7 @@ func (d standupDeps) preparePairs(ctx context.Context, hqc hq.Client, src standu
 	for _, p := range src.tier.Pairs {
 		pairs = append(pairs, newStandupPair(p, src.appID))
 	}
+	d.importAbsentParts(ctx, src, pairs, progress)
 	live, err := d.awaitRuntimes(ctx, src.tier, progress)
 	if err != nil {
 		for _, sp := range pairs {
@@ -526,7 +530,7 @@ func (d standupDeps) preparePairs(ctx context.Context, hqc hq.Client, src standu
 	var adoptedNow []workflow.BootstrapTarget
 	for _, sp := range pairs {
 		sp.dev = live[sp.pair.Dev.Hostname]
-		if !d.presentAndRunning(sp, src, live) {
+		if sp.failed != "" || !d.presentAndRunning(sp, src, live) {
 			continue
 		}
 		if target, now := d.adopt(sp, managedDependencies(src.tier, live)); now {
@@ -576,6 +580,73 @@ func (d standupDeps) preparePairs(ctx context.Context, hqc hq.Client, src standu
 		progress.st().step(host, mate.StepBuild, mate.StepFailed, "", sp.failed)
 	}
 	return pairs, live
+}
+
+// importAbsentParts imports, from the tier, each pooled part's pool and stage
+// the project lacks — one import per part, so one part's refusal leaves the
+// others theirs — the import a new Mate's birth gives the part
+// (ops.TierServicesImport). A part added to the application after the Mate
+// was made is the usual case: every Mate of an application carries every
+// part. A service the project holds, one still being created among them, is
+// never imported again. A refused import stops its part with the platform's
+// words; the run's wait (awaitRuntimes) then takes what was imported from
+// created to built, like the birth's own.
+func (d standupDeps) importAbsentParts(ctx context.Context, src standupSource, pairs []*standupPair, progress *standupProgress) {
+	if src.tierYAML == "" || !slices.ContainsFunc(src.tier.Pairs, func(p workflow.MateTierPair) bool { return p.DevPool }) {
+		return
+	}
+	live, err := d.liveServices(ctx)
+	if err != nil {
+		return // awaitRuntimes reads the project again and stops every pair on it
+	}
+	for _, sp := range pairs {
+		absent := pooledServicesToImport(sp.pair, live)
+		if len(absent) == 0 {
+			continue
+		}
+		next := fmt.Sprintf("Fix what the platform names, then call zerops_standup again; it imports what the project still lacks from %s's %s.", src.groupRepo, hq.RecipeTierPaths[hq.RecipeTierMate])
+		refuse := func(class platform.ErrorClass, cause string) {
+			sp.failedHost, sp.failClass = absent[0], class
+			sp.fail(cause, next)
+		}
+		content, err := ops.TierServicesImport(src.tierYAML, absent)
+		if err != nil {
+			refuse(platform.ClassFailed, fmt.Sprintf("could not write the import of %s from the tier: %v", strings.Join(absent, ", "), err))
+			continue
+		}
+		progress.say("importing " + strings.Join(absent, ", ") + " from the tier: this project lacks them")
+		result, err := ops.Import(ctx, d.batch.client, d.batch.projectID, content, "", false)
+		switch {
+		case err != nil:
+			refuse(platform.ClassOf(err), fmt.Sprintf("the import of %s from the tier failed: %s", strings.Join(absent, ", "), platform.WordsOf(err)))
+		case len(result.ServiceErrors) > 0:
+			said := make([]string, 0, len(result.ServiceErrors))
+			for _, e := range result.ServiceErrors {
+				message := e.Message
+				if words := platform.APIMetaWords(e.Meta); words != "" {
+					message += " (" + words + ")"
+				}
+				said = append(said, fmt.Sprintf("%s: %s (%s)", e.Service, message, e.Code))
+			}
+			refuse(platform.ClassRefused, fmt.Sprintf("the platform refused the import of %s from the tier: %s", strings.Join(absent, ", "), strings.Join(said, "; ")))
+		}
+	}
+}
+
+// pooledServicesToImport names a pooled pair's pool and stages the project
+// lacks; a classic pair's halves are the birth's to import, and a service the
+// project holds, whatever its state, is never imported again.
+func pooledServicesToImport(p workflow.MateTierPair, live map[string]*platform.ServiceStack) []string {
+	if !p.DevPool {
+		return nil
+	}
+	var absent []string
+	for _, rt := range append([]workflow.MateTierRuntime{p.Dev}, p.Stages...) {
+		if live[rt.Hostname] == nil {
+			absent = append(absent, rt.Hostname)
+		}
+	}
+	return absent
 }
 
 // awaitRuntimes reads the project's services until every pair's halves are
@@ -642,8 +713,9 @@ func (p *standupPushes) wake(ctx context.Context) <-chan struct{} {
 // (F2). A pool has no container until a lease asks for one, so nothing of it
 // runs. A half the project does not hold is never waited for: an import
 // creates every service it makes at its start, so one missing while zcp runs
-// comes from no import — a part added to the tier after the Mate was made —
-// and presentAndRunning names its import.
+// comes from no import in flight — a pooled part the project lacks is
+// imported before the wait (importAbsentParts) — and presentAndRunning names
+// the import of what is still missing.
 func runtimesNotUp(tier workflow.MateTier, live map[string]*platform.ServiceStack) []string {
 	var pending []string
 	for _, p := range tier.Pairs {
@@ -738,10 +810,9 @@ func (d standupDeps) settle(ctx context.Context, tier workflow.MateTier, live ma
 // presentAndRunning stops a pair a half of which the project does not hold,
 // or whose dev half is not running: the repository is checked out INTO the
 // dev half, so it must be up, and a runtime imported without startWithoutCode
-// is not. A missing half came from no import — its part joined the tier after
-// the Mate was made, or the import that made the Mate was refused — so the
-// model imports it from the tier with zcp's own import, shaped the way the
-// browser imports it.
+// is not. A missing half came from no import — the import that made the Mate
+// left it out, or was refused — so the model imports it from the tier with
+// zcp's own import, shaped the way the browser imports it.
 func (d standupDeps) presentAndRunning(sp *standupPair, src standupSource, live map[string]*platform.ServiceStack) bool {
 	p := sp.pair
 	type half struct {
@@ -771,7 +842,7 @@ func (d standupDeps) presentAndRunning(sp *standupPair, src standupSource, live 
 			entry = fmt.Sprintf("services: [{hostname: %s, type: %s, startWithoutCode: true}]", half.rt.Hostname, half.rt.Type)
 		}
 		sp.failedHost, sp.missing = half.rt.Hostname, true
-		sp.fail(fmt.Sprintf("%s is not in this project: the import that made this Mate did not create it (its part joined the application's tier later, or that import was refused), and nothing imports it by itself", half.rt.Hostname),
+		sp.fail(fmt.Sprintf("%s is not in this project: no import created it", half.rt.Hostname),
 			fmt.Sprintf("Import it from the tier with zerops_import content=%q (%s; add its vault and scaling from %s's %s entry), then call zerops_standup again.",
 				entry, shape, src.groupRepo, hq.RecipeTierPaths[hq.RecipeTierMate]))
 		return false

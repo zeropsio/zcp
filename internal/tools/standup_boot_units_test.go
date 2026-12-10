@@ -26,23 +26,33 @@ func builtService(host string) platform.ServiceStack {
 	return platform.ServiceStack{Name: host, Status: platform.ServiceStatusActive, ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: host + "-v1", Source: "GIT", Built: true}}
 }
 
-// witness: internal/tools/standup_boot.go | if svc := live[rt.Hostname]; svc != nil && !svc.HasDeployedCode() { → if svc := live[rt.Hostname]; svc == nil || !svc.HasDeployedCode() {
-func TestStandupBoot_SBNotHeld_APartTheProjectLacksRunsNothing(t *testing.T) {
+// witness: internal/tools/standup.go | if live[rt.Hostname] == nil { → if svc := live[rt.Hostname]; svc == nil || serviceBeingCreated(svc.Status) {
+func TestStandupBoot_SBImport_APartTheProjectLacksIsImportedOnce(t *testing.T) {
 	t.Parallel()
+	classic := workflow.MateTierPair{Dev: workflow.MateTierRuntime{Hostname: "webdev"}, Stages: []workflow.MateTierRuntime{{Hostname: "webstage"}}}
 	for _, tc := range []struct {
-		name string
-		live map[string]*platform.ServiceStack
-		want bool
+		name       string
+		live       map[string]*platform.ServiceStack
+		wantRun    bool
+		wantImport map[string][]string
 	}{
-		{"a part the project lacks, the other built", bootLive(builtService("apipool"), builtService("apistage")), false},
-		{"every part built", bootLive(builtService("apipool"), builtService("apistage"), builtService("shoppool"), builtService("shopstage")), false},
-		{"a stage the project holds with no build", bootLive(builtService("apipool"), platform.ServiceStack{Name: "apistage", Status: "READY_TO_DEPLOY"}), true},
-		{"a pool the import is still creating", bootLive(platform.ServiceStack{Name: "apipool", Status: "CREATING"}, builtService("apistage")), true},
+		{"a part the project lacks, the other built", bootLive(builtService("apipool"), builtService("apistage")), true,
+			map[string][]string{"shoppool": {"shoppool", "shopstage"}}},
+		{"a part whose stage alone is missing", bootLive(builtService("apipool"), builtService("apistage"), builtService("shoppool")), true,
+			map[string][]string{"shoppool": {"shopstage"}}},
+		{"a part the import is still creating", bootLive(builtService("apipool"), builtService("apistage"),
+			platform.ServiceStack{Name: "shoppool", Status: "CREATING"}, platform.ServiceStack{Name: "shopstage", Status: "CREATING"}), true, nil},
+		{"every part built", bootLive(builtService("apipool"), builtService("apistage"), builtService("shoppool"), builtService("shopstage")), false, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := pooledPartToBuild(bootTier, tc.live); got != tc.want {
-				t.Errorf("the boot runs = %v, want %v", got, tc.want)
+			if got := pooledPartToBuild(bootTier, tc.live); got != tc.wantRun {
+				t.Errorf("the boot runs = %v, want %v", got, tc.wantRun)
+			}
+			for _, p := range append(slices.Clone(bootTier.Pairs), classic) {
+				if got := pooledServicesToImport(p, tc.live); !slices.Equal(got, tc.wantImport[p.Dev.Hostname]) {
+					t.Errorf("%s imports %v, want %v", p.Dev.Hostname, got, tc.wantImport[p.Dev.Hostname])
+				}
 			}
 		})
 	}

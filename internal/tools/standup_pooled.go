@@ -176,7 +176,7 @@ type pooledOutcome struct {
 
 // startPooledRows writes the first verdict, before any wait: a row per
 // pooled service, building, a service the import is still creating saying so
-// (F2).
+// (F2), and one the project lacks that the run imports it.
 func (d standupDeps) startPooledRows(ctx context.Context, tier workflow.MateTier) *standupVerdictRows {
 	var pairs []*standupPair
 	for _, p := range tier.Pairs {
@@ -190,7 +190,12 @@ func (d standupDeps) startPooledRows(ctx context.Context, tier workflow.MateTier
 	rows := newStandupVerdictRows(d.status, pooledServices(pairs))
 	live, _ := d.liveServices(ctx)
 	for _, host := range rows.order {
-		if svc := live[host]; svc != nil && serviceBeingCreated(svc.Status) {
+		switch svc := live[host]; {
+		case svc == nil:
+			rows.set(host, func(in *ops.StandupRowInput) {
+				in.Cause = host + " is not in this project yet: the run imports it from the tier"
+			})
+		case serviceBeingCreated(svc.Status):
 			rows.set(host, func(in *ops.StandupRowInput) { in.Cause = host + " is still being created (" + svc.Status + ")" })
 		}
 	}
