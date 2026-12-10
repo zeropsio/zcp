@@ -118,7 +118,7 @@ func TestPreviewSweep_MRSweepAt_TheSweepRunsOnTheHalfHours(t *testing.T) {
 }
 
 // witness: internal/tools/preview_sleep.go | if i == 0 && len(entries) >= platform.LogLimitMax { → if i == 0 {
-// witness: internal/tools/preview_sleep.go | if i == 0 && len(entries) >= platform.LogLimitMax { → if len(entries) >= platform.LogLimitMax {
+// witness: internal/tools/preview_sleep.go | if i == 0 && len(entries) >= platform.LogLimitMax { → if i >= 0 && len(entries) >= platform.LogLimitMax {
 // witness: internal/tools/preview_sleep.go | requested[host] = at → requested[host] = cut
 // witness: internal/tools/preview_sleep.go | return err == nil && status < 500 && → return err == nil && status < 600 &&
 // witness: internal/tools/preview_sleep.go | return err == nil && status < 500 && → return err == nil && status < 300 &&
