@@ -251,6 +251,7 @@ zerops[]:
 - **Base layer**: OS + prepareCommands (invalidated only when prepareCommands change)
 - **Build layer**: buildCommands output (invalidated every build)
 - `cache: false` only affects `/build/source` -- modules elsewhere remain cached
+- **A cached path lies outside every folder `buildCommands` create or copy into**: the cache is restored into `/build/source` before `buildCommands` run, so a cached `.prod/node_modules` brings `.prod` back and the next build's copy into it fails with `Permission denied`. Cache `node_modules` at the source root and build the output folder fresh.
 
 ### Public Access
 - **Shared IPv4**: free, HTTP/HTTPS only, requires BOTH A and AAAA DNS records
