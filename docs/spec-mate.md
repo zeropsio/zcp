@@ -3106,7 +3106,8 @@ by a press.
   every stopped pool of the Mate's parts; and a person opening a Draft whose `open` is its dev copy,
   which HQ delivers as `wake` (HQ's protocol, *Preview builds*): the preview pass works a wake of a
   change the read lists open with `previews: "stop"` by waking each stopped pool holding a lease of
-  the change's branch, once, as it works a preview's (L11). Waking starts the service once it reads
+  the Draft's lease group — every lease of the application on the change's branch
+  (`docs/spec-workflows.md` §8 DP-17) — once, as it works a preview's (L11). Waking starts the service once it reads
   `STOPPED` (none while a start already runs on it), waits until it is `ACTIVE`, and then, for each of its leases, waits for
   its ssh, mounts it and makes sure its supervisor runs with the branch's sibling overlay, as an
   unpark does (DP-28) without its reroute; the supervisor starts each server its kept state wants
