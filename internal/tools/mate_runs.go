@@ -55,7 +55,7 @@ func mateRunsOf(read mateRunsRead, stored []mate.Run) []mate.Run {
 	for _, preview := range read.previews {
 		svc, mark := preview.Service, preview.Mark
 		run := mate.Run{Slot: mate.RunPreview, Repo: parts[mark.Part].repo, Part: mark.Part, Host: svc.Name,
-			Change: &mate.RunChange{Repo: mark.Repo, Number: mark.Number}, Role: string(mark.Role)}
+			Change: mark.Number, Role: string(mark.Role)}
 		run.State = read.stateOf(&svc)
 		if record, ok := read.records[svc.ID]; ok && svc.ActiveAppVersion != nil && record.AppVersionID == svc.ActiveAppVersion.ID && record.Commit != "" {
 			run.Commit = &record.Commit
@@ -232,8 +232,8 @@ func orderMateRuns(runs []mate.Run, records map[string]ops.PreviewRecord) []mate
 	group := func(run mate.Run) string {
 		switch run.Slot {
 		case mate.RunPreview:
-			if run.Change != nil {
-				return fmt.Sprintf("%s#%09d", run.Change.Repo, run.Change.Number)
+			if run.Change > 0 {
+				return fmt.Sprintf("#%09d", run.Change)
 			}
 		case mate.RunDev:
 			return run.Repo + "\x00" + run.Branch

@@ -125,7 +125,7 @@ func TestMateRuns_MRRuns_NamesWhatRunsInItsOrder(t *testing.T) {
 			addresses: map[string]string{"apic15-id": "https://apic15-1df2-3000.prg1.zerops.app",
 				"apistage-id": "https://apistage-1df2-3000.prg1.zerops.app"},
 		}, want: json.RawMessage(`[
-			{"slot":"preview","repo":"api","part":"apistage","host":"apic15","change":{"repo":"api","number":15},"role":"changed","commit":null,"address":"https://apic15-1df2-3000.prg1.zerops.app","state":"running"},
+			{"slot":"preview","repo":"api","part":"apistage","host":"apic15","change":15,"role":"changed","commit":null,"address":"https://apic15-1df2-3000.prg1.zerops.app","state":"running"},
 			{"slot":"main","repo":"api","part":"apistage","host":"apistage","commit":null,"address":"https://apistage-1df2-3000.prg1.zerops.app","state":"running"}
 		]`)},
 		{name: "a classic dev service off main", read: mateRunsRead{
@@ -210,7 +210,7 @@ func TestMateRuns_MRBoot_UnreadZeropsLeavesNoAddress(t *testing.T) {
 	}
 	commit := strings.Repeat("a", 40)
 	before := []mate.Run{
-		{Slot: mate.RunPreview, Repo: "api", Part: "apistage", Host: "apic15", Change: &mate.RunChange{Repo: "api", Number: 15}, Role: "changed",
+		{Slot: mate.RunPreview, Repo: "api", Part: "apistage", Host: "apic15", Change: 15, Role: "changed",
 			Commit: &commit, Address: "https://apic15-1df2-3000.prg1.zerops.app", State: mate.RunRunning},
 		{Slot: mate.RunMain, Repo: "api", Part: "apistage", Host: "apistage", Commit: &commit, Address: "https://apistage-1df2-3000.prg1.zerops.app", State: mate.RunRunning},
 	}
@@ -222,7 +222,7 @@ func TestMateRuns_MRBoot_UnreadZeropsLeavesNoAddress(t *testing.T) {
 	cancel()
 	PublishMateRunsAtBoot(unanswered, func() func(string) string { return func(key string) string { return live[key] } }, stateDir, path, func(string) {})
 	want := []mate.Run{
-		{Slot: mate.RunPreview, Repo: "api", Part: "apistage", Host: "apic15", Change: &mate.RunChange{Repo: "api", Number: 15}, Role: "changed", State: mate.RunUnknown},
+		{Slot: mate.RunPreview, Repo: "api", Part: "apistage", Host: "apic15", Change: 15, Role: "changed", State: mate.RunUnknown},
 		{Slot: mate.RunMain, Repo: "api", Part: "apistage", Host: "apistage", State: mate.RunUnknown},
 	}
 	status, err := mate.ReadStatus(path)

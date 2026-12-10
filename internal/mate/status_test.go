@@ -251,7 +251,7 @@ func TestMarkLaunch(t *testing.T) {
 }
 
 // witness: internal/mate/status.go | Runs *[]Run `json:"runs,omitempty"` → Runs *[]Run `json:"runs"`
-// witness: internal/mate/status.go | Commit  *string    `json:"commit"` → Commit  *string    `json:"commit,omitempty"`
+// witness: internal/mate/status.go | Commit  *string `json:"commit"` → Commit  *string `json:"commit,omitempty"`
 // witness: internal/mate/status.go | if runs == nil || s.Runs != nil && reflect.DeepEqual(stored, runs) { → if runs == nil || s.Runs == nil && reflect.DeepEqual(stored, runs) {
 func TestStatus_MSRunValue_UnrelatedWritesPreserveTheRuns(t *testing.T) {
 	t.Parallel()

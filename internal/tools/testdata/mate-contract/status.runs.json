@@ -25,10 +25,7 @@
       "repo": "app",
       "part": "webstage",
       "host": "webc15",
-      "change": {
-        "repo": "api",
-        "number": 15
-      },
+      "change": 15,
       "role": "caller",
       "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
       "address": "https://webc15-1df2.prg1.zerops.app",
@@ -39,10 +36,7 @@
       "repo": "api",
       "part": "apistage",
       "host": "apic15",
-      "change": {
-        "repo": "api",
-        "number": 15
-      },
+      "change": 15,
       "role": "changed",
       "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "address": "https://apic15-1df2-3000.prg1.zerops.app",

@@ -92,22 +92,16 @@ const (
 // how it stands. Branch is a dev run's only, Change and Role a preview's
 // only; a nil Commit is one zcp cannot tell.
 type Run struct {
-	Slot    string     `json:"slot"`
-	Repo    string     `json:"repo"`
-	Part    string     `json:"part"`
-	Host    string     `json:"host"`
-	Branch  string     `json:"branch,omitempty"`
-	Change  *RunChange `json:"change,omitempty"`
-	Role    string     `json:"role,omitempty"`
-	Commit  *string    `json:"commit"`
-	Address string     `json:"address,omitempty"`
-	State   string     `json:"state"`
-}
-
-// RunChange names the change a preview runs for.
-type RunChange struct {
-	Repo   string `json:"repo"`
-	Number int    `json:"number"`
+	Slot    string  `json:"slot"`
+	Repo    string  `json:"repo"`
+	Part    string  `json:"part"`
+	Host    string  `json:"host"`
+	Branch  string  `json:"branch,omitempty"`
+	Change  int     `json:"change,omitempty"`
+	Role    string  `json:"role,omitempty"`
+	Commit  *string `json:"commit"`
+	Address string  `json:"address,omitempty"`
+	State   string  `json:"state"`
 }
 
 // CopyStatus is the Mate-wide projection of its working copies. A nil
