@@ -4,10 +4,10 @@ Go MCP server and CLI for Zerops PaaS.
 
 ## Start here
 
-Read the shared engineering and testing rules before the first edit. They bind every change.
+Read the shared engineering rules before the first edit. They bind every change. The rules for tests, seams, documents and pipelines lie beside them (`testing-rules.md`, `seam-rules.md`, `doc-rules.md`, `pipeline-rules.md` at the same URL); the engineering rules say when to read each.
 
 ```sh
-curl --fail-early -fsSL 'https://raw.githubusercontent.com/zeropsio/mate/main/docs/{engineering-rules,testing-rules}.md'
+curl --fail-early -fsSL 'https://raw.githubusercontent.com/zeropsio/mate/main/docs/engineering-rules.md'
 ```
 
 Read `CLAUDE.local.md` when present. In a linked worktree, also check the main checkout (`git worktree list`).
@@ -17,20 +17,13 @@ Read `CLAUDE.local.md` when present. In a linked worktree, also check the main c
 3. Exercise the change once and record what you saw. Use your own [Mate test environment](README.md#test-a-container-build) for container checks. See [Tests](#tests).
 4. Commit the change. With permission to land on `main`, run `scripts/land`. Otherwise run `scripts/gate` before pushing a branch and open a pull request for a maintainer.
 5. Maintainers run `make release` from `main`. See the [release procedure](README.md#release).
-
-## Pipelines work for everyone
-
-Several people work on zcp in different ways: by hand, with a laptop agent, through an automated board, or with a Mate developing zcp inside Mate. CI on GitHub (`.github/workflows/`), the Zerops build (`zerops.yml`), `scripts/gate`, `scripts/land` and the release behave the same for all of them.
-
-- No step assumes a particular machine, operating system, path, secret store, local tool, branch name or the board. CI starts on `main`, pull requests, tags and manual dispatch, and its proofs name only those.
-- What a contributor must provide is documented in this repository. The tools are listed in step 1. A release needs permission to push tags. Secrets come from GitHub's own token or the repository's Actions secrets.
-- A change to a build is proven on the hosted Zerops builder as well as in CI and on a laptop.
+6. Before changing CI (`.github/workflows/`), the Zerops build (`zerops.yml`), `scripts/gate`, `scripts/land` or the release, read `zeropsio/mate:docs/pipeline-rules.md`. Here CI starts on `main`, pull requests, tags and manual dispatch, and its proofs name only those. The tools a contributor provides are listed in step 1; a release needs permission to push tags; secrets come from GitHub's own token or the repository's Actions secrets.
 
 ## Where knowledge lives
 
 - Behaviour → the unit's sentence in `*_SENTENCES.md` and its case. Mechanism → code.
 - Platform facts → the [Zerops documentation](https://docs.zerops.io) or live. Recipe gotchas → `internal/knowledge/recipes/<slug>.md`. Universal mechanics → `internal/content/atoms/`.
-- Shared engineering rules §6 governs what belongs in docs. Use the homes below and keep scratch work in gitignored `plans/`.
+- Before adding or editing a doc, read `zeropsio/mate:docs/doc-rules.md`. Use the homes below and keep scratch work in gitignored `plans/`.
 
 Read the relevant home before editing.
 
