@@ -64,6 +64,9 @@ func reconcileMate(_ string, rt runtime.Info) error {
 //
 // mate.Prefix() is never touched: the bundle stays on disk by design.
 func disableMate() error {
+	if err := removeUpdater(); err != nil {
+		return err
+	}
 	if !mateUnitFileExists() {
 		return nil
 	}
@@ -74,9 +77,6 @@ func disableMate() error {
 		fmt.Fprintf(os.Stderr, "    ! systemctl stop %s failed (continuing — the unit may already be stopped): %v\n", unit, err)
 	}
 
-	if err := removeUpdater(); err != nil {
-		return err
-	}
 	fmt.Fprintf(os.Stderr, "    → removing unit zerops@%s\n", mate.UnitName)
 	if err := commandRunner("sudo", "-E", "zsc", "unit", "remove", mate.UnitName); err != nil {
 		return fmt.Errorf("zsc unit remove %s: %w", mate.UnitName, err)

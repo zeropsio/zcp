@@ -193,7 +193,7 @@ func runInitCmd(args []string) int {
 	rt := runtime.Detect()
 	// The crossing to the in-place updater goes first, before any step that can fail (design Part 5).
 	if rt.InContainer && rt.MateEnabled {
-		if err := crossToUpdater(false); err != nil {
+		if err := crossToUpdater(); err != nil {
 			fmt.Fprintf(os.Stderr, "  ! in-place updater: %v\n    (continuing — the next boot or the old keep timer crosses again)\n", err)
 		}
 	}

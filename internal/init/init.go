@@ -130,7 +130,7 @@ func Run(baseDir string, rt runtime.Info, opts ...Option) error {
 	// The Mate step runs last, after container adapters, so its start sees
 	// every preceding init step. Register it only when there is a Mate to
 	// enable or an existing unit to remove under a now-off flag.
-	if rt.InContainer && (rt.MateEnabled || mateUnitFileExists()) {
+	if rt.InContainer && (rt.MateEnabled || mateUnitFileExists() || updaterInstalled()) {
 		steps = append(steps, step{"Zerops Mate (mate)", reconcileMate, "this container stays as it is rather than reaching the state ZCP_MATE_ENABLED asks for — either nothing answers under " + mate.BasePath + "/, or a unit that should be gone is still registered"})
 	}
 

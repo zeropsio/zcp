@@ -48,6 +48,10 @@ type Record struct {
 	FailedMate string `json:"failedMate,omitempty"`
 	// Want is the version a request named (a test prerelease); "" offers the newest release.
 	Want string `json:"want,omitempty"`
+	// Attended and Force are the requests' modes, kept until the transaction ends so a restarted run
+	// asks the drain as the person asked (docs/spec-mate.md §2.1d).
+	Attended bool `json:"attended,omitempty"`
+	Force    bool `json:"force,omitempty"`
 	// Postponed is the Mate's "not now" to the last drain, until the next offer or commit.
 	Postponed    string    `json:"postponed,omitempty"`
 	PostponedAt  time.Time `json:"postponedAt,omitzero"`
@@ -85,7 +89,8 @@ type Facts struct {
 // Memory is what one run learned that the disk does not hold; a new run starts without it.
 type Memory struct {
 	ExitRefused bool // the Mate refused the fenced exit: its drain no longer holds, so drain again
-	Opened      bool // the commit's cancel was posted
+	Opened      bool // the commit's cancel was answered
+	Exited      bool // the fenced exit (or a protocol-1 restart) was sent to the drained boot: wait for its next boot
 }
 
 // Action is one step of a run.
@@ -149,10 +154,10 @@ func Next(r Record, f Facts, m Memory) Action {
 				}
 				return ActRollBack
 			}
-			if f.MateBoot == r.DrainBootID && !m.ExitRefused {
-				return ActExit
+			if f.DeadlineGone {
+				return ActRollBack // the starts never ran the candidate: no endless drain and exit
 			}
-			return ActDrain
+			return exitOrDrain(r, f, m)
 		case MateLooping, MateHanging:
 			return ActRollBack
 		case MateWait, MateStopped:
@@ -164,13 +169,10 @@ func Next(r Record, f Facts, m Memory) Action {
 	case PhaseRollingBack:
 		switch f.Mate {
 		case MateServing:
-			switch {
-			case f.MateRuns == f.LastGood:
-				return ActClear
-			case f.MateBoot == r.DrainBootID && !m.ExitRefused:
-				return ActExit
+			if f.MateRuns == f.LastGood || f.DeadlineGone {
+				return ActClear // a Mate that never comes back on last-good is left as it runs, marked failed
 			}
-			return ActDrain
+			return exitOrDrain(r, f, m)
 		case MateHanging:
 			return ActRestartMate
 		case MateWait, MateStopped, MateLooping:
@@ -185,6 +187,18 @@ func Next(r Record, f Facts, m Memory) Action {
 		return ActOffer
 	}
 	return ActDone
+}
+
+// exitOrDrain moves a serving Mate that runs the wrong version: the boot the drain bound exits once,
+// then the updater waits for its next boot; any other boot is drained first.
+func exitOrDrain(r Record, f Facts, m Memory) Action {
+	switch {
+	case f.MateBoot != r.DrainBootID || m.ExitRefused:
+		return ActDrain
+	case m.Exited:
+		return ActWait
+	}
+	return ActExit
 }
 
 // finishCommit finishes a commit whose link is written; each of its steps is idempotent.

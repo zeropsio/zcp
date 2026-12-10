@@ -68,7 +68,7 @@ func (c *Checker) HoldAsset(ctx context.Context, name, dest string) error {
 }
 
 // StageBinary downloads release tag's binary for this platform to dst (temp, rename), checked against
-// the release's .sha256 when it ships one; a release without one is checked by the caller's smoke only.
+// the release's .sha256; a release without one is refused (every release since R1 ships one).
 func (c *Checker) StageBinary(ctx context.Context, tag, dst string) error {
 	const bound = 5 * time.Minute
 	ctx, cancel := context.WithTimeout(ctx, bound)
@@ -76,11 +76,9 @@ func (c *Checker) StageBinary(ctx context.Context, tag, dst string) error {
 	client := *c.HTTPClient
 	client.Timeout = bound
 	target := c.downloadURL(tag)
-	sum := ""
-	if status, _, err := c.head(ctx, target+".sha256"); err == nil && status < http.StatusBadRequest {
-		if sum, err = assetChecksum(ctx, &client, target+".sha256"); err != nil {
-			return fmt.Errorf("read zcp %s checksum: %w", tag, err)
-		}
+	sum, err := assetChecksum(ctx, &client, target+".sha256")
+	if err != nil {
+		return fmt.Errorf("read zcp %s checksum: %w", tag, err)
 	}
 	body, err := openReleaseAsset(ctx, &client, target)
 	if err != nil {

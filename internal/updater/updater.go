@@ -46,8 +46,6 @@ type Runner struct {
 
 	rec        update.Record
 	mem        update.Memory
-	automatic  bool
-	force      bool
 	offerWhat  string
 	restarts   int
 	restartSet bool
@@ -83,15 +81,15 @@ func (r *Runner) Run(ctx context.Context) error {
 // No request is an automatic run: the drain asks with the organization's policy.
 func (r *Runner) takeRequests() (bool, error) {
 	paths, reqs := r.Store.Requests()
-	r.automatic, r.force = len(paths) == 0, false
 	if len(paths) == 0 {
 		return false, nil
 	}
+	r.rec.Attended = true
 	for _, q := range reqs {
 		if q.To != "" {
 			r.rec.Want = q.To
 		}
-		r.force = r.force || q.Force
+		r.rec.Force = r.rec.Force || q.Force
 	}
 	if err := r.Store.WriteRecord(r.rec); err != nil {
 		return false, err
@@ -133,6 +131,14 @@ var actionName = map[update.Action]string{
 func (r *Runner) take(ctx context.Context, a update.Action, f update.Facts) (done bool, err error) {
 	switch a {
 	case update.ActDone:
+		if r.rec.Phase == update.PhaseIdle && (r.rec.Want != "" || r.rec.Attended || r.rec.Force) {
+			if r.rec.Want != "" {
+				r.Logf("the requested zcp %s cannot be offered (not newer than last-good, marked failed, or not staged); request dropped", r.rec.Want)
+			}
+			next := r.rec
+			next.Want, next.Attended, next.Force = "", false, false
+			return true, r.write(next)
+		}
 		return true, nil
 	case update.ActWait:
 		if r.rec.Phase == update.PhaseIdle || r.rec.Phase == update.PhaseDraining {
@@ -146,11 +152,20 @@ func (r *Runner) take(ctx context.Context, a update.Action, f update.Facts) (don
 		return false, nil
 	case update.ActStartMate:
 		return false, r.systemctl(ctx, "start", MateUnit)
-	case update.ActPutBack, update.ActInstall:
+	case update.ActPutBack:
+		// A boot's install.sh or init that ran another zcp also rendered its container steps: they
+		// converge from last-good again, as after a commit.
+		if err := installBin(ctx, r.Store.LastGoodBinary()); err != nil {
+			return false, err
+		}
+		r.reconcile(ctx)
+		return false, nil
+	case update.ActInstall:
 		return false, installBin(ctx, r.Store.LastGoodBinary())
 	case update.ActOffer:
 		next := update.Record{Phase: update.PhaseDraining, What: r.offerWhat, To: f.Offer, At: time.Now().UTC(),
-			Failed: r.rec.Failed, FailedZCP: r.rec.FailedZCP, FailedMate: r.rec.FailedMate}
+			Failed: r.rec.Failed, FailedZCP: r.rec.FailedZCP, FailedMate: r.rec.FailedMate,
+			Attended: r.rec.Attended, Force: r.rec.Force}
 		if r.offerWhat == update.WhatZCP && f.Offer == r.rec.Want {
 			next.Want = ""
 		} else {
@@ -168,7 +183,11 @@ func (r *Runner) take(ctx context.Context, a update.Action, f update.Facts) (don
 		next.Phase, next.Boot, next.At = update.PhaseJudging, f.Boot, time.Now().UTC()
 		return false, r.write(next)
 	case update.ActExit:
-		return false, r.exit(ctx)
+		if err := r.exit(ctx); err != nil {
+			return false, err
+		}
+		r.mem.Exited = !r.mem.ExitRefused
+		return false, nil
 	case update.ActRestartMate:
 		return false, r.systemctl(ctx, "restart", MateUnit)
 	case update.ActLink:
@@ -177,7 +196,11 @@ func (r *Runner) take(ctx context.Context, a update.Action, f update.Facts) (don
 		}
 		return false, r.Store.Link(r.rec.To)
 	case update.ActOpen:
-		_ = mate.PostUpdate(ctx, "cancel")
+		// Admission stays closed until the committed Mate acknowledges: a failure ends the run in
+		// judging, and the timer's next run opens it (finishCommit) instead of clearing a closed Mate.
+		if err := mate.PostUpdate(ctx, "cancel"); err != nil {
+			return false, fmt.Errorf("open admission of the committed Mate: %w", err)
+		}
 		r.mem.Opened = true
 		return false, nil
 	case update.ActClear:
@@ -206,9 +229,9 @@ func (r *Runner) write(next update.Record) error {
 // drain asks the serving Mate to prove idle (docs/spec-mate.md §2.1d). A yes binds the record to the
 // boot that said it; "not now" ends the round (a draining offer turns idle and postponed).
 func (r *Runner) drain(ctx context.Context) (bool, error) {
-	d, err := mate.DrainUpdate(ctx, r.rec.To, r.automatic, r.force)
+	d, err := mate.DrainUpdate(ctx, r.rec.To, !r.rec.Attended, r.rec.Force)
 	if err == nil {
-		r.mem.ExitRefused = false
+		r.mem.ExitRefused, r.mem.Exited = false, false
 		next := r.rec
 		next.DrainBootID, next.Postponed, next.PostponedAt, next.PostponedFor = d.BootID, "", time.Time{}, ""
 		return false, r.write(next)
@@ -222,7 +245,8 @@ func (r *Runner) drain(ctx context.Context) (bool, error) {
 	next.Postponed, next.PostponedAt, next.PostponedFor = why, time.Now().UTC(), r.rec.What+" "+r.rec.To
 	if r.rec.Phase == update.PhaseDraining {
 		next = update.Record{Phase: update.PhaseIdle, Failed: r.rec.Failed, FailedZCP: r.rec.FailedZCP,
-			FailedMate: r.rec.FailedMate, Want: r.rec.Want, Postponed: why, PostponedAt: next.PostponedAt,
+			FailedMate: r.rec.FailedMate, Want: r.rec.Want, Attended: r.rec.Attended, Force: r.rec.Force,
+			Postponed: why, PostponedAt: next.PostponedAt,
 			PostponedFor: next.PostponedFor}
 	}
 	if err := r.write(next); err != nil {
@@ -333,7 +357,8 @@ func (r *Runner) facts(ctx context.Context) update.Facts {
 		return f
 	}
 	f.LastGood = r.lastGood(what)
-	f.DeadlineGone = r.rec.Phase == update.PhaseJudging && time.Since(r.rec.At) > update.JudgeDeadline
+	f.DeadlineGone = (r.rec.Phase == update.PhaseJudging || r.rec.Phase == update.PhaseRollingBack) &&
+		time.Since(r.rec.At) > update.JudgeDeadline
 	if unit.active == "inactive" || unit.active == "failed" {
 		f.Mate = update.MateStopped
 		return f

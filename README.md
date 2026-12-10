@@ -258,7 +258,9 @@ sudo systemctl start zerops@mate.service
 
 From a clean checkout at `origin/main`, run `make release` for a minor bump, `make release-patch`
 for a patch, or `make release V=x.y.z` for a specific version. The tag starts the GitHub release
-workflow.
+workflow. While the repository holds a `RELEASE-CHANNEL` file, the workflow publishes the release
+as a GitHub prerelease: `releases/latest` (install.sh, `zcp update`, the updater) keeps naming the
+last promoted release until someone promotes it and deletes the file.
 
 Release automation runs `make release-after-ci V=x.y.z` in a clean checkout of the exact
 `origin/main` commit that passed main CI. It checks for a compatible published Mate before

@@ -404,7 +404,7 @@ installed or launched anything.
 
 | Job | Runs | Does |
 |---|---|---|
-| prepare | `zcp init`, once per container boot | crosses to the in-place updater (seeds `~/.zcp/zcp`, writes `zcp-update.service` and its timer, points the unit at last-good's zcp), writes the server's configuration, creates the unit, starts the unit; installs and repairs nothing |
+| prepare | `zcp init`, once per container boot | crosses to the in-place updater (seeds `~/.zcp/zcp`, writes `zcp-update.service` and its timer, points the unit at last-good's zcp, deletes the keep job, then enables and starts the timer), writes the server's configuration, creates the unit, starts the unit; installs and repairs nothing |
 | configure | `zcp mate configure`: by `zcp init` when the container starts with its key, else once the key is written | the container's steps that need the Mate's key; each idempotent |
 | start | `~/.zcp/zcp/last-good/zcp service start mate`, the unit's command, at every start of the unit | at birth the installer and the writer of `last-good` (§2.1a); afterwards starts the version the updater's record names as its candidate for this boot, else the Mate's `last-good`, and judges nothing |
 | update | `zcp update run` as `zcp-update.service`, started by its timer (60 s after boot and after each run) or by a request (`zcp mate update`, `zcp update`) | the one writer of /usr/local/bin/zcp and of both last-goods after birth: offers, drains, judges, commits or rolls back one candidate at a time (§2.1e) |

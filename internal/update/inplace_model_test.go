@@ -216,7 +216,7 @@ func (s mState) step(mu mutation) (mState, bool, string) {
 		}
 		s.Adm = true
 		s.Rec.DrainBoot = s.MBoot
-		s.Mem.ExitRefused = false
+		s.Mem.ExitRefused, s.Mem.Exited = false, false
 	case ActJudge:
 		s.Rec.Phase, s.Rec.Boot = PhaseJudging, s.CBoot
 	case ActExit:
@@ -225,6 +225,7 @@ func (s mState) step(mu mutation) (mState, bool, string) {
 				return s, true, "INV1 the fenced exit cut a running turn"
 			}
 			s.M, s.Adm, s.AdmJ = mRestarting, false, false
+			s.Mem.Exited = true
 		} else {
 			s.Mem.ExitRefused = true
 		}

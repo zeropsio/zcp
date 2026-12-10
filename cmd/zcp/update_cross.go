@@ -12,7 +12,7 @@ import (
 )
 
 // crossToUpdater runs the crossing with this binary as the store's seed.
-func crossToUpdater(live bool) error {
+func crossToUpdater() error {
 	self, err := os.Executable()
 	if err != nil {
 		return fmt.Errorf("find zcp: %w", err)
@@ -20,7 +20,7 @@ func crossToUpdater(live bool) error {
 	if resolved, err := filepath.EvalSymlinks(self); err == nil {
 		self = resolved
 	}
-	return zcpinit.Cross(self, server.Version, live)
+	return zcpinit.Cross(self, server.Version)
 }
 
 // runMateFuse is the old keep timer's ExecStart, `zcp mate fuse --<way>`: in this zcp only the
@@ -30,7 +30,7 @@ func runMateFuse(_ []string) int {
 	if !rt.InContainer || !rt.MateEnabled {
 		return 0
 	}
-	if err := crossToUpdater(true); err != nil {
+	if err := crossToUpdater(); err != nil {
 		fmt.Fprintf(os.Stderr, "crossing to the in-place updater: %v\n", err)
 		return 1
 	}

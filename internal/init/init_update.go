@@ -27,9 +27,10 @@ const (
 // (the running zcp, version) as last-good, write the updater's units and start its timer, point
 // zerops@mate's ExecStart at the store's last-good, and delete the keep job's units. Every part is
 // idempotent, so `zcp init` runs it first on every boot and R1's `zcp mate fuse` (the old timer's
-// ExecStart) runs it again until it is through. live says a Mate may be serving: its unit is then
-// re-created only after its drain says yes, so no turn is cut.
-func Cross(self, version string, live bool) error {
+// ExecStart) runs it again until it is through. An active Mate unit is re-created only after its
+// drain says yes, so no turn is cut. The timer starts last: until zerops@mate runs from the store
+// and the keep job is gone, the updater is not the Mate's one driver.
+func Cross(self, version string) error {
 	store := update.MateStore()
 	if err := store.Seed(self, version); err != nil {
 		return fmt.Errorf("seed the zcp store: %w", err)
@@ -37,11 +38,16 @@ func Cross(self, version string, live bool) error {
 	if err := installUpdateUnits(store); err != nil {
 		return err
 	}
-	if err := pointMateUnit(version, live); err != nil {
+	if err := pointMateUnit(version); err != nil {
 		return err
 	}
 	removeOldKeep()
 	_ = os.Remove(filepath.Join(mate.Prefix(), "fuse.json"))
+	// Enabled, so a boot whose install.sh replaced /usr/local/bin/zcp runs the updater even when
+	// init fails before Cross (MATE-ZCP-068).
+	if err := commandRunner("sudo", "systemctl", "enable", "--now", updateTimerName); err != nil {
+		return fmt.Errorf("enable %s: %w", updateTimerName, err)
+	}
 	return nil
 }
 
@@ -57,7 +63,7 @@ func installUpdateUnits(store update.Store) error {
 			"TimeoutStartSec=30min\n",
 		updateTimerName: "[Unit]\nDescription=zcp: in-place updater\n\n" +
 			"[Timer]\nOnBootSec=60s\nOnUnitInactiveSec=60s\nRandomizedDelaySec=30s\nAccuracySec=1s\n" +
-			"Unit=zcp-update.service\n",
+			"Unit=zcp-update.service\n\n[Install]\nWantedBy=timers.target\n",
 	}
 	changed, err := installUnits(units)
 	if err != nil {
@@ -67,9 +73,6 @@ func installUpdateUnits(store update.Store) error {
 		if err := commandRunner("sudo", "systemctl", "daemon-reload"); err != nil {
 			return fmt.Errorf("systemctl daemon-reload: %w", err)
 		}
-	}
-	if err := commandRunner("sudo", "systemctl", "start", updateTimerName); err != nil {
-		return fmt.Errorf("start %s: %w", updateTimerName, err)
 	}
 	return nil
 }
@@ -104,7 +107,7 @@ func installUnits(units map[string]string) (bool, error) {
 
 // pointMateUnit re-creates zerops@mate when systemd's ExecStart is not the store's last-good; `zsc
 // unit` has only create and remove. A unit not yet registered is the Mate step's to create.
-func pointMateUnit(version string, live bool) error {
+func pointMateUnit(version string) error {
 	if !mateUnitFileExists() {
 		return nil
 	}
@@ -118,7 +121,7 @@ func pointMateUnit(version string, live bool) error {
 	}
 	active, _ := commandOutput("systemctl", "is-active", unit)
 	running := strings.TrimSpace(string(active)) == "active"
-	if live && running {
+	if running {
 		if _, err := mate.DrainUpdate(context.Background(), version, true, false); err != nil {
 			return fmt.Errorf("the Mate is not idle yet (%w); the next run crosses", err)
 		}
@@ -161,8 +164,9 @@ func removeOldKeep() {
 // removeUpdater undoes Cross when Mate is turned off (design §2.1): the units and the zcp store go,
 // so a re-enable is a birth. The Mate's own store stays (spec §2.6).
 func removeUpdater() error {
+	// A run in flight would drive the Mate this step turns off: it stops first.
+	_ = commandRunner("sudo", "systemctl", "stop", updateTimerName, "zcp-update.service")
 	removeOldKeep()
-	_ = commandRunner("sudo", "systemctl", "stop", updateTimerName)
 	if err := commandRunner("sudo", "rm", "-f", filepath.Join(unitDir, updateTimerName), filepath.Join(unitDir, "zcp-update.service")); err != nil {
 		return fmt.Errorf("remove the updater's units: %w", err)
 	}
@@ -173,4 +177,10 @@ func removeUpdater() error {
 		return fmt.Errorf("remove the zcp store: %w", err)
 	}
 	return nil
+}
+
+// updaterInstalled says Cross left something Mate-off must remove.
+func updaterInstalled() bool {
+	_, err := os.Stat(filepath.Join(unitDir, updateTimerName))
+	return err == nil
 }
