@@ -4,7 +4,7 @@ Go MCP server and CLI for Zerops PaaS.
 
 ## Start here
 
-Read the shared engineering rules before the first edit. They bind every change. The rules for tests, seams, documents and pipelines lie beside them (`testing-rules.md`, `seam-rules.md`, `doc-rules.md`, `pipeline-rules.md` at the same URL); the engineering rules say when to read each.
+Read the shared engineering rules before the first edit. They bind every change. The rules for tests, seams, patterns, documents and pipelines lie beside them at the same URL; the engineering rules name each and say when to read it.
 
 ```sh
 curl --fail-early -fsSL 'https://raw.githubusercontent.com/zeropsio/mate/main/docs/engineering-rules.md'
