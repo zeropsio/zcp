@@ -186,6 +186,60 @@ func TestMateCopies_MCBootLeaseServers_PublishesCurrentServers(t *testing.T) {
 	}
 }
 
+// witness: internal/tools/mate_copies.go | if _, asleep := ops.PoolAsleep(checkErr); asleep { → if _, asleep := ops.PoolAsleep(nil); asleep {
+func TestMateCopies_MCBootAsleep_ALeaseOfAStoppedPoolIsParked(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		status string
+		want   mate.CopyState
+	}{
+		{platform.ServiceStatusStopped, mate.CopyParked},
+		{platform.ServiceStatusActive, mate.CopyUnknown},
+	} {
+		t.Run(tc.status, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				dir := t.TempDir()
+				path := filepath.Join(dir, "status.json")
+				writeDevpoolLeaseFile(t, dir)
+				if err := ops.PublishMateLeases(dir, path); err != nil {
+					t.Fatal(err)
+				}
+				time.Sleep(time.Second)
+				if err := ops.PublishMateLeasesAtBoot(dir, path, time.Now().UTC()); err != nil {
+					t.Fatal(err)
+				}
+				time.Sleep(time.Second)
+				pool := platform.ServiceStack{ID: "svc-pool", Name: "devpool", ProjectID: "proj-1", Status: tc.status,
+					ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1"}}
+				client := platform.NewMock().WithServices([]platform.ServiceStack{pool}).WithService(&pool).
+					WithProject(&platform.Project{ID: "proj-1"}).
+					WithServiceEnv("svc-pool", []platform.ServiceEnvVar{{Key: "API_TOKEN", Content: "test-bearer"}})
+				deps := ops.LeaseDeps{Client: client, ProjectID: "proj-1", StateDir: dir,
+					Swarm: func(string, string) ops.SwarmAPI { return unansweringSwarm{} }, Env: func(string) (string, bool) { return "", false }}
+				observer := &mateCopyObserver{stateDir: dir, statusPath: path, log: func(message string) { t.Log(message) }}
+				observer.bootLeases(t.Context(), deps)
+				synctest.Wait()
+				status, err := mate.ReadStatus(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := status.Copies.Leases[0].State; got != tc.want {
+					t.Errorf("boot copy = %s, want %s: a lease of a stopped pool is parked, one an orchestrator did not answer about stays unknown", got, tc.want)
+				}
+			})
+		})
+	}
+}
+
+// unansweringSwarm is an orchestrator that does not answer, as one of a
+// stopped pool does (the address resolves, nothing listens).
+type unansweringSwarm struct{ ops.SwarmAPI }
+
+func (unansweringSwarm) Renew(context.Context, string, string) (platform.SwarmContainer, error) {
+	return platform.SwarmContainer{}, platform.NewPlatformError(platform.ErrNetworkError, "the orchestrator at http://orch.devpool.zerops did not answer: connect: connection refused", "")
+}
+
 // witness: internal/tools/mate_copies.go | o.startWait(ctx, result.key, result.target, d) → _ = d
 func TestMateCopies_MCWrite_WaitsForTheNextEventAfterAWriteFailure(t *testing.T) {
 	t.Parallel()

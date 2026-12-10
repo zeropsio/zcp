@@ -410,6 +410,13 @@ func (o *mateCopyObserver) bootLeases(ctx context.Context, d ops.LeaseDeps) {
 		target := ops.MateCopyTarget{Hostname: lease.Alias, Pool: lease.Pool, Branch: lease.Branch, AcquiredAt: lease.AcquiredAt, State: lease.State, StateAt: lease.StateAt}
 		go func() {
 			info, exists, checkErr := ops.LeaseTargetChecked(ctx, d, target.Hostname, "observed")
+			if _, asleep := ops.PoolAsleep(checkErr); asleep {
+				// Its pool sleeps: the copy is parked, also when the sleep's
+				// own record of it was cut by zcp's exit (docs/spec-mate.md
+				// §2.8f).
+				checkErr = nil
+				info.Parked = true
+			}
 			if checkErr != nil {
 				// The copy stays unknown until its next read: say why this one did not happen.
 				o.log(fmt.Sprintf("copy observer cannot read lease %s at boot: %v", target.Hostname, checkErr))
