@@ -1,12 +1,18 @@
 package tools
 
 import (
+	"encoding/json"
 	"maps"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/mate"
+	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/topology"
+	"github.com/zeropsio/zcp/internal/workflow"
 )
 
 // witness: internal/tools/pool_wake.go | return turn.Running && (previous == nil || !previous.Running || !previous.At.Equal(turn.At)) → return turn.Running && (previous == nil || !previous.Running)
@@ -63,6 +69,49 @@ func TestPoolSweep_PSHeld_ATurnInTheWindowHoldsEveryPool(t *testing.T) {
 		})))
 		if !slices.Equal(got, tc.want) {
 			t.Errorf("%s: held %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+// witness: internal/tools/mate_runs.go | run.State, run.Address = sleep, servedAddress(lease.DevServers) → run.State = sleep
+// witness: internal/tools/mate_runs.go | run.State, run.Address = sleep, servedAddress(lease.DevServers) → run.Address = servedAddress(lease.DevServers)
+// witness: internal/tools/mate_runs.go | sleep[part.pool] = mate.RunAsleep → sleep[part.pool] = mate.RunRunning
+// witness: internal/tools/mate_runs.go | sleep[part.pool] = mate.RunWaking → sleep[part.pool] = mate.RunAsleep
+func TestMateRuns_PSRuns_ASleepingPoolsLeasesRunAsleep(t *testing.T) {
+	t.Parallel()
+	web := runsTestPair("app", "webpool", "webstage")
+	served := []topology.DevServerState{{Name: "web", Port: 4003, URL: "https://webpool-1df2-4003.prg1.zerops.app", Status: "running"}}
+	copies := &mate.CopyStatus{Leases: []mate.LeaseCopyStatus{
+		{Alias: "webpool-3", Pool: "webpool", Branch: "feature/cart", State: mate.CopyParked, DevServers: &served},
+	}}
+	pool := func(status string) platform.ServiceStack {
+		svc := runsTestService("webpool", 4003, "v-pool")
+		svc.Status = status
+		return svc
+	}
+	start := platform.Process{ID: "start", ActionName: "stack.start", Status: platform.ProcessStatusRunning,
+		ServiceStacks: []platform.ServiceStackRef{{ID: "webpool-id"}}}
+	for _, tc := range []struct {
+		name string
+		read mateRunsRead
+		want string
+	}{
+		{"a stopped pool", mateRunsRead{services: []platform.ServiceStack{pool(platform.ServiceStatusStopped)}},
+			`[{"slot":"dev","repo":"app","part":"webstage","host":"webpool-3","branch":"feature/cart","commit":null,"address":"https://webpool-1df2-4003.prg1.zerops.app","state":"asleep"}]`},
+		{"a pool a start runs on", mateRunsRead{services: []platform.ServiceStack{pool(platform.ServiceStatusStopped)}, processes: []platform.Process{start}},
+			`[{"slot":"dev","repo":"app","part":"webstage","host":"webpool-3","branch":"feature/cart","commit":null,"address":"https://webpool-1df2-4003.prg1.zerops.app","state":"waking"}]`},
+		{"a running pool", mateRunsRead{services: []platform.ServiceStack{pool(platform.ServiceStatusActive)}},
+			`[{"slot":"dev","repo":"app","part":"webstage","host":"webpool-3","branch":"feature/cart","commit":null,"state":"asleep"}]`},
+	} {
+		tc.read.metas, tc.read.copies = []*workflow.ServiceMeta{web}, copies
+		tc.read.failed, tc.read.unread = map[string]bool{}, map[string]bool{}
+		got := mateRunsOf(tc.read, nil)
+		if !reflect.DeepEqual(runsJSON(t, got), runsJSON(t, json.RawMessage(tc.want))) {
+			raw, err := json.Marshal(got)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Errorf("%s: runs = %s\nwant %s", tc.name, raw, tc.want)
 		}
 	}
 }

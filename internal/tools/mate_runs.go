@@ -42,7 +42,7 @@ type mateRunsRead struct {
 // with Zerops unread, a preview or main's preview keeps its place as unknown.
 func mateRunsOf(read mateRunsRead, stored []mate.Run) []mate.Run {
 	parts := mateRunParts(read.metas)
-	runs := mateDevRuns(read.copies, parts)
+	runs := mateDevRuns(read.copies, parts, read.poolSleep(parts))
 	if read.err != nil {
 		for _, run := range stored {
 			if run.Slot != mate.RunDev {
@@ -109,10 +109,36 @@ func mateRunParts(metas []*workflow.ServiceMeta) map[string]mateRunPart {
 	return parts
 }
 
+// poolSleep is each part pool that sleeps or wakes, by hostname: waking
+// while a start runs on its service, asleep while it is stopped
+// (docs/spec-mate.md §2.8f). With Zerops unread, none.
+func (r mateRunsRead) poolSleep(parts map[string]mateRunPart) map[string]string {
+	if r.err != nil {
+		return nil
+	}
+	sleep := map[string]string{}
+	for _, part := range parts {
+		i := slices.IndexFunc(r.services, func(svc platform.ServiceStack) bool { return part.pool != "" && svc.Name == part.pool })
+		if i < 0 {
+			continue
+		}
+		svc := r.services[i]
+		switch {
+		case slices.ContainsFunc(r.processes, func(p platform.Process) bool { return ops.IsServiceStartProcess(p, svc.ID) }):
+			sleep[part.pool] = mate.RunWaking
+		case svc.Status == platform.ServiceStatusStopped:
+			sleep[part.pool] = mate.RunAsleep
+		}
+	}
+	return sleep
+}
+
 // mateDevRuns are the copies holding a branch other than main: leases and
-// classic dev services. A copy's state follows its copy state; its address is
-// its running preview server's; its commit zcp's status does not hold.
-func mateDevRuns(copies *mate.CopyStatus, parts map[string]mateRunPart) []mate.Run {
+// classic dev services. A copy's state follows its copy state, and its
+// address is its running preview server's, except that a lease of a pool that
+// sleeps or wakes (poolSleep) takes the pool's state and the address its
+// preview server last served; its commit zcp's status does not hold.
+func mateDevRuns(copies *mate.CopyStatus, parts map[string]mateRunPart, poolSleep map[string]string) []mate.Run {
 	if copies == nil {
 		return nil
 	}
@@ -130,8 +156,12 @@ func mateDevRuns(copies *mate.CopyStatus, parts map[string]mateRunPart) []mate.R
 		if !ok || lease.Branch == "" || lease.Branch == leaseMainBranch {
 			continue
 		}
-		runs = append(runs, mate.Run{Slot: mate.RunDev, Repo: part.repo, Part: stage, Host: lease.Alias, Branch: lease.Branch,
-			State: devRunState(lease.State), Address: devRunAddress(lease.State, lease.DevServers)})
+		run := mate.Run{Slot: mate.RunDev, Repo: part.repo, Part: stage, Host: lease.Alias, Branch: lease.Branch,
+			State: devRunState(lease.State), Address: devRunAddress(lease.State, lease.DevServers)}
+		if sleep, ok := poolSleep[lease.Pool]; ok {
+			run.State, run.Address = sleep, servedAddress(lease.DevServers)
+		}
+		runs = append(runs, run)
 	}
 	for _, dev := range copies.DevServices {
 		stage, part, ok := partOf(func(p mateRunPart) bool { return p.dev == dev.Hostname })
@@ -162,6 +192,20 @@ func devRunState(state mate.CopyState) string {
 		return mate.RunUnknown
 	}
 	return mate.RunUnknown
+}
+
+// servedAddress is the address the copy's preview server served at its last
+// read, whatever its status since.
+func servedAddress(servers *[]topology.DevServerState) string {
+	if servers == nil {
+		return ""
+	}
+	for _, server := range *servers {
+		if server.URL != "" {
+			return server.URL
+		}
+	}
+	return ""
 }
 
 func devRunAddress(state mate.CopyState, servers *[]topology.DevServerState) string {
