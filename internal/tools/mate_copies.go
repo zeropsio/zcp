@@ -194,7 +194,9 @@ func previewLeaseMatches(lease ops.LeaseTargetInfo, req MatePreviewRequest) bool
 }
 
 // previewCopy checks the identity at each boundary where the call could
-// reach a copy or hand its address back after a wait.
+// reach a copy or hand its address back after a wait. A parked lease is woken
+// as `zerops_lease action=unpark` wakes it (DP-28), never refused for being
+// asleep, and checked again.
 func previewCopy(ctx context.Context, d ops.LeaseDeps, req MatePreviewRequest, host, root string) (ops.LeaseTargetInfo, string) {
 	if req.Lease != "" {
 		lease, ok, err := ops.LeaseTarget(d.StateDir, host)
@@ -204,20 +206,27 @@ func previewCopy(ctx context.Context, d ops.LeaseDeps, req MatePreviewRequest, h
 		if !ok || !previewLeaseMatches(lease, req) {
 			return lease, previewDraftEnded
 		}
-		lease, ok, err = ops.LeaseTargetChecked(ctx, d, host, "opened")
-		if ops.IsLeaseLost(err) {
-			return lease, previewDraftEnded
+		for woken := false; ; woken = true {
+			lease, ok, err = ops.LeaseTargetChecked(ctx, d, host, "opened")
+			if ops.IsLeaseLost(err) {
+				return lease, previewDraftEnded
+			}
+			if err != nil {
+				return lease, "could not verify the draft's lease"
+			}
+			if !ok || !previewLeaseMatches(lease, req) {
+				return lease, previewDraftEnded
+			}
+			if !lease.Parked {
+				return lease, ""
+			}
+			if woken {
+				return lease, "the draft's container did not wake"
+			}
+			if _, err := ops.LeaseUnpark(ctx, d, host); err != nil {
+				return lease, "could not wake the draft's container: " + strings.Join(strings.Fields(err.Error()), " ")
+			}
 		}
-		if err != nil {
-			return lease, "could not verify the draft's lease"
-		}
-		if !ok || !previewLeaseMatches(lease, req) {
-			return lease, previewDraftEnded
-		}
-		if lease.Parked {
-			return lease, "the draft's container is stopped"
-		}
-		return lease, ""
 	}
 	meta, err := workflow.FindServiceMeta(d.StateDir, host)
 	if err != nil {

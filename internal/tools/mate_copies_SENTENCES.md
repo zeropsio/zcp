@@ -9,5 +9,6 @@
 - MC-WRITE — When a state answer could not be written, its next transition still has one held wait.
 - MC-BOOT — Boot publishes a newly discovered or previously held classic copy as unknown, preserving a newer report.
 - MC-BOOT-LEASE-SERVERS — Boot refreshes a held Draft's dev-server statuses and preview address from a successful supervisor read, so an older Draft whose server is running has its address in Sites.
+- MC-PARKED — Opening a parked Draft wakes its container as `zerops_lease action=unpark` does and goes on to its preview server's address; a wake that fails answers failed with its reason. Breaks: a person opening a Draft whose container was parked gets a refusal they cannot act on, or a failed wake says nothing of why.
 - MC-ENDED — Opening a lease whose recorded identity no longer matches the Draft reports that the Draft ended.
 - MC-BRANCH — Opening a classic dev half refuses a Draft whose branch is no longer checked out there.

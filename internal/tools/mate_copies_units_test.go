@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -379,6 +380,79 @@ func TestMateCopies_MCPreview_EnsuresTheSelectedServerAndReportsItsAddress(t *te
 			})
 		})
 	}
+}
+
+// witness: internal/tools/mate_copies.go | if _, err := ops.LeaseUnpark(ctx, d, host); err != nil { → if err := error(nil); err != nil {
+// witness: internal/tools/mate_copies.go | "could not wake the draft's container: " + strings.Join(strings.Fields(err.Error()), " ") → "could not wake the draft's container"
+func TestMateCopies_MCParked_OpeningAParkedDraftWakesIt(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name       string
+		refuse     error
+		wantStatus string
+	}{
+		{"woken", nil, "running"},
+		{"the wake refused", errors.New("the orchestrator is out of capacity"), "failed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				dir := t.TempDir()
+				writeDevpoolLeaseFile(t, dir)
+				pool := platform.ServiceStack{ID: "svc-pool", Name: "devpool", ProjectID: "proj-1", Status: "ACTIVE", SubdomainAccess: true,
+					Ports:                []platform.Port{{Port: 9003, Protocol: "tcp", HTTPSupport: true}},
+					ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1"}}
+				client := platform.NewMock().WithServices([]platform.ServiceStack{pool}).WithService(&pool).
+					WithProject(&platform.Project{ID: "proj-1", SubdomainHost: "abc1.prg1.zerops.app"}).
+					WithServiceEnv("svc-pool", []platform.ServiceEnvVar{{Key: "API_TOKEN", Content: "test-bearer"}})
+				c := devservertest.NewSupervised(`{"version":1,"previewPortBase":9000,"servers":[{"name":"web","port":3000,"command":"run web"}]}`)
+				c.StableNumber = 3
+				c.Servers["web"].PreviewPort = 9003
+				swarm := &parkedSwarm{refuse: tc.refuse}
+				d := ops.LeaseDeps{Client: client, ProjectID: "proj-1", StateDir: dir, SSH: c,
+					Swarm: func(string, string) ops.SwarmAPI { return swarm }, Env: func(string) (string, bool) { return "", false }}
+				got := EnsureMatePreview(t.Context(), d, okHTTP, MatePreviewRequest{Lease: "devpool-3", AcquiredAt: "2026-10-23T12:00:00Z", Branch: "feat-x"})
+				if got.Status != tc.wantStatus {
+					t.Fatalf("answer = %+v, want %s", got, tc.wantStatus)
+				}
+				if tc.refuse != nil && !strings.Contains(got.Reason, tc.refuse.Error()) {
+					t.Errorf("reason = %q, want the wake's refusal %q", got.Reason, tc.refuse.Error())
+				}
+				if tc.refuse == nil && got.URL != "https://devpool-abc1-9003.prg1.zerops.app" {
+					t.Errorf("address = %q, want the woken draft's preview address", got.URL)
+				}
+			})
+		})
+	}
+}
+
+// parkedSwarm is an orchestrator whose lease's container is stopped until
+// a start, unless it refuses the start.
+type parkedSwarm struct {
+	ops.SwarmAPI
+	refuse  error
+	mu      sync.Mutex
+	started bool
+}
+
+func (s *parkedSwarm) Renew(_ context.Context, id, _ string) (platform.SwarmContainer, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	status := platform.SwarmContainerStopped
+	if s.started {
+		status = platform.SwarmContainerActive
+	}
+	return platform.SwarmContainer{ID: id, Status: status, LockState: "reserved"}, nil
+}
+
+func (s *parkedSwarm) Start(_ context.Context, id, _ string) (platform.SwarmContainer, error) {
+	if s.refuse != nil {
+		return platform.SwarmContainer{}, s.refuse
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.started = true
+	return platform.SwarmContainer{ID: id, Status: platform.SwarmContainerActive, LockState: "reserved"}, nil
 }
 
 // witness: internal/tools/mate_copies.go | if branch != req.Branch { → if branch == req.Branch {
