@@ -67,7 +67,7 @@ func newPoolSleepFixture(t *testing.T, status string) (*parkFixture, *poolPowerC
 }
 
 // witness: internal/ops/pool_sleep.go | if err != nil || svc == nil || svc.IsLive() { → if err != nil || svc == nil {
-// witness: internal/ops/pool_sleep.go | v, err := unparkStarted(ctx, d, rp, rec, true, false, nil) → v, err := LeaseView{}, error(nil)
+// witness: internal/ops/pool_sleep.go | v, err := unparkStarted(ctx, d, rp, rec, true, false, nil) → v, err, _ := LeaseView{}, error(nil), rp
 // witness: internal/ops/pool_sleep.go | if !d.MateEnabled || d.StateDir == "" || d.Client == nil || pool == "" { → if d.StateDir == "" || d.Client == nil || pool == "" {
 // witness: internal/ops/pool_sleep.go | if err := MarkPoolUsed(d.StateDir, pool, d.now()); err != nil { → if err := error(nil); err != nil {
 func TestPoolWake_LPPoolWake_AUseStartsAStoppedPoolAndBringsItsLeasesBack(t *testing.T) {
@@ -113,7 +113,7 @@ func TestPoolWake_LPPoolWake_AUseStartsAStoppedPoolAndBringsItsLeasesBack(t *tes
 	}
 }
 
-// witness: internal/ops/pool_sleep.go | if marked && used.After(quietFrom) { → if false {
+// witness: internal/ops/pool_sleep.go | if marked && used.After(quietFrom) { → if marked && used.Before(time.Time{}) {
 // witness: internal/ops/pool_sleep.go | if err := d.Host.unmountLease(ctx, d, rec); err != nil { → if err := error(nil); err != nil {
 func TestPoolSleep_LPPoolSleep_AQuietPoolUnmountsThenStops(t *testing.T) {
 	t.Parallel()
