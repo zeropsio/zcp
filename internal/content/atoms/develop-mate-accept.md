@@ -26,8 +26,8 @@ way a failed Accept does.
 
 A change's previews sleep after an hour nobody opened them and start again when
 someone opens them in Mate, which shows them waking; `zcp preview` wakes them
-too. An asleep preview answers 502: that is sleep, not a failure. Never deploy
-to it or start it yourself.
+too. An asleep preview answers 502: that is sleep, not a failure, and zcp
+alone starts and deploys it.
 
 Mate calls you only when a check failed. Read `zerops_check_log` for the
 failed revision. Fix the application in that Draft. Verify it there with the
