@@ -465,7 +465,7 @@ func TestLease_LPGroupApp_TwoRepositoriesOfOneApplication_WiredToEachOther(t *te
 
 // LP-GROUP-APPS — Leases of two applications on one branch are two groups:
 // neither lease's dev servers are wired to the other's container.
-// witness: internal/ops/lease_group.go | return "app\x00" + placed.AppID → return "app\x00"
+// witness: internal/ops/lease_group.go | func appGroupKey(app string) string { return "app\x00" + app } → func appGroupKey(app string) string { return "app\x00" }
 func TestLease_LPGroupApps_TwoApplicationsOnOneBranch_NotWired(t *testing.T) {
 	t.Parallel()
 	stateDir := t.TempDir()
