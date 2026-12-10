@@ -1,10 +1,12 @@
 package workflow
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
-	"github.com/zeropsio/zcp/internal/topology"
+	"github.com/zeropsio/zcp/internal/knowledge"
+	"github.com/zeropsio/zcp/internal/runtime"
 )
 
 // witness: internal/workflow/bootstrap_guide_assembly.go | stage: serves the Preview for accepted versions → stage: preview
@@ -46,36 +48,41 @@ func TestBootstrapGuide_BGURLs_LabelsStageByEnvironment(t *testing.T) {
 	}
 }
 
-// witness: internal/workflow/bootstrap_guide_assembly.go | sb.WriteString(mateRecipeStageNote + "\n\n") →
-func TestBootstrapGuide_BGRecipe_MateNamesTheRecipeStage(t *testing.T) {
+// witness: internal/workflow/engine.go | if e.recipeCorpus != nil && !e.mate { → if e.recipeCorpus != nil {
+func TestBootstrapDiscover_BGMateClassic_NoRecipeRouteInAMate(t *testing.T) {
 	t.Parallel()
-	const yaml = "services:\n  - hostname: appdev\n    type: nodejs@22\n    zeropsSetup: dev\n  # appstage: production-mode container for staging previews.\n  - hostname: appstage\n    type: nodejs@22\n    zeropsSetup: prod\n"
-	const acceptReference = `zerops_knowledge uri="zerops://atoms/develop-mate-accept"`
-	for _, tc := range []struct {
-		name string
-		step string
-		plan *ServicePlan
-	}{
-		{"discover", StepDiscover, nil},
-		{"provision", StepProvision, &ServicePlan{Targets: []BootstrapTarget{{Runtime: RuntimeTarget{DevHostname: "appdev", Type: "nodejs@22", BootstrapMode: "standard", ExplicitStage: "appstage"}}}}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			bs := NewBootstrapState()
-			bs.Route = BootstrapRouteRecipe
-			bs.RecipeMatch = &RecipeMatch{Slug: "analog-ssr-hello-world", Confidence: 0.97, Mode: topology.PlanModeStandard, ImportYAML: yaml}
-			bs.Plan = tc.plan
-			standalone := bs.buildGuide(tc.step, 0, EnvContainer, false)
-			mate := bs.buildGuide(tc.step, 0, EnvContainer, true)
-			if strings.Count(mate, mateRecipeStageNote) != 1 || !strings.Contains(mate, mateRecipeStageNote+"\n\n```yaml\n") {
-				t.Fatalf("Mate guide lacks the stage note once before the YAML:\n%s", mate)
-			}
-			if strings.Count(mate, acceptReference) != 1 || strings.Contains(standalone, acceptReference) {
-				t.Errorf("Draft and Preview reference should appear once in the Mate guide only")
-			}
-			if strings.Contains(standalone, mateRecipeStageNote) || strings.Replace(mate, mateRecipeStageNote+"\n\n", "", 1) != standalone {
-				t.Fatalf("standalone guide differs from the Mate guide beyond the note:\n%s", standalone)
-			}
-		})
+	const intent = "Build a Laravel weather dashboard"
+	store, err := knowledge.NewStore(map[string]*knowledge.Document{
+		"zerops://recipes/laravel-minimal": {
+			URI:        "zerops://recipes/laravel-minimal",
+			Title:      "Laravel Minimal",
+			Languages:  []string{"php"},
+			Frameworks: []string{"laravel"},
+			ImportYAML: "services:\n  - hostname: appdev\n    type: php-apache@8.4\n  - hostname: appstage\n    type: php-apache@8.4\n",
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	routes := func(eng *Engine) []BootstrapRoute {
+		resp, err := eng.BootstrapDiscover("proj-1", intent, nil, runtime.Info{})
+		if err != nil {
+			t.Fatalf("BootstrapDiscover: %v", err)
+		}
+		got := make([]BootstrapRoute, 0, len(resp.RouteOptions))
+		for _, o := range resp.RouteOptions {
+			got = append(got, o.Route)
+		}
+		return got
+	}
+	if got := routes(NewEngine(t.TempDir(), EnvContainer, store)); !slices.Contains(got, BootstrapRouteRecipe) {
+		t.Fatalf("standalone menu %v lacks the recipe", got)
+	}
+	mate := NewMateEngine(t.TempDir(), EnvContainer, store)
+	if got := routes(mate); slices.Contains(got, BootstrapRouteRecipe) || !slices.Contains(got, BootstrapRouteClassic) {
+		t.Fatalf("Mate menu %v must offer classic and no recipe", got)
+	}
+	if _, err := mate.BootstrapStartWithRoute("proj-1", intent, BootstrapRouteRecipe, "laravel-minimal"); err == nil || !strings.Contains(err.Error(), "route=classic") {
+		t.Fatalf("Mate recipe route: err = %v, want a refusal naming route=classic", err)
 	}
 }

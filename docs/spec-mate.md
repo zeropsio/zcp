@@ -5606,7 +5606,8 @@ own, commits and pushes it, and `main` moves only by a merge — a person's in H
 repository kept there (§5.10). zcp never commits, opens a change or pushes for the agent: the agent
 deploys no stage half and no preview (§2.8e), and no deploy response carries a `pullRequest`. Only a
 dev/stage pair can be a Mate's: the dev half is the checkout, the stage half the part's main's
-preview (§2.8e), the build of `main` a production is promoted from. A part a Mate plans is born pooled (§2.8b B-9): zcp's classic route
+preview (§2.8e), the build of `main` a production is promoted from. A part a Mate plans is born pooled (§2.8b B-9): a Mate's route menu offers no recipe and
+zcp refuses `route=recipe` there, naming the classic route (BG-MATE-CLASSIC); zcp's classic route
 refuses a plan that gives a Mate a runtime other than a part's dev pool beside its one stage
 (`<part>pool`, `<part>stage`, `bootstrapMode` standard), naming that plan to re-submit — and says the
 rule before any plan: a Mate's classic discover step states that each part is a dev pool beside its

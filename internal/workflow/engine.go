@@ -325,8 +325,10 @@ func (e *Engine) BootstrapDiscover(projectID, intent string, existing []platform
 	if err != nil {
 		return nil, fmt.Errorf("bootstrap discover: list metas: %w", err)
 	}
+	// A part a Mate plans is born pooled by the classic route (docs/spec-mate.md
+	// §2.8b B-9); a recipe import would give it an unpooled dev/stage pair.
 	var recipes RecipeCorpus
-	if e.recipeCorpus != nil {
+	if e.recipeCorpus != nil && !e.mate {
 		recipes = e.recipeCorpus
 	}
 	options, err := BuildBootstrapRouteOptions(context.Background(), intent, existing, metas, recipes, self)
@@ -418,13 +420,16 @@ func (e *Engine) BootstrapStartWithRoute(projectID, intent string, route Bootstr
 	if err := saveSessionState(e.stateDir, e.sessionID, state); err != nil {
 		return nil, fmt.Errorf("bootstrap start save: %w", err)
 	}
-	return bs.BuildResponse(state.SessionID, intent, state.Iteration, e.environment, e.mate), nil
+	return bs.BuildResponse(state.SessionID, intent, state.Iteration, e.environment), nil
 }
 
 // resolveRecipeMatch looks up the canonical import YAML for the slug the LLM
 // picked. Returns error when the slug is unknown — guards against typos or
 // stale LLM context pointing at a retired recipe.
 func (e *Engine) resolveRecipeMatch(slug string) (*RecipeMatch, error) {
+	if e.mate {
+		return nil, fmt.Errorf("recipe route unavailable in a Mate: a part a Mate plans is born pooled, so plan it with route=classic and the runtime type it needs")
+	}
 	if e.recipeCorpus == nil {
 		return nil, fmt.Errorf("recipe route unavailable: recipe corpus not configured")
 	}
@@ -484,7 +489,7 @@ func (e *Engine) completedBootstrapResponse(state *WorkflowState) *BootstrapResp
 	if state.Bootstrap == nil || state.Bootstrap.Active {
 		return nil
 	}
-	resp := state.Bootstrap.BuildResponse(state.SessionID, state.Intent, state.Iteration, e.environment, e.mate)
+	resp := state.Bootstrap.BuildResponse(state.SessionID, state.Intent, state.Iteration, e.environment)
 	resp.Message = "Bootstrap is already complete."
 	return resp
 }
@@ -527,7 +532,7 @@ func (e *Engine) BootstrapComplete(ctx context.Context, stepName string, attesta
 			if err != nil {
 				return nil, fmt.Errorf("bootstrap complete reload: %w", err)
 			}
-			resp := state.Bootstrap.BuildResponse(state.SessionID, state.Intent, state.Iteration, e.environment, e.mate)
+			resp := state.Bootstrap.BuildResponse(state.SessionID, state.Intent, state.Iteration, e.environment)
 			resp.CheckResult = result
 			resp.Message = fmt.Sprintf("Step %q: %s — fix issues and retry", stepName, result.Summary)
 			return resp, nil
@@ -574,7 +579,7 @@ func (e *Engine) BootstrapComplete(ctx context.Context, stepName string, attesta
 	} else if err := saveSessionState(e.stateDir, sessionID, state); err != nil {
 		return nil, fmt.Errorf("bootstrap complete save: %w", err)
 	}
-	resp := state.Bootstrap.BuildResponse(state.SessionID, state.Intent, state.Iteration, e.environment, e.mate)
+	resp := state.Bootstrap.BuildResponse(state.SessionID, state.Intent, state.Iteration, e.environment)
 	resp.CheckResult = checkResult
 	if cleanupErr != nil {
 		resp.Message += "\n\nWarning: session cleanup failed: " + cleanupErr.Error()
@@ -773,7 +778,7 @@ func (e *Engine) completePlanWithTargets(state *WorkflowState, targets []Bootstr
 		return nil, fmt.Errorf("bootstrap complete plan save: %w", err)
 	}
 
-	return state.Bootstrap.BuildResponse(state.SessionID, state.Intent, state.Iteration, e.environment, e.mate), nil
+	return state.Bootstrap.BuildResponse(state.SessionID, state.Intent, state.Iteration, e.environment), nil
 }
 
 // planRefusal validates targets and checks their hostname locks, the
@@ -817,7 +822,7 @@ func (e *Engine) BootstrapSkip(stepName, reason string) (*BootstrapResponse, err
 		// A skip that finishes the bootstrap ends its session as completion
 		// does: a finished session left registered reads as interrupted work
 		// once this process ends, and is offered for resume forever.
-		resp := state.Bootstrap.BuildResponse(state.SessionID, state.Intent, state.Iteration, e.environment, e.mate)
+		resp := state.Bootstrap.BuildResponse(state.SessionID, state.Intent, state.Iteration, e.environment)
 		if err := ResetSessionByID(e.stateDir, state.SessionID); err != nil {
 			resp.Message += "\n\nWarning: session cleanup failed: " + err.Error()
 		}
@@ -828,7 +833,7 @@ func (e *Engine) BootstrapSkip(stepName, reason string) (*BootstrapResponse, err
 	if err := saveSessionState(e.stateDir, e.sessionID, state); err != nil {
 		return nil, fmt.Errorf("bootstrap skip save: %w", err)
 	}
-	return state.Bootstrap.BuildResponse(state.SessionID, state.Intent, state.Iteration, e.environment, e.mate), nil
+	return state.Bootstrap.BuildResponse(state.SessionID, state.Intent, state.Iteration, e.environment), nil
 }
 
 // StoreDiscoveredEnvVars saves discovered env var names for a service hostname.
@@ -903,7 +908,7 @@ func (e *Engine) BootstrapStatus() (*BootstrapResponse, error) {
 	if state.Bootstrap == nil {
 		return nil, fmt.Errorf("bootstrap status: no bootstrap state")
 	}
-	resp := state.Bootstrap.BuildResponse(state.SessionID, state.Intent, state.Iteration, e.environment, e.mate)
+	resp := state.Bootstrap.BuildResponse(state.SessionID, state.Intent, state.Iteration, e.environment)
 	// §5.3: surface a coexisting OPEN develop work session as backgrounded so a
 	// develop→bootstrap excursion doesn't hide in-flight develop work (SPINE-1).
 	if ws, _ := CurrentWorkSession(e.stateDir); IsOpen(e.stateDir, ws) {
