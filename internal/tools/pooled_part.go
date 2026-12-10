@@ -222,7 +222,7 @@ func handleMatePooledPlan(ctx context.Context, engine *workflow.Engine, client p
 		populateStacks(ctx, resp, schemaCache)
 	}
 	rows := pooledPlanRows(stood)
-	resp.Message = strings.TrimSpace(pooledPlanStoodLine(mate.StandupHeadline(stood.StandUp), rows, parts, stood.SetupChanges) + " " + resp.Message)
+	resp.Message = strings.TrimSpace(pooledPlanStoodLine(mate.StandupHeadline(stood.StandUp), rows, parts, stood.SetupChanges, pooledPlanToCreate(input.Plan)) + " " + resp.Message)
 	return jsonResult(pooledPlanResponse{
 		bootstrapResponse: bootstrapResponse{BootstrapResponse: resp, Envelope: freshEnvelope(ctx, engine.StateDir(), client, projectID, rt)},
 		Parts:             rows,
@@ -298,11 +298,27 @@ func pooledPlanRefusal(err error, touched string) *platform.PlatformError {
 	return pe
 }
 
+// pooledPlanToCreate are the plan's dependencies it resolves CREATE: the
+// parts' birth stands up pools and stages only, so these are the agent's to
+// import at provision.
+func pooledPlanToCreate(plan []workflow.BootstrapTarget) []workflow.Dependency {
+	var deps []workflow.Dependency
+	for _, t := range plan {
+		for _, d := range t.Dependencies {
+			if d.Resolution == workflow.ResolutionCreate {
+				deps = append(deps, d)
+			}
+		}
+	}
+	return deps
+}
+
 // pooledPlanStoodLine is what the plan's answer says of its parts once they
-// stand: the verdict and each row, what a stage that is not built means, and
-// the lease that works in a part — on the setup change's branch first where
-// the parts were built from it.
-func pooledPlanStoodLine(headline mate.StandupHeadline, rows []pooledPlanRow, parts []pooledPlanPart, setups []standupSetupChange) string {
+// stand: the verdict and each row, what a stage that is not built means, the
+// planned services the birth did not create and provision imports, and the
+// lease that works in a part — on the setup change's branch first where the
+// parts were built from it.
+func pooledPlanStoodLine(headline mate.StandupHeadline, rows []pooledPlanRow, parts []pooledPlanPart, setups []standupSetupChange, toCreate []workflow.Dependency) string {
 	said := make([]string, 0, len(rows))
 	for _, r := range rows {
 		row := fmt.Sprintf("%s %s", r.Hostname, r.State)
@@ -325,6 +341,13 @@ func pooledPlanStoodLine(headline mate.StandupHeadline, rows []pooledPlanRow, pa
 	}
 	for _, c := range setups {
 		line.WriteString(" " + setupChangeNext(c))
+	}
+	if len(toCreate) > 0 {
+		named := make([]string, 0, len(toCreate))
+		for _, d := range toCreate {
+			named = append(named, fmt.Sprintf("%s (%s)", d.Hostname, d.Type))
+		}
+		fmt.Fprintf(&line, " The birth created only pools and stages: %s do not exist yet; import them now with zerops_import (priority: 10), wait until they run, then complete step=\"provision\".", strings.Join(named, ", "))
 	}
 	branch := "<your branch>"
 	if len(setups) > 0 {
