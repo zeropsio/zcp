@@ -3,10 +3,13 @@ package knowledge
 import (
 	"context"
 	"io"
+	"io/fs"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -55,6 +58,16 @@ func newDocsSite(bundle string) *docsSite {
 
 func refreshConfig(srv *httptest.Server, cacheDir string) DocsRefresh {
 	return DocsRefresh{BaseURL: srv.URL, UserAgent: "zcp/test", CacheDir: cacheDir, Client: &http.Client{Timeout: 10 * time.Second}, Log: io.Discard}
+}
+
+// withNamed adds a page for every docs page that zcp names, which a bundle must hold to be accepted.
+func withNamed(pages ...DocsEntry) []DocsEntry {
+	pages = slices.Clone(pages)
+	for _, uri := range NamedDocsURIs() {
+		p := strings.TrimPrefix(uri, DocsURIPrefix)
+		pages = append(pages, DocsEntry{Path: p, Title: "Named > " + p, Body: "A page that zcp names."})
+	}
+	return pages
 }
 
 // snapshotStore holds a theme, a recipe and the given docs pages.
@@ -135,7 +148,7 @@ func TestRefreshDocs_DRSame_SameHashDownloadsNothing(t *testing.T) {
 // witness: internal/knowledge/docs_refresh.go | bundle := cfg.readCopy(want) → bundle := []byte(nil)
 func TestRefreshDocs_DRCopy_CopyOnDiskReplacesWithoutDownload(t *testing.T) {
 	t.Parallel()
-	newer := testBundle(DocsEntry{Path: "help/faq", Title: "Help > Faq", Body: "New answers."})
+	newer := testBundle(withNamed(DocsEntry{Path: "help/faq", Title: "Help > Faq", Body: "New answers."})...)
 	site := newDocsSite(newer)
 	site.bundle = "not the bundle"
 	srv := site.serve(t)
@@ -164,10 +177,10 @@ func TestRefreshDocs_DRCopy_CopyOnDiskReplacesWithoutDownload(t *testing.T) {
 // witness: internal/knowledge/docs_refresh.go | if !strings.HasPrefix(uri, DocsURIPrefix) { → if true {
 func TestRefreshDocs_DRSwap_NewerBundleReplacesOnlyTheDocsPages(t *testing.T) {
 	t.Parallel()
-	newer := testBundle(
+	newer := testBundle(withNamed(
 		DocsEntry{Path: "help/faq", Title: "Help > Faq", Body: "New answers."},
 		DocsEntry{Path: "features/cdn", Title: "Features > Cdn", Body: "A new page."},
-	)
+	)...)
 	site := newDocsSite(newer)
 	srv := site.serve(t)
 	cacheDir := t.TempDir()
@@ -210,8 +223,8 @@ func TestRefreshDocs_DRRefuse_BadBundleKeepsTheSnapshot(t *testing.T) {
 	for _, p := range []string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j"} {
 		old = append(old, DocsEntry{Path: "help/" + p, Title: "Help > " + p, Body: "Old " + p + "."})
 	}
-	short := testBundle(old[:8]...)
-	full := testBundle(slices.Concat(old[:9], []DocsEntry{{Path: "help/j", Title: "Help > j", Body: "New j."}})...)
+	short := testBundle(withNamed(old[:1]...)...)
+	full := testBundle(withNamed(slices.Concat(old[:9], []DocsEntry{{Path: "help/j", Title: "Help > j", Body: "New j."}})...)...)
 
 	tests := []struct {
 		name string
@@ -224,7 +237,7 @@ func TestRefreshDocs_DRRefuse_BadBundleKeepsTheSnapshot(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			srv := tt.site.serve(t)
-			store := snapshotStore(t, old...)
+			store := snapshotStore(t, withNamed(old...)...)
 
 			replaced, err := store.RefreshDocs(context.Background(), refreshConfig(srv, ""), "old-hash")
 			if err == nil || replaced {
@@ -234,5 +247,90 @@ func TestRefreshDocs_DRRefuse_BadBundleKeepsTheSnapshot(t *testing.T) {
 				t.Errorf("help/j = %v, %v; want the snapshot page", doc, err)
 			}
 		})
+	}
+}
+
+// witness: internal/knowledge/docs_refresh.go | if missing := missingNamedDocs(pages); len(missing) > 0 { → if missing := missingNamedDocs(pages); len(missing) > 99 {
+func TestRefreshDocs_DRNamed_BundleWithoutANamedPageKeepsTheSnapshot(t *testing.T) {
+	t.Parallel()
+	named := NamedDocsURIs()
+	if len(named) == 0 {
+		t.Fatal("zcp names no docs page")
+	}
+	gone := named[0]
+	var pages []DocsEntry
+	for _, page := range withNamed(DocsEntry{Path: "help/faq", Title: "Help > Faq", Body: "New answers."}) {
+		if DocsURI(page.Path) != gone {
+			pages = append(pages, page)
+		}
+	}
+	srv := newDocsSite(testBundle(pages...)).serve(t)
+	store := snapshotStore(t, withNamed(DocsEntry{Path: "help/faq", Title: "Help > Faq", Body: "Old answers."})...)
+
+	replaced, err := store.RefreshDocs(context.Background(), refreshConfig(srv, ""), "old-hash")
+	if err == nil || replaced {
+		t.Fatalf("RefreshDocs = %v, %v; want an error", replaced, err)
+	}
+	if !strings.Contains(err.Error(), gone) {
+		t.Errorf("error %q does not name %s", err, gone)
+	}
+	if doc, err := store.Get(DocsURI("help/faq")); err != nil || !strings.Contains(doc.Content, "Old answers.") {
+		t.Errorf("help/faq = %v, %v; want the snapshot page", doc, err)
+	}
+	if _, err := store.Get(gone); err != nil {
+		t.Errorf("%s: %v", gone, err)
+	}
+}
+
+var namedDocsURIRe = regexp.MustCompile(`zerops://docs/[a-z0-9][a-z0-9/_-]*[a-z0-9]`)
+
+// witness: internal/knowledge/sections.go | "Choose Cache":        "zerops://docs/agents/choose-cache", → "Choose Cache":        "zerops://docs/agents/cache",
+func TestNamedDocs_DNList_ListIsWhatZcpNames(t *testing.T) {
+	t.Parallel()
+	root := filepath.Join("..", "..")
+	skip := map[string]bool{
+		filepath.Join(root, "internal", "knowledge", "docs"):    true,
+		filepath.Join(root, "internal", "knowledge", "recipes"): true,
+	}
+	seen := map[string]bool{}
+	for _, dir := range []string{"internal", "cmd"} {
+		err := filepath.WalkDir(filepath.Join(root, dir), func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			name := d.Name()
+			if d.IsDir() {
+				if skip[path] || name == "testdata" || name == "node_modules" {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			ext := filepath.Ext(name)
+			if (ext != ".go" && ext != ".md" && ext != ".tmpl") || strings.HasSuffix(name, "_test.go") || strings.HasSuffix(name, "_SENTENCES.md") {
+				return nil
+			}
+			body, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			for _, uri := range namedDocsURIRe.FindAllString(string(body), -1) {
+				seen[uri] = true
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := slices.Sorted(maps.Keys(seen))
+	if got := NamedDocsURIs(); !slices.Equal(got, want) {
+		t.Errorf("docs_named.txt lists %v; zcp names %v, write these to docs_named.txt, one per line", got, want)
+	}
+
+	store := newTestStore(t)
+	for _, uri := range want {
+		if _, err := store.Get(uri); err != nil {
+			t.Errorf("zcp names %s, which the embedded docs lack: %v", uri, err)
+		}
 	}
 }
