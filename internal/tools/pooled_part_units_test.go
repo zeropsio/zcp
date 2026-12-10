@@ -273,7 +273,7 @@ func TestPooledPlan_PPStage_BirthAndProvisionAgreeOnStageType(t *testing.T) {
 			birth := pooledBirth{d: standupDeps{batch: batchDeployer{client: client, projectID: "p1",
 				rtInfo: runtime.Info{ServiceName: "zcp"},
 			}}}
-			if err := birth.importParts(t.Context(), parts); err != nil {
+			if err := birth.importParts(t.Context(), parts, nil); err != nil {
 				t.Fatalf("import pooled part: %v", err)
 			}
 			var imported struct {
@@ -345,7 +345,7 @@ func TestPooledPlan_PPPoolScale_NewPoolTakesItsSiblingsScale(t *testing.T) {
 			birth := pooledBirth{d: standupDeps{batch: batchDeployer{client: client, projectID: "p1",
 				rtInfo: runtime.Info{ServiceName: "zcp"},
 			}}}
-			if err := birth.importParts(t.Context(), pooledPartsFromPlan(pooledParts("catalogue"))); err != nil {
+			if err := birth.importParts(t.Context(), pooledPartsFromPlan(pooledParts("catalogue")), nil); err != nil {
 				t.Fatalf("import pooled part: %v", err)
 			}
 			var imported struct {
@@ -393,6 +393,49 @@ func TestPooledPlan_PPUnbornOrigin_StillBroughtInFromItsOrigin(t *testing.T) {
 	for _, tt := range tests {
 		if got := originOf(tt.repos, "docs"); got != tt.want {
 			t.Errorf("%s: originOf = %q, want %q", tt.name, got, tt.want)
+		}
+	}
+}
+
+// PP-DEPS — The parts' birth imports each dependency the plan resolves CREATE
+// that the project lacks, at priority 10 in the parts' import, before the
+// stand-up builds a stage; one resolved EXISTS, or already present, is not
+// imported.
+// witness: internal/tools/pooled_part.go | if dep.Resolution != workflow.ResolutionCreate || live[dep.Hostname] != nil { → if true {
+func TestPooledPlan_PPDeps_BirthImportsThePlansNewServices(t *testing.T) {
+	t.Parallel()
+	client := platform.NewMock().WithImportResult(&platform.ImportResult{}).WithServices([]platform.ServiceStack{
+		{ID: "c1", Name: "cache", Status: serviceStatusRunning, ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "valkey@7.2"}},
+	})
+	birth := pooledBirth{d: standupDeps{batch: batchDeployer{client: client, projectID: "p1", rtInfo: runtime.Info{ServiceName: "zcp"}}}}
+	deps := []workflow.Dependency{
+		{Hostname: "mariadb", Type: "mariadb:single@10.6", Resolution: workflow.ResolutionCreate},
+		{Hostname: "db", Type: "postgresql:single@18", Resolution: workflow.ResolutionExists},
+		{Hostname: "cache", Type: "valkey@7.2", Resolution: workflow.ResolutionCreate},
+	}
+	if err := birth.importParts(t.Context(), pooledPartsFromPlan(pooledParts("visits")), deps); err != nil {
+		t.Fatalf("import: %v", err)
+	}
+	var imported struct {
+		Services []struct {
+			Hostname string `yaml:"hostname"`
+			Type     string `yaml:"type"`
+			Priority int    `yaml:"priority"`
+		} `yaml:"services"`
+	}
+	if err := yaml.Unmarshal([]byte(client.CapturedImportYAML), &imported); err != nil {
+		t.Fatalf("decode import: %v", err)
+	}
+	got := map[string]int{}
+	for _, s := range imported.Services {
+		got[s.Hostname] = s.Priority
+	}
+	if p, ok := got["mariadb"]; !ok || p != 10 {
+		t.Errorf("mariadb not imported at priority 10:\n%s", client.CapturedImportYAML)
+	}
+	for _, not := range []string{"db", "cache"} {
+		if _, ok := got[not]; ok {
+			t.Errorf("%s imported though the plan or project has it:\n%s", not, client.CapturedImportYAML)
 		}
 	}
 }

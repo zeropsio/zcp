@@ -72,7 +72,7 @@ func TestStandupReport_SRTerms_SeparatesPreviewAndStage(t *testing.T) {
 		{"pooled stage not built", standupPooledNext(pooledOutcome{verdict: mate.StandupVerdict{Headline: mate.HeadlineReady}}), []string{"a stage is not built", "draft in Mate"}},
 		{"pooled failed", standupPooledNext(pooledOutcome{verdict: mate.StandupVerdict{Headline: mate.HeadlineFailed}}), []string{"verdict row names its state"}},
 		{"stage service", standupStageService(pair, pair.stages[0]).Next, []string{"part's stage running main", "https://stage.example"}},
-		{"pooled plan", pooledPlanStoodLine(mate.HeadlineReady, nil, nil, nil, nil), []string{"stage that is not built", "draft in Mate"}},
+		{"pooled plan", pooledPlanStoodLine(mate.HeadlineReady, nil, nil, nil), []string{"stage that is not built", "draft in Mate"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -134,7 +134,7 @@ func TestPooledPlan_SRPlanDiagnostic_FailedStage_KeepsEvidenceBesideMessage(t *t
 func TestStandupReport_SRSetupChange_TheSetupChangeIsTheFirstWork(t *testing.T) {
 	t.Parallel()
 	setups := []standupSetupChange{{Repository: "a/docs", Number: 3, Branch: ops.SetupBranch}}
-	plan := pooledPlanStoodLine(mate.HeadlineDone, nil, []pooledPlanPart{{part: "docs", pool: "docspool", stage: "docsstage"}}, setups, nil)
+	plan := pooledPlanStoodLine(mate.HeadlineDone, nil, []pooledPlanPart{{part: "docs", pool: "docspool", stage: "docsstage"}}, setups)
 	next := standupPooledNext(pooledOutcome{verdict: mate.StandupVerdict{Headline: mate.HeadlineDone}, setup: map[string]int{"a/docs": 3}})
 	for name, text := range map[string]string{"plan": plan, "stand-up": next} {
 		for _, want := range []string{"setup change #3", "merged", "never hand them a file"} {
@@ -170,29 +170,5 @@ func TestStandupReport_SRNoRecipe_AnApplicationWithoutARecipe(t *testing.T) {
 		if got := repoHasMain(tt.repos, "group"); got != tt.want {
 			t.Errorf("%s: repoHasMain = %v, want %v", tt.name, got, tt.want)
 		}
-	}
-}
-
-// PP-DEPS — A pooled plan's answer names each dependency the plan resolves
-// CREATE as not existing yet and sends the agent to import it before
-// provision completes; one the plan resolves EXISTS is not named.
-// witness: internal/tools/pooled_part.go | if d.Resolution == workflow.ResolutionCreate { → if false {
-func TestPooledPlan_PPDeps_PlannedServicesAreImportedAtProvision(t *testing.T) {
-	t.Parallel()
-	plan := []workflow.BootstrapTarget{{
-		Runtime: workflow.RuntimeTarget{DevHostname: "visitspool", Type: "alpine/php-nginx@8.4"},
-		Dependencies: []workflow.Dependency{
-			{Hostname: "mariadb", Type: "mariadb:single@10.6", Resolution: workflow.ResolutionCreate},
-			{Hostname: "db", Type: "postgresql:single@18", Resolution: workflow.ResolutionExists},
-		},
-	}}
-	line := pooledPlanStoodLine(mate.HeadlineDone, nil, []pooledPlanPart{{part: "visits", pool: "visitspool", stage: "visitsstage"}}, nil, pooledPlanToCreate(plan))
-	for _, want := range []string{"mariadb (mariadb:single@10.6) do not exist yet", "zerops_import", `step="provision"`} {
-		if !strings.Contains(line, want) {
-			t.Errorf("answer lacks %q:\n%s", want, line)
-		}
-	}
-	if strings.Contains(line, "postgresql") {
-		t.Errorf("answer names an existing dependency:\n%s", line)
 	}
 }

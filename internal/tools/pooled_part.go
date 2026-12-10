@@ -205,7 +205,7 @@ func handleMatePooledPlan(ctx context.Context, engine *workflow.Engine, client p
 	}
 	defer birth.progress.quiesce(ctx)
 
-	stood, err := birth.ensurePooledParts(ctx, parts, repository, schemas)
+	stood, err := birth.ensurePooledParts(ctx, parts, pooledPlanToCreate(input.Plan), repository, schemas)
 	if err != nil {
 		return convertError(err, WithRecoveryStatus())
 	}
@@ -222,7 +222,7 @@ func handleMatePooledPlan(ctx context.Context, engine *workflow.Engine, client p
 		populateStacks(ctx, resp, schemaCache)
 	}
 	rows := pooledPlanRows(stood)
-	resp.Message = strings.TrimSpace(pooledPlanStoodLine(mate.StandupHeadline(stood.StandUp), rows, parts, stood.SetupChanges, pooledPlanToCreate(input.Plan)) + " " + resp.Message)
+	resp.Message = strings.TrimSpace(pooledPlanStoodLine(mate.StandupHeadline(stood.StandUp), rows, parts, stood.SetupChanges) + " " + resp.Message)
 	return jsonResult(pooledPlanResponse{
 		bootstrapResponse: bootstrapResponse{BootstrapResponse: resp, Envelope: freshEnvelope(ctx, engine.StateDir(), client, projectID, rt)},
 		Parts:             rows,
@@ -298,9 +298,8 @@ func pooledPlanRefusal(err error, touched string) *platform.PlatformError {
 	return pe
 }
 
-// pooledPlanToCreate are the plan's dependencies it resolves CREATE: the
-// parts' birth stands up pools and stages only, so these are the agent's to
-// import at provision.
+// pooledPlanToCreate are the plan's dependencies it resolves CREATE, which
+// the parts' birth imports with the pools and stages.
 func pooledPlanToCreate(plan []workflow.BootstrapTarget) []workflow.Dependency {
 	var deps []workflow.Dependency
 	for _, t := range plan {
@@ -314,11 +313,10 @@ func pooledPlanToCreate(plan []workflow.BootstrapTarget) []workflow.Dependency {
 }
 
 // pooledPlanStoodLine is what the plan's answer says of its parts once they
-// stand: the verdict and each row, what a stage that is not built means, the
-// planned services the birth did not create and provision imports, and the
-// lease that works in a part — on the setup change's branch first where the
-// parts were built from it.
-func pooledPlanStoodLine(headline mate.StandupHeadline, rows []pooledPlanRow, parts []pooledPlanPart, setups []standupSetupChange, toCreate []workflow.Dependency) string {
+// stand: the verdict and each row, what a stage that is not built means, and
+// the lease that works in a part — on the setup change's branch first where
+// the parts were built from it.
+func pooledPlanStoodLine(headline mate.StandupHeadline, rows []pooledPlanRow, parts []pooledPlanPart, setups []standupSetupChange) string {
 	said := make([]string, 0, len(rows))
 	for _, r := range rows {
 		row := fmt.Sprintf("%s %s", r.Hostname, r.State)
@@ -341,13 +339,6 @@ func pooledPlanStoodLine(headline mate.StandupHeadline, rows []pooledPlanRow, pa
 	}
 	for _, c := range setups {
 		line.WriteString(" " + setupChangeNext(c))
-	}
-	if len(toCreate) > 0 {
-		named := make([]string, 0, len(toCreate))
-		for _, d := range toCreate {
-			named = append(named, fmt.Sprintf("%s (%s)", d.Hostname, d.Type))
-		}
-		fmt.Fprintf(&line, " The birth created only pools and stages: %s do not exist yet; import them now with zerops_import (priority: 10), wait until they run, then complete step=\"provision\".", strings.Join(named, ", "))
 	}
 	branch := "<your branch>"
 	if len(setups) > 0 {
@@ -399,7 +390,7 @@ func pooledPlanFailed(stood standupResponse) *platform.PlatformError {
 // project lacks (3), then the stand-up's pooled build from the plan's tier
 // (4, 5) under the project's one stand-up. A run already holding it answers
 // with its start and its verdict so far, and nothing is started.
-func (b *pooledBirth) ensurePooledParts(ctx context.Context, parts []pooledPlanPart, repository string, schemas *schema.Schemas) (standupResponse, error) {
+func (b *pooledBirth) ensurePooledParts(ctx context.Context, parts []pooledPlanPart, deps []workflow.Dependency, repository string, schemas *schema.Schemas) (standupResponse, error) {
 	d := b.d
 	release, held, err := holdStandup(d.batch.stateDir)
 	switch {
@@ -425,7 +416,7 @@ func (b *pooledBirth) ensurePooledParts(ctx context.Context, parts []pooledPlanP
 	if err := b.seedOrCheckMain(ctx, hqc, appID, repository, parts, schemas); err != nil {
 		return standupResponse{}, err
 	}
-	if err := b.importParts(ctx, parts); err != nil {
+	if err := b.importParts(ctx, parts, deps); err != nil {
 		return standupResponse{}, err
 	}
 	repositoryURL, err := hqc.RepoURL(appID, repository)
@@ -885,7 +876,7 @@ func pushSeed(ctx context.Context, scratch *hq.Scratch, opened hq.OpenedChange, 
 // type, with its memory minimum supplied by ops.Import). Its first build is
 // the commit deploy.
 // Services already there are left as they are.
-func (b *pooledBirth) importParts(ctx context.Context, parts []pooledPlanPart) error {
+func (b *pooledBirth) importParts(ctx context.Context, parts []pooledPlanPart, deps []workflow.Dependency) error {
 	d := b.d
 	live, err := d.liveServices(ctx)
 	if err != nil {
@@ -917,6 +908,22 @@ func (b *pooledBirth) importParts(ctx context.Context, parts []pooledPlanPart) e
 			names = append(names, p.stage)
 		}
 	}
+	// The plan's new managed services come in the same import and are waited
+	// for before the stand-up builds a stage, whose start reads their
+	// variables; the agent never imports them by hand.
+	var created []string
+	for _, dep := range deps {
+		if dep.Resolution != workflow.ResolutionCreate || live[dep.Hostname] != nil {
+			continue
+		}
+		svc := map[string]any{"hostname": dep.Hostname, "type": dep.Type, "priority": 10}
+		if dep.Mode != "" {
+			svc["mode"] = dep.Mode
+		}
+		services = append(services, svc)
+		names = append(names, dep.Hostname)
+		created = append(created, dep.Hostname)
+	}
 	if len(services) == 0 {
 		return nil
 	}
@@ -941,6 +948,20 @@ func (b *pooledBirth) importParts(ctx context.Context, parts []pooledPlanPart) e
 		return platform.NewPlatformError(platform.ErrInvalidImportYml,
 			fmt.Sprintf("The platform refused the import of %s: %s.", strings.Join(names, ", "), strings.Join(said, "; ")),
 			"The repository and its main stay. Fix what the platform names, then send the same plan again; it continues from here.")
+	}
+	var waitFor []string
+	for _, p := range result.Processes {
+		if slices.Contains(created, p.Service) {
+			waitFor = append(waitFor, p.ProcessID)
+		}
+	}
+	if len(waitFor) > 0 {
+		b.progress.say("waiting for " + strings.Join(created, ", "))
+		if _, err := ops.WaitProcesses(ctx, d.batch.client, waitFor, b.progress.callback()); err != nil {
+			return platform.NewPlatformError(platform.ErrAPIError,
+				fmt.Sprintf("The plan's %s did not finish creating: %v.", strings.Join(created, ", "), err),
+				"Send the same plan again; it continues from here.")
+		}
 	}
 	return nil
 }
