@@ -100,15 +100,15 @@ Before physical services, name only the **logical components** the story really 
 
 **Request-first:** async/jobs are off unless the story says notify/email/SMS, webhook, import/sync/scrape, scheduled report, burst/backpressure, or "result later is OK." Experiment keeps it in-process; production-business promotes irreplaceable work to queue + worker with retry/idempotency/status/log path.
 
-**Route every service choice to its owner — never hardcode a version:**
-| Need | Consult |
+**Route every service choice to its owner — never hardcode a version.** The Zerops docs own each choice. Search for the topic, then read the page the search returns whose title names that choice (for example "Choose Cache"). Never write a docs URI from memory, because the docs rename their pages.
+| Need | Search |
 |---|---|
-| runtime / language base | `zerops_knowledge uri="zerops://docs/agents/choose-runtime-base"` |
-| database / persistence / analytics DB | `zerops_knowledge uri="zerops://docs/agents/choose-database"` |
-| cache / sessions / pub-sub | `zerops_knowledge uri="zerops://docs/agents/choose-cache"` |
-| async / message queue | `zerops_knowledge uri="zerops://docs/agents/choose-queue"` |
-| search / full-text / vector | `zerops_knowledge uri="zerops://docs/agents/choose-search"` |
-| object-storage / local-storage / seaweedfs | `zerops_knowledge uri="zerops://docs/storage/overview"` |
+| runtime / language base | `zerops_knowledge query="choose runtime base"` |
+| database / persistence / analytics DB | `zerops_knowledge query="choose database"` |
+| cache / sessions / pub-sub | `zerops_knowledge query="choose cache"` |
+| async / message queue | `zerops_knowledge query="choose queue"` |
+| search / full-text / vector | `zerops_knowledge query="choose search"` |
+| object-storage / local-storage / seaweedfs | `zerops_knowledge query="storage overview"` |
 
 **When the story doesn't pin a framework, prefer one with a curated recipe** (the catalog at the top of this step). A layperson cares about the product, not the framework — resolve toward a stack you can start from, so recipe-first has a substrate to anchor on.
 
