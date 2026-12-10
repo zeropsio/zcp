@@ -3,7 +3,8 @@
 # KRLS Mate container over the project VPN. Each step prints PASS/FAIL lines; the run's output is the proof.
 #
 #   tools/inplace-accept.sh <fqdn> cross <tag>      today's boot path to <tag>: install.sh <tag>, zcp init, zcp init nginx
-#   tools/inplace-accept.sh <fqdn> check <tag>      switched, updater installed, old keep units gone, Mate serving, data intact
+#   tools/inplace-accept.sh <fqdn> check <tag> [<phase>]  switched, updater installed, old keep units gone, Mate serving,
+#                                                   data intact; the updater's phase is idle unless named
 #   tools/inplace-accept.sh <fqdn> update <tag>     zcp update <tag>; waits for the record to settle; expects <tag> committed
 #   tools/inplace-accept.sh <fqdn> fail <tag> <good> a candidate that must not commit: expects <good> kept and <tag> failed
 #   tools/inplace-accept.sh <fqdn> session <cmd...> holds an ssh session printing a tick each second while <cmd...> runs
@@ -24,7 +25,7 @@ expect() { # expect <name> <want> <got>
 marker=/var/www/.inplace-accept-marker
 
 check() {
-  local tag=$1
+  local tag=$1 phase=${2:-idle}
   expect "zcp on PATH" "$tag" "$(on 'zcp version' | awk '{print $2}')"
   expect "last-good" "versions/$tag" "$(on 'readlink ~/.zcp/zcp/last-good' | grep -o 'versions/[^/]*')"
   expect "updater timer" "enabled" "$(on 'systemctl is-enabled zcp-update.timer 2>&1')"
@@ -35,7 +36,7 @@ check() {
   on 'systemctl show -p ExecStart zerops@mate' | grep -q '.zcp/zcp/last-good' && pass "Mate unit runs last-good's zcp" || fail "Mate unit ExecStart does not name last-good"
   local st; st=$(on 'zcp mate status --json 2>/dev/null')
   expect "updater protocol" "2" "$(jq -r '.updater.protocol // empty' <<<"$st")"
-  expect "updater phase" "idle" "$(jq -r '.updater.phase // empty' <<<"$st")"
+  expect "updater phase" "$phase" "$(jq -r '.updater.phase // empty' <<<"$st")"
   expect "Mate serving" "200" "$(on 'curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:3773/')"
   expect "data marker" "$(cat "$TMPDIR/inplace-accept-${host}.marker" 2>/dev/null)" "$(on "cat $marker 2>/dev/null")"
 }
@@ -59,7 +60,7 @@ cross)
     && pass "crossed (install.sh $tag, zcp init, zcp init nginx)" || { fail "crossing exited non-zero:"; tail -20 "$TMPDIR/inplace-accept-${host}.cross.log"; }
   check "$tag"
   ;;
-check) check "${1:?tag}" ;;
+check) check "${1:?tag}" "${2:-idle}" ;;
 update)
   tag=${1:?tag}
   on "zcp update $tag" 2>&1 | sed 's/^/  /'
@@ -71,7 +72,7 @@ fail)
   on "zcp update $tag" 2>&1 | sed 's/^/  /'
   settle
   expect "failed candidate recorded" "$tag" "$(on 'cat ~/.zcp/zcp/update.json' | jq -r '.failedZcp // .failed // empty')"
-  check "$good"
+  check "$good" rolled-back
   ;;
 session)
   log="$TMPDIR/inplace-accept-${host}.session"

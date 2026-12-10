@@ -221,6 +221,11 @@ func (r *Runner) write(next update.Record) error {
 	if err := r.Store.WriteRecord(next); err != nil {
 		return err
 	}
+	if next.Phase != r.rec.Phase {
+		// A Mate looping is counted from the phase it loops in: restarts before the judging write (a
+		// Mate below the floor, refused at every start) are not the candidate's.
+		r.restartSet = false
+	}
 	r.rec = next
 	return nil
 }
