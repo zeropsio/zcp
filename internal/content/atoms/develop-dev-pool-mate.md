@@ -255,9 +255,13 @@ leases are keyed by branch, so they never meet.
   conversation did not take.
 - Lowering the pool's `maxContainers` below the containers it holds deletes
   the highest-numbered ones, leased ones included, each with its `/var/www`.
-- A stopped pool's orchestrator does not answer. A restart, or a stop and
-  start, keeps each container's number, hostname, lease, `/var/www` and
-  `/home/zerops`; its processes and `/tmp` are gone.
+- A pool sleeps after an hour nobody used it — no request to its addresses,
+  no turn, no lease call: its service stops, keeping each container's number,
+  hostname, lease, `/var/www` and `/home/zerops`. A turn starting wakes it,
+  and so does your next `zerops_lease`, `zerops_dev_server` or `zcp git` call
+  on it, which waits until its leases are mounted and their dev servers run
+  again. While it sleeps its addresses answer 502: that is sleep, not a
+  failure; never start or restart the pool yourself.
 - Never set `envIsolation: none` on the pool: every service of the project
   would get its `ADMIN_TOKEN` and `API_TOKEN`. A service that needs the
   pool's token references it under another name — this zcp service as
