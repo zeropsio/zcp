@@ -71,7 +71,7 @@ Owner = **authority class + audience + fact kind** (fact-kind alone is too coars
 |---|---|---|
 | **Existence / catalog** (does this type/base/version exist and is a concrete service version currently provisionable) | **`schema.Cache`** (live public-schema authority + runtime ACTIVE service-version overlay) | public service-type/build-base/run-base existence; ACTIVE-filtered service versions shown to the agent |
 | **Enforced classification** | **Go registry / gate** | `topology.FailureClass`, recovery-hint mapping, adoption-state enum, deploy-mode classify |
-| **Platform doctrine / reference** | **knowledge themes** (`core.md`/`model.md`/`services.md`/`operations.md`); **docs pages** (`zerops://docs/<path>`, the docs.zerops.io snapshot) for topic-depth | YAML schema, env-var model, deploy=new-container, service specs/wiring, scaling, networking |
+| **Platform doctrine / reference** | **knowledge themes** (`core.md`/`model.md`/`services.md`/`operations.md`); **docs pages** (`zerops://docs/<path>`, the docs.zerops.io snapshot, refreshed at start) for topic-depth | YAML schema, env-var model, deploy=new-container, service specs/wiring, scaling, networking |
 | **State-tactical action** — what to do NOW given the live envelope | **atoms** | "you're in first-deploy; run `zerops_deploy targetService=X` no strategy"; close-mode gate; per-service promote |
 | **Framework / app-specific procedure** | **recipes** | Laravel `.env` handling, Next.js standalone deployFiles |
 | **Tool-parameter contract** — what THIS param accepts | **tool jsonschema** (contract only; platform facts it cites derive from the owners above) | "`atomId` is the id from the pointer"; "`serviceHostname` filters logs" |

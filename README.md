@@ -190,7 +190,7 @@ zcp sync pull docs                          # Every page into internal/knowledge
 zcp sync pull docs features/env-variables   # One page
 ```
 
-Config: `.sync.yaml`.
+A running zcp checks the published hash at start. If the docs changed since the build, it downloads the bundle once, keeps a copy in the user cache directory and serves the newer pages. Config: `.sync.yaml`.
 
 ## Authoring mode (maintainers)
 

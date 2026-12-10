@@ -247,7 +247,7 @@ func prependModeAdaptation(mode topology.Mode, _ string) string {
 func (s *Store) ListRecipes() []string {
 	var recipes []string
 	prefix := "zerops://recipes/"
-	for uri := range s.docs {
+	for uri := range s.all() {
 		if name, ok := strings.CutPrefix(uri, prefix); ok {
 			recipes = append(recipes, name)
 		}

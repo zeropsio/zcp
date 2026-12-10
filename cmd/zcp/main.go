@@ -464,6 +464,7 @@ func runServer(mcpStdout io.Writer, tel telemetry.Emitter) (*server.Server, erro
 	if err != nil {
 		return nil, fmt.Errorf("knowledge store: %w", err)
 	}
+	startDocsRefresh(store)
 
 	if rtInfo.MateEnabled {
 		watchLiveKeyRefusal(client)
@@ -539,6 +540,7 @@ func runOrgServer(mcpStdout io.Writer, tel telemetry.Emitter, id hq.Identity, rt
 	if err != nil {
 		return nil, fmt.Errorf("knowledge store: %w", err)
 	}
+	startDocsRefresh(store)
 	if cwd, cwdErr := os.Getwd(); cwdErr == nil {
 		zcpinit.WarnMissingAgentContext(cwd, os.Stderr)
 	}

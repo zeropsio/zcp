@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"unicode/utf8"
 
 	"github.com/zeropsio/zcp/internal/schema"
@@ -33,7 +34,7 @@ type Provider interface {
 
 // Store holds the knowledge base with simple text-matching search.
 type Store struct {
-	docs map[string]*Document
+	docs atomic.Pointer[map[string]*Document]
 }
 
 // Verify Store implements Provider.
@@ -55,7 +56,15 @@ func GetEmbeddedStore() (*Store, error) {
 
 // NewStore creates a new Store from pre-loaded documents.
 func NewStore(docs map[string]*Document) (*Store, error) {
-	return &Store{docs: docs}, nil
+	s := &Store{}
+	s.docs.Store(&docs)
+	return s, nil
+}
+
+// all returns the documents that a refresh last stored.
+// A caller reads it once, so a refresh in between can't mix two corpora in one answer.
+func (s *Store) all() map[string]*Document {
+	return *s.docs.Load()
 }
 
 // queryAliases maps common alternative terms to their Zerops equivalents.
@@ -115,7 +124,8 @@ func (s *Store) Search(query string, limit int) []SearchResult {
 	}
 	var hits []scored
 
-	for uri, doc := range s.docs {
+	docs := s.all()
+	for uri, doc := range docs {
 		if strings.HasPrefix(uri, "zerops://playbooks/") {
 			continue
 		}
@@ -157,7 +167,7 @@ func (s *Store) Search(query string, limit int) []SearchResult {
 		if len(results) >= limit {
 			break
 		}
-		doc := s.docs[h.uri]
+		doc := docs[h.uri]
 		results = append(results, SearchResult{
 			URI:     doc.URI,
 			Title:   doc.Title,
@@ -170,7 +180,7 @@ func (s *Store) Search(query string, limit int) []SearchResult {
 
 // Get returns a document by URI.
 func (s *Store) Get(uri string) (*Document, error) {
-	doc, ok := s.docs[uri]
+	doc, ok := s.all()[uri]
 	if !ok {
 		return nil, fmt.Errorf("document not found: %s", uri)
 	}
