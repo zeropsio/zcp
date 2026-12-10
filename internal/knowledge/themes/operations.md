@@ -110,7 +110,7 @@ Four user roles: Owner > Admin > Developer > Guest. Project access: Full or Read
 
 ## Object Storage Integration
 
-S3-compatible, backed by MinIO. One bucket per service, 1-100 GB quota. `forcePathStyle: true` REQUIRED. Region `us-east-1` (required but ignored).
+S3-compatible. One bucket per service, 1-100 GB quota. `forcePathStyle: true` REQUIRED. Region `us-east-1`.
 
 **Code examples** (PHP, Node.js, Python, Java) all require path-style configuration. Use `AWS_USE_PATH_STYLE_ENDPOINT: true` for framework integrations.
 
