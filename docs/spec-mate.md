@@ -1557,11 +1557,12 @@ file whenever its link opens or closes and whenever HQ delivers one of those fiv
 that delivery only once the file names it. A link's opening or end changes only `link` and `reason`. A server whose launch names no file
 writes none, and the server hands the variable to nothing it spawns. A server that advertises
 previews to HQ writes `ended` and `closed`, and one that advertises their protocol 2 also `wake`
-(§2.8e *Who builds previews*). `turn` says whether a turn runs in the Mate now: `running` while any
-run of any of its conversations or crews runs, on any provider, and `at` when that last changed, RFC
-3339 UTC, dated from the Mate's own record so that a restart of its server never moves it: while a run
-runs, the admission of its newest running run; otherwise the end of its newest run; with no run ever,
-the creation of its run record. The server replaces the file each time `running` or `at` changes, and
+(§2.8e *Who builds previews*). `turn` says whether a turn works in the Mate now: `running` while a
+run of any of its conversations or crews works, on any provider, never while it only waits on its
+person's answer, and `at` when that last changed, RFC 3339 UTC, dated from the Mate's own record so
+that a restart of its server never moves it: while a run works, the latest admission or resumption of
+a working run; otherwise the later of its newest run's end and when its newest waiting run began
+waiting; with no run ever, the creation of its run record. The server replaces the file each time `running` or `at` changes, and
 carries `turn` from its first write while it can read its runs (§2.8f).
 zcp's trigger is a move the file names: on a replacement the Mate's service asks HQ (the Preview
 build watch, §2.8a.6; the preview pass, §2.8e, which also releases settled copies,
