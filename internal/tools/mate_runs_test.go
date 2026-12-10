@@ -279,6 +279,47 @@ func TestPreviewPass_MRPass_KeepsStopsOrDeletesByTheChange(t *testing.T) {
 	}
 }
 
+// witness: internal/tools/preview_pass.go | changes[i].Previews != hq.PreviewsRun { → false {
+// witness: internal/tools/preview_pass.go | preview.Mark.Repo == wake.Repo && preview.Mark.Number == wake.Number && → preview.Mark.Repo == wake.Repo &&
+// witness: internal/tools/preview_pass.go | svc.Status == platform.ServiceStatusStopped && → true &&
+// witness: internal/tools/preview_pass.go | if worked[wake.Delivery] || slices.Contains(works, wake.Delivery) { → if slices.Contains(works, wake.Delivery) {
+func TestPreviewPass_MRWake_AWakeStartsItsChangesStoppedPreviews(t *testing.T) {
+	t.Parallel()
+	change := func(number int, previews string) hq.MateChange {
+		return hq.MateChange{Repo: "api", Number: number, State: hq.ChangeOpen, Previews: previews}
+	}
+	read := hq.HeardMateRead(hq.MateState{Changes: []hq.MateChange{
+		change(15, hq.PreviewsRun), change(16, hq.PreviewsStop), change(17, hq.PreviewsRun), change(18, hq.PreviewsRun),
+		{Repo: "api", Number: 19, State: hq.ChangeMerged},
+	}})
+	preview := func(name string, number int, live bool) ops.PreviewService {
+		svc := runsTestService(name, 3000, "v-"+name)
+		if !live {
+			svc.Status = platform.ServiceStatusStopped
+		}
+		return ops.PreviewService{Service: svc, Mark: topology.PreviewMark{Repo: "api", Number: number, Part: "apistage", Role: topology.PreviewChanged}}
+	}
+	previews := []ops.PreviewService{
+		preview("apic15", 15, false), preview("webc15", 15, false), preview("dbc15", 15, true),
+		preview("apic16", 16, false), preview("apic17", 17, false), preview("apic18", 18, false), preview("apic19", 19, false),
+	}
+	wakes := []hq.MateWake{
+		{Delivery: "w0", Repo: "api", Number: 18}, {Delivery: "w1", Repo: "api", Number: 15}, {Delivery: "w2", Repo: "api", Number: 16},
+		{Delivery: "w3", Repo: "api", Number: 19}, {Delivery: "w4", Repo: "api", Number: 99}, {Delivery: "w1", Repo: "api", Number: 15},
+	}
+	start, works := previewWakes(read, wakes, map[string]bool{"w0": true}, previews)
+	started := make([]string, 0, len(start))
+	for _, svc := range start {
+		started = append(started, svc.Name)
+	}
+	if want := []string{"apic15", "webc15"}; !slices.Equal(started, want) {
+		t.Errorf("started %v, want %v: the woken change's stopped previews, nothing of another change or one with previews stopped", started, want)
+	}
+	if want := []string{"w1", "w2", "w3", "w4"}; !slices.Equal(works, want) {
+		t.Errorf("worked %v, want %v: every wake not worked before, once", works, want)
+	}
+}
+
 // witness: internal/tools/preview_pass.go | if main == "" || stage.SetupName == "" || i < 0 || !services[i].HasDeployedCode() { → if main == "" || stage.SetupName == "" || i < 0 {
 // witness: internal/tools/preview_pass.go | found.seen != seenAbsent { → found.seen == seenActive || found.seen == seenLive {
 // witness: internal/tools/preview_pass.go | return topology.VersionBuiltFrom(name, commit), true → return topology.AppVersionCommit(name) == commit, true
@@ -463,7 +504,7 @@ func TestPreviewPass_MRWritten_RunsAreWrittenOnceThePassOrABuildActed(t *testing
 		d := devGitDeps{client: mock, stateDir: stateDir, rt: runtime.Info{ProjectID: "project",
 			HQ: &runtime.HQLink{Origin: "https://hq.example", ProjectID: "project", Key: "test-key"}}}
 		var at []string
-		lines := previewPass(t.Context(), d, read, func() {
+		lines := previewPass(t.Context(), d, read, nil, map[string]bool{}, func() {
 			at = append(at, fmt.Sprintf("deleted %d, main read %d", mock.CallCount("DeleteService"), mock.CallCount("GetService")))
 		})
 		if want := []string{"deleted 1, main read 0"}; !slices.Equal(at, want) {
