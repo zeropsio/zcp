@@ -34,6 +34,10 @@ type Config struct {
 	Service string
 	// Env is the environment every server starts with (the service's).
 	Env []string
+	// LiveEnv reads the service's variables as they are now (the live env
+	// store), whose values replace Env's at each start, so a variable set
+	// after the supervisor started reaches the next start; nil reads none.
+	LiveEnv func() map[string]string
 	// Grace is how long a stopped group gets between SIGTERM and SIGKILL.
 	Grace time.Duration
 	// PortWait bounds the wait for a server's port to be free before it starts.
@@ -602,7 +606,7 @@ func (s *Supervisor) launch(name string, spec Server, env map[string]string, sta
 	if err == nil {
 		fmt.Fprintf(f, "--- zcp-devsup: start #%d at %s: %s\n", starts, time.Now().UTC().Format(time.RFC3339), spec.Command)
 		var g *group
-		if g, err = startGroup(spec.Command, filepath.Join(s.cfg.Root, filepath.FromSlash(spec.Cwd)), withOverlay(s.cfg.Env, env), f); err == nil {
+		if g, err = startGroup(spec.Command, filepath.Join(s.cfg.Root, filepath.FromSlash(spec.Cwd)), s.startEnv(env), f); err == nil {
 			return g, "", nil
 		}
 		signal = ExitStartFailed
@@ -1193,6 +1197,17 @@ func overlayCopy(env map[string]string) map[string]string {
 	out := make(map[string]string, len(env))
 	maps.Copy(out, env)
 	return out
+}
+
+// startEnv is a server's environment at its start: the service's variables
+// as the live store holds them now over the supervisor's own, then the
+// overlay.
+func (s *Supervisor) startEnv(overlay map[string]string) []string {
+	base := s.cfg.Env
+	if s.cfg.LiveEnv != nil {
+		base = withOverlay(base, s.cfg.LiveEnv())
+	}
+	return withOverlay(base, overlay)
 }
 
 // withOverlay is base with every overlay entry in place of base's own value

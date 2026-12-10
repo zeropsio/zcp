@@ -48,6 +48,7 @@ func runSupervisor(args []string, stdout, stderr io.Writer) int {
 	}
 	sup, err := devsup.New(devsup.Config{
 		Root: *root, StateDir: dir, Service: *service, Env: os.Environ(), Version: version, Log: stdout,
+		LiveEnv: func() map[string]string { return devsup.ReadLiveEnv(devsup.LiveEnvStorePath) },
 	})
 	if err != nil {
 		fmt.Fprintln(stderr, "zcp-devsup:", err)
