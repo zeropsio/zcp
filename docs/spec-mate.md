@@ -61,7 +61,8 @@ by the ownership table below.
    refusal; and repeating a non-idempotent side effect without first reading its own handle.
    One clock may act, by the owner's word (2026-12-09, for dev pools 2026-12-10): a change's
    previews, and each dev pool of a Mate, sleep when nobody used them for an hour, found by a sweep
-   at every :00 and :30 UTC (§2.8e *Sleep and wake*, §2.8f). Sleeping only stops them, keeping
+   at every :00 and :30 UTC, the first of them at least five minutes after zcp's service starts
+   (§2.8e *Sleep and wake*, §2.8f). Sleeping only stops them, keeping
    their build, address, leases and files, and only a press wakes them; idleness acts on nothing
    else.
 
@@ -2975,10 +2976,11 @@ wakes nothing.
 
 - **The sweep.** While the Mate's zcp service runs and the state file carries `wake` (the key, empty
   or not: the Mate's server can then relay a wake, §2.8), it sweeps at every :00 and :30 UTC, the
-  one clock §0 rule 4 admits: the first sweep is the first of them after the service starts, never at
-  its start, so a restart postpones no sweep past the next of them; the same sweep judges dev pools
-  while the file carries `turn` (§2.8f). A sweep judges each change from facts that outlive zcp's service, never from its own memory, so a restart
-  of zcp neither delays nor hastens a sleep. It reads the Mate's state from HQ, the project's
+  one clock §0 rule 4 admits: the first sweep is the first of them at least five minutes after the
+  service starts, past its boot's lease mounts (`zcp init`'s dev-pool leases step, which takes no
+  pool lock), so a restart skips at most one of them; the same sweep judges dev pools while the
+  file carries `turn` (§2.8f). A sweep judges each change from facts that outlive zcp's service,
+  never from its own memory, so a restart of zcp neither delays nor hastens a sleep. It reads the Mate's state from HQ, the project's
   processes and the project's own L7 balancer access log through the Zerops API: the log backend the
   project's log access opens, with `tags=zl7nginx_access`, `from=` an hour before the sweep, newest
   first, at most 1000 lines. A line reads `… "<request>" <status> <bytes> "<referer>" "<user
