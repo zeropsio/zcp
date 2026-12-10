@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -193,6 +194,31 @@ func previewRequestedHosts(lines []string, subdomainHost string) map[string]bool
 	return requested
 }
 
+// crawlerAgents are, in lower case, words naming a crawler's or a link
+// preview fetcher's user agent: their requests are nobody using a preview or
+// a pool.
+var crawlerAgents = []string{"bot", "crawler", "spider", "slurp", "meta-webindexer", "meta-externalagent",
+	"facebookexternalhit", "preview", "whatsapp", "embedly", "iframely"}
+
+// accessLineIsUse is whether a balancer access log line is someone using
+// what it requests: something was served (its status, after the quoted
+// request, is below 500; a 502 is a stopped or broken service) and its user
+// agent, the third quoted field, names no crawler (crawlerAgents). The line
+// reads `… "<request>" <status> <bytes> "<referer>" "<user agent>" "<host>" …`.
+func accessLineIsUse(line string) bool {
+	quoted := strings.Split(line, `"`)
+	if len(quoted) < 6 {
+		return false
+	}
+	fields := strings.Fields(quoted[2])
+	if len(fields) == 0 {
+		return false
+	}
+	status, err := strconv.Atoi(fields[0])
+	agent := strings.ToLower(quoted[5])
+	return err == nil && status < 500 && !slices.ContainsFunc(crawlerAgents, func(word string) bool { return strings.Contains(agent, word) })
+}
+
 // previewHostOf is the hostname a subdomain's first label names:
 // `<hostname>-<sub>` or `<hostname>-<sub>-<port>`.
 func previewHostOf(label, sub string) (string, bool) {
@@ -308,9 +334,10 @@ func readSweep(ctx context.Context, d devGitDeps, at time.Time, named hq.MateSta
 }
 
 // previewRequestedAt is when the balancer's access log entries, oldest
-// first, last requested each hostname (previewRequestedHosts), and, when
-// they are the most one read gives, the oldest entry's time: the read may
-// not reach the hour, so any hostname may have been requested then.
+// first, last requested each hostname (previewRequestedHosts) in a line that
+// is someone's use (accessLineIsUse), and, when they are the most one read
+// gives, the oldest entry's time: the read may not reach the hour, so any
+// hostname may have been requested then.
 func previewRequestedAt(entries []platform.LogEntry, subdomainHost string) (map[string]time.Time, time.Time) {
 	requested := map[string]time.Time{}
 	var cut time.Time
@@ -318,6 +345,9 @@ func previewRequestedAt(entries []platform.LogEntry, subdomainHost string) (map[
 		at, _ := time.Parse(time.RFC3339, entry.Timestamp)
 		if i == 0 && len(entries) >= platform.LogLimitMax {
 			cut = at
+		}
+		if !accessLineIsUse(entry.Message) {
+			continue
 		}
 		for host := range previewRequestedHosts([]string{entry.Message}, subdomainHost) {
 			requested[host] = at

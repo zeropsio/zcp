@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"fmt"
 	"maps"
 	"slices"
 	"testing"
@@ -119,21 +120,29 @@ func TestPreviewSweep_MRSweepAt_TheSweepRunsOnTheHalfHours(t *testing.T) {
 // witness: internal/tools/preview_sleep.go | if i == 0 && len(entries) >= platform.LogLimitMax { → if i == 0 {
 // witness: internal/tools/preview_sleep.go | if i == 0 && len(entries) >= platform.LogLimitMax { → if len(entries) >= platform.LogLimitMax {
 // witness: internal/tools/preview_sleep.go | requested[host] = at → requested[host] = cut
+// witness: internal/tools/preview_sleep.go | return err == nil && status < 500 && → return err == nil && status < 600 &&
+// witness: internal/tools/preview_sleep.go | return err == nil && status < 500 && → return err == nil && status < 300 &&
+// witness: internal/tools/preview_sleep.go | agent := strings.ToLower(quoted[5]) → agent := quoted[5]
+// witness: internal/tools/preview_sleep.go | agent := strings.ToLower(quoted[5]) → agent := strings.ToLower(quoted[3])
 func TestPreviewSweep_MRLastRequest_EachPreviewsNewestLine(t *testing.T) {
 	t.Parallel()
 	first := time.Date(2026, 12, 10, 11, 0, 0, 0, time.UTC)
-	line := func(at time.Time, host string) platform.LogEntry {
+	const browser = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+	line := func(at time.Time, host string, status int, agent string) platform.LogEntry {
 		return platform.LogEntry{Timestamp: at.Format(time.RFC3339Nano),
-			Message: `10.0.0.1 - - "GET / HTTP/1.1" 200 64 "-" "Mozilla/5.0" "` + host + `.prg1.zerops.app" 0.001`}
+			Message: fmt.Sprintf(`http 10.0.0.1 - 10.0.0.2 - [10/Dec/2026:11:00:00 +0000] "GET / HTTP/1.1" %d 64 "https://webc15-1df2.prg1.zerops.app/" "%s" "%s.prg1.zerops.app" "-" 0.001`, status, agent, host)}
 	}
 	whole := []platform.LogEntry{
-		line(first, "apic15-1df2-3000"),
-		line(first.Add(10*time.Minute), "webc15-1df2"),
-		line(first.Add(25*time.Minute+500*time.Millisecond), "apic15-1df2-3000"),
+		line(first, "apic15-1df2-3000", 200, browser),
+		line(first.Add(10*time.Minute), "webc15-1df2", 200, browser),
+		line(first.Add(25*time.Minute+500*time.Millisecond), "apic15-1df2-3000", 304, browser),
+		line(first.Add(30*time.Minute), "webc15-1df2", 502, browser),
+		line(first.Add(40*time.Minute), "apic15-1df2-3000", 200, "meta-webindexer/1.1 (+https://developers.facebook.com/docs/sharing/webmasters/crawler)"),
+		line(first.Add(45*time.Minute), "webc15-1df2", 200, "Mozilla/5.0 (compatible; Yahoo! Slurp)"),
 	}
 	cut := make([]platform.LogEntry, 0, platform.LogLimitMax)
 	for i := range platform.LogLimitMax {
-		cut = append(cut, line(first.Add(time.Duration(i)*time.Second), "webc15-1df2"))
+		cut = append(cut, line(first.Add(time.Duration(i)*time.Second), "webc15-1df2", 200, browser))
 	}
 	for _, tc := range []struct {
 		name      string
@@ -141,7 +150,7 @@ func TestPreviewSweep_MRLastRequest_EachPreviewsNewestLine(t *testing.T) {
 		requested map[string]time.Time
 		cut       time.Time
 	}{
-		{"a whole read gives each preview its newest line and no cut", whole,
+		{"a whole read gives each preview its newest line served to someone, never a 502 or a crawler's, and no cut", whole,
 			map[string]time.Time{"apic15": first.Add(25*time.Minute + 500*time.Millisecond), "webc15": first.Add(10 * time.Minute)}, time.Time{}},
 		{"a read of its most lines gives its oldest line as the cut", cut,
 			map[string]time.Time{"webc15": first.Add((platform.LogLimitMax - 1) * time.Second)}, first},
