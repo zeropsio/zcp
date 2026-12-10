@@ -19,6 +19,8 @@ type poolPowerClient struct {
 	*platform.Mock
 	mu     sync.Mutex
 	status string
+	// ending is how many reads still say STOPPING: a stop that ends.
+	ending int
 	events *[]string
 }
 
@@ -31,6 +33,10 @@ func (c *poolPowerClient) GetService(ctx context.Context, id string) (*platform.
 	defer c.mu.Unlock()
 	read := *svc
 	read.Status = c.status
+	if c.ending > 0 {
+		c.ending--
+		read.Status = "STOPPING"
+	}
 	return &read, nil
 }
 
@@ -67,6 +73,7 @@ func newPoolSleepFixture(t *testing.T, status string) (*parkFixture, *poolPowerC
 }
 
 // witness: internal/ops/pool_sleep.go | if err != nil || svc == nil || svc.IsLive() { → if err != nil || svc == nil {
+// witness: internal/ops/pool_sleep.go | case err == nil && svc != nil && svc.Status == platform.ServiceStatusStopped && !started: → case err == nil && svc != nil && svc.Status == platform.ServiceStatusStopped && !started && false:
 // witness: internal/ops/pool_sleep.go | v, err := unparkStarted(ctx, d, rp, rec, true, false, nil) → v, err, _ := LeaseView{}, error(nil), rp
 // witness: internal/ops/pool_sleep.go | if !d.MateEnabled || d.StateDir == "" || d.Client == nil || pool == "" { → if d.StateDir == "" || d.Client == nil || pool == "" {
 // witness: internal/ops/pool_sleep.go | if err := MarkPoolUsed(d.StateDir, pool, d.now()); err != nil { → if err := error(nil); err != nil {
@@ -75,17 +82,20 @@ func TestPoolWake_LPPoolWake_AUseStartsAStoppedPoolAndBringsItsLeasesBack(t *tes
 	for _, tc := range []struct {
 		name   string
 		status string
+		ending int
 		mate   bool
 		want   []string
 		marked bool
 	}{
-		{"a stopped pool in a Mate", platform.ServiceStatusStopped, true, []string{"service-start", "ssh-ready", "mount", "supervisor"}, true},
-		{"a running pool in a Mate", platform.ServiceStatusActive, true, nil, true},
-		{"a stopped pool outside a Mate", platform.ServiceStatusStopped, false, nil, false},
+		{"a stopped pool in a Mate", platform.ServiceStatusStopped, 0, true, []string{"service-start", "ssh-ready", "mount", "supervisor"}, true},
+		{"a pool whose stop still ends", platform.ServiceStatusStopped, 2, true, []string{"service-start", "ssh-ready", "mount", "supervisor"}, true},
+		{"a running pool in a Mate", platform.ServiceStatusActive, 0, true, nil, true},
+		{"a stopped pool outside a Mate", platform.ServiceStatusStopped, 0, false, nil, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			pf, _ := newPoolSleepFixture(t, tc.status)
+			pf, client := newPoolSleepFixture(t, tc.status)
+			client.ending = tc.ending
 			pf.deps.MateEnabled = tc.mate
 			var err error
 			synctest.Test(t, func(t *testing.T) {

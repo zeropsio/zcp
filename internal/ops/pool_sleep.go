@@ -221,19 +221,12 @@ func poolServiceID(ctx context.Context, d LeaseDeps, pool string) string {
 	return svc.ID
 }
 
-// wakePoolLocked starts svc where no start runs on it already, waits until it
-// runs, and brings each of its leases back as an unpark does, without the
-// reroute a service start does not need. The caller holds the pool's lock.
+// wakePoolLocked starts svc, waits until it runs, and brings each of its
+// leases back as an unpark does, without the reroute a service start does not
+// need. The caller holds the pool's lock.
 func wakePoolLocked(ctx context.Context, d LeaseDeps, svc *platform.ServiceStack) (string, error) {
 	pool := svc.Name
-	if svc.Status == platform.ServiceStatusStopped {
-		if _, err := d.Client.StartService(ctx, svc.ID); err != nil {
-			return "", platform.NewPlatformError(platform.ErrAPIError,
-				fmt.Sprintf("Pool '%s' sleeps and did not wake: its start was refused (%v)", pool, err),
-				fmt.Sprintf("Start it with zerops_manage action=start serviceHostname=%q, then call again. %s", pool, poolStopKeeps))
-		}
-	}
-	running, err := waitPoolRunning(ctx, d, svc.ID)
+	running, err := startPoolAndWait(ctx, d, svc.ID)
 	if err != nil {
 		return "", platform.NewPlatformError(platform.ErrAPIError,
 			fmt.Sprintf("Pool '%s' sleeps and did not wake: %v", pool, err),
@@ -273,15 +266,24 @@ func wakePoolLocked(ctx context.Context, d LeaseDeps, svc *platform.ServiceStack
 	return joinNotes(append([]string{fmt.Sprintf("pool %s woke", pool)}, notes...)...), nil
 }
 
-// waitPoolRunning reads the pool's service every poolWakeEvery until it runs,
-// at most poolWakeWait, and answers it then.
-func waitPoolRunning(ctx context.Context, d LeaseDeps, id string) (*platform.ServiceStack, error) {
+// startPoolAndWait reads the pool's service every poolWakeEvery until it
+// runs, at most poolWakeWait, and answers it then: it starts the service once
+// it reads it stopped — a stop still ending reads STOPPING first, for up to
+// half a minute (live, 2026-12-10) — and waits out a start already running.
+func startPoolAndWait(ctx context.Context, d LeaseDeps, id string) (*platform.ServiceStack, error) {
 	ctx, cancel := context.WithTimeout(ctx, poolWakeWait)
 	defer cancel()
+	started := false
 	for {
 		svc, err := d.Client.GetService(ctx, id)
-		if err == nil && svc != nil && svc.IsLive() {
+		switch {
+		case err == nil && svc != nil && svc.IsLive():
 			return svc, nil
+		case err == nil && svc != nil && svc.Status == platform.ServiceStatusStopped && !started:
+			if _, err := d.Client.StartService(ctx, id); err != nil {
+				return nil, fmt.Errorf("its start was refused (%w)", err)
+			}
+			started = true
 		}
 		select {
 		case <-ctx.Done():
