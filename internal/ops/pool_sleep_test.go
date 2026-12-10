@@ -190,3 +190,36 @@ func TestLeaseCheck_LPAsleep_AStoppedPoolSleepsAndNothingElseDoes(t *testing.T) 
 		})
 	}
 }
+
+// witness: internal/ops/lease_group.go | group, err := groupToRelease(ctx, d, repo, branch, settledHead == "") → group, err := groupToRelease(ctx, d, repo, branch, true)
+// witness: internal/ops/lease_group.go | if svc, err := d.Client.GetService(ctx, r.PoolServiceID); err == nil && svc != nil && poolStopped(svc.Status) { → if svc, err := d.Client.GetService(ctx, r.PoolServiceID); err == nil && svc != nil && false {
+func TestLeaseRelease_LPSettledWake_TheReleaseAtASettledHeadWakesAndMarksNoPool(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		status string
+		asleep bool
+	}{
+		{"a sleeping pool", platform.ServiceStatusStopped, true},
+		{"a running pool", platform.ServiceStatusActive, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			pf, _ := newPoolSleepFixture(t, tc.status)
+			var err error
+			synctest.Test(t, func(t *testing.T) {
+				_, err = LeaseReleaseGroupAtHead(context.Background(), pf.deps, testRepo, "feat-x", "0123456789abcdef0123456789abcdef01234567",
+					func([]LeaseTargetInfo) bool { return true })
+			})
+			if pool, asleep := PoolAsleep(err); asleep != tc.asleep || (asleep && pool != testPoolHost) {
+				t.Errorf("refused as asleep = %t (pool %q), want %t (%v)", asleep, pool, tc.asleep, err)
+			}
+			if slices.Contains(pf.events, "service-start") {
+				t.Errorf("events = %v: the release started the pool's service", pf.events)
+			}
+			if _, marked, _ := PoolUsedAt(pf.stateDir, testPoolHost); marked {
+				t.Error("the release marked the pool used: nobody pressed it")
+			}
+		})
+	}
+}

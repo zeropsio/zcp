@@ -1534,6 +1534,10 @@ func LeaseReleaseGroupConfirmed(ctx context.Context, d LeaseDeps, repo, branch s
 
 // LeaseReleaseGroupAtHead releases a confirmed group only when each of its
 // remaining checkouts is still on the branch at head after the guards run.
+// It is the release zcp makes itself once HQ settles the branch (DP-34), which
+// nobody pressed: it neither marks a pool used nor wakes one (DP-43), and a
+// group whose pool sleeps is refused (PoolAsleep) before anything is read, to
+// be released at a pass after the pool's next use.
 func LeaseReleaseGroupAtHead(ctx context.Context, d LeaseDeps, repo, branch, head string, confirm func([]LeaseTargetInfo) bool) (LeaseChange, error) {
 	if confirm == nil || !topology.IsCommitID(head) {
 		return LeaseChange{}, errors.New("release settled branch: confirmation and a commit ID are required")
@@ -1542,14 +1546,18 @@ func LeaseReleaseGroupAtHead(ctx context.Context, d LeaseDeps, repo, branch, hea
 }
 
 // groupToRelease is the branch's group a release reads, each sleeping pool
-// of it woken first: the guard reads each checkout (DP-43).
-func groupToRelease(ctx context.Context, d LeaseDeps, repo, branch string) ([]leaseRecord, error) {
+// of it woken first: the guard reads each checkout (DP-43). A release nobody
+// pressed (wake false) wakes none and is refused while one of them sleeps.
+func groupToRelease(ctx context.Context, d LeaseDeps, repo, branch string, wake bool) ([]leaseRecord, error) {
 	if err := validateLeaseBranch(branch); err != nil {
 		return nil, err
 	}
 	group, err := branchLeaseRecords(d.StateDir, repo, branch)
 	if err != nil {
 		return nil, err
+	}
+	if !wake {
+		return group, refuseSleepingPool(ctx, d, group)
 	}
 	aliases := make([]string, 0, len(group))
 	for _, r := range group {
@@ -1561,8 +1569,32 @@ func groupToRelease(ctx context.Context, d LeaseDeps, repo, branch string) ([]le
 	return group, nil
 }
 
+// refuseSleepingPool refuses group when the service of one of its pools reads
+// stopped, by id; a read that fails refuses nothing: the guard's own reads
+// say what is wrong.
+func refuseSleepingPool(ctx context.Context, d LeaseDeps, group []leaseRecord) error {
+	if d.Client == nil {
+		return nil
+	}
+	var read []string
+	for _, r := range group {
+		if r.PoolServiceID == "" || slices.Contains(read, r.PoolServiceID) {
+			continue
+		}
+		read = append(read, r.PoolServiceID)
+		if svc, err := d.Client.GetService(ctx, r.PoolServiceID); err == nil && svc != nil && poolStopped(svc.Status) {
+			refusal := platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+				fmt.Sprintf("Pool '%s' sleeps, and a release nobody asked for wakes no pool", r.PoolHostname),
+				"A pass after the pool's next use releases the branch's copies")
+			refusal.Cause = &poolAsleepError{pool: r.PoolHostname}
+			return refusal
+		}
+	}
+	return nil
+}
+
 func leaseReleaseGroupChange(ctx context.Context, d LeaseDeps, repo, branch string, force bool, confirm func([]LeaseTargetInfo) bool, settledHead string) (LeaseChange, error) {
-	group, err := groupToRelease(ctx, d, repo, branch)
+	group, err := groupToRelease(ctx, d, repo, branch, settledHead == "")
 	if err != nil {
 		return LeaseChange{}, err
 	}

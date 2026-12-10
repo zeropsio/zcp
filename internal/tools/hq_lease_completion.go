@@ -91,6 +91,11 @@ func releaseSettledLeases(
 			return true
 		})
 		if !confirmed {
+			if pool, asleep := ops.PoolAsleep(err); asleep {
+				lines = append(lines, fmt.Sprintf("repository %q: branch %q was %s at %.12s; its copies stay while pool %s sleeps, and a pass after its next use releases them",
+					group.repo, group.branch, answer.State, head, pool))
+				continue
+			}
 			if !checked && err != nil && !errors.Is(err, ops.ErrNoLeaseOfBranch) {
 				lines = append(lines, fmt.Sprintf("repository %q: could not inspect copies on %q (%s); the next pass tries again", group.repo, group.branch, err))
 			}
