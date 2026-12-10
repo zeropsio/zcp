@@ -13,14 +13,6 @@ The user opens code-server on the `zcp` service subdomain. Claude Code is precon
 
 ZCP authenticates once at startup (env var or zcli token), discovers which project it's in, and exposes everything as MCP tools. The LLM sees a system prompt with the environment concept, current service classification, and available workflows — the LLM decides what to do.
 
-## Direction
-
-zcp is a tool a person reaches through a terminal in their own project, and getting it to people is the main
-work. There is no hosted zcp, and zcli does not provision a project for zcp to take over. The measure of zcp is
-the agent's loop from dev to production: its foundations are fixed until that loop is many times faster and
-fully reliable, without breaking what already works. A project without a Mate uses HQ's Git in its plain mode
-(`docs/spec-mate.md` §6.7).
-
 ## What the LLM can do
 
 Through ZCP tools, the LLM can:
