@@ -116,11 +116,10 @@ zerops[]:
 - **ALWAYS** set `priority: 10` for databases/storage services. REASON: ensures they start before application services that depend on them
 - **ALWAYS** set `enableSubdomainAccess: true` in import.yaml for HTTP-serving runtime services. `zerops_deploy` auto-enables the L7 subdomain route after the first deploy on eligible modes (dev/stage/simple/standard/local-stage); no separate `zerops_subdomain action="enable"` call is needed in the happy path. Manual enable is only a recovery primitive — when `zerops_verify` reports `http_root` failure with a `recovery` field, follow that hint
 - **ALWAYS** prefer the **highest available version** from the live catalog for each service type, unless a specific version is required for compatibility. REASON: new projects should start on the latest stable release; older versions exist for migration/compatibility but should not be chosen by default. Example: if PostgreSQL 14/16/17/18 are available, use `postgresql:single@18` (or `postgresql:ha@18` for HA).
-- **ALWAYS** use `valkey:single@7.2` / `valkey:ha@7.2` (not v8). REASON: v8 passes dry-run validation but fails actual import
 - **NEVER** use Docker `:latest` tag. REASON: cached and won't re-pull; always use specific version tags
 - **ALWAYS** use `--network=host` for Docker services. REASON: without it, container cannot receive traffic from Zerops routing
-- **ALWAYS** use `forcePathStyle: true` / `AWS_USE_PATH_STYLE_ENDPOINT: true` for Object Storage. REASON: MinIO backend doesn't support virtual-hosted style
-- **ALWAYS** set a region env var to `us-east-1` for Object Storage clients. REASON: Zerops does NOT auto-generate a region variable, but every S3 SDK requires one (MinIO ignores the value). Use whichever env var name the framework's S3 client reads for region
+- **ALWAYS** use `forcePathStyle: true` / `AWS_USE_PATH_STYLE_ENDPOINT: true` for Object Storage. REASON: Zerops Object Storage serves buckets by path, not by a bucket subdomain
+- **ALWAYS** set a region env var to `us-east-1` for Object Storage clients. REASON: Zerops does NOT auto-generate a region variable, but every S3 SDK requires one. Use whichever env var name the framework's S3 client reads for region
 
 ### Import Generation (dev/stage patterns)
 - **Standard mode:** create dev/stage pairs for runtimes. Naming: `{prefix}dev` and `{prefix}stage` (e.g., `appdev`/`appstage`, `apidev`/`apistage`). Dev mode: single `{prefix}dev`. Simple mode: single `{name}` with real start command
