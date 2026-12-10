@@ -7,9 +7,10 @@
   "healthStatus": 404,
   "logFile": "/home/zerops/.zcp/devsup/logs/api.log",
   "pid": 900,
-  "message": "Dev server api on appdev is running; its health probe got HTTP 404 on :8080/.",
+  "message": "Dev server api on appdev is running; its health probe got HTTP 404 on :8080/. Open the Draft address in a browser at https://appdev-1df2-8080.prg1.zerops.app.",
   "reason": "http_404",
   "name": "api",
+  "draftUrl": "https://appdev-1df2-8080.prg1.zerops.app",
   "standIn": {
     "for": "pool-migrate"
   },

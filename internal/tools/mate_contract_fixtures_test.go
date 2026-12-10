@@ -80,6 +80,9 @@ type contractEnvelope struct {
 type contractDevServerResult struct {
 	ops.DevServerResult
 	Name string `json:"name,omitempty"`
+	// DraftURL is a running dev copy's browser address in a Mate
+	// (docs/spec-mate.md §2.8a.3).
+	DraftURL string `json:"draftUrl,omitempty"`
 	// StandIn marks a dev service pool-migrate holds as its repository's
 	// stand-in (docs/spec-workflows.md §13 PM-14).
 	StandIn  *topology.StandIn `json:"standIn,omitempty"`
@@ -504,8 +507,8 @@ func TestMateContractFixtures_DevServerResults_RenderedByTheHandler(t *testing.T
 			if got.Envelope == nil {
 				t.Fatalf("no envelope with the parts envelope on:\n%s", text)
 			}
-			if !reflect.DeepEqual(got.DevServerResult, want.DevServerResult) || got.Name != want.Name {
-				t.Errorf("result fields\n got %+v name=%q\nwant %+v name=%q", got.DevServerResult, got.Name, want.DevServerResult, want.Name)
+			if !reflect.DeepEqual(got.DevServerResult, want.DevServerResult) || got.Name != want.Name || got.DraftURL != want.DraftURL {
+				t.Errorf("result fields\n got %+v name=%q draftUrl=%q\nwant %+v name=%q draftUrl=%q", got.DevServerResult, got.Name, got.DraftURL, want.DevServerResult, want.Name, want.DraftURL)
 			}
 			if !reflect.DeepEqual(got.StandIn, want.StandIn) {
 				t.Errorf("standIn = %+v, want %+v", got.StandIn, want.StandIn)

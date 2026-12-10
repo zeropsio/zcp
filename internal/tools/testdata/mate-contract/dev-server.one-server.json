@@ -8,7 +8,8 @@
   "logFile": "/home/zerops/.zcp/devsup/logs/appdev.log",
   "pid": 800,
   "url": "http://appdev:3000/",
-  "message": "Dev server appdev is running on :3000 (HTTP 200 on /).",
+  "message": "Dev server appdev is running on :3000 (HTTP 200 on /). Open the Draft address in a browser at https://appdev-1df2-3000.prg1.zerops.app.",
+  "draftUrl": "https://appdev-1df2-3000.prg1.zerops.app",
   "envelope": {
     "phase": "develop-active",
     "environment": "container",
