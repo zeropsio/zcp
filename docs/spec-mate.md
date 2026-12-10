@@ -2979,9 +2979,12 @@ wakes nothing.
   of zcp neither delays nor hastens a sleep. It reads the Mate's state from HQ, the project's
   processes and the project's own L7 balancer access log through the Zerops API: the log backend the
   project's log access opens, with `tags=zl7nginx_access`, `from=` an hour before the sweep, newest
-  first, at most 1000 lines. Each line names the requested host in quotes; a preview service
-  `<hostname>` is requested when a line names a host whose first label is `<hostname>-`, the
-  project's `zeropsSubdomainHost` and an optional `-<port>`. A change is *quiet since* the latest
+  first, at most 1000 lines. A line reads `… "<request>" <status> <bytes> "<referer>" "<user
+  agent>" "<host>" …`; a preview service `<hostname>` is requested when a line names in quotes a
+  host whose first label is `<hostname>-`, the project's `zeropsSubdomainHost` and an optional
+  `-<port>`. A line counts only as someone's use: something was served (its status is below 500; a
+  502 is a stopped or broken service) and its user agent names no crawler or link-preview fetcher
+  (a bot, crawler or spider, Meta's and Facebook's fetchers), compared case-insensitively. A change is *quiet since* the latest
   of: the newest line naming any of its running preview services; the end of the newest Zerops
   process on any of them (a build's deploy, a wake's start); and, when the log read returns its 1000
   lines, its oldest line, before which any host may have been requested. It is *held* while a build
@@ -2991,7 +2994,8 @@ wakes nothing.
   process or log read fails stops nothing. (Live-verified 2026-12-09: `from` is honoured and `since`
   ignored; lines arrive within seconds; a request to a stopped service is logged with its host and
   502. Live-verified 2026-12-10: the project's process list, `GET /project/{id}/process`, names
-  finished processes too, newest first, each with its `finished` time.)
+  finished processes too, newest first, each with its `finished` time; a line carries the status
+  and user agent where the format above puts them.)
 - **Waking.** Only a press wakes previews: the next build of the change (L2 starts a stopped
   service before it deploys), and a person opening an asleep preview through Mate, which HQ delivers
   to the change's Mate as `wake` (HQ's protocol, *Deliveries and link values*). The server names it
@@ -3092,7 +3096,7 @@ by a press.
   each pool of the Mate's parts (the pools its pairs record) while the state file carries `turn`, from facts that outlive zcp's
   service. A running pool is *quiet since* the latest of: the newest line naming it (a host whose
   first label is `<pool>-`, the project's `zeropsSubdomainHost` and an optional `-<port>`, read as a
-  preview's), or the oldest line of a log read cut at its 1000 lines; its use mark (*Use*); the
+  preview's and counted only when it is someone's use), or the oldest line of a log read cut at its 1000 lines; its use mark (*Use*); the
   turn's `at`; and the end of the newest Zerops process on it (a wake's start). It is *held* while
   `turn.running` is true or a Zerops process runs on it. A pool not held and quiet since an hour or
   more before the sweep sleeps: under its pool lock zcp reads its use mark again (a use within the
