@@ -2,6 +2,7 @@ package tools
 
 import (
 	"encoding/json"
+	"maps"
 	"reflect"
 	"slices"
 	"testing"
@@ -41,10 +42,10 @@ func TestPoolWake_PSTurn_ATurnStartingWakesThePools(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/preview_sleep.go | f.used[pool], f.turn.At) { → time.Time{}, f.turn.At) {
-// witness: internal/tools/preview_sleep.go | f.used[pool], f.turn.At) { → f.used[pool], time.Time{}) {
-// witness: internal/tools/preview_sleep.go | f.turn.Running, f.used[pool] → false, f.used[pool]
-// witness: internal/tools/preview_sleep.go | if f.turns { → if true {
+// witness: internal/tools/preview_sleep.go | u.saw(f.used[pool], usedMark) → u.saw(time.Time{}, usedMark)
+// witness: internal/tools/preview_sleep.go | u.saw(f.turn.At, usedTurn) → u.saw(time.Time{}, usedTurn)
+// witness: internal/tools/preview_sleep.go | case f.turn.Running: → case false:
+// witness: internal/tools/preview_sleep.go | case !f.turns: → case false:
 func TestPoolSweep_PSHeld_APoolUnusedForAnHourSleeps(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
@@ -77,11 +78,105 @@ func TestPoolSweep_PSHeld_APoolUnusedForAnHourSleeps(t *testing.T) {
 		{name: "a state file without turn sleeps no pool",
 			used: quiet, noTurn: true},
 	} {
-		_, sleep := sweepDecide(at, sweepFacts{pools: pools, used: tc.used, turn: tc.turn, turns: !tc.noTurn,
+		_, verdicts := sweepDecide(at, sweepFacts{pools: pools, used: tc.used, turn: tc.turn, turns: !tc.noTurn,
 			requested: tc.requested, processes: tc.processes})
+		var sleep []string
+		for _, v := range verdicts {
+			if v.held == poolSleeps {
+				sleep = append(sleep, v.pool)
+			}
+		}
 		if !slices.Equal(sleep, tc.want) {
 			t.Errorf("%s: sleeps %v, want %v", tc.name, sleep, tc.want)
 		}
+	}
+}
+
+// witness: internal/tools/preview_sleep.go | pools = append(pools, poolVerdict{pool: pool, held: poolNoPart}) → _ = pool
+// witness: internal/tools/preview_sleep.go | u.saw(f.used[pool], usedMark) → u.saw(f.used[pool], usedRequest)
+// witness: internal/tools/preview_sleep.go | v.held = poolProcessRuns → v.held = poolUsed
+func TestPoolSweep_PSWhy_EachRunningPoolsVerdictSaysWhy(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	ago := func(d time.Duration) time.Time { return at.Add(-d) }
+	pools := map[string]platform.ServiceStack{"apipool": {ID: "apipool-id", Name: "apipool"}, "mailpool": {ID: "mailpool-id", Name: "mailpool"},
+		"searchpool": {ID: "searchpool-id", Name: "searchpool"}, "webpool": {ID: "webpool-id", Name: "webpool"}}
+	used := map[string]time.Time{"apipool": ago(20 * time.Minute), "mailpool": ago(2 * time.Hour), "searchpool": ago(2 * time.Hour), "webpool": ago(2 * time.Hour)}
+	type why struct {
+		held poolHold
+		by   useFact
+	}
+	every := func(w why) map[string]why {
+		return map[string]why{"apipool": w, "mailpool": w, "searchpool": w, "webpool": w, "cartpool": {held: poolNoPart}}
+	}
+	for _, tc := range []struct {
+		name      string
+		turn      hq.MateTurn
+		noTurn    bool
+		requested map[string]time.Time
+		processes []platform.Process
+		want      map[string]why
+	}{
+		{name: "each pool names what last used it, and a pool no part records is not judged",
+			turn: hq.MateTurn{At: ago(3 * time.Hour)}, requested: map[string]time.Time{"webpool": ago(10 * time.Minute)},
+			processes: []platform.Process{{ActionName: "stack.build", Status: platform.ProcessStatusRunning, ServiceStacks: []platform.ServiceStackRef{{ID: "mailpool-id"}}}},
+			want: map[string]why{"apipool": {poolUsed, usedMark}, "mailpool": {poolProcessRuns, usedMark}, "searchpool": {poolSleeps, usedMark},
+				"webpool": {poolUsed, usedRequest}, "cartpool": {held: poolNoPart}}},
+		{name: "a turn that changed within the hour is what holds a quiet pool",
+			turn: hq.MateTurn{At: ago(30 * time.Minute)},
+			want: map[string]why{"apipool": {poolUsed, usedMark}, "mailpool": {poolUsed, usedTurn}, "searchpool": {poolUsed, usedTurn},
+				"webpool": {poolUsed, usedTurn}, "cartpool": {held: poolNoPart}}},
+		{name: "a running turn holds every pool", turn: hq.MateTurn{Running: true, At: ago(3 * time.Hour)}},
+		{name: "a state file without turn holds every pool", noTurn: true},
+	} {
+		_, verdicts := sweepDecide(at, sweepFacts{pools: pools, used: used, strays: []string{"cartpool"}, turn: tc.turn, turns: !tc.noTurn,
+			requested: tc.requested, processes: tc.processes})
+		got := map[string]why{}
+		for _, v := range verdicts {
+			got[v.pool] = why{v.held, v.by}
+			if v.held == poolTurnRuns || v.held == poolNoTurn || v.held == poolNoPart {
+				got[v.pool] = why{held: v.held}
+			}
+		}
+		want := tc.want
+		switch {
+		case tc.noTurn:
+			want = every(why{held: poolNoTurn})
+		case tc.turn.Running:
+			want = every(why{held: poolTurnRuns})
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: verdicts %v, want %v", tc.name, got, want)
+		}
+	}
+}
+
+// witness: internal/tools/preview_sleep.go | if _, part := running[svc.Name]; !part && svc.IsLive() && topology.IsPoolType( → if _, part := running[svc.Name]; !part && svc.IsLive() && !topology.IsPoolType(
+// witness: internal/tools/preview_sleep.go | if _, part := running[svc.Name]; !part && svc.IsLive() && → if _, part := running[svc.Name]; !part &&
+func TestPoolSweep_PSStray_ARunningPoolNoPartRecordsIsReadAsNotAPart(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	classic := runsTestPair("shop", "", "shopstage")
+	classic.Hostname = "shoppool"
+	for _, meta := range []*workflow.ServiceMeta{runsTestPair("api", "apipool", "apistage"), classic} {
+		if err := workflow.WriteServiceMeta(dir, meta); err != nil {
+			t.Fatal(err)
+		}
+	}
+	service := func(name, typ, status string) platform.ServiceStack {
+		return platform.ServiceStack{ID: name + "-id", Name: name, Status: status, ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: typ}}
+	}
+	services := []platform.ServiceStack{
+		service("apipool", "swarm@1", platform.ServiceStatusActive), service("shoppool", "swarm@1", platform.ServiceStatusActive),
+		service("cartpool", "swarm-vm@1", platform.ServiceStatusActive), service("spentpool", "swarm@1", platform.ServiceStatusStopped),
+		service("cartdev", "go@1.22", platform.ServiceStatusActive), service("apistage", "nodejs@24", platform.ServiceStatusActive),
+	}
+	running, _, strays, err := readSweepPools(devGitDeps{stateDir: dir}, services)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parts := slices.Sorted(maps.Keys(running)); !slices.Equal(parts, []string{"apipool"}) || !slices.Equal(strays, []string{"shoppool", "cartpool"}) {
+		t.Errorf("part pools %v and not parts %v, want [apipool] and [shoppool cartpool]: a running pool a pair records as a dev service, or none records, is named; a stopped one sleeps already", parts, strays)
 	}
 }
 

@@ -10,12 +10,12 @@ import (
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
-// witness: internal/tools/preview_sleep.go | return !held && at.Sub(since) >= sleepAfter → return !held && at.Sub(since) > sleepAfter
-// witness: internal/tools/preview_sleep.go | since = later(since, f.requested[svc.Name]) → since = later(since, f.requested[""])
-// witness: internal/tools/preview_sleep.go | since = later(since, activity[svc.ID].ended) → since = later(since, time.Time{})
-// witness: internal/tools/preview_sleep.go | held = held || activity[svc.ID].running → held = held || false
-// witness: internal/tools/preview_sleep.go | since := f.cut → since := time.Time{}
-// witness: internal/tools/preview_sleep.go | if sleeps(services, f.building[change]) { → if sleeps(services, false) {
+// witness: internal/tools/preview_sleep.go | !f.building[change] && at.Sub(u.at) >= sleepAfter { → !f.building[change] && at.Sub(u.at) > sleepAfter {
+// witness: internal/tools/preview_sleep.go | u.saw(f.requested[svc.Name], usedRequest) → u.saw(f.requested[""], usedRequest)
+// witness: internal/tools/preview_sleep.go | u.saw(activity[svc.ID].ended, usedProcess) → u.saw(time.Time{}, usedProcess)
+// witness: internal/tools/preview_sleep.go | u.running = u.running || activity[svc.ID].running → u.running = u.running || false
+// witness: internal/tools/preview_sleep.go | u.saw(f.cut, usedLogCut) → u.saw(time.Time{}, usedLogCut)
+// witness: internal/tools/preview_sleep.go | if !u.running && !f.building[change] && → if !u.running && !false &&
 // witness: internal/tools/preview_sleep.go | if f.wake { → if true {
 func TestPreviewSweep_MRSleep_AChangeUnusedForAnHourSleeps(t *testing.T) {
 	t.Parallel()

@@ -93,7 +93,8 @@ func KeepMatePreviews(ctx context.Context, env func() func(string) string, state
 // keepMatePreviews runs the preview pass on each read from stateRead,
 // recording each pass's end in mains, and the sweep on each tick, until ctx
 // ends or stateRead closes. A tick while the state file carries neither
-// `wake` nor `turn` sweeps nothing.
+// `wake` nor `turn`, or without a platform client, sweeps nothing and says
+// so.
 func keepMatePreviews(ctx context.Context, deps func(context.Context) (devGitDeps, bool), stateRead <-chan hq.MateRead,
 	mains *PreviewMains, ticks <-chan time.Time, log func(string)) {
 	worked := map[string]bool{}
@@ -116,11 +117,13 @@ func keepMatePreviews(ctx context.Context, deps func(context.Context) (devGitDep
 			mains.finish(read)
 		case at := <-ticks:
 			d, ok := deps(ctx)
-			var named hq.MateStateNamed
-			if ok {
-				named = hqIdentity(d.rt).State.Named()
+			if !ok {
+				log("preview sweep: nothing sleeps: zcp has no platform client for the Mate yet")
+				continue
 			}
-			if _, turns := named.Turn(); !ok || (!named.CarriesWake() && !turns) {
+			named := hqIdentity(d.rt).State.Named()
+			if _, turns := named.Turn(); !named.CarriesWake() && !turns {
+				log("preview sweep: nothing sleeps: the Mate's state file carries neither wake nor turn")
 				continue
 			}
 			published := func() { publishMateRuns(ctx, d.client, d.rt.ProjectID, d.stateDir, d.rt) }

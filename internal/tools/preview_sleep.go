@@ -11,6 +11,7 @@ import (
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
@@ -86,9 +87,11 @@ type sweepFacts struct {
 	turn  hq.MateTurn
 	turns bool
 	// pools are the running dev pools of the Mate's parts by hostname, and
-	// used each one's use mark.
-	pools map[string]platform.ServiceStack
-	used  map[string]time.Time
+	// used each one's use mark; strays are the project's other running dev
+	// pools, which no pair records as a part's and no sweep judges.
+	pools  map[string]platform.ServiceStack
+	used   map[string]time.Time
+	strays []string
 	// requested is when the balancer's access log last requested each
 	// hostname within the hour read; cut is the oldest line of a read cut at
 	// its most lines, before which any hostname may have been requested, and
@@ -100,45 +103,156 @@ type sweepFacts struct {
 	processes []platform.Process
 }
 
-// sweepDecide is a sweep's verdict at the time at: the changes whose
-// previews stop and the pools that sleep, each in order. A unit is held
-// while a process runs on any of its services, and otherwise quiet since the
-// latest of the newest line requesting any of them, the cut of a log read
-// that did not reach the hour, and the end of the newest process on any of
-// them; a change is also held while a build of it is queued or building, and
-// a pool while a turn runs, quiet since no earlier than its use mark and the
-// turn's last change. A unit not held sleeps once quiet for an hour.
-func sweepDecide(at time.Time, f sweepFacts) (stop []previewChange, sleep []string) {
-	activity := serviceActivities(f.processes)
-	sleeps := func(services []platform.ServiceStack, held bool, marks ...time.Time) bool {
-		since := f.cut
-		for _, svc := range services {
-			since = later(since, f.requested[svc.Name])
-			held = held || activity[svc.ID].running
-			since = later(since, activity[svc.ID].ended)
-		}
-		for _, mark := range marks {
-			since = later(since, mark)
-		}
-		return !held && at.Sub(since) >= sleepAfter
+// poolVerdict is a sweep's judgement of one running dev pool of the project:
+// that it sleeps, or why it stays up, and the latest fact of its use (since,
+// by), each said in one line of the sweep's log.
+type poolVerdict struct {
+	pool  string
+	held  poolHold
+	since time.Time
+	by    useFact
+}
+
+// poolHold is why a sweep keeps a running pool up; poolSleeps when nothing
+// does.
+type poolHold uint8
+
+const (
+	poolSleeps poolHold = iota
+	// poolUsed: its latest use is within the hour.
+	poolUsed
+	// poolTurnRuns: a turn runs in the Mate.
+	poolTurnRuns
+	// poolProcessRuns: a Zerops process runs on it.
+	poolProcessRuns
+	// poolNoTurn: the state file carries no turn, so no pool sleeps.
+	poolNoTurn
+	// poolNoPart: no pair records it as a part's dev pool, so the sweep does
+	// not judge it.
+	poolNoPart
+)
+
+// useFact names the fact a unit's latest use is.
+type useFact uint8
+
+const (
+	usedNever useFact = iota
+	usedLogCut
+	usedRequest
+	usedProcess
+	usedMark
+	usedTurn
+)
+
+// lastUse is a unit's latest use and the fact it is, and whether a Zerops
+// process runs on one of its services.
+type lastUse struct {
+	at      time.Time
+	by      useFact
+	running bool
+}
+
+// saw takes at, a use by the fact by, when it is later than the latest yet.
+func (u *lastUse) saw(at time.Time, by useFact) {
+	if at.After(u.at) {
+		u.at, u.by = at, by
 	}
+}
+
+// lastUseOf is the latest use of services: the newest line requesting any of
+// them, the cut of a log read that did not reach the hour, and the end of the
+// newest process on any of them.
+func (f sweepFacts) lastUseOf(activity map[string]serviceActivity, services []platform.ServiceStack) lastUse {
+	var u lastUse
+	u.saw(f.cut, usedLogCut)
+	for _, svc := range services {
+		u.saw(f.requested[svc.Name], usedRequest)
+		u.saw(activity[svc.ID].ended, usedProcess)
+		u.running = u.running || activity[svc.ID].running
+	}
+	return u
+}
+
+// sweepDecide is a sweep's verdict at the time at: the changes whose
+// previews stop, in order, and a verdict on each running dev pool, by
+// hostname. A unit is held while a process runs on any of its services, and
+// otherwise quiet since its last use (lastUseOf); a change is also held while
+// a build of it is queued or building, and a pool while a turn runs, its last
+// use no earlier than its use mark and the turn's last change. A unit not
+// held sleeps once quiet for an hour. A pool sleeps only while the state file
+// carries turn, and one no pair records as a part's is never judged.
+func sweepDecide(at time.Time, f sweepFacts) (stop []previewChange, pools []poolVerdict) {
+	activity := serviceActivities(f.processes)
 	if f.wake {
 		for change, services := range f.changes {
-			if sleeps(services, f.building[change]) {
+			u := f.lastUseOf(activity, services)
+			if !u.running && !f.building[change] && at.Sub(u.at) >= sleepAfter {
 				stop = append(stop, change)
 			}
 		}
 	}
-	if f.turns {
-		for pool, svc := range f.pools {
-			if sleeps([]platform.ServiceStack{svc}, f.turn.Running, f.used[pool], f.turn.At) {
-				sleep = append(sleep, pool)
-			}
+	for pool, svc := range f.pools {
+		u := f.lastUseOf(activity, []platform.ServiceStack{svc})
+		u.saw(f.used[pool], usedMark)
+		if f.turns {
+			u.saw(f.turn.At, usedTurn)
 		}
+		v := poolVerdict{pool: pool, since: u.at, by: u.by}
+		switch {
+		case !f.turns:
+			v.held = poolNoTurn
+		case f.turn.Running:
+			v.held = poolTurnRuns
+		case u.running:
+			v.held = poolProcessRuns
+		case at.Sub(u.at) < sleepAfter:
+			v.held = poolUsed
+		}
+		pools = append(pools, v)
+	}
+	for _, pool := range f.strays {
+		pools = append(pools, poolVerdict{pool: pool, held: poolNoPart})
 	}
 	slices.Sort(stop)
-	slices.Sort(sleep)
-	return stop, sleep
+	slices.SortFunc(pools, func(a, b poolVerdict) int { return strings.Compare(a.pool, b.pool) })
+	return stop, pools
+}
+
+// line is the verdict as one line of the sweep's log.
+func (v poolVerdict) line() string {
+	switch v.held {
+	case poolUsed:
+		return fmt.Sprintf("pool %s stays up: %s, within the hour", v.pool, v.lastUse())
+	case poolTurnRuns:
+		return fmt.Sprintf("pool %s stays up: a turn runs in the Mate", v.pool)
+	case poolProcessRuns:
+		return fmt.Sprintf("pool %s stays up: a Zerops process runs on it", v.pool)
+	case poolNoTurn:
+		return fmt.Sprintf("pool %s stays up: the Mate's state file carries no turn, and without one no pool sleeps", v.pool)
+	case poolNoPart:
+		return fmt.Sprintf("pool %s is not judged: no pair records it as the dev pool of a part on the Mate's HQ", v.pool)
+	case poolSleeps:
+	}
+	return fmt.Sprintf("pool %s sleeps: %s", v.pool, v.lastUse())
+}
+
+// lastUse says the pool's latest use and the fact it is.
+func (v poolVerdict) lastUse() string {
+	at := v.since.UTC().Format("15:04 UTC")
+	switch v.by {
+	case usedLogCut:
+		return "the balancer's access log read reaches back only to " + at
+	case usedRequest:
+		return "the balancer served it at " + at
+	case usedProcess:
+		return "a Zerops process on it ended at " + at
+	case usedMark:
+		return "a zcp call used it at " + at
+	case usedTurn:
+		return "the Mate's turn last changed at " + at
+	case usedNever:
+	}
+	return "nothing ever used it"
 }
 
 // serviceActivity is what the project's processes say of one service:
@@ -250,13 +364,18 @@ func allDigits(s string) bool {
 // sleepSweep looks at the time at: it reads what sweepDecide judges
 // (readSweep), stops in parallel every running preview service of each
 // change it stops, puts to sleep each dev pool it sleeps, and then writes
-// what runs (published). It answers what it could not do.
+// what runs (published). It answers what it could not do and one line per
+// running dev pool: that it sleeps, or why it stays up or is not judged. A
+// read that fails stops nothing, which its line says.
 func sleepSweep(ctx context.Context, d devGitDeps, at time.Time, named hq.MateStateNamed, published func()) []string {
 	facts, lines, ok := readSweep(ctx, d, at, named)
 	if !ok {
+		for i, line := range lines {
+			lines[i] = "nothing sleeps: " + line
+		}
 		return lines
 	}
-	stop, sleep := sweepDecide(at, facts)
+	stop, pools := sweepDecide(at, facts)
 	services := make([]platform.ServiceStack, 0, len(stop))
 	for _, change := range stop {
 		services = append(services, facts.changes[change]...)
@@ -265,16 +384,21 @@ func sleepSweep(ctx context.Context, d devGitDeps, at time.Time, named hq.MateSt
 		lines = append(lines, previewProcesses(ctx, d, services, "stop", d.client.StopService, nil)...)
 	}
 	slept := false
-	for _, pool := range sleep {
-		svc := facts.pools[pool]
+	for _, verdict := range pools {
+		if verdict.held != poolSleeps {
+			lines = append(lines, verdict.line())
+			continue
+		}
+		svc := facts.pools[verdict.pool]
 		outcome, err := ops.SleepPool(ctx, d.leaseDeps(), &svc, at.Add(-sleepAfter))
 		switch {
 		case err != nil:
-			lines = append(lines, fmt.Sprintf("could not put pool %s to sleep: %v", pool, err))
+			lines = append(lines, fmt.Sprintf("could not put pool %s to sleep: %v", verdict.pool, err))
 		case !outcome.Slept:
-			lines = append(lines, fmt.Sprintf("pool %s stays up: %s", pool, outcome.Why))
+			lines = append(lines, fmt.Sprintf("pool %s stays up: %s", verdict.pool, outcome.Why))
 		default:
 			slept = true
+			lines = append(lines, verdict.line())
 		}
 	}
 	if len(services) > 0 || slept {
@@ -336,7 +460,7 @@ func readSweep(ctx context.Context, d devGitDeps, at time.Time, named hq.MateSta
 		return facts, []string{fmt.Sprintf("could not read the balancer's access log: %v", err)}, false
 	}
 	facts.requested, facts.cut = previewRequestedAt(entries, project.SubdomainHost)
-	facts.pools, facts.used, err = readSweepPools(d, services)
+	facts.pools, facts.used, facts.strays, err = readSweepPools(d, services)
 	if err != nil {
 		lines = append(lines, fmt.Sprintf("no dev pool sleeps: %v", err))
 	}
@@ -367,14 +491,14 @@ func previewRequestedAt(entries []platform.LogEntry, subdomainHost string) (map[
 }
 
 // readSweepPools is each running dev pool of the Mate's parts (the pools its
-// pairs record) by hostname, and each one's use mark.
-func readSweepPools(d devGitDeps, services []platform.ServiceStack) (map[string]platform.ServiceStack, map[string]time.Time, error) {
+// pairs record) by hostname, each one's use mark, and the project's other
+// running dev pools (strays).
+func readSweepPools(d devGitDeps, services []platform.ServiceStack) (running map[string]platform.ServiceStack, used map[string]time.Time, strays []string, err error) {
 	metas, err := workflow.ListServiceMetas(d.stateDir)
 	if err != nil {
-		return nil, nil, fmt.Errorf("read the pairs: %w", err)
+		return nil, nil, nil, fmt.Errorf("read the pairs: %w", err)
 	}
-	running := map[string]platform.ServiceStack{}
-	used := map[string]time.Time{}
+	running, used = map[string]platform.ServiceStack{}, map[string]time.Time{}
 	for _, part := range mateRunParts(metas) {
 		if part.pool == "" {
 			continue
@@ -385,10 +509,15 @@ func readSweepPools(d devGitDeps, services []platform.ServiceStack) (map[string]
 		}
 		at, _, err := ops.PoolUsedAt(d.stateDir, part.pool)
 		if err != nil {
-			return nil, nil, fmt.Errorf("read pool %s's use mark: %w", part.pool, err)
+			return nil, nil, nil, fmt.Errorf("read pool %s's use mark: %w", part.pool, err)
 		}
 		running[part.pool] = services[i]
 		used[part.pool] = at
 	}
-	return running, used, nil
+	for _, svc := range services {
+		if _, part := running[svc.Name]; !part && svc.IsLive() && topology.IsPoolType(svc.ServiceStackTypeInfo.ServiceStackTypeVersionName) {
+			strays = append(strays, svc.Name)
+		}
+	}
+	return running, used, strays, nil
 }
