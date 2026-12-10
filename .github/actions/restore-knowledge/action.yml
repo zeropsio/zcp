@@ -25,5 +25,5 @@ runs:
         printf '%s  corpus.tar\n' "$CORPUS_DIGEST" | sha256sum --check --strict
         cd "$GITHUB_WORKSPACE"
         # Replace, do not overlay: no checkout-only file may change the input.
-        rm -rf internal/knowledge/{themes,bases,recipes,guides,decisions,playbooks}
+        rm -rf internal/knowledge/{themes,bases,recipes,docs,playbooks}
         tar -xf "$CORPUS_DIR/corpus.tar" -C internal/knowledge

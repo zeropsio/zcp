@@ -11,7 +11,7 @@
 | `[SDK]` | `zerops-go@v1.0.20` env DTOs/enums | High — API shape |
 | `[GUI]` | `zeropsio/frontend-legacy` (platform's own GUI) | High — platform model |
 | `[DOC-A]` | Zerops-authored docs | Medium — documented intent |
-| `[DOC-B]` | `guides/environment-variables.mdx` = **ZCP prose round-tripped via `sync push`** | **Weak / circular** — never sole basis |
+| `[DOC-B]` | `features/env-variables.mdx` in `zeropsio/docs`, once partly ZCP prose round-tripped via the retired `sync push guides` | **Weak / circular** — never sole basis |
 
 ---
 

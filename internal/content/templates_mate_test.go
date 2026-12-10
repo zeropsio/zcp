@@ -121,15 +121,12 @@ func TestTemplates_TP1_MateDraftAndApp(t *testing.T) {
 		if entry.IsDir() || (filepath.Ext(path) != ".md" && filepath.Ext(path) != ".yml" && filepath.Ext(path) != ".yaml") {
 			return nil
 		}
-		switch filepath.Dir(path) {
-		case filepath.Join("..", "knowledge", "guides"), filepath.Join("..", "knowledge", "decisions"):
-			if filepath.Ext(path) == ".md" {
-				return nil
-			}
-		case filepath.Join("..", "knowledge", "recipes"):
-			if filepath.Base(path) != "mailpit.md" && filepath.Base(path) != "mailpit.import.yml" {
-				return nil
-			}
+		if strings.HasPrefix(path, filepath.Join("..", "knowledge", "docs")+string(filepath.Separator)) {
+			return nil
+		}
+		if filepath.Dir(path) == filepath.Join("..", "knowledge", "recipes") &&
+			filepath.Base(path) != "mailpit.md" && filepath.Base(path) != "mailpit.import.yml" {
+			return nil
 		}
 		body, readErr := os.ReadFile(path)
 		if readErr != nil {

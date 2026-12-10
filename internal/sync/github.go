@@ -307,3 +307,36 @@ func (g *GH) apiRaw(endpoint string, body []byte) (string, error) {
 
 	return stdout.String(), nil
 }
+
+// ListDirectory lists file names in a directory via the GitHub Contents API.
+func (g *GH) ListDirectory(path string) ([]string, error) {
+	out, err := g.api("repos/"+g.Repo+"/contents/"+path, "--jq", ".[].name")
+	if err != nil {
+		return nil, fmt.Errorf("list %s: %w", path, err)
+	}
+
+	var names []string
+	if err := json.Unmarshal([]byte("["+quotedLines(out)+"]"), &names); err != nil {
+		// Fallback: plain newline-separated names
+		for line := range strings.SplitSeq(strings.TrimSpace(out), "\n") {
+			if line != "" {
+				names = append(names, line)
+			}
+		}
+	}
+
+	return names, nil
+}
+
+// quotedLines converts newline-separated values to JSON array elements.
+func quotedLines(s string) string {
+	lines := strings.Split(strings.TrimSpace(s), "\n")
+	var quoted []string
+	for _, l := range lines {
+		l = strings.TrimSpace(l)
+		if l != "" {
+			quoted = append(quoted, `"`+l+`"`)
+		}
+	}
+	return strings.Join(quoted, ",")
+}

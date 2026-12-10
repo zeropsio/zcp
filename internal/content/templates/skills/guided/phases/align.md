@@ -103,12 +103,12 @@ Before physical services, name only the **logical components** the story really 
 **Route every service choice to its owner — never hardcode a version:**
 | Need | Consult |
 |---|---|
-| runtime / language base | `zerops_knowledge uri="zerops://decisions/choose-runtime-base"` |
-| database / persistence / analytics DB | `zerops_knowledge uri="zerops://decisions/choose-database"` |
-| cache / sessions / pub-sub | `zerops_knowledge uri="zerops://decisions/choose-cache"` |
-| async / message queue | `zerops_knowledge uri="zerops://decisions/choose-queue"` |
-| search / full-text / vector | `zerops_knowledge uri="zerops://decisions/choose-search"` |
-| object-storage / local-storage / seaweedfs (no decision owner) | `zerops_knowledge uri="zerops://themes/services"` (the service card) |
+| runtime / language base | `zerops_knowledge uri="zerops://docs/agents/choose-runtime-base"` |
+| database / persistence / analytics DB | `zerops_knowledge uri="zerops://docs/agents/choose-database"` |
+| cache / sessions / pub-sub | `zerops_knowledge uri="zerops://docs/agents/choose-cache"` |
+| async / message queue | `zerops_knowledge uri="zerops://docs/agents/choose-queue"` |
+| search / full-text / vector | `zerops_knowledge uri="zerops://docs/agents/choose-search"` |
+| object-storage / local-storage / seaweedfs | `zerops_knowledge uri="zerops://docs/storage/overview"` |
 
 **When the story doesn't pin a framework, prefer one with a curated recipe** (the catalog at the top of this step). A layperson cares about the product, not the framework — resolve toward a stack you can start from, so recipe-first has a substrate to anchor on.
 

@@ -7,7 +7,7 @@ import (
 	"sync"
 )
 
-//go:embed themes/*.md themes/*/*.md bases/*.md all:recipes all:guides all:decisions all:playbooks
+//go:embed themes/*.md themes/*/*.md bases/*.md all:recipes all:docs all:playbooks
 var contentFS embed.FS
 
 // EmbeddedPlaybooks exposes the files served as playbooks.
@@ -16,7 +16,7 @@ func EmbeddedPlaybooks() (fs.FS, error) {
 }
 
 // knowledgeDirs lists the top-level directories in the embedded knowledge filesystem.
-var knowledgeDirs = []string{"themes", "bases", "recipes", "guides", "decisions", "playbooks"}
+var knowledgeDirs = []string{"themes", "bases", "recipes", "docs", "playbooks"}
 
 // Document represents a parsed knowledge document.
 type Document struct {

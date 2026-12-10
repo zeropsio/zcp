@@ -7,12 +7,14 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/zeropsio/zcp/internal/knowledge"
 	"gopkg.in/yaml.v3"
 )
 
 // Config holds all sync configuration loaded from .sync.yaml.
 type Config struct {
 	APIURL            string            `yaml:"api_url"`            //nolint:tagliatelle
+	DocsURL           string            `yaml:"docs_url"`           //nolint:tagliatelle
 	SlugRemap         map[string]string `yaml:"slug_remap"`         //nolint:tagliatelle
 	ExcludeCategories []string          `yaml:"exclude_categories"` //nolint:tagliatelle
 	Push              PushConfig        `yaml:"push"`
@@ -22,7 +24,6 @@ type Config struct {
 // PushConfig holds push target configuration.
 type PushConfig struct {
 	Recipes RecipePushConfig `yaml:"recipes"`
-	Guides  GuidePushConfig  `yaml:"guides"`
 }
 
 // RecipePushConfig holds recipe push target configuration.
@@ -34,24 +35,16 @@ type RecipePushConfig struct {
 	CommitPrefix string   `yaml:"commit_prefix"` //nolint:tagliatelle
 }
 
-// GuidePushConfig holds guide push target configuration.
-type GuidePushConfig struct {
-	Repo         string `yaml:"repo"`
-	Path         string `yaml:"path"`
-	BranchPrefix string `yaml:"branch_prefix"` //nolint:tagliatelle
-	CommitPrefix string `yaml:"commit_prefix"` //nolint:tagliatelle
-}
-
 // PathsConfig holds filesystem path configuration.
 type PathsConfig struct {
-	Output    string `yaml:"output"`
-	DocsLocal string `yaml:"docs_local"` //nolint:tagliatelle
+	Output string `yaml:"output"`
 }
 
 // DefaultConfig returns the default configuration matching current bash behavior.
 func DefaultConfig() *Config {
 	return &Config{
-		APIURL: "https://api.zerops.io/api/recipes",
+		APIURL:  "https://api.zerops.io/api/recipes",
+		DocsURL: knowledge.DocsBaseURL,
 		SlugRemap: map[string]string{
 			"node-js-hello-world": "nodejs-hello-world",
 		},
@@ -63,12 +56,6 @@ func DefaultConfig() *Config {
 				RepoPatterns: []string{"{slug}-app", "{slug}"},
 				BranchPrefix: "zcp",
 				CommitPrefix: "chore(knowledge)",
-			},
-			Guides: GuidePushConfig{
-				Repo:         "zeropsio/docs",
-				Path:         "apps/docs/content/guides",
-				BranchPrefix: "zcp",
-				CommitPrefix: "chore(guides)",
 			},
 		},
 		Paths: PathsConfig{
@@ -94,12 +81,6 @@ func LoadConfig(root string) (*Config, error) {
 	}
 
 	cfg.Paths.Output = expandEnv(cfg.Paths.Output)
-	cfg.Paths.DocsLocal = expandEnv(cfg.Paths.DocsLocal)
-
-	// Fall back to DOCS_GUIDES env var if docs_local not set in config
-	if cfg.Paths.DocsLocal == "" {
-		cfg.Paths.DocsLocal = os.Getenv("DOCS_GUIDES")
-	}
 
 	return cfg, nil
 }

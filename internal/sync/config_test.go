@@ -24,8 +24,6 @@ func TestLoadConfig_Defaults(t *testing.T) {
 		{"push_recipes_org", cfg.Push.Recipes.Org, "zerops-recipe-apps"},
 		{"push_recipes_branch_prefix", cfg.Push.Recipes.BranchPrefix, "zcp"},
 		{"push_recipes_commit_prefix", cfg.Push.Recipes.CommitPrefix, "chore(knowledge)"},
-		{"push_guides_repo", cfg.Push.Guides.Repo, "zeropsio/docs"},
-		{"push_guides_path", cfg.Push.Guides.Path, "apps/docs/content/guides"},
 	}
 
 	for _, tt := range tests {
@@ -55,11 +53,6 @@ push:
       - "{slug}-repo"
     branch_prefix: custom
     commit_prefix: "fix(kb)"
-  guides:
-    repo: custom/docs
-    path: content/guides
-    branch_prefix: docs
-    commit_prefix: "fix(guides)"
 paths:
   output: custom/output
 `
@@ -81,7 +74,6 @@ paths:
 		{"slug_remap_foo", cfg.SlugRemap["foo"], "bar"},
 		{"push_org", cfg.Push.Recipes.Org, "custom-org"},
 		{"push_branch_prefix", cfg.Push.Recipes.BranchPrefix, "custom"},
-		{"guides_repo", cfg.Push.Guides.Repo, "custom/docs"},
 		{"output", cfg.Paths.Output, "custom/output"},
 	}
 

@@ -142,29 +142,18 @@ func TestParseDocument_Title(t *testing.T) {
 
 func TestStore_GuidesEmbedded(t *testing.T) {
 	store := newTestStore(t)
+	// The docs pages that zcp names in briefings, validators and skills.
 	guideURIs := []string{
-		"zerops://guides/firewall",
-		"zerops://guides/environment-variables",
-		"zerops://guides/cloudflare",
-		"zerops://guides/vpn",
-		"zerops://guides/backup",
-		"zerops://guides/logging",
-		"zerops://guides/build-cache",
-		"zerops://guides/object-storage-integration",
-		"zerops://guides/zerops-yaml-advanced",
-		"zerops://guides/ci-cd",
-		"zerops://guides/cdn",
-		"zerops://guides/scaling",
-		"zerops://guides/networking",
-		"zerops://guides/production-checklist",
-		"zerops://guides/deployment-lifecycle",
-		"zerops://guides/public-access",
-		"zerops://guides/smtp",
-		"zerops://guides/metrics",
-		"zerops://guides/readiness-health-checks",
-		"zerops://guides/seaweedfs-integration",
-		"zerops://guides/local-development",
-		"zerops://guides/php-tuning",
+		"zerops://docs/features/env-variables",
+		"zerops://docs/features/scaling",
+		"zerops://docs/features/pipeline",
+		"zerops://docs/object-storage/how-to/access",
+		"zerops://docs/references/networking/public-access",
+		"zerops://docs/references/networking/internal-access",
+		"zerops://docs/zerops-yaml/specification",
+		"zerops://docs/agents/production-checklist",
+		"zerops://docs/seaweedfs/overview",
+		"zerops://docs/storage/overview",
 	}
 	for _, uri := range guideURIs {
 		doc, err := store.Get(uri)
@@ -184,11 +173,11 @@ func TestStore_GuidesEmbedded(t *testing.T) {
 func TestStore_DecisionsEmbedded(t *testing.T) {
 	store := newTestStore(t)
 	decisionURIs := []string{
-		"zerops://decisions/choose-database",
-		"zerops://decisions/choose-cache",
-		"zerops://decisions/choose-queue",
-		"zerops://decisions/choose-search",
-		"zerops://decisions/choose-runtime-base",
+		"zerops://docs/agents/choose-database",
+		"zerops://docs/agents/choose-cache",
+		"zerops://docs/agents/choose-queue",
+		"zerops://docs/agents/choose-search",
+		"zerops://docs/agents/choose-runtime-base",
 	}
 	for _, uri := range decisionURIs {
 		doc, err := store.Get(uri)
@@ -215,17 +204,17 @@ func TestSearch_GuideSpecificQueries(t *testing.T) {
 		{
 			name:    "firewall query finds firewall guide",
 			query:   "firewall",
-			wantTop: "zerops://guides/firewall",
+			wantTop: "zerops://docs/references/networking/firewall",
 		},
 		{
 			name:    "environment variables query finds env guide",
 			query:   "environment variables",
-			wantTop: "zerops://guides/environment-variables",
+			wantTop: "zerops://docs/features/env-variables",
 		},
 		{
 			name:    "choose database query finds database decision",
 			query:   "choose database",
-			wantTop: "zerops://decisions/choose-database",
+			wantTop: "zerops://docs/agents/choose-database",
 		},
 	}
 	for _, tt := range tests {

@@ -230,13 +230,13 @@ func (s *Store) getWiringSyntax() string {
 	return doc.H2Sections()["Wiring Syntax"]
 }
 
-// decisionFileMap maps decision display names to decisions/ file URIs.
+// decisionFileMap maps decision display names to the docs pages for AI agents.
 var decisionFileMap = map[string]string{
-	"Choose Database":     "zerops://decisions/choose-database",
-	"Choose Cache":        "zerops://decisions/choose-cache",
-	"Choose Queue":        "zerops://decisions/choose-queue",
-	"Choose Search":       "zerops://decisions/choose-search",
-	"Choose Runtime Base": "zerops://decisions/choose-runtime-base",
+	"Choose Database":     "zerops://docs/agents/choose-database",
+	"Choose Cache":        "zerops://docs/agents/choose-cache",
+	"Choose Queue":        "zerops://docs/agents/choose-queue",
+	"Choose Search":       "zerops://docs/agents/choose-search",
+	"Choose Runtime Base": "zerops://docs/agents/choose-runtime-base",
 }
 
 // decisionSectionMap maps service base names to decision names.
@@ -296,7 +296,7 @@ func parseH3Sections(content string) map[string]string {
 }
 
 // getRelevantDecisions returns compact decision hints based on the runtime and services.
-// Reads from authoritative decisions/ files (not operations.md).
+// Reads the decision pages of the docs (not operations.md).
 func (s *Store) getRelevantDecisions(runtime string, services []string) string {
 	var hints []string
 

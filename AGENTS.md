@@ -12,7 +12,7 @@ curl --fail-early -fsSL 'https://raw.githubusercontent.com/zeropsio/mate/main/do
 
 Read `CLAUDE.local.md` when present. In a linked worktree, also check the main checkout (`git worktree list`).
 
-1. From the worktree root, run `make setup` to check the tools it needs (Go and Python 3 for the gate, jq for the Claude Code hooks in `.claude/hooks/`) and configure the Git hooks. Authenticate the GitHub CLI for knowledge sync, then run `make sync` and `go build -o bin/zcp ./cmd/zcp`.
+1. From the worktree root, run `make setup` to check the tools it needs (Go and Python 3 for the gate, jq for the Claude Code hooks in `.claude/hooks/`) and configure the Git hooks. Run `make sync` and `go build -o bin/zcp ./cmd/zcp`.
 2. Read the [owning docs](#where-knowledge-lives) and update them and the relevant test sentences with the change.
 3. Exercise the change once and record what you saw. Use your own [Mate test environment](README.md#test-a-container-build) for container checks. See [Tests](#tests).
 4. Commit the change. With permission to land on `main`, run `scripts/land`. Otherwise run `scripts/gate` before pushing a branch and open a pull request for a maintainer.
@@ -78,7 +78,7 @@ Use `e2e/recordings/` for Zerops response shapes. Write recordings with `go test
 ## Knowledge sync
 
 - Recipes → `zcp sync pull recipes [<slug>]` → edit → `zcp sync push recipes <slug> [--dry-run]` → merge the PR → `zcp sync cache-clear [<slug>]` → pull. Use `zcp sync recipe {create-repo,push-app,publish,export}` for recipe repositories. Sync uses `.sync.yaml` and cache clearing reads `STRAPI_API_TOKEN` from `.env`.
-- Guides → [sync with `zeropsio/docs`](README.md#guide-sync).
+- Docs pages → `zcp sync pull docs` from docs.zerops.io ([docs sync](README.md#docs-sync)). Edit them in `zeropsio/docs`.
 
 ## How to work
 

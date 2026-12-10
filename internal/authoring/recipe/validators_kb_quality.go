@@ -24,7 +24,7 @@ import (
 // bullet body. Update when a new Citation map id is introduced.
 var guideKnowledgeSources = map[string][]string{
 	"env-var-model": {
-		"zerops://guides/environment-variables",
+		"zerops://docs/features/env-variables",
 		"zerops://themes/core",
 	},
 	"init-commands": {
@@ -32,22 +32,23 @@ var guideKnowledgeSources = map[string][]string{
 		"zerops://themes/model",
 	},
 	"rolling-deploys": {
-		"zerops://guides/scaling",
-		"zerops://guides/deployment-lifecycle",
+		"zerops://docs/features/scaling",
+		"zerops://docs/features/pipeline",
 	},
 	"object-storage": {
-		"zerops://guides/object-storage-integration",
+		"zerops://docs/object-storage/how-to/access",
 	},
 	"http-support": {
-		"zerops://guides/public-access",
-		"zerops://guides/networking",
+		"zerops://docs/references/networking/public-access",
+		"zerops://docs/references/networking/internal-access",
+		"zerops://docs/references/networking/l7-balancer-config",
 	},
 	"deploy-files": {
-		"zerops://guides/zerops-yaml-advanced",
+		"zerops://docs/zerops-yaml/specification",
 	},
 	"readiness-health-checks": {
-		"zerops://guides/deployment-lifecycle",
-		"zerops://guides/production-checklist",
+		"zerops://docs/zerops-yaml/specification",
+		"zerops://docs/agents/production-checklist",
 	},
 }
 
@@ -87,8 +88,10 @@ const paraphraseContainmentThreshold = 0.5
 var (
 	guideKeywordsOnce sync.Map // guideID -> map[string]bool (lazy)
 	kbWordRE          = regexp.MustCompile(`[A-Za-z0-9-]+`)
-	kbBacktickIDRE    = regexp.MustCompile("`([a-z][a-z0-9-]+)`")
-	kbBulletStartRE   = regexp.MustCompile(`(?m)^\s*-\s+`)
+	// htmlMarkupRE matches the tags of the HTML tables in docs pages, whose names would crowd out a page's own words.
+	htmlMarkupRE    = regexp.MustCompile(`<[^>]+>`)
+	kbBacktickIDRE  = regexp.MustCompile("`([a-z][a-z0-9-]+)`")
+	kbBulletStartRE = regexp.MustCompile(`(?m)^\s*-\s+`)
 	// kbHeadingStartRE — Run-48 — codebase KBs across runs 44-47 author
 	// each entry as un-numbered `### <stem>` H3. The bullet-shape
 	// splitter (kbBulletStartRE) misses these entirely, so V-2/V-3/V-4
@@ -152,7 +155,7 @@ func guideKeywordSet(guideID string) map[string]bool {
 		if err != nil || doc == nil {
 			continue
 		}
-		for tok, c := range tokenizeWithCounts(doc.Content) {
+		for tok, c := range tokenizeWithCounts(htmlMarkupRE.ReplaceAllString(doc.Content, " ")) {
 			counts[tok] += c
 		}
 	}

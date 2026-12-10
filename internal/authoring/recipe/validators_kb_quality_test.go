@@ -17,11 +17,12 @@ func TestValidateKB_RejectsCitedGuideParaphrase(t *testing.T) {
 		"<!-- #ZEROPS_EXTRACT_START:knowledge-base# -->\n" +
 		"### Gotchas\n" +
 		"\n" +
-		"- **L7 balancer routes subdomain traffic** — the L7 balancer " +
-		"terminates SSL and routes traffic to the subdomain hostname on " +
-		"configurable ports; binding 0.0.0.0 not localhost is required " +
-		"for the container network. The subdomain DNS resolves through " +
-		"the L7 balancer. Cited guide: `http-support`.\n" +
+		"- **Public access goes through the L7 balancer** — a public " +
+		"subdomain or your own domain routes HTTP traffic from the " +
+		"internet to the service port that has httpSupport enabled; the " +
+		"balancer terminates SSL with a certificate for the domain, and " +
+		"services in the project reach each other over the private " +
+		"network by hostname and port. Cited guide: `http-support`.\n" +
 		"<!-- #ZEROPS_EXTRACT_END:knowledge-base# -->\n")
 	vs, err := validateCodebaseKB(context.Background(), "codebases/api/README.md", body, SurfaceInputs{Plan: &Plan{}})
 	if err != nil {

@@ -139,9 +139,15 @@ func (s *Store) Search(query string, limit int) []SearchResult {
 	}
 
 	// Sort by score descending, then by URI for determinism.
+	// Between two docs pages of equal score, the shallower one ranks first, so a general page beats its per-runtime copies.
 	sort.Slice(hits, func(i, j int) bool {
 		if hits[i].score != hits[j].score {
 			return hits[i].score > hits[j].score
+		}
+		if strings.HasPrefix(hits[i].uri, DocsURIPrefix) && strings.HasPrefix(hits[j].uri, DocsURIPrefix) {
+			if di, dj := strings.Count(hits[i].uri, "/"), strings.Count(hits[j].uri, "/"); di != dj {
+				return di < dj
+			}
 		}
 		return hits[i].uri < hits[j].uri
 	})

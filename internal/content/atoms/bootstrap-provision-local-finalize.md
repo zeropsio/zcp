@@ -15,5 +15,5 @@ title: "Local provision — post-RUNNING finalize (dotenv + VPN)"
    writes `.env` resolved from live env vars.
 3. Add `.env` to `.gitignore` — it contains secrets.
 4. Guide the user to start VPN: `zcli vpn up <projectId>`. Needs
-   sudo/admin; ZCP cannot start it. The `local-development` guide
+   sudo/admin; ZCP cannot start it. `zerops_knowledge uri="zerops://docs/references/networking/vpn"`
    covers VPN.

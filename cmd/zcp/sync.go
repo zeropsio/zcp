@@ -96,9 +96,9 @@ func runSyncPull(cfg *sync.Config, root, category, filter string, dryRun bool) i
 		failed += printPullResults(results)
 	}
 
-	if category == categoryAll || category == "guides" {
-		fmt.Fprintln(os.Stderr, "=== Pulling guides ===")
-		results, err := sync.PullGuides(cfg, root, filter, dryRun)
+	if category == categoryAll || category == "docs" {
+		fmt.Fprintln(os.Stderr, "=== Pulling docs from docs.zerops.io ===")
+		results, err := sync.PullDocs(cfg, root, filter, dryRun)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "error: %v\n", err)
 			return 1
@@ -108,7 +108,7 @@ func runSyncPull(cfg *sync.Config, root, category, filter string, dryRun bool) i
 
 	// A partial corpus is never acceptable — a per-item failure that exits 0
 	// masks itself until an embed test fails much later (Release v9.125.0/.1:
-	// one transient GitHub read lost one random guide per run). Fail HERE,
+	// one transient read lost one random page per run). Fail HERE,
 	// with the ERROR lines above naming exactly what didn't come down.
 	if failed > 0 {
 		fmt.Fprintf(os.Stderr, "sync pull FAILED: %d item(s) errored\n", failed)
@@ -121,16 +121,6 @@ func runSyncPush(cfg *sync.Config, root, category, filter string, dryRun bool) i
 	if category == categoryAll || category == "recipes" {
 		fmt.Fprintln(os.Stderr, "=== Pushing recipes ===")
 		results, err := sync.PushRecipes(cfg, root, filter, dryRun)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "error: %v\n", err)
-			return 1
-		}
-		printPushResults(results)
-	}
-
-	if category == categoryAll || category == "guides" {
-		fmt.Fprintln(os.Stderr, "=== Pushing guides ===")
-		results, err := sync.PushGuides(cfg, root, filter, dryRun)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "error: %v\n", err)
 			return 1
@@ -473,7 +463,7 @@ Actions:
 
 Categories:
   recipes   Recipe knowledge (API for pull, app repos for push)
-  guides    Guide knowledge (docs repo)
+  docs      The docs.zerops.io pages (pull only)
   all       All categories (default)
 
 Flags:
@@ -484,7 +474,8 @@ Examples:
   zcp sync pull recipes
   zcp sync pull recipes bun-hello-world
   zcp sync push recipes bun-hello-world --dry-run
-  zcp sync push guides
+  zcp sync pull docs
+  zcp sync pull docs features/env-variables
   zcp sync cache-clear bun-hello-world
   zcp sync recipe create-repo laravel-minimal
   zcp sync recipe publish laravel-minimal ./output-dir

@@ -202,7 +202,7 @@ func RegisterKnowledge(srv *mcp.Server, store knowledge.Provider, client platfor
 		// Mode 5: Fetch — full document body retrieval by URI. Two corpora
 		// share this one pull surface (spec-knowledge-architecture.md §4):
 		//   - zerops://atoms/<id>  → the runtime atom corpus (reference atoms)
-		//   - everything else      → the knowledge Store (themes/guides/...)
+		//   - everything else      → the knowledge Store (themes/docs/...)
 		// Used by sub-agents (refinement, scaffold) to pull a specific
 		// reference doc on demand without preloading every reference into the
 		// brief, and by the develop agent to dereference a pointer-rendered
@@ -276,7 +276,7 @@ func searchHitsFrom(results []knowledge.SearchResult) []searchHit {
 }
 
 // fetchDirective returns the single canonical retrieval call for a search-hit
-// URI. Every hit URI (themes/guides/recipes/decisions/bases/atoms) is
+// URI. Every hit URI (themes/docs/recipes/bases/atoms) is
 // uri=-fetchable, so it renders the tool-call form
 // `zerops_knowledge uri="…"` (matching synthesize.go referenceStub, the
 // canonical model).

@@ -56,7 +56,7 @@ Not all curated content serves the same reader. The unification rules (one owner
 | Audience | Channels | Note |
 |---|---|---|
 | **Runtime agent — guidance** | atoms (push) | what the operator's agent does this turn |
-| **Runtime agent — reference** | knowledge themes/guides/decisions/bases (pull) | platform depth the agent fetches |
+| **Runtime agent — reference** | knowledge themes, docs pages, bases (pull) | platform depth the agent fetches |
 | **Recipe-authoring agent** | the v3 engine's embedded brief substrate (`internal/authoring/recipe/content/`, served through `zerops_recipe` responses) | a SEPARATE pipeline (maintainer-only authoring domain — `docs/spec-authoring-boundary.md`). Its own engine-driven delivery is legitimate — NOT folded into the runtime pull. |
 | **Persistent workspace context** | `agents_{shared,container,local}.md` (boot-shims) | env-topology + routing facts injected at init — a fact channel, governed |
 | **Developer / spec** | `docs/spec-*.md` | authoritative for DESIGN; but they restate platform facts too → governed against drift |
@@ -71,7 +71,7 @@ Owner = **authority class + audience + fact kind** (fact-kind alone is too coars
 |---|---|---|
 | **Existence / catalog** (does this type/base/version exist and is a concrete service version currently provisionable) | **`schema.Cache`** (live public-schema authority + runtime ACTIVE service-version overlay) | public service-type/build-base/run-base existence; ACTIVE-filtered service versions shown to the agent |
 | **Enforced classification** | **Go registry / gate** | `topology.FailureClass`, recovery-hint mapping, adoption-state enum, deploy-mode classify |
-| **Platform doctrine / reference** | **knowledge themes** (`core.md`/`model.md`/`services.md`/`operations.md`); **guides** for topic-depth | YAML schema, env-var model, deploy=new-container, service specs/wiring, scaling, networking |
+| **Platform doctrine / reference** | **knowledge themes** (`core.md`/`model.md`/`services.md`/`operations.md`); **docs pages** (`zerops://docs/<path>`, the docs.zerops.io snapshot) for topic-depth | YAML schema, env-var model, deploy=new-container, service specs/wiring, scaling, networking |
 | **State-tactical action** — what to do NOW given the live envelope | **atoms** | "you're in first-deploy; run `zerops_deploy targetService=X` no strategy"; close-mode gate; per-service promote |
 | **Framework / app-specific procedure** | **recipes** | Laravel `.env` handling, Next.js standalone deployFiles |
 | **Tool-parameter contract** — what THIS param accepts | **tool jsonschema** (contract only; platform facts it cites derive from the owners above) | "`atomId` is the id from the pointer"; "`serviceHostname` filters logs" |

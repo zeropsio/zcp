@@ -35,8 +35,9 @@ service `type`, not a separate field: `<svc>:single@<ver>` (default) or
 the user asks for production HA. Set `priority: 10` so managed services
 initialize before runtime services (default 5).
 
-PostgreSQL and Valkey also take a `profile` (scaling tier — see the
-choose-database / choose-cache decisions). Omitting `profile` applies a
+PostgreSQL and Valkey also take a `profile` (scaling tier — see
+`zerops_knowledge uri="zerops://docs/agents/choose-database"` and
+`zerops_knowledge uri="zerops://docs/agents/choose-cache"`). Omitting `profile` applies a
 default (PostgreSQL single → `oltp-staging`, HA → `oltp-production` =
 dedicated CPU + high minima); set it explicitly — dev → PostgreSQL
 `oltp-hobby` / Valkey `hobby`, production → `oltp-staging` / `staging`,

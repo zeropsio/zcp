@@ -219,9 +219,9 @@ func loadCorpusForLint(t *testing.T) map[string]string {
 		}
 	}
 
-	// 2. Knowledge corpus on disk (themes + guides). Sibling dir to
+	// 2. Knowledge corpus on disk (themes + docs pages). Sibling dir to
 	// internal/authoring/recipe/, no go:embed handle here.
-	for _, root := range []string{"../../knowledge/themes", "../../knowledge/guides"} {
+	for _, root := range []string{"../../knowledge/themes", "../../knowledge/docs"} {
 		readKnowledgeDirInto(t, root, corpus)
 	}
 
