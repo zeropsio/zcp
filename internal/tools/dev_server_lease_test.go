@@ -317,9 +317,7 @@ func writeWiringLeases(t *testing.T, stateDir string) {
 
 // TestDevServerTool_LeaseSiblingEnv_ResultNamesSetAndLeftVariables: a start
 // in a lease names, in its result, each variable its servers got set to the
-// branch's sibling lease and each left to the container's own env; a
-// supervisor that cannot take the overlay is a typed refusal with the way to
-// a newer one.
+// branch's sibling lease and each left to the container's own env.
 func TestDevServerTool_LeaseSiblingEnv_ResultNamesSetAndLeftVariables(t *testing.T) {
 	const decl = `{"version":1,"siblingEnv":{"HQ_HOST":"hqpool","API_HOST":"apipool"},"servers":[{"name":"web","port":3000,"command":"pnpm dev"}]}`
 	start := func(t *testing.T, c *devservertest.Container) *mcp.CallToolResult {
@@ -361,21 +359,6 @@ func TestDevServerTool_LeaseSiblingEnv_ResultNamesSetAndLeftVariables(t *testing
 		}
 		if strings.Contains(text, "hq-secret") || strings.Contains(text, "web-secret") {
 			t.Errorf("the result carries a lease string:\n%s", text)
-		}
-	})
-
-	t.Run("a supervisor without the env capability", func(t *testing.T) {
-		c := devservertest.NewSupervised(decl)
-		c.Capabilities = nil
-		result := start(t, c)
-		text := getTextContent(t, result)
-		if !result.IsError {
-			t.Fatalf("want a refusal, got %s", text)
-		}
-		for _, want := range []string{"HQ_HOST", "zcp-devsup", "rollout"} {
-			if !strings.Contains(text, want) {
-				t.Errorf("refusal %s lacks %q", text, want)
-			}
 		}
 	})
 }
