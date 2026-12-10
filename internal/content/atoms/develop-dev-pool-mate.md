@@ -118,6 +118,19 @@ whoever works on the other branches before running it — branches whose
 migrations conflict break each other. No lease gets a database or schema of
 its own.
 
+**A part that calls another.** Every call from one part to another is
+declared in the calling repository's `.zcp/dev-servers.json` on `main`:
+`"siblingEnv": {"<VAR>": "<pool>"}` for a call from its server,
+`"siblingPreviewEnv": {"<VAR>": "<pool>"}` for code that runs in the
+browser, `<pool>` the called part's dev pool. The declaration points the
+branch's leases, a change's previews and its check at the called part's
+version of the change; a call wired only through an env value reaches
+`main`'s version of that part, so a change to it is tried without its
+callers. A part already calling another through an env value gets the
+declaration too, and the env value stays as the fallback (item 2 below). A
+`siblingEnv` variable holds a bare hostname: code reading a whole URL there
+gets a host variable of its own.
+
 **A branch across several parts.** Give the branch one lease per part whose
 code the change edits and runs, each part its own pool; a part it only calls
 stays unleased.
@@ -126,13 +139,12 @@ stays unleased.
    leases one container per pool, or none. A part added later joins with
    `pool="<pool>"` and the same branch; one already held answers
    `reused: true`.
-2. `"siblingEnv": {"<VAR>": "<pool>"}` in `.zcp/dev-servers.json` gives each
-   server started in a lease `<VAR>` = the hostname of the branch's lease on
-   that pool, for server-side `http://${<VAR>}:<port>` calls. A browser
-   cannot resolve it: for code that runs in the browser, write
-   `"siblingPreviewEnv": {"<VAR>": "<pool>"}` instead, and `<VAR>` is that
-   lease's preview URL (`https://`), resolved again whenever a lease of the
-   branch joins or leaves — never copy it by hand. A name is in one of the
+2. A declared call gives each server started in a lease a `siblingEnv`
+   `<VAR>` = the hostname of the branch's lease on that pool, for
+   server-side `http://${<VAR>}:<port>` calls. A browser cannot resolve it:
+   a `siblingPreviewEnv` `<VAR>` is that lease's preview URL (`https://`),
+   resolved again whenever a lease of the branch joins or leaves — never
+   copy it by hand. A name is in one of the
    two, never both. Without such a lease `<VAR>` keeps its own env value:
    set it in the calling part's pool env to the called part's stage
    hostname (a browser variable to the stage's public URL), and run the
