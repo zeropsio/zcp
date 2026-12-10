@@ -74,7 +74,7 @@ func TestPoolSweep_PSHeld_ATurnInTheWindowHoldsEveryPool(t *testing.T) {
 }
 
 // witness: internal/tools/mate_runs.go | run.State, run.Address = sleep, servedAddress(lease.DevServers) → run.State = sleep
-// witness: internal/tools/mate_runs.go | run.State, run.Address = sleep, servedAddress(lease.DevServers) → run.Address = servedAddress(lease.DevServers)
+// witness: internal/tools/mate_runs.go | run.State, run.Address = sleep, servedAddress(lease.DevServers) → run.Address, _ = servedAddress(lease.DevServers), sleep
 // witness: internal/tools/mate_runs.go | sleep[part.pool] = mate.RunAsleep → sleep[part.pool] = mate.RunRunning
 // witness: internal/tools/mate_runs.go | sleep[part.pool] = mate.RunWaking → sleep[part.pool] = mate.RunAsleep
 func TestMateRuns_PSRuns_ASleepingPoolsLeasesRunAsleep(t *testing.T) {
