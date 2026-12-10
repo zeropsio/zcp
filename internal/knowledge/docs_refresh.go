@@ -2,6 +2,7 @@ package knowledge
 
 import (
 	"context"
+	_ "embed"
 	"errors"
 	"fmt"
 	"io"
@@ -30,6 +31,17 @@ const (
 	// docsMinPageShare refuses a bundle that has fewer than 90 % of the snapshot's pages, as a broken docs build would.
 	docsMinPageShare = 0.9
 )
+
+// namedDocs lists every docs page that zcp's own atoms, templates, themes and code name, one URI per line.
+// TestNamedDocs_DNList_ListIsWhatZcpNames keeps it equal to what the repository names.
+//
+//go:embed docs_named.txt
+var namedDocs string
+
+// NamedDocsURIs returns the docs pages that zcp names, so a bundle without one of them is refused.
+func NamedDocsURIs() []string {
+	return strings.Fields(namedDocs)
+}
 
 // EmbeddedDocsHash returns the hash of the bundle that `zcp sync pull docs` split into the embedded pages.
 func EmbeddedDocsHash() string {
@@ -78,6 +90,10 @@ func (s *Store) RefreshDocs(ctx context.Context, cfg DocsRefresh, snapshotHash s
 		return false, fmt.Errorf("%s has %d pages, the built-in snapshot has %d", DocsBundleFile, len(pages), have)
 	}
 
+	if missing := missingNamedDocs(pages); len(missing) > 0 {
+		return false, fmt.Errorf("%s lacks pages that zcp names: %s", DocsBundleFile, strings.Join(missing, ", "))
+	}
+
 	next := make(map[string]*Document, len(current)+len(pages))
 	for uri, doc := range current {
 		if !strings.HasPrefix(uri, DocsURIPrefix) {
@@ -112,6 +128,21 @@ func (s *Store) StartDocsRefresh(cfg DocsRefresh, wait, timeout time.Duration) {
 	case <-done:
 	case <-time.After(wait):
 	}
+}
+
+// missingNamedDocs returns the pages that zcp names and the bundle lacks.
+func missingNamedDocs(pages []DocsEntry) []string {
+	have := make(map[string]bool, len(pages))
+	for _, page := range pages {
+		have[DocsURI(page.Path)] = true
+	}
+	var missing []string
+	for _, uri := range NamedDocsURIs() {
+		if !have[uri] {
+			missing = append(missing, uri)
+		}
+	}
+	return missing
 }
 
 func countDocsPages(docs map[string]*Document) int {
