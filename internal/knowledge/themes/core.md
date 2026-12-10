@@ -16,7 +16,7 @@ project:                               # OPTIONAL (omit in ZCP context)
 services[]:                            # REQUIRED
   hostname: string                     # REQUIRED, max 40, a-z and 0-9 ONLY (no hyphens/underscores), IMMUTABLE
   type: <type>@<version>               # REQUIRED. Runtimes: <runtime>@<ver>. Managed: HA is encoded in the type — <svc>:single@<ver> | <svc>:ha@<ver> (variant IMMUTABLE)
-  profile: string                      # PostgreSQL/Valkey ONLY — scaling tier (oltp-hobby/oltp-staging…; hobby/staging…). Omit → platform default (HA → dedicated CPU). See zerops://docs/agents/choose-database and choose-cache
+  profile: string                      # PostgreSQL/Valkey ONLY — scaling tier (oltp-hobby/oltp-staging…; hobby/staging…). Omit → platform default (HA → dedicated CPU). See zerops_knowledge uri="zerops://docs/agents/choose-database" and uri="zerops://docs/agents/choose-cache"
   # mode: HA | NON_HA — DEPRECATED legacy of the variant (NON_HA ≡ :single, HA ≡ :ha); still imports but ignored by validation — do NOT author it
   priority: int                        # higher = starts first (DB=10, app=5)
   enableSubdomainAccess: bool          # zerops.app subdomain

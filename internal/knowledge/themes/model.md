@@ -138,7 +138,7 @@ Non-negotiable rules. Violating any causes failures.
 
 - MUST bind `0.0.0.0` (not localhost). L7 LB routes to container VXLAN IP. Binding localhost = 502.
 - Internal traffic = plain HTTP. NEVER `https://` between services.
-- MUST trust proxy headers. Configure the framework's proxy trust setting if it has one (L7 LB terminates SSL and forwards via reverse proxy).
+- MUST trust proxy headers from `10.0.0.0/8`. The L7 LB terminates SSL and sets `X-Forwarded-For/-Proto/-Host/-Port`; set the framework's trusted-proxy setting to that range. A framework recipe keeps its own concrete setting.
 - Deploy = new container. `deployFiles` MANDATORY — without it, run container starts empty.
 - Build and Run = SEPARATE containers. `deployFiles` = the ONLY bridge.
 - `run.prepareCommands` runs BEFORE deploy files arrive. Never reference `/var/www/` there.

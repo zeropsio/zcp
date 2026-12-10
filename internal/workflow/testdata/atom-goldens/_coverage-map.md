@@ -81,6 +81,7 @@ Atoms with zero scenarios are flagged `TODO: explicit decision required` — Pha
 | `develop-local-env-channels` | 0 | TODO: explicit decision required (scenario or `coverageExempt:` frontmatter) |
 | `develop-local-env-troubleshoot` | 0 | TODO: explicit decision required (scenario or `coverageExempt:` frontmatter) |
 | `develop-local-workflow` | 0 | TODO: explicit decision required (scenario or `coverageExempt:` frontmatter) |
+| `develop-mate-accept` | 0 | TODO: explicit decision required (scenario or `coverageExempt:` frontmatter) |
 | `develop-mode-expansion` | 4 | develop/dev-pool-dev-service, develop/mode-expansion-source, develop/multi-service-scope-narrow, develop/steady-dev-auto-container |
 | `develop-monorepo-parts` | 1 | develop/monorepo-three-parts |
 | `develop-nodejs-greenfield-buildhint` | 4 | develop/failure-tier-3, develop/first-deploy-dev-dynamic-container, develop/first-deploy-unset-decision, develop/standup-stage-out-of-scope |

@@ -132,11 +132,11 @@ A Mate's stand-up is such a session: when a Mate first deploys services it
 adopted, zcp leaves their stage out on its own, and the stand-up ends at a
 running dev.
 
-When the dev half is verified, end by telling the person what runs on the dev
-half, and that putting it on their preview (the stage half) is the next step
-they can ask for.
-If they already asked for it, start a new develop session for it once this
-one closes — with the dev half deployed, its stage is part of the work again.
+When the dev half is verified, end by telling the person what runs there. In a
+Mate, follow the Draft handover when it is described. Outside
+a Mate, putting the work on the stage and trying it at their preview is the next step they can ask for. If
+they already asked for it, start a new develop session once this one closes —
+with the dev half deployed, its stage is part of the work again.
 
 ---
 
@@ -392,16 +392,16 @@ before deciding.
 | Check | Requirement |
 |---|---|
 | Env vars | Read OS env at startup. Never hardcode connection strings, hosts, ports, or credentials; use bootstrap's discovered catalog. |
-| Bind | Listen on `0.0.0.0`, not `localhost`/`127.0.0.1`; loopback can pass local tests but fail `zerops_verify`. |
+| Bind | Listen on `0.0.0.0`, not loopback, which passes local tests but fails `zerops_verify`. |
+| Proxy | Trust `X-Forwarded-*` from `10.0.0.0/8` (the Zerops L7 balancer, which terminates TLS) in the framework's trusted-proxy setting; a framework recipe keeps its own. |
 | Start | `run.start` launches the production entry point as a long-running process. |
 | Routes | Match on the request's path, never the whole URL: `/?utm_source=x` must serve what `/` serves (in Node, compare `new URL(req.url, "http://x").pathname`, not `req.url`). |
-| Health | Add `/status` or `/health` returning HTTP 200 so `zerops_verify` has a deterministic endpoint; include a cheap dependency check when useful. |
+| Health | Add `/health` returning HTTP 200 for `zerops_verify`; a cheap dependency check helps. |
 | Framework defaults | For Streamlit, Gradio, Vite, Jupyter, etc., pin container-correct dev/proxy/headless settings in the framework config. Push-dev creates `/var/www/.git`, so auto-detecting dev mode from parent `.git/` misfires. Don't suppress dev mode — fix the operational mismatch and keep hot-reload. |
 
-**Don't run `git init` from the ZCP-side mount.** Push-dev deploy
-handlers manage the runtime container-side git state; running `git init` on
-the SSHFS mount creates root-owned `.git/objects/` that breaks the
-runtime container-side `git add`. Recovery: `ssh <hostname> "sudo rm -rf
+**`git init` on the ZCP-side mount breaks deploys**: over SSHFS it creates
+root-owned `.git/objects/`, which the runtime's `git add` cannot write.
+Recovery: `ssh <hostname> "sudo rm -rf
 /var/www/.git"` — the next redeploy re-initializes it.
 
 ---
