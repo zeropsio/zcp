@@ -177,15 +177,17 @@ func devRunAddress(state mate.CopyState, servers *[]topology.DevServerState) str
 }
 
 // stateOf is a preview's or main's preview's state: unknown while its
-// versions are unread, building while a version process runs on it, asleep
-// while it is stopped, failed while its newest version failed, running
-// otherwise.
+// versions are unread, building while a version process runs on it, waking
+// while a start runs on it, asleep while it is stopped, failed while its
+// newest version failed, running otherwise.
 func (r mateRunsRead) stateOf(svc *platform.ServiceStack) string {
 	switch {
 	case r.unread[svc.ID]:
 		return mate.RunUnknown
 	case slices.ContainsFunc(r.processes, func(p platform.Process) bool { return ops.IsStageVersionProcess(p, svc.ID) }):
 		return mate.RunBuilding
+	case slices.ContainsFunc(r.processes, func(p platform.Process) bool { return ops.IsServiceStartProcess(p, svc.ID) }):
+		return mate.RunWaking
 	case svc.Status == platform.ServiceStatusStopped:
 		return mate.RunAsleep
 	case r.failed[svc.ID]:

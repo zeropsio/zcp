@@ -71,6 +71,15 @@ func stageVersionProcessIDs(processes []platform.Process, serviceID string) ([]s
 	return ids, nil
 }
 
+// IsServiceStartProcess reports a live start of the service: Zerops is
+// starting it after a stop.
+func IsServiceStartProcess(process platform.Process, serviceID string) bool {
+	return IsProcessLive(process.Status) && process.ActionName == actionStackStart && touches(process, serviceID)
+}
+
+// actionStackStart is the process action of a service's start.
+const actionStackStart = "stack.start"
+
 // IsStageVersionProcess reports a live process that can change which app version
 // a service runs.
 func IsStageVersionProcess(process platform.Process, serviceID string) bool {

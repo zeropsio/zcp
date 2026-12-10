@@ -356,6 +356,44 @@ func TestPreviewPass_MRMains_DeploysMainWhereNoVersionOfItIs(t *testing.T) {
 	}
 }
 
+// witness: internal/tools/mate_runs.go | 		return mate.RunWaking → 		return mate.RunAsleep
+// witness: internal/ops/stage_deploy.go | process.ActionName == actionStackStart && touches(process, serviceID) → process.ActionName == actionStackStart
+func TestMateRuns_MRWaking_AStartRunningOnAPreviewIsWaking(t *testing.T) {
+	t.Parallel()
+	stopped := func(name string) platform.ServiceStack {
+		svc := runsTestService(name, 3000, "v-"+name)
+		svc.Status = platform.ServiceStatusStopped
+		return svc
+	}
+	process := func(action, status string, services ...string) platform.Process {
+		p := platform.Process{ID: action + "-" + services[0], ActionName: action, Status: status}
+		for _, svc := range services {
+			p.ServiceStacks = append(p.ServiceStacks, platform.ServiceStackRef{ID: svc + "-id"})
+		}
+		return p
+	}
+	read := mateRunsRead{failed: map[string]bool{}, unread: map[string]bool{}, processes: []platform.Process{
+		process("stack.start", platform.ProcessStatusRunning, "apic15", "apistage"),
+		process("stack.start", platform.ProcessStatusFinished, "webc15"),
+		process("stack.start", platform.ProcessStatusPending, "apic16"),
+		process("stack.build", platform.ProcessStatusRunning, "apic16"),
+	}}
+	for _, tc := range []struct {
+		svc  platform.ServiceStack
+		want string
+	}{
+		{stopped("apic15"), mate.RunWaking},
+		{stopped("apistage"), mate.RunWaking},
+		{stopped("webc15"), mate.RunAsleep},
+		{stopped("webc16"), mate.RunAsleep},
+		{stopped("apic16"), mate.RunBuilding},
+	} {
+		if got := read.stateOf(&tc.svc); got != tc.want {
+			t.Errorf("%s: state = %s, want %s", tc.svc.Name, got, tc.want)
+		}
+	}
+}
+
 // witness: internal/tools/mate_runs.go | read.addresses[svc.ID] = ops.SubdomainAddress(ctx, p.client, subdomainHost, &svc, port.Port) → read.addresses[svc.ID] = ops.BuildSubdomainURL(svc.Name, subdomainHost, port.Port)
 // witness: internal/tools/mate_runs.go | 		if svc.SubdomainAccess { → 		if true {
 func TestMateRuns_MRAddress_AnEnabledSubdomainIsTheRunsAddress(t *testing.T) {

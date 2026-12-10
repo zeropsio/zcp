@@ -81,6 +81,7 @@ const (
 // The run's state.
 const (
 	RunBuilding = "building"
+	RunWaking   = "waking"
 	RunRunning  = "running"
 	RunAsleep   = "asleep"
 	RunFailed   = "failed"
