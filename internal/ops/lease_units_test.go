@@ -3,11 +3,13 @@ package ops
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
@@ -413,5 +415,67 @@ func TestLease_LPWarmLost_RunningPastItsBoundReadsFailed(t *testing.T) {
 	now = started.Add(warmCloneBound(true) + time.Second)
 	if clone := warmCloneOf(t, wf); clone == nil || clone.Outcome != LeaseWarmCloneFailed || !strings.Contains(clone.Note, "never reported back") {
 		t.Errorf("past its bound: status clone = %+v, want failed, never reported back", clone)
+	}
+}
+
+// writeAppLease writes the record of a lease on branch feat of repo, placed in
+// HQ application app ("" for a repository outside HQ), and returns its target.
+func writeAppLease(t *testing.T, stateDir, pool string, n int64, app, repo string) LeaseTargetInfo {
+	t.Helper()
+	rec := leaseRecord{
+		PoolHostname: pool, PoolServiceID: "svc-" + pool, ContainerID: pool + "-c", ContainerNumber: n,
+		ContainerHostname: "node-id-" + strconv.FormatInt(n, 10) + ".runtime." + pool + ".zerops", Lease: testLease,
+		Branch: "feat", Repo: "https://hq.example.com/git/org-1/" + app + "/" + repo, AcquiredAt: "2026-12-10T10:00:0" + strconv.FormatInt(n, 10) + "Z",
+	}
+	if app != "" {
+		rec.HQ = &hq.RepoRef{AppID: app, Repo: repo}
+	}
+	if err := writeLeaseRecord(stateDir, rec); err != nil {
+		t.Fatal(err)
+	}
+	return rec.targetInfo()
+}
+
+// LP-GROUP-APP — Leases of two repositories of one application on one branch
+// are one group: each lease's dev servers are wired to the other's container.
+// witness: internal/ops/lease_group.go | case placed != nil && placed.AppID != "": → case placed != nil && placed.AppID == "":
+func TestLease_LPGroupApp_TwoRepositoriesOfOneApplication_WiredToEachOther(t *testing.T) {
+	t.Parallel()
+	stateDir := t.TempDir()
+	web := writeAppLease(t, stateDir, "webpool", 1, "app-1", "web")
+	api := writeAppLease(t, stateDir, "apipool", 2, "app-1", "api")
+	wiring := siblingWiring{hosts: map[string]string{"WEB_HOST": "webpool", "API_HOST": "apipool"}}
+	for _, row := range []struct {
+		lease LeaseTargetInfo
+		name  string
+		want  string
+	}{
+		{lease: web, name: "API_HOST", want: api.ContainerHostname},
+		{lease: api, name: "WEB_HOST", want: web.ContainerHostname},
+	} {
+		env, err := leaseSiblingEnv(stateDir, row.lease, wiring, nil)
+		if err != nil {
+			t.Fatalf("%s: %v", row.lease.Alias, err)
+		}
+		if got := env.Set[row.name]; got != row.want {
+			t.Errorf("%s: %s = %q, want the sibling's container %q", row.lease.Alias, row.name, got, row.want)
+		}
+	}
+}
+
+// LP-GROUP-APPS — Leases of two applications on one branch are two groups:
+// neither lease's dev servers are wired to the other's container.
+// witness: internal/ops/lease_group.go | return "app\x00" + placed.AppID → return "app\x00"
+func TestLease_LPGroupApps_TwoApplicationsOnOneBranch_NotWired(t *testing.T) {
+	t.Parallel()
+	stateDir := t.TempDir()
+	web := writeAppLease(t, stateDir, "webpool", 1, "app-1", "web")
+	writeAppLease(t, stateDir, "apipool", 2, "app-2", "api")
+	env, err := leaseSiblingEnv(stateDir, web, siblingWiring{hosts: map[string]string{"API_HOST": "apipool"}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, set := env.Set["API_HOST"]; set {
+		t.Errorf("API_HOST = %q, want unset: the lease of apipool is another application's", got)
 	}
 }

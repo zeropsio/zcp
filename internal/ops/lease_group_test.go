@@ -950,9 +950,9 @@ func TestLeaseGroup_HeldLeasesOfOneRepositoryAndBranch(t *testing.T) {
 	write("hqpool", 4, "https://github.com/acme/app", "other", "2026-10-23T12:00:02Z")
 	write("docpool", 5, "https://github.com/acme/docs", "feat", "2026-10-23T12:00:03Z")
 
-	got, err := LeaseGroup(stateDir, "webpool-7")
+	got, err := leaseGroupWithout(stateDir, "webpool-7", nil)
 	if err != nil {
-		t.Fatalf("LeaseGroup: %v", err)
+		t.Fatalf("leaseGroupWithout: %v", err)
 	}
 	aliases := make([]string, 0, len(got))
 	for _, m := range got {
@@ -969,7 +969,7 @@ func TestLeaseGroup_HeldLeasesOfOneRepositoryAndBranch(t *testing.T) {
 	if dump := fmt.Sprintf("%+v", got); strings.Contains(dump, testLease) {
 		t.Errorf("the group carries a lease: %s", dump)
 	}
-	if _, err := LeaseGroup(stateDir, "nosuch-1"); err == nil {
+	if _, err := leaseGroupWithout(stateDir, "nosuch-1", nil); err == nil {
 		t.Error("the group of an alias zcp holds no lease for must be an error")
 	}
 }

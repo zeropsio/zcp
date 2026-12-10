@@ -27,6 +27,8 @@
 - LP-DIRTY-BRANCH — Releasing a branch whose one lease holds uncommitted files or unpushed commits refuses the whole branch and releases none.
 - LP-UNCHECKED-BRANCH — Releasing a branch where one lease could not be checked for unsaved work refuses the whole branch.
 - LP-MAIN — No lease is ever acquired on the repository's default branch; any other branch is accepted.
+- LP-GROUP-APP — Leases of two repositories of one application on one branch are one group: each lease's dev servers are wired to the other's container. Breaks: a part on the branch calls its own stage, or nothing, instead of the sibling in the application's other repository.
+- LP-GROUP-APPS — Leases of two applications on one branch are two groups: neither lease's dev servers are wired to the other's container. Breaks: a part's dev servers reach another application's workspace.
 - LP-DUP-POOL — A group acquire that names one pool twice is refused before any lock: a group holds one lease per pool.
 - LP-PREVIEW-RAISE — A dev pool asked for more containers than its preview ports cover gets a shortfall naming each container past the block and its port; asked for exactly the block's count, none.
 - LP-NO-RAISE — The same maxContainers again, or a lower one, is no raise; a higher one is.

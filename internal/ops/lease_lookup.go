@@ -55,8 +55,10 @@ func (r leaseRecord) targetInfo() LeaseTargetInfo {
 }
 
 // BackfillLeaseRepositories places older leases whose recorded Git address
-// identifies a repository on this Mate's HQ. It holds the branch before
-// writing so a task bind sees the same repository throughout its call.
+// identifies a repository on this Mate's HQ. A placed lease moves from its
+// repository's group to its application's (leaseGroupKey), so it holds both
+// groups' locks before writing: a task bind sees the same repository
+// throughout its call, and no rewire of either group runs meanwhile.
 func BackfillLeaseRepositories(ctx context.Context, stateDir, origin string) error {
 	records, err := readLeaseRecords(stateDir)
 	if err != nil {
@@ -84,6 +86,11 @@ func placeLease(ctx context.Context, stateDir string, rec leaseRecord, ref hq.Re
 		return fmt.Errorf("lock branch: %w", err)
 	}
 	defer unlockGroup()
+	unlockApp, err := lockLeaseGroup(ctx, stateDir, leaseGroupKey(rec.Repo, &ref), recordBranch(rec))
+	if err != nil {
+		return fmt.Errorf("lock the application's branch: %w", err)
+	}
+	defer unlockApp()
 	unlock, err := lockLeaseRecord(stateDir, rec.alias())
 	if err != nil {
 		return fmt.Errorf("lock record: %w", err)
@@ -192,37 +199,38 @@ func IsLeaseLost(err error) bool {
 	return errors.As(err, &lost)
 }
 
-// LeaseGroup is the group of the lease addressed by alias: the leases zcp
-// holds of its repository and branch, one per pool — the lease itself on its
-// own pool, the earliest acquired on every other — earliest acquired first
-// (docs/spec-workflows.md §8 DP-17). It reads zcp's records only, never the
-// orchestrator. A record older than keeping its repository is of its pool's
-// default; a lease whose repository zcp knows neither way is a group of one.
-func LeaseGroup(stateDir, alias string) ([]LeaseTargetInfo, error) {
-	return leaseGroupWithout(stateDir, alias, nil)
-}
-
-// leaseGroupWithout is LeaseGroup as it will be once the leases in leaving
-// (aliases) have left: a rewire computes the overlay of a release's other
-// leases before the release drops its record (DP-26).
+// leaseGroupWithout is the group of the lease addressed by alias once the
+// leases in leaving (aliases) have left — a rewire computes the overlay of a
+// release's other leases before the release drops its record (DP-26): the
+// leases zcp holds of its application (leaseGroupKey) and branch, across the
+// application's repositories, one per pool (onePerPool), earliest acquired
+// first (docs/spec-workflows.md §8 DP-17). It reads zcp's records only, never
+// the orchestrator. A record that names no repository is a group of one.
 func leaseGroupWithout(stateDir, alias string, leaving map[string]bool) ([]LeaseTargetInfo, error) {
 	rec, err := loadLeaseRecord(stateDir, alias)
 	if err != nil {
 		return nil, err
 	}
-	repo := recordRepo(rec)
-	if repo == "" {
+	key := rec.groupKey()
+	if key == "" {
 		return []LeaseTargetInfo{rec.targetInfo()}, nil
 	}
-	group, err := leaseGroupRecords(stateDir, repo, recordBranch(rec))
+	group, err := leaseGroupRecords(stateDir, key, recordBranch(rec))
 	if err != nil {
 		return nil, err
 	}
+	return onePerPool(rec, group, leaving), nil
+}
+
+// onePerPool is group (records, earliest acquired first) as rec, a lease of
+// it, sees it once the leases in leaving have left: rec on its own pool, the
+// earliest acquired on every other.
+func onePerPool(rec leaseRecord, group []leaseRecord, leaving map[string]bool) []LeaseTargetInfo {
 	taken := map[string]bool{rec.PoolHostname: true}
 	members := make([]LeaseTargetInfo, 0, len(group))
 	for _, r := range group {
 		switch {
-		case r.alias() == alias:
+		case r.alias() == rec.alias():
 		case leaving[r.alias()] || taken[r.PoolHostname]:
 			continue
 		default:
@@ -230,5 +238,5 @@ func leaseGroupWithout(stateDir, alias string, leaving map[string]bool) ([]Lease
 		}
 		members = append(members, r.targetInfo())
 	}
-	return members, nil
+	return members
 }

@@ -105,7 +105,7 @@ func (d LeaseDeps) previewURLs(ctx context.Context) previewURLFunc {
 }
 
 // leaseSiblingEnv is lease's overlay from the declaration's sibling wiring and
-// zcp's records of the lease's group (LeaseGroup) — never the orchestrator. A
+// zcp's records of the lease's group (leaseGroupWithout) — never the orchestrator. A
 // variable naming the lease's own pool gets its own container or preview URL.
 func leaseSiblingEnv(stateDir string, lease LeaseTargetInfo, w siblingWiring, previewURL previewURLFunc) (LeaseSiblingEnv, error) {
 	return leaseSiblingEnvWithout(stateDir, lease, w, previewURL, nil)
@@ -640,15 +640,15 @@ func liveServers(st devsup.State) []string {
 	return names
 }
 
-// siblingRecords is zcp's records of the other leases of rec's group (DP-17):
-// none for a lease whose repository zcp knows neither way; records that
-// cannot be read are its error.
+// siblingRecords is zcp's records of the other leases of rec's group (DP-17),
+// in every repository of its application: none for a lease whose repository
+// zcp does not know; records that cannot be read are its error.
 func siblingRecords(stateDir string, rec leaseRecord) ([]leaseRecord, error) {
-	repo := recordRepo(rec)
-	if repo == "" {
+	key := rec.groupKey()
+	if key == "" {
 		return nil, nil
 	}
-	group, err := leaseGroupRecords(stateDir, repo, recordBranch(rec))
+	group, err := leaseGroupRecords(stateDir, key, recordBranch(rec))
 	if err != nil {
 		return nil, err
 	}

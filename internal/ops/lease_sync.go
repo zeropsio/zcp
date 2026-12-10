@@ -175,7 +175,7 @@ func LeaseSync(ctx context.Context, d LeaseDeps, alias string) (LeaseSyncView, e
 	case parkedContainer(verdict.container):
 		return LeaseSyncView{}, LeaseParkedError(rec.targetInfo(), "a sync")
 	}
-	group, err := LeaseGroup(d.StateDir, alias)
+	group, err := syncGroup(d.StateDir, rec)
 	if err != nil {
 		return LeaseSyncView{}, err
 	}
@@ -216,6 +216,23 @@ func LeaseSync(ctx context.Context, d LeaseDeps, alias string) (LeaseSyncView, e
 	}
 	view.Millis = time.Since(start).Milliseconds()
 	return view, nil
+}
+
+// syncGroup is the leases a sync of rec fast-forwards beside it: its group's
+// (DP-17) leases of its own repository, one per pool, earliest acquired first.
+// The group's leases of the application's other repositories hold other
+// histories, which a sync never touches.
+func syncGroup(stateDir string, rec leaseRecord) ([]LeaseTargetInfo, error) {
+	key := rec.groupKey()
+	if key == "" {
+		return nil, nil
+	}
+	group, err := leaseGroupRecords(stateDir, key, recordBranch(rec))
+	if err != nil {
+		return nil, err
+	}
+	group = slices.DeleteFunc(group, func(r leaseRecord) bool { return !topology.SameRepoURL(recordRepo(r), recordRepo(rec)) })
+	return onePerPool(rec, group, nil), nil
 }
 
 // checkSyncSource refuses a source whose checkout holds uncommitted or

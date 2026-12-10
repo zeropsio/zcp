@@ -110,9 +110,10 @@ func LockHQOpenBranch(ctx context.Context, stateDir, appID, repo, branch string)
 	return unlock, nil
 }
 
-// HoldHQLeaseOpening uses the same order as a task bind: group, then HQ branch.
+// HoldHQLeaseOpening uses the same order as a task bind: group, then HQ
+// branch. The group is the application's (leaseGroupKey); no remote holds none.
 func HoldHQLeaseOpening(ctx context.Context, stateDir, remote, appID, repo, branch string) (func(), error) {
-	unlockGroup, err := lockLeaseGroup(ctx, stateDir, topology.CanonicalRepoURL(remote), branch)
+	unlockGroup, err := lockLeaseGroup(ctx, stateDir, leaseGroupKey(remote, &hq.RepoRef{AppID: appID, Repo: repo}), branch)
 	if err != nil {
 		return nil, fmt.Errorf("hold the lease group for opening: %w", err)
 	}

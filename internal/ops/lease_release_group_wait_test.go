@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/zeropsio/zcp/internal/platform"
-	"github.com/zeropsio/zcp/internal/topology"
 )
 
 // TestLeaseRelease_GroupLockHeld_RefusedWithinItsBound: another call holds the
@@ -25,7 +24,7 @@ func TestLeaseRelease_GroupLockHeld_RefusedWithinItsBound(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		hf, _ := unsavedFixture(t, "", 0)
 		hf.deps.GroupLockWait = 100 * time.Millisecond
-		unlock, err := lockLeaseGroup(context.Background(), hf.stateDir, topology.CanonicalRepoURL(testRepo), "feature")
+		unlock, err := lockLeaseGroup(context.Background(), hf.stateDir, leaseGroupKey(testRepo, nil), "feature")
 		if err != nil {
 			t.Fatal(err)
 		}

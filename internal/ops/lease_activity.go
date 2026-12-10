@@ -445,10 +445,11 @@ func (l leaseLiveness) idle(now time.Time) bool {
 	return !l.last.IsZero() && l.previewSeen && l.unsavedRead && !l.inUse && now.Sub(l.last) >= leaseIdleAfter
 }
 
-// leaseGroup is the leases zcp holds of one repository and branch (DP-17),
-// earliest acquired first; a lease whose repository zcp knows neither way is
-// a group of its own.
-type leaseGroup struct {
+// branchLeases is the leases zcp holds of one repository and branch — what a
+// release of the branch takes together (DP-23), the group's (DP-17) leases in
+// that repository — earliest acquired first; a lease whose repository zcp
+// knows neither way stands alone.
+type branchLeases struct {
 	branch, repo string
 	records      []leaseRecord
 	// ambiguous: zcp leases the branch for another repository too, so the
@@ -456,10 +457,10 @@ type leaseGroup struct {
 	ambiguous bool
 }
 
-// leaseGroupsOf groups records as a release of a branch reads them
+// branchLeasesOf groups records as a release of a branch reads them
 // (branchLeaseRecords): by repository identity and branch.
-func leaseGroupsOf(records []leaseRecord) []leaseGroup {
-	var groups []leaseGroup
+func branchLeasesOf(records []leaseRecord) []branchLeases {
+	var groups []branchLeases
 	at := map[string]int{}
 	repos := map[string]map[string]bool{} // branch → the repository keys it is leased for
 	for _, r := range records {
@@ -476,7 +477,7 @@ func leaseGroupsOf(records []leaseRecord) []leaseGroup {
 		if !seen {
 			i = len(groups)
 			at[key] = i
-			groups = append(groups, leaseGroup{branch: branch, repo: repo})
+			groups = append(groups, branchLeases{branch: branch, repo: repo})
 		}
 		groups[i].records = append(groups[i].records, r)
 	}
@@ -491,11 +492,11 @@ func leaseGroupsOf(records []leaseRecord) []leaseGroup {
 // markIdleLeases marks the idle leases among views, which this status call
 // read (DP-25). A lease is idle when every fact of it was read, no preview
 // connection is open, and nothing has happened in it — no checkout change, no
-// preview connection, no acquire — for leaseIdleAfter. The leases of a group
-// (DP-17) are idle together or not at all: only when this call read every
-// lease of the group — a status of one pool reads none of its leases on
-// others — and each held one is idle, since the newest activity of any; they
-// name the branch's release. Without ssh nothing was read and nothing is
+// preview connection, no acquire — for leaseIdleAfter. The leases a release
+// of a branch takes together (branchLeases) are idle together or not at all:
+// only when this call read every one of them — a status of one pool reads
+// none of its leases on others — and each held one is idle, since the newest
+// activity of any; they name the branch's release. Without ssh nothing was read and nothing is
 // marked. It changes nothing.
 func markIdleLeases(d LeaseDeps, records []leaseRecord, views []LeaseView) {
 	if d.SSH == nil {
@@ -506,7 +507,7 @@ func markIdleLeases(d LeaseDeps, records []leaseRecord, views []LeaseView) {
 	for i, v := range views {
 		at[v.Alias] = i
 	}
-	for _, g := range leaseGroupsOf(records) {
+	for _, g := range branchLeasesOf(records) {
 		var held []int
 		read := true
 		for _, r := range g.records {
@@ -548,7 +549,7 @@ func markIdleLeases(d LeaseDeps, records []leaseRecord, views []LeaseView) {
 // nothing any of them would lose, the release (the branch's, for a group of
 // several held leases); otherwise what each holds and how to keep it. Never a
 // forced release.
-func idleNext(d LeaseDeps, g leaseGroup, views []LeaseView, held []int, quiet time.Duration) string {
+func idleNext(d LeaseDeps, g branchLeases, views []LeaseView, held []int, quiet time.Duration) string {
 	onHQ := false
 	for _, r := range g.records {
 		onHQ = onHQ || IsHQRemote(r.Repo, d.hqAddress())

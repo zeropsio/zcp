@@ -8,9 +8,8 @@ import (
 
 // TestLeaseBranches_EveryRecordWithItsRepositoryAndBranch: what a change's
 // targeting and status read of zcp's leases — every record, by alias, with
-// its repository as LeaseGroup groups it (an older record's is its pool's
-// default) and its branch (none is main) — from the records alone, never the
-// lease itself.
+// its repository and its branch (none is main) — from the records alone,
+// never the lease itself.
 func TestLeaseBranches_EveryRecordWithItsRepositoryAndBranch(t *testing.T) {
 	t.Parallel()
 	stateDir := t.TempDir()
