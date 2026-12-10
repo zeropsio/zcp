@@ -424,8 +424,8 @@ type standupPair struct {
 	devServer    *standupDevServer
 	// codeVolume is a variant-B pair's code volume, nil for any other.
 	codeVolume *standupCodeVolume
-	// missing is a pair stopped because a half is not in the project: the
-	// birth's import was cut or has not finished (F3).
+	// missing is a pair stopped because a half is not in the project: no
+	// import created it (F3).
 	missing bool
 	// failClass is the class of what stopped the pair ("" reads as failed).
 	failClass platform.ErrorClass
@@ -581,7 +581,7 @@ func (d standupDeps) preparePairs(ctx context.Context, hqc hq.Client, src standu
 
 // awaitRuntimes reads the project's services until every pair's halves are
 // up, looking again at each of the project's pushes — the call's session,
-// opened at the wait's first look that finds a half missing, whose connect
+// opened at the wait's first look that finds a half not up, whose connect
 // wake covers that look — or once more when the wait is up, and answers the
 // last look.
 func (d standupDeps) awaitRuntimes(ctx context.Context, tier workflow.MateTier, progress *standupProgress) (map[string]*platform.ServiceStack, error) {
@@ -601,7 +601,7 @@ func (d standupDeps) awaitRuntimes(ctx context.Context, tier workflow.MateTier, 
 		if len(pending) == 0 {
 			return live, nil
 		}
-		progress.say("waiting for the import to create " + strings.Join(pending, ", "))
+		progress.say("waiting for the import to finish creating " + strings.Join(pending, ", "))
 		if wakes == nil {
 			wakes = d.session.wake(ctx)
 		}
@@ -638,21 +638,24 @@ func (p *standupPushes) wake(ctx context.Context) <-chan struct{} {
 	return p.wakes
 }
 
-// runtimesNotUp names every half the stand-up still waits for: a dev half not
-// there or not running yet, a dev pool or a stage half not there, or for a
-// pooled part still being created (F2). A pool has no container until a lease
-// asks for one, so nothing of it runs.
+// runtimesNotUp names every half the stand-up still waits for: a dev half
+// not running yet, or for a pooled part a pool or stage still being created
+// (F2). A pool has no container until a lease asks for one, so nothing of it
+// runs. A half the project does not hold is never waited for: an import
+// creates every service it makes at its start, so one missing while zcp runs
+// comes from no import — a part added to the tier after the Mate was made —
+// and presentAndRunning names its import.
 func runtimesNotUp(tier workflow.MateTier, live map[string]*platform.ServiceStack) []string {
 	var pending []string
 	for _, p := range tier.Pairs {
 		for _, dev := range append([]workflow.MateTierRuntime{p.Dev}, p.DevServices...) {
-			if svc := live[dev.Hostname]; svc == nil || (!p.DevPool && !svc.IsLive()) || (p.DevPool && serviceBeingCreated(svc.Status)) {
+			if svc := live[dev.Hostname]; svc != nil && ((!p.DevPool && !svc.IsLive()) || (p.DevPool && serviceBeingCreated(svc.Status))) {
 				pending = append(pending, dev.Hostname)
 			}
 		}
 		for _, stage := range p.Stages {
 			// A pooled part's stage takes a commit deploy only once created.
-			if svc := live[stage.Hostname]; svc == nil || (p.DevPool && serviceBeingCreated(svc.Status)) {
+			if svc := live[stage.Hostname]; svc != nil && p.DevPool && serviceBeingCreated(svc.Status) {
 				pending = append(pending, stage.Hostname)
 			}
 		}
@@ -733,12 +736,13 @@ func (d standupDeps) settle(ctx context.Context, tier workflow.MateTier, live ma
 	return true
 }
 
-// presentAndRunning stops a pair whose halves the import did not create
-// within the wait, or whose dev half is not running: the repository is
-// checked out INTO the dev half, so it must be up, and a runtime imported
-// without startWithoutCode is not. A missing half is the browser's import
-// refused or not finished; the model imports it from the tier with zcp's own
-// import, shaped the way the browser imports it.
+// presentAndRunning stops a pair a half of which the project does not hold,
+// or whose dev half is not running: the repository is checked out INTO the
+// dev half, so it must be up, and a runtime imported without startWithoutCode
+// is not. A missing half came from no import — its part joined the tier after
+// the Mate was made, or the import that made the Mate was refused — so the
+// model imports it from the tier with zcp's own import, shaped the way the
+// browser imports it.
 func (d standupDeps) presentAndRunning(sp *standupPair, src standupSource, live map[string]*platform.ServiceStack) bool {
 	p := sp.pair
 	type half struct {
@@ -768,7 +772,7 @@ func (d standupDeps) presentAndRunning(sp *standupPair, src standupSource, live 
 			entry = fmt.Sprintf("services: [{hostname: %s, type: %s, startWithoutCode: true}]", half.rt.Hostname, half.rt.Type)
 		}
 		sp.failedHost, sp.missing = half.rt.Hostname, true
-		sp.fail(fmt.Sprintf("%s is not in this project after %s: the runtimes are imported when the Mate is made, and this one's import was refused or has not finished", half.rt.Hostname, d.runtimeWait),
+		sp.fail(fmt.Sprintf("%s is not in this project: the import that made this Mate did not create it (its part joined the application's tier later, or that import was refused), and nothing imports it by itself", half.rt.Hostname),
 			fmt.Sprintf("Import it from the tier with zerops_import content=%q (%s; add its vault and scaling from %s's %s entry), then call zerops_standup again.",
 				entry, shape, src.groupRepo, hq.RecipeTierPaths[hq.RecipeTierMate]))
 		return false

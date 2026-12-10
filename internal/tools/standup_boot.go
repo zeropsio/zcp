@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
@@ -27,8 +28,8 @@ const standupBootBound = 20 * time.Minute
 // StandupAtBoot is the stand-up zcp's Mate service runs at its start, before
 // the server it supervises launches (internal/service mateLaunchSetup). Under
 // standupBootRead it reads the live services and the HQ tier. Where a pooled
-// part has no build — a pool or a stage of it with no active version, whatever
-// earlier versions failed or were cancelled — it takes the
+// part has no build — a pool or a stage of it the project holds with no
+// active version, whatever earlier versions failed or were cancelled — it takes the
 // project's one stand-up, writes the verdict with every pooled row building,
 // and returns the rest of the run: adopt, ensure each pool's bearer,
 // commit-deploy main to every pool and stage without a build, the verdict
@@ -108,7 +109,12 @@ func (d standupDeps) bootRun(ctx, readCtx context.Context, progress *standupProg
 	}
 	tier := src.tier
 	if !pooledPartToBuild(tier, live) {
-		progress.say("did not run: every pooled service has a build")
+		line := "did not run: every pooled service has a build"
+		if absent := pooledServicesNotHeld(tier, live); len(absent) > 0 {
+			line = "did not run: every pooled service this project holds has a build; not in this project, though the application's tier names them: " +
+				strings.Join(absent, ", ") + " (zerops_standup names the import for each)"
+		}
+		progress.say(line)
 		return nil
 	}
 	release, held, err := holdStandup(d.batch.stateDir)
@@ -136,16 +142,32 @@ func (d standupDeps) bootRun(ctx, readCtx context.Context, progress *standupProg
 }
 
 // pooledPartToBuild reports a pooled part of the tier whose pool or a stage
-// the boot builds: not created yet, or with no build — no active version with
-// code, whatever versions failed, were cancelled or are in flight (a build in
-// flight is joined, never built again: ops.CommitDeploy).
+// the boot builds: one the project holds, being created or with no build — no
+// active version with code, whatever versions failed, were cancelled or are in
+// flight (a build in flight is joined, never built again: ops.CommitDeploy).
+// One the project does not hold is no import's to come (runtimesNotUp): the
+// boot never runs for it, or every start would wait for it and fail.
 func pooledPartToBuild(tier workflow.MateTier, live map[string]*platform.ServiceStack) bool {
 	for _, p := range tier.Pairs {
 		for _, rt := range append([]workflow.MateTierRuntime{p.Dev}, p.Stages...) {
-			if svc := live[rt.Hostname]; svc == nil || !svc.HasDeployedCode() {
+			if svc := live[rt.Hostname]; svc != nil && !svc.HasDeployedCode() {
 				return true
 			}
 		}
 	}
 	return false
+}
+
+// pooledServicesNotHeld names each pool and stage of the tier the project
+// does not hold.
+func pooledServicesNotHeld(tier workflow.MateTier, live map[string]*platform.ServiceStack) []string {
+	var absent []string
+	for _, p := range tier.Pairs {
+		for _, rt := range append([]workflow.MateTierRuntime{p.Dev}, p.Stages...) {
+			if live[rt.Hostname] == nil {
+				absent = append(absent, rt.Hostname)
+			}
+		}
+	}
+	return absent
 }

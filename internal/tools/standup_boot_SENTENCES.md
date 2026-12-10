@@ -1,0 +1,4 @@
+# The stand-up's reads of the project: at zcp's start and while it waits for the runtimes (`standup_boot.go`, `standup.go`)
+
+- SB-NOT-HELD — At zcp's start, a pool or stage of the application's tier that the project does not hold is no reason to run the stand-up: with every pool and stage the project holds built, nothing runs. Breaks: a part added to the tier after the Mate was made fails the stand-up at every zcp start, five minutes into each.
+- SB-NO-WAIT — The stand-up waits only for a runtime the project holds that the import is still creating or, for a dev half, that is not running yet; one the project does not hold is never waited for, since an import creates every service it makes at its start. Breaks: every stand-up waits five minutes for a service no import will create before it names the import.

@@ -445,9 +445,10 @@ type standupFixture struct {
 }
 
 // importingClient is the platform while the browser's runtime import is still
-// running: its first lists hold no runtime yet, the next a dev half still
-// starting and a stage half not created, and only then the whole project.
-// The project pushes after a list a later one differs from.
+// running: its first lists hold every runtime still being created (an import
+// creates every service it makes at its start), the next a dev half still
+// starting, and only then the whole project. The project pushes after a list
+// a later one differs from.
 type importingClient struct {
 	*platform.Mock
 	mu    sync.Mutex
@@ -1013,10 +1014,10 @@ func TestStandup_TheModelIsTheBackup(t *testing.T) {
 			},
 		},
 		{
-			name:        "a dev half the import did not create, after the wait",
+			name:        "a dev half the import did not create",
 			setup:       func(f *standupFixture) { f.mock.WithServices(withoutService(f.services, "nextstoredev")) },
 			wantStandUp: standupPartial,
-			want:        map[string]string{"nextstoredev": "not in this project after", "medusastage": standupQueued},
+			want:        map[string]string{"nextstoredev": "not in this project", "medusastage": standupQueued},
 			wantNext: map[string]string{
 				"nextstoredev":   `zerops_import content="services: [{hostname: nextstoredev, type: nodejs@22, startWithoutCode: true}]"`,
 				"nextstorestage": "zerops_import",
@@ -1024,11 +1025,11 @@ func TestStandup_TheModelIsTheBackup(t *testing.T) {
 			wantPushes: []string{"medusadev → svc-medusadev (medusadev)"},
 		},
 		{
-			name:        "a stage half the import did not create, after the wait",
+			name:        "a stage half the import did not create",
 			setup:       func(f *standupFixture) { f.mock.WithServices(withoutService(f.services, "medusastage")) },
 			wantStandUp: standupPartial,
 			want: map[string]string{
-				"medusastage":    "not in this project after",
+				"medusastage":    "not in this project",
 				"nextstorestage": standupQueued,
 			},
 			wantNext: map[string]string{
@@ -1137,6 +1138,18 @@ func sorted(s []string) []string {
 	return out
 }
 
+// stillCreating is services with each of hosts still being created by the
+// import.
+func stillCreating(services []platform.ServiceStack, hosts ...string) []platform.ServiceStack {
+	out := slices.Clone(services)
+	for i := range out {
+		if slices.Contains(hosts, out[i].Name) {
+			out[i].Status = "CREATING"
+		}
+	}
+	return out
+}
+
 func withoutService(services []platform.ServiceStack, hostname string) []platform.ServiceStack {
 	out := make([]platform.ServiceStack, 0, len(services))
 	for _, s := range services {
@@ -1178,20 +1191,14 @@ func TestStandupProgress_TheAnswerNeverFollowsANotificationAtOnce(t *testing.T) 
 // TestStandup_WaitsForTheRuntimesTheBrowserIsImporting: the browser imports
 // the runtimes just before the person signs the agent in, so the first turn
 // can arrive while they are still being created. The stand-up waits — for
-// every dev half to run and every stage half to exist — and then stands the
-// project up as if they had been there all along.
+// every dev half to run — and then stands the project up as if they had been
+// there all along.
 func TestStandup_WaitsForTheRuntimesTheBrowserIsImporting(t *testing.T) {
 	t.Parallel()
 	f := newStandupFixture(t)
-	noRuntimes := withoutService(withoutService(withoutService(withoutService(f.services,
-		"medusadev"), "medusastage"), "nextstoredev"), "nextstorestage")
-	starting := slices.Clone(withoutService(f.services, "nextstorestage"))
-	for i := range starting {
-		if starting[i].Name == "medusadev" {
-			starting[i].Status = "CREATING"
-		}
-	}
-	f.importing = &importingClient{Mock: f.mock, stages: [][]platform.ServiceStack{noRuntimes, noRuntimes, starting, nil}}
+	creating := stillCreating(f.services, "medusadev", "medusastage", "nextstoredev", "nextstorestage")
+	starting := stillCreating(f.services, "medusadev")
+	f.importing = &importingClient{Mock: f.mock, stages: [][]platform.ServiceStack{creating, creating, starting, nil}}
 
 	result, body := f.run(t)
 	if result.IsError || body.StandUp != standupDevelopment {
@@ -1211,9 +1218,8 @@ func TestStandup_WaitsForTheRuntimesTheBrowserIsImporting(t *testing.T) {
 func TestStandup_TheRuntimesAreReadAgainOnlyOnAPush(t *testing.T) {
 	t.Parallel()
 	f := newStandupFixture(t)
-	noRuntimes := withoutService(withoutService(withoutService(withoutService(f.services,
-		"medusadev"), "medusastage"), "nextstoredev"), "nextstorestage")
-	f.importing = &importingClient{Mock: f.mock, stages: [][]platform.ServiceStack{noRuntimes, noRuntimes, noRuntimes, nil}}
+	creating := stillCreating(f.services, "medusadev", "medusastage", "nextstoredev", "nextstorestage")
+	f.importing = &importingClient{Mock: f.mock, stages: [][]platform.ServiceStack{creating, creating, creating, nil}}
 	deps := f.deps(t)
 	looked := make(chan struct{})
 	wakes := make(chan struct{})
@@ -1245,15 +1251,15 @@ func TestStandup_TheRuntimesAreReadAgainOnlyOnAPush(t *testing.T) {
 	}
 }
 
-// The final look after the wait expires observes a runtime created without a
-// push, as awaitRuntimes promises.
+// The final look after the wait expires observes a runtime that came up
+// without a push, as awaitRuntimes promises.
 func TestStandup_TheRuntimesAreReadAgainWhenTheWaitEnds(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		client := &importingClient{
 			Mock: platform.NewMock(),
 			stages: [][]platform.ServiceStack{
-				{},
+				{{Name: "appdev", Status: "CREATING"}},
 				{{Name: "appdev", Status: "ACTIVE"}},
 			},
 			pushes: make(chan struct{}, 1),

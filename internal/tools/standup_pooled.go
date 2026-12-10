@@ -241,7 +241,7 @@ func (d standupDeps) buildPooled(ctx context.Context, hqc hq.Client, pairs []*st
 		if sp.failed != "" {
 			cause := sp.failed
 			if sp.missing {
-				cause = "nothing to adopt yet: " + cause
+				cause = "nothing to adopt: " + cause
 			}
 			for _, s := range services {
 				if s.pair != sp {
@@ -313,7 +313,7 @@ func (d standupDeps) buildPooledPair(ctx context.Context, hqc hq.Client, sp *sta
 		switch svc := live[s.host]; {
 		case svc == nil:
 			rows.set(s.host, func(in *ops.StandupRowInput) {
-				in.Class, in.Cause = platform.ClassFailed, "nothing to adopt yet: "+s.host+" is not in this project"
+				in.Class, in.Cause = platform.ClassFailed, "nothing to adopt: "+s.host+" is not in this project"
 			})
 		case svc.HasDeployedCode():
 			d.keepBuilt(ctx, s, svc, rows)
