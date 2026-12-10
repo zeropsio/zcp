@@ -126,7 +126,7 @@ func (a stateAnswer) Do(*http.Request) (*http.Response, error) {
 		Body: io.NopCloser(strings.NewReader(a.body))}, nil
 }
 
-// witness: cmd/zcp/mate.go | []string{inventoryVerb, mateCapabilityPreviews} → []string{mateCapabilityPreviews}
+// witness: cmd/zcp/mate.go | []string{inventoryVerb, mateCapabilityPreviews, mateCapabilityPreviewsWake} → []string{mateCapabilityPreviews, mateCapabilityPreviewsWake}
 func TestMateStatus_INCapability_AdvertisesInventory(t *testing.T) {
 	t.Parallel()
 	for _, version := range []string{"dev", "v9.400.0"} {

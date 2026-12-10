@@ -108,13 +108,18 @@ func runMateStatusFor(args []string, zcpVersion string) int {
 // previews): it keeps no stage lock and builds nothing onto a stage half.
 const mateCapabilityPreviews = "previews"
 
+// mateCapabilityPreviewsWake says this zcp sweeps a change's previews to
+// sleep once nobody used them for an hour and wakes them on HQ's `wake`
+// (docs/spec-mate.md §2.8e Sleep and wake, Who builds previews).
+const mateCapabilityPreviewsWake = "previews-wake"
+
 // readMateStatus is the one reader behind `zcp mate status`: the installed
 // and latest Mate, the version to run, and this zcp of version zcpVersion
 // against its latest release.
 func readMateStatus(zcpVersion string, local bool) mateStatusResult {
 	result := mateStatusResult{
 		Contract:     mate.SupportedContract,
-		Capabilities: []string{inventoryVerb, mateCapabilityPreviews},
+		Capabilities: []string{inventoryVerb, mateCapabilityPreviews, mateCapabilityPreviewsWake},
 		Minimum:      mate.MinimumMateVersion,
 		CheckedAt:    time.Now().UTC().Format(time.RFC3339),
 	}

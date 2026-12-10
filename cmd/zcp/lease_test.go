@@ -16,7 +16,8 @@ import (
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
-// witness: cmd/zcp/mate.go | []string{inventoryVerb, mateCapabilityPreviews} → []string{inventoryVerb}
+// witness: cmd/zcp/mate.go | []string{inventoryVerb, mateCapabilityPreviews, mateCapabilityPreviewsWake} → []string{inventoryVerb, mateCapabilityPreviewsWake}
+// witness: cmd/zcp/mate.go | mateCapabilityPreviews, mateCapabilityPreviewsWake} → mateCapabilityPreviews}
 func TestMateStatus_GLPreviews_AdvertisesPreviews(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -30,8 +31,10 @@ func TestMateStatus_GLPreviews_AdvertisesPreviews(t *testing.T) {
 		if err := json.Unmarshal(body, &answer); err != nil {
 			t.Fatal(err)
 		}
-		if !slices.Contains(answer.Capabilities, "previews") {
-			t.Fatalf("capabilities = %v, want previews", answer.Capabilities)
+		for _, want := range []string{"previews", "previews-wake"} {
+			if !slices.Contains(answer.Capabilities, want) {
+				t.Errorf("capabilities = %v, want %s", answer.Capabilities, want)
+			}
 		}
 	})
 }
