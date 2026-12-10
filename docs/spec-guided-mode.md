@@ -184,7 +184,8 @@ pinned by `TestGuidedSkillContent_*` over `content.ReadGuidedSkillTree()`:
   `zerops_knowledge uri="zerops://..."`, never as a bare backticked URI (ZCP advertises no MCP resources
   protocol — same rule as the rest of the corpus).
 - **No hardcoded platform facts.** No service `@version` token; every version/variant/profile routes to
-  its live owner (`zerops_knowledge uri="zerops://docs/agents/choose-*"` + the active-filtered schema).
+  its live owner: a topic search (`zerops_knowledge query="choose <capability>"`) + the active-filtered schema.
+  The skill names topics, never a docs page URI, because the docs rename their pages.
 - **Router ↔ phases coherence.** Every `phases/*.md` the content points at exists in the subtree (no
   dangling pointer) and every phase file is referenced (no orphan).
 
