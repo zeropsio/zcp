@@ -62,7 +62,7 @@ func TestLeaseRelease_LRSettled_ReleasesOnlyTheAnsweredHead(t *testing.T) {
 			writeHQLeaseRecord(t, dir, "webpool", 1, leaseReleaseHQRepo, branch)
 			state := hq.MateState{Rev: 12, AppID: &app}
 			if tc.answer == "" {
-				state.Changes = []hq.MateChange{{Repo: repo, Branch: branch, Head: &head, State: hq.ChangeMerged}}
+				state.Changes = []hq.MateChange{{Branch: branch, State: hq.ChangeMerged, Repos: []hq.ChangeRepo{{Repo: repo, Head: &head}}}}
 			} else {
 				answer := hq.InventoryBranch{Repo: repo, Branch: branch, State: tc.answer}
 				if tc.answer != hq.InventoryBranchUnknown {

@@ -137,7 +137,7 @@ func TestDescribe_HCShoot_PicturesTheNamedPagesWhereTheDraftRuns(t *testing.T) {
 						t.Fatalf("describe result = %s, want a %s refusal naming %q", body, platform.ErrPrerequisiteMissing, want)
 					}
 				}
-				_, found, err := workflow.ReadHQChange(d.stateDir, "app", "code", 7)
+				_, found, err := workflow.ReadHQChange(d.stateDir, "app", 7)
 				if err != nil || found || edit.Body != nil || len(attachments) != 0 {
 					t.Fatalf("refused description reached the ledger or HQ: kept=%t edit=%+v attachments=%d err=%v", found, edit, len(attachments), err)
 				}

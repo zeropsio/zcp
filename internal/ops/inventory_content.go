@@ -25,12 +25,13 @@ type inventoryLanding struct {
 func inventoryLandings(changes []hq.MateChange, repo string) []inventoryLanding {
 	var landings []inventoryLanding
 	for _, change := range changes {
-		if change.Repo != repo || change.Branch == "" || change.Branch == leaseDefaultBranch || change.State != hq.ChangeMerged {
+		in, touches := change.In(repo)
+		if !touches || change.Branch == "" || change.Branch == leaseDefaultBranch || change.State != hq.ChangeMerged {
 			continue
 		}
-		head := cmp.Or(change.LandedHead, change.Head)
-		if head != nil && topology.IsCommitID(*head) && change.MergedSha != nil && topology.IsCommitID(*change.MergedSha) {
-			landings = append(landings, inventoryLanding{head: *head, merge: *change.MergedSha})
+		head := cmp.Or(in.LandedHead, in.Head)
+		if head != nil && topology.IsCommitID(*head) && in.MergedSha != nil && topology.IsCommitID(*in.MergedSha) {
+			landings = append(landings, inventoryLanding{head: *head, merge: *in.MergedSha})
 		}
 	}
 	return landings
@@ -43,15 +44,16 @@ func inventoryContentSourcesFor(state hq.MateState, target inventoryTarget) inve
 	sources := inventoryContentSources{landings: inventoryLandings(state.Changes, target.repo), draftBranches: make(map[string]bool)}
 	for i := range state.Changes {
 		change := &state.Changes[i]
-		if change.Repo != target.repo || change.Branch == "" || change.Branch == leaseDefaultBranch || change.State != hq.ChangeOpen {
+		in, touches := change.In(target.repo)
+		if !touches || change.Branch == "" || change.Branch == leaseDefaultBranch || change.State != hq.ChangeOpen {
 			continue
 		}
-		if latest, known := state.ChangeOn(change.Repo, change.Branch); !known || latest != change {
+		if latest, known := state.ChangeOn(target.repo, change.Branch); !known || latest != change {
 			continue
 		}
 		sources.draftBranches[change.Branch] = true
-		if change.Head != nil && topology.IsCommitID(*change.Head) {
-			sources.draftHeads = append(sources.draftHeads, *change.Head)
+		if in.Head != nil && topology.IsCommitID(*in.Head) {
+			sources.draftHeads = append(sources.draftHeads, *in.Head)
 		}
 	}
 	slices.Sort(sources.draftHeads)

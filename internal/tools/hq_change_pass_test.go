@@ -105,16 +105,16 @@ func TestHQChangeStanding_SaysOnlyWhatChanged(t *testing.T) {
 	mainMoved := &hq.StandingSide{Kind: hq.StandingMergeable, Notes: []string{hq.NoteMainMoved}}
 	conflict := &hq.StandingSide{Kind: hq.StandingConflict}
 	at := func(ready *bool, change *hq.StandingSide, pushed bool) hq.MateChange {
-		c := hq.MateChange{Repo: "appsdev", Number: 6, State: hq.ChangeOpen, Branch: "badge", Standing: hq.ChangeStanding{Change: change}}
+		c := hq.MateChange{Number: 6, State: hq.ChangeOpen, Branch: "badge", Standing: hq.ChangeStanding{Change: change}, Repos: []hq.ChangeRepo{{Repo: "appsdev"}}}
 		if pushed {
-			c.Head = &head
+			c.Repos[0].Head = &head
 		}
 		if ready != nil {
 			state := "working"
 			if *ready {
 				state = hq.RevisionReady
 			}
-			c.Revision = &hq.ChangeRevision{Head: head, State: state}
+			c.Revision = &hq.ChangeRevision{Heads: map[string]string{"appsdev": head}, State: state}
 		}
 		return c
 	}
@@ -150,7 +150,7 @@ func TestHQChangeStanding_SaysOnlyWhatChanged(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			c := workflow.HQChange{AppID: labApp, Repo: "appsdev", Number: 6, Branch: "badge", Told: tt.told}
+			c := workflow.HQChange{AppID: labApp, Repos: []string{"appsdev"}, Number: 6, Branch: "badge", Told: tt.told}
 			words, now := hqChangeStanding(c, tt.now, appsdevRoute(t), tt.leases, mergeGuidance{known: true})
 			if strings.Contains(words, "(`git ") || strings.Contains(words, "own shell") {
 				t.Errorf("words %q run git outside the dev service or a lease", words)
@@ -192,13 +192,12 @@ const (
 // corePushed is change #6 on badge, ready and clean, at head, carrying HQ's
 // push bringing main in after #5 merged when push is set.
 func corePushed(head string, push bool, behind bool) hq.MateChange {
-	c := hq.MateChange{Repo: "appsdev", Number: 6, State: hq.ChangeOpen, Branch: "badge", Head: &head,
-		Revision: &hq.ChangeRevision{Head: head, State: hq.RevisionReady}, Standing: hq.ChangeStanding{Change: &hq.StandingSide{Kind: hq.StandingMergeable}}}
+	c := hq.MateChange{Number: 6, State: hq.ChangeOpen, Branch: "badge", Revision: &hq.ChangeRevision{Heads: map[string]string{"appsdev": head}, State: hq.RevisionReady}, Standing: hq.ChangeStanding{Change: &hq.StandingSide{Kind: hq.StandingMergeable}}, Repos: []hq.ChangeRepo{{Repo: "appsdev", Head: &head}}}
 	if behind {
 		c.Standing.Change.Notes = []string{hq.NoteMainMoved}
 	}
 	if push {
-		c.CorePush = &hq.CorePush{At: "2026-10-28T10:00:00Z", From: corePushFrom, Head: corePushMerge, Landed: 5, Squash: corePushSquash}
+		c.Repos[0].CorePush = &hq.CorePush{At: "2026-10-28T10:00:00Z", From: corePushFrom, Head: corePushMerge, Landed: 5, Squash: corePushSquash}
 	}
 	return c
 }
@@ -240,7 +239,7 @@ func TestHQChangeStanding_CorePushAtHead_SaidOnce(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			yes := true
-			c := workflow.HQChange{AppID: labApp, Repo: "appsdev", Number: 6, Branch: "badge",
+			c := workflow.HQChange{AppID: labApp, Repos: []string{"appsdev"}, Number: 6, Branch: "badge",
 				Told: &workflow.HQChangeTold{State: hq.ChangeOpen, Ready: &yes}}
 
 			words, now := hqChangeStanding(c, tt.now, appsdevRoute(t), tt.leases, mergeGuidance{known: true})
@@ -342,11 +341,11 @@ func TestLeaseGroupChanges_CorePushAtHead_SaysItInEachLease(t *testing.T) {
 	t.Parallel()
 	stateDir := kara(t)
 	yes := true
-	if err := workflow.RecordHQChange(stateDir, workflow.HQChange{AppID: labApp, Repo: "appsdev", Number: 6, Branch: "mate-test-badge",
+	if err := workflow.RecordHQChange(stateDir, workflow.HQChange{AppID: labApp, Repos: []string{"appsdev"}, Number: 6, Branch: "mate-test-badge",
 		Told: &workflow.HQChangeTold{State: hq.ChangeOpen, Ready: &yes, CoreHead: corePushMerge, CoreLanded: 5}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := workflow.RecordHQChange(stateDir, workflow.HQChange{AppID: labApp, Repo: "appsdev", Number: 2, Branch: "pool-previews",
+	if err := workflow.RecordHQChange(stateDir, workflow.HQChange{AppID: labApp, Repos: []string{"appsdev"}, Number: 2, Branch: "pool-previews",
 		Told: &workflow.HQChangeTold{State: hq.ChangeOpen, Ready: &yes}}); err != nil {
 		t.Fatal(err)
 	}
@@ -356,7 +355,7 @@ func TestLeaseGroupChanges_CorePushAtHead_SaysItInEachLease(t *testing.T) {
 	badge := corePushed(head, true, false)
 	badge.Branch = "mate-test-badge"
 	state := &hq.MateState{AppID: &app, Changes: []hq.MateChange{badge,
-		{Repo: "appsdev", Number: 2, State: hq.ChangeOpen, Branch: "pool-previews", Head: &previews, Revision: &hq.ChangeRevision{Head: previews, State: hq.RevisionReady}, Mergeability: hq.MergeClean}}}
+		{Number: 2, State: hq.ChangeOpen, Branch: "pool-previews", Revision: &hq.ChangeRevision{Heads: map[string]string{"appsdev": previews}, State: hq.RevisionReady}, Repos: []hq.ChangeRepo{{Repo: "appsdev", Head: &previews, Mergeability: hq.MergeClean}}}}}
 
 	for name, read := range map[string]func() hq.MateRead{
 		"read now":     func() hq.MateRead { return hq.HeardMateRead(*state) },
@@ -462,8 +461,8 @@ func TestDevelopStart_ListsTheOpenChangesOnAnHQThatKeepsOnePerBranch(t *testing.
 func TestOpenChangesOf_MarksAHandedChangeAsHanded(t *testing.T) {
 	t.Parallel()
 	state := hq.MateState{Rev: 3, Changes: []hq.MateChange{
-		{Repo: "web", Number: 1, State: hq.ChangeOpen, Branch: "sort-orders"},
-		{Repo: "web", Number: 2, State: hq.ChangeOpen, Branch: "mate/gone/2", Handed: true},
+		{Number: 1, State: hq.ChangeOpen, Branch: "sort-orders", Repos: []hq.ChangeRepo{{Repo: "web"}}},
+		{Number: 2, State: hq.ChangeOpen, Branch: "mate/gone/2", Handed: true, Repos: []hq.ChangeRepo{{Repo: "web"}}},
 	}}
 	handed := map[int]bool{}
 	for _, c := range openChangesOf(state, "app-1", "web", nil) {
@@ -636,7 +635,7 @@ func TestLeaseGroupChanges_NamesEachGroupsChange(t *testing.T) {
 	t.Parallel()
 	stateDir := kara(t)
 	no := false
-	if err := workflow.RecordHQChange(stateDir, workflow.HQChange{AppID: labApp, Repo: "appsdev", Number: 6, Branch: "mate-test-badge",
+	if err := workflow.RecordHQChange(stateDir, workflow.HQChange{AppID: labApp, Repos: []string{"appsdev"}, Number: 6, Branch: "mate-test-badge",
 		Told: &workflow.HQChangeTold{State: hq.ChangeOpen, Ready: &no}}); err != nil {
 		t.Fatal(err)
 	}
@@ -753,7 +752,7 @@ func TestLeaseRelease_ResultNamesTheReleasedBranchsChange(t *testing.T) {
 func TestStatusHQChanges_OutsideAMate_AsLastRead(t *testing.T) {
 	t.Parallel()
 	stateDir := kara(t)
-	if err := workflow.RecordHQChange(stateDir, workflow.HQChange{AppID: labApp, Repo: "appsdev", Number: 2, Branch: "pool-previews"}); err != nil {
+	if err := workflow.RecordHQChange(stateDir, workflow.HQChange{AppID: labApp, Repos: []string{"appsdev"}, Number: 2, Branch: "pool-previews"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -774,7 +773,7 @@ func TestHandleRelease_NamesTheOpenChangesItLeavesOut(t *testing.T) {
 	t.Parallel()
 	stateDir := kara(t)
 	for _, n := range []int{2, 6} {
-		if err := workflow.RecordHQChange(stateDir, workflow.HQChange{AppID: labApp, Repo: "appsdev", Number: n, Branch: "b"}); err != nil {
+		if err := workflow.RecordHQChange(stateDir, workflow.HQChange{AppID: labApp, Repos: []string{"appsdev"}, Number: n, Branch: "b"}); err != nil {
 			t.Fatal(err)
 		}
 	}

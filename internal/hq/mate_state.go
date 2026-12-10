@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -312,12 +313,15 @@ func decodeMateChange(raw json.RawMessage, index int, state *MateState) {
 	if err == nil {
 		err = errors.New("must be an object")
 	}
-	entry := unreadChange{repo: change.Repo, branch: change.Branch, number: change.Number}
+	entry := unreadChange{repos: change.RepoNames(), branch: change.Branch, number: change.Number}
+	in := strings.Join(entry.repos, "+")
 	switch {
-	case entry.repo != "" && entry.number > 0:
-		entry.err = fmt.Errorf("%s change #%d was not read: %w", entry.repo, entry.number, err)
-	case entry.repo != "" && entry.branch != "":
-		entry.err = fmt.Errorf("%s branch %s change was not read: %w", entry.repo, entry.branch, err)
+	case in != "" && entry.number > 0:
+		entry.err = fmt.Errorf("%s change #%d was not read: %w", in, entry.number, err)
+	case entry.number > 0:
+		entry.err = fmt.Errorf("change #%d was not read: %w", entry.number, err)
+	case entry.branch != "":
+		entry.err = fmt.Errorf("the change on branch %s was not read: %w", entry.branch, err)
 	default:
 		entry.err = fmt.Errorf("change entry %d was not read: %w", index+1, err)
 	}

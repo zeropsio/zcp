@@ -14,21 +14,21 @@ import (
 
 func statusWithStanding(t *testing.T, state string, version int, standing string) workflow.HQChangeLine {
 	t.Helper()
-	accepted := hqtest.ChangeLinkUnaccepted
+	accepted, versioned := hqtest.ChangeLinkUnaccepted, ""
 	if version > 0 {
-		accepted = fmt.Sprintf(hqtest.ChangeLinkAccepted, version)
+		accepted, versioned = hqtest.ChangeLinkAccepted, fmt.Sprintf(hqtest.ChangeLinkVersion, version)
 		if state == hq.ChangeOpen {
 			accepted += hqtest.ChangeLinkChecks
 		}
 	}
 	var change hq.MateChange
-	if err := json.Unmarshal(fmt.Appendf(nil, hqtest.ChangeLinkEntry, state, standing, accepted), &change); err != nil {
+	if err := json.Unmarshal(fmt.Appendf(nil, hqtest.ChangeLinkEntry, accepted, state, standing, versioned), &change); err != nil {
 		t.Fatal(err)
 	}
 	app := "app"
 	var ledger []workflow.HQChange
 	if state != hq.ChangeOpen {
-		ledger = append(ledger, workflow.HQChange{AppID: app, Repo: "code", Number: 7, Branch: "feature"})
+		ledger = append(ledger, workflow.HQChange{AppID: app, Repos: []string{"code"}, Number: 7, Branch: "feature"})
 	}
 	repos := hqChangesStatus(ledger, nil, nil, time.Time{}, &hq.MateState{AppID: &app, Changes: []hq.MateChange{change}})
 	if len(repos) != 1 || len(repos[0].Changes) != 1 {

@@ -55,17 +55,17 @@ func runningDraftLease(t *testing.T, dir, hqOrigin string, subdomainAccess bool)
 func TestDescribe_HCDescribe_HandoverReportsStanding(t *testing.T) {
 	t.Parallel()
 	const head = hqtest.PreviewHead
-	const workingDraft = `{"number":7,"head":"` + head + `","standing":` + hqtest.ChangeDraftWorking + `}`
-	const waitingDraft = `{"number":7,"head":"` + head + `","standing":` + hqtest.ChangeDraftWaitStage + `}`
+	const workingDraft = `{"number":7,"repos":[{"repo":"code","head":"` + head + `"}],"standing":` + hqtest.ChangeDraftWorking + `}`
+	const waitingDraft = `{"number":7,"repos":[{"repo":"code","head":"` + head + `"}],"standing":` + hqtest.ChangeDraftWaitStage + `}`
 	const draftURL = "https://devpool-abc1-9003.prg1.zerops.app"
 	headPtr, olderHead := head, "older-revision"
-	active := hq.PreviewBuild{ID: "accept-7", Head: head, Origin: hq.PreviewBuildAccept, State: hq.PreviewBuildBuilding}
+	active := hq.PreviewBuild{ID: "accept-7", Origin: hq.PreviewBuildAccept, State: hq.PreviewBuildBuilding, Repos: []hq.BuildRepo{{Repo: "code", Head: head}}}
 	passed := active
 	passed.State = hq.PreviewBuildPassed
 	superseded := passed
 	superseded.ID = "earlier-attempt"
-	accepted := hq.MateChange{Head: &headPtr, PreviewBuild: &passed, AcceptedVersion: 1}
-	merged := hq.MateChange{Head: &headPtr, LandedHead: &headPtr, State: hq.ChangeMerged, AcceptedVersion: 1}
+	accepted := hq.MateChange{PreviewBuild: &passed, AcceptedVersion: 1, Repos: []hq.ChangeRepo{{Repo: "code", Head: &headPtr}}}
+	merged := hq.MateChange{State: hq.ChangeMerged, AcceptedVersion: 1, Repos: []hq.ChangeRepo{{Repo: "code", Head: &headPtr, LandedHead: &headPtr}}}
 	servers := ops.DevServerStates(t.Context(), leasePoolMock(true), "proj-1", &ops.DevServerResult{
 		Hostname: "devpool-3", Pool: "devpool", Read: &ops.DevServers{
 			Hostname: "devpool-3", Service: "devpool",
@@ -96,9 +96,9 @@ func TestDescribe_HCDescribe_HandoverReportsStanding(t *testing.T) {
 		{name: "waiting on the Preview stage", answer: waitingDraft, wantTurnEnd: true},
 		{name: "observed pending at this read", answer: waitingDraft, build: &active, wantBuild: hq.PreviewBuildBuilding, wantMessage: "was building at this read", wantTurnEnd: true},
 		{name: "same attempt passed", answer: waitingDraft, build: &active, heard: &accepted, wantBuild: hq.PreviewBuildPassed, wantMessage: "Preview build result is passed", wantLabels: []string{"accepted version 1"}, wantTurnEnd: true},
-		{name: "previous attempt passed", answer: waitingDraft, build: &active, heard: &hq.MateChange{Head: &headPtr, PreviewBuild: &superseded}, wantBuild: hq.PreviewBuildBuilding, wantTurnEnd: true},
+		{name: "previous attempt passed", answer: waitingDraft, build: &active, heard: &hq.MateChange{PreviewBuild: &superseded, Repos: []hq.ChangeRepo{{Repo: "code", Head: &headPtr}}}, wantBuild: hq.PreviewBuildBuilding, wantTurnEnd: true},
 		{name: "this revision merged while answering", heard: &merged, wantMessage: "merged into main", wantTurnEnd: true},
-		{name: "another revision merged", heard: &hq.MateChange{Head: &headPtr, LandedHead: &olderHead, State: hq.ChangeMerged}, wantMessage: "Check the revision's current standing"},
+		{name: "another revision merged", heard: &hq.MateChange{State: hq.ChangeMerged, Repos: []hq.ChangeRepo{{Repo: "code", Head: &headPtr, LandedHead: &olderHead}}}, wantMessage: "Check the revision's current standing"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -118,7 +118,7 @@ func TestDescribe_HCDescribe_HandoverReportsStanding(t *testing.T) {
 			}
 			step := workflow.PlanEdit(copies, edit, true, false)
 			got := changeDescriptionResult{PullRequest: 7, Described: true}
-			got.handover(head, step, change, tc.heard, func() []topology.DevServerState { return tc.servers })
+			got.handover("code", head, step, change, tc.heard, func() []topology.DevServerState { return tc.servers })
 			if got.PreviewBuildState != tc.wantBuild || !strings.Contains(got.Message, tc.wantMessage) {
 				t.Errorf("build state %q and message %q, want state %q and message containing %q", got.PreviewBuildState, got.Message, tc.wantBuild, tc.wantMessage)
 			}
@@ -419,7 +419,7 @@ func TestDescribeChange_Refusals(t *testing.T) {
 			}
 			for _, c := range kept {
 				if c.Description != nil {
-					t.Errorf("change #%d of %s keeps %+v after a refusal", c.Number, c.Repo, c.Description)
+					t.Errorf("change #%d of %v keeps %+v after a refusal", c.Number, c.Repos, c.Description)
 				}
 			}
 		})
@@ -596,7 +596,7 @@ func (h *stateAnswerHQ) Do(req *http.Request) (*http.Response, error) {
 
 // writeDraftState makes d a Mate whose HQ answers one open change, #7 on
 // branch feature of repo, and records the repository's dev pair apidev.
-func writeDraftState(t *testing.T, d *devGitDeps, repo string) *workflow.ServiceMeta {
+func writeDraftState(t *testing.T, d *devGitDeps, repo string) {
 	t.Helper()
 	repo = cmp.Or(repo, "code")
 	d.rt.MateEnabled = true
@@ -611,7 +611,6 @@ func writeDraftState(t *testing.T, d *devGitDeps, repo string) *workflow.Service
 	if err := workflow.WriteServiceMeta(d.stateDir, meta); err != nil {
 		t.Fatal(err)
 	}
-	return meta
 }
 
 // witness: internal/tools/workflow.go | input.Action != actionDescribeChange → input.Action != changeVerbDescribe
@@ -629,7 +628,7 @@ func TestDescribeChange_HCRepairHead_DescribesOnlyTheRequestedPushedRepair(t *te
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			d := previewTestDeps(t)
-			meta := writeDraftState(t, &d, "code")
+			writeDraftState(t, &d, "code")
 			checkout := draftCheckout{}
 			branch := "feature"
 			d.ssh = &leaseStubSSH{fn: func(command string) ([]byte, error) {
@@ -639,7 +638,7 @@ func TestDescribeChange_HCRepairHead_DescribesOnlyTheRequestedPushedRepair(t *te
 			const description = "Resolves the main merge conflicts and preserves the item count."
 			var edit hq.ChangeEdit
 			ready := strings.TrimSuffix(hqtest.ChangeEditReady, "}") +
-				`,"acceptedVersion":{"number":1,"head":"` + hqtest.PreviewMain + `"}}`
+				`,"acceptedVersion":{"number":1,"repos":[{"repo":"code","head":"` + hqtest.PreviewMain + `"}]}}`
 			d.httpClient = checkLogDoer(func(req *http.Request) (*http.Response, error) {
 				if tt.code != "" {
 					t.Errorf("refused repair sent %s to HQ", req.Method)
@@ -674,7 +673,7 @@ func TestDescribeChange_HCRepairHead_DescribesOnlyTheRequestedPushedRepair(t *te
 				if err := json.Unmarshal([]byte(body), &wire); err != nil || !result.IsError || wire.Code != tt.code {
 					t.Errorf("refusal = %s, want %s", body, tt.code)
 				}
-				if _, kept, err := workflow.ReadHQChange(d.stateDir, "app", meta.HQ.Repo, 7); err != nil || kept {
+				if _, kept, err := workflow.ReadHQChange(d.stateDir, "app", 7); err != nil || kept {
 					t.Errorf("kept a refused description: %t, %v", kept, err)
 				}
 				t.Logf("%s with %q returned %s", action, tt.expected, wire.Code)
@@ -682,10 +681,10 @@ func TestDescribeChange_HCRepairHead_DescribesOnlyTheRequestedPushedRepair(t *te
 			}
 			var answer changeDescriptionResult
 			if err := json.Unmarshal([]byte(body), &answer); err != nil || result.IsError || !answer.Described ||
-				answer.PullRequest != 7 || edit.ExpectedHead != hqtest.PreviewHead || edit.Body == nil || *edit.Body != description || edit.Title != nil {
+				answer.PullRequest != 7 || edit.ExpectedHeads["code"] != hqtest.PreviewHead || edit.Body == nil || *edit.Body != description || edit.Title != nil {
 				t.Fatalf("describe = %s, edit = %+v, want Draft #7 described for the pushed repair", body, edit)
 			}
-			t.Logf("%s described Draft #%d for %s with standing %v", action, answer.PullRequest, edit.ExpectedHead, answer.Labels)
+			t.Logf("%s described Draft #%d for %v with standing %v", action, answer.PullRequest, edit.ExpectedHeads, answer.Labels)
 		})
 	}
 }

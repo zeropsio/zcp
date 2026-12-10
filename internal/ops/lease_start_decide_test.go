@@ -58,7 +58,7 @@ func TestLeaseStart_LPStartDecide_UsesTheOwnersDecision(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := decideStart(tc.candidates, tc.setting, tc.request, nil)
+			got, err := decideStart(tc.candidates, tc.setting, tc.request, "web", nil)
 			if tc.code != "" {
 				var refused *platform.PlatformError
 				if !errors.As(err, &refused) || refused.Code != tc.code {
@@ -84,15 +84,15 @@ func TestLeaseStart_LPStartObvious_UnrelatedWorkStartsFromMainUnasked(t *testing
 		{Number: 9, AcceptedVersion: 1, AcceptedHead: "9999999999999999999999999999999999999999"},
 	}
 	unrelated := LeaseStartRequest{Ask: &LeaseStartAsk{Work: "Solid pop-ups", Reason: StartNothingInCommon}}
-	got, err := decideStart(waiting, hq.NewWorkAsk, unrelated, nil)
+	got, err := decideStart(waiting, hq.NewWorkAsk, unrelated, "web", nil)
 	if err != nil || got.Ask || !reflect.DeepEqual(got.Start, &topology.LeaseStart{Without: []int{4, 9}}) {
 		t.Fatalf("unrelated work: ask = %v, start = %#v, error = %v; want main without #4 and #9, unasked", got.Ask, got.Start, err)
 	}
 	overlapping := LeaseStartRequest{Ask: &LeaseStartAsk{Work: "Pop-ups", Likely: 4, Reason: StartSameFiles}}
-	if got, err := decideStart(waiting, hq.NewWorkAsk, overlapping, nil); err != nil || !got.Ask {
+	if got, err := decideStart(waiting, hq.NewWorkAsk, overlapping, "web", nil); err != nil || !got.Ask {
 		t.Fatalf("work on the same files: ask = %v, error = %v; want the person asked", got.Ask, err)
 	}
-	if got, err := decideStart(waiting, hq.NewWorkNewest, unrelated, nil); err != nil || got.Ask || got.Start.Base == nil || got.Start.Base.Number != 4 {
+	if got, err := decideStart(waiting, hq.NewWorkNewest, unrelated, "web", nil); err != nil || got.Ask || got.Start.Base == nil || got.Start.Base.Number != 4 {
 		t.Fatalf("owner's newest default: start = %#v, error = %v; want #4", got.Start, err)
 	}
 }
@@ -111,7 +111,7 @@ func TestLeaseStart_LPStartCut_UsesTheFrozenHeadAndKeepsTheExcludedChanges(t *te
 			t.Parallel()
 			gf, state := newStartGroup(t)
 			working := startTestWorking
-			state.Changes = []hq.MateChange{{Repo: "web", Number: 2, Branch: "draft-two", Head: &working, State: hq.ChangeOpen}}
+			state.Changes = []hq.MateChange{{Number: 2, Branch: "draft-two", State: hq.ChangeOpen, Repos: []hq.ChangeRepo{{Repo: "web", Head: &working}}}}
 			gf.ssh.setHandler(func(_, command string) ([]byte, error) {
 				if strings.Contains(command, "fetch -q --prune --filter=blob:none origin") {
 					return leaseCheckoutAnswer(command, leaseBaseMarker+startTestHead+"\n"), nil
@@ -199,9 +199,9 @@ func TestLeaseStart_LPStartCombine_CombinesOnlyWholeOpenChangesOfThisMate(t *tes
 			gf, state := newStartGroup(t)
 			for i := 1; i <= 4; i++ {
 				head := fmt.Sprintf("%040d", i)
-				state.Changes = append(state.Changes, hq.MateChange{Repo: "web", Number: i, Branch: fmt.Sprintf("work-%d", i), Head: &head, State: hq.ChangeOpen})
+				state.Changes = append(state.Changes, hq.MateChange{Number: i, Branch: fmt.Sprintf("work-%d", i), State: hq.ChangeOpen, Repos: []hq.ChangeRepo{{Repo: "web", Head: &head}}})
 			}
-			state.Changes = append(state.Changes, hq.MateChange{Repo: "web", Number: 6, Branch: "settled", State: hq.ChangeMerged})
+			state.Changes = append(state.Changes, hq.MateChange{Number: 6, Branch: "settled", State: hq.ChangeMerged, Repos: []hq.ChangeRepo{{Repo: "web"}}})
 			gf.ssh.setHandler(func(_, command string) ([]byte, error) {
 				return leaseCheckoutAnswer(command, leaseBaseMarker+groupBase+"\n"), nil
 			})
@@ -222,7 +222,7 @@ func TestLeaseStart_LPStartCombine_CombinesOnlyWholeOpenChangesOfThisMate(t *tes
 				t.Fatal("combine did not start on main")
 			}
 			for _, change := range state.Changes[:4] {
-				merge := "merge --no-edit --no-ff -m 'Combine " + change.Branch + "' '" + *change.Head + "'"
+				merge := "merge --no-edit --no-ff -m 'Combine " + change.Branch + "' '" + *change.Repos[0].Head + "'"
 				if !strings.Contains(cmds[0].command, merge) {
 					t.Errorf("combine omitted the working head of #%d", change.Number)
 				}

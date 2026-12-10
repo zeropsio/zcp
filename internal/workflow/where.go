@@ -367,7 +367,7 @@ func RenderWhere(facts WhereFacts) string {
 		if change.Unread != "" {
 			copyState = "working copy not read (" + change.Unread + ")"
 		}
-		line := fmt.Sprintf("change #%d %s%s: %s", change.Number, change.Branch, whereLabels(change.Labels), copyState)
+		line := fmt.Sprintf("change #%d %s%s%s: %s", change.Number, change.Branch, change.Across(), whereLabels(change.Labels), copyState)
 		if facts.EditSteps {
 			line += "; step: " + change.Step.Words()
 		}
@@ -523,7 +523,7 @@ func whereCopyLine(worktree WhereCopy, named bool, limit int) string {
 					labels[i] = whereClip(labels[i], 160)
 				}
 			}
-			change = fmt.Sprintf("change #%d%s", worktree.Change.Number, whereLabels(labels))
+			change = fmt.Sprintf("change #%d%s%s", worktree.Change.Number, worktree.Change.Across(), whereLabels(labels))
 		}
 	}
 	if worktree.Step != nil && change != "" {

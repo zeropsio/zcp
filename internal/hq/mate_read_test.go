@@ -16,9 +16,9 @@ const stateFacts = `"rev":7,"projectId":"project","appId":"app","chief":{"projec
 	`"repos":[{"name":"web"}],"mergeLimited":true,"previewBuilds":[],"problems":[],` +
 	`"inventoryBranches":[{"repo":"web","branch":"feature","state":"open","head":null}],` +
 	`"startCandidates":{"web":[]},"newWorkStart":"ask","changes":[` +
-	`{"repo":"web","number":3,"branch":"feature","state":"open"},` +
-	`{"repo":"web","number":2,"branch":"sibling","state":"open","previewBuild":null},` +
-	`{"repo":"api","number":1,"branch":"elsewhere","state":"open"}]`
+	`{"number":3,"repos":[{"repo":"web"}],"branch":"feature","state":"open"},` +
+	`{"number":2,"repos":[{"repo":"web"}],"branch":"sibling","state":"open","previewBuild":null},` +
+	`{"number":1,"repos":[{"repo":"api"}],"branch":"elsewhere","state":"open"}]`
 
 type mateStateDoer func(*http.Request) (*http.Response, error)
 
@@ -178,7 +178,7 @@ func TestMateRead_MSPart_ContainsUnreadFacts(t *testing.T) {
 					web, complete, api, apiComplete, feature, sibling, missing)
 			}
 			if badChange {
-				if err := read.ChangeReadError(""); err == nil || !strings.Contains(err.Error(), "web change #2 was not read") {
+				if err := read.ChangeReadError(""); err == nil || !strings.Contains(err.Error(), "change #2 was not read") {
 					t.Errorf("change problem = %v, want the unread change's number", err)
 				}
 			}

@@ -15,11 +15,31 @@ type Check struct {
 	URL        string  `json:"url"`
 }
 
-// ChecksAnswer is the failing checks on a change's head.
+// ChecksAnswer is the failing checks on each accepted head of a change, in
+// its repositories' merge order, and its latest failed Preview build.
 type ChecksAnswer struct {
-	Head         *string       `json:"head"`
-	Checks       []Check       `json:"checks"`
+	Repos        []ChecksRepo  `json:"repos"`
 	PreviewBuild *PreviewBuild `json:"previewBuild,omitempty"`
+}
+
+// ChecksRepo is the failing checks on a change's accepted head in one
+// repository: Head nil before Accept or where the latest Accepted version
+// does not hold the repository.
+type ChecksRepo struct {
+	Repo   string  `json:"repo"`
+	Head   *string `json:"head"`
+	Checks []Check `json:"checks"`
+}
+
+// In is the answer's entry for repo; the change's first repository's for
+// "", HQ's choice where a read names none.
+func (a ChecksAnswer) In(repo string) (ChecksRepo, bool) {
+	for _, r := range a.Repos {
+		if repo == "" || r.Repo == repo {
+			return r, true
+		}
+	}
+	return ChecksRepo{Repo: repo}, false
 }
 
 // CheckLogQuery holds only the bounds and pattern the agent supplied.
@@ -36,9 +56,11 @@ type CheckLogEntry struct {
 	Cut  bool   `json:"cut"`
 }
 
-// CheckLogAnswer is HQ's bounded selection from a check's log.
+// CheckLogAnswer is HQ's bounded selection from a check's log, run on Repo's
+// accepted head.
 type CheckLogAnswer struct {
 	Check    Check           `json:"check"`
+	Repo     string          `json:"repo"`
 	Head     *string         `json:"head"`
 	Lines    int             `json:"lines"`
 	Whole    bool            `json:"whole"`
@@ -53,9 +75,13 @@ func (c Client) FailingChecks(ctx context.Context, number int) (ChecksAnswer, er
 	return answer, err
 }
 
-// CheckLog reads one check's log with only the query fields supplied.
-func (c Client) CheckLog(ctx context.Context, number int, check int64, query CheckLogQuery) (CheckLogAnswer, error) {
+// CheckLog reads one check's log with only the query fields supplied, run on
+// repo's accepted head; "" leaves the repository to HQ: the change's first.
+func (c Client) CheckLog(ctx context.Context, number int, repo string, check int64, query CheckLogQuery) (CheckLogAnswer, error) {
 	values := url.Values{}
+	if repo != "" {
+		values.Set("repo", repo)
+	}
 	if query.From != nil {
 		values.Set("from", strconv.FormatInt(*query.From, 10))
 	}

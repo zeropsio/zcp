@@ -204,7 +204,9 @@ func TestResolveChange_PairsSharingARepositoryAreOne(t *testing.T) {
 func openState(changes ...hq.MateChange) *hq.MateState {
 	app := labApp
 	for i := range changes {
-		changes[i].Repo = cmp.Or(changes[i].Repo, "appsdev")
+		if len(changes[i].Repos) == 0 {
+			changes[i].Repos = []hq.ChangeRepo{{Repo: "appsdev"}}
+		}
 		changes[i].State = cmp.Or(changes[i].State, hq.ChangeOpen)
 	}
 	return &hq.MateState{AppID: &app, Changes: changes}
@@ -266,8 +268,8 @@ func TestResolveChange_NeverTheNewest(t *testing.T) {
 		t.Errorf("picked #%d of several open changes", pick.Number)
 	}
 	ledger := []workflow.HQChange{
-		{AppID: labApp, Repo: "appsdev", Number: 2, Branch: "pool-previews"},
-		{AppID: labApp, Repo: "appsdev", Number: 6, Branch: "mate-test-badge"},
+		{AppID: labApp, Repos: []string{"appsdev"}, Number: 2, Branch: "pool-previews"},
+		{AppID: labApp, Repos: []string{"appsdev"}, Number: 6, Branch: "mate-test-badge"},
 	}
 	if pick, err := target.pick(nil, ledger, changeVerbDescribe); err == nil {
 		t.Errorf("picked #%d of the ledger's several changes with the state unread", pick.Number)

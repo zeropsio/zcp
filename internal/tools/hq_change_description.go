@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"maps"
 	"math"
 	"net/http"
 	"slices"
@@ -284,30 +285,41 @@ func readHandoverStep(ctx context.Context, deps ops.LeaseDeps, hqc hq.Client, ta
 	return workflow.PlanEdit(copies, change, err == nil, false), current, group
 }
 
+// editChange is current as the planner reads it in repo, the repository of
+// the copies it plans for: the change's head, standing against main and
+// accepted head there.
 func editChange(current *hq.Change, repo string) *workflow.EditChange {
+	in, _ := current.In(repo)
 	head := ""
-	if current.Head != nil {
-		head = *current.Head
+	if in.Head != nil {
+		head = *in.Head
 	}
-	change := &workflow.EditChange{Number: current.Number, Repo: repo, Branch: current.Branch, Head: head, Behind: current.Behind}
+	change := &workflow.EditChange{Number: current.Number, Repo: repo, Branch: current.Branch, Head: head, Behind: in.Behind}
 	if current.Standing.Draft != nil {
 		change.DraftKind, change.DraftReason = current.Standing.Draft.Kind, current.Standing.Draft.Reason
 	}
 	if current.Standing.Change != nil {
-		change.Conflicts = current.Standing.Change.Kind == hq.StandingConflict || current.Mergeability == hq.StandingConflict
+		change.Conflicts = current.Standing.Change.Kind == hq.StandingConflict || in.Mergeability == hq.StandingConflict
 	}
 	if current.AcceptedVersion != nil {
-		change.AcceptedHead = current.AcceptedVersion.Head
+		for _, accepted := range current.AcceptedVersion.Repos {
+			if accepted.Repo == repo {
+				change.AcceptedHead = accepted.Head
+			}
+		}
 	}
 	return change
 }
 
-func (r *changeDescriptionResult) handover(head string, step workflow.EditStep, current *hq.Change, heard *hq.MateChange, readServers func() []topology.DevServerState) {
+// handover says where the described head, repo's, stands: merged, ready,
+// accepting or still to hand over.
+func (r *changeDescriptionResult) handover(repo, head string, step workflow.EditStep, current *hq.Change, heard *hq.MateChange, readServers func() []topology.DevServerState) {
 	number := r.PullRequest
 	at := workflow.ShortEditHead(head)
 	if heard != nil && heard.OnMain() {
-		if landed := cmp.Or(heard.LandedHead, heard.Head); landed != nil && *landed == head {
-			r.Labels = workflow.ChangeStandingLabels(heard.Standing, heard.AcceptedVersion, heard.Checks)
+		in, _ := heard.In(repo)
+		if landed := cmp.Or(in.LandedHead, in.Head); landed != nil && *landed == head {
+			r.Labels = workflow.ChangeStandingLabels(heard.Standing, heard.AcceptedVersion, mateChangeChecks(*heard))
 			if carried := heard.CarriedBy(); carried > 0 {
 				r.Message = fmt.Sprintf("Change #%d at %s merged as part of #%d. End your turn.", number, at, carried)
 			} else {
@@ -317,13 +329,13 @@ func (r *changeDescriptionResult) handover(head string, step workflow.EditStep, 
 		}
 	}
 	name := changeName(number, nil, false)
-	if current != nil && current.Number == number && current.Head != nil && *current.Head == head {
+	if current != nil && current.Number == number && current.Heads()[repo] == head {
 		name = changeName(number, &current.Standing, current.AcceptedVersion != nil)
 		r.Labels = changeLabels(*current)
-		if build, fromState := handoverBuild(head, current.PreviewBuild, heard); build != nil {
+		if build, fromState := handoverBuild(repo, head, current.PreviewBuild, heard); build != nil {
 			r.PreviewBuildState = build.State
 			if fromState {
-				r.Labels = workflow.ChangeStandingLabels(heard.Standing, heard.AcceptedVersion, heard.Checks)
+				r.Labels = workflow.ChangeStandingLabels(heard.Standing, heard.AcceptedVersion, mateChangeChecks(*heard))
 			}
 		}
 	} else {
@@ -357,13 +369,14 @@ func (r *changeDescriptionResult) handover(head string, step workflow.EditStep, 
 }
 
 // handoverBuild uses a terminal event only for the same Accept, including
-// when it is in HQ's state answer after the branch read.
-func handoverBuild(head string, build *hq.PreviewBuild, heard *hq.MateChange) (*hq.PreviewBuild, bool) {
-	if build == nil || build.Head != head || build.Origin != hq.PreviewBuildAccept {
+// when it is in HQ's state answer after the branch read: a build of head in
+// repo.
+func handoverBuild(repo, head string, build *hq.PreviewBuild, heard *hq.MateChange) (*hq.PreviewBuild, bool) {
+	if build == nil || build.Heads()[repo] != head || build.Origin != hq.PreviewBuildAccept {
 		return nil, false
 	}
 	if (build.State == hq.PreviewBuildQueued || build.State == hq.PreviewBuildBuilding) && heard != nil {
-		if next := heard.PreviewBuild; next != nil && next.ID == build.ID && next.Head == head && next.Origin == hq.PreviewBuildAccept {
+		if next := heard.PreviewBuild; next != nil && next.ID == build.ID && next.Heads()[repo] == head && next.Origin == hq.PreviewBuildAccept {
 			switch next.State {
 			case hq.PreviewBuildPassed, hq.PreviewBuildFailed, hq.PreviewBuildStopped, hq.PreviewBuildUnavailable, hq.PreviewBuildVoid:
 				return next, true
@@ -381,7 +394,7 @@ func descriptionOutcome(hqc hq.Client, ref changeRef, writeRev int64) *hq.MateCh
 		return nil
 	}
 	state, _ := read.Heard()
-	_, change := outcomeOf(state, workflow.HQChange{Repo: ref.Repo, Number: ref.Number, StateRev: writeRev})
+	_, change := outcomeOf(state, workflow.HQChange{AppID: ref.AppID, Repos: []string{ref.Repo}, Number: ref.Number, StateRev: writeRev})
 	return change
 }
 
@@ -509,7 +522,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	// at once. The pages the caller names are pictured then too: a page that
 	// does not answer writes nothing.
 	known, _ := target.pick(nil, kept, changeVerbDescribe)
-	text, shotWords, err := describeKnownPictures(ctx, deps, workcopy, input.Shoot, text, workflow.PictureTarget(target.AppID, target.Repo, known.Number))
+	text, shotWords, err := describeKnownPictures(ctx, deps, workcopy, input.Shoot, text, workflow.PictureTarget(target.AppID, known.Number))
 	if err != nil {
 		return convertError(err, WithRecoveryStatus()), nil, nil
 	}
@@ -571,7 +584,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	// Checked before HQ was asked for another change than this one: its
 	// pictures are checked for this one now.
 	if number != known.Number {
-		if refusal := describePicturesRefusal(stateDir, text, workflow.PictureTarget(target.AppID, target.Repo, number)); refusal != nil {
+		if refusal := describePicturesRefusal(stateDir, text, workflow.PictureTarget(target.AppID, number)); refusal != nil {
 			return convertError(refusal, WithRecoveryStatus()), nil, nil
 		}
 	}
@@ -579,7 +592,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	keepErr := keepChangeDescription(stateDir, ref, pick, text, title, workcopy.head)
 
 	url := hqc.ChangeURL(target.AppID, number)
-	answered, err := putChangeDescription(ctx, hqc, stateDir, ref, text, title, workcopy.head)
+	answered, err := putChangeDescription(ctx, hqc, stateDir, ref, text, title, workcopy.head, describedHeads(state, number, target.Repo, workcopy.head))
 	if err != nil {
 		result := changeDescriptionResult{Service: service, Parts: parts, PullRequest: number, PullRequestURL: url, Kept: true}
 		readStep := func() workflow.EditStep {
@@ -597,10 +610,10 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 		Described:      true,
 	}
 	var heard *hq.MateChange
-	if rt.MateEnabled && (current == nil || current.Number != number || current.Head == nil || *current.Head != workcopy.head || step.Action == workflow.EditAccepting) {
+	if rt.MateEnabled && (current == nil || current.Number != number || current.Heads()[target.Repo] != workcopy.head || step.Action == workflow.EditAccepting) {
 		heard = descriptionOutcome(hqc, ref, answered.StateRev)
 	}
-	result.handover(workcopy.head, step, current, heard, func() []topology.DevServerState {
+	result.handover(target.Repo, workcopy.head, step, current, heard, func() []topology.DevServerState {
 		return readDraftServers(ctx, deps, copies)
 	})
 	if workcopy.checkout != "" {
@@ -651,14 +664,15 @@ func descriptionWriteFailure(stateDir string, ref changeRef, result changeDescri
 	return jsonResult(result)
 }
 
-// changeRef is one change of the Mate's in HQ: appID's repo, number.
+// changeRef is one change of the Mate's in HQ: appID's change number, and
+// the repository the step reaching it works in.
 type changeRef struct {
 	AppID, Repo string
 	Number      int
 }
 
 // pictureTarget is how the picture store names the change.
-func (r changeRef) pictureTarget() string { return workflow.PictureTarget(r.AppID, r.Repo, r.Number) }
+func (r changeRef) pictureTarget() string { return workflow.PictureTarget(r.AppID, r.Number) }
 
 // describedWhere names where a describe looked for its change: the branch
 // named, or the repository.
@@ -681,7 +695,7 @@ func learnDescribedLandings(stateDir string, target changeTarget, kept []workflo
 		if target.Branch != "" && c.Branch != target.Branch {
 			continue
 		}
-		if line := learnChangeLanding(stateDir, c, state, place); line != "" {
+		if line := learnChangeLanding(stateDir, c, state, target.Repo, place); line != "" {
 			learned = append(learned, sentenceOf(line))
 		}
 	}
@@ -714,7 +728,7 @@ func describedChangeGone(stateDir string, target changeTarget, pick changePick, 
 	if !slices.ContainsFunc(keptBefore, func(c workflow.HQChange) bool { return c.Number == pick.Number }) {
 		return ""
 	}
-	if _, found, err := workflow.ReadHQChange(stateDir, target.AppID, target.Repo, pick.Number); err != nil || found {
+	if _, found, err := workflow.ReadHQChange(stateDir, target.AppID, pick.Number); err != nil || found {
 		return ""
 	}
 	return fmt.Sprintf("The description of %s in %q was not written because it is no longer open. If these words describe new work, describe its draft once it is open.",
@@ -817,9 +831,9 @@ const noRepositoryYet = `A pair gets its repository once this Mate is in an appl
 // on its branch when the ledger did not keep it yet.
 func keepChangeDescription(stateDir string, ref changeRef, pick changePick, text, title, head string) error {
 	kept := &workflow.ChangeDescription{Text: text, Title: title, Change: ref.Number, Head: head}
-	if err := workflow.UpsertHQChange(stateDir, ref.AppID, ref.Repo, ref.Number, func(c *workflow.HQChange, existed bool) error {
+	if err := workflow.UpsertHQChange(stateDir, ref.AppID, ref.Number, func(c *workflow.HQChange, existed bool) error {
 		if !existed {
-			c.Branch, c.Title, c.Source = pick.Branch, pick.Title, workflow.HQChangeFromState
+			c.Repos, c.Branch, c.Title, c.Source = []string{ref.Repo}, pick.Branch, pick.Title, workflow.HQChangeFromState
 		}
 		c.Description = kept
 		return nil
@@ -831,19 +845,20 @@ func keepChangeDescription(stateDir string, ref changeRef, pick changePick, text
 
 // putChangeDescription sets text as the change's description — its pictures
 // attached to the change first (changeBody) — and title, when one is given,
-// as its title. HQ records a ready revision at the pinned head. Once HQ
-// takes it, the words the ledger kept are
+// as its title. HQ records a ready revision at the pinned heads (heads, the
+// change's in each repository, head the copy's the words were written at).
+// Once HQ takes it, the words the ledger kept are
 // forgotten, unless newer ones were kept meanwhile, which stay for the next
 // put. Nothing is written when a picture could not be attached: never a
 // description with a broken picture. It answers the change as HQ answered the
 // edit.
-func putChangeDescription(ctx context.Context, hqc hq.Client, stateDir string, ref changeRef, text, title, head string) (hq.Change, error) {
+func putChangeDescription(ctx context.Context, hqc hq.Client, stateDir string, ref changeRef, text, title, head string, heads map[string]string) (hq.Change, error) {
 	hqc = hqc.Once().Bounded(hqConnectBound, hqCallTimeout)
 	body, err := changeBody(ctx, hqc, stateDir, ref, text)
 	if err != nil {
 		return hq.Change{}, err
 	}
-	edit := descriptionEdit(body, title, head)
+	edit := descriptionEdit(body, title, heads)
 	change, err := hqc.EditChange(ctx, ref.Number, edit)
 	if change.StateRev > 0 {
 		if recordErr := rememberChangeRevision(stateDir, ref, change.StateRev); recordErr != nil {
@@ -857,9 +872,22 @@ func putChangeDescription(ctx context.Context, hqc hq.Client, stateDir string, r
 	return change, nil
 }
 
-// descriptionEdit binds the words to the captured head.
-func descriptionEdit(body, title, head string) hq.ChangeEdit {
-	edit := hq.ChangeEdit{Body: &body, ExpectedHead: head}
+// describedHeads are the heads a description of change number pins: the
+// change's in each repository as the Mate's state names them, repo's at
+// head, the commit of the copy the words describe. A head that moved since is
+// HQ's to refuse (head_moved).
+func describedHeads(state hq.MateState, number int, repo, head string) map[string]string {
+	heads := map[string]string{}
+	if c, _ := state.Change(number); c != nil {
+		maps.Copy(heads, c.Heads())
+	}
+	heads[repo] = head
+	return heads
+}
+
+// descriptionEdit binds the words to the captured heads.
+func descriptionEdit(body, title string, heads map[string]string) hq.ChangeEdit {
+	edit := hq.ChangeEdit{Body: &body, ExpectedHeads: heads}
 	if title != "" {
 		edit.Title = &title
 	}
@@ -1018,7 +1046,7 @@ func missingPictures(stateDir, text, target string) ([]string, error) {
 // only while they are still text: a describe that kept newer words after
 // these were read keeps them.
 func forgetChangeDescription(stateDir string, ref changeRef, text, head string) {
-	_ = workflow.UpsertHQChange(stateDir, ref.AppID, ref.Repo, ref.Number, func(c *workflow.HQChange, existed bool) error {
+	_ = workflow.UpsertHQChange(stateDir, ref.AppID, ref.Number, func(c *workflow.HQChange, existed bool) error {
 		if !existed || c.Description == nil || c.Description.Text != text || c.Description.Head != head {
 			return workflow.ErrSkipWrite
 		}

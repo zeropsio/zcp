@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -19,7 +20,7 @@ import (
 
 // CheckLogInput names a change and, optionally, the check and lines to read.
 type CheckLogInput struct {
-	Repo   string  `json:"repo"            jsonschema:"Repository name as shown by status and the notice."`
+	Repo   string  `json:"repo"            jsonschema:"Repository name as shown by status and the notice: whose accepted head's checks to read, the change's first when omitted."`
 	Change int     `json:"change"          jsonschema:"The change's number."`
 	Check  *int64  `json:"check,omitempty" jsonschema:"GitHub check run id; omit to list failing checks."`
 	Setup  string  `json:"setup,omitempty" jsonschema:"Preview build setup; omit to list failing checks."`
@@ -63,7 +64,7 @@ func RegisterCheckLog(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info, plat
 		client = client.Once().Bounded(3*time.Second, 10*time.Second)
 		var log *hq.CheckLogAnswer
 		if in.Check != nil {
-			answer, err := client.CheckLog(ctx, in.Change, *in.Check, hq.CheckLogQuery{From: in.From, To: in.To, Match: in.Match})
+			answer, err := client.CheckLog(ctx, in.Change, in.Repo, *in.Check, hq.CheckLogQuery{From: in.From, To: in.To, Match: in.Match})
 			if err != nil {
 				return convertError(causedError(err, platform.ErrAPIError, checkLogRefusal(in.Change, err), "")), nil, nil
 			}
@@ -75,7 +76,7 @@ func RegisterCheckLog(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info, plat
 		if err != nil {
 			return convertError(causedError(err, platform.ErrAPIError, checkLogRefusal(in.Change, err), "")), nil, nil
 		}
-		if refusal := checkLogHeadRefusal(in.ExpectedHead, in.Setup, checks, log); refusal != nil {
+		if refusal := checkLogHeadRefusal(in.Repo, in.ExpectedHead, in.Setup, checks, log); refusal != nil {
 			return convertError(refusal), nil, nil
 		}
 		if in.Setup != "" {
@@ -85,17 +86,21 @@ func RegisterCheckLog(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info, plat
 	})
 }
 
-func checkLogHeadRefusal(expected, setup string, checks hq.ChecksAnswer, log *hq.CheckLogAnswer) *platform.PlatformError {
+// checkLogHeadRefusal refuses a read for a repair of expected, a commit of
+// repo, once repo's accepted head, the log's or the Preview build's head
+// there is another.
+func checkLogHeadRefusal(repo, expected, setup string, checks hq.ChecksAnswer, log *hq.CheckLogAnswer) *platform.PlatformError {
 	if expected == "" {
 		return nil
 	}
-	if checks.Head == nil || *checks.Head != expected {
+	in, _ := checks.In(repo)
+	if in.Head == nil || *in.Head != expected {
 		return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-			fmt.Sprintf("The repair addresses commit %s. The branch now reports %s.", expected, checkLogValue(checks.Head)),
+			fmt.Sprintf("The repair addresses commit %s. The branch now reports %s.", expected, checkLogValue(in.Head)),
 			"Read the draft's current standing before acting on the notice.")
 	}
 	if log != nil && (log.Head == nil || *log.Head != expected) ||
-		setup != "" && checks.PreviewBuild != nil && checks.PreviewBuild.Head != expected {
+		setup != "" && checks.PreviewBuild != nil && checks.PreviewBuild.Heads()[in.Repo] != expected {
 		return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 			fmt.Sprintf("The selected log is for a different commit than %s.", expected),
 			"Read the current checks for this draft before acting on the notice.")
@@ -105,27 +110,52 @@ func checkLogHeadRefusal(expected, setup string, checks hq.ChecksAnswer, log *hq
 
 const readinessRepairWords = "Repair the app in the Draft. Verify its configured readiness check there with the same method, path and port. Ask the person before changing the check. Follow their deployment instructions. The failed Preview build gives no permission to deploy. Read zerops_knowledge uri=\"zerops://atoms/develop-mate-accept\" for the repair steps."
 
+// isCurrentAcceptFailure reports a failed Accept build of the heads the
+// checks read in each of its repositories.
 func isCurrentAcceptFailure(checks hq.ChecksAnswer) bool {
 	build := checks.PreviewBuild
-	return build != nil && checks.Head != nil && build.Head == *checks.Head &&
-		build.Origin == hq.PreviewBuildAccept && build.State == hq.PreviewBuildFailed
+	if build == nil || len(build.Repos) == 0 || build.Origin != hq.PreviewBuildAccept || build.State != hq.PreviewBuildFailed {
+		return false
+	}
+	for _, r := range build.Repos {
+		if in, ok := checks.In(r.Repo); !ok || in.Head == nil || *in.Head != r.Head {
+			return false
+		}
+	}
+	return true
+}
+
+// buildHeadsWords names the heads a build ran: "commit <head>" for one
+// repository, "app at <head>, api at <head>" for several.
+func buildHeadsWords(build hq.PreviewBuild) string {
+	if len(build.Repos) == 1 {
+		return "commit " + build.Repos[0].Head
+	}
+	named := make([]string, 0, len(build.Repos))
+	for _, r := range build.Repos {
+		named = append(named, r.Repo+" at "+r.Head)
+	}
+	return strings.Join(named, ", ")
 }
 
 func isDeploymentFailure(part hq.PreviewBuildPart) bool {
 	return part.Outcome == reviewOutcomeFailed && (part.Phase == previewPhaseHealth || part.Phase == reviewPhaseDeploy)
 }
 
-// checkLogText renders HQ's checks or log without choosing among its lines.
+// checkLogText renders HQ's checks or log without choosing among its lines:
+// repo's checks, the change's first repository's for "".
 func checkLogText(repo string, change int, checks hq.ChecksAnswer, log *hq.CheckLogAnswer) string {
+	in, _ := checks.In(repo)
+	repo = in.Repo
 	if log == nil {
-		head := checkLogValue(checks.Head)
-		if len(checks.Checks) == 0 && (checks.PreviewBuild == nil || len(checks.PreviewBuild.Parts) == 0) {
+		head := checkLogValue(in.Head)
+		if len(in.Checks) == 0 && (checks.PreviewBuild == nil || len(checks.PreviewBuild.Parts) == 0) {
 			return fmt.Sprintf("No check run is failing on commit %s.", head)
 		}
 		var b strings.Builder
-		if len(checks.Checks) > 0 {
+		if len(in.Checks) > 0 {
 			fmt.Fprintf(&b, "Failing checks for #%d in %s at commit %s:", change, repo, head)
-			for _, check := range checks.Checks {
+			for _, check := range in.Checks {
 				fmt.Fprintf(&b, "\n- %s: %s, check run %d, %s", check.Name, checkLogValue(check.Conclusion), check.ID, check.URL)
 			}
 		}
@@ -133,9 +163,10 @@ func checkLogText(repo string, change int, checks hq.ChecksAnswer, log *hq.Check
 			if b.Len() > 0 {
 				b.WriteByte('\n')
 			}
-			fmt.Fprintf(&b, "Preview build failed for #%d in %s at commit %s:", change, repo, checks.PreviewBuild.Head)
-			if checks.Head != nil && checks.PreviewBuild.Head != *checks.Head {
-				fmt.Fprintf(&b, " This Preview build is for commit %s. The branch is now at %s.", checks.PreviewBuild.Head, *checks.Head)
+			build := *checks.PreviewBuild
+			fmt.Fprintf(&b, "Preview build failed for #%d at %s:", change, buildHeadsWords(build))
+			if built, ok := build.In(repo); ok && in.Head != nil && built.Head != *in.Head {
+				fmt.Fprintf(&b, " This Preview build is for commit %s. The branch is now at %s.", built.Head, *in.Head)
 			}
 			for _, part := range checks.PreviewBuild.Parts {
 				fmt.Fprintf(&b, "\n- setup %s, preview %s, phase %s, app version %s: %s", part.Setup, part.Service, part.Phase, part.AppVersionID, part.Reason)
@@ -150,8 +181,8 @@ func checkLogText(repo string, change int, checks hq.ChecksAnswer, log *hq.Check
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s (%s), check run %d, commit %s: %d lines read, %d selected, %d shown.",
 		log.Check.Name, checkLogValue(log.Check.Conclusion), log.Check.ID, checkLogValue(log.Head), log.Lines, log.Selected, len(log.Entries))
-	if log.Head != nil && checks.Head != nil && *log.Head != *checks.Head {
-		fmt.Fprintf(&b, " This log is for commit %s. The branch is now at %s.", *log.Head, *checks.Head)
+	if ran, _ := checks.In(log.Repo); log.Head != nil && ran.Head != nil && *log.Head != *ran.Head {
+		fmt.Fprintf(&b, " This log is for commit %s. The branch is now at %s.", *log.Head, *ran.Head)
 	}
 	if !log.Whole {
 		b.WriteString(" The log is longer than HQ reads: these are of its first part.")
@@ -176,9 +207,14 @@ func reviewBuildLog(ctx context.Context, client platform.Client, fetcher platfor
 			continue
 		}
 		var b strings.Builder
-		fmt.Fprintf(&b, "Preview build setup %s, preview %s, commit %s, phase %s, app version %s: %s.", part.Setup, part.Service, build.Head, part.Phase, part.AppVersionID, part.Reason)
-		if checks.Head != nil && build.Head != *checks.Head {
-			fmt.Fprintf(&b, " This Preview build is for commit %s. The branch is now at %s.", build.Head, *checks.Head)
+		// A part the change touches is built from its repository's head; a
+		// caller from its repository's main.
+		commit := cmp.Or(part.Commit, build.Heads()[part.Repo])
+		fmt.Fprintf(&b, "Preview build setup %s, preview %s, commit %s, phase %s, app version %s: %s.", part.Setup, part.Service, commit, part.Phase, part.AppVersionID, part.Reason)
+		if built, ok := build.In(part.Repo); ok {
+			if in, _ := checks.In(part.Repo); in.Head != nil && built.Head != *in.Head {
+				fmt.Fprintf(&b, " This Preview build is for commit %s. The branch is now at %s.", built.Head, *in.Head)
+			}
 		}
 		if isCurrentAcceptFailure(checks) && isDeploymentFailure(part) {
 			b.WriteString(" " + readinessRepairWords)

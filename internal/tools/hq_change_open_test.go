@@ -90,22 +90,19 @@ func TestOpenChange_HCOpenWords_NamesTheDraftUntilAccept(t *testing.T) {
 		{name: "existing draft", standing: hq.ChangeStanding{Draft: draft}, want: `Draft #7 on "feature" is already open`},
 		{name: "accepted standing", standing: hq.ChangeStanding{Change: &hq.StandingSide{Kind: "ready"}}, want: `Change #7 on "feature" is already open`},
 		{
-			name: "accepted with newer draft work",
-			known: []hq.MateChange{{Repo: "web", Number: 7, Branch: "feature", State: hq.ChangeOpen,
-				Standing: hq.ChangeStanding{Draft: draft}, AcceptedVersion: 1}},
-			want: `Change #7 on "feature" is already open`,
+			name:  "accepted with newer draft work",
+			known: []hq.MateChange{{Number: 7, Branch: "feature", State: hq.ChangeOpen, Standing: hq.ChangeStanding{Draft: draft}, AcceptedVersion: 1, Repos: []hq.ChangeRepo{{Repo: "web"}}}},
+			want:  `Change #7 on "feature" is already open`,
 		},
 		{
-			name:  "standing unavailable for this repository",
-			known: []hq.MateChange{{Repo: "other", Number: 7, Branch: "feature", State: hq.ChangeOpen, AcceptedVersion: 1}},
+			name:  "standing unavailable for this change",
+			known: []hq.MateChange{{Number: 8, Branch: "feature", State: hq.ChangeOpen, AcceptedVersion: 1, Repos: []hq.ChangeRepo{{Repo: "web"}}}},
 			want:  `#7 on "feature" is already open`,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			opened := hq.OpenedChange{Created: tc.created, Change: hq.Change{
-				Repo: "web", Number: 7, Branch: "feature", State: hq.ChangeOpen, Standing: tc.standing,
-			}}
+			opened := hq.OpenedChange{Created: tc.created, Change: hq.Change{Number: 7, Branch: "feature", State: hq.ChangeOpen, Standing: tc.standing, Repos: []hq.ChangeRepo{{Repo: "web"}}}}
 			target := changeTarget{AppID: app, Repo: "web", Branch: "feature"}
 			state := hq.MateState{AppID: &app, Changes: tc.known}
 			if got := openChangeWords(target, "", repoRoute{}, nil, opened, "", hq.HeardMateRead(state), true); !strings.HasPrefix(got, tc.want) {
@@ -146,11 +143,11 @@ func TestOpenChange_HCOpenTask_CarriesOnlyTheBranchLeaseTask(t *testing.T) {
 				}
 			}
 			if tc.handed {
-				writeOpenTaskState(t, rt, `[{"repo":"web","number":7,"branch":"feature","state":"open","handed":true}]`)
+				writeOpenTaskState(t, rt, `[{"number":7,"repos":[{"repo":"web"}],"branch":"feature","state":"open","handed":true}]`)
 			}
 			doer := checkLogDoer(func(r *http.Request) (*http.Response, error) {
 				assertTaskOpenRequest(t, r, tc.repo, tc.wantTask)
-				return taskOpenAnswer(http.StatusOK, fmt.Sprintf(`{"change":{"repo":%q,"number":7,"branch":"feature","state":"open"},"created":%t}`, tc.repo, !tc.handed), "2"), nil
+				return taskOpenAnswer(http.StatusOK, fmt.Sprintf(`{"change":{"number":7,"repos":[{"repo":%q}],"branch":"feature","state":"open"},"created":%t}`, tc.repo, !tc.handed), "2"), nil
 			})
 			res, _, err := handleOpenChange(t.Context(), doer, ops.LeaseDeps{StateDir: stateDir}, rt,
 				WorkflowInput{Service: tc.service, Branch: openTaskBranch, Title: "The work"})
@@ -193,11 +190,11 @@ func TestOpenChange_HCNamedTask_SendsTheNamedTaskAtOpen(t *testing.T) {
 				}
 			}
 			if tc.handed {
-				writeOpenTaskState(t, rt, `[{"repo":"web","number":7,"branch":"feature","state":"open","handed":true}]`)
+				writeOpenTaskState(t, rt, `[{"number":7,"repos":[{"repo":"web"}],"branch":"feature","state":"open","handed":true}]`)
 			}
 			doer := checkLogDoer(func(r *http.Request) (*http.Response, error) {
 				assertTaskOpenRequest(t, r, openTaskRepo, namedTaskID)
-				return taskOpenAnswer(http.StatusOK, `{"change":{"repo":"web","number":7,"branch":"feature","state":"open"}}`, "2"), nil
+				return taskOpenAnswer(http.StatusOK, `{"change":{"number":7,"repos":[{"repo":"web"}],"branch":"feature","state":"open"}}`, "2"), nil
 			})
 			res, _, err := handleOpenChange(t.Context(), doer, ops.LeaseDeps{StateDir: dir}, rt,
 				WorkflowInput{Service: tc.service, Branch: openTaskBranch, Title: "The work", Task: " " + namedTaskID + " "})
@@ -308,7 +305,7 @@ func TestOpenChange_HCOpenLimit_CarriesHQsReasonBesideTheWords(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/hq_change_open.go | c.Repo != target.Repo || c.Branch != branch || !hq.ChangeIsOpen(c.State) || c.Handed → c.Repo != target.Repo || !hq.ChangeIsOpen(c.State) || c.Handed
+// witness: internal/tools/hq_change_open.go | !c.Touches(target.Repo) || c.Branch != branch || !hq.ChangeIsOpen(c.State) || c.Handed → !c.Touches(target.Repo) || !hq.ChangeIsOpen(c.State) || c.Handed
 func TestOpenChange_HCBranchRead_MatchesTheAddressedBranch(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -322,7 +319,7 @@ func TestOpenChange_HCBranchRead_MatchesTheAddressedBranch(t *testing.T) {
 			t.Parallel()
 			app := "app"
 			state := hq.MateState{AppID: &app, Changes: []hq.MateChange{
-				{Repo: "web", Number: 7, Branch: tc.branch, State: hq.ChangeOpen},
+				{Number: 7, Branch: tc.branch, State: hq.ChangeOpen, Repos: []hq.ChangeRepo{{Repo: "web"}}},
 			}}
 			lost := &hq.RefusedError{Status: http.StatusBadGateway}
 			target := changeTarget{AppID: app, Repo: "web", Branch: "feature"}
@@ -344,9 +341,9 @@ func TestOpenChange_HCBranchRead_MatchesTheAddressedBranch(t *testing.T) {
 // witness: internal/tools/hq_change_task.go | return c.Branch == lease.Branch → return c.Branch != lease.Branch
 func TestLeaseTask_HCLateTask_ReusesTheKnownOpenChange(t *testing.T) {
 	// non-parallel: openHQ reads the live identity before the supplied link.
-	const openOnBranch = `[{"repo":"web","number":7,"branch":"feature","state":"open"}]`
-	const created = `{"change":{"repo":"web","number":7,"branch":"feature","state":"open"},"created":true}`
-	const reused = `{"change":{"repo":"web","number":7,"branch":"feature","state":"open"},"created":false}`
+	const openOnBranch = `[{"number":7,"repos":[{"repo":"web"}],"branch":"feature","state":"open"}]`
+	const created = `{"change":{"number":7,"repos":[{"repo":"web"}],"branch":"feature","state":"open"},"created":true}`
+	const reused = `{"change":{"number":7,"repos":[{"repo":"web"}],"branch":"feature","state":"open"},"created":false}`
 	for _, tc := range []struct {
 		name, state string
 		initialOpen bool
@@ -354,7 +351,7 @@ func TestLeaseTask_HCLateTask_ReusesTheKnownOpenChange(t *testing.T) {
 	}{
 		{name: "open in the Mate state", state: openOnBranch, status: http.StatusOK},
 		{name: "open newer than the Mate state", state: `[]`, initialOpen: true, status: http.StatusOK},
-		{name: "no open change on the branch", state: `[{"repo":"web","number":7,"branch":"other","state":"open"},{"repo":"web","number":8,"branch":"feature","state":"closed"}]`},
+		{name: "no open change on the branch", state: `[{"number":7,"repos":[{"repo":"web"}],"branch":"other","state":"open"},{"number":8,"repos":[{"repo":"web"}],"branch":"feature","state":"closed"}]`},
 		{name: "HQ unavailable", state: openOnBranch, status: http.StatusServiceUnavailable},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -422,7 +419,7 @@ func openTaskState(t *testing.T, repo, task string, start ...*topology.LeaseStar
 // witness: internal/tools/hq_change_open.go | case "base_moved", "base_not_held": → case "base_moved":
 func TestOpenChange_HCOpenBase_CarriesTheVersionAndReleasesRefusedStarts(t *testing.T) {
 	// non-parallel: openHQ reads the live identity before the supplied link.
-	const created = `{"change":{"repo":"web","number":7,"branch":"feature","state":"open"},"created":true}`
+	const created = `{"change":{"number":7,"repos":[{"repo":"web"}],"branch":"feature","state":"open"},"created":true}`
 	base := topology.ChangeVersion{Number: 2, Version: 3}
 	for _, tc := range []struct {
 		name, reason string
@@ -514,9 +511,9 @@ func TestOpenChange_HCOpenHolds_CarriesHQsFourHoldings(t *testing.T) {
 		want []hq.ChangeHolding
 	}{
 		{name: "four holdings",
-			body: `{"change":{"repo":"web","number":7,"branch":"feature","state":"open","holds":[{"number":1,"admitted":"combined"},{"number":2,"admitted":"combined"},{"number":3,"admitted":"combined"},{"number":4,"admitted":"combined"}]},"created":true}`,
+			body: `{"change":{"number":7,"repos":[{"repo":"web"}],"branch":"feature","state":"open","holds":[{"number":1,"admitted":"combined"},{"number":2,"admitted":"combined"},{"number":3,"admitted":"combined"},{"number":4,"admitted":"combined"}]},"created":true}`,
 			want: []hq.ChangeHolding{{Number: 1, Admitted: "combined"}, {Number: 2, Admitted: "combined"}, {Number: 3, Admitted: "combined"}, {Number: 4, Admitted: "combined"}}},
-		{name: "no holdings", body: `{"change":{"repo":"web","number":7,"branch":"feature","state":"open"},"created":true}`},
+		{name: "no holdings", body: `{"change":{"number":7,"repos":[{"repo":"web"}],"branch":"feature","state":"open"},"created":true}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir, rt := openTaskState(t, openTaskRepo, "", &topology.LeaseStart{Without: []int{}})
@@ -625,7 +622,7 @@ func TestOpenChange_OpensTheChangeOnTheAgentsOwnBranch(t *testing.T) {
 	lab.snapshotMate(t.Context())
 	read := hqc.ReadMate()
 	state, ok := read.Heard()
-	if !ok || len(state.Changes) != 1 || state.Changes[0].Head == nil || *state.Changes[0].Head != lab.git("rev-parse", "HEAD") {
+	if !ok || len(state.Changes) != 1 || state.Changes[0].Repos[0].Head == nil || *state.Changes[0].Repos[0].Head != lab.git("rev-parse", "HEAD") {
 		t.Fatalf("HQ's change does not hold the pushed branch: %+v (%v)", state.Changes, read.Err())
 	}
 	if words, isError := lab.describe("appdev", describedWords); isError || !strings.Contains(words, `"described":true`) {
@@ -810,7 +807,7 @@ func TestOpenChange_HCOpenWait_KeepsTheRefusedBranchAndNamesTheSlots(t *testing.
 	now := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
 	title := "Old work"
 	state := hq.MateState{AppID: &app, Changes: []hq.MateChange{
-		{Repo: "web", Number: 3, State: hq.ChangeOpen, Branch: "old-work", Title: &title, UpdatedAt: "2026-11-30T12:00:00Z"},
+		{Number: 3, State: hq.ChangeOpen, Branch: "old-work", Title: &title, UpdatedAt: "2026-11-30T12:00:00Z", Repos: []hq.ChangeRepo{{Repo: "web"}}},
 	}}
 	refusal := tooManyOpen(changeTarget{AppID: app, Repo: "web"}, "guestbook", state, now)
 	for _, want := range []string{`#3 on "old-work"`, `"Old work"`, "3 d"} {

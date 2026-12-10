@@ -248,11 +248,11 @@ func TestInventory_INSettled_ReportsGitHeads(t *testing.T) {
 			t.Parallel()
 			app, settledHead, draftHead := "app-id", inventorySettledTip, inventoryLandedTip
 			state := hq.MateState{AppID: &app, Changes: []hq.MateChange{
-				{Repo: "app", Branch: "topic", Number: 1, State: hq.ChangeMerged, Head: &settledHead},
-				{Repo: "app", Branch: "combined", Number: 2, State: hq.ChangeOpen, Head: &draftHead},
+				{Branch: "topic", Number: 1, State: hq.ChangeMerged, Repos: []hq.ChangeRepo{{Repo: "app", Head: &settledHead}}},
+				{Branch: "combined", Number: 2, State: hq.ChangeOpen, Repos: []hq.ChangeRepo{{Repo: "app", Head: &draftHead}}},
 			}}
 			if tt.open {
-				state.Changes = append(state.Changes, hq.MateChange{Repo: "app", Branch: "topic", Number: 3, State: hq.ChangeOpen, Head: &tt.head})
+				state.Changes = append(state.Changes, hq.MateChange{Branch: "topic", Number: 3, State: hq.ChangeOpen, Repos: []hq.ChangeRepo{{Repo: "app", Head: &tt.head}}})
 			}
 			gitFacts := []string{"@@ inventory"}
 			if tt.checkedOut {
@@ -294,10 +294,10 @@ func TestInventory_INPrune_UsesHQBranchAnswers(t *testing.T) {
 	unknown := hq.InventoryBranch{Repo: repo, Branch: branch, State: hq.InventoryBranchUnknown}
 	otherRepo := hq.InventoryBranch{Repo: "other", Branch: branch, State: hq.ChangeMerged, Head: &landed}
 	const candidate = "@@ branch topic " + inventoryFollowupTip + "\n"
-	recent := []hq.MateChange{{Repo: repo, Branch: branch, Number: 1, State: hq.ChangeMerged, Head: &head, LandedHead: &landed, MergedSha: &merge}}
+	recent := []hq.MateChange{{Branch: branch, Number: 1, State: hq.ChangeMerged, Repos: []hq.ChangeRepo{{Repo: repo, Head: &head, LandedHead: &landed, MergedSha: &merge}}}}
 	var later []hq.MateChange
 	for number := 12; number >= 2; number-- {
-		later = append(later, hq.MateChange{Repo: repo, Branch: "later-" + strconv.Itoa(number), Number: number, State: hq.ChangeMerged, Head: &head})
+		later = append(later, hq.MateChange{Branch: "later-" + strconv.Itoa(number), Number: number, State: hq.ChangeMerged, Repos: []hq.ChangeRepo{{Repo: repo, Head: &head}}})
 	}
 	for _, tt := range []struct {
 		name, facts, want string

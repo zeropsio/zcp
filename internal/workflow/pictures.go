@@ -43,9 +43,10 @@ const PictureStoreBytes int64 = 256 << 20
 const PictureAddressKeepFor = 90 * 24 * time.Hour
 
 // PictureTarget is how the store names a change a picture went onto: its
-// application, repository and number ("{appId}/{repo}#{number}").
-func PictureTarget(appID, repo string, number int) string {
-	return fmt.Sprintf("%s/%s#%d", appID, repo, number)
+// application and number ("{appId}#{number}"), whichever repositories it
+// touches.
+func PictureTarget(appID string, number int) string {
+	return fmt.Sprintf("%s#%d", appID, number)
 }
 
 const (
@@ -218,7 +219,7 @@ func prunePictures(stateDir string, index *pictureIndex, now time.Time, bounds p
 	named := map[string]bool{}
 	current := map[string]bool{}
 	for _, c := range changes {
-		current[PictureTarget(c.AppID, c.Repo, c.Number)] = true
+		current[PictureTarget(c.AppID, c.Number)] = true
 		if c.Description != nil {
 			for _, id := range PictureRefs(c.Description.Text) {
 				named[id] = true
@@ -230,7 +231,7 @@ func prunePictures(stateDir string, index *pictureIndex, now time.Time, bounds p
 			continue
 		}
 		if m.HQ.Change != 0 {
-			current[PictureTarget(m.HQ.AppID, m.HQ.Repo, m.HQ.Change)] = true
+			current[PictureTarget(m.HQ.AppID, m.HQ.Change)] = true
 		}
 		if m.HQ.ChangeDescription == nil {
 			continue

@@ -376,14 +376,14 @@ func (t changeTarget) pick(state *hq.MateState, ledger []workflow.HQChange, verb
 		"Pass "+strings.Join(named, " or ")+".")
 }
 
-// openCandidates is the repository's open changes, by number: as the Mate's
+// openCandidates is the open changes touching the repository, by number: as the Mate's
 // own state names them when it was read — each one's branch HQ's, or the
 // ledger's for an HQ older than branches in the state — else as the ledger
 // keeps them.
 func (t changeTarget) openCandidates(state *hq.MateState, ledger []workflow.HQChange) []changePick {
 	kept := func(number int) *workflow.HQChange {
 		for i := range ledger {
-			if c := &ledger[i]; c.AppID == t.AppID && c.Repo == t.Repo && c.Number == number {
+			if c := &ledger[i]; c.AppID == t.AppID && c.Number == number {
 				return c
 			}
 		}
@@ -391,7 +391,7 @@ func (t changeTarget) openCandidates(state *hq.MateState, ledger []workflow.HQCh
 	}
 	var out []changePick
 	for _, c := range ledger {
-		if c.AppID != t.AppID || c.Repo != t.Repo || (state != nil && state.Rev >= c.StateRev) {
+		if c.AppID != t.AppID || !c.Touches(t.Repo) || (state != nil && state.Rev >= c.StateRev) {
 			continue
 		}
 		if c.Told == nil || c.Told.State != hq.ChangeClosed {
@@ -403,7 +403,7 @@ func (t changeTarget) openCandidates(state *hq.MateState, ledger []workflow.HQCh
 			return out
 		}
 		for _, c := range state.Changes {
-			if c.Repo != t.Repo || !hq.ChangeIsOpen(c.State) {
+			if !c.Touches(t.Repo) || !hq.ChangeIsOpen(c.State) {
 				continue
 			}
 			if k := kept(c.Number); k != nil && state.Rev < k.StateRev {

@@ -66,7 +66,7 @@ func openBoundTask(ctx context.Context, identity hq.Identity, httpClient ops.HTT
 	if opened.Created || opened.Change.Number != change.Number || opened.Change.Branch != lease.Branch {
 		return ops.LeaseTaskChange{}, fmt.Errorf("expected HQ to reuse #%d on %q, got #%d on %q", change.Number, lease.Branch, opened.Change.Number, opened.Change.Branch)
 	}
-	if err := recordHQChange(stateDir, appID, repo, change.Number, lease.Branch, "", change.Source, opened.StateRev); err != nil {
+	if err := recordHQChange(stateDir, appID, []string{repo}, change.Number, lease.Branch, "", change.Source, opened.StateRev); err != nil {
 		return ops.LeaseTaskChange{}, fmt.Errorf("keep the reopened change: %w", err)
 	}
 	return ops.LeaseTaskChange{Repo: repo, Number: change.Number}, nil

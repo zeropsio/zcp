@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -15,13 +16,14 @@ import (
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
-// A change is HQ's record of the Mate's work toward `main` in one
-// repository of its application, bound to a branch — one of the agent's own,
-// or `mate/<project id>/<number>` when none is named. HQ keeps an open change
-// per branch, beside the Mate's default change, at most five off task in a
-// repository. A Mate pushes any branch but `main`, a tag, or
-// another Mate's open change's, so a branch may be pushed before or after its
-// change is opened.
+// A change is HQ's record of the Mate's work toward `main` in its
+// application, bound to a branch — one of the agent's own, or `mate/<project
+// id>/<number>` when none is named — and touching each repository an opening
+// on that branch joined it to, the branch the same in each. HQ keeps an open
+// change per branch, beside the Mate's default change, at most five off task
+// in the application. A Mate pushes any branch but `main`, a tag, or another
+// Mate's open change's, so a branch may be pushed before or after its change
+// is opened.
 
 // Doer sends one HTTP request.
 type Doer interface {
@@ -163,42 +165,52 @@ func ChangeIsOpen(state string) bool {
 	return state == ChangeOpen
 }
 
-// Change is a change as HQ records it (hqChanges.ts HqChange). Head is the
-// commit its branch was last pushed to, nil until the first push lands; once
-// merged, MergedSha is the squash on `main` and LandedHead the head it
-// squashed. LandedWith is as MateChange has it.
+// Change is a change as HQ records it (hqChanges.ts HqChange): what it is in
+// each repository it touches (Repos, as in the Mate's state; its head there
+// nil until the first push lands, its landing there once merged), and its
+// description, standing and versions across all of them. LandedWith is as
+// MateChange has it.
 type Change struct {
-	StateRev      int64  `json:"-"`
-	AppID         string `json:"appId"`
-	Repo          string `json:"repo"`
-	Number        int    `json:"number"`
-	MateProjectID string `json:"mateProjectId"`
-	Title         string `json:"title"`
-	// Branch is the change's branch by its short name: one its Mate named,
-	// or `mate/<project id>/<number>` of the Mate that opened it naming none.
+	StateRev      int64        `json:"-"`
+	AppID         string       `json:"appId"`
+	Number        int          `json:"number"`
+	Repos         []ChangeRepo `json:"repos"`
+	MateProjectID string       `json:"mateProjectId"`
+	Title         string       `json:"title"`
+	// Branch is the change's branch by its short name, the same in every
+	// repository it touches: one its Mate named, or `mate/<project
+	// id>/<number>` of the Mate that opened it naming none.
 	Branch          string           `json:"branch"`
 	Body            string           `json:"body"`
 	State           string           `json:"state"`
-	Head            *string          `json:"head"`
-	MergedSha       *string          `json:"mergedSha"`
-	LandedHead      *string          `json:"landedHead"`
 	LandedWith      int              `json:"landedWith,omitempty"`
 	Holds           []ChangeHolding  `json:"holds,omitempty"`
 	OpenedAt        string           `json:"openedAt"`
 	MergedAt        *string          `json:"mergedAt"`
 	ClosedAt        *string          `json:"closedAt"`
 	UpdatedAt       string           `json:"updatedAt"`
-	Mergeability    string           `json:"mergeability"`
-	Behind          bool             `json:"behind"`
 	Revision        *ChangeRevision  `json:"revision,omitempty"`
 	Standing        ChangeStanding   `json:"standing"`
 	AcceptedVersion *AcceptedVersion `json:"acceptedVersion,omitempty"`
 	PreviewBuild    *PreviewBuild    `json:"previewBuild,omitempty"`
 	ChecksGivenUp   *ChecksGivenUp   `json:"checksGivenUp,omitempty"`
-	PullRequest     *struct {
-		Checks string `json:"checks,omitempty"`
-	} `json:"pullRequest,omitempty"`
 }
+
+// In is what c is in repo, and whether c touches it.
+func (c Change) In(repo string) (ChangeRepo, bool) {
+	for _, r := range c.Repos {
+		if r.Repo == repo {
+			return r, true
+		}
+	}
+	return ChangeRepo{}, false
+}
+
+// RepoNames are the repositories c touches, in its merge order.
+func (c Change) RepoNames() []string { return changeRepoNames(c.Repos) }
+
+// Heads is each repository c's branch holds a head in, with that head.
+func (c Change) Heads() map[string]string { return changeHeads(c.Repos) }
 
 // ChangeHolding is one other open change whose working head is contained here.
 type ChangeHolding struct {
@@ -206,10 +218,11 @@ type ChangeHolding struct {
 	Admitted string `json:"admitted"`
 }
 
-// ChangeRevision pins the draft state to its head.
+// ChangeRevision pins the draft state to its heads: by repository, each
+// repository of the change whose branch holds a head, and that head.
 type ChangeRevision struct {
-	Head  string `json:"head"`
-	State string `json:"state"`
+	Heads map[string]string `json:"heads"`
+	State string            `json:"state"`
 }
 
 // ChangeStanding is HQ's answer for the current reader. The private draft
@@ -248,28 +261,44 @@ const (
 	DraftRuleStopped = "rule-stopped"
 )
 
+// AcceptedVersion is a change's selected Accepted version: its number and,
+// in the change's merge order, each repository whose head it froze.
 type AcceptedVersion struct {
-	Number int    `json:"number"`
-	Head   string `json:"head"`
+	Number int            `json:"number"`
+	Repos  []AcceptedRepo `json:"repos"`
 }
 
-// OpenedChange is HQ's answer to opening a change: the Mate's open change in
-// the repository, and whether this call opened it.
+// AcceptedRepo is one repository an Accepted version froze: its accepted
+// head there.
+type AcceptedRepo struct {
+	Repo string `json:"repo"`
+	Head string `json:"head"`
+}
+
+// OpenedChange is HQ's answer to opening a change: the Mate's open change on
+// the branch, whether this call opened it, and whether this call added the
+// repository to the Mate's open change on the branch, which touched other
+// repositories until then (Joined).
 type OpenedChange struct {
 	Change   Change `json:"change"`
 	Created  bool   `json:"created"`
+	Joined   bool   `json:"joined,omitempty"`
 	StateRev int64  `json:"-"`
 }
 
 // OpenChange is the Mate's open change on branch in repo, or the next number
 // opened with title on branch — a branch of the Mate's own, which HQ binds
-// the change to; "" is the Mate's default change, which HQ names. An open
-// change keeps its title and branch. EditChange can retitle it.
+// the change to; "" is the Mate's default change, which HQ names. The Mate's
+// open code change on branch that does not touch repo yet joins it (Joined).
+// An open change keeps its title and branch. EditChange can retitle it.
 // HQ refuses a branch another Mate's open change holds (409,
-// reason "branch_taken"), one it keeps for itself — `main`, a full ref, its
-// mate/ namespace (409, reason "protected_ref") — one its git does not take
-// (400, reason "invalid_ref"), and a change past as many as it keeps a Mate
-// open in the repository (409, reason "too_many_open").
+// reason "branch_taken"), a join of the recipe repository and a code change
+// (409, reason "branch_in_other_repo"), a join of a change built on another
+// change's version (409, reason "base_one_repo"), a branch it keeps for
+// itself — `main`, a full ref, its mate/ namespace (409, reason
+// "protected_ref") — one its git does not take (400, reason "invalid_ref"),
+// and a change past as many as it keeps a Mate open in its application
+// (409, reason "too_many_open").
 func (c Client) OpenChange(ctx context.Context, repo, title, branch string) (OpenedChange, error) {
 	return c.OpenChangeWithTask(ctx, repo, title, branch, "")
 }
@@ -295,8 +324,9 @@ func (c Client) OpenChangeWithLease(ctx context.Context, repo, title, branch, ta
 	return opened, err
 }
 
-// OpenChangeOnBranch reads HQ's current open change for this Mate, repository
-// and branch. A nil change is HQ's explicit answer that none is open.
+// OpenChangeOnBranch reads HQ's current open change for this Mate on branch
+// in its application, also one that does not touch repo yet. A nil change
+// is HQ's explicit answer that none is open.
 func (c Client) OpenChangeOnBranch(ctx context.Context, repo, branch string) (*Change, error) {
 	query := url.Values{"repo": {repo}, "branch": {branch}}
 	var answer struct {
@@ -319,10 +349,8 @@ func (c Client) OpenChangeOnBranch(ctx context.Context, repo, branch string) (*C
 // also names its existing TakeID.
 type PreviewBuild struct {
 	ID      string             `json:"id"`
-	Repo    string             `json:"repo"`
 	Number  int                `json:"number"`
-	Head    string             `json:"head"`
-	Main    string             `json:"main,omitempty"`
+	Repos   []BuildRepo        `json:"repos"`
 	Origin  PreviewBuildOrigin `json:"origin"`
 	Version int                `json:"version,omitempty"`
 	State   PreviewBuildState  `json:"state"`
@@ -333,6 +361,41 @@ type PreviewBuild struct {
 	Steps   []PreviewBuildStep `json:"steps,omitempty"`
 	Parts   []PreviewBuildPart `json:"parts,omitempty"`
 	At      string             `json:"at"`
+}
+
+// BuildRepo is one repository a build covers, in its change's merge order:
+// the head HQ queued it at and, once taken, the `main` the build runs
+// against. A take names each repository of its build this way, with the
+// `main` the Mate read for it.
+type BuildRepo struct {
+	Repo string `json:"repo"`
+	Head string `json:"head"`
+	Main string `json:"main,omitempty"`
+}
+
+// In is the build's entry for repo, and whether it covers repo.
+func (b PreviewBuild) In(repo string) (BuildRepo, bool) {
+	for _, r := range b.Repos {
+		if r.Repo == repo {
+			return r, true
+		}
+	}
+	return BuildRepo{}, false
+}
+
+// SameHeads reports whether b and other cover the same repositories at the
+// same heads, in the same order.
+func (b PreviewBuild) SameHeads(other PreviewBuild) bool {
+	return slices.EqualFunc(b.Repos, other.Repos, func(x, y BuildRepo) bool { return x.Repo == y.Repo && x.Head == y.Head })
+}
+
+// Heads is each repository the build covers, with its queued head.
+func (b PreviewBuild) Heads() map[string]string {
+	heads := make(map[string]string, len(b.Repos))
+	for _, r := range b.Repos {
+		heads[r.Repo] = r.Head
+	}
+	return heads
 }
 
 type PreviewBuildOrigin string
@@ -356,18 +419,21 @@ const (
 
 // PreviewPart is one part of the complete set supplied at Take
 // (docs/spec-mate.md §2.8a.6): the part's repository, the hostname of its
-// main's preview, the setup its previews deploy and why it runs (a part the
-// change touches, or a caller).
+// main's preview, the setup its previews deploy, why it runs (a part the
+// change touches, or a caller) and the other parts of the set it calls,
+// which order the change's repositories for HQ's Merge.
 type PreviewPart struct {
 	Repo  string               `json:"repo"`
 	Part  string               `json:"part"`
 	Setup string               `json:"setup"`
 	Role  topology.PreviewRole `json:"role"`
+	Calls []string             `json:"calls,omitempty"`
 }
 
+// PreviewBuildTake takes a queued build: each of its repositories with its
+// queued head and the `main` the Mate read for it, and the complete part set.
 type PreviewBuildTake struct {
-	Head     string                `json:"head"`
-	Main     string                `json:"main"`
+	Repos    []BuildRepo           `json:"repos"`
 	Parts    []PreviewPart         `json:"parts"`
 	Snapshot *PreviewBuildSnapshot `json:"snapshot,omitempty"`
 }
@@ -386,14 +452,23 @@ type PreviewBuildProgress struct {
 	RetryAt  string             `json:"retryAt,omitempty"`
 }
 
+// PreviewBuildFinish ends a taken build: each of its repositories with its
+// head and, on a pass, the tree built there.
 type PreviewBuildFinish struct {
-	TakeID    string                `json:"takeId"`
-	Head      string                `json:"head"`
-	Outcome   PreviewBuildState     `json:"outcome"`
-	BuiltTree string                `json:"builtTree,omitempty"`
-	Parts     []PreviewBuildPart    `json:"parts"`
-	Snapshot  *PreviewBuildSnapshot `json:"snapshot,omitempty"`
-	Reason    string                `json:"reason,omitempty"`
+	TakeID   string                `json:"takeId"`
+	Repos    []FinishRepo          `json:"repos"`
+	Outcome  PreviewBuildState     `json:"outcome"`
+	Parts    []PreviewBuildPart    `json:"parts"`
+	Snapshot *PreviewBuildSnapshot `json:"snapshot,omitempty"`
+	Reason   string                `json:"reason,omitempty"`
+}
+
+// FinishRepo is one repository of a finished build: its head, and on a pass
+// the tree built from it merged onto its `main`.
+type FinishRepo struct {
+	Repo      string `json:"repo"`
+	Head      string `json:"head"`
+	BuiltTree string `json:"builtTree,omitempty"`
 }
 
 // PreviewBuildPart is one taken part's result: its preview service once
@@ -468,11 +543,13 @@ func (c Client) FinishPreviewBuild(ctx context.Context, id string, result Previe
 	return answer, err
 }
 
-// ChangeEdit sets an open change's title or description.
+// ChangeEdit sets an open change's title or description. ExpectedHeads pins
+// a description to the heads it describes, the revision's heads: HQ refuses
+// another repository set or head (409, reason "head_moved").
 type ChangeEdit struct {
-	Title        *string `json:"title,omitempty"`
-	Body         *string `json:"body,omitempty"`
-	ExpectedHead string  `json:"expectedHead,omitempty"`
+	Title         *string           `json:"title,omitempty"`
+	Body          *string           `json:"body,omitempty"`
+	ExpectedHeads map[string]string `json:"expectedHeads,omitempty"`
 }
 
 // EditChange retitles or describes the Mate's open change number.

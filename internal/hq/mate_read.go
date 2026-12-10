@@ -3,6 +3,7 @@ package hq
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -98,13 +99,14 @@ func (r MateRead) Repo(name string) (*MateRepo, bool) {
 }
 
 // Changes returns the entries that decoded, including when some of the
-// requested repository's entries were unread. An empty repo selects them all.
+// requested repository's entries were unread: those touching repo, every
+// one for "".
 func (r MateRead) Changes(repo string) (changes []MateChange, complete bool) {
 	if repo == "" {
 		return r.state.Changes, r.known("changes") && len(r.state.unreadChanges) == 0
 	}
 	for _, change := range r.state.Changes {
-		if change.Repo == repo {
+		if change.Touches(repo) {
 			changes = append(changes, change)
 		}
 	}
@@ -132,11 +134,11 @@ func (r MateRead) ChangeOn(repo, branch string) (*MateChange, bool) {
 	return r.state.ChangeOn(repo, branch)
 }
 
-func (r MateRead) Change(repo string, number int) (*MateChange, bool) {
+func (r MateRead) Change(number int) (*MateChange, bool) {
 	if !r.known("changes") {
 		return nil, false
 	}
-	return r.state.Change(repo, number)
+	return r.state.Change(number)
 }
 
 func (r MateRead) Chief() (*Chief, bool) { return r.state.Chief, r.Kind == MateHeard }
@@ -172,17 +174,21 @@ func (r MateRead) NewWorkStart() (string, bool) {
 }
 
 type unreadChange struct {
-	repo, branch string
-	number       int
-	err          error
+	repos  []string
+	branch string
+	number int
+	err    error
 }
 
 func (c unreadChange) matchesRepo(repo string) bool {
-	return repo == "" || c.repo == "" || c.repo == repo
+	return repo == "" || len(c.repos) == 0 || slices.Contains(c.repos, repo)
 }
 
-// ChangeOn is the latest decoded change on the branch, when the read can
-// establish which change is newest. A known nil means the list has no match.
+// ChangeOn is the latest decoded change on the branch that touches repo
+// ("": whichever repositories it touches), when the read can establish
+// which change is newest. A known nil means the list has no match. A branch
+// names one open change in the application, so the open one on a branch
+// touches every repository of the branch's group that opened it.
 func (s MateState) ChangeOn(repo, branch string) (*MateChange, bool) {
 	if s.unread["changes"] != nil {
 		return nil, false
@@ -190,7 +196,7 @@ func (s MateState) ChangeOn(repo, branch string) (*MateChange, bool) {
 	var newest *MateChange
 	for i := range s.Changes {
 		change := &s.Changes[i]
-		if change.Repo == repo && strings.TrimPrefix(change.Branch, "refs/heads/") == branch && (newest == nil || change.Number > newest.Number) {
+		if (repo == "" || change.Touches(repo)) && strings.TrimPrefix(change.Branch, "refs/heads/") == branch && (newest == nil || change.Number > newest.Number) {
 			newest = change
 		}
 	}
@@ -203,18 +209,20 @@ func (s MateState) ChangeOn(repo, branch string) (*MateChange, bool) {
 	return newest, true
 }
 
-func (s MateState) Change(repo string, number int) (*MateChange, bool) {
+// Change is the decoded change number: a number names one change in the
+// application, whichever repositories it touches.
+func (s MateState) Change(number int) (*MateChange, bool) {
 	if s.unread["changes"] != nil {
 		return nil, false
 	}
 	for _, entry := range s.unreadChanges {
-		if entry.matchesRepo(repo) && (entry.number == 0 || entry.number == number) {
+		if entry.number == 0 || entry.number == number {
 			return nil, false
 		}
 	}
 	for i := range s.Changes {
 		change := &s.Changes[i]
-		if change.Repo == repo && change.Number == number {
+		if change.Number == number {
 			return change, true
 		}
 	}

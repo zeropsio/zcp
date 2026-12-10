@@ -31,15 +31,19 @@ func (w HQWaitingLine) Words() string {
 		w.Branch, w.Title, w.Branch, w.Title, w.Branch)
 }
 
-// HQChangeLine is one change: its number and branch, its standing (ready or
+// HQChangeLine is one change: its number and branch, the repositories it
+// touches when several, its standing (ready or
 // draft, behind main, conflicting; an old one's age), and the leases on its
 // branch, by alias. Merged is a change HQ merged since zcp last told it: its
 // leases hold merged work. LandedWith is, on a change HQ closed because
 // another change's landing carried all of it to main, that change's number:
 // its work is on main as a merged one's is; 0 otherwise.
 type HQChangeLine struct {
-	Number     int      `json:"number"`
-	Branch     string   `json:"branch"`
+	Number int    `json:"number"`
+	Branch string `json:"branch"`
+	// Repos are the repositories the change touches where it touches
+	// several; absent for one, which is its line's repository.
+	Repos      []string `json:"repos,omitempty"`
 	Labels     []string `json:"labels"`
 	Leases     []string `json:"leases"`
 	Merged     bool     `json:"merged"`
@@ -92,6 +96,15 @@ func changeStandingLabel(subject string, side *hq.StandingSide, checks string) s
 	return label
 }
 
+// Across names the repositories the change touches where it touches
+// several — " across app + api" — and nothing for one.
+func (c HQChangeLine) Across() string {
+	if len(c.Repos) < 2 {
+		return ""
+	}
+	return " across " + strings.Join(c.Repos, " + ")
+}
+
 // Landing is how the change's work reached main, in the words a person reads
 // — "merged", or "merged as part of #N" for one another change's landing
 // carried; "" while it has not.
@@ -133,6 +146,7 @@ func renderHQChanges(b *strings.Builder, env StateEnvelope) {
 			if c.Branch == "" {
 				item = fmt.Sprintf("#%d", c.Number)
 			}
+			item += c.Across()
 			if len(c.Labels) > 0 {
 				item += " (" + strings.Join(c.Labels, " · ") + ")"
 			}

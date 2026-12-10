@@ -158,9 +158,8 @@ func TestObserve_Environments_CurrentChanges(t *testing.T) {
 			stateDir := t.TempDir()
 			ready := false
 			if err := workflow.RecordHQChange(stateDir, workflow.HQChange{
-				AppID: "a1", Repo: "group", Number: 1, Branch: "setup",
-				Told: &workflow.HQChangeTold{Ready: &ready},
-			}); err != nil {
+				AppID: "a1", Repos: []string{"group"}, Number: 1, Branch: "setup",
+				Told: &workflow.HQChangeTold{Ready: &ready}}); err != nil {
 				t.Fatal(err)
 			}
 			// HQ answers the Mate's state while it answers at all.

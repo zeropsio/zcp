@@ -162,8 +162,8 @@ func TestPreviewInventory_RBInventory_RequiresEveryDeclaredStage(t *testing.T) {
 			if err != nil {
 				return
 			}
-			got := make([]hq.PreviewPart, 0, len(bindings))
-			for _, binding := range bindings {
+			got := make([]hq.PreviewPart, 0, len(bindings.bindings))
+			for _, binding := range bindings.bindings {
 				got = append(got, binding.part)
 			}
 			if !reflect.DeepEqual(got, tc.want) {
@@ -418,7 +418,7 @@ func (c *stateReadCount) reads() int {
 	return c.n
 }
 
-// witness: internal/tools/hq_change_description.go | ExpectedHead: head → ExpectedHead: ""
+// witness: internal/tools/hq_change_description.go | ExpectedHeads: heads → ExpectedHeads: nil
 func TestDescriptionEdit_RBDescribeHead_BindsWordsToCommit(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -429,8 +429,8 @@ func TestDescriptionEdit_RBDescribeHead_BindsWordsToCommit(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got := descriptionEdit(tc.body, tc.title, tc.head)
-			if got.ExpectedHead != tc.head || got.Body == nil || *got.Body != tc.body || (tc.title == "" && got.Title != nil) || (tc.title != "" && (got.Title == nil || *got.Title != tc.title)) {
+			got := descriptionEdit(tc.body, tc.title, map[string]string{"code": tc.head})
+			if got.ExpectedHeads["code"] != tc.head || got.Body == nil || *got.Body != tc.body || (tc.title == "" && got.Title != nil) || (tc.title != "" && (got.Title == nil || *got.Title != tc.title)) {
 				t.Fatalf("description edit = %+v, want body, title and expected head for %s", got, tc.head)
 			}
 		})
@@ -649,8 +649,8 @@ func previewTestServices(mock *platform.Mock, services ...platform.ServiceStack)
 func previewTestRun(t *testing.T, d devGitDeps, report *previewReport, source ops.DeploySource) previewRun {
 	t.Helper()
 	build := previewTestState(t, hqtest.PreviewBuilding).Mate.PreviewBuilds[0]
-	return previewRun{d: d, work: &previewWork{app: "app", build: build}, main: build.Main, app: "app",
-		merged: source, plain: source, pools: map[string]string{}, report: report}
+	return previewRun{d: d, work: &previewWork{app: "app", build: build}, repos: build.Repos, trees: map[string]string{}, app: "app",
+		merged: map[string]ops.DeploySource{"code": source}, plain: source, pools: map[string]string{}, report: report}
 }
 
 func previewTestDeps(t *testing.T) devGitDeps {
@@ -674,12 +674,12 @@ func TestPreviewAdmission_RBAdmission_QueueStartsTheExactBuild(t *testing.T) {
 		build hq.PreviewBuild
 		want  previewAction
 	}{
-		{"described change alone", hq.PreviewBuild{Repo: "code", Head: queued.Head, Origin: "accept", State: "queued"}, previewIgnore},
+		{"described change alone", hq.PreviewBuild{Origin: "accept", State: "queued", Repos: queued.Repos}, previewIgnore},
 		{"queued Accept", queued, previewTake},
-		{"queued Rebuild", hq.PreviewBuild{ID: queued.ID, Repo: queued.Repo, Head: queued.Head, Origin: "rebuild", State: "queued"}, previewTake},
-		{"work origin", hq.PreviewBuild{ID: queued.ID, Repo: queued.Repo, Head: queued.Head, Origin: "work", State: "queued"}, previewIgnore},
+		{"queued Rebuild", hq.PreviewBuild{ID: queued.ID, Origin: "rebuild", State: "queued", Repos: queued.Repos}, previewTake},
+		{"work origin", hq.PreviewBuild{ID: queued.ID, Origin: "work", State: "queued", Repos: queued.Repos}, previewIgnore},
 		{"existing take", building, previewResume},
-		{"stopped", hq.PreviewBuild{ID: queued.ID, Repo: queued.Repo, Head: queued.Head, Origin: "accept", State: "stopped"}, previewIgnore},
+		{"stopped", hq.PreviewBuild{ID: queued.ID, Origin: "accept", State: "stopped", Repos: queued.Repos}, previewIgnore},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -690,7 +690,7 @@ func TestPreviewAdmission_RBAdmission_QueueStartsTheExactBuild(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/review_build_run.go | take := hq.PreviewBuildTake{Head: build.Head, Parts: parts} → take := hq.PreviewBuildTake{Head: build.Main, Parts: parts}
+// witness: internal/tools/review_build_take.go | repos[i] = hq.BuildRepo{Repo: r.Repo, Head: r.Head, Main: previewMain(read, r.Repo)} → repos[i] = hq.BuildRepo{Repo: r.Repo, Head: r.Main, Main: previewMain(read, r.Repo)}
 func TestPreviewTake_RBEmpty_StageLessAcceptCarriesSnapshot(t *testing.T) {
 	t.Parallel()
 	for _, origin := range []string{"accept", "rebuild"} {
@@ -700,7 +700,7 @@ func TestPreviewTake_RBEmpty_StageLessAcceptCarriesSnapshot(t *testing.T) {
 			build := state.Mate.PreviewBuilds[0]
 			// The change's mutable head is deliberately different from the queued head.
 			other := "newer-draft"
-			state.Mate.Changes[0].Head = &other
+			state.Mate.Changes[0].Repos[0].Head = &other
 			var calls int
 			client := previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
 				calls++
@@ -708,13 +708,13 @@ func TestPreviewTake_RBEmpty_StageLessAcceptCarriesSnapshot(t *testing.T) {
 				if err := json.NewDecoder(req.Body).Decode(&take); err != nil {
 					return nil, err
 				}
-				if req.Method != http.MethodPost || req.URL.Path != "/api/mate/preview-builds/build-1/take" || take.Head != hqtest.PreviewHead || take.Main != hqtest.PreviewMain || take.Parts == nil || len(take.Parts) > 0 || take.Snapshot == nil || take.Snapshot.VaultDigest == "" {
+				if req.Method != http.MethodPost || req.URL.Path != "/api/mate/preview-builds/build-1/take" || !slices.Equal(take.Repos, []hq.BuildRepo{{Repo: "code", Head: hqtest.PreviewHead, Main: hqtest.PreviewMain}}) || take.Parts == nil || len(take.Parts) > 0 || take.Snapshot == nil || take.Snapshot.VaultDigest == "" {
 					t.Errorf("Take = %s %s %+v", req.Method, req.URL.Path, take)
 				}
 				return previewTestAnswer(hqtest.PreviewTakenEmpty), nil
 			})
 			d := previewTestDeps(t)
-			err := executePreviewBuild(t.Context(), d, client, previewTestWork(state, build), nil)
+			err := executePreviewBuild(t.Context(), d, client, previewTestWork(state, build), previewPrepared{})
 			if err != nil || calls != 1 {
 				t.Fatalf("empty Take made %d calls: %v", calls, err)
 			}
@@ -722,7 +722,7 @@ func TestPreviewTake_RBEmpty_StageLessAcceptCarriesSnapshot(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/review_build_take.go | current.Head == take.Head → current.Head != take.Head
+// witness: internal/tools/review_build_take.go | current != nil && slices.Equal(current.Repos, take.Repos) → current != nil && !slices.Equal(current.Repos, take.Repos)
 func TestPreviewTake_RBReceipt_AnUnansweredTakeUsesHQsState(t *testing.T) {
 	t.Parallel()
 	for _, reply := range []string{"lost answer", "gateway error", "HQ refused"} {
@@ -730,7 +730,7 @@ func TestPreviewTake_RBReceipt_AnUnansweredTakeUsesHQsState(t *testing.T) {
 			t.Parallel()
 			state := previewTestState(t, hqtest.PreviewQueued)
 			build := state.Mate.PreviewBuilds[0]
-			take := hq.PreviewBuildTake{Head: build.Head, Main: hqtest.PreviewMain, Parts: []hq.PreviewPart{previewTestBinding().part}}
+			take := hq.PreviewBuildTake{Parts: []hq.PreviewPart{previewTestBinding().part}}
 			calls := 0
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
@@ -757,7 +757,7 @@ func TestPreviewTake_RBReceipt_AnUnansweredTakeUsesHQsState(t *testing.T) {
 			work := previewTestWork(state, build)
 			work.read = state.read
 			work.changed = ended
-			receipt, err := previewTakeReceipt(ctx, client, work, &take)
+			receipt, err := previewTakeReceipt(ctx, client, work, &take, nil)
 			if calls != 1 || (err != nil) != (reply == "HQ refused") {
 				t.Fatalf("Take calls %d, receipt %+v, error %v", calls, receipt, err)
 			}
@@ -796,10 +796,10 @@ func TestPreviewTake_RBTakeRetry_PreWriteFailureRetriesWithCurrentMain(t *testin
 					if err := json.NewDecoder(req.Body).Decode(&take); err != nil {
 						return nil, err
 					}
-					if req.URL.Path != "/api/mate/preview-builds/build-1/take" || take.Head != build.Head {
+					if req.URL.Path != "/api/mate/preview-builds/build-1/take" || len(take.Repos) != 1 || take.Repos[0].Head != build.Repos[0].Head {
 						t.Errorf("request changed build identity: %s, %+v", req.URL.Path, take)
 					}
-					mains = append(mains, take.Main)
+					mains = append(mains, take.Repos[0].Main)
 					if len(mains) > tc.failedWrites {
 						return previewTestAnswer(hqtest.PreviewTaken), nil
 					}
@@ -817,8 +817,8 @@ func TestPreviewTake_RBTakeRetry_PreWriteFailureRetriesWithCurrentMain(t *testin
 					waits = append(waits, at.Sub(start))
 					return nil
 				}
-				take := hq.PreviewBuildTake{Head: build.Head, Parts: []hq.PreviewPart{previewTestBinding().part}}
-				receipt, err := previewTakeReceipt(t.Context(), client, work, &take)
+				take := hq.PreviewBuildTake{Parts: []hq.PreviewPart{previewTestBinding().part}}
+				receipt, err := previewTakeReceipt(t.Context(), client, work, &take, nil)
 				if (err != nil) != tc.wantErr || !tc.wantErr && receipt.TakeID != "take-1" {
 					t.Fatalf("Take = %+v, %v", receipt, err)
 				}
@@ -954,7 +954,7 @@ func TestPreviewSnapshot_RBSnapshot_FinishCarriesOnlyAnOpaqueVaultDigest(t *test
 			t.Fatal(err)
 		}
 		expected := previewSnapshot([]hq.PreviewBuildService{{Name: "apistage", Type: "nodejs", Version: "22"}}, []previewVaultRevision{{scope: "project", id: "row-1", at: revision}})
-		body, err := json.Marshal(hq.PreviewBuildFinish{TakeID: "take-1", Head: hqtest.PreviewHead, Outcome: "passed", Snapshot: snapshot})
+		body, err := json.Marshal(hq.PreviewBuildFinish{TakeID: "take-1", Repos: []hq.FinishRepo{{Repo: "code", Head: hqtest.PreviewHead}}, Outcome: "passed", Snapshot: snapshot})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1362,7 +1362,7 @@ func TestPreviewBuild_RBResumeProgress_InheritedTake_ContinuesRecordedSteps(t *t
 				}
 			})
 			d.httpClient = doer
-			result, err := runPreviewBuild(t.Context(), d, previewTestHQ(t, doer), previewTestWork(state, build), []previewBinding{api, worker})
+			result, err := runPreviewBuild(t.Context(), d, previewTestHQ(t, doer), previewTestWork(state, build), previewPrepared{bindings: []previewBinding{api, worker}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1512,14 +1512,14 @@ func TestPreviewBuild_RBResumeSubmit_MissingCandidate_SubmitsOnTheTakenStages(t 
 				last: hq.PreviewBuildProgress{TakeID: "take-1", Steps: []hq.PreviewBuildStep{{Part: binding.part.Part, Phase: "build", State: "started"}}}}
 			source := reviewTestSource{yaml: "zerops: [{setup: api}]"}
 			run := previewTestRun(t, d, &report, source)
-			result := hq.PreviewBuildFinish{TakeID: "take-1", Head: hqtest.PreviewHead,
+			result := hq.PreviewBuildFinish{TakeID: "take-1", Repos: []hq.FinishRepo{{Repo: "code", Head: hqtest.PreviewHead}},
 				Parts: []hq.PreviewBuildPart{{PreviewPart: binding.part, Outcome: previewNotRun}}}
 			runErr := run.run(t.Context(), []previewBinding{binding}, &result)
 			if _, err := report.complete(t.Context(), result, runErr); err != nil {
 				t.Fatal(err)
 			}
 			active := stage.service.ActiveAppVersion
-			if finish.Outcome != hq.PreviewBuildPassed || finish.TakeID != "take-1" || finish.BuiltTree != reviewTestTree ||
+			if finish.Outcome != hq.PreviewBuildPassed || finish.TakeID != "take-1" || finish.Repos[0].BuiltTree != reviewTestTree ||
 				len(finish.Parts) != 1 || active == nil || finish.Parts[0].AppVersionID != active.ID {
 				t.Fatalf("inherited take finished as %+v, active version %+v", finish, active)
 			}
@@ -1533,7 +1533,7 @@ func TestPreviewBuild_RBUpdate_ATakeOfAnOlderZcp_IsReadByTheSameRows(t *testing.
 	t.Parallel()
 	// The record and the version name are what a zcp left at HQ and on the
 	// change's preview before a restart: the build waited for Zerops.
-	const record = `{"id":"build-1","repo":"code","number":7,"head":"` + hqtest.PreviewHead + `","main":"` + hqtest.PreviewMain + `","origin":"accept","state":"building","takeId":"take-1",
+	const record = `{"id":"build-1","number":7,"repos":[{"repo":"code","head":"` + hqtest.PreviewHead + `","main":"` + hqtest.PreviewMain + `"}],"origin":"accept","state":"building","takeId":"take-1",
 		"wait":"unavailable","retryAt":"2026-11-28T12:05:00Z","steps":[{"part":"apistage","phase":"build","state":"started"}],
 		"parts":[{"repo":"code","part":"apistage","setup":"api","role":"changed","outcome":"not_run"}],"at":"2026-11-28T12:00:00Z"}`
 	const name = "zcp preview c43f2594b55aadb244b9da7eda2e3c27"
@@ -1575,10 +1575,10 @@ func TestPreviewBuild_RBUpdate_ATakeOfAnOlderZcp_IsReadByTheSameRows(t *testing.
 			work := previewTestWork(previewTestState(t, record), previewTestState(t, record).Mate.PreviewBuilds[0])
 			report := previewReport{hq: previewTestHQ(t, doer), buildID: "build-1", waits: &work.waits,
 				last: hq.PreviewBuildProgress{TakeID: work.build.TakeID, Steps: work.build.Steps}}
-			run := previewRunOf(t.Context(), d, work, work.build.Main, &report)
-			run.merged = reviewTestSource{yaml: "zerops: [{setup: api}]"}
+			run := previewRunOf(t.Context(), d, work, work.build.Repos, &report)
+			run.merged = map[string]ops.DeploySource{"code": reviewTestSource{yaml: "zerops: [{setup: api}]"}}
 			binding := previewTestBinding()
-			result, err := run.build(t.Context(), []previewBinding{binding}, hq.PreviewBuildFinish{TakeID: "take-1", Head: hqtest.PreviewHead,
+			result, err := run.build(t.Context(), []previewBinding{binding}, hq.PreviewBuildFinish{TakeID: "take-1", Repos: []hq.FinishRepo{{Repo: "code", Head: hqtest.PreviewHead}},
 				Parts: []hq.PreviewBuildPart{{PreviewPart: binding.part, Outcome: previewNotRun}}})
 			want := hq.PreviewBuildUnavailable
 			if tc.active {
@@ -1961,14 +1961,14 @@ func TestPreviewStage_RBPublicAccess_FinishReportsTheDeployedAddress(t *testing.
 			run.subdomainHost = "test.prg1.zerops.app"
 			binding := previewTestBinding()
 			binding.stage.Ports, binding.http = ports, true
-			result := hq.PreviewBuildFinish{TakeID: "take-1", Head: hqtest.PreviewHead, Parts: []hq.PreviewBuildPart{{PreviewPart: binding.part}}}
+			result := hq.PreviewBuildFinish{TakeID: "take-1", Repos: []hq.FinishRepo{{Repo: "code", Head: hqtest.PreviewHead}}, Parts: []hq.PreviewBuildPart{{PreviewPart: binding.part}}}
 			runErr := run.run(t.Context(), []previewBinding{binding}, &result)
 			if _, err := report.complete(t.Context(), result, runErr); err != nil {
 				t.Fatal(err)
 			}
 			part := finished.Parts[0]
 			if finished.Outcome != tc.want || client.creates != 1 || stage.enabledBeforeDeploy || part.AppVersionID != stage.service.ActiveAppVersion.ID ||
-				part.PreviewPart != binding.part || part.Service != "apic7" || part.Commit != hqtest.PreviewHead || part.Main != hqtest.PreviewMain {
+				!reflect.DeepEqual(part.PreviewPart, binding.part) || part.Service != "apic7" || part.Commit != hqtest.PreviewHead || part.Main != hqtest.PreviewMain {
 				t.Fatalf("finish = %s with %+v after %d submissions, want %s for the deployed candidate", finished.Outcome, part, client.creates, tc.want)
 			}
 			if tc.want != hq.PreviewBuildPassed {
@@ -2131,7 +2131,7 @@ func TestPreviewBuild_RBSource_UnreachableGit_ReportsTheSourceFailure(t *testing
 					log:   func(line string) { journal = append(journal, line) }}
 				run := previewTestRun(t, d, &report, source)
 				binding := previewTestBinding()
-				result := hq.PreviewBuildFinish{TakeID: "take-1", Head: hqtest.PreviewHead,
+				result := hq.PreviewBuildFinish{TakeID: "take-1", Repos: []hq.FinishRepo{{Repo: "code", Head: hqtest.PreviewHead}},
 					Parts: []hq.PreviewBuildPart{{PreviewPart: binding.part, Outcome: previewNotRun}}}
 				runErr := run.run(t.Context(), []previewBinding{binding}, &result)
 				if _, err := report.complete(t.Context(), result, runErr); err != nil {
@@ -2192,7 +2192,7 @@ func TestPreviewWatch_RBUnreadStages_ATakenBuildEndsWithItsFinish(t *testing.T) 
 		go o.run(ctx, changed, nil)
 		time.Sleep(22 * time.Minute)
 		synctest.Wait()
-		want := hq.PreviewBuildFinish{TakeID: "take-1", Head: hqtest.PreviewHead, Outcome: hq.PreviewBuildUnavailable, Reason: "the part set could not be read",
+		want := hq.PreviewBuildFinish{TakeID: "take-1", Repos: []hq.FinishRepo{{Repo: "code", Head: hqtest.PreviewHead}}, Outcome: hq.PreviewBuildUnavailable, Reason: "the part set could not be read",
 			Parts: []hq.PreviewBuildPart{{PreviewPart: build.Parts[0].PreviewPart, Outcome: "not_run"}}}
 		select {
 		case result := <-finished:
@@ -2418,7 +2418,7 @@ func TestPreviewFinish_RBFinish_ReplaysTheSameResult(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
-				result := hq.PreviewBuildFinish{TakeID: "take-1", Head: hqtest.PreviewHead, Outcome: hq.PreviewBuildPassed, BuiltTree: "tree",
+				result := hq.PreviewBuildFinish{TakeID: "take-1", Repos: []hq.FinishRepo{{Repo: "code", Head: hqtest.PreviewHead, BuiltTree: "tree"}}, Outcome: hq.PreviewBuildPassed,
 					Parts: []hq.PreviewBuildPart{{PreviewPart: previewTestBinding().part, Outcome: "ok"}}, Snapshot: previewSnapshot([]hq.PreviewBuildService{}, nil)}
 				var recorded []byte
 				var settled hq.PreviewBuildState
@@ -2437,7 +2437,7 @@ func TestPreviewFinish_RBFinish_ReplaysTheSameResult(t *testing.T) {
 						if err := json.Unmarshal(body, &finish); err != nil {
 							return nil, err
 						}
-						if finish.Outcome != hq.PreviewBuildUnavailable || finish.TakeID != result.TakeID || finish.Head != result.Head || finish.Reason == "" {
+						if finish.Outcome != hq.PreviewBuildUnavailable || finish.TakeID != result.TakeID || len(finish.Repos) != 1 || finish.Repos[0].Head != result.Repos[0].Head || finish.Repos[0].BuiltTree != "" || finish.Reason == "" {
 							t.Errorf("unavailable settlement = %+v", finish)
 						}
 						settled = finish.Outcome
@@ -2550,7 +2550,7 @@ func TestPreviewBuild_RBSettlement_ReportsTheObservedResult(t *testing.T) {
 				run := previewTestRun(t, d, &report, source)
 				binding := previewTestBinding()
 				binding.http = true
-				result := hq.PreviewBuildFinish{TakeID: "take-1", Head: hqtest.PreviewHead,
+				result := hq.PreviewBuildFinish{TakeID: "take-1", Repos: []hq.FinishRepo{{Repo: "code", Head: hqtest.PreviewHead}},
 					Parts: []hq.PreviewBuildPart{{PreviewPart: binding.part, Outcome: previewNotRun}}}
 				runErr := run.run(t.Context(), []previewBinding{binding}, &result)
 				settled, err := report.complete(t.Context(), result, runErr)
@@ -2562,12 +2562,12 @@ func TestPreviewBuild_RBSettlement_ReportsTheObservedResult(t *testing.T) {
 					return
 				}
 				if err != nil || settled.Outcome != tc.want || finish.Outcome != tc.want || finish.TakeID != "take-1" ||
-					finish.Head != hqtest.PreviewHead || len(finish.Parts) != 1 {
+					len(finish.Repos) != 1 || finish.Repos[0].Head != hqtest.PreviewHead || len(finish.Parts) != 1 {
 					t.Fatalf("HQ received %+v, runner settled as %q, error %v", finish, settled.Outcome, err)
 				}
 				part := finish.Parts[0]
 				active := stage.service.ActiveAppVersion
-				if part.PreviewPart != binding.part || part.Outcome != tc.partOutcome || active == nil || part.AppVersionID != active.ID {
+				if !reflect.DeepEqual(part.PreviewPart, binding.part) || part.Outcome != tc.partOutcome || active == nil || part.AppVersionID != active.ID {
 					t.Fatalf("HQ received part %+v for the deployed candidate", part)
 				}
 				if tc.refusal != "progress" {
@@ -2581,7 +2581,7 @@ func TestPreviewBuild_RBSettlement_ReportsTheObservedResult(t *testing.T) {
 					}
 				}
 				if tc.want == hq.PreviewBuildPassed {
-					if finish.BuiltTree != reviewTestTree || finish.Snapshot == nil ||
+					if finish.Repos[0].BuiltTree != reviewTestTree || finish.Snapshot == nil ||
 						part.Probe == nil || part.Probe.URL != address || part.Probe.Status == nil || *part.Probe.Status != http.StatusOK {
 						t.Fatalf("HQ received a pass without the deployed tree, snapshot or HTTP 200 probe: %+v", finish)
 					}
@@ -2591,7 +2591,7 @@ func TestPreviewBuild_RBSettlement_ReportsTheObservedResult(t *testing.T) {
 				logged := slices.ContainsFunc(journal, func(line string) bool {
 					return strings.Contains(line, "build-1") && strings.Contains(line, tc.wantReason) && strings.Contains(line, "400 invalid")
 				})
-				if !logged || !strings.Contains(finish.Reason, tc.wantReason) || finish.BuiltTree != "" || finish.Snapshot != nil || part.Probe != nil {
+				if !logged || !strings.Contains(finish.Reason, tc.wantReason) || finish.Repos[0].BuiltTree != "" || finish.Snapshot != nil || part.Probe != nil {
 					t.Fatalf("HQ received failure %+v, journal %q", finish, journal)
 				}
 				t.Logf("HQ received %q for %s and the journal captured the reporting refusal", finish.Outcome, finish.Reason)
@@ -2600,7 +2600,7 @@ func TestPreviewBuild_RBSettlement_ReportsTheObservedResult(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/review_build_watch.go | if action == previewTake && (o.turnHeld() || previewMain(read, build.Repo) == "" || !o.mains.settled(read)) { → if action == previewTake && (previewMain(read, build.Repo) == "" || !o.mains.settled(read)) {
+// witness: internal/tools/review_build_watch.go | if action == previewTake && (o.turnHeld() || slices.ContainsFunc( → if action == previewTake && (slices.ContainsFunc(
 func TestPreviewWatch_RBRelink_ReturnClaimsQueuedBuildsOldestFirst(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -2952,7 +2952,7 @@ func TestPreviewWatch_RBStateRead_UnreadStateIsJournaled(t *testing.T) {
 	}
 }
 
-// witness: internal/hq/self.go | AcceptedHead    *string `json:"acceptedHead"` → AcceptedHead    *string `json:"accepted"`
+// witness: internal/hq/self.go | AcceptedHead *string `json:"acceptedHead"` → AcceptedHead *string `json:"accepted"`
 func TestPreviewState_RBWire_AcceptedHeadAndQueuedBuildAreIndependent(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -2964,7 +2964,7 @@ func TestPreviewState_RBWire_AcceptedHeadAndQueuedBuildAreIndependent(t *testing
 		{`"` + hqtest.PreviewHead + `"`, "", true},
 	} {
 		state := previewTestState(t, tc.builds)
-		raw := `[{"repo":"code","number":7,"branch":"feature","state":"open","head":"` + hqtest.PreviewHead + `","acceptedHead":` + tc.accepted + `}]`
+		raw := `[{"number":7,"repos":[{"repo":"code","head":"` + hqtest.PreviewHead + `","acceptedHead":` + tc.accepted + `}],"branch":"feature","state":"open"}]`
 		if err := json.Unmarshal([]byte(raw), &state.Mate.Changes); err != nil {
 			t.Fatal(err)
 		}
@@ -2972,7 +2972,7 @@ func TestPreviewState_RBWire_AcceptedHeadAndQueuedBuildAreIndependent(t *testing
 		if !heard {
 			t.Fatal("the test state was not heard")
 		}
-		if (current.Changes[0].AcceptedHead != nil) != tc.hasAcceptedHead || len(current.PreviewBuilds) != (map[bool]int{false: 0, true: 1})[tc.builds != ""] {
+		if (current.Changes[0].Repos[0].AcceptedHead != nil) != tc.hasAcceptedHead || len(current.PreviewBuilds) != (map[bool]int{false: 0, true: 1})[tc.builds != ""] {
 			t.Errorf("state with %s and %s: %+v", tc.accepted, tc.builds, current)
 		}
 	}
@@ -3218,7 +3218,7 @@ func TestPreviewBuild_RBShrank_APassDeletesThePreviewsOfUntakenParts(t *testing.
 			}), buildID: "build-1", waits: &previewWaits{}, last: hq.PreviewBuildProgress{TakeID: "take-1"}}
 			run := previewTestRun(t, d, &report, reviewTestSource{yaml: "zerops: [{setup: api}]"})
 			binding := previewTestBinding()
-			result := hq.PreviewBuildFinish{TakeID: "take-1", Head: hqtest.PreviewHead, Parts: []hq.PreviewBuildPart{{PreviewPart: binding.part, Outcome: previewNotRun}}}
+			result := hq.PreviewBuildFinish{TakeID: "take-1", Repos: []hq.FinishRepo{{Repo: "code", Head: hqtest.PreviewHead}}, Parts: []hq.PreviewBuildPart{{PreviewPart: binding.part, Outcome: previewNotRun}}}
 			if err := run.run(t.Context(), []previewBinding{binding}, &result); err != nil {
 				t.Fatal(err)
 			}

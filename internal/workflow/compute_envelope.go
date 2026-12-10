@@ -387,7 +387,7 @@ func removeOpenedLeaseStarts(stateDir string, id hq.Identity, records []LeaseSna
 		app, repo := r.HQ.AppID, r.HQ.Repo
 		change, known := read.ChangeOn(repo, r.Branch)
 		if slices.ContainsFunc(kept, func(c HQChange) bool {
-			return c.AppID == app && c.Repo == repo && c.Branch == r.Branch
+			return c.AppID == app && c.Touches(repo) && c.Branch == r.Branch
 		}) || (application != nil && *application == app && known && change != nil) {
 			r.Start = nil
 		}

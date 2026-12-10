@@ -78,7 +78,7 @@ func TestWhere_WGTask_UsesEachBoundLeasesTask(t *testing.T) {
 func TestWhere_WGStanding_ListsOnlyOpenChanges(t *testing.T) {
 	t.Parallel()
 	app := "app-1"
-	change := workflow.HQChange{AppID: app, Repo: "app", Number: 7, Branch: "feature", Told: &workflow.HQChangeTold{State: hq.ChangeOpen}}
+	change := workflow.HQChange{AppID: app, Repos: []string{"app"}, Number: 7, Branch: "feature", Told: &workflow.HQChangeTold{State: hq.ChangeOpen}}
 	at := time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)
 	header := "Where the work stands, read by zcp at 2026-11-25T12:00:00Z. A tool result you received after that is newer.\nchange #7 feature: no working copy"
 	for _, tc := range []struct {
@@ -91,7 +91,7 @@ func TestWhere_WGStanding_ListsOnlyOpenChanges(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			state := &hq.MateState{AppID: &app, Changes: []hq.MateChange{{Repo: "app", Number: 7, Branch: "feature", State: tc.state}}}
+			state := &hq.MateState{AppID: &app, Changes: []hq.MateChange{{Number: 7, Branch: "feature", State: tc.state, Repos: []hq.ChangeRepo{{Repo: "app"}}}}}
 			line, _, _ := changeLineNow(change, state)
 			wire, err := json.Marshal(line)
 			if err != nil || line.Open != tc.open || string(wire) != tc.wire {
@@ -325,7 +325,7 @@ func TestWhere_WGGroup_UnreadOtherCopyPreventsHandover(t *testing.T) {
 	}}
 	branches := map[string]whereEvent{"pool-1": {value: "feature", head: head}, "pool-2": {err: errors.New("offline")}}
 	refs := map[string]whereEvent{"pool-1": {ref: &topology.BranchRef{Head: head, Published: true}}}
-	hqReads := map[string]whereEvent{"pool-1": {change: &hq.Change{Number: 7, Head: &head, Standing: hq.ChangeStanding{Draft: &hq.StandingSide{Kind: hq.DraftReady}}}}}
+	hqReads := map[string]whereEvent{"pool-1": {change: &hq.Change{Number: 7, Standing: hq.ChangeStanding{Draft: &hq.StandingSide{Kind: hq.DraftReady}}, Repos: []hq.ChangeRepo{{Repo: "app", Head: &head}}}}}
 	planWhereEdits(&facts, map[string]string{"pool-1": "app", "pool-2": "app"}, branches, refs, hqReads)
 	if got := facts.Copies[0].Step; got == nil || got.Action != "read" || got.Copy != "pool-2" {
 		t.Errorf("readable copy falsely handed over: %+v", got)
@@ -348,7 +348,7 @@ func TestWhere_WGFailureStep_FreshFailureReachesPlanner(t *testing.T) {
 			facts := workflow.WhereFacts{Copies: []workflow.WhereCopy{{Name: "appdev", Branch: "feature", HasHQ: true}}}
 			branches := map[string]whereEvent{"appdev": {value: "feature", head: tt.checkout}}
 			refs := map[string]whereEvent{"appdev": {ref: &topology.BranchRef{Head: tt.checkout, Published: true}}}
-			reads := map[string]whereEvent{"appdev": {change: &hq.Change{Number: 7, Head: &head, Standing: hq.ChangeStanding{Draft: &hq.StandingSide{Kind: hq.DraftFailed}}}}}
+			reads := map[string]whereEvent{"appdev": {change: &hq.Change{Number: 7, Standing: hq.ChangeStanding{Draft: &hq.StandingSide{Kind: hq.DraftFailed}}, Repos: []hq.ChangeRepo{{Repo: "app", Head: &head}}}}}
 			planWhereEdits(&facts, map[string]string{"appdev": "app"}, branches, refs, reads)
 			if step := facts.Copies[0].Step; step == nil || !strings.Contains(step.Words(), tt.want) {
 				t.Fatalf("step = %+v, want %q", step, tt.want)
@@ -390,7 +390,7 @@ func TestWhere_WGNoCopy_SelectsTheRepositorysDevHalf(t *testing.T) {
 			if tc.ready {
 				kind = hq.DraftReady
 			}
-			reads := map[string]whereEvent{"appdev": {change: &hq.Change{Number: 6, Head: &head, Standing: hq.ChangeStanding{Draft: &hq.StandingSide{Kind: kind}}}}}
+			reads := map[string]whereEvent{"appdev": {change: &hq.Change{Number: 6, Standing: hq.ChangeStanding{Draft: &hq.StandingSide{Kind: kind}}, Repos: []hq.ChangeRepo{{Repo: "classic", Head: &head}}}}}
 			if tc.branch == "main" {
 				ssh := &stubSSH{output: []byte(tc.baseRead)}
 				if tc.baseReadFails {
@@ -515,7 +515,7 @@ func TestDescription_WGPushedHead_DescribesTheBranchWhereItIsNotCheckedOut(t *te
 			if err != nil || workcopy.head != pushed || workcopy.branch != "older-draft" || workcopy.checkout != "newer-draft" || workcopy.dirty {
 				t.Fatalf("copy = %+v, %v; want older-draft at its pushed head, the checkout's newer-draft and its work left out", workcopy, err)
 			}
-			answer := `{"change":{"number":7,"repo":"app","branch":"older-draft","state":"open","head":"` + pushed + `","standing":{"draft":{"kind":"working"}}}}`
+			answer := `{"change":{"number":7,"repos":[{"repo":"app","head":"` + pushed + `"}],"branch":"older-draft","state":"open","standing":{"draft":{"kind":"working"}}}}`
 			doer := checkLogDoer(func(*http.Request) (*http.Response, error) {
 				return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(answer))}, nil
 			})
@@ -549,9 +549,9 @@ func TestDescribed_WGDescribedHead_OnlySameCommitHandedOver(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			current := &hq.Change{Number: 7, Head: &head, Standing: hq.ChangeStanding{Draft: &hq.StandingSide{Kind: hq.DraftReady}}}
+			current := &hq.Change{Number: 7, Standing: hq.ChangeStanding{Draft: &hq.StandingSide{Kind: hq.DraftReady}}, Repos: []hq.ChangeRepo{{Repo: "code", Head: &head}}}
 			answer := changeDescriptionResult{PullRequest: 7}
-			answer.handover(head, tc.step, current, nil, func() []topology.DevServerState { return nil })
+			answer.handover("code", head, tc.step, current, nil, func() []topology.DevServerState { return nil })
 			if got := strings.Contains(answer.Message, "End your turn"); got != tc.wantTurnEnd {
 				t.Fatalf("handover = %q, want end of turn: %v", answer.Message, tc.wantTurnEnd)
 			}
@@ -583,19 +583,19 @@ func TestDescription_WGKeptHead_ExplicitDescribeBindsWordsToNewHead(t *testing.T
 			if err := keepChangeDescription(dir, ref, pick, words, "title", tc.previousHead); err != nil {
 				t.Fatal(err)
 			}
-			before, found, err := workflow.ReadHQChange(dir, ref.AppID, ref.Repo, ref.Number)
+			before, found, err := workflow.ReadHQChange(dir, ref.AppID, ref.Number)
 			if err != nil || !found || before.Description == nil || before.Description.Text != words || before.Description.Head != tc.previousHead {
 				t.Fatalf("before new call: %+v, found %v, err %v", before.Description, found, err)
 			}
 			if err := keepChangeDescription(dir, ref, pick, words, "title", newHead); err != nil {
 				t.Fatal(err)
 			}
-			after, found, err := workflow.ReadHQChange(dir, ref.AppID, ref.Repo, ref.Number)
+			after, found, err := workflow.ReadHQChange(dir, ref.AppID, ref.Number)
 			if err != nil || !found || after.Description == nil || after.Description.Text != words || after.Description.Head != newHead {
 				t.Fatalf("after new call: %+v, found %v, err %v; want words at %s", after.Description, found, err, newHead)
 			}
-			edit := descriptionEdit(words, "title", newHead)
-			if edit.Body == nil || *edit.Body != words || edit.ExpectedHead != newHead {
+			edit := descriptionEdit(words, "title", map[string]string{ref.Repo: newHead})
+			if edit.Body == nil || *edit.Body != words || edit.ExpectedHeads[ref.Repo] != newHead {
 				t.Fatalf("description edit = %+v, want same words at %s", edit, newHead)
 			}
 		})
@@ -654,7 +654,7 @@ func TestDescription_WGAckHead_OldAcknowledgementKeepsNewWords(t *testing.T) {
 				t.Fatal(err)
 			}
 			forgetChangeDescription(dir, ref, "words", tc.ackHead)
-			change, found, err := workflow.ReadHQChange(dir, "app", "repo", 7)
+			change, found, err := workflow.ReadHQChange(dir, "app", 7)
 			if err != nil || !found || (change.Description != nil) != tc.wantKept {
 				t.Fatalf("stored description = %+v, found %v, err %v; want kept %v", change.Description, found, err, tc.wantKept)
 			}

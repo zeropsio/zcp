@@ -90,11 +90,11 @@ func TestSessionAnnotation_WDHandoff_OnlyStandaloneStageChange(t *testing.T) {
 				t.Fatal(err)
 			}
 			if tc.change != "" {
-				ledger := filepath.Join(dir, "hq", "changes", "app", tc.change)
+				ledger := filepath.Join(dir, "hq", "changes", "app")
 				if err := os.MkdirAll(ledger, 0o700); err != nil {
 					t.Fatal(err)
 				}
-				body := `{"appId":"app","repo":"` + tc.change + `","number":7,"branch":"feature","recordedAt":"2026-01-01T00:00:00Z"}`
+				body := `{"appId":"app","repos":["` + tc.change + `"],"number":7,"branch":"feature","recordedAt":"2026-01-01T00:00:00Z"}`
 				if err := os.WriteFile(filepath.Join(ledger, "7.json"), []byte(body), 0o600); err != nil {
 					t.Fatal(err)
 				}

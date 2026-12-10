@@ -17,9 +17,9 @@ import (
 // `main` moves only by HQ's merge, so the change is not a courtesy — it is
 // the ONLY way the Mate's code reaches it. The agent pushes a branch of its
 // own with plain git and opens that branch's change (open-change): one change
-// per branch in a repository. The change ledger (workflow.HQChange) keeps the
-// change by application, repository and number. The Mate's state in HQ says
-// what became of it.
+// per branch in the application, touching each repository it was opened
+// from. The change ledger (workflow.HQChange) keeps the change by application
+// and number. The Mate's state in HQ says what became of it.
 
 // hqBase is the branch a change lands on.
 const hqBase = "main"
@@ -35,11 +35,11 @@ func hqChanges(stateDir string) []workflow.HQChange {
 	return changes
 }
 
-// changesIn is changes of appID's repo, by number.
+// changesIn is the changes of appID that touch repo, by number.
 func changesIn(changes []workflow.HQChange, appID, repo string) []workflow.HQChange {
 	var out []workflow.HQChange
 	for _, c := range changes {
-		if c.AppID == appID && c.Repo == repo {
+		if c.AppID == appID && c.Touches(repo) {
 			out = append(out, c)
 		}
 	}
@@ -63,23 +63,25 @@ func mateChangeName(c hq.MateChange) string {
 	return changeName(c.Number, &c.Standing, c.AcceptedVersion > 0 || c.State == hq.ChangeMerged || c.CarriedBy() > 0)
 }
 
-// recordHQChange keeps change number of appID's repo, on branch, in the
-// ledger. A change on the branch ends its wait to open (HQWaitingOpen),
-// whoever's slot it took.
-func recordHQChange(stateDir, appID, repo string, number int, branch, title, source string, rev int64) error {
+// recordHQChange keeps appID's change number, on branch and touching repos,
+// in the ledger. A change on the branch ends its wait to open
+// (HQWaitingOpen) in each of them, whoever's slot it took.
+func recordHQChange(stateDir, appID string, repos []string, number int, branch, title, source string, rev int64) error {
 	if err := workflow.RecordHQChange(stateDir, workflow.HQChange{
-		AppID: appID, Repo: repo, Number: number, Branch: branch, Title: title, Source: source, StateRev: rev,
+		AppID: appID, Repos: repos, Number: number, Branch: branch, Title: title, Source: source, StateRev: rev,
 	}); err != nil {
 		return fmt.Errorf("record HQ entry #%d: %w", number, err)
 	}
-	if branch != "" {
-		_, _ = workflow.ForgetHQWaitingOpen(stateDir, appID, repo, branch)
+	for _, repo := range repos {
+		if branch != "" {
+			_, _ = workflow.ForgetHQWaitingOpen(stateDir, appID, repo, branch)
+		}
 	}
 	return nil
 }
 
 func rememberChangeRevision(stateDir string, ref changeRef, rev int64) error {
-	if err := workflow.UpsertHQChange(stateDir, ref.AppID, ref.Repo, ref.Number, func(c *workflow.HQChange, _ bool) error {
+	if err := workflow.UpsertHQChange(stateDir, ref.AppID, ref.Number, func(c *workflow.HQChange, _ bool) error {
 		c.StateRev = max(c.StateRev, rev)
 		return nil
 	}); err != nil {
@@ -88,15 +90,16 @@ func rememberChangeRevision(stateDir string, ref changeRef, rev int64) error {
 	return nil
 }
 
-// handedChangesIn is the open changes state says a person handed the Mate in
-// appID's repo, by number; none for a state of another application.
+// handedChangesIn is the open changes state says a person handed the Mate
+// that touch appID's repo, by number; none for a state of another
+// application.
 func handedChangesIn(state hq.MateState, appID, repo string) []hq.MateChange {
 	if state.AppID == nil || *state.AppID != appID {
 		return nil
 	}
 	var handed []hq.MateChange
 	for _, c := range state.Changes {
-		if c.Repo == repo && hq.ChangeIsOpen(c.State) && c.Handed {
+		if c.Touches(repo) && hq.ChangeIsOpen(c.State) && c.Handed {
 			handed = append(handed, c)
 		}
 	}
@@ -104,19 +107,19 @@ func handedChangesIn(state hq.MateState, appID, repo string) []hq.MateChange {
 	return handed
 }
 
-// handedWork says a handed change is the Mate's and where its work goes:
-// onto its branch, taken from HQ when its gone Mate pushed to it, cut from
-// main when nothing is there yet — where route runs the repository's git.
-func handedWork(route repoRoute, change hq.MateChange) string {
+// handedWork says a handed change is the Mate's and where its work in repo
+// goes: onto its branch, taken from HQ when its gone Mate pushed to it, cut
+// from main when nothing is there yet — where route runs repo's git.
+func handedWork(route repoRoute, repo string, change hq.MateChange) string {
 	branch := change.Branch
 	take := fmt.Sprintf("its work so far is on the branch %q: %s take that branch (%s)",
 		branch, route.where(), route.take(branch))
-	if change.Head == nil {
+	if in, _ := change.In(repo); in.Head == nil {
 		take = fmt.Sprintf("nothing is pushed to its branch %q yet: %s cut it from %q (%s)",
 			branch, route.where(), hqBase, route.cut(branch))
 	}
 	return fmt.Sprintf("%s in %q was handed to this Mate from a Mate that is gone — %s, carry the work on there and push to it (%s), never force-pushing",
-		mateChangeName(change), change.Repo, take, route.git("push origin "+branch))
+		mateChangeName(change), repo, take, route.git("push origin "+branch))
 }
 
 // hqTakeHanded keeps every change a person handed this Mate in appID's repo,
@@ -131,8 +134,8 @@ func hqTakeHanded(stateDir string, state hq.MateState, appID, repo string, kept 
 			continue
 		}
 		branch := handed.Branch
-		_ = recordHQChange(stateDir, appID, repo, handed.Number, branch, titleOf(handed), workflow.HQChangeFromHanded, 0)
-		lines = append(lines, handedWork(route, handed))
+		_ = recordHQChange(stateDir, appID, handed.RepoNames(), handed.Number, branch, titleOf(handed), workflow.HQChangeFromHanded, 0)
+		lines = append(lines, handedWork(route, repo, handed))
 	}
 	return lines
 }
@@ -172,7 +175,7 @@ func outcomeOf(state hq.MateState, c workflow.HQChange) (changeOutcome, *hq.Mate
 	if state.Rev < c.StateRev {
 		return changeUnknown, nil
 	}
-	s, known := state.Change(c.Repo, c.Number)
+	s, known := state.Change(c.Number)
 	switch {
 	case !known:
 		return changeUnknown, nil
@@ -204,21 +207,23 @@ func outcomeOf(state hq.MateState, c workflow.HQChange) (changeOutcome, *hq.Mate
 // merged change's note, none of which reads a squash of the change's own.
 // The change is forgotten as soon as it is no longer open. "" while it is
 // open, which is the ordinary state and worth no words — or unknown. route is
-// where c's repository's git runs (repoDevHost); a checkout still on c's
-// branch at the head HQ landed holds only the Mate's own work, which main
-// already has, so the note may move it to main.
-func learnChangeLanding(stateDir string, c workflow.HQChange, state hq.MateState, route repoRoute) string {
+// where repo's git runs (repoDevHost), repo one of c's; a checkout still on
+// c's branch at the head HQ landed there holds only the Mate's own work,
+// which main already has, so the note may move it to main.
+func learnChangeLanding(stateDir string, c workflow.HQChange, state hq.MateState, repo string, route repoRoute) string {
 	outcome, s := outcomeOf(state, c)
 	if outcome == changeStillOpen || outcome == changeUnknown {
 		return ""
 	}
-	forgot, err := workflow.ForgetHQChangeAtState(stateDir, c.AppID, c.Repo, c.Number, state.Rev)
+	forgot, err := workflow.ForgetHQChangeAtState(stateDir, c.AppID, c.Number, state.Rev)
 	if err != nil || !forgot {
 		return ""
 	}
-	if s != nil && s.Head != nil {
-		// The change's branch at the head HQ landed holds only work on main.
-		route = route.carrying(workflow.OwnBranch{Name: c.Branch, Head: *s.Head})
+	if s != nil {
+		if in, _ := s.In(repo); in.Head != nil {
+			// The change's branch at the head HQ landed holds only work on main.
+			route = route.carrying(workflow.OwnBranch{Name: c.Branch, Head: *in.Head})
+		}
 	}
 	switch outcome {
 	case changeMerged:
@@ -253,9 +258,10 @@ func mainTakesTheMerge(route repoRoute) string {
 		route.where(), route.moved(hqBase, "checkout "+hqBase, "fetch origin", "merge --ff-only origin/"+hqBase))
 }
 
-// heldChangeLeases names copies zcp still holds on a settled branch (DP-34).
+// heldChangeLeases names copies zcp still holds on a settled branch in any
+// of its change's repositories (DP-34).
 func heldChangeLeases(stateDir string, c workflow.HQChange) string {
-	held := leasesOnBranch(stateDir, c.AppID, c.Repo, c.Branch)
+	held := leasesOnBranch(stateDir, c.AppID, c.Repos, c.Branch)
 	if len(held) == 0 {
 		return ""
 	}
@@ -263,15 +269,15 @@ func heldChangeLeases(stateDir string, c workflow.HQChange) string {
 }
 
 // leasesOnBranch lists held leases on branch whose recorded HQ application
-// and repository match appID and repo, in alias order.
-func leasesOnBranch(stateDir, appID, repo, branch string) []string {
+// is appID and whose repository is one of repos, in alias order.
+func leasesOnBranch(stateDir, appID string, repos []string, branch string) []string {
 	if branch == "" {
 		return nil
 	}
 	leases, _ := ops.LeaseBranches(stateDir)
 	var held []string
 	for _, l := range leases {
-		if ref, placed := copyRepo(nil, &l); placed && ref.AppID == appID && ref.Repo == repo && l.Branch == branch {
+		if ref, placed := copyRepo(nil, &l); placed && ref.AppID == appID && slices.Contains(repos, ref.Repo) && l.Branch == branch {
 			held = append(held, l.Alias)
 		}
 	}
@@ -308,15 +314,20 @@ func changeStandingLabel(side *hq.StandingSide) string {
 }
 
 // standingOf is an open change's standing as the Mate's state names it now
-// (s), in the ledger's terms (workflow.HQChangeTold).
+// (s), in the ledger's terms (workflow.HQChangeTold): HQ's own merge commit
+// is the one at its head in the first of its repositories, in merge order,
+// whose head it is.
 func standingOf(s hq.MateChange) workflow.HQChangeTold {
 	now := workflow.HQChangeTold{State: s.State, Change: changeStandingLabel(s.Standing.Change), UpdatedAt: s.UpdatedAt}
-	if s.Revision != nil && s.Head != nil {
+	if s.Revision != nil && s.HasHead() {
 		ready := s.Revision.State == hq.RevisionReady
 		now.Ready = &ready
 	}
-	if s.CorePushAtHead() {
-		now.CoreHead, now.CoreLanded = s.CorePush.Head, s.CorePush.Landed
+	for _, in := range s.Repos {
+		if in.CorePushAtHead() {
+			now.CoreHead, now.CoreLanded = in.CorePush.Head, in.CorePush.Landed
+			break
+		}
 	}
 	return now
 }
@@ -442,16 +453,23 @@ func hqChangesPass(ctx context.Context, stateDir string, state hq.MateState, atS
 	var lines []string
 	for _, c := range changes {
 		if c.AppID != app {
-			if forgot, _ := workflow.ForgetHQChangeAtState(stateDir, c.AppID, c.Repo, c.Number, state.Rev); forgot {
-				lines = append(lines, fmt.Sprintf("#%d in %q stays in the application it was opened in: HQ holds this Mate in another now", c.Number, c.Repo))
+			if forgot, _ := workflow.ForgetHQChangeAtState(stateDir, c.AppID, c.Number, state.Rev); forgot {
+				lines = append(lines, fmt.Sprintf("#%d stays in the application it was opened in: HQ holds this Mate in another now", c.Number))
 			}
 		}
 	}
+	// A change touching several repositories takes its turn once, in the
+	// first of them the pass reaches.
+	passed := map[int]bool{}
 	for _, repo := range hqChangeRepos(stateDir, app, changes) {
 		route := repoDevHost(stateDir, app, repo).readingCopy(read, repo)
 		var said []string
 		for _, c := range changesIn(changes, app, repo) {
-			if line := passChange(ctx, stateDir, c, state, route); line != "" {
+			if passed[c.Number] {
+				continue
+			}
+			passed[c.Number] = true
+			if line := passChange(ctx, stateDir, c, state, repo, route); line != "" {
 				said = append(said, line)
 			}
 		}
@@ -496,28 +514,28 @@ func slotFreedWords(stateDir, appID, repo string) []string {
 // passChange is one change's turn of a pass, holding it with no wait: what
 // became of it, or — still open — its standing when it differs from what was
 // told, kept as told. "" when there is nothing to say, or another step holds
-// it. route is where c's repository's git runs.
-func passChange(ctx context.Context, stateDir string, c workflow.HQChange, state hq.MateState, route repoRoute) string {
-	release, err := workflow.HoldHQChange(ctx, stateDir, c.AppID, c.Repo, c.Number, 0)
+// it. route is where repo's git runs, repo one of c's.
+func passChange(ctx context.Context, stateDir string, c workflow.HQChange, state hq.MateState, repo string, route repoRoute) string {
+	release, err := workflow.HoldHQChange(ctx, stateDir, c.AppID, c.Number, 0)
 	if err != nil {
 		return ""
 	}
 	defer release()
-	current, found, err := workflow.ReadHQChange(stateDir, c.AppID, c.Repo, c.Number)
+	current, found, err := workflow.ReadHQChange(stateDir, c.AppID, c.Number)
 	if err != nil || !found {
 		return ""
 	}
 	c = current
-	if line := learnChangeLanding(stateDir, c, state, route); line != "" {
+	if line := learnChangeLanding(stateDir, c, state, repo, route); line != "" {
 		return line
 	}
 	outcome, s := outcomeOf(state, c)
 	if outcome != changeStillOpen {
 		return ""
 	}
-	words, now := hqChangeStanding(c, *s, route, leasesOnBranch(stateDir, c.AppID, c.Repo, c.Branch), mergeGuidanceOf(hq.HeardMateRead(state)))
+	words, now := hqChangeStanding(c, *s, route, leasesOnBranch(stateDir, c.AppID, s.RepoNames(), c.Branch), mergeGuidanceOf(hq.HeardMateRead(state)))
 	if c.Told == nil || *c.Told != now {
-		_ = workflow.UpsertHQChange(stateDir, c.AppID, c.Repo, c.Number, func(kept *workflow.HQChange, existed bool) error {
+		_ = workflow.UpsertHQChange(stateDir, c.AppID, c.Number, func(kept *workflow.HQChange, existed bool) error {
 			if !existed || kept.StateRev > state.Rev {
 				return workflow.ErrSkipWrite
 			}
@@ -528,7 +546,7 @@ func passChange(ctx context.Context, stateDir string, c workflow.HQChange, state
 	return words
 }
 
-// openChangesOf is every open change state names in appID's repo, by number,
+// openChangesOf is every open change state names touching appID's repo, by number,
 // with its standing now — one this zcp never recorded too (opened by another
 // zcp, or naming no branch), since each counts toward the open changes HQ
 // keeps a Mate there — a handed one marked handed, which new work never goes
@@ -536,13 +554,13 @@ func passChange(ctx context.Context, stateDir string, c workflow.HQChange, state
 func openChangesOf(state hq.MateState, appID, repo string, kept []workflow.HQChange) []workflow.HQChange {
 	var open []workflow.HQChange
 	for _, s := range state.Changes {
-		if s.Repo != repo || !hq.ChangeIsOpen(s.State) {
+		if !s.Touches(repo) || !hq.ChangeIsOpen(s.State) {
 			continue
 		}
 		if slices.ContainsFunc(kept, func(c workflow.HQChange) bool { return c.Number == s.Number && c.StateRev > state.Rev }) {
 			continue
 		}
-		c := workflow.HQChange{AppID: appID, Repo: repo, Number: s.Number, Branch: s.Branch}
+		c := workflow.HQChange{AppID: appID, Repos: s.RepoNames(), Number: s.Number, Branch: s.Branch}
 		if s.Handed {
 			c.Source = workflow.HQChangeFromHanded
 		}
@@ -599,7 +617,9 @@ func hqChangeRepos(stateDir, app string, changes []workflow.HQChange) []string {
 	}
 	for _, c := range changes {
 		if c.AppID == app {
-			add(c.Repo)
+			for _, repo := range c.Repos {
+				add(repo)
+			}
 		}
 	}
 	metas, _ := workflow.ListServiceMetas(stateDir)

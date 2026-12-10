@@ -113,7 +113,7 @@ func TestHQProblems_RepositoriesWithoutProblems_EachStatusReadsNewFindings(t *te
 func TestHQProblems_InvalidGroupHead_StatusReportsValidationFinding(t *testing.T) {
 	// non-parallel: lab setup uses process-wide test credentials.
 	lab := newHQLab(t)
-	text := problemToolResult(t, lab, `{"changes":[{"repo":"group","number":7,"state":"open","head":"bad-head","recipeValidation":{"head":"bad-head","state":"invalid","problems":[`+actionableProblem+`]}}]}`, false)
+	text := problemToolResult(t, lab, `{"changes":[{"number":7,"repos":[{"repo":"group","head":"bad-head"}],"state":"open","recipeValidation":{"head":"bad-head","state":"invalid","problems":[`+actionableProblem+`]}}]}`, false)
 	assertActionableProblem(t, text)
 }
 
@@ -137,7 +137,7 @@ func TestHQProblems_RepeatedAndDistinctFindings_StatusPreservesHQFindings(t *tes
 	// non-parallel: lab setup uses process-wide test credentials.
 	lab := newHQLab(t)
 	distinct := strings.ReplaceAll(actionableProblem, "The declared minimum CPU is invalid", "The production tier could not be read")
-	text := problemToolResult(t, lab, `{"problems":[`+actionableProblem+`],"changes":[{"repo":"group","number":7,"head":"bad-head","problems":[`+actionableProblem+`],"recipeValidation":{"head":"bad-head","state":"unavailable","problems":[`+distinct+`]}}]}`, false)
+	text := problemToolResult(t, lab, `{"problems":[`+actionableProblem+`],"changes":[{"number":7,"repos":[{"repo":"group","head":"bad-head"}],"problems":[`+actionableProblem+`],"recipeValidation":{"head":"bad-head","state":"unavailable","problems":[`+distinct+`]}}]}`, false)
 	if n := strings.Count(text, "The declared minimum CPU is invalid"); n != 1 {
 		t.Errorf("ASSERTION: repeated HQ findings appear once, got %d", n)
 	}

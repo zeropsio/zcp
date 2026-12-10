@@ -253,12 +253,12 @@ func runsTestState(t *testing.T, fields string) hq.MateRead {
 func TestPreviewPass_MRPass_KeepsStopsOrDeletesByTheChange(t *testing.T) {
 	t.Parallel()
 	change := func(state, previews string) string {
-		return `{"repo":"api","number":15,"branch":"cart","state":"` + state + `","head":null,"previews":"` + previews + `"}`
+		return `{"number":15,"repos":[{"repo":"api","head":null}],"branch":"cart","state":"` + state + `","previews":"` + previews + `"}`
 	}
 	// A caller's preview runs in a part outside the change's repository.
-	inWeb := `{"repo":"web","number":15,"branch":"cart","state":"open","head":null,"previews":"run"}`
+	inWeb := `{"number":15,"repos":[{"repo":"web","head":null}],"branch":"cart","state":"open","previews":"run"}`
 	build := func(state string) string {
-		return `{"id":"build-1","repo":"api","number":15,"head":"` + hqtest.PreviewHead + `","origin":"accept","state":"` + state + `","at":"2026-12-09T15:00:00Z"}`
+		return `{"id":"build-1","number":15,"repos":[{"repo":"api","head":"` + hqtest.PreviewHead + `"}],"origin":"accept","state":"` + state + `","at":"2026-12-09T15:00:00Z"}`
 	}
 	for _, tc := range []struct {
 		name string
@@ -271,8 +271,8 @@ func TestPreviewPass_MRPass_KeepsStopsOrDeletesByTheChange(t *testing.T) {
 		{"merged", runsTestState(t, `"changes":[`+change("merged", "")+`],"previewBuilds":[]`), true, previewDelete},
 		{"closed", runsTestState(t, `"changes":[`+change("closed", "")+`],"previewBuilds":[]`), false, previewDelete},
 		{"absent from changes read whole", runsTestState(t, `"changes":[],"previewBuilds":[]`), true, previewDelete},
-		{"absent from changes not read whole", runsTestState(t, `"changes":[{"repo":"api","number":"16"}],"previewBuilds":[]`), true, previewKeep},
-		{"absent while another repository's changes went unread", runsTestState(t, `"changes":[{"repo":"web","number":"16"}],"previewBuilds":[]`), true, previewKeep},
+		{"absent from changes not read whole", runsTestState(t, `"changes":[{"repos":[{"repo":"api"}],"number":"16"}],"previewBuilds":[]`), true, previewKeep},
+		{"absent while another repository's changes went unread", runsTestState(t, `"changes":[{"repos":[{"repo":"web"}],"number":"16"}],"previewBuilds":[]`), true, previewKeep},
 		{"open in the repository of another part", runsTestState(t, `"changes":[`+inWeb+`],"previewBuilds":[]`), true, previewKeep},
 		{"merged while its build is queued", runsTestState(t, `"changes":[`+change("merged", "")+`],"previewBuilds":[`+build("queued")+`]`), true, previewKeep},
 		{"stopped while its build runs", runsTestState(t, `"changes":[`+change("open", "stop")+`],"previewBuilds":[`+build("building")+`]`), true, previewKeep},
@@ -292,13 +292,13 @@ func TestPreviewPass_MRPass_KeepsStopsOrDeletesByTheChange(t *testing.T) {
 func TestPreviewPass_MRWake_AWakeStartsItsChangesStoppedPreviews(t *testing.T) {
 	t.Parallel()
 	change := func(number int, previews string) hq.MateChange {
-		return hq.MateChange{Repo: "api", Number: number, State: hq.ChangeOpen, Previews: previews}
+		return hq.MateChange{Number: number, State: hq.ChangeOpen, Previews: previews, Repos: []hq.ChangeRepo{{Repo: "api"}}}
 	}
 	draft := change(16, hq.PreviewsStop)
 	draft.Branch = "mate/p/16"
 	read := hq.HeardMateRead(hq.MateState{Changes: []hq.MateChange{
 		change(15, hq.PreviewsRun), draft, change(17, hq.PreviewsRun), change(18, hq.PreviewsRun),
-		{Repo: "api", Number: 19, State: hq.ChangeMerged},
+		{Number: 19, State: hq.ChangeMerged, Repos: []hq.ChangeRepo{{Repo: "api"}}},
 	}})
 	preview := func(name string, number int, live bool) ops.PreviewService {
 		svc := runsTestService(name, 3000, "v-"+name)
@@ -582,7 +582,7 @@ func TestPreviewPass_MRWritten_RunsAreWrittenOnceThePassOrABuildActed(t *testing
 		}
 		app := "app"
 		read := hq.HeardMateRead(hq.MateState{AppID: &app, Repos: []hq.MateRepo{{Name: "api", MainHead: &main}},
-			Changes: []hq.MateChange{{Repo: "api", Number: 15, State: hq.ChangeMerged}}, PreviewBuilds: []hq.PreviewBuild{}})
+			Changes: []hq.MateChange{{Number: 15, State: hq.ChangeMerged, Repos: []hq.ChangeRepo{{Repo: "api"}}}}, PreviewBuilds: []hq.PreviewBuild{}})
 		d := devGitDeps{client: mock, stateDir: stateDir, rt: runtime.Info{ProjectID: "project",
 			HQ: &runtime.HQLink{Origin: "https://hq.example", ProjectID: "project", Key: "test-key"}}}
 		var at []string

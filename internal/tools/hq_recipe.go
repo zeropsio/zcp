@@ -635,7 +635,7 @@ func recipeRequired(inputs bundle.GroupRecipeInputs, layout recipe.Layout, paths
 // when none is open.
 func openRecipeChange(state hq.MateState) *hq.MateChange {
 	for i := range state.Changes {
-		if c := &state.Changes[i]; c.Repo == hq.RecipeRepo && c.State == hq.ChangeOpen {
+		if c := &state.Changes[i]; c.Touches(hq.RecipeRepo) && c.State == hq.ChangeOpen {
 			return c
 		}
 	}
@@ -807,7 +807,7 @@ func ownRecipeChange(ctx context.Context, hqc hq.Client, stateDir, appID string,
 	if err != nil {
 		return recipeWrite{}, fmt.Errorf("could not open the Mate's change in the recipe repository %q (%w)", hq.RecipeRepo, err)
 	}
-	if err := recordHQChange(stateDir, appID, hq.RecipeRepo, opened.Change.Number, opened.Change.Branch, opened.Change.Title, workflow.HQChangeFromOpen, opened.StateRev); err != nil {
+	if err := recordHQChange(stateDir, appID, []string{hq.RecipeRepo}, opened.Change.Number, opened.Change.Branch, opened.Change.Title, workflow.HQChangeFromOpen, opened.StateRev); err != nil {
 		return recipeWrite{}, fmt.Errorf("HQ answered recipe change #%d open, but zcp could not record it: %w", opened.Change.Number, err)
 	}
 	if !opened.Created && opened.Change.Title != title {

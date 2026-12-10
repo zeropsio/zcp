@@ -194,7 +194,7 @@ func TestKeepPicture_PrunedPictureKeepsItsAddress(t *testing.T) {
 					t.Fatalf("keep picture %d: %v", i, err)
 				}
 			}
-			if err := RecordPictureUpload(stateDir, "shot-1", PictureTarget("a1", "appdev", 1), url); err != nil {
+			if err := RecordPictureUpload(stateDir, "shot-1", PictureTarget("a1", 1), url); err != nil {
 				t.Fatalf("RecordPictureUpload: %v", err)
 			}
 			if _, err := keepPicture(stateDir, fakePNG(3), 800, 600, start.Add(tt.pruneAfter), bounds); err != nil {
@@ -202,7 +202,7 @@ func TestKeepPicture_PrunedPictureKeepsItsAddress(t *testing.T) {
 			}
 
 			pic, png, err := KeptPicture(stateDir, "shot-1")
-			if got := err == nil && png == nil && pic.Uploads[PictureTarget("a1", "appdev", 1)] == url; got != tt.wantAddress {
+			if got := err == nil && png == nil && pic.Uploads[PictureTarget("a1", 1)] == url; got != tt.wantAddress {
 				t.Errorf("shot-1 = %+v, %q, %v; want its address kept without its bytes: %v", pic, png, err, tt.wantAddress)
 			}
 			if _, statErr := os.Stat(filepath.Join(stateDir, "pictures", "shot-1.png")); !os.IsNotExist(statErr) {
@@ -226,7 +226,7 @@ func TestKeptPictures_ForTheChange(t *testing.T) {
 			t.Fatalf("KeepPicture %d: %v", i, err)
 		}
 	}
-	if err := RecordPictureUpload(stateDir, "shot-1", PictureTarget("a1", "appdev", 3), "https://hq.example.invalid/att-1"); err != nil {
+	if err := RecordPictureUpload(stateDir, "shot-1", PictureTarget("a1", 3), "https://hq.example.invalid/att-1"); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Remove(filepath.Join(stateDir, "pictures", "shot-1.png")); err != nil {
@@ -236,8 +236,8 @@ func TestKeptPictures_ForTheChange(t *testing.T) {
 		target string
 		want   []string
 	}{
-		{target: PictureTarget("a1", "appdev", 3), want: []string{"shot-1", "shot-2", "shot-3"}},
-		{target: PictureTarget("a1", "appdev", 9), want: []string{"shot-2", "shot-3"}},
+		{target: PictureTarget("a1", 3), want: []string{"shot-1", "shot-2", "shot-3"}},
+		{target: PictureTarget("a1", 9), want: []string{"shot-2", "shot-3"}},
 		{target: "", want: []string{"shot-2", "shot-3"}},
 	}
 	for _, tt := range tests {
@@ -281,7 +281,7 @@ func TestKeepPicture_EntryWithoutItsFile(t *testing.T) {
 			t.Fatalf("KeepPicture %d: %v", i, err)
 		}
 	}
-	target := PictureTarget("a1", "appdev", 1)
+	target := PictureTarget("a1", 1)
 	if err := RecordPictureUpload(stateDir, "shot-2", target, "https://hq.example.invalid/att-2"); err != nil {
 		t.Fatalf("RecordPictureUpload: %v", err)
 	}
@@ -518,10 +518,10 @@ func TestKeepPicture_TheLedgersChangesKeepTheirPictures(t *testing.T) {
 	start := time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)
 	bounds := pictureBounds{keepFor: 48 * time.Hour, maxBytes: 1 << 20}
 	stateDir := t.TempDir()
-	if err := RecordHQChange(stateDir, HQChange{AppID: "a1", Repo: "appdev", Number: 1, Branch: "fix-login"}); err != nil {
+	if err := RecordHQChange(stateDir, HQChange{AppID: "a1", Repos: []string{"appdev"}, Number: 1, Branch: "fix-login"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := RecordHQChange(stateDir, HQChange{AppID: "a1", Repo: "appdev", Number: 2, Branch: "add-signup",
+	if err := RecordHQChange(stateDir, HQChange{AppID: "a1", Repos: []string{"appdev"}, Number: 2, Branch: "add-signup",
 		Description: &ChangeDescription{Text: "![The signup](shot-2)", Change: 2}}); err != nil {
 		t.Fatal(err)
 	}
@@ -531,14 +531,14 @@ func TestKeepPicture_TheLedgersChangesKeepTheirPictures(t *testing.T) {
 		}
 	}
 	url := "https://hq.example.invalid/api/apps/a1/changes/1/attachments/att-1"
-	if err := RecordPictureUpload(stateDir, "shot-1", PictureTarget("a1", "appdev", 1), url); err != nil {
+	if err := RecordPictureUpload(stateDir, "shot-1", PictureTarget("a1", 1), url); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := keepPicture(stateDir, fakePNG(3), 800, 600, start.Add(72*time.Hour), bounds); err != nil {
 		t.Fatalf("keep picture 3: %v", err)
 	}
 
-	if pic, png, err := KeptPicture(stateDir, "shot-1"); err != nil || png != nil || pic.Uploads[PictureTarget("a1", "appdev", 1)] != url {
+	if pic, png, err := KeptPicture(stateDir, "shot-1"); err != nil || png != nil || pic.Uploads[PictureTarget("a1", 1)] != url {
 		t.Errorf("shot-1 = %+v, %q, %v; want its address kept for the ledger's change #1", pic, png, err)
 	}
 	if _, png, err := KeptPicture(stateDir, "shot-2"); err != nil || png == nil {

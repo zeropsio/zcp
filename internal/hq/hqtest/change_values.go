@@ -32,11 +32,15 @@ const (
 	ChangeNeitherSide       = `{"draft":null,"change":null}`
 	ChangeUnknownStanding   = `{"draft":null,"change":{"kind":"future-standing","note":"reported by HQ"}}`
 
-	ChangeEditReady = `{"appId":"app","repo":"code","number":7,"branch":"feature","state":"open","head":"` + PreviewHead +
-		`","revision":{"head":"` + PreviewHead + `","text":"text-1","state":"ready"},"standing":` + ChangeDraftReady +
+	ChangeEditReady = `{"appId":"app","number":7,"repos":[{"repo":"code","head":"` + PreviewHead + `"}],"branch":"feature","state":"open"` +
+		`,"revision":{"heads":{"code":"` + PreviewHead + `"},"text":"text-1","state":"ready"},"standing":` + ChangeDraftReady +
 		`,"may":[],"asks":false,"versions":[]}`
-	ChangeLinkEntry      = `{"repo":"code","number":7,"branch":"feature","state":%q,"head":"` + PreviewHead + `","standing":%s%s}`
+	// ChangeLinkEntry takes the state, the standing, the fields of its
+	// repository's entry past its head, and the fields of the change past
+	// its standing.
+	ChangeLinkEntry      = `{"number":7,"repos":[{"repo":"code","head":"` + PreviewHead + `"%s}],"branch":"feature","state":%q,"standing":%s%s}`
 	ChangeLinkUnaccepted = `,"acceptedHead":null`
-	ChangeLinkAccepted   = `,"acceptedHead":"` + PreviewMain + `","acceptedVersion":%d`
+	ChangeLinkAccepted   = `,"acceptedHead":"` + PreviewMain + `"`
+	ChangeLinkVersion    = `,"acceptedVersion":%d`
 	ChangeLinkChecks     = `,"mergeability":"conflict","behind":true,"checks":"failing"`
 )

@@ -1,20 +1,24 @@
 {
   "appId": "app-weather",
-  "repo": "weather",
   "number": 12,
+  "repos": [
+    {
+      "repo": "weather",
+      "head": "d4e5f60718293a4b5c6d7e8f9012345678a1b2c3",
+      "mergedSha": null,
+      "landedHead": null,
+      "mergeability": "clean",
+      "behind": false
+    }
+  ],
   "mateProjectId": "proj-weather",
   "title": "Show the forecast for tomorrow",
   "body": "",
   "state": "open",
-  "head": "d4e5f60718293a4b5c6d7e8f9012345678a1b2c3",
-  "mergedSha": null,
-  "landedHead": null,
   "openedAt": "2026-10-14T21:09:00Z",
   "mergedAt": null,
   "closedAt": null,
   "updatedAt": "2026-10-14T21:10:00Z",
-  "mergeability": "clean",
-  "behind": false,
   "receipt": {
     "at": "2026-10-14T21:10:00Z",
     "parts": [

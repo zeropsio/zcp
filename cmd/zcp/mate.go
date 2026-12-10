@@ -113,11 +113,13 @@ const mateCapabilityPreviews = "previews"
 // (docs/spec-mate.md §2.8e Sleep and wake, Who builds previews).
 const mateCapabilityPreviewsWake = "previews-wake"
 
-// mateCapabilityChangeNumbers says this zcp names a change by its
+// mateCapabilityChangeRepos says this zcp names a change by its
 // application's number alone on HQ's change routes, in a preview's mark, in
-// the runs value and in the state file's wakes (docs/spec-mate.md §2.8e Who
-// names changes by number).
-const mateCapabilityChangeNumbers = "change-numbers"
+// the runs value and in the state file's wakes, and reads it as touching
+// several repositories: a head in each, a build's repositories in its take
+// and finish, the part set's calls, an opening that joins its branch's
+// change (docs/spec-mate.md §2.8e Who reads a change across repositories).
+const mateCapabilityChangeRepos = "change-repos"
 
 // mateCapabilityPoolsSleep says this zcp puts a Mate's dev pools to sleep
 // once nobody used them for an hour, judged with the state file's `turn`, and
@@ -131,7 +133,7 @@ const mateCapabilityPoolsSleep = "pools-sleep"
 func readMateStatus(zcpVersion string, local bool) mateStatusResult {
 	result := mateStatusResult{
 		Contract:     mate.SupportedContract,
-		Capabilities: []string{inventoryVerb, mateCapabilityPreviews, mateCapabilityPreviewsWake, mateCapabilityChangeNumbers, mateCapabilityPoolsSleep},
+		Capabilities: []string{inventoryVerb, mateCapabilityPreviews, mateCapabilityPreviewsWake, mateCapabilityChangeRepos, mateCapabilityPoolsSleep},
 		Minimum:      mate.MinimumMateVersion,
 		CheckedAt:    time.Now().UTC().Format(time.RFC3339),
 	}

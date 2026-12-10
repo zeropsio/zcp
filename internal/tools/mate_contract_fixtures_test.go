@@ -379,7 +379,8 @@ func TestMateContractFixtures_Receipt_CommitOnlyFromACleanTree(t *testing.T) {
 	t.Parallel()
 	var change contractChange
 	readContractFixture(t, "hq-change.receipt.json", &change)
-	if change.Receipt == nil || change.Head == nil {
+	weather, _ := change.In("weather")
+	if change.Receipt == nil || weather.Head == nil {
 		t.Fatal("the change carries a head and a receipt")
 	}
 	setups := make([]string, 0, len(change.Receipt.Parts))
@@ -393,8 +394,8 @@ func TestMateContractFixtures_Receipt_CommitOnlyFromACleanTree(t *testing.T) {
 	if !reflect.DeepEqual(setups, want) {
 		t.Errorf("parts = %v, want %v", setups, want)
 	}
-	if web := change.Receipt.Parts[0]; web.DeployedCommit == "" || web.DeployedCommit == *change.Head {
-		t.Errorf("the fixture shows a preview older than the change head, got %q vs %q", web.DeployedCommit, *change.Head)
+	if web := change.Receipt.Parts[0]; web.DeployedCommit == "" || web.DeployedCommit == *weather.Head {
+		t.Errorf("the fixture shows a preview older than the change head, got %q vs %q", web.DeployedCommit, *weather.Head)
 	}
 }
 
@@ -824,9 +825,9 @@ func TestMateContractFixtures_HCStartSnapshot_ProjectsTheStartUntilTheChange(t *
 			dir, rt := openTaskState(t, openTaskRepo, "", start)
 			switch {
 			case tc.inState:
-				writeOpenTaskState(t, rt, fmt.Sprintf(`[{"repo":%q,"number":7,"branch":%q,"state":"open"}]`, tc.repo, tc.branch))
+				writeOpenTaskState(t, rt, fmt.Sprintf(`[{"number":7,"repos":[{"repo":%q}],"branch":%q,"state":"open"}]`, tc.repo, tc.branch))
 			case tc.branch != "":
-				err := workflow.RecordHQChange(dir, workflow.HQChange{AppID: "app", Repo: tc.repo, Branch: tc.branch, Number: 7})
+				err := workflow.RecordHQChange(dir, workflow.HQChange{AppID: "app", Repos: []string{tc.repo}, Branch: tc.branch, Number: 7})
 				if err != nil {
 					t.Fatal(err)
 				}

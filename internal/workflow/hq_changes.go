@@ -14,14 +14,16 @@ import (
 	"time"
 )
 
-// A Mate's changes in HQ are its repository's, never a pair's: an open change
-// is (application, repository, branch), and pairs that share a repository —
-// and leases, which have no pair at all — have one place to find it. zcp keeps
-// what it knows of each change in a ledger of its own, one file per change,
-// so the zcp of every conversation, and every subagent of one, writes
-// different files: nothing here is a "current" change of a session.
+// A Mate's changes in HQ are its application's, never a pair's: an open
+// change is (application, branch), it touches each repository an opening on
+// its branch joined it to, and pairs that share a repository — and leases,
+// which have no pair at all — have one place to find it. A number names one
+// change in its application. zcp keeps what it knows of each change in a
+// ledger of its own, one file per change, so the zcp of every conversation,
+// and every subagent of one, writes different files: nothing here is a
+// "current" change of a session.
 //
-//	<stateDir>/hq/changes/<appId>/<repo>/<number>.json   (0600)
+//	<stateDir>/hq/changes/<appId>/<number>.json   (0600)
 //
 // What became of a change is HQ's to say, in the Mate's own state; the ledger
 // is what zcp recorded and what it last told the agent.
@@ -55,8 +57,11 @@ var ErrHQChangeBusy = errors.New("another step holds the change")
 // HQChange is one of the Mate's changes in HQ as zcp keeps it.
 type HQChange struct {
 	AppID  string `json:"appId"`
-	Repo   string `json:"repo"`
 	Number int    `json:"number"`
+	// Repos are the repositories zcp knows the change touches, by name, in
+	// the order it learned them: HQ's answer to an opening there, or the
+	// Mate's state naming them.
+	Repos []string `json:"repos"`
 	// StateRev is the newest HQ state revision committed by a write to this change.
 	StateRev int64 `json:"stateRev,omitempty"`
 	// Branch is the branch the change is on, by its short name, as HQ named
@@ -96,33 +101,34 @@ type HQChangeTold struct {
 	CoreLanded int    `json:"coreLanded,omitempty"`
 }
 
-// hqChangeDir is the ledger directory of one repository, refusing a name that
-// is no single path part.
-func hqChangeDir(stateDir, appID, repo string) (string, error) {
-	for _, part := range []string{appID, repo} {
-		if part == "" || part == "." || part == ".." || strings.ContainsAny(part, `/\`+"\x00") {
-			return "", fmt.Errorf("hq change ledger: %q is no application or repository name", part)
-		}
+// Touches reports whether zcp knows c touches repo.
+func (c HQChange) Touches(repo string) bool { return slices.Contains(c.Repos, repo) }
+
+// hqChangeDir is the ledger directory of one application, refusing a name
+// that is no single path part.
+func hqChangeDir(stateDir, appID string) (string, error) {
+	if appID == "" || appID == "." || appID == ".." || strings.ContainsAny(appID, `/\`+"\x00") {
+		return "", fmt.Errorf("hq change ledger: %q is no application or repository name", appID)
 	}
-	return filepath.Join(stateDir, hqChangesDir, appID, repo), nil
+	return filepath.Join(stateDir, hqChangesDir, appID), nil
 }
 
-// hqChangePath is the file of change number of appID's repo.
-func hqChangePath(stateDir, appID, repo string, number int) (string, error) {
+// hqChangePath is the file of appID's change number.
+func hqChangePath(stateDir, appID string, number int) (string, error) {
 	if number <= 0 {
 		return "", fmt.Errorf("hq change ledger: %d is no change number", number)
 	}
-	dir, err := hqChangeDir(stateDir, appID, repo)
+	dir, err := hqChangeDir(stateDir, appID)
 	if err != nil {
 		return "", err
 	}
 	return filepath.Join(dir, strconv.Itoa(number)+".json"), nil
 }
 
-// ReadHQChange is the ledger's change number of appID's repo; found is false
-// when it keeps none.
-func ReadHQChange(stateDir, appID, repo string, number int) (c HQChange, found bool, err error) {
-	path, err := hqChangePath(stateDir, appID, repo, number)
+// ReadHQChange is the ledger's change number of appID; found is false when
+// it keeps none.
+func ReadHQChange(stateDir, appID string, number int) (c HQChange, found bool, err error) {
+	path, err := hqChangePath(stateDir, appID, number)
 	if err != nil {
 		return HQChange{}, false, err
 	}
@@ -147,12 +153,17 @@ func readHQChangeFile(path string) (HQChange, bool, error) {
 	return c, true, nil
 }
 
-// RecordHQChange records c in the ledger: a change it keeps already takes c's
-// branch, title and source where c names one, and keeps its words and what
-// the agent was told.
+// RecordHQChange records c in the ledger: a change it keeps already gains c's
+// repositories and takes c's branch, title and source where c names one, and
+// keeps its words and what the agent was told.
 func RecordHQChange(stateDir string, c HQChange) error {
-	return UpsertHQChange(stateDir, c.AppID, c.Repo, c.Number, func(kept *HQChange, _ bool) error {
+	return UpsertHQChange(stateDir, c.AppID, c.Number, func(kept *HQChange, _ bool) error {
 		kept.StateRev = max(kept.StateRev, c.StateRev)
+		for _, repo := range c.Repos {
+			if repo != "" && !kept.Touches(repo) {
+				kept.Repos = append(kept.Repos, repo)
+			}
+		}
 		if c.Branch != "" {
 			kept.Branch = c.Branch
 		}
@@ -172,7 +183,7 @@ func RecordHQChange(stateDir string, c HQChange) error {
 	})
 }
 
-// UpsertHQChange reads change number of appID's repo, lets fn change it —
+// UpsertHQChange reads appID's change number, lets fn change it —
 // existed false for one the ledger did not keep — and writes it, all while
 // holding the change's write lock, so writers of one change never lose each
 // other's fields. fn returning ErrSkipWrite writes nothing; any other error
@@ -180,8 +191,8 @@ func RecordHQChange(stateDir string, c HQChange) error {
 // that does not decode (a write cut short) is no change the ledger keeps —
 // none lists it — so it is moved aside as <number>.json.corrupt, said on
 // stderr, and the change read as not kept: it never fails a write for good.
-func UpsertHQChange(stateDir, appID, repo string, number int, fn func(c *HQChange, existed bool) error) error {
-	path, err := hqChangePath(stateDir, appID, repo, number)
+func UpsertHQChange(stateDir, appID string, number int, fn func(c *HQChange, existed bool) error) error {
+	path, err := hqChangePath(stateDir, appID, number)
 	if err != nil {
 		return err
 	}
@@ -190,7 +201,7 @@ func UpsertHQChange(stateDir, appID, repo string, number int, fn func(c *HQChang
 	}
 	release, err := lockHQChangeFile(hqChangeLockPath(path, "lock"), hqChangeWriteWait, nil)
 	if err != nil {
-		return fmt.Errorf("hq change #%d of %s: %w", number, repo, err)
+		return fmt.Errorf("hq change #%d: %w", number, err)
 	}
 	defer release()
 	kept, existed, err := readHQChangeFile(path)
@@ -213,7 +224,7 @@ func UpsertHQChange(stateDir, appID, repo string, number int, fn func(c *HQChang
 		}
 		return err
 	}
-	kept.AppID, kept.Repo, kept.Number = appID, repo, number
+	kept.AppID, kept.Number = appID, number
 	return writeHQChangeFile(path, &kept)
 }
 
@@ -245,20 +256,20 @@ func writeHQChangeFile(path string, c *HQChange) error {
 	return nil
 }
 
-// ForgetHQChange drops change number of appID's repo from the ledger, once HQ
-// says it is no longer open; one the ledger does not keep is no error.
-func ForgetHQChange(stateDir, appID, repo string, number int) error {
-	_, err := forgetHQChange(stateDir, appID, repo, number, nil)
+// ForgetHQChange drops appID's change number from the ledger, once HQ says
+// it is no longer open; one the ledger does not keep is no error.
+func ForgetHQChange(stateDir, appID string, number int) error {
+	_, err := forgetHQChange(stateDir, appID, number, nil)
 	return err
 }
 
 // ForgetHQChangeAtState forgets only if the state covers the latest recorded write.
-func ForgetHQChangeAtState(stateDir, appID, repo string, number int, rev int64) (bool, error) {
-	return forgetHQChange(stateDir, appID, repo, number, &rev)
+func ForgetHQChangeAtState(stateDir, appID string, number int, rev int64) (bool, error) {
+	return forgetHQChange(stateDir, appID, number, &rev)
 }
 
-func forgetHQChange(stateDir, appID, repo string, number int, rev *int64) (bool, error) {
-	path, err := hqChangePath(stateDir, appID, repo, number)
+func forgetHQChange(stateDir, appID string, number int, rev *int64) (bool, error) {
+	path, err := hqChangePath(stateDir, appID, number)
 	if err != nil {
 		return false, err
 	}
@@ -267,7 +278,7 @@ func forgetHQChange(stateDir, appID, repo string, number int, rev *int64) (bool,
 	}
 	release, err := lockHQChangeFile(hqChangeLockPath(path, "lock"), hqChangeWriteWait, nil)
 	if err != nil {
-		return false, fmt.Errorf("hq change #%d of %s: %w", number, repo, err)
+		return false, fmt.Errorf("hq change #%d: %w", number, err)
 	}
 	defer release()
 	if rev != nil {
@@ -280,14 +291,14 @@ func forgetHQChange(stateDir, appID, repo string, number int, rev *int64) (bool,
 		}
 	}
 	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return false, fmt.Errorf("forget hq change #%d of %s: %w", number, repo, err)
+		return false, fmt.Errorf("forget hq change #%d: %w", number, err)
 	}
 	return true, nil
 }
 
-// ListHQChanges is every change the ledger keeps, by application, repository
-// and number. A file that cannot be read, or that names another change than
-// its place, names none and is skipped.
+// ListHQChanges is every change the ledger keeps, by application and number.
+// A file that cannot be read, or that names another change than its place,
+// names none and is skipped.
 func ListHQChanges(stateDir string) ([]HQChange, error) {
 	if stateDir == "" {
 		return nil, nil
@@ -305,25 +316,16 @@ func ListHQChanges(stateDir string) ([]HQChange, error) {
 		if !app.IsDir() {
 			continue
 		}
-		repos, err := os.ReadDir(filepath.Join(root, app.Name()))
-		if err != nil {
-			continue
-		}
-		for _, repo := range repos {
-			if !repo.IsDir() {
-				continue
-			}
-			out = append(out, readHQChangesIn(filepath.Join(root, app.Name(), repo.Name()), app.Name(), repo.Name())...)
-		}
+		out = append(out, readHQChangesIn(filepath.Join(root, app.Name()), app.Name())...)
 	}
 	slices.SortFunc(out, func(a, b HQChange) int {
-		return cmp.Or(cmp.Compare(a.AppID, b.AppID), cmp.Compare(a.Repo, b.Repo), cmp.Compare(a.Number, b.Number))
+		return cmp.Or(cmp.Compare(a.AppID, b.AppID), cmp.Compare(a.Number, b.Number))
 	})
 	return out, nil
 }
 
-// readHQChangesIn reads the change files of one repository's directory.
-func readHQChangesIn(dir, appID, repo string) []HQChange {
+// readHQChangesIn reads the change files of one application's directory.
+func readHQChangesIn(dir, appID string) []HQChange {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil
@@ -336,7 +338,7 @@ func readHQChangesIn(dir, appID, repo string) []HQChange {
 			continue
 		}
 		c, found, err := readHQChangeFile(filepath.Join(dir, e.Name()))
-		if err != nil || !found || c.AppID != appID || c.Repo != repo || c.Number != number {
+		if err != nil || !found || c.AppID != appID || c.Number != number {
 			continue
 		}
 		out = append(out, c)
@@ -344,14 +346,14 @@ func readHQChangesIn(dir, appID, repo string) []HQChange {
 	return out
 }
 
-// HoldHQChange holds change number of appID's repo for one step at a time: a
+// HoldHQChange holds appID's change number for one step at a time: a
 // describe holds it across its calls to HQ, so a pass never learns the
 // change merged and forgets it — words and all — while the describe writes
 // onto it. A holder waits up to wait for another to let go (0: not at all),
 // then gives up with ErrHQChangeBusy; ctx ending gives up sooner. It is not
 // the write lock: a holder writes the change as any writer does.
-func HoldHQChange(ctx context.Context, stateDir, appID, repo string, number int, wait time.Duration) (release func(), err error) {
-	path, err := hqChangePath(stateDir, appID, repo, number)
+func HoldHQChange(ctx context.Context, stateDir, appID string, number int, wait time.Duration) (release func(), err error) {
+	path, err := hqChangePath(stateDir, appID, number)
 	if err != nil {
 		return nil, err
 	}
@@ -436,9 +438,12 @@ func MovePairChangesToLedger(stateDir string, branchOf func(number int, branch s
 				words = nil
 			}
 			branch := branchOf(number, ref.Branch)
-			if err := UpsertHQChange(stateDir, ref.AppID, ref.Repo, number, func(c *HQChange, existed bool) error {
+			if err := UpsertHQChange(stateDir, ref.AppID, number, func(c *HQChange, existed bool) error {
 				if !existed {
 					c.Source = HQChangeFromPair
+				}
+				if !c.Touches(ref.Repo) {
+					c.Repos = append(c.Repos, ref.Repo)
 				}
 				if c.Branch == "" {
 					c.Branch = branch
@@ -513,13 +518,16 @@ func PeekHQChanges(stateDir string) ([]HQChange, error) {
 			continue
 		}
 		i := slices.IndexFunc(changes, func(c HQChange) bool {
-			return c.AppID == ref.AppID && c.Repo == ref.Repo && c.Number == ref.Change
+			return c.AppID == ref.AppID && c.Number == ref.Change
 		})
 		if i < 0 {
-			changes = append(changes, HQChange{AppID: ref.AppID, Repo: ref.Repo, Number: ref.Change, Source: HQChangeFromPair})
+			changes = append(changes, HQChange{AppID: ref.AppID, Number: ref.Change, Source: HQChangeFromPair})
 			i = len(changes) - 1
 		}
 		c := &changes[i]
+		if !c.Touches(ref.Repo) {
+			c.Repos = append(c.Repos, ref.Repo)
+		}
 		if c.Branch == "" {
 			c.Branch = ReleasedBranchOf(ref.Change, ref.Branch)
 		}
@@ -530,7 +538,7 @@ func PeekHQChanges(stateDir string) ([]HQChange, error) {
 		}
 	}
 	slices.SortFunc(changes, func(a, b HQChange) int {
-		return cmp.Or(cmp.Compare(a.AppID, b.AppID), cmp.Compare(a.Repo, b.Repo), cmp.Compare(a.Number, b.Number))
+		return cmp.Or(cmp.Compare(a.AppID, b.AppID), cmp.Compare(a.Number, b.Number))
 	})
 	return changes, nil
 }

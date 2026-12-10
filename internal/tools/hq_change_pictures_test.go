@@ -135,7 +135,7 @@ func TestDescribeChange_RefusalListsWhatThisChangeCanShow(t *testing.T) {
 	for range 3 {
 		keptScreenshot(t, lab.stateDir, []byte("\x89PNG\r\n\x1a\n-a-page"), 800, 600)
 	}
-	if err := workflow.RecordPictureUpload(lab.stateDir, "shot-1", workflow.PictureTarget(labApp, "appdev", 3), "https://hq.example.invalid/att-3"); err != nil {
+	if err := workflow.RecordPictureUpload(lab.stateDir, "shot-1", workflow.PictureTarget(labApp, 3), "https://hq.example.invalid/att-3"); err != nil {
 		t.Fatal(err)
 	}
 	prunePictureFile(t, lab.stateDir, "shot-1")

@@ -652,6 +652,9 @@ func planWhereEdits(facts *workflow.WhereFacts, repos map[string]string, branche
 			current := answer.change
 			change = editChange(current, repos[workcopy.Name])
 			workcopy.Change = &workflow.HQChangeLine{Number: current.Number, Branch: current.Branch, Labels: changeLabels(*current), Open: true}
+			if repos := current.RepoNames(); len(repos) > 1 {
+				workcopy.Change.Repos = repos
+			}
 		} else if !fresh {
 			workcopy.HasHQ = false // Without this call's answer, absence is unknown.
 		}

@@ -442,7 +442,7 @@ func planLeaseStart(ctx context.Context, source LeaseStartSource, remote, branch
 			return leaseStartDecision{}, nil, leaseStartUnavailable(read.ChangeReadError(repo).Error())
 		}
 	}
-	decision, err := decideStart(candidates, preference, request, own)
+	decision, err := decideStart(candidates, preference, request, repo, own)
 	if err != nil {
 		return leaseStartDecision{}, nil, err
 	}

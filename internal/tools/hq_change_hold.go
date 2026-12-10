@@ -35,11 +35,11 @@ func holdChangeToDescribe(ctx context.Context, stateDir string, target changeTar
 	return holdChange(ctx, stateDir, target, pick.Number, fmt.Sprintf("Nothing was written onto %s in %q", pick.Name, target.Repo), "describe-change")
 }
 
-// holdChange holds change number of target's repository for one step, waiting
+// holdChange holds target's application's change number for one step, waiting
 // up to hqChangeHoldWait; nothing is the words that open the refusal of a
 // change held past the wait, action the zerops_workflow action to call again.
 func holdChange(ctx context.Context, stateDir string, target changeTarget, number int, nothing, action string) (func(), *mcp.CallToolResult) {
-	release, err := workflow.HoldHQChange(ctx, stateDir, target.AppID, target.Repo, number, hqChangeHoldWait)
+	release, err := workflow.HoldHQChange(ctx, stateDir, target.AppID, number, hqChangeHoldWait)
 	if err != nil {
 		why := fmt.Sprintf("it could not be held (%v)", err)
 		if errors.Is(err, workflow.ErrHQChangeBusy) {

@@ -45,9 +45,9 @@ type leaseStartDecision struct {
 	Ask   bool
 }
 
-func decideStart(candidates []hq.StartCandidate, setting string, request LeaseStartRequest, own []hq.MateChange) (leaseStartDecision, error) {
+func decideStart(candidates []hq.StartCandidate, setting string, request LeaseStartRequest, repo string, own []hq.MateChange) (leaseStartDecision, error) {
 	if request.Combine != nil {
-		return decideCombine(candidates, request.Combine, own)
+		return decideCombine(candidates, request.Combine, repo, own)
 	}
 	if request.Base != nil {
 		if request.Base.Number == 0 {
@@ -99,7 +99,9 @@ func startOn(candidates []hq.StartCandidate, candidate *hq.StartCandidate) lease
 	return decision
 }
 
-func decideCombine(candidates []hq.StartCandidate, numbers []int, own []hq.MateChange) (leaseStartDecision, error) {
+// decideCombine merges each named open change's head in repo, the
+// repository the new branch is in.
+func decideCombine(candidates []hq.StartCandidate, numbers []int, repo string, own []hq.MateChange) (leaseStartDecision, error) {
 	if len(numbers) == 0 {
 		return leaseStartDecision{}, platform.NewPlatformError(platform.ErrInvalidParameter,
 			"Combine needs at least one change number.", "Name open changes of this Mate in this repository.")
@@ -109,12 +111,16 @@ func decideCombine(candidates []hq.StartCandidate, numbers []int, own []hq.MateC
 		i := slices.IndexFunc(own, func(c hq.MateChange) bool {
 			return c.Number == number && hq.ChangeIsOpen(c.State)
 		})
-		if i < 0 || own[i].Number <= 0 || own[i].Head == nil || !topology.IsCommitID(*own[i].Head) || validateLeaseBranch(own[i].Branch) != nil {
+		var in hq.ChangeRepo
+		if i >= 0 {
+			in, _ = own[i].In(repo)
+		}
+		if i < 0 || own[i].Number <= 0 || in.Head == nil || !topology.IsCommitID(*in.Head) || validateLeaseBranch(own[i].Branch) != nil {
 			return leaseStartDecision{}, platform.NewPlatformError(platform.ErrInvalidParameter,
 				fmt.Sprintf("Change #%d is not an open change with a working head of this Mate in the repository.", number),
 				"Combine only this Mate's own open changes with pushed work.")
 		}
-		head := leaseStartHead{Branch: own[i].Branch, Head: *own[i].Head}
+		head := leaseStartHead{Branch: own[i].Branch, Head: *in.Head}
 		if !slices.Contains(decision.Merge, head) {
 			decision.Merge = append(decision.Merge, head)
 		}

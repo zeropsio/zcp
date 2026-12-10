@@ -24,13 +24,13 @@ func TestPoolMigrateWorkBranch_TheLedgersOneChangeOfTheRepository(t *testing.T) 
 	census := &ops.PoolMigrateCensus{Trees: []ops.PoolMigrateTree{{Branch: "feat"}}}
 	rt := runtime.Info{MateEnabled: true}
 	one := []workflow.HQChange{
-		{AppID: labApp, Repo: "appdev", Number: 7, Branch: "fix-login"},
-		{AppID: labApp, Repo: "apidev", Number: 2, Branch: "api-work"},
+		{AppID: labApp, Repos: []string{"appdev"}, Number: 7, Branch: "fix-login"},
+		{AppID: labApp, Repos: []string{"apidev"}, Number: 2, Branch: "api-work"},
 	}
 	if got := poolMigrateWorkBranchOf(meta, census, rt, one); got.Branch != "fix-login" || got.Source != poolMigrateWorkFromChange {
 		t.Errorf("work branch = %+v, want fix-login from the change", got)
 	}
-	several := append(slices.Clone(one), workflow.HQChange{AppID: labApp, Repo: "appdev", Number: 8, Branch: "add-signup"})
+	several := append(slices.Clone(one), workflow.HQChange{AppID: labApp, Repos: []string{"appdev"}, Number: 8, Branch: "add-signup"})
 	if got := poolMigrateWorkBranchOf(meta, census, rt, several); got.Branch != "feat" || got.Source != poolMigrateWorkFromCurrent {
 		t.Errorf("work branch with several changes = %+v, want the checkout's own feat", got)
 	}
@@ -45,7 +45,7 @@ func TestLearnChangeLanding_ReadsAMissingChangeByTheStatesWindow(t *testing.T) {
 	app := labApp
 	settled := make([]hq.MateChange, 0, 10)
 	for i := range 10 {
-		settled = append(settled, hq.MateChange{Repo: "appsdev", Number: 20 - i, State: hq.ChangeMerged})
+		settled = append(settled, hq.MateChange{Number: 20 - i, State: hq.ChangeMerged, Repos: []hq.ChangeRepo{{Repo: "appsdev"}}})
 	}
 	tests := []struct {
 		name      string
@@ -61,12 +61,12 @@ func TestLearnChangeLanding_ReadsAMissingChangeByTheStatesWindow(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			stateDir := t.TempDir()
-			c := workflow.HQChange{AppID: labApp, Repo: "appsdev", Number: 2, Branch: "pool-previews", StateRev: tt.writeRev}
+			c := workflow.HQChange{AppID: labApp, Repos: []string{"appsdev"}, Number: 2, Branch: "pool-previews", StateRev: tt.writeRev}
 			if err := workflow.RecordHQChange(stateDir, c); err != nil {
 				t.Fatal(err)
 			}
 
-			words := learnChangeLanding(stateDir, c, tt.state, repoRoute{})
+			words := learnChangeLanding(stateDir, c, tt.state, c.Repos[0], repoRoute{})
 
 			if tt.wantWords == "" && words != "" || !strings.Contains(words, tt.wantWords) {
 				t.Errorf("said %q, want %q", words, tt.wantWords)
@@ -74,7 +74,7 @@ func TestLearnChangeLanding_ReadsAMissingChangeByTheStatesWindow(t *testing.T) {
 			if strings.Contains(words, "closed without merging") {
 				t.Errorf("a change settled out of the window is said closed: %q", words)
 			}
-			if _, found, err := workflow.ReadHQChange(stateDir, labApp, "appsdev", 2); err != nil || found != tt.wantKept {
+			if _, found, err := workflow.ReadHQChange(stateDir, labApp, 2); err != nil || found != tt.wantKept {
 				t.Errorf("kept = %v (%v), want %v", found, err, tt.wantKept)
 			}
 		})

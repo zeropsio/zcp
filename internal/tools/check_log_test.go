@@ -25,7 +25,7 @@ func (d checkLogDoer) Do(r *http.Request) (*http.Response, error) { return d(r) 
 // witness: internal/tools/hq_check_log.go | client.FailingChecks(ctx, in.Change) → client.FailingChecks(ctx, in.Change+1)
 func TestCheckLog_KL1_AsksHQForTheChecksOrOneChecksLog(t *testing.T) {
 	// non-parallel: opening the live identity also reads the process environment.
-	const listAnswer = `{"head":"abc123","checks":[]}`
+	const listAnswer = `{"repos":[{"repo":"app","head":"abc123","checks":[]}]}`
 	const logAnswer = `{"check":{"id":138175492335,"name":"build","conclusion":"failure","url":"https://github.com/example/check"},"head":"abc123","lines":400,"whole":true,"selected":41,"entries":[]}`
 	tests := []struct {
 		name, path, response string
@@ -34,12 +34,12 @@ func TestCheckLog_KL1_AsksHQForTheChecksOrOneChecksLog(t *testing.T) {
 		wantError            bool
 	}{
 		{"list", "/api/mate/changes/7/checks", listAnswer, map[string]any{"repo": "app", "change": 7}, 200, false},
-		{"range", "/api/mate/changes/7/checks/138175492335/log?from=300&to=340", logAnswer, map[string]any{"repo": "app", "change": 7, "check": int64(138175492335), "from": 300, "to": 340}, 200, false},
-		{"last lines", "/api/mate/changes/7/checks/138175492335/log", logAnswer, map[string]any{"repo": "app", "change": 7, "check": int64(138175492335)}, 200, false},
-		{"superseded log", "/api/mate/changes/7/checks/42/log", `{"check":{"id":42,"name":"build"},"head":"old","whole":true,"entries":[]}`, map[string]any{"repo": "app", "change": 7, "check": 42}, 200, false},
-		{"review setup", "/api/mate/changes/7/checks", `{"head":"new","checks":[],"previewBuild":{"head":"new","parts":[{"part":"stage","setup":"api","stage":"stage.example","outcome":"failed","phase":"health","reason":"unhealthy","probe":{"url":"https://stage.example/health","status":503,"at":"2026-11-26T20:00:00Z"}}]}}`, map[string]any{"repo": "app", "change": 7, "setup": "api"}, 200, false},
-		{"pattern", "/api/mate/changes/7/checks/138175492335/log?match=fail%7Cerror", logAnswer, map[string]any{"repo": "app", "change": 7, "check": int64(138175492335), "match": "fail|error"}, 200, false},
-		{"invalid values reach HQ", "/api/mate/changes/7/checks/0/log?from=0&match=", `{"code":"invalid","reason":"check"}`, map[string]any{"repo": "app", "change": 7, "check": 0, "from": 0, "match": ""}, 400, true},
+		{"range", "/api/mate/changes/7/checks/138175492335/log?from=300&repo=app&to=340", logAnswer, map[string]any{"repo": "app", "change": 7, "check": int64(138175492335), "from": 300, "to": 340}, 200, false},
+		{"last lines", "/api/mate/changes/7/checks/138175492335/log?repo=app", logAnswer, map[string]any{"repo": "app", "change": 7, "check": int64(138175492335)}, 200, false},
+		{"superseded log", "/api/mate/changes/7/checks/42/log?repo=app", `{"check":{"id":42,"name":"build"},"head":"old","whole":true,"entries":[]}`, map[string]any{"repo": "app", "change": 7, "check": 42}, 200, false},
+		{"review setup", "/api/mate/changes/7/checks", `{"repos":[{"repo":"app","head":"new","checks":[]}],"previewBuild":{"repos":[{"repo":"app","head":"new"}],"parts":[{"part":"stage","setup":"api","stage":"stage.example","outcome":"failed","phase":"health","reason":"unhealthy","probe":{"url":"https://stage.example/health","status":503,"at":"2026-11-26T20:00:00Z"}}]}}`, map[string]any{"repo": "app", "change": 7, "setup": "api"}, 200, false},
+		{"pattern", "/api/mate/changes/7/checks/138175492335/log?match=fail%7Cerror&repo=app", logAnswer, map[string]any{"repo": "app", "change": 7, "check": int64(138175492335), "match": "fail|error"}, 200, false},
+		{"invalid values reach HQ", "/api/mate/changes/7/checks/0/log?from=0&match=&repo=app", `{"code":"invalid","reason":"check"}`, map[string]any{"repo": "app", "change": 7, "check": 0, "from": 0, "match": ""}, 400, true},
 		{"unavailable is not retried", "/api/mate/changes/7/checks", `{"code":"unavailable"}`, map[string]any{"repo": "app", "change": 7}, 503, true},
 	}
 	for _, tt := range tests {
@@ -144,8 +144,8 @@ func TestCheckLog_KL1_AsksHQForTheChecksOrOneChecksLog(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/hq_check_log.go | checks.Head == nil || *checks.Head != expected → false
-// witness: internal/tools/hq_check_log.go | setup != "" && checks.PreviewBuild != nil && checks.PreviewBuild.Head != expected → false
+// witness: internal/tools/hq_check_log.go | in.Head == nil || *in.Head != expected → false
+// witness: internal/tools/hq_check_log.go | setup != "" && checks.PreviewBuild != nil && checks.PreviewBuild.Heads()[in.Repo] != expected → false
 // witness: internal/tools/hq_check_log.go | same method, path and port → a method, path and port of your choosing
 func TestCheckLog_KLRepair_ReadsOnlyTheFailedRevisionAndPreservesReadiness(t *testing.T) {
 	// non-parallel: opening the live identity also reads the process environment.
@@ -165,15 +165,12 @@ func TestCheckLog_KLRepair_ReadsOnlyTheFailedRevisionAndPreservesReadiness(t *te
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			status := http.StatusInternalServerError
-			answer := hq.ChecksAnswer{Head: &tt.current, PreviewBuild: &hq.PreviewBuild{
-				Head: tt.failed, Origin: hq.PreviewBuildAccept, State: hq.PreviewBuildFailed,
-				Parts: []hq.PreviewBuildPart{{
-					PreviewPart: hq.PreviewPart{Repo: "code", Part: "appstage", Setup: "app", Role: topology.PreviewChanged}, Service: "appc7",
-					Outcome: "failed", Phase: tt.phase, AppVersionID: "v6",
-					Reason: "the readiness check GET /healthz on port 3000 did not pass",
-					Probe:  &hq.PreviewBuildProbe{URL: "https://preview.example/healthz", Status: &status, At: "2026-12-01T11:53:00Z"},
-				}},
-			}}
+			answer := hq.ChecksAnswer{Repos: []hq.ChecksRepo{{Repo: "code", Head: &tt.current}}, PreviewBuild: &hq.PreviewBuild{Origin: hq.PreviewBuildAccept, State: hq.PreviewBuildFailed, Parts: []hq.PreviewBuildPart{{
+				PreviewPart: hq.PreviewPart{Repo: "code", Part: "appstage", Setup: "app", Role: topology.PreviewChanged}, Service: "appc7",
+				Outcome: "failed", Phase: tt.phase, AppVersionID: "v6",
+				Reason: "the readiness check GET /healthz on port 3000 did not pass",
+				Probe:  &hq.PreviewBuildProbe{URL: "https://preview.example/healthz", Status: &status, At: "2026-12-01T11:53:00Z"},
+			}}, Repos: []hq.BuildRepo{{Repo: "code", Head: tt.failed}}}}
 			body, err := json.Marshal(answer)
 			if err != nil {
 				t.Fatal(err)
@@ -215,9 +212,9 @@ func TestCheckLog_KL2_SaysHQsAnswerAsLines(t *testing.T) {
 		name, answer, want string
 		log                bool
 	}{
-		{"checks", `{"head":"abc123","checks":[{"id":138175492335,"name":"build","conclusion":"failure","url":"https://github.com/check/1"},{"id":138175492336,"name":"lint","conclusion":"timed_out","url":"https://github.com/check/2"}]}`, "Failing checks for #7 in app at commit abc123:\n- build: failure, check run 138175492335, https://github.com/check/1\n- lint: timed_out, check run 138175492336, https://github.com/check/2", false},
-		{"none", `{"head":"abc123","checks":[]}`, "No check run is failing on commit abc123.", false},
-		{"no head", `{"head":null,"checks":[]}`, "No check run is failing on commit null.", false},
+		{"checks", `{"repos":[{"repo":"app","head":"abc123","checks":[{"id":138175492335,"name":"build","conclusion":"failure","url":"https://github.com/check/1"},{"id":138175492336,"name":"lint","conclusion":"timed_out","url":"https://github.com/check/2"}]}]}`, "Failing checks for #7 in app at commit abc123:\n- build: failure, check run 138175492335, https://github.com/check/1\n- lint: timed_out, check run 138175492336, https://github.com/check/2", false},
+		{"none", `{"repos":[{"repo":"app","head":"abc123","checks":[]}]}`, "No check run is failing on commit abc123.", false},
+		{"no head", `{"repos":[{"repo":"app","head":null,"checks":[]}]}`, "No check run is failing on commit null.", false},
 		{"whole log", `{"check":{"id":138175492335,"name":"build","conclusion":"failure","url":"https://github.com/check/1"},"head":"abc123","lines":400,"whole":true,"selected":5,"entries":[{"n":301,"text":"starting"},{"n":302,"text":"long line","cut":true},{"n":303,"text":"failed"}]}`, "build (failure), check run 138175492335, commit abc123: 400 lines read, 5 selected, 3 shown.\n301: starting\n302: long line …[cut]\n303: failed", true},
 		{"partial log", `{"check":{"id":138175492335,"name":"build","conclusion":"failure","url":"https://github.com/check/1"},"head":"abc123","lines":400,"whole":false,"selected":5,"entries":[{"n":301,"text":"starting"},{"n":302,"text":"long line","cut":true},{"n":303,"text":"failed"}]}`, "build (failure), check run 138175492335, commit abc123: 400 lines read, 5 selected, 3 shown. The log is longer than HQ reads: these are of its first part.\n301: starting\n302: long line …[cut]\n303: failed", true},
 	}
@@ -286,8 +283,8 @@ func TestCheckLog_KL4_ListsReviewPartsBesideGitHubAndNamesSupersededHeads(t *tes
 		name, answer string
 		want         []string
 	}{
-		{"both sources", `{"head":"new","checks":[{"id":9,"name":"test","conclusion":"failure","url":"https://github.example/9"}],"previewBuild":{"head":"new","parts":[{"repo":"code","part":"apistage","setup":"api","role":"changed","service":"apic7","outcome":"failed","phase":"build","appVersionId":"v1","reason":"compile failed"}]}}`, []string{"test: failure, check run 9", "Preview build failed", "setup api, preview apic7, phase build, app version v1: compile failed"}},
-		{"superseded review", `{"head":"new","checks":[],"previewBuild":{"head":"old","parts":[{"part":"api","setup":"api","stage":"api","outcome":"failed","phase":"deploy","appVersionId":"v2","reason":"deploy failed"}]}}`, []string{"Preview build is for commit old. The branch is now at new", "setup api"}},
+		{"both sources", `{"repos":[{"repo":"app","head":"new","checks":[{"id":9,"name":"test","conclusion":"failure","url":"https://github.example/9"}]}],"previewBuild":{"repos":[{"repo":"app","head":"new"}],"parts":[{"repo":"code","part":"apistage","setup":"api","role":"changed","service":"apic7","outcome":"failed","phase":"build","appVersionId":"v1","reason":"compile failed"}]}}`, []string{"test: failure, check run 9", "Preview build failed", "setup api, preview apic7, phase build, app version v1: compile failed"}},
+		{"superseded review", `{"repos":[{"repo":"app","head":"new","checks":[]}],"previewBuild":{"repos":[{"repo":"app","head":"old"}],"parts":[{"repo":"app","part":"api","setup":"api","stage":"api","outcome":"failed","phase":"deploy","appVersionId":"v2","reason":"deploy failed"}]}}`, []string{"Preview build is for commit old. The branch is now at new", "setup api"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -312,10 +309,10 @@ func TestCheckLog_KL5_ReadsTheNamedReviewPartAndKeepsReadFailuresDistinct(t *tes
 	t.Parallel()
 	status := 503
 	head := "new"
-	checks := hq.ChecksAnswer{Head: &head, PreviewBuild: &hq.PreviewBuild{Head: "old", Parts: []hq.PreviewBuildPart{
+	checks := hq.ChecksAnswer{Repos: []hq.ChecksRepo{{Repo: "code", Head: &head}}, PreviewBuild: &hq.PreviewBuild{Parts: []hq.PreviewBuildPart{
 		{PreviewPart: hq.PreviewPart{Repo: "code", Part: "stage", Setup: "api", Role: topology.PreviewChanged}, Service: "stage", Outcome: "failed", Phase: "build", AppVersionID: "v1", Reason: "build failed"},
 		{PreviewPart: hq.PreviewPart{Repo: "code", Part: "webstage", Setup: "web", Role: topology.PreviewChanged}, Service: "webc7", Outcome: "failed", Phase: "health", AppVersionID: "v2", Reason: "unhealthy", Probe: &hq.PreviewBuildProbe{URL: "https://web.example/health", Status: &status, At: "2026-11-26T20:00:00Z"}},
-	}}}
+	}, Repos: []hq.BuildRepo{{Repo: "code", Head: "old"}}}}
 	tests := []struct {
 		name, setup string
 		fetcher     *platform.MockLogFetcher
@@ -372,7 +369,7 @@ func TestCheckLog_KL6_SaysTheChangeStateInHQsRefusal(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/hq_check_log.go | if log.Head != nil && checks.Head != nil && *log.Head != *checks.Head { → if log.Head != nil && checks.Head != nil && *log.Head == *checks.Head {
+// witness: internal/tools/hq_check_log.go | log.Head != nil && ran.Head != nil && *log.Head != *ran.Head { → log.Head != nil && ran.Head != nil && *log.Head == *ran.Head {
 func TestCheckLog_KL7_LabelsTheLogWithItsOwnHead(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
@@ -384,7 +381,7 @@ func TestCheckLog_KL7_LabelsTheLogWithItsOwnHead(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got := checkLogText("app", 7, hq.ChecksAnswer{Head: &tt.current}, &hq.CheckLogAnswer{Head: &tt.logged, Whole: true})
+			got := checkLogText("app", 7, hq.ChecksAnswer{Repos: []hq.ChecksRepo{{Repo: "app", Head: &tt.current}}}, &hq.CheckLogAnswer{Repo: "app", Head: &tt.logged, Whole: true})
 			if !strings.Contains(got, "commit "+tt.logged+":") || strings.Contains(got, "This log is for commit old. The branch is now at new.") != tt.wantSuperseded {
 				t.Errorf("answer = %q", got)
 			}
@@ -458,7 +455,7 @@ source, and unpacking it on the container.
 				WithServiceAppVersions("svc", []platform.AppVersionEvent{{ID: "v1"}}).
 				WithLogAccess(&platform.LogAccess{URL: "https://logs.example"})
 			fetcher := platform.NewMockLogFetcher().WithEntries([]platform.LogEntry{{Facility: "local0", Tag: "zbuilder@v1", Message: tc.log}})
-			checks := hq.ChecksAnswer{PreviewBuild: &hq.PreviewBuild{Head: "head", Parts: []hq.PreviewBuildPart{{PreviewPart: hq.PreviewPart{Repo: "code", Part: "stage", Setup: "api", Role: topology.PreviewChanged}, Service: "stage", Phase: "build", AppVersionID: "v1", Reason: "failed"}}}}
+			checks := hq.ChecksAnswer{PreviewBuild: &hq.PreviewBuild{Parts: []hq.PreviewBuildPart{{PreviewPart: hq.PreviewPart{Repo: "code", Part: "stage", Setup: "api", Role: topology.PreviewChanged}, Service: "stage", Phase: "build", AppVersionID: "v1", Reason: "failed"}}, Repos: []hq.BuildRepo{{Repo: "code", Head: "head"}}}}
 			got := reviewBuildLog(context.Background(), client, fetcher, "project", "api", checks)
 			const prefix = " Last platform log lines:\n"
 			_, body, found := strings.Cut(got, prefix)

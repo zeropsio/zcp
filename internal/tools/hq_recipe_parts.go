@@ -643,7 +643,7 @@ func recipeNewPartsSteps(parts *recipeNewParts, state *hq.MateState) []string {
 			hqBase, hq.RecipeRepo, named)}
 	}
 	if state != nil && !slices.ContainsFunc(state.Changes, func(c hq.MateChange) bool {
-		return c.Repo == hq.RecipeRepo && c.Number == parts.Change && c.State == hq.ChangeOpen
+		return c.Touches(hq.RecipeRepo) && c.Number == parts.Change && c.State == hq.ChangeOpen
 	}) {
 		return nil
 	}

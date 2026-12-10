@@ -363,8 +363,7 @@ func (f *fakeHQ) racedRecipeDuplicate(number int, tree string) {
 	root := f.git(f.t.Context(), dir, "-c", "user.name=zcp", "-c", "user.email=zcp@example.invalid", "commit-tree", tree, "-m", "recipe: the racing pass's")
 	branch := fmt.Sprintf("refs/heads/mate/%s/%d", labMate, number)
 	f.git(f.t.Context(), dir, "update-ref", branch, root)
-	f.changes = append(f.changes, hq.Change{AppID: f.appID, Repo: hq.RecipeRepo, Number: number, MateProjectID: labMate,
-		Title: hq.RecipeProposalTitle, Branch: branch, State: hq.ChangeOpen, Mergeability: "unrelated"})
+	f.changes = append(f.changes, labChange{Change: hq.Change{AppID: f.appID, Number: number, MateProjectID: labMate, Title: hq.RecipeProposalTitle, Branch: branch, State: hq.ChangeOpen}, Repo: hq.RecipeRepo, Mergeability: "unrelated"})
 	f.writeRefs()
 }
 

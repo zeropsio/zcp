@@ -58,8 +58,9 @@ func recipeChangeTurn(ctx context.Context, client platform.Client, httpClient op
 	}
 	app := *state.AppID
 	where := hqc.ChangeURL(app, open.Number)
+	recipe, _ := open.In(hq.RecipeRepo)
 	switch {
-	case open.Mergeability == hq.MergeConflict:
+	case recipe.Mergeability == hq.MergeConflict:
 		if recipeFollows {
 			return nil
 		}

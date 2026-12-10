@@ -182,7 +182,7 @@ func hqLaunchProductionNextStep(httpClient ops.HTTPDoer, rt runtime.Info, stateD
 			guide = mergeGuidanceOf(read)
 			state, _ := read.Heard()
 			for _, c := range changesIn(hqChanges(stateDir), repo.AppID, repo.Repo) {
-				learnChangeLanding(stateDir, c, state, repoDevHost(stateDir, c.AppID, c.Repo))
+				learnChangeLanding(stateDir, c, state, repo.Repo, repoDevHost(stateDir, c.AppID, repo.Repo))
 			}
 			// HQ keeps the merged history: read it there, rather than keeping
 			// a second last-merge record.

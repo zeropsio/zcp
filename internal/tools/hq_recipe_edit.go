@@ -163,7 +163,7 @@ func groupRecipeEdit(ctx context.Context, httpClient ops.HTTPDoer, rt runtime.In
 	number := opened.Change.Number
 	result.Change, result.Created = number, opened.Created
 	result.Branch = opened.Change.Branch
-	if err := recordHQChange(stateDir, appID, hq.RecipeRepo, number, result.Branch, opened.Change.Title, workflow.HQChangeFromOpen, opened.StateRev); err != nil {
+	if err := recordHQChange(stateDir, appID, []string{hq.RecipeRepo}, number, result.Branch, opened.Change.Title, workflow.HQChangeFromOpen, opened.StateRev); err != nil {
 		return none, refuse(platform.ErrAPIError, fmt.Sprintf("HQ answered recipe change #%d open, but zcp could not record it (%v).", number, err), "Restore access to the local state directory and call again.")
 	}
 	result.ChangeURL = hqc.ChangeURL(appID, number)

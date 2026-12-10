@@ -28,7 +28,7 @@ func TestDescribeChange_WaitsWhileItsChangeIsHeld(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer pair()
-	release, err := workflow.HoldHQChange(t.Context(), lab.stateDir, labApp, "appdev", 1, 0)
+	release, err := workflow.HoldHQChange(t.Context(), lab.stateDir, labApp, 1, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

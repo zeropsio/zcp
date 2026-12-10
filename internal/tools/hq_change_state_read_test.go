@@ -31,7 +31,7 @@ func (taskStateSource) Named() hq.MateStateNamed { return hq.MateStateNamed{} }
 func TestOpenBoundTask_HCTaskRead_AsksOnlyForAKnownOpenChange(t *testing.T) {
 	t.Parallel()
 	app := "app"
-	open := hq.MateState{AppID: &app, Changes: []hq.MateChange{{Repo: "web", Branch: "fix", Number: 7, State: hq.ChangeOpen}}}
+	open := hq.MateState{AppID: &app, Changes: []hq.MateChange{{Branch: "fix", Number: 7, State: hq.ChangeOpen, Repos: []hq.ChangeRepo{{Repo: "web"}}}}}
 	for _, tc := range []struct {
 		name, why, linkErr string
 		read               hq.MateRead
@@ -102,9 +102,9 @@ func TestWhere_HCStateRead_NamesUnreadFacts(t *testing.T) {
 	}{
 		{name: "HQ unavailable", unread: "not read from HQ"},
 		{name: "a change and the merge rule are unread", mate: `{"rev":7,"projectId":"project","appId":"app","repos":[],"chief":null,"mergeLimited":"unknown","changes":[` +
-			`{"repo":"web","number":3,"branch":"feature","state":"open"},` +
-			`{"repo":"api","number":2,"branch":"sibling","state":"open","previewBuild":"foreign"},` +
-			`{"repo":"api","number":1,"branch":"elsewhere","state":"open"}]}`,
+			`{"number":3,"repos":[{"repo":"web"}],"branch":"feature","state":"open"},` +
+			`{"number":2,"repos":[{"repo":"api"}],"branch":"sibling","state":"open","previewBuild":"foreign"},` +
+			`{"number":1,"repos":[{"repo":"api"}],"branch":"elsewhere","state":"open"}]}`,
 			unread: "api change #2 was not read", wantChanges: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

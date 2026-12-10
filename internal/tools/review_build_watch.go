@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -44,7 +45,8 @@ const (
 )
 
 type previewJob struct {
-	head           string
+	// build is the build as the job took it: its repositories and heads.
+	build          hq.PreviewBuild
 	changed, ready chan struct{}
 	cancel         context.CancelFunc
 	next           time.Time
@@ -212,7 +214,7 @@ func (o *previewObserver) look(ctx context.Context, woke bool, read hq.MateRead)
 			continue
 		}
 		build := previewBuildOn(builds, id)
-		if app == nil || build == nil || build.Head != job.head || previewAdmission(*build) == previewIgnore {
+		if app == nil || build == nil || !build.SameHeads(job.build) || previewAdmission(*build) == previewIgnore {
 			job.cancel()
 			if job.running() {
 				job.state = jobWithdrawn
@@ -238,7 +240,7 @@ func (o *previewObserver) look(ctx context.Context, woke bool, read hq.MateRead)
 		if o.jobs[build.ID] != nil || action == previewIgnore {
 			continue
 		}
-		if action == previewTake && (o.turnHeld() || previewMain(read, build.Repo) == "" || !o.mains.settled(read)) {
+		if action == previewTake && (o.turnHeld() || slices.ContainsFunc(build.Repos, func(r hq.BuildRepo) bool { return previewMain(read, r.Repo) == "" }) || !o.mains.settled(read)) {
 			continue
 		}
 		if d, ok := o.deps(ctx); ok {
@@ -258,7 +260,7 @@ func (o *previewObserver) turnHeld() bool {
 
 func (o *previewObserver) start(ctx context.Context, d devGitDeps, app string, build hq.PreviewBuild) {
 	run, cancel := context.WithCancel(ctx)
-	job := &previewJob{head: build.Head, changed: make(chan struct{}, 1), cancel: cancel, state: jobTaken}
+	job := &previewJob{build: build, changed: make(chan struct{}, 1), cancel: cancel, state: jobTaken}
 	o.jobs[build.ID] = job
 	work := previewWork{app: app, build: build, read: o.read, changed: job.changed, log: o.log, waits: previewWaits{retryAt: func(ctx context.Context, at time.Time) error {
 		ready := make(chan struct{}, 1)
@@ -309,9 +311,9 @@ func (o *previewObserver) execute(ctx context.Context, d devGitDeps, work *previ
 		return fmt.Errorf("open HQ: %w", err)
 	}
 	for {
-		bindings, err := preparePreviewBuild(ctx, d, hqc, *work)
+		prepared, err := preparePreviewBuild(ctx, d, hqc, *work)
 		if err == nil {
-			return executePreviewBuild(ctx, d, hqc, work, bindings)
+			return executePreviewBuild(ctx, d, hqc, work, prepared)
 		}
 		if ctx.Err() == nil {
 			o.log(fmt.Sprintf("Preview build %s: %v", work.build.ID, err))

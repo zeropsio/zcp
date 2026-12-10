@@ -130,7 +130,7 @@ func TestCloseChange_RefusedKey_SaysSoAndNoRetry(t *testing.T) {
 	stateDir := t.TempDir()
 	writeWiredPair(t, stateDir, "appdev", "appdev")
 	mate := `{"rev":1,"projectId":"` + labMate + `","appId":"` + labApp + `","repos":[],"chief":null,` +
-		`"changes":[{"repo":"appdev","number":1,"title":"Fix the login","state":"open","branch":"fix-login","head":null,"mergedSha":null,"landedHead":null}]}`
+		`"changes":[{"number":1,"repos":[{"repo":"appdev","head":null,"mergedSha":null,"landedHead":null}],"title":"Fix the login","state":"open","branch":"fix-login"}]}`
 	rt := runtime.Info{OrgID: labOrg, HQ: &runtime.HQLink{Origin: "https://hq.example.invalid", ProjectID: labMate, Key: labKey,
 		StatePath: filepath.Join(t.TempDir(), "state.json"), HTTP: hqtest.StateHQ(mate, nil)}}
 	refusing := refusingDoer{status: http.StatusUnauthorized, body: `{"code":"key_refused"}`}

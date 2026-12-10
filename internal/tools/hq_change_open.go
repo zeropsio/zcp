@@ -35,6 +35,11 @@ type changeOpenResult struct {
 	// Landed says what became of the ledger's other changes in the
 	// repository that the Mate's state names settled since the last pass.
 	Landed string `json:"landed,omitempty"`
+	// Joined says this open added the repository to the Mate's open change
+	// on the branch, which touched other repositories until then; Repos are
+	// the repositories the change touches now.
+	Joined bool     `json:"joined,omitempty"`
+	Repos  []string `json:"repos,omitempty"`
 }
 
 // handleOpenChange is zerops_workflow action="open-change": the agent opens
@@ -43,9 +48,10 @@ type changeOpenResult struct {
 // branch too) where the Mate works in several repositories. Push a branch
 // started from an Accepted version or a combination before opening so HQ
 // sees its commits. The ledger keeps the open change by its branch. One
-// change per branch: HQ answers the change already open on the branch, and a
-// change a person handed the Mate on it is answered without asking HQ to open
-// one. In a repository whose code is kept on GitHub, the change's pull request is HQ's to
+// change per branch in the application: HQ answers the change already open
+// on the branch, an open from a lease of another repository on it joins that
+// change, and a change a person handed the Mate on it is answered without
+// asking HQ to open one. In a repository whose code is kept on GitHub, the change's pull request is HQ's to
 // open there; the person merges it in Mate.
 func handleOpenChange(
 	ctx context.Context,
@@ -112,7 +118,9 @@ func handleOpenChange(
 	// is not judged by it): an answer forgets each settled one and says it
 	// once (learnSettled), so a describe naming no branch never meets a
 	// change merged since the last pass.
-	keptBefore := changesIn(hqChanges(stateDir), target.AppID, target.Repo)
+	keptBefore := slices.DeleteFunc(hqChanges(stateDir), func(c workflow.HQChange) bool {
+		return c.AppID != target.AppID || (!c.Touches(target.Repo) && c.Branch != branch)
+	})
 	read := hqc.ReadMate()
 	state, stateErr := target.readState(read)
 	if stateErr == nil {
@@ -129,7 +137,7 @@ func handleOpenChange(
 			"Select a copy of a repository in this Mate's application."), WithRecoveryStatus()), nil, nil
 	}
 	learnSettled := func() {
-		result.Landed = learnRepoLandings(ctx, stateDir, target.AppID, keptBefore, state, place)
+		result.Landed = learnRepoLandings(ctx, stateDir, target.AppID, target.Repo, keptBefore, state, place)
 	}
 	origin := ""
 	if target.Pair != nil {
@@ -144,11 +152,11 @@ func handleOpenChange(
 		if h.Branch != branch || opening.Task != "" || slices.ContainsFunc(keptBefore, func(c workflow.HQChange) bool { return c.Number == h.Number && c.StateRev > state.Rev }) {
 			continue
 		}
-		_ = recordHQChange(stateDir, target.AppID, target.Repo, h.Number, branch, titleOf(h), workflow.HQChangeFromHanded, 0)
+		_ = recordHQChange(stateDir, target.AppID, h.RepoNames(), h.Number, branch, titleOf(h), workflow.HQChangeFromHanded, 0)
 		result.Branch, result.PullRequest = branch, h.Number
 		result.Holds = h.Holds
 		result.PullRequestURL = hqc.ChangeURL(target.AppID, h.Number)
-		result.Message = sentenceOf(handedWork(route, h)) + fmt.Sprintf(" It holds the work on %q, so nothing else was opened.", branch)
+		result.Message = sentenceOf(handedWork(route, target.Repo, h)) + fmt.Sprintf(" It holds the work on %q, so nothing else was opened.", branch)
 		if workcopy == nil {
 			result.Message += ` Write what it does and how you checked it with zerops_workflow action="describe-change" description="…" (markdown).`
 		}
@@ -180,11 +188,15 @@ func handleOpenChange(
 	result.Task = opening.Task
 	result.Branch = opened.Change.Branch
 	result.Holds = opened.Change.Holds
+	result.Joined = opened.Joined
+	if repos := opened.Change.RepoNames(); len(repos) > 1 {
+		result.Repos = repos
+	}
 	source := workflow.HQChangeFromOpen
 	if slices.ContainsFunc(handed, func(c hq.MateChange) bool { return c.Number == number }) {
 		source = workflow.HQChangeFromHanded
 	}
-	if recordErr := recordHQChange(stateDir, target.AppID, target.Repo, number, result.Branch, titleIfCreated(opened), source, opened.StateRev); recordErr != nil {
+	if recordErr := recordHQChange(stateDir, target.AppID, append([]string{target.Repo}, opened.Change.RepoNames()...), number, result.Branch, titleIfCreated(opened), source, opened.StateRev); recordErr != nil {
 		return convertError(platform.NewPlatformError(platform.ErrAPIError,
 			fmt.Sprintf("HQ answered with %s in %q, but zcp could not record it (%v).", openedChangeName(target, opened, state), target.Repo, recordErr),
 			"Restore access to the local state directory and call open-change again. HQ answers with the existing entry."), WithRecoveryStatus()), nil, nil
@@ -248,6 +260,8 @@ func holdOpenLease(ctx context.Context, stateDir string, hqc hq.Client, target c
 	return opening, unlock, nil
 }
 
+// openBaseRefusal is HQ's refusal of the base the opening lease was cut
+// from, which releases that lease (releaseRefusedOpen); "" for any other.
 func openBaseRefusal(err error) string {
 	var refused *hq.RefusedError
 	if errors.As(err, &refused) && refused.Status == http.StatusConflict {
@@ -329,7 +343,7 @@ func openChangeAtHQ(ctx context.Context, hqc hq.Client, stateDir string, target 
 			if c.Branch != branch {
 				continue
 			}
-			if recordErr := rememberChangeRevision(stateDir, changeRef{AppID: c.AppID, Repo: c.Repo, Number: c.Number}, opened.StateRev); recordErr != nil {
+			if recordErr := rememberChangeRevision(stateDir, changeRef{AppID: c.AppID, Repo: target.Repo, Number: c.Number}, opened.StateRev); recordErr != nil {
 				return hq.OpenedChange{}, "", fmt.Errorf("HQ committed a write for #%d but zcp could not record it: %w", c.Number, recordErr)
 			}
 			c.StateRev = max(c.StateRev, opened.StateRev)
@@ -345,12 +359,19 @@ func openChangeAtHQ(ctx context.Context, hqc hq.Client, stateDir string, target 
 		case "branch_taken", reasonBranchInOtherRepo:
 			where := fmt.Sprintf("in %q", target.Repo)
 			if refused.Reason == reasonBranchInOtherRepo {
-				// A branch names one open change in the whole application.
-				where = "in another repository of this application"
+				// A branch names one open change in the whole application,
+				// and the recipe repository and a code change join nothing.
+				where = "in another repository of this application, which this change cannot span: the recipe repository and a code repository never share a change"
 			}
 			return hq.OpenedChange{}, "", platform.NewPlatformError(platform.ErrInvalidParameter,
 				fmt.Sprintf("Nothing was opened. Other work already holds the branch %q %s.", branch, where),
 				"Push this work to a branch of your own under another name and open a draft on it.")
+		case reasonBaseOneRepo:
+			refusal := platform.NewPlatformError(platform.ErrInvalidParameter,
+				fmt.Sprintf("Nothing was opened in %q. A change built on another change's Accepted version stays in its one repository, so the change on %q cannot span %q too.", target.Repo, branch, target.Repo),
+				"Push this work to a branch of its own under another name and open a draft on it, or start the branch from main so its change can span several repositories.")
+			refusal.APICode = reasonBaseOneRepo
+			return hq.OpenedChange{}, "", refusal
 		case "protected_ref":
 			return hq.OpenedChange{}, "", branchNotOwn(branch)
 		case "invalid_ref":
@@ -391,7 +412,7 @@ func openedChangeName(target changeTarget, opened hq.OpenedChange, state hq.Mate
 	}
 	if state.AppID != nil && *state.AppID == target.AppID {
 		for _, known := range state.Changes {
-			if known.Number == c.Number && known.Repo == target.Repo {
+			if known.Number == c.Number {
 				return mateChangeName(known)
 			}
 		}
@@ -407,6 +428,14 @@ func openChangeWords(target changeTarget, origin string, route repoRoute, handed
 	name := openedChangeName(target, opened, state)
 	name = strings.ToUpper(name[:1]) + name[1:]
 	branch := opened.Change.Branch
+	if opened.Joined {
+		words := fmt.Sprintf("%s on %q now spans %s: this open added %q to it, so its one check covers the parts together and its one merge lands them in order.",
+			name, branch, reposList(opened.Change.RepoNames()), target.Repo)
+		if !describing {
+			words += fmt.Sprintf(" Push the work in %q to it (%s), never force-pushing, and describe the change again with zerops_workflow action=\"describe-change\" branch=%q description=\"…\" so it says what it does in every repository.", target.Repo, route.git("push origin "+branch), branch)
+		}
+		return lostNote + words + guide.note()
+	}
 	if !opened.Created {
 		words := fmt.Sprintf("%s on %q is already open: it stays.", name, branch)
 		if !describing {
@@ -470,10 +499,10 @@ func openedIn(state hq.MateState, target changeTarget, branch string) (hq.Change
 		return hq.Change{}, false
 	}
 	for _, c := range state.Changes {
-		if c.Repo != target.Repo || c.Branch != branch || !hq.ChangeIsOpen(c.State) || c.Handed {
+		if !c.Touches(target.Repo) || c.Branch != branch || !hq.ChangeIsOpen(c.State) || c.Handed {
 			continue
 		}
-		change := hq.Change{AppID: target.AppID, Repo: c.Repo, Number: c.Number, State: c.State, Head: c.Head, Branch: c.Branch, Holds: c.Holds}
+		change := hq.Change{AppID: target.AppID, Repos: c.Repos, Number: c.Number, State: c.State, Branch: c.Branch, Holds: c.Holds}
 		if c.Title != nil {
 			change.Title = *c.Title
 		}
@@ -483,21 +512,21 @@ func openedIn(state hq.MateState, target changeTarget, branch string) (hq.Change
 }
 
 // learnRepoLandings learns, by state, what became of kept — the ledger's
-// changes of appID's repository — each held with no wait, forgetting each no
+// changes of appID touching repo — each held with no wait, forgetting each no
 // longer open and saying it once (learnChangeLanding); "" when every one is
 // open, or state is of another application. A change another step holds (a
-// describe) is left to it. place is where the repository's git runs.
-func learnRepoLandings(ctx context.Context, stateDir, appID string, kept []workflow.HQChange, state hq.MateState, place repoRoute) string {
+// describe) is left to it. place is where repo's git runs.
+func learnRepoLandings(ctx context.Context, stateDir, appID, repo string, kept []workflow.HQChange, state hq.MateState, place repoRoute) string {
 	if state.AppID == nil || *state.AppID != appID {
 		return ""
 	}
 	var learned []string
 	for _, c := range kept {
-		release, err := workflow.HoldHQChange(ctx, stateDir, c.AppID, c.Repo, c.Number, 0)
+		release, err := workflow.HoldHQChange(ctx, stateDir, c.AppID, c.Number, 0)
 		if err != nil {
 			continue
 		}
-		line := learnChangeLanding(stateDir, c, state, place)
+		line := learnChangeLanding(stateDir, c, state, repo, place)
 		release()
 		if line != "" {
 			learned = append(learned, sentenceOf(line))
@@ -531,9 +560,13 @@ func handedElsewhere(handed []hq.MateChange, repo string) string {
 // reasonTooManyOpen is HQ's reason for an open past its limit.
 const reasonTooManyOpen = "too_many_open"
 
-// reasonBranchInOtherRepo is HQ's reason for an open on a branch that holds
-// an open change in another repository of the application.
+// reasonBranchInOtherRepo is HQ's reason for an open that would make the
+// recipe repository and a code repository share a change.
 const reasonBranchInOtherRepo = "branch_in_other_repo"
+
+// reasonBaseOneRepo is HQ's reason for an open that would make a change
+// built on another change's Accepted version span a second repository.
+const reasonBaseOneRepo = "base_one_repo"
 
 // tooManyOpen refuses an open past as many open changes as HQ keeps the Mate
 // in its application, naming them from the Mate's state when it was read, in
@@ -544,22 +577,29 @@ const reasonBranchInOtherRepo = "branch_in_other_repo"
 func tooManyOpen(target changeTarget, branch string, state hq.MateState, now time.Time) *platform.PlatformError {
 	repos := []string{target.Repo}
 	for _, c := range state.Changes {
-		if hq.ChangeIsOpen(c.State) && !slices.Contains(repos, c.Repo) {
-			repos = append(repos, c.Repo)
+		for _, repo := range c.RepoNames() {
+			if hq.ChangeIsOpen(c.State) && !slices.Contains(repos, repo) {
+				repos = append(repos, repo)
+			}
 		}
 	}
 	named := make([]string, 0, len(state.Changes))
+	listed := map[int]bool{}
 	for _, repo := range repos {
 		open := target
 		open.Repo, open.Branch = repo, ""
 		for _, c := range open.openCandidates(&state, nil) {
-			name := fmt.Sprintf("%s on %q", c.Name, c.Branch)
-			if repo != target.Repo {
-				name += fmt.Sprintf(" in %q", repo)
+			if listed[c.Number] {
+				continue
 			}
+			listed[c.Number] = true
+			name := fmt.Sprintf("%s on %q", c.Name, c.Branch)
 			var told *workflow.HQChangeTold
-			if i := slices.IndexFunc(state.Changes, func(s hq.MateChange) bool { return s.Repo == repo && s.Number == c.Number }); i >= 0 {
+			if i := slices.IndexFunc(state.Changes, func(s hq.MateChange) bool { return s.Number == c.Number }); i >= 0 {
 				told = &workflow.HQChangeTold{UpdatedAt: state.Changes[i].UpdatedAt}
+				if in := state.Changes[i].RepoNames(); len(in) > 1 || (len(in) == 1 && in[0] != target.Repo) {
+					name += " in " + reposList(in)
+				}
 			}
 			if labels := openChangeLabels(c.Handed, nil, told, now); len(labels) > 0 {
 				name += " (" + strings.Join(labels, " · ") + ")"

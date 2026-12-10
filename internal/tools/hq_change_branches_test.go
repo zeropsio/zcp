@@ -221,8 +221,8 @@ func TestTooManyOpen_LabelsAHandedChange(t *testing.T) {
 	t.Parallel()
 	app := "app-1"
 	state := hq.MateState{AppID: &app, Changes: []hq.MateChange{
-		{Repo: "web", Number: 1, State: hq.ChangeOpen, Branch: "sort-orders"},
-		{Repo: "web", Number: 2, State: hq.ChangeOpen, Branch: "mate/gone/2", Handed: true},
+		{Number: 1, State: hq.ChangeOpen, Branch: "sort-orders", Repos: []hq.ChangeRepo{{Repo: "web"}}},
+		{Number: 2, State: hq.ChangeOpen, Branch: "mate/gone/2", Handed: true, Repos: []hq.ChangeRepo{{Repo: "web"}}},
 	}}
 	refusal := tooManyOpen(changeTarget{AppID: app, Repo: "web"}, "work-6", state, time.Time{})
 	if !strings.Contains(refusal.Message, `#2 on "mate/gone/2" (`+handedToYou+`)`) || strings.Contains(refusal.Message, `#1 on "sort-orders" (`+handedToYou) {

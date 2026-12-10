@@ -37,9 +37,11 @@ type HQWaitingOpen struct {
 }
 
 func hqWaitingPath(stateDir, appID, repo, branch string) (string, error) {
-	// The ledger's rule for an application or repository name holds here too.
-	if _, err := hqChangeDir(stateDir, appID, repo); err != nil {
-		return "", err
+	// The ledger's rule for an application name holds for a repository's too.
+	for _, name := range []string{appID, repo} {
+		if _, err := hqChangeDir(stateDir, name); err != nil {
+			return "", err
+		}
 	}
 	if branch == "" {
 		return "", errors.New("hq waiting open: no branch")

@@ -63,7 +63,7 @@ type fakeHQ struct {
 	// appName is the application's name HQ answers, "" for none.
 	appName string
 	repos   map[string]bool
-	changes []hq.Change
+	changes []labChange
 	// verdicts is Core's last refusal to land each change at its head, by
 	// "<repo>#<number>": what the Mate's state names as the change's verdict.
 	verdicts    map[string]string
@@ -440,8 +440,7 @@ func (f *fakeHQ) api(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		now := time.Now().UTC().Format(time.RFC3339)
-		change := hq.Change{AppID: f.appID, Repo: in.Repo, Number: number, MateProjectID: labMate, Title: in.Title,
-			Branch: branch, State: hq.ChangeOpen, OpenedAt: now, UpdatedAt: now, Mergeability: "unknown"}
+		change := labChange{Change: hq.Change{AppID: f.appID, Number: number, MateProjectID: labMate, Title: in.Title, Branch: branch, State: hq.ChangeOpen, OpenedAt: now, UpdatedAt: now}, Repo: in.Repo, Mergeability: "unknown"}
 		f.changes = append(f.changes, change)
 		f.writeRefs()
 		writeHQJSON(w, http.StatusOK, hq.OpenedChange{Change: wireChange(change), Created: true})
@@ -516,14 +515,13 @@ func (f *fakeHQ) self(ctx context.Context) map[string]any {
 		}
 		key := fmt.Sprintf("%s#%d", c.Repo, c.Number)
 		// HQ stores a change's branch by its short name.
-		change := hq.MateChange{Repo: c.Repo, Number: c.Number, State: c.State, Head: head, MergedSha: c.MergedSha, LandedHead: c.LandedHead,
-			LandedWith: c.LandedWith, Branch: strings.TrimPrefix(c.Branch, "refs/heads/"), Handed: f.handed[key]}
+		change := hq.MateChange{Number: c.Number, State: c.State, LandedWith: c.LandedWith, Branch: strings.TrimPrefix(c.Branch, "refs/heads/"), Handed: f.handed[key], Repos: []hq.ChangeRepo{{Repo: c.Repo, Head: head, MergedSha: c.MergedSha, LandedHead: c.LandedHead}}}
 		if !f.untitled {
 			change.Title = &c.Title
 		}
 		change.Verdict = f.verdicts[key]
 		if push, ok := f.corePushes[key]; ok {
-			change.CorePush = &push
+			change.Repos[0].CorePush = &push
 		}
 		// HQ counts a recipe change ready without a description.
 		if head != nil {
@@ -531,15 +529,15 @@ func (f *fakeHQ) self(ctx context.Context) map[string]any {
 			if f.described[key] == *head || c.Repo == hq.RecipeRepo {
 				revision, kind = hq.RevisionReady, hq.DraftReady
 			}
-			change.Revision = &hq.ChangeRevision{Head: *head, State: revision}
+			change.Revision = &hq.ChangeRevision{Heads: map[string]string{c.Repo: *head}, State: revision}
 			change.Standing.Draft = &hq.StandingSide{Kind: kind}
 		}
-		change.Mergeability, change.UpdatedAt = c.Mergeability, c.UpdatedAt
+		change.Repos[0].Mergeability, change.UpdatedAt = c.Mergeability, c.UpdatedAt
 		mine = append(mine, change)
 	}
 	slices.SortFunc(mine, func(a, b hq.MateChange) int {
-		if a.Repo != b.Repo {
-			return strings.Compare(a.Repo, b.Repo)
+		if a.Repos[0].Repo != b.Repos[0].Repo {
+			return strings.Compare(a.Repos[0].Repo, b.Repos[0].Repo)
 		}
 		return b.Number - a.Number
 	})
@@ -620,24 +618,36 @@ func mateChangeWindow(mine []hq.MateChange) []hq.MateChange {
 			listed = append(listed, c)
 			continue
 		}
-		if counted[c.Repo] < 10 {
-			counted[c.Repo]++
+		if repo := c.Repos[0].Repo; counted[repo] < 10 {
+			counted[repo]++
 			listed = append(listed, c)
 		}
 	}
 	return listed
 }
 
+// labChange is the fake's record of a change: the lab's changes each touch
+// one repository, whose head and landing it keeps beside the change.
+type labChange struct {
+	hq.Change
+	Repo                        string
+	Head, MergedSha, LandedHead *string
+	Mergeability                string
+	Behind                      bool
+}
+
 // wireChange is a change as HQ answers it: the fake keeps full refs for its
 // Git side, HQ names a branch by its short name.
-func wireChange(c hq.Change) hq.Change {
-	c.Branch = strings.TrimPrefix(c.Branch, "refs/heads/")
-	return c
+func wireChange(c labChange) hq.Change {
+	wire := c.Change
+	wire.Branch = strings.TrimPrefix(c.Branch, "refs/heads/")
+	wire.Repos = []hq.ChangeRepo{{Repo: c.Repo, Head: c.Head, MergedSha: c.MergedSha, LandedHead: c.LandedHead, Mergeability: c.Mergeability, Behind: c.Behind}}
+	return wire
 }
 
 // answeredOpen is the open change HQ answers an opener naming branch in repo
 // with, nil when it opens one. With no branch it answers the default change.
-func (f *fakeHQ) answeredOpen(repo, branch string) *hq.Change {
+func (f *fakeHQ) answeredOpen(repo, branch string) *labChange {
 	want := "refs/heads/" + branch
 	for i := range f.changes {
 		c := &f.changes[i]
@@ -666,7 +676,7 @@ func (f *fakeHQ) openCount(repo string) int {
 }
 
 // findOf is mate's open change in repo of the application, nil for none.
-func (f *fakeHQ) findOf(mate, app, repo string) *hq.Change {
+func (f *fakeHQ) findOf(mate, app, repo string) *labChange {
 	for i := range f.changes {
 		if c := &f.changes[i]; c.MateProjectID == mate && c.AppID == app && c.Repo == repo && c.State == hq.ChangeOpen {
 			return c
@@ -690,8 +700,7 @@ func (f *fakeHQ) openForAnotherMate(repo, branch string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	now := time.Now().UTC().Format(time.RFC3339)
-	f.changes = append(f.changes, hq.Change{AppID: f.appID, Repo: repo, Number: 100 + len(f.changes), MateProjectID: "p-other",
-		Title: "Another Mate's work", Branch: "refs/heads/" + branch, State: hq.ChangeOpen, OpenedAt: now, UpdatedAt: now})
+	f.changes = append(f.changes, labChange{Change: hq.Change{AppID: f.appID, Number: 100 + len(f.changes), MateProjectID: "p-other", Title: "Another Mate's work", Branch: "refs/heads/" + branch, State: hq.ChangeOpen, OpenedAt: now, UpdatedAt: now}, Repo: repo})
 	f.writeRefs()
 }
 
@@ -731,8 +740,7 @@ func (f *fakeHQ) handOver(repo, title, branch string, files map[string]string) i
 		}
 	}
 	now := time.Now().UTC().Format(time.RFC3339)
-	f.changes = append(f.changes, hq.Change{AppID: f.appID, Repo: repo, Number: number, MateProjectID: labMate, Title: title,
-		Branch: "refs/heads/" + branch, State: hq.ChangeOpen, OpenedAt: now, UpdatedAt: now, Mergeability: "unknown"})
+	f.changes = append(f.changes, labChange{Change: hq.Change{AppID: f.appID, Number: number, MateProjectID: labMate, Title: title, Branch: "refs/heads/" + branch, State: hq.ChangeOpen, OpenedAt: now, UpdatedAt: now}, Repo: repo, Mergeability: "unknown"})
 	f.handed[fmt.Sprintf("%s#%d", repo, number)] = true
 	f.writeRefs()
 	return number
@@ -740,7 +748,7 @@ func (f *fakeHQ) handOver(repo, title, branch string, files map[string]string) i
 
 // numbered is the application's change number, nil for none: a number
 // names one change in its application.
-func (f *fakeHQ) numbered(app string, number int) *hq.Change {
+func (f *fakeHQ) numbered(app string, number int) *labChange {
 	for i := range f.changes {
 		if c := &f.changes[i]; c.AppID == app && c.Number == number {
 			return c
@@ -750,7 +758,7 @@ func (f *fakeHQ) numbered(app string, number int) *hq.Change {
 }
 
 // find is a change of the application; number 0 is any, state "" any.
-func (f *fakeHQ) find(app, repo string, number int, state string) *hq.Change {
+func (f *fakeHQ) find(app, repo string, number int, state string) *labChange {
 	for i := range f.changes {
 		c := &f.changes[i]
 		if c.AppID == app && c.Repo == repo && (number == 0 || c.Number == number) && (state == "" || c.State == state) {
@@ -826,7 +834,7 @@ func (f *fakeHQ) writeRefs() {
 }
 
 // branchHead is where change's branch is, nil while it is not pushed.
-func (f *fakeHQ) branchHead(ctx context.Context, change *hq.Change) *string {
+func (f *fakeHQ) branchHead(ctx context.Context, change *labChange) *string {
 	out, err := exec.CommandContext(ctx, "git", "-C", f.repoDir(change.AppID, change.Repo), "rev-parse", "-q", "--verify", //nolint:gosec // G204: a test's own git
 		change.Branch).Output()
 	if err != nil {
@@ -1057,11 +1065,11 @@ func (f *fakeHQ) around(before, after func(*http.Request)) {
 
 // change is the Mate's change number in appdev of the application it was
 // first in.
-func (f *fakeHQ) change(number int) *hq.Change { return f.changeIn("appdev", number) }
+func (f *fakeHQ) change(number int) *labChange { return f.changeIn("appdev", number) }
 
 // changeIn is the Mate's change number in repo of the application it was
 // first in.
-func (f *fakeHQ) changeIn(repo string, number int) *hq.Change {
+func (f *fakeHQ) changeIn(repo string, number int) *labChange {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if c := f.find(labApp, repo, number, ""); c != nil {
@@ -1451,7 +1459,7 @@ func (l *hqLab) ledger() []workflow.HQChange {
 // kept is the ledger's change number of appdev, nil for none.
 func (l *hqLab) kept(number int) *workflow.HQChange {
 	l.t.Helper()
-	c, found, err := workflow.ReadHQChange(l.stateDir, labApp, "appdev", number)
+	c, found, err := workflow.ReadHQChange(l.stateDir, labApp, number)
 	if err != nil {
 		l.t.Fatalf("change #%d in the ledger: %v", number, err)
 	}
@@ -1465,7 +1473,7 @@ func (l *hqLab) kept(number int) *workflow.HQChange {
 // open-change leaves it.
 func (l *hqLab) record(number int, branch string) {
 	l.t.Helper()
-	if err := workflow.RecordHQChange(l.stateDir, workflow.HQChange{AppID: labApp, Repo: "appdev", Number: number, Branch: branch, Source: workflow.HQChangeFromOpen}); err != nil {
+	if err := workflow.RecordHQChange(l.stateDir, workflow.HQChange{AppID: labApp, Repos: []string{"appdev"}, Number: number, Branch: branch, Source: workflow.HQChangeFromOpen}); err != nil {
 		l.t.Fatal(err)
 	}
 }
@@ -1474,7 +1482,7 @@ func (l *hqLab) record(number int, branch string) {
 // written leaves it.
 func (l *hqLab) forget(number int) {
 	l.t.Helper()
-	if err := workflow.ForgetHQChange(l.stateDir, labApp, "appdev", number); err != nil {
+	if err := workflow.ForgetHQChange(l.stateDir, labApp, number); err != nil {
 		l.t.Fatal(err)
 	}
 }

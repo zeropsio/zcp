@@ -1,6 +1,10 @@
 package hq
 
-import "github.com/zeropsio/zcp/internal/topology"
+import (
+	"slices"
+
+	"github.com/zeropsio/zcp/internal/topology"
+)
 
 // MateState is the Mate as HQ answers it: its record, its
 // birth, written by the client that set it up, and the application HQ holds
@@ -152,49 +156,42 @@ func (b *InventoryBranch) SettledHead() (string, bool) {
 
 // MateChange is one of the Mate's own changes, as it reads its outcome.
 type MateChange struct {
-	Repo   string `json:"repo"`
-	Number int    `json:"number"`
+	Number int `json:"number"`
+	// Repos are the repositories the change touches, each once, in its merge
+	// order (zeropsio/mate-hq:spec/protocol.md, Changes): a code change
+	// starts in the repository it was opened in and touches another once an
+	// opening there joins it; a recipe change touches the recipe repository
+	// alone.
+	Repos []ChangeRepo `json:"repos"`
 	// Title is the change's title; nil from an HQ older than titles in the
 	// Mate's state.
-	Title      *string `json:"title"`
-	State      string  `json:"state"`
-	Head       *string `json:"head"`
-	MergedSha  *string `json:"mergedSha"`
-	LandedHead *string `json:"landedHead"`
+	Title *string `json:"title"`
+	State string  `json:"state"`
 	// LandedWith is, on a change HQ closed because another change's landing
-	// on `main` carried every commit of it, that change's number in the same
-	// repository — any Mate's: all of this one's work is on `main` through
-	// that squash, with no MergedSha or LandedHead of its own. 0 on every
-	// other change, and from an HQ older than it.
+	// on `main` carried every commit of it, that change's number — any
+	// Mate's: all of this one's work is on `main` through that squash, with
+	// no MergedSha or LandedHead of its own. 0 on every other change.
 	LandedWith int             `json:"landedWith,omitempty"`
 	Holds      []ChangeHolding `json:"holds,omitempty"`
-	// Branch is the branch the change is bound to, by its short name: one
-	// its Mate named, or `mate/<project id>/<number>` of the Mate that opened
-	// it.
+	// Branch is the branch the change is bound to, by its short name, the
+	// same in every repository it touches: one its Mate named, or
+	// `mate/<project id>/<number>` of the Mate that opened it.
 	Branch string `json:"branch"`
 	// Handed is a change a person handed this Mate from a Mate that is gone:
 	// the Mate's own now, on the branch it was on.
 	Handed   bool            `json:"handed,omitempty"`
 	Revision *ChangeRevision `json:"revision,omitempty"`
 	Standing ChangeStanding  `json:"standing"`
-	// Mergeability is how the change merges into `main` as HQ last judged it
-	// (clean, conflict, empty, already_merged, unrelated, unknown); "" from
-	// an HQ older than it.
-	Mergeability string `json:"mergeability,omitempty"`
-	// Checks is the accepted head's GitHub checks verdict (passing, pending, failing);
-	// "" while none are known or from an HQ older than it.
-	Checks string `json:"checks,omitempty"`
-	// AcceptedHead is the latest frozen accepted head, or nil before Accept.
-	AcceptedHead    *string `json:"acceptedHead"`
-	AcceptedVersion int     `json:"acceptedVersion,omitempty"`
-	// PreviewBuild is HQ's latest build of the working head on an open change.
+	// AcceptedVersion is the latest Accepted version's number, 0 before
+	// Accept.
+	AcceptedVersion int `json:"acceptedVersion,omitempty"`
+	// PreviewBuild is HQ's latest build of the working heads on an open change.
 	PreviewBuild *PreviewBuild `json:"previewBuild,omitempty"`
 	// Previews is whether the open change's previews run (PreviewsRun) or are
 	// stopped (PreviewsStop); "" on a settled change (docs/spec-mate.md §2.8e).
 	Previews      string         `json:"previews,omitempty"`
 	ChecksGivenUp *ChecksGivenUp `json:"checksGivenUp,omitempty"`
-	// UpdatedAt is when HQ last changed its record of the change, RFC 3339;
-	// "" from an HQ older than it.
+	// UpdatedAt is when HQ last changed its record of the change, RFC 3339.
 	UpdatedAt string `json:"updatedAt,omitempty"`
 	// Verdict is Core's refusal to land the change at its head, as Core last
 	// judged it — a recipe change Core lands by itself: head_moved (a push
@@ -202,14 +199,99 @@ type MateChange struct {
 	// files_past_bound, or a git failure's kind; "" while Core refused
 	// nothing, and from an HQ that names none.
 	Verdict string `json:"verdict,omitempty"`
-	// CorePush is HQ's latest own push on the change's branch: nil on a
-	// change whose branch HQ never moved, and from an HQ older than it.
-	CorePush *CorePush `json:"corePush,omitempty"`
 	// Problems and RecipeValidation are HQ's findings for this head, absent
 	// from an older HQ. zcp reports them without judging validity itself.
 	Problems         []Problem         `json:"problems,omitempty"`
 	RecipeValidation *RecipeValidation `json:"recipeValidation,omitempty"`
 }
+
+// ChangeRepo is what a change is in one repository it touches: its working
+// head there (nil until its branch there holds one), the latest frozen
+// accepted head there (nil before Accept or where that version does not
+// hold the repository), and that repository's landing once it merged. On an
+// open change it also carries how it merges into that repository's `main`
+// as HQ last judged it, whether it is behind that `main`, and the accepted
+// head's GitHub checks verdict (passing, pending, failing; "" while none are
+// known; the person-shaped change carries it as its PullRequest's instead).
+type ChangeRepo struct {
+	Repo         string  `json:"repo"`
+	Head         *string `json:"head"`
+	AcceptedHead *string `json:"acceptedHead"`
+	MergedSha    *string `json:"mergedSha"`
+	LandedHead   *string `json:"landedHead"`
+	// CorePush is HQ's latest own push on the change's branch in this
+	// repository: nil where HQ never moved it.
+	CorePush     *CorePush `json:"corePush,omitempty"`
+	Mergeability string    `json:"mergeability,omitempty"`
+	Behind       bool      `json:"behind,omitempty"`
+	Checks       string    `json:"checks,omitempty"`
+	PullRequest  *struct {
+		Checks string `json:"checks,omitempty"`
+	} `json:"pullRequest,omitempty"`
+}
+
+// In is what c is in repo, and whether c touches it.
+func (c MateChange) In(repo string) (ChangeRepo, bool) {
+	for _, r := range c.Repos {
+		if r.Repo == repo {
+			return r, true
+		}
+	}
+	return ChangeRepo{}, false
+}
+
+// Touches reports whether c touches repo.
+func (c MateChange) Touches(repo string) bool {
+	_, ok := c.In(repo)
+	return ok
+}
+
+// RepoNames are the repositories c touches, in its merge order.
+func (c MateChange) RepoNames() []string { return changeRepoNames(c.Repos) }
+
+func changeRepoNames(repos []ChangeRepo) []string {
+	names := make([]string, 0, len(repos))
+	for _, r := range repos {
+		names = append(names, r.Repo)
+	}
+	return names
+}
+
+// Heads is each repository c's branch holds a head in, with that head: the
+// change's code as the revision's heads name it.
+func (c MateChange) Heads() map[string]string { return changeHeads(c.Repos) }
+
+func changeHeads(repos []ChangeRepo) map[string]string {
+	heads := make(map[string]string, len(repos))
+	for _, r := range repos {
+		if r.Head != nil && *r.Head != "" {
+			heads[r.Repo] = *r.Head
+		}
+	}
+	return heads
+}
+
+// ChecksVerdict is one verdict over the GitHub checks verdicts of a change's
+// repositories: failing where any fails, else pending where any is pending,
+// else passing where any passes; "" while none is known.
+func ChecksVerdict(verdicts ...string) string {
+	for _, verdict := range []string{ChecksFailing, ChecksPending, ChecksPassing} {
+		if slices.Contains(verdicts, verdict) {
+			return verdict
+		}
+	}
+	return ""
+}
+
+// The GitHub checks verdicts HQ names on an accepted head.
+const (
+	ChecksPassing = "passing"
+	ChecksPending = "pending"
+	ChecksFailing = "failing"
+)
+
+// HasHead reports whether c's branch holds a head in any repository.
+func (c MateChange) HasHead() bool { return len(c.Heads()) > 0 }
 
 // What HQ wants of an open change's previews: running while its current
 // revision is its latest Accepted version's, stopped otherwise.
@@ -324,10 +406,11 @@ type CorePush struct {
 	Squash string `json:"squash"`
 }
 
-// CorePushAtHead reports whether HQ's own push is the change's head still:
-// its branch is at HQ's merge commit, nothing pushed on it since.
-func (c MateChange) CorePushAtHead() bool {
-	return c.CorePush != nil && c.CorePush.Head != "" && c.Head != nil && *c.Head == c.CorePush.Head
+// CorePushAtHead reports whether HQ's own push is the change's head in r
+// still: its branch there is at HQ's merge commit, nothing pushed on it
+// since.
+func (r ChangeRepo) CorePushAtHead() bool {
+	return r.CorePush != nil && r.CorePush.Head != "" && r.Head != nil && *r.Head == r.CorePush.Head
 }
 
 // The ways HQ judges a change merges into `main` (hqChanges.ts

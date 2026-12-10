@@ -114,8 +114,8 @@ func (p *previewReport) unavailableWait(ctx context.Context) (bool, error) {
 	return true, nil
 }
 
-func executePreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *previewWork, bindings []previewBinding) error {
-	if _, err := runPreviewBuild(ctx, d, hqc, work, bindings); err != nil {
+func executePreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *previewWork, prepared previewPrepared) error {
+	if _, err := runPreviewBuild(ctx, d, hqc, work, prepared); err != nil {
 		return fmt.Errorf("execute Preview build: %w", err)
 	}
 	return nil
@@ -124,7 +124,7 @@ func executePreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work 
 // finishUnreadPreviewBuild ends a taken build whose parts could not be read.
 func finishUnreadPreviewBuild(ctx context.Context, hqc hq.Client, work *previewWork) error {
 	build := work.build
-	result := hq.PreviewBuildFinish{TakeID: build.TakeID, Head: build.Head, Outcome: hq.PreviewBuildUnavailable,
+	result := hq.PreviewBuildFinish{TakeID: build.TakeID, Repos: previewFinishRepos(build), Outcome: hq.PreviewBuildUnavailable,
 		Reason: "the part set could not be read", Parts: make([]hq.PreviewBuildPart, len(build.Parts))}
 	for i, part := range build.Parts {
 		result.Parts[i] = hq.PreviewBuildPart{PreviewPart: part.PreviewPart, Outcome: previewNotRun}
@@ -136,23 +136,35 @@ func finishUnreadPreviewBuild(ctx context.Context, hqc hq.Client, work *previewW
 	return nil
 }
 
-func runPreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *previewWork, bindings []previewBinding) (hq.PreviewBuildFinish, error) {
-	build := work.build
-	result := hq.PreviewBuildFinish{Head: build.Head, Parts: make([]hq.PreviewBuildPart, len(bindings))}
-	parts := make([]hq.PreviewPart, len(bindings))
-	for i, binding := range bindings {
-		parts[i] = binding.part
-		result.Parts[i] = hq.PreviewBuildPart{PreviewPart: binding.part, Outcome: previewNotRun}
+// previewFinishRepos is each repository of build with its head, as a finish
+// names them before any tree is built.
+func previewFinishRepos(build hq.PreviewBuild) []hq.FinishRepo {
+	repos := make([]hq.FinishRepo, len(build.Repos))
+	for i, r := range build.Repos {
+		repos[i] = hq.FinishRepo{Repo: r.Repo, Head: r.Head}
 	}
-	take, main, err := admitPreviewBuild(ctx, d, hqc, work, parts)
+	return repos
+}
+
+func runPreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *previewWork, prepared previewPrepared) (hq.PreviewBuildFinish, error) {
+	build, bindings := work.build, prepared.bindings
+	result := hq.PreviewBuildFinish{Repos: previewFinishRepos(build), Parts: make([]hq.PreviewBuildPart, len(bindings))}
+	take, repos, err := admitPreviewBuild(ctx, d, hqc, work, prepared)
 	if err != nil {
 		return hq.PreviewBuildFinish{}, fmt.Errorf("admit Preview build: %w", err)
 	}
-	if take.State != hq.PreviewBuildBuilding {
-		result.Outcome = take.State
+	// The take may have read the parts' calls again for the mains it names.
+	for i := range bindings {
+		if j := slices.IndexFunc(take.parts, func(p hq.PreviewPart) bool { return p.Repo == bindings[i].part.Repo && p.Part == bindings[i].part.Part }); j >= 0 {
+			bindings[i].part = take.parts[j]
+		}
+		result.Parts[i] = hq.PreviewBuildPart{PreviewPart: bindings[i].part, Outcome: previewNotRun}
+	}
+	if take.receipt.State != hq.PreviewBuildBuilding {
+		result.Outcome = take.receipt.State
 		return result, nil
 	}
-	result.TakeID = take.TakeID
+	result.TakeID = take.receipt.TakeID
 
 	report := previewReport{hq: hqc, buildID: work.build.ID, waits: &work.waits, log: work.log, resumed: build.State == hq.PreviewBuildBuilding,
 		// Progress replaces the whole step list, including the steps already on the card.
@@ -161,12 +173,27 @@ func runPreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *pre
 		report.last.Wait, report.last.RetryAt = build.Wait, build.RetryAt
 	}
 	for i := range bindings {
-		if bindings[i].part.Role == topology.PreviewChanged {
-			bindings[i].main = main
+		if r, ok := repoOf(repos, bindings[i].part.Repo); ok && bindings[i].part.Role == topology.PreviewChanged {
+			bindings[i].main = r.Main
 		}
 	}
-	run := previewRunOf(ctx, d, work, main, &report)
+	run := previewRunOf(ctx, d, work, repos, &report)
 	return run.build(ctx, bindings, result)
+}
+
+// repoOf is repos' entry for repo.
+func repoOf(repos []hq.BuildRepo, repo string) (hq.BuildRepo, bool) {
+	if i := slices.IndexFunc(repos, func(r hq.BuildRepo) bool { return r.Repo == repo }); i >= 0 {
+		return repos[i], true
+	}
+	return hq.BuildRepo{}, false
+}
+
+// previewAdmitted is a build's take as HQ answered it, and the part set it
+// sent.
+type previewAdmitted struct {
+	receipt hq.PreviewBuildReceipt
+	parts   []hq.PreviewPart
 }
 
 // build runs a taken build to its finish, then writes what runs.
@@ -179,24 +206,40 @@ func (r *previewRun) build(ctx context.Context, bindings []previewBinding, resul
 	return finished, err
 }
 
-func admitPreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *previewWork, parts []hq.PreviewPart) (hq.PreviewBuildReceipt, string, error) {
+// admitPreviewBuild takes a queued build — each of its repositories with its
+// queued head and its main as the state names it, and the part set — or
+// resumes a building one at the repositories and mains it was taken with.
+func admitPreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *previewWork, prepared previewPrepared) (previewAdmitted, []hq.BuildRepo, error) {
 	build := work.build
-	if build.State == hq.PreviewBuildBuilding {
-		return hq.PreviewBuildReceipt{State: build.State, TakeID: build.TakeID}, build.Main, nil
+	parts := make([]hq.PreviewPart, len(prepared.bindings))
+	callerMains := map[string]string{}
+	for i, binding := range prepared.bindings {
+		parts[i] = binding.part
+		if binding.part.Role == topology.PreviewCaller {
+			callerMains[binding.part.Repo] = binding.main
+		}
 	}
-	take := hq.PreviewBuildTake{Head: build.Head, Parts: parts}
+	if build.State == hq.PreviewBuildBuilding {
+		return previewAdmitted{receipt: hq.PreviewBuildReceipt{State: build.State, TakeID: build.TakeID}, parts: parts}, build.Repos, nil
+	}
+	take := hq.PreviewBuildTake{Parts: parts}
+	var recall func(context.Context, []hq.BuildRepo) ([]hq.PreviewPart, error)
 	if len(parts) == 0 {
 		snapshot, err := readPreviewSnapshot(ctx, d)
 		if err != nil {
-			return hq.PreviewBuildReceipt{}, "", fmt.Errorf("read the empty Preview snapshot: %w", err)
+			return previewAdmitted{}, nil, fmt.Errorf("read the empty Preview snapshot: %w", err)
 		}
 		take.Snapshot = snapshot
+	} else {
+		recall = func(ctx context.Context, repos []hq.BuildRepo) ([]hq.PreviewPart, error) {
+			return prepared.declarations.calls(ctx, parts, previewPartSource(repos, func(repo string) string { return callerMains[repo] }))
+		}
 	}
-	answer, err := previewTakeReceipt(ctx, hqc, work, &take)
+	answer, err := previewTakeReceipt(ctx, hqc, work, &take, recall)
 	if err != nil {
-		return hq.PreviewBuildReceipt{}, "", fmt.Errorf("receive the Preview take: %w", err)
+		return previewAdmitted{}, nil, fmt.Errorf("receive the Preview take: %w", err)
 	}
-	return answer, take.Main, nil
+	return previewAdmitted{receipt: answer, parts: take.Parts}, take.Repos, nil
 }
 
 func (r *previewRun) run(ctx context.Context, bindings []previewBinding, result *hq.PreviewBuildFinish) error {
@@ -219,8 +262,7 @@ func (r *previewRun) run(ctx context.Context, bindings []previewBinding, result 
 				break
 			}
 			if result.Outcome == hq.PreviewBuildPassed {
-				result.BuiltTree = r.tree
-				if result.BuiltTree == "" {
+				if !r.builtTrees(ctx, result.Repos) {
 					result.Outcome = hq.PreviewBuildUnavailable
 					result.Reason = "the built tree could not be read"
 					break
@@ -383,7 +425,11 @@ func (p *previewReport) finishReportingFailure(ctx context.Context, result hq.Pr
 	if p.log != nil {
 		p.log(fmt.Sprintf("Preview build %s: %v", p.buildID, reportErr))
 	}
-	result.Reason, result.BuiltTree = reason, ""
+	result.Reason = reason
+	result.Repos = slices.Clone(result.Repos)
+	for i := range result.Repos {
+		result.Repos[i].BuiltTree = ""
+	}
 	if err := p.finish(ctx, result); err != nil {
 		return hq.PreviewBuildFinish{}, fmt.Errorf("report the Preview failure: %w (earlier reporting error: %w)", err, reportErr)
 	}
@@ -419,13 +465,18 @@ func (p *previewReport) finish(ctx context.Context, result hq.PreviewBuildFinish
 
 // previewRun is one taken build's run over its part set.
 type previewRun struct {
-	d          devGitDeps
-	work       *previewWork
-	main, tree string
-	app        string
-	// merged is the change's source: its head merged onto main; plain reads
-	// a caller's repository at its main.
-	merged, plain ops.DeploySource
+	d    devGitDeps
+	work *previewWork
+	// repos are the build's repositories with the heads and mains the take
+	// named; trees the tree built in each, as a part of it read it.
+	repos []hq.BuildRepo
+	trees map[string]string
+	app   string
+	// merged is the change's source in each of its repositories: its head
+	// there merged onto that repository's main; plain reads a caller's
+	// repository at its main.
+	merged map[string]ops.DeploySource
+	plain  ops.DeploySource
 	// pools names each pool's part, every repository's of the application.
 	pools  map[string]string
 	report *previewReport
@@ -437,16 +488,15 @@ type previewRun struct {
 }
 
 // previewRunOf names the sources of a taken build.
-func previewRunOf(ctx context.Context, d devGitDeps, work *previewWork, main string, report *previewReport) previewRun {
-	run := previewRun{d: d, work: work, main: main, app: work.app, report: report, pools: map[string]string{},
-		merged: ops.NewHQPreviewDeploySource(d.httpClient, hqIdentity(d.rt), main, work.build.Head),
+func previewRunOf(ctx context.Context, d devGitDeps, work *previewWork, repos []hq.BuildRepo, report *previewReport) previewRun {
+	run := previewRun{d: d, work: work, repos: repos, trees: map[string]string{}, app: work.app, report: report, pools: map[string]string{},
+		merged: map[string]ops.DeploySource{},
 		plain:  ops.NewHQDeploySource(d.httpClient, hqIdentity(d.rt))}
+	for _, r := range repos {
+		run.merged[r.Repo] = ops.NewHQPreviewDeploySource(d.httpClient, hqIdentity(d.rt), r.Main, r.Head)
+	}
 	if metas, err := workflow.ListServiceMetas(d.stateDir); err == nil {
-		for _, meta := range metas {
-			if meta.DevIsPool() && meta.HQ != nil && meta.HQ.AppID == work.app && len(meta.Stages) > 0 {
-				run.pools[meta.Hostname] = meta.Stages[0].Hostname
-			}
-		}
+		run.pools = previewPools(metas, work.app)
 	}
 	if project, err := d.client.GetProject(ctx, d.rt.ProjectID); err == nil && project != nil {
 		run.subdomainHost = project.SubdomainHost
@@ -455,21 +505,58 @@ func previewRunOf(ctx context.Context, d devGitDeps, work *previewWork, main str
 }
 
 // candidate is the name of the app version a part's preview is built as:
-// for its build ID, main and head, a caller's for its build ID and its
-// repository's main.
+// for its build ID and its repository's main and head, a caller's for its
+// build ID and its repository's main.
 func (r *previewRun) candidate(b previewBinding) string {
 	if b.part.Role == topology.PreviewCaller {
 		return previewCandidateName(r.work.build.ID, b.main, b.main)
 	}
-	return previewCandidateName(r.work.build.ID, r.main, r.work.build.Head)
+	repo, _ := repoOf(r.repos, b.part.Repo)
+	return previewCandidateName(r.work.build.ID, repo.Main, repo.Head)
 }
 
-// commit is the commit a part's preview is built from.
+// commit is the commit a part's preview is built from: its repository's head
+// for a part the change touches, its repository's main for a caller.
 func (r *previewRun) commit(b previewBinding) string {
 	if b.part.Role == topology.PreviewCaller {
 		return b.main
 	}
-	return r.work.build.Head
+	repo, _ := repoOf(r.repos, b.part.Repo)
+	return repo.Head
+}
+
+// source is where a part's preview is built from: its repository's head
+// merged onto that repository's main for a part the change touches, its
+// repository's main for a caller.
+func (r *previewRun) source(b previewBinding) ops.DeploySource {
+	if b.part.Role == topology.PreviewCaller {
+		return r.plain
+	}
+	return r.merged[b.part.Repo]
+}
+
+// builtTrees fills each repository's built tree into repos: the tree a part
+// of it read, else its head merged onto its main read once now (a repository
+// none of whose parts the build ran). False when one cannot be read, and for
+// a finish that names no repository.
+func (r *previewRun) builtTrees(ctx context.Context, repos []hq.FinishRepo) bool {
+	if len(repos) == 0 {
+		return false
+	}
+	for i := range repos {
+		tree := r.trees[repos[i].Repo]
+		if source := r.merged[repos[i].Repo]; tree == "" && source != nil {
+			if opened, err := source.Open(ctx, r.app+"/"+repos[i].Repo, ""); err == nil {
+				_ = opened.Archive.Close()
+				tree = opened.Tree
+			}
+		}
+		if tree == "" {
+			return false
+		}
+		repos[i].BuiltTree = tree
+	}
+	return true
 }
 
 // previewView is one read of the project's services and which of them are
@@ -545,7 +632,7 @@ func (r *previewRun) observe(ctx context.Context, part *previewPart, view previe
 	}
 	part.svc, part.found = read, found
 	port, _ := ops.PreferredHTTPPort(part.binding.stage.Ports)
-	part.source = reviewReadySource{source: r.merged, setup: part.binding.part.Setup, pool: part.binding.pool,
+	part.source = reviewReadySource{source: r.source(part.binding), setup: part.binding.part.Setup, pool: part.binding.pool,
 		dynamic: part.binding.dynamic, public: part.binding.http, port: port.Port,
 		path: new(string), tree: new(string), check: &ops.ReviewReadiness{},
 		wire: func(declaration string) ops.PreviewWiring {
@@ -553,9 +640,6 @@ func (r *previewRun) observe(ctx context.Context, part *previewPart, view previe
 			part.calls = calls
 			return wiring
 		}}
-	if part.binding.part.Role == topology.PreviewCaller {
-		part.source.source = r.plain
-	}
 	part.result.AppVersionID, part.result.Probe = found.id, nil
 	switch {
 	case found.seen == seenInactive:
@@ -841,8 +925,8 @@ func (r *previewRun) probe(ctx context.Context, part *previewPart) (string, stri
 		}
 		_ = opened.Archive.Close()
 	}
-	if part.binding.part.Role == topology.PreviewChanged && r.tree == "" {
-		r.tree = *source.tree
+	if repo := part.binding.part.Repo; part.binding.part.Role == topology.PreviewChanged && r.trees[repo] == "" {
+		r.trees[repo] = *source.tree
 	}
 	port := source.check.Port
 	if port == 0 {

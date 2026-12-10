@@ -91,12 +91,12 @@ func recipeTitled(title string) func(string) bool {
 func recipeClosedProposal(state hq.MateState, titled func(string) bool) *hq.MateChange {
 	var latest *hq.MateChange
 	for i := range state.Changes {
-		if c := &state.Changes[i]; c.Repo == hq.RecipeRepo && c.Title != nil && titled(*c.Title) && (latest == nil || c.Number > latest.Number) {
+		if c := &state.Changes[i]; c.Touches(hq.RecipeRepo) && c.Title != nil && titled(*c.Title) && (latest == nil || c.Number > latest.Number) {
 			latest = c
 		}
 	}
 	if latest == nil || latest.State != hq.ChangeClosed || latest.OnMain() || slices.ContainsFunc(state.Changes, func(c hq.MateChange) bool {
-		return c.Repo == hq.RecipeRepo && c.OnMain() && c.Number > latest.Number
+		return c.Touches(hq.RecipeRepo) && c.OnMain() && c.Number > latest.Number
 	}) {
 		return nil
 	}
@@ -110,7 +110,7 @@ func recipeClosedProposal(state hq.MateState, titled func(string) bool) *hq.Mate
 func recipeEarlierMerges(state hq.MateState, closed hq.MateChange) []hq.MateChange {
 	var merged []hq.MateChange
 	for _, c := range state.Changes {
-		if c.Repo == hq.RecipeRepo && c.State == hq.ChangeMerged && c.Number < closed.Number && c.MergedSha != nil {
+		if in, recipe := c.In(hq.RecipeRepo); recipe && c.State == hq.ChangeMerged && c.Number < closed.Number && in.MergedSha != nil {
 			merged = append(merged, c)
 		}
 	}
@@ -127,15 +127,17 @@ func recipeEarlierMerges(state hq.MateState, closed hq.MateChange) []hq.MateChan
 // git tells. Whatever git cannot tell — a branch HQ no longer has, an HQ
 // that does not answer — leaves the close a decline.
 func recipeSuperseded(ctx context.Context, scratch *hq.Scratch, main string, closed hq.MateChange, earlier []hq.MateChange) bool {
-	if closed.Head == nil || scratch == nil {
+	in, _ := closed.In(hq.RecipeRepo)
+	if in.Head == nil || scratch == nil {
 		return false
 	}
 	if _, found, err := scratch.Fetch(ctx, closed.Branch); err != nil || !found {
 		return false
 	}
-	head := *closed.Head
+	head := *in.Head
 	for _, merged := range earlier {
-		if landed, err := scratch.IsAncestor(ctx, *merged.MergedSha, head); err == nil && !landed {
+		landing, _ := merged.In(hq.RecipeRepo)
+		if landed, err := scratch.IsAncestor(ctx, *landing.MergedSha, head); err == nil && !landed {
 			return true
 		}
 	}

@@ -87,7 +87,7 @@ func TestInventory_INRead_ObservesWorkWithoutTakingLeaseLocks(t *testing.T) {
 			var state hq.MateState
 			if tt.draft {
 				state.AppID = &app
-				state.Changes = []hq.MateChange{{Repo: "app", Branch: "combined", State: hq.ChangeOpen, Head: &draftHead, Number: 7}}
+				state.Changes = []hq.MateChange{{Branch: "combined", State: hq.ChangeOpen, Number: 7, Repos: []hq.ChangeRepo{{Repo: "app", Head: &draftHead}}}}
 			}
 			ssh := &ctxSSH{fn: func(ctx context.Context, host, cmd string) ([]byte, error) {
 				if tt.released {

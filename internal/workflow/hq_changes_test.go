@@ -14,23 +14,23 @@ import (
 )
 
 // TestHQChangeLedger_OneFilePerChange: each change the Mate holds is a file of
-// its own under hq/changes/<appId>/<repo>/<number>.json, written 0600; the
-// ledger lists them by application, repository and number, and a forgotten
-// change leaves nothing behind.
+// its own under hq/changes/<appId>/<number>.json, written 0600, holding the
+// repositories it touches; the ledger lists them by application and number,
+// and a forgotten change leaves nothing behind.
 func TestHQChangeLedger_OneFilePerChange(t *testing.T) {
 	t.Parallel()
 	stateDir := t.TempDir()
 	for _, c := range []HQChange{
-		{AppID: "app-1", Repo: "appsdev", Number: 6, Branch: "badge", Title: "Badge", Source: HQChangeFromOpen},
-		{AppID: "app-1", Repo: "appsdev", Number: 2, Branch: "pool-previews", Source: HQChangeFromState},
-		{AppID: "app-1", Repo: "apidev", Number: 1, Branch: "fix-login", Source: HQChangeFromHanded},
+		{AppID: "app-1", Repos: []string{"appsdev"}, Number: 6, Branch: "badge", Title: "Badge", Source: HQChangeFromOpen},
+		{AppID: "app-1", Repos: []string{"appsdev"}, Number: 2, Branch: "pool-previews", Source: HQChangeFromState},
+		{AppID: "app-1", Repos: []string{"apidev"}, Number: 1, Branch: "fix-login", Source: HQChangeFromHanded},
 	} {
 		if err := RecordHQChange(stateDir, c); err != nil {
 			t.Fatalf("record #%d: %v", c.Number, err)
 		}
 	}
 
-	path := filepath.Join(stateDir, "hq", "changes", "app-1", "appsdev", "6.json")
+	path := filepath.Join(stateDir, "hq", "changes", "app-1", "6.json")
 	info, err := os.Stat(path)
 	if err != nil {
 		t.Fatalf("change #6's file: %v", err)
@@ -44,29 +44,29 @@ func TestHQChangeLedger_OneFilePerChange(t *testing.T) {
 	}
 	got := make([]string, 0, len(listed))
 	for _, c := range listed {
-		got = append(got, fmt.Sprintf("%s/%s#%d@%s", c.AppID, c.Repo, c.Number, c.Branch))
+		got = append(got, fmt.Sprintf("%s/%v#%d@%s", c.AppID, c.Repos, c.Number, c.Branch))
 		if c.RecordedAt == "" {
 			t.Errorf("change #%d carries no recordedAt", c.Number)
 		}
 	}
-	want := []string{"app-1/apidev#1@fix-login", "app-1/appsdev#2@pool-previews", "app-1/appsdev#6@badge"}
+	want := []string{"app-1/[apidev]#1@fix-login", "app-1/[appsdev]#2@pool-previews", "app-1/[appsdev]#6@badge"}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("ledger = %v, want %v", got, want)
 	}
-	if c, found, err := ReadHQChange(stateDir, "app-1", "appsdev", 6); err != nil || !found || c.Title != "Badge" || c.Source != HQChangeFromOpen {
+	if c, found, err := ReadHQChange(stateDir, "app-1", 6); err != nil || !found || c.Title != "Badge" || c.Source != HQChangeFromOpen {
 		t.Errorf("change #6 = %+v (%v)", c, err)
 	}
 
-	if err := ForgetHQChange(stateDir, "app-1", "appsdev", 6); err != nil {
+	if err := ForgetHQChange(stateDir, "app-1", 6); err != nil {
 		t.Fatal(err)
 	}
-	if c, found, err := ReadHQChange(stateDir, "app-1", "appsdev", 6); err != nil || found {
+	if c, found, err := ReadHQChange(stateDir, "app-1", 6); err != nil || found {
 		t.Errorf("a forgotten change reads %+v (%v)", c, err)
 	}
 	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("a forgotten change's file stays: %v", err)
 	}
-	if err := ForgetHQChange(t.TempDir(), "app-1", "appsdev", 6); err != nil {
+	if err := ForgetHQChange(t.TempDir(), "app-1", 6); err != nil {
 		t.Errorf("forgetting a change of a repository the ledger never kept: %v", err)
 	}
 }
@@ -79,7 +79,7 @@ func TestHQChangeLedger_OneFilePerChange(t *testing.T) {
 func TestHQChangeLedger_UndecodableFileIsMovedAsideOnTheNextWrite(t *testing.T) {
 	t.Parallel()
 	stateDir := t.TempDir()
-	dir := filepath.Join(stateDir, "hq", "changes", "app-1", "appsdev")
+	dir := filepath.Join(stateDir, "hq", "changes", "app-1")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -87,11 +87,11 @@ func TestHQChangeLedger_UndecodableFileIsMovedAsideOnTheNextWrite(t *testing.T) 
 		t.Fatal(err)
 	}
 
-	if err := RecordHQChange(stateDir, HQChange{AppID: "app-1", Repo: "appsdev", Number: 7, Branch: "badge", Source: HQChangeFromOpen}); err != nil {
+	if err := RecordHQChange(stateDir, HQChange{AppID: "app-1", Repos: []string{"appsdev"}, Number: 7, Branch: "badge", Source: HQChangeFromOpen}); err != nil {
 		t.Fatalf("recording change #7 over an undecodable file: %v", err)
 	}
 
-	if c, found, err := ReadHQChange(stateDir, "app-1", "appsdev", 7); err != nil || !found || c.Branch != "badge" {
+	if c, found, err := ReadHQChange(stateDir, "app-1", 7); err != nil || !found || c.Branch != "badge" {
 		t.Errorf("change #7 = %+v, %v, %v; want it kept on badge", c, found, err)
 	}
 	if listed, _ := ListHQChanges(stateDir); len(listed) != 1 || listed[0].Number != 7 {
@@ -102,16 +102,15 @@ func TestHQChangeLedger_UndecodableFileIsMovedAsideOnTheNextWrite(t *testing.T) 
 	}
 }
 
-// TestHQChangeLedger_RefusesANameThatIsNoPathPart: an application or
-// repository name that would reach outside the ledger is refused, never
-// written.
+// TestHQChangeLedger_RefusesANameThatIsNoPathPart: an application name
+// that would reach outside the ledger, and no change number, are refused,
+// never written.
 func TestHQChangeLedger_RefusesANameThatIsNoPathPart(t *testing.T) {
 	t.Parallel()
 	for _, c := range []HQChange{
-		{AppID: "..", Repo: "appsdev", Number: 1},
-		{AppID: "app-1", Repo: "../../leases", Number: 1},
-		{AppID: "", Repo: "appsdev", Number: 1},
-		{AppID: "app-1", Repo: "appsdev", Number: 0},
+		{AppID: "..", Repos: []string{"appsdev"}, Number: 1},
+		{AppID: "", Repos: []string{"appsdev"}, Number: 1},
+		{AppID: "app-1", Repos: []string{"appsdev"}, Number: 0},
 	} {
 		stateDir := t.TempDir()
 		if err := RecordHQChange(stateDir, c); err == nil {
@@ -127,7 +126,7 @@ func TestHQChangeLedger_RefusesANameThatIsNoPathPart(t *testing.T) {
 func TestHQChangeLedger_ConcurrentWritersKeepEachOthersFields(t *testing.T) {
 	t.Parallel()
 	stateDir := t.TempDir()
-	if err := RecordHQChange(stateDir, HQChange{AppID: "app-1", Repo: "appsdev", Number: 6, Branch: "badge", Source: HQChangeFromOpen}); err != nil {
+	if err := RecordHQChange(stateDir, HQChange{AppID: "app-1", Repos: []string{"appsdev"}, Number: 6, Branch: "badge", Source: HQChangeFromOpen}); err != nil {
 		t.Fatal(err)
 	}
 	const rounds = 40
@@ -135,7 +134,7 @@ func TestHQChangeLedger_ConcurrentWritersKeepEachOthersFields(t *testing.T) {
 	errs := make(chan error, 3*rounds)
 	for i := range rounds {
 		wg.Go(func() {
-			errs <- UpsertHQChange(stateDir, "app-1", "appsdev", 6, func(c *HQChange, existed bool) error {
+			errs <- UpsertHQChange(stateDir, "app-1", 6, func(c *HQChange, existed bool) error {
 				if !existed {
 					return errors.New("change #6 vanished")
 				}
@@ -144,7 +143,7 @@ func TestHQChangeLedger_ConcurrentWritersKeepEachOthersFields(t *testing.T) {
 			})
 		})
 		wg.Go(func() {
-			errs <- UpsertHQChange(stateDir, "app-1", "appsdev", 6, func(c *HQChange, existed bool) error {
+			errs <- UpsertHQChange(stateDir, "app-1", 6, func(c *HQChange, existed bool) error {
 				if !existed {
 					return errors.New("change #6 vanished")
 				}
@@ -153,7 +152,7 @@ func TestHQChangeLedger_ConcurrentWritersKeepEachOthersFields(t *testing.T) {
 			})
 		})
 		wg.Go(func() {
-			errs <- RecordHQChange(stateDir, HQChange{AppID: "app-1", Repo: "appsdev", Number: 100 + i, Branch: fmt.Sprintf("b-%d", i)})
+			errs <- RecordHQChange(stateDir, HQChange{AppID: "app-1", Repos: []string{"appsdev"}, Number: 100 + i, Branch: fmt.Sprintf("b-%d", i)})
 		})
 	}
 	wg.Wait()
@@ -163,7 +162,7 @@ func TestHQChangeLedger_ConcurrentWritersKeepEachOthersFields(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	c, found, err := ReadHQChange(stateDir, "app-1", "appsdev", 6)
+	c, found, err := ReadHQChange(stateDir, "app-1", 6)
 	if err != nil || !found {
 		t.Fatalf("change #6: %v", err)
 	}
@@ -186,28 +185,28 @@ func TestHQChangeLedger_HoldIsOneAtATime(t *testing.T) {
 	t.Parallel()
 	stateDir := t.TempDir()
 	ctx := context.Background()
-	release, err := HoldHQChange(ctx, stateDir, "app-1", "appsdev", 6, 0)
+	release, err := HoldHQChange(ctx, stateDir, "app-1", 6, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := HoldHQChange(ctx, stateDir, "app-1", "appsdev", 6, 0); !errors.Is(err, ErrHQChangeBusy) {
+	if _, err := HoldHQChange(ctx, stateDir, "app-1", 6, 0); !errors.Is(err, ErrHQChangeBusy) {
 		t.Errorf("a second hold with no wait = %v, want ErrHQChangeBusy", err)
 	}
-	other, err := HoldHQChange(ctx, stateDir, "app-1", "appsdev", 7, 0)
+	other, err := HoldHQChange(ctx, stateDir, "app-1", 7, 0)
 	if err != nil {
 		t.Errorf("holding #6 held #7: %v", err)
 	} else {
 		other()
 	}
 	// A write of the held change is not a hold: it goes through.
-	if err := RecordHQChange(stateDir, HQChange{AppID: "app-1", Repo: "appsdev", Number: 6, Branch: "badge"}); err != nil {
+	if err := RecordHQChange(stateDir, HQChange{AppID: "app-1", Repos: []string{"appsdev"}, Number: 6, Branch: "badge"}); err != nil {
 		t.Errorf("a write while the change is held: %v", err)
 	}
 	go func() {
 		time.Sleep(50 * time.Millisecond)
 		release()
 	}()
-	again, err := HoldHQChange(ctx, stateDir, "app-1", "appsdev", 6, 5*time.Second)
+	again, err := HoldHQChange(ctx, stateDir, "app-1", 6, 5*time.Second)
 	if err != nil {
 		t.Fatalf("a hold that waits for the first to let go: %v", err)
 	}
@@ -259,9 +258,9 @@ func TestHQChangeLedger_MigrationFromPairsDedupsAcrossPairs(t *testing.T) {
 		if c.Description != nil {
 			words = c.Description.Text
 		}
-		got = append(got, fmt.Sprintf("%s#%d@%s[%s]%s", c.Repo, c.Number, c.Branch, words, c.Source))
+		got = append(got, fmt.Sprintf("%v#%d@%s[%s]%s", c.Repos, c.Number, c.Branch, words, c.Source))
 	}
-	want := []string{"apidev#4@mate/p-mate/4[]pair", "appsdev#2@pool-previews[the words]pair"}
+	want := []string{"[appsdev]#2@pool-previews[the words]pair", "[apidev]#4@mate/p-mate/4[]pair"}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("ledger = %v, want %v", got, want)
 	}
@@ -286,7 +285,7 @@ func TestHQChangeLedger_MigrationFromPairsDedupsAcrossPairs(t *testing.T) {
 func TestHQChangeLedger_MigrationKeepsTheLedgersWords(t *testing.T) {
 	t.Parallel()
 	stateDir := t.TempDir()
-	if err := RecordHQChange(stateDir, HQChange{AppID: "app-1", Repo: "appsdev", Number: 2, Branch: "pool-previews",
+	if err := RecordHQChange(stateDir, HQChange{AppID: "app-1", Repos: []string{"appsdev"}, Number: 2, Branch: "pool-previews",
 		Source: HQChangeFromOpen, Description: &ChangeDescription{Text: "newer words", Change: 2}}); err != nil {
 		t.Fatal(err)
 	}
@@ -300,7 +299,7 @@ func TestHQChangeLedger_MigrationKeepsTheLedgersWords(t *testing.T) {
 	if err := MovePairChangesToLedger(stateDir, func(_ int, branch string) string { return branch }); err != nil {
 		t.Fatal(err)
 	}
-	c, found, err := ReadHQChange(stateDir, "app-1", "appsdev", 2)
+	c, found, err := ReadHQChange(stateDir, "app-1", 2)
 	if err != nil || !found {
 		t.Fatalf("change #2: %v", err)
 	}

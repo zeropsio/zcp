@@ -18,7 +18,7 @@ func TestStatusHQChanges_ReadsTheHQTheInstalledMateDeclares(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv(hq.EnvProjectID, labMate)
 	requests := 0
-	mate := `{"rev":2,"projectId":"p-mate","appId":"app-1","repos":[],"chief":null,"changes":[{"repo":"appsdev","number":2,"state":"merged","branch":"pool-previews","mergedSha":"5a0d9c1"}]}`
+	mate := `{"rev":2,"projectId":"p-mate","appId":"app-1","repos":[],"chief":null,"changes":[{"number":2,"repos":[{"repo":"appsdev","mergedSha":"5a0d9c1"}],"state":"merged","branch":"pool-previews"}]}`
 	srv := httptest.NewServer(hqtest.StateRoute(mate, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		requests++
 		w.WriteHeader(http.StatusInternalServerError)
@@ -27,7 +27,7 @@ func TestStatusHQChanges_ReadsTheHQTheInstalledMateDeclares(t *testing.T) {
 	t.Setenv(hq.EnvOrigin, srv.URL)
 	t.Setenv(hq.EnvKey, "the-project-key")
 	stateDir := t.TempDir()
-	if err := workflow.RecordHQChange(stateDir, workflow.HQChange{AppID: labApp, Repo: "appsdev", Number: 2, Branch: "pool-previews"}); err != nil {
+	if err := workflow.RecordHQChange(stateDir, workflow.HQChange{AppID: labApp, Repos: []string{"appsdev"}, Number: 2, Branch: "pool-previews"}); err != nil {
 		t.Fatal(err)
 	}
 	changes, asLastRead, problems, standing, state := statusHQChanges(runtime.Info{InContainer: true, MateEnabled: true}, stateDir, time.Now(), true)

@@ -38,8 +38,8 @@ func GitCredential(t *testing.T, path, credential string) {
 const (
 	PreviewHead         = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	PreviewMain         = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-	PreviewQueued       = `{"id":"build-1","repo":"code","number":7,"head":"` + PreviewHead + `","origin":"accept","state":"queued","at":"2026-11-28T12:00:00Z"}`
-	PreviewBuilding     = `{"id":"build-1","repo":"code","number":7,"head":"` + PreviewHead + `","main":"` + PreviewMain + `","origin":"accept","state":"building","takeId":"take-1","parts":[{"repo":"code","part":"apistage","setup":"api","role":"changed","outcome":"not_run"}],"at":"2026-11-28T12:00:00Z"}`
+	PreviewQueued       = `{"id":"build-1","number":7,"repos":[{"repo":"code","head":"` + PreviewHead + `"}],"origin":"accept","state":"queued","at":"2026-11-28T12:00:00Z"}`
+	PreviewBuilding     = `{"id":"build-1","number":7,"repos":[{"repo":"code","head":"` + PreviewHead + `","main":"` + PreviewMain + `"}],"origin":"accept","state":"building","takeId":"take-1","parts":[{"repo":"code","part":"apistage","setup":"api","role":"changed","outcome":"not_run"}],"at":"2026-11-28T12:00:00Z"}`
 	PreviewTaken        = `{"buildId":"build-1","takeId":"take-1","state":"building"}`
 	PreviewTakenEmpty   = `{"buildId":"build-1","takeId":"take-1","state":"passed","version":1}`
 	PreviewFinished     = `{"buildId":"build-1","state":"passed","version":1}`
@@ -55,14 +55,14 @@ const (
 
 // PreviewState is HQ's answer to the Mate's state read with builds queued.
 func PreviewState(builds string) string {
-	return `{"mate":{"projectId":"project","rev":1,"chief":null,"appId":"app","repos":[{"name":"code","mainHead":"` + PreviewMain + `"}],"changes":[{"number":7,"repo":"code","state":"open","head":"` + PreviewHead + `","acceptedHead":null,"title":"A description"}],"previewBuilds":[` + builds + `]}}`
+	return `{"mate":{"projectId":"project","rev":1,"chief":null,"appId":"app","repos":[{"name":"code","mainHead":"` + PreviewMain + `"}],"changes":[{"number":7,"repos":[{"repo":"code","head":"` + PreviewHead + `","acceptedHead":null}],"state":"open","title":"A description"}],"previewBuilds":[` + builds + `]}}`
 }
 
 // DraftState is the Mate's state with one open change, #7 of repo.
 func DraftState(repo string) string {
 	return fmt.Sprintf(`{"projectId":"project","rev":1,"chief":null,"appId":"app",`+
-		`"repos":[{"name":%q,"mainHead":"`+PreviewMain+`"}],"changes":[{"repo":%q,"number":7,`+
-		`"branch":"feature","state":"open","head":"`+PreviewHead+`","previewBuild":null}],"previewBuilds":[]}`,
+		`"repos":[{"name":%q,"mainHead":"`+PreviewMain+`"}],"changes":[{"number":7,"repos":[{"repo":%q,"head":"`+PreviewHead+`"}],`+
+		`"branch":"feature","state":"open","previewBuild":null}],"previewBuilds":[]}`,
 		repo, repo)
 }
 

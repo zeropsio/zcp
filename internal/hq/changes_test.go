@@ -67,10 +67,11 @@ func TestClient_EnsureRepo_AsksHQForTheRepositoryInTheMatesApplication(t *testin
 
 // openSample is HQ's answer to POST /api/mate/changes for a change opened
 // now: nothing pushed yet, nothing said about it.
-const openSample = `{"change":{"appId":"0b6e7c1e-8f7a-4a52-9d1c-2f1f5d0a3c11","repo":"appdev","number":3,` +
-	`"mateProjectId":"p-mate","title":"Add a todo list","body":"","state":"open","head":null,"mergedSha":null,` +
-	`"landedHead":null,"openedAt":"2026-10-02T09:12:44.512Z","mergedAt":null,"closedAt":null,` +
-	`"updatedAt":"2026-10-02T09:12:44.512Z","mergeability":"unknown","behind":false},"created":true}`
+const openSample = `{"change":{"appId":"0b6e7c1e-8f7a-4a52-9d1c-2f1f5d0a3c11","number":3,` +
+	`"repos":[{"repo":"appdev","head":null,"mergedSha":null,"landedHead":null,"mergeability":"unknown","behind":false}],` +
+	`"mateProjectId":"p-mate","title":"Add a todo list","body":"","state":"open",` +
+	`"openedAt":"2026-10-02T09:12:44.512Z","mergedAt":null,"closedAt":null,` +
+	`"updatedAt":"2026-10-02T09:12:44.512Z"},"created":true}`
 
 func TestClient_OpenChange_DecodesTheChangeHQOpenedOrHeld(t *testing.T) {
 	t.Parallel()
@@ -81,9 +82,10 @@ func TestClient_OpenChange_DecodesTheChangeHQOpenedOrHeld(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := OpenedChange{StateRev: 1, Created: true, Change: Change{
-		AppID: "0b6e7c1e-8f7a-4a52-9d1c-2f1f5d0a3c11", Repo: "appdev", Number: 3, MateProjectID: "p-mate",
+		AppID: "0b6e7c1e-8f7a-4a52-9d1c-2f1f5d0a3c11", Number: 3, MateProjectID: "p-mate",
+		Repos: []ChangeRepo{{Repo: "appdev", Mergeability: "unknown"}},
 		Title: "Add a todo list", State: ChangeOpen, OpenedAt: "2026-10-02T09:12:44.512Z",
-		UpdatedAt: "2026-10-02T09:12:44.512Z", Mergeability: "unknown",
+		UpdatedAt: "2026-10-02T09:12:44.512Z",
 	}}
 	if !reflect.DeepEqual(opened, want) {
 		t.Errorf("opened = %+v\nwant %+v", opened, want)
@@ -96,11 +98,10 @@ func TestClient_OpenChange_DecodesTheChangeHQOpenedOrHeld(t *testing.T) {
 
 // describedSample is HQ's answer to PATCH /api/mate/changes/3: the
 // change, pushed, with the words the Mate wrote about it.
-const describedSample = `{"appId":"0b6e7c1e-8f7a-4a52-9d1c-2f1f5d0a3c11","repo":"appdev","number":3,` +
+const describedSample = `{"appId":"0b6e7c1e-8f7a-4a52-9d1c-2f1f5d0a3c11","number":3,` +
+	`"repos":[{"repo":"appdev","head":"4b825dc642cb6eb9a060e54bf8d69288fbee4904","mergedSha":null,"landedHead":null,"mergeability":"clean","behind":false}],` +
 	`"mateProjectId":"p-mate","title":"Add a todo list","body":"Adds a list.\n\n![the list](https://hq.example/a.png)",` +
-	`"state":"open","head":"4b825dc642cb6eb9a060e54bf8d69288fbee4904","mergedSha":null,"landedHead":null,` +
-	`"openedAt":"2026-10-02T09:12:44.512Z","mergedAt":null,"closedAt":null,"updatedAt":"2026-10-02T09:20:01.000Z",` +
-	`"mergeability":"clean","behind":false}`
+	`"state":"open","openedAt":"2026-10-02T09:12:44.512Z","mergedAt":null,"closedAt":null,"updatedAt":"2026-10-02T09:20:01.000Z"}`
 
 func TestClient_EditChange_SendsOnlyWhatChanges(t *testing.T) {
 	t.Parallel()
@@ -122,7 +123,7 @@ func TestClient_EditChange_SendsOnlyWhatChanges(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if change.Number != 3 || change.Head == nil || *change.Head != "4b825dc642cb6eb9a060e54bf8d69288fbee4904" || change.Mergeability != "clean" {
+			if appdev, _ := change.In("appdev"); change.Number != 3 || appdev.Head == nil || *appdev.Head != "4b825dc642cb6eb9a060e54bf8d69288fbee4904" || appdev.Mergeability != "clean" {
 				t.Errorf("change = %+v", change)
 			}
 			want := hqCall{http.MethodPatch, "/api/mate/changes/3", "Project good", "application/json", tt.wantBody}
@@ -440,11 +441,10 @@ func TestClient_OpenChange_NamesTheAgentsBranch(t *testing.T) {
 
 // closedSample is HQ's answer to POST /api/mate/changes/3/close: the
 // change, closed without merging, its branch kept.
-const closedSample = `{"appId":"0b6e7c1e-8f7a-4a52-9d1c-2f1f5d0a3c11","repo":"appdev","number":3,` +
+const closedSample = `{"appId":"0b6e7c1e-8f7a-4a52-9d1c-2f1f5d0a3c11","number":3,` +
+	`"repos":[{"repo":"appdev","head":"4b825dc642cb6eb9a060e54bf8d69288fbee4904","mergedSha":null,"landedHead":null,"mergeability":"clean","behind":false}],` +
 	`"mateProjectId":"p-mate","title":"Add a todo list","branch":"add-list","body":"",` +
-	`"state":"closed","head":"4b825dc642cb6eb9a060e54bf8d69288fbee4904","mergedSha":null,"landedHead":null,` +
-	`"openedAt":"2026-10-02T09:12:44.512Z","mergedAt":null,"closedAt":"2026-10-25T09:00:00.000Z","updatedAt":"2026-10-25T09:00:00.000Z",` +
-	`"mergeability":"clean","behind":false}`
+	`"state":"closed","openedAt":"2026-10-02T09:12:44.512Z","mergedAt":null,"closedAt":"2026-10-25T09:00:00.000Z","updatedAt":"2026-10-25T09:00:00.000Z"}`
 
 // TestClient_CloseChange_PostsTheCloseOfTheMatesOwnChange: a Mate closes its
 // own open change by POST /api/mate/changes/:n/close, as the Mate, and

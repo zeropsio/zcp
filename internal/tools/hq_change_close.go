@@ -107,7 +107,7 @@ func handleCloseChange(
 	closed, err := hqc.CloseChange(callCtx, pick.Number)
 	cancel()
 	if closed.StateRev > 0 {
-		if recordErr := recordHQChange(stateDir, target.AppID, target.Repo, pick.Number, pick.Branch, pick.Title, workflow.HQChangeFromState, closed.StateRev); recordErr != nil {
+		if recordErr := recordHQChange(stateDir, target.AppID, []string{target.Repo}, pick.Number, pick.Branch, pick.Title, workflow.HQChangeFromState, closed.StateRev); recordErr != nil {
 			return convertError(platform.NewPlatformError(platform.ErrAPIError,
 				fmt.Sprintf("HQ committed a write for %s in %q, but zcp could not record it (%v).", pick.Name, target.Repo, recordErr),
 				"Restore access to the local state directory. HQ holds the entry: the next read of the Mate's state reports it."), WithRecoveryStatus()), nil, nil
@@ -134,9 +134,9 @@ func handleCloseChange(
 			words,
 			`Call zerops_workflow action="close-change" again. The branch is kept.`), WithRecoveryStatus()), nil, nil
 	}
-	if err := workflow.UpsertHQChange(stateDir, target.AppID, target.Repo, pick.Number, func(c *workflow.HQChange, existed bool) error {
+	if err := workflow.UpsertHQChange(stateDir, target.AppID, pick.Number, func(c *workflow.HQChange, existed bool) error {
 		if !existed {
-			c.Branch, c.Title, c.Source = pick.Branch, pick.Title, workflow.HQChangeFromState
+			c.Repos, c.Branch, c.Title, c.Source = []string{target.Repo}, pick.Branch, pick.Title, workflow.HQChangeFromState
 		}
 		c.StateRev = max(c.StateRev, closed.StateRev)
 		c.Told = &workflow.HQChangeTold{State: hq.ChangeClosed}
@@ -149,7 +149,7 @@ func handleCloseChange(
 	result.Closed = true
 	result.Message = sentenceOf(fmt.Sprintf("%s on %q was closed without merging by this Mate", pick.Name, target.Branch)) +
 		" The person sees it closed in the conversation. The branch stays in HQ. Opening a draft on it again opens a new number."
-	if held := leasesOnBranch(stateDir, target.AppID, target.Repo, target.Branch); len(held) > 0 {
+	if held := leasesOnBranch(stateDir, target.AppID, closedRepos(closed, target.Repo), target.Branch); len(held) > 0 {
 		result.Message += fmt.Sprintf(" The leases %s still hold the branch: release them when you are done with it (`%s`).",
 			strings.Join(held, ", "), ops.LeaseReleaseBranchCall(target.Branch, "", false))
 	}
@@ -213,4 +213,13 @@ func closeAccessRefusedWords(refusal string) string {
 func personClosesWords(name, branch, url, why string) string {
 	return fmt.Sprintf("Nothing was closed. %s. Ask the person to close %s on %q in its review (%s), and say why. Its branch is kept.",
 		why, name, branch, url)
+}
+
+// closedRepos are the repositories HQ's answer to a close names the change
+// touching, repo — the one the close was asked from — where it names none.
+func closedRepos(closed hq.Change, repo string) []string {
+	if repos := closed.RepoNames(); len(repos) > 0 {
+		return repos
+	}
+	return []string{repo}
 }

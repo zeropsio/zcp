@@ -28,11 +28,38 @@ func changeLabels(change hq.Change) []string {
 	if change.AcceptedVersion != nil {
 		version = change.AcceptedVersion.Number
 	}
-	checks := ""
-	if change.PullRequest != nil {
-		checks = change.PullRequest.Checks
+	verdicts := make([]string, 0, len(change.Repos))
+	for _, in := range change.Repos {
+		if in.PullRequest != nil {
+			verdicts = append(verdicts, in.PullRequest.Checks)
+		}
 	}
-	return workflow.ChangeStandingLabels(change.Standing, version, checks)
+	return workflow.ChangeStandingLabels(change.Standing, version, hq.ChecksVerdict(verdicts...))
+}
+
+// mateChangeChecks is the checks verdict of a change in the Mate's state
+// across the repositories it touches (hq.ChecksVerdict).
+func mateChangeChecks(c hq.MateChange) string {
+	verdicts := make([]string, 0, len(c.Repos))
+	for _, in := range c.Repos {
+		verdicts = append(verdicts, in.Checks)
+	}
+	return hq.ChecksVerdict(verdicts...)
+}
+
+// changeReposWords names the repositories a change touches where it touches
+// several, as status names them (workflow.HQChangeLine.Across).
+func changeReposWords(repos []string) string {
+	return workflow.HQChangeLine{Repos: repos}.Across()
+}
+
+// reposList names repositories in a sentence: "app", "app and api", "app,
+// api and worker".
+func reposList(repos []string) string {
+	if len(repos) < 2 {
+		return strings.Join(repos, "")
+	}
+	return strings.Join(repos[:len(repos)-1], ", ") + " and " + repos[len(repos)-1]
 }
 
 // hqLeaseBranch is a lease of an HQ repository: its alias, and the
@@ -116,10 +143,20 @@ func hqChangesStatus(changes []workflow.HQChange, leases []hqLeaseBranch, waitin
 		changes = slices.Clone(changes)
 		app := *state.AppID
 		for _, c := range state.Changes {
-			if hq.ChangeIsOpen(c.State) && !slices.ContainsFunc(changes, func(kept workflow.HQChange) bool {
-				return kept.AppID == app && kept.Repo == c.Repo && kept.Number == c.Number
-			}) {
-				changes = append(changes, workflow.HQChange{AppID: app, Repo: c.Repo, Number: c.Number, Branch: c.Branch})
+			if !hq.ChangeIsOpen(c.State) {
+				continue
+			}
+			i := slices.IndexFunc(changes, func(kept workflow.HQChange) bool { return kept.AppID == app && kept.Number == c.Number })
+			if i < 0 {
+				changes = append(changes, workflow.HQChange{AppID: app, Repos: c.RepoNames(), Number: c.Number, Branch: c.Branch})
+				continue
+			}
+			// The state names every repository the change touches; the
+			// ledger only those this zcp learned.
+			for _, repo := range c.RepoNames() {
+				if !changes[i].Touches(repo) {
+					changes[i].Repos = append(slices.Clone(changes[i].Repos), repo)
+				}
 			}
 		}
 	}
@@ -131,7 +168,9 @@ func hqChangesStatus(changes []workflow.HQChange, leases []hqLeaseBranch, waitin
 		}
 	}
 	for _, c := range changes {
-		add(repoKey{c.AppID, c.Repo})
+		for _, repo := range c.Repos {
+			add(repoKey{c.AppID, repo})
+		}
 	}
 	for _, l := range leases {
 		if l.branch != hqBase {
@@ -158,6 +197,9 @@ func hqChangesStatus(changes []workflow.HQChange, leases []hqLeaseBranch, waitin
 		for _, c := range changesIn(changes, k.appID, k.repo) {
 			line, told, _ := changeLineNow(c, state)
 			line.Leases = held(k, c.Branch)
+			if len(c.Repos) > 1 {
+				line.Repos = c.Repos
+			}
 			if updated := changeUpdatedWords(told, now); updated != "" {
 				line.Labels = append(line.Labels, updated)
 			}
@@ -183,6 +225,11 @@ func hqChangesStatus(changes []workflow.HQChange, leases []hqLeaseBranch, waitin
 				repo.Changes = append(repo.Changes, *landed)
 				continue
 			}
+			if joins := joinableOn(state, k.appID, k.repo, l.branch); joins != nil {
+				joins.Leases = held(k, l.branch)
+				repo.Changes = append(repo.Changes, *joins)
+				continue
+			}
 			repo.Branches = append(repo.Branches, workflow.HQBranchLine{Branch: l.branch, Leases: held(k, l.branch)})
 		}
 		out = append(out, repo)
@@ -206,7 +253,7 @@ func changeLineNow(c workflow.HQChange, state *hq.MateState) (workflow.HQChangeL
 	if change == nil {
 		return line, nil, name
 	}
-	line.Labels = workflow.ChangeStandingLabels(change.Standing, change.AcceptedVersion, change.Checks)
+	line.Labels = workflow.ChangeStandingLabels(change.Standing, change.AcceptedVersion, mateChangeChecks(*change))
 	line.Open = hq.ChangeIsOpen(change.State)
 	if line.Open {
 		told := standingOf(*change)
@@ -232,7 +279,23 @@ func landedOn(state *hq.MateState, appID, repo, branch string) *workflow.HQChang
 		return nil
 	}
 	return &workflow.HQChangeLine{Number: c.Number, Branch: branch, Merged: c.State == hq.ChangeMerged, LandedWith: c.CarriedBy(),
-		Labels: workflow.ChangeStandingLabels(c.Standing, c.AcceptedVersion, c.Checks)}
+		Labels: workflow.ChangeStandingLabels(c.Standing, c.AcceptedVersion, mateChangeChecks(*c))}
+}
+
+// joinableOn is the open change on branch that does not touch appID's repo
+// yet, as state (nil: unread) names it: a branch names one open change in
+// the application, so an open from repo's lease on it joins that change.
+// Nil for none.
+func joinableOn(state *hq.MateState, appID, repo, branch string) *workflow.HQChangeLine {
+	if state == nil || state.AppID == nil || *state.AppID != appID {
+		return nil
+	}
+	c, known := state.ChangeOn("", branch)
+	if !known || c == nil || !hq.ChangeIsOpen(c.State) || c.Touches(repo) {
+		return nil
+	}
+	return &workflow.HQChangeLine{Number: c.Number, Branch: branch, Open: true,
+		Labels: []string{fmt.Sprintf("in %s, not yet in %s: open-change from its lease joins it", reposList(c.RepoNames()), repo)}}
 }
 
 // changeAge is how long ago HQ last changed a change as last told, 0 when
@@ -382,8 +445,14 @@ func groupChange(changes []workflow.HQChange, state *hq.MateState, g hqLeaseBran
 			switch {
 			case change == nil:
 				words = "no change yet"
+				// A branch names one open change in the application: one
+				// opened from another repository's lease is the group's,
+				// and an open from this lease joins it.
+				if other, known := state.ChangeOn("", g.branch); known && other != nil && hq.ChangeIsOpen(other.State) {
+					words = fmt.Sprintf("%s in %s, not yet in %s: open-change from this lease joins it", mateChangeName(*other), reposList(other.RepoNames()), g.repo)
+				}
 			case hq.ChangeIsOpen(change.State):
-				words = mateChangeName(*change)
+				words = mateChangeName(*change) + changeReposWords(change.RepoNames())
 			default:
 				words = fmt.Sprintf("change #%d %s", change.Number, change.State)
 			}
@@ -398,7 +467,7 @@ func groupChange(changes []workflow.HQChange, state *hq.MateState, g hqLeaseBran
 			landed, open = &line, nil
 			continue
 		}
-		landed, words = nil, name
+		landed, words = nil, name+changeReposWords(c.Repos)
 		if len(line.Labels) > 0 {
 			words += " (" + strings.Join(line.Labels, " · ") + ")"
 		}
@@ -522,10 +591,12 @@ func releaseOpenChangesWords(rt runtime.Info, stateDir string) string {
 				name = mateChangeName(*current)
 			}
 		}
-		if _, ok := byRepo[c.Repo]; !ok {
-			repos = append(repos, c.Repo)
+		for _, repo := range c.Repos {
+			if _, ok := byRepo[repo]; !ok {
+				repos = append(repos, repo)
+			}
+			byRepo[repo] = append(byRepo[repo], name)
 		}
-		byRepo[c.Repo] = append(byRepo[c.Repo], name)
 	}
 	if len(repos) == 0 {
 		return ""
