@@ -3019,6 +3019,16 @@ advertises protocol 2 or above, and the Mate's clients offer to wake only such a
 advertises nothing, and HQ queues its Mate no build; a server that writes no `wake` key leaves its
 previews unswept, so no preview sleeps that nobody could wake.
 
+**Who names changes by number.** zcp lists `change-numbers` in the same `capabilities` when it names a
+change by its application's number alone: HQ's change routes, the mark, the runs value and the state
+file's `wake`. The Mate server advertises `identity.changes = { "protocol": 1 }` in its overview while
+it too names a change so (the deliveries it relays and writes) and the zcp it last read lists
+`change-numbers`, and sends its overview's identity again when that changes. HQ answers every Mate
+change route of a Mate that does not advertise it `409 conflict` `mate_needs_update`, and builds and
+wakes none of its previews (HQ's protocol, Changes). A server or zcp of the older numbering therefore
+writes no change until both are updated; HQ keeps no path for the older numbering. Neither side changes
+contract 2: a release that does not read the capability advertises nothing.
+
 **The runs value.** zcp composes the status file's `runs` (§1.0a): what runs for the Mate's
 application in its project, whole, one entry per run; the Mate server sends it to HQ unchanged as
 its `runs` up value (HQ's protocol, *Runs*). A run is `{slot, repo, part, host, branch?, change?,

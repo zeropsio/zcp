@@ -16,8 +16,9 @@ import (
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
-// witness: cmd/zcp/mate.go | []string{inventoryVerb, mateCapabilityPreviews, mateCapabilityPreviewsWake} → []string{inventoryVerb, mateCapabilityPreviewsWake}
-// witness: cmd/zcp/mate.go | mateCapabilityPreviews, mateCapabilityPreviewsWake} → mateCapabilityPreviews}
+// witness: cmd/zcp/mate.go | []string{inventoryVerb, mateCapabilityPreviews, mateCapabilityPreviewsWake, mateCapabilityChangeNumbers} → []string{inventoryVerb, mateCapabilityPreviewsWake, mateCapabilityChangeNumbers}
+// witness: cmd/zcp/mate.go | mateCapabilityPreviews, mateCapabilityPreviewsWake, mateCapabilityChangeNumbers} → mateCapabilityPreviews, mateCapabilityChangeNumbers}
+// witness: cmd/zcp/mate.go | mateCapabilityPreviewsWake, mateCapabilityChangeNumbers} → mateCapabilityPreviewsWake}
 func TestMateStatus_GLPreviews_AdvertisesPreviews(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -31,7 +32,7 @@ func TestMateStatus_GLPreviews_AdvertisesPreviews(t *testing.T) {
 		if err := json.Unmarshal(body, &answer); err != nil {
 			t.Fatal(err)
 		}
-		for _, want := range []string{"previews", "previews-wake"} {
+		for _, want := range []string{"previews", "previews-wake", "change-numbers"} {
 			if !slices.Contains(answer.Capabilities, want) {
 				t.Errorf("capabilities = %v, want %s", answer.Capabilities, want)
 			}

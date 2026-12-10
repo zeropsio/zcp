@@ -113,13 +113,19 @@ const mateCapabilityPreviews = "previews"
 // (docs/spec-mate.md §2.8e Sleep and wake, Who builds previews).
 const mateCapabilityPreviewsWake = "previews-wake"
 
+// mateCapabilityChangeNumbers says this zcp names a change by its
+// application's number alone on HQ's change routes, in a preview's mark, in
+// the runs value and in the state file's wakes (docs/spec-mate.md §2.8e Who
+// names changes by number).
+const mateCapabilityChangeNumbers = "change-numbers"
+
 // readMateStatus is the one reader behind `zcp mate status`: the installed
 // and latest Mate, the version to run, and this zcp of version zcpVersion
 // against its latest release.
 func readMateStatus(zcpVersion string, local bool) mateStatusResult {
 	result := mateStatusResult{
 		Contract:     mate.SupportedContract,
-		Capabilities: []string{inventoryVerb, mateCapabilityPreviews, mateCapabilityPreviewsWake},
+		Capabilities: []string{inventoryVerb, mateCapabilityPreviews, mateCapabilityPreviewsWake, mateCapabilityChangeNumbers},
 		Minimum:      mate.MinimumMateVersion,
 		CheckedAt:    time.Now().UTC().Format(time.RFC3339),
 	}
