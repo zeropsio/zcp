@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"sync"
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
@@ -13,12 +14,69 @@ import (
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
+// PreviewMains orders each read's main's previews before its Preview builds'
+// takes (docs/spec-mate.md §2.8e): the preview pass records the mains of each
+// read it finished, its main's previews' deploys ended, and the Preview build
+// observer takes a build only once a finished pass named the mains its own read
+// names, so a build after a merge reaches every part it does not touch at the
+// moved main.
+type PreviewMains struct {
+	mu       sync.Mutex
+	finished map[string]string
+	wake     chan struct{}
+}
+
+// NewPreviewMains is the order of one Mate's preview pass and build observer.
+func NewPreviewMains() *PreviewMains { return &PreviewMains{wake: make(chan struct{}, 1)} }
+
+// finish records that a pass over read ended and wakes the observer.
+func (p *PreviewMains) finish(read hq.MateRead) {
+	p.mu.Lock()
+	p.finished = readMains(read)
+	p.mu.Unlock()
+	select {
+	case p.wake <- struct{}{}:
+	default:
+	}
+}
+
+// settled is whether a finished pass brought the main's previews to the mains read names.
+func (p *PreviewMains) settled(read hq.MateRead) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return mainsSettled(readMains(read), p.finished)
+}
+
+// readMains is each repository read names a main of, with that main.
+func readMains(read hq.MateRead) map[string]string {
+	repos, _ := read.Repos()
+	mains := make(map[string]string, len(repos))
+	for _, repo := range repos {
+		if repo.MainHead != nil {
+			mains[repo.Name] = *repo.MainHead
+		}
+	}
+	return mains
+}
+
+// mainsSettled is whether every repository's main in wanted is the one a
+// finished pass brought its main's preview to.
+func mainsSettled(wanted, finished map[string]string) bool {
+	for repo, main := range wanted {
+		if finished[repo] != main {
+			return false
+		}
+	}
+	return true
+}
+
 // KeepMatePreviews runs the preview pass (docs/spec-mate.md §2.8e) on each
 // read of the Mate's state ShareMateState hands it: the service's start, each
 // link opening and each delivery the state file names. It runs on no clock.
 // The dev copies of an ended change are released by the dev git observer on
-// the same read (KeepMateDevGit, DP-34).
-func KeepMatePreviews(ctx context.Context, env func() func(string) string, stateRead <-chan hq.MateRead, log func(string)) {
+// the same read (KeepMateDevGit, DP-34). Each pass's end, whatever it could
+// do, is recorded in mains.
+func KeepMatePreviews(ctx context.Context, env func() func(string) string, stateRead <-chan hq.MateRead, mains *PreviewMains, log func(string)) {
 	rt := runtime.DetectFrom(env())
 	if !rt.InContainer || !rt.MateEnabled {
 		return
@@ -39,6 +97,7 @@ func KeepMatePreviews(ctx context.Context, env func() func(string) string, state
 				}
 				published()
 			}
+			mains.finish(read)
 		}
 	}
 }
@@ -137,7 +196,8 @@ func previewPass(ctx context.Context, d devGitDeps, read hq.MateRead, published 
 
 // keepMainsOnMain commit-deploys each born main's preview whose active version
 // was not built from its repository's main, whatever deploy named it, and
-// that builds or failed on no version of it (B-1's deploy, never built twice).
+// that builds or failed on no version of it (B-1's deploy, never built twice),
+// and waits for those deploys to end, so the pass ends with main running.
 // A stage with no build yet is the stand-up's to birth, and one whose active
 // version's name zcp cannot read is left as it is.
 func keepMainsOnMain(ctx context.Context, d devGitDeps, read hq.MateRead, app string, services []platform.ServiceStack) []string {
@@ -146,6 +206,7 @@ func keepMainsOnMain(ctx context.Context, d devGitDeps, read hq.MateRead, app st
 		return []string{fmt.Sprintf("could not read the stage records: %v", err)}
 	}
 	var lines []string
+	var deploys []string
 	source := ops.NewHQDeploySource(d.httpClient, hqIdentity(d.rt))
 	for _, meta := range metas {
 		if meta == nil || meta.HQ == nil || meta.HQ.AppID != app || !hasPreviewBuilds(meta.HQ.Repo) {
@@ -172,12 +233,22 @@ func keepMainsOnMain(ctx context.Context, d devGitDeps, read hq.MateRead, app st
 				lines = append(lines, fmt.Sprintf("could not prepare %s for main: %v", stage.Hostname, err))
 				continue
 			}
-			if _, err := ops.CommitDeploy(ctx, d.client, source, ops.CommitDeployRequest{
+			deployed, err := ops.CommitDeploy(ctx, d.client, source, ops.CommitDeployRequest{
 				ServiceID: services[i].ID, Hostname: stage.Hostname, Setup: stage.SetupName,
 				Repository: app + "/" + meta.HQ.Repo, Commit: main,
-			}); err != nil {
+			})
+			if err != nil {
 				lines = append(lines, fmt.Sprintf("could not deploy main to %s: %v", stage.Hostname, err))
+				continue
 			}
+			if deployed.ProcessID != "" {
+				deploys = append(deploys, deployed.ProcessID)
+			}
+		}
+	}
+	for _, id := range deploys {
+		if _, err := waitPreviewProcess(ctx, d.client, id, nil); err != nil {
+			lines = append(lines, fmt.Sprintf("could not see main's deploy %s end: %v", id, err))
 		}
 	}
 	return lines

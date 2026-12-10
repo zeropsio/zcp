@@ -2185,7 +2185,7 @@ func TestPreviewWatch_RBUnreadStages_ATakenBuildEndsWithItsFinish(t *testing.T) 
 		})
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
-		o := previewObserver{read: state.read, deps: func(context.Context) (devGitDeps, bool) { return d, true },
+		o := previewObserver{read: state.read, mains: finishedMains(state.read()), deps: func(context.Context) (devGitDeps, bool) { return d, true },
 			log: func(line string) { t.Log(line) }, jobs: make(map[string]*previewJob), retry: make(chan previewRetry), done: make(chan previewDone)}
 		changed := make(chan hq.MateRead, 1)
 		changed <- state.read()
@@ -2269,7 +2269,7 @@ func TestPreviewWatch_RBVoid_AStoppedBuildReleasesItsStage(t *testing.T) {
 				return nil, errors.New("unexpected request")
 			}
 		})
-		o := previewObserver{read: state.read, deps: func(context.Context) (devGitDeps, bool) { return d, true },
+		o := previewObserver{read: state.read, mains: finishedMains(state.read()), deps: func(context.Context) (devGitDeps, bool) { return d, true },
 			log: func(line string) { t.Log(line) }, jobs: make(map[string]*previewJob), retry: make(chan previewRetry), done: make(chan previewDone)}
 		changed <- state.read()
 		go o.run(ctx, changed, nil)
@@ -2362,7 +2362,7 @@ func TestPreviewWatch_RBHQProgress_TransientProgressSettlesOnTheRetryClock(t *te
 				})
 				state := previewTestState(t, hqtest.PreviewQueued)
 				reports := make(chan string, 1)
-				o := previewObserver{read: state.read, deps: func(context.Context) (devGitDeps, bool) { return d, true },
+				o := previewObserver{read: state.read, mains: finishedMains(state.read()), deps: func(context.Context) (devGitDeps, bool) { return d, true },
 					log: func(line string) { reports <- line }, jobs: make(map[string]*previewJob), retry: make(chan previewRetry), done: make(chan previewDone)}
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
@@ -2600,7 +2600,7 @@ func TestPreviewBuild_RBSettlement_ReportsTheObservedResult(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/review_build_watch.go | if action == previewTake && (o.turnHeld() || previewMain(read, build.Repo) == "") { → if action == previewTake && previewMain(read, build.Repo) == "" {
+// witness: internal/tools/review_build_watch.go | if action == previewTake && (o.turnHeld() || previewMain(read, build.Repo) == "" || !o.mains.settled(read)) { → if action == previewTake && (previewMain(read, build.Repo) == "" || !o.mains.settled(read)) {
 func TestPreviewWatch_RBRelink_ReturnClaimsQueuedBuildsOldestFirst(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -2672,7 +2672,7 @@ func TestPreviewWatch_RBRelink_ReturnClaimsQueuedBuildsOldestFirst(t *testing.T)
 				changed := make(chan hq.MateRead, 1)
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
-				o := previewObserver{read: state.read, deps: func(context.Context) (devGitDeps, bool) { return d, true },
+				o := previewObserver{read: state.read, mains: finishedMains(state.read()), deps: func(context.Context) (devGitDeps, bool) { return d, true },
 					log: func(line string) { t.Log(line) }, jobs: make(map[string]*previewJob), retry: make(chan previewRetry), done: make(chan previewDone)}
 				changed <- state.read()
 				go o.run(ctx, changed, nil)
@@ -2682,6 +2682,7 @@ func TestPreviewWatch_RBRelink_ReturnClaimsQueuedBuildsOldestFirst(t *testing.T)
 						t.Fatalf("claims while offline: %v", claimed)
 					}
 					state.Down = false
+					o.mains.finish(state.read()) // the preview pass finished the read HQ answers
 					changed <- state.read()
 					synctest.Wait()
 				}
@@ -2783,7 +2784,7 @@ func TestPreviewWatch_RBQueue_NextPassCanTakeAfterAnUnsentJob(t *testing.T) {
 					}
 				})
 				failed := make(chan struct{}, 1)
-				o := previewObserver{read: read, deps: func(context.Context) (devGitDeps, bool) { return d, true },
+				o := previewObserver{read: read, mains: finishedMains(state.read()), deps: func(context.Context) (devGitDeps, bool) { return d, true },
 					log: func(line string) {
 						t.Log(line)
 						if strings.HasPrefix(line, "read Preview build state") {
@@ -2899,7 +2900,7 @@ func TestReviewWatch_RBWatch_Ended_ContinuesReading(t *testing.T) {
 				file.name(`"builds":[]`)
 				stateRead := make(chan hq.MateRead, 1)
 				go shareMateState(ctx, wake, file.named, read, []chan hq.MateRead{stateRead})
-				o := previewObserver{read: read}
+				o := previewObserver{read: read, mains: finishedMains(draft.read())}
 				go o.run(ctx, stateRead, standup)
 				synctest.Wait()
 				if reads != 1 {
@@ -2942,7 +2943,7 @@ func TestPreviewWatch_RBStateRead_UnreadStateIsJournaled(t *testing.T) {
 		{"heard", state.read(), ""},
 	} {
 		var line string
-		o := previewObserver{read: func() hq.MateRead { return tc.read }, log: func(message string) { line = message }}
+		o := previewObserver{read: func() hq.MateRead { return tc.read }, mains: finishedMains(tc.read), log: func(message string) { line = message }}
 		o.look(t.Context(), true, tc.read)
 		if tc.journal != "" && (!strings.Contains(line, "Preview build state") || !strings.Contains(line, tc.journal)) ||
 			tc.journal == "" && line != "" {
@@ -3225,5 +3226,31 @@ func TestPreviewBuild_RBShrank_APassDeletesThePreviewsOfUntakenParts(t *testing.
 				t.Errorf("a %s build deleted %q, want %q", result.Outcome, project.deleted, tc.deleted)
 			}
 		})
+	}
+}
+
+// finishedMains is the order of a preview pass that finished read.
+func finishedMains(read hq.MateRead) *PreviewMains {
+	mains := NewPreviewMains()
+	mains.finish(read)
+	return mains
+}
+
+// witness: internal/tools/preview_pass.go | if finished[repo] != main { → if finished[repo] != main && finished[repo] != "" {
+func TestPreviewMains_RBMainsFirst_TakeWaitsForThePassOnTheReadsMains(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name             string
+		wanted, finished map[string]string
+		settled          bool
+	}{
+		{"the pass finished the same mains", map[string]string{"api": "a2", "web": "w1"}, map[string]string{"api": "a2", "web": "w1"}, true},
+		{"a merge moved api's main past the pass", map[string]string{"api": "a2", "web": "w1"}, map[string]string{"api": "a1", "web": "w1"}, false},
+		{"no pass finished yet", map[string]string{"api": "a2"}, map[string]string{}, false},
+		{"a repository without a main waits for nothing", map[string]string{}, map[string]string{"api": "a1"}, true},
+	} {
+		if got := mainsSettled(tc.wanted, tc.finished); got != tc.settled {
+			t.Errorf("%s: settled %t, want %t", tc.name, got, tc.settled)
+		}
 	}
 }

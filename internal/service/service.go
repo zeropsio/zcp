@@ -267,10 +267,11 @@ func mateLaunchSetup() {
 	devGitReads, previewReads, passReads := make(chan hq.MateRead, 1), make(chan hq.MateRead, 1), make(chan hq.MateRead, 1)
 	go shareMateState(env, devGitReads, previewReads, passReads)
 	go keepMateDevGit(env, devGitReads)
-	go keepMatePreviews(env, passReads)
+	mains := tools.NewPreviewMains()
+	go keepMatePreviews(env, passReads, mains)
 	go keepMateCopies(env, path)
 	standupDone := make(chan struct{}, 1)
-	go keepMatePreviewBuild(env, previewReads, standupDone)
+	go keepMatePreviewBuild(env, previewReads, standupDone, mains)
 	runsSet := make(chan struct{})
 	go func() {
 		defer close(runsSet)
@@ -298,13 +299,13 @@ func mateBootRuns(env func() func(string) string, statusPath string) {
 }
 
 // keepMatePreviews isolates the preview pass from the supervised server.
-func keepMatePreviews(env func() func(string) string, stateRead <-chan hq.MateRead) {
+func keepMatePreviews(env func() func(string) string, stateRead <-chan hq.MateRead, mains *tools.PreviewMains) {
 	defer func() {
 		if r := recover(); r != nil {
 			logHQ(fmt.Sprintf("the preview pass stopped: %v", r))
 		}
 	}()
-	tools.KeepMatePreviews(context.Background(), env, stateRead, logHQ)
+	tools.KeepMatePreviews(context.Background(), env, stateRead, mains, logHQ)
 }
 
 // keepMateCopies isolates the copy observer from the supervised Mate server.
@@ -329,13 +330,13 @@ func shareMateState(env func() func(string) string, readers ...chan hq.MateRead)
 }
 
 // keepMatePreviewBuild isolates the Preview observer from the supervised server.
-func keepMatePreviewBuild(env func() func(string) string, stateRead <-chan hq.MateRead, standupDone <-chan struct{}) {
+func keepMatePreviewBuild(env func() func(string) string, stateRead <-chan hq.MateRead, standupDone <-chan struct{}, mains *tools.PreviewMains) {
 	defer func() {
 		if r := recover(); r != nil {
 			logHQ(fmt.Sprintf("Preview build observer stopped: %v", r))
 		}
 	}()
-	tools.KeepMatePreviewBuild(context.Background(), env, stateRead, standupDone, logHQ)
+	tools.KeepMatePreviewBuild(context.Background(), env, stateRead, standupDone, mains, logHQ)
 }
 
 // keepMateDevGit runs tools.KeepMateDevGit for as long as this process

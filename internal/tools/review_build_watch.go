@@ -69,7 +69,11 @@ type previewDone struct {
 }
 
 type previewObserver struct {
-	read    func() hq.MateRead
+	read func() hq.MateRead
+	// mains holds a take back until the preview pass brought the main's
+	// previews to the read's mains; last is the read it looked at last.
+	mains   *PreviewMains
+	last    hq.MateRead
 	log     func(string)
 	deps    func(context.Context) (devGitDeps, bool)
 	jobs    map[string]*previewJob
@@ -82,15 +86,16 @@ type previewObserver struct {
 // KeepMatePreviewBuild looks at HQ's actionable list in each read of the
 // Mate's state ShareMateState hands it, the start's first, and asks HQ for it
 // after the stand-up. The observer owns one runner per build ID and the clock
-// for their bounded retries.
-func KeepMatePreviewBuild(ctx context.Context, env func() func(string) string, stateRead <-chan hq.MateRead, standupDone <-chan struct{}, log func(string)) {
+// for their bounded retries. It takes a build once the preview pass finished a
+// read naming the same mains (PreviewMains).
+func KeepMatePreviewBuild(ctx context.Context, env func() func(string) string, stateRead <-chan hq.MateRead, standupDone <-chan struct{}, mains *PreviewMains, log func(string)) {
 	rt := runtime.DetectFrom(env())
 	if !rt.InContainer || !rt.MateEnabled {
 		return
 	}
 	o := previewObserver{read: func() hq.MateRead {
 		return hqIdentity(runtime.DetectFrom(env())).ReadMate()
-	}, log: log, deps: liveDevGitDeps(env, log), jobs: make(map[string]*previewJob),
+	}, mains: mains, log: log, deps: liveDevGitDeps(env, log), jobs: make(map[string]*previewJob),
 		retry: make(chan previewRetry), done: make(chan previewDone)}
 	o.run(ctx, stateRead, standupDone)
 }
@@ -137,7 +142,12 @@ func (o *previewObserver) run(ctx context.Context, stateRead <-chan hq.MateRead,
 				stateRead = nil
 				continue
 			}
+			o.last = read
 			o.look(ctx, true, read)
+		case <-o.mains.wake:
+			if _, heard := o.last.Heard(); heard {
+				o.look(ctx, false, o.last)
+			}
 		case _, open := <-standupDone:
 			if !open {
 				standupDone = nil
@@ -228,7 +238,7 @@ func (o *previewObserver) look(ctx context.Context, woke bool, read hq.MateRead)
 		if o.jobs[build.ID] != nil || action == previewIgnore {
 			continue
 		}
-		if action == previewTake && (o.turnHeld() || previewMain(read, build.Repo) == "") {
+		if action == previewTake && (o.turnHeld() || previewMain(read, build.Repo) == "" || !o.mains.settled(read)) {
 			continue
 		}
 		if d, ok := o.deps(ctx); ok {
