@@ -64,12 +64,10 @@ read each as its equivalent:
 - Legacy: `type: <svc>@<ver>` + `mode: NON_HA` / `mode: HA` ≡
   `<svc>:single@<ver>` / `<svc>:ha@<ver>`
 - Legacy: `base: nodejs@22` + `os: ubuntu` ≡ `ubuntu/nodejs@22`
-- Legacy: bare `base: nodejs@22` in zerops.yaml ≡ `alpine/nodejs@22`; bare
-  `type: nodejs@22` in import ≡ `ubuntu/nodejs@22` (only `static` ≡
-  `alpine/static`) — the two legacy defaults differ and `run.base` wins at
-  deploy, so a bare import + bare zerops.yaml flips the service to alpine on
-  first deploy. When rewriting legacy YAML keep the OS equal to the type
-  from `zerops_discover`.
+- Legacy: a bare `nodejs@22` ≡ `alpine/nodejs@22`, in import and in
+  zerops.yaml alike; a version without an Alpine image (such as Deno 2.9)
+  resolves to Ubuntu. `run.base` wins at deploy, so when rewriting legacy YAML keep the
+  OS equal to the type from `zerops_discover`.
 
 ### Runtime service properties
 
