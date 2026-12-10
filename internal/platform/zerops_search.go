@@ -57,7 +57,7 @@ func (z *ZeropsClient) ImportServices(ctx context.Context, projectID, yamlConten
 	importBody := body.ServiceStackImport{
 		Yaml: types.Text(yamlContent),
 	}
-	resp, err := z.handler.PostProjectServiceStackImport(ctx, pathParam, importBody)
+	resp, err := z.importing.PostProjectServiceStackImport(ctx, pathParam, importBody)
 	if err != nil {
 		return nil, mapSDKError(err, "service")
 	}

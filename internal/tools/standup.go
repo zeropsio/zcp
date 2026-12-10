@@ -104,7 +104,6 @@ type standupDeps struct {
 // share, so both write one section and take one lock.
 type Standup struct {
 	deps standupDeps
-	runs *pooledRuns
 }
 
 // NewStandup is the server's one stand-up. The server makes it only in a
@@ -135,7 +134,7 @@ func NewStandup(
 		source:      ops.NewHQDeploySource(httpClient, hqIdentity(rtInfo)),
 	}
 	d.status = newStandupStatus(d.statusPath)
-	return &Standup{deps: d, runs: &pooledRuns{}}
+	return &Standup{deps: d}
 }
 
 // RegisterStandup registers zerops_standup on the server's one stand-up.
@@ -999,8 +998,6 @@ type standupProgress struct {
 	n    float64
 	last time.Time
 	send ops.ProgressCallback
-	// said is the last line said, sent or not.
-	said string
 	// status is the stand-up's section of the setup status file, nil when
 	// there is none to write.
 	status *standupStatus
@@ -1015,33 +1012,14 @@ func newStandupProgress(send ops.ProgressCallback) *standupProgress {
 }
 
 func (p *standupProgress) say(message string) {
-	if p == nil {
+	if p == nil || p.send == nil {
 		return
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.said = message
-	if p.send == nil {
-		return
-	}
 	p.n++
 	p.last = time.Now()
 	p.send(message, p.n, 0)
-}
-
-// attach sends what is said from now on to send (nil: to no call), for a
-// birth that outlives the call it started with (pooledRuns).
-func (p *standupProgress) attach(send ops.ProgressCallback) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.send = send
-}
-
-// lastSaid is the last line said.
-func (p *standupProgress) lastSaid() string {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.said
 }
 
 // st is the stream's status writer; nil-safe like the stream.
@@ -1072,7 +1050,7 @@ func (p *standupProgress) quiesce(ctx context.Context) {
 
 // callback is the stream as an ops.ProgressCallback, for the polls.
 func (p *standupProgress) callback() ops.ProgressCallback {
-	if p == nil {
+	if p == nil || p.send == nil {
 		return nil
 	}
 	return func(message string, _, _ float64) { p.say(message) }

@@ -3,6 +3,7 @@ package ops
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"os"
 	"path/filepath"
@@ -1277,4 +1278,75 @@ func TestImport_IMRuntimeRAM_RuntimeWithoutTier_IsBornAtTheFloor(t *testing.T) {
 			}
 		})
 	}
+}
+
+// importTimesOut is a platform that never answers an import within its bound.
+type importTimesOut struct {
+	*platform.Mock
+	imports int
+}
+
+func (c *importTimesOut) ImportServices(context.Context, string, string) (*platform.ImportResult, error) {
+	c.imports++
+	return nil, platform.NewPlatformError(platform.ErrAPITimeout, "API request timed out", "Retry the operation")
+}
+
+// TestImport_IMReadBack_ATimedOutImportIsReadBackNeverSentAgain: an import the
+// platform did not answer in time is read back from the project once and never
+// sent again. Each service it made — a process created on it since the import
+// was sent — answers with those processes, ended ones too, to be polled as the
+// import's answer would be; one listed with none was there before it and one
+// not listed was not made, each named.
+// witness: internal/ops/import.go | if isAPITimeout(err) { → if false {
+func TestImport_IMReadBack_ATimedOutImportIsReadBackNeverSentAgain(t *testing.T) {
+	t.Parallel()
+	content := "services:\n  - hostname: api\n    type: nodejs@22\n  - hostname: db\n    type: postgresql@16\n    mode: NON_HA\n  - hostname: web\n    type: nodejs@22\n"
+	t.Run("some services there", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			now, before := time.Now().UTC().Format(time.RFC3339Nano), time.Now().Add(-time.Hour).UTC().Format(time.RFC3339Nano)
+			on := func(id, name string) []platform.ServiceStackRef {
+				return []platform.ServiceStackRef{{ID: id, Name: name}}
+			}
+			client := &importTimesOut{Mock: platform.NewMock().
+				WithServicesDirect([]platform.ServiceStack{{ID: "svc-api", Name: "api", Status: "CREATING"}, {ID: "svc-web", Name: "web", Status: "ACTIVE"}}).
+				WithProjectProcesses([]platform.Process{
+					{ID: "proc-create", ActionName: "stack.create", Status: platform.ProcessStatusFailed, Created: now, ServiceStacks: on("svc-api", "api")},
+					{ID: "proc-earlier", ActionName: "stack.create", Status: platform.ProcessStatusFinished, Created: before, ServiceStacks: on("svc-api", "api")},
+					{ID: "proc-web", ActionName: "stack.restart", Status: platform.ProcessStatusRunning, Created: now, ServiceStacks: on("svc-web", "web")},
+				})}
+			result, err := Import(t.Context(), client, "proj-1", content, "", false)
+			if err != nil {
+				t.Fatalf("a timed-out import that made api failed: %v", err)
+			}
+			if client.imports != 1 {
+				t.Errorf("imports sent = %d, want 1", client.imports)
+			}
+			want := []ImportProcessOutput{{ProcessID: "proc-create", ActionName: "stack.create", Status: platform.ProcessStatusFailed, Service: "api", ServiceID: "svc-api"}}
+			if !reflect.DeepEqual(result.Processes, want) {
+				t.Errorf("processes = %+v, want %+v", result.Processes, want)
+			}
+			var named []string
+			for _, se := range result.ServiceErrors {
+				if se.Code == platform.ErrAPITimeout {
+					named = append(named, se.Service)
+				}
+			}
+			if !slices.Equal(named, []string{"db", "web"}) {
+				t.Errorf("service errors = %+v, want db (not made) and web (there before) named", result.ServiceErrors)
+			}
+		})
+	})
+	t.Run("nothing there", func(t *testing.T) {
+		t.Parallel()
+		client := &importTimesOut{Mock: platform.NewMock()}
+		_, err := Import(t.Context(), client, "proj-1", content, "", false)
+		var pe *platform.PlatformError
+		if !errors.As(err, &pe) || pe.Code != platform.ErrAPITimeout || !strings.Contains(pe.Message, "api, db, web") {
+			t.Fatalf("err = %v, want API_TIMEOUT naming api, db, web as not made", err)
+		}
+		if client.imports != 1 {
+			t.Errorf("imports sent = %d, want 1", client.imports)
+		}
+	})
 }

@@ -27,6 +27,9 @@ const defaultAPIHost = "api.app-prg1.zerops.io"
 // ZeropsClient implements the Client interface using the zerops-go SDK.
 type ZeropsClient struct {
 	handler sdk.Handler
+	// importing is handler with ImportTimeout as its request bound, for
+	// ImportServices alone.
+	importing sdk.Handler
 	// env is the sdkBase.Environment the SDK builds internally (sdk.New),
 	// kept alongside the handler for hand-rolled calls the SDK doesn't
 	// cover yet (the delegation list — see zerops_delegation.go — and the
@@ -90,8 +93,11 @@ func newZeropsClientOn(key func() string, endpoint string, httpClient *http.Clie
 	keyed := *httpClient
 	keyed.Transport = keyTransport{base: base, key: key, hook: &z.keyRefused}
 	httpClient = &keyed
+	importing := keyed
+	importing.Timeout = ImportTimeout
 	config := sdkBase.DefaultConfig(sdkBase.WithCustomEndpoint(endpoint))
 	z.handler, z.env = sdk.New(config, httpClient), sdkBase.NewEnvironment(config, httpClient)
+	z.importing = sdk.New(config, &importing)
 	return z
 }
 

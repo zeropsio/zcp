@@ -721,6 +721,18 @@ Pinned by `TestProjectActivity`, `TestProjectActivity_MultipleConcurrentOps`,
 `TestWaitServiceSettled_*` / `TestWaitProcesses_*`, `TestProcessTool_Wait*`,
 `TestAdoptGate_*`, e2e `TestInFlightActivity_*` + `TestInFlightWait_DrainsServiceToSettled`.
 
+### 3.6 A call holds until its end, streaming — the process model
+
+Every zcp tool call that changes the platform holds until the change ends, and streams while it holds. No call answers "running" and asks to be sent again.
+
+- **Three kinds of Zerops call.** A read (lists, one service, one process) and `CreateAppVersion` answer at once. A change (start, stop, restart, reload, autoscaling, delete, subdomain, env writes, build and deploy, redeploy) answers a *process receipt* at once, and the work goes on in that process. An import (`POST /project/{id}/service-stack/import`) answers only once the platform has written its stacks, and each stack in the answer carries the processes that create its containers.
+- **Each request has a bound.** Every request is cut at `platform.DefaultAPITimeout` (30 s), except two. The archive upload has its own client and is cut only after `UploadStall` with no bytes sent. `ImportServices` is cut at `platform.ImportTimeout` (2 min), because its answer comes after the platform's write. (IM-BOUND)
+- **An import that gets no answer is read back once, and never sent again.** When the import request times out, `ops.Import` reads the project's services and processes once. An imported hostname counts as made by this import when its stack carries a `stack.create` or `stack.import` process created since the import was sent. That stack's processes since then, ended ones included, become the result exactly as if the import had answered, and the caller polls them. A hostname listed with no such process was there before the import, and a hostname not listed was not made: each becomes a service error. If the import made none, the call fails with `API_TIMEOUT` naming them all. Sending the import again blindly would make the same services twice, or fail on hostnames that already exist. (IM-READ-BACK)
+- **A process receipt is polled while the call holds.** `ops.PollProcess` polls every 2 s, then every 5 s, for at most 10 min; `PollBuild` waits for at most 15 min. `WaitProcesses` and `WaitServiceSettled` (`zerops_process action="wait"`) wait for at most 15 min.
+- **The call streams.** Each poll sends an MCP progress notification on the call's progress token. The server's keep-alive (`docs/spec-mate.md`, keep-alive) also sends one at least every 15 s, and answers 1 s after the last notification. The client's 60 s request timeout restarts on every notification, so a call that is still working never hits it.
+- **A wait that runs out of budget answers softly.** It answers `TimedOut` with the processes still live, not an error. The agent then calls `zerops_process action="wait"` on the same processes or service, and the work goes on. A cancelled context ends the wait in the same way.
+- **A wait for something absent ends at once.** A wait on a hostname the project does not list answers at once that it is not there. A stand-up waits, bounded by `standupRuntimeWait` (5 min), only for the tier's runtime halves the import is still creating. A half the project does not hold comes from no import, and its pair answers at once that it is not in the project (SB-NO-WAIT, `docs/spec-mate.md` §2.8).
+
 ---
 
 ## 4. Develop Flow

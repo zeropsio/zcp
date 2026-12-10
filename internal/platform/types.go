@@ -9,6 +9,12 @@ import (
 // DefaultAPITimeout is the global timeout for each API call.
 const DefaultAPITimeout = 30 * time.Second
 
+// ImportTimeout bounds a service import's request instead of
+// DefaultAPITimeout: Zerops answers an import only once it has written the
+// stacks, and that answer carries the processes zcp then polls; an import of
+// a few services has gone unanswered past 30 s.
+const ImportTimeout = 2 * time.Minute
+
 // UserInfo contains user details from auth/info endpoint.
 //
 // Memberships is the token's clientUserList in the platform's own order:

@@ -59,7 +59,7 @@ func newPooledPlanFixture(t *testing.T) *pooledPlanFixture {
 	f.birth = &pooledBirth{d: standupDeps{
 		batch:    batchDeployer{client: f.client, httpClient: srv.Client(), projectID: "p1", rtInfo: f.rt, stateDir: f.dir},
 		identity: func() hq.Identity { return hq.Identity{Origin: srv.URL, OrgID: "org", ProjectID: "p1", Key: "key"} },
-	}, progress: newStandupProgress(nil), runs: &pooledRuns{}}
+	}, progress: newStandupProgress(nil)}
 	return f
 }
 

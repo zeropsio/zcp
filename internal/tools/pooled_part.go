@@ -56,7 +56,6 @@ type partRepositories interface {
 type pooledBirth struct {
 	d        standupDeps
 	progress *standupProgress
-	runs     *pooledRuns
 }
 
 // birth is the call's pooledBirth; nil without a stand-up (outside a Mate).
@@ -66,7 +65,7 @@ func (s *Standup) birth(ctx context.Context, req *mcp.CallToolRequest) *pooledBi
 	}
 	progress := newStandupProgress(buildProgressCallback(ctx, req))
 	progress.status = s.deps.status
-	return &pooledBirth{d: s.deps, progress: progress, runs: s.runs}
+	return &pooledBirth{d: s.deps, progress: progress}
 }
 
 // pooledPlanPart is one part of a Mate's plan.
@@ -204,20 +203,9 @@ func handleMatePooledPlan(ctx context.Context, engine *workflow.Engine, client p
 			"This zcp has no stand-up to create the plan's parts with: it runs without an SSH deployer.",
 			"Nothing was touched. Run the bootstrap from the Mate's zcp."), WithRecoveryStatus())
 	}
-	// The birth runs on past the call's budget (pooledRuns): the call
-	// answers that it runs, and the same plan again collects its end.
-	run, started := birth.runs.start(ctx, pooledPlanKey(targets, repository), birth.progress.send, birth.progress.status,
-		func(ctx context.Context, progress *standupProgress) (standupResponse, error) {
-			return (&pooledBirth{d: birth.d, progress: progress}).ensurePooledParts(ctx, parts, pooledPlanToCreate(input.Plan), repository, schemas)
-		})
-	if !started {
-		return convertError(pooledPlanBusy(run), WithRecoveryStatus())
-	}
-	defer run.progress.quiesce(ctx)
-	stood, ended, err := birth.runs.wait(ctx, run)
-	if !ended {
-		return pooledPlanRunningResult(run)
-	}
+	defer birth.progress.quiesce(ctx)
+
+	stood, err := birth.ensurePooledParts(ctx, parts, pooledPlanToCreate(input.Plan), repository, schemas)
 	if err != nil {
 		return convertError(err, WithRecoveryStatus())
 	}
@@ -887,21 +875,8 @@ func pushSeed(ctx context.Context, scratch *hq.Scratch, opened hq.OpenedChange, 
 // project's other part pools: siblingPoolScale) and stage (the part's
 // type, with its memory minimum supplied by ops.Import). Its first build is
 // the commit deploy.
-// Services already there are left as they are. An import the platform did
-// not answer within the API client's timeout is made once more from the
-// project as it then is (Hugo: nothing was created, and the plan failed).
+// Services already there are left as they are.
 func (b *pooledBirth) importParts(ctx context.Context, parts []pooledPlanPart, deps []workflow.Dependency) error {
-	err := b.importOnce(ctx, parts, deps)
-	var pe *platform.PlatformError
-	if errors.As(err, &pe) && pe.Code == platform.ErrAPITimeout {
-		b.progress.say("the platform did not answer the import in time; reading the project again and importing what it lacks")
-		err = b.importOnce(ctx, parts, deps)
-	}
-	return err
-}
-
-// importOnce is one import of what the project lacks (importParts).
-func (b *pooledBirth) importOnce(ctx context.Context, parts []pooledPlanPart, deps []workflow.Dependency) error {
 	d := b.d
 	live, err := d.liveServices(ctx)
 	if err != nil {
@@ -971,7 +946,7 @@ func (b *pooledBirth) importOnce(ctx context.Context, parts []pooledPlanPart, de
 			said = append(said, fmt.Sprintf("%s: %s (%s)", e.Service, message, e.Code))
 		}
 		return platform.NewPlatformError(platform.ErrInvalidImportYml,
-			fmt.Sprintf("The platform refused the import of %s: %s.", strings.Join(names, ", "), strings.Join(said, "; ")),
+			fmt.Sprintf("The platform did not create every service of the import of %s: %s.", strings.Join(names, ", "), strings.Join(said, "; ")),
 			"The repository and its main stay. Fix what the platform names, then send the same plan again; it continues from here.")
 	}
 	var waitFor []string

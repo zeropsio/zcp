@@ -1,3 +1,4 @@
 # Service import
 
 - IM-RUNTIME-RAM — The service import gives a runtime that runs application code at least 0.5 GB minRam, raising a lower cap with it and retaining other bounds. Static and managed services keep their scale. Breaks: the platform kills the runtime while it starts.
+- IM-READ-BACK — An import the platform did not answer within its bound is read back from the project once and never sent again: each service it made — a stack.create or stack.import on its stack since the import was sent — answers with that stack's processes since then, ended ones too, polled as the import's own answer would be; one listed with none was there before it and one not listed was not made, each named. Breaks: zcp sends the import a second time over services the platform is still creating, credits an older service to it, or fails the call while they are being made.
