@@ -25,8 +25,8 @@ type MateStateSource interface {
 }
 
 // MateStatePath is the file the server replaces on each change of its link's
-// standing and on each Preview build, merge, ended change and closed preview
-// HQ delivers (docs/spec-mate.md §2.8).
+// standing and on each Preview build, merge, ended change, closed preview and
+// wake HQ delivers (docs/spec-mate.md §2.8).
 func MateStatePath() string {
 	return filepath.Join(runtime.HomeDir(), ".zcp", "hq", "state.json")
 }
@@ -63,15 +63,34 @@ func (s hqMateStateSource) Watch(ctx context.Context) (<-chan struct{}, error) {
 func (s hqMateStateSource) Named() MateStateNamed { return readMateStateNamed(s.file) }
 
 // MateStateNamed is what one version of the Mate's state file names
-// (docs/spec-mate.md §2.8): its link's standing and the IDs of the Preview
-// builds, merges, ended changes and closed previews HQ delivered. merges is
-// whether the file names merges at all: one without `merged` is a server's
-// that names no merge, and one zcp cannot read names nothing it can rely on.
+// (docs/spec-mate.md §2.8): its link's standing, the IDs of the Preview
+// builds, merges, ended changes and closed previews HQ delivered, and HQ's
+// wakes of a change's previews. merges is whether the file names merges at
+// all: one without `merged` is a server's that names no merge, and one zcp
+// cannot read names nothing it can rely on. wakes is whether it carries
+// `wake` at all: only a server that can relay a wake writes the key.
 type MateStateNamed struct {
 	link                          string
 	builds, merged, ended, closed []string
-	merges                        bool
+	wake                          []MateWake
+	merges, wakes                 bool
 }
+
+// MateWake is one of HQ's `wake` deliveries the state file names: a person
+// opened change Repo#Number's asleep previews (docs/spec-mate.md §2.8e Sleep
+// and wake).
+type MateWake struct {
+	Delivery string `json:"delivery"`
+	Repo     string `json:"repo"`
+	Number   int    `json:"number"`
+}
+
+// Wakes are the wakes the file names, the latest last.
+func (n MateStateNamed) Wakes() []MateWake { return n.wake }
+
+// CarriesWake reports whether the file carries `wake`, empty or not: the
+// Mate's server can then relay a wake, and only then may previews sleep.
+func (n MateStateNamed) CarriesWake() bool { return n.wakes }
 
 func readMateStateNamed(path string) MateStateNamed {
 	raw, err := os.ReadFile(path)
@@ -79,16 +98,25 @@ func readMateStateNamed(path string) MateStateNamed {
 		return MateStateNamed{}
 	}
 	var file struct {
-		Link   string    `json:"link"`
-		Builds []string  `json:"builds"`
-		Merged *[]string `json:"merged"`
-		Ended  []string  `json:"ended"`
-		Closed []string  `json:"closed"`
+		Link   string      `json:"link"`
+		Builds []string    `json:"builds"`
+		Merged *[]string   `json:"merged"`
+		Ended  []string    `json:"ended"`
+		Closed []string    `json:"closed"`
+		Wake   *[]MateWake `json:"wake"`
 	}
-	if json.Unmarshal(raw, &file) != nil || file.Merged == nil {
+	if json.Unmarshal(raw, &file) != nil {
 		return MateStateNamed{link: file.Link}
 	}
-	return MateStateNamed{link: file.Link, builds: file.Builds, merged: *file.Merged, ended: file.Ended, closed: file.Closed, merges: true}
+	named := MateStateNamed{link: file.Link}
+	if file.Wake != nil {
+		named.wake, named.wakes = *file.Wake, true
+	}
+	if file.Merged == nil {
+		return named
+	}
+	named.builds, named.merged, named.ended, named.closed, named.merges = file.Builds, *file.Merged, file.Ended, file.Closed, true
+	return named
 }
 
 // ReadMateLink is the link's standing the state file at path names: `link`
@@ -113,8 +141,8 @@ func ReadMateLink(path string) (link, reason string) {
 // the Mate's state. heard is what the file named at zcp's last read HQ
 // answered, nil before one; previous is what it named at the replacement
 // before this one, nil before one. A file that names no merges asks each
-// time; any other asks when it names a Preview build, merge, ended change or
-// closed preview heard did not, or when its link turned linked from anything
+// time; any other asks when it names a Preview build, merge, ended change,
+// closed preview or wake heard did not, or when its link turned linked from anything
 // else: a delivery HQ could not hand over while the link was down arrives
 // named on its next link, and the read at the link's opening covers one that
 // expired. Any other replacement asks nothing.
@@ -125,7 +153,7 @@ func (n MateStateNamed) Moved(heard, previous *MateStateNamed) bool {
 	if n.link == MateLinked && (previous == nil || previous.link != MateLinked) {
 		return true
 	}
-	for _, ids := range [][2][]string{{n.builds, heard.builds}, {n.merged, heard.merged}, {n.ended, heard.ended}, {n.closed, heard.closed}} {
+	for _, ids := range [][2][]string{{n.builds, heard.builds}, {n.merged, heard.merged}, {n.ended, heard.ended}, {n.closed, heard.closed}, {wakeDeliveries(n.wake), wakeDeliveries(heard.wake)}} {
 		for _, id := range ids[0] {
 			if !slices.Contains(ids[1], id) {
 				return true
@@ -133,6 +161,14 @@ func (n MateStateNamed) Moved(heard, previous *MateStateNamed) bool {
 		}
 	}
 	return false
+}
+
+func wakeDeliveries(wakes []MateWake) []string {
+	ids := make([]string, 0, len(wakes))
+	for _, wake := range wakes {
+		ids = append(ids, wake.Delivery)
+	}
+	return ids
 }
 
 // MateLinked is the state file's `link` while the Mate's link to HQ is open.
