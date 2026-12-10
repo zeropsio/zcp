@@ -46,8 +46,8 @@ claim involving them as "must query the guide first":
 
 The canonical knowledge corpus sits in
 `internal/knowledge/themes/` (per-service catalog) and
-`internal/knowledge/guides/` (platform-wide topics). The brief's
-**Citation map** section names which topics have guides — query
+`internal/knowledge/docs/` (the docs.zerops.io pages). The brief's
+**Citation map** section names which topics have canonical pages — query
 them by name. Topics not in the citation map have no canonical
 coverage; default to omission.
 

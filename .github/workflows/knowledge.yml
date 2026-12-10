@@ -96,7 +96,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/knowledge"
           tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
             -cf "$RUNNER_TEMP/knowledge/corpus.tar" -C internal/knowledge \
-            themes bases recipes guides decisions playbooks
+            themes bases recipes docs playbooks
 
       - name: Publish corpus identity
         id: publish

@@ -21,10 +21,9 @@ var bareZeropsURIRe = regexp.MustCompile("`zerops://")
 
 // agentFacingMarkdownDirs are the committed markdown trees an agent reads
 // verbatim: atoms synthesized into workflow responses, theme + recipe briefs
-// fetched on demand, and example/workflow content. Gitignored/synced guides
-// (internal/knowledge/guides) are deliberately NOT here — the scan walks
-// git-tracked files only (gitTrackedFiles), so the upstream-owned guide
-// cross-refs converge via the zeropsio/docs push, not this gate.
+// fetched on demand, and example/workflow content. Gitignored/synced docs pages
+// (internal/knowledge/docs) are deliberately NOT here — the scan walks
+// git-tracked files only (gitTrackedFiles), and the docs repository owns their text.
 var agentFacingMarkdownDirs = []string{
 	"internal/knowledge/themes/",
 	"internal/knowledge/bases/",

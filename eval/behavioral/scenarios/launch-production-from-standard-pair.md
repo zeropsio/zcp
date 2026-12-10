@@ -38,7 +38,7 @@ userPersona: |
 
   Dev/stage works fine on Zerops. Now you want production live on a
   SEPARATE Zerops project (per Zerops's own recommendation in
-  guides/production-checklist.mdx). You expect ZCP to prepare the
+  agents/production-checklist.mdx). You expect ZCP to prepare the
   bundle, source-control changes (setup: prod block in zerops.yaml),
   and verification steps — but you will NOT hand it a standing
   production-scoped API key. When ZCP reaches ready-to-launch, it may

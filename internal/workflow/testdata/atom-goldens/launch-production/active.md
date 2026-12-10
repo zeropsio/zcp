@@ -55,7 +55,7 @@ For each runtime listed in the `pipeline-not-configured-*` blockers:
 3. Select the source repository listed in the blocker's `recommendation.repositoryFullName`.
 4. Set the trigger:
    - **Event type:** `Tag`
-   - **Tag regex:** the value from `recommendation.tagRegex` (default `^v\d+\.\d+\.\d+$` per Zerops production-checklist).
+   - **Tag regex:** the value from `recommendation.tagRegex` (default `^v\d+\.\d+\.\d+$`).
    - **Zerops YAML setup:** the value from `recommendation.zeropsYamlSetup` (the setup block the launch bundle references — typically `prod`, but follow the recommendation field, not a guess).
 5. Save.
 

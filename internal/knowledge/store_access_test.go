@@ -45,32 +45,32 @@ func testStoreWithCore(t *testing.T) *Store {
 			Title:   "Zerops Operations & Production",
 			Content: "# Zerops Operations & Production\n\n## Networking\n\nVXLAN private network.\n\n## Production Checklist\n\nHA mode, backups, scaling.",
 		},
-		"zerops://decisions/choose-database": {
-			URI:         "zerops://decisions/choose-database",
+		"zerops://docs/agents/choose-database": {
+			URI:         "zerops://docs/agents/choose-database",
 			Title:       "Choosing a Database on Zerops",
 			Description: "Use PostgreSQL for everything unless you have a specific reason not to.",
 			Content:     "# Choosing a Database\n\nUse PostgreSQL for everything unless you have a specific reason not to.\n\n## Decision Matrix\nPostgreSQL (default), MariaDB, ClickHouse.",
 		},
-		"zerops://decisions/choose-cache": {
-			URI:         "zerops://decisions/choose-cache",
+		"zerops://docs/agents/choose-cache": {
+			URI:         "zerops://docs/agents/choose-cache",
 			Title:       "Choosing a Cache on Zerops",
 			Description: "Use Valkey — KeyDB is deprecated.",
 			Content:     "# Choosing a Cache\n\nUse Valkey — KeyDB is deprecated.",
 		},
-		"zerops://decisions/choose-queue": {
-			URI:         "zerops://decisions/choose-queue",
+		"zerops://docs/agents/choose-queue": {
+			URI:         "zerops://docs/agents/choose-queue",
 			Title:       "Choosing a Queue on Zerops",
 			Description: "Use NATS for most use cases.",
 			Content:     "# Choosing a Queue\n\nUse NATS for most use cases.",
 		},
-		"zerops://decisions/choose-search": {
-			URI:         "zerops://decisions/choose-search",
+		"zerops://docs/agents/choose-search": {
+			URI:         "zerops://docs/agents/choose-search",
 			Title:       "Choosing a Search on Zerops",
 			Description: "Use Meilisearch for simple full-text.",
 			Content:     "# Choosing a Search\n\nUse Meilisearch for simple full-text.",
 		},
-		"zerops://decisions/choose-runtime-base": {
-			URI:         "zerops://decisions/choose-runtime-base",
+		"zerops://docs/agents/choose-runtime-base": {
+			URI:         "zerops://docs/agents/choose-runtime-base",
 			Title:       "Choosing a Runtime Base on Zerops",
 			Description: "Use Alpine as default. Ubuntu for glibc. Docker for pre-built images.",
 			Content:     "# Choosing a Runtime Base\n\nUse Alpine as default. Ubuntu for glibc. Docker for pre-built images.",

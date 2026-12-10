@@ -12,7 +12,7 @@ This branch replaces the **dual-layer knowledge model** (separate `runtimes/*.md
 |-----|-----|-----|
 | `runtimes/` (17 files: 12 language runtimes + 5 infra bases) | Deleted — runtime knowledge resolves via recipe fallback chain; 5 infra bases moved to `bases/` | Maintaining separate runtime guides duplicated effort; the hello-world recipe for each runtime IS the authoritative runtime guide |
 | `recipes/` (29 hand-written recipes: laravel.md, django.md, ...) | Deleted — all recipes pulled from API, gitignored | Hand-written recipes drifted from the canonical app repos; API is the source of truth |
-| `guides/` and `decisions/` (committed) | Now pulled from docs repo, gitignored | Same drift problem — docs repo is canonical |
+| `guides/` and `decisions/` (committed) | Replaced by `docs/`, the docs.zerops.io pages, gitignored | Same drift problem — docs repo is canonical |
 | `filterDeployPatterns()` | Removed entirely | Was mode-aware filtering of `### Deploy Patterns` sections; no longer needed since recipes now ship both dev and prod zerops.yaml setups with inline comments |
 | Keyword search scoring (`## Keywords` sections) | Removed — search uses title (2x) + content (1x) only | Keywords required manual maintenance; content-based matching is more robust for API-sourced recipes |
 | Runtime guide prepending in `GetRecipe` | Removed — each recipe is standalone | Framework recipes (laravel) shouldn't have PHP runtime knowledge injected; the recipe's own knowledge-base fragment is the authoritative source |
@@ -96,7 +96,7 @@ The zerops.yaml file content is always derived from the integration-guide's YAML
 
 No local clones needed — push uses `gh` CLI to create branches and PRs directly via the GitHub API. The target repo is read from the frontmatter `repo:` field (written during pull from the API's `gitRepo`). Falls back to pattern matching (`{slug}-app`, `{slug}`) if no `repo:` in frontmatter.
 
-All synced files (`recipes/`, `guides/`, `decisions/`) are **gitignored** — run `zcp sync pull` before build. Infrastructure bases (`bases/`) are committed.
+All synced files (`recipes/`, `docs/`) are **gitignored** — run `zcp sync pull` before build. Infrastructure bases (`bases/`) are committed.
 
 ## Recipe File Format
 
@@ -365,12 +365,12 @@ zcp sync pull recipes {slug}   # pull into ZCP knowledge
 The `go:embed` directive in `documents.go` embeds all knowledge at compile time:
 
 ```go
-//go:embed themes/*.md bases/*.md all:recipes all:guides all:decisions
+//go:embed themes/*.md themes/*/*.md bases/*.md all:recipes all:docs all:playbooks
 ```
 
 - `themes/*.md` and `bases/*.md` — committed, always available
-- `all:recipes`, `all:guides`, `all:decisions` — gitignored, must be pulled before build (the `all:` prefix includes directories even when empty, preventing build failures)
-- `knowledgeDirs` lists the walk order: `themes`, `bases`, `recipes`, `guides`, `decisions`
+- `all:recipes`, `all:docs` — gitignored, must be pulled before build (the `all:` prefix includes directories even when empty, preventing build failures)
+- `knowledgeDirs` lists the walk order: `themes`, `bases`, `recipes`, `docs`, `playbooks`
 
 **Build prerequisite**: `zcp sync pull` (or `make sync`) before `go build`.
 

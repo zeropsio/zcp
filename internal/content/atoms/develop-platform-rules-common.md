@@ -21,7 +21,7 @@ reference: true
   deploys independently.
 - **Build ≠ runtime container.** Runtime packages → `run.prepareCommands`;
   build-only packages → `build.prepareCommands`. Build-time tools may
-  not exist at run time; see guide `deployment-lifecycle`.
+  not exist at run time; see `zerops_knowledge uri="zerops://docs/features/pipeline"`.
 - **`zerops_import override=true` is destructive** — REPLACES the
   service stack (container, code, env vars, filesystem). Reserved for
   explicit user-requested config changes (storage, scaling,

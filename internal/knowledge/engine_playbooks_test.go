@@ -26,7 +26,7 @@ func TestSearch_ExcludesPlaybooks_NoHits(t *testing.T) {
 				"zerops://playbooks/onboarding",
 				"zerops://playbooks/other-playbook",
 			},
-			wantURI: "zerops://guides/deploy-app",
+			wantURI: "zerops://docs/deploy-app",
 			docs: map[string]*Document{
 				"zerops://playbooks/onboarding": {
 					URI:     "zerops://playbooks/onboarding",
@@ -38,8 +38,8 @@ func TestSearch_ExcludesPlaybooks_NoHits(t *testing.T) {
 					Title:   "Deploy App Workflow Playbook",
 					Content: "# Deploy App Workflow Playbook\n\nDeploy an app service with this deploy app workflow guide.",
 				},
-				"zerops://guides/deploy-app": {
-					URI:     "zerops://guides/deploy-app",
+				"zerops://docs/deploy-app": {
+					URI:     "zerops://docs/deploy-app",
 					Title:   "Deploy App Guide",
 					Content: "# Deploy App Guide\n\nDeploy an app with this ordinary guide.",
 				},
@@ -53,7 +53,7 @@ func TestSearch_ExcludesPlaybooks_NoHits(t *testing.T) {
 			excludedURIs: []string{
 				"zerops://playbooks/orientation",
 			},
-			wantURI: "zerops://guides/private-network",
+			wantURI: "zerops://docs/private-network",
 			docs: map[string]*Document{
 				"zerops://playbooks/orientation": {
 					URI:   "zerops://playbooks/orientation",
@@ -61,8 +61,8 @@ func TestSearch_ExcludesPlaybooks_NoHits(t *testing.T) {
 					Content: "# Getting oriented: Zerops & ZCP\n\nA project is a private network; " +
 						"services reach each other by hostname. A subdomain URL is the public door to the stage service.",
 				},
-				"zerops://guides/private-network": {
-					URI:   "zerops://guides/private-network",
+				"zerops://docs/private-network": {
+					URI:   "zerops://docs/private-network",
 					Title: "Private Network Guide",
 					Content: "# Private Network Guide\n\nServices share a private network and reach " +
 						"each other by hostname; a subdomain URL exposes a service publicly.",

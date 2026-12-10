@@ -241,11 +241,11 @@ The corpus layout:
   every managed-service family). Search by service-type heading.
 - `+"`internal/knowledge/themes/core.md`"+` — yaml schema reference
   (workspace + deliverable shapes, every directive's allowed values).
-- `+"`internal/knowledge/guides/<topic>.md`"+` — platform-wide topic
-  guides (deployment-lifecycle, scaling, networking, environment-
-  variables, public-access, production-checklist, init-commands,
-  rolling-deploys, build-cache, logging, metrics, smtp, vpn,
-  zerops-yaml-advanced, etc.). List the directory to see all topics.
+- `+"`internal/knowledge/docs/<path>.md`"+` — one file per docs.zerops.io
+  page (features/env-variables, features/scaling, features/pipeline,
+  features/build-cache, zerops-yaml/specification,
+  references/networking/public-access, agents/production-checklist,
+  etc.). List the directory to see all pages.
 - `+"`internal/knowledge/recipes/<slug>.md`"+` — per-recipe markdown
   with framework-specific findings, when present.
 

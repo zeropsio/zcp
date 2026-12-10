@@ -18,13 +18,13 @@ function fixture(t) {
   const workspace = join(root, 'workspace');
   const knowledge = join(workspace, 'internal/knowledge');
   mkdirSync(corpus);
-  for (const dir of ['themes', 'bases', 'recipes', 'guides', 'decisions', 'playbooks']) {
+  for (const dir of ['themes', 'bases', 'recipes', 'docs', 'playbooks']) {
     mkdirSync(join(source, dir), { recursive: true });
     mkdirSync(join(knowledge, dir), { recursive: true });
   }
   writeFileSync(join(source, 'recipes/mailpit.md'), 'tracked override\n');
   writeFileSync(join(source, 'recipes/example.import.yml'), 'project: fixture\n');
-  writeFileSync(join(source, 'guides/.hidden'), 'embedded by all:guides\n');
+  writeFileSync(join(source, 'docs/.bundle-sha256'), 'embedded by all:docs\n');
   writeFileSync(join(knowledge, 'recipes/stale.md'), 'must disappear\n');
   const archive = join(corpus, 'corpus.tar');
   const packed = spawnSync('tar', ['-cf', archive, '-C', source, '.']);
@@ -44,7 +44,7 @@ test('Verified corpus replaces stale files and preserves exact embedded bytes', 
   const result = runRestore(f, f.digest);
   assert.equal(result.status, 0, result.stderr);
   assert.equal(existsSync(join(f.knowledge, 'recipes/stale.md')), false);
-  for (const file of ['recipes/mailpit.md', 'recipes/example.import.yml', 'guides/.hidden']) {
+  for (const file of ['recipes/mailpit.md', 'recipes/example.import.yml', 'docs/.bundle-sha256']) {
     assert.deepEqual(readFileSync(join(f.knowledge, file)), readFileSync(join(f.source, file)));
   }
 });

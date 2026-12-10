@@ -31,7 +31,7 @@ Through ZCP tools, the LLM can:
 ```
 cmd/zcp/main.go → internal/server  → MCP tools  → internal/ops       → internal/platform → Zerops API
                                                  → internal/workflow   (envelope → plan → atoms)
-                                                 → internal/knowledge  (on-demand guides)
+                                                 → internal/knowledge  (on-demand docs pages)
                                                  → internal/auth       (token resolution)
 ```
 
@@ -45,13 +45,13 @@ cmd/zcp/main.go → internal/server  → MCP tools  → internal/ops       → i
 | `internal/content` | Embedded templates (`templates/`) + atom corpus (`atoms/*.md`) |
 | `internal/platform` | Zerops API client, types, error codes |
 | `internal/auth` | Token resolution (env var / zcli), project discovery |
-| `internal/knowledge` | Text search, embedded guides, themed knowledge base |
+| `internal/knowledge` | Text search, embedded docs pages, themed knowledge base |
 | `internal/runtime` | Container vs local detection, self-service hostname |
 | `internal/schema` | Live Zerops YAML schema fetching, caching, enum extraction |
 | `internal/service` | ServiceMeta persistence (mode, close-mode, first-deploy stamp) |
 | `internal/init` | Runtime initialization (SSHFS mounts, nginx) |
 | `internal/catalog` | API-driven version catalog sync for test validation |
-| `internal/sync` | Guide sync (zeropsio/docs pull, GitHub push) |
+| `internal/sync` | Docs pull from docs.zerops.io, recipe pull and push |
 | `internal/preprocess` | Expression preprocessor for `<@...>` placeholders |
 
 ---
@@ -178,19 +178,19 @@ Dev services use `deployFiles: [.]` and `startWithoutCode: true`. Stage services
 Platform knowledge comes from two sources baked into the binary plus one fetched at runtime:
 
 - **Atom corpus** (`internal/content/atoms/*.md`) — axis-tagged knowledge synthesized per turn by the workflow pipeline. Never delivered wholesale.
-- **Knowledge guides, themes, bases** (`internal/knowledge/`) — pulled on demand via `zerops_knowledge` by topic or axis tuple.
+- **Docs pages, themes, bases** (`internal/knowledge/`) — pulled on demand via `zerops_knowledge` by topic or axis tuple.
 - **Live schemas** — `zerops.yaml` and `import.yaml` JSON schemas fetched from the Zerops API at runtime, cached 24h. Provide authoritative enum values (service types, build bases, run bases, modes, policies) and field descriptions.
 
-### Guide sync
+### Docs sync
 
-Guide markdown is **gitignored** — pulled from `zeropsio/docs` before build, edits pushed back as PRs.
+The docs.zerops.io pages are **gitignored** and pulled before build from `llms-full.txt`, which names each page's URL. The hash in `llms-full.txt.sha256` is checked.
 
 ```bash
-zcp sync pull guides                        # All guides from zeropsio/docs (GitHub API)
-zcp sync push guides                        # Creates PR on zeropsio/docs
+zcp sync pull docs                          # Every page into internal/knowledge/docs/
+zcp sync pull docs features/env-variables   # One page
 ```
 
-No local clones — everything goes through `gh` CLI and the GitHub API. Config: `.sync.yaml`.
+Config: `.sync.yaml`.
 
 ## Authoring mode (maintainers)
 
