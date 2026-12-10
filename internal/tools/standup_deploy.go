@@ -21,7 +21,7 @@ import (
 )
 
 // The stand-up deploys every half as soon as what it needs stands
-// (standupAfter), at most standupBatchMax at once, over two calls. The first
+// (standupAfter), at most buildsAtOnce of them together, over two calls. The first
 // deploys the dev halves and answers once they stand, so the person hears
 // development is up while the stages still have to build; a stage whose dev
 // half this call deployed is queued, waiting for its first deploy
@@ -259,7 +259,7 @@ func standupBodies(mountRoot string, pairs []*standupPair) map[string]string {
 
 // deployAll deploys every half of the pairs that got to their deploy, each as
 // soon as the halves it waits for (standupAfter) are done, at most
-// standupBatchMax at once. A stage whose dev half ran no code when the call
+// buildsAtOnce together. A stage whose dev half ran no code when the call
 // began is queued for the next call instead: the answer comes once the dev
 // halves stand. A half whose wait ended with one of them not running code is
 // not deployed and says which. live is the project as the call found it.
@@ -325,7 +325,7 @@ func (d standupDeps) deployAll(ctx context.Context, pairs []*standupPair, live m
 		}
 	}
 
-	slots := make(chan struct{}, standupBatchMax)
+	slots := make(chan struct{}, buildsAtOnce)
 	var wg sync.WaitGroup
 	for _, sp := range pairs {
 		if cv := sp.codeVolume; cv != nil {
@@ -466,7 +466,7 @@ func (h standupHalf) record(deploy *standupDeploy) {
 
 // deployHalves deploys every half that runs no code yet — one that does is
 // left as it is, one still building from an earlier call is waited for — in
-// batches of at most standupBatchMax, each through the same gate and
+// batches of at most buildsAtOnce, each through the same gate and
 // pre-flight as zerops_deploy_batch, and records what became of each.
 func (d standupDeps) deployHalves(ctx context.Context, halves []standupHalf, progress *standupProgress) {
 	if len(halves) == 0 {
@@ -511,8 +511,8 @@ func (d standupDeps) deployHalves(ctx context.Context, halves []standupHalf, pro
 		targets = append(targets, resolved)
 	}
 
-	for start := 0; start < len(targets); start += standupBatchMax {
-		batch := targets[start:min(start+standupBatchMax, len(targets))]
+	for start := 0; start < len(targets); start += buildsAtOnce {
+		batch := targets[start:min(start+buildsAtOnce, len(targets))]
 		names := make([]string, 0, len(batch))
 		for _, t := range batch {
 			names = append(names, t.TargetService)

@@ -15,6 +15,11 @@ import (
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
+// buildsAtOnce is the most deploys zcp runs at once on its own (the stand-up,
+// the preview pass's main's previews): past five the platform's build queue
+// may fall back to serial scheduling, as zerops_deploy_batch advises.
+const buildsAtOnce = 5
+
 // DeployBatchInput is the MCP input for zerops_deploy_batch — v8.94 §5.9.
 // One MCP call kicks off N parallel builds server-side, closing the STDIO
 // serialization penalty that causes "Not connected" errors when an agent

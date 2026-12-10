@@ -57,10 +57,6 @@ const (
 	// right before the person signs the agent in: the first turn can arrive
 	// while they are still being created.
 	standupRuntimeWait = 5 * time.Minute
-	// standupBatchMax is the most halves deploying at once: past five the
-	// platform's build queue may fall back to serial scheduling
-	// (zerops_deploy_batch's own advice).
-	standupBatchMax = 5
 	// standupReflogIntent heads the stand-up's entry in AGENTS.md's reflog.
 	standupReflogIntent = "Stand up development from the group's recipe"
 )
