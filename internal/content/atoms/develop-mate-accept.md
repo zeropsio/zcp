@@ -20,6 +20,15 @@ stage: each part's stage runs only `main`, which zcp keeps it on. On a pass HQ r
 preview's address. A push past the accepted version stops the previews until
 the next Accept.
 
+When `main` moves, zcp checks every accepted change again on the new `main` by
+itself, and Merge waits until that check passes. A failed recheck calls you the
+way a failed Accept does.
+
+A change's previews sleep after an hour nobody opened them and start again when
+someone opens them in Mate, which shows them waking; `zcp preview` wakes them
+too. An asleep preview answers 502: that is sleep, not a failure. Never deploy
+to it or start it yourself.
+
 Mate calls you only when a check failed. Read `zerops_check_log` for the
 failed revision. Fix the application in that Draft. Verify it there with the
 original readiness method, path and port. Ask the person before changing the
