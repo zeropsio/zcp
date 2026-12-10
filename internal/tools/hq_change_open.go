@@ -357,6 +357,12 @@ func openChangeAtHQ(ctx context.Context, hqc hq.Client, stateDir string, target 
 			return hq.OpenedChange{}, "", notABranchName(branch)
 		case reasonTooManyOpen:
 			return hq.OpenedChange{}, "", tooManyOpen(target, branch, state, time.Now())
+		case "mate_needs_update":
+			// HQ serves change writes only to a Mate whose server and zcp both name a change by
+			// its application's number (docs/spec-mate.md §2.8e Who names changes by number).
+			return hq.OpenedChange{}, "", platform.NewPlatformError(platform.ErrAPIError,
+				"Nothing was opened. HQ takes drafts from this Mate only once its server says it names a change by its number alone, and this Mate's server has not said so yet.",
+				"Tell the person the Mate needs an update: a restart of its container installs the current Mate and zcp. Open the draft again after it.")
 		}
 	}
 	found, refusal := openUnanswered(target, branch, err, opened.StateRev, state, keptBefore)
