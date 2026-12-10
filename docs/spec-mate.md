@@ -61,8 +61,9 @@ by the ownership table below.
    refusal; and repeating a non-idempotent side effect without first reading its own handle.
    One clock may act, by the owner's word (2026-12-09, for dev pools 2026-12-10): a change's
    previews, and each dev pool of a Mate, sleep when nobody used them for an hour, found by a sweep
-   every 30 minutes (§2.8e *Sleep and wake*, §2.8f). Sleeping only stops them, keeping their build,
-   address, leases and files, and only a press wakes them; idleness acts on nothing else.
+   at every :00 and :30 UTC (§2.8e *Sleep and wake*, §2.8f). Sleeping only stops them, keeping
+   their build, address, leases and files, and only a press wakes them; idleness acts on nothing
+   else.
 
 Every fact has one owner and one path to the client:
 
@@ -2971,9 +2972,10 @@ service's build, subdomain and address; a request to an asleep preview gets Zero
 wakes nothing.
 
 - **The sweep.** While the Mate's zcp service runs and the state file carries `wake` (the key, empty
-  or not: the Mate's server can then relay a wake, §2.8), it sweeps every 30 minutes, the one clock
-  §0 rule 4 admits; the same sweep judges dev pools while the file carries `turn` (§2.8f). A sweep
-  judges each change from facts that outlive zcp's service, never from its own memory, so a restart
+  or not: the Mate's server can then relay a wake, §2.8), it sweeps at every :00 and :30 UTC, the
+  one clock §0 rule 4 admits: the first sweep is the first of them after the service starts, never at
+  its start, so a restart postpones no sweep past the next of them; the same sweep judges dev pools
+  while the file carries `turn` (§2.8f). A sweep judges each change from facts that outlive zcp's service, never from its own memory, so a restart
   of zcp neither delays nor hastens a sleep. It reads the Mate's state from HQ, the project's
   processes and the project's own L7 balancer access log through the Zerops API: the log backend the
   project's log access opens, with `tags=zl7nginx_access`, `from=` an hour before the sweep, newest
@@ -3086,8 +3088,8 @@ by a press.
   files and `$HOME` survive; a container never reset runs `run.start` again, so its supervisor and
   dev servers answer at the start's end, and a reset one runs no supervisor (DP-13) until zcp starts
   it, whose dev servers then answer within 4 s.
-- **The sweep.** The preview sweep (§2.8e *Sleep and wake*) also judges each pool of the Mate's parts
-  (the pools its pairs record) while the state file carries `turn`, from facts that outlive zcp's
+- **The sweep.** The preview sweep (§2.8e *Sleep and wake*), at every :00 and :30 UTC, also judges
+  each pool of the Mate's parts (the pools its pairs record) while the state file carries `turn`, from facts that outlive zcp's
   service. A running pool is *quiet since* the latest of: the newest line naming it (a host whose
   first label is `<pool>-`, the project's `zeropsSubdomainHost` and an optional `-<port>`, read as a
   preview's), or the oldest line of a log read cut at its 1000 lines; its use mark (*Use*); the
