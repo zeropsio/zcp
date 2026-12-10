@@ -14,14 +14,44 @@ import (
 )
 
 // A change's previews, and each dev pool of the Mate, sleep when nobody used
-// them for an hour, found by a sweep every 30 minutes: the one clock
+// them for an hour, found by a sweep at every :00 and :30 UTC: the one clock
 // docs/spec-mate.md §0 rule 4 admits (§2.8e Sleep and wake, §2.8f). A sweep
 // judges each from facts that outlive the zcp service, never from its own
 // memory, so a restart neither delays nor hastens a sleep.
 const (
-	previewSweepEvery = 30 * time.Minute
-	sleepAfter        = time.Hour
+	sweepEvery = 30 * time.Minute
+	sleepAfter = time.Hour
 )
+
+// nextSweepAt is the first wall-clock half hour (:00 or :30 UTC) after now:
+// a restart postpones no sweep past it, and none runs at a start, where it
+// could race the start-up's lease mounts.
+func nextSweepAt(now time.Time) time.Time {
+	return now.Truncate(sweepEvery).Add(sweepEvery)
+}
+
+// sweepTicks sends the time of each sweep, at nextSweepAt and every half hour
+// after it, until ctx ends.
+func sweepTicks(ctx context.Context) <-chan time.Time {
+	ticks := make(chan time.Time)
+	go func() {
+		for {
+			timer := time.NewTimer(time.Until(nextSweepAt(time.Now())))
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return
+			case at := <-timer.C:
+				select {
+				case ticks <- at:
+				case <-ctx.Done():
+					return
+				}
+			}
+		}
+	}()
+	return ticks
+}
 
 // previewAccessTag tags the lines of the project's L7 balancer access log.
 const previewAccessTag = "zl7nginx_access"

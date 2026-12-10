@@ -76,8 +76,9 @@ func mainsSettled(wanted, finished map[string]string) bool {
 // link opening and each delivery the state file names. The pass runs on no
 // clock. It works each wake the state file names once while the service
 // runs, the ones standing at its start included. Beside it, never at the
-// same time, the sweep looks every previewSweepEvery while the state file
-// carries `wake`, and puts unused previews to sleep (Sleep and wake). The dev
+// same time, the sweep looks at every :00 and :30 UTC (sweepTicks) while the
+// state file carries `wake` or `turn`, and puts unused previews and dev pools
+// to sleep (Sleep and wake, §2.8f). The dev
 // copies of an ended change are released by the dev git observer on the same
 // read (KeepMateDevGit, DP-34). Each pass's end, whatever it could do, is
 // recorded in mains.
@@ -86,9 +87,7 @@ func KeepMatePreviews(ctx context.Context, env func() func(string) string, state
 	if !rt.InContainer || !rt.MateEnabled {
 		return
 	}
-	ticker := time.NewTicker(previewSweepEvery)
-	defer ticker.Stop()
-	keepMatePreviews(ctx, liveDevGitDeps(env, log), stateRead, mains, ticker.C, log)
+	keepMatePreviews(ctx, liveDevGitDeps(env, log), stateRead, mains, sweepTicks(ctx), log)
 }
 
 // keepMatePreviews runs the preview pass on each read from stateRead,

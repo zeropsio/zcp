@@ -90,3 +90,28 @@ func TestPreviewSweep_MRRequested_AQuotedHostNamesItsPreview(t *testing.T) {
 		}
 	}
 }
+
+// witness: internal/tools/preview_sleep.go | return now.Truncate(sweepEvery).Add(sweepEvery) → return now.Truncate(sweepEvery)
+// witness: internal/tools/preview_sleep.go | return now.Truncate(sweepEvery).Add(sweepEvery) → return now.Round(sweepEvery).Add(sweepEvery)
+// witness: internal/tools/preview_sleep.go | return now.Truncate(sweepEvery).Add(sweepEvery) → return now.Truncate(time.Hour).Add(sweepEvery)
+func TestPreviewSweep_MRSweepAt_TheSweepRunsOnTheHalfHours(t *testing.T) {
+	t.Parallel()
+	day := func(h, m, s int) time.Time { return time.Date(2026, 12, 10, h, m, s, 0, time.UTC) }
+	prague := time.FixedZone("CET", 3600)
+	for _, tc := range []struct {
+		name string
+		now  time.Time
+		want time.Time
+	}{
+		{"a start early in an hour sweeps at its :30", day(16, 2, 13), day(16, 30, 0)},
+		{"a start late in a half hour sweeps at the next hour", day(16, 56, 40), day(17, 0, 0)},
+		{"a start in the second half hour sweeps at the next hour", day(19, 42, 0), day(20, 0, 0)},
+		{"a start on a half hour sweeps at the next, never at its start", day(20, 30, 0), day(21, 0, 0)},
+		{"a start before midnight sweeps at the next day's first hour", day(23, 45, 0), time.Date(2026, 12, 11, 0, 0, 0, 0, time.UTC)},
+		{"a clock in another zone sweeps on UTC's half hours", time.Date(2026, 12, 10, 21, 4, 0, 0, prague), day(20, 30, 0)},
+	} {
+		if got := nextSweepAt(tc.now); !got.Equal(tc.want) {
+			t.Errorf("%s: next sweep at %s, want %s", tc.name, got.UTC().Format(time.RFC3339), tc.want.UTC().Format(time.RFC3339))
+		}
+	}
+}
