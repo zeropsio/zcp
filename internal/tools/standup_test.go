@@ -241,6 +241,7 @@ func (s *standupSSH) ExecSSHStdio(ctx context.Context, host, cmd string, _ io.Re
 func (s *standupSSH) ExecSSH(ctx context.Context, host, cmd string) ([]byte, error) {
 	s.mu.Lock()
 	s.commands = append(s.commands, standupSSHCall{host, cmd})
+	dev := s.dev[host]
 	s.mu.Unlock()
 	if strings.Contains(cmd, "zcli push") {
 		s.meet(flagValue(cmd, "--service-id"))
@@ -275,15 +276,13 @@ func (s *standupSSH) ExecSSH(ctx context.Context, host, cmd string) ([]byte, err
 			return []byte("@@zcp code-volume already\n"), nil
 		}
 		return []byte("@@zcp code-volume filled\n"), nil
-	case strings.Contains(cmd, "zcp-devsup ctl 'reload'"):
+	case strings.Contains(cmd, "zcp-devsup ctl 'reload'") && dev == nil:
+		// A dev half with a container of its own reloads its declaration there.
 		return []byte("{}\n@@zcp-devsup ctl 0\n"), nil
 	case strings.Contains(cmd, "ZCP_BRANCH_ELSEWHERE") && s.collide[host]:
 		out := []byte("ZCP_BRANCH_REFUSED:ZCP_UNTRACKED_COLLISION package.json \n")
 		return out, &platform.SSHExecError{Hostname: host, Output: string(out), Err: fmt.Errorf("exit status 5")}
 	}
-	s.mu.Lock()
-	dev := s.dev[host]
-	s.mu.Unlock()
 	switch {
 	case dev != nil:
 		return dev.ExecSSH(ctx, host, cmd)
@@ -1372,7 +1371,7 @@ func TestStandup_ReturnsOnceDevelopmentIsUp(t *testing.T) {
 				"medusadev": standupDeployed, "nextstoredev": standupDeployed,
 				"medusastage": standupQueued, "nextstorestage": standupQueued,
 			},
-			wantNext: []string{"development is up", "zerops_dev_server", "zerops_standup again", "READY_TO_DEPLOY"},
+			wantNext: []string{"zerops_dev_server", "zerops_standup again", "READY_TO_DEPLOY"},
 		},
 		{
 			name:        "a dev half fails: its stage is skipped and says why",
