@@ -160,3 +160,33 @@ func TestPoolSleep_LPPoolSleep_AQuietPoolUnmountsThenStops(t *testing.T) {
 		})
 	}
 }
+
+// witness: internal/ops/pool_limits.go | cause = &poolAsleepError{pool: pool, err: cause} → _ = pool
+// witness: internal/ops/pool_limits.go | return status == platform.ServiceStatusStopped || status == "STOPPING" → return status == platform.ServiceStatusStopped
+func TestLeaseCheck_LPAsleep_AStoppedPoolSleepsAndNothingElseDoes(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		status string
+		asleep bool
+	}{
+		{platform.ServiceStatusStopped, true},
+		{"STOPPING", true},
+		{"STARTING", false},
+		{platform.ServiceStatusActive, false},
+	} {
+		t.Run(tc.status, func(t *testing.T) {
+			t.Parallel()
+			fx := poolStatusFixture(t, tc.status, tc.status)
+			recordLease(t, fx.stateDir, testPoolHost, "svc-pool", 3, "feat-x")
+			fx.swarm.renewErr = noRouteToHost()
+			_, _, err := LeaseTargetChecked(context.Background(), fx.deps, "devpool-3", "mounted at boot")
+			if err == nil {
+				t.Fatal("the check vouched for a lease its orchestrator did not answer about")
+			}
+			pool, asleep := PoolAsleep(err)
+			if asleep != tc.asleep || (asleep && pool != testPoolHost) {
+				t.Errorf("asleep = %t (pool %q), want %t: only a stopped pool's service says its pool sleeps (%v)", asleep, pool, tc.asleep, err)
+			}
+		})
+	}
+}

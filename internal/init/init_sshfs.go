@@ -61,7 +61,7 @@ func RunSSHFS(opts ...Option) error {
 			fmt.Fprintf(os.Stderr, "  ! sshfs mount %s: %v\n    (continuing — /var/www/%s stays unmounted)\n", hostname, err, hostname)
 		}
 	}
-	restoreLeases(o.leaseCheck)
+	restoreLeases(o.leaseCheck, runtime.Detect().MateEnabled)
 	fmt.Fprintln(os.Stderr, "  ✓ SSHFS init complete")
 	return nil
 }
@@ -93,8 +93,8 @@ const leaseMountWhat = "mounted at boot"
 
 // restoreLeaseStep is restoreLeases with the check WithLeaseCheck handed in,
 // as a `zcp init` step; it prints what it could not restore and never fails.
-func (o options) restoreLeaseStep(string, runtime.Info) error {
-	restoreLeases(o.leaseCheck)
+func (o options) restoreLeaseStep(_ string, rt runtime.Info) error {
+	restoreLeases(o.leaseCheck, rt.MateEnabled)
 	return nil
 }
 
@@ -107,14 +107,18 @@ func (o options) restoreLeaseStep(string, runtime.Info) error {
 // orchestrator whether the container is still the lease's (DP-2) — every
 // lease at once, within leaseCheckTimeout. Ours is mounted; one whose
 // container the orchestrator answers stopped keeps its alias and is not
-// mounted (DP-28): its unpark mounts it. A lost
+// mounted (DP-28): its unpark mounts it. One whose pool's service is stopped
+// keeps its alias and is not mounted either, said as a pool that sleeps, never
+// as a failure: in a Mate (mate) the next call that reaches it wakes the pool
+// and mounts it (docs/spec-mate.md §2.8f), elsewhere a start of the pool and a
+// mount do. A lost
 // lease is not mounted and is printed with the release that drops its record;
 // one the orchestrator does not answer about — or that init cannot ask, with
 // no check or no API client — is not mounted and is printed with why and the
 // mount that asks again. Nothing here fails the command: a lease that cannot
 // be restored is printed and skipped, and `zerops_lease action=status` then
 // reports it.
-func restoreLeases(check LeaseCheck) {
+func restoreLeases(check LeaseCheck, mate bool) {
 	stateDir := leaseStateDir()
 	if stateDir == "" {
 		return
@@ -138,6 +142,8 @@ func restoreLeases(check LeaseCheck) {
 		switch {
 		case v.err != nil && ops.IsLeaseLost(v.err):
 			fmt.Fprintf(os.Stderr, "  ! %v\n    (continuing — /var/www/%s stays unmounted; zerops_lease action=release lease=%s drops its record)\n", v.err, alias, alias)
+		case asleep(v.err):
+			printAsleepLease(alias, v.err, mate)
 		case v.err != nil:
 			printUnverifiedLease(alias, v.err.Error())
 		case !v.ok:
@@ -188,6 +194,23 @@ func askLeases(stateDir string, aliases []string, check LeaseCheck) []leaseAnswe
 // printParkedLease says a lease is parked and not mounted, naming its unpark.
 func printParkedLease(alias string) {
 	fmt.Fprintf(os.Stderr, "  → lease %s is parked: not mounted (%s starts and mounts it)\n", alias, ops.LeaseUnparkCall(alias))
+}
+
+// asleep is whether a lease check's refusal says its pool's service is stopped.
+func asleep(err error) bool {
+	_, ok := ops.PoolAsleep(err)
+	return ok
+}
+
+// printAsleepLease says a lease of a stopped pool is not mounted and what
+// mounts it: in a Mate the next call that reaches it wakes the pool.
+func printAsleepLease(alias string, err error, mate bool) {
+	pool, _ := ops.PoolAsleep(err)
+	if mate {
+		fmt.Fprintf(os.Stderr, "  → lease %s sleeps with its pool %s: not mounted (the next call that reaches it wakes the pool and mounts it)\n", alias, pool)
+		return
+	}
+	fmt.Fprintf(os.Stderr, "  → lease %s: its pool %s is stopped, so it is not mounted (zerops_manage action=start serviceHostname=%s starts the pool; zerops_mount action=mount serviceHostname=%s mounts it then)\n", alias, pool, pool, alias)
 }
 
 // printUnverifiedLease says a lease the restore could not get vouched for is
