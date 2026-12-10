@@ -320,7 +320,7 @@ func previewRequestedAt(entries []platform.LogEntry, subdomainHost string) (map[
 			cut = at
 		}
 		for host := range previewRequestedHosts([]string{entry.Message}, subdomainHost) {
-			requested[host] = later(requested[host], at)
+			requested[host] = at
 		}
 	}
 	return requested, cut

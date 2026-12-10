@@ -115,3 +115,73 @@ func TestPreviewSweep_MRSweepAt_TheSweepRunsOnTheHalfHours(t *testing.T) {
 		}
 	}
 }
+
+// witness: internal/tools/preview_sleep.go | if i == 0 && len(entries) >= platform.LogLimitMax { → if i == 0 {
+// witness: internal/tools/preview_sleep.go | if i == 0 && len(entries) >= platform.LogLimitMax { → if len(entries) >= platform.LogLimitMax {
+// witness: internal/tools/preview_sleep.go | requested[host] = at → requested[host] = cut
+func TestPreviewSweep_MRLastRequest_EachPreviewsNewestLine(t *testing.T) {
+	t.Parallel()
+	first := time.Date(2026, 12, 10, 11, 0, 0, 0, time.UTC)
+	line := func(at time.Time, host string) platform.LogEntry {
+		return platform.LogEntry{Timestamp: at.Format(time.RFC3339Nano),
+			Message: `10.0.0.1 - - "GET / HTTP/1.1" 200 64 "-" "Mozilla/5.0" "` + host + `.prg1.zerops.app" 0.001`}
+	}
+	whole := []platform.LogEntry{
+		line(first, "apic15-1df2-3000"),
+		line(first.Add(10*time.Minute), "webc15-1df2"),
+		line(first.Add(25*time.Minute+500*time.Millisecond), "apic15-1df2-3000"),
+	}
+	cut := make([]platform.LogEntry, 0, platform.LogLimitMax)
+	for i := range platform.LogLimitMax {
+		cut = append(cut, line(first.Add(time.Duration(i)*time.Second), "webc15-1df2"))
+	}
+	for _, tc := range []struct {
+		name      string
+		entries   []platform.LogEntry
+		requested map[string]time.Time
+		cut       time.Time
+	}{
+		{"a whole read gives each preview its newest line and no cut", whole,
+			map[string]time.Time{"apic15": first.Add(25*time.Minute + 500*time.Millisecond), "webc15": first.Add(10 * time.Minute)}, time.Time{}},
+		{"a read of its most lines gives its oldest line as the cut", cut,
+			map[string]time.Time{"webc15": first.Add((platform.LogLimitMax - 1) * time.Second)}, first},
+	} {
+		requested, at := previewRequestedAt(tc.entries, "1df2.prg1.zerops.app")
+		if !maps.EqualFunc(requested, tc.requested, time.Time.Equal) || !at.Equal(tc.cut) {
+			t.Errorf("%s: requested %v and cut %v, want %v and %v", tc.name, requested, at, tc.requested, tc.cut)
+		}
+	}
+}
+
+// witness: internal/tools/preview_sleep.go | running := ops.IsProcessLive(process.Status) → running := process.Status == platform.ProcessStatusRunning
+// witness: internal/tools/preview_sleep.go | serviceActivity{running: a.running || running, → serviceActivity{running: running,
+// witness: internal/tools/preview_sleep.go | ended: later(a.ended, ended)} → ended: ended}
+func TestPreviewSweep_MRActivity_AServicesNewestProcess(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	stamp := func(d time.Duration) *string { s := at.Add(-d).Format(time.RFC3339Nano); return &s }
+	on := func(ids ...string) []platform.ServiceStackRef {
+		refs := make([]platform.ServiceStackRef, 0, len(ids))
+		for _, id := range ids {
+			refs = append(refs, platform.ServiceStackRef{ID: id})
+		}
+		return refs
+	}
+	processes := []platform.Process{
+		{ActionName: "stack.build", Status: platform.ProcessStatusPending, ServiceStacks: on("apic15-id")},
+		{ActionName: "stack.build", Status: platform.ProcessStatusRunning, ServiceStacks: on("webc15-id")},
+		{ActionName: "stack.start", Status: platform.ProcessStatusFinished, Finished: stamp(5 * time.Minute), ServiceStacks: on("webpool-id")},
+		{ActionName: "stack.start", Status: platform.ProcessStatusFinished, Finished: stamp(20 * time.Minute), ServiceStacks: on("webc15-id", "apic15-id")},
+		{ActionName: "stack.stop", Status: platform.ProcessStatusFinished, Finished: stamp(3 * time.Hour), ServiceStacks: on("webpool-id")},
+		{ActionName: "stack.build", Status: platform.ProcessStatusFailed, Finished: stamp(4 * time.Hour), ServiceStacks: on("webc15-id")},
+	}
+	want := map[string]serviceActivity{
+		"apic15-id":  {running: true, ended: at.Add(-20 * time.Minute)},
+		"webc15-id":  {running: true, ended: at.Add(-20 * time.Minute)},
+		"webpool-id": {ended: at.Add(-5 * time.Minute)},
+	}
+	got := serviceActivities(processes)
+	if !maps.EqualFunc(got, want, func(a, b serviceActivity) bool { return a.running == b.running && a.ended.Equal(b.ended) }) {
+		t.Errorf("activities %v, want %v: busy while any process on it is not settled, last active when its newest finished one ended", got, want)
+	}
+}
