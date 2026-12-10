@@ -147,7 +147,7 @@ func openReleaseAsset(ctx context.Context, client *http.Client, target string) (
 	}
 	if resp.StatusCode == http.StatusNotFound {
 		resp.Body.Close()
-		return nil, ErrNoAsset
+		return nil, fmt.Errorf("release asset answered HTTP 404: %w", ErrNoAsset)
 	}
 	if resp.StatusCode != http.StatusOK {
 		resp.Body.Close()

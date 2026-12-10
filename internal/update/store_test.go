@@ -13,7 +13,7 @@ import (
 // IP-STORE: the store seeds a last-good only once, links only a version it holds, refuses a record
 // of a newer schema, and keeps every request until the updater takes it.
 // witness: internal/update/store.go | if s.LastGood() != "" { → if false {
-func TestStore_SeedLinkRecordRequests(t *testing.T) {
+func TestStore_IPStore_SeedLinkRecordRequests(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
 	s := update.StoreAt(home)
