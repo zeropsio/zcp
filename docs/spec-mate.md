@@ -2613,7 +2613,11 @@ recorded setup, else the one its repository's stand-up tier names; Mate's previe
 stage deploys one, §10.10). Each part is deployed with that setup from a copy of its source's
 zerops.yaml that carries the change's wiring (§2.8e *Wiring*). A run creates every missing service
 of its part set before it submits any part, then runs the parts side by side; no build waits for
-another, and HQ holds one open build per change.
+another, and HQ holds one open build per change. HQ's rechecks after a move of `main` (an origin
+`rebuild` it starts by itself, `zeropsio/mate-hq:spec/protocol.md`, Preview builds) reach the Mate as
+any `build` delivery and are taken like any build, so they need no capability beyond `previews`
+protocol 1. Every merge rechecks every open accepted change of every Mate of the application that
+named the moved repository; each Mate takes them in turn.
 
 Preview failure reasons sent to HQ redact credentials and known values of the part's and the
 project's secrets from log diagnostics. When either environment read fails, the report carries the
@@ -2631,7 +2635,7 @@ are the whole model of a run. A build is one of:
 
 | Row | Build state | Event | Next |
 | --- | --- | --- | --- |
-| B1 | queued in HQ's state | no other build is being taken and `main` is known | taking |
+| B1 | queued in HQ's state | no other build is being taken, `main` is known, and a preview pass finished a read naming the same `main` of every repository (§2.8e) | taking |
 | B2 | taking | HQ answered the Take, or may have recorded it | taken |
 | B3 | taking | the attempt ended and HQ cannot have recorded the Take | to take, on the next wake |
 | B4 | building in HQ's state, no run here | zcp started, or HQ answers again | taken |
@@ -2882,6 +2886,9 @@ pass deletes and stops nothing on a read HQ did not answer, and nothing of a rep
 it could not read whole. It runs on no clock: only the service's start, a link's opening and a
 delivery trigger it (§0 rule 4). A preview
 HQ's state wants and Zerops no longer holds has no run; the next build of its change makes it again.
+A pass ends once the main's preview deploys it started ended, and a Preview build is taken only after
+a pass finished a read naming the same `main` of every repository (§2.8a.6 B1): after a `merged`,
+main's previews run the moved `main` before any build, rechecks included, reaches them.
 
 **Only zcp writes them.** A marked service and a stage half belong to the preview machinery alone.
 Every other reader of the project's services in zcp passes a marked service by — the envelope,
