@@ -187,6 +187,12 @@ func (s Server) SameRun(o Server) bool {
 	return s.Watch == nil || (slices.Equal(s.Watch.Paths, o.Watch.Paths) && slices.Equal(s.Watch.Ignore, o.Watch.Ignore))
 }
 
+// SharesSupervisor is whether one supervisor runs both entries: the same
+// service, or either naming none, which every supervisor runs (ForService).
+func (s Server) SharesSupervisor(o Server) bool {
+	return s.Service == "" || o.Service == "" || s.Service == o.Service
+}
+
 // ForService keeps the entries the supervisor of the dev service hostname
 // runs: those without a service (variant A) and those naming it.
 func (d Declaration) ForService(hostname string) []Server {
@@ -299,33 +305,26 @@ func ParseDeclaration(b []byte) (Declaration, error) {
 			return Declaration{}, fmt.Errorf("%s: %q is in both siblingEnv and siblingPreviewEnv: a variable gets one value, a container hostname or a preview URL", DeclarationPath, name)
 		}
 	}
-	names, ports := map[string]bool{}, map[int]string{}
-	var previews []Server
+	// Names, ports and the preview are one per supervisor: two entries clash
+	// only when one supervisor runs both (SharesSupervisor), so two parts of
+	// one repository may each run a "web" on 3000 in their own containers.
 	for i, s := range d.Servers {
 		s, err := normalizeServer(s)
 		if err != nil {
 			return Declaration{}, fmt.Errorf("%s: %w", DeclarationPath, err)
 		}
-		if names[s.Name] {
-			return Declaration{}, fmt.Errorf("%s: %q is declared twice", DeclarationPath, s.Name)
-		}
-		names[s.Name] = true
-		if s.Port != 0 {
-			if other, ok := ports[s.Port]; ok {
-				return Declaration{}, fmt.Errorf("%s: %q and %q both listen on port %d", DeclarationPath, other, s.Name, s.Port)
+		for _, other := range d.Servers[:i] {
+			if !other.SharesSupervisor(s) {
+				continue
 			}
-			ports[s.Port] = s.Name
-		}
-		if s.Preview {
-			// One preview per supervisor: two clash when one supervisor
-			// runs both (ForService) — the same service, or either naming
-			// none, which every supervisor runs.
-			for _, other := range previews {
-				if other.Service == "" || s.Service == "" || other.Service == s.Service {
-					return Declaration{}, fmt.Errorf("%s: %q and %q are both marked preview", DeclarationPath, other.Name, s.Name)
-				}
+			switch {
+			case other.Name == s.Name:
+				return Declaration{}, fmt.Errorf("%s: %q is declared twice", DeclarationPath, s.Name)
+			case s.Port != 0 && other.Port == s.Port:
+				return Declaration{}, fmt.Errorf("%s: %q and %q both listen on port %d", DeclarationPath, other.Name, s.Name, s.Port)
+			case s.Preview && other.Preview:
+				return Declaration{}, fmt.Errorf("%s: %q and %q are both marked preview", DeclarationPath, other.Name, s.Name)
 			}
-			previews = append(previews, s)
 		}
 		d.Servers[i] = s
 	}

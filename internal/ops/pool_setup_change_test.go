@@ -190,3 +190,44 @@ func TestPoolSetupChange_PTSetupParents_FastForwardOverAnEarlierBranch(t *testin
 		}
 	}
 }
+
+// PT-SETUP-SCOPES — A part added to a repository that already has one gives
+// each dev server naming no service to the parts the repository has, so it
+// never starts in the new part's containers, and the new part's own server
+// may take the same name and port in its own.
+// witness: internal/ops/pool_setup_change.go | owners := existingPools(doc, parts) → owners := []string(nil)
+func TestPoolSetupChange_PTSetupScopes_AnEarlierPartsServersStayInItsPool(t *testing.T) {
+	t.Parallel()
+	app := PoolPart{Part: "app", Pool: "apppool", Stage: "appstage", DevType: "ubuntu/nodejs@24", StageType: "ubuntu/nodejs@24"}
+	visits := PoolPart{Part: "visits", Pool: "visitspool", Stage: "visitsstage", DevType: "ubuntu/nodejs@24", StageType: "ubuntu/nodejs@24"}
+	decl := `{"version": 1, "previewPortBase": 4000, "servers": [{"name": "web", "command": "PORT=3000 node server.js", "port": 3000, "healthPath": "/"}]}`
+	first, err := SetupFiles([]PoolPart{app}, seedCatalog(), "zerops.yaml", "", decl)
+	if err != nil {
+		t.Fatalf("SetupFiles(app): %v", err)
+	}
+	if _, ok := first[devsup.DeclarationPath]; ok {
+		t.Errorf("the first part's setup rewrote its declaration:\n%s", first[devsup.DeclarationPath])
+	}
+	files, err := SetupFiles([]PoolPart{visits}, seedCatalog(), "zerops.yaml", first["zerops.yaml"], decl)
+	if err != nil {
+		t.Fatalf("SetupFiles(visits): %v", err)
+	}
+	got, err := devsup.ParseDeclaration([]byte(files[devsup.DeclarationPath]))
+	if err != nil {
+		t.Fatalf("the changed declaration does not parse: %v\n%s", err, files[devsup.DeclarationPath])
+	}
+	if len(got.ForService("visitspool")) != 0 {
+		t.Errorf("visitspool's supervisor runs the app's servers:\n%s", files[devsup.DeclarationPath])
+	}
+	if web := got.ForService("apppool"); len(web) != 1 || web[0].Name != "web" || web[0].Command != "PORT=3000 node server.js" {
+		t.Errorf("apppool's servers = %+v, want its web kept", web)
+	}
+	got.Servers = append(got.Servers, devsup.Server{Name: "web", Service: "visitspool", Command: "php -S 0.0.0.0:3000", Port: 3000})
+	both, err := json.Marshal(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := devsup.ParseDeclaration(both); err != nil {
+		t.Errorf("the new part's own web on 3000 is refused: %v", err)
+	}
+}

@@ -412,9 +412,10 @@ func (ds *DevServers) Servers() []devsup.Server {
 	return ds.Declared.ForService(cmp.Or(ds.Service, ds.Hostname))
 }
 
-// Server returns the declared entry named name.
+// Server returns the declared entry named name this dev service runs:
+// another part's entry of the same name runs in that part's containers.
 func (ds *DevServers) Server(name string) (devsup.Server, bool) {
-	for _, s := range ds.Declared.Servers {
+	for _, s := range ds.Servers() {
 		if s.Name == name {
 			return s, true
 		}
@@ -777,7 +778,7 @@ func DeclareDevServer(d devsup.Declaration, s devsup.Server) (devsup.Declaration
 		out.Version = devsupFormat
 	}
 	for i, have := range out.Servers {
-		if have.Name != s.Name {
+		if have.Name != s.Name || !have.SharesSupervisor(s) {
 			continue
 		}
 		if have.SameRun(s) && have.Service == s.Service && have.HealthPath == s.HealthPath {

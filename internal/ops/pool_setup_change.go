@@ -144,6 +144,15 @@ func SetupFiles(parts []PoolPart, catalog *schema.Schemas, zeropsName, zeropsYam
 	if len(lacks) > 0 {
 		return nil, &SetupRefusedError{Lacks: lacks}
 	}
+	// A server that names no service runs in every part's containers: once
+	// the repository gains a part, each such entry is given to the parts the
+	// repository already has, so it never starts, or holds its name and port,
+	// in the new part's.
+	owners := existingPools(doc, parts)
+	unscoped := len(owners) > 0 && slices.ContainsFunc(decl.Servers, func(s devsup.Server) bool { return s.Service == "" })
+	if !unscoped {
+		owners = nil
+	}
 
 	files := map[string]string{}
 	finalYaml, finalDecl := zeropsYaml, declaration
@@ -158,8 +167,8 @@ func SetupFiles(parts []PoolPart, catalog *schema.Schemas, zeropsName, zeropsYam
 		}
 		files[name], finalYaml = body, body
 	}
-	if !declared || poolPreviewBaseUnset(decl.PreviewPortBase) || len(servers) > 0 {
-		body, err := setupDeclaration(declaration, base, servers)
+	if !declared || poolPreviewBaseUnset(decl.PreviewPortBase) || len(servers) > 0 || unscoped {
+		body, err := setupDeclaration(declaration, base, servers, owners)
 		if err != nil {
 			return nil, fmt.Errorf("compose the setup change's %s: %w", devsup.DeclarationPath, err)
 		}
@@ -262,10 +271,28 @@ func appendSetupsText(body string, top *yaml.Node, at int, setups []seedSetup) (
 	return out.String(), true
 }
 
+// existingPools are the pool setups doc holds for parts other than parts:
+// a setup whose run.start is the supervisor's.
+func existingPools(doc *ZeropsYmlDoc, parts []PoolPart) []string {
+	if doc == nil {
+		return nil
+	}
+	var pools []string
+	for i := range doc.Zerops {
+		e := &doc.Zerops[i]
+		if poolSetupStartMessage(e, e.Setup) != "" || slices.ContainsFunc(parts, func(p PoolPart) bool { return p.Pool == e.Setup }) {
+			continue
+		}
+		pools = append(pools, e.Setup)
+	}
+	return pools
+}
+
 // setupDeclaration is the dev-server declaration held in declaration ("" for none)
-// with previewPortBase base where it sets none and servers added; every key
+// with previewPortBase base where it sets none, each server naming no service
+// given to owners (one entry per owner), and servers added; every other key
 // it holds is kept.
-func setupDeclaration(declaration string, base int, servers []devsup.Server) (string, error) {
+func setupDeclaration(declaration string, base int, servers []devsup.Server, owners []string) (string, error) {
 	if strings.TrimSpace(declaration) == "" {
 		if servers == nil {
 			servers = []devsup.Server{}
@@ -287,12 +314,16 @@ func setupDeclaration(declaration string, base int, servers []devsup.Server) (st
 	if poolPreviewBaseUnset(held.PreviewPortBase) {
 		raw["previewPortBase"] = json.RawMessage(strconv.Itoa(base))
 	}
-	if len(servers) > 0 {
+	if len(servers) > 0 || len(owners) > 0 {
 		var list []json.RawMessage
 		if prior, ok := raw["servers"]; ok {
 			if err := json.Unmarshal(prior, &list); err != nil {
 				return "", err
 			}
+		}
+		list, err := scopeServers(list, owners)
+		if err != nil {
+			return "", err
 		}
 		for _, s := range servers {
 			one, err := json.Marshal(s)
@@ -312,4 +343,37 @@ func setupDeclaration(declaration string, base int, servers []devsup.Server) (st
 		return "", err
 	}
 	return string(out) + "\n", nil
+}
+
+// scopeServers is list with each entry naming no service given to owners:
+// the entry itself for one owner, a copy per owner for several, every key a
+// person wrote kept.
+func scopeServers(list []json.RawMessage, owners []string) ([]json.RawMessage, error) {
+	if len(owners) == 0 {
+		return list, nil
+	}
+	out := make([]json.RawMessage, 0, len(list))
+	for _, entry := range list {
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(entry, &fields); err != nil {
+			return nil, err
+		}
+		if service, ok := fields["service"]; ok && string(service) != "\"\"" {
+			out = append(out, entry)
+			continue
+		}
+		for _, owner := range owners {
+			name, err := json.Marshal(owner)
+			if err != nil {
+				return nil, err
+			}
+			fields["service"] = name
+			one, err := json.Marshal(fields)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, one)
+		}
+	}
+	return out, nil
 }
