@@ -72,7 +72,7 @@ func TestCatalogView_RuntimeBases_ExcludePools(t *testing.T) {
 	const (
 		wantRuntimeList   = "Runtime: nodejs@22\n"
 		wantRuntimeBriefs = "Runtime: nodejs@22 [B]\n"
-		wantLegend        = "Identifiers: runtime = `<os>/<tech>@<ver>` (e.g. ubuntu/nodejs@22, alpine/nodejs@22) — every runtime below exists as alpine/ and ubuntu/. Managed = `<tech>:single@<ver>` or `<tech>:ha@<ver>`. A bare `<tech>@<ver>` is legacy (import resolves it to ubuntu, zerops.yaml to alpine) — always write the prefix."
+		wantLegend        = "Identifiers: runtime = `<os>/<tech>@<ver>` (e.g. ubuntu/nodejs@22, alpine/nodejs@22) — every runtime below exists as alpine/ and ubuntu/. Managed = `<tech>:single@<ver>` or `<tech>:ha@<ver>`. A bare `<tech>@<ver>` is legacy and means alpine, or ubuntu when alpine lacks that version — always write the prefix."
 	)
 	tests := []struct {
 		name        string

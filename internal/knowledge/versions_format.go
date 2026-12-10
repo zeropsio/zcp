@@ -76,7 +76,7 @@ func osLegendLine(cv *catalogView) string {
 	return "Identifiers: runtime = `<os>/<tech>@<ver>` (e.g. ubuntu/nodejs@22, alpine/nodejs@22) — " +
 		"every runtime below exists as alpine/ and ubuntu/" + except + ". " +
 		"Managed = `<tech>:single@<ver>` or `<tech>:ha@<ver>`. " +
-		"A bare `<tech>@<ver>` is legacy (import resolves it to ubuntu, zerops.yaml to alpine) — always write the prefix."
+		"A bare `<tech>@<ver>` is legacy and means alpine, or ubuntu when alpine lacks that version — always write the prefix."
 }
 
 // catalogLines renders the runtime/managed/storage buckets as one markdown line

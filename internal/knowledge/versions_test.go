@@ -56,7 +56,7 @@ func TestFormatStackList_LocalStorageSingle_PreservesExactIdentity(t *testing.T)
 // osLegendCatalogWant is the exact OS-identifier legend line both catalog
 // renderers must emit for osLegendCatalog(): nodejs ships both alpine/ and
 // ubuntu/ (no exception), deno is ubuntu-only, docker is alpine-only.
-const osLegendCatalogWant = "Identifiers: runtime = `<os>/<tech>@<ver>` (e.g. ubuntu/nodejs@22, alpine/nodejs@22) — every runtime below exists as alpine/ and ubuntu/ except ubuntu-only: deno; alpine-only: docker. Managed = `<tech>:single@<ver>` or `<tech>:ha@<ver>`. A bare `<tech>@<ver>` is legacy (import resolves it to ubuntu, zerops.yaml to alpine) — always write the prefix."
+const osLegendCatalogWant = "Identifiers: runtime = `<os>/<tech>@<ver>` (e.g. ubuntu/nodejs@22, alpine/nodejs@22) — every runtime below exists as alpine/ and ubuntu/ except ubuntu-only: deno; alpine-only: docker. Managed = `<tech>:single@<ver>` or `<tech>:ha@<ver>`. A bare `<tech>@<ver>` is legacy and means alpine, or ubuntu when alpine lacks that version — always write the prefix."
 
 // osLegendCatalog returns a catalog with one both-OS runtime (nodejs), one
 // ubuntu-only runtime (deno), one alpine-only runtime (docker), and a
@@ -145,7 +145,7 @@ func TestFormatStackList_OSLegend_NoExceptionWhenAllBothOS(t *testing.T) {
 		ZeropsYml: &schema.ZeropsYmlSchema{RunBases: []string{"nodejs@22"}},
 	}
 	result := FormatStackList(s)
-	want := "Identifiers: runtime = `<os>/<tech>@<ver>` (e.g. ubuntu/nodejs@22, alpine/nodejs@22) — every runtime below exists as alpine/ and ubuntu/. Managed = `<tech>:single@<ver>` or `<tech>:ha@<ver>`. A bare `<tech>@<ver>` is legacy (import resolves it to ubuntu, zerops.yaml to alpine) — always write the prefix."
+	want := "Identifiers: runtime = `<os>/<tech>@<ver>` (e.g. ubuntu/nodejs@22, alpine/nodejs@22) — every runtime below exists as alpine/ and ubuntu/. Managed = `<tech>:single@<ver>` or `<tech>:ha@<ver>`. A bare `<tech>@<ver>` is legacy and means alpine, or ubuntu when alpine lacks that version — always write the prefix."
 	if !strings.Contains(result, want) {
 		t.Errorf("expected no except-clause when every runtime has both OS prefixes, got:\n%s", result)
 	}
