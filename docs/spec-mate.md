@@ -816,7 +816,8 @@ builds its half from it, and the Mate half ships first (the Mate release that ca
 else in protocol 1 changes.
 
 - **`POST drain` gains `force: true`** (optional, absent means false). With it the server passes the
-  overridable blockers (the `native resume ` ones, §2.1d) and only those: `drained: true` once the
+  overridable blockers (one that starts with `native resume `, or whose text after the first `: ` does,
+  §2.1d) and only those: `drained: true` once the
   other blockers are clear, otherwise `drained: false` naming the rest in `why`. A running turn is
   never overridable. This replaces zcp's readiness-then-attended-drain sequence of the forced update.
 - **`POST exit` `{protocol: 2, bootId}`** is the fenced exit. In one synchronous step of its event
@@ -832,11 +833,16 @@ else in protocol 1 changes.
   answers readiness as usual (with a blocker `candidate: awaiting the updater's verdict`, so `ready` is
   false) but admits no work, until zcp's `POST cancel` after its commit, which opens admission for the
   rest of this boot. The bound is zcp's judge deadline (5 minutes): a candidate never opened is exited
-  and rolled back by zcp. A server without the variable admits work as today.
+  and rolled back by zcp. A server without the variable admits work as today. The only `cancel` a
+  candidate receives is its commit: zcp posts no phase cue while it judges, and a rollback drains the
+  candidate and exits it with no cancel.
 - **The server's database under a candidate.** Before a migration the server writes a snapshot of its
   database (`VACUUM INTO` a temporary file, renamed), named by the tuple of every migration chain's
   highest applied id, and migrates in one transaction. A server that meets a database newer than
-  itself restores the snapshot its own tuple names, or refuses to start when none exists. zcp still
+  itself restores the snapshot its own tuple names, or refuses to start when none exists. A candidate
+  deletes its snapshot in the same step as the commit's `cancel` opens admission, and a server without
+  the variable that starts on a database at its own tuple deletes stale snapshots, so a committed
+  migration is never undone by a later restore. zcp still
   never reads, copies, moves or restores the server's state; the snapshot is the server's own.
 - **The version the server runs is zcp's choice** (I6): `zcp service start mate` starts the Mate version
   `~/.zcp/zcp/update.json` names in flight for this boot, else the Mate's `last-good`. The server
@@ -846,7 +852,9 @@ else in protocol 1 changes.
   `postponed`, `updating` (`to`: `zcp <v>`, `mate <v>` or both, comma-joined), `rolled-back`
   (`failedVersion`) and `broken`. The server passes the updater object through to HQ as it is
   (`operator.update.automaticPhase` carries `phase`); an unknown phase is shown as it is, never refused.
-  zcp posts `cancel` after every phase change, the server's cue to re-read `zcp mate status --local`.
+  zcp posts `cancel` after every phase change outside judging, the server's cue to re-read `zcp mate
+  status --local`; `cancel` answers `protocol: 2`, which zcp does not read. `exit` ends the server through
+  its graceful shutdown: sockets close with 1012 (restart), as on SIGTERM.
 
 ### 2.2 The supervised process
 
