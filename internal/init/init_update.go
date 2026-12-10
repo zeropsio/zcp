@@ -165,7 +165,8 @@ func removeOldKeep() {
 // so a re-enable is a birth. The Mate's own store stays (spec §2.6).
 func removeUpdater() error {
 	// A run in flight would drive the Mate this step turns off: it stops first.
-	_ = commandRunner("sudo", "systemctl", "stop", updateTimerName, "zcp-update.service")
+	_ = commandRunner("sudo", "systemctl", "disable", "--now", updateTimerName)
+	_ = commandRunner("sudo", "systemctl", "stop", "zcp-update.service")
 	removeOldKeep()
 	if err := commandRunner("sudo", "rm", "-f", filepath.Join(unitDir, updateTimerName), filepath.Join(unitDir, "zcp-update.service")); err != nil {
 		return fmt.Errorf("remove the updater's units: %w", err)

@@ -47,6 +47,7 @@ type Runner struct {
 	rec        update.Record
 	mem        update.Memory
 	offerWhat  string
+	wantRetry  bool // the requested zcp could not be staged for a passing reason: the request stays
 	restarts   int
 	restartSet bool
 	waited     time.Duration
@@ -129,9 +130,9 @@ var actionName = map[update.Action]string{
 func (r *Runner) take(ctx context.Context, a update.Action, f update.Facts) (done bool, err error) {
 	switch a {
 	case update.ActDone:
-		if r.rec.Phase == update.PhaseIdle && (r.rec.Want != "" || r.rec.Attended || r.rec.Force) {
+		if r.rec.Phase == update.PhaseIdle && !r.wantRetry && (r.rec.Want != "" || r.rec.Attended || r.rec.Force) {
 			if r.rec.Want != "" {
-				r.Logf("the requested zcp %s cannot be offered (not newer than last-good, marked failed, or not staged); request dropped", r.rec.Want)
+				r.Logf("the requested zcp %s cannot be offered (not newer than last-good, marked failed, not released, or failing its smoke); request dropped", r.rec.Want)
 			}
 			next := r.rec
 			next.Want, next.Attended, next.Force = "", false, false
@@ -274,7 +275,7 @@ func (r *Runner) clear(ctx context.Context) (bool, error) {
 	committed := r.rec.Phase == update.PhaseJudging
 	what := r.rec.What
 	next := update.Record{Phase: update.PhaseIdle, Failed: r.rec.Failed, FailedZCP: r.rec.FailedZCP,
-		FailedMate: r.rec.FailedMate, Want: r.rec.Want}
+		FailedMate: r.rec.FailedMate, Want: r.rec.Want, Attended: r.rec.Attended, Force: r.rec.Force}
 	if err := r.write(next); err != nil {
 		return false, err
 	}
@@ -448,6 +449,7 @@ func (r *Runner) mateOffer(ctx context.Context) string {
 func (r *Runner) zcpOffer(ctx context.Context) string {
 	lastGood := r.Store.LastGood()
 	want := r.rec.Want
+	r.wantRetry = false
 	if want == "" {
 		latest, err := r.Checker.Latest(ctx)
 		if err != nil {
@@ -463,6 +465,7 @@ func (r *Runner) zcpOffer(ctx context.Context) string {
 	if _, err := os.Stat(bin); err != nil {
 		if err := r.Checker.StageBinary(ctx, want, bin); err != nil {
 			r.Logf("stage zcp %s: %v", want, err)
+			r.wantRetry = r.rec.Want != "" && !errors.Is(err, update.ErrNoAsset)
 			return ""
 		}
 	}
