@@ -3108,13 +3108,29 @@ by a press.
   it; one that will not unmount keeps the pool up), stops the service and records each of its copies
   `parked` (§1.0a); a refused stop mounts them again. A sweep whose read fails, a file without
   `turn`, and an unreadable use mark stop no pool. A pool just woken is quiet since its wake: the
-  wake marks it used and its start is a process.
+  wake marks it used and its start is a process. A running pool of the project that no pair records
+  as a part's dev pool is never judged. Each sweep logs one line per running pool: that it sleeps,
+  or why it stays up (what holds it, or its latest use and which fact that is), or that it is not
+  judged; a sweep that judges nothing (no platform client, a file with neither `wake` nor `turn`,
+  a failed read) says so once.
+- **Cut.** zcp's exit (an update replaces its process) may cut a sleep at any step, and nothing
+  waits for it: each step is picked up after the next start. A lease unmounted on a pool still
+  running is mounted again by the lease restore (`zcp init`'s step, which a committed zcp update
+  also runs); a pool whose stop went out reads stopped, and the copy observer's read at the
+  service's start records each of its copies `parked`; the next sweep judges every pool the cut one
+  did not reach.
+- **At boot.** A lease whose pool's service is stopped is not mounted and is said to sleep with its
+  pool, never as a failure: the next call that reaches it wakes the pool and mounts it. The
+  service's status, read by id in the lease check the boot already asks, is the one source; zcp
+  keeps no record of its own that a pool sleeps.
 - **Use.** In a Mate every zcp call that reaches a pool's leases marks the pool used, then wakes it
   where it is stopped or starting and waits for it: every `zerops_lease` action that names a pool, a
   lease or a branch (status only reads, DP-25), the same verbs run as `zcp lease`, `zerops_dev_server`,
   `zerops_deploy`, `zerops_verify` and `zerops_mount` on a lease, `zcp git <alias>` and `zcp preview`.
   The mark is the modification time of `<state dir>/pools/<pool>.used`, which outlives zcp's
-  service.
+  service. The release zcp makes itself once HQ settles a branch (`docs/spec-workflows.md` §8
+  DP-34) is nobody's use: it neither marks nor wakes, and while one of the group's pools sleeps it
+  waits for a pass after that pool's next use.
 - **Waking.** Only a press wakes a pool: a use; a turn starting (a replacement of the state file whose
   `turn.running` is true where the one before was not, or whose `at` moved while true), which wakes
   every stopped pool of the Mate's parts; and a person opening a Draft whose `open` is its dev copy,
