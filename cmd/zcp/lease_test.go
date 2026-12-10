@@ -16,8 +16,8 @@ import (
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
-// witness: cmd/zcp/mate.go | []string{inventoryVerb, mateCapabilityPreviews, mateCapabilityPreviewsWake, mateCapabilityChangeRepos, mateCapabilityPoolsSleep} → []string{inventoryVerb, mateCapabilityPreviewsWake, mateCapabilityChangeRepos, mateCapabilityPoolsSleep}
-// witness: cmd/zcp/mate.go | mateCapabilityPreviews, mateCapabilityPreviewsWake, mateCapabilityChangeRepos, mateCapabilityPoolsSleep} → mateCapabilityPreviews, mateCapabilityChangeRepos, mateCapabilityPoolsSleep}
+// witness: cmd/zcp/mate.go | []string{inventoryVerb, mateCapabilityPreviews, mateCapabilityPreviewsWake, mateCapabilityChangeNumbers, mateCapabilityChangeRepos, mateCapabilityPoolsSleep} → []string{inventoryVerb, mateCapabilityPreviewsWake, mateCapabilityChangeNumbers, mateCapabilityChangeRepos, mateCapabilityPoolsSleep}
+// witness: cmd/zcp/mate.go | mateCapabilityPreviews, mateCapabilityPreviewsWake, mateCapabilityChangeNumbers, → mateCapabilityPreviews, mateCapabilityChangeNumbers,
 // witness: cmd/zcp/mate.go | mateCapabilityChangeRepos, mateCapabilityPoolsSleep} → mateCapabilityPoolsSleep}
 // witness: cmd/zcp/mate.go | mateCapabilityChangeRepos, mateCapabilityPoolsSleep} → mateCapabilityChangeRepos}
 func TestMateStatus_GLPreviews_AdvertisesPreviews(t *testing.T) {
@@ -41,13 +41,13 @@ func TestMateStatus_GLPreviews_AdvertisesPreviews(t *testing.T) {
 	})
 }
 
-// witness: cmd/zcp/mate.go | mateCapabilityChangeRepos, mateCapabilityPoolsSleep} → mateCapabilityChangeRepos, "change-numbers", mateCapabilityPoolsSleep}
-func TestMateStatus_GLChangeRepos_AdvertisesChangeReposNeverChangeNumbers(t *testing.T) {
+// witness: cmd/zcp/mate.go | mateCapabilityPreviewsWake, mateCapabilityChangeNumbers, mateCapabilityChangeRepos, → mateCapabilityPreviewsWake, mateCapabilityChangeRepos,
+func TestMateStatus_GLChangeRepos_AdvertisesChangeNumbersAndChangeRepos(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		capabilities := readMateStatus("v9.400.0", true).Capabilities
-		if !slices.Contains(capabilities, "change-repos") || slices.Contains(capabilities, "change-numbers") {
-			t.Errorf("capabilities = %v, want change-repos and no change-numbers", capabilities)
+		if !slices.Contains(capabilities, "change-repos") || !slices.Contains(capabilities, "change-numbers") {
+			t.Errorf("capabilities = %v, want change-numbers and change-repos", capabilities)
 		}
 	})
 }

@@ -3053,20 +3053,22 @@ puts its dev pools to sleep and wakes them as §2.8f says; the server then adver
 whose `open` is its dev copy only for a Mate at protocol 3 or above. A server that writes no `turn`
 leaves the pools unswept.
 
-**Who reads a change across repositories.** zcp lists `change-repos` in the same `capabilities`
+**Who reads a change across repositories.** zcp lists `change-numbers` in the same `capabilities`
 when it names a change by its application's number alone (HQ's change routes, the mark, the runs
-value and the state file's `wake`) and reads it as touching several repositories: the change's
-`repos` with a head and an accepted head in each, a revision's `heads`, a build's `repos` in its take
-and finish, the part set's `calls`, and an opening that joins its branch's change
-(`zeropsio/mate-hq:spec/protocol.md`, Changes). The Mate server advertises
-`identity.changes = { "protocol": 2 }` in its overview while it too names a change so (the
-deliveries it relays and writes) and the zcp it last read lists `change-repos`, and sends its
-overview's identity again when that changes. HQ answers every Mate change route of a Mate that does
-not advertise protocol 2 or above `409 conflict` `mate_needs_update`, and builds and wakes none of
-its previews (HQ's protocol, Changes). A server or zcp of an older protocol therefore writes no
-change until both are updated; HQ keeps no path for an older one. Neither side changes contract 2: a
-release that does not read the capability advertises nothing.
-`TestMateStatus_GLChangeRepos_AdvertisesChangeReposNeverChangeNumbers`.
+value and the state file's `wake`), and `change-repos` beside it when it also reads a change as
+touching several repositories: the change's `repos` with a head and an accepted head in each, a
+revision's `heads`, a build's `repos` in its take and finish, the part set's `calls`, and an
+opening that joins its branch's change (`zeropsio/mate-hq:spec/protocol.md`, Changes). The Mate
+server advertises `identity.changes = { "protocol": 2 }` in its overview while it too reads changes
+so (the deliveries it relays and writes) and the zcp it last read lists `change-repos`, `{
+"protocol": 1 }` while that zcp lists only `change-numbers`, and sends its overview's identity again
+when that changes. A Mate at protocol 1 keeps every change route of a change touching one
+repository, in the shapes it reads today; HQ refuses it only joining a second repository and acting
+on a change that touches several, `409 conflict` `mate_needs_update` (HQ's protocol, Changes, *The
+protocol 1 branch*), and below protocol 1 every change route. So a server or zcp that has not
+updated keeps its one-repository changes, and either side may update first. Neither side changes
+contract 2: a release that does not read a capability advertises nothing of it.
+`TestMateStatus_GLChangeRepos_AdvertisesChangeNumbersAndChangeRepos`.
 
 **The runs value.** zcp composes the status file's `runs` (§1.0a): what runs for the Mate's
 application in its project, whole, one entry per run; the Mate server sends it to HQ unchanged as
