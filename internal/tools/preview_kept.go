@@ -52,7 +52,7 @@ func refuseKeptService(ctx context.Context, client platform.Client, projectID, s
 		if len(previews) > 0 {
 			mark := previews[0].Mark
 			return platform.NewPlatformError(platform.ErrInvalidUsage,
-				fmt.Sprintf("%s is a change's preview (%s #%d) that zcp keeps: no agent tool deploys, starts, stops, restarts, scales or deletes it, or changes its variables or subdomain", hostname, mark.Repo, mark.Number),
+				fmt.Sprintf("%s is a change's preview (#%d) that zcp keeps: no agent tool deploys, starts, stops, restarts, scales or deletes it, or changes its variables or subdomain", hostname, mark.Number),
 				"Leave it to zcp: it builds a change's preview when the person accepts the change, and stops or deletes it with its change. Its logs, its build log and zerops_check_log stay open to read.")
 		}
 	}

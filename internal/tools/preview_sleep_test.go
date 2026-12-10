@@ -15,7 +15,7 @@ import (
 // witness: internal/tools/preview_sleep.go | quiet := readOK && !busy[change] && → quiet := !busy[change] &&
 func TestPreviewSweep_MRSleep_AChangeUnusedForAnHourSleeps(t *testing.T) {
 	t.Parallel()
-	c15, c16 := previewChange{repo: "api", number: 15}, previewChange{repo: "api", number: 16}
+	c15, c16 := previewChange(15), previewChange(16)
 	const half = 30 * time.Minute
 	for _, tc := range []struct {
 		name      string

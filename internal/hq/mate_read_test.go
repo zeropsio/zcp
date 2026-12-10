@@ -226,7 +226,7 @@ func TestChangeWrite_MSWriteRev_ReadsAnAnswerWithOrWithoutTheRevision(t *testing
 // witness: internal/hq/mate_state.go | , {wakeDeliveries(n.wake), wakeDeliveries(heard.wake)}} { → } {
 func TestMateStateFile_MSMoved_OnlyANewDeliveryAsks(t *testing.T) {
 	t.Parallel()
-	const heardFile = `{"link":"linked","builds":["b1"],"merged":["m1"],"ended":["e1"],"closed":["c1"],"wake":[{"delivery":"w1","repo":"api","number":15}]}`
+	const heardFile = `{"link":"linked","builds":["b1"],"merged":["m1"],"ended":["e1"],"closed":["c1"],"wake":[{"delivery":"w1","number":15}]}`
 	const down = `{"link":"not-linked","reason":"closed","builds":["b1"],"merged":["m1"],"ended":["e1"],"closed":["c1"]}`
 	for _, tc := range []struct {
 		name, heard, previous, now string
@@ -240,8 +240,8 @@ func TestMateStateFile_MSMoved_OnlyANewDeliveryAsks(t *testing.T) {
 		{"a merge delivered", heardFile, heardFile, `{"link":"linked","builds":["b1"],"merged":["m1","m2"],"ended":["e1"],"closed":["c1"]}`, true},
 		{"an ended change delivered", heardFile, heardFile, `{"link":"linked","builds":["b1"],"merged":["m1"],"ended":["e1","e2"],"closed":["c1"]}`, true},
 		{"a closed preview delivered", heardFile, heardFile, `{"link":"linked","builds":["b1"],"merged":["m1"],"ended":["e1"],"closed":["c1","c2"]}`, true},
-		{"a wake delivered", heardFile, heardFile, `{"link":"linked","builds":["b1"],"merged":["m1"],"ended":["e1"],"closed":["c1"],"wake":[{"delivery":"w1","repo":"api","number":15},{"delivery":"w2","repo":"api","number":15}]}`, true},
-		{"a wake already heard", heardFile, heardFile, `{"link":"linked","builds":["b1"],"merged":["m1"],"ended":["e1"],"closed":["c1"],"wake":[{"delivery":"w1","repo":"api","number":15}]}`, false},
+		{"a wake delivered", heardFile, heardFile, `{"link":"linked","builds":["b1"],"merged":["m1"],"ended":["e1"],"closed":["c1"],"wake":[{"delivery":"w1","number":15},{"delivery":"w2","number":15}]}`, true},
+		{"a wake already heard", heardFile, heardFile, `{"link":"linked","builds":["b1"],"merged":["m1"],"ended":["e1"],"closed":["c1"],"wake":[{"delivery":"w1","number":15}]}`, false},
 		{"an older ID no longer named", heardFile, heardFile, `{"link":"linked","builds":[],"merged":["m1"]}`, false},
 		{"a server that names no merge", heardFile, heardFile, `{"link":"linked","builds":["b1"]}`, true},
 		{"a file zcp cannot read", heardFile, heardFile, `{"link":`, true},

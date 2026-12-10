@@ -77,11 +77,10 @@ type MateStateNamed struct {
 }
 
 // MateWake is one of HQ's `wake` deliveries the state file names: a person
-// opened change Repo#Number's asleep previews (docs/spec-mate.md §2.8e Sleep
-// and wake).
+// opened change #Number's asleep previews (docs/spec-mate.md §2.8e Sleep and
+// wake).
 type MateWake struct {
 	Delivery string `json:"delivery"`
-	Repo     string `json:"repo"`
 	Number   int    `json:"number"`
 }
 

@@ -17,11 +17,11 @@ import (
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
-// keptProject is a Mate's project: appc1 is change web#12's preview of
+// keptProject is a Mate's project: appc1 is change #12's preview of
 // appstage, doc1 has a preview's name and a ZCP_PREVIEW that does not decode,
 // appdev/appstage are a pair and db a database; extra are listed after them.
 func keptProject(extra ...platform.ServiceStack) *platform.Mock {
-	mark := topology.PreviewMark{Repo: "web", Number: 12, Part: "appstage", Role: topology.PreviewChanged}.Encode()
+	mark := topology.PreviewMark{Number: 12, Part: "appstage", Role: topology.PreviewChanged}.Encode()
 	node := platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}
 	return platform.NewMock().
 		WithProject(&platform.Project{ID: "proj-1", Name: "mate"}).

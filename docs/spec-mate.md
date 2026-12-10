@@ -1542,7 +1542,7 @@ was unread.
 The Mate's server keeps `~/.zcp/hq/state.json` at the path its launch environment names
 (`ZCP_MATE_STATE_FILE`, §2.3), replaced whole in one rename: `{ "link": "linked"|"not-linked",
 "reason"?: string, "builds": [string], "merged"?: [string], "ended"?: [string], "closed"?:
-[string], "wake"?: [{ "delivery": string, "repo": string, "number": number }] }`, never a
+[string], "wake"?: [{ "delivery": string, "number": number }] }`, never a
 credential. `link` and `reason` are its link's standing. `builds` names the IDs
 of the Preview builds HQ delivered for the Mate to take (HQ's `build` delivery), `merged` the
 delivery IDs of the merges HQ delivered (HQ's `merged` delivery: `main` of a repository of the

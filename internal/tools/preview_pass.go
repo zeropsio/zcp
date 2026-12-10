@@ -144,20 +144,21 @@ const (
 // a build of its change is queued or running (that run holds it), or while
 // its change is open with `previews: "run"`; stopped while it is open with
 // `previews: "stop"`; deleted once its change is merged or closed, or not
-// listed though its repository's changes were read whole. A read HQ did not
-// answer decides nothing.
-func previewFateOf(read hq.MateRead, repo string, number int, live bool) previewFate {
+// listed though every repository's changes were read whole: a number names
+// one change in its application, whichever repository holds it. A read HQ
+// did not answer decides nothing.
+func previewFateOf(read hq.MateRead, number int, live bool) previewFate {
 	if _, heard := read.Heard(); !heard {
 		return previewKeep
 	}
 	builds, known := read.PreviewBuilds()
 	if !known || slices.ContainsFunc(builds, func(b hq.PreviewBuild) bool {
-		return b.Repo == repo && b.Number == number && (b.State == hq.PreviewBuildQueued || b.State == hq.PreviewBuildBuilding)
+		return b.Number == number && (b.State == hq.PreviewBuildQueued || b.State == hq.PreviewBuildBuilding)
 	}) {
 		return previewKeep
 	}
-	changes, whole := read.Changes(repo)
-	i := slices.IndexFunc(changes, func(c hq.MateChange) bool { return c.Repo == repo && c.Number == number })
+	changes, whole := read.Changes("")
+	i := slices.IndexFunc(changes, func(c hq.MateChange) bool { return c.Number == number })
 	switch {
 	case i < 0 && whole:
 		return previewDelete
@@ -181,14 +182,14 @@ func previewWakes(read hq.MateRead, wakes []hq.MateWake, worked map[string]bool,
 			continue
 		}
 		works = append(works, wake.Delivery)
-		changes, _ := read.Changes(wake.Repo)
+		changes, _ := read.Changes("")
 		i := slices.IndexFunc(changes, func(c hq.MateChange) bool { return c.Number == wake.Number })
 		if i < 0 || !hq.ChangeIsOpen(changes[i].State) || changes[i].Previews != hq.PreviewsRun {
 			continue
 		}
 		for _, preview := range previews {
 			svc := preview.Service
-			if preview.Mark.Repo == wake.Repo && preview.Mark.Number == wake.Number && svc.Status == platform.ServiceStatusStopped &&
+			if preview.Mark.Number == wake.Number && svc.Status == platform.ServiceStatusStopped &&
 				!slices.ContainsFunc(start, func(s platform.ServiceStack) bool { return s.ID == svc.ID }) {
 				start = append(start, svc)
 			}
@@ -271,7 +272,7 @@ func previewPass(ctx context.Context, d devGitDeps, read hq.MateRead, wakes []hq
 			process *platform.Process
 			err     error
 		)
-		switch previewFateOf(read, mark.Repo, mark.Number, svc.IsLive()) {
+		switch previewFateOf(read, mark.Number, svc.IsLive()) {
 		case previewStop:
 			if process, err = d.client.StopService(ctx, svc.ID); err != nil {
 				lines = append(lines, fmt.Sprintf("could not stop %s: %v", svc.Name, err))

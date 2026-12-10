@@ -35,19 +35,19 @@ func TestPreviewServiceName_CPName_FitsAndAvoidsTakenNames(t *testing.T) {
 // witness: internal/topology/preview.go | decoder.DisallowUnknownFields() → decoder.UseNumber()
 func TestParsePreviewMark_CPMark_OnlyAWholeMarkReads(t *testing.T) {
 	t.Parallel()
-	want := PreviewMark{Repo: "code", Number: 15, Part: "apistage", Role: PreviewChanged}
+	want := PreviewMark{Number: 15, Part: "apistage", Role: PreviewChanged}
 	if got, ok := ParsePreviewMark(want.Encode()); !ok || got != want {
 		t.Fatalf("encoded mark reads %+v, %t", got, ok)
 	}
-	if encoded := want.Encode(); encoded != `{"repo":"code","number":15,"part":"apistage","role":"changed"}` {
+	if encoded := want.Encode(); encoded != `{"number":15,"part":"apistage","role":"changed"}` {
 		t.Fatalf("encoded = %s", encoded)
 	}
 	for _, value := range []string{
-		`{"repo":"code","number":15,"part":"apistage","role":"owner"}`,
-		`{"repo":"code","number":0,"part":"apistage","role":"caller"}`,
-		`{"repo":"code","number":15,"role":"caller"}`,
-		`{"repo":"code","number":15,"part":"apistage","role":"caller","extra":1}`,
-		`{"repo":"code","number":15,"part":"apistage","role":"caller"} {}`,
+		`{"number":15,"part":"apistage","role":"owner"}`,
+		`{"number":0,"part":"apistage","role":"caller"}`,
+		`{"number":15,"role":"caller"}`,
+		`{"number":15,"part":"apistage","role":"caller","extra":1}`,
+		`{"number":15,"part":"apistage","role":"caller"} {}`,
 		`preview`,
 	} {
 		if mark, ok := ParsePreviewMark(value); ok {

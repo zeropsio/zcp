@@ -22,11 +22,10 @@ const (
 	PreviewCaller  PreviewRole = "caller"
 )
 
-// PreviewMark names the change a preview service runs for (its repository
-// and number), the part (the hostname of the part's main's preview) and its
-// role.
+// PreviewMark names the change a preview service runs for (its number,
+// which names it in its application, whatever repository it touches), the
+// part (the hostname of the part's main's preview) and its role.
 type PreviewMark struct {
-	Repo   string      `json:"repo"`
 	Number int         `json:"number"`
 	Part   string      `json:"part"`
 	Role   PreviewRole `json:"role"`
@@ -50,7 +49,7 @@ func ParsePreviewMark(value string) (PreviewMark, bool) {
 	if decoder.Decode(&mark) != nil || decoder.More() {
 		return PreviewMark{}, false
 	}
-	if mark.Repo == "" || mark.Number <= 0 || mark.Part == "" || mark.Role != PreviewChanged && mark.Role != PreviewCaller {
+	if mark.Number <= 0 || mark.Part == "" || mark.Role != PreviewChanged && mark.Role != PreviewCaller {
 		return PreviewMark{}, false
 	}
 	return mark, true

@@ -44,9 +44,9 @@ func runsTestService(name string, port int, version string) platform.ServiceStac
 		ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: version, Source: "GIT", Built: true}}
 }
 
-// runsTestMark is the mark of change api#15's preview of part.
+// runsTestMark is the mark of change #15's preview of part.
 func runsTestMark(part string, role topology.PreviewRole) topology.PreviewMark {
-	return topology.PreviewMark{Repo: "api", Number: 15, Part: part, Role: role}
+	return topology.PreviewMark{Number: 15, Part: part, Role: role}
 }
 
 // runsJSON is runs as the status file carries them, decoded generically.
@@ -248,11 +248,14 @@ func runsTestState(t *testing.T, fields string) hq.MateRead {
 // witness: internal/tools/preview_pass.go | b.State == hq.PreviewBuildQueued || b.State == hq.PreviewBuildBuilding → b.State == hq.PreviewBuildBuilding
 // witness: internal/tools/preview_pass.go | case i < 0 && whole: → case i < 0 && (whole || len(changes) == 0):
 // witness: internal/tools/preview_pass.go | case changes[i].Settled(): → case changes[i].State == hq.ChangeMerged:
+// witness: internal/tools/preview_pass.go | changes, whole := read.Changes("") → changes, whole := read.Changes("api")
 func TestPreviewPass_MRPass_KeepsStopsOrDeletesByTheChange(t *testing.T) {
 	t.Parallel()
 	change := func(state, previews string) string {
 		return `{"repo":"api","number":15,"branch":"cart","state":"` + state + `","head":null,"previews":"` + previews + `"}`
 	}
+	// A caller's preview runs in a part outside the change's repository.
+	inWeb := `{"repo":"web","number":15,"branch":"cart","state":"open","head":null,"previews":"run"}`
 	build := func(state string) string {
 		return `{"id":"build-1","repo":"api","number":15,"head":"` + hqtest.PreviewHead + `","origin":"accept","state":"` + state + `","at":"2026-12-09T15:00:00Z"}`
 	}
@@ -268,19 +271,21 @@ func TestPreviewPass_MRPass_KeepsStopsOrDeletesByTheChange(t *testing.T) {
 		{"closed", runsTestState(t, `"changes":[`+change("closed", "")+`],"previewBuilds":[]`), false, previewDelete},
 		{"absent from changes read whole", runsTestState(t, `"changes":[],"previewBuilds":[]`), true, previewDelete},
 		{"absent from changes not read whole", runsTestState(t, `"changes":[{"repo":"api","number":"16"}],"previewBuilds":[]`), true, previewKeep},
+		{"absent while another repository's changes went unread", runsTestState(t, `"changes":[{"repo":"web","number":"16"}],"previewBuilds":[]`), true, previewKeep},
+		{"open in the repository of another part", runsTestState(t, `"changes":[`+inWeb+`],"previewBuilds":[]`), true, previewKeep},
 		{"merged while its build is queued", runsTestState(t, `"changes":[`+change("merged", "")+`],"previewBuilds":[`+build("queued")+`]`), true, previewKeep},
 		{"stopped while its build runs", runsTestState(t, `"changes":[`+change("open", "stop")+`],"previewBuilds":[`+build("building")+`]`), true, previewKeep},
 		{"merged with the builds unread", runsTestState(t, `"changes":[`+change("merged", "")+`],"previewBuilds":"unread"`), true, previewKeep},
 		{"a read HQ did not answer", hq.MateRead{Cause: &hq.UnavailableError{Code: "unavailable"}}, true, previewKeep},
 	} {
-		if got := previewFateOf(tc.read, "api", 15, tc.live); got != tc.want {
+		if got := previewFateOf(tc.read, 15, tc.live); got != tc.want {
 			t.Errorf("%s: fate = %d, want %d", tc.name, got, tc.want)
 		}
 	}
 }
 
 // witness: internal/tools/preview_pass.go | changes[i].Previews != hq.PreviewsRun { → false {
-// witness: internal/tools/preview_pass.go | preview.Mark.Repo == wake.Repo && preview.Mark.Number == wake.Number && → preview.Mark.Repo == wake.Repo &&
+// witness: internal/tools/preview_pass.go | if preview.Mark.Number == wake.Number && svc.Status → if svc.Status
 // witness: internal/tools/preview_pass.go | svc.Status == platform.ServiceStatusStopped && → true &&
 // witness: internal/tools/preview_pass.go | if worked[wake.Delivery] || slices.Contains(works, wake.Delivery) { → if slices.Contains(works, wake.Delivery) {
 func TestPreviewPass_MRWake_AWakeStartsItsChangesStoppedPreviews(t *testing.T) {
@@ -297,15 +302,15 @@ func TestPreviewPass_MRWake_AWakeStartsItsChangesStoppedPreviews(t *testing.T) {
 		if !live {
 			svc.Status = platform.ServiceStatusStopped
 		}
-		return ops.PreviewService{Service: svc, Mark: topology.PreviewMark{Repo: "api", Number: number, Part: "apistage", Role: topology.PreviewChanged}}
+		return ops.PreviewService{Service: svc, Mark: topology.PreviewMark{Number: number, Part: "apistage", Role: topology.PreviewChanged}}
 	}
 	previews := []ops.PreviewService{
 		preview("apic15", 15, false), preview("webc15", 15, false), preview("dbc15", 15, true),
 		preview("apic16", 16, false), preview("apic17", 17, false), preview("apic18", 18, false), preview("apic19", 19, false),
 	}
 	wakes := []hq.MateWake{
-		{Delivery: "w0", Repo: "api", Number: 18}, {Delivery: "w1", Repo: "api", Number: 15}, {Delivery: "w2", Repo: "api", Number: 16},
-		{Delivery: "w3", Repo: "api", Number: 19}, {Delivery: "w4", Repo: "api", Number: 99}, {Delivery: "w1", Repo: "api", Number: 15},
+		{Delivery: "w0", Number: 18}, {Delivery: "w1", Number: 15}, {Delivery: "w2", Number: 16},
+		{Delivery: "w3", Number: 19}, {Delivery: "w4", Number: 99}, {Delivery: "w1", Number: 15},
 	}
 	start, works := previewWakes(read, wakes, map[string]bool{"w0": true}, previews)
 	started := make([]string, 0, len(start))
@@ -449,7 +454,7 @@ func TestMateRuns_MRAddress_AnEnabledSubdomainIsTheRunsAddress(t *testing.T) {
 	appc7, appc8, appstage := runsTestService("appc7", 3000, "v7"), runsTestService("appc8", 3000, "v8"), runsTestService("appstage", 3000, "vm")
 	appc8.SubdomainAccess = false
 	mark := func(number int) platform.ServiceEnvVar {
-		return platform.ServiceEnvVar{Key: topology.PreviewMarkKey, Content: topology.PreviewMark{Repo: "appdev", Number: number, Part: "appstage", Role: topology.PreviewChanged}.Encode()}
+		return platform.ServiceEnvVar{Key: topology.PreviewMarkKey, Content: topology.PreviewMark{Number: number, Part: "appstage", Role: topology.PreviewChanged}.Encode()}
 	}
 	// The project answers its subdomain host as a bare prefix: each address
 	// comes from the service's own advertised list.

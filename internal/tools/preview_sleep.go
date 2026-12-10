@@ -1,7 +1,6 @@
 package tools
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -24,12 +23,9 @@ const (
 // previewAccessTag tags the lines of the project's L7 balancer access log.
 const previewAccessTag = "zl7nginx_access"
 
-// previewChange is a change by its repository and number, as a preview's
-// mark names it.
-type previewChange struct {
-	repo   string
-	number int
-}
+// previewChange is a change by its number, as a preview's mark names it: a
+// number names one change in its application.
+type previewChange int
 
 // previewQuiet is what the sweep keeps of a change that ran at its previous
 // sweep: the hostnames of its preview services that ran, and how long it has
@@ -66,9 +62,7 @@ func previewSleepDecide(previous map[previewChange]previewQuiet, window time.Dur
 		}
 		next[change] = previewQuiet{live: hosts, quiet: count}
 	}
-	slices.SortFunc(stop, func(a, b previewChange) int {
-		return cmp.Or(cmp.Compare(a.repo, b.repo), cmp.Compare(a.number, b.number))
-	})
+	slices.Sort(stop)
 	return next, stop
 }
 
@@ -186,7 +180,7 @@ func readPreviewSweep(ctx context.Context, d devGitDeps, from time.Time) (previe
 	}
 	ids := map[string]previewChange{}
 	for _, preview := range previews {
-		change := previewChange{repo: preview.Mark.Repo, number: preview.Mark.Number}
+		change := previewChange(preview.Mark.Number)
 		ids[preview.Service.ID] = change
 		if preview.Service.IsLive() {
 			read.live[change] = append(read.live[change], preview.Service)
@@ -221,7 +215,7 @@ func readPreviewSweep(ctx context.Context, d devGitDeps, from time.Time) (previe
 	}
 	for _, build := range builds {
 		if build.State == hq.PreviewBuildQueued || build.State == hq.PreviewBuildBuilding {
-			read.busy[previewChange{repo: build.Repo, number: build.Number}] = true
+			read.busy[previewChange(build.Number)] = true
 		}
 	}
 	for _, process := range processes {

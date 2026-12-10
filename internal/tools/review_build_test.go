@@ -635,7 +635,7 @@ func previewTestPreview() platform.ServiceStack {
 
 // previewTestMark is the mark of repo code's change number's preview of part.
 func previewTestMark(number int, part string) []platform.ServiceEnvVar {
-	return []platform.ServiceEnvVar{{Key: topology.PreviewMarkKey, Content: topology.PreviewMark{Repo: "code", Number: number, Part: part, Role: topology.PreviewChanged}.Encode()}}
+	return []platform.ServiceEnvVar{{Key: topology.PreviewMarkKey, Content: topology.PreviewMark{Number: number, Part: part, Role: topology.PreviewChanged}.Encode()}}
 }
 
 // previewTestServices makes the project apistage and services: the one
@@ -3022,8 +3022,8 @@ func TestPreviewParts_RBParts_TouchedPartsAndTheirCallers(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/review_build_run.go | mark := topology.PreviewMark{Repo: build.Repo, Number: build.Number, → mark := topology.PreviewMark{Repo: build.Repo, Number: build.Number + 1,
-// witness: internal/tools/review_build_run.go | if mark.Repo == v.change.Repo && mark.Number == v.change.Number && mark.Part == part.Part && mark.Role == part.Role { → if mark.Repo == v.change.Repo && mark.Part == part.Part && mark.Role == part.Role {
+// witness: internal/tools/review_build_run.go | mark := topology.PreviewMark{Number: build.Number, → mark := topology.PreviewMark{Number: build.Number + 1,
+// witness: internal/tools/review_build_run.go | if mark.Number == v.change.Number && mark.Part == part.Part && mark.Role == part.Role { → if mark.Part == part.Part && mark.Role == part.Role {
 // witness: internal/tools/review_build_run.go | if err == nil || platform.ClassOf(err) == platform.ClassUnreachable { → if err == nil {
 // witness: internal/tools/review_build_run.go | part.binding.stage.ServiceStackTypeInfo.ServiceStackTypeVersionName, mark, part.binding.http) → "nodejs@20", mark, part.binding.http)
 func TestPreviewPass_RBCreate_APartWithoutAPreviewGetsOne(t *testing.T) {
@@ -3090,7 +3090,7 @@ func TestPreviewPass_RBCreate_APartWithoutAPreviewGetsOne(t *testing.T) {
 				}
 				return
 			}
-			mark := topology.PreviewMark{Repo: "code", Number: 7, Part: "apistage", Role: topology.PreviewChanged}.Encode()
+			mark := topology.PreviewMark{Number: 7, Part: "apistage", Role: topology.PreviewChanged}.Encode()
 			want := []previewImport{{Hostname: tc.want, Type: "nodejs@22", MinContainers: 1, MaxContainers: 1,
 				EnableSubdomainAccess: true, EnvVariables: map[string]string{topology.PreviewMarkKey: mark}}}
 			if result.Service != tc.want || !reflect.DeepEqual(project.imports, want) {
@@ -3109,7 +3109,7 @@ func TestPreviewRun_RBWired_EachPoolNamesThePartAsTheChangeRunsIt(t *testing.T) 
 		return platform.ServiceStack{ID: name, Name: name, Ports: []platform.Port{{Port: port, Scheme: "http"}}}
 	}
 	preview := func(name string, number int, part string, role topology.PreviewRole) ops.PreviewService {
-		return ops.PreviewService{Service: service(name, 80), Mark: topology.PreviewMark{Repo: "code", Number: number, Part: part, Role: role}}
+		return ops.PreviewService{Service: service(name, 80), Mark: topology.PreviewMark{Number: number, Part: part, Role: role}}
 	}
 	previews := []ops.PreviewService{
 		preview("apic7", 7, "apistage", topology.PreviewChanged),
@@ -3182,7 +3182,7 @@ func TestPreviewPass_RBStarted_AStoppedPreviewStartsBeforeItsSubmit(t *testing.T
 }
 
 // witness: internal/tools/review_build_run.go | r.deleteUntaken(ctx, bindings) → _ = bindings
-// witness: internal/tools/review_build_run.go | if mark.Repo != r.work.build.Repo || mark.Number != r.work.build.Number || → if mark.Repo != r.work.build.Repo ||
+// witness: internal/tools/review_build_run.go | if mark.Number != r.work.build.Number || slices.ContainsFunc(bindings → if slices.ContainsFunc(bindings
 func TestPreviewBuild_RBShrank_APassDeletesThePreviewsOfUntakenParts(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

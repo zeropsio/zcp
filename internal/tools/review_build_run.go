@@ -495,7 +495,7 @@ func (r *previewRun) readPreviews(ctx context.Context) previewView {
 func (v previewView) of(part hq.PreviewPart) *platform.ServiceStack {
 	for i := range v.previews {
 		mark := v.previews[i].Mark
-		if mark.Repo == v.change.Repo && mark.Number == v.change.Number && mark.Part == part.Part && mark.Role == part.Role {
+		if mark.Number == v.change.Number && mark.Part == part.Part && mark.Role == part.Role {
 			return &v.previews[i].Service
 		}
 	}
@@ -611,7 +611,7 @@ func (r *previewRun) create(ctx context.Context, part *previewPart) previewSeen 
 		return part.wait(importRefused, fmt.Sprintf("no hostname is free for the preview of %s: %sc%d and its nine variants are taken",
 			part.binding.part.Part, strings.TrimSuffix(part.binding.part.Part, "stage"), build.Number))
 	}
-	mark := topology.PreviewMark{Repo: build.Repo, Number: build.Number, Part: part.binding.part.Part, Role: part.binding.part.Role}
+	mark := topology.PreviewMark{Number: build.Number, Part: part.binding.part.Part, Role: part.binding.part.Role}
 	err = ops.ImportPreviewService(ctx, r.d.client, r.d.rt.ProjectID, name,
 		part.binding.stage.ServiceStackTypeInfo.ServiceStackTypeVersionName, mark, part.binding.http)
 	if err == nil || platform.ClassOf(err) == platform.ClassUnreachable {
@@ -951,7 +951,7 @@ func (r *previewRun) deleteUntaken(ctx context.Context, bindings []previewBindin
 	}
 	for _, preview := range view.previews {
 		mark := preview.Mark
-		if mark.Repo != r.work.build.Repo || mark.Number != r.work.build.Number || slices.ContainsFunc(bindings, func(b previewBinding) bool {
+		if mark.Number != r.work.build.Number || slices.ContainsFunc(bindings, func(b previewBinding) bool {
 			return b.part.Part == mark.Part && b.part.Role == mark.Role
 		}) {
 			continue
