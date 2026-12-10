@@ -342,9 +342,14 @@ func openChangeAtHQ(ctx context.Context, hqc hq.Client, stateDir string, target 
 			return hq.OpenedChange{}, "", taskRefusal
 		}
 		switch refused.Reason {
-		case "branch_taken":
+		case "branch_taken", reasonBranchInOtherRepo:
+			where := fmt.Sprintf("in %q", target.Repo)
+			if refused.Reason == reasonBranchInOtherRepo {
+				// A branch names one open change in the whole application.
+				where = "in another repository of this application"
+			}
 			return hq.OpenedChange{}, "", platform.NewPlatformError(platform.ErrInvalidParameter,
-				fmt.Sprintf("Nothing was opened. Other work already holds the branch %q in %q.", branch, target.Repo),
+				fmt.Sprintf("Nothing was opened. Other work already holds the branch %q %s.", branch, where),
 				"Push this work to a branch of your own under another name and open a draft on it.")
 		case "protected_ref":
 			return hq.OpenedChange{}, "", branchNotOwn(branch)
@@ -520,37 +525,52 @@ func handedElsewhere(handed []hq.MateChange, repo string) string {
 // reasonTooManyOpen is HQ's reason for an open past its limit.
 const reasonTooManyOpen = "too_many_open"
 
+// reasonBranchInOtherRepo is HQ's reason for an open on a branch that holds
+// an open change in another repository of the application.
+const reasonBranchInOtherRepo = "branch_in_other_repo"
+
 // tooManyOpen refuses an open past as many open changes as HQ keeps the Mate
-// in the repository, naming them from the Mate's state when it was read — a
-// handed one labelled, each with its title and how long ago HQ last changed
-// it at now, so the Mate and the person can pick one to free. Each unrelated
-// draft stays separate.
+// in its application, naming them from the Mate's state when it was read, in
+// target's repository first and any other's with its name — a handed one
+// labelled, each with its title and how long ago HQ last changed it at now,
+// so the Mate and the person can pick one to free. Each unrelated draft
+// stays separate.
 func tooManyOpen(target changeTarget, branch string, state hq.MateState, now time.Time) *platform.PlatformError {
-	open := target
-	open.Branch = ""
-	candidates := open.openCandidates(&state, nil)
-	named := make([]string, 0, len(candidates))
-	for _, c := range candidates {
-		name := fmt.Sprintf("%s on %q", c.Name, c.Branch)
-		var told *workflow.HQChangeTold
-		if i := slices.IndexFunc(state.Changes, func(s hq.MateChange) bool { return s.Repo == target.Repo && s.Number == c.Number }); i >= 0 {
-			told = &workflow.HQChangeTold{UpdatedAt: state.Changes[i].UpdatedAt}
+	repos := []string{target.Repo}
+	for _, c := range state.Changes {
+		if hq.ChangeIsOpen(c.State) && !slices.Contains(repos, c.Repo) {
+			repos = append(repos, c.Repo)
 		}
-		if labels := openChangeLabels(c.Handed, nil, told, now); len(labels) > 0 {
-			name += " (" + strings.Join(labels, " · ") + ")"
-		}
-		if c.Title != "" {
-			name += fmt.Sprintf(" (%q)", c.Title)
-		}
-		named = append(named, name)
 	}
-	held := "as many open drafts and changes as HQ allows there"
+	named := make([]string, 0, len(state.Changes))
+	for _, repo := range repos {
+		open := target
+		open.Repo, open.Branch = repo, ""
+		for _, c := range open.openCandidates(&state, nil) {
+			name := fmt.Sprintf("%s on %q", c.Name, c.Branch)
+			if repo != target.Repo {
+				name += fmt.Sprintf(" in %q", repo)
+			}
+			var told *workflow.HQChangeTold
+			if i := slices.IndexFunc(state.Changes, func(s hq.MateChange) bool { return s.Repo == repo && s.Number == c.Number }); i >= 0 {
+				told = &workflow.HQChangeTold{UpdatedAt: state.Changes[i].UpdatedAt}
+			}
+			if labels := openChangeLabels(c.Handed, nil, told, now); len(labels) > 0 {
+				name += " (" + strings.Join(labels, " · ") + ")"
+			}
+			if c.Title != "" {
+				name += fmt.Sprintf(" (%q)", c.Title)
+			}
+			named = append(named, name)
+		}
+	}
+	held := "as many open drafts and changes as HQ allows in its application"
 	if len(named) > 0 {
 		held += ": " + strings.Join(named, ", ")
 	}
 	suggestion := `An open change must merge or an open draft must be discarded before another can be opened. You can close an abandoned draft of this Mate with zerops_workflow action="close-change" branch="<its branch>". Keep unrelated drafts separate. The branch you pushed is kept.`
 	refusal := platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-		fmt.Sprintf("Nothing was opened for %q: this Mate already holds, in %q, %s.", branch, target.Repo, held), suggestion)
+		fmt.Sprintf("Nothing was opened for %q in %q: this Mate already holds %s.", branch, target.Repo, held), suggestion)
 	refusal.APICode = reasonTooManyOpen
 	return refusal
 }

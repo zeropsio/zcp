@@ -5631,10 +5631,11 @@ through `confirmGitPushSetupContainer`, and a remote of the user's own stays the
   a combination before opening so HQ can read its commits. It opens its change from that branch:
   `zerops_workflow action="open-change" branch=<branch> title=<…>` — `POST /api/mate/changes`
   `{repo, title, branch}` binds the change to the branch; HQ refuses with `{code, reason}` —
-  `409 conflict/branch_taken`, `409 conflict/protected_ref` (`main`, a full ref, `mate/`),
-  `400 invalid/invalid_ref`, and, past five open changes of the Mate in the repository,
-  `409 conflict/too_many_open`. For `too_many_open`, zcp names the open entries from the Mate's
-  state, each with its title and when HQ last changed it, and the answer's `apiCode` is
+  `409 conflict/branch_taken`, `409 conflict/branch_in_other_repo` (a branch names one open change
+  in the whole application; zcp answers both alike), `409 conflict/protected_ref` (`main`, a full
+  ref, `mate/`), `400 invalid/invalid_ref`, and, past five open changes of the Mate in its
+  application, `409 conflict/too_many_open`. For `too_many_open`, zcp names the open entries from
+  the Mate's state in every repository, each with its title and when HQ last changed it, and the answer's `apiCode` is
   `too_many_open` and its class `refused`, so the Mate's client can say the limit. An open change
   must merge or an open draft must close to free a slot. Unrelated drafts stay separate. zcp keeps
   the refused branch as waiting to open, with the open's title and task
@@ -5737,8 +5738,8 @@ through `confirmGitPushSetupContainer`, and a remote of the user's own stays the
   the refusal past five open changes labels a handed one too (below). zcp's other words point at
   the rule: develop's start (below); open-change's answer and develop's start beside a production
   or other Mates (*What the application has*, below); and the refusal past five open changes, which
-  keeps unrelated drafts separate. A branch holds one change; at most five may be open per Mate per
-  repository, merged one at a time. An automated Mate has one change per task. A Mate never adds
+  keeps unrelated drafts separate. A branch holds one change; at most five may be open per Mate in its
+  application, merged one at a time. An automated Mate has one change per task. A Mate never adds
   to another Mate's change or a handed change; the dev checkout's safety is described in MB-46
   (MB-53).
 - **A Mate closes its own abandoned change**: `zerops_workflow

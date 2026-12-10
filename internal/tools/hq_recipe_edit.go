@@ -147,6 +147,10 @@ func groupRecipeEdit(ctx context.Context, httpClient ops.HTTPDoer, rt runtime.In
 	case errors.As(err, &refused) && refused.Reason == "branch_taken":
 		return none, refuse(platform.ErrInvalidParameter, fmt.Sprintf("another open change holds the branch %q in %q.", branch, hq.RecipeRepo),
 			"Name a branch of your own under another name.")
+	case errors.As(err, &refused) && refused.Reason == reasonBranchInOtherRepo:
+		// A branch names one open change in the whole application.
+		return none, refuse(platform.ErrInvalidParameter, fmt.Sprintf("another open change holds the branch %q in another repository of this application.", branch),
+			"Name a branch of your own under another name.")
 	case errors.As(err, &refused) && refused.Reason == "protected_ref":
 		return none, branchNotOwn(branch)
 	case errors.As(err, &refused) && refused.Reason == "invalid_ref":
