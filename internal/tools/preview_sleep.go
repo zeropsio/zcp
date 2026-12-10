@@ -22,22 +22,32 @@ import (
 const (
 	sweepEvery = 30 * time.Minute
 	sleepAfter = time.Hour
+	// sweepAfterStart keeps the first sweep past the boot's lease mounts
+	// (zcp init's dev-pool leases step), which take no pool lock: their
+	// checks are bounded at 15 s, and a stop seen live 11 s after a start
+	// overlapped them.
+	sweepAfterStart = 5 * time.Minute
 )
 
-// nextSweepAt is the first wall-clock half hour (:00 or :30 UTC) after now:
-// a restart postpones no sweep past it, and none runs at a start, where it
-// could race the start-up's lease mounts.
-func nextSweepAt(now time.Time) time.Time {
-	return now.Truncate(sweepEvery).Add(sweepEvery)
+// nextSweepAt is the first wall-clock half hour (:00 or :30 UTC) after now
+// that is also at least sweepAfterStart after the service started: a restart
+// skips at most one, and none races the boot's lease mounts.
+func nextSweepAt(now, started time.Time) time.Time {
+	next := now.Truncate(sweepEvery).Add(sweepEvery)
+	for next.Before(started.Add(sweepAfterStart)) {
+		next = next.Add(sweepEvery)
+	}
+	return next
 }
 
-// sweepTicks sends the time of each sweep, at nextSweepAt and every half hour
-// after it, until ctx ends.
+// sweepTicks sends the time of each sweep, at nextSweepAt from its own start
+// and every half hour after, until ctx ends.
 func sweepTicks(ctx context.Context) <-chan time.Time {
 	ticks := make(chan time.Time)
+	started := time.Now()
 	go func() {
 		for {
-			timer := time.NewTimer(time.Until(nextSweepAt(time.Now())))
+			timer := time.NewTimer(time.Until(nextSweepAt(time.Now(), started)))
 			select {
 			case <-ctx.Done():
 				timer.Stop()
