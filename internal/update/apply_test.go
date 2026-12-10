@@ -127,10 +127,10 @@ func TestApply_NetworkError(t *testing.T) {
 	}
 }
 
-// TestApply_ReadOnlyDir_RefusesAndKeepsTheBinary: a directory zcp cannot write is the error, and the
+// TestApply_IPApply_ReadOnlyDirRefusesAndKeepsTheBinary: a directory zcp cannot write is the error, and the
 // binary stays whole as it was — never overwritten in place (design INV-W).
 // witness: internal/update/apply.go | return fmt.Errorf("create temp file in %s: %w", dir, err) → return nil
-func TestApply_ReadOnlyDir_RefusesAndKeepsTheBinary(t *testing.T) {
+func TestApply_IPApply_ReadOnlyDirRefusesAndKeepsTheBinary(t *testing.T) {
 	if os.Getuid() == 0 {
 		t.Skip("root can write to any directory")
 	}

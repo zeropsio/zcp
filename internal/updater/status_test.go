@@ -15,7 +15,7 @@ import (
 // while a candidate is in flight, postponed with the Mate's reason, rolled-back only while the failed
 // version is newer than what runs, idle otherwise; protocol 2 and zcpVersion always.
 // witness: internal/updater/status.go | (rec.Phase == update.PhaseDraining && rec.DrainBootID != ""): → (rec.Phase == update.PhaseDraining):
-func TestStatus_PhaseFromRecord(t *testing.T) {
+func TestStatus_IPStatus_PhaseFromRecord(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, 12, 10, 13, 0, 0, 0, time.UTC)
 	tests := []struct {
