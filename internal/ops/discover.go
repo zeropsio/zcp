@@ -583,15 +583,41 @@ func ExtractSubdomainURL(ctx context.Context, client platform.Client, svc *platf
 	return subdomainURLForPort(ctx, client, "", svc, port.Port, rawEnvs)
 }
 
-// addEnvRefNotes appends an explanatory note if any service env contains cross-service references.
+// addEnvRefNotes appends an explanatory note if any service env contains
+// cross-service references, and for each SQL service the database name its
+// connectionString leaves out (DI-SQL-DBNAME).
 func addEnvRefNotes(result *DiscoverResult) {
+	refs := false
+	var sql []string
 	for _, svc := range result.Services {
 		for _, env := range svc.Envs {
-			if env["isReference"] == true {
-				result.Notes = append(result.Notes,
-					"Values showing ${...} are cross-service references — resolved inside the running container, not in the API. Do not restart to resolve them.")
-				return
+			refs = refs || env["isReference"] == true
+			if env["key"] == envKeyConnectionString && isSQLServiceType(svc.Type) {
+				sql = append(sql, svc.Hostname)
 			}
 		}
 	}
+	if refs {
+		result.Notes = append(result.Notes,
+			"Values showing ${...} are cross-service references — resolved inside the running container, not in the API. Do not restart to resolve them.")
+	}
+	for _, host := range sql {
+		result.Notes = append(result.Notes, fmt.Sprintf(
+			"`${%[1]s_connectionString}` names no database: a client that needs one (Django, Prisma, SQLAlchemy, Sequelize, ...) reads `${%[1]s_connectionString}/${%[1]s_dbName}`.", host))
+	}
+}
+
+// envKeyConnectionString is the generated variable holding a managed
+// service's connection URL.
+const envKeyConnectionString = "connectionString"
+
+// isSQLServiceType reports whether typeVersion is a PostgreSQL, MariaDB or
+// MySQL service, whose generated connectionString omits the database name.
+func isSQLServiceType(typeVersion string) bool {
+	for _, family := range []string{"postgresql", "mariadb", "mysql"} {
+		if strings.HasPrefix(typeVersion, family) {
+			return true
+		}
+	}
+	return false
 }

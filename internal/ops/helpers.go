@@ -374,7 +374,7 @@ func annotateConnectionStringShape(envs []map[string]any, serviceType, hostname 
 	}
 	for _, m := range envs {
 		key, _ := m["key"].(string)
-		if key != "connectionString" {
+		if key != envKeyConnectionString {
 			continue
 		}
 		m["completenessFlags"] = map[string]any{"includesDbName": false}
