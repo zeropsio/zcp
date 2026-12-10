@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
@@ -72,18 +73,32 @@ func mainsSettled(wanted, finished map[string]string) bool {
 
 // KeepMatePreviews runs the preview pass (docs/spec-mate.md §2.8e) on each
 // read of the Mate's state ShareMateState hands it: the service's start, each
-// link opening and each delivery the state file names. It runs on no clock.
-// It works each wake the state file names once while the service runs, the
-// ones standing at its start included. The dev copies of an ended change are
-// released by the dev git observer on the same read (KeepMateDevGit, DP-34).
-// Each pass's end, whatever it could do, is recorded in mains.
+// link opening and each delivery the state file names. The pass runs on no
+// clock. It works each wake the state file names once while the service
+// runs, the ones standing at its start included. Beside it, never at the
+// same time, the sweep looks every previewSweepEvery while the state file
+// carries `wake`, and puts unused previews to sleep (Sleep and wake). The dev
+// copies of an ended change are released by the dev git observer on the same
+// read (KeepMateDevGit, DP-34). Each pass's end, whatever it could do, is
+// recorded in mains.
 func KeepMatePreviews(ctx context.Context, env func() func(string) string, stateRead <-chan hq.MateRead, mains *PreviewMains, log func(string)) {
 	rt := runtime.DetectFrom(env())
 	if !rt.InContainer || !rt.MateEnabled {
 		return
 	}
-	deps := liveDevGitDeps(env, log)
+	ticker := time.NewTicker(previewSweepEvery)
+	defer ticker.Stop()
+	keepMatePreviews(ctx, liveDevGitDeps(env, log), stateRead, mains, time.Now(), ticker.C, log)
+}
+
+// keepMatePreviews runs the preview pass on each read from stateRead,
+// recording each pass's end in mains, and the sweep on each tick, the first
+// sweep's window from started, until ctx ends or stateRead closes. A tick while the state file carries no `wake` sweeps
+// nothing and starts the sweep's memory again from it.
+func keepMatePreviews(ctx context.Context, deps func(context.Context) (devGitDeps, bool), stateRead <-chan hq.MateRead,
+	mains *PreviewMains, started time.Time, ticks <-chan time.Time, log func(string)) {
 	worked := map[string]bool{}
+	sweep := previewSweep{at: started}
 	for {
 		select {
 		case <-ctx.Done():
@@ -101,6 +116,16 @@ func KeepMatePreviews(ctx context.Context, env func() func(string) string, state
 				published()
 			}
 			mains.finish(read)
+		case at := <-ticks:
+			d, ok := deps(ctx)
+			if !ok || !hqIdentity(d.rt).State.Named().CarriesWake() {
+				sweep = previewSweep{at: at}
+				continue
+			}
+			published := func() { publishMateRuns(ctx, d.client, d.rt.ProjectID, d.stateDir, d.rt) }
+			for _, line := range sweep.sweep(ctx, d, at, published) {
+				log("preview sweep: " + line)
+			}
 		}
 	}
 }

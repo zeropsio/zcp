@@ -140,6 +140,9 @@ func (f *ZeropsLogFetcher) FetchLogs(ctx context.Context, access *LogAccess, par
 	if params.ContainerID != "" {
 		q.Set("containerId", params.ContainerID)
 	}
+	if !params.From.IsZero() {
+		q.Set("from", params.From.UTC().Format(time.RFC3339))
+	}
 	// params.Search is kept out of the query string — the Zerops log backend
 	// silently ignores `search=` (verified 2026-04-23 via live probes). We
 	// apply it client-side in filterEntries below instead, over at most the

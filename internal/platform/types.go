@@ -523,6 +523,8 @@ type LogAccess struct {
 //   - Facility    → facility (16 = application, 17 = webserver)
 //   - Tags        → tags= (CSV; exact match per element)
 //   - ContainerID → containerId
+//   - From        → from (RFC 3339; the backend honours `from` and ignores
+//     `since`, live-verified 2026-12-09)
 //   - Limit       → limit (clamped to [1, 1000] by the fetcher)
 //
 // Client-side filters (backend silently ignores these query names;
@@ -535,6 +537,7 @@ type LogFetchParams struct {
 	Facility    string // "" | "application" | "webserver"
 	Tags        []string
 	ContainerID string
+	From        time.Time
 	Since       time.Time
 	Limit       int
 	Search      string

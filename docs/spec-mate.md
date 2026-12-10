@@ -2917,9 +2917,10 @@ wakes nothing.
   `<hostname>` is requested when a line names a host whose first label is `<hostname>-`, the
   project's `zeropsSubdomainHost` and an optional `-<port>`. A change is *quiet through* a sweep's
   window when every preview service of it that runs now also ran at the previous sweep, no line names
-  any of them, and no build of the change is queued or building (HQ's `previewBuilds`) or held by a
-  run here. The sweep stops, in parallel, every running preview service of each change quiet through
-  windows that together reach an hour without a break, and writes what runs. A change that runs and
+  any of them, no build of the change is queued or building (HQ's `previewBuilds`), and no Zerops
+  process runs on any of its preview services (a build's deploy, a start). The sweep stops, in
+  parallel, every running preview service of each change quiet through windows that together reach
+  an hour without a break, and writes what runs. A change that runs and
   is not quiet through the window starts its count again; one that does not run has none. A sweep
   whose HQ read or log read fails, or whose log read returns its 1000 lines (it may not reach the
   previous sweep), stops nothing and starts every count again. Counts are the service's memory alone:
