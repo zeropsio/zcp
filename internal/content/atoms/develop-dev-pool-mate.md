@@ -142,7 +142,9 @@ stays unleased.
 1. `zerops_lease action=acquire pools=["<pool>","<pool>"] repo="<https clone url>" branch="<branch>"`
    leases one container per pool, or none. A part added later joins with
    `pool="<pool>"` and the same branch; one already held answers
-   `reused: true`.
+   `reused: true`. An acquire takes one repository: for parts in several
+   repositories, acquire each repository's pools with the same branch, and
+   the leases are one group.
 2. A declared call gives each server started in a lease a `siblingEnv`
    `<VAR>` = the hostname of the branch's lease on that pool, for
    server-side `http://${<VAR>}:<port>` calls. A browser cannot resolve it:
@@ -163,8 +165,11 @@ stays unleased.
    changes in the way is left as it was, named. Restart only what
    `unwatchedServers` lists (runtime entries); declared servers reload by
    themselves.
-4. The parts share one draft on their branch. Open and describe it from any
-   lease of the group (`service="<alias>"`).
+4. The parts share one draft on their branch. Open it from a lease of each
+   repository the parts are in (`service="<alias>"`): the first open makes
+   the draft, and each later open from another repository's lease adds that
+   repository to it, so its one check covers the parts together and its one
+   merge lands them in order. Describe it from any lease of the group.
 5. `zerops_lease action=release branch="<branch>"` releases every lease of
    the branch, or none: unsaved work in one refuses them all.
 
