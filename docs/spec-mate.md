@@ -840,9 +840,9 @@ else in protocol 1 changes.
   database (`VACUUM INTO` a temporary file, renamed), named by the tuple of every migration chain's
   highest applied id, and migrates in one transaction. A server that meets a database newer than
   itself restores the snapshot its own tuple names, or refuses to start when none exists. A candidate
-  deletes its snapshot in the same step as the commit's `cancel` opens admission, and a server without
-  the variable that starts on a database at its own tuple deletes stale snapshots, so a committed
-  migration is never undone by a later restore. zcp still
+  deletes its snapshot in the same step as the commit's `cancel` opens admission, so a committed
+  migration is never undone by a later restore; the server keeps at most one snapshot, replaced when it
+  writes a newer one. zcp depends on neither. zcp still
   never reads, copies, moves or restores the server's state; the snapshot is the server's own.
 - **The version the server runs is zcp's choice** (I6): `zcp service start mate` starts the Mate version
   `~/.zcp/zcp/update.json` names in flight for this boot, else the Mate's `last-good`. The server
