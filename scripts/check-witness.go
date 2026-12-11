@@ -525,16 +525,35 @@ type testEvent struct {
 type runner struct {
 	root string
 	env  []string
+	// bound is a mutated run's -timeout from its package's unmutated wall time (hungBound).
+	bound func(unmutated time.Duration) time.Duration
 	// cacheProg is the GOCACHEPROG argv of a mutated run without its own directory (serveCache);
 	// empty, a mutated run builds into the shared cache.
 	cacheProg []string
 }
 
-// testRun is one `go test -json` run: each test's final action and the output.
+// testRun is one `go test -json` run: each test's final action, the output, the run's wall
+// time and whether its test binary ended itself at -timeout.
 type testRun struct {
 	actions map[string]string
 	output  string
+	wall    time.Duration
+	hung    bool
 }
+
+// hungBound is how long a mutated run's test binary may run before it ends itself as hung: five
+// times its package's unmutated run, plus ten seconds. The mutated binary runs the unmutated
+// one's tests with one line changed, on the same machine under the same load, so a mutant that
+// still finishes takes about as long; the ten seconds cover a run of milliseconds. Without it a
+// mutant that loops runs to go test's own ten minutes and reads as no failure. A slow mutant that
+// would have finished counts as hung: its case did not pass, so it witnesses the line anyway.
+func hungBound(unmutated time.Duration) time.Duration {
+	return 5*unmutated + 10*time.Second
+}
+
+// timedOut opens what the testing package prints when a binary outlives -timeout; test2json then
+// reports only the package's fail, never the running test's.
+const timedOut = "panic: test timed out after "
 
 func (t testRun) failedWithin(title string) bool {
 	for test, action := range t.actions {
@@ -551,9 +570,12 @@ func (t testRun) tail(lines int) string {
 }
 
 // goTest runs one package's selected tests; with a cache directory, a mutated run's builds go
-// there instead of the shared cache.
-func (r runner) goTest(ctx context.Context, pkg, pattern, overlay, cache string) (testRun, error) {
+// there instead of the shared cache; a timeout of 0 leaves go test's default.
+func (r runner) goTest(ctx context.Context, pkg, pattern, overlay, cache string, timeout time.Duration) (testRun, error) {
 	args := []string{"test", "-short", "-count=1", "-json", "-run", pattern}
+	if timeout > 0 {
+		args = append(args, "-timeout", timeout.String())
+	}
 	if overlay != "" {
 		args = append(args, "-overlay", overlay)
 	}
@@ -566,12 +588,14 @@ func (r runner) goTest(ctx context.Context, pkg, pattern, overlay, cache string)
 		}
 		cmd.Env = append(slices.Clone(r.env), "GOCACHEPROG="+strings.Join(argv, " "))
 	}
+	started := time.Now()
 	out, err := cmd.Output()
+	wall := time.Since(started)
 	var exitErr *exec.ExitError
 	if err != nil && !errors.As(err, &exitErr) {
 		return testRun{}, fmt.Errorf("go test %s: %w", pkg, err)
 	}
-	run := testRun{actions: map[string]string{}}
+	run := testRun{actions: map[string]string{}, wall: wall}
 	var text strings.Builder
 	scanner := bufio.NewScanner(bytes.NewReader(out))
 	scanner.Buffer(make([]byte, 1024*1024), 64*1024*1024)
@@ -591,6 +615,7 @@ func (r runner) goTest(ctx context.Context, pkg, pattern, overlay, cache string)
 		return testRun{}, fmt.Errorf("go test %s output: %w", pkg, err)
 	}
 	run.output = text.String()
+	run.hung = strings.Contains(run.output, timedOut)
 	return run, nil
 }
 
@@ -616,7 +641,7 @@ func (r runner) replay(ctx context.Context, items []replayItem) (problems, notes
 	}
 	unmutated := map[string]testRun{}
 	for _, pkg := range sortedKeys(tops) {
-		if unmutated[pkg], err = r.goTest(ctx, pkg, "^("+strings.Join(tops[pkg], "|")+")$", "", ""); err != nil {
+		if unmutated[pkg], err = r.goTest(ctx, pkg, "^("+strings.Join(tops[pkg], "|")+")$", "", "", 0); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -636,9 +661,14 @@ func (r runner) replay(ctx context.Context, items []replayItem) (problems, notes
 			problems = append(problems, where+": the case fails without the mutation.")
 			continue
 		}
-		run, err := r.mutated(ctx, scratch, pkg, item)
+		bound := r.bound(unmutated[pkg].wall)
+		run, err := r.mutated(ctx, scratch, pkg, item, bound)
 		if err != nil {
 			return nil, nil, err
+		}
+		if run.hung {
+			fmt.Fprintf(os.Stderr, "check-witness: replayed red, hung past %s: %s\n", bound.Round(time.Millisecond), where)
+			continue
 		}
 		if run.failedWithin(item.title) {
 			fmt.Fprintf(os.Stderr, "check-witness: replayed red: %s\n", where)
@@ -651,7 +681,7 @@ func (r runner) replay(ctx context.Context, items []replayItem) (problems, notes
 	return problems, notes, nil
 }
 
-func (r runner) mutated(ctx context.Context, scratch, pkg string, item replayItem) (testRun, error) {
+func (r runner) mutated(ctx context.Context, scratch, pkg string, item replayItem, bound time.Duration) (testRun, error) {
 	cache, err := os.MkdirTemp(scratch, "cache-")
 	if err != nil {
 		return testRun{}, fmt.Errorf("replay cache: %w", err)
@@ -676,7 +706,7 @@ func (r runner) mutated(ctx context.Context, scratch, pkg string, item replayIte
 		if err := os.WriteFile(overlay, spec, 0o600); err != nil {
 			return testRun{}, fmt.Errorf("replay overlay: %w", err)
 		}
-		return r.goTest(ctx, pkg, runPattern(item.title), overlay, cache)
+		return r.goTest(ctx, pkg, runPattern(item.title), overlay, cache, bound)
 	}
 	info, err := os.Stat(owner)
 	if err != nil {
@@ -685,7 +715,7 @@ func (r runner) mutated(ctx context.Context, scratch, pkg string, item replayIte
 	if err := os.WriteFile(owner, changed, info.Mode().Perm()); err != nil {
 		return testRun{}, fmt.Errorf("replay mutate owner: %w", err)
 	}
-	run, runErr := r.goTest(ctx, pkg, runPattern(item.title), "", cache)
+	run, runErr := r.goTest(ctx, pkg, runPattern(item.title), "", cache, bound)
 	if err := os.WriteFile(owner, original, info.Mode().Perm()); err != nil {
 		return testRun{}, fmt.Errorf("replay restore %s: %w", item.witness.owner, err)
 	}
@@ -1064,7 +1094,7 @@ func run(ctx context.Context) (int, error) {
 		if err != nil {
 			return 1, err
 		}
-		problems, notes, err = runner{root: g.root, env: env, cacheProg: cacheProg}.replay(ctx, items)
+		problems, notes, err = runner{root: g.root, env: env, cacheProg: cacheProg, bound: hungBound}.replay(ctx, items)
 		if err != nil {
 			return 1, err
 		}

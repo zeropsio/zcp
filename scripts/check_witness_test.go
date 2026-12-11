@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // non-parallel: the git seam cases share one fixture repository and move its
@@ -213,7 +214,7 @@ func replayOne(t *testing.T, title, text string) (string, []string) {
 	if !ok {
 		t.Fatalf("bad witness %q", text)
 	}
-	problems, notes, err := runner{root: root, env: os.Environ()}.replay(t.Context(),
+	problems, notes, err := runner{root: root, env: os.Environ(), bound: hungBound}.replay(t.Context(),
 		[]replayItem{{file: "calc/calc_test.go", title: title, text: text, line: 5, witness: w}})
 	if err != nil {
 		t.Fatal(err)
@@ -251,6 +252,42 @@ func TestReplay_RuntimeReadOwner_RestoredByteIdentical(t *testing.T) {
 	}
 }
 
+// witness: scripts/check-witness.go | if run.hung { → if false {
+func TestReplay_WRHung_LoopingMutantRedAtItsBound(t *testing.T) {
+	// A one-second bound stands in for hungBound, so a looping mutant ends in a second.
+	second := func(time.Duration) time.Duration { return time.Second }
+	for _, tt := range []struct{ name, witness string }{
+		{"loops", "calc/calc.go | return n * 2 → for {}"},
+		{"wrong", "calc/calc.go | return n * 2 → return n * 3"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			root := fixtureModule(t)
+			w, ok := parseWitness(tt.witness)
+			if !ok {
+				t.Fatalf("bad witness %q", tt.witness)
+			}
+			problems, _, err := runner{root: root, env: os.Environ(), bound: second}.replay(t.Context(),
+				[]replayItem{{file: "calc/calc_test.go", title: "TestDouble", text: tt.witness, line: 5, witness: w}})
+			if err != nil || len(problems) != 0 {
+				t.Fatalf("want %q witnessed, got %q, %v", tt.witness, problems, err)
+			}
+		})
+	}
+}
+
+// witness: scripts/check-witness.go | return 5*unmutated + 10*time.Second → return 10 * time.Second
+func TestReplay_WRBound_FiveTimesUnmutatedPlusTenSeconds(t *testing.T) {
+	for _, tt := range []struct{ unmutated, want time.Duration }{
+		{0, 10 * time.Second},
+		{time.Second, 15 * time.Second},
+		{20 * time.Second, 110 * time.Second},
+	} {
+		if got := hungBound(tt.unmutated); got != tt.want {
+			t.Errorf("hungBound(%s) = %s, want %s", tt.unmutated, got, tt.want)
+		}
+	}
+}
+
 // witness: scripts/check-witness.go | if len(r.cacheProg) > 0 && cache != "" { → if false && cache != "" {
 func TestReplay_WRCache_MutantBuildsIntoItsOwnCache(t *testing.T) {
 	root := fixtureModule(t)
@@ -268,7 +305,7 @@ func TestReplay_WRCache_MutantBuildsIntoItsOwnCache(t *testing.T) {
 	text := "calc/calc.go | return n * 2 → return n * 3"
 	w, _ := parseWitness(text)
 	run, err := runner{root: root, env: env, cacheProg: cacheProg}.mutated(t.Context(), t.TempDir(), "./calc",
-		replayItem{file: "calc/calc_test.go", title: "TestDouble", text: text, line: 5, witness: w})
+		replayItem{file: "calc/calc_test.go", title: "TestDouble", text: text, line: 5, witness: w}, 0)
 	if err != nil || !run.failedWithin("TestDouble") {
 		t.Fatalf("want the mutant red, got %v:\n%s", err, run.tail(15))
 	}
