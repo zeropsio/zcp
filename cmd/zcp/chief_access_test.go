@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -17,6 +18,7 @@ func TestChiefAccess_TheChiefHQNamesDecidesWhetherThisProjectServesOrgMode(t *te
 	tests := []struct {
 		name       string
 		mate       string
+		file       string
 		wantChief  bool
 		wantStderr string
 	}{
@@ -24,12 +26,21 @@ func TestChiefAccess_TheChiefHQNamesDecidesWhetherThisProjectServesOrgMode(t *te
 		{name: "a Chief naming another project is no Chief", mate: `{"rev":1,"projectId":"p-me","appId":null,"repos":[],"changes":[],"chief":{"projectId":"p-other"}}`},
 		{name: "no Chief named is no Chief", mate: `{"rev":1,"projectId":"p-me","appId":null,"repos":[],"changes":[],"chief":null}`},
 		{name: "a state HQ did not answer is no Chief, and says so", mate: "", wantStderr: "serving the single-project surface"},
+		{name: "a state file naming this project is the Chief, and HQ is not asked", mate: "", file: `{"link":"linked","chief":{"projectId":"p-me"}}`, wantChief: true},
+		{name: "a state file naming no Chief is no Chief, and HQ is not asked", mate: `{"rev":1,"projectId":"p-me","appId":null,"repos":[],"changes":[],"chief":{"projectId":"p-me"}}`, file: `{"link":"not-linked","chief":null}`},
+		{name: "a state file without chief leaves the Chief to HQ", mate: `{"rev":1,"projectId":"p-me","appId":null,"repos":[],"changes":[],"chief":{"projectId":"p-me"}}`, file: `{"link":"linked","wake":[]}`, wantChief: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			id := hq.Identity{Origin: "https://hq.example.test", Key: "project-key", ProjectID: "p-me"}
-			id.State = hq.NewHQMateStateSource(hqtest.StateHQ(tt.mate, nil), id, filepath.Join(t.TempDir(), "state.json"))
+			path := filepath.Join(t.TempDir(), "state.json")
+			if tt.file != "" {
+				if err := os.WriteFile(path, []byte(tt.file), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			id.State = hq.NewHQMateStateSource(hqtest.StateHQ(tt.mate, nil), id, path)
 			var stderr bytes.Buffer
 
 			chief := chiefAccess(id, &stderr)

@@ -70,6 +70,27 @@ func TestPreviewSweep_MRSleep_AChangeUnusedForAnHourSleeps(t *testing.T) {
 	}
 }
 
+// witness: internal/tools/preview_sleep.go | func sweepAsksBuilds(f sweepFacts) bool { return f.wake && len(f.changes) > 0 } → func sweepAsksBuilds(f sweepFacts) bool { return true }
+// witness: internal/tools/preview_sleep.go | func sweepAsksBuilds(f sweepFacts) bool { return f.wake && len(f.changes) > 0 } → func sweepAsksBuilds(f sweepFacts) bool { return f.wake }
+// witness: internal/tools/preview_sleep.go | func sweepAsksBuilds(f sweepFacts) bool { return f.wake && len(f.changes) > 0 } → func sweepAsksBuilds(f sweepFacts) bool { return len(f.changes) > 0 }
+func TestPreviewSweep_MRSweepRead_ASweepWithNothingToStopAsksHQNothing(t *testing.T) {
+	t.Parallel()
+	running := map[previewChange][]platform.ServiceStack{previewChange(15): {{ID: "apic15-id", Name: "apic15"}}}
+	for _, tc := range []struct {
+		name  string
+		facts sweepFacts
+		asks  bool
+	}{
+		{"a running preview of a Mate that relays wakes", sweepFacts{wake: true, changes: running}, true},
+		{"no running preview", sweepFacts{wake: true, changes: map[previewChange][]platform.ServiceStack{}}, false},
+		{"a state file without wake", sweepFacts{changes: running}, false},
+	} {
+		if asks := sweepAsksBuilds(tc.facts); asks != tc.asks {
+			t.Errorf("%s: asks HQ %t, want %t", tc.name, asks, tc.asks)
+		}
+	}
+}
+
 // witness: internal/tools/preview_sleep.go | if i < 0 || !allDigits(label[i+1:]) { → if true {
 // witness: internal/tools/preview_sleep.go | return host, ok && host != "" && !strings.ContainsFunc → return host, host != "" && !strings.ContainsFunc
 // witness: internal/tools/preview_sleep.go | return host, ok && host != "" && !strings.ContainsFunc(host, func(r rune) bool { return (r < 'a' || r > 'z') && (r < '0' || r > '9') }) → return host, ok && host != ""

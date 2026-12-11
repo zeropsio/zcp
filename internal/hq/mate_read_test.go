@@ -299,3 +299,30 @@ func TestMateStateFile_MSTurn_ATurnIsReadOnlyWhole(t *testing.T) {
 		}
 	}
 }
+
+// witness: internal/hq/mate_state.go | named.chiefs = true → named.chiefs = false
+// witness: internal/hq/mate_state.go | (named.chief == nil || named.chief.ProjectID != "") → true
+// witness: internal/hq/mate_state.go | named.chief = nil → named.chief = &Chief{ProjectID: "p-chief"}
+func TestMateStateFile_MSChief_TheFileNamesTheChiefTheServerHolds(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, doc string
+		want      *Chief
+		ok        bool
+	}{
+		{"a Chief named", `{"link":"linked","chief":{"projectId":"p-chief"}}`, &Chief{ProjectID: "p-chief"}, true},
+		{"no Chief", `{"link":"not-linked","chief":null}`, nil, true},
+		{"a server that holds no Chief value", `{"link":"linked","wake":[]}`, nil, false},
+		{"a Chief without its project", `{"link":"linked","chief":{}}`, nil, false},
+		{"a Chief zcp cannot read", `{"link":"linked","chief":"p-chief"}`, nil, false},
+	} {
+		path := filepath.Join(t.TempDir(), "state.json")
+		if err := os.WriteFile(path, []byte(tc.doc), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		got, ok := NewHQMateStateSource(nil, Identity{}, path).Named().Chief()
+		if ok != tc.ok || (got == nil) != (tc.want == nil) || (got != nil && *got != *tc.want) {
+			t.Errorf("%s: chief %+v (%t), want %+v (%t)", tc.name, got, ok, tc.want, tc.ok)
+		}
+	}
+}

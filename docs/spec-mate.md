@@ -1548,7 +1548,7 @@ The Mate's server keeps `~/.zcp/hq/state.json` at the path its launch environmen
 (`ZCP_MATE_STATE_FILE`, §2.3), replaced whole in one rename: `{ "link": "linked"|"not-linked",
 "reason"?: string, "builds": [string], "merged"?: [string], "ended"?: [string], "closed"?:
 [string], "wake"?: [{ "delivery": string, "number": number }], "turn"?: { "running": boolean,
-"at": string } }`, never a credential. `link` and `reason` are its link's standing. `builds` names the IDs
+"at": string }, "chief"?: { "projectId": string } | null }`, never a credential. `link` and `reason` are its link's standing. `builds` names the IDs
 of the Preview builds HQ delivered for the Mate to take (HQ's `build` delivery), `merged` the
 delivery IDs of the merges HQ delivered (HQ's `merged` delivery: `main` of a repository of the
 Mate's application moved), `ended` the delivery IDs of HQ's `change-ended` deliveries (a change of
@@ -1566,7 +1566,11 @@ person's answer, and `at` when that last changed, RFC 3339 UTC, dated from the M
 that a restart of its server never moves it: while a run works, the latest admission or resumption of
 a working run; otherwise the later of its newest run's end and when its newest waiting run began
 waiting; with no run ever, the creation of its run record. The server replaces the file each time `running` or `at` changes, and
-carries `turn` from its first write while it can read its runs (§2.8f).
+carries `turn` from its first write while it can read its runs (§2.8f). `chief` is the `chief` value the
+server holds from its link (HQ's protocol, *Deliveries and link values*): the project of the Chief the
+Mate answers to, `null` for none. A server writes it from its first write once it holds one, kept from
+an earlier link or heard on this one, and replaces the file with a new one before it restarts zcp on
+it (§2.11). A file without `chief` is a server's that holds none: zcp asks HQ.
 zcp's trigger is a move the file names: on a replacement the Mate's service asks HQ (the Preview
 build watch, §2.8a.6; the preview pass, §2.8e, which also releases settled copies,
 `docs/spec-workflows.md` §8 DP-34) when
@@ -1580,7 +1584,7 @@ its next link until the Mate acknowledges it or it expires after 24 hours (HQ's 
 that expired. Nothing is read on a timer. A file without `merged` is a server's that names no merge:
 zcp asks HQ at each replacement of it. A zcp that reads nothing in the file and asks HQ at each
 replacement keeps working.
-A replacement that changes only `turn` asks HQ nothing; zcp's Mate service reads it for its dev
+A replacement that changes only `turn` or `chief` asks HQ nothing; zcp's Mate service reads it for its dev
 pools (§2.8f). The file names no other move. HQ sends no `state` frame and delivers neither a move of the Mate to
 another application nor a repository's origin moving, a following or an unfollowing (HQ's
 protocol, *Mate link*), so no server can name them; zcp needs neither as a wake. Each bootstrap,
@@ -3288,10 +3292,10 @@ holds as many as it has people who registered one. It lives in its own otherwise
 that person registers as their Chief in HQ; how it links, what the registration is and what it may
 read are §3.11's. zcp serves it in **org mode**.
 
-**Switching it on.** `zcp serve` asks HQ for the Mate's state at start (§2.8);
-a state whose `chief` names this Mate's own project turns org mode on (`runtime.Info.Chief`); while
-HQ does not answer there is no Chief. A registration made or lost later restarts zcp: the Mate's server restarts
-it when the `chief` of its link's `state` frame changes (§3.11), so org mode follows the registration
+**Switching it on.** `zcp serve` reads the state file's `chief` at start (§2.8), and asks HQ for the
+Mate's state only when the file carries none; a `chief` naming this Mate's own project turns org mode on
+(`runtime.Info.Chief`); while neither answers there is no Chief. A registration made or lost later restarts zcp:
+the Mate's server restarts it when its link's `chief` value changes (§3.11), so org mode follows the registration
 both ways. No service variable switches it and no credential of its own exists.
 
 **No write, ever; HQ is the only door.** Org mode's only door to the organization is HQ's Chief read,
@@ -3688,9 +3692,9 @@ a span attribute.
 - A Chief is an ordinary Mate, linked by its own `ZCP_API_KEY` like any other; it has no credential
   of its own. The registration carries no key and no person travels in the Mate's header: HQ finds
   the live registration by the Mate's project key, and its person is the person the Chief belongs to.
-- zcp asks HQ for its Chief (the Mate's state, §2.8) at start and serves org mode (§2.11). HQ sends the
-  Mate a new `state` when the registration changes, and the Mate's server restarts zcp when its
-  `chief` changes, so a Chief that loses its registration or its person's access leaves org mode and
+- zcp reads its Chief from the state file at start, else asks HQ (§2.8), and serves org mode (§2.11). HQ
+  sends the Mate its `chief` value when the registration changes, and the Mate's server restarts zcp
+  when it changes, so a Chief that loses its registration or its person's access leaves org mode and
   a newly registered one enters it. Rotation does not wait for background work; work running at
   rotation is lost.
 - zcp's org-mode reads go to HQ: `POST /api/mate/chief/read` with the Chief's project key, body

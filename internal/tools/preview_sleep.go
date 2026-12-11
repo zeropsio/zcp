@@ -407,9 +407,15 @@ func sleepSweep(ctx context.Context, d devGitDeps, at time.Time, named hq.MateSt
 	return lines
 }
 
+// sweepAsksBuilds reports whether a sweep asks HQ for the Mate's Preview
+// builds: a build holds only a running preview, and a preview stops only
+// while the state file carries `wake`, so a sweep with nothing to stop asks
+// HQ nothing.
+func sweepAsksBuilds(f sweepFacts) bool { return f.wake && len(f.changes) > 0 }
+
 // readSweep reads what a sweep at the time at decides on: the state file's
 // `wake` and `turn` (named), each running change's running preview
-// services, the changes a build holds, the project's processes, the
+// services, the changes a build holds (asked of HQ only when one may stop), the project's processes, the
 // balancer's access log since an hour before at, and each running dev pool
 // of the Mate's parts with its use mark. ok is false when a read the previews need failed; pools
 // whose pairs or marks it could not read are left out.
@@ -430,17 +436,19 @@ func readSweep(ctx context.Context, d devGitDeps, at time.Time, named hq.MateSta
 			facts.changes[change] = append(facts.changes[change], preview.Service)
 		}
 	}
-	state := hqIdentity(d.rt).ReadMate()
-	if err := state.Err(); err != nil {
-		return facts, []string{fmt.Sprintf("could not read the Mate's state: %v", err)}, false
-	}
-	builds, err := state.PreviewBuilds()
-	if err != nil {
-		return facts, []string{fmt.Sprintf("could not read the Mate's Preview builds: %v", err)}, false
-	}
-	for _, build := range builds {
-		if build.State == hq.PreviewBuildQueued || build.State == hq.PreviewBuildBuilding {
-			facts.building[previewChange(build.Number)] = true
+	if sweepAsksBuilds(facts) {
+		state := hqIdentity(d.rt).ReadMate()
+		if err := state.Err(); err != nil {
+			return facts, []string{fmt.Sprintf("could not read the Mate's state: %v", err)}, false
+		}
+		builds, err := state.PreviewBuilds()
+		if err != nil {
+			return facts, []string{fmt.Sprintf("could not read the Mate's Preview builds: %v", err)}, false
+		}
+		for _, build := range builds {
+			if build.State == hq.PreviewBuildQueued || build.State == hq.PreviewBuildBuilding {
+				facts.building[previewChange(build.Number)] = true
+			}
 		}
 	}
 	facts.processes, err = d.client.GetProjectProcessesDirect(ctx, d.rt.ProjectID)

@@ -76,8 +76,14 @@ type MateStateNamed struct {
 	builds, merged, ended, closed []string
 	wake                          []MateWake
 	turn                          MateTurn
-	merges, wakes, turns          bool
+	chief                         *Chief
+	merges, wakes, turns, chiefs  bool
 }
+
+// Chief is the file's `chief`, the Chief value the Mate's server holds from
+// its link (docs/spec-mate.md §2.8): nil for none. ok is false when the file
+// carries none, and then only HQ says which Chief the Mate answers to.
+func (n MateStateNamed) Chief() (chief *Chief, ok bool) { return n.chief, n.chiefs }
 
 // MateTurn is the state file's `turn` (docs/spec-mate.md §2.8): whether a
 // turn runs in the Mate now, and when that last changed.
@@ -112,12 +118,13 @@ func readMateStateNamed(path string) MateStateNamed {
 		return MateStateNamed{}
 	}
 	var file struct {
-		Link   string      `json:"link"`
-		Builds []string    `json:"builds"`
-		Merged *[]string   `json:"merged"`
-		Ended  []string    `json:"ended"`
-		Closed []string    `json:"closed"`
-		Wake   *[]MateWake `json:"wake"`
+		Link   string          `json:"link"`
+		Builds []string        `json:"builds"`
+		Merged *[]string       `json:"merged"`
+		Ended  []string        `json:"ended"`
+		Closed []string        `json:"closed"`
+		Wake   *[]MateWake     `json:"wake"`
+		Chief  json.RawMessage `json:"chief"`
 		Turn   *struct {
 			Running *bool  `json:"running"`
 			At      string `json:"at"`
@@ -129,6 +136,11 @@ func readMateStateNamed(path string) MateStateNamed {
 	named := MateStateNamed{link: file.Link}
 	if file.Wake != nil {
 		named.wake, named.wakes = *file.Wake, true
+	}
+	if len(file.Chief) > 0 && json.Unmarshal(file.Chief, &named.chief) == nil && (named.chief == nil || named.chief.ProjectID != "") {
+		named.chiefs = true
+	} else {
+		named.chief = nil
 	}
 	if file.Turn != nil && file.Turn.Running != nil {
 		if at, err := time.Parse(time.RFC3339Nano, file.Turn.At); err == nil {
