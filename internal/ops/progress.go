@@ -2,6 +2,7 @@ package ops
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -11,71 +12,91 @@ import (
 // ProgressCallback is called by PollProcess to report progress.
 type ProgressCallback func(message string, progress, total float64)
 
-// ProcessGetter is the minimal interface PollProcess needs from a
-// platform client. Both platform.Client and platform.ProjectAdminClient
-// satisfy this structurally, so PollProcess works against either the
-// session-bound Client (existing callers: deploy_ssh, deploy_local,
-// scale, manage, subdomain, import) OR the cross-project
-// ProjectAdminClient (new caller: launch-production mutation pipeline).
-//
-// Extracted to allow launch-production to poll first-deploy processes
-// without duplicating the timeout / progress-coalescing-guard logic.
+// ProcessGetter is what a process wait needs of a platform client: the
+// process, and the project's pushes to read it again on. Both platform.Client
+// and platform.ProjectAdminClient satisfy it, so the one wait serves the
+// bound project and launch-production's cross-project processes alike.
 type ProcessGetter interface {
 	GetProcess(ctx context.Context, processID string) (*platform.Process, error)
+	Pushes(ctx context.Context) (<-chan struct{}, error)
 }
 
-type pollConfig struct {
-	initialInterval time.Duration
-	stepUpInterval  time.Duration
-	stepUpAfter     time.Duration
-	timeout         time.Duration
-	// now and after are the poll's clock (nil: the wall clock); a test drives
-	// them so a poll's timing never depends on machine speed.
-	now   func() time.Time
-	after func(time.Duration) <-chan time.Time
+// waitConfig is how long a wait holds before it gives up.
+type waitConfig struct {
+	timeout time.Duration
 }
 
-func (c pollConfig) clockNow() time.Time {
-	if c.now == nil {
-		return time.Now()
+var processWait = waitConfig{timeout: 10 * time.Minute}
+
+var buildWait = waitConfig{timeout: 15 * time.Minute}
+
+// errWaitUp is a wait whose time ran out before its read was final.
+var errWaitUp = errors.New("the wait is up")
+
+// awaitPushes reads until read reports its answer final, reading again at
+// each of the project's pushes — the session opened at the first read that is
+// not final, whose connect wake covers that read — and once more when the
+// wait is up (errWaitUp). It never reads on a timer: a read follows a change
+// the platform pushed. waiting hears each answer that is not final, after
+// every return the read allows, so a call's progress never trails its answer
+// (the keep-alive owns the gap between them).
+func awaitPushes[T any](
+	ctx context.Context,
+	open func(context.Context) (<-chan struct{}, error),
+	cfg waitConfig,
+	read func() (T, bool, error),
+	waiting func(last T, elapsed time.Duration),
+) (T, error) {
+	start := time.Now()
+	up := time.NewTimer(cfg.timeout)
+	defer up.Stop()
+	session, closeSession := context.WithCancel(ctx)
+	defer closeSession()
+	var wakes <-chan struct{}
+	for {
+		last, final, err := read()
+		if err != nil || final {
+			return last, err
+		}
+		if err := ctx.Err(); err != nil {
+			return last, err
+		}
+		if wakes == nil {
+			if wakes, err = open(session); err != nil {
+				return last, fmt.Errorf("open the project's pushes: %w", err)
+			}
+		}
+		if waiting != nil {
+			waiting(last, time.Since(start))
+		}
+		select {
+		case <-ctx.Done():
+			return last, ctx.Err()
+		case <-up.C:
+			last, final, err = read()
+			if err != nil || final {
+				return last, err
+			}
+			return last, errWaitUp
+		case <-wakes:
+		}
 	}
-	return c.now()
 }
 
-func (c pollConfig) wait(d time.Duration) <-chan time.Time {
-	if c.after == nil {
-		return time.After(d)
-	}
-	return c.after(d)
+// waitProgress is a wait's elapsed share of its time, in percent.
+func waitProgress(elapsed time.Duration, cfg waitConfig) float64 {
+	return min(float64(elapsed)/float64(cfg.timeout)*100, 100)
 }
 
-var defaultPollConfig = pollConfig{
-	initialInterval: 2 * time.Second,
-	stepUpInterval:  5 * time.Second,
-	stepUpAfter:     30 * time.Second,
-	timeout:         10 * time.Minute,
-}
-
-// PollProcess polls a process until terminal state.
+// PollProcess waits for a process to end and answers it.
 // onProgress may be nil (no notifications sent).
-//
-// Accepts ProcessGetter (narrow interface) so the same poll loop serves
-// both bound-project Client and cross-project ProjectAdminClient
-// callers. See type docs for the boundary rationale.
 func PollProcess(
 	ctx context.Context,
 	client ProcessGetter,
 	processID string,
 	onProgress ProgressCallback,
 ) (*platform.Process, error) {
-	return pollProcess(ctx, client, processID, onProgress, defaultPollConfig)
-}
-
-var defaultBuildPollConfig = pollConfig{
-	initialInterval: 1 * time.Second,
-	stepUpInterval:  5 * time.Second,
-	stepUpAfter:     30 * time.Second,
-	timeout:         15 * time.Minute,
+	return pollProcess(ctx, client, processID, onProgress, processWait)
 }
 
 // PollBuild follows the build a deploy started until it ends: the target's
@@ -84,7 +105,7 @@ var defaultBuildPollConfig = pollConfig{
 // deploy — the previous ACTIVE one above all — is never its build, so a
 // search that has not yet indexed the new version cannot pass the old one off
 // as deployed (docs/spec-workflows.md §3.6).
-// A poll that gives up — its timeout, or ctx ending — returns its error beside
+// A wait that gives up — its time, or ctx ending — returns its error beside
 // the build it was following (nil while none showed), so the caller can name it.
 // onProgress may be nil (no notifications sent).
 func PollBuild(
@@ -93,7 +114,7 @@ func PollBuild(
 	result *DeployResult,
 	onProgress ProgressCallback,
 ) (*platform.AppVersionEvent, error) {
-	return pollBuild(ctx, client, result.TargetServiceID, result.buildFrom, onProgress, defaultBuildPollConfig)
+	return pollBuild(ctx, client, result.TargetServiceID, result.buildFrom, onProgress, buildWait)
 }
 
 func pollBuild(
@@ -102,64 +123,35 @@ func pollBuild(
 	serviceStackID string,
 	buildFrom int,
 	onProgress ProgressCallback,
-	cfg pollConfig,
+	cfg waitConfig,
 ) (*platform.AppVersionEvent, error) {
-	start := cfg.clockNow()
-	interval := cfg.initialInterval
-
-	for {
+	read := func() (*platform.AppVersionEvent, bool, error) {
 		versions, err := client.ListServiceAppVersions(ctx, serviceStackID)
 		if err != nil {
-			return nil, fmt.Errorf("poll build for service %s: %w", serviceStackID, err)
+			return nil, false, fmt.Errorf("poll build for service %s: %w", serviceStackID, err)
 		}
-		latest := deployBuild(versions, buildFrom)
-
-		// Terminal states return before onProgress to avoid the Claude Code MCP
-		// JS client race (same-chunk progress+response → "unknown token" error
-		// and transport teardown). See pollProcess for the full rationale.
-		if latest != nil && isBuildTerminal(latest, true) {
-			return latest, nil
-		}
-
-		// Race avoidance — see pollProcess for the full rationale. Every return
-		// path in this loop runs BEFORE onProgress so progress notifications are
-		// always at least one poll interval before any response on the wire.
-		elapsed := cfg.clockNow().Sub(start)
-		if elapsed > cfg.timeout {
-			return latest, platform.NewPlatformError(
-				platform.ErrAPITimeout,
-				fmt.Sprintf("Build for service %s timed out after %s", serviceStackID, cfg.timeout),
-				"Check build status manually with zerops_events",
-			)
-		}
-		if err := ctx.Err(); err != nil {
-			return latest, err
-		}
-		if onProgress != nil {
+		build := deployBuild(versions, buildFrom)
+		return build, build != nil && isBuildTerminal(build, true), nil
+	}
+	var waiting func(*platform.AppVersionEvent, time.Duration)
+	if onProgress != nil {
+		waiting = func(build *platform.AppVersionEvent, elapsed time.Duration) {
 			status := "waiting"
-			if latest != nil {
-				status = latest.Status
+			if build != nil {
+				status = build.Status
 			}
-			progress := float64(elapsed) / float64(cfg.timeout) * 100
-			if progress > 100 {
-				progress = 100
-			}
-			onProgress(
-				fmt.Sprintf("Build %s: %s", serviceStackID, status),
-				progress, 100,
-			)
-		}
-
-		if elapsed > cfg.stepUpAfter {
-			interval = cfg.stepUpInterval
-		}
-
-		select {
-		case <-ctx.Done():
-			return latest, ctx.Err()
-		case <-cfg.wait(interval):
+			onProgress(fmt.Sprintf("Build %s: %s", serviceStackID, status), waitProgress(elapsed, cfg), 100)
 		}
 	}
+	build, err := awaitPushes(ctx, client.Pushes, cfg, read, waiting)
+	if errors.Is(err, errWaitUp) {
+		return build, platform.NewPlatformError(
+			platform.ErrAPITimeout,
+			fmt.Sprintf("Build for service %s timed out after %s", serviceStackID, cfg.timeout),
+			"Check build status manually with zerops_events",
+		)
+	}
+	return build, err
 }
 
 // deployBuild is the deploy's build among a service's versions: the newest
@@ -230,108 +222,43 @@ func isBuildInProgress(status string) bool {
 		return false
 	}
 }
-
 func pollProcess(
 	ctx context.Context,
 	client ProcessGetter,
 	processID string,
 	onProgress ProgressCallback,
-	cfg pollConfig,
+	cfg waitConfig,
 ) (*platform.Process, error) {
-	start := cfg.clockNow()
-	interval := cfg.initialInterval
-
-	for {
+	read := func() (*platform.Process, bool, error) {
 		proc, err := client.GetProcess(ctx, processID)
 		if err != nil {
-			return nil, fmt.Errorf("poll process %s: %w", processID, err)
+			return nil, false, fmt.Errorf("poll process %s: %w", processID, err)
 		}
-
-		// Race avoidance — every return path in this loop runs BEFORE onProgress.
-		//
-		// User-visible symptom this prevents: recurring "shutdown: client
-		// disconnected (err=<nil>)" entries in ~/.zcp/serve.log appearing
-		// shortly after a long-running poll completes (manage/scale/delete/
-		// subdomain/import/deploy). PRE-FIX: the iteration that detected
-		// timeout emitted progress, then ~µs later returned the error response;
-		// PRE-FIX measured gap = 1.7–4.9µs; POST-FIX gap = ≥ initialInterval
-		// (1–5s). The bug crashed an interactive Claude session at exactly the
-		// 10-min mark on 2026-04-25 (zerops_manage start appdev) — see commit
-		// log for the full forensics.
-		//
-		// Mechanism: Claude Code's MCP TS client has a documented race
-		// (modelcontextprotocol/typescript-sdk #245-class) where _onresponse
-		// synchronously deletes the progress handler while _onnotification
-		// dispatches via microtask. If a progress notification and its tool
-		// response land in the same stdin data chunk, the microtask fires after
-		// the delete and the client errors with "Received a progress notification
-		// for an unknown token", tearing down the stdio transport. Empirically
-		// reproduced 7/7 times in 2026-04 testing against mcptest with 200ms-
-		// interval progress; pinned by TestPollProcess_TimeoutSkipsProgressEmit
-		// and TestPollBuild_TimeoutSkipsProgressEmit.
-		//
-		// Return paths handled:
-		//   - terminal status (this if-block)
-		//   - timeout (below, before onProgress)
-		//   - ctx canceled at iteration boundary (below, before onProgress)
-		//   - ctx canceled during interval wait (post-emit select; gap is the
-		//     remaining wait, ≥ a few ms in practice — corner case accepted)
-		//
-		// If recurrence is suspected:
-		//  1. Confirm symptom — is the disconnect closely following a long poll?
-		//     Look for "shutdown: client disconnected" in ~/.zcp/serve.log with
-		//     uptime matching cfg.timeout (10m/15m by default).
-		//  2. Run the pinning tests:
-		//       go test -run "TestPoll(Process|Build)_TimeoutSkipsProgressEmit" \
-		//             ./internal/ops/ -count=1
-		//     Failure = workaround was reverted; gap is back in microseconds.
-		//  3. Audit new emit sites — grep "Session.NotifyProgress\|onProgress("
-		//     across internal/. The only choke-point is convert.go::
-		//     buildProgressCallback fed exclusively by pollProcess/pollBuild;
-		//     any new direct caller is a regression risk.
-		//  4. Reproduce upstream race independently — build a minimal go-sdk
-		//     server tool that emits progress every 200ms then returns a
-		//     non-nil result; drive it via interactive Claude Code; observe
-		//     "client disconnected" within ~ms of tool completion.
-		if !IsProcessLive(proc.Status) {
-			return proc, nil
-		}
-
-		now := cfg.clockNow()
-		elapsed := now.Sub(start)
-		if elapsed > cfg.timeout {
-			return nil, platform.NewPlatformError(
-				platform.ErrAPITimeout,
-				fmt.Sprintf("Process %s timed out after %s", processID, cfg.timeout),
-				"Check process status manually with zerops_process",
-			)
-		}
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		if onProgress != nil {
-			progress := float64(elapsed) / float64(cfg.timeout) * 100
-			if progress > 100 {
-				progress = 100
-			}
+		return proc, !IsProcessLive(proc.Status), nil
+	}
+	var waiting func(*platform.Process, time.Duration)
+	if onProgress != nil {
+		waiting = func(proc *platform.Process, elapsed time.Duration) {
 			message := "Process " + processID + ": " + proc.Status
 			if v := proc.AppVersion; v != nil {
 				message += ", app version " + v.ID + " " + v.Status
 			}
-			message += ProcessElapsedSuffix(proc, now)
-			onProgress(message, progress, 100)
-		}
-
-		if elapsed > cfg.stepUpAfter {
-			interval = cfg.stepUpInterval
-		}
-
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-cfg.wait(interval):
+			message += ProcessElapsedSuffix(proc, time.Now())
+			onProgress(message, waitProgress(elapsed, cfg), 100)
 		}
 	}
+	proc, err := awaitPushes(ctx, client.Pushes, cfg, read, waiting)
+	switch {
+	case errors.Is(err, errWaitUp):
+		return nil, platform.NewPlatformError(
+			platform.ErrAPITimeout,
+			fmt.Sprintf("Process %s timed out after %s", processID, cfg.timeout),
+			"Check process status manually with zerops_process",
+		)
+	case err != nil:
+		return nil, err
+	}
+	return proc, nil
 }
 
 // ProcessElapsedSuffix reports whole seconds since the process started. A

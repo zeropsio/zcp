@@ -5,7 +5,9 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/platform"
@@ -26,8 +28,6 @@ func TestPollProcess_WaitsThroughRollbackingCanceling(t *testing.T) {
 		platform.ProcessStatusFailed,
 	)
 	cfg := testConfig()
-	cfg.stepUpInterval = time.Millisecond
-	cfg.stepUpAfter = time.Second
 	cfg.timeout = 2 * time.Second
 	proc, err := pollProcess(context.Background(), seq, "proc-1", nil, cfg)
 	if err != nil {
@@ -71,23 +71,8 @@ func newSequencer(statuses ...string) *platform.Mock {
 	return mock
 }
 
-func testConfig() pollConfig {
-	cfg := pollConfig{
-		initialInterval: 1 * time.Millisecond,
-		stepUpInterval:  2 * time.Millisecond,
-		stepUpAfter:     5 * time.Millisecond,
-		timeout:         50 * time.Millisecond,
-	}
-	// Each wait advances exactly its interval, independent of machine speed.
-	now := time.Unix(0, 0)
-	cfg.now = func() time.Time { return now }
-	cfg.after = func(d time.Duration) <-chan time.Time {
-		now = now.Add(d)
-		fired := make(chan time.Time, 1)
-		fired <- now
-		return fired
-	}
-	return cfg
+func testConfig() waitConfig {
+	return waitConfig{timeout: 50 * time.Millisecond}
 }
 
 func TestPollProcess_ImmediateFinish(t *testing.T) {
@@ -597,20 +582,6 @@ func TestPollBuild_PublicFunction(t *testing.T) {
 	}
 }
 
-func TestDefaultBuildPollConfig_Intervals(t *testing.T) {
-	t.Parallel()
-
-	if defaultBuildPollConfig.initialInterval != 1*time.Second {
-		t.Errorf("initialInterval = %v, want 1s", defaultBuildPollConfig.initialInterval)
-	}
-	if defaultBuildPollConfig.stepUpInterval != 5*time.Second {
-		t.Errorf("stepUpInterval = %v, want 5s", defaultBuildPollConfig.stepUpInterval)
-	}
-	if defaultBuildPollConfig.stepUpAfter != 30*time.Second {
-		t.Errorf("stepUpAfter = %v, want 30s", defaultBuildPollConfig.stepUpAfter)
-	}
-}
-
 // errorAs is a test helper that wraps errors.As to avoid importing errors.
 func errorAs(err error, target any) bool {
 	if t, ok := target.(**platform.PlatformError); ok {
@@ -761,107 +732,6 @@ func TestPollProcess_PublicFunction(t *testing.T) {
 	}
 }
 
-// TestPollProcess_TimeoutSkipsProgressEmit pins the same-chunk progress+response
-// race fix: the iteration that detects timeout MUST NOT call onProgress before
-// returning the timeout error, otherwise the progress notification and the
-// error response can be coalesced into a single stdin chunk on the Claude Code
-// MCP TS client and trigger "Received a progress notification for an unknown
-// token" → transport teardown (empirically reproduced 7/7 with a stripped-down
-// mcptest server emitting progress immediately before the response).
-func TestPollProcess_TimeoutSkipsProgressEmit(t *testing.T) {
-	t.Parallel()
-
-	seq := newSequencer("PENDING") // never terminates → forces timeout path
-	ctx := context.Background()
-
-	cfg := testConfig()
-	cfg.initialInterval = 5 * time.Millisecond
-	cfg.stepUpInterval = 5 * time.Millisecond
-	cfg.stepUpAfter = 20 * time.Millisecond
-	cfg.timeout = 30 * time.Millisecond
-
-	var mu sync.Mutex
-	var lastEmit time.Time
-	cb := func(_ string, _, _ float64) {
-		mu.Lock()
-		defer mu.Unlock()
-		lastEmit = cfg.clockNow()
-	}
-
-	start := cfg.clockNow()
-	_, err := pollProcess(ctx, seq, "proc-1", cb, cfg)
-	returned := cfg.clockNow()
-
-	if err == nil {
-		t.Fatal("expected timeout error, got nil")
-	}
-
-	mu.Lock()
-	lastEmitCopy := lastEmit
-	mu.Unlock()
-	if lastEmitCopy.IsZero() {
-		t.Fatal("expected at least one progress emit during the loop")
-	}
-
-	gap := returned.Sub(lastEmitCopy)
-	// The fix moves timeout check before onProgress, so the iteration that
-	// detects timeout returns without emitting. Last emit was therefore on a
-	// prior in-progress iteration, ≥ initialInterval before timeout fired.
-	minGap := cfg.initialInterval
-	if gap < minGap {
-		t.Errorf("race window: last progress emitted only %v before return (want ≥ %v); the timeout iteration is emitting progress immediately before responding, which is the bug — see internal/ops/progress.go header comment. start=%v lastEmit=%v returned=%v",
-			gap, minGap, start, lastEmitCopy, returned)
-	}
-}
-
-// TestPollBuild_TimeoutSkipsProgressEmit — same race fix invariant for builds.
-func TestPollBuild_TimeoutSkipsProgressEmit(t *testing.T) {
-	t.Parallel()
-
-	// Always return one BUILDING event to keep poll going.
-	mock := platform.NewMock().WithAppVersionEvents([]platform.AppVersionEvent{{
-		ID:             "ev-1",
-		ServiceStackID: "ss-1",
-		Status:         "BUILDING",
-		Sequence:       1,
-	}})
-
-	cfg := testConfig()
-	cfg.initialInterval = 5 * time.Millisecond
-	cfg.stepUpInterval = 5 * time.Millisecond
-	cfg.stepUpAfter = 20 * time.Millisecond
-	cfg.timeout = 30 * time.Millisecond
-
-	var mu sync.Mutex
-	var lastEmit time.Time
-	cb := func(_ string, _, _ float64) {
-		mu.Lock()
-		defer mu.Unlock()
-		lastEmit = cfg.clockNow()
-	}
-
-	ctx := context.Background()
-	_, err := pollBuild(ctx, mock, "ss-1", 0, cb, cfg)
-	returned := cfg.clockNow()
-
-	if err == nil {
-		t.Fatal("expected timeout error, got nil")
-	}
-
-	mu.Lock()
-	lastEmitCopy := lastEmit
-	mu.Unlock()
-	if lastEmitCopy.IsZero() {
-		t.Fatal("expected at least one progress emit during the loop")
-	}
-
-	gap := returned.Sub(lastEmitCopy)
-	minGap := cfg.initialInterval
-	if gap < minGap {
-		t.Errorf("race window in pollBuild: last progress emitted only %v before return (want ≥ %v)", gap, minGap)
-	}
-}
-
 // witness: internal/ops/progress.go | if versions[i].Sequence < buildFrom { → if versions[i].Sequence < 0 {
 func TestPollBuild_BWOwn_OlderActiveVersion_NotTheDeploysBuild(t *testing.T) {
 	t.Parallel()
@@ -894,4 +764,67 @@ func TestPollBuild_BWOwn_OlderActiveVersion_NotTheDeploysBuild(t *testing.T) {
 			}
 		})
 	}
+}
+
+// witness: internal/ops/progress.go | case <-wakes: → case <-time.After(time.Millisecond):
+func TestPollProcess_BWPush_ReadsAgainOnlyOnAPush(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		push      bool
+		wantReads int
+		wantErr   bool
+	}{
+		{"a push after the process ended wakes the read that answers it", true, 2, false},
+		{"no push: one more read when the time is up", false, 2, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				pushes := make(chan struct{})
+				mock := &countedReads{Mock: platform.NewMock().WithPushes(pushes).
+					WithProcess(&platform.Process{ID: "proc-1", Status: platform.ProcessStatusRunning})}
+				type answer struct {
+					proc *platform.Process
+					err  error
+				}
+				done := make(chan answer, 1)
+				go func() {
+					proc, err := pollProcess(t.Context(), mock, "proc-1", nil, waitConfig{timeout: 10 * time.Minute})
+					done <- answer{proc, err}
+				}()
+				time.Sleep(5 * time.Minute)
+				synctest.Wait()
+				if got := int(mock.reads.Load()); got != 1 {
+					t.Fatalf("reads in five quiet minutes = %d, want 1", got)
+				}
+				if tt.push {
+					mock.WithProcess(&platform.Process{ID: "proc-1", Status: platform.ProcessStatusFinished})
+					pushes <- struct{}{}
+				}
+				got := <-done
+				if reads := int(mock.reads.Load()); reads != tt.wantReads {
+					t.Errorf("reads = %d, want %d", reads, tt.wantReads)
+				}
+				if (got.err != nil) != tt.wantErr {
+					t.Fatalf("err = %v, want error %v", got.err, tt.wantErr)
+				}
+				if !tt.wantErr && got.proc.Status != platform.ProcessStatusFinished {
+					t.Errorf("status = %s, want FINISHED", got.proc.Status)
+				}
+			})
+		})
+	}
+}
+
+// countedReads counts the process reads a wait makes.
+type countedReads struct {
+	*platform.Mock
+	reads atomic.Int32
+}
+
+func (c *countedReads) GetProcess(ctx context.Context, id string) (*platform.Process, error) {
+	c.reads.Add(1)
+	return c.Mock.GetProcess(ctx, id)
 }

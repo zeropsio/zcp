@@ -11,7 +11,7 @@ import (
 )
 
 // waitTotalBudget bounds a single zerops_process action="wait" call. Matches the
-// build-poll horizon (defaultBuildPollConfig) — long enough for a real build to
+// build wait's horizon (buildWait) — long enough for a real build to
 // finish, short enough that a wedged op returns a soft "still running" the agent
 // can re-call rather than hanging the session. Progress notifications keep the
 // MCP connection alive across it (same as the deploy/import long-polls).

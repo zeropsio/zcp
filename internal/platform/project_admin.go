@@ -68,6 +68,8 @@ type ProjectAdminClient interface {
 
 	// GetProcess fetches an async process state. Wraps existing infra.
 	GetProcess(ctx context.Context, processID string) (*Process, error)
+	// Pushes is Client.Pushes for the org the launch key works in.
+	Pushes(ctx context.Context) (<-chan struct{}, error)
 
 	// DeleteProject initiates an async project delete. Returns the
 	// delete-process; caller polls via GetProcess.

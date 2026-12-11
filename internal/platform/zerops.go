@@ -40,6 +40,8 @@ type ZeropsClient struct {
 	env sdkBase.Environment
 	// key is the key's source, asked on every request (keyTransport).
 	key func() string
+	// apiHost is the endpoint's host, where the realtime channel is (Pushes).
+	apiHost string
 
 	mu            sync.Mutex // guards cachedID/cachedTokenID lazy init with retry on error
 	cachedID      string
@@ -85,7 +87,8 @@ func NewProjectClient(ctx context.Context, token, apiHost, projectID string) (*Z
 // newZeropsClientOn builds the client on a given HTTP client, presenting the
 // key that key gives on each request.
 func newZeropsClientOn(key func() string, endpoint string, httpClient *http.Client) *ZeropsClient {
-	z := &ZeropsClient{key: key}
+	host := strings.TrimPrefix(strings.TrimPrefix(endpoint, "https://"), "http://")
+	z := &ZeropsClient{key: key, apiHost: strings.TrimSuffix(host, "/")}
 	base := httpClient.Transport
 	if base == nil {
 		base = http.DefaultTransport

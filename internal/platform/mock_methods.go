@@ -227,6 +227,27 @@ func (m *Mock) ListServiceAppVersions(_ context.Context, serviceID string) ([]Ap
 	return out, nil
 }
 
+// Pushes answers the channel WithPushes seeded, else one that is always
+// awake: a wait reads again at once, as if the platform pushed each time.
+func (m *Mock) Pushes(_ context.Context) (<-chan struct{}, error) {
+	m.trackCall("Pushes")
+	if err := m.getError("Pushes"); err != nil {
+		return nil, err
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if m.pushes != nil {
+		return m.pushes, nil
+	}
+	return alwaysAwake(), nil
+}
+
+func alwaysAwake() <-chan struct{} {
+	wakes := make(chan struct{})
+	close(wakes)
+	return wakes
+}
+
 // NextAppVersionSequence answers as if the deploy under test had not yet
 // pushed: tests seed the platform as it stands after that deploy, so the
 // newest version of the service's direct list (ListServiceAppVersions) is

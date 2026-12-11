@@ -93,6 +93,11 @@ type Client interface {
 
 	// Process
 	GetProcess(ctx context.Context, processID string) (*Process, error)
+	// Pushes opens a session on the project's realtime channel for as long
+	// as ctx lives and answers a wake after it connects and after each push
+	// of the project's services or processes (watch.Wakes): a waiter reads
+	// again on a wake, never on a timer.
+	Pushes(ctx context.Context) (<-chan struct{}, error)
 	CancelProcess(ctx context.Context, processID string) (*Process, error)
 	CancelAppVersionBuild(ctx context.Context, appVersionID string) error
 

@@ -261,7 +261,7 @@ func TestPollDeployBuild_NamesTheBuildItFollowed(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				client := platform.NewMock().WithAppVersionEvents([]platform.AppVersionEvent{{
 					ID: "av-ours", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: tt.status, Sequence: 1,
-				}})
+				}}).WithPushes(make(chan struct{})) // a build that runs on pushes nothing
 				ctx := t.Context()
 				if tt.giveUp {
 					var cancel context.CancelFunc

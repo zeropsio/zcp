@@ -18,9 +18,9 @@ import (
 const keepAliveInterval = 15 * time.Second
 
 // keepAliveGap is the least time between a call's last progress notification
-// and its response — the same race pollProcess documents: a progress
-// notification and its response in one stdin chunk tear down Claude Code's MCP
-// transport.
+// and its response: a progress notification and its response in one stdin
+// chunk tear down Claude Code's MCP transport (its client deletes the progress
+// handler on the response before the notification's microtask runs).
 const keepAliveGap = time.Second
 
 // keepAlive returns the middleware pair that owns a tools/call's progress

@@ -337,6 +337,11 @@ func (m *MockProjectAdminClient) GetProjectEnvKeys(_ context.Context, projectID 
 }
 
 // GetProcess implements ProjectAdminClient.
+// Pushes wakes every read at once, as if the platform pushed each time.
+func (m *MockProjectAdminClient) Pushes(_ context.Context) (<-chan struct{}, error) {
+	return alwaysAwake(), nil
+}
+
 func (m *MockProjectAdminClient) GetProcess(_ context.Context, processID string) (*Process, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

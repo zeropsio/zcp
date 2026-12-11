@@ -80,6 +80,8 @@ type Mock struct {
 	// (non-ES) app-version list per service ID (R2 artifact/container
 	// facts). Distinct from appVersionEvents (SearchAppVersions, ES).
 	serviceAppVersions map[string][]AppVersionEvent
+	// pushes answers Pushes (WithPushes); nil wakes every read at once.
+	pushes chan struct{}
 	// redeployAppVersionProcess is the process RedeployAppVersion
 	// returns; nil → a default PENDING stack.deploy process is
 	// synthesized so unseeded tests still get a pollable shape.
@@ -202,6 +204,15 @@ func (m *Mock) WithAppVersionZeropsYaml(appVersionID, yaml string) *Mock {
 // WithAppVersionEvents (which backs the ES-backed SearchAppVersions).
 // Callers key off index 0 as newest, mirroring the real client's
 // newest-first-by-sequence contract; seed already in that order.
+// WithPushes makes Pushes answer pushes: a test sends a wake on it when the
+// platform would push. Unseeded, every read is woken at once.
+func (m *Mock) WithPushes(pushes chan struct{}) *Mock {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.pushes = pushes
+	return m
+}
+
 func (m *Mock) WithServiceAppVersions(serviceID string, events []AppVersionEvent) *Mock {
 	m.mu.Lock()
 	defer m.mu.Unlock()
