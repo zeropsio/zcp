@@ -193,8 +193,10 @@ CI runs on pushes to exactly `main`, on pull requests, and on
 manual dispatch. Ordinary worktree pushes do not start CI. CI builds every target
 platform, vets the default and build-tagged packages, lints and checks witness
 lines, and runs T1 as a blocking job; it runs no other test. Every other test
-suite runs only in the dispatch-only `Tests` workflow (`.github/workflows/tests.yml`).
-Decision: T1 runs whole in the gate and in every CI run and blocks; every other test suite runs only when the owner explicitly asks (d_49d930af).
+suite runs in the `Tests` workflow (`.github/workflows/tests.yml`) after each
+push to `main` and on dispatch; it blocks no landing or release, and a red run
+is fixed forward.
+Decision: T1 runs whole in the gate and in every CI run and blocks; every other test suite runs after each push to `main` and blocks nothing (d_49d930af).
 
 Preparation hydrates knowledge once, restores tracked overrides, and publishes the
 six embedded knowledge trees as one immutable archive identified by source commit,

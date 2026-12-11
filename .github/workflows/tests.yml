@@ -1,10 +1,18 @@
 name: Tests
 
-# Test suites run only when the owner explicitly asks: dispatch this workflow
-# by hand. No push, pull request or schedule starts it, and no release needs it.
+# Every test suite runs after each push to main, so a test that rots shows on
+# main the same day; a red run is fixed forward like any CI red. It blocks
+# nothing: no release needs it, and the landing gate runs T1 only. It can
+# also be dispatched by hand.
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
+
+concurrency:
+  group: tests-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -52,8 +60,10 @@ jobs:
           ZCP_JS_REQUIRED: '1'
         run: go test -race ./... -count=1
 
-      # Replay of new short-test witnesses since main (scripts/check-witness.go --replay).
+      # Replay of new short-test witnesses since main (scripts/check-witness.go --replay);
+      # a dispatched branch only: a push to main leaves no range to replay.
       - name: Witness replay
+        if: github.event_name == 'workflow_dispatch'
         run: go run scripts/check-witness.go --base origin/main --head "$GITHUB_SHA" --replay
 
       - name: Live Git transport bounds

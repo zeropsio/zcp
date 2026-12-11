@@ -61,7 +61,7 @@ L1 `platform/` → L2 `topology/` → L3 peers `workflow/` + `ops/` → L4 `cmd/
 
 ## Tests
 
-`scripts/gate` replays new witnesses, rejects new untagged cases outside units, and runs lint, vet, build and T1 (`go run ./scripts/t1`). An ID in `*_SENTENCES.md` names one untagged `Test*` whose second `_` segment is the ID without hyphens, case-insensitive (`SV-READY` ↔ `TestStandupVerdict_SVReady_…`). Run other tests only at a maintainer's request (`make test*`, `scripts/check-changed.sh --tests`, or the manual `Tests` workflow).
+`scripts/gate` replays new witnesses, rejects new untagged cases outside units, and runs lint, vet, build and T1 (`go run ./scripts/t1`). An ID in `*_SENTENCES.md` names one untagged `Test*` whose second `_` segment is the ID without hyphens, case-insensitive (`SV-READY` ↔ `TestStandupVerdict_SVReady_…`). The `Tests` workflow runs every other suite after each push to `main`, blocking nothing; fix a red run forward. Run other tests locally only at a maintainer's request (`make test*`, `scripts/check-changed.sh --tests`).
 
 Write table-driven `Test{Op}_{Scenario}_{Result}` cases and honor `testing.Short()` in long tests. Use `t.Parallel()` only with safe global state. `scripts/check-witness.go` checks witness lines and drop trailers for staged commits and pushed ranges. New tool → also `annotations_test.go`.
 
