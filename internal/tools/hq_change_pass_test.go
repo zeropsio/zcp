@@ -690,7 +690,7 @@ func TestLeaseStatus_MergedBranchSaysSo_NotNoChangeYet(t *testing.T) {
 	lab.snapshotMate(t.Context())
 	views := []ops.LeaseView{{Alias: told, Branch: "fix-login"}, {Alias: unseen, Branch: "add-signup"}}
 
-	got := leaseGroupChanges(lab.stateDir, views, func() hq.MateRead { return hqIdentity(lab.rt).ReadMate() })
+	got := leaseGroupChanges(lab.stateDir, views, func() hq.MateRead { return hqIdentity(lab.rt).ReadMate(hq.MatePartChanges) })
 
 	for _, want := range []string{"group appdev@fix-login: change #1 merged — release this lease", "group appdev@add-signup: change #2 merged — release this lease", "or start new work from main"} {
 		if !strings.Contains(got, want) {
@@ -743,7 +743,7 @@ func TestLeaseRelease_ResultNamesTheReleasedBranchsChange(t *testing.T) {
 
 	got := leaseReleaseChanges(lab.stateDir, views, func() hq.MateRead {
 		reads++
-		return hqIdentity(lab.rt).ReadMate()
+		return hqIdentity(lab.rt).ReadMate(hq.MatePartChanges)
 	})
 
 	for _, want := range []string{"group appdev@fix-login: change #1 merged", kept, ops.LeaseReleaseBranchCall("fix-login", "", false),

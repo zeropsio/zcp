@@ -96,7 +96,7 @@ func KeepMatePreviewBuild(ctx context.Context, env func() func(string) string, s
 		return
 	}
 	o := previewObserver{read: func() hq.MateRead {
-		return hqIdentity(runtime.DetectFrom(env())).ReadMate()
+		return hqIdentity(runtime.DetectFrom(env())).ReadMate(hq.MatePartRepos, hq.MatePartPreviewBuilds)
 	}, mains: mains, log: log, deps: liveDevGitDeps(env, log), jobs: make(map[string]*previewJob),
 		retry: make(chan previewRetry), done: make(chan previewDone)}
 	o.run(ctx, stateRead, standupDone)

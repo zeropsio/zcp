@@ -63,7 +63,9 @@ func (l *hqLab) gitConfig(key string) string {
 func (l *hqLab) mateStart() []string {
 	l.t.Helper()
 	l.snapshotMate(l.t.Context())
-	lines, _ := startDevGit(l.t.Context(), l.hq.srv.Client(), l.ssh, l.rt, l.stateDir, lazySelf(hqIdentity(l.rt).ReadMate))
+	lines, _ := startDevGit(l.t.Context(), l.hq.srv.Client(), l.ssh, l.rt, l.stateDir, lazySelf(func() hq.MateRead {
+		return hqIdentity(l.rt).ReadMate(hq.MatePartRepos)
+	}))
 	return lines
 }
 
@@ -159,7 +161,7 @@ func TestMateService_AStartThatDidNotSettleIsTakenAgainOnlyOnceItsWaitIsOver(t *
 	}
 
 	stateRead := make(chan hq.MateRead, 1)
-	stateRead <- hqIdentity(lab.rt).ReadMate()
+	stateRead <- hqIdentity(lab.rt).ReadMate(hq.MatePartRepos, hq.MatePartChanges, hq.MatePartInventoryBranches)
 	keepMateDevGit(t.Context(), deps, started, devGitRetryClock{ticks, func(bool) {}}, stateRead, func(string) {})
 
 	if sessions[2] != sessions[1] {
@@ -178,13 +180,13 @@ func TestMateService_SettledGitStopsItsClockUntilAStateChangeNeedsARetry(t *test
 	ticks := make(chan time.Time)
 	receipts := make(chan bool, 2)
 	stateRead := make(chan hq.MateRead, 1)
-	stateRead <- hqIdentity(lab.rt).ReadMate()
+	stateRead <- hqIdentity(lab.rt).ReadMate(hq.MatePartRepos, hq.MatePartChanges, hq.MatePartInventoryBranches)
 	clock := devGitRetryClock{ticks, func(armed bool) {
 		if len(receipts) == 0 {
 			// A read handed after the start names an origin connected while the dev service is down.
 			lab.hq.keepOn(hq.RepoOrigin{URL: "https://github.com/acme/app", Mode: hq.OriginOnGitHub})
 			lab.snapshotMate(t.Context())
-			stateRead <- hqIdentity(lab.rt).ReadMate()
+			stateRead <- hqIdentity(lab.rt).ReadMate(hq.MatePartRepos, hq.MatePartChanges, hq.MatePartInventoryBranches)
 		}
 		receipts <- armed
 	}}
@@ -316,7 +318,7 @@ func TestMateService_EveryCommandOnADevServiceIsBounded(t *testing.T) {
 	client.Transport = transport
 	synctest.Test(t, func(t *testing.T) {
 		stateRead := make(chan hq.MateRead, 1)
-		stateRead <- hqIdentity(lab.rt).ReadMate()
+		stateRead <- hqIdentity(lab.rt).ReadMate(hq.MatePartRepos, hq.MatePartChanges, hq.MatePartInventoryBranches)
 		keepMateDevGit(t.Context(), deps, time.Time{}, devGitRetryClock{ticks, func(bool) {}}, stateRead, func(string) {})
 	})
 

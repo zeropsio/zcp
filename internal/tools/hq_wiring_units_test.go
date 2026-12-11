@@ -185,7 +185,9 @@ func TestWireHQPair_HWBranch_ReportsGitFailureOrNamedRefusal(t *testing.T) {
 			}
 			ssh := &branchFailureSSH{output: tc.output, status: tc.status}
 
-			got := wireHQPair(t.Context(), httpClient, ssh, rt, stateDir, hqc, lazySelf(hqc.ReadMate), meta, "appdev")
+			got := wireHQPair(t.Context(), httpClient, ssh, rt, stateDir, hqc, lazySelf(func() hq.MateRead {
+				return hqc.ReadMate(hq.MatePartRepos)
+			}), meta, "appdev")
 
 			if got.line != tc.wantLine {
 				t.Errorf("line = %q, want %q", got.line, tc.wantLine)
@@ -253,7 +255,7 @@ func TestMirrorPass_HWMirrorUnread_KeepsTheMirrorTold(t *testing.T) {
 		mate := `{"rev":1,"projectId":"p1","appId":"app-1","repos":` + repos + `,"changes":[],"chief":null}`
 		id := hq.Identity{Origin: "https://hq.example", Key: "unit-key", ProjectID: "p1"}
 		source := hq.NewHQMateStateSource(hqtest.StateHQ(mate, nil), id, filepath.Join(stateDir, "mate.json"))
-		state, err := source.Read().State()
+		state, err := source.Read(hq.MatePartRepos).State()
 		if err != nil {
 			t.Fatal(err)
 		}

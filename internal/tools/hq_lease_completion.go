@@ -233,7 +233,9 @@ func followLeaseSettlement(ctx context.Context, d devGitDeps, self func() hq.Mat
 	if read.Err() != nil {
 		return []string{read.Standing()}
 	}
-	lines := releaseSettledLeases(ctx, d.stateDir, read, hqc.ReadMate, d.release)
+	lines := releaseSettledLeases(ctx, d.stateDir, read, func() hq.MateRead {
+		return hqc.ReadMate(hq.MatePartInventoryBranches)
+	}, d.release)
 	if d.client != nil && d.ssh != nil {
 		if err := pruneSettledBranches(ctx, d, hqc.Address(), read); err != nil {
 			lines = append(lines, fmt.Sprintf("settled Git branches: %v", err))

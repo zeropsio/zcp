@@ -121,7 +121,7 @@ func handleOpenChange(
 	keptBefore := slices.DeleteFunc(hqChanges(stateDir), func(c workflow.HQChange) bool {
 		return c.AppID != target.AppID || (!c.Touches(target.Repo) && c.Branch != branch)
 	})
-	read := hqc.ReadMate()
+	read := hqc.ReadMate(hq.MatePartApp, hq.MatePartRepos, hq.MatePartChanges)
 	state, inApp, handed, stateErr := target.openingState(read)
 	if stateErr != nil {
 		return convertError(causedError(stateErr, platform.ErrAPIError,

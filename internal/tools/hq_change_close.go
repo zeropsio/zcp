@@ -68,7 +68,7 @@ func handleCloseChange(
 	}
 	result := changeCloseResult{Service: strings.TrimSpace(input.Service), Branch: target.Branch}
 
-	read := hqc.ReadMate()
+	read := hqc.ReadMate(hq.MatePartChanges)
 	state, err := target.readState(read)
 	if why := accessRefusal(err); why != "" {
 		result.Message = closeAccessRefusedWords(why)

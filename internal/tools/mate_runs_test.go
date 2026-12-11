@@ -239,7 +239,7 @@ func runsTestState(t *testing.T, fields string) hq.MateRead {
 	id := hq.Identity{Origin: "https://hq.example", ProjectID: "project", Key: "test-key"}
 	id.State = hq.NewHQMateStateSource(hqtest.StateHQ(`{"projectId":"project","rev":1,"chief":null,"appId":"app",`+
 		`"repos":[{"name":"api","mainHead":null}],`+fields+`}`, nil), id, filepath.Join(t.TempDir(), "state.json"))
-	read := id.ReadMate()
+	read := id.ReadMate(hq.MatePartRepos, hq.MatePartChanges, hq.MatePartPreviewBuilds)
 	if err := read.Err(); err != nil {
 		t.Fatalf("the test state was not heard: %v", err)
 	}

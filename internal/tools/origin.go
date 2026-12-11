@@ -77,7 +77,7 @@ func RegisterOrigin(srv *mcp.Server, httpClient hq.Doer, projectID, orgID, state
 		if client.ProjectID() != projectID {
 			return convertError(platform.NewPlatformError(platform.ErrPrerequisiteMissing, "This Mate's key belongs to another project, so nothing was asked.", "")), nil, nil
 		}
-		state, err := identity.ReadMate().State()
+		state, err := identity.ReadMate(hq.MatePartApp, hq.MatePartRepos).State()
 		var answer originAnswer
 		if err == nil {
 			answer, err = originAnswerOf(req, state, client.Address(), orgID, stateDir)

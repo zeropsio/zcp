@@ -190,7 +190,7 @@ func RegisterAppPropose(srv *mcp.Server, httpClient hq.Doer, projectID string, r
 		// The card is the person's to see, and in an application that limits
 		// who merges the release may not be theirs to press.
 		if result != nil {
-			result.Note += mergeGuidanceOf(hqIdentity(src.rt).ReadMate()).note()
+			result.Note += mergeGuidanceOf(hqIdentity(src.rt).ReadMate(hq.MatePartApp)).note()
 		}
 		return orgAnswer(result, err)
 	})
@@ -337,7 +337,7 @@ func (a observedApp) releaseOffer(ctx context.Context) (*ops.ReleaseOfferParams,
 	if err != nil {
 		return nil, "", hqUnread("whether anything waits for release", err)
 	}
-	state, err := client.ReadMate().State()
+	state, err := client.ReadMate(hq.MatePartApp).State()
 	application := a.rt.ProjectName
 	if err == nil {
 		// An unread name labels the ask with this project's.

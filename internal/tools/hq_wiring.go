@@ -554,7 +554,9 @@ func rewireHQPair(
 	m *workflow.ServiceMeta,
 	repoName string,
 ) hqWiringOutcome {
-	attempt := wireHQPair(ctx, httpClient, sshDeployer, rt, stateDir, hqc, lazySelf(hqc.ReadMate), m, repoName)
+	attempt := wireHQPair(ctx, httpClient, sshDeployer, rt, stateDir, hqc, lazySelf(func() hq.MateRead {
+		return hqc.ReadMate(hq.MatePartRepos)
+	}), m, repoName)
 	recordHQAttempt(stateDir, m.Hostname, readHQPairState(stateDir, m.Hostname), time.Now().UTC(), attempt.line, attempt.wired)
 	return attempt
 }

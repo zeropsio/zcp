@@ -71,7 +71,7 @@ func readProjectInventory(ctx context.Context, rt runtime.Info, identity hq.Iden
 	}
 	read := hq.MateRead{Cause: errors.New("the Mate is off")}
 	if rt.MateEnabled {
-		read = identity.ReadMate()
+		read = identity.ReadMate(hq.MatePartChanges)
 		if err := read.Err(); err != nil && !hq.IsUnavailable(err) {
 			return ops.Inventory{}, fmt.Errorf("inventory: %w", err)
 		}

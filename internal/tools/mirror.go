@@ -80,7 +80,7 @@ func RegisterMirror(srv *mcp.Server, httpClient hq.Doer, projectID string) {
 		ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 		defer cancel()
 		once := client.Once()
-		read := identity.ReadMate()
+		read := identity.ReadMate(hq.MatePartRepos)
 		app, err := read.App()
 		if err == nil {
 			err = mateRepositoryReadError(read)

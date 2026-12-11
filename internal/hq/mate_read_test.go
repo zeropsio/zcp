@@ -35,7 +35,7 @@ func readMateFrom(t *testing.T, status int, body string) MateRead {
 		}
 		return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
 	})
-	return (Identity{State: NewHQMateStateSource(doer, id, filepath.Join(t.TempDir(), "state.json"))}).ReadMate()
+	return (Identity{State: NewHQMateStateSource(doer, id, filepath.Join(t.TempDir(), "state.json"))}).ReadMate(everyMatePart()...)
 }
 
 // knownOf is whether a fact's read answered it.
@@ -56,6 +56,26 @@ func knownFacts(read MateRead) map[string]bool {
 	return map[string]bool{
 		"app": app, "repo": repo, "changes": changes, "change": change, "chief": chief,
 		"merge rule": limited, "preview builds": builds, "problems": problems, "inventory branch": branch, "start candidates": candidates,
+	}
+}
+
+// witness: internal/hq/mate_state.go | path := mateStatePath + "?parts=" + strings.Join(names, ",") → path := mateStatePath
+func TestMateRead_MSAsk_NamesRequestedPartsAndRefusesAnUnaskedPart(t *testing.T) {
+	t.Parallel()
+	id := Identity{Origin: "https://hq.example", Key: "key", ProjectID: "project"}
+	doer := mateStateDoer(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Query().Get("parts") != "repos" {
+			return nil, fmt.Errorf("parts = %q, want repos", req.URL.Query().Get("parts"))
+		}
+		body := `{"mate":{"rev":1,"projectId":"project","appId":null,"repos":[]}}`
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
+	})
+	read := (Identity{State: NewHQMateStateSource(doer, id, filepath.Join(t.TempDir(), "state.json"))}).ReadMate(MatePartRepos)
+	if _, err := read.Repos(); err != nil {
+		t.Fatalf("repositories: %v", err)
+	}
+	if _, err := read.MergeLimited(); err == nil || !strings.Contains(err.Error(), "read did not ask app") {
+		t.Fatalf("unasked application part error = %v", err)
 	}
 }
 
@@ -120,7 +140,7 @@ func TestMateRead_MSDown_HQNotAnsweringIsUnavailable(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			read := (Identity{State: NewHQMateStateSource(doer, id, filepath.Join(t.TempDir(), "state.json"))}).ReadMate()
+			read := (Identity{State: NewHQMateStateSource(doer, id, filepath.Join(t.TempDir(), "state.json"))}).ReadMate(everyMatePart()...)
 			var unavailable *UnavailableError
 			if heard := knownOf(read.State()); heard || !errors.As(read.Err(), &unavailable) {
 				t.Fatalf("heard %t, error %v; want HQ unavailable", heard, read.Err())
@@ -150,7 +170,7 @@ func TestMateRead_MSPart_ContainsUnreadFacts(t *testing.T) {
 		t.Run(tc.field, func(t *testing.T) {
 			t.Parallel()
 			raw := `{"mate":{` + strings.Replace(stateFacts, tc.old, tc.newer, 1) + `}}`
-			read, err := decodeMateAnswer([]byte(raw), "project")
+			read, err := decodeMateAnswer([]byte(raw), "project", everyMatePart()...)
 			if err != nil || read.Err() != nil {
 				t.Fatalf("read %d, err %v, want a heard state", read.Kind, err)
 			}

@@ -48,7 +48,7 @@ type partRepositories interface {
 	OpenChangeOnBranch(ctx context.Context, repo, branch string) (*hq.Change, error)
 	SeedChange(ctx context.Context, number int) (hq.Change, error)
 	CloseChange(ctx context.Context, number int) (hq.Change, error)
-	ReadMate() hq.MateRead
+	ReadMate(parts ...hq.MatePart) hq.MateRead
 }
 
 // pooledBirth is one call's way to create a Mate's plan's parts: the server's
@@ -693,7 +693,7 @@ func (b *pooledBirth) closeSetupLeftOpen(ctx context.Context, repos partReposito
 // in from the origin connected to it, as the Mate's state names one, or
 // made empty by a person.
 func unbornMainRefusal(repos partRepositories, full, repository string) error {
-	read := repos.ReadMate()
+	read := repos.ReadMate(hq.MatePartRepos)
 	rows, err := read.Repos()
 	if err != nil {
 		return pooledHQError(fmt.Sprintf("%s has no %s and its origin is unknown. Nothing was opened, written or imported", full, hqBase), err)
@@ -733,7 +733,7 @@ func poolPartsOf(parts []pooledPlanPart) []ops.PoolPart {
 // stopped while main was empty) that main does not hold: the Mate's changes
 // as HQ lists them in its state are the one source of which are open.
 func (b *pooledBirth) closeSeedsLeftOpen(ctx context.Context, repos partRepositories, scratch *hq.Scratch, full, repository string) error {
-	read := repos.ReadMate()
+	read := repos.ReadMate(hq.MatePartChanges)
 	changes, err := read.Changes(repository)
 	if err != nil {
 		return pooledHQError("Could not read this Mate's changes in "+full, err)

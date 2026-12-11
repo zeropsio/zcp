@@ -45,7 +45,7 @@ func TestMateState_CGUState_DecodesChangesWithAndWithoutHandoff(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			body := `{"mate":{"rev":1,"projectId":"p1","appId":null,"repos":[],"chief":null,"changes":` + tt.changes + `}}`
-			doc, err := decodeMateAnswer([]byte(body), "p1")
+			doc, err := decodeMateAnswer([]byte(body), "p1", MatePartChanges)
 			if err != nil {
 				t.Fatalf("decode Mate state: %v", err)
 			}

@@ -290,11 +290,11 @@ func TestMateWatch_RBDevread_OneWakeReadsStateOnce(t *testing.T) {
 				return ops.LeaseChange{}, nil
 			}}
 		stateRead := make(chan hq.MateRead, 1)
-		stateRead <- hqIdentity(d.rt).ReadMate()
+		stateRead <- hqIdentity(d.rt).ReadMate(hq.MatePartRepos, hq.MatePartChanges, hq.MatePartPreviewBuilds, hq.MatePartInventoryBranches)
 		go keepMateDevGit(ctx, func(context.Context) (devGitDeps, bool) { return d, true }, time.Time{},
 			devGitRetryClock{make(chan time.Time), func(bool) {}}, stateRead, func(string) {})
 		synctest.Wait()
-		handed := hqIdentity(d.rt).ReadMate()
+		handed := hqIdentity(d.rt).ReadMate(hq.MatePartRepos, hq.MatePartChanges, hq.MatePartPreviewBuilds, hq.MatePartInventoryBranches)
 		before := counted.reads()
 		stateRead <- handed
 		synctest.Wait()

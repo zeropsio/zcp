@@ -171,7 +171,9 @@ func keepMateDevGit(ctx context.Context, deps func(context.Context) (devGitDeps,
 			}
 			self := handed
 			if self == nil {
-				self = lazySelf(hqIdentity(d.rt).ReadMate)
+				self = lazySelf(func() hq.MateRead {
+					return hqIdentity(d.rt).ReadMate(hq.MatePartRepos, hq.MatePartChanges, hq.MatePartInventoryBranches)
+				})
 			}
 			turn(d, self)
 		} else {

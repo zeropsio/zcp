@@ -6,6 +6,7 @@ package tools
 import (
 	"testing"
 
+	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
@@ -23,7 +24,9 @@ func TestDevGit_PoolKeyingAPairWiredAtARetiredHQ_MovesOnlyTheRecord(t *testing.T
 	}{
 		{name: "the Mate's start", run: func(l *hqLab, ssh *hostLogSSH) {
 			l.snapshotMate(l.t.Context())
-			startDevGit(l.t.Context(), l.hq.srv.Client(), ssh, l.rt, l.stateDir, lazySelf(hqIdentity(l.rt).ReadMate))
+			startDevGit(l.t.Context(), l.hq.srv.Client(), ssh, l.rt, l.stateDir, lazySelf(func() hq.MateRead {
+				return hqIdentity(l.rt).ReadMate(hq.MatePartRepos)
+			}))
 		}},
 		{name: "the repository pass", run: func(l *hqLab, ssh *hostLogSSH) {
 			reconcileHQRepositories(l.t.Context(), l.mock, l.hq.srv.Client(), ssh, l.rt, l.stateDir, hqPassNow)

@@ -541,7 +541,7 @@ func chiefAccess(id hq.Identity, stderr io.Writer) bool {
 			return chief != nil && chief.ProjectID == id.ProjectID
 		}
 	}
-	read := id.ReadMate()
+	read := id.ReadMate(hq.MatePartChief)
 	chief, err := read.Chief()
 	if err != nil {
 		fmt.Fprintf(stderr, "zcp: %v; serving the single-project surface\n", err)

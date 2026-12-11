@@ -285,7 +285,7 @@ type standupSource struct {
 // state says it has none — an application made without a recipe — and true
 // when the state cannot say.
 func recipeRepoHasMain(hqc hq.Client, repo string) bool {
-	repos, err := hqc.ReadMate().Repos()
+	repos, err := hqc.ReadMate(hq.MatePartRepos).Repos()
 	return err != nil || repoHasMain(repos, repo)
 }
 

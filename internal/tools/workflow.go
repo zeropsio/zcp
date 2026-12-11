@@ -21,6 +21,7 @@ import (
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -433,7 +434,7 @@ func patchFlexBoolProperty(s *jsonschema.Schema, key string) {
 func handleDevelopStart(ctx context.Context, projectID string, engine *workflow.Engine, client platform.Client, httpClient ops.HTTPDoer, schemaCache *schema.Cache, input WorkflowInput, stateDir string, rt runtime.Info, sshDeployer ops.SSHDeployer) (*mcp.CallToolResult, any, error) {
 	report := reconcileMateRepositories(ctx, client, httpClient, sshDeployer, rt, stateDir, hqPassNow, schemaCache)
 	report.lines = append(report.lines, tellHQOriginMoved(stateDir)...)
-	report.lines = append(report.lines, hqKeptOnGitHub(stateDir, mergeGuidanceOf(hqIdentity(rt).ReadMate()))...)
+	report.lines = append(report.lines, hqKeptOnGitHub(stateDir, mergeGuidanceOf(hqIdentity(rt).ReadMate(hq.MatePartApp)))...)
 	result, _, err := handleStart(ctx, projectID, engine, client, schemaCache, input, rt, sshDeployer)
 	return withRepositoryReport(result, report), nil, err
 }

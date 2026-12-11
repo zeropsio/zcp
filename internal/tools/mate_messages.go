@@ -64,7 +64,7 @@ func RegisterMateMessages(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info) 
 		if err != nil {
 			return convertError(causedError(err, platform.ErrAPIError, peersFailure(err, "your person's Mates could not be listed"), "")), nil, nil
 		}
-		read := hqIdentity(rt).ReadMate()
+		read := hqIdentity(rt).ReadMate(hq.MatePartChief)
 		// An unread Chief marks none; the standing below says the read failed.
 		chief, chiefErr := read.Chief()
 		var project string

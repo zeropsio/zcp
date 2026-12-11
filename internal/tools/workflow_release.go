@@ -12,6 +12,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -290,7 +291,7 @@ func hqReleaseHandoff(rt runtime.Info, stateDir string) *mcp.CallToolResult {
 	nextStep := "Tell the person: they release in Mate, from this conversation."
 	press := "they press"
 	if rt.InContainer && rt.MateEnabled {
-		guide := mergeGuidanceOf(hqIdentity(rt).ReadMate())
+		guide := mergeGuidanceOf(hqIdentity(rt).ReadMate(hq.MatePartApp))
 		pipeline = hqReleaseOutcomeWords(guide)
 		nextStep = "Propose it: zerops_propose_release reason=\"<why now, in one line>\" puts a card in this conversation where " + guide.who() + " reviews what goes out and releases with their own access; it says so when nothing waits."
 		if guide.limited || !guide.known {

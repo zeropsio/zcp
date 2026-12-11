@@ -19,7 +19,7 @@ import (
 
 type taskStateSource struct{ read hq.MateRead }
 
-func (s taskStateSource) Read() hq.MateRead { return s.read }
+func (s taskStateSource) Read(...hq.MatePart) hq.MateRead { return s.read }
 
 func (taskStateSource) Watch(context.Context) (<-chan struct{}, error) {
 	return nil, errors.ErrUnsupported

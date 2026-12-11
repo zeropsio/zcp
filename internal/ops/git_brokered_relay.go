@@ -1279,7 +1279,7 @@ func (c *relayCall) allows(repo string) bool {
 // person keeps the code on is the call's Mirror too.
 func (c *relayCall) liveOrigin() string {
 	repo := c.relay.LiveOrigin
-	read := c.relay.Identity.ReadMate()
+	read := c.relay.Identity.ReadMate(hq.MatePartRepos)
 	app, err := read.App()
 	if err != nil {
 		c.say(fmt.Sprintf("The Mate's origin of %s is unknown: %v", repo.Repo, err))

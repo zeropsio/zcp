@@ -30,7 +30,7 @@ func openBoundTask(ctx context.Context, identity hq.Identity, httpClient ops.HTT
 	appID, repo := ref.AppID, ref.Repo
 	kept := changesIn(hqChanges(stateDir), appID, repo)
 	target := changeTarget{AppID: appID, Repo: repo, Branch: lease.Branch}
-	state, stateErr := target.readState(identity.ReadMate())
+	state, stateErr := target.readState(identity.ReadMate(hq.MatePartChanges))
 	if stateErr != nil {
 		return ops.LeaseTaskChange{}, fmt.Errorf("the task's open change is unknown, nothing was asked: %w", stateErr)
 	}

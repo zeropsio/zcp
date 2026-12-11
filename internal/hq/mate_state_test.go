@@ -34,7 +34,7 @@ func TestClient_Self_Changes_DecodeLandedWith(t *testing.T) {
 		`{"repo":"appdev","number":37,"state":"closed","landedWith":38,"branch":"login"},` +
 		`{"repo":"appdev","number":36,"state":"closed","branch":"dropped"},` +
 		`{"repo":"appdev","number":35,"state":"open","landedWith":38,"branch":"open"}]}}`
-	doc, err := decodeMateAnswer([]byte(state), "p-mate")
+	doc, err := decodeMateAnswer([]byte(state), "p-mate", MatePartChanges)
 	if err != nil {
 		t.Fatal(err)
 	}

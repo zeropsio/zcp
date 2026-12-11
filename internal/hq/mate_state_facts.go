@@ -11,12 +11,15 @@ import (
 // not read; an unread fact never reads as none.
 type MateState struct {
 	facts         MateFacts
+	asked         map[MatePart]bool
 	unread        map[string]error
 	unreadChanges []unreadChange
 }
 
 // NewMateState is a state whose every fact was read, as facts gives them.
-func NewMateState(facts MateFacts) MateState { return MateState{facts: facts} }
+func NewMateState(facts MateFacts) MateState {
+	return MateState{facts: facts, asked: mateParts(everyMatePart())}
+}
 
 // Rev is the state's revision; a heard state always carries it.
 func (s MateState) Rev() int64 { return s.facts.Rev }
@@ -24,12 +27,51 @@ func (s MateState) Rev() int64 { return s.facts.Rev }
 // ProjectID is the Mate's project; a heard state always carries it.
 func (s MateState) ProjectID() string { return s.facts.ProjectID }
 
-// Chief is the Chief the Mate answers to, nil while it has none; a heard
-// state always carries it.
-func (s MateState) Chief() *Chief { return s.facts.Chief }
+// Chief is the Chief the Mate answers to, nil while it has none.
+func (s MateState) Chief() (*Chief, error) {
+	if err := s.FactError("chief"); err != nil {
+		return nil, err
+	}
+	return s.facts.Chief, nil
+}
+
+func matePartOfFact(fact string) (MatePart, bool) {
+	switch fact {
+	case "appName", "mergeLimited", "production", "hasStage", "mates":
+		return MatePartApp, true
+	case "repos":
+		return MatePartRepos, true
+	case "changes":
+		return MatePartChanges, true
+	case "previewBuilds":
+		return MatePartPreviewBuilds, true
+	case "inventoryBranches":
+		return MatePartInventoryBranches, true
+	case "problems":
+		return MatePartProblems, true
+	case "chief":
+		return MatePartChief, true
+	case "startCandidates", "newWorkStart":
+		return MatePartStartCandidates, true
+	default:
+		return "", false
+	}
+}
+
+func (s MateState) partError(part MatePart) error {
+	if !s.asked[part] {
+		return fmt.Errorf("the Mate's %s was not read: the read did not ask %s", part, part)
+	}
+	return nil
+}
 
 // FactError is why part was not read, nil when it was.
 func (s MateState) FactError(part string) error {
+	if matePart, ok := matePartOfFact(part); ok {
+		if err := s.partError(matePart); err != nil {
+			return err
+		}
+	}
 	if err := s.unread[part]; err != nil {
 		return fmt.Errorf("the Mate's %s was not read: %w", part, err)
 	}

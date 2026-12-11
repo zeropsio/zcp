@@ -20,7 +20,7 @@ import (
 // Mate's server gives by replacing its state file, and what that file names.
 // Nothing keeps an earlier answer.
 type MateStateSource interface {
-	Read() MateRead
+	Read(parts ...MatePart) MateRead
 	Watch(context.Context) (<-chan struct{}, error)
 	Named() MateStateNamed
 }
@@ -211,22 +211,27 @@ const MateLinked = "linked"
 
 // Read is HQ's answer now. HQ not answering is an UnavailableError cause,
 // never an earlier state.
-func (s hqMateStateSource) Read() MateRead {
+func (s hqMateStateSource) Read(parts ...MatePart) MateRead {
 	if s.open != nil {
 		return MateRead{Kind: MateUnreadable, Cause: s.open}
 	}
 	var raw json.RawMessage
-	if err := s.client.call.json(context.Background(), http.MethodGet, mateStatePath, s.client.authorization(), nil, &raw); err != nil {
+	names := make([]string, len(parts))
+	for i, part := range parts {
+		names[i] = string(part)
+	}
+	path := mateStatePath + "?parts=" + strings.Join(names, ",")
+	if err := s.client.call.json(context.Background(), http.MethodGet, path, s.client.authorization(), nil, &raw); err != nil {
 		return MateRead{Kind: MateUnreadable, Cause: err}
 	}
-	read, err := decodeMateAnswer(raw, s.client.id.ProjectID)
+	read, err := decodeMateAnswer(raw, s.client.id.ProjectID, parts...)
 	if err != nil {
 		return MateRead{Kind: MateUnreadable, Cause: fmt.Errorf("hq %s: %w", mateStatePath, err)}
 	}
 	return read
 }
 
-func decodeMateAnswer(raw []byte, projectID string) (MateRead, error) {
+func decodeMateAnswer(raw []byte, projectID string, parts ...MatePart) (MateRead, error) {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &fields); err != nil || fields == nil {
 		return MateRead{}, errors.New("the answer must be an object")
@@ -239,15 +244,17 @@ func decodeMateAnswer(raw []byte, projectID string) (MateRead, error) {
 	if err := json.Unmarshal(mateRaw, &required); err != nil || required == nil {
 		return MateRead{}, errors.New("mate must be an object")
 	}
-	var state MateState
+	state := MateState{asked: mateParts(parts)}
 	if err := decodePart(required, "rev", &state.facts.Rev, true, false); err != nil {
 		return MateRead{}, err
 	}
 	if err := decodePart(required, "projectId", &state.facts.ProjectID, true, false); err != nil {
 		return MateRead{}, err
 	}
-	if err := decodePart(required, "chief", &state.facts.Chief, true, true); err != nil {
-		return MateRead{}, err
+	if state.asked[MatePartChief] {
+		if err := decodePart(required, "chief", &state.facts.Chief, true, true); err != nil {
+			return MateRead{}, err
+		}
 	}
 	if state.facts.Rev < 0 {
 		return MateRead{}, errors.New("mate.rev must not be negative")
@@ -255,7 +262,7 @@ func decodeMateAnswer(raw []byte, projectID string) (MateRead, error) {
 	if state.facts.ProjectID == "" || state.facts.ProjectID != projectID {
 		return MateRead{}, errors.New("mate.projectId does not name this project")
 	}
-	if state.facts.Chief != nil && state.facts.Chief.ProjectID == "" {
+	if state.asked[MatePartChief] && state.facts.Chief != nil && state.facts.Chief.ProjectID == "" {
 		return MateRead{}, errors.New("mate.chief.projectId must be a project ID")
 	}
 	decodeMateFacts(required, &state)

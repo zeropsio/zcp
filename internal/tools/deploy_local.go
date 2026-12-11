@@ -9,6 +9,7 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/zeropsio/zcp/internal/auth"
+	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -372,7 +373,7 @@ func readSessionAnnotations(stateDir string, rt runtime.Info) *WorkSessionState 
 	if closed, closedAt, reason := workflow.DeriveCloseState(stateDir, ws); closed {
 		note := closedSessionNote(closedAt, reason)
 		if sessionHandsOverAChange(stateDir, ws, rt) {
-			note += " " + hqHandoffNote(mergeGuidanceOf(hqIdentity(rt).ReadMate()))
+			note += " " + hqHandoffNote(mergeGuidanceOf(hqIdentity(rt).ReadMate(hq.MatePartApp)))
 		}
 		return &WorkSessionState{
 			Status:      "auto-closed",

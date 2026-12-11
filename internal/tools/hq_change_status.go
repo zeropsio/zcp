@@ -88,7 +88,11 @@ func statusHQChanges(rt runtime.Info, stateDir string, now time.Time, includePro
 		kept := hqChangesStatus(local, leases, waiting, now, nil)
 		return kept, len(kept) > 0, nil, "", nil
 	}
-	read := hqIdentity(rt).ReadMate()
+	parts := []hq.MatePart{hq.MatePartChanges}
+	if includeProblems {
+		parts = append(parts, hq.MatePartRepos, hq.MatePartProblems)
+	}
+	read := hqIdentity(rt).ReadMate(parts...)
 	heard, err := read.State()
 	standing = read.Standing()
 	if err != nil {
@@ -590,7 +594,7 @@ func releaseOpenChangesWords(rt runtime.Info, stateDir string) string {
 	var state *hq.MateState
 	var standing string
 	if rt.MateEnabled {
-		read := hqIdentity(rt).ReadMate()
+		read := hqIdentity(rt).ReadMate(hq.MatePartApp, hq.MatePartChanges)
 		standing = read.Standing()
 		if heard, err := read.State(); err == nil {
 			state = &heard

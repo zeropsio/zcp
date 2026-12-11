@@ -388,7 +388,7 @@ func handoverBuild(repo, head string, build *hq.PreviewBuild, heard *hq.MateChan
 }
 
 func descriptionOutcome(hqc hq.Client, ref changeRef, writeRev int64) *hq.MateChange {
-	read := hqc.ReadMate()
+	read := hqc.ReadMate(hq.MatePartChanges)
 	app, err := read.App()
 	if err != nil || app == nil || *app != ref.AppID {
 		return nil
@@ -533,7 +533,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	// The ledger is only as fresh as the last read of the Mate's state, and
 	// words are never put on a change that merged or closed in between:
 	// they were written for it, and the next change is another.
-	read := hqc.ReadMate()
+	read := hqc.ReadMate(hq.MatePartChanges)
 	state, stateErr := target.readState(read)
 	if stateErr != nil {
 		return jsonResult(changeDescriptionResult{Service: service, Parts: parts, Message: describeStateUnknown(describedWhere(target), stateErr)}), nil, nil

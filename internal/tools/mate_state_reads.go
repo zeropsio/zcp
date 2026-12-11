@@ -28,7 +28,7 @@ func ShareMateState(ctx context.Context, env func() func(string) string, log fun
 		log(fmt.Sprintf("the Mate's state is read only at the service's start and on its observers' own wakes: %v", err))
 	})
 	shareMateState(ctx, changed, state.Named, func() hq.MateRead {
-		return hqIdentity(runtime.DetectFrom(env())).ReadMate()
+		return hqIdentity(runtime.DetectFrom(env())).ReadMate(hq.MatePartRepos, hq.MatePartChanges, hq.MatePartPreviewBuilds, hq.MatePartInventoryBranches)
 	}, readers)
 }
 

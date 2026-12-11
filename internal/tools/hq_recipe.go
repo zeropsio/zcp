@@ -170,7 +170,7 @@ func GroupRecipeAtStart(ctx context.Context, client platform.Client, httpClient 
 // adopt and the agent's ask still propose it.
 func groupRecipeUnasked(ctx context.Context, client platform.Client, httpClient ops.HTTPDoer, rt runtime.Info, stateDir string, schemas *schema.Cache) string {
 	if hqc, linked := openHQ(httpClient, rt); linked {
-		if state, err := (changeTarget{Repo: hq.RecipeRepo}).readRecipeState(hqc.ReadMate()); err == nil && recipeDeclinedAtStart(ctx, hqc, state) {
+		if state, err := (changeTarget{Repo: hq.RecipeRepo}).readRecipeState(hqc.ReadMate(hq.MatePartChanges)); err == nil && recipeDeclinedAtStart(ctx, hqc, state) {
 			return ""
 		}
 	}
@@ -496,7 +496,7 @@ func composeGroupRecipe(
 		return groupRecipeComposition{}, blocked, false
 	}
 
-	read := hqc.ReadMate()
+	read := hqc.ReadMate(hq.MatePartApp, hq.MatePartRepos, hq.MatePartChanges)
 	repo, err := recipeRepository(ctx, hqc, read)
 	if err != nil {
 		return groupRecipeComposition{}, recipeOutcome{Line: fmt.Sprintf("the group recipe is not proposed yet (could not reach the recipe repository %q in HQ: %v) — retrying on the next pass.", hq.RecipeRepo, err)}, false

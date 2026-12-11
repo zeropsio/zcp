@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -39,7 +40,7 @@ func leaseDepsIn(deps ops.LeaseDeps, rt runtime.Info) ops.LeaseDeps {
 	if rt.MateEnabled {
 		if deps.StartSource.State == nil {
 			deps.StartSource = ops.LeaseStartSource{
-				State: hqIdentity(rt).ReadMate,
+				State: func() hq.MateRead { return hqIdentity(rt).ReadMate(hq.MatePartStartCandidates) },
 				Ref: func(ctx context.Context, remote, ref string) (string, error) {
 					return ops.ReadLeaseStartRef(ctx, hqIdentity(rt), remote, ref)
 				},

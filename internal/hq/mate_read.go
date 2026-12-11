@@ -6,6 +6,41 @@ import (
 	"slices"
 )
 
+// MatePart is one optional part of the Mate state a read asks HQ to include.
+type MatePart string
+
+const (
+	MatePartApp               MatePart = "app"
+	MatePartRepos             MatePart = "repos"
+	MatePartChanges           MatePart = "changes"
+	MatePartPreviewBuilds     MatePart = "previewBuilds"
+	MatePartInventoryBranches MatePart = "inventoryBranches"
+	MatePartProblems          MatePart = "problems"
+	MatePartChief             MatePart = "chief"
+	MatePartStartCandidates   MatePart = "startCandidates"
+)
+
+func everyMatePart() []MatePart {
+	return []MatePart{
+		MatePartApp,
+		MatePartRepos,
+		MatePartChanges,
+		MatePartPreviewBuilds,
+		MatePartInventoryBranches,
+		MatePartProblems,
+		MatePartChief,
+		MatePartStartCandidates,
+	}
+}
+
+func mateParts(parts []MatePart) map[MatePart]bool {
+	asked := make(map[MatePart]bool, len(parts))
+	for _, part := range parts {
+		asked[part] = true
+	}
+	return asked
+}
+
 // MateReadKind is whether HQ answered the read of the Mate's state.
 type MateReadKind uint8
 
@@ -35,14 +70,14 @@ func HeardState(state MateState) MateRead {
 }
 
 // ReadMate asks HQ for the Mate's state now; ErrNoIdentity without a source.
-func (id Identity) ReadMate() MateRead {
+func (id Identity) ReadMate(parts ...MatePart) MateRead {
 	if id.State == nil {
 		return MateRead{Cause: ErrNoIdentity}
 	}
-	return id.State.Read()
+	return id.State.Read(parts...)
 }
 
-func (c Client) ReadMate() MateRead { return c.id.ReadMate() }
+func (c Client) ReadMate(parts ...MatePart) MateRead { return c.id.ReadMate(parts...) }
 
 // State returns the state HQ answered, or why there is none. Its facts may
 // still be unread one by one: read each through its accessor below, which
@@ -152,7 +187,7 @@ func (r MateRead) StartCandidates(repo string) ([]StartCandidate, error) {
 
 // Chief is the Chief the Mate answers to, nil while it has none.
 func (r MateRead) Chief() (*Chief, error) {
-	return readOf(r, func(s MateState) (*Chief, error) { return s.Chief(), nil })
+	return readOf(r, MateState.Chief)
 }
 
 type unreadChange struct {

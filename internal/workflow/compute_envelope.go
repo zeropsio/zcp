@@ -377,7 +377,7 @@ func removeOpenedLeaseStarts(stateDir string, id hq.Identity, records []LeaseSna
 	// The ledger covers an open response before the link sends it. The link
 	// also covers branches that were opened or handed over directly in HQ.
 	kept, _ := ListHQChanges(stateDir)
-	read := id.ReadMate()
+	read := id.ReadMate(hq.MatePartChanges)
 	// An unread application or change removes no start: only a heard one
 	// does.
 	application, appErr := read.App()

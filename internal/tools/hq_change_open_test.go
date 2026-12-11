@@ -620,7 +620,7 @@ func TestOpenChange_OpensTheChangeOnTheAgentsOwnBranch(t *testing.T) {
 	}
 	hqc, _ := openHQ(lab.hq.srv.Client(), lab.rt)
 	lab.snapshotMate(t.Context())
-	read := hqc.ReadMate()
+	read := hqc.ReadMate(hq.MatePartChanges)
 	state, err := read.State()
 	var changes []hq.MateChange
 	if err == nil {
