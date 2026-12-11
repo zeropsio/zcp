@@ -252,29 +252,28 @@ func TestChangeWrite_MSWriteRev_ReadsAnAnswerWithOrWithoutTheRevision(t *testing
 
 // witness: internal/hq/mate_state.go | if !n.merges || heard == nil { → if heard == nil {
 // witness: internal/hq/mate_state.go | {n.ended, heard.ended}, {n.closed, heard.closed} → {n.ended, heard.ended}
-// witness: internal/hq/mate_state.go | previous.link != MateLinked) { → previous.link == MateLinked) {
 // witness: internal/hq/mate_state.go | , {wakeDeliveries(n.wake), wakeDeliveries(heard.wake)}} { → } {
 func TestMateStateFile_MSMoved_OnlyANewDeliveryAsks(t *testing.T) {
 	t.Parallel()
 	const heardFile = `{"link":"linked","builds":["b1"],"merged":["m1"],"ended":["e1"],"closed":["c1"],"wake":[{"delivery":"w1","number":15}]}`
 	const down = `{"link":"not-linked","reason":"closed","builds":["b1"],"merged":["m1"],"ended":["e1"],"closed":["c1"]}`
 	for _, tc := range []struct {
-		name, heard, previous, now string
-		asks                       bool
+		name, heard, now string
+		asks             bool
 	}{
-		{"no read answered yet", "", "", `{"link":"linked","builds":[],"merged":[]}`, true},
-		{"the link went down", heardFile, heardFile, down, false},
-		{"the link opened", heardFile, down, heardFile, true},
-		{"a replacement with the link open", heardFile, heardFile, heardFile, false},
-		{"a Preview build delivered", heardFile, heardFile, `{"link":"linked","builds":["b1","b2"],"merged":["m1"],"ended":["e1"],"closed":["c1"]}`, true},
-		{"a merge delivered", heardFile, heardFile, `{"link":"linked","builds":["b1"],"merged":["m1","m2"],"ended":["e1"],"closed":["c1"]}`, true},
-		{"an ended change delivered", heardFile, heardFile, `{"link":"linked","builds":["b1"],"merged":["m1"],"ended":["e1","e2"],"closed":["c1"]}`, true},
-		{"a closed preview delivered", heardFile, heardFile, `{"link":"linked","builds":["b1"],"merged":["m1"],"ended":["e1"],"closed":["c1","c2"]}`, true},
-		{"a wake delivered", heardFile, heardFile, `{"link":"linked","builds":["b1"],"merged":["m1"],"ended":["e1"],"closed":["c1"],"wake":[{"delivery":"w1","number":15},{"delivery":"w2","number":15}]}`, true},
-		{"a wake already heard", heardFile, heardFile, `{"link":"linked","builds":["b1"],"merged":["m1"],"ended":["e1"],"closed":["c1"],"wake":[{"delivery":"w1","number":15}]}`, false},
-		{"an older ID no longer named", heardFile, heardFile, `{"link":"linked","builds":[],"merged":["m1"]}`, false},
-		{"a server that names no merge", heardFile, heardFile, `{"link":"linked","builds":["b1"]}`, true},
-		{"a file zcp cannot read", heardFile, heardFile, `{"link":`, true},
+		{"no read answered yet", "", `{"link":"linked","builds":[],"merged":[]}`, true},
+		{"the link went down", heardFile, down, false},
+		{"the link opened", down, `{"link":"linked","builds":["b1"],"merged":["m1"],"ended":["e1"],"closed":["c1"]}`, false},
+		{"a replacement with the link open", heardFile, heardFile, false},
+		{"a Preview build delivered", heardFile, `{"link":"linked","builds":["b1","b2"],"merged":["m1"],"ended":["e1"],"closed":["c1"]}`, true},
+		{"a merge delivered", heardFile, `{"link":"linked","builds":["b1"],"merged":["m1","m2"],"ended":["e1"],"closed":["c1"]}`, true},
+		{"an ended change delivered", heardFile, `{"link":"linked","builds":["b1"],"merged":["m1"],"ended":["e1","e2"],"closed":["c1"]}`, true},
+		{"a closed preview delivered", heardFile, `{"link":"linked","builds":["b1"],"merged":["m1"],"ended":["e1"],"closed":["c1","c2"]}`, true},
+		{"a wake delivered", heardFile, `{"link":"linked","builds":["b1"],"merged":["m1"],"ended":["e1"],"closed":["c1"],"wake":[{"delivery":"w1","number":15},{"delivery":"w2","number":15}]}`, true},
+		{"a wake already heard", heardFile, `{"link":"linked","builds":["b1"],"merged":["m1"],"ended":["e1"],"closed":["c1"],"wake":[{"delivery":"w1","number":15}]}`, false},
+		{"an older ID no longer named", heardFile, `{"link":"linked","builds":[],"merged":["m1"]}`, false},
+		{"a server that names no merge", heardFile, `{"link":"linked","builds":["b1"]}`, true},
+		{"a file zcp cannot read", heardFile, `{"link":`, true},
 	} {
 		dir := t.TempDir()
 		named := func(name, doc string) *MateStateNamed {
@@ -288,7 +287,7 @@ func TestMateStateFile_MSMoved_OnlyANewDeliveryAsks(t *testing.T) {
 			read := NewHQMateStateSource(nil, Identity{}, path).Named()
 			return &read
 		}
-		if got := named("state.json", tc.now).Moved(named("heard.json", tc.heard), named("previous.json", tc.previous)); got != tc.asks {
+		if got := named("state.json", tc.now).Moved(named("heard.json", tc.heard)); got != tc.asks {
 			t.Errorf("%s: asks HQ = %t, want %t", tc.name, got, tc.asks)
 		}
 	}

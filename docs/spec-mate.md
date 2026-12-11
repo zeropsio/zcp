@@ -1587,13 +1587,12 @@ zcp's trigger is a move the file names: on a replacement the Mate's service asks
 build watch, §2.8a.6; the preview pass, §2.8e, which also releases settled copies,
 `docs/spec-workflows.md` §8 DP-34) when
 `builds`, `merged`, `ended`, `closed` or `wake` names an ID that the file of its last read HQ
-answered with the Mate's state did not, or when `link` turned `linked` from anything else, and asks once for all
+answered with the Mate's state did not, and asks once for all
 of them; at its start it asks once, on the file as it then stands, and until HQ answers a read it
 asks at each replacement. Any other replacement reads nothing once HQ answered a read on every ID
-the file names: a delivery HQ could not hand over while the link was down reaches the Mate again on
-its next link until the Mate acknowledges it or it expires after 24 hours (HQ's protocol,
-*Deliveries and link values*), so it arrives named, and the read at each link's opening covers one
-that expired. Nothing is read on a timer. A file without `merged` is a server's that names no merge:
+the file names, a link's opening or end included: HQ keeps a delivery HQ could not hand over while the
+link was down and sends it again on every later link until the Mate acknowledges it (HQ's protocol,
+*Deliveries and link values*), so it arrives named. Nothing is read on a timer. A file without `merged` is a server's that names no merge:
 zcp asks HQ at each replacement of it. A zcp that reads nothing in the file and asks HQ at each
 replacement keeps working.
 A replacement that changes only `turn` or `chief` asks HQ nothing; zcp's Mate service reads it for its dev
