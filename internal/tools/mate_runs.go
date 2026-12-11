@@ -406,8 +406,9 @@ func publishMateRuns(ctx context.Context, client platform.Client, projectID, sta
 	p.publish(context.WithoutCancel(ctx))
 }
 
-// PublishMateRunsAtBoot replaces the runs value of the previous launch before
-// the server starts, then keeps it while ctx lives (keep): Zerops pushes every
+// PublishMateRunsAtBoot replaces the runs value of the previous launch beside
+// the server's start, which relays each change of the status file, then keeps
+// it while ctx lives (keep): Zerops pushes every
 // version process and every start and stop, whoever made it. A Zerops that
 // does not answer leaves every preview unknown, and no keeper: the value then
 // changes only at zcp's own publishes.

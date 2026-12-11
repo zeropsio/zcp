@@ -193,8 +193,8 @@ envelope or require a version gate.
 
 The top-level `runs` array sits beside `copies`: the runs value, what runs for the Mate's
 application in its project (§2.8e *The runs value*). zcp replaces it whole, when it differs from the
-stored one, on each of its own transitions of a run, at the Mate's launch before the server starts,
-and, while the Mate's zcp service runs, on each change Zerops pushes of the project's services or
+stored one, on each of its own transitions of a run, at the Mate's launch beside the server's start
+(the server relays each change of the file), and, while the Mate's zcp service runs, on each change Zerops pushes of the project's services or
 processes, whoever made it. The reader replaces its set with the array as given, including an empty
 array, and keeps its set when the key is absent. If several replacements occur before a read, the
 latest file is authoritative.

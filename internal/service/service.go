@@ -287,7 +287,7 @@ func mateStartJob() (childWatch, error) {
 // Mate's HQ (tools.KeepMateDevGit) and take Preview builds
 // (tools.KeepMatePreviewBuild) and run the preview pass
 // (tools.KeepMatePreviews), wakes the dev pools when a turn starts
-// (tools.KeepMatePools), replaces the runs value
+// (tools.KeepMatePools), replaces the runs value beside the launch
 // (tools.PublishMateRunsAtBoot) and takes the stand-up's bounded first look
 // (tools.StandupAtBoot) beside it: where a pooled part has no build, the verdict says
 // building before the server launches, so the server never reads a pooled
@@ -320,17 +320,23 @@ func mateLaunchSetup() {
 	runsSet := make(chan struct{})
 	go func() {
 		defer close(runsSet)
-		mateBootRuns(env, path)
+		bootRuns(env, path)
 	}()
 	run := standupFirstLook(env, path)
-	<-runsSet
-	if run != nil {
-		go func() {
+	// The server launches beside the runs' replacement, a set of Zerops reads that took 4-12 s
+	// while a whole fleet restarted for one release: it relays the status file on each change.
+	// The stand-up's run still follows the replacement, so its own publishes come after it.
+	go func() {
+		<-runsSet
+		if run != nil {
 			standupRun(run)
 			standupDone <- struct{}{}
-		}()
-	}
+		}
+	}()
 }
+
+// bootRuns is mateBootRuns; a var so a test can hold the replacement.
+var bootRuns = mateBootRuns
 
 // mateBootRuns replaces the runs value the previous launch left, isolated
 // from the supervised server.

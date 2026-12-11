@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/service"
@@ -706,5 +707,36 @@ func TestStart_Mate_InstalledBelowFloor_RefusesToRun(t *testing.T) {
 	}
 	if ran {
 		t.Error("the server must not start from a bundle below the floor")
+	}
+}
+
+// TestStart_MLBeside_ServerStartsBesideTheBootRuns: the server launches while
+// the boot's replacement of the runs value is still reading Zerops; it relays
+// the status file on each change, so nothing on the way to ready waits for it.
+// witness: internal/service/service.go | 	run := standupFirstLook(env, path) → 	run := standupFirstLook(env, path); <-runsSet
+func TestStart_MLBeside_ServerStartsBesideTheBootRuns(t *testing.T) {
+	// Not parallel — mutates runFunc, bootRuns, HOME and ZCP_MATE_ENABLED.
+	t.Setenv("ZCP_MATE_ENABLED", "1")
+	installFakeMateBundle(t)
+	held := make(chan struct{})
+	service.SetBootRuns(func() { <-held })
+	t.Cleanup(service.ResetBootRuns)
+	ran := make(chan struct{})
+	service.SetRunFunc(func(string, []string, []string) error {
+		close(ran)
+		return nil
+	})
+	t.Cleanup(service.ResetRunFunc)
+
+	done := make(chan error, 1)
+	go func() { done <- service.Start("mate") }()
+	select {
+	case <-ran:
+	case <-time.After(10 * time.Second):
+		t.Error("the server did not start while the boot's runs replacement was still reading")
+	}
+	close(held)
+	if err := <-done; err != nil {
+		t.Errorf("Start(mate): %v", err)
 	}
 }
