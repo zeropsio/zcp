@@ -447,7 +447,7 @@ it: a dev Mate in `current` and a zcp binary no release names (a dev or git-desc
 7 days, longer is refused; the reason is required; placing it again replaces the record, `since`
 now), `zcp mate pin --end` removes it and `zcp mate pin` shows it; nothing else writes it. It is
 active while the file reads and `until` is in the future; an ended, missing or unreadable pin is no
-pin. Only its time or `--end` ends it: an update press, `zcp mate update` and a restart of the Mate
+pin. It holds back the Mate's release only while a dev Mate is in `current`: a release Mate beside a dev zcp is still offered its update. Only its time or `--end` ends it: an update press, `zcp mate update` and a restart of the Mate
 do not, and ending it does not by itself return to a release. A dev build's **base** is its version
 up to the first `-` (`v9.256.0-16-g14dcbe7d5` → `v9.256.0`, `0.16.211-dev.959f81` → `0.16.211`); a
 base that is not a release (bare `dev`, a commit) is older than every release. Under an active pin
@@ -520,7 +520,7 @@ The server's rule that makes this safe: it refuses to start on state written by 
 moves or restores the server's state.
 
 **`zcp mate status --json`** answers `{stage, linkReason, installed, minimum, belowFloor, latest,
-contract, updateAvailable, error, lastRead, updater, zcp}` — the one reader of "is there a newer
+contract, updateAvailable, updater, zcp}` — the one reader of "is there a newer
 mate" in the whole product. **`stage`** is where the container stands on its way to being a Mate,
 derived at each status by `mate.StageOf` from `ZCP_MATE_ENABLED` in the live env store, the boot
 file's `readyAt` and the state file's `link` and `reason` (`docs/mate-contract.md`), and never stored: `plain` (the
@@ -578,11 +578,8 @@ place. A read that fails says so and decides on no release list: the start job s
 and logs the miss (with nothing installed the start fails and systemd retries), the keep job logs
 the error and knows no newer release, and `zcp mate status` reports the error. So a restart the keep
 job made for a release returns on the running version when the start job's own read fails; the
-keep job asks again on its next run. Each read is recorded in `~/.zcp/mate/manifest.json`, which
-only `zcp mate status` reads (§2.1a): a good one as the release list with its time, a failed one
-beside the last good one. While the newest read failed, every status, `--local` included, answers
-`error` "couldn't check: …" naming the host's answer (`github.com answered HTTP 429`) and no
-`latest`; `lastRead` `{version, at}` is the last good read whenever there is one.
+keep job asks again on its next run. Each successful read is
+recorded in `~/.zcp/mate/manifest.json`, which only `zcp mate status --local` reads (§2.1a).
 
 - A release list never moves the Mate back: the version to run is never older than `last-good` (§2.1a); only a dev push goes back.
 - Private manifests selected by `ZCP_MATE_MANIFEST_URL` may name a full, unprefixed semantic
@@ -715,27 +712,6 @@ Mate server that may be calling it: the question can take the drain's 10 minutes
 operator's update); with it, with the policy; with `--force` the request is an operator's forced
 update, whose drain passes the overridable blockers. `--force` with `--automatic` is a usage error
 (exit 1) before any other check.
-
-**`zcp mate restart [--json]`** restarts the Mate server without restarting the container, as a
-person's question. Run it from the container as the unit's user; it does three steps:
-
-1. It refuses (exit 1) while an update transaction is in flight (`update.json` not `idle`).
-2. It asks the drain (attended) and, on a yes, asks the supervisor for the swap to the version that
-   runs (`docs/mate-contract.md`, The handover).
-3. It answers `{swap, ms, why?}`, with `swap` one of `swapped`, `refused`, `unprepared`, `cold`,
-   `busy` or `no-listener`, and `ms` the time from the old server's accepted exit to the new
-   server's readiness.
-
-Each of these answers cancels the drain and exits 1:
-- a drain that says not now;
-- a swap that answers `refused` or `unprepared`;
-- `busy`, meaning another swap runs;
-- `no-listener`, meaning the server runs without the held socket and only a unit restart replaces
-  it.
-
-The supervisor's cue is a request on its control socket, `~/.zcp/mate/supervisor.sock` (mode
-0600). It takes one line, `swap <drainBootId>`, and answers one line in JSON. The updater asks the
-same socket for a Mate candidate and its rollback.
 
 ### 2.1e The in-place updater
 

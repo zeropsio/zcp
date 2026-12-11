@@ -476,7 +476,8 @@ func (r *Runner) offer(ctx context.Context) (string, string) {
 
 func (r *Runner) mateOffer(ctx context.Context) string {
 	v := mate.ReadVersions()
-	if v.DevPin != nil || v.LastGood == "" {
+	// The pin keeps a dev Mate in current; a release Mate beside a dev zcp still updates.
+	if (v.DevPin != nil && mate.IsDevVersion(v.Current)) || v.LastGood == "" {
 		return ""
 	}
 	rel, err := mate.DesiredRelease(ctx, http.DefaultClient)
