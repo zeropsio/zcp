@@ -166,7 +166,7 @@ func leaseEnvelopeOptions(client platform.Client, projectID, stateDir string, rt
 		workflow.WithVersionNames(stageVersionNames(client, projectID, timeout)),
 	}
 	if rt.MateEnabled {
-		options = append(options, workflow.WithLeaseHQ(hqIdentity(rt)), workflow.WithPreviewNames(previewNames(client)))
+		options = append(options, workflow.WithLeaseHQ(mateChangesRead(rt)), workflow.WithPreviewNames(previewNames(client)))
 	}
 	return append(options, extra...)
 }

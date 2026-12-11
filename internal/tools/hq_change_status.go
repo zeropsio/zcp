@@ -80,19 +80,33 @@ func hqLeaseBranches(stateDir string) []hqLeaseBranch {
 	return out
 }
 
-// statusHQChanges reads changes and findings from one state. Unread entries
-// leave the ledger intact and are named alongside the entries that decoded.
-func statusHQChanges(rt runtime.Info, stateDir string, now time.Time, includeProblems bool) (changes []workflow.HQRepoChanges, asLastRead bool, problems []hq.Problem, standing string, state *hq.MateState) {
+// mateChangesRead is one call's read of the Mate's changes in HQ, asked at
+// most once however many of the call's readers ask (lazySelf).
+func mateChangesRead(rt runtime.Info) func() hq.MateRead {
+	return mateStatusRead(rt, false)
+}
+
+// mateStatusRead is one call's read of what statusHQChanges reports: the
+// changes and, with includeProblems, the repositories and problems; asked at
+// most once (lazySelf).
+func mateStatusRead(rt runtime.Info, includeProblems bool) func() hq.MateRead {
+	parts := []hq.MatePart{hq.MatePartChanges}
+	if includeProblems {
+		parts = append(parts, hq.MatePartRepos, hq.MatePartProblems)
+	}
+	return lazySelf(func() hq.MateRead { return hqIdentity(rt).ReadMate(parts...) })
+}
+
+// statusHQChanges reads changes and findings from one state, read asks for it
+// (mateStatusRead with the same includeProblems). Unread entries leave the
+// ledger intact and are named alongside the entries that decoded.
+func statusHQChanges(rt runtime.Info, stateDir string, now time.Time, ask func() hq.MateRead, includeProblems bool) (changes []workflow.HQRepoChanges, asLastRead bool, problems []hq.Problem, standing string, state *hq.MateState) {
 	local, leases, waiting := hqChanges(stateDir), hqLeaseBranches(stateDir), workflow.ListHQWaitingOpens(stateDir)
 	if !rt.MateEnabled {
 		kept := hqChangesStatus(local, leases, waiting, now, nil)
 		return kept, len(kept) > 0, nil, "", nil
 	}
-	parts := []hq.MatePart{hq.MatePartChanges}
-	if includeProblems {
-		parts = append(parts, hq.MatePartRepos, hq.MatePartProblems)
-	}
-	read := hqIdentity(rt).ReadMate(parts...)
+	read := ask()
 	heard, err := read.State()
 	standing = read.Standing()
 	if err != nil {

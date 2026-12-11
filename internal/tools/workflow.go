@@ -1236,12 +1236,15 @@ func leaseReaderWith(client platform.Client, projectID, stateDir string, swarm o
 // so agents notice when `.env` has drifted from sources without having
 // to invoke generate-dotenv preview manually.
 func handleLifecycleStatus(ctx context.Context, engine *workflow.Engine, client platform.Client, projectID string, rt runtime.Info, sshDeployer ops.SSHDeployer) (*mcp.CallToolResult, any, error) {
+	// One read of the Mate's state in HQ serves the envelope's lease starts
+	// and the changes and problems.
+	read := mateStatusRead(rt, true)
 	envelope, err := workflow.ComputeEnvelope(ctx, client, engine.StateDir(), projectID, rt, time.Now(),
-		leaseEnvelopeOptions(client, projectID, engine.StateDir(), rt, leaseStatusTimeout)...)
+		leaseEnvelopeOptions(client, projectID, engine.StateDir(), rt, leaseStatusTimeout, workflow.WithLeaseHQ(read))...)
 	if err != nil {
 		return convertError(wrapStageErr("Compute envelope", err), WithRecoveryStatus()), nil, nil
 	}
-	changes, asLastRead, problems, standing, mateState := statusHQChanges(rt, engine.StateDir(), time.Now(), true)
+	changes, asLastRead, problems, standing, mateState := statusHQChanges(rt, engine.StateDir(), time.Now(), read, true)
 	envelope.HQChanges, envelope.HQChangesAsLastRead, envelope.HQProblems, envelope.HQStateStanding = changes, asLastRead, problems, standing
 	attachHQStateOrigins(envelope.Services, engine.StateDir(), mateState)
 	// Both read the dev halves over ssh, each its own fields: beside each

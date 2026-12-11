@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -235,6 +236,35 @@ func TestWhere_WGBound_KeepsIndependentFacts(t *testing.T) {
 			t.Fatalf("answer = %q, error = %v; want %q", got.text, got.err, want)
 		}
 	})
+}
+
+// countedHQ counts the Mate's state reads it hands to HQ.
+type countedHQ struct {
+	hq    hq.Doer
+	reads atomic.Int32
+}
+
+func (c *countedHQ) Do(req *http.Request) (*http.Response, error) {
+	if req.URL.Path == "/api/mate/state" {
+		c.reads.Add(1)
+	}
+	return c.hq.Do(req)
+}
+
+// WG-ONEREAD — One where answer reads the Mate's state in HQ once, for its lease starts and its changes alike.
+// witness: internal/tools/where.go | statusHQChanges(g.rt, deps.StateDir, g.now, read, false) → statusHQChanges(g.rt, deps.StateDir, g.now, mateChangesRead(g.rt), false)
+func TestWhere_WGOneRead_ReadsTheMatesStateOnce(t *testing.T) {
+	t.Parallel()
+	dir, rt := openTaskState(t, openTaskRepo, "", &topology.LeaseStart{Base: &topology.ChangeVersion{Number: 2, Version: 3}})
+	counted := &countedHQ{hq: rt.HQ.HTTP}
+	rt.HQ.HTTP = counted
+	deps := ops.LeaseDeps{Client: platform.NewMock().WithProject(&platform.Project{ID: "project", Name: "proj"}), ProjectID: "project", StateDir: dir}
+	if _, err := WhereAnswer(t.Context(), deps, rt, nil, time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC), nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := counted.reads.Load(); got != 1 {
+		t.Fatalf("where read the Mate's state %d times; want once", got)
+	}
 }
 
 // WG-WIRE — The early envelope snapshot exposes stages before lease reconciliation without changing the envelope tools return.

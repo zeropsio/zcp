@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -68,7 +69,7 @@ type envelopeConfig struct {
 	leases       LeaseReader
 	leaseReads   map[string]LeaseRead
 	leasesAlways bool
-	leaseHQ      hq.Identity
+	leaseHQ      func() hq.MateRead
 	versionNames VersionNames
 	previewNames PreviewNames
 	preview      func(StateEnvelope, []platform.ServiceStack)
@@ -93,9 +94,12 @@ func WithLeaseReader(r LeaseReader) EnvelopeOption {
 	return func(c *envelopeConfig) { c.leases = r }
 }
 
-// WithLeaseHQ identifies which HQ state and ledger can take over a lease's start.
-func WithLeaseHQ(id hq.Identity) EnvelopeOption {
-	return func(c *envelopeConfig) { c.leaseHQ = id }
+// WithLeaseHQ is the read of the Mate's state in HQ that, with the ledger, can
+// take over a lease's start. It is asked only when a lease holds a start, and
+// a call that reads the state for more than its envelope hands every reader
+// the same read.
+func WithLeaseHQ(read func() hq.MateRead) EnvelopeOption {
+	return func(c *envelopeConfig) { c.leaseHQ = read }
 }
 
 // WithLeasesAlwaysRead asks the reader whatever the project holds — the
@@ -370,14 +374,17 @@ func readLeases(ctx context.Context, cfg envelopeConfig, records []LeaseSnapshot
 	return &leases
 }
 
-func removeOpenedLeaseStarts(stateDir string, id hq.Identity, records []LeaseSnapshot) {
+func removeOpenedLeaseStarts(stateDir string, ask func() hq.MateRead, records []LeaseSnapshot) {
 	if !slices.ContainsFunc(records, func(r LeaseSnapshot) bool { return r.Start != nil && r.HQ != nil }) {
 		return
 	}
 	// The ledger covers an open response before the link sends it. The link
 	// also covers branches that were opened or handed over directly in HQ.
 	kept, _ := ListHQChanges(stateDir)
-	read := id.ReadMate(hq.MatePartChanges)
+	read := hq.MateRead{Cause: errors.New("the Mate's state in HQ is not read here")}
+	if ask != nil {
+		read = ask()
+	}
 	// An unread application or change removes no start: only a heard one
 	// does.
 	application, appErr := read.App()

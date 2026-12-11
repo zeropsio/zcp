@@ -14,6 +14,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -427,17 +428,10 @@ func passHQPair(
 }
 
 // lazySelf asks HQ for the Mate's state through ask at most once, when first
-// asked: one read serves every reader of a pass or a wake.
+// asked: one read serves every reader of a pass, a wake or a call, those
+// running side by side included.
 func lazySelf(ask func() hq.MateRead) func() hq.MateRead {
-	var state hq.MateRead
-	var read bool
-	return func() hq.MateRead {
-		if !read {
-			state = ask()
-			read = true
-		}
-		return state
-	}
+	return sync.OnceValue(ask)
 }
 
 // keepHQPairCurrent is one wired pair's turn of a pass: moved off an HQ the

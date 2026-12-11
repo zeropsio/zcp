@@ -140,14 +140,18 @@ func (g *whereGatherer) start(ctx context.Context) {
 		g.send(ctx, whereEvent{kind: "preview", envelope: env, ids: ids})
 	})
 	deps := g.deps
+	// One read of the Mate's state in HQ serves the envelope's lease starts
+	// and the changes.
+	read := mateChangesRead(g.rt)
 	options := leaseEnvelopeOptions(deps.Client, deps.ProjectID, deps.StateDir, g.rt, 3*time.Second,
-		workflow.WithLeaseReader(leaseReaderWith(deps.Client, deps.ProjectID, deps.StateDir, deps.Swarm, deps.Host, 3*time.Second)), preview)
+		workflow.WithLeaseReader(leaseReaderWith(deps.Client, deps.ProjectID, deps.StateDir, deps.Swarm, deps.Host, 3*time.Second)), preview,
+		workflow.WithLeaseHQ(read))
 	go func() {
 		env, err := workflow.ComputeEnvelope(ctx, deps.Client, deps.StateDir, deps.ProjectID, g.rt, g.now, options...)
 		g.send(ctx, whereEvent{kind: "envelope", envelope: env, err: err})
 	}()
 	go func() {
-		changes, _, _, standing, _ := statusHQChanges(g.rt, deps.StateDir, g.now, false)
+		changes, _, _, standing, _ := statusHQChanges(g.rt, deps.StateDir, g.now, read, false)
 		g.send(ctx, whereEvent{kind: "changes", changes: changes, standing: standing})
 	}()
 }

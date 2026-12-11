@@ -64,7 +64,7 @@ func keptWireCode(t *testing.T, result *mcp.CallToolResult) string {
 	return wire.Code
 }
 
-// witness: internal/tools/envelope_wire.go | options = append(options, workflow.WithLeaseHQ(hqIdentity(rt)), workflow.WithPreviewNames(previewNames(client))) → options = append(options, workflow.WithLeaseHQ(hqIdentity(rt)))
+// witness: internal/tools/envelope_wire.go | options = append(options, workflow.WithLeaseHQ(mateChangesRead(rt)), workflow.WithPreviewNames(previewNames(client))) → options = append(options, workflow.WithLeaseHQ(mateChangesRead(rt)))
 // witness: internal/workflow/compute_envelope.go | return marked[svc.Name] }) → return !marked[svc.Name] })
 // witness: internal/tools/envelope_wire.go | return nil, fmt.Errorf("read previews: %w", err) → return ops.PreviewHostnames(previews), nil
 // witness: internal/tools/workflow.go | return passPreviews(ctx, client, rt.MateEnabled, services) → return services, nil

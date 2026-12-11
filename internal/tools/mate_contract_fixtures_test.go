@@ -820,7 +820,7 @@ func TestMateContractFixtures_HCStartSnapshot_ProjectsTheStartUntilTheChange(t *
 				return []workflow.LeaseSnapshot{{Alias: "devpool-3", Branch: openTaskBranch, AcquiredAt: "2026-10-23T18:00:00Z"}}, nil
 			}
 			result, err := workflow.ComputeEnvelope(t.Context(), platform.NewMock(), dir, "project", rt, time.Now(),
-				workflow.WithLeaseReader(reader), workflow.WithLeaseHQ(hqIdentity(rt)))
+				workflow.WithLeaseReader(reader), workflow.WithLeaseHQ(mateChangesRead(rt)))
 			if err != nil || result.Leases == nil || len(*result.Leases) != 1 {
 				t.Fatalf("snapshot leases = %v, %v", result.Leases, err)
 			}

@@ -601,12 +601,12 @@ func TestStatusHQChanges_OutsideAMate_AsLastRead(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	changes, asLastRead, problems, standing, state := statusHQChanges(runtime.Info{InContainer: true}, stateDir, time.Now(), true)
+	changes, asLastRead, problems, standing, state := statusHQChanges(runtime.Info{InContainer: true}, stateDir, time.Now(), mateStatusRead(runtime.Info{InContainer: true}, true), true)
 
 	if len(changes) == 0 || !asLastRead || len(problems) != 0 || standing != "" || state != nil {
 		t.Errorf("outside a Mate status names %+v with asLastRead=%v, want the ledger's, as last read", changes, asLastRead)
 	}
-	if changes, asLastRead, problems, standing, state := statusHQChanges(runtime.Info{InContainer: true}, t.TempDir(), time.Now(), true); len(changes) != 0 || asLastRead || len(problems) != 0 || standing != "" || state != nil {
+	if changes, asLastRead, problems, standing, state := statusHQChanges(runtime.Info{InContainer: true}, t.TempDir(), time.Now(), mateStatusRead(runtime.Info{InContainer: true}, true), true); len(changes) != 0 || asLastRead || len(problems) != 0 || standing != "" || state != nil {
 		t.Errorf("with nothing to name status says %+v, asLastRead=%v", changes, asLastRead)
 	}
 }
