@@ -37,3 +37,32 @@ func TestInplace_IPBound_ServingWrongVersionEndsAtTheDeadline(t *testing.T) {
 		})
 	}
 }
+
+// After the fenced exit the updater restarts the unit the moment systemd holds off its next start
+// (auto-restart), waits while the drained boot still stops, and leaves a unit that started again or
+// stopped to itself.
+// witness: internal/update/inplace.go | 	case sub == "auto-restart": → 	case false:
+func TestInplace_IPPrompt_ExitedMateStartsWithoutThePause(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		sub  string
+		pid  int
+		want AfterExit
+	}{
+		{"the drained boot still runs", "running", 41, AfterExitWait},
+		{"the drained boot stops", "stop-sigterm", 41, AfterExitWait},
+		{"systemd holds off the next start", "auto-restart", 0, AfterExitRestart},
+		{"systemd started it again", "running", 77, AfterExitDone},
+		{"an operator stopped it", "dead", 0, AfterExitDone},
+		{"it failed", "failed", 0, AfterExitDone},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := StartAfterExit(tt.sub, tt.pid, 41); got != tt.want {
+				t.Errorf("StartAfterExit(%q, %d) = %v, want %v", tt.sub, tt.pid, got, tt.want)
+			}
+		})
+	}
+}

@@ -830,8 +830,11 @@ admission, so zcp never probes for them.
   `exiting` (admission closed for good in this process, no cancel or drain reopens it), answers
   `200 {protocol: 2, exiting: true}` and then shuts down gracefully (§2.2's stop path: stores closed),
   exiting with status 0. Otherwise it answers `409 {protocol: 2, exiting: false, why}` and changes
-  nothing. A second `exit` while exiting answers the same 200. systemd (`Restart=always`) starts the
-  unit again; nothing else restarts a Mate that answers.
+  nothing. A second `exit` while exiting answers the same 200. The updater watches the unit until the
+  process has ended and systemd holds off its next start (`auto-restart`), then restarts it at once:
+  a manual restart skips `RestartSec=3`, which stays the brake of a crash loop. A unit that started
+  again or stopped meanwhile is left as it is, and after 15 s systemd's own start (`Restart=always`)
+  stands; nothing else restarts a Mate that answers.
 - **`ZCP_UPDATE_CANDIDATE=1`** in the server's environment marks a boot under judgement: zcp's
   supervisor sets it only while it runs a candidate (zcp, Mate or both). Such a server starts and
   answers readiness as usual (with a blocker `candidate: awaiting the updater's verdict`, so `ready` is

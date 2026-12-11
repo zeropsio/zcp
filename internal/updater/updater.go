@@ -182,10 +182,14 @@ func (r *Runner) take(ctx context.Context, a update.Action, f update.Facts) (don
 		next.Phase, next.Boot, next.At = update.PhaseJudging, f.Boot, time.Now().UTC()
 		return false, r.write(next)
 	case update.ActExit:
+		exiting := showUnit(ctx).pid
 		if err := r.exit(ctx); err != nil {
 			return false, err
 		}
 		r.mem.Exited = !r.mem.ExitRefused
+		if r.mem.Exited {
+			r.startAfterExit(ctx, exiting)
+		}
 		return false, nil
 	case update.ActRestartMate:
 		return false, r.systemctl(ctx, "restart", MateUnit)
@@ -272,6 +276,32 @@ func (r *Runner) exit(ctx context.Context) error {
 		return nil
 	}
 	return err
+}
+
+// exitStartBound is how long the updater watches a drained boot stop before leaving its next start to
+// systemd; the Mate's graceful stop takes about a second.
+const exitStartBound = 15 * time.Second
+
+// startAfterExit restarts the Mate's unit as soon as the boot that exited for the update is gone, so the
+// person waits for no RestartSec pause (docs/spec-mate.md §2.1e). Any failure leaves systemd's own start.
+func (r *Runner) startAfterExit(ctx context.Context, exitedPID int) {
+	for waited := time.Duration(0); waited < exitStartBound; waited += 100 * time.Millisecond {
+		unit := showUnit(ctx)
+		switch update.StartAfterExit(unit.sub, unit.pid, exitedPID) {
+		case update.AfterExitDone:
+			return
+		case update.AfterExitRestart:
+			if err := r.systemctl(ctx, "restart", MateUnit); err != nil {
+				r.Logf("start after the exit: %v; systemd starts it after its pause", err)
+				return
+			}
+			// A manual start flushes NRestarts: a loop is counted from zero again.
+			r.restarts, r.restartSet = 0, true
+			return
+		case update.AfterExitWait:
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
 }
 
 // clear ends a transaction: idle, keeping every mark. After a zcp commit the container steps converge
@@ -506,6 +536,7 @@ func lastLine(out []byte) string {
 
 type unitState struct {
 	active   string
+	sub      string
 	pid      int
 	restarts int
 }
@@ -514,13 +545,15 @@ type unitState struct {
 func showUnit(ctx context.Context) unitState {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	out, _ := exec.CommandContext(ctx, "systemctl", "show", MateUnit, "-p", "ActiveState", "-p", "MainPID", "-p", "NRestarts").Output()
+	out, _ := exec.CommandContext(ctx, "systemctl", "show", MateUnit, "-p", "ActiveState", "-p", "SubState", "-p", "MainPID", "-p", "NRestarts").Output()
 	s := unitState{active: "active"}
 	for line := range strings.SplitSeq(string(out), "\n") {
 		k, v, _ := strings.Cut(strings.TrimSpace(line), "=")
 		switch k {
 		case "ActiveState":
 			s.active = v
+		case "SubState":
+			s.sub = v
 		case "MainPID":
 			s.pid, _ = strconv.Atoi(v)
 		case "NRestarts":

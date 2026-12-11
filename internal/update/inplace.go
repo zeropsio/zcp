@@ -201,6 +201,28 @@ func exitOrDrain(r Record, f Facts, m Memory) Action {
 	return ActExit
 }
 
+// AfterExit is what the updater does with the Mate's unit once the fenced exit was accepted.
+type AfterExit uint8
+
+const (
+	AfterExitWait    AfterExit = iota // the drained boot is still stopping
+	AfterExitRestart                  // systemd holds off the next start: restart the unit now
+	AfterExitDone                     // the unit started again or stopped by itself: leave it
+)
+
+// StartAfterExit reads the unit after the fenced exit by its sub-state and main pid. A Mate that ended
+// for the update is started at once: systemd's RestartSec pause (3 s) is a crash loop's brake, and a
+// manual restart skips it. Only the exit's own holdoff is cut; a crash keeps the pause.
+func StartAfterExit(sub string, pid, exitedPID int) AfterExit {
+	switch {
+	case sub == "auto-restart":
+		return AfterExitRestart
+	case sub == "dead" || sub == "failed" || (pid > 0 && pid != exitedPID):
+		return AfterExitDone
+	}
+	return AfterExitWait
+}
+
 // finishCommit finishes a commit whose link is written; each of its steps is idempotent.
 func finishCommit(f Facts, m Memory) Action {
 	switch {
