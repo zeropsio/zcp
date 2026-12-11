@@ -1,12 +1,7 @@
 {
   "$provenance": {
     "producer": "mate-hq",
-    "target": "HQ's standing.Decide for the Mate reading its own change, over literal facts",
-    "command": "HQ_RECORD=1 GOTOOLCHAIN=local go test ./internal/changes/standing -run TestMateStandingsAreRecorded",
-    "steps": [
-      "A described open change #7 of repository code by the Mate's owner, its Mate placed and building previews; each draft entry changes one fact of its working revision.",
-      "Each change entry adds an Accepted version whose latest build passed and changes one fact of it; neither is that version alone."
-    ]
+    "guide": "zeropsio/mate-hq:docs/architecture/testing.md"
   },
   "answers": {
     "draft.working": {

@@ -1,12 +1,7 @@
 {
   "$provenance": {
     "producer": "mate-hq",
-    "target": "HQ's own route GET /api/mate/recipe/{tier} (internal/recipes RegisterRoutes) over the T1 store fixture",
-    "command": "HQ_RECORD=1 GOTOOLCHAIN=local go test ./internal/recipes/current -run TestMateRecipeAnswersAreRecorded",
-    "steps": [
-      "A Mate placed in an application whose repository code has no main reads the stage tier.",
-      "Main moves to b×40 and HQ stores the stage tier read from it, four services built from the repository; the Mate reads it again."
-    ]
+    "guide": "zeropsio/mate-hq:docs/architecture/testing.md"
   },
   "answers": {
     "tier.absent": {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -52,8 +53,13 @@ func reader(file, name string, status int) any {
 // witness: internal/hq/changes.go | TakeID  string            `json:"takeId,omitempty"` → TakeID  string            `json:"take,omitempty"`
 func TestRecordedAnswers_RADecode_IntoZcpsTypes(t *testing.T) {
 	t.Parallel()
-	for _, file := range []string{"changes", "standings", "recipe"} {
-		data, err := os.ReadFile("hqtest/recordings/" + file + ".json")
+	paths, err := filepath.Glob("hqtest/recordings/*.json")
+	if err != nil || len(paths) == 0 {
+		t.Fatalf("no recordings synced: %v", err)
+	}
+	for _, path := range paths {
+		file := strings.TrimSuffix(filepath.Base(path), ".json")
+		data, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -78,14 +84,12 @@ func TestRecordedAnswers_RADecode_IntoZcpsTypes(t *testing.T) {
 					Status int             `json:"status"`
 					Body   json.RawMessage `json:"body"`
 				}
-				if file == "changes" || file == "recipe" {
-					var fields map[string]json.RawMessage
-					if json.Unmarshal(raw, &fields) == nil && fields["route"] != nil {
-						if err := json.Unmarshal(raw, &route); err != nil {
-							t.Fatal(err)
-						}
-						body, status = route.Body, route.Status
+				var fields map[string]json.RawMessage
+				if json.Unmarshal(raw, &fields) == nil && fields["route"] != nil {
+					if err := json.Unmarshal(raw, &route); err != nil {
+						t.Fatal(err)
 					}
+					body, status = route.Body, route.Status
 				}
 				into := reader(file, name, status)
 				if into == nil {

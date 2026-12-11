@@ -1,13 +1,14 @@
 // Command sync-hq-recordings copies the recordings HQ's own T1 writes of its
-// answers to a Mate (zeropsio/mate-hq recordings/mate-api/*.json, its testing
-// guide's "Answers for zcp") into internal/hq/hqtest/recordings at the
-// mate-hq commit .mate-hq-ref pins. It is the one writer of those copies:
+// answers to a Mate (zeropsio/mate-hq:docs/architecture/testing.md, "Answers
+// for zcp") into internal/hq/hqtest/recordings at the mate-hq commit
+// .mate-hq-ref pins. It is the one writer of those copies:
 //
 //	go run ./scripts/sync-hq-recordings <mate-hq checkout> [<commit>]
 //
 // Given a commit (one on mate-hq's main), it pins that commit first. Each copy
-// must name mate-hq as its producer; a copy the pinned commit no longer holds
-// is removed. Run it from this repository's root.
+// must name mate-hq as its producer and keeps HQ's answers byte for byte; its
+// provenance names only the producer and HQ's testing guide, since zcp is
+// public. A copy the pinned commit no longer holds is removed. Run it from this repository's root.
 package main
 
 import (
@@ -28,6 +29,7 @@ const (
 	copies   = "internal/hq/hqtest/recordings"
 	recorded = "recordings/mate-api/"
 	producer = "mate-hq"
+	guide    = "zeropsio/mate-hq:docs/architecture/testing.md"
 )
 
 func main() {
@@ -73,18 +75,11 @@ func sync(checkout, commit string) (string, []string, error) {
 		if err != nil {
 			return "", nil, fmt.Errorf("read %s at %s: %w", name, pin, err)
 		}
-		var head struct {
-			Provenance struct {
-				Producer string `json:"producer"`
-			} `json:"$provenance"`
+		copied, err := publicCopy(name, data)
+		if err != nil {
+			return "", nil, err
 		}
-		if err := json.Unmarshal(data, &head); err != nil {
-			return "", nil, fmt.Errorf("read %s's provenance: %w", name, err)
-		}
-		if head.Provenance.Producer != producer {
-			return "", nil, fmt.Errorf("%s names producer %q, not %s", name, head.Provenance.Producer, producer)
-		}
-		held[name] = data
+		held[name] = copied
 	}
 	if err := os.MkdirAll(copies, 0o755); err != nil {
 		return "", nil, fmt.Errorf("make %s: %w", copies, err)
@@ -137,4 +132,33 @@ func git(checkout string, args ...string) ([]byte, error) {
 		return nil, errors.Join(err, errors.New(strings.TrimSpace(stderr.String())))
 	}
 	return out, nil
+}
+
+// publicCopy is recording name as zcp keeps it: HQ's answers as HQ wrote
+// them, under a provenance naming the producer and its testing guide.
+func publicCopy(name string, data []byte) ([]byte, error) {
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(data, &top); err != nil {
+		return nil, fmt.Errorf("read %s: %w", name, err)
+	}
+	if len(top) != 2 || top["$provenance"] == nil || top["answers"] == nil {
+		return nil, fmt.Errorf("%s holds more than $provenance and answers", name)
+	}
+	var provenance struct {
+		Producer string `json:"producer"`
+	}
+	if err := json.Unmarshal(top["$provenance"], &provenance); err != nil {
+		return nil, fmt.Errorf("read %s's provenance: %w", name, err)
+	}
+	if provenance.Producer != producer {
+		return nil, fmt.Errorf("%s names producer %q, not %s", name, provenance.Producer, producer)
+	}
+	var copied bytes.Buffer
+	fmt.Fprintf(&copied, "{\n  \"$provenance\": {\n    \"producer\": %q,\n    \"guide\": %q\n  },\n  \"answers\": ", producer, guide)
+	copied.Write(top["answers"])
+	copied.WriteString("\n}\n")
+	if !json.Valid(copied.Bytes()) {
+		return nil, fmt.Errorf("the copy of %s is no JSON", name)
+	}
+	return copied.Bytes(), nil
 }

@@ -17,55 +17,51 @@ import (
 //go:embed recordings/*.json
 var recordings embed.FS
 
-// Recording is one recordings file: what wrote it and its answers by name.
-type Recording struct {
-	Provenance struct {
-		Producer string `json:"producer"`
-		Command  string `json:"command"`
-	} `json:"$provenance"`
+// recording is one recordings file: its answers by name.
+type recording struct {
 	Answers map[string]json.RawMessage `json:"answers"`
 }
 
-// RouteAnswer is a recorded answer of one of HQ's routes; a recording's other
+// routeAnswer is a recorded answer of one of HQ's routes; a recording's other
 // answers are values HQ sends inside one.
-type RouteAnswer struct {
+type routeAnswer struct {
 	Route  string          `json:"route"`
 	Status int             `json:"status"`
 	Body   json.RawMessage `json:"body"`
 }
 
-// Recorded reads recordings/<file>.json.
-func Recorded(file string) (Recording, error) {
-	var recording Recording
+// recorded reads recordings/<file>.json.
+func recorded(file string) (recording, error) {
+	var read recording
 	data, err := recordings.ReadFile("recordings/" + file + ".json")
 	if err != nil {
-		return recording, fmt.Errorf("read HQ's recording %s: %w", file, err)
+		return read, fmt.Errorf("read HQ's recording %s: %w", file, err)
 	}
-	if err := json.Unmarshal(data, &recording); err != nil {
-		return recording, fmt.Errorf("decode HQ's recording %s: %w", file, err)
+	if err := json.Unmarshal(data, &read); err != nil {
+		return read, fmt.Errorf("decode HQ's recording %s: %w", file, err)
 	}
-	return recording, nil
+	return read, nil
 }
 
-// Route reads the answer name of recordings/<file>.json as a route's answer.
-// An answer with no route is not one.
-func Route(file, name string) (RouteAnswer, bool, error) {
-	recording, err := Recorded(file)
+// route reads the answer name of recordings/<file>.json: a route's answer, or
+// a value HQ sends inside one as its body.
+func route(file, name string) (routeAnswer, error) {
+	read, err := recorded(file)
 	if err != nil {
-		return RouteAnswer{}, false, err
+		return routeAnswer{}, err
 	}
-	raw, ok := recording.Answers[name]
+	raw, ok := read.Answers[name]
 	if !ok {
-		return RouteAnswer{}, false, fmt.Errorf("HQ's recording %s holds no answer %q", file, name)
+		return routeAnswer{}, fmt.Errorf("HQ's recording %s holds no answer %q", file, name)
 	}
 	if !routed(raw) {
-		return RouteAnswer{Body: raw}, false, nil
+		return routeAnswer{Body: raw}, nil
 	}
-	var answer RouteAnswer
+	var answer routeAnswer
 	if err := json.Unmarshal(raw, &answer); err != nil {
-		return RouteAnswer{}, false, fmt.Errorf("decode HQ's answer %s %s: %w", file, name, err)
+		return routeAnswer{}, fmt.Errorf("decode HQ's answer %s %s: %w", file, name, err)
 	}
-	return answer, true, nil
+	return answer, nil
 }
 
 // Change is HQ's recorded answer name of the Mate's change routes
@@ -82,7 +78,7 @@ func Recipe(tb testing.TB, name string) string { tb.Helper(); return body(tb, "r
 
 func body(tb testing.TB, file, name string) string {
 	tb.Helper()
-	answer, _, err := Route(file, name)
+	answer, err := route(file, name)
 	if err != nil {
 		tb.Fatal(err)
 	}

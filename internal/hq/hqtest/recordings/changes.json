@@ -1,15 +1,7 @@
 {
   "$provenance": {
     "producer": "mate-hq",
-    "target": "HQ's own routes (internal/changes Routes) over the T1 store fixture",
-    "command": "HQ_RECORD=1 GOTOOLCHAIN=local go test ./internal/changes -run TestMateChangeAnswersAreRecorded",
-    "steps": [
-      "An application with repository code, its main at bbbb…, and the Mate project, owned by alice, holding change #7 on branch feature at head aaaa….",
-      "The Mate opens a second change, reads branch feature and an absent branch, and describes #7 at its head; the state read gives #7 unaccepted.",
-      "alice Accepts; the state read gives the queued build. The Mate takes it naming no main (main_moved), takes it with main bbbb… and part apistage, takes it again (build_taken), and the state read gives it building.",
-      "The Mate finishes it failed and takes it again (build_ended); after a second Accept it finishes a take unavailable; after a third it takes with no parts, which passes at once, and the state read gives #7 accepted at version 1.",
-      "Generated ids become app, project, build-N, take-N and acceptance-N, and every instant 2026-11-28T12:00:00Z."
-    ]
+    "guide": "zeropsio/mate-hq:docs/architecture/testing.md"
   },
   "answers": {
     "open": {
