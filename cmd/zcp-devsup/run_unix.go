@@ -46,6 +46,16 @@ func runSupervisor(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "zcp-devsup:", err)
 		return 1
 	}
+	// One supervisor per state dir: a second (zenv's rerun of run.start beside the
+	// one zcp started on a lease) waits for the first to exit (RL-ONE).
+	release, err := devsup.HoldStateDir(dir, func() {
+		fmt.Fprintf(stdout, "%s zcp-devsup: another zcp-devsup runs on %s; waiting for it to exit\n", time.Now().UTC().Format(time.RFC3339), dir)
+	})
+	if err != nil {
+		fmt.Fprintln(stderr, "zcp-devsup:", err)
+		return 1
+	}
+	defer release()
 	sup, err := devsup.New(devsup.Config{
 		Root: *root, StateDir: dir, Service: *service, Env: os.Environ(), Version: version, Log: stdout,
 		LiveEnv: func() map[string]string { return devsup.ReadLiveEnv(devsup.LiveEnvStorePath) },
