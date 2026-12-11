@@ -461,7 +461,8 @@ var tuneFunc = systemdSetTasksMax
 func SetTuneFunc(fn func(string, int) error) { tuneFunc = fn }
 
 // Start runs the named service as a child process and blocks until it exits.
-// Signals (SIGINT, SIGTERM) are forwarded to the child.
+// Signals (SIGINT, SIGTERM) are forwarded to the child; the Mate's SIGHUP is
+// zcp's own reload (reloadable).
 func Start(name string) error {
 	all := services()
 	cfg, ok := all[name]
@@ -475,6 +476,9 @@ func Start(name string) error {
 		}
 	}
 	if name == mate.UnitName {
+		if server, ok := adoptedServer(); ok {
+			return superviseAdopted(server)
+		}
 		if err := execZCPCandidate(); err != nil {
 			fmt.Fprintf(os.Stderr, "[zcp] service mate: %v; starting with this zcp\n", err)
 		}
@@ -491,6 +495,9 @@ func Start(name string) error {
 		if watch, err = cfg.prepare(); err != nil {
 			return err
 		}
+	}
+	if name == mate.UnitName {
+		watch = reloadable(watch)
 	}
 
 	// Raise the systemd unit's TasksMax before launching. `zcp service start
@@ -560,10 +567,15 @@ func runCommand(binary string, args, extraEnv []string, watch childWatch) error 
 		return fmt.Errorf("start: %w", err)
 	}
 	fmt.Fprintf(os.Stderr, "[zcp] started pid %d\n", cmd.Process.Pid)
+	return superviseChild(binary, args[0], cmd.Process, signals, watch)
+}
 
+// superviseChild relays signals to the child, runs its watch and waits for it to end; the child is
+// one runCommand started or one a reloaded zcp adopted (superviseAdopted). signals is closed here.
+func superviseChild(binary, name string, child *os.Process, signals chan os.Signal, watch childWatch) error {
 	relayed := make(chan [2]bool, 1)
 	go func() {
-		received, sent := relaySignals(signals, cmd.Process)
+		received, sent := relaySignals(signals, child)
 		relayed <- [2]bool{received, sent}
 	}()
 	exited := make(chan bool, 1)
@@ -571,10 +583,10 @@ func runCommand(binary string, args, extraEnv []string, watch childWatch) error 
 	go func() {
 		defer close(watched)
 		if watch != nil {
-			watch(cmd.Process, exited)
+			watch(child, exited)
 		}
 	}()
-	err := cmd.Wait()
+	state, err := child.Wait()
 	signal.Stop(signals)
 	close(signals)
 	stop := <-relayed
@@ -583,17 +595,16 @@ func runCommand(binary string, args, extraEnv []string, watch childWatch) error 
 	close(exited)
 	<-watched
 	if err != nil {
-		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) {
-			fmt.Fprintf(os.Stderr, "[zcp] pid %d exited: code=%d state=%s\n",
-				cmd.Process.Pid, exitErr.ExitCode(), exitErr.ProcessState)
-			// Mate's interruption-only Effect shutdown exits 130, including on SIGTERM.
-			// After a requested stop, inactive is right regardless of the signal's source.
-			if binary == mate.BinPath() && stopRelayed && exitErr.ExitCode() == 130 {
-				return nil
-			}
+		return fmt.Errorf("%s: wait: %w", name, err)
+	}
+	if !state.Success() {
+		fmt.Fprintf(os.Stderr, "[zcp] pid %d exited: code=%d state=%s\n", child.Pid, state.ExitCode(), state)
+		// Mate's interruption-only Effect shutdown exits 130, including on SIGTERM.
+		// After a requested stop, inactive is right regardless of the signal's source.
+		if binary == mate.BinPath() && stopRelayed && state.ExitCode() == 130 {
+			return nil
 		}
-		return fmt.Errorf("%s exited: %w", args[0], err)
+		return fmt.Errorf("%s exited: %w", name, &exec.ExitError{ProcessState: state})
 	}
 	return nil
 }

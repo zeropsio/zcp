@@ -5,7 +5,7 @@ import "testing"
 // A serving Mate that runs the wrong version is moved at most once per boot and only until the
 // judge's deadline: the drained boot exits once, the next boot is drained again, and a deadline gone
 // ends judging in a roll-back and rolling back in a clear.
-// witness: internal/update/inplace.go | 	case m.Exited: → 	case false:
+// witness: internal/update/inplace.go | 	case r.What == WhatZCP && m.Reloaded, m.Exited: → 	case r.What == WhatZCP && m.Reloaded:
 func TestInplace_IPBound_ServingWrongVersionEndsAtTheDeadline(t *testing.T) {
 	t.Parallel()
 	judging := Record{Phase: PhaseJudging, To: "9.2.0", DrainBootID: "m1"}
@@ -27,6 +27,44 @@ func TestInplace_IPBound_ServingWrongVersionEndsAtTheDeadline(t *testing.T) {
 		{"judging: the deadline rolls back", judging, serving("m1", true), Memory{}, ActRollBack},
 		{"rolling back: the drained boot exits", rolling, Facts{BinIsLastGood: true, LastGood: "9.1.0", Mate: MateServing, MateBoot: "m1", MateRuns: "9.2.0"}, Memory{}, ActExit},
 		{"rolling back: the deadline clears", rolling, Facts{BinIsLastGood: true, LastGood: "9.1.0", Mate: MateServing, MateBoot: "m1", MateRuns: "9.2.0", DeadlineGone: true}, Memory{}, ActClear},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := Next(tt.r, tt.f, tt.m); got != tt.want {
+				t.Errorf("Next = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+// A zcp update reloads the supervisor under the running server: the reload waits for a drain this run
+// saw answer yes (its hold is the reload's fence), is sent once per phase, and a Mate update still exits.
+// witness: internal/update/inplace.go | 	case r.What == WhatZCP && !m.Drained: → 	case false:
+func TestInplace_IPReload_ZCPUpdateKeepsTheServer(t *testing.T) {
+	t.Parallel()
+	judging := Record{Phase: PhaseJudging, What: WhatZCP, To: "9.2.0", DrainBootID: "m1"}
+	rolling := Record{Phase: PhaseRollingBack, What: WhatZCP, To: "9.2.0", DrainBootID: "m1"}
+	mateJudging := Record{Phase: PhaseJudging, What: WhatMate, To: "0.16.2", DrainBootID: "m1"}
+	serving := func(boot, runs string) Facts {
+		return Facts{BinIsLastGood: true, LastGood: "9.1.0", Mate: MateServing, MateBoot: boot, MateRuns: runs}
+	}
+	drained := Memory{Drained: true}
+	tests := []struct {
+		name string
+		r    Record
+		f    Facts
+		m    Memory
+		want Action
+	}{
+		{"judging: an earlier run's drain is drained again", judging, serving("m1", "9.1.0"), Memory{}, ActDrain},
+		{"judging: this run's drain reloads", judging, serving("m1", "9.1.0"), drained, ActReload},
+		{"judging: a reload sent waits", judging, serving("m1", "9.1.0"), Memory{Drained: true, Reloaded: true}, ActWait},
+		{"judging: another boot is drained", judging, serving("m2", "9.1.0"), drained, ActDrain},
+		{"judging: the reloaded candidate is judged", judging, Facts{BinIsLastGood: true, LastGood: "9.1.0", Mate: MateServing, MateBoot: "m1", MateRuns: "9.2.0", Healthy: true}, drained, ActLink},
+		{"rolling back: this run's drain reloads last-good", rolling, serving("m1", "9.2.0"), drained, ActReload},
+		{"rolling back: last-good runs", rolling, serving("m1", "9.1.0"), Memory{Drained: true, Reloaded: true}, ActClear},
+		{"a Mate update exits", mateJudging, Facts{BinIsLastGood: true, LastGood: "0.16.1", Mate: MateServing, MateBoot: "m1", MateRuns: "0.16.1"}, drained, ActExit},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

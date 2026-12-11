@@ -835,6 +835,17 @@ admission, so zcp never probes for them.
   a manual restart skips `RestartSec=3`, which stays the brake of a crash loop. A unit that started
   again or stopped meanwhile is left as it is, and after 15 s systemd's own start (`Restart=always`)
   stands; nothing else restarts a Mate that answers.
+- **A zcp update reloads zcp and never ends the server.** For a zcp candidate, and for its
+  rollback, the updater sends no `exit`. Once a drain it asked in the same run answered `drained:
+  true` (the drain's hold, 10 minutes, outlasts the run, so it is the reload's fence) it sends SIGHUP
+  to the unit's main process (`systemctl kill --kill-whom=main --signal=HUP`). The supervisor ends
+  the work it runs beside the server, as a restart of the unit would, and execs the zcp the exec rule
+  names for this boot, else last-good, with the server's pid in `ZCP_ADOPT`. Exec keeps the pid, so
+  the server stays its child: the new zcp adopts it, takes the state lock and its side work again, and
+  supervises it as before. The server, its boot id, its HQ link and every turn run on; its admission
+  stays closed by the drain's hold until the commit's `cancel` (or the clear's cue after a
+  rollback). The judge reads the zcp the unit's main process runs, as before. A candidate that crashes
+  ends the unit instead: systemd's start runs the exec rule, and a loop rolls back as before.
 - **`ZCP_UPDATE_CANDIDATE=1`** in the server's environment marks a boot under judgement: zcp's
   supervisor sets it only while it runs a candidate (zcp, Mate or both). Such a server starts and
   answers readiness as usual (with a blocker `candidate: awaiting the updater's verdict`, so `ready` is

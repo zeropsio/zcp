@@ -120,7 +120,7 @@ func (r *Runner) steps(ctx context.Context) error {
 var actionName = map[update.Action]string{
 	update.ActDone: "done", update.ActWait: "wait", update.ActStartMate: "start the Mate",
 	update.ActPutBack: "put last-good back over " + Bin, update.ActOffer: "offer", update.ActDrain: "drain",
-	update.ActJudge: "judging write", update.ActExit: "fenced exit", update.ActRestartMate: "restart the hanging candidate",
+	update.ActJudge: "judging write", update.ActExit: "fenced exit", update.ActReload: "reload zcp", update.ActRestartMate: "restart the hanging candidate",
 	update.ActLink: "link last-good", update.ActInstall: "install last-good over " + Bin, update.ActOpen: "open admission",
 	update.ActClear: "clear", update.ActRollBack: "roll back",
 }
@@ -190,6 +190,9 @@ func (r *Runner) take(ctx context.Context, a update.Action, f update.Facts) (don
 			r.startAfterExit(ctx, exiting)
 		}
 		return false, nil
+	case update.ActReload:
+		r.mem.Reloaded = true
+		return false, r.reload(ctx)
 	case update.ActRestartMate:
 		return false, r.systemctl(ctx, "restart", MateUnit)
 	case update.ActLink:
@@ -210,6 +213,7 @@ func (r *Runner) take(ctx context.Context, a update.Action, f update.Facts) (don
 	case update.ActRollBack:
 		next := r.rec
 		next.Phase, next.Failed, next.At = update.PhaseRollingBack, r.rec.To, time.Now().UTC()
+		r.mem.Reloaded = false // the reload toward the candidate is not one toward last-good
 		if r.rec.What == update.WhatMate {
 			next.FailedMate = r.rec.To
 		} else {
@@ -238,7 +242,7 @@ func (r *Runner) write(next update.Record) error {
 func (r *Runner) drain(ctx context.Context) (bool, error) {
 	d, err := mate.DrainUpdate(ctx, r.rec.To, !r.rec.Attended, r.rec.Force)
 	if err == nil {
-		r.mem.ExitRefused, r.mem.Exited = false, false
+		r.mem.ExitRefused, r.mem.Exited, r.mem.Drained, r.mem.Reloaded = false, false, true, false
 		next := r.rec
 		next.DrainBootID, next.Postponed, next.PostponedAt, next.PostponedFor = d.BootID, "", time.Time{}, ""
 		return false, r.write(next)
@@ -275,6 +279,19 @@ func (r *Runner) exit(ctx context.Context) error {
 		return nil
 	}
 	return err
+}
+
+// reload asks zerops@mate's supervisor to exec the zcp the exec rule names while its server runs on
+// (docs/spec-mate.md §2.1e): SIGHUP to the unit's main process only, never to the server.
+func (r *Runner) reload(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "sudo", "systemctl", "kill", "--kill-whom=main", "--signal=HUP", MateUnit)
+	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("reload zcp in %s: %w", MateUnit, err)
+	}
+	return nil
 }
 
 // exitStartBound is how long the updater watches a drained boot stop before leaving its next start to

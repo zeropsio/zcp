@@ -71,13 +71,19 @@ type mState struct {
 	Snap, PW                                              bool
 	Q                                                     mQual
 	Crash, MCrash, CRestart, Turns, Expiry, Foreign, Stop int8
+	// Z: the candidate is zcp, which the updater reloads under the running server; otherwise it is
+	// the Mate, which exits and starts again (and migrates the database it serves).
+	Z bool
 }
 
 // mutation names one construction the checker must find broken when it is removed.
 type mutation string
 
 func (s *mState) record() Record {
-	r := Record{Phase: s.Rec.Phase, What: WhatZCP, To: verName[s.Rec.To], Failed: verName[s.Failed]}
+	r := Record{Phase: s.Rec.Phase, What: WhatMate, To: verName[s.Rec.To], Failed: verName[s.Failed]}
+	if s.Z {
+		r.What = WhatZCP
+	}
 	if s.Rec.DrainBoot >= 0 {
 		r.DrainBootID = fmt.Sprint("m", s.Rec.DrainBoot)
 	}
@@ -103,7 +109,7 @@ func (s *mState) exe(mu mutation) mVer {
 	if mu == "noscope" {
 		boot = s.record().Boot
 	}
-	if ExecTarget(s.record(), WhatZCP, boot, verName[s.LastGood]) == "c" {
+	if r := s.record(); ExecTarget(r, r.What, boot, verName[s.LastGood]) == "c" {
 		return vC
 	}
 	return s.LastGood
@@ -148,6 +154,10 @@ func (s *mState) allowedLoad(mu mutation) string {
 func (s *mState) load(mu mutation) string {
 	s.Loaded = s.exe(mu)
 	s.Turn, s.Adm, s.AdmJ = false, false, false
+	if s.Z { // a zcp candidate starts the Mate's last-good server: the database keeps its shape
+		s.serve()
+		return ""
+	}
 	if s.Loaded == vC && s.LastGood != vC && s.DB != shNew {
 		s.M = mMigrating
 		return ""
@@ -185,7 +195,11 @@ func (s *mState) serve() {
 
 // step performs the action Next chooses; ok is false when Next waits for the environment.
 func (s mState) step(mu mutation) (mState, bool, string) {
-	switch Next(s.record(), s.facts(mu), s.Mem) {
+	mem := s.Mem
+	if mu == "staledrain" {
+		mem.Drained = true // a drain of an earlier run taken for this run's own
+	}
+	switch Next(s.record(), s.facts(mu), mem) {
 	case ActDone:
 		s.Run = false
 	case ActWait:
@@ -216,7 +230,7 @@ func (s mState) step(mu mutation) (mState, bool, string) {
 		}
 		s.Adm = true
 		s.Rec.DrainBoot = s.MBoot
-		s.Mem.ExitRefused, s.Mem.Exited = false, false
+		s.Mem.ExitRefused, s.Mem.Exited, s.Mem.Drained, s.Mem.Reloaded = false, false, true, false
 	case ActJudge:
 		s.Rec.Phase, s.Rec.Boot = PhaseJudging, s.CBoot
 	case ActExit:
@@ -229,6 +243,24 @@ func (s mState) step(mu mutation) (mState, bool, string) {
 		} else {
 			s.Mem.ExitRefused = true
 		}
+	case ActReload:
+		if s.M != mServing {
+			return s, true, "the updater reloaded a Mate that does not serve"
+		}
+		s.Mem.Reloaded = true
+		v := s.exe(mu)
+		if v == s.Loaded {
+			break // the supervisor already runs the zcp the exec rule names
+		}
+		bad := s.allowedLoad(mu)
+		s.Loaded = v
+		if s.qual(v) == qLoops { // the new supervisor exits at once: systemd restarts the unit, server and all
+			if s.Turn {
+				return s, true, "INV1 a reload into a crashing zcp cut a running turn"
+			}
+			s.M, s.Adm, s.AdmJ = mRestarting, false, false
+		}
+		return s, true, bad
 	case ActRestartMate:
 		s.M, s.Turn, s.Adm, s.AdmJ = mRestarting, false, false, false
 	case ActLink:
@@ -237,16 +269,19 @@ func (s mState) step(mu mutation) (mState, bool, string) {
 		}
 		s.LastGood, s.PW = vC, false
 	case ActOpen:
-		if s.AdmJ {
-			s.Adm, s.AdmJ = false, false
-		}
+		s.Adm, s.AdmJ = false, false // the cancel ends a drain's hold as it opens a candidate
 		s.Snap = false
 		s.Mem.Opened = true
 	case ActClear:
 		s.Rec = mRec{Phase: PhaseIdle, DrainBoot: -1}
+		if s.AdmJ {
+			s.Snap = false
+		}
+		s.Adm, s.AdmJ = false, false // its cue, a cancel, ends a drain's hold and opens a candidate
 	case ActRollBack:
 		s.Rec = mRec{Phase: PhaseRollingBack, To: vC, DrainBoot: s.Rec.DrainBoot, Boot: s.Rec.Boot}
 		s.Failed = vC
+		s.Mem.Reloaded = false
 	}
 	return s, true, ""
 }
@@ -336,7 +371,8 @@ func (s mState) succ(mu mutation, faults bool) []mEdge {
 		}
 		add(t, "")
 	}
-	if s.Adm && !s.AdmJ && s.Expiry > 0 {
+	// A drain's hold lapses only past its deadline (10 minutes), never within the run that took it.
+	if s.Adm && !s.AdmJ && s.Expiry > 0 && (!s.Run || !s.Mem.Drained) {
 		t := s
 		t.Adm = false
 		t.Expiry--
@@ -368,6 +404,7 @@ func (s mState) stateBad() string {
 	switch {
 	case s.Failed != vNone && s.Bin == s.Failed:
 		return "INV3 /usr/local/bin holds a version marked failed"
+	case s.Z:
 	case s.M == mServing && s.Loaded != vC && s.DB != shOld:
 		return "M1 an older Mate serves on the candidate's shape"
 	case s.M == mServing && s.Loaded == vC && s.DB != shNew:
@@ -382,8 +419,8 @@ func (s mState) quiescent() bool {
 }
 
 // explore returns the first violation found, or "" when every invariant and fair liveness hold.
-func explore(mu mutation, q mQual) (string, int) {
-	init := mState{Bin: vG, LastGood: vG, Rec: mRec{Phase: PhaseIdle, DrainBoot: -1}, CBoot: 1, BootDone: 1, M: mServing,
+func explore(mu mutation, q mQual, z bool) (string, int) {
+	init := mState{Z: z, Bin: vG, LastGood: vG, Rec: mRec{Phase: PhaseIdle, DrainBoot: -1}, CBoot: 1, BootDone: 1, M: mServing,
 		MBoot: 1, Loaded: vG, Q: q, Crash: 2, MCrash: 2, CRestart: 2, Turns: 2, Expiry: 1, Foreign: 1, Stop: 1}
 	seen := map[mState]bool{init: true}
 	queue := []mState{init}
@@ -516,21 +553,26 @@ func fairCycle(mu mutation, comp []mState) string {
 func TestInplace_IPModel_EveryInterleavingHolds(t *testing.T) {
 	t.Parallel()
 	quals := map[mQual]string{qGood: "good", qLoops: "loops", qFails: "fails", qHangs: "hangs"}
-	for q, name := range quals {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			if bad, n := explore("", q); bad != "" {
-				t.Fatalf("candidate %s, %d states: %s", name, n, bad)
-			}
-		})
+	parts := map[bool]string{false: "mate", true: "zcp"}
+	for z, part := range parts {
+		for q, name := range quals {
+			t.Run(part+" "+name, func(t *testing.T) {
+				t.Parallel()
+				if bad, n := explore("", q, z); bad != "" {
+					t.Fatalf("%s candidate %s, %d states: %s", part, name, n, bad)
+				}
+			})
+		}
 	}
 	// Each construction is load-bearing: removing it makes the checker find a violation.
-	for _, mu := range []mutation{"noscope", "nostart", "noputback", "noclock", "nofence", "livelock"} {
+	for _, mu := range []mutation{"noscope", "nostart", "noputback", "noclock", "nofence", "livelock", "staledrain"} {
 		t.Run(string(mu), func(t *testing.T) {
 			t.Parallel()
-			for q := range quals {
-				if bad, _ := explore(mu, q); bad != "" {
-					return
+			for z := range parts {
+				for q := range quals {
+					if bad, _ := explore(mu, q, z); bad != "" {
+						return
+					}
 				}
 			}
 			t.Fatalf("mutant %s: every invariant still held", mu)

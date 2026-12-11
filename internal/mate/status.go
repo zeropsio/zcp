@@ -398,8 +398,8 @@ func UpdateStandup(path string, change func(*StandupStatus)) error {
 const standupRestartCause = "zcp restarted during the stand-up"
 
 // MarkLaunch is the status a mate launch starts from. A stand-up the file
-// says is running was stopped by this restart (the server and every agent
-// under it go down with the unit), so it is marked failed: nothing else ever
+// says is running was stopped by this restart of zcp (a unit restart, or a
+// zcp update's reload under the running server), so it is marked failed: nothing else ever
 // would. Its verdict ends with it: every row still building is failed as
 // unreachable — nothing is lost, the next run waits on what is in flight —
 // and the headline is derived again from the rows (StandupHeadlineOf).
@@ -411,7 +411,7 @@ func MarkLaunch(path string, now time.Time) error {
 		}
 		s.State = StandupFailed
 		s.EndedAt = now.UTC().Format(time.RFC3339)
-		s.Error = "the stand-up was stopped by a restart of the Mate's server"
+		s.Error = "the stand-up was stopped by a restart of zcp"
 		v := s.Verdict
 		if v == nil {
 			return

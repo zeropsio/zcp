@@ -91,6 +91,11 @@ type Memory struct {
 	ExitRefused bool // the Mate refused the fenced exit: its drain no longer holds, so drain again
 	Opened      bool // the commit's cancel was answered
 	Exited      bool // the fenced exit (or a protocol-1 restart) was sent to the drained boot: wait for its next boot
+	// Drained is this run's own drain answered yes. Its hold keeps admission closed far longer than a
+	// run takes from the yes to its reload (the drain's deadline, 10 minutes), so it is the reload's fence.
+	Drained bool
+	// Reloaded is the reload sent toward this phase's version: wait for the supervisor to run it.
+	Reloaded bool
 }
 
 // Action is one step of a run.
@@ -105,6 +110,7 @@ const (
 	ActDrain                     // ask the drain; yes writes drainBootId, not now ends the run (from draining: idle)
 	ActJudge                     // write judging{boot, at}: the one write that is the whole swap
 	ActExit                      // POST exit {drainBootId}; a refusal sets Memory.ExitRefused
+	ActReload                    // SIGHUP to the unit's main process: zcp execs the exec rule's zcp, the server runs on
 	ActRestartMate               // a hanging candidate serves nothing: restart its unit
 	ActLink                      // last-good := to
 	ActInstall                   // copy last-good over /usr/local/bin/zcp (the commit's rename)
@@ -190,13 +196,19 @@ func Next(r Record, f Facts, m Memory) Action {
 }
 
 // exitOrDrain moves a serving Mate that runs the wrong version: the boot the drain bound exits once,
-// then the updater waits for its next boot; any other boot is drained first.
+// then the updater waits for its next boot; any other boot is drained first. A zcp update never ends
+// the server: the supervisor reloads itself under it (docs/spec-mate.md §2.1e), and a supervisor that
+// crashes instead takes the unit down, so the reload waits for a drain this run saw answer yes.
 func exitOrDrain(r Record, f Facts, m Memory) Action {
 	switch {
 	case f.MateBoot != r.DrainBootID || m.ExitRefused:
 		return ActDrain
-	case m.Exited:
+	case r.What == WhatZCP && !m.Drained:
+		return ActDrain
+	case r.What == WhatZCP && m.Reloaded, m.Exited:
 		return ActWait
+	case r.What == WhatZCP:
+		return ActReload
 	}
 	return ActExit
 }
