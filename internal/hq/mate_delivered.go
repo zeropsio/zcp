@@ -56,12 +56,23 @@ func (r MateRead) Patched() bool { return r.patched }
 // Accepted version than the one closed; a wake sets the change's previews and
 // branch, and lists an open change the read did not list; a build replaces
 // its entry, which leaves the list once the build is neither queued nor
-// building. A value naming a repository or change the read does not list
-// otherwise changes nothing. The read's slices are copied, never written: a
-// read already handed to a reader stays as it was.
-func (r MateRead) Delivered(d MateDelivery, build *PreviewBuild) MateRead {
+// building. A value naming a change the read does not list otherwise changes
+// nothing. ok is false when a merge or a build names a repository the read does
+// not list: HQ alone holds a repository's facts (its origin, its first-version
+// verdict), so a repository made since the read is learnt only by a whole read.
+// The read's slices are copied, never written: a read already handed to a
+// reader stays as it was.
+func (r MateRead) Delivered(d MateDelivery, build *PreviewBuild) (patched MateRead, ok bool) {
 	if r.Err() != nil {
-		return r
+		return r, true
+	}
+	listed := func(repo string) bool {
+		return slices.ContainsFunc(r.state.facts.Repos, func(l MateRepo) bool { return l.Name == repo })
+	}
+	switch {
+	case d.Type == DeliveryMerged && !listed(d.Repo),
+		d.Type == DeliveryBuild && build != nil && slices.ContainsFunc(build.Repos, func(b BuildRepo) bool { return !listed(b.Repo) }):
+		return r, false
 	}
 	next := r
 	next.patched = true
@@ -114,7 +125,7 @@ func (r MateRead) Delivered(d MateDelivery, build *PreviewBuild) MateRead {
 		}
 		facts.PreviewBuilds = builds
 	}
-	return next
+	return next, true
 }
 
 // mateBuildPath is HQ's read of one Preview build of the Mate's.

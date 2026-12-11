@@ -273,7 +273,7 @@ func TestPreviewPass_MRPass_KeepsStopsOrDeletesByTheChange(t *testing.T) {
 		{"merged", runsTestState(t, `"changes":[`+change("merged", "")+`],"previewBuilds":[]`), true, previewDelete},
 		{"closed", runsTestState(t, `"changes":[`+change("closed", "")+`],"previewBuilds":[]`), false, previewDelete},
 		{"absent from changes read whole", runsTestState(t, `"changes":[],"previewBuilds":[]`), true, previewDelete},
-		{"absent from a read patched since", runsTestState(t, `"changes":[],"previewBuilds":[]`).Delivered(hq.MateDelivery{Type: hq.DeliveryMerged, Repo: "api", Sha: "b"}, nil), true, previewKeep},
+		{"absent from a read patched since", patchedRead(runsTestState(t, `"changes":[],"previewBuilds":[]`)), true, previewKeep},
 		{"absent from changes not read whole", runsTestState(t, `"changes":[{"repos":[{"repo":"api"}],"number":"16"}],"previewBuilds":[]`), true, previewKeep},
 		{"absent while another repository's changes went unread", runsTestState(t, `"changes":[{"repos":[{"repo":"web"}],"number":"16"}],"previewBuilds":[]`), true, previewKeep},
 		{"open in the repository of another part", runsTestState(t, `"changes":[`+inWeb+`],"previewBuilds":[]`), true, previewKeep},
@@ -661,4 +661,10 @@ func TestPreviewPass_MRWritten_RunsAreWrittenOnceThePassOrABuildActed(t *testing
 			t.Fatalf("a build did %v, want %v", order, want)
 		}
 	})
+}
+
+// patchedRead is read patched by the end of a change it does not list.
+func patchedRead(read hq.MateRead) hq.MateRead {
+	patched, _ := read.Delivered(hq.MateDelivery{Type: hq.DeliveryChangeEnded, Number: 20, State: hq.ChangeMerged}, nil)
+	return patched
 }

@@ -308,6 +308,7 @@ func TestMateWatch_RBDevread_OneWakeReadsStateOnce(t *testing.T) {
 
 // witness: internal/tools/mate_state_reads.go | if applied[d.Delivery] { → if false {
 // witness: internal/tools/mate_state_reads.go | if len(deliveries) >= deliveriesCarried && !applied[deliveries[0].Delivery] { → if false {
+// witness: internal/tools/mate_state_reads.go | if !listed { → if !listed && false {
 // witness: internal/tools/mate_state_reads.go | if deliveries, values := names.Deliveries(); values && heard != nil { → if deliveries, values := names.Deliveries(); false && values && heard != nil {
 func TestMateStateShare_RBValues_ADeliveryPatchesTheLastReadOnceAndReadsNothing(t *testing.T) {
 	t.Parallel()
@@ -321,10 +322,10 @@ func TestMateStateShare_RBValues_ADeliveryPatchesTheLastReadOnceAndReadsNothing(
 			Repos:   []hq.MateRepo{{Name: "api", MainHead: &main}},
 			Changes: []hq.MateChange{{Number: 15, State: hq.ChangeOpen, Previews: hq.PreviewsStop, AcceptedVersion: 1, Branch: "mate/15"}},
 		})
-		reads, builds := 0, 0
+		reads, builds, buildRepo := 0, 0, "api"
 		build := func(_ context.Context, id string) (hq.PreviewBuild, bool, error) {
 			builds++
-			return hq.PreviewBuild{ID: id, Number: 15, State: hq.PreviewBuildQueued}, true, nil
+			return hq.PreviewBuild{ID: id, Number: 15, State: hq.PreviewBuildQueued, Repos: []hq.BuildRepo{{Repo: buildRepo}}}, true, nil
 		}
 		changed := make(chan struct{})
 		preview := make(chan hq.MateRead, 1)
@@ -390,6 +391,33 @@ func TestMateStateShare_RBValues_ADeliveryPatchesTheLastReadOnceAndReadsNothing(
 		synctest.Wait()
 		if reads != 2 {
 			t.Errorf("a full list never applied: %d reads of HQ's whole state, want 2", reads)
+		}
+		// A repository made since the read: its merge reads whole once, and
+		// that read's repository then takes the build of it by a patch.
+		<-preview
+		web := "w"
+		answer = hq.HeardMateRead(hq.MateFacts{Repos: []hq.MateRepo{{Name: "api", MainHead: &main}, {Name: "web", MainHead: &web}}})
+		file.name(`"builds":[],"deliveries":[{"delivery":"n1","type":"merged","repo":"web","sha":"w"}]`)
+		changed <- struct{}{}
+		synctest.Wait()
+		if reads != 3 {
+			t.Fatalf("a merge of a repository the read does not list: %d reads of HQ's whole state, want 3", reads)
+		}
+		<-preview
+		buildRepo = "web"
+		file.name(`"builds":["b2"],"deliveries":[{"delivery":"n1","type":"merged","repo":"web","sha":"w"},{"delivery":"n2","type":"build","id":"b2"}]`)
+		changed <- struct{}{}
+		synctest.Wait()
+		if reads != 3 {
+			t.Errorf("a build of the repository the whole read listed: %d reads of HQ's whole state, want 3", reads)
+		}
+		select {
+		case read := <-preview:
+			if list, _ := read.PreviewBuilds(); len(list) != 1 || list[0].ID != "b2" {
+				t.Errorf("the build of the listed repository: builds %+v, want b2", list)
+			}
+		default:
+			t.Error("the build of the listed repository handed no read")
 		}
 	})
 }

@@ -47,8 +47,9 @@ const deliveriesCarried = 64
 
 // patchDeliveries is read with every delivery of deliveries not in applied
 // applied, in their order, a build read from HQ alone; moved is whether one
-// was. ok is false when a build could not be read or the list may have
-// dropped one never applied: only a whole read answers then.
+// was. ok is false when a build could not be read, a delivery names a
+// repository the read does not list, or the list may have dropped one never
+// applied: only a whole read answers then.
 func patchDeliveries(ctx context.Context, read hq.MateRead, deliveries []hq.MateDelivery, applied map[string]bool, build mateBuildRead) (patched hq.MateRead, moved, ok bool) {
 	if len(deliveries) >= deliveriesCarried && !applied[deliveries[0].Delivery] {
 		return read, false, false
@@ -67,7 +68,11 @@ func patchDeliveries(ctx context.Context, read hq.MateRead, deliveries []hq.Mate
 				answered = &b
 			}
 		}
-		read, moved = read.Delivered(d, answered), true
+		next, listed := read.Delivered(d, answered)
+		if !listed {
+			return read, false, false
+		}
+		read, moved = next, true
 	}
 	return read, moved, true
 }
@@ -145,7 +150,7 @@ func shareMateState(ctx context.Context, changed <-chan struct{}, named func() h
 				patched, moved, ok := patchDeliveries(ctx, last, deliveries, applied, build)
 				switch {
 				case !ok:
-					ask(names, "a build HQ did not answer, or a full list may have dropped a delivery")
+					ask(names, "a build HQ did not answer, a delivery names a repository the read does not list, or a full list may have dropped a delivery")
 				case moved:
 					log(fmt.Sprintf("the Mate's state: %s patched the last read, nothing read whole", newDeliveries(patched, deliveries, applied)))
 					last, applied = patched, deliveryIDs(deliveries)

@@ -154,7 +154,11 @@ names, replaced whole in one rename, never holding a credential:
   with the wake). zcp reads HQ's whole state for the Mate once at its start and patches that read
   with each delivery it has not applied, in this order, reading only a build, alone
   (`GET /api/mate/preview-builds/:id`); it reads whole again only when the list is full and its
-  oldest delivery was never applied. A file without `deliveries` is a server's that names ids alone,
+  oldest delivery was never applied, or when a merge or a build names a repository the read does
+  not list. HQ alone holds a repository's facts (its origin, its first-version verdict) and no
+  delivery carries them, so a repository made after zcp's start is learnt by that one whole read,
+  which lists it; its later deliveries patch again. Patched past it, a build of the new repository
+  would never find its `main` and stay queued. A file without `deliveries` is a server's that names ids alone,
   and zcp reads HQ whole on each new id there.
 - The server replaces the file whenever its link opens or closes and whenever HQ delivers one of
   those five, and acknowledges that delivery to HQ only once the file names it. A server that
