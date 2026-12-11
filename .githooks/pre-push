@@ -14,7 +14,8 @@ if [ -n "$(git config --get land.requireBranch)" ]; then
 		exit 1
 	done <<<"$lines"
 fi
-# scripts/land ran the witness check in its gate before this push.
+# scripts/land ran the witness check in its gate on this change (after a moved main, on the change
+# before its rebase onto it); its own push skips the check here.
 [ -z "${ZCP_LAND_SHA:-}" ] && [ -n "$lines" ] || exit 0
 
 # Worktrees share one hooks directory; a checkout from before the witness rule has no script.

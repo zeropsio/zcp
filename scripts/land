@@ -15,20 +15,23 @@
 # command exports ZCP_LAND_SHA for its own push). Unset, neither rule applies.
 #
 # A held lock is waited on until its holder exits; a dead holder's lock is taken over; a moved main
-# is landed again. The lock is a directory in the git common dir (shared by every worktree), renamed
-# into place with its holder's identity (pid and process start time) already inside, so a reused
+# is rebased onto and pushed again, not gated again. The lock is a directory in the git common dir
+# (shared by every worktree), renamed into place with its holder's identity (pid and process start
+# time) already inside, so a reused
 # pid never holds it. A waiter sleeps on the holder's exit (a kqueue process-exit event, no
 # polling): the wait's bound is the holder's life. A holder that died without unlocking is taken
 # over by one rename to a name only that holder has, which stays as the record; that is safe
 # because the push is fast-forward only. A lock naming no holder was not made here and is refused
-# `lock`. A push that loses to a moved main is landed again; `attempts` is land.ts's `attempts`,
-# keep the two equal.
+# `lock`. A push that loses to a moved main is rebased and pushed again, with no second gate (owner
+# testing rules, "What runs where": what two landings break only together is CI's on main to catch);
+# `attempts` is land.ts's `attempts`, keep the two equal.
 #
-# The gate is scripts/gate, run on the rebased commit; its red checks become the `gate` refusal.
-# ZBOARD_GATE_PASSED names a commit the board's runner has already passed through scripts/gate
-# (dev-board LW-GATE-PASSED). When the rebase leaves HEAD exactly at it, main has not moved and the
-# commit is the gated one, tree and parent alike, so it is pushed without gating again; any other
-# HEAD is gated. Same shape as mate-hq scripts/land.sh --gated.
+# The gate is scripts/gate, run once, on the first rebased commit; its red checks become the `gate`
+# refusal. ZBOARD_GATE_PASSED names a commit the board's runner has already passed through
+# scripts/gate (dev-board LW-GATE-PASSED). When the first rebase leaves HEAD exactly at it, main has
+# not moved and the commit is the gated one, tree and parent alike, so it is pushed without gating
+# again; any other first HEAD is gated. Either way, a later attempt rebases the gated change onto the
+# moved main and pushes it ungated.
 # It must judge exactly the commit it pushes, but go vet and go build compile every non-ignored file
 # on disk, so any untracked, non-ignored file is refused `dirty` (an ignored .go file still compiles).
 set -uo pipefail
@@ -189,6 +192,7 @@ echo "land: holding the landing lock" >&2
 # The wait may have been long: the tree is judged again now that the lock is held.
 [ -z "$(git status --porcelain)" ] || refuse dirty "the worktree has uncommitted changes or untracked files"
 
+gated=
 for ((attempt = 1; attempt <= attempts; attempt++)); do
   git fetch -q origin main >&2 || refuse fetch "git fetch origin main failed"
   base=$(git rev-parse origin/main) || refuse fetch "origin/main unavailable"
@@ -205,11 +209,15 @@ for ((attempt = 1; attempt <= attempts; attempt++)); do
   sha=$(git rev-parse HEAD) || refuse fetch "HEAD unavailable"
   [ "$sha" != "$base" ] || refuse empty "HEAD adds nothing to origin/main"
 
-  # The rebased commit's own gate judges it; its stdout is the red checks, one line.
+  # The first rebased commit's own gate judges the change once; its stdout is the red checks, one line.
   if [ "$sha" = "${ZBOARD_GATE_PASSED:-}" ]; then
     echo "land: $sha was gated by the board; not gated again" >&2
+    gated=1
+  elif [ -n "$gated" ]; then
+    echo "land: $sha is the gated change rebased onto the moved main; not gated again" >&2
   else
     red=$(scripts/gate) || refuse gate "gate red on $sha:${red:- scripts/gate failed}"
+    gated=1
   fi
 
   # An empty sha would make the refspec `:refs/heads/main`, which deletes main. The pre-push hook
@@ -223,6 +231,6 @@ for ((attempt = 1; attempt <= attempts; attempt++)); do
   git fetch -q origin main >&2 || refuse fetch "git fetch origin main failed"
   moved=$(git rev-parse origin/main) || refuse fetch "origin/main unavailable"
   [ "$moved" != "$base" ] || refuse push "git push to origin main failed"
-  echo "land: main moved to $moved during the gate; landing again" >&2
+  echo "land: main moved to $moved before the push; rebasing onto it" >&2
 done
-refuse moved "main moved $attempts times during the gate"
+refuse moved "main moved $attempts times before the push"
