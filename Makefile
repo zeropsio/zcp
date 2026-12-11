@@ -49,11 +49,20 @@ lint: ## Manually lint all packages for all target platforms
 lint-fast: ## Manually lint all packages with native fast linters
 	$(LINT) run ./... --fast-only
 
-sync: build-nocorpuscheck ## Pull all knowledge from external sources
-	./bin/zcp sync pull
+# The committed recipes/*.import.yml are overrides the source revision owns
+# (as the knowledge workflow freezes the corpus): a pull lays them back, and
+# the import files it adds are ignored, so a fresh worktree stays clean.
+# To take upstream's import profile into an override, run ./bin/zcp sync pull
+# directly and commit the diff.
+KNOWLEDGE_OVERRIDES = git restore --source=HEAD --worktree -- 'internal/knowledge/recipes/*.import.yml'
 
-sync-recipes: build-nocorpuscheck ## Pull recipes from API
+sync: build-nocorpuscheck ## Pull all knowledge from external sources (committed overrides kept)
+	./bin/zcp sync pull
+	$(KNOWLEDGE_OVERRIDES)
+
+sync-recipes: build-nocorpuscheck ## Pull recipes from API (committed overrides kept)
 	./bin/zcp sync pull recipes
+	$(KNOWLEDGE_OVERRIDES)
 
 sync-push: build ## Push knowledge changes as GitHub PRs
 	./bin/zcp sync push
