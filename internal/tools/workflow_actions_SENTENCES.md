@@ -1,0 +1,1 @@
+- WA-VOCAB — The zerops_workflow dispatcher accepts exactly the actions of its vocabulary (content.AcceptedWorkflowActions), which the atom lint checks atoms against and an unknown action is told. Breaks: an atom or the unknown-action answer names an action the tool refuses, or an action the tool takes is flagged as stale.

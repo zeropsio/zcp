@@ -1,7 +1,7 @@
 // Package tools — workflow dispatcher entry point.
 //
 // inline string literals across this file because they are pinned at
-// AST level by TestAtomLintAcceptedActionsMatchDispatcher,
+// AST level by TestWorkflowActions_WAVocab_DispatcherMatchesTheVocabulary,
 // TestAtomLintAcceptedStrategiesMatchGate, and
 // TestAtomLintAcceptedWorkflowsMatchDispatcher. Promoting to constants
 // would break the pin since those tests inspect *ast.BasicLit nodes. goconst
@@ -21,6 +21,7 @@ import (
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/zeropsio/zcp/internal/content"
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
@@ -68,7 +69,7 @@ type WorkflowInput struct {
 	CloseModes  map[string]string          `json:"closeMode,omitempty"   jsonschema:"Per-service close-deploy-mode map for action=close-mode (e.g. {\"appdev\":\"auto\"}). Valid values per service: auto (zcli push direct on develop close), manual (ZCP yields close orchestration). Delivery via git push is a separate dimension — run action=git-push-setup (works under either close-mode)."`
 	Integration string                     `json:"integration,omitempty" jsonschema:"ZCP-managed CI integration value for action=build-integration: 'webhook' (Zerops dashboard OAuth — Zerops pulls + builds on git push), 'actions' (GitHub Actions workflow runs zcli push from CI), or 'none' (no ZCP-managed integration; user may have independent CI/CD that ZCP doesn't track)."`
 	RemoteURL   string                     `json:"remoteUrl,omitempty"   jsonschema:"Remote git repository URL for action=git-push-setup confirm step. Passed after the walkthrough atom completes; HTTPS only in container env (https://github.com/owner/repo). Omit on first call to receive env-aware setup atom."`
-	Service     string                     `json:"service,omitempty"     jsonschema:"Single-target runtime service hostname for action=git-push-setup, action=build-integration, action=open-change, action=describe-change, action=build (or a lease alias), action=group-recipe (propose that service or part in the tiers) and workflow=pool-migrate (the dev service to move). Pair-keyed lookup honors stage hostnames (one ServiceMeta per dev/stage pair, indexed by either hostname)."`
+	Service     string                     `json:"service,omitempty"     jsonschema:"Single-target runtime service hostname for action=git-push-setup, action=build-integration, action=open-change, action=describe-change, action=group-recipe (propose that service or part in the tiers) and workflow=pool-migrate (the dev service to move). Pair-keyed lookup honors stage hostnames (one ServiceMeta per dev/stage pair, indexed by either hostname)."`
 	Pool        string                     `json:"pool,omitempty"        jsonschema:"Only for workflow=pool-migrate: the part's pool hostname when not <stem>pool; pass it on every call."`
 	BuildTarget string                     `json:"buildTarget,omitempty" jsonschema:"Optional for action=build-integration: pair hostname CI should build to, overriding the standard-pair default (stage receives builds). Set to the dev/push-source hostname to wire CI directly on it."`
 	GitToken    string                     `json:"gitToken,omitempty"    jsonschema:"Fine-grained PAT for action=git-push-setup confirm step (container env only). Required when remoteUrl is set in container mode. Handler probes the token against the remote BEFORE writing the service-scope secret or restarting — failed probe leaves project state untouched. Never echoed back in any response or state file."`
@@ -776,7 +777,7 @@ func handleWorkflowAction(ctx context.Context, projectID string, engine *workflo
 		return convertError(platform.NewPlatformError(
 			platform.ErrInvalidParameter,
 			fmt.Sprintf("Unknown action %q", input.Action),
-			"Valid actions: start, complete, close, skip, status, reset, iterate, resume, list, route, close-mode, git-push-setup, build-integration, group-recipe, open-change, describe-change, close-change, mac-pair, prod-ops, confirm-production, adopt-local, set-default-setup, record-deploy, release, pool-env, retire"), WithRecoveryStatus()), nil, nil
+			"Valid actions: "+strings.Join(content.AcceptedWorkflowActions, ", ")), WithRecoveryStatus()), nil, nil
 	}
 }
 

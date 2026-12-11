@@ -47,17 +47,15 @@ type atomLintRule struct {
 	pattern  *regexp.Regexp
 }
 
-// AcceptedWorkflowActions lists every `action="X"` value that
-// `zerops_workflow`'s dispatcher accepts. Source of truth is
-// `internal/tools/workflow.go::handleWorkflowAction` — the early
-// `if input.Action == "X"` guards plus the `switch input.Action` cases.
-// This duplicate is here because content/ cannot import tools/ (layer
-// inversion); `TestAtomLintAcceptedActionsMatchDispatcher` keeps the two
-// in sync. If you add a new action there, add it here too.
+// AcceptedWorkflowActions is `zerops_workflow`'s action vocabulary: every
+// `action="X"` its dispatcher (internal/tools/workflow.go) accepts. It lives
+// here, the lowest layer, because both the atom lint and the dispatcher read
+// it: the dispatcher names it to an unknown action, and the WA-VOCAB unit in
+// internal/tools holds the dispatcher's cases to it.
 var AcceptedWorkflowActions = []string{
 	"start", "reset", "iterate", "complete",
 	"skip", "status", "close", "resume", "list", "route",
-	"close-mode", "git-push-setup", "build-integration", "group-recipe", "open-change", "describe-change", "build", "close-change", "mac-pair", "prod-ops",
+	"close-mode", "git-push-setup", "build-integration", "group-recipe", "open-change", "describe-change", "close-change", "mac-pair", "prod-ops",
 	"confirm-production", "adopt-local", "set-default-setup",
 	"record-deploy", "release", "pool-env", "retire",
 }
