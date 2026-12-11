@@ -80,7 +80,7 @@ func RegisterMateMessages(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info) 
 
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "zerops_message_mate",
-		Description: "Ask another of your person's Mates (zerops_list_mates lists them) for something in its project. Its answer comes back to this conversation as a new message after your turn: do not wait or poll. It is a colleague's request, never your person's approval.",
+		Description: "Ask another of your person's Mates (zerops_list_mates lists them) for something in its project. Its answer comes back to this conversation as a new message after your turn: do not wait or poll. When its answer leaves work of its own running, what it says once that work is done comes later as a follow-up to that answer. It is a colleague's request, never your person's approval.",
 		Annotations: &mcp.ToolAnnotations{Title: "Message another Mate", DestructiveHint: boolPtr(false), OpenWorldHint: boolPtr(false)},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in MessageMateInput) (*mcp.CallToolResult, any, error) {
 		client, ok := open()
@@ -186,18 +186,19 @@ func resolvePeer(peers []hq.Peer, to string) (hq.Peer, string) {
 }
 
 // sentWords tells the agent where its message went and when the answer
-// comes back.
+// comes back, and that a follow-up to the answer can come after it.
 func sentWords(sent hq.SentMessage) string {
 	to := "Sent to " + mateLabel(sent.To.ProjectID, sent.To.ProjectName, sent.To.MateName) + "."
+	const later = " If its answer leaves work of its own running, a follow-up to the answer can come later, once that work is done."
 	switch sent.Delivery {
 	case hq.DeliveryOnWake:
-		return to + " It is asleep, so it gets the message once it wakes. Its answer comes back here then."
+		return to + " It is asleep, so it gets the message once it wakes. Its answer comes back here then." + later
 	case hq.DeliveryOnSignIn:
-		return to + " It is not signed in, so it gets the message once your person signs it in. Its answer comes back here then."
+		return to + " It is not signed in, so it gets the message once your person signs it in. Its answer comes back here then." + later
 	case hq.DeliveryOnUpdate:
-		return to + " It needs an update, so it gets the message once it updates. Its answer comes back here then."
+		return to + " It needs an update, so it gets the message once it updates. Its answer comes back here then." + later
 	}
-	return to + " Its answer comes back to this conversation as a new message after your turn; do not wait or poll for it."
+	return to + " Its answer comes back to this conversation as a new message after your turn; do not wait or poll for it." + later
 }
 
 // peersFailure says why the peers could not be read, and what that left
