@@ -337,7 +337,7 @@ func TestPreviewPass_MRWake_AWakeStartsItsChangesStoppedPreviews(t *testing.T) {
 // A wake is worked once its change is read: while HQ's read cannot tell what
 // the woken change is, the wake starts nothing and waits for the next read.
 // witness: internal/tools/preview_pass.go | if changeErr != nil { → if false {
-func TestPreviewPass_MRWake_AnUnreadChangeKeepsItsWake(t *testing.T) {
+func TestPreviewPass_MRWakeUnread_AnUnreadChangeKeepsItsWake(t *testing.T) {
 	t.Parallel()
 	previews := []ops.PreviewService{{Service: func() platform.ServiceStack {
 		svc := runsTestService("apic15", 3000, "v-apic15")
