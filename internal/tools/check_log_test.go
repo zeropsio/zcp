@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -144,63 +145,87 @@ func TestCheckLog_KL1_AsksHQForTheChecksOrOneChecksLog(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/hq_check_log.go | in.Head == nil || *in.Head != expected → false
-// witness: internal/tools/hq_check_log.go | setup != "" && checks.PreviewBuild != nil && checks.PreviewBuild.Heads()[in.Repo] != expected → false
+// witness: internal/tools/hq_check_log.go | if built == nil || *built != expected { → if in.Head == nil || *in.Head != expected {
+// witness: internal/tools/hq_check_log.go | if log.Head == nil || *log.Head != expected { → if false {
 // witness: internal/tools/hq_check_log.go | same method, path and port → a method, path and port of your choosing
 func TestCheckLog_KLRepair_ReadsOnlyTheFailedRevisionAndPreservesReadiness(t *testing.T) {
 	// non-parallel: opening the live identity also reads the process environment.
+	// HQ's answers: #9's first Accept failed in web alone, each accepted head
+	// null; #7's Rebuild of its Accepted version failed, and check 1's log.
+	var recorded hq.ChecksAnswer
+	if err := json.Unmarshal([]byte(hqtest.Change(t, "checks.failed-accept")), &recorded); err != nil {
+		t.Fatal(err)
+	}
+	code, web := recorded.PreviewBuild.Heads()["code"], recorded.PreviewBuild.Heads()["web"]
+	status := http.StatusInternalServerError
+	// failedIn is #9's answer with web's part failed in phase, as zcp's own
+	// finish named it.
+	failedIn := func(phase string) string {
+		var answer hq.ChecksAnswer
+		if err := json.Unmarshal([]byte(hqtest.Change(t, "checks.failed-accept")), &answer); err != nil {
+			t.Fatal(err)
+		}
+		for i, part := range answer.PreviewBuild.Parts {
+			if part.Repo == "web" {
+				part.Phase, part.Service, part.AppVersionID = phase, "webc9", "v6"
+				part.Reason = "the readiness check GET /healthz on port 3000 did not pass"
+				part.Probe = &hq.PreviewBuildProbe{URL: "https://preview.example/healthz", Status: &status, At: "2026-12-01T11:53:00Z"}
+				answer.PreviewBuild.Parts[i] = part
+			}
+		}
+		body, err := json.Marshal(answer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(body)
+	}
+	readiness := []string{"same method, path and port", "Ask the person before changing the check", "Follow their deployment instructions", "The failed Preview build gives no permission to deploy.", "zerops://atoms/develop-mate-accept"}
 	for _, tt := range []struct {
-		name, current, failed, phase, setup string
-		want                                []string
-		refused                             bool
+		name, checks string
+		change       int
+		args         map[string]any
+		want         []string
+		refused      bool
 	}{
-		{"notice opens the failing checks list", hqtest.PreviewHead, hqtest.PreviewHead, "deploy", "",
-			[]string{"the readiness check GET /healthz on port 3000 did not pass", "Call zerops_check_log with setup"}, false},
-		{"deploy readiness", hqtest.PreviewHead, hqtest.PreviewHead, "deploy", "app",
-			[]string{"the readiness check GET /healthz on port 3000 did not pass", "same method, path and port"}, false},
-		{"health probe", hqtest.PreviewHead, hqtest.PreviewHead, "health", "app",
-			[]string{"Probe https://preview.example/healthz", "HTTP 500"}, false},
-		{"moved branch", hqtest.PreviewMain, hqtest.PreviewHead, "health", "app", []string{"The branch now reports " + hqtest.PreviewMain}, true},
-		{"different build", hqtest.PreviewHead, hqtest.PreviewMain, "health", "app", []string{"The selected log is for a different commit"}, true},
+		{"a first Accept's failed build", hqtest.Change(t, "checks.failed-accept"), 9, map[string]any{"repo": "web", "expectedHead": web},
+			[]string{"setup web", "Call zerops_check_log with setup"}, false},
+		{"another commit's build", hqtest.Change(t, "checks.failed-accept"), 9, map[string]any{"repo": "web", "expectedHead": code},
+			[]string{"HQ's failed Preview build in web is for commit " + web}, true},
+		{"deploy readiness", failedIn("deploy"), 9, map[string]any{"repo": "web", "setup": "web", "expectedHead": web},
+			append([]string{"the readiness check GET /healthz on port 3000 did not pass"}, readiness...), false},
+		{"health probe", failedIn("health"), 9, map[string]any{"repo": "web", "setup": "web", "expectedHead": web},
+			append([]string{"Probe https://preview.example/healthz", "HTTP 500"}, readiness...), false},
+		{"the log's commit", hqtest.Change(t, "checks.failed-build"), 7, map[string]any{"repo": "code", "check": 1, "expectedHead": hqtest.PreviewHead},
+			[]string{"build (failure), check run 1, commit " + hqtest.PreviewHead}, false},
+		{"another commit's log", hqtest.Change(t, "checks.failed-build"), 7, map[string]any{"repo": "code", "check": 1, "expectedHead": hqtest.PreviewMain},
+			[]string{"The selected log is for commit " + hqtest.PreviewHead}, true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			status := http.StatusInternalServerError
-			answer := hq.ChecksAnswer{Repos: []hq.ChecksRepo{{Repo: "code", Head: &tt.current}}, PreviewBuild: &hq.PreviewBuild{Origin: hq.PreviewBuildAccept, State: hq.PreviewBuildFailed, Parts: []hq.PreviewBuildPart{{
-				PreviewPart: hq.PreviewPart{Repo: "code", Part: "appstage", Setup: "app", Role: topology.PreviewChanged}, Service: "appc7",
-				Outcome: "failed", Phase: tt.phase, AppVersionID: "v6",
-				Reason: "the readiness check GET /healthz on port 3000 did not pass",
-				Probe:  &hq.PreviewBuildProbe{URL: "https://preview.example/healthz", Status: &status, At: "2026-12-01T11:53:00Z"},
-			}}, Repos: []hq.BuildRepo{{Repo: "code", Head: tt.failed}}}}
-			body, err := json.Marshal(answer)
-			if err != nil {
-				t.Fatal(err)
-			}
+			checks := fmt.Sprintf("/api/mate/changes/%d/checks", tt.change)
 			doer := checkLogDoer(func(req *http.Request) (*http.Response, error) {
-				if req.Method != http.MethodGet || req.URL.Path != "/api/mate/changes/6/checks" {
-					t.Errorf("unexpected request %s %s", req.Method, req.URL.Path)
+				switch req.URL.Path {
+				case checks:
+					return previewTestAnswer(tt.checks), nil
+				case checks + "/1/log":
+					return previewTestAnswer(hqtest.Change(t, "checks.log")), nil
 				}
-				return previewTestAnswer(string(body)), nil
+				t.Errorf("unexpected request %s %s", req.Method, req.URL.Path)
+				return previewTestAnswer(`{}`), nil
 			})
 			rt := runtime.Info{InContainer: true, MateEnabled: true, HQ: &runtime.HQLink{Origin: "https://hq.example", ProjectID: "p1", Key: "unit-key"}}
 			srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1"}, nil)
 			RegisterCheckLog(srv, doer, rt, nil, nil, "p1")
-			result := callTool(t, srv, "zerops_check_log", map[string]any{
-				"repo": "code", "change": 6, "setup": tt.setup, "expectedHead": hqtest.PreviewHead,
-			})
+			tt.args["change"] = tt.change
+			result := callTool(t, srv, "zerops_check_log", tt.args)
 			got := extractText(result)
 			if result.IsError != tt.refused || result.StructuredContent != nil {
-				t.Fatalf("readiness answer = %q, want refusal=%t", got, tt.refused)
+				t.Fatalf("answer = %q, want refusal=%t", got, tt.refused)
 			}
-			want := tt.want
-			if !tt.refused {
-				want = append(want, "Ask the person before changing the check", "Follow their deployment instructions", "The failed Preview build gives no permission to deploy.", "zerops://atoms/develop-mate-accept")
-			}
-			for _, text := range want {
+			for _, text := range tt.want {
 				if !strings.Contains(got, text) {
 					t.Errorf("answer %q lacks %q", got, text)
 				}
 			}
-			t.Log(got)
 		})
 	}
 }
@@ -277,14 +302,13 @@ func TestCheckLog_KL3_SaysEachRefusalAndWhetherToAskAgain(t *testing.T) {
 }
 
 // witness: internal/tools/hq_check_log.go | if checks.PreviewBuild != nil && len(checks.PreviewBuild.Parts) > 0 { → if checks.PreviewBuild == nil && len(checks.PreviewBuild.Parts) > 0 {
-func TestCheckLog_KL4_ListsReviewPartsBesideGitHubAndNamesSupersededHeads(t *testing.T) {
+func TestCheckLog_KL4_ListsReviewPartsBesideGitHub(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name, answer string
 		want         []string
 	}{
 		{"both sources", `{"repos":[{"repo":"app","head":"new","checks":[{"id":9,"name":"test","conclusion":"failure","url":"https://github.example/9"}]}],"previewBuild":{"repos":[{"repo":"app","head":"new"}],"parts":[{"repo":"code","part":"apistage","setup":"api","role":"changed","service":"apic7","outcome":"failed","phase":"build","appVersionId":"v1","reason":"compile failed"}]}}`, []string{"test: failure, check run 9", "Preview build failed", "setup api, preview apic7, phase build, app version v1: compile failed"}},
-		{"superseded review", `{"repos":[{"repo":"app","head":"new","checks":[]}],"previewBuild":{"repos":[{"repo":"app","head":"old"}],"parts":[{"repo":"app","part":"api","setup":"api","stage":"api","outcome":"failed","phase":"deploy","appVersionId":"v2","reason":"deploy failed"}]}}`, []string{"Preview build is for commit old. The branch is now at new", "setup api"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -318,7 +342,7 @@ func TestCheckLog_KL5_ReadsTheNamedReviewPartAndKeepsReadFailuresDistinct(t *tes
 		fetcher     *platform.MockLogFetcher
 		want        []string
 	}{
-		{"build lines", "api", platform.NewMockLogFetcher().WithEntries([]platform.LogEntry{{Facility: "local0", Tag: "zbuilder@v1", Message: "compile error"}}), []string{"setup api", "compile error", "The branch is now at new"}},
+		{"build lines", "api", platform.NewMockLogFetcher().WithEntries([]platform.LogEntry{{Facility: "local0", Tag: "zbuilder@v1", Message: "compile error"}}), []string{"setup api", "compile error"}},
 		{"no log", "api", platform.NewMockLogFetcher(), []string{"platform keeps no log for this version"}},
 		{"read error", "api", platform.NewMockLogFetcher().WithError(errors.New("backend down")), []string{"could not be read", "backend down"}},
 		{"health", "web", platform.NewMockLogFetcher(), []string{"setup web", "https://web.example/health", "HTTP 503"}},

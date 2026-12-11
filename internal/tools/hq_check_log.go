@@ -28,7 +28,7 @@ type CheckLogInput struct {
 	To     *int64  `json:"to,omitempty"    jsonschema:"Last log line, inclusive."`
 	Match  *string `json:"match,omitempty" jsonschema:"RE2 pattern selecting log lines."`
 
-	ExpectedHead string `json:"expectedHead,omitempty" jsonschema:"Full commit from a repair notice. Refuses if the branch or selected log is at a different revision."`
+	ExpectedHead string `json:"expectedHead,omitempty" jsonschema:"Full commit from a repair notice. Refuses if the selected log or failed Preview build is of another commit."`
 }
 
 // RegisterCheckLog lets a Mate read its own change's checks through HQ.
@@ -70,13 +70,13 @@ func RegisterCheckLog(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info, plat
 			}
 			log = &answer
 		}
-		// The log names the run's head. Read the change's current head from
-		// HQ in this call, after the log, rather than from the Mate state.
+		// Read the failed Preview build from HQ in this call, after the log,
+		// rather than from the Mate state.
 		checks, err := client.FailingChecks(ctx, in.Change)
 		if err != nil {
 			return convertError(causedError(err, platform.ErrAPIError, checkLogRefusal(in.Change, err), "")), nil, nil
 		}
-		if refusal := checkLogHeadRefusal(in.Repo, in.ExpectedHead, in.Setup, checks, log); refusal != nil {
+		if refusal := checkLogHeadRefusal(in.Repo, in.ExpectedHead, checks, log); refusal != nil {
 			return convertError(refusal), nil, nil
 		}
 		if in.Setup != "" {
@@ -87,42 +87,42 @@ func RegisterCheckLog(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info, plat
 }
 
 // checkLogHeadRefusal refuses a read for a repair of expected, a commit of
-// repo, once repo's accepted head, the log's or the Preview build's head
-// there is another.
-func checkLogHeadRefusal(repo, expected, setup string, checks hq.ChecksAnswer, log *hq.CheckLogAnswer) *platform.PlatformError {
+// repo, once what it reads ran another commit: the GitHub log's run, or else
+// HQ's failed Preview build in repo. HQ's accepted head is never the commit
+// a failed Accept built, so it plays no part.
+func checkLogHeadRefusal(repo, expected string, checks hq.ChecksAnswer, log *hq.CheckLogAnswer) *platform.PlatformError {
 	if expected == "" {
 		return nil
 	}
-	in, _ := checks.In(repo)
-	if in.Head == nil || *in.Head != expected {
-		return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-			fmt.Sprintf("The repair addresses commit %s. The branch now reports %s.", expected, checkLogValue(in.Head)),
-			"Read the draft's current standing before acting on the notice.")
+	if log != nil {
+		if log.Head == nil || *log.Head != expected {
+			return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+				fmt.Sprintf("The repair addresses commit %s. The selected log is for commit %s.", expected, checkLogValue(log.Head)),
+				"Read the current checks for this draft before acting on the notice.")
+		}
+		return nil
 	}
-	if log != nil && (log.Head == nil || *log.Head != expected) ||
-		setup != "" && checks.PreviewBuild != nil && checks.PreviewBuild.Heads()[in.Repo] != expected {
+	in, _ := checks.In(repo)
+	var built *string
+	if checks.PreviewBuild != nil {
+		if r, ok := checks.PreviewBuild.In(in.Repo); ok {
+			built = &r.Head
+		}
+	}
+	if built == nil || *built != expected {
 		return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-			fmt.Sprintf("The selected log is for a different commit than %s.", expected),
-			"Read the current checks for this draft before acting on the notice.")
+			fmt.Sprintf("The repair addresses commit %s. HQ's failed Preview build in %s is for commit %s.", expected, in.Repo, checkLogValue(built)),
+			"Read the draft's current standing before acting on the notice.")
 	}
 	return nil
 }
 
 const readinessRepairWords = "Repair the app in the Draft. Verify its configured readiness check there with the same method, path and port. Ask the person before changing the check. Follow their deployment instructions. The failed Preview build gives no permission to deploy. Read zerops_knowledge uri=\"zerops://atoms/develop-mate-accept\" for the repair steps."
 
-// isCurrentAcceptFailure reports a failed Accept build of the heads the
-// checks read in each of its repositories.
-func isCurrentAcceptFailure(checks hq.ChecksAnswer) bool {
-	build := checks.PreviewBuild
-	if build == nil || len(build.Repos) == 0 || build.Origin != hq.PreviewBuildAccept || build.State != hq.PreviewBuildFailed {
-		return false
-	}
-	for _, r := range build.Repos {
-		if in, ok := checks.In(r.Repo); !ok || in.Head == nil || *in.Head != r.Head {
-			return false
-		}
-	}
-	return true
+// isAcceptFailure reports whether HQ's failed build, the change's latest
+// settled one, was an Accept's.
+func isAcceptFailure(build *hq.PreviewBuild) bool {
+	return build != nil && build.Origin == hq.PreviewBuildAccept && build.State == hq.PreviewBuildFailed
 }
 
 // buildHeadsWords names the heads a build ran: "commit <head>" for one
@@ -165,14 +165,11 @@ func checkLogText(repo string, change int, checks hq.ChecksAnswer, log *hq.Check
 			}
 			build := *checks.PreviewBuild
 			fmt.Fprintf(&b, "Preview build failed for #%d at %s:", change, buildHeadsWords(build))
-			if built, ok := build.In(repo); ok && in.Head != nil && built.Head != *in.Head {
-				fmt.Fprintf(&b, " This Preview build is for commit %s. The branch is now at %s.", built.Head, *in.Head)
-			}
 			for _, part := range checks.PreviewBuild.Parts {
 				fmt.Fprintf(&b, "\n- setup %s, preview %s, phase %s, app version %s: %s", part.Setup, part.Service, part.Phase, part.AppVersionID, part.Reason)
 			}
 			b.WriteString("\nCall zerops_check_log with setup to read a part.")
-			if isCurrentAcceptFailure(checks) && slices.ContainsFunc(checks.PreviewBuild.Parts, isDeploymentFailure) {
+			if isAcceptFailure(checks.PreviewBuild) && slices.ContainsFunc(checks.PreviewBuild.Parts, isDeploymentFailure) {
 				b.WriteString("\n" + readinessRepairWords)
 			}
 		}
@@ -211,12 +208,7 @@ func reviewBuildLog(ctx context.Context, client platform.Client, fetcher platfor
 		// caller from its repository's main.
 		commit := cmp.Or(part.Commit, build.Heads()[part.Repo])
 		fmt.Fprintf(&b, "Preview build setup %s, preview %s, commit %s, phase %s, app version %s: %s.", part.Setup, part.Service, commit, part.Phase, part.AppVersionID, part.Reason)
-		if built, ok := build.In(part.Repo); ok {
-			if in, _ := checks.In(part.Repo); in.Head != nil && built.Head != *in.Head {
-				fmt.Fprintf(&b, " This Preview build is for commit %s. The branch is now at %s.", built.Head, *in.Head)
-			}
-		}
-		if isCurrentAcceptFailure(checks) && isDeploymentFailure(part) {
+		if isAcceptFailure(checks.PreviewBuild) && isDeploymentFailure(part) {
 			b.WriteString(" " + readinessRepairWords)
 		}
 		if part.Phase == previewPhaseHealth {
