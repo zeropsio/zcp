@@ -47,7 +47,6 @@ type Runner struct {
 	rec       update.Record
 	mem       update.Memory
 	offerWhat string
-	devKept   bool // this run's facts kept a pinned dev zcp: no zcp release is offered over it
 	wantRetry bool // the requested zcp could not be staged for a passing reason: the request stays
 	loop      update.LoopCount
 	waited    time.Duration
@@ -386,9 +385,6 @@ func installBin(ctx context.Context, src string) error {
 func (r *Runner) facts(ctx context.Context) update.Facts {
 	f := update.Facts{Boot: update.BootID(), BinIsLastGood: sameContent(Bin, r.Store.LastGoodBinary())}
 	what := r.rec.What
-	if _, pinned := mate.ActiveDevPin(time.Now()); pinned && !f.BinIsLastGood && what != update.WhatZCP {
-		f.DevKept = true
-	}
 	unit := showUnit(ctx)
 	r.loop.Read(unit.restarts)
 	if r.rec.Phase == update.PhaseIdle {
@@ -397,10 +393,9 @@ func (r *Runner) facts(ctx context.Context) update.Facts {
 			return f
 		}
 		f.Mate = update.MateServing
-		if !f.BinIsLastGood && !f.DevKept {
+		if !f.BinIsLastGood {
 			return f
 		}
-		r.devKept = f.DevKept
 		f.Offer, what = r.offer(ctx)
 		r.offerWhat = what
 		f.LastGood = r.lastGood(what)
@@ -473,9 +468,6 @@ func (r *Runner) offer(ctx context.Context) (string, string) {
 			return v, update.WhatMate
 		}
 	}
-	if r.devKept {
-		return "", "" // a pinned dev zcp is never replaced by a release
-	}
 	if v := r.zcpOffer(ctx); v != "" {
 		return v, update.WhatZCP
 	}
@@ -484,7 +476,7 @@ func (r *Runner) offer(ctx context.Context) (string, string) {
 
 func (r *Runner) mateOffer(ctx context.Context) string {
 	v := mate.ReadVersions()
-	// The pin keeps a dev Mate in current; a release Mate beside a pinned dev zcp still updates.
+	// The pin keeps a dev Mate in current; a release Mate beside a dev zcp still updates.
 	if (v.DevPin != nil && mate.IsDevVersion(v.Current)) || v.LastGood == "" {
 		return ""
 	}
