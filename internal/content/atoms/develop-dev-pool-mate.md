@@ -189,6 +189,8 @@ leases are keyed by branch, so they never meet.
   of a new branch names the open change to continue. Lease its branch,
   commit and push each finished piece there and describe it again; never
   ask what new work builds on. After its merge, new work starts from main.
+  Mate shows each save as a quiet note, which is the Draft report: answer
+  in a sentence or two, without the three-part report.
 - Before editing an open draft when `main` moved, in a lease of it run
   `zcp git <alias> fetch origin` then `zcp git <alias> merge origin/main`
   (for a repository outside this Mate's HQ, run those git commands over SSH).

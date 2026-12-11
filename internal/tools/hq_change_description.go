@@ -635,6 +635,13 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	result.handover(target.Repo, workcopy.head, step, current, heard, func() []topology.DevServerState {
 		return readDraftServers(ctx, deps, copies)
 	})
+	// One-draft mode (prototype): Mate shows the person a quiet "Saved to #N" note, and the note is
+	// the Draft report; the reply does not repeat it.
+	if rt.MateEnabled && strings.HasPrefix(result.Message, fmt.Sprintf("Draft #%d is ready", number)) {
+		if mode, _ := hqc.ReadMate(hq.MatePartStartCandidates).DraftMode(); mode == hq.DraftModeOneDraft {
+			result.Message = oneDraftSaved(number, workcopy.head)
+		}
+	}
 	if workcopy.checkout != "" {
 		result.Message = fmt.Sprintf("%s holds %q, so these words describe %q at its pushed head %s. ",
 			workcopy.name, workcopy.checkout, workcopy.branch, workflow.ShortEditHead(workcopy.head)) + result.Message
@@ -1138,4 +1145,12 @@ func keptPicturesWords(ids []string) string {
 // bound can prune it sooner.
 func pictureKeepWords() string {
 	return fmt.Sprintf("up to %d days", int(workflow.PictureKeepFor/(24*time.Hour)))
+}
+
+// oneDraftSaved is the handover of a ready Draft in one-draft mode: Mate's note is its report.
+func oneDraftSaved(number int, head string) string {
+	return fmt.Sprintf("Draft #%d is saved at %s. The person is in one-draft mode: Mate shows them a quiet \"Saved to #%d\" note, "+
+		"and that note is the Draft report. Answer in one or two plain sentences on what changed; do not write the Draft report "+
+		"(no \"#%d is ready\", no \"What I made\", \"What to try\" or \"What I chose\" parts). "+
+		"Leave the Draft's actions to the Mate app. End your turn.", number, workflow.ShortEditHead(head), number, number)
 }
