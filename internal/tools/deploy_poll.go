@@ -268,7 +268,7 @@ func calcBuildDuration(event *platform.AppVersionEvent) string {
 // next-action pointer rather than asserting incorrect topology.
 //
 // Mode is target-relative via ServiceMeta.ModeFor — for a standard
-// pair (m.Mode = ModeStandard, m.StageHostname populated), a deploy
+// pair (m.Mode = ModeStandard, m.Stages populated), a deploy
 // targeting the stage hostname projects as ModeStage even though the
 // pair meta carries ModeStandard. Reading m.Mode directly here would
 // read the dev-half's deferred-start semantics onto the stage runtime

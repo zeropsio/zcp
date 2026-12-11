@@ -156,7 +156,7 @@ func recordExplicitPublicAccessIntent(stateDir, hostname, action string) {
 // lookup (RuntimeClass source) and runs them through topology.IsDeferredStart.
 //
 // Mode is target-relative via ServiceMeta.ModeFor — for a standard pair
-// (m.Mode = ModeStandard, m.StageHostname populated), an explicit
+// (m.Mode = ModeStandard, m.Stages populated), an explicit
 // `zerops_subdomain action=enable` on the stage hostname must NOT skip
 // the probe. The stage runtime runs run.start; only the dev half is
 // deferred-start (no `run.start`). Reading meta.Mode directly previously

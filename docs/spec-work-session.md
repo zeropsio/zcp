@@ -421,7 +421,7 @@ On invocation:
    `UpdateServiceMeta` skips the write via `ErrSkipWrite` if it is already set).
    This is the durable signal that exits the first-deploy branch on the next
    session. The hostname resolves through `FindServiceMeta` (direct file match
-   OR `StageHostname` field scan), so deploying the stage half of a
+   OR `Stages` hostname scan), so deploying the stage half of a
    container+standard pair stamps the same dev-keyed meta file; standard-mode
    first-deploy therefore exits regardless of which half deployed first (see
    `spec-workflows.md` D2c).

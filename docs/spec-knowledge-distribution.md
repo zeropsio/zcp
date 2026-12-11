@@ -488,7 +488,7 @@ ServiceMeta files (`.zcp/state/services/{hostname}.json`) are the persistent bri
 
 After the bootstrap provision step completes, `writeProvisionMetas()` writes a partial meta for each runtime target:
 
-- Fields set: `Hostname`, `Mode`, `StageHostname`, `Environment`, `BootstrapSession`.
+- Fields set: `Hostname`, `Mode`, `Stages`, `Environment`, `BootstrapSession`.
 - Fields NOT set: `BootstrappedAt` (empty), `CloseDeployMode` / `GitPushState` / `BuildIntegration` (all empty).
 - `IsComplete()` returns `false` — signals bootstrap in-progress.
 
@@ -505,10 +505,10 @@ When bootstrap completes, `writeBootstrapOutputs()` overwrites with full meta:
 Adoption follows the same pattern but writes `BootstrapSession = ""` as its marker. `IsAdopted()` returns `true` when `BootstrapSession` is empty AND the meta is complete.
 
 **Environment-specific hostname**:
-- Container: `ServiceMeta.Hostname` = devHostname, `StageHostname` = stageHostname.
-- Local + standard mode: `ServiceMeta.Hostname` = stageHostname, `StageHostname` = "" (inverted). Reason: in local mode, stage is the primary deployment target since developers iterate locally and deploy to stage.
+- Container: `ServiceMeta.Hostname` = devHostname, `Stages` = the plan's stages.
+- Local + standard mode: `ServiceMeta.Hostname` = stageHostname, no `Stages` (inverted). Reason: in local mode, stage is the primary deployment target since developers iterate locally and deploy to stage.
 
-The meta file is **pair-keyed**: `m.Hostname` and `m.StageHostname` together name every live hostname the pair represents, and they resolve to the same file on disk. See `docs/spec-workflows.md` E8 and `internal/workflow/service_meta.go::Hostnames()` for the canonical enumeration; use `ManagedRuntimeIndex` for slice→map construction and `FindServiceMeta` for disk lookup. Keying a hostname index by `m.Hostname` alone violates E8.
+The meta file is **pair-keyed**: `m.Hostname` and `m.Stages` together name every live hostname the pair represents, and they resolve to the same file on disk. See `docs/spec-workflows.md` E8 and `internal/workflow/service_meta.go::Hostnames()` for the canonical enumeration; use `ManagedRuntimeIndex` for slice→map construction and `FindServiceMeta` for disk lookup. Keying a hostname index by `m.Hostname` alone violates E8.
 
 Subdomain activation is a deploy-handler concern (see `docs/spec-workflows.md` §4.8), not a ServiceMeta field. The meta records lifecycle state owned by ZCP (bootstrapped, close-mode, git-push capability, build integration, first-deployed-at); L7 subdomain activation is owned by the Zerops platform and reflected at read time via `GetService.SubdomainAccess`, so it is not mirrored into the meta file.
 

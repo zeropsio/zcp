@@ -85,7 +85,7 @@ ServiceMeta (`.zcp/state/services/{hostname}.json`) is the persistent evidence t
 ServiceMeta {
   Hostname                 string           // service identifier
   Mode                     Mode             // standard | dev | simple | local-stage | local-only
-  Stages                   []StageRef       // the pair's only stage list, each {hostname, setupName}: one per part of the app (standard / local-stage only; named explicitly on the plan target — no hostname-suffix derivation). A meta without stages (written before them, or by an older zcp that dropped them) reads its stageHostname/stageSetupName as Stages[0] with the same values; every write mirrors Stages[0] into those keys for an older zcp, and nothing else reads them (spec-mate §2.8a.4).
+  Stages                   []StageRef       // the pair's only stage list, each {hostname, setupName}: one per part of the app (standard / local-stage only; named explicitly on the plan target — no hostname-suffix derivation). A meta from before stages has them made from its stageHostname/stageSetupName when zcp starts, and no write carries those keys (spec-mate §2.8a.4).
   CloseDeployMode          CloseDeployMode  // unset | auto | manual (legacy git-push folds to auto)
   CloseDeployModeConfirmed bool             // true after user explicitly confirms/sets close-mode
   GitPushState             GitPushState     // unconfigured | configured | broken (git-push capability, orthogonal to close-mode)

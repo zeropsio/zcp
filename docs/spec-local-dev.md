@@ -100,14 +100,14 @@ the project at first run.
 | Component | Location | Notes |
 |-----------|----------|-------|
 | Dev server | User's machine | Hot reload, localhost |
-| Stage runtime | Zerops | Linked via `ServiceMeta.StageHostname` |
+| Stage runtime | Zerops | Linked via `ServiceMeta.Stages` |
 | Managed services | Zerops | Accessible via `zcli vpn up` |
 
 ServiceMeta:
 ```
 {
   "hostname":       "<project-name>",
-  "stageHostname":  "<runtime-hostname>",
+  "stages":         [{"hostname": "<runtime-hostname>"}],
   "mode":           "local-stage",
   "bootstrapSession": ""   // adopted, not bootstrapped
 }
@@ -128,7 +128,6 @@ ServiceMeta:
 ```
 {
   "hostname":         "<project-name>",
-  "stageHostname":    "",
   "mode":             "local-only",
   "closeDeployMode":  "unset",    // resolved post-deploy via develop-strategy-review
   "bootstrapSession": ""
@@ -157,7 +156,7 @@ zerops_workflow action="adopt-local" targetService="<runtime-hostname>"
 ```
 
 The handler upgrades `Mode` from `local-only` to `local-stage`, sets
-`StageHostname`, and (if the runtime is ACTIVE) stamps
+`Stages`, and (if the runtime is ACTIVE) stamps
 `FirstDeployedAt`. Container env does not use this subaction — container
 adoption happens through the explicit bootstrap workflow.
 
@@ -228,7 +227,7 @@ own git CLI.
 type ServiceMeta struct {
     Hostname                 string           `json:"hostname"`
     Mode                     Mode             `json:"mode,omitempty"`
-    StageHostname            string           `json:"stageHostname,omitempty"`
+    Stages                   []StageRef       `json:"stages,omitempty"`                   // {hostname, setupName}; local-stage holds one
     CloseDeployMode          CloseDeployMode  `json:"closeDeployMode,omitempty"`           // unset | auto | manual (legacy git-push folds to auto at parse)
     CloseDeployModeConfirmed bool             `json:"closeDeployModeConfirmed,omitempty"`
     GitPushState             GitPushState     `json:"gitPushState,omitempty"`              // unconfigured | configured | broken | unknown
@@ -256,7 +255,7 @@ created a drift vector.
 | Field | Container | Local |
 |-------|-----------|-------|
 | Hostname | Zerops service hostname | **Zerops project name** |
-| StageHostname | Paired stage (standard mode, explicit `ExplicitStage`) | Linked Zerops stage (local-stage only) |
+| Stages | Paired stages (standard mode, explicit on the plan) | Linked Zerops stage (local-stage only) |
 | Mode | dev / standard / simple | **local-stage / local-only** |
 
 ### filterStaleMetas Compatibility
@@ -273,7 +272,7 @@ if m.Mode == PlanModeLocalStage || m.Mode == PlanModeLocalOnly {
 ```
 
 Stage linkage for local-stage metas is validated separately via
-`StageHostname` against the live service list.
+`Stages` against the live service list.
 
 ---
 

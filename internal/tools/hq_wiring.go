@@ -163,8 +163,7 @@ type mateRepositoryReport struct {
 // that works: a pair gets its repository in HQ, and only then can the group
 // recipe name what builds it. Every bootstrap, adopt and develop start calls
 // this — the recipe tried again on each until it composes; both halves are
-// silent when there is nothing to do. Pairs an older zcp left without stages
-// get them back first, so the recipe names every stage. pace is the
+// silent when there is nothing to do. pace is the
 // repository pass's (a develop start runs it now). Inside a Mate the pass
 // leaves the Mate's own import-files change in conflict to the recipe
 // reconcile that follows it (recipeChangeTurn).
@@ -181,7 +180,6 @@ func reconcileMateRepositories(
 	if !rt.MateEnabled {
 		return mateRepositoryReport{lines: reconcileHQRepositories(ctx, client, httpClient, sshDeployer, rt, stateDir, pace)}
 	}
-	rebuildMateStages(ctx, httpClient, rt, stateDir, recipePairMountRoot)
 	report := mateRepositoryReport{lines: reconcileHQRepositories(ctx, client, httpClient, sshDeployer, rt, stateDir, pace,
 		withRecipeFollowing(), withRecipeSchemas(schemas))}
 	recipe := groupRecipeOutcome(ctx, client, httpClient, rt, stateDir, schemas)

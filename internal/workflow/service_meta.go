@@ -36,14 +36,8 @@ type ServiceMeta struct {
 	// Stages is the pair's only stage list: every stage runtime built from
 	// the dev half's repository, each with its zerops.yml setup (SetupName
 	// empty until known). A single-part pair has one entry; dev/simple/
-	// local-only metas have none. Metas written before Stages carried one
-	// stageHostname/stageSetupName; parseMeta folds those into Stages[0] and
-	// WriteServiceMeta mirrors Stages[0] back into them for an older zcp —
-	// nothing else reads or writes them (spec-mate §2.8a.4).
+	// local-only metas have none (spec-mate §2.8a.4).
 	Stages []topology.StageRef `json:"stages,omitempty"`
-	// stagesUnrecorded is a meta read without `stages`: written before them,
-	// or by an older zcp that dropped them. StagesRebuildDue reads it.
-	stagesUnrecorded bool
 	// CodeVolume is a variant-B pair's shared code: the local-storage
 	// service holding the repository, where every dev service mounts it,
 	// and the pair's dev services beside Hostname. nil for every other pair.
@@ -353,9 +347,9 @@ func (m *ServiceMeta) StageHostnames() []string {
 }
 
 // FirstStage is the pair's first stage, or the zero Stage when it has none.
-// It serves the surfaces that still name one stage per pair — the envelope's
-// stageHostname/stageSetupName, the build-integration target and the tier
-// composer's input — which on a single-part pair is the pair's only stage.
+// It serves the surfaces that still name one stage per pair — the
+// build-integration target and the tier composer's input — which on a
+// single-part pair is the pair's only stage.
 func (m *ServiceMeta) FirstStage() topology.StageRef {
 	if !m.HasStage() {
 		return topology.StageRef{}
@@ -723,10 +717,7 @@ func WriteServiceMeta(baseDir string, meta *ServiceMeta) error {
 		return fmt.Errorf("create services dir: %w", err)
 	}
 
-	data, err := json.MarshalIndent(struct {
-		*ServiceMeta
-		legacyStageKeys
-	}{meta, mirrorFirstStage(meta)}, "", "  ")
+	data, err := json.MarshalIndent(meta, "", "  ")
 	if err != nil {
 		return fmt.Errorf("marshal service meta: %w", err)
 	}
@@ -916,9 +907,6 @@ func parseMeta(data []byte) (*ServiceMeta, error) {
 	if err := json.Unmarshal(data, &meta); err != nil {
 		return nil, err
 	}
-	if err := foldLegacyStage(data, &meta); err != nil {
-		return nil, err
-	}
 	if err := foldLegacyServesHTTP(data, &meta); err != nil {
 		return nil, err
 	}
@@ -926,41 +914,80 @@ func parseMeta(data []byte) (*ServiceMeta, error) {
 	return &meta, nil
 }
 
-// legacyStageKeys are the single-stage keys a meta carried before Stages.
-// This zcp reads them only to migrate a meta without stages, and writes them
-// only as the mirror of Stages[0]: the release a container restart pulls
-// back knows nothing else, and its first write keeps them and drops stages
-// (spec-mate §2.8a.4).
-type legacyStageKeys struct {
-	StageHostname  string `json:"stageHostname,omitempty"`
-	StageSetupName string `json:"stageSetupName,omitempty"`
-}
-
-// mirrorFirstStage is meta's first stage in the old keys; empty for a meta
-// without stages.
-func mirrorFirstStage(meta *ServiceMeta) legacyStageKeys {
-	first := meta.FirstStage()
-	return legacyStageKeys{StageHostname: first.Hostname, StageSetupName: first.SetupName}
-}
-
-// foldLegacyStage is the one-way lazy migration of a meta written without
-// Stages — before them, or by an older zcp that dropped them: its single
-// stageHostname/stageSetupName become Stages[0]. Applied at the single
-// deserialization path only; a meta that records Stages keeps them and its
-// mirrored old keys are not read.
-func foldLegacyStage(data []byte, meta *ServiceMeta) error {
-	if len(meta.Stages) > 0 {
-		return nil
-	}
-	meta.stagesUnrecorded = true
-	var legacy legacyStageKeys
-	if err := json.Unmarshal(data, &legacy); err != nil {
+// MigrateStageKeys moves every meta under baseDir off the single-stage keys
+// a zcp before stages wrote (stageHostname, stageSetupName), and that later
+// releases kept writing beside stages: a meta without stages gets its one
+// stage from them, and every meta carrying them is written again without
+// them (spec-mate §2.8a.4). A meta carrying neither is not touched, and a
+// baseDir without metas is not created. Every start of a zcp that reads
+// metas runs it (serve, and the Mate unit's start), so no reader knows the
+// old keys.
+func MigrateStageKeys(baseDir string) error {
+	if _, names, err := serviceMetaFiles(baseDir); err != nil || len(names) == 0 {
 		return err
 	}
-	if legacy.StageHostname != "" {
-		meta.Stages = []topology.StageRef{{Hostname: legacy.StageHostname, SetupName: legacy.StageSetupName}}
+	return withFileLock(filepath.Join(baseDir, serviceMetaLockName), func() error {
+		dir, names, err := serviceMetaFiles(baseDir)
+		if err != nil {
+			return err
+		}
+		for _, name := range names {
+			data, err := os.ReadFile(filepath.Join(dir, name))
+			if err != nil {
+				return fmt.Errorf("read service meta %s: %w", name, err)
+			}
+			clean, migrated, err := withStagesFromOldKeys(data)
+			if err != nil {
+				return fmt.Errorf("migrate service meta %s: %w", name, err)
+			}
+			if !migrated {
+				continue
+			}
+			meta, err := parseMeta(clean)
+			if err != nil {
+				return fmt.Errorf("migrate service meta %s: %w", name, err)
+			}
+			if err := WriteServiceMeta(baseDir, meta); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// withStagesFromOldKeys is a meta's JSON with stages made of
+// stageHostname/stageSetupName when it has none; migrated is false for a meta
+// that carries neither key. The write that follows carries only stages.
+func withStagesFromOldKeys(data []byte) (clean []byte, migrated bool, err error) {
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return nil, false, err
 	}
-	return nil
+	host, hasHost := raw["stageHostname"]
+	setup, hasSetup := raw["stageSetupName"]
+	if !hasHost && !hasSetup {
+		return data, false, nil
+	}
+	if _, hasStages := raw["stages"]; hasStages || !hasHost {
+		return data, true, nil
+	}
+	var stage topology.StageRef
+	if err := json.Unmarshal(host, &stage.Hostname); err != nil {
+		return nil, false, err
+	}
+	if hasSetup {
+		if err := json.Unmarshal(setup, &stage.SetupName); err != nil {
+			return nil, false, err
+		}
+	}
+	if stage.Hostname == "" {
+		return data, true, nil
+	}
+	if raw["stages"], err = json.Marshal([]topology.StageRef{stage}); err != nil {
+		return nil, false, err
+	}
+	clean, err = json.Marshal(raw)
+	return clean, true, err
 }
 
 // legacyServesHTTP is the single serves-HTTP key a meta carried before
@@ -969,8 +996,8 @@ type legacyServesHTTP struct {
 	ServesHTTP *bool `json:"servesHttp,omitempty"`
 }
 
-// foldLegacyServesHTTP is the one-way lazy migration of that key, applied
-// after foldLegacyStage. A meta without stages wrote it only for Hostname, so
+// foldLegacyServesHTTP is the one-way lazy migration of that key. A meta
+// without stages wrote it only for Hostname, so
 // it becomes Hostname's entry; a pair's names no host and is not read — each
 // of its hosts falls back to its declared ports until it deploys again.
 func foldLegacyServesHTTP(data []byte, meta *ServiceMeta) error {

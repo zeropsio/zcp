@@ -157,7 +157,7 @@ func resumeHint(mate bool, sessions []SessionEntry, incomplete []*ServiceMeta) s
 // Local-env metas (Mode = local-stage / local-only) are always retained —
 // their Hostname is the Zerops project name, which is never a platform
 // service hostname and would otherwise always be filtered out. Stage
-// linkage for local-stage is separately checked via StageHostname.
+// linkage for local-stage is separately checked via Stages.
 func filterStaleMetas(metas []*ServiceMeta, liveServices []string) []*ServiceMeta {
 	if len(liveServices) == 0 {
 		return metas

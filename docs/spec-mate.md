@@ -2326,12 +2326,12 @@ type StageRef struct {
 	Hostname  string `json:"hostname"`
 	SetupName string `json:"setupName,omitempty"`
 }
-// on ServiceMeta, replacing StageHostname / StageSetupName:
+// on ServiceMeta:
 Stages []StageRef `json:"stages,omitempty"`
 ```
 
 - A pair is one dev service (`Hostname`, `PrimarySetupName`) and N previews. `Stages[0]` is the
-  pair's first stage — today's `StageHostname`. Local-stage mode holds exactly one.
+  pair's first stage. Local-stage mode holds exactly one.
 - Readers: `SetupNameFor(host)` and the pair-keyed lookups (`FindServiceMeta`,
   `ManagedRuntimeIndex`) match any `Stages[i].Hostname`; deploy takes the setup from here, never from
   a hostname suffix (`SetupCandidatesFor` goes); develop scope takes every stage under today's rule
@@ -2360,21 +2360,15 @@ Stages []StageRef `json:"stages,omitempty"`
   `TestBootstrapPlan_RefusedPlan_ImportsEveryProposedStageNotLive`). The meta of a pair planned
   with several stages records each stage's setup from the plan; a one-stage pair's setup is resolved
   at its first deploy (`TestBootstrapComplete_MultiPartPair_RecordsEachStagesSetup`).
-- Migration on load: no `stages` and a `stageHostname` → `Stages = [{stageHostname, stageSetupName}]`;
-  when `stages` is present it wins and the old keys are not read. On write zcp writes `stages` and
-  mirrors `Stages[0]` into `stageHostname`/`stageSetupName`, so a zcp a container restart pulls back
-  still sees today's pair.
-- Rebuild: when zcp loads a ServiceMeta without `stages` and the repo's root `zerops.yml` declares
-  more than one part, it rebuilds `Stages[]` from the repo — the parts in `zerops.yml` are the truth.
-  A part is a setup other than the dev setup (`PrimarySetupName`), other than a setup
-  only `extends` names (a `base`) and other than a setup that builds and starts what an earlier part
-  does — the same build commands, deploy files, start and document root —, which is that part in
-  another environment: an app's `stage` and `prod` are one part, and only distinct code makes a
-  monorepo. A setup naming none of these stays a part (`TestReadPartsSignal_EnvironmentsOfAPart`). The mirror's stage stays first; every other part's preview
-  hostname is the app's tier entry whose `zeropsSetup` is that part (§2.8a.5); a part no tier names
-  stays out until a plan adds its stage — zcp never derives a hostname. zcp then writes the meta. A
-  single-part app loses nothing: the mirror is its whole pair.
-- While an old zcp runs, the mirror holds the pair only and dev servers are degraded: the old
+- Migration at start: a meta written before `stages` carried one `stageHostname`/`stageSetupName`,
+  and later releases wrote those keys beside `stages`. Every start of a zcp that reads metas runs
+  `MigrateStageKeys` — `zcp serve`, and inside a Mate the unit's start (`zcp service start mate`), so
+  the release moves the Mate's records itself before anything reads them: a meta with no `stages` gets
+  `Stages = [{stageHostname, stageSetupName}]`, one with `stages` keeps them, and each is written again
+  without the old keys. A meta carrying neither is not touched. No reader or writer knows the old keys
+  (`TestMigrateStageKeys_METASTAGEKEYS_OldKeysBecomeStagesAndGo`); every release since `stages` reads
+  them, so the last-good a start falls back to still sees the pair.
+- While an old zcp runs, dev servers are degraded: the old
   zcp's keeper and its SSH start do not know the supervisor and may collide with it on a declared
   port. This ends when the new zcp is back: `zcp init` at every container start, and each `zcp
   serve`, removes the old keeper's `zerops@devservers-*` units (`TestRetireDevServerKeeper`,

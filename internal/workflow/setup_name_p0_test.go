@@ -21,7 +21,6 @@ func TestServiceMeta_PreP0Format_LoadsCleanly(t *testing.T) {
 	legacy := []byte(`{
 		"hostname": "appdev",
 		"mode": "dev",
-		"stageHostname": "appstage",
 		"closeDeployMode": "auto",
 		"closeDeployModeConfirmed": true,
 		"gitPushState": "configured",

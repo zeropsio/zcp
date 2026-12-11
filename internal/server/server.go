@@ -139,6 +139,11 @@ func New(ctx context.Context, client platform.Client, authInfo *auth.Info, store
 	// stateDir (no cwd) yields empty hints — same degradation path as a
 	// project that has no .zcp state yet.
 	stateDir := stateDirOf(rtInfo)
+	if stateDir != "" {
+		if err := workflow.MigrateStageKeys(stateDir); err != nil {
+			logger.Warn("move pair records off the single-stage keys", "error", err)
+		}
+	}
 
 	adoptionNote := ""
 	if !rtInfo.InContainer && stateDir != "" {

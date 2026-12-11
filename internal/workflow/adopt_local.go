@@ -20,7 +20,7 @@ import (
 // adoption note for MCP instructions.
 //
 // StageAutoLinked reports whether the meta was written with a pre-filled
-// StageHostname (local-stage topology, exactly one Zerops runtime was
+// stage (local-stage topology, exactly one Zerops runtime was
 // present). False for local-only (zero or multiple runtimes).
 type AdoptionResult struct {
 	Meta             *ServiceMeta

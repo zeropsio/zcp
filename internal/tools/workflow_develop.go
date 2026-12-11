@@ -96,7 +96,7 @@ func handleDevelopBriefing(ctx context.Context, engine *workflow.Engine, client 
 	// someone deleted a service in the Zerops UI while ZCP state lingered.
 	// liveHostnames is also passed to validateDevelopScope below to catch
 	// the half-pair case (PruneServiceMetas keeps a pair meta as long as
-	// either half is alive, so the disk-side StageHostname can outlive the
+	// either half is alive, so the disk-side Stages can outlive the
 	// stage service itself; auto-expanding scope to a dead hostname would
 	// permanently block auto-close).
 	var liveHostnames map[string]bool
@@ -354,7 +354,7 @@ type developRuntimeList struct {
 //     them as scope candidates sent agents chasing the project name as
 //     if it were a service.
 //   - PlanModeLocalStage metas index under both project name (m.Hostname)
-//     and stage hostname (m.StageHostname) via ManagedRuntimeIndex; only
+//     and stage hostname (m.Stages) via ManagedRuntimeIndex; only
 //     the stage hostname is a deployable scope target. The project-name
 //     key must be filtered out.
 //
@@ -540,7 +540,7 @@ func renderDevelopBriefing(ctx context.Context, engine *workflow.Engine, client 
 // errStandardPairStageMissing is returned by validateDevelopScope when a
 // standard pair's meta names a stage hostname that's not present in the
 // live service list. PruneServiceMetas keeps a pair meta as long as
-// either half is alive, so the disk-side StageHostname can outlive the
+// either half is alive, so the disk-side Stages can outlive the
 // stage service itself. Detected via errors.Is by handleDevelopBriefing
 // to switch the convertError code/suggestion to a repair guide.
 var errStandardPairStageMissing = errors.New("standard pair stage half is not a live service")

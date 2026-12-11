@@ -9,7 +9,7 @@ type DeliveryInputs struct {
 	GitPushState     GitPushState
 	BuildIntegration BuildIntegration
 	Verified         bool   // meta.BuildIntegrationVerifiedAt != "" (earned proof)
-	HasStage         bool   // meta.StageHostname != ""
+	HasStage         bool   // meta.HasStage()
 	RemoteURL        string // forge detection: gitlab → webhook, else actions
 }
 

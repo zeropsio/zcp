@@ -145,7 +145,7 @@ func deployPreFlight(ctx context.Context, client platform.Client, projectID, sta
 	// Role keys off the TARGET — stage half of a pair returns
 	// DeployRoleStage (→ "prod" setup), dev half returns DeployRoleDev
 	// (→ "dev" setup). PrimaryRole() would mis-classify a stage target as
-	// dev because it ignores StageHostname.
+	// dev because it ignores Stages.
 	role := meta.RoleFor(targetHostname)
 	if role == "" {
 		role = meta.PrimaryRole()

@@ -1356,7 +1356,7 @@ func TestServiceMeta_Repo_NilByDefault(t *testing.T) {
 func TestUpsertServiceMeta_LegacyPendingDelivery_IsDropped(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	legacy := `{"hostname":"appdev","mode":"standard","stageHostname":"appstage","bootstrapSession":"s","bootstrappedAt":"2026-10-02",` +
+	legacy := `{"hostname":"appdev","mode":"standard","stages":[{"hostname":"appstage"}],"bootstrapSession":"s","bootstrappedAt":"2026-10-02",` +
 		`"hq":{"appId":"app-1","repo":"appdev","branch":"mate/p-mate","change":3,"pending":{"title":"Add a footer","since":"2026-10-03T10:00:00Z"}}}`
 	path := filepath.Join(dir, "services", "appdev.json")
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -1410,7 +1410,7 @@ func TestReadServiceMeta_AnExistingServesHTTPRecordStaysOnlyWithTheHostThatWrote
 		},
 		{
 			name:   "a pair with one stage reads no host's record",
-			legacy: `{"hostname":"appdev","mode":"standard","stageHostname":"appstage","servesHttp":false}`,
+			legacy: `{"hostname":"appdev","mode":"standard","stages":[{"hostname":"appstage"}],"servesHttp":false}`,
 			want:   map[string]*bool{"appdev": nil, "appstage": nil},
 		},
 		{

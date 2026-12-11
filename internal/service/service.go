@@ -21,6 +21,7 @@ import (
 	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/tools"
 	"github.com/zeropsio/zcp/internal/update"
+	"github.com/zeropsio/zcp/internal/workflow"
 )
 
 // ErrMateDisabled is returned by Start("mate") when ZCP_MATE_ENABLED is off. Named
@@ -295,6 +296,10 @@ func mateStartJob() (childWatch, error) {
 // own environment carries neither. A restart cut short finds what the keeping
 // and the run left by looking.
 func mateLaunchSetup() {
+	// The release starting here moves zcp's pair records before anything reads them (spec-mate §2.8a.4).
+	if err := workflow.MigrateStageKeys(runtime.ContainerStateDir); err != nil {
+		fmt.Fprintf(os.Stderr, "[zcp] service mate: %v\n", err)
+	}
 	// The goroutines read the store path taken here, never the var: it is the
 	// launch's, and it outlives it.
 	store := mateStorePath
