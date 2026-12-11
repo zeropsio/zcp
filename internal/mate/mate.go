@@ -544,6 +544,35 @@ func StageRelease(ctx context.Context, release Manifest, replace Replacing) erro
 	return nil
 }
 
+// PrefoldRelease runs a staged version's `mate prefold` on the Mate's database while the running
+// Mate serves: the staged build folds every engine record into snapshots of its own state shape,
+// beside the running build's, so its boot after the restart folds only what came since. Without
+// it, a release that changes a state shape folds each record's whole history at boot: 18 s of
+// engine start on the largest Mates (0.16.554, Pepa and Eli), growing with their history. On a
+// seed of that size (200k events, 277 KB state) the prefold took 2.5-3.5 s and the boot after it
+// 9 ms; its heap is capped at 256 MiB (552 MiB resident uncapped, 345 MiB at 192, the same time)
+// and it runs at nice 19 behind the serving Mate.
+//
+// It only saves the boot time: the staged build reports `skipped` when the database's engine
+// migrations are not its own (its boot migrates first), and a bundle without the command, an
+// error or ctx's end leave the fold to the boot as before. The caller logs the error and goes on.
+// It returns the command's last line, its JSON report.
+func PrefoldRelease(ctx context.Context, version string) (string, error) {
+	bin := binIn(VersionDir(version))
+	cmd := exec.CommandContext(ctx, "nice", "-n", "19", bin, "prefold", "--base-dir", BaseDir())
+	cmd.Env = append(os.Environ(), "NODE_OPTIONS=--max-old-space-size=256")
+	out, err := cmd.CombinedOutput()
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	last := lines[len(lines)-1]
+	if err != nil {
+		if ctx.Err() != nil {
+			return "", fmt.Errorf("prefold %s: the deadline ended it: %w", version, context.Cause(ctx))
+		}
+		return "", fmt.Errorf("prefold %s: %w: %s", version, err, last)
+	}
+	return last, nil
+}
+
 // smokeCut ends StageRelease after a smoke test ctx ended before it finished:
 // under ReplaceFailing the install is removed for the next run to download
 // afresh, unless current or last-good names it; under KeepFailing, which is

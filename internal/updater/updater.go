@@ -493,6 +493,13 @@ func (r *Runner) mateOffer(ctx context.Context) string {
 		r.Logf("stage Mate %s: %v", rel.Version, err)
 		return ""
 	}
+	// What the staging left of its deadline folds the records into the staged build's snapshots;
+	// what it does not finish the boot folds.
+	if report, err := mate.PrefoldRelease(sctx, rel.Version); err != nil {
+		r.Logf("prefold Mate %s: %v; its boot folds", rel.Version, err)
+	} else {
+		r.Logf("prefold Mate %s: %s", rel.Version, report)
+	}
 	return rel.Version
 }
 

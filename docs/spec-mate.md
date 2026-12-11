@@ -718,6 +718,14 @@ update, whose drain passes the overridable blockers. `--force` with `--automatic
 `zcp-update.service` updates zcp and the Mate in place (the `update` unit of §2.1). Its seam with the
 Mate server, protocols 1 and 2, is in `docs/mate-contract.md` (The updater seam).
 
+A Mate release it stages (`mate.StageRelease`) is then prefolded under what the staging left of
+`mate.InstallTimeout` (`mate.PrefoldRelease`): the staged bundle's `mate prefold --base-dir ~/.t3`,
+at nice 19 with a 256 MiB heap, folds the engine's records into snapshots of its own state shape
+beside the serving build's, so its boot after the restart folds only what came since, not each
+record's history (18 s of engine start on the largest Mates at a shape change). It only saves time:
+a failure, a bundle without the command or a database whose engine migrations are not the staged
+build's own (`skipped`) leaves the fold to the boot, and the offer stands.
+
 ### 2.2 The supervised process
 
 `zcp service start mate` runs the launch `docs/mate-contract.md` states (`mate.ServeArgv`), with the
