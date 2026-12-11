@@ -623,7 +623,11 @@ func stageVersion(t *testing.T, version string) {
 func TestStart_Mate_InstallsBeforeItStarts(t *testing.T) {
 	// Not parallel — mutates runFunc, HOME and ZCP_MATE_ENABLED.
 	t.Setenv("ZCP_MATE_ENABLED", "1")
-	const next = "0.16.196"
+	// The release it moves to stands above the floor: one below is refused (MinimumMateVersion).
+	parts := strings.Split(mate.MinimumMateVersion, ".")
+	patch, _ := strconv.Atoi(parts[len(parts)-1])
+	parts[len(parts)-1] = strconv.Itoa(patch + 1)
+	next := strings.Join(parts, ".")
 	tests := []struct {
 		name        string
 		staged      bool
