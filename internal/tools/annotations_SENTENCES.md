@@ -1,0 +1,1 @@
+- AN-TABLE — Every ordinary tool has the expected title and safety annotations in the in-process tool list. Breaks: a tool ships with missing or misleading metadata.

@@ -17,6 +17,7 @@ import (
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/server"
+	"github.com/zeropsio/zcp/internal/tools"
 )
 
 // browserAnnotationStub satisfies ops.browserRunner via the exported
@@ -58,6 +59,149 @@ func (*nopSSH) ExecSSH(_ context.Context, _, _ string) ([]byte, error) { return 
 func (*nopSSH) ExecSSHStdin(context.Context, string, string, []byte) ([]byte, error) { return nil, nil }
 func (*nopSSH) ExecSSHBackground(_ context.Context, _, _ string, _ time.Duration) ([]byte, error) {
 	return nil, nil
+}
+
+// witness: internal/tools/lease.go | Title:           "Prepare a draft" → Title:           "Lease a pool container"
+func TestAnnotations_ANTable_AllToolsHaveTitleAndAnnotations(t *testing.T) {
+	t.Parallel()
+
+	// The server outside a container starts nothing that runs a process
+	// (a container's start retires the dev-server keeper through systemctl),
+	// and zerops_lease, offered in a container only, is registered alone.
+	toolMap := listAllTools(t, runtime.Info{})
+	toolMap["zerops_lease"] = leaseTool(t)
+
+	tests := []struct {
+		name        string
+		title       string
+		readOnly    bool
+		idempotent  bool
+		destructive *bool
+		openWorld   *bool
+	}{
+		// Read-only tools
+		{name: "zerops_workflow", title: "Workflow orchestration", openWorld: boolPtr(false)},
+		{name: "zerops_discover", title: "Discover project and services", readOnly: true, idempotent: true},
+		{name: "zerops_knowledge", title: "Zerops knowledge access", readOnly: true, idempotent: true},
+		{name: "zerops_logs", title: "Fetch service logs", readOnly: true, idempotent: true},
+		{name: "zerops_events", title: "Fetch project activity timeline", readOnly: true, idempotent: true},
+		{name: "zerops_verify", title: "Verify service health", readOnly: true, idempotent: true},
+		{name: "zerops_export", title: "Export project/service configuration", readOnly: true, idempotent: true},
+
+		// Mutating tools
+		{name: "zerops_process", title: "Wait for, check, or cancel async process", idempotent: true, destructive: boolPtr(false)},
+		{name: "zerops_manage", title: "Manage service lifecycle", idempotent: true, destructive: boolPtr(false)},
+		{name: "zerops_scale", title: "Scale a service", idempotent: true, destructive: boolPtr(false)},
+		{name: "zerops_delete", title: "Delete a service", destructive: boolPtr(true)},
+		{name: "zerops_subdomain", title: "Enable or disable subdomain", idempotent: true, destructive: boolPtr(false)},
+		{name: "zerops_deploy", title: "Deploy code to a service", destructive: boolPtr(true)},
+		{name: "zerops_env", title: "Manage environment variables", destructive: boolPtr(true)},
+		{name: "zerops_import", title: "Import services from YAML", destructive: boolPtr(true)},
+		{name: "zerops_mount", title: "Mount/unmount service filesystems", idempotent: true, destructive: boolPtr(false)},
+		{name: "zerops_dev_server", title: "Manage dev server lifecycle", idempotent: true, destructive: boolPtr(false)},
+		{name: "zerops_deploy_batch", title: "Deploy batch — parallel deploys", destructive: boolPtr(true)},
+		{name: "zerops_lease", title: "Prepare a draft", destructive: boolPtr(true)},
+		{name: "zerops_box", title: "Set up a Zerops Box", idempotent: true, destructive: boolPtr(false)},
+
+		// Knowledge / workflow-adjacent
+		{name: "zerops_preprocess", title: "Expand Zerops preprocessor expressions", readOnly: true},
+		{name: "zerops_record_fact", title: "Record deploy-time fact"},
+		{name: "zerops_workspace_manifest", title: "Workspace manifest (read/update)"},
+	}
+
+	// Completeness: every registered tool must have a table entry (so a new
+	// tool can't ship with nil annotations or wrong hints unnoticed). The
+	// table name "AllTools" is now enforced, not aspirational.
+	// zerops_browser is exempt — it is container-only (absent from
+	// listAllTools under a bare runtime.Info{}) and covered by the dedicated
+	// TestAnnotations_BrowserTool. The authoring tools are exempt — they
+	// register only under ZCP_AUTHORING=1 (this test is t.Parallel, so it
+	// cannot pin the env) and are covered by the dedicated non-parallel
+	// TestAnnotations_AuthoringTools.
+	tabled := make(map[string]bool, len(tests))
+	for _, tt := range tests {
+		tabled[tt.name] = true
+	}
+	exempt := map[string]bool{
+		"zerops_browser": true, // container-only, TestAnnotations_BrowserTool
+		"zerops_recipe":  true, // ZCP_AUTHORING-gated, TestAnnotations_AuthoringTools
+	}
+	for name := range toolMap {
+		if exempt[name] {
+			continue
+		}
+		if !tabled[name] {
+			t.Errorf("registered tool %q has no annotations table entry — add one (this is how wrong destructive/read-only hints ship unnoticed)", name)
+		}
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			tool, ok := toolMap[tt.name]
+			if !ok {
+				t.Fatalf("tool %s not found", tt.name)
+			}
+
+			// All tools must have non-empty description.
+			if tool.Description == "" {
+				t.Errorf("tool %s has empty description", tt.name)
+			}
+
+			if tool.Annotations == nil {
+				t.Fatalf("tool %s has nil annotations", tt.name)
+			}
+
+			ann := tool.Annotations
+
+			if ann.Title != tt.title {
+				t.Errorf("tool %s: Title = %q, want %q", tt.name, ann.Title, tt.title)
+			}
+			if ann.ReadOnlyHint != tt.readOnly {
+				t.Errorf("tool %s: ReadOnlyHint = %v, want %v", tt.name, ann.ReadOnlyHint, tt.readOnly)
+			}
+			if ann.IdempotentHint != tt.idempotent {
+				t.Errorf("tool %s: IdempotentHint = %v, want %v", tt.name, ann.IdempotentHint, tt.idempotent)
+			}
+			if !equalBoolPtr(ann.DestructiveHint, tt.destructive) {
+				t.Errorf("tool %s: DestructiveHint = %v, want %v", tt.name, ptrStr(ann.DestructiveHint), ptrStr(tt.destructive))
+			}
+			if !equalBoolPtr(ann.OpenWorldHint, tt.openWorld) {
+				t.Errorf("tool %s: OpenWorldHint = %v, want %v", tt.name, ptrStr(ann.OpenWorldHint), ptrStr(tt.openWorld))
+			}
+		})
+	}
+}
+
+// leaseTool lists zerops_lease as RegisterLease alone declares it.
+func leaseTool(t *testing.T) *mcp.Tool {
+	t.Helper()
+	srv := mcp.NewServer(&mcp.Implementation{Name: "lease", Version: "0.1"}, nil)
+	client := platform.NewMock().WithProject(&platform.Project{ID: "p1", Name: "test"})
+	tools.RegisterLease(srv, client, nil, "p1", t.TempDir(), nil, &nopMounter{}, &nopSSH{}, runtime.Info{InContainer: true})
+
+	ctx := context.Background()
+	st, ct := mcp.NewInMemoryTransports()
+	if _, err := srv.Connect(ctx, st, nil); err != nil {
+		t.Fatalf("server connect: %v", err)
+	}
+	session, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "0.1"}, nil).Connect(ctx, ct, nil)
+	if err != nil {
+		t.Fatalf("client connect: %v", err)
+	}
+	t.Cleanup(func() { session.Close() })
+	result, err := session.ListTools(ctx, &mcp.ListToolsParams{})
+	if err != nil {
+		t.Fatalf("list tools: %v", err)
+	}
+	for _, tool := range result.Tools {
+		if tool.Name == "zerops_lease" {
+			return tool
+		}
+	}
+	t.Fatal("RegisterLease declared no zerops_lease")
+	return nil
 }
 
 func boolPtr(b bool) *bool { return &b }
