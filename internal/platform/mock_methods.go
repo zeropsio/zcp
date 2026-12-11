@@ -203,9 +203,10 @@ func (m *Mock) GetAppVersionZeropsYaml(_ context.Context, appVersionID string) (
 }
 
 // ListServiceAppVersions returns the seeded DIRECT (non-ES) app-version
-// list for serviceID, or nil when unseeded. Seed via
-// WithServiceAppVersions; returned in whatever order was seeded (tests
-// seed newest-first, mirroring the real client's contract).
+// list for serviceID. Seed via WithServiceAppVersions; returned in whatever
+// order was seeded (tests seed newest-first, mirroring the real client's
+// contract). Unseeded, it lists the service's versions seeded through
+// WithAppVersionEvents, newest first: one platform behind both reads.
 func (m *Mock) ListServiceAppVersions(_ context.Context, serviceID string) ([]AppVersionEvent, error) {
 	m.trackCall("ListServiceAppVersions")
 	if err := m.getError("ListServiceAppVersions"); err != nil {
@@ -213,7 +214,36 @@ func (m *Mock) ListServiceAppVersions(_ context.Context, serviceID string) ([]Ap
 	}
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	return append([]AppVersionEvent(nil), m.serviceAppVersions[serviceID]...), nil
+	if seeded, ok := m.serviceAppVersions[serviceID]; ok {
+		return append([]AppVersionEvent(nil), seeded...), nil
+	}
+	var out []AppVersionEvent
+	for _, e := range m.appVersionEvents {
+		if e.ServiceStackID == serviceID {
+			out = append(out, e)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Sequence > out[j].Sequence })
+	return out, nil
+}
+
+// NextAppVersionSequence answers as if the deploy under test had not yet
+// pushed: tests seed the platform as it stands after that deploy, so the
+// newest version of the service's direct list (ListServiceAppVersions) is
+// the one its push makes, and its Sequence is the answer (0 with none).
+func (m *Mock) NextAppVersionSequence(ctx context.Context, serviceID string) (int, error) {
+	if err := m.getError("NextAppVersionSequence"); err != nil {
+		return 0, err
+	}
+	versions, err := m.ListServiceAppVersions(ctx, serviceID)
+	if err != nil {
+		return 0, err
+	}
+	next := 0
+	for _, v := range versions {
+		next = max(next, v.Sequence)
+	}
+	return next, nil
 }
 
 func (m *Mock) ListServiceAppVersionNames(_ context.Context, _, serviceID string) (map[string]string, error) {

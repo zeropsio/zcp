@@ -226,7 +226,7 @@ func deployStudioAndWait(ctx context.Context, client platform.Client, projectID 
 	}
 
 	if result.TargetServiceID != "" {
-		if event, perr := ops.PollBuild(ctx, client, projectID, result.TargetServiceID, onProgress); perr != nil {
+		if event, perr := ops.PollBuild(ctx, client, result, onProgress); perr != nil {
 			result.TimedOut = true
 		} else {
 			result.BuildStatus = event.Status

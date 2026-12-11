@@ -194,6 +194,21 @@ func (z *ZeropsClient) ListServiceAppVersions(ctx context.Context, serviceID str
 	return events, nil
 }
 
+// NextAppVersionSequence is one past the service's newest Sequence on the
+// direct list, 0 for a service with no versions. The list's order is not
+// the platform's promise, so it reads the whole history: one page of 1000
+// for all but the longest-lived services.
+func (z *ZeropsClient) NextAppVersionSequence(ctx context.Context, serviceID string) (int, error) {
+	versions, err := z.ListServiceAppVersions(ctx, serviceID)
+	if err != nil {
+		return 0, err
+	}
+	if len(versions) == 0 {
+		return 0, nil
+	}
+	return versions[0].Sequence + 1, nil
+}
+
 // readAppVersionPages takes page boundaries from the returned rows. Platform
 // totals can lag or be absent, so neither version reader uses them to stop.
 func readAppVersionPages[T any](read func(offset int) ([]T, error)) ([]T, error) {

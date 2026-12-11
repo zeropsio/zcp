@@ -44,7 +44,7 @@ func pollDeployBuild(
 		return
 	}
 
-	event, err := ops.PollBuild(ctx, client, projectID, result.TargetServiceID, onProgress)
+	event, err := ops.PollBuild(ctx, client, result, onProgress)
 	if err != nil {
 		// Timeout or context cancellation — keep original BUILD_TRIGGERED status,
 		// naming the build that runs on so the client follows it.

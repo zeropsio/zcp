@@ -401,26 +401,16 @@ func deploySSH(
 		defer cleanupTemp()
 	}
 
-	var versionName string
+	buildFrom, err := readBuildFrom(ctx, client, target.ID)
+	if err != nil {
+		return nil, fmt.Errorf("deploy %s: %w", targetService, err)
+	}
 	// uploaded is the push's output up to its upload, when the build is
 	// awaited in a call of its own; output is the call that ends with the build.
-	var uploaded, output []byte
-	if sha != "" {
-		headSHA, headBranch, _, _, _ := git.HeadStatus(ctx, gitRunner, sourceWorkingDir)
-		versionName = commitVersionName(resolvedSHA, headSHA, headBranch)
-		// The commit's tree is already extracted and the push reads no git.
-		unlockGit()
-		output, err = execPush(ctx, sshDeployer, sourceName, buildSSHCommandSHA(target.ID, workingDir, setup, versionName), pushKeyInput(authInfo))
-	} else {
-		// GF-10: a plain working-tree deploy also passes --version-name
-		// when the source has a reachable HEAD — its branch and short
-		// sha, with a "-dirty" suffix on top of an uncommitted working
-		// tree (versionNameFor).
-		versionName = versionNameFor(branch, resolvedSHA, dirty)
-		pushDir := "/tmp/zcp-push-" + rand.Text()
-		uploaded, output, err = pushWorkingTree(ctx, sshDeployer, sourceName, pushDir,
-			buildSSHCommand(target.ID, workingDir, setup, includeGit, versionName, pushDir), pushKeyInput(authInfo), unlockGit)
-	}
+	versionName, uploaded, output, err := sshPush(ctx, sshDeployer, authInfo, sshPushSource{
+		name: sourceName, gitRunner: gitRunner, workingDir: sourceWorkingDir, unlockGit: unlockGit,
+		sha: sha, resolvedSHA: resolvedSHA, branch: branch, dirty: dirty,
+	}, target.ID, workingDir, setup, includeGit)
 	// What the upload carried, as the push measured it (DM-9); a session
 	// dropped after the build started leaves it in the push's own output.
 	upload, _ := splitUploadReport(string(uploaded) + string(output))
@@ -429,7 +419,7 @@ func deploySSH(
 		resolvedSHA: resolvedSHA, versionName: versionName, dirty: dirty,
 		warnings:   withUploadWarning(warnings, upload),
 		notCarried: notCarried, envFiles: envFiles, repoState: repoState, toPool: toPool, poolLease: poolLease,
-		upload: upload.size,
+		upload: upload.size, buildFrom: buildFrom,
 	}
 	if err != nil {
 		// A self-deploy's build replaces the source, dropping the wait's
@@ -507,6 +497,8 @@ type sshDeployOutcome struct {
 	poolLease string
 	// upload is what the push uploaded, nil when it measured nothing.
 	upload *UploadSize
+	// buildFrom is the first sequence the push's build can have.
+	buildFrom int
 }
 
 // result is the BUILD_TRIGGERED DeployResult carrying message.
@@ -533,6 +525,7 @@ func (o sshDeployOutcome) result(message string) *DeployResult {
 		Upload:            o.upload,
 
 		ReachesNewContainersOnly: o.toPool,
+		buildFrom:                o.buildFrom,
 	}
 }
 
@@ -834,6 +827,38 @@ const versionNameShort = 7
 func shortSHA(sha string) string {
 	sha = strings.ToLower(sha)
 	return sha[:min(versionNameShort, len(sha))]
+}
+
+// sshPushSource is what a push reads of its source: the commit to deploy
+// (sha), else the working tree's head.
+type sshPushSource struct {
+	name       string
+	gitRunner  git.SSHRunner
+	workingDir string
+	unlockGit  func()
+
+	sha, resolvedSHA, branch string
+	dirty                    bool
+}
+
+// sshPush runs zcli push on the source and names the version it builds.
+func sshPush(ctx context.Context, sshDeployer SSHDeployer, authInfo auth.Info, src sshPushSource, targetID, workingDir, setup string, includeGit bool) (versionName string, uploaded, output []byte, err error) {
+	if src.sha != "" {
+		headSHA, headBranch, _, _, _ := git.HeadStatus(ctx, src.gitRunner, src.workingDir)
+		versionName = commitVersionName(src.resolvedSHA, headSHA, headBranch)
+		// The commit's tree is already extracted and the push reads no git.
+		src.unlockGit()
+		output, err = execPush(ctx, sshDeployer, src.name, buildSSHCommandSHA(targetID, workingDir, setup, versionName), pushKeyInput(authInfo))
+		return versionName, nil, output, err
+	}
+	// GF-10: a plain working-tree deploy also passes --version-name when the
+	// source has a reachable HEAD — its branch and short sha, with a "-dirty"
+	// suffix on top of an uncommitted working tree (versionNameFor).
+	versionName = versionNameFor(src.branch, src.resolvedSHA, src.dirty)
+	pushDir := "/tmp/zcp-push-" + rand.Text()
+	uploaded, output, err = pushWorkingTree(ctx, sshDeployer, src.name, pushDir,
+		buildSSHCommand(targetID, workingDir, setup, includeGit, versionName, pushDir), pushKeyInput(authInfo), src.unlockGit)
+	return versionName, uploaded, output, err
 }
 
 func buildSSHCommand(targetServiceID, workingDir, setup string, includeGit bool, versionName, pushDir string) string {

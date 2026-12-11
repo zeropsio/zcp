@@ -78,29 +78,29 @@ var defaultBuildPollConfig = pollConfig{
 	timeout:         15 * time.Minute,
 }
 
-// PollBuild polls SearchAppVersions for a service until build reaches terminal state.
-// Filters events by serviceStackID and checks the latest for ACTIVE or BUILD_FAILED.
+// PollBuild follows the build a deploy started until it ends: the target's
+// newest app version whose sequence is at least the deploy's buildFrom, read
+// from the service's direct (non-search) list. A version older than the
+// deploy — the previous ACTIVE one above all — is never its build, so a
+// search that has not yet indexed the new version cannot pass the old one off
+// as deployed (docs/spec-workflows.md §3.6).
 // A poll that gives up — its timeout, or ctx ending — returns its error beside
 // the build it was following (nil while none showed), so the caller can name it.
-// Skips startWithoutCode events (Source="NONE", no build info) which are pre-existing
-// ACTIVE events that would cause the poll to return immediately without waiting for
-// the actual build.
 // onProgress may be nil (no notifications sent).
 func PollBuild(
 	ctx context.Context,
 	client platform.Client,
-	projectID string,
-	serviceStackID string,
+	result *DeployResult,
 	onProgress ProgressCallback,
 ) (*platform.AppVersionEvent, error) {
-	return pollBuild(ctx, client, projectID, serviceStackID, onProgress, defaultBuildPollConfig)
+	return pollBuild(ctx, client, result.TargetServiceID, result.buildFrom, onProgress, defaultBuildPollConfig)
 }
 
 func pollBuild(
 	ctx context.Context,
 	client platform.Client,
-	projectID string,
 	serviceStackID string,
+	buildFrom int,
 	onProgress ProgressCallback,
 	cfg pollConfig,
 ) (*platform.AppVersionEvent, error) {
@@ -108,27 +108,11 @@ func pollBuild(
 	interval := cfg.initialInterval
 
 	for {
-		events, err := client.SearchAppVersions(ctx, projectID, 10)
+		versions, err := client.ListServiceAppVersions(ctx, serviceStackID)
 		if err != nil {
 			return nil, fmt.Errorf("poll build for service %s: %w", serviceStackID, err)
 		}
-
-		// Find latest event for this service, skipping startWithoutCode events.
-		// startWithoutCode creates an ACTIVE event with Source="NONE" and no build
-		// info. Without filtering, pollBuild sees this pre-existing ACTIVE and
-		// returns immediately — thinking the deploy just succeeded.
-		var latest *platform.AppVersionEvent
-		for i := range events {
-			if events[i].ServiceStackID != serviceStackID {
-				continue
-			}
-			if isStartWithoutCodeEvent(&events[i]) {
-				continue
-			}
-			if latest == nil || events[i].Sequence > latest.Sequence {
-				latest = &events[i]
-			}
-		}
+		latest := deployBuild(versions, buildFrom)
 
 		// Terminal states return before onProgress to avoid the Claude Code MCP
 		// JS client race (same-chunk progress+response → "unknown token" error
@@ -176,6 +160,31 @@ func pollBuild(
 		case <-cfg.wait(interval):
 		}
 	}
+}
+
+// deployBuild is the deploy's build among a service's versions: the newest
+// whose sequence is at least buildFrom, nil while none is.
+func deployBuild(versions []platform.AppVersionEvent, buildFrom int) *platform.AppVersionEvent {
+	var latest *platform.AppVersionEvent
+	for i := range versions {
+		if versions[i].Sequence < buildFrom {
+			continue
+		}
+		if latest == nil || versions[i].Sequence > latest.Sequence {
+			latest = &versions[i]
+		}
+	}
+	return latest
+}
+
+// readBuildFrom is the first sequence a build started now can have on
+// serviceID. A deploy reads it before its push.
+func readBuildFrom(ctx context.Context, client platform.Client, serviceID string) (int, error) {
+	from, err := client.NextAppVersionSequence(ctx, serviceID)
+	if err != nil {
+		return 0, fmt.Errorf("read the app versions before the push: %w", err)
+	}
+	return from, nil
 }
 
 // isStartWithoutCodeEvent returns true if an AppVersionEvent was created by

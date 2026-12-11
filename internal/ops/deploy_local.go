@@ -239,6 +239,11 @@ func DeployLocalFromListing(
 		return nil, err
 	}
 
+	buildFrom, err := readBuildFrom(ctx, client, target.ID)
+	if err != nil {
+		return nil, fmt.Errorf("deploy %s: %w", targetService, err)
+	}
+
 	// 5. Login.
 	stdout, stderr, err := runner.Run(ctx, "zcli", "login", "--", authInfo.Key())
 	if err != nil {
@@ -278,7 +283,9 @@ func DeployLocalFromListing(
 		return nil, zcliFailure("zcli push", stdout, stderr, err)
 	}
 
-	return localTriggeredResult(target, targetService, sha, resolvedSHA, versionName, dirty, warnings), nil
+	result := localTriggeredResult(target, targetService, sha, resolvedSHA, versionName, dirty, warnings)
+	result.buildFrom = buildFrom
+	return result, nil
 }
 
 // zcliFailure is a local zcli run that failed, in zcli's own words: the exit

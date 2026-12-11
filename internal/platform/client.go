@@ -163,6 +163,10 @@ type Client interface {
 	// first by Sequence. Used by ops.ComputeRecoveryState for the R2
 	// artifact/container facts (docs/spec-workflows.md §8 R2).
 	ListServiceAppVersions(ctx context.Context, serviceID string) ([]AppVersionEvent, error)
+	// NextAppVersionSequence is the Sequence the next app version created on
+	// the service will have, read from the direct list: a deploy reads it
+	// before its push, so its build wait follows only what the push made.
+	NextAppVersionSequence(ctx context.Context, serviceID string) (int, error)
 	// ListServiceAppVersionNames reads names from the service's search index.
 	// The caller must compare its IDs with the direct list: search can lag.
 	ListServiceAppVersionNames(ctx context.Context, projectID, serviceID string) (map[string]string, error)

@@ -118,6 +118,11 @@ type DeployResult struct {
 	// workflows.md §8 O4) — running or not, with its reason and log tail.
 	// Nil when the target declares none or several, or runs no supervisor.
 	DevServer *DevServerResult `json:"devServer,omitempty"`
+
+	// buildFrom is the first sequence this deploy's build can have on the
+	// target, read before its push (readBuildFrom): PollBuild follows only
+	// a version from it on.
+	buildFrom int
 }
 
 // GitPushResult contains the outcome of a git-push deploy operation.

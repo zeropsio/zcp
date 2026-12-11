@@ -1060,6 +1060,9 @@ func TestPreviewPass_RBSubmitSet_ReadyPartsBuildTogether(t *testing.T) {
 		}
 		// The change has its preview of api; web and worker have none yet.
 		previewTestServices(project.Mock, append(mains[1:], previewTestPreview())...).WithAppVersionEvents(versions)
+		for _, preview := range previews { // the direct lists hold none of the versions before their builds
+			project.WithServiceAppVersions(preview, nil)
+		}
 		hqc := previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
 			_, reply := previewAnswerProgress(t, req)
 			return reply, nil

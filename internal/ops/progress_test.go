@@ -282,7 +282,7 @@ func TestPollProcess_GetProcessError(t *testing.T) {
 
 // --- PollBuild tests ---
 
-// appVersionSequencer wraps platform.Mock and overrides SearchAppVersions
+// appVersionSequencer wraps platform.Mock and overrides ListServiceAppVersions
 // to return a sequence of app version event slices for PollBuild tests.
 type appVersionSequencer struct {
 	*platform.Mock
@@ -292,7 +292,7 @@ type appVersionSequencer struct {
 	beforePoll func()
 }
 
-func (s *appVersionSequencer) SearchAppVersions(_ context.Context, _ string, _ int) ([]platform.AppVersionEvent, error) {
+func (s *appVersionSequencer) ListServiceAppVersions(_ context.Context, _ string) ([]platform.AppVersionEvent, error) {
 	if s.beforePoll != nil {
 		s.beforePoll()
 	}
@@ -333,7 +333,7 @@ func TestPollBuild_ImmediateActive(t *testing.T) {
 	seq := newBuildSequencer(statusActive)
 	ctx := context.Background()
 
-	event, err := pollBuild(ctx, seq, "proj-1", "svc-1", nil, testConfig())
+	event, err := pollBuild(ctx, seq, "svc-1", 0, nil, testConfig())
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -348,7 +348,7 @@ func TestPollBuild_ImmediateFailed(t *testing.T) {
 	seq := newBuildSequencer(statusBuildFailed)
 	ctx := context.Background()
 
-	event, err := pollBuild(ctx, seq, "proj-1", "svc-1", nil, testConfig())
+	event, err := pollBuild(ctx, seq, "svc-1", 0, nil, testConfig())
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -363,7 +363,7 @@ func TestPollBuild_BuildingThenActive(t *testing.T) {
 	seq := newBuildSequencer(statusBuilding, statusBuilding, statusActive)
 	ctx := context.Background()
 
-	event, err := pollBuild(ctx, seq, "proj-1", "svc-1", nil, testConfig())
+	event, err := pollBuild(ctx, seq, "svc-1", 0, nil, testConfig())
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -381,7 +381,7 @@ func TestPollBuild_UploadingThroughActive(t *testing.T) {
 	seq := newBuildSequencer("UPLOADING", "UPLOADING", statusBuilding, statusActive)
 	ctx := context.Background()
 
-	event, err := pollBuild(ctx, seq, "proj-1", "svc-1", nil, testConfig())
+	event, err := pollBuild(ctx, seq, "svc-1", 0, nil, testConfig())
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -412,7 +412,7 @@ func TestPollBuild_FullLifecycleThroughActive(t *testing.T) {
 	}
 	done := make(chan result, 1)
 	go func() {
-		event, err := pollBuild(ctx, seq, "proj-1", "svc-1", nil, testConfig())
+		event, err := pollBuild(ctx, seq, "svc-1", 0, nil, testConfig())
 		done <- result{event, err}
 	}()
 	for range 8 {
@@ -441,7 +441,7 @@ func TestPollBuild_WaitingToBuild_IsInProgress(t *testing.T) {
 	seq := newBuildSequencer("WAITING_TO_BUILD", "WAITING_TO_BUILD", statusBuilding, statusActive)
 	ctx := context.Background()
 
-	event, err := pollBuild(ctx, seq, "proj-1", "svc-1", nil, testConfig())
+	event, err := pollBuild(ctx, seq, "svc-1", 0, nil, testConfig())
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -473,7 +473,7 @@ func TestPollBuild_NoEventThenAppears(t *testing.T) {
 	}
 	ctx := context.Background()
 
-	event, err := pollBuild(ctx, seq, "proj-1", "svc-1", nil, testConfig())
+	event, err := pollBuild(ctx, seq, "svc-1", 0, nil, testConfig())
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -491,7 +491,7 @@ func TestPollBuild_Timeout(t *testing.T) {
 	cfg := testConfig()
 	cfg.timeout = 10 * time.Millisecond
 
-	event, err := pollBuild(ctx, seq, "proj-1", "svc-1", nil, cfg)
+	event, err := pollBuild(ctx, seq, "svc-1", 0, nil, cfg)
 	if err == nil {
 		t.Fatal("expected timeout error, got nil")
 	}
@@ -515,7 +515,7 @@ func TestPollBuild_ContextCanceled(t *testing.T) {
 	seq := newBuildSequencer(statusBuilding)
 	ctx, cancel := context.WithCancel(context.Background())
 
-	event, err := pollBuild(ctx, seq, "proj-1", "svc-1", func(string, float64, float64) { cancel() }, testConfig())
+	event, err := pollBuild(ctx, seq, "svc-1", 0, func(string, float64, float64) { cancel() }, testConfig())
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}
@@ -534,48 +534,9 @@ func TestPollBuild_SearchError(t *testing.T) {
 		WithError("SearchAppVersions", fmt.Errorf("connection refused"))
 	ctx := context.Background()
 
-	_, err := pollBuild(ctx, mock, "proj-1", "svc-1", nil, testConfig())
+	_, err := pollBuild(ctx, mock, "svc-1", 0, nil, testConfig())
 	if err == nil {
 		t.Fatal("expected error, got nil")
-	}
-}
-
-func TestPollBuild_FiltersByServiceID(t *testing.T) {
-	t.Parallel()
-
-	// Events for two services — only svc-2 should match.
-	seq := &appVersionSequencer{
-		Mock: platform.NewMock(),
-		sequence: [][]platform.AppVersionEvent{
-			{
-				{
-					ID:             "av-other",
-					ProjectID:      "proj-1",
-					ServiceStackID: "svc-1",
-					Status:         statusBuilding,
-					Sequence:       1,
-				},
-				{
-					ID:             "av-target",
-					ProjectID:      "proj-1",
-					ServiceStackID: "svc-2",
-					Status:         statusActive,
-					Sequence:       2,
-				},
-			},
-		},
-	}
-	ctx := context.Background()
-
-	event, err := pollBuild(ctx, seq, "proj-1", "svc-2", nil, testConfig())
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if event.ID != "av-target" {
-		t.Errorf("event ID = %s, want av-target", event.ID)
-	}
-	if event.Status != statusActive {
-		t.Errorf("status = %s, want ACTIVE", event.Status)
 	}
 }
 
@@ -596,7 +557,7 @@ func TestPollBuild_CallbackCalled(t *testing.T) {
 		}
 	}
 
-	event, err := pollBuild(ctx, seq, "proj-1", "svc-1", cb, testConfig())
+	event, err := pollBuild(ctx, seq, "svc-1", 0, cb, testConfig())
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -627,7 +588,7 @@ func TestPollBuild_PublicFunction(t *testing.T) {
 	seq := newBuildSequencer(statusActive)
 	ctx := context.Background()
 
-	event, err := PollBuild(ctx, seq, "proj-1", "svc-1", nil)
+	event, err := PollBuild(ctx, seq, &DeployResult{TargetServiceID: "svc-1"}, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -690,7 +651,7 @@ func TestPollBuild_UnknownStatus_TerminatesImmediately(t *testing.T) {
 			seq := newBuildSequencer(tt.status)
 			ctx := context.Background()
 
-			event, err := pollBuild(ctx, seq, "proj-1", "svc-1", nil, testConfig())
+			event, err := pollBuild(ctx, seq, "svc-1", 0, nil, testConfig())
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
@@ -755,7 +716,7 @@ func TestPollBuild_PipelineFailedTimestamp_Terminates(t *testing.T) {
 	}
 	ctx := context.Background()
 
-	event, err := pollBuild(ctx, seq, "proj-1", "svc-1", nil, testConfig())
+	event, err := pollBuild(ctx, seq, "svc-1", 0, nil, testConfig())
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -774,52 +735,12 @@ func TestPollBuild_ImmediatePreparingRuntimeFailed(t *testing.T) {
 	seq := newBuildSequencer("PREPARING_RUNTIME_FAILED")
 	ctx := context.Background()
 
-	event, err := pollBuild(ctx, seq, "proj-1", "svc-1", nil, testConfig())
+	event, err := pollBuild(ctx, seq, "svc-1", 0, nil, testConfig())
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if event.Status != "PREPARING_RUNTIME_FAILED" {
 		t.Errorf("status = %s, want PREPARING_RUNTIME_FAILED", event.Status)
-	}
-}
-
-// TestPollBuild_SkipsStartWithoutCodeEvent verifies that a pre-existing ACTIVE event
-// from startWithoutCode (Source="NONE", Build=nil) is ignored. The poll waits for
-// a real build event instead of returning the pre-existing one immediately.
-func TestPollBuild_SkipsStartWithoutCodeEvent(t *testing.T) {
-	t.Parallel()
-
-	// Simulate: first poll returns only the startWithoutCode ACTIVE (Source=NONE, no Build),
-	// second poll adds a new BUILDING event (real deploy),
-	// third poll shows the real deploy completed.
-	seq := &appVersionSequencer{
-		Mock: platform.NewMock(),
-		sequence: [][]platform.AppVersionEvent{
-			// Poll 1: only the pre-existing startWithoutCode event.
-			{{ID: "av-swc", ProjectID: "proj-1", ServiceStackID: "svc-1", Source: "NONE", Status: statusActive, Sequence: 1}},
-			// Poll 2: pre-existing + new build in progress.
-			{
-				{ID: "av-swc", ProjectID: "proj-1", ServiceStackID: "svc-1", Source: "NONE", Status: statusActive, Sequence: 1},
-				{ID: "av-build", ProjectID: "proj-1", ServiceStackID: "svc-1", Source: "CLI", Status: "BUILDING", Sequence: 2, Build: &platform.BuildInfo{}},
-			},
-			// Poll 3: pre-existing + new build completed.
-			{
-				{ID: "av-swc", ProjectID: "proj-1", ServiceStackID: "svc-1", Source: "NONE", Status: statusActive, Sequence: 1},
-				{ID: "av-build", ProjectID: "proj-1", ServiceStackID: "svc-1", Source: "CLI", Status: statusActive, Sequence: 2, Build: &platform.BuildInfo{}},
-			},
-		},
-	}
-	ctx := context.Background()
-
-	event, err := pollBuild(ctx, seq, "proj-1", "svc-1", nil, testConfig())
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if event.ID != "av-build" {
-		t.Errorf("event ID = %s, want av-build (should skip startWithoutCode av-swc)", event.ID)
-	}
-	if event.Sequence != 2 {
-		t.Errorf("sequence = %d, want 2", event.Sequence)
 	}
 }
 
@@ -920,7 +841,7 @@ func TestPollBuild_TimeoutSkipsProgressEmit(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	_, err := pollBuild(ctx, mock, "proj-1", "ss-1", cb, cfg)
+	_, err := pollBuild(ctx, mock, "ss-1", 0, cb, cfg)
 	returned := cfg.clockNow()
 
 	if err == nil {
@@ -938,5 +859,39 @@ func TestPollBuild_TimeoutSkipsProgressEmit(t *testing.T) {
 	minGap := cfg.initialInterval
 	if gap < minGap {
 		t.Errorf("race window in pollBuild: last progress emitted only %v before return (want ≥ %v)", gap, minGap)
+	}
+}
+
+// witness: internal/ops/progress.go | if versions[i].Sequence < buildFrom { → if versions[i].Sequence < 0 {
+func TestPollBuild_BWOwn_OlderActiveVersion_NotTheDeploysBuild(t *testing.T) {
+	t.Parallel()
+
+	old := platform.AppVersionEvent{ID: "av-old", ServiceStackID: "svc-1", Source: "CLI", Status: statusActive, Sequence: 7, Build: &platform.BuildInfo{}}
+	backup := old
+	backup.Status = "BACKUP"
+	own := func(status string) platform.AppVersionEvent {
+		return platform.AppVersionEvent{ID: "av-own", ServiceStackID: "svc-1", Source: "CLI", Status: status, Sequence: 8, Build: &platform.BuildInfo{}}
+	}
+	tests := []struct {
+		name     string
+		reads    [][]platform.AppVersionEvent
+		wantID   string
+		wantStat string
+	}{
+		{"own build not yet listed, then deployed", [][]platform.AppVersionEvent{{old}, {own("BUILDING"), old}, {own(statusActive), backup}}, "av-own", statusActive},
+		{"own build failed beside the old active one", [][]platform.AppVersionEvent{{old}, {own(statusBuildFailed), old}}, "av-own", statusBuildFailed},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			seq := &appVersionSequencer{Mock: platform.NewMock(), sequence: tt.reads}
+			event, err := pollBuild(context.Background(), seq, "svc-1", 8, nil, testConfig())
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if event.ID != tt.wantID || event.Status != tt.wantStat {
+				t.Errorf("build = %s %s, want %s %s", event.ID, event.Status, tt.wantID, tt.wantStat)
+			}
+		})
 	}
 }
