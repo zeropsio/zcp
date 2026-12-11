@@ -520,7 +520,7 @@ The server's rule that makes this safe: it refuses to start on state written by 
 moves or restores the server's state.
 
 **`zcp mate status --json`** answers `{stage, linkReason, installed, minimum, belowFloor, latest,
-contract, updateAvailable, updater, zcp}` — the one reader of "is there a newer
+contract, updateAvailable, error, lastRead, updater, zcp}` — the one reader of "is there a newer
 mate" in the whole product. **`stage`** is where the container stands on its way to being a Mate,
 derived at each status by `mate.StageOf` from `ZCP_MATE_ENABLED` in the live env store, the boot
 file's `readyAt` and the state file's `link` and `reason` (`docs/mate-contract.md`), and never stored: `plain` (the
@@ -578,8 +578,11 @@ place. A read that fails says so and decides on no release list: the start job s
 and logs the miss (with nothing installed the start fails and systemd retries), the keep job logs
 the error and knows no newer release, and `zcp mate status` reports the error. So a restart the keep
 job made for a release returns on the running version when the start job's own read fails; the
-keep job asks again on its next run. Each successful read is
-recorded in `~/.zcp/mate/manifest.json`, which only `zcp mate status --local` reads (§2.1a).
+keep job asks again on its next run. Each read is recorded in `~/.zcp/mate/manifest.json`, which
+only `zcp mate status` reads (§2.1a): a good one as the release list with its time, a failed one
+beside the last good one. While the newest read failed, every status, `--local` included, answers
+`error` "couldn't check: …" naming the host's answer (`github.com answered HTTP 429`) and no
+`latest`; `lastRead` `{version, at}` is the last good read whenever there is one.
 
 - A release list never moves the Mate back: the version to run is never older than `last-good` (§2.1a); only a dev push goes back.
 - Private manifests selected by `ZCP_MATE_MANIFEST_URL` may name a full, unprefixed semantic

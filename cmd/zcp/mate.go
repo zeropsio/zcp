@@ -79,9 +79,17 @@ type mateStatusResult struct {
 	UpdateAvailable bool                `json:"updateAvailable"`
 	CheckedAt       string              `json:"checkedAt"`
 	Error           string              `json:"error,omitempty"`
+	LastRead        *mateLastRead       `json:"lastRead,omitempty"`
 	Updater         *mate.UpdaterStatus `json:"updater,omitempty"`
 	ZCP             zcpReleaseStatus    `json:"zcp"`
 	DevPin          *mate.DevPin        `json:"devPin,omitempty"`
+}
+
+// mateLastRead is the release list's last good read: the version it named
+// and when.
+type mateLastRead struct {
+	Version string    `json:"version"`
+	At      time.Time `json:"at,omitzero"`
 }
 
 // runMateStatus answers what zcp knows about the installed and latest mate
@@ -154,19 +162,22 @@ func readMateStatus(zcpVersion string, local bool) mateStatusResult {
 	ctx, cancel := context.WithTimeout(context.Background(), statusManifestTimeout)
 	defer cancel()
 	zcpRelease := startZCPReleaseLookup(ctx, zcpVersion, local, versions.DevPin != nil)
-	var desired mate.Manifest
-	var err error
-	if local {
-		desired, _ = mate.LastReadRelease()
-	} else {
-		desired, err = mate.DesiredRelease(ctx, http.DefaultClient)
+	if !local {
+		// A failed read is recorded beside the last good one, which
+		// LastReadRelease then names.
+		_, _ = mate.DesiredRelease(ctx, http.DefaultClient)
 	}
-	if err != nil {
-		result.Error = err.Error()
-	} else {
-		result.Latest = desired.Version
+	read, good := mate.LastReadRelease()
+	if good {
+		result.LastRead = &mateLastRead{Version: read.Version, At: read.ReadAt}
+	}
+	switch {
+	case read.Failure != "":
+		result.Error = read.Failure
+	case good:
+		result.Latest = read.Version
 		if result.Installed != "" {
-			result.UpdateAvailable = mate.VersionOlder(result.Installed, mate.VersionToRun(versions, desired.Version))
+			result.UpdateAvailable = mate.VersionOlder(result.Installed, mate.VersionToRun(versions, read.Version))
 		}
 	}
 
@@ -195,8 +206,10 @@ func printMateStatus(result mateStatusResult, asJSON bool) {
 		installed = "not installed"
 	}
 	switch {
+	case result.Error != "" && result.LastRead != nil:
+		fmt.Fprintf(os.Stdout, "mate: installed %s, %s; the last good read named %s at %s\n", installed, result.Error, result.LastRead.Version, result.LastRead.At.Format(time.RFC3339))
 	case result.Error != "":
-		fmt.Fprintf(os.Stdout, "mate: installed %s, latest unknown: %s\n", installed, result.Error)
+		fmt.Fprintf(os.Stdout, "mate: installed %s, %s\n", installed, result.Error)
 	case result.UpdateAvailable:
 		fmt.Fprintf(os.Stdout, "mate: installed %s, %s available\n", installed, result.Latest)
 	default:

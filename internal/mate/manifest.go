@@ -178,15 +178,17 @@ func validateManifest(m Manifest) error {
 // the caller decides how to degrade (MD-10).
 func DesiredRelease(ctx context.Context, client *http.Client) (Manifest, error) {
 	m, err := fetchManifest(ctx, client, ManifestURL(), "")
+	if err == nil {
+		err = validateManifest(m)
+	}
+	read, _ := LastReadRelease()
 	if err != nil {
+		err = fmt.Errorf("couldn't check: %w", err)
+		read.Failure, read.FailedAt = err.Error(), time.Now().UTC()
+		writeLastRead(read)
 		return Manifest{}, err
 	}
-
-	if err := validateManifest(m); err != nil {
-		return Manifest{}, err
-	}
-
-	writeLastRead(m)
+	writeLastRead(LastRead{Manifest: m, ReadAt: time.Now().UTC()})
 	return m, nil
 }
 
@@ -225,11 +227,12 @@ func fetchManifest(ctx context.Context, client *http.Client, url, githubToken st
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return Manifest{}, fmt.Errorf("fetch mate release manifest: %s did not answer: %w", req.URL.Host, err)
+		return Manifest{}, fmt.Errorf("%s did not answer: %w", req.URL.Host, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return Manifest{}, fmt.Errorf("fetch mate release manifest: %s answered HTTP %s", req.URL.Host, resp.Status)
+		// The host that answered, past GitHub's redirect to the asset.
+		return Manifest{}, fmt.Errorf("%s answered HTTP %d", resp.Request.URL.Host, resp.StatusCode)
 	}
 
 	var m Manifest
@@ -239,11 +242,11 @@ func fetchManifest(ctx context.Context, client *http.Client, url, githubToken st
 	return m, nil
 }
 
-// writeLastRead records m for LastReadRelease, best effort: written under a
-// temporary name of its own and renamed, so a reader sees the old record or
+// writeLastRead records read for LastReadRelease, best effort: written under
+// a temporary name of its own and renamed, so a reader sees the old record or
 // the new one, never a part of either.
-func writeLastRead(m Manifest) {
-	data, err := json.Marshal(m)
+func writeLastRead(read LastRead) {
+	data, err := json.Marshal(read)
 	if err != nil {
 		return
 	}
@@ -338,19 +341,30 @@ func parseSemver(v string) (string, error) {
 	return prefixed, nil
 }
 
-// LastReadRelease is the manifest DesiredRelease last read, without network
-// IO, while it is valid for this build: an earlier zcp validated it against
-// its own floor and contract. Only `zcp mate status --local` answers from it,
-// for a reader that must not wait on the network (spec-mate.md §2.1c); no
-// decision about which version runs reads it.
-func LastReadRelease() (Manifest, bool) {
+// LastRead is the release list as DesiredRelease last read it: the manifest
+// of its last good read and when that was, and, when the newest read failed
+// after it, that failure and when.
+type LastRead struct {
+	Manifest
+	ReadAt   time.Time `json:"readAt,omitzero"`
+	Failure  string    `json:"failure,omitempty"`
+	FailedAt time.Time `json:"failedAt,omitzero"`
+}
+
+// LastReadRelease is the release list DesiredRelease last read, without
+// network IO; good reports a last good manifest still valid for this build
+// (an earlier zcp validated it against its own floor and contract), and a
+// newer failure is in Failure either way. Only `zcp mate status` answers
+// from it, for a reader that must not wait on the network and for the time
+// and version of the last good read (spec-mate.md §2.1c); no decision about
+// which version runs reads it.
+func LastReadRelease() (read LastRead, good bool) {
 	data, err := os.ReadFile(lastReadPath())
-	if err != nil {
-		return Manifest{}, false
+	if err != nil || json.Unmarshal(data, &read) != nil {
+		return LastRead{}, false
 	}
-	var m Manifest
-	if err := json.Unmarshal(data, &m); err != nil || validateManifest(m) != nil {
-		return Manifest{}, false
+	if validateManifest(read.Manifest) != nil {
+		return LastRead{Failure: read.Failure, FailedAt: read.FailedAt}, false
 	}
-	return m, true
+	return read, true
 }

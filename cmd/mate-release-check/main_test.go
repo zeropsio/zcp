@@ -84,7 +84,7 @@ func TestRun_PublishedMate_DecidesWhetherZcpMayRelease(t *testing.T) {
 				if tt.fetchError {
 					return nil, errors.New("offline")
 				}
-				return &http.Response{StatusCode: tt.status, Status: fmt.Sprint(tt.status), Body: io.NopCloser(bytes.NewReader(body)), Header: make(http.Header)}, nil
+				return &http.Response{StatusCode: tt.status, Status: fmt.Sprint(tt.status), Body: io.NopCloser(bytes.NewReader(body)), Header: make(http.Header), Request: req}, nil
 			})}
 			var output bytes.Buffer
 			if got := run(t.Context(), client, "", &output); got != tt.wantExit {
