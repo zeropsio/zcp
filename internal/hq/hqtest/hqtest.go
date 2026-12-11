@@ -34,23 +34,11 @@ func GitCredential(t *testing.T, path, credential string) {
 	}
 }
 
-// These literals are the Preview build wire used by the in-process cases.
+// PreviewHead and PreviewMain are the heads of HQ's recordings: change #7's
+// in repository code, and that repository's main.
 const (
-	PreviewHead         = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-	PreviewMain         = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-	PreviewQueued       = `{"id":"build-1","number":7,"repos":[{"repo":"code","head":"` + PreviewHead + `"}],"origin":"accept","state":"queued","at":"2026-11-28T12:00:00Z"}`
-	PreviewBuilding     = `{"id":"build-1","number":7,"repos":[{"repo":"code","head":"` + PreviewHead + `","main":"` + PreviewMain + `"}],"origin":"accept","state":"building","takeId":"take-1","parts":[{"repo":"code","part":"apistage","setup":"api","role":"changed","outcome":"not_run"}],"at":"2026-11-28T12:00:00Z"}`
-	PreviewTaken        = `{"buildId":"build-1","takeId":"take-1","state":"building"}`
-	PreviewTakenEmpty   = `{"buildId":"build-1","takeId":"take-1","state":"passed","version":1}`
-	PreviewFinished     = `{"buildId":"build-1","state":"passed","version":1}`
-	PreviewFailed       = `{"buildId":"build-1","state":"failed"}`
-	PreviewUnavailable  = `{"buildId":"build-1","state":"unavailable"}`
-	PreviewHQBusy       = `{"code":"unavailable"}`
-	PreviewMainMoved    = `{"code":"conflict","reason":"main_moved"}`
-	PreviewAlreadyTaken = `{"code":"conflict","reason":"build_taken"}`
-	PreviewEnded        = `{"code":"conflict","reason":"build_ended"}`
-	PreviewTierAbsent   = `{"state":"absent"}`
-	PreviewTierParts    = `{"state":"present","mainHead":"` + PreviewMain + `","importYaml":"services:\n  - hostname: apidev\n    type: nodejs@22\n    buildFromGit: https://hq.example/git/app/code\n    zeropsSetup: dev\n  - hostname: apistage\n    type: nodejs@22\n    buildFromGit: https://hq.example/git/app/code\n    zeropsSetup: api\n  - hostname: workerdev\n    type: nodejs@22\n    buildFromGit: https://hq.example/git/app/code\n    zeropsSetup: workerdev\n  - hostname: workerstage\n    type: nodejs@22\n    buildFromGit: https://hq.example/git/app/code\n    zeropsSetup: worker\n"}`
+	PreviewHead = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	PreviewMain = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 )
 
 // PreviewState is HQ's answer to the Mate's state read with builds queued.

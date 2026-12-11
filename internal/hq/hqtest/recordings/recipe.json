@@ -1,0 +1,29 @@
+{
+  "$provenance": {
+    "producer": "mate-hq",
+    "target": "HQ's own route GET /api/mate/recipe/{tier} (internal/recipes RegisterRoutes) over the T1 store fixture",
+    "command": "HQ_RECORD=1 GOTOOLCHAIN=local go test ./internal/recipes/current -run TestMateRecipeAnswersAreRecorded",
+    "steps": [
+      "A Mate placed in an application whose repository code has no main reads the stage tier.",
+      "Main moves to b×40 and HQ stores the stage tier read from it, four services built from the repository; the Mate reads it again."
+    ]
+  },
+  "answers": {
+    "tier.absent": {
+      "route": "GET /api/mate/recipe/stage",
+      "status": 200,
+      "body": {
+        "state": "absent"
+      }
+    },
+    "tier.present": {
+      "route": "GET /api/mate/recipe/stage",
+      "status": 200,
+      "body": {
+        "state": "present",
+        "importYaml": "services:\n  - hostname: apidev\n    type: nodejs@22\n    buildFromGit: https://hq.example/git/app/code\n    zeropsSetup: dev\n  - hostname: apistage\n    type: nodejs@22\n    buildFromGit: https://hq.example/git/app/code\n    zeropsSetup: api\n  - hostname: workerdev\n    type: nodejs@22\n    buildFromGit: https://hq.example/git/app/code\n    zeropsSetup: workerdev\n  - hostname: workerstage\n    type: nodejs@22\n    buildFromGit: https://hq.example/git/app/code\n    zeropsSetup: worker\n",
+        "mainHead": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    }
+  }
+}

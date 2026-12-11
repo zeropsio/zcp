@@ -101,7 +101,7 @@ func TestDescribe_HCShoot_PicturesTheNamedPagesWhereTheDraftRuns(t *testing.T) {
 			doer := checkLogDoer(func(req *http.Request) (*http.Response, error) {
 				switch req.Method + " " + req.URL.Path {
 				case "GET /api/mate/changes":
-					return previewTestAnswer(`{"change":` + hqtest.ChangeEditReady + `}`), nil
+					return previewTestAnswer(`{"change":` + recordedOpenChange(t, "draft.ready") + `}`), nil
 				case "POST /api/mate/changes/7/attachments":
 					data, err := io.ReadAll(req.Body)
 					if err != nil {
@@ -115,7 +115,7 @@ func TestDescribe_HCShoot_PicturesTheNamedPagesWhereTheDraftRuns(t *testing.T) {
 					if err := json.NewDecoder(req.Body).Decode(&edit); err != nil {
 						return nil, fmt.Errorf("decode description: %w", err)
 					}
-					answer := previewTestAnswer(hqtest.ChangeEditReady)
+					answer := previewTestAnswer(hqtest.Change(t, "edit.described"))
 					answer.Header.Set("Mate-State-Rev", "4")
 					return answer, nil
 				}

@@ -66,6 +66,8 @@ Write table-driven `Test{Op}_{Scenario}_{Result}` cases and honor `testing.Short
 
 Use `e2e/recordings/` for Zerops response shapes. Write recordings with `go test ./e2e -tags e2e -run TestRecord` and decode them via `internal/platform`'s RC-DECODE. The zcp↔Mate seam's live install case is `TestMateInstall_Release_Serves`.
 
+What HQ answers a Mate's key is `internal/hq/hqtest/recordings/`, copied from mate-hq's `recordings/mate-api/` (written by HQ's own T1) at the commit `.mate-hq-ref` pins: move the pin with `go run ./scripts/sync-hq-recordings <mate-hq checkout> [<commit>]` and never edit a copy by hand. Cases read them through `hqtest.Change`, `hqtest.Standing` and `hqtest.Recipe`; `internal/hq`'s RA-DECODE decodes every one strictly into zcp's types.
+
 `make check-changed` checks staged witness lines and lints affected packages before commit. Use `scripts/check-changed.sh --base <ref>` for a review range and `--plan` for its selection. `make lint-fast` and `make lint-local` lint all packages.
 
 ## Knowledge sync

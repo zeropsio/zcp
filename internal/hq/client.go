@@ -272,11 +272,7 @@ func (c hqClient) sendOnce(caller context.Context, method, path, authorization, 
 	}
 	// A route that makes a record answers 201 with it (POST /api/mate/messages).
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
-		var refusal struct {
-			Code   string `json:"code"`
-			Reason string `json:"reason"`
-			State  string `json:"state"`
-		}
+		var refusal refusalBody
 		_ = json.Unmarshal(raw, &refusal)
 		if resp.StatusCode == http.StatusServiceUnavailable {
 			return retryAfter(resp.Header.Get("Retry-After")), &UnavailableError{Code: refusal.Code, Reason: refusal.Reason}
@@ -312,4 +308,11 @@ func (c hqClient) wait(ctx context.Context, d time.Duration) error {
 	case <-timer.C:
 		return nil
 	}
+}
+
+// refusalBody is the body of HQ's refusal (zeropsio/mate-hq:spec/conventions.md).
+type refusalBody struct {
+	Code   string `json:"code"`
+	Reason string `json:"reason"`
+	State  string `json:"state"`
 }

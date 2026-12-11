@@ -1,0 +1,361 @@
+{
+  "$provenance": {
+    "producer": "mate-hq",
+    "target": "HQ's standing.Decide for the Mate reading its own change, over literal facts",
+    "command": "HQ_RECORD=1 GOTOOLCHAIN=local go test ./internal/changes/standing -run TestMateStandingsAreRecorded",
+    "steps": [
+      "A described open change #7 of repository code by the Mate's owner, its Mate placed and building previews; each draft entry changes one fact of its working revision.",
+      "Each change entry adds an Accepted version whose latest build passed and changes one fact of it; neither is that version alone."
+    ]
+  },
+  "answers": {
+    "draft.working": {
+      "draft": {
+        "kind": "working"
+      },
+      "change": null
+    },
+    "draft.ready": {
+      "draft": {
+        "kind": "ready"
+      },
+      "change": null
+    },
+    "draft.ready.first-version": {
+      "draft": {
+        "kind": "ready",
+        "note": "first version"
+      },
+      "change": null
+    },
+    "draft.ready.after-failure": {
+      "draft": {
+        "kind": "ready",
+        "note": "after failure"
+      },
+      "change": null
+    },
+    "draft.ready.stopped": {
+      "draft": {
+        "kind": "ready",
+        "note": "stopped"
+      },
+      "change": null
+    },
+    "draft.ready.could-not-build": {
+      "draft": {
+        "kind": "ready",
+        "note": "could not build"
+      },
+      "change": null
+    },
+    "draft.ready.needs-update": {
+      "draft": {
+        "kind": "ready",
+        "note": "needs a Mate update"
+      },
+      "change": null
+    },
+    "draft.accepting.building": {
+      "draft": {
+        "kind": "accepting",
+        "reason": "building"
+      },
+      "change": null
+    },
+    "draft.accepting.waiting": {
+      "draft": {
+        "kind": "accepting",
+        "reason": "waiting",
+        "wait": "offline"
+      },
+      "change": null
+    },
+    "draft.accepting.then-merges": {
+      "draft": {
+        "kind": "accepting",
+        "reason": "building",
+        "note": "then merges"
+      },
+      "change": null
+    },
+    "draft.accepting.then-puts-live": {
+      "draft": {
+        "kind": "accepting",
+        "reason": "building",
+        "note": "then puts live"
+      },
+      "change": null
+    },
+    "draft.accepting.unavailable": {
+      "draft": {
+        "kind": "accepting",
+        "reason": "unavailable",
+        "retryAt": "2026-11-28T12:00:00Z"
+      },
+      "change": null
+    },
+    "draft.failed": {
+      "draft": {
+        "kind": "failed"
+      },
+      "change": null
+    },
+    "draft.rule-stopped": {
+      "draft": {
+        "kind": "rule-stopped"
+      },
+      "change": null
+    },
+    "change.merged.in-mate": {
+      "draft": null,
+      "change": {
+        "kind": "merged",
+        "reason": "in Mate"
+      }
+    },
+    "change.merged.on-github": {
+      "draft": null,
+      "change": {
+        "kind": "merged",
+        "reason": "on GitHub"
+      }
+    },
+    "change.merged.as-part-of": {
+      "draft": null,
+      "change": {
+        "kind": "merged",
+        "reason": "as part of"
+      }
+    },
+    "change.merged.by-rule": {
+      "draft": null,
+      "change": {
+        "kind": "merged",
+        "reason": "in Mate",
+        "note": "by rule"
+      }
+    },
+    "change.dropped.in-mate": {
+      "draft": null,
+      "change": {
+        "kind": "dropped",
+        "reason": "in Mate"
+      }
+    },
+    "change.dropped.on-github": {
+      "draft": null,
+      "change": {
+        "kind": "dropped",
+        "reason": "on GitHub"
+      }
+    },
+    "change.merging.claimed": {
+      "draft": null,
+      "change": {
+        "kind": "merging",
+        "reason": "claimed"
+      }
+    },
+    "change.merging.unknown": {
+      "draft": null,
+      "change": {
+        "kind": "merging",
+        "reason": "unknown"
+      }
+    },
+    "change.blocked": {
+      "draft": null,
+      "change": {
+        "kind": "blocked",
+        "reason": "GitHub disconnected"
+      }
+    },
+    "change.rebuilding": {
+      "draft": null,
+      "change": {
+        "kind": "rebuilding",
+        "repo": "code"
+      }
+    },
+    "change.sending.pending": {
+      "draft": null,
+      "change": {
+        "kind": "sending",
+        "reason": "pending"
+      }
+    },
+    "change.sending.behind": {
+      "draft": null,
+      "change": {
+        "kind": "sending",
+        "reason": "behind"
+      }
+    },
+    "change.sending.diverged": {
+      "draft": null,
+      "change": {
+        "kind": "sending",
+        "reason": "diverged"
+      }
+    },
+    "change.conflict": {
+      "draft": null,
+      "change": {
+        "kind": "conflict",
+        "with": null
+      }
+    },
+    "change.rebuild-failed": {
+      "draft": null,
+      "change": {
+        "kind": "rebuild-failed"
+      }
+    },
+    "change.main-moved": {
+      "draft": null,
+      "change": {
+        "kind": "main-moved",
+        "repo": "code"
+      }
+    },
+    "change.base-dropped": {
+      "draft": null,
+      "change": {
+        "kind": "base-dropped"
+      }
+    },
+    "change.base-first": {
+      "draft": null,
+      "change": {
+        "kind": "base-first"
+      }
+    },
+    "change.merge-waits.base": {
+      "draft": null,
+      "change": {
+        "kind": "merge-waits",
+        "reason": "base"
+      }
+    },
+    "change.not-merged.dropped-holds": {
+      "draft": null,
+      "change": {
+        "kind": "not-merged",
+        "reason": "refused"
+      }
+    },
+    "change.merge-waits.checks": {
+      "draft": null,
+      "change": {
+        "kind": "merge-waits",
+        "reason": "checks"
+      }
+    },
+    "change.merge-waits.review": {
+      "draft": null,
+      "change": {
+        "kind": "merge-waits",
+        "reason": "review"
+      }
+    },
+    "change.github-wait.checks": {
+      "draft": null,
+      "change": {
+        "kind": "github-wait",
+        "reason": "checks"
+      }
+    },
+    "change.github-wait.review": {
+      "draft": null,
+      "change": {
+        "kind": "github-wait",
+        "reason": "review"
+      }
+    },
+    "change.newer-work": {
+      "draft": {
+        "kind": "ready"
+      },
+      "change": {
+        "kind": "newer-work"
+      }
+    },
+    "change.mergeable": {
+      "draft": null,
+      "change": {
+        "kind": "mergeable",
+        "notes": [
+          "checks state"
+        ]
+      }
+    },
+    "neither": {
+      "draft": null,
+      "change": null
+    },
+    "draft.blocked.base-dropped": {
+      "draft": {
+        "kind": "blocked",
+        "reason": "base dropped"
+      },
+      "change": null
+    },
+    "draft.blocked.base-not-accepted": {
+      "draft": {
+        "kind": "blocked",
+        "reason": "base not accepted"
+      },
+      "change": null
+    },
+    "draft.blocked.holds-other-work": {
+      "draft": {
+        "kind": "blocked",
+        "reason": "holds other work"
+      },
+      "change": null
+    },
+    "change.not-merged.conflict": {
+      "draft": null,
+      "change": {
+        "kind": "not-merged",
+        "reason": "conflict"
+      }
+    },
+    "change.not-merged.refused": {
+      "draft": null,
+      "change": {
+        "kind": "not-merged",
+        "reason": "refused"
+      }
+    },
+    "change.not-merged.check-failed": {
+      "draft": null,
+      "change": {
+        "kind": "not-merged",
+        "reason": "check failed"
+      }
+    },
+    "change.not-merged.no-right": {
+      "draft": null,
+      "change": {
+        "kind": "not-merged",
+        "reason": "no right"
+      }
+    },
+    "change.not-merged.turned-off": {
+      "draft": null,
+      "change": {
+        "kind": "not-merged",
+        "reason": "turned off"
+      }
+    },
+    "change.not-merged.not-now": {
+      "draft": null,
+      "change": {
+        "kind": "not-merged",
+        "reason": "not now"
+      }
+    }
+  }
+}

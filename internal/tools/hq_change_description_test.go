@@ -55,8 +55,9 @@ func runningDraftLease(t *testing.T, dir, hqOrigin string, subdomainAccess bool)
 func TestDescribe_HCDescribe_HandoverReportsStanding(t *testing.T) {
 	t.Parallel()
 	const head = hqtest.PreviewHead
-	const workingDraft = `{"number":7,"repos":[{"repo":"code","head":"` + head + `"}],"standing":` + hqtest.ChangeDraftWorking + `}`
-	const waitingDraft = `{"number":7,"repos":[{"repo":"code","head":"` + head + `"}],"standing":` + hqtest.ChangeDraftWaitStage + `}`
+	workingDraft := recordedOpenChange(t, "draft.working")
+	waitingDraft := recordedOpenChange(t, "draft.accepting.waiting")
+	readyDraft := recordedOpenChange(t, "draft.ready")
 	const draftURL = "https://devpool-abc1-9003.prg1.zerops.app"
 	headPtr, olderHead := head, "older-revision"
 	active := hq.PreviewBuild{ID: "accept-7", Origin: hq.PreviewBuildAccept, State: hq.PreviewBuildBuilding, Repos: []hq.BuildRepo{{Repo: "code", Head: head}}}
@@ -89,11 +90,11 @@ func TestDescribe_HCDescribe_HandoverReportsStanding(t *testing.T) {
 		wantMessage  string
 		wantLabels   []string
 	}{
-		{name: "ready", answer: hqtest.ChangeEditReady, servers: servers, wantDraft: []string{draftURL}, wantTurnEnd: true},
-		{name: "ready without a running draft", answer: hqtest.ChangeEditReady, servers: []topology.DevServerState{{URL: draftURL, Status: "stopped"}}, wantTurnEnd: true},
-		{name: "another copy has work", answer: hqtest.ChangeEditReady, dirtyCopy: true, servers: servers},
+		{name: "ready", answer: readyDraft, servers: servers, wantDraft: []string{draftURL}, wantTurnEnd: true},
+		{name: "ready without a running draft", answer: readyDraft, servers: []topology.DevServerState{{URL: draftURL, Status: "stopped"}}, wantTurnEnd: true},
+		{name: "another copy has work", answer: readyDraft, dirtyCopy: true, servers: servers},
 		{name: "working", answer: workingDraft, wantDescribe: true},
-		{name: "waiting on the Preview stage", answer: waitingDraft, wantTurnEnd: true},
+		{name: "waiting while offline", answer: waitingDraft, wantTurnEnd: true},
 		{name: "observed pending at this read", answer: waitingDraft, build: &active, wantBuild: hq.PreviewBuildBuilding, wantMessage: "was building at this read", wantTurnEnd: true},
 		{name: "same attempt passed", answer: waitingDraft, build: &active, heard: &accepted, wantBuild: hq.PreviewBuildPassed, wantMessage: "Preview build result is passed", wantLabels: []string{"accepted version 1"}, wantTurnEnd: true},
 		{name: "previous attempt passed", answer: waitingDraft, build: &active, heard: &hq.MateChange{PreviewBuild: &superseded, Repos: []hq.ChangeRepo{{Repo: "code", Head: &headPtr}}}, wantBuild: hq.PreviewBuildBuilding, wantTurnEnd: true},
@@ -637,7 +638,7 @@ func TestDescribeChange_HCRepairHead_DescribesOnlyTheRequestedPushedRepair(t *te
 			}}
 			const description = "Resolves the main merge conflicts and preserves the item count."
 			var edit hq.ChangeEdit
-			ready := strings.TrimSuffix(hqtest.ChangeEditReady, "}") +
+			ready := strings.TrimSuffix(recordedOpenChange(t, "draft.ready"), "}") +
 				`,"acceptedVersion":{"number":1,"repos":[{"repo":"code","head":"` + hqtest.PreviewMain + `"}]}}`
 			d.httpClient = checkLogDoer(func(req *http.Request) (*http.Response, error) {
 				if tt.code != "" {
@@ -651,7 +652,7 @@ func TestDescribeChange_HCRepairHead_DescribesOnlyTheRequestedPushedRepair(t *te
 					}
 					// The dev service can switch to other work once HQ has saved the words.
 					branch = "next-work"
-					answer := previewTestAnswer(ready)
+					answer := previewTestAnswer(hqtest.Change(t, "edit.described"))
 					answer.Header = http.Header{"Mate-State-Rev": {"2"}}
 					return answer, nil
 				case "GET /api/mate/changes":
@@ -687,4 +688,22 @@ func TestDescribeChange_HCRepairHead_DescribesOnlyTheRequestedPushedRepair(t *te
 			t.Logf("%s described Draft #%d for %v with standing %v", action, answer.PullRequest, edit.ExpectedHeads, answer.Labels)
 		})
 	}
+}
+
+// recordedOpenChange is change #7 as HQ answered the Mate's read of its open
+// change on branch feature, with HQ's recorded standing standing.
+func recordedOpenChange(t *testing.T, standing string) string {
+	t.Helper()
+	var answer struct {
+		Change map[string]json.RawMessage `json:"change"`
+	}
+	if err := json.Unmarshal([]byte(hqtest.Change(t, "branch.open")), &answer); err != nil {
+		t.Fatal(err)
+	}
+	answer.Change["standing"] = json.RawMessage(hqtest.Standing(t, standing))
+	data, err := json.Marshal(answer.Change)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
 }
