@@ -72,13 +72,22 @@ func patchDeliveries(ctx context.Context, read hq.MateRead, deliveries []hq.Mate
 	return read, moved, true
 }
 
-// newDeliveries says the deliveries not in applied, by type and id.
-func newDeliveries(deliveries []hq.MateDelivery, applied map[string]bool) string {
+// newDeliveries says the deliveries not in applied, by type and id, each
+// naming a change with that change's state and previews in patched.
+func newDeliveries(patched hq.MateRead, deliveries []hq.MateDelivery, applied map[string]bool) string {
 	var said []string
 	for _, d := range deliveries {
-		if !applied[d.Delivery] {
-			said = append(said, d.Type+" "+d.Delivery)
+		if applied[d.Delivery] {
+			continue
 		}
+		line := d.Type + " " + d.Delivery
+		if d.Type != hq.DeliveryBuild && d.Type != hq.DeliveryMerged {
+			line += fmt.Sprintf(" #%d", d.Number)
+			if c, err := patched.Change(d.Number); err == nil && c != nil {
+				line += fmt.Sprintf(" (%s, previews %q)", c.State, c.Previews)
+			}
+		}
+		said = append(said, line)
 	}
 	return strings.Join(said, ", ")
 }
@@ -138,7 +147,7 @@ func shareMateState(ctx context.Context, changed <-chan struct{}, named func() h
 				case !ok:
 					ask(names, "a build HQ did not answer, or a full list may have dropped a delivery")
 				case moved:
-					log(fmt.Sprintf("the Mate's state: %s patched the last read, nothing read whole", newDeliveries(deliveries, applied)))
+					log(fmt.Sprintf("the Mate's state: %s patched the last read, nothing read whole", newDeliveries(patched, deliveries, applied)))
 					last, applied = patched, deliveryIDs(deliveries)
 					handAll(patched)
 				default:
