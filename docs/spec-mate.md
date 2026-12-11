@@ -447,7 +447,7 @@ it: a dev Mate in `current` and a zcp binary no release names (a dev or git-desc
 7 days, longer is refused; the reason is required; placing it again replaces the record, `since`
 now), `zcp mate pin --end` removes it and `zcp mate pin` shows it; nothing else writes it. It is
 active while the file reads and `until` is in the future; an ended, missing or unreadable pin is no
-pin. Only its time or `--end` ends it: an update press, `zcp mate update` and a restart of the Mate
+pin. While it is active the updater keeps a zcp binary at `/usr/local/bin/zcp` that is not last-good's: it neither copies last-good back over it (INV-F's put-back) nor offers a zcp release over it, and a Mate update beside it commits without touching it. Only its time or `--end` ends it: an update press, `zcp mate update` and a restart of the Mate
 do not, and ending it does not by itself return to a release. A dev build's **base** is its version
 up to the first `-` (`v9.256.0-16-g14dcbe7d5` → `v9.256.0`, `0.16.211-dev.959f81` → `0.16.211`); a
 base that is not a release (bare `dev`, a commit) is older than every release. Under an active pin

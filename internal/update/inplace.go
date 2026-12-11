@@ -77,13 +77,17 @@ const (
 type Facts struct {
 	Boot          string // this container's boot id
 	BinIsLastGood bool   // /usr/local/bin/zcp is last-good's binary
-	LastGood      string
-	Offer         string // the newest zcp release, staged ("" when none is known)
-	Mate          MateState
-	MateBoot      string // the boot id the serving Mate answered with
-	MateRuns      string // the zcp version the serving unit's main process runs
-	Healthy       bool   // the serving candidate passed the judge's checks
-	DeadlineGone  bool   // JudgeDeadline passed since Record.At
+	// DevKept: an active dev pin keeps the binary at /usr/local/bin/zcp that is not last-good's, a
+	// hand-placed build (docs/spec-mate.md §2.1a, the dev pin): it is neither put back nor replaced
+	// by a zcp release, and a Mate update's commit leaves it in place. Read outside a zcp update only.
+	DevKept      bool
+	LastGood     string
+	Offer        string // the newest zcp release, staged ("" when none is known)
+	Mate         MateState
+	MateBoot     string // the boot id the serving Mate answered with
+	MateRuns     string // the zcp version the serving unit's main process runs
+	Healthy      bool   // the serving candidate passed the judge's checks
+	DeadlineGone bool   // JudgeDeadline passed since Record.At
 }
 
 // Memory is what one run learned that the disk does not hold; a new run starts without it.
@@ -187,8 +191,8 @@ func Next(r Record, f Facts, m Memory) Action {
 	case PhaseIdle:
 	}
 	switch {
-	case !f.BinIsLastGood:
-		return ActPutBack // a foreign write is undone, never judged
+	case !f.BinIsLastGood && !f.DevKept:
+		return ActPutBack // a foreign write is undone, never judged; a pinned dev build stays
 	case f.Offer != "" && f.Offer != f.LastGood && f.Offer != r.Failed:
 		return ActOffer
 	}
@@ -264,7 +268,7 @@ func StartAfterExit(sub string, pid, exitedPID int) AfterExit {
 // finishCommit finishes a commit whose link is written; each of its steps is idempotent.
 func finishCommit(f Facts, m Memory) Action {
 	switch {
-	case !f.BinIsLastGood:
+	case !f.DevKept && !f.BinIsLastGood:
 		return ActInstall
 	case !m.Opened:
 		return ActOpen
