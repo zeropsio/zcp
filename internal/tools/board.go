@@ -167,7 +167,7 @@ func boardProposal(in BoardProposeInput) (ops.BoardProposal, error) {
 // one or its state is not heard: HQ holds it in no application. undone says
 // what that left undone.
 func noBoard(rt runtime.Info, undone string) string {
-	read := hqIdentity(rt).ReadMate()
+	read := hqIdentity(rt).ReadMate(hq.MatePartApp)
 	app, err := read.App()
 	if err != nil || app != nil {
 		return ""

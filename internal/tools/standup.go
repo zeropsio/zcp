@@ -355,7 +355,7 @@ func (d standupDeps) readTier(ctx context.Context, hqc hq.Client, progress *stan
 	}
 	var appID string
 	err = d.askHQ(ctx, progress, "the Mate's state", func(context.Context) (err error) {
-		appID, err = standupApplication(hqc.ReadMate())
+		appID, err = standupApplication(hqc.ReadMate(hq.MatePartApp))
 		return err
 	})
 	if err != nil {

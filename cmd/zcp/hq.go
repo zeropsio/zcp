@@ -47,7 +47,7 @@ func defaultHQService(context.Context) (hqService, string, error) {
 		}
 		return func(ctx context.Context) error { _, err := client.Self(ctx); return err }, id.Origin, nil
 	}
-	return func(context.Context) error { return id.ReadMate().Err() }, id.Origin, nil
+	return func(context.Context) error { return id.ReadMate(hq.MatePartApp).Err() }, id.Origin, nil
 }
 
 // hqStatus is `zcp hq status --json`'s answer: whether HQ answers for this
