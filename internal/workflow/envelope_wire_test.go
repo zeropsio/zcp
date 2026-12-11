@@ -36,9 +36,8 @@ func fixtureEnvelope() StateEnvelope {
 				CloseDeployMode: topology.CloseModeAuto,
 				GitPushState:    topology.GitPushConfigured,
 				RemoteURL:       "https://github.com/acme/api",
-				StageHostname:   "apistage",
+				Stages:          []topology.StageRef{{Hostname: "apistage", SetupName: "apistage"}},
 				SetupName:       "api",
-				StageSetupName:  "apistage",
 			},
 			{
 				Hostname:     "db",
@@ -69,12 +68,22 @@ func fixtureEnvelope() StateEnvelope {
 	}
 }
 
+// wireFixtureEnvelope is fixtureEnvelope as zcp sends it: the stages ride
+// stages[] (WireStages), so the computed Stages stay off the wire.
+func wireFixtureEnvelope() StateEnvelope {
+	env := fixtureEnvelope().WithParts(nil)
+	for i := range env.Services {
+		env.Services[i].Stages = nil
+	}
+	return env
+}
+
 // TestAppendEnvelope_RoundTrip is the core wire contract: what
 // AppendEnvelope writes, ExtractEnvelope reads back verbatim.
 func TestAppendEnvelope_RoundTrip(t *testing.T) {
 	t.Parallel()
 
-	want := fixtureEnvelope()
+	want := wireFixtureEnvelope()
 	text := AppendEnvelope("## Status\n\nPhase: develop-active\n", want)
 
 	got, ok := ExtractEnvelope(text)
@@ -241,9 +250,9 @@ func TestAppendEnvelope_BlockSizeBudget(t *testing.T) {
 	for _, host := range []string{"webdev", "workerdev"} {
 		svc := four.Services[0]
 		svc.Hostname = host
-		svc.StageHostname = strings.TrimSuffix(host, "dev") + "stage"
 		svc.SetupName = strings.TrimSuffix(host, "dev")
-		svc.StageSetupName = svc.StageHostname
+		stage := strings.TrimSuffix(host, "dev") + "stage"
+		svc.Stages = []topology.StageRef{{Hostname: stage, SetupName: stage}}
 		four.Services = append(four.Services, svc)
 	}
 	four.WorkSession.Services = []string{"apidev", "webdev", "workerdev"}
@@ -333,7 +342,7 @@ type jsonCarrierResponse struct {
 func TestExtractEnvelope_JSONDocumentCarrier(t *testing.T) {
 	t.Parallel()
 
-	want := fixtureEnvelope()
+	want := wireFixtureEnvelope()
 	payload, err := json.Marshal(jsonCarrierResponse{
 		Status: "DEPLOYED", Hostname: "apidev", Envelope: &want,
 	})
@@ -397,23 +406,22 @@ func TestExtractEnvelope_CarrierPrecedence(t *testing.T) {
 	}
 }
 
-// TestStateEnvelope_WithParts (docs/spec-mate.md §2.8a.3): from field-order
-// step (3) a dev half's stages ride stages[] {hostname, setup, part} in place of
-// stageHostname/stageSetupName — one stage means today's pair — and
-// devServers[] only where the call read them; the envelope zcp computed is
+// TestStateEnvelope_WithParts (docs/spec-mate.md §2.8a.3): a dev half's
+// stages ride stages[] {hostname, setup, part} and devServers[] only where the
+// call read them; the envelope zcp computed is
 // left as it was, and projecting twice changes nothing.
 func TestStateEnvelope_WithParts(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, 10, 14, 21, 4, 0, 0, time.UTC)
 	env := StateEnvelope{Services: []ServiceSnapshot{
-		{Hostname: "appdev", StageHostname: "appstage", SetupName: "dev", StageSetupName: "prod"},
+		{Hostname: "appdev", Stages: []topology.StageRef{{Hostname: "appstage", SetupName: "prod"}}, SetupName: "dev"},
 		{Hostname: "appstage", SetupName: "prod"},
-		{Hostname: "monodev", StageHostname: "webstage", Stages: []topology.StageRef{{Hostname: "webstage", SetupName: "web"}, {Hostname: "apistage"}}},
+		{Hostname: "monodev", Stages: []topology.StageRef{{Hostname: "webstage", SetupName: "web"}, {Hostname: "apistage"}}},
 	}}
 	servers := map[string][]topology.DevServerState{"monodev": {{Name: "web", Port: 3000, Status: "running", ReadAt: at}}}
 
 	got := env.WithParts(servers)
-	if env.Services[0].StageHostname != "appstage" || env.Services[0].WireStages != nil {
+	if env.Services[0].FirstStage().Hostname != "appstage" || env.Services[0].WireStages != nil {
 		t.Errorf("the computed envelope changed: %+v", env.Services[0])
 	}
 	want := []struct {
@@ -432,9 +440,6 @@ func TestStateEnvelope_WithParts(t *testing.T) {
 			s := got.Services[i]
 			if !reflect.DeepEqual(s.WireStages, w.stages) || len(s.DevServers) != w.servers {
 				t.Errorf("twice=%v %s: stages %+v devServers %d, want %+v %d", twice, s.Hostname, s.WireStages, len(s.DevServers), w.stages, w.servers)
-			}
-			if s.StageHostname != "" || s.StageSetupName != "" {
-				t.Errorf("twice=%v %s still carries stageHostname/stageSetupName", twice, s.Hostname)
 			}
 		}
 	}

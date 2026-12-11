@@ -5,7 +5,7 @@ phases: [develop-active]
 envelopeDeployStates: [never-deployed]
 zeropsYaml: [absent]
 title: "Scaffold or refine zerops.yaml"
-references-fields: [ops.DiscoverResult.Services, workflow.ServiceSnapshot.Mode, workflow.ServiceSnapshot.StageHostname]
+references-fields: [ops.DiscoverResult.Services, workflow.ServiceSnapshot.Mode, workflow.ServiceSnapshot.Stages]
 references-atoms: [develop-first-deploy-env-vars]
 pointer-atoms: [develop-deploy-modes]
 ---

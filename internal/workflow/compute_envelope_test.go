@@ -148,8 +148,8 @@ func TestComputeEnvelope_ServicesBootstrapped(t *testing.T) {
 	if appdev.CloseDeployMode != topology.CloseModeAuto {
 		t.Errorf("appdev closeDeployMode = %q, want auto", appdev.CloseDeployMode)
 	}
-	if appdev.StageHostname != "appstage" {
-		t.Errorf("appdev stage = %q, want appstage", appdev.StageHostname)
+	if appdev.FirstStage().Hostname != "appstage" {
+		t.Errorf("appdev stage = %q, want appstage", appdev.FirstStage().Hostname)
 	}
 	if appdev.Mode != topology.ModeStandard {
 		t.Errorf("appdev mode = %q, want standard (dev half of pair)", appdev.Mode)
@@ -160,8 +160,8 @@ func TestComputeEnvelope_ServicesBootstrapped(t *testing.T) {
 	if appstage.Mode != topology.ModeStage {
 		t.Errorf("appstage mode = %q, want stage", appstage.Mode)
 	}
-	if appstage.StageHostname != "" {
-		t.Errorf("appstage stageHostname = %q, want empty", appstage.StageHostname)
+	if appstage.FirstStage().Hostname != "" {
+		t.Errorf("appstage stageHostname = %q, want empty", appstage.FirstStage().Hostname)
 	}
 
 	// db snapshot: managed.
@@ -1385,9 +1385,9 @@ func TestComputeEnvelope_PoolDevHalf_CarriesStages(t *testing.T) {
 	if !pool.DevIsPool || !pool.Bootstrapped || pool.Mode != "" {
 		t.Errorf("pool snapshot DevIsPool=%v Bootstrapped=%v Mode=%q, want a marked, tracked, modeless pool", pool.DevIsPool, pool.Bootstrapped, pool.Mode)
 	}
-	if pool.StageHostname != "appstage" || pool.StageSetupName != "prod" ||
+	if pool.FirstStage().Hostname != "appstage" || pool.FirstStage().SetupName != "prod" ||
 		!reflect.DeepEqual(pool.Stages, []topology.StageRef{{Hostname: "appstage", SetupName: "prod"}}) {
-		t.Errorf("pool snapshot stages = %q/%q %+v, want appstage/prod", pool.StageHostname, pool.StageSetupName, pool.Stages)
+		t.Errorf("pool snapshot stages = %q/%q %+v, want appstage/prod", pool.FirstStage().Hostname, pool.FirstStage().SetupName, pool.Stages)
 	}
 	if pool.HQRepo != "appdev" {
 		t.Errorf("pool snapshot HQ = %q, want the pair's HQ record", pool.HQRepo)
@@ -1395,7 +1395,7 @@ func TestComputeEnvelope_PoolDevHalf_CarriesStages(t *testing.T) {
 	if pool.SetupName != "pool" || pool.GitPushState != topology.GitPushConfigured {
 		t.Errorf("pool snapshot setup=%q gitPush=%q, want the pool setup and the pair's git-push state", pool.SetupName, pool.GitPushState)
 	}
-	if st.Mode != topology.ModeStage || st.DevIsPool || st.StageHostname != "" || st.SetupName != "prod" {
+	if st.Mode != topology.ModeStage || st.DevIsPool || st.FirstStage().Hostname != "" || st.SetupName != "prod" {
 		t.Errorf("stage snapshot = %+v, want the stage half, unmarked", st)
 	}
 

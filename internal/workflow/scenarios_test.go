@@ -442,13 +442,13 @@ func TestScenario_S9_IdleBootstrappedDeployedPromotionCandidate(t *testing.T) {
 		Environment:  EnvContainer,
 		IdleScenario: IdleBootstrapped,
 		Services: []ServiceSnapshot{{
-			Hostname:      "appdev",
-			TypeVersion:   "nodejs@22",
-			RuntimeClass:  topology.RuntimeDynamic,
-			Mode:          topology.ModeStandard,
-			StageHostname: "appstage",
-			Bootstrapped:  true,
-			Deployed:      true,
+			Hostname:     "appdev",
+			TypeVersion:  "nodejs@22",
+			RuntimeClass: topology.RuntimeDynamic,
+			Mode:         topology.ModeStandard,
+			Stages:       []topology.StageRef{{Hostname: "appstage"}},
+			Bootstrapped: true,
+			Deployed:     true,
 		}},
 	}
 
@@ -515,13 +515,13 @@ func TestIdleGuidance_IG1_MateBootstrappedDeployed_NoLaunchNoRouteMenu(t *testin
 		Mate:         true,
 		IdleScenario: IdleBootstrapped,
 		Services: []ServiceSnapshot{{
-			Hostname:      "appdev",
-			TypeVersion:   "nodejs@22",
-			RuntimeClass:  topology.RuntimeDynamic,
-			Mode:          topology.ModeStandard,
-			StageHostname: "appstage",
-			Bootstrapped:  true,
-			Deployed:      true,
+			Hostname:     "appdev",
+			TypeVersion:  "nodejs@22",
+			RuntimeClass: topology.RuntimeDynamic,
+			Mode:         topology.ModeStandard,
+			Stages:       []topology.StageRef{{Hostname: "appstage"}},
+			Bootstrapped: true,
+			Deployed:     true,
 		}},
 	}
 
@@ -560,7 +560,7 @@ func TestScenario_StandardPair_FirstDeploy_PromoteToStage(t *testing.T) {
 				TypeVersion:     "nodejs@22",
 				RuntimeClass:    topology.RuntimeDynamic,
 				Mode:            topology.ModeStandard,
-				StageHostname:   "appstage",
+				Stages:          []topology.StageRef{{Hostname: "appstage"}},
 				CloseDeployMode: topology.CloseModeAuto,
 				Bootstrapped:    true,
 				Deployed:        true,
@@ -889,7 +889,7 @@ func TestScenario_S13_GitPushDeliveryGating(t *testing.T) {
 				TypeVersion:     "nodejs@22",
 				RuntimeClass:    topology.RuntimeDynamic,
 				Mode:            topology.ModeStandard,
-				StageHostname:   "appstage",
+				Stages:          []topology.StageRef{{Hostname: "appstage"}},
 				Bootstrapped:    true,
 				Deployed:        true,
 				CloseDeployMode: topology.CloseModeAuto,
@@ -1041,7 +1041,7 @@ func TestScenario_S14_StageLeftOutOfScope(t *testing.T) {
 	}
 	pair := func(deployed bool, closeMode topology.CloseDeployMode, gitPush topology.GitPushState) []ServiceSnapshot {
 		return []ServiceSnapshot{
-			{Hostname: "appdev", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard, StageHostname: "appstage", CloseDeployMode: closeMode, GitPushState: gitPush, Bootstrapped: true, Deployed: deployed},
+			{Hostname: "appdev", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard, Stages: []topology.StageRef{{Hostname: "appstage"}}, CloseDeployMode: closeMode, GitPushState: gitPush, Bootstrapped: true, Deployed: deployed},
 			{Hostname: "appstage", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStage, CloseDeployMode: closeMode, GitPushState: gitPush, Bootstrapped: true},
 		}
 	}
@@ -1256,21 +1256,21 @@ func TestScenario_PinCoverage_AllAtomsReachable(t *testing.T) {
 		{"develop-active/first-deploy/standard/container", StateEnvelope{
 			Phase: PhaseDevelopActive, Environment: EnvContainer,
 			Services: []ServiceSnapshot{
-				{Hostname: "appdev", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard, StageHostname: "appstage", CloseDeployMode: topology.CloseModeUnset, Bootstrapped: true, Deployed: false},
+				{Hostname: "appdev", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard, Stages: []topology.StageRef{{Hostname: "appstage"}}, CloseDeployMode: topology.CloseModeUnset, Bootstrapped: true, Deployed: false},
 				{Hostname: "appstage", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStage, CloseDeployMode: topology.CloseModeUnset, Bootstrapped: true, Deployed: false},
 			},
 		}},
 		{"develop-active/first-deploy/implicit-webserver", StateEnvelope{
 			Phase: PhaseDevelopActive, Environment: EnvContainer,
 			Services: []ServiceSnapshot{
-				{Hostname: "appdev", TypeVersion: "php-nginx@8.4", RuntimeClass: topology.RuntimeImplicitWeb, Mode: topology.ModeStandard, StageHostname: "appstage", CloseDeployMode: topology.CloseModeUnset, Bootstrapped: true, Deployed: false},
+				{Hostname: "appdev", TypeVersion: "php-nginx@8.4", RuntimeClass: topology.RuntimeImplicitWeb, Mode: topology.ModeStandard, Stages: []topology.StageRef{{Hostname: "appstage"}}, CloseDeployMode: topology.CloseModeUnset, Bootstrapped: true, Deployed: false},
 				{Hostname: "appstage", TypeVersion: "php-nginx@8.4", RuntimeClass: topology.RuntimeImplicitWeb, Mode: topology.ModeStage, CloseDeployMode: topology.CloseModeUnset, Bootstrapped: true, Deployed: false},
 			},
 		}},
 		{"develop-active/first-deploy/local", StateEnvelope{
 			Phase: PhaseDevelopActive, Environment: EnvLocal,
 			Services: []ServiceSnapshot{
-				{Hostname: "appdev", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard, StageHostname: "appstage", CloseDeployMode: topology.CloseModeUnset, Bootstrapped: true, Deployed: false},
+				{Hostname: "appdev", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard, Stages: []topology.StageRef{{Hostname: "appstage"}}, CloseDeployMode: topology.CloseModeUnset, Bootstrapped: true, Deployed: false},
 				{Hostname: "appstage", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStage, CloseDeployMode: topology.CloseModeUnset, Bootstrapped: true, Deployed: false},
 			},
 		}},
@@ -1294,7 +1294,7 @@ func TestScenario_PinCoverage_AllAtomsReachable(t *testing.T) {
 		}},
 		{"develop-active/auto/standard/container", StateEnvelope{
 			Phase: PhaseDevelopActive, Environment: EnvContainer,
-			Services: []ServiceSnapshot{{Hostname: "appdev", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard, StageHostname: "appstage", CloseDeployMode: topology.CloseModeAuto, Bootstrapped: true, Deployed: true}},
+			Services: []ServiceSnapshot{{Hostname: "appdev", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard, Stages: []topology.StageRef{{Hostname: "appstage"}}, CloseDeployMode: topology.CloseModeAuto, Bootstrapped: true, Deployed: true}},
 		}},
 		{"develop-active/auto/dev/local", StateEnvelope{
 			Phase: PhaseDevelopActive, Environment: EnvLocal,
@@ -1306,11 +1306,11 @@ func TestScenario_PinCoverage_AllAtomsReachable(t *testing.T) {
 		}},
 		{"develop-active/auto/standard/local-deployed", StateEnvelope{
 			Phase: PhaseDevelopActive, Environment: EnvLocal,
-			Services: []ServiceSnapshot{{Hostname: "appdev", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard, StageHostname: "appstage", CloseDeployMode: topology.CloseModeAuto, Bootstrapped: true, Deployed: true}},
+			Services: []ServiceSnapshot{{Hostname: "appdev", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard, Stages: []topology.StageRef{{Hostname: "appstage"}}, CloseDeployMode: topology.CloseModeAuto, Bootstrapped: true, Deployed: true}},
 		}},
 		{"develop-active/git-push/standard/local-deployed", StateEnvelope{
 			Phase: PhaseDevelopActive, Environment: EnvLocal,
-			Services: []ServiceSnapshot{{Hostname: "appdev", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard, StageHostname: "appstage", CloseDeployMode: topology.CloseModeAuto, GitPushState: topology.GitPushConfigured, BuildIntegration: topology.BuildIntegrationWebhook, Bootstrapped: true, Deployed: true}},
+			Services: []ServiceSnapshot{{Hostname: "appdev", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard, Stages: []topology.StageRef{{Hostname: "appstage"}}, CloseDeployMode: topology.CloseModeAuto, GitPushState: topology.GitPushConfigured, BuildIntegration: topology.BuildIntegrationWebhook, Bootstrapped: true, Deployed: true}},
 		}},
 		{"develop-active/git-push/standard/container-broken", StateEnvelope{
 			// GitPushState=broken (previously-configured credential
@@ -1320,14 +1320,14 @@ func TestScenario_PinCoverage_AllAtomsReachable(t *testing.T) {
 			// double-render either atom.
 			Phase: PhaseDevelopActive, Environment: EnvContainer,
 			Services: []ServiceSnapshot{
-				{Hostname: "appdev", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard, StageHostname: "appstage", CloseDeployMode: topology.CloseModeAuto, GitPushState: topology.GitPushBroken, Bootstrapped: true, Deployed: true},
+				{Hostname: "appdev", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard, Stages: []topology.StageRef{{Hostname: "appstage"}}, CloseDeployMode: topology.CloseModeAuto, GitPushState: topology.GitPushBroken, Bootstrapped: true, Deployed: true},
 				{Hostname: "appstage", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStage, CloseDeployMode: topology.CloseModeAuto, GitPushState: topology.GitPushBroken, Bootstrapped: true, Deployed: true},
 			},
 		}},
 		{"develop-active/first-deploy/implicit-webserver-local", StateEnvelope{
 			Phase: PhaseDevelopActive, Environment: EnvLocal,
 			Services: []ServiceSnapshot{
-				{Hostname: "appdev", TypeVersion: "php-nginx@8.4", RuntimeClass: topology.RuntimeImplicitWeb, Mode: topology.ModeStandard, StageHostname: "appstage", CloseDeployMode: topology.CloseModeUnset, Bootstrapped: true, Deployed: false},
+				{Hostname: "appdev", TypeVersion: "php-nginx@8.4", RuntimeClass: topology.RuntimeImplicitWeb, Mode: topology.ModeStandard, Stages: []topology.StageRef{{Hostname: "appstage"}}, CloseDeployMode: topology.CloseModeUnset, Bootstrapped: true, Deployed: false},
 				{Hostname: "appstage", TypeVersion: "php-nginx@8.4", RuntimeClass: topology.RuntimeImplicitWeb, Mode: topology.ModeStage, CloseDeployMode: topology.CloseModeUnset, Bootstrapped: true, Deployed: false},
 			},
 		}},
@@ -1340,7 +1340,7 @@ func TestScenario_PinCoverage_AllAtomsReachable(t *testing.T) {
 			// could re-introduce the original P1 double-render bug.
 			Phase: PhaseDevelopActive, Environment: EnvContainer,
 			Services: []ServiceSnapshot{
-				{Hostname: "appdev", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard, StageHostname: "appstage", CloseDeployMode: topology.CloseModeGitPush, GitPushState: topology.GitPushConfigured, BuildIntegration: topology.BuildIntegrationWebhook, Bootstrapped: true, Deployed: true},
+				{Hostname: "appdev", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard, Stages: []topology.StageRef{{Hostname: "appstage"}}, CloseDeployMode: topology.CloseModeGitPush, GitPushState: topology.GitPushConfigured, BuildIntegration: topology.BuildIntegrationWebhook, Bootstrapped: true, Deployed: true},
 				{Hostname: "appstage", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStage, CloseDeployMode: topology.CloseModeGitPush, GitPushState: topology.GitPushConfigured, BuildIntegration: topology.BuildIntegrationWebhook, Bootstrapped: true, Deployed: true},
 			},
 		}},
@@ -1352,7 +1352,7 @@ func TestScenario_PinCoverage_AllAtomsReachable(t *testing.T) {
 			// async, atom prompts the record-deploy bridge call).
 			Phase: PhaseDevelopActive, Environment: EnvContainer,
 			Services: []ServiceSnapshot{
-				{Hostname: "appdev", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard, StageHostname: "appstage", CloseDeployMode: topology.CloseModeGitPush, GitPushState: topology.GitPushConfigured, BuildIntegration: topology.BuildIntegrationWebhook, Bootstrapped: true, Deployed: false},
+				{Hostname: "appdev", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard, Stages: []topology.StageRef{{Hostname: "appstage"}}, CloseDeployMode: topology.CloseModeGitPush, GitPushState: topology.GitPushConfigured, BuildIntegration: topology.BuildIntegrationWebhook, Bootstrapped: true, Deployed: false},
 				{Hostname: "appstage", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStage, CloseDeployMode: topology.CloseModeGitPush, GitPushState: topology.GitPushConfigured, BuildIntegration: topology.BuildIntegrationWebhook, Bootstrapped: true, Deployed: false},
 			},
 		}},
@@ -1371,7 +1371,7 @@ func TestScenario_PinCoverage_AllAtomsReachable(t *testing.T) {
 		{"develop-active/standard-pair-deployed", StateEnvelope{
 			Phase: PhaseDevelopActive, Environment: EnvContainer,
 			Services: []ServiceSnapshot{
-				{Hostname: "appdev", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard, StageHostname: "appstage", CloseDeployMode: topology.CloseModeAuto, Bootstrapped: true, Deployed: true},
+				{Hostname: "appdev", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard, Stages: []topology.StageRef{{Hostname: "appstage"}}, CloseDeployMode: topology.CloseModeAuto, Bootstrapped: true, Deployed: true},
 				{Hostname: "appstage", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStage, CloseDeployMode: topology.CloseModeAuto, Bootstrapped: true, Deployed: true},
 			},
 		}},
@@ -1386,7 +1386,7 @@ func TestScenario_PinCoverage_AllAtomsReachable(t *testing.T) {
 			// both real-world sessions stopped at the dev URL.
 			Phase: PhaseDevelopActive, Environment: EnvContainer,
 			Services: []ServiceSnapshot{
-				{Hostname: "appdev", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard, StageHostname: "appstage", CloseDeployMode: topology.CloseModeUnset, Bootstrapped: true, Deployed: true},
+				{Hostname: "appdev", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard, Stages: []topology.StageRef{{Hostname: "appstage"}}, CloseDeployMode: topology.CloseModeUnset, Bootstrapped: true, Deployed: true},
 				{Hostname: "appstage", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStage, CloseDeployMode: topology.CloseModeUnset, Bootstrapped: true, Deployed: true},
 			},
 		}},

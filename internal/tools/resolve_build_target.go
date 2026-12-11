@@ -38,7 +38,6 @@ func resolveBuildTargetForHost(stateDir, host string) (string, string) {
 		Mode:            meta.ModeFor(host),
 		CloseDeployMode: meta.CloseDeployMode,
 		GitPushState:    meta.GitPushState,
-		StageHostname:   meta.FirstStage().Hostname,
 		Stages:          meta.Stages,
 		// A pool keying its pair builds nothing (Resolve): no redirect off it.
 		DevIsPool: meta.DevIsPool() && host == meta.Hostname,

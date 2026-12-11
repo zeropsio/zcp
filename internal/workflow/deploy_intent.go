@@ -134,14 +134,14 @@ type DeployIntent struct {
 //
 // Push-vs-build mapping (by Mode):
 //
-//	ModeStandard (dev half) → PushSource=self, BuildTarget=StageHostname
+//	ModeStandard (dev half) → PushSource=self, BuildTarget=FirstStage
 //	                          (cross-deploy under direct; remote build
 //	                          under git-push — both target the stage runtime)
 //	ModeStage (build target) → PushSource=findDevHalfForStage, BuildTarget=self,
 //	                           BuildSetup="prod"
 //	ModeSimple / ModeDev    → PushSource=BuildTarget=self
 //	ModeLocalStage          → PushSource=self (project name; local CWD),
-//	                          BuildTarget=StageHostname
+//	                          BuildTarget=FirstStage
 //	ModeLocalOnly           → PushSource=self, BuildTarget="" (no Zerops target)
 //	unset/empty             → PushSource=BuildTarget=self (defensive default)
 //
@@ -195,12 +195,12 @@ func ResolveWithLeases(target ServiceSnapshot, services []ServiceSnapshot, lease
 		// recipe-style yamls — so always emit explicitly. WF-1: prefer the
 		// canonical name recorded on the snapshot over the recipe default.
 		intent.PushSetup = setupOrDefault(target.SetupName, RecipeSetupDev)
-		if intent.Delivery == DeployDeliveryGitPush && target.StageHostname != "" {
+		if intent.Delivery == DeployDeliveryGitPush && target.FirstStage().Hostname != "" {
 			// Remote push → stage rebuilds from git. Stage runtime is the
 			// build target; build setup is the stage entry (canonical
 			// StageSetupName, else "prod" by recipe convention).
-			intent.BuildTarget = target.StageHostname
-			intent.BuildSetup = setupOrDefault(target.StageSetupName, RecipeSetupProd)
+			intent.BuildTarget = target.FirstStage().Hostname
+			intent.BuildSetup = setupOrDefault(target.FirstStage().SetupName, RecipeSetupProd)
 			if len(target.Stages) > 1 {
 				for _, stage := range target.Stages {
 					intent.StageBuilds = append(intent.StageBuilds, topology.StageRef{

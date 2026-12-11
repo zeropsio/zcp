@@ -87,7 +87,7 @@ func TestAttachPartsSignal_DeclaredBasesReachThePairStages(t *testing.T) {
 			Stages: []topology.StageRef{{Hostname: "webstage", SetupName: "web"}, {Hostname: "apistage", SetupName: "api"}}},
 		{Hostname: "webstage", Mode: topology.ModeStage, RuntimeClass: topology.RuntimeDynamic},
 		{Hostname: "apistage", Mode: topology.ModeStage, RuntimeClass: topology.RuntimeDynamic},
-		{Hostname: "otherdev", Mode: topology.ModeStandard, RuntimeClass: topology.RuntimeDynamic, SetupName: "dev", StageHostname: "otherstage"},
+		{Hostname: "otherdev", Mode: topology.ModeStandard, RuntimeClass: topology.RuntimeDynamic, SetupName: "dev", Stages: []topology.StageRef{{Hostname: "otherstage"}}},
 		{Hostname: "otherstage", Mode: topology.ModeStage, RuntimeClass: topology.RuntimeDynamic},
 	}
 	repos := &partsRepos{out: map[string]string{"appdev": withBases, "otherdev": noBases}}
@@ -192,7 +192,7 @@ func TestAttachPartsSignal_ZeropsYamlReachesThePairStages(t *testing.T) {
 		{Hostname: "appdev", Mode: topology.ModeStandard, RuntimeClass: topology.RuntimeDynamic, SetupName: "dev",
 			Stages: []topology.StageRef{{Hostname: "webstage", SetupName: "web"}}},
 		{Hostname: "webstage", Mode: topology.ModeStage, RuntimeClass: topology.RuntimeDynamic},
-		{Hostname: "newdev", Mode: topology.ModeStandard, RuntimeClass: topology.RuntimeDynamic, SetupName: "dev", StageHostname: "newstage"},
+		{Hostname: "newdev", Mode: topology.ModeStandard, RuntimeClass: topology.RuntimeDynamic, SetupName: "dev", Stages: []topology.StageRef{{Hostname: "newstage"}}},
 		{Hostname: "newstage", Mode: topology.ModeStage, RuntimeClass: topology.RuntimeDynamic},
 	}
 	repos := &partsRepos{out: map[string]string{"appdev": withFile, "newdev": noFile}}

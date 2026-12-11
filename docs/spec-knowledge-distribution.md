@@ -49,7 +49,7 @@ Atoms are filtered against a `StateEnvelope` — the canonical per-turn descript
 | `Environment` | `container` \| `local` | Drives environment-axis filtering. |
 | `SelfService` | `*SelfService` | ZCP host container identity (container env only). |
 | `Project` | `ProjectSummary` | `{ID, Name}` — `{project-name}` placeholder source. |
-| `Services[]` | `[]ServiceSnapshot` | Per-service: `{Hostname, TypeVersion, RuntimeClass, Status, Bootstrapped, Mode, CloseDeployMode, GitPushState, BuildIntegration, StageHostname}` (see §8.4). Sorted by hostname. |
+| `Services[]` | `[]ServiceSnapshot` | Per-service: `{Hostname, TypeVersion, RuntimeClass, Status, Bootstrapped, Mode, CloseDeployMode, GitPushState, BuildIntegration, Stages}` (see §8.4). Sorted by hostname. |
 | `WorkSession` | `*WorkSessionSummary` | Open develop session: intent, scope services, deploy/verify attempts, close state. `nil` outside develop. |
 | `Recipe` | `*RecipeSessionSummary` | Recipe session: slug, step. `nil` outside recipe-active. |
 | `Bootstrap` | `*BootstrapSummary` | Bootstrap session: route, step, iteration. `nil` outside bootstrap-active. |
@@ -248,7 +248,7 @@ Gates the atom to projects that contain a managed service of a listed type (e.g.
 
 ### 3.15 `stageScope` (service-scoped, optional)
 
-Where a standard pair's stage half stands in the develop session, read per service from its `StageHostname` and the work session's roles (`synthesize.go::stageScopeOf`). Closed enum:
+Where a standard pair's stage half stands in the develop session, read per service from its `Stages` and the work session's roles (`synthesize.go::stageScopeOf`). Closed enum:
 
 | Value | Meaning |
 |---|---|
@@ -531,7 +531,7 @@ Develop flow always reads these fields fresh from meta (never cached in Work Ses
 - `ServiceSnapshot.GitPushState` = `meta.GitPushState`.
 - `ServiceSnapshot.BuildIntegration` = `meta.BuildIntegration`.
 - `ServiceSnapshot.RemoteURL` = `meta.RemoteURL`.
-- `ServiceSnapshot.StageHostname` = `meta.StageHostname`.
+- `ServiceSnapshot.Stages` = `meta.Stages` on the pair's dev half.
 
 The atom synthesizer filters against these fields via the `modes`, `closeDeployModes`, `gitPushStates`, `buildIntegrations`, and (runtime-class-derived) `runtimes` axes.
 

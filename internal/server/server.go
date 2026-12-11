@@ -553,9 +553,8 @@ func (s *Server) registerTools() {
 		tools.RegisterDevServer(s.server, tools.DevServerDeps{
 			Client: s.client, HTTPClient: httpClient, ProjectID: projectID, SSH: s.sshDeployer, StateDir: stateDir,
 			AuthInfo: s.authInfo, LogFetcher: s.logFetcher, RtInfo: s.rtInfo,
-			Devsup:       devsup,
-			CarriesParts: mate.EnvelopeCarriesParts(),
-			Swarm:        ops.NewSwarmFactory(&http.Client{Timeout: ops.LeaseCallTimeout}),
+			Devsup: devsup,
+			Swarm:  ops.NewSwarmFactory(&http.Client{Timeout: ops.LeaseCallTimeout}),
 		})
 		if standup != nil {
 			tools.RegisterStandup(s.server, standup)

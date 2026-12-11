@@ -835,7 +835,7 @@ func TestRenderServiceLine_PoolDevHalf_NamesItsPair(t *testing.T) {
 	t.Parallel()
 	svc := ServiceSnapshot{
 		Hostname: "apppool", TypeVersion: "swarm@1", RuntimeClass: topology.RuntimePool, Status: "ACTIVE",
-		Bootstrapped: true, Deployed: true, DevIsPool: true, StageHostname: "webstage",
+		Bootstrapped: true, Deployed: true, DevIsPool: true,
 		Stages:   []topology.StageRef{{Hostname: "webstage"}, {Hostname: "apistage"}},
 		HQRepo:   "appdev",
 		HQOrigin: &HQOrigin{Mode: HQOriginNone},

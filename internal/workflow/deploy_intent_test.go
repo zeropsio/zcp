@@ -18,7 +18,7 @@ func TestResolve_Table(t *testing.T) {
 	t.Parallel()
 
 	stagePairServices := []ServiceSnapshot{
-		{Hostname: "appdev", Mode: topology.ModeStandard, StageHostname: "appstage", Deployed: true},
+		{Hostname: "appdev", Mode: topology.ModeStandard, Stages: []topology.StageRef{{Hostname: "appstage"}}, Deployed: true},
 		{Hostname: "appstage", Mode: topology.ModeStage, Deployed: false},
 	}
 
@@ -51,7 +51,7 @@ func TestResolve_Table(t *testing.T) {
 			target: ServiceSnapshot{
 				Hostname:        "appdev",
 				Mode:            topology.ModeStandard,
-				StageHostname:   "appstage",
+				Stages:          []topology.StageRef{{Hostname: "appstage"}},
 				CloseDeployMode: topology.CloseModeAuto,
 				Deployed:        true,
 			},
@@ -117,7 +117,7 @@ func TestResolve_Table(t *testing.T) {
 			target: ServiceSnapshot{
 				Hostname:        "myproject",
 				Mode:            topology.ModeLocalStage,
-				StageHostname:   "stagehost",
+				Stages:          []topology.StageRef{{Hostname: "stagehost"}},
 				CloseDeployMode: topology.CloseModeAuto,
 				Deployed:        true,
 			},
@@ -151,7 +151,7 @@ func TestResolve_Table(t *testing.T) {
 			target: ServiceSnapshot{
 				Hostname:        "appdev",
 				Mode:            topology.ModeStandard,
-				StageHostname:   "appstage",
+				Stages:          []topology.StageRef{{Hostname: "appstage"}},
 				CloseDeployMode: topology.CloseModeGitPush,
 				GitPushState:    topology.GitPushConfigured,
 				Deployed:        true,
@@ -180,12 +180,11 @@ func TestResolve_Table(t *testing.T) {
 			target: ServiceSnapshot{
 				Hostname:        "appdev",
 				Mode:            topology.ModeStandard,
-				StageHostname:   "appstage",
+				Stages:          []topology.StageRef{{Hostname: "appstage", SetupName: "release"}}, // stage-half canonical setup
 				CloseDeployMode: topology.CloseModeGitPush,
 				GitPushState:    topology.GitPushConfigured,
 				Deployed:        true,
-				SetupName:       "web",     // dev-half canonical setup
-				StageSetupName:  "release", // stage-half canonical setup
+				SetupName:       "web", // dev-half canonical setup
 			},
 			services: stagePairServices,
 			want: DeployIntent{
@@ -231,7 +230,7 @@ func TestResolve_Table(t *testing.T) {
 			target: ServiceSnapshot{
 				Hostname:        "appdev",
 				Mode:            topology.ModeStandard,
-				StageHostname:   "appstage",
+				Stages:          []topology.StageRef{{Hostname: "appstage"}},
 				CloseDeployMode: topology.CloseModeGitPush,
 				GitPushState:    topology.GitPushUnconfigured,
 				Deployed:        true,
@@ -253,7 +252,7 @@ func TestResolve_Table(t *testing.T) {
 			target: ServiceSnapshot{
 				Hostname:        "appdev",
 				Mode:            topology.ModeStandard,
-				StageHostname:   "appstage",
+				Stages:          []topology.StageRef{{Hostname: "appstage"}},
 				CloseDeployMode: topology.CloseModeGitPush,
 				GitPushState:    topology.GitPushConfigured,
 				Deployed:        false,
@@ -276,7 +275,7 @@ func TestResolve_Table(t *testing.T) {
 			target: ServiceSnapshot{
 				Hostname:        "appdev",
 				Mode:            topology.ModeStandard,
-				StageHostname:   "appstage",
+				Stages:          []topology.StageRef{{Hostname: "appstage"}},
 				CloseDeployMode: topology.CloseModeUnset,
 				Deployed:        true,
 			},
@@ -332,7 +331,7 @@ func TestResolve_BuildPlanParity(t *testing.T) {
 	t.Parallel()
 
 	services := []ServiceSnapshot{
-		{Hostname: "appdev", Mode: topology.ModeStandard, StageHostname: "appstage", Deployed: true},
+		{Hostname: "appdev", Mode: topology.ModeStandard, Stages: []topology.StageRef{{Hostname: "appstage"}}, Deployed: true},
 		{Hostname: "appstage", Mode: topology.ModeStage, Deployed: false},
 	}
 
@@ -368,7 +367,7 @@ func poolDevPairServices(closeMode topology.CloseDeployMode, gitPush topology.Gi
 	return []ServiceSnapshot{
 		{
 			Hostname: "apppool", RuntimeClass: topology.RuntimePool, DevIsPool: true, Bootstrapped: true, Deployed: true,
-			CloseDeployMode: closeMode, GitPushState: gitPush, StageHostname: "appstage",
+			CloseDeployMode: closeMode, GitPushState: gitPush,
 			Stages: []topology.StageRef{{Hostname: "appstage", SetupName: "web"}},
 		},
 		{

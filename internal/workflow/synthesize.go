@@ -192,7 +192,7 @@ func Synthesize(envelope StateEnvelope, corpus []KnowledgeAtom) ([]MatchedRender
 			if idx >= 0 {
 				svc = &envelope.Services[idx]
 				host = svc.Hostname
-				stage = svc.StageHostname
+				stage = svc.FirstStage().Hostname
 			}
 			replacer := strings.NewReplacer(
 				"{hostname}", host,
@@ -285,7 +285,7 @@ func expandServicesListDirectives(body string, services []ServiceSnapshot) (stri
 			}
 			out.WriteString(strings.NewReplacer(
 				"{hostname}", svc.Hostname,
-				"{stage-hostname}", svc.StageHostname,
+				"{stage-hostname}", svc.FirstStage().Hostname,
 			).Replace(perService))
 		}
 		return out.String(), nil
@@ -304,8 +304,8 @@ func expandServicesListDirectives(body string, services []ServiceSnapshot) (stri
 // the zerops_deploy_batch targets array cross-deploying svc to every stage.
 func expandEachStage(template string, svc ServiceSnapshot) (string, error) {
 	stages := svc.Stages
-	if len(stages) == 0 && svc.StageHostname != "" {
-		stages = []topology.StageRef{{Hostname: svc.StageHostname, SetupName: svc.StageSetupName}}
+	if len(stages) == 0 && svc.FirstStage().Hostname != "" {
+		stages = []topology.StageRef{{Hostname: svc.FirstStage().Hostname, SetupName: svc.FirstStage().SetupName}}
 	}
 	keepIf := func(keep bool) func(string) (string, error) {
 		return func(inner string) (string, error) {
@@ -619,10 +619,10 @@ func partsOf(svc ServiceSnapshot) PartsShape {
 // in-scope otherwise — required, deferred, not listed, or no session at all.
 // Read from the envelope alone, so a synthesis stays a pure function of it.
 func stageScopeOf(svc ServiceSnapshot, ws *WorkSessionSummary) StageScope {
-	if svc.StageHostname == "" {
+	if svc.FirstStage().Hostname == "" {
 		return StageScopeNone
 	}
-	if ws != nil && ws.Roles[svc.StageHostname] == RoleOutOfScope {
+	if ws != nil && ws.Roles[svc.FirstStage().Hostname] == RoleOutOfScope {
 		return StageScopeOutOfScope
 	}
 	return StageScopeInScope
@@ -746,8 +746,8 @@ func primaryHostnames(services []ServiceSnapshot) (hostname, stageHostname strin
 			if hostname == "" {
 				hostname = svc.Hostname
 			}
-			if stageHostname == "" && svc.StageHostname != "" {
-				stageHostname = svc.StageHostname
+			if stageHostname == "" && svc.FirstStage().Hostname != "" {
+				stageHostname = svc.FirstStage().Hostname
 			}
 			if hostname != "" && stageHostname != "" {
 				return hostname, stageHostname

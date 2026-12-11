@@ -70,7 +70,7 @@ func TestStateEnvelope_JSONRoundtrip(t *testing.T) {
 				Bootstrapped:    true,
 				Mode:            topology.ModeDev,
 				CloseDeployMode: topology.CloseModeAuto,
-				StageHostname:   "appstage",
+				Stages:          []topology.StageRef{{Hostname: "appstage"}},
 			}},
 			WorkSession: &WorkSessionSummary{
 				Intent:    "add login",

@@ -580,8 +580,8 @@ func renderBootstrappedFields(svc ServiceSnapshot) string {
 		buildIntegration = topology.BuildIntegrationNone
 	}
 	fields = append(fields, "buildIntegration="+string(buildIntegration))
-	if svc.StageHostname != "" {
-		fields = append(fields, "stage="+svc.StageHostname)
+	if svc.FirstStage().Hostname != "" {
+		fields = append(fields, "stage="+svc.FirstStage().Hostname)
 	}
 	if svc.Deployed {
 		fields = append(fields, "deployed=true")

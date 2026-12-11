@@ -212,7 +212,6 @@ func planTargetSnapshots(t BootstrapTarget, statuses, deployHistories map[string
 		DeployHistory: deployHistoryFor(devStatus, deployHistories[t.Runtime.DevHostname]),
 	}}
 	if stages := t.Runtime.StageRefs(); mode == topology.ModeStandard && len(stages) > 0 {
-		snaps[0].StageHostname = stages[0].Hostname
 		snaps[0].Stages = stages
 		for _, ref := range stages {
 			stage := ref.Hostname

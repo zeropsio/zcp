@@ -8,7 +8,7 @@ stageScope: [in-scope]
 environments: [container]
 multiService: aggregate
 title: "First-deploy — promote dev to stage"
-references-fields: [workflow.ServiceSnapshot.StageHostname, ops.DeployResult.SHA, ops.DeployResult.Dirty, ops.DeployResult.AppVersionID, workflow.ServiceSnapshot.Rollback]
+references-fields: [workflow.ServiceSnapshot.Stages, ops.DeployResult.SHA, ops.DeployResult.Dirty, ops.DeployResult.AppVersionID, workflow.ServiceSnapshot.Rollback]
 references-atoms: [develop-auto-close-semantics]
 ---
 

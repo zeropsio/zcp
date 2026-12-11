@@ -167,7 +167,7 @@ type AxisVector struct {
 	ManagedTypes []string
 	// StageScopes scopes the atom by where a standard pair's stage half
 	// stands in the develop session (see StageScope). Service-scoped: read
-	// per service from its StageHostname and the work session's roles, so
+	// per service from its Stages and the work session's roles, so
 	// an atom that promotes to or delivers through the stage half
 	// (`[in-scope]`, or `[in-scope, none]` when it also serves services with
 	// no stage half) stays silent for a pair whose stage the session left out

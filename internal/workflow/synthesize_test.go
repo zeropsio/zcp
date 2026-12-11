@@ -920,7 +920,7 @@ func TestSynthesize_PlaceholderSubstitution(t *testing.T) {
 		Phase:       PhaseDevelopActive,
 		Environment: EnvLocal,
 		Services: []ServiceSnapshot{{
-			Hostname: "appdev", RuntimeClass: topology.RuntimeDynamic, StageHostname: "appstage", Mode: topology.ModeDev,
+			Hostname: "appdev", RuntimeClass: topology.RuntimeDynamic, Stages: []topology.StageRef{{Hostname: "appstage"}}, Mode: topology.ModeDev,
 		}},
 	}
 	got, err := SynthesizeBodies(env, corpus)
@@ -1323,8 +1323,8 @@ func TestExpandServicesListDirectives(t *testing.T) {
 			name: "stage_hostname_substituted",
 			body: "{services-list:- `zerops_deploy sourceService=\"{hostname}\" targetService=\"{stage-hostname}\"`}",
 			services: []ServiceSnapshot{
-				{Hostname: "appdev", StageHostname: "appstage"},
-				{Hostname: "apidev", StageHostname: "apistage"},
+				{Hostname: "appdev", Stages: []topology.StageRef{{Hostname: "appstage"}}},
+				{Hostname: "apidev", Stages: []topology.StageRef{{Hostname: "apistage"}}},
 			},
 			want: "- `zerops_deploy sourceService=\"appdev\" targetService=\"appstage\"`\n- `zerops_deploy sourceService=\"apidev\" targetService=\"apistage\"`",
 		},
@@ -1403,9 +1403,9 @@ func TestSynthesize_MultiServiceAggregateRendersOnce(t *testing.T) {
 	twoPairEnv := StateEnvelope{
 		Phase: PhaseDevelopActive,
 		Services: []ServiceSnapshot{
-			{Hostname: "appdev", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard, StageHostname: "appstage", Bootstrapped: true, Deployed: false},
+			{Hostname: "appdev", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard, Stages: []topology.StageRef{{Hostname: "appstage"}}, Bootstrapped: true, Deployed: false},
 			{Hostname: "appstage", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStage, Bootstrapped: true, Deployed: false},
-			{Hostname: "apidev", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard, StageHostname: "apistage", Bootstrapped: true, Deployed: false},
+			{Hostname: "apidev", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard, Stages: []topology.StageRef{{Hostname: "apistage"}}, Bootstrapped: true, Deployed: false},
 			{Hostname: "apistage", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStage, Bootstrapped: true, Deployed: false},
 		},
 	}
@@ -1574,7 +1574,7 @@ func TestSynthesize_MultiMatchRendersOncePerService(t *testing.T) {
 func TestSynthesize_StageScopeAxis(t *testing.T) {
 	t.Parallel()
 
-	devHalf := ServiceSnapshot{Hostname: "appdev", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard, StageHostname: "appstage", Bootstrapped: true}
+	devHalf := ServiceSnapshot{Hostname: "appdev", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard, Stages: []topology.StageRef{{Hostname: "appstage"}}, Bootstrapped: true}
 	simple := ServiceSnapshot{Hostname: "api", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeSimple, Bootstrapped: true}
 	session := func(roles map[string]string, services ...string) *WorkSessionSummary {
 		return &WorkSessionSummary{Intent: "work", Services: services, Roles: roles}

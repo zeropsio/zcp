@@ -107,10 +107,6 @@ type DevServerDeps struct {
 	// Devsup finds the zcp-devsup a dev setup moved onto the supervisor
 	// installs.
 	Devsup DevsupSource
-	// CarriesParts is mate.EnvelopeCarriesParts: the result carries the
-	// envelope with the dev service's devServers[] only when every mate
-	// this zcp drives accepts it (docs/spec-mate.md §2.8a.3).
-	CarriesParts bool
 	// Swarm reaches the pools' orchestrators: a lease's container is asked
 	// about before anything reaches it (docs/spec-workflows.md §8 DP-2); nil
 	// refuses every lease.
@@ -219,10 +215,7 @@ func RegisterDevServer(srv *mcp.Server, d DevServerDeps) {
 				}
 			}
 		}
-		var states []topology.DevServerState
-		if d.CarriesParts || result.Pool != "" || d.RtInfo.MateEnabled {
-			states = ops.DevServerStates(ctx, client, projectID, result)
-		}
+		states := ops.DevServerStates(ctx, client, projectID, result)
 		explainLeasePreview(resp, states)
 		resp.nameBrowserAddress(input.Action, d.RtInfo.MateEnabled, states)
 		if d.RtInfo.MateEnabled && result.Read != nil {
@@ -242,19 +235,17 @@ func RegisterDevServer(srv *mcp.Server, d DevServerDeps) {
 				logMateCopyError("publish dev servers", err)
 			}
 		}
-		if d.CarriesParts {
-			// A status of a lease read its checkout: leases[] carries what
-			// releasing it would lose, as a zerops_lease status's does.
-			var reads []workflow.EnvelopeOption
-			if result.Unsaved != nil || result.LeaseActivity != nil {
-				reads = append(reads, workflow.WithLeaseActivity(map[string]workflow.LeaseRead{
-					input.Hostname: {Activity: result.LeaseActivity, Unsaved: result.Unsaved},
-				}))
-			}
-			if env := freshEnvelope(ctx, stateDir, client, projectID, d.RtInfo, reads...); env != nil {
-				withServers := env.WithParts(map[string][]topology.DevServerState{input.Hostname: states})
-				resp.Envelope = &withServers
-			}
+		// A status of a lease read its checkout: leases[] carries what
+		// releasing it would lose, as a zerops_lease status's does.
+		var reads []workflow.EnvelopeOption
+		if result.Unsaved != nil || result.LeaseActivity != nil {
+			reads = append(reads, workflow.WithLeaseActivity(map[string]workflow.LeaseRead{
+				input.Hostname: {Activity: result.LeaseActivity, Unsaved: result.Unsaved},
+			}))
+		}
+		if env := freshEnvelope(ctx, stateDir, client, projectID, d.RtInfo, reads...); env != nil {
+			withServers := env.WithParts(map[string][]topology.DevServerState{input.Hostname: states})
+			resp.Envelope = &withServers
 		}
 		if input.Action == "logs" || result.Unreported {
 			return jsonResult(devServerLogRead{devServerToolResult: resp}), nil, nil
@@ -379,8 +370,7 @@ type devServerToolResult struct {
 	// (docs/spec-workflows.md §13 PM-14); nil otherwise.
 	StandIn *topology.StandIn `json:"standIn,omitempty"`
 	// Envelope is the post-call state envelope with the dev service's
-	// devServers[] (docs/spec-mate.md §2.8a.3) — only from field-order
-	// step (3), DevServerDeps.CarriesParts.
+	// devServers[] (docs/spec-mate.md §2.8a.3).
 	Envelope *workflow.StateEnvelope `json:"envelope,omitempty"`
 }
 

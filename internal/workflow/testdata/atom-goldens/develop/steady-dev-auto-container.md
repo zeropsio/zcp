@@ -339,7 +339,7 @@ Bootstrap leaves the existing service's code and runtime container untouched,
 creates the new stage service via `zerops_import`, and at close the
 envelope shows both snapshots:
 
-- the original (now `mode: standard` with `stageHostname` set,
+- the original (now `mode: standard` with its `stages[]`,
   `bootstrapped: true`, `deployed: true`, strategy intact);
 - the new stage (`mode: stage`, `bootstrapped: true`,
   `deployed: false`).

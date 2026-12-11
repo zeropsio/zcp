@@ -64,7 +64,7 @@ func bootstrapCoverageFixtures() []coverageFixture {
 				Services: []ServiceSnapshot{{
 					Hostname: "appdev", TypeVersion: "nodejs@22",
 					RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard,
-					Bootstrapped: true, StageHostname: "appstage",
+					Bootstrapped: true, Stages: []topology.StageRef{{Hostname: "appstage"}},
 				}},
 			},
 			MustContain: []string{
@@ -97,7 +97,7 @@ func bootstrapCoverageFixtures() []coverageFixture {
 				Services: []ServiceSnapshot{{
 					Hostname: "appdev", TypeVersion: "nodejs@22",
 					RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard,
-					StageHostname: "appstage",
+					Stages: []topology.StageRef{{Hostname: "appstage"}},
 				}},
 				Bootstrap: &BootstrapSessionSummary{Route: BootstrapRouteClassic, Step: StepDiscover},
 			},
@@ -232,7 +232,7 @@ func developCoverageFixtures() []coverageFixture {
 				Services: []ServiceSnapshot{{
 					Hostname: "appdev", TypeVersion: "nodejs@22",
 					RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard,
-					StageHostname:   "appstage",
+					Stages:          []topology.StageRef{{Hostname: "appstage"}},
 					CloseDeployMode: topology.CloseModeAuto,
 					GitPushState:    topology.GitPushConfigured,
 					Bootstrapped:    true, Deployed: true,
@@ -326,7 +326,7 @@ func developCoverageFixtures() []coverageFixture {
 					{
 						Hostname: "appdev", TypeVersion: "nodejs@22",
 						RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard,
-						StageHostname:   "appstage",
+						Stages:          []topology.StageRef{{Hostname: "appstage"}},
 						CloseDeployMode: topology.CloseModeUnset, Bootstrapped: true, Deployed: false,
 					},
 					{
@@ -364,7 +364,7 @@ func developCoverageFixtures() []coverageFixture {
 					{
 						Hostname: "appdev", TypeVersion: "php-nginx@8.4",
 						RuntimeClass: topology.RuntimeImplicitWeb, Mode: topology.ModeStandard,
-						StageHostname:   "appstage",
+						Stages:          []topology.StageRef{{Hostname: "appstage"}},
 						CloseDeployMode: topology.CloseModeUnset, Bootstrapped: true, Deployed: false,
 					},
 					{
@@ -435,7 +435,7 @@ func developCoverageFixtures() []coverageFixture {
 					{
 						Hostname: "appdev", TypeVersion: "nodejs@22",
 						RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard,
-						StageHostname:   "appstage",
+						Stages:          []topology.StageRef{{Hostname: "appstage"}},
 						CloseDeployMode: topology.CloseModeUnset, Bootstrapped: true, Deployed: false,
 					},
 					{
@@ -446,7 +446,7 @@ func developCoverageFixtures() []coverageFixture {
 					{
 						Hostname: "apidev", TypeVersion: "nodejs@22",
 						RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard,
-						StageHostname:   "apistage",
+						Stages:          []topology.StageRef{{Hostname: "apistage"}},
 						CloseDeployMode: topology.CloseModeUnset, Bootstrapped: true, Deployed: false,
 					},
 					{
@@ -503,7 +503,7 @@ func matrixCoverageFixtures() []coverageFixture {
 				Services: []ServiceSnapshot{{
 					Hostname: "appdev", TypeVersion: "nodejs@22",
 					RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard,
-					StageHostname: "appstage",
+					Stages: []topology.StageRef{{Hostname: "appstage"}},
 				}},
 				Bootstrap: &BootstrapSessionSummary{Route: BootstrapRouteClassic, Step: StepProvision},
 			},
@@ -591,7 +591,7 @@ func matrixCoverageFixtures() []coverageFixture {
 				Services: []ServiceSnapshot{{
 					Hostname: "appdev", TypeVersion: "nodejs@22",
 					RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard,
-					StageHostname:   "appstage",
+					Stages:          []topology.StageRef{{Hostname: "appstage"}},
 					CloseDeployMode: topology.CloseModeAuto, Bootstrapped: true, Deployed: true,
 				}},
 			},
@@ -610,7 +610,7 @@ func matrixCoverageFixtures() []coverageFixture {
 				Services: []ServiceSnapshot{{
 					Hostname: "appdev", TypeVersion: "nodejs@22",
 					RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard,
-					StageHostname:   "appstage",
+					Stages:          []topology.StageRef{{Hostname: "appstage"}},
 					CloseDeployMode: topology.CloseModeAuto, Bootstrapped: true, Deployed: true,
 				}},
 			},
@@ -626,7 +626,7 @@ func matrixCoverageFixtures() []coverageFixture {
 				Services: []ServiceSnapshot{{
 					Hostname: "appdev", TypeVersion: "nodejs@22",
 					RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeLocalStage,
-					StageHostname:   "appstage",
+					Stages:          []topology.StageRef{{Hostname: "appstage"}},
 					CloseDeployMode: topology.CloseModeAuto,
 					GitPushState:    topology.GitPushConfigured,
 					Bootstrapped:    true, Deployed: true,
@@ -732,7 +732,7 @@ func pipelineCoverageFixtures() []coverageFixture {
 				Services: []ServiceSnapshot{{
 					Hostname: "appdev", TypeVersion: "nodejs@22",
 					RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard,
-					StageHostname:    "appstage",
+					Stages:           []topology.StageRef{{Hostname: "appstage"}},
 					CloseDeployMode:  topology.CloseModeGitPush,
 					GitPushState:     topology.GitPushUnconfigured,
 					BuildIntegration: topology.BuildIntegrationNone,
@@ -751,7 +751,7 @@ func pipelineCoverageFixtures() []coverageFixture {
 				Services: []ServiceSnapshot{{
 					Hostname: "appdev", TypeVersion: "nodejs@22",
 					RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard,
-					StageHostname:    "appstage",
+					Stages:           []topology.StageRef{{Hostname: "appstage"}},
 					CloseDeployMode:  topology.CloseModeGitPush,
 					GitPushState:     topology.GitPushConfigured,
 					BuildIntegration: topology.BuildIntegrationNone,
@@ -770,7 +770,7 @@ func pipelineCoverageFixtures() []coverageFixture {
 				Services: []ServiceSnapshot{{
 					Hostname: "appdev", TypeVersion: "nodejs@22",
 					RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard,
-					StageHostname:    "appstage",
+					Stages:           []topology.StageRef{{Hostname: "appstage"}},
 					CloseDeployMode:  topology.CloseModeGitPush,
 					GitPushState:     topology.GitPushConfigured,
 					BuildIntegration: topology.BuildIntegrationNone,

@@ -361,8 +361,8 @@ func TestWhere_WGFailureStep_FreshFailureReachesPlanner(t *testing.T) {
 func TestWhere_WGNoCopy_SelectsTheRepositorysDevHalf(t *testing.T) {
 	t.Parallel()
 	env := workflow.StateEnvelope{Services: []workflow.ServiceSnapshot{
-		{Hostname: "appdev", StageHostname: "appstage", HQRepo: "classic"},
-		{Hostname: "webpool", StageHostname: "webstage", HQRepo: "pool", DevIsPool: true},
+		{Hostname: "appdev", Stages: []topology.StageRef{{Hostname: "appstage"}}, HQRepo: "classic"},
+		{Hostname: "webpool", Stages: []topology.StageRef{{Hostname: "webstage"}}, HQRepo: "pool", DevIsPool: true},
 	}}
 	changes := []workflow.HQRepoChanges{
 		{Repo: "classic", Changes: []workflow.HQChangeLine{{Number: 7, Branch: "feature", Open: true}}},
@@ -420,7 +420,7 @@ func TestWhere_WGNoCopy_SelectsTheRepositorysDevHalf(t *testing.T) {
 // witness: internal/tools/where.go | workingCopy.WorkUnread != "" && service.HQRepo != "" → workingCopy.WorkUnread == "" && service.HQRepo != ""
 func TestWhere_WGNoCopyRead_UnreadClassicBranchIsUnknown(t *testing.T) {
 	t.Parallel()
-	env := workflow.StateEnvelope{Services: []workflow.ServiceSnapshot{{Hostname: "appdev", StageHostname: "appstage", HQRepo: "app"}}}
+	env := workflow.StateEnvelope{Services: []workflow.ServiceSnapshot{{Hostname: "appdev", Stages: []topology.StageRef{{Hostname: "appstage"}}, HQRepo: "app"}}}
 	changes := []workflow.HQRepoChanges{{Repo: "app", Changes: []workflow.HQChangeLine{{Number: 7, Branch: "feature", Open: true}}}}
 	answer := renderWhereAnswer(env, nil, map[string]whereEvent{"appdev": {err: errors.New("unreachable")}}, nil, nil, changes, runtime.Info{MateEnabled: true}, nil, time.Time{}, nil, nil)
 	want := "change #7 feature: working copy not read (checkout appdev branch was not read); step: unknown: checkout appdev branch was not read"

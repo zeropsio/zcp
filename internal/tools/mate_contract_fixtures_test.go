@@ -139,10 +139,9 @@ func readContractFixture(t *testing.T, name string, out any) []byte {
 	return raw
 }
 
-// singlePairTodayEnvelope is today's envelope for one bun pair, as
-// ComputeEnvelope projects it from a ServiceMeta with one stage.
-func singlePairTodayEnvelope() workflow.StateEnvelope {
-	at := time.Date(2026, 10, 14, 21, 4, 0, 0, time.UTC)
+// singlePairEnvelope is the envelope for one bun pair as ComputeEnvelope
+// projects it from a ServiceMeta with one stage, before WithParts.
+func singlePairEnvelope() workflow.StateEnvelope {
 	pairDims := func(s workflow.ServiceSnapshot) workflow.ServiceSnapshot {
 		s.TypeVersion = "bun@1.3"
 		s.RuntimeClass = topology.RuntimeDynamic
@@ -161,11 +160,10 @@ func singlePairTodayEnvelope() workflow.StateEnvelope {
 		Project:     workflow.ProjectSummary{ID: "proj-weather", Name: "weather"},
 		Services: []workflow.ServiceSnapshot{
 			pairDims(workflow.ServiceSnapshot{
-				Hostname:       "appdev",
-				Mode:           topology.ModeStandard,
-				StageHostname:  "appstage",
-				SetupName:      "dev",
-				StageSetupName: "prod",
+				Hostname:  "appdev",
+				Mode:      topology.ModeStandard,
+				Stages:    []topology.StageRef{{Hostname: "appstage", SetupName: "prod"}},
+				SetupName: "dev",
 			}),
 			pairDims(workflow.ServiceSnapshot{
 				Hostname:  "appstage",
@@ -173,54 +171,37 @@ func singlePairTodayEnvelope() workflow.StateEnvelope {
 				SetupName: "prod",
 			}),
 		},
-		Generated: at,
+		Generated: time.Date(2026, 10, 14, 21, 4, 0, 0, time.UTC),
 	}
 }
 
-func TestMateContractFixtures_SinglePairToday_IsTheEnvelopeZcpMarshalsToday(t *testing.T) {
+// witness: internal/workflow/envelope.go | topology.StageWire{Hostname: st.Hostname, Setup: st.SetupName, Part: part} → topology.StageWire{Hostname: st.Hostname, Part: part}
+func TestMateContractFixtures_WireStages_SinglePairStagesNameThePair(t *testing.T) {
 	t.Parallel()
-	var env workflow.StateEnvelope
-	raw := readContractFixture(t, "envelope.single-pair.today.json", &env)
-	want, err := json.Marshal(singlePairTodayEnvelope())
-	if err != nil {
-		t.Fatalf("marshal: %v", err)
-	}
-	var got bytes.Buffer
-	if err := json.Compact(&got, raw); err != nil {
-		t.Fatalf("compact: %v", err)
-	}
-	if got.String() != string(want) {
-		t.Errorf("fixture differs from today's wire bytes:\n got %s\nwant %s", got.String(), want)
-	}
-}
-
-func TestMateContractFixtures_SinglePair_StagesMeanTodaysPair(t *testing.T) {
-	t.Parallel()
-	var today workflow.StateEnvelope
-	readContractFixture(t, "envelope.single-pair.today.json", &today)
+	pair := singlePairEnvelope().WithParts(nil)
 	var env contractEnvelope
 	raw := readContractFixture(t, "envelope.single-pair.json", &env)
 
 	for _, legacy := range []string{`"stageHostname"`, `"stageSetupName"`} {
 		if bytes.Contains(raw, []byte(legacy)) {
-			t.Errorf("after the field order's step 3 zcp no longer emits %s", legacy)
+			t.Errorf("zcp emits no %s: a pair's stages ride stages[]", legacy)
 		}
 	}
-	if len(env.Services) != len(today.Services) {
-		t.Fatalf("services: got %d, today %d", len(env.Services), len(today.Services))
+	if len(env.Services) != len(pair.Services) {
+		t.Fatalf("services: got %d, the pair has %d", len(env.Services), len(pair.Services))
 	}
 	for i, svc := range env.Services {
-		was := today.Services[i]
-		var stages []contractStage
-		if was.StageHostname != "" {
-			stages = []contractStage{{Hostname: was.StageHostname, Setup: was.StageSetupName, Part: was.StageSetupName}}
+		was := pair.Services[i]
+		stages := make([]contractStage, 0, len(was.WireStages))
+		for _, st := range was.WireStages {
+			stages = append(stages, contractStage{Hostname: st.Hostname, Setup: st.Setup, Part: st.Part})
 		}
-		if !reflect.DeepEqual(svc.Stages, stages) {
-			t.Errorf("%s stages = %+v, today's pair is %+v", svc.Hostname, svc.Stages, stages)
+		if (len(svc.Stages) > 0 || len(stages) > 0) && !reflect.DeepEqual(svc.Stages, stages) {
+			t.Errorf("%s stages = %+v, the pair's are %+v", svc.Hostname, svc.Stages, stages)
 		}
-		was.StageHostname, was.StageSetupName = "", ""
+		was.Stages, was.WireStages = nil, nil
 		if !reflect.DeepEqual(svc.ServiceSnapshot, was) {
-			t.Errorf("%s: every other key keeps today's value:\n got %+v\nwant %+v", svc.Hostname, svc.ServiceSnapshot, was)
+			t.Errorf("%s: every other key keeps the computed value:\n got %+v\nwant %+v", svc.Hostname, svc.ServiceSnapshot, was)
 		}
 	}
 	dev := env.Services[0]
@@ -490,7 +471,7 @@ func TestMateContractFixtures_DevServerResults_RenderedByTheHandler(t *testing.T
 			}
 			srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
 			RegisterDevServer(srv, DevServerDeps{Client: mock, ProjectID: "proj-weather", SSH: c, StateDir: dir,
-				RtInfo: runtime.Info{InContainer: true, ServiceName: "zcp", MateEnabled: true}, CarriesParts: true})
+				RtInfo: runtime.Info{InContainer: true, ServiceName: "zcp", MateEnabled: true}})
 
 			before := time.Now().UTC()
 			result := callTool(t, srv, "zerops_dev_server", tt.args)
@@ -514,10 +495,10 @@ func TestMateContractFixtures_DevServerResults_RenderedByTheHandler(t *testing.T
 			if !reflect.DeepEqual(got.StandIn, want.StandIn) {
 				t.Errorf("standIn = %+v, want %+v", got.StandIn, want.StandIn)
 			}
-			dev := contractService(t, got.Envelope, "appdev")
-			if dev.StageHostname != "" || dev.StageSetupName != "" {
-				t.Errorf("the dev half still carries today's stage keys: %+v", dev.ServiceSnapshot)
+			if strings.Contains(text, `"stageHostname"`) || strings.Contains(text, `"stageSetupName"`) {
+				t.Errorf("the envelope names a stage outside stages[]:\n%s", text)
 			}
+			dev := contractService(t, got.Envelope, "appdev")
 			wantDev := contractService(t, want.Envelope, "appdev")
 			if !reflect.DeepEqual(dev.Stages, wantDev.Stages) {
 				t.Errorf("stages = %+v, want %+v", dev.Stages, wantDev.Stages)

@@ -557,7 +557,6 @@ func buildIntegrationSnapshot(meta *workflow.ServiceMeta, service string) workfl
 	return workflow.ServiceSnapshot{
 		Hostname:         service,
 		Mode:             meta.Mode,
-		StageHostname:    meta.FirstStage().Hostname,
 		Stages:           meta.Stages,
 		Bootstrapped:     true,
 		CloseDeployMode:  topology.CloseModeAuto,
@@ -591,7 +590,6 @@ func anticipatedBuilds(meta *workflow.ServiceMeta) []topology.StageRef {
 		Mode:            meta.ModeFor(meta.Hostname),
 		CloseDeployMode: topology.CloseModeAuto,
 		GitPushState:    topology.GitPushConfigured,
-		StageHostname:   meta.FirstStage().Hostname,
 		Stages:          meta.Stages,
 		DevIsPool:       meta.DevIsPool(),
 		Deployed:        true,

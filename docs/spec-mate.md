@@ -2148,20 +2148,18 @@ retired dev service, so this snapshot is where the part's pool shows beside its 
 ```
 
 - `stages` projects `ServiceMeta.Stages` (§2.8a.4) in its order; `setup` is omitted while zcp has
-  not resolved it, exactly as `stageSetupName` is today. Absent when the pair has no stage.
+  not resolved it. Absent when the pair has no stage.
 - Each stage names its `part`, the same name a lease of its part carries (`leases[].part`): for a
   pair keyed by its dev pool, the dev server's name a lease of the pool runs, else the stage's
   setup; for a dev service, the stage's setup (the part's dev server is declared under it), else the
   stage hostname without its `stage` suffix (`TestWithParts_LeasesAndStagesNameTheirPart`).
   Additive like the rest: `{"hostname": "webstage", "setup": "web", "part": "web"}`.
-- It **replaces** `stageHostname` and `stageSetupName`: one stage ≡
-  `[{hostname: stageHostname, setup: stageSetupName}]`. Each snapshot's own `setupName` stays as it
-  is — it names that service's setup, not a pair.
+- It is the one place the envelope names a pair's stages; each snapshot's own `setupName` names
+  that service's setup, not a pair.
 - zcp's synthesis and render read it (the envelope is their input, §1). Mate pairs from the tier on
   `main`, then an open recipe change, then the hostname stem — **with one
   exception: a pool-keyed pair** (a part migrated to a dev pool, `docs/spec-workflows.md` §13). A
-  `runtimeClass: "pool"` snapshot carrying `stages[]` (or, before field-order step 3, a single
-  `stageHostname`) pairs those stages with the pool: a tier or recipe naming a dev that still stands
+  `runtimeClass: "pool"` snapshot carrying `stages[]` pairs those stages with the pool: a tier or recipe naming a dev that still stands
   wins, then the envelope, then the stem — so a tier naming the retired dev yields to the envelope.
   Such a stage is never a checkout row, and the pool (no checkout of its own) is not one either; the
   pairing comes from the thread's own last envelope. A preview's address is its Zerops subdomain;
@@ -2219,8 +2217,8 @@ named. It never fails the verify; a pair with one stage and local mode read noth
 `status == "running"` of the `devServers[]` entry it reports (the entry named `name`, else the one
 named `hostname`) — never a second probe. The HTTP probe is a health fact beside it — `healthStatus`,
 `reason` and that entry's `verify` (2xx/3xx passes) — and never decides `running`: an api with no
-root route runs and answers 404 (`TestDevServer_Running_IsTheSupervisorsStatus`). From field-order step (3) Mate's card reads that entry's
-`status` and `url`; at step (4) zcp stops emitting the top-level `running` and `url`.
+root route runs and answers 404 (`TestDevServer_Running_IsTheSupervisorsStatus`). Mate's card reads that entry's
+`status` and `url`; zcp stops emitting the top-level `running` and `url` at step (4) of the field order below.
 
 **Starting is no failure.** zcp answers a server the supervisor reports `starting` by its
 `startPhase` (§2.8a.2) alone, never by its own clock. `launching` or `awaiting_port` is answered
@@ -2251,15 +2249,14 @@ restarts reads from the current run again. Absent when the supervisor lacks `log
 answer could not be read (`TestDevServer_DSNewLog_ErrorLinesFirstThenTheNewest`,
 `TestDevServer_DSErrorShape_OnlyAnErrorsShape`, `TestDevServer_DSNewLogRun_OnlyTheCurrentRun`).
 
-**Field order**: (1) a Mate release accepts `stages` and `devServers` beside the old
-keys; (2) zcp raises `MinimumMateVersion` to it; (3) zcp emits `stages`/`devServers` and stops
-emitting `stageHostname`/`stageSetupName`; (4) Mate drops the old keys. Until (2) zcp emits today's
-keys only. No Mate on `kh-next` reads `stageHostname`/`setupName`/`stageSetupName` beyond its schema.
+**Field order** (how an envelope key moves): (1) a Mate release accepts the new key beside the
+old; (2) zcp raises `MinimumMateVersion` to it; (3) zcp emits the new key and stops emitting the old;
+(4) Mate drops the old key. `stages` and `devServers` are past (3): zcp emits no
+`stageHostname`/`stageSetupName`.
 
-Single-part, today and after (3) — the same pair, the same meaning:
+Single-part:
 
 ```json
-{"hostname":"appdev",…,"stageHostname":"appstage","setupName":"dev","stageSetupName":"prod"}
 {"hostname":"appdev",…,"setupName":"dev","stages":[{"hostname":"appstage","setup":"prod"}],"devServers":[{"name":"appdev","port":3000,…}]}
 ```
 
@@ -2777,8 +2774,7 @@ owns the active app versions. HQ owns the Preview build wire and its refusals in
 
 | File | Shows |
 |---|---|
-| `envelope.single-pair.today.json` | today's envelope for one pair — the bytes zcp marshals today |
-| `envelope.single-pair.json` | the same pair after step (3): `stages[1]`, one dev server named `appdev` |
+| `envelope.single-pair.json` | one pair: `stages[1]`, one dev server named `appdev` |
 | `envelope.three-parts.json` | `appdev` + `webstage`/`apistage`/`workerstage`, three dev servers, one crashed |
 | `envelope.pool-pair.json` | a pair keyed by its dev pool (`spec-workflows.md` §13 PM-10): `apppool` (a pool, no `mode`) carrying `stages[1]`, the stage `appstage`, the pool's lease in `leases[]`; the bytes zcp computes from the re-keyed pair |
 | `envelope.lease-status.json` | the envelope a `zerops_lease action=status` result carries, each lease naming its group's `repo` (two repositories); `devpool-3`, read, with `activity` and `unsaved`; `stoppool-2` of a stopped pool, unverified, its `activity` only `acquiredAt` and why it was not read, no `unsaved`; the bytes the real handler renders, its read times the call's own (`TestMateContractFixtures_LeaseStatus_RenderedByTheHandler`) |

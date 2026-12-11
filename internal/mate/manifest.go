@@ -28,8 +28,8 @@ const (
 	// zcp process (PID + start) instead of the heartbeat this zcp no longer
 	// writes; it also keeps a link to HQ, so zcp treats a Mate as HQ's
 	// whatever its link. 0.15.119 is the first release
-	// that accepts the envelope's stages[] and devServers[] (field-order
-	// step 2, PartsMateVersion). 0.15.153 is the first release that draws
+	// that accepts the envelope's stages[] and devServers[], which zcp
+	// sends in place of stageHostname/stageSetupName. 0.15.153 is the first release that draws
 	// zerops_origin's ask and tells the agent how it ended: an older one
 	// shows a plain call, and the agent waits on a card it never draws.
 	// 0.16.0 is the first contract-2 release: it links with the project key
@@ -44,12 +44,6 @@ const (
 	// 0.16.533 is the first with the fenced exit and the candidate's closed
 	// admission the in-place updater needs (§2.1e).
 	MinimumMateVersion = "0.16.533"
-
-	// PartsMateVersion is the first mate release that accepts the envelope's
-	// stages[] and devServers[] (docs/spec-mate.md §2.8a.3, field-order
-	// step 1). zcp sends them only once MinimumMateVersion reaches it
-	// (step 2) — EnvelopeCarriesParts.
-	PartsMateVersion = "0.15.119"
 
 	// SecretAskMateVersion is the first mate release whose engine opens a
 	// card for a stage or production secret (`zerops_propose_env
@@ -282,13 +276,6 @@ func compareSemver(a, b string) (int, error) {
 		return 0, fmt.Errorf("version %q: %w", b, err)
 	}
 	return semver.Compare(av, bv), nil
-}
-
-// EnvelopeCarriesParts reports whether this zcp sends stages[] and
-// devServers[] in place of stageHostname/stageSetupName (docs/spec-mate.md
-// §2.8a.3 field-order step 3): only when every mate it drives accepts them.
-func EnvelopeCarriesParts() bool {
-	return carriesParts(MinimumMateVersion, PartsMateVersion)
 }
 
 // CarriesSecretAsk reports whether the installed mate version (a release, or

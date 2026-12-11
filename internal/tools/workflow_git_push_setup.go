@@ -239,7 +239,6 @@ func handleGitPushSetup(
 		snap := workflow.ServiceSnapshot{
 			Hostname:        input.Service,
 			Mode:            meta.Mode,
-			StageHostname:   meta.FirstStage().Hostname,
 			Stages:          meta.Stages,
 			Bootstrapped:    true,
 			CloseDeployMode: topology.CloseModeAuto,

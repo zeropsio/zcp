@@ -13,7 +13,7 @@ import (
 func TestPoolDeploy_PDCHOICE_RequiresAnUnambiguousLease(t *testing.T) {
 	t.Parallel()
 	services := []ServiceSnapshot{
-		{Hostname: "apppool", RuntimeClass: topology.RuntimePool, DevIsPool: true, Bootstrapped: true, Deployed: true, StageHostname: "appstage", Stages: []topology.StageRef{{Hostname: "appstage", SetupName: "web"}}},
+		{Hostname: "apppool", RuntimeClass: topology.RuntimePool, DevIsPool: true, Bootstrapped: true, Deployed: true, Stages: []topology.StageRef{{Hostname: "appstage", SetupName: "web"}}},
 		{Hostname: "appstage", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStage, Bootstrapped: true, Deployed: true, CloseDeployMode: topology.CloseModeAuto, SetupName: "web"},
 	}
 	for _, tc := range []struct {
@@ -138,7 +138,7 @@ func TestPoolDeploy_PDMATE_LeavesStageCheckToReviewBuild(t *testing.T) {
 			env: StateEnvelope{
 				Phase: PhaseDevelopActive, Mate: true,
 				Services: []ServiceSnapshot{
-					{Hostname: "apppool", RuntimeClass: topology.RuntimePool, DevIsPool: true, Bootstrapped: true, Deployed: true, StageHostname: "appstage", Stages: []topology.StageRef{{Hostname: "appstage", SetupName: "web"}}},
+					{Hostname: "apppool", RuntimeClass: topology.RuntimePool, DevIsPool: true, Bootstrapped: true, Deployed: true, Stages: []topology.StageRef{{Hostname: "appstage", SetupName: "web"}}},
 					{Hostname: "appstage", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStage, Bootstrapped: true, Deployed: true, CloseDeployMode: topology.CloseModeAuto, SetupName: "web"},
 				},
 				Leases:      &[]LeaseSnapshot{{Alias: "apppool-4", Pool: "apppool", Branch: "feat/a", State: "held"}},

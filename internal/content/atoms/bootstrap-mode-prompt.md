@@ -5,7 +5,7 @@ phases: [bootstrap-active]
 routes: [classic]
 steps: [discover]
 title: "Confirm mode — dev / standard / simple per service (classic route)"
-references-fields: [workflow.ServiceSnapshot.Mode, workflow.ServiceSnapshot.StageHostname]
+references-fields: [workflow.ServiceSnapshot.Mode, workflow.ServiceSnapshot.Stages]
 ---
 
 ### Confirm mode per service
@@ -20,8 +20,8 @@ submitting the plan.
   listened leaves it down and the URL answers 502 while it is.
   Pick dev for hands-on iteration with no durable end-state — never as the
   final state of a service the user wants to stay reachable.
-- **standard** — dev + stage pair. The envelope reports `stageHostname`
-  on the dev snapshot and a separate snapshot with `mode: stage` for
+- **standard** — dev + stage pair. The envelope reports the pair's
+  `stages[]` on the dev snapshot and a separate snapshot with `mode: stage` for
   the stage service.
   - **Plan MUST set `stageHostname` explicitly on every standard target**
     (e.g. `{"runtime": {"devHostname": "appdev", "type": "...", "bootstrapMode": "standard", "stageHostname": "appstage"}}`).

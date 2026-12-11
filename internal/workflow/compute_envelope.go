@@ -656,8 +656,7 @@ func buildOneSnapshot(svc platform.ServiceStack, meta *ServiceMeta, ws *WorkSess
 		// Setup-name projection from meta (canonical store on disk).
 		// SetupName via SetupNameFor picks the right field for this
 		// hostname (Primary for Hostname, the stage's own for a stage).
-		// The dev/primary side of a pair carries its stages; the wire
-		// fields StageHostname/StageSetupName name the first one.
+		// The dev/primary side of a pair carries its stages.
 		snap.SetupName = meta.SetupNameFor(svc.Name)
 		// A pool keying its pair is the pair's dev half (its Mode is "":
 		// ModeFor projects no dev-runtime mode onto a pool); it carries the
@@ -667,9 +666,6 @@ func buildOneSnapshot(svc platform.ServiceStack, meta *ServiceMeta, ws *WorkSess
 			snap.HQRepo, snap.HQOrigin = meta.HQ.Repo, meta.HQ.Origin
 		}
 		if meta.HasStage() && svc.Name == meta.Hostname {
-			first := meta.FirstStage()
-			snap.StageHostname = first.Hostname
-			snap.StageSetupName = first.SetupName
 			snap.Stages = slices.Clone(meta.Stages)
 		}
 	}

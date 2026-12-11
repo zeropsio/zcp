@@ -244,7 +244,7 @@ func TestBuildPlan_DevelopActiveDeployPending_StageHalf_CrossDeploy(t *testing.T
 
 	env := planEnvelope(PhaseDevelopActive)
 	env.Services = []ServiceSnapshot{
-		{Hostname: "appdev", Mode: topology.ModeStandard, StageHostname: "appstage", Bootstrapped: true, Deployed: true},
+		{Hostname: "appdev", Mode: topology.ModeStandard, Stages: []topology.StageRef{{Hostname: "appstage"}}, Bootstrapped: true, Deployed: true},
 		{Hostname: "appstage", Mode: topology.ModeStage, Bootstrapped: true, Deployed: false},
 	}
 	env.WorkSession = &WorkSessionSummary{
@@ -277,7 +277,7 @@ func TestBuildPlan_DevelopActiveDeployPending_DevHalf_SelfDeploy(t *testing.T) {
 
 	env := planEnvelope(PhaseDevelopActive)
 	env.Services = []ServiceSnapshot{
-		{Hostname: "appdev", Mode: topology.ModeStandard, StageHostname: "appstage", Bootstrapped: true, Deployed: false},
+		{Hostname: "appdev", Mode: topology.ModeStandard, Stages: []topology.StageRef{{Hostname: "appstage"}}, Bootstrapped: true, Deployed: false},
 		{Hostname: "appstage", Mode: topology.ModeStage, Bootstrapped: true, Deployed: false},
 	}
 	env.WorkSession = &WorkSessionSummary{
@@ -324,7 +324,7 @@ func TestBuildPlan_DevelopActive_OutOfScopeStageHalf(t *testing.T) {
 			t.Parallel()
 			env := planEnvelope(PhaseDevelopActive)
 			env.Services = []ServiceSnapshot{
-				{Hostname: "appdev", Mode: topology.ModeStandard, StageHostname: "appstage", Bootstrapped: true},
+				{Hostname: "appdev", Mode: topology.ModeStandard, Stages: []topology.StageRef{{Hostname: "appstage"}}, Bootstrapped: true},
 				{Hostname: "appstage", Mode: topology.ModeStage, Bootstrapped: true},
 			}
 			env.WorkSession = &WorkSessionSummary{

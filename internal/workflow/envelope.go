@@ -247,12 +247,9 @@ type ServiceSnapshot struct {
 	// say "this stage feeds production X".
 	FeedsProduction []string `json:"feedsProduction,omitempty"`
 
-	// StageHostname names the pair's first stage on the dev half's snapshot —
-	// the one stage the envelope wire carries per pair. Stages holds every
-	// stage of the pair, off the wire until the envelope contract names
-	// them; read both through PairStageHostnames.
-	StageHostname string              `json:"stageHostname,omitempty"`
-	Stages        []topology.StageRef `json:"-"`
+	// Stages holds every stage of the pair on the dev half's snapshot; the
+	// wire carries them as stages[] (WithParts, WireStages).
+	Stages []topology.StageRef `json:"-"`
 
 	// DevIsPool marks the snapshot of a pool that is a pair's dev half
 	// (ServiceMeta.DevIsPool): it keys the pair, carries its stages and HQ
@@ -277,21 +274,18 @@ type ServiceSnapshot struct {
 	HQOriginBlocked  string `json:"-"`
 
 	// Setup-name projection from ServiceMeta (canonical store on disk).
-	// SetupName mirrors meta.SetupNameFor(Hostname) for this half;
-	// StageSetupName mirrors the first stage's setup on the dev half's
-	// snapshot (empty when no pair). Populated by ComputeEnvelope from the
+	// SetupName mirrors meta.SetupNameFor(Hostname) for this half (a
+	// stage's own setup rides Stages). Populated by ComputeEnvelope from the
 	// loaded meta; downstream consumers (DeployIntent.Resolve, launch
 	// composer, build-integration generator) read from snapshot so they
 	// stay pure and don't re-touch disk per call. Empty fields signal
 	// cache-miss → cascade discovery + write-back via
 	// ResolveCanonicalSetup. Plan: plans/setup-name-local-canonical-2026-05-27.md
 	// §ServiceMeta schema.
-	SetupName      string `json:"setupName,omitempty"`
-	StageSetupName string `json:"stageSetupName,omitempty"`
+	SetupName string `json:"setupName,omitempty"`
 
 	// WireStages and DevServers are the dev half's parts as the envelope
-	// carries them from field-order step (3) of docs/spec-mate.md §2.8a.3;
-	// only WithParts sets them. DevServers is absent (nil) when the call did
+	// carries them (docs/spec-mate.md §2.8a.3); only WithParts sets them. DevServers is absent (nil) when the call did
 	// not read the supervisor — never "none running" — and the empty array
 	// when it read none (omitzero, not omitempty).
 	WireStages []topology.StageWire      `json:"stages,omitempty"`
@@ -349,27 +343,31 @@ type ServiceSnapshot struct {
 	Version *StageVersion `json:"version,omitempty"`
 }
 
-// PairStageHostnames returns the stage hostnames of the pair whose dev half
-// this snapshot is: every stage when Stages is populated, else the one
-// StageHostname names, else none.
-func (s ServiceSnapshot) PairStageHostnames() []string {
-	if len(s.Stages) > 0 {
-		out := make([]string, 0, len(s.Stages))
-		for _, st := range s.Stages {
-			out = append(out, st.Hostname)
-		}
-		return out
+// FirstStage is the pair's first stage on its dev half's snapshot, the zero
+// StageRef when it is no pair's dev half.
+func (s ServiceSnapshot) FirstStage() topology.StageRef {
+	if len(s.Stages) == 0 {
+		return topology.StageRef{}
 	}
-	if s.StageHostname != "" {
-		return []string{s.StageHostname}
-	}
-	return nil
+	return s.Stages[0]
 }
 
-// WithParts is the envelope as zcp sends it from field-order step (3) of
-// docs/spec-mate.md §2.8a.3: every dev half carries stages[] in place of
-// stageHostname/stageSetupName — a pool that is a pair's dev half too, the
-// pool keying the pair — and devServers[] where this call read its
+// PairStageHostnames returns the stage hostnames of the pair whose dev half
+// this snapshot is, none when it is no pair's dev half.
+func (s ServiceSnapshot) PairStageHostnames() []string {
+	if len(s.Stages) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(s.Stages))
+	for _, st := range s.Stages {
+		out = append(out, st.Hostname)
+	}
+	return out
+}
+
+// WithParts is the envelope as zcp sends it (docs/spec-mate.md §2.8a.3):
+// every dev half carries its stages[] — a pool that is a pair's dev half
+// too, the pool keying the pair — and devServers[] where this call read its
 // supervisor (keyed by dev hostname). The receiver is left as it was; a
 // second application keeps the stages the first one projected.
 func (e StateEnvelope) WithParts(devServers map[string][]topology.DevServerState) StateEnvelope {
@@ -389,13 +387,9 @@ func (e StateEnvelope) WithParts(devServers map[string][]topology.DevServerState
 	copy(services, e.Services)
 	for i := range services {
 		s := &services[i]
-		stages := s.Stages
-		if len(stages) == 0 && s.StageHostname != "" {
-			stages = []topology.StageRef{{Hostname: s.StageHostname, SetupName: s.StageSetupName}}
-		}
-		if len(stages) > 0 {
-			s.WireStages = make([]topology.StageWire, 0, len(stages))
-			for _, st := range stages {
+		if len(s.Stages) > 0 {
+			s.WireStages = make([]topology.StageWire, 0, len(s.Stages))
+			for _, st := range s.Stages {
 				part := stagePart(st, nil)
 				if s.DevIsPool {
 					part = stagePart(st, poolDevServers(leases, s.Hostname))
@@ -403,7 +397,6 @@ func (e StateEnvelope) WithParts(devServers map[string][]topology.DevServerState
 				s.WireStages = append(s.WireStages, topology.StageWire{Hostname: st.Hostname, Setup: st.SetupName, Part: part})
 			}
 		}
-		s.StageHostname, s.StageSetupName = "", ""
 		s.DevServers = devServers[s.Hostname]
 	}
 	e.Services = services

@@ -29,9 +29,9 @@ func TestAggregateRender_TwoPairCollapseStructural(t *testing.T) {
 		Phase:       PhaseDevelopActive,
 		Environment: EnvContainer,
 		Services: []ServiceSnapshot{
-			{Hostname: "appdev", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard, StageHostname: "appstage", CloseDeployMode: topology.CloseModeUnset, Bootstrapped: true, Deployed: false},
+			{Hostname: "appdev", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard, Stages: []topology.StageRef{{Hostname: "appstage"}}, CloseDeployMode: topology.CloseModeUnset, Bootstrapped: true, Deployed: false},
 			{Hostname: "appstage", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStage, CloseDeployMode: topology.CloseModeUnset, Bootstrapped: true, Deployed: false},
-			{Hostname: "apidev", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard, StageHostname: "apistage", CloseDeployMode: topology.CloseModeUnset, Bootstrapped: true, Deployed: false},
+			{Hostname: "apidev", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard, Stages: []topology.StageRef{{Hostname: "apistage"}}, CloseDeployMode: topology.CloseModeUnset, Bootstrapped: true, Deployed: false},
 			{Hostname: "apistage", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStage, CloseDeployMode: topology.CloseModeUnset, Bootstrapped: true, Deployed: false},
 		},
 	}
@@ -197,7 +197,7 @@ func TestAggregateRender_StructuralDuplicationReduction(t *testing.T) {
 				Phase:       PhaseDevelopActive,
 				Environment: EnvContainer,
 				Services: []ServiceSnapshot{
-					{Hostname: "appdev", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard, StageHostname: "appstage", Bootstrapped: true, Deployed: false},
+					{Hostname: "appdev", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard, Stages: []topology.StageRef{{Hostname: "appstage"}}, Bootstrapped: true, Deployed: false},
 					{Hostname: "appstage", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStage, Bootstrapped: true, Deployed: false},
 				},
 			},
@@ -208,9 +208,9 @@ func TestAggregateRender_StructuralDuplicationReduction(t *testing.T) {
 				Phase:       PhaseDevelopActive,
 				Environment: EnvContainer,
 				Services: []ServiceSnapshot{
-					{Hostname: "appdev", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard, StageHostname: "appstage", Bootstrapped: true, Deployed: false},
+					{Hostname: "appdev", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard, Stages: []topology.StageRef{{Hostname: "appstage"}}, Bootstrapped: true, Deployed: false},
 					{Hostname: "appstage", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStage, Bootstrapped: true, Deployed: false},
-					{Hostname: "apidev", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard, StageHostname: "apistage", Bootstrapped: true, Deployed: false},
+					{Hostname: "apidev", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard, Stages: []topology.StageRef{{Hostname: "apistage"}}, Bootstrapped: true, Deployed: false},
 					{Hostname: "apistage", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStage, Bootstrapped: true, Deployed: false},
 				},
 			},

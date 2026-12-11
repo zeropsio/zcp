@@ -10,7 +10,7 @@ closeDeployModes: [unset]
 environments: [container]
 multiService: aggregate
 title: "Standard pair — promote dev to stage"
-references-fields: [workflow.ServiceSnapshot.StageHostname, ops.DeployResult.SHA, ops.DeployResult.Dirty, ops.DeployResult.AppVersionID, workflow.ServiceSnapshot.Rollback]
+references-fields: [workflow.ServiceSnapshot.Stages, ops.DeployResult.SHA, ops.DeployResult.Dirty, ops.DeployResult.AppVersionID, workflow.ServiceSnapshot.Rollback]
 references-atoms: [develop-strategy-review, develop-auto-close-semantics]
 ---
 

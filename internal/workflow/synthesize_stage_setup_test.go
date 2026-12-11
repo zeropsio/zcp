@@ -22,7 +22,7 @@ func TestSynthesize_PromoteStage_NamesTheRepoOwnSetup(t *testing.T) {
 	}
 	pair := func(deployed bool, closeMode topology.CloseDeployMode, stages ...topology.StageRef) []ServiceSnapshot {
 		dev := ServiceSnapshot{Hostname: "appdev", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard,
-			SetupName: "dev", StageHostname: stages[0].Hostname, StageSetupName: stages[0].SetupName,
+			SetupName: "dev", Stages: []topology.StageRef{{Hostname: stages[0].Hostname, SetupName: stages[0].SetupName}},
 			CloseDeployMode: closeMode, GitPushState: topology.GitPushUnconfigured, Bootstrapped: true, Deployed: deployed}
 		if len(stages) > 1 {
 			dev.Stages = stages
@@ -122,7 +122,7 @@ func TestSynthesize_CloseModeAuto_MultiPartPairChecksItsDeclaredServers(t *testi
 	}
 	snapshots := func(stages ...topology.StageRef) []ServiceSnapshot {
 		dev := ServiceSnapshot{Hostname: "appdev", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard,
-			SetupName: "dev", StageHostname: stages[0].Hostname, StageSetupName: stages[0].SetupName,
+			SetupName: "dev", Stages: []topology.StageRef{{Hostname: stages[0].Hostname, SetupName: stages[0].SetupName}},
 			CloseDeployMode: topology.CloseModeAuto, GitPushState: topology.GitPushUnconfigured, Bootstrapped: true, Deployed: true}
 		if len(stages) > 1 {
 			dev.Stages = stages

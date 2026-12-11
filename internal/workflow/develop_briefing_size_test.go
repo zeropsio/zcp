@@ -44,7 +44,7 @@ func poolPartPair(part, stageType, setup string) []ServiceSnapshot {
 	return []ServiceSnapshot{
 		{
 			Hostname: pool, TypeVersion: "swarm@1", RuntimeClass: topology.RuntimePool, Status: StatusActive,
-			DevIsPool: true, Bootstrapped: true, Deployed: true, StageHostname: stage,
+			DevIsPool: true, Bootstrapped: true, Deployed: true,
 			Stages:          []topology.StageRef{{Hostname: stage, SetupName: setup}},
 			CloseDeployMode: topology.CloseModeUnset, GitPushState: topology.GitPushConfigured, HQRepo: "noola",
 		},
@@ -117,7 +117,7 @@ func TestScenario_StageOfARunningDevHalf_GetsNoFirstDeployGuidance(t *testing.T)
 	}
 	standardPair := func(devDeployed bool) []ServiceSnapshot {
 		return []ServiceSnapshot{
-			{Hostname: "appdev", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard, StageHostname: "appstage",
+			{Hostname: "appdev", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard, Stages: []topology.StageRef{{Hostname: "appstage"}},
 				CloseDeployMode: topology.CloseModeAuto, GitPushState: topology.GitPushUnconfigured, Bootstrapped: true, Deployed: devDeployed},
 			{Hostname: "appstage", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStage,
 				CloseDeployMode: topology.CloseModeAuto, GitPushState: topology.GitPushUnconfigured, Bootstrapped: true},
@@ -183,7 +183,7 @@ func TestScenario_RepoWithItsZeropsYaml_GetsNoGreenfieldAtoms(t *testing.T) {
 		t.Run(fmt.Sprintf("zerops.yaml present %v", hasYAML), func(t *testing.T) {
 			t.Parallel()
 			pair := []ServiceSnapshot{
-				{Hostname: "appdev", TypeVersion: "ubuntu/nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard, StageHostname: "appstage",
+				{Hostname: "appdev", TypeVersion: "ubuntu/nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard, Stages: []topology.StageRef{{Hostname: "appstage"}},
 					CloseDeployMode: topology.CloseModeUnset, GitPushState: topology.GitPushUnconfigured, Bootstrapped: true, HasZeropsYAML: hasYAML},
 				{Hostname: "appstage", TypeVersion: "ubuntu/nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStage,
 					CloseDeployMode: topology.CloseModeUnset, GitPushState: topology.GitPushUnconfigured, Bootstrapped: true, HasZeropsYAML: hasYAML},
@@ -215,7 +215,7 @@ func TestScenario_DevPoolAtom_OnlyWithAPoolOrLeaseInScope(t *testing.T) {
 	}
 	const atom = "develop-dev-pool"
 	apiPair := []ServiceSnapshot{
-		{Hostname: "apidev", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard, StageHostname: "apistage",
+		{Hostname: "apidev", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard, Stages: []topology.StageRef{{Hostname: "apistage"}},
 			CloseDeployMode: topology.CloseModeAuto, GitPushState: topology.GitPushUnconfigured, Bootstrapped: true, Deployed: true},
 		{Hostname: "apistage", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStage,
 			CloseDeployMode: topology.CloseModeAuto, GitPushState: topology.GitPushUnconfigured, Bootstrapped: true, Deployed: true},

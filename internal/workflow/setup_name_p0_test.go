@@ -174,8 +174,8 @@ func TestComputeEnvelope_PopulatesSetupNameFromMeta(t *testing.T) {
 	if dev.SetupName != "dev" {
 		t.Errorf("dev half SetupName: want %q, got %q", "dev", dev.SetupName)
 	}
-	if dev.StageSetupName != "prod" {
-		t.Errorf("dev half StageSetupName: want %q, got %q", "prod", dev.StageSetupName)
+	if dev.FirstStage().SetupName != "prod" {
+		t.Errorf("dev half StageSetupName: want %q, got %q", "prod", dev.FirstStage().SetupName)
 	}
 	if stage.SetupName != "prod" {
 		t.Errorf("stage half SetupName: want %q (via SetupNameFor projection), got %q", "prod", stage.SetupName)

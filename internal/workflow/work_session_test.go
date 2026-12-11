@@ -982,7 +982,7 @@ func TestSnapshotsFromMetas_PoolDevHalf_MarkedAndModeless(t *testing.T) {
 	if len(snaps) != 2 {
 		t.Fatalf("snapshots = %+v, want the pool half and its stage", snaps)
 	}
-	if pool := snaps[0]; pool.Hostname != "apppool" || !pool.DevIsPool || pool.Mode != "" || pool.StageHostname != "appstage" {
+	if pool := snaps[0]; pool.Hostname != "apppool" || !pool.DevIsPool || pool.Mode != "" || pool.FirstStage().Hostname != "appstage" {
 		t.Errorf("pool half = %+v, want apppool marked, modeless, naming appstage", pool)
 	}
 	if st := snaps[1]; st.Hostname != "appstage" || st.Mode != topology.ModeStage || st.DevIsPool {

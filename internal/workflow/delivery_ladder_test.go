@@ -60,11 +60,11 @@ func TestResolve_ConfiguredDrivesGitPushDelivery(t *testing.T) {
 	t.Parallel()
 
 	base := ServiceSnapshot{
-		Hostname:      "appdev",
-		Mode:          topology.ModeStandard,
-		GitPushState:  topology.GitPushConfigured,
-		StageHostname: "appstage",
-		Deployed:      true,
+		Hostname:     "appdev",
+		Mode:         topology.ModeStandard,
+		GitPushState: topology.GitPushConfigured,
+		Stages:       []topology.StageRef{{Hostname: "appstage"}},
+		Deployed:     true,
 	}
 
 	for _, cm := range []topology.CloseDeployMode{topology.CloseModeAuto, topology.CloseModeUnset} {

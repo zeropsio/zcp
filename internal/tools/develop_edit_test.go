@@ -163,8 +163,8 @@ func liveBootstrapForEdit(t *testing.T, dir string) (*workflow.Engine, string) {
 // witness: internal/tools/workflow_develop.go | if service.DevIsPool { → if false && service.DevIsPool {
 func TestDevelopScope_WD2_EditOnlyForWiredDevCopies(t *testing.T) {
 	t.Parallel()
-	pool := workflow.ServiceSnapshot{Hostname: "pool", DevIsPool: true, HQRepo: "app", StageHostname: "stage"}
-	classic := workflow.ServiceSnapshot{Hostname: "dev", HQRepo: "app", StageHostname: "stage", Mode: topology.ModeStandard, HasLiveCode: true, Status: platform.ServiceStatusRunning}
+	pool := workflow.ServiceSnapshot{Hostname: "pool", DevIsPool: true, HQRepo: "app", Stages: []topology.StageRef{{Hostname: "stage"}}}
+	classic := workflow.ServiceSnapshot{Hostname: "dev", HQRepo: "app", Stages: []topology.StageRef{{Hostname: "stage"}}, Mode: topology.ModeStandard, HasLiveCode: true, Status: platform.ServiceStatusRunning}
 	stage := workflow.ServiceSnapshot{Hostname: "stage"}
 	leases := []workflow.LeaseSnapshot{{Alias: "pool-1", Pool: "pool", State: ops.LeaseStateHeld}, {Alias: "pool-2", Pool: "pool", State: ops.LeaseStateHeld, Unverified: true}}
 	tests := []struct {
@@ -177,11 +177,11 @@ func TestDevelopScope_WD2_EditOnlyForWiredDevCopies(t *testing.T) {
 		{"held lease", workflow.StateEnvelope{Services: []workflow.ServiceSnapshot{pool, stage}, Leases: &leases}, []string{"pool-1"}, true},
 		{"unverified lease", workflow.StateEnvelope{Services: []workflow.ServiceSnapshot{pool, stage}, Leases: &leases}, []string{"pool-2"}, false},
 		{"classic live code", workflow.StateEnvelope{Services: []workflow.ServiceSnapshot{classic, stage}}, []string{"dev"}, true},
-		{"never deployed", workflow.StateEnvelope{Services: []workflow.ServiceSnapshot{{Hostname: "dev", HQRepo: "app", StageHostname: "stage", Mode: topology.ModeStandard, Deployed: true, Status: platform.ServiceStatusRunning}, stage}}, []string{"dev"}, false},
-		{"stopped classic", workflow.StateEnvelope{Services: []workflow.ServiceSnapshot{{Hostname: "dev", HQRepo: "app", StageHostname: "stage", Mode: topology.ModeStandard, HasLiveCode: true, Status: "STOPPED"}, stage}}, []string{"dev"}, false},
-		{"unwired", workflow.StateEnvelope{Services: []workflow.ServiceSnapshot{{Hostname: "dev", StageHostname: "stage", Mode: topology.ModeStandard, HasLiveCode: true, Status: platform.ServiceStatusRunning}, stage}}, []string{"dev"}, false},
-		{"simple", workflow.StateEnvelope{Services: []workflow.ServiceSnapshot{{Hostname: "dev", HQRepo: "app", StageHostname: "stage", Mode: topology.ModeSimple, HasLiveCode: true, Status: platform.ServiceStatusRunning}, stage}}, []string{"dev"}, false},
-		{"local stage", workflow.StateEnvelope{Services: []workflow.ServiceSnapshot{{Hostname: "dev", HQRepo: "app", StageHostname: "stage", Mode: topology.ModeLocalStage, HasLiveCode: true, Status: platform.ServiceStatusRunning}, stage}}, []string{"dev"}, false},
+		{"never deployed", workflow.StateEnvelope{Services: []workflow.ServiceSnapshot{{Hostname: "dev", HQRepo: "app", Stages: []topology.StageRef{{Hostname: "stage"}}, Mode: topology.ModeStandard, Deployed: true, Status: platform.ServiceStatusRunning}, stage}}, []string{"dev"}, false},
+		{"stopped classic", workflow.StateEnvelope{Services: []workflow.ServiceSnapshot{{Hostname: "dev", HQRepo: "app", Stages: []topology.StageRef{{Hostname: "stage"}}, Mode: topology.ModeStandard, HasLiveCode: true, Status: "STOPPED"}, stage}}, []string{"dev"}, false},
+		{"unwired", workflow.StateEnvelope{Services: []workflow.ServiceSnapshot{{Hostname: "dev", Stages: []topology.StageRef{{Hostname: "stage"}}, Mode: topology.ModeStandard, HasLiveCode: true, Status: platform.ServiceStatusRunning}, stage}}, []string{"dev"}, false},
+		{"simple", workflow.StateEnvelope{Services: []workflow.ServiceSnapshot{{Hostname: "dev", HQRepo: "app", Stages: []topology.StageRef{{Hostname: "stage"}}, Mode: topology.ModeSimple, HasLiveCode: true, Status: platform.ServiceStatusRunning}, stage}}, []string{"dev"}, false},
+		{"local stage", workflow.StateEnvelope{Services: []workflow.ServiceSnapshot{{Hostname: "dev", HQRepo: "app", Stages: []topology.StageRef{{Hostname: "stage"}}, Mode: topology.ModeLocalStage, HasLiveCode: true, Status: platform.ServiceStatusRunning}, stage}}, []string{"dev"}, false},
 		{"missing stage", workflow.StateEnvelope{Services: []workflow.ServiceSnapshot{pool}}, []string{"pool"}, false},
 		{"stage", workflow.StateEnvelope{Services: []workflow.ServiceSnapshot{classic, stage}}, []string{"stage"}, false},
 		{"mixed", workflow.StateEnvelope{Services: []workflow.ServiceSnapshot{classic, stage}}, []string{"dev", "stage"}, false},

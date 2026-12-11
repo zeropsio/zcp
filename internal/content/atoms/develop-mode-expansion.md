@@ -5,7 +5,7 @@ phases: [develop-active]
 deployStates: [deployed]
 modes: [dev, simple]
 title: "Mode expansion — add a stage pair"
-references-fields: [workflow.ServiceSnapshot.Mode, workflow.ServiceSnapshot.CloseDeployMode, workflow.ServiceSnapshot.StageHostname, workflow.ServiceSnapshot.Bootstrapped, workflow.ServiceSnapshot.Deployed]
+references-fields: [workflow.ServiceSnapshot.Mode, workflow.ServiceSnapshot.CloseDeployMode, workflow.ServiceSnapshot.Stages, workflow.ServiceSnapshot.Bootstrapped, workflow.ServiceSnapshot.Deployed]
 ---
 
 ### Mode expansion — add a stage pair
@@ -39,7 +39,7 @@ Bootstrap leaves the existing service's code and runtime container untouched,
 creates the new stage service via `zerops_import`, and at close the
 envelope shows both snapshots:
 
-- the original (now `mode: standard` with `stageHostname` set,
+- the original (now `mode: standard` with its `stages[]`,
   `bootstrapped: true`, `deployed: true`, strategy intact);
 - the new stage (`mode: stage`, `bootstrapped: true`,
   `deployed: false`).
