@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/hq/hqtest"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -365,7 +366,7 @@ func TestWhere_WGGroup_UnreadOtherCopyPreventsHandover(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/hq_change_description.go | change.DraftKind, change.DraftReason = current.Standing.Draft.Kind, current.Standing.Draft.Reason → change.DraftKind, change.DraftReason = hq.DraftWorking, current.Standing.Draft.Reason
+// witness: internal/tools/hq_change_description.go | change.DraftKind, change.DraftReason = draft.Kind, draft.Reason → change.DraftKind, change.DraftReason = hq.DraftWorking, draft.Reason
 func TestWhere_WGFailureStep_FreshFailureReachesPlanner(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct{ name, checkout, want string }{
@@ -384,6 +385,33 @@ func TestWhere_WGFailureStep_FreshFailureReachesPlanner(t *testing.T) {
 				t.Fatalf("step = %+v, want %q", step, tt.want)
 			}
 		})
+	}
+}
+
+// witness: internal/tools/hq_change_description.go | current.PreviewBuild != nil && !buildFailedIn(*current.PreviewBuild, repo) → current.PreviewBuild != nil && buildFailedIn(*current.PreviewBuild, repo)
+func TestWhere_WGFailedRepo_RepairsOnlyWhereThePreviewFailed(t *testing.T) {
+	t.Parallel()
+	// HQ's answer: #9 in code and web, its first Accept failed in web alone.
+	var read struct {
+		Change *hq.Change `json:"change"`
+	}
+	if err := json.Unmarshal([]byte(hqtest.Change(t, "branch.failed")), &read); err != nil || read.Change == nil {
+		t.Fatalf("recorded branch read: %v", err)
+	}
+	heads := read.Change.Heads()
+	facts := workflow.WhereFacts{Copies: []workflow.WhereCopy{{Name: "apidev", Branch: "both", HasHQ: true}, {Name: "webdev", Branch: "both", HasHQ: true}}}
+	branches := map[string]whereEvent{"apidev": {value: "both", head: heads["code"]}, "webdev": {value: "both", head: heads["web"]}}
+	refs := map[string]whereEvent{
+		"apidev": {ref: &topology.BranchRef{Head: heads["code"], Published: true}},
+		"webdev": {ref: &topology.BranchRef{Head: heads["web"], Published: true}},
+	}
+	reads := map[string]whereEvent{"apidev": {change: read.Change}, "webdev": {change: read.Change}}
+	planWhereEdits(&facts, map[string]string{"apidev": "code", "webdev": "web"}, branches, refs, reads)
+	if step := facts.Copies[0].Step; step == nil || step.Action != workflow.EditHandedOver {
+		t.Errorf("code, whose part passed: step = %+v, want handed over", step)
+	}
+	if step := facts.Copies[1].Step; step == nil || !strings.Contains(step.Words(), `zerops_check_log repo="web" change=9 expectedHead="`+heads["web"]+`"`) {
+		t.Errorf("web, whose part failed: step = %+v, want its repair", step)
 	}
 }
 

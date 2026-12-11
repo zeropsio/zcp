@@ -12,6 +12,7 @@
 - WG-HEAD — A detached checkout and an unborn branch say which branch or commit is absent instead of saying the checkout did not answer.
 - WG-GROUP — An unread lease does not hide work in another copy, but no copy is handed over until its branch group is read.
 - WG-FAILURESTEP — HQ's failed draft reaches the copy's edit step, so the agent repairs that draft.
+- WG-FAILEDREPO — A failed Draft directs a repair only to copies of a repository its Preview build failed in; a repository whose parts passed is handed over. Breaks: the agent repairs, or reports as failed, a repository that passed.
 - WG-NOCOPY — An unheld change uses its own repository's classic copy and fresh handover plan, or its clean main checkout with nothing unpushed, or a lease for a pool-only repository.
 - WG-NOCOPYREAD — When a classic checkout's branch was not read, a change in that repository says its copy is unknown instead of claiming none exists or telling the agent to switch branches.
 - WG-OPENBRANCH — Opening a change on a classic pair uses the addressed dev checkout's branch, and never opens from main.

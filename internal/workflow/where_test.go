@@ -382,7 +382,7 @@ func TestPlanEdit_WHAccepting_AcceptBuildingAtHead(t *testing.T) {
 	}
 }
 
-// witness: internal/workflow/where.go | if change.DraftKind == hq.DraftFailed { → if change.DraftKind != hq.DraftFailed {
+// witness: internal/workflow/where.go | if change.DraftKind == hq.DraftFailed && !change.FailedElsewhere { → if change.DraftKind != hq.DraftFailed && !change.FailedElsewhere {
 // witness: internal/workflow/where.go | verify its original readiness check in that Draft → verify any readiness check
 func TestPlanEdit_WHRepair_FailedAcceptAtHead(t *testing.T) {
 	t.Parallel()

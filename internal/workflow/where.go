@@ -85,15 +85,18 @@ type EditCopy struct {
 
 // EditChange is HQ's open change, as answered for this branch now.
 type EditChange struct {
-	Number       int
-	Repo         string
-	Branch       string
-	Head         string
-	DraftKind    string
-	DraftReason  string
-	Conflicts    bool
-	AcceptedHead string
-	Behind       bool
+	Number      int
+	Repo        string
+	Branch      string
+	Head        string
+	DraftKind   string
+	DraftReason string
+	// FailedElsewhere marks a failed Draft whose Preview build failed in
+	// the change's other repositories, not in Repo.
+	FailedElsewhere bool
+	Conflicts       bool
+	AcceptedHead    string
+	Behind          bool
 }
 
 // EditStep is the next action and the copy that needs it.
@@ -159,10 +162,11 @@ func PlanEdit(copies []EditCopy, change *EditChange, fresh, beforeEdit bool) Edi
 	if change.Head == "" || change.Head != copies[0].Ref.Head {
 		return EditStep{Action: EditUnknown, Reason: "HQ's change head differs from the checkout"}
 	}
-	if change.DraftKind == hq.DraftFailed {
+	if change.DraftKind == hq.DraftFailed && !change.FailedElsewhere {
 		return EditStep{Action: editRepairPreview, Copy: copies[0].Name, Repo: change.Repo, Head: change.Head, Number: change.Number}
 	}
-	handedOver := change.DraftKind == hq.DraftReady || change.DraftKind == hq.DraftAccepting ||
+	// A Draft failed only in other repositories holds nothing to repair here.
+	handedOver := change.DraftKind == hq.DraftReady || change.DraftKind == hq.DraftAccepting || change.DraftKind == hq.DraftFailed ||
 		(change.DraftKind == "" && change.AcceptedHead == change.Head)
 	if change.Conflicts && change.DraftKind == "" && change.AcceptedHead == change.Head {
 		return EditStep{Action: editRepairConflict, Copy: copies[0].Name, Branch: change.Branch, Head: change.Head, Number: change.Number, ReadyToSwitch: true}

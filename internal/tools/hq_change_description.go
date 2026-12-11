@@ -295,8 +295,9 @@ func editChange(current *hq.Change, repo string) *workflow.EditChange {
 		head = *in.Head
 	}
 	change := &workflow.EditChange{Number: current.Number, Repo: repo, Branch: current.Branch, Head: head, Behind: in.Behind}
-	if current.Standing.Draft != nil {
-		change.DraftKind, change.DraftReason = current.Standing.Draft.Kind, current.Standing.Draft.Reason
+	if draft := current.Standing.Draft; draft != nil {
+		change.DraftKind, change.DraftReason = draft.Kind, draft.Reason
+		change.FailedElsewhere = draft.Kind == hq.DraftFailed && current.PreviewBuild != nil && !buildFailedIn(*current.PreviewBuild, repo)
 	}
 	if current.Standing.Change != nil {
 		change.Conflicts = current.Standing.Change.Kind == hq.StandingConflict || in.Mergeability == hq.StandingConflict
@@ -309,6 +310,17 @@ func editChange(current *hq.Change, repo string) *workflow.EditChange {
 		}
 	}
 	return change
+}
+
+// buildFailedIn reports whether a failed build's failure is in repo: repo
+// holds a failed part, or no repository the build covers does (it failed
+// before or after its parts, or in a caller's). HQ's failure notice names
+// the same repositories.
+func buildFailedIn(build hq.PreviewBuild, repo string) bool {
+	failedIn := func(r string) bool {
+		return slices.ContainsFunc(build.Parts, func(p hq.PreviewBuildPart) bool { return p.Repo == r && p.Outcome == reviewOutcomeFailed })
+	}
+	return failedIn(repo) || !slices.ContainsFunc(build.Repos, func(r hq.BuildRepo) bool { return failedIn(r.Repo) })
 }
 
 // handover says where the described head, repo's, stands: merged, ready,
