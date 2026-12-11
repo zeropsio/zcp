@@ -736,6 +736,167 @@
         "mergeability": "clean",
         "behind": false
       }
+    },
+    "branch.failed": {
+      "route": "GET /api/mate/changes?repo\u0026branch",
+      "status": 200,
+      "body": {
+        "change": {
+          "standing": {
+            "draft": {
+              "kind": "failed"
+            },
+            "change": null
+          },
+          "may": [],
+          "asks": false,
+          "next": {
+            "who": [
+              "alice"
+            ],
+            "move": "accept"
+          },
+          "open": null,
+          "authorUserId": "alice",
+          "revision": {
+            "heads": {
+              "code": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "web": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+            },
+            "text": "5ecc60c4c4a0ec58d24f604145e9743dcfbb357cc3d147e2ab8ae8f8bdd378ac",
+            "state": "ready"
+          },
+          "versions": [],
+          "previewBuild": {
+            "id": "build-6",
+            "number": 9,
+            "repos": [
+              {
+                "repo": "code",
+                "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "main": "dddddddddddddddddddddddddddddddddddddddd"
+              },
+              {
+                "repo": "web",
+                "head": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                "main": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+              }
+            ],
+            "origin": "accept",
+            "state": "failed",
+            "parts": [
+              {
+                "repo": "code",
+                "part": "apistage",
+                "setup": "api",
+                "role": "changed",
+                "outcome": "ok"
+              },
+              {
+                "repo": "web",
+                "part": "webstage",
+                "setup": "web",
+                "role": "changed",
+                "outcome": "failed",
+                "phase": "build"
+              }
+            ],
+            "at": "2026-11-28T12:00:00Z"
+          },
+          "appId": "app",
+          "number": 9,
+          "mateProjectId": "project",
+          "branch": "both",
+          "title": "Both",
+          "body": "Across both",
+          "state": "open",
+          "openedAt": "2026-11-28T12:00:00Z",
+          "mergedAt": null,
+          "closedAt": null,
+          "updatedAt": "2026-11-28T12:00:00Z",
+          "ready": true,
+          "comments": 0,
+          "repos": [
+            {
+              "repo": "code",
+              "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "mergedSha": null,
+              "landedHead": null,
+              "mergeability": "unknown",
+              "behind": false,
+              "mergeRoute": {
+                "via": "hq"
+              }
+            },
+            {
+              "repo": "web",
+              "head": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+              "mergedSha": null,
+              "landedHead": null,
+              "mergeability": "unknown",
+              "behind": false,
+              "mergeRoute": {
+                "via": "hq"
+              }
+            }
+          ]
+        }
+      }
+    },
+    "checks.failed-accept": {
+      "route": "GET /api/mate/changes/{n}/checks",
+      "status": 200,
+      "body": {
+        "repos": [
+          {
+            "repo": "code",
+            "head": null,
+            "checks": []
+          },
+          {
+            "repo": "web",
+            "head": null,
+            "checks": []
+          }
+        ],
+        "previewBuild": {
+          "id": "build-6",
+          "number": 9,
+          "repos": [
+            {
+              "repo": "code",
+              "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "main": "dddddddddddddddddddddddddddddddddddddddd"
+            },
+            {
+              "repo": "web",
+              "head": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+              "main": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            }
+          ],
+          "origin": "accept",
+          "state": "failed",
+          "takeId": "take-6",
+          "parts": [
+            {
+              "repo": "code",
+              "part": "apistage",
+              "setup": "api",
+              "role": "changed",
+              "outcome": "ok"
+            },
+            {
+              "repo": "web",
+              "part": "webstage",
+              "setup": "web",
+              "role": "changed",
+              "outcome": "failed",
+              "phase": "build"
+            }
+          ],
+          "at": "2026-11-28T12:00:00Z"
+        }
+      }
     }
   }
 }
