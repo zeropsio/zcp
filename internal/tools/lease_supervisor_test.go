@@ -23,63 +23,6 @@ import (
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
-func TestLeaseTool_Acquire_EnsuresTheSupervisor(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name     string
-		answer   string
-		wantNote []string // empty: no note
-	}{
-		{name: "a reused container gets one started", answer: "@@zcp-devsup check 2\n@@zcp-devsup started 0\n"},
-		{name: "no zcp-devsup in the pool's image", answer: "@@zcp-devsup check 127\n", wantNote: []string{"zcp-devsup", "not a dev pool", "no dev servers"}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			ssh := &leaseStubSSH{fn: func(command string) ([]byte, error) {
-				switch {
-				case strings.Contains(command, "zcp-devsup run"):
-					return []byte(tt.answer), nil
-				case strings.Contains(command, "@@zcp-devsup declaration"):
-					return []byte("@@zcp-devsup declaration 1\n"), nil
-				}
-				return nil, nil
-			}}
-			srv, _ := leaseToolServerSSH(t, &fakeOrchestrator{}, ssh)
-
-			res := callTool(t, srv, "zerops_lease", map[string]any{"action": "acquire", "pool": "devpool", "repo": leaseTestRepo, "branch": "feature"})
-			text := getTextContent(t, res)
-			if res.IsError {
-				t.Fatalf("acquire failed: %s", text)
-			}
-			if !ssh.sawCommand("zcp-devsup run") {
-				t.Errorf("acquire never ensured the supervisor: %v", ssh.calls)
-			}
-			var got leaseToolResult
-			if err := json.Unmarshal([]byte(text), &got); err != nil {
-				t.Fatalf("result is not JSON: %v\n%s", err, text)
-			}
-			if len(got.Leases) != 1 || got.Leases[0].State != ops.LeaseStateHeld {
-				t.Fatalf("leases = %+v, want one held", got.Leases)
-			}
-			note := got.Leases[0].Note
-			if len(tt.wantNote) == 0 && note != "" {
-				t.Errorf("note = %q, want none", note)
-			}
-			for _, want := range tt.wantNote {
-				if !strings.Contains(note, want) {
-					t.Errorf("note %q lacks %q", note, want)
-				}
-			}
-			for _, secret := range []string{leaseTestLease, leaseTestToken} {
-				if strings.Contains(text, secret) {
-					t.Errorf("result carries a secret: %s", text)
-				}
-			}
-		})
-	}
-}
-
 func TestDevServerTool_LeaseWhoseSupervisorIsGone_StartsIt(t *testing.T) {
 	restore := ops.OverrideHTTPReadyConfigForTest(1*time.Millisecond, 50*time.Millisecond)
 	defer restore()

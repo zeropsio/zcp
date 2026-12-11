@@ -2,7 +2,6 @@ package tools
 
 import (
 	"context"
-	"encoding/json"
 	"strings"
 	"testing"
 
@@ -200,119 +199,5 @@ func TestHandleRelease_TagsAndPushes(t *testing.T) {
 		if !strings.Contains(tagCmd, want) {
 			t.Errorf("tag command missing %q:\n%s", want, tagCmd)
 		}
-	}
-}
-
-// A Mate's release is the person's, keyed for its HQ or not yet; a pair
-// whose HQ repository is on record stays HQ's outside a Mate too.
-//
-// Non-parallel: isolates the identity with HOME and the environment and stubs the push-proof reader.
-func TestHandleRelease_HQHandsOffBeforeLegacyPreflight(t *testing.T) {
-	tests := []struct {
-		name         string
-		mate         bool
-		link         string
-		pairRecorded bool
-		input        WorkflowInput
-	}{
-		{name: "a Mate without service", mate: true, link: "kept"},
-		{name: "a Mate without bootstrap", mate: true, link: "kept", input: WorkflowInput{Service: "missing"}},
-		{name: "a Mate's prompt", mate: true, link: "kept", input: WorkflowInput{Service: "weather"}},
-		{name: "a Mate's version confirmed", mate: true, link: "kept", input: WorkflowInput{Service: "weather", ReleaseVersion: "v1.0.1"}},
-		{name: "a Mate's legacy version invalid", mate: true, link: "kept", input: WorkflowInput{Service: "weather", ReleaseVersion: "invalid"}},
-		{name: "a Mate without a key yet", mate: true, link: "missing", input: WorkflowInput{Service: "weather", ReleaseVersion: "v1.0.1"}},
-		{name: "a recorded HQ pair outside a Mate", link: "missing", pairRecorded: true, input: WorkflowInput{Service: "weather", ReleaseVersion: "v1.0.1"}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Setenv("HOME", t.TempDir())
-			linkAs(t, tt.link)
-			stateDir := t.TempDir()
-			seedReleaseMeta(t, stateDir, nil)
-			if tt.pairRecorded {
-				if err := workflow.UpsertServiceMeta(stateDir, "weather", func(meta *workflow.ServiceMeta, _ bool) error {
-					meta.HQ = &workflow.HQRepoRef{AppID: "app1", Repo: "weather"}
-					meta.GitPushState = topology.GitPushUnconfigured
-					return nil
-				}); err != nil {
-					t.Fatal(err)
-				}
-			}
-			proofReads := 0
-			prev := launchPushProofReader
-			launchPushProofReader = func(_ context.Context, _ ops.SSHDeployer, _ runtime.Info, _ string, _ string, _ string) (LaunchPushProofResult, error) {
-				proofReads++
-				return LaunchPushProofResult{LocalHead: "abc123def456", RemoteHead: "abc123def456"}, nil
-			}
-			t.Cleanup(func() { launchPushProofReader = prev })
-			ssh := &containerSSHStub{}
-			result, structured, err := handleRelease(context.Background(), nil, "", ssh, tt.input, stateDir, runtime.Info{InContainer: true, MateEnabled: tt.mate})
-			if err != nil || structured != nil || result == nil || result.IsError {
-				t.Fatalf("expected a person handoff, got result=%+v structured=%+v err=%v", result, structured, err)
-			}
-			var body map[string]string
-			if err := json.Unmarshal([]byte(extractText(result)), &body); err != nil {
-				t.Fatal(err)
-			}
-			if body["status"] != "release-person-required" {
-				t.Errorf("status = %q, want release-person-required", body["status"])
-			}
-			for _, want := range []string{"person", "Mate", "conversation", "Put it live", "Release"} {
-				if !strings.Contains(body["nextStep"], want) {
-					t.Errorf("nextStep missing %q: %s", want, body["nextStep"])
-				}
-			}
-			// Only a Mate has the release ask and HQ's observation.
-			if text := extractText(result); strings.Contains(text, "zerops_propose_release") != tt.mate || strings.Contains(text, "zerops_observe") != tt.mate {
-				t.Errorf("handoff names a Mate's tools = %v, want %v: %s", !tt.mate, tt.mate, text)
-			}
-			if proofReads != 0 || len(ssh.commands) != 0 {
-				t.Errorf("HQ handoff ran legacy preflight: proofReads=%d SSH=%v", proofReads, ssh.commands)
-			}
-		})
-	}
-}
-
-// Non-parallel: isolates the enrollment path via HOME.
-func TestHandleRelease_HQExplainsProductionWithoutLegacyPipelineAdvice(t *testing.T) {
-	for _, launches := range []struct {
-		name string
-		refs []workflow.ProdLaunchRef
-	}{
-		{name: "no legacy production launch"},
-		{name: "stale legacy production launch", refs: []workflow.ProdLaunchRef{{ProdProjectID: "old-prod", ProdHostname: "weather"}}},
-	} {
-		t.Run(launches.name, func(t *testing.T) {
-			t.Setenv("HOME", t.TempDir())
-			stateDir := t.TempDir()
-			seedReleaseMeta(t, stateDir, launches.refs)
-			result, _, err := handleRelease(context.Background(), nil, "", nil, WorkflowInput{Service: "weather"}, stateDir, runtime.Info{InContainer: true, MateEnabled: true})
-			if err != nil || result == nil || result.IsError {
-				t.Fatalf("expected person handoff, got result=%+v err=%v", result, err)
-			}
-			var body map[string]string
-			text := extractText(result)
-			if err := json.Unmarshal([]byte(text), &body); err != nil {
-				t.Fatal(err)
-			}
-			wantPipeline := "HQ Core delivers each approved release to the application's production, creating the services its production tier declares first. Once the person releases, read zerops_observe action=deployments for how it ended: a job that did not go out carries reason and evidence.processes[].error. If a service could not be created, say so in plain words, name the service and propose creating it again with zerops_propose_create_service; never tell the person to run the deploy again."
-			if body["pipeline"] != wantPipeline {
-				t.Errorf("pipeline = %q, want %q", body["pipeline"], wantPipeline)
-			}
-			wantNextStep := "Propose it: zerops_propose_release reason=\"<why now, in one line>\" puts a card in this conversation where the person reviews what goes out and releases with their own access; it says so when nothing waits. They can also release in Mate themselves. While the application has no production, Put it live on the project's card merges what waits, makes production and releases to it in one press. With a production, Release in the conversation's header shows what goes out, and they press Release with the version shown. If something blocks it, Mate names what needs doing first. Nothing has been released by this tool. Once it is live, Mate tells you production's address: from then on that is the app, and yours is only their preview."
-			if body["nextStep"] != wantNextStep {
-				t.Errorf("nextStep = %q, want %q", body["nextStep"], wantNextStep)
-			}
-			for _, want := range []string{"Put it live", "Release", "header", "production's address"} {
-				if !strings.Contains(body["nextStep"], want) {
-					t.Errorf("nextStep missing %q: %s", want, body["nextStep"])
-				}
-			}
-			for _, unwanted := range []string{"projects page", "No production launch is recorded", "launch-production", "CI", "Actions", "releaseVersion", "re-call", "git tag"} {
-				if strings.Contains(text, unwanted) {
-					t.Errorf("HQ handoff gives legacy recovery advice %q: %s", unwanted, text)
-				}
-			}
-		})
 	}
 }

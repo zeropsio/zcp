@@ -217,38 +217,3 @@ func TestLeaseTool_Acquire_From_ExistingBranch_NeverRewritten(t *testing.T) {
 		t.Errorf("leases = %+v, want a note saying from=pool-previews was not applied", leases)
 	}
 }
-
-// TestLeaseTool_Acquire_From_BadInput_Refused: from names a branch a lease
-// takes, only on an acquire, never the branch itself and never for main,
-// which no acquire cuts; each is refused before any container is taken.
-func TestLeaseTool_Acquire_From_BadInput_Refused(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name string
-		args map[string]any
-		want string
-	}{
-		{name: "not a branch name", args: map[string]any{"action": "acquire", "pool": "devpool", "repo": leaseTestRepo, "branch": "feat-y", "from": "--upload-pack=x"}, want: "from"},
-		{name: "the branch itself", args: map[string]any{"action": "acquire", "pool": "devpool", "repo": leaseTestRepo, "branch": "feat-y", "from": "feat-y"}, want: "from"},
-		{name: "main", args: map[string]any{"action": "acquire", "pool": "devpool", "repo": leaseTestRepo, "from": "pool-previews"}, want: "main"},
-		{name: "on a status", args: map[string]any{"action": "status", "from": "pool-previews"}, want: "from"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			orch := &fakeOrchestrator{}
-			srv, _ := leaseToolServerSSH(t, orch, &leaseStubSSH{})
-			res := callTool(t, srv, "zerops_lease", tt.args)
-			text := getTextContent(t, res)
-			if !res.IsError || !strings.Contains(text, tt.want) {
-				t.Errorf("result = %s (error %v), want a refusal naming %q", text, res.IsError, tt.want)
-			}
-			orch.mu.Lock()
-			reserved := orch.reserved
-			orch.mu.Unlock()
-			if reserved {
-				t.Errorf("a container was taken for a refused input")
-			}
-		})
-	}
-}

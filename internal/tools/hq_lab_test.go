@@ -993,17 +993,6 @@ func (f *fakeHQ) closeChange(repo string, number int) {
 	f.writeRefs()
 }
 
-// landWith is HQ closing the Mate's change number in appdev because change
-// with's landing on main carried every commit of it: closed at its head,
-// naming with, with no squash of its own.
-func (f *fakeHQ) landWith(number, with int) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	change := f.find(f.appID, "appdev", number, hq.ChangeOpen)
-	change.State, change.Head, change.LandedWith = hq.ChangeClosed, f.branchHead(f.t.Context(), change), with
-	f.writeRefs()
-}
-
 // moveMate is HQ now holding the Mate in another application.
 func (f *fakeHQ) moveMate(app string) {
 	f.mu.Lock()

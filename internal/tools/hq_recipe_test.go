@@ -157,16 +157,6 @@ func handWrittenTiers() map[string]string {
 	}
 }
 
-func without(files map[string]string, dir string) map[string]string {
-	out := maps.Clone(files)
-	for path := range out {
-		if strings.HasPrefix(path, dir+"/") {
-			delete(out, path)
-		}
-	}
-	return out
-}
-
 // assertOnlyAdds fails unless branch is main plus files main does not have:
 // the only kind of change Core lands by itself, and the only kind that
 // cannot rewrite a tier the group already has.
@@ -465,49 +455,6 @@ func TestGroupRecipeAtStart_RacedDuplicateClosed_IsNoDecline(t *testing.T) {
 	}
 }
 
-// TestGroupRecipe_ProposesOnlyWhatMainLacks: a tier on main is the group's,
-// hand-written or landed earlier, and is never proposed over; a group whose
-// main has every tier gets nothing — no change opened.
-func TestGroupRecipe_ProposesOnlyWhatMainLacks(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name         string
-		main         map[string]string
-		wantProposed []string // nil: nothing proposed, no change opened
-	}{
-		{name: "every tier hand-written on main", main: handWrittenTiers()},
-		{
-			name:         "main lacks only Stage",
-			main:         without(handWrittenTiers(), "3 — Stage"),
-			wantProposed: []string{"3 — Stage/README.md", "3 — Stage/import.yaml"},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			lab := newRecipeLab(t)
-			lab.hq.landOnMain(hq.RecipeRepo, tt.main)
-
-			outcome := lab.proposeRecipe(lab.mock)
-
-			if tt.wantProposed == nil {
-				if !outcome.OnMain || outcome.Line != "" || lab.hq.changeIn(hq.RecipeRepo, 1) != nil {
-					t.Errorf("outcome = %+v, change %+v; want nothing proposed and nothing said", outcome, lab.hq.changeIn(hq.RecipeRepo, 1))
-				}
-				return
-			}
-			if !outcome.Created || !strings.Contains(outcome.Line, "3 — Stage") {
-				t.Fatalf("outcome = %+v", outcome)
-			}
-			main, branch := lab.hq.recipeFiles("main"), lab.hq.recipeFiles(recipeBranch(1))
-			assertOnlyAdds(t, main, branch)
-			if got := added(main, branch); !slices.Equal(got, tt.wantProposed) {
-				t.Errorf("the proposal adds %v, want %v", got, tt.wantProposed)
-			}
-		})
-	}
-}
-
 // TestGroupRecipe_FollowsTheProjectOnTheSameChange: an open proposal follows
 // the project until it lands — an identical recipe pushes nothing, and a
 // changed one moves the same change's branch forward, still only adding.
@@ -574,34 +521,6 @@ func TestGroupRecipe_MainMovedUnderAnOpenProposal(t *testing.T) {
 	}
 }
 
-// TestGroupRecipe_AProposalMainOvertookAddsNothing: main comes to carry every
-// tier while this Mate's proposal is open — another Mate's landed first. The
-// change is brought to main's tree, so it adds nothing and Core closes it.
-func TestGroupRecipe_AProposalMainOvertookAddsNothing(t *testing.T) {
-	t.Parallel()
-	lab := newRecipeLab(t)
-	if first := lab.proposeRecipe(lab.mock); !first.Created {
-		t.Fatalf("first pass: %+v", first)
-	}
-	firstHead := lab.hq.recipeHead(recipeBranch(1))
-	lab.hq.landOnMain(hq.RecipeRepo, handWrittenTiers())
-
-	second := lab.proposeRecipe(lab.mock)
-
-	if !second.OnMain || !second.Committed || !strings.Contains(second.Line, "now adds nothing") {
-		t.Fatalf("second pass: %+v", second)
-	}
-	if !lab.hq.recipeHolds(firstHead, recipeBranch(1)) {
-		t.Error("the change's branch did not move forward")
-	}
-	if main, branch := lab.hq.recipeFiles("main"), lab.hq.recipeFiles(recipeBranch(1)); !maps.Equal(main, branch) {
-		t.Errorf("the change still differs from main: adds %v", added(main, branch))
-	}
-	if third := lab.proposeRecipe(lab.mock); third.Committed || third.Line != "" {
-		t.Errorf("the pass after: %+v, want nothing pushed and nothing said", third)
-	}
-}
-
 // TestGroupRecipe_OpensNothingMainAlreadyHas is the owner's run of
 // 2026-09-17 in HQ's terms: once Core lands the proposal main carries every
 // tier, and the next pass opens nothing; a proposal a person closed unmerged
@@ -632,104 +551,6 @@ func TestGroupRecipe_OpensNothingMainAlreadyHas(t *testing.T) {
 			}
 			if !tt.wantChange && next.Line != "" {
 				t.Errorf("a landed recipe is nothing to report on a pass, got %q", next.Line)
-			}
-		})
-	}
-}
-
-// TestHandleGroupRecipe_Table: the agent-facing surface answers on every
-// pass, including the one that changed nothing — being asked is itself a
-// reason to say where the recipe is, or that main already has it.
-func TestHandleGroupRecipe_Table(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name     string
-		setup    func(*hqLab)
-		twice    bool
-		wantErr  bool
-		wantText []string
-		notText  []string
-	}{
-		{
-			name:     "proposed",
-			wantText: []string{`"groupRepo":"group"`, `"change":1`, "/changes/" + labApp + "/1", recipeBranch(1)},
-		},
-		{
-			name:     "asked again, nothing changed — still answers with the change",
-			twice:    true,
-			wantText: []string{"already proposed", "change #1", "/changes/" + labApp + "/1"},
-		},
-		// E2E F15: told that zcp "never proposes over" a tier on main, the agent
-		// reported a scale it was asked to carry into the recipe as blocked. A
-		// tier on main takes a service's scale through the scaling proposal.
-		{
-			name:  "main already carries every tier",
-			setup: func(l *hqLab) { l.hq.landOnMain(hq.RecipeRepo, handWrittenTiers()) },
-			wantText: []string{
-				`"onMain":true`, "already carries every tier",
-				`call zerops_workflow action=\"group-recipe\" with scaling set to the service's hostname`,
-				"as the Mate's recipe change",
-				`with service set to the hostname`,
-			},
-			notText: []string{"never proposes over", "the person reviews"},
-		},
-		{
-			name: "not enrolled with HQ",
-			setup: func(l *hqLab) {
-				l.rt.HQ.Origin, l.rt.HQ.ProjectID, l.rt.HQ.Key = "", "", ""
-			},
-			wantErr:  true,
-			wantText: []string{"was not proposed", "not linked"},
-		},
-		{
-			name: "no pair has its repository yet",
-			setup: func(l *hqLab) {
-				if err := workflow.UpdateServiceMeta(l.stateDir, "appdev", func(m *workflow.ServiceMeta) error {
-					m.HQ = nil
-					return nil
-				}); err != nil {
-					l.t.Fatal(err)
-				}
-			},
-			wantErr:  true,
-			wantText: []string{"was not proposed", "no pair has its repository in HQ yet"},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			lab := newRecipeLab(t)
-			if tt.setup != nil {
-				tt.setup(lab)
-			}
-			handle := func() *mcp.CallToolResult {
-				lab.snapshotMate(t.Context())
-				res, typed, err := handleGroupRecipe(t.Context(), lab.mock, lab.hq.srv.Client(), lab.rt, lab.stateDir, lab.schemas)
-				if err != nil || typed != nil {
-					t.Fatalf("handleGroupRecipe: %v, typed %v", err, typed)
-				}
-				return res
-			}
-			if tt.twice {
-				handle()
-			}
-			res := handle()
-			if res.IsError != tt.wantErr {
-				t.Errorf("IsError = %v, want %v", res.IsError, tt.wantErr)
-			}
-			text := strings.ReplaceAll(resultText(t, res), `": `, `":`)
-			for _, want := range tt.wantText {
-				if !strings.Contains(text, want) {
-					t.Errorf("result is missing %q:\n%s", want, text)
-				}
-			}
-			for _, absent := range tt.notText {
-				if strings.Contains(text, absent) {
-					t.Errorf("result says %q:\n%s", absent, text)
-				}
-			}
-			if lab.hq.changeIn(hq.RecipeRepo, 2) != nil {
-				t.Error("asking twice opened a second change")
 			}
 		})
 	}

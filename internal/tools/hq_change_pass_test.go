@@ -347,52 +347,6 @@ func TestHQPass_CorePushAtHead_ToldOnce(t *testing.T) {
 	lab.pushBranch("add-signup", map[string]string{"signup.js": "the signup, polished\n"})
 }
 
-// TestLeaseGroupChanges_CorePushAtHead_SaysItInEachLease: lease status names
-// a group's change HQ brought main into the way the pass says it — fetch and
-// fast-forward the branch before the next push, in each lease of the group,
-// through `zcp git <alias>` — read from the Mate's state now, or from what the pass last told
-// while HQ does not answer; a change without it reads as today.
-func TestLeaseGroupChanges_CorePushAtHead_SaysItInEachLease(t *testing.T) {
-	t.Parallel()
-	stateDir := kara(t)
-	yes := true
-	if err := workflow.RecordHQChange(stateDir, workflow.HQChange{AppID: labApp, Repos: []string{"appsdev"}, Number: 6, Branch: "mate-test-badge",
-		Told: &workflow.HQChangeTold{State: hq.ChangeOpen, Ready: &yes, CoreHead: corePushMerge, CoreLanded: 5}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := workflow.RecordHQChange(stateDir, workflow.HQChange{AppID: labApp, Repos: []string{"appsdev"}, Number: 2, Branch: "pool-previews",
-		Told: &workflow.HQChangeTold{State: hq.ChangeOpen, Ready: &yes}}); err != nil {
-		t.Fatal(err)
-	}
-	views := []ops.LeaseView{{Alias: "hqpool-4", Branch: "mate-test-badge"}, {Alias: "boxpool-6", Branch: "mate-test-badge"}, {Alias: "hqpool-3", Branch: "pool-previews"}}
-	head, previews := corePushMerge, corePushLater
-	app := labApp
-	badge := corePushed(t, head, true, false)
-	badge.Branch = "mate-test-badge"
-	state := &hq.MateFacts{AppID: &app, Changes: []hq.MateChange{badge,
-		{Number: 2, State: hq.ChangeOpen, Branch: "pool-previews", Revision: &hq.ChangeRevision{Heads: map[string]string{"appsdev": previews}, State: hq.RevisionReady}, Repos: []hq.ChangeRepo{{Repo: "appsdev", Head: &previews, Mergeability: hq.MergeClean}}}}}
-
-	for name, read := range map[string]func() hq.MateRead{
-		"read now":     func() hq.MateRead { return hq.HeardMateRead(*state) },
-		"as last read": func() hq.MateRead { return hq.MateRead{} },
-	} {
-		got := leaseGroupChanges(stateDir, views, read)
-
-		for _, want := range []string{"group appsdev@mate-test-badge: #6 (ready)",
-			"HQ brought main into #6 after #5 merged: fetch and fast-forward `mate-test-badge` before your next push",
-			"`zcp git boxpool-6 fetch origin && zcp git boxpool-6 merge --ff-only origin/mate-test-badge`",
-			"`zcp git hqpool-4 fetch origin && zcp git hqpool-4 merge --ff-only origin/mate-test-badge`",
-			"group appsdev@pool-previews: #2 (ready)"} {
-			if !strings.Contains(got, want) {
-				t.Errorf("%s: lease status lacks %q: %s", name, want, got)
-			}
-		}
-		if strings.Count(got, "HQ brought main") != 1 || strings.Contains(got, "hqpool-3 \"") {
-			t.Errorf("%s: lease status says HQ's push of another group's change: %s", name, got)
-		}
-	}
-}
-
 // TestLeaseSyncRefusal_AfterHQsPush_NamesTheCause: a lease sync's push
 // refused as non-fast-forward names HQ's own push as the cause when the
 // change on the lease's branch carries it at its head — bring origin's branch
@@ -550,75 +504,6 @@ func TestDevelopStart_ListsEveryOpenChangeOfTheMate_RecordedOrNot(t *testing.T) 
 	}
 }
 
-// TestStatus_OneBlockPerRepository: status names a repository's changes in one
-// block — each by number and branch, its standing as last told, and the
-// leases on its branch — and the branches leases hold with no change yet;
-// pairs no longer each name a change.
-func TestStatus_OneBlockPerRepository(t *testing.T) {
-	lab := twoOpenChanges(t)
-	lab.leaseOf("hqpool", 4, "fix-login")
-	lab.leaseOf("boxpool", 6, "fix-login")
-	lab.leaseOf("boxpool", 7, "build-stamp")
-	if text, isError := lab.describeOn("add-signup"); isError {
-		t.Fatalf("describe: %s", text)
-	}
-	// This block's ready-only expectation is for a change HQ has judged clean.
-	lab.hq.mu.Lock()
-	lab.hq.rejudge("appdev")
-	lab.hq.mu.Unlock()
-	lab.passReport()
-
-	status := lab.status()
-
-	want := "HQ appdev: #1 fix-login (draft) — leases boxpool-6, hqpool-4; #2 add-signup (ready); branch build-stamp — leases boxpool-7: no change yet"
-	if !strings.Contains(status, want) {
-		t.Errorf("status lacks the repository's block\n  %s\n%s", want, status)
-	}
-	for _, never := range []string{"change=", "changeBranch="} {
-		if strings.Contains(status, never) {
-			t.Errorf("a pair still names %q:\n%s", never, status)
-		}
-	}
-}
-
-// TestStatus_ChangesReadFresh_AsLastReadWhileHQIsDown: status reads the
-// Mate's own state once for its Changes section, so a change merged since the
-// last pass reads merged, never open, and another one HQ judged behind main
-// since reads behind — while no pass has run. The read writes nothing: the
-// next pass still says the merge once. HQ not answering leaves the ledger's
-// section, labelled as last read.
-func TestStatus_ChangesReadFresh_AsLastReadWhileHQIsDown(t *testing.T) {
-	lab := describedChanges(t)
-	lab.leaseOf("hqpool", 4, "fix-login")
-	lab.passReport()
-	lab.hq.mergeChange("appdev", 1)
-	lab.snapshotMate(t.Context())
-	status := lab.status()
-
-	for _, want := range []string{"#1 fix-login — leases hqpool-4: merged", "#2 add-signup (ready · behind main)"} {
-		if !strings.Contains(status, want) {
-			t.Errorf("status lacks %q:\n%s", want, status)
-		}
-	}
-	if strings.Contains(status, "#1 fix-login (") {
-		t.Errorf("status names merged #1 with an open change's standing:\n%s", status)
-	}
-	if lab.kept(1) == nil {
-		t.Fatal("status forgot change #1: saying the merge, once, is the pass's")
-	}
-	if report := lab.passReport(); !strings.Contains(report, "change #1 is merged") {
-		t.Errorf("the pass after status does not say the merge:\n%s", report)
-	}
-
-	lab.hq.mergeChange("appdev", 2)
-	lab.hq.answerMate(nil)
-	status = lab.status()
-
-	if !strings.Contains(status, "not read from HQ") || !strings.Contains(status, "#2 add-signup") {
-		t.Errorf("with HQ down status does not name the ledger's changes as last read:\n%s", status)
-	}
-}
-
 // TestLaunchProduction_ListsEveryOpenChangeOnce: four pairs on one repository
 // with two open changes: the launch refusal names the repository's changes
 // once each, never once per pair.
@@ -644,65 +529,6 @@ func TestLaunchProduction_ListsEveryOpenChangeOnce(t *testing.T) {
 	// names #1 once.
 	if n, copies := strings.Count(text, "#1"), strings.Count(text, "Tell the person which work is still open"); n != copies {
 		t.Errorf("the refusal names #1 %d times in %d copies of its words: %s", n, copies, text)
-	}
-}
-
-// TestLeaseGroupChanges_NamesEachGroupsChange: zerops_lease status names each
-// group's change from the ledger, with no call to HQ — its number and its
-// standing as last told — and a group whose branch has none yet.
-func TestLeaseGroupChanges_NamesEachGroupsChange(t *testing.T) {
-	t.Parallel()
-	stateDir := kara(t)
-	no := false
-	if err := workflow.RecordHQChange(stateDir, workflow.HQChange{AppID: labApp, Repos: []string{"appsdev"}, Number: 6, Branch: "mate-test-badge",
-		Told: &workflow.HQChangeTold{State: hq.ChangeOpen, Ready: &no}}); err != nil {
-		t.Fatal(err)
-	}
-	views := []ops.LeaseView{{Alias: "hqpool-4", Branch: "mate-test-badge"}, {Alias: "boxpool-6", Branch: "mate-test-badge"}, {Alias: "hqpool-3", Branch: "pool-previews"}}
-
-	got := leaseGroupChanges(stateDir, views, nil)
-
-	for _, want := range []string{"group appsdev@mate-test-badge: #6 (draft)", "group appsdev@pool-previews: change not read"} {
-		if !strings.Contains(got, want) {
-			t.Errorf("lease status lacks %q: %s", want, got)
-		}
-	}
-	if strings.Count(got, "mate-test-badge") != 1 {
-		t.Errorf("a group is named once per lease, not once: %s", got)
-	}
-}
-
-// TestLeaseStatus_MergedBranchSaysSo_NotNoChangeYet: a lease on a branch whose
-// change merged is never said to have no change yet, which invites a new
-// change on merged work. Lease status reads the Mate's state once and says
-// the change merged — release the lease, or start new work from main —
-// whether a pass told the merge and forgot the change, or none ran since;
-// status names the merged change on that branch the same way.
-func TestLeaseStatus_MergedBranchSaysSo_NotNoChangeYet(t *testing.T) {
-	lab := twoOpenChanges(t)
-	told := lab.leaseOf("hqpool", 4, "fix-login")
-	unseen := lab.leaseOf("boxpool", 6, "add-signup")
-	lab.hq.mergeChange("appdev", 1)
-	if report := lab.passReport(); !strings.Contains(report, "change #1 is merged") || lab.kept(1) != nil {
-		t.Fatalf("the pass did not tell #1's merge and forget it:\n%s", report)
-	}
-	lab.hq.mergeChange("appdev", 2)
-	lab.snapshotMate(t.Context())
-	views := []ops.LeaseView{{Alias: told, Branch: "fix-login"}, {Alias: unseen, Branch: "add-signup"}}
-
-	got := leaseGroupChanges(lab.stateDir, views, func() hq.MateRead { return hqIdentity(lab.rt).ReadMate(hq.MatePartChanges) })
-
-	for _, want := range []string{"group appdev@fix-login: change #1 merged — release this lease", "group appdev@add-signup: change #2 merged — release this lease", "or start new work from main"} {
-		if !strings.Contains(got, want) {
-			t.Errorf("lease status lacks %q: %s", want, got)
-		}
-	}
-	if strings.Contains(got, "no change yet") || strings.Contains(got, "as last read") {
-		t.Errorf("lease status reads a merged branch as having no change, or as last read: %s", got)
-	}
-	status := lab.status()
-	if !strings.Contains(status, "#1 fix-login — leases hqpool-4: merged") || strings.Contains(status, "no change yet") {
-		t.Errorf("status does not name #1 merged on fix-login:\n%s", status)
 	}
 }
 

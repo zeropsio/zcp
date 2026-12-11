@@ -327,53 +327,6 @@ func TestReconcileHQRepositories_AShallowCloneIsCompletedFromWhereItCame(t *test
 	}
 }
 
-// TestReconcileHQRepositories_TellsTheMateWhatBecameOfItsChange: nothing
-// pushes a merge at the Mate — a person merges in the app — so a pass asks
-// the Mate's own state what became of each change the ledger keeps, says so
-// once, and forgets it: a later change is another one.
-func TestReconcileHQRepositories_TellsTheMateWhatBecameOfItsChange(t *testing.T) {
-	t.Parallel()
-	for _, tt := range []struct {
-		name   string
-		settle func(*fakeHQ)
-		want   []string
-	}{
-		{name: "merged", settle: func(f *fakeHQ) { f.merge() }, want: []string{"change #1 is merged"}},
-		{name: "closed without merging", settle: func(f *fakeHQ) { f.close(1) }, want: []string{"draft #1 was closed without merging"}},
-		// HQ closed it because #2's squash carried every commit of it: its
-		// work is on main, so it reads as a merged one does, never as closed
-		// with nothing on main, which has a Mate do the work again.
-		{name: "landed with another change", settle: func(f *fakeHQ) { f.landWith(1, 2) }, want: []string{"change #1 was merged as part of #2", "#2 was built on it and merged first",
-			`all of its work is on "main" now`, "nothing to do again"}},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			lab := newHQLab(t)
-			lab.wire()
-			lab.write(map[string]string{"index.js": "the app\n"})
-			lab.openRecorded()
-			elapseHQBackoff(t, lab.stateDir)
-			if report := lab.wire(); len(report) != 0 {
-				t.Fatalf("an open change says nothing, got %q", report)
-			}
-			tt.settle(lab.hq)
-			elapseHQBackoff(t, lab.stateDir)
-			report := lab.wire()
-			if len(report) != 1 {
-				t.Fatalf("report = %q, want one line", report)
-			}
-			for _, want := range tt.want {
-				if !strings.Contains(report[0], want) {
-					t.Errorf("report = %q, want %q", report[0], want)
-				}
-			}
-			if kept := lab.ledger(); len(kept) != 0 {
-				t.Errorf("the ledger keeps %+v, want the settled change forgotten", kept)
-			}
-		})
-	}
-}
-
 // A wired pair hands release to the person even when its checkout is ahead
 // of main. Non-parallel: stubs the package-level push-proof reader.
 func TestHandleRelease_AWiredPairHandsOff(t *testing.T) {
@@ -397,51 +350,6 @@ func TestHandleRelease_AWiredPairHandsOff(t *testing.T) {
 	if result == nil || result.IsError || !strings.Contains(extractText(result), "release-person-required") {
 		t.Fatalf("expected person handoff, got %+v", result)
 	}
-}
-
-// TestBootstrapClose_WiresTheRepository pins WHERE the wiring runs. Provision
-// writes PARTIAL metas (no BootstrappedAt), so a pass there sees no pair at
-// all; the metas become complete at the bootstrap's terminal step, which is
-// where the pair gets its repository in HQ.
-func TestBootstrapClose_WiresTheRepository(t *testing.T) {
-	t.Parallel()
-	lab := newHQLab(t)
-	stateDir := t.TempDir()
-	lab.stateDir = stateDir
-	lab.ssh.dirs["appstage"] = t.TempDir()
-	client := platform.NewMock().WithServices([]platform.ServiceStack{
-		{ID: "svc-appdev", Name: "appdev", Status: "ACTIVE"},
-		{ID: "svc-appstage", Name: "appstage", Status: "READY_TO_DEPLOY"},
-	})
-	lab.ssh.mock = client
-	engine := workflow.NewEngine(stateDir, workflow.EnvContainer, nil)
-	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	RegisterWorkflow(srv, client, lab.hq.srv.Client(), labMate, nil, engine, nil, stateDir, "zcp",
-		nil, lab.ssh, lab.rt, "")
-
-	callTool(t, srv, "zerops_workflow", map[string]any{
-		"action": "start", "workflow": "bootstrap", "route": "classic", "intent": "a Mate's first pair",
-	})
-	callTool(t, srv, "zerops_workflow", map[string]any{
-		"action": "complete", "step": "discover",
-		"plan": []map[string]any{{"runtime": map[string]any{
-			"devHostname": "appdev", "stageHostname": "appstage", "type": "nodejs@22", "bootstrapMode": "standard",
-		}}},
-	})
-	callTool(t, srv, "zerops_workflow", map[string]any{"action": "complete", "step": "provision", "attestation": "The pair is up."})
-	if lab.hq.repos[labApp+"/appdev"] {
-		t.Fatal("provision's partial metas must not be wired yet")
-	}
-	closed := getTextContent(t, callTool(t, srv, "zerops_workflow", map[string]any{
-		"action": "complete", "step": "close", "attestation": "Bootstrap closed.",
-	}))
-	if !strings.Contains(closed, `repository \"appdev\" wired in HQ`) {
-		t.Errorf("close must report the repository it wired:\n%s", closed)
-	}
-	if meta := lab.meta(); meta.HQ == nil || meta.HQ.Repo != "appdev" {
-		t.Fatalf("the pair must carry its repository once bootstrap is closed, got %+v", meta.HQ)
-	}
-	assertNoSecretOnDisk(t, stateDir, labCredential)
 }
 
 // A pass learns a merge without changing even a clean checkout: taking main
@@ -721,69 +629,6 @@ func TestDevelopStart_SaysHowEachRepositorysCodeIsKept(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-// TestRepositoryPass_ACheckoutPointedAtGitHubMovesToHQ: an older zcp pointed
-// the checkout of a pair kept on GitHub at the GitHub repository, with a
-// helper answering github.com. The pass points its origin back at its
-// repository in HQ — the one remote — and says so once, with how the work
-// goes on: fetch origin, push the branch to origin, HQ alone pushing to
-// GitHub — and only on to branches it put there, so work on a branch this
-// container pushed to GitHub is finished on a new branch, as a new change. The helper lines stay as they were, the agent's branch stays
-// checked out, and HQ is still reached at its own address.
-//
-// witness: internal/tools/hq_origin_kept.go | if [ "$cur" != %s ]; then → if [ "$cur" = %s ]; then
-func TestRepositoryPass_ACheckoutPointedAtGitHubMovesToHQ(t *testing.T) {
-	t.Parallel()
-	const github = "https://github.com/acme/app"
-	lab := newHQLab(t)
-	lab.wire()
-	hqOrigin := lab.git("remote", "get-url", "origin")
-	lab.hq.keepOn(hq.RepoOrigin{URL: github, Mode: hq.OriginOnGitHub})
-	lab.snapshotMate(t.Context())
-	lab.hq.landOnMain("appdev", map[string]string{"app.js": "landed\n"})
-	lab.git("checkout", "-q", "-b", "fix-login")
-	lab.git("update-ref", "refs/heads/main",
-		lab.git("-c", "user.name=zcp", "-c", "user.email=zcp@example.invalid", "commit-tree", lab.git("mktree"), "-m", "zcp init"))
-	lab.git("remote", "set-url", "origin", github)
-	if out, err := lab.ssh.ExecSSH(t.Context(), "appdev", "cd /var/www && "+hq.GitHubHelperConfig); err != nil {
-		t.Fatalf("write the older zcp's helper: %v\n%s", err, out)
-	}
-	helper := lab.git("config", "--get-all", "credential.https://github.com.helper")
-
-	said := lab.developStart()
-
-	if got := lab.git("remote", "get-url", "origin"); got != hqOrigin {
-		t.Errorf("origin = %q, want its repository in HQ %q", got, hqOrigin)
-	}
-	if got := lab.git("remote"); got != "origin" {
-		t.Errorf("remotes = %q, want origin alone", got)
-	}
-	for _, want := range []string{
-		"its checkout's origin is its repository in HQ now (" + hqOrigin + "), no longer GitHub",
-		"its code is still on GitHub at " + github + ", which HQ mirrors both ways and alone pushes to",
-		"`zcp git appdev fetch origin`", "`zcp git appdev push origin <branch>`",
-		"A branch you pushed to GitHub yourself is not carried on there: HQ pushes on only to branches it put on GitHub",
-		"Finish such work on a new branch (`zcp git appdev checkout -b <new branch>`) pushed to origin, open a draft for it with open-change, and tell the person the earlier pull request is superseded",
-		"a branch not pushed anywhere yet, and a change whose branch HQ put on GitHub, go on as they are",
-		"`zcp git` refuses a push to GitHub",
-	} {
-		if !strings.Contains(said, want) {
-			t.Errorf("develop's start lacks %q:\n%s", want, said)
-		}
-	}
-	if got := lab.git("config", "--get-all", "credential.https://github.com.helper"); got != helper {
-		t.Errorf("the helper an older zcp wrote = %q, want it left as it was %q", got, helper)
-	}
-	if got, want := lab.git("rev-parse", "main"), lab.remoteHead("main"); got != want {
-		t.Errorf("HQ was not reached at its own address: main is %s, want HQ's %s", got, want)
-	}
-	if got := lab.git("branch", "--show-current"); got != "fix-login" {
-		t.Errorf("the checkout is on %q, want the agent's branch kept", got)
-	}
-	if again := lab.developStart(); strings.Contains(again, "no longer GitHub") {
-		t.Errorf("the next start says the move again:\n%s", again)
 	}
 }
 

@@ -14,14 +14,13 @@ import (
 	"github.com/zeropsio/zcp/internal/runtime"
 )
 
-// leaseToolServerIn is leaseToolServerSSH for the runtime rt, answering the
-// mock platform too.
-func leaseToolServerIn(t *testing.T, rt runtime.Info, ssh ops.SSHDeployer) (srv *mcp.Server, stateDir string, mock *platform.Mock) {
+// leaseToolServerIn is leaseToolServerSSH for the runtime rt.
+func leaseToolServerIn(t *testing.T, rt runtime.Info, ssh ops.SSHDeployer) (srv *mcp.Server, stateDir string) {
 	t.Helper()
 	hs := httptest.NewServer(&fakeOrchestrator{})
 	t.Cleanup(hs.Close)
 	stateDir = t.TempDir()
-	mock = platform.NewMock().
+	mock := platform.NewMock().
 		WithProject(&platform.Project{ID: "proj-1", Name: "proj"}).
 		WithServices([]platform.ServiceStack{
 			{ID: "svc-pool", Name: "devpool", Status: "ACTIVE", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1", ServiceStackTypeCategoryName: "USER"}},
@@ -30,7 +29,7 @@ func leaseToolServerIn(t *testing.T, rt runtime.Info, ssh ops.SSHDeployer) (srv 
 	factory := func(_, token string) ops.SwarmAPI { return platform.NewSwarmClient(hs.URL, token, hs.Client()) }
 	srv = mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
 	registerLeaseTool(t, srv, mock, "proj-1", stateDir, factory, nil, ssh, rt)
-	return srv, stateDir, mock
+	return srv, stateDir
 }
 
 // serviceEnvVar is the variable key serviceID holds on mock.

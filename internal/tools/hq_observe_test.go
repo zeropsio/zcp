@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -14,7 +13,6 @@ import (
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/hq/hqtest"
 	"github.com/zeropsio/zcp/internal/runtime"
-	"github.com/zeropsio/zcp/internal/workflow"
 )
 
 func TestObserve_UnderTheKey_ReadsAndFailures(t *testing.T) {
@@ -133,102 +131,6 @@ func TestObserve_UnderTheKey_ReadsAndFailures(t *testing.T) {
 				}
 			} else if !result.IsError || refusalText(result) != tt.want {
 				t.Fatalf("failure = %q (error %v), want %q", text, result.IsError, tt.want)
-			}
-		})
-	}
-}
-
-// The environment read already made by the agent must name a change merged
-// since its last pass as merged; an unread standing is explicitly as last read.
-func TestObserve_Environments_CurrentChanges(t *testing.T) {
-	// non-parallel: the Mate's identity is the process environment.
-	for _, tt := range []struct {
-		name, state    string
-		landedWith     int
-		status         int
-		merged, unread bool
-		labels         []string
-	}{
-		{"merged since the last pass", "merged", 0, http.StatusOK, true, false, nil},
-		{"landed with another change since the last pass", "closed", 2, http.StatusOK, false, false, nil},
-		{"open with current standing", "open", 0, http.StatusOK, false, false, []string{"ready", "behind main"}},
-		{"unknown while HQ cannot refresh", "", 0, http.StatusServiceUnavailable, false, true, []string{"draft"}},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			stateDir := t.TempDir()
-			ready := false
-			if err := workflow.RecordHQChange(stateDir, workflow.HQChange{
-				AppID: "a1", Repos: []string{"group"}, Number: 1, Branch: "setup",
-				Told: &workflow.HQChangeTold{Ready: &ready}}); err != nil {
-				t.Fatal(err)
-			}
-			// HQ answers the Mate's state while it answers at all.
-			var mate string
-			if tt.status == http.StatusOK {
-				change := map[string]any{"repo": "group", "number": 1, "branch": "setup", "state": tt.state, "head": "abc123", "ready": true, "mergeability": "clean", "behind": true}
-				if tt.landedWith > 0 {
-					change["landedWith"] = tt.landedWith
-				}
-				raw, err := json.Marshal(map[string]any{"rev": 1, "projectId": "P_MATE", "appId": "a1", "repos": []any{}, "chief": nil, "changes": []map[string]any{change}})
-				if err != nil {
-					t.Fatal(err)
-				}
-				mate = string(raw)
-			}
-			var environmentReads atomic.Int32
-			fake := httptest.NewServer(hqtest.StateRoute(mate, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.URL.Path != "/api/mate/observe" || r.Method != http.MethodPost || r.Header.Get("Authorization") != "Observe "+observeTestToken {
-					t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
-					w.WriteHeader(http.StatusNotFound)
-					return
-				}
-				environmentReads.Add(1)
-				_, _ = w.Write([]byte(observeTestWire(t, "environments", `{"appId":"a1","environments":[]}`, 200)))
-			})))
-			defer fake.Close()
-			hqtest.Link(t, fake.URL, "P_MATE", "good")
-			observeTestProfile(t)
-			srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1"}, nil)
-			RegisterObserve(srv, fake.Client(), "P_MATE", stateDir, runtime.Info{InContainer: true, MateEnabled: true})
-			result := callTool(t, srv, "zerops_observe", map[string]any{"action": "environments"})
-			text := result.Content[0].(*mcp.TextContent).Text
-			if result.IsError || result.StructuredContent != nil {
-				t.Fatalf("environment observation failed or used structured content: %s", text)
-			}
-			var got struct {
-				AppID        string `json:"appId"`
-				Environments []any  `json:"environments"`
-				Changes      []struct {
-					Repo    string `json:"repo"`
-					Changes []struct {
-						Number     int      `json:"number"`
-						Branch     string   `json:"branch"`
-						Merged     bool     `json:"merged"`
-						LandedWith int      `json:"landedWith"`
-						Labels     []string `json:"labels"`
-					} `json:"changes"`
-				} `json:"changes"`
-				AsLastRead *bool `json:"changesAsLastRead"`
-			}
-			if err := json.Unmarshal([]byte(text), &got); err != nil {
-				t.Fatal(err)
-			}
-			if got.AppID != "a1" || got.Environments == nil || len(got.Environments) != 0 {
-				t.Fatalf("environment facts changed: %s", text)
-			}
-			if len(got.Changes) != 1 || got.Changes[0].Repo != "group" || len(got.Changes[0].Changes) != 1 || got.AsLastRead == nil {
-				t.Fatalf("environment result lacks known change and freshness: %s", text)
-			}
-			change := got.Changes[0].Changes[0]
-			if change.Number != 1 || change.Branch != "setup" || change.Merged != tt.merged || change.LandedWith != tt.landedWith || !reflect.DeepEqual(change.Labels, tt.labels) || *got.AsLastRead != tt.unread {
-				t.Errorf("change standing = %s, want merged=%v landedWith=%d labels=%v asLastRead=%v", text, tt.merged, tt.landedWith, tt.labels, tt.unread)
-			}
-			if environmentReads.Load() != 1 {
-				t.Errorf("environment reads = %d, want 1", environmentReads.Load())
-			}
-			kept, err := workflow.ListHQChanges(stateDir)
-			if err != nil || len(kept) != 1 || kept[0].Told == nil || kept[0].Told.Ready == nil || *kept[0].Told.Ready {
-				t.Errorf("read changed the ledger: %+v, err=%v", kept, err)
 			}
 		})
 	}

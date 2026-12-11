@@ -105,7 +105,7 @@ func TestLeaseTool_AcquireCredentialFailure_ContractByMate(t *testing.T) {
 				srv, _, _ := groupLeaseServerSSHIn(t, ssh, credentialRT(tt.mate))
 				res = callTool(t, srv, "zerops_lease", map[string]any{"action": "acquire", "pools": []string{"webpool", "hqpool"}, "repo": leaseTestRepo, "branch": "feat-x"})
 			} else {
-				srv, _, _ := leaseToolServerIn(t, credentialRT(tt.mate), ssh)
+				srv, _ := leaseToolServerIn(t, credentialRT(tt.mate), ssh)
 				res = callTool(t, srv, "zerops_lease", map[string]any{"action": "acquire", "pool": "devpool", "repo": leaseTestRepo, "branch": "feature"})
 			}
 			text := getTextContent(t, res)
