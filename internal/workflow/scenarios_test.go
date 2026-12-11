@@ -1473,6 +1473,16 @@ func TestScenario_PinCoverage_AllAtomsReachable(t *testing.T) {
 			},
 			WorkSession: &WorkSessionSummary{Intent: "diverse managed deps", Services: []string{"appdev"}},
 		}},
+
+		// A Mate's project whose part is a dev pool: its idle entry and its edit.
+		{"mate/idle/dev-pool", StateEnvelope{
+			Phase: PhaseIdle, Environment: EnvContainer, Mate: true, IdleScenario: IdleBootstrapped,
+			Services: []ServiceSnapshot{fixSnapPool("partpool", "swarm@1")},
+		}},
+		{"mate/develop-edit/dev-pool", StateEnvelope{
+			Phase: PhaseDevelopEdit, Environment: EnvContainer, Mate: true,
+			Services: []ServiceSnapshot{fixSnapPool("partpool", "swarm@1")},
+		}},
 	}
 
 	var union []MatchedRender
@@ -1613,6 +1623,11 @@ func TestScenario_PinCoverage_AllAtomsReachable(t *testing.T) {
 		"pool-migrate-env",
 		"pool-migrate-image",
 		"pool-migrate-retire",
+		// a Mate's dev pool — the two mate envelopes above.
+		"idle-dev-pool-entry-mate",
+		"develop-edit",
+		"develop-dev-pool-mate",
+		"develop-mate-accept",
 	)
 }
 

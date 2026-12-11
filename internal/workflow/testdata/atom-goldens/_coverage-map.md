@@ -50,12 +50,12 @@ Atoms with zero scenarios are flagged `TODO: explicit decision required` — Pha
 | `develop-deploy-files-self-deploy` | 5 | develop/failure-tier-3, develop/first-deploy-dev-dynamic-container, develop/first-deploy-recipe-implicit-standard, develop/first-deploy-unset-decision, develop/standup-stage-out-of-scope |
 | `develop-deploy-modes` | 5 | develop/failure-tier-3, develop/first-deploy-dev-dynamic-container, develop/first-deploy-recipe-implicit-standard, develop/first-deploy-unset-decision, develop/standup-stage-out-of-scope |
 | `develop-dev-pool` | 1 | develop/dev-pool-dev-service |
-| `develop-dev-pool-mate` | 0 | TODO: explicit decision required (scenario or `coverageExempt:` frontmatter) |
+| `develop-dev-pool-mate` | 1 | develop/mate-edit-dev-pool |
 | `develop-dev-server-reason-codes` | 3 | develop/dev-pool-dev-service, develop/multi-service-scope-narrow, develop/steady-dev-auto-container |
 | `develop-dev-server-triage` | 3 | develop/dev-pool-dev-service, develop/multi-service-scope-narrow, develop/steady-dev-auto-container |
 | `develop-dynamic-runtime-start-container` | 13 | develop/dev-pool-dev-service, develop/failure-tier-3, develop/first-deploy-dev-dynamic-container, develop/first-deploy-unset-decision, develop/git-push-broken, develop/git-push-configured-webhook, develop/monorepo-three-parts, develop/multi-service-scope-narrow, develop/post-adopt-standard-unset, develop/standard-auto-pair, develop/standup-dev-deployed-wired, develop/standup-stage-out-of-scope, develop/steady-dev-auto-container |
 | `develop-dynamic-runtime-start-local` | 0 | TODO: explicit decision required (scenario or `coverageExempt:` frontmatter) |
-| `develop-edit` | 0 | TODO: explicit decision required (scenario or `coverageExempt:` frontmatter) |
+| `develop-edit` | 1 | develop/mate-edit-dev-pool |
 | `develop-env-cheatsheet-sql` | 1 | develop/first-deploy-recipe-implicit-standard |
 | `develop-env-var-channels` | 5 | develop/failure-tier-3, develop/first-deploy-dev-dynamic-container, develop/first-deploy-recipe-implicit-standard, develop/first-deploy-unset-decision, develop/standup-stage-out-of-scope |
 | `develop-env-var-model` | 5 | develop/failure-tier-3, develop/first-deploy-dev-dynamic-container, develop/first-deploy-recipe-implicit-standard, develop/first-deploy-unset-decision, develop/standup-stage-out-of-scope |
@@ -81,7 +81,7 @@ Atoms with zero scenarios are flagged `TODO: explicit decision required` — Pha
 | `develop-local-env-channels` | 0 | TODO: explicit decision required (scenario or `coverageExempt:` frontmatter) |
 | `develop-local-env-troubleshoot` | 0 | TODO: explicit decision required (scenario or `coverageExempt:` frontmatter) |
 | `develop-local-workflow` | 0 | TODO: explicit decision required (scenario or `coverageExempt:` frontmatter) |
-| `develop-mate-accept` | 0 | TODO: explicit decision required (scenario or `coverageExempt:` frontmatter) |
+| `develop-mate-accept` | 1 | develop/mate-edit-dev-pool |
 | `develop-mode-expansion` | 4 | develop/dev-pool-dev-service, develop/mode-expansion-source, develop/multi-service-scope-narrow, develop/steady-dev-auto-container |
 | `develop-monorepo-parts` | 1 | develop/monorepo-three-parts |
 | `develop-nodejs-greenfield-buildhint` | 4 | develop/failure-tier-3, develop/first-deploy-dev-dynamic-container, develop/first-deploy-unset-decision, develop/standup-stage-out-of-scope |
@@ -110,8 +110,8 @@ Atoms with zero scenarios are flagged `TODO: explicit decision required` — Pha
 | `idle-adopt-entry` | 1 | idle/adopt-only |
 | `idle-bootstrap-entry` | 1 | idle/empty |
 | `idle-dev-pool-entry` | 1 | idle/dev-pool-only |
-| `idle-dev-pool-entry-mate` | 0 | TODO: explicit decision required (scenario or `coverageExempt:` frontmatter) |
-| `idle-develop-entry` | 1 | idle/bootstrapped-with-managed |
+| `idle-dev-pool-entry-mate` | 1 | idle/mate-dev-pool |
+| `idle-develop-entry` | 2 | idle/bootstrapped-with-managed, idle/mate-dev-pool |
 | `idle-launch-entry` | 1 | idle/bootstrapped-with-managed |
 | `launch-classify-platform-envs` | 1 | launch-production/active |
 | `launch-classify-prompt` | 1 | launch-production/active |

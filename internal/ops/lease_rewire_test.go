@@ -707,7 +707,7 @@ func TestLeaseAcquire_JoiningGroup_SupervisorWithoutEnv_NotedNotSent(t *testing.
 		t.Errorf("ctl env sent to a supervisor that does not list it: %v", sent)
 	}
 	r := rewireOf(t, change.Rewired, "hqpool-3")
-	for _, want := range []string{"hqpool-3", "v9.200.0", "WEB_HOST", "zerops_lease action=rollout"} {
+	for _, want := range []string{"hqpool-3", "v9.200.0", "WEB_HOST", "zerops_lease action=release"} {
 		if !strings.Contains(r.Note, want) {
 			t.Errorf("rewire note %q lacks %q", r.Note, want)
 		}

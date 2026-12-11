@@ -1,0 +1,296 @@
+---
+id: develop/mate-edit-dev-pool
+atomIds: [develop-edit, develop-dev-pool-mate, develop-mate-accept]
+description: "A Mate's edit of a part whose dev is a pool: lease, work, push, open a draft, release."
+---
+=== develop-edit ===
+### Edit the code
+
+Work in the selected dev copy and verify the draft. Commit and push the work, then open its change with a description or describe the existing change. Follow the copy's next step if work remains and the Draft handover when it is ready. When an acceptance build fails, read the failure, fix and verify in the same draft, then commit, push and describe it again.
+
+---
+
+=== develop-dev-pool-mate ===
+### A part's dev pool
+
+A pool (`swarm@1`) is not an app runtime: it holds up to ten containers that
+its orchestrator hands out by lease, one per branch you work on. The pool's
+own hostname reaches a random container — address a leased one by its alias.
+
+**Which pool.** All of this is for a part's dev pool: its zerops.yaml setup
+starts `zcp-devsup run`, or the repository's `.zcp/dev-servers.json` names it
+as a server's `service`. A pool the app calls through its orchestrator with
+`${<pool>_API_TOKEN}` is infrastructure the app uses: leave it to the app —
+never lease it, run a dev server on it or deploy to it; a lease takes one of
+its containers away from the app.
+
+**The loop**
+
+1. `zerops_lease action=acquire pool="<pool>" branch="<branch>"`
+   leases a clean container with no expiry. It writes the alias
+   `<pool>-<number>` (SSH), mounts the leased container at `/var/www/<alias>` and
+   checks the branch out there. When the person names a starting base, pass `base`
+   with `main` or the chosen `change` and `version`. If acquire returns
+   `candidates.start`, use their choice when known, or call acquire with `ask`.
+   Set `work` to the new work's name in a few words. If a listed change touches
+   the same files, use its number as `likely` with `reason: same-files`. For
+   unrelated work, use `likely: main` with `reason: nothing-in-common`: the
+   lease then starts from main and nobody is asked.
+   On `requested.start`, say one sentence and end your turn.
+   For `main`, acquire with `base="main"`. For `change:<number>@<version>`, pass
+   those `change` and `version` values in `base`; the version can be newer than
+   the one listed. To put this Mate's open drafts or changes together, pass their
+   numbers in `combine`. The repository defaults to the pool's recorded repository.
+   The clone uses the pool's `GIT_TOKEN` service secret; zcp clones a
+   repository on this Mate's HQ itself with the Mate's project key, storing
+   nothing in the pool. You never type a credential. Each lease taken
+   carries `devServers`: each server's `status` — `running`, or
+   `starting` while it still compiles — and the preview server's `url`.
+   Check a `starting` one with
+   `zerops_dev_server action=status hostname="<alias>" name="<server>"`.
+2. Work in `/var/www/<alias>`. The acquire's `devServers[].url` is the Draft
+   address, and `draft.url` while the lease runs no preview server yet. For a
+   static part, its preview server already serves this checkout: edit the
+   files and reload that address; start no other server to look at them.
+   Start any server the declaration still needs with
+   `zerops_dev_server action=start hostname="<alias>" ...` on the app's own
+   port (3000, 8000, ...), never one of `draft.reservedFrom` through
+   `draft.reservedTo` (the pool's `run.ports`): those are the Draft
+   forwards, and zcp-devsup forwards the Draft address to your server.
+3. Run Git inside the lease. To publish a new branch before opening a draft,
+   commit and push over SSH to the alias —
+   `ssh <alias> "cd /var/www && git add -A && git commit -m '<what>' && git push -u origin <branch>"`
+   (the first push of a new branch sets its upstream). The same pool secret
+   authenticates it there. For a repository on this Mate's HQ run git
+   through zcp instead —
+   `zcp git <alias> add -A`, `zcp git <alias> commit -m '<what>'`,
+   `zcp git <alias> push -u origin <branch>` — which answers HQ for it; a
+   plain ssh git there has no credential. Never run git on the mount `/var/www/<alias>`
+   from this container: no credential reaches the mount, so a fetch or push
+   there fails asking for one. A release never commits for you.
+4. Open a draft for the branch in HQ with `zerops_workflow action="open-change" service="<alias>" title="<what it does>"`
+   — the repository and the branch come from the lease. Describe the draft with
+   `zerops_workflow action="describe-change" service="<alias>" description="…"`;
+   describing never waits on a build: zcp builds the Draft's previews once the
+   person accepts it.
+   Follow the Draft handover and AGENTS.md's "Words for the person".
+   For later commits on the same draft, push the commits first, then describe it again.
+   To add work after releasing the lease, lease the same branch again.
+5. Keep a Draft's lease for its author to try. Once the lease is no longer
+   needed, `zerops_lease action=release lease="<alias>"` hands it back. The
+   container is reset as the pool's warm container, or removed when the pool
+   already has one, it runs an outdated version, or the pool is full (its
+   next acquire creates a container). It refuses while it holds
+   commits on no remote branch or uncommitted files, naming them;
+   `force=true` discards them. Files git ignores and stashes go either way.
+
+`zerops_lease action=status` lists your leases: `held`, `parked` (stopped
+and kept), `unmounted` (the record has no alias or mount), `lost` (its
+container is gone, free, or another holder's now; a plain release drops the
+record and touches nothing else) or `unknown-holder` (reserved, but no
+record of yours). A lease marked `unverified` got no answer from its pool's
+orchestrator: it may be another holder's, so nothing reads or changes it
+until a later status asks again. It
+reads each other lease's activity and unsaved work, changing
+nothing: a lease untouched for a day is `idle`, its `idle.next` naming the
+release or what a release would lose. `warm` shows each pool's warm
+container.
+
+**Draft address.** Use the `url` in the acquire's `devServers` (or its `draft.url`); never derive a
+port from the lease alias or start a duplicate server to get another address.
+With `previewPortBase` in `.zcp/dev-servers.json`, the dev-server result's
+`draftUrl` is that same Draft address: look at each edit there. Its first
+page after a start compiles for a minute or two; sign in there once. With
+several servers that listen, mark the one the preview reaches with
+`"preview": true` — one per pool.
+
+**A change's previews.** Read `zerops_knowledge uri="zerops://atoms/develop-mate-accept"`
+for Drafts, accepting them and the previews zcp builds.
+
+**A pool or stage that is not built.** zcp builds a part's pool and stage
+from `main` at the Mate's birth; `zerops_standup` gives each one's state,
+cause and `next` step.
+
+**Data.** Every lease of a part uses the part's dev database. The pool's
+service env reaches every leased container, so each branch's app connects
+to the database it names — wired as a dev service's is — with no change to
+the app. A migration one branch runs is
+seen by every other branch at once. Keep migrations additive (new tables and
+columns; nothing renamed or dropped), and agree a destructive one with
+whoever works on the other branches before running it — branches whose
+migrations conflict break each other. No lease gets a database or schema of
+its own.
+
+**A part that calls another.** Every call from one part to another is
+declared in the calling repository's `.zcp/dev-servers.json` on `main`:
+`"siblingEnv": {"<VAR>": "<pool>"}` for a call from its server,
+`"siblingPreviewEnv": {"<VAR>": "<pool>"}` for code that runs in the
+browser, `<pool>` the called part's dev pool. The declaration points the
+branch's leases, a change's previews and its check at the called part's
+version of the change; a call wired only through an env value reaches
+`main`'s version of that part, so a change to it is tried without its
+callers. A part already calling another through an env value gets the
+declaration too, and the env value stays as the fallback (item 2 below). A
+`siblingEnv` variable holds a bare hostname: code reading a whole URL there
+gets a host variable of its own.
+
+**A branch across several parts.** Give the branch one lease per part whose
+code the change edits and runs, each part its own pool; a part it only calls
+stays unleased.
+
+1. `zerops_lease action=acquire pools=["<pool>","<pool>"] repo="<https clone url>" branch="<branch>"`
+   leases one container per pool, or none. A part added later joins with
+   `pool="<pool>"` and the same branch; one already held answers
+   `reused: true`. An acquire takes one repository: for parts in several
+   repositories, acquire each repository's pools with the same branch, and
+   the leases are one group.
+2. A declared call gives each server started in a lease a `siblingEnv`
+   `<VAR>` = the hostname of the branch's lease on that pool, for
+   server-side `http://${<VAR>}:<port>` calls. A browser cannot resolve it:
+   a `siblingPreviewEnv` `<VAR>` is that lease's preview URL (`https://`),
+   resolved again whenever a lease of the branch joins or leaves — never
+   copy it by hand. A name is in one of the
+   two, never both. Without such a lease `<VAR>` keeps its own env value:
+   set it in the calling part's pool env to the called part's stage
+   hostname (a browser variable to the stage's public URL), and run the
+   called part's dev server on its stage's port. Bind
+   servers a sibling calls to `0.0.0.0`: a loopback-only one serves its
+   preview, never a sibling. In a declaration several parts share, give each
+   entry `"service": "<its pool>"`, or every part's lease runs it.
+3. Each lease is a full checkout running its own part's servers. Commit in
+   one lease, then `zerops_lease action=sync lease="<alias>"` pushes the
+   branch and fast-forwards the other leases (uncommitted files refuse it).
+   Sync before you commit in another: a lease with commits of its own or
+   changes in the way is left as it was, named. Restart only what
+   `unwatchedServers` lists (runtime entries); declared servers reload by
+   themselves.
+4. The parts share one draft on their branch. Open it from a lease of each
+   repository the parts are in (`service="<alias>"`): the first open makes
+   the draft, and each later open from another repository's lease adds that
+   repository to it, so its one check covers the parts together and its one
+   merge lands them in order. Describe it from any lease of the group.
+5. `zerops_lease action=release branch="<branch>"` releases every lease of
+   the branch, or none: unsaved work in one refuses them all.
+
+**Parallel work.** Several pieces of work at once — subagents, or several
+conversations — each go on a branch of its own with leases of its own; the
+leases are keyed by branch, so they never meet.
+
+- Name each subagent's branch in its brief: unique, short, saying what the
+  work is, never `main` and never under `mate/`.
+- Each acquires its own group on its branch and pushes there. An
+  independent piece opens and describes its own draft (step 4). For subagents
+  on one piece, merge their branches into one and open the draft from it.
+- Describe each piece of work as its own draft, unless the person chose one
+  Draft for them. Follow-ups continue that draft.
+  Unrelated work starts with its own acquire (step 1).
+- Before editing an open draft when `main` moved, in a lease of it run
+  `zcp git <alias> fetch origin` then `zcp git <alias> merge origin/main`
+  (for a repository outside this Mate's HQ, run those git commands over SSH).
+  Verify the draft, push and sync the group's other leases; never rebase or
+  force-push.
+
+**Pitfalls**
+
+- A deploy of the pool changes only containers created after it: leased and
+  released ones keep their version, so an acquire can still hand you an
+  older one.
+  `zerops_lease action=rollout pool="<pool>"` replaces the free outdated
+  containers; a held lease keeps its version until you release it and roll
+  the pool out again.
+- A release resets a container to its image: what `run.prepareCommands`
+  wrote survives, `/var/www` included; everything written or started since
+  is gone. Bake the part's dependencies into `/var/www` there, listing every
+  file the install reads in `build.addToRunPrepare` — the lockfile, and in a
+  workspace monorepo every member's manifest and the workspace definition —
+  so the image rebuilds when one of them changes.
+  A branch whose lockfile differs declares its incremental install as
+  `prepare` in `.zcp/dev-servers.json` (e.g. `npm install --prefer-offline`):
+  acquire runs it after the checkout, before the dev servers start, and
+  reports it; a failed one leaves the lease held. One that ran a minute or
+  longer means the image lags `main`'s dependencies, so every acquire
+  reinstalls them. If acquire reports this, once your draft is open,
+  deploy the pool from `main`
+  (`zerops_deploy sourceService="<alias>" targetService="<pool>" sha="origin/main"`)
+  and roll it out, so the next acquire starts in seconds.
+- Import the pool with `minContainers: 0`. Containers Zerops creates for the
+  minimum cannot be reset, so releasing one deletes it (the release says
+  so). The pool's warm container takes their place: after each acquire or
+  release one is kept or created through the orchestrator, ready for the
+  next acquire at once.
+- A lease's dev servers and every command you run in it share its
+  container's RAM. An SSH command that ends with exit 255 and no output was
+  most likely killed for memory: run heavy checks one at a time and
+  single-threaded where a check allows it, or size the pool's `minRam` for
+  the dev server plus the heaviest check.
+- A lease's container holds at most 2000 tasks (processes and threads),
+  and everything you run in it over SSH — a build included — shares 300 of
+  them with every other SSH session there. A build that starts a worker per
+  core or many child processes can use them up: SSH to the lease then fails
+  with `fork/exec /bin/bash: resource temporarily unavailable` while memory
+  is fine, and the lease may then neither release nor restart cleanly. Cap
+  the build's parallelism. A stage build runs in a container of its own.
+- A lease that stops answering is reported to the person at once, never
+  waited on or polled in a loop: `zerops_lease action=status` marks it
+  `notAnswering` with why — at its process limit nothing new starts in it
+  until what fills it ends.
+- A container answers SSH only when the pool's `sshIsolation` is set as a
+  service env variable admitting the zcp service; the top-level import field
+  does not reach them.
+- A dev server needs the supervisor, `zcp-devsup`, in the pool's image:
+  install it in `run.prepareCommands` and set `run.start: zcp-devsup run`. A
+  reused container starts clean — only the image survives its reset — and `run.start` never runs in it again, so
+  `zerops_lease` and `zerops_dev_server` start the supervisor in a lease
+  themselves. A pool whose image lacks it is no dev pool: acquire says so and
+  `zerops_dev_server` refuses its leases; fix the pool's `zerops.yaml`,
+  deploy the pool, release the lease, roll the pool out, then acquire again.
+- A per-port subdomain routes only to containers listening on that port. A
+  container's `ZEROPS_StableNumber` starts at 1, so the preview ports
+  `previewPortBase + 1` through `previewPortBase + maxContainers` must be
+  declared in `run.ports` with `httpSupport: true`.
+- The orchestrator answers only inside the project.
+- A full pool refuses an acquire at once, queueing nothing, until a lease
+  is released. A pool holds at most ten
+  containers — a higher `maxContainers` is capped at ten.
+- A lease you will come back to can be parked instead of released:
+  `zerops_lease action=park lease="<alias>"` stops its container and keeps
+  `/var/www` and `$HOME` (an Ubuntu base empties `/tmp` at every start);
+  nothing reaches it, and it still counts
+  toward the pool's ten, until `action=unpark` starts it again.
+- Nothing releases a lease by itself, however long it sits idle. Status
+  and a full pool's refusal list every lease this zcp service holds, other
+  conversations' too: ask the person before releasing one this
+  conversation did not take.
+- Lowering the pool's `maxContainers` below the containers it holds deletes
+  the highest-numbered ones, leased ones included, each with its `/var/www`.
+- A pool sleeps after an hour nobody used it — no request to its addresses,
+  no turn, no lease call: its service stops, keeping each container's number,
+  hostname, lease, `/var/www` and `/home/zerops`. A turn starting wakes it,
+  and so does your next `zerops_lease`, `zerops_dev_server` or `zcp git` call
+  on it, which waits until its leases are mounted and their dev servers run
+  again. While it sleeps its addresses answer 502: that is sleep, not a
+  failure; never start or restart the pool yourself.
+- Never set `envIsolation: none` on the pool: every service of the project
+  would get its `ADMIN_TOKEN` and `API_TOKEN`. A service that needs the
+  pool's token references it under another name — this zcp service as
+  `<pool>_LEASE_TOKEN: ${<pool>_API_TOKEN}`, which an acquire writes itself
+  when it finds no usable token. A variable named
+  `<pool>_API_TOKEN` holding `${<pool>_API_TOKEN}` stays the literal text,
+  as does any reference to a pool never deployed until its first deploy.
+- A container answers from anywhere in the project on every port it listens
+  on, at `node-id-<n>.runtime.<pool>.zerops`; `run.ports` governs only the
+  public subdomain.
+- Code in a leased container reads the project's Shared vault values and the
+  pool's own; in a project with `envIsolation: none` it also reads every
+  other service's values as `<host>_KEY`, the zcp service's `ZCP_API_KEY`
+  included. Run there only code you would trust with them —
+  `zerops_knowledge uri="zerops://themes/pools-and-box"`, section "Untrusted code".
+
+The pool's import stanza, setup shape — a workspace monorepo's dependencies
+included — and a declaration several parts share:
+`zerops_knowledge uri="zerops://themes/pools-and-box"`, section "A part's dev pool".
+
+---
+
+=== develop-mate-accept ===
+**Drafts, Accept and a change's previews** — pull on demand: `zerops_knowledge uri="zerops://atoms/develop-mate-accept"`

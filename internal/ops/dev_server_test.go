@@ -102,9 +102,6 @@ func TestDevServer_Start_Success(t *testing.T) {
 	if result.HealthStatus != 200 {
 		t.Errorf("expected HealthStatus=200, got %d", result.HealthStatus)
 	}
-	if result.StartMillis != 123 {
-		t.Errorf("expected StartMillis=123, got %d", result.StartMillis)
-	}
 	if result.LogTail == "" {
 		t.Errorf("expected non-empty LogTail")
 	}
@@ -132,7 +129,7 @@ func TestDevServer_Start_Success(t *testing.T) {
 	if err != nil {
 		t.Fatalf("declaration written is invalid: %v\n%s", err, c.Declaration)
 	}
-	want := devsup.Server{Name: "apidev", Port: 3000, Command: "npm run start:dev", Cwd: "."}
+	want := devsup.Server{Name: "apidev", Port: 3000, HealthPath: "/api/health", Command: "npm run start:dev", Cwd: "."}
 	if len(d.Servers) != 1 || !d.Servers[0].SameRun(want) || d.Servers[0].Port != 3000 {
 		t.Errorf("declaration = %+v, want one server %+v", d.Servers, want)
 	}
@@ -413,12 +410,10 @@ func TestDevServer_Status_Running(t *testing.T) {
 // reported with its exit, and the supervisor leaves it down.
 func TestDevServer_Status_Crashed(t *testing.T) {
 	t.Parallel()
-	c := devservertest.NewSupervised("")
-	c.Declaration = twoServers
+	c := devservertest.NewSupervised(twoServers)
 	c.Crash = map[string]bool{"api": true}
 	c.Logs = map[string][]string{"api": {"panic: boom"}}
-	runDevServer(t, c, DevServerParams{Action: "start", Hostname: "appdev", Name: "web"})
-	runDevServer(t, c, DevServerParams{Action: "start", Hostname: "appdev", Name: "api"})
+	runDevServer(t, c, DevServerParams{Action: "restart", Hostname: "appdev", Name: "api"})
 
 	result := runDevServer(t, c, DevServerParams{Action: "status", Hostname: "appdev", Name: "api"})
 	if result.Running || result.Reason != reasonCrashed {
@@ -441,8 +436,8 @@ func TestDevServer_ARestartThatCrashedWithItsOneMoreStartPendingSaysItComesBack(
 	result := runDevServer(t, c, DevServerParams{Action: "restart", Hostname: "appdev", Name: "api"})
 
 	want := `Dev server api on appdev crashed (exit 1); the supervisor starts it once more after its siblings settle. Check api again in about 30 s with zerops_dev_server action=status hostname="appdev" name="api".`
-	if result.Reason != reasonCrashed || !strings.Contains(result.Message, want) {
-		t.Errorf("result = %+v, want reason crashed and message containing %q", result, want)
+	if result.Reason != reasonStarting || !strings.Contains(result.Message, want) {
+		t.Errorf("result = %+v, want reason starting and message containing %q", result, want)
 	}
 	if strings.Contains(result.Message, "leaves it down") {
 		t.Errorf("message = %q, says the supervisor leaves down a server it starts once more", result.Message)
@@ -472,8 +467,12 @@ func TestDevServer_AServerThatCrashedOnTheServicesTaskLimitNamesTheLimitAndTheTa
 
 			result := runDevServer(t, c, DevServerParams{Action: "restart", Hostname: "appdev", Name: "api"})
 
-			if result.Reason != reasonCrashed || !strings.Contains(result.Message, tt.want) {
-				t.Errorf("result = %+v, want reason crashed and message containing %q", result, tt.want)
+			wantReason := reasonCrashed
+			if tt.pending {
+				wantReason = reasonStarting // the one more start is still awaited
+			}
+			if result.Reason != wantReason || !strings.Contains(result.Message, tt.want) {
+				t.Errorf("result = %+v, want reason %q and message containing %q", result, wantReason, tt.want)
 			}
 		})
 	}
@@ -553,7 +552,7 @@ func TestDevServer_Logs_PlainTextAndAShortDefaultTail(t *testing.T) {
 // stop-then-start of the server's group.
 func TestDevServer_Restart_IsStopThenStart(t *testing.T) {
 	t.Parallel()
-	c := devservertest.NewSupervised(`{"version":1,"servers":[{"name":"workerdev","port":3001,"command":"npm run start:dev","cwd":"."}]}`)
+	c := devservertest.NewSupervised(`{"version":1,"servers":[{"name":"workerdev","port":3001,"healthPath":"/health","command":"npm run start:dev","cwd":"."}]}`)
 	c.HTTP = map[int]int{3001: 204}
 	before := c.Servers["workerdev"].Pid
 

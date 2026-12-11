@@ -320,12 +320,24 @@ func TestMateStateShare_RBShare_OneReadPerNamedMoveForBothObservers(t *testing.T
 		changed := make(chan struct{})
 		devGit, preview := make(chan hq.MateRead, 1), make(chan hq.MateRead, 1)
 		go shareMateState(ctx, changed, file.named, func() hq.MateRead { reads++; return answer }, []chan hq.MateRead{devGit, preview})
+		// The start's read is done once the sharer waits on changed: the steps
+		// below write answer and count reads only while it waits.
+		synctest.Wait()
+		if reads != 1 {
+			t.Fatalf("the service's start: %d reads of HQ, want 1", reads)
+		}
+		for observer, reader := range map[string]chan hq.MateRead{"dev git": devGit, "Preview": preview} {
+			select {
+			case <-reader:
+			default:
+				t.Errorf("the service's start: the %s observer was not handed the read", observer)
+			}
+		}
 		for _, step := range []struct {
 			name, names string
 			down        bool
 			reads       int
 		}{
-			{name: "the service's start", reads: 1},
 			{name: "a replacement with the link up", names: `"link":"linked","builds":[],"merged":[]`},
 			{name: "a Preview build delivered", names: `"link":"linked","builds":["b1"],"merged":[]`, reads: 1},
 			{name: "a merge delivered", names: `"link":"linked","builds":["b1"],"merged":["m1"]`, reads: 1},

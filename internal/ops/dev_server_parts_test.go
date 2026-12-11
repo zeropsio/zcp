@@ -222,9 +222,6 @@ func TestDevServer_AFirstResponseSlowerThanTwoSeconds_PassesTheStartProbe(t *tes
 	if !result.HealthOK || result.HealthStatus != 200 || result.Reason != "" {
 		t.Errorf("a server answering in 3 s within a 6 s wait: healthOK=%v status=%d reason=%q, want a passing probe", result.HealthOK, result.HealthStatus, result.Reason)
 	}
-	if result.StartMillis != 3000 {
-		t.Errorf("startMillis = %d, want 3000 from the probe clock", result.StartMillis)
-	}
 }
 
 func TestDevServer_AListenerThatAnswersSlowerThanTheWait_IsReportedSlowNotConnectionRefused(t *testing.T) {

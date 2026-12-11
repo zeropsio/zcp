@@ -323,12 +323,13 @@ func TestDevServer_LeaseSiblingEnv_SendsFullOverlayBeforeStart(t *testing.T) {
 	tests := []struct {
 		name   string
 		params DevServerParams
-		// declares: the start writes the declaration and reloads first.
-		declares bool
+		// runs: a server new to the lease runs outside the declaration (ctl run),
+		// which the start never writes.
+		runs bool
 	}{
 		{name: "a declared server", params: DevServerParams{Action: "start", Name: "web"}},
 		{name: "a restart of a declared server", params: DevServerParams{Action: "restart", Name: "web"}},
-		{name: "a new server, declared and reloaded", params: DevServerParams{Action: "start", Name: "admin", Command: "pnpm admin", Port: 4200}, declares: true},
+		{name: "a new server, run outside the declaration", params: DevServerParams{Action: "start", Name: "admin", Command: "pnpm admin", Port: 4200}, runs: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -355,13 +356,15 @@ func TestDevServer_LeaseSiblingEnv_SendsFullOverlayBeforeStart(t *testing.T) {
 			if start < 0 {
 				start = firstSent(cmds, "zcp-devsup ctl 'start' '"+p.Name+"'")
 			}
+			if tt.runs {
+				start = firstSent(cmds, "zcp-devsup ctl 'run' '--name' '"+p.Name+"'")
+			}
 			if start < 0 || env > start {
 				t.Errorf("ctl env (%d) must come before the start (%d): %v", env, start, cmds)
 			}
-			if tt.declares {
-				write, reload := firstSent(cmds, "dev-servers.json.tmp"), firstSent(cmds, "zcp-devsup ctl 'reload'")
-				if write < 0 || reload < 0 || env > write || env > reload {
-					t.Errorf("ctl env (%d) must come before the declaration's write (%d) and the reload (%d): %v", env, write, reload, cmds)
+			if tt.runs {
+				if write := firstSent(cmds, "dev-servers.json.tmp"); write >= 0 {
+					t.Errorf("a lease's new server was written into the declaration: %v", cmds[write])
 				}
 			}
 			if !maps.Equal(c.Env, wantWebOverlay) {

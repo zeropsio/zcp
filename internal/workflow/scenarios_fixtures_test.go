@@ -114,6 +114,17 @@ func idleGoldenScenarios() []goldenScenario {
 				},
 			},
 		},
+		{
+			id:          "idle/mate-dev-pool",
+			description: "A Mate's idle project whose part is a dev pool, worked on in a lease.",
+			envelope: StateEnvelope{
+				Phase:        PhaseIdle,
+				Environment:  EnvContainer,
+				Mate:         true,
+				IdleScenario: IdleBootstrapped,
+				Services:     []ServiceSnapshot{fixSnapPool("partpool", "swarm@1")},
+			},
+		},
 	}
 }
 
@@ -466,6 +477,16 @@ func developGoldenScenarios() []goldenScenario {
 					ClosedAt:    fixTimePtr(2026, 5, 2, 9, 45, 0),
 					CloseReason: CloseReasonIterationCap,
 				},
+			},
+		},
+		{
+			id:          "develop/mate-edit-dev-pool",
+			description: "A Mate's edit of a part whose dev is a pool: lease, work, push, open a draft, release.",
+			envelope: StateEnvelope{
+				Phase:       PhaseDevelopEdit,
+				Environment: EnvContainer,
+				Mate:        true,
+				Services:    []ServiceSnapshot{fixSnapPool("partpool", "swarm@1")},
 			},
 		},
 	}

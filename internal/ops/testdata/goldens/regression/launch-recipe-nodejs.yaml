@@ -16,6 +16,7 @@ services:
       type: nodejs@22
       verticalAutoscaling:
         cpuMode: DEDICATED
+        minRam: 0.5
     - hostname: db
       priority: 10
       profile: oltp-staging

@@ -318,9 +318,10 @@ func mateLaunchSetup() {
 	standupDone := make(chan struct{}, 1)
 	go keepMatePreviewBuild(env, previewReads, standupDone, mains)
 	runsSet := make(chan struct{})
+	replaceRuns := bootRuns
 	go func() {
 		defer close(runsSet)
-		bootRuns(env, path)
+		replaceRuns(env, path)
 	}()
 	run := standupFirstLook(env, path)
 	// The server launches beside the runs' replacement, a set of Zerops reads that took 4-12 s

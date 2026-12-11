@@ -222,7 +222,7 @@ func TestLeaseAcquire_SiblingEnv_SupervisorWithoutEnvCapability_NotedNotSent(t *
 		wantNote []string
 	}{
 		{name: "a non-empty overlay: the note says what is missing and how to get it", decl: groupSiblingDeclaration,
-			wantNote: []string{"v9.200.0", "HQ_HOST", "env", "run.prepareCommands", "zerops_lease action=rollout"}},
+			wantNote: []string{"v9.200.0", "HQ_HOST", "env", "zerops_lease action=release", "acquire the branch again"}},
 		{name: "an empty overlay: nothing to say", decl: `{"version":1,"servers":[]}`},
 	}
 	for _, tt := range tests {

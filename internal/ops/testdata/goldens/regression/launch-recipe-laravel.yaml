@@ -16,6 +16,7 @@ services:
       type: php-nginx@8.3+8.0
       verticalAutoscaling:
         cpuMode: DEDICATED
+        minRam: 0.5
     - hostname: db
       priority: 10
       profile: oltp-staging
