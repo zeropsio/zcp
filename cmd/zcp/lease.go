@@ -261,8 +261,10 @@ func printLease(stdout io.Writer, answer tools.LeaseReleaseAnswer, asJSON bool) 
 			names = append(names, r.Lease)
 		}
 		_, _ = fmt.Fprintln(stdout, "lease release refused, nothing released: "+strings.Join(names, ", ")+" keep the branch (--json says why)")
+	case len(answer.Released) == 0 && answer.None != "":
+		_, _ = fmt.Fprintln(stdout, "lease release: "+answer.None)
 	case len(answer.Released) == 0:
-		_, _ = fmt.Fprintln(stdout, "lease release: no lease of the branch is held")
+		_, _ = fmt.Fprintln(stdout, "lease release: nothing was released")
 	default:
 		names := make([]string, 0, len(answer.Released))
 		for _, r := range answer.Released {

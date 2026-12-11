@@ -1255,7 +1255,7 @@ func LeaseReleaseByID(ctx context.Context, d LeaseDeps, id string, confirm func(
 	}
 	i := slices.IndexFunc(records, func(r leaseRecord) bool { return r.matchesReleaseID(id) })
 	if i < 0 {
-		return LeaseChange{}, nil
+		return LeaseChange{}, refuseMateHeldByAgentID(records, id)
 	}
 	candidate := records[i]
 	if err := wakeLeasePools(ctx, d, candidate.alias()); err != nil {
@@ -1287,6 +1287,22 @@ func LeaseReleaseByID(ctx context.Context, d LeaseDeps, id string, confirm func(
 		err = &LeaseUnsavedError{Cause: err, Leases: work}
 	}
 	return change, err
+}
+
+// refuseMateHeldByAgentID refuses id when it names, in an agent lease's form
+// (alias/acquiredAt), a holding the Mate keeps under an id of its own (DP-40):
+// that holding is the Mate's to release, and the call says so rather than
+// answer an empty success. nil when no record matches.
+func refuseMateHeldByAgentID(records []leaseRecord, id string) error {
+	if _, _, agentForm := strings.Cut(id, "/"); !agentForm {
+		return nil
+	}
+	for _, r := range records {
+		if r.HolderID != "" && r.matchesTaskLeaseID(id) {
+			return mateHeldRefusal(r.alias())
+		}
+	}
+	return nil
 }
 
 func (r leaseRecord) matchesReleaseID(id string) bool {

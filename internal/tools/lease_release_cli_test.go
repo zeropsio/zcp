@@ -84,8 +84,8 @@ func TestLeaseRelease_LRSharing_RefusesOnlyTheSharedHolding(t *testing.T) {
 // exit code, one of three shapes — released (every lease the call released,
 // by alias, with what became of its container), refused (each lease that
 // keeps the branch: its unsaved files and commits, or how many other live
-// sessions share it) or an error — and a branch zcp holds no lease of is
-// released already: exit 0, nothing listed.
+// sessions share it) or an error — and a branch zcp holds no lease of fails
+// saying so (exit 1), never an empty success.
 func TestLeaseReleaseAnswer_Contract(t *testing.T) {
 	t.Parallel()
 	alive := func(pid int, _ string) bool { return pid == 4242 }
@@ -104,8 +104,8 @@ func TestLeaseReleaseAnswer_Contract(t *testing.T) {
 			wantJSON: `{"released":[{"lease":"hqpool-3","outcome":"kept-warm"},{"lease":"webpool-7","outcome":"kept-warm"}]}`,
 		},
 		{
-			name: "nothing held of the branch", branch: "gone-already", wantCode: LeaseReleaseExitReleased,
-			wantJSON: `{"released":[]}`, wantLeft: []string{"hqpool-3", "webpool-7"},
+			name: "nothing held of the branch", branch: "gone-already", wantCode: LeaseReleaseExitFailed,
+			wantLeft: []string{"hqpool-3", "webpool-7"},
 		},
 		{
 			name: "uncommitted files in one", branch: "feat-x", files: map[string]string{"webpool-7": "?? notes.txt\n M src/app.ts\n"},
@@ -194,29 +194,6 @@ func TestLeaseReleaseAnswer_Contract(t *testing.T) {
 				t.Errorf("leases left = %v, want %v", left, tt.wantLeft)
 			}
 		})
-	}
-}
-
-// TestLeaseReleaseAnswer_SecondCallReleasesNothing: the same call again —
-// after a restart, or once the first answered — finds the branch released:
-// exit 0, nothing listed.
-func TestLeaseReleaseAnswer_SecondCallReleasesNothing(t *testing.T) {
-	t.Parallel()
-	srv, deps := leaseReleaseTestServer(t, &guardSSH{})
-	if res := callTool(t, srv, "zerops_lease", map[string]any{"action": "acquire", "pools": []string{"webpool", "hqpool"}, "repo": leaseTestRepo, "branch": "feat-x"}); res.IsError {
-		t.Fatalf("group acquire failed: %s", getTextContent(t, res))
-	}
-	never := func(int, string) bool { return false }
-	if _, code := releaseLeaseBranchAnswer(t.Context(), deps, "", "feat-x", never); code != LeaseReleaseExitReleased {
-		t.Fatalf("first release exit %d", code)
-	}
-	answer, code := releaseLeaseBranchAnswer(t.Context(), deps, leaseTestRepo, "feat-x", never)
-	raw, err := json.Marshal(answer)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if code != LeaseReleaseExitReleased || string(raw) != `{"released":[]}` {
-		t.Errorf("second release: exit %d, %s; want 0 and nothing listed", code, raw)
 	}
 }
 
@@ -309,9 +286,11 @@ func TestReleaseLeaseID_Holder_ControlsRelease(t *testing.T) {
 				}
 			}
 			answer, exit := ReleaseLeaseBranchAnswer(t.Context(), deps, "", branch)
-			check(answer, exit, 0, `{"released":[]}`)
+			if exit != LeaseReleaseExitFailed || !strings.Contains(answer.Error, alias) {
+				t.Fatalf("branch release of a Mate-held lease: exit %d, %q; want 1 naming %s", exit, answer.Error, alias)
+			}
 			answer, exit = ReleaseLeaseIDAnswer(t.Context(), deps, "stale-id")
-			check(answer, exit, 0, `{"released":[]}`)
+			check(answer, exit, 0, noLeaseOfIDWire)
 			if !tt.lost {
 				// Without SSH a live lease cannot pass the unsaved-work guard.
 				answer, exit = ReleaseLeaseIDAnswer(t.Context(), deps, id)
@@ -326,9 +305,47 @@ func TestReleaseLeaseID_Holder_ControlsRelease(t *testing.T) {
 			if tt.exit == 3 {
 				check(answer, exit, tt.exit, tt.wire)
 			} else {
-				check(answer, exit, 0, `{"released":[]}`)
+				check(answer, exit, 0, noLeaseOfIDWire)
 			}
 		})
+	}
+}
+
+// noLeaseOfIDWire is the answer of a release by an id zcp holds no lease of.
+const noLeaseOfIDWire = `{"released":[],"none":"This zcp holds no lease of that id, so nothing was released."}`
+
+// witness: internal/ops/lease.go | if r.HolderID != "" && r.matchesTaskLeaseID(id) { → if r.HolderID == "" && r.matchesTaskLeaseID(id) {
+func TestReleaseLease_LRUnmatched_SaysSoNeverAnEmptySuccess(t *testing.T) {
+	t.Parallel()
+	const branch = "never-pushed"
+	const alias = "devpool-3"
+	deps := acquireCLIDeps(t, &fakeOrchestrator{})
+	got, code := AcquireLeaseAnswer(t.Context(), deps, "devpool", leaseReleaseHQRepo, branch, time.Time{})
+	if code != 0 || got.Lease.Alias != alias {
+		t.Fatalf("acquire exit %d: %s", code, got.Error)
+	}
+	mateHeld := func(what string, answer LeaseReleaseAnswer, exit int) {
+		t.Helper()
+		if exit != LeaseReleaseExitFailed || answer.Failure == nil || answer.Failure.Code != platform.ErrPermissionDenied ||
+			!strings.Contains(answer.Error, alias) || len(answer.Released) != 0 {
+			t.Errorf("%s: exit %d, %q; want 1, PERMISSION_DENIED naming %s", what, exit, answer.Error, alias)
+		}
+	}
+	answer, exit := ReleaseLeaseBranchAnswer(t.Context(), deps, "", branch)
+	mateHeld("by branch", answer, exit)
+	answer, exit = ReleaseLeaseIDAnswer(t.Context(), deps, alias+"/"+got.Lease.AcquiredAt)
+	mateHeld("by alias/acquiredAt", answer, exit)
+	if left := leaseRecordsLeft(t, deps.StateDir); !slices.Equal(left, []string{alias}) {
+		t.Errorf("leases left = %v, want %s still held", left, alias)
+	}
+	answer, exit = ReleaseLeaseBranchAnswer(t.Context(), deps, "", "held-by-nobody")
+	if exit != LeaseReleaseExitFailed || !strings.Contains(answer.Error, "holds no lease of branch held-by-nobody") {
+		t.Errorf("branch nobody holds: exit %d, %q; want 1 saying so", exit, answer.Error)
+	}
+	answer, exit = ReleaseLeaseIDAnswer(t.Context(), deps, "stale-id")
+	raw, err := json.Marshal(answer)
+	if err != nil || exit != 0 || string(raw) != noLeaseOfIDWire {
+		t.Errorf("id nobody holds: exit %d, %s; want 0 and %s", exit, raw, noLeaseOfIDWire)
 	}
 }
 

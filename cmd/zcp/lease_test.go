@@ -115,23 +115,6 @@ func TestRunLeaseCmd_ResolveFails_ErrorExitOne(t *testing.T) {
 	}
 }
 
-// TestRunLeaseCmd_NothingHeld_ReleasedNothingExitZero: a branch this zcp
-// holds no lease of is released already — exit 0, `{"released":[]}` — so a
-// retry after a restart never fails.
-func TestRunLeaseCmd_NothingHeld_ReleasedNothingExitZero(t *testing.T) {
-	t.Parallel()
-	stateDir := t.TempDir()
-	if err := os.MkdirAll(stateDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	var out bytes.Buffer
-	code := runLeaseCmd([]string{"release", "--branch", "feat-x", "--json"}, &out,
-		func(context.Context) (ops.LeaseDeps, error) { return ops.LeaseDeps{StateDir: stateDir}, nil })
-	if code != 0 || strings.TrimSpace(out.String()) != `{"released":[]}` {
-		t.Errorf("exit %d, stdout %q; want 0 and nothing released", code, out.String())
-	}
-}
-
 // witness: cmd/zcp/lease.go | fs.StringVar(&pool, "pool", "", → fs.StringVar(&pool, "pools", "",
 func TestRunLeaseCmd_Acquire_DispatchesSinglePool(t *testing.T) {
 	t.Parallel()

@@ -32,6 +32,9 @@ type LeaseReleaseAnswer struct {
 	Refused  []LeaseRefusedEntry
 	// Error is the failure's message; "" when the call did not fail.
 	Error string
+	// None says why nothing was released when a release by id matched no
+	// lease; "" otherwise.
+	None string
 	// Failure is the rest of the failure's wire beside Error
 	// (LeaseReleaseFailedAnswer sets both).
 	Failure *LeaseReleaseFailure
@@ -98,7 +101,7 @@ type LeaseInUseEntry struct {
 
 // MarshalJSON writes the answer's one shape: {"error": …} (with "released"
 // when some leases went), {"refused": […]}, or {"released": […]} — an empty
-// list when the branch held no lease.
+// list, with "none" saying so, when a release by id matched no lease.
 func (a LeaseReleaseAnswer) MarshalJSON() ([]byte, error) {
 	switch {
 	case a.Error != "":
@@ -123,7 +126,8 @@ func (a LeaseReleaseAnswer) MarshalJSON() ([]byte, error) {
 	}
 	return json.Marshal(struct {
 		Released []LeaseReleasedEntry `json:"released"`
-	}{released})
+		None     string               `json:"none,omitempty"`
+	}{released, a.None})
 }
 
 // ReleaseLeaseBranchAnswer is `zcp lease release`'s release of branch of repo
@@ -136,10 +140,10 @@ func ReleaseLeaseBranchAnswer(ctx context.Context, deps ops.LeaseDeps, repo, bra
 // zcp session from an ended one.
 func releaseLeaseBranchAnswer(ctx context.Context, deps ops.LeaseDeps, repo, branch string, alive func(pid int, start string) bool) (LeaseReleaseAnswer, int) {
 	group, err := ops.LeaseBranchGroup(deps.StateDir, repo, branch)
-	switch {
-	case errors.Is(err, ops.ErrNoLeaseOfBranch):
-		return LeaseReleaseAnswer{}, LeaseReleaseExitReleased
-	case err != nil:
+	if err != nil {
+		// A branch zcp holds no lease of, or only the Mate's (DP-40), fails
+		// saying so, naming the Mate's leases: never an empty success while
+		// a container stays held.
 		return LeaseReleaseFailedAnswer(err), LeaseReleaseExitFailed
 	}
 	var inUse []LeaseRefusedEntry
@@ -179,8 +183,17 @@ func releaseLeaseIDAnswer(ctx context.Context, deps ops.LeaseDeps, id string, al
 		return LeaseReleaseAnswer{Refused: refused}, LeaseReleaseExitRefused
 	}
 	forgetLeaseSessions(deps.StateDir, releasedAliases(change.Leases))
-	return releaseLeaseAnswer(change, leaseBranchReleaseError(err), "")
+	answer, code := releaseLeaseAnswer(change, leaseBranchReleaseError(err), "")
+	if code == LeaseReleaseExitReleased && len(answer.Released) == 0 {
+		// The Mate reads an id it no longer holds as a holding already
+		// ended (DP-40); the answer still says that nothing matched.
+		answer.None = leaseIDNone
+	}
+	return answer, code
 }
+
+// leaseIDNone is the answer's word when a release by id matched no lease.
+const leaseIDNone = "This zcp holds no lease of that id, so nothing was released."
 
 func releaseLeaseAnswer(change ops.LeaseChange, err error, branch string) (LeaseReleaseAnswer, int) {
 	var unsaved *ops.LeaseUnsavedError
@@ -191,8 +204,6 @@ func releaseLeaseAnswer(change ops.LeaseChange, err error, branch string) (Lease
 			refused = append(refused, LeaseRefusedEntry{Lease: l.Alias, Unsaved: &LeaseUnsavedEntry{Files: nonNil(l.Files), Commits: nonNil(l.Commits)}})
 		}
 		return LeaseReleaseAnswer{Refused: refused}, LeaseReleaseExitRefused
-	case errors.Is(err, ops.ErrNoLeaseOfBranch):
-		return LeaseReleaseAnswer{}, LeaseReleaseExitReleased
 	case err != nil:
 		return LeaseReleaseFailedAnswer(err), LeaseReleaseExitFailed
 	}
