@@ -35,7 +35,7 @@ func TestMateDelivered_MSDelivered_AValuePatchesTheLastWholeRead(t *testing.T) {
 			s.state15, s.previews15, s.branch15 = c.State, c.Previews, c.Branch
 		}
 		if c, _ := read.Change(9); c != nil {
-			s.state9 = c.State
+			s.state9 = c.State + "/" + c.Previews + "/" + c.Branch
 		}
 		if c, _ := read.Change(20); c != nil {
 			s.listed20, s.previews20 = true, c.Previews
@@ -46,7 +46,7 @@ func TestMateDelivered_MSDelivered_AValuePatchesTheLastWholeRead(t *testing.T) {
 		}
 		return s
 	}
-	at := seen{main: "a", state15: ChangeOpen, previews15: PreviewsStop, branch15: "mate/15", state9: ChangeMerged, builds: []string{"b1 queued"}}
+	at := seen{main: "a", state15: ChangeOpen, previews15: PreviewsStop, branch15: "mate/15", state9: ChangeMerged + "//", builds: []string{"b1 queued"}}
 	with := func(change func(*seen)) seen {
 		s := at
 		s.builds = append([]string(nil), at.builds...)
