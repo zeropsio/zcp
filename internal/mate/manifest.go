@@ -42,7 +42,7 @@ const (
 	// member list: it makes no member search at Zerops and sends HQ no
 	// person hint (docs/spec-mate.md §3.13), and no longer passes --refresh.
 	// 0.16.533 is the first with the fenced exit and the candidate's closed
-	// admission the in-place updater needs (§2.1e).
+	// admission the in-place updater needs (docs/mate-contract.md, the updater seam).
 	MinimumMateVersion = "0.16.533"
 
 	// SecretAskMateVersion is the first mate release whose engine opens a
@@ -91,7 +91,7 @@ const (
 )
 
 // Manifest names one installable mate release, as published in the fork's
-// stable.json release asset (spec-mate.md §2.1c).
+// stable.json release asset (docs/mate-contract.md, the release manifest).
 type Manifest struct {
 	Version     string    `json:"version"`
 	Asset       string    `json:"asset"`
@@ -143,7 +143,7 @@ func (e *VersionTooOldError) Error() string {
 var sha256HexPattern = regexp.MustCompile(`^[0-9a-fA-F]{64}$`)
 
 // validateManifest checks a freshly fetched manifest before it is trusted or
-// recorded (spec-mate.md §2.1c "what zcp checks, and what it does not"): the
+// recorded (docs/mate-contract.md, the release manifest): the
 // contract this build knows, a version floor, a well-formed digest, and an
 // https URL. There is no deeper trust chain than this — see the spec section
 // for why.

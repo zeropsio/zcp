@@ -269,7 +269,7 @@ func (r *Runner) drain(ctx context.Context) (bool, error) {
 	return true, nil
 }
 
-// exit asks the Mate the drain bound to exit (fenced, docs/spec-mate.md §2.1e); every Mate zcp starts
+// exit asks the Mate the drain bound to exit (fenced, docs/mate-contract.md, the updater seam); every Mate zcp starts
 // is at least MinimumMateVersion, the first with exit.
 func (r *Runner) exit(ctx context.Context) error {
 	refused, err := mate.ExitUpdate(ctx, r.rec.DrainBootID)
@@ -282,7 +282,7 @@ func (r *Runner) exit(ctx context.Context) error {
 }
 
 // reload asks zerops@mate's supervisor to exec the zcp the exec rule names while its server runs on
-// (docs/spec-mate.md §2.1e): SIGHUP to the unit's main process only, never to the server.
+// (docs/mate-contract.md, the updater seam): SIGHUP to the unit's main process only, never to the server.
 func (r *Runner) reload(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
@@ -299,7 +299,7 @@ func (r *Runner) reload(ctx context.Context) error {
 const exitStartBound = 15 * time.Second
 
 // startAfterExit restarts the Mate's unit as soon as the boot that exited for the update is gone, so the
-// person waits for no RestartSec pause (docs/spec-mate.md §2.1e). Any failure leaves systemd's own start.
+// person waits for no RestartSec pause (docs/mate-contract.md, the updater seam). Any failure leaves systemd's own start.
 func (r *Runner) startAfterExit(ctx context.Context, exitedPID int) {
 	for waited := time.Duration(0); waited < exitStartBound; waited += 100 * time.Millisecond {
 		unit := showUnit(ctx)

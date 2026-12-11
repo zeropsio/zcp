@@ -19,7 +19,7 @@ import (
 // exec'd it was running (reloadZCP). Exec keeps the pid, so that server is still this process's child.
 const adoptEnv = "ZCP_ADOPT"
 
-// reloadable keeps the Mate's server across a zcp update (docs/spec-mate.md §2.1e): from the launch
+// reloadable keeps the Mate's server across a zcp update (docs/mate-contract.md, the updater seam): from the launch
 // on, the updater's SIGHUP execs the zcp the exec rule names and the new image adopts the server.
 // Registered before the launch, so a SIGHUP then waits for the server instead of ending zcp.
 func reloadable(watch childWatch) childWatch {

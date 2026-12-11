@@ -69,7 +69,7 @@ func TestServeArgv_CwdIsPositional(t *testing.T) {
 // flag outside this list; the fork's own CI asserts the mirror — that
 // `mate serve --help` advertises every one of them — so the two repositories
 // can never silently drift apart on the same contract number. Changing this
-// list is a contract bump on both sides, not a version pin move (§2.1c).
+// list is a contract bump on both sides, not a version pin move (docs/mate-contract.md C-2).
 var contract1Flags = map[string]bool{
 	"--mode":                            true,
 	"--host":                            true,

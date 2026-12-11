@@ -145,11 +145,11 @@ func readBootFile() (bootFile, bool) {
 	return f, err == nil && f.Protocol == 1 && f.PID > 0
 }
 
-// speaksUpdater says a loopback answer is of a protocol this zcp reads: 1, or 2 (exit's, docs/spec-mate.md
-// §2.1e).
+// speaksUpdater says a loopback answer is of a protocol this zcp reads: 1, or 2 (exit's,
+// docs/mate-contract.md, the updater seam).
 func speaksUpdater(protocol int) bool { return protocol == 1 || protocol == 2 }
 
-// ExitUpdate is the fenced exit (docs/spec-mate.md §2.1e): the Mate whose drain answered bootID
+// ExitUpdate is the fenced exit (docs/mate-contract.md, the updater seam): the Mate whose drain answered bootID
 // latches exiting and ends gracefully. refused is its 409: another boot, or the drain no longer holds.
 func ExitUpdate(ctx context.Context, bootID string) (refused bool, err error) {
 	body, err := json.Marshal(struct {
@@ -185,7 +185,7 @@ func ReadUpdateReadiness(ctx context.Context) (UpdateReadiness, error) {
 }
 
 // PostUpdate sends one request to the loopback updater API, bounded to 5 s.
-// OpenCommitted is the commit's cancel to a candidate (docs/spec-mate.md §2.1e): the Mate drops its
+// OpenCommitted is the commit's cancel to a candidate (docs/mate-contract.md, the updater seam): the Mate drops its
 // database snapshot and only then reopens; an answer of reopened false means the drop failed and the Mate
 // is still a candidate with admission closed.
 func OpenCommitted(ctx context.Context) error {

@@ -1,6 +1,6 @@
 package mate
 
-// UpdaterStatus is `zcp mate status`'s "updater" key (docs/spec-mate.md §2.1e, status protocol 2),
+// UpdaterStatus is `zcp mate status`'s "updater" key (docs/mate-contract.md, the updater seam, status protocol 2),
 // in the shape the Mate server reads and passes to HQ as it is.
 type UpdaterStatus struct {
 	Protocol       int    `json:"protocol"`
@@ -14,7 +14,7 @@ type UpdaterStatus struct {
 	PostponedWhy   string `json:"postponedWhy,omitempty"`
 }
 
-// The updater's phases a person sees (docs/spec-mate.md §2.1e).
+// The updater's phases a person sees (docs/mate-contract.md, the updater seam).
 const (
 	PhaseIdle       = "idle"
 	PhasePostponed  = "postponed"

@@ -11,8 +11,8 @@ The zcp-facing seam is described here without requiring private documents. The c
 architecture lives at `docs/architecture/README.md` in the private `zeropsio/mate-hq` repository
 when that document is available.
 
-- Boundaries — the three rules every later section obeys, who owns which fact, and the closed
-  list of mate↔zcp touchpoints — §0.
+- Boundaries — the three rules every later section obeys, who owns which fact, and where the
+  closed list of mate↔zcp touchpoints lives — §0.
 - Delivery — how the mate bundle gets into the container, the supervised process, nginx, the
   `/mate/` base path, readiness — §2.
 - Trust and credentials — the credentials the `zcp` container holds, what zcp and the Mate's server
@@ -96,55 +96,15 @@ The seam names each fact by its scope:
 
 No fact is keyed by a process or by the thread that carried it.
 
-Touchpoints between mate and zcp, closed list:
-
-- the envelope carried in tool results (§1);
-- the Mate's lifecycle (§2.1): zcp starts the server with its configuration (`docs/mate-contract.md`) and stops
-  it; asks it "may I restart you now?" on its loopback updater (§2.1d: yes stops intake and, without a
-  restart, reopens after a bound; not now); and observes its process, its boot file
-  (`ZCP_MATE_BOOT_FILE`) and its version on the local port (§2.1a). The server refuses to start on
-  state a newer version wrote; zcp never reads or touches its state;
-- `zcp` argv the server runs, a closed list (MA-6): `zcp mate status` (what is installed and
-  available, for the screen) / `zcp mate update` (a person's "update now", §2.9 MU-2), `zcp mate
-  configure` (the steps that need the Mate's key, §2.1), `zcp studio
-  console serve`, the loopback data console the mate server hosts and brokers (§5.7), `zcp version`,
-  `zcp lease acquire` (a crew writer's copy, `docs/spec-workflows.md` §8 DP-39),
-  `zcp lease release --lease-id <id> --json` (a crew writer's copy at removal, DP-40, or one bound
-  lease on archive, DP-35),
-  `zcp lease task --lease-id <id> --task <taskId> --json` (a task's lease at binding, `docs/mate-contract.md`),
-  `zcp lease release --branch` (branch release, `docs/spec-workflows.md` §8 DP-35),
-  `zcp where [--lease <alias>]... --json` (at a run's start, §2.8c), and `zcp git <host> ls-remote` for a checkout's remote
-  health, run in the Mate's container, never by git in the dev service (§6.8), and, run there too for a
-  crew run that works in an open Draft, on `<alias>`, a lease alias a crew writer's copy holds (DP-39)
-  or the Mate's own lease of that Draft's branch (the copy whose dev server serves the Draft's address):
-  `zcp git <alias> fetch origin refs/heads/<branch>` (to bring the copy to the Draft's head before the
-  run's first task there, and the Mate's own copy to each head handed to the Draft during the run),
-  `zcp git <alias> fetch origin --stdin` (the object ids, one per line on stdin, of the file contents
-  the copy's blobless clone lacks for that head, fetched in one call before its tree moves there;
-  §6.8 forwards a stdin of up to 1 MiB) and
-  `zcp git <alias> push origin <commit>:refs/heads/<branch>` (a crew writer's copy only: to hand a
-  landing's head, and the run's verified head at finish, into the Draft's branch, DP-33, never forced: no `--force`, `--force-with-lease`, `-f` or `+`
-  refspec, and a push Git refuses as non-fast-forward is the answer); the agent sign-in flag it writes
-  through the Zerops API (§8.1);
-- the agent-browser daemon's published stream port, `~/.agent-browser/default.stream`, on
-  localhost — read by the mate server, never written by it, unknown to zcp as a mate concern;
-- two conventions mate reads: the `ZCP_AGENT_OAUTH_*` / `ZCP_AGENT_TOKEN_*` flags and `ZCP_API_KEY`
-  values, and the presence of `MATE_SETUP`, in the platform env store (§8.1, §3.5, C-7; the marker
-  checks variable names only), and the
-  `/var/www/<host>` sshfs layout (§6.1);
-- files the Mate writes and zcp reads:
-  `~/.zcp/hq/observe-credential` for Observe (`docs/mate-contract.md`; zcp
-  `internal/hq/observe_credential.go`); `~/.zcp/hq/state.json`, whose named moves wake zcp's Mate
-  service and whose `turn` says whether the Mate runs a turn (`docs/mate-contract.md`; zcp `internal/hq/mate_state.go`);
-  and `~/.zcp/hq/state.lock`, held by `zcp service start mate` while it supervises the server.
-
-Anything else is a violation and needs this section changed first.
+The touchpoints between mate and zcp are a closed list in `docs/mate-contract.md` (Touchpoints), and
+the `zcp` commands the server runs another (The commands the server runs). Anything else is a
+violation and needs that file changed first.
 
 ### Invariants
 
 | ID | Invariant |
 |---|---|
-| MA-6 | The Mate server spawns `zcp` with no argv outside the closed list `mate status`, `mate update` (§2.9 MU-2), `mate configure` (§2.1: once the key arrives in a Mate started without it, gated on the first zcp release with it), `studio console serve`, `version`, `lease release --branch <branch> [--repo <repo URL>] --json` (`docs/spec-workflows.md` §8 DP-35, available from zcp 9.223.0), `lease acquire --pool <pool> --branch <branch> [--repo <repo URL>] --json` (DP-39: a crew writer's copy, at Apply, gated on `zcp version` ≥ the first release with it), `lease release --lease-id <id> --json` (DP-35 and DP-40, versioned in §6.3), `lease task --lease-id <id> --task <taskId> --json` (`docs/mate-contract.md`: at binding a task's lease, gated on the first zcp release with it), `where [--lease <alias>]... --json` (§2.8c, versioned in W-5), `inventory --json` (§2.8d: gated on `inventory`), `git <host> ls-remote` (§6.8: a checkout's remote health, run in the Mate's container), run there too for a crew run that works in an open Draft, on `<alias>`, a lease alias a crew writer's copy holds (DP-39) or the Mate's own lease of that Draft's branch: `git <alias> fetch origin refs/heads/<branch>` (to bring the copy to the Draft's head before the run's first task there, and the Mate's own copy to each head handed to the Draft during the run), `git <alias> fetch origin --stdin` (the object ids on stdin of the file contents the copy's blobless clone lacks for that head, in one call before its tree moves there; at most §6.8's 1 MiB of stdin) and `git <alias> push origin <commit>:refs/heads/<branch>` (a crew writer's copy only: to hand a landing's head, and the run's verified head at finish, into the Draft's branch, DP-33, never forced: no `--force`, `--force-with-lease`, `-f` or `+` refspec, and a push Git refuses as non-fast-forward is the answer). mate lint rule `t3code/zcp-verb-list`. |
+| MA-6 | The Mate server spawns `zcp` with no argv outside the closed list of `docs/mate-contract.md` (The commands the server runs). mate lint rule `t3code/zcp-verb-list`. |
 | MA-7 | The Mate server sends `ZCP_API_KEY` only to HQ, in the first frame of its link, and to Zerops for project and organisation reads and flag writes (§3.13, §8.1); it never forwards it anywhere else. |
 
 ## 1. Envelope on the wire
@@ -609,21 +569,10 @@ step does not even register.
 
 zcp does not pin a mate version. It tracks the fork's **stable release** the same way the container
 tracks zcp itself (`install.sh` → `releases/latest`), and refuses only what it cannot drive. Releases
-are never pinned; the dev pin (§2.1a) concerns hand-placed builds only.
+are never pinned; the dev pin (§2.1a) concerns hand-placed builds only. The manifest, what zcp checks
+in it and the release order are in `docs/mate-contract.md` (The release manifest).
 
-**The manifest.** The fork's release workflow publishes, next to the tarball, a release asset
-`stable.json`:
-
-```json
-{ "version": "0.16.0", "asset": "zerops-mate-0.16.0.tgz",
-  "url": "https://github.com/zeropsio/mate/releases/download/v0.16.0/zerops-mate-0.16.0.tgz",
-  "sha256": "<64 hex>", "size": 21690443, "contract": 2, "publishedAt": "2026-10-26T18:08:45Z" }
-```
-
-`DesiredRelease()` reads `https://github.com/zeropsio/mate/releases/latest/download/stable.json`
-(GitHub's own "latest release" redirect; a release marked *pre-release* is never "latest", which is
-the rollback lever: mark the bad release as pre-release, re-mark the previous one as latest). Every
-decision reads it when it decides: each start job, each keep run and each
+`DesiredRelease()` reads the manifest from `ManifestURL()`. Every decision reads it when it decides: each start job, each keep run and each
 `zcp mate status` makes one plain download of that file, bounded by 5 s; no copy answers in its
 place. A read that fails says so and decides on no release list: the start job starts `current`
 and logs the miss (with nothing installed the start fails and systemd retries), the keep job logs
@@ -638,38 +587,8 @@ recorded in `~/.zcp/mate/manifest.json`, which only `zcp mate status --local` re
   release is below that release, numeric prerelease identifiers compare numerically, and build
   metadata does not change precedence. The contract, version floor and tarball digest gates apply
   before installation exactly as for stable releases; the default latest-stable source is unchanged.
-
-**What zcp checks, and what it does not.**
-
-| Check | Rule |
-|---|---|
-| `contract` | must equal `mate.SupportedContract` (today `2` = C-1…C-16 in `docs/mate-contract.md`). A manifest declaring a contract zcp does not know is refused with a message naming both numbers — the one case where an old zcp deliberately stays on the mate it has. |
-| `version` | must be ≥ `mate.MinimumMateVersion`, the oldest release zcp still drives (moves only when a contract fact changes; 0.16.533, the first with the in-place updater's `exit` (§2.1e); 0.16.195 was the first release that keeps no member list (§3.13); 0.16.54 was the first rev 7 release, which answers HQ's tokened tickets). A manifest below it is refused, and so is a recorded one under `status --local`: the record holds what an earlier zcp checked against its own floor. |
-| `sha256` | the downloaded tarball must match it — damage detection, nothing more. |
-
-**There is no trust chain, by decision.** The container installs zcp from a GitHub
-release over TLS with no signature; a manifest digest compiled into zcp guarded mate alone against
-an attacker who could replace assets in `zeropsio/mate` but not in `zeropsio/zcp`, which is not a
-boundary anyone defends. The boundary is the GitHub organisation: 2FA, protected `v*` tags, who may
-push them. If the product ever needs build provenance it is done for both repositories at once
-(Sigstore keyless with GitHub OIDC), never with a key held in a repository secret — whoever can edit
-the workflow can sign with that key.
-
-**What moved out of zcp.** `PinnedVersion`, `PinnedSHA256`, `ReleaseAssetName`, `ReleaseURL`,
-`scripts/mate-pin.sh` and the `serve --help` golden are gone. The flag contract (C-2) is now tested
-where it changes: the fork's CI asserts that `mate serve --help` advertises every flag of contract 2
-(C-2 in `docs/mate-contract.md`), and a flag added on either side goes through a contract bump, not a pin move.
-
-**Release order is Mate first.** Publish the stable Mate artifact and `stable.json` before
-releasing a zcp that raises `MinimumMateVersion` or changes `SupportedContract`. Both the local
-release target and the release workflow fetch the published stable manifest and refuse to
-publish unless its version reaches the floor and its contract equals `SupportedContract`.
-The release check uses the canonical stable channel, never a container's manifest override
-or recorded read. An older zcp ignores additive manifest metadata; no new `serve` flag is passed.
-The floor is 0.16.533, the first Mate with the in-place updater's `exit` (§2.1e); rev 7 HQ (0.16.54) refuses every ticket an older Mate
-asks for. A 0.16.195 prerelease sorts below the stable floor and cannot authorize publication. The supporting stable manifest must
-be published before zcp releases.
-Auto-update protocol 1 is probed before it is used.
+- A recorded manifest below `mate.MinimumMateVersion` is refused under `status --local` too: the
+  record holds what an earlier zcp checked against its own floor.
 
 ### 2.1d The keep job — `zcp mate fuse`
 
@@ -780,25 +699,8 @@ between the second readiness read and the drain's close is interrupted, as `syst
 interrupts it. The forced update is an operator's verb only: the Mate server never passes `--force`
 (MA-6). Steps 1 and "not there" of the keep job are unchanged.
 
-**The question** is the server's loopback updater (`http://127.0.0.1:3773/api/mate/update/`,
-protocol 1): `GET readiness` answers `{protocol: 1, version, bootId, ready, blockers}` once the
-server reached command readiness, `blockers` being the Mate's own words on what keeps it from idle;
-`POST drain` with `{version, deadlineMs: 600000, automatic}` answers `{protocol: 1, drained, bootId,
-why?}`, `drained` once it stopped taking work; `why`, sent with `drained: false`, is the Mate's one
-line on what it waits on or why it refuses, optional (zcp never requires it), at most 300 bytes on
-the wire: zcp decodes at most 4096 bytes of either answer; a drain answer it cannot decode is no
-answer and records nothing, a readiness answer it cannot decode leaves `why` empty. zcp reads one
-word of them: a blocker whose text, after an optional leading `<id>: `, starts with `native resume `
-is overridable, the Mate's words for "a restart would not resume this conversation's native
-session", and the Mate keeps that prefix for such blockers only. Every other blocker, an unknown
-one included, is live work. Only an operator's forced update reads the word; every other question
-leaves both answers opaque.
-An automatic question leaves the server open and waits up to 10 minutes for it to be idle and quiet,
-under the organization's policy; a person's question stops intake at once. Not now (a refusal, the
-deadline, no answer) is followed by `POST cancel`, which reopens what the question closed and makes
-the server re-read `zcp mate status --local`; a yes whose restart never comes is reopened the same
-way, and the server reopens by itself after its own bound. A keep run is not started again while one
-is waiting, so a busy Mate is never closed by being asked.
+**The question** is the server's loopback updater, protocol 1 of `docs/mate-contract.md` (The
+updater seam).
 
 **Without HQ.** The organization's policy holds whether or not the Mate has a link to HQ; a start of
 the Mate starts the version to run (§2.1a).
@@ -811,75 +713,10 @@ operator's update); with it, with the policy; with `--force` the request is an o
 update, whose drain passes the overridable blockers. `--force` with `--automatic` is a usage error
 (exit 1) before any other check.
 
-### 2.1e The in-place updater's seam with the Mate server (protocol 2)
+### 2.1e The in-place updater
 
-From zcp R1 one unit, `zcp-update.service`, updates zcp and the Mate in place (design: mate-dev
-`notes/designs/2026-12-10-zcp-inplace-update.md`); the keep job of §2.1d and the container restart of
-§2.9 step 7 are its predecessors. This section is the seam the Mate server and zcp agree on; each side
-builds its half from it, and the Mate half ships first (the Mate release that carries it becomes R1's
-`MinimumMateVersion`).
-
-**Only `exit` is protocol 2.** `GET readiness`, `POST drain` and `POST cancel` keep answering protocol 1
-(the zcp releases before R1 require it); zcp accepts 1 or 2 in each. Every Mate zcp starts is at least
-`MinimumMateVersion` 0.16.533 (z3 220375903e), the first with `exit`, `force` and the candidate's closed
-admission, so zcp never probes for them.
-
-- **`POST drain` gains `force: true`** (optional, absent means false). With it the server passes the
-  overridable blockers (one that starts with `native resume `, or whose text after the first `: ` does,
-  §2.1d) and only those: `drained: true` once the
-  other blockers are clear, otherwise `drained: false` naming the rest in `why`. A running turn is
-  never overridable, and the Mate seals its engine on that same forced view. This replaces zcp's readiness-then-attended-drain sequence of the forced update.
-- **`POST exit` `{protocol: 2, bootId}`** is the fenced exit. In one synchronous step of its event
-  loop the server checks that `bootId` is its own boot id and that the drain it answered `drained:
-  true` still holds (not cancelled, not past its deadline, not reopened); if both hold it latches
-  `exiting` (admission closed for good in this process, no cancel or drain reopens it), answers
-  `200 {protocol: 2, exiting: true}` and then shuts down gracefully (the contract's stop, `docs/mate-contract.md`: stores closed),
-  exiting with status 0. Otherwise it answers `409 {protocol: 2, exiting: false, why}` and changes
-  nothing. A second `exit` while exiting answers the same 200. The updater watches the unit until the
-  process has ended and systemd holds off its next start (`auto-restart`), then restarts it at once:
-  a manual restart skips `RestartSec=3`, which stays the brake of a crash loop. A unit that started
-  again or stopped meanwhile is left as it is, and after 15 s systemd's own start (`Restart=always`)
-  stands; nothing else restarts a Mate that answers.
-- **A zcp update reloads zcp and never ends the server.** For a zcp candidate, and for its
-  rollback, the updater sends no `exit`. Once a drain it asked in the same run answered `drained:
-  true` (the drain's hold, 10 minutes, outlasts the run, so it is the reload's fence) it sends SIGHUP
-  to the unit's main process (`systemctl kill --kill-whom=main --signal=HUP`). The supervisor ends
-  the work it runs beside the server, as a restart of the unit would, and execs the zcp the exec rule
-  names for this boot, else last-good, with the server's pid in `ZCP_ADOPT`. Exec keeps the pid, so
-  the server stays its child: the new zcp adopts it, takes the state lock and its side work again, and
-  supervises it as before. The server, its boot id, its HQ link and every turn run on; its admission
-  stays closed by the drain's hold until the commit's `cancel` (or the clear's cue after a
-  rollback). The judge reads the zcp the unit's main process runs, as before. A candidate that crashes
-  ends the unit instead: systemd's start runs the exec rule, and a loop rolls back as before.
-- **`ZCP_UPDATE_CANDIDATE=1`** in the server's environment marks a boot under judgement: zcp's
-  supervisor sets it only while it runs a candidate (zcp, Mate or both). Such a server starts and
-  answers readiness as usual (with a blocker `candidate: awaiting the updater's verdict`, so `ready` is
-  false even after a drain) but admits no work from boot, until zcp's `POST cancel` after its commit,
-  which drops the database snapshot and only then opens admission for the rest of this boot. A drop
-  that fails answers `{protocol: 1, reopened: false}`: the server stays a candidate, and zcp counts the
-  commit's open as not done and posts it again on its next run. The bound is zcp's judge deadline (5 minutes): a candidate never opened is exited
-  and rolled back by zcp. A server without the variable admits work as today. The only `cancel` a
-  candidate receives is its commit: zcp posts no phase cue while it judges, and a rollback drains the
-  candidate and exits it with no cancel.
-- **The server's database under a candidate.** Before a migration the server writes a snapshot of its
-  database (`VACUUM INTO` a temporary file, renamed), named by the tuple of every migration chain's
-  highest applied id, and migrates in one transaction. A server that meets a database newer than
-  itself restores the snapshot its own tuple names, or refuses to start when none exists. Only a
-  candidate takes a snapshot; the commit's `cancel` drops it, so a committed migration is never undone
-  by a later restore, and a boot without the variable that restores nothing drops every snapshot. zcp
-  depends on none of this. zcp still
-  never reads, copies, moves or restores the server's state; the snapshot is the server's own.
-- **The version the server runs is zcp's choice** (I6): `zcp service start mate` starts the Mate version
-  `~/.zcp/zcp/update.json` names in flight for this boot, else the Mate's `last-good`. The server
-  writes no version link.
-- **Status protocol 2.** `zcp mate status --json`'s `updater` becomes `{protocol: 2, phase,
-  runningVersion, failedVersion?, zcpVersion, to?, postponed*}`, with `phase` one of `idle`,
-  `postponed`, `updating` (`to`: `zcp <v>`, `mate <v>` or both, comma-joined), `rolled-back`
-  (`failedVersion`) and `broken`. The server passes the updater object through to HQ as it is
-  (`operator.update.automaticPhase` carries `phase`); an unknown phase is shown as it is, never refused.
-  zcp posts `cancel` after every phase change outside judging, the server's cue to re-read `zcp mate
-  status --local`. `exit` ends the server through
-  its graceful shutdown: sockets close with 1012 (restart), as on SIGTERM.
+`zcp-update.service` updates zcp and the Mate in place (the `update` unit of §2.1). Its seam with the
+Mate server, protocols 1 and 2, is in `docs/mate-contract.md` (The updater seam).
 
 ### 2.2 The supervised process
 

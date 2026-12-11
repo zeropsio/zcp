@@ -7,7 +7,7 @@ import (
 	"github.com/zeropsio/zcp/internal/update"
 )
 
-// Status is the updater key of `zcp mate status` (docs/spec-mate.md §2.1e, protocol 2), read from
+// Status is the updater key of `zcp mate status` (docs/mate-contract.md, the updater seam, protocol 2), read from
 // the record and both last-goods; nil with no Mate installed. A record this zcp cannot read (a newer
 // schema) shows idle: the next run, of the newer zcp, says more.
 func Status(store update.Store, v mate.Versions) *mate.UpdaterStatus {

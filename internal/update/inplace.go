@@ -26,7 +26,7 @@ const (
 	WhatMate = "mate"
 )
 
-// CandidateEnv marks a Mate server's boot under judgement (docs/spec-mate.md §2.1e): it admits no
+// CandidateEnv marks a Mate server's boot under judgement (docs/mate-contract.md, the updater seam): it admits no
 // work until the commit's cancel.
 const CandidateEnv = "ZCP_UPDATE_CANDIDATE"
 
@@ -197,7 +197,7 @@ func Next(r Record, f Facts, m Memory) Action {
 
 // exitOrDrain moves a serving Mate that runs the wrong version: the boot the drain bound exits once,
 // then the updater waits for its next boot; any other boot is drained first. A zcp update never ends
-// the server: the supervisor reloads itself under it (docs/spec-mate.md §2.1e), and a supervisor that
+// the server: the supervisor reloads itself under it (docs/mate-contract.md, the updater seam), and a supervisor that
 // crashes instead takes the unit down, so the reload waits for a drain this run saw answer yes.
 func exitOrDrain(r Record, f Facts, m Memory) Action {
 	switch {
