@@ -84,7 +84,7 @@ func TestInventory_INRead_ObservesWorkWithoutTakingLeaseLocks(t *testing.T) {
 			if tt.plain {
 				services = append(services, InventoryService{Host: "webdev", App: app, Repo: "app", Root: DevRepoRoot})
 			}
-			var state hq.MateState
+			var state hq.MateFacts
 			if tt.draft {
 				state.AppID = &app
 				state.Changes = []hq.MateChange{{Branch: "combined", State: hq.ChangeOpen, Number: 7, Repos: []hq.ChangeRepo{{Repo: "app", Head: &draftHead}}}}

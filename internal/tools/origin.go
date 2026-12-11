@@ -77,15 +77,14 @@ func RegisterOrigin(srv *mcp.Server, httpClient hq.Doer, projectID, orgID, state
 		if client.ProjectID() != projectID {
 			return convertError(platform.NewPlatformError(platform.ErrPrerequisiteMissing, "This Mate's key belongs to another project, so nothing was asked.", "")), nil, nil
 		}
-		read := identity.ReadMate()
-		state, err := read.State()
+		state, err := identity.ReadMate().State()
+		var answer originAnswer
 		if err == nil {
-			err = mateRepositoryReadError(read)
+			answer, err = originAnswerOf(req, state, client.Address(), orgID, stateDir)
 		}
 		if err != nil {
 			return convertError(causedError(err, platform.ErrAPIError, fmt.Sprintf("The Mate's state could not be read, so whether %s already has an origin is unknown and nothing was asked: %v. Ask again later.", req.Repo, err), "")), nil, nil
 		}
-		answer := originAnswerOf(req, state, client.Address(), orgID, stateDir)
 		return jsonResult(answer), nil, nil
 	})
 }
@@ -138,13 +137,23 @@ func originWithdrawWords(req ops.OriginRequest) string {
 
 // originAnswerOf answers a checked request from the Mate's state in HQ:
 // connected when the asked address already is the origin of the asked
-// repository, or of another one of the application; else asked.
-func originAnswerOf(req ops.OriginRequest, state hq.MateState, hqAddress, orgID, stateDir string) originAnswer {
+// repository, or of another one of the application; else asked. An error
+// when the state's application or repositories were not read: whether the
+// address already is an origin is then unknown.
+func originAnswerOf(req ops.OriginRequest, state hq.MateState, hqAddress, orgID, stateDir string) (originAnswer, error) {
+	app, err := state.App()
+	if err != nil {
+		return originAnswer{}, err
+	}
+	repos, err := state.Repos()
+	if err != nil {
+		return originAnswer{}, err
+	}
 	repo, pair := originRepository(stateDir, req.Repo)
 	req.Repo = repo
 	appID := ""
-	if state.AppID != nil {
-		appID = *state.AppID
+	if app != nil {
+		appID = *app
 	}
 	route := repoDevHost(stateDir, appID, repo)
 	if route.host == "" && !route.leased() {
@@ -157,30 +166,30 @@ func originAnswerOf(req ops.OriginRequest, state hq.MateState, hqAddress, orgID,
 			route.host = pair.Hostname
 		}
 	}
-	if holder, origin := originHolder(req, state); holder != "" {
+	if holder, origin := originHolder(req, repos); holder != "" {
 		connected := &originConnected{Origin: req, Repo: holder}
 		if holder == req.Repo {
 			return originAnswer{Connected: connected,
 				NextActions: fmt.Sprintf("Nothing was asked: %s is already the origin of %s in HQ. Take its code first, and never ask for a token: %s. %s",
-					req.URL, holder, originFromHQ(route), originKept(req, origin.Mode, route, mergeGuidanceOf(hq.HeardMateRead(state))))}
+					req.URL, holder, originFromHQ(route), originKept(req, origin.Mode, route, mergeGuidanceOf(hq.HeardState(state))))}, nil
 		}
 		return originAnswer{Connected: connected,
 			NextActions: fmt.Sprintf("Nothing was asked: %s is already the origin of %s in HQ, not of %s. Its code comes from that repository, %s, never from the asked address, and never ask for a token: %s.",
-				req.URL, holder, req.Repo, holder, originFromHolder(route, holder, appID, hqAddress, orgID, stateDir))}
+				req.URL, holder, req.Repo, holder, originFromHolder(route, holder, appID, hqAddress, orgID, stateDir))}, nil
 	}
 	if !ops.IsGitHubRepository(req.URL) {
 		return originAnswer{
 			Requested: &originRequested{Origin: req},
 			NextActions: fmt.Sprintf("Now waiting on the person: Mate asks whether %[2]s follows %[1]s — a repository outside GitHub is only followed, never pushed to; the code is kept in Mate. Tell them in one sentence why, and nothing about how they pick. Never ask for a token in the chat. A message of its own tells you how it ended. Followed: take the code from HQ — %[3]s — then %[4]s; only a public one can be fetched. Declined: nothing changes. %[5]s End your turn.",
 				req.URL, req.Repo, originFromHQ(route), originFollowed(req, route), originWithdrawWords(req)),
-		}
+		}, nil
 	}
 	return originAnswer{
 		Requested: &originRequested{Origin: req},
 		NextActions: fmt.Sprintf("Now waiting on the person: Mate asks where the code of %[2]s is kept — on GitHub at %[1]s, or in Mate, only following it. Tell them in one sentence why, and nothing about how they pick. Never ask for a token in the chat. A message of its own tells you what they picked. Either way take the code from HQ first: %[3]s. %[4]s Which they picked, that message says. %[5]s %[6]s Declined: nothing changes; should its code still come in, %[7]s. %[8]s End your turn.",
-			req.URL, req.Repo, originFromHQ(route), originMainFromGitHub, "Kept on GitHub: "+originOnGitHub(route, mergeGuidanceOf(hq.HeardMateRead(state))), originInMate(req, route),
+			req.URL, req.Repo, originFromHQ(route), originMainFromGitHub, "Kept on GitHub: "+originOnGitHub(route, mergeGuidanceOf(hq.HeardState(state))), originInMate(req, route),
 			originAsItsOwnBranch(route, "fetch "+req.URL+" HEAD:<branch>"), originWithdrawWords(req)),
-	}
+	}, nil
 }
 
 // originMainFromGitHub is what connecting a GitHub repository does to its
@@ -279,10 +288,10 @@ func originFollowed(req ops.OriginRequest, route repoRoute) string {
 
 // originHolder is the repository in HQ the asked address already is the
 // origin of, with that origin: the asked repository first, else the first
-// other one. "" for none.
-func originHolder(req ops.OriginRequest, state hq.MateState) (string, hq.RepoOrigin) {
+// other one, among repos as the Mate's state read them. "" for none.
+func originHolder(req ops.OriginRequest, repos []hq.MateRepo) (string, hq.RepoOrigin) {
 	holder, held := "", hq.RepoOrigin{}
-	for _, repo := range state.Repos {
+	for _, repo := range repos {
 		if repo.Origin == nil || !topology.SameRepoURL(repo.Origin.URL, req.URL) {
 			continue
 		}

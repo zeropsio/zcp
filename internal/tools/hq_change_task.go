@@ -34,10 +34,17 @@ func openBoundTask(ctx context.Context, identity hq.Identity, httpClient ops.HTT
 	if stateErr != nil {
 		return ops.LeaseTaskChange{}, fmt.Errorf("the task's open change is unknown, nothing was asked: %w", stateErr)
 	}
-	if state.AppID == nil || *state.AppID != appID {
+	inApp, err := stateInApp(state, appID)
+	if err != nil {
+		return ops.LeaseTaskChange{}, fmt.Errorf("the task's open change is unknown, nothing was asked: %w", err)
+	}
+	if !inApp {
 		return ops.LeaseTaskChange{}, errors.New("the task's open change is unknown, nothing was asked: the lease's repository is outside this Mate's application")
 	}
-	open := openChangesOf(state, appID, repo, kept)
+	open, err := openChangesOf(state, appID, repo, kept)
+	if err != nil {
+		return ops.LeaseTaskChange{}, fmt.Errorf("the task's open change is unknown, nothing was asked: %w", err)
+	}
 	i := slices.IndexFunc(open, func(c workflow.HQChange) bool { return c.Branch == lease.Branch })
 	if i < 0 {
 		return ops.LeaseTaskChange{}, nil

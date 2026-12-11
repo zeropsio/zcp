@@ -60,7 +60,7 @@ func TestLeaseRelease_LRSettled_ReleasesOnlyTheAnsweredHead(t *testing.T) {
 			t.Setenv("ZCP_MATE_ENABLED", "1")
 			t.Setenv(mate.EnvStatusFile, filepath.Join(dir, "status.json"))
 			writeHQLeaseRecord(t, dir, "webpool", 1, leaseReleaseHQRepo, branch)
-			state := hq.MateState{Rev: 12, AppID: &app}
+			state := hq.MateFacts{Rev: 12, AppID: &app}
 			if tc.answer == "" {
 				state.Changes = []hq.MateChange{{Branch: branch, State: hq.ChangeMerged, Repos: []hq.ChangeRepo{{Repo: repo, Head: &head}}}}
 			} else {

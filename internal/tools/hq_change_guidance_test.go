@@ -113,7 +113,7 @@ func TestHQChange_DGMerged_BringsMainUpToDateOnlyWhereTheCheckoutMayMove(t *test
 			if err := workflow.RecordHQChange(stateDir, c); err != nil {
 				t.Fatal(err)
 			}
-			state := hq.MateState{AppID: &app, Changes: []hq.MateChange{{Number: 7, Branch: "feature", State: hq.ChangeMerged, Repos: []hq.ChangeRepo{{Repo: "app"}}}}}
+			state := hq.NewMateState(hq.MateFacts{AppID: &app, Changes: []hq.MateChange{{Number: 7, Branch: "feature", State: hq.ChangeMerged, Repos: []hq.ChangeRepo{{Repo: "app"}}}}})
 			if text := learnChangeLanding(stateDir, c, state, c.Repos[0], plannedRoute(tc.copy)); !strings.HasPrefix(text, "change #7 is merged") || !strings.Contains(text, tc.main) {
 				t.Errorf("merge note = %q, want change #7 named as merged and %q", text, tc.main)
 			}
@@ -137,10 +137,10 @@ func TestHQChange_DGHanded_TakesOrCutsAHandedChangeOnlyWhereTheCheckoutMayMove(t
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			app, head := "app-1", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-			state := hq.MateState{AppID: &app, Changes: []hq.MateChange{
+			state := hq.NewMateState(hq.MateFacts{AppID: &app, Changes: []hq.MateChange{
 				{Number: 2, State: hq.ChangeOpen, Handed: true, Branch: "fix-login", Repos: []hq.ChangeRepo{{Repo: "app", Head: &head}}},
 				{Number: 3, State: hq.ChangeOpen, Handed: true, Branch: "add-signup", Repos: []hq.ChangeRepo{{Repo: "app"}}},
-			}}
+			}})
 			text := strings.Join(hqTakeHanded(t.TempDir(), state, app, "app", nil, plannedRoute(tc.copy)), "\n")
 			for _, want := range []string{"take that branch (" + tc.take + ")", "cut it from \"main\" (" + tc.cut + ")"} {
 				if !strings.Contains(text, want) {
@@ -177,16 +177,16 @@ func TestHQChange_DGOwn_EveryLineMovesACheckoutHoldingOnlyTheMatesOwnWork(t *tes
 		if err := workflow.RecordHQChange(stateDir, c); err != nil {
 			t.Fatal(err)
 		}
-		state := hq.MateState{AppID: &app, Changes: []hq.MateChange{{Number: 7, Branch: "feature", State: hq.ChangeMerged, Repos: []hq.ChangeRepo{{Repo: "app", Head: &landed}}}}}
+		state := hq.NewMateState(hq.MateFacts{AppID: &app, Changes: []hq.MateChange{{Number: 7, Branch: "feature", State: hq.ChangeMerged, Repos: []hq.ChangeRepo{{Repo: "app", Head: &landed}}}}})
 		return learnChangeLanding(stateDir, c, state, c.Repos[0], route)
 	}
 	handed := func(t *testing.T, route repoRoute) string {
 		t.Helper()
 		app, head := "app-1", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-		state := hq.MateState{AppID: &app, Changes: []hq.MateChange{
+		state := hq.NewMateState(hq.MateFacts{AppID: &app, Changes: []hq.MateChange{
 			{Number: 2, State: hq.ChangeOpen, Handed: true, Branch: "fix-login", Repos: []hq.ChangeRepo{{Repo: "app", Head: &head}}},
 			{Number: 3, State: hq.ChangeOpen, Handed: true, Branch: "add-signup", Repos: []hq.ChangeRepo{{Repo: "app"}}},
-		}}
+		}})
 		return strings.Join(hqTakeHanded(t.TempDir(), state, app, "app", nil, route), "\n")
 	}
 	openChanges := func(_ *testing.T, route repoRoute) string {

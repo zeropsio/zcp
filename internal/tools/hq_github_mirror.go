@@ -39,12 +39,19 @@ const realignBranch = "realign-github"
 // checkout, once per repository, for words that would switch its branch
 // (repoRoute.readingCopy).
 func hqMirrorPass(ctx context.Context, stateDir string, hqc hq.Client, state hq.MateState, read copyReader) []string {
-	if state.AppID == nil {
+	appID, err := state.App()
+	if err != nil || appID == nil {
 		return nil
 	}
-	app := *state.AppID
+	app := *appID
+	// Unread, no mirror is said or forgotten: an unread list is not one
+	// without the mirror, and the next pass reads again.
+	stateRepos, err := state.Repos()
+	if err != nil {
+		return nil
+	}
 	mirrored := map[string]bool{}
-	for _, r := range state.Repos {
+	for _, r := range stateRepos {
 		if r.Origin != nil && r.Origin.Mode == hq.OriginOnGitHub {
 			mirrored[r.Name] = true
 		}
@@ -85,7 +92,7 @@ func hqMirrorPass(ctx context.Context, stateDir string, hqc hq.Client, state hq.
 			continue
 		}
 		route := repoDevHost(stateDir, app, repo).readingCopy(read, repo)
-		for _, line := range tellMirror(stateDir, hqc, app, repo, remote, mergeGuidanceOf(hq.HeardMateRead(state)), route) {
+		for _, line := range tellMirror(stateDir, hqc, app, repo, remote, mergeGuidanceOf(hq.HeardState(state)), route) {
 			lines = append(lines, fmt.Sprintf("repository %q: %s", repo, line))
 		}
 	}

@@ -245,8 +245,8 @@ func TestRecipeNewPartsProposal_NPPass_EveryNewPartInOneProposal(t *testing.T) {
 func TestRecipeNewPartsSteps_NPStatus_CallThenChangeThenNothing(t *testing.T) {
 	t.Parallel()
 	const url = "https://hq.example.com/changes/app-1/7"
-	open := hq.MateState{Changes: []hq.MateChange{{Number: 7, State: hq.ChangeOpen, Repos: []hq.ChangeRepo{{Repo: hq.RecipeRepo}}}}}
-	merged := hq.MateState{Changes: []hq.MateChange{{Number: 7, State: hq.ChangeMerged, Repos: []hq.ChangeRepo{{Repo: hq.RecipeRepo}}}}}
+	open := hq.NewMateState(hq.MateFacts{Changes: []hq.MateChange{{Number: 7, State: hq.ChangeOpen, Repos: []hq.ChangeRepo{{Repo: hq.RecipeRepo}}}}})
+	merged := hq.NewMateState(hq.MateFacts{Changes: []hq.MateChange{{Number: 7, State: hq.ChangeMerged, Repos: []hq.ChangeRepo{{Repo: hq.RecipeRepo}}}}})
 	unproposed := &recipeNewParts{Hosts: []string{"dakarstage", "firmastage"}}
 	proposed := &recipeNewParts{Hosts: []string{"dakarstage", "firmastage"}, Change: 7, ChangeURL: url}
 	tests := []struct {

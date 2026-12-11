@@ -201,7 +201,7 @@ func TestHQUpsertCallbacks_MissingMeta_SkipWrite(t *testing.T) {
 	}
 	stateDir := t.TempDir()
 
-	recordHQOrigin(stateDir, read, hq.MateState{AppID: &app, Repos: []hq.MateRepo{{Name: "appdev"}}})
+	recordHQOrigin(stateDir, read, hq.NewMateState(hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "appdev"}}}))
 
 	metas, err := workflow.ListServiceMetas(stateDir)
 	if err != nil {

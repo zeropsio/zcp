@@ -34,14 +34,16 @@ func TestClient_Self_Problems_DecodesHQFindingsAndOlderHQ(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !reflect.DeepEqual(state.Problems, tt.wantProblems) {
-				t.Errorf("app problems = %+v, want %+v", state.Problems, tt.wantProblems)
+			problems, err := state.Problems()
+			if err != nil || !reflect.DeepEqual(problems, tt.wantProblems) {
+				t.Errorf("app problems = %+v (%v), want %+v", problems, err, tt.wantProblems)
 			}
 			if tt.wantValidation != nil {
-				if len(state.Changes) != 1 {
-					t.Fatalf("changes = %+v, want the group change", state.Changes)
+				changes, err := state.Changes("")
+				if err != nil || len(changes) != 1 {
+					t.Fatalf("changes = %+v (%v), want the group change", changes, err)
 				}
-				change := state.Changes[0]
+				change := changes[0]
 				if !reflect.DeepEqual(change.RecipeValidation, tt.wantValidation) {
 					t.Errorf("recipeValidation = %+v, want %+v", change.RecipeValidation, tt.wantValidation)
 				}

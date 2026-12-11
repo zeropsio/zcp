@@ -209,7 +209,7 @@ func openState(changes ...hq.MateChange) *hq.MateState {
 		}
 		changes[i].State = cmp.Or(changes[i].State, hq.ChangeOpen)
 	}
-	return &hq.MateState{AppID: &app, Changes: changes}
+	return statePtr(hq.MateFacts{AppID: &app, Changes: changes})
 }
 
 func titled(s string) *string { return &s }

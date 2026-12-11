@@ -31,7 +31,7 @@ func (taskStateSource) Named() hq.MateStateNamed { return hq.MateStateNamed{} }
 func TestOpenBoundTask_HCTaskRead_AsksOnlyForAKnownOpenChange(t *testing.T) {
 	t.Parallel()
 	app := "app"
-	open := hq.MateState{AppID: &app, Changes: []hq.MateChange{{Branch: "fix", Number: 7, State: hq.ChangeOpen, Repos: []hq.ChangeRepo{{Repo: "web"}}}}}
+	open := hq.MateFacts{AppID: &app, Changes: []hq.MateChange{{Branch: "fix", Number: 7, State: hq.ChangeOpen, Repos: []hq.ChangeRepo{{Repo: "web"}}}}}
 	for _, tc := range []struct {
 		name, why, linkErr string
 		read               hq.MateRead
@@ -41,8 +41,8 @@ func TestOpenBoundTask_HCTaskRead_AsksOnlyForAKnownOpenChange(t *testing.T) {
 		{name: "nothing read", why: "not read from HQ", noAddress: true},
 		{name: "HQ unavailable", read: hq.MateRead{Cause: &hq.UnavailableError{Code: "unavailable"}}, why: "not read from HQ"},
 		{name: "unreadable", read: hq.MateRead{Kind: hq.MateUnreadable, Cause: errors.New("invalid project")}, why: "invalid project"},
-		{name: "outside this Mate's application", read: hq.HeardMateRead(hq.MateState{}), why: "outside this Mate's application"},
-		{name: "known absence", read: hq.HeardMateRead(hq.MateState{AppID: &app})},
+		{name: "outside this Mate's application", read: hq.HeardMateRead(hq.MateFacts{}), why: "outside this Mate's application"},
+		{name: "known absence", read: hq.HeardMateRead(hq.MateFacts{AppID: &app})},
 		{name: "open", read: hq.HeardMateRead(open), number: 7},
 		{name: "open with no HQ address", read: hq.HeardMateRead(open), noAddress: true, linkErr: "cannot address its HQ"},
 	} {

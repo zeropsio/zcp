@@ -94,7 +94,7 @@ func releaseSettledLeases(
 				return false
 			}
 			for _, kept := range changesIn(hqChanges(stateDir), *appID, group.repo) {
-				if kept.Branch == group.branch && state.Rev < kept.StateRev {
+				if kept.Branch == group.branch && state.Rev() < kept.StateRev {
 					return false
 				}
 			}

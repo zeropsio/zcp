@@ -281,12 +281,12 @@ func TestLeaseStart_LPStartOffer_OffersCurrentChoicesWithoutHoldingACopy(t *test
 	}
 }
 
-func newStartGroup(t *testing.T) (*groupFixture, *hq.MateState) {
+func newStartGroup(t *testing.T) (*groupFixture, *hq.MateFacts) {
 	t.Helper()
 	gf := newGroupFixture(t)
 	gf.deps.HQAddress = func() string { return startTestOrigin }
 	app := "app"
-	state := &hq.MateState{AppID: &app, NewWorkStart: hq.NewWorkAsk, StartCandidates: map[string][]hq.StartCandidate{
+	state := &hq.MateFacts{AppID: &app, NewWorkStart: hq.NewWorkAsk, StartCandidates: map[string][]hq.StartCandidate{
 		"web": {
 			{Number: 2, AcceptedVersion: 3, AcceptedHead: startTestHead},
 			{Number: 5, AcceptedVersion: 1},

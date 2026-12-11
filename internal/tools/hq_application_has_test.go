@@ -14,7 +14,7 @@ import (
 // nothing live, a production of a kind zcp does not know, or an HQ older than
 // the facts, which would send every Mate the clause regardless of its
 // application (docs/spec-mate.md §10.10, MB-52, MB-53).
-// witness: internal/tools/hq_application_has.go | case state.Mates > 1: → case state.Mates > 0:
+// witness: internal/tools/hq_application_has.go | case matesErr == nil && mates > 1: → case matesErr == nil && mates > 0:
 func TestApplicationWords_SayWhatAChangeHoldsBesideAProductionOrOtherMates(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -23,12 +23,12 @@ func TestApplicationWords_SayWhatAChangeHoldsBesideAProductionOrOtherMates(t *te
 		opened, start bool
 	}{
 		{name: "an HQ older than the facts", state: hq.MateState{}},
-		{name: "this Mate alone, nothing live", state: hq.MateState{Mates: 1}},
-		{name: "other Mates, nothing live", state: hq.MateState{Mates: 2}, start: true},
-		{name: "a production HQ releases to", state: hq.MateState{Mates: 1, Production: hq.ProductionZerops}, opened: true, start: true},
-		{name: "a production in Git", state: hq.MateState{Mates: 1, Production: hq.ProductionGit}, opened: true, start: true},
-		{name: "a production run outside Mate", state: hq.MateState{Mates: 1, Production: hq.ProductionOutside}, opened: true, start: true},
-		{name: "a production of a kind zcp does not know", state: hq.MateState{Mates: 1, Production: "elsewhere"}},
+		{name: "this Mate alone, nothing live", state: hq.NewMateState(hq.MateFacts{Mates: 1})},
+		{name: "other Mates, nothing live", state: hq.NewMateState(hq.MateFacts{Mates: 2}), start: true},
+		{name: "a production HQ releases to", state: hq.NewMateState(hq.MateFacts{Mates: 1, Production: hq.ProductionZerops}), opened: true, start: true},
+		{name: "a production in Git", state: hq.NewMateState(hq.MateFacts{Mates: 1, Production: hq.ProductionGit}), opened: true, start: true},
+		{name: "a production run outside Mate", state: hq.NewMateState(hq.MateFacts{Mates: 1, Production: hq.ProductionOutside}), opened: true, start: true},
+		{name: "a production of a kind zcp does not know", state: hq.NewMateState(hq.MateFacts{Mates: 1, Production: "elsewhere"})},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

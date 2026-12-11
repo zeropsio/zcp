@@ -247,7 +247,7 @@ func TestInventory_INSettled_ReportsGitHeads(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			app, settledHead, draftHead := "app-id", inventorySettledTip, inventoryLandedTip
-			state := hq.MateState{AppID: &app, Changes: []hq.MateChange{
+			state := hq.MateFacts{AppID: &app, Changes: []hq.MateChange{
 				{Branch: "topic", Number: 1, State: hq.ChangeMerged, Repos: []hq.ChangeRepo{{Repo: "app", Head: &settledHead}}},
 				{Branch: "combined", Number: 2, State: hq.ChangeOpen, Repos: []hq.ChangeRepo{{Repo: "app", Head: &draftHead}}},
 			}}
@@ -320,7 +320,7 @@ func TestInventory_INPrune_UsesHQBranchAnswers(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			state := hq.MateState{AppID: &app, Changes: tt.changes}
+			state := hq.MateFacts{AppID: &app, Changes: tt.changes}
 			if tt.answer != nil {
 				state.InventoryBranches = []hq.InventoryBranch{*tt.answer}
 			}

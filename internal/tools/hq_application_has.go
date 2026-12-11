@@ -36,24 +36,29 @@ const (
 // releasedByMate reports a production HQ releases to: only a release
 // publishes there.
 func releasedByMate(state hq.MateState) bool {
-	return state.Production == hq.ProductionZerops || state.Production == hq.ProductionGit
+	production, err := state.Production()
+	return err == nil && (production == hq.ProductionZerops || production == hq.ProductionGit)
 }
 
 // runsOutside reports a production run outside Mate: live, but what a merge
 // publishes there is not Mate's to know.
 func runsOutside(state hq.MateState) bool {
-	return state.Production == hq.ProductionOutside
+	production, err := state.Production()
+	return err == nil && production == hq.ProductionOutside
 }
 
-// nothingLive reports that an HQ that sends the facts names no production.
+// nothingLive reports that an HQ that sends the facts names no production;
+// an unread fact names nothing.
 func nothingLive(state hq.MateState) bool {
-	return state.Mates > 0 && state.Production == ""
+	mates, matesErr := state.Mates()
+	production, productionErr := state.Production()
+	return matesErr == nil && productionErr == nil && mates > 0 && production == ""
 }
 
 // mergeAndProduction is what a merge does to production, for a change ready
 // or merged: nothing until a release, unknown where production runs outside
-// Mate, nothing at all while there is none; none for an older HQ and for a
-// kind zcp does not know.
+// Mate, nothing at all while there is none; none for an older HQ, for a
+// fact not read and for a kind zcp does not know.
 func mergeAndProduction(state hq.MateState) []string {
 	switch {
 	case releasedByMate(state):
@@ -76,10 +81,12 @@ func applicationOpenedWords(state hq.MateState) string {
 }
 
 // applicationStartWords is develop's start's clause on how work is cut here:
-// beside other Mates, or toward a production; "" for neither.
+// beside other Mates, or toward a production; "" for neither, or for facts
+// not read.
 func applicationStartWords(state hq.MateState) string {
+	mates, matesErr := state.Mates()
 	switch {
-	case state.Mates > 1:
+	case matesErr == nil && mates > 1:
 		return othersWorkHere
 	case releasedByMate(state), runsOutside(state):
 		return hasProductionLead + ": " + oneRunOfAsks

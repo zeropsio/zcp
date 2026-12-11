@@ -339,8 +339,11 @@ func (a observedApp) releaseOffer(ctx context.Context) (*ops.ReleaseOfferParams,
 	}
 	state, err := client.ReadMate().State()
 	application := a.rt.ProjectName
-	if err == nil && state.AppName != nil && strings.TrimSpace(*state.AppName) != "" {
-		application = strings.TrimSpace(*state.AppName)
+	if err == nil {
+		// An unread name labels the ask with this project's.
+		if name, nameErr := state.AppName(); nameErr == nil && name != nil && strings.TrimSpace(*name) != "" {
+			application = strings.TrimSpace(*name)
+		}
 	}
 	var offer *ops.ReleaseOfferParams
 	if o != nil {

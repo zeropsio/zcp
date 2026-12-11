@@ -350,8 +350,25 @@ func (t changeTarget) readState(read hq.MateRead) (hq.MateState, error) {
 	return state, nil
 }
 
+// stateChanges are state's changes touching t's repository that a pick can
+// be among: with a branch named, the one on it (a branch names one open
+// change in the application), so only an entry that could be on it is read.
+func (t changeTarget) stateChanges(state hq.MateState) ([]hq.MateChange, error) {
+	if t.Branch == "" {
+		return state.Changes(t.Repo)
+	}
+	on, err := state.ChangeOn(t.Repo, t.Branch)
+	if err != nil || on == nil {
+		return nil, err
+	}
+	return []hq.MateChange{*on}, nil
+}
+
 func (t changeTarget) pick(state *hq.MateState, ledger []workflow.HQChange, verb string) (changePick, error) {
-	candidates := t.openCandidates(state, ledger)
+	candidates, err := t.openCandidates(state, ledger)
+	if err != nil {
+		return changePick{}, fmt.Errorf("read the open changes in %q: %w", t.Repo, err)
+	}
 	if t.Branch != "" {
 		for _, c := range candidates {
 			if c.Branch == t.Branch {
@@ -382,8 +399,9 @@ func (t changeTarget) pick(state *hq.MateState, ledger []workflow.HQChange, verb
 // openCandidates is the open changes touching the repository, by number: as the Mate's
 // own state names them when it was read — each one's branch HQ's, or the
 // ledger's for an HQ older than branches in the state — else as the ledger
-// keeps them.
-func (t changeTarget) openCandidates(state *hq.MateState, ledger []workflow.HQChange) []changePick {
+// keeps them; an error when the state's application or its changes in the
+// repository were not read.
+func (t changeTarget) openCandidates(state *hq.MateState, ledger []workflow.HQChange) ([]changePick, error) {
 	kept := func(number int) *workflow.HQChange {
 		for i := range ledger {
 			if c := &ledger[i]; c.AppID == t.AppID && c.Number == number {
@@ -394,7 +412,7 @@ func (t changeTarget) openCandidates(state *hq.MateState, ledger []workflow.HQCh
 	}
 	var out []changePick
 	for _, c := range ledger {
-		if c.AppID != t.AppID || !c.Touches(t.Repo) || (state != nil && state.Rev >= c.StateRev) {
+		if c.AppID != t.AppID || !c.Touches(t.Repo) || (state != nil && state.Rev() >= c.StateRev) {
 			continue
 		}
 		if c.Told == nil || c.Told.State != hq.ChangeClosed {
@@ -402,14 +420,22 @@ func (t changeTarget) openCandidates(state *hq.MateState, ledger []workflow.HQCh
 		}
 	}
 	if state != nil {
-		if state.AppID == nil || *state.AppID != t.AppID {
-			return out
+		inApp, err := stateInApp(*state, t.AppID)
+		if err != nil {
+			return nil, err
 		}
-		for _, c := range state.Changes {
-			if !c.Touches(t.Repo) || !hq.ChangeIsOpen(c.State) {
+		if !inApp {
+			return out, nil
+		}
+		changes, err := t.stateChanges(*state)
+		if err != nil {
+			return nil, err
+		}
+		for _, c := range changes {
+			if !hq.ChangeIsOpen(c.State) {
 				continue
 			}
-			if k := kept(c.Number); k != nil && state.Rev < k.StateRev {
+			if k := kept(c.Number); k != nil && state.Rev() < k.StateRev {
 				continue
 			}
 			pick := changePick{Number: c.Number, Branch: strings.TrimPrefix(c.Branch, "refs/heads/"), Name: mateChangeName(c), InState: true, Handed: c.Handed}
@@ -424,5 +450,5 @@ func (t changeTarget) openCandidates(state *hq.MateState, ledger []workflow.HQCh
 		}
 	}
 	slices.SortFunc(out, func(a, b changePick) int { return cmp.Compare(a.Number, b.Number) })
-	return out
+	return out, nil
 }

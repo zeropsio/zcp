@@ -138,32 +138,50 @@ func hqStateProblems(read hq.MateRead) ([]hq.Problem, error) {
 	return problems, err
 }
 
+// withStateChanges adds to the ledger's changes the open ones state names,
+// with every repository each touches; the ledger's as they are while state
+// is nil, or its application or list of changes was not read. An entry that
+// was not read is named by status beside them (statusHQChanges).
+func withStateChanges(changes []workflow.HQChange, state *hq.MateState) []workflow.HQChange {
+	if state == nil {
+		return changes
+	}
+	appID, err := state.App()
+	if err != nil || appID == nil {
+		return changes
+	}
+	all, err := state.ChangesRead()
+	if all == nil && err != nil {
+		return changes
+	}
+	changes = slices.Clone(changes)
+	app := *appID
+	for _, c := range all {
+		if !hq.ChangeIsOpen(c.State) {
+			continue
+		}
+		i := slices.IndexFunc(changes, func(kept workflow.HQChange) bool { return kept.AppID == app && kept.Number == c.Number })
+		if i < 0 {
+			changes = append(changes, workflow.HQChange{AppID: app, Repos: c.RepoNames(), Number: c.Number, Branch: c.Branch})
+			continue
+		}
+		// The state names every repository the change touches; the
+		// ledger only those this zcp learned.
+		for _, repo := range c.RepoNames() {
+			if !changes[i].Touches(repo) {
+				changes[i].Repos = append(slices.Clone(changes[i].Repos), repo)
+			}
+		}
+	}
+	return changes
+}
+
 // hqChangesStatus joins the open changes in HQ's answer to the Mate's state
 // and the ledger with local
 // leases and the branches waiting to open. A waiting branch that has a change
 // listed already is that change's.
 func hqChangesStatus(changes []workflow.HQChange, leases []hqLeaseBranch, waiting []workflow.HQWaitingOpen, now time.Time, state *hq.MateState) []workflow.HQRepoChanges {
-	if state != nil && state.AppID != nil {
-		changes = slices.Clone(changes)
-		app := *state.AppID
-		for _, c := range state.Changes {
-			if !hq.ChangeIsOpen(c.State) {
-				continue
-			}
-			i := slices.IndexFunc(changes, func(kept workflow.HQChange) bool { return kept.AppID == app && kept.Number == c.Number })
-			if i < 0 {
-				changes = append(changes, workflow.HQChange{AppID: app, Repos: c.RepoNames(), Number: c.Number, Branch: c.Branch})
-				continue
-			}
-			// The state names every repository the change touches; the
-			// ledger only those this zcp learned.
-			for _, repo := range c.RepoNames() {
-				if !changes[i].Touches(repo) {
-					changes[i].Repos = append(slices.Clone(changes[i].Repos), repo)
-				}
-			}
-		}
-	}
+	changes = withStateChanges(changes, state)
 	type repoKey struct{ appID, repo string }
 	var keys []repoKey
 	add := func(k repoKey) {
@@ -246,10 +264,10 @@ func hqChangesStatus(changes []workflow.HQChange, leases []hqLeaseBranch, waitin
 func changeLineNow(c workflow.HQChange, state *hq.MateState) (workflow.HQChangeLine, *workflow.HQChangeTold, string) {
 	line := workflow.HQChangeLine{Number: c.Number, Branch: c.Branch}
 	name := changeName(c.Number, nil, false)
-	if state == nil || state.AppID == nil || *state.AppID != c.AppID {
+	if !heardIn(state, c.AppID) {
 		return line, nil, name
 	}
-	if state.Rev < c.StateRev {
+	if state.Rev() < c.StateRev {
 		line.Labels = []string{"waiting for HQ's state after this write"}
 		return line, nil, name
 	}
@@ -275,7 +293,7 @@ func changeLineNow(c workflow.HQChange, state *hq.MateState) (workflow.HQChangeL
 // branch holds work main has: that is said, never "no change yet", which
 // invites a new change on it.
 func landedOn(state *hq.MateState, appID, repo, branch string) *workflow.HQChangeLine {
-	if state == nil || state.AppID == nil || *state.AppID != appID {
+	if !heardIn(state, appID) {
 		return nil
 	}
 	c, err := state.ChangeOn(repo, branch)
@@ -291,7 +309,7 @@ func landedOn(state *hq.MateState, appID, repo, branch string) *workflow.HQChang
 // the application, so an open from repo's lease on it joins that change.
 // Nil for none.
 func joinableOn(state *hq.MateState, appID, repo, branch string) *workflow.HQChangeLine {
-	if state == nil || state.AppID == nil || *state.AppID != appID {
+	if !heardIn(state, appID) {
 		return nil
 	}
 	c, err := state.ChangeOn("", branch)
@@ -444,7 +462,7 @@ func landedSaid(line workflow.HQChangeLine) string {
 // Told the standing they name it with; nil for none.
 func groupChange(changes []workflow.HQChange, state *hq.MateState, g hqLeaseBranch) (words string, landed *workflow.HQChangeLine, open *workflow.HQChange) {
 	words, landed = "change not read", landedOn(state, g.appID, g.repo, g.branch)
-	if state != nil && state.AppID != nil && *state.AppID == g.appID {
+	if heardIn(state, g.appID) {
 		if change, err := state.ChangeOn(g.repo, g.branch); err == nil {
 			switch {
 			case change == nil:
@@ -586,7 +604,7 @@ func releaseOpenChangesWords(rt runtime.Info, stateDir string) string {
 	var repos []string
 	for _, c := range kept {
 		name := changeName(c.Number, nil, false)
-		if state != nil && state.AppID != nil && *state.AppID == c.AppID {
+		if heardIn(state, c.AppID) {
 			outcome, current := outcomeOf(*state, c)
 			if outcome != changeStillOpen && outcome != changeUnknown {
 				continue

@@ -354,7 +354,7 @@ func TestLeaseGroupChanges_CorePushAtHead_SaysItInEachLease(t *testing.T) {
 	app := labApp
 	badge := corePushed(head, true, false)
 	badge.Branch = "mate-test-badge"
-	state := &hq.MateState{AppID: &app, Changes: []hq.MateChange{badge,
+	state := &hq.MateFacts{AppID: &app, Changes: []hq.MateChange{badge,
 		{Number: 2, State: hq.ChangeOpen, Branch: "pool-previews", Revision: &hq.ChangeRevision{Heads: map[string]string{"appsdev": previews}, State: hq.RevisionReady}, Repos: []hq.ChangeRepo{{Repo: "appsdev", Head: &previews, Mergeability: hq.MergeClean}}}}}
 
 	for name, read := range map[string]func() hq.MateRead{
@@ -398,7 +398,7 @@ func TestLeaseSyncRefusal_AfterHQsPush_NamesTheCause(t *testing.T) {
 		badge := corePushed(corePushMerge, push, false)
 		badge.Branch = "mate-test-badge"
 		return func() hq.MateRead {
-			return hq.HeardMateRead(hq.MateState{AppID: &app, Changes: []hq.MateChange{badge}})
+			return hq.HeardMateRead(hq.MateFacts{AppID: &app, Changes: []hq.MateChange{badge}})
 		}
 	}
 
@@ -460,12 +460,16 @@ func TestDevelopStart_ListsTheOpenChangesOnAnHQThatKeepsOnePerBranch(t *testing.
 // witness: internal/tools/hq_change_status.go | labels = append(labels, handedToYou) →
 func TestOpenChangesOf_MarksAHandedChangeAsHanded(t *testing.T) {
 	t.Parallel()
-	state := hq.MateState{Rev: 3, Changes: []hq.MateChange{
+	state := hq.NewMateState(hq.MateFacts{Rev: 3, Changes: []hq.MateChange{
 		{Number: 1, State: hq.ChangeOpen, Branch: "sort-orders", Repos: []hq.ChangeRepo{{Repo: "web"}}},
 		{Number: 2, State: hq.ChangeOpen, Branch: "mate/gone/2", Handed: true, Repos: []hq.ChangeRepo{{Repo: "web"}}},
-	}}
+	}})
 	handed := map[int]bool{}
-	for _, c := range openChangesOf(state, "app-1", "web", nil) {
+	open, err := openChangesOf(state, "app-1", "web", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range open {
 		handed[c.Number] = slices.Contains(openChangeLabels(c.Source == workflow.HQChangeFromHanded, nil, nil, time.Now()), handedToYou)
 	}
 	if want := map[int]bool{1: false, 2: true}; !maps.Equal(handed, want) {

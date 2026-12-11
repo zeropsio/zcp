@@ -91,7 +91,7 @@ func TestWhere_WGStanding_ListsOnlyOpenChanges(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			state := &hq.MateState{AppID: &app, Changes: []hq.MateChange{{Number: 7, Branch: "feature", State: tc.state, Repos: []hq.ChangeRepo{{Repo: "app"}}}}}
+			state := statePtr(hq.MateFacts{AppID: &app, Changes: []hq.MateChange{{Number: 7, Branch: "feature", State: tc.state, Repos: []hq.ChangeRepo{{Repo: "app"}}}}})
 			line, _, _ := changeLineNow(change, state)
 			wire, err := json.Marshal(line)
 			if err != nil || line.Open != tc.open || string(wire) != tc.wire {
@@ -741,7 +741,7 @@ func TestOpenChange_WGOpenStep_AsksOnlyForMissingDescription(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			opened := hq.OpenedChange{Created: tc.created, Change: hq.Change{Number: 7, Branch: "feature"}}
-			words := openChangeWords(changeTarget{Repo: "app", Branch: "feature"}, "", repoRoute{}, nil, opened, "", hq.HeardMateRead(hq.MateState{}), tc.describing)
+			words := openChangeWords(changeTarget{Repo: "app", Branch: "feature"}, "", repoRoute{}, nil, opened, "", hq.HeardMateRead(hq.MateFacts{}), tc.describing)
 			if got := strings.Contains(words, `action="describe-change"`); got != tc.want {
 				t.Fatalf("open reply asks for a description = %v; want %v: %s", got, tc.want, words)
 			}

@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/hq/hqtest"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/topology"
@@ -69,7 +71,7 @@ func TestHQPass_HWPoolApp_RecordsTheRepositoryInTheNewApplication(t *testing.T) 
 				t.Fatal("could not open HQ")
 			}
 			app := "new"
-			self := func() hq.MateRead { return hq.HeardMateRead(hq.MateState{AppID: &app}) }
+			self := func() hq.MateRead { return hq.HeardMateRead(hq.MateFacts{AppID: &app}) }
 			ssh := &hostLogSSH{}
 			line, wired := passHQPair(t.Context(), doer, ssh, rt, stateDir, hqc, self, hqc.Address(), testPool)
 			if wired != tt.wired || (tt.wantReport != "" && !strings.Contains(line, tt.wantReport)) {
@@ -204,8 +206,8 @@ func TestRecipeRepository_HWRecipeRepo_AsksHQOnlyForAnUnlistedRepository(t *test
 		read    hq.MateRead
 		ensured bool
 	}{
-		{name: "listed", read: hq.HeardMateRead(hq.MateState{AppID: &app, Repos: []hq.MateRepo{{Name: hq.RecipeRepo}}})},
-		{name: "not listed", read: hq.HeardMateRead(hq.MateState{AppID: &app, Repos: []hq.MateRepo{{Name: "appdev"}}}), ensured: true},
+		{name: "listed", read: hq.HeardMateRead(hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: hq.RecipeRepo}}})},
+		{name: "not listed", read: hq.HeardMateRead(hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "appdev"}}}), ensured: true},
 		{name: "state not read", read: hq.MateRead{Cause: &hq.UnavailableError{Code: "unavailable"}}, ensured: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -228,5 +230,42 @@ func TestRecipeRepository_HWRecipeRepo_AsksHQOnlyForAnUnlistedRepository(t *test
 				t.Errorf("repo = %+v, %v after %d ensures, want app-1/group with ensured %t", repo, err, ensures, tc.ensured)
 			}
 		})
+	}
+}
+
+// witness: internal/tools/hq_github_mirror.go | stateRepos, err := state.Repos() → stateRepos, _ := state.Repos()
+func TestMirrorPass_HWMirrorUnread_KeepsTheMirrorTold(t *testing.T) {
+	t.Parallel()
+	stateDir := t.TempDir()
+	const app = "app-1"
+	if err := workflow.RecordHQChange(stateDir, workflow.HQChange{AppID: app, Number: 1, Repos: []string{"appdev"}, Branch: "work"}); err != nil {
+		t.Fatal(err)
+	}
+	tell := func() {
+		if err := workflow.TellHQRepo(stateDir, app, "appdev", func(told *workflow.HQRepoTold) error {
+			told.Mirror = "owner/appdev"
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stateOf := func(repos string) hq.MateState {
+		mate := `{"rev":1,"projectId":"p1","appId":"app-1","repos":` + repos + `,"changes":[],"chief":null}`
+		id := hq.Identity{Origin: "https://hq.example", Key: "unit-key", ProjectID: "p1"}
+		source := hq.NewHQMateStateSource(hqtest.StateHQ(mate, nil), id, filepath.Join(stateDir, "mate.json"))
+		state, err := source.Read().State()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return state
+	}
+	tell()
+	hqMirrorPass(t.Context(), stateDir, hq.Client{}, stateOf(`"not a list"`), nil)
+	if told := workflow.ReadHQRepoTold(stateDir, app, "appdev"); told.Mirror != "owner/appdev" {
+		t.Errorf("an unread list of repositories forgot the mirror told: %+v", told)
+	}
+	hqMirrorPass(t.Context(), stateDir, hq.Client{}, stateOf(`[{"name":"appdev"}]`), nil)
+	if told := workflow.ReadHQRepoTold(stateDir, app, "appdev"); told.Mirror != "" {
+		t.Errorf("a list read without the mirror kept it told: %+v", told)
 	}
 }

@@ -70,7 +70,7 @@ func planRecipeManaged(ctx context.Context, comp groupRecipeComposition, host st
 // changes main, and what the proposal would be is worth asking about
 // again. scratch holds main of the recipe repository at main; the closed
 // change's branch is read into it only when a merge came before it.
-func recipeDeclined(ctx context.Context, scratch *hq.Scratch, main string, state hq.MateState, titled func(string) bool) bool {
+func recipeDeclined(ctx context.Context, scratch *hq.Scratch, main string, state recipeState, titled func(string) bool) bool {
 	closed := recipeClosedProposal(state, titled)
 	if closed == nil {
 		return false
@@ -88,15 +88,15 @@ func recipeTitled(title string) func(string) bool {
 // whose title titled matches, when it was closed without merging, its work not on main
 // (hq.MateChange.OnMain), and none of the Mate's changes there reached main
 // after it, merged or landed with another; nil otherwise.
-func recipeClosedProposal(state hq.MateState, titled func(string) bool) *hq.MateChange {
+func recipeClosedProposal(state recipeState, titled func(string) bool) *hq.MateChange {
 	var latest *hq.MateChange
-	for i := range state.Changes {
-		if c := &state.Changes[i]; c.Touches(hq.RecipeRepo) && c.Title != nil && titled(*c.Title) && (latest == nil || c.Number > latest.Number) {
+	for i := range state.changes {
+		if c := &state.changes[i]; c.Title != nil && titled(*c.Title) && (latest == nil || c.Number > latest.Number) {
 			latest = c
 		}
 	}
-	if latest == nil || latest.State != hq.ChangeClosed || latest.OnMain() || slices.ContainsFunc(state.Changes, func(c hq.MateChange) bool {
-		return c.Touches(hq.RecipeRepo) && c.OnMain() && c.Number > latest.Number
+	if latest == nil || latest.State != hq.ChangeClosed || latest.OnMain() || slices.ContainsFunc(state.changes, func(c hq.MateChange) bool {
+		return c.OnMain() && c.Number > latest.Number
 	}) {
 		return nil
 	}
@@ -107,9 +107,9 @@ func recipeClosedProposal(state hq.MateState, titled func(string) bool) *hq.Mate
 // were opened before closed — HQ numbers a repository's changes as they open
 // — and merged, each naming the commit its landing left on main: one that
 // landed with another change left none of its own, and is not among them.
-func recipeEarlierMerges(state hq.MateState, closed hq.MateChange) []hq.MateChange {
+func recipeEarlierMerges(state recipeState, closed hq.MateChange) []hq.MateChange {
 	var merged []hq.MateChange
-	for _, c := range state.Changes {
+	for _, c := range state.changes {
 		if in, recipe := c.In(hq.RecipeRepo); recipe && c.State == hq.ChangeMerged && c.Number < closed.Number && in.MergedSha != nil {
 			merged = append(merged, c)
 		}

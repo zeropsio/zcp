@@ -104,7 +104,7 @@ func TestOpenChange_HCOpenWords_NamesTheDraftUntilAccept(t *testing.T) {
 			t.Parallel()
 			opened := hq.OpenedChange{Created: tc.created, Change: hq.Change{Number: 7, Branch: "feature", State: hq.ChangeOpen, Standing: tc.standing, Repos: []hq.ChangeRepo{{Repo: "web"}}}}
 			target := changeTarget{AppID: app, Repo: "web", Branch: "feature"}
-			state := hq.MateState{AppID: &app, Changes: tc.known}
+			state := hq.MateFacts{AppID: &app, Changes: tc.known}
 			if got := openChangeWords(target, "", repoRoute{}, nil, opened, "", hq.HeardMateRead(state), true); !strings.HasPrefix(got, tc.want) {
 				t.Errorf("open answer = %q, want it to start with %q", got, tc.want)
 			}
@@ -305,7 +305,7 @@ func TestOpenChange_HCOpenLimit_CarriesHQsReasonBesideTheWords(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/hq_change_open.go | !c.Touches(target.Repo) || c.Branch != branch || !hq.ChangeIsOpen(c.State) || c.Handed → !c.Touches(target.Repo) || !hq.ChangeIsOpen(c.State) || c.Handed
+// witness: internal/tools/hq_change_open.go | c, err := state.ChangeOn(target.Repo, branch) → c, err := state.ChangeOn(target.Repo, "other")
 func TestOpenChange_HCBranchRead_MatchesTheAddressedBranch(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -318,9 +318,9 @@ func TestOpenChange_HCBranchRead_MatchesTheAddressedBranch(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			app := "app"
-			state := hq.MateState{AppID: &app, Changes: []hq.MateChange{
+			state := hq.NewMateState(hq.MateFacts{AppID: &app, Changes: []hq.MateChange{
 				{Number: 7, Branch: tc.branch, State: hq.ChangeOpen, Repos: []hq.ChangeRepo{{Repo: "web"}}},
-			}}
+			}})
 			lost := &hq.RefusedError{Status: http.StatusBadGateway}
 			target := changeTarget{AppID: app, Repo: "web", Branch: "feature"}
 			opened, refusal := openUnanswered(target, target.Branch, lost, 0, state, nil)
@@ -622,8 +622,12 @@ func TestOpenChange_OpensTheChangeOnTheAgentsOwnBranch(t *testing.T) {
 	lab.snapshotMate(t.Context())
 	read := hqc.ReadMate()
 	state, err := read.State()
-	if err != nil || len(state.Changes) != 1 || state.Changes[0].Repos[0].Head == nil || *state.Changes[0].Repos[0].Head != lab.git("rev-parse", "HEAD") {
-		t.Fatalf("HQ's change does not hold the pushed branch: %+v (%v)", state.Changes, read.Err())
+	var changes []hq.MateChange
+	if err == nil {
+		changes, err = state.Changes("")
+	}
+	if err != nil || len(changes) != 1 || changes[0].Repos[0].Head == nil || *changes[0].Repos[0].Head != lab.git("rev-parse", "HEAD") {
+		t.Fatalf("HQ's change does not hold the pushed branch: %+v (%v, %v)", changes, err, read.Err())
 	}
 	if words, isError := lab.describe("appdev", describedWords); isError || !strings.Contains(words, `"described":true`) {
 		t.Errorf("the opened change could not be described: %s", words)
@@ -806,9 +810,9 @@ func TestOpenChange_HCOpenWait_KeepsTheRefusedBranchAndNamesTheSlots(t *testing.
 	app := "app-1"
 	now := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
 	title := "Old work"
-	state := hq.MateState{AppID: &app, Changes: []hq.MateChange{
+	state := hq.NewMateState(hq.MateFacts{AppID: &app, Changes: []hq.MateChange{
 		{Number: 3, State: hq.ChangeOpen, Branch: "old-work", Title: &title, UpdatedAt: "2026-11-30T12:00:00Z", Repos: []hq.ChangeRepo{{Repo: "web"}}},
-	}}
+	}})
 	refusal := tooManyOpen(changeTarget{AppID: app, Repo: "web"}, "guestbook", state, now)
 	for _, want := range []string{`#3 on "old-work"`, `"Old work"`, "3 d"} {
 		if !strings.Contains(refusal.Message, want) {

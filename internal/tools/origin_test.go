@@ -140,12 +140,15 @@ func TestOriginRequest_ORRepo_WiredPoolNamesItsRepoAndLease(t *testing.T) {
 	t.Parallel()
 	stateDir := originPoolState(t)
 	app := "a1"
-	state := hq.MateState{AppID: &app, Repos: []hq.MateRepo{{Name: "app"}}}
+	state := hq.NewMateState(hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "app"}}})
 	for _, name := range []string{testPool, "appstage", "app"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			req := ops.OriginRequest{URL: "https://github.com/example/code", Repo: name, Why: "to deliver finished work back"}
-			got := originAnswerOf(req, state, "https://hq.example", "org", stateDir)
+			got, err := originAnswerOf(req, state, "https://hq.example", "org", stateDir)
+			if err != nil {
+				t.Fatal(err)
+			}
 			if got.Requested == nil || got.Requested.Origin.Repo != "app" {
 				t.Fatalf("request for %q gave %+v, want repository app", name, got.Requested)
 			}
@@ -354,7 +357,7 @@ func TestOriginRequest_OriginConnectedUnderAnotherRepository_NamesThatRepository
 }
 
 // A state without repos cannot establish where code is kept.
-// witness: internal/hq/mate_state.go | decodeMateFact(state, fields, "repos", &state.Repos, true, false) → decodeMateFact(state, fields, "repos", &state.Repos, false, false)
+// witness: internal/hq/mate_state.go | decodeMateFact(state, fields, "repos", &state.facts.Repos, true, false) → decodeMateFact(state, fields, "repos", &state.facts.Repos, false, false)
 func TestOriginRequest_StateWithoutRepos_Refuses(t *testing.T) {
 	older, _ := originHQ(t, "")
 	result := callTool(t, older, "zerops_origin", map[string]any{"action": "request", "url": "https://github.com/acme/app", "repo": "appdev", "why": "to deliver finished work back"})

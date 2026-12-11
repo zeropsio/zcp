@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// witness: internal/hq/mate_state.go | if state.ProjectID == "" || state.ProjectID != projectID { → if state.ProjectID == "" || state.ProjectID != projectID || len(required) != 6 {
+// witness: internal/hq/mate_state.go | if state.facts.ProjectID == "" || state.facts.ProjectID != projectID { → if state.facts.ProjectID == "" || state.facts.ProjectID != projectID || len(required) != 6 {
 func TestMateState_UnknownKey_Decodes(t *testing.T) {
 	t.Parallel()
 	for _, extra := range []string{`"future":true`, `"future":{"one":1}`} {
@@ -19,7 +19,7 @@ func TestMateState_UnknownKey_Decodes(t *testing.T) {
 				t.Fatalf("decode: %v for %s", err, strings.TrimSpace(extra))
 			}
 			state, err := doc.State()
-			if err != nil || state.ProjectID != "p1" {
+			if err != nil || state.ProjectID() != "p1" {
 				t.Fatalf("state = %+v, error %v for %s", state, err, strings.TrimSpace(extra))
 			}
 		})

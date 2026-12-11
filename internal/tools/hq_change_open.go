@@ -122,16 +122,13 @@ func handleOpenChange(
 		return c.AppID != target.AppID || (!c.Touches(target.Repo) && c.Branch != branch)
 	})
 	read := hqc.ReadMate()
-	state, stateErr := target.readState(read)
-	if stateErr == nil {
-		stateErr = mateRepositoryReadError(read)
-	}
+	state, inApp, handed, stateErr := target.openingState(read)
 	if stateErr != nil {
 		return convertError(causedError(stateErr, platform.ErrAPIError,
 			fmt.Sprintf("Whether %q already has work open in %q is unknown. Nothing was asked (%v).", branch, target.Repo, stateErr),
 			"Call open-change again once the Mate's state can be read."), WithRecoveryStatus()), nil, nil
 	}
-	if state.AppID == nil || *state.AppID != target.AppID {
+	if !inApp {
 		return convertError(platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 			"The branch belongs to a repository outside this Mate's application. Nothing was asked.",
 			"Select a copy of a repository in this Mate's application."), WithRecoveryStatus()), nil, nil
@@ -146,10 +143,9 @@ func handleOpenChange(
 	if kept, ok := hqOriginIn(state, &workflow.HQRepoRef{AppID: target.AppID, Repo: target.Repo}); ok {
 		origin = kept.Mode
 	}
-	handed := handedChangesIn(state, target.AppID, target.Repo)
 	for _, h := range handed {
 		// A task link needs HQ's opening write, even for a handed change.
-		if h.Branch != branch || opening.Task != "" || slices.ContainsFunc(keptBefore, func(c workflow.HQChange) bool { return c.Number == h.Number && c.StateRev > state.Rev }) {
+		if h.Branch != branch || opening.Task != "" || slices.ContainsFunc(keptBefore, func(c workflow.HQChange) bool { return c.Number == h.Number && c.StateRev > state.Rev() }) {
 			continue
 		}
 		_ = recordHQChange(stateDir, target.AppID, h.RepoNames(), h.Number, branch, titleOf(h), workflow.HQChangeFromHanded, 0)
@@ -411,7 +407,7 @@ func openedChangeName(target changeTarget, opened hq.OpenedChange, state *hq.Mat
 	if opened.Created || accepted || c.Standing.Draft != nil || c.Standing.Change != nil {
 		return changeName(c.Number, &c.Standing, accepted)
 	}
-	if state != nil && state.AppID != nil && *state.AppID == target.AppID {
+	if heardIn(state, target.AppID) {
 		if known, err := state.Change(c.Number); err == nil && known != nil {
 			return mateChangeName(*known)
 		}
@@ -483,11 +479,16 @@ func openUnanswered(target changeTarget, branch string, openErr error, writeRev 
 			`Call zerops_workflow action="open-change" again; the branch you pushed stays as it is.`)
 	}
 	again := `Call zerops_workflow action="open-change" again. HQ reuses the entry if work is already open on that branch, so there is never a second one. The branch you pushed stays as it is.`
-	change, ok := openedIn(before, target, branch)
-	if before.Rev < writeRev {
+	change, ok, stateErr := openedIn(before, target, branch)
+	if stateErr != nil {
+		return hq.OpenedChange{}, causedError(stateErr, platform.ErrAPIError,
+			fmt.Sprintf("Whether work was opened in %q is unknown. HQ's answer to the open never arrived (%s), and the Mate's state could not say (%v).",
+				target.Repo, hqNotServingWords(openErr), stateErr), again)
+	}
+	if before.Rev() < writeRev {
 		ok = false
 	}
-	if ok && slices.ContainsFunc(kept, func(c workflow.HQChange) bool { return c.Number == change.Number && before.Rev < c.StateRev }) {
+	if ok && slices.ContainsFunc(kept, func(c workflow.HQChange) bool { return c.Number == change.Number && before.Rev() < c.StateRev }) {
 		ok = false
 	}
 	if !ok {
@@ -495,35 +496,55 @@ func openUnanswered(target changeTarget, branch string, openErr error, writeRev 
 			fmt.Sprintf("Whether work was opened in %q is unknown. HQ's answer to the open never arrived (%s), and the Mate's state does not yet show work open on %q.",
 				target.Repo, hqNotServingWords(openErr), branch), again)
 	}
-	return hq.OpenedChange{Change: change, StateRev: max(before.Rev, writeRev)}, nil
+	return hq.OpenedChange{Change: change, StateRev: max(before.Rev(), writeRev)}, nil
 }
 
 // openedIn finds the Mate's open change on the addressed branch. A handed
-// change is answered before HQ is asked to open anything.
-func openedIn(state hq.MateState, target changeTarget, branch string) (hq.Change, bool) {
-	if state.AppID == nil || *state.AppID != target.AppID {
-		return hq.Change{}, false
+// change is answered before HQ is asked to open anything. An error when the
+// state's application or its changes in the repository were not read.
+// openingState is the state an opening in t reads, whether t's application
+// is the Mate's, and the changes handed to it in t's repository; or why the
+// state cannot say, which refuses the opening.
+func (t changeTarget) openingState(read hq.MateRead) (hq.MateState, bool, []hq.MateChange, error) {
+	state, err := t.readState(read)
+	if err == nil {
+		err = mateRepositoryReadError(read)
 	}
-	for _, c := range state.Changes {
-		if !c.Touches(target.Repo) || c.Branch != branch || !hq.ChangeIsOpen(c.State) || c.Handed {
-			continue
-		}
-		change := hq.Change{AppID: target.AppID, Repos: c.Repos, Number: c.Number, State: c.State, Branch: c.Branch, Holds: c.Holds}
-		if c.Title != nil {
-			change.Title = *c.Title
-		}
-		return change, true
+	if err != nil {
+		return state, false, nil, err
 	}
-	return hq.Change{}, false
+	inApp, err := stateInApp(state, t.AppID)
+	if err != nil || !inApp {
+		return state, false, nil, err
+	}
+	handed, err := handedChangesIn(state, t.AppID, t.Repo)
+	return state, true, handed, err
+}
+
+func openedIn(state hq.MateState, target changeTarget, branch string) (hq.Change, bool, error) {
+	inApp, err := stateInApp(state, target.AppID)
+	if err != nil || !inApp {
+		return hq.Change{}, false, err
+	}
+	c, err := state.ChangeOn(target.Repo, branch)
+	if err != nil || c == nil || !hq.ChangeIsOpen(c.State) || c.Handed {
+		return hq.Change{}, false, err
+	}
+	change := hq.Change{AppID: target.AppID, Repos: c.Repos, Number: c.Number, State: c.State, Branch: c.Branch, Holds: c.Holds}
+	if c.Title != nil {
+		change.Title = *c.Title
+	}
+	return change, true, nil
 }
 
 // learnRepoLandings learns, by state, what became of kept — the ledger's
 // changes of appID touching repo — each held with no wait, forgetting each no
 // longer open and saying it once (learnChangeLanding); "" when every one is
-// open, or state is of another application. A change another step holds (a
+// open, or state is of another application or its application was not
+// read. A change another step holds (a
 // describe) is left to it. place is where repo's git runs.
 func learnRepoLandings(ctx context.Context, stateDir, appID, repo string, kept []workflow.HQChange, state hq.MateState, place repoRoute) string {
-	if state.AppID == nil || *state.AppID != appID {
+	if inApp, err := stateInApp(state, appID); err != nil || !inApp {
 		return ""
 	}
 	var learned []string
@@ -582,28 +603,35 @@ const reasonBaseOneRepo = "base_one_repo"
 // stays separate.
 func tooManyOpen(target changeTarget, branch string, state hq.MateState, now time.Time) *platform.PlatformError {
 	repos := []string{target.Repo}
-	for _, c := range state.Changes {
+	// HQ's refusal stands on its own: the changes that decoded are named,
+	// and any not read is said to be unknown.
+	all, allErr := state.ChangesRead()
+	for _, c := range all {
 		for _, repo := range c.RepoNames() {
 			if hq.ChangeIsOpen(c.State) && !slices.Contains(repos, repo) {
 				repos = append(repos, repo)
 			}
 		}
 	}
-	named := make([]string, 0, len(state.Changes))
+	named := make([]string, 0, len(all))
 	listed := map[int]bool{}
 	for _, repo := range repos {
 		open := target
 		open.Repo, open.Branch = repo, ""
-		for _, c := range open.openCandidates(&state, nil) {
+		picks, err := open.openCandidates(&state, nil)
+		if err != nil {
+			continue
+		}
+		for _, c := range picks {
 			if listed[c.Number] {
 				continue
 			}
 			listed[c.Number] = true
 			name := fmt.Sprintf("%s on %q", c.Name, c.Branch)
 			var told *workflow.HQChangeTold
-			if i := slices.IndexFunc(state.Changes, func(s hq.MateChange) bool { return s.Number == c.Number }); i >= 0 {
-				told = &workflow.HQChangeTold{UpdatedAt: state.Changes[i].UpdatedAt}
-				if in := state.Changes[i].RepoNames(); len(in) > 1 || (len(in) == 1 && in[0] != target.Repo) {
+			if i := slices.IndexFunc(all, func(s hq.MateChange) bool { return s.Number == c.Number }); i >= 0 {
+				told = &workflow.HQChangeTold{UpdatedAt: all[i].UpdatedAt}
+				if in := all[i].RepoNames(); len(in) > 1 || (len(in) == 1 && in[0] != target.Repo) {
 					name += " in " + reposList(in)
 				}
 			}
@@ -619,6 +647,9 @@ func tooManyOpen(target changeTarget, branch string, state hq.MateState, now tim
 	held := "as many open drafts and changes as HQ allows in its application"
 	if len(named) > 0 {
 		held += ": " + strings.Join(named, ", ")
+	}
+	if allErr != nil {
+		held += fmt.Sprintf(" (and changes not read: %v)", allErr)
 	}
 	suggestion := `An open change must merge or an open draft must be discarded before another can be opened. You can close an abandoned draft of this Mate with zerops_workflow action="close-change" branch="<its branch>". Keep unrelated drafts separate. The branch you pushed is kept.`
 	refusal := platform.NewPlatformError(platform.ErrPrerequisiteMissing,

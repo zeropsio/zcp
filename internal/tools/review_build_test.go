@@ -222,7 +222,7 @@ func TestMateWatch_RBDevwatch_Ended_ContinuesReading(t *testing.T) {
 				file.name(`"builds":[]`)
 				stateRead := make(chan hq.MateRead, 1)
 				go shareMateState(ctx, watchMateState(ctx, watch, func(err error) { said = err.Error() }), file.named,
-					func() hq.MateRead { return hq.HeardMateRead(hq.MateState{}) }, []chan hq.MateRead{stateRead})
+					func() hq.MateRead { return hq.HeardMateRead(hq.MateFacts{}) }, []chan hq.MateRead{stateRead})
 				ticks := make(chan time.Time, 1)
 				reads := make(chan string, 4)
 				state := "first"
@@ -315,7 +315,7 @@ func TestMateStateShare_RBShare_OneReadPerNamedMoveForBothObservers(t *testing.T
 		defer cancel()
 		file := mateStateTestFile(t)
 		file.name(`"builds":[],"merged":[]`)
-		answer := hq.HeardMateRead(hq.MateState{})
+		answer := hq.HeardMateRead(hq.MateFacts{})
 		reads := 0
 		changed := make(chan struct{})
 		devGit, preview := make(chan hq.MateRead, 1), make(chan hq.MateRead, 1)
@@ -337,7 +337,7 @@ func TestMateStateShare_RBShare_OneReadPerNamedMoveForBothObservers(t *testing.T
 			{name: "an ended change delivered", names: `"link":"linked","builds":["b1","b2"],"merged":["m1"],"ended":["e1"],"closed":["c1"]`, reads: 1},
 			{name: "a replacement naming nothing new", names: `"link":"linked","builds":["b1","b2"],"merged":["m1"],"ended":["e1"],"closed":["c1"]`},
 		} {
-			answer = hq.HeardMateRead(hq.MateState{})
+			answer = hq.HeardMateRead(hq.MateFacts{})
 			if step.down {
 				answer = hq.MateRead{Cause: &hq.UnavailableError{Code: "unavailable"}}
 			}
@@ -568,7 +568,7 @@ func TestReviewStage_RBListener_PooledListenerNeedsCandidatePort(t *testing.T) {
 // previewStateFixture is HQ's answer to the Mate's state read; while Down,
 // HQ does not answer it.
 type previewStateFixture struct {
-	Mate *hq.MateState `json:"mate"`
+	Mate *hq.MateFacts `json:"mate"`
 	Down bool          `json:"-"`
 }
 
@@ -2975,7 +2975,9 @@ func TestPreviewState_RBWire_AcceptedHeadAndQueuedBuildAreIndependent(t *testing
 		if err != nil {
 			t.Fatalf("the test state was not heard: %v", err)
 		}
-		if (current.Changes[0].Repos[0].AcceptedHead != nil) != tc.hasAcceptedHead || len(current.PreviewBuilds) != (map[bool]int{false: 0, true: 1})[tc.builds != ""] {
+		changes, changesErr := current.Changes("")
+		builds, buildsErr := current.PreviewBuilds()
+		if changesErr != nil || buildsErr != nil || (changes[0].Repos[0].AcceptedHead != nil) != tc.hasAcceptedHead || len(builds) != (map[bool]int{false: 0, true: 1})[tc.builds != ""] {
 			t.Errorf("state with %s and %s: %+v", tc.accepted, tc.builds, current)
 		}
 	}
@@ -3276,7 +3278,7 @@ func previewTwoReposState() previewStateFixture {
 	app, codeMain, webMain, adminMain := "app", twoReposCodeMain, twoReposWebMain, twoReposAdminMain
 	build := hq.PreviewBuild{ID: "build-1", Number: 7, Origin: hq.PreviewBuildAccept, State: hq.PreviewBuildQueued,
 		Repos: []hq.BuildRepo{{Repo: "code", Head: twoReposCodeHead}, {Repo: "web", Head: twoReposWebHead}}}
-	return previewStateFixture{Mate: &hq.MateState{AppID: &app, PreviewBuilds: []hq.PreviewBuild{build},
+	return previewStateFixture{Mate: &hq.MateFacts{AppID: &app, PreviewBuilds: []hq.PreviewBuild{build},
 		Repos: []hq.MateRepo{{Name: "code", MainHead: &codeMain}, {Name: "web", MainHead: &webMain}, {Name: "admin", MainHead: &adminMain}}}}
 }
 

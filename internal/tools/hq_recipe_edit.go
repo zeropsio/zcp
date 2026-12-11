@@ -119,10 +119,10 @@ func groupRecipeEdit(ctx context.Context, httpClient ops.HTTPDoer, rt runtime.In
 	if err != nil {
 		return none, refuse(platform.ErrAPIError, fmt.Sprintf("Whether this Mate already has a recipe change is unknown. Nothing was asked (%v).", err), "Call again; nothing changed.")
 	}
-	if state.AppID == nil || *state.AppID == "" {
+	if state.app == nil || *state.app == "" {
 		return none, refuse(platform.ErrPrerequisiteMissing, "this Mate is in no application in HQ yet, so it has no recipe repository.", "")
 	}
-	appID := *state.AppID
+	appID := *state.app
 	if recipeStateBehind(stateDir, appID, state) {
 		return none, refuse(platform.ErrAPIError, "the recipe is waiting for HQ's state after its last change.", "Call again once HQ's answer includes the last change.")
 	}

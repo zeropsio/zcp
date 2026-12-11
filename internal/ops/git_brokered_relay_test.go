@@ -1399,7 +1399,7 @@ func TestBrokeredGit_Relay_NoRecordedOrigin_AnswersHQsLiveOriginReadOnce(t *test
 			checkout := l.checkout(t, url)
 			l.git(t, checkout, "remote", "add", "evil", other)
 			appID := relayLabAppID
-			state := hq.MateState{ProjectID: "p1", AppID: &appID, Repos: []hq.MateRepo{{Name: "appdev", Origin: &hq.RepoOrigin{URL: url, Mode: hq.OriginOnGitHub}}}, Changes: []hq.MateChange{}}
+			state := hq.MateFacts{ProjectID: "p1", AppID: &appID, Repos: []hq.MateRepo{{Name: "appdev", Origin: &hq.RepoOrigin{URL: url, Mode: hq.OriginOnGitHub}}}, Changes: []hq.MateChange{}}
 			raw, err := json.Marshal(state)
 			if err != nil {
 				t.Fatal(err)

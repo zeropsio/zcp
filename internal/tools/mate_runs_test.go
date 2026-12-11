@@ -296,7 +296,7 @@ func TestPreviewPass_MRWake_AWakeStartsItsChangesStoppedPreviews(t *testing.T) {
 	}
 	draft := change(16, hq.PreviewsStop)
 	draft.Branch = "mate/p/16"
-	read := hq.HeardMateRead(hq.MateState{Changes: []hq.MateChange{
+	read := hq.HeardMateRead(hq.MateFacts{Changes: []hq.MateChange{
 		change(15, hq.PreviewsRun), draft, change(17, hq.PreviewsRun), change(18, hq.PreviewsRun),
 		{Number: 19, State: hq.ChangeMerged, Repos: []hq.ChangeRepo{{Repo: "api"}}},
 	}})
@@ -417,7 +417,7 @@ func TestPreviewPass_MRMains_DeploysMainWhereNoVersionOfItIs(t *testing.T) {
 	d := devGitDeps{client: mock, stateDir: stateDir, rt: runtime.Info{ProjectID: "project",
 		HQ: &runtime.HQLink{Origin: "https://hq.example", ProjectID: "project", Key: "test-key"}}}
 	app := "app"
-	read := hq.HeardMateRead(hq.MateState{AppID: &app, Repos: []hq.MateRepo{{Name: "api", MainHead: &main}}})
+	read := hq.HeardMateRead(hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "api", MainHead: &main}}})
 	lines := keepMainsOnMain(t.Context(), d, read, app, services)
 	deployed := make([]string, 0, len(lines))
 	for _, line := range lines {
@@ -479,7 +479,7 @@ func TestPreviewPass_MRTogether_MainsDeployAtMostFiveAtOnce(t *testing.T) {
 		d := devGitDeps{client: client, stateDir: stateDir, rt: runtime.Info{ProjectID: "project",
 			HQ: &runtime.HQLink{Origin: "https://hq.example", ProjectID: "project", Key: "test-key"}}}
 		app := "app"
-		read := hq.HeardMateRead(hq.MateState{AppID: &app, Repos: []hq.MateRepo{{Name: "api", MainHead: &main}}})
+		read := hq.HeardMateRead(hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "api", MainHead: &main}}})
 		done := make(chan []string)
 		go func() { done <- keepMainsOnMain(t.Context(), d, read, app, services) }()
 		synctest.Wait()
@@ -606,7 +606,7 @@ func TestPreviewPass_MRWritten_RunsAreWrittenOnceThePassOrABuildActed(t *testing
 			t.Fatal(err)
 		}
 		app := "app"
-		read := hq.HeardMateRead(hq.MateState{AppID: &app, Repos: []hq.MateRepo{{Name: "api", MainHead: &main}},
+		read := hq.HeardMateRead(hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "api", MainHead: &main}},
 			Changes: []hq.MateChange{{Number: 15, State: hq.ChangeMerged, Repos: []hq.ChangeRepo{{Repo: "api"}}}}, PreviewBuilds: []hq.PreviewBuild{}})
 		d := devGitDeps{client: mock, stateDir: stateDir, rt: runtime.Info{ProjectID: "project",
 			HQ: &runtime.HQLink{Origin: "https://hq.example", ProjectID: "project", Key: "test-key"}}}

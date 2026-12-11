@@ -30,7 +30,7 @@ func statusWithStanding(t *testing.T, state string, version int, standing string
 	if state != hq.ChangeOpen {
 		ledger = append(ledger, workflow.HQChange{AppID: app, Repos: []string{"code"}, Number: 7, Branch: "feature"})
 	}
-	repos := hqChangesStatus(ledger, nil, nil, time.Time{}, &hq.MateState{AppID: &app, Changes: []hq.MateChange{change}})
+	repos := hqChangesStatus(ledger, nil, nil, time.Time{}, statePtr(hq.MateFacts{AppID: &app, Changes: []hq.MateChange{change}}))
 	if len(repos) != 1 || len(repos[0].Changes) != 1 {
 		t.Fatalf("status lacks the HQ change: %+v", repos)
 	}
@@ -91,4 +91,10 @@ func TestStatus_HCUnknown_RetainsTheWireKind(t *testing.T) {
 	if !slices.Equal(got.Labels, want) {
 		t.Fatalf("standing labels = %q, want %q", got.Labels, want)
 	}
+}
+
+// statePtr is a state whose every fact was read as facts gives them.
+func statePtr(facts hq.MateFacts) *hq.MateState {
+	state := hq.NewMateState(facts)
+	return &state
 }

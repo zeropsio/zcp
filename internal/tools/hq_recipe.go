@@ -181,15 +181,15 @@ func groupRecipeUnasked(ctx context.Context, client platform.Client, httpClient 
 // anything: main of the recipe repository is fetched only for a closed
 // proposal a merge came before, the one case git has to tell. A main that
 // cannot be read leaves the close a decline.
-func recipeDeclinedAtStart(ctx context.Context, hqc hq.Client, state hq.MateState) bool {
+func recipeDeclinedAtStart(ctx context.Context, hqc hq.Client, state recipeState) bool {
 	closed := recipeClosedProposal(state, recipeTitled(hq.RecipeProposalTitle))
 	switch {
 	case closed == nil:
 		return false
-	case state.AppID == nil || len(recipeEarlierMerges(state, *closed)) == 0:
+	case state.app == nil || len(recipeEarlierMerges(state, *closed)) == 0:
 		return true
 	}
-	scratch, main, _, err := openRecipeMain(ctx, hqc, *state.AppID)
+	scratch, main, _, err := openRecipeMain(ctx, hqc, *state.app)
 	if err != nil {
 		return true
 	}
@@ -366,7 +366,7 @@ func recipeWithNewParts(ctx context.Context, comp groupRecipeComposition, outcom
 type groupRecipeComposition struct {
 	hqc     hq.Client
 	appID   string
-	state   hq.MateState
+	state   recipeState
 	scratch *hq.Scratch
 	main    string
 	paths   []string
@@ -521,8 +521,13 @@ func composeGroupRecipe(
 	if recipeStateBehind(stateDir, repo.AppID, state) {
 		return groupRecipeComposition{}, recipeOutcome{Line: "the group recipe is waiting for HQ's state after its last change — retrying on the next pass."}, false
 	}
+	// An unread name would name the recipe by its application's id.
+	appName, err := state.AppName()
+	if err != nil {
+		return groupRecipeComposition{}, recipeOutcome{Line: fmt.Sprintf("the group recipe is not proposed yet (%v) — retrying on the next pass.", err)}, false
+	}
 	var outcome recipeOutcome
-	inputs, readWarnings, err := composeGroupRecipeInputs(ctx, client, rt.ProjectID, recipeName(state.AppName, repo.AppID),
+	inputs, readWarnings, err := composeGroupRecipeInputs(ctx, client, rt.ProjectID, recipeName(appName, repo.AppID),
 		recipePairMountRoot, hqc.Address(), hqc.OrgID(), repo.AppID, rt.ServiceName, metas, wired, recipeMainSetupReader(hqc, repo.AppID, stateDir))
 	outcome.Warnings = append(outcome.Warnings, readWarnings...)
 	if err != nil {
@@ -635,9 +640,9 @@ func recipeRequired(inputs bundle.GroupRecipeInputs, layout recipe.Layout, paths
 
 // openRecipeChange is the Mate's open change in the recipe repository, nil
 // when none is open.
-func openRecipeChange(state hq.MateState) *hq.MateChange {
-	for i := range state.Changes {
-		if c := &state.Changes[i]; c.Touches(hq.RecipeRepo) && c.State == hq.ChangeOpen {
+func openRecipeChange(state recipeState) *hq.MateChange {
+	for i := range state.changes {
+		if c := &state.changes[i]; c.State == hq.ChangeOpen {
 			return c
 		}
 	}
@@ -646,23 +651,47 @@ func openRecipeChange(state hq.MateState) *hq.MateChange {
 
 // A recipe pass must not open or choose a proposal using state older than
 // this Mate's own write to the recipe repository.
-func (t changeTarget) readRecipeState(read hq.MateRead) (hq.MateState, error) {
-	app, err := read.App()
+func (t changeTarget) readRecipeState(read hq.MateRead) (recipeState, error) {
+	state, err := read.State()
 	if err != nil {
-		return hq.MateState{}, err
+		return recipeState{}, err
 	}
-	if app != nil && t.AppID != "" && *app != t.AppID {
-		return hq.MateState{}, fmt.Errorf("HQ holds the Mate in a different application")
+	recipe, err := recipeStateOf(state)
+	if err != nil {
+		return recipeState{}, err
 	}
-	if err := read.ChangeReadError(hq.RecipeRepo); err != nil {
-		return hq.MateState{}, fmt.Errorf("read the Mate's recipe changes: %w", err)
+	if recipe.app != nil && t.AppID != "" && *recipe.app != t.AppID {
+		return recipeState{}, fmt.Errorf("HQ holds the Mate in a different application")
 	}
-	return read.State()
+	return recipe, nil
 }
 
-func recipeStateBehind(stateDir, appID string, state hq.MateState) bool {
+// recipeState is the Mate's state as a recipe pass acts on it: its
+// application (app, nil for none) and its changes touching the recipe
+// repository (changes), each read.
+type recipeState struct {
+	hq.MateState
+	app     *string
+	changes []hq.MateChange
+}
+
+// recipeStateOf is state as a recipe pass acts on it, or why a fact it acts
+// on was not read.
+func recipeStateOf(state hq.MateState) (recipeState, error) {
+	app, err := state.App()
+	if err != nil {
+		return recipeState{}, err
+	}
+	changes, err := state.Changes(hq.RecipeRepo)
+	if err != nil {
+		return recipeState{}, fmt.Errorf("read the Mate's recipe changes: %w", err)
+	}
+	return recipeState{MateState: state, app: app, changes: changes}, nil
+}
+
+func recipeStateBehind(stateDir, appID string, state recipeState) bool {
 	return slices.ContainsFunc(changesIn(hqChanges(stateDir), appID, hq.RecipeRepo), func(c workflow.HQChange) bool {
-		return state.Rev < c.StateRev
+		return state.Rev() < c.StateRev
 	})
 }
 

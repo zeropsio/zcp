@@ -52,11 +52,16 @@ const recipeVerdictChangesEnvironments = "recipe_changes_environments"
 // main that Core refused nothing of. recipeFollows: the recipe reconcile runs
 // right after this pass (bootstrap and adopt), so a conflict is left to it.
 func recipeChangeTurn(ctx context.Context, client platform.Client, httpClient ops.HTTPDoer, rt runtime.Info, stateDir string, hqc hq.Client, state hq.MateState, recipeFollows bool, schemas *schema.Cache) []string {
-	open := openRecipeChange(state)
-	if !rt.MateEnabled || state.AppID == nil || open == nil || open.Title == nil || *open.Title != hq.RecipeProposalTitle {
+	// Unread, the pass names what was not read, and the next one reads again.
+	read, err := recipeStateOf(state)
+	if err != nil {
 		return nil
 	}
-	app := *state.AppID
+	open := openRecipeChange(read)
+	if !rt.MateEnabled || read.app == nil || open == nil || open.Title == nil || *open.Title != hq.RecipeProposalTitle {
+		return nil
+	}
+	app := *read.app
 	where := hqc.ChangeURL(app, open.Number)
 	recipe, _ := open.In(hq.RecipeRepo)
 	switch {

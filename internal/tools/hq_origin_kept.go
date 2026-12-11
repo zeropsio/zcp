@@ -38,16 +38,20 @@ func recordHQOrigin(stateDir string, m *workflow.ServiceMeta, state hq.MateState
 
 // hqOriginIn is how state says the code of the repository ref names is kept,
 // unknown (Mode "") from an HQ older than repositories; false when state
-// cannot say: it does not name that repository, or holds the Mate in another
-// application.
+// cannot say: its application or repositories were not read, it does not
+// name that repository, or holds the Mate in another application.
 func hqOriginIn(state hq.MateState, ref *workflow.HQRepoRef) (workflow.HQOrigin, bool) {
-	if state.AppID == nil || *state.AppID != ref.AppID {
+	if inApp, err := stateInApp(state, ref.AppID); err != nil || !inApp {
 		return workflow.HQOrigin{}, false
 	}
-	if state.Repos == nil {
+	repos, err := state.Repos()
+	if err != nil {
+		return workflow.HQOrigin{}, false
+	}
+	if repos == nil {
 		return workflow.HQOrigin{}, true
 	}
-	for _, repo := range state.Repos {
+	for _, repo := range repos {
 		switch {
 		case repo.Name != ref.Repo:
 			continue

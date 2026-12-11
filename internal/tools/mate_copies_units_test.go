@@ -627,7 +627,7 @@ func TestMateCopies_MCLeaseLife_TerminalChangeReleasesCleanCopyWhileConversation
 			writeHQLeaseRecord(t, dir, "webpool", 1, leaseReleaseHQRepo, branch)
 			writeLeaseSession(t, dir, alias, acquiredAtOf(t, dir, alias), os.Getpid(), false)
 			appID, head := app, hqtest.PreviewHead
-			state := hq.MateState{Rev: 2, ProjectID: "p1", AppID: &appID, Repos: []hq.MateRepo{}, Changes: []hq.MateChange{},
+			state := hq.MateFacts{Rev: 2, ProjectID: "p1", AppID: &appID, Repos: []hq.MateRepo{}, Changes: []hq.MateChange{},
 				InventoryBranches: []hq.InventoryBranch{{Repo: "appdev", Branch: branch, State: hq.ChangeMerged, Head: &head}}}
 			raw, err := json.Marshal(state)
 			if err != nil {

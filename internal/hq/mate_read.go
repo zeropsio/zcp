@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 )
 
 // MateReadKind is whether HQ answered the read of the Mate's state.
@@ -25,8 +24,13 @@ type MateRead struct {
 	state MateState
 }
 
-// HeardMateRead carries a state HQ answered.
-func HeardMateRead(state MateState) MateRead {
+// HeardMateRead carries a state HQ answered whole, as facts gives it.
+func HeardMateRead(facts MateFacts) MateRead {
+	return MateRead{Kind: MateHeard, state: NewMateState(facts)}
+}
+
+// HeardState carries state, as HQ answered it, as a heard read.
+func HeardState(state MateState) MateRead {
 	return MateRead{Kind: MateHeard, state: state}
 }
 
@@ -82,165 +86,73 @@ func (r MateRead) FactError(part string) error {
 	if err := r.Err(); err != nil {
 		return err
 	}
-	if err := r.state.unread[part]; err != nil {
-		return fmt.Errorf("the Mate's %s was not read: %w", part, err)
+	if err := r.state.FactError(part); err != nil {
+		return err
 	}
 	return fmt.Errorf("the Mate's %s was not read", part)
 }
 
-// fact is nil when the read was heard and part decoded, else why not.
-func (r MateRead) fact(part string) error {
-	if r.Kind == MateHeard && r.state.unread[part] == nil {
-		return nil
-	}
-	return r.FactError(part)
-}
-
-// App is the application HQ holds the Mate in, nil for none.
-func (r MateRead) App() (*string, error) {
-	if err := r.fact("appId"); err != nil {
-		return nil, err
-	}
-	return r.state.AppID, nil
-}
-
-// Repos are the application's repositories in HQ.
-func (r MateRead) Repos() ([]MateRepo, error) {
-	if err := r.fact("repos"); err != nil {
-		return nil, err
-	}
-	return r.state.Repos, nil
-}
-
-// Repo is the application's repository named name, nil for none.
-func (r MateRead) Repo(name string) (*MateRepo, error) {
-	repos, err := r.Repos()
+// readOf is get of the heard state, or why HQ gave none.
+func readOf[T any](r MateRead, get func(MateState) (T, error)) (T, error) {
+	state, err := r.State()
 	if err != nil {
-		return nil, err
+		var zero T
+		return zero, err
 	}
-	for i := range repos {
-		if repos[i].Name == name {
-			return &repos[i], nil
-		}
-	}
-	return nil, nil //nolint:nilnil // absent is the third outcome of a read, distinct from unreadable
+	return get(state)
 }
 
-// Changes are the Mate's changes touching repo, every one for "", when every
-// entry that could touch repo was read.
+// The accessors below are MateState's of a heard read, or why HQ gave none.
+
+func (r MateRead) App() (*string, error)         { return readOf(r, MateState.App) }
+func (r MateRead) Repos() ([]MateRepo, error)    { return readOf(r, MateState.Repos) }
+func (r MateRead) MergeLimited() (bool, error)   { return readOf(r, MateState.MergeLimited) }
+func (r MateRead) NewWorkStart() (string, error) { return readOf(r, MateState.NewWorkStart) }
+func (r MateRead) Problems() ([]Problem, error)  { return readOf(r, MateState.Problems) }
+
+func (r MateRead) PreviewBuilds() ([]PreviewBuild, error) {
+	return readOf(r, MateState.PreviewBuilds)
+}
+
+func (r MateRead) InventoryBranches() ([]InventoryBranch, error) {
+	return readOf(r, MateState.InventoryBranches)
+}
+
+func (r MateRead) Repo(name string) (*MateRepo, error) {
+	return readOf(r, func(s MateState) (*MateRepo, error) { return s.Repo(name) })
+}
+
 func (r MateRead) Changes(repo string) ([]MateChange, error) {
-	if err := r.ChangeReadError(repo); err != nil {
-		return nil, err
-	}
-	if repo == "" {
-		return r.state.Changes, nil
-	}
-	var changes []MateChange
-	for _, change := range r.state.Changes {
-		if change.Touches(repo) {
-			changes = append(changes, change)
-		}
-	}
-	return changes, nil
+	return readOf(r, func(s MateState) ([]MateChange, error) { return s.Changes(repo) })
 }
 
-// ChangeReadError names unread entries that could belong to repo.
 func (r MateRead) ChangeReadError(repo string) error {
-	if err := r.fact("changes"); err != nil {
+	state, err := r.State()
+	if err != nil {
 		return err
 	}
-	var err error
-	for _, entry := range r.state.unreadChanges {
-		if entry.matchesRepo(repo) {
-			err = errors.Join(err, entry.err)
-		}
-	}
-	return err
+	return state.ChangeReadError(repo)
 }
 
-// ChangeOn is MateState.ChangeOn of a heard read.
 func (r MateRead) ChangeOn(repo, branch string) (*MateChange, error) {
-	if err := r.fact("changes"); err != nil {
-		return nil, err
-	}
-	return r.state.ChangeOn(repo, branch)
+	return readOf(r, func(s MateState) (*MateChange, error) { return s.ChangeOn(repo, branch) })
 }
 
-// Change is MateState.Change of a heard read.
 func (r MateRead) Change(number int) (*MateChange, error) {
-	if err := r.fact("changes"); err != nil {
-		return nil, err
-	}
-	return r.state.Change(number)
+	return readOf(r, func(s MateState) (*MateChange, error) { return s.Change(number) })
+}
+
+func (r MateRead) InventoryBranch(repo, branch string) (*InventoryBranch, error) {
+	return readOf(r, func(s MateState) (*InventoryBranch, error) { return s.InventoryBranch(repo, branch) })
+}
+
+func (r MateRead) StartCandidates(repo string) ([]StartCandidate, error) {
+	return readOf(r, func(s MateState) ([]StartCandidate, error) { return s.StartCandidates(repo) })
 }
 
 // Chief is the Chief the Mate answers to, nil while it has none.
 func (r MateRead) Chief() (*Chief, error) {
-	if err := r.Err(); err != nil {
-		return nil, err
-	}
-	return r.state.Chief, nil
-}
-
-func (r MateRead) MergeLimited() (bool, error) {
-	if err := r.fact("mergeLimited"); err != nil {
-		return false, err
-	}
-	return r.state.MergeLimited, nil
-}
-
-func (r MateRead) PreviewBuilds() ([]PreviewBuild, error) {
-	if err := r.fact("previewBuilds"); err != nil {
-		return nil, err
-	}
-	return r.state.PreviewBuilds, nil
-}
-
-func (r MateRead) Problems() ([]Problem, error) {
-	if err := r.fact("problems"); err != nil {
-		return nil, err
-	}
-	return r.state.Problems, nil
-}
-
-func (r MateRead) InventoryBranches() ([]InventoryBranch, error) {
-	if err := r.fact("inventoryBranches"); err != nil {
-		return nil, err
-	}
-	return r.state.InventoryBranches, nil
-}
-
-// InventoryBranch is HQ's answer for repo's branch, nil when it gave none.
-func (r MateRead) InventoryBranch(repo, branch string) (*InventoryBranch, error) {
-	branches, err := r.InventoryBranches()
-	if err != nil {
-		return nil, err
-	}
-	for i := range branches {
-		if branches[i].Repo == repo && branches[i].Branch == branch {
-			return &branches[i], nil
-		}
-	}
-	return nil, nil //nolint:nilnil // absent is the third outcome of a read, distinct from unreadable
-}
-
-// StartCandidates are repo's open changes the owner can start from; an
-// answer without the fact is an error, never none.
-func (r MateRead) StartCandidates(repo string) ([]StartCandidate, error) {
-	if err := r.fact("startCandidates"); err != nil {
-		return nil, err
-	}
-	if r.state.StartCandidates == nil {
-		return nil, errors.New("the Mate's startCandidates was not read: HQ sent none")
-	}
-	return r.state.StartCandidates[repo], nil
-}
-
-func (r MateRead) NewWorkStart() (string, error) {
-	if err := r.fact("newWorkStart"); err != nil {
-		return "", err
-	}
-	return r.state.NewWorkStart, nil
+	return readOf(r, func(s MateState) (*Chief, error) { return s.Chief(), nil })
 }
 
 type unreadChange struct {
@@ -252,58 +164,4 @@ type unreadChange struct {
 
 func (c unreadChange) matchesRepo(repo string) bool {
 	return repo == "" || len(c.repos) == 0 || slices.Contains(c.repos, repo)
-}
-
-// ChangeOn is the latest decoded change on the branch that touches repo
-// ("": whichever repositories it touches), nil when the list has none, or an
-// error when an unread entry could be newer. A branch names one open change
-// in the application, so the open one on a branch touches every repository of
-// the branch's group that opened it.
-func (s MateState) ChangeOn(repo, branch string) (*MateChange, error) {
-	if err := s.unread["changes"]; err != nil {
-		return nil, fmt.Errorf("the Mate's changes was not read: %w", err)
-	}
-	var newest *MateChange
-	for i := range s.Changes {
-		change := &s.Changes[i]
-		if (repo == "" || change.Touches(repo)) && strings.TrimPrefix(change.Branch, "refs/heads/") == branch && (newest == nil || change.Number > newest.Number) {
-			newest = change
-		}
-	}
-	var err error
-	for _, entry := range s.unreadChanges {
-		if entry.matchesRepo(repo) && (entry.branch == "" || strings.TrimPrefix(entry.branch, "refs/heads/") == branch) &&
-			(newest == nil || entry.number == 0 || entry.number >= newest.Number) {
-			err = errors.Join(err, entry.err)
-		}
-	}
-	if err != nil {
-		return nil, err
-	}
-	return newest, nil
-}
-
-// Change is the decoded change number, nil when the list has none, or an
-// error when an unread entry could be it: a number names one change in the
-// application, whichever repositories it touches.
-func (s MateState) Change(number int) (*MateChange, error) {
-	if err := s.unread["changes"]; err != nil {
-		return nil, fmt.Errorf("the Mate's changes was not read: %w", err)
-	}
-	var err error
-	for _, entry := range s.unreadChanges {
-		if entry.number == 0 || entry.number == number {
-			err = errors.Join(err, entry.err)
-		}
-	}
-	if err != nil {
-		return nil, err
-	}
-	for i := range s.Changes {
-		change := &s.Changes[i]
-		if change.Number == number {
-			return change, nil
-		}
-	}
-	return nil, nil //nolint:nilnil // absent is the third outcome of a read, distinct from unreadable
 }

@@ -39,7 +39,7 @@ func TestPoolMigrateWorkBranch_TheLedgersOneChangeOfTheRepository(t *testing.T) 
 // TestLearnChangeLanding_ReadsAMissingChangeByTheStatesWindow: a change the
 // ledger keeps that a current Mate state no longer lists settled beyond its
 // window. A state older than the write leaves the ledger alone.
-// witness: internal/tools/hq_change.go | state.Rev < c.StateRev → state.Rev > c.StateRev
+// witness: internal/tools/hq_change.go | state.Rev() < c.StateRev → state.Rev() > c.StateRev
 func TestLearnChangeLanding_ReadsAMissingChangeByTheStatesWindow(t *testing.T) {
 	t.Parallel()
 	app := labApp
@@ -54,8 +54,8 @@ func TestLearnChangeLanding_ReadsAMissingChangeByTheStatesWindow(t *testing.T) {
 		wantKept  bool
 		writeRev  int64
 	}{
-		{name: "a state older than the write", state: hq.MateState{Rev: 9, AppID: &app}, writeRev: 10, wantKept: true},
-		{name: "settled beyond the list", state: hq.MateState{Rev: 10, AppID: &app, Changes: settled}, writeRev: 10, wantWords: "no longer open"},
+		{name: "a state older than the write", state: hq.NewMateState(hq.MateFacts{Rev: 9, AppID: &app}), writeRev: 10, wantKept: true},
+		{name: "settled beyond the list", state: hq.NewMateState(hq.MateFacts{Rev: 10, AppID: &app, Changes: settled}), writeRev: 10, wantWords: "no longer open"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

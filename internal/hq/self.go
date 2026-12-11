@@ -6,10 +6,11 @@ import (
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
-// MateState is the Mate as HQ answers it: its record, its
+// MateFacts are the Mate as HQ answers it, as plain values: its record, its
 // birth, written by the client that set it up, and the application HQ holds
-// it in with its changes there.
-type MateState struct {
+// it in with its changes there. A state built from them (NewMateState) holds
+// every fact as read; a state HQ answered may hold some unread.
+type MateFacts struct {
 	Rev       int64  `json:"rev"`
 	ProjectID string `json:"projectId"`
 	Name      string `json:"name"`
@@ -56,9 +57,6 @@ type MateState struct {
 	// Chief is the Chief this Mate answers to: itself if it is a registered
 	// Chief, otherwise its owner's usable Chief; nil while it has none.
 	Chief *Chief `json:"chief"`
-
-	unread        map[string]error
-	unreadChanges []unreadChange
 }
 
 const (

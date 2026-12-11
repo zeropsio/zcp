@@ -228,49 +228,49 @@ func decodeMateAnswer(raw []byte, projectID string) (MateRead, error) {
 		return MateRead{}, errors.New("mate must be an object")
 	}
 	var state MateState
-	if err := decodePart(required, "rev", &state.Rev, true, false); err != nil {
+	if err := decodePart(required, "rev", &state.facts.Rev, true, false); err != nil {
 		return MateRead{}, err
 	}
-	if err := decodePart(required, "projectId", &state.ProjectID, true, false); err != nil {
+	if err := decodePart(required, "projectId", &state.facts.ProjectID, true, false); err != nil {
 		return MateRead{}, err
 	}
-	if err := decodePart(required, "chief", &state.Chief, true, true); err != nil {
+	if err := decodePart(required, "chief", &state.facts.Chief, true, true); err != nil {
 		return MateRead{}, err
 	}
-	if state.Rev < 0 {
+	if state.facts.Rev < 0 {
 		return MateRead{}, errors.New("mate.rev must not be negative")
 	}
-	if state.ProjectID == "" || state.ProjectID != projectID {
+	if state.facts.ProjectID == "" || state.facts.ProjectID != projectID {
 		return MateRead{}, errors.New("mate.projectId does not name this project")
 	}
-	if state.Chief != nil && state.Chief.ProjectID == "" {
+	if state.facts.Chief != nil && state.facts.Chief.ProjectID == "" {
 		return MateRead{}, errors.New("mate.chief.projectId must be a project ID")
 	}
 	decodeMateFacts(required, &state)
-	return HeardMateRead(state), nil
+	return MateRead{Kind: MateHeard, state: state}, nil
 }
 
 func decodeMateFacts(fields map[string]json.RawMessage, state *MateState) {
 	state.unread = make(map[string]error)
-	decodeMateFact(state, fields, "appId", &state.AppID, true, true)
-	decodeMateFact(state, fields, "repos", &state.Repos, true, false)
-	decodeMateFact(state, fields, "inventoryBranches", &state.InventoryBranches, false, true)
-	decodeMateFact(state, fields, "startCandidates", &state.StartCandidates, false, true)
-	decodeMateFact(state, fields, "newWorkStart", &state.NewWorkStart, false, true)
-	decodeMateFact(state, fields, "previewBuilds", &state.PreviewBuilds, false, true)
-	decodeMateFact(state, fields, "problems", &state.Problems, false, true)
-	decodeMateFact(state, fields, "mergeLimited", &state.MergeLimited, false, false)
-	decodeMateFact(state, fields, "name", &state.Name, false, true)
-	decodeMateFact(state, fields, "face", &state.Face, false, true)
-	decodeMateFact(state, fields, "standupRequestedBy", &state.StandupRequestedBy, false, true)
-	decodeMateFact(state, fields, "appName", &state.AppName, false, true)
-	decodeMateFact(state, fields, "production", &state.Production, false, true)
-	decodeMateFact(state, fields, "hasStage", &state.HasStage, false, true)
-	decodeMateFact(state, fields, "mates", &state.Mates, false, true)
+	decodeMateFact(state, fields, "appId", &state.facts.AppID, true, true)
+	decodeMateFact(state, fields, "repos", &state.facts.Repos, true, false)
+	decodeMateFact(state, fields, "inventoryBranches", &state.facts.InventoryBranches, false, true)
+	decodeMateFact(state, fields, "startCandidates", &state.facts.StartCandidates, false, true)
+	decodeMateFact(state, fields, "newWorkStart", &state.facts.NewWorkStart, false, true)
+	decodeMateFact(state, fields, "previewBuilds", &state.facts.PreviewBuilds, false, true)
+	decodeMateFact(state, fields, "problems", &state.facts.Problems, false, true)
+	decodeMateFact(state, fields, "mergeLimited", &state.facts.MergeLimited, false, false)
+	decodeMateFact(state, fields, "name", &state.facts.Name, false, true)
+	decodeMateFact(state, fields, "face", &state.facts.Face, false, true)
+	decodeMateFact(state, fields, "standupRequestedBy", &state.facts.StandupRequestedBy, false, true)
+	decodeMateFact(state, fields, "appName", &state.facts.AppName, false, true)
+	decodeMateFact(state, fields, "production", &state.facts.Production, false, true)
+	decodeMateFact(state, fields, "hasStage", &state.facts.HasStage, false, true)
+	decodeMateFact(state, fields, "mates", &state.facts.Mates, false, true)
 
 	var entries []json.RawMessage
 	decodeMateFact(state, fields, "changes", &entries, true, false)
-	state.Changes = make([]MateChange, 0, len(entries))
+	state.facts.Changes = make([]MateChange, 0, len(entries))
 	for i, entry := range entries {
 		decodeMateChange(entry, i, state)
 	}
@@ -307,7 +307,7 @@ func decodeMateChange(raw json.RawMessage, index int, state *MateState) {
 	var change MateChange
 	err := json.Unmarshal(raw, &change)
 	if err == nil && !jsonNull(raw) {
-		state.Changes = append(state.Changes, change)
+		state.facts.Changes = append(state.facts.Changes, change)
 		return
 	}
 	if err == nil {

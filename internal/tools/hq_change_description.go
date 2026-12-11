@@ -716,8 +716,8 @@ func stillOpenWords(target changeTarget, state hq.MateState) string {
 	if target.Branch != "" {
 		return ""
 	}
-	open := target.openCandidates(&state, nil)
-	if len(open) == 0 {
+	open, err := target.openCandidates(&state, nil)
+	if err != nil || len(open) == 0 {
 		return ""
 	}
 	named := make([]string, 0, len(open))

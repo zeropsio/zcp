@@ -79,7 +79,7 @@ func TestLeaseAcquire_LPFull_NamesTheWorkAndOffersOnlySafeRelease(t *testing.T) 
 			fx.deps.HQAddress = func() string { return "https://hq.example.test" }
 			fx.deps.StartSource.State = func() hq.MateRead {
 				app, title := "app", "Office hours"
-				return hq.HeardMateRead(hq.MateState{AppID: &app, Changes: []hq.MateChange{{Number: 7, State: hq.ChangeOpen, Branch: "office-hours", Title: &title, Standing: hq.ChangeStanding{Draft: &hq.StandingSide{Kind: hq.DraftReady}}, Repos: []hq.ChangeRepo{{Repo: "code"}}}}})
+				return hq.HeardMateRead(hq.MateFacts{AppID: &app, Changes: []hq.MateChange{{Number: 7, State: hq.ChangeOpen, Branch: "office-hours", Title: &title, Standing: hq.ChangeStanding{Draft: &hq.StandingSide{Kind: hq.DraftReady}}, Repos: []hq.ChangeRepo{{Repo: "code"}}}}})
 			}
 			since := idleNow.Add(-48 * time.Hour)
 			own := fx.swarm.containers[0]

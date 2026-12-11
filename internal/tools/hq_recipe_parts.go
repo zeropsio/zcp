@@ -631,7 +631,8 @@ type recipeNewParts struct {
 // recipeNewPartsSteps is what status says of the new parts the last pass
 // left (parts): while no change proposes them, a required step naming the
 // call that does; while their change is open — state, when heard, says so —
-// one line naming it, which lands as HQ decides; none once it is not, for
+// one line naming it, which lands as HQ decides (said too while state cannot
+// say); none once it is not, for
 // the next pass to decide.
 func recipeNewPartsSteps(parts *recipeNewParts, state *hq.MateState) []string {
 	if parts == nil || len(parts.Hosts) == 0 {
@@ -642,10 +643,13 @@ func recipeNewPartsSteps(parts *recipeNewParts, state *hq.MateState) []string {
 		return []string{fmt.Sprintf("the tiers on %q of the recipe repository %q — what new Mates and the group's stage and production are made from — lack this Mate's new parts %s: call zerops_workflow action=\"group-recipe\" to propose them as the Mate's recipe change (it waits while another recipe change of the Mate is open, and says which)",
 			hqBase, hq.RecipeRepo, named)}
 	}
-	if state != nil && !slices.ContainsFunc(state.Changes, func(c hq.MateChange) bool {
-		return c.Touches(hq.RecipeRepo) && c.Number == parts.Change && c.State == hq.ChangeOpen
-	}) {
-		return nil
+	if state != nil {
+		// Unread, the change is named as still open.
+		if changes, err := state.Changes(hq.RecipeRepo); err == nil && !slices.ContainsFunc(changes, func(c hq.MateChange) bool {
+			return c.Number == parts.Change && c.State == hq.ChangeOpen
+		}) {
+			return nil
+		}
 	}
 	return []string{fmt.Sprintf("this Mate's new parts %s reach the tiers new Mates and the group's stage and production are made from only once change #%d (%s) of the recipe repository %q lands: %s",
 		named, parts.Change, parts.ChangeURL, hq.RecipeRepo, recipeLanding)}
