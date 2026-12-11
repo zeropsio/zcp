@@ -66,3 +66,29 @@ func TestInplace_IPPrompt_ExitedMateStartsWithoutThePause(t *testing.T) {
 		})
 	}
 }
+
+// A Mate's loop is counted from NRestarts as the updater read it, also after its own restart following
+// the fenced exit: a container whose unit was restarted 15 times before is not looping at 15, and is
+// at three more.
+// witness: internal/update/inplace.go | func (c *LoopCount) From(n int) { c.from, c.set = n, true } → func (c *LoopCount) From(n int) { c.from, c.set = 0, true }
+func TestInplace_IPLoop_CountedFromTheUnitsOwnRestarts(t *testing.T) {
+	t.Parallel()
+	var c LoopCount
+	c.Read(15) // the run's first read, in judging
+	c.From(15) // the updater restarted the unit after the fenced exit
+	c.Read(15)
+	if c.Looping(15) {
+		t.Fatal("a Mate restarted 15 times before the update is looping right after the updater's restart")
+	}
+	if c.Looping(17) {
+		t.Fatal("two restarts are a loop")
+	}
+	if !c.Looping(18) {
+		t.Fatal("three restarts past the count are not a loop")
+	}
+	c.Forget() // the phase changed: it counts its own restarts
+	c.Read(18)
+	if c.Looping(18) {
+		t.Fatal("restarts of the phase before count in the next one")
+	}
+}

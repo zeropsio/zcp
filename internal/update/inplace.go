@@ -201,6 +201,32 @@ func exitOrDrain(r Record, f Facts, m Memory) Action {
 	return ActExit
 }
 
+// LoopCount is where the updater counts a Mate's loop from: a Mate that does not answer is looping once
+// its unit's NRestarts is three past the count. The count is read from the unit, never assumed:
+// NRestarts keeps every restart since the container booted, and the updater's own restart after the
+// fenced exit neither flushes nor adds to it (systemd 255), so a count assumed to start from zero
+// judges every Mate restarted three times before as looping.
+type LoopCount struct {
+	from int
+	set  bool
+}
+
+// Read takes n, the unit's NRestarts, as the count unless one is held.
+func (c *LoopCount) Read(n int) {
+	if !c.set {
+		c.from, c.set = n, true
+	}
+}
+
+// From counts from n, the unit's NRestarts read before the updater restarted it.
+func (c *LoopCount) From(n int) { c.from, c.set = n, true }
+
+// Forget drops the count, so the next Read takes it: a phase counts only its own restarts.
+func (c *LoopCount) Forget() { c.set = false }
+
+// Looping says whether NRestarts n is three restarts past the count.
+func (c LoopCount) Looping(n int) bool { return c.set && n-c.from >= 3 }
+
 // AfterExit is what the updater does with the Mate's unit once the fenced exit was accepted.
 type AfterExit uint8
 

@@ -44,13 +44,12 @@ type Runner struct {
 	Checker *update.Checker
 	Logf    func(format string, args ...any)
 
-	rec        update.Record
-	mem        update.Memory
-	offerWhat  string
-	wantRetry  bool // the requested zcp could not be staged for a passing reason: the request stays
-	restarts   int
-	restartSet bool
-	waited     time.Duration
+	rec       update.Record
+	mem       update.Memory
+	offerWhat string
+	wantRetry bool // the requested zcp could not be staged for a passing reason: the request stays
+	loop      update.LoopCount
+	waited    time.Duration
 }
 
 // Run takes every request into the record, then steps until Next says done; a request that arrived
@@ -228,7 +227,7 @@ func (r *Runner) write(next update.Record) error {
 	if next.Phase != r.rec.Phase {
 		// A Mate looping is counted from the phase it loops in: restarts before the judging write (a
 		// Mate below the floor, refused at every start) are not the candidate's.
-		r.restartSet = false
+		r.loop.Forget()
 	}
 	r.rec = next
 	return nil
@@ -295,8 +294,9 @@ func (r *Runner) startAfterExit(ctx context.Context, exitedPID int) {
 				r.Logf("start after the exit: %v; systemd starts it after its pause", err)
 				return
 			}
-			// A manual start flushes NRestarts: a loop is counted from zero again.
-			r.restarts, r.restartSet = 0, true
+			// The loop is counted from NRestarts as read before this restart, which neither flushes
+			// nor adds to it.
+			r.loop.From(unit.restarts)
 			return
 		case update.AfterExitWait:
 		}
@@ -369,9 +369,7 @@ func (r *Runner) facts(ctx context.Context) update.Facts {
 	f := update.Facts{Boot: update.BootID(), BinIsLastGood: sameContent(Bin, r.Store.LastGoodBinary())}
 	what := r.rec.What
 	unit := showUnit(ctx)
-	if !r.restartSet {
-		r.restarts, r.restartSet = unit.restarts, true
-	}
+	r.loop.Read(unit.restarts)
 	if r.rec.Phase == update.PhaseIdle {
 		if unit.active == "inactive" || unit.active == "failed" {
 			f.Mate = update.MateStopped
@@ -403,7 +401,7 @@ func (r *Runner) facts(ctx context.Context) update.Facts {
 	}
 	startedAfterWrite := !procStart(unit.pid).Before(r.rec.At)
 	switch {
-	case unit.restarts-r.restarts >= 3:
+	case r.loop.Looping(unit.restarts):
 		f.Mate = update.MateLooping
 	case r.rec.Phase == update.PhaseJudging && startedAfterWrite && f.DeadlineGone:
 		f.Mate = update.MateHanging
