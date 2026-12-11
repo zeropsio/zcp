@@ -17,6 +17,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/zeropsio/zcp/internal/hq"
 )
 
 // TestHQGit_AnHQThatNeverAcceptsEndsWithinTheBound: against a listener that
@@ -116,9 +118,9 @@ func TestHQGit_ATransferIsBoundedByItsStallNotItsLength(t *testing.T) {
 			w.(http.Flusher).Flush()
 			select {
 			case <-r.Context().Done():
-			case <-time.After(30 * time.Second):
+			case <-time.After(2 * time.Minute):
 			}
-		}, false, 9 * time.Second, 25 * time.Second},
+		}, false, hq.GitStallSeconds * time.Second, (hq.GitStallSeconds + 15) * time.Second},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
