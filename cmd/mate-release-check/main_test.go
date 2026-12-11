@@ -78,7 +78,7 @@ func TestRun_PublishedMate_DecidesWhetherZcpMayRelease(t *testing.T) {
 			calls := 0
 			client := &http.Client{Transport: fakeFetcher(func(req *http.Request) (*http.Response, error) {
 				calls++
-				if got, want := req.URL.String(), "https://github.com/zeropsio/mate/releases/latest/download/stable.json"; got != want {
+				if got, want := req.URL.Scheme+"://"+req.URL.Host+req.URL.Path, "https://github.com/zeropsio/mate/releases/latest/download/stable.json"; got != want {
 					t.Errorf("release must read the canonical published manifest: got %q, want %q", got, want)
 				}
 				if tt.fetchError {
