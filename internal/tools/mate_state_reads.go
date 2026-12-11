@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -33,7 +34,7 @@ func ShareMateState(ctx context.Context, env func() func(string) string, log fun
 		return hqIdentity(runtime.DetectFrom(env())).ReadMate(hq.MatePartRepos, hq.MatePartChanges, hq.MatePartPreviewBuilds, hq.MatePartInventoryBranches)
 	}, func(ctx context.Context, id string) (hq.PreviewBuild, bool, error) {
 		return hqIdentity(runtime.DetectFrom(env())).ReadMateBuild(ctx, id)
-	}, readers)
+	}, log, readers)
 }
 
 // mateBuildRead is HQ's answer for one Preview build of the Mate's: found
@@ -71,6 +72,17 @@ func patchDeliveries(ctx context.Context, read hq.MateRead, deliveries []hq.Mate
 	return read, moved, true
 }
 
+// newDeliveries says the deliveries not in applied, by type and id.
+func newDeliveries(deliveries []hq.MateDelivery, applied map[string]bool) string {
+	var said []string
+	for _, d := range deliveries {
+		if !applied[d.Delivery] {
+			said = append(said, d.Type+" "+d.Delivery)
+		}
+	}
+	return strings.Join(said, ", ")
+}
+
 // deliveryIDs are the ids of deliveries.
 func deliveryIDs(deliveries []hq.MateDelivery) map[string]bool {
 	ids := make(map[string]bool, len(deliveries))
@@ -86,7 +98,7 @@ func deliveryIDs(deliveries []hq.MateDelivery) map[string]bool {
 // `deliveries` patches that read with each delivery it did not carry at the
 // read nor at an earlier patch, once, and reads whole again only when
 // patchDeliveries cannot.
-func shareMateState(ctx context.Context, changed <-chan struct{}, named func() hq.MateStateNamed, read func() hq.MateRead, build mateBuildRead, readers []chan hq.MateRead) {
+func shareMateState(ctx context.Context, changed <-chan struct{}, named func() hq.MateStateNamed, read func() hq.MateRead, build mateBuildRead, log func(string), readers []chan hq.MateRead) {
 	defer func() {
 		for _, reader := range readers {
 			close(reader)
@@ -100,7 +112,8 @@ func shareMateState(ctx context.Context, changed <-chan struct{}, named func() h
 			handOver(reader, read)
 		}
 	}
-	ask := func(names hq.MateStateNamed) {
+	ask := func(names hq.MateStateNamed, why string) {
+		log("the Mate's state: read whole from HQ: " + why)
 		answer := read()
 		if answer.Err() == nil {
 			heard, last = &names, answer
@@ -109,7 +122,7 @@ func shareMateState(ctx context.Context, changed <-chan struct{}, named func() h
 		}
 		handAll(answer)
 	}
-	ask(named())
+	ask(named(), "the service's start")
 	for {
 		select {
 		case <-ctx.Done():
@@ -123,8 +136,9 @@ func shareMateState(ctx context.Context, changed <-chan struct{}, named func() h
 				patched, moved, ok := patchDeliveries(ctx, last, deliveries, applied, build)
 				switch {
 				case !ok:
-					ask(names)
+					ask(names, "a build HQ did not answer, or a full list may have dropped a delivery")
 				case moved:
+					log(fmt.Sprintf("the Mate's state: %s patched the last read, nothing read whole", newDeliveries(deliveries, applied)))
 					last, applied = patched, deliveryIDs(deliveries)
 					handAll(patched)
 				default:
@@ -133,7 +147,7 @@ func shareMateState(ctx context.Context, changed <-chan struct{}, named func() h
 				continue
 			}
 			if names.Moved(heard) {
-				ask(names)
+				ask(names, "a file naming delivery ids alone")
 			}
 		}
 	}

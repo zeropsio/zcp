@@ -222,7 +222,7 @@ func TestMateWatch_RBDevwatch_Ended_ContinuesReading(t *testing.T) {
 				file.name(`"builds":[]`)
 				stateRead := make(chan hq.MateRead, 1)
 				go shareMateState(ctx, watchMateState(ctx, watch, func(err error) { said = err.Error() }), file.named,
-					func() hq.MateRead { return hq.HeardMateRead(hq.MateFacts{}) }, noBuildRead, []chan hq.MateRead{stateRead})
+					func() hq.MateRead { return hq.HeardMateRead(hq.MateFacts{}) }, noBuildRead, func(string) {}, []chan hq.MateRead{stateRead})
 				ticks := make(chan time.Time, 1)
 				reads := make(chan string, 4)
 				state := "first"
@@ -328,7 +328,7 @@ func TestMateStateShare_RBValues_ADeliveryPatchesTheLastReadOnceAndReadsNothing(
 		}
 		changed := make(chan struct{})
 		preview := make(chan hq.MateRead, 1)
-		go shareMateState(ctx, changed, file.named, func() hq.MateRead { reads++; return answer }, build, []chan hq.MateRead{preview})
+		go shareMateState(ctx, changed, file.named, func() hq.MateRead { reads++; return answer }, build, func(string) {}, []chan hq.MateRead{preview})
 		synctest.Wait()
 		<-preview
 		wake := `{"delivery":"d1","type":"wake","number":15,"previews":"run","branch":"cart"}`
@@ -407,7 +407,7 @@ func TestMateStateShare_RBShare_OneReadPerNamedMoveForBothObservers(t *testing.T
 		reads := 0
 		changed := make(chan struct{})
 		devGit, preview := make(chan hq.MateRead, 1), make(chan hq.MateRead, 1)
-		go shareMateState(ctx, changed, file.named, func() hq.MateRead { reads++; return answer }, noBuildRead, []chan hq.MateRead{devGit, preview})
+		go shareMateState(ctx, changed, file.named, func() hq.MateRead { reads++; return answer }, noBuildRead, func(string) {}, []chan hq.MateRead{devGit, preview})
 		// The start's read is done once the sharer waits on changed: the steps
 		// below write answer and count reads only while it waits.
 		synctest.Wait()
@@ -3007,7 +3007,7 @@ func TestReviewWatch_RBWatch_Ended_ContinuesReading(t *testing.T) {
 				file := mateStateTestFile(t)
 				file.name(`"builds":[]`)
 				stateRead := make(chan hq.MateRead, 1)
-				go shareMateState(ctx, wake, file.named, read, noBuildRead, []chan hq.MateRead{stateRead})
+				go shareMateState(ctx, wake, file.named, read, noBuildRead, func(string) {}, []chan hq.MateRead{stateRead})
 				o := previewObserver{read: read, mains: finishedMains(draft.read())}
 				go o.run(ctx, stateRead, standup)
 				synctest.Wait()
