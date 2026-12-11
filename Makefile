@@ -50,17 +50,22 @@ lint-fast: ## Manually lint all packages with native fast linters
 	$(LINT) run ./... --fast-only
 
 # The committed recipes/*.import.yml are overrides the source revision owns
-# (as the knowledge workflow freezes the corpus): a pull lays them back, and
-# the import files it adds are ignored, so a fresh worktree stays clean.
+# (as .github/workflows/knowledge.yml freezes the corpus): a pull lays them
+# back, and the import files it adds are ignored, so a fresh worktree stays
+# clean. Uncommitted edits to an override refuse the pull rather than vanish.
 # To take upstream's import profile into an override, run ./bin/zcp sync pull
-# directly and commit the diff.
-KNOWLEDGE_OVERRIDES = git restore --source=HEAD --worktree -- 'internal/knowledge/recipes/*.import.yml'
+# directly and commit the diff; a new override is added with git add -f.
+KNOWLEDGE_IMPORTS = 'internal/knowledge/recipes/*.import.yml'
+KNOWLEDGE_UNEDITED = git diff --quiet HEAD -- $(KNOWLEDGE_IMPORTS) || { echo 'uncommitted edits to recipes/*.import.yml overrides: commit or drop them first' >&2; exit 1; }
+KNOWLEDGE_OVERRIDES = git restore --source=HEAD --worktree -- $(KNOWLEDGE_IMPORTS)
 
 sync: build-nocorpuscheck ## Pull all knowledge from external sources (committed overrides kept)
+	@$(KNOWLEDGE_UNEDITED)
 	./bin/zcp sync pull
 	$(KNOWLEDGE_OVERRIDES)
 
 sync-recipes: build-nocorpuscheck ## Pull recipes from API (committed overrides kept)
+	@$(KNOWLEDGE_UNEDITED)
 	./bin/zcp sync pull recipes
 	$(KNOWLEDGE_OVERRIDES)
 
