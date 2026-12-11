@@ -77,7 +77,7 @@ func patchDeliveries(ctx context.Context, read hq.MateRead, deliveries []hq.Mate
 func newDeliveries(patched hq.MateRead, deliveries []hq.MateDelivery, applied map[string]bool) string {
 	var said []string
 	for _, d := range deliveries {
-		if applied[d.Delivery] {
+		if was := applied[d.Delivery]; was {
 			continue
 		}
 		line := d.Type + " " + d.Delivery
