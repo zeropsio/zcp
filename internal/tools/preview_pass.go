@@ -161,7 +161,9 @@ const (
 // `previews: "stop"`; deleted once its change is merged or closed, or not
 // listed though every repository's changes were read whole: a number names
 // one change in its application, whichever repository holds it. A read HQ
-// did not answer decides nothing.
+// did not answer decides nothing, and a change a patched read does not list
+// (hq.MateRead.Patched) is kept: one opened since the read, as like as one
+// gone.
 func previewFateOf(read hq.MateRead, number int, live bool) previewFate {
 	builds, err := read.PreviewBuilds()
 	if err != nil || slices.ContainsFunc(builds, func(b hq.PreviewBuild) bool {
@@ -171,7 +173,7 @@ func previewFateOf(read hq.MateRead, number int, live bool) previewFate {
 	}
 	change, err := read.Change(number)
 	switch {
-	case err != nil:
+	case err != nil, change == nil && read.Patched():
 		return previewKeep
 	case change == nil, change.Settled():
 		return previewDelete

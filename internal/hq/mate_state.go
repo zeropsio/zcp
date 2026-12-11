@@ -74,9 +74,19 @@ func (s hqMateStateSource) Named() MateStateNamed { return readMateStateNamed(s.
 type MateStateNamed struct {
 	builds, merged, ended, closed []string
 	wake                          []MateWake
+	deliveries                    []MateDelivery
 	turn                          MateTurn
 	chief                         *Chief
 	merges, wakes, turns, chiefs  bool
+	values                        bool
+}
+
+// Deliveries are the deliveries the file's `deliveries` carries with their
+// values, in the order they arrived; ok is false when the file carries no
+// `deliveries` zcp can read: a server that names delivered ids alone, whose
+// deliveries zcp reads from HQ (Moved).
+func (n MateStateNamed) Deliveries() (deliveries []MateDelivery, ok bool) {
+	return n.deliveries, n.values
 }
 
 // Chief is the file's `chief`, the Chief value the Mate's server holds from
@@ -117,13 +127,16 @@ func readMateStateNamed(path string) MateStateNamed {
 		return MateStateNamed{}
 	}
 	var file struct {
-		Builds []string        `json:"builds"`
-		Merged *[]string       `json:"merged"`
-		Ended  []string        `json:"ended"`
-		Closed []string        `json:"closed"`
-		Wake   *[]MateWake     `json:"wake"`
-		Chief  json.RawMessage `json:"chief"`
-		Turn   *struct {
+		Builds []string    `json:"builds"`
+		Merged *[]string   `json:"merged"`
+		Ended  []string    `json:"ended"`
+		Closed []string    `json:"closed"`
+		Wake   *[]MateWake `json:"wake"`
+		// Deliveries is read apart: one entry zcp cannot read leaves the
+		// file's ids, which HQ answers, in force.
+		Deliveries json.RawMessage `json:"deliveries"`
+		Chief      json.RawMessage `json:"chief"`
+		Turn       *struct {
 			Running *bool  `json:"running"`
 			At      string `json:"at"`
 		} `json:"turn"`
@@ -132,6 +145,11 @@ func readMateStateNamed(path string) MateStateNamed {
 		return MateStateNamed{}
 	}
 	var named MateStateNamed
+	if len(file.Deliveries) > 0 && json.Unmarshal(file.Deliveries, &named.deliveries) == nil && named.deliveries != nil {
+		named.values = true
+	} else {
+		named.deliveries = nil
+	}
 	if file.Wake != nil {
 		named.wake, named.wakes = *file.Wake, true
 	}

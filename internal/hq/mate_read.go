@@ -57,6 +57,8 @@ type MateRead struct {
 	Cause error
 
 	state MateState
+	// patched is a whole read with deliveries applied after it (Delivered).
+	patched bool
 }
 
 // HeardMateRead carries a state HQ answered whole, as facts gives it.

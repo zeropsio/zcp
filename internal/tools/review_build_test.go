@@ -222,7 +222,7 @@ func TestMateWatch_RBDevwatch_Ended_ContinuesReading(t *testing.T) {
 				file.name(`"builds":[]`)
 				stateRead := make(chan hq.MateRead, 1)
 				go shareMateState(ctx, watchMateState(ctx, watch, func(err error) { said = err.Error() }), file.named,
-					func() hq.MateRead { return hq.HeardMateRead(hq.MateFacts{}) }, []chan hq.MateRead{stateRead})
+					func() hq.MateRead { return hq.HeardMateRead(hq.MateFacts{}) }, noBuildRead, []chan hq.MateRead{stateRead})
 				ticks := make(chan time.Time, 1)
 				reads := make(chan string, 4)
 				state := "first"
@@ -306,8 +306,96 @@ func TestMateWatch_RBDevread_OneWakeReadsStateOnce(t *testing.T) {
 	})
 }
 
+// witness: internal/tools/mate_state_reads.go | if applied[d.Delivery] { → if false {
+// witness: internal/tools/mate_state_reads.go | if len(deliveries) >= deliveriesCarried && !applied[deliveries[0].Delivery] { → if false {
+// witness: internal/tools/mate_state_reads.go | if deliveries, values := names.Deliveries(); values && heard != nil { → if deliveries, values := names.Deliveries(); false && values && heard != nil {
+func TestMateStateShare_RBValues_ADeliveryPatchesTheLastReadOnceAndReadsNothing(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		file := mateStateTestFile(t)
+		file.name(`"builds":[],"deliveries":[]`)
+		main := "a"
+		answer := hq.HeardMateRead(hq.MateFacts{
+			Repos:   []hq.MateRepo{{Name: "api", MainHead: &main}},
+			Changes: []hq.MateChange{{Number: 15, State: hq.ChangeOpen, Previews: hq.PreviewsStop, AcceptedVersion: 1, Branch: "mate/15"}},
+		})
+		reads, builds := 0, 0
+		build := func(_ context.Context, id string) (hq.PreviewBuild, bool, error) {
+			builds++
+			return hq.PreviewBuild{ID: id, Number: 15, State: hq.PreviewBuildQueued}, true, nil
+		}
+		changed := make(chan struct{})
+		preview := make(chan hq.MateRead, 1)
+		go shareMateState(ctx, changed, file.named, func() hq.MateRead { reads++; return answer }, build, []chan hq.MateRead{preview})
+		synctest.Wait()
+		<-preview
+		wake := `{"delivery":"d1","type":"wake","number":15,"previews":"run","branch":"cart"}`
+		closed := `{"delivery":"d2","type":"preview-closed","number":15,"version":1}`
+		merged := `{"delivery":"d3","type":"merged","repo":"api","sha":"b"}`
+		queued := `{"delivery":"d4","type":"build","id":"b1"}`
+		type stand struct {
+			previews, branch, main string
+			builds                 int
+		}
+		for _, step := range []struct {
+			name, deliveries string
+			want             *stand
+		}{
+			{"a wake", wake, &stand{hq.PreviewsRun, "cart", "a", 0}},
+			{"its previews stopped after it", wake + "," + closed, &stand{hq.PreviewsStop, "cart", "a", 0}},
+			{"the wake told again in its place", wake + "," + closed, nil},
+			{"a merge and a build", wake + "," + closed + "," + merged + "," + queued, &stand{hq.PreviewsStop, "cart", "b", 1}},
+			{"the link went down", wake + "," + closed + "," + merged + "," + queued, nil},
+		} {
+			file.name(`"builds":["b1"],"deliveries":[` + step.deliveries + `]`)
+			changed <- struct{}{}
+			synctest.Wait()
+			if reads != 1 {
+				t.Fatalf("%s: %d reads of HQ's whole state, want the start's alone", step.name, reads)
+			}
+			var handed *hq.MateRead
+			select {
+			case read := <-preview:
+				handed = &read
+			default:
+			}
+			switch {
+			case step.want == nil && handed != nil:
+				t.Errorf("%s: a read was handed though nothing new was delivered", step.name)
+			case step.want != nil && handed == nil:
+				t.Errorf("%s: no read was handed", step.name)
+			case step.want != nil:
+				change, _ := handed.Change(15)
+				repo, _ := handed.Repo("api")
+				list, _ := handed.PreviewBuilds()
+				got := stand{change.Previews, change.Branch, *repo.MainHead, len(list)}
+				if got != *step.want {
+					t.Errorf("%s: %+v, want %+v", step.name, got, *step.want)
+				}
+			}
+		}
+		if builds != 1 {
+			t.Errorf("%d reads of the build, want 1", builds)
+		}
+		// A full list whose oldest delivery was never applied may have
+		// dropped one: only a whole read answers then.
+		full := make([]string, 0, deliveriesCarried)
+		for n := range deliveriesCarried {
+			full = append(full, fmt.Sprintf(`{"delivery":"m%d","type":"merged","repo":"api","sha":"c"}`, n))
+		}
+		file.name(`"builds":["b1"],"deliveries":[` + strings.Join(full, ",") + `]`)
+		changed <- struct{}{}
+		synctest.Wait()
+		if reads != 2 {
+			t.Errorf("a full list never applied: %d reads of HQ's whole state, want 2", reads)
+		}
+	})
+}
+
 // witness: internal/tools/mate_state_reads.go | if answer.Err() == nil { → if answer.Err() != nil {
-// witness: internal/tools/mate_state_reads.go | heard = &names → _ = names
+// witness: internal/tools/mate_state_reads.go | heard, last = &names, answer → last = answer
 func TestMateStateShare_RBShare_OneReadPerNamedMoveForBothObservers(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -319,7 +407,7 @@ func TestMateStateShare_RBShare_OneReadPerNamedMoveForBothObservers(t *testing.T
 		reads := 0
 		changed := make(chan struct{})
 		devGit, preview := make(chan hq.MateRead, 1), make(chan hq.MateRead, 1)
-		go shareMateState(ctx, changed, file.named, func() hq.MateRead { reads++; return answer }, []chan hq.MateRead{devGit, preview})
+		go shareMateState(ctx, changed, file.named, func() hq.MateRead { reads++; return answer }, noBuildRead, []chan hq.MateRead{devGit, preview})
 		// The start's read is done once the sharer waits on changed: the steps
 		// below write answer and count reads only while it waits.
 		synctest.Wait()
@@ -402,6 +490,11 @@ func (f mateStateFile) name(fields string) {
 	if err := os.WriteFile(f.path, []byte("{"+fields+"}"), 0o600); err != nil {
 		f.t.Fatal(err)
 	}
+}
+
+// noBuildRead is a build read a case without builds never makes.
+func noBuildRead(context.Context, string) (hq.PreviewBuild, bool, error) {
+	return hq.PreviewBuild{}, false, errors.New("this case reads no build")
 }
 
 func (f mateStateFile) named() hq.MateStateNamed {
@@ -2914,7 +3007,7 @@ func TestReviewWatch_RBWatch_Ended_ContinuesReading(t *testing.T) {
 				file := mateStateTestFile(t)
 				file.name(`"builds":[]`)
 				stateRead := make(chan hq.MateRead, 1)
-				go shareMateState(ctx, wake, file.named, read, []chan hq.MateRead{stateRead})
+				go shareMateState(ctx, wake, file.named, read, noBuildRead, []chan hq.MateRead{stateRead})
 				o := previewObserver{read: read, mains: finishedMains(draft.read())}
 				go o.run(ctx, stateRead, standup)
 				synctest.Wait()

@@ -10,12 +10,14 @@ import (
 
 // ShareMateState is the Mate's service's one watch of the state file its
 // server replaces (docs/mate-contract.md). It asks HQ for the Mate's state
-// once at its start, and once at each replacement of the file that names a
-// delivery the file of its last read HQ answered did not
-// (hq.MateStateNamed.Moved), and hands that one read to every reader: the dev
-// git observer (KeepMateDevGit), the Preview build observer
-// (KeepMatePreviewBuild) and the preview pass (KeepMatePreviews). Any other
-// replacement reads nothing. Each reader has room for one read; a newer read replaces one not
+// once at its start. A file that carries `deliveries` is followed by their
+// values (shareMateState): each new one patches the last read, and only a
+// build is read from HQ, alone. On a file that carries none it asks HQ again
+// at each replacement that names a delivery the file of its last read HQ
+// answered did not (hq.MateStateNamed.Moved). Each read, patched or answered,
+// is handed to every reader: the dev git observer (KeepMateDevGit), the
+// Preview build observer (KeepMatePreviewBuild) and the preview pass
+// (KeepMatePreviews). Any other replacement reads nothing. Each reader has room for one read; a newer read replaces one not
 // yet taken. The readers close when the watch ends. A container that is no
 // Mate returns at once, as its observers do.
 func ShareMateState(ctx context.Context, env func() func(string) string, log func(string), readers ...chan hq.MateRead) {
@@ -29,27 +31,83 @@ func ShareMateState(ctx context.Context, env func() func(string) string, log fun
 	})
 	shareMateState(ctx, changed, state.Named, func() hq.MateRead {
 		return hqIdentity(runtime.DetectFrom(env())).ReadMate(hq.MatePartRepos, hq.MatePartChanges, hq.MatePartPreviewBuilds, hq.MatePartInventoryBranches)
+	}, func(ctx context.Context, id string) (hq.PreviewBuild, bool, error) {
+		return hqIdentity(runtime.DetectFrom(env())).ReadMateBuild(ctx, id)
 	}, readers)
+}
+
+// mateBuildRead is HQ's answer for one Preview build of the Mate's: found
+// false when it is no build of the Mate's.
+type mateBuildRead func(ctx context.Context, id string) (build hq.PreviewBuild, found bool, err error)
+
+// deliveriesCarried is how many deliveries the server's `deliveries` keeps:
+// a full list whose oldest was not applied may have dropped one never seen.
+const deliveriesCarried = 64
+
+// patchDeliveries is read with every delivery of deliveries not in applied
+// applied, in their order, a build read from HQ alone; moved is whether one
+// was. ok is false when a build could not be read or the list may have
+// dropped one never applied: only a whole read answers then.
+func patchDeliveries(ctx context.Context, read hq.MateRead, deliveries []hq.MateDelivery, applied map[string]bool, build mateBuildRead) (patched hq.MateRead, moved, ok bool) {
+	if len(deliveries) >= deliveriesCarried && !applied[deliveries[0].Delivery] {
+		return read, false, false
+	}
+	for _, d := range deliveries {
+		if applied[d.Delivery] {
+			continue
+		}
+		var answered *hq.PreviewBuild
+		if d.Type == hq.DeliveryBuild {
+			b, found, err := build(ctx, d.ID)
+			if err != nil {
+				return read, false, false
+			}
+			if found {
+				answered = &b
+			}
+		}
+		read, moved = read.Delivered(d, answered), true
+	}
+	return read, moved, true
+}
+
+// deliveryIDs are the ids of deliveries.
+func deliveryIDs(deliveries []hq.MateDelivery) map[string]bool {
+	ids := make(map[string]bool, len(deliveries))
+	for _, d := range deliveries {
+		ids[d.Delivery] = true
+	}
+	return ids
 }
 
 // shareMateState reads at its start and on each wake from changed whose file
 // named moves (ShareMateState), until ctx ends or changed closes; then it
-// closes the readers.
-func shareMateState(ctx context.Context, changed <-chan struct{}, named func() hq.MateStateNamed, read func() hq.MateRead, readers []chan hq.MateRead) {
+// closes the readers. Once a read was answered, a file that carries
+// `deliveries` patches that read with each delivery it did not carry at the
+// read nor at an earlier patch, once, and reads whole again only when
+// patchDeliveries cannot.
+func shareMateState(ctx context.Context, changed <-chan struct{}, named func() hq.MateStateNamed, read func() hq.MateRead, build mateBuildRead, readers []chan hq.MateRead) {
 	defer func() {
 		for _, reader := range readers {
 			close(reader)
 		}
 	}()
 	var heard *hq.MateStateNamed
+	var last hq.MateRead
+	var applied map[string]bool
+	handAll := func(read hq.MateRead) {
+		for _, reader := range readers {
+			handOver(reader, read)
+		}
+	}
 	ask := func(names hq.MateStateNamed) {
 		answer := read()
 		if answer.Err() == nil {
-			heard = &names
+			heard, last = &names, answer
+			deliveries, _ := names.Deliveries()
+			applied = deliveryIDs(deliveries)
 		}
-		for _, reader := range readers {
-			handOver(reader, answer)
-		}
+		handAll(answer)
 	}
 	ask(named())
 	for {
@@ -61,6 +119,19 @@ func shareMateState(ctx context.Context, changed <-chan struct{}, named func() h
 				return
 			}
 			names := named()
+			if deliveries, values := names.Deliveries(); values && heard != nil {
+				patched, moved, ok := patchDeliveries(ctx, last, deliveries, applied, build)
+				switch {
+				case !ok:
+					ask(names)
+				case moved:
+					last, applied = patched, deliveryIDs(deliveries)
+					handAll(patched)
+				default:
+					applied = deliveryIDs(deliveries)
+				}
+				continue
+			}
 			if names.Moved(heard) {
 				ask(names)
 			}

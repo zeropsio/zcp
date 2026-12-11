@@ -1,0 +1,152 @@
+package hq
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"slices"
+)
+
+// MateDelivery is one delivery the state file's `deliveries` carries
+// (docs/mate-contract.md): its id, its type, and the value HQ delivered it
+// with, the fields of its type alone set.
+type MateDelivery struct {
+	Delivery string `json:"delivery"`
+	Type     string `json:"type"`
+	// ID is a "build" delivery's Preview build.
+	ID string `json:"id,omitempty"`
+	// Repo and Sha are a "merged" delivery's repository and its new `main`.
+	Repo string `json:"repo,omitempty"`
+	Sha  string `json:"sha,omitempty"`
+	// Number is the change a "change-ended", "preview-closed" or "wake"
+	// delivery names.
+	Number int `json:"number,omitempty"`
+	// State is the state a "change-ended" delivery's change left `open` for.
+	State string `json:"state,omitempty"`
+	// Version is the Accepted version whose previews a "preview-closed"
+	// delivery stopped.
+	Version int `json:"version,omitempty"`
+	// Previews and Branch are the change's previews word and branch HQ read
+	// with a "wake", nil from an HQ before them.
+	Previews *string `json:"previews,omitempty"`
+	Branch   *string `json:"branch,omitempty"`
+}
+
+// The delivery types a state file's `deliveries` carries.
+const (
+	DeliveryBuild         = "build"
+	DeliveryMerged        = "merged"
+	DeliveryChangeEnded   = "change-ended"
+	DeliveryPreviewClosed = "preview-closed"
+	DeliveryWake          = "wake"
+)
+
+// Patched reports whether the read is a whole read HQ answered with
+// deliveries applied after it (Delivered): a change it does not list may be
+// one opened since, never one it read gone.
+func (r MateRead) Patched() bool { return r.patched }
+
+// Delivered is the read with the value of delivery d applied, as HQ's whole
+// read would answer it once d happened; build is a "build" delivery's build
+// as HQ answers it now, nil when HQ answered it is no build of this Mate's.
+// A merge moves its repository's `main`; a change's end sets its state; a
+// preview's close stops the change's previews unless the change has a newer
+// Accepted version than the one closed; a wake sets the change's previews and
+// branch, and lists an open change the read did not list; a build replaces
+// its entry, which leaves the list once the build is neither queued nor
+// building. A value naming a repository or change the read does not list
+// otherwise changes nothing. The read's slices are copied, never written: a
+// read already handed to a reader stays as it was.
+func (r MateRead) Delivered(d MateDelivery, build *PreviewBuild) MateRead {
+	if r.Err() != nil {
+		return r
+	}
+	next := r
+	next.patched = true
+	facts := &next.state.facts
+	change := func(number int) *MateChange {
+		facts.Changes = slices.Clone(facts.Changes)
+		for i := range facts.Changes {
+			if facts.Changes[i].Number == number {
+				return &facts.Changes[i]
+			}
+		}
+		return nil
+	}
+	switch d.Type {
+	case DeliveryMerged:
+		facts.Repos = slices.Clone(facts.Repos)
+		for i := range facts.Repos {
+			if facts.Repos[i].Name == d.Repo {
+				sha := d.Sha
+				facts.Repos[i].MainHead = &sha
+			}
+		}
+	case DeliveryChangeEnded:
+		if c := change(d.Number); c != nil {
+			c.State, c.Previews = d.State, ""
+		}
+	case DeliveryPreviewClosed:
+		if c := change(d.Number); c != nil && c.AcceptedVersion <= d.Version && ChangeIsOpen(c.State) {
+			c.Previews = PreviewsStop
+		}
+	case DeliveryWake:
+		c := change(d.Number)
+		if c == nil && d.Previews != nil {
+			facts.Changes = append(facts.Changes, MateChange{Number: d.Number, State: ChangeOpen})
+			c = &facts.Changes[len(facts.Changes)-1]
+		}
+		if c == nil || !ChangeIsOpen(c.State) {
+			break
+		}
+		if d.Previews != nil {
+			c.Previews = *d.Previews
+		}
+		if d.Branch != nil && *d.Branch != "" {
+			c.Branch = *d.Branch
+		}
+	case DeliveryBuild:
+		builds := slices.DeleteFunc(slices.Clone(facts.PreviewBuilds), func(b PreviewBuild) bool { return b.ID == d.ID })
+		if build != nil && (build.State == PreviewBuildQueued || build.State == PreviewBuildBuilding) {
+			builds = append(builds, *build)
+		}
+		facts.PreviewBuilds = builds
+	}
+	return next
+}
+
+// mateBuildPath is HQ's read of one Preview build of the Mate's.
+const mateBuildPath = "/api/mate/preview-builds/"
+
+// ReadMateBuild is the Mate's Preview build id as HQ answers it now: found
+// false when HQ answers it is no build of this Mate's (404 build_not_found).
+func (id Identity) ReadMateBuild(ctx context.Context, build string) (PreviewBuild, bool, error) {
+	source, ok := id.State.(hqMateStateSource)
+	if !ok {
+		return PreviewBuild{}, false, errors.New("the Mate's builds are read only from HQ")
+	}
+	return source.ReadBuild(ctx, build)
+}
+
+// ReadBuild is ReadMateBuild over the source's client.
+func (s hqMateStateSource) ReadBuild(ctx context.Context, build string) (PreviewBuild, bool, error) {
+	if s.open != nil {
+		return PreviewBuild{}, false, s.open
+	}
+	var answer struct {
+		Build *PreviewBuild `json:"build"`
+	}
+	err := s.client.call.json(ctx, http.MethodGet, mateBuildPath+url.PathEscape(build), s.client.authorization(), nil, &answer)
+	var refused *RefusedError
+	switch {
+	case errors.As(err, &refused) && refused.Status == http.StatusNotFound:
+		return PreviewBuild{}, false, nil
+	case err != nil:
+		return PreviewBuild{}, false, err
+	case answer.Build == nil || answer.Build.ID != build:
+		return PreviewBuild{}, false, fmt.Errorf("hq %s: the answer names no build %s", mateBuildPath, build)
+	}
+	return *answer.Build, true, nil
+}

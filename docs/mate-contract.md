@@ -30,7 +30,7 @@ environment, never a probed flag.
 | C-9 | `zcp-devsup`, run by the dev setup's `run.start`, runs the declared servers; its runtime state lives in `$HOME/.zcp/devsup/` and zcp drives it with `zcp-devsup ctl` over SSH (`docs/spec-mate.md` §2.8a.2) | zcp's `cmd/zcp-devsup` |
 | C-10 | The envelope's dev-service snapshot carries `stages[]` and `devServers[]`, new keys in the field order of `docs/spec-mate.md` §2.8a.3 | zcp, the fork; the shared fixtures (`docs/spec-mate.md` §2.8a.7) |
 | C-11 | A tier names a part by `zeropsSetup` beside its hostname (`docs/spec-mate.md` §2.8a.5) | zcp's composer, HQ |
-| C-12 | HQ delivers the IDs of the Preview builds it assigns on the Mate's link, and the server writes them to `builds` in [the state file](#the-state-file); HQ's `merged`, `change-ended`, `preview-closed` and `wake` deliveries reach zcp the same way. The server writes the delivered IDs without interpreting them | HQ's change record |
+| C-12 | HQ delivers the IDs of the Preview builds it assigns on the Mate's link, and the server writes them to `builds` in [the state file](#the-state-file); HQ's `merged`, `change-ended`, `preview-closed` and `wake` deliveries reach zcp the same way. The server writes the delivered IDs, and each delivery's value in `deliveries`, without interpreting them | HQ's change record |
 | C-13 | **A Mate's project admits its container over SSH.** From the import of the `zcp` container, the project's `sshIsolation` is `vpn service@<container>`: people on the VPN and the container may SSH into every service of the project, app code into none. The hosted client's container import (a birth and Finish setup) updates the platform's own entry just before it imports the container; zcp never writes the project's value and relies on it for SSH into every service. A service's own value holds for that service alone | the hosted client |
 | C-14 | **A Mate's project shares its services' variables with its container.** Before the import the press sets the project's `envIsolation` to `service service@<container>` (the platform's own entry, updated, never added; equal already, nothing written). Every service that states no isolation of its own inherits it, and the platform writes its variables into the container's live env store as `<hostname>_<key>`; a service that states its own keeps it. A project the press did not set is brought over by the container at its start (`zcp mate configure`, `docs/spec-mate.md` §2.1), which adds `service@<container>` and keeps every other rule; only `-service@<container>` keeps the container out | the hosted client (the press), zcp (`zcp mate configure`) |
 | C-15 | **Every variable Mate or zcp writes on a Mate's container for itself is named under a hidden rule.** The Mate's own vault is the container service's user variables minus two rules of names (`docs/spec-mate.md` §5.8a): in every vault `ZCP_*`, `MATE_*`, `GITEA_*` and `GIT_TOKEN`; in the Mate's own vault also `T3CODE_*`, `VSCODE_PASSWORD` and `*_LEASE_TOKEN`. zcp and the client each carry both rules and they agree, name for name, case-sensitive. A variable either side starts writing on the container for itself is named under one of the rules, or both lists gain its name in the same change | zcp, the client |
@@ -136,6 +136,7 @@ names, replaced whole in one rename, never holding a credential:
 ```
 { "link": "linked"|"not-linked", "reason"?: string, "builds": [string], "merged"?: [string],
   "ended"?: [string], "closed"?: [string], "wake"?: [{ "delivery": string, "number": number }],
+  "deliveries"?: [{ "delivery": string, "type": string, ...value }],
   "turn"?: { "running": boolean, "at": string }, "chief"?: { "projectId": string } | null }
 ```
 
@@ -146,6 +147,15 @@ names, replaced whole in one rename, never holding a credential:
   `closed` those of `preview-closed` (a change of the Mate's has newer work than its latest Accepted
   version); `wake` HQ's `wake` deliveries, each with the change it names. Each list holds the
   latest 32 heard, the latest last, a delivery once.
+- `deliveries` carries every one of those five deliveries with the value HQ delivered it with, in
+  the order they arrived, the latest 64, a delivery told again kept in its first place:
+  `build {id}`, `merged {repo, sha}`, `change-ended {number, state}`, `preview-closed {number,
+  version}` and `wake {number, previews?, branch?}` (the change's previews word and branch HQ read
+  with the wake). zcp reads HQ's whole state for the Mate once at its start and patches that read
+  with each delivery it has not applied, in this order, reading only a build, alone
+  (`GET /api/mate/preview-builds/:id`); it reads whole again only when the list is full and its
+  oldest delivery was never applied. A file without `deliveries` is a server's that names ids alone,
+  and zcp reads HQ whole on each new id there.
 - The server replaces the file whenever its link opens or closes and whenever HQ delivers one of
   those five, and acknowledges that delivery to HQ only once the file names it. A server that
   advertises previews to HQ writes `ended` and `closed`, and one that advertises their protocol 2

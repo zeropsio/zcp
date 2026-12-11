@@ -251,6 +251,7 @@ func runsTestState(t *testing.T, fields string) hq.MateRead {
 // witness: internal/tools/preview_pass.go | case change == nil, change.Settled(): → case change != nil && change.Settled():
 // witness: internal/tools/preview_pass.go | case change == nil, change.Settled(): → case change == nil, change.State == hq.ChangeMerged:
 // witness: internal/tools/preview_pass.go | change, err := read.Change(number) → change, err := read.Change(number + 1)
+// witness: internal/tools/preview_pass.go | case err != nil, change == nil && read.Patched(): → case err != nil:
 func TestPreviewPass_MRPass_KeepsStopsOrDeletesByTheChange(t *testing.T) {
 	t.Parallel()
 	change := func(state, previews string) string {
@@ -272,6 +273,7 @@ func TestPreviewPass_MRPass_KeepsStopsOrDeletesByTheChange(t *testing.T) {
 		{"merged", runsTestState(t, `"changes":[`+change("merged", "")+`],"previewBuilds":[]`), true, previewDelete},
 		{"closed", runsTestState(t, `"changes":[`+change("closed", "")+`],"previewBuilds":[]`), false, previewDelete},
 		{"absent from changes read whole", runsTestState(t, `"changes":[],"previewBuilds":[]`), true, previewDelete},
+		{"absent from a read patched since", runsTestState(t, `"changes":[],"previewBuilds":[]`).Delivered(hq.MateDelivery{Type: hq.DeliveryMerged, Repo: "api", Sha: "b"}, nil), true, previewKeep},
 		{"absent from changes not read whole", runsTestState(t, `"changes":[{"repos":[{"repo":"api"}],"number":"16"}],"previewBuilds":[]`), true, previewKeep},
 		{"absent while another repository's changes went unread", runsTestState(t, `"changes":[{"repos":[{"repo":"web"}],"number":"16"}],"previewBuilds":[]`), true, previewKeep},
 		{"open in the repository of another part", runsTestState(t, `"changes":[`+inWeb+`],"previewBuilds":[]`), true, previewKeep},
