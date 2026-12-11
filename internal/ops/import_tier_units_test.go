@@ -1,9 +1,14 @@
 package ops
 
 import (
+	"context"
+	"slices"
+	"strings"
 	"testing"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/zeropsio/zcp/internal/platform"
 )
 
 // tierWithParts is an application's AI Agent tier as a recipe writes it: the
@@ -76,5 +81,61 @@ func TestTierServicesImport_IMTierPart_TheTiersEntriesWithoutTheirBuild(t *testi
 	}
 	if _, err := TierServicesImport(tierWithParts, []string{"cartpool"}); err == nil {
 		t.Error("a hostname the tier does not name was imported")
+	}
+}
+
+// tierWithVariables is a tier whose project block carries the project's
+// variables: a plain one, a generated secret in the vault's object form and
+// one in the deprecated envVariables, and a key the project already holds.
+const tierWithVariables = `#zeropsPreprocessor=on
+project:
+  name: shop
+  corePackage: LIGHT
+  vault:
+    API_URL: http://apistage:8080
+    SHOP_SECRET: {value: <@generateRandomString(<24>)>, sensitive: true}
+    APP_KEY: <@generateRandomString(<32>)>
+  envVariables:
+    CART_TTL: "3600"
+services:
+  - hostname: apipool
+    type: swarm@1
+`
+
+// witness: internal/ops/import_tier.go | if key == "" || seen[key] || has(key) { → if key == "" || seen[key] {
+func TestTierProjectVariables_IMTierVars_TheProjectGetsOnlyWhatItLacks(t *testing.T) {
+	t.Parallel()
+	mock := platform.NewMock().WithProjectEnv([]platform.ProjectEnvVar{
+		{ID: "env-1", Key: "APP_KEY", Content: "the project's own", Sensitive: true},
+		{ID: "env-2", Key: "zeropsSubdomainHost", Content: "abc"},
+	})
+	keys, err := AddTierProjectVariables(context.Background(), mock, "proj-1", tierWithVariables)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"API_URL", "CART_TTL", "SHOP_SECRET"}; !slices.Equal(keys, want) {
+		t.Errorf("added %v, want %v", keys, want)
+	}
+	if n := mock.CallCount("DeleteProjectEnv"); n != 0 {
+		t.Errorf("%d of the project's variables were replaced, want none", n)
+	}
+	created := map[string]platform.CapturedProjectEnvCreate{}
+	for _, c := range mock.CapturedProjectEnvCreations {
+		created[c.Key] = c
+	}
+	if _, ok := created["APP_KEY"]; ok || len(created) != 3 {
+		t.Fatalf("created %v, want API_URL, CART_TTL and SHOP_SECRET alone", created)
+	}
+	if c := created["API_URL"]; c.Content != "http://apistage:8080" {
+		t.Errorf("API_URL = %q, want the tier's value", c.Content)
+	}
+	if c := created["SHOP_SECRET"]; !c.Sensitive || len(c.Content) != 24 || strings.Contains(c.Content, "<@") {
+		t.Errorf("SHOP_SECRET = %+v, want a generated 24-character secret, marked sensitive", c)
+	}
+	none, err := AddTierProjectVariables(context.Background(), platform.NewMock().WithProjectEnv([]platform.ProjectEnvVar{
+		{Key: "API_URL"}, {Key: "SHOP_SECRET"}, {Key: "APP_KEY"}, {Key: "CART_TTL"},
+	}), "proj-1", tierWithVariables)
+	if err != nil || len(none) != 0 {
+		t.Errorf("a project holding every variable got %v (%v), want nothing added", none, err)
 	}
 }

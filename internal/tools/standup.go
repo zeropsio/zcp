@@ -588,9 +588,13 @@ func (d standupDeps) preparePairs(ctx context.Context, hqc hq.Client, src standu
 // (ops.TierServicesImport). A part added to the application after the Mate
 // was made is the usual case: every Mate of an application carries every
 // part. A service the project holds, one still being created among them, is
-// never imported again. A refused import stops its part with the platform's
-// words; the run's wait (awaitRuntimes) then takes what was imported from
-// created to built, like the birth's own.
+// never imported again. Before the first import, the tier's project
+// variables the project lacks are added, once (ops.AddTierProjectVariables):
+// the new part may read one that came into the tier with it, and one the
+// project holds keeps its value. A refused import, or variables that could
+// not be added, stop the part with the platform's words; the run's wait
+// (awaitRuntimes) then takes what was imported from created to built, like
+// the birth's own.
 func (d standupDeps) importAbsentParts(ctx context.Context, src standupSource, pairs []*standupPair, progress *standupProgress) {
 	if src.tierYAML == "" || !slices.ContainsFunc(src.tier.Pairs, func(p workflow.MateTierPair) bool { return p.DevPool }) {
 		return
@@ -599,6 +603,10 @@ func (d standupDeps) importAbsentParts(ctx context.Context, src standupSource, p
 	if err != nil {
 		return // awaitRuntimes reads the project again and stops every pair on it
 	}
+	var (
+		variablesTried bool
+		variablesErr   error
+	)
 	for _, sp := range pairs {
 		absent := pooledServicesToImport(sp.pair, live)
 		if len(absent) == 0 {
@@ -608,6 +616,18 @@ func (d standupDeps) importAbsentParts(ctx context.Context, src standupSource, p
 		refuse := func(class platform.ErrorClass, cause string) {
 			sp.failedHost, sp.failClass = absent[0], class
 			sp.fail(cause, next)
+		}
+		if !variablesTried {
+			variablesTried = true
+			var keys []string
+			keys, variablesErr = ops.AddTierProjectVariables(ctx, d.batch.client, d.batch.projectID, src.tierYAML)
+			if len(keys) > 0 {
+				progress.say("added the tier's project variables " + strings.Join(keys, ", ") + ": this project lacked them")
+			}
+		}
+		if variablesErr != nil {
+			refuse(platform.ClassOf(variablesErr), fmt.Sprintf("could not add the tier's project variables before importing %s: %s", strings.Join(absent, ", "), platform.WordsOf(variablesErr)))
+			continue
 		}
 		content, err := ops.TierServicesImport(src.tierYAML, absent)
 		if err != nil {
