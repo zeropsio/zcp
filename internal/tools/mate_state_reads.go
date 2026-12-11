@@ -44,7 +44,7 @@ func shareMateState(ctx context.Context, changed <-chan struct{}, named func() h
 	var heard *hq.MateStateNamed
 	ask := func(names hq.MateStateNamed) {
 		answer := read()
-		if _, ok := answer.Heard(); ok {
+		if answer.Err() == nil {
 			heard = &names
 		}
 		for _, reader := range readers {

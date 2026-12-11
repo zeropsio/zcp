@@ -38,18 +38,21 @@ func readMateFrom(t *testing.T, status int, body string) MateRead {
 	return (Identity{State: NewHQMateStateSource(doer, id, filepath.Join(t.TempDir(), "state.json"))}).ReadMate()
 }
 
+// knownOf is whether a fact's read answered it.
+func knownOf[T any](_ T, err error) bool { return err == nil }
+
 // knownFacts is whether each fact the Mate's state answers is known.
 func knownFacts(read MateRead) map[string]bool {
-	_, app := read.App()
-	_, repo := read.Repo("web")
-	_, changes := read.Changes("web")
-	_, change := read.ChangeOn("web", "feature")
-	_, chief := read.Chief()
-	_, limited := read.MergeLimited()
-	_, builds := read.PreviewBuilds()
-	_, problems := read.Problems()
-	_, branch := read.InventoryBranch("web", "feature")
-	_, candidates := read.StartCandidates("web")
+	app := knownOf(read.App())
+	repo := knownOf(read.Repo("web"))
+	changes := knownOf(read.Changes("web"))
+	change := knownOf(read.ChangeOn("web", "feature"))
+	chief := knownOf(read.Chief())
+	limited := knownOf(read.MergeLimited())
+	builds := knownOf(read.PreviewBuilds())
+	problems := knownOf(read.Problems())
+	branch := knownOf(read.InventoryBranch("web", "feature"))
+	candidates := knownOf(read.StartCandidates("web"))
 	return map[string]bool{
 		"app": app, "repo": repo, "changes": changes, "change": change, "chief": chief,
 		"merge rule": limited, "preview builds": builds, "problems": problems, "inventory branch": branch, "start candidates": candidates,
@@ -74,7 +77,7 @@ func TestMateRead_MSRead_AnswersOnlyFromHQsAnswer(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			read := readMateFrom(t, tc.status, tc.body)
-			_, heard := read.Heard()
+			heard := knownOf(read.State())
 			if heard != tc.heard || (read.Err() == nil) != tc.heard || !strings.Contains(fmt.Sprint(read.Err()), tc.cause) {
 				t.Fatalf("heard %t, error %v; want heard %t, cause %q", heard, read.Err(), tc.heard, tc.cause)
 			}
@@ -86,13 +89,16 @@ func TestMateRead_MSRead_AnswersOnlyFromHQsAnswer(t *testing.T) {
 			if !tc.heard {
 				return
 			}
-			app, _ := read.App()
-			repo, _ := read.Repo("web")
-			changes, _ := read.Changes("web")
-			change, _ := read.ChangeOn("web", "feature")
-			chief, _ := read.Chief()
-			limited, _ := read.MergeLimited()
-			branch, _ := read.InventoryBranch("web", "feature")
+			app, appErr := read.App()
+			repo, repoErr := read.Repo("web")
+			changes, changesErr := read.Changes("web")
+			change, changeErr := read.ChangeOn("web", "feature")
+			chief, chiefErr := read.Chief()
+			limited, limitedErr := read.MergeLimited()
+			branch, branchErr := read.InventoryBranch("web", "feature")
+			if err := errors.Join(appErr, repoErr, changesErr, changeErr, chiefErr, limitedErr, branchErr); err != nil {
+				t.Fatalf("a heard read left facts unread: %v", err)
+			}
 			if app == nil || *app != "app" || repo == nil || repo.Name != "web" || len(changes) != 2 ||
 				change == nil || change.Number != 3 || chief == nil || chief.ProjectID != "chief" || !limited ||
 				branch == nil || branch.State != ChangeOpen {
@@ -116,7 +122,7 @@ func TestMateRead_MSDown_HQNotAnsweringIsUnavailable(t *testing.T) {
 			t.Parallel()
 			read := (Identity{State: NewHQMateStateSource(doer, id, filepath.Join(t.TempDir(), "state.json"))}).ReadMate()
 			var unavailable *UnavailableError
-			if _, heard := read.Heard(); heard || !errors.As(read.Err(), &unavailable) {
+			if heard := knownOf(read.State()); heard || !errors.As(read.Err(), &unavailable) {
 				t.Fatalf("heard %t, error %v; want HQ unavailable", heard, read.Err())
 			}
 			for fact, known := range knownFacts(read) {
@@ -148,15 +154,16 @@ func TestMateRead_MSPart_ContainsUnreadFacts(t *testing.T) {
 			if err != nil || read.Err() != nil {
 				t.Fatalf("read %d, err %v, want a heard state", read.Kind, err)
 			}
-			_, app := read.App()
-			_, repo := read.Repo("web")
-			_, builds := read.PreviewBuilds()
-			_, problems := read.Problems()
-			_, inventory := read.InventoryBranch("web", "feature")
-			_, starts := read.StartCandidates("web")
-			_, merge := read.MergeLimited()
-			_, chief := read.Chief()
-			sibling, siblingKnown := read.ChangeOn("web", "sibling")
+			app := knownOf(read.App())
+			repo := knownOf(read.Repo("web"))
+			builds := knownOf(read.PreviewBuilds())
+			problems := knownOf(read.Problems())
+			inventory := knownOf(read.InventoryBranch("web", "feature"))
+			starts := knownOf(read.StartCandidates("web"))
+			merge := knownOf(read.MergeLimited())
+			chief := knownOf(read.Chief())
+			sibling, siblingErr := read.ChangeOn("web", "sibling")
+			siblingKnown := siblingErr == nil
 			for field, known := range map[string]bool{
 				"appId": app, "repos": repo, "previewBuilds": builds, "problems": problems,
 				"inventoryBranches": inventory, "startCandidates": starts, "mergeLimited": merge,
@@ -167,15 +174,15 @@ func TestMateRead_MSPart_ContainsUnreadFacts(t *testing.T) {
 				}
 			}
 			badChange := tc.field == "change entry"
-			web, complete := read.Changes("web")
-			api, apiComplete := read.Changes("api")
-			feature, featureKnown := read.ChangeOn("web", "feature")
-			missing, missingKnown := read.ChangeOn("web", "new")
-			if complete == badChange || len(web) != map[bool]int{true: 1, false: 2}[badChange] ||
-				!apiComplete || len(api) != 1 || !featureKnown || feature == nil || feature.Number != 3 ||
-				!missingKnown || missing != nil || (badChange && sibling != nil) {
-				t.Errorf("web %+v complete %t, api %+v complete %t, feature %+v, sibling %+v, missing %+v",
-					web, complete, api, apiComplete, feature, sibling, missing)
+			web, webErr := read.Changes("web")
+			api, apiErr := read.Changes("api")
+			feature, featureErr := read.ChangeOn("web", "feature")
+			missing, missingErr := read.ChangeOn("web", "new")
+			if (webErr != nil) != badChange || (!badChange && len(web) != 2) ||
+				apiErr != nil || len(api) != 1 || featureErr != nil || feature == nil || feature.Number != 3 ||
+				missingErr != nil || missing != nil || (badChange && sibling != nil) {
+				t.Errorf("web %+v (%v), api %+v (%v), feature %+v (%v), sibling %+v, missing %+v (%v)",
+					web, webErr, api, apiErr, feature, featureErr, sibling, missing, missingErr)
 			}
 			if badChange {
 				if err := read.ChangeReadError(""); err == nil || !strings.Contains(err.Error(), "change #2 was not read") {

@@ -30,10 +30,13 @@ type PreviewMains struct {
 // NewPreviewMains is the order of one Mate's preview pass and build observer.
 func NewPreviewMains() *PreviewMains { return &PreviewMains{wake: make(chan struct{}, 1)} }
 
-// finish records that a pass over read ended and wakes the observer.
+// finish records that a pass over read ended and wakes the observer; a read
+// whose repositories are unread keeps the mains recorded before.
 func (p *PreviewMains) finish(read hq.MateRead) {
 	p.mu.Lock()
-	p.finished = readMains(read)
+	if mains, err := readMains(read); err == nil {
+		p.finished = mains
+	}
 	p.mu.Unlock()
 	select {
 	case p.wake <- struct{}{}:
@@ -41,23 +44,31 @@ func (p *PreviewMains) finish(read hq.MateRead) {
 	}
 }
 
-// settled is whether a finished pass brought the main's previews to the mains read names.
+// settled is whether a finished pass brought the main's previews to the mains
+// read names; mains it cannot read are not settled.
 func (p *PreviewMains) settled(read hq.MateRead) bool {
+	mains, err := readMains(read)
+	if err != nil {
+		return false
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return mainsSettled(readMains(read), p.finished)
+	return mainsSettled(mains, p.finished)
 }
 
 // readMains is each repository read names a main of, with that main.
-func readMains(read hq.MateRead) map[string]string {
-	repos, _ := read.Repos()
+func readMains(read hq.MateRead) (map[string]string, error) {
+	repos, err := read.Repos()
+	if err != nil {
+		return nil, err
+	}
 	mains := make(map[string]string, len(repos))
 	for _, repo := range repos {
 		if repo.MainHead != nil {
 			mains[repo.Name] = *repo.MainHead
 		}
 	}
-	return mains
+	return mains, nil
 }
 
 // mainsSettled is whether every repository's main in wanted is the one a
@@ -152,25 +163,19 @@ const (
 // one change in its application, whichever repository holds it. A read HQ
 // did not answer decides nothing.
 func previewFateOf(read hq.MateRead, number int, live bool) previewFate {
-	if _, heard := read.Heard(); !heard {
-		return previewKeep
-	}
-	builds, known := read.PreviewBuilds()
-	if !known || slices.ContainsFunc(builds, func(b hq.PreviewBuild) bool {
+	builds, err := read.PreviewBuilds()
+	if err != nil || slices.ContainsFunc(builds, func(b hq.PreviewBuild) bool {
 		return b.Number == number && (b.State == hq.PreviewBuildQueued || b.State == hq.PreviewBuildBuilding)
 	}) {
 		return previewKeep
 	}
-	changes, whole := read.Changes("")
-	i := slices.IndexFunc(changes, func(c hq.MateChange) bool { return c.Number == number })
+	change, err := read.Change(number)
 	switch {
-	case i < 0 && whole:
-		return previewDelete
-	case i < 0:
+	case err != nil:
 		return previewKeep
-	case changes[i].Settled():
+	case change == nil, change.Settled():
 		return previewDelete
-	case changes[i].Previews == hq.PreviewsStop && live:
+	case change.Previews == hq.PreviewsStop && live:
 		return previewStop
 	}
 	return previewKeep
@@ -182,20 +187,24 @@ func previewFateOf(read hq.MateRead, number int, live bool) previewFate {
 // it lists open with previews stopped, by its branch (its open is the dev
 // copy, whose pools wake, docs/spec-mate.md §2.8f), and the deliveries it
 // works. A wake of any
-// other change is worked as nothing.
-func previewWakes(read hq.MateRead, wakes []hq.MateWake, worked map[string]bool, previews []ops.PreviewService) (start []platform.ServiceStack, drafts []string, works []string) {
+// other change is worked as nothing. A wake whose change read cannot tell
+// is not worked: it waits, said in waits, for a read that names its change.
+func previewWakes(read hq.MateRead, wakes []hq.MateWake, worked map[string]bool, previews []ops.PreviewService) (start []platform.ServiceStack, drafts, works, waits []string) {
 	for _, wake := range wakes {
 		if worked[wake.Delivery] || slices.Contains(works, wake.Delivery) {
 			continue
 		}
-		works = append(works, wake.Delivery)
-		changes, _ := read.Changes("")
-		i := slices.IndexFunc(changes, func(c hq.MateChange) bool { return c.Number == wake.Number })
-		switch {
-		case i < 0 || !hq.ChangeIsOpen(changes[i].State):
+		change, changeErr := read.Change(wake.Number)
+		if changeErr != nil {
+			waits = append(waits, fmt.Sprintf("the wake of change #%d waits for its change to be read: %v", wake.Number, changeErr))
 			continue
-		case changes[i].Previews != hq.PreviewsRun:
-			if branch := changes[i].Branch; branch != "" && !slices.Contains(drafts, branch) {
+		}
+		works = append(works, wake.Delivery)
+		switch {
+		case change == nil || !hq.ChangeIsOpen(change.State):
+			continue
+		case change.Previews != hq.PreviewsRun:
+			if branch := change.Branch; branch != "" && !slices.Contains(drafts, branch) {
 				drafts = append(drafts, branch)
 			}
 			continue
@@ -208,7 +217,7 @@ func previewWakes(read hq.MateRead, wakes []hq.MateWake, worked map[string]bool,
 			}
 		}
 	}
-	return start, drafts, works
+	return start, drafts, works, waits
 }
 
 // previewProcesses asks act (verb) of every service at once, calls asked
@@ -265,8 +274,8 @@ func previewProcesses(ctx context.Context, d devGitDeps, services []platform.Ser
 // repository's main, whose upload can take minutes. It answers what it could
 // not do.
 func previewPass(ctx context.Context, d devGitDeps, read hq.MateRead, wakes []hq.MateWake, worked map[string]bool, published func()) []string {
-	app, known := read.App()
-	if _, heard := read.Heard(); !heard || !known || app == nil {
+	app, err := read.App()
+	if err != nil || app == nil {
 		return nil
 	}
 	services, err := ops.ListProjectServicesDirect(ctx, d.client, d.rt.ProjectID)
@@ -310,7 +319,8 @@ func previewPass(ctx context.Context, d devGitDeps, read hq.MateRead, wakes []hq
 	// A wake is worked only on marks read whole: one that could not be read
 	// may be a service of the woken change.
 	if previewsErr == nil {
-		start, drafts, works := previewWakes(read, wakes, worked, previews)
+		start, drafts, works, waits := previewWakes(read, wakes, worked, previews)
+		lines = append(lines, waits...)
 		if len(start) > 0 {
 			lines = append(lines, previewProcesses(ctx, d, start, "start", d.client.StartService, published)...)
 		}

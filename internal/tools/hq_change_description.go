@@ -389,11 +389,14 @@ func handoverBuild(repo, head string, build *hq.PreviewBuild, heard *hq.MateChan
 
 func descriptionOutcome(hqc hq.Client, ref changeRef, writeRev int64) *hq.MateChange {
 	read := hqc.ReadMate()
-	app, known := read.App()
-	if !known || app == nil || *app != ref.AppID {
+	app, err := read.App()
+	if err != nil || app == nil || *app != ref.AppID {
 		return nil
 	}
-	state, _ := read.Heard()
+	state, err := read.State()
+	if err != nil {
+		return nil
+	}
 	_, change := outcomeOf(state, workflow.HQChange{AppID: ref.AppID, Repos: []string{ref.Repo}, Number: ref.Number, StateRev: writeRev})
 	return change
 }
@@ -573,6 +576,10 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 			Message: fmt.Sprintf("This Mate has no work open %s in HQ. Describe its draft once it holds the work.", describedWhere(target)),
 		}), nil, nil
 	}
+	heads, err := describedHeads(state, number, target.Repo, workcopy.head)
+	if err != nil {
+		return convertError(hqUnread("which heads the change has", err), WithRecoveryStatus()), nil, nil
+	}
 	release, refusal := holdChangeToDescribe(ctx, stateDir, target, pick)
 	if refusal != nil {
 		return refusal, nil, nil
@@ -592,7 +599,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	keepErr := keepChangeDescription(stateDir, ref, pick, text, title, workcopy.head)
 
 	url := hqc.ChangeURL(target.AppID, number)
-	answered, err := putChangeDescription(ctx, hqc, stateDir, ref, text, title, workcopy.head, describedHeads(state, number, target.Repo, workcopy.head))
+	answered, err := putChangeDescription(ctx, hqc, stateDir, ref, text, title, workcopy.head, heads)
 	if err != nil {
 		result := changeDescriptionResult{Service: service, Parts: parts, PullRequest: number, PullRequestURL: url, Kept: true}
 		readStep := func() workflow.EditStep {
@@ -876,13 +883,17 @@ func putChangeDescription(ctx context.Context, hqc hq.Client, stateDir string, r
 // change's in each repository as the Mate's state names them, repo's at
 // head, the commit of the copy the words describe. A head that moved since is
 // HQ's to refuse (head_moved).
-func describedHeads(state hq.MateState, number int, repo, head string) map[string]string {
+func describedHeads(state hq.MateState, number int, repo, head string) (map[string]string, error) {
+	c, err := state.Change(number)
+	if err != nil {
+		return nil, fmt.Errorf("read the heads of change #%d: %w", number, err)
+	}
 	heads := map[string]string{}
-	if c, _ := state.Change(number); c != nil {
+	if c != nil {
 		maps.Copy(heads, c.Heads())
 	}
 	heads[repo] = head
-	return heads
+	return heads, nil
 }
 
 // descriptionEdit binds the words to the captured heads.

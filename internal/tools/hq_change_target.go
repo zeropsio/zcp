@@ -329,11 +329,14 @@ type changePick struct {
 // is zcp's record of its changes, read instead. Several open and no branch is
 // a refusal listing each; none is the zero pick.
 func (t changeTarget) readState(read hq.MateRead) (hq.MateState, error) {
-	app, known := read.App()
-	if !known {
-		return hq.MateState{}, read.FactError("appId")
+	app, err := read.App()
+	if err != nil {
+		return hq.MateState{}, err
 	}
-	state, _ := read.Heard()
+	state, err := read.State()
+	if err != nil {
+		return hq.MateState{}, err
+	}
 	if app == nil || *app != t.AppID {
 		return state, nil
 	}
@@ -341,8 +344,8 @@ func (t changeTarget) readState(read hq.MateRead) (hq.MateState, error) {
 		if err := read.ChangeReadError(t.Repo); err != nil {
 			return hq.MateState{}, fmt.Errorf("read changes in %q: %w", t.Repo, err)
 		}
-	} else if _, known := read.ChangeOn(t.Repo, t.Branch); !known {
-		return hq.MateState{}, fmt.Errorf("read the change on %q: %w", t.Branch, read.ChangeReadError(t.Repo))
+	} else if _, err := read.ChangeOn(t.Repo, t.Branch); err != nil {
+		return hq.MateState{}, fmt.Errorf("read the change on %q: %w", t.Branch, err)
 	}
 	return state, nil
 }

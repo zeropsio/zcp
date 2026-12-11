@@ -58,16 +58,16 @@ func corePushSyncRefusal(err error, stateDir, alias string, read func() hq.MateR
 	}
 	l := leases[i]
 	state := read()
-	app, known := state.App()
-	if !known || app == nil || *app != l.appID {
+	app, appErr := state.App()
+	if appErr != nil || app == nil || *app != l.appID {
 		return err
 	}
-	c, known := state.ChangeOn(l.repo, l.branch)
-	var in hq.ChangeRepo
-	if known && c != nil {
-		in, _ = c.In(l.repo)
+	c, changeErr := state.ChangeOn(l.repo, l.branch)
+	if changeErr != nil || c == nil {
+		return err
 	}
-	if known && c != nil && hq.ChangeIsOpen(c.State) && in.CorePushAtHead() {
+	in, _ := c.In(l.repo)
+	if hq.ChangeIsOpen(c.State) && in.CorePushAtHead() {
 		named := *pe
 		named.Suggestion = fmt.Sprintf("HQ brought main into #%d after #%d merged: origin's %s is HQ's merge commit on what this lease had, and %s lacks it. Bring it in through zcp, which holds HQ's credential — `zcp git %s fetch origin`, then `zcp git %s merge --no-edit origin/%s`, a fast-forward when the lease has no commits of its own since, a merge otherwise; never rebase, never force-push, never a plain ssh git, which has no credential for HQ and none of the old file contents the checkout leaves on HQ — then sync again: %s",
 			c.Number, in.CorePush.Landed, l.branch, alias, alias, alias, l.branch, ops.LeaseSyncCall(alias))

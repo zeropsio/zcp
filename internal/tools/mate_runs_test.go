@@ -240,16 +240,16 @@ func runsTestState(t *testing.T, fields string) hq.MateRead {
 	id.State = hq.NewHQMateStateSource(hqtest.StateHQ(`{"projectId":"project","rev":1,"chief":null,"appId":"app",`+
 		`"repos":[{"name":"api","mainHead":null}],`+fields+`}`, nil), id, filepath.Join(t.TempDir(), "state.json"))
 	read := id.ReadMate()
-	if _, heard := read.Heard(); !heard {
-		t.Fatalf("the test state was not heard: %v", read.Err())
+	if err := read.Err(); err != nil {
+		t.Fatalf("the test state was not heard: %v", err)
 	}
 	return read
 }
 
 // witness: internal/tools/preview_pass.go | b.State == hq.PreviewBuildQueued || b.State == hq.PreviewBuildBuilding → b.State == hq.PreviewBuildBuilding
-// witness: internal/tools/preview_pass.go | case i < 0 && whole: → case i < 0 && (whole || len(changes) == 0):
-// witness: internal/tools/preview_pass.go | case changes[i].Settled(): → case changes[i].State == hq.ChangeMerged:
-// witness: internal/tools/preview_pass.go | changes, whole := read.Changes("") → changes, whole := read.Changes("api")
+// witness: internal/tools/preview_pass.go | case change == nil, change.Settled(): → case change != nil && change.Settled():
+// witness: internal/tools/preview_pass.go | case change == nil, change.Settled(): → case change == nil, change.State == hq.ChangeMerged:
+// witness: internal/tools/preview_pass.go | change, err := read.Change(number) → change, err := read.Change(number + 1)
 func TestPreviewPass_MRPass_KeepsStopsOrDeletesByTheChange(t *testing.T) {
 	t.Parallel()
 	change := func(state, previews string) string {
@@ -285,7 +285,7 @@ func TestPreviewPass_MRPass_KeepsStopsOrDeletesByTheChange(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/preview_pass.go | case changes[i].Previews != hq.PreviewsRun: → case false:
+// witness: internal/tools/preview_pass.go | case change.Previews != hq.PreviewsRun: → case false:
 // witness: internal/tools/preview_pass.go | if preview.Mark.Number == wake.Number && svc.Status → if svc.Status
 // witness: internal/tools/preview_pass.go | svc.Status == platform.ServiceStatusStopped && → true &&
 // witness: internal/tools/preview_pass.go | if worked[wake.Delivery] || slices.Contains(works, wake.Delivery) { → if slices.Contains(works, wake.Delivery) {
@@ -315,7 +315,10 @@ func TestPreviewPass_MRWake_AWakeStartsItsChangesStoppedPreviews(t *testing.T) {
 		{Delivery: "w0", Number: 18}, {Delivery: "w1", Number: 15}, {Delivery: "w2", Number: 16},
 		{Delivery: "w3", Number: 19}, {Delivery: "w4", Number: 99}, {Delivery: "w1", Number: 15},
 	}
-	start, drafts, works := previewWakes(read, wakes, map[string]bool{"w0": true}, previews)
+	start, drafts, works, waits := previewWakes(read, wakes, map[string]bool{"w0": true}, previews)
+	if len(waits) != 0 {
+		t.Errorf("waits %v, want none: every wake's change was read", waits)
+	}
 	started := make([]string, 0, len(start))
 	for _, svc := range start {
 		started = append(started, svc.Name)
@@ -328,6 +331,28 @@ func TestPreviewPass_MRWake_AWakeStartsItsChangesStoppedPreviews(t *testing.T) {
 	}
 	if want := []string{"mate/p/16"}; !slices.Equal(drafts, want) {
 		t.Errorf("drafts %v, want %v: a woken change whose previews stop wakes its Draft's pools, never its previews", drafts, want)
+	}
+}
+
+// A wake is worked once its change is read: while HQ's read cannot tell what
+// the woken change is, the wake starts nothing and waits for the next read.
+// witness: internal/tools/preview_pass.go | if changeErr != nil { → if false {
+func TestPreviewPass_MRWake_AnUnreadChangeKeepsItsWake(t *testing.T) {
+	t.Parallel()
+	previews := []ops.PreviewService{{Service: func() platform.ServiceStack {
+		svc := runsTestService("apic15", 3000, "v-apic15")
+		svc.Status = platform.ServiceStatusStopped
+		return svc
+	}(), Mark: topology.PreviewMark{Number: 15, Part: "apistage", Role: topology.PreviewChanged}}}
+	for name, fields := range map[string]string{
+		"its entry unread":   `"changes":[{"number":15,"repos":[{"repo":"api"}],"branch":"f","state":"open","previews":"run","previewBuild":"foreign"}]`,
+		"the changes unread": `"changes":{}`,
+	} {
+		read := runsTestState(t, fields)
+		start, drafts, works, waits := previewWakes(read, []hq.MateWake{{Delivery: "w1", Number: 15}}, map[string]bool{}, previews)
+		if len(start) != 0 || len(drafts) != 0 || len(works) != 0 || len(waits) != 1 || !strings.Contains(waits[0], "#15") {
+			t.Errorf("%s: started %d, drafts %v, worked %v, waits %v; want the wake kept and said to wait", name, len(start), drafts, works, waits)
+		}
 	}
 }
 

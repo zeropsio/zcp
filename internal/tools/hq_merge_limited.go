@@ -15,12 +15,12 @@ type mergeGuidance struct {
 }
 
 func mergeGuidanceOf(read hq.MateRead) mergeGuidance {
-	limited, known := read.MergeLimited()
+	limited, err := read.MergeLimited()
 	standing := read.Standing()
-	if !known {
-		standing = fmt.Sprintf("Who can merge or release is unknown (%v).", read.FactError("mergeLimited"))
+	if err != nil {
+		standing = fmt.Sprintf("Who can merge or release is unknown (%v).", err)
 	}
-	return mergeGuidance{limited: limited, known: known, standing: standing}
+	return mergeGuidance{limited: limited, known: err == nil, standing: standing}
 }
 
 func (g mergeGuidance) who() string {

@@ -436,10 +436,10 @@ func planLeaseStart(ctx context.Context, source LeaseStartSource, remote, branch
 	}
 	var own []hq.MateChange
 	if request.Combine != nil {
-		var complete bool
-		own, complete = read.Changes(repo)
-		if !complete {
-			return leaseStartDecision{}, nil, leaseStartUnavailable(read.ChangeReadError(repo).Error())
+		var err error
+		own, err = read.Changes(repo)
+		if err != nil {
+			return leaseStartDecision{}, nil, leaseStartUnavailable(err.Error())
 		}
 	}
 	decision, err := decideStart(candidates, preference, request, repo, own)
@@ -464,18 +464,21 @@ func readLeaseStartState(source LeaseStartSource, app, repo string) (hq.MateRead
 	if read.Err() != nil {
 		return read, nil, "", leaseStartUnavailable(read.Standing())
 	}
-	appID, appKnown := read.App()
-	if !appKnown {
-		return read, nil, "", leaseStartUnavailable(read.FactError("appId").Error())
+	appID, err := read.App()
+	if err != nil {
+		return read, nil, "", leaseStartUnavailable(err.Error())
 	}
 	if appID == nil || *appID != app {
 		return read, nil, "", leaseStartUnavailable("This Mate is no longer in the repository's application.")
 	}
-	candidates, known := read.StartCandidates(repo)
-	if !known {
-		return read, nil, "", leaseStartUnavailable(read.FactError("startCandidates").Error())
+	candidates, err := read.StartCandidates(repo)
+	if err != nil {
+		return read, nil, "", leaseStartUnavailable(err.Error())
 	}
-	preference, _ := read.NewWorkStart()
+	preference, err := read.NewWorkStart()
+	if err != nil {
+		return read, nil, "", leaseStartUnavailable(err.Error())
+	}
 	switch preference {
 	case hq.NewWorkAsk, hq.NewWorkMain, hq.NewWorkNewest:
 		return read, candidates, preference, nil

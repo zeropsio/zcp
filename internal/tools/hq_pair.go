@@ -167,20 +167,25 @@ func hqLaunchProductionNextStep(httpClient ops.HTTPDoer, rt runtime.Info, stateD
 		slices.SortFunc(repos, func(a, b changeRef) int { return strings.Compare(a.Repo, b.Repo) })
 		for _, repo := range repos {
 			read := self()
-			app, known := read.App()
-			changes, complete := read.Changes(repo.Repo)
-			if !known || !complete {
-				cause := read.ChangeReadError(repo.Repo)
-				if !known {
-					cause = read.FactError("appId")
-				}
+			unread := func(cause error) string {
 				return fmt.Sprintf("Whether its work reached main is unknown because the Mate's state was not read (%v). Production is added with Put it live on the project's card and released with Release in Mate.", cause)
+			}
+			state, err := read.State()
+			if err != nil {
+				return unread(err)
+			}
+			app, err := read.App()
+			if err != nil {
+				return unread(err)
+			}
+			changes, err := read.Changes(repo.Repo)
+			if err != nil {
+				return unread(err)
 			}
 			if app == nil || *app != repo.AppID {
 				continue
 			}
 			guide = mergeGuidanceOf(read)
-			state, _ := read.Heard()
 			for _, c := range changesIn(hqChanges(stateDir), repo.AppID, repo.Repo) {
 				learnChangeLanding(stateDir, c, state, repo.Repo, repoDevHost(stateDir, c.AppID, repo.Repo))
 			}

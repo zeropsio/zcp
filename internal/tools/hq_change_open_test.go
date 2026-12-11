@@ -621,8 +621,8 @@ func TestOpenChange_OpensTheChangeOnTheAgentsOwnBranch(t *testing.T) {
 	hqc, _ := openHQ(lab.hq.srv.Client(), lab.rt)
 	lab.snapshotMate(t.Context())
 	read := hqc.ReadMate()
-	state, ok := read.Heard()
-	if !ok || len(state.Changes) != 1 || state.Changes[0].Repos[0].Head == nil || *state.Changes[0].Repos[0].Head != lab.git("rev-parse", "HEAD") {
+	state, err := read.State()
+	if err != nil || len(state.Changes) != 1 || state.Changes[0].Repos[0].Head == nil || *state.Changes[0].Repos[0].Head != lab.git("rev-parse", "HEAD") {
 		t.Fatalf("HQ's change does not hold the pushed branch: %+v (%v)", state.Changes, read.Err())
 	}
 	if words, isError := lab.describe("appdev", describedWords); isError || !strings.Contains(words, `"described":true`) {

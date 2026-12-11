@@ -466,9 +466,11 @@ func recipePassReady(client platform.Client, httpClient ops.HTTPDoer, rt runtime
 // recipeRepository is the application's recipe repository: the one HQ's
 // state answer lists, and only when it lists none is HQ asked to make it.
 func recipeRepository(ctx context.Context, hqc hq.Client, read hq.MateRead) (hq.Repo, error) {
-	app, appKnown := read.App()
-	listed, reposKnown := read.Repo(hq.RecipeRepo)
-	if appKnown && reposKnown && app != nil && listed != nil {
+	// An unread state asks HQ, the repository's owner, rather than taking
+	// the repository as missing.
+	app, appErr := read.App()
+	listed, reposErr := read.Repo(hq.RecipeRepo)
+	if appErr == nil && reposErr == nil && app != nil && listed != nil {
 		return hq.Repo{AppID: *app, Name: listed.Name}, nil
 	}
 	repo, err := hqc.EnsureRepo(ctx, hq.RecipeRepo)
@@ -645,9 +647,9 @@ func openRecipeChange(state hq.MateState) *hq.MateChange {
 // A recipe pass must not open or choose a proposal using state older than
 // this Mate's own write to the recipe repository.
 func (t changeTarget) readRecipeState(read hq.MateRead) (hq.MateState, error) {
-	app, known := read.App()
-	if !known {
-		return hq.MateState{}, read.FactError("appId")
+	app, err := read.App()
+	if err != nil {
+		return hq.MateState{}, err
 	}
 	if app != nil && t.AppID != "" && *app != t.AppID {
 		return hq.MateState{}, fmt.Errorf("HQ holds the Mate in a different application")
@@ -655,8 +657,7 @@ func (t changeTarget) readRecipeState(read hq.MateRead) (hq.MateState, error) {
 	if err := read.ChangeReadError(hq.RecipeRepo); err != nil {
 		return hq.MateState{}, fmt.Errorf("read the Mate's recipe changes: %w", err)
 	}
-	state, _ := read.Heard()
-	return state, nil
+	return read.State()
 }
 
 func recipeStateBehind(stateDir, appID string, state hq.MateState) bool {

@@ -694,9 +694,9 @@ func (b *pooledBirth) closeSetupLeftOpen(ctx context.Context, repos partReposito
 // made empty by a person.
 func unbornMainRefusal(repos partRepositories, full, repository string) error {
 	read := repos.ReadMate()
-	rows, known := read.Repos()
-	if !known {
-		return pooledHQError(fmt.Sprintf("%s has no %s and its origin is unknown. Nothing was opened, written or imported", full, hqBase), read.FactError("repos"))
+	rows, err := read.Repos()
+	if err != nil {
+		return pooledHQError(fmt.Sprintf("%s has no %s and its origin is unknown. Nothing was opened, written or imported", full, hqBase), err)
 	}
 	if origin := originOf(rows, repository); origin != "" {
 		return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
@@ -734,9 +734,9 @@ func poolPartsOf(parts []pooledPlanPart) []ops.PoolPart {
 // as HQ lists them in its state are the one source of which are open.
 func (b *pooledBirth) closeSeedsLeftOpen(ctx context.Context, repos partRepositories, scratch *hq.Scratch, full, repository string) error {
 	read := repos.ReadMate()
-	changes, complete := read.Changes(repository)
-	if !complete {
-		return pooledHQError("Could not read this Mate's changes in "+full, read.ChangeReadError(repository))
+	changes, err := read.Changes(repository)
+	if err != nil {
+		return pooledHQError("Could not read this Mate's changes in "+full, err)
 	}
 	for _, c := range changes {
 		if c.Title == nil || !ops.SeedLeftOpen(*c.Title, c.State) {

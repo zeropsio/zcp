@@ -15,8 +15,11 @@ func TestMateState_UnknownKey_Decodes(t *testing.T) {
 			t.Parallel()
 			body := `{"mate":{"rev":1,"projectId":"p1","appId":null,"repos":[],"changes":[],"chief":null,` + extra + `}}`
 			doc, err := decodeMateAnswer([]byte(body), "p1")
-			state, heard := doc.Heard()
-			if err != nil || !heard || state.ProjectID != "p1" {
+			if err != nil {
+				t.Fatalf("decode: %v for %s", err, strings.TrimSpace(extra))
+			}
+			state, err := doc.State()
+			if err != nil || state.ProjectID != "p1" {
 				t.Fatalf("state = %+v, error %v for %s", state, err, strings.TrimSpace(extra))
 			}
 		})
@@ -35,9 +38,9 @@ func TestClient_Self_Changes_DecodeLandedWith(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	changes, complete := doc.Changes("")
-	if !complete || len(changes) != 4 {
-		t.Fatalf("changes = %+v, complete %v", changes, complete)
+	changes, err := doc.Changes("")
+	if err != nil || len(changes) != 4 {
+		t.Fatalf("changes = %+v, error %v", changes, err)
 	}
 	for i, want := range []struct {
 		carriedBy int

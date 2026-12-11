@@ -17,9 +17,12 @@ type inventoryPrunePlan struct {
 	landings []inventoryLanding
 }
 
-func inventoryPrunePlanFor(read hq.MateRead, branches []hq.InventoryBranch, app string, target inventoryTarget) inventoryPrunePlan {
+// inventoryPrunePlanFor plans the settled heads to remove and, for branches
+// HQ calls unknown, the landings that settle them; changes it cannot read
+// leave the unknown branches as they are, with the reason.
+func inventoryPrunePlanFor(read hq.MateRead, branches []hq.InventoryBranch, app string, target inventoryTarget) (inventoryPrunePlan, error) {
 	if app != target.app || app == "" {
-		return inventoryPrunePlan{}
+		return inventoryPrunePlan{}, nil
 	}
 	plan := inventoryPrunePlan{heads: make(map[string]string), unknown: make(map[string]bool)}
 	for _, branch := range branches {
@@ -33,11 +36,16 @@ func inventoryPrunePlanFor(read hq.MateRead, branches []hq.InventoryBranch, app 
 			plan.unknown[branch.Branch] = true
 		}
 	}
-	if len(plan.unknown) != 0 {
-		changes, _ := read.Changes(target.repo)
-		plan.landings = inventoryLandings(changes, target.repo)
+	if len(plan.unknown) == 0 {
+		return plan, nil
 	}
-	return plan
+	changes, err := read.Changes(target.repo)
+	if err != nil {
+		plan.unknown = map[string]bool{}
+		return plan, fmt.Errorf("keep branches HQ does not know in %s: %w", target.repo, err)
+	}
+	plan.landings = inventoryLandings(changes, target.repo)
+	return plan, nil
 }
 
 func inventoryPruneHeads(plan inventoryPrunePlan, read inventoryContentRead) map[string]string {
@@ -56,13 +64,13 @@ func PruneInventoryBranches(ctx context.Context, d LeaseDeps, read hq.MateRead, 
 	if d.SSH == nil {
 		return nil
 	}
-	app, known := read.App()
-	if !known {
-		return read.FactError("appId")
+	app, appErr := read.App()
+	if appErr != nil {
+		return appErr
 	}
-	branches, known := read.InventoryBranches()
-	if !known {
-		return read.FactError("inventoryBranches")
+	branches, err := read.InventoryBranches()
+	if err != nil {
+		return err
 	}
 	if app == nil || len(branches) == 0 {
 		return nil
@@ -75,7 +83,10 @@ func PruneInventoryBranches(ctx context.Context, d LeaseDeps, read hq.MateRead, 
 	targets := inventoryTargets(services, records)
 	for _, host := range slices.Sorted(maps.Keys(targets)) {
 		target := targets[host]
-		plan := inventoryPrunePlanFor(read, branches, *app, target)
+		plan, err := inventoryPrunePlanFor(read, branches, *app, target)
+		if err != nil {
+			failures = append(failures, err)
+		}
 		if len(plan.heads) == 0 && len(plan.landings) == 0 {
 			continue
 		}

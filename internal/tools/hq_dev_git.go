@@ -223,11 +223,14 @@ func keepMateDevGit(ctx context.Context, deps func(context.Context) (devGitDeps,
 // devGitStateChanged wakes a settled start only for an application or a
 // wired repository's origin that differs from its recorded value.
 func devGitStateChanged(read hq.MateRead, stateDir string) bool {
-	app, known := read.App()
-	if !known {
+	app, err := read.App()
+	if err != nil {
 		return false
 	}
-	state, _ := read.Heard()
+	state, err := read.State()
+	if err != nil {
+		return false
+	}
 	metas, err := workflow.ListServiceMetas(stateDir)
 	if err != nil {
 		return false
@@ -239,7 +242,7 @@ func devGitStateChanged(read hq.MateRead, stateDir string) bool {
 		if app == nil || *app != m.HQ.AppID {
 			return true
 		}
-		if _, known := read.Repo(m.HQ.Repo); !known {
+		if _, err := read.Repo(m.HQ.Repo); err != nil {
 			continue
 		}
 		origin, ok := hqOriginIn(state, m.HQ)
@@ -307,11 +310,14 @@ func startPairDevGit(
 		return strings.Join(said, "; "), settled
 	}
 	read := self()
-	if err := mateRepositoryReadError(read); err != nil {
+	state, err := read.State()
+	if err == nil {
+		err = mateRepositoryReadError(read)
+	}
+	if err != nil {
 		say(err.Error())
 		return strings.Join(said, "; "), false
 	}
-	state, _ := read.Heard()
 	recordHQOrigin(stateDir, m, state)
 	line = hqPairOrigin(ctx, sshDeployer, stateDir, hqc, m)
 	say(line)

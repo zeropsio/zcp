@@ -434,7 +434,7 @@ func readPreviewSnapshot(ctx context.Context, d devGitDeps) (*hq.PreviewBuildSna
 }
 
 func previewMain(read hq.MateRead, repo string) string {
-	if row, known := read.Repo(repo); known && row != nil && row.MainHead != nil {
+	if row, err := read.Repo(repo); err == nil && row != nil && row.MainHead != nil {
 		return *row.MainHead
 	}
 	return ""
@@ -502,9 +502,9 @@ func previewQueuedMains(work *previewWork) ([]hq.BuildRepo, error) {
 	if read.Err() != nil {
 		return nil, fmt.Errorf("the Preview queue is unavailable before Take. %s", read.Standing())
 	}
-	builds, known := read.PreviewBuilds()
-	if !known {
-		return nil, fmt.Errorf("read the Preview queue before Take: %w", read.FactError("previewBuilds"))
+	builds, err := read.PreviewBuilds()
+	if err != nil {
+		return nil, fmt.Errorf("read the Preview queue before Take: %w", err)
 	}
 	current := previewBuildOn(builds, work.build.ID)
 	if current == nil || !current.SameHeads(work.build) || previewAdmission(*current) != previewTake {
@@ -544,7 +544,7 @@ func previewTakeCanRetry(err error) bool {
 func reconcilePreviewTake(ctx context.Context, work *previewWork, take hq.PreviewBuildTake) (hq.PreviewBuildReceipt, error) {
 	for {
 		read := work.read()
-		if builds, known := read.PreviewBuilds(); known {
+		if builds, err := read.PreviewBuilds(); err == nil {
 			current := previewBuildOn(builds, work.build.ID)
 			if current != nil && slices.Equal(current.Repos, take.Repos) && current.State == hq.PreviewBuildBuilding && current.TakeID != "" && len(take.Parts) > 0 {
 				return hq.PreviewBuildReceipt{BuildID: work.build.ID, TakeID: current.TakeID, State: current.State}, nil

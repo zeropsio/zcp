@@ -144,7 +144,7 @@ func TestInventory_INRead_ObservesWorkWithoutTakingLeaseLocks(t *testing.T) {
 				start := time.Now()
 				ctx, cancel := context.WithTimeout(context.Background(), budget)
 				defer cancel()
-				got, err := ReadInventory(ctx, fx.stateDir, state, services, func(context.Context) (LeaseDeps, error) {
+				got, err := ReadInventory(ctx, fx.stateDir, hq.HeardMateRead(state), services, func(context.Context) (LeaseDeps, error) {
 					if len(services) == 0 && !tt.lease {
 						t.Error("an empty inventory resolved project access")
 					}

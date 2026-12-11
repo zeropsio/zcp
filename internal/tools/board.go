@@ -168,8 +168,8 @@ func boardProposal(in BoardProposeInput) (ops.BoardProposal, error) {
 // what that left undone.
 func noBoard(rt runtime.Info, undone string) string {
 	read := hqIdentity(rt).ReadMate()
-	app, known := read.App()
-	if !known || app != nil {
+	app, err := read.App()
+	if err != nil || app != nil {
 		return ""
 	}
 	return "HQ holds this Mate in no application yet, so it has no board and " + undone + "."

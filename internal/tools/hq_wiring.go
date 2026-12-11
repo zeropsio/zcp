@@ -317,8 +317,12 @@ func reconcileHQPairs(
 		if standing := frame.Standing(); standing != "" && !slices.Contains(report, standing) {
 			report = append(report, standing)
 		}
-		if problems := workflow.RenderHQProblems(hqStateProblems(frame)); problems != "" {
+		found, problemsErr := hqStateProblems(frame)
+		if problems := workflow.RenderHQProblems(found); problems != "" {
 			report = append(report, problems)
+		}
+		if problemsErr != nil && frame.Kind == hq.MateHeard {
+			report = append(report, problemsErr.Error())
 		}
 		if problem := frame.ChangeReadError(""); frame.Kind == hq.MateHeard && problem != nil {
 			report = append(report, problem.Error())
@@ -326,17 +330,19 @@ func reconcileHQPairs(
 		if !changesDue || frame.Err() != nil {
 			return report
 		}
-		_, known := frame.App()
-		if !known {
-			return append(report, frame.FactError("appId").Error())
+		if _, err := frame.App(); err != nil {
+			return append(report, err.Error())
 		}
-		state, _ := frame.Heard()
+		state, err := frame.State()
+		if err != nil {
+			return append(report, err.Error())
+		}
 		read := classicCopyRead(ctx, ops.LeaseDeps{SSH: sshDeployer, StateDir: stateDir}, rt)
 		report = append(report, hqChangesPass(ctx, stateDir, state, pace == hqPassNow, read)...)
-		if _, known := frame.Repos(); known {
+		if _, err := frame.Repos(); err == nil {
 			report = append(report, hqMirrorPass(ctx, stateDir, hqc, state, read)...)
 		}
-		if _, complete := frame.Changes(hq.RecipeRepo); complete {
+		if _, err := frame.Changes(hq.RecipeRepo); err == nil {
 			report = append(report, recipeChangeTurn(ctx, client, httpClient, rt, stateDir, hqc, state, cfg.recipeFollows, cfg.schemas)...)
 		}
 	}
@@ -458,9 +464,9 @@ func keepHQPairCurrent(
 	if read.Err() != nil {
 		return joinNext(moved, read.Standing()), false
 	}
-	app, known := read.App()
-	if !known {
-		return joinNext(moved, read.FactError("appId").Error()), false
+	app, err := read.App()
+	if err != nil {
+		return joinNext(moved, err.Error()), false
 	}
 	if app == nil {
 		return "HQ holds this Mate in no application now, so its repository takes nothing from it — it will once the Mate is in one; nothing else is blocked.", false
@@ -469,9 +475,12 @@ func keepHQPairCurrent(
 		attempt := wireHQPair(ctx, httpClient, sshDeployer, rt, stateDir, hqc, self, m, m.HQ.Repo)
 		return attempt.line, attempt.wired
 	}
-	state, _ := read.Heard()
-	if _, known := read.Repo(m.HQ.Repo); !known {
-		return joinNext(moved, read.FactError("repos").Error()), false
+	state, err := read.State()
+	if err != nil {
+		return joinNext(moved, err.Error()), false
+	}
+	if _, err := read.Repo(m.HQ.Repo); err != nil {
+		return joinNext(moved, err.Error()), false
 	}
 	recordHQOrigin(stateDir, m, state)
 	lines := []string{}
@@ -707,8 +716,7 @@ func wireHQPair(
 	// Wiring can keep the origin it replaced as a remote of its own. Read
 	// how the code is kept so hqPairOrigin can drop a remote HQ now mirrors.
 	read := self()
-	if err := mateRepositoryReadError(read); err == nil {
-		state, _ := read.Heard()
+	if state, err := read.State(); err == nil && mateRepositoryReadError(read) == nil {
 		recordHQOrigin(stateDir, m, state)
 	}
 

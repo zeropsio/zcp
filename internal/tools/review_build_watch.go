@@ -147,7 +147,7 @@ func (o *previewObserver) run(ctx context.Context, stateRead <-chan hq.MateRead,
 			o.last = read
 			o.look(ctx, true, read)
 		case <-o.mains.wake:
-			if _, heard := o.last.Heard(); heard {
+			if o.last.Err() == nil {
 				o.look(ctx, false, o.last)
 			}
 		case _, open := <-standupDone:
@@ -203,9 +203,9 @@ func (o *previewObserver) look(ctx context.Context, woke bool, read hq.MateRead)
 		o.log(fmt.Sprintf("read Preview build state: %v", err))
 		return
 	}
-	builds, buildsKnown := read.PreviewBuilds()
-	app, appKnown := read.App()
-	if !buildsKnown || builds == nil || !appKnown {
+	builds, buildsErr := read.PreviewBuilds()
+	app, appErr := read.App()
+	if buildsErr != nil || builds == nil || appErr != nil {
 		return
 	}
 	for id, job := range o.jobs {

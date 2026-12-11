@@ -23,7 +23,7 @@ type inventoryTarget struct {
 
 // ReadInventory observes Git and running addresses within ctx's shared
 // deadline. resolve supplies project access only when there are hosts to read.
-func ReadInventory(ctx context.Context, stateDir string, state hq.MateState, services []InventoryService, resolve func(context.Context) (LeaseDeps, error)) (Inventory, error) {
+func ReadInventory(ctx context.Context, stateDir string, state hq.MateRead, services []InventoryService, resolve func(context.Context) (LeaseDeps, error)) (Inventory, error) {
 	records, err := readLeaseRecords(stateDir)
 	if err != nil {
 		return Inventory{}, fmt.Errorf("inventory: %w", err)
@@ -77,7 +77,7 @@ func (r inventoryReceipt) apply(reads map[string]inventoryHostRead) {
 	reads[r.host] = read
 }
 
-func observeInventory(ctx context.Context, d LeaseDeps, targets map[string]inventoryTarget, state hq.MateState) (Inventory, error) {
+func observeInventory(ctx context.Context, d LeaseDeps, targets map[string]inventoryTarget, state hq.MateRead) (Inventory, error) {
 	reads := make(map[string]inventoryHostRead, len(targets))
 	receipts := make(chan inventoryReceipt, 3*len(targets))
 	var readers sync.WaitGroup

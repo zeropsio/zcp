@@ -195,7 +195,7 @@ func TestWireHQPair_HWBranch_ReportsGitFailureOrNamedRefusal(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/hq_recipe.go | if appKnown && reposKnown && app != nil && listed != nil { → if appKnown && reposKnown && app != nil && listed != nil && false {
+// witness: internal/tools/hq_recipe.go | if appErr == nil && reposErr == nil && app != nil && listed != nil { → if appErr == nil && reposErr == nil && app != nil && listed != nil && false {
 func TestRecipeRepository_HWRecipeRepo_AsksHQOnlyForAnUnlistedRepository(t *testing.T) {
 	t.Parallel()
 	app := "app-1"

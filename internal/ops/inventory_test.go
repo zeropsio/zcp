@@ -270,7 +270,7 @@ func TestInventory_INSettled_ReportsGitHeads(t *testing.T) {
 				}
 			}}
 			targets := map[string]inventoryTarget{"dev": {host: "dev", app: app, repo: "app", root: "/tmp/topic"}}
-			got, err := observeInventory(t.Context(), LeaseDeps{SSH: ssh}, targets, state)
+			got, err := observeInventory(t.Context(), LeaseDeps{SSH: ssh}, targets, hq.HeardMateRead(state))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -282,7 +282,7 @@ func TestInventory_INSettled_ReportsGitHeads(t *testing.T) {
 	}
 }
 
-// witness: internal/ops/inventory_settlement.go | return read.FactError("appId") → return nil
+// witness: internal/ops/inventory_settlement.go | return appErr → return nil
 func TestInventory_INPrune_UsesHQBranchAnswers(t *testing.T) {
 	t.Parallel()
 	const repo, branch = "code", "topic"

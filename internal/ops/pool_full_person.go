@@ -159,22 +159,23 @@ func (u poolUsage) nameWork(v LeaseView) string {
 
 // Use the last report from HQ only to name records for its own application.
 // The pool observation and the release guard own reservation and work facts.
+// A record HQ's read cannot name keeps its branch as its name.
 func poolWorkNames(d LeaseDeps, records []leaseRecord) map[string]string {
 	if d.StartSource.State == nil || len(records) == 0 {
 		return nil
 	}
 	read := d.StartSource.State()
-	app, _ := read.App()
+	app, appErr := read.App()
 	out := make(map[string]string, len(records))
 	for _, r := range records {
 		if handle, crew := strings.CutPrefix(r.Branch, "crewtree/"); r.HolderID != "" && crew && handle != "" {
 			out[r.alias()] = handle + "'s crew copy"
 			continue
 		}
-		if r.HQ == nil || app == nil || *app != r.HQ.AppID {
+		if r.HQ == nil || appErr != nil || app == nil || *app != r.HQ.AppID {
 			continue
 		}
-		if change, known := read.ChangeOn(r.HQ.Repo, r.Branch); known && change != nil {
+		if change, err := read.ChangeOn(r.HQ.Repo, r.Branch); err == nil && change != nil {
 			kind := "Change"
 			if change.State == hq.ChangeOpen && change.Standing.Draft != nil {
 				kind = "Draft"

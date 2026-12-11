@@ -37,18 +37,26 @@ func inventoryLandings(changes []hq.MateChange, repo string) []inventoryLanding 
 	return landings
 }
 
-func inventoryContentSourcesFor(state hq.MateState, target inventoryTarget) inventoryContentSources {
-	if state.AppID == nil || *state.AppID != target.app || target.app == "" {
+// inventoryContentSourcesFor is the proof HQ's read gives target's content:
+// its landings and open Drafts. A read that cannot name the application or
+// target's changes gives no proof, so every line stays (§2.8d).
+func inventoryContentSourcesFor(read hq.MateRead, target inventoryTarget) inventoryContentSources {
+	app, err := read.App()
+	if err != nil || app == nil || *app != target.app || target.app == "" {
 		return inventoryContentSources{}
 	}
-	sources := inventoryContentSources{landings: inventoryLandings(state.Changes, target.repo), draftBranches: make(map[string]bool)}
-	for i := range state.Changes {
-		change := &state.Changes[i]
+	changes, err := read.Changes(target.repo)
+	if err != nil {
+		return inventoryContentSources{}
+	}
+	sources := inventoryContentSources{landings: inventoryLandings(changes, target.repo), draftBranches: make(map[string]bool)}
+	for i := range changes {
+		change := &changes[i]
 		in, touches := change.In(target.repo)
 		if !touches || change.Branch == "" || change.Branch == leaseDefaultBranch || change.State != hq.ChangeOpen {
 			continue
 		}
-		if latest, known := state.ChangeOn(target.repo, change.Branch); !known || latest != change {
+		if latest, err := read.ChangeOn(target.repo, change.Branch); err != nil || latest == nil || latest.Number != change.Number {
 			continue
 		}
 		sources.draftBranches[change.Branch] = true

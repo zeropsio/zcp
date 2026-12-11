@@ -50,13 +50,24 @@ func releaseSettledLeases(
 	readState func() hq.MateRead,
 	release leaseBranchRelease,
 ) []string {
-	appID, known := frame.App()
-	if release == nil || readState == nil || !known || appID == nil {
+	if release == nil || readState == nil {
 		return nil
+	}
+	// An unread application or inventory answer releases nothing; the pass
+	// says an unread state once.
+	appID, err := frame.App()
+	if err != nil || appID == nil {
+		return nil
+	}
+	if _, err := frame.InventoryBranches(); err != nil {
+		return []string{fmt.Sprintf("leases on settled branches stay: %v", err)}
 	}
 	var lines []string
 	for _, group := range leaseGroupsOnHQ(stateDir, *appID) {
-		answer, _ := frame.InventoryBranch(group.repo, group.branch)
+		answer, err := frame.InventoryBranch(group.repo, group.branch)
+		if err != nil {
+			continue
+		}
 		head, settled := answer.SettledHead()
 		if !settled {
 			continue
@@ -67,15 +78,21 @@ func releaseSettledLeases(
 			checked = true
 			group.leases = leases
 			read := readState()
-			currentApp, known := read.App()
-			if !known || currentApp == nil || *currentApp != *appID {
+			currentApp, err := read.App()
+			if err != nil || currentApp == nil || *currentApp != *appID {
 				return false
 			}
-			latest, _ := read.InventoryBranch(group.repo, group.branch)
+			latest, err := read.InventoryBranch(group.repo, group.branch)
+			if err != nil {
+				return false
+			}
 			if currentHead, settled := latest.SettledHead(); !settled || currentHead != head {
 				return false
 			}
-			state, _ := read.Heard()
+			state, err := read.State()
+			if err != nil {
+				return false
+			}
 			for _, kept := range changesIn(hqChanges(stateDir), *appID, group.repo) {
 				if kept.Branch == group.branch && state.Rev < kept.StateRev {
 					return false

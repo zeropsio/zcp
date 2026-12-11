@@ -1280,17 +1280,17 @@ func (c *relayCall) allows(repo string) bool {
 func (c *relayCall) liveOrigin() string {
 	repo := c.relay.LiveOrigin
 	read := c.relay.Identity.ReadMate()
-	app, appKnown := read.App()
-	if !appKnown {
-		c.say(fmt.Sprintf("The Mate's origin of %s is unknown: %v", repo.Repo, read.FactError("appId")))
+	app, err := read.App()
+	if err != nil {
+		c.say(fmt.Sprintf("The Mate's origin of %s is unknown: %v", repo.Repo, err))
 		return ""
 	}
 	if app == nil || *app != repo.AppID {
 		return ""
 	}
-	row, known := read.Repo(repo.Repo)
-	if !known {
-		c.say(fmt.Sprintf("The Mate's origin of %s is unknown: %v", repo.Repo, read.FactError("repos")))
+	row, err := read.Repo(repo.Repo)
+	if err != nil {
+		c.say(fmt.Sprintf("The Mate's origin of %s is unknown: %v", repo.Repo, err))
 		return ""
 	}
 	if row == nil || row.Origin == nil {

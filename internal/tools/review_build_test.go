@@ -306,7 +306,7 @@ func TestMateWatch_RBDevread_OneWakeReadsStateOnce(t *testing.T) {
 	})
 }
 
-// witness: internal/tools/mate_state_reads.go | if _, ok := answer.Heard(); ok { → if _, ok := answer.Heard(); !ok {
+// witness: internal/tools/mate_state_reads.go | if answer.Err() == nil { → if answer.Err() != nil {
 // witness: internal/tools/mate_state_reads.go | previous = names → _ = names
 func TestMateStateShare_RBShare_OneReadPerNamedMoveForBothObservers(t *testing.T) {
 	t.Parallel()
@@ -2968,9 +2968,9 @@ func TestPreviewState_RBWire_AcceptedHeadAndQueuedBuildAreIndependent(t *testing
 		if err := json.Unmarshal([]byte(raw), &state.Mate.Changes); err != nil {
 			t.Fatal(err)
 		}
-		current, heard := state.read().Heard()
-		if !heard {
-			t.Fatal("the test state was not heard")
+		current, err := state.read().State()
+		if err != nil {
+			t.Fatalf("the test state was not heard: %v", err)
 		}
 		if (current.Changes[0].Repos[0].AcceptedHead != nil) != tc.hasAcceptedHead || len(current.PreviewBuilds) != (map[bool]int{false: 0, true: 1})[tc.builds != ""] {
 			t.Errorf("state with %s and %s: %+v", tc.accepted, tc.builds, current)

@@ -81,11 +81,13 @@ func RegisterMirror(srv *mcp.Server, httpClient hq.Doer, projectID string) {
 		defer cancel()
 		once := client.Once()
 		read := identity.ReadMate()
-		err = mateRepositoryReadError(read)
+		app, err := read.App()
+		if err == nil {
+			err = mateRepositoryReadError(read)
+		}
 		if err != nil {
 			return convertError(causedError(err, platform.ErrAPIError, fmt.Sprintf("The Mate's state could not be read, so whether %s already has a remote is unknown and nothing was asked: %v. Ask again later.", req.Repo, err), "")), nil, nil
 		}
-		app, _ := read.App()
 		if app == nil {
 			return convertError(platform.NewPlatformError(platform.ErrPrerequisiteMissing, "HQ holds this Mate in no application yet, so it has no repository to connect and nothing was asked.", "")), nil, nil
 		}

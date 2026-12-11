@@ -49,8 +49,8 @@ func TestMateState_CGUState_DecodesChangesWithAndWithoutHandoff(t *testing.T) {
 			if err != nil {
 				t.Fatalf("decode Mate state: %v", err)
 			}
-			changes, complete := doc.Changes("")
-			if !complete || len(changes) != len(tt.want) {
+			changes, err := doc.Changes("")
+			if err != nil || len(changes) != len(tt.want) {
 				t.Fatalf("changes = %+v, want %d", changes, len(tt.want))
 			}
 			for i, want := range tt.want {

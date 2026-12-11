@@ -78,11 +78,13 @@ func RegisterOrigin(srv *mcp.Server, httpClient hq.Doer, projectID, orgID, state
 			return convertError(platform.NewPlatformError(platform.ErrPrerequisiteMissing, "This Mate's key belongs to another project, so nothing was asked.", "")), nil, nil
 		}
 		read := identity.ReadMate()
-		err = mateRepositoryReadError(read)
+		state, err := read.State()
+		if err == nil {
+			err = mateRepositoryReadError(read)
+		}
 		if err != nil {
 			return convertError(causedError(err, platform.ErrAPIError, fmt.Sprintf("The Mate's state could not be read, so whether %s already has an origin is unknown and nothing was asked: %v. Ask again later.", req.Repo, err), "")), nil, nil
 		}
-		state, _ := read.Heard()
 		answer := originAnswerOf(req, state, client.Address(), orgID, stateDir)
 		return jsonResult(answer), nil, nil
 	})
@@ -346,11 +348,11 @@ func originFromHolder(asked repoRoute, holder, appID, hqAddress, orgID, stateDir
 
 // mateRepositoryReadError is the state needed to act on an application repo.
 func mateRepositoryReadError(read hq.MateRead) error {
-	if _, known := read.App(); !known {
-		return read.FactError("appId")
+	if _, err := read.App(); err != nil {
+		return err
 	}
-	if _, known := read.Repos(); !known {
-		return read.FactError("repos")
+	if _, err := read.Repos(); err != nil {
+		return err
 	}
 	return nil
 }

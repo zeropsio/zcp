@@ -378,17 +378,19 @@ func removeOpenedLeaseStarts(stateDir string, id hq.Identity, records []LeaseSna
 	// also covers branches that were opened or handed over directly in HQ.
 	kept, _ := ListHQChanges(stateDir)
 	read := id.ReadMate()
-	application, _ := read.App()
+	// An unread application or change removes no start: only a heard one
+	// does.
+	application, appErr := read.App()
 	for i := range records {
 		r := &records[i]
 		if r.Start == nil || r.HQ == nil {
 			continue
 		}
 		app, repo := r.HQ.AppID, r.HQ.Repo
-		change, known := read.ChangeOn(repo, r.Branch)
+		change, changeErr := read.ChangeOn(repo, r.Branch)
 		if slices.ContainsFunc(kept, func(c HQChange) bool {
 			return c.AppID == app && c.Touches(repo) && c.Branch == r.Branch
-		}) || (application != nil && *application == app && known && change != nil) {
+		}) || (appErr == nil && application != nil && *application == app && changeErr == nil && change != nil) {
 			r.Start = nil
 		}
 	}

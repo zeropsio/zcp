@@ -69,13 +69,12 @@ func readProjectInventory(ctx context.Context, rt runtime.Info, identity hq.Iden
 	if err != nil {
 		return ops.Inventory{}, fmt.Errorf("inventory: %w", err)
 	}
-	var state hq.MateState
+	read := hq.MateRead{Cause: errors.New("the Mate is off")}
 	if rt.MateEnabled {
-		read := identity.ReadMate()
+		read = identity.ReadMate()
 		if err := read.Err(); err != nil && !hq.IsUnavailable(err) {
 			return ops.Inventory{}, fmt.Errorf("inventory: %w", err)
 		}
-		state, _ = read.Heard()
 	}
-	return ops.ReadInventory(ctx, rt.StateDir, state, services, resolveLiveLeaseDeps)
+	return ops.ReadInventory(ctx, rt.StateDir, read, services, resolveLiveLeaseDeps)
 }

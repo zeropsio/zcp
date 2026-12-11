@@ -89,21 +89,21 @@ func statusHQChanges(rt runtime.Info, stateDir string, now time.Time, includePro
 		return kept, len(kept) > 0, nil, "", nil
 	}
 	read := hqIdentity(rt).ReadMate()
-	heard, ok := read.Heard()
+	heard, err := read.State()
 	standing = read.Standing()
-	if !ok {
+	if err != nil {
 		return hqChangesStatus(local, leases, waiting, now, nil), true, nil, standing, nil
 	}
-	if _, known := read.App(); !known {
-		standing = joinNext(standing, read.FactError("appId").Error()+".")
+	if _, err := read.App(); err != nil {
+		standing = joinNext(standing, err.Error()+".")
 	}
 	if err := read.ChangeReadError(""); err != nil {
 		standing = joinNext(standing, err.Error())
 	}
 	if includeProblems {
-		problems = hqStateProblems(read)
-		if _, known := read.Problems(); !known {
-			standing = joinNext(standing, read.FactError("problems").Error()+".")
+		var err error
+		if problems, err = hqStateProblems(read); err != nil {
+			standing = joinNext(standing, err.Error()+".")
 		}
 	}
 	return hqChangesStatus(local, leases, waiting, now, &heard), false, problems, standing, &heard
@@ -112,7 +112,9 @@ func statusHQChanges(rt runtime.Info, stateDir string, now time.Time, includePro
 // hqStateProblems forwards every HQ finding from the Mate's state HQ answered.
 // The same finding can occur at app, change and validation level; render an
 // identical finding once, without choosing a verdict or dropping distinct ones.
-func hqStateProblems(read hq.MateRead) []hq.Problem {
+// The error is HQ's findings unread; changes unread add none of theirs, and
+// their read error is the caller's to say (MateRead.ChangeReadError).
+func hqStateProblems(read hq.MateRead) ([]hq.Problem, error) {
 	var problems []hq.Problem
 	add := func(findings []hq.Problem) {
 		for _, finding := range findings {
@@ -121,17 +123,19 @@ func hqStateProblems(read hq.MateRead) []hq.Problem {
 			}
 		}
 	}
-	if findings, known := read.Problems(); known {
+	findings, err := read.Problems()
+	if err == nil {
 		add(findings)
 	}
-	changes, _ := read.Changes("")
-	for _, change := range changes {
-		add(change.Problems)
-		if change.RecipeValidation != nil {
-			add(change.RecipeValidation.Problems)
+	if changes, changesErr := read.Changes(""); changesErr == nil {
+		for _, change := range changes {
+			add(change.Problems)
+			if change.RecipeValidation != nil {
+				add(change.RecipeValidation.Problems)
+			}
 		}
 	}
-	return problems
+	return problems, err
 }
 
 // hqChangesStatus joins the open changes in HQ's answer to the Mate's state
@@ -274,8 +278,8 @@ func landedOn(state *hq.MateState, appID, repo, branch string) *workflow.HQChang
 	if state == nil || state.AppID == nil || *state.AppID != appID {
 		return nil
 	}
-	c, known := state.ChangeOn(repo, branch)
-	if !known || c == nil || !c.OnMain() {
+	c, err := state.ChangeOn(repo, branch)
+	if err != nil || c == nil || !c.OnMain() {
 		return nil
 	}
 	return &workflow.HQChangeLine{Number: c.Number, Branch: branch, Merged: c.State == hq.ChangeMerged, LandedWith: c.CarriedBy(),
@@ -290,8 +294,8 @@ func joinableOn(state *hq.MateState, appID, repo, branch string) *workflow.HQCha
 	if state == nil || state.AppID == nil || *state.AppID != appID {
 		return nil
 	}
-	c, known := state.ChangeOn("", branch)
-	if !known || c == nil || !hq.ChangeIsOpen(c.State) || c.Touches(repo) {
+	c, err := state.ChangeOn("", branch)
+	if err != nil || c == nil || !hq.ChangeIsOpen(c.State) || c.Touches(repo) {
 		return nil
 	}
 	return &workflow.HQChangeLine{Number: c.Number, Branch: branch, Open: true,
@@ -379,11 +383,11 @@ func leaseGroupChanges(stateDir string, views []ops.LeaseView, read func() hq.Ma
 	if read != nil {
 		got := read()
 		standing = got.Standing()
-		if heard, ok := got.Heard(); ok {
+		if heard, err := got.State(); err == nil {
 			state = &heard
 			for _, group := range groups {
-				if _, known := got.ChangeOn(group.repo, group.branch); !known {
-					standing = joinNext(standing, got.ChangeReadError(group.repo).Error())
+				if _, err := got.ChangeOn(group.repo, group.branch); err != nil {
+					standing = joinNext(standing, err.Error())
 					break
 				}
 			}
@@ -441,14 +445,14 @@ func landedSaid(line workflow.HQChangeLine) string {
 func groupChange(changes []workflow.HQChange, state *hq.MateState, g hqLeaseBranch) (words string, landed *workflow.HQChangeLine, open *workflow.HQChange) {
 	words, landed = "change not read", landedOn(state, g.appID, g.repo, g.branch)
 	if state != nil && state.AppID != nil && *state.AppID == g.appID {
-		if change, known := state.ChangeOn(g.repo, g.branch); known {
+		if change, err := state.ChangeOn(g.repo, g.branch); err == nil {
 			switch {
 			case change == nil:
 				words = "no change yet"
 				// A branch names one open change in the application: one
 				// opened from another repository's lease is the group's,
 				// and an open from this lease joins it.
-				if other, known := state.ChangeOn("", g.branch); known && other != nil && hq.ChangeIsOpen(other.State) {
+				if other, err := state.ChangeOn("", g.branch); err == nil && other != nil && hq.ChangeIsOpen(other.State) {
 					words = fmt.Sprintf("%s in %s, not yet in %s: open-change from this lease joins it", mateChangeName(*other), reposList(other.RepoNames()), g.repo)
 				}
 			case hq.ChangeIsOpen(change.State):
@@ -517,11 +521,11 @@ func leaseReleaseChanges(stateDir string, released []ops.LeaseView, read func() 
 	if read != nil {
 		got := read()
 		standing = got.Standing()
-		if heard, ok := got.Heard(); ok {
+		if heard, err := got.State(); err == nil {
 			state = &heard
 			for _, group := range groups {
-				if _, known := got.ChangeOn(group.repo, group.branch); !known {
-					standing = joinNext(standing, got.ChangeReadError(group.repo).Error())
+				if _, err := got.ChangeOn(group.repo, group.branch); err != nil {
+					standing = joinNext(standing, err.Error())
 					break
 				}
 			}
@@ -570,7 +574,7 @@ func releaseOpenChangesWords(rt runtime.Info, stateDir string) string {
 	if rt.MateEnabled {
 		read := hqIdentity(rt).ReadMate()
 		standing = read.Standing()
-		if heard, ok := read.Heard(); ok {
+		if heard, err := read.State(); err == nil {
 			state = &heard
 			if err := read.ChangeReadError(""); err != nil {
 				standing = joinNext(standing, err.Error())

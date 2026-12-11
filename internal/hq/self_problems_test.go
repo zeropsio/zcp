@@ -27,7 +27,10 @@ func TestClient_Self_Problems_DecodesHQFindingsAndOlderHQ(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			doc, err := decodeMateAnswer([]byte(`{"mate":{"rev":1,"projectId":"project-1","appId":null,"repos":[],"chief":null,`+tt.fields+`}}`), "project-1")
-			state, _ := doc.Heard()
+			if err != nil {
+				t.Fatal(err)
+			}
+			state, err := doc.State()
 			if err != nil {
 				t.Fatal(err)
 			}

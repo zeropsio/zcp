@@ -431,12 +431,12 @@ func readSweep(ctx context.Context, d devGitDeps, at time.Time, named hq.MateSta
 		}
 	}
 	state := hqIdentity(d.rt).ReadMate()
-	builds, known := state.PreviewBuilds()
-	if _, heard := state.Heard(); !heard {
-		return facts, []string{fmt.Sprintf("could not read the Mate's state: %v", state.Err())}, false
+	if err := state.Err(); err != nil {
+		return facts, []string{fmt.Sprintf("could not read the Mate's state: %v", err)}, false
 	}
-	if !known {
-		return facts, []string{"could not read the Mate's Preview builds"}, false
+	builds, err := state.PreviewBuilds()
+	if err != nil {
+		return facts, []string{fmt.Sprintf("could not read the Mate's Preview builds: %v", err)}, false
 	}
 	for _, build := range builds {
 		if build.State == hq.PreviewBuildQueued || build.State == hq.PreviewBuildBuilding {

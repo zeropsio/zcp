@@ -175,9 +175,9 @@ func outcomeOf(state hq.MateState, c workflow.HQChange) (changeOutcome, *hq.Mate
 	if state.Rev < c.StateRev {
 		return changeUnknown, nil
 	}
-	s, known := state.Change(c.Number)
+	s, err := state.Change(c.Number)
 	switch {
-	case !known:
+	case err != nil:
 		return changeUnknown, nil
 	case s == nil:
 		return changeUnlisted, nil

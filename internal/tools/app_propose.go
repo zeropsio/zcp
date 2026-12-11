@@ -337,9 +337,9 @@ func (a observedApp) releaseOffer(ctx context.Context) (*ops.ReleaseOfferParams,
 	if err != nil {
 		return nil, "", hqUnread("whether anything waits for release", err)
 	}
-	state, heard := client.ReadMate().Heard()
+	state, err := client.ReadMate().State()
 	application := a.rt.ProjectName
-	if heard && state.AppName != nil && strings.TrimSpace(*state.AppName) != "" {
+	if err == nil && state.AppName != nil && strings.TrimSpace(*state.AppName) != "" {
 		application = strings.TrimSpace(*state.AppName)
 	}
 	var offer *ops.ReleaseOfferParams

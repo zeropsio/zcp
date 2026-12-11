@@ -285,8 +285,8 @@ type standupSource struct {
 // state says it has none — an application made without a recipe — and true
 // when the state cannot say.
 func recipeRepoHasMain(hqc hq.Client, repo string) bool {
-	repos, known := hqc.ReadMate().Repos()
-	return !known || repoHasMain(repos, repo)
+	repos, err := hqc.ReadMate().Repos()
+	return err != nil || repoHasMain(repos, repo)
 }
 
 // repoHasMain is whether repos, the application's repositories as the
@@ -385,10 +385,10 @@ func (d standupDeps) readTier(ctx context.Context, hqc hq.Client, progress *stan
 // application's recipe repository, so the repository exists and nothing is
 // asked of HQ to make it.
 func standupApplication(read hq.MateRead) (string, error) {
-	app, known := read.App()
+	app, err := read.App()
 	switch {
-	case !known:
-		return "", read.FactError("appId")
+	case err != nil:
+		return "", err
 	case app == nil || *app == "":
 		return "", errors.New("HQ named no application")
 	}

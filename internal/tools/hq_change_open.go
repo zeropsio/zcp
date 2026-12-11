@@ -198,14 +198,14 @@ func handleOpenChange(
 	}
 	if recordErr := recordHQChange(stateDir, target.AppID, append([]string{target.Repo}, opened.Change.RepoNames()...), number, result.Branch, titleIfCreated(opened), source, opened.StateRev); recordErr != nil {
 		return convertError(platform.NewPlatformError(platform.ErrAPIError,
-			fmt.Sprintf("HQ answered with %s in %q, but zcp could not record it (%v).", openedChangeName(target, opened, state), target.Repo, recordErr),
+			fmt.Sprintf("HQ answered with %s in %q, but zcp could not record it (%v).", openedChangeName(target, opened, &state), target.Repo, recordErr),
 			"Restore access to the local state directory and call open-change again. HQ answers with the existing entry."), WithRecoveryStatus()), nil, nil
 	}
 	unlock()
 	learnSettled()
 	result.Message = openChangeWords(target, origin, route, handed, opened, lostNote, read, workcopy != nil)
 	if workcopy != nil {
-		pick := changePick{Number: number, Branch: result.Branch, Title: opened.Change.Title, Name: openedChangeName(target, opened, state)}
+		pick := changePick{Number: number, Branch: result.Branch, Title: opened.Change.Title, Name: openedChangeName(target, opened, &state)}
 		described, _, err := describeChange(ctx, httpClient, deps, rt, input, workcopy, &pick)
 		return openDescriptionResult(result, described), nil, err
 	}
@@ -390,7 +390,7 @@ func openChangeAtHQ(ctx context.Context, hqc hq.Client, stateDir string, target 
 	if refusal != nil {
 		return hq.OpenedChange{}, "", refusal
 	}
-	name := openedChangeName(target, found, state)
+	name := openedChangeName(target, found, &state)
 	if opening.Task != "" {
 		return hq.OpenedChange{}, "", platform.NewPlatformError(platform.ErrAPIError,
 			sentenceOf(fmt.Sprintf("%s is open in %q", name, target.Repo))+fmt.Sprintf(" Whether HQ linked the task is unknown (%s).", hqNotServingWords(err)),
@@ -404,17 +404,16 @@ func openChangeAtHQ(ctx context.Context, hqc hq.Client, stateDir string, target 
 // openedChangeName uses the open receipt first. HQ can answer an existing
 // branch with a bare record, so use the matching entry already read from the
 // Mate's state for its standing in that case.
-func openedChangeName(target changeTarget, opened hq.OpenedChange, state hq.MateState) string {
+// state is nil when it was not read.
+func openedChangeName(target changeTarget, opened hq.OpenedChange, state *hq.MateState) string {
 	c := opened.Change
 	accepted := c.AcceptedVersion != nil || c.State == hq.ChangeMerged || c.LandedWith > 0
 	if opened.Created || accepted || c.Standing.Draft != nil || c.Standing.Change != nil {
 		return changeName(c.Number, &c.Standing, accepted)
 	}
-	if state.AppID != nil && *state.AppID == target.AppID {
-		for _, known := range state.Changes {
-			if known.Number == c.Number {
-				return mateChangeName(known)
-			}
+	if state != nil && state.AppID != nil && *state.AppID == target.AppID {
+		if known, err := state.Change(c.Number); err == nil && known != nil {
+			return mateChangeName(*known)
 		}
 	}
 	return changeName(c.Number, nil, false)
@@ -423,7 +422,10 @@ func openedChangeName(target changeTarget, opened hq.OpenedChange, state hq.Mate
 // openChangeWords explains the opened or existing change and where its work
 // goes, with merge and production guidance from the read before the open.
 func openChangeWords(target changeTarget, origin string, route repoRoute, handed []hq.MateChange, opened hq.OpenedChange, lostNote string, read hq.MateRead, describing bool) string {
-	state, _ := read.Heard()
+	var state *hq.MateState
+	if heard, err := read.State(); err == nil {
+		state = &heard
+	}
 	guide := mergeGuidanceOf(read)
 	name := openedChangeName(target, opened, state)
 	name = strings.ToUpper(name[:1]) + name[1:]
@@ -457,7 +459,11 @@ func openChangeWords(target changeTarget, origin string, route repoRoute, handed
 	} else {
 		words += fmt.Sprintf(": push the work there (%s) — never force-push — and write what it does and how you checked it with zerops_workflow action=\"describe-change\" description=\"…\" (markdown).", route.git("push origin "+branch))
 	}
-	return lostNote + words + mirrored + handedNote + applicationOpenedWords(state) + guide.note()
+	opens := ""
+	if state != nil {
+		opens = applicationOpenedWords(*state)
+	}
+	return lostNote + words + mirrored + handedNote + opens + guide.note()
 }
 
 // openUnanswered decides an open HQ did not answer. HQ's own refusal, and a
