@@ -83,6 +83,51 @@ env store, read once at the unit's start: a changed variable reaches a running s
 start. The platform's `zeropsSubdomain` reaches the server this way; it is the public origin its
 hello names.
 
+## The handover
+
+A Mate release at or above `HandoverMateVersion` (zcp's constant beside `MinimumMateVersion`) is
+started beside the server it replaces. So a restart that keeps the container (a Mate update, its
+rollback, `zcp mate restart`) costs the person only two things: the old server's exit and the new
+server's opening of its state. A release below the floor is never started this way: zcp launches it
+as [The launch](#the-launch) says and replaces it by the fenced exit and the unit's restart
+([The updater seam](#the-updater-seam)). The two keys below are environment keys that an older
+release ignores, so adding them is no contract bump. zcp passes them only to a release at or above
+the floor, and passes both or neither.
+
+- **`MATE_LISTEN_FD=<n>`**: descriptor n is a listening TCP socket on `127.0.0.1:3773`. zcp's
+  supervisor binds it once, before it starts the first server, and holds it through every swap and
+  every reload of zcp (C-5). The server serves its API on it and binds no API socket itself. `--host`
+  and `--port` are still passed and are not read for the bind. A connection that arrives while no
+  server accepts waits in the socket's backlog, so between two servers a request is late but never
+  refused.
+- **`MATE_HANDOVER_FD=<n>`**: descriptor n is a stream socket to the supervisor. The server loads
+  its code and then writes the line `prepared\n`. Before that line and until the answer, the
+  server must not touch any of these:
+  - anything under `--base-dir`, the boot file, the state file or the live env store;
+  - a store, a lock or HQ.
+
+  Then it reads. On the line `go\n` it closes the descriptor and starts as any server starts. On
+  end of file, or on any other line, it exits at once with status 0, having touched nothing. The
+  server bounds neither wait: the supervisor's end closing, its exit included, is the bound. The
+  server removes both keys from the environment its own processes inherit.
+- **The swap.** zcp's supervisor runs one swap at a time, in this order:
+  1. It starts the new server with both keys and waits up to 60 s for `prepared`. If the new server
+     ends first, or the 60 s pass, the supervisor kills it. The old server runs on untouched, and the
+     swap answers `unprepared`.
+  2. It sends the old server the fenced exit (`POST exit {protocol: 2, bootId}`, with the boot id
+     whose drain said yes, as the swap's caller names it).
+     - On a refusal it closes the handover socket, so the new server ends having touched nothing,
+       and the old server runs on. The swap answers `refused` with the server's `why`.
+  3. After an accepted exit it waits up to 10 s for the old server's process to end. Past that, it
+     ends the old server with SIGKILL: its stores must survive a kill, as after any crash.
+  4. It ends every process the old server left behind. Only then does it write `go`, and the new
+     server becomes the unit's server.
+  5. A new server that ends after `prepared` but before `go` leaves no server. The supervisor then
+     ends as it ends after a server's crash, and systemd's start runs the exec rule cold.
+
+  So no two servers ever hold one `--base-dir`. The supervisor is the one place that lets a server
+  open it, and it lets the new one open it only after the old one has ended.
+
 ## The state file
 
 The server keeps its link's standing and HQ's deliveries for zcp at the path `ZCP_MATE_STATE_FILE`
@@ -282,6 +327,18 @@ admission, so zcp never probes for them.
   a manual restart skips `RestartSec=3`, which stays the brake of a crash loop. A unit that started
   again or stopped meanwhile is left as it is, and after 15 s systemd's own start (`Restart=always`)
   stands; nothing else restarts a Mate that answers.
+- **A Mate update swaps when both sides allow it.** The updater asks the supervisor for
+  [the swap](#the-handover) in place of `exit` when two things hold: the supervisor holds the
+  listening socket (its server was started at or above the floor), and the version the exec rule
+  names is at or above `HandoverMateVersion`. This covers a Mate candidate and its rollback alike.
+  The swap's answers map to the updater's moves:
+  - `refused`: the same as a refused `exit`, so the updater drains again.
+  - `unprepared`: the candidate could not even load its code, so the updater sends the fenced
+    `exit` as above, and the unit's restart judges it cold.
+  - Otherwise the updater waits for the next boot as after `exit`.
+
+  `zcp mate restart` is the same swap to the version that runs, asked after a drain
+  (`docs/spec-mate.md` §2.1e).
 - **A zcp update reloads zcp and never ends the server.** For a zcp candidate, and for its
   rollback, the updater sends no `exit`. Once a drain it asked in the same run answered `drained:
   true` (the drain's hold, 10 minutes, outlasts the run, so it is the reload's fence) it sends SIGHUP

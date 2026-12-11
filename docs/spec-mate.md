@@ -713,6 +713,27 @@ operator's update); with it, with the policy; with `--force` the request is an o
 update, whose drain passes the overridable blockers. `--force` with `--automatic` is a usage error
 (exit 1) before any other check.
 
+**`zcp mate restart [--json]`** restarts the Mate server without restarting the container, as a
+person's question. Run it from the container as the unit's user; it does three steps:
+
+1. It refuses (exit 1) while an update transaction is in flight (`update.json` not `idle`).
+2. It asks the drain (attended) and, on a yes, asks the supervisor for the swap to the version that
+   runs (`docs/mate-contract.md`, The handover).
+3. It answers `{swap, ms, why?}`, with `swap` one of `swapped`, `refused`, `unprepared`, `cold`,
+   `busy` or `no-listener`, and `ms` the time from the old server's accepted exit to the new
+   server's readiness.
+
+Each of these answers cancels the drain and exits 1:
+- a drain that says not now;
+- a swap that answers `refused` or `unprepared`;
+- `busy`, meaning another swap runs;
+- `no-listener`, meaning the server runs without the held socket and only a unit restart replaces
+  it.
+
+The supervisor's cue is a request on its control socket, `~/.zcp/mate/supervisor.sock` (mode
+0600). It takes one line, `swap <drainBootId>`, and answers one line in JSON. The updater asks the
+same socket for a Mate candidate and its rollback.
+
 ### 2.1e The in-place updater
 
 `zcp-update.service` updates zcp and the Mate in place (the `update` unit of §2.1). Its seam with the
