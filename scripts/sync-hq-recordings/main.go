@@ -8,12 +8,15 @@
 // Given a commit (one on mate-hq's main), it pins that commit first. Each copy
 // must name mate-hq as its producer and keeps HQ's answers byte for byte; its
 // provenance names only the producer and HQ's testing guide, since zcp is
-// public. A copy the pinned commit no longer holds is removed. Run it from this repository's root.
+// public. Under the commit the pin lists each copy's sha256 as shasum writes
+// it, which internal/hq's RA-DECODE holds the copies to. A copy the pinned
+// commit no longer holds is removed. Run it from this repository's root.
 package main
 
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -100,7 +103,12 @@ func sync(checkout, commit string) (string, []string, error) {
 			return "", nil, fmt.Errorf("write %s: %w", name, err)
 		}
 	}
-	if err := os.WriteFile(pinFile, []byte(pin+"\n"), 0o600); err != nil {
+	var pinned strings.Builder
+	pinned.WriteString(pin + "\n")
+	for _, name := range names {
+		fmt.Fprintf(&pinned, "%x  %s\n", sha256.Sum256(held[name]), filepath.Join(copies, name))
+	}
+	if err := os.WriteFile(pinFile, []byte(pinned.String()), 0o600); err != nil {
 		return "", nil, fmt.Errorf("write %s: %w", pinFile, err)
 	}
 	return pin, names, nil
@@ -114,7 +122,7 @@ func pinned(checkout, commit string) (string, error) {
 		if err != nil {
 			return "", fmt.Errorf("read the pin (run from the repository root, or name a commit): %w", err)
 		}
-		commit = strings.TrimSpace(string(data))
+		commit, _, _ = strings.Cut(string(data), "\n")
 	}
 	sha, err := git(checkout, "rev-parse", "--verify", commit+"^{commit}")
 	if err != nil {

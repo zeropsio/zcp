@@ -241,13 +241,12 @@ type StandingSide struct {
 	RetryAt string   `json:"retryAt,omitempty"`
 }
 
-// The change-side standing kinds and note zcp acts on
+// The change-side standing kinds zcp acts on
 // (zeropsio/mate-hq:spec/protocol.md, Change standing).
 const (
 	StandingConflict  = "conflict"
 	StandingNotMerged = "not-merged"
-	StandingMergeable = "mergeable"
-	NoteMainMoved     = "main moved"
+	StandingMainMoved = "main-moved"
 )
 
 const RevisionReady = "ready"

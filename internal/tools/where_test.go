@@ -325,7 +325,7 @@ func TestWhere_WGGroup_UnreadOtherCopyPreventsHandover(t *testing.T) {
 	}}
 	branches := map[string]whereEvent{"pool-1": {value: "feature", head: head}, "pool-2": {err: errors.New("offline")}}
 	refs := map[string]whereEvent{"pool-1": {ref: &topology.BranchRef{Head: head, Published: true}}}
-	hqReads := map[string]whereEvent{"pool-1": {change: &hq.Change{Number: 7, Standing: hq.ChangeStanding{Draft: &hq.StandingSide{Kind: hq.DraftReady}}, Repos: []hq.ChangeRepo{{Repo: "app", Head: &head}}}}}
+	hqReads := map[string]whereEvent{"pool-1": {change: &hq.Change{Number: 7, Standing: recordedStanding(t, "draft.ready"), Repos: []hq.ChangeRepo{{Repo: "app", Head: &head}}}}}
 	planWhereEdits(&facts, map[string]string{"pool-1": "app", "pool-2": "app"}, branches, refs, hqReads)
 	if got := facts.Copies[0].Step; got == nil || got.Action != "read" || got.Copy != "pool-2" {
 		t.Errorf("readable copy falsely handed over: %+v", got)
@@ -348,7 +348,7 @@ func TestWhere_WGFailureStep_FreshFailureReachesPlanner(t *testing.T) {
 			facts := workflow.WhereFacts{Copies: []workflow.WhereCopy{{Name: "appdev", Branch: "feature", HasHQ: true}}}
 			branches := map[string]whereEvent{"appdev": {value: "feature", head: tt.checkout}}
 			refs := map[string]whereEvent{"appdev": {ref: &topology.BranchRef{Head: tt.checkout, Published: true}}}
-			reads := map[string]whereEvent{"appdev": {change: &hq.Change{Number: 7, Standing: hq.ChangeStanding{Draft: &hq.StandingSide{Kind: hq.DraftFailed}}, Repos: []hq.ChangeRepo{{Repo: "app", Head: &head}}}}}
+			reads := map[string]whereEvent{"appdev": {change: &hq.Change{Number: 7, Standing: recordedStanding(t, "draft.failed"), Repos: []hq.ChangeRepo{{Repo: "app", Head: &head}}}}}
 			planWhereEdits(&facts, map[string]string{"appdev": "app"}, branches, refs, reads)
 			if step := facts.Copies[0].Step; step == nil || !strings.Contains(step.Words(), tt.want) {
 				t.Fatalf("step = %+v, want %q", step, tt.want)
@@ -386,11 +386,11 @@ func TestWhere_WGNoCopy_SelectsTheRepositorysDevHalf(t *testing.T) {
 			t.Parallel()
 			branches := map[string]whereEvent{"appdev": {value: tc.branch, head: head, dirty: tc.dirty}}
 			refs := map[string]whereEvent{"appdev": {ref: &topology.BranchRef{Head: head, Published: true}}}
-			kind := hq.DraftWorking
+			standing := "draft.working"
 			if tc.ready {
-				kind = hq.DraftReady
+				standing = "draft.ready"
 			}
-			reads := map[string]whereEvent{"appdev": {change: &hq.Change{Number: 6, Standing: hq.ChangeStanding{Draft: &hq.StandingSide{Kind: kind}}, Repos: []hq.ChangeRepo{{Repo: "classic", Head: &head}}}}}
+			reads := map[string]whereEvent{"appdev": {change: &hq.Change{Number: 6, Standing: recordedStanding(t, standing), Repos: []hq.ChangeRepo{{Repo: "classic", Head: &head}}}}}
 			if tc.branch == "main" {
 				ssh := &stubSSH{output: []byte(tc.baseRead)}
 				if tc.baseReadFails {
@@ -549,7 +549,7 @@ func TestDescribed_WGDescribedHead_OnlySameCommitHandedOver(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			current := &hq.Change{Number: 7, Standing: hq.ChangeStanding{Draft: &hq.StandingSide{Kind: hq.DraftReady}}, Repos: []hq.ChangeRepo{{Repo: "code", Head: &head}}}
+			current := &hq.Change{Number: 7, Standing: recordedStanding(t, "draft.ready"), Repos: []hq.ChangeRepo{{Repo: "code", Head: &head}}}
 			answer := changeDescriptionResult{PullRequest: 7}
 			answer.handover("code", head, tc.step, current, nil, func() []topology.DevServerState { return nil })
 			if got := strings.Contains(answer.Message, "End your turn"); got != tc.wantTurnEnd {

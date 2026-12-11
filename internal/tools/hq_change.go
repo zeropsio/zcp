@@ -329,7 +329,7 @@ func standingLabel(t workflow.HQChangeTold) string {
 
 // changeStandingLabel is what HQ's standing of the accepted change asks of
 // the agent: "conflict" for a conflict with main, also once an automatic
-// Merge stopped on one; "behind" for a mergeable change whose main moved; ""
+// Merge stopped on one; "behind" for one whose main moved (HQ's main-moved); ""
 // for none, a draft with no accepted side included. HQ owns the verdict;
 // zcp never works it out from mergeability (docs/spec-mate.md §10.10).
 func changeStandingLabel(side *hq.StandingSide) string {
@@ -338,7 +338,7 @@ func changeStandingLabel(side *hq.StandingSide) string {
 		return ""
 	case side.Kind == hq.StandingConflict || (side.Kind == hq.StandingNotMerged && side.Reason == hq.StandingConflict):
 		return "conflict"
-	case side.Kind == hq.StandingMergeable && (side.Reason == hq.NoteMainMoved || slices.Contains(side.Notes, hq.NoteMainMoved)):
+	case side.Kind == hq.StandingMainMoved:
 		return "behind"
 	}
 	return ""

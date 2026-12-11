@@ -6,6 +6,7 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
 	"maps"
 	"os"
 	"path/filepath"
@@ -17,6 +18,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/hq/hqtest"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -96,14 +98,16 @@ func TestHQPass_MergedChangeNamesItsLeasesAndStages(t *testing.T) {
 // TestHQChangeStanding_SaysOnlyWhatChanged: a change's standing is said only
 // when it is worth words — a draft with something pushed, behind main, a
 // conflict — and only when it differs from what the agent was last told;
-// an HQ that judges nothing says nothing.
+// an HQ that judges nothing says nothing. Behind main is HQ's recorded
+// main-moved standing.
+// witness: internal/tools/hq_change.go | case side.Kind == hq.StandingMainMoved: → case side.Kind == "mergeable" && slices.Contains(side.Notes, "main moved"):
 func TestHQChangeStanding_SaysOnlyWhatChanged(t *testing.T) {
 	t.Parallel()
 	yes, no := true, false
 	head := "1111111111111111111111111111111111111111"
-	inStep := &hq.StandingSide{Kind: hq.StandingMergeable}
-	mainMoved := &hq.StandingSide{Kind: hq.StandingMergeable, Notes: []string{hq.NoteMainMoved}}
-	conflict := &hq.StandingSide{Kind: hq.StandingConflict}
+	inStep := recordedStanding(t, "change.mergeable").Change
+	mainMoved := recordedStanding(t, "change.main-moved").Change
+	conflict := recordedStanding(t, "change.conflict").Change
 	at := func(ready *bool, change *hq.StandingSide, pushed bool) hq.MateChange {
 		c := hq.MateChange{Number: 6, State: hq.ChangeOpen, Branch: "badge", Standing: hq.ChangeStanding{Change: change}, Repos: []hq.ChangeRepo{{Repo: "appsdev"}}}
 		if pushed {
@@ -189,12 +193,23 @@ const (
 	corePushLater  = "4444444444444444444444444444444444444444"
 )
 
+// recordedStanding is HQ's recorded standing name (hqtest.Standing).
+func recordedStanding(t *testing.T, name string) hq.ChangeStanding {
+	t.Helper()
+	var standing hq.ChangeStanding
+	if err := json.Unmarshal([]byte(hqtest.Standing(t, name)), &standing); err != nil {
+		t.Fatal(err)
+	}
+	return standing
+}
+
 // corePushed is change #6 on badge, ready and clean, at head, carrying HQ's
 // push bringing main in after #5 merged when push is set.
-func corePushed(head string, push bool, behind bool) hq.MateChange {
-	c := hq.MateChange{Number: 6, State: hq.ChangeOpen, Branch: "badge", Revision: &hq.ChangeRevision{Heads: map[string]string{"appsdev": head}, State: hq.RevisionReady}, Standing: hq.ChangeStanding{Change: &hq.StandingSide{Kind: hq.StandingMergeable}}, Repos: []hq.ChangeRepo{{Repo: "appsdev", Head: &head}}}
+func corePushed(t *testing.T, head string, push bool, behind bool) hq.MateChange {
+	t.Helper()
+	c := hq.MateChange{Number: 6, State: hq.ChangeOpen, Branch: "badge", Revision: &hq.ChangeRevision{Heads: map[string]string{"appsdev": head}, State: hq.RevisionReady}, Standing: recordedStanding(t, "change.mergeable"), Repos: []hq.ChangeRepo{{Repo: "appsdev", Head: &head}}}
 	if behind {
-		c.Standing.Change.Notes = []string{hq.NoteMainMoved}
+		c.Standing = recordedStanding(t, "change.main-moved")
 	}
 	if push {
 		c.Repos[0].CorePush = &hq.CorePush{At: "2026-10-28T10:00:00Z", From: corePushFrom, Head: corePushMerge, Landed: 5, Squash: corePushSquash}
@@ -220,19 +235,19 @@ func TestHQChangeStanding_CorePushAtHead_SaidOnce(t *testing.T) {
 		never    []string
 		wantHead string
 	}{
-		{name: "at head, the checkout", now: corePushed(corePushMerge, true, false),
+		{name: "at head, the checkout", now: corePushed(t, corePushMerge, true, false),
 			want:  []string{line, ff, "in its dev service appsdev", "`-C /tmp/wt-badge`", "non-fast-forward", "nothing to describe again"},
 			never: []string{"git rebase", "--force", "behind main", "your own shell", "never over ssh", "/tmp/badge"}, wantHead: corePushMerge},
-		{name: "at head, leases of it", now: corePushed(corePushMerge, true, false), leases: []string{"boxpool-6", "hqpool-4"},
+		{name: "at head, leases of it", now: corePushed(t, corePushMerge, true, false), leases: []string{"boxpool-6", "hqpool-4"},
 			want: []string{line,
 				"`zcp git boxpool-6 fetch origin && zcp git boxpool-6 merge --ff-only origin/badge`",
 				"`zcp git hqpool-4 fetch origin && zcp git hqpool-4 merge --ff-only origin/badge`"},
 			never: []string{"in your own shell", "zcp git appsdev", "in its dev service"}, wantHead: corePushMerge},
-		{name: "at head, and main moved on past the squash", now: corePushed(corePushMerge, true, true),
+		{name: "at head, and main moved on past the squash", now: corePushed(t, corePushMerge, true, true),
 			want: []string{line, ff, "is behind main"}, wantHead: corePushMerge},
-		{name: "pushed past HQ's merge commit", now: corePushed(corePushLater, true, false), never: []string{"HQ brought main"}},
-		{name: "no corePush, in step", now: corePushed(corePushLater, false, false), never: []string{"HQ brought main"}},
-		{name: "no corePush, behind main", now: corePushed(corePushLater, false, true),
+		{name: "pushed past HQ's merge commit", now: corePushed(t, corePushLater, true, false), never: []string{"HQ brought main"}},
+		{name: "no corePush, in step", now: corePushed(t, corePushLater, false, false), never: []string{"HQ brought main"}},
+		{name: "no corePush, behind main", now: corePushed(t, corePushLater, false, true),
 			want: []string{`change #6 on "badge" is behind main and still merges cleanly`}, never: []string{"HQ brought main"}},
 	}
 	for _, tt := range tests {
@@ -352,7 +367,7 @@ func TestLeaseGroupChanges_CorePushAtHead_SaysItInEachLease(t *testing.T) {
 	views := []ops.LeaseView{{Alias: "hqpool-4", Branch: "mate-test-badge"}, {Alias: "boxpool-6", Branch: "mate-test-badge"}, {Alias: "hqpool-3", Branch: "pool-previews"}}
 	head, previews := corePushMerge, corePushLater
 	app := labApp
-	badge := corePushed(head, true, false)
+	badge := corePushed(t, head, true, false)
 	badge.Branch = "mate-test-badge"
 	state := &hq.MateFacts{AppID: &app, Changes: []hq.MateChange{badge,
 		{Number: 2, State: hq.ChangeOpen, Branch: "pool-previews", Revision: &hq.ChangeRevision{Heads: map[string]string{"appsdev": previews}, State: hq.RevisionReady}, Repos: []hq.ChangeRepo{{Repo: "appsdev", Head: &previews, Mergeability: hq.MergeClean}}}}}
@@ -395,7 +410,7 @@ func TestLeaseSyncRefusal_AfterHQsPush_NamesTheCause(t *testing.T) {
 			"Integrate origin/mate-test-badge in hqpool-4 over ssh, then sync again: zerops_lease action=sync lease=hqpool-4")
 	}
 	stateWith := func(push bool) func() hq.MateRead {
-		badge := corePushed(corePushMerge, push, false)
+		badge := corePushed(t, corePushMerge, push, false)
 		badge.Branch = "mate-test-badge"
 		return func() hq.MateRead {
 			return hq.HeardMateRead(hq.MateFacts{AppID: &app, Changes: []hq.MateChange{badge}})

@@ -10,15 +10,26 @@
       "body": {
         "change": {
           "standing": {
-            "draft": null,
+            "draft": {
+              "kind": "working"
+            },
             "change": null
           },
-          "may": null,
+          "may": [],
           "asks": false,
-          "next": null,
+          "next": {
+            "who": "mate",
+            "move": "describe"
+          },
           "open": null,
           "authorUserId": "alice",
-          "versions": null,
+          "revision": {
+            "heads": {},
+            "text": "da0814f687ddbc520b9a60ac99d4a91b8c6f6321aa0dbc8f6805a51de3d508c6",
+            "state": "working",
+            "head": null
+          },
+          "versions": [],
           "appId": "app",
           "number": 8,
           "mateProjectId": "project",
@@ -32,7 +43,28 @@
           "updatedAt": "2026-11-28T12:00:00Z",
           "ready": false,
           "comments": 0,
-          "repos": null
+          "repos": [
+            {
+              "repo": "code",
+              "head": null,
+              "mergedSha": null,
+              "landedHead": null,
+              "mergeability": "unknown",
+              "behind": false,
+              "mergeRoute": {
+                "via": "hq"
+              }
+            }
+          ],
+          "repo": "code",
+          "head": null,
+          "mergedSha": null,
+          "landedHead": null,
+          "mergeability": "unknown",
+          "behind": false,
+          "mergeRoute": {
+            "via": "hq"
+          }
         },
         "created": true
       }
@@ -115,15 +147,31 @@
       "status": 200,
       "body": {
         "standing": {
-          "draft": null,
+          "draft": {
+            "kind": "ready",
+            "note": "first version"
+          },
           "change": null
         },
-        "may": null,
+        "may": [],
         "asks": false,
-        "next": null,
+        "next": {
+          "who": [
+            "alice"
+          ],
+          "move": "accept"
+        },
         "open": null,
         "authorUserId": "alice",
-        "versions": null,
+        "revision": {
+          "heads": {
+            "code": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "text": "8fae9bc4273a181a23325a20ebd607ee65438d523109336db75f2d9d2a99a775",
+          "state": "ready",
+          "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "versions": [],
         "appId": "app",
         "number": 7,
         "mateProjectId": "project",
@@ -137,7 +185,28 @@
         "updatedAt": "2026-11-28T12:00:00Z",
         "ready": true,
         "comments": 0,
-        "repos": null
+        "repos": [
+          {
+            "repo": "code",
+            "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "mergedSha": null,
+            "landedHead": null,
+            "mergeability": "unknown",
+            "behind": false,
+            "mergeRoute": {
+              "via": "hq"
+            }
+          }
+        ],
+        "repo": "code",
+        "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "mergedSha": null,
+        "landedHead": null,
+        "mergeability": "unknown",
+        "behind": false,
+        "mergeRoute": {
+          "via": "hq"
+        }
       }
     },
     "state.change.unaccepted": {
@@ -476,6 +545,197 @@
       "state": "open",
       "title": "Work",
       "updatedAt": "2026-11-28T12:00:00Z"
+    },
+    "checks.failed-build": {
+      "route": "GET /api/mate/changes/{n}/checks",
+      "status": 200,
+      "body": {
+        "repos": [
+          {
+            "repo": "code",
+            "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "checks": []
+          }
+        ],
+        "previewBuild": {
+          "id": "build-4",
+          "number": 7,
+          "repos": [
+            {
+              "repo": "code",
+              "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "main": "dddddddddddddddddddddddddddddddddddddddd"
+            }
+          ],
+          "origin": "rebuild",
+          "version": 1,
+          "state": "failed",
+          "takeId": "take-4",
+          "parts": [
+            {
+              "repo": "code",
+              "part": "apistage",
+              "setup": "api",
+              "role": "changed",
+              "outcome": "failed",
+              "phase": "build"
+            }
+          ],
+          "at": "2026-11-28T12:00:00Z",
+          "repo": "code",
+          "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "main": "dddddddddddddddddddddddddddddddddddddddd"
+        },
+        "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "checks": []
+      }
+    },
+    "checks.log": {
+      "route": "GET /api/mate/changes/{n}/checks/{check}/log",
+      "status": 200,
+      "body": {
+        "check": {
+          "id": 1,
+          "name": "build",
+          "conclusion": "failure",
+          "url": "https://github.com/check/1"
+        },
+        "repo": "code",
+        "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "lines": 4,
+        "whole": true,
+        "selected": 1,
+        "entries": [
+          {
+            "n": 2,
+            "text": "failed"
+          }
+        ]
+      }
+    },
+    "finish.passed": {
+      "route": "POST /api/mate/preview-builds/{buildId}/finish",
+      "status": 200,
+      "body": {
+        "buildId": "build-5",
+        "state": "passed",
+        "version": 1
+      }
+    },
+    "close": {
+      "route": "POST /api/mate/changes/{n}/close",
+      "status": 200,
+      "body": {
+        "standing": {
+          "draft": null,
+          "change": {
+            "kind": "dropped",
+            "reason": "in Mate"
+          }
+        },
+        "may": [],
+        "asks": false,
+        "next": null,
+        "open": null,
+        "authorUserId": "alice",
+        "acceptedVersion": {
+          "number": 1,
+          "repos": [
+            {
+              "repo": "code",
+              "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "main": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "builtTree": "cccccccccccccccccccccccccccccccccccccccc",
+              "headRef": "refs/changes/7/versions/1/head",
+              "builtRef": "refs/changes/7/versions/1/built"
+            }
+          ],
+          "title": "Work",
+          "acceptedAt": "2026-11-28T12:00:00Z",
+          "acceptedBy": "alice",
+          "text": "8fae9bc4273a181a23325a20ebd607ee65438d523109336db75f2d9d2a99a775",
+          "body": "A description",
+          "buildId": "build-3",
+          "latestBuildId": "build-5",
+          "snapshot": {
+            "services": [],
+            "vaultDigest": "snapshot"
+          },
+          "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "main": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "builtTree": "cccccccccccccccccccccccccccccccccccccccc",
+          "headRef": "refs/changes/7/versions/1/head",
+          "builtRef": "refs/changes/7/versions/1/built"
+        },
+        "versions": [
+          {
+            "number": 1,
+            "heads": {
+              "code": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            },
+            "title": "Work",
+            "acceptedAt": "2026-11-28T12:00:00Z",
+            "acceptedBy": "alice",
+            "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        ],
+        "previewBuild": {
+          "id": "build-5",
+          "number": 7,
+          "repos": [
+            {
+              "repo": "code",
+              "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "main": "dddddddddddddddddddddddddddddddddddddddd"
+            }
+          ],
+          "origin": "rebuild",
+          "version": 1,
+          "state": "passed",
+          "parts": [
+            {
+              "repo": "code",
+              "part": "apistage",
+              "setup": "api",
+              "role": "changed",
+              "outcome": "ok"
+            }
+          ],
+          "at": "2026-11-28T12:00:00Z",
+          "repo": "code",
+          "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "main": "dddddddddddddddddddddddddddddddddddddddd"
+        },
+        "appId": "app",
+        "number": 7,
+        "mateProjectId": "project",
+        "title": "Work",
+        "body": "A description",
+        "state": "closed",
+        "openedAt": "2026-11-28T12:00:00Z",
+        "mergedAt": null,
+        "closedAt": "2026-11-28T12:00:00Z",
+        "closedByMate": true,
+        "updatedAt": "2026-11-28T12:00:00Z",
+        "ready": true,
+        "comments": 0,
+        "repos": [
+          {
+            "repo": "code",
+            "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "mergedSha": null,
+            "landedHead": null,
+            "mergeability": "clean",
+            "behind": false
+          }
+        ],
+        "repo": "code",
+        "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "mergedSha": null,
+        "landedHead": null,
+        "mergeability": "clean",
+        "behind": false
+      }
     }
   }
 }

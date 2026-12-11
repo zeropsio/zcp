@@ -1505,7 +1505,7 @@ func TestPreviewBuild_RBResumeSubmit_MissingCandidate_SubmitsOnTheTakenStages(t 
 					if finish.Outcome == hq.PreviewBuildUnavailable {
 						return previewTestAnswer(recordedReceipt(t, "finish.unavailable")), nil
 					}
-					return previewTestAnswer(recordedReceipt(t, "take.passed")), nil
+					return previewTestAnswer(recordedReceipt(t, "finish.passed")), nil
 				default:
 					return nil, fmt.Errorf("unexpected HQ request %s", req.URL.Path)
 				}
@@ -1571,7 +1571,7 @@ func TestPreviewBuild_RBUpdate_ATakeOfAnOlderZcp_IsReadByTheSameRows(t *testing.
 					return reply, nil
 				}
 				if tc.active {
-					return previewTestAnswer(recordedReceipt(t, "take.passed")), nil
+					return previewTestAnswer(recordedReceipt(t, "finish.passed")), nil
 				}
 				return previewTestAnswer(recordedReceipt(t, "finish.unavailable")), nil
 			})
@@ -1950,7 +1950,7 @@ func TestPreviewStage_RBPublicAccess_FinishReportsTheDeployedAddress(t *testing.
 					if finished.Outcome == hq.PreviewBuildUnavailable {
 						return previewTestAnswer(recordedReceipt(t, "finish.unavailable")), nil
 					}
-					return previewTestAnswer(recordedReceipt(t, "take.passed")), nil
+					return previewTestAnswer(recordedReceipt(t, "finish.passed")), nil
 				}
 				_, reply := previewAnswerProgress(t, req)
 				return reply, nil

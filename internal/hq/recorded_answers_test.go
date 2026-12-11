@@ -2,9 +2,12 @@ package hq
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -12,12 +15,29 @@ import (
 // unread are the fields HQ sends in its recorded answers that zcp reads with
 // no type: a path from the answer's top, "[]" for each element of an array.
 var unread = map[string][]string{
-	"open":                {"change.may", "change.asks", "change.next", "change.open", "change.authorUserId", "change.versions", "change.ready", "change.comments"},
-	"branch.":             {"change.may", "change.asks", "change.next", "change.open", "change.authorUserId", "change.versions", "change.ready", "change.comments", "change.repos[].mergeRoute", "change.mergeRoute", "change.repo", "change.head", "change.mergedSha", "change.landedHead", "change.mergeability", "change.behind", "change.revision.text", "change.revision.head"},
-	"edit.":               {"may", "asks", "next", "open", "authorUserId", "versions", "ready", "comments"},
+	"open":                prefixed("change.", changeUnread),
+	"branch.":             prefixed("change.", changeUnread),
+	"edit.":               changeUnread,
+	"close":               append(append([]string{"closedByMate", "previewBuild.repo", "previewBuild.head", "previewBuild.main"}, changeUnread...), prefixed("acceptedVersion.", acceptedUnread)...),
+	"checks.failed-build": {"head", "checks", "previewBuild.repo", "previewBuild.head", "previewBuild.main"},
 	"state.change.":       {"previewBuild.repo", "previewBuild.head", "previewBuild.main", "acceptedHead", "may", "asks", "next", "ready", "authorUserId", "repo", "head", "mergedSha", "landedHead", "mergeability", "behind", "revision.text", "revision.head"},
 	"state.previewBuild.": {"repo", "head", "main"},
 	"standings":           {"change.with", "change.repo"},
+}
+
+// changeUnread are the fields of HQ's change zcp reads with no type, in every
+// answer that carries the change as a Mate's branch read gives it.
+var changeUnread = []string{"may", "asks", "next", "open", "authorUserId", "versions", "ready", "comments", "repos[].mergeRoute", "mergeRoute", "repo", "head", "mergedSha", "landedHead", "mergeability", "behind", "revision.text", "revision.head"}
+
+// acceptedUnread are the fields of an Accepted version zcp reads with no type.
+var acceptedUnread = []string{"title", "acceptedAt", "acceptedBy", "text", "body", "buildId", "latestBuildId", "snapshot", "head", "main", "builtTree", "headRef", "builtRef", "repos[].main", "repos[].builtTree", "repos[].headRef", "repos[].builtRef"}
+
+func prefixed(prefix string, paths []string) []string {
+	out := make([]string, len(paths))
+	for i, path := range paths {
+		out[i] = prefix + path
+	}
+	return out
 }
 
 // reader is the type zcp reads HQ's recorded answer name of file with: the
@@ -38,8 +58,12 @@ func reader(file, name string, status int) any {
 		return &struct {
 			Change *Change `json:"change"`
 		}{}
-	case strings.HasPrefix(name, "edit."):
+	case strings.HasPrefix(name, "edit."), name == "close":
 		return &Change{}
+	case name == "checks.log":
+		return &CheckLogAnswer{}
+	case strings.HasPrefix(name, "checks."):
+		return &ChecksAnswer{}
 	case strings.HasPrefix(name, "state.change."):
 		return &MateChange{}
 	case strings.HasPrefix(name, "state.previewBuild."):
@@ -57,11 +81,22 @@ func TestRecordedAnswers_RADecode_IntoZcpsTypes(t *testing.T) {
 	if err != nil || len(paths) == 0 {
 		t.Fatalf("no recordings synced: %v", err)
 	}
+	pin, err := os.ReadFile("../../.mate-hq-ref")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pinned := strings.Split(strings.TrimSpace(string(pin)), "\n")[1:]
+	if len(pinned) != len(paths) {
+		t.Errorf(".mate-hq-ref lists %d copies, %d are synced: run scripts/sync-hq-recordings", len(pinned), len(paths))
+	}
 	for _, path := range paths {
 		file := strings.TrimSuffix(filepath.Base(path), ".json")
 		data, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if digest := fmt.Sprintf("%x  internal/hq/%s", sha256.Sum256(data), path); !slices.Contains(pinned, digest) {
+			t.Errorf("%s is not the copy scripts/sync-hq-recordings made of HQ's file at the pin (.mate-hq-ref)", path)
 		}
 		var recording struct {
 			Provenance struct {
