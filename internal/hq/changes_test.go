@@ -2,6 +2,7 @@ package hq
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net"
@@ -433,9 +434,13 @@ func TestClient_OpenChange_NamesTheAgentsBranch(t *testing.T) {
 	if _, err := client.OpenChange(t.Context(), "appdev", "Fix the login", "fix-login"); err != nil {
 		t.Fatal(err)
 	}
-	want := `{"branch":"fix-login","repo":"appdev","title":"Fix the login"}`
-	if len(*calls) != 1 || (*calls)[0].Body != want {
-		t.Errorf("calls = %+v, want one with body %s", *calls, want)
+	want := map[string]string{"branch": "fix-login", "repo": "appdev", "title": "Fix the login"}
+	if len(*calls) != 1 {
+		t.Fatalf("calls = %+v, want one", *calls)
+	}
+	var got map[string]string
+	if err := json.Unmarshal([]byte((*calls)[0].Body), &got); err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("body = %s (%v), want %v", (*calls)[0].Body, err, want)
 	}
 }
 
