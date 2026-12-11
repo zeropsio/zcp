@@ -5,8 +5,9 @@
 //
 //	go run ./scripts/sync-hq-recordings <mate-hq checkout> [<commit>]
 //
-// Given a commit (one on mate-hq's main), it pins that commit first. Each copy
-// must name mate-hq as its producer and keeps HQ's answers byte for byte; its
+// Given a commit (one on mate-hq's main), it pins that commit first. It
+// copies only the recordings zcp reads (read); HQ's folder also holds answers
+// only the Mate server reads. Each copy must name mate-hq as its producer and keeps HQ's answers byte for byte; its
 // provenance names only the producer and HQ's testing guide, since zcp is
 // public. Under the commit the pin lists each copy's sha256 as shasum writes
 // it, which internal/hq's RA-DECODE holds the copies to. A copy the pinned
@@ -34,6 +35,10 @@ const (
 	producer = "mate-hq"
 	guide    = "zeropsio/mate-hq:docs/architecture/testing.md"
 )
+
+// read are the recordings whose answers zcp reads: its change routes, the
+// change standings and the stage tier read.
+var read = []string{"changes.json", "recipe.json", "standings.json"}
 
 func main() {
 	if len(os.Args) < 2 || len(os.Args) > 3 {
@@ -65,12 +70,12 @@ func sync(checkout, commit string) (string, []string, error) {
 	}
 	var names []string
 	for path := range strings.FieldsSeq(string(listed)) {
-		if strings.HasSuffix(path, ".json") {
-			names = append(names, strings.TrimPrefix(path, recorded))
+		if name := strings.TrimPrefix(path, recorded); slices.Contains(read, name) {
+			names = append(names, name)
 		}
 	}
 	if len(names) == 0 {
-		return "", nil, fmt.Errorf("mate-hq %s holds no %s*.json", pin, recorded)
+		return "", nil, fmt.Errorf("mate-hq %s holds none of %s in %s", pin, strings.Join(read, ", "), recorded)
 	}
 	held := map[string][]byte{}
 	for _, name := range names {

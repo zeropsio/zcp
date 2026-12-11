@@ -67,7 +67,7 @@ Write table-driven `Test{Op}_{Scenario}_{Result}` cases and honor `testing.Short
 
 Use `e2e/recordings/` for Zerops response shapes. Write recordings with `go test ./e2e -tags e2e -run TestRecord` and decode them via `internal/platform`'s RC-DECODE. The zcp↔Mate seam's live install case is `TestMateInstall_Release_Serves`.
 
-What HQ answers a Mate's key is `internal/hq/hqtest/recordings/`: the answers HQ's own T1 writes (`zeropsio/mate-hq:docs/architecture/testing.md`, "Answers for zcp"), copied at the HQ commit `.mate-hq-ref` pins. Move the pin with `go run ./scripts/sync-hq-recordings <mate-hq checkout> [<commit>]`, never by editing a copy (the pin lists each copy's sha256, which RA-DECODE checks). Cases read them through `hqtest.Change`, `hqtest.Standing` and `hqtest.Recipe`; `internal/hq`'s RA-DECODE decodes every one strictly into zcp's types.
+What HQ answers a Mate's key is `internal/hq/hqtest/recordings/`: the answers HQ's own T1 writes that zcp reads (`zeropsio/mate-hq:docs/architecture/testing.md`, "Answers for zcp"), copied at the HQ commit `.mate-hq-ref` pins. Move the pin with `go run ./scripts/sync-hq-recordings <mate-hq checkout> [<commit>]`, never by editing a copy (the pin lists each copy's sha256, which RA-DECODE checks). Cases read them through `hqtest.Change`, `hqtest.Standing` and `hqtest.Recipe`; `internal/hq`'s RA-DECODE decodes every one strictly into zcp's types.
 
 `make check-changed` checks staged witness lines and lints affected packages before commit. Use `scripts/check-changed.sh --base <ref>` for a review range and `--plan` for its selection. `make lint-fast` and `make lint-local` lint all packages.
 
