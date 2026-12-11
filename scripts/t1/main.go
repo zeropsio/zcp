@@ -1,5 +1,5 @@
 // Command t1 is zcp's T1: it runs every unit case, and only those, and exits non-zero when one is
-// red, when the run takes longer than the budget, or when a unit id does not name exactly one case.
+// red or when a unit id does not name exactly one case.
 // scripts/gate calls it; run it from anywhere in a worktree:
 //
 //	go run ./scripts/t1
@@ -9,8 +9,9 @@
 // //go:build line whose second "_"-separated name segment equals the id without its hyphens,
 // compared case-insensitively (SV-READY names TestStandupVerdict_SVReady_…). Every id is mapped
 // before anything runs; one go test command selects the cases and reuses cached package results.
-// The budget counts the packages' own run time from go test's JSON stream, not compilation.
-// Everything goes to stderr; the last line is "T1: N cases, S.Ss".
+// It prints go test's CPU (user + sys, its test binaries included) and the wall time; neither is a
+// verdict, since on a shared machine both measure the machine. Everything goes to stderr; the last
+// line is "T1: N cases, CPU (user + sys) C.Cs, wall W.Ws".
 package main
 
 import (
@@ -25,18 +26,16 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/zeropsio/zcp/scripts/t1/unit"
 )
 
-const budgetSeconds = 30.0
-
 type event struct {
-	Action  string  `json:"Action"`  //nolint:tagliatelle // go test -json wire format
-	Package string  `json:"Package"` //nolint:tagliatelle // go test -json wire format
-	Test    string  `json:"Test"`    //nolint:tagliatelle // go test -json wire format
-	Output  string  `json:"Output"`  //nolint:tagliatelle // go test -json wire format
-	Elapsed float64 `json:"Elapsed"` //nolint:tagliatelle // go test -json wire format
+	Action  string `json:"Action"`  //nolint:tagliatelle // go test -json wire format
+	Package string `json:"Package"` //nolint:tagliatelle // go test -json wire format
+	Test    string `json:"Test"`    //nolint:tagliatelle // go test -json wire format
+	Output  string `json:"Output"`  //nolint:tagliatelle // go test -json wire format
 }
 
 func main() {
@@ -108,6 +107,7 @@ func runCases(root string, cases []unit.Case) error {
 	sort.Strings(dirs)
 
 	args := append([]string{"test", "-json", "-run", "^(" + strings.Join(names, "|") + ")$"}, dirs...)
+	started := time.Now()
 	cmd := exec.CommandContext(context.Background(), "go", args...)
 	cmd.Dir = root
 	cmd.Stderr = os.Stderr
@@ -121,7 +121,7 @@ func runCases(root string, cases []unit.Case) error {
 
 	output := map[string]*bytes.Buffer{} // package + "\x00" + test → its output
 	var failed []string
-	passed, elapsed := 0, 0.0
+	passed := 0
 	cachedPackages := 0
 	sc := bufio.NewScanner(stdout)
 	sc.Buffer(make([]byte, 0, 1<<16), 1<<24)
@@ -144,9 +144,7 @@ func runCases(root string, cases []unit.Case) error {
 			}
 			output[key].WriteString(e.Output)
 		case "pass", "fail":
-			if e.Test == "" {
-				elapsed += e.Elapsed
-			} else if e.Action == "pass" && !strings.Contains(e.Test, "/") {
+			if e.Test != "" && e.Action == "pass" && !strings.Contains(e.Test, "/") {
 				passed++
 			}
 			if e.Action == "fail" {
@@ -165,6 +163,8 @@ func runCases(root string, cases []unit.Case) error {
 		return fmt.Errorf("read go test output: %w", err)
 	}
 	waitErr := cmd.Wait()
+	wall := time.Since(started)
+	cpu := cmd.ProcessState.UserTime() + cmd.ProcessState.SystemTime()
 
 	var red []string
 	for _, f := range failed {
@@ -180,11 +180,7 @@ func runCases(root string, cases []unit.Case) error {
 		red = append(red, fmt.Sprintf("%d of %d cases passed", passed, len(cases)))
 	}
 	fmt.Fprintf(os.Stderr, "T1 cache hits: %d of %d packages\n", cachedPackages, len(dirs))
-	fmt.Fprintf(os.Stderr, "T1: %d cases, %.1fs\n", len(cases), elapsed)
-	if elapsed > budgetSeconds {
-		fmt.Fprintf(os.Stderr, "T1 over budget: %.1fs > %.0fs\n", elapsed, budgetSeconds)
-		red = append(red, "over budget")
-	}
+	fmt.Fprintf(os.Stderr, "T1: %d cases, CPU (user + sys) %.1fs, wall %.1fs\n", len(cases), cpu.Seconds(), wall.Seconds())
 	if len(red) > 0 {
 		return fmt.Errorf("red: %s", strings.Join(red, "; "))
 	}

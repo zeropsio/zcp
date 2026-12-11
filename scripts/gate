@@ -2,8 +2,8 @@
 # zcp's gate, the one place that says what green means for a change to land on main: the witness
 # check of origin/main..HEAD replays new witnesses and refuses new cases outside the units. The gate
 # also runs native lint of the packages that range affects, go vet (default and build-tagged), go
-# build and T1 (scripts/t1: every unit case and no other test, within
-# its budget). The three-platform build and the two-platform lint stay CI's. Run it from anywhere in
+# build and T1 (scripts/t1: every unit case and no other test; its time prints and never blocks).
+# The three-platform build and the two-platform lint stay CI's. Run it from anywhere in
 # a worktree:
 #
 #   scripts/gate
