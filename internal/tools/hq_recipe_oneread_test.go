@@ -13,6 +13,7 @@ import (
 // witness: internal/tools/hq_recipe.go | return groupRecipePass(ctx, client, httpClient, rt, stateDir, schemas, true).Line → if hqc, linked := openHQ(httpClient, rt); linked { hqc.ReadMate(hq.MatePartChanges) }; return groupRecipePass(ctx, client, httpClient, rt, stateDir, schemas, true).Line
 func TestGroupRecipeAtStart_RPOneRead_OneStateReadPerPass(t *testing.T) {
 	t.Parallel()
+	requireGitForLab(t)
 	tests := []struct {
 		name     string
 		declined bool
