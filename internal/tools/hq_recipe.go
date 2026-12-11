@@ -167,14 +167,11 @@ func GroupRecipeAtStart(ctx context.Context, client platform.Client, httpClient 
 // groupRecipeUnasked is a recipe pass nobody asked for — zcp's start in a
 // Mate, a tool call that changed what the recipe reads (RecipeFollower) — so
 // a proposal a person closed unmerged is not opened again here; bootstrap,
-// adopt and the agent's ask still propose it.
+// adopt and the agent's ask still propose it. It tells that from the pass's
+// one read of the Mate's state (composeGroupRecipePass): a pass with no pair
+// to compose from asks HQ nothing.
 func groupRecipeUnasked(ctx context.Context, client platform.Client, httpClient ops.HTTPDoer, rt runtime.Info, stateDir string, schemas *schema.Cache) string {
-	if hqc, linked := openHQ(httpClient, rt); linked {
-		if state, err := (changeTarget{Repo: hq.RecipeRepo}).readRecipeState(hqc.ReadMate(hq.MatePartChanges)); err == nil && recipeDeclinedAtStart(ctx, hqc, state) {
-			return ""
-		}
-	}
-	return reconcileGroupRecipe(ctx, client, httpClient, rt, stateDir, schemas)
+	return groupRecipePass(ctx, client, httpClient, rt, stateDir, schemas, true).Line
 }
 
 // recipeDeclinedAtStart is recipeDeclined before the start's pass composes
@@ -207,6 +204,20 @@ func groupRecipeOutcome(
 	stateDir string,
 	schemas *schema.Cache,
 ) recipeOutcome {
+	return groupRecipePass(ctx, client, httpClient, rt, stateDir, schemas, false)
+}
+
+// groupRecipePass is groupRecipeOutcome; an unasked pass (groupRecipeUnasked)
+// ends with nothing to say where a person declined the proposal.
+func groupRecipePass(
+	ctx context.Context,
+	client platform.Client,
+	httpClient ops.HTTPDoer,
+	rt runtime.Info,
+	stateDir string,
+	schemas *schema.Cache,
+	unasked bool,
+) recipeOutcome {
 	// A pass that stops before asking HQ anything takes no turn and writes
 	// nothing — every zcp start in a Mate is one — but one with no pair left
 	// to compose from records that nothing is required: no pass can check a
@@ -222,7 +233,7 @@ func groupRecipeOutcome(
 		return recipeOutcome{Line: recipePassHeldLine(err)}
 	}
 	defer release()
-	comp, early, ok := composeGroupRecipe(ctx, client, httpClient, rt, stateDir, schemas)
+	comp, early, ok := composeGroupRecipePass(ctx, client, httpClient, rt, stateDir, schemas, unasked)
 	if !ok {
 		if early.decided {
 			writeRecipeRecord(stateDir, recipeRequiredRecord{Required: early.Required})
@@ -491,12 +502,32 @@ func composeGroupRecipe(
 	stateDir string,
 	schemas *schema.Cache,
 ) (groupRecipeComposition, recipeOutcome, bool) {
+	return composeGroupRecipePass(ctx, client, httpClient, rt, stateDir, schemas, false)
+}
+
+// composeGroupRecipePass is composeGroupRecipe; for an unasked pass the same
+// read of the Mate's state first says whether a person declined the proposal
+// (recipeDeclinedAtStart), and then nothing composes and the outcome is empty.
+func composeGroupRecipePass(
+	ctx context.Context,
+	client platform.Client,
+	httpClient ops.HTTPDoer,
+	rt runtime.Info,
+	stateDir string,
+	schemas *schema.Cache,
+	unasked bool,
+) (groupRecipeComposition, recipeOutcome, bool) {
 	hqc, metas, blocked, ready := recipePassReady(client, httpClient, rt, stateDir)
 	if !ready {
 		return groupRecipeComposition{}, blocked, false
 	}
 
 	read := hqc.ReadMate(hq.MatePartApp, hq.MatePartRepos, hq.MatePartChanges)
+	if unasked {
+		if state, err := (changeTarget{Repo: hq.RecipeRepo}).readRecipeState(read); err == nil && recipeDeclinedAtStart(ctx, hqc, state) {
+			return groupRecipeComposition{}, recipeOutcome{}, false
+		}
+	}
 	repo, err := recipeRepository(ctx, hqc, read)
 	if err != nil {
 		return groupRecipeComposition{}, recipeOutcome{Line: fmt.Sprintf("the group recipe is not proposed yet (could not reach the recipe repository %q in HQ: %v) — retrying on the next pass.", hq.RecipeRepo, err)}, false
