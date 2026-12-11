@@ -185,6 +185,10 @@ leases are keyed by branch, so they never meet.
 - Describe each piece of work as its own draft, unless the person chose one
   Draft for them. Follow-ups continue that draft.
   Unrelated work starts with its own acquire (step 1).
+- A person in one-draft mode keeps all code work on one Draft: an acquire
+  of a new branch names the open change to continue. Lease its branch,
+  commit and push each finished piece there and describe it again; never
+  ask what new work builds on. After its merge, new work starts from main.
 - Before editing an open draft when `main` moved, in a lease of it run
   `zcp git <alias> fetch origin` then `zcp git <alias> merge origin/main`
   (for a repository outside this Mate's HQ, run those git commands over SSH).

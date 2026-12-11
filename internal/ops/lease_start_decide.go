@@ -81,6 +81,24 @@ func decideStart(candidates []hq.StartCandidate, setting string, request LeaseSt
 	}
 }
 
+// decideOneDraft starts the owner's new work in one-draft mode: the Mate's open
+// change in repo is continued on its branch, so a new branch is refused naming
+// it; with none open the work starts from main and nobody is asked.
+func decideOneDraft(read hq.MateRead, candidates []hq.StartCandidate, repo string) (leaseStartDecision, *LeaseStartOffer, error) {
+	own, err := read.Changes(repo)
+	if err != nil {
+		return leaseStartDecision{}, nil, leaseStartUnavailable(err.Error())
+	}
+	for _, c := range own {
+		if hq.ChangeIsOpen(c.State) && c.Branch != "" {
+			return leaseStartDecision{}, nil, platform.NewPlatformError(platform.ErrInvalidParameter,
+				fmt.Sprintf("The person works in one Draft: continue change #%d on its branch %s.", c.Number, c.Branch),
+				fmt.Sprintf("Acquire with branch=%q, commit and push the new work there, then describe the change again.", c.Branch))
+		}
+	}
+	return startOn(candidates, nil), nil, nil
+}
+
 func startCandidate(candidates []hq.StartCandidate, number int) int {
 	return slices.IndexFunc(candidates, func(c hq.StartCandidate) bool { return c.Number == number })
 }

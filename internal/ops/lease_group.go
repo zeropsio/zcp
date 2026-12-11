@@ -434,6 +434,9 @@ func planLeaseStart(ctx context.Context, source LeaseStartSource, remote, branch
 			request.Base = &topology.ChangeVersion{Number: c.Number, Version: c.AcceptedVersion}
 		}
 	}
+	if mode, _ := read.DraftMode(); mode == hq.DraftModeOneDraft && request.Base == nil && request.Combine == nil {
+		return decideOneDraft(read, candidates, repo)
+	}
 	var own []hq.MateChange
 	if request.Combine != nil {
 		var err error

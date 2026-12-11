@@ -51,7 +51,7 @@ func matePartOfFact(fact string) (MatePart, bool) {
 		return MatePartProblems, true
 	case "chief":
 		return MatePartChief, true
-	case "startCandidates", "newWorkStart":
+	case "startCandidates", "newWorkStart", "draftMode":
 		return MatePartStartCandidates, true
 	default:
 		return "", false
@@ -248,6 +248,11 @@ func (s MateState) StartCandidates(repo string) ([]StartCandidate, error) {
 
 func (s MateState) NewWorkStart() (string, error) {
 	return factOf(s, "newWorkStart", s.facts.NewWorkStart)
+}
+
+// DraftMode is the owner's draft mode when HQ names one (DraftModeOneDraft), else "".
+func (s MateState) DraftMode() (string, error) {
+	return factOf(s, "draftMode", s.facts.DraftMode)
 }
 
 // PreviewBuilds is the actionable list, oldest first.

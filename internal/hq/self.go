@@ -29,6 +29,9 @@ type MateFacts struct {
 	// StartCandidates is keyed by repository name, newest acceptance first.
 	StartCandidates map[string][]StartCandidate `json:"startCandidates"`
 	NewWorkStart    string                      `json:"newWorkStart"`
+	// DraftMode is the owner's draft mode when it is DraftModeOneDraft; "" otherwise
+	// and from an HQ that does not send it.
+	DraftMode string `json:"draftMode,omitempty"`
 	// PreviewBuilds is the actionable list, oldest first, in HQ's answer.
 	PreviewBuilds []PreviewBuild `json:"previewBuilds"`
 	// Problems are HQ's unresolved application findings, independent of changes.
@@ -60,9 +63,11 @@ type MateFacts struct {
 }
 
 const (
-	NewWorkAsk    = "ask"
-	NewWorkNewest = "newest"
-	NewWorkMain   = "main"
+	NewWorkAsk = "ask"
+	// DraftModeOneDraft keeps the owner's code work on one open Draft.
+	DraftModeOneDraft = "one-draft"
+	NewWorkNewest     = "newest"
+	NewWorkMain       = "main"
 )
 
 // StartCandidate is an open change's Accepted version that the owner can read.

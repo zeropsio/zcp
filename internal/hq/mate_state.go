@@ -267,6 +267,7 @@ func decodeMateFacts(fields map[string]json.RawMessage, state *MateState) {
 	decodeMateFact(state, fields, "inventoryBranches", &state.facts.InventoryBranches, false, true)
 	decodeMateFact(state, fields, "startCandidates", &state.facts.StartCandidates, false, true)
 	decodeMateFact(state, fields, "newWorkStart", &state.facts.NewWorkStart, false, true)
+	decodeMateFact(state, fields, "draftMode", &state.facts.DraftMode, false, true)
 	decodeMateFact(state, fields, "previewBuilds", &state.facts.PreviewBuilds, false, true)
 	decodeMateFact(state, fields, "problems", &state.facts.Problems, false, true)
 	decodeMateFact(state, fields, "mergeLimited", &state.facts.MergeLimited, false, false)

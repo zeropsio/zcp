@@ -143,6 +143,7 @@ func (r MateRead) App() (*string, error)         { return readOf(r, MateState.Ap
 func (r MateRead) Repos() ([]MateRepo, error)    { return readOf(r, MateState.Repos) }
 func (r MateRead) MergeLimited() (bool, error)   { return readOf(r, MateState.MergeLimited) }
 func (r MateRead) NewWorkStart() (string, error) { return readOf(r, MateState.NewWorkStart) }
+func (r MateRead) DraftMode() (string, error)    { return readOf(r, MateState.DraftMode) }
 func (r MateRead) Problems() ([]Problem, error)  { return readOf(r, MateState.Problems) }
 
 func (r MateRead) PreviewBuilds() ([]PreviewBuild, error) {
