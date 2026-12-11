@@ -21,6 +21,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -29,6 +31,7 @@ import (
 	"go/build/constraint"
 	"go/parser"
 	"go/token"
+	"io"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -39,6 +42,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 	"unicode"
 
 	"github.com/zeropsio/zcp/scripts/t1/unit"
@@ -521,6 +525,9 @@ type testEvent struct {
 type runner struct {
 	root string
 	env  []string
+	// cacheProg is the GOCACHEPROG argv of a mutated run without its own directory (serveCache);
+	// empty, a mutated run builds into the shared cache.
+	cacheProg []string
 }
 
 // testRun is one `go test -json` run: each test's final action and the output.
@@ -543,14 +550,22 @@ func (t testRun) tail(lines int) string {
 	return strings.Join(all[max(0, len(all)-lines):], "\n")
 }
 
-// goTest runs one package's selected tests.
-func (r runner) goTest(ctx context.Context, pkg, pattern, overlay string) (testRun, error) {
+// goTest runs one package's selected tests; with a cache directory, a mutated run's builds go
+// there instead of the shared cache.
+func (r runner) goTest(ctx context.Context, pkg, pattern, overlay, cache string) (testRun, error) {
 	args := []string{"test", "-short", "-count=1", "-json", "-run", pattern}
 	if overlay != "" {
 		args = append(args, "-overlay", overlay)
 	}
 	cmd := exec.CommandContext(ctx, "go", append(args, pkg)...) //nolint:gosec // argv, no shell
 	cmd.Dir, cmd.Env = r.root, r.env
+	if len(r.cacheProg) > 0 && cache != "" {
+		argv := make([]string, 0, len(r.cacheProg)+1)
+		for _, arg := range append(slices.Clone(r.cacheProg), cache) {
+			argv = append(argv, quoteArg(arg))
+		}
+		cmd.Env = append(slices.Clone(r.env), "GOCACHEPROG="+strings.Join(argv, " "))
+	}
 	out, err := cmd.Output()
 	var exitErr *exec.ExitError
 	if err != nil && !errors.As(err, &exitErr) {
@@ -601,7 +616,7 @@ func (r runner) replay(ctx context.Context, items []replayItem) (problems, notes
 	}
 	unmutated := map[string]testRun{}
 	for _, pkg := range sortedKeys(tops) {
-		if unmutated[pkg], err = r.goTest(ctx, pkg, "^("+strings.Join(tops[pkg], "|")+")$", ""); err != nil {
+		if unmutated[pkg], err = r.goTest(ctx, pkg, "^("+strings.Join(tops[pkg], "|")+")$", "", ""); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -637,6 +652,11 @@ func (r runner) replay(ctx context.Context, items []replayItem) (problems, notes
 }
 
 func (r runner) mutated(ctx context.Context, scratch, pkg string, item replayItem) (testRun, error) {
+	cache, err := os.MkdirTemp(scratch, "cache-")
+	if err != nil {
+		return testRun{}, fmt.Errorf("replay cache: %w", err)
+	}
+	defer os.RemoveAll(cache)
 	owner := filepath.Join(r.root, filepath.FromSlash(item.witness.owner))
 	original, err := os.ReadFile(owner)
 	if err != nil {
@@ -656,7 +676,7 @@ func (r runner) mutated(ctx context.Context, scratch, pkg string, item replayIte
 		if err := os.WriteFile(overlay, spec, 0o600); err != nil {
 			return testRun{}, fmt.Errorf("replay overlay: %w", err)
 		}
-		return r.goTest(ctx, pkg, runPattern(item.title), overlay)
+		return r.goTest(ctx, pkg, runPattern(item.title), overlay, cache)
 	}
 	info, err := os.Stat(owner)
 	if err != nil {
@@ -665,7 +685,7 @@ func (r runner) mutated(ctx context.Context, scratch, pkg string, item replayIte
 	if err := os.WriteFile(owner, changed, info.Mode().Perm()); err != nil {
 		return testRun{}, fmt.Errorf("replay mutate owner: %w", err)
 	}
-	run, runErr := r.goTest(ctx, pkg, runPattern(item.title), "")
+	run, runErr := r.goTest(ctx, pkg, runPattern(item.title), "", cache)
 	if err := os.WriteFile(owner, original, info.Mode().Perm()); err != nil {
 		return testRun{}, fmt.Errorf("replay restore %s: %w", item.witness.owner, err)
 	}
@@ -1040,7 +1060,11 @@ func run(ctx context.Context) (int, error) {
 			return slices.Contains(strings.Fields(local), name)
 		})
 		var notes []string
-		problems, notes, err = runner{root: g.root, env: env}.replay(ctx, items)
+		cacheProg, err := mutantCache(ctx, env)
+		if err != nil {
+			return 1, err
+		}
+		problems, notes, err = runner{root: g.root, env: env, cacheProg: cacheProg}.replay(ctx, items)
 		if err != nil {
 			return 1, err
 		}
@@ -1058,7 +1082,190 @@ func run(ctx context.Context) (int, error) {
 	return 0, nil
 }
 
+// mutantCache is the GOCACHEPROG argv prefix that keeps mutated builds out of the shared cache:
+// this program, serving that cache read-only. With the cache off there is nothing to keep clean.
+func mutantCache(ctx context.Context, env []string) ([]string, error) {
+	cmd := exec.CommandContext(ctx, "go", "env", "GOCACHE")
+	cmd.Env = env
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("go env GOCACHE: %w", err)
+	}
+	shared := strings.TrimSpace(string(out))
+	if shared == "" || shared == "off" {
+		return nil, nil
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return nil, fmt.Errorf("replay cache program: %w", err)
+	}
+	return []string{exe, cacheProgFlag, shared}, nil
+}
+
+// cacheProgFlag makes this program the GOCACHEPROG of one mutated run (serveCache).
+const cacheProgFlag = "--cacheprog"
+
+// cacheRequest and cacheResponse are the GOCACHEPROG protocol's messages (cmd/go/internal/cacheprog),
+// whose names are the go command's.
+//
+//nolint:tagliatelle // the go command's wire names
+type cacheRequest struct {
+	ID       int64  `json:"ID"`
+	Command  string `json:"Command"`
+	ActionID []byte `json:"ActionID"`
+	OutputID []byte `json:"OutputID"`
+	BodySize int64  `json:"BodySize"`
+}
+
+//nolint:tagliatelle // the go command's wire names
+type cacheResponse struct {
+	ID            int64      `json:"ID"`
+	Err           string     `json:"Err,omitempty"`
+	KnownCommands []string   `json:"KnownCommands,omitempty"`
+	Miss          bool       `json:"Miss,omitempty"`
+	OutputID      []byte     `json:"OutputID,omitempty"`
+	Size          int64      `json:"Size,omitempty"`
+	Time          *time.Time `json:"Time,omitempty"`
+	DiskPath      string     `json:"DiskPath,omitempty"`
+}
+
+type cacheEntry struct {
+	output []byte
+	size   int64
+	at     time.Time
+	path   string
+}
+
+// serveCache is the build cache of one mutated run: it reads the shared cache (the go command's
+// own directory format) and keeps every put in own, which the replay removes when the run ends.
+// A mutant's packages (about 100 MB per replay of internal/tools) never enter the cache every
+// later build reads, while everything the mutation leaves alone still comes from it.
+func serveCache(shared, own string, in io.Reader, out io.Writer) error {
+	w := bufio.NewWriter(out)
+	enc := json.NewEncoder(w)
+	reply := func(res cacheResponse) error {
+		if err := enc.Encode(res); err != nil {
+			return err
+		}
+		return w.Flush()
+	}
+	if err := reply(cacheResponse{KnownCommands: []string{"get", "put", "close"}}); err != nil {
+		return err
+	}
+	puts := map[string]cacheEntry{}
+	lines := bufio.NewReaderSize(in, 1<<20)
+	// The go command writes each request as a JSON line and a put's body as one base64 JSON string
+	// line after it; blank lines separate them.
+	next := func() ([]byte, error) {
+		for {
+			line, err := lines.ReadBytes('\n')
+			if line = bytes.TrimSpace(line); len(line) > 0 || err != nil {
+				return line, err
+			}
+		}
+	}
+	for {
+		var req cacheRequest
+		line, err := next()
+		if len(line) == 0 && errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err := json.Unmarshal(line, &req); err != nil {
+			return fmt.Errorf("cache request: %w", err)
+		}
+		res := cacheResponse{ID: req.ID}
+		switch req.Command {
+		case "get":
+			entry, ok := puts[hex.EncodeToString(req.ActionID)]
+			if !ok {
+				entry, ok = sharedEntry(shared, req.ActionID)
+			}
+			if !ok {
+				res.Miss = true
+				break
+			}
+			res.OutputID, res.Size, res.Time, res.DiskPath = entry.output, entry.size, &entry.at, entry.path
+		case "put":
+			var body []byte
+			if req.BodySize > 0 {
+				line, _ := next()
+				if len(line) < 2 || line[0] != '"' || line[len(line)-1] != '"' {
+					return fmt.Errorf("cache put body: not a JSON string")
+				}
+				body = make([]byte, base64.StdEncoding.DecodedLen(len(line)-2))
+				n, err := base64.StdEncoding.Decode(body, line[1:len(line)-1])
+				if err != nil {
+					return fmt.Errorf("cache put body: %w", err)
+				}
+				body = body[:n]
+			}
+			if int64(len(body)) != req.BodySize {
+				res.Err = fmt.Sprintf("put body is %d bytes, want %d", len(body), req.BodySize)
+				break
+			}
+			file := filepath.Join(own, hex.EncodeToString(req.OutputID)+"-d")
+			if err := os.WriteFile(file, body, 0o600); err != nil {
+				res.Err = err.Error()
+				break
+			}
+			puts[hex.EncodeToString(req.ActionID)] = cacheEntry{req.OutputID, req.BodySize, time.Now(), file}
+			res.DiskPath = file
+		case "close":
+			return reply(res)
+		default:
+			res.Err = "unknown command " + req.Command
+		}
+		if err := reply(res); err != nil {
+			return err
+		}
+	}
+}
+
+// sharedEntry reads an action's entry in the go command's cache directory: the index file
+// "<dir>/<aa>/<action>-a" holds "v1 <action> <output> <size> <unixnano>", the output is
+// "<dir>/<oo>/<output>-d". Anything else, or an output trimmed meanwhile, is a miss.
+func sharedEntry(dir string, action []byte) (cacheEntry, bool) {
+	id := hex.EncodeToString(action)
+	if len(id) < 2 {
+		return cacheEntry{}, false
+	}
+	data, err := os.ReadFile(filepath.Join(dir, id[:2], id+"-a"))
+	if err != nil {
+		return cacheEntry{}, false
+	}
+	fields := strings.Fields(string(data))
+	if len(fields) != 5 || fields[0] != "v1" || fields[1] != id || len(fields[2]) < 2 {
+		return cacheEntry{}, false
+	}
+	output, err := hex.DecodeString(fields[2])
+	size, sizeErr := strconv.ParseInt(fields[3], 10, 64)
+	nano, nanoErr := strconv.ParseInt(fields[4], 10, 64)
+	if err != nil || sizeErr != nil || nanoErr != nil {
+		return cacheEntry{}, false
+	}
+	file := filepath.Join(dir, fields[2][:2], fields[2]+"-d")
+	if info, err := os.Stat(file); err != nil || info.Size() != size {
+		return cacheEntry{}, false
+	}
+	return cacheEntry{output, size, time.Unix(0, nano), file}, true
+}
+
+// quoteArg quotes one GOCACHEPROG field for the go command's split (no escapes inside quotes).
+func quoteArg(s string) string {
+	if !strings.Contains(s, "'") {
+		return "'" + s + "'"
+	}
+	return "\"" + s + "\""
+}
+
 func main() {
+	if len(os.Args) == 4 && os.Args[1] == cacheProgFlag {
+		if err := serveCache(os.Args[2], os.Args[3], os.Stdin, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "check-witness: "+err.Error())
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	code, err := run(ctx)
 	stop()

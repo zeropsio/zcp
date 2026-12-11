@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -16,6 +17,19 @@ import (
 var fixtures string
 
 func TestMain(m *testing.M) {
+	// A mutated run starts this binary as its GOCACHEPROG; it records the puts it kept.
+	if len(os.Args) == 4 && os.Args[1] == cacheProgFlag {
+		err := serveCache(os.Args[2], os.Args[3], os.Stdin, os.Stdout)
+		if record := os.Getenv("CHECK_WITNESS_TEST_PUTS"); record != "" {
+			entries, _ := os.ReadDir(os.Args[3])
+			_ = os.WriteFile(record, []byte(strconv.Itoa(len(entries))), 0o600)
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
 	dir, err := os.MkdirTemp("", "check-witness-test-")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -234,6 +248,33 @@ func TestReplay_RuntimeReadOwner_RestoredByteIdentical(t *testing.T) {
 	}
 	if len(problems) != 0 || string(label) != "zcp" {
 		t.Fatalf("want TestLabel replayed red and label.txt restored to %q, got %q and %q", "zcp", problems, label)
+	}
+}
+
+// witness: scripts/check-witness.go | if len(r.cacheProg) > 0 && cache != "" { → if false && cache != "" {
+func TestReplay_WRCache_MutantBuildsIntoItsOwnCache(t *testing.T) {
+	root := fixtureModule(t)
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	puts := filepath.Join(t.TempDir(), "puts")
+	env := append(os.Environ(), "CHECK_WITNESS_TEST_PUTS="+puts)
+	cacheProg, err := mutantCache(t.Context(), env)
+	if err != nil || cacheProg == nil {
+		t.Fatalf("want a cache program over the shared cache, got %q, %v", cacheProg, err)
+	}
+	cacheProg[0] = exe
+	text := "calc/calc.go | return n * 2 → return n * 3"
+	w, _ := parseWitness(text)
+	run, err := runner{root: root, env: env, cacheProg: cacheProg}.mutated(t.Context(), t.TempDir(), "./calc",
+		replayItem{file: "calc/calc_test.go", title: "TestDouble", text: text, line: 5, witness: w})
+	if err != nil || !run.failedWithin("TestDouble") {
+		t.Fatalf("want the mutant red, got %v:\n%s", err, run.tail(15))
+	}
+	kept, err := os.ReadFile(puts)
+	if n, _ := strconv.Atoi(string(kept)); err != nil || n == 0 {
+		t.Fatalf("want the mutant's package kept in the run's own cache, got %q, %v", kept, err)
 	}
 }
 
