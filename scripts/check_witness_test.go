@@ -253,12 +253,12 @@ func TestReplay_RuntimeReadOwner_RestoredByteIdentical(t *testing.T) {
 }
 
 // witness: scripts/check-witness.go | if run.hung { → if false {
-func TestReplay_WRHung_LoopingMutantRedAtItsBound(t *testing.T) {
+func TestReplay_WRHung_LoopingMutantNotWitnessedAtItsBound(t *testing.T) {
 	// A one-second bound stands in for hungBound, so a looping mutant ends in a second.
 	second := func(time.Duration) time.Duration { return time.Second }
-	for _, tt := range []struct{ name, witness string }{
-		{"loops", "calc/calc.go | return n * 2 → for {}"},
-		{"wrong", "calc/calc.go | return n * 2 → return n * 3"},
+	for _, tt := range []struct{ name, witness, problem string }{
+		{"loops", "calc/calc.go | return n * 2 → for {}", "calc/calc_test.go:5: TestDouble witness \"calc/calc.go | return n * 2 → for {}\" is not witnessed: the mutation hangs the test binary past 1s, which is no assertion."},
+		{"wrong", "calc/calc.go | return n * 2 → return n * 3", ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			root := fixtureModule(t)
@@ -268,8 +268,12 @@ func TestReplay_WRHung_LoopingMutantRedAtItsBound(t *testing.T) {
 			}
 			problems, _, err := runner{root: root, env: os.Environ(), bound: second}.replay(t.Context(),
 				[]replayItem{{file: "calc/calc_test.go", title: "TestDouble", text: tt.witness, line: 5, witness: w}})
-			if err != nil || len(problems) != 0 {
-				t.Fatalf("want %q witnessed, got %q, %v", tt.witness, problems, err)
+			want := []string{}
+			if tt.problem != "" {
+				want = []string{tt.problem}
+			}
+			if err != nil || !slices.Equal(problems, want) {
+				t.Fatalf("want %q replayed with problems %q, got %q, %v", tt.witness, want, problems, err)
 			}
 		})
 	}

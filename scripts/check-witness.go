@@ -545,15 +545,18 @@ type testRun struct {
 // times its package's unmutated run, plus ten seconds. The mutated binary runs the unmutated
 // one's tests with one line changed, on the same machine under the same load, so a mutant that
 // still finishes takes about as long; the ten seconds cover a run of milliseconds. Without it a
-// mutant that loops runs to go test's own ten minutes and reads as no failure. A slow mutant that
-// would have finished counts as hung: its case did not pass, so it witnesses the line anyway.
+// mutant that loops runs to go test's own ten minutes and reads as no failure. A hung run is not
+// witnessed: a witness proves itself by failing an assertion, and a hang is none. Its miss: a
+// mutant that would have failed after the bound reads as hung, and its author picks a witness that
+// fails within it.
 func hungBound(unmutated time.Duration) time.Duration {
 	return 5*unmutated + 10*time.Second
 }
 
-// timedOut opens what the testing package prints when a binary outlives -timeout; test2json then
-// reports only the package's fail, never the running test's.
-const timedOut = "panic: test timed out after "
+// timedOut opens what ends a binary past -timeout: the testing package's panic or, for a binary
+// that hangs before its tests start (package init, TestMain), cmd/go's kill a minute later;
+// test2json then reports only the package's fail, never the running test's.
+var timedOut = []string{"panic: test timed out after ", "*** Test killed with "}
 
 func (t testRun) failedWithin(title string) bool {
 	for test, action := range t.actions {
@@ -615,7 +618,7 @@ func (r runner) goTest(ctx context.Context, pkg, pattern, overlay, cache string,
 		return testRun{}, fmt.Errorf("go test %s output: %w", pkg, err)
 	}
 	run.output = text.String()
-	run.hung = strings.Contains(run.output, timedOut)
+	run.hung = slices.ContainsFunc(timedOut, func(line string) bool { return strings.Contains(run.output, line) })
 	return run, nil
 }
 
@@ -667,7 +670,9 @@ func (r runner) replay(ctx context.Context, items []replayItem) (problems, notes
 			return nil, nil, err
 		}
 		if run.hung {
-			fmt.Fprintf(os.Stderr, "check-witness: replayed red, hung past %s: %s\n", bound.Round(time.Millisecond), where)
+			problems = append(problems, fmt.Sprintf(
+				"%s is not witnessed: the mutation hangs the test binary past %s, which is no assertion.",
+				where, bound.Round(time.Millisecond)))
 			continue
 		}
 		if run.failedWithin(item.title) {
