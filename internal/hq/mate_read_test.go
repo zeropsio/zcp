@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -344,5 +346,40 @@ func TestMateStateFile_MSChief_TheFileNamesTheChiefTheServerHolds(t *testing.T) 
 		if ok != tc.ok || (got == nil) != (tc.want == nil) || (got != nil && *got != *tc.want) {
 			t.Errorf("%s: chief %+v (%t), want %+v (%t)", tc.name, got, ok, tc.want, tc.ok)
 		}
+	}
+}
+
+// witness: internal/hq/identity.go | pooled:    strings.TrimSpace(getenv(EnvOrganisation)) == MatePoolOrganisation, → pooled:    false,
+func TestMateRead_MSPool_AnUnclaimedPoolItemAsksHQNothing(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, organisation string
+		asks               int
+	}{
+		{name: "unclaimed", organisation: MatePoolOrganisation},
+		{name: "claimed", organisation: "owner", asks: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var asked atomic.Int32
+			hqServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				asked.Add(1)
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = io.WriteString(w, `{"mate":{"rev":1,"projectId":"project"}}`)
+			}))
+			t.Cleanup(hqServer.Close)
+			env := map[string]string{EnvOrigin: hqServer.URL, EnvKey: "key", EnvProjectID: "project", EnvOrganisation: tc.organisation}
+			id := IdentityFrom(func(name string) string { return env[name] }, func() string { return "" })
+			read := id.ReadMate(MatePartApp)
+			if got := int(asked.Load()); got != tc.asks {
+				t.Fatalf("HQ asked %d times, want %d", got, tc.asks)
+			}
+			if tc.asks == 0 && (!errors.Is(read.Err(), ErrNoIdentity) || id.Key != "") {
+				t.Fatalf("an unclaimed pool item read %v holding a key %t; want no identity and no key", read.Err(), id.Key != "")
+			}
+			if tc.asks == 1 && read.Err() != nil {
+				t.Fatalf("a claimed item's read failed: %v", read.Err())
+			}
+		})
 	}
 }

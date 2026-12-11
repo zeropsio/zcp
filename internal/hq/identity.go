@@ -23,6 +23,14 @@ const (
 	EnvKey = "ZCP_API_KEY"
 	// EnvProjectID is the Zerops project this container belongs to.
 	EnvProjectID = "projectId"
+	// EnvOrganisation is the Zerops organisation the container's project is
+	// in now, as the platform's env store names it.
+	EnvOrganisation = "ZEROPS_ClientId"
+	// MatePoolOrganisation is Zerops' organisation holding the Mate pool's
+	// unclaimed items: a claim moves the project out of it into the
+	// claimer's organisation, under the same project id, and gives it its
+	// owner's key (spec-mate §3.3).
+	MatePoolOrganisation = "2DPFW9LDTre1FaUJDBA9fg"
 )
 
 // ErrNoIdentity is a container with nothing to present to HQ: no key, no
@@ -44,16 +52,26 @@ type Identity struct {
 	OrgID string
 	// State is the Mate's state, asked of HQ at each read.
 	State MateStateSource
+	// pooled is an unclaimed Mate pool item: its key, the pool
+	// organisation's, is never presented to HQ, so Key is empty.
+	pooled bool
 }
 
 // IdentityFrom reads the identity from getenv — in a container the live env
 // store, so a regenerated key is the one presented — with HQ's origin from
 // declared when getenv names none.
+// An unclaimed Mate pool item, whose store names the Mate pool's
+// organisation, presents no key: its key is the pool organisation's, which
+// HQ refuses as no Mate's, so the item asks HQ nothing until its claim.
 func IdentityFrom(getenv func(string) string, declared func() string) Identity {
 	id := Identity{
 		Origin:    strings.TrimRight(strings.TrimSpace(getenv(EnvOrigin)), "/"),
 		Key:       strings.TrimSpace(getenv(EnvKey)),
 		ProjectID: strings.TrimSpace(getenv(EnvProjectID)),
+		pooled:    strings.TrimSpace(getenv(EnvOrganisation)) == MatePoolOrganisation,
+	}
+	if id.pooled {
+		id.Key = ""
 	}
 	if id.Origin == "" {
 		id.Origin = strings.TrimRight(strings.TrimSpace(declared()), "/")
@@ -65,6 +83,8 @@ func IdentityFrom(getenv func(string) string, declared func() string) Identity {
 // check says what the identity lacks, or nil.
 func (id Identity) check() error {
 	switch {
+	case id.pooled:
+		return fmt.Errorf("%w: an unclaimed Mate pool item asks HQ nothing until its claim gives it its owner's key", ErrNoIdentity)
 	case id.Key == "":
 		return fmt.Errorf("%w: %s is not in its environment", ErrNoIdentity, EnvKey)
 	case id.ProjectID == "":

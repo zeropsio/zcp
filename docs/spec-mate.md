@@ -3600,7 +3600,10 @@ a span attribute.
   passes on a `401` it meets by asking HQ to recheck: `POST /api/mate/key-recheck` with the key in
   its usual header. HQ does not trust the caller; it runs one `/user/info` with that key at once (at most one
   recheck per key per minute) and on a definite refusal acts as for `key-refused`. A `403` does not
-  trigger that recheck.
+  trigger that recheck. An unclaimed Mate pool item carries the pool organisation's integration token as its key
+  until its claim, while its env store's `ZEROPS_ClientId` names the Mate pool's organisation: neither zcp nor
+  the Mate's server presents that key to HQ, which would refuse it `not_a_mate`, so the item asks HQ nothing; the
+  claim moves the project into its owner's organisation and writes the owner's key.
 - **The profile's observe credential** — a narrow personal authorization issued by HQ,
   delivered by Mate into `~/.zcp/hq/observe-credential`, and read by zcp at every use.
   Only the Observe route accepts it, presented with the current own-project native key (§3.6).
