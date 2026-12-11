@@ -67,8 +67,8 @@ const REGISTRY = {
   },
   "cursor": {
     id: "cursor", label: "Cursor CLI", suffix: "CURSOR", bin: "cursor-agent",
-    desc: "Runs cursor-agent with --force --approve-mcps — auto-allows commands/edits and auto-approves MCP servers",
-    opens: [{ mode: "terminal", command: "cursor-agent --force --approve-mcps" }],
+    desc: "Runs cursor-agent --always-approve — Grok Build's unified CLI; auto-approves all tool executions (deny rules still apply)",
+    opens: [{ mode: "terminal", command: "cursor-agent --always-approve" }],
   },
 };
 

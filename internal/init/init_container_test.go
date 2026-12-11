@@ -730,7 +730,7 @@ func TestRegisteredAdapters_EveryMateAgent(t *testing.T) {
 	for _, name := range zcpinit.RegisteredAdapterNames() {
 		registered[name] = true
 	}
-	for _, want := range []string{"claude-code", "codex", "gemini", "antigravity", "cursor", "grok", "opencode"} {
+	for _, want := range []string{"claude-code", "codex", "gemini", "antigravity", "grok", "opencode"} {
 		if !registered[want] {
 			t.Errorf("adapter %q not registered; got %v", want, zcpinit.RegisteredAdapterNames())
 		}

@@ -561,13 +561,9 @@ func TestRun_CursorProjectConfig_ScalarAllow_NormalizedPreserving(t *testing.T) 
 }
 
 // TestRun_CursorProjectConfig_ContainerMode_SkipsMCPJSON pins that
-// container mode writes ONLY .cursor/cli.json + .cursor/permissions.json
-// (project-scope permission grants) and never .cursor/mcp.json — MCP
-// registration in container mode has exactly one owner, the Cursor
-// adapter's ContainerInit writing user-scope ~/.cursor/mcp.json. A
-// project-scope copy would fork registration across two owners and risk
-// Cursor's project→global same-key-replaces-wholesale merge breaking the
-// env-forwarding entry the container adapter depends on.
+// container mode writes no Cursor project config at all: a container's
+// Cursor CLI is Grok Build's unified binary, which takes the zerops server
+// from ~/.grok/config.toml and reads none of these files.
 func TestRun_CursorProjectConfig_ContainerMode_SkipsMCPJSON(t *testing.T) {
 	// Not parallel — mutates HOME env var.
 	dir := t.TempDir()
@@ -579,14 +575,8 @@ func TestRun_CursorProjectConfig_ContainerMode_SkipsMCPJSON(t *testing.T) {
 		t.Fatalf("Run() error: %v", err)
 	}
 
-	if _, err := os.Stat(filepath.Join(dir, ".cursor", "cli.json")); err != nil {
-		t.Errorf(".cursor/cli.json should be created in container mode: %v", err)
-	}
-	if _, err := os.Stat(filepath.Join(dir, ".cursor", "permissions.json")); err != nil {
-		t.Errorf(".cursor/permissions.json should be created in container mode: %v", err)
-	}
-	if _, err := os.Stat(filepath.Join(dir, ".cursor", "mcp.json")); !os.IsNotExist(err) {
-		t.Error(".cursor/mcp.json should NOT be created in container mode (registration owner is user-scope ~/.cursor/mcp.json)")
+	if _, err := os.Stat(filepath.Join(dir, ".cursor")); !os.IsNotExist(err) {
+		t.Error(".cursor/ should NOT be created in container mode (Grok Build reads ~/.grok/config.toml)")
 	}
 }
 

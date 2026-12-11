@@ -334,7 +334,7 @@ tolerated — deliberately more forgiving than `ZCP_AUTHORING`'s exact `1`, beca
 into a service's env in the Zerops GUI, where a silently ignored value is indistinguishable from a
 broken feature. `zcp serve` reads it, with the container's identity, from the container's live env
 store before its own environment, so the zcp an agent's MCP client starts is the Mate's whatever
-environment that client passes on (Cursor's passes only the variables its config names): it never
+environment that client passes on (some pass only the variables their config names): it never
 recovers a conversation's interrupted bootstrap as a standalone zcp would.
 
 The governing rule is stated as a test, not as prose: **with the flag unset, a container running a
@@ -4870,8 +4870,9 @@ The five-value state is the welcome panel's matrix, `spec-welcome-mode.md §3`, 
 
 What zcp writes for agents: the `zerops` MCP server in OpenCode's `~/.config/opencode/opencode.json`,
 adding `zerops_*` as allowed only where it does not overrule the user's permission rules, and the
-project root's `AGENTS.md` in `instructions` (`TestOpenCode_*`); and zcp pre-approves the Zerops
-tools in Cursor's project config.
+project root's `AGENTS.md` in `instructions` (`TestOpenCode_*`); and the `zerops` MCP server in
+Grok Build's `~/.grok/config.toml`, with no permission rule, since a rule there would also hold
+for a crewmate, whose calls the Mate's crew gate answers.
 
 ### Invariants
 

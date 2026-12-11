@@ -94,7 +94,6 @@ func Run(baseDir string, rt runtime.Info, opts ...Option) error {
 		{"Skill roots", generateSkillRoots, "installed skills under that root are not discovered by agent sessions"},
 		{"Agent context (AGENTS.md + CLAUDE.md)", generateAgentContext, ""},
 		{"Permissions", generateSettingsLocal, "the agent prompts for permissions ZCP would have pre-approved"},
-		{"Cursor project config", generateCursorProjectConfig, "Cursor does not pick up the Zerops MCP server"},
 		{"Shell aliases", generateAliases, "the zcp shell aliases are missing"},
 		{"Guided skill", generateGuidedSkill, "guided mode has no skill to route into"},
 		{"Trusted domains (code-server)", generateTrustedDomains, "code-server asks for confirmation on links to zerops.io"},
@@ -120,6 +119,7 @@ func Run(baseDir string, rt runtime.Info, opts ...Option) error {
 		// Required: it is the local deliverable, and a local init is not a
 		// run.init command, so failing loudly costs no container start.
 		steps = append(steps, step{"MCP config", generateMCPConfig, ""})
+		steps = append(steps, step{"Cursor project config", generateCursorProjectConfig, "Cursor does not pick up the Zerops MCP server"})
 	}
 	// A Mate's steps that need its owner's key are `zcp mate configure`'s;
 	// a container started without the key runs them once the key arrives
@@ -690,11 +690,11 @@ func generateMCPConfig(baseDir string, _ runtime.Info) error {
 	return adapters.SaveJSONFileIndented(path, data)
 }
 
-// generateCursorProjectConfig writes project-scope Cursor CLI/IDE
-// permission + registration files, merge-aware and idempotent. Unlike
-// generateMCPConfig (local-only), this step runs in BOTH local and
-// container mode — Cursor's headless CLI reads project-scope permission
-// files regardless of where `zcp init` ran.
+// generateCursorProjectConfig writes project-scope Cursor IDE/CLI
+// permission + registration files, merge-aware and idempotent. Local mode
+// only, like generateMCPConfig: a container's Cursor CLI is Grok Build's
+// unified binary, which reads the zerops server from ~/.grok/config.toml
+// (the Grok adapter) and none of these files.
 //
 //  1. .cursor/cli.json — upserts "Mcp(<key>:*)" into permissions.allow so
 //     cursor-agent's per-tool-call gate pre-approves zerops_* tools. The
@@ -705,18 +705,13 @@ func generateMCPConfig(baseDir string, _ runtime.Info) error {
 //  2. .cursor/permissions.json — upserts "<key>:*" into mcpAllowlist
 //     (Cursor IDE's separate permission surface; user-scope + project-
 //     scope arrays are concatenated by Cursor, no override trap here).
-//  3. .cursor/mcp.json — LOCAL MODE ONLY. Container mode's single owner
-//     for MCP registration is user-scope ~/.cursor/mcp.json, written by
-//     the Cursor adapter's ContainerInit; a project-scope copy would fork
-//     registration across two owners (and risk Cursor's project→global
-//     same-key-replaces-wholesale merge breaking the env-forwarding entry
-//     the container adapter depends on).
+//  3. .cursor/mcp.json — registers the zerops server for the project.
 //
 // <key> and the mcp.json entry's command/args are derived from the
 // mcp-config.json template via parseMCPConfigTemplate — never a second
 // hardcoded "zerops" literal for the server identity. Malformed existing
 // JSON aborts the step (LoadJSONFile's error), never silently overwritten.
-func generateCursorProjectConfig(baseDir string, rt runtime.Info) error {
+func generateCursorProjectConfig(baseDir string, _ runtime.Info) error {
 	servers, err := parseMCPConfigTemplate()
 	if err != nil {
 		return err
@@ -734,12 +729,9 @@ func generateCursorProjectConfig(baseDir string, rt runtime.Info) error {
 	}
 
 	mcpPath := filepath.Join(baseDir, ".cursor", "mcp.json")
-	var mcpData map[string]any
-	if !rt.InContainer {
-		mcpData, err = adapters.LoadJSONFile(mcpPath)
-		if err != nil {
-			return err
-		}
+	mcpData, err := adapters.LoadJSONFile(mcpPath)
+	if err != nil {
+		return err
 	}
 
 	// Wrong-TYPE nodes at ZCP-written paths abort before any write —
@@ -759,10 +751,8 @@ func generateCursorProjectConfig(baseDir string, rt runtime.Info) error {
 	if err := ensureArraySlotShape(permPath, permData, "mcpAllowlist"); err != nil {
 		return err
 	}
-	if !rt.InContainer {
-		if err := ensureObjectShape(mcpPath, mcpData, "mcpServers"); err != nil {
-			return err
-		}
+	if err := ensureObjectShape(mcpPath, mcpData, "mcpServers"); err != nil {
+		return err
 	}
 
 	// permissions.deny is REQUIRED by Cursor's cli.json schema —
@@ -776,13 +766,11 @@ func generateCursorProjectConfig(baseDir string, rt runtime.Info) error {
 	for key, entry := range servers {
 		adapters.EnsureArrayContains(cliData, fmt.Sprintf("Mcp(%s:*)", key), "permissions", "allow")
 		adapters.EnsureArrayContains(permData, fmt.Sprintf("%s:*", key), "mcpAllowlist")
-		if !rt.InContainer {
-			adapters.ShallowMergeAtPath(mcpData, map[string]any{
-				"type":    "stdio",
-				"command": entry["command"],
-				"args":    entry["args"],
-			}, "mcpServers", key)
-		}
+		adapters.ShallowMergeAtPath(mcpData, map[string]any{
+			"type":    "stdio",
+			"command": entry["command"],
+			"args":    entry["args"],
+		}, "mcpServers", key)
 	}
 
 	if err := adapters.SaveJSONFileIndented(cliPath, cliData); err != nil {
@@ -791,10 +779,8 @@ func generateCursorProjectConfig(baseDir string, rt runtime.Info) error {
 	if err := adapters.SaveJSONFileIndented(permPath, permData); err != nil {
 		return fmt.Errorf("write %s: %w", permPath, err)
 	}
-	if !rt.InContainer {
-		if err := adapters.SaveJSONFileIndented(mcpPath, mcpData); err != nil {
-			return fmt.Errorf("write %s: %w", mcpPath, err)
-		}
+	if err := adapters.SaveJSONFileIndented(mcpPath, mcpData); err != nil {
+		return fmt.Errorf("write %s: %w", mcpPath, err)
 	}
 	return nil
 }

@@ -13,13 +13,19 @@ import (
 // name: [mcp_servers.zerops].
 const grokMCPServerKey = "zerops"
 
-// Grok implements Adapter for xAI's official grok CLI (native binary `grok`,
-// e.g. `grok 0.2.73`, subcommands agent/mcp/leader/…). The container template
-// is expected to install it once the Zerops multi-agent template rolls out;
-// until then Detect() returns false and the adapter no-ops gracefully.
+// Grok implements Adapter for Grok Build, the unified CLI (agent-host 2.x, one
+// binary answering to `grok`, `agent` and `cursor-agent`, installed into
+// ~/.grok; it replaced both xAI's grok CLI and the Cursor CLI). Detect() keys on
+// `grok`; without it the adapter no-ops gracefully.
+//
+// It writes no permission rule. A Mate answers Grok Build's permission asks
+// itself and a crewmate's through the crew's gate, which allows only some Zerops
+// tools: a rule here would apply to every session in every project, a
+// crewmate's included, and an allow wins over the ask the gate needs.
 //
 // Configuration target: ~/.grok/config.toml — grok's USER-scope config
-// (`grok mcp add -s user` writes here; `grok mcp list`/`doctor` read it).
+// (`grok mcp add -s user` writes here; `grok mcp list`/`doctor` read it;
+// Grok Build 2.0.15 reads the same table, `grok mcp add` writing it).
 // MCP servers live under `[mcp_servers.<name>]` tables — a name-keyed object,
 // NOT the array-of-{id,label,…} shape used by the unrelated superagent-ai
 // grok-cli (npm `grok-dev`). Live-verified 2026-07-03: grok reads config.toml

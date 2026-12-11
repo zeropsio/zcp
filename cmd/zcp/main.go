@@ -444,7 +444,7 @@ func runServe() int {
 func runServer(mcpStdout io.Writer, tel telemetry.Emitter) (*server.Server, error) {
 	// The container's identity and its gates are read through its live env
 	// store, so the zcp of an agent whose MCP launcher strips the environment
-	// (a crewmate under Cursor) is still the Mate's and still reaches HQ
+	// (an agent whose MCP launcher passes on only what its config names) is still the Mate's and still reaches HQ
 	// (docs/spec-mate.md §2.0).
 	getenv := mate.LiveLookup(mate.LiveEnvStorePath)
 	rtInfo := runtime.DetectFrom(getenv)

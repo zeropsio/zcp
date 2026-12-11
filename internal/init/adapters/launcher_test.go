@@ -33,15 +33,14 @@ import (
 //     tool executions" (deny rules + PreToolUse hooks still apply). Verified
 //     live on grok 0.2.73: `grok --yolo -p x` parses + runs (contrast: a bogus
 //     flag errors "unexpected argument"); grok's own docs use `--yolo`.
-//   - cursor:      `cursor-agent --force --approve-mcps` — Cursor CLI's
-//     interactive agent with `--force` (alias `--yolo`): "force allow
-//     commands unless explicitly denied" for shell/file edits, PLUS
-//     `--approve-mcps`: "automatically approve all MCP servers" — a
-//     separate axis from --force (server approval, not command approval).
-//     Per-tool-call approval within an approved server is covered by the
-//     project .cursor/cli.json Mcp(zerops:*) entry written by `zcp init`'s
-//     generateCursorProjectConfig step. Verified against live
-//     `cursor-agent --help` output (2026.07.01-41b2de7) + cursor.com/docs/cli.
+//   - cursor:      `cursor-agent --always-approve` — the Cursor CLI is Grok
+//     Build's unified binary (agent-host 2.x, which answers to grok, agent
+//     and cursor-agent). `--always-approve` auto-approves every tool
+//     execution, MCP tools included (deny rules and hooks still apply), and
+//     the zerops server in ~/.grok/config.toml starts without an approval.
+//     Verified on agent-host 2.0.15: `cursor-agent --always-approve` parses
+//     (a bogus flag errors "unexpected argument"); Grok Build's own guide
+//     documents the flag.
 //
 // Onboarding auto-submit finding (docs/spec-welcome-mode.md §5.1): a bare
 // positional prompt (`claude "Onboard me to Zerops."`) auto-submits as the
@@ -66,7 +65,7 @@ func TestBootstrapExtension_AgentCommandsPinned(t *testing.T) {
 		"codex":       "codex --dangerously-bypass-approvals-and-sandbox",
 		"antigravity": "agy --dangerously-skip-permissions",
 		"grok":        "grok --yolo",
-		"cursor":      "cursor-agent --force --approve-mcps",
+		"cursor":      "cursor-agent --always-approve",
 	}
 	for id, cmd := range wantCommands {
 		if !strings.Contains(tmpl, `"`+id+`"`) {
