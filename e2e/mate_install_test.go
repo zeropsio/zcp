@@ -1,6 +1,6 @@
 //go:build e2e
 
-// Tests for: e2e — the zcp↔Mate seam (docs/spec-mate.md §2.1c, §2.2): a
+// Tests for: e2e — the zcp↔Mate seam (docs/spec-mate.md §2.1c, docs/mate-contract.md): a
 // released Mate installs through zcp's real download → SHA-256 → install path
 // and boots `mate serve` under the zerops@mate unit with the launch
 // environment. The argv contract stays a unit test

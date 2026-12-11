@@ -27,7 +27,7 @@ type MateStateSource interface {
 
 // MateStatePath is the file the server replaces on each change of its link's
 // standing and on each Preview build, merge, ended change, closed preview and
-// wake HQ delivers (docs/spec-mate.md §2.8).
+// wake HQ delivers (docs/mate-contract.md).
 func MateStatePath() string {
 	return filepath.Join(runtime.HomeDir(), ".zcp", "hq", "state.json")
 }
@@ -64,7 +64,7 @@ func (s hqMateStateSource) Watch(ctx context.Context) (<-chan struct{}, error) {
 func (s hqMateStateSource) Named() MateStateNamed { return readMateStateNamed(s.file) }
 
 // MateStateNamed is what one version of the Mate's state file names
-// (docs/spec-mate.md §2.8): the IDs of the Preview
+// (docs/mate-contract.md): the IDs of the Preview
 // builds, merges, ended changes and closed previews HQ delivered, and HQ's
 // wakes of a change's previews, and whether a turn runs in the Mate (turn).
 // merges is whether the file names merges at all: one without `merged` is a
@@ -80,11 +80,11 @@ type MateStateNamed struct {
 }
 
 // Chief is the file's `chief`, the Chief value the Mate's server holds from
-// its link (docs/spec-mate.md §2.8): nil for none. ok is false when the file
+// its link (docs/mate-contract.md): nil for none. ok is false when the file
 // carries none, and then only HQ says which Chief the Mate answers to.
 func (n MateStateNamed) Chief() (chief *Chief, ok bool) { return n.chief, n.chiefs }
 
-// MateTurn is the state file's `turn` (docs/spec-mate.md §2.8): whether a
+// MateTurn is the state file's `turn` (docs/mate-contract.md): whether a
 // turn runs in the Mate now, and when that last changed.
 type MateTurn struct {
 	Running bool
@@ -153,7 +153,7 @@ func readMateStateNamed(path string) MateStateNamed {
 }
 
 // ReadMateLink is the link's standing the state file at path names: `link`
-// and `reason` (docs/spec-mate.md §2.8), both "" when there is no file or zcp
+// and `reason` (docs/mate-contract.md), both "" when there is no file or zcp
 // cannot read it.
 func ReadMateLink(path string) (link, reason string) {
 	raw, err := os.ReadFile(path)

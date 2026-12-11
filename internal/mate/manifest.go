@@ -16,7 +16,7 @@ import (
 
 const (
 	// SupportedContract is the zcp<->mate contract number this build drives
-	// (spec-mate.md §2.8, C-1...C-6). A manifest declaring a different
+	// (docs/mate-contract.md). A manifest declaring a different
 	// number is refused before any download — the one case where an old zcp
 	// deliberately stays on the mate it has. Contract 2 is the project key:
 	// the Mate links to HQ with it instead of an enrollment.
@@ -38,7 +38,7 @@ const (
 	// file writer used by strict HQ reads. 0.16.54 is the first rev 7
 	// release: it answers HQ's tokened tickets; an older Mate is refused
 	// every ticket by rev 7 HQ. 0.16.154 keeps the link's Mate state in the
-	// file zcp reads (§2.8). 0.16.195 is the first release that keeps no
+	// file zcp reads (docs/mate-contract.md). 0.16.195 is the first release that keeps no
 	// member list: it makes no member search at Zerops and sends HQ no
 	// person hint (docs/spec-mate.md §3.13), and no longer passes --refresh.
 	// 0.16.533 is the first with the fenced exit and the candidate's closed
@@ -119,7 +119,7 @@ func lastReadPath() string { return filepath.Join(Prefix(), lastReadFileName) }
 
 // ContractMismatchError reports a manifest declaring a contract number this
 // zcp build does not know — refused before any download (spec-mate.md
-// §2.1c, §2.8).
+// §2.1c; docs/mate-contract.md).
 type ContractMismatchError struct {
 	Manifest  int
 	Supported int

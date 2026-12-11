@@ -531,7 +531,7 @@ func runServer(mcpStdout io.Writer, tel telemetry.Emitter) (*server.Server, erro
 
 // chiefAccess reports whether this project is the Chief: as the Mate's state
 // file names it, and as HQ answers only when the file carries no `chief`
-// (docs/spec-mate.md §2.8, §2.11).
+// (docs/mate-contract.md; docs/spec-mate.md §2.11).
 func chiefAccess(id hq.Identity, stderr io.Writer) bool {
 	if id.ProjectID == "" || id.Key == "" {
 		return false

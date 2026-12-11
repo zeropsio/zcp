@@ -72,7 +72,7 @@ func TestMergeMateEnv_OrderAndPrecedence(t *testing.T) {
 
 // TestMergeMateEnv_StoreNamesTheSubdomain_ServerGetsItsPublicOrigin pins zcp's
 // half of the HQ link: the server presents the platform's zeropsSubdomain as
-// its public origin (spec-mate §2.8), and nothing but this merge carries it
+// its public origin (docs/mate-contract.md), and nothing but this merge carries it
 // into mate's environment — the unit's own carries none.
 func TestMergeMateEnv_StoreNamesTheSubdomain_ServerGetsItsPublicOrigin(t *testing.T) {
 	t.Parallel()

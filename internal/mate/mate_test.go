@@ -64,7 +64,7 @@ func TestServeArgv_CwdIsPositional(t *testing.T) {
 	}
 }
 
-// contract1Flags is C-2's literal flag list (spec-mate.md §2.8): what
+// contract1Flags is C-2's literal flag list (docs/mate-contract.md): what
 // `mate serve` accepts under contract 1. zcp asserts ServeArgv never emits a
 // flag outside this list; the fork's own CI asserts the mirror — that
 // `mate serve --help` advertises every one of them — so the two repositories
@@ -142,7 +142,7 @@ func TestEnvLines(t *testing.T) {
 	}
 }
 
-// TestEnvContract_KeysAreTheSpecList pins C-3/§2.3: exactly these two keys,
+// TestEnvContract_KeysAreTheSpecList pins C-3 (docs/mate-contract.md): exactly these two keys,
 // spelled exactly this way, are the environment contract — a rename here is a
 // two-repo break the fork's ZeropsEnvironment reader would silently stop
 // recognising.

@@ -23,7 +23,7 @@ const (
 	StageMate Stage = "mate"
 )
 
-// The link's standing as the state file names it (docs/spec-mate.md §2.8):
+// The link's standing as the state file names it (docs/mate-contract.md):
 // the values StageOf reads.
 const (
 	linkLinked       = "linked"
@@ -34,7 +34,7 @@ const (
 
 // StageOf is the one derivation of the stage: flag is ZCP_MATE_ENABLED, up
 // whether the server accepted commands in this start (its boot file), link
-// and reason the link's standing its state file names (§2.8).
+// and reason the link's standing its state file names (docs/mate-contract.md).
 func StageOf(flag, up bool, link, reason string) Stage {
 	switch {
 	case !flag:

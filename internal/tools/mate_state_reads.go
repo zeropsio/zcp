@@ -9,7 +9,7 @@ import (
 )
 
 // ShareMateState is the Mate's service's one watch of the state file its
-// server replaces (docs/spec-mate.md §2.8). It asks HQ for the Mate's state
+// server replaces (docs/mate-contract.md). It asks HQ for the Mate's state
 // once at its start, and once at each replacement of the file that names a
 // delivery the file of its last read HQ answered did not
 // (hq.MateStateNamed.Moved), and hands that one read to every reader: the dev

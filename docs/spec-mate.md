@@ -99,7 +99,7 @@ No fact is keyed by a process or by the thread that carried it.
 Touchpoints between mate and zcp, closed list:
 
 - the envelope carried in tool results (§1);
-- the Mate's lifecycle (§2.1): zcp starts the server with its configuration (§2.3, §2.8) and stops
+- the Mate's lifecycle (§2.1): zcp starts the server with its configuration (`docs/mate-contract.md`) and stops
   it; asks it "may I restart you now?" on its loopback updater (§2.1d: yes stops intake and, without a
   restart, reopens after a bound; not now); and observes its process, its boot file
   (`ZCP_MATE_BOOT_FILE`) and its version on the local port (§2.1a). The server refuses to start on
@@ -111,7 +111,7 @@ Touchpoints between mate and zcp, closed list:
   `zcp lease acquire` (a crew writer's copy, `docs/spec-workflows.md` §8 DP-39),
   `zcp lease release --lease-id <id> --json` (a crew writer's copy at removal, DP-40, or one bound
   lease on archive, DP-35),
-  `zcp lease task --lease-id <id> --task <taskId> --json` (a task's lease at binding, §2.8),
+  `zcp lease task --lease-id <id> --task <taskId> --json` (a task's lease at binding, `docs/mate-contract.md`),
   `zcp lease release --branch` (branch release, `docs/spec-workflows.md` §8 DP-35),
   `zcp where [--lease <alias>]... --json` (at a run's start, §2.8c), and `zcp git <host> ls-remote` for a checkout's remote
   health, run in the Mate's container, never by git in the dev service (§6.8), and, run there too for a
@@ -133,9 +133,9 @@ Touchpoints between mate and zcp, closed list:
   checks variable names only), and the
   `/var/www/<host>` sshfs layout (§6.1);
 - files the Mate writes and zcp reads:
-  `~/.zcp/hq/observe-credential` for Observe (§2.8; zcp
+  `~/.zcp/hq/observe-credential` for Observe (`docs/mate-contract.md`; zcp
   `internal/hq/observe_credential.go`); `~/.zcp/hq/state.json`, whose named moves wake zcp's Mate
-  service and whose `turn` says whether the Mate runs a turn (§2.8; zcp `internal/hq/mate_state.go`);
+  service and whose `turn` says whether the Mate runs a turn (`docs/mate-contract.md`; zcp `internal/hq/mate_state.go`);
   and `~/.zcp/hq/state.lock`, held by `zcp service start mate` while it supervises the server.
 
 Anything else is a violation and needs this section changed first.
@@ -144,7 +144,7 @@ Anything else is a violation and needs this section changed first.
 
 | ID | Invariant |
 |---|---|
-| MA-6 | The Mate server spawns `zcp` with no argv outside the closed list `mate status`, `mate update` (§2.9 MU-2), `mate configure` (§2.1: once the key arrives in a Mate started without it, gated on the first zcp release with it), `studio console serve`, `version`, `lease release --branch <branch> [--repo <repo URL>] --json` (`docs/spec-workflows.md` §8 DP-35, available from zcp 9.223.0), `lease acquire --pool <pool> --branch <branch> [--repo <repo URL>] --json` (DP-39: a crew writer's copy, at Apply, gated on `zcp version` ≥ the first release with it), `lease release --lease-id <id> --json` (DP-35 and DP-40, versioned in §6.3), `lease task --lease-id <id> --task <taskId> --json` (§2.8: at binding a task's lease, gated on the first zcp release with it), `where [--lease <alias>]... --json` (§2.8c, versioned in W-5), `inventory --json` (§2.8d: gated on `inventory`), `git <host> ls-remote` (§6.8: a checkout's remote health, run in the Mate's container), run there too for a crew run that works in an open Draft, on `<alias>`, a lease alias a crew writer's copy holds (DP-39) or the Mate's own lease of that Draft's branch: `git <alias> fetch origin refs/heads/<branch>` (to bring the copy to the Draft's head before the run's first task there, and the Mate's own copy to each head handed to the Draft during the run), `git <alias> fetch origin --stdin` (the object ids on stdin of the file contents the copy's blobless clone lacks for that head, in one call before its tree moves there; at most §6.8's 1 MiB of stdin) and `git <alias> push origin <commit>:refs/heads/<branch>` (a crew writer's copy only: to hand a landing's head, and the run's verified head at finish, into the Draft's branch, DP-33, never forced: no `--force`, `--force-with-lease`, `-f` or `+` refspec, and a push Git refuses as non-fast-forward is the answer). mate lint rule `t3code/zcp-verb-list`. |
+| MA-6 | The Mate server spawns `zcp` with no argv outside the closed list `mate status`, `mate update` (§2.9 MU-2), `mate configure` (§2.1: once the key arrives in a Mate started without it, gated on the first zcp release with it), `studio console serve`, `version`, `lease release --branch <branch> [--repo <repo URL>] --json` (`docs/spec-workflows.md` §8 DP-35, available from zcp 9.223.0), `lease acquire --pool <pool> --branch <branch> [--repo <repo URL>] --json` (DP-39: a crew writer's copy, at Apply, gated on `zcp version` ≥ the first release with it), `lease release --lease-id <id> --json` (DP-35 and DP-40, versioned in §6.3), `lease task --lease-id <id> --task <taskId> --json` (`docs/mate-contract.md`: at binding a task's lease, gated on the first zcp release with it), `where [--lease <alias>]... --json` (§2.8c, versioned in W-5), `inventory --json` (§2.8d: gated on `inventory`), `git <host> ls-remote` (§6.8: a checkout's remote health, run in the Mate's container), run there too for a crew run that works in an open Draft, on `<alias>`, a lease alias a crew writer's copy holds (DP-39) or the Mate's own lease of that Draft's branch: `git <alias> fetch origin refs/heads/<branch>` (to bring the copy to the Draft's head before the run's first task there, and the Mate's own copy to each head handed to the Draft during the run), `git <alias> fetch origin --stdin` (the object ids on stdin of the file contents the copy's blobless clone lacks for that head, in one call before its tree moves there; at most §6.8's 1 MiB of stdin) and `git <alias> push origin <commit>:refs/heads/<branch>` (a crew writer's copy only: to hand a landing's head, and the run's verified head at finish, into the Draft's branch, DP-33, never forced: no `--force`, `--force-with-lease`, `-f` or `+` refspec, and a push Git refuses as non-fast-forward is the answer). mate lint rule `t3code/zcp-verb-list`. |
 | MA-7 | The Mate server sends `ZCP_API_KEY` only to HQ, in the first frame of its link, and to Zerops for project and organisation reads and flag writes (§3.13, §8.1); it never forwards it anywhere else. |
 
 ## 1. Envelope on the wire
@@ -418,7 +418,7 @@ remove — so a container that never had mate prints not one extra line (§2.0).
 
 1. **Refuse without a project.** `runtime.Info.ProjectID` empty ⇒ degrade — a non-empty project id
    is the sole signal the server binds to a Zerops project.
-2. **Environment.** `~/.zcp/mate.env` rewritten (mode 0600) every boot — §2.3. The server reads it
+2. **Environment.** `~/.zcp/mate.env` rewritten (mode 0600) every boot — `docs/mate-contract.md`. The server reads it
    at its next start.
 3. **Unit.** `mate.UnitFilePath` absent ⇒ `sudo -E zsc unit create --enable=false --start=false mate
    "zcp service start mate"`; every enabled init then runs `sudo systemctl disable
@@ -439,11 +439,16 @@ is none), is the idempotency check.
 Nothing in prepare or start needs the Mate's key: a container imported with `ZCP_MATE_ENABLED` on and
 no `ZCP_API_KEY` installs and starts its Mate, and the server waits for its owner's key without
 dialling HQ. **Configure** (`zcp mate configure`) holds the container's steps that need the key: the
-project variable sharing (C-14). Each is idempotent, so a second run changes nothing. It reads the key
+project variable sharing (C-14): it reads the project's `envIsolation` once and, when it does not
+admit the container (`service@<container>` or `none`), updates the entry with the Mate's own key,
+adding `service@<container>` and keeping every other rule, and prints the one change; a
+`-service@<container>` rule is someone's choice and stays, as does every service's own value. A
+refusal is printed once, the start completes and nothing retries; the data console then answers
+`no_credentials`. A container that is no Mate never asks. Each step is idempotent, so a second run changes nothing. It reads the key
 from the live env store as it is at the run; without one it does nothing and exits 1. `zcp init` runs
 it, best-effort, as its step **Mate configuration (zcp mate configure)** before prepare, and a
 container started without its key says so in that step. In a Mate started without its key, the
-server, which hears the key arrive (§2.8 `no_key`), may run `zcp mate configure` once it holds the
+server, which hears the key arrive (its link's reason `no_key`, `docs/mate-contract.md`), may run `zcp mate configure` once it holds the
 key (MA-6). Container-only, with `ZCP_MATE_ENABLED` on.
 
 ### 2.1a The start job — the version to run
@@ -558,7 +563,7 @@ moves or restores the server's state.
 contract, updateAvailable, updater, zcp}` — the one reader of "is there a newer
 mate" in the whole product. **`stage`** is where the container stands on its way to being a Mate,
 derived at each status by `mate.StageOf` from `ZCP_MATE_ENABLED` in the live env store, the boot
-file's `readyAt` and the state file's `link` and `reason` (§2.8), and never stored: `plain` (the
+file's `readyAt` and the state file's `link` and `reason` (`docs/mate-contract.md`), and never stored: `plain` (the
 flag is off), `installing` (the server has not accepted commands in this start, or its state file
 says `stopped`), `mate` (`linked`), `unclaimed` (`no_key`: installed, waiting for its owner's key),
 `refused` (`key_refused`), else `linking` (a key, no open link: `starting`, `closed`, any other
@@ -638,7 +643,7 @@ recorded in `~/.zcp/mate/manifest.json`, which only `zcp mate status --local` re
 
 | Check | Rule |
 |---|---|
-| `contract` | must equal `mate.SupportedContract` (today `2` = C-1…C-12 in §2.8 and §2.8a). A manifest declaring a contract zcp does not know is refused with a message naming both numbers — the one case where an old zcp deliberately stays on the mate it has. |
+| `contract` | must equal `mate.SupportedContract` (today `2` = C-1…C-16 in `docs/mate-contract.md`). A manifest declaring a contract zcp does not know is refused with a message naming both numbers — the one case where an old zcp deliberately stays on the mate it has. |
 | `version` | must be ≥ `mate.MinimumMateVersion`, the oldest release zcp still drives (moves only when a contract fact changes; 0.16.533, the first with the in-place updater's `exit` (§2.1e); 0.16.195 was the first release that keeps no member list (§3.13); 0.16.54 was the first rev 7 release, which answers HQ's tokened tickets). A manifest below it is refused, and so is a recorded one under `status --local`: the record holds what an earlier zcp checked against its own floor. |
 | `sha256` | the downloaded tarball must match it — damage detection, nothing more. |
 
@@ -653,7 +658,7 @@ the workflow can sign with that key.
 **What moved out of zcp.** `PinnedVersion`, `PinnedSHA256`, `ReleaseAssetName`, `ReleaseURL`,
 `scripts/mate-pin.sh` and the `serve --help` golden are gone. The flag contract (C-2) is now tested
 where it changes: the fork's CI asserts that `mate serve --help` advertises every flag of contract 2
-(the list in §2.8), and a flag added on either side goes through a contract bump, not a pin move.
+(C-2 in `docs/mate-contract.md`), and a flag added on either side goes through a contract bump, not a pin move.
 
 **Release order is Mate first.** Publish the stable Mate artifact and `stable.json` before
 releasing a zcp that raises `MinimumMateVersion` or changes `SupportedContract`. Both the local
@@ -828,7 +833,7 @@ admission, so zcp never probes for them.
   loop the server checks that `bootId` is its own boot id and that the drain it answered `drained:
   true` still holds (not cancelled, not past its deadline, not reopened); if both hold it latches
   `exiting` (admission closed for good in this process, no cancel or drain reopens it), answers
-  `200 {protocol: 2, exiting: true}` and then shuts down gracefully (§2.2's stop path: stores closed),
+  `200 {protocol: 2, exiting: true}` and then shuts down gracefully (the contract's stop, `docs/mate-contract.md`: stores closed),
   exiting with status 0. Otherwise it answers `409 {protocol: 2, exiting: false, why}` and changes
   nothing. A second `exit` while exiting answers the same 200. The updater watches the unit until the
   process has ended and systemd holds off its next start (`auto-restart`), then restarts it at once:
@@ -878,62 +883,17 @@ admission, so zcp never probes for them.
 
 ### 2.2 The supervised process
 
-`zcp service start mate` runs `mate.ServeArgv(bin)` — never `npx` (resolving the package
-at every start cost 58 s cold, measured, see the mate ledger; the argv always runs the local bundle):
+`zcp service start mate` runs the launch `docs/mate-contract.md` states (`mate.ServeArgv`), with the
+environment it names (`mate.LaunchEnvLines`), never `npx`: the argv always runs the local bundle.
+`zcp init` writes `~/.zcp/mate.env` while the container's full environment is present, rewritten
+every boot so a unit's frozen ExecStart never has to change; `service.Start("mate")` merges it over
+the unit's own environment, which the unit is not guaranteed to inherit. A missing or unreadable env
+file is reported and the Mate starts anyway: diagnosable, unlike a unit that refuses to launch.
 
-```
-~/.zcp/mate/current/node_modules/.bin/mate serve --mode web --host 127.0.0.1 --port 3773 \
-  --base-dir ~/.t3 --no-browser --auto-bootstrap-project-from-cwd /var/www
-```
-
-- `--auto-bootstrap-project-from-cwd` is **boolean**; the workspace (`/var/www`) is a trailing
-  **positional** — writing it as the flag's value bootstraps the unit's launch directory instead.
-  `--base-dir` (`~/.t3`) keeps thread history across a restart; a redeploy starts it empty.
-- **No flag depends on the bundle.** The CLI treats an unknown flag as a fatal parse error, and a
-  launch may start a bundle nothing vetted — a dev build under its pin, or the installed one after an install
-  failed. So the public prefix is not passed as `--base-path`: it rides `T3CODE_BASE_PATH`
-  (`mate.LaunchEnvLines`, §2.3), the same setting, which every release since v0.1.0 reads. Nothing
-  runs `serve --help` before a launch.
-- **An explicit `--auto-bootstrap-project-from-cwd` wins over the `serve` command's own opt-out.**
-  Upstream's `serve` command sets a headless startup presentation that, left to itself, forces
-  auto-bootstrap off; the fork's config resolution checks the explicit flag *first*, so zcp's
-  boolean flag (above) still lands. The first boot that finds none creates one project titled from
-  `path.basename(cwd)` and one thread; every later boot that finds them reuses both rather than
-  re-creating.
-- **A stop ends the Mate on its own terms.** `zcp service start` (`service.runCommand`, the launcher
-  of every `zerops@<name>` unit) relays each SIGINT/SIGTERM it receives to its child and waits for the
-  child to exit; it never sends SIGKILL to a server it was asked to stop (it kills only a server
-  whose launch did not come up, §2.1a, which admitted no work). The Mate's runtime runs its shutdown (sockets and stores
-  closed). Mate's interruption-only shutdown exits 130; zcp treats that exit as successful only
-  after it has successfully relayed a stop to the Mate, whatever sent the child's signal: the
-  operator requested a stop, so inactive is the right result. Exit 130 before a relay, any other
-  nonzero exit and termination by a signal remain errors. The deadline is the unit's: systemd's
-  `TimeoutStopSec` (90 s on a Zerops container),
-  then SIGKILL to the cgroup. An update's `systemctl restart` (§2.1d) thus stops a drained Mate cleanly.
-
-### 2.3 The environment contract
-
-`zcp init` writes the following while the container's full environment is present;
-`service.Start("mate")` merges it over the unit's own, not guaranteed to inherit it:
-
-| Key | Source | Written when |
-|---|---|---|
-| `T3CODE_ZEROPS_PROJECT_ID` | `runtime.Info.ProjectID` | always — THE Zerops-environment signal; nothing else votes |
-| `T3CODE_ZEROPS_API_HOST` | `mate.ResolveAPIHost(ZCP_API_HOST)`, else `schema.CanonicalAPIHost` | always — bare host, scheme/trailing slash stripped, port kept |
-
-Only non-secret identifiers are written; a token never enters `~/.zcp/mate.env` (mode 0600),
-rewritten every boot so a unit's frozen ExecStart never has to change. A missing/unreadable env
-file is reported and mate starts anyway — diagnosable, unlike a unit that refuses to launch.
-
-Every launch adds six more on top (`mate.LaunchEnvLines`), whatever init wrote:
-
-| Key | Value |
-|---|---|
-| `T3CODE_BASE_PATH` | `mate.BasePath` (§2.7) |
-| `ZCP_MATE_UPDATE_STATE_FILE` | the automatic-update coordinator state (`mate.UpdateStatePath`) |
-| `ZCP_MATE_BOOT_FILE` | the file a booting server reports its progress in until it accepts commands (`mate.BootFilePath`, §2.1d) |
-| `ZCP_STATUS_FILE` | zcp's status file, carrying setup and copy state and the runs value (§1.0a) |
-| `ZCP_MATE_STATE_FILE` | the file the server keeps its link's standing and HQ's deliveries for zcp in: Preview builds, merges, ended changes and closed previews (`hq.MateStatePath`, §2.8) |
+`zcp service start` (`service.runCommand`, the launcher of every `zerops@<name>` unit) stops the
+server as the contract states; it kills only a server whose launch did not come up (§2.1a), which
+admitted no work. Exit 130 before a relayed stop, any other nonzero exit and termination by a signal
+are errors. An update's `systemctl restart` (§2.1d) thus stops a drained Mate cleanly.
 
 ### 2.4 nginx — locations outside the cookie gate, behind the Mate gate
 
@@ -1464,7 +1424,7 @@ zcp's `zcpLastUsed`), so every kept sign-in carries over.
 ### 2.7 Base path on the mate side
 
 nginx strips the prefix (§2.4); the server learns its **public** prefix from `T3CODE_BASE_PATH`
-(zcp passes no `--base-path`, §2.2) and joins it onto every absolute URL it emits (`/ws`,
+(zcp passes no `--base-path`, `docs/mate-contract.md`) and joins it onto every absolute URL it emits (`/ws`,
 well-known). The container serves no web client: only the hosted client is released (§3.13), and
 it addresses a Mate at `<container origin>/mate/`. The descriptor's `basePath` is
 **optional**: an older server stating none is still accepted, so a client pointed at a server
@@ -1477,30 +1437,11 @@ dropped — any middleware passed to Effect's `HttpRouter.serve` leaves its `R` 
 unsolvable, a structural dead end. Consequence: code-server's `/proxy/3773/` door and
 direct-to-3773 access do not work; `/mate/` is the only supported origin.
 
-### 2.8 The zcp↔mate contract
+### 2.8 zcp's side of the contract
 
-zcp and mate ship from two repositories on two schedules, and the coupling between them is the handful
-of facts below — none of which either side can change alone. The facts are numbered as **contract 2**:
-a release declares the contract it satisfies in `stable.json` (§2.1c), zcp carries
-`SupportedContract`, and a release declaring a number zcp does not know is refused rather than
-installed. Changing any fact below is a contract bump on both sides, except an environment key every
-release at or above `MinimumMateVersion` ignores when added or reads as its own default when absent;
-so is a flag zcp starts passing that a release at or above `MinimumMateVersion` would reject — a
-setting older releases may lack rides the environment instead, never a probed flag (§2.2).
-
-| # | The fact | Owned by |
-|---|---|---|
-| C-1 | The artifact is `zerops-mate-<version>.tgz`, a GitHub release asset on `zeropsio/mate`, whose npm `bin` entry is `mate` at `node_modules/.bin/mate` (`mate.BinName`), and whose release publishes `stable.json` beside it (§2.1c) | the fork's `pack` + release workflow |
-| C-2 | `serve` accepts `--mode web --host --port --base-path --base-dir --no-browser --auto-bootstrap-project-from-cwd` with the working directory as a trailing **positional**. **An unknown flag is fatal**, so zcp passes only flags every release it drives accepts; it sets the prefix through `T3CODE_BASE_PATH`, not `--base-path` (§2.2) | the fork's `serve`; mate ZC1 |
-| C-3 | `T3CODE_ZEROPS_{PROJECT_ID,API_HOST}` keep their meaning, and a non-empty `PROJECT_ID` remains the sole Zerops-environment signal (§2.3, §3.1). The server links to HQ with the project key it reads from the env store (§3.5). The installed package declares the shared HQ origin as `mate.hqOrigin` in `package.json`; zcp reads it when `T3CODE_ZEROPS_HQ_ORIGIN` is unset | the fork; mate EV3 |
-| C-4 | Liveness is `GET {basePath}/.well-known/t3/environment` → `200 application/json` carrying `basePath` (§2.5) | fork's environment descriptor |
-| C-5 | The server binds loopback only and never claims a declared platform port (§2.4) | zcp's `ServeArgv`, fork's `--host` |
-| C-6 | **`/mate` is the server's public prefix, and the hosted client addresses it.** zcp sets it through `T3CODE_BASE_PATH` from `mate.BasePath` (§2.2) and nginx serves only the server's API and WebSocket there (§2.4). The released artifact carries no web client and `pack` requires none; moving the prefix is a coordinated two-repo change (zcp, the hosted client) | zcp's `mate.BasePath` + the hosted client |
-| C-7 | The Mate's server keeps the Git credential HQ sends it in its memory only, for the `gitFingerprint` its hello reports (§3.3); it writes no file, and after a restart it holds none until HQ sends one on the next link. zcp neither reads nor names it: what Git presents to HQ is the project key (§2.8). The new-Mate import writes `MATE_SETUP` beside the project key; the server checks for that name once in its environment or live env store, and without it settles server-initiated stand-up as not due. Why a new Mate's stand-up waits is the server's own word from its link (`/setup.json`: `not_linked` with the link's reason, §3.5) | the fork, the hosted client (the import); mate CR12 |
-| C-13 | **A Mate's project admits its container over SSH.** From the moment the `zcp` container is imported, the project's `sshIsolation` is `vpn service@<container>`: people on the VPN and the container may SSH into every service of the project, app code into none. The hosted client's container import (a birth and Finish setup) updates the platform's own entry just before it imports the container; zcp never writes the project's value and relies on it for SSH into every service without a value of its own (a dev half, a stage, a mount, a deploy's readiness check). A service's own value holds for that service alone | the hosted client |
-| C-14 | **A Mate's project shares its services' variables with its container.** Before the import the press sets the project's `envIsolation` to `service service@<container>` (the platform's own entry, updated, never added; equal already → nothing written). Every service that states no isolation of its own inherits it, also one added later, and the platform writes its variables into the container's live env store as `<hostname>_<key>` (`docs/spec-zerops-env-lifecycle.md` §5); a service that states its own keeps it. The data console reads a value the API withholds from the Mate's key there (§5.7). A project the press did not set (one born before it, or changed since) is brought over by the container itself: `zcp mate configure` (§2.1), at every start that holds the Mate's key, a start after a zcp update included, and once the key is written to a Mate started without it, reads the project's `envIsolation` once and, when it does not admit the container (`service@<container>` or `none`), updates the entry with the Mate's own key, adding `service@<container>` and keeping every other rule, and prints the one change; a `-service@<container>` rule is someone's choice and stays, as does every service's own value. A refusal is printed once by that run, a start completes and nothing retries; the data console then answers `no_credentials`. A container that is no Mate never asks. A Mate's container reads every service's variables of its project: a `service@<container>` removed by hand returns at the next start, and only `-service@<container>` keeps the container out | the hosted client (the press); zcp `ops.AdmitContainerToProjectEnv` (`zcp mate configure`, §2.1); `TestAdmitContainerToProjectEnv_ProjectNotAdmittingTheContainer_GainsItKeepingEveryOtherRule`, `TestRun_MateContainer_AdmissionRefused_InitCompletes`, `TestRun_MateDisabled_NoAdmission` |
-| C-15 | **Every variable Mate or zcp writes on a Mate's container for itself is named under a hidden rule.** The Mate's own vault is the container service's user variables minus two rules of names (§5.8a): in every vault `ZCP_*`, `MATE_*`, `GITEA_*` and `GIT_TOKEN`; in the Mate's own vault also `T3CODE_*`, `VSCODE_PASSWORD` and `*_LEASE_TOKEN`. zcp and the client each carry both rules and they agree, name for name, case-sensitive. A variable either side starts writing on the container for itself is named under one of the rules, or both lists gain its name in the same change: otherwise the person sees it in the Mate's vault as a value to change or remove, and the agent may list it and hand it to a command. Adding this fact changes no release's contract number: every release at or above `MinimumMateVersion` already writes only such names | zcp `ops.IsVaultHidden`, `ops.IsOwnVaultHidden`; the client; `TestEnvTool_OwnVault_HidesTheContainersOwnMachinery`, `TestEnvTool_TheContainersMachineryNames_StayOrdinaryInSharedAndAnAppsVault` |
-| C-16 | **zcp names the tool call that holds the browser.** `/run/zcp-browser/default.call` holds `{"callId","client","since","targetId"}` while a call holds the browser: the calling client's own tool-call id from the `tools/call` request's `_meta`, verbatim (Claude Code's `claudecode/toolUseId`, its `toolu_…` id), the client's `initialize` name, when the call took the browser (ms since the epoch) and the CDP target of its own tab. zcp writes it in one rename once the call holds the browser lock and has its tab, removes it when the call lets go however it ended, and the next call to take the lock removes a file a dead zcp left. No file is nobody Mate can name driving; zcp never writes a guessed or generated id (§5.6). Adding this fact changes no release's contract number: a release without a reader ignores the file, and a zcp without a writer leaves none, which reads as the card's placeholder | zcp `ops.publishBrowserCall` (`internal/ops/browser_call.go`), `tools.browserCall`; the fork, mate AC7; `TestPublishBrowserCall_ACallWithAnID_NamesItsIDClientAndTab`, `TestPublishBrowserCall_ACallWithoutAnID_PublishesNoneAndClearsAStaleOne`, `TestBrowserCall_ClientsOwnToolCallID_IsTheCallVerbatim` |
+The zcp↔Mate contract is `docs/mate-contract.md`: the release, the launch, the environment, the
+state file, the Observe credential and the lease tell. This section holds what zcp does at that seam
+and what it reads from HQ about the Mate.
 
 - **Registration and access.** HQ resolves a presented project key and checks whether that same key
   can read its own value in clear among the project's and non-system services' variables, refusing
@@ -1531,13 +1472,8 @@ setting older releases may lack rides the environment instead, never a probed fl
   `TestRelayedSSH_ZcpsScriptReachesHQWithTheProjectKey`,
   `TestRelayOnly_ADevServicesPushToHQIsAnsweredThroughTheRelayWithTheProjectKey`).
 
-The Observe child credential belongs to the normal ZCP authorization context: Mate writes
-`~/.zcp/hq/observe-credential` atomically with mode `0600`, or removes it on revocation;
-zcp reads that fixed file for each observation and never writes it (mate CR6, CR9; zcp `internal/hq/observation.go`,
-`internal/hq/observe_credential.go`). Its value is
-`zobs.<orgId>.<32 random bytes as base64url>`, used only as `Authorization: Observe …`
-on `POST /api/mate/observe`. It is not the Git credential, a project key, a provider
-setting, or a model argument. No new `serve` flag or provider environment is involved.
+The Observe child credential belongs to the normal ZCP authorization context: Mate writes it and zcp
+reads it (`docs/mate-contract.md`; zcp `internal/hq/observation.go`, `internal/hq/observe_credential.go`).
 HQ binds ordinary ZCP credential establishment to the verified person and exact native parent;
 child issue, renewal and acknowledged delivery belong to HQ/Mate. No separate Observe consent
 is required. The owner opening their own unauthorized Mate's conversation counts as the explicit
@@ -1556,33 +1492,8 @@ Chief standing. zcp ignores keys it does not know and decodes each remaining sec
 independently. An unread entry gives its cause. Other parts remain available, including changes
 whose identity and standing the read can establish; a caller that reports facts says when a part
 was unread.
-The Mate's server keeps `~/.zcp/hq/state.json` at the path its launch environment names
-(`ZCP_MATE_STATE_FILE`, §2.3), replaced whole in one rename: `{ "link": "linked"|"not-linked",
-"reason"?: string, "builds": [string], "merged"?: [string], "ended"?: [string], "closed"?:
-[string], "wake"?: [{ "delivery": string, "number": number }], "turn"?: { "running": boolean,
-"at": string }, "chief"?: { "projectId": string } | null }`, never a credential. `link` and `reason` are its link's standing. `builds` names the IDs
-of the Preview builds HQ delivered for the Mate to take (HQ's `build` delivery), `merged` the
-delivery IDs of the merges HQ delivered (HQ's `merged` delivery: `main` of a repository of the
-Mate's application moved), `ended` the delivery IDs of HQ's `change-ended` deliveries (a change of
-the Mate's merged or closed), `closed` the delivery IDs of HQ's `preview-closed` deliveries (a
-change of the Mate's has newer work than its latest Accepted version) and `wake` HQ's `wake`
-deliveries, each with the change it names (a person opened that change's previews, §2.8e *Sleep and
-wake*); each holds the latest 32 it heard, the latest last, a delivery once. The server replaces the
-file whenever its link opens or closes and whenever HQ delivers one of those five, and acknowledges
-that delivery only once the file names it. A link's opening or end changes only `link` and `reason`. A server whose launch names no file
-writes none, and the server hands the variable to nothing it spawns. A server that advertises
-previews to HQ writes `ended` and `closed`, and one that advertises their protocol 2 also `wake`
-(§2.8e *Who builds previews*). `turn` says whether a turn works in the Mate now: `running` while a
-run of any of its conversations or crews works, on any provider, never while it only waits on its
-person's answer, and `at` when that last changed, RFC 3339 UTC, dated from the Mate's own record so
-that a restart of its server never moves it: while a run works, the latest admission or resumption of
-a working run; otherwise the later of its newest run's end and when its newest waiting run began
-waiting; with no run ever, the creation of its run record. The server replaces the file each time `running` or `at` changes, and
-carries `turn` from its first write while it can read its runs (§2.8f). `chief` is the `chief` value the
-server holds from its link (HQ's protocol, *Deliveries and link values*): the project of the Chief the
-Mate answers to, `null` for none. A server writes it from its first write once it holds one, kept from
-an earlier link or heard on this one, and replaces the file with a new one before it restarts zcp on
-it (§2.11). A file without `chief` is a server's that holds none: zcp asks HQ.
+zcp reads the state file the Mate's server keeps (`docs/mate-contract.md`); one without `chief` makes
+zcp ask HQ for its Chief (§2.11).
 zcp's trigger is a move the file names: on a replacement the Mate's service asks HQ (the Preview
 build watch, §2.8a.6; the preview pass, §2.8e, which also releases settled copies,
 `docs/spec-workflows.md` §8 DP-34) when
@@ -1618,21 +1529,6 @@ it: §6.3,
 _Release on archive_; the preview pass, §2.8e (zcp `internal/hq/mate_state.go`,
 `internal/tools/hq_dev_git.go`, `internal/hq/file_watch.go`).
 
-The monorepo facts C-8…C-12 continue this table in §2.8a.
-
-The Mate server decides which task its lease is for. At binding it runs
-`zcp lease task --lease-id <id> --task <taskId> --json`, gated on the first zcp release with the
-verb. The id of an agent's lease is `<alias>/<acquiredAt>`, using `acquiredAt` exactly as sent in
-the lease view. The id of a crew writer's lease may be its acquire's `lease.id`. The id must still
-identify that holding when the tell is applied. The Mate tells each lease separately, including
-the next lease of a group when it binds it.
-
-Exit 0 answers `{"leaseId":"…","task":"…"}`. The lease keeps that task until it is released.
-The same tell again answers the record with no write. Exit 3 answers `{"refused":{"code":"…",
-"message":"…"}}` with `lease_not_found` for a missing holding or `task_differs` if the lease
-already names another task. Exit 1 answers `{"error":"…","code":"…"}` when the tell could not
-be applied.
-
 The agent names the task a Draft does. The Mate server gives the agent a taken task's id with
 each turn of that task's chapter: the turn of the task's brief and each later turn until another
 task's brief reaches the agent. `zerops_workflow action="open-change"` takes it as `task=<task
@@ -1643,9 +1539,8 @@ refuses `task_differs` before the opening write. HQ refuses `409 conflict` with 
 the task is no longer this Mate's and `task_differs` if the branch's change carries another task.
 The open answer carries `task` only after HQ confirms the link. If zcp already knows of the Mate's
 open change on the branch when the lease first takes a task, it opens the same branch with the task
-so HQ can link the change in the opening write. The tell's exit 0 answer then also carries
-`opened: {repo, number}`, or `error` if HQ did not confirm that open. A later open still carries the
-saved task. Neither side links a change to a task outside an opening write.
+so HQ can link the change in the opening write (`docs/mate-contract.md`, *The lease tell*). A later
+open still carries the saved task. Neither side links a change to a task outside an opening write.
 
 `task` is the agent's argument, not a contract fact. A zcp without it refuses the call as an unknown
 argument, and a Draft the agent then opens without it links no task; zcp releases it before a Mate
@@ -1695,16 +1590,9 @@ HL2).
 origin: HTTPS, a bare origin, no path; HQ requires no particular host suffix. HQ validates it,
 keeps it with the link and returns it in the ticket answer; an invalid origin closes the link as
 bad hello. No Zerops read discovers it: the server takes it from the platform's `zeropsSubdomain`,
-which reaches its environment through the live env store (§2.3, MD-8), so nothing is set by hand
+which reaches its environment through the live env store (`docs/mate-contract.md`, MD-8), so nothing is set by hand
 (mate ZC2).
 Without a public origin the Mate does not link and reports `not-linked` / `no_public_origin` (mate HL3).
-
-The fork's release workflow triggers only on stable `v<major>.<minor>.<patch>` tags, so GitHub's
-"latest release" *is* the stable channel — nightlies never produce one.
-
-**The web client is not zcp's.** zcp does not build it, configure it, serve it or update it.
-The hosted client at `https://mate.zerops.io` reaches the server over `{BasePath}/`; the
-Mate release artifact contains the server and no web client (C-6).
 
 ### Invariants
 
@@ -1734,15 +1622,9 @@ has one source; a reader never recomputes it. **A single-part app means exactly 
 today**: every new key below is additive, and an app with one part shows no part name, no part
 count.
 
-| # | The fact | Owned by |
-|---|---|---|
-| C-8 | `.zcp/dev-servers.json` in the repo root declares the repository's dev servers (§2.8a.1); an undeclared server started in a lease is supervisor runtime state only when that pool already declares its Preview server, otherwise the start declares the server for the pool | the repository (authored declaration), zcp (classic and first pool entry, lease runtime entry), the supervisor (reads and runs) |
-| C-9 | `zcp-devsup`, run by the dev setup's `run.start`, runs the declared servers; its runtime state lives in `$HOME/.zcp/devsup/` and zcp drives it with `zcp-devsup ctl` over SSH (§2.8a.2) | zcp repo `cmd/zcp-devsup` |
-| C-10 | The envelope's dev-service snapshot carries `stages[]` and `devServers[]` (§2.8a.3) | zcp `workflow.ServiceSnapshot`, the fork; the shared fixtures (§2.8a.7) |
-| C-11 | A tier names a part by `zeropsSetup` beside its hostname (§2.8a.5) | zcp composer, HQ `tierRuntimes` |
-| C-12 | HQ delivers the IDs of the Preview builds it assigns on the Mate's link; the Mate server writes them to `builds` in its state file (§2.8), and zcp reads each build from HQ and reports it to HQ (§2.8a.6). HQ's `merged`, `change-ended` and `preview-closed` deliveries reach zcp the same way, as delivery IDs in `merged`, `ended` and `closed` | HQ change record |
+Its facts, C-8…C-12, are in `docs/mate-contract.md`.
 
-New envelope keys follow the field order in §2.8a.3. The server writes the delivered IDs without interpreting them, so C-12 keeps contract 2.
+New envelope keys follow the field order in §2.8a.3.
 
 #### 2.8a.1 The declaration — `.zcp/dev-servers.json`
 
@@ -2293,7 +2175,7 @@ record (§6.3), never a field here:
 | `alias` | `<pool>-<number>`, the name the lease is addressed by (`zerops_lease`, `zerops_verify`, `zerops_dev_server`, the SSH alias, the mount `/var/www/<pool>-<number>`) |
 | `pool`, `branch` | the pool service's hostname; the branch checked out in the leased container |
 | `containerHostname` | the container's own hostname (`node-id-<n>.runtime.<pool>.zerops`) |
-| `task` | the task told by the Mate server (§2.8), omitted until the lease has one. The key is additive under C-10 and is also present in the lease view. |
+| `task` | the task told by the Mate server (the lease tell, `docs/mate-contract.md`), omitted until the lease has one. The key is additive under C-10 and is also present in the lease view. |
 | `start` | `{base?: {number, version}, without: [<change number>, …]}`, the acquire's starting change and the other Accepted changes it left out. An absent `base` means main. The snapshot carries `start` until the branch has a change. The key is additive under C-10. A lease without `start` and without a change reads as starting from main. |
 | `devServers`, `devServersReadAt` | the lease's dev servers — the same `DevServerState` entries a dev service's `devServers[]` carries, the preview server's `url` being the pool's per-port subdomain — **only on a call that read the lease's supervisor, with `devServersReadAt`** (RFC 3339, UTC, the time of that read): an acquire (it starts each lease's supervisor and reads it, `spec-workflows.md` §8 DP-30) and `zerops_dev_server` on the alias. the lease record holds nothing that changes after the acquire; the separate status section holds the last observation (§1.0a), while every other envelope leaves both out, and absent means "not read in this call", never "none": the client keeps the last read it was told while the lease is held (Mate keeps a lease's last read when the field is absent, and replaces it when present). `devServers: []` is a read that found none, stamped with the envelope's time since it carries no read time of its own, so it replaces a stamped last read (`TestWithParts_LeaseDevServers`) |
 | `part`, `stage` | the part the lease's pool serves — its dev server's name (the one named after the pair's stage setup when it runs several), else the pool-keyed pair's stage setup — and the stage hostname that pool's pair pairs with (`spec-workflows.md` §13 PM-10); each absent where zcp knows neither, e.g. a pool no pair keys and none of whose dev servers it has read. A client names a workspace by its part ("Web → preview / stage") rather than its pool, alias or branch (`TestWithParts_LeasesAndStagesNameTheirPart`, fixture `envelope.pool-pair.json`) |
@@ -3283,7 +3165,7 @@ its stderr and never guessed into a stage.
 
 Presence of `mac` on PATH is the capability: a Mate that ships it answers `--json`, and a Mate without
 it predates Mac pairing (zcp says it arrives with a Mate update). It is a capability probe, not a fact
-of contract 1 (§2.8) — no contract bump either way. The action is a Mate's: with `ZCP_MATE_ENABLED`
+of the contract (`docs/mate-contract.md`) — no contract bump either way. The action is a Mate's: with `ZCP_MATE_ENABLED`
 off it refuses and never runs `mac` (§2.0).
 
 | ID | Invariant |
@@ -3297,7 +3179,7 @@ holds as many as it has people who registered one. It lives in its own otherwise
 that person registers as their Chief in HQ; how it links, what the registration is and what it may
 read are §3.11's. zcp serves it in **org mode**.
 
-**Switching it on.** `zcp serve` reads the state file's `chief` at start (§2.8), and asks HQ for the
+**Switching it on.** `zcp serve` reads the state file's `chief` at start (`docs/mate-contract.md`), and asks HQ for the
 Mate's state only when the file carries none; a `chief` naming this Mate's own project turns org mode on
 (`runtime.Info.Chief`); while neither answers there is no Chief. A registration made or lost later restarts zcp:
 the Mate's server restarts it when its link's `chief` value changes (§3.11), so org mode follows the registration
@@ -3578,7 +3460,7 @@ Mate, HQ and Zerops is HQ's: `zeropsio/mate-hq:docs/architecture/identity-and-ac
 One explicit signal: `T3CODE_ZEROPS_PROJECT_ID` set and non-empty ⇒ Zerops mode; nothing else
 votes. Every Zerops-specific behaviour keys off the server config's Zerops section, never a
 re-derivation of the rule. `zcp init`
-sets it from `runtime.Info.ProjectID` (§2.3); a laptop, a desktop build or a plain `mate serve` never
+sets it from `runtime.Info.ProjectID` (`docs/mate-contract.md`); a laptop, a desktop build or a plain `mate serve` never
 has it and keeps every upstream behaviour untouched.
 
 ### 3.3 Credentials
@@ -3700,7 +3582,7 @@ a span attribute.
 - A Chief is an ordinary Mate, linked by its own `ZCP_API_KEY` like any other; it has no credential
   of its own. The registration carries no key and no person travels in the Mate's header: HQ finds
   the live registration by the Mate's project key, and its person is the person the Chief belongs to.
-- zcp reads its Chief from the state file at start, else asks HQ (§2.8), and serves org mode (§2.11). HQ
+- zcp reads its Chief from the state file at start (`docs/mate-contract.md`), else asks HQ, and serves org mode (§2.11). HQ
   sends the Mate its `chief` value when the registration changes, and the Mate's server restarts zcp
   when it changes, so a Chief that loses its registration or its person's access leaves org mode and
   a newly registered one enters it. Rotation does not wait for background work; work running at
@@ -3827,7 +3709,7 @@ One data console, in the container, owned by zcp.
 
 This stays inside §0 rule 3. zcp learns nothing about mate here: the console is a CLI subcommand
 mate spawns, not a layer zcp grows for it, and it is not configured through `zcp init` or the unit
-contract (§2.8). Every zcp the fleet runs has the `console` command; one without it fails to start
+contract (`docs/mate-contract.md`). Every zcp the fleet runs has the `console` command; one without it fails to start
 the console like any other cause, and reads `unavailable`.
 
 ### 5.8 The vault — a project's variables
@@ -6497,7 +6379,7 @@ lists only environments with a Zerops project and keeps the required `projectId`
 A stage or production that Mate delivers to a Git repository is not listed there. The release
 handoff directs the person to Mate to review and release; the agent never asks for a repository URL
 or token. Mate's refusals of standalone `git-push-setup`, `build-integration`, `launch-production`
-and source release remain unchanged (§2.8 keeps the launch and credential contracts).
+and source release remain unchanged (`docs/mate-contract.md` keeps the launch and credential contracts).
 
 ### Invariants
 
