@@ -302,13 +302,18 @@ func TestCheckLog_KL3_SaysEachRefusalAndWhetherToAskAgain(t *testing.T) {
 }
 
 // witness: internal/tools/hq_check_log.go | if checks.PreviewBuild != nil && len(checks.PreviewBuild.Parts) > 0 { → if checks.PreviewBuild == nil && len(checks.PreviewBuild.Parts) > 0 {
+// witness: internal/tools/hq_check_log.go | if part.Outcome != reviewOutcomeFailed { → if part.Outcome == reviewOutcomeFailed {
 func TestCheckLog_KL4_ListsReviewPartsBesideGitHub(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name, answer string
-		want         []string
+		name, repo, answer string
+		change             int
+		want, absent       []string
 	}{
-		{"both sources", `{"repos":[{"repo":"app","head":"new","checks":[{"id":9,"name":"test","conclusion":"failure","url":"https://github.example/9"}]}],"previewBuild":{"repos":[{"repo":"app","head":"new"}],"parts":[{"repo":"code","part":"apistage","setup":"api","role":"changed","service":"apic7","outcome":"failed","phase":"build","appVersionId":"v1","reason":"compile failed"}]}}`, []string{"test: failure, check run 9", "Preview build failed", "setup api, preview apic7, phase build, app version v1: compile failed"}},
+		{"both sources", "app", `{"repos":[{"repo":"app","head":"new","checks":[{"id":9,"name":"test","conclusion":"failure","url":"https://github.example/9"}]}],"previewBuild":{"repos":[{"repo":"app","head":"new"}],"parts":[{"repo":"code","part":"apistage","setup":"api","role":"changed","service":"apic7","outcome":"failed","phase":"build","appVersionId":"v1","reason":"compile failed"}]}}`, 7,
+			[]string{"test: failure, check run 9", "Preview build failed", "setup api, preview apic7, phase build, app version v1: compile failed"}, nil},
+		// HQ's answer: #9's first Accept failed in web, code's part passing.
+		{"a part that passed", "code", hqtest.Change(t, "checks.failed-accept"), 9, []string{"Preview build failed", "setup web"}, []string{"setup api"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -317,10 +322,15 @@ func TestCheckLog_KL4_ListsReviewPartsBesideGitHub(t *testing.T) {
 			if err := json.Unmarshal([]byte(tt.answer), &checks); err != nil {
 				t.Fatal(err)
 			}
-			got := checkLogText("app", 7, checks, nil)
+			got := checkLogText(tt.repo, tt.change, checks, nil)
 			for _, want := range tt.want {
 				if !strings.Contains(got, want) {
 					t.Errorf("answer %q lacks %q", got, want)
+				}
+			}
+			for _, absent := range tt.absent {
+				if strings.Contains(got, absent) {
+					t.Errorf("answer %q lists %q", got, absent)
 				}
 			}
 		})

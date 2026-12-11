@@ -166,6 +166,9 @@ func checkLogText(repo string, change int, checks hq.ChecksAnswer, log *hq.Check
 			build := *checks.PreviewBuild
 			fmt.Fprintf(&b, "Preview build failed for #%d at %s:", change, buildHeadsWords(build))
 			for _, part := range checks.PreviewBuild.Parts {
+				if part.Outcome != reviewOutcomeFailed {
+					continue
+				}
 				fmt.Fprintf(&b, "\n- setup %s, preview %s, phase %s, app version %s: %s", part.Setup, part.Service, part.Phase, part.AppVersionID, part.Reason)
 			}
 			b.WriteString("\nCall zerops_check_log with setup to read a part.")
