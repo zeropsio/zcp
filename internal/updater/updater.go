@@ -516,7 +516,7 @@ func (r *Runner) zcpOffer(ctx context.Context) string {
 		}
 		want = latest
 	}
-	if !update.Newer(want, lastGood) || want == r.rec.FailedZCP {
+	if _, pinned := mate.ActiveDevPin(time.Now()); !zcpDue(want, lastGood, r.rec.FailedZCP, pinned) {
 		return ""
 	}
 	bin := r.Store.Binary(want)
@@ -643,4 +643,12 @@ func fileSum(path string) ([sha256.Size]byte, error) {
 	}
 	copy(sum[:], h.Sum(nil))
 	return sum, nil
+}
+
+// zcpDue is whether want, the newest zcp release or the one a request names, is offered over
+// lastGood. An active dev pin keeps the zcp in place whatever its version reads: a dev build cut at
+// a release tag names that release, and a newer release would otherwise replace it
+// (docs/spec-mate.md §2.1a).
+func zcpDue(want, lastGood, failed string, pinned bool) bool {
+	return !pinned && update.Newer(want, lastGood) && want != failed
 }

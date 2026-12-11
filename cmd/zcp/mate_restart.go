@@ -23,7 +23,7 @@ type zcpReleaseStatus struct {
 // stays "" when the release is unknown (offline, refused, nothing read yet
 // under local). A build no release names (update.IsRelease) is read the same
 // way and is behind only when pinned is false (no active dev pin) and its
-// base is older than latest (docs/spec-mate.md §2.1a).
+// base is older than latest; under an active pin nothing is behind (docs/spec-mate.md §2.1a).
 func startZCPReleaseLookup(ctx context.Context, installed string, local, pinned bool) func() zcpReleaseStatus {
 	if installed == "" {
 		installed = "dev"
@@ -47,10 +47,13 @@ func startZCPReleaseLookup(ctx context.Context, installed string, local, pinned 
 // pin whose base (its version up to the first "-") is older than latest or
 // is no release at all.
 func zcpBehind(installed, latest string, pinned bool) bool {
+	if pinned {
+		return false // the pin keeps the zcp whatever its version reads: a dev build cut at a tag names that release
+	}
 	if update.IsRelease(installed) {
 		return update.Behind(installed, latest)
 	}
-	if pinned || !update.IsRelease(latest) {
+	if !update.IsRelease(latest) {
 		return false
 	}
 	base, _, _ := strings.Cut(installed, "-")

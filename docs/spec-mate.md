@@ -451,7 +451,8 @@ pin. It holds back the Mate's release only while a dev Mate is in `current`: a r
 do not, and ending it does not by itself return to a release. A dev build's **base** is its version
 up to the first `-` (`v9.256.0-16-g14dcbe7d5` → `v9.256.0`, `0.16.211-dev.959f81` → `0.16.211`); a
 base that is not a release (bare `dev`, a commit) is older than every release. Under an active pin
-every dev build stays; without one a dev build stays only until a release newer than its base is
+the installed zcp stays whatever its version reads (a dev build cut at a release tag names that
+release): the updater offers no zcp release over it and the status never reads it `behind`; every dev build stays; without one a dev build stays only until a release newer than its base is
 known, and then has no standing of its own: the version to run decides for the Mate, and a dev zcp
 reads `behind: true`, so the keep job asks for the container restart that installs the release
 (§2.1d), under the organization's policy like any release. The floor outranks the pin. A container
