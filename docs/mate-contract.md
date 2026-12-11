@@ -250,8 +250,9 @@ The fork's release workflow publishes, next to the tarball, a release asset `sta
 ```
 
 zcp reads it at `https://github.com/zeropsio/mate/releases/latest/download/stable.json`, GitHub's own
-"latest release" redirect, with a query of its own on every read: GitHub caches that redirect by its
-URL and named the previous release for over two minutes after a publish. A release marked *pre-release* is never "latest", which is the rollback
+"latest release" redirect, as is: GitHub caches that redirect by its URL and names the previous release
+for about two minutes after a publish, which a read accepts (a query of its own on every read spent the
+Mates' shared anonymous GitHub limit: HTTP 429). A release marked *pre-release* is never "latest", which is the rollback
 lever: mark the bad release as pre-release, re-mark the previous one as latest. An older zcp ignores
 additive manifest metadata.
 

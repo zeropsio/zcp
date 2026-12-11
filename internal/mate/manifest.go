@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
@@ -78,9 +77,10 @@ const (
 	// fork's stable release asset. The fork's release workflow triggers only
 	// on stable v<major>.<minor>.<patch> tags, so this is the stable
 	// channel — a nightly never produces a "latest release". GitHub caches
-	// the redirect by its URL: two minutes after v0.16.561 was published
-	// (2026-12-11) it still named v0.16.560, while the same URL with a query
-	// of its own named v0.16.561. Every read asks with its own (uncached).
+	// the redirect by its URL for about two minutes after a publish, and a read
+	// accepts that delay: a query of its own on every read made each read count
+	// against GitHub's anonymous limit, which the Mates share through their
+	// egress IP, and it answered HTTP 429 to most of them (2026-12-11).
 	defaultManifestURL = "https://github.com/zeropsio/mate/releases/latest/download/stable.json"
 
 	// manifestURLEnvOverride lets a test or a private deploy point
@@ -216,7 +216,7 @@ func fetchManifest(ctx context.Context, client *http.Client, url, githubToken st
 	fetchCtx, cancel := context.WithTimeout(ctx, manifestFetchTimeout)
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(fetchCtx, http.MethodGet, uncached(url), nil)
+	req, err := http.NewRequestWithContext(fetchCtx, http.MethodGet, url, nil)
 	if err != nil {
 		return Manifest{}, fmt.Errorf("build mate manifest request: %w", err)
 	}
@@ -237,16 +237,6 @@ func fetchManifest(ctx context.Context, client *http.Client, url, githubToken st
 		return Manifest{}, fmt.Errorf("parse mate release manifest: %w", err)
 	}
 	return m, nil
-}
-
-// uncached is url with a query of its own when it is GitHub's latest-release
-// redirect, so GitHub's cache of that redirect cannot answer the release
-// before the latest. Any other manifest URL is read as given.
-func uncached(url string) string {
-	if url != defaultManifestURL {
-		return url
-	}
-	return url + "?read=" + strconv.FormatInt(time.Now().UnixNano(), 36)
 }
 
 // writeLastRead records m for LastReadRelease, best effort: written under a
