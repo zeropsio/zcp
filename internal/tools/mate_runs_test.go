@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -584,6 +585,21 @@ func TestMateRuns_MRAddress_AnEnabledSubdomainIsTheRunsAddress(t *testing.T) {
 	}
 	if len(want) > 0 {
 		t.Errorf("runs lack %v", want)
+	}
+}
+
+// witness: internal/tools/preview_pass.go | return []string{fmt.Sprintf("kept every preview as it is: %v", err)} → return nil
+func TestPreviewPass_MRPassUnread_AnUnansweredReadActsOnNothingAndSaysWhy(t *testing.T) {
+	t.Parallel()
+	mock := platform.NewMock().WithProject(&platform.Project{ID: "project"})
+	d := devGitDeps{client: mock, stateDir: t.TempDir(), rt: runtime.Info{ProjectID: "project"}}
+	read := hq.MateRead{Cause: errors.New("hq unavailable")}
+	lines := previewPass(t.Context(), d, read, nil, map[string]bool{}, func() {})
+	if want := []string{"kept every preview as it is: the Mate's state was not read from HQ: hq unavailable"}; !slices.Equal(lines, want) {
+		t.Fatalf("lines %q, want %q", lines, want)
+	}
+	if n := mock.CallCount("DeleteService") + mock.CallCount("StopService"); n != 0 {
+		t.Fatalf("%d stops or deletes on an unread pass", n)
 	}
 }
 

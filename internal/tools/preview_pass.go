@@ -275,7 +275,10 @@ func previewProcesses(ctx context.Context, d devGitDeps, services []platform.Ser
 // not do.
 func previewPass(ctx context.Context, d devGitDeps, read hq.MateRead, wakes []hq.MateWake, worked map[string]bool, published func()) []string {
 	app, err := read.App()
-	if err != nil || app == nil {
+	if err != nil {
+		return []string{fmt.Sprintf("kept every preview as it is: %v", err)}
+	}
+	if app == nil {
 		return nil
 	}
 	services, err := ops.ListProjectServicesDirect(ctx, d.client, d.rt.ProjectID)
