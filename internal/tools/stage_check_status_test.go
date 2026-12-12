@@ -23,8 +23,8 @@ func readCheck(t *testing.T, path string) mate.Check {
 	return status.Checks[0]
 }
 
-// witness: internal/tools/stage_check_status.go | p.Phase, p.State, p.At, changed = phase, state, at, true → changed = true
-// witness: internal/tools/stage_check_status.go | c.Parts[i].State, c.Parts[i].Reason = mate.CheckPartFailed, oneStatusLine(reason) → c.Parts[i].State = mate.CheckPartFailed
+// witness: internal/tools/stage_check_status.go | p.Phase, p.State, p.At, changed = phase, state, at, true → p.Phase, p.At, changed = phase, at, true
+// witness: internal/tools/stage_check_status.go | c.Parts[i].State, c.Parts[i].Reason = mate.CheckPartFailed, oneStatusLine(reason) → c.Parts[i].State, c.Parts[i].Reason = mate.CheckPartFailed, oneStatusLine(reason[:0])
 func TestDraftCheck_RBHandOverStatus_TheCheckShowsItsStepAndItsEnd(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "status.json")

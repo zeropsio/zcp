@@ -123,8 +123,8 @@ func TestDraftCheck_RBHandOverEvidence_RefusalCarriesTheFailedContainersLastLine
 	}
 }
 
-// witness: internal/tools/review_build_run.go | return max(time.Until(deadline)-previewCheckReadMargin, time.Minute) → return standupBuildWait
-// witness: internal/tools/review_build_run.go | return "", &previewWaitBoundError{waited: time.Since(started)} → return "", fmt.Errorf("wait for candidate: %w", wait.Err())
+// witness: internal/tools/review_build_run.go | return max(time.Until(deadline)-previewCheckReadMargin, time.Minute) → return max(time.Until(deadline)+previewCheckReadMargin, time.Minute)
+// witness: internal/tools/review_build_run.go | return "", &previewWaitBoundError{waited: time.Since(started)} → _ = started; return "", fmt.Errorf("wait for candidate: %w", wait.Err())
 func TestDraftCheck_RBHandOverWait_SlowBuildIsWaitedForAsLongAsTheCheck(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithTimeout(t.Context(), previewCheckWithin)
