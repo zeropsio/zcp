@@ -671,8 +671,7 @@ func TestMateStart_MovesACheckoutOffGitHub_DevelopStartTellsItOnce(t *testing.T)
 
 	for _, want := range []string{
 		"appdev: its checkout's origin is its repository in HQ now (" + hqOrigin + "), no longer GitHub",
-		"A branch you pushed to GitHub yourself is not carried on there: HQ pushes on only to branches it put on GitHub",
-		"Finish such work on a new branch (`zcp git appdev checkout -b <new branch>`) pushed to origin, open a draft for it with open-change, and tell the person the earlier pull request is superseded",
+		"A branch you pushed to GitHub yourself is continued under its name: take GitHub's tip of it (`zcp git appdev checkout <branch> && zcp git appdev fetch " + github + " <branch> && zcp git appdev merge FETCH_HEAD`), push it to origin (`zcp git appdev push origin <branch>`) and open its draft with open-change",
 	} {
 		if !strings.Contains(said, want) {
 			t.Errorf("develop's start lacks %q:\n%s", want, said)

@@ -634,9 +634,9 @@ func TestOpenChange_OpensTheChangeOnTheAgentsOwnBranch(t *testing.T) {
 	}
 }
 
-// A branch HQ keeps for itself, one HQ cannot name, or one another Mate's
-// open change holds, opens nothing and says what to do instead; so does a
-// call whose addressed checkout is on main.
+// A branch HQ keeps for itself or GitHub's default branch, one HQ cannot
+// name, or one another Mate's open change holds, opens nothing and says what
+// to do instead; so does a call whose addressed checkout is on main.
 func TestOpenChange_RefusesABranchThatIsNotTheAgentsOwn(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -654,6 +654,8 @@ func TestOpenChange_RefusesABranchThatIsNotTheAgentsOwn(t *testing.T) {
 		{name: "a name HQ cannot take", branch: "fix-login",
 			refusal: &hq.RefusedError{Status: http.StatusBadRequest, Code: "invalid", Reason: "invalid_ref"}, want: "not a branch name"},
 		{name: "another Mate's work", branch: "shared", want: "Other work already holds"},
+		{name: "GitHub's default branch", branch: "master",
+			refusal: &hq.RefusedError{Status: http.StatusConflict, Code: "conflict", Reason: "protected_ref"}, want: "GitHub's default branch move only by a merge"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -732,7 +734,7 @@ func TestOpenChange_InARepositoryKeptOnGitHubThePullRequestIsHQs(t *testing.T) {
 				`action="describe-change"`,
 				"HQ alone pushes to GitHub and opens pull requests.",
 				"Once the draft has an accepted version, HQ puts the branch there and opens its pull request.",
-				"open the draft under a new branch name",
+				"If GitHub already holds a branch of that name, HQ continues it by fast-forward, so the branch must hold GitHub's tip of it",
 				"The person merges the accepted change in Mate",
 			},
 		},

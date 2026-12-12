@@ -446,7 +446,7 @@ func openChangeWords(target changeTarget, origin string, route repoRoute, handed
 	// alone pushes to GitHub.
 	mirrored := ""
 	if origin == hq.OriginOnGitHub {
-		mirrored = " HQ alone pushes to GitHub and opens pull requests. Once the draft has an accepted version, HQ puts the branch there and opens its pull request. If GitHub already holds a branch of that name HQ did not put there, open the draft under a new branch name. " +
+		mirrored = " HQ alone pushes to GitHub and opens pull requests. Once the draft has an accepted version, HQ puts the branch there and opens its pull request. If GitHub already holds a branch of that name, HQ continues it by fast-forward, so the branch must hold GitHub's tip of it; GitHub's default branch and a protected branch are no change's branch. " +
 			sentenceOf(guide.who()+" merges the accepted change in Mate")
 	}
 	words := fmt.Sprintf("%s is open in %q for the branch %q", name, target.Repo, branch)
@@ -703,8 +703,8 @@ func changeBranchOf(input string) (string, *platform.PlatformError) {
 // branchNotOwn refuses a ref HQ keeps for itself.
 func branchNotOwn(ref string) *platform.PlatformError {
 	return platform.NewPlatformError(platform.ErrInvalidParameter,
-		fmt.Sprintf("Nothing was opened: %q is HQ's — `main` moves only by a merge, and tags and the mate/ branches are HQ's.", ref),
-		"Cut a branch of your own from main, push it, and open a draft on it.")
+		fmt.Sprintf("Nothing was opened: %q is no change's branch — `main` and GitHub's default branch move only by a merge, and tags and the mate/ branches are HQ's.", ref),
+		"Cut a branch of your own from its tip, push it, and open a draft on it; asked to continue in that branch, tell the person why it cannot be a change's branch.")
 }
 
 // notABranchName refuses a name git, or HQ's git, does not take as a branch.

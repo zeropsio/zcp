@@ -4048,25 +4048,20 @@ crosses the conversation.
     be answered`, then git's `fatal: could not read Username for 'https://github.com/…': terminal
     prompts disabled`, exit 128 — words written for a token-connected remote, true in what they
     refuse and wrong in why. Nothing is lost: the work is still in the checkout, and pushed to
-    its repository in HQ by address under a branch name GitHub does not hold yet (`zcp git <host>
-    push https://<HQ>/git/<org>/<app>/<repo>.git <branch>:<new branch>`, which that zcp answers
-    with the Mate's credential) and opened as a change, it reaches GitHub through HQ's mirror —
-    never under the name of a branch that container pushed to GitHub itself (*The move*). Its `zcp hq git-credential`, which sends no `access`, receives a read-only token:
+    its repository in HQ by address under its branch name (`zcp git <host>
+    push https://<HQ>/git/<org>/<app>/<repo>.git <branch>`, which that zcp answers with the
+    Mate's credential) and opened as a change, it reaches GitHub through HQ's mirror (*Continue in
+    the person's branch*, below). Its `zcp hq git-credential`, which sends no `access`, receives a read-only token:
     fetches go on, and a push with it is refused by GitHub itself (403). Fetch, clone, ls-remote
     and lazy fetches are unchanged in both.
   - **The move.** The first pass of an updated zcp — the Mate's start for every wired pair, then
     develop's start — points such a checkout's `origin` back at HQ (below). The remote-tracking
     refs under `origin/` are GitHub's until the next `git fetch origin`; HQ's `main` is GitHub's
-    default branch while they follow each other. **HQ pushes on only to branches it put on GitHub.**
-    A branch it found there and did not make — one this container pushed to GitHub itself, as
-    every change opened from such a checkout was — is followed forward (commits added on GitHub
-    come into the change) and never pushed on: its change stays open, but once the agent pushes
-    that branch to `origin` the change's head moves in HQ alone, HQ marks the branch diverged
-    there, and GitHub's branch and its pull request stop following. So such work is finished under
-    a new branch name pushed to `origin`, with a new change opened for it (`open-change`) — HQ
-    puts that branch on GitHub and opens its pull request — and the agent tells the person the
-    earlier pull request is superseded. A branch not pushed anywhere yet, and a change whose
-    branch HQ put on GitHub, are unaffected. The agent reads it in the hq-git playbook, which
+    default branch while they follow each other. A branch GitHub
+    holds that HQ did not put there — one this container pushed to GitHub itself, as every change
+    opened from such a checkout was — is continued under its name (*Continue in the person's
+    branch*, below): the agent takes GitHub's tip of it, pushes it to `origin` and opens its change,
+    and HQ moves GitHub's branch onto each accepted version by fast-forward. The agent reads it in the hq-git playbook, which
     AGENTS.md's git host paragraph points at, and, once, at the first develop start after the move (*The move is told once*, below).
 - **The wiring is the one writer of `origin`.** Every pass that reads the Mate's state records on
   the pair how its repository's code is kept (`HQRepoRef.origin {mode, url}`; `mode` `none` for a
@@ -4085,9 +4080,8 @@ crosses the conversation.
   moved it, by one of two starts running at once; a move that cannot be recorded is said by the
   pass rather than never, and a pair no longer kept on GitHub, or keyed by its dev pool since,
   is cleared unsaid. The line: its code is still on GitHub, which HQ mirrors both ways and alone
-  pushes to; fetch `origin`, then push the branch to `origin`; work on a branch pushed to GitHub
-  from the container is finished under a new branch name, as a new change, the earlier pull
-  request superseded (*The move*, above); `zcp git` refuses a push to GitHub. The hq-git
+  pushes to; fetch `origin`, then push the branch to `origin`; a branch pushed to GitHub from the
+  container is continued under its name from GitHub's tip (*The move*, above); `zcp git` refuses a push to GitHub. The hq-git
   playbook, which AGENTS.md's git host paragraph points at, says the same of such a branch, and develop's start tells
   per repository kept on GitHub how it is worked on every time (below). The
   `credential.https://github.com.helper` lines that zcp wrote into such a checkout
@@ -4171,6 +4165,24 @@ crosses the conversation.
   it again — never rebase, never force. Before that the change reads working and the card waits on
   the Mate, so an untold Mate leaves it stuck. zcp `TestHQChangeStanding_SaysOnlyWhatChanged`,
   `TestAgentGitTexts_RenderedCommandsRunInTheService`.
+- **Continue in the person's branch.** Asked to continue in a branch X GitHub already holds — the
+  person's own, or one the container pushed there before *The move* — the agent continues it and
+  never copies its files into a new branch: it fetches GitHub's X by its address, which zcp answers
+  in the fetch's argv with a read token, works on its tip (a local X of its own merges it in),
+  pushes it to `origin` as X and opens its change with `open-change branch=X`. HQ adopts the branch
+  as the change's (mate-hq, GitHub *Change branches*): it attaches the person's open pull request
+  from X instead of opening a second, and moves GitHub's X onto each accepted version by a
+  fast-forward leased on GitHub's tip, so the person's commits stay in the change's history; a later
+  push of theirs to X comes in as below. GitHub's default branch is no change's branch: HQ refuses
+  the open (`protected_ref`) and zcp says why and offers a new change cut from its tip. A protected
+  branch moves only by a pull request, and the container cannot read GitHub's rules: when the person
+  says so, or the change's delivery reads diverged after Accept while GitHub's branch holds nothing
+  the change lacks, the agent says why and offers the same new change. The hq-git playbook says it
+  (§4); develop's start says it once to a checkout moved off GitHub (`originMovedWords`), and
+  open-change's answer in a repository kept on GitHub that GitHub's branch of that name is
+  continued. zcp `TestMateStart_MovesACheckoutOffGitHub_DevelopStartTellsItOnce`,
+  `TestOpenChange_InARepositoryKeptOnGitHubThePullRequestIsHQs`,
+  `TestOpenChange_RefusesABranchThatIsNotTheAgentsOwn`.
 - **Work pushed on GitHub onto a change's branch** comes in only as a new revision the Mate
   pushes to HQ. HQ keeps a GitHub head its accepted head lacks as delivery evidence and never
   imports it (the change's standing `sending`, reason `diverged`; mate-hq protocol, GitHub
@@ -4612,8 +4624,8 @@ repository. For the one HQ mirrors the pair's code to (`BrokeredGitRelay.Mirror`
 origin while its mode is `github`, or the live origin read in its place) it says what to do
 instead — push the branch to `origin`, its repository in HQ (`zcp git <host> push origin
 <branch>`), and open its change; HQ puts the change's branch on GitHub and opens its pull request,
-unless GitHub already holds a branch of that name HQ did not put there, when the work goes under a
-new branch name; GitHub's default branch moves only by a merge; a checkout whose `origin` still
+and a branch of that name GitHub already holds is continued by fast-forward (§5.10 *Continue in
+the person's branch*); GitHub's default branch moves only by a merge; a checkout whose `origin` still
 names GitHub is moved by develop's start. For any other repository — a URL in the push's argv, an
 origin only followed — it says that zcp gives no token that pushes to GitHub and that HQ pushes
 only to the repository it mirrors, and names no push to `origin`: nothing HQ does would carry it
@@ -5682,7 +5694,8 @@ through `confirmGitPushSetupContainer`, and a remote of the user's own stays the
   repository and a code change join nothing; zcp answers both alike), `409 conflict/base_one_repo`
   (a change built on another change's version stays in its one repository;
   `TestOpenChange_HCBaseOneRepo_NamesTheRefusal`), `409 conflict/protected_ref` (`main`, a full
-  ref, `mate/`), `400 invalid/invalid_ref`, and, past five open changes of the Mate in its
+  ref, `mate/`, a branch named as GitHub's default branch: no change's branch; zcp says why and
+  offers a new change cut from its tip), `400 invalid/invalid_ref`, and, past five open changes of the Mate in its
   application, `409 conflict/too_many_open`. For `too_many_open`, zcp names the open entries from
   the Mate's state in every repository, each with its title and when HQ last changed it, and the answer's `apiCode` is
   `too_many_open` and its class `refused`, so the Mate's client can say the limit. An open change
@@ -5746,9 +5759,8 @@ through `confirmGitPushSetupContainer`, and a remote of the user's own stays the
   repository whose code is kept on GitHub (`origin.mode` `github`, read from the Mate's state (§2.8)
   at the call and recorded, the pair's record when no state was heard) the branch is pushed to
   origin, HQ, like any other, and the answer adds that HQ alone pushes to GitHub: it puts the
-  accepted version there and opens its pull request after Accept passes — unless GitHub already
-  holds a branch of that name HQ did not put there, when the work goes under a new branch name, as
-  a new change — the agent opens none and never pushes there, and the person merges it in Mate
+  accepted version there and opens its pull request after Accept passes — a branch of that name
+  GitHub already holds is continued (§5.10 *Continue in the person's branch*) — the agent opens none and never pushes there, and the person merges it in Mate
   (`TestOpenChange_InARepositoryKeptOnGitHubThePullRequestIsHQs`). `zerops_deploy strategy="git-push"` from a pair
   wired to HQ, to any remote, refuses before git runs — the pair holds no credential, its git
   reaches HQ through `zcp git` alone — and says that way. The person reviews a change by its description:
@@ -6425,7 +6437,7 @@ and source release remain unchanged (`docs/mate-contract.md` keeps the launch an
 | MB-47 | A change HQ moved itself (mate-hq: right after a squash, HQ brings `main` into each open change built on the squashed change's branch by one merge commit authored `Core <core@hq.invalid>`, a fast-forward that keeps a described change described) carries `corePush` `{ at, from, head, landed, squash }` in the Mate's state, decoded as optional: an older HQ, or a change without it, reads as before. While `corePush.head` is the change's head, the pass says once, through the `told` ledger (MB-42) and before any other standing, "HQ brought main into #N after #L merged: fetch and fast-forward `<branch>` before your next push", with `zcp git <host> fetch origin && zcp git <host> merge --ff-only origin/<branch>` where the branch is checked out in the repository's dev service (its checkout or its `/tmp/wt-<branch>` worktree there) or over ssh in each lease of it; lease status names it for the group's change, read now or as last told; a lease sync refused as non-fast-forward names it as the cause, the Mate's state read once for that refusal. zcp never reads the agent's checkouts for it, so it is said once even where the branch was fast-forwarded already (§10.10). zcp `TestHQChangeStanding_CorePushAtHead_SaidOnce`, `TestHQPass_CorePushAtHead_ToldOnce`, `TestLeaseGroupChanges_CorePushAtHead_SaysItInEachLease`, `TestLeaseSyncRefusal_AfterHQsPush_NamesTheCause`. |
 | MB-48 | A repository HQ mirrors to GitHub through the organisation's app is never synced by hand. The hq-git playbook says HQ pushes `main` there itself and a merged change reaches GitHub as its pull request. When a repository's remote becomes the app's (`GET /api/apps/:appId/repos`, `via: "app"`), the repository pass uses the told record to announce the GitHub repository once, say that HQ alone pushes there, and ask the agent to drop notes to push to GitHub or sync it. The pass offers the realignment command once per `divergedSince`. A notice that withholds the command repeats on subsequent passes until the command can be given. The realignment change starts at GitHub's tip, fetched by its address with a read token, and merges in HQ's `main`. Its branch is pushed to HQ, and HQ squash-merges the pull request on GitHub when it is merged in Mate (§5.10). zcp `TestHQPass_GitHubMirror_SaidOnceWhenHQMirrorsTheRepository`, `TestHQPass_GitHubMirror_DivergenceSaidOnceWithTheRealignment`, `TestTellMirror_DGRealign_OffersTheCommandWhenTheCopyFrees`, `TestClient_AppRepos_ReadsEachRepositorysRemote`, `TestClient_AppRepos_ReadsEveryPage`. |
 | MB-49 | A change HQ closed because another change's landing carried every commit of it is on `main`, never "closed without merging" (mate-hq: a change built on it merged first, so that squash holds its work; HQ closes it and names the carrier). It carries `landedWith`, the carrier's number in the same repository, in the Mate's state (§2.8), decoded as optional: absent on every other change and from an older HQ, read only on a `closed` change, whose `mergedSha` and `landedHead` are null. Every reader that asks whether a change's work reached `main` takes it as it takes a merged one: the pass says once "change #N was merged as part of #M", all of its work on `main` through #M's merge, nothing lost and nothing to do again, with the merged note's next steps — `main` brought up to date and the next work's branch cut from it, the leases still on its branch — and forgets it; status, lease status and a lease release's result say "merged as part of #M" where they say "merged", with the same release-or-start-from-`main` words, never "no change yet"; the launch refusal points at the projects page (MB-31); a recipe proposal that landed with another change is no decline, and one landing after a closed proposal reopens the question as a merge does (§10.10). Only the check that an earlier merge superseded a closed recipe proposal reads `mergedSha`, so a change that landed with another, having none, is not among those merges. |
-| MB-50 | HQ alone pushes to GitHub (§5.10 *HQ alone pushes to GitHub*, §6.8 *Tokens and access*): every wired pair's checkout's `origin` is its repository in HQ whichever way the person keeps the code, and a checkout an older zcp pointed at GitHub is moved back by the pass — the Mate's start or develop's — and the next develop start says once, from the move kept on the pair's record, as the hq-git playbook does, that HQ pushes on only to branches it put on GitHub — work on a branch the container pushed there itself is finished under a new branch name pushed to `origin`, as a new change, the earlier pull request superseded; zcp asks HQ for a GitHub token with `access=read` alone, from a relayed `zcp git` call and `zcp hq git-credential` alike, never `write` or `workflows` and never with no `access`; a `zcp git` push whose git asks for a GitHub repository is refused in zcp's words, no token asked, naming the push to `origin` only for the repository HQ mirrors the pair's code to; the realignment reads GitHub's default branch by its address with that read token and pushes to HQ. zcp `TestHQPairOriginTarget_EveryWayTheCodeIsKept_IsItsRepositoryInHQ`, `TestRepositoryPass_ACheckoutPointedAtGitHubMovesToHQ`, `TestMateStart_MovesACheckoutOffGitHub_DevelopStartTellsItOnce`, `TestBrokeredGit_Relay_PushToGitHub_RefusedWithoutAskingHQ`, `TestBrokeredGit_Relay_PushToAGitHubRepositoryHQDoesNotMirror_ToldNoPushToOrigin`, `TestBrokeredGit_Relay_Realignment_GitHubsTipReadByAddress_PushedToHQ`, `TestAnswerGit_GitHubRepository_AsksHQForAReadToken`, `TestDivergedWords_InALease_GitHubIsFetchedThroughZcpGit`. |
+| MB-50 | HQ alone pushes to GitHub (§5.10 *HQ alone pushes to GitHub*, §6.8 *Tokens and access*): every wired pair's checkout's `origin` is its repository in HQ whichever way the person keeps the code, and a checkout an older zcp pointed at GitHub is moved back by the pass — the Mate's start or develop's — and the next develop start says once, from the move kept on the pair's record, as the hq-git playbook does, that a branch the container pushed to GitHub itself is continued under its name; asked to continue in a branch X GitHub holds, the agent fetches GitHub's X by its address with the read token, works on its tip, pushes it to `origin` as X and opens its change with `branch=X`, never copying its files into a new branch, and for GitHub's default branch (HQ's `protected_ref`) or a protected one says why and offers a new change cut from its tip (§5.10 *Continue in the person's branch*); zcp asks HQ for a GitHub token with `access=read` alone, from a relayed `zcp git` call and `zcp hq git-credential` alike, never `write` or `workflows` and never with no `access`; a `zcp git` push whose git asks for a GitHub repository is refused in zcp's words, no token asked, naming the push to `origin` only for the repository HQ mirrors the pair's code to; the realignment reads GitHub's default branch by its address with that read token and pushes to HQ. zcp `TestHQPairOriginTarget_EveryWayTheCodeIsKept_IsItsRepositoryInHQ`, `TestRepositoryPass_ACheckoutPointedAtGitHubMovesToHQ`, `TestMateStart_MovesACheckoutOffGitHub_DevelopStartTellsItOnce`, `TestBrokeredGit_Relay_PushToGitHub_RefusedWithoutAskingHQ`, `TestBrokeredGit_Relay_PushToAGitHubRepositoryHQDoesNotMirror_ToldNoPushToOrigin`, `TestBrokeredGit_Relay_Realignment_GitHubsTipReadByAddress_PushedToHQ`, `TestAnswerGit_GitHubRepository_AsksHQForAReadToken`, `TestDivergedWords_InALease_GitHubIsFetchedThroughZcpGit`. |
 | MB-51 | For restricted merges and releases, see §10.10 *An application that limits who merges*. |
 | MB-52 | The Mate app presents the person's actions from HQ's change standing. The zcp handover reports the Draft's readiness and where it runs. See §10.10. |
 | MB-53 | A change holds work as defined in §10.10 *What one change holds*. |

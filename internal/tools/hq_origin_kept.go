@@ -146,17 +146,14 @@ func hqPairOrigin(ctx context.Context, sshDeployer ops.SSHDeployer, stateDir str
 // originMovedWords is what the agent is told of a checkout of host whose
 // origin a pass moved off GitHub: where it points now, that HQ alone pushes
 // to GitHub, and what becomes of a branch this container pushed there
-// itself — HQ pushes on only to branches it put on GitHub, so such work is
-// finished under a new branch name, as a new change.
+// itself — continued under its name from GitHub's tip, as its change.
 func originMovedWords(host string, moved workflow.HQOriginMoved) string {
 	route := repoRoute{host: host}
 	return fmt.Sprintf("its checkout's origin is its repository in HQ now (%s), no longer GitHub: its code is still on GitHub at %s, which HQ mirrors both ways and alone pushes to. "+
 		"Take HQ's refs in first (%s), then push your branch to origin (%s) — HQ puts a change's branch on GitHub and opens its pull request. "+
-		"A branch you pushed to GitHub yourself is not carried on there: HQ pushes on only to branches it put on GitHub, so that branch's pull request stops following once you push it to origin. "+
-		"Finish such work on a new branch (%s) pushed to origin, open a draft for it with open-change, and tell the person the earlier pull request is superseded. "+
-		"Continue on the same branch if it has yet to be pushed or HQ already put it on GitHub. "+
+		"A branch you pushed to GitHub yourself is continued under its name: take GitHub's tip of it (%s), push it to origin (%s) and open its draft with open-change — HQ moves GitHub's branch onto each accepted version by fast-forward, and its pull request follows. "+
 		"`zcp git` refuses a push to GitHub, and GitHub's default branch moves only by a merge",
-		moved.To, moved.From, route.git("fetch origin"), route.git("push origin <branch>"), route.git("checkout -b <new branch>"))
+		moved.To, moved.From, route.git("fetch origin"), route.git("push origin <branch>"), route.git("checkout <branch>", "fetch "+moved.From+" <branch>", "merge FETCH_HEAD"), route.git("push origin <branch>"))
 }
 
 // recordHQOriginMoved records on the pair that a pass moved its checkout's
