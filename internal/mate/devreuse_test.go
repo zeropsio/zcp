@@ -56,8 +56,8 @@ func installedBase(t *testing.T, version, deps string) string {
 	return base
 }
 
-// witness: internal/mate/devreuse.go | !reflect.DeepEqual(was, now) → true
-func TestStageFromInstalled_SameDependenciesReuseTheInstalledOnes(t *testing.T) {
+// witness: internal/mate/devreuse.go | if err := linkTree(base, staging); err != nil { → if err := error(nil); err != nil {
+func TestStageFromInstalled_DevreuseSame_SameDependenciesReuseTheInstalledOnes(t *testing.T) {
 	deps := `{"yaml":"2.8.1"}`
 	base := installedBase(t, "0.16.600", deps)
 	staging := filepath.Join(t.TempDir(), "staging")
@@ -79,8 +79,8 @@ func TestStageFromInstalled_SameDependenciesReuseTheInstalledOnes(t *testing.T) 
 	}
 }
 
-// witness: internal/mate/devreuse.go | !reflect.DeepEqual(was, now) → false
-func TestStageFromInstalled_OtherDependenciesLeaveItToNpm(t *testing.T) {
+// witness: internal/mate/devreuse.go | !reflect.DeepEqual(was, now) → !reflect.DeepEqual(was.Bin, now.Bin)
+func TestStageFromInstalled_DevreuseOther_OtherDependenciesLeaveItToNpm(t *testing.T) {
 	base := installedBase(t, "0.16.600", `{"yaml":"2.8.1"}`)
 	staging := filepath.Join(t.TempDir(), "staging")
 	reused, err := stageFromInstalled(context.Background(), base, staging, devTarball(t, "0.16.600-dev.abc", `{"yaml":"2.8.2"}`))
