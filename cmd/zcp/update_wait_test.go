@@ -8,7 +8,7 @@ import (
 )
 
 // witness: cmd/zcp/update_run.go | case to != "" && lastGood == to && whole: → case to != "" && lastGood == to:
-func TestWaitVerdict(t *testing.T) {
+func TestUpdate_IPWAIT_Verdict(t *testing.T) {
 	t.Parallel()
 	idle := update.Record{Schema: 1, Phase: update.PhaseIdle}
 	cases := []struct {
