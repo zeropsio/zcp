@@ -1,7 +1,6 @@
 package tools
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -38,6 +37,9 @@ type checkStatus struct {
 	callStartedAt string
 	self          mate.StandupProcess
 	now           func() time.Time
+	// handOff, when set, hands the build to the check's owner
+	// (startStageCheck) instead of building in this process.
+	handOff func() error
 
 	mu    sync.Mutex
 	began bool
@@ -51,6 +53,8 @@ func newCheckStatus(path, app, repo string, number int, head string, callStarted
 		callStartedAt: checkStamp(callStarted), now: time.Now,
 		self: mate.StandupProcess{PID: os.Getpid(), Start: workflow.CurrentProcessStartTime()}}
 }
+
+func (s *checkStatus) handsOff() bool { return s != nil && s.handOff != nil }
 
 func checkStamp(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05.000Z07:00") }
 
@@ -198,57 +202,6 @@ func checkProgressWords(c mate.Check) string {
 		parts = append(parts, fmt.Sprintf("running for %s", time.Since(started).Round(time.Second)))
 	}
 	return strings.Join(parts, "; ")
-}
-
-// awaitStageCheck runs a describe's hand-over check and the describe's rest
-// (finish) and waits up to wait for them. Ended within it, the call answers
-// their result itself. Otherwise the call answers early with the check's
-// state (early), and the check and finish run on beside the call, detached from it;
-// release, the call's hold of the change, is then theirs to let go, and
-// their outcome is written untold, for the Mate to be told of.
-func awaitStageCheck(ctx context.Context, wait time.Duration, status *checkStatus, check func(context.Context) stageCheck,
-	finish func(context.Context, stageCheck) *mcp.CallToolResult, release func(), early func(words string) *mcp.CallToolResult,
-) (answer *mcp.CallToolResult, detached bool) {
-	var mu sync.Mutex
-	waiting := true
-	done := make(chan *mcp.CallToolResult, 1)
-	go func() {
-		ctx := context.WithoutCancel(ctx)
-		checked := check(ctx)
-		result := finish(ctx, checked)
-		mu.Lock()
-		told := waiting
-		status.end(checked, resultWords(result), told)
-		if told {
-			done <- result
-		}
-		mu.Unlock()
-		if !told {
-			release()
-		}
-	}()
-	timer := time.NewTimer(wait)
-	defer timer.Stop()
-	select {
-	case result := <-done:
-		return result, false
-	case <-timer.C:
-	}
-	mu.Lock()
-	defer mu.Unlock()
-	select {
-	case result := <-done:
-		return result, false
-	default:
-	}
-	waiting = false
-	words := "zcp is checking the Draft, which changes how its stage builds. You will be told when the check ends."
-	if status != nil {
-		if c, ok := runningCheck(status.path, status.app, status.repo, status.number); ok {
-			words = checkRunningWords(c)
-		}
-	}
-	return early(words), true
 }
 
 // resultWords is a tool result's words for the agent, as a wake carries

@@ -1,13 +1,10 @@
 package tools
 
 import (
-	"context"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/mate"
@@ -58,45 +55,67 @@ func TestDraftCheck_RBHandOverStatus_TheCheckShowsItsStepAndItsEnd(t *testing.T)
 	}
 }
 
-// witness: internal/tools/stage_check_status.go | 	waiting = false → 	_ = waiting
-// witness: internal/tools/stage_check_status.go | 		release() → 		_ = release
-func TestDraftCheck_RBHandOverTold_ALongCheckAnswersEarlyAndEndsUntold(t *testing.T) {
+// witness: internal/tools/stage_check_owner.go | 				if !answer.Told { → 				if answer.Told {
+// witness: internal/tools/stage_check_owner.go | 	o.once.Do(func() { o.told = time.Now().Before(o.started.Add(describeCheckWait)) }) → 	o.once.Do(func() { o.told = true })
+func TestDraftCheck_RBHandOverTold_TheCallAnswersOnlyWhatItsOwnerToldWithinTheWait(t *testing.T) {
+	t.Parallel()
+	statusPath := filepath.Join(t.TempDir(), "status.json")
+	call := checkStamp(time.Now())
+	req := StageCheckRequest{App: "app", Repo: "web", Number: 9, Head: "abcdef0123", CallStartedAt: call}
+	answerPath := checkFile(statusPath, "app", "web", 9, "abcdef0123", ".answer.json")
+	soon := func() time.Time { return time.Now().Add(1500 * time.Millisecond) }
+
+	if _, ok := awaitCheckAnswer(t.Context(), answerPath, call, soon()); ok {
+		t.Fatal("an answer read before the owner wrote one")
+	}
+	if err := writeCheckAnswer(statusPath, StageCheckRequest{App: "app", Repo: "web", Number: 9, Head: "abcdef0123", CallStartedAt: "earlier"},
+		true, jsonResult(changeDescriptionResult{Message: "older"})); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := awaitCheckAnswer(t.Context(), answerPath, call, soon()); ok {
+		t.Fatal("another call's answer was read as this call's")
+	}
+	if err := writeCheckAnswer(statusPath, req, false, jsonResult(changeDescriptionResult{Message: "late"})); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := awaitCheckAnswer(t.Context(), answerPath, call, soon()); ok {
+		t.Fatal("an answer given after the wait was answered by the call, and the Mate is woken with it too")
+	}
+	if err := writeCheckAnswer(statusPath, req, true, jsonResult(changeDescriptionResult{Message: "described"})); err != nil {
+		t.Fatal(err)
+	}
+	answer, ok := awaitCheckAnswer(t.Context(), answerPath, call, soon())
+	if !ok || resultWords(answer) != "described" {
+		t.Fatalf("told answer = %v %q", ok, resultWords(answer))
+	}
+
+	if !(&stageCheckOwnerCall{started: time.Now()}).tell() {
+		t.Fatal("a check ended within the wait reads untold")
+	}
+	if (&stageCheckOwnerCall{started: time.Now().Add(-describeCheckWait - time.Second)}).tell() {
+		t.Fatal("a check ended after the wait reads told, so nobody wakes the Mate")
+	}
+}
+
+// witness: internal/tools/stage_check_owner.go | 		if entry.State != mate.CheckRunning { → 		if entry.State == "never" {
+// witness: internal/tools/stage_check_owner.go | 		c.Told = true → 		c.Told = false
+func TestDraftCheck_RBHandOverJoin_ASecondDescribeWaitsForTheRunningCheck(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "status.json")
 	status := newCheckStatus(path, "app", "web", 9, "abcdef0123", time.Now())
-	proceed, released := make(chan struct{}), make(chan struct{})
-	check := func(context.Context) stageCheck {
-		status.begin([]string{"webstage"})
-		<-proceed
-		return stageCheck{built: []string{"webstage"}}
+	status.begin([]string{"webstage"})
+	if _, joined := joinCheck(t.Context(), path, "app", "web", 9, "fedcba9876", time.Now().Add(time.Second)); joined {
+		t.Fatal("a describe of another revision joined the running check")
 	}
-	finish := func(context.Context, stageCheck) *mcp.CallToolResult {
-		return jsonResult(changeDescriptionResult{Message: "described"})
+	go func() {
+		time.Sleep(200 * time.Millisecond)
+		status.end(stageCheck{built: []string{"webstage"}}, "described", false)
+	}()
+	ended, joined := joinCheck(t.Context(), path, "app", "web", 9, "abcdef0123", time.Now().Add(5*time.Second))
+	if !joined || ended.Outcome != "described" {
+		t.Fatalf("joined = %v, %+v", joined, ended)
 	}
-	early := func(words string) *mcp.CallToolResult { return jsonResult(changeDescriptionResult{Message: words}) }
-	answer, detached := awaitStageCheck(t.Context(), 50*time.Millisecond, status, check, finish, func() { close(released) }, early)
-	if !detached || !strings.Contains(resultWords(answer), "You will be told when the check ends") {
-		t.Fatalf("early answer %q detached=%v", resultWords(answer), detached)
-	}
-	close(proceed)
-	select {
-	case <-released:
-	case <-time.After(5 * time.Second):
-		t.Fatal("the detached check never let the describe hold go")
-	}
-	if c := readCheck(t, path); c.State != mate.CheckPassed || c.Told || c.Outcome != "described" {
-		t.Fatalf("detached check ended as %+v", c)
-	}
-
-	quick := newCheckStatus(filepath.Join(t.TempDir(), "status.json"), "app", "web", 9, "abcdef0123", time.Now())
-	answer, detached = awaitStageCheck(t.Context(), time.Minute, quick, func(context.Context) stageCheck {
-		quick.begin([]string{"webstage"})
-		return stageCheck{}
-	}, finish, func() { t.Error("a told check released the caller's hold") }, early)
-	if detached || resultWords(answer) != "described" {
-		t.Fatalf("quick answer %q detached=%v", resultWords(answer), detached)
-	}
-	if c := readCheck(t, quick.path); !c.Told {
-		t.Fatalf("an answered check reads untold: %+v", c)
+	if c := readCheck(t, path); !c.Told {
+		t.Fatalf("an end the joining call answered reads untold: %+v", c)
 	}
 }

@@ -2574,11 +2574,19 @@ While it builds, the check is an entry of the status file's `checks` (§1.0a): r
 part's phase (build, deploy, health) and state as the run reports them, then passed, failed (each
 failed part's reason) or unfinished, its `outcome` the agent's whole answer. describe-change waits
 for the check three minutes; a longer one is answered at once with its step and elapsed time, that
-nothing is written to HQ until it passes and that the Mate will be told when it ends, and a
-describe-change of the Draft while it runs answers the same. The check and the describe then run on
-in zcp beside the call, let the describe's hold go when done, and end the entry with `told` false:
-the Mate's server relays the entry and wakes the Mate with its outcome, once (and also when the
-entry stays running while its zcp process is gone). One ended within the wait reads `told` true.
+nothing is written to HQ until it passes and that the Mate will be told when it ends. The check
+never runs in the MCP server, which the agent ends with its turn: the describe that finds a stage
+to build lets its hold go and hands the whole describe to its owner, `zcp describe-check`, zcp's
+own binary in a session of its own (as the held warm clone, DP-32), which runs the describe again
+at the same head, builds, puts the description on a pass, writes the entry with its own process
+and the call's answer beside the status file, and exits. The owner decides `told` once, when the
+check ends: true within the call's three minutes, which the call then answers; later false, which
+the Mate's server relays and wakes the Mate with, once. A describe-change of the same revision
+while the check runs joins it for its wait and answers its outcome (then `told`); of another
+revision, the running words. The owner lives in the Mate's unit: past 45 minutes, or stopped by a
+Mate update or restart, it ends the check unfinished; one killed outright leaves the entry running
+with its process gone, which zcp reads as no check (a new describe checks anew) and the Mate's
+server wakes the Mate on.
 Invariant: a check zcp runs on a person's behalf has one visible outcome per state, and a failed
 one carries the cause from the thing that failed and that thing's own evidence, so no one has to go
 looking for a log. An Accept of the same head on the same `main` adopts the checked candidate (P3a)
@@ -2588,7 +2596,8 @@ computed facts. Cost: one fetch of `main` and head per describe-change; one buil
 revision that changes a stage definition, reused by its Accept.
 `TestDraftCheck_RBHandOver_RefusalIsTheRunsOwnReason`,
 `TestDraftCheck_RBHandOverStatus_TheCheckShowsItsStepAndItsEnd`,
-`TestDraftCheck_RBHandOverTold_ALongCheckAnswersEarlyAndEndsUntold`, `TestStatus_MSChecks_OneCheckPerDraftKeptADay`,
+`TestDraftCheck_RBHandOverTold_TheCallAnswersOnlyWhatItsOwnerToldWithinTheWait`,
+`TestDraftCheck_RBHandOverJoin_ASecondDescribeWaitsForTheRunningCheck`, `TestStatus_MSChecks_OneCheckPerDraftKeptADay`,
 `TestDraftCheck_RBHandOverBusy_RefusedWhileAPreviewBuildOfTheChangeRuns`,
 `TestDraftCheck_RBHandOverEvidence_RefusalCarriesTheFailedContainersLastLines`,
 `TestDraftCheck_RBHandOverWait_SlowBuildIsWaitedForAsLongAsTheCheck`,

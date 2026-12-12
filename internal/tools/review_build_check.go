@@ -36,6 +36,8 @@ type stageCheck struct {
 	refusal *platform.PlatformError
 	// failed is each failed part's reason.
 	failed map[string]string
+	// handedOff: the build was handed to the check's owner (status.handOff).
+	handedOff bool
 }
 
 // handOverCheck runs checkDraftStages where it applies: in a Mate's
@@ -109,6 +111,12 @@ func checkDraftStages(ctx context.Context, d devGitDeps, hqc hq.Client, app, rep
 	bindings, err := previewBindings(ctx, d, changed, metas, app, map[string]string{repo: main}, read)
 	if err != nil {
 		return unverified(err.Error())
+	}
+	if status.handsOff() {
+		if err := status.handOff(); err != nil {
+			return unverified("its check could not be started: " + err.Error())
+		}
+		return stageCheck{handedOff: true}
 	}
 	release, err := ops.HoldPreview(d.stateDir, number, time.Now().Add(previewCheckHold))
 	if err != nil {
@@ -185,6 +193,12 @@ func stageCheckRefusal(number int, result hq.PreviewBuildFinish, evidence map[st
 // stageCheckUnfinished is why a check that neither passed nor failed could
 // not verify the revision: its first unavailable part's reason, else the
 // run's.
+func stageCheckStopped(number int) *platform.PlatformError {
+	return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+		fmt.Sprintf("Draft #%d was not reported ready: its check stopped before it ended (zcp was stopped, or the check ran past %s).", number, stageCheckBound),
+		"Describe the change again to check it anew.")
+}
+
 func stageCheckUnfinished(number int, result hq.PreviewBuildFinish) *platform.PlatformError {
 	why := result.Reason
 	for _, part := range result.Parts {

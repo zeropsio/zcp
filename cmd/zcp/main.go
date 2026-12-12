@@ -115,7 +115,8 @@ func cliDispatch() map[string]func(rest []string, cfg telemetry.Config) int {
 		inventoryVerb: func(rest []string, _ telemetry.Config) int {
 			return runInventoryCmd(rest)
 		},
-		"preview": func(rest []string, _ telemetry.Config) int { return runPreviewCmd(rest) },
+		"preview":        func(rest []string, _ telemetry.Config) int { return runPreviewCmd(rest) },
+		"describe-check": func(rest []string, _ telemetry.Config) int { return runDescribeCheckCmd(rest) },
 		"self": func(rest []string, _ telemetry.Config) int {
 			return runSelfCmd(rest, os.Stdout, mate.LiveLookup(mate.LiveEnvStorePath))
 		},

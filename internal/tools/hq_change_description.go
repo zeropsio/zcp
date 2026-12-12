@@ -491,7 +491,7 @@ func handleDescribeChange(
 // describeChange accepts the copy and change already selected by open-change.
 // The open reads that copy's head before writing to HQ.
 func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.LeaseDeps, rt runtime.Info, input WorkflowInput, openedCopy *descriptionCopy, openedPick *changePick) (*mcp.CallToolResult, any, error) {
-	callStarted := time.Now()
+	callStarted, owner := describeCallStart(ctx)
 	ssh, stateDir := deps.SSH, deps.StateDir
 	hqc, linked := openHQ(httpClient, rt)
 	if !linked {
@@ -546,15 +546,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	}
 	kept = changesIn(hqChanges(stateDir), target.AppID, target.Repo)
 	fresh := &state
-	pick, err := target.pick(fresh, kept, changeVerbDescribe)
-	if openedPick != nil {
-		name := openedPick.Name
-		if pick.Number == openedPick.Number && pick.InState {
-			name = pick.Name
-		}
-		pick, err = *openedPick, nil
-		pick.Name = name
-	}
+	pick, err := describedPick(target, fresh, kept, openedPick)
 	if err != nil {
 		return convertError(err, WithRecoveryStatus()), nil, nil
 	}
@@ -576,10 +568,11 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	if err != nil {
 		return convertError(hqUnread("which heads the change has", err), WithRecoveryStatus()), nil, nil
 	}
-	// A hand-over check of this Draft running on: the Mate is told when it
-	// ends, and describing again would only wait for it.
+	// A hand-over check of this Draft running on: a describe of the same
+	// revision joins it for the wait; otherwise the Mate is told when it ends.
 	if running, ok := runningCheck(mate.StatusFilePath(), target.AppID, target.Repo, number); ok {
-		return jsonResult(changeDescriptionResult{Service: service, Parts: parts, PullRequest: number, Message: checkRunningWords(running)}), nil, nil
+		words := joinedWords(ctx, running, workcopy.head, callStarted)
+		return jsonResult(changeDescriptionResult{Service: service, Parts: parts, PullRequest: number, Message: words}), nil, nil
 	}
 	release, refusal := holdChangeToDescribe(ctx, stateDir, target, pick)
 	if refusal != nil {
@@ -602,12 +595,13 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 		}
 	}
 	// A revision that changes how a stage builds is built and verified
-	// before HQ hears it is ready (checkDraftStages). A check that outlasts
-	// describeCheckWait runs on with the rest of the describe; the call
-	// answers that the Mate will be told (awaitStageCheck).
+	// before HQ hears it is ready (checkDraftStages). The build is handed,
+	// with this whole describe, to its owner, which outlives this call
+	// (startStageCheck); the call answers what the owner answers within
+	// describeCheckWait, else that the Mate will be told.
 	status := newCheckStatus(mate.StatusFilePath(), target.AppID, target.Repo, number, workcopy.head, callStarted)
-	check := func(ctx context.Context) stageCheck {
-		return handOverCheck(ctx, httpClient, deps, rt, hqc, target.AppID, target.Repo, number, workcopy.head, status)
+	if owner == nil {
+		status.handTo(input, func() { release(); held = false })
 	}
 	finish := func(ctx context.Context, checked stageCheck) *mcp.CallToolResult {
 		if checked.refusal != nil {
@@ -651,11 +645,27 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	early := func(words string) *mcp.CallToolResult {
 		return jsonResult(changeDescriptionResult{Service: service, Parts: parts, PullRequest: number, Message: words})
 	}
-	answer, detached := awaitStageCheck(ctx, describeCheckWait, status, check, finish, release, early)
-	if detached {
-		held = false
+	checked := handOverCheck(ctx, httpClient, deps, rt, hqc, target.AppID, target.Repo, number, workcopy.head, status)
+	if checked.handedOff {
+		return handedOffAnswer(ctx, status, callStarted, early), nil, nil
 	}
-	return answer, nil, nil
+	return endCheck(ctx, owner, status, checked, finish), nil, nil
+}
+
+// describedPick is the change a describe writes on: the one open-change
+// opened, by the name the state gives it, else the one target picks.
+func describedPick(target changeTarget, fresh *hq.MateState, kept []workflow.HQChange, openedPick *changePick) (changePick, error) {
+	pick, err := target.pick(fresh, kept, changeVerbDescribe)
+	if openedPick == nil {
+		return pick, err
+	}
+	name := openedPick.Name
+	if pick.Number == openedPick.Number && pick.InState {
+		name = pick.Name
+	}
+	opened := *openedPick
+	opened.Name = name
+	return opened, nil
 }
 
 // describedCopy is the copy a describe reads, as opened or read now, at the
