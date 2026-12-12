@@ -6,7 +6,7 @@ import (
 )
 
 // witness: internal/ops/preview_hold.go | path := filepath.Join(dir, strconv.Itoa(number)+"-"+strings.ReplaceAll(holder, string(filepath.Separator), "_")) → path := filepath.Join(dir, strconv.Itoa(number)+"-hold")
-// witness: internal/ops/preview_hold.go | if until, err := time.Parse(time.RFC3339, strings.TrimSpace(string(body))); err == nil && now.Before(until) { → if true {
+// witness: internal/ops/preview_hold.go | err == nil && now.Before(until) { → err == nil && !until.IsZero() {
 func TestPreviewHold_RBHold_EachRunHoldsUntilItsReleaseOrDeadline(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
