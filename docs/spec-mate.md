@@ -3977,7 +3977,7 @@ crosses the conversation.
   the same. From connect on, HQ itself refuses a land into a repository whose GitHub app remote it
   holds (`409 repo_mirrored`), which the seed's reread of `main` settles like any refusal. A
   repository that already diverged this way is brought in step by the realignment below. zcp
-  `TestPooledPlan_PPOriginAsk_NothingLandsWhileTheAskIsOpen`, `TestHQOriginAsk_HeldUntilEnded`.
+  `TestPooledPlan_PPOriginAsk_NothingLandsWhileTheAskIsOpen`, `TestHQOriginAsk_OAHeld_HeldUntilEnded`.
 - **HQ alone pushes to GitHub.** Every checkout's `origin` is its repository in HQ,
   however the person keeps the code; the container asks HQ for GitHub tokens that read, never for
   one that can write; and HQ's mirror is the only thing that pushes to GitHub — `main` to its

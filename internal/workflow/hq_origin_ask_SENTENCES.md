@@ -1,0 +1,1 @@
+- OA-HELD — An origin ask is held per repository until ended, ending one that is not held is no error, and a record that does not decode still reads as open. Breaks: a damaged or half-written record lets the pooled birth land Mate's first commit while the person is still deciding where the code is kept.
