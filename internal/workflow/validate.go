@@ -449,8 +449,6 @@ func isManagedTypeWithLive(serviceType string, liveManaged map[string]bool) bool
 // compatibility; "single", the variant's own word, is NON_HA. A type that takes
 // no mode (object storage) gets none. Returns the normalized mode, whether NON_HA was defaulted in,
 // and a non-empty validation message when an explicit bare-form mode is invalid.
-const modeSingle = "SINGLE"
-
 func resolveManagedDepMode(depType, depMode string) (mode string, defaulted bool, errMsg string) {
 	if topology.HasDeploymentVariant(depType) || !topology.ServiceSupportsMode(depType) {
 		return "", false, "" // variant authoritative, or a type that takes no mode
@@ -460,8 +458,8 @@ func resolveManagedDepMode(depType, depMode string) (mode string, defaulted bool
 		return ModeNonHA, true, ""
 	case ModeHA, ModeNonHA:
 		return depMode, false, ""
-	case modeSingle:
-		// The stacks zcp lists name the variant ":single"; it is NON_HA.
+	case strings.ToUpper(topology.VariantSingle):
+		// One vocabulary: the stacks zcp lists name the variant ":single".
 		return ModeNonHA, false, ""
 	default:
 		return depMode, false, fmt.Sprintf("mode %q must be HA or NON_HA", depMode)

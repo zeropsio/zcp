@@ -615,7 +615,8 @@ func writeDraftState(t *testing.T, d *devGitDeps, repo string) {
 }
 
 // witness: internal/tools/workflow.go | input.Action != actionDescribeChange → input.Action != changeVerbDescribe
-// witness: internal/tools/hq_change_description.go | input.ExpectedHead != "" && workcopy.head != input.ExpectedHead → false
+// witness: internal/tools/hq_change_description.go | input.ExpectedHead != "" && !topology.NamesCommit(workcopy.head, input.ExpectedHead) → false
+// witness: internal/tools/hq_change_description.go | input.ExpectedHead != "" && !topology.IsCommitRef(input.ExpectedHead) → input.ExpectedHead != "" && !topology.IsCommitID(input.ExpectedHead)
 func TestDescribeChange_HCRepairHead_DescribesOnlyTheRequestedPushedRepair(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
@@ -623,7 +624,8 @@ func TestDescribeChange_HCRepairHead_DescribesOnlyTheRequestedPushedRepair(t *te
 	}{
 		{name: "pushed repair", expected: hqtest.PreviewHead},
 		{name: "moved", expected: hqtest.PreviewMain, code: platform.ErrPrerequisiteMissing},
-		{name: "short", expected: hqtest.PreviewHead[:7], code: platform.ErrInvalidParameter},
+		{name: "abbreviated as git prints it", expected: hqtest.PreviewHead[:7]},
+		{name: "not a commit", expected: "HEAD~1", code: platform.ErrInvalidParameter},
 		{name: "another action", action: "list", expected: hqtest.PreviewHead, code: platform.ErrInvalidParameter},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

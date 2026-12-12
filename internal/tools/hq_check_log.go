@@ -28,7 +28,7 @@ type CheckLogInput struct {
 	To     *int64  `json:"to,omitempty"    jsonschema:"Last log line, inclusive."`
 	Match  *string `json:"match,omitempty" jsonschema:"RE2 pattern selecting log lines."`
 
-	ExpectedHead string `json:"expectedHead,omitempty" jsonschema:"Full commit from a repair notice. Refuses if the selected log or failed Preview build is of another commit."`
+	ExpectedHead string `json:"expectedHead,omitempty" jsonschema:"Commit from a repair notice, whole or abbreviated. Refuses if the selected log or failed Preview build is of another commit."`
 }
 
 // RegisterCheckLog lets a Mate read its own change's checks through HQ.
@@ -47,9 +47,9 @@ func RegisterCheckLog(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info, plat
 		Description: "Read failing GitHub checks and Preview build parts on your change. Without check or setup, list both; with check, read its GitHub log, optionally from..to or matching match; with setup, read that Preview build's platform log or health observation.",
 		Annotations: &mcp.ToolAnnotations{Title: "Read failing checks and logs", ReadOnlyHint: true, IdempotentHint: true, DestructiveHint: boolPtr(false)},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in CheckLogInput) (*mcp.CallToolResult, any, error) {
-		if in.ExpectedHead != "" && !topology.IsCommitID(in.ExpectedHead) {
+		if in.ExpectedHead != "" && !topology.IsCommitRef(in.ExpectedHead) {
 			return convertError(platform.NewPlatformError(platform.ErrInvalidParameter,
-				"expectedHead must be a full Git commit ID.", "Use the commit named by the repair notice.")), nil, nil
+				"expectedHead must be a Git commit ID, whole or abbreviated to at least 7 hex digits.", "Use the commit named by the repair notice.")), nil, nil
 		}
 		if in.Check != nil && in.Setup != "" {
 			return convertError(platform.NewPlatformError(platform.ErrInvalidParameter, "Choose either `check` or `setup`.", "")), nil, nil
@@ -95,7 +95,7 @@ func checkLogHeadRefusal(repo, expected string, checks hq.ChecksAnswer, log *hq.
 		return nil
 	}
 	if log != nil {
-		if log.Head == nil || *log.Head != expected {
+		if log.Head == nil || !topology.NamesCommit(*log.Head, expected) {
 			return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 				fmt.Sprintf("The repair addresses commit %s. The selected log is for commit %s.", expected, checkLogValue(log.Head)),
 				"Read the current checks for this draft before acting on the notice.")
@@ -109,7 +109,7 @@ func checkLogHeadRefusal(repo, expected string, checks hq.ChecksAnswer, log *hq.
 			built = &r.Head
 		}
 	}
-	if built == nil || *built != expected {
+	if built == nil || !topology.NamesCommit(*built, expected) {
 		return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 			fmt.Sprintf("The repair addresses commit %s. HQ's failed Preview build in %s is for commit %s.", expected, in.Repo, checkLogValue(built)),
 			"Read the draft's current standing before acting on the notice.")
