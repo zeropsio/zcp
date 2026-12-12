@@ -52,17 +52,21 @@ func runningDraftLease(t *testing.T, dir, hqOrigin string, subdomainAccess bool)
 }
 
 // witness: internal/tools/hq_change_description.go | return next, true → return build, false
+// witness: internal/tools/hq_change_description.go | case step.Action == workflow.EditChecking && current != nil: → case false && current != nil:
 func TestDescribe_HCDescribe_HandoverReportsStanding(t *testing.T) {
 	t.Parallel()
 	const head = hqtest.PreviewHead
 	workingDraft := recordedOpenChange(t, "draft.working")
 	waitingDraft := recordedOpenChange(t, "draft.accepting.waiting")
+	checkingDraft := recordedOpenChange(t, "draft.checking.building")
 	readyDraft := recordedOpenChange(t, "draft.ready")
 	const draftURL = "https://devpool-abc1-9003.prg1.zerops.app"
 	headPtr, olderHead := head, "older-revision"
 	active := hq.PreviewBuild{ID: "accept-7", Origin: hq.PreviewBuildAccept, State: hq.PreviewBuildBuilding, Repos: []hq.BuildRepo{{Repo: "code", Head: head}}}
 	passed := active
 	passed.State = hq.PreviewBuildPassed
+	checking := active
+	checking.ID, checking.Origin = "check-7", hq.PreviewBuildDescribe
 	superseded := passed
 	superseded.ID = "earlier-attempt"
 	accepted := hq.MateChange{PreviewBuild: &passed, AcceptedVersion: 1, Repos: []hq.ChangeRepo{{Repo: "code", Head: &headPtr}}}
@@ -98,6 +102,7 @@ func TestDescribe_HCDescribe_HandoverReportsStanding(t *testing.T) {
 		{name: "observed pending at this read", answer: waitingDraft, build: &active, wantBuild: hq.PreviewBuildBuilding, wantMessage: "was building at this read", wantTurnEnd: true},
 		{name: "same attempt passed", answer: waitingDraft, build: &active, heard: &accepted, wantBuild: hq.PreviewBuildPassed, wantMessage: "Preview build result is passed", wantLabels: []string{"accepted version 1"}, wantTurnEnd: true},
 		{name: "previous attempt passed", answer: waitingDraft, build: &active, heard: &hq.MateChange{PreviewBuild: &superseded, Repos: []hq.ChangeRepo{{Repo: "code", Head: &headPtr}}}, wantBuild: hq.PreviewBuildBuilding, wantTurnEnd: true},
+		{name: "stage check building", answer: checkingDraft, build: &checking, wantBuild: hq.PreviewBuildBuilding, wantMessage: "stage check was building at this read", wantTurnEnd: true},
 		{name: "this revision merged while answering", heard: &merged, wantMessage: "merged into main", wantTurnEnd: true},
 		{name: "another revision merged", heard: &hq.MateChange{State: hq.ChangeMerged, Repos: []hq.ChangeRepo{{Repo: "code", Head: &headPtr, LandedHead: &olderHead}}}, wantMessage: "Check the revision's current standing"},
 	} {

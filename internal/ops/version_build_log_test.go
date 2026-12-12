@@ -20,7 +20,7 @@ func (unavailableAlertFetcher) FetchLogs(_ context.Context, _ *platform.LogAcces
 	return nil, nil
 }
 
-// witness: internal/ops/build_logs.go | if event.ID != versionID { → if event.ID == versionID {
+// witness: internal/ops/build_logs.go | if versions[i].ID == versionID { → if versions[i].ID != versionID {
 func TestVersionBuildLog_VBL1_ReadsOnlyTheNamedVersion(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
@@ -51,7 +51,7 @@ func TestVersionBuildLog_VBL1_ReadsOnlyTheNamedVersion(t *testing.T) {
 	}
 }
 
-// witness: internal/ops/build_logs.go | projectID, &event, "", limit, true) → projectID, &event, "", limit)
+// witness: internal/ops/build_logs.go | projectID, event, "", limit, true) → projectID, event, "", limit)
 func TestVersionBuildLog_VBL2_SeparatesUnavailableReadsFromEmptyLogs(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {

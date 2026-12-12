@@ -2556,17 +2556,13 @@ its failure reports each failed part's phase and reason as an Accept's does. Its
 named for the revision it checks, every repository's `main` and head, in place of the build ID, so an
 Accept of the same revision adopts the checked candidate (P3a) and only probes it; a moved `main`, a
 repository that joined or moved, or a Rebuild builds again. While HQ checks, the Draft's kind is
-`checking`: describe-change and the edit plan read it as handed over, and `zerops_check_log` reads a
-failed check as a failed Accept, a part that failed to deploy by its container's runtime log, masked. HQ shows the check on
+`checking`, which zcp reads as handed over. HQ shows the check on
 the card, holds Accept until it passes and tells the Mate holding the change of a failure once.
 describe-change writes the description and answers at once: zcp keeps no check of its own and waits
 for none. Cost: one build per described revision that changes a stage definition, reused by its
 Accept. `TestPreviewBuild_RBDescribe_AStageCheckPassesWithNoBuiltTreeAndDeletesNothing`,
 `TestPreviewImport_RBImport_ThePreviewIsReadOnceItsImportEnded`,
-`TestPreviewStage_RBAdopt_AcceptReusesTheStageChecksCandidate`,
-`TestPlanEdit_WHChecking_StageCheckAtHead`, `TestCheckLog_KL5_ADeployFailureReadsItsRuntimeLog`.
-A caller's candidate is deployed under its candidate name and read at its repository's `main`
-(`TestPreviewStage_RBCallerMain_ACallerIsReadAtItsMain`).
+`TestPreviewStage_RBAdopt_AcceptReusesTheStageChecksCandidate`.
 
 #### 2.8a.7 Shared fixtures
 
