@@ -206,7 +206,7 @@ func TestLeaseTool_Acquire_RecordsItsSession(t *testing.T) {
 	for _, mate := range []bool{true, false} {
 		t.Run(strconv.FormatBool(mate), func(t *testing.T) {
 			t.Parallel()
-			srv, _, stateDir := groupLeaseServerSSHIn(t, &guardSSH{}, runtime.Info{InContainer: true, MateEnabled: mate})
+			srv, _, stateDir := groupLeaseServerSSHIn(t, &guardSSH{}, credentialRT(mate))
 			for range 2 {
 				if res := callTool(t, srv, "zerops_lease", map[string]any{"action": "acquire", "pools": []string{"webpool", "hqpool"}, "repo": leaseTestRepo, "branch": "feat-x"}); res.IsError {
 					t.Fatalf("acquire failed: %s", getTextContent(t, res))

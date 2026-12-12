@@ -15,11 +15,13 @@ func TestLeaseTarget_LPHQRepo_KeepsPlacementAcrossAddressChanges(t *testing.T) {
 		name   string
 		remote string
 		hq     *hq.RepoRef
+		origin string
 		want   *hq.RepoRef
 	}{
-		{name: "recorded", remote: "https://old.hq.example/git/org/app/code.git", hq: placed, want: placed},
-		{name: "backfilled", remote: origin + "/git/org/app/code.git", want: placed},
-		{name: "unplaced", remote: "https://old.hq.example/git/org/app/code.git"},
+		{name: "recorded", remote: "https://old.hq.example/git/org/app/code.git", hq: placed, origin: origin, want: placed},
+		{name: "placed by the release", remote: origin + "/git/org/app/code.git", origin: origin, want: placed},
+		{name: "outside HQ", remote: "https://old.hq.example/git/org/app/code.git", origin: origin},
+		{name: "no HQ address", remote: origin + "/git/org/app/code.git"},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -27,7 +29,7 @@ func TestLeaseTarget_LPHQRepo_KeepsPlacementAcrossAddressChanges(t *testing.T) {
 			if err := writeLeaseRecord(dir, rec); err != nil {
 				t.Fatal(err)
 			}
-			if err := BackfillLeaseRepositories(t.Context(), dir, origin); err != nil {
+			if err := MigrateLeasePlacement(t.Context(), dir, row.origin); err != nil {
 				t.Fatal(err)
 			}
 			target, held, err := LeaseTarget(dir, rec.alias())

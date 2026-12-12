@@ -308,6 +308,9 @@ func mateLaunchSetup() {
 		fmt.Fprintf(os.Stderr, "[zcp] service mate: %v\n", err)
 	}
 	env := func() func(string) string { return mate.LiveLookup(store) }
+	// The release's move of older leases and pools runs beside the launch:
+	// its writes are the platform's processes, and nothing waits on them.
+	go migrateAtMateStart(env)
 	devGitReads, previewReads, passReads := make(chan hq.MateRead, 1), make(chan hq.MateRead, 1), make(chan hq.MateRead, 1)
 	go shareMateState(env, devGitReads, previewReads, passReads)
 	go keepMateDevGit(env, devGitReads)
@@ -334,6 +337,17 @@ func mateLaunchSetup() {
 			standupDone <- struct{}{}
 		}
 	}()
+}
+
+// migrateAtMateStart isolates the release's move (tools.MigrateAtMateStart)
+// from the supervised server.
+func migrateAtMateStart(env func() func(string) string) {
+	defer func() {
+		if r := recover(); r != nil {
+			logMate(fmt.Sprintf("the release's move at start stopped: %v", r))
+		}
+	}()
+	tools.MigrateAtMateStart(context.Background(), env, runtime.ContainerStateDir, logMate)
 }
 
 // bootRuns is mateBootRuns; a var so a test can hold the replacement.

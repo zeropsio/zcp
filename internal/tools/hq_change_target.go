@@ -133,7 +133,7 @@ func changeTargetOfService(stateDir, service, named, verb string, leases []ops.L
 		switch {
 		case !ok:
 			return changeTarget{}, platform.NewPlatformError(platform.ErrInvalidParameter,
-				fmt.Sprintf("The lease %s has no recorded HQ repository, so it has no change to %s here.", service, verb),
+				fmt.Sprintf("The lease %s is of %s, a repository outside this Mate's HQ, so it has no change to %s here.", service, cmp.Or(lease.Repo, "a repository zcp did not record"), verb),
 				"Name a lease or pair of a repository in this Mate's HQ.")
 		case lease.Branch == hqBase:
 			return changeTarget{}, platform.NewPlatformError(platform.ErrInvalidParameter,

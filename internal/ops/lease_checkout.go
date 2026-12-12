@@ -649,7 +649,7 @@ func resumeLeaseCheckout(ctx context.Context, d LeaseDeps, rec leaseRecord, repo
 	var startErr error
 	if rec.Base == "" && rec.Start != nil && rec.Start.Base != nil {
 		if rec.HQ == nil {
-			startErr = leaseStartUnavailable("This lease has no recorded HQ repository.")
+			startErr = leaseStartUnavailable("This lease's repository is outside this Mate's HQ.")
 		} else {
 			startErr = verifyLeaseStart(d.StartSource, rec.HQ.AppID, rec.HQ.Repo, rec.Start.Base, rec.StartHead)
 		}

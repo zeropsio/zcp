@@ -223,14 +223,14 @@ func rebuildStep(in StandupRowInput, leasable bool) string {
 }
 
 // bearerCause names the pool's bearer variable that does not resolve, and
-// the call that writes it.
+// what makes it resolve: the import writes it, a deploy resolves it.
 func bearerCause(in StandupRowInput) (cause, next string) {
 	variable := in.Hostname + "_" + leaseTokenAliasKey
 	cause = variable + " (${" + in.Hostname + "_" + leaseTokenKey + "}) does not resolve on zcp"
 	if in.Cause != "" {
 		cause += ": " + in.Cause
 	}
-	return cause, "acquire a lease of " + in.Hostname + " (zerops_lease): the acquire writes " + variable + " again"
+	return cause, "deploy " + in.Hostname + " again and run the stand-up again: zcp writes " + variable + " when it imports the pool, and a deploy resolves it"
 }
 
 // classStep is the next step for a failure of class c met outside a build

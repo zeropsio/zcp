@@ -101,7 +101,7 @@ type standupDeps struct {
 	// warm tops a pool up to its warm target once it can serve
 	// (ops.LeaseWarmPool); nil tops up none.
 	warm func(ctx context.Context, pool string)
-	// readBearer replaces ops.EnsureBearer in tests; nil reads it.
+	// readBearer replaces ops.PoolBearer in tests; nil reads it.
 	readBearer func(ctx context.Context, pool string) (string, error)
 }
 
@@ -648,7 +648,7 @@ func (d standupDeps) importAbsentParts(ctx context.Context, src standupSource, p
 			continue
 		}
 		progress.say("importing " + strings.Join(absent, ", ") + " from the tier: this project lacks them")
-		result, err := ops.Import(ctx, d.batch.client, d.batch.projectID, content, "", false)
+		result, err := ops.Import(ctx, d.batch.client, d.batch.projectID, content, "", false, bearerService(d.batch.rtInfo))
 		switch {
 		case err != nil:
 			refuse(platform.ClassOf(err), fmt.Sprintf("the import of %s from the tier failed: %s", strings.Join(absent, ", "), platform.WordsOf(err)))

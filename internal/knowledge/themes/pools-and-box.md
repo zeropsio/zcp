@@ -48,7 +48,7 @@ services:
 - `sshIsolation` goes in `envVariables`: a pool container answers SSH only when it is set as a service env variable admitting the zcp service. The top-level import field did not reach pool containers.
 - `GIT_TOKEN` is a secret the user owns: name it in `envSecrets`, never write a value. Acquire clones with the pool's own `GIT_TOKEN`.
 - The service env reaches the pool's containers.
-- zcp calls the orchestrator with the pool's `API_TOKEN`. When zcp's own API token reads the pool's secrets masked, the zcp service takes it by reference under a different name: `<pool>_LEASE_TOKEN: ${<pool>_API_TOKEN}` in its env. The reference resolves once the pool has been deployed, so no lease works before the pool's first image: that image is an ordinary deploy from a container holding the repository's `main` — a new Mate's `zerops_standup` deploys it from the part's stage, `zerops_deploy sourceService="<that container>" targetService="<pool>" setup="<its setup>"` otherwise.
+- zcp calls the orchestrator with the pool's `API_TOKEN`. The zcp service takes it by reference under a different name, `<pool>_LEASE_TOKEN: ${<pool>_API_TOKEN}` in its env, which zcp writes when it imports the pool and, in a Mate, at each of its starts; a Mate reads it from its live env alone. The reference resolves once the pool has been deployed, so no lease works before the pool's first image: that image is an ordinary deploy from a container holding the repository's `main` — a new Mate's `zerops_standup` deploys it from the part's stage, `zerops_deploy sourceService="<that container>" targetService="<pool>" setup="<its setup>"` otherwise.
 
 **zerops.yml setup**:
 

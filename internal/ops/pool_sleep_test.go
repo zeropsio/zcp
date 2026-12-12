@@ -65,7 +65,7 @@ func newPoolSleepFixture(t *testing.T, status string) (*parkFixture, *poolPowerC
 	mock := pf.deps.Client.(*platform.Mock)
 	mock.WithProcess(&platform.Process{ID: "proc-stop-svc-pool", Status: platform.ProcessStatusFinished})
 	client := &poolPowerClient{Mock: mock, status: status, events: &pf.events}
-	pf.deps.Client, pf.deps.MateEnabled = client, true
+	pf.deps.Client, pf.deps.MateEnabled, pf.deps.Env = client, true, mateLiveEnv
 	if status == platform.ServiceStatusStopped {
 		delete(pf.mounter.states, "/var/www/devpool-3")
 	}

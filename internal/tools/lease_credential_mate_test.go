@@ -29,10 +29,14 @@ func authFailure(host string) error {
 	}
 }
 
-// credentialRT is the container a credential test runs in: a Mate's, or a
-// plain one.
+// credentialRT is the container a credential test runs in: a Mate's, linked
+// to HQ, or a plain one.
 func credentialRT(mate bool) runtime.Info {
-	return runtime.Info{InContainer: true, ProjectID: "proj-1", MateEnabled: mate}
+	rt := runtime.Info{InContainer: true, ProjectID: "proj-1", MateEnabled: mate}
+	if mate {
+		rt.HQ = &runtime.HQLink{Origin: "https://hq.example.test"}
+	}
+	return rt
 }
 
 // assertCredentialContract checks text, the part of a result that carries the

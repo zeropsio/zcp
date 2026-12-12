@@ -45,10 +45,6 @@ const leaseLocksDir = "locks"
 type groupMember struct {
 	pool string
 	rp   *resolvedPool
-	// missing is why zcp read no bearer for the pool before the keys were
-	// held; acquireBearers writes one and fills rp's client. nil once it has
-	// one.
-	missing *missingBearer
 	// held is the lease zcp held for the key before this call (returned,
 	// reused); nil for a member this call leases.
 	held    *LeaseView
@@ -187,6 +183,18 @@ func LeaseAcquireStart(ctx context.Context, d LeaseDeps, pools []string, repo, b
 	return leaseAcquireGroup(ctx, d, pools, repo, branch, from, &request)
 }
 
+// refuseUnlinkedMate refuses an acquire in a Mate whose HQ address zcp
+// cannot name (DP-3a): a lease is placed in its HQ repository when it is
+// taken, never afterwards, so none is taken before the Mate is linked.
+func refuseUnlinkedMate(d LeaseDeps) error {
+	if !d.MateEnabled || d.hqAddress() != "" {
+		return nil
+	}
+	return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+		"This Mate is not linked to HQ yet, so no lease is taken: a lease is placed in its HQ repository when it is taken.",
+		"Acquire again once the Mate is linked to HQ.")
+}
+
 func leaseAcquireGroup(ctx context.Context, d LeaseDeps, pools []string, repo, branch, from string, request *LeaseStartRequest) (LeaseAcquireOutcome, error) {
 	callBegun := d.now()
 	branch = cmp.Or(branch, leaseDefaultBranch)
@@ -197,6 +205,9 @@ func leaseAcquireGroup(ctx context.Context, d LeaseDeps, pools []string, repo, b
 		return LeaseAcquireOutcome{}, err
 	}
 	if err := validateLeaseBranch(branch); err != nil {
+		return LeaseAcquireOutcome{}, err
+	}
+	if err := refuseUnlinkedMate(d); err != nil {
 		return LeaseAcquireOutcome{}, err
 	}
 	// A sleeping pool wakes before anything reaches it (DP-43).
@@ -280,9 +291,6 @@ func leaseAcquireGroup(ctx context.Context, d LeaseDeps, pools []string, repo, b
 	checkoutFrom := from
 	if choosesStart {
 		checkoutFrom = ""
-	}
-	if err == nil {
-		err = acquireBearers(startCtx, d, members)
 	}
 	if err != nil {
 		if reservationStartEnded(startCtx) {
@@ -662,35 +670,12 @@ func resolveGroupPools(ctx context.Context, d LeaseDeps, pools []string, group [
 		if err != nil {
 			return nil, err
 		}
-		m.rp, m.missing = &resolvedPool{svc: svc}, missing
-		if missing == nil {
-			m.rp = orchestratorClient(d, svc, token)
+		if missing != nil {
+			return nil, missing.refusal()
 		}
+		m.rp = orchestratorClient(d, svc, token)
 	}
 	return members, nil
-}
-
-// acquireBearers writes the bearer reference of every member zcp read none
-// for (EnsureBearer, the one writer), called with the keys' locks held —
-// the lock order is key, then bearer; nothing takes them the other way. The
-// writer's own error, with its class, refuses the acquire before anything is
-// reserved; a writer that answers no bearer (written, not resolved) refuses
-// it as a pool with no image yet (noImageYetError).
-func acquireBearers(ctx context.Context, d LeaseDeps, members []*groupMember) error {
-	for _, m := range members {
-		if m.missing == nil {
-			continue
-		}
-		token, err := EnsureBearer(ctx, d, m.pool)
-		if err != nil {
-			return err
-		}
-		if token == "" {
-			return noImageYetError(m.pool)
-		}
-		m.rp, m.missing = orchestratorClient(d, m.rp.svc, token), nil
-	}
-	return nil
 }
 
 // resolveGroupRepo is the clone URL a group acquire clones, as it was given

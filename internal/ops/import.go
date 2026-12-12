@@ -80,6 +80,10 @@ type ImportProcessOutput struct {
 // override: when true, sets `override: true` on every service so the API
 // replaces existing service stacks instead of rejecting with
 // serviceStackNameUnavailable.
+//
+// bearerOn: in a Mate, zcp's own service id, on which the bearer reference of
+// each pool the import creates is written (WritePoolBearerReference, DP-3); a
+// write that fails is a warning. "" outside a Mate, where nothing is written.
 func Import(
 	ctx context.Context,
 	client platform.Client,
@@ -87,6 +91,7 @@ func Import(
 	content string,
 	filePath string,
 	override bool,
+	bearerOn string,
 ) (*ImportResult, error) {
 	yamlContent, err := resolveInput(content, filePath)
 	if err != nil {
@@ -203,7 +208,12 @@ func Import(
 	sent := time.Now()
 	result, err := client.ImportServices(ctx, projectID, yamlContent)
 	if isAPITimeout(err) {
-		return readBackImport(ctx, client, projectID, hostnames, sent, warnings, projectEnvsSet)
+		out, err := readBackImport(ctx, client, projectID, hostnames, sent, warnings, projectEnvsSet)
+		if err != nil {
+			return nil, err
+		}
+		writeCreatedPoolBearers(ctx, client, bearerOn, doc, out)
+		return out, nil
 	}
 	if err != nil {
 		return nil, err
@@ -232,14 +242,42 @@ func Import(
 		}
 	}
 
-	return &ImportResult{
+	out := &ImportResult{
 		ProjectID:      result.ProjectID,
 		ProjectName:    result.ProjectName,
 		Processes:      processes,
 		ServiceErrors:  serviceErrors,
 		Warnings:       warnings,
 		ProjectEnvsSet: projectEnvsSet,
-	}, nil
+	}
+	writeCreatedPoolBearers(ctx, client, bearerOn, doc, out)
+	return out, nil
+}
+
+// writeCreatedPoolBearers writes, on zcp's service selfID, the bearer
+// reference of each pool out created: a pool-typed service of doc with a
+// process of its own and no service error. A write that fails is a warning
+// naming the variable; the pool's leases are refused until zcp's next start
+// writes it. selfID "" writes nothing.
+func writeCreatedPoolBearers(ctx context.Context, client platform.Client, selfID string, doc map[string]any, out *ImportResult) {
+	if selfID == "" {
+		return
+	}
+	services, _ := doc["services"].([]any)
+	for _, raw := range services {
+		entry, _ := raw.(map[string]any)
+		pool, _ := entry["hostname"].(string)
+		typ, _ := entry["type"].(string)
+		if pool == "" || !topology.IsPoolType(typ) ||
+			slices.ContainsFunc(out.ServiceErrors, func(e ServiceImportError) bool { return e.Service == pool }) ||
+			!slices.ContainsFunc(out.Processes, func(p ImportProcessOutput) bool { return p.Service == pool }) {
+			continue
+		}
+		if _, err := WritePoolBearerReference(ctx, client, selfID, pool); err != nil {
+			key, _ := PoolBearerReference(pool)
+			out.Warnings = append(out.Warnings, fmt.Sprintf("The pool %s was created, but its bearer reference %s was not written on this zcp service: %s. Its leases are refused until zcp writes it at its next start.", pool, key, platform.WordsOf(err)))
+		}
+	}
 }
 
 // readBackImport answers an import the platform did not answer within

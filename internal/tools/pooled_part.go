@@ -1055,7 +1055,7 @@ func (b *pooledBirth) importParts(ctx context.Context, parts []pooledPlanPart, d
 	}
 	b.progress.say("importing " + strings.Join(names, ", "))
 	begun := time.Now()
-	result, err := ops.Import(ctx, d.batch.client, d.batch.projectID, string(content), "", false)
+	result, err := ops.Import(ctx, d.batch.client, d.batch.projectID, string(content), "", false, bearerService(d.batch.rtInfo))
 	b.timings.ImportMs = time.Since(begun).Milliseconds()
 	if err != nil {
 		return fmt.Errorf("import %s: %w", strings.Join(names, ", "), err)

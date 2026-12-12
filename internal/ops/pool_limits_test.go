@@ -74,7 +74,7 @@ func TestLeaseAcquire_LPFull_NamesTheWorkAndOffersOnlySafeRelease(t *testing.T) 
 			fx := newLeaseFixture(t)
 			fx.swarm.containers, fx.swarm.limits = reservedRange(2), platform.SwarmPool{MaximumContainerCount: 2}
 			fx.swarm.acquireErr = allReserved(causeAtMaximum)
-			fx.deps.MateEnabled = true
+			fx.deps.MateEnabled, fx.deps.Env = true, mateLiveEnv
 			fx.deps.Now = func() time.Time { return idleNow }
 			fx.deps.HQAddress = func() string { return "https://hq.example.test" }
 			fx.deps.StartSource.State = func() hq.MateRead {
@@ -158,7 +158,8 @@ func TestLeaseAcquire_LPFullVoice_UsesTheRuntimeAudience(t *testing.T) {
 			fx := newLeaseFixture(t)
 			fx.swarm.containers, fx.swarm.limits = reservedRange(1), platform.SwarmPool{MaximumContainerCount: 1}
 			fx.swarm.acquireErr = allReserved(causeAtMaximum)
-			fx.deps.MateEnabled = tc.mate
+			fx.deps.MateEnabled, fx.deps.Env = tc.mate, mateLiveEnv
+			fx.deps.HQAddress = func() string { return "https://hq.example.test" }
 			if tc.state {
 				fx.deps.StartSource.State = func() hq.MateRead { return hq.MateRead{} }
 			}

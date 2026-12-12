@@ -458,7 +458,7 @@ func resolverFrom(d LeaseDeps, services []platform.ServiceStack) poolResolver {
 
 // orchestratorFor checks svc is a pool and builds the client of its orchestrator
 // (resolvePool's work once the service is in hand). A pool zcp reads no bearer
-// for is refused (noBearerError); only an acquire writes one (acquireBearers).
+// for is refused (noBearerError).
 func orchestratorFor(ctx context.Context, d LeaseDeps, svc *platform.ServiceStack) (*resolvedPool, error) {
 	if err := checkPoolType(svc); err != nil {
 		return nil, err
@@ -489,25 +489,24 @@ func orchestratorClient(d LeaseDeps, svc *platform.ServiceStack, token string) *
 	return &resolvedPool{svc: svc, api: d.Swarm(orchestratorURL(svc.Name), token)}
 }
 
-// missingBearer is why zcp read no bearer for a pool: why the env API did not
-// give it, and what the live env held instead.
+// missingBearer is why zcp read no bearer for a pool: in a Mate the live env
+// alone, otherwise also why the env API did not give it, and what the live
+// env held instead.
 type missingBearer struct {
 	pool, reason string
 	unresolved   []string
+	// mate: zcp runs in a Mate, where the live env is the one source.
+	mate bool
 	// undeployed: the pool has had no successful deploy (poolUndeployed), so
 	// a reference to its token stays literal until it has one.
 	undeployed bool
 }
 
-// refusal is noBearerError of m.
-func (m *missingBearer) refusal() error {
-	return noBearerError(m.pool, m.reason, m.unresolved, m.undeployed)
-}
-
-// readPoolBearer reads pool svc's bearer: the live env (liveBearer), then the
-// pool's own env through the API. A pool neither gives one for answers
-// missing; a read of the pool's env that failed answers its error, with the
-// platform's words and class.
+// readPoolBearer reads pool svc's bearer from the live env (liveBearer); in a
+// Mate that is the one source (DP-3), and outside one the pool's own env
+// through the API follows. A pool neither gives one for answers missing; a
+// read of the pool's env that failed answers its error, with the platform's
+// words and class.
 func readPoolBearer(ctx context.Context, d LeaseDeps, svc *platform.ServiceStack) (string, *missingBearer, error) {
 	hostname := svc.Name
 	token, unresolved, err := liveBearer(d, hostname)
@@ -517,17 +516,21 @@ func readPoolBearer(ctx context.Context, d LeaseDeps, svc *platform.ServiceStack
 	if token != "" {
 		return token, nil, nil
 	}
+	missing := &missingBearer{pool: hostname, unresolved: unresolved, mate: d.MateEnabled, undeployed: poolUndeployed(svc.Status)}
+	if d.MateEnabled {
+		return "", missing, nil
+	}
 	envs, err := FetchServiceEnv(ctx, d.Client, svc.ID)
 	if err != nil {
 		return "", nil, fmt.Errorf("read %s env: %w", hostname, err)
 	}
 	scalars, masked := EnvScalars(envs)
 	if token = scalars[leaseTokenKey]; token == "" || unresolvedReference.MatchString(token) {
-		reason := leaseTokenKey + " is not set on the pool"
+		missing.reason = leaseTokenKey + " is not set on the pool"
 		if slices.Contains(masked, leaseTokenKey) {
-			reason = leaseTokenKey + " is masked for this zcp's API token"
+			missing.reason = leaseTokenKey + " is masked for this zcp's API token"
 		}
-		return "", &missingBearer{pool: hostname, reason: reason, unresolved: unresolved, undeployed: poolUndeployed(svc.Status)}, nil
+		return "", missing, nil
 	}
 	return token, nil, nil
 }
@@ -554,30 +557,36 @@ func liveBearer(d LeaseDeps, pool string) (token string, unresolved []string, er
 	return "", unresolved, nil
 }
 
-// noBearerError is the refusal of a pool zcp finds no bearer for, outside an
-// acquire: a pool with no successful deploy whose reference zcp wrote is
-// refused as having no image yet (noImageYetError); otherwise why the env API
-// did not give it, what the live env held instead, and that an acquire writes
-// the reference (EnsureBearer) — a same-name variable, which keeps every
-// reference to its name literal, is named for deletion.
-func noBearerError(pool, reason string, unresolved []string, undeployed bool) error {
-	apiKey := pool + "_" + leaseTokenKey
-	aliasKey := pool + "_" + leaseTokenAliasKey
-	if undeployed && slices.ContainsFunc(unresolved, func(u string) bool { return strings.HasPrefix(u, aliasKey+" ") }) {
-		return noImageYetError(pool)
+// refusal is the refusal of a pool zcp finds no bearer for: a pool with no
+// successful deploy whose reference is in place is refused as having no image
+// yet (noImageYetError); otherwise what the live env held instead and who
+// writes the reference — a same-name variable, which keeps every reference to
+// its name literal, is named for deletion.
+func (m *missingBearer) refusal() error {
+	apiKey := m.pool + "_" + leaseTokenKey
+	aliasKey, reference := PoolBearerReference(m.pool)
+	if m.undeployed && slices.ContainsFunc(m.unresolved, func(u string) bool { return strings.HasPrefix(u, aliasKey+" ") }) {
+		return noImageYetError(m.pool)
 	}
-	msg := fmt.Sprintf("Cannot reach pool '%s': %s, and this container's env has no usable %s or %s", pool, reason, apiKey, aliasKey)
-	if len(unresolved) > 0 {
-		msg += " (" + strings.Join(unresolved, "; ") + ")"
+	msg := fmt.Sprintf("Cannot reach pool '%s': this container's env has no usable %s or %s", m.pool, apiKey, aliasKey)
+	if m.reason != "" {
+		msg = fmt.Sprintf("Cannot reach pool '%s': %s, and this container's env has no usable %s or %s", m.pool, m.reason, apiKey, aliasKey)
+	}
+	if len(m.unresolved) > 0 {
+		msg += " (" + strings.Join(m.unresolved, "; ") + ")"
 	}
 	var suggestion strings.Builder
 	fmt.Fprintf(&suggestion, "The orchestrator needs the pool's own %s as its bearer token. ", leaseTokenKey)
-	if len(unresolved) > 0 && strings.HasPrefix(unresolved[0], apiKey+" ") {
+	if len(m.unresolved) > 0 && strings.HasPrefix(m.unresolved[0], apiKey+" ") {
 		fmt.Fprintf(&suggestion, "This zcp service has a variable %s holding ${%s}: a variable named like the reference it holds never resolves, and while it exists every other reference to that name on the service stays unresolved too — delete it. ", apiKey, apiKey)
 	}
-	fmt.Fprintf(&suggestion, "An acquire on the pool (zerops_lease action=acquire pool=%s branch=<your branch>) has zcp write %s=${%s} on this zcp service itself, the one writer of the pool's bearer", pool, aliasKey, apiKey)
+	if m.mate {
+		fmt.Fprintf(&suggestion, "zcp writes %s=%s on this zcp service when it creates a pool and at each of its starts: a pool made another way has it once zcp starts again", aliasKey, reference)
+	} else {
+		fmt.Fprintf(&suggestion, "Set %s=%s on this zcp service, or use an API token that reads the pool's %s", aliasKey, reference, leaseTokenKey)
+	}
 	pe := platform.NewPlatformError(platform.ErrPrerequisiteMissing, msg, suggestion.String())
-	return &LeasePrerequisiteError{PlatformError: pe, cause: prerequisitePoolKey, pool: pool}
+	return &LeasePrerequisiteError{PlatformError: pe, cause: prerequisitePoolKey, pool: m.pool}
 }
 
 // noImageYetError is the refusal of a pool whose bearer reference zcp wrote

@@ -301,6 +301,9 @@ func leaseToolServerSSHWithWait(t *testing.T, orch http.Handler, ssh ops.SSHDepl
 func registerLeaseTool(t *testing.T, srv *mcp.Server, client platform.Client, projectID, stateDir string, swarm ops.SwarmFactory, mounter ops.Mounter, ssh ops.SSHDeployer, rt runtime.Info, onWait ...func()) func() {
 	t.Helper()
 	deps := leaseDeps(client, projectID, stateDir, swarm, mounter, ssh)
+	if rt.MateEnabled {
+		deps.Env = resolvedBearerReferences(t, client, projectID)
+	}
 	var background sync.WaitGroup
 	deps.Warm.Go = background.Go
 	t.Cleanup(func() {
@@ -311,6 +314,38 @@ func registerLeaseTool(t *testing.T, srv *mcp.Server, client platform.Client, pr
 	})
 	registerLease(srv, deps, http.DefaultClient, rt)
 	return background.Wait
+}
+
+// resolvedBearerReferences is a Mate container's live env as zcp's import or
+// start leaves it: each pool's <pool>_LEASE_TOKEN resolved to the pool's
+// API_TOKEN, read from client's services.
+func resolvedBearerReferences(t *testing.T, client platform.Client, projectID string) func(string) (string, bool) {
+	t.Helper()
+	return func(key string) (string, bool) {
+		pool, ok := strings.CutSuffix(key, "_LEASE_TOKEN")
+		if !ok {
+			return "", false
+		}
+		services, err := client.ListServices(context.Background(), projectID)
+		if err != nil {
+			return "", false
+		}
+		for _, s := range services {
+			if s.Name != pool {
+				continue
+			}
+			envs, err := client.GetServiceEnv(context.Background(), s.ID)
+			if err != nil {
+				return "", false
+			}
+			for _, e := range envs {
+				if e.Key == "API_TOKEN" {
+					return e.Content, true
+				}
+			}
+		}
+		return "", false
+	}
 }
 
 func TestLeaseTool_ResultNeverCarriesLease(t *testing.T) {

@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -223,22 +222,6 @@ func (d standupDeps) buildPooled(ctx context.Context, hqc hq.Client, pairs []*st
 	if fresh, err := d.liveServices(ctx); err == nil {
 		live = fresh
 	}
-	// The bearer reference is written at adoption, before any deploy: for a
-	// pool with no image its writer writes it and answers at once, and it
-	// resolves by itself during the pool's first successful deploy (probe
-	// P-B). Its outcome here is not the verdict; the confirmation after the
-	// build is.
-	for _, sp := range pairs {
-		pool := sp.pair.Dev.Hostname
-		if sp.failed == "" && !hasBuild(live, pool) {
-			go func() {
-				if _, err := ops.EnsureBearer(ctx, d.leaseDeps(), pool); err != nil {
-					progress.say(fmt.Sprintf("writing %s's bearer reference before its first build failed; it is confirmed after the build: %v", pool, err))
-				}
-			}()
-		}
-	}
-
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	for _, sp := range pairs {
@@ -621,21 +604,14 @@ func (d standupDeps) failedVersionLogs(ctx context.Context, svc *platform.Servic
 	return strings.Split(log, "\n")
 }
 
-// bearerOf is the pool's bearer through its one writer (ops.EnsureBearer),
-// or the test's read in its place.
+// bearerOf is the pool's bearer as this container's live env carries it
+// (ops.PoolBearer; the import that created the pool or zcp's start wrote its
+// reference), or the test's read in its place.
 func (d standupDeps) bearerOf(ctx context.Context, pool string) (string, error) {
 	if d.readBearer != nil {
 		return d.readBearer(ctx, pool)
 	}
-	return ops.EnsureBearer(ctx, d.leaseDeps(), pool)
-}
-
-// leaseDeps is what the bearer's writer reads the pool through.
-func (d standupDeps) leaseDeps() ops.LeaseDeps {
-	return ops.LeaseDeps{
-		Client: d.batch.client, ProjectID: d.batch.projectID, StateDir: d.batch.stateDir,
-		Swarm: ops.NewSwarmFactory(&http.Client{Timeout: ops.LeaseCallTimeout}),
-	}
+	return ops.PoolBearer(ops.LeaseDeps{}, pool)
 }
 
 // poolSetupLacks is what main at commit lacks of the pooled pair's setup

@@ -42,7 +42,8 @@ func TestLease_LPAccountLimit_APoolHeldBelowItsMaximumNamesTheAccount(t *testing
 			if tt.verified != nil {
 				mock.WithAccountVerified("org1", *tt.verified)
 			}
-			fx.deps.MateEnabled = tt.mate
+			fx.deps.MateEnabled, fx.deps.Env = tt.mate, mateLiveEnv
+			fx.deps.HQAddress = func() string { return "https://hq.example.test" }
 			fx.swarm.containers = reservedRange(tt.held)
 			fx.swarm.limits = platform.SwarmPool{MaximumContainerCount: 10}
 			fx.swarm.acquireErr = allReserved(causeAtMaximum)

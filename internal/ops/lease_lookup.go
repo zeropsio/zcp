@@ -54,12 +54,17 @@ func (r leaseRecord) targetInfo() LeaseTargetInfo {
 	}
 }
 
-// BackfillLeaseRepositories places older leases whose recorded Git address
-// identifies a repository on this Mate's HQ. A placed lease moves from its
-// repository's group to its application's (leaseGroupKey), so it holds both
-// groups' locks before writing: a task bind sees the same repository
-// throughout its call, and no rewire of either group runs meanwhile.
-func BackfillLeaseRepositories(ctx context.Context, stateDir, origin string) error {
+// MigrateLeasePlacement is the release's move of zcp's lease records: a
+// record an older zcp kept with its Git address alone, on this Mate's HQ at
+// origin, gets its HQ repository (DP-3a), as an acquire places it today. It
+// runs at zcp's start in a Mate, before anything reads the records, and is a
+// no-op once each is placed. A placed lease moves from its repository's group
+// to its application's (leaseGroupKey), so it holds both groups' locks before
+// writing.
+func MigrateLeasePlacement(ctx context.Context, stateDir, origin string) error {
+	if origin == "" {
+		return nil
+	}
 	records, err := readLeaseRecords(stateDir)
 	if err != nil {
 		return fmt.Errorf("read leases for HQ placement: %w", err)

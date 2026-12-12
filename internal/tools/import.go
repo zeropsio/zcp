@@ -135,7 +135,7 @@ func registerImport(srv *mcp.Server, client platform.Client, projectID string, e
 				return blocked, nil, nil
 			}
 		}
-		result, err := ops.Import(ctx, client, projectID, input.Content, input.FilePath, input.Override.Bool())
+		result, err := ops.Import(ctx, client, projectID, input.Content, input.FilePath, input.Override.Bool(), bearerService(rt))
 		if err != nil {
 			return convertError(err, WithRecoveryStatus()), nil, nil
 		}
@@ -156,6 +156,15 @@ func registerImport(srv *mcp.Server, client platform.Client, projectID string, e
 		}
 		return jsonResult(resp), nil, nil
 	})
+}
+
+// bearerService is the service an import writes the bearer reference of each
+// pool it creates on (ops.Import): zcp's own in a Mate, none outside one.
+func bearerService(rt runtime.Info) string {
+	if !rt.InContainer || !rt.MateEnabled {
+		return ""
+	}
+	return rt.ServiceID
 }
 
 // refuseSecondMate refuses an import into a Mate's project that declares a
