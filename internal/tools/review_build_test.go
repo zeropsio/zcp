@@ -2125,7 +2125,7 @@ func TestPreviewStage_RBPublicAccess_FinishReportsTheDeployedAddress(t *testing.
 
 // witness: internal/ops/review_readiness.go | _, public = reviewSetupHTTPPort(entry, nil) → _, _ = reviewSetupHTTPPort(entry, nil)
 // witness: internal/tools/review_build_run.go | func (s reviewReadySource) servesHTTP() bool { return *s.serves > 0 } → func (s reviewReadySource) servesHTTP() bool { return false }
-func TestPreviewStage_RBOwnSetup_FirstRealSetupIsProbedOverAPlaceholder(t *testing.T) {
+func TestPreviewStage_RBFirstSetup_FirstRealSetupIsProbedOverAPlaceholder(t *testing.T) {
 	t.Parallel()
 	const probe = "http://apic7:3000/"
 	for _, tc := range []struct {

@@ -2462,7 +2462,7 @@ setup. A candidate that serves HTTP is probed on its private hostname and port (
 disabled subdomain do not change the probe), passes on 2xx and 3xx and fails in health on 4xx and
 5xx, and gets its subdomain after it passes the readiness check
 (`TestReviewSetup_RBOwnSetup_EachVariantServesWhatItsOwnSetupDeclares`,
-`TestPreviewStage_RBOwnSetup_FirstRealSetupIsProbedOverAPlaceholder`). Only a passing Accept records an Accepted version, keeps its refs and queues GitHub delivery.
+`TestPreviewStage_RBFirstSetup_FirstRealSetupIsProbedOverAPlaceholder`). Only a passing Accept records an Accepted version, keeps its refs and queues GitHub delivery.
 
 The observer reconciles an ambiguous Take from the Mate's state HQ answers (§2.8). The tables below
 are the whole model of a run. A build is one of:

@@ -12,7 +12,7 @@ import (
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
-// witness: internal/tools/review_build_check.go | build.Number == number && (build.State == hq.PreviewBuildQueued || build.State == hq.PreviewBuildBuilding) → false
+// witness: internal/tools/review_build_check.go | (build.State == hq.PreviewBuildQueued || build.State == hq.PreviewBuildBuilding) → (false)
 func TestDraftCheck_RBHandOverBusy_RefusedWhileAPreviewBuildOfTheChangeRuns(t *testing.T) {
 	t.Parallel()
 	build := previewTestState(t, hqtest.Change(t, "state.previewBuild.building")).Mate.PreviewBuilds[0]
