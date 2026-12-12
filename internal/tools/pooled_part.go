@@ -558,6 +558,9 @@ func (b *pooledBirth) ensurePartRepository(ctx context.Context, repos partReposi
 // for HQ lands a first change only onto its own empty first commit.
 func (b *pooledBirth) seedOrCheckMain(ctx context.Context, repos partRepositories, appID, repository string, parts []pooledPlanPart, schemas *schema.Schemas) error {
 	full := appID + "/" + repository
+	if err := awaitOriginAnswer(b.d.batch.stateDir, repos, full, repository); err != nil {
+		return err
+	}
 	scratch, err := repos.OpenScratch(ctx, appID, repository)
 	if err != nil {
 		return pooledHQError("Could not open "+full+" in HQ", err)
@@ -765,6 +768,40 @@ func (b *pooledBirth) closeSetupLeftOpen(ctx context.Context, repos partReposito
 		return pooledHQError(fmt.Sprintf("%s's %s holds the setups, and setup change #%d could not be closed", full, hqBase, open.Number), err)
 	}
 	return nil
+}
+
+// awaitOriginAnswer holds the seed and the setup change back while this
+// Mate's ask of where repository's code is kept is open
+// (workflow.ReadHQOriginAsk): Mate's own first commit landed before the code
+// comes in leaves `main` a history the origin's never shares, which no
+// mirror can follow and only a realignment brings back in step. The ask ends
+// once HQ's state, read now, names the repository's origin — the person kept
+// the code on GitHub or in Mate — and the record is cleared then; a state
+// that does not read leaves it open.
+func awaitOriginAnswer(stateDir string, repos partRepositories, full, repository string) error {
+	ask, open, err := workflow.ReadHQOriginAsk(stateDir, repository)
+	if err != nil {
+		return platform.NewPlatformError(platform.ErrAPIError,
+			fmt.Sprintf("Whether the person was asked where %s's code is kept did not read: %v.", full, err),
+			"Nothing was opened, written or imported. Send the same plan again.")
+	}
+	if !open {
+		return nil
+	}
+	rows, err := repos.ReadMate(hq.MatePartRepos).Repos()
+	if err != nil {
+		return pooledHQError(fmt.Sprintf("Whether the person answered where %s's code is kept is unknown: HQ's state did not read. Nothing was opened, written or imported", full), err)
+	}
+	if originOf(rows, repository) != "" {
+		if err := workflow.EndHQOriginAsk(stateDir, repository); err != nil {
+			return platform.NewPlatformError(platform.ErrAPIError, err.Error(), "Nothing was opened, written or imported. Send the same plan again.")
+		}
+		return nil
+	}
+	return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+		fmt.Sprintf("The person has not answered where %s's code is kept (asked about %s), so nothing lands in it (refused): Mate's own first commit landed before that code comes in would leave %s a history the code's own never shares", full, ask.URL, hqBase),
+		fmt.Sprintf("Nothing was opened, written or imported. Wait for their answer, or remind them of the card in one sentence and end your turn; never land around it. Once they answered, send the same plan again. An answer of kept in Mate (declined), or code that no longer comes in, ends the ask only when you withdraw it (%s); then send the plan again.",
+			fmt.Sprintf("`zerops_origin action=\"withdraw\" url=%q repo=%q`", ask.URL, repository)))
 }
 
 // unbornMainRefusal refuses a repository with no main: still being brought

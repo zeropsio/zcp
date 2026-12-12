@@ -1,2 +1,3 @@
 - OR-REPO — An origin ask for a hostname of a wired pair names its HQ repository, and its git guidance follows that repository's checkout route, using a lease alias for a pool.
 - OR-WITHDRAW — A withdrawal by a hostname of a wired pair names the same HQ repository as the ask.
+- OR-ASKHELD — An origin ask the person was put to is held as zcp's open ask for its repository until an answer says the address already is that repository's origin or the agent withdraws it (by repository, or every ask naming the address). Breaks: the pooled birth lands Mate's first commit while the person is still deciding, and the code they bring in shares no history with main.

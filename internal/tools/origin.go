@@ -85,6 +85,9 @@ func RegisterOrigin(srv *mcp.Server, httpClient hq.Doer, projectID, orgID, state
 		if err != nil {
 			return convertError(causedError(err, platform.ErrAPIError, fmt.Sprintf("The Mate's state could not be read, so whether %s already has an origin is unknown and nothing was asked: %v. Ask again later.", req.Repo, err), "")), nil, nil
 		}
+		if err := keepOriginAsk(stateDir, answer); err != nil {
+			return convertError(causedError(err, platform.ErrAPIError, fmt.Sprintf("Nothing was asked: the ask could not be recorded, and an ask zcp does not hold would let the repository's first commit land before the code comes in: %v. Ask again.", err), "")), nil, nil
+		}
 		return jsonResult(answer), nil, nil
 	})
 }
@@ -94,8 +97,8 @@ const originActionWithdraw = "withdraw"
 
 // originWithdraw answers action="withdraw": the agent no longer needs the
 // person's pick of where a repository's code is kept — it re-planned, the
-// repository was retired, or it asked by mistake. It writes nothing and asks
-// HQ nothing: Mate closes the card of every ask naming the address — the one
+// repository was retired, or it asked by mistake. It ends zcp's record of
+// the ask (workflow.EndHQOriginAsk), writes nothing else and asks HQ nothing: Mate closes the card of every ask naming the address — the one
 // of repo alone when repo is named — from the answer, so the agent never
 // tells the person in chat that a card is outdated (docs/spec-mate.md §5.10).
 func originWithdraw(in OriginInput, stateDir string) *mcp.CallToolResult {
@@ -104,6 +107,9 @@ func originWithdraw(in OriginInput, stateDir string) *mcp.CallToolResult {
 		return convertError(err)
 	}
 	w.Repo, _ = originRepository(stateDir, w.Repo)
+	if err := endOriginAsks(stateDir, w); err != nil {
+		return convertError(causedError(err, platform.ErrAPIError, "The ask was not withdrawn: "+err.Error()+". Withdraw it again.", ""))
+	}
 	which := "every ask naming " + w.URL + " is withdrawn"
 	if w.Repo != "" {
 		which = fmt.Sprintf("the ask of where %s's code is kept, at %s, is withdrawn", w.Repo, w.URL)
@@ -113,6 +119,40 @@ func originWithdraw(in OriginInput, stateDir string) *mcp.CallToolResult {
 		NextActions: "Nothing was written: " + which + " — Mate closes its card, so there is nothing more to say about it in chat. " +
 			"If the person already picked, a message of its own still tells you; ask again with action=\"request\" only if you need their pick after all.",
 	})
+}
+
+// keepOriginAsk keeps zcp's record of an open ask (workflow.HQOriginAsk) as
+// the answer leaves it: written when the person is asked, ended when the
+// asked address already is the repository's origin.
+func keepOriginAsk(stateDir string, answer originAnswer) error {
+	switch {
+	case answer.Requested != nil:
+		req := answer.Requested.Origin
+		return workflow.RecordHQOriginAsk(stateDir, workflow.HQOriginAsk{URL: req.URL, Repo: req.Repo})
+	case answer.Connected != nil && answer.Connected.Repo == answer.Connected.Origin.Repo:
+		return workflow.EndHQOriginAsk(stateDir, answer.Connected.Repo)
+	}
+	return nil
+}
+
+// endOriginAsks ends the asks a withdrawal takes back: the repository's, or
+// every one naming its address.
+func endOriginAsks(stateDir string, w ops.OriginWithdrawal) error {
+	if w.Repo != "" {
+		return workflow.EndHQOriginAsk(stateDir, w.Repo)
+	}
+	asks, err := workflow.HQOriginAsks(stateDir)
+	if err != nil {
+		return err
+	}
+	for _, ask := range asks {
+		if topology.SameRepoURL(ask.URL, w.URL) {
+			if err := workflow.EndHQOriginAsk(stateDir, ask.Repo); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // originRepository resolves a pair's hostname to its wired repository. Keep
@@ -132,7 +172,7 @@ func originRepository(stateDir, name string) (string, *workflow.ServiceMeta) {
 // longer needs the pick: withdrawn, so Mate closes its card — never said in
 // chat to be outdated.
 func originWithdrawWords(req ops.OriginRequest) string {
-	return fmt.Sprintf("Should you no longer need their pick — re-planned, the repository gone, asked by mistake — withdraw it (`zerops_origin action=\"withdraw\" url=%q repo=%q`): Mate closes its card; never say in chat that it is outdated.", req.URL, req.Repo)
+	return fmt.Sprintf("Should you no longer need their pick — re-planned, the repository gone, asked by mistake — withdraw it (`zerops_origin action=\"withdraw\" url=%[1]q repo=%[2]q`): Mate closes its card; never say in chat that it is outdated. Kept in Mate (declined), withdraw it the same way too before you send a plan into %[2]s: until then it stays the open ask a plan lands nothing under.", req.URL, req.Repo)
 }
 
 // originAnswerOf answers a checked request from the Mate's state in HQ:

@@ -3952,14 +3952,32 @@ crosses the conversation.
   checked and canonicalised as a request's) and `repo` (optional: the HQ repository the ask named,
   resolved as for a request). The agent withdraws an ask it no longer needs — it re-planned, the
   repository was retired, it asked by mistake — instead of telling the person in chat that a card is outdated (the
-  tool description and every `requested` answer say so). It writes nothing and asks HQ nothing; it
+  tool description and every `requested` answer say so). It ends zcp's record of the ask (below),
+  writes nothing else and asks HQ nothing; it
   answers `{"withdrawn":{"origin":{"url":"<url>","repo":"<repo>"}},"nextActions":"…"}` —
   `withdrawn.origin.repo` is the repository the withdrawn ask named (never `connected.repo`, the one
   already holding an address), absent without `repo` — and Mate closes the card of that ask, or of
   every ask naming the address when `repo` is absent. A later `connected` answer for the same address
   closes an open ask too (`connected.origin.url`). zcp `TestOriginWithdraw_AnswersWhatItWithdrew`,
+  `TestOriginAsk_ORAskHeld_HeldUntilAnsweredOrWithdrawn`,
   `TestOriginWithdraw_BadInput_Refused`, `TestOriginRequest_NamesTheWithdraw`,
   `TestAnnotations_OriginTool`.
+- **Nothing lands while the ask is open.** zcp issues the ask, so zcp holds that it is open: a
+  `requested` answer records it per repository (`<stateDir>/hq/origin-asks/<repo>.json`, 0600; an
+  ask that cannot be recorded is not made), a `connected` answer for that repository and a withdraw
+  (of the repository, or every ask naming the address) end it. While it is open, the pooled birth
+  neither asks Core to land the seed nor opens the setup change in that repository: Mate's own first
+  commit landed before the person's code comes in leaves `main` a history the code's never shares,
+  which no mirror follows. At that decision it reads the Mate's state then (no cache): a state naming
+  the repository's origin — kept on GitHub or in Mate — ends the ask and the birth goes on; any other
+  state, or one that did not read, refuses the plan with nothing opened, written or imported, telling
+  the agent to wait for the person's answer or remind them of the card, never to land around it, and
+  to withdraw the ask when the person kept the code in Mate (declined: the engine tells the agent,
+  not zcp, and HQ may record no origin) or the code no longer comes in; the `requested` answer says
+  the same. From connect on, HQ itself refuses a land into a repository whose GitHub app remote it
+  holds (`409 repo_mirrored`), which the seed's reread of `main` settles like any refusal. A
+  repository that already diverged this way is brought in step by the realignment below. zcp
+  `TestPooledPlan_PPOriginAsk_NothingLandsWhileTheAskIsOpen`, `TestHQOriginAsk_HeldUntilEnded`.
 - **HQ alone pushes to GitHub.** Every checkout's `origin` is its repository in HQ,
   however the person keeps the code; the container asks HQ for GitHub tokens that read, never for
   one that can write; and HQ's mirror is the only thing that pushes to GitHub — `main` to its
@@ -4070,13 +4088,17 @@ crosses the conversation.
   checkout's origin staying its repository in HQ, and to drop any note that says to push to GitHub
   or to sync it, when the remote is the app's and the agent was not told so of that GitHub
   repository. While the remote reads `divergedSince`, the pass offers the realignment command once
-  per divergence. A notice that withholds the command repeats on subsequent passes until the
-  command can be given. The realignment is one change (protocol *Realignment*) on a branch
+  per divergence, and develop's start offers it again while the divergence stands, since an agent the
+  first offer never reached — it started develop before the connect — has no other way to it. A
+  notice that withholds the command repeats on subsequent passes until the command can be given. The realignment is one change (protocol *Realignment*) on a branch
   `realign-github` from GitHub's tip — the checkout's origin being HQ, fetched by GitHub's address
   to `refs/remotes/github/default` (`zcp git <host> fetch <GitHub address>
   +HEAD:refs/remotes/github/default`, which answers the address in the fetch's argv with a read
   token) — with HQ's `main`, fetched
-  from HQ's address to `refs/remotes/hq/main`, merged in; pushed to HQ by its address and never to
+  from HQ's address to `refs/remotes/hq/main`, merged in with `--allow-unrelated-histories` — a
+  `main` HQ began and a GitHub repository's own share no history, and this branch is the one place
+  two histories are ever joined (AGENTS.md and the hq-git playbook say so beside their rule against
+  merging onto `main`'s initial commit); pushed to HQ by its address and never to
   GitHub, every command of it through `zcp git`, in a lease by its alias, whose own git over ssh
   holds no credential for GitHub or for HQ's address — HQ
   realigns only onto the squash of a change whose head it pushed to the change's branch on GitHub
@@ -4093,6 +4115,7 @@ crosses the conversation.
   zcp `TestHQPass_GitHubMirror_SaidOnceWhenHQMirrorsTheRepository`,
   `TestHQPass_GitHubMirror_DivergenceSaidOnceWithTheRealignment`,
   `TestTellMirror_DGRealign_OffersTheCommandWhenTheCopyFrees`,
+  `TestTellMirror_DGResay_DevelopStartSaysAStandingDivergenceAgain`,
   `TestClient_AppRepos_ReadsEachRepositorysRemote`, `TestClient_AppRepos_ReadsEveryPage`.
 - **The helper.** `zcp hq git-credential get` answers HQ's own host with the project key under the
   user `mate` (§2.8), and `https://github.com` with what `GET
@@ -4142,7 +4165,7 @@ crosses the conversation.
   (`develop-first-deploy-existing-repo`, step 1) names the ask in its call form and nothing more,
   since it renders outside a Mate too and the first-deploy guidance sits at the response size cap.
   The atom lint names `zerops_origin` only in its call form — its action first, one the tool takes
-  (`content.AcceptedOriginActions`) — and refuses `--allow-unrelated-histories` in any atom. zcp
+  (`content.AcceptedOriginActions`) — and refuses `--allow-unrelated-histories` in any atom (the realignment's words, outside the atoms, are the flag's one use). zcp
   `TestDevelopExistingRepo_RunsTheReposOwnDevFlow`,
   `TestOriginRequest_WritesNothing_NamesTheRepositoryThePairWillWire`,
   `TestOriginRequest_RepositoryOutsideGitHub_IsOnlyFollowed`, `TestAnnotations_OriginTool`,

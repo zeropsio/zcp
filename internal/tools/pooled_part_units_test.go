@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -505,5 +506,69 @@ func TestPooledPlan_PPTimings_AnswerNamesEachPhaseAndBuild(t *testing.T) {
 	want := []pooledBuildTiming{{Hostname: "sitepool", QueuedMs: 5000, RunMs: 60000}}
 	if !slices.Equal(got.Builds, want) {
 		t.Errorf("builds = %+v, want %+v", got.Builds, want)
+	}
+}
+
+// stateReadRepos is partRepositories answering only the Mate's state, read
+// as read says: the origin ask's check reads nothing else.
+type stateReadRepos struct {
+	partRepositories
+	read hq.MateRead
+}
+
+func (r stateReadRepos) ReadMate(...hq.MatePart) hq.MateRead { return r.read }
+
+// PP-ORIGINASK — While this Mate's ask of where a repository's code is kept
+// is open, the parts' birth lands nothing in it: neither the seed nor the
+// setup change. HQ's state read at that moment naming the repository's
+// origin ends the ask and the birth goes on; a state that did not read
+// leaves it open.
+// witness: internal/tools/pooled_part.go | if originOf(rows, repository) != "" { → if true {
+func TestPooledPlan_PPOriginAsk_NothingLandsWhileTheAskIsOpen(t *testing.T) {
+	t.Parallel()
+	const asked = "https://github.com/acme/later"
+	heard := func(repos ...hq.MateRepo) hq.MateRead { return hq.HeardMateRead(hq.MateFacts{Repos: repos}) }
+	tests := []struct {
+		name     string
+		asked    bool
+		read     hq.MateRead
+		refused  bool
+		openLeft bool
+	}{
+		{name: "nothing asked", read: hq.MateRead{Cause: errors.New("never read")}},
+		{name: "asked, unanswered", asked: true, read: heard(hq.MateRepo{Name: "app"}), refused: true, openLeft: true},
+		{name: "asked, another repository connected", asked: true, read: heard(hq.MateRepo{Name: "web", Origin: &hq.RepoOrigin{URL: asked, Mode: hq.OriginOnGitHub}}), refused: true, openLeft: true},
+		{name: "asked, kept on GitHub", asked: true, read: heard(hq.MateRepo{Name: "app", Origin: &hq.RepoOrigin{URL: asked, Mode: hq.OriginOnGitHub}})},
+		{name: "asked, kept in Mate", asked: true, read: heard(hq.MateRepo{Name: "app", Origin: &hq.RepoOrigin{URL: asked, Mode: hq.OriginFollowed}})},
+		{name: "asked, the state unread", asked: true, read: hq.MateRead{Cause: &hq.UnavailableError{Code: "unavailable"}}, refused: true, openLeft: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			stateDir := t.TempDir()
+			if tt.asked {
+				if err := workflow.RecordHQOriginAsk(stateDir, workflow.HQOriginAsk{URL: asked, Repo: "app"}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			err := awaitOriginAnswer(stateDir, stateReadRepos{read: tt.read}, "app-1/app", "app")
+			if (err != nil) != tt.refused {
+				t.Fatalf("refused = %v, want %v", err, tt.refused)
+			}
+			if _, open, _ := workflow.ReadHQOriginAsk(stateDir, "app"); open != tt.openLeft {
+				t.Errorf("the ask open = %v, want %v", open, tt.openLeft)
+			}
+			if tt.refused && tt.read.Err() == nil {
+				var refusal *platform.PlatformError
+				if !errors.As(err, &refusal) {
+					t.Fatalf("refusal %T, want a platform error", err)
+				}
+				for _, want := range []string{asked, "never land around it", "zerops_origin action=\"withdraw\""} {
+					if !strings.Contains(refusal.Message+" "+refusal.Suggestion, want) {
+						t.Errorf("the refusal lacks %q: %s / %s", want, refusal.Message, refusal.Suggestion)
+					}
+				}
+			}
+		})
 	}
 }
