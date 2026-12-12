@@ -781,3 +781,55 @@ func TestHQPass_ChangesTakeTheirTurnWithNoWiredPair(t *testing.T) {
 		t.Errorf("with an empty ledger and a lease of appdev the pass did not take handed #%d:\n%s", number, report)
 	}
 }
+
+// TestAskedWords_SaidOnEveryReadWhileItStands: the pass says a standing once,
+// at develop's start, but a person asks for that work turns later, in a turn
+// that starts with a lease; so every read of the changes (status, and each
+// turn's where) carries what a change whose branch on GitHub holds work Mate
+// did not put there, or that took a person's push through HQ's Git, asks of
+// the agent, while it stands, and nothing for a change in step.
+// witness: internal/tools/hq_change_status.go | if label := standingLabel(now); label != labelDiverged && label != labelPushed { → if true {
+func TestAskedWords_SaidOnEveryReadWhileItStands(t *testing.T) {
+	t.Parallel()
+	decode := func(name string) hq.MateChange {
+		var s hq.MateChange
+		if err := json.Unmarshal([]byte(hqtest.Change(t, name)), &s); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	app := labApp
+	inStep := decode("state.change.diverged")
+	inStep.Standing = recordedStanding(t, "change.mergeable")
+	tests := []struct {
+		name   string
+		change hq.MateChange
+		want   []string
+	}{
+		{name: "diverged on GitHub", change: decode("state.change.diverged"),
+			want: []string{"`zcp git codedev fetch https://github.com/acme/code +refs/heads/mate/7-work:refs/remotes/github/mate/7-work && zcp git codedev merge refs/remotes/github/mate/7-work`", "never push to GitHub"}},
+		{name: "a person's push through HQ's git", change: decode("state.change.pushed-by-person"),
+			want: []string{"holds a push a person made to it through HQ's git", "`zcp git codedev fetch origin && zcp git codedev merge origin/both`"}},
+		{name: "in step", change: inStep},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			stateDir := t.TempDir()
+			writeWiredPair(t, stateDir, "codedev", "code")
+			state := hq.NewMateState(hq.MateFacts{AppID: &app, Changes: []hq.MateChange{tt.change},
+				Repos: []hq.MateRepo{{Name: "code", Origin: &hq.RepoOrigin{URL: "https://github.com/acme/code", Mode: hq.OriginOnGitHub}}}})
+			for read := range 2 {
+				words := strings.Join(askedWords(stateDir, state, hqChangesStatus(nil, nil, nil, recordedNow, &state)), "\n")
+				if len(tt.want) == 0 && words != "" {
+					t.Errorf("read %d said %q, want nothing", read, words)
+				}
+				for _, want := range tt.want {
+					if !strings.Contains(words, want) {
+						t.Errorf("read %d: words %q lack %q", read, words, want)
+					}
+				}
+			}
+		})
+	}
+}

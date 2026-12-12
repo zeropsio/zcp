@@ -124,7 +124,49 @@ func statusHQChanges(rt runtime.Info, stateDir string, now time.Time, ask func()
 			standing = joinNext(standing, err.Error()+".")
 		}
 	}
-	return hqChangesStatus(local, leases, waiting, now, &heard), false, problems, standing, &heard
+	changes = hqChangesStatus(local, leases, waiting, now, &heard)
+	if asks := askedWords(stateDir, heard, changes); len(asks) > 0 {
+		standing = strings.Join(append([]string{standing}, asks...), "\n")
+		standing = strings.TrimPrefix(standing, "\n")
+	}
+	return changes, false, problems, standing, &heard
+}
+
+// askedWords is what HQ's standing of each open change in changes asks of
+// the agent until it is done — its branch on GitHub holding work Mate did not
+// put there, or a person's push through HQ's Git — on every read while it
+// stands, not only once as the pass says it (hqChangeStanding): the pass
+// runs at develop's start, and the person asks for that work turns later,
+// in a turn that starts with a lease, not develop.
+func askedWords(stateDir string, state hq.MateState, changes []workflow.HQRepoChanges) []string {
+	appID, err := state.App()
+	if err != nil || appID == nil {
+		return nil
+	}
+	said := map[int]bool{}
+	var words []string
+	for _, repo := range changes {
+		for _, line := range repo.Changes {
+			if !line.Open || said[line.Number] {
+				continue
+			}
+			s, err := state.ChangeOn(repo.Repo, line.Branch)
+			if err != nil || s == nil || s.Number != line.Number {
+				continue
+			}
+			now := standingOf(*s)
+			if label := standingLabel(now); label != labelDiverged && label != labelPushed {
+				continue
+			}
+			said[line.Number] = true
+			gh := gitHubBranchOf(state, *s, repo.Repo)
+			route := repoDevHost(stateDir, *appID, gh.repo)
+			if w := standingWords(mateChangeName(*s), line.Branch, now, workflow.HQChangeTold{}, route, line.Leases, mergeGuidanceOf(hq.HeardState(state)), gh); w != "" {
+				words = append(words, w)
+			}
+		}
+	}
+	return words
 }
 
 // hqStateProblems forwards every HQ finding from the Mate's state HQ answered.
