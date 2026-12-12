@@ -128,7 +128,7 @@ func runStageCheckDeploy(ctx context.Context, req *mcp.CallToolRequest, d stageC
 		out.Message = fmt.Sprintf("The build on %s was still running when the check stopped following it; the check is undecided.", out.Check)
 		return
 	case result.Status != statusDeployed:
-		out.Message = fmt.Sprintf("The revision does not build or start as %s runs it: the deploy ended %s. Its logs and failureClassification are in deploy.", out.Stage, result.Status)
+		out.Message = fmt.Sprintf("The revision does not build or start on %s, set up as the change's preview of %s will be: the deploy ended %s. Its logs and failureClassification are in deploy.", out.Check, out.Stage, result.Status)
 		return
 	}
 	svc, err := ops.FindService(services, out.Check)

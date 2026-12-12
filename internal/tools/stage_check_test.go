@@ -129,6 +129,7 @@ func TestMateDeploy_MDStageCheck_TheLeaseRunsOnAPrivateServiceOfItsOwn(t *testin
 
 // witness: internal/tools/stage_check.go | if err := deleteStageCheck(ctx, d, out.Check, lease.Alias); err != nil { → if err := error(nil); err != nil {
 // witness: internal/ops/stage_check.go | case !ok || marked != alias: → case ok && marked != alias:
+// witness: internal/tools/stage_check.go | if err := ops.ClearStageCheck(context.WithoutCancel(ctx), d.client, services, hostname, alias); err != nil { → if err := ops.ClearStageCheck(ctx, d.client, services, hostname, alias); err != nil {
 func TestMateDeploy_MDCheckDelete_TheCheckDeletesItsServiceWhateverItsEnd(t *testing.T) {
 	t.Parallel()
 	rig, client := stageCheckRig(t, statusBuildFailed)
@@ -152,18 +153,41 @@ func TestMateDeploy_MDCheckDelete_TheCheckDeletesItsServiceWhateverItsEnd(t *tes
 	if !result.IsError || client.CallCount("DeleteService") != 0 || client.CallCount("ImportServices") != 0 {
 		t.Errorf("an unmarked webpool3chk: %s after %d deletes and %d imports, want a refusal before either", text, client.CallCount("DeleteService"), client.CallCount("ImportServices"))
 	}
+
+	// A cancelled call still deletes its service: the cleanup reads detached.
+	check := platform.ServiceStack{ID: "svc-chk", Name: "webpool3chk", Status: serviceStatusRunning}
+	cancelled := cancelHonoringMock{Mock: platform.NewMock().WithServices([]platform.ServiceStack{check}).
+		WithServiceEnv("svc-chk", []platform.ServiceEnvVar{{Key: "ZCP_STAGE_CHECK", Content: "webpool-3"}}).
+		WithDeleteRemovesService(true).
+		WithProcess(&platform.Process{ID: "proc-delete-svc-chk", Status: statusFinished})}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := deleteStageCheck(ctx, stageCheckDeps{client: cancelled, projectID: "proj-1"}, "webpool3chk", "webpool-3"); err != nil {
+		t.Errorf("delete after a cancel: %v", err)
+	}
+	if names := serviceNames(t, cancelled); slices.Contains(names, "webpool3chk") {
+		t.Errorf("services after a cancelled check %v, want webpool3chk deleted", names)
+	}
 }
 
 // witness: internal/tools/stage_check.go | case !isLease: → case isLease && false:
+// witness: internal/tools/deploy_ssh.go | if !d.rt.MateEnabled { → if d.rt.MateEnabled && false {
 func TestMateDeploy_MDCheckRefused_OnlyALeaseOfTheStagesOwnPair(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct{ name, source, target, says string }{
-		{"a source that is no lease", "appdev", "appstage", "deploys from a lease"},
-		{"a target that is not the lease's pair's stage", "webpool-3", "appdev", "is not a stage of webpool's pair"},
+	for _, tc := range []struct {
+		name, source, target, says string
+		outsideMate                bool
+	}{
+		{"a source that is no lease", "appdev", "appstage", "deploys from a lease", false},
+		{"a target that is not the lease's pair's stage", "webpool-3", "appdev", "is not a stage of webpool's pair", false},
+		{"outside a Mate, where the stage is the agent's", "webpool-3", "appstage", "a stage check runs in a Mate", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			rig, client := stageCheckRig(t, statusActive)
+			if tc.outsideMate {
+				rig.rt.MateEnabled = false
+			}
 			result, text := stageCheck(t, rig, client, &leaseSSH{}, map[string]any{"sourceService": tc.source, "targetService": tc.target, "check": true})
 			if !result.IsError || !strings.Contains(text, tc.says) || client.CallCount("ImportServices") != 0 {
 				t.Errorf("check %s → %s = %s after %d imports, want a refusal saying %q before any", tc.source, tc.target, text, client.CallCount("ImportServices"), tc.says)
@@ -224,4 +248,15 @@ func TestPreviewPass_MRCheckLeft_APassDeletesAStageCheckWhoseLeaseEnded(t *testi
 	if names := serviceNames(t, mock); !slices.Equal(names, []string{"webpool3chk", "otherchk"}) {
 		t.Errorf("services after the pass %v (lines %q), want webpool-4's check gone and the held lease's and the unmarked service kept", names, lines)
 	}
+}
+
+// cancelHonoringMock answers a service's env only on a live context, as
+// the platform's HTTP client does.
+type cancelHonoringMock struct{ *platform.Mock }
+
+func (m cancelHonoringMock) GetServiceEnv(ctx context.Context, serviceID string) ([]platform.ServiceEnvVar, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return m.Mock.GetServiceEnv(ctx, serviceID)
 }
