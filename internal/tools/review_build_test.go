@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -2313,6 +2314,7 @@ func TestPreviewStage_RBAdopt_AcceptReusesTheStageChecksCandidate(t *testing.T) 
 			report := previewReport{hq: hqc, buildID: "build-1", last: hq.PreviewBuildProgress{TakeID: "take-1"}}
 			run := previewTestRun(t, d, &report, reviewTestSource{yaml: "zerops:\n  - setup: api\n"})
 			run.work.build.Origin = tc.origin
+			previewTestCheckRecord(t, &run, binding, "checked")
 			part, _, _ := previewTestPass(t, &run, binding, partUnread)
 			if got := part.AppVersionID == "checked"; got != tc.adopted {
 				t.Fatalf("%s: part = %+v, adopted %v, want %v", tc.name, part, got, tc.adopted)
@@ -2420,6 +2422,7 @@ func TestPreviewStage_RBAdoptSettle_AnAcceptWaitsOutTheStopBeforeItAdopts(t *tes
 	}), buildID: "build-1", last: hq.PreviewBuildProgress{TakeID: "take-1"}}
 	run := previewTestRun(t, d, &report, reviewTestSource{yaml: "zerops:\n  - setup: api\n"})
 	run.work.build.Origin = hq.PreviewBuildAccept
+	previewTestCheckRecord(t, &run, previewTestBinding(), "checked")
 	part, _, err := previewTestPass(t, &run, previewTestBinding(), partUnread)
 	if err != nil {
 		t.Fatal(err)
@@ -2435,6 +2438,149 @@ func TestPreviewStage_RBAdoptSettle_AnAcceptWaitsOutTheStopBeforeItAdopts(t *tes
 	if want := []hq.PreviewBuildStep{{Part: part.Part, Phase: reviewPhaseBuild, State: previewStarted}}; !slices.Equal(first, want) {
 		t.Errorf("the first report before the wait is %+v, want %+v", first, want)
 	}
+}
+
+// previewTestCheckRecord records version as a stage check's deploy of
+// binding's candidate into apic7, with the setup run prepares and wires now.
+func previewTestCheckRecord(t *testing.T, run *previewRun, binding previewBinding, version string) {
+	t.Helper()
+	source := run.readySource(&previewPart{binding: binding}, "apic7")
+	opened, err := source.Open(t.Context(), "app/code", run.checkedCandidate(binding))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = opened.Archive.Close()
+	record := ops.PreviewRecord{Part: binding.part.Part, AppVersionID: version, Setup: *source.effective}
+	if err := ops.RecordPreview(t.Context(), run.d.stateDir, "preview", &record); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// witness: internal/tools/review_build_run.go | if err != nil || found.seen != seenActive || !r.checkedAlike(ctx, part, svc.ID, found.id) { → if err != nil || found.seen != seenActive {
+// witness: internal/tools/review_build_run.go | 	return *part.source.effective == record.Setup → 	return true
+// witness: internal/tools/review_build_run.go | if err != nil || !ok || record.AppVersionID != version || record.Setup == "" { → if err != nil || record.AppVersionID != version {
+func TestPreviewStage_RBAdoptSetup_AnAcceptBuildsAgainWhenTheCheckedWiringMoved(t *testing.T) {
+	t.Parallel()
+	checked := ops.AppVersionName(previewCandidateName(previewStageCheckID(previewTestRun(t, previewTestDeps(t), &previewReport{}, reviewTestSource{}).repos), hqtest.PreviewMain, hqtest.PreviewHead))
+	for _, tc := range []struct {
+		name                    string
+		checkedPort, acceptPort int
+		recorded, adopted       bool
+	}{
+		{"the called part serves as it did at the check", 3000, 3000, true, true},
+		{"the called part's main moved its port since the check", 3000, 4000, true, false},
+		{"the check recorded no setup", 3000, 3000, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			d := previewTestDeps(t)
+			service := previewTestPreview()
+			service.Ports = nil
+			service.ActiveAppVersion = &platform.ActiveAppVersionDigest{ID: "checked"}
+			called := func(port int) platform.ServiceStack {
+				return platform.ServiceStack{ID: "other", Name: "otherstage", ProjectID: "project", Status: platform.ServiceStatusActive,
+					Ports: []platform.Port{{Port: port, Scheme: "http"}}, ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}}
+			}
+			previewTestServices(d.client.(*platform.Mock), service, called(tc.acceptPort)).
+				WithServiceAppVersions("preview", []platform.AppVersionEvent{{ID: "checked", Status: "ACTIVE"}}).
+				WithAppVersionEvents([]platform.AppVersionEvent{{ID: "checked", Name: checked, ServiceStackID: "preview"}}).
+				WithError("CreateAppVersion", errors.New("must not create a version"))
+			report := previewReport{hq: previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
+				_, answer := previewAnswerProgress(t, req)
+				return answer, nil
+			}), buildID: "build-1", last: hq.PreviewBuildProgress{TakeID: "take-1"}}
+			source := reviewTestSource{yaml: "zerops:\n  - setup: api\n", devServers: `{"version":1,"siblingPreviewEnv":{"OTHER_URL":"otherpool"}}`}
+			run := previewTestRun(t, d, &report, source)
+			run.work.build.Origin = hq.PreviewBuildAccept
+			run.pools, run.subdomainHost = map[string]string{"otherpool": "otherstage"}, "test.prg1.zerops.app"
+			binding := previewTestBinding()
+			if tc.recorded {
+				run.view = previewView{services: []platform.ServiceStack{called(tc.checkedPort)}}
+				previewTestCheckRecord(t, &run, binding, "checked")
+			}
+			part, _, _ := previewTestPass(t, &run, binding, partUnread)
+			if got := part.AppVersionID == "checked" && part.Outcome == "ok"; got != tc.adopted {
+				t.Fatalf("%s: part = %+v, adopted %v, want %v", tc.name, part, got, tc.adopted)
+			}
+		})
+	}
+}
+
+// witness: internal/tools/review_build_run.go | 	if !r.public() && part.svc.SubdomainAccess { → 	if false {
+// witness: internal/tools/review_build_run.go | func (r *previewRun) public() bool { return r.work.build.Origin != hq.PreviewBuildDescribe } → func (r *previewRun) public() bool { return true }
+func TestPreviewStage_RBPrivate_AStageCheckNeverServesOnTheSharedLink(t *testing.T) {
+	t.Parallel()
+	const (
+		probe   = "http://apic7:3000/ready"
+		address = "https://apic7-test-3000.prg1.zerops.app"
+	)
+	for _, tc := range []struct {
+		origin hq.PreviewBuildOrigin
+		public bool
+	}{
+		{hq.PreviewBuildDescribe, false},
+		{hq.PreviewBuildAccept, true},
+	} {
+		t.Run(string(tc.origin), func(t *testing.T) {
+			t.Parallel()
+			d := previewTestDeps(t)
+			ports := []platform.Port{{Port: 3000, Scheme: "http"}}
+			preview := previewTestPreview()
+			preview.Ports = nil
+			// An earlier Accept opened the change's preview link.
+			preview.SubdomainAccess = true
+			mock := previewTestServices(d.client.(*platform.Mock), preview).
+				WithProject(&platform.Project{ID: d.rt.ProjectID, SubdomainHost: "test.prg1.zerops.app"})
+			stage := &previewPublicStage{Mock: mock, service: preview, ports: ports}
+			private := &previewPrivateStage{previewPublicStage: stage}
+			d.client = &previewSubmission{Client: private}
+			d.httpClient = checkLogDoer(func(req *http.Request) (*http.Response, error) {
+				if req.URL.String() != probe {
+					t.Errorf("unexpected HTTP request %s", req.URL)
+				}
+				if stage.service.SubdomainAccess != tc.public {
+					t.Errorf("%s: probed with the subdomain open %v", tc.origin, stage.service.SubdomainAccess)
+				}
+				return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
+			})
+			report := previewReport{hq: previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
+				_, reply := previewAnswerProgress(t, req)
+				return reply, nil
+			}), buildID: "build-1", last: hq.PreviewBuildProgress{TakeID: "take-1"}, waits: &previewWaits{}}
+			source := reviewTestSource{yaml: "zerops:\n  - setup: api\n    run:\n      ports:\n        - port: 3000\n          httpSupport: true\n      healthCheck:\n        httpGet:\n          path: /ready\n"}
+			run := previewTestRun(t, d, &report, source)
+			run.work.build.Origin = tc.origin
+			run.subdomainHost = "test.prg1.zerops.app"
+			binding := previewTestBinding()
+			binding.stage.Ports, binding.http = ports, true
+			stage.version = ops.AppVersionName(run.candidate(binding))
+			result := hq.PreviewBuildFinish{TakeID: "take-1", Repos: []hq.FinishRepo{{Repo: "code", Head: hqtest.PreviewHead}}, Parts: []hq.PreviewBuildPart{{PreviewPart: binding.part}}}
+			if err := run.run(t.Context(), []previewBinding{binding}, &result); err != nil {
+				t.Fatal(err)
+			}
+			part := result.Parts[0]
+			if result.Outcome != hq.PreviewBuildPassed || part.Probe == nil || part.Probe.URL != probe {
+				t.Fatalf("%s: outcome %s, part %+v; want passed on a private probe of %s", tc.origin, result.Outcome, part, probe)
+			}
+			if wantAddress := map[bool]string{true: address}[tc.public]; part.Address != wantAddress || stage.service.SubdomainAccess != tc.public || private.closed != !tc.public {
+				t.Errorf("%s: address %q, subdomain open %v, closed before submit %v; want address %q, open %v", tc.origin, part.Address, stage.service.SubdomainAccess, private.closed, wantAddress, tc.public)
+			}
+		})
+	}
+}
+
+// previewPrivateStage is previewPublicStage whose subdomain can be closed.
+type previewPrivateStage struct {
+	*previewPublicStage
+	// closed: a close reached the service before its candidate was submitted.
+	closed bool
+}
+
+func (s *previewPrivateStage) DisableSubdomainAccess(_ context.Context, _ string) (*platform.Process, error) {
+	s.closed = s.service.ActiveAppVersion == nil
+	s.service.SubdomainAccess = false
+	previewTestServices(s.Mock, s.service)
+	return &platform.Process{ID: "disable-route", Status: platform.ProcessStatusFinished}, nil
 }
 
 // witness: internal/tools/review_build_run.go | return pinnedSource{DeploySource: r.plain, commit: b.main} → return r.plain
@@ -2512,6 +2658,8 @@ type previewPublicStage struct {
 	service    platform.ServiceStack
 	ports      []platform.Port
 	failEnable bool
+	// version names the candidate a build deploys, previewTestVersion when "".
+	version string
 	// enabledBeforeDeploy is set when an enable reached a service with no
 	// active version.
 	enabledBeforeDeploy bool
@@ -2523,7 +2671,7 @@ func (s *previewPublicStage) BuildAndDeployAppVersion(_ context.Context, id, _, 
 	}
 	s.service.Status, s.service.Ports = platform.ServiceStatusActive, s.ports
 	s.service.ActiveAppVersion = &platform.ActiveAppVersionDigest{ID: id}
-	process := reviewTestProcess(previewTestVersion, platform.ProcessStatusFinished)
+	process := reviewTestProcess(cmp.Or(s.version, previewTestVersion), platform.ProcessStatusFinished)
 	process.AppVersion.ID = id
 	previewTestServices(s.Mock, s.service).WithProcess(&process).WithProjectProcesses([]platform.Process{process}).
 		WithServiceAppVersions(s.service.ID, []platform.AppVersionEvent{{ID: id, Status: platform.AppVersionStatusActive}})
@@ -3546,7 +3694,7 @@ func TestPreviewParts_RBParts_TouchedPartsAndTheirCallers(t *testing.T) {
 // witness: internal/tools/review_build_run.go | mark := topology.PreviewMark{Number: build.Number, → mark := topology.PreviewMark{Number: build.Number + 1,
 // witness: internal/tools/review_build_run.go | if mark.Number == v.change.Number && mark.Part == part.Part && mark.Role == part.Role { → if mark.Part == part.Part && mark.Role == part.Role {
 // witness: internal/tools/review_build_run.go | if err == nil || platform.ClassOf(err) == platform.ClassUnreachable { → if err == nil {
-// witness: internal/tools/review_build_run.go | part.binding.stage.ServiceStackTypeInfo.ServiceStackTypeVersionName, mark, part.binding.http) → "nodejs@20", mark, part.binding.http)
+// witness: internal/tools/review_build_run.go | part.binding.stage.ServiceStackTypeInfo.ServiceStackTypeVersionName, mark, part.binding.http && r.public()) → "nodejs@20", mark, part.binding.http && r.public())
 func TestPreviewPass_RBCreate_APartWithoutAPreviewGetsOne(t *testing.T) {
 	t.Parallel()
 	other := func(name string) platform.ServiceStack {

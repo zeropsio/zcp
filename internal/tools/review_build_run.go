@@ -676,6 +676,7 @@ func (r *previewRun) observe(ctx context.Context, part *previewPart, view previe
 		return part.wait(seenNothing, "the change has no preview of the part yet")
 	}
 	part.svc, part.result.Service = svc, svc.Name
+	part.source = r.readySource(part, svc.Name)
 	name := r.candidate(part.binding)
 	if part.adopted {
 		name = r.checkedCandidate(part.binding)
@@ -701,15 +702,6 @@ func (r *previewRun) observe(ctx context.Context, part *previewPart, view previe
 		found = reviewVersion{seen: seenAbsent}
 	}
 	part.svc, part.found = read, found
-	port, _ := ops.PreferredHTTPPort(part.binding.stage.Ports)
-	part.source = reviewReadySource{source: r.source(part.binding), setup: part.binding.part.Setup, pool: part.binding.pool,
-		dynamic: part.binding.dynamic, public: part.binding.http, port: port.Port,
-		path: new(string), tree: new(string), check: &ops.ReviewReadiness{}, serves: new(int),
-		wire: func(declaration string) ops.PreviewWiring {
-			wiring, calls := r.wiring(part.binding, svc.Name, declaration)
-			part.calls = calls
-			return wiring
-		}}
 	part.result.AppVersionID, part.result.Probe = found.id, nil
 	switch {
 	case found.seen == seenInactive:
@@ -718,6 +710,20 @@ func (r *previewRun) observe(ctx context.Context, part *previewPart, view previe
 		return part.wait(seenAbsent, "the submitted candidate has not answered")
 	}
 	return found.seen
+}
+
+// readySource is where part's candidate is read and prepared from for its
+// preview service, wired as this run wires it.
+func (r *previewRun) readySource(part *previewPart, service string) reviewReadySource {
+	port, _ := ops.PreferredHTTPPort(part.binding.stage.Ports)
+	return reviewReadySource{source: r.source(part.binding), setup: part.binding.part.Setup, pool: part.binding.pool,
+		dynamic: part.binding.dynamic, public: part.binding.http, port: port.Port,
+		path: new(string), tree: new(string), check: &ops.ReviewReadiness{}, serves: new(int), effective: new(string),
+		wire: func(declaration string) ops.PreviewWiring {
+			wiring, calls := r.wiring(part.binding, service, declaration)
+			part.calls = calls
+			return wiring
+		}}
 }
 
 // rechecks: a stage check's part, before it submits, read the revision's
@@ -745,6 +751,24 @@ func (r *previewRun) checkedCandidate(b previewBinding) string {
 	return previewCandidateName(previewStageCheckID(r.repos), checked.Main, checked.Head)
 }
 
+// checkedAlike: the stage check recorded deploying version as the setup this
+// Accept would deploy, wiring included. Another part's main moving (its port,
+// its address) changes the wiring under the same heads and mains; a setup that
+// cannot be read or a check that recorded none is built again (RB-ADOPTSETUP).
+func (r *previewRun) checkedAlike(ctx context.Context, part *previewPart, serviceID, version string) bool {
+	records, err := ops.ReadPreviewRecords(r.d.stateDir)
+	record, ok := records[serviceID]
+	if err != nil || !ok || record.AppVersionID != version || record.Setup == "" {
+		return false
+	}
+	opened, err := part.source.Open(ctx, r.app+"/"+part.binding.part.Repo, r.checkedCandidate(part.binding))
+	if err != nil {
+		return false
+	}
+	_ = opened.Archive.Close()
+	return *part.source.effective == record.Setup
+}
+
 type previewAdopted struct {
 	svc   *platform.ServiceStack
 	found reviewVersion
@@ -756,7 +780,7 @@ type previewAdopted struct {
 func (r *previewRun) adopt(ctx context.Context, part *previewPart, svc *platform.ServiceStack) (previewAdopted, bool) {
 	name := r.checkedCandidate(part.binding)
 	read, found, err := reviewReadStageVersion(ctx, r.d, svc.ID, name)
-	if err != nil || found.seen != seenActive {
+	if err != nil || found.seen != seenActive || !r.checkedAlike(ctx, part, svc.ID, found.id) {
 		return previewAdopted{}, false
 	}
 	if read.Status == platform.ServiceStatusStopped {
@@ -818,7 +842,7 @@ func (r *previewRun) create(ctx context.Context, part *previewPart) previewSeen 
 	}
 	mark := topology.PreviewMark{Number: build.Number, Part: part.binding.part.Part, Role: part.binding.part.Role}
 	err = ops.ImportPreviewService(ctx, r.d.client, r.d.rt.ProjectID, name,
-		part.binding.stage.ServiceStackTypeInfo.ServiceStackTypeVersionName, mark, part.binding.http)
+		part.binding.stage.ServiceStackTypeInfo.ServiceStackTypeVersionName, mark, part.binding.http && r.public())
 	if err == nil || platform.ClassOf(err) == platform.ClassUnreachable {
 		part.imported = true
 		return part.wait(importAsked, "")
@@ -838,6 +862,13 @@ func (r *previewRun) submit(ctx context.Context, part *previewPart) (previewSeen
 	if seen, ready := r.settle(ctx, part, nil); !ready {
 		return seen, nil
 	}
+	if !r.public() && part.svc.SubdomainAccess {
+		// The change's preview link may be shared: an unaccepted revision
+		// never serves on it (RB-PRIVATE).
+		if _, err := r.d.client.DisableSubdomainAccess(ctx, part.svc.ID); err != nil {
+			return part.wait(submitUnasked, "could not close the preview's subdomain before the stage check: "+previewReason(err.Error())), nil
+		}
+	}
 	if part.svc.Status == platform.ServiceStatusStopped {
 		if seen, started := r.start(ctx, part, part.svc.ID); !started {
 			return seen, nil
@@ -854,7 +885,7 @@ func (r *previewRun) submit(ctx context.Context, part *previewPart) (previewSeen
 	if err == nil {
 		part.result.AppVersionID = res.AppVersionID
 		part.found = reviewVersion{seen: seenLive, id: res.AppVersionID, process: res.ProcessID}
-		record := ops.PreviewRecord{Part: part.binding.part.Part, AppVersionID: res.AppVersionID, Commit: r.commit(part.binding), Calls: part.calls}
+		record := ops.PreviewRecord{Part: part.binding.part.Part, AppVersionID: res.AppVersionID, Commit: r.commit(part.binding), Calls: part.calls, Setup: *part.source.effective}
 		if err := ops.RecordPreview(ctx, r.d.stateDir, part.svc.ID, &record); err != nil && r.report.log != nil {
 			r.report.log(fmt.Sprintf("Preview build %s: record %s: %v", r.report.buildID, part.svc.Name, err))
 		}
@@ -1126,7 +1157,7 @@ func (r *previewRun) probe(ctx context.Context, part *previewPart) (string, stri
 		r.trees[repo] = *source.tree
 	}
 	port, serves := *source.serves, source.servesHTTP()
-	if serves {
+	if serves && r.public() {
 		if _, err := enablePublicSubdomain(ctx, r.d.client, r.d.rt.ProjectID, svc.Name); err != nil {
 			return reviewUnavailable, "could not enable the preview's subdomain"
 		}
@@ -1141,7 +1172,7 @@ func (r *previewRun) probe(ctx context.Context, part *previewPart) (string, stri
 	}
 	switch probe.Outcome {
 	case previewOK:
-		if serves {
+		if serves && r.public() {
 			result.Address = r.address(ctx, svc, port)
 		}
 		return previewOK, ""
@@ -1155,6 +1186,11 @@ func (r *previewRun) probe(ctx context.Context, part *previewPart) (string, stri
 		return reviewUnavailable, "the named candidate could not be verified by its health probe"
 	}
 }
+
+// public: the build's candidate may serve on the change's preview link, which
+// people share: an accepted revision's. A stage check (origin describe) builds
+// a revision nobody accepted, probed on its private hostname (RB-PRIVATE).
+func (r *previewRun) public() bool { return r.work.build.Origin != hq.PreviewBuildDescribe }
 
 // address is svc's public address on port, the one the runs value names
 // (ops.SubdomainAddress over the project's subdomain host read once per run).
@@ -1505,6 +1541,9 @@ type reviewReadySource struct {
 	// wire is the change's wiring of the setup, from the source's own
 	// declaration.
 	wire func(declaration string) ops.PreviewWiring
+	// effective is the digest of the setup the opened candidate deploys
+	// with, prepared and wired (checkedAlike).
+	effective *string
 }
 
 // readiness is the HTTP check the candidate's setup deploys with. A source the
@@ -1561,6 +1600,10 @@ func (s reviewReadySource) Open(ctx context.Context, repository, commit string) 
 			_ = opened.Archive.Close()
 			return ops.CommitSource{}, &reviewSetupError{err: fmt.Errorf("wire the preview: %w", err)}
 		}
+	}
+	if s.effective != nil {
+		sum := sha256.Sum256([]byte(s.setup + "\x00" + yaml))
+		*s.effective = hex.EncodeToString(sum[:])
 	}
 	opened.ZeropsYaml = yaml
 	return opened, nil

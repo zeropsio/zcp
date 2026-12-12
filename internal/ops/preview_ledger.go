@@ -19,6 +19,9 @@ type PreviewRecord struct {
 	AppVersionID string   `json:"appVersionId"`
 	Commit       string   `json:"commit"`
 	Calls        []string `json:"calls,omitempty"`
+	// Setup is the digest of the setup the version deployed with, prepared
+	// and wired: an Accept adopts a stage check's version only for the same.
+	Setup string `json:"setup,omitempty"`
 }
 
 func previewLedgerPath(stateDir string) string { return filepath.Join(stateDir, "previews.json") }
