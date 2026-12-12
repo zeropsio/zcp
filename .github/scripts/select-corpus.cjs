@@ -1,4 +1,4 @@
-// A source SHA alone is not proof: require full CI (build and lint) and the retained
+// A source SHA alone is not proof: require full CI (build, lint and witness) and the retained
 // corpus from that successful run attempt. PR and release wrappers cannot attest.
 // knowledge-v1-<checked-out commit>-<run>-<attempt>-<SHA-256>; a pull request
 // run checks out its merge commit, so the name records the commit it checked.
@@ -30,13 +30,16 @@ async function runCorpus(github, repo, run) {
   return null;
 }
 
-// 'checked' when build and lint passed in this attempt; 'reused' when its
-// preparation verified an earlier green verdict, which is why they were skipped.
+// No verdict without a passed witness check of the attempt's range (witness-base.cjs); then
+// 'checked' when build and lint passed in this attempt, 'reused' when its preparation
+// verified an earlier green verdict, which is why they were skipped.
 async function attemptVerdict(github, repo, run) {
   const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt, {
     ...repo, run_id: run.id, attempt_number: run.run_attempt, per_page: 100,
   });
-  if (['build', 'lint'].every(name => jobs.some(job => job.name === name && job.conclusion === 'success'))) return 'checked';
+  const passed = name => jobs.some(job => job.name === name && job.conclusion === 'success');
+  if (!passed('witness')) return null;
+  if (['build', 'lint'].every(passed)) return 'checked';
   const prepare = jobs.find(job => job.name === 'knowledge / prepare' && job.conclusion === 'success');
   return prepare?.steps?.some(step => step.name === 'Verify proven corpus' && step.conclusion === 'success') ? 'reused' : null;
 }

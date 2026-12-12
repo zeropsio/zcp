@@ -26,7 +26,8 @@ const prRun = { id: 30, run_attempt: 1, head_sha: head, head_branch: 'fix/card',
   status: 'completed', conclusion: 'success' };
 const prArtifact = { name: `knowledge-v1-${merged}-30-1-${digest}`, expired: false,
   workflow_run: { id: 30, head_sha: head } };
-const checked = [{ name: 'build', conclusion: 'success' }, { name: 'lint', conclusion: 'success' }];
+const checked = [{ name: 'build', conclusion: 'success' }, { name: 'lint', conclusion: 'success' },
+  { name: 'witness', conclusion: 'success' }];
 
 // mode 'commit' is the release (reuse-ci); mode 'tree' is a push to main (reuse-tree).
 async function consumeProof({ mode = 'commit', runs = [run], updates = [], artifacts = [artifact],
@@ -64,7 +65,7 @@ async function consumeProof({ mode = 'commit', runs = [run], updates = [], artif
     assert.ok(owner, 'artifacts and jobs are read only from a listed run');
     if (method === 'jobs') {
       assert.equal(params.attempt_number, owner.run_attempt);
-      return jobs ?? [checked[0], { name: 'lint', conclusion: lint }];
+      return jobs ?? [checked[0], { name: 'lint', conclusion: lint }, checked[2]];
     }
     return artifacts;
   } };
@@ -120,6 +121,7 @@ for (const [scenario, options] of Object.entries({
   'missing corpus': { artifacts: [] },
   'expired corpus': { artifacts: [{ ...artifact, expired: true }] },
   'skipped lint': { lint: 'skipped' },
+  'skipped witness': { jobs: checked.map(job => job.name === 'witness' ? { ...job, conclusion: 'skipped' } : job) },
   'unavailable API': { apiError: 'API unavailable' },
 })) {
   test(`Release blocks ${scenario} without starting fresh validation`, async () => {
@@ -136,10 +138,9 @@ test('Release corpus download and digest verification fail closed', () => {
   assert.match(releaseWorkflow, /validation:\s+uses: \.\/\.github\/workflows\/ci.yml\s+with:\s+reuse-ci: true/);
   assert.match(releaseWorkflow, /needs: validation/);
   const ci = readFileSync(join(__dirname, '../workflows/ci.yml'), 'utf8');
-  for (const job of ['build', 'lint']) {
-    const consumer = ci.split(`\n  ${job}:\n`)[1].split('\n  lint:')[0];
-    assert.match(consumer, /if: needs\.knowledge\.outputs\.reused != 'true'/,
-      `proven corpus skips release ${job}`);
+  for (const job of ['build-platform', 'build', 'vet-tags', 'vet', 't1', 'lint']) {
+    const consumer = ci.split(`\n  ${job}:\n`)[1].split('\n  ').find(line => line.startsWith('  if:'));
+    assert.match(consumer, /needs\.knowledge\.outputs\.reused != 'true'/, `proven corpus skips release ${job}`);
   }
   assert.match(workflow, /reused: \$\{\{ steps\.verify\.outcome == 'success' \}\}/);
 });
@@ -148,6 +149,7 @@ const reusedMain = [
   { name: 'knowledge / prepare', conclusion: 'success',
     steps: [{ name: 'Verify proven corpus', conclusion: 'success' }] },
   { name: 'build', conclusion: 'skipped' }, { name: 'lint', conclusion: 'skipped' },
+  { name: 'witness', conclusion: 'success' },
 ];
 
 test('A main push whose tree passed CI on its pull request reuses that verdict', async () => {
@@ -164,6 +166,7 @@ for (const [scenario, options] of Object.entries({
   'an unknown tested commit': { trees: {} },
   'a forked pull request CI': { runs: [{ ...prRun, head_repository: { full_name: 'fork/zcp' } }] },
   'a pull request CI with skipped lint': { lint: 'skipped' },
+  'a pull request CI without a passed witness check': { jobs: checked.slice(0, 2) },
   'a pull request CI that itself reused a verdict': { jobs: reusedMain },
   'a pull request CI without its corpus': { artifacts: [] },
   'a pull request CI corpus from another attempt': { artifacts: [{ ...prArtifact, name: prArtifact.name.replace('-30-1-', '-30-2-') }] },
@@ -181,6 +184,10 @@ test('Release accepts its exact commit\'s green main run that reused a pull requ
   assert.deepEqual(await release({ jobs: reusedMain }), { outputs: {
     'run-id': 12, artifact: artifact.name, digest,
   }, waits: [], reads: [] });
+});
+
+test('Release blocks a reused main run whose own range has no passed witness check', async () => {
+  await assert.rejects(release({ jobs: reusedMain.slice(0, 3) }), /No green full CI proof/);
 });
 
 test('Release blocks a main run that skipped tests without a verified verdict', async () => {

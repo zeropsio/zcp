@@ -55,8 +55,8 @@ Tiers in increasing cost/coupling:
   the case is the one untagged `Test*` whose second `_` segment is the id without
   hyphens) run as T1 (`scripts/t1`) in `scripts/gate` on every landing and in CI
   and block; the gate's witness check replays new witnesses and refuses new
-  untagged cases outside units, while the pre-push and CI witness checks stay
-  static. Every other test runs only when the owner asks.
+  untagged cases outside units; CI's witness check refuses them too, and the
+  pre-push and CI witness checks replay nothing. Every other test runs only when the owner asks.
 - **`api`** — read-mostly REAL platform: the SDK-decode / status / error-code
   CONTRACT (what the wire actually decodes to, which no mock can pin honestly),
   the live catalog + recipe audits, the export-composer audit against live
@@ -196,6 +196,19 @@ lines, and runs T1 as a blocking job; it runs no other test. Every other test
 suite runs in the `Tests` workflow (`.github/workflows/tests.yml`) after each
 push to `main` and on dispatch; it blocks no landing or release, and a red run
 is fixed forward.
+
+CI's witness check covers every commit no earlier CI run of the same branch
+proved: its range starts at the newest first-parent ancestor whose witness check
+passed, so a commit whose run was cancelled by a newer push, or whose check was
+skipped or red, stays in the next range. It also runs when a push reuses a
+verdict and when a release checks a commit in full. When that ancestor cannot be
+read, the range starts at the last release instead.
+Decision: A push never proves less than every commit since the last passed witness check, and an unreadable lookup widens the range, never fails or shrinks it.
+
+Build runs per platform and vet per pair of tag sets, each under a job that
+keeps the name `build` or `vet` and passes only when every part passed. Each Go
+job keeps its own build cache, keyed by the Go version and `go.sum` and saved only
+when that key has none.
 Decision: T1 runs whole in the gate and in every CI run and blocks; every other test suite runs after each push to `main` and blocks nothing (d_49d930af).
 
 Preparation hydrates knowledge once, restores tracked overrides, and publishes the
@@ -216,8 +229,8 @@ Decision: A tree without a green verdict is always checked in full; a release st
 
 A release can reuse a retained archive only from successful CI on the exact
 checked-out source commit in this repository, triggered by a push or manual
-dispatch on `main`, with both build and lint successful in that run
-attempt, or with that attempt's preparation having verified a reused verdict.
+dispatch on `main`, whose witness check passed in that run attempt, with both
+build and lint successful in it, or with its preparation having verified a reused verdict.
 It verifies the digest before reusing acceptance and before each build.
 Decision: Releasing a commit whose CI already passed does not rerun its checks; releasing a commit whose CI is still running waits for that run's verdict instead of starting another.
 

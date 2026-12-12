@@ -34,56 +34,120 @@ jobs:
       reuse-ci: ${{ inputs.reuse-ci || false }}
       reuse-tree: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
 
-  build:
-    name: build
+  build-platform:
+    name: build ${{ matrix.goos }} ${{ matrix.goarch }}
     needs: knowledge
     if: needs.knowledge.outputs.reused != 'true'
     runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { goos: linux, goarch: amd64 }
+          - { goos: darwin, goarch: arm64 }
+          - { goos: windows, goarch: amd64 }
     steps:
       - uses: actions/checkout@v5
 
       - uses: actions/setup-go@v6
+        id: go
         with:
           go-version-file: "go.mod"
+          cache: false
+
+      # Keyed on Go and go.sum only and saved on a miss, from a cache that then holds this job's
+      # build alone: it no longer grows with every commit. Go's build cache is content-addressed,
+      # so an entry an older commit left is reused only where its inputs are the same.
+      - name: Restore Go module and build caches
+        uses: actions/cache@v4
+        continue-on-error: true
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-build-${{ matrix.goos }}-${{ matrix.goarch }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}
 
       - uses: ./.github/actions/restore-knowledge
         with:
           artifact: ${{ needs.knowledge.outputs.artifact }}
           digest: ${{ needs.knowledge.outputs.digest }}
 
-      - name: Build (all platforms)
+      - name: Build
         env:
           CGO_ENABLED: '0'
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+        run: go build -v ./...
+
+  # The release's proof (select-corpus.cjs) reads this job by name: every platform built.
+  build:
+    name: build
+    needs: [knowledge, build-platform]
+    if: ${{ !cancelled() && needs.knowledge.outputs.reused != 'true' }}
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Every platform built
+        env:
+          RESULT: ${{ needs.build-platform.result }}
+        run: test "$RESULT" = success
+
+  # go vet type-checks test files without running them, the build-tagged
+  # ones (api, e2e, livegit) included, so no test file rots unseen.
+  vet-tags:
+    name: vet ${{ matrix.name }}
+    needs: knowledge
+    if: needs.knowledge.outputs.reused != 'true'
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: default and api, first: '', second: api }
+          - { name: e2e and livegit, first: e2e, second: livegit }
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-go@v6
+        id: go
+        with:
+          go-version-file: "go.mod"
+          cache: false
+
+      # Keyed on Go and go.sum only and saved on a miss, from a cache that then holds this job's
+      # build alone: it no longer grows with every commit. Go's build cache is content-addressed,
+      # so an entry an older commit left is reused only where its inputs are the same.
+      - name: Restore Go module and build caches
+        uses: actions/cache@v4
+        continue-on-error: true
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-vet-${{ matrix.first }}${{ matrix.second }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}
+
+      - uses: ./.github/actions/restore-knowledge
+        with:
+          artifact: ${{ needs.knowledge.outputs.artifact }}
+          digest: ${{ needs.knowledge.outputs.digest }}
+
+      - name: Vet
+        env:
+          FIRST: ${{ matrix.first }}
+          SECOND: ${{ matrix.second }}
         run: |
-          GOOS=linux GOARCH=amd64 go build -v ./...
-          GOOS=darwin GOARCH=arm64 go build -v ./...
-          GOOS=windows GOARCH=amd64 go build -v ./...
+          go vet -tags "$FIRST" ./...
+          go vet -tags "$SECOND" ./...
 
   vet:
     name: vet
-    needs: knowledge
-    if: needs.knowledge.outputs.reused != 'true'
+    needs: [knowledge, vet-tags]
+    if: ${{ !cancelled() && needs.knowledge.outputs.reused != 'true' }}
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v5
-
-      - uses: actions/setup-go@v6
-        with:
-          go-version-file: "go.mod"
-
-      - uses: ./.github/actions/restore-knowledge
-        with:
-          artifact: ${{ needs.knowledge.outputs.artifact }}
-          digest: ${{ needs.knowledge.outputs.digest }}
-
-      # go vet type-checks test files without running them, the build-tagged
-      # ones (api, e2e, livegit) included, so no test file rots unseen.
-      - name: Vet (default and build-tagged)
-        run: |
-          go vet ./...
-          go vet -tags api ./...
-          go vet -tags e2e ./...
-          go vet -tags livegit ./...
+      - name: Every tag set vetted
+        env:
+          RESULT: ${{ needs.vet-tags.result }}
+        run: test "$RESULT" = success
 
   # T1: every unit case and no other test (scripts/t1), the same run scripts/gate makes.
   t1:
@@ -95,25 +159,23 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      # setup-go's shared go.sum cache holds the other jobs' builds, not the test binaries'
-      # packages, which took ~50 s of a 60 s budget to compile; this job keeps its own.
       - uses: actions/setup-go@v6
         id: go
         with:
           go-version-file: "go.mod"
           cache: false
 
-      # GitHub caches are immutable: save each commit and restore the newest compatible cache.
-      - name: Restore Go module and test build caches
+      # Keyed on Go and go.sum only and saved on a miss, from a cache that then holds this job's
+      # build alone: it no longer grows with every commit. Go's build cache is content-addressed,
+      # so an entry an older commit left is reused only where its inputs are the same.
+      - name: Restore Go module and build caches
         uses: actions/cache@v4
         continue-on-error: true
         with:
           path: |
             ~/go/pkg/mod
             ~/.cache/go-build
-          key: t1-go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
-          restore-keys: |
-            t1-go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-
+          key: go-t1-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}
 
       - uses: ./.github/actions/restore-knowledge
         with:
@@ -134,9 +196,6 @@ jobs:
       LINTER_MODULE_SUM: wJnr3hJWY3eVzOUcfwbDc2qbi2RDEpvLmQeNFaPSNYA=
     steps:
       - uses: actions/checkout@v5
-        with:
-          # The witness check reads the event's commit range and its merge base.
-          fetch-depth: 0
 
       - uses: actions/setup-go@v6
         id: go
@@ -187,16 +246,52 @@ jobs:
           # our code). Linting itself needs no network.
           verify: false
 
-      # Static witness lines and drop trailers for the event's range (the
-      # pre-push check, scripts/witness-check.sh); no test runs here, T1 is its own job.
-      # A new ref, a dispatch or a tag has no usable before-SHA: its range starts at main.
-      # A cancelled main push's commits are not checked here; the pre-push hook is the gate.
+  # Witness lines, drop trailers and unit admission (scripts/check-witness.go) for every commit
+  # no earlier run proved: also on a push that reused a verdict, and in a release that checks in
+  # full. A release that reused a verdict skips it: that verdict required it (select-corpus.cjs).
+  witness:
+    name: witness
+    needs: knowledge
+    if: ${{ !inputs.reuse-ci || needs.knowledge.outputs.reused != 'true' }}
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # The range runs back to the last proven commit, at most the last release.
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: "go.mod"
+
+      - name: Commits since the last release
+        id: since
+        if: github.event_name != 'pull_request'
+        run: |
+          set -euo pipefail
+          release=$(git rev-parse "$(git describe --tags --abbrev=0 --match 'v*' HEAD^)^{commit}")
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+          echo "ancestors=$(git rev-list --first-parent --max-count=200 "$release..HEAD^" | tr '\n' ' ')" >> "$GITHUB_OUTPUT"
+
+      - name: Last proven commit
+        id: proven
+        if: github.event_name != 'pull_request'
+        uses: actions/github-script@v7
+        env:
+          ANCESTORS: ${{ steps.since.outputs.ancestors }}
+          RELEASE: ${{ steps.since.outputs.release }}
+          BRANCH: ${{ github.ref_type == 'tag' && 'main' || github.ref_name }}
+        with:
+          script: |
+            const { witnessBase } = require('./.github/scripts/witness-base.cjs');
+            const { ANCESTORS, RELEASE, BRANCH } = process.env;
+            const base = await witnessBase(github, context.repo, { ancestors: ANCESTORS.split(' ').filter(Boolean),
+              fallback: RELEASE, branch: BRANCH, warn: core.warning });
+            core.info(`Witness range: ${base}..${context.sha}`);
+            core.setOutput('base', base);
+
+      # A pull request's range is its own; witness-base.cjs reads this step's name as proof.
       - name: Witness lines
         env:
-          EVENT_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: |
-          base=origin/main
-          if [ -n "$EVENT_BASE" ] && [ "$EVENT_BASE" != 0000000000000000000000000000000000000000 ] && git cat-file -e "$EVENT_BASE^{commit}" 2>/dev/null; then
-            base=$EVENT_BASE
-          fi
-          go run scripts/check-witness.go --base "$base" --head "$GITHUB_SHA"
+          BASE: ${{ github.event.pull_request.base.sha || steps.proven.outputs.base }}
+        run: go run scripts/check-witness.go --base "$BASE" --head "$GITHUB_SHA" --units
