@@ -145,7 +145,8 @@ func TestCheckLog_KL1_AsksHQForTheChecksOrOneChecksLog(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/hq_check_log.go | if built == nil || !topology.NamesCommit(*built, expected) { → if in.Head == nil || !topology.NamesCommit(*in.Head, expected) {
+// witness: internal/tools/hq_check_log.go | 	if !topology.NamesCommit(*built, expected) { → 	if in.Head == nil || !topology.NamesCommit(*in.Head, expected) {
+// witness: internal/tools/hq_check_log.go | no Accept or stage check of this Draft failed there. → is for commit null.
 // witness: internal/tools/hq_check_log.go | if log.Head == nil || !topology.NamesCommit(*log.Head, expected) { → if false {
 // witness: internal/tools/hq_check_log.go | same method, path and port → a method, path and port of your choosing
 func TestCheckLog_KLRepair_ReadsOnlyTheFailedRevisionAndPreservesReadiness(t *testing.T) {
@@ -191,6 +192,8 @@ func TestCheckLog_KLRepair_ReadsOnlyTheFailedRevisionAndPreservesReadiness(t *te
 			[]string{"setup web", "Call zerops_check_log with setup"}, false},
 		{"another commit's build", hqtest.Change(t, "checks.failed-accept"), 9, map[string]any{"repo": "web", "expectedHead": code},
 			[]string{"HQ's failed Preview build in web is for commit " + web}, true},
+		{"no failed build", `{"repos":[{"repo":"web","head":null,"checks":[]}]}`, 9, map[string]any{"repo": "web", "expectedHead": web},
+			[]string{"HQ holds no failed Preview build in web"}, true},
 		{"deploy readiness", failedIn("deploy"), 9, map[string]any{"repo": "web", "setup": "web", "expectedHead": web},
 			append([]string{"the readiness check GET /healthz on port 3000 did not pass"}, readiness...), false},
 		{"health probe", failedIn("health"), 9, map[string]any{"repo": "web", "setup": "web", "expectedHead": web},

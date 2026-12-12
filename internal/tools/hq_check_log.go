@@ -113,7 +113,12 @@ func checkLogHeadRefusal(repo, expected string, checks hq.ChecksAnswer, log *hq.
 			built = &r.Head
 		}
 	}
-	if built == nil || !topology.NamesCommit(*built, expected) {
+	if built == nil {
+		return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+			fmt.Sprintf("The repair addresses commit %s. HQ holds no failed Preview build in %s: no Accept or stage check of this Draft failed there.", expected, in.Repo),
+			"Read the draft's current standing before acting on the notice.")
+	}
+	if !topology.NamesCommit(*built, expected) {
 		return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 			fmt.Sprintf("The repair addresses commit %s. HQ's failed Preview build in %s is for commit %s.", expected, in.Repo, checkLogValue(built)),
 			"Read the draft's current standing before acting on the notice.")
