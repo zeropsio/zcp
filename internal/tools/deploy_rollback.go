@@ -19,6 +19,20 @@ import (
 // apart.
 const deployStrategyRollbackLabel = "rollback"
 
+// reactivateOn re-activates appVersionID on the service named hostname, read
+// by a direct listing, and hands ops.ReactivateAppVersion that service.
+func reactivateOn(ctx context.Context, client platform.Client, projectID, hostname, appVersionID string) (*ops.DeployResult, error) {
+	services, err := ops.ListProjectServicesDirect(ctx, client, projectID)
+	if err != nil {
+		return nil, fmt.Errorf("reactivate app version: %w", err)
+	}
+	svc, err := ops.FindService(services, hostname)
+	if err != nil {
+		return nil, fmt.Errorf("reactivate app version: %w", err)
+	}
+	return ops.ReactivateAppVersion(ctx, client, *svc, appVersionID)
+}
+
 // runAppVersionRollback is the GF-8 rollback dispatch for zerops_deploy
 // appVersion=<id> (any value other than "latest", which stays
 // runAppVersionRedeploy's R2 recovery in deploy_ssh.go): re-activates
@@ -42,7 +56,9 @@ func runAppVersionRollback(
 		AppVersionID: appVersionID,
 	}
 
-	result, err := ops.ReactivateAppVersion(ctx, client, projectID, targetService, appVersionID)
+	// The service is read by a direct listing: a search lags the writes
+	// that made the version a backup.
+	result, err := reactivateOn(ctx, client, projectID, targetService, appVersionID)
 	if err != nil {
 		attempt.Error = err.Error()
 		_ = workflow.RecordDeployAttempt(stateDir, targetService, attempt)

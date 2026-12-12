@@ -98,13 +98,10 @@ func AppVersionCandidates(ctx context.Context, client platform.Client, serviceID
 func ReactivateAppVersion(
 	ctx context.Context,
 	client platform.Client,
-	projectID, hostname, appVersionID string,
+	svc platform.ServiceStack,
+	appVersionID string,
 ) (*DeployResult, error) {
-	svc, err := LookupService(ctx, client, projectID, hostname)
-	if err != nil {
-		return nil, fmt.Errorf("reactivate app version: %w", err)
-	}
-
+	hostname := svc.Name
 	candidates, err := AppVersionCandidates(ctx, client, svc.ID)
 	if err != nil {
 		return nil, fmt.Errorf("reactivate app version: %w", err)

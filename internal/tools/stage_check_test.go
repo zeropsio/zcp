@@ -1,0 +1,227 @@
+// Tests for: tools/stage_check.go — zerops_deploy check=true, a stage check
+// on a private service of the lease's own (docs/spec-mate.md §2.8e).
+package tools
+
+import (
+	"context"
+	"encoding/json"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/zeropsio/zcp/internal/auth"
+	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/topology"
+	"github.com/zeropsio/zcp/internal/workflow"
+)
+
+// importingMock adds the imported service to the listing, as Zerops does.
+type importingMock struct {
+	*platform.Mock
+	add platform.ServiceStack
+}
+
+func (m importingMock) ImportServices(ctx context.Context, projectID, yamlContent string) (*platform.ImportResult, error) {
+	result, err := m.Mock.ImportServices(ctx, projectID, yamlContent)
+	if err == nil {
+		services, _ := m.ListServicesDirect(ctx, projectID)
+		m.WithServices(append(services, m.add))
+	}
+	return result, err
+}
+
+// stageCheckRig is the lease deploy rig in a Mate whose pool webpool is the
+// dev half of the pair webpool → appstage (setup prod), and whose check
+// service of webpool-3 builds to status.
+func stageCheckRig(t *testing.T, status string) (leaseDeployRig, importingMock) {
+	t.Helper()
+	rig := newLeaseDeployRig(t)
+	rig.rt = runtime.Info{InContainer: true, MateEnabled: true, ServiceName: "zcp"}
+	if err := workflow.WriteServiceMeta(rig.stateDir, &workflow.ServiceMeta{
+		Hostname: "webpool", Mode: topology.PlanModeStandard,
+		Stages:           []topology.StageRef{{Hostname: "appstage", SetupName: "prod"}},
+		BootstrapSession: "test-session", BootstrappedAt: "2026-10-23T12:00:00Z",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	check := platform.ServiceStack{ID: "svc-chk", Name: "webpool3chk", Status: serviceStatusRunning, ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}}
+	rig.mock.WithImportResult(&platform.ImportResult{}).
+		WithDeleteRemovesService(true).
+		WithServiceEnv("svc-chk", []platform.ServiceEnvVar{{Key: "ZCP_STAGE_CHECK", Content: "webpool-3"}}).
+		WithProcess(&platform.Process{ID: "proc-delete-svc-chk", Status: statusFinished}).
+		WithAppVersionEvents([]platform.AppVersionEvent{
+			{ID: "av-stage", ProjectID: "proj-1", ServiceStackID: "svc-stage", Status: statusActive, Sequence: 1},
+			{ID: "av-chk", ProjectID: "proj-1", ServiceStackID: "svc-chk", Status: status, Sequence: 1},
+		})
+	return rig, importingMock{Mock: rig.mock, add: check}
+}
+
+func stageCheckOf(t *testing.T, text string) stageCheckResponse {
+	t.Helper()
+	var out stageCheckResponse
+	if err := json.Unmarshal([]byte(text), &out); err != nil {
+		t.Fatalf("decode %s: %v", text, err)
+	}
+	return out
+}
+
+func serviceNames(t *testing.T, client platform.Client) []string {
+	t.Helper()
+	services, err := client.ListServicesDirect(t.Context(), "proj-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := make([]string, 0, len(services))
+	for _, svc := range services {
+		names = append(names, svc.Name)
+	}
+	return names
+}
+
+// stageCheck calls zerops_deploy with args on client.
+func stageCheck(t *testing.T, rig leaseDeployRig, client platform.Client, ssh *leaseSSH, args map[string]any) (*mcp.CallToolResult, string) {
+	t.Helper()
+	authInfo := &auth.Info{Key: func() string { return "t" }, APIHost: "api.app-prg1.zerops.io", Region: "prg1"}
+	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
+	RegisterDeploySSH(srv, client, okHTTP, "proj-1", ssh, authInfo, nil, rig.rt, rig.stateDir, testDeployEngine(t), nil, DevsupSource{}, withVouchHeld())
+	result := callTool(t, srv, "zerops_deploy", args)
+	return result, getTextContent(t, result)
+}
+
+// witness: internal/tools/deploy_ssh.go | if input.Check { → if false {
+// witness: internal/ops/stage_check.go | "envVariables":  map[string]string{StageCheckMarkKey: alias}, → "envVariables":  map[string]string{},
+func TestMateDeploy_MDStageCheck_TheLeaseRunsOnAPrivateServiceOfItsOwn(t *testing.T) {
+	t.Parallel()
+	rig, client := stageCheckRig(t, statusActive)
+	ssh := &leaseSSH{}
+	result, text := stageCheck(t, rig, client, ssh, map[string]any{"sourceService": "webpool-3", "targetService": "appstage", "check": true})
+	if result.IsError {
+		t.Fatalf("a stage check from a lease of the stage's pair is refused: %s", text)
+	}
+	out := stageCheckOf(t, text)
+	if !out.Passed || !out.Deleted || out.Check != "webpool3chk" || out.Setup != "prod" || out.Deploy == nil || out.Deploy.TargetService != "webpool3chk" {
+		t.Errorf("check = %+v, want webpool3chk built with setup prod, passed and deleted", out)
+	}
+	imported := client.CapturedImportYAML
+	for _, want := range []string{"hostname: webpool3chk", "type: nodejs@22", "ZCP_STAGE_CHECK: webpool-3"} {
+		if !strings.Contains(imported, want) {
+			t.Errorf("import %q lacks %q", imported, want)
+		}
+	}
+	if strings.Contains(imported, "enableSubdomainAccess") {
+		t.Errorf("import %q opens a subdomain: the check service is private", imported)
+	}
+	if names := serviceNames(t, client); slices.Contains(names, "webpool3chk") {
+		t.Errorf("services after the check %v: its service is left", names)
+	}
+	for _, c := range ssh.calls {
+		if strings.Contains(c.command, "appstage") || strings.Contains(c.command, "svc-stage") {
+			t.Errorf("a command named the stage: %s", c.command)
+		}
+	}
+	if n := client.CallCount("RedeployAppVersion"); n != 0 {
+		t.Errorf("%d redeploys: the stage is never written", n)
+	}
+}
+
+// witness: internal/tools/stage_check.go | if err := deleteStageCheck(ctx, d, out.Check, lease.Alias); err != nil { → if err := error(nil); err != nil {
+// witness: internal/ops/stage_check.go | case !ok || marked != alias: → case false:
+func TestMateDeploy_MDCheckDelete_TheCheckDeletesItsServiceWhateverItsEnd(t *testing.T) {
+	t.Parallel()
+	rig, client := stageCheckRig(t, statusBuildFailed)
+	result, text := stageCheck(t, rig, client, &leaseSSH{}, map[string]any{"sourceService": "webpool-3", "targetService": "appstage", "check": true})
+	if result.IsError {
+		t.Fatalf("a failed build is the check's answer, not a tool error: %s", text)
+	}
+	out := stageCheckOf(t, text)
+	if out.Passed || !out.Deleted || out.Deploy == nil || out.Deploy.Status != statusBuildFailed {
+		t.Errorf("check = %+v, want a failed build, not passed, its service deleted", out)
+	}
+	if names := serviceNames(t, client); slices.Contains(names, "webpool3chk") {
+		t.Errorf("services after a failed check %v: its service is left", names)
+	}
+
+	// A service of the check's name zcp did not mark is never deleted: the
+	// check refuses before it imports anything.
+	rig, client = stageCheckRig(t, statusActive)
+	client.WithServices(append(slices.Clone(mustServices(t, client)), platform.ServiceStack{ID: "svc-own", Name: "webpool3chk", Status: serviceStatusRunning}))
+	result, text = stageCheck(t, rig, client, &leaseSSH{}, map[string]any{"sourceService": "webpool-3", "targetService": "appstage", "check": true})
+	if !result.IsError || client.CallCount("DeleteService") != 0 || client.CallCount("ImportServices") != 0 {
+		t.Errorf("an unmarked webpool3chk: %s after %d deletes and %d imports, want a refusal before either", text, client.CallCount("DeleteService"), client.CallCount("ImportServices"))
+	}
+}
+
+// witness: internal/tools/stage_check.go | case !isLease: → case false:
+func TestMateDeploy_MDCheckRefused_OnlyALeaseOfTheStagesOwnPair(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ name, source, target, says string }{
+		{"a source that is no lease", "appdev", "appstage", "deploys from a lease"},
+		{"a target that is not the lease's pair's stage", "webpool-3", "appdev", "is not a stage of webpool's pair"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			rig, client := stageCheckRig(t, statusActive)
+			result, text := stageCheck(t, rig, client, &leaseSSH{}, map[string]any{"sourceService": tc.source, "targetService": tc.target, "check": true})
+			if !result.IsError || !strings.Contains(text, tc.says) || client.CallCount("ImportServices") != 0 {
+				t.Errorf("check %s → %s = %s after %d imports, want a refusal saying %q before any", tc.source, tc.target, text, client.CallCount("ImportServices"), tc.says)
+			}
+		})
+	}
+}
+
+func mustServices(t *testing.T, client platform.Client) []platform.ServiceStack {
+	t.Helper()
+	services, err := client.ListServicesDirect(t.Context(), "proj-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return services
+}
+
+// witness: internal/tools/deploy_rollback.go | services, err := ops.ListProjectServicesDirect(ctx, client, projectID) → services, err := ops.ListProjectServices(ctx, client, projectID)
+func TestMateDeploy_MDRollbackDirect_ARollbackReadsTheServiceDirectly(t *testing.T) {
+	t.Parallel()
+	// The search does not list appstage yet; the direct listing does.
+	client := platform.NewMock().
+		WithProject(&platform.Project{ID: "proj-1", Name: "p"}).
+		WithServicesDirect([]platform.ServiceStack{{ID: "s1", Name: "appstage", Status: platform.ServiceStatusActive}}).
+		WithServiceAppVersions("s1", []platform.AppVersionEvent{
+			{ID: "av-new", ServiceStackID: "s1", Status: platform.ServiceStatusActive, Sequence: 2},
+			{ID: "av-old", ServiceStackID: "s1", Status: platform.BuildStatusBackup, Sequence: 1},
+		}).
+		WithRedeployAppVersionProcess(&platform.Process{ID: "proc-1", Status: platform.ProcessStatusPending, ActionName: "stack.deploy.backup"}).
+		WithProcess(&platform.Process{ID: "proc-1", Status: platform.ProcessStatusFinished, ActionName: "stack.deploy.backup"})
+	rig := leaseDeployRig{stateDir: t.TempDir(), rt: runtime.Info{InContainer: true, ServiceName: "zcp"}}
+	result, text := stageCheck(t, rig, client, &leaseSSH{}, map[string]any{"targetService": "appstage", "appVersion": "av-old"})
+	if result.IsError || len(client.CapturedRedeployAppVersion) != 1 || client.CapturedRedeployAppVersion[0].AppVersionID != "av-old" {
+		t.Fatalf("rollback to av-old = %s with redeploys %+v, want av-old re-activated", text, client.CapturedRedeployAppVersion)
+	}
+}
+
+// witness: internal/tools/preview_pass.go | return !isLease(d.stateDir, alias) })...) → return false })...)
+func TestPreviewPass_MRCheckLeft_APassDeletesAStageCheckWhoseLeaseEnded(t *testing.T) {
+	t.Parallel()
+	node := platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}
+	mock := platform.NewMock().WithProject(&platform.Project{ID: "project"}).
+		WithServices([]platform.ServiceStack{
+			{ID: "svc-3", Name: "webpool3chk", Status: serviceStatusRunning, ServiceStackTypeInfo: node},
+			{ID: "svc-4", Name: "webpool4chk", Status: serviceStatusRunning, ServiceStackTypeInfo: node},
+			{ID: "svc-o", Name: "otherchk", Status: serviceStatusRunning, ServiceStackTypeInfo: node},
+		}).
+		WithServiceEnv("svc-3", []platform.ServiceEnvVar{{Key: "ZCP_STAGE_CHECK", Content: "webpool-3"}}).
+		WithServiceEnv("svc-4", []platform.ServiceEnvVar{{Key: "ZCP_STAGE_CHECK", Content: "webpool-4"}}).
+		WithDeleteRemovesService(true).
+		WithProcess(&platform.Process{ID: "proc-delete-svc-4", Status: statusFinished})
+	stateDir := t.TempDir()
+	writeLeaseFile(t, stateDir) // webpool-3 is held
+	app := "app"
+	read := hq.HeardMateRead(hq.MateFacts{AppID: &app, Changes: []hq.MateChange{}, PreviewBuilds: []hq.PreviewBuild{}})
+	d := devGitDeps{client: mock, stateDir: stateDir, rt: runtime.Info{ProjectID: "project"}}
+	lines := previewPass(t.Context(), d, read, nil, map[string]bool{}, func() {})
+	if names := serviceNames(t, mock); !slices.Equal(names, []string{"webpool3chk", "otherchk"}) {
+		t.Errorf("services after the pass %v (lines %q), want webpool-4's check gone and the held lease's and the unmarked service kept", names, lines)
+	}
+}

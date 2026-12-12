@@ -28,7 +28,7 @@ func TestReactivateAppVersion_Backup_Reactivates(t *testing.T) {
 		WithRedeployAppVersionProcess(&platform.Process{ID: "proc-1", Status: platform.ProcessStatusPending, ActionName: "stack.deploy.backup"}).
 		WithProcess(&platform.Process{ID: "proc-1", Status: platform.ProcessStatusFinished, ActionName: "stack.deploy.backup"})
 
-	result, err := ReactivateAppVersion(context.Background(), client, "p-1", "appstage", "av-old")
+	result, err := ReactivateAppVersion(context.Background(), client, platform.ServiceStack{ID: "s1", Name: "appstage"}, "av-old")
 	if err != nil {
 		t.Fatalf("ReactivateAppVersion: %v", err)
 	}
@@ -70,7 +70,7 @@ func TestReactivateAppVersion_Active_RefusesNoOp(t *testing.T) {
 			{ID: "av-old", ServiceStackID: "s1", Status: platform.BuildStatusBackup, Sequence: 1},
 		})
 
-	_, err := ReactivateAppVersion(context.Background(), client, "p-1", "appstage", "av-new")
+	_, err := ReactivateAppVersion(context.Background(), client, platform.ServiceStack{ID: "s1", Name: "appstage"}, "av-new")
 	if err == nil {
 		t.Fatal("expected an error refusing the already-active id, got nil")
 	}
@@ -96,7 +96,7 @@ func TestReactivateAppVersion_UnknownID_RefusesWithCandidates(t *testing.T) {
 			{ID: "av-old", ServiceStackID: "s1", Status: platform.BuildStatusBackup, Sequence: 1},
 		})
 
-	_, err := ReactivateAppVersion(context.Background(), client, "p-1", "appstage", "av-nope")
+	_, err := ReactivateAppVersion(context.Background(), client, platform.ServiceStack{ID: "s1", Name: "appstage"}, "av-nope")
 	if err == nil {
 		t.Fatal("expected an error naming the unknown id, got nil")
 	}
@@ -124,7 +124,7 @@ func TestReactivateAppVersion_WrongStatus_Refuses(t *testing.T) {
 			{ID: "av-failed", ServiceStackID: "s1", Status: platform.BuildStatusDeployFailed, Sequence: 1},
 		})
 
-	_, err := ReactivateAppVersion(context.Background(), client, "p-1", "appstage", "av-failed")
+	_, err := ReactivateAppVersion(context.Background(), client, platform.ServiceStack{ID: "s1", Name: "appstage"}, "av-failed")
 	if err == nil {
 		t.Fatal("expected an error naming the status, got nil")
 	}
