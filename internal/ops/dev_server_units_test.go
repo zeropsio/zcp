@@ -441,11 +441,11 @@ func TestDevServer_DSWorkdir_MountPathIsTheContainersRepo(t *testing.T) {
 	}
 }
 
-// DS-WORKDIR — A declaration an earlier zcp wrote from the mount path names
+// DS-DECLARED-CWD — A declaration an earlier zcp wrote from the mount path names
 // the repo the same way: cwd "<hostname>[/x]" with no such directory in the
 // container is "." or "x", so a start by name or by the right path runs.
 // witness: internal/ops/dev_server.go | path.Join(devRepoRoot(root), cwd) → cwd
-func TestDevServer_DSWorkdir_DeclaredMountCwdIsTheRepo(t *testing.T) {
+func TestDevServer_DSDeclaredCwd_MountCwdIsTheRepo(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
 		name, cwd, want string
