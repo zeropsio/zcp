@@ -1024,6 +1024,59 @@
       "state": "open",
       "title": "Both",
       "updatedAt": "2026-11-28T12:00:00Z"
+    },
+    "state.change.pushed-by-person.described": {
+      "asks": false,
+      "authorUserId": "alice",
+      "branch": "both",
+      "may": [],
+      "next": {
+        "who": [
+          "alice"
+        ],
+        "move": "accept"
+      },
+      "number": 9,
+      "previews": "stop",
+      "ready": true,
+      "repos": [
+        {
+          "acceptedHead": null,
+          "behind": false,
+          "head": "7777777777777777777777777777777777777777",
+          "landedHead": null,
+          "mergeability": "unknown",
+          "mergedSha": null,
+          "repo": "code"
+        },
+        {
+          "acceptedHead": null,
+          "behind": false,
+          "head": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "landedHead": null,
+          "mergeability": "unknown",
+          "mergedSha": null,
+          "repo": "web"
+        }
+      ],
+      "revision": {
+        "heads": {
+          "code": "7777777777777777777777777777777777777777",
+          "web": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+        },
+        "text": "e0bcae229f6f8e3785ab536ae7c71fb6992b0fbc88d4d4590b8a523550333aff",
+        "state": "ready"
+      },
+      "standing": {
+        "draft": {
+          "kind": "ready",
+          "note": "after failure"
+        },
+        "change": null
+      },
+      "state": "open",
+      "title": "Both",
+      "updatedAt": "2026-11-28T12:00:00Z"
     }
   }
 }

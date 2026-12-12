@@ -219,6 +219,13 @@ func TestHQChangeStanding_SaysOnlyWhatChanged(t *testing.T) {
 		if now := standingOf(s); standingLabel(now) != labelPushed {
 			t.Errorf("HQ's answer reads as %+v (label %q), want %q", now, standingLabel(now), labelPushed)
 		}
+		var described hq.MateChange
+		if err := json.Unmarshal([]byte(hqtest.Change(t, "state.change.pushed-by-person.described")), &described); err != nil {
+			t.Fatal(err)
+		}
+		if now := standingOf(described); standingLabel(now) == labelPushed {
+			t.Errorf("the described change still reads as a person's push: %+v", now)
+		}
 	})
 	t.Run("its GitHub branch as HQ's answer names it", func(t *testing.T) {
 		t.Parallel()
