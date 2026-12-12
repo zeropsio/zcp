@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"net"
+	"os"
 	"path"
 	"regexp"
 	"slices"
@@ -616,7 +617,7 @@ func validateDevServerParams(p DevServerParams) error {
 			"A dev server name is lowercase letters, digits and dashes, starting with a letter, up to 40 chars (e.g. web, api, worker).")
 	}
 	if p.WorkDir != "" {
-		if _, err := devServerCwd(p.Root, p.WorkDir); err != nil {
+		if _, err := devServerCwd(p.Root, p.Hostname, p.WorkDir, localIsDir); err != nil {
 			return err
 		}
 	}
@@ -634,13 +635,21 @@ func validateDevServerParams(p DevServerParams) error {
 }
 
 // devServerCwd turns an absolute workDir into the declaration's cwd, relative
-// to the repo root.
-func devServerCwd(root, workDir string) (string, error) {
+// to the repo root. The agent names a directory in either of the two places
+// it sees the copy: inside the container (/var/www/x) or where zcp mounts it
+// on this host (/var/www/<hostname>/x). A mount path is read as the
+// container's unless the container really holds a /var/www/<hostname>
+// directory, which isDir answers through the mount.
+func devServerCwd(root, hostname, workDir string, isDir func(string) bool) (string, error) {
 	if workDir == "" {
 		return ".", nil
 	}
 	repo := devRepoRoot(root)
 	clean := path.Clean(workDir)
+	if mount := DevRepoRoot + "/" + hostname; root == "" && hostname != "" && (clean == mount || strings.HasPrefix(clean, mount+"/")) &&
+		!isDir(mount+strings.TrimPrefix(clean, DevRepoRoot)) {
+		clean = DevRepoRoot + strings.TrimPrefix(clean, mount)
+	}
 	rel, ok := strings.CutPrefix(clean, repo)
 	if !devWorkDirRe.MatchString(workDir) || !ok || (rel != "" && !strings.HasPrefix(rel, "/")) {
 		return "", platform.NewPlatformError(platform.ErrInvalidParameter,
@@ -651,6 +660,12 @@ func devServerCwd(root, workDir string) (string, error) {
 		return ".", nil
 	}
 	return rel, nil
+}
+
+// localIsDir reports whether dir is a directory on this host.
+func localIsDir(dir string) bool {
+	info, err := os.Stat(dir)
+	return err == nil && info.IsDir()
 }
 
 // verifyDevServerTarget confirms the hostname resolves to an actual service
@@ -930,7 +945,7 @@ func wantedServer(p DevServerParams, name string, existing devsup.Server, isDecl
 		want.Command = strings.TrimSpace(p.Command)
 	}
 	if p.WorkDir != "" || !isKnown {
-		cwd, err := devServerCwd(p.Root, p.WorkDir)
+		cwd, err := devServerCwd(p.Root, p.Hostname, p.WorkDir, localIsDir)
 		if err != nil {
 			return devsup.Server{}, err
 		}

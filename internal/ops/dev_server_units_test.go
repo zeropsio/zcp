@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -414,5 +415,28 @@ func TestDevServer_DSRunCommand_RunsTheCommandAsGiven(t *testing.T) {
 	}
 	if !result.Running {
 		t.Errorf("result = %+v, want catalogue running", result)
+	}
+}
+
+// DS-WORKDIR — A workDir is read in either place the agent sees the copy: the
+// mount path /var/www/<hostname>[/x] names the container's /var/www[/x] unless
+// the container holds a directory of that name.
+// witness: internal/ops/dev_server.go | !isDir(mount+strings.TrimPrefix(clean, DevRepoRoot)) { → false {
+func TestDevServer_DSWorkdir_MountPathIsTheContainersRepo(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, workDir, want string
+		dirs                []string
+	}{
+		{name: "mount root", workDir: "/var/www/shoppool-1", want: "."},
+		{name: "mount subdir", workDir: "/var/www/shoppool-1/apps/web", want: "apps/web"},
+		{name: "container path", workDir: "/var/www/apps/web", want: "apps/web"},
+		{name: "container dir named like the copy", workDir: "/var/www/shoppool-1/src", want: "shoppool-1/src", dirs: []string{"/var/www/shoppool-1/shoppool-1/src"}},
+	} {
+		isDir := func(dir string) bool { return slices.Contains(tt.dirs, dir) }
+		got, err := devServerCwd("", "shoppool-1", tt.workDir, isDir)
+		if err != nil || got != tt.want {
+			t.Errorf("%s: cwd = %q, %v, want %q", tt.name, got, err, tt.want)
+		}
 	}
 }
