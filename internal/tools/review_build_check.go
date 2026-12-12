@@ -129,7 +129,7 @@ func checkDraftStages(ctx context.Context, d devGitDeps, hqc hq.Client, app, rep
 		check.refusal = unverified(err.Error()).refusal
 		return check
 	}
-	check.refusal = stageCheckRefusal(number, result)
+	check.refusal = stageCheckRefusal(number, result, run.evidence)
 	return check
 }
 
@@ -144,23 +144,30 @@ func (c stageCheck) words() string {
 
 // stageCheckRefusal is the hand-over check's answer for one run's result:
 // none on a pass; on a failure each failed part's phase and reason, the
-// words its Preview build would show; else why it could not be verified.
-func stageCheckRefusal(number int, result hq.PreviewBuildFinish) *platform.PlatformError {
+// words its Preview build would show, and the evidence the run kept of it
+// (its log's last lines); else why it could not be verified.
+func stageCheckRefusal(number int, result hq.PreviewBuildFinish, evidence map[string]string) *platform.PlatformError {
 	switch result.Outcome {
 	case hq.PreviewBuildPassed:
 		return nil
 	case hq.PreviewBuildQueued, hq.PreviewBuildBuilding, hq.PreviewBuildStopped, hq.PreviewBuildUnavailable, hq.PreviewBuildVoid:
 		return stageCheckUnfinished(number, result)
 	case hq.PreviewBuildFailed:
-		var failed []string
+		var failed, shown []string
 		for _, part := range result.Parts {
 			if part.Outcome == reviewOutcomeFailed {
 				failed = append(failed, fmt.Sprintf("%s failed in %s: %s", part.Part, part.Phase, part.Reason))
+				if seen := evidence[part.Part]; seen != "" {
+					shown = append(shown, fmt.Sprintf("%s (%s): %s", part.Part, part.Phase, seen))
+				}
 			}
 		}
-		return platform.NewPlatformError(platform.ErrDeployFailed,
-			fmt.Sprintf("Draft #%d changes how its stage builds, so zcp built it as its Preview build will, and it failed: %s. Nothing was written to HQ: the Draft is not ready.",
-				number, strings.Join(failed, "; ")),
+		message := fmt.Sprintf("Draft #%d changes how its stage builds, so zcp built it as its Preview build will, and it failed: %s. Nothing was written to HQ: the Draft is not ready.",
+			number, strings.Join(failed, "; "))
+		if len(shown) > 0 {
+			message += "\n\n" + strings.Join(shown, "\n\n")
+		}
+		return platform.NewPlatformError(platform.ErrDeployFailed, message,
 			"Fix what the reason names (the stage's setup in zerops.yaml, its build, start or port), verify it on the dev server, then commit, push and describe the change again.")
 	}
 	return stageCheckUnfinished(number, result)

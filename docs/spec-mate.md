@@ -2553,15 +2553,25 @@ reporting to nobody: into the change's own preview services (never `main`'s prev
 candidates named for `hand-over check` in place of a build ID, the preview pass keeping those
 services (§2.8e) while the check holds them, at most 45 minutes. A pass writes the description and
 tells the agent which parts were built; a failure leaves the Draft unready and answers the run's
-own failed phase and reason per part, the words Accept would show (one composer); a check that
-could not finish, or a revision HQ already runs a Preview build of, is refused with the sentence to
-describe again. An Accept of the same head on the same `main` adopts the checked candidate (P3a)
+own failed phase and reason per part, the words Accept would show (one composer), followed by the
+last lines of the log of the phase that failed, credentials masked as in the reason: the version's
+own build log, or the runtime log of its own container, read from the container's creation, else
+from its pipeline's start (a failed deploy's pipeline ends after its container ran). A log zcp
+could not read or could not check for credentials is named as such, never shown. A candidate's
+process is waited for as long as the check, less a minute to answer; a check that could not finish
+names the step that was still running and how long zcp waited, and a check that could not finish,
+or a revision HQ already runs a Preview build of, is refused with the sentence to describe again.
+Invariant: a check zcp runs on a person's behalf has one visible outcome per state, and a failed
+one carries the cause from the thing that failed and that thing's own evidence, so no one has to go
+looking for a log. An Accept of the same head on the same `main` adopts the checked candidate (P3a)
 and only probes it; a moved `main` or a Rebuild builds again. Invariants: a candidate is judged by
 its own prepared setup (RB-OWNSETUP), never by another object's; "ready" is asserted only on
 computed facts. Cost: one fetch of `main` and head per describe-change; one build only for a
 revision that changes a stage definition, reused by its Accept.
 `TestDraftCheck_RBHandOver_RefusalIsTheRunsOwnReason`,
 `TestDraftCheck_RBHandOverBusy_RefusedWhileAPreviewBuildOfTheChangeRuns`,
+`TestDraftCheck_RBHandOverEvidence_RefusalCarriesTheFailedContainersLastLines`,
+`TestDraftCheck_RBHandOverWait_SlowBuildIsWaitedForAsLongAsTheCheck`,
 `TestPreviewStage_RBAdopt_AcceptReusesTheHandOverCandidate`.
 
 #### 2.8a.7 Shared fixtures

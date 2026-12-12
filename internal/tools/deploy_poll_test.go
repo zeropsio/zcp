@@ -41,21 +41,22 @@ func TestContainerCreationAnchor_PriorityOrder(t *testing.T) {
 			want: ccs,
 		},
 		{
-			name: "PipelineFinish wins over PipelineFailed",
+			// A failed deploy's pipeline ends after its container ran.
+			name: "PipelineStart wins over the pipeline's end",
 			build: &platform.BuildInfo{
 				PipelineFinish: &pfinish,
 				PipelineFailed: &pfailed,
 				PipelineStart:  &pstart,
 			},
-			want: pfinish,
+			want: pstart,
 		},
 		{
-			name: "PipelineFailed wins over PipelineStart",
+			name: "the pipeline's end alone is no anchor",
 			build: &platform.BuildInfo{
+				PipelineFinish: &pfinish,
 				PipelineFailed: &pfailed,
-				PipelineStart:  &pstart,
 			},
-			want: pfailed,
+			want: "",
 		},
 		{
 			name: "PipelineStart is the last fallback",

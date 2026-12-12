@@ -261,7 +261,7 @@ func previewProcesses(ctx context.Context, d devGitDeps, services []platform.Ser
 			continue
 		}
 		group.Go(func() {
-			if _, err := waitPreviewProcess(ctx, d.client, process.ID, nil); err != nil {
+			if _, err := waitPreviewProcess(ctx, d.client, process.ID, standupBuildWait, nil); err != nil {
 				say(fmt.Sprintf("could not see %s's %s end: %v", services[i].Name, verb, err))
 			}
 		})
@@ -320,7 +320,7 @@ func previewPass(ctx context.Context, d devGitDeps, read hq.MateRead, wakes []hq
 		}
 		acted = true
 		if process != nil && process.ID != "" {
-			if _, err := waitPreviewProcess(ctx, d.client, process.ID, nil); err != nil {
+			if _, err := waitPreviewProcess(ctx, d.client, process.ID, standupBuildWait, nil); err != nil {
 				lines = append(lines, fmt.Sprintf("could not see %s's stop or delete end: %v", svc.Name, err))
 			}
 		}
@@ -444,7 +444,7 @@ func (s mainStage) keepOnMain(ctx context.Context, d devGitDeps, source ops.Depl
 	if result.ProcessID == "" {
 		return "", ""
 	}
-	if _, err := waitPreviewProcess(ctx, d.client, result.ProcessID, nil); err != nil {
+	if _, err := waitPreviewProcess(ctx, d.client, result.ProcessID, standupBuildWait, nil); err != nil {
 		return "", fmt.Sprintf("could not see main's deploy %s end: %v", result.ProcessID, err)
 	}
 	return "", ""

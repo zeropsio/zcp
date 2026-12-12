@@ -137,10 +137,8 @@ func pollDeployBuild(
 			switch event.Status {
 			case statusDeployFailed:
 				// Anchor the runtime log fetch to the current container's
-				// creation time so stale crashes from a previous deploy's
-				// container do not bleed in. Phase 5 will swap this to
-				// event.Build.ContainerCreationStart; for now PipelineFinish
-				// approximates (container is created immediately after build).
+				// creation so stale crashes from a previous deploy's
+				// container do not bleed in.
 				creation := containerCreationAnchor(event)
 				result.RuntimeLogs = ops.FetchRuntimeLogs(ctx, client, logFetcher, projectID, result.TargetServiceID, creation, 50)
 				if len(result.RuntimeLogs) > 0 {
@@ -206,12 +204,11 @@ func failedPhaseForStatus(status string) string {
 	return ""
 }
 
-// containerCreationAnchor returns the authoritative Since anchor for a
-// FetchRuntimeLogs call. Order of preference (most → least precise):
-//  1. Build.ContainerCreationStart — exact "new container begins here".
-//  2. Build.PipelineFinish — container spins up immediately after build.
-//  3. Build.PipelineFailed — if build failed, use that as upper bound.
-//  4. Build.PipelineStart — earliest sensible anchor.
+// containerCreationAnchor returns the Since anchor for a version's runtime
+// log: Build.ContainerCreationStart, else Build.PipelineStart. Both come
+// before the version's container logs anything. The pipeline's end
+// (PipelineFinish, PipelineFailed) never does: a deploy that failed ends its
+// pipeline after its container ran, so every line it logged lies before it.
 //
 // Zero time means no anchor available; the caller receives unanchored
 // (best-effort) runtime logs rather than an error.
@@ -221,8 +218,6 @@ func containerCreationAnchor(event *platform.AppVersionEvent) time.Time {
 	}
 	for _, raw := range []*string{
 		event.Build.ContainerCreationStart,
-		event.Build.PipelineFinish,
-		event.Build.PipelineFailed,
 		event.Build.PipelineStart,
 	} {
 		if raw == nil {

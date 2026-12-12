@@ -370,7 +370,7 @@ func (r *previewRun) follow(ctx context.Context, parts []previewPart) error {
 		id := part.found.process
 		pending++
 		waiters.Go(func() {
-			status, err := waitPreviewProcess(wait, r.d.client, id, func() {
+			status, err := waitPreviewProcess(wait, r.d.client, id, r.processWait(wait), func() {
 				receipts <- previewProcessReceipt{part: part, deploying: true}
 			})
 			receipts <- previewProcessReceipt{part: part, status: status, err: err}
@@ -498,13 +498,16 @@ type previewRun struct {
 	// handover: the run is a hand-over check (checkDraftStages), no HQ
 	// build; it builds only its parts and leaves the change's other previews.
 	handover bool
+	// evidence is, for a hand-over check, each failed part's last log lines,
+	// credentials masked: its refusal carries them.
+	evidence map[string]string
 }
 
 // previewRunOf names the sources of a taken build.
 func previewRunOf(ctx context.Context, d devGitDeps, work *previewWork, repos []hq.BuildRepo, report *previewReport) previewRun {
 	run := previewRun{d: d, work: work, repos: repos, trees: map[string]string{}, app: work.app, report: report, pools: map[string]string{},
-		merged: map[string]ops.DeploySource{},
-		plain:  ops.NewHQDeploySource(d.httpClient, hqIdentity(d.rt))}
+		merged: map[string]ops.DeploySource{}, evidence: map[string]string{},
+		plain: ops.NewHQDeploySource(d.httpClient, hqIdentity(d.rt))}
 	for _, r := range repos {
 		run.merged[r.Repo] = ops.NewHQPreviewDeploySource(d.httpClient, hqIdentity(d.rt), r.Main, r.Head)
 	}
@@ -828,14 +831,22 @@ func (r *previewRun) start(ctx context.Context, svc *platform.ServiceStack) bool
 	if process == nil || process.ID == "" {
 		return true
 	}
-	_, err = waitPreviewProcess(ctx, r.d.client, process.ID, nil)
+	_, err = waitPreviewProcess(ctx, r.d.client, process.ID, standupBuildWait, nil)
 	return err == nil
 }
 
 // readBuiltCandidate reads the service after a terminal process receipt.
 func (r *previewRun) readBuiltCandidate(ctx context.Context, part *previewPart, status string, waitErr error) previewSeen {
 	if waitErr != nil {
-		return part.wait(seenNothing, "the candidate process did not answer")
+		step := r.report.phase(part.result.Part)
+		if step == "" {
+			step = reviewPhaseBuild
+		}
+		var bound *previewWaitBoundError
+		if errors.As(waitErr, &bound) {
+			return part.wait(seenNothing, fmt.Sprintf("the candidate's %s was still running in Zerops after zcp waited %s", step, bound.waited.Round(time.Second)))
+		}
+		return part.wait(seenNothing, fmt.Sprintf("Zerops did not answer about the candidate's %s", step))
 	}
 	svc, found, err := reviewReadStageVersion(ctx, r.d, part.svc.ID, r.candidate(part.binding))
 	if err != nil {
@@ -946,12 +957,14 @@ func (r *previewRun) failureReason(ctx context.Context, part *previewPart, statu
 		if err == nil {
 			line = reviewFailureLine(lines)
 		}
+		r.keepEvidence(ctx, part, "build", lines, err)
 	} else {
 		created := containerCreationAnchor(&platform.AppVersionEvent{Build: part.found.build})
 		lines, err := ops.FetchVersionRuntimeLogs(ctx, r.d.client, r.d.logFetcher, r.d.rt.ProjectID, part.svc.ID, created)
 		if err == nil {
 			line, _ = reviewLogLines(lines)
 		}
+		r.keepEvidence(ctx, part, "runtime", lines, err)
 	}
 	if line != "" {
 		redacted := ops.RedactEnvLogLine(ctx, r.d.client, r.d.rt.ProjectID, part.svc, line, reasonRedaction, maskReviewLogCredentials)
@@ -1181,11 +1194,12 @@ func (p *previewProcess) GetProcess(ctx context.Context, id string) (*platform.P
 	return process, err
 }
 
-func waitPreviewProcess(ctx context.Context, client ops.ProcessGetter, id string, deploy func()) (string, error) {
+func waitPreviewProcess(ctx context.Context, client ops.ProcessGetter, id string, bound time.Duration, deploy func()) (string, error) {
 	if id == "" {
 		return "", fmt.Errorf("the candidate has no process id")
 	}
-	wait, cancel := context.WithTimeout(ctx, standupBuildWait)
+	started := time.Now()
+	wait, cancel := context.WithTimeout(ctx, bound)
 	defer cancel()
 	getter := &previewProcess{ProcessGetter: client, deploy: deploy}
 	for {
@@ -1194,6 +1208,9 @@ func waitPreviewProcess(ctx context.Context, client ops.ProcessGetter, id string
 			return "", fmt.Errorf("wait for candidate: %w", err)
 		}
 		if wait.Err() != nil {
+			if ctx.Err() == nil {
+				return "", &previewWaitBoundError{waited: time.Since(started)}
+			}
 			return "", fmt.Errorf("wait for candidate: %w", wait.Err())
 		}
 		if !result.TimedOut {
@@ -1203,6 +1220,74 @@ func waitPreviewProcess(ctx context.Context, client ops.ProcessGetter, id string
 			return result.Processes[0].Status, nil
 		}
 	}
+}
+
+// previewWaitBoundError is a candidate's process still running when its wait's
+// bound ended.
+type previewWaitBoundError struct{ waited time.Duration }
+
+func (e *previewWaitBoundError) Error() string {
+	return fmt.Sprintf("the candidate's process was still running after %s", e.waited.Round(time.Second))
+}
+
+// previewCheckReadMargin is what a hand-over check keeps of its bound, after
+// its process wait, to read the candidate and answer.
+const previewCheckReadMargin = time.Minute
+
+// processWait bounds the wait on one candidate's process: a hand-over check
+// waits to its own bound, less what it needs to answer, so a slow build is
+// waited for as long as the check is (docs/spec-mate.md §2.8a.6); any other
+// run waits standupBuildWait.
+func (r *previewRun) processWait(ctx context.Context) time.Duration {
+	if deadline, ok := ctx.Deadline(); ok && r.handover {
+		return max(time.Until(deadline)-previewCheckReadMargin, time.Minute)
+	}
+	return standupBuildWait
+}
+
+// previewEvidenceLines is how many of a failed phase's last log lines a
+// hand-over check's refusal carries; previewEvidenceWidth bounds each.
+const (
+	previewEvidenceLines = 15
+	previewEvidenceWidth = 240
+)
+
+// keepEvidence keeps, for a hand-over check, the last lines of the log a part
+// failed in, credentials masked: the refusal shows them, so no one has to go
+// looking for a log. Lines it cannot check for credentials it withholds and
+// says so; a log it could not read it names.
+func (r *previewRun) keepEvidence(ctx context.Context, part *previewPart, log string, lines []string, readErr error) {
+	if !r.handover {
+		return
+	}
+	name := part.result.Part
+	if readErr != nil {
+		r.evidence[name] = fmt.Sprintf("Its %s log could not be read.", log)
+		return
+	}
+	var tail []string
+	all := strings.Split(strings.Join(lines, "\n"), "\n")
+	for i := len(all) - 1; i >= 0 && len(tail) < previewEvidenceLines; i-- {
+		line := strings.TrimSpace(all[i])
+		if line == "" {
+			continue
+		}
+		if runes := []rune(line); len(runes) > previewEvidenceWidth {
+			line = string(runes[:previewEvidenceWidth]) + "…"
+		}
+		tail = append(tail, line)
+	}
+	if len(tail) == 0 {
+		r.evidence[name] = fmt.Sprintf("Its %s log has no lines from this candidate.", log)
+		return
+	}
+	slices.Reverse(tail)
+	block := ops.RedactEnvLogLine(ctx, r.d.client, r.d.rt.ProjectID, part.svc, strings.Join(tail, "\n"), reasonRedaction, maskReviewLogCredentials)
+	if block == "" {
+		r.evidence[name] = fmt.Sprintf("Its %s log is withheld: zcp could not check it for credentials.", log)
+		return
+	}
+	r.evidence[name] = fmt.Sprintf("The last lines of its %s log:\n%s", log, block)
 }
 
 func reviewReadStageVersion(ctx context.Context, d devGitDeps, serviceID, head string) (*platform.ServiceStack, reviewVersion, error) {
