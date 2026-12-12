@@ -656,6 +656,8 @@ func TestOpenChange_RefusesABranchThatIsNotTheAgentsOwn(t *testing.T) {
 		{name: "another Mate's work", branch: "shared", want: "Other work already holds"},
 		{name: "GitHub's default branch", branch: "master",
 			refusal: &hq.RefusedError{Status: http.StatusConflict, Code: "conflict", Reason: "protected_ref"}, want: "GitHub's default branch move only by a merge"},
+		{name: "a branch GitHub keeps for pull requests", branch: "release",
+			refusal: &hq.RefusedError{Status: http.StatusConflict, Code: "conflict", Reason: "branch_protected"}, want: "for pull requests, so HQ cannot move it"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

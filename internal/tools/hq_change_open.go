@@ -370,6 +370,8 @@ func openChangeAtHQ(ctx context.Context, hqc hq.Client, stateDir string, target 
 			return hq.OpenedChange{}, "", refusal
 		case "protected_ref":
 			return hq.OpenedChange{}, "", branchNotOwn(branch)
+		case "branch_protected":
+			return hq.OpenedChange{}, "", branchProtected(branch)
 		case "invalid_ref":
 			return hq.OpenedChange{}, "", notABranchName(branch)
 		case reasonTooManyOpen:
@@ -704,6 +706,15 @@ func changeBranchOf(input string) (string, *platform.PlatformError) {
 func branchNotOwn(ref string) *platform.PlatformError {
 	return platform.NewPlatformError(platform.ErrInvalidParameter,
 		fmt.Sprintf("Nothing was opened: %q is no change's branch — `main` and GitHub's default branch move only by a merge, and tags and the mate/ branches are HQ's.", ref),
+		"Cut a branch of your own from its tip, push it, and open a draft on it; asked to continue in that branch, tell the person why it cannot be a change's branch.")
+}
+
+// branchProtected refuses a branch GitHub's rules keep for pull requests:
+// HQ moves a change's branch on GitHub itself, so such a branch is no
+// change's branch.
+func branchProtected(branch string) *platform.PlatformError {
+	return platform.NewPlatformError(platform.ErrInvalidParameter,
+		fmt.Sprintf("Nothing was opened: GitHub's rules keep %q for pull requests, so HQ cannot move it onto an accepted version and it is no change's branch.", branch),
 		"Cut a branch of your own from its tip, push it, and open a draft on it; asked to continue in that branch, tell the person why it cannot be a change's branch.")
 }
 
