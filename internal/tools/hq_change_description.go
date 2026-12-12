@@ -19,7 +19,6 @@ import (
 
 	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/hq"
-	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -491,7 +490,6 @@ func handleDescribeChange(
 // describeChange accepts the copy and change already selected by open-change.
 // The open reads that copy's head before writing to HQ.
 func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.LeaseDeps, rt runtime.Info, input WorkflowInput, openedCopy *descriptionCopy, openedPick *changePick) (*mcp.CallToolResult, any, error) {
-	callStarted, owner := describeCallStart(ctx)
 	ssh, stateDir := deps.SSH, deps.StateDir
 	hqc, linked := openHQ(httpClient, rt)
 	if !linked {
@@ -568,22 +566,11 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	if err != nil {
 		return convertError(hqUnread("which heads the change has", err), WithRecoveryStatus()), nil, nil
 	}
-	// A hand-over check of this Draft running on: a describe of the same
-	// revision joins it for the wait; otherwise the Mate is told when it ends.
-	if running, ok := runningCheck(mate.StatusFilePath(), target.AppID, target.Repo, number); ok {
-		words := joinedWords(ctx, running, workcopy.head, callStarted)
-		return jsonResult(changeDescriptionResult{Service: service, Parts: parts, PullRequest: number, Message: words}), nil, nil
-	}
 	release, refusal := holdChangeToDescribe(ctx, stateDir, target, pick)
 	if refusal != nil {
 		return refusal, nil, nil
 	}
-	held := true
-	defer func() {
-		if held {
-			release()
-		}
-	}()
+	defer release()
 	if gone := describedChangeGone(stateDir, target, pick, kept); gone != "" {
 		return jsonResult(changeDescriptionResult{Service: service, Parts: parts, Message: gone}), nil, nil
 	}
@@ -594,62 +581,40 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 			return convertError(refusal, WithRecoveryStatus()), nil, nil
 		}
 	}
-	// A revision that changes how a stage builds is built and verified
-	// before HQ hears it is ready (checkDraftStages). The build is handed,
-	// with this whole describe, to its owner, which outlives this call
-	// (startStageCheck); the call answers what the owner answers within
-	// describeCheckWait, else that the Mate will be told.
-	status := newCheckStatus(mate.StatusFilePath(), target.AppID, target.Repo, number, workcopy.head, callStarted)
-	if owner == nil {
-		status.handTo(input, rt, func() { release(); held = false })
-	}
-	finish := func(ctx context.Context, checked stageCheck) *mcp.CallToolResult {
-		if checked.refusal != nil {
-			return convertError(checked.refusal, WithRecoveryStatus())
-		}
-		ref := changeRef{AppID: target.AppID, Repo: target.Repo, Number: number}
-		keepErr := keepChangeDescription(stateDir, ref, pick, text, title, workcopy.head)
+	ref := changeRef{AppID: target.AppID, Repo: target.Repo, Number: number}
+	keepErr := keepChangeDescription(stateDir, ref, pick, text, title, workcopy.head)
 
-		url := hqc.ChangeURL(target.AppID, number)
-		answered, err := putChangeDescription(ctx, hqc, stateDir, ref, text, title, workcopy.head, heads)
-		if err != nil {
-			result := changeDescriptionResult{Service: service, Parts: parts, PullRequest: number, PullRequestURL: url, Kept: true}
-			readStep := func() workflow.EditStep {
-				step, _, _ := readHandoverStep(ctx, deps, hqc, target, workcopy)
-				return step
-			}
-			return descriptionWriteFailure(stateDir, ref, result, pick.Name, text, workcopy.head, hqc.Address(), err, keepErr, readStep)
+	url := hqc.ChangeURL(target.AppID, number)
+	answered, err := putChangeDescription(ctx, hqc, stateDir, ref, text, title, workcopy.head, heads)
+	if err != nil {
+		result := changeDescriptionResult{Service: service, Parts: parts, PullRequest: number, PullRequestURL: url, Kept: true}
+		readStep := func() workflow.EditStep {
+			step, _, _ := readHandoverStep(ctx, deps, hqc, target, workcopy)
+			return step
 		}
-		step, current, copies := readHandoverStep(ctx, deps, hqc, target, workcopy)
-		result := changeDescriptionResult{
-			Service:        service,
-			Parts:          parts,
-			PullRequest:    number,
-			PullRequestURL: url,
-			Described:      true,
-		}
-		var heard *hq.MateChange
-		if rt.MateEnabled && (current == nil || current.Number != number || current.Heads()[target.Repo] != workcopy.head || step.Action == workflow.EditAccepting) {
-			heard = descriptionOutcome(hqc, ref, answered.StateRev)
-		}
-		result.handover(target.Repo, workcopy.head, step, current, heard, func() []topology.DevServerState {
-			return readDraftServers(ctx, deps, copies)
-		})
-		if workcopy.checkout != "" {
-			result.Message = fmt.Sprintf("%s holds %q, so these words describe %q at its pushed head %s. ",
-				workcopy.name, workcopy.checkout, workcopy.branch, workflow.ShortEditHead(workcopy.head)) + result.Message
-		}
-		result.Message = shotWords + checked.words() + result.Message
-		return jsonResult(result)
+		return descriptionWriteFailure(stateDir, ref, result, pick.Name, text, workcopy.head, hqc.Address(), err, keepErr, readStep), nil, nil
 	}
-	early := func(words string) *mcp.CallToolResult {
-		return jsonResult(changeDescriptionResult{Service: service, Parts: parts, PullRequest: number, Message: words})
+	step, current, copies := readHandoverStep(ctx, deps, hqc, target, workcopy)
+	result := changeDescriptionResult{
+		Service:        service,
+		Parts:          parts,
+		PullRequest:    number,
+		PullRequestURL: url,
+		Described:      true,
 	}
-	checked := handOverCheck(ctx, httpClient, deps, rt, hqc, target.AppID, target.Repo, number, workcopy.head, status)
-	if checked.handedOff {
-		return handedOffAnswer(ctx, status, callStarted, early), nil, nil
+	var heard *hq.MateChange
+	if rt.MateEnabled && (current == nil || current.Number != number || current.Heads()[target.Repo] != workcopy.head || step.Action == workflow.EditAccepting) {
+		heard = descriptionOutcome(hqc, ref, answered.StateRev)
 	}
-	return endCheck(ctx, owner, status, checked, finish), nil, nil
+	result.handover(target.Repo, workcopy.head, step, current, heard, func() []topology.DevServerState {
+		return readDraftServers(ctx, deps, copies)
+	})
+	if workcopy.checkout != "" {
+		result.Message = fmt.Sprintf("%s holds %q, so these words describe %q at its pushed head %s. ",
+			workcopy.name, workcopy.checkout, workcopy.branch, workflow.ShortEditHead(workcopy.head)) + result.Message
+	}
+	result.Message = shotWords + result.Message
+	return jsonResult(result), nil, nil
 }
 
 // describedPick is the change a describe writes on: the one open-change

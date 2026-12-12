@@ -161,6 +161,35 @@ func (s reviewDeploySource) Open(ctx context.Context, repository, _ string) (Com
 	return opened, nil
 }
 
+// mergeTree is the tree of head merged onto main, as a Preview build merges
+// them; a conflict is a MergeConflictError naming its files.
+func (g sourceGit) mergeTree(ctx context.Context, main, head string) (string, error) {
+	args := []string{"merge-tree", "--write-tree", "--name-only", "-z", main, head}
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Dir, cmd.Env, cmd.WaitDelay = g.dir, g.env, gitWaitDelay
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		if ctx.Err() != nil {
+			return "", fmt.Errorf("merge stopped: %w", ctx.Err())
+		}
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && exit.ExitCode() == 1 {
+			fields := strings.Split(stdout.String(), "\x00")
+			var paths []string
+			for _, path := range fields[1:] {
+				if path == "" {
+					break
+				}
+				paths = append(paths, path)
+			}
+			return "", &MergeConflictError{Paths: paths}
+		}
+		return "", g.failure(args, stderr.String(), err)
+	}
+	return strings.TrimSpace(strings.TrimRight(stdout.String(), "\x00")), nil
+}
+
 func (g sourceGit) openMerge(ctx context.Context, repoURL, main, head string) (CommitSource, error) {
 	if _, err := g.run(ctx, nil, "init", "--bare", "-q"); err != nil {
 		return CommitSource{}, err

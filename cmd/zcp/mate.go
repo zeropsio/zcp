@@ -140,13 +140,19 @@ const mateCapabilityChangeRepos = "change-repos"
 // (docs/spec-mate.md §2.8f).
 const mateCapabilityPoolsSleep = "pools-sleep"
 
+// mateCapabilityPreviewsCheck says this zcp runs HQ's stage checks of a
+// described revision (Preview builds of origin describe) and keeps no check
+// of its own (docs/spec-mate.md §2.8a.6): HQ queues them only for a Mate
+// that lists it.
+const mateCapabilityPreviewsCheck = "previews-check"
+
 // readMateStatus is the one reader behind `zcp mate status`: the installed
 // and latest Mate, the version to run, and this zcp of version zcpVersion
 // against its latest release.
 func readMateStatus(zcpVersion string, local bool) mateStatusResult {
 	result := mateStatusResult{
 		Contract:     mate.SupportedContract,
-		Capabilities: []string{inventoryVerb, mateCapabilityPreviews, mateCapabilityPreviewsWake, mateCapabilityChangeNumbers, mateCapabilityChangeRepos, mateCapabilityPoolsSleep},
+		Capabilities: []string{inventoryVerb, mateCapabilityPreviews, mateCapabilityPreviewsWake, mateCapabilityChangeNumbers, mateCapabilityChangeRepos, mateCapabilityPoolsSleep, mateCapabilityPreviewsCheck},
 		Minimum:      mate.MinimumMateVersion,
 		CheckedAt:    time.Now().UTC().Format(time.RFC3339),
 	}

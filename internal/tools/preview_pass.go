@@ -156,8 +156,7 @@ const (
 )
 
 // previewFateOf decides a marked service's fate from HQ's state: kept while
-// a build of its change is queued or running (that run holds it), while a
-// hand-over check holds it (held, ops.PreviewHeld), or while
+// a build of its change is queued or running (that run holds it), or while
 // its change is open with `previews: "run"`; stopped while it is open with
 // `previews: "stop"`; deleted once its change is merged or closed, or not
 // listed though every repository's changes were read whole: a number names
@@ -165,10 +164,7 @@ const (
 // did not answer decides nothing, and a change a patched read does not list
 // (hq.MateRead.Patched) is kept: one opened since the read, as like as one
 // gone.
-func previewFateOf(read hq.MateRead, number int, live, held bool) previewFate {
-	if held {
-		return previewKeep
-	}
+func previewFateOf(read hq.MateRead, number int, live bool) previewFate {
 	builds, err := read.PreviewBuilds()
 	if err != nil || slices.ContainsFunc(builds, func(b hq.PreviewBuild) bool {
 		return b.Number == number && (b.State == hq.PreviewBuildQueued || b.State == hq.PreviewBuildBuilding)
@@ -261,7 +257,7 @@ func previewProcesses(ctx context.Context, d devGitDeps, services []platform.Ser
 			continue
 		}
 		group.Go(func() {
-			if _, err := waitPreviewProcess(ctx, d.client, process.ID, standupBuildWait, nil); err != nil {
+			if _, err := waitPreviewProcess(ctx, d.client, process.ID, nil); err != nil {
 				say(fmt.Sprintf("could not see %s's %s end: %v", services[i].Name, verb, err))
 			}
 		})
@@ -303,7 +299,7 @@ func previewPass(ctx context.Context, d devGitDeps, read hq.MateRead, wakes []hq
 			process *platform.Process
 			err     error
 		)
-		switch previewFateOf(read, mark.Number, svc.IsLive(), ops.PreviewHeld(d.stateDir, mark.Number, time.Now())) {
+		switch previewFateOf(read, mark.Number, svc.IsLive()) {
 		case previewStop:
 			if process, err = d.client.StopService(ctx, svc.ID); err != nil {
 				lines = append(lines, fmt.Sprintf("could not stop %s: %v", svc.Name, err))
@@ -320,7 +316,7 @@ func previewPass(ctx context.Context, d devGitDeps, read hq.MateRead, wakes []hq
 		}
 		acted = true
 		if process != nil && process.ID != "" {
-			if _, err := waitPreviewProcess(ctx, d.client, process.ID, standupBuildWait, nil); err != nil {
+			if _, err := waitPreviewProcess(ctx, d.client, process.ID, nil); err != nil {
 				lines = append(lines, fmt.Sprintf("could not see %s's stop or delete end: %v", svc.Name, err))
 			}
 		}
@@ -444,7 +440,7 @@ func (s mainStage) keepOnMain(ctx context.Context, d devGitDeps, source ops.Depl
 	if result.ProcessID == "" {
 		return "", ""
 	}
-	if _, err := waitPreviewProcess(ctx, d.client, result.ProcessID, standupBuildWait, nil); err != nil {
+	if _, err := waitPreviewProcess(ctx, d.client, result.ProcessID, nil); err != nil {
 		return "", fmt.Sprintf("could not see main's deploy %s end: %v", result.ProcessID, err)
 	}
 	return "", ""

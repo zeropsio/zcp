@@ -42,7 +42,7 @@ const (
 func previewAdmission(build hq.PreviewBuild) previewAction {
 	if build.ID == "" || len(build.Repos) == 0 || slices.ContainsFunc(build.Repos, func(r hq.BuildRepo) bool {
 		return r.Repo == "" || r.Head == "" || !hasPreviewBuilds(r.Repo)
-	}) || (build.Origin != hq.PreviewBuildAccept && build.Origin != hq.PreviewBuildRebuild) {
+	}) || !slices.Contains([]hq.PreviewBuildOrigin{hq.PreviewBuildAccept, hq.PreviewBuildRebuild, hq.PreviewBuildDescribe}, build.Origin) {
 		return previewIgnore
 	}
 	switch build.State {

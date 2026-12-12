@@ -410,6 +410,9 @@ type PreviewBuildOrigin string
 const (
 	PreviewBuildAccept  PreviewBuildOrigin = "accept"
 	PreviewBuildRebuild PreviewBuildOrigin = "rebuild"
+	// PreviewBuildDescribe is a described revision's stage check: HQ queues
+	// it when the revision changes a stage definition; it has no version.
+	PreviewBuildDescribe PreviewBuildOrigin = "describe"
 )
 
 type PreviewBuildState string

@@ -26,7 +26,7 @@ func previewImportMock(final string) *platform.Mock {
 }
 
 // witness: internal/ops/preview_service.go | 	return waitPreviewImport(ctx, client, hostname, result.Processes) → 	return nil
-func TestPreviewImport_RBHandOverImport_ThePreviewIsReadOnceItsImportEnded(t *testing.T) {
+func TestPreviewImport_RBImport_ThePreviewIsReadOnceItsImportEnded(t *testing.T) {
 	t.Parallel()
 	mark := topology.PreviewMark{Number: 8, Part: "webstage", Role: topology.PreviewChanged}
 
