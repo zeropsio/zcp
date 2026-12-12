@@ -246,7 +246,7 @@ func printMateStatus(result mateStatusResult, asJSON bool) {
 // §2.1a): the active pin, or the rule that replaces them without one.
 func devPinLine(pin *mate.DevPin) string {
 	if pin == nil {
-		return "no dev pin: a release newer than a dev build's base replaces it"
+		return "no dev pin: the updater replaces a dev build with the newest release"
 	}
 	return fmt.Sprintf("dev builds pinned until %s (since %s): %s", pin.Until.Format(time.RFC3339), pin.Since.Format(time.RFC3339), pin.Reason)
 }
@@ -328,7 +328,13 @@ func runMatePin(args []string) int {
 			fmt.Fprintf(os.Stderr, "mate pin: %v\n", err)
 			return 1
 		}
-		fmt.Fprintln(os.Stdout, devPinLine(nil))
+		// Ending the pin is the way back (docs/spec-mate.md §2.1a): the updater runs now and installs the newest
+		// release over every dev build through its own drain, judge and commit.
+		if err := startUpdater(); err != nil {
+			fmt.Fprintf(os.Stderr, "mate pin: dev pin ended, but %v; the updater's next timer run returns the release\n", err)
+			return 1
+		}
+		fmt.Fprintln(os.Stdout, "dev pin ended: the updater is installing the newest release over every dev build")
 		return 0
 	case len(values) == 0:
 		if pin, ok := mate.ActiveDevPin(time.Now()); ok {

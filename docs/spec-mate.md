@@ -439,8 +439,11 @@ at or above `MinimumMateVersion` is kept while a dev pin is active; without one 
 the newest release replaces it (`update.Due`, below).
 
 **Which build runs is one rule with one owner** (`update.Due`, the in-place updater's offer, §2.1e),
-the same for zcp and for the Mate: an active dev pin keeps exactly the dev build it finds; without a
-pin the newest release replaces whatever runs that is older or no release at all. A pin keeps no
+the same for zcp and for the Mate: a dev build placed on a Mate stays for the whole test or work, so an
+active dev pin keeps exactly the dev build it finds and nothing replaces it under the tester's hands;
+the newest release replaces a dev build only on the way back, once no pin is active (`zcp mate pin
+--end`, the one command that returns a Mate to the newest release, or the pin's own end), and replaces
+a release that is older as always. A pin keeps no
 release (a release part is offered its update under a pin as without one), and a dev build becomes
 `last-good` only through the updater under an active pin: `zcp update <binary>` and `zcp mate update
 <tarball>` refuse without one, place the build in the store under the version it reads (a dev build
@@ -454,7 +457,8 @@ permission for a hand-placed build to stay. There is one per container, covering
 it: a dev Mate in `current` and a zcp binary no release names (a dev or git-describe build).
 `zcp mate pin --for <duration> --reason <text>` places it (`--for` defaults to 24 h and is at most
 7 days, longer is refused; the reason is required; placing it again replaces the record, `since`
-now), `zcp mate pin --end` removes it and `zcp mate pin` shows it; nothing else writes it. It is
+now), `zcp mate pin --end` removes it and starts the updater at once, which installs the newest release over
+every dev build (the way back: one command), and `zcp mate pin` shows it; nothing else writes it. It is
 active while the file reads and `until` is in the future; an ended, missing or unreadable pin is no
 pin. It holds back a part's release only while that part runs a dev build: a release Mate beside a dev zcp is still offered its update. Only its time or `--end` ends it: an update press, `zcp mate update` and a restart of the Mate
 do not. Once it ends, the updater's next run (within about a minute) offers the newest release over
