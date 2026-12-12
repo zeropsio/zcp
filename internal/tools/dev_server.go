@@ -63,7 +63,7 @@ func devServerInputSchema() *jsonschema.Schema {
 		},
 		"port": {
 			Type:        "integer",
-			Description: "HTTP port the dev server listens on. Required the first time a server with HTTP is started unless noHttpProbe=true; later calls reuse its declared or runtime port. Example: 3000 for NestJS, 5173 for Vite.",
+			Description: "HTTP port the dev server listens on: the app's own port. Required the first time a server with HTTP is started unless noHttpProbe=true; later calls reuse its declared or runtime port. Example: 3000 for NestJS, 5173 for Vite. On a dev-pool lease, never one of the pool's preview ports (the lease's reservedFrom through reservedTo): they forward the lease's address to this port.",
 		},
 		"healthPath": {
 			Type:        "string",
