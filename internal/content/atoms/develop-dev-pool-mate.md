@@ -67,7 +67,9 @@ its containers away from the app.
    through zcp instead —
    `zcp git <alias> add -A`, `zcp git <alias> commit -m '<what>'`,
    `zcp git <alias> push -u origin <branch>` — which answers HQ for it; a
-   `zcp run` git there has no credential. Never run git on the mount `/var/www/<alias>`
+   `zcp run` git there has no credential. A lease keeps the branch it was
+   acquired for: another branch is another lease
+   (`zerops_lease action="acquire"`). Never run git on the mount `/var/www/<alias>`
    <!-- axis-k-keep: signal-#1 — mount-vs-lease-SSH guardrail: git on the mount has no credential -->
    from this container: no credential reaches the mount, so a fetch or push
    there fails asking for one. A release never commits for you.
