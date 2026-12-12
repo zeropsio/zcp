@@ -156,7 +156,8 @@ const (
 )
 
 // previewFateOf decides a marked service's fate from HQ's state: kept while
-// a build of its change is queued or running (that run holds it), or while
+// a build of its change is queued or running (that run holds it), while a
+// hand-over check holds it (held, ops.PreviewHeld), or while
 // its change is open with `previews: "run"`; stopped while it is open with
 // `previews: "stop"`; deleted once its change is merged or closed, or not
 // listed though every repository's changes were read whole: a number names
@@ -164,7 +165,10 @@ const (
 // did not answer decides nothing, and a change a patched read does not list
 // (hq.MateRead.Patched) is kept: one opened since the read, as like as one
 // gone.
-func previewFateOf(read hq.MateRead, number int, live bool) previewFate {
+func previewFateOf(read hq.MateRead, number int, live, held bool) previewFate {
+	if held {
+		return previewKeep
+	}
 	builds, err := read.PreviewBuilds()
 	if err != nil || slices.ContainsFunc(builds, func(b hq.PreviewBuild) bool {
 		return b.Number == number && (b.State == hq.PreviewBuildQueued || b.State == hq.PreviewBuildBuilding)
@@ -299,7 +303,7 @@ func previewPass(ctx context.Context, d devGitDeps, read hq.MateRead, wakes []hq
 			process *platform.Process
 			err     error
 		)
-		switch previewFateOf(read, mark.Number, svc.IsLive()) {
+		switch previewFateOf(read, mark.Number, svc.IsLive(), ops.PreviewHeld(d.stateDir, mark.Number, time.Now())) {
 		case previewStop:
 			if process, err = d.client.StopService(ctx, svc.ID); err != nil {
 				lines = append(lines, fmt.Sprintf("could not stop %s: %v", svc.Name, err))

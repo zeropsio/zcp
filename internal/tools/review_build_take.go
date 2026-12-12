@@ -30,8 +30,9 @@ type previewBinding struct {
 	stage   *platform.ServiceStack
 	pool    string
 	dynamic bool
-	// http: the part serves HTTP, so its preview gets a subdomain and a
-	// private probe.
+	// http: the part's main's preview serves HTTP, so its candidate must
+	// too (its readiness is wired to an HTTP port); a candidate whose own
+	// setup declares one serves HTTP whatever main's preview serves.
 	http bool
 	// main is the main of the part's repository the run builds against: the
 	// one the take named for a part the change touches, its repository's at
