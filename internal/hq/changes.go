@@ -247,6 +247,10 @@ const (
 	StandingConflict  = "conflict"
 	StandingNotMerged = "not-merged"
 	StandingMainMoved = "main-moved"
+	StandingSending   = "sending"
+	// StandingDiverged is a sending standing's reason: the change's branch on
+	// GitHub holds a head its accepted head lacks, work Mate did not put there.
+	StandingDiverged = "diverged"
 )
 
 const RevisionReady = "ready"

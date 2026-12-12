@@ -546,6 +546,81 @@
       "title": "Work",
       "updatedAt": "2026-11-28T12:00:00Z"
     },
+    "state.change.diverged": {
+      "acceptedHead": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "acceptedVersion": 1,
+      "asks": false,
+      "authorUserId": "alice",
+      "behind": false,
+      "branch": "feature",
+      "githubBranch": "mate/7-work",
+      "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "landedHead": null,
+      "may": [],
+      "mergeability": "unknown",
+      "mergedSha": null,
+      "mirrorDivergedSince": "2026-11-28T12:00:00Z",
+      "next": {
+        "who": null,
+        "move": "wait-github"
+      },
+      "number": 7,
+      "previewBuild": {
+        "id": "build-3",
+        "number": 7,
+        "repos": [
+          {
+            "repo": "code",
+            "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "main": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          }
+        ],
+        "origin": "accept",
+        "version": 1,
+        "state": "passed",
+        "parts": [],
+        "at": "2026-11-28T12:00:00Z",
+        "repo": "code",
+        "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "main": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "previews": "run",
+      "pullRequest": {
+        "number": 3,
+        "url": "https://github.com/acme/code/pull/3",
+        "state": "open"
+      },
+      "ready": true,
+      "repo": "code",
+      "repos": [
+        {
+          "acceptedHead": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "behind": false,
+          "githubBranch": "mate/7-work",
+          "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "landedHead": null,
+          "mergeability": "unknown",
+          "mergedSha": null,
+          "mirrorDivergedSince": "2026-11-28T12:00:00Z",
+          "pullRequest": {
+            "number": 3,
+            "url": "https://github.com/acme/code/pull/3",
+            "state": "open"
+          },
+          "repo": "code"
+        }
+      ],
+      "standing": {
+        "draft": null,
+        "change": {
+          "kind": "sending",
+          "reason": "diverged"
+        }
+      },
+      "state": "open",
+      "title": "Work",
+      "updatedAt": "2026-11-28T12:00:00Z"
+    },
     "checks.failed-build": {
       "route": "GET /api/mate/changes/{n}/checks",
       "status": 200,

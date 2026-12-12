@@ -99,8 +99,12 @@ func TestHQPass_MergedChangeNamesItsLeasesAndStages(t *testing.T) {
 // when it is worth words — a draft with something pushed, behind main, a
 // conflict — and only when it differs from what the agent was last told;
 // an HQ that judges nothing says nothing. Behind main is HQ's recorded
-// main-moved standing.
+// main-moved standing. A change whose branch on GitHub holds work Mate did
+// not put there (HQ's sending, reason diverged) is told to fetch that branch
+// by GitHub's address, merge it in and push to origin — never to GitHub, never
+// by force — and describe again.
 // witness: internal/tools/hq_change.go | case side.Kind == hq.StandingMainMoved: → case side.Kind == "mergeable" && slices.Contains(side.Notes, "main moved"):
+// witness: internal/tools/hq_change.go | case side.Kind == hq.StandingSending && side.Reason == hq.StandingDiverged: → case false:
 func TestHQChangeStanding_SaysOnlyWhatChanged(t *testing.T) {
 	t.Parallel()
 	yes, no := true, false
@@ -108,6 +112,8 @@ func TestHQChangeStanding_SaysOnlyWhatChanged(t *testing.T) {
 	inStep := recordedStanding(t, "change.mergeable").Change
 	mainMoved := recordedStanding(t, "change.main-moved").Change
 	conflict := recordedStanding(t, "change.conflict").Change
+	diverged := recordedStanding(t, "change.sending.diverged").Change
+	onGitHub := gitHubBranch{repo: "appsdev", url: "https://github.com/acme/shop", branch: "mate/6-badge"}
 	at := func(ready *bool, change *hq.StandingSide, pushed bool) hq.MateChange {
 		c := hq.MateChange{Number: 6, State: hq.ChangeOpen, Branch: "badge", Standing: hq.ChangeStanding{Change: change}, Repos: []hq.ChangeRepo{{Repo: "appsdev"}}}
 		if pushed {
@@ -130,7 +136,9 @@ func TestHQChangeStanding_SaysOnlyWhatChanged(t *testing.T) {
 		now      hq.MateChange
 		told     *workflow.HQChangeTold
 		leases   []string
+		gh       gitHubBranch
 		want     []string // "" none: nothing said
+		never    []string
 		wantTold string
 	}{
 		{name: "ready, clean, in step", now: at(&yes, inStep, true)},
@@ -150,12 +158,22 @@ func TestHQChangeStanding_SaysOnlyWhatChanged(t *testing.T) {
 		{name: "an automatic Merge stopped on a conflict", now: at(&yes, &hq.StandingSide{Kind: hq.StandingNotMerged, Reason: "conflict"}, true), wantTold: "conflict",
 			want: []string{"no longer merges cleanly"}},
 		{name: "an HQ that judges nothing", now: at(nil, nil, true)},
+		{name: "diverged on GitHub", now: at(&yes, diverged, true), told: told(&yes, ""), gh: onGitHub, wantTold: "diverged",
+			want: []string{`its branch on GitHub ("mate/6-badge") holds commits Mate did not put there`,
+				"`zcp git appsdev fetch https://github.com/acme/shop +refs/heads/mate/6-badge:refs/remotes/github/mate/6-badge && zcp git appsdev merge refs/remotes/github/mate/6-badge`",
+				"`zcp git appsdev push origin badge`", "never push to GitHub", "never force-push", `action="describe-change" branch="badge"`},
+			never: []string{"push https://github.com", "--force", "rebase origin"}},
+		{name: "diverged on GitHub, with a lease", now: at(&yes, diverged, true), gh: onGitHub, leases: []string{"hqpool-4"}, wantTold: "diverged",
+			want: []string{"`zcp git hqpool-4 fetch https://github.com/acme/shop +refs/heads/mate/6-badge:refs/remotes/github/mate/6-badge && ", "zerops_lease action=sync lease=hqpool-4"}},
+		{name: "diverged told already", now: at(&yes, diverged, true), told: told(&yes, "diverged"), gh: onGitHub, wantTold: "diverged"},
+		{name: "diverged, its GitHub branch unnamed", now: at(&yes, diverged, true), wantTold: "diverged",
+			want: []string{"HQ names no GitHub branch to fetch them from"}, never: []string{"fetch https://"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			c := workflow.HQChange{AppID: labApp, Repos: []string{"appsdev"}, Number: 6, Branch: "badge", Told: tt.told}
-			words, now := hqChangeStanding(c, tt.now, appsdevRoute(t), tt.leases, mergeGuidance{known: true})
+			words, now := hqChangeStanding(c, tt.now, appsdevRoute(t), tt.leases, mergeGuidance{known: true}, tt.gh)
 			if strings.Contains(words, "(`git ") || strings.Contains(words, "own shell") {
 				t.Errorf("words %q run git outside the dev service or a lease", words)
 			}
@@ -167,11 +185,36 @@ func TestHQChangeStanding_SaysOnlyWhatChanged(t *testing.T) {
 					t.Errorf("words %q lack %q", words, want)
 				}
 			}
+			for _, never := range tt.never {
+				if strings.Contains(words, never) {
+					t.Errorf("words %q say %q", words, never)
+				}
+			}
 			if now.State != hq.ChangeOpen || now.Change != tt.wantTold {
 				t.Errorf("told = %+v, want the standing read", now)
 			}
 		})
 	}
+	t.Run("its GitHub branch as HQ's answer names it", func(t *testing.T) {
+		t.Parallel()
+		var s hq.MateChange
+		if err := json.Unmarshal([]byte(hqtest.Change(t, "state.change.diverged")), &s); err != nil {
+			t.Fatal(err)
+		}
+		stateWith := func(mode string) hq.MateState {
+			return hq.NewMateState(hq.MateFacts{Repos: []hq.MateRepo{{Name: "code", Origin: &hq.RepoOrigin{URL: "https://github.com/acme/code", Mode: mode}}}})
+		}
+		want := gitHubBranch{repo: "code", url: "https://github.com/acme/code", branch: "mate/7-work"}
+		if got := gitHubBranchOf(stateWith(hq.OriginOnGitHub), s, "web"); got != want {
+			t.Errorf("on GitHub, passed from another repository: %+v, want %+v", got, want)
+		}
+		if changeStandingLabel(s.Standing.Change) != "diverged" {
+			t.Errorf("HQ's answer reads as standing %q, want diverged", changeStandingLabel(s.Standing.Change))
+		}
+		if got := gitHubBranchOf(stateWith(hq.OriginFollowed), s, "code"); got.url != "" {
+			t.Errorf("a followed origin, which HQ publishes no branch to, read as %+v", got)
+		}
+	})
 }
 
 // appsdevRoute is where git runs for appsdev, a repository wired to the pair
@@ -257,7 +300,7 @@ func TestHQChangeStanding_CorePushAtHead_SaidOnce(t *testing.T) {
 			c := workflow.HQChange{AppID: labApp, Repos: []string{"appsdev"}, Number: 6, Branch: "badge",
 				Told: &workflow.HQChangeTold{State: hq.ChangeOpen, Ready: &yes}}
 
-			words, now := hqChangeStanding(c, tt.now, appsdevRoute(t), tt.leases, mergeGuidance{known: true})
+			words, now := hqChangeStanding(c, tt.now, appsdevRoute(t), tt.leases, mergeGuidance{known: true}, gitHubBranch{})
 
 			if len(tt.want) == 0 && words != "" {
 				t.Errorf("said %q, want nothing", words)
@@ -281,7 +324,7 @@ func TestHQChangeStanding_CorePushAtHead_SaidOnce(t *testing.T) {
 			}
 
 			c.Told = &now
-			if again, _ := hqChangeStanding(c, tt.now, appsdevRoute(t), tt.leases, mergeGuidance{known: true}); again != "" {
+			if again, _ := hqChangeStanding(c, tt.now, appsdevRoute(t), tt.leases, mergeGuidance{known: true}, gitHubBranch{}); again != "" {
 				t.Errorf("the next pass says again: %q", again)
 			}
 		})

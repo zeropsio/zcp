@@ -226,6 +226,13 @@ type ChangeRepo struct {
 	PullRequest  *struct {
 		Checks string `json:"checks,omitempty"`
 	} `json:"pullRequest,omitempty"`
+	// GitHubBranch is the change's branch on GitHub in this repository as HQ
+	// published it — the Mate's branch or a name of HQ's own; "" before HQ
+	// published one.
+	GitHubBranch string `json:"githubBranch,omitempty"`
+	// MirrorDivergedSince is since when that branch on GitHub holds a head
+	// the change's accepted head lacks, "" while it does not.
+	MirrorDivergedSince string `json:"mirrorDivergedSince,omitempty"`
 }
 
 // In is what c is in repo, and whether c touches it.

@@ -20,7 +20,7 @@ var unread = map[string][]string{
 	"edit.":               changeUnread,
 	"close":               append(append([]string{"closedByMate", "previewBuild.repo", "previewBuild.head", "previewBuild.main"}, changeUnread...), prefixed("acceptedVersion.", acceptedUnread)...),
 	"checks.failed-build": {"head", "checks", "previewBuild.repo", "previewBuild.head", "previewBuild.main"},
-	"state.change.":       {"previewBuild.repo", "previewBuild.head", "previewBuild.main", "acceptedHead", "may", "asks", "next", "ready", "authorUserId", "repo", "head", "mergedSha", "landedHead", "mergeability", "behind", "revision.text", "revision.head"},
+	"state.change.":       {"previewBuild.repo", "previewBuild.head", "previewBuild.main", "acceptedHead", "may", "asks", "next", "ready", "authorUserId", "repo", "head", "mergedSha", "landedHead", "mergeability", "behind", "revision.text", "revision.head", "githubBranch", "mirrorDivergedSince", "pullRequest", "repos[].pullRequest.number", "repos[].pullRequest.url", "repos[].pullRequest.state"},
 	"state.previewBuild.": {"repo", "head", "main"},
 	"standings":           {"change.with", "change.repo"},
 }

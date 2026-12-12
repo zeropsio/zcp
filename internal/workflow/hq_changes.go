@@ -90,7 +90,8 @@ type HQChangeTold struct {
 	State string `json:"state,omitempty"`
 	Ready *bool  `json:"ready,omitempty"`
 	// Change is HQ's standing of the accepted change that asks something
-	// of the agent: "conflict", "behind" (mergeable, main moved) or "".
+	// of the agent: "conflict", "behind" (mergeable, main moved), "diverged"
+	// (its branch on GitHub holds work Mate did not put there) or "".
 	Change    string `json:"change,omitempty"`
 	UpdatedAt string `json:"updatedAt,omitempty"`
 	// CoreHead is HQ's merge commit on the change's branch while it is the
