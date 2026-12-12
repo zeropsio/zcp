@@ -156,7 +156,8 @@ const (
 )
 
 // previewFateOf decides a marked service's fate from HQ's state: kept while
-// a build of its change is queued or running (that run holds it), or while
+// a build of its change is queued or running (that run holds it), while a
+// Preview build taken here holds it (held, ops.PreviewUnheld), or while
 // its change is open with `previews: "run"`; stopped while it is open with
 // `previews: "stop"`; deleted once its change is merged or closed, or not
 // listed though every repository's changes were read whole: a number names
@@ -164,7 +165,10 @@ const (
 // did not answer decides nothing, and a change a patched read does not list
 // (hq.MateRead.Patched) is kept: one opened since the read, as like as one
 // gone.
-func previewFateOf(read hq.MateRead, number int, live bool) previewFate {
+func previewFateOf(read hq.MateRead, number int, live, held bool) previewFate {
+	if held {
+		return previewKeep
+	}
 	builds, err := read.PreviewBuilds()
 	if err != nil || slices.ContainsFunc(builds, func(b hq.PreviewBuild) bool {
 		return b.Number == number && (b.State == hq.PreviewBuildQueued || b.State == hq.PreviewBuildBuilding)
@@ -257,7 +261,7 @@ func previewProcesses(ctx context.Context, d devGitDeps, services []platform.Ser
 			continue
 		}
 		group.Go(func() {
-			if _, err := waitPreviewProcess(ctx, d.client, process.ID, nil); err != nil {
+			if _, err := waitPreviewProcess(ctx, d.client, process.ID, processUntil, nil); err != nil {
 				say(fmt.Sprintf("could not see %s's %s end: %v", services[i].Name, verb, err))
 			}
 		})
@@ -299,24 +303,34 @@ func previewPass(ctx context.Context, d devGitDeps, read hq.MateRead, wakes []hq
 			process *platform.Process
 			err     error
 		)
-		switch previewFateOf(read, mark.Number, svc.IsLive()) {
-		case previewStop:
-			if process, err = d.client.StopService(ctx, svc.ID); err != nil {
-				lines = append(lines, fmt.Sprintf("could not stop %s: %v", svc.Name, err))
-				continue
+		fate := previewKeep
+		if holdErr := ops.PreviewUnheld(d.stateDir, mark.Number, time.Now(), func(held bool) {
+			switch fate = previewFateOf(read, mark.Number, svc.IsLive(), held); fate {
+			case previewStop:
+				process, err = d.client.StopService(ctx, svc.ID)
+			case previewDelete:
+				process, err = d.client.DeleteService(ctx, svc.ID)
+			case previewKeep:
 			}
-		case previewDelete:
-			if process, err = d.client.DeleteService(ctx, svc.ID); err != nil {
-				lines = append(lines, fmt.Sprintf("could not delete %s: %v", svc.Name, err))
-				continue
-			}
-			_ = ops.RecordPreview(ctx, d.stateDir, svc.ID, nil)
-		case previewKeep:
+		}); holdErr != nil {
+			lines = append(lines, fmt.Sprintf("kept %s: %v", svc.Name, holdErr))
 			continue
+		}
+		switch {
+		case fate == previewKeep:
+			continue
+		case err != nil && fate == previewStop:
+			lines = append(lines, fmt.Sprintf("could not stop %s: %v", svc.Name, err))
+			continue
+		case err != nil:
+			lines = append(lines, fmt.Sprintf("could not delete %s: %v", svc.Name, err))
+			continue
+		case fate == previewDelete:
+			_ = ops.RecordPreview(ctx, d.stateDir, svc.ID, nil)
 		}
 		acted = true
 		if process != nil && process.ID != "" {
-			if _, err := waitPreviewProcess(ctx, d.client, process.ID, nil); err != nil {
+			if _, err := waitPreviewProcess(ctx, d.client, process.ID, processUntil, nil); err != nil {
 				lines = append(lines, fmt.Sprintf("could not see %s's stop or delete end: %v", svc.Name, err))
 			}
 		}
@@ -440,7 +454,7 @@ func (s mainStage) keepOnMain(ctx context.Context, d devGitDeps, source ops.Depl
 	if result.ProcessID == "" {
 		return "", ""
 	}
-	if _, err := waitPreviewProcess(ctx, d.client, result.ProcessID, nil); err != nil {
+	if _, err := waitPreviewProcess(ctx, d.client, result.ProcessID, processUntil, nil); err != nil {
 		return "", fmt.Sprintf("could not see main's deploy %s end: %v", result.ProcessID, err)
 	}
 	return "", ""

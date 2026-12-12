@@ -179,9 +179,19 @@ func runPreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *pre
 			bindings[i].main = r.Main
 		}
 	}
+	release, err := ops.HoldPreview(d.stateDir, build.Number, "build-"+build.ID, time.Now().Add(previewBuildHold))
+	if err != nil {
+		return hq.PreviewBuildFinish{}, fmt.Errorf("hold the change's previews: %w", err)
+	}
+	defer release()
 	run := previewRunOf(ctx, d, work, repos, &report)
 	return run.build(ctx, bindings, result)
 }
+
+// previewBuildHold is how long a Preview build holds its change's previews
+// from the preview pass at most: longer than its waits (a process's limit and
+// W2's tries), while a run that dies holds nothing past it.
+const previewBuildHold = 2 * time.Hour
 
 // repoOf is repos' entry for repo.
 func repoOf(repos []hq.BuildRepo, repo string) (hq.BuildRepo, bool) {
@@ -367,7 +377,7 @@ func (r *previewRun) follow(ctx context.Context, parts []previewPart) error {
 		id := part.found.process
 		pending++
 		waiters.Go(func() {
-			status, err := waitPreviewProcess(wait, r.d.client, id, func() {
+			status, err := waitPreviewProcess(wait, r.d.client, id, processUntil, func() {
 				receipts <- previewProcessReceipt{part: part, deploying: true}
 			})
 			receipts <- previewProcessReceipt{part: part, status: status, err: err}
@@ -728,7 +738,7 @@ func (r *previewRun) adopt(ctx context.Context, part *previewPart, svc *platform
 		return previewAdopted{}, false
 	}
 	if read.Status == platform.ServiceStatusStopped {
-		if !r.start(ctx, read) {
+		if _, started := r.start(ctx, part, read.ID); !started {
 			return previewAdopted{}, false
 		}
 		if read, found, err = reviewReadStageVersion(ctx, r.d, svc.ID, name); err != nil || found.seen != seenActive {
@@ -803,8 +813,13 @@ func (r *previewRun) submit(ctx context.Context, part *previewPart) (previewSeen
 	if err := r.report.step(ctx, part.result.Part, reviewPhaseBuild, previewStarted); err != nil {
 		return seenNothing, fmt.Errorf("report build start: %w", err)
 	}
-	if part.svc.Status == platform.ServiceStatusStopped && !r.start(ctx, part.svc) {
-		return part.wait(submitUnasked, "could not start the stopped preview service"), nil
+	if seen, ready := r.settle(ctx, part); !ready {
+		return seen, nil
+	}
+	if part.svc.Status == platform.ServiceStatusStopped {
+		if seen, started := r.start(ctx, part, part.svc.ID); !started {
+			return seen, nil
+		}
 	}
 	res, err := ops.CommitDeploy(ctx, r.d.client, part.source, ops.CommitDeployRequest{
 		ServiceID: part.svc.ID, Hostname: part.svc.Name, Setup: part.binding.part.Setup,
@@ -843,18 +858,62 @@ func (r *previewRun) submit(ctx context.Context, part *previewPart) (previewSeen
 	return part.wait(submitUnasked, "could not submit the Preview candidate"), nil
 }
 
-// start starts a stopped preview service and waits for the start to end,
-// answering whether it did; a start that did not is read for again.
-func (r *previewRun) start(ctx context.Context, svc *platform.ServiceStack) bool {
-	process, err := r.d.client.StartService(ctx, svc.ID)
+// settle waits out the preview service's live processes, oldest first, then
+// reads its status again. Zerops runs a service's processes one after
+// another, so a build asked while a stop runs (the preview pass stops an idle
+// preview) starts on the stopped service and never deploys; read after the
+// stop ended, the service is started first. The run holds the change's
+// previews (ops.HoldPreview), so no stop of the pass begins after this read.
+func (r *previewRun) settle(ctx context.Context, part *previewPart) (previewSeen, bool) {
+	live, err := ops.ProjectActivity(ctx, r.d.client, r.d.rt.ProjectID, map[string]string{part.svc.ID: part.svc.Name})
 	if err != nil {
-		return false
+		return part.wait(submitUnasked, "could not read the preview service's processes"), false
+	}
+	ops := live[part.svc.Name]
+	for i := len(ops) - 1; i >= 0; i-- {
+		if _, err := waitPreviewProcess(ctx, r.d.client, ops[i].ProcessID, processUntil, nil); err != nil {
+			var bound *previewWaitBoundError
+			if errors.As(err, &bound) {
+				return r.processBound(ctx, part, "the preview service's earlier process", bound), false
+			}
+			return part.wait(submitUnasked, "Zerops did not answer about the preview service's processes"), false
+		}
+	}
+	svc, err := r.d.client.GetService(ctx, part.svc.ID)
+	if err != nil || svc == nil {
+		return part.wait(submitUnasked, "could not read the preview service"), false
+	}
+	part.svc.Status = svc.Status
+	return submitAccepted, true
+}
+
+// cancelStuck asks Zerops to cancel a process past its limit, so the service's
+// later processes are not queued behind it, and says what came of it.
+func (r *previewRun) cancelStuck(ctx context.Context, id string) string {
+	if _, err := ops.CancelProcess(ctx, r.d.client, id); err != nil {
+		return fmt.Sprintf("its cancel did not go through: %v", err)
+	}
+	return "zcp asked Zerops to cancel it"
+}
+
+// start starts a stopped preview service and waits for the start to end;
+// a start that did not end answers what the part saw.
+func (r *previewRun) start(ctx context.Context, part *previewPart, id string) (previewSeen, bool) {
+	process, err := r.d.client.StartService(ctx, id)
+	if err != nil {
+		return part.wait(submitUnasked, "could not start the stopped preview service"), false
 	}
 	if process == nil || process.ID == "" {
-		return true
+		return submitAccepted, true
 	}
-	_, err = waitPreviewProcess(ctx, r.d.client, process.ID, nil)
-	return err == nil
+	if _, err = waitPreviewProcess(ctx, r.d.client, process.ID, processUntil, nil); err != nil {
+		var bound *previewWaitBoundError
+		if errors.As(err, &bound) {
+			return r.processBound(ctx, part, "the preview service's start", bound), false
+		}
+		return part.wait(submitUnasked, "could not start the stopped preview service"), false
+	}
+	return submitAccepted, true
 }
 
 // readBuiltCandidate reads the service after a terminal process receipt.
@@ -866,7 +925,7 @@ func (r *previewRun) readBuiltCandidate(ctx context.Context, part *previewPart, 
 		}
 		var bound *previewWaitBoundError
 		if errors.As(waitErr, &bound) {
-			return part.wait(seenNothing, fmt.Sprintf("the candidate's %s was still running in Zerops after zcp waited %s", step, bound.waited.Round(time.Second)))
+			return r.processBound(ctx, part, "the candidate's "+step, bound)
 		}
 		return part.wait(seenNothing, fmt.Sprintf("Zerops did not answer about the candidate's %s", step))
 	}
@@ -936,6 +995,9 @@ func (r *previewRun) fail(ctx context.Context, part *previewPart, seen previewSe
 		if err := r.advanceDeploy(ctx, part); err != nil {
 			return fmt.Errorf("report deploy start for the part without a service: %w", err)
 		}
+	}
+	if reported := r.report.phase(name); seen == seenStuck && reported != "" {
+		phase = reported
 	}
 	if seen == seenFailed {
 		status, reported := part.found.status, r.report.phase(name)
@@ -1214,25 +1276,82 @@ func (p *previewProcess) GetProcess(ctx context.Context, id string) (*platform.P
 	return process, err
 }
 
-// waitPreviewProcess waits on one candidate's process, at most standupBuildWait.
-func waitPreviewProcess(ctx context.Context, client ops.ProcessGetter, id string, deploy func()) (string, error) {
+// previewProcessLimit is how long a Zerops process of a preview may run:
+// Zerops ends a build pipeline an hour after it started (docs.zerops.io,
+// "Build time limit"), and five minutes more let that end reach zcp. A process
+// past it is stuck.
+const previewProcessLimit = time.Hour + 5*time.Minute
+
+// processSince is when a process began counting toward its limit: its start,
+// or its creation while it is queued, as Zerops records them. It survives a
+// restart of zcp, so a resumed or retried run never waits a process longer.
+func processSince(p platform.Process) time.Time {
+	at := p.Created
+	if p.Started != nil && *p.Started != "" {
+		at = *p.Started
+	}
+	if t, err := time.Parse(time.RFC3339Nano, at); err == nil {
+		return t
+	}
+	return time.Now()
+}
+
+// processUntil bounds one wait on a process: standupBuildWait from now, so a
+// run reports a process that runs on (W2) instead of going silent, and never
+// past the process's limit.
+func processUntil(p platform.Process) time.Time {
+	next, limit := time.Now().Add(standupBuildWait), processSince(p).Add(previewProcessLimit)
+	if limit.Before(next) {
+		return limit
+	}
+	return next
+}
+
+// waitPreviewProcess waits for process id to end, at most until the time
+// until names for it; the process is read once more before the wait says it
+// still runs, so an end whose push came late is not taken for a stuck one.
+func waitPreviewProcess(ctx context.Context, client ops.ProcessGetter, id string, until func(platform.Process) time.Time, deploy func()) (string, error) {
 	if id == "" {
 		return "", fmt.Errorf("the candidate has no process id")
 	}
-	started := time.Now()
-	wait, cancel := context.WithTimeout(ctx, standupBuildWait)
-	defer cancel()
 	getter := &previewProcess{ProcessGetter: client, deploy: deploy}
+	read := func(ctx context.Context) (*platform.Process, error) {
+		process, err := getter.GetProcess(ctx, id)
+		if err != nil {
+			return nil, fmt.Errorf("read process %s: %w", id, err)
+		}
+		if process == nil {
+			return nil, fmt.Errorf("the candidate process was not returned")
+		}
+		return process, nil
+	}
+	process, err := read(ctx)
+	if err != nil {
+		return "", err
+	}
+	if !ops.IsProcessLive(process.Status) {
+		return process.Status, nil
+	}
+	wait, cancel := context.WithDeadline(ctx, until(*process))
+	defer cancel()
 	for {
 		result, err := ops.WaitProcesses(wait, getter, []string{id}, nil)
 		if err != nil {
 			return "", fmt.Errorf("wait for candidate: %w", err)
 		}
 		if wait.Err() != nil {
-			if ctx.Err() == nil {
-				return "", &previewWaitBoundError{waited: time.Since(started)}
+			if ctx.Err() != nil {
+				return "", fmt.Errorf("wait for candidate: %w", wait.Err())
 			}
-			return "", fmt.Errorf("wait for candidate: %w", wait.Err())
+			if process, err = read(ctx); err != nil {
+				return "", err
+			}
+			if !ops.IsProcessLive(process.Status) {
+				return process.Status, nil
+			}
+			since := processSince(*process)
+			return "", &previewWaitBoundError{process: id, action: process.ActionName, running: time.Since(since),
+				stuck: !time.Now().Before(since.Add(previewProcessLimit))}
 		}
 		if !result.TimedOut {
 			if len(result.Processes) == 0 {
@@ -1243,12 +1362,28 @@ func waitPreviewProcess(ctx context.Context, client ops.ProcessGetter, id string
 	}
 }
 
-// previewWaitBoundError is a candidate's process still running when its wait's
-// bound ended.
-type previewWaitBoundError struct{ waited time.Duration }
+// previewWaitBoundError is a process still running when its wait's bound
+// ended: its id, its action, how long since it began counting toward its
+// limit, and whether it is past that limit.
+type previewWaitBoundError struct {
+	process, action string
+	running         time.Duration
+	stuck           bool
+}
 
 func (e *previewWaitBoundError) Error() string {
-	return fmt.Sprintf("the candidate's process was still running after %s", e.waited.Round(time.Second))
+	return fmt.Sprintf("Zerops process %s (%s) was still running %s after it started", e.process, e.action, e.running.Round(time.Minute))
+}
+
+// processBound is what a part saw of a process its wait's bound ended on:
+// past its limit the part fails with the process named (seenStuck) and zcp
+// asks Zerops to cancel it; before that the part waits (W2) with the process
+// named.
+func (r *previewRun) processBound(ctx context.Context, part *previewPart, what string, bound *previewWaitBoundError) previewSeen {
+	if bound.stuck {
+		return part.wait(seenStuck, fmt.Sprintf("%s: %s, past Zerops's own limit; %s", what, bound.Error(), r.cancelStuck(ctx, bound.process)))
+	}
+	return part.wait(seenNothing, fmt.Sprintf("%s: %s", what, bound.Error()))
 }
 
 func reviewReadStageVersion(ctx context.Context, d devGitDeps, serviceID, head string) (*platform.ServiceStack, reviewVersion, error) {

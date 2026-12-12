@@ -2518,11 +2518,11 @@ A part's service is the change's preview service of that part, found by its mark
 | P4 | unread, submitted | the candidate's build is live | building |
 | P5 | unread, submitted | the candidate is the active version | probing |
 | P6 | unread, submitted | the candidate failed | failed in that phase, the reason from the phase's owner |
-| P7 | to submit | the service, started first where it was stopped, accepted the submit | building |
+| P7 | to submit | the service's live processes ended, the service, read again and started first where it was stopped, accepted the submit; one of those processes, or the start, is past its limit | building; failed in build |
 | P8 | to submit | the submit was asked and its answer is lost | submitted |
 | P9 | to submit | the source cannot be built (conflict, setup, HQ refused its fetch) | failed in build |
 | P10 | to create, to submit | the call was not asked, the source's fetch unanswered included | unread, W2 |
-| P11 | building | the process ended and the service was read again | as P5 or P6, else submitted, W2 |
+| P11 | building | the process ended and the service was read again; the process is past its bound | as P5 or P6, else submitted, W2; failed in its phase |
 | P12 | probing | healthy through the service's private hostname, its subdomain enabled where it has an HTTP port; unhealthy or HQ refused the source's fetch; could not be verified, the enable included | passed; failed in health; submitted, W2 |
 | P13 | to create | the import was answered, or asked with its answer lost, and a read finds the marked service | to submit |
 | P14 | to create | no hostname is free (§2.8e *The name*) or Zerops refused the import | failed in deploy |
@@ -2539,7 +2539,26 @@ two causes and for nothing else:
 | W3 | HQ does not answer | its own 1, 5 and 15 minutes | unavailable |
 
 A wait spends no try of the other. Every part a run did not see failed is read again when its wait
-ends. The finish reports each taken part and, on a pass, the built tree and environment snapshot.
+ends.
+
+A Zerops process a part waits on (the candidate's build, the service's start, a stop or build already
+live on the service) wakes the wait on the project's pushes from Zerops, not on a timer. One wait
+lasts at most twenty minutes, then the part waits (W2) with the process's id and age named, so HQ
+hears of a long build instead of nothing. A process's limit is Zerops's own: it ends a build
+pipeline an hour after it started, and zcp allows five minutes more, counted from the process's
+start (its creation while queued) as Zerops records it, a fact that survives a restart of zcp: a
+resumed or retried run never waits a process past it. A wait that ends reads the process once more,
+so an end whose push came late is not taken for a running process. A process past its limit fails
+the part in its phase with the process's id, action and age, and zcp asks Zerops to cancel it so the
+service's later processes are not queued behind it.
+
+Zerops runs a service's processes one after another, so a submit first waits the service's live
+processes out, oldest first, and reads the service again (P7): a build asked while a stop ran would
+start on the stopped service and never deploy. A run holds its change's previews from the preview
+pass (§2.8e) from its take to its finish, at most two hours; the pass decides and asks each stop or
+delete under the same lock, so no stop begins after a run's read.
+
+The finish reports each taken part and, on a pass, the built tree and environment snapshot.
 Each part's result names its preview service, the commit it was built from and the `main` of its
 repository it ran against once submitted, and its public address once it serves one; its probe is
 the private request. A passing Accept or Rebuild deletes the change's preview services of parts it did not take

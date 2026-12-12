@@ -1129,6 +1129,81 @@ func previewTestPass(t *testing.T, run *previewRun, binding previewBinding, stat
 	return *parts[0].result, parts[0].state, err
 }
 
+// previewStopping is a project whose preview reads as the stop it ran left it.
+type previewStopping struct {
+	*previewProject
+	status string
+}
+
+func (p previewStopping) GetService(ctx context.Context, id string) (*platform.ServiceStack, error) {
+	svc, err := p.previewProject.GetService(ctx, id)
+	if err != nil || svc == nil {
+		return svc, err
+	}
+	out := *svc
+	out.Status = p.status
+	return &out, nil
+}
+
+// witness: internal/tools/review_build_run.go | for i := len(ops) - 1; i >= 0; i-- { → for i := 0; i < len(ops); i++ {
+// witness: internal/tools/review_build_run.go | part.svc.Status = svc.Status → _ = svc.Status
+// witness: internal/tools/review_build_run.go | return r.processBound(ctx, part, "the preview service's earlier process", bound), false → return part.wait(submitUnasked, bound.Error()), false
+func TestPreviewPass_RBSettle_ASubmitWaitsOutThePreviewsStop(t *testing.T) {
+	t.Parallel()
+	process := func(id, action, status string, ago time.Duration) platform.Process {
+		return platform.Process{ID: id, ActionName: action, Status: status, Created: time.Now().Add(-ago).Format(time.RFC3339Nano)}
+	}
+	for _, tc := range []struct {
+		name     string
+		live     []platform.Process // as the project lists them, newest first
+		answered []platform.Process // as Zerops answers each
+		want     []string
+		state    previewPartState
+		reason   string
+	}{
+		{"a stop that ended", []platform.Process{process("stop-1", "stack.stop", platform.ProcessStatusRunning, time.Minute)},
+			[]platform.Process{process("stop-1", "stack.stop", platform.ProcessStatusFinished, time.Minute)},
+			[]string{"start preview", "submit preview"}, partSubmitted, ""},
+		{"a stop that ended before the read", nil, nil, []string{"start preview", "submit preview"}, partSubmitted, ""},
+		{"a stop queued behind a stuck build", []platform.Process{process("stop-1", "stack.stop", platform.ProcessStatusPending, time.Minute), process("build-0", "stack.build", platform.ProcessStatusRunning, 2*time.Hour)},
+			[]platform.Process{process("stop-1", "stack.stop", platform.ProcessStatusPending, time.Minute), process("build-0", "stack.build", platform.ProcessStatusRunning, 2*time.Hour)},
+			nil, partFailed, "the preview service's earlier process: Zerops process build-0 (stack.build) was still running "},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			d := previewTestDeps(t)
+			preview := previewTestPreview()
+			preview.Status = platform.ServiceStatusActive
+			live := slices.Clone(tc.live)
+			for i := range live {
+				live[i].ServiceStacks = []platform.ServiceStackRef{{ID: preview.ID}}
+			}
+			mock := previewTestServices(d.client.(*platform.Mock), preview).WithProjectProcesses(live).
+				WithError("BuildAndDeployAppVersion", errors.New("the build is not this case's"))
+			for i := range tc.answered {
+				mock.WithProcess(&tc.answered[i])
+			}
+			project := &previewProject{Mock: mock}
+			d.client = previewStopping{previewProject: project, status: platform.ServiceStatusStopped}
+			report := previewReport{hq: previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
+				_, reply := previewAnswerProgress(t, req)
+				return reply, nil
+			}), buildID: "build-1", last: hq.PreviewBuildProgress{TakeID: "take-1"}}
+			run := previewTestRun(t, d, &report, reviewTestSource{yaml: "zerops: [{setup: api}]"})
+			part, state, err := previewTestPass(t, &run, previewTestBinding(), partUnread)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := project.seen(); !slices.Equal(got, tc.want) {
+				t.Errorf("the preview saw %q, want %q", got, tc.want)
+			}
+			if state != tc.state || !strings.HasPrefix(part.Reason, tc.reason) {
+				t.Errorf("the part is %v with %q", state, part.Reason)
+			}
+		})
+	}
+}
+
 // witness: internal/tools/review_build.go | case state == partUnread && seen == seenMissing: → case state == partUnread && seen == seenAbsent:
 // witness: internal/tools/review_build.go | case state == partToCreate && seen == importRefused: → case state == partToCreate && seen == importUnasked:
 func TestPreviewPart_RBPart_ChangesOnlyByItsRows(t *testing.T) {
@@ -1160,6 +1235,7 @@ func TestPreviewPart_RBPart_ChangesOnlyByItsRows(t *testing.T) {
 		{[]previewPartState{partToCreate}, importRefused, partFailed},
 		{[]previewPartState{partPassed}, seenFailed, partPassed},
 		{[]previewPartState{partFailed}, seenActive, partFailed},
+		{[]previewPartState{partUnread, partToSubmit, partSubmitted, partBuilding}, seenStuck, partFailed},
 	} {
 		for _, state := range row.states {
 			if next := nextPart(state, row.seen); next != row.next {
@@ -3471,7 +3547,7 @@ func TestPreviewRun_RBWired_EachPoolNamesThePartAsTheChangeRunsIt(t *testing.T) 
 	}
 }
 
-// witness: internal/tools/review_build_run.go | if part.svc.Status == platform.ServiceStatusStopped && !r.start(ctx, part.svc) { → if false {
+// witness: internal/tools/review_build_run.go | if part.svc.Status == platform.ServiceStatusStopped { → if false {
 func TestPreviewPass_RBStarted_AStoppedPreviewStartsBeforeItsSubmit(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -3819,4 +3895,71 @@ func recordedReceipt(t *testing.T, name string) string {
 		t.Fatal(err)
 	}
 	return string(data)
+}
+
+// previewLatePush is Zerops whose process ended at at, its push not heard.
+type previewLatePush struct {
+	*platform.Mock
+	at time.Time
+}
+
+func (p previewLatePush) GetProcess(ctx context.Context, id string) (*platform.Process, error) {
+	process, err := p.Mock.GetProcess(ctx, id)
+	if err == nil && time.Now().After(p.at) {
+		process.Status = platform.ProcessStatusFinished
+	}
+	return process, err
+}
+
+// witness: internal/tools/review_build_run.go | if bound.stuck { → if false {
+// witness: internal/tools/review_build_run.go | stuck: !time.Now().Before(since.Add(previewProcessLimit))} → stuck: true}
+// witness: internal/tools/review_build_run.go | if limit.Before(next) { → if false {
+// witness: internal/tools/review_build_run.go | if process, err = read(ctx); err != nil { → if false {
+func TestPreviewBuild_RBStuck_AProcessPastItsLimitFailsByItsId(t *testing.T) {
+	t.Parallel()
+	started := func(ago time.Duration) platform.Process {
+		at := time.Now().Add(-ago).Format(time.RFC3339Nano)
+		return platform.Process{ID: "build-1", ActionName: "stack.build", Status: platform.ProcessStatusRunning, Created: time.Now().Add(-3 * time.Hour).Format(time.RFC3339Nano), Started: &at}
+	}
+	if got := time.Until(processUntil(started(25 * time.Minute))); got.Round(time.Minute) != standupBuildWait {
+		t.Errorf("a build 25 minutes in is waited %s more", got)
+	}
+	if got := time.Until(processUntil(started(time.Hour))); got.Round(time.Minute) != previewProcessLimit-time.Hour {
+		t.Errorf("a build an hour in is waited %s more", got)
+	}
+	for _, tc := range []struct {
+		name   string
+		ago    time.Duration
+		seen   previewSeen
+		reason string
+	}{
+		{"past its limit", 70 * time.Minute, seenStuck, "the candidate's build: Zerops process build-1 (stack.build) was still running 1h10m0s after it started, past Zerops's own limit; "},
+		{"before its limit", 30 * time.Minute, seenNothing, "the candidate's build: Zerops process build-1 (stack.build) was still running 30m0s after it started"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			d := previewTestDeps(t)
+			process := started(tc.ago)
+			mock := d.client.(*platform.Mock).WithProcess(&process)
+			run := previewTestRun(t, d, &previewReport{}, nil)
+			begun := time.Now()
+			_, err := waitPreviewProcess(t.Context(), mock, "build-1", func(platform.Process) time.Time { return time.Now() }, nil)
+			if time.Since(begun) > time.Second {
+				t.Fatalf("a process past its bound was waited for (%s)", time.Since(begun))
+			}
+			part := &previewPart{result: &hq.PreviewBuildPart{}}
+			if seen := run.readBuiltCandidate(t.Context(), part, "", err); seen != tc.seen || !strings.HasPrefix(part.reason, tc.reason) {
+				t.Fatalf("a stuck build read %v: %q", seen, part.reason)
+			}
+		})
+	}
+	t.Run("an end whose push came late", func(t *testing.T) {
+		t.Parallel()
+		process := started(70 * time.Minute)
+		late := previewLatePush{Mock: platform.NewMock().WithProcess(&process), at: time.Now().Add(20 * time.Millisecond)}
+		until := time.Now().Add(50 * time.Millisecond)
+		if status, err := waitPreviewProcess(t.Context(), late, "build-1", func(platform.Process) time.Time { return until }, nil); err != nil || status != platform.ProcessStatusFinished {
+			t.Fatalf("an ended build read %q, %v", status, err)
+		}
+	})
 }

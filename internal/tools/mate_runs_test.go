@@ -282,7 +282,7 @@ func TestPreviewPass_MRPass_KeepsStopsOrDeletesByTheChange(t *testing.T) {
 		{"merged with the builds unread", runsTestState(t, `"changes":[`+change("merged", "")+`],"previewBuilds":"unread"`), true, previewKeep},
 		{"a read HQ did not answer", hq.MateRead{Cause: &hq.UnavailableError{Code: "unavailable"}}, true, previewKeep},
 	} {
-		if got := previewFateOf(tc.read, 15, tc.live); got != tc.want {
+		if got := previewFateOf(tc.read, 15, tc.live, false); got != tc.want {
 			t.Errorf("%s: fate = %d, want %d", tc.name, got, tc.want)
 		}
 	}

@@ -239,6 +239,7 @@ const (
 	submitLost    // asked, and the answer is lost
 	submitRefused // the source cannot be built
 	submitUnasked
+	seenStuck // a process of the part was still running past its bound
 	probeHealthy
 	probeUnhealthy
 	probeUnverified
@@ -261,7 +262,7 @@ func nextPart(state previewPartState, seen previewSeen) previewPartState {
 		return partUnread
 	case reading && seen == seenActive:
 		return partProbing
-	case reading && seen == seenFailed:
+	case reading && seen == seenFailed, (reading || state == partToSubmit) && seen == seenStuck:
 		return partFailed
 	case reading && seen == seenLive && state != partBuilding:
 		return partBuilding
