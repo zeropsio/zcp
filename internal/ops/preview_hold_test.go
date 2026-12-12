@@ -46,7 +46,7 @@ func TestPreviewHold_RBHold_EachRunHoldsUntilItsReleaseOrDeadline(t *testing.T) 
 }
 
 // witness: internal/ops/preview_hold.go | 	prunePreviewHolds(dir, now) → 	_ = now
-// witness: internal/ops/preview_hold.go | if err != nil || !now.Before(until) || strings.HasSuffix(path, ".tmp") { → if err != nil || strings.HasSuffix(path, ".tmp") {
+// witness: internal/ops/preview_hold.go | if err != nil || !now.Before(until) || strings.HasSuffix(path, ".tmp") { → if err != nil || until.IsZero() || strings.HasSuffix(path, ".tmp") {
 func TestPreviewHold_RBHoldPrune_ExpiredAndLeftoverHoldsAreRemoved(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
