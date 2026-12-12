@@ -303,22 +303,24 @@ func TestProposeCreateService_Refuses(t *testing.T) {
 func TestProposeRelease_WhatWaits_ShapeAndNothing(t *testing.T) {
 	t.Parallel()
 	offer := &ReleaseOfferParams{Head: "4444444444444444444444444444444444444444", Suggestion: "v1.4.0"}
-	got, err := ProposeRelease("pMate", "Tea Shop", fixedID, offer, "The three changes you asked for are merged")
+	got, err := ProposeRelease("pMate", "Tea Shop", fixedID, offer, false, "The three changes you asked for are merged")
 	if err != nil {
 		t.Fatal(err)
 	}
 	proposalJSON(t, got, `{"proposal":{"id":"11111111-2222-3333-4444-555555555555","kind":"release.offer","summary":"Release v1.4.0 to production","reason":"The three changes you asked for are merged","projectId":"pMate","projectName":"Tea Shop","params":{"head":"4444444444444444444444444444444444444444","suggestion":"v1.4.0"}},"note":"`+ProposalNote+ReleaseNote+`"}`)
 
 	for name, refused := range map[string]struct {
-		offer  *ReleaseOfferParams
-		reason string
-		want   string
+		offer        *ReleaseOfferParams
+		noProduction bool
+		reason       string
+		want         string
 	}{
-		"nothing waits":           {nil, "r", "Nothing waits for release"},
-		"an offer pinned nowhere": {&ReleaseOfferParams{Suggestion: "v1.4.0"}, "r", "Nothing waits for release"},
-		"no reason":               {offer, " ", "reason"},
+		"nothing waits":           {nil, false, "r", "Nothing waits for release"},
+		"an offer pinned nowhere": {&ReleaseOfferParams{Suggestion: "v1.4.0"}, false, "r", "Nothing waits for release"},
+		"no production yet":       {nil, true, "r", "no production, so no release is offered: " + PutItLive},
+		"no reason":               {offer, false, " ", "reason"},
 	} {
-		_, err := ProposeRelease("pMate", "Tea Shop", fixedID, refused.offer, refused.reason)
+		_, err := ProposeRelease("pMate", "Tea Shop", fixedID, refused.offer, refused.noProduction, refused.reason)
 		if text := refusalWords(t, err); !strings.Contains(text, refused.want) {
 			t.Errorf("%s: refusal %q, want it to mention %q", name, text, refused.want)
 		}

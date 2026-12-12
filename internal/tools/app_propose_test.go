@@ -242,12 +242,15 @@ func TestAppPropose_CreateService_OverMCP_ProposesWhatProductionLacks(t *testing
 // zerops_propose_release answers a release.offer proposal carrying the head
 // and the suggested version of HQ's Mate state, from the Mate's own project
 // under its application's name, without an observation; while HQ names no
-// release offer — nothing waits, or an HQ older than it — it says so.
+// release offer — nothing waits, or an HQ older than it — it says so, and
+// while HQ's facts name no production it names Put it live instead.
+// witness: internal/tools/app_propose.go | noProduction := err == nil && nothingLive(state) → noProduction := false
 // witness: internal/tools/app_propose.go | offer = &ops.ReleaseOfferParams{Head: o.Head, Suggestion: o.Suggestion} → offer = &ops.ReleaseOfferParams{Head: o.Head}
 func TestAppPropose_Release_OverMCP_ProposesWhatWaitsOrSaysNothingDoes(t *testing.T) {
 	// non-parallel: the Mate's identity is the process environment.
 	tests := []struct {
 		name    string
+		facts   string
 		offer   string
 		want    map[string]any
 		refusal string
@@ -258,10 +261,12 @@ func TestAppPropose_Release_OverMCP_ProposesWhatWaitsOrSaysNothingDoes(t *testin
 			want:  map[string]any{"kind": "release.offer", "summary": "Release v1.4.0 to production", "projectId": "P_MATE", "projectName": "Tea Shop", "reason": "The three changes are merged"},
 		},
 		{name: "nothing waits, or an older HQ", refusal: "Nothing waits for release"},
+		{name: "no production yet", facts: `,"mates":1,"production":null`, refusal: "No production yet"},
+		{name: "a production, nothing waits", facts: `,"mates":1,"production":"zerops"`, refusal: "Nothing waits for release"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			fake := httptest.NewServer(hqtest.StateRoute(`{"rev":1,"projectId":"P_MATE","appId":"a1","appName":"Tea Shop","repos":[],"changes":[],"chief":null}`, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			fake := httptest.NewServer(hqtest.StateRoute(`{"rev":1,"projectId":"P_MATE","appId":"a1","appName":"Tea Shop"`+tt.facts+`,"repos":[],"changes":[],"chief":null}`, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.Method != http.MethodGet || r.URL.Path != "/api/mate/release-offer" {
 					t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
 					http.NotFound(w, r)
