@@ -156,16 +156,21 @@ func checkDraftStages(ctx context.Context, d devGitDeps, hqc hq.Client, app, rep
 // the build's waits (one, five, fifteen minutes), not answered as unavailable
 // on the first pass. Its owner outlives the describe call, so it can wait.
 func handOverWaits() previewWaits {
-	return previewWaits{retryAt: func(ctx context.Context, at time.Time) error {
-		timer := time.NewTimer(time.Until(at))
-		defer timer.Stop()
-		select {
-		case <-timer.C:
-			return nil
-		case <-ctx.Done():
-			return fmt.Errorf("wait to read the previews again: %w", ctx.Err())
-		}
-	}}
+	var waits previewWaits
+	waits.retryAt = sleepUntil
+	return waits
+}
+
+// sleepUntil returns at at, or with the stop of ctx.
+func sleepUntil(ctx context.Context, at time.Time) error {
+	timer := time.NewTimer(time.Until(at))
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("wait to read the previews again: %w", ctx.Err())
+	}
 }
 
 // words tell the agent which stages a passing check built; none for a

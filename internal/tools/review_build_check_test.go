@@ -143,7 +143,7 @@ func TestDraftCheck_RBHandOverWait_SlowBuildIsWaitedForAsLongAsTheCheck(t *testi
 	}
 }
 
-// witness: internal/tools/review_build_check.go | 		waits: handOverWaits()} → 		waits: previewWaits{}}
+// witness: internal/tools/review_build_check.go | 	waits.retryAt = sleepUntil → 	_ = sleepUntil
 func TestDraftCheck_RBHandOverRetry_APreviewNotShownYetIsReadAgain(t *testing.T) {
 	t.Parallel()
 	work := previewWork{waits: handOverWaits()}
