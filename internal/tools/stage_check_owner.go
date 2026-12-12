@@ -49,6 +49,22 @@ type StageCheckRequest struct {
 	Number        int           `json:"number"`
 	Head          string        `json:"head"`
 	CallStartedAt string        `json:"callStartedAt"`
+	// OrgID and ProjectName are the describing server's: the owner's
+	// container environment carries neither (runtime.Info), and the change's
+	// repository address needs the organisation.
+	OrgID       string `json:"orgId,omitempty"`
+	ProjectName string `json:"projectName,omitempty"`
+}
+
+// runtimeFor is rt completed with what only the describing server knew.
+func (req StageCheckRequest) runtimeFor(rt runtime.Info) runtime.Info {
+	if rt.OrgID == "" {
+		rt.OrgID = req.OrgID
+	}
+	if rt.ProjectName == "" {
+		rt.ProjectName = req.ProjectName
+	}
+	return rt
 }
 
 // checkAnswer is the owner's answer to the call that handed it the check;
@@ -179,7 +195,7 @@ func RunStageCheck(ctx context.Context, httpClient ops.HTTPDoer, deps ops.LeaseD
 	owner := &stageCheckOwnerCall{started: started}
 	input := req.Input
 	input.ExpectedHead = req.Head
-	result, _, err := describeChange(context.WithValue(ctx, stageCheckOwnerKey{}, owner), httpClient, deps, rt, input, nil, nil)
+	result, _, err := describeChange(context.WithValue(ctx, stageCheckOwnerKey{}, owner), httpClient, deps, req.runtimeFor(rt), input, nil, nil)
 	if err != nil {
 		result = convertError(err, WithRecoveryStatus())
 	}
@@ -254,14 +270,14 @@ func awaitCheckAnswer(ctx context.Context, path, callStartedAt string, deadline 
 
 // handTo makes status hand its build, with the describe input, to its
 // owner, letting go of the call's hold (letGo) first.
-func (s *checkStatus) handTo(input WorkflowInput, letGo func()) {
+func (s *checkStatus) handTo(input WorkflowInput, rt runtime.Info, letGo func()) {
 	if s == nil {
 		return
 	}
 	s.handOff = func() error {
 		letGo()
 		return startStageCheck(s.path, StageCheckRequest{Input: input, App: s.app, Repo: s.repo,
-			Number: s.number, Head: s.head, CallStartedAt: s.callStartedAt})
+			Number: s.number, Head: s.head, CallStartedAt: s.callStartedAt, OrgID: rt.OrgID, ProjectName: rt.ProjectName})
 	}
 }
 

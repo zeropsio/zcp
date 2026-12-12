@@ -601,7 +601,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	// describeCheckWait, else that the Mate will be told.
 	status := newCheckStatus(mate.StatusFilePath(), target.AppID, target.Repo, number, workcopy.head, callStarted)
 	if owner == nil {
-		status.handTo(input, func() { release(); held = false })
+		status.handTo(input, rt, func() { release(); held = false })
 	}
 	finish := func(ctx context.Context, checked stageCheck) *mcp.CallToolResult {
 		if checked.refusal != nil {

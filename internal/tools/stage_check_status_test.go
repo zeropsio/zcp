@@ -1,6 +1,8 @@
 package tools
 
 import (
+	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -9,6 +11,7 @@ import (
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/runtime"
 )
 
 func readCheck(t *testing.T, path string) mate.Check {
@@ -117,5 +120,27 @@ func TestDraftCheck_RBHandOverJoin_ASecondDescribeWaitsForTheRunningCheck(t *tes
 	}
 	if c := readCheck(t, path); !c.Told {
 		t.Fatalf("an end the joining call answered reads untold: %+v", c)
+	}
+}
+
+// witness: internal/tools/stage_check_owner.go | 		rt.OrgID = req.OrgID → 		rt.OrgID = ""
+func TestDraftCheck_RBHandOverOrg_TheOwnerReadsTheRepositoryAsItsServerWould(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "req.json")
+	sent := StageCheckRequest{App: "app", Repo: "repo", Number: 8, Head: "d1ac2fc", CallStartedAt: "2026-12-12T17:28:43Z", OrgID: "org-1", ProjectName: "app - Lux"}
+	data, err := json.Marshal(sent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := ReadStageCheckRequest(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt := got.runtimeFor(runtime.Info{InContainer: true})
+	if rt.OrgID != "org-1" || rt.ProjectName != "app - Lux" {
+		t.Fatalf("the owner's runtime is %q %q: its read of the change's zerops.yaml has no organisation", rt.OrgID, rt.ProjectName)
 	}
 }
