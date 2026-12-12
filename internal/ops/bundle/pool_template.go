@@ -5,6 +5,8 @@ import (
 	"fmt"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/zeropsio/zcp/internal/devsup"
 )
 
 // The one pool template's import half: a part's dev pool as zcp imports it
@@ -25,9 +27,6 @@ const (
 	// asks for one (a container the platform creates for the minimum cannot
 	// be reset, DP-15).
 	PoolMinContainers = 0
-	// DefaultPoolMaxContainers is the most containers a part's dev pool is
-	// written with when its live scale was not read.
-	DefaultPoolMaxContainers = 3
 	// PoolSSHIsolationKey is a pool's SSH admission: which service its
 	// containers answer SSH from. It reaches the containers only as a
 	// service variable.
@@ -41,7 +40,8 @@ func PoolSSHIsolation(zcpHostname string) string {
 }
 
 // PoolStanza is a part's dev pool as one import: its hostname, PoolType,
-// PoolMinContainers, MaxContainers (DefaultPoolMaxContainers when 0), its
+// PoolMinContainers, MaxContainers (devsup.PoolContainerCeiling, the most a
+// pool holds, when 0), its
 // subdomain, its vertical scale (poolVertical) and the sshIsolation admitting ZcpHostname among its service variables. It
 // never carries a credential: GIT_TOKEN reaches a pool another way.
 type PoolStanza struct {
@@ -90,7 +90,7 @@ func poolVertical(serviceType string, scale *Scaling) map[string]any {
 func (p PoolStanza) Render() (string, error) {
 	maxContainers := p.MaxContainers
 	if maxContainers <= 0 {
-		maxContainers = DefaultPoolMaxContainers
+		maxContainers = devsup.PoolContainerCeiling
 	}
 	svc := poolStanzaService{
 		Hostname:              p.Hostname,

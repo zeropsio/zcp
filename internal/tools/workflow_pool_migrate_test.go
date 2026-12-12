@@ -443,7 +443,7 @@ func TestPoolMigrate_StepFromLiveState_NoPool_Provision(t *testing.T) {
 				"hostname: " + tt.wantPool,
 				"type: swarm@1",
 				"minContainers: 0",
-				"maxContainers: 3",
+				"maxContainers: 10",
 				"verticalAutoscaling:",
 				"minRam: 0.5",
 				"maxRam: 8",

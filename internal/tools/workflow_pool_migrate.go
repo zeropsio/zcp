@@ -10,6 +10,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/ops/bundle"
@@ -724,7 +725,7 @@ func poolMigrateImageAnswer(ctx context.Context, d poolMigrateDeps, call *poolMi
 		Head:                  head,
 		Pool:                  call.pool,
 		DevSetup:              call.meta.PrimarySetupName,
-		FallbackMaxContainers: bundle.DefaultPoolMaxContainers,
+		FallbackMaxContainers: devsup.PoolContainerCeiling,
 		PartPools:             call.partPools,
 		SiblingPools:          siblings,
 		InstallURL: func() string {

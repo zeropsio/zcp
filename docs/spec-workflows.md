@@ -1909,7 +1909,7 @@ agent may move work at any step; the flow commits and pushes nothing (GF-2).
 The pool stanza names one service: hostname `<stem>pool` (the dev hostname without its `dev`
 suffix; `pool=<hostname>` overrides it, on every call; a hostname the platform would refuse is
 `pool-hostname-invalid`, one a non-pool service holds — or a pool another pair holds, PM-9 — is `pool-hostname-taken`), type `swarm@1`,
-`minContainers: 0`, `maxContainers: 3`, `enableSubdomainAccess: true` unless the dev service's
+`minContainers: 0`, `maxContainers: 10` (`devsup.PoolContainerCeiling`, the most a pool holds: the one capacity fact the preview ports and the lease's preview range follow), `enableSubdomainAccess: true` unless the dev service's
 public-access intent, reconciled with its observed subdomain (§8 O3), is `none` (PM-16), the dev
 service's own `verticalAutoscaling` (CPU mode and
 the CPU, RAM and disk bounds, read by id), and `vault.sshIsolation: "vpn service@<zcp hostname>"`.

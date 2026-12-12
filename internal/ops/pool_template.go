@@ -11,7 +11,6 @@ import (
 
 	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/hq"
-	"github.com/zeropsio/zcp/internal/ops/bundle"
 	"github.com/zeropsio/zcp/internal/schema"
 	"github.com/zeropsio/zcp/internal/topology"
 )
@@ -37,7 +36,7 @@ const seedIdleStart = "zsc noop --silent"
 
 // PoolPart is one pooled part as the template reads it: the part (its stage
 // setup's name), its pool and stage hostnames, the dev and resolved stage types, and
-// the pool's maxContainers (bundle.DefaultPoolMaxContainers for 0).
+// the pool's maxContainers (devsup.PoolContainerCeiling for 0).
 type PoolPart struct {
 	Part          string
 	Pool          string
@@ -52,7 +51,7 @@ func (p PoolPart) maxContainers() int {
 	if p.MaxContainers > 0 {
 		return p.MaxContainers
 	}
-	return bundle.DefaultPoolMaxContainers
+	return devsup.PoolContainerCeiling
 }
 
 // seedDoc is the seed's zerops.yaml.

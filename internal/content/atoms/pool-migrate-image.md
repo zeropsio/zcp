@@ -30,7 +30,7 @@ carries `image`: the checks of the setup in the checkout's latest commit
 | `preview-ports` | every port from `previewPortBase + 1` to `previewPortBase + maxContainers` in `run.ports`, each with `httpSupport: true` |
 | `service` | with several parts, each dev server in `.zcp/dev-servers.json` names its part's pool as `"service"`: a pool's container runs the servers naming its pool and those naming none |
 
-A complete pool setup for a Node part whose pool holds three containers, with
+A complete pool setup for a Node part whose pool holds ten containers, the most a pool holds, with
 `"previewPortBase": 4000` in `.zcp/dev-servers.json`:
 
 ```yaml
@@ -49,6 +49,20 @@ zerops:
         - port: 4002
           httpSupport: true
         - port: 4003
+          httpSupport: true
+        - port: 4004
+          httpSupport: true
+        - port: 4005
+          httpSupport: true
+        - port: 4006
+          httpSupport: true
+        - port: 4007
+          httpSupport: true
+        - port: 4008
+          httpSupport: true
+        - port: 4009
+          httpSupport: true
+        - port: 4010
           httpSupport: true
       prepareCommands:
         - sudo sh -c 'u=https://github.com/zeropsio/zcp/releases/latest/download/zcp-devsup-linux-amd64; f=/usr/local/bin/zcp-devsup; if command -v curl >/dev/null; then curl -fsSL "$u" -o "$f"; else wget -qO "$f" "$u"; fi && chmod 0755 "$f"'
