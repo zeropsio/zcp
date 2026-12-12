@@ -110,8 +110,17 @@ func PlaceDev(ctx context.Context, tarball string) (string, error) {
 		return "", fmt.Errorf("clear %s: %w", staging, err)
 	}
 	defer func() { _ = os.RemoveAll(staging) }()
-	if err := npmInstallTarball(ctx, staging, tarball); err != nil {
-		return "", err
+	// A dev Mate declaring last-good's dependencies reuses last-good's (stageFromInstalled); npm otherwise.
+	reused := false
+	if base, err := linkedVersionDir(LastGoodLink()); err == nil {
+		if reused, err = stageFromInstalled(ctx, base, staging, tarball); err != nil {
+			return "", err
+		}
+	}
+	if !reused {
+		if err := npmInstallTarball(ctx, staging, tarball); err != nil {
+			return "", err
+		}
 	}
 	v, err := installedVersionIn(staging)
 	switch {
