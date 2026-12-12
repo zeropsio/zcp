@@ -571,7 +571,7 @@ const standupBearerAsks = 3
 // taken for a bearer.
 func (d standupDeps) confirmBearer(ctx context.Context, pool string, rows *standupVerdictRows) {
 	for ask := 1; ; ask++ {
-		bearer, err := ops.EnsureBearer(ctx, d.leaseDeps(), pool)
+		bearer, err := d.bearerOf(ctx, pool)
 		pending := err == nil && bearer == ""
 		last := ask >= standupBearerAsks || ctx.Err() != nil
 		rows.set(pool, func(in *ops.StandupRowInput) {
@@ -585,6 +585,11 @@ func (d standupDeps) confirmBearer(ctx context.Context, pool string, rows *stand
 			}
 		})
 		if !pending || last {
+			// A pool whose bearer resolves can serve: it is topped up to
+			// its warm target now, not at its first acquire (DP-27).
+			if err == nil && bearer != "" && d.warm != nil {
+				d.warm(ctx, pool)
+			}
 			return
 		}
 		select {
@@ -615,6 +620,15 @@ func (d standupDeps) failedVersionLogs(ctx context.Context, svc *platform.Servic
 		return nil
 	}
 	return strings.Split(log, "\n")
+}
+
+// bearerOf is the pool's bearer through its one writer (ops.EnsureBearer),
+// or the test's read in its place.
+func (d standupDeps) bearerOf(ctx context.Context, pool string) (string, error) {
+	if d.readBearer != nil {
+		return d.readBearer(ctx, pool)
+	}
+	return ops.EnsureBearer(ctx, d.leaseDeps(), pool)
 }
 
 // leaseDeps is what the bearer's writer reads the pool through.
