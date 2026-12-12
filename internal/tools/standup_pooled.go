@@ -17,7 +17,6 @@ import (
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
-	"github.com/zeropsio/zcp/internal/ops/bundle"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
@@ -649,7 +648,7 @@ func poolSetupLacks(ctx context.Context, scratch *hq.Scratch, commit string, sp 
 		return nil, err
 	}
 	pool := sp.pair.Dev
-	maxContainers := bundle.DefaultPoolMaxContainers
+	maxContainers := devsup.PoolContainerCeiling
 	if svc := live[pool.Hostname]; svc != nil {
 		maxContainers = ops.PoolMaxContainers(*svc, maxContainers)
 	}

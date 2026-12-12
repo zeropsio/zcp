@@ -152,7 +152,7 @@ func pooledPartsFromPlan(plan []workflow.BootstrapTarget) []pooledPlanPart {
 
 // poolPart is the part as the pool template reads it.
 func (p pooledPlanPart) poolPart() ops.PoolPart {
-	return ops.PoolPart{Part: p.part, Pool: p.pool, Stage: p.stage, DevType: p.devType, StageType: p.stageType, MaxContainers: bundle.DefaultPoolMaxContainers}
+	return ops.PoolPart{Part: p.part, Pool: p.pool, Stage: p.stage, DevType: p.devType, StageType: p.stageType, MaxContainers: devsup.PoolContainerCeiling}
 }
 
 // tierPair is the part as the stand-up's tier names it: the pool pair keyed

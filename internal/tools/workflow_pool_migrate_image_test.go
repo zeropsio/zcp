@@ -10,6 +10,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
@@ -26,7 +27,8 @@ const poolMigrateSetupCommittedAt = "2026-10-24T10:00:00+02:00"
 const poolMigrateDevsupLine = `sudo sh -c 'u=https://github.com/zeropsio/zcp/releases/download/v1.2.3/zcp-devsup-linux-amd64; f=/usr/local/bin/zcp-devsup; curl -fsSL "$u" -o "$f" && chmod 0755 "$f"'`
 
 // poolMigrateReadyYAML is a zerops.yaml whose pool setup passes every image
-// check for a pool of three containers and a previewPortBase of 4000.
+// check for a pool of devsup.PoolContainerCeiling containers, the maximum a
+// pool is written with, and a previewPortBase of 4000.
 func poolMigrateReadyYAML() string {
 	return `zerops:
   - setup: appdev
@@ -47,17 +49,21 @@ func poolMigrateReadyYAML() string {
     run:
       base: nodejs@22
       ports:
-        - port: 4001
-          httpSupport: true
-        - port: 4002
-          httpSupport: true
-        - port: 4003
-          httpSupport: true
-      prepareCommands:
+` + poolMigrateReadyPorts() + `      prepareCommands:
         - ` + poolMigrateDevsupLine + `
         - cp package.json package-lock.json /var/www/ && cd /var/www && npm ci
       start: zcp-devsup run
 `
+}
+
+// poolMigrateReadyPorts is the pool setup's preview ports, one per container
+// up to the ceiling above previewPortBase 4000, as run.ports items.
+func poolMigrateReadyPorts() string {
+	var b strings.Builder
+	for port := 4001; port <= 4000+devsup.PoolContainerCeiling; port++ {
+		fmt.Fprintf(&b, "        - port: %d\n          httpSupport: true\n", port)
+	}
+	return b.String()
 }
 
 const poolMigrateReadyDeclaration = `{"version": 1, "previewPortBase": 4000, "servers": [{"name": "web", "port": 3000, "command": "npm run dev"}]}`
@@ -197,7 +203,7 @@ func TestPoolMigrateImageStep_ReadySetup_NamesTheShaDeploy(t *testing.T) {
 	}
 	image := poolImageBlock(t, out)
 	if image["commit"] != poolMigrateHead || image["setup"] != "apppool" || image["file"] != "zerops.yaml" ||
-		image["previewPortBase"] != float64(4000) || image["maxContainers"] != float64(3) || image["done"] != false {
+		image["previewPortBase"] != float64(4000) || image["maxContainers"] != float64(devsup.PoolContainerCeiling) || image["done"] != false {
 		t.Errorf("image = %v", image)
 	}
 	if _, has := image["missing"]; has {

@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/zeropsio/zcp/internal/devsup"
 )
 
 // The project as it really is (owner's decision, 2026-10-27): every part of a
@@ -23,7 +25,7 @@ import (
 // groupPoolEntry writes a part's dev pool on the AI Agent tier as zcp imports
 // one (PoolStanza; knowledge theme pools-and-box, "A part's dev pool"): its
 // hostname and type, PoolMinContainers, and its live maximum
-// (DefaultPoolMaxContainers when unread) and vertical scale (poolVertical); the tier
+// (devsup.PoolContainerCeiling when unread) and vertical scale (poolVertical); the tier
 // writes its own service variables beside them (groupPoolVault), the sshIsolation that
 // admits zcp among them. No build and no setup: a
 // pool's first image is deployed from main by the Mate's stand-up, never by
@@ -40,7 +42,7 @@ func groupPoolEntry(r GroupRuntime, priority int) (map[string]any, string) {
 		"priority":      priority,
 		"minContainers": PoolMinContainers,
 	}
-	maxContainers := DefaultPoolMaxContainers
+	maxContainers := devsup.PoolContainerCeiling
 	if r.Scaling != nil && r.Scaling.MaxContainers > 0 {
 		maxContainers = r.Scaling.MaxContainers
 	}

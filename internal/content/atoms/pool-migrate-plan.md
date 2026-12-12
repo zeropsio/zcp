@@ -38,7 +38,7 @@ included.
 `next.args.content`; pass it as it is, inside a develop task (an import needs
 one). The stanza names the pool `<stem>pool` — the dev hostname without its
 `dev` suffix — unless you pass `pool="<hostname>"`; pass the same `pool` on
-every later call. It holds `swarm@1`, `minContainers: 0`, `maxContainers: 3`,
+every later call. It holds `swarm@1`, `minContainers: 0`, `maxContainers: 10`,
 `enableSubdomainAccess: true` — each lease's preview is the pool's subdomain on
 its preview port — unless the dev service's public access was switched off,
 the dev service's own `verticalAutoscaling`, and `sshIsolation` in the pool's
