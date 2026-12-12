@@ -110,6 +110,7 @@ func TestHQPass_MergedChangeNamesItsLeasesAndStages(t *testing.T) {
 // witness: internal/tools/hq_change.go | case side.Kind == hq.StandingSending && side.Reason == hq.StandingDiverged: → case false:
 func TestHQChangeStanding_SaysOnlyWhatChanged(t *testing.T) {
 	t.Parallel()
+	t.Run("said on every read while it stands", askedWordsOnEveryRead)
 	yes, no := true, false
 	head := "1111111111111111111111111111111111111111"
 	inStep := recordedStanding(t, "change.mergeable").Change
@@ -782,14 +783,14 @@ func TestHQPass_ChangesTakeTheirTurnWithNoWiredPair(t *testing.T) {
 	}
 }
 
-// TestAskedWords_SaidOnEveryReadWhileItStands: the pass says a standing once,
+// askedWordsOnEveryRead: the pass says a standing once,
 // at develop's start, but a person asks for that work turns later, in a turn
 // that starts with a lease; so every read of the changes (status, and each
 // turn's where) carries what a change whose branch on GitHub holds work Mate
 // did not put there, or that took a person's push through HQ's Git, asks of
 // the agent, while it stands, and nothing for a change in step.
 // witness: internal/tools/hq_change_status.go | if label := standingLabel(now); label != labelDiverged && label != labelPushed { → if true {
-func TestAskedWords_SaidOnEveryReadWhileItStands(t *testing.T) {
+func askedWordsOnEveryRead(t *testing.T) {
 	t.Parallel()
 	decode := func(name string) hq.MateChange {
 		var s hq.MateChange
