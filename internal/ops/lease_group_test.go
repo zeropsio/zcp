@@ -1548,7 +1548,7 @@ func TestLeaseReleaseGroup_NothingToRelease_Refused(t *testing.T) {
 }
 
 // witness: internal/ops/lease_group.go | 		d.SettleEnded(ctx, repoURL, branch) → 		_ = branch
-func TestLeaseAcquireGroup_SettlesEndedChangesBeforeItReserves(t *testing.T) {
+func TestLease_LPSettleFirst_AnAcquireSettlesEndedChangesBeforeItReserves(t *testing.T) {
 	t.Parallel()
 	gf := newGroupFixture(t)
 	var settled []string

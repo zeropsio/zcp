@@ -112,7 +112,7 @@ func TestLeaseRelease_LRSettled_ReleasesOnlyTheAnsweredHead(t *testing.T) {
 }
 
 // witness: internal/tools/hq_lease_completion.go | if groupBranch == branch && topology.SameRepoURL(groupRepo, repo) { → if false {
-func TestLeaseRelease_LRSettled_AnAcquireLeavesItsOwnBranch(t *testing.T) {
+func TestLeaseRelease_LRSettleOthers_AnAcquireLeavesItsOwnBranch(t *testing.T) {
 	t.Parallel()
 	var released []string
 	release := releaseOthers(func(_ context.Context, repo, branch, _ string, _ func([]ops.LeaseTargetInfo) bool) (ops.LeaseChange, error) {
