@@ -233,18 +233,9 @@ EVAL_REMOTE_HOST=your-mate-ssh-host ./eval/scripts/mate-dev-push.sh zcp
 ```
 
 Use `mate` for a Mate build or `all` for both. Set `MATE_REPO` to your Mate checkout for these modes.
-
-To exercise a release download after a dev push, use a test container with `current` pointing to
-`versions/dev` and the target release absent from `~/.zcp/mate/versions/`. Run these commands as the
-container user.
-
-```sh
-sudo systemctl stop zerops@mate.service
-zcp mate pin --end
-rm ~/.zcp/mate/current
-rm -r ~/.zcp/mate/versions/dev
-sudo systemctl start zerops@mate.service
-```
+The push places a dev pin and hands each build to zcp's updater, which keeps it while the pin is
+active. To return the container to the newest release, end the pin (`zcp mate pin --end`): the
+updater's next run, within about a minute, replaces every dev build.
 
 ## Release
 

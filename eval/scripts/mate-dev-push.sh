@@ -1,36 +1,31 @@
 #!/bin/bash
 # mate dev push — deliver dev builds to a zcp container by hand, no release.
 #
-# Unreleased mate work ships nothing while it is built:
-# the modified zcp binary and the forked mate server go straight into the target
-# container over VPN + ssh. Before anything is built, every mode places the dev
-# pin with the zcp already on the container (`zcp mate pin`, docs/spec-mate.md
-# §2.1a): the dev builds stay until it ends, then the next release newer than a
-# build's base replaces it. A container restart re-runs the platform's
-# install.sh and replaces the zcp binary with the latest RELEASE, pin or not —
-# push zcp again after a restart. The mate prefix and the pin survive a plain
-# restart; a redeploy replaces the container and loses both.
+# Unreleased mate work ships nothing while it is built: the modified zcp binary
+# and the forked mate server are copied into the target container over VPN +
+# ssh and handed to zcp's in-place updater, the one owner of which build runs
+# (docs/spec-mate.md §2.1a): every mode first places the dev pin, then
+# `zcp update <binary>` / `zcp mate update <tarball>` place the build and
+# request it, and the updater drains, reloads, judges and commits it. The build
+# stays while the pin is active; once it ends the updater's next run replaces it
+# with the newest release. A redeploy replaces the container and loses both.
 #
 # Usage:
 #   ./eval/scripts/mate-dev-push.sh          # zcp (default)
-#   ./eval/scripts/mate-dev-push.sh zcp      # build zcp → install → zcp init → nginx → restart mate unit
-#   ./eval/scripts/mate-dev-push.sh mate     # build fork → pack → install into the container prefix → restart mate unit
+#   ./eval/scripts/mate-dev-push.sh zcp      # build zcp → zcp update <binary> → wait for the commit
+#   ./eval/scripts/mate-dev-push.sh mate     # build fork → pack → zcp mate update <tarball> → wait for the commit
 #   ./eval/scripts/mate-dev-push.sh all      # both
 #
 # Environment:
 #   EVAL_REMOTE_HOST  ssh host (default: zcp — resolves inside whichever project VPN is up)
-#   EVAL_SSH_OPTS     ssh/scp options replacing the unchecked-host-key default (build-deploy.sh)
+#   EVAL_SSH_OPTS     ssh/scp options replacing the unchecked-host-key default
 #   MATE_REPO           fork checkout (default: ../z3 next to this repo)
 #   MATE_DEV_BASE_VERSION  optional canonical MAJOR.MINOR.PATCH of an official
 #                     fetched release whose validated source is an ancestor of HEAD;
 #                     needed when static package version is below zcp's runtime floor
-#   MATE_PREFIX         npm prefix on the container mate lives under. Each version
-#                     gets its own dir under $MATE_PREFIX/versions/; a dev push
-#                     lands at versions/dev and repoints $MATE_PREFIX/current at
-#                     it — the same versioned layout the start job uses
-#                     (default: /home/zerops/.zcp/mate →
-#                     $MATE_PREFIX/current/node_modules/.bin/mate)
-#   MATE_UNIT           systemd unit `zcp init mate` creates (default: zerops@mate)
+#   MATE_PREFIX         npm prefix on the container mate lives under (default:
+#                     /home/zerops/.zcp/mate); a node-pty prebuild is taken from it
+#   MATE_COMMIT_WAIT    seconds to wait for the updater's commit (default: 600)
 #   MATE_SKIP_WEB=1     reuse apps/web/dist instead of rebuilding the web client
 #   MATE_BASE_PATH      public path prefix baked into the web bundle (default: /mate,
 #                     what a release bakes in per spec-mate C-6; empty = root-served)
@@ -48,11 +43,11 @@ PROJECT_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
 REMOTE_HOST="${EVAL_REMOTE_HOST:-zcp}"
 MATE_REPO="${MATE_REPO:-$(cd "$PROJECT_DIR/.." && pwd)/z3}"
 MATE_PREFIX="${MATE_PREFIX:-/home/zerops/.zcp/mate}"
-MATE_UNIT="${MATE_UNIT:-zerops@mate}"
+COMMIT_WAIT="${MATE_COMMIT_WAIT:-600}"
 WHAT="${1:-zcp}"
 
-# Container host keys rotate on every recreate — same policy as build-deploy.sh,
-# including its EVAL_SSH_OPTS override (a word-split option list).
+# Container host keys rotate on every recreate: unchecked unless EVAL_SSH_OPTS
+# (a word-split option list) supplies the options.
 # shellcheck disable=SC2206
 SSH_OPTS=(${EVAL_SSH_OPTS:--o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR})
 remote() { ssh "${SSH_OPTS[@]}" "$REMOTE_HOST" "$@"; }
@@ -91,37 +86,38 @@ node_pty_prebuild() {
   echo "$cache"
 }
 
-restart_mate_unit() {
-  # The unit exists only once `zcp init mate` (stream S2) has created it.
-  if remote "systemctl list-units --all --no-legend '$MATE_UNIT.service' 2>/dev/null | grep -q '$MATE_UNIT'"; then
-    # A unit file that changed on disk since systemd loaded it restarts on its
-    # old definition ("run 'systemctl daemon-reload'"): reload first, only then.
-    if [ "$(remote "systemctl show --property=NeedDaemonReload --value '$MATE_UNIT.service'" 2>/dev/null || true)" = "yes" ]; then
-      echo "==> $MATE_UNIT's unit file changed on disk — reloading systemd units..."
-      remote "sudo systemctl daemon-reload"
-    fi
-    echo "==> Restarting $MATE_UNIT..."
-    remote "sudo systemctl restart '$MATE_UNIT'"
-  else
-    echo "==> No $MATE_UNIT unit on the container yet (zcp init mate not landed) — nothing to restart"
-  fi
+# hand_over copies a build to the container and hands it to the updater: `zcp $1 <path>` places
+# it under the pinned version it reads and requests it. Prints the version it placed.
+hand_over() {
+  local verb="$1" artifact="$2" tmp out
+  tmp="$(remote 'mktemp /tmp/mate-dev-push.XXXXXX')"
+  [[ "$tmp" =~ ^/tmp/mate-dev-push\.[A-Za-z0-9]+$ ]] || { echo "invalid upload path: $tmp" >&2; exit 1; }
+  scp "${SSH_OPTS[@]}" "$artifact" "$REMOTE_HOST:$tmp" >&2
+  out="$(remote "$verb $(shell_quote "$tmp"); rc=\$?; rm -f $(shell_quote "$tmp"); exit \$rc")" || { echo "$verb failed: $out" >&2; exit 1; }
+  echo "$out" >&2
+}
+
+# wait_for runs $2 on the container until it prints $1 or COMMIT_WAIT seconds pass: the updater
+# commits a requested build after its drain, reload and judgement.
+wait_for() {
+  local want="$1" probe="$2" got="" end=$((SECONDS + COMMIT_WAIT))
+  while [ $SECONDS -lt $end ]; do
+    got="$(remote "$probe" 2>/dev/null || true)"
+    [ "$got" = "$want" ] && { echo "==> committed: $want"; return; }
+    sleep 5
+  done
+  echo "the updater did not commit $want within ${COMMIT_WAIT}s (runs: $got); read zcp mate status and journalctl -u zcp-update" >&2
+  exit 1
 }
 
 push_zcp() {
   echo "### zcp binary → $REMOTE_HOST"
-  EVAL_REMOTE_HOST="$REMOTE_HOST" "$SCRIPT_DIR/build-deploy.sh"
-
-  echo "==> Re-running zcp init (agents, mounts, mate unit) and the nginx render..."
-  remote "cd /var/www && zcp init"
-  remote "sudo -E zcp init nginx && nginx -t >/dev/null 2>&1 && nginx -s reload"
-  echo "==> nginx reloaded"
-
-  restart_mate_unit
-
-  # /mate/healthz answers as soon as nginx is up (readiness marker, no proxy).
-  local code
-  code="$(remote "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/mate/healthz" || true)"
-  echo "==> /mate/healthz on the container: HTTP $code"
+  local version
+  # A dev zcp never carries a release's name (`zcp update <binary>` refuses one).
+  version="$(git -C "$PROJECT_DIR" describe --tags --always --dirty)-dev.$(git -C "$PROJECT_DIR" rev-parse --short HEAD)"
+  (cd "$PROJECT_DIR" && make linux-amd VERSION="$version")
+  hand_over "zcp update" "$PROJECT_DIR/builds/zcp-linux-amd64"
+  wait_for "$version" "readlink ~/.zcp/zcp/last-good | sed 's|^versions/||'"
 }
 
 push_mate() {
@@ -185,32 +181,13 @@ NODE
   tarball="$(ls "$MATE_REPO"/builds/mate/*.tgz | head -n 1)"
   echo "==> Tarball: $tarball ($(du -h "$tarball" | cut -f1))"
 
-  local version_dir="$MATE_PREFIX/versions/dev"
-  echo "==> Uploading + installing into $version_dir..."
-  # The tarball stays next to the install: package.json records it as a
-  # `file:` dependency, so a later plain `npm install` in that version dir
-  # still resolves.
-  remote "mkdir -p '$version_dir'"
-  scp "${SSH_OPTS[@]}" "$tarball" "$REMOTE_HOST:$version_dir/zerops-mate-dev.tgz"
-  remote "cd '$version_dir' && { [ -f package.json ] || npm init -y >/dev/null; } \
-    && npm install --no-audit --no-fund --loglevel=error ./zerops-mate-dev.tgz"
-
-  # Activate: repoint $MATE_PREFIX/current at versions/dev, the same relative
-  # symlink the start job's own activation produces. The start job and the keep
-  # job keep a dev build in current while the pin placed above is active (and
-  # without it until a release newer than its base), never below
-  # MinimumMateVersion.
-  remote "cd '$MATE_PREFIX' && ln -sfn versions/dev current"
-
-  # Both the CLI bundle and npm package must report the validated dev version.
-  echo "==> Installed: $(remote "cd '$version_dir' && npm ls zerops-mate --depth=0 2>/dev/null | grep -o 'zerops-mate@[^ ]*'") — $(remote "'$MATE_PREFIX/current/node_modules/.bin/mate' --version 2>&1 | tail -n 1")"
-
-  restart_mate_unit
+  hand_over "zcp mate update" "$tarball"
+  wait_for "$version" "readlink '$MATE_PREFIX/last-good' | sed 's|^versions/||'"
 }
 
-# The dev pin goes in before any build lands, through the zcp already on the
-# container: placed later, the start job this push triggers (or the next keep
-# run) would replace the build as soon as a release newer than its base is out.
+# The dev pin goes in before any build lands: without it `zcp update <binary>`
+# and `zcp mate update <tarball>` refuse, and the updater replaces a dev build
+# with the newest release at its next run.
 place_pin() {
   local pin="${MATE_DEV_PIN:-24h}" reason="${MATE_DEV_PIN_REASON:-}"
   if [ -z "$reason" ]; then

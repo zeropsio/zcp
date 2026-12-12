@@ -274,8 +274,6 @@ func syncDir(dir string) error {
 	return nil
 }
 
-// Newer says release a is newer than release b; anything that is no release (a dev build, "") is
-// newer than nothing and nothing is newer than it, so the updater never moves to or from one by itself.
 // Due is the one rule for the build the updater offers over a part's last-good, the same for zcp
 // and the Mate (docs/spec-mate.md §2.1a): a dev build is kept only under an active dev pin, and a
 // request under that pin places any build; otherwise only a release is offered, and the newest
@@ -295,6 +293,8 @@ func Due(want, lastGood, failed string, requested, pinned bool) bool {
 	return !IsRelease(lastGood) || Newer(want, lastGood)
 }
 
+// Newer says release a is newer than release b; anything that is no release (a dev build, "") is
+// newer than nothing and nothing is newer than it: Due, not Newer, says when a release replaces one.
 func Newer(a, b string) bool {
 	pa, ok := releaseParts(a)
 	if !ok {

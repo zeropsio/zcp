@@ -217,10 +217,8 @@ e2e-zcp-deploy: e2e-deploy ## Run deploy E2E tests on $(ZCP_HOST) (~10 min)
 		-test.run 'TestE2E_Deploy|TestE2E_FailureClassification|TestE2E_DeployPrepare' \
 		-test.v -test.timeout 900s"
 
-zcp-dev-deploy: linux-amd ## Install the locally-built zcp on $(ZCP_HOST) + re-init (dev loop — no release; VPN up first)
-	@scp -o StrictHostKeyChecking=no builds/zcp-linux-amd64 $(ZCP_HOST):/tmp/zcp-dev
-	@$(ZCP_SSH) $(ZCP_HOST) "sudo install -m 0755 /tmp/zcp-dev /usr/local/bin/zcp && rm -f /tmp/zcp-dev && zcp version && cd /var/www && zcp init"
-	@echo "==> dev zcp installed on $(ZCP_HOST) + init done — reload the code-server window to activate the new extension"
+zcp-dev-deploy: ## Hand the locally-built zcp to $(ZCP_HOST)'s updater under a dev pin (dev loop — no release; VPN up first)
+	@EVAL_REMOTE_HOST=$(ZCP_HOST) ./eval/scripts/mate-dev-push.sh zcp
 
 # Full welcome auth-bridge loop against a REAL code-server (this container or
 # a remote one over its subdomain): a localhost page stands in for the Zerops

@@ -386,8 +386,7 @@ remove — so a container that never had mate prints not one extra line (§2.0).
    (§2.1d). When systemd says the unit's file changed on disk since it loaded it (`systemctl show
    --property=NeedDaemonReload --value zerops@mate.service` answers `yes`), `sudo systemctl
    daemon-reload` before the start; an unchanged unit is never reloaded
-   (`TestRun_Mate_UnitFileChangedOnDisk_ReloadsSystemd`). `eval/scripts/mate-dev-push.sh` reloads by
-   the same rule before its own restart.
+   (`TestRun_Mate_UnitFileChangedOnDisk_ReloadsSystemd`).
 4. **Start.** `sudo systemctl start --no-block zerops@mate.service`, requested even when the step
    failed, provided a unit is registered: starting an active unit is a no-op, so a running Mate is
    never restarted by init.
@@ -431,8 +430,8 @@ list. There are no phases and no "update in progress" record: whatever a crash o
 restart interrupts, the next start does what every start does.
 
 **The version to run** (`mate.VersionToRun`) is one function, read by the start job and by the keep
-job: the release the release list names when it is newer than `last-good`, newer than the failed
-version and not older than `current`; otherwise `current`, or `last-good` when `current` is missing or
+job: the release the release list names when `update.Due` offers it over `last-good` (newer, or
+`last-good` no release and no pin) and it is neither the failed version nor older than `current`; otherwise `current`, or `last-good` when `current` is missing or
 older. It never moves `current` back: a release list that is missing or goes backwards changes
 nothing, and a `current` newer than `last-good` (a start that was cut short, or an update the previous
 zcp left) runs and is judged; only that verdict returns it to `last-good`, never below `MinimumMateVersion` (step 4). A dev build in `current` (`<base>-dev.<sha>`)
@@ -445,9 +444,10 @@ pin the newest release replaces whatever runs that is older or no release at all
 release (a release part is offered its update under a pin as without one), and a dev build becomes
 `last-good` only through the updater under an active pin: `zcp update <binary>` and `zcp mate update
 <tarball>` refuse without one, place the build in the store under the version it reads (a dev build
-never carries a release's name: `make` builds with `VERSION=<describe>-dev.<sha>`, and a release
-name is refused) and request it, and the updater drains, judges and commits it like any candidate.
-Nothing else writes `/usr/local/bin/zcp`, either last-good or the Mate's `current`.
+never carries a release's name: `eval/scripts/mate-dev-push.sh` builds zcp with
+`VERSION=<describe>-dev.<sha>`, the Mate as `<base>-dev.<sha>`, and a release name is refused; another
+build under a held name is refused too) and request it, and the updater drains, judges and commits it like any candidate.
+Nothing else on a Mate writes `/usr/local/bin/zcp`, either last-good or the Mate's `current`.
 
 **The dev pin** (`~/.zcp/mate/dev-pin.json`, `{since, until, reason}` in RFC 3339 UTC) is the one
 permission for a hand-placed build to stay. There is one per container, covering every dev build in
@@ -504,9 +504,8 @@ lock without waiting and:
    advancing is never judged by elapsed time.
    - Up → `last-good` names the version (a dev build only under an active dev pin, never one below the floor), a failed
      version it reached is forgotten, and old version directories are pruned to `current` and
-     `last-good` (the newest other release is kept when these name one version). A dev build's
-     directory (`versions/dev`) is never kept: the version to run only ever names a release
-     directory, so once a release is up nothing runs the dev build again.
+     `last-good` (the newest other release is kept when these name one version). A dev build lives in
+     its own version directory like a release, and is pruned like one once nothing names it.
    - A version newer than `last-good` that is not up → it is ended, remembered as the failed
      version, `current` returns to `last-good`, and the job exits non-zero; systemd starts the unit
      again and the same job starts `last-good`. The switch back never targets a `last-good` below
