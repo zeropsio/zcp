@@ -82,6 +82,7 @@ func TestBuildAgentsMD_Container_RunOnServiceRule(t *testing.T) {
 	for _, want := range []string{
 		"zcp run {hostname}", // the run handle (literal placeholder, not substituted)
 		"npm run build",      // the canonical forgotten command
+		"npm install",        // a dependency install is a run too: a KRLS walk installed on the mount (2026-12-12)
 		"zerops_dev_server",  // long-running dev servers are the one exception
 	} {
 		if !strings.Contains(out, want) {

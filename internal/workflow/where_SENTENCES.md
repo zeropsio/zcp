@@ -1,7 +1,7 @@
 # Where the work stands (`where.go`)
 
 - WH-COPY — The where text names each working copy with its part, branch, unsaved work, change and dev servers, putting all the conversation's leases first by alias and marking each. Breaks: the agent works in another conversation's copy or misses one of its Drafts.
-- WH-NOPART — A project with no part yet, no working copy, stage or change, gets a line saying the person's app is built on Zerops, bootstrap first, and never in the zcp container. Breaks: on an empty project's first request the agent writes and runs the app in the zcp container, and the person has to ask for Zerops.
+- WH-NOPART — A project with no part yet, no working copy, stage or change, gets a line saying there is no dev copy yet, what the person asks for is built on Zerops, and its part and dev copy come from bootstrap. Breaks: on an empty project's first request the agent writes and runs the app in the zcp container, and the person has to ask for Zerops.
 - WH-COUNTS — A working copy names one uncommitted file or unpushed commit in the singular and larger counts in the plural.
 - WH-DETACHED — A detached working copy's branch is named as detached, while a named branch keeps its name.
 - WH-UNREAD — A fact that was not read says not read with why, never clean, none or nothing. Breaks: a copy whose container did not answer reads clean and its unsaved work is released.
