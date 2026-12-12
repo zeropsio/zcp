@@ -79,7 +79,7 @@ func devServerInputSchema() *jsonschema.Schema {
 		},
 		"workDir": {
 			Type:        "string",
-			Description: "Absolute working directory inside the repo at /var/www (e.g. /var/www/apps/web). Defaults to /var/www. The dev-server command runs there. A declared server keeps the directory its declaration names; a lease runtime server keeps the directory in that container's supervisor state.",
+			Description: "Absolute working directory inside the repo, as the container sees it (/var/www/apps/web) or where zcp mounts the copy (/var/www/<hostname>/apps/web); both name the same directory. Defaults to the repo root. The dev-server command runs there. A declared server keeps the directory its declaration names; a lease runtime server keeps the directory in that container's supervisor state.",
 		},
 		"noHttpProbe": flexBoolSchema("Skip the HTTP health probe. Set true for worker services that have no HTTP port — NATS/Kafka consumers, disk-queue runners, cron-style processes. With noHttpProbe=true, 'port' becomes optional and the tool decides 'running' from the supervisor's status after a 3-second settle. This tool CANNOT verify a worker is actually consuming messages in no-probe mode — always follow up with zerops_logs to confirm the subscription loop is alive."),
 	}, "action", "hostname")
