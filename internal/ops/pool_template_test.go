@@ -147,7 +147,7 @@ func TestPoolTemplate_PTSeedPool_PoolSetupOnPartTypeUnderSupervisor(t *testing.T
 }
 
 // PT-DEVSUP-PIN — A pool's image installs the supervisor of a named release.
-// witness: internal/ops/pool_template.go | DevsupPrepareCommand(cmp.Or(p.DevsupURL, DevsupLatestURL)) → DevsupPrepareCommand(DevsupLatestURL)
+// witness: internal/ops/pool_template.go | cmp.Or(p.DevsupURL, DevsupLatestURL) → cmp.Or(DevsupLatestURL, p.DevsupURL)
 func TestPoolTemplate_PTDevsupPin_ImageInstallsANamedRelease(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
