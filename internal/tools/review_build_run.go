@@ -2,6 +2,8 @@ package tools
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net"
@@ -515,7 +517,7 @@ func previewRunOf(ctx context.Context, d devGitDeps, work *previewWork, repos []
 func (r *previewRun) candidate(b previewBinding) string {
 	id := r.work.build.ID
 	if r.work.build.Origin == hq.PreviewBuildDescribe {
-		id = previewStageCheckID
+		id = previewStageCheckID(r.repos)
 	}
 	if b.part.Role == topology.PreviewCaller {
 		return previewCandidateName(id, b.main, b.main)
@@ -525,9 +527,19 @@ func (r *previewRun) candidate(b previewBinding) string {
 }
 
 // previewStageCheckID stands for the build ID in a stage check's candidate
-// names, so an Accept of the same main and head finds the candidate without
-// knowing which describe build made it (adopts).
-const previewStageCheckID = "stage check"
+// names: the revision it checks, every repository's main and head, so an
+// Accept of the same revision finds the candidate without knowing which
+// describe build made it (adopts), and a revision in which another repository
+// joined or moved is built again, its callers wired to what it now holds.
+func previewStageCheckID(repos []hq.BuildRepo) string {
+	sorted := slices.Clone(repos)
+	slices.SortFunc(sorted, func(a, b hq.BuildRepo) int { return strings.Compare(a.Repo, b.Repo) })
+	digest := sha256.New()
+	for _, repo := range sorted {
+		fmt.Fprintf(digest, "%s\x00%s\x00%s\n", repo.Repo, repo.Main, repo.Head)
+	}
+	return "stage check " + hex.EncodeToString(digest.Sum(nil))
+}
 
 // commit is the commit a part's preview is built from: its repository's head
 // for a part the change touches, its repository's main for a caller.
@@ -544,9 +556,21 @@ func (r *previewRun) commit(b previewBinding) string {
 // repository's main for a caller.
 func (r *previewRun) source(b previewBinding) ops.DeploySource {
 	if b.part.Role == topology.PreviewCaller {
-		return r.plain
+		return pinnedSource{DeploySource: r.plain, commit: b.main}
 	}
 	return r.merged[b.part.Repo]
+}
+
+// pinnedSource reads commit whatever commit it is asked for: a caller's
+// candidate is deployed under its candidate name, which is no commit, and
+// built from its repository's main.
+type pinnedSource struct {
+	ops.DeploySource
+	commit string
+}
+
+func (s pinnedSource) Open(ctx context.Context, repository, _ string) (ops.CommitSource, error) {
+	return s.DeploySource.Open(ctx, repository, s.commit)
 }
 
 // builtTrees fills each repository's built tree into repos: the tree a part
@@ -686,7 +710,7 @@ func (r *previewRun) adopts(b previewBinding) bool {
 // repository's main and head.
 func (r *previewRun) checkedCandidate(b previewBinding) string {
 	checked, _ := repoOf(r.repos, b.part.Repo)
-	return previewCandidateName(previewStageCheckID, checked.Main, checked.Head)
+	return previewCandidateName(previewStageCheckID(r.repos), checked.Main, checked.Head)
 }
 
 type previewAdopted struct {

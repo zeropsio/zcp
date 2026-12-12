@@ -2179,16 +2179,29 @@ func TestPreviewStage_RBFirstSetup_FirstRealSetupIsProbedOverAPlaceholder(t *tes
 	}
 }
 
-// witness: internal/tools/review_build_run.go | 		id = previewStageCheckID → 		id = r.work.build.ID
+// witness: internal/tools/review_build_run.go | 		id = previewStageCheckID(r.repos) → 		id = r.work.build.ID
+// witness: internal/tools/review_build_run.go | for _, repo := range sorted { → for _, repo := range sorted[:0] {
 // witness: internal/tools/review_build_run.go | return r.work.build.Origin == hq.PreviewBuildAccept && b.part.Role == topology.PreviewChanged → return false
 // witness: internal/tools/review_build_run.go | if found.seen == seenAbsent && part.state == partUnread && r.adopts(part.binding) { → if false {
 func TestPreviewStage_RBAdopt_AcceptReusesTheStageChecksCandidate(t *testing.T) {
 	t.Parallel()
-	checked := ops.AppVersionName(previewCandidateName(previewStageCheckID, hqtest.PreviewMain, hqtest.PreviewHead))
 	check := previewTestRun(t, previewTestDeps(t), &previewReport{}, reviewTestSource{})
+	checked := ops.AppVersionName(previewCandidateName(previewStageCheckID(check.repos), hqtest.PreviewMain, hqtest.PreviewHead))
 	check.work.build.Origin = hq.PreviewBuildDescribe
 	if got := ops.AppVersionName(check.candidate(previewTestBinding())); got != checked {
 		t.Fatalf("a stage check names its candidate %q, want %q", got, checked)
+	}
+	// Another repository joined the revision: code's main and head are the
+	// same, but its callers may now be wired to what web holds.
+	joined := previewTestRun(t, previewTestDeps(t), &previewReport{}, reviewTestSource{})
+	joined.repos = append(slices.Clone(joined.repos), hq.BuildRepo{Repo: "web", Main: "web-main", Head: "web-head"})
+	if got := ops.AppVersionName(joined.checkedCandidate(previewTestBinding())); got == checked {
+		t.Fatalf("an Accept of a revision another repository joined adopts %q, checked without it", got)
+	}
+	reordered := slices.Clone(joined.repos)
+	slices.Reverse(reordered)
+	if previewStageCheckID(reordered) != previewStageCheckID(joined.repos) {
+		t.Error("the order HQ lists a revision's repositories in changes its stage check's name")
 	}
 	for _, tc := range []struct {
 		name    string
@@ -2225,6 +2238,32 @@ func TestPreviewStage_RBAdopt_AcceptReusesTheStageChecksCandidate(t *testing.T) 
 			}
 		})
 	}
+}
+
+// witness: internal/tools/review_build_run.go | return pinnedSource{DeploySource: r.plain, commit: b.main} → return r.plain
+// witness: internal/tools/review_build_run.go | return s.DeploySource.Open(ctx, repository, s.commit) → return s.DeploySource.Open(ctx, repository, "")
+func TestPreviewStage_RBCallerMain_ACallerIsReadAtItsMain(t *testing.T) {
+	t.Parallel()
+	var opened []string
+	run := previewTestRun(t, previewTestDeps(t), &previewReport{}, reviewTestSource{})
+	run.plain = previewCommitSource{opened: &opened}
+	caller := previewTestBinding()
+	caller.part.Role = topology.PreviewCaller
+	candidate := run.candidate(caller)
+	if _, err := run.source(caller).Open(t.Context(), "app/code", candidate); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{hqtest.PreviewMain}; !slices.Equal(opened, want) {
+		t.Errorf("a caller deployed as %q read commits %v, want its main %v", candidate, opened, want)
+	}
+}
+
+// previewCommitSource records the commits it is asked for.
+type previewCommitSource struct{ opened *[]string }
+
+func (s previewCommitSource) Open(_ context.Context, _, commit string) (ops.CommitSource, error) {
+	*s.opened = append(*s.opened, commit)
+	return ops.CommitSource{Tree: reviewTestTree, Archive: io.NopCloser(strings.NewReader(""))}, nil
 }
 
 // witness: internal/ops/review_readiness.go | _, public = reviewSetupHTTPPort(entry, nil) → _, public = reviewSetupHTTPPort(entry, get)
@@ -3530,7 +3569,7 @@ func TestPreviewBuild_RBDescribe_AStageCheckPassesWithNoBuiltTreeAndDeletesNothi
 	mock := previewTestServices(d.client.(*platform.Mock), api, worker).
 		WithServiceEnv("worker", previewTestMark(7, "workerstage")).
 		WithServiceAppVersions("preview", []platform.AppVersionEvent{{ID: "version", Status: platform.AppVersionStatusActive}}).
-		WithProjectProcesses([]platform.Process{reviewTestProcess(ops.AppVersionName(previewCandidateName(previewStageCheckID, hqtest.PreviewMain, hqtest.PreviewHead)), platform.ProcessStatusFinished)})
+		WithProjectProcesses([]platform.Process{reviewTestProcess(ops.AppVersionName(previewCandidateName(previewStageCheckID(previewTestState(t, hqtest.Change(t, "state.previewBuild.building")).Mate.PreviewBuilds[0].Repos), hqtest.PreviewMain, hqtest.PreviewHead)), platform.ProcessStatusFinished)})
 	project := &previewProject{Mock: mock}
 	d.client = project
 	report := previewReport{hq: previewTestHQ(t, func(req *http.Request) (*http.Response, error) {

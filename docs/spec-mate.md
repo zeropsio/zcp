@@ -2514,7 +2514,7 @@ A part's service is the change's preview service of that part, found by its mark
 | P1 | unread, submitted | Zerops did not answer, the candidate neither serves nor builds, or a submitted part's service shows no candidate | unchanged, W2 |
 | P2 | unread | the change has no service of the part | to create |
 | P3 | unread | the service has no candidate of this build | to submit |
-| P3a | unread | an Accept's part the change touches, its service has no candidate of this build, and its active version is the stage check's candidate of the same `main` and head (started first where it was stopped) | probing, that candidate adopted |
+| P3a | unread | an Accept's part the change touches, its service has no candidate of this build, and its active version is the stage check's candidate of the same revision, every repository's `main` and head (started first where it was stopped) | probing, that candidate adopted |
 | P4 | unread, submitted | the candidate's build is live | building |
 | P5 | unread, submitted | the candidate is the active version | probing |
 | P6 | unread, submitted | the candidate failed | failed in that phase, the reason from the phase's owner |
@@ -2553,14 +2553,20 @@ does, queues a Preview build of origin `describe` for it, with no Acceptance and
 repository's current `main`, and runs it through the run above into the change's own preview
 services; its pass finishes with no built tree and deletes no preview of a part it did not take, and
 its failure reports each failed part's phase and reason as an Accept's does. Its candidates are
-named for `stage check` in place of the build ID, so an Accept of the same head on the same `main`
-adopts the checked candidate (P3a) and only probes it; a moved `main` or a Rebuild builds again. HQ shows the check on
+named for the revision it checks, every repository's `main` and head, in place of the build ID, so an
+Accept of the same revision adopts the checked candidate (P3a) and only probes it; a moved `main`, a
+repository that joined or moved, or a Rebuild builds again. While HQ checks, the Draft's kind is
+`checking`: describe-change and the edit plan read it as handed over, and `zerops_check_log` reads a
+failed check as a failed Accept, a part that failed to deploy by its container's runtime log, masked. HQ shows the check on
 the card, holds Accept until it passes and tells the Mate holding the change of a failure once.
 describe-change writes the description and answers at once: zcp keeps no check of its own and waits
 for none. Cost: one build per described revision that changes a stage definition, reused by its
 Accept. `TestPreviewBuild_RBDescribe_AStageCheckPassesWithNoBuiltTreeAndDeletesNothing`,
 `TestPreviewImport_RBImport_ThePreviewIsReadOnceItsImportEnded`,
-`TestPreviewStage_RBAdopt_AcceptReusesTheStageChecksCandidate`.
+`TestPreviewStage_RBAdopt_AcceptReusesTheStageChecksCandidate`,
+`TestPlanEdit_WHChecking_StageCheckAtHead`, `TestCheckLog_KL5_ADeployFailureReadsItsRuntimeLog`.
+A caller's candidate is deployed under its candidate name and read at its repository's `main`
+(`TestPreviewStage_RBCallerMain_ACallerIsReadAtItsMain`).
 
 #### 2.8a.7 Shared fixtures
 

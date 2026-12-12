@@ -29,6 +29,10 @@ const EditHandedOver = "handed over"
 // head: HQ builds it on the Preview, and nothing of it waits on the agent.
 const EditAccepting = "accepting"
 
+// EditChecking is a step whose described revision HQ checks on its stage
+// previews: handed over, its outcome Mate's to show.
+const EditChecking = "checking"
+
 const editRepairConflict = "repair conflict"
 const editRepairPreview = "repair failed Preview"
 const editDescribe = "describe change"
@@ -166,7 +170,7 @@ func PlanEdit(copies []EditCopy, change *EditChange, fresh, beforeEdit bool) Edi
 		return EditStep{Action: editRepairPreview, Copy: copies[0].Name, Repo: change.Repo, Head: change.Head, Number: change.Number}
 	}
 	// A Draft failed only in other repositories holds nothing to repair here.
-	handedOver := change.DraftKind == hq.DraftReady || change.DraftKind == hq.DraftAccepting || change.DraftKind == hq.DraftFailed ||
+	handedOver := change.DraftKind == hq.DraftReady || change.DraftKind == hq.DraftAccepting || change.DraftKind == hq.DraftChecking || change.DraftKind == hq.DraftFailed ||
 		(change.DraftKind == "" && change.AcceptedHead == change.Head)
 	if change.Conflicts && change.DraftKind == "" && change.AcceptedHead == change.Head {
 		return EditStep{Action: editRepairConflict, Copy: copies[0].Name, Branch: change.Branch, Head: change.Head, Number: change.Number, ReadyToSwitch: true}
@@ -182,6 +186,9 @@ func PlanEdit(copies []EditCopy, change *EditChange, fresh, beforeEdit bool) Edi
 	}
 	if change.DraftKind == hq.DraftAccepting {
 		return EditStep{Action: EditAccepting, Head: change.Head, Number: change.Number}
+	}
+	if change.DraftKind == hq.DraftChecking {
+		return EditStep{Action: EditChecking, Head: change.Head, Number: change.Number}
 	}
 	if change.DraftKind == hq.DraftBlocked {
 		why := ""
@@ -273,7 +280,7 @@ func handoverStep(classic *WhereCopy, occupied EditStep) (EditStep, bool) {
 		}
 	case classic.Step == nil:
 		return EditStep{Action: EditUnknown, Reason: "checkout " + classic.Name + " handover has not been checked"}, false
-	case classic.Step.Action != EditHandedOver && classic.Step.Action != EditAccepting && !classic.Step.ReadyToSwitch:
+	case classic.Step.Action != EditHandedOver && classic.Step.Action != EditAccepting && classic.Step.Action != EditChecking && !classic.Step.ReadyToSwitch:
 		return occupied, false
 	}
 	return EditStep{}, true
@@ -289,6 +296,9 @@ func (step EditStep) Words() string {
 	}
 	if step.Action == EditAccepting {
 		return fmt.Sprintf("Mate shows the Preview build and merge outcome for draft #%d at %s. End your turn", step.Number, ShortEditHead(step.Head))
+	}
+	if step.Action == EditChecking {
+		return fmt.Sprintf("HQ checks draft #%d at %s on its stage previews and Mate shows the outcome. End your turn", step.Number, ShortEditHead(step.Head))
 	}
 	if step.Action == editRepairConflict {
 		return fmt.Sprintf("If asked to repair change #%d at %s, fetch origin and merge origin/main into %q in %s. Resolve, verify and push, then run zerops_workflow action=describe-change on that branch with expectedHead set to the pushed commit. Keep the Accepted version in place", step.Number, ShortEditHead(step.Head), step.Branch, step.Copy)

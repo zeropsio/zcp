@@ -51,27 +51,39 @@ func FetchVersionBuildLogs(ctx context.Context, client platform.Client, fetcher 
 	if client == nil || fetcher == nil || stage == "" || versionID == "" {
 		return nil, fmt.Errorf("read version build log: stage, version or platform access missing")
 	}
-	serviceIDs, err := stageServiceIDs(ctx, client, projectID, stage)
+	_, event, err := FindVersionEvent(ctx, client, projectID, stage, versionID)
 	if err != nil {
 		return nil, fmt.Errorf("read version build log: %w", err)
+	}
+	entries, _, err := fetchBuildLog(ctx, client, fetcher, projectID, event, "", limit, true)
+	if err != nil {
+		return nil, fmt.Errorf("read version build log: %w", err)
+	}
+	return messagesOf(entries), nil
+}
+
+// FindVersionEvent is app version versionID of stage and the ID of the
+// service that holds it.
+func FindVersionEvent(ctx context.Context, client platform.Client, projectID, stage, versionID string) (string, *platform.AppVersionEvent, error) {
+	if client == nil || stage == "" || versionID == "" {
+		return "", nil, fmt.Errorf("find version: stage, version or platform access missing")
+	}
+	serviceIDs, err := stageServiceIDs(ctx, client, projectID, stage)
+	if err != nil {
+		return "", nil, err
 	}
 	for _, serviceID := range serviceIDs {
 		versions, err := client.ListServiceAppVersions(ctx, serviceID)
 		if err != nil {
-			return nil, fmt.Errorf("list stage versions: %w", err)
+			return "", nil, fmt.Errorf("list stage versions: %w", err)
 		}
-		for _, event := range versions {
-			if event.ID != versionID {
-				continue
+		for i := range versions {
+			if versions[i].ID == versionID {
+				return serviceID, &versions[i], nil
 			}
-			entries, _, err := fetchBuildLog(ctx, client, fetcher, projectID, &event, "", limit, true)
-			if err != nil {
-				return nil, fmt.Errorf("read version build log: %w", err)
-			}
-			return messagesOf(entries), nil
 		}
 	}
-	return nil, fmt.Errorf("version %s not found on stage %s", versionID, stage)
+	return "", nil, fmt.Errorf("version %s not found on stage %s", versionID, stage)
 }
 
 // stageServiceIDs resolves the stage host through the platform's routing

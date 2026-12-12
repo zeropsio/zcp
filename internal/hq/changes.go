@@ -260,8 +260,10 @@ const (
 const RevisionReady = "ready"
 
 const (
-	DraftWorking     = "working"
-	DraftAccepting   = "accepting"
+	DraftWorking   = "working"
+	DraftAccepting = "accepting"
+	// DraftChecking is a described revision whose stage check HQ runs.
+	DraftChecking    = "checking"
 	DraftReady       = "ready"
 	DraftFailed      = "failed"
 	DraftBlocked     = "blocked"

@@ -3,7 +3,7 @@
 - KL-2 — What the agent reads is HQ's answer as lines: each failing check by name, conclusion, id and page, or the log's counts and each line under its number, a cut line and a log read in part said so. Breaks: an agent takes a cut answer for the whole log.
 - KL-3 — Each refusal of HQ is said in words that tell the agent what it is and whether asking again helps; a missing Actions grant is said as a person's to give. Breaks: an agent retries a refused read or hunts for another way to the log.
 - KL-4 — The checks list names failed Preview build parts, and only those, beside failed GitHub checks. Breaks: an agent repairs only one source, or reads a part that passed as failed.
-- KL-5 — A setup selects its Preview build's platform lines or health observation. If the log read fails, the tool reports the error. Breaks: an agent cannot diagnose the named part or mistakes an outage for missing logs.
+- KL-5 — A setup selects its Preview build's platform lines or health observation: the build log for a failed build, the masked runtime log since the container's creation for a failed deploy. If the log read fails, the tool reports the error. Breaks: an agent cannot diagnose the named part or mistakes an outage for missing logs.
 - KL-6 — HQ's refusal says whether the change was merged, closed, or is simply not open. Breaks: a queued notice sends the agent to repair a finished change.
 - KL-7 — A GitHub log names the run's head and says when the change now has another head. Breaks: the agent attributes an older failure to the current commit.
 - KL-8 — A Preview build log omits a complete startup banner but keeps a truncated or unfamiliar log. Breaks: the agent reads the builder's art instead of the failure, or loses log output.

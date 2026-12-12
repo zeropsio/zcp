@@ -16,10 +16,11 @@ import (
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
-// witness: cmd/zcp/mate.go | []string{inventoryVerb, mateCapabilityPreviews, mateCapabilityPreviewsWake, mateCapabilityChangeNumbers, mateCapabilityChangeRepos, mateCapabilityPoolsSleep} → []string{inventoryVerb, mateCapabilityPreviewsWake, mateCapabilityChangeNumbers, mateCapabilityChangeRepos, mateCapabilityPoolsSleep}
+// witness: cmd/zcp/mate.go | []string{inventoryVerb, mateCapabilityPreviews, mateCapabilityPreviewsWake, mateCapabilityChangeNumbers, mateCapabilityChangeRepos, mateCapabilityPoolsSleep, mateCapabilityPreviewsCheck} → []string{inventoryVerb, mateCapabilityPreviewsWake, mateCapabilityChangeNumbers, mateCapabilityChangeRepos, mateCapabilityPoolsSleep, mateCapabilityPreviewsCheck}
 // witness: cmd/zcp/mate.go | mateCapabilityPreviews, mateCapabilityPreviewsWake, mateCapabilityChangeNumbers, → mateCapabilityPreviews, mateCapabilityChangeNumbers,
-// witness: cmd/zcp/mate.go | mateCapabilityChangeRepos, mateCapabilityPoolsSleep} → mateCapabilityPoolsSleep}
-// witness: cmd/zcp/mate.go | mateCapabilityChangeRepos, mateCapabilityPoolsSleep} → mateCapabilityChangeRepos}
+// witness: cmd/zcp/mate.go | mateCapabilityChangeRepos, mateCapabilityPoolsSleep, → mateCapabilityPoolsSleep,
+// witness: cmd/zcp/mate.go | mateCapabilityChangeRepos, mateCapabilityPoolsSleep, → mateCapabilityChangeRepos,
+// witness: cmd/zcp/mate.go | mateCapabilityPoolsSleep, mateCapabilityPreviewsCheck} → mateCapabilityPoolsSleep}
 func TestMateStatus_GLPreviews_AdvertisesPreviews(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -33,7 +34,7 @@ func TestMateStatus_GLPreviews_AdvertisesPreviews(t *testing.T) {
 		if err := json.Unmarshal(body, &answer); err != nil {
 			t.Fatal(err)
 		}
-		for _, want := range []string{"previews", "previews-wake", "change-repos", "pools-sleep"} {
+		for _, want := range []string{"previews", "previews-wake", "change-repos", "pools-sleep", "previews-check"} {
 			if !slices.Contains(answer.Capabilities, want) {
 				t.Errorf("capabilities = %v, want %s", answer.Capabilities, want)
 			}

@@ -363,6 +363,11 @@ func (r *changeDescriptionResult) handover(repo, head string, step workflow.Edit
 		r.Message += " Leave the Draft's actions to the Mate app. End your turn."
 	case handedOver && current != nil:
 		r.Message = prefix + ". This version is already accepted. End your turn."
+	case step.Action == workflow.EditChecking && current != nil:
+		r.Message = prefix + ". HQ checks it on its stage previews; Mate shows the outcome. End your turn."
+		if r.PreviewBuildState == hq.PreviewBuildQueued || r.PreviewBuildState == hq.PreviewBuildBuilding {
+			r.Message = fmt.Sprintf("%s. Its stage check was %s at this read. Mate shows its outcome. End your turn.", prefix, r.PreviewBuildState)
+		}
 	case step.Action == workflow.EditAccepting && current != nil:
 		r.Message = prefix + ". Mate shows the current Preview build and merge outcome. End your turn."
 		switch r.PreviewBuildState {
@@ -380,15 +385,15 @@ func (r *changeDescriptionResult) handover(repo, head string, step workflow.Edit
 	}
 }
 
-// handoverBuild uses a terminal event only for the same Accept, including
-// when it is in HQ's state answer after the branch read: a build of head in
-// repo.
+// handoverBuild uses a terminal event only for the same Accept or stage
+// check, including when it is in HQ's state answer after the branch read: a
+// build of head in repo.
 func handoverBuild(repo, head string, build *hq.PreviewBuild, heard *hq.MateChange) (*hq.PreviewBuild, bool) {
-	if build == nil || build.Heads()[repo] != head || build.Origin != hq.PreviewBuildAccept {
+	if build == nil || build.Heads()[repo] != head || !handoverOrigin(build.Origin) {
 		return nil, false
 	}
 	if (build.State == hq.PreviewBuildQueued || build.State == hq.PreviewBuildBuilding) && heard != nil {
-		if next := heard.PreviewBuild; next != nil && next.ID == build.ID && next.Heads()[repo] == head && next.Origin == hq.PreviewBuildAccept {
+		if next := heard.PreviewBuild; next != nil && next.ID == build.ID && next.Heads()[repo] == head && next.Origin == build.Origin {
 			switch next.State {
 			case hq.PreviewBuildPassed, hq.PreviewBuildFailed, hq.PreviewBuildStopped, hq.PreviewBuildUnavailable, hq.PreviewBuildVoid:
 				return next, true
@@ -397,6 +402,12 @@ func handoverBuild(repo, head string, build *hq.PreviewBuild, heard *hq.MateChan
 		}
 	}
 	return build, false
+}
+
+// handoverOrigin is whether a build of origin settles a handover: an Accept,
+// or the stage check HQ runs of a described revision.
+func handoverOrigin(origin hq.PreviewBuildOrigin) bool {
+	return origin == hq.PreviewBuildAccept || origin == hq.PreviewBuildDescribe
 }
 
 func descriptionOutcome(hqc hq.Client, ref changeRef, writeRev int64) *hq.MateChange {
@@ -603,7 +614,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 		Described:      true,
 	}
 	var heard *hq.MateChange
-	if rt.MateEnabled && (current == nil || current.Number != number || current.Heads()[target.Repo] != workcopy.head || step.Action == workflow.EditAccepting) {
+	if rt.MateEnabled && (current == nil || current.Number != number || current.Heads()[target.Repo] != workcopy.head || step.Action == workflow.EditAccepting || step.Action == workflow.EditChecking) {
 		heard = descriptionOutcome(hqc, ref, answered.StateRev)
 	}
 	result.handover(target.Repo, workcopy.head, step, current, heard, func() []topology.DevServerState {

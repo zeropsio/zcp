@@ -124,9 +124,10 @@ func checkLogHeadRefusal(repo, expected string, checks hq.ChecksAnswer, log *hq.
 const readinessRepairWords = "Repair the app in the Draft. Verify its configured readiness check there with the same method, path and port. Ask the person before changing the check. Follow their deployment instructions. The failed Preview build gives no permission to deploy. Read zerops_knowledge uri=\"zerops://atoms/develop-mate-accept\" for the repair steps."
 
 // isAcceptFailure reports whether HQ's failed build, the change's latest
-// settled one, was an Accept's.
+// settled one, checked the Draft: an Accept's or a described revision's
+// stage check.
 func isAcceptFailure(build *hq.PreviewBuild) bool {
-	return build != nil && build.Origin == hq.PreviewBuildAccept && build.State == hq.PreviewBuildFailed
+	return build != nil && handoverOrigin(build.Origin) && build.State == hq.PreviewBuildFailed
 }
 
 // buildHeadsWords names the heads a build ran: "commit <head>" for one
@@ -284,6 +285,9 @@ func reviewBuildLog(ctx context.Context, client platform.Client, fetcher platfor
 			}
 			return b.String()
 		}
+		if part.Phase == reviewPhaseDeploy {
+			return b.String() + reviewDeployLog(ctx, client, fetcher, projectID, part)
+		}
 		lines, err := ops.FetchVersionBuildLogs(ctx, client, fetcher, projectID, part.Service, part.AppVersionID, 100)
 		switch {
 		case err != nil:
@@ -301,6 +305,33 @@ func reviewBuildLog(ctx context.Context, client platform.Client, fetcher platfor
 	}
 	return fmt.Sprintf("No failing Preview build part for setup %s.", setup)
 }
+
+// reviewDeployLog is the runtime log of a part whose version was built and
+// failed to deploy: its container's lines since its creation, masked as a
+// failure reason is. Its build log passed, so it does not say why.
+func reviewDeployLog(ctx context.Context, client platform.Client, fetcher platform.LogFetcher, projectID string, part hq.PreviewBuildPart) string {
+	serviceID, event, err := ops.FindVersionEvent(ctx, client, projectID, part.Service, part.AppVersionID)
+	var lines []string
+	if err == nil {
+		lines, err = ops.FetchVersionRuntimeLogs(ctx, client, fetcher, projectID, serviceID, containerCreationAnchor(event))
+	}
+	switch {
+	case err != nil:
+		return fmt.Sprintf(" The platform's runtime log could not be read: %v.", err)
+	case len(lines) == 0:
+		return " The platform keeps no runtime log for this version."
+	}
+	if len(lines) > reviewDeployLogLines {
+		lines = lines[len(lines)-reviewDeployLogLines:]
+	}
+	masked := ops.RedactEnvLogLine(ctx, client, projectID, &platform.ServiceStack{ID: serviceID}, strings.Join(lines, "\n"), reasonRedaction, maskReviewLogCredentials)
+	if masked == "" {
+		return " The platform's runtime log could not be masked, so it is not shown."
+	}
+	return " Last runtime log lines:\n" + masked
+}
+
+const reviewDeployLogLines = 100
 
 // Remove the complete builder startup banner only when it begins the read;
 // a partial tail or unfamiliar output must remain available for diagnosis.

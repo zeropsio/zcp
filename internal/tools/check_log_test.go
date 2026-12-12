@@ -377,6 +377,35 @@ func TestCheckLog_KL5_ReadsTheNamedReviewPartAndKeepsReadFailuresDistinct(t *tes
 	}
 }
 
+// witness: internal/tools/hq_check_log.go | if part.Phase == reviewPhaseDeploy { → if false {
+// witness: internal/tools/hq_check_log.go | strings.Join(lines, "\n"), reasonRedaction, maskReviewLogCredentials) → strings.Join(lines, "\n"), reasonRedaction, func(s string) string { return s })
+// witness: internal/tools/hq_change_description.go | return origin == hq.PreviewBuildAccept || origin == hq.PreviewBuildDescribe → return origin == hq.PreviewBuildAccept
+func TestCheckLog_KL5_ADeployFailureReadsItsRuntimeLog(t *testing.T) {
+	t.Parallel()
+	created := "2026-11-26T20:00:00Z"
+	checks := hq.ChecksAnswer{PreviewBuild: &hq.PreviewBuild{Origin: hq.PreviewBuildDescribe, State: hq.PreviewBuildFailed, Parts: []hq.PreviewBuildPart{
+		{PreviewPart: hq.PreviewPart{Repo: "code", Part: "stage", Setup: "api", Role: topology.PreviewChanged}, Service: "stage", Outcome: "failed", Phase: "deploy", AppVersionID: "v1", Reason: "deploy failed"},
+	}, Repos: []hq.BuildRepo{{Repo: "code", Head: "head"}}}}
+	client := platform.NewMock().WithServices([]platform.ServiceStack{{ID: "svc", Name: "stage"}}).
+		WithServiceAppVersions("svc", []platform.AppVersionEvent{{ID: "v1", Build: &platform.BuildInfo{ContainerCreationStart: &created}}}).
+		WithLogAccess(&platform.LogAccess{URL: "https://logs.example"})
+	fetcher := platform.NewMockLogFetcher().WithEntries([]platform.LogEntry{
+		{Facility: "local0", Tag: "zbuilder@v1", Timestamp: "2026-11-26T19:59:00Z", ContainerID: "builder", Message: "build finished"},
+		{Facility: "local0", Tag: "api", Timestamp: "2026-11-26T20:00:05Z", ContainerID: "runtime", Message: "panic: connect https://user:hunter2@db.example refused"},
+	})
+	got := reviewBuildLog(context.Background(), client, fetcher, "project", "api", checks)
+	for _, want := range []string{"phase deploy", "Last runtime log lines:", "panic: connect", "Repair the app in the Draft"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("answer %q lacks %q", got, want)
+		}
+	}
+	for _, absent := range []string{"build finished", "hunter2"} {
+		if strings.Contains(got, absent) {
+			t.Errorf("answer %q shows %q", got, absent)
+		}
+	}
+}
+
 // witness: internal/hq/client.go | State: refusal.State → State: ""
 func TestCheckLog_KL6_SaysTheChangeStateInHQsRefusal(t *testing.T) {
 	t.Parallel()
