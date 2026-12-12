@@ -1559,7 +1559,9 @@ supervisor is never silent. The rule binds every place one runs:
   acquire reads the version and says so when it is older (LP-SUP-HELD).
 - A pool's image installs the supervisor of the release that wrote the pool, a named release like a
   classic dev setup's pin, so the fallback has a version zcp reads (PT-DEVSUP-PIN). A development
-  build names none and installs `releases/latest`.
+  build names none and installs `releases/latest`. The line lives in the repository's zerops file,
+  so a line already there stays as written, as a classic pin stays: the running version, which the
+  answers above name, is read from the supervisor itself, never from the file.
 
 For a classic dev service, zcp writes the dev setup's two lines, pinned to the **newest published zcp
 release whose supervisor `formats` include the declaration's `version`** — never to the release of
