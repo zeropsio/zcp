@@ -52,6 +52,7 @@ Read the relevant home before editing.
 - `docs/telemetry-runbook.md` — operating telemetry.
 - `docs/mate-contract.md` — the zcp↔Mate contract.
 - `docs/spec-mate.md` — zcp's side of the Mate seam.
+- `docs/design-lease-describe.md` — lease and describe-change defects and their proposed designs.
 - `docs/spec-telemetry.md` — telemetry ingest trust.
 - `schema.URLs` — ZCP_API_HOST-derived live schemas (`schema.CanonicalAPIHost` for dev); `internal/platform/errors.go` — error catalog.
 
