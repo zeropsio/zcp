@@ -156,7 +156,7 @@ func checkLogText(repo string, change int, checks hq.ChecksAnswer, log *hq.Check
 		head := checkLogValue(in.Head)
 		if len(in.Checks) == 0 && (checks.PreviewBuild == nil || len(checks.PreviewBuild.Parts) == 0) {
 			if in.Head == nil {
-				return fmt.Sprintf("No GitHub check to read in %s: no Accepted version of #%d holds it yet, and checks are read on the accepted head.", repo, change)
+				return fmt.Sprintf("No GitHub check to read in %s: #%d has no Accepted version yet, and GitHub checks are read on its accepted head. HQ checks a revision that changes a stage when it is described; that check shows here as a Preview build.", repo, change)
 			}
 			return fmt.Sprintf("No check run is failing on commit %s.", head)
 		}

@@ -1,6 +1,9 @@
 package ops
 
 import (
+	"os"
+	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 )
@@ -39,5 +42,37 @@ func TestPreviewHold_RBHold_EachRunHoldsUntilItsReleaseOrDeadline(t *testing.T) 
 	build()
 	if held(7, now) {
 		t.Fatal("a released change reads held")
+	}
+}
+
+// witness: internal/ops/preview_hold.go | 	prunePreviewHolds(dir, now) → 	_ = now
+// witness: internal/ops/preview_hold.go | if err != nil || !now.Before(until) || strings.HasSuffix(path, ".tmp") { → if err != nil || strings.HasSuffix(path, ".tmp") {
+func TestPreviewHold_RBHoldPrune_ExpiredAndLeftoverHoldsAreRemoved(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	now := time.Now()
+	holds := filepath.Join(dir, previewHolds)
+	if err := os.MkdirAll(holds, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// A hand-over check of change 3 an older zcp left, and a write it cut.
+	for name, body := range map[string]string{"3-check": now.Add(-time.Hour).UTC().Format(time.RFC3339), "3-check.tmp": "", "4-old": "not a deadline"} {
+		if err := os.WriteFile(filepath.Join(holds, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := HoldPreview(dir, 7, "build-1", now.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if err := PreviewUnheld(dir, 9, now, func(bool) {}); err != nil {
+		t.Fatal(err)
+	}
+	entries, _ := os.ReadDir(holds)
+	left := make([]string, 0, len(entries))
+	for _, e := range entries {
+		left = append(left, e.Name())
+	}
+	if !slices.Equal(left, []string{".lock", "7-build-1"}) {
+		t.Fatalf("holds left %q, want only the lock and the live build's", left)
 	}
 }

@@ -239,7 +239,7 @@ func TestCheckLog_KL2_SaysHQsAnswerAsLines(t *testing.T) {
 	}{
 		{"checks", `{"repos":[{"repo":"app","head":"abc123","checks":[{"id":138175492335,"name":"build","conclusion":"failure","url":"https://github.com/check/1"},{"id":138175492336,"name":"lint","conclusion":"timed_out","url":"https://github.com/check/2"}]}]}`, "Failing checks for #7 in app at commit abc123:\n- build: failure, check run 138175492335, https://github.com/check/1\n- lint: timed_out, check run 138175492336, https://github.com/check/2", false},
 		{"none", `{"repos":[{"repo":"app","head":"abc123","checks":[]}]}`, "No check run is failing on commit abc123.", false},
-		{"no head", `{"repos":[{"repo":"app","head":null,"checks":[]}]}`, "No GitHub check to read in app: no Accepted version of #7 holds it yet, and checks are read on the accepted head.", false},
+		{"no head", `{"repos":[{"repo":"app","head":null,"checks":[]}]}`, "No GitHub check to read in app: #7 has no Accepted version yet, and GitHub checks are read on its accepted head. HQ checks a revision that changes a stage when it is described; that check shows here as a Preview build.", false},
 		{"whole log", `{"check":{"id":138175492335,"name":"build","conclusion":"failure","url":"https://github.com/check/1"},"head":"abc123","lines":400,"whole":true,"selected":5,"entries":[{"n":301,"text":"starting"},{"n":302,"text":"long line","cut":true},{"n":303,"text":"failed"}]}`, "build (failure), check run 138175492335, commit abc123: 400 lines read, 5 selected, 3 shown.\n301: starting\n302: long line …[cut]\n303: failed", true},
 		{"partial log", `{"check":{"id":138175492335,"name":"build","conclusion":"failure","url":"https://github.com/check/1"},"head":"abc123","lines":400,"whole":false,"selected":5,"entries":[{"n":301,"text":"starting"},{"n":302,"text":"long line","cut":true},{"n":303,"text":"failed"}]}`, "build (failure), check run 138175492335, commit abc123: 400 lines read, 5 selected, 3 shown. The log is longer than HQ reads: these are of its first part.\n301: starting\n302: long line …[cut]\n303: failed", true},
 	}
@@ -550,7 +550,7 @@ func TestCheckLog_KL9_SaysThePreviewBuildBeforeAnyCheckFails(t *testing.T) {
 		want, absent  []string
 	}{
 		{name: "queued before a first Accept", build: queued,
-			want:   []string{"no Accepted version of #7 holds it yet", "Preview build of #7 (accept) at commit abc1234: queued since 2026-12-11T09:00:00.000Z, not taken yet, waiting: offline.", "has no failure to read"},
+			want:   []string{"#7 has no Accepted version yet", "Preview build of #7 (accept) at commit abc1234: queued since 2026-12-11T09:00:00.000Z, not taken yet, waiting: offline.", "has no failure to read"},
 			absent: []string{"null"}},
 		{name: "taken, deploying", build: building,
 			want: []string{"building since 2026-12-11T09:05:00.000Z, taken, part appstage at phase deploy started."}},

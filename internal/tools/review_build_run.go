@@ -695,6 +695,11 @@ func (r *previewRun) observe(ctx context.Context, part *previewPart, view previe
 			read, found = adopted.svc, adopted.found
 		}
 	}
+	if r.rechecks(part, found) {
+		// An earlier check of the revision, cancelled or failed, left its
+		// candidate under this name: this check builds it again (RB-RECHECK).
+		found = reviewVersion{seen: seenAbsent}
+	}
 	part.svc, part.found = read, found
 	port, _ := ops.PreferredHTTPPort(part.binding.stage.Ports)
 	part.source = reviewReadySource{source: r.source(part.binding), setup: part.binding.part.Setup, pool: part.binding.pool,
@@ -713,6 +718,17 @@ func (r *previewRun) observe(ctx context.Context, part *previewPart, view previe
 		return part.wait(seenAbsent, "the submitted candidate has not answered")
 	}
 	return found.seen
+}
+
+// rechecks: a stage check's part, before it submits, read the revision's
+// candidate failed, or left neither serving nor building by a cancel. Every
+// stage check of a revision names its candidate alike, so that candidate is an
+// earlier check's, not this one's verdict.
+func (r *previewRun) rechecks(part *previewPart, found reviewVersion) bool {
+	if r.work.build.Origin != hq.PreviewBuildDescribe || part.state != partUnread {
+		return false
+	}
+	return found.seen == seenFailed || found.seen == seenInactive && found.status != platform.AppVersionStatusActive
 }
 
 // adopts: an Accept's part the change touches may adopt the candidate the

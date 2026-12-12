@@ -10,8 +10,8 @@ import (
 )
 
 // previewHolds is the state directory's folder of the runs that hold a
-// change's previews: one file per change number and holder (a hand-over
-// check, a Preview build), holding its deadline (docs/spec-mate.md §2.8a.6).
+// change's previews: one file per change number and holder (a Preview
+// build), holding its deadline (docs/spec-mate.md §2.8a.6).
 const previewHolds = "preview-holds"
 
 // HoldPreview keeps the previews of change number from the preview pass's
@@ -54,8 +54,31 @@ func PreviewUnheld(stateDir string, number int, now time.Time, act func(held boo
 		return fmt.Errorf("read preview holds: %w", err)
 	}
 	defer unlock()
+	prunePreviewHolds(dir, now)
 	act(previewHeld(dir, number, now))
 	return nil
+}
+
+// prunePreviewHolds removes every hold whose deadline passed or that names
+// none, of any change: a run that died, or a holder zcp no longer has, left
+// it, and nothing reads it as held again. It runs under the holds' lock, so
+// no hold is being written.
+func prunePreviewHolds(dir string, now time.Time) {
+	entries, _ := os.ReadDir(dir)
+	for _, entry := range entries {
+		if entry.IsDir() || entry.Name() == ".lock" {
+			continue
+		}
+		path := filepath.Join(dir, entry.Name())
+		body, err := os.ReadFile(path)
+		if err != nil {
+			continue
+		}
+		until, err := time.Parse(time.RFC3339, strings.TrimSpace(string(body)))
+		if err != nil || !now.Before(until) || strings.HasSuffix(path, ".tmp") {
+			_ = os.Remove(path)
+		}
+	}
 }
 
 func previewHeld(dir string, number int, now time.Time) bool {

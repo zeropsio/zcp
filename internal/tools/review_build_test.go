@@ -2324,6 +2324,45 @@ func TestPreviewStage_RBAdopt_AcceptReusesTheStageChecksCandidate(t *testing.T) 
 	}
 }
 
+// witness: internal/tools/review_build_run.go | 	if r.rechecks(part, found) { → 	if false {
+// witness: internal/tools/review_build_run.go | 	if r.work.build.Origin != hq.PreviewBuildDescribe || part.state != partUnread { → 	if part.state != partUnread {
+// witness: internal/tools/review_build_run.go | 	return found.seen == seenFailed || found.seen == seenInactive && found.status != platform.AppVersionStatusActive → 	return found.seen == seenFailed
+func TestPreviewStage_RBRecheck_AStageCheckBuildsAgainWhatAnEarlierCheckLeftFailed(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		origin hq.PreviewBuildOrigin
+		state  previewPartState
+		status string
+		want   previewSeen
+	}{
+		{"a check after a failed one builds again", hq.PreviewBuildDescribe, partUnread, platform.BuildStatusDeployFailed, seenAbsent},
+		{"a check after a cancelled one builds again", hq.PreviewBuildDescribe, partUnread, "BUILD_CANCELLED", seenAbsent},
+		{"the check's own submitted candidate fails as built", hq.PreviewBuildDescribe, partBuilding, platform.BuildStatusDeployFailed, seenFailed},
+		{"a Rebuild's own candidate failing fails it", hq.PreviewBuildRebuild, partUnread, platform.BuildStatusDeployFailed, seenFailed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			d := previewTestDeps(t)
+			run := previewTestRun(t, d, &previewReport{}, reviewTestSource{})
+			run.work.build.Origin = tc.origin
+			binding := previewTestBinding()
+			name := ops.AppVersionName(run.candidate(binding))
+			processStatus := platform.ProcessStatusFailed
+			if tc.status != platform.BuildStatusDeployFailed {
+				processStatus = platform.ProcessStatusCanceled
+			}
+			previewTestServices(d.client.(*platform.Mock), previewTestPreview()).
+				WithServiceAppVersions("preview", []platform.AppVersionEvent{{ID: "version", Status: tc.status}}).
+				WithProjectProcesses([]platform.Process{reviewTestProcess(name, processStatus)})
+			part := previewPart{binding: binding, state: tc.state, result: &hq.PreviewBuildPart{PreviewPart: binding.part}}
+			if got := run.observe(t.Context(), &part, run.readPreviews(t.Context())); got != tc.want {
+				t.Fatalf("observed %v, want %v (part %+v)", got, tc.want, part.found)
+			}
+		})
+	}
+}
+
 // previewStopEnding shows the stopped status only once the run read the stop
 // as ended, as Zerops does while a stop runs.
 type previewStopEnding struct{ previewStopping }
