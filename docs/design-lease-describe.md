@@ -1,9 +1,10 @@
 # Lease and describe-change: foundations and proposed designs
 
-Design note. It judges the path from a pool lease to a described Draft against the engineering rules
+Design note: proposals for a maintainer's decision, not contracts. Each section is deleted when its
+design lands in its owning spec, or is turned down. It judges the path from a pool lease to a described Draft against the engineering rules
 (`zeropsio/mate:docs/engineering-rules.md`): one owner per fact, events over loops, end-to-end, one way.
-It names each defect by mechanism and code, and proposes one design per defect class, ranked. Nothing
-here is built yet; each design changes its owning spec first (`docs/spec-workflows.md` DP rows,
+It names each defect by mechanism and code, and proposes one design per defect class, ranked. Each
+design changes its owning spec first (`docs/spec-workflows.md` DP rows,
 `docs/spec-mate.md`, HQ's `spec/changes.md`).
 
 ## The path as it is
@@ -88,17 +89,19 @@ Mechanism. The reference that makes the bearer readable is written only by acqui
 through `orchestratorFor` (`lease.go:462`), which only reads; with no reference written yet, they
 fall to the env API, which a Mate's token reads masked, and refuse. Reproduced: a pool with a masked
 `API_TOKEN` and no live reference refuses the read path with "API_TOKEN is masked for this zcp's API
-token". The env API fallback can only succeed for a token the Mate never has. The writer then polls the
+token". In a Mate the env API fallback cannot succeed, since the Mate's token reads `API_TOKEN` masked; outside a Mate (a local zcp, a zcp container whose token has full access) it is the working path. The writer then polls the
 live env file each second for 60 s (`lease_bearer.go:211` awaitBearer).
 
 Observed: an acquire refused with the masked message, before the writer existed; the agent's own
 workaround stayed an unresolved reference. The words have not been seen since, but every read path
 keeps the gap.
 
-Design (rank 3). The reference is born with the pool. The step that creates a pool (stand-up, the pool
-template, import) writes `<pool>_LEASE_TOKEN=${<pool>_API_TOKEN}` on zcp's service in the same platform
-process, and the release writes it once for existing pools. Every reader reads the live env alone; the
-env API fallback, the masked reason, the bearer lock and EnsureBearer go. Whether the live env file
+Design (rank 3), for Mates (`runtime.Info.MateEnabled`). The reference is born with the pool. The step
+that creates a Mate's pool (stand-up, the pool template, import) writes
+`<pool>_LEASE_TOKEN=${<pool>_API_TOKEN}` on zcp's service in the same platform process, and the release
+writes it once for the Mates' existing pools. In a Mate every reader reads the live env alone; there the
+env API fallback, the masked reason, the bearer lock and EnsureBearer go. Outside a Mate the bearer stays
+the pool's own `API_TOKEN`, read as today. Whether the live env file
 carries the resolved value once that process ends is a platform fact to verify live before building;
 if it does, the 60 s poll goes too, and if it does not, its wait stays with the bound and miss named.
 
