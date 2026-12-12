@@ -359,7 +359,7 @@ func (r *changeDescriptionResult) handover(repo, head string, step workflow.Edit
 	case handedOver && current != nil &&
 		current.Standing.Draft != nil && current.Standing.Draft.Kind == hq.DraftReady:
 		r.DraftURLs = runningDraftURLs(readServers())
-		r.Message = fmt.Sprintf("Draft #%d is ready at %s. Tell the author about #%d as AGENTS.md's \"Words for the person\" says; Mate shows its address.", number, workflow.ShortEditHead(head), number)
+		r.Message = fmt.Sprintf("Draft #%d is ready at %s. Tell the author about #%d as AGENTS.md's \"Words for the person\" says; its card in Mate links to it, so never write its address.", number, workflow.ShortEditHead(head), number)
 		r.Message += " Leave the Draft's actions to the Mate app. End your turn."
 	case handedOver && current != nil:
 		r.Message = prefix + ". This version is already accepted. End your turn."
