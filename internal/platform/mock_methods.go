@@ -32,6 +32,19 @@ func (m *Mock) GetUserInfo(_ context.Context) (*UserInfo, error) {
 	return m.userInfo, nil
 }
 
+func (m *Mock) AccountVerified(_ context.Context, clientID string) (bool, error) {
+	if err := m.getError("AccountVerified"); err != nil {
+		return false, err
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	verified, ok := m.accountVerified[clientID]
+	if !ok {
+		return false, fmt.Errorf("mock: no verification configured for %s", clientID)
+	}
+	return verified, nil
+}
+
 func (m *Mock) BindOrg(clientID string) {
 	m.mu.Lock()
 	m.boundOrg = clientID

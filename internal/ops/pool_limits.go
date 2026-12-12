@@ -109,6 +109,7 @@ type poolUsage struct {
 	listed bool // the containers were listed
 	max    int  // the pool's maximum; 0 when the limits were not read
 	leased int  // containers reserved
+	held   int  // containers listed, leased or not
 	// yours are the agent-held leases among them, oldest activity first when it
 	// was read (byOldestActivity), by container number otherwise.
 	yours []LeaseView
@@ -151,6 +152,7 @@ func readPoolUsage(ctx context.Context, d LeaseDeps, rp *resolvedPool) poolUsage
 		}
 	} else {
 		u.listed = true
+		u.held = len(containers)
 		// Yours only while the orchestrator still renews the record's lease:
 		// a container another holder took is theirs, never read or named as
 		// yours; one it does not answer about is named, never read (DP-2).
@@ -216,8 +218,9 @@ func leasePoolFullError(ctx context.Context, d LeaseDeps, rp *resolvedPool, se *
 	pool := rp.svc.Name
 	u := readPoolUsage(ctx, d, rp)
 	atMaximum := se.AtServiceMaximum()
+	limit, capped := readAccountLimit(ctx, d, u, atMaximum)
 	if d.MateEnabled {
-		full := &LeasePoolFullError{pool: pool, usage: u, cause: se.Cause, atMaximum: atMaximum}
+		full := &LeasePoolFullError{pool: pool, usage: u, cause: se.Cause, atMaximum: atMaximum, limit: limit, capped: capped}
 		msg, advice := full.words(true)
 		full.PlatformError = platform.NewPlatformError(platform.ErrAPIError, msg, advice)
 		full.APICode, full.Cause = se.Reason, se
@@ -246,11 +249,16 @@ func leasePoolFullError(ctx context.Context, d LeaseDeps, rp *resolvedPool, se *
 		}
 	} else {
 		msg = fmt.Sprintf("Pool '%s' is full: %s%s%s. The orchestrator does not queue an acquire: one succeeds only after a lease is released", pool, u.leasedNote(), u.holdersNote(), u.stuckNote(pool))
+		if capped {
+			msg += ". " + strings.TrimSuffix(limit.why(pool, u.max), ".")
+		}
 		if stuck := u.stuckAdvice(pool); stuck != "" {
 			advice = append(advice, stuck)
 		}
 		var raise string
 		switch {
+		case capped:
+			raise = strings.TrimSuffix(limit.lift(), ".")
 		case u.max >= devsup.PoolContainerCeiling:
 			raise = fmt.Sprintf("Raising maxContainers will not help: the pool's maximum is already %d, the most a pool holds", devsup.PoolContainerCeiling)
 		case u.max > 0:
@@ -258,11 +266,12 @@ func leasePoolFullError(ctx context.Context, d LeaseDeps, rp *resolvedPool, se *
 		default:
 			raise = fmt.Sprintf("raise the pool's maxContainers (zerops_scale serviceHostname=%q) if it is below %d, the most a pool holds", pool, devsup.PoolContainerCeiling)
 		}
-		if u.max < devsup.PoolContainerCeiling {
+		raisable := !capped && u.max < devsup.PoolContainerCeiling
+		if raisable {
 			raise += poolRaiseNote
 		}
 		switch {
-		case len(u.yours) > 0 && u.max < devsup.PoolContainerCeiling:
+		case len(u.yours) > 0 && raisable:
 			advice = append(advice, release+", or "+raise)
 		case release != "":
 			advice = append(advice, release, capitalize(raise))
@@ -273,7 +282,7 @@ func leasePoolFullError(ctx context.Context, d LeaseDeps, rp *resolvedPool, se *
 	out := platform.NewPlatformError(platform.ErrAPIError, msg, strings.Join(advice, ". ")+".")
 	out.APICode = se.Reason
 	out.Cause = se
-	return &LeasePoolFullError{PlatformError: out, pool: pool, usage: u, cause: se.Cause, atMaximum: atMaximum}
+	return &LeasePoolFullError{PlatformError: out, pool: pool, usage: u, cause: se.Cause, atMaximum: atMaximum, limit: limit, capped: capped}
 }
 
 // leasedNote says how many containers are leased, out of the maximum when it
