@@ -390,7 +390,51 @@ func FetchVersionRuntimeLogs(ctx context.Context, client platform.Client, fetche
 			lines = append(lines, e.Message)
 		}
 	}
+	if len(lines) == 0 {
+		lines = newestContainerLines(entries, since, created)
+	}
 	return lines, nil
+}
+
+// containerClockSkew bounds how early a container may stamp its first line
+// before the platform's creation anchor and still be the version's container.
+const containerClockSkew = time.Minute
+
+// newestContainerLines reads the version's container when no container began
+// after its creation anchor: the container clock can stamp a container's first
+// lines a moment before the platform's anchor. The version's container is then
+// the one that logged since the anchor and began last, within containerClockSkew
+// of it; a container serving before that stays out.
+func newestContainerLines(entries, since []platform.LogEntry, created time.Time) []string {
+	first := map[string]time.Time{}
+	for _, e := range entries {
+		at, err := time.Parse(time.RFC3339, e.Timestamp)
+		if err != nil {
+			continue
+		}
+		if seen, ok := first[e.ContainerID]; !ok || at.Before(seen) {
+			first[e.ContainerID] = at
+		}
+	}
+	newest, found := "", false
+	for _, e := range since {
+		if first[e.ContainerID].Before(created.Add(-containerClockSkew)) {
+			continue
+		}
+		if !found || first[e.ContainerID].After(first[newest]) {
+			newest, found = e.ContainerID, true
+		}
+	}
+	if !found || newest == "" {
+		return nil
+	}
+	var lines []string
+	for _, e := range entries {
+		if e.ContainerID == newest {
+			lines = append(lines, e.Message)
+		}
+	}
+	return lines
 }
 
 func messagesOf(entries []platform.LogEntry) []string {

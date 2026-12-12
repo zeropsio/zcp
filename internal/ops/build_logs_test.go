@@ -370,6 +370,30 @@ func TestFetchRuntimeLogs_AnchoredToContainerCreationStart(t *testing.T) {
 	}
 }
 
+// witness: internal/ops/build_logs.go | if !found || first[e.ContainerID].After(first[newest]) { → if !found || first[e.ContainerID].Before(first[newest]) {
+func TestFetchVersionRuntimeLogs_VBLSkew_AContainerStampedBeforeItsCreationIsRead(t *testing.T) {
+	t.Parallel()
+
+	creation := time.Date(2026, 12, 12, 21, 22, 34, 0, time.UTC)
+	mock := platform.NewMock().WithLogAccess(&platform.LogAccess{URL: "https://logs"})
+	fetcher := newRecordingLogFetcher([]platform.LogEntry{
+		{Timestamp: "2026-12-12T21:10:00Z", Facility: "local0", ContainerID: "serving", Message: "serving container starts"},
+		{Timestamp: "2026-12-12T21:19:40Z", Facility: "local0", ContainerID: "previous", Message: "previous container starts"},
+		{Timestamp: "2026-12-12T21:20:02Z", Facility: "local0", ContainerID: "previous", Message: "previous container stops"},
+		{Timestamp: "2026-12-12T21:27:40Z", Facility: "local0", ContainerID: "serving", Message: "Error: the version still serving"},
+		{Timestamp: "2026-12-12T21:22:32Z", Facility: "local0", ContainerID: "version", Message: "version container starts"},
+		{Timestamp: "2026-12-12T21:27:36Z", Facility: "local0", ContainerID: "version", Message: "i: line 1: exec: gunicorn: not found"},
+	})
+
+	lines, err := FetchVersionRuntimeLogs(context.Background(), mock, fetcher, "proj-1", "stage-1", creation)
+	if err != nil {
+		t.Fatalf("FetchVersionRuntimeLogs: %v", err)
+	}
+	if len(lines) != 2 || lines[1] != "i: line 1: exec: gunicorn: not found" {
+		t.Errorf("runtime lines = %q, want the version container's two lines", lines)
+	}
+}
+
 func TestFetchBuildLogs_GetProjectLogError_ReturnsNil(t *testing.T) {
 	t.Parallel()
 

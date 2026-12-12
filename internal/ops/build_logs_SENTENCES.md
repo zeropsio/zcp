@@ -2,3 +2,4 @@
 - VBL-2 — A platform read error stays distinct from a successful empty log. Breaks: an agent mistakes an unavailable log for a missing one.
 - VBL-3 — A public stage host resolves through its own routing before its version is read. Breaks: an agent reads a different stage's build.
 - VBL-DIRECT — The latest build log uses build alerts from the direct version's stack even when the version search is unavailable. Tagged output remains readable without stack metadata.
+- VBL-SKEW — A deploy-failed version's runtime log is read from its own container even when the container clock stamps its first lines before the platform's creation anchor; a container that only logged before the anchor stays out. Breaks: a failed stage check names its readiness check instead of the runtime line that says why.
