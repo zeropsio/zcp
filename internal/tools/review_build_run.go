@@ -685,6 +685,12 @@ func (r *previewRun) observe(ctx context.Context, part *previewPart, view previe
 		return part.wait(seenNothing, "could not read the preview's candidate")
 	}
 	if found.seen == seenAbsent && part.state == partUnread && r.adopts(part.binding) {
+		// A stop asked just before (the preview pass, or a person) still
+		// shows the service ACTIVE: wait it out and read the status it left,
+		// so a stopped preview is started before its probe (RB-SETTLE).
+		if settled, ready := r.settle(ctx, part); !ready {
+			return settled
+		}
 		if adopted, ok := r.adopt(ctx, part, svc); ok {
 			read, found = adopted.svc, adopted.found
 		}

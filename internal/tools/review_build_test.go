@@ -2324,6 +2324,60 @@ func TestPreviewStage_RBAdopt_AcceptReusesTheStageChecksCandidate(t *testing.T) 
 	}
 }
 
+// previewStopEnding shows the stopped status only once the run read the stop
+// as ended, as Zerops does while a stop runs.
+type previewStopEnding struct{ previewStopping }
+
+func (p previewStopEnding) GetProjectProcessesDirect(ctx context.Context, projectID string) ([]platform.Process, error) {
+	return p.previewProject.GetProjectProcessesDirect(ctx, projectID)
+}
+
+func (p previewStopEnding) GetProcess(ctx context.Context, id string) (*platform.Process, error) {
+	process, err := p.previewProject.GetProcess(ctx, id)
+	if err == nil && process != nil && process.Status == platform.ProcessStatusFinished {
+		p.read.Store(true)
+	}
+	return process, err
+}
+
+// witness: internal/tools/review_build_run.go | 		if settled, ready := r.settle(ctx, part); !ready { → 		if settled, ready := seenNothing, true; !ready {
+func TestPreviewStage_RBSettle_AnAcceptWaitsOutTheStopBeforeItAdopts(t *testing.T) {
+	t.Parallel()
+	checked := ops.AppVersionName(previewCandidateName(previewStageCheckID(previewTestRun(t, previewTestDeps(t), &previewReport{}, reviewTestSource{}).repos), hqtest.PreviewMain, hqtest.PreviewHead))
+	d := previewTestDeps(t)
+	service := previewTestPreview()
+	service.Ports = nil
+	service.Status = platform.ServiceStatusActive
+	service.ActiveAppVersion = &platform.ActiveAppVersionDigest{ID: "checked"}
+	stop := platform.Process{ID: "stop-1", ActionName: "stack.stop", Status: platform.ProcessStatusRunning, Created: time.Now().Add(-time.Second).Format(time.RFC3339Nano),
+		ServiceStacks: []platform.ServiceStackRef{{ID: service.ID}}}
+	ended := stop
+	ended.Status = platform.ProcessStatusFinished
+	mock := previewTestServices(d.client.(*platform.Mock), service).
+		WithServiceAppVersions("preview", []platform.AppVersionEvent{{ID: "checked", Status: "ACTIVE"}}).
+		WithAppVersionEvents([]platform.AppVersionEvent{{ID: "checked", Name: checked, ServiceStackID: "preview"}}).
+		WithProjectProcesses([]platform.Process{stop}).WithProcess(&ended).
+		WithError("CreateAppVersion", errors.New("must not create a version"))
+	project := &previewProject{Mock: mock}
+	d.client = previewStopEnding{previewStopping{previewProject: project, status: platform.ServiceStatusStopped, read: &atomic.Bool{}}}
+	report := previewReport{hq: previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
+		_, answer := previewAnswerProgress(t, req)
+		return answer, nil
+	}), buildID: "build-1", last: hq.PreviewBuildProgress{TakeID: "take-1"}}
+	run := previewTestRun(t, d, &report, reviewTestSource{yaml: "zerops:\n  - setup: api\n"})
+	run.work.build.Origin = hq.PreviewBuildAccept
+	part, _, err := previewTestPass(t, &run, previewTestBinding(), partUnread)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := project.seen(), []string{"start preview"}; !slices.Equal(got, want) {
+		t.Errorf("an Accept adopting during a stop: the preview saw %q, want %q", got, want)
+	}
+	if part.AppVersionID != "checked" {
+		t.Errorf("the checked candidate was not adopted: %+v", part)
+	}
+}
+
 // witness: internal/tools/review_build_run.go | return pinnedSource{DeploySource: r.plain, commit: b.main} → return r.plain
 // witness: internal/tools/review_build_run.go | return s.DeploySource.Open(ctx, repository, s.commit) → return s.DeploySource.Open(ctx, repository, "")
 func TestPreviewStage_RBCallerMain_ACallerIsReadAtItsMain(t *testing.T) {
