@@ -27,6 +27,12 @@ func leaseBranchReleaseFor(client platform.Client, projectID, stateDir string, m
 		return nil
 	}
 	deps := LeaseDepsFor(client, projectID, stateDir, ops.NewSwarmFactory(&http.Client{Timeout: ops.LeaseCallTimeout}), mounter, ssh, rt)
+	return settledRelease(deps)
+}
+
+// settledRelease is the terminal-change release over deps.
+func settledRelease(deps ops.LeaseDeps) leaseBranchRelease {
+	stateDir := deps.StateDir
 	return func(ctx context.Context, repo, branch, head string, confirm func([]ops.LeaseTargetInfo) bool) (ops.LeaseChange, error) {
 		change, err := ops.LeaseReleaseGroupAtHead(ctx, deps, repo, branch, head, confirm)
 		forgetLeaseSessions(stateDir, releasedAliases(change.Leases))
@@ -109,7 +115,7 @@ func releaseSettledLeases(
 		})
 		if !confirmed {
 			if pool, asleep := ops.PoolAsleep(err); asleep {
-				lines = append(lines, fmt.Sprintf("repository %q: branch %q was %s at %.12s; its copies stay while pool %s sleeps, and a pass after its next use releases them",
+				lines = append(lines, fmt.Sprintf("repository %q: branch %q was %s at %.12s; its copies stay while pool %s sleeps, and the next acquire from it releases them",
 					group.repo, group.branch, answer.State, head, pool))
 				continue
 			}
@@ -254,4 +260,29 @@ func pruneSettledBranches(ctx context.Context, d devGitDeps, address string, rea
 		return fmt.Errorf("prune local refs: %w", err)
 	}
 	return nil
+}
+
+// acquireSettlement is an acquire's settlement before it reserves (DP-34):
+// the same judgement the Mate service makes at a change's end, over a fresh
+// read of the Mate's state, every group but the acquired branch's own, which
+// the acquire reuses.
+func acquireSettlement(deps ops.LeaseDeps, rt runtime.Info) func(ctx context.Context, repo, branch string) {
+	release := settledRelease(deps)
+	read := func(parts ...hq.MatePart) hq.MateRead { return hqIdentity(rt).ReadMate(parts...) }
+	return func(ctx context.Context, repo, branch string) {
+		releaseSettledLeases(ctx, deps.StateDir, read(hq.MatePartRepos, hq.MatePartChanges, hq.MatePartInventoryBranches), func() hq.MateRead {
+			return read(hq.MatePartInventoryBranches)
+		}, releaseOthers(release, repo, branch))
+	}
+}
+
+// releaseOthers is release refusing repo's branch as one it holds no lease of,
+// so the settlement passes it by in silence.
+func releaseOthers(release leaseBranchRelease, repo, branch string) leaseBranchRelease {
+	return func(ctx context.Context, groupRepo, groupBranch, head string, confirm func([]ops.LeaseTargetInfo) bool) (ops.LeaseChange, error) {
+		if groupBranch == branch && topology.SameRepoURL(groupRepo, repo) {
+			return ops.LeaseChange{}, ops.ErrNoLeaseOfBranch
+		}
+		return release(ctx, groupRepo, groupBranch, head, confirm)
+	}
 }

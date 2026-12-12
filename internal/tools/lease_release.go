@@ -53,6 +53,9 @@ func leaseDepsIn(deps ops.LeaseDeps, rt runtime.Info) ops.LeaseDeps {
 		if relayed, err := hqRelayed(deps.SSH, &http.Client{Timeout: hqCallTimeout}, rt); err == nil {
 			deps.HQGit = relayed
 		}
+		if rt.InContainer && deps.SettleEnded == nil {
+			deps.SettleEnded = acquireSettlement(deps, rt)
+		}
 	}
 	return deps
 }

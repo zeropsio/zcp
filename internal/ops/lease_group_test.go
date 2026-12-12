@@ -1546,3 +1546,27 @@ func TestLeaseReleaseGroup_NothingToRelease_Refused(t *testing.T) {
 		})
 	}
 }
+
+// witness: internal/ops/lease_group.go | 		d.SettleEnded(ctx, repoURL, branch) → 		_ = branch
+func TestLeaseAcquireGroup_SettlesEndedChangesBeforeItReserves(t *testing.T) {
+	t.Parallel()
+	gf := newGroupFixture(t)
+	var settled []string
+	gf.deps.SettleEnded = func(_ context.Context, repo, branch string) {
+		gf.hq.mu.Lock()
+		gf.web.mu.Lock()
+		n := gf.hq.acquires + gf.web.acquires
+		gf.web.mu.Unlock()
+		gf.hq.mu.Unlock()
+		if n != 0 {
+			t.Errorf("settled after %d reservations, want before any", n)
+		}
+		settled = append(settled, repo+" "+branch)
+	}
+	if _, err := LeaseAcquireGroup(context.Background(), gf.deps, []string{groupHQPool, groupWebPool}, testRepo, "feat"); err != nil {
+		t.Fatalf("LeaseAcquireGroup: %v", err)
+	}
+	if len(settled) != 1 || !strings.HasSuffix(settled[0], " feat") {
+		t.Errorf("settled %v, want one settlement naming the acquired branch", settled)
+	}
+}

@@ -2888,7 +2888,7 @@ by a press.
   The mark is the modification time of `<state dir>/pools/<pool>.used`, which outlives zcp's
   service. The release zcp makes itself once HQ settles a branch (`docs/spec-workflows.md` §8
   DP-34) is nobody's use: it neither marks nor wakes, and while one of the group's pools sleeps it
-  waits for a pass after that pool's next use.
+  waits for that pool's next acquire, which wakes it and settles before it reserves.
 - **Waking.** Only a press wakes a pool: a use; a turn starting (a replacement of the state file whose
   `turn.running` is true where the one before was not, or whose `at` moved while true), which wakes
   every stopped pool of the Mate's parts; and a person opening a Draft whose `open` is its dev copy,

@@ -212,6 +212,13 @@ func leaseAcquireGroup(ctx context.Context, d LeaseDeps, pools []string, repo, b
 		}
 		return LeaseAcquireOutcome{}, unresolvedRepoRefusal(services, pools, err)
 	}
+	// The copies of changes HQ answers merged or closed go back before
+	// anything is reserved, by the one settlement judgement (DP-34): the
+	// pools are awake now, so a release a sleeping pool held back runs at its
+	// use, and a full pool never counts a settled copy as taken.
+	if d.SettleEnded != nil {
+		d.SettleEnded(ctx, repoURL, branch)
+	}
 	app, hqRepo, onHQ := hq.RepoOfURL(d.hqAddress(), repoURL)
 	var placement *hq.RepoRef
 	if onHQ {
@@ -1540,7 +1547,7 @@ func LeaseReleaseGroupConfirmed(ctx context.Context, d LeaseDeps, repo, branch s
 // It is the release zcp makes itself once HQ settles the branch (DP-34), which
 // nobody pressed: it neither marks a pool used nor wakes one (DP-43), and a
 // group whose pool sleeps is refused (PoolAsleep) before anything is read, to
-// be released at a pass after the pool's next use.
+// be released by the next acquire from that pool, which wakes it.
 func LeaseReleaseGroupAtHead(ctx context.Context, d LeaseDeps, repo, branch, head string, confirm func([]LeaseTargetInfo) bool) (LeaseChange, error) {
 	if confirm == nil || !topology.IsCommitID(head) {
 		return LeaseChange{}, errors.New("release settled branch: confirmation and a commit ID are required")
@@ -1588,7 +1595,7 @@ func refuseSleepingPool(ctx context.Context, d LeaseDeps, group []leaseRecord) e
 		if svc, err := d.Client.GetService(ctx, r.PoolServiceID); err == nil && svc != nil && poolStopped(svc.Status) {
 			refusal := platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 				fmt.Sprintf("Pool '%s' sleeps, and a release nobody asked for wakes no pool", r.PoolHostname),
-				"A pass after the pool's next use releases the branch's copies")
+				"The next acquire from the pool releases the branch's copies")
 			refusal.Cause = &poolAsleepError{pool: r.PoolHostname}
 			return refusal
 		}
