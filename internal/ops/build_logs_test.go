@@ -370,7 +370,7 @@ func TestFetchRuntimeLogs_AnchoredToContainerCreationStart(t *testing.T) {
 	}
 }
 
-// witness: internal/ops/build_logs.go | if !found || first[e.ContainerID].After(first[newest]) { → if !found || first[e.ContainerID].Before(first[newest]) {
+// witness: internal/ops/build_logs.go | lines = newestContainerLines(entries, since, created) → lines = nil
 func TestFetchVersionRuntimeLogs_VBLSkew_AContainerStampedBeforeItsCreationIsRead(t *testing.T) {
 	t.Parallel()
 
