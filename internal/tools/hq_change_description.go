@@ -507,9 +507,9 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	if refusal := describeTitleRefusal(title); refusal != nil {
 		return convertError(refusal, WithRecoveryStatus()), nil, nil
 	}
-	if input.ExpectedHead != "" && !topology.IsCommitID(input.ExpectedHead) {
+	if input.ExpectedHead != "" && !topology.IsCommitRef(input.ExpectedHead) {
 		return convertError(platform.NewPlatformError(platform.ErrInvalidParameter,
-			"expectedHead must be a full Git commit ID.", "Pass the commit you pushed for this draft."), WithRecoveryStatus()), nil, nil
+			"expectedHead must be a Git commit ID, whole or abbreviated to at least 7 hex digits.", "Pass the commit you pushed for this draft."), WithRecoveryStatus()), nil, nil
 	}
 	target, err := resolveChangeTarget(stateDir, changeAsk{Service: input.Service, Branch: input.Branch, Verb: changeVerbDescribe})
 	if err != nil {
@@ -524,7 +524,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 			return convertError(err, WithRecoveryStatus()), nil, nil
 		}
 	}
-	if input.ExpectedHead != "" && workcopy.head != input.ExpectedHead {
+	if input.ExpectedHead != "" && !topology.NamesCommit(workcopy.head, input.ExpectedHead) {
 		return convertError(platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 			fmt.Sprintf("The addressed copy moved from %s to %s before it could be described.", input.ExpectedHead, workcopy.head),
 			"Run zcp where to find the requested revision. Describe it only on its own pushed branch."), WithRecoveryStatus()), nil, nil

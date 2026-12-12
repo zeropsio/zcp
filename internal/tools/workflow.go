@@ -82,7 +82,7 @@ type WorkflowInput struct {
 	Task        string                     `json:"task,omitempty"        jsonschema:"For action=open-change: the Board task id Mate gave you, only when this Draft does that task's work; omit for any other work."`
 	Force       FlexBool                   `json:"force,omitempty"       jsonschema:"Discard-and-replace flag for action=start workflow=develop. Required when the active session's services include a CloseDeployMode ∈ {manual, unset} and the new intent differs — auto-close cannot fire on those services, so the prior session needs an explicit close (or a force-discard via this flag) before a fresh session takes over (deploy-decomp P6 §3.4 Scenario D). action=retire: leave the unsaved work wouldDestroy names, once the person agreed by name."`
 
-	ExpectedHead string `json:"expectedHead,omitempty" jsonschema:"For describe-change: the full pushed commit the description is for. Refuses when the addressed copy has moved."`
+	ExpectedHead string `json:"expectedHead,omitempty" jsonschema:"For describe-change: the pushed commit the description is for, whole or abbreviated as git prints it. Refuses when the addressed copy has moved."`
 	// Shoot is the pages of the Draft describe-change pictures itself
 	// (hq_change_shoot.go).
 	Shoot []DraftShot `json:"shoot,omitempty" jsonschema:"For describe-change: pages of the Draft for zcp to picture with its own browser where the Draft's copy serves it, at most 4, each {path, caption}; each picture is appended to the description as ![caption](shot-N). A page that does not answer refuses the describe, naming it and why."`
