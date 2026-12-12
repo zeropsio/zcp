@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -59,9 +60,16 @@ func requestDevZCP(path string) int {
 		fmt.Fprintln(os.Stderr, "update: "+devPinMissing)
 		return 1
 	}
+	// An upload (scp, mktemp) carries no exec bit: the version is read from an executable copy, so any file works.
+	exe, err := executableCopy(path)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "update: %v\n", err)
+		return 1
+	}
+	defer os.Remove(exe)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, path, "version").Output()
+	out, err := exec.CommandContext(ctx, exe, "version").Output()
 	fields := strings.Fields(string(out))
 	if err != nil || len(fields) < 2 {
 		fmt.Fprintf(os.Stderr, "update: %s answers no version (%q, %v)\n", path, strings.TrimSpace(string(out)), err)
@@ -89,6 +97,31 @@ func requestDevMate(tarball string) int {
 		return 1
 	}
 	return requestUpdate(update.WhatMate, v)
+}
+
+// executableCopy copies path into a private temporary file with the exec bit set and returns its path.
+func executableCopy(path string) (string, error) {
+	src, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer src.Close()
+	dst, err := os.CreateTemp("", "zcp-dev-*")
+	if err != nil {
+		return "", err
+	}
+	_, err = io.Copy(dst, src)
+	if cerr := dst.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Chmod(dst.Name(), 0o700)
+	}
+	if err != nil {
+		os.Remove(dst.Name())
+		return "", fmt.Errorf("copy %s: %w", path, err)
+	}
+	return dst.Name(), nil
 }
 
 // isFile says whether path names a regular file: a build to place, not a version.

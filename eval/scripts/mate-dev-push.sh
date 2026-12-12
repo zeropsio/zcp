@@ -93,7 +93,7 @@ hand_over() {
   tmp="$(remote 'mktemp /tmp/mate-dev-push.XXXXXX')"
   [[ "$tmp" =~ ^/tmp/mate-dev-push\.[A-Za-z0-9]+$ ]] || { echo "invalid upload path: $tmp" >&2; exit 1; }
   scp "${SSH_OPTS[@]}" "$artifact" "$REMOTE_HOST:$tmp" >&2
-  out="$(remote "$verb $(shell_quote "$tmp"); rc=\$?; rm -f $(shell_quote "$tmp"); exit \$rc")" || { echo "$verb failed: $out" >&2; exit 1; }
+  out="$(remote "chmod 0755 $(shell_quote "$tmp") && $verb $(shell_quote "$tmp"); rc=\$?; rm -f $(shell_quote "$tmp"); exit \$rc")" || { echo "$verb failed: $out" >&2; exit 1; }
   echo "$out" >&2
 }
 
