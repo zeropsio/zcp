@@ -179,14 +179,14 @@ func RegisterAppPropose(srv *mcp.Server, httpClient hq.Doer, projectID string, r
 
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "zerops_propose_release",
-		Description: "Only when the person asks to release, or to put what is merged live: proposes it as a card showing what goes out; a person releases with their own access. Never by yourself after a merge: say the change is merged and waits for a release. Releases nothing, and says when nothing waits. Afterwards read zerops_observe action=deployments for the outcome.",
+		Description: "Only when the person asks to release, or to put what is merged live: proposes it as a card showing what goes out; a person releases with their own access. Never by yourself after a merge: say the change is merged and waits for a release. Releases nothing, and says when nothing waits or the application has no production yet. Afterwards read zerops_observe action=deployments for the outcome.",
 		Annotations: orgPropose("Propose a release"),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in AppProposeReleaseInput) (*mcp.CallToolResult, any, error) {
-		offer, application, err := src.releaseOffer(ctx)
+		offer, application, noProduction, err := src.releaseOffer(ctx)
 		if err != nil {
 			return convertError(err), nil, nil
 		}
-		result, err := ops.ProposeRelease(projectID, application, uuid.NewString, offer, in.Reason)
+		result, err := ops.ProposeRelease(projectID, application, uuid.NewString, offer, noProduction, in.Reason)
 		// The card is the person's to see, and in an application that limits
 		// who merges the release may not be theirs to press.
 		if result != nil {
@@ -324,21 +324,23 @@ func (a observedApp) ProductionTier(ctx context.Context) (ops.ProductionTier, er
 }
 
 // releaseOffer reads the release HQ says waits for the person, nil
-// when nothing waits, and
-// the name the ask is made under: the application's, else this project's.
-func (a observedApp) releaseOffer(ctx context.Context) (*ops.ReleaseOfferParams, string, error) {
+// when nothing waits, the name the ask is made under (the application's,
+// else this project's) and whether HQ's facts say the application has no
+// production yet (nothingLive; an unread fact says it has one).
+func (a observedApp) releaseOffer(ctx context.Context) (*ops.ReleaseOfferParams, string, bool, error) {
 	client, err := a.keyed()
 	if err != nil {
-		return nil, "", err
+		return nil, "", false, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, hqCallTimeout)
 	defer cancel()
 	o, err := client.ReleaseOffer(ctx)
 	if err != nil {
-		return nil, "", hqUnread("whether anything waits for release", err)
+		return nil, "", false, hqUnread("whether anything waits for release", err)
 	}
 	state, err := client.ReadMate(hq.MatePartApp).State()
 	application := a.rt.ProjectName
+	noProduction := err == nil && nothingLive(state)
 	if err == nil {
 		// An unread name labels the ask with this project's.
 		if name, nameErr := state.AppName(); nameErr == nil && name != nil && strings.TrimSpace(*name) != "" {
@@ -349,5 +351,5 @@ func (a observedApp) releaseOffer(ctx context.Context) (*ops.ReleaseOfferParams,
 	if o != nil {
 		offer = &ops.ReleaseOfferParams{Head: o.Head, Suggestion: o.Suggestion}
 	}
-	return offer, application, nil
+	return offer, application, noProduction, nil
 }

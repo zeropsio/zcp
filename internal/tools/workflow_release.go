@@ -305,7 +305,7 @@ func hqReleaseHandoff(rt runtime.Info, stateDir string) *mcp.CallToolResult {
 		"status":   "release-person-required",
 		"message":  "A release is a person's action in Mate. HQ Core creates the application's release; this tool cannot push release tags to HQ.",
 		"pipeline": pipeline,
-		"nextStep": nextStep + " While the application has no production, Put it live on the project's card merges what waits, makes production and releases to it in one press. With a production, Release in the conversation's header shows what goes out, and " + press + " Release with the version shown. If something blocks it, Mate names what needs doing first. Nothing has been released by this tool. Once it is live, Mate tells you production's address: from then on that is the app, and yours is only their preview.",
+		"nextStep": nextStep + " While the application has no production, " + ops.PutItLive + ". With a production, Release in the conversation's header shows what goes out, and " + press + " Release with the version shown. If something blocks it, Mate names what needs doing first. Nothing has been released by this tool. Once it is live, Mate tells you production's address: from then on that is the app, and yours is only their preview.",
 	}
 	if open := releaseOpenChangesWords(rt, stateDir); open != "" {
 		answer["openChanges"] = open
