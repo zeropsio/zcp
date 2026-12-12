@@ -36,7 +36,7 @@ included.
 `next.args.content`; pass it as it is, inside a develop task (an import needs
 one). The stanza names the pool `<stem>pool` — the dev hostname without its
 `dev` suffix — unless you pass `pool="<hostname>"`; pass the same `pool` on
-every later call. It holds `swarm@1`, `minContainers: 0`, `maxContainers: 3`,
+every later call. It holds `swarm@1`, `minContainers: 0`, `maxContainers: 10`,
 `enableSubdomainAccess: true` — each lease's preview is the pool's subdomain on
 its preview port — unless the dev service's public access was switched off,
 the dev service's own `verticalAutoscaling`, and `sshIsolation` in the pool's
@@ -169,7 +169,7 @@ carries `image`: the checks of the setup in the checkout's latest commit
 | `preview-ports` | every port from `previewPortBase + 1` to `previewPortBase + maxContainers` in `run.ports`, each with `httpSupport: true` |
 | `service` | with several parts, each dev server in `.zcp/dev-servers.json` names its part's pool as `"service"`: a pool's container runs the servers naming its pool and those naming none |
 
-A complete pool setup for a Node part whose pool holds three containers, with
+A complete pool setup for a Node part whose pool holds ten containers, the most a pool holds, with
 `"previewPortBase": 4000` in `.zcp/dev-servers.json`:
 
 ```yaml
@@ -188,6 +188,20 @@ zerops:
         - port: 4002
           httpSupport: true
         - port: 4003
+          httpSupport: true
+        - port: 4004
+          httpSupport: true
+        - port: 4005
+          httpSupport: true
+        - port: 4006
+          httpSupport: true
+        - port: 4007
+          httpSupport: true
+        - port: 4008
+          httpSupport: true
+        - port: 4009
+          httpSupport: true
+        - port: 4010
           httpSupport: true
       prepareCommands:
         - sudo sh -c 'u=https://github.com/zeropsio/zcp/releases/latest/download/zcp-devsup-linux-amd64; f=/usr/local/bin/zcp-devsup; if command -v curl >/dev/null; then curl -fsSL "$u" -o "$f"; else wget -qO "$f" "$u"; fi && chmod 0755 "$f"'
