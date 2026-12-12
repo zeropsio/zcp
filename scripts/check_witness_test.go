@@ -396,6 +396,31 @@ func TestSpan_DropsLineBeforeWhyParagraph_Approves(t *testing.T) {
 	}
 }
 
+// witness: scripts/check-witness.go | maps.Copy(dropped, titles(via)) → _ = via
+func TestSpan_WGPush_CaseAPushAddedThenADroppedPushLostNeedsATrailer(t *testing.T) {
+	g := fixtureRepo(t, "via")
+	write(t, g.root, "calc/calc_test.go", "package calc\n\nimport \"testing\"\n\n// witness: calc/calc.go | return n * 2 → return n * 3\nfunc TestDouble(t *testing.T) {}\n\n// witness: calc/calc.go | n * 2 → n / 2\nfunc TestHalf(t *testing.T) {}\n")
+	gitIn(t, g, "commit", "-q", "-am", "test: add TestHalf")
+	gitIn(t, g, "tag", "-f", "pushed")
+	gitIn(t, g, "checkout", "-q", "root", "--", "calc/calc_test.go")
+	gitIn(t, g, "commit", "-q", "-am", "test: lose TestHalf")
+	// Neither end of the range holds TestHalf; the push that ended on "pushed" did.
+	in, _, err := g.span(t.Context(), "root", "HEAD", "pushed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if problems := check(in); !problemWith(problems, "Dropped test TestHalf needs Drops-test") {
+		t.Fatalf("want TestHalf's drop refused, got %q", problems)
+	}
+	gitIn(t, g, "commit", "-q", "--allow-empty", "-m", "test: approve dropping TestHalf\n\nDrops-test: TestHalf — dead")
+	if in, _, err = g.span(t.Context(), "root", "HEAD", "pushed"); err != nil {
+		t.Fatal(err)
+	}
+	if problems := check(in); len(problems) != 0 {
+		t.Fatalf("want a later trailer to approve the drop, got %q", problems)
+	}
+}
+
 // witness: scripts/check-witness.go | if f.e2e { → if false {
 func TestNewWitnesses_E2ETaggedFile_StaticCheckOnly(t *testing.T) {
 	witnessed := "\n\nimport \"testing\"\n\n// witness: calc/calc.go | return n * 2 → return n * 3\nfunc TestDouble(t *testing.T) {}\n"

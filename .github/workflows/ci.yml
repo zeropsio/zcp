@@ -257,21 +257,20 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          # The range runs back to the last proven commit, at most the last release.
+          # The range runs back to the last proven commit, at most 200 first-parent commits.
           fetch-depth: 0
 
       - uses: actions/setup-go@v6
         with:
           go-version-file: "go.mod"
 
-      - name: Commits since the last release
+      - name: Commits before this one
         id: since
         if: github.event_name != 'pull_request'
         run: |
           set -euo pipefail
-          release=$(git rev-parse "$(git describe --tags --abbrev=0 --match 'v*' HEAD^)^{commit}")
-          echo "release=$release" >> "$GITHUB_OUTPUT"
-          echo "ancestors=$(git rev-list --first-parent --max-count=200 "$release..HEAD^" | tr '\n' ' ')" >> "$GITHUB_OUTPUT"
+          echo "ancestors=$(git rev-list --first-parent --max-count=201 HEAD^ | tr '\n' ' ')" >> "$GITHUB_OUTPUT"
+          echo "tags=$(git for-each-ref --merged HEAD^ --format='%(*objectname)%(objectname)' 'refs/tags/v*' | cut -c1-40 | tr '\n' ' ')" >> "$GITHUB_OUTPUT"
 
       - name: Last proven commit
         id: proven
@@ -279,19 +278,23 @@ jobs:
         uses: actions/github-script@v7
         env:
           ANCESTORS: ${{ steps.since.outputs.ancestors }}
-          RELEASE: ${{ steps.since.outputs.release }}
+          TAGS: ${{ steps.since.outputs.tags }}
           BRANCH: ${{ github.ref_type == 'tag' && 'main' || github.ref_name }}
         with:
           script: |
-            const { witnessBase } = require('./.github/scripts/witness-base.cjs');
-            const { ANCESTORS, RELEASE, BRANCH } = process.env;
-            const base = await witnessBase(github, context.repo, { ancestors: ANCESTORS.split(' ').filter(Boolean),
-              fallback: RELEASE, branch: BRANCH, warn: core.warning });
-            core.info(`Witness range: ${base}..${context.sha}`);
+            const { witnessRange } = require('./.github/scripts/witness-base.cjs');
+            const { ANCESTORS, TAGS, BRANCH } = process.env;
+            const words = value => value.split(' ').filter(Boolean);
+            const { base, pushes } = await witnessRange(github, context.repo, { ancestors: words(ANCESTORS),
+              tags: words(TAGS), branch: BRANCH, warn: core.warning });
+            core.info(`Witness range: ${base}..${context.sha}, pushes inside: ${pushes.join(' ') || 'none'}`);
             core.setOutput('base', base);
+            core.setOutput('vias', pushes.map(sha => `--via ${sha}`).join(' '));
 
-      # A pull request's range is its own; witness-base.cjs reads this step's name as proof.
+      # A pull request's range is its own; witness-base.cjs reads this job's and this step's names as proof.
       - name: Witness lines
         env:
           BASE: ${{ github.event.pull_request.base.sha || steps.proven.outputs.base }}
-        run: go run scripts/check-witness.go --base "$BASE" --head "$GITHUB_SHA" --units
+          VIAS: ${{ steps.proven.outputs.vias }}
+        # VIAS holds only --via and commit hashes, split into words on purpose.
+        run: go run scripts/check-witness.go --base "$BASE" --head "$GITHUB_SHA" $VIAS --units

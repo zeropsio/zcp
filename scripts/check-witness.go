@@ -32,6 +32,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -280,7 +281,12 @@ type input struct {
 	touched   map[string]bool
 	owner     func(path string) ([]byte, bool)
 	// drops enables the trailer rules over commits (range mode).
-	drops   bool
+	drops bool
+	// vias hold the test files at revisions inside the range that an earlier push ended
+	// on, changed since base: a case one of them held and head lacks is a drop too.
+	// viaHead holds those files at head that head does not hold already.
+	vias    []map[string]testFile
+	viaHead map[string]testFile
 	commits []commit
 	// unitKeys enables admission of new top-level cases only to named units.
 	unitKeys map[string]bool
@@ -403,7 +409,13 @@ func check(in input) []string {
 			baseCount, headCount))
 	}
 	if in.drops {
-		problems = append(problems, in.dropProblems(before, after)...)
+		dropped := maps.Clone(before)
+		for _, via := range in.vias {
+			maps.Copy(dropped, titles(via))
+		}
+		kept := maps.Clone(after)
+		maps.Copy(kept, titles(in.viaHead))
+		problems = append(problems, in.dropProblems(dropped, kept)...)
 	}
 	return problems
 }
@@ -438,13 +450,16 @@ func (in input) dropProblems(before, after map[string]bool) []string {
 			continue
 		}
 		deleted := false
-		for file, f := range in.base {
-			for _, c := range f.cases {
-				if c.title != title {
-					continue
+		for _, side := range append([]map[string]testFile{in.base}, in.vias...) {
+			for file, f := range side {
+				for _, c := range f.cases {
+					if c.title != title {
+						continue
+					}
+					_, kept := in.head[file]
+					_, keptElsewhere := in.viaHead[file]
+					deleted = deleted || (droppedFiles[file] && !kept && !keptElsewhere)
 				}
-				_, kept := in.head[file]
-				deleted = deleted || (droppedFiles[file] && !kept)
 			}
 		}
 		approved := deleted
@@ -894,8 +909,9 @@ func (g repo) staged(ctx context.Context) (input, error) {
 	return input{base: base, head: head, owner: g.ownerAt(ctx, ":")}, nil
 }
 
-// span reads a range: base is the merge base of the given base and head.
-func (g repo) span(ctx context.Context, baseRef, headRef string) (input, string, error) {
+// span reads a range: base is the merge base of the given base and head; vias are the
+// revisions inside it that earlier pushes ended on.
+func (g repo) span(ctx context.Context, baseRef, headRef string, vias ...string) (input, string, error) {
 	headOut, err := g.git(ctx, "rev-parse", "--verify", headRef+"^{commit}")
 	if err != nil {
 		return input{}, "", err
@@ -922,6 +938,20 @@ func (g repo) span(ctx context.Context, baseRef, headRef string) (input, string,
 	}
 	if in.commits, err = g.commits(ctx, base, head); err != nil {
 		return input{}, "", err
+	}
+	in.viaHead = map[string]testFile{}
+	for _, via := range vias {
+		changed, err := g.changed(ctx, base, via)
+		if err != nil {
+			return input{}, "", fmt.Errorf("via %s: %w", via, err)
+		}
+		atVia, atHead, err := g.sides(ctx, changed, via+":", head+":")
+		if err != nil {
+			return input{}, "", fmt.Errorf("via %s: %w", via, err)
+		}
+		in.vias = append(in.vias, atVia)
+		maps.Copy(in.viaHead, atHead)
+		maps.DeleteFunc(in.viaHead, func(file string, _ testFile) bool { return in.touched[file] })
 	}
 	return in, head, nil
 }
@@ -1055,9 +1085,12 @@ func run(ctx context.Context) (int, error) {
 	headRef := flag.String("head", "HEAD", "the range's last revision")
 	doReplay := flag.Bool("replay", false, "replay new witnesses of short tests (range mode)")
 	doUnits := flag.Bool("units", false, "require new untagged cases to map to a unit ID (range mode)")
+	var vias []string
+	flag.Func("via", "a revision inside the range an earlier push ended on; a case it held needs a drop trailer too (repeatable)",
+		func(rev string) error { vias = append(vias, rev); return nil })
 	flag.Parse()
-	if flag.NArg() != 0 || (*baseRef == "" && (*doReplay || *doUnits || *headRef != "HEAD")) {
-		return 2, errors.New("usage: check-witness [--base <rev> [--head <rev>] [--replay] [--units]]")
+	if flag.NArg() != 0 || (*baseRef == "" && (*doReplay || *doUnits || *headRef != "HEAD" || len(vias) > 0)) {
+		return 2, errors.New("usage: check-witness [--base <rev> [--head <rev>] [--via <rev>]... [--replay] [--units]]")
 	}
 	top, err := exec.CommandContext(ctx, "git", "rev-parse", "--show-toplevel").Output()
 	if err != nil {
@@ -1069,7 +1102,7 @@ func run(ctx context.Context) (int, error) {
 	if *baseRef == "" {
 		in, err = g.staged(ctx)
 	} else {
-		in, head, err = g.span(ctx, *baseRef, *headRef)
+		in, head, err = g.span(ctx, *baseRef, *headRef, vias...)
 	}
 	if err != nil {
 		return 1, err

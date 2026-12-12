@@ -198,11 +198,14 @@ push to `main` and on dispatch; it blocks no landing or release, and a red run
 is fixed forward.
 
 CI's witness check covers every commit no earlier CI run of the same branch
-proved: its range starts at the newest first-parent ancestor whose witness check
-passed, so a commit whose run was cancelled by a newer push, or whose check was
-skipped or red, stays in the next range. It also runs when a push reuses a
-verdict and when a release checks a commit in full. When that ancestor cannot be
-read, the range starts at the last release instead.
+proved: its range starts at the newest first-parent ancestor whose `witness` job
+passed its check, or on which a release succeeded, so a commit whose run was
+cancelled by a newer push, or whose check was skipped or red, stays in the next
+range. A case that a push inside the range ended with and the range's last commit
+lacks needs a drop trailer, though neither end holds it. The check also runs when
+a push reuses a verdict and when a release checks a commit in full. When the
+runs cannot be read, the range starts at the newest release tag the lookup has
+not passed; with no proven commit among the last 200, it starts 200 commits back.
 Decision: A push never proves less than every commit since the last passed witness check, and an unreadable lookup widens the range, never fails or shrinks it.
 
 Build runs per platform and vet per pair of tag sets, each under a job that
