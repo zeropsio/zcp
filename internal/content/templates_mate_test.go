@@ -251,3 +251,37 @@ func assertMateAddressGuidance(t *testing.T, agents, standalone string) {
 		}
 	}
 }
+
+// A person's branch GitHub holds and origin does not is continued, never
+// started anew from main (Karel 12-12): the Mate's AGENTS.md says it where
+// a Mate reads it, beside the hq-git playbook's fuller words.
+// witness: internal/content/templates/agents_git_host.md | take that branch from GitHub, never start it anew from `main` → acquire it from `main`
+func TestTemplates_TPBranch_ContinueInThePersonsBranchTakesItFromGitHub(t *testing.T) {
+	t.Parallel()
+	agents, err := BuildAgentsMD(runtime.Info{InContainer: true, ServiceName: "zcp", MateEnabled: true}, false)
+	if err != nil {
+		t.Fatalf("render Mate guidance: %v", err)
+	}
+	store, err := knowledge.GetEmbeddedStore()
+	if err != nil {
+		t.Fatalf("load embedded knowledge: %v", err)
+	}
+	git, err := store.Get("zerops://playbooks/hq-git")
+	if err != nil {
+		t.Fatalf("read the hq-git playbook: %v", err)
+	}
+	for _, tc := range []struct {
+		name, body string
+		wants      []string
+	}{
+		{"rendered Mate AGENTS.md", agents, []string{"Asked to continue in a branch of the person's", "never start it anew from `main`", "fetch <GitHub address> <branch> && zcp git <host> merge FETCH_HEAD"}},
+		{"hq-git playbook", git.Content, []string{"is continued, never copied into a new branch", "open-change branch=\"X\"", "no change's branch"}},
+	} {
+		body := strings.Join(strings.Fields(tc.body), " ")
+		for _, want := range tc.wants {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s: want %q", tc.name, want)
+			}
+		}
+	}
+}
