@@ -34,7 +34,7 @@ func TestDraftCheck_RBHandOverBusy_RefusedWhileAPreviewBuildOfTheChangeRuns(t *t
 	if err != nil {
 		t.Fatal(err)
 	}
-	check := checkDraftStages(t.Context(), previewTestDeps(t), hqc, "app", build.Repos[0].Repo, build.Number, hqtest.PreviewHead)
+	check := checkDraftStages(t.Context(), previewTestDeps(t), hqc, "app", build.Repos[0].Repo, build.Number, hqtest.PreviewHead, nil)
 	if check.refusal == nil || !strings.Contains(check.refusal.Message, "a Preview build of it is running") || len(check.built) != 0 {
 		t.Fatalf("check during a running build = %+v %v", check, check.refusal)
 	}

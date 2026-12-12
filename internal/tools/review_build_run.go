@@ -31,6 +31,8 @@ type previewReport struct {
 	// handover: the run is a hand-over check (checkDraftStages), which
 	// reports to nobody.
 	handover bool
+	// watch, of a hand-over check, sees each report's steps instead.
+	watch func([]hq.PreviewBuildStep)
 }
 
 var errPreviewProgressReceipt = errors.New("progress receipt does not match the Preview build")
@@ -38,6 +40,9 @@ var errPreviewProgressReceipt = errors.New("progress receipt does not match the 
 func (p *previewReport) send(ctx context.Context, report hq.PreviewBuildProgress) error {
 	if p.handover {
 		p.last = report
+		if p.watch != nil {
+			p.watch(report.Steps)
+		}
 		return nil
 	}
 	sequence, err := p.writeProgress(ctx, report)

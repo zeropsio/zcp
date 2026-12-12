@@ -68,6 +68,9 @@ type Status struct {
 	// (docs/spec-mate.md §2.8e The runs value). An empty list says nothing
 	// runs; an absent one says nothing.
 	Runs *[]Run `json:"runs,omitempty"`
+	// Checks are the hand-over checks zcp runs or ran in the last day, one
+	// per Draft (UpdateCheck, docs/spec-mate.md §1.0a The checks section).
+	Checks []Check `json:"checks,omitempty"`
 }
 
 // The run's slot: a dev copy holding a branch other than main, a change's

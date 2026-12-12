@@ -159,6 +159,15 @@ processes, whoever made it. The reader replaces its set with the array as given,
 array, and keeps its set when the key is absent. If several replacements occur before a read, the
 latest file is authoritative.
 
+**The checks section.** The top-level `checks` array holds the hand-over checks (§2.8a.6) zcp runs
+or ran in the last day, one per Draft (`app`, `repo`, `number`); a new check replaces the old.
+An entry carries `head`, `process` (`pid`, `start` of the zcp running it), `callStartedAt` (the
+describe-change call that began it), `startedAt`, `state` (`running`, `passed`, `failed`,
+`unfinished`), `since`, `endedAt` once ended, `told` (always a boolean: the call answered the
+outcome itself), `parts` (`hostname`, `phase`, `state` `pending|running|passed|failed`, `at`,
+`reason` when failed) and `outcome`, the agent's words, which the server wakes an untold ended
+check with. Times are RFC 3339 UTC with milliseconds. An entry is written only once a build starts.
+
 ### 1.0 Two carriers, one reducer
 
 The envelope always travels **inside the result text**, as verbatim JSON. Which of two
@@ -2561,6 +2570,15 @@ could not read or could not check for credentials is named as such, never shown.
 process is waited for as long as the check, less a minute to answer; a check that could not finish
 names the step that was still running and how long zcp waited, and a check that could not finish,
 or a revision HQ already runs a Preview build of, is refused with the sentence to describe again.
+While it builds, the check is an entry of the status file's `checks` (§1.0a): running, with each
+part's phase (build, deploy, health) and state as the run reports them, then passed, failed (each
+failed part's reason) or unfinished, its `outcome` the agent's whole answer. describe-change waits
+for the check three minutes; a longer one is answered at once with its step and elapsed time, that
+nothing is written to HQ until it passes and that the Mate will be told when it ends, and a
+describe-change of the Draft while it runs answers the same. The check and the describe then run on
+in zcp beside the call, let the describe's hold go when done, and end the entry with `told` false:
+the Mate's server relays the entry and wakes the Mate with its outcome, once (and also when the
+entry stays running while its zcp process is gone). One ended within the wait reads `told` true.
 Invariant: a check zcp runs on a person's behalf has one visible outcome per state, and a failed
 one carries the cause from the thing that failed and that thing's own evidence, so no one has to go
 looking for a log. An Accept of the same head on the same `main` adopts the checked candidate (P3a)
@@ -2569,6 +2587,8 @@ its own prepared setup (RB-OWNSETUP), never by another object's; "ready" is asse
 computed facts. Cost: one fetch of `main` and head per describe-change; one build only for a
 revision that changes a stage definition, reused by its Accept.
 `TestDraftCheck_RBHandOver_RefusalIsTheRunsOwnReason`,
+`TestDraftCheck_RBHandOverStatus_TheCheckShowsItsStepAndItsEnd`,
+`TestDraftCheck_RBHandOverTold_ALongCheckAnswersEarlyAndEndsUntold`, `TestStatus_MSChecks_OneCheckPerDraftKeptADay`,
 `TestDraftCheck_RBHandOverBusy_RefusedWhileAPreviewBuildOfTheChangeRuns`,
 `TestDraftCheck_RBHandOverEvidence_RefusalCarriesTheFailedContainersLastLines`,
 `TestDraftCheck_RBHandOverWait_SlowBuildIsWaitedForAsLongAsTheCheck`,

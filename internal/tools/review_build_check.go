@@ -34,16 +34,18 @@ const (
 type stageCheck struct {
 	built   []string
 	refusal *platform.PlatformError
+	// failed is each failed part's reason.
+	failed map[string]string
 }
 
 // handOverCheck runs checkDraftStages where it applies: in a Mate's
 // container with a platform client; elsewhere there are no previews.
-func handOverCheck(ctx context.Context, httpClient ops.HTTPDoer, deps ops.LeaseDeps, rt runtime.Info, hqc hq.Client, app, repo string, number int, head string) stageCheck {
+func handOverCheck(ctx context.Context, httpClient ops.HTTPDoer, deps ops.LeaseDeps, rt runtime.Info, hqc hq.Client, app, repo string, number int, head string, status *checkStatus) stageCheck {
 	if !rt.MateEnabled || !rt.InContainer || deps.Client == nil {
 		return stageCheck{}
 	}
 	d := devGitDeps{client: deps.Client, logFetcher: platform.NewLogFetcher(), httpClient: httpClient, rt: rt, stateDir: deps.StateDir}
-	return checkDraftStages(ctx, d, hqc, app, repo, number, head)
+	return checkDraftStages(ctx, d, hqc, app, repo, number, head, status)
 }
 
 // checkDraftStages is the hand-over check: before a Draft revision is
@@ -52,8 +54,9 @@ func handOverCheck(ctx context.Context, httpClient ops.HTTPDoer, deps ops.LeaseD
 // main) is built into the change's own preview by the Preview build's own
 // run, as Accept builds it, and must pass; a revision that changes no
 // part's stage definition builds nothing. The run reports to nobody: HQ
-// learns only the description that follows a pass.
-func checkDraftStages(ctx context.Context, d devGitDeps, hqc hq.Client, app, repo string, number int, head string) stageCheck {
+// learns only the description that follows a pass; status, the checks
+// section, shows it running and how it ended.
+func checkDraftStages(ctx context.Context, d devGitDeps, hqc hq.Client, app, repo string, number int, head string, status *checkStatus) stageCheck {
 	if !hasPreviewBuilds(repo) {
 		return stageCheck{}
 	}
@@ -116,18 +119,24 @@ func checkDraftStages(ctx context.Context, d devGitDeps, hqc hq.Client, app, rep
 	defer cancel()
 	repos := []hq.BuildRepo{{Repo: repo, Head: head, Main: main}}
 	work := &previewWork{app: app, build: hq.PreviewBuild{ID: previewCheckID, Number: number, Repos: repos}, read: func() hq.MateRead { return read }}
-	report := previewReport{buildID: previewCheckID, waits: &work.waits, handover: true}
+	report := previewReport{buildID: previewCheckID, waits: &work.waits, handover: true, watch: status.steps}
 	run := previewRunOf(ctx, d, work, repos, &report)
 	run.handover = true
 	result := hq.PreviewBuildFinish{Repos: previewFinishRepos(work.build), Parts: make([]hq.PreviewBuildPart, len(bindings))}
-	check := stageCheck{}
+	check := stageCheck{failed: map[string]string{}}
 	for i, binding := range bindings {
 		result.Parts[i] = hq.PreviewBuildPart{PreviewPart: binding.part, Outcome: previewNotRun}
 		check.built = append(check.built, binding.part.Part)
 	}
+	status.begin(check.built)
 	if err := run.run(ctx, bindings, &result); err != nil {
 		check.refusal = unverified(err.Error()).refusal
 		return check
+	}
+	for _, part := range result.Parts {
+		if part.Outcome == reviewOutcomeFailed {
+			check.failed[part.Part] = part.Reason
+		}
 	}
 	check.refusal = stageCheckRefusal(number, result, run.evidence)
 	return check
