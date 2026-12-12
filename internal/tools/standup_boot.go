@@ -77,6 +77,7 @@ func StandupAtBoot(ctx context.Context, env func() func(string) string, statusPa
 		status:      newStandupStatus(statusPath),
 		source:      ops.NewHQDeploySource(httpClient, hqIdentity(rt)),
 		runBound:    standupBootBound,
+		warm:        poolWarmer(client, rt.ProjectID, runtime.ContainerStateDir, nil, platform.NewSystemSSHDeployer(), rt),
 	}
 	progress := newStandupProgress(func(message string, _, _ float64) { log("stand-up: " + message) })
 	progress.status = d.status

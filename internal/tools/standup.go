@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -97,6 +98,17 @@ type standupDeps struct {
 	// runBound bounds the whole run (zero: none); a row still building at
 	// it is failed as unreachable, naming it.
 	runBound time.Duration
+	// warm tops a pool up to its warm target once it can serve
+	// (ops.LeaseWarmPool); nil tops up none.
+	warm func(ctx context.Context, pool string)
+	// readBearer replaces ops.EnsureBearer in tests; nil reads it.
+	readBearer func(ctx context.Context, pool string) (string, error)
+}
+
+// poolWarmer is the top-up over the lease tool's own dependencies.
+func poolWarmer(client platform.Client, projectID, stateDir string, mounter ops.Mounter, ssh ops.SSHDeployer, rt runtime.Info) func(ctx context.Context, pool string) {
+	deps := LeaseDepsFor(client, projectID, stateDir, ops.NewSwarmFactory(&http.Client{Timeout: ops.LeaseCallTimeout}), mounter, ssh, rt)
+	return func(ctx context.Context, pool string) { ops.LeaseWarmPool(ctx, deps, pool) }
 }
 
 // Standup is a Mate's stand-up as its server holds it: one set of deps and one
@@ -132,6 +144,7 @@ func NewStandup(
 		pushes:      watch.ProjectPushes(authInfo.APIHost, authInfo.Key, authInfo.ClientID),
 		statusPath:  mate.StatusFilePath(),
 		source:      ops.NewHQDeploySource(httpClient, hqIdentity(rtInfo)),
+		warm:        poolWarmer(client, projectID, stateDir, mounter, sshDeployer, rtInfo),
 	}
 	d.status = newStandupStatus(d.statusPath)
 	return &Standup{deps: d}

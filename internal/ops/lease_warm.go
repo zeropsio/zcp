@@ -575,6 +575,25 @@ func removeWhy(c *platform.SwarmContainer, target int) string {
 	return fmt.Sprintf("the pool already has its %d warm containers", target)
 }
 
+// LeaseWarmPool tops pool up to its warm target at an event that makes it
+// able to serve, its build active and its bearer resolving: the one top-up an
+// acquire and a release run (afterAcquire), so a pool's first acquire takes a
+// warm container as every later one does. A pool is one part's: its image is
+// that part's dev setup, and a warm container holds only that image and,
+// once cloned (DP-32), the pool's repository at origin/main, which an acquire
+// of any branch or base settles by its fetch and checkout. Nothing when d
+// keeps no warm containers or the pool cannot be resolved.
+func LeaseWarmPool(ctx context.Context, d LeaseDeps, pool string) string {
+	if d.Warm == nil {
+		return ""
+	}
+	rp, err := resolvePool(ctx, d, pool)
+	if err != nil {
+		return ""
+	}
+	return d.Warm.afterAcquire(ctx, d, rp)
+}
+
 // afterAcquire tops the pool up after an acquire took a container: under the
 // pool's warm lock — or, while another call holds it, in the background once
 // it is free — and says when a warm container is being prepared.
