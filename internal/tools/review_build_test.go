@@ -2458,7 +2458,6 @@ func previewTestCheckRecord(t *testing.T, run *previewRun, binding previewBindin
 
 // witness: internal/tools/review_build_run.go | if err != nil || found.seen != seenActive || !r.checkedAlike(ctx, part, svc.ID, found.id) { → if err != nil || found.seen != seenActive {
 // witness: internal/tools/review_build_run.go | 	return *part.source.effective == record.Setup → 	return true
-// witness: internal/tools/review_build_run.go | if err != nil || !ok || record.AppVersionID != version || record.Setup == "" { → if err != nil || record.AppVersionID != version {
 func TestPreviewStage_RBAdoptSetup_AnAcceptBuildsAgainWhenTheCheckedWiringMoved(t *testing.T) {
 	t.Parallel()
 	checked := ops.AppVersionName(previewCandidateName(previewStageCheckID(previewTestRun(t, previewTestDeps(t), &previewReport{}, reviewTestSource{}).repos), hqtest.PreviewMain, hqtest.PreviewHead))
