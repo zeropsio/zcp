@@ -5849,7 +5849,13 @@ through `confirmGitPushSetupContainer`, and a remote of the user's own stays the
 - **What became of the change** (merged with `mergedSha`, closed, or closed with `landedWith`) is
   read from the Mate's state HQ answers (§2.8) by every `describe-change` and reconcile pass: HQ's
   answer names it once the change settles. A state older than zcp's own write of a change does not settle
-  or forget it. A merged change's note tells the agent to bring
+  or forget it. One step at a time holds a change, and the hold names its kind: a pass holds it only
+  while it writes the ledger and reads at most one checkout (on the laptop's lab, 88 pass holds:
+  median under 1 ms, slowest 129 ms; a read of a checkout over ssh adds its own seconds), so a
+  `describe-change` or `close-change` that meets a pass waits for the pass to let go, the lock's
+  own release with no timer, bounded only by its call; one that meets another describe or close of
+  the change answers at once that that call holds it and writes nothing; a pass that meets any hold
+  leaves the change to the next pass (HC-HOLD, HH-WAIT). A merged change's note tells the agent to bring
   `main` up to date and cut the next work's branch from it; it carries no CI line (§10.8). A change
   HQ closed because another change's landing on `main` carried every commit of it — a change built
   on it merged first, and that squash holds its work — carries `landedWith`, that change's number

@@ -551,7 +551,7 @@ func learnRepoLandings(ctx context.Context, stateDir, appID, repo string, kept [
 	}
 	var learned []string
 	for _, c := range kept {
-		release, err := workflow.HoldHQChange(ctx, stateDir, c.AppID, c.Number, 0)
+		release, err := workflow.HoldHQChange(ctx, stateDir, c.AppID, c.Number, workflow.HQChangeHeldByPass)
 		if err != nil {
 			continue
 		}

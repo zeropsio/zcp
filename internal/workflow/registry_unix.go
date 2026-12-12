@@ -36,6 +36,17 @@ func lockWithRetry(f *os.File, how int) error {
 	return fmt.Errorf("flock: timeout after %v waiting for registry lock", time.Duration(flockRetries)*flockInterval)
 }
 
+// lockExclusiveBlocking waits for an exclusive flock on the file: the
+// kernel wakes it when the holder lets go.
+func lockExclusiveBlocking(f *os.File) error {
+	for {
+		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX)
+		if !errors.Is(err, syscall.EINTR) {
+			return err
+		}
+	}
+}
+
 // tryLockExclusive makes one non-blocking attempt at an exclusive flock on
 // the file: false when another open file holds it.
 func tryLockExclusive(f *os.File) (bool, error) {

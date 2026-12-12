@@ -35,3 +35,4 @@
 
 - HC-TASK-READ — A taken task's change link reports unknown when the Mate's state or target change was unread. HQ's answer can name no open change or identify the change for HQ to link.
 - HC-STATE-READ — Status and release guidance name the unread fact and its cause. Where shows the other decoded changes, and unread merge access never advises the person they can merge or release.
+- HC-HOLD — A describe that finds its change held by another describe answers at once, naming that describe, and writes nothing; one that finds a pass holding it waits for the pass to let go and then lands. Breaks: a describe waits silently on a hold it cannot outwait, or refuses during a pass's moment on the change.

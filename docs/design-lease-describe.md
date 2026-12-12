@@ -15,7 +15,7 @@ design changes its owning spec first (`docs/spec-workflows.md` DP rows,
 | Reservation and ownership | The orchestrator (DP-2): a renew with the record's lease decides whose a container is | The orchestrator's answer, within the read budget | Records under per-alias and per-group flocks; a lost lease is dropped only while it is still the record's own; restart re-renders aliases and remounts what the orchestrator vouches for | `held`, `unverified`, `lost` with why |
 | Group and HQ placement | Stored on the lease record as `hq` (app, repo), derived at acquire from the HQ address read then (`internal/ops/lease_group.go` leaseAcquireGroup, `rec.HQ = placement`) | None: placement happens once, or later by backfill | An acquire while zcp names no HQ address records no placement; the record is placed at the next zcp start (2 s bound) or wiring pass (`internal/tools/hq_wiring.go` PlaceOlderLeasesAtStart, reconcileHQPairs) | "The lease … has no recorded HQ repository, so it has no change to describe here" (`internal/tools/hq_change_target.go`) |
 | End of a copy | HQ's terminal state; the `change-ended` event wakes the preview pass, and every acquire settles first (DP-34) | The event | Unsaved work keeps the copy until the next state change | The copy goes with the change |
-| Describe: target and change | HQ's Mate state, read once per call (`internal/tools/hq_change_description.go` describeChange) | HQ's answer within its call bound | A pass learning landings holds the change; describe waits for it up to 2 min, then refuses (`internal/tools/hq_change_hold.go` hqChangeHoldWait) | Nothing during the hold; then "another step held it" |
+| Describe: target and change | HQ's Mate state, read once per call (`internal/tools/hq_change_description.go` describeChange) | HQ's answer within its call bound | A pass learning landings holds the change for milliseconds; describe waits for the pass's release, and answers at once when another describe or close holds it (`internal/workflow/hq_change_hold.go` HoldHQChange) | The holder named at once, or the describe's own answer after the pass |
 | Describe: hand-over check | zcp. A revision that changes a stage definition is built by the Preview build's run into the change's own previews before HQ hears anything (`internal/tools/review_build_check.go` checkDraftStages). HQ is not told: "the run reports to nobody" | The call polls an answer file each second for 3 min (`internal/tools/stage_check_owner.go` awaitCheckAnswer, joinCheck); the check runs on in a detached `zcp describe-check` for up to 45 min | Main and heads are read once at the start (`previewMain`, `describedHeads`); a main move or a restack during the check is not followed; a moved head is refused `head_moved` only when the description is written after the build | The Mate's card shows the check's part and step from zcp's status file (Mate's check relay); Accept stays inert until the description lands |
 
 What holds well: lease ownership (DP-2) has one owner and every write is conditioned on it; a group is
@@ -104,15 +104,6 @@ env API fallback, the masked reason, the bearer lock and EnsureBearer go. Outsid
 the pool's own `API_TOKEN`, read as today. Whether the live env file
 carries the resolved value once that process ends is a platform fact to verify live before building;
 if it does, the 60 s poll goes too, and if it does not, its wait stays with the bound and miss named.
-
-### 4. Describe waits silently on its own hold
-
-Mechanism. A describe waits up to 2 min for the change while a pass learning landings holds it
-(`hq_change_hold.go:25`), with no word, then refuses. A main move starts such a pass.
-
-Design (rank 4). The hold is the pass's own, so a describe that meets it answers at once that the
-change is being updated and that the Mate is woken when the pass ends (the pass's end is the event),
-instead of waiting.
 
 ## Size
 

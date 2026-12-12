@@ -69,7 +69,7 @@ func TellHQRepo(stateDir, appID, repo string, fn func(told *HQRepoTold) error) e
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return fmt.Errorf("hq repository record mkdir: %w", err)
 	}
-	release, err := lockHQChangeFile(hqChangeLockPath(path, "lock"), hqChangeWriteWait, nil)
+	release, err := lockHQChangeFile(hqChangeLockPath(path, "lock"), hqChangeWriteWait)
 	if err != nil {
 		return fmt.Errorf("hq repository record of %s: %w", repo, err)
 	}

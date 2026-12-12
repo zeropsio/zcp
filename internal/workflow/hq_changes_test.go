@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/zeropsio/zcp/internal/topology"
 )
@@ -179,20 +178,22 @@ func TestHQChangeLedger_ConcurrentWritersKeepEachOthersFields(t *testing.T) {
 }
 
 // TestHQChangeLedger_HoldIsOneAtATime: a describe holds its change across its
-// HQ calls; a pass that finds it held leaves it (no wait), and another describe
-// waits for it up to its wait. Holding one change never holds another.
+// HQ calls; a pass that finds it held leaves it, told by whom, and a describe
+// that finds a pass holding it waits for the pass to let go. Holding one
+// change never holds another.
 func TestHQChangeLedger_HoldIsOneAtATime(t *testing.T) {
 	t.Parallel()
 	stateDir := t.TempDir()
 	ctx := context.Background()
-	release, err := HoldHQChange(ctx, stateDir, "app-1", 6, 0)
+	release, err := HoldHQChange(ctx, stateDir, "app-1", 6, HQChangeHeldByDescribe)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := HoldHQChange(ctx, stateDir, "app-1", 6, 0); !errors.Is(err, ErrHQChangeBusy) {
-		t.Errorf("a second hold with no wait = %v, want ErrHQChangeBusy", err)
+	var held *HQChangeHeldError
+	if _, err := HoldHQChange(ctx, stateDir, "app-1", 6, HQChangeHeldByPass); !errors.As(err, &held) || held.By != HQChangeHeldByDescribe {
+		t.Errorf("a pass meeting a describe's hold = %v, want held by the describe", err)
 	}
-	other, err := HoldHQChange(ctx, stateDir, "app-1", 7, 0)
+	other, err := HoldHQChange(ctx, stateDir, "app-1", 7, HQChangeHeldByDescribe)
 	if err != nil {
 		t.Errorf("holding #6 held #7: %v", err)
 	} else {
@@ -202,15 +203,23 @@ func TestHQChangeLedger_HoldIsOneAtATime(t *testing.T) {
 	if err := RecordHQChange(stateDir, HQChange{AppID: "app-1", Repos: []string{"appsdev"}, Number: 6, Branch: "badge"}); err != nil {
 		t.Errorf("a write while the change is held: %v", err)
 	}
-	go func() {
-		time.Sleep(50 * time.Millisecond)
-		release()
-	}()
-	again, err := HoldHQChange(ctx, stateDir, "app-1", 6, 5*time.Second)
+	release()
+	pass, err := HoldHQChange(ctx, stateDir, "app-1", 6, HQChangeHeldByPass)
 	if err != nil {
-		t.Fatalf("a hold that waits for the first to let go: %v", err)
+		t.Fatal(err)
 	}
-	again()
+	got := make(chan error, 1)
+	go func() {
+		again, err := HoldHQChange(ctx, stateDir, "app-1", 6, HQChangeHeldByDescribe)
+		if err == nil {
+			again()
+		}
+		got <- err
+	}()
+	pass()
+	if err := <-got; err != nil {
+		t.Fatalf("a describe that waits for the pass to let go: %v", err)
+	}
 }
 
 // TestHQChangeLedger_MigrationFromPairsDedupsAcrossPairs: the first pass moves

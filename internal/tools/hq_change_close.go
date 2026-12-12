@@ -98,7 +98,7 @@ func handleCloseChange(
 	}
 	result.PullRequest = pick.Number
 	result.PullRequestURL = hqc.ChangeURL(target.AppID, pick.Number)
-	release, refusal := holdChange(ctx, stateDir, target, pick.Number, fmt.Sprintf("Nothing was closed for %s in %q", pick.Name, target.Repo), "close-change")
+	release, refusal := holdChange(ctx, stateDir, target, pick.Number, workflow.HQChangeHeldByClose, fmt.Sprintf("Nothing was closed for %s in %q", pick.Name, target.Repo), "close-change")
 	if refusal != nil {
 		return refusal, nil, nil
 	}

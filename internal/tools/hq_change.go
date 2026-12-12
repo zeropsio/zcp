@@ -605,7 +605,7 @@ func slotFreedWords(stateDir, appID, repo string) []string {
 // told, kept as told. "" when there is nothing to say, or another step holds
 // it. route is where repo's git runs, repo one of c's.
 func passChange(ctx context.Context, stateDir string, c workflow.HQChange, state hq.MateState, repo string, route repoRoute) string {
-	release, err := workflow.HoldHQChange(ctx, stateDir, c.AppID, c.Number, 0)
+	release, err := workflow.HoldHQChange(ctx, stateDir, c.AppID, c.Number, workflow.HQChangeHeldByPass)
 	if err != nil {
 		return ""
 	}

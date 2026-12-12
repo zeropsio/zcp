@@ -2,7 +2,6 @@ package workflow
 
 import (
 	"cmp"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -49,10 +48,6 @@ const (
 	// written before the ledger, or by a zcp downgraded since.
 	HQChangeFromPair = "pair"
 )
-
-// ErrHQChangeBusy is HoldHQChange's answer when another holder keeps the
-// change past the wait.
-var ErrHQChangeBusy = errors.New("another step holds the change")
 
 // HQChange is one of the Mate's changes in HQ as zcp keeps it.
 type HQChange struct {
@@ -203,7 +198,7 @@ func UpsertHQChange(stateDir, appID string, number int, fn func(c *HQChange, exi
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return fmt.Errorf("hq change ledger mkdir: %w", err)
 	}
-	release, err := lockHQChangeFile(hqChangeLockPath(path, "lock"), hqChangeWriteWait, nil)
+	release, err := lockHQChangeFile(hqChangeLockPath(path, "lock"), hqChangeWriteWait)
 	if err != nil {
 		return fmt.Errorf("hq change #%d: %w", number, err)
 	}
@@ -280,7 +275,7 @@ func forgetHQChange(stateDir, appID string, number int, rev *int64) (bool, error
 	if _, err := os.Stat(filepath.Dir(path)); errors.Is(err, os.ErrNotExist) {
 		return false, nil
 	}
-	release, err := lockHQChangeFile(hqChangeLockPath(path, "lock"), hqChangeWriteWait, nil)
+	release, err := lockHQChangeFile(hqChangeLockPath(path, "lock"), hqChangeWriteWait)
 	if err != nil {
 		return false, fmt.Errorf("hq change #%d: %w", number, err)
 	}
@@ -350,40 +345,14 @@ func readHQChangesIn(dir, appID string) []HQChange {
 	return out
 }
 
-// HoldHQChange holds appID's change number for one step at a time: a
-// describe holds it across its calls to HQ, so a pass never learns the
-// change merged and forgets it — words and all — while the describe writes
-// onto it. A holder waits up to wait for another to let go (0: not at all),
-// then gives up with ErrHQChangeBusy; ctx ending gives up sooner. It is not
-// the write lock: a holder writes the change as any writer does.
-func HoldHQChange(ctx context.Context, stateDir, appID string, number int, wait time.Duration) (release func(), err error) {
-	path, err := hqChangePath(stateDir, appID, number)
-	if err != nil {
-		return nil, err
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return nil, fmt.Errorf("hq change ledger mkdir: %w", err)
-	}
-	release, err = lockHQChangeFile(hqChangeLockPath(path, "hold"), wait, ctx.Done())
-	if errors.Is(err, errHQChangeLockGivenUp) {
-		return nil, ctx.Err()
-	}
-	return release, err
-}
-
 // hqChangeLockPath is the lock file of kind ("lock", "hold") beside a change's
 // file: hidden, so the ledger never reads it as a change.
 func hqChangeLockPath(path, kind string) string {
 	return filepath.Join(filepath.Dir(path), "."+strings.TrimSuffix(filepath.Base(path), ".json")+"."+kind)
 }
 
-// errHQChangeLockGivenUp is lockHQChangeFile giving up because done closed.
-var errHQChangeLockGivenUp = errors.New("gave up waiting for the change")
-
-// lockHQChangeFile takes an exclusive lock on path, waiting up to wait, or
-// until done closes (nil: never) — ErrHQChangeBusy past the wait,
-// errHQChangeLockGivenUp once done closed.
-func lockHQChangeFile(path string, wait time.Duration, done <-chan struct{}) (func(), error) {
+// lockHQChangeFile takes an exclusive lock on path, waiting up to wait.
+func lockHQChangeFile(path string, wait time.Duration) (func(), error) {
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return nil, fmt.Errorf("hq change lock open: %w", err)
@@ -404,14 +373,9 @@ func lockHQChangeFile(path string, wait time.Duration, done <-chan struct{}) (fu
 		left := time.Until(deadline)
 		if left <= 0 {
 			_ = f.Close()
-			return nil, ErrHQChangeBusy
+			return nil, fmt.Errorf("hq change lock held past %s", wait)
 		}
-		select {
-		case <-done:
-			_ = f.Close()
-			return nil, errHQChangeLockGivenUp
-		case <-time.After(min(flockInterval, left)):
-		}
+		time.Sleep(min(flockInterval, left))
 	}
 }
 
