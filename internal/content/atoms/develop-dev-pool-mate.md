@@ -57,15 +57,13 @@ its containers away from the app.
    port (3000, 8000, ...), never one of `draft.reservedFrom` through
    `draft.reservedTo` (the pool's `run.ports`): those are the Draft
    forwards, and zcp-devsup forwards the Draft address to your server.
-3. Run Git inside the lease. To publish a new branch before opening a draft,
-   commit and push over SSH to the alias —
-   `ssh <alias> "cd /var/www && git add -A && git commit -m '<what>' && git push -u origin <branch>"`
-   (the first push of a new branch sets its upstream). The same pool secret
-   authenticates it there. For a repository on this Mate's HQ run git
-   through zcp instead —
+3. Run Git inside the lease with `zcp git <alias> <git args>`:
    `zcp git <alias> add -A`, `zcp git <alias> commit -m '<what>'`,
-   `zcp git <alias> push -u origin <branch>` — which answers HQ for it; a
-   plain ssh git there has no credential. Never run git on the mount `/var/www/<alias>`
+   `zcp git <alias> push -u origin <branch>` (the first push of a new branch
+   sets its upstream). zcp answers HQ for a repository on this Mate's HQ and
+   runs git in the lease with its pool secret for any other. A lease keeps the
+   branch it was acquired for: another branch is another lease
+   (`zerops_lease action="acquire"`). Never run git on the mount `/var/www/<alias>`
    <!-- axis-k-keep: signal-#1 — mount-vs-lease-SSH guardrail: git on the mount has no credential -->
    from this container: no credential reaches the mount, so a fetch or push
    there fails asking for one. A release never commits for you.
