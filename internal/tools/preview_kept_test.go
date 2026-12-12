@@ -229,7 +229,7 @@ func TestMateRuns_MRKeptWrite_RefusedBeforeActing(t *testing.T) {
 
 // witness: internal/tools/preview_kept.go | if _, stage := meta.StageFor(hostname); stage { → if _, stage := meta.StageFor(hostname); !stage {
 // witness: internal/tools/preview_kept.go | if !topology.IsPoolOrSandboxType(typ) && !topology.IsManagedService(typ) { → if topology.IsPoolOrSandboxType(typ) && !topology.IsManagedService(typ) {
-// witness: internal/tools/deploy_ssh.go | if err := refuseKeptService(ctx, client, projectID, stateDir, rtInfo.MateEnabled, input.TargetService, cmp.Or(input.SourceService, input.TargetService)); err != nil { → if err := refuseKeptService(ctx, client, projectID, stateDir, rtInfo.MateEnabled, input.TargetService, cmp.Or(input.SourceService, input.TargetService)); err == nil {
+// witness: internal/tools/deploy_ssh.go | if err := refuseKeptService(ctx, d.client, d.projectID, d.stateDir, d.rt.MateEnabled, input.TargetService, cmp.Or(input.SourceService, input.TargetService)); err != nil { → if err := refuseKeptService(ctx, d.client, d.projectID, d.stateDir, d.rt.MateEnabled, input.TargetService, cmp.Or(input.SourceService, input.TargetService)); err == nil {
 // witness: internal/tools/deploy_batch.go | if err := refuseKeptService(ctx, client, projectID, stateDir, rtInfo.MateEnabled, t.TargetService, cmp.Or(t.SourceService, t.TargetService)); err != nil { → if err := refuseKeptService(ctx, client, projectID, stateDir, rtInfo.MateEnabled, t.TargetService, cmp.Or(t.SourceService, t.TargetService)); err == nil {
 func TestMateDeploy_MDKeptTarget_StageAndPreviewRefused(t *testing.T) {
 	t.Parallel()
