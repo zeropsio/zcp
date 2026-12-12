@@ -4608,9 +4608,9 @@ An agent's context in a Mate is composed from these layers; the Mate server owns
 | MCP tool descriptions and results | zcp | yes | yes |
 | Workflow briefings (atoms) and knowledge | zcp, when the agent asks | yes | yes |
 
-**One rule, one home.** "App code lives in a dev copy — a dev service or a lease — is edited on its
-mount and runs there with `zcp run <copy>`; with no dev copy, one is made first" is stated once, in
-`AGENTS.md`'s container block, for every kind of dev copy. Briefings, tool texts and the crew rules
+**One rule, one home.** "App code lives where it runs, on Zerops — a runtime service zcp mounts or a
+lease — is edited on its mount and runs there with `zcp run <host>`; with neither, one is made
+first" is stated once, in `AGENTS.md`'s container block, for every container zcp, in a Mate or not. Briefings, tool texts and the crew rules
 name the copy and use `zcp run`; none restates the rule or shows another way to run a command (plain
 `ssh`, a command on the mount).
 

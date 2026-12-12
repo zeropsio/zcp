@@ -48,9 +48,9 @@ its containers away from the app.
    `starting` while it still compiles — and the preview server's `url`.
    Check a `starting` one with
    `zerops_dev_server action=status hostname="<alias>" name="<server>"`.
-2. The lease is your dev copy: edit its checkout at
+2. The lease is where the code lives and runs: edit its checkout at
    `/var/www/<alias>` and run its commands with `zcp run <alias>`, as
-   AGENTS.md says for every dev copy. The acquire's `devServers[].url` is the Draft
+   AGENTS.md says. The acquire's `devServers[].url` is the Draft
    address, and `draft.url` while the lease runs no preview server yet. For a
    static part, its preview server already serves this checkout: edit the
    files and reload that address; start no other server to look at them.

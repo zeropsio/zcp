@@ -41,9 +41,9 @@ its containers away from the app.
    `starting` while it still compiles — and the preview server's `url`.
    Check a `starting` one with
    `zerops_dev_server action=status hostname="<alias>" name="<server>"`.
-2. The lease is your dev copy: edit its checkout at
+2. The lease is where the code lives and runs: edit its checkout at
    `/var/www/<alias>` and run its commands with `zcp run <alias>`, as
-   AGENTS.md says for every dev copy. Run the part's dev servers with
+   AGENTS.md says. Run the part's dev servers with
    `zerops_dev_server action=start hostname="<alias>" ...`.
 3. Commit and push from the leased container yourself: run every git
    command inside the lease —
