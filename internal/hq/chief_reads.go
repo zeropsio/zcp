@@ -134,10 +134,10 @@ func chiefRefusal(err error) error {
 		suggestion = "A person registers this project as their Chief in Mate"
 	case "forbidden not_mate_operator":
 		words = "HQ read nothing: this Chief's person is below Basic user on this project"
-		suggestion = "An Admin gives your person Basic user or more on this project"
+		suggestion = "An Admin gives your owner Basic user or more on this project"
 	case "forbidden not_active_member":
 		words = "HQ read nothing: this Chief's person is not an active member of the organisation"
-		suggestion = "An Admin of the organisation makes your person an active member again"
+		suggestion = "An Admin of the organisation makes your owner an active member again"
 	case "forbidden project_gone":
 		words = "HQ read nothing: this Chief's project is gone in Zerops"
 	default:

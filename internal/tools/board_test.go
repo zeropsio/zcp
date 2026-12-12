@@ -170,7 +170,7 @@ func TestBoardList_BD3_TellsEachOpenTaskAndWhoHasIt(t *testing.T) {
 	}
 	want := []boardTask{
 		{ID: "t1", Title: "Fix rounding", State: "queued", From: "a conversation in this Mate"},
-		{ID: "t2", Title: "Sort orders", State: "taken", With: "your person, in this Mate", From: "a conversation in another Mate"},
+		{ID: "t2", Title: "Sort orders", State: "taken", With: "your owner, in this Mate", From: "a conversation in another Mate"},
 		{ID: "t3", Title: "Login fails", State: "working", With: "Pool One, an automated Mate", From: "web#12"},
 		{ID: "t4", Title: "Nightly report", State: "working", With: "Pool Two", From: "the nightly schedule"},
 		{ID: "t5", Title: "Dark mode", State: "taken", With: "a person, in Ada", From: "a conversation in another Mate"},

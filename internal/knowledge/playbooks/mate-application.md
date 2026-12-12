@@ -28,9 +28,9 @@ When HQ says production's effects wait for approval (`production_effect_approval
 
 When you need what neither this project nor `zerops_observe` shows — another project's logs, another application's production error, the organization's state — ask the person's Chief, their Mate for the whole organization, when they have one: `zerops_list_mates` names it among their Mates, and you message it with `zerops_message_mate`: the ask, written for the Chief, and the lines that matter as the attachment. Its answer comes back to this conversation as a new message after your turn, so do not wait or poll for it.
 
-## 5. Your person's other Mates
+## 5. Your owner's other Mates
 
-Your person's Mates in their other projects can be listed with `zerops_list_mates` and asked with `zerops_message_mate`; the answer comes back to this conversation as a new message after your turn, so do not wait or poll for it.
+Your owner's Mates in their other projects can be listed with `zerops_list_mates` and asked with `zerops_message_mate`; the answer comes back to this conversation as a new message after your turn, so do not wait or poll for it.
 
 ## 6. Addresses
 

@@ -92,7 +92,7 @@ func orgAnswer[T any](result T, err error) (*mcp.CallToolResult, any, error) {
 func RegisterOrg(srv *mcp.Server, src ops.OrgSource, newID func() string) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "zerops_org_overview",
-		Description: "The projects your person reaches, read through HQ, grouped by kind with their status and services stopped or failing. A project your person does not reach is not listed. Start here.",
+		Description: "The projects your owner reaches, read through HQ, grouped by kind with their status and services stopped or failing. A project your owner does not reach is not listed. Start here.",
 		Annotations: orgLook("Organization overview"),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
 		return orgAnswer(ops.OrgOverview(ctx, src))
@@ -135,7 +135,7 @@ func RegisterOrg(srv *mcp.Server, src ops.OrgSource, newID func() string) {
 
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "zerops_org_propose_message",
-		Description: "Propose handing work to a project's Mate: your words, optionally with an excerpt such as log lines. Runs nothing: the person approves it on a card, and it lands in that Mate's conversation. Where zerops_message_mate is offered, message your person's own Mates with it instead; this card is for a Mate it does not list.",
+		Description: "Propose handing work to a project's Mate: your words, optionally with an excerpt such as log lines. Runs nothing: the person approves it on a card, and it lands in that Mate's conversation. Where zerops_message_mate is offered, message your owner's own Mates with it instead; this card is for a Mate it does not list.",
 		Annotations: orgPropose("Propose a message to a Mate"),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in OrgProposeMessageInput) (*mcp.CallToolResult, any, error) {
 		return orgAnswer(ops.ProposeOrgAction(ctx, src, newID, ops.OrgActionInput{

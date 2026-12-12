@@ -373,7 +373,7 @@ func checkLogRefusal(change int, err error) string {
 			return fmt.Sprintf("#%d is not open.", change)
 		}
 	case refusal.Status == http.StatusConflict && refusal.Code == conflict && refusal.Reason == "actions_not_granted":
-		return "HQ's GitHub app may not read Actions logs for this repository (it lacks Actions: read). Nothing reads the log until a person grants it on GitHub: tell your person. The checks' pages are in the list."
+		return "HQ's GitHub app may not read Actions logs for this repository (it lacks Actions: read). Nothing reads the log until a person grants it on GitHub: tell your owner. The checks' pages are in the list."
 	case refusal.Status == http.StatusConflict && refusal.Code == conflict && refusal.Reason == "check_has_no_log":
 		return "GitHub keeps no log for this check run: it is not a GitHub Actions job, is still running, or its log expired."
 	case refusal.Status == http.StatusNotFound && refusal.Code == "not_found" && refusal.Reason == "check_not_found":

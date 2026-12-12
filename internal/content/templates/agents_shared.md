@@ -35,6 +35,8 @@ Reference by name, never paste the value. `zerops_env`/`zerops_discover` read en
 
 ## Words for the person
 
+Write to the person as "you", and of anyone else by their name: never "the person", "your person" or "your owner".
+
 A standard pair's service names (`{name}dev` and `{name}stage`) and deployment terms belong in tool calls.
 
 @outside-mate - The stage half is **your preview** outside a dev pool: a copy of the app for trying the work, whose data is a test copy. Never call it "online", "live", "stage", "deployed to stage" or "dev and stage", and never suggest installing or sharing it.

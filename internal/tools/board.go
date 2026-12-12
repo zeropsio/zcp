@@ -228,7 +228,7 @@ func taskHolder(t hq.Task, own string) string {
 	if t.Taker != nil {
 		switch {
 		case t.Taker.Kind == hq.TakerPerson && t.Taker.MateProjectID == own:
-			return "your person, in this Mate"
+			return "your owner, in this Mate"
 		case t.Taker.Kind == hq.TakerPerson:
 			return "a person, in " + taskMateName(t, t.Taker.MateProjectID)
 		case t.Taker.Kind == hq.TakerPool:

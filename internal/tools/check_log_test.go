@@ -273,7 +273,7 @@ func TestCheckLog_KL3_SaysEachRefusalAndWhetherToAskAgain(t *testing.T) {
 		err  error
 		want string
 	}{
-		{"actions grant", &hq.RefusedError{Status: 409, Code: "conflict", Reason: "actions_not_granted"}, "HQ's GitHub app may not read Actions logs for this repository (it lacks Actions: read). Nothing reads the log until a person grants it on GitHub: tell your person. The checks' pages are in the list."},
+		{"actions grant", &hq.RefusedError{Status: 409, Code: "conflict", Reason: "actions_not_granted"}, "HQ's GitHub app may not read Actions logs for this repository (it lacks Actions: read). Nothing reads the log until a person grants it on GitHub: tell your owner. The checks' pages are in the list."},
 		{"no log", &hq.RefusedError{Status: 409, Code: "conflict", Reason: "check_has_no_log"}, "GitHub keeps no log for this check run: it is not a GitHub Actions job, is still running, or its log expired."},
 		{"not this head", &hq.RefusedError{Status: 404, Code: "not_found", Reason: "check_not_found"}, "No such check run on the branch's current commit. Call the tool without `check` for the ones failing now."},
 		{"another Mate", &hq.RefusedError{Status: 403, Code: "forbidden", Reason: "not_your_change"}, own},
