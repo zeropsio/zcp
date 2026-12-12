@@ -459,6 +459,12 @@ release (a release part is offered its update under a pin as without one), and a
 never carries a release's name: `eval/scripts/mate-dev-push.sh` builds zcp with
 `VERSION=<describe>-dev.<sha>`, the Mate as `<base>-dev.<sha>`, and a release name is refused; another
 build under a held name is refused too) and request it, and the updater drains, judges and commits it like any candidate.
+With `--wait` (`zcp update --wait [<version> | <binary>]`, `zcp mate update --wait <tarball>`) the request starts the
+updater's oneshot unit and blocks until that run ends (a start of an active run merges into it), then prints the run's
+verdict on this request and exits with it: `committed <part> <version>` 0 (last-good names it and, for zcp, the
+installed binary is last-good's), `rolled back …` 1 (the part's failed mark), or 3 for `postponed …` (the drain's not
+now and its reason), `in flight …` and `not taken …`; 15 minutes bound it (the drain deadline and the boot window). A
+caller waits on that end, not on a poll of last-good, which the updater links before it installs and reopens admission.
 Nothing else on a Mate writes `/usr/local/bin/zcp`, either last-good or the Mate's `current`.
 
 **The dev pin** (`~/.zcp/mate/dev-pin.json`, `{since, until, reason}` in RFC 3339 UTC) is the one

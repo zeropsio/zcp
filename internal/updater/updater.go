@@ -637,6 +637,9 @@ func procStart(pid int) time.Time {
 }
 
 // sameContent says two files hold the same bytes; a file that cannot be read differs.
+// BinIsLastGood says whether /usr/local/bin/zcp is last-good's binary: a zcp commit is whole only once it is.
+func BinIsLastGood(s update.Store) bool { return sameContent(Bin, s.LastGoodBinary()) }
+
 func sameContent(a, b string) bool {
 	ha, errA := fileSum(a)
 	hb, errB := fileSum(b)

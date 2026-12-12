@@ -280,16 +280,19 @@ func runUpdate(args []string) int {
 		return runUpdateRun()
 	}
 	if update.MateStore().Crossed() {
-		if len(args) == 1 && update.IsRelease(args[0]) {
-			return requestUpdate(update.WhatZCP, args[0])
+		// --wait: return the updater's verdict on this request once its run ends (requestUpdate).
+		wait := slices.Contains(args, "--wait")
+		rest := slices.DeleteFunc(slices.Clone(args), func(a string) bool { return a == "--wait" })
+		if len(rest) == 1 && update.IsRelease(rest[0]) {
+			return requestUpdate(update.WhatZCP, rest[0], wait)
 		}
-		if len(args) == 1 && isFile(args[0]) {
-			return requestDevZCP(args[0])
+		if len(rest) == 1 && isFile(rest[0]) {
+			return requestDevZCP(rest[0], wait)
 		}
-		if _, code, done := commandFlags("usage: zcp update [vX.Y.Z | <dev zcp binary>]", args); done {
+		if _, code, done := commandFlags("usage: zcp update [--wait] [vX.Y.Z | <dev zcp binary>]", args, "--wait"); done {
 			return code
 		}
-		return requestUpdate(update.WhatZCP, "")
+		return requestUpdate(update.WhatZCP, "", wait)
 	}
 	if _, code, done := commandFlags("usage: zcp update", args); done {
 		return code
