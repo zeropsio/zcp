@@ -756,6 +756,11 @@ func leaseDeployGit(sshDeployer ops.SSHDeployer, httpClient ops.HTTPDoer, rt run
 // the call (DP-8). Nil lets the deploy go on.
 func deployTargetFirst(ctx context.Context, req *mcp.CallToolRequest, d stageCheckDeps, input DeploySSHInput) *mcp.CallToolResult {
 	if input.Check {
+		if !d.rt.MateEnabled {
+			return convertError(platform.NewPlatformError(platform.ErrInvalidParameter,
+				"a stage check runs in a Mate, where the stage is main's preview; here the stage is yours to deploy",
+				"Deploy the lease to the stage itself: zerops_deploy sourceService=\"<your lease>\" targetService=\"<the stage>\"."))
+		}
 		return runStageCheck(ctx, req, d, input)
 	}
 	if err := refuseKeptService(ctx, d.client, d.projectID, d.stateDir, d.rt.MateEnabled, input.TargetService, cmp.Or(input.SourceService, input.TargetService)); err != nil {

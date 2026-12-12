@@ -76,6 +76,14 @@ func ImportPreviewService(ctx context.Context, client platform.Client, projectID
 	if http {
 		service["enableSubdomainAccess"] = true
 	}
+	return importOneService(ctx, client, projectID, service)
+}
+
+// importOneService imports one service zcp makes for a build of its own (a
+// change's preview, a stage check) and waits for the import's processes;
+// a service Zerops refuses is its own answer, never a wait.
+func importOneService(ctx context.Context, client platform.Client, projectID string, service map[string]any) error {
+	hostname, _ := service["hostname"].(string)
 	content, err := yaml.Marshal(map[string]any{"services": []any{service}})
 	if err != nil {
 		return fmt.Errorf("write the import of %s: %w", hostname, err)

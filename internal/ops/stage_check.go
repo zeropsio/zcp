@@ -9,7 +9,6 @@ import (
 
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
-	"gopkg.in/yaml.v3"
 )
 
 // StageCheckMarkKey is the variable a stage check service carries: the
@@ -47,33 +46,17 @@ func StageCheckHostname(alias string) string {
 
 // ImportStageCheck imports the stage check service of the lease alias: the
 // stage's type, one container, the lease's mark and no subdomain — a private
-// service nobody is given an address of. Its import processes are waited for,
+// service nobody is given an address of. It is set up as a change's preview
+// is (ImportPreviewService), so it builds and starts as Accept's will. Its import processes are waited for,
 // bounded; a failure names the service.
 func ImportStageCheck(ctx context.Context, client platform.Client, projectID, hostname, serviceType, alias string) error {
-	service := map[string]any{
+	return importOneService(ctx, client, projectID, map[string]any{
 		"hostname":      hostname,
 		"type":          serviceType,
 		"minContainers": 1,
 		"maxContainers": 1,
 		"envVariables":  map[string]string{StageCheckMarkKey: alias},
-	}
-	content, err := yaml.Marshal(map[string]any{"services": []any{service}})
-	if err != nil {
-		return fmt.Errorf("write the import of %s: %w", hostname, err)
-	}
-	result, err := Import(ctx, client, projectID, string(content), "", false, "")
-	if err != nil {
-		return fmt.Errorf("import %s: %w", hostname, err)
-	}
-	if len(result.ServiceErrors) > 0 {
-		said := make([]string, 0, len(result.ServiceErrors))
-		for _, e := range result.ServiceErrors {
-			said = append(said, fmt.Sprintf("%s (%s)", e.Message, e.Code))
-		}
-		return platform.NewPlatformError(platform.ErrInvalidImportYml,
-			fmt.Sprintf("Zerops refused the import of %s: %s", hostname, strings.Join(said, "; ")), "")
-	}
-	return waitPreviewImport(ctx, client, hostname, result.Processes)
+	})
 }
 
 // StageCheckAliasOf is the lease alias svc's mark names: ok false for a

@@ -157,7 +157,7 @@ func deleteStageCheck(ctx context.Context, d stageCheckDeps, hostname, alias str
 	if err != nil {
 		return fmt.Errorf("could not read whether %s is left: %w", hostname, err)
 	}
-	if err := ops.ClearStageCheck(ctx, d.client, services, hostname, alias); err != nil {
+	if err := ops.ClearStageCheck(context.WithoutCancel(ctx), d.client, services, hostname, alias); err != nil {
 		return fmt.Errorf("stage check cleanup: %w", err)
 	}
 	return nil
