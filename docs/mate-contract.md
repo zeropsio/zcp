@@ -154,8 +154,10 @@ names, replaced whole in one rename, never holding a credential:
   with the wake). zcp reads HQ's whole state for the Mate once at its start and patches that read
   with each delivery it has not applied, in this order, reading only a build, alone
   (`GET /api/mate/preview-builds/:id`); it reads whole again only when the list is full and its
-  oldest delivery was never applied, or when a merge or a build names a repository the read does
-  not list. HQ alone holds a repository's facts (its origin, its first-version verdict) and no
+  oldest delivery was never applied, when a merge or a build names a repository the read does
+  not list, or on every `change-ended`: an end also moves HQ's answer for the change's branch
+  (which settles its dev copies and refs, DP-34) and the changes work can start from, which the
+  delivery does not carry, so a patched read must never stand for the end. HQ alone holds a repository's facts (its origin, its first-version verdict) and no
   delivery carries them, so a repository made after zcp's start is learnt by that one whole read,
   which lists it; its later deliveries patch again. Patched past it, a build of the new repository
   would never find its `main` and stay queued. A file without `deliveries` is a server's that names ids alone,

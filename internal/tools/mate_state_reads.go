@@ -150,7 +150,7 @@ func shareMateState(ctx context.Context, changed <-chan struct{}, named func() h
 				patched, moved, ok := patchDeliveries(ctx, last, deliveries, applied, build)
 				switch {
 				case !ok:
-					ask(names, "a build HQ did not answer, a delivery names a repository the read does not list, or a full list may have dropped a delivery")
+					ask(names, "a change ended, a build HQ did not answer, a delivery names a repository the read does not list, or a full list may have dropped a delivery")
 				case moved:
 					log(fmt.Sprintf("the Mate's state: %s patched the last read, nothing read whole", newDeliveries(patched, deliveries, applied)))
 					last, applied = patched, deliveryIDs(deliveries)

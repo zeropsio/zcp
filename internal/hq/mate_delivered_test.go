@@ -9,7 +9,8 @@ import (
 // witness: internal/hq/mate_delivered.go | if c == nil && d.Previews != nil { → if false {
 // witness: internal/hq/mate_delivered.go | if c == nil || !ChangeIsOpen(c.State) { → if c == nil {
 // witness: internal/hq/mate_delivered.go | facts.Repos = slices.Clone(facts.Repos) → _ = 0
-// witness: internal/hq/mate_delivered.go | case d.Type == DeliveryMerged && !listed(d.Repo), → case false,
+// witness: internal/hq/mate_delivered.go | 		d.Type == DeliveryMerged && !listed(d.Repo), → 		false,
+// witness: internal/hq/mate_delivered.go | case d.Type == DeliveryChangeEnded, → case false,
 // witness: internal/hq/mate_delivered.go | func(b BuildRepo) bool { return !listed(b.Repo) }): → func(b BuildRepo) bool { return false }):
 // witness: internal/hq/mate_delivered.go | if build != nil && (build.State == PreviewBuildQueued || build.State == PreviewBuildBuilding) { → if build != nil {
 func TestMateDelivered_MSDelivered_AValuePatchesTheLastWholeRead(t *testing.T) {
@@ -64,8 +65,8 @@ func TestMateDelivered_MSDelivered_AValuePatchesTheLastWholeRead(t *testing.T) {
 	}{
 		{"a merge moves its repository's main", MateDelivery{Type: DeliveryMerged, Repo: "api", Sha: "b"}, nil, with(func(s *seen) { s.main = "b" }), false},
 		{"a merge of a repository the read does not list", MateDelivery{Type: DeliveryMerged, Repo: "web", Sha: "b"}, nil, at, true},
-		{"an end sets its change's state", MateDelivery{Type: DeliveryChangeEnded, Number: 15, State: ChangeMerged}, nil, with(func(s *seen) { s.state15, s.previews15 = ChangeMerged, "" }), false},
-		{"an end of a change the read does not list", MateDelivery{Type: DeliveryChangeEnded, Number: 20, State: ChangeMerged}, nil, at, false},
+		{"an end is learnt by a whole read", MateDelivery{Type: DeliveryChangeEnded, Number: 15, State: ChangeMerged}, nil, at, true},
+		{"an end of a change the read does not list", MateDelivery{Type: DeliveryChangeEnded, Number: 20, State: ChangeMerged}, nil, at, true},
 		{"a wake runs its change's previews on its branch", MateDelivery{Type: DeliveryWake, Number: 15, Previews: &run, Branch: &branch}, nil, with(func(s *seen) { s.previews15, s.branch15 = PreviewsRun, "cart" }), false},
 		{"a wake of a change the read does not list", MateDelivery{Type: DeliveryWake, Number: 20, Previews: &run, Branch: &branch}, nil, with(func(s *seen) { s.listed20, s.previews20 = true, PreviewsRun }), false},
 		{"a wake without its value from an older HQ", MateDelivery{Type: DeliveryWake, Number: 20}, nil, at, false},
