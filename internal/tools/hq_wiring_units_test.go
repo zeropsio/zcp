@@ -262,11 +262,11 @@ func TestMirrorPass_HWMirrorUnread_KeepsTheMirrorTold(t *testing.T) {
 		return state
 	}
 	tell()
-	hqMirrorPass(t.Context(), stateDir, hq.Client{}, stateOf(`"not a list"`), nil)
+	hqMirrorPass(t.Context(), stateDir, hq.Client{}, stateOf(`"not a list"`), nil, false)
 	if told := workflow.ReadHQRepoTold(stateDir, app, "appdev"); told.Mirror != "owner/appdev" {
 		t.Errorf("an unread list of repositories forgot the mirror told: %+v", told)
 	}
-	hqMirrorPass(t.Context(), stateDir, hq.Client{}, stateOf(`[{"name":"appdev"}]`), nil)
+	hqMirrorPass(t.Context(), stateDir, hq.Client{}, stateOf(`[{"name":"appdev"}]`), nil, false)
 	if told := workflow.ReadHQRepoTold(stateDir, app, "appdev"); told.Mirror != "" {
 		t.Errorf("a list read without the mirror kept it told: %+v", told)
 	}

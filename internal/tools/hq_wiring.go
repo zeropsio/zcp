@@ -339,7 +339,7 @@ func reconcileHQPairs(
 		read := classicCopyRead(ctx, ops.LeaseDeps{SSH: sshDeployer, StateDir: stateDir}, rt)
 		report = append(report, hqChangesPass(ctx, stateDir, state, pace == hqPassNow, read)...)
 		if _, err := frame.Repos(); err == nil {
-			report = append(report, hqMirrorPass(ctx, stateDir, hqc, state, read)...)
+			report = append(report, hqMirrorPass(ctx, stateDir, hqc, state, read, pace == hqPassNow)...)
 		}
 		if _, err := frame.Changes(hq.RecipeRepo); err == nil {
 			report = append(report, recipeChangeTurn(ctx, client, httpClient, rt, stateDir, hqc, state, cfg.recipeFollows, cfg.schemas)...)

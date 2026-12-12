@@ -37,8 +37,9 @@ const realignBranch = "realign-github"
 // are read only while the state names one so; a read HQ does not answer says
 // nothing, and the next pass reads again. read reads a plain pair's
 // checkout, once per repository, for words that would switch its branch
-// (repoRoute.readingCopy).
-func hqMirrorPass(ctx context.Context, stateDir string, hqc hq.Client, state hq.MateState, read copyReader) []string {
+// (repoRoute.readingCopy). again is develop's start, which says a standing
+// divergence with its realignment again (tellMirror).
+func hqMirrorPass(ctx context.Context, stateDir string, hqc hq.Client, state hq.MateState, read copyReader, again bool) []string {
 	appID, err := state.App()
 	if err != nil || appID == nil {
 		return nil
@@ -92,7 +93,7 @@ func hqMirrorPass(ctx context.Context, stateDir string, hqc hq.Client, state hq.
 			continue
 		}
 		route := repoDevHost(stateDir, app, repo).readingCopy(read, repo)
-		for _, line := range tellMirror(stateDir, hqc, app, repo, remote, mergeGuidanceOf(hq.HeardState(state)), route) {
+		for _, line := range tellMirror(stateDir, hqc, app, repo, remote, mergeGuidanceOf(hq.HeardState(state)), route, again) {
 			lines = append(lines, fmt.Sprintf("repository %q: %s", repo, line))
 		}
 	}
@@ -104,7 +105,10 @@ func hqMirrorPass(ctx context.Context, stateDir string, hqc hq.Client, state hq.
 // not told so of that GitHub repository; that GitHub and HQ diverged, when
 // the agent still needs its realignment command. A notice that supplies the
 // command records it in the same hold. route is where repo's git runs.
-func tellMirror(stateDir string, hqc hq.Client, app, repo string, remote *hq.RepoRemote, guide mergeGuidance, route repoRoute) []string {
+// again (develop's start) says a standing divergence with its command once
+// more: the agent that starts work there may be one the earlier notice never
+// reached, and the person asking to bring the mains in step needs it then.
+func tellMirror(stateDir string, hqc hq.Client, app, repo string, remote *hq.RepoRemote, guide mergeGuidance, route repoRoute, again bool) []string {
 	now := workflow.HQRepoTold{}
 	if remote != nil && remote.Via == hq.RemoteViaApp {
 		now = workflow.HQRepoTold{Mirror: gitHubRepoName(remote.URL), DivergedSince: remote.DivergedSince}
@@ -114,7 +118,7 @@ func tellMirror(stateDir string, hqc hq.Client, app, repo string, remote *hq.Rep
 		if now.Mirror != "" && now.Mirror != told.Mirror {
 			lines = append(lines, mirroredWords(now.Mirror))
 		}
-		if now.DivergedSince != "" && now.DivergedSince != told.DivergedSince {
+		if now.DivergedSince != "" && (now.DivergedSince != told.DivergedSince || again) {
 			line, offered := divergedWords(hqc, app, repo, route, remote.URL, now.DivergedSince, guide)
 			lines = append(lines, line)
 			if !offered {
@@ -163,12 +167,12 @@ func divergedWords(hqc hq.Client, app, repo string, route repoRoute, github, sin
 	}
 	cut, offered := route.mayMove(realignBranch)
 	if offered {
-		cut = route.git("checkout -b "+realignBranch+" "+gitHubTipRef, "merge refs/remotes/hq/main")
+		cut = route.git("checkout -b "+realignBranch+" "+gitHubTipRef, "merge --allow-unrelated-histories refs/remotes/hq/main")
 	}
 	return fmt.Sprintf("GitHub's default branch and HQ's `main` have diverged (since %s): neither holds the other, so HQ's follow moves neither. "+
 		"One change brings them back in step — a branch holding both, which %s merges in Mate: HQ squash-merges its pull request on GitHub and moves `main` onto that squash. "+
 		"Make it %s: take GitHub's default branch by its address, which zcp answers with a read token (%s), and HQ's `main` (%s), "+
-		"then %s — resolve any conflict so the branch keeps what both sides should, and commit — "+
+		"then %s — the flag lets git join them where they share no history, as a `main` HQ began and a GitHub repository's own do, and this branch is the one place two histories are ever joined; resolve any conflict so the branch keeps what both sides should, and commit — "+
 		"then push it to HQ, never to GitHub (%s: HQ makes its branch on GitHub and pushes it, which the realignment needs), "+
 		"open a draft with zerops_workflow action=\"open-change\" branch=%q title=\"Bring HQ and GitHub back in step\" and describe it. "+
 		"Never push to GitHub — HQ alone does — and never force-push.",

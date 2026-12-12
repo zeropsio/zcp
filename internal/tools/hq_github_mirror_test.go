@@ -97,7 +97,7 @@ func TestHQPass_GitHubMirror_DivergenceSaidOnceWithTheRealignment(t *testing.T) 
 		"zcp git appdev fetch " + flipOnGitHub.URL + " +HEAD:refs/remotes/github/default",
 		"+main:refs/remotes/hq/main",
 		"zcp git appdev checkout -b realign-github refs/remotes/github/default",
-		"zcp git appdev merge refs/remotes/hq/main",
+		"zcp git appdev merge --allow-unrelated-histories refs/remotes/hq/main",
 		"zcp git appdev push " + lab.hq.srv.URL + "/git/" + labOrg + "/" + labApp + "/appdev.git realign-github",
 		`action="open-change" branch="realign-github"`,
 		"squash",
@@ -106,7 +106,7 @@ func TestHQPass_GitHubMirror_DivergenceSaidOnceWithTheRealignment(t *testing.T) 
 			t.Errorf("the pass misses %q:\n%s", want, report)
 		}
 	}
-	for _, never := range []string{"--force", "rebase", "allow-unrelated-histories", "origin/HEAD", "set-head"} {
+	for _, never := range []string{"--force", "rebase", "origin/HEAD", "set-head"} {
 		if strings.Contains(report, never) {
 			t.Errorf("the pass names %q:\n%s", never, report)
 		}
@@ -149,7 +149,7 @@ func TestDivergedWords_RunsGitInTheService(t *testing.T) {
 		"in its dev service appdev",
 		"`zcp git appdev fetch " + github + " +HEAD:refs/remotes/github/default`",
 		"`zcp git appdev fetch " + address + " +main:refs/remotes/hq/main`",
-		"`zcp git appdev checkout -b realign-github refs/remotes/github/default && zcp git appdev merge refs/remotes/hq/main`",
+		"`zcp git appdev checkout -b realign-github refs/remotes/github/default && zcp git appdev merge --allow-unrelated-histories refs/remotes/hq/main`",
 		"`zcp git appdev push " + address + " realign-github`",
 		"Never push to GitHub — HQ alone does — and never force-push",
 	} {
@@ -196,7 +196,7 @@ func TestDivergedWords_InALease_GitHubIsFetchedThroughZcpGit(t *testing.T) {
 		"in a lease of the dev pool webpool",
 		"`zcp git <alias> fetch " + github + " +HEAD:refs/remotes/github/default`",
 		"`zcp git <alias> fetch " + address + " +main:refs/remotes/hq/main`",
-		"`zcp git <alias> checkout -b realign-github refs/remotes/github/default && zcp git <alias> merge refs/remotes/hq/main`",
+		"`zcp git <alias> checkout -b realign-github refs/remotes/github/default && zcp git <alias> merge --allow-unrelated-histories refs/remotes/hq/main`",
 		"`zcp git <alias> push " + address + " realign-github`",
 	} {
 		if !strings.Contains(words, want) {
@@ -238,11 +238,47 @@ func TestTellMirror_DGRealign_OffersTheCommandWhenTheCopyFrees(t *testing.T) {
 	}
 	const command = "zcp git appdev checkout -b realign-github"
 	for _, step := range steps {
-		lines := tellMirror(stateDir, hqc, labApp, "appdev", step.remote, mergeGuidance{known: true}, step.route)
+		lines := tellMirror(stateDir, hqc, labApp, "appdev", step.remote, mergeGuidance{known: true}, step.route, false)
 		offered := strings.Contains(strings.Join(lines, "\n"), command)
 		if len(lines) != step.wantLines || offered != step.wantCommand {
 			t.Fatalf("%s: said %q, want %d lines with command = %v", step.name, lines, step.wantLines, step.wantCommand)
 		}
 		t.Logf("%s: lines = %d, realignment command = %v", step.name, len(lines), offered)
+	}
+}
+
+// TestTellMirror_DGResay_DevelopStartSaysAStandingDivergenceAgain is an agent
+// on a repository connected after its develop start: the divergence notice and
+// its realignment are said once per divergence by the backed-off pass, so an
+// agent the notice never reached, asked to bring the two mains in step, had
+// only the rule against joining histories. Develop's start says a standing
+// divergence with its command again; a backed-off pass still says it once.
+// witness: internal/tools/hq_github_mirror.go | (now.DivergedSince != told.DivergedSince || again) → (now.DivergedSince != told.DivergedSince)
+func TestTellMirror_DGResay_DevelopStartSaysAStandingDivergenceAgain(t *testing.T) {
+	t.Parallel()
+	stateDir := t.TempDir()
+	hqc, err := hq.Open(http.DefaultClient, hq.Identity{Origin: "https://hq.example", Key: "k", ProjectID: labMate, OrgID: labOrg})
+	if err != nil {
+		t.Fatal(err)
+	}
+	diverged := &hq.RepoRemote{URL: "https://github.com/acme/app.git", Via: hq.RemoteViaApp, DivergedSince: "2026-12-12T14:47:58.000Z"}
+	inStep := &hq.RepoRemote{URL: diverged.URL, Via: hq.RemoteViaApp}
+	const command = "zcp git appdev checkout -b realign-github refs/remotes/github/default && zcp git appdev merge --allow-unrelated-histories refs/remotes/hq/main"
+	steps := []struct {
+		name        string
+		remote      *hq.RepoRemote
+		again       bool
+		wantCommand bool
+	}{
+		{name: "the divergence is first said", remote: diverged, wantCommand: true},
+		{name: "a backed-off pass", remote: diverged},
+		{name: "develop's start", remote: diverged, again: true, wantCommand: true},
+		{name: "develop's start in step", remote: inStep, again: true},
+	}
+	for _, step := range steps {
+		lines := strings.Join(tellMirror(stateDir, hqc, labApp, "appdev", step.remote, mergeGuidance{known: true}, plannedRoute(handedOverCopy()), step.again), "\n")
+		if got := strings.Contains(lines, command); got != step.wantCommand {
+			t.Fatalf("%s: the realignment command said = %v, want %v:\n%s", step.name, got, step.wantCommand, lines)
+		}
 	}
 }

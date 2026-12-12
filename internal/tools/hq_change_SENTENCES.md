@@ -31,6 +31,7 @@
 - DG-READ — The checkout these lines ask about is read for the call as where reads it: a clean main with nothing unpushed may move, main with an unpushed commit or uncommitted work is occupied, a clean branch whose head origin's main holds may move, one with a commit main lacks is decided by its handover, and a checkout that did not answer is unknown. Breaks: a line decides on a checkout state this call never read.
 - DG-OWN — Develop guidance for switching a plain pair's dev checkout gives its Git command when the copy planner finds it free or holding only the Mate's own work. An occupied checkout gives the planner's reason. Breaks: a line moves another conversation's work or asks the person about the Mate's own work.
 - DG-REALIGN — A divergence notice that withholds the realignment command leaves it due when the checkout can move. A notice that supplies the command settles it for that divergence.
+- DG-RESAY — Develop's start says a standing divergence with its realignment command again; a backed-off pass says it once per divergence. Breaks: an agent the first notice never reached is asked to bring the two mains in step and has no way but a force.
 
 - HC-TASK-READ — A taken task's change link reports unknown when the Mate's state or target change was unread. HQ's answer can name no open change or identify the change for HQ to link.
 - HC-STATE-READ — Status and release guidance name the unread fact and its cause. Where shows the other decoded changes, and unread merge access never advises the person they can merge or release.
