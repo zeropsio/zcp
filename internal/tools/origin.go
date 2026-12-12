@@ -57,7 +57,7 @@ func RegisterOrigin(srv *mcp.Server, httpClient hq.Doer, projectID, orgID, state
 		Name:        "zerops_origin",
 		Description: "Before a repository's code comes in, ask where it is kept, on GitHub or in Mate. Use the plan's HQ repository (one part uses its name, e.g. app) or the dev hostname without a pool. Mate sends their pick. Never ask for a token. action=withdraw closes the card, not in chat.",
 		Annotations: &mcp.ToolAnnotations{Title: "Ask where a repository's code is kept", ReadOnlyHint: true, IdempotentHint: true, DestructiveHint: boolPtr(false), OpenWorldHint: boolPtr(false)},
-	}, func(_ context.Context, _ *mcp.CallToolRequest, in OriginInput) (*mcp.CallToolResult, any, error) {
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in OriginInput) (*mcp.CallToolResult, any, error) {
 		if in.Action == originActionWithdraw {
 			return originWithdraw(in, stateDir), nil, nil
 		}
@@ -80,7 +80,12 @@ func RegisterOrigin(srv *mcp.Server, httpClient hq.Doer, projectID, orgID, state
 		state, err := identity.ReadMate(hq.MatePartApp, hq.MatePartRepos).State()
 		var answer originAnswer
 		if err == nil {
-			answer, err = originAnswerOf(req, state, client.Address(), orgID, stateDir)
+			remotes := func(app string) ([]hq.AppRepo, error) {
+				callCtx, cancel := context.WithTimeout(ctx, hqCallTimeout)
+				defer cancel()
+				return client.Once().AppRepos(callCtx, app)
+			}
+			answer, err = originAnswerOf(req, state, client, remotes, orgID, stateDir)
 		}
 		if err != nil {
 			return convertError(causedError(err, platform.ErrAPIError, fmt.Sprintf("The Mate's state could not be read, so whether %s already has an origin is unknown and nothing was asked: %v. Ask again later.", req.Repo, err), "")), nil, nil
@@ -179,8 +184,11 @@ func originWithdrawWords(req ops.OriginRequest) string {
 // connected when the asked address already is the origin of the asked
 // repository, or of another one of the application; else asked. An error
 // when the state's application or repositories were not read: whether the
-// address already is an origin is then unknown.
-func originAnswerOf(req ops.OriginRequest, state hq.MateState, hqAddress, orgID, stateDir string) (originAnswer, error) {
+// address already is an origin is then unknown. remotes reads the
+// application's repositories with their remotes now (nil: unread), for a
+// realignment the connected repository needs (connectedRealignment).
+func originAnswerOf(req ops.OriginRequest, state hq.MateState, hqc hq.Client, remotes func(app string) ([]hq.AppRepo, error), orgID, stateDir string) (originAnswer, error) {
+	hqAddress := hqc.Address()
 	app, err := state.App()
 	if err != nil {
 		return originAnswer{}, err
@@ -210,8 +218,9 @@ func originAnswerOf(req ops.OriginRequest, state hq.MateState, hqAddress, orgID,
 		connected := &originConnected{Origin: req, Repo: holder}
 		if holder == req.Repo {
 			return originAnswer{Connected: connected,
-				NextActions: fmt.Sprintf("Nothing was asked: %s is already the origin of %s in HQ. Take its code first, and never ask for a token: %s. %s",
-					req.URL, holder, originFromHQ(route), originKept(req, origin.Mode, route, mergeGuidanceOf(hq.HeardState(state))))}, nil
+				NextActions: fmt.Sprintf("Nothing was asked: %s is already the origin of %s in HQ. Take its code first, and never ask for a token: %s. %s%s",
+					req.URL, holder, originFromHQ(route), originKept(req, origin.Mode, route, mergeGuidanceOf(hq.HeardState(state))),
+					connectedRealignment(hqc, remotes, appID, holder, origin.Mode, route, mergeGuidanceOf(hq.HeardState(state))))}, nil
 		}
 		return originAnswer{Connected: connected,
 			NextActions: fmt.Sprintf("Nothing was asked: %s is already the origin of %s in HQ, not of %s. Its code comes from that repository, %s, never from the asked address, and never ask for a token: %s.",
@@ -226,10 +235,34 @@ func originAnswerOf(req ops.OriginRequest, state hq.MateState, hqAddress, orgID,
 	}
 	return originAnswer{
 		Requested: &originRequested{Origin: req},
-		NextActions: fmt.Sprintf("Now waiting on the person: Mate asks where the code of %[2]s is kept — on GitHub at %[1]s, or in Mate, only following it. Tell them in one sentence why, and nothing about how they pick. Never ask for a token in the chat. A message of its own tells you what they picked. Either way take the code from HQ first: %[3]s. %[4]s Which they picked, that message says. %[5]s %[6]s Declined: nothing changes; should its code still come in, %[7]s. %[8]s End your turn.",
+		NextActions: fmt.Sprintf("Now waiting on the person: Mate asks where the code of %[2]s is kept — on GitHub at %[1]s, or in Mate, only following it. Tell them in one sentence why, and nothing about how they pick. Never ask for a token in the chat. A message of its own tells you what they picked. Either way take the code from HQ first: %[3]s. %[4]s Which they picked, that message says; kept on GitHub, send this same request again before you work on it — its answer says how to take the code and, should GitHub's and HQ's `main` differ, the one change that brings them back in step. %[5]s %[6]s Declined: nothing changes; should its code still come in, %[7]s. %[8]s End your turn.",
 			req.URL, req.Repo, originFromHQ(route), originMainFromGitHub, "Kept on GitHub: "+originOnGitHub(route, mergeGuidanceOf(hq.HeardState(state))), originInMate(req, route),
 			originAsItsOwnBranch(route, "fetch "+req.URL+" HEAD:<branch>"), originWithdrawWords(req)),
 	}, nil
+}
+
+// connectedRealignment is, for a repository kept on GitHub, the one change
+// that brings GitHub's default branch and HQ's `main` back in step when HQ's
+// remote of it, read now, says they diverged (divergedWords) — as a `main`
+// Mate seeded before the connect and the GitHub repository's own do: the
+// agent asks again once the person connected it, and this answer, not a
+// later pass, is where it hears so. "" in step, outside GitHub or with no
+// read; a read HQ did not answer says develop's start tells it.
+func connectedRealignment(hqc hq.Client, remotes func(app string) ([]hq.AppRepo, error), app, repo, mode string, route repoRoute, guide mergeGuidance) string {
+	if mode != hq.OriginOnGitHub || remotes == nil || app == "" {
+		return ""
+	}
+	listed, err := remotes(app)
+	if err != nil {
+		return " Whether GitHub's default branch and HQ's `main` are in step did not read: start develop, which says so and how to bring them back in step."
+	}
+	for _, r := range listed {
+		if r.Name == repo && r.Remote != nil && r.Remote.Via == hq.RemoteViaApp && r.Remote.DivergedSince != "" {
+			words, _ := divergedWords(hqc, app, repo, route, r.Remote.URL, r.Remote.DivergedSince, guide)
+			return " " + words
+		}
+	}
+	return ""
 }
 
 // originMainFromGitHub is what connecting a GitHub repository does to its

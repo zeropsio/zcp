@@ -145,7 +145,7 @@ func TestOriginRequest_ORRepo_WiredPoolNamesItsRepoAndLease(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			req := ops.OriginRequest{URL: "https://github.com/example/code", Repo: name, Why: "to deliver finished work back"}
-			got, err := originAnswerOf(req, state, "https://hq.example", "org", stateDir)
+			got, err := originAnswerOf(req, state, hq.Client{}, nil, "org", stateDir)
 			if err != nil {
 				t.Fatal(err)
 			}

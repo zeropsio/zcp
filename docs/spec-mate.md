@@ -3962,6 +3962,14 @@ crosses the conversation.
   `TestOriginAsk_ORAskHeld_HeldUntilAnsweredOrWithdrawn`,
   `TestOriginWithdraw_BadInput_Refused`, `TestOriginRequest_NamesTheWithdraw`,
   `TestAnnotations_OriginTool`.
+- **Connected, the realignment comes with the answer.** The `requested` answer for a GitHub address
+  tells the agent, once the person's pick says kept on GitHub, to send the same request again before
+  working on it. That `connected` answer (the address already the asked repository's origin, kept on
+  GitHub) reads the application's repositories with their remotes then (`GET /api/apps/:appId/repos`)
+  and, while the repository's remote reads `divergedSince`, carries the realignment below in the same
+  words the pass gives; in step it carries none, and an unread list says develop's start tells it. The
+  engine's wake on the person's pick is the agent's only news of the connect, and no pass runs with
+  it. zcp `TestOriginAnswer_ORRealign_ConnectedCarriesTheRealignment`.
 - **Nothing lands while the ask is open.** zcp issues the ask, so zcp holds that it is open: a
   `requested` answer records it per repository (`<stateDir>/hq/origin-asks/<repo>.json`, 0600; an
   ask that cannot be recorded is not made), a `connected` answer for that repository and a withdraw
