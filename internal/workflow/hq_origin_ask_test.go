@@ -8,7 +8,7 @@ import (
 
 // OA-HELD — An origin ask is held per repository until ended; a record that does not
 // decode still reads as open, so a damaged file never lets a land through.
-// witness: internal/workflow/hq_origin_ask.go | if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) { → if false {
+// witness: internal/workflow/hq_origin_ask.go | return ask, true, nil → return ask, ask.URL != "", nil
 func TestHQOriginAsk_OAHeld_HeldUntilEnded(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
