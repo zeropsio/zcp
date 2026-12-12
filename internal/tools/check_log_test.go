@@ -380,7 +380,7 @@ func TestCheckLog_KL5_ReadsTheNamedReviewPartAndKeepsReadFailuresDistinct(t *tes
 // witness: internal/tools/hq_check_log.go | if part.Phase == reviewPhaseDeploy { → if false {
 // witness: internal/tools/hq_check_log.go | strings.Join(lines, "\n"), reasonRedaction, maskReviewLogCredentials) → strings.Join(lines, "\n"), reasonRedaction, func(s string) string { return s })
 // witness: internal/tools/hq_change_description.go | return origin == hq.PreviewBuildAccept || origin == hq.PreviewBuildDescribe → return origin == hq.PreviewBuildAccept
-func TestCheckLog_KL5_ADeployFailureReadsItsRuntimeLog(t *testing.T) {
+func TestCheckLog_KLDeployLog_ADeployFailureReadsItsRuntimeLog(t *testing.T) {
 	t.Parallel()
 	created := "2026-11-26T20:00:00Z"
 	checks := hq.ChecksAnswer{PreviewBuild: &hq.PreviewBuild{Origin: hq.PreviewBuildDescribe, State: hq.PreviewBuildFailed, Parts: []hq.PreviewBuildPart{
