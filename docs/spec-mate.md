@@ -2555,8 +2555,9 @@ service's later processes are not queued behind it.
 Zerops runs a service's processes one after another, so a submit first waits the service's live
 processes out, oldest first, and reads the service again (P7): a build asked while a stop ran would
 start on the stopped service and never deploy. An Accept adopting its stage check's candidate waits
-the same way before it reads the service: a stop still running shows the service `ACTIVE`, and the
-probe it then passed left the preview stopped. A run holds its change's previews from the preview
+the same way before it reads the service, reporting its build started before a wait as a submit does:
+a stop still running shows the service `ACTIVE`, and the probe it then ran failed on a preview left
+stopped. A run holds its change's previews from the preview
 pass (§2.8e) from its take to its finish, at most two hours; the pass decides and asks each stop or
 delete under the same lock, so no stop begins after a run's read.
 

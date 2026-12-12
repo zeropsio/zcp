@@ -688,7 +688,7 @@ func (r *previewRun) observe(ctx context.Context, part *previewPart, view previe
 		// A stop asked just before (the preview pass, or a person) still
 		// shows the service ACTIVE: wait it out and read the status it left,
 		// so a stopped preview is started before its probe (RB-SETTLE).
-		if settled, ready := r.settle(ctx, part); !ready {
+		if settled, ready := r.settle(ctx, part, r.reportWaiting); !ready {
 			return settled
 		}
 		if adopted, ok := r.adopt(ctx, part, svc); ok {
@@ -819,7 +819,7 @@ func (r *previewRun) submit(ctx context.Context, part *previewPart) (previewSeen
 	if err := r.report.step(ctx, part.result.Part, reviewPhaseBuild, previewStarted); err != nil {
 		return seenNothing, fmt.Errorf("report build start: %w", err)
 	}
-	if seen, ready := r.settle(ctx, part); !ready {
+	if seen, ready := r.settle(ctx, part, nil); !ready {
 		return seen, nil
 	}
 	if part.svc.Status == platform.ServiceStatusStopped {
@@ -870,12 +870,19 @@ func (r *previewRun) submit(ctx context.Context, part *previewPart) (previewSeen
 // preview) starts on the stopped service and never deploys; read after the
 // stop ended, the service is started first. The run holds the change's
 // previews (ops.HoldPreview), so no stop of the pass begins after this read.
-func (r *previewRun) settle(ctx context.Context, part *previewPart) (previewSeen, bool) {
+// waiting, when set, is told before the first wait: a part that has reported
+// nothing yet reports then, so HQ's report deadline sees the run move.
+func (r *previewRun) settle(ctx context.Context, part *previewPart, waiting func(context.Context, *previewPart) error) (previewSeen, bool) {
 	live, err := ops.ProjectActivity(ctx, r.d.client, r.d.rt.ProjectID, map[string]string{part.svc.ID: part.svc.Name})
 	if err != nil {
 		return part.wait(submitUnasked, "could not read the preview service's processes"), false
 	}
 	ops := live[part.svc.Name]
+	if len(ops) > 0 && waiting != nil {
+		if err := waiting(ctx, part); err != nil {
+			return part.wait(submitUnasked, "could not report the wait for the preview service's processes"), false
+		}
+	}
 	for i := len(ops) - 1; i >= 0; i-- {
 		if _, err := waitPreviewProcess(ctx, r.d.client, ops[i].ProcessID, processUntil, nil); err != nil {
 			var bound *previewWaitBoundError
@@ -891,6 +898,13 @@ func (r *previewRun) settle(ctx context.Context, part *previewPart) (previewSeen
 	}
 	part.svc.Status = svc.Status
 	return submitAccepted, true
+}
+
+// reportWaiting reports the part's build started before an Accept waits out
+// its preview's processes, as a submit does before its own wait; check then
+// advances it to the adopted candidate's deploy and health.
+func (r *previewRun) reportWaiting(ctx context.Context, part *previewPart) error {
+	return r.report.step(ctx, part.result.Part, reviewPhaseBuild, previewStarted)
 }
 
 // cancelStuck asks Zerops to cancel a process past its limit, so the service's

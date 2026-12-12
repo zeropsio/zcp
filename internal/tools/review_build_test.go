@@ -2332,6 +2332,13 @@ func (p previewStopEnding) GetProjectProcessesDirect(ctx context.Context, projec
 	return p.previewProject.GetProjectProcessesDirect(ctx, projectID)
 }
 
+func (p previewStopEnding) GetService(ctx context.Context, id string) (*platform.ServiceStack, error) {
+	if slices.Contains(p.seen(), "start "+id) {
+		return p.previewProject.GetService(ctx, id)
+	}
+	return p.previewStopping.GetService(ctx, id)
+}
+
 func (p previewStopEnding) GetProcess(ctx context.Context, id string) (*platform.Process, error) {
 	process, err := p.previewProject.GetProcess(ctx, id)
 	if err == nil && process != nil && process.Status == platform.ProcessStatusFinished {
@@ -2340,7 +2347,8 @@ func (p previewStopEnding) GetProcess(ctx context.Context, id string) (*platform
 	return process, err
 }
 
-// witness: internal/tools/review_build_run.go | 		if settled, ready := r.settle(ctx, part); !ready { → 		if settled, ready := seenNothing, true; !ready {
+// witness: internal/tools/review_build_run.go | 		if settled, ready := r.settle(ctx, part, r.reportWaiting); !ready { → 		if settled, ready := seenNothing, true; !ready {
+// witness: internal/tools/review_build_run.go | 		if settled, ready := r.settle(ctx, part, r.reportWaiting); !ready { → 		if settled, ready := r.settle(ctx, part, nil); !ready {
 func TestPreviewStage_RBSettle_AnAcceptWaitsOutTheStopBeforeItAdopts(t *testing.T) {
 	t.Parallel()
 	checked := ops.AppVersionName(previewCandidateName(previewStageCheckID(previewTestRun(t, previewTestDeps(t), &previewReport{}, reviewTestSource{}).repos), hqtest.PreviewMain, hqtest.PreviewHead))
@@ -2360,8 +2368,15 @@ func TestPreviewStage_RBSettle_AnAcceptWaitsOutTheStopBeforeItAdopts(t *testing.
 		WithError("CreateAppVersion", errors.New("must not create a version"))
 	project := &previewProject{Mock: mock}
 	d.client = previewStopEnding{previewStopping{previewProject: project, status: platform.ServiceStatusStopped, read: &atomic.Bool{}}}
+	var mu sync.Mutex
+	var first []hq.PreviewBuildStep
 	report := previewReport{hq: previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
-		_, answer := previewAnswerProgress(t, req)
+		progress, answer := previewAnswerProgress(t, req)
+		mu.Lock()
+		if first == nil {
+			first = progress.Steps
+		}
+		mu.Unlock()
 		return answer, nil
 	}), buildID: "build-1", last: hq.PreviewBuildProgress{TakeID: "take-1"}}
 	run := previewTestRun(t, d, &report, reviewTestSource{yaml: "zerops:\n  - setup: api\n"})
@@ -2373,8 +2388,13 @@ func TestPreviewStage_RBSettle_AnAcceptWaitsOutTheStopBeforeItAdopts(t *testing.
 	if got, want := project.seen(), []string{"start preview"}; !slices.Equal(got, want) {
 		t.Errorf("an Accept adopting during a stop: the preview saw %q, want %q", got, want)
 	}
-	if part.AppVersionID != "checked" {
-		t.Errorf("the checked candidate was not adopted: %+v", part)
+	if part.AppVersionID != "checked" || part.Outcome != "ok" {
+		t.Errorf("the checked candidate was not adopted and probed: %+v", part)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if want := []hq.PreviewBuildStep{{Part: part.Part, Phase: reviewPhaseBuild, State: previewStarted}}; !slices.Equal(first, want) {
+		t.Errorf("the first report before the wait is %+v, want %+v", first, want)
 	}
 }
 
