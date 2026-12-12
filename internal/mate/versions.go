@@ -1,11 +1,14 @@
 package mate
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/zeropsio/zcp/internal/update"
 )
 
 // The versions a container holds, and the one choice made from them
@@ -54,40 +57,24 @@ func ReadVersions() Versions {
 // otherwise current, or last-good when current is missing or older. It never
 // moves current back: a release list that is missing or goes backwards
 // changes nothing, and a current newer than last-good runs and is judged by
-// its start, whose verdict alone returns it to last-good (Start.down). A dev
-// build at or above MinimumMateVersion in current (eval/scripts/mate-dev-push.sh)
-// is kept under an active dev pin, and without one until latest is newer than
-// its base; from then the rule above decides. "" when nothing is installed.
+// its start, whose verdict alone returns it to last-good (Start.down). Whether
+// latest is due is update.Due, the updater's own rule: a dev build at or above
+// MinimumMateVersion in current is kept only under an active dev pin, and
+// without one it is nothing to keep. "" when nothing is installed.
 func VersionToRun(v Versions, latest string) string {
-	if IsDevVersion(v.Current) && !BelowFloor(v.Current) && (v.DevPin != nil || !releaseNewerThanBase(latest, v.Current)) {
-		return v.Current
+	if IsDevVersion(v.Current) {
+		if v.DevPin != nil && !BelowFloor(v.Current) {
+			return v.Current
+		}
+		v.Current = ""
 	}
-	if latest != "" && newerThan(latest, v.LastGood) && newerThan(latest, v.Failed) && !VersionOlder(latest, v.Current) {
+	if update.Due(latest, v.LastGood, v.Failed, false, v.DevPin != nil) && !VersionOlder(latest, v.Current) {
 		return latest
 	}
 	if v.Current == "" || VersionOlder(v.Current, v.LastGood) {
 		return v.LastGood
 	}
 	return v.Current
-}
-
-// releaseNewerThanBase says the release latest is newer than the base of the
-// dev build dev, its version up to the first "-"; a base that is no version
-// is older than every release, and an unknown latest is newer than nothing.
-func releaseNewerThanBase(latest, dev string) bool {
-	if latest == "" {
-		return false
-	}
-	base, _, _ := strings.Cut(dev, "-")
-	if _, err := parseSemver(base); err != nil {
-		return true
-	}
-	return VersionOlder(base, latest)
-}
-
-// newerThan says version is newer than other; every version is newer than none.
-func newerThan(version, other string) bool {
-	return other == "" || VersionOlder(other, version)
 }
 
 // LastGoodVersion is the version last-good names.
@@ -103,6 +90,43 @@ func LastGoodVersion() (string, error) {
 // nor a release below MinimumMateVersion, a contract this zcp no longer drives.
 func canBeLastGood(version string) bool {
 	return !IsDevVersion(version) && !VersionOlder(version, MinimumMateVersion)
+}
+
+// PlaceDev installs the dev Mate build in tarball into its own version directory for a request to
+// name, and answers its version: refused when the build names a release (a dev build never takes a
+// release's name) or a version below MinimumMateVersion, or fails its smoke test. A version already
+// held is kept as it is: a dev version names its commit.
+func PlaceDev(ctx context.Context, tarball string) (string, error) {
+	staging := filepath.Join(VersionsDir(), fmt.Sprintf(".dev-%d", os.Getpid()))
+	if err := os.RemoveAll(staging); err != nil {
+		return "", fmt.Errorf("clear %s: %w", staging, err)
+	}
+	defer func() { _ = os.RemoveAll(staging) }()
+	if err := npmInstallTarball(ctx, staging, tarball); err != nil {
+		return "", err
+	}
+	v, err := installedVersionIn(staging)
+	switch {
+	case err != nil:
+		return "", err
+	case !IsDevVersion(v):
+		return "", fmt.Errorf("a dev Mate names a version no release names (<base>-dev.<sha>), not %q", v)
+	case BelowFloor(v):
+		return "", &BelowFloorError{Installed: v, Minimum: MinimumMateVersion}
+	}
+	if held, err := installedVersionIn(VersionDir(v)); err == nil && held == v {
+		return v, nil
+	}
+	if err := smokeTestInstall(ctx, staging); err != nil {
+		return "", err
+	}
+	if err := os.RemoveAll(VersionDir(v)); err != nil {
+		return "", fmt.Errorf("clear %s: %w", VersionDir(v), err)
+	}
+	if err := os.Rename(staging, VersionDir(v)); err != nil {
+		return "", fmt.Errorf("place dev Mate %s: %w", v, err)
+	}
+	return v, nil
 }
 
 // SetLastGood points the Mate's last-good at the installed version v: the updater's commit of a Mate

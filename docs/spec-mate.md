@@ -435,10 +435,19 @@ job: the release the release list names when it is newer than `last-good`, newer
 version and not older than `current`; otherwise `current`, or `last-good` when `current` is missing or
 older. It never moves `current` back: a release list that is missing or goes backwards changes
 nothing, and a `current` newer than `last-good` (a start that was cut short, or an update the previous
-zcp left) runs and is judged; only that verdict returns it to `last-good`, never below `MinimumMateVersion` (step 4). A dev build in `current` (`<base>-dev.<sha>`, what
-`eval/scripts/mate-dev-push.sh` installs) at or above `MinimumMateVersion` is kept while a dev pin is
-active, and without one only until the release list names a release newer than its base; from then
-the rule above decides, as for any `current`.
+zcp left) runs and is judged; only that verdict returns it to `last-good`, never below `MinimumMateVersion` (step 4). A dev build in `current` (`<base>-dev.<sha>`)
+at or above `MinimumMateVersion` is kept while a dev pin is active; without one it is not run, and
+the newest release replaces it (`update.Due`, below).
+
+**Which build runs is one rule with one owner** (`update.Due`, the in-place updater's offer, §2.1e),
+the same for zcp and for the Mate: an active dev pin keeps exactly the dev build it finds; without a
+pin the newest release replaces whatever runs that is older or no release at all. A pin keeps no
+release (a release part is offered its update under a pin as without one), and a dev build becomes
+`last-good` only through the updater under an active pin: `zcp update <binary>` and `zcp mate update
+<tarball>` refuse without one, place the build in the store under the version it reads (a dev build
+never carries a release's name: `make` builds with `VERSION=<describe>-dev.<sha>`, and a release
+name is refused) and request it, and the updater drains, judges and commits it like any candidate.
+Nothing else writes `/usr/local/bin/zcp`, either last-good or the Mate's `current`.
 
 **The dev pin** (`~/.zcp/mate/dev-pin.json`, `{since, until, reason}` in RFC 3339 UTC) is the one
 permission for a hand-placed build to stay. There is one per container, covering every dev build in
@@ -447,18 +456,11 @@ it: a dev Mate in `current` and a zcp binary no release names (a dev or git-desc
 7 days, longer is refused; the reason is required; placing it again replaces the record, `since`
 now), `zcp mate pin --end` removes it and `zcp mate pin` shows it; nothing else writes it. It is
 active while the file reads and `until` is in the future; an ended, missing or unreadable pin is no
-pin. It holds back the Mate's release only while a dev Mate is in `current`: a release Mate beside a dev zcp is still offered its update. Only its time or `--end` ends it: an update press, `zcp mate update` and a restart of the Mate
-do not, and ending it does not by itself return to a release. A dev build's **base** is its version
-up to the first `-` (`v9.256.0-16-g14dcbe7d5` → `v9.256.0`, `0.16.211-dev.959f81` → `0.16.211`); a
-base that is not a release (bare `dev`, a commit) is older than every release. Under an active pin
-the installed zcp stays whatever its version reads (a dev build cut at a release tag names that
-release): the updater offers no zcp release over it and the status never reads it `behind`; every dev build stays; without one a dev build stays only until a release newer than its base is
-known, and then has no standing of its own: the version to run decides for the Mate, and a dev zcp
-reads `behind: true`, so the keep job asks for the container restart that installs the release
-(§2.1d), under the organization's policy like any release. The floor outranks the pin. A container
-restart replaces a dev zcp with the latest release whatever the pin says (`install.sh` in the
-service's `initCommands`, §2.6); the pin then still covers a dev Mate. Its two readers are
-`mate.VersionToRun` and zcp's reading of its own release (the status's `zcp` key).
+pin. It holds back a part's release only while that part runs a dev build: a release Mate beside a dev zcp is still offered its update. Only its time or `--end` ends it: an update press, `zcp mate update` and a restart of the Mate
+do not. Once it ends, the updater's next run (within about a minute) offers the newest release over
+every dev build, with no hand step, and the status reads a dev zcp `behind` while a release is
+known. The floor outranks the pin. Its readers are `update.Due` (through the updater's offer,
+`mate.VersionToRun` and the status's `zcp` key).
 
 **The start job** (`mate.BeginStart`, `Start.Judge`), at every start of the unit, takes the install
 lock without waiting and:
@@ -500,7 +502,7 @@ lock without waiting and:
    `zcp mate status` answers. Only an advance
    of `progress` restarts the boot window (`mate.BootWindow`, 2 minutes), so a boot that keeps
    advancing is never judged by elapsed time.
-   - Up → `last-good` names the version (never a dev build, nor one below the floor), a failed
+   - Up → `last-good` names the version (a dev build only under an active dev pin, never one below the floor), a failed
      version it reached is forgotten, and old version directories are pruned to `current` and
      `last-good` (the newest other release is kept when these name one version). A dev build's
      directory (`versions/dev`) is never kept: the version to run only ever names a release
@@ -551,8 +553,8 @@ per-address quota. The self-update (`zcp update`, and `zcp serve` at its start o
 container) reads it the same way; in a Mate container the container restart is zcp's only update
 (MU-4).
 `latest` is `""` while that release is unknown, never guessed; a build no release names (a dev or
-git-describe build) reads it the same way. `behind: true` is a release older than a known `latest`,
-or a dev build with no active dev pin whose base is older than a known `latest` (§2.1a).
+git-describe build) reads it the same way. `behind: true` is `update.Due` for a known `latest`: a
+release older than it, or a dev build with no active dev pin (§2.1a).
 **`devPin: {since, until, reason}`** is present only while a dev pin is active. The text status adds
 one line when zcp is behind, saying the updater installs it once the Mate is idle, and one line naming
 the updater's phase while it is neither idle nor postponed; it names a dev zcp that is not behind with its latest release, and with any dev build
@@ -622,7 +624,7 @@ another keep run asks, it does nothing. Then the first that applies:
    knows no newer release. A version that cannot be staged
    fails the run without skipping step 3: a newer zcp is what repairs a staging defect, and in a
    container nobody can reach the keep job is the only automatic way it arrives.
-3. **A newer zcp** (`zcp.behind`; for a dev zcp only without an active dev pin, §2.1a) the keep job
+3. **A newer zcp** (`zcp.behind`, `update.Due` of §2.1a) the keep job
    has not restarted for from the installed zcp build → the same question. Yes → it records the
    release and the installed build, its version and build time (`zcpRestartedFor`,
    `zcpRestartedFrom`, `zcpRestartedFromBuilt` in `~/.zcp/mate/fuse.json`) and `zcp self
@@ -642,7 +644,7 @@ another keep run asks, it does nothing. Then the first that applies:
    way. With any dev build installed, the run's last line names the pin, or says for each unpinned
    dev build why this run left it: zcp's latest release is unknown, the restart for it was already
    asked from this build, the Mate release list was not read, the Mate release is not staged, or no
-   release is newer than its base.
+   release is known.
 4. Otherwise nothing: no question, no restart.
 
 Every restart a run causes (steps 1 to 3, by any way of asking) is recorded before it is asked for
@@ -1455,7 +1457,7 @@ Without a public origin the Mate does not link and reports `not-linked` / `no_pu
 | MD-10 | The release list comes from `stable.json` and nowhere else: a manifest whose `contract` is not `SupportedContract` or whose `version` is below `MinimumMateVersion` is refused before any download; the tarball must match the manifest's `sha256` before npm runs; there is no registry-package fallback. An unreachable manifest starts `current`; a version below the floor is never started. `TestDesiredRelease_*`, `TestInstallRelease_ChecksumMismatch_RefusesInstall`, `TestInstallRelease_DownloadFailure_RefusesInstall`, `TestRunMateStatus_JSON_ReportsTheFloor`. |
 | MD-11 | **With `ZCP_MATE_ENABLED` unset, a container behaves exactly as one predating mate**: the rendered nginx.conf carries no `/mate`, no `3773`, no `healthz` and no marker path while keeping every non-mate structure; nothing is downloaded or installed; no unit is registered; no readiness marker is written; and `zcp init` prints no extra step line. `TestRunNginx_MateDisabled_RendersNoMateSurface`, `TestRun_MateDisabled_NoUnitFile_NoOp`, `TestDetect_MateDisabled_ByDefault`. |
 | MD-12 | Disabling is a real reverse direction, not an absence of the forward one: a leftover unit is stopped and removed and `~/.zcp/mate.env` deleted, while `mate.Prefix()` is left on disk so re-enabling costs no network. `zcp service start mate` refuses under the off flag, so a unit surviving a failed removal cannot resurrect the server — reading the flag from the **live env store**, never from its own environment, because a systemd unit inherits neither (live-verified: a guard reading `os.Environ` crash-looped the unit on an enabled container). An unreadable store fails OPEN, since the unit exists only because an enabling `zcp init` created it. `TestRun_MateDisabled_UnitFilePresent_StopsAndRemoves`, `TestStart_Mate_GuardReadsLiveEnvStore_NotOnlyProcessEnv`, `TestStart_Mate_GuardRefusesWhenStoreSaysDisabled`, `TestStart_Mate_GuardFailsOpenOnUnreadableStore`, `TestStart_OtherServices_UnaffectedByMateGuard`. |
-| MD-13 | A version is installed into its own directory, smoke-tested, and only then made `current` by an atomic symlink rename; any failure leaves `current` as it was. The start job is the only installer and the only writer of `current`, `last-good` and the failed version; the start job and the keep job read one version to run (`mate.VersionToRun`), never older than `last-good`; an installed dev build at or above `MinimumMateVersion` is kept under an active dev pin, and without one until a release newer than its base is out (§2.1a). |
+| MD-13 | A version is installed into its own directory, smoke-tested, and only then made `current` by an atomic symlink rename; any failure leaves `current` as it was. The start job is the only installer and the only writer of `current`, `last-good` and the failed version; the start job and the keep job read one version to run (`mate.VersionToRun`), never older than `last-good`; an installed dev build at or above `MinimumMateVersion` is kept under an active dev pin, and without one the newest release replaces it (`update.Due`, §2.1a). |
 | MD-15 | Prepare installs nothing and never restarts a running Mate; the start job holds the install lock from its download until its verdict, and a keep run that finds the lock held does nothing (§2.1, §2.1a, §2.1d). `TestLockInstall`. |
 | MD-16 | Every flag in `ServeArgv` belongs to contract 2's flag list (C-2), asserted on the zcp side against a literal list and on the fork side by CI against `mate serve --help`; the env contract's key set is exactly `T3CODE_ZEROPS_{PROJECT_ID,API_HOST}`, both always written and nothing else. `TestServeArgv_FlagsAreContract1`, `TestEnvContract_KeysAreTheSpecList`, `TestEnvLines`, `TestRun_Mate_WritesEnvContract`; fork: `serve-contract.test.ts`. |
 | MD-17 | `zcp mate status --json` reads `DesiredRelease()` and the versions the container holds and never installs; `zcp mate update` starts the in-place updater and answers at once; both answer JSON a caller can act on without parsing prose; every status but `--local` reads the release source (§2.1a). `TestMateStatus_*`, `TestMateUpdate_*`. |
@@ -3034,7 +3036,7 @@ never repeatedly restarts on an uncertain response. No manually paired fallback 
 | MU-1 | The client compares versions in exactly one place, the sign-in floor; the update line and verb render only from the descriptor's `update` field, and an update's outcome reads only the descriptor's version and `bootId` for equality with those it was pressed with. |
 | MU-2 | `zerops.mate.update` is offered only inside a Zerops project with `zcp` on PATH and requires `exec:operate`; a failing `zcp mate update` is a successful RPC carrying its JSON, never a transport error. |
 | MU-3 | The descriptor's `update` field is absent, never fabricated, when `zcp` cannot be run; the card then shows the installed version alone. |
-| MU-4 | The updater is the update (step 7). `zcp mate status --json` always carries `zcp: {installed, latest, behind}` (`latest` `""` and `behind` false while the release is unknown; a dev build is behind only with no active dev pin and a release newer than its base) and `updater` with protocol 2 and its phase (`idle`, `postponed`, `updating`, `rolled-back`). `zcp self restart` does not exist; `zcp mate update` writes a request and starts `zcp-update.service`. `TestRunMateStatus_ZCPRelease_BehindFromTheCachedLatest`, `TestRunMateStatus_Text_ZCPBehind_OneAddedLine`, `TestBehind_ReleaseAndDevBuilds_OnlyAnOlderReleaseIsBehind`, `TestMateStatus_LocalStartup_CapabilityWithoutNetwork`, `TestCLIDispatch_SelfIsAVerb`. |
+| MU-4 | The updater is the update (step 7). `zcp mate status --json` always carries `zcp: {installed, latest, behind}` (`latest` `""` and `behind` false while the release is unknown; a dev build is behind whenever no dev pin is active, `update.Due`) and `updater` with protocol 2 and its phase (`idle`, `postponed`, `updating`, `rolled-back`). `zcp self restart` does not exist; `zcp mate update` writes a request and starts `zcp-update.service`. `TestRunMateStatus_ZCPRelease_BehindFromTheCachedLatest`, `TestRunMateStatus_Text_ZCPBehind_OneAddedLine`, `TestDue_IPPin_APinKeepsADevBuildAndOnlyThePinKeepsIt`, `TestStore_IPDev_PlacesADevBuildUnderItsOwnName`, `TestMateStatus_LocalStartup_CapabilityWithoutNetwork`, `TestCLIDispatch_SelfIsAVerb`. |
 
 ### 2.10 A paired Mac — Mate's mechanism, zcp's guidance
 

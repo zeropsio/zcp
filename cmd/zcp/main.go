@@ -280,12 +280,15 @@ func runUpdate(args []string) int {
 	}
 	if update.MateStore().Crossed() {
 		if len(args) == 1 && update.IsRelease(args[0]) {
-			return requestUpdate(args[0], false)
+			return requestUpdate(update.WhatZCP, args[0])
 		}
-		if _, code, done := commandFlags("usage: zcp update [vX.Y.Z]", args); done {
+		if len(args) == 1 && isFile(args[0]) {
+			return requestDevZCP(args[0])
+		}
+		if _, code, done := commandFlags("usage: zcp update [vX.Y.Z | <dev zcp binary>]", args); done {
 			return code
 		}
-		return requestUpdate("", false)
+		return requestUpdate(update.WhatZCP, "")
 	}
 	if _, code, done := commandFlags("usage: zcp update", args); done {
 		return code

@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"strings"
 
 	"github.com/zeropsio/zcp/internal/update"
 )
@@ -21,9 +20,7 @@ type zcpReleaseStatus struct {
 // beside the manifest read and returns the wait for the "zcp" key; local
 // answers from the release last read instead, without a network call. Latest
 // stays "" when the release is unknown (offline, refused, nothing read yet
-// under local). A build no release names (update.IsRelease) is read the same
-// way and is behind only when pinned is false (no active dev pin) and its
-// base is older than latest; under an active pin nothing is behind (docs/spec-mate.md §2.1a).
+// under local). Behind is the updater's own rule (zcpBehind, docs/spec-mate.md §2.1a).
 func startZCPReleaseLookup(ctx context.Context, installed string, local, pinned bool) func() zcpReleaseStatus {
 	if installed == "" {
 		installed = "dev"
@@ -42,20 +39,7 @@ func startZCPReleaseLookup(ctx context.Context, installed string, local, pinned 
 	return func() zcpReleaseStatus { return <-done }
 }
 
-// zcpBehind is whether a restart, which installs latest, would replace
-// installed: a release older than latest, or a dev build with no active dev
-// pin whose base (its version up to the first "-") is older than latest or
-// is no release at all.
+// zcpBehind is whether the updater replaces installed by latest: update.Due, its one rule.
 func zcpBehind(installed, latest string, pinned bool) bool {
-	if pinned {
-		return false // the pin keeps the zcp whatever its version reads: a dev build cut at a tag names that release
-	}
-	if update.IsRelease(installed) {
-		return update.Behind(installed, latest)
-	}
-	if !update.IsRelease(latest) {
-		return false
-	}
-	base, _, _ := strings.Cut(installed, "-")
-	return !update.IsRelease(base) || update.Behind(base, latest)
+	return update.Due(latest, installed, "", false, pinned)
 }

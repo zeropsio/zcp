@@ -231,9 +231,8 @@ func packageIn(dir string) string { return filepath.Join(dir, "node_modules", Pa
 // It always resolves through CurrentLink(), so it names whichever version
 // the start job last activated, with no version check and no network in the
 // common case: that is what keeps a warm restart off the network, and what
-// makes the hand-delivered dev build (eval/scripts/mate-dev-push.sh, which
-// pins it and repoints CurrentLink() itself) and a fetched release one code
-// path.
+// makes a dev build placed under a dev pin (zcp mate update <tarball>, through
+// the updater) and a fetched release one code path.
 func BinPath() string { return binIn(CurrentLink()) }
 
 // EnvFilePath is where `zcp init` writes the environment contract. Deliberately
@@ -392,11 +391,9 @@ func InstallRelease(ctx context.Context, client *http.Client, releaseURL, expect
 }
 
 // IsDevVersion reports whether v is a semver PRERELEASE — any version
-// carrying a "-", e.g. "0.1.0-dev.a1b2c3" (the tag
-// eval/scripts/mate-dev-push.sh builds: <package version>-dev.<git sha>). That
-// is what distinguishes a hand-pushed dev build from a tagged release:
-// VersionToRun keeps one under an active dev pin, or until a release newer
-// than its base is out, unless its base is below MinimumMateVersion.
+// carrying a "-", e.g. "0.1.0-dev.a1b2c3" (a dev build: <package
+// version>-dev.<git sha>). That is what distinguishes a dev build from a
+// tagged release: it stays only under an active dev pin (update.Due).
 func IsDevVersion(v string) bool { return strings.Contains(v, "-") }
 
 // BelowFloor reports whether v, a release or a dev build, is older than
@@ -621,10 +618,8 @@ type versionEntry struct {
 // pruneOldVersions removes every VersionsDir() entry except the live one
 // (liveVersion, never removed regardless of age) and the single most
 // recently modified OTHER release — two kept in the common case. A dev
-// build's directory (versions/dev, what eval/scripts/mate-dev-push.sh
-// installs) is never that other one: the version to run only ever names a
-// release directory, so once a release came up nothing runs the dev build
-// again and it is removed. Best-effort: a listing or removal failure is
+// build's directory is never that other one: once a release replaced it as
+// last-good nothing runs it again, and it is removed. Best-effort: a listing or removal failure is
 // silently skipped, never fatal to the install that just succeeded.
 func pruneOldVersions(liveVersion string) {
 	entries, err := os.ReadDir(VersionsDir())

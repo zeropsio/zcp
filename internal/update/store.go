@@ -112,6 +112,30 @@ func (s Store) Link(v string) error {
 	return syncDir(s.Dir)
 }
 
+// PlaceDev places a dev build of zcp, the binary at src that reads version v, in the store for a
+// request to name: refused when v names a release (a dev build never takes a release's name, so the
+// updater can tell it from one), is no plain name, or names a held version of other content.
+func (s Store) PlaceDev(v, src string) error {
+	if v == "" || IsRelease(v) || strings.ContainsAny(v, "/\\") || v == "." || v == ".." {
+		return fmt.Errorf("a dev zcp names a version no release names, not %q (build it with VERSION=<describe>-dev.<sha>)", v)
+	}
+	held, err := os.ReadFile(s.Binary(v))
+	if errors.Is(err, os.ErrNotExist) {
+		return s.Place(v, src)
+	}
+	if err != nil {
+		return fmt.Errorf("place dev zcp %s: %w", v, err)
+	}
+	placed, err := os.ReadFile(src)
+	if err != nil {
+		return fmt.Errorf("place dev zcp %s: %w", v, err)
+	}
+	if !bytes.Equal(held, placed) {
+		return fmt.Errorf("the store holds another zcp named %s; build the dev zcp under a version of its own", v)
+	}
+	return nil
+}
+
 // Place copies the binary at src into the store as version v (temp, rename), unless it is there.
 func (s Store) Place(v, src string) error {
 	dst := s.Binary(v)
@@ -159,14 +183,18 @@ const RequestSchema = 1
 // newest. Force is an operator's forced update: the drain does not wait for the Mate's work to end.
 type Request struct {
 	Schema int       `json:"schema"`
+	What   string    `json:"what,omitempty"` // WhatMate for a Mate build To names; "" is zcp
 	To     string    `json:"to,omitempty"`
 	Force  bool      `json:"force,omitempty"`
 	At     time.Time `json:"at"`
 }
 
 // AddRequest writes one request file (temp, rename); the caller then starts zcp-update.service.
-func (s Store) AddRequest(to string, force bool) error {
-	body, err := json.Marshal(Request{Schema: RequestSchema, To: to, Force: force, At: time.Now().UTC()})
+func (s Store) AddRequest(what, to string, force bool) error {
+	if what == WhatZCP {
+		what = ""
+	}
+	body, err := json.Marshal(Request{Schema: RequestSchema, What: what, To: to, Force: force, At: time.Now().UTC()})
 	if err != nil {
 		return fmt.Errorf("encode update request: %w", err)
 	}
@@ -248,6 +276,25 @@ func syncDir(dir string) error {
 
 // Newer says release a is newer than release b; anything that is no release (a dev build, "") is
 // newer than nothing and nothing is newer than it, so the updater never moves to or from one by itself.
+// Due is the one rule for the build the updater offers over a part's last-good, the same for zcp
+// and the Mate (docs/spec-mate.md §2.1a): a dev build is kept only under an active dev pin, and a
+// request under that pin places any build; otherwise only a release is offered, and the newest
+// release replaces a last-good that is older or no release at all. A version marked failed or
+// already last-good is never offered.
+func Due(want, lastGood, failed string, requested, pinned bool) bool {
+	switch {
+	case want == "" || want == lastGood || want == failed:
+		return false
+	case requested && pinned:
+		return true // the pin's holder places a build
+	case !IsRelease(want):
+		return false // only a release is offered without the pin's request
+	case pinned && !IsRelease(lastGood):
+		return false // the pin keeps the dev build it holds
+	}
+	return !IsRelease(lastGood) || Newer(want, lastGood)
+}
+
 func Newer(a, b string) bool {
 	pa, ok := releaseParts(a)
 	if !ok {

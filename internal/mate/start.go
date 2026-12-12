@@ -55,7 +55,6 @@ func BeginStart(logf func(format string, args ...any)) (*Start, error) {
 	case v.LastGood == "":
 		s.birth = true
 		switchToVersionToRun(logf)
-	case IsDevVersion(v.Current) && v.DevPin != nil:
 	default:
 		s.candidate = pointAtRecorded(v, logf)
 	}

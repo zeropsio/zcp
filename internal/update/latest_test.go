@@ -1,7 +1,6 @@
 // Tests for: internal/update — Checker.Latest, the newest published release
 // as `zcp mate status` reads it from its source, and
-// Behind/IsRelease, which tell a release build that a restart would replace
-// from a build nobody publishes.
+// IsRelease, which tells a release build from a build nobody publishes.
 
 package update
 
@@ -27,38 +26,8 @@ func TestLatest_RecordedRedirect_NamesTheNewestRelease(t *testing.T) {
 	if err != nil || got != "v9.251.1" {
 		t.Fatalf("Latest() = %q, %v; want v9.251.1", got, err)
 	}
-	if !Behind(c.CurrentVersion, got) {
-		t.Errorf("Behind(%q, %q) = false, want a behind zcp", c.CurrentVersion, got)
-	}
-}
-
-func TestBehind_ReleaseAndDevBuilds_OnlyAnOlderReleaseIsBehind(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name      string
-		installed string
-		latest    string
-		want      bool
-	}{
-		{"older release is behind", "v9.220.0", "v9.226.0", true},
-		{"equal release is not behind", "v9.226.0", "v9.226.0", false},
-		{"newer release is not behind", "v9.227.0", "v9.226.0", false},
-		{"v prefix is optional", "9.220.0", "v9.226.0", true},
-		{"components compare as numbers", "v9.99.0", "v9.100.0", true},
-		{"dev build is never behind", "dev", "v9.226.0", false},
-		{"git-describe build is never behind", "v9.220.0-3-gabc1234-dirty", "v9.226.0", false},
-		{"bare commit build is never behind", "abc1234", "v9.226.0", false},
-		{"unknown latest is not behind", "v9.220.0", "", false},
-		{"unparsable latest is not behind", "v9.220.0", "latest", false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			if got := Behind(tt.installed, tt.latest); got != tt.want {
-				t.Errorf("Behind(%q, %q) = %v, want %v", tt.installed, tt.latest, got, tt.want)
-			}
-		})
+	if !Due(got, c.CurrentVersion, "", false, false) {
+		t.Errorf("Due(%q, %q) = false, want a behind zcp", got, c.CurrentVersion)
 	}
 }
 

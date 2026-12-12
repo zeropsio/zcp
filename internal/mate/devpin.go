@@ -12,10 +12,10 @@ import (
 
 // The dev pin is the one permission for a hand-placed build to stay
 // (docs/spec-mate.md §2.1a): one record per container, covering whichever
-// dev builds are there, a dev Mate in current and a zcp binary no release
-// names. Without an active pin a dev build stays only until a release newer
-// than its base is known. `zcp mate pin` is its one writer; VersionToRun and
-// zcp's reading of its own release are its readers.
+// dev builds are there, a dev Mate and a zcp binary no release names.
+// Without an active pin the newest release replaces a dev build
+// (update.Due). `zcp mate pin` is its one writer; the updater, VersionToRun
+// and zcp's reading of its own release are its readers.
 
 // DevPinDefault is how long a pin placed without --for lasts.
 const DevPinDefault = 24 * time.Hour

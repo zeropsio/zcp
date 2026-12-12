@@ -48,6 +48,8 @@ type Record struct {
 	FailedMate string `json:"failedMate,omitempty"`
 	// Want is the version a request named (a test prerelease); "" offers the newest release.
 	Want string `json:"want,omitempty"`
+	// WantMate is the Mate build a request named (a dev build `zcp mate update <tarball>` placed).
+	WantMate string `json:"wantMate,omitempty"`
 	// Attended and Force are the requests' modes, kept until the transaction ends so a restarted run
 	// asks the drain as the person asked (docs/spec-mate.md §2.1d).
 	Attended bool `json:"attended,omitempty"`

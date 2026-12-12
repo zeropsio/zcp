@@ -66,7 +66,7 @@ func decodeStatus(t *testing.T, stdout string) mateStatusJSON {
 // reports this zcp, against the release install.sh installs, read from its
 // source on every status; --local answers from the release an earlier status
 // read. An unknown release reads latest "" and behind false, and a dev build
-// with no dev pin is behind any release newer than its base.
+// with no dev pin is behind any known release (update.Due).
 func TestRunMateStatus_ZCPRelease_BehindFromTheCachedLatest(t *testing.T) {
 	type zcpWant struct {
 		installed, latest string

@@ -27,27 +27,6 @@ func IsRelease(v string) bool {
 	return ok
 }
 
-// Behind reports whether installed is a release older than latest — what a
-// restart, which installs the latest release, would change. A build no
-// release names is never behind: a restart would replace a build someone
-// placed on purpose. Nor is anything behind an unknown or unparsable latest.
-func Behind(installed, latest string) bool {
-	have, ok := releaseParts(installed)
-	if !ok {
-		return false
-	}
-	want, ok := releaseParts(latest)
-	if !ok {
-		return false
-	}
-	for i := range have {
-		if have[i] != want[i] {
-			return have[i] < want[i]
-		}
-	}
-	return false
-}
-
 // releaseParts is v's major, minor and patch when IsRelease(v).
 func releaseParts(v string) ([3]int, bool) {
 	var parts [3]int

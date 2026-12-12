@@ -84,7 +84,11 @@ func (r *Runner) takeRequests() (bool, error) {
 	}
 	r.rec.Attended = true
 	for _, q := range reqs {
-		if q.To != "" {
+		switch {
+		case q.To == "":
+		case q.What == update.WhatMate:
+			r.rec.WantMate = q.To
+		default:
 			r.rec.Want = q.To
 		}
 		r.rec.Force = r.rec.Force || q.Force
@@ -129,12 +133,14 @@ var actionName = map[update.Action]string{
 func (r *Runner) take(ctx context.Context, a update.Action, f update.Facts) (done bool, err error) {
 	switch a {
 	case update.ActDone:
-		if r.rec.Phase == update.PhaseIdle && !r.wantRetry && (r.rec.Want != "" || r.rec.Attended || r.rec.Force) {
-			if r.rec.Want != "" {
-				r.Logf("the requested zcp %s cannot be offered (not newer than last-good, marked failed, not released, or failing its smoke); request dropped", r.rec.Want)
+		if r.rec.Phase == update.PhaseIdle && !r.wantRetry && (r.rec.Want != "" || r.rec.WantMate != "" || r.rec.Attended || r.rec.Force) {
+			for what, want := range map[string]string{"zcp": r.rec.Want, "Mate": r.rec.WantMate} {
+				if want != "" {
+					r.Logf("the requested %s %s cannot be offered (not due over last-good, marked failed, not held, or failing its smoke); request dropped", what, want)
+				}
 			}
 			next := r.rec
-			next.Want, next.Attended, next.Force = "", false, false
+			next.Want, next.WantMate, next.Attended, next.Force = "", "", false, false
 			return true, r.write(next)
 		}
 		return true, nil
@@ -164,10 +170,12 @@ func (r *Runner) take(ctx context.Context, a update.Action, f update.Facts) (don
 		next := update.Record{Phase: update.PhaseDraining, What: r.offerWhat, To: f.Offer, At: time.Now().UTC(),
 			Failed: r.rec.Failed, FailedZCP: r.rec.FailedZCP, FailedMate: r.rec.FailedMate,
 			Attended: r.rec.Attended, Force: r.rec.Force}
-		if r.offerWhat == update.WhatZCP && f.Offer == r.rec.Want {
+		next.Want, next.WantMate = r.rec.Want, r.rec.WantMate
+		switch {
+		case r.offerWhat == update.WhatZCP && f.Offer == r.rec.Want:
 			next.Want = ""
-		} else {
-			next.Want = r.rec.Want
+		case r.offerWhat == update.WhatMate && f.Offer == r.rec.WantMate:
+			next.WantMate = ""
 		}
 		if err := r.write(next); err != nil {
 			return false, err
@@ -256,7 +264,7 @@ func (r *Runner) drain(ctx context.Context) (bool, error) {
 	next.Postponed, next.PostponedAt, next.PostponedFor = why, time.Now().UTC(), r.rec.What+" "+r.rec.To
 	if r.rec.Phase == update.PhaseDraining {
 		next = update.Record{Phase: update.PhaseIdle, Failed: r.rec.Failed, FailedZCP: r.rec.FailedZCP,
-			FailedMate: r.rec.FailedMate, Want: r.rec.Want, Attended: r.rec.Attended, Force: r.rec.Force,
+			FailedMate: r.rec.FailedMate, Want: r.rec.Want, WantMate: r.rec.WantMate, Attended: r.rec.Attended, Force: r.rec.Force,
 			Postponed: why, PostponedAt: next.PostponedAt,
 			PostponedFor: next.PostponedFor}
 	}
@@ -327,7 +335,7 @@ func (r *Runner) clear(ctx context.Context) (bool, error) {
 	committed := r.rec.Phase == update.PhaseJudging
 	what := r.rec.What
 	next := update.Record{Phase: update.PhaseIdle, Failed: r.rec.Failed, FailedZCP: r.rec.FailedZCP,
-		FailedMate: r.rec.FailedMate, Want: r.rec.Want, Attended: r.rec.Attended, Force: r.rec.Force}
+		FailedMate: r.rec.FailedMate, Want: r.rec.Want, WantMate: r.rec.WantMate, Attended: r.rec.Attended, Force: r.rec.Force}
 	if err := r.write(next); err != nil {
 		return false, err
 	}
@@ -474,18 +482,23 @@ func (r *Runner) offer(ctx context.Context) (string, string) {
 	return "", ""
 }
 
+// mateOffer is the Mate build due over its last-good by update.Due: a requested build (a dev build
+// `zcp mate update <tarball>` placed) or the newest release.
 func (r *Runner) mateOffer(ctx context.Context) string {
 	v := mate.ReadVersions()
-	// The pin keeps a dev Mate in current; a release Mate beside a dev zcp still updates.
-	if (v.DevPin != nil && mate.IsDevVersion(v.Current)) || v.LastGood == "" {
+	if v.LastGood == "" {
 		return ""
 	}
-	rel, err := mate.DesiredRelease(ctx, http.DefaultClient)
-	if err != nil {
-		r.Logf("Mate release list: %v", err)
-		return ""
+	rel := mate.Manifest{Version: r.rec.WantMate}
+	requested := rel.Version != ""
+	if !requested {
+		var err error
+		if rel, err = mate.DesiredRelease(ctx, http.DefaultClient); err != nil {
+			r.Logf("Mate release list: %v", err)
+			return ""
+		}
 	}
-	if !mate.VersionOlder(v.LastGood, rel.Version) || rel.Version == r.rec.FailedMate || mate.BelowFloor(rel.Version) {
+	if !update.Due(rel.Version, v.LastGood, r.rec.FailedMate, requested, v.DevPin != nil) || mate.BelowFloor(rel.Version) {
 		return ""
 	}
 	sctx, cancel := context.WithTimeout(ctx, mate.InstallTimeout)
@@ -516,7 +529,7 @@ func (r *Runner) zcpOffer(ctx context.Context) string {
 		}
 		want = latest
 	}
-	if _, pinned := mate.ActiveDevPin(time.Now()); !zcpDue(want, lastGood, r.rec.FailedZCP, pinned) {
+	if _, pinned := mate.ActiveDevPin(time.Now()); !update.Due(want, lastGood, r.rec.FailedZCP, r.rec.Want != "", pinned) {
 		return ""
 	}
 	bin := r.Store.Binary(want)
@@ -643,12 +656,4 @@ func fileSum(path string) ([sha256.Size]byte, error) {
 	}
 	copy(sum[:], h.Sum(nil))
 	return sum, nil
-}
-
-// zcpDue is whether want, the newest zcp release or the one a request names, is offered over
-// lastGood. An active dev pin keeps the zcp in place whatever its version reads: a dev build cut at
-// a release tag names that release, and a newer release would otherwise replace it
-// (docs/spec-mate.md §2.1a).
-func zcpDue(want, lastGood, failed string, pinned bool) bool {
-	return !pinned && update.Newer(want, lastGood) && want != failed
 }

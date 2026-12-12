@@ -177,7 +177,8 @@ func readMateStatus(zcpVersion string, local bool) mateStatusResult {
 	case good:
 		result.Latest = read.Version
 		if result.Installed != "" {
-			result.UpdateAvailable = mate.VersionOlder(result.Installed, mate.VersionToRun(versions, read.Version))
+			run := mate.VersionToRun(versions, read.Version)
+			result.UpdateAvailable = run != "" && run != result.Installed
 		}
 	}
 
@@ -373,7 +374,11 @@ type mateUpdateResult struct {
 // person's or an operator's update); --force is an operator's forced update, whose drain does not
 // wait for the Mate's work to end. Container-only, with ZCP_MATE_ENABLED on.
 func runMateUpdate(args []string) int {
-	const usage = "usage: zcp mate update [--json] [--automatic|--force]"
+	const usage = "usage: zcp mate update [--json] [--automatic|--force] | zcp mate update <dev Mate tarball>"
+	var tarball string
+	if len(args) == 1 && isFile(args[0]) {
+		tarball, args = args[0], nil
+	}
 	flags, code, done := commandFlags(usage, args, "--json", "--automatic", "--force")
 	if done {
 		return code
@@ -390,8 +395,11 @@ func runMateUpdate(args []string) int {
 	if !rt.MateEnabled {
 		return failMateUpdate(asJSON, "ZCP_MATE_ENABLED is off — mate is not managed on this container")
 	}
+	if tarball != "" {
+		return requestDevMate(tarball)
+	}
 	if !flags["--automatic"] {
-		if err := update.MateStore().AddRequest("", flags["--force"]); err != nil {
+		if err := update.MateStore().AddRequest(update.WhatZCP, "", flags["--force"]); err != nil {
 			return failMateUpdate(asJSON, err.Error())
 		}
 	}

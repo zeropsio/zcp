@@ -67,14 +67,14 @@ func TestStore_IPStore_SeedLinkRecordRequests(t *testing.T) {
 		t.Errorf("newer record: %v, want ErrNewerSchema", err)
 	}
 
-	if err := s.AddRequest("v9.3.0", true); err != nil {
+	if err := s.AddRequest(update.WhatZCP, "v9.3.0", true); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AddRequest("", false); err != nil {
+	if err := s.AddRequest(update.WhatMate, "0.16.5-dev.abc", false); err != nil {
 		t.Fatal(err)
 	}
 	paths, reqs := s.Requests()
-	if len(paths) != 2 || reqs[0].To != "v9.3.0" || !reqs[0].Force || reqs[1].To != "" {
+	if len(paths) != 2 || reqs[0].To != "v9.3.0" || !reqs[0].Force || reqs[0].What != "" || reqs[1].What != update.WhatMate {
 		t.Fatalf("requests = %+v", reqs)
 	}
 }
