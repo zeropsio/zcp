@@ -16,18 +16,31 @@ func (e *ReviewStagePortError) Error() string {
 	return fmt.Sprintf("setup %s declares no HTTP port in run.ports", e.Setup)
 }
 
+// ReviewStage is a candidate's prepared setup: its zerops.yaml, its probe
+// path, and the HTTP port it serves on, 0 for a candidate that serves no
+// HTTP (a worker, or a setup whose readiness is its own non-HTTP check),
+// which is never probed over HTTP nor given a subdomain.
+type ReviewStage struct {
+	Yaml     string
+	Path     string
+	HTTPPort int
+}
+
 // ReviewStageSetup reads the candidate's HTTP probe path and wires it into
-// readiness when the candidate needs a public route. A dynamic candidate owns
-// its port; a static or implicit-web runtime keeps the platform port it serves
-// on without declaring run.ports. The platform keeps the old version serving
-// until readiness succeeds.
-func ReviewStageSetup(body, setup string, platformPort int, public, dynamic bool) (string, string, error) {
+// readiness when the candidate needs a public route: when the caller says it
+// must serve one, or when a dynamic candidate's own setup declares an HTTP
+// port in run.ports (an httpGet readiness port alone is no public route), whatever the stage it replaces served (a first real setup replaces a
+// placeholder that serves nothing). A dynamic candidate owns its port; a
+// static or implicit-web runtime keeps the platform port it serves on without
+// declaring run.ports. The platform keeps the old version serving until
+// readiness succeeds.
+func ReviewStageSetup(body, setup string, platformPort int, public, dynamic bool) (ReviewStage, error) {
 	var raw struct {
 		Zerops []map[string]any `yaml:"zerops"`
 		Other  map[string]any   `yaml:",inline"`
 	}
 	if err := yaml.Unmarshal([]byte(body), &raw); err != nil {
-		return "", "", fmt.Errorf("read stage setup: %w", err)
+		return ReviewStage{}, fmt.Errorf("read stage setup: %w", err)
 	}
 	resolved := resolveExtends(raw.Zerops)
 	for i, entry := range resolved {
@@ -44,6 +57,9 @@ func ReviewStageSetup(body, setup string, platformPort int, public, dynamic bool
 		}
 		path, _ := get["path"].(string)
 		path = strings.TrimSpace(path)
+		if !public && dynamic {
+			_, public = reviewSetupHTTPPort(entry, nil)
+		}
 		if !public {
 			// Preserve the application's readiness and inherited settings
 			// while keeping its old version alive.
@@ -57,20 +73,20 @@ func ReviewStageSetup(body, setup string, platformPort int, public, dynamic bool
 			raw.Zerops[i] = entry
 			encoded, err := yaml.Marshal(raw)
 			if err != nil {
-				return "", "", fmt.Errorf("write stage setup: %w", err)
+				return ReviewStage{}, fmt.Errorf("write stage setup: %w", err)
 			}
-			return string(encoded), path, nil
+			return ReviewStage{Yaml: string(encoded), Path: path}, nil
 		}
 		port := platformPort
 		if dynamic {
 			var hasPort bool
 			port, hasPort = reviewSetupHTTPPort(entry, get)
 			if !hasPort {
-				return "", "", &ReviewStagePortError{Setup: setup}
+				return ReviewStage{}, &ReviewStagePortError{Setup: setup}
 			}
 		}
 		if port <= 0 {
-			return "", "", fmt.Errorf("setup %s has no platform HTTP port for its readiness check", setup)
+			return ReviewStage{}, fmt.Errorf("setup %s has no platform HTTP port for its readiness check", setup)
 		}
 		if deploy == nil {
 			deploy = make(map[string]any)
@@ -89,11 +105,11 @@ func ReviewStageSetup(body, setup string, platformPort int, public, dynamic bool
 		raw.Zerops[i] = entry
 		encoded, err := yaml.Marshal(raw)
 		if err != nil {
-			return "", "", fmt.Errorf("write stage setup: %w", err)
+			return ReviewStage{}, fmt.Errorf("write stage setup: %w", err)
 		}
-		return string(encoded), path, nil
+		return ReviewStage{Yaml: string(encoded), Path: path, HTTPPort: port}, nil
 	}
-	return "", "", fmt.Errorf("setup %s is not in the version's zerops.yaml", setup)
+	return ReviewStage{}, fmt.Errorf("setup %s is not in the version's zerops.yaml", setup)
 }
 
 // reviewSetupHTTPPort is the candidate setup's HTTP port: an explicit probe

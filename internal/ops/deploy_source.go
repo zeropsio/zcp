@@ -169,30 +169,10 @@ func (g sourceGit) openMerge(ctx context.Context, repoURL, main, head string) (C
 	if _, err := g.run(ctx, nil, fetch...); err != nil {
 		return CommitSource{}, &PreviewFetchError{Err: err}
 	}
-	args := []string{"merge-tree", "--write-tree", "--name-only", "-z", main, head}
-	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.Dir, cmd.Env, cmd.WaitDelay = g.dir, g.env, gitWaitDelay
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
-		if ctx.Err() != nil {
-			return CommitSource{}, fmt.Errorf("merge stopped: %w", ctx.Err())
-		}
-		var exit *exec.ExitError
-		if errors.As(err, &exit) && exit.ExitCode() == 1 {
-			fields := strings.Split(stdout.String(), "\x00")
-			var paths []string
-			for _, path := range fields[1:] {
-				if path == "" {
-					break
-				}
-				paths = append(paths, path)
-			}
-			return CommitSource{}, &MergeConflictError{Paths: paths}
-		}
-		return CommitSource{}, g.failure(args, stderr.String(), err)
+	tree, err := g.mergeTree(ctx, main, head)
+	if err != nil {
+		return CommitSource{}, err
 	}
-	tree := strings.TrimSpace(strings.TrimRight(stdout.String(), "\x00"))
 	yaml, err := g.zeropsYaml(ctx, tree)
 	if err != nil {
 		return CommitSource{}, err

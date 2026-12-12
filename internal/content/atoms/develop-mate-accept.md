@@ -23,6 +23,14 @@ stage: each part's stage runs only `main`, which zcp keeps it on. On a pass HQ r
 preview's address. A push past the accepted version stops the previews until
 the next Accept.
 
+When the revision you describe changes how a part's stage builds (its setup
+in `zerops.yaml`, its `.deployignore`, or its dev server's port or sibling
+wiring), describe-change first builds that part into the change's own preview
+the way Accept will and checks its readiness and HTTP root. Until it passes,
+the Draft stays unready and describe-change answers why: fix what it names,
+verify on the dev server, commit, push and describe again. Accept of that same
+revision reuses the checked build. A code-only revision builds nothing here.
+
 When `main` moves, zcp checks every accepted change again on the new `main` by
 itself, and Merge waits until that check passes. A failed recheck calls you the
 way a failed Accept does.

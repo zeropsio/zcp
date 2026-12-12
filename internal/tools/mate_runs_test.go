@@ -252,6 +252,7 @@ func runsTestState(t *testing.T, fields string) hq.MateRead {
 // witness: internal/tools/preview_pass.go | case change == nil, change.Settled(): → case change == nil, change.State == hq.ChangeMerged:
 // witness: internal/tools/preview_pass.go | change, err := read.Change(number) → change, err := read.Change(number + 1)
 // witness: internal/tools/preview_pass.go | case err != nil, change == nil && read.Patched(): → case err != nil:
+// witness: internal/tools/preview_pass.go | if held { → if false {
 func TestPreviewPass_MRPass_KeepsStopsOrDeletesByTheChange(t *testing.T) {
 	t.Parallel()
 	change := func(state, previews string) string {
@@ -282,9 +283,13 @@ func TestPreviewPass_MRPass_KeepsStopsOrDeletesByTheChange(t *testing.T) {
 		{"merged with the builds unread", runsTestState(t, `"changes":[`+change("merged", "")+`],"previewBuilds":"unread"`), true, previewKeep},
 		{"a read HQ did not answer", hq.MateRead{Cause: &hq.UnavailableError{Code: "unavailable"}}, true, previewKeep},
 	} {
-		if got := previewFateOf(tc.read, 15, tc.live); got != tc.want {
+		if got := previewFateOf(tc.read, 15, tc.live, false); got != tc.want {
 			t.Errorf("%s: fate = %d, want %d", tc.name, got, tc.want)
 		}
+	}
+	held := runsTestState(t, `"changes":[`+change("open", "stop")+`],"previewBuilds":[]`)
+	if got := previewFateOf(held, 15, true, true); got != previewKeep {
+		t.Errorf("open with previews stopped, held by a hand-over check: fate = %d, want kept", got)
 	}
 }
 

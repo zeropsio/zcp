@@ -1,3 +1,4 @@
 # A change's preview services
 
 - PW-WIRING — A preview deploys its part's setup with the named variables set in that setup's run.envVariables and every `${<own stage>_…}` reference there moved to the preview service; other setups, other parts' references and literal addresses stay as written. Breaks: a preview calls main's preview of itself, another change's preview, or a setup of another part is rewired.
+- PW-DEFINITION — A part's stage definition changes when its setup entry (extends resolved), the root .deployignore, or the pool's listening ports or sibling wiring in the dev-server declaration differ between main and the change; code, comments, other setups, dev-server commands and key order do not change it. Breaks: a Draft that rewrites how its stage builds is reported ready unbuilt, or a code-only Draft pays a stage build.

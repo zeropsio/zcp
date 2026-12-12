@@ -607,6 +607,12 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 			return convertError(refusal, WithRecoveryStatus()), nil, nil
 		}
 	}
+	// A revision that changes how a stage builds is built and verified
+	// before HQ hears it is ready (checkDraftStages).
+	checked := handOverCheck(ctx, httpClient, deps, rt, hqc, target.AppID, target.Repo, number, workcopy.head)
+	if checked.refusal != nil {
+		return convertError(checked.refusal, WithRecoveryStatus()), nil, nil
+	}
 	ref := changeRef{AppID: target.AppID, Repo: target.Repo, Number: number}
 	keepErr := keepChangeDescription(stateDir, ref, pick, text, title, workcopy.head)
 
@@ -639,7 +645,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 		result.Message = fmt.Sprintf("%s holds %q, so these words describe %q at its pushed head %s. ",
 			workcopy.name, workcopy.checkout, workcopy.branch, workflow.ShortEditHead(workcopy.head)) + result.Message
 	}
-	result.Message = shotWords + result.Message
+	result.Message = shotWords + checked.words() + result.Message
 	return jsonResult(result), nil, nil
 }
 

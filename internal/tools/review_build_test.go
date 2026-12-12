@@ -574,8 +574,9 @@ func TestDescriptionEdit_RBDescribeHead_BindsWordsToCommit(t *testing.T) {
 func TestReviewSetup_RBWorker_PreservesDeclaredReadiness(t *testing.T) {
 	t.Parallel()
 	body := "zerops:\n  - setup: worker\n    run:\n      start: worker\n    deploy:\n      temporaryShutdown: true\n      readinessCheck:\n        exec:\n          command: check-worker\n"
-	got, path, err := ops.ReviewStageSetup(body, "worker", 0, false, false)
-	if err != nil || path != "" {
+	stage, err := ops.ReviewStageSetup(body, "worker", 0, false, false)
+	got, path := stage.Yaml, stage.Path
+	if err != nil || path != "" || stage.HTTPPort != 0 {
 		t.Fatalf("worker setup: path %q, error %v", path, err)
 	}
 	var doc struct {
@@ -601,8 +602,9 @@ func TestReviewSetup_RBReadiness_PublicStage_UsesProbePath(t *testing.T) {
 	t.Parallel()
 	body := "zerops:\n  - setup: base\n    run:\n      healthCheck:\n        httpGet:\n          path: /ready\n  - setup: web\n    extends: base\n    deploy:\n      temporaryShutdown: true\n"
 	body = strings.Replace(body, "path: /ready", "path: /ready\n          port: 3000", 1)
-	got, path, err := ops.ReviewStageSetup(body, "web", 80, true, true)
-	if err != nil || path != "/ready" {
+	stage, err := ops.ReviewStageSetup(body, "web", 80, true, true)
+	got, path := stage.Yaml, stage.Path
+	if err != nil || path != "/ready" || stage.HTTPPort != 3000 {
 		t.Fatalf("public setup: path %q, error %v", path, err)
 	}
 	var doc struct {
@@ -689,7 +691,8 @@ func TestReviewStage_RBListener_PooledListenerNeedsCandidatePort(t *testing.T) {
 		}
 	}
 
-	rewritten, _, err := ops.ReviewStageSetup(withPort, "app", 80, true, true)
+	prepared, err := ops.ReviewStageSetup(withPort, "app", 80, true, true)
+	rewritten := prepared.Yaml
 	if err != nil {
 		t.Fatalf("candidate port: %v", err)
 	}
@@ -2117,6 +2120,144 @@ func TestPreviewStage_RBPublicAccess_FinishReportsTheDeployedAddress(t *testing.
 				t.Errorf("part = %+v with probe %+v, want the address %s and an HTTP 200 probe of %s", part, part.Probe, address, probe)
 			}
 		})
+	}
+}
+
+// witness: internal/ops/review_readiness.go | _, public = reviewSetupHTTPPort(entry, nil) → _, _ = reviewSetupHTTPPort(entry, nil)
+// witness: internal/tools/review_build_run.go | func (s reviewReadySource) servesHTTP() bool { return *s.serves > 0 } → func (s reviewReadySource) servesHTTP() bool { return false }
+func TestPreviewStage_RBOwnSetup_FirstRealSetupIsProbedOverAPlaceholder(t *testing.T) {
+	t.Parallel()
+	const probe = "http://apic7:3000/"
+	for _, tc := range []struct {
+		name   string
+		status int
+		want   hq.PreviewBuildState
+		reason string
+	}{
+		{name: "root answers", status: http.StatusOK, want: hq.PreviewBuildPassed},
+		{name: "root answers 404", status: http.StatusNotFound, want: hq.PreviewBuildFailed, reason: "HTTP 404"},
+		{name: "root answers 502", status: http.StatusBadGateway, want: hq.PreviewBuildFailed, reason: "HTTP 502"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			d := previewTestDeps(t)
+			preview := previewTestPreview()
+			preview.Ports = nil
+			mock := previewTestServices(d.client.(*platform.Mock), preview).
+				WithProject(&platform.Project{ID: d.rt.ProjectID, SubdomainHost: "test.prg1.zerops.app"})
+			stage := &previewPublicStage{Mock: mock, service: preview, ports: []platform.Port{{Port: 3000, Scheme: "http"}}}
+			client := &previewSubmission{Client: stage}
+			d.client = client
+			var probed int
+			d.httpClient = checkLogDoer(func(req *http.Request) (*http.Response, error) {
+				if req.URL.String() != probe {
+					t.Errorf("unexpected HTTP request %s", req.URL)
+				}
+				probed++
+				return &http.Response{StatusCode: tc.status, Body: http.NoBody}, nil
+			})
+			report := previewReport{hq: previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
+				_, reply := previewAnswerProgress(t, req)
+				return reply, nil
+			}), buildID: "build-1", last: hq.PreviewBuildProgress{TakeID: "take-1"}, waits: &previewWaits{}}
+			// The candidate's own setup is the first real one: a start and an
+			// HTTP port the placeholder main's preview never had.
+			source := reviewTestSource{yaml: "zerops:\n  - setup: api\n    run:\n      start: node server.js\n      ports:\n        - port: 3000\n          httpSupport: true\n"}
+			run := previewTestRun(t, d, &report, source)
+			run.subdomainHost = "test.prg1.zerops.app"
+			binding := previewTestBinding()
+			binding.stage.Ports, binding.stage.SubdomainAccess, binding.http, binding.dynamic = nil, false, false, true
+			result := hq.PreviewBuildFinish{TakeID: "take-1", Repos: []hq.FinishRepo{{Repo: "code", Head: hqtest.PreviewHead}}, Parts: []hq.PreviewBuildPart{{PreviewPart: binding.part}}}
+			if err := run.run(t.Context(), []previewBinding{binding}, &result); err != nil {
+				t.Fatal(err)
+			}
+			part := result.Parts[0]
+			if result.Outcome != tc.want || probed == 0 || !stage.service.SubdomainAccess || !strings.Contains(part.Reason, tc.reason) {
+				t.Fatalf("outcome %s, part %+v after %d probes (subdomain %v); want %s with a probed root", result.Outcome, part, probed, stage.service.SubdomainAccess, tc.want)
+			}
+		})
+	}
+}
+
+// witness: internal/tools/review_build_run.go | return !r.handover && r.work.build.Origin == hq.PreviewBuildAccept && b.part.Role == topology.PreviewChanged → return false
+// witness: internal/tools/review_build_run.go | if found.seen == seenAbsent && part.state == partUnread && r.adopts(part.binding) { → if false {
+func TestPreviewStage_RBAdopt_AcceptReusesTheHandOverCandidate(t *testing.T) {
+	t.Parallel()
+	checked := ops.AppVersionName(previewCandidateName(previewCheckID, hqtest.PreviewMain, hqtest.PreviewHead))
+	for _, tc := range []struct {
+		name    string
+		origin  hq.PreviewBuildOrigin
+		adopted bool
+	}{
+		{"Accept of the checked head", hq.PreviewBuildAccept, true},
+		{"Rebuild builds again", hq.PreviewBuildRebuild, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			d := previewTestDeps(t)
+			binding := previewTestBinding()
+			service := previewTestPreview()
+			service.Ports = nil
+			service.ActiveAppVersion = &platform.ActiveAppVersionDigest{ID: "checked"}
+			previewTestServices(d.client.(*platform.Mock), service).
+				WithServiceAppVersions("preview", []platform.AppVersionEvent{{ID: "checked", Status: "ACTIVE"}}).
+				WithAppVersionEvents([]platform.AppVersionEvent{{ID: "checked", Name: checked, ServiceStackID: "preview"}}).
+				WithError("CreateAppVersion", errors.New("must not create a version"))
+			hqc := previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
+				_, answer := previewAnswerProgress(t, req)
+				return answer, nil
+			})
+			report := previewReport{hq: hqc, buildID: "build-1", last: hq.PreviewBuildProgress{TakeID: "take-1"}}
+			run := previewTestRun(t, d, &report, reviewTestSource{yaml: "zerops:\n  - setup: api\n"})
+			run.work.build.Origin = tc.origin
+			part, _, _ := previewTestPass(t, &run, binding, partUnread)
+			if got := part.AppVersionID == "checked"; got != tc.adopted {
+				t.Fatalf("%s: part = %+v, adopted %v, want %v", tc.name, part, got, tc.adopted)
+			}
+			if tc.adopted && part.Outcome != "ok" {
+				t.Errorf("adopted candidate not taken: %+v", part)
+			}
+		})
+	}
+}
+
+// witness: internal/ops/review_readiness.go | _, public = reviewSetupHTTPPort(entry, nil) → _, public = reviewSetupHTTPPort(entry, get)
+// witness: internal/ops/review_readiness.go | return ReviewStage{Yaml: string(encoded), Path: path}, nil → return ReviewStage{Yaml: string(encoded), Path: path, HTTPPort: 80}, nil
+func TestReviewSetup_RBOwnSetup_EachVariantServesWhatItsOwnSetupDeclares(t *testing.T) {
+	t.Parallel()
+	const (
+		ports     = "      ports:\n        - port: 3000\n          httpSupport: true\n"
+		twoPorts  = "      ports:\n        - port: 9000\n          httpSupport: true\n        - port: 3000\n          httpSupport: true\n"
+		tcpPort   = "      ports:\n        - port: 5000\n"
+		readyAt   = "    deploy:\n      readinessCheck:\n        httpGet:\n          path: /health\n          port: 3000\n"
+		readyExec = "    deploy:\n      readinessCheck:\n        exec:\n          command: check\n"
+	)
+	app := func(run, deploy string) string {
+		return "zerops:\n  - setup: app\n    run:\n      start: node server.js\n" + run + deploy
+	}
+	static := "zerops:\n  - setup: app\n    run:\n      base: static@1\n"
+	for _, row := range []struct {
+		name, yaml      string
+		platformPort    int
+		public, dynamic bool
+		wantPort        int
+		wantPath        string
+		wantErr         bool
+	}{
+		{"first real setup over a placeholder", app(ports, ""), 0, false, true, 3000, "/", false},
+		{"web on its own port", app(ports, ""), 80, true, true, 3000, "/", false},
+		{"several ports: the readiness port", app(twoPorts, readyAt), 0, false, true, 3000, "/health", false},
+		{"several ports, no readiness: the preferred one", app(twoPorts, ""), 0, false, true, 9000, "/", false},
+		{"worker with an exec readiness", app("", readyExec), 0, false, true, 0, "", false},
+		{"worker with an HTTP readiness and no HTTP port", app(tcpPort, readyAt), 0, false, true, 0, "/health", false},
+		{"web turned worker", app("", ""), 80, true, true, 0, "", true},
+		{"static web keeps the platform port", static, 80, true, false, 80, "/", false},
+		{"static that serves nothing public", static, 0, false, false, 0, "", false},
+	} {
+		stage, err := ops.ReviewStageSetup(row.yaml, "app", row.platformPort, row.public, row.dynamic)
+		if (err != nil) != row.wantErr || stage.HTTPPort != row.wantPort || stage.Path != row.wantPath {
+			t.Errorf("%s: stage %+v, err %v; want port %d path %q error %v", row.name, stage, err, row.wantPort, row.wantPath, row.wantErr)
+		}
 	}
 }
 

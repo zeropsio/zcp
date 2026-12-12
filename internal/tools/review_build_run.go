@@ -28,11 +28,18 @@ type previewReport struct {
 	last    hq.PreviewBuildProgress
 	// resumed is a take an earlier run may have reported.
 	resumed bool
+	// handover: the run is a hand-over check (checkDraftStages), which
+	// reports to nobody.
+	handover bool
 }
 
 var errPreviewProgressReceipt = errors.New("progress receipt does not match the Preview build")
 
 func (p *previewReport) send(ctx context.Context, report hq.PreviewBuildProgress) error {
+	if p.handover {
+		p.last = report
+		return nil
+	}
 	sequence, err := p.writeProgress(ctx, report)
 	if err != nil {
 		return fmt.Errorf("write Preview progress: %w", err)
@@ -261,6 +268,9 @@ func (r *previewRun) run(ctx context.Context, bindings []previewBinding, result 
 			if result.Outcome == hq.PreviewBuildFailed {
 				break
 			}
+			if result.Outcome == hq.PreviewBuildPassed && r.handover {
+				break
+			}
 			if result.Outcome == hq.PreviewBuildPassed {
 				if !r.builtTrees(ctx, result.Repos) {
 					result.Outcome = hq.PreviewBuildUnavailable
@@ -485,6 +495,9 @@ type previewRun struct {
 	subdomainHost string
 	// view is the run's latest read of the change's preview services.
 	view previewView
+	// handover: the run is a hand-over check (checkDraftStages), no HQ
+	// build; it builds only its parts and leaves the change's other previews.
+	handover bool
 }
 
 // previewRunOf names the sources of a taken build.
@@ -597,7 +610,9 @@ type previewPart struct {
 	// imported: this run asked for the part's service; it is never imported
 	// again, only read for.
 	imported bool
-	svc      *platform.ServiceStack
+	// adopted: the part's candidate is the hand-over check's (adopt).
+	adopted bool
+	svc     *platform.ServiceStack
 	// calls are the parts the preview's wiring named.
 	calls  []string
 	found  reviewVersion
@@ -626,15 +641,24 @@ func (r *previewRun) observe(ctx context.Context, part *previewPart, view previe
 		return part.wait(seenNothing, "the change has no preview of the part yet")
 	}
 	part.svc, part.result.Service = svc, svc.Name
-	read, found, err := reviewReadStageVersion(ctx, r.d, svc.ID, r.candidate(part.binding))
+	name := r.candidate(part.binding)
+	if part.adopted {
+		name = r.checkedCandidate(part.binding)
+	}
+	read, found, err := reviewReadStageVersion(ctx, r.d, svc.ID, name)
 	if err != nil {
 		return part.wait(seenNothing, "could not read the preview's candidate")
+	}
+	if found.seen == seenAbsent && part.state == partUnread && r.adopts(part.binding) {
+		if adopted, ok := r.adopt(ctx, part, svc); ok {
+			read, found = adopted.svc, adopted.found
+		}
 	}
 	part.svc, part.found = read, found
 	port, _ := ops.PreferredHTTPPort(part.binding.stage.Ports)
 	part.source = reviewReadySource{source: r.source(part.binding), setup: part.binding.part.Setup, pool: part.binding.pool,
 		dynamic: part.binding.dynamic, public: part.binding.http, port: port.Port,
-		path: new(string), tree: new(string), check: &ops.ReviewReadiness{},
+		path: new(string), tree: new(string), check: &ops.ReviewReadiness{}, serves: new(int),
 		wire: func(declaration string) ops.PreviewWiring {
 			wiring, calls := r.wiring(part.binding, svc.Name, declaration)
 			part.calls = calls
@@ -648,6 +672,46 @@ func (r *previewRun) observe(ctx context.Context, part *previewPart, view previe
 		return part.wait(seenAbsent, "the submitted candidate has not answered")
 	}
 	return found.seen
+}
+
+// adopts: an Accept's part the change touches may adopt the candidate the
+// hand-over check verified for the same main and head (checkDraftStages)
+// instead of building it again; a Rebuild builds again, as it is asked to.
+func (r *previewRun) adopts(b previewBinding) bool {
+	return !r.handover && r.work.build.Origin == hq.PreviewBuildAccept && b.part.Role == topology.PreviewChanged
+}
+
+// checkedCandidate is the name the hand-over check built b's candidate as,
+// for its repository's main and head.
+func (r *previewRun) checkedCandidate(b previewBinding) string {
+	checked, _ := repoOf(r.repos, b.part.Repo)
+	return previewCandidateName(previewCheckID, checked.Main, checked.Head)
+}
+
+type previewAdopted struct {
+	svc   *platform.ServiceStack
+	found reviewVersion
+}
+
+// adopt takes the hand-over check's candidate when it is svc's active
+// version, the service started first where the preview pass stopped it;
+// the run then only probes it (P5).
+func (r *previewRun) adopt(ctx context.Context, part *previewPart, svc *platform.ServiceStack) (previewAdopted, bool) {
+	name := r.checkedCandidate(part.binding)
+	read, found, err := reviewReadStageVersion(ctx, r.d, svc.ID, name)
+	if err != nil || found.seen != seenActive {
+		return previewAdopted{}, false
+	}
+	if read.Status == platform.ServiceStatusStopped {
+		if !r.start(ctx, read) {
+			return previewAdopted{}, false
+		}
+		if read, found, err = reviewReadStageVersion(ctx, r.d, svc.ID, name); err != nil || found.seen != seenActive {
+			return previewAdopted{}, false
+		}
+	}
+	part.adopted = true
+	return previewAdopted{svc: read, found: found}, true
 }
 
 // advance applies observations and leaves building parts for follow.
@@ -904,8 +968,10 @@ func (r *previewRun) failureReason(ctx context.Context, part *previewPart, statu
 }
 
 // probe checks the active candidate through its service's private hostname,
-// its subdomain enabled first where the part serves HTTP. A part with no HTTP
-// port passes on its active candidate and a running service, with no probe.
+// its subdomain enabled first where the candidate serves HTTP. Whether it does
+// is the candidate's own prepared setup's answer (servesHTTP), never its
+// main's preview's. A part with no HTTP port passes on its active candidate
+// and a running service, with no probe.
 func (r *previewRun) probe(ctx context.Context, part *previewPart) (string, string) {
 	svc, result, source := part.svc, part.result, part.source
 	if !svc.IsLive() {
@@ -928,18 +994,14 @@ func (r *previewRun) probe(ctx context.Context, part *previewPart) (string, stri
 	if repo := part.binding.part.Repo; part.binding.part.Role == topology.PreviewChanged && r.trees[repo] == "" {
 		r.trees[repo] = *source.tree
 	}
-	port := source.check.Port
-	if port == 0 {
-		chosen, _ := ops.PreferredHTTPPort(svc.Ports)
-		port = chosen.Port
-	}
-	if part.binding.http {
+	port, serves := *source.serves, source.servesHTTP()
+	if serves {
 		if _, err := enablePublicSubdomain(ctx, r.d.client, r.d.rt.ProjectID, svc.Name); err != nil {
 			return reviewUnavailable, "could not enable the preview's subdomain"
 		}
 	}
 	private := "http://" + net.JoinHostPort(svc.Name, strconv.Itoa(port))
-	probe := ops.ProbeStage(ctx, r.d.client, r.d.httpClient, svc.ID, result.AppVersionID, private, *source.path, part.binding.http)
+	probe := ops.ProbeStage(ctx, r.d.client, r.d.httpClient, svc.ID, result.AppVersionID, private, *source.path, serves)
 	if !probe.At.IsZero() {
 		result.Probe = &hq.PreviewBuildProbe{URL: probe.URL, At: probe.At.UTC().Format(time.RFC3339)}
 		if probe.Status != 0 {
@@ -948,7 +1010,7 @@ func (r *previewRun) probe(ctx context.Context, part *previewPart) (string, stri
 	}
 	switch probe.Outcome {
 	case previewOK:
-		if part.binding.http {
+		if serves {
 			result.Address = r.address(ctx, svc, port)
 		}
 		return previewOK, ""
@@ -1220,6 +1282,9 @@ type reviewReadySource struct {
 	path    *string
 	tree    *string
 	check   *ops.ReviewReadiness
+	// serves is the HTTP port the prepared setup serves on, 0 for none
+	// (ops.ReviewStage.HTTPPort).
+	serves *int
 	// wire is the change's wiring of the setup, from the source's own
 	// declaration.
 	wire func(declaration string) ops.PreviewWiring
@@ -1237,6 +1302,11 @@ func (s reviewReadySource) readiness(ctx context.Context, repository, commit str
 	}
 	return *s.check, s.check.Path != "" && s.check.Port > 0
 }
+
+// servesHTTP: the opened candidate's own prepared setup serves HTTP
+// (ops.ReviewStage), so it is probed and given its subdomain; a candidate
+// that serves none is judged by its running service alone.
+func (s reviewReadySource) servesHTTP() bool { return *s.serves > 0 }
 
 type reviewSetupError struct{ err error }
 
@@ -1256,7 +1326,7 @@ func (s reviewReadySource) Open(ctx context.Context, repository, commit string) 
 	if !s.public && s.dynamic && s.pool != "" {
 		listener, listens = reviewDeclaredListener(opened.DevServersJSON, s.pool)
 	}
-	yaml, path, err := ops.ReviewStageSetup(opened.ZeropsYaml, s.setup, s.port, s.public || listens, s.dynamic)
+	stage, err := ops.ReviewStageSetup(opened.ZeropsYaml, s.setup, s.port, s.public || listens, s.dynamic)
 	if err != nil {
 		_ = opened.Archive.Close()
 		var missingPort *ops.ReviewStagePortError
@@ -1266,7 +1336,8 @@ func (s reviewReadySource) Open(ctx context.Context, repository, commit string) 
 		}
 		return ops.CommitSource{}, &reviewSetupError{err: fmt.Errorf("prepare stage readiness: %w", err)}
 	}
-	*s.path, *s.tree, *s.check = path, opened.Tree, ops.ReviewReadinessOf(yaml, s.setup)
+	yaml := stage.Yaml
+	*s.path, *s.tree, *s.check, *s.serves = stage.Path, opened.Tree, ops.ReviewReadinessOf(yaml, s.setup), stage.HTTPPort
 	if s.wire != nil {
 		yaml, err = ops.WirePreviewSetup(yaml, s.setup, s.wire(opened.DevServersJSON))
 		if err != nil {

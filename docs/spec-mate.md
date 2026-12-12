@@ -2450,7 +2450,19 @@ is the app version a run submits to a part's service, named for its build ID, `m
 caller's for its build ID and its repository's `main`). A public dynamic part's setup declares the
 HTTP port its readiness check uses in its own `run.ports`; static, nginx, php-nginx and php-apache
 keep the platform HTTP port their runtime provides implicitly, whether or not the setup declares a
-port. Only a passing Accept records an Accepted version, keeps its refs and queues GitHub delivery.
+port. Whether a candidate serves HTTP is its own prepared setup's answer, by one function
+(`ops.ReviewStageSetup`), never its main's preview's: a dynamic setup serves on the port its
+readiness names, else its preferred `run.ports` port with `httpSupport` (several ports included),
+also where it replaces a placeholder that served nothing; a static or implicit-web setup serves on
+the platform port where its main's preview serves HTTP; a setup with no HTTP port (a worker, an
+`exec` readiness, an `httpGet` readiness on a port no `httpSupport` declares) serves none and is
+judged by its active version and running service, with no HTTP probe and no subdomain; a dynamic
+setup whose main's preview served HTTP and that declares no HTTP port fails in build, naming the
+setup. A candidate that serves HTTP is probed on its private hostname and port (custom domains and a
+disabled subdomain do not change the probe), passes on 2xx and 3xx and fails in health on 4xx and
+5xx, and gets its subdomain after it passes the readiness check
+(`TestReviewSetup_RBOwnSetup_EachVariantServesWhatItsOwnSetupDeclares`,
+`TestPreviewStage_RBOwnSetup_FirstRealSetupIsProbedOverAPlaceholder`). Only a passing Accept records an Accepted version, keeps its refs and queues GitHub delivery.
 
 The observer reconciles an ambiguous Take from the Mate's state HQ answers (§2.8). The tables below
 are the whole model of a run. A build is one of:
@@ -2473,6 +2485,7 @@ A part's service is the change's preview service of that part, found by its mark
 | P1 | unread, submitted | Zerops did not answer, the candidate neither serves nor builds, or a submitted part's service shows no candidate | unchanged, W2 |
 | P2 | unread | the change has no service of the part | to create |
 | P3 | unread | the service has no candidate of this build | to submit |
+| P3a | unread | an Accept's part the change touches, its service has no candidate of this build, and its active version is the hand-over check's candidate of the same `main` and head (started first where it was stopped) | probing, that candidate adopted |
 | P4 | unread, submitted | the candidate's build is live | building |
 | P5 | unread, submitted | the candidate is the active version | probing |
 | P6 | unread, submitted | the candidate failed | failed in that phase, the reason from the phase's owner |
@@ -2504,6 +2517,30 @@ the private request. A passing build deletes the change's preview services of pa
 (the part set shrank). The snapshot carries service identities and an opaque vault digest. Zerops
 owns the active app versions. HQ owns the Preview build wire and its refusals in
 `zeropsio/mate-hq:spec/protocol.md` (Preview builds).
+
+**Hand-over check.** A Draft is reported ready (describe-change writes its description, §2.8)
+only when each part's *stage definition* at its head merged onto `main` equals `main`'s, or was
+built and verified by the Preview build's own run. The stage definition is what preparing the
+part's candidate reads from the tree: the part's resolved setup entry in `zerops.yaml` (its
+`extends` chain resolved), `.deployignore`, and the HTTP ports and sibling wiring of the dev
+servers its pool runs (§2.8a.1); an unparsable file compares as text. Classification reads the same
+inputs at both commits (`TestStageDefinition_PWDefinition_ComparesWhatThePreparationReads`). A
+revision that changes no part's definition is described with no build. Otherwise, before
+writing, zcp runs the parts whose definition changed through the run above as a build of its own,
+reporting to nobody: into the change's own preview services (never `main`'s preview), its
+candidates named for `hand-over check` in place of a build ID, the preview pass keeping those
+services (§2.8e) while the check holds them, at most 45 minutes. A pass writes the description and
+tells the agent which parts were built; a failure leaves the Draft unready and answers the run's
+own failed phase and reason per part, the words Accept would show (one composer); a check that
+could not finish, or a revision HQ already runs a Preview build of, is refused with the sentence to
+describe again. An Accept of the same head on the same `main` adopts the checked candidate (P3a)
+and only probes it; a moved `main` or a Rebuild builds again. Invariants: a candidate is judged by
+its own prepared setup (RB-OWNSETUP), never by another object's; "ready" is asserted only on
+computed facts. Cost: one fetch of `main` and head per describe-change; one build only for a
+revision that changes a stage definition, reused by its Accept.
+`TestDraftCheck_RBHandOver_RefusalIsTheRunsOwnReason`,
+`TestDraftCheck_RBHandOverBusy_RefusedWhileAPreviewBuildOfTheChangeRuns`,
+`TestPreviewStage_RBAdopt_AcceptReusesTheHandOverCandidate`.
 
 #### 2.8a.7 Shared fixtures
 
