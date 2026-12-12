@@ -4,6 +4,7 @@ package tools
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
+// witness: internal/tools/hq_change_status.go | parts := []hq.MatePart{hq.MatePartChanges, hq.MatePartRepos} → parts := []hq.MatePart{hq.MatePartChanges}
 func TestStatusHQChanges_ReadsTheHQTheInstalledMateDeclares(t *testing.T) {
 	// non-parallel: HOME and the identity's variables are process-wide.
 	t.Setenv("HOME", t.TempDir())
@@ -36,5 +38,19 @@ func TestStatusHQChanges_ReadsTheHQTheInstalledMateDeclares(t *testing.T) {
 	}
 	if requests != 0 {
 		t.Errorf("status asked HQ %d times beyond the state read, want none", requests)
+	}
+
+	// A turn's where answer reads the changes alone (mateChangesRead), and
+	// the words of a change whose branch on GitHub diverged name the
+	// repository's GitHub origin: that read asks for the repositories too.
+	diverged := `{"rev":2,"projectId":"p-mate","appId":"` + labApp + `","repos":[{"name":"code","origin":{"url":"https://github.com/acme/code","mode":"github"}}],"chief":null,"changes":[` + hqtest.Change(t, "state.change.diverged") + `]}`
+	divergedHQ := httptest.NewServer(hqtest.StateRoute(diverged, http.NotFoundHandler()))
+	t.Cleanup(divergedHQ.Close)
+	t.Setenv(hq.EnvOrigin, divergedHQ.URL)
+	wired := t.TempDir()
+	writeWiredPair(t, wired, "codedev", "code")
+	rt := runtime.Info{InContainer: true, MateEnabled: true}
+	if _, _, _, standing, _ := statusHQChanges(rt, wired, time.Now(), mateChangesRead(rt), false); !strings.Contains(standing, "fetch https://github.com/acme/code +refs/heads/mate/7-work") {
+		t.Errorf("a changes read says %q, want the fetch from GitHub by address", standing)
 	}
 }

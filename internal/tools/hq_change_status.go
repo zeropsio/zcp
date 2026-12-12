@@ -90,9 +90,11 @@ func mateChangesRead(rt runtime.Info) func() hq.MateRead {
 // changes and, with includeProblems, the repositories and problems; asked at
 // most once (lazySelf).
 func mateStatusRead(rt runtime.Info, includeProblems bool) func() hq.MateRead {
-	parts := []hq.MatePart{hq.MatePartChanges}
+	// The repositories name each one's GitHub origin, which the words of a
+	// change whose branch there diverged need (askedWords).
+	parts := []hq.MatePart{hq.MatePartChanges, hq.MatePartRepos}
 	if includeProblems {
-		parts = append(parts, hq.MatePartRepos, hq.MatePartProblems)
+		parts = append(parts, hq.MatePartProblems)
 	}
 	return lazySelf(func() hq.MateRead { return hqIdentity(rt).ReadMate(parts...) })
 }
