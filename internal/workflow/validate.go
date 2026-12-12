@@ -355,7 +355,7 @@ func (r RuntimeTarget) StageHostnames() []string {
 type Dependency struct {
 	Hostname   string `json:"hostname"`
 	Type       string `json:"type"`
-	Mode       string `json:"mode,omitempty"` // NON_HA or HA, defaults to NON_HA for managed services
+	Mode       string `json:"mode,omitempty"` // NON_HA (or SINGLE) or HA, defaults to NON_HA for managed services that take a mode
 	Resolution string `json:"resolution"`     // CREATE, EXISTS, SHARED
 }
 
@@ -446,17 +446,23 @@ func isManagedTypeWithLive(serviceType string, liveManaged map[string]bool) bool
 // is the modern, authoritative form: when present, any sibling `mode:` is dropped
 // (redundant — and a `:ha` type with `mode: NON_HA` would self-contradict). Only
 // the legacy BARE form (`postgresql@18`) still defaults to NON_HA for backward
-// compatibility. Returns the normalized mode, whether NON_HA was defaulted in,
+// compatibility; "single", the variant's own word, is NON_HA. A type that takes
+// no mode (object storage) gets none. Returns the normalized mode, whether NON_HA was defaulted in,
 // and a non-empty validation message when an explicit bare-form mode is invalid.
+const modeSingle = "SINGLE"
+
 func resolveManagedDepMode(depType, depMode string) (mode string, defaulted bool, errMsg string) {
-	if topology.HasDeploymentVariant(depType) {
-		return "", false, "" // variant authoritative — drop redundant sibling mode
+	if topology.HasDeploymentVariant(depType) || !topology.ServiceSupportsMode(depType) {
+		return "", false, "" // variant authoritative, or a type that takes no mode
 	}
 	switch depMode {
 	case "":
 		return ModeNonHA, true, ""
 	case ModeHA, ModeNonHA:
 		return depMode, false, ""
+	case modeSingle:
+		// The stacks zcp lists name the variant ":single"; it is NON_HA.
+		return ModeNonHA, false, ""
 	default:
 		return depMode, false, fmt.Sprintf("mode %q must be HA or NON_HA", depMode)
 	}

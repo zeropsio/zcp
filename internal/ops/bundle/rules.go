@@ -117,6 +117,13 @@ func managedEntryWithRules(m ManagedServiceEntry, launchPromote, keepNonHA bool)
 	return entry
 }
 
+// NewManagedImportEntry is the import entry of a managed service a plan
+// creates, in the shape its type takes (no mode on storage, a size on object
+// storage), so every composer of a managed entry follows RulesForType.
+func NewManagedImportEntry(hostname, serviceType, mode string) map[string]any {
+	return managedEntryWithRules(ManagedServiceEntry{Hostname: hostname, Type: serviceType, Mode: mode}, false, false)
+}
+
 // namedObjectStoragePolicies are the access policies the platform names. The
 // import takes a custom one too, as a document, and a document can hold a
 // secret condition — a Referer, an address the bucket trusts — so a composer

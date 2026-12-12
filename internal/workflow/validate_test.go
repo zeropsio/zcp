@@ -663,6 +663,7 @@ func TestValidateBootstrapTargets_CaseInsensitiveMode(t *testing.T) {
 		{"lowercase_ha", "ha", "HA"},
 		{"mixed_case_non_ha", "non_ha", "NON_HA"},
 		{"already_uppercase", "HA", "HA"},
+		{"single_variant_word", "single", "NON_HA"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -695,6 +696,7 @@ func TestValidateBootstrapTargets_ManagedModeDefault_NON_HA(t *testing.T) {
 			Dependencies: []Dependency{
 				{Hostname: "db", Type: "postgresql@16", Resolution: "CREATE"},
 				{Hostname: "cache", Type: "valkey@7.2", Mode: "HA", Resolution: "CREATE"},
+				{Hostname: "storage", Type: "object-storage", Resolution: "CREATE"},
 			},
 		},
 	}
@@ -709,6 +711,10 @@ func TestValidateBootstrapTargets_ManagedModeDefault_NON_HA(t *testing.T) {
 	// Verify mode was set.
 	if targets[0].Dependencies[0].Mode != "NON_HA" {
 		t.Errorf("db mode: want NON_HA, got %q", targets[0].Dependencies[0].Mode)
+	}
+	// Object storage takes no mode: the import refuses one.
+	if got := targets[0].Dependencies[2].Mode; got != "" {
+		t.Errorf("storage mode: want none, got %q", got)
 	}
 }
 
