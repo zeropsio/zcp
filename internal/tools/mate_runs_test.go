@@ -665,6 +665,6 @@ func TestPreviewPass_MRWritten_RunsAreWrittenOnceThePassOrABuildActed(t *testing
 
 // patchedRead is read patched by the end of a change it does not list.
 func patchedRead(read hq.MateRead) hq.MateRead {
-	patched, _ := read.Delivered(hq.MateDelivery{Type: hq.DeliveryChangeEnded, Number: 20, State: hq.ChangeMerged}, nil)
+	patched, _ := read.Delivered(hq.MateDelivery{Type: hq.DeliveryMerged, Repo: "api", Sha: hqtest.PreviewHead}, nil)
 	return patched
 }

@@ -51,8 +51,7 @@ func (r MateRead) Patched() bool { return r.patched }
 // Delivered is the read with the value of delivery d applied, as HQ's whole
 // read would answer it once d happened; build is a "build" delivery's build
 // as HQ answers it now, nil when HQ answered it is no build of this Mate's.
-// A merge moves its repository's `main`; a change's end sets its state; a
-// preview's close stops the change's previews unless the change has a newer
+// A merge moves its repository's `main`; a preview's close stops the change's previews unless the change has a newer
 // Accepted version than the one closed; a wake sets the change's previews and
 // branch, and lists an open change the read did not list; a build replaces
 // its entry, which leaves the list once the build is neither queued nor
@@ -60,6 +59,10 @@ func (r MateRead) Patched() bool { return r.patched }
 // nothing. ok is false when a merge or a build names a repository the read does
 // not list: HQ alone holds a repository's facts (its origin, its first-version
 // verdict), so a repository made since the read is learnt only by a whole read.
+// ok is false for every change's end: the end moves more than the change's
+// state (HQ's answer for its branch, which settles its copies and refs, and
+// what work can start from), and only a whole read holds all of it, so a
+// patched read never answers what a whole read would answer otherwise.
 // The read's slices are copied, never written: a read already handed to a
 // reader stays as it was.
 func (r MateRead) Delivered(d MateDelivery, build *PreviewBuild) (patched MateRead, ok bool) {
@@ -70,7 +73,8 @@ func (r MateRead) Delivered(d MateDelivery, build *PreviewBuild) (patched MateRe
 		return slices.ContainsFunc(r.state.facts.Repos, func(l MateRepo) bool { return l.Name == repo })
 	}
 	switch {
-	case d.Type == DeliveryMerged && !listed(d.Repo),
+	case d.Type == DeliveryChangeEnded,
+		d.Type == DeliveryMerged && !listed(d.Repo),
 		d.Type == DeliveryBuild && build != nil && slices.ContainsFunc(build.Repos, func(b BuildRepo) bool { return !listed(b.Repo) }):
 		return r, false
 	}
@@ -94,10 +98,6 @@ func (r MateRead) Delivered(d MateDelivery, build *PreviewBuild) (patched MateRe
 				sha := d.Sha
 				facts.Repos[i].MainHead = &sha
 			}
-		}
-	case DeliveryChangeEnded:
-		if c := change(d.Number); c != nil {
-			c.State, c.Previews = d.State, ""
 		}
 	case DeliveryPreviewClosed:
 		if c := change(d.Number); c != nil && c.AcceptedVersion <= d.Version && ChangeIsOpen(c.State) {
