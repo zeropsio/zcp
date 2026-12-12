@@ -235,7 +235,7 @@ func assertMateAddressGuidance(t *testing.T, agents, standalone string) {
 		"Call work in progress a **Draft** and name it by its change number, \"#N\".",
 		"Every reply on a ready Draft, a small change's included, comes in three short parts in the person's words: what you made, what to try, what you chose for them.",
 		"Files, configuration, ports and checks go in the change's description, never in the reply.",
-		"Never write a host: Mate shows the Draft's address on its card, and hostnames stay in tool calls.",
+		"Never write a host: the Draft's card links to its address, a Draft address in a reply is drawn as its \"#N\", and hostnames stay in tool calls.",
 		"\"stage\" means only Stage, never the Preview.",
 		"Offer to share a Preview only when you know the version running and its access.",
 		"Direct the person to the Preview in Mate to copy its link.",
