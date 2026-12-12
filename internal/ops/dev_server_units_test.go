@@ -440,3 +440,26 @@ func TestDevServer_DSWorkdir_MountPathIsTheContainersRepo(t *testing.T) {
 		}
 	}
 }
+
+// DS-WORKDIR — A declaration an earlier zcp wrote from the mount path names
+// the repo the same way: cwd "<hostname>[/x]" with no such directory in the
+// container is "." or "x", so a start by name or by the right path runs.
+// witness: internal/ops/dev_server.go | path.Join(devRepoRoot(root), cwd) → cwd
+func TestDevServer_DSWorkdir_DeclaredMountCwdIsTheRepo(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, cwd, want string
+		dirs            []string
+	}{
+		{name: "alias as cwd", cwd: "shoppool-1", want: "."},
+		{name: "alias subdir", cwd: "shoppool-1/apps/web", want: "apps/web"},
+		{name: "repo root", cwd: ".", want: "."},
+		{name: "plain subdir", cwd: "apps/web", want: "apps/web"},
+		{name: "container dir named like the copy", cwd: "shoppool-1", want: "shoppool-1", dirs: []string{"/var/www/shoppool-1/shoppool-1"}},
+	} {
+		isDir := func(dir string) bool { return slices.Contains(tt.dirs, dir) }
+		if got := declaredCwd("", "shoppool-1", tt.cwd, isDir); got != tt.want {
+			t.Errorf("%s: declared cwd %q read as %q, want %q", tt.name, tt.cwd, got, tt.want)
+		}
+	}
+}

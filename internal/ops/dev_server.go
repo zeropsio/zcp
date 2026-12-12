@@ -662,6 +662,21 @@ func devServerCwd(root, hostname, workDir string, isDir func(string) bool) (stri
 	return rel, nil
 }
 
+// declaredCwd reads a declared cwd by devServerCwd's one rule, so a
+// declaration an earlier zcp wrote from a mount path (cwd "<hostname>[/x]"
+// where the container holds no such directory) names the repo's "." or "x";
+// a cwd the rule does not change, or cannot read, is kept as declared.
+func declaredCwd(root, hostname, cwd string, isDir func(string) bool) string {
+	if cwd == "" {
+		return cwd
+	}
+	read, err := devServerCwd(root, hostname, path.Join(devRepoRoot(root), cwd), isDir)
+	if err != nil {
+		return cwd
+	}
+	return read
+}
+
 // localIsDir reports whether dir is a directory on this host.
 func localIsDir(dir string) bool {
 	info, err := os.Stat(dir)
@@ -919,6 +934,7 @@ func declarationProblem(ds *DevServers) error {
 // belongs to that supervisor alone. A declared entry keeps its service, or its
 // lack of one.
 func wantedServer(p DevServerParams, name string, existing devsup.Server, isDeclared, isKnown, runtimeEntry bool) (devsup.Server, error) {
+	existing.Cwd = declaredCwd(p.Root, p.Hostname, existing.Cwd, localIsDir)
 	want := existing
 	want.Name = name
 	switch {
