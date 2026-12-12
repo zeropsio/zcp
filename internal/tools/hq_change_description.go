@@ -501,35 +501,17 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 			"Say what the work does in your answer instead.",
 		), WithRecoveryStatus()), nil, nil
 	}
-	text, textRefusal := describeText(input)
-	if textRefusal != nil {
-		return convertError(textRefusal, WithRecoveryStatus()), nil, nil
-	}
-	title := strings.TrimSpace(input.Title)
-	if refusal := describeTitleRefusal(title); refusal != nil {
-		return convertError(refusal, WithRecoveryStatus()), nil, nil
-	}
-	if input.ExpectedHead != "" && !topology.IsCommitRef(input.ExpectedHead) {
-		return convertError(platform.NewPlatformError(platform.ErrInvalidParameter,
-			"expectedHead must be a Git commit ID, whole or abbreviated to at least 7 hex digits.", "Pass the commit you pushed for this draft."), WithRecoveryStatus()), nil, nil
+	text, title, inputRefusal := describeInput(input)
+	if inputRefusal != nil {
+		return convertError(inputRefusal, WithRecoveryStatus()), nil, nil
 	}
 	target, err := resolveChangeTarget(stateDir, changeAsk{Service: input.Service, Branch: input.Branch, Verb: changeVerbDescribe})
 	if err != nil {
 		return convertError(err, WithRecoveryStatus()), nil, nil
 	}
-	var workcopy descriptionCopy
-	if openedCopy != nil {
-		workcopy = *openedCopy
-	} else {
-		workcopy, err = readDescriptionCopy(ctx, deps, target, input.Service, true)
-		if err != nil {
-			return convertError(err, WithRecoveryStatus()), nil, nil
-		}
-	}
-	if input.ExpectedHead != "" && !topology.NamesCommit(workcopy.head, input.ExpectedHead) {
-		return convertError(platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-			fmt.Sprintf("The addressed copy moved from %s to %s before it could be described.", input.ExpectedHead, workcopy.head),
-			"Run zcp where to find the requested revision. Describe it only on its own pushed branch."), WithRecoveryStatus()), nil, nil
+	workcopy, err := describedCopy(ctx, deps, target, input, openedCopy)
+	if err != nil {
+		return convertError(err, WithRecoveryStatus()), nil, nil
 	}
 	target.Branch = workcopy.branch
 	service, parts := changeService(stateDir, target, input.Service, target.Branch)
@@ -631,7 +613,40 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 		if checked.refusal != nil {
 			return convertError(checked.refusal, WithRecoveryStatus())
 		}
-		return describeChecked(ctx, deps, rt, hqc, target, workcopy, pick, changeRef{AppID: target.AppID, Repo: target.Repo, Number: number}, text, title, heads, service, parts, shotWords, checked)
+		ref := changeRef{AppID: target.AppID, Repo: target.Repo, Number: number}
+		keepErr := keepChangeDescription(stateDir, ref, pick, text, title, workcopy.head)
+
+		url := hqc.ChangeURL(target.AppID, number)
+		answered, err := putChangeDescription(ctx, hqc, stateDir, ref, text, title, workcopy.head, heads)
+		if err != nil {
+			result := changeDescriptionResult{Service: service, Parts: parts, PullRequest: number, PullRequestURL: url, Kept: true}
+			readStep := func() workflow.EditStep {
+				step, _, _ := readHandoverStep(ctx, deps, hqc, target, workcopy)
+				return step
+			}
+			return descriptionWriteFailure(stateDir, ref, result, pick.Name, text, workcopy.head, hqc.Address(), err, keepErr, readStep)
+		}
+		step, current, copies := readHandoverStep(ctx, deps, hqc, target, workcopy)
+		result := changeDescriptionResult{
+			Service:        service,
+			Parts:          parts,
+			PullRequest:    number,
+			PullRequestURL: url,
+			Described:      true,
+		}
+		var heard *hq.MateChange
+		if rt.MateEnabled && (current == nil || current.Number != number || current.Heads()[target.Repo] != workcopy.head || step.Action == workflow.EditAccepting) {
+			heard = descriptionOutcome(hqc, ref, answered.StateRev)
+		}
+		result.handover(target.Repo, workcopy.head, step, current, heard, func() []topology.DevServerState {
+			return readDraftServers(ctx, deps, copies)
+		})
+		if workcopy.checkout != "" {
+			result.Message = fmt.Sprintf("%s holds %q, so these words describe %q at its pushed head %s. ",
+				workcopy.name, workcopy.checkout, workcopy.branch, workflow.ShortEditHead(workcopy.head)) + result.Message
+		}
+		result.Message = shotWords + checked.words() + result.Message
+		return jsonResult(result)
 	}
 	early := func(words string) *mcp.CallToolResult {
 		return jsonResult(changeDescriptionResult{Service: service, Parts: parts, PullRequest: number, Message: words})
@@ -643,46 +658,43 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	return answer, nil, nil
 }
 
-// describeChecked writes a checked revision's description and answers what
-// follows for the Draft.
-func describeChecked(ctx context.Context, deps ops.LeaseDeps, rt runtime.Info, hqc hq.Client, target changeTarget, workcopy descriptionCopy, pick changePick,
-	ref changeRef, text, title string, heads map[string]string, service string, parts []string, shotWords string, checked stageCheck,
-) *mcp.CallToolResult {
-	stateDir := deps.StateDir
-	number := ref.Number
-	keepErr := keepChangeDescription(stateDir, ref, pick, text, title, workcopy.head)
-
-	url := hqc.ChangeURL(target.AppID, number)
-	answered, err := putChangeDescription(ctx, hqc, stateDir, ref, text, title, workcopy.head, heads)
-	if err != nil {
-		result := changeDescriptionResult{Service: service, Parts: parts, PullRequest: number, PullRequestURL: url, Kept: true}
-		readStep := func() workflow.EditStep {
-			step, _, _ := readHandoverStep(ctx, deps, hqc, target, workcopy)
-			return step
+// describedCopy is the copy a describe reads, as opened or read now, at the
+// head the caller expects.
+func describedCopy(ctx context.Context, deps ops.LeaseDeps, target changeTarget, input WorkflowInput, openedCopy *descriptionCopy) (descriptionCopy, error) {
+	workcopy := descriptionCopy{}
+	if openedCopy != nil {
+		workcopy = *openedCopy
+	} else {
+		read, err := readDescriptionCopy(ctx, deps, target, input.Service, true)
+		if err != nil {
+			return descriptionCopy{}, err
 		}
-		return descriptionWriteFailure(stateDir, ref, result, pick.Name, text, workcopy.head, hqc.Address(), err, keepErr, readStep)
+		workcopy = read
 	}
-	step, current, copies := readHandoverStep(ctx, deps, hqc, target, workcopy)
-	result := changeDescriptionResult{
-		Service:        service,
-		Parts:          parts,
-		PullRequest:    number,
-		PullRequestURL: url,
-		Described:      true,
+	if input.ExpectedHead != "" && !topology.NamesCommit(workcopy.head, input.ExpectedHead) {
+		return descriptionCopy{}, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+			fmt.Sprintf("The addressed copy moved from %s to %s before it could be described.", input.ExpectedHead, workcopy.head),
+			"Run zcp where to find the requested revision. Describe it only on its own pushed branch.")
 	}
-	var heard *hq.MateChange
-	if rt.MateEnabled && (current == nil || current.Number != number || current.Heads()[target.Repo] != workcopy.head || step.Action == workflow.EditAccepting) {
-		heard = descriptionOutcome(hqc, ref, answered.StateRev)
+	return workcopy, nil
+}
+
+// describeInput reads a describe's words and title and checks its expected
+// head's form.
+func describeInput(input WorkflowInput) (text, title string, refusal *platform.PlatformError) {
+	text, refusal = describeText(input)
+	if refusal != nil {
+		return "", "", refusal
 	}
-	result.handover(target.Repo, workcopy.head, step, current, heard, func() []topology.DevServerState {
-		return readDraftServers(ctx, deps, copies)
-	})
-	if workcopy.checkout != "" {
-		result.Message = fmt.Sprintf("%s holds %q, so these words describe %q at its pushed head %s. ",
-			workcopy.name, workcopy.checkout, workcopy.branch, workflow.ShortEditHead(workcopy.head)) + result.Message
+	title = strings.TrimSpace(input.Title)
+	if refusal := describeTitleRefusal(title); refusal != nil {
+		return "", "", refusal
 	}
-	result.Message = shotWords + checked.words() + result.Message
-	return jsonResult(result)
+	if input.ExpectedHead != "" && !topology.IsCommitRef(input.ExpectedHead) {
+		return "", "", platform.NewPlatformError(platform.ErrInvalidParameter,
+			"expectedHead must be a Git commit ID, whole or abbreviated to at least 7 hex digits.", "Pass the commit you pushed for this draft.")
+	}
+	return text, title, nil
 }
 
 // descriptionWriteFailure preserves only words that can still be put on this change.

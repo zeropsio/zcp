@@ -58,7 +58,7 @@ func TestDraftCheck_RBHandOverStatus_TheCheckShowsItsStepAndItsEnd(t *testing.T)
 	}
 }
 
-// witness: internal/tools/stage_check_status.go | told := waiting → told := true
+// witness: internal/tools/stage_check_status.go | 	waiting = false → 	_ = waiting
 // witness: internal/tools/stage_check_status.go | 		release() → 		_ = release
 func TestDraftCheck_RBHandOverTold_ALongCheckAnswersEarlyAndEndsUntold(t *testing.T) {
 	t.Parallel()
