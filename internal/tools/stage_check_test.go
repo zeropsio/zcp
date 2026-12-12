@@ -128,7 +128,7 @@ func TestMateDeploy_MDStageCheck_TheLeaseRunsOnAPrivateServiceOfItsOwn(t *testin
 }
 
 // witness: internal/tools/stage_check.go | if err := deleteStageCheck(ctx, d, out.Check, lease.Alias); err != nil { → if err := error(nil); err != nil {
-// witness: internal/ops/stage_check.go | case !ok || marked != alias: → case false:
+// witness: internal/ops/stage_check.go | case !ok || marked != alias: → case ok && marked != alias:
 func TestMateDeploy_MDCheckDelete_TheCheckDeletesItsServiceWhateverItsEnd(t *testing.T) {
 	t.Parallel()
 	rig, client := stageCheckRig(t, statusBuildFailed)
@@ -154,7 +154,7 @@ func TestMateDeploy_MDCheckDelete_TheCheckDeletesItsServiceWhateverItsEnd(t *tes
 	}
 }
 
-// witness: internal/tools/stage_check.go | case !isLease: → case false:
+// witness: internal/tools/stage_check.go | case !isLease: → case isLease && false:
 func TestMateDeploy_MDCheckRefused_OnlyALeaseOfTheStagesOwnPair(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ name, source, target, says string }{
