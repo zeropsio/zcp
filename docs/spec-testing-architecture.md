@@ -247,7 +247,7 @@ without its cache.
 Decision: A release build that cannot restore its Go cache builds without it rather than waiting.
 
 The daily/manual live Schema Drift workflow remains separate.
-Offline proof selection and restoration witnesses live in `.github/scripts/*.test.cjs`.
+Offline proof selection, restoration and witness-range witnesses live in `.github/scripts/*.test.cjs`; CI's `witness` job runs them and blocks.
 
 ---
 

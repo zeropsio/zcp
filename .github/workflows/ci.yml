@@ -264,6 +264,14 @@ jobs:
         with:
           go-version-file: "go.mod"
 
+      # The proof every release relies on: corpus selection, restoration and this range lookup.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Proof script tests
+        run: node --test .github/scripts/*.test.cjs
+
       - name: Commits before this one
         id: since
         if: github.event_name != 'pull_request'
