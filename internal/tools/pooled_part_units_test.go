@@ -523,7 +523,7 @@ func (r stateReadRepos) ReadMate(...hq.MatePart) hq.MateRead { return r.read }
 // setup change. HQ's state read at that moment naming the repository's
 // origin ends the ask and the birth goes on; a state that did not read
 // leaves it open.
-// witness: internal/tools/pooled_part.go | if originOf(rows, repository) != "" { → if true {
+// witness: internal/tools/pooled_part.go | if originOf(rows, repository) != "" { → if originOf(rows, repository) != "" || true {
 func TestPooledPlan_PPOriginAsk_NothingLandsWhileTheAskIsOpen(t *testing.T) {
 	t.Parallel()
 	const asked = "https://github.com/acme/later"

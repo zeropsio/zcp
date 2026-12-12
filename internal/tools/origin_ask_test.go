@@ -11,7 +11,7 @@ import (
 // for its repository; an answer that the address already is that
 // repository's origin ends it, and so does a withdrawal: of the repository
 // named, or without one, of every ask naming the address.
-// witness: internal/tools/origin.go | return workflow.RecordHQOriginAsk(stateDir, workflow.HQOriginAsk{URL: req.URL, Repo: req.Repo}) → return nil
+// witness: internal/tools/origin.go | return workflow.RecordHQOriginAsk(stateDir, workflow.HQOriginAsk{URL: req.URL, Repo: req.Repo}) → return workflow.RecordHQOriginAsk(stateDir, workflow.HQOriginAsk{URL: req.URL, Repo: "other-" + req.Repo})
 func TestOriginAsk_ORAskHeld_HeldUntilAnsweredOrWithdrawn(t *testing.T) {
 	t.Parallel()
 	const later, web = "https://github.com/acme/later", "https://github.com/acme/web"
