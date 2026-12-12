@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -107,5 +108,27 @@ func TestLeaseRelease_LRSettled_ReleasesOnlyTheAnsweredHead(t *testing.T) {
 				t.Errorf("release lines = %q, want the unsaved file", lines)
 			}
 		})
+	}
+}
+
+// witness: internal/tools/hq_lease_completion.go | if groupBranch == branch && topology.SameRepoURL(groupRepo, repo) { → if false {
+func TestLeaseRelease_LRSettled_AnAcquireLeavesItsOwnBranch(t *testing.T) {
+	t.Parallel()
+	var released []string
+	release := releaseOthers(func(_ context.Context, repo, branch, _ string, _ func([]ops.LeaseTargetInfo) bool) (ops.LeaseChange, error) {
+		released = append(released, repo+" "+branch)
+		return ops.LeaseChange{}, nil
+	}, "https://hq.example/app/api.git", "feature")
+	head := hqtest.PreviewHead
+	if _, err := release(context.Background(), "https://hq.example/app/api.git", "feature", head, nil); !errors.Is(err, ops.ErrNoLeaseOfBranch) {
+		t.Errorf("the acquired branch: err %v, want ErrNoLeaseOfBranch", err)
+	}
+	for _, other := range [][2]string{{"https://hq.example/app/api.git", "cart"}, {"https://hq.example/app/web.git", "feature"}} {
+		if _, err := release(context.Background(), other[0], other[1], head, nil); err != nil {
+			t.Errorf("%v: %v", other, err)
+		}
+	}
+	if len(released) != 2 {
+		t.Errorf("released %v, want the two other groups", released)
 	}
 }

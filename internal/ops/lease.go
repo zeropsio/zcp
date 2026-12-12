@@ -77,6 +77,10 @@ type LeaseDeps struct {
 	// StartSource reads HQ's current branch and the Mate's state HQ answers now.
 	// Only the agent's acquire uses it.
 	StartSource LeaseStartSource
+	// SettleEnded releases, before an acquire of repo's branch reserves, the
+	// copies of every other branch HQ answers merged or closed at their head
+	// (DP-34); nil, outside a Mate, releases none.
+	SettleEnded func(ctx context.Context, repo, branch string)
 	// PoolRepository reads the repository a pool's leases are of from the
 	// pool's ServiceMeta, its one store: the clone URL ("" for none) and
 	// whether it is recorded wired in the Mate's HQ. nil reads none.
