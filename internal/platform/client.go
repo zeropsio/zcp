@@ -18,6 +18,12 @@ type Client interface {
 	// several orgs.
 	OrgID(ctx context.Context) (string, error)
 
+	// AccountVerified reads whether the org (client) clientID is verified,
+	// by a top-up or by hand: an unverified org runs its services within
+	// lower limits than their maximum states, and a maximum set above them is
+	// kept as set and capped silently.
+	AccountVerified(ctx context.Context, clientID string) (bool, error)
+
 	// Project discovery
 	ListProjects(ctx context.Context, clientID string) ([]Project, error)
 	GetProject(ctx context.Context, projectID string) (*Project, error)

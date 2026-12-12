@@ -267,6 +267,18 @@ func (z *ZeropsClient) ListProjects(ctx context.Context, clientID string) ([]Pro
 	return projects, nil
 }
 
+func (z *ZeropsClient) AccountVerified(ctx context.Context, clientID string) (bool, error) {
+	resp, err := z.handler.GetClient(ctx, path.ClientId{Id: uuid.ClientId(clientID)})
+	if err != nil {
+		return false, mapSDKError(err, "client")
+	}
+	out, err := resp.Output()
+	if err != nil {
+		return false, mapSDKError(err, "client")
+	}
+	return out.VerifiedByTopUp.Native() || out.VerifiedManually.Native(), nil
+}
+
 func (z *ZeropsClient) GetProject(ctx context.Context, projectID string) (*Project, error) {
 	pathParam := path.ProjectId{Id: uuid.ProjectId(projectID)}
 	resp, err := z.handler.GetProject(ctx, pathParam)

@@ -19,6 +19,10 @@ type LeasePoolFullError struct {
 	usage     poolUsage
 	cause     string
 	atMaximum bool
+	// limit is the account's own limit holding the pool below its maximum,
+	// when capped (readAccountLimit).
+	limit  accountLimit
+	capped bool
 }
 
 func (e *LeasePoolFullError) Unwrap() error { return e.PlatformError }
@@ -58,6 +62,9 @@ func (e *LeasePoolFullError) words(agent bool) (message, suggestion string) {
 	if e.cause != "" && !e.atMaximum {
 		message += fmt.Sprintf(" Zerops could not add a container: “%s”.", e.cause)
 	}
+	if e.capped {
+		message += " " + e.limit.why(e.pool, u.max)
+	}
 
 	candidate, canRelease := u.safeReleaseCandidate()
 	var agentSuggestion string
@@ -89,6 +96,8 @@ func (e *LeasePoolFullError) words(agent bool) (message, suggestion string) {
 		suggestion = agentSuggestion
 	}
 	switch {
+	case e.capped:
+		suggestion += " " + e.limit.lift()
 	case u.max >= devsup.PoolContainerCeiling:
 		suggestion += fmt.Sprintf(" Raising the pool's maximum will not help: %d is the most a pool holds.", devsup.PoolContainerCeiling)
 	case e.atMaximum && u.max > 0:

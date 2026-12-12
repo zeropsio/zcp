@@ -17,6 +17,7 @@ type Mock struct {
 	userInfo           *UserInfo
 	boundOrg           string // last BindOrg argument
 	projects           []Project
+	accountVerified    map[string]bool
 	project            *Project
 	services           []ServiceStack
 	service            *ServiceStack
@@ -260,6 +261,18 @@ func (m *Mock) WithUserInfo(info *UserInfo) *Mock {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.userInfo = info
+	return m
+}
+
+// WithAccountVerified sets what AccountVerified answers for the org
+// clientID; an org never set is unreadable.
+func (m *Mock) WithAccountVerified(clientID string, verified bool) *Mock {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.accountVerified == nil {
+		m.accountVerified = map[string]bool{}
+	}
+	m.accountVerified[clientID] = verified
 	return m
 }
 
