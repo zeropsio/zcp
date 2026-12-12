@@ -103,20 +103,14 @@ test('A parent with no history before it is the base', async () => {
   assert.deepEqual([result.base, result.pushes], [P, []]);
 });
 
-test('An unreadable API widens the range to the last release tag and does not fail the run', async () => {
+test('An unreadable API widens the range to the bound of the walk and does not fail the run', async () => {
   const result = await range({ error: { message: 'HTTP 502' } }, { tags: [Q] });
-  assert.equal(result.base, Q);
-  assert.match(result.warnings[0], /widened to q+, the last release .*HTTP 502/);
+  assert.equal(result.base, bound, 'an unconfirmed tag proves nothing');
+  assert.match(result.warnings[0], /widened to z+, the bound of the walk, at a+: HTTP 502/);
 });
 
-test('An unreadable API after the walk passed a tag widens past that tag', async () => {
+test('A tagged parent whose release lookup fails stays in the range with the pushes found so far', async () => {
   const result = await range({ error: { message: 'HTTP 502', after: 3 }, runs: [runOf(1, A)], jobs: { 1: [] } },
-    { ancestors: [A, P, Q, R, bound], tags: [A, R] });
-  assert.equal(result.base, R);
-  assert.deepEqual(result.pushes, [A]);
-});
-
-test('An unreadable API with no release tag ahead widens to the bound of the walk', async () => {
-  const result = await range({ error: { message: 'HTTP 502' } });
-  assert.equal(result.base, bound);
+    { ancestors: [A, P, Q, R, bound], tags: [A, P] });
+  assert.deepEqual([result.base, result.pushes], [bound, [A]]);
 });

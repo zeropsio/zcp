@@ -4,7 +4,7 @@
 // run, and a commit whose check was cancelled, skipped or red stays inside the next range until
 // a later run proves it. The tips earlier pushes ended on inside the range come back as pushes:
 // a case one of them held needs a drop decision although neither end holds it.
-// An unreadable lookup widens the range, never fails or shrinks it.
+// An unreadable lookup widens the range to the bound of the walk, never fails or shrinks it.
 const WITNESS_JOB = 'witness';
 const WITNESS_STEP = 'Witness lines';
 
@@ -53,10 +53,9 @@ async function witnessRange(github, repo, { ancestors, tags, branch, warn }) {
       if (runs.length > 0) pushes.push(sha);
     }
   } catch (error) {
-    // The newest release tag not yet walked; a tag already walked proved nothing.
-    const base = walked.slice(at).find(sha => tagged.has(sha)) ?? ancestors.at(-1);
-    warn(`Witness range widened to ${base}, the last release not yet ruled out: ${error.message}`);
-    return { base, pushes };
+    // No commit past the walk's position is known proven, a tag included: widen to the bound.
+    warn(`Witness range widened to ${ancestors.at(-1)}, the bound of the walk, at ${walked[at]}: ${error.message}`);
+    return { base: ancestors.at(-1), pushes };
   }
   warn(`No proven commit among the last ${walked.length}: the witness range starts at ${ancestors.at(-1)}`);
   return { base: ancestors.at(-1), pushes };

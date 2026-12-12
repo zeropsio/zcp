@@ -196,6 +196,7 @@ lines, and runs T1 as a blocking job; it runs no other test. Every other test
 suite runs in the `Tests` workflow (`.github/workflows/tests.yml`) after each
 push to `main` and on dispatch; it blocks no landing or release, and a red run
 is fixed forward.
+Decision: T1 runs whole in the gate and in every CI run and blocks; every other test suite runs after each push to `main` and blocks nothing (d_49d930af).
 
 CI's witness check covers every commit no earlier CI run of the same branch
 proved: its range starts at the newest first-parent ancestor whose `witness` job
@@ -204,15 +205,14 @@ cancelled by a newer push, or whose check was skipped or red, stays in the next
 range. A case that a push inside the range ended with and the range's last commit
 lacks needs a drop trailer, though neither end holds it. The check also runs when
 a push reuses a verdict and when a release checks a commit in full. When the
-runs cannot be read, the range starts at the newest release tag the lookup has
-not passed; with no proven commit among the last 200, it starts 200 commits back.
+runs cannot be read, or no commit among the last 200 first-parent commits is
+proven, the range starts 200 commits back.
 Decision: A push never proves less than every commit since the last passed witness check, and an unreadable lookup widens the range, never fails or shrinks it.
 
 Build runs per platform and vet per pair of tag sets, each under a job that
 keeps the name `build` or `vet` and passes only when every part passed. Each Go
 job keeps its own build cache, keyed by the Go version and `go.sum` and saved only
 when that key has none.
-Decision: T1 runs whole in the gate and in every CI run and blocks; every other test suite runs after each push to `main` and blocks nothing (d_49d930af).
 
 Preparation hydrates knowledge once, restores tracked overrides, and publishes the
 six embedded knowledge trees as one immutable archive identified by source commit,
@@ -221,9 +221,10 @@ checking its digest; replacing the trees prevents checkout-only files from
 changing the input.
 
 A push to `main` looks for a pull request of its commit in this repository whose
-CI run attempt passed build and lint and whose archive names a checked-out commit
+CI run attempt passed build, lint and the witness check and whose archive names a checked-out commit
 (the pull request's merge commit) with the same tree as `main`. It verifies that
-archive's digest, republishes it as its own, and skips build and lint. Any other
+archive's digest, republishes it as its own, and skips build, vet, T1 and lint;
+its witness check still runs. Any other
 case — no pull request, a red, unfinished or forked run, another tree, a commit
 GitHub no longer returns, a missing archive — runs full CI.
 Decision: A push to main whose tree already passed CI on its pull request reuses that verdict instead of running CI again.
