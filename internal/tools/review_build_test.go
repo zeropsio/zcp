@@ -2349,7 +2349,7 @@ func (p previewStopEnding) GetProcess(ctx context.Context, id string) (*platform
 
 // witness: internal/tools/review_build_run.go | 		if settled, ready := r.settle(ctx, part, r.reportWaiting); !ready { → 		if settled, ready := seenNothing, true; !ready {
 // witness: internal/tools/review_build_run.go | 		if settled, ready := r.settle(ctx, part, r.reportWaiting); !ready { → 		if settled, ready := r.settle(ctx, part, nil); !ready {
-func TestPreviewStage_RBSettle_AnAcceptWaitsOutTheStopBeforeItAdopts(t *testing.T) {
+func TestPreviewStage_RBAdoptSettle_AnAcceptWaitsOutTheStopBeforeItAdopts(t *testing.T) {
 	t.Parallel()
 	checked := ops.AppVersionName(previewCandidateName(previewStageCheckID(previewTestRun(t, previewTestDeps(t), &previewReport{}, reviewTestSource{}).repos), hqtest.PreviewMain, hqtest.PreviewHead))
 	d := previewTestDeps(t)
