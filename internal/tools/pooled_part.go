@@ -576,7 +576,7 @@ func (b *pooledBirth) seedOrCheckMain(ctx context.Context, repos partRepositorie
 		if err != nil {
 			return pooledHQError(fmt.Sprintf("Could not read %s at %s", full, shortCommit(head)), err)
 		}
-		if lacks := ops.CheckPoolSetups(held.zeropsYaml, held.declaration, poolPartsOf(parts)); len(lacks) > 0 {
+		if lacks := ops.CheckPoolSetups(held.zeropsYaml, held.declaration, b.poolParts(parts)); len(lacks) > 0 {
 			return b.ensureSetupChange(ctx, repos, scratch, full, repository, head, parts, held, schemas)
 		}
 		return b.closeSetupLeftOpen(ctx, repos, scratch, full, repository)
@@ -585,7 +585,7 @@ func (b *pooledBirth) seedOrCheckMain(ctx context.Context, repos partRepositorie
 	case ops.SeedMainEmpty:
 	}
 
-	poolParts := poolPartsOf(parts)
+	poolParts := b.poolParts(parts)
 	if schemas == nil || schemas.ZeropsYml == nil || len(schemas.ZeropsYml.BuildBases) == 0 || len(schemas.ZeropsYml.RunBases) == 0 {
 		schemas = schema.Embedded()
 	}
@@ -668,7 +668,7 @@ func (b *pooledBirth) ensureSetupChange(ctx context.Context, repos partRepositor
 		if err != nil {
 			return pooledHQError(fmt.Sprintf("Could not read setup change #%d of %s", open.Number, full), err)
 		}
-		if lacks := ops.CheckPoolSetups(onBranch.zeropsYaml, onBranch.declaration, poolPartsOf(parts)); len(lacks) > 0 {
+		if lacks := ops.CheckPoolSetups(onBranch.zeropsYaml, onBranch.declaration, b.poolParts(parts)); len(lacks) > 0 {
 			return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 				fmt.Sprintf("Setup change #%d of %s, on branch %s, lacks what a dev pool needs (refused): %s", open.Number, full, ops.SetupBranch, strings.Join(lacks, " ")),
 				fmt.Sprintf("Nothing was imported. Have the person close #%d in Mate, then send the same plan again: a new setup change is opened.", open.Number))
@@ -679,7 +679,7 @@ func (b *pooledBirth) ensureSetupChange(ctx context.Context, repos partRepositor
 	if schemas == nil || schemas.ZeropsYml == nil || len(schemas.ZeropsYml.BuildBases) == 0 || len(schemas.ZeropsYml.RunBases) == 0 {
 		schemas = schema.Embedded()
 	}
-	files, err := ops.SetupFiles(poolPartsOf(parts), schemas, held.name, held.zeropsYaml, held.declaration)
+	files, err := ops.SetupFiles(b.poolParts(parts), schemas, held.name, held.zeropsYaml, held.declaration)
 	var refused *ops.SetupRefusedError
 	var baseErr *ops.SeedBaseError
 	switch {
@@ -798,6 +798,17 @@ func originOf(repos []hq.MateRepo, repo string) string {
 }
 
 // poolPartsOf is the plan's parts as the pool template reads them.
+// poolParts is the plan's parts as the pool template reads them, each image
+// installing the supervisor of this zcp's own release (ops.DevsupReleaseURL),
+// so the fallback a failed delivery leaves is a version zcp names.
+func (b *pooledBirth) poolParts(parts []pooledPlanPart) []ops.PoolPart {
+	out := poolPartsOf(parts)
+	for i := range out {
+		out[i].DevsupURL = ops.DevsupReleaseURL(b.d.batch.rtInfo.ZCPVersion)
+	}
+	return out
+}
+
 func poolPartsOf(parts []pooledPlanPart) []ops.PoolPart {
 	out := make([]ops.PoolPart, 0, len(parts))
 	for _, p := range parts {

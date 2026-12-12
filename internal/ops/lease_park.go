@@ -382,7 +382,7 @@ func superviseUnparked(ctx context.Context, d LeaseDeps, alias string, v *LeaseV
 	default:
 		_, _, wireNote = checkoutOverlay(d.StateDir, alias, read, d.previewURLs(ctx))
 	}
-	return joinNotes(note, wireNote, leaseSupervisorNote(alias, r, err), refused)
+	return joinNotes(note, wireNote, leaseSupervisorNote(alias, r, err), refused, d.supervisorCurrencyNote(alias, r.version))
 }
 
 // leaseWake is what a release did to read a parked lease: whether it started

@@ -1,6 +1,7 @@
 package ops
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -44,6 +45,10 @@ type PoolPart struct {
 	DevType       string
 	StageType     string
 	MaxContainers int
+	// DevsupURL is the zcp-devsup download the pool's image installs: a named
+	// release (DevsupReleaseURL), so the image's fallback supervisor has a
+	// version zcp can read; "" names DevsupLatestURL.
+	DevsupURL string
 }
 
 // maxContainers is the pool's maxContainers the preview ports follow.
@@ -197,7 +202,7 @@ func poolSetupOf(p PoolPart, bases seedPartBases, previewPortBase int) seedSetup
 		Run: seedRun{
 			Base:            bases.poolRun,
 			Ports:           ports,
-			PrepareCommands: []string{DevsupPrepareCommand(DevsupLatestURL)},
+			PrepareCommands: []string{DevsupPrepareCommand(cmp.Or(p.DevsupURL, DevsupLatestURL))},
 			Start:           DevsupStart,
 		},
 	}

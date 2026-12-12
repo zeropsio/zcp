@@ -40,7 +40,9 @@
 - LP-BRANCHREF — A checkout's branch is compared with its ref on origin, read through the git relay: no ref is unpublished, a ref at the checkout's head is current, one elsewhere counts what the checkout is ahead and behind or says its history is unknown, and a ref the relay does not answer, or answers for another branch, is not read. Breaks: an unpushed branch reads published and its copy is handed over or moved.
 - LP-SUP-ACQUIRE — A fresh acquire with an older, idle supervisor installs the acquiring zcp's binary before ending it, so even an immediate platform restart runs and reports the acquiring release.
 - LP-SUP-SAME — A fresh acquire whose supervisor is already on the acquiring zcp's version sends no binary and leaves the running supervisor in place.
-- LP-SUP-HELD — A branch acquires its held lease again, even to finish an interrupted checkout, without delivering a supervisor or stopping the one that runs.
+- LP-SUP-HELD — A branch acquires its held lease again, even to finish an interrupted checkout, without delivering a supervisor or stopping the one that runs, and says when that supervisor is older than the acquiring zcp.
+- LP-SUP-CURRENT — A lease left on a supervisor older than the acquiring zcp has a note naming both versions; a current one has none. Breaks: an agent debugs a dev server against a supervisor that lacks what this zcp expects, and nothing says so.
+- LP-SUP-WARM-RECORD — A warm container's failed supervisor delivery is kept as the pool's warm status, naming the failure and this zcp's version. Breaks: the warm container serves the next lease on the image's supervisor with the reason on stderr only.
 - LP-SUP-UNPARK — Unpark installs the acquiring zcp's supervisor before starting it on a parked lease and leaves an already running lease on its version.
 - LP-SUP-WARM — An acquire's warm top-up leaves its new free container with the acquiring zcp's release binary.
 - LP-SUP-FALLBACK — A missing release asset or a failed copy leaves a fresh lease held with its image supervisor and a note naming the failure.

@@ -98,6 +98,53 @@ func (r LeaseSupervisorRelease) Hold(ctx context.Context) error {
 	return r.checker.HoldAsset(ctx, DevsupAsset, r.path())
 }
 
+// version is the release this zcp delivers, "" for a development build.
+func (r LeaseSupervisorRelease) version() string {
+	if r.checker == nil {
+		return ""
+	}
+	return r.checker.CurrentVersion
+}
+
+// supervisorCurrencyNote says the supervisor running on alias is older than
+// the zcp driving it, naming both versions, so an older supervisor is never
+// silent (docs/spec-mate.md §2.8a.2, Supervisor currency); "" when it is
+// not, or when either version is not a release (a development build
+// delivers none).
+func (d LeaseDeps) supervisorCurrencyNote(alias, running string) string {
+	want := d.SupervisorRelease.version()
+	if want == "" || running == "" || !update.Newer(want, running) {
+		return ""
+	}
+	return fmt.Sprintf("%s runs zcp-devsup %s, older than this zcp's %s: it keeps serving as it is; a release of the lease and a new acquire of its branch run %s", alias, running, want, want)
+}
+
+// heldSupervisorNote reads the supervisor a held lease runs, which an
+// acquire of its branch never swaps (LP-SUP-HELD), and says when it is older
+// than this zcp (LP-SUP-CURRENT). It answers the running version, "" with no
+// note when the read does not answer: the acquire never waits on it.
+func heldSupervisorNote(ctx context.Context, d LeaseDeps, alias string) (string, string) {
+	if d.SSH == nil || d.SupervisorRelease.checker == nil {
+		return "", ""
+	}
+	readCtx, cancel := context.WithTimeout(ctx, containerIdentityTimeout)
+	defer cancel()
+	out, err := d.SSH.ExecSSH(readCtx, alias, leaseSupervisorStatusRead)
+	if err != nil {
+		return "", ""
+	}
+	sections, err := splitDevsupSections(string(out))
+	if err != nil {
+		return "", ""
+	}
+	status, ok := sections["status"]
+	var state devsup.State
+	if !ok || status.code != devsupCodeOK || json.Unmarshal([]byte(status.body), &state) != nil {
+		return "", ""
+	}
+	return state.Supervisor.Version, d.supervisorCurrencyNote(alias, state.Supervisor.Version)
+}
+
 func (r LeaseSupervisorRelease) path() string {
 	return filepath.Join(r.dir, DevsupAsset)
 }

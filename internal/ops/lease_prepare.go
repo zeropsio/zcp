@@ -98,7 +98,7 @@ func afterLeaseCheckout(ctx context.Context, d LeaseDeps, alias string, v *Lease
 	if v.Timings != nil {
 		v.Timings.SupervisorMs = d.sinceMs(supervisorBegun)
 	}
-	v.Note = joinNotes(v.Note, note, wireNote, scrubSecrets(leaseSupervisorNote(alias, r, err), secrets), refused)
+	v.Note = joinNotes(v.Note, note, wireNote, scrubSecrets(leaseSupervisorNote(alias, r, err), secrets), refused, d.supervisorCurrencyNote(alias, r.version))
 	return supervised
 }
 

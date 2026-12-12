@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/zeropsio/zcp/internal/devsup"
+	"github.com/zeropsio/zcp/internal/update"
 	"gopkg.in/yaml.v3"
 )
 
@@ -52,6 +53,18 @@ const DevsupAsset = "zcp-devsup-linux-amd64"
 // static page like the pools-and-box theme). The install line follows the
 // redirect (curl -L, wget by default).
 const DevsupLatestURL = "https://github.com/zeropsio/zcp/releases/latest/download/" + DevsupAsset
+
+// DevsupReleaseURL is the zcp-devsup asset of release version, the download a
+// pool's image installs, so the image's own supervisor — the fallback when
+// delivery fails — is a release zcp can name (docs/spec-mate.md §2.8a.2: a pin
+// is needed, and a pin stays). A development build names no release, so its
+// image installs DevsupLatestURL.
+func DevsupReleaseURL(version string) string {
+	if !update.IsRelease(version) {
+		return DevsupLatestURL
+	}
+	return "https://github.com/zeropsio/zcp/releases/download/" + version + "/" + DevsupAsset
+}
 
 // devsupURLRe bounds a download URL to what the prepareCommands line carries
 // inside single quotes.

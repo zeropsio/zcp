@@ -1108,7 +1108,9 @@ func acquireFeatX(t *testing.T, srv *mcp.Server) {
 func earliestAcquiredFirst(views []ops.LeaseView) bool {
 	return !slices.ContainsFunc(views, func(v ops.LeaseView) bool { return v.AcquiredAt == "" }) &&
 		slices.IsSortedFunc(views, func(a, b ops.LeaseView) int {
-			return cmp.Or(cmp.Compare(a.AcquiredAt, b.AcquiredAt), cmp.Compare(a.Alias, b.Alias))
+			ta, _ := time.Parse(time.RFC3339Nano, a.AcquiredAt)
+			tb, _ := time.Parse(time.RFC3339Nano, b.AcquiredAt)
+			return cmp.Or(ta.Compare(tb), cmp.Compare(a.Alias, b.Alias))
 		})
 }
 

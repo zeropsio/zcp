@@ -146,6 +146,27 @@ func TestPoolTemplate_PTSeedPool_PoolSetupOnPartTypeUnderSupervisor(t *testing.T
 	}
 }
 
+// PT-DEVSUP-PIN — A pool's image installs the supervisor of a named release.
+// witness: internal/ops/pool_template.go | DevsupPrepareCommand(cmp.Or(p.DevsupURL, DevsupLatestURL)) → DevsupPrepareCommand(DevsupLatestURL)
+func TestPoolTemplate_PTDevsupPin_ImageInstallsANamedRelease(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		version string
+		want    string
+	}{
+		{version: "v9.393.0", want: "https://github.com/zeropsio/zcp/releases/download/v9.393.0/" + DevsupAsset},
+		{version: "v9.393.0-2-gabcdef", want: DevsupLatestURL},
+	} {
+		files, err := SeedFiles([]PoolPart{{Part: "app", Pool: "apppool", Stage: "appstage", DevType: "nodejs@22", StageType: "nodejs@22", DevsupURL: DevsupReleaseURL(tc.version)}}, seedCatalog())
+		if err != nil {
+			t.Fatalf("SeedFiles: %v", err)
+		}
+		if pool := seedSetupsOf(t, files)["apppool"]; !slices.Contains(pool.Run.PrepareCommands, DevsupPrepareCommand(tc.want)) {
+			t.Errorf("zcp %s: prepareCommands = %q, want the install line of %s", tc.version, pool.Run.PrepareCommands, tc.want)
+		}
+	}
+}
+
 // PT-SEED-PORTS — A seed's pool setup declares exactly the ports
 // previewPortBase + 1 … previewPortBase + maxContainers, each with
 // httpSupport.

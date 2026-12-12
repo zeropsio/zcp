@@ -989,7 +989,9 @@ func reuseHeldLease(ctx context.Context, d LeaseDeps, m *groupMember, repoURL, b
 			case !got.resumed:
 				return LeaseView{}, false, &rec, nil
 			}
-			heldView.Note = joinNotes(heldView.Note, note)
+			version, current := heldSupervisorNote(ctx, d, heldView.Alias)
+			heldView.Note = joinNotes(heldView.Note, note, current)
+			heldView.SupervisorVersion = cmp.Or(heldView.SupervisorVersion, version)
 			heldView.Start = rec.Start
 			heldView.Reused = true
 			return *heldView, true, &rec, nil

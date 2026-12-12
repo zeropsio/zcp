@@ -144,7 +144,11 @@ type LeasePoolWarm struct {
 	// Clone is what zcp last did to clone the pool's repository into a warm
 	// container (DP-32); nil when it never did.
 	Clone *LeaseWarmClone `json:"clone,omitempty"`
-	Note  string          `json:"note,omitempty"`
+	// Supervisor is what zcp last did to deliver its supervisor into a warm
+	// container: "older" with the failure in its note, so a warm container on
+	// the image's supervisor is never silent; nil when it never did.
+	Supervisor *LeaseWarmOutcome `json:"supervisor,omitempty"`
+	Note       string            `json:"note,omitempty"`
 }
 
 // Notes a release or an acquire carries.
@@ -647,12 +651,58 @@ func (w *LeaseWarm) prepareWarmSupervisor(ctx context.Context, d LeaseDeps, rp *
 	out, err := w.runLaunch(ctx, d.SSH, c.Hostname, leaseSupervisorVersionRead, false)
 	if err == nil {
 		err = d.SupervisorRelease.swap(ctx, d.SSH, c.Hostname, out, true, func() ([]byte, error) {
-			return d.SupervisorRelease.load(ctx, false)
+			return d.SupervisorRelease.load(ctx, true)
 		})
 	}
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "[zcp] warm container %s: %s\n", c.Hostname, scrubSecrets(leaseSupervisorSwapNote(err), leaseSecrets(d, rp.svc.Name)))
+		note := scrubSecrets(leaseSupervisorSwapNote(err), leaseSecrets(d, rp.svc.Name))
+		fmt.Fprintf(os.Stderr, "[zcp] warm container %s: %s\n", c.Hostname, note)
+		// The failure is kept where status and the next acquire's answer read
+		// it, never on stderr alone (LP-SUP-WARM-RECORD); that acquire swaps
+		// again and notes its own failure.
+		w.recordSupervisor(d, rp.svc.Name, LeaseWarmOutcome{Outcome: LeaseWarmSupervisorOlder,
+			Note: fmt.Sprintf("warm container %s keeps the image's supervisor, not this zcp's %s: %s", c.Hostname, d.SupervisorRelease.version(), note)})
+		return
 	}
+	w.recordSupervisor(d, rp.svc.Name, LeaseWarmOutcome{Outcome: LeaseWarmSupervisorCurrent})
+}
+
+// Outcomes of a warm container's supervisor delivery.
+const (
+	LeaseWarmSupervisorCurrent = "current" // the warm container runs this zcp's supervisor
+	LeaseWarmSupervisorOlder   = "older"   // delivery failed: it keeps the image's
+)
+
+func warmSupervisorPath(stateDir, pool string) string {
+	return filepath.Join(stateDir, leaseWarmDir, pool+".supervisor.json")
+}
+
+// recordSupervisor keeps what zcp last did to deliver its supervisor into the
+// pool's warm container; a record that cannot be written only leaves status
+// without it.
+func (w *LeaseWarm) recordSupervisor(d LeaseDeps, pool string, o LeaseWarmOutcome) {
+	if d.StateDir == "" || !leasePoolNameRe.MatchString(pool) {
+		return
+	}
+	o.At = d.now().UTC().Format(time.RFC3339)
+	_ = writeWarmFile(d.StateDir, warmSupervisorPath(d.StateDir, pool), o)
+}
+
+// readWarmSupervisor is the pool's last supervisor delivery into a warm
+// container; nil when there is none.
+func readWarmSupervisor(stateDir, pool string) *LeaseWarmOutcome {
+	if stateDir == "" || !leasePoolNameRe.MatchString(pool) {
+		return nil
+	}
+	raw, err := os.ReadFile(warmSupervisorPath(stateDir, pool))
+	if err != nil {
+		return nil
+	}
+	var o LeaseWarmOutcome
+	if json.Unmarshal(raw, &o) != nil || o.Outcome == "" {
+		return nil
+	}
+	return &o
 }
 
 // topUp creates the pool's shortfall — min(target − warm, maximum − total),
@@ -769,7 +819,7 @@ func (d LeaseDeps) leaseStatusWarm(ctx context.Context, services []platform.Serv
 		if err != nil {
 			continue // gone: it keeps nothing warm
 		}
-		pw := LeasePoolWarm{Pool: name, Target: d.Warm.Target, Clone: d.warmCloneView(name)}
+		pw := LeasePoolWarm{Pool: name, Target: d.Warm.Target, Clone: d.warmCloneView(name), Supervisor: readWarmSupervisor(d.StateDir, name)}
 		pw.Last, pw.Preparing = d.warmOutcomeView(name)
 		rp, err := orchestratorFor(ctx, d, svc)
 		if err == nil {
