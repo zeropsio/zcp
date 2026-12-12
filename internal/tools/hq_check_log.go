@@ -82,7 +82,11 @@ func RegisterCheckLog(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info, plat
 		if in.Setup != "" {
 			return textResult(reviewBuildLog(ctx, platformClient, logFetcher, projectID, in.Setup, checks)), nil, nil
 		}
-		return textResult(checkLogText(in.Repo, in.Change, checks, log)), nil, nil
+		text := checkLogText(in.Repo, in.Change, checks, log)
+		if log == nil {
+			text += currentBuildWords(changeBuild(client, in.Change), checks.PreviewBuild)
+		}
+		return textResult(text), nil, nil
 	})
 }
 
@@ -150,6 +154,9 @@ func checkLogText(repo string, change int, checks hq.ChecksAnswer, log *hq.Check
 	if log == nil {
 		head := checkLogValue(in.Head)
 		if len(in.Checks) == 0 && (checks.PreviewBuild == nil || len(checks.PreviewBuild.Parts) == 0) {
+			if in.Head == nil {
+				return fmt.Sprintf("No GitHub check to read in %s: no Accepted version of #%d holds it yet, and checks are read on the accepted head.", repo, change)
+			}
 			return fmt.Sprintf("No check run is failing on commit %s.", head)
 		}
 		var b strings.Builder
@@ -192,6 +199,59 @@ func checkLogText(repo string, change int, checks hq.ChecksAnswer, log *hq.Check
 		if entry.Cut {
 			b.WriteString(" …[cut]")
 		}
+	}
+	return b.String()
+}
+
+// changeBuild is HQ's latest Preview build of the change's working heads, as
+// the Mate's state carries it; nil when HQ names none or the state was not
+// read, which leaves the answer as HQ's checks alone.
+func changeBuild(client hq.Client, number int) *hq.PreviewBuild {
+	state, err := client.ReadMate(hq.MatePartChanges).State()
+	if err != nil {
+		return nil
+	}
+	change, err := state.Change(number)
+	if err != nil || change == nil {
+		return nil
+	}
+	return change.PreviewBuild
+}
+
+// currentBuildWords is HQ's row for the change's latest Preview build — its
+// state since when, taken or not, its last reported phase, its wait and
+// reason — unless it is the failed build the checks already list. The
+// build is the state the agent asks check_log about while no check fails
+// yet, so check_log, which reads it, says it.
+func currentBuildWords(build, failed *hq.PreviewBuild) string {
+	if build == nil || (failed != nil && failed.ID == build.ID && len(failed.Parts) > 0) {
+		return ""
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "\nPreview build of #%d (%s) at %s: %s since %s", build.Number, build.Origin, buildHeadsWords(*build), build.State, checkLogValue(&build.At))
+	switch build.State {
+	case hq.PreviewBuildQueued:
+		b.WriteString(", not taken yet")
+	case hq.PreviewBuildBuilding:
+		b.WriteString(", taken")
+		if n := len(build.Steps); n > 0 {
+			step := build.Steps[n-1]
+			fmt.Fprintf(&b, ", part %s at phase %s %s", step.Part, step.Phase, step.State)
+		}
+	case hq.PreviewBuildPassed, hq.PreviewBuildFailed, hq.PreviewBuildStopped, hq.PreviewBuildUnavailable, hq.PreviewBuildVoid:
+	}
+	if build.Wait != "" {
+		fmt.Fprintf(&b, ", waiting: %s", build.Wait)
+		if build.RetryAt != "" {
+			fmt.Fprintf(&b, " until %s", build.RetryAt)
+		}
+	}
+	if build.Reason != "" {
+		fmt.Fprintf(&b, ", reason %s", build.Reason)
+	}
+	b.WriteString(".")
+	if build.State == hq.PreviewBuildQueued || build.State == hq.PreviewBuildBuilding {
+		b.WriteString(" It has not ended, so it has no failure to read; Mate shows its outcome.")
 	}
 	return b.String()
 }

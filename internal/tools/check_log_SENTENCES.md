@@ -7,3 +7,4 @@
 - KL-6 — HQ's refusal says whether the change was merged, closed, or is simply not open. Breaks: a queued notice sends the agent to repair a finished change.
 - KL-7 — A GitHub log names the run's head and says when the change now has another head. Breaks: the agent attributes an older failure to the current commit.
 - KL-8 — A Preview build log omits a complete startup banner but keeps a truncated or unfamiliar log. Breaks: the agent reads the builder's art instead of the failure, or loses log output.
+- KL-9 — With no failing check, the list says HQ's row for the change's latest Preview build (state since when, taken or not, the last reported phase, wait and reason) and, before an Accepted version, that no accepted head holds the repository yet, never a commit null. Breaks: an agent waiting on a queued build reads "commit null", cannot tell queued from building, and repairs or waits blind.

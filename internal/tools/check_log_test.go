@@ -145,8 +145,8 @@ func TestCheckLog_KL1_AsksHQForTheChecksOrOneChecksLog(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/hq_check_log.go | if built == nil || *built != expected { → if in.Head == nil || *in.Head != expected {
-// witness: internal/tools/hq_check_log.go | if log.Head == nil || *log.Head != expected { → if false {
+// witness: internal/tools/hq_check_log.go | if built == nil || !topology.NamesCommit(*built, expected) { → if in.Head == nil || !topology.NamesCommit(*in.Head, expected) {
+// witness: internal/tools/hq_check_log.go | if log.Head == nil || !topology.NamesCommit(*log.Head, expected) { → if false {
 // witness: internal/tools/hq_check_log.go | same method, path and port → a method, path and port of your choosing
 func TestCheckLog_KLRepair_ReadsOnlyTheFailedRevisionAndPreservesReadiness(t *testing.T) {
 	// non-parallel: opening the live identity also reads the process environment.
@@ -239,7 +239,7 @@ func TestCheckLog_KL2_SaysHQsAnswerAsLines(t *testing.T) {
 	}{
 		{"checks", `{"repos":[{"repo":"app","head":"abc123","checks":[{"id":138175492335,"name":"build","conclusion":"failure","url":"https://github.com/check/1"},{"id":138175492336,"name":"lint","conclusion":"timed_out","url":"https://github.com/check/2"}]}]}`, "Failing checks for #7 in app at commit abc123:\n- build: failure, check run 138175492335, https://github.com/check/1\n- lint: timed_out, check run 138175492336, https://github.com/check/2", false},
 		{"none", `{"repos":[{"repo":"app","head":"abc123","checks":[]}]}`, "No check run is failing on commit abc123.", false},
-		{"no head", `{"repos":[{"repo":"app","head":null,"checks":[]}]}`, "No check run is failing on commit null.", false},
+		{"no head", `{"repos":[{"repo":"app","head":null,"checks":[]}]}`, "No GitHub check to read in app: no Accepted version of #7 holds it yet, and checks are read on the accepted head.", false},
 		{"whole log", `{"check":{"id":138175492335,"name":"build","conclusion":"failure","url":"https://github.com/check/1"},"head":"abc123","lines":400,"whole":true,"selected":5,"entries":[{"n":301,"text":"starting"},{"n":302,"text":"long line","cut":true},{"n":303,"text":"failed"}]}`, "build (failure), check run 138175492335, commit abc123: 400 lines read, 5 selected, 3 shown.\n301: starting\n302: long line …[cut]\n303: failed", true},
 		{"partial log", `{"check":{"id":138175492335,"name":"build","conclusion":"failure","url":"https://github.com/check/1"},"head":"abc123","lines":400,"whole":false,"selected":5,"entries":[{"n":301,"text":"starting"},{"n":302,"text":"long line","cut":true},{"n":303,"text":"failed"}]}`, "build (failure), check run 138175492335, commit abc123: 400 lines read, 5 selected, 3 shown. The log is longer than HQ reads: these are of its first part.\n301: starting\n302: long line …[cut]\n303: failed", true},
 	}
@@ -495,6 +495,53 @@ source, and unpacking it on the container.
 			_, body, found := strings.Cut(got, prefix)
 			if !found || body != tc.want {
 				t.Errorf("log = %q, want %q", body, tc.want)
+			}
+		})
+	}
+}
+
+// TestCheckLog_KL9_SaysThePreviewBuildBeforeAnyCheckFails: with no failing
+// check, the list says HQ's row for the change's latest Preview build —
+// queued since when and not taken, or taken with its last reported phase,
+// its wait and reason — and never names a commit null before an Accepted
+// version; a failed build the list already names is not said twice.
+// witness: internal/tools/hq_check_log.go | if in.Head == nil { → if in.Head == nil && false {
+// witness: internal/tools/hq_check_log.go | b.WriteString(", not taken yet") → b.WriteString("")
+func TestCheckLog_KL9_SaysThePreviewBuildBeforeAnyCheckFails(t *testing.T) {
+	t.Parallel()
+	queued := &hq.PreviewBuild{ID: "b1", Number: 7, Origin: hq.PreviewBuildAccept, State: hq.PreviewBuildQueued, Wait: "offline", At: "2026-12-11T09:00:00.000Z", Repos: []hq.BuildRepo{{Repo: "app", Head: "abc1234"}}}
+	building := &hq.PreviewBuild{ID: "b2", Number: 7, Origin: hq.PreviewBuildAccept, State: hq.PreviewBuildBuilding, TakeID: "t", At: "2026-12-11T09:05:00.000Z", Repos: []hq.BuildRepo{{Repo: "app", Head: "abc1234"}},
+		Steps: []hq.PreviewBuildStep{{Part: "appstage", Phase: "build", State: "passed"}, {Part: "appstage", Phase: "deploy", State: "started"}}}
+	failed := &hq.PreviewBuild{ID: "b3", Number: 7, Origin: hq.PreviewBuildAccept, State: hq.PreviewBuildFailed, Repos: []hq.BuildRepo{{Repo: "app", Head: "abc1234"}},
+		Parts: []hq.PreviewBuildPart{{PreviewPart: hq.PreviewPart{Setup: "app"}, Outcome: reviewOutcomeFailed, Reason: "x"}}}
+	tests := []struct {
+		name          string
+		head          *string
+		build, failed *hq.PreviewBuild
+		want, absent  []string
+	}{
+		{name: "queued before a first Accept", build: queued,
+			want:   []string{"no Accepted version of #7 holds it yet", "Preview build of #7 (accept) at commit abc1234: queued since 2026-12-11T09:00:00.000Z, not taken yet, waiting: offline.", "has no failure to read"},
+			absent: []string{"null"}},
+		{name: "taken, deploying", build: building,
+			want: []string{"building since 2026-12-11T09:05:00.000Z, taken, part appstage at phase deploy started."}},
+		{name: "the failed build the list names", build: failed, failed: failed, absent: []string{"Preview build of #7"}},
+		{name: "no build in HQ's state", absent: []string{"Preview build of"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			checks := hq.ChecksAnswer{Repos: []hq.ChecksRepo{{Repo: "app", Head: tt.head}}, PreviewBuild: tt.failed}
+			got := checkLogText("app", 7, checks, nil) + currentBuildWords(tt.build, tt.failed)
+			for _, want := range tt.want {
+				if !strings.Contains(got, want) {
+					t.Errorf("answer %q lacks %q", got, want)
+				}
+			}
+			for _, absent := range tt.absent {
+				if strings.Contains(got, absent) {
+					t.Errorf("answer %q says %q", got, absent)
+				}
 			}
 		})
 	}
