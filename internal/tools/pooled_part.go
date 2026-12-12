@@ -994,11 +994,7 @@ func (b *pooledBirth) importParts(ctx context.Context, parts []pooledPlanPart, d
 		if dep.Resolution != workflow.ResolutionCreate || live[dep.Hostname] != nil {
 			continue
 		}
-		svc := map[string]any{"hostname": dep.Hostname, "type": dep.Type, "priority": 10}
-		if dep.Mode != "" {
-			svc["mode"] = dep.Mode
-		}
-		services = append(services, svc)
+		services = append(services, bundle.NewManagedImportEntry(dep.Hostname, dep.Type, dep.Mode))
 		names = append(names, dep.Hostname)
 		created = append(created, dep.Hostname)
 	}

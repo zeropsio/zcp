@@ -400,6 +400,39 @@ func TestPooledPlan_PPUnbornOrigin_StillBroughtInFromItsOrigin(t *testing.T) {
 	}
 }
 
+// PP-DEPSHAPE — A dependency the parts' birth imports takes the shape its type
+// takes: object storage with its size and never a mode, a database with its mode.
+// witness: internal/tools/pooled_part.go | services = append(services, bundle.NewManagedImportEntry(dep.Hostname, dep.Type, dep.Mode)) → services = append(services, map[string]any{"hostname": dep.Hostname, "type": dep.Type, "mode": dep.Mode})
+func TestPooledPlan_PPDepShape_ObjectStorageTakesNoMode(t *testing.T) {
+	t.Parallel()
+	client := platform.NewMock().WithImportResult(&platform.ImportResult{})
+	birth := pooledBirth{d: standupDeps{batch: batchDeployer{client: client, projectID: "p1", rtInfo: runtime.Info{ServiceName: "zcp"}}}}
+	deps := []workflow.Dependency{
+		{Hostname: "storage", Type: "object-storage", Mode: "NON_HA", Resolution: workflow.ResolutionCreate},
+		{Hostname: "db", Type: "postgresql@18", Mode: "NON_HA", Resolution: workflow.ResolutionCreate},
+	}
+	if err := birth.importParts(t.Context(), pooledPartsFromPlan(pooledParts("visits")), deps); err != nil {
+		t.Fatalf("import: %v", err)
+	}
+	var imported struct {
+		Services []map[string]any `yaml:"services"`
+	}
+	if err := yaml.Unmarshal([]byte(client.CapturedImportYAML), &imported); err != nil {
+		t.Fatalf("decode import: %v", err)
+	}
+	got := map[string]map[string]any{}
+	for _, s := range imported.Services {
+		name, _ := s["hostname"].(string)
+		got[name] = s
+	}
+	if s := got["storage"]; s == nil || s["mode"] != nil || s["objectStorageSize"] == nil {
+		t.Errorf("storage entry = %v, want a size and no mode:\n%s", s, client.CapturedImportYAML)
+	}
+	if s := got["db"]; s == nil || s["mode"] != "NON_HA" {
+		t.Errorf("db entry = %v, want mode NON_HA:\n%s", s, client.CapturedImportYAML)
+	}
+}
+
 // PP-DEPS — The parts' birth imports each dependency the plan resolves CREATE
 // that the project lacks, at priority 10 in the parts' import, before the
 // stand-up builds a stage; one resolved EXISTS, or already present, is not
