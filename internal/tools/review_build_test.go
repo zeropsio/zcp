@@ -2179,6 +2179,54 @@ func TestPreviewStage_RBFirstSetup_FirstRealSetupIsProbedOverAPlaceholder(t *tes
 	}
 }
 
+// witness: internal/tools/review_build_run.go | 		id = previewStageCheckID → 		id = r.work.build.ID
+// witness: internal/tools/review_build_run.go | return r.work.build.Origin == hq.PreviewBuildAccept && b.part.Role == topology.PreviewChanged → return false
+// witness: internal/tools/review_build_run.go | if found.seen == seenAbsent && part.state == partUnread && r.adopts(part.binding) { → if false {
+func TestPreviewStage_RBAdopt_AcceptReusesTheStageChecksCandidate(t *testing.T) {
+	t.Parallel()
+	checked := ops.AppVersionName(previewCandidateName(previewStageCheckID, hqtest.PreviewMain, hqtest.PreviewHead))
+	check := previewTestRun(t, previewTestDeps(t), &previewReport{}, reviewTestSource{})
+	check.work.build.Origin = hq.PreviewBuildDescribe
+	if got := ops.AppVersionName(check.candidate(previewTestBinding())); got != checked {
+		t.Fatalf("a stage check names its candidate %q, want %q", got, checked)
+	}
+	for _, tc := range []struct {
+		name    string
+		origin  hq.PreviewBuildOrigin
+		adopted bool
+	}{
+		{"Accept of the checked head", hq.PreviewBuildAccept, true},
+		{"Rebuild builds again", hq.PreviewBuildRebuild, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			d := previewTestDeps(t)
+			binding := previewTestBinding()
+			service := previewTestPreview()
+			service.Ports = nil
+			service.ActiveAppVersion = &platform.ActiveAppVersionDigest{ID: "checked"}
+			previewTestServices(d.client.(*platform.Mock), service).
+				WithServiceAppVersions("preview", []platform.AppVersionEvent{{ID: "checked", Status: "ACTIVE"}}).
+				WithAppVersionEvents([]platform.AppVersionEvent{{ID: "checked", Name: checked, ServiceStackID: "preview"}}).
+				WithError("CreateAppVersion", errors.New("must not create a version"))
+			hqc := previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
+				_, answer := previewAnswerProgress(t, req)
+				return answer, nil
+			})
+			report := previewReport{hq: hqc, buildID: "build-1", last: hq.PreviewBuildProgress{TakeID: "take-1"}}
+			run := previewTestRun(t, d, &report, reviewTestSource{yaml: "zerops:\n  - setup: api\n"})
+			run.work.build.Origin = tc.origin
+			part, _, _ := previewTestPass(t, &run, binding, partUnread)
+			if got := part.AppVersionID == "checked"; got != tc.adopted {
+				t.Fatalf("%s: part = %+v, adopted %v, want %v", tc.name, part, got, tc.adopted)
+			}
+			if tc.adopted && part.Outcome != "ok" {
+				t.Errorf("adopted candidate not taken: %+v", part)
+			}
+		})
+	}
+}
+
 // witness: internal/ops/review_readiness.go | _, public = reviewSetupHTTPPort(entry, nil) → _, public = reviewSetupHTTPPort(entry, get)
 // witness: internal/ops/review_readiness.go | return ReviewStage{Yaml: string(encoded), Path: path}, nil → return ReviewStage{Yaml: string(encoded), Path: path, HTTPPort: 80}, nil
 func TestReviewSetup_RBOwnSetup_EachVariantServesWhatItsOwnSetupDeclares(t *testing.T) {
@@ -3482,7 +3530,7 @@ func TestPreviewBuild_RBDescribe_AStageCheckPassesWithNoBuiltTreeAndDeletesNothi
 	mock := previewTestServices(d.client.(*platform.Mock), api, worker).
 		WithServiceEnv("worker", previewTestMark(7, "workerstage")).
 		WithServiceAppVersions("preview", []platform.AppVersionEvent{{ID: "version", Status: platform.AppVersionStatusActive}}).
-		WithProjectProcesses([]platform.Process{reviewTestProcess(previewTestVersion, platform.ProcessStatusFinished)})
+		WithProjectProcesses([]platform.Process{reviewTestProcess(ops.AppVersionName(previewCandidateName(previewStageCheckID, hqtest.PreviewMain, hqtest.PreviewHead)), platform.ProcessStatusFinished)})
 	project := &previewProject{Mock: mock}
 	d.client = project
 	report := previewReport{hq: previewTestHQ(t, func(req *http.Request) (*http.Response, error) {

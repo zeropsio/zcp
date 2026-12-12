@@ -2514,6 +2514,7 @@ A part's service is the change's preview service of that part, found by its mark
 | P1 | unread, submitted | Zerops did not answer, the candidate neither serves nor builds, or a submitted part's service shows no candidate | unchanged, W2 |
 | P2 | unread | the change has no service of the part | to create |
 | P3 | unread | the service has no candidate of this build | to submit |
+| P3a | unread | an Accept's part the change touches, its service has no candidate of this build, and its active version is the stage check's candidate of the same `main` and head (started first where it was stopped) | probing, that candidate adopted |
 | P4 | unread, submitted | the candidate's build is live | building |
 | P5 | unread, submitted | the candidate is the active version | probing |
 | P6 | unread, submitted | the candidate failed | failed in that phase, the reason from the phase's owner |
@@ -2551,12 +2552,15 @@ does, queues a Preview build of origin `describe` for it, with no Acceptance and
 (`zeropsio/mate-hq:spec/changes.md`, Stage checks). zcp admits and takes it as an Accept, with each
 repository's current `main`, and runs it through the run above into the change's own preview
 services; its pass finishes with no built tree and deletes no preview of a part it did not take, and
-its failure reports each failed part's phase and reason as an Accept's does. HQ shows the check on
+its failure reports each failed part's phase and reason as an Accept's does. Its candidates are
+named for `stage check` in place of the build ID, so an Accept of the same head on the same `main`
+adopts the checked candidate (P3a) and only probes it; a moved `main` or a Rebuild builds again. HQ shows the check on
 the card, holds Accept until it passes and tells the Mate holding the change of a failure once.
 describe-change writes the description and answers at once: zcp keeps no check of its own and waits
-for none. Cost: one build per described revision that changes a stage definition; its Accept builds
-again. `TestPreviewBuild_RBDescribe_AStageCheckPassesWithNoBuiltTreeAndDeletesNothing`,
-`TestPreviewImport_RBImport_ThePreviewIsReadOnceItsImportEnded`.
+for none. Cost: one build per described revision that changes a stage definition, reused by its
+Accept. `TestPreviewBuild_RBDescribe_AStageCheckPassesWithNoBuiltTreeAndDeletesNothing`,
+`TestPreviewImport_RBImport_ThePreviewIsReadOnceItsImportEnded`,
+`TestPreviewStage_RBAdopt_AcceptReusesTheStageChecksCandidate`.
 
 #### 2.8a.7 Shared fixtures
 

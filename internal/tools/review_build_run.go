@@ -513,12 +513,21 @@ func previewRunOf(ctx context.Context, d devGitDeps, work *previewWork, repos []
 // for its build ID and its repository's main and head, a caller's for its
 // build ID and its repository's main.
 func (r *previewRun) candidate(b previewBinding) string {
+	id := r.work.build.ID
+	if r.work.build.Origin == hq.PreviewBuildDescribe {
+		id = previewStageCheckID
+	}
 	if b.part.Role == topology.PreviewCaller {
-		return previewCandidateName(r.work.build.ID, b.main, b.main)
+		return previewCandidateName(id, b.main, b.main)
 	}
 	own, _ := repoOf(r.repos, b.part.Repo)
-	return previewCandidateName(r.work.build.ID, own.Main, own.Head)
+	return previewCandidateName(id, own.Main, own.Head)
 }
+
+// previewStageCheckID stands for the build ID in a stage check's candidate
+// names, so an Accept of the same main and head finds the candidate without
+// knowing which describe build made it (adopts).
+const previewStageCheckID = "stage check"
 
 // commit is the commit a part's preview is built from: its repository's head
 // for a part the change touches, its repository's main for a caller.
@@ -602,7 +611,9 @@ type previewPart struct {
 	// imported: this run asked for the part's service; it is never imported
 	// again, only read for.
 	imported bool
-	svc      *platform.ServiceStack
+	// adopted: the part's candidate is its stage check's (adopt).
+	adopted bool
+	svc     *platform.ServiceStack
 	// calls are the parts the preview's wiring named.
 	calls  []string
 	found  reviewVersion
@@ -631,9 +642,18 @@ func (r *previewRun) observe(ctx context.Context, part *previewPart, view previe
 		return part.wait(seenNothing, "the change has no preview of the part yet")
 	}
 	part.svc, part.result.Service = svc, svc.Name
-	read, found, err := reviewReadStageVersion(ctx, r.d, svc.ID, r.candidate(part.binding))
+	name := r.candidate(part.binding)
+	if part.adopted {
+		name = r.checkedCandidate(part.binding)
+	}
+	read, found, err := reviewReadStageVersion(ctx, r.d, svc.ID, name)
 	if err != nil {
 		return part.wait(seenNothing, "could not read the preview's candidate")
+	}
+	if found.seen == seenAbsent && part.state == partUnread && r.adopts(part.binding) {
+		if adopted, ok := r.adopt(ctx, part, svc); ok {
+			read, found = adopted.svc, adopted.found
+		}
 	}
 	part.svc, part.found = read, found
 	port, _ := ops.PreferredHTTPPort(part.binding.stage.Ports)
@@ -653,6 +673,46 @@ func (r *previewRun) observe(ctx context.Context, part *previewPart, view previe
 		return part.wait(seenAbsent, "the submitted candidate has not answered")
 	}
 	return found.seen
+}
+
+// adopts: an Accept's part the change touches may adopt the candidate the
+// revision's stage check (origin describe) verified for the same main and
+// head instead of building it again; a Rebuild builds again, as it is asked to.
+func (r *previewRun) adopts(b previewBinding) bool {
+	return r.work.build.Origin == hq.PreviewBuildAccept && b.part.Role == topology.PreviewChanged
+}
+
+// checkedCandidate is the name a stage check built b's candidate as, for its
+// repository's main and head.
+func (r *previewRun) checkedCandidate(b previewBinding) string {
+	checked, _ := repoOf(r.repos, b.part.Repo)
+	return previewCandidateName(previewStageCheckID, checked.Main, checked.Head)
+}
+
+type previewAdopted struct {
+	svc   *platform.ServiceStack
+	found reviewVersion
+}
+
+// adopt takes the stage check's candidate when it is svc's active
+// version, the service started first where the preview pass stopped it;
+// the run then only probes it (P5).
+func (r *previewRun) adopt(ctx context.Context, part *previewPart, svc *platform.ServiceStack) (previewAdopted, bool) {
+	name := r.checkedCandidate(part.binding)
+	read, found, err := reviewReadStageVersion(ctx, r.d, svc.ID, name)
+	if err != nil || found.seen != seenActive {
+		return previewAdopted{}, false
+	}
+	if read.Status == platform.ServiceStatusStopped {
+		if !r.start(ctx, read) {
+			return previewAdopted{}, false
+		}
+		if read, found, err = reviewReadStageVersion(ctx, r.d, svc.ID, name); err != nil || found.seen != seenActive {
+			return previewAdopted{}, false
+		}
+	}
+	part.adopted = true
+	return previewAdopted{svc: read, found: found}, true
 }
 
 // advance applies observations and leaves building parts for follow.
