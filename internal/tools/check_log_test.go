@@ -146,7 +146,7 @@ func TestCheckLog_KL1_AsksHQForTheChecksOrOneChecksLog(t *testing.T) {
 }
 
 // witness: internal/tools/hq_check_log.go | 	if !topology.NamesCommit(*built, expected) { → 	if in.Head == nil || !topology.NamesCommit(*in.Head, expected) {
-// witness: internal/tools/hq_check_log.go | no Accept or stage check of this Draft failed there. → is for commit null.
+// witness: internal/tools/hq_check_log.go | HQ holds no failed Preview build in %s: → HQ's failed Preview build in %s is for commit null:
 // witness: internal/tools/hq_check_log.go | if log.Head == nil || !topology.NamesCommit(*log.Head, expected) { → if false {
 // witness: internal/tools/hq_check_log.go | same method, path and port → a method, path and port of your choosing
 func TestCheckLog_KLRepair_ReadsOnlyTheFailedRevisionAndPreservesReadiness(t *testing.T) {
