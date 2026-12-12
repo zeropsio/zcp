@@ -39,11 +39,13 @@ its containers away from the app.
    `starting` while it still compiles — and the preview server's `url`.
    Check a `starting` one with
    `zerops_dev_server action=status hostname="<alias>" name="<server>"`.
-2. Work in `/var/www/<alias>`. Run the part's dev servers with
+2. The lease is your dev copy: edit its checkout at
+   `/var/www/<alias>` and run its commands with `zcp run <alias>`, as
+   AGENTS.md says for every dev copy. Run the part's dev servers with
    `zerops_dev_server action=start hostname="<alias>" ...`.
 3. Commit and push from the leased container yourself: run every git
-   command inside the lease, over SSH to the alias —
-   `ssh <alias> "cd /var/www && git add -A && git commit -m '<what>' && git push -u origin <branch>"`
+   command inside the lease —
+   `zcp run <alias> sh -c "git add -A && git commit -m '<what>' && git push -u origin <branch>"`
    (the first push of a new branch sets its upstream). The same pool secret
    authenticates it there. For a repository on this Mate's HQ run git
    through zcp instead —
@@ -174,8 +176,8 @@ leases are keyed by branch, so they never meet.
 - Once a change merges, the other open branches are behind `main`. Bring one up to date
   only when the person asks or it no longer merges cleanly: in a lease of
   it, `zcp git <alias> fetch origin` then `zcp git <alias> merge origin/main`
-  (a repository outside this Mate's HQ over SSH:
-  `git fetch origin && git merge origin/main`), check the preview, push,
+  (a repository outside this Mate's HQ:
+  `zcp run <alias> sh -c 'git fetch origin && git merge origin/main'`), check the preview, push,
   sync the group's other leases and describe it again — never rebase, never
   force-push.
 - For a draft that needs work from another open branch, cut the draft from
@@ -215,8 +217,8 @@ leases are keyed by branch, so they never meet.
   single-threaded where a check allows it, or size the pool's `minRam` for
   the dev server plus the heaviest check.
 - A lease's container holds at most 2000 tasks (processes and threads),
-  and everything you run in it over SSH — a build included — shares 300 of
-  them with every other SSH session there. A build that starts a worker per
+  and everything you run in it over plain `ssh` — a build included — shares 300 of
+  them with every other SSH session there; `zcp run` runs in a scope of its own. A build that starts a worker per
   core or many child processes can use them up: SSH to the lease then fails
   with `fork/exec /bin/bash: resource temporarily unavailable` while memory
   is fine, and the lease may then neither release nor restart cleanly. Cap

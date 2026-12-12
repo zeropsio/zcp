@@ -41,7 +41,30 @@ func TestWhere_WHCOPY_NamesWorkingCopies(t *testing.T) {
 		{"base unpushed unread", WhereFacts{ReadAt: at, Copies: []WhereCopy{{Name: "appdev", Part: "api", Branch: "main", NothingToHandOver: true, DevServers: []topology.DevServerState{}}}}, header + "\nappdev: part api, branch main, unpushed commits not read; no dev server"},
 		{"base dirty and unpushed", WhereFacts{ReadAt: at, Copies: []WhereCopy{{Name: "appdev", Part: "api", Branch: "main", Dirty: true, NothingToHandOver: true, BaseUnpushed: &two, DevServers: []topology.DevServerState{}}}}, header + "\nappdev: part api, branch main, uncommitted changes, 2 commits unpushed; no dev server"},
 		{"parked and landed", WhereFacts{ReadAt: at, Copies: []WhereCopy{{Name: "pool-3", Part: "api", Branch: "feat/c", Lease: true, State: "parked", Unverified: true, HasHQ: true, Change: &HQChangeLine{Number: 43, LandedWith: 41}, ServersUnread: "lease parked"}}, Changes: []WhereChange{{HQChangeLine: HQChangeLine{Number: 44, Branch: "feat/d", Labels: []string{"draft"}}}}}, header + "\n" + "pool-3: part api, branch feat/c, parked (unverified), change #43 merged as part of #41; dev servers not read (lease parked)\nchange #44 feat/d (draft): no working copy"},
-		{"empty", WhereFacts{ReadAt: at}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := RenderWhere(tc.facts); got != tc.want {
+				t.Errorf("where text:\n%s\nwant:\n%s", got, tc.want)
+			}
+		})
+	}
+}
+
+// witness: internal/workflow/where.go | if len(facts.Copies)+len(facts.Stages)+len(facts.Changes)+len(facts.Waiting) == 0 { → if len(facts.Copies)+len(facts.Changes)+len(facts.Waiting) == 0 {
+func TestWhere_WHNoPart_SaysBuildOnZerops(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 12, 12, 8, 0, 0, 0, time.UTC)
+	header := "Where the work stands, read by zcp at 2026-12-12T08:00:00Z. A tool result you received after that is newer."
+	stage := WhereStage{Hostname: "appstage", Part: "app", Version: "v1"}
+	for _, tc := range []struct {
+		name  string
+		facts WhereFacts
+		want  string
+	}{
+		{"empty project", WhereFacts{ReadAt: at}, header + "\n" + WhereNoPart},
+		{"a stage alone", WhereFacts{ReadAt: at, Stages: []WhereStage{stage}}, header + "\nstage appstage (part app) runs v1"},
+		{"a copy", WhereFacts{ReadAt: at, Copies: []WhereCopy{{Name: "appdev", Part: "app", Branch: "main", DevServers: []topology.DevServerState{}}}}, header + "\nappdev: part app, branch main, clean; no dev server"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

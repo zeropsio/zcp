@@ -318,11 +318,13 @@ type WhereStage struct {
 	Hostname, Part, Version, Unread string
 }
 
+// WhereNoPart is where's line for a project with no part yet, the turn on
+// which an agent decides where the person's first app is built.
+const WhereNoPart = "No part of the app exists in this project yet, so there is no dev copy: what the person asks for is built on Zerops, " +
+	"and its part and dev copy come from zerops_workflow workflow=\"bootstrap\"."
+
 // RenderWhere is the one wording of the facts sent to an agent starting work.
 func RenderWhere(facts WhereFacts) string {
-	if len(facts.Copies)+len(facts.Stages)+len(facts.Changes)+len(facts.Waiting) == 0 {
-		return ""
-	}
 	copies := slices.Clone(facts.Copies)
 	slices.SortStableFunc(copies, func(a, b WhereCopy) int {
 		aNamed, bNamed := whereIsNamed(a, facts.LeaseAliases), whereIsNamed(b, facts.LeaseAliases)
@@ -349,6 +351,9 @@ func RenderWhere(facts WhereFacts) string {
 
 	header := "Where the work stands, read by zcp at " + facts.ReadAt.UTC().Format(time.RFC3339) + ". A tool result you received after that is newer."
 	lines := []string{header}
+	if len(facts.Copies)+len(facts.Stages)+len(facts.Changes)+len(facts.Waiting) == 0 {
+		lines = append(lines, WhereNoPart)
+	}
 	named := 0
 	for _, worktree := range copies {
 		owned := whereIsNamed(worktree, facts.LeaseAliases)

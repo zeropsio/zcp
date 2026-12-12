@@ -2564,7 +2564,7 @@ unbuilt rows `refused` with the check's words, and a pool or stage that has a bu
 | ID | Contract |
 |---|---|
 | W-1 | `zcp where` accepts repeatable `--lease <alias>` and `--json` and runs inside the project's zcp container, with or without a Mate. With `--json`, success exits 0 with the last stdout line `{"where":"<text>","readAt":"<RFC 3339 UTC>","tookMs":<n>}`; a failure before any fact is read exits 1 with `{"error":"<words>"}`. Without it, success prints the text alone; failure exits 1 with the error on stderr. Unknown aliases mark no copy. Repeating an alias has the effect of naming it once. |
-| W-2 | Empty when nothing is named; otherwise the first line is `Where the work stands, read by zcp at <readAt>. A tool result you received after that is newer.` Working copies follow. Named leases come first by alias, each marked `(this conversation's)` and naming its task if the Mate bound one (§2.8), followed by other leases by alias and non-pool dev halves by hostname. Each line names its part, branch, unsaved work, change, the edit's next step and change labels, and each dev server with its status and URL. Stages follow by hostname with their part and active version name verbatim, or `runs no deployed version`; then open changes whose branch no copy holds, with the step to acquire a lease or use the classic dev half; then branches waiting to open past HQ's open limit (§10.10), each with its title and the calls that open it or let it go. A classic copy is `occupied by <branch>: ask the person` if dirty, if main has unpushed commits, or if another branch with commits origin's main lacks is known not handed over; checkout is offered only when the copy is clean and either handed over, on main with nothing unpushed, or on another branch whose head origin's main holds. Unread facts say `not read` with why. The answer is at most 1024 UTF-8 bytes. The header stays. Unnamed lines drop from the end first, then named lines are shortened to keep each alias, marker and task when they fit. Server lists keep the servers that fit in order followed by `+N more (zcp status)` when there is room. If even the named headings exceed the bound, the last of those lines drop. The last line counts any omitted lines as `<n> more lines: zerops_workflow action="status" lists them.` |
+| W-2 | The first line is `Where the work stands, read by zcp at <readAt>. A tool result you received after that is newer.` A project with no working copy and no stage, no part yet, follows it with one line: the person's app is built on Zerops, bootstrap first, never in the zcp container. Working copies follow. Named leases come first by alias, each marked `(this conversation's)` and naming its task if the Mate bound one (§2.8), followed by other leases by alias and non-pool dev halves by hostname. Each line names its part, branch, unsaved work, change, the edit's next step and change labels, and each dev server with its status and URL. Stages follow by hostname with their part and active version name verbatim, or `runs no deployed version`; then open changes whose branch no copy holds, with the step to acquire a lease or use the classic dev half; then branches waiting to open past HQ's open limit (§10.10), each with its title and the calls that open it or let it go. A classic copy is `occupied by <branch>: ask the person` if dirty, if main has unpushed commits, or if another branch with commits origin's main lacks is known not handed over; checkout is offered only when the copy is clean and either handed over, on main with nothing unpushed, or on another branch whose head origin's main holds. Unread facts say `not read` with why. The answer is at most 1024 UTF-8 bytes. The header stays. Unnamed lines drop from the end first, then named lines are shortened to keep each alias, marker and task when they fit. Server lists keep the servers that fit in order followed by `+N more (zcp status)` when there is room. If even the named headings exceed the bound, the last of those lines drop. The last line counts any omitted lines as `<n> more lines: zerops_workflow action="status" lists them.` |
 | W-3 | Reads are read-only: no container is started, nothing is acquired, released or deployed, and zcp state is not written. |
 | W-4 | Reads share a 3 s deadline and are not retried. A failed or unanswered fact says `not read` and why; other facts remain in the answer. |
 | W-5 | At the start of each run that sends a message, never for a maintenance run or slash command, the Mate server asks once and waits at most 5 s. It passes one `--lease <alias>` per bound lease, or no lease flags for an unbound conversation. `where` with zero or one lease is available from zcp 9.275.0. Multiple flags require the first release with repeatable `--lease`. It places `where` verbatim between `<zerops-where>` and `</zerops-where>` in front of the run's message and never parses it. Empty text, an error, exit 2, a missing zcp or no answer in time adds nothing and the run starts. |
@@ -4594,6 +4594,33 @@ the network and takes the cores and memory the Mate itself runs on; where the mo
   (`zcp-devsup-`; docs/spec-workflows.md §8 DP-13, DP-14). zcp's own reads and writes over ssh, a
   deploy's `zcli push` and the relayed git zcp runs for itself stay where they are: a process or two
   each.
+
+### 6.9a Where an agent learns where code runs
+
+An agent's context in a Mate is composed from these layers; the Mate server owns the first three, zcp the rest.
+
+| Layer | Owner | Chat and Draft | Crew |
+|---|---|---|---|
+| Harness system prompt and the Mate's runtime instructions | Mate server | yes | yes |
+| Crew rules, brief, job | Mate server | — | yes |
+| `<zerops-where>` in front of each person's message (§2.8c) | zcp `where`, placed verbatim | yes | — |
+| `CLAUDE.md` → `AGENTS.md`, re-read after every compaction | zcp | yes | yes |
+| MCP tool descriptions and results | zcp | yes | yes |
+| Workflow briefings (atoms) and knowledge | zcp, when the agent asks | yes | yes |
+
+**One rule, one home.** "App code lives in a dev copy — a dev service or a lease — is edited on its
+mount and runs there with `zcp run <copy>`; with no dev copy, one is made first" is stated once, in
+`AGENTS.md`'s container block, for every kind of dev copy. Briefings, tool texts and the crew rules
+name the copy and use `zcp run`; none restates the rule or shows another way to run a command (plain
+`ssh`, a command on the mount).
+
+**The state the decision needs is reported by its owner.** Whether a dev copy exists is the fact the
+agent decides on. `zcp where` reports it on every turn, including the turn of a project with no part
+yet (W-2), so a first request on an empty project meets "no dev copy, bootstrap" before any code is
+written.
+
+**Crew.** The crew rules run a writer's commands in its copy with `zcp run <host>`, never plain
+`ssh`, which shares the container's SSH task limit (§6.9 *Its own scope*).
 
 ### 6.10 A Mate messages its person's other Mates
 

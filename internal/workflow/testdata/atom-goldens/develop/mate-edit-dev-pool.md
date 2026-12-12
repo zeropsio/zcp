@@ -48,7 +48,9 @@ its containers away from the app.
    `starting` while it still compiles — and the preview server's `url`.
    Check a `starting` one with
    `zerops_dev_server action=status hostname="<alias>" name="<server>"`.
-2. Work in `/var/www/<alias>`. The acquire's `devServers[].url` is the Draft
+2. The lease is your dev copy: edit its checkout at
+   `/var/www/<alias>` and run its commands with `zcp run <alias>`, as
+   AGENTS.md says for every dev copy. The acquire's `devServers[].url` is the Draft
    address, and `draft.url` while the lease runs no preview server yet. For a
    static part, its preview server already serves this checkout: edit the
    files and reload that address; start no other server to look at them.
@@ -58,14 +60,14 @@ its containers away from the app.
    `draft.reservedTo` (the pool's `run.ports`): those are the Draft
    forwards, and zcp-devsup forwards the Draft address to your server.
 3. Run Git inside the lease. To publish a new branch before opening a draft,
-   commit and push over SSH to the alias —
-   `ssh <alias> "cd /var/www && git add -A && git commit -m '<what>' && git push -u origin <branch>"`
+   commit and push in the lease —
+   `zcp run <alias> sh -c "git add -A && git commit -m '<what>' && git push -u origin <branch>"`
    (the first push of a new branch sets its upstream). The same pool secret
    authenticates it there. For a repository on this Mate's HQ run git
    through zcp instead —
    `zcp git <alias> add -A`, `zcp git <alias> commit -m '<what>'`,
    `zcp git <alias> push -u origin <branch>` — which answers HQ for it; a
-   plain ssh git there has no credential. Never run git on the mount `/var/www/<alias>`
+   `zcp run` git there has no credential. Never run git on the mount `/var/www/<alias>`
    from this container: no credential reaches the mount, so a fetch or push
    there fails asking for one. A release never commits for you.
 4. Open a draft for the branch in HQ with `zerops_workflow action="open-change" service="<alias>" title="<what it does>"`
@@ -186,7 +188,7 @@ leases are keyed by branch, so they never meet.
   Unrelated work starts with its own acquire (step 1).
 - Before editing an open draft when `main` moved, in a lease of it run
   `zcp git <alias> fetch origin` then `zcp git <alias> merge origin/main`
-  (for a repository outside this Mate's HQ, run those git commands over SSH).
+  (for a repository outside this Mate's HQ, `zcp run <alias> git …`).
   Verify the draft, push and sync the group's other leases; never rebase or
   force-push.
 
@@ -224,8 +226,8 @@ leases are keyed by branch, so they never meet.
   single-threaded where a check allows it, or size the pool's `minRam` for
   the dev server plus the heaviest check.
 - A lease's container holds at most 2000 tasks (processes and threads),
-  and everything you run in it over SSH — a build included — shares 300 of
-  them with every other SSH session there. A build that starts a worker per
+  and everything you run in it over plain `ssh` — a build included — shares 300 of
+  them with every other SSH session there; `zcp run` runs in a scope of its own. A build that starts a worker per
   core or many child processes can use them up: SSH to the lease then fails
   with `fork/exec /bin/bash: resource temporarily unavailable` while memory
   is fine, and the lease may then neither release nor restart cleanly. Cap

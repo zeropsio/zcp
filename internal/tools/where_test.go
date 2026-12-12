@@ -82,14 +82,16 @@ func TestWhere_WGStanding_ListsOnlyOpenChanges(t *testing.T) {
 	app := "app-1"
 	change := workflow.HQChange{AppID: app, Repos: []string{"app"}, Number: 7, Branch: "feature", Told: &workflow.HQChangeTold{State: hq.ChangeOpen}}
 	at := time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)
-	header := "Where the work stands, read by zcp at 2026-11-25T12:00:00Z. A tool result you received after that is newer.\nchange #7 feature: no working copy"
+	read := "Where the work stands, read by zcp at 2026-11-25T12:00:00Z. A tool result you received after that is newer."
+	header := read + "\nchange #7 feature: no working copy"
+	empty := read + "\n" + workflow.WhereNoPart
 	for _, tc := range []struct {
 		name, state, wire, want string
 		open                    bool
 	}{
 		{"open", hq.ChangeOpen, `{"number":7,"branch":"feature","labels":null,"leases":null,"merged":false}`, header, true},
-		{"closed", hq.ChangeClosed, `{"number":7,"branch":"feature","labels":null,"leases":null,"merged":false}`, "", false},
-		{"merged", hq.ChangeMerged, `{"number":7,"branch":"feature","labels":null,"leases":null,"merged":true}`, "", false},
+		{"closed", hq.ChangeClosed, `{"number":7,"branch":"feature","labels":null,"leases":null,"merged":false}`, empty, false},
+		{"merged", hq.ChangeMerged, `{"number":7,"branch":"feature","labels":null,"leases":null,"merged":true}`, empty, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
