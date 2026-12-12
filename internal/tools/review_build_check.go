@@ -126,8 +126,7 @@ func checkDraftStages(ctx context.Context, d devGitDeps, hqc hq.Client, app, rep
 	ctx, cancel := context.WithTimeout(ctx, previewCheckWithin)
 	defer cancel()
 	repos := []hq.BuildRepo{{Repo: repo, Head: head, Main: main}}
-	work := &previewWork{app: app, build: hq.PreviewBuild{ID: previewCheckID, Number: number, Repos: repos}, read: func() hq.MateRead { return read },
-		waits: handOverWaits()}
+	work := &previewWork{app: app, build: hq.PreviewBuild{ID: previewCheckID, Number: number, Repos: repos}, read: func() hq.MateRead { return read }}
 	report := previewReport{buildID: previewCheckID, waits: &work.waits, handover: true, watch: status.steps}
 	run := previewRunOf(ctx, d, work, repos, &report)
 	run.handover = true
@@ -149,28 +148,6 @@ func checkDraftStages(ctx context.Context, d devGitDeps, hqc hq.Client, app, rep
 	}
 	check.refusal = stageCheckRefusal(number, result, run.evidence)
 	return check
-}
-
-// handOverWaits give a hand-over check the Preview build's retry clock: a
-// preview it just imported that Zerops does not show yet is read again after
-// the build's waits (one, five, fifteen minutes), not answered as unavailable
-// on the first pass. Its owner outlives the describe call, so it can wait.
-func handOverWaits() previewWaits {
-	var waits previewWaits
-	waits.retryAt = sleepUntil
-	return waits
-}
-
-// sleepUntil returns at at, or with the stop of ctx.
-func sleepUntil(ctx context.Context, at time.Time) error {
-	timer := time.NewTimer(time.Until(at))
-	defer timer.Stop()
-	select {
-	case <-timer.C:
-		return nil
-	case <-ctx.Done():
-		return fmt.Errorf("wait to read the previews again: %w", ctx.Err())
-	}
 }
 
 // words tell the agent which stages a passing check built; none for a

@@ -94,6 +94,41 @@ func ImportPreviewService(ctx context.Context, client platform.Client, projectID
 		refused.APICode = result.ServiceErrors[0].Code // Zerops's own answer: a refusal, never a wait
 		return refused
 	}
+	return waitPreviewImport(ctx, client, hostname, result.Processes)
+}
+
+// waitPreviewImport waits for the import's own processes to end, on Zerops's
+// process events (WaitProcesses), so the preview a caller reads next is the
+// one Zerops created, marked: an import Zerops still runs is not "no preview".
+// A failed process is Zerops's refusal, with its reason.
+func waitPreviewImport(ctx context.Context, client platform.Client, hostname string, processes []ImportProcessOutput) error {
+	ids := make([]string, 0, len(processes))
+	for _, p := range processes {
+		ids = append(ids, p.ProcessID)
+	}
+	if len(dedupeNonEmpty(ids)) == 0 {
+		return nil
+	}
+	waited, err := WaitProcesses(ctx, client, ids, nil)
+	if err != nil {
+		return fmt.Errorf("wait for the import of %s: %w", hostname, err)
+	}
+	if waited.TimedOut {
+		return platform.NewPlatformError(platform.ErrAPITimeout,
+			fmt.Sprintf("the import of %s was still running in Zerops: %s", hostname, waited.Message), "")
+	}
+	for _, p := range waited.Processes {
+		if p.FailReason != nil || strings.EqualFold(p.Status, "FAILED") {
+			reason := p.Status
+			if p.FailReason != nil {
+				reason = *p.FailReason
+			}
+			failed := platform.NewPlatformError(platform.ErrInvalidImportYml,
+				fmt.Sprintf("Zerops failed the import of %s: %s", hostname, reason), "")
+			failed.APICode = "importFailed" // Zerops's own answer: a refusal, never a wait
+			return failed
+		}
+	}
 	return nil
 }
 

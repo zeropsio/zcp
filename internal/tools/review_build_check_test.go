@@ -142,20 +142,3 @@ func TestDraftCheck_RBHandOverWait_SlowBuildIsWaitedForAsLongAsTheCheck(t *testi
 		t.Fatalf("a build past the bound ended the wait with %v", err)
 	}
 }
-
-// witness: internal/tools/review_build_check.go | 	waits.retryAt = sleepUntil → 	_ = sleepUntil
-func TestDraftCheck_RBHandOverRetry_APreviewNotShownYetIsReadAgain(t *testing.T) {
-	t.Parallel()
-	work := previewWork{waits: handOverWaits()}
-	if work.waits.retryAt == nil {
-		t.Fatal("a hand-over check has no retry clock: a preview it just imported ends the check as unavailable")
-	}
-	if err := work.waits.until(t.Context(), time.Now()); err != nil {
-		t.Fatalf("a due retry did not come: %v", err)
-	}
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	if err := work.waits.until(ctx, time.Now().Add(time.Hour)); err == nil {
-		t.Fatal("a stopped check went on waiting")
-	}
-}

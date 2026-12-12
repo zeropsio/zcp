@@ -777,7 +777,7 @@ func (r *previewRun) create(ctx context.Context, part *previewPart) previewSeen 
 	if platform.ClassOf(err) == platform.ClassRefused {
 		return part.wait(importRefused, previewReason(err.Error()))
 	}
-	return part.wait(importUnasked, "could not import the preview service")
+	return part.wait(importUnasked, "could not import the preview service: "+previewReason(err.Error()))
 }
 
 // submit starts the part's build into its preview service, started first
