@@ -3897,7 +3897,8 @@ func recordedReceipt(t *testing.T, name string) string {
 	return string(data)
 }
 
-// previewLatePush is Zerops whose process ended at at, its push not heard.
+// previewLatePush is Zerops whose process ended at at, its push not heard:
+// only a read outside the wait (no deadline of its own) sees the end.
 type previewLatePush struct {
 	*platform.Mock
 	at time.Time
@@ -3905,7 +3906,7 @@ type previewLatePush struct {
 
 func (p previewLatePush) GetProcess(ctx context.Context, id string) (*platform.Process, error) {
 	process, err := p.Mock.GetProcess(ctx, id)
-	if err == nil && time.Now().After(p.at) {
+	if _, waiting := ctx.Deadline(); err == nil && !waiting && !time.Now().Before(p.at) {
 		process.Status = platform.ProcessStatusFinished
 	}
 	return process, err
@@ -3956,8 +3957,9 @@ func TestPreviewBuild_RBStuck_AProcessPastItsLimitFailsByItsId(t *testing.T) {
 	t.Run("an end whose push came late", func(t *testing.T) {
 		t.Parallel()
 		process := started(70 * time.Minute)
-		late := previewLatePush{Mock: platform.NewMock().WithProcess(&process), at: time.Now().Add(20 * time.Millisecond)}
+		// It ends as the wait's bound passes: only the read after the wait sees it.
 		until := time.Now().Add(50 * time.Millisecond)
+		late := previewLatePush{Mock: platform.NewMock().WithProcess(&process), at: until}
 		if status, err := waitPreviewProcess(t.Context(), late, "build-1", func(platform.Process) time.Time { return until }, nil); err != nil || status != platform.ProcessStatusFinished {
 			t.Fatalf("an ended build read %q, %v", status, err)
 		}
