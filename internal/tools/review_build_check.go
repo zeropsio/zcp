@@ -97,7 +97,7 @@ func checkDraftStages(ctx context.Context, d devGitDeps, hqc hq.Client, app, rep
 	}
 	mainDef, headDef, err := ops.ReadStageDefinitions(ctx, d.httpClient, hqIdentity(d.rt), app+"/"+repo, main, head)
 	if err != nil {
-		return unverified("the change's zerops.yaml could not be read from HQ")
+		return unverified("the change's zerops.yaml could not be read from HQ: " + err.Error())
 	}
 	changed := parts[:0]
 	for _, part := range parts {
