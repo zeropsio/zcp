@@ -4,13 +4,16 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/topology"
@@ -437,5 +440,37 @@ func TestPooledPlan_PPDeps_BirthImportsThePlansNewServices(t *testing.T) {
 		if _, ok := got[not]; ok {
 			t.Errorf("%s imported though the plan or project has it:\n%s", not, client.CapturedImportYAML)
 		}
+	}
+}
+
+// PP-TIMINGS — The plan's answer carries how long each phase of the birth
+// took and each built row's queue and run as its process timed them; a row
+// whose process has not finished or cannot be read is left out.
+// witness: internal/tools/pooled_part.go | return started.Sub(created), finished.Sub(started), true → return finished.Sub(started), started.Sub(created), true
+// witness: internal/tools/pooled_part.go | t.Builds = b.buildTimings(ctx, stood) → t.Builds = nil
+func TestPooledPlan_PPTimings_AnswerNamesEachPhaseAndBuild(t *testing.T) {
+	t.Parallel()
+	at := func(s string) *string { return &s }
+	client := platform.NewMock().
+		WithProcess(&platform.Process{ID: "pr-pool", Created: "2026-12-12T08:00:00Z", Started: at("2026-12-12T08:00:05Z"), Finished: at("2026-12-12T08:01:05Z")}).
+		WithProcess(&platform.Process{ID: "pr-stage", Created: "2026-12-12T08:00:00.5Z", Started: at("2026-12-12T08:00:02Z")})
+	birth := pooledBirth{d: standupDeps{batch: batchDeployer{client: client, projectID: "p1"}},
+		timings: pooledPlanTimings{RepositoryMs: 400, SeedMs: 2500, ImportMs: 900, StandUpMs: 70000}}
+	stood := standupResponse{Services: []standupService{
+		{Hostname: "sitepool", Verdict: &mate.StandupRow{ProcessID: "pr-pool"}},
+		{Hostname: "sitestage", Verdict: &mate.StandupRow{ProcessID: "pr-stage"}},
+		{Hostname: "db"},
+		{Hostname: "gone", Verdict: &mate.StandupRow{ProcessID: "pr-missing"}},
+	}}
+	got := birth.answeredTimings(t.Context(), stood, time.Now().Add(-75*time.Second))
+	if got.RepositoryMs != 400 || got.SeedMs != 2500 || got.ImportMs != 900 || got.StandUpMs != 70000 {
+		t.Errorf("phases = %+v, want those the birth recorded", got)
+	}
+	if got.TotalMs < 75000 {
+		t.Errorf("totalMs = %d, want the whole call (>= 75000)", got.TotalMs)
+	}
+	want := []pooledBuildTiming{{Hostname: "sitepool", QueuedMs: 5000, RunMs: 60000}}
+	if !slices.Equal(got.Builds, want) {
+		t.Errorf("builds = %+v, want %+v", got.Builds, want)
 	}
 }

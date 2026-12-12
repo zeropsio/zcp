@@ -9,6 +9,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"gopkg.in/yaml.v3"
@@ -56,6 +57,66 @@ type partRepositories interface {
 type pooledBirth struct {
 	d        standupDeps
 	progress *standupProgress
+	// timings is how long each phase of this call's birth took, filled as
+	// the phases run and answered with the parts.
+	timings pooledPlanTimings
+}
+
+// pooledPlanTimings is how long each phase of a plan's birth took, in
+// milliseconds, so a slow first request names where its time went: the
+// repository in HQ, its seed or setup check, the import with the wait for
+// the plan's new managed services, the stand-up's builds, the whole call,
+// and each build's own queue and run as the platform's process timed them.
+type pooledPlanTimings struct {
+	RepositoryMs   int64               `json:"repositoryMs"`
+	SeedMs         int64               `json:"seedMs"`
+	ImportMs       int64               `json:"importMs"`
+	DependenciesMs int64               `json:"dependenciesMs,omitempty"`
+	StandUpMs      int64               `json:"standUpMs"`
+	TotalMs        int64               `json:"totalMs"`
+	Builds         []pooledBuildTiming `json:"builds,omitempty"`
+}
+
+// pooledBuildTiming is one row's build as its process timed it: queued from
+// the process's creation to its start, run from its start to its end.
+type pooledBuildTiming struct {
+	Hostname string `json:"hostname"`
+	QueuedMs int64  `json:"queuedMs"`
+	RunMs    int64  `json:"runMs"`
+}
+
+// processTiming is p's queue and run; false when p has not both started and
+// finished or a time does not read.
+func processTiming(p *platform.Process) (queued, run time.Duration, ok bool) {
+	if p == nil || p.Started == nil || p.Finished == nil {
+		return 0, 0, false
+	}
+	created, err1 := time.Parse(time.RFC3339Nano, p.Created)
+	started, err2 := time.Parse(time.RFC3339Nano, *p.Started)
+	finished, err3 := time.Parse(time.RFC3339Nano, *p.Finished)
+	if err1 != nil || err2 != nil || err3 != nil {
+		return 0, 0, false
+	}
+	return started.Sub(created), finished.Sub(started), true
+}
+
+// buildTimings reads the process of each row stood that names one; a
+// process that cannot be read is left out.
+func (b *pooledBirth) buildTimings(ctx context.Context, stood standupResponse) []pooledBuildTiming {
+	var out []pooledBuildTiming
+	for _, s := range stood.Services {
+		if s.Verdict == nil || s.Verdict.ProcessID == "" {
+			continue
+		}
+		p, err := b.d.batch.client.GetProcess(ctx, s.Verdict.ProcessID)
+		if err != nil {
+			continue
+		}
+		if queued, run, ok := processTiming(p); ok {
+			out = append(out, pooledBuildTiming{Hostname: s.Hostname, QueuedMs: queued.Milliseconds(), RunMs: run.Milliseconds()})
+		}
+	}
+	return out
 }
 
 // birth is the call's pooledBirth; nil without a stand-up (outside a Mate).
@@ -108,7 +169,8 @@ func (p pooledPlanPart) tierPair(repository, repositoryURL string) workflow.Mate
 // bootstrap's next step and each pool's and stage's verdict row.
 type pooledPlanResponse struct {
 	bootstrapResponse
-	Parts []pooledPlanRow `json:"parts"`
+	Parts   []pooledPlanRow   `json:"parts"`
+	Timings pooledPlanTimings `json:"timings"`
 }
 
 // pooledPlanRow is one pool or stage of the plan's parts after its birth: its
@@ -205,6 +267,7 @@ func handleMatePooledPlan(ctx context.Context, engine *workflow.Engine, client p
 	}
 	defer birth.progress.quiesce(ctx)
 
+	begun := time.Now()
 	stood, err := birth.ensurePooledParts(ctx, parts, pooledPlanToCreate(input.Plan), repository, schemas)
 	if err != nil {
 		return convertError(err, WithRecoveryStatus())
@@ -226,7 +289,17 @@ func handleMatePooledPlan(ctx context.Context, engine *workflow.Engine, client p
 	return jsonResult(pooledPlanResponse{
 		bootstrapResponse: bootstrapResponse{BootstrapResponse: resp, Envelope: freshEnvelope(ctx, engine.StateDir(), client, projectID, rt)},
 		Parts:             rows,
+		Timings:           birth.answeredTimings(ctx, stood, begun),
 	})
+}
+
+// answeredTimings is the birth's timings as the answer carries them: the
+// whole call since begun and each row's build.
+func (b *pooledBirth) answeredTimings(ctx context.Context, stood standupResponse, begun time.Time) pooledPlanTimings {
+	t := b.timings
+	t.Builds = b.buildTimings(ctx, stood)
+	t.TotalMs = time.Since(begun).Milliseconds()
+	return t
 }
 
 // pooledPlanTargets is the plan as its discover records it: its parts as
@@ -409,13 +482,16 @@ func (b *pooledBirth) ensurePooledParts(ctx context.Context, parts []pooledPlanP
 			fmt.Sprintf("HQ cannot be asked for this Mate: %v. The plan needs HQ for its parts' repository.", err),
 			"Nothing was touched. Send the same plan again once the Mate's HQ identity is in zcp's environment.")
 	}
+	phase := time.Now()
 	appID, err := b.ensurePartRepository(ctx, hqc, repository)
 	if err != nil {
 		return standupResponse{}, err
 	}
+	b.timings.RepositoryMs, phase = time.Since(phase).Milliseconds(), time.Now()
 	if err := b.seedOrCheckMain(ctx, hqc, appID, repository, parts, schemas); err != nil {
 		return standupResponse{}, err
 	}
+	b.timings.SeedMs = time.Since(phase).Milliseconds()
 	if err := b.importParts(ctx, parts, deps); err != nil {
 		return standupResponse{}, err
 	}
@@ -429,10 +505,12 @@ func (b *pooledBirth) ensurePooledParts(ctx context.Context, parts []pooledPlanP
 		src.tier.Pairs = append(src.tier.Pairs, p.tierPair(repository, topology.CanonicalRepoURL(repositoryURL)))
 	}
 	var stood standupResponse
+	phase = time.Now()
 	d.runHeld(ctx, b.progress, func(ctx context.Context, d standupDeps) (*mcp.CallToolResult, string) {
 		stood = d.standFrom(ctx, hqc, src, b.progress)
 		return &mcp.CallToolResult{}, stood.StandUp
 	})
+	b.timings.StandUpMs = time.Since(phase).Milliseconds()
 	return stood, nil
 }
 
@@ -932,7 +1010,9 @@ func (b *pooledBirth) importParts(ctx context.Context, parts []pooledPlanPart, d
 		return platform.NewPlatformError(platform.ErrAPIError, fmt.Sprintf("Could not write the parts' import: %v.", err), "Nothing was imported.")
 	}
 	b.progress.say("importing " + strings.Join(names, ", "))
+	begun := time.Now()
 	result, err := ops.Import(ctx, d.batch.client, d.batch.projectID, string(content), "", false)
+	b.timings.ImportMs = time.Since(begun).Milliseconds()
 	if err != nil {
 		return fmt.Errorf("import %s: %w", strings.Join(names, ", "), err)
 	}
@@ -957,7 +1037,10 @@ func (b *pooledBirth) importParts(ctx context.Context, parts []pooledPlanPart, d
 	}
 	if len(waitFor) > 0 {
 		b.progress.say("waiting for " + strings.Join(created, ", "))
-		if _, err := ops.WaitProcesses(ctx, d.batch.client, waitFor, b.progress.callback()); err != nil {
+		begun := time.Now()
+		_, err := ops.WaitProcesses(ctx, d.batch.client, waitFor, b.progress.callback())
+		b.timings.DependenciesMs = time.Since(begun).Milliseconds()
+		if err != nil {
 			return platform.NewPlatformError(platform.ErrAPIError,
 				fmt.Sprintf("The plan's %s did not finish creating: %v.", strings.Join(created, ", "), err),
 				"Send the same plan again; it continues from here.")
