@@ -283,7 +283,8 @@ const originMainFromGitHub = "Connected, HQ takes the repository's `main` from G
 func originAsItsOwnBranch(route repoRoute, onto string) string {
 	return fmt.Sprintf("its history goes in exactly as it is, as a branch of its own (%s) "+
 		"on which you open a draft with `zerops_workflow action=\"open-change\" branch=\"<branch>\" title=\"<what it brings in>\"`. "+
-		"HQ makes that history `main` on merge. Never merge or rebase it onto `main`'s initial commit, or merge that commit into it",
+		"HQ makes that history `main` on merge. Never merge or rebase it onto `main`'s initial commit, or merge that commit into it"+
+		", and never copy its files into a new commit: a copy drops that history and leaves `main` sharing none with its origin",
 		route.git(onto, "push origin <branch>"))
 }
 

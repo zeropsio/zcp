@@ -4200,7 +4200,8 @@ crosses the conversation.
     (no GitHub App) — is fetched onto a branch of its own, pushed exactly as it is, and its change
     opened from that branch; merged onto the unwritten root, HQ makes that history `main` with no
     merge commit (mate-hq, a change of unrelated history onto an unwritten `main`). It is never
-    merged or rebased onto `main`'s initial commit. The checkout's `main`, holding only that
+    merged or rebased onto `main`'s initial commit, nor copied in as files in a new commit, which
+    drops its history (`TestOriginRequest_ORNoCopy_HistoryNeverCopiedAsFiles`). The checkout's `main`, holding only that
     commit, then moves onto it (`git checkout -B main origin/main`).
   - **A pair wired holding it.** A checkout that already holds an existing history when zcp wires
     it keeps that history as its `main` exactly as it is — the wiring joins nothing onto HQ's
