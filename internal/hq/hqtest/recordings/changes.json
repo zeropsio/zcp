@@ -972,6 +972,58 @@
           "at": "2026-11-28T12:00:00Z"
         }
       }
+    },
+    "state.change.pushed-by-person": {
+      "asks": false,
+      "authorUserId": "alice",
+      "branch": "both",
+      "draftBy": "bob",
+      "draftReason": "pushed_by_person",
+      "may": [],
+      "next": {
+        "who": "mate",
+        "move": "describe"
+      },
+      "number": 9,
+      "previews": "stop",
+      "ready": false,
+      "repos": [
+        {
+          "acceptedHead": null,
+          "behind": false,
+          "head": "7777777777777777777777777777777777777777",
+          "landedHead": null,
+          "mergeability": "unknown",
+          "mergedSha": null,
+          "repo": "code"
+        },
+        {
+          "acceptedHead": null,
+          "behind": false,
+          "head": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "landedHead": null,
+          "mergeability": "unknown",
+          "mergedSha": null,
+          "repo": "web"
+        }
+      ],
+      "revision": {
+        "heads": {
+          "code": "7777777777777777777777777777777777777777",
+          "web": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+        },
+        "text": "5ecc60c4c4a0ec58d24f604145e9743dcfbb357cc3d147e2ab8ae8f8bdd378ac",
+        "state": "working"
+      },
+      "standing": {
+        "draft": {
+          "kind": "working"
+        },
+        "change": null
+      },
+      "state": "open",
+      "title": "Both",
+      "updatedAt": "2026-11-28T12:00:00Z"
     }
   }
 }

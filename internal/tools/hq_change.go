@@ -321,6 +321,8 @@ func standingLabel(t workflow.HQChangeTold) string {
 	switch {
 	case t.Change != "":
 		return t.Change
+	case t.Draft == hq.DraftPushedByPerson:
+		return labelPushed
 	case t.Ready != nil && !*t.Ready:
 		return "draft"
 	}
@@ -352,12 +354,19 @@ func changeStandingLabel(side *hq.StandingSide) string {
 // work Mate did not put there (changeStandingLabel).
 const labelDiverged = "diverged"
 
+// labelPushed is the told label of a change whose branch holds a person's own
+// push through HQ's Git that Mate has not described (hq.DraftPushedByPerson).
+const labelPushed = "pushed"
+
 // standingOf is an open change's standing as the Mate's state names it now
 // (s), in the ledger's terms (workflow.HQChangeTold): HQ's own merge commit
 // is the one at its head in the first of its repositories, in merge order,
 // whose head it is.
 func standingOf(s hq.MateChange) workflow.HQChangeTold {
 	now := workflow.HQChangeTold{State: s.State, Change: changeStandingLabel(s.Standing.Change), UpdatedAt: s.UpdatedAt}
+	if s.DraftReason == hq.DraftPushedByPerson {
+		now.Draft = s.DraftReason
+	}
 	if s.Revision != nil && s.HasHead() {
 		ready := s.Revision.State == hq.RevisionReady
 		now.Ready = &ready
@@ -458,6 +467,9 @@ func standingWords(name, branch string, now, told workflow.HQChangeTold, route r
 	case "behind":
 		return fmt.Sprintf("%s on %q is behind main and still merges cleanly — to check it with main: %s, %s, check it works there, push it (%s)%s, and %s, a new draft the author accepts again; or leave it, and %s merges it on top of what it was not checked with",
 			name, branch, where, merge, push, sync, describe, guide.who()) + guide.note()
+	case labelPushed:
+		return fmt.Sprintf("%s on %q holds a push a person made to it through HQ's git, which your checkout lacks and Mate has not described: %s, fetch it and merge it in (%s) — a fast-forward where your branch has nothing of its own — resolve any conflicts so the branch keeps what both sides should, check it works, commit and push it (%s)%s — never rebase, never force-push — and %s",
+			name, branch, where, route.git("fetch origin", "merge origin/"+branch), push, sync, describe)
 	case labelDiverged:
 		if gh.url == "" || gh.branch == "" {
 			return fmt.Sprintf("%s on %q cannot merge: its branch on GitHub holds commits Mate did not put there, and HQ names no GitHub branch to fetch them from — tell the person it merges once that branch holds only what Mate published, or that they can drop it",

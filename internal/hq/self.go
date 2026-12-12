@@ -177,7 +177,13 @@ type MateChange struct {
 	Branch string `json:"branch"`
 	// Handed is a change a person handed this Mate from a Mate that is gone:
 	// the Mate's own now, on the branch it was on.
-	Handed   bool            `json:"handed,omitempty"`
+	Handed bool `json:"handed,omitempty"`
+	// DraftReason is why an open change waits on its Mate as HQ names it —
+	// DraftPushedByPerson for a person's own push through HQ's Git that left
+	// its head undescribed — "" for none.
+	DraftReason string `json:"draftReason,omitempty"`
+	// DraftBy is the person whose push DraftReason names.
+	DraftBy  string          `json:"draftBy,omitempty"`
 	Revision *ChangeRevision `json:"revision,omitempty"`
 	Standing ChangeStanding  `json:"standing"`
 	// AcceptedVersion is the latest Accepted version's number, 0 before

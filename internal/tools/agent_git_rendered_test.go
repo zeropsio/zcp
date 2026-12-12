@@ -43,6 +43,8 @@ func TestAgentGitTexts_RenderedCommandsRunInTheService(t *testing.T) {
 	behind := workflow.HQChangeTold{State: hq.ChangeOpen, Ready: &yes, Change: "behind"}
 	conflict := workflow.HQChangeTold{State: hq.ChangeOpen, Ready: &yes, Change: "conflict"}
 	diverged := workflow.HQChangeTold{State: hq.ChangeOpen, Ready: &yes, Change: "diverged"}
+	notReady := false
+	pushed := workflow.HQChangeTold{State: hq.ChangeOpen, Ready: &notReady, Draft: hq.DraftPushedByPerson}
 	onGitHub := gitHubBranch{url: "https://github.com/acme/app", branch: "mate/6-badge"}
 	head := "0123456789abcdef0123456789abcdef01234567"
 	app := labApp
@@ -68,6 +70,7 @@ func TestAgentGitTexts_RenderedCommandsRunInTheService(t *testing.T) {
 		texts["openChangesWords, "+name] = openChangesWords([]workflow.HQChange{{Number: 1, Branch: "fix-login"}}, route, time.Time{}, nil)
 		texts["standingWords behind, "+name] = standingWords("draft #6", "badge", behind, workflow.HQChangeTold{}, route, nil, mergeGuidance{known: true}, gitHubBranch{})
 		texts["standingWords conflict, "+name] = standingWords("draft #6", "badge", conflict, workflow.HQChangeTold{}, route, nil, mergeGuidance{known: true}, gitHubBranch{})
+		texts["standingWords pushed, "+name] = standingWords("change #6", "badge", pushed, workflow.HQChangeTold{}, route, nil, mergeGuidance{known: true}, gitHubBranch{})
 		texts["standingWords diverged, "+name] = standingWords("change #6", "badge", diverged, workflow.HQChangeTold{}, route, nil, mergeGuidance{known: true}, onGitHub)
 		texts["mainTakesTheMerge, "+name] = mainTakesTheMerge(route)
 		opened := hq.OpenedChange{Change: hq.Change{Number: 1, Branch: "fix-login", Repos: []hq.ChangeRepo{{Repo: "appdev"}}}}

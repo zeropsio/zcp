@@ -102,7 +102,10 @@ func TestHQPass_MergedChangeNamesItsLeasesAndStages(t *testing.T) {
 // main-moved standing. A change whose branch on GitHub holds work Mate did
 // not put there (HQ's sending, reason diverged) is told to fetch that branch
 // by GitHub's address, merge it in and push to origin — never to GitHub, never
-// by force — and describe again.
+// by force — and describe again. A person's own push through HQ's Git onto
+// the branch (HQ's draftReason pushed_by_person) is told once to fetch origin,
+// merge the branch in and push it — never rebase or force — and describe again.
+// witness: internal/tools/hq_change.go | if s.DraftReason == hq.DraftPushedByPerson { → if false {
 // witness: internal/tools/hq_change.go | case side.Kind == hq.StandingMainMoved: → case side.Kind == "mergeable" && slices.Contains(side.Notes, "main moved"):
 // witness: internal/tools/hq_change.go | case side.Kind == hq.StandingSending && side.Reason == hq.StandingDiverged: → case false:
 func TestHQChangeStanding_SaysOnlyWhatChanged(t *testing.T) {
@@ -126,6 +129,11 @@ func TestHQChangeStanding_SaysOnlyWhatChanged(t *testing.T) {
 			}
 			c.Revision = &hq.ChangeRevision{Heads: map[string]string{"appsdev": head}, State: state}
 		}
+		return c
+	}
+	byPerson := func() hq.MateChange {
+		c := at(&no, nil, true)
+		c.DraftReason, c.DraftBy = hq.DraftPushedByPerson, "bob"
 		return c
 	}
 	told := func(ready *bool, change string) *workflow.HQChangeTold {
@@ -165,6 +173,13 @@ func TestHQChangeStanding_SaysOnlyWhatChanged(t *testing.T) {
 			never: []string{"push https://github.com", "--force", "rebase origin"}},
 		{name: "diverged on GitHub, with a lease", now: at(&yes, diverged, true), gh: onGitHub, leases: []string{"hqpool-4"}, wantTold: "diverged",
 			want: []string{"`zcp git hqpool-4 fetch https://github.com/acme/shop +refs/heads/mate/6-badge:refs/remotes/github/mate/6-badge && ", "zerops_lease action=sync lease=hqpool-4"}},
+		{name: "a person's push through HQ's git", now: byPerson(), told: told(&no, ""),
+			want: []string{"holds a push a person made to it through HQ's git", "`zcp git appsdev fetch origin && zcp git appsdev merge origin/badge`",
+				"`zcp git appsdev push origin badge`", "never force-push", `action="describe-change" branch="badge"`},
+			never: []string{"--force", "rebase origin", "is ready to describe"}},
+		{name: "a person's push, with a lease", now: byPerson(), leases: []string{"hqpool-4"},
+			want: []string{"`zcp git hqpool-4 fetch origin && zcp git hqpool-4 merge origin/badge`", "zerops_lease action=sync lease=hqpool-4"}},
+		{name: "a person's push told already", now: byPerson(), told: &workflow.HQChangeTold{State: hq.ChangeOpen, Ready: &no, Draft: hq.DraftPushedByPerson}},
 		{name: "diverged told already", now: at(&yes, diverged, true), told: told(&yes, "diverged"), gh: onGitHub, wantTold: "diverged"},
 		{name: "diverged, its GitHub branch unnamed", now: at(&yes, diverged, true), wantTold: "diverged",
 			want: []string{"HQ names no GitHub branch to fetch them from"}, never: []string{"fetch https://"}},
@@ -195,6 +210,16 @@ func TestHQChangeStanding_SaysOnlyWhatChanged(t *testing.T) {
 			}
 		})
 	}
+	t.Run("a person's push as HQ's answer names it", func(t *testing.T) {
+		t.Parallel()
+		var s hq.MateChange
+		if err := json.Unmarshal([]byte(hqtest.Change(t, "state.change.pushed-by-person")), &s); err != nil {
+			t.Fatal(err)
+		}
+		if now := standingOf(s); standingLabel(now) != labelPushed {
+			t.Errorf("HQ's answer reads as %+v (label %q), want %q", now, standingLabel(now), labelPushed)
+		}
+	})
 	t.Run("its GitHub branch as HQ's answer names it", func(t *testing.T) {
 		t.Parallel()
 		var s hq.MateChange

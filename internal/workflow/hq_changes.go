@@ -92,7 +92,10 @@ type HQChangeTold struct {
 	// Change is HQ's standing of the accepted change that asks something
 	// of the agent: "conflict", "behind" (mergeable, main moved), "diverged"
 	// (its branch on GitHub holds work Mate did not put there) or "".
-	Change    string `json:"change,omitempty"`
+	Change string `json:"change,omitempty"`
+	// Draft is "pushed_by_person" while HQ says a person's own push through
+	// HQ's Git left the change's head undescribed, "" otherwise.
+	Draft     string `json:"draft,omitempty"`
 	UpdatedAt string `json:"updatedAt,omitempty"`
 	// CoreHead is HQ's merge commit on the change's branch while it is the
 	// change's head — HQ brought `main` in after change CoreLanded merged

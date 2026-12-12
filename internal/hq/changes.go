@@ -251,6 +251,10 @@ const (
 	// StandingDiverged is a sending standing's reason: the change's branch on
 	// GitHub holds a head its accepted head lacks, work Mate did not put there.
 	StandingDiverged = "diverged"
+	// DraftPushedByPerson is an open change's draftReason when a person's own
+	// push through HQ's Git, not its Mate's, left its head undescribed: the
+	// Mate brings that push into its work and describes it again.
+	DraftPushedByPerson = "pushed_by_person"
 )
 
 const RevisionReady = "ready"
