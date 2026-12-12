@@ -55,8 +55,8 @@ func ReadVersions() Versions {
 
 // VersionToRun is the one answer to "which Mate runs", read by the start job
 // that launches it and by the keep job that restarts for it: the release the
-// release list names (latest, "" when the list was not read) when it is newer than
-// last-good, newer than the failed version and not older than current;
+// release list names (latest, "" when the list was not read) when update.Due
+// offers it over last-good, it is not the failed version and not older than current;
 // otherwise current, or last-good when current is missing or older. It never
 // moves current back: a release list that is missing or goes backwards
 // changes nothing, and a current newer than last-good runs and is judged by

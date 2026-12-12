@@ -498,13 +498,7 @@ func (r *Runner) mateOffer(ctx context.Context) string {
 			return ""
 		}
 	}
-	// The build the pin finds is the one running: a dev Mate in current beside a release last-good
-	// (placed before the updater owned dev builds) is kept as one in last-good is.
-	running := v.LastGood
-	if v.DevPin != nil && mate.IsDevVersion(v.Current) {
-		running = v.Current
-	}
-	if !update.Due(rel.Version, running, r.rec.FailedMate, requested, v.DevPin != nil) || mate.BelowFloor(rel.Version) {
+	if !update.Due(rel.Version, v.LastGood, r.rec.FailedMate, requested, v.DevPin != nil) || mate.BelowFloor(rel.Version) {
 		return ""
 	}
 	sctx, cancel := context.WithTimeout(ctx, mate.InstallTimeout)

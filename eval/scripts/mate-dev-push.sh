@@ -87,7 +87,7 @@ node_pty_prebuild() {
 }
 
 # hand_over copies a build to the container and hands it to the updater: `zcp $1 <path>` places
-# it under the pinned version it reads and requests it. Prints the version it placed.
+# it under the pinned version it reads and requests it, and shows zcp's answer.
 hand_over() {
   local verb="$1" artifact="$2" tmp out
   tmp="$(remote 'mktemp /tmp/mate-dev-push.XXXXXX')"

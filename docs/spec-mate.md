@@ -430,8 +430,8 @@ list. There are no phases and no "update in progress" record: whatever a crash o
 restart interrupts, the next start does what every start does.
 
 **The version to run** (`mate.VersionToRun`) is one function, read by the start job and by the keep
-job: the release the release list names when `update.Due` offers it over `last-good` (newer, or
-`last-good` no release and no pin) and it is neither the failed version nor older than `current`; otherwise `current`, or `last-good` when `current` is missing or
+job: the release the release list names when `update.Due` offers it over `last-good` (newer than
+`last-good`, or any release while `last-good` is a dev build and no pin is active) and it is neither the failed version nor older than `current`; otherwise `current`, or `last-good` when `current` is missing or
 older. It never moves `current` back: a release list that is missing or goes backwards changes
 nothing, and a `current` newer than `last-good` (a start that was cut short, or an update the previous
 zcp left) runs and is judged; only that verdict returns it to `last-good`, never below `MinimumMateVersion` (step 4). A dev build in `current` (`<base>-dev.<sha>`)
