@@ -107,8 +107,11 @@ type Old struct {
 	ZCPSHA256             string
 	FailedMate, FailedZCP string
 	FailedAt              time.Time
-	PinReason             string
-	PinUntil              time.Time // zero: no pin
+	// Now is when the stores were read: a rollback mark kept without its time is dated by it,
+	// since the loader reads every import time as RFC3339.
+	Now       time.Time
+	PinReason string
+	PinUntil  time.Time // zero: no pin
 	// Requests are today's pending update requests: component and the version it named ("" newest).
 	Requests []OldRequest
 }
@@ -160,10 +163,11 @@ func BuildImport(o Old, newID func() string) Import {
 	if o.ZCPVersion != "" {
 		in.Committed[loader.ComponentZCP] = ImportedVersion{Version: o.ZCPVersion, SHA256: o.ZCPSHA256, Path: o.ZCPPath}
 	}
-	at := ""
-	if !o.FailedAt.IsZero() {
-		at = o.FailedAt.UTC().Format(time.RFC3339)
+	failedAt := o.FailedAt
+	if failedAt.IsZero() {
+		failedAt = o.Now
 	}
+	at := failedAt.UTC().Format(time.RFC3339)
 	for c, v := range map[string]string{loader.ComponentMate: o.FailedMate, loader.ComponentZCP: o.FailedZCP} {
 		if v != "" {
 			in.Failed = append(in.Failed, ImportedFailure{Component: c, Version: v, Class: "bad-artifact", Why: "rolled back by zcp's in-place updater", At: at})

@@ -102,7 +102,7 @@ func oldUpdater(store update.Store, now time.Time) (crossing.Old, error) {
 		// The crossing waits for today's transaction to end, so it imports a committed state.
 		return crossing.Old{}, fmt.Errorf("today's updater is mid-transaction (%s %s %s); crossing at its next run", rec.Phase, rec.What, rec.To)
 	}
-	o := crossing.Old{FailedMate: rec.FailedMate, FailedZCP: rec.FailedZCP, FailedAt: rec.At}
+	o := crossing.Old{FailedMate: rec.FailedMate, FailedZCP: rec.FailedZCP, FailedAt: rec.At, Now: now}
 	if v, err := mate.LastGoodVersion(); err == nil {
 		o.MateVersion, o.MatePath = v, mate.VersionDir(v)
 	} else if v, err := mate.InstalledVersion(); err == nil {
