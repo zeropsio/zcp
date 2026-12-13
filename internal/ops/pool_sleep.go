@@ -125,14 +125,18 @@ func poolRecords(stateDir, pool string) ([]leaseRecord, error) {
 // wrong. It answers what the wake did, "" when the pool ran, and an error
 // when it did not wake.
 func WakePool(ctx context.Context, d LeaseDeps, pool string) (string, error) {
-	note, _, err := wakePool(ctx, d, pool)
+	note, _, err := wakePool(ctx, d, pool, nil)
 	return note, err
 }
 
 // wakePool is WakePool that also answers why the pool may not have woken
 // where WakePool leaves that to its caller: its service not found or not
-// read, or a lease the wake did not bring back. "" when none.
-func wakePool(ctx context.Context, d LeaseDeps, pool string) (note, unsure string, err error) {
+// read, or a lease the wake did not bring back. "" when none. On a pool that
+// runs already it brings back each of restore, the leases a press asked for,
+// as a wake does: a pool started by a use whose lease's return failed stays
+// running with that lease unmounted or unsupervised, and only the press
+// would restore it.
+func wakePool(ctx context.Context, d LeaseDeps, pool string, restore []leaseRecord) (note, unsure string, err error) {
 	if !d.MateEnabled || d.StateDir == "" || d.Client == nil || pool == "" {
 		return "", "", nil
 	}
@@ -154,6 +158,8 @@ func wakePool(ctx context.Context, d LeaseDeps, pool string) (note, unsure strin
 		return "", fmt.Sprintf("the service of pool %s could not be read: %v", pool, err), nil
 	case svc == nil:
 		return "", fmt.Sprintf("zcp found no service of pool %s", pool), nil
+	case svc.IsLive() && len(restore) > 0:
+		return restoreLeases(ctx, d, svc, restore, false, fmt.Sprintf("pool %s runs", pool))
 	case svc.IsLive():
 		return "", "", nil
 	}
@@ -182,11 +188,49 @@ func (w PoolWake) Line() string {
 // or a lease the wake did not bring back, which WakePool leaves to its
 // caller, since a wake's caller has no later call that would say so.
 func WakePools(ctx context.Context, d LeaseDeps, pools []string) []PoolWake {
+	return wakeEach(ctx, d, pools, nil)
+}
+
+// WakeDraftPools wakes each pool holding a lease of the Draft on branch in
+// the HQ application app, its lease group (DP-17) by zcp's records, as
+// WakePools does, and on a pool that runs already brings back each of the
+// Draft's leases on it (wakePool). It answers each pool's wake, in the
+// records' order; err when the records could not be read.
+func WakeDraftPools(ctx context.Context, d LeaseDeps, app, branch string) ([]PoolWake, error) {
+	group, err := leaseGroupRecords(d.StateDir, appGroupKey(app), branch)
+	if err != nil {
+		return nil, err
+	}
+	var pools []string
+	for _, rec := range group {
+		if !slices.Contains(pools, rec.PoolHostname) {
+			pools = append(pools, rec.PoolHostname)
+		}
+	}
+	return wakeEach(ctx, d, pools, func(pool string) []leaseRecord {
+		var on []leaseRecord
+		for _, rec := range group {
+			if rec.PoolHostname == pool {
+				on = append(on, rec)
+			}
+		}
+		return on
+	}), nil
+}
+
+// wakeEach wakes each of pools at once (wakePool), restoring on a running
+// pool the leases restore names of it (nil: none), and answers each pool's
+// wake, an unsure one as its Err.
+func wakeEach(ctx context.Context, d LeaseDeps, pools []string, restore func(pool string) []leaseRecord) []PoolWake {
 	woken := make([]PoolWake, len(pools))
 	var group sync.WaitGroup
 	for i, pool := range pools {
 		group.Go(func() {
-			note, unsure, err := wakePool(ctx, d, pool)
+			var asked []leaseRecord
+			if restore != nil {
+				asked = restore(pool)
+			}
+			note, unsure, err := wakePool(ctx, d, pool, asked)
 			if err == nil && unsure != "" {
 				err = errors.New(unsure)
 			}
@@ -265,7 +309,18 @@ func wakePoolLocked(ctx context.Context, d LeaseDeps, svc *platform.ServiceStack
 	if len(records) == 0 {
 		return fmt.Sprintf("pool %s woke", pool), "", nil
 	}
-	rp, err := orchestratorFor(ctx, d, running)
+	return restoreLeases(ctx, d, running, records, true, fmt.Sprintf("pool %s woke", pool))
+}
+
+// restoreLeases brings each of records, leases of pool svc, which runs, back
+// as an unpark does, without the reroute a service start does not need:
+// restarted says the pool's containers were just started. note is head and
+// what each lease said; unsure names the leases not brought back: unmounted,
+// lost, or their supervisor neither running nor started. The caller holds
+// the pool's lock.
+func restoreLeases(ctx context.Context, d LeaseDeps, svc *platform.ServiceStack, records []leaseRecord, restarted bool, head string) (note, unsure string, err error) {
+	pool := svc.Name
+	rp, err := orchestratorFor(ctx, d, svc)
 	if err != nil {
 		return "", "", err
 	}
@@ -277,7 +332,7 @@ func wakePoolLocked(ctx context.Context, d LeaseDeps, svc *platform.ServiceStack
 	)
 	for _, rec := range records {
 		group.Go(func() {
-			v, err := unparkStarted(ctx, d, rp, rec, true, false, nil)
+			v, err := unparkStarted(ctx, d, rp, rec, restarted, false, nil)
 			note := v.Note
 			if err != nil {
 				note = err.Error()
@@ -293,7 +348,7 @@ func wakePoolLocked(ctx context.Context, d LeaseDeps, svc *platform.ServiceStack
 		})
 	}
 	group.Wait()
-	note = joinNotes(append([]string{fmt.Sprintf("pool %s woke", pool)}, notes...)...)
+	note = joinNotes(append([]string{head}, notes...)...)
 	if len(unrestored) > 0 {
 		slices.Sort(unrestored)
 		unsure = fmt.Sprintf("pool %s runs, but the wake did not bring back its lease %s: %s", pool, strings.Join(unrestored, ", "), note)
@@ -417,21 +472,4 @@ func SleepPool(ctx context.Context, d LeaseDeps, svc *platform.ServiceStack, qui
 		publishMateLeaseEvent(d, rec, mate.CopyEvent{Kind: mate.CopyPark})
 	}
 	return slept, nil
-}
-
-// LeasePoolsOfDraft are the pools holding a lease of the Draft on branch in
-// the HQ application app: its lease group (DP-17), across the application's
-// repositories, by zcp's records.
-func LeasePoolsOfDraft(stateDir, app, branch string) ([]string, error) {
-	group, err := leaseGroupRecords(stateDir, appGroupKey(app), branch)
-	if err != nil {
-		return nil, err
-	}
-	var pools []string
-	for _, rec := range group {
-		if !slices.Contains(pools, rec.PoolHostname) {
-			pools = append(pools, rec.PoolHostname)
-		}
-	}
-	return pools, nil
 }

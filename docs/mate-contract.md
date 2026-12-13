@@ -156,8 +156,7 @@ names, replaced whole in one rename, never holding a credential:
   (`GET /api/mate/preview-builds/:id`); it reads whole again only when the list is full and its
   oldest delivery was never applied, when a merge or a build names a repository the read does
   not list, on every `wake` (a press asks the change's previews word and branch as HQ holds them
-  when it answers, which the value may lack or a patched read hold stale; zcp takes wakes from
-  `wake` and `deliveries`, each once, and acts on each once), or on every
+  when it answers, which the value may lack or a patched read hold stale), or on every
   `change-ended`: an end also moves HQ's answer for the change's branch
   (which settles its dev copies and refs, DP-34) and the changes work can start from, which the
   delivery does not carry, so a patched read must never stand for the end. HQ alone holds a repository's facts (its origin, its first-version verdict) and no
@@ -169,6 +168,10 @@ names, replaced whole in one rename, never holding a credential:
   those five, and acknowledges that delivery to HQ only once the file names it. A server that
   advertises previews to HQ writes `ended` and `closed`, and one that advertises their protocol 2
   also `wake` (`docs/spec-mate.md` §2.8e).
+- A wake is a standing fact: `wake` names it until 32 later wakes push it out, and every read zcp
+  takes carries the list as the file stood before HQ was asked. Which wakes it worked zcp keeps in
+  its own state directory, not here, so a reload or restart of zcp neither works a wake twice nor
+  misses one the server acknowledged meanwhile.
 - `turn` says whether a turn works in the Mate now: `running` while a run of any of its
   conversations or crews works, on any provider, never while it only waits on its person's answer;
   `at` is when that last changed, RFC 3339 UTC, dated from the Mate's own record so a restart of

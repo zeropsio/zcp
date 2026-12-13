@@ -120,39 +120,11 @@ type MateWake struct {
 	Number   int    `json:"number"`
 }
 
-// WakesAfter are the wakes the file names whose delivery acted does not
-// name, the latest last: each a person's press, acted on once at its
-// delivery (docs/spec-mate.md §2.8e Sleep and wake). They are the one answer
-// to which wakes the file names: its `wake` and the wakes of its
-// `deliveries` when zcp reads them, each once. Either list alone can miss a
-// wake: a server that names delivery ids alone writes no `deliveries`, and
-// a wake 64 later deliveries pushed out of `deliveries` stays in `wake`.
-func (n MateStateNamed) WakesAfter(acted map[string]bool) []MateWake {
-	var wakes []MateWake
-	seen := map[string]bool{}
-	add := func(wake MateWake) {
-		if !acted[wake.Delivery] && !seen[wake.Delivery] {
-			seen[wake.Delivery] = true
-			wakes = append(wakes, wake)
-		}
-	}
-	delivered := map[string]bool{}
-	for _, d := range n.deliveries {
-		delivered[d.Delivery] = true
-	}
-	// A wake `deliveries` no longer carries came before every one it does.
-	for _, wake := range n.wake {
-		if !delivered[wake.Delivery] {
-			add(wake)
-		}
-	}
-	for _, d := range n.deliveries {
-		if d.Type == DeliveryWake {
-			add(MateWake{Delivery: d.Delivery, Number: d.Number})
-		}
-	}
-	return wakes
-}
+// Wakes are the file's `wake`, the latest last: HQ's wake deliveries the
+// server heard, each a person's press (docs/spec-mate.md §2.8e Sleep and
+// wake). A wake stands in the file until 32 later wakes push it out; the
+// preview pass keeps which it worked.
+func (n MateStateNamed) Wakes() []MateWake { return n.wake }
 
 // CarriesWake reports whether the file carries `wake`, empty or not: the
 // Mate's server can then relay a wake, and only then may previews sleep.

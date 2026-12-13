@@ -85,8 +85,8 @@ func mainsSettled(wanted, finished map[string]string) bool {
 // KeepMatePreviews runs the preview pass (docs/spec-mate.md §2.8e) on each
 // read of the Mate's state ShareMateState hands it: the service's start, each
 // link opening and each delivery the state file names. The pass runs on no
-// clock. It acts on each wake a read carries once, the read its delivery
-// asked; the read of the service's start carries none. Beside it, never at the
+// clock. It works each wake a read carries that its record in the state
+// directory does not name worked (wakesWorked). Beside it, never at the
 // same time, the sweep looks at every :00 and :30 UTC (sweepTicks) while the
 // state file carries `wake` or `turn`, and puts unused previews and dev pools
 // to sleep (Sleep and wake, §2.8f). The dev
@@ -118,14 +118,20 @@ func keepMatePreviews(ctx context.Context, deps func(context.Context) (devGitDep
 			}
 			if d, ok := deps(ctx); ok {
 				published := func() { publishMateRuns(ctx, d.client, d.rt.ProjectID, d.stateDir, d.rt) }
-				for _, line := range previewPass(ctx, d, read, published) {
+				worked := readWakesWorked(d.stateDir)
+				lines, done := previewPass(ctx, d, read, worked.due(read.Wakes()), published)
+				for _, wake := range done {
+					lines = append(lines, wake.line)
+				}
+				if err := worked.record(d.stateDir, read.Wakes(), done); err != nil {
+					lines = append(lines, err.Error())
+				}
+				for _, line := range lines {
 					log("preview pass: " + line)
 				}
 				published()
-			} else {
-				for _, line := range wakesNotStarted(read, "zcp has no platform client for the Mate yet") {
-					log("preview pass: " + line)
-				}
+			} else if len(read.Wakes()) > 0 {
+				log("preview pass: the state file's wakes wait: zcp has no platform client for the Mate yet")
 			}
 			mains.finish(read)
 		case at := <-ticks:
@@ -244,28 +250,29 @@ func previewProcesses(ctx context.Context, d devGitDeps, services []platform.Ser
 
 // previewPass makes the project match one read of the Mate's state: each
 // change's preview is kept, stopped or deleted as previewFateOf decides, and
-// each wake the read carries acted on once (wakePreviews). Once those stops and
+// each of wakes worked by read (wakePreviews). Once those stops and
 // deletes ended and the starts were asked, what runs is written (published),
 // again when the starts ended, before each main's preview is brought to its
 // repository's main, whose upload can take minutes. It answers what it could
-// not do.
-func previewPass(ctx context.Context, d devGitDeps, read hq.MateRead, published func()) []string {
+// not do, and what it did with each wake.
+func previewPass(ctx context.Context, d devGitDeps, read hq.MateRead, wakes []hq.MateWake, published func()) ([]string, []wakeDone) {
 	app, err := read.App()
 	if err != nil {
-		return append([]string{fmt.Sprintf("kept every preview as it is: %v", err)}, wakesNotStarted(read, err.Error())...)
+		return []string{fmt.Sprintf("kept every preview as it is: %v", err)}, wakesNotStarted(wakes, err.Error())
 	}
 	if app == nil {
-		return wakesNotStarted(read, "the Mate has no application")
+		return nil, wakesNotStarted(wakes, "the Mate has no application")
 	}
 	services, err := ops.ListProjectServicesDirect(ctx, d.client, d.rt.ProjectID)
 	if err != nil {
-		return append([]string{fmt.Sprintf("could not read the project's services: %v", err)}, wakesNotStarted(read, "the project's services could not be read")...)
+		return []string{fmt.Sprintf("could not read the project's services: %v", err)}, wakesNotStarted(wakes, "the project's services could not be read")
 	}
 	var lines []string
+	var done []wakeDone
 	previews, previewsErr := ops.ReadPreviewServices(ctx, d.client, services)
 	if previewsErr != nil {
 		lines = append(lines, fmt.Sprintf("could not read which services are previews: %v", previewsErr))
-		lines = append(lines, wakesNotStarted(read, "which services are previews could not be read")...)
+		done = wakesNotStarted(wakes, "which services are previews could not be read")
 	}
 	// A stage check whose lease ended is a leftover: the check deletes its
 	// service at its end and the release at the lease's, and a pass deletes
@@ -317,14 +324,14 @@ func previewPass(ctx context.Context, d devGitDeps, read hq.MateRead, published 
 	// A wake is worked only on marks read whole: one that could not be read
 	// may be a service of the woken change.
 	if previewsErr == nil {
-		said, woke := wakePreviews(ctx, d, read, *app, previews, published)
-		lines = append(lines, said...)
+		var woke bool
+		done, woke = wakePreviews(ctx, d, read, wakes, *app, previews, published)
 		acted = acted || woke
 	}
 	if acted {
 		published()
 	}
-	return append(lines, keepMainsOnMain(ctx, d, read, *app, services)...)
+	return append(lines, keepMainsOnMain(ctx, d, read, *app, services)...), done
 }
 
 // keepMainsOnMain commit-deploys each born main's preview whose active version

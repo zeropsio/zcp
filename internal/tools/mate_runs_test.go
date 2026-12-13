@@ -15,7 +15,6 @@ import (
 	"sync"
 	"testing"
 	"testing/synctest"
-	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/hq/hqtest"
@@ -299,8 +298,8 @@ func wakingRead(t *testing.T, read hq.MateRead, numbers ...int) hq.MateRead {
 	for i, number := range numbers {
 		deliveries = append(deliveries, fmt.Sprintf(`{"delivery":"w%d","type":"wake","number":%d}`, i+1, number))
 	}
-	file.name(`"deliveries":[` + strings.Join(deliveries, ",") + `]`)
-	return file.seen(func() hq.MateRead { return read })(file.named(), nil)
+	file.name(`"deliveries":[` + strings.Join(deliveries, ",") + `],"wake":[` + strings.Join(deliveries, ",") + `]`)
+	return file.seen(func() hq.MateRead { return read })(file.named())
 }
 
 // witness: internal/tools/preview_wake.go | case change.Previews != hq.PreviewsRun: → case false:
@@ -329,7 +328,7 @@ func TestPreviewPass_MRWake_AWakeStartsItsChangesStoppedPreviews(t *testing.T) {
 		preview("apic16", 16, stopped), preview("apic17", 17, starting), preview("apic18", 18, stopped), preview("apic19", 19, stopped),
 	}
 	got := map[int]string{}
-	for _, act := range previewWakes(read, previews) {
+	for _, act := range previewWakes(read, read.Wakes(), previews) {
 		started := make([]string, 0, len(act.start))
 		for _, svc := range act.start {
 			started = append(started, svc.Name)
@@ -349,7 +348,7 @@ func TestPreviewPass_MRWake_AWakeStartsItsChangesStoppedPreviews(t *testing.T) {
 }
 
 // A wake whose change HQ's read cannot tell starts nothing and is said not
-// started: the person presses again.
+// started: a later read works it again.
 // witness: internal/tools/preview_wake.go | case err != nil: → case false:
 func TestPreviewPass_MRWakeUnread_AnUnreadChangeIsSaidNotStarted(t *testing.T) {
 	t.Parallel()
@@ -362,21 +361,21 @@ func TestPreviewPass_MRWakeUnread_AnUnreadChangeIsSaidNotStarted(t *testing.T) {
 		"its entry unread":   `"changes":[{"number":15,"repos":[{"repo":"api"}],"branch":"f","state":"open","previews":"run","previewBuild":"foreign"}]`,
 		"the changes unread": `"changes":{}`,
 	} {
-		acts := previewWakes(wakingRead(t, runsTestState(t, fields), 15), previews)
+		read := wakingRead(t, runsTestState(t, fields), 15)
+		acts := previewWakes(read, read.Wakes(), previews)
 		if len(acts) != 1 || len(acts[0].start) != 0 || acts[0].draft != "" || !strings.HasPrefix(acts[0].outcome, "not started: its change could not be read") {
 			t.Errorf("%s: the wake acts as %+v; want nothing started, said not started as its change could not be read", name, acts)
 		}
 	}
 }
 
-// A wake travels with the one whole read its delivery asks, taken once the
-// state file named it, with its change as HQ holds it then: a read taken
-// before carries none, and no read after carries it again, patched or whole.
-// witness: internal/hq/mate_read.go | read.wakes = names.WakesAfter(acted) → _ = acted
+// A wake is worked against a read taken once the state file named it, with
+// its change as HQ holds it then: the read taken before carries none, the
+// whole read its delivery asks carries it, and so does every read after,
+// patched or whole, as the file stands.
+// witness: internal/hq/mate_read.go | read.wakes = names.Wakes() → _ = names
 // witness: internal/hq/mate_delivered.go | case d.Type == DeliveryChangeEnded, d.Type == DeliveryWake, → case d.Type == DeliveryChangeEnded,
-// witness: internal/tools/mate_state_reads.go | for _, wake := range carried { → for _, wake := range carried[:0] {
-// witness: internal/hq/mate_delivered.go | next.wakes = nil → _ = 0
-func TestPreviewPass_MRWakeRead_AWakeTravelsOnlyWithTheReadThatSawIt(t *testing.T) {
+func TestPreviewPass_MRWakeRead_AWakeIsWorkedOnAReadTakenAfterIt(t *testing.T) {
 	t.Parallel()
 	change := func(previews, branch string) []hq.MateChange {
 		return []hq.MateChange{{Number: 15, State: hq.ChangeOpen, Previews: previews, Branch: branch, Repos: []hq.ChangeRepo{{Repo: "api"}}}}
@@ -411,7 +410,7 @@ func TestPreviewPass_MRWakeRead_AWakeTravelsOnlyWithTheReadThatSawIt(t *testing.
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
 				file := mateStateTestFile(t)
-				file.name(`"deliveries":[]`)
+				file.name(`"deliveries":[],"wake":[]`)
 				answer := hq.HeardMateRead(hq.MateFacts{Repos: []hq.MateRepo{{Name: "api"}}, Changes: tc.before})
 				changed := make(chan struct{})
 				preview := make(chan hq.MateRead, 1)
@@ -420,177 +419,172 @@ func TestPreviewPass_MRWakeRead_AWakeTravelsOnlyWithTheReadThatSawIt(t *testing.
 				stale := <-preview
 				answer = hq.HeardMateRead(hq.MateFacts{Repos: []hq.MateRepo{{Name: "api"}}, Changes: tc.after})
 				next := func(deliveries string) hq.MateRead {
-					file.name(`"deliveries":[` + deliveries + `]`)
+					file.name(`"deliveries":[` + deliveries + `],"wake":[{"delivery":"w1","number":15}]`)
 					changed <- struct{}{}
 					synctest.Wait()
 					return <-preview
 				}
 				fresh := next(tc.wake)
-				if acts := previewWakes(stale, previews); len(acts) != 0 {
+				if acts := previewWakes(stale, stale.Wakes(), previews); len(acts) != 0 {
 					t.Errorf("the read taken before the wake acts as %+v; want nothing", acts)
 				}
-				acts := previewWakes(fresh, previews)
+				acts := previewWakes(fresh, fresh.Wakes(), previews)
 				if len(acts) != 1 || acts[0].wake.Delivery != "w1" || len(acts[0].start) != tc.start || acts[0].draft != tc.draft {
 					t.Errorf("the read that saw the wake acts as %+v; want w1 alone, %d started, Draft %q", acts, tc.start, tc.draft)
 				}
 				merged := tc.wake + `,{"delivery":"m1","type":"merged","repo":"api","sha":"b"}`
-				if patched := next(merged); len(patched.Wakes()) != 0 {
-					t.Errorf("a merge patched in after the wake carries wakes %v; want none: a wake travels with one read", patched.Wakes())
-				}
-				if whole := next(merged + `,{"delivery":"e2","type":"change-ended","number":8,"state":"closed"}`); len(whole.Wakes()) != 0 {
-					t.Errorf("a whole read after the wake carries wakes %v; want none: a wake is acted on once", whole.Wakes())
+				if patched := next(merged); len(patched.Wakes()) != 1 {
+					t.Errorf("a merge patched in after the wake carries wakes %v; want w1: the file still names it", patched.Wakes())
 				}
 			})
 		})
 	}
 }
 
-// The file's wakes have one answer, its wake list and the wakes of its
-// deliveries, each once, oldest first, and a wake a read carried is never
-// carried again: a file
-// whose deliveries zcp cannot read still hands its new wake on, and the file
-// after it, read whole, carries no wake acted on before.
-// witness: internal/hq/mate_state.go | for _, wake := range n.wake { → for _, wake := range n.wake[:0] {
-// witness: internal/hq/mate_state.go | if !acted[wake.Delivery] && !seen[wake.Delivery] { → if !seen[wake.Delivery] {
-func TestPreviewPass_MRWakeIds_AWakeIsActedOnOnceWhateverTheFileReads(t *testing.T) {
+// The pass works each wake once, whatever reads carry it: its record in the
+// state directory names it worked, so neither a later read nor a zcp restart
+// works it again, while a wake delivered while zcp was down is worked by the
+// start's read. A state directory with no record takes the wakes of its first
+// read as worked.
+// witness: internal/tools/preview_wake.go | if i := slices.IndexFunc(w.wakes, func(t wakeTried) bool { return t.Delivery == wake.Delivery }); i < 0 || !w.wakes[i].Worked { → if true {
+// witness: internal/tools/preview_wake.go | wakes = append(wakes, wakeTried{Delivery: wake.Delivery, Worked: true}) → wakes = append(wakes, wakeTried{Delivery: wake.Delivery})
+// witness: internal/tools/preview_wake.go | if w.found && len(done) == 0 { → if len(done) == 0 {
+func TestPreviewPass_MRWakeWorked_AWakeIsWorkedOnceAcrossReadsAndRestarts(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		ctx, cancel := context.WithCancel(t.Context())
-		defer cancel()
-		file := mateStateTestFile(t)
-		file.name(`"deliveries":[]`)
-		changed := make(chan struct{})
-		preview := make(chan hq.MateRead, 1)
-		go shareMateState(ctx, changed, file.named, file.seen(func() hq.MateRead {
-			return hq.HeardMateRead(hq.MateFacts{Repos: []hq.MateRepo{{Name: "api"}}, Changes: []hq.MateChange{}})
-		}), noBuildRead, func(string) {}, []chan hq.MateRead{preview})
-		synctest.Wait()
-		<-preview
-		wakesOf := func(fields string) []string {
-			file.name(fields)
-			changed <- struct{}{}
-			synctest.Wait()
-			taken := (<-preview).Wakes()
-			got := make([]string, 0, len(taken))
-			for _, wake := range taken {
-				got = append(got, wake.Delivery)
-			}
-			return got
-		}
-		w1, w2 := `{"delivery":"w1","type":"wake","number":15}`, `{"delivery":"w2","type":"wake","number":15}`
-		for _, step := range []struct {
-			name, fields string
-			want         []string
-		}{
-			{"w1 delivered", `"deliveries":[` + w1 + `],"wake":[` + w1 + `]`, []string{"w1"}},
-			{"w2 beside a delivery zcp cannot read", `"deliveries":[{"delivery":5},` + w1 + `,` + w2 + `],"wake":[` + w1 + `,` + w2 + `]`, []string{"w2"}},
-			// 64 later deliveries pushed w3 out of deliveries; the wake list keeps it.
-			{"w3 left in the wake list alone", `"deliveries":[` + w1 + `,` + w2 + `],"wake":[` + w1 + `,` + w2 + `,{"delivery":"w3","type":"wake","number":15}]`, []string{"w3"}},
-			{"the unreadable delivery gone", `"deliveries":[` + w1 + `,` + w2 + `,{"delivery":"e1","type":"change-ended","number":9,"state":"closed"}],"wake":[` + w1 + `,` + w2 + `]`, []string{}},
-		} {
-			if got := wakesOf(step.fields); !slices.Equal(got, step.want) {
-				t.Errorf("%s: the read carries wakes %v, want %v", step.name, got, step.want)
-			}
-		}
-	})
-}
-
-// A read replaced before the pass took it hands its wakes on with the read
-// that replaced it: however many wakes come while the pass works (a main's
-// deploy), each reaches it once.
-// witness: internal/tools/mate_state_reads.go | read = read.TakingWakesOf(untaken) → _ = untaken
-func TestPreviewPass_MRWakeHand_EveryWakeReachesThePassOnce(t *testing.T) {
-	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		ctx, cancel := context.WithCancel(t.Context())
-		defer cancel()
-		file := mateStateTestFile(t)
-		file.name(`"deliveries":[]`)
-		changed := make(chan struct{})
-		preview := make(chan hq.MateRead, 1)
-		go shareMateState(ctx, changed, file.named, file.seen(func() hq.MateRead {
-			return hq.HeardMateRead(hq.MateFacts{Repos: []hq.MateRepo{{Name: "api"}}, Changes: []hq.MateChange{}})
-		}), noBuildRead, func(string) {}, []chan hq.MateRead{preview})
-		synctest.Wait()
-		<-preview
-		var deliveries, want []string
-		for i := 1; i <= 33; i++ {
-			deliveries = append(deliveries, fmt.Sprintf(`{"delivery":"w%d","type":"wake","number":15}`, i))
-			want = append(want, fmt.Sprintf("w%d", i))
-			file.name(`"deliveries":[` + strings.Join(deliveries, ",") + `]`)
-			changed <- struct{}{}
-			synctest.Wait()
-		}
-		taken := (<-preview).Wakes()
-		got := make([]string, 0, len(taken))
-		for _, wake := range taken {
-			got = append(got, wake.Delivery)
-		}
-		if !slices.Equal(got, want) {
-			t.Errorf("the pass took wakes %v, want %v: each of 33 wakes delivered while it worked, once", got, want)
-		}
-	})
-}
-
-// The preview pass acts on a wake once: a start refused is said with its
-// reason, naming the change, and nothing keeps the wake, so neither a later
-// read nor an hour starts anything again; the person presses again.
-// witness: internal/tools/preview_wake.go | return "not started: " + strings.Join(failed, "; ") → return started
-func TestPreviewPass_MRWakeOnce_AFailedWakeIsSaidOnceAndNothingKeepsIt(t *testing.T) {
-	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		ctx, cancel := context.WithCancel(t.Context())
-		defer cancel()
-		svc := runsTestService("apic15", 3000, "v-apic15")
-		svc.ProjectID, svc.Status = "project", platform.ReadServiceStatus("STOPPED")
-		mock := platform.NewMock().WithProject(&platform.Project{ID: "project"}).WithServices([]platform.ServiceStack{svc}).
-			WithServiceEnv("apic15-id", []platform.ServiceEnvVar{{Key: topology.PreviewMarkKey, Content: runsTestMark("apistage", topology.PreviewChanged).Encode()}}).
-			WithError("StartService", errors.New("refused"))
+		mock, facts := wakeTestProject(nil)
 		d := devGitDeps{client: mock, stateDir: t.TempDir(), rt: runtime.Info{ProjectID: "project"}}
-		app := "app"
-		facts := hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "api"}}, PreviewBuilds: []hq.PreviewBuild{},
-			Changes: []hq.MateChange{{Number: 15, State: hq.ChangeOpen, Previews: hq.PreviewsRun, Branch: "f", Repos: []hq.ChangeRepo{{Repo: "api"}}}}}
-		reads := make(chan hq.MateRead)
-		var said []string
-		var mu sync.Mutex
-		ended := make(chan struct{})
-		go func() {
-			defer close(ended)
-			keepMatePreviews(ctx, func(context.Context) (devGitDeps, bool) { return d, true }, reads, NewPreviewMains(), nil, func(line string) {
-				mu.Lock()
-				defer mu.Unlock()
-				said = append(said, line)
-			})
-		}()
-		outcomes := func(when string) {
-			t.Helper()
-			synctest.Wait()
-			mu.Lock()
-			defer mu.Unlock()
-			var wakes []string
-			for _, line := range said {
-				if strings.Contains(line, "apic15") {
-					wakes = append(wakes, line)
-				}
-			}
-			if want := []string{"preview pass: the wake of change #15: not started: could not start apic15: refused"}; !slices.Equal(wakes, want) {
-				t.Fatalf("%s: the pass said %q of apic15, want %q", when, wakes, want)
-			}
+		pass := startWakePasses(t, d)
+		pass.read(t, hq.HeardMateRead(facts))
+		pass.read(t, wakingRead(t, hq.HeardMateRead(facts), 15))
+		pass.read(t, wakingRead(t, hq.HeardMateRead(facts), 15, 15))
+		pass.read(t, wakingRead(t, hq.HeardMateRead(facts), 15, 15))
+		pass.stop()
+		// A restart: the start's read carries w1, w2 and w3, delivered while zcp was down.
+		again := startWakePasses(t, d)
+		again.read(t, wakingRead(t, hq.HeardMateRead(facts), 15, 15, 15))
+		again.stop()
+		said := len(pass.said("the wake of change #15")) + len(again.said("the wake of change #15"))
+		if got, want := triedWakes(t, d.stateDir), "w1:1,w2:1,w3:1"; got != want || said != 3 {
+			t.Errorf("the passes worked %s in %d lines, want %s in 3: each wake once; said %q", got, said, want, slices.Concat(pass.said("#15"), again.said("#15")))
 		}
-		reads <- wakingRead(t, hq.HeardMateRead(facts), 15)
-		outcomes("the read carrying the wake")
-		reads <- hq.HeardMateRead(facts)
-		outcomes("a later read carrying none")
-		time.Sleep(time.Hour)
-		outcomes("an hour on")
-		cancel()
-		<-ended
+		fresh := devGitDeps{client: mock, stateDir: t.TempDir(), rt: runtime.Info{ProjectID: "project"}}
+		first := startWakePasses(t, fresh)
+		first.read(t, wakingRead(t, hq.HeardMateRead(facts), 15))
+		first.read(t, wakingRead(t, hq.HeardMateRead(facts), 15, 15))
+		first.stop()
+		if got, want := triedWakes(t, fresh.stateDir), "w1:0,w2:1"; got != want || len(first.said("the wake of change #15")) != 1 {
+			t.Errorf("with no record the passes worked %s, want %s: the first read's wakes count worked, none acted on", got, want)
+		}
 	})
+}
+
+// A wake whose start did not finish stays unworked: each later read's pass
+// works it again, at most three passes in all, then it counts worked.
+// witness: internal/tools/preview_wake.go | return "not started: " + strings.Join(failed, "; "), false → return "not started: " + strings.Join(failed, "; "), true
+// witness: internal/tools/preview_wake.go | wakes[i].Worked = wakes[i].Worked || d.worked || wakes[i].Tries >= wakeTries → wakes[i].Worked = wakes[i].Worked || d.worked
+func TestPreviewPass_MRWakeBound_AFailedWakeIsWorkedAgainAtMostThreeTimes(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		mock, facts := wakeTestProject(errors.New("refused"))
+		d := devGitDeps{client: mock, stateDir: t.TempDir(), rt: runtime.Info{ProjectID: "project"}}
+		pass := startWakePasses(t, d)
+		pass.read(t, hq.HeardMateRead(facts))
+		for range 5 {
+			pass.read(t, wakingRead(t, hq.HeardMateRead(facts), 15))
+		}
+		pass.stop()
+		want := slices.Repeat([]string{"preview pass: the wake of change #15: not started: could not start apic15: refused"}, 3)
+		if got := pass.said("#15"); !slices.Equal(got, want) {
+			t.Errorf("the passes said %q, want %q: a failed start retried by the next reads, three passes in all", got, want)
+		}
+	})
+}
+
+// wakeTestProject is a Mate's project whose change 15 is open with previews
+// running and its preview apic15 stopped; its start fails with startErr.
+func wakeTestProject(startErr error) (*platform.Mock, hq.MateFacts) {
+	svc := runsTestService("apic15", 3000, "v-apic15")
+	svc.ProjectID, svc.Status = "project", platform.ReadServiceStatus("STOPPED")
+	mock := platform.NewMock().WithProject(&platform.Project{ID: "project"}).WithServices([]platform.ServiceStack{svc}).
+		WithServiceEnv("apic15-id", []platform.ServiceEnvVar{{Key: topology.PreviewMarkKey, Content: runsTestMark("apistage", topology.PreviewChanged).Encode()}}).
+		WithProcess(&platform.Process{ID: "proc-start-apic15-id", Status: platform.ProcessStatusFinished})
+	if startErr != nil {
+		mock = mock.WithError("StartService", startErr)
+	}
+	app := "app"
+	return mock, hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "api"}}, PreviewBuilds: []hq.PreviewBuild{},
+		Changes: []hq.MateChange{{Number: 15, State: hq.ChangeOpen, Previews: hq.PreviewsRun, Branch: "f", Repos: []hq.ChangeRepo{{Repo: "api"}}}}}
+}
+
+// wakePasses is one zcp service's preview pass, fed reads one by one.
+type wakePasses struct {
+	reads  chan hq.MateRead
+	cancel context.CancelFunc
+	ended  chan struct{}
+	mu     sync.Mutex
+	lines  []string
+}
+
+func startWakePasses(t *testing.T, d devGitDeps) *wakePasses {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	p := &wakePasses{reads: make(chan hq.MateRead), cancel: cancel, ended: make(chan struct{})}
+	go func() {
+		defer close(p.ended)
+		keepMatePreviews(ctx, func(context.Context) (devGitDeps, bool) { return d, true }, p.reads, NewPreviewMains(), nil, func(line string) {
+			p.mu.Lock()
+			defer p.mu.Unlock()
+			p.lines = append(p.lines, line)
+		})
+	}()
+	return p
+}
+
+func (p *wakePasses) read(t *testing.T, read hq.MateRead) {
+	t.Helper()
+	p.reads <- read
+	synctest.Wait()
+}
+
+func (p *wakePasses) stop() {
+	p.cancel()
+	<-p.ended
+}
+
+// said are the lines naming what.
+func (p *wakePasses) said(what string) []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var lines []string
+	for _, line := range p.lines {
+		if strings.Contains(line, what) {
+			lines = append(lines, line)
+		}
+	}
+	return lines
+}
+
+// triedWakes is the pass's record in stateDir: each worked wake with how
+// many passes worked it, in its order.
+func triedWakes(t *testing.T, stateDir string) string {
+	t.Helper()
+	worked := readWakesWorked(stateDir)
+	if !worked.found {
+		t.Fatal("the state directory holds no record of worked wakes")
+	}
+	var said []string
+	for _, wake := range worked.wakes {
+		if wake.Worked {
+			said = append(said, fmt.Sprintf("%s:%d", wake.Delivery, wake.Tries))
+		}
+	}
+	return strings.Join(said, ",")
 }
 
 // A wake the pass could not reach (the project's services unread) is said
-// not started, naming its change, and nothing keeps it.
-// witness: internal/tools/preview_pass.go | return append([]string{fmt.Sprintf("could not read the project's services: %v", err)}, wakesNotStarted(read, "the project's services could not be read")...) → return []string{fmt.Sprintf("could not read the project's services: %v", err)}
+// not started, naming its change, and stays unworked.
+// witness: internal/tools/preview_pass.go | return []string{fmt.Sprintf("could not read the project's services: %v", err)}, wakesNotStarted(wakes, "the project's services could not be read") → return []string{fmt.Sprintf("could not read the project's services: %v", err)}, nil
 func TestPreviewPass_MRWakeUnreached_AWakeThePassCouldNotReachIsSaidNotStarted(t *testing.T) {
 	t.Parallel()
 	app := "app"
@@ -598,34 +592,33 @@ func TestPreviewPass_MRWakeUnreached_AWakeThePassCouldNotReachIsSaidNotStarted(t
 		Changes: []hq.MateChange{{Number: 15, State: hq.ChangeOpen, Previews: hq.PreviewsRun, Branch: "f", Repos: []hq.ChangeRepo{{Repo: "api"}}}}}), 15)
 	mock := platform.NewMock().WithProject(&platform.Project{ID: "project"}).WithError("ListServicesDirect", errors.New("down"))
 	d := devGitDeps{client: mock, stateDir: t.TempDir(), rt: runtime.Info{ProjectID: "project"}}
-	lines := previewPass(t.Context(), d, read, func() {})
-	if !slices.Contains(lines, "the wake of change #15: not started: the project's services could not be read") {
-		t.Errorf("the pass said %q, want the wake of change #15 said not started", lines)
+	_, done := previewPass(t.Context(), d, read, read.Wakes(), func() {})
+	if len(done) != 1 || done[0].worked || done[0].line != "the wake of change #15: not started: the project's services could not be read" {
+		t.Errorf("the pass did %+v, want the wake of change #15 said not started, unworked", done)
 	}
 }
 
 // A Draft's wake is said by its pools' wakes: one pool that did not wake
 // makes it not started, with that pool's reason.
-// witness: internal/tools/preview_wake.go | if err := woken[pool].Err; err != nil { → if err := woken[pool].Err; false {
-// witness: internal/tools/preview_wake.go | case act.draft != "" && heldErr[act.draft] != nil: → case false:
+// witness: internal/tools/preview_wake.go | if pool.Err != nil { → if false {
+// witness: internal/tools/preview_wake.go | case act.draft != "" && draft.err != nil: → case false:
 func TestPreviewPass_MRWakeDraft_ADraftWhosePoolDidNotWakeIsSaidNotStarted(t *testing.T) {
 	t.Parallel()
 	act := wakeAct{wake: hq.MateWake{Delivery: "w1", Number: 16}, draft: "mate/p/16"}
-	held := map[string][]string{"mate/p/16": {"devpool1", "devpool2"}}
 	woke := ops.PoolWake{Pool: "devpool1", Note: "pool devpool1 woke"}
 	refused := ops.PoolWake{Pool: "devpool2", Err: errors.New("Pool 'devpool2' sleeps and did not wake: refused")}
 	for name, tc := range map[string]struct {
-		woken   map[string]ops.PoolWake
-		heldErr map[string]error
-		want    string
+		draft  draftWake
+		want   string
+		worked bool
 	}{
-		"a pool refused": {map[string]ops.PoolWake{"devpool1": woke, "devpool2": refused}, nil, "not started: Pool 'devpool2' sleeps and did not wake: refused"},
-		"both woke":      {map[string]ops.PoolWake{"devpool1": woke, "devpool2": {Pool: "devpool2"}}, nil, "woke the pools of its Draft: devpool1, devpool2"},
-		"its leases unread": {nil, map[string]error{"mate/p/16": errors.New("unreadable")},
-			"not started: which pools hold mate/p/16 could not be read: unreadable"},
+		"a pool refused":    {draftWake{pools: []ops.PoolWake{woke, refused}}, "not started: Pool 'devpool2' sleeps and did not wake: refused", false},
+		"both woke":         {draftWake{pools: []ops.PoolWake{woke, {Pool: "devpool2"}}}, "woke the pools of its Draft: devpool1, devpool2", true},
+		"its leases unread": {draftWake{err: errors.New("unreadable")}, "not started: which pools hold mate/p/16 could not be read: unreadable", false},
+		"no pool holds it":  {draftWake{}, "nothing to wake: no pool holds its Draft mate/p/16", true},
 	} {
-		if got := wakeOutcome(act, nil, held, tc.heldErr, tc.woken); got != tc.want {
-			t.Errorf("%s: %q, want %q", name, got, tc.want)
+		if got, worked := wakeOutcome(act, nil, map[string]draftWake{"mate/p/16": tc.draft}); got != tc.want || worked != tc.worked {
+			t.Errorf("%s: %q (worked %t), want %q (worked %t)", name, got, worked, tc.want, tc.worked)
 		}
 	}
 }
@@ -861,13 +854,13 @@ func TestMateRuns_MRAddress_AnEnabledSubdomainIsTheRunsAddress(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/preview_pass.go | return append([]string{fmt.Sprintf("kept every preview as it is: %v", err)}, wakesNotStarted(read, err.Error())...) → return nil
+// witness: internal/tools/preview_pass.go | return []string{fmt.Sprintf("kept every preview as it is: %v", err)}, wakesNotStarted(wakes, err.Error()) → return nil, nil
 func TestPreviewPass_MRPassUnread_AnUnansweredReadActsOnNothingAndSaysWhy(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().WithProject(&platform.Project{ID: "project"})
 	d := devGitDeps{client: mock, stateDir: t.TempDir(), rt: runtime.Info{ProjectID: "project"}}
 	read := hq.MateRead{Cause: errors.New("hq unavailable")}
-	lines := previewPass(t.Context(), d, read, func() {})
+	lines, _ := previewPass(t.Context(), d, read, nil, func() {})
 	if want := []string{"kept every preview as it is: the Mate's state was not read from HQ: hq unavailable"}; !slices.Equal(lines, want) {
 		t.Fatalf("lines %q, want %q", lines, want)
 	}
@@ -900,7 +893,7 @@ func TestPreviewPass_MRWritten_RunsAreWrittenOnceThePassOrABuildActed(t *testing
 		d := devGitDeps{client: mock, stateDir: stateDir, rt: runtime.Info{ProjectID: "project",
 			HQ: &runtime.HQLink{Origin: "https://hq.example", ProjectID: "project", Key: "test-key"}}}
 		var at []string
-		lines := previewPass(t.Context(), d, read, func() {
+		lines, _ := previewPass(t.Context(), d, read, nil, func() {
 			at = append(at, fmt.Sprintf("deleted %d, main read %d", mock.CallCount("DeleteService"), mock.CallCount("GetService")))
 		})
 		if want := []string{"deleted 1, main read 0"}; !slices.Equal(at, want) {
@@ -963,8 +956,8 @@ func TestPreviewPass_MRWakeStart_AStartThatDidNotFinishIsSaidWithItsProcess(t *t
 	}
 	_, unstarted := previewProcesses(t.Context(), d, starts, "start", start, nil)
 	act := wakeAct{wake: hq.MateWake{Delivery: "w1", Number: 15}, start: starts}
-	got := wakeOutcome(act, unstarted, nil, nil, nil)
-	if !strings.HasPrefix(got, "not started: webc15's start") || !strings.Contains(got, "start-webc15") || strings.Contains(got, "apic15") {
+	got, worked := wakeOutcome(act, unstarted, nil)
+	if worked || !strings.HasPrefix(got, "not started: webc15's start") || !strings.Contains(got, "start-webc15") || strings.Contains(got, "apic15") {
 		t.Errorf("the wake is said %q, want not started naming webc15's start and its process start-webc15", got)
 	}
 }

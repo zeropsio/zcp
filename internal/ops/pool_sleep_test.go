@@ -5,12 +5,14 @@ package ops
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
@@ -80,7 +82,7 @@ func newPoolSleepFixture(t *testing.T, status string) (*parkFixture, *poolPowerC
 
 // witness: internal/ops/pool_sleep.go | case svc.IsLive(): → case false:
 // witness: internal/ops/pool_sleep.go | case err == nil && svc != nil && svc.Status.Is(platform.ServiceStatusStopped) && !started: → case err == nil && svc != nil && svc.Status.Is(platform.ServiceStatusStopped) && !started && false:
-// witness: internal/ops/pool_sleep.go | v, err := unparkStarted(ctx, d, rp, rec, true, false, nil) → v, err, _ := LeaseView{}, error(nil), rp
+// witness: internal/ops/pool_sleep.go | v, err := unparkStarted(ctx, d, rp, rec, restarted, false, nil) → v, err, _ := LeaseView{}, error(nil), rp
 // witness: internal/ops/pool_sleep.go | if !d.MateEnabled || d.StateDir == "" || d.Client == nil || pool == "" { → if d.StateDir == "" || d.Client == nil || pool == "" {
 // witness: internal/ops/pool_sleep.go | if err := MarkPoolUsed(d.StateDir, pool, d.now()); err != nil { → if err := error(nil); err != nil {
 func TestPoolWake_LPPoolWake_AUseStartsAStoppedPoolAndBringsItsLeasesBack(t *testing.T) {
@@ -124,6 +126,48 @@ func TestPoolWake_LPPoolWake_AUseStartsAStoppedPoolAndBringsItsLeasesBack(t *tes
 			}
 			if _, marked, _ := PoolUsedAt(pf.stateDir, testPoolHost); marked != tc.marked {
 				t.Errorf("use marked = %t, want %t", marked, tc.marked)
+			}
+		})
+	}
+}
+
+// LP-DRAFTWAKE — A Draft's wake (WakeDraftPools) on a pool already running
+// brings back each of the Draft's leases on it that its last wake left
+// unmounted; a press's wake of the pool alone (WakePools) only marks it.
+// witness: internal/ops/pool_sleep.go | case svc.IsLive() && len(restore) > 0: → case false:
+// witness: internal/ops/pool_sleep.go | return wakeEach(ctx, d, pools, func(pool string) []leaseRecord { → return wakeEach(ctx, d, pools, nil); _ = func(pool string) []leaseRecord {
+func TestPoolWake_LPDraftWake_ARunningPoolsUnrestoredLeaseIsBroughtBack(t *testing.T) {
+	t.Parallel()
+	for _, draft := range []bool{true, false} {
+		t.Run(fmt.Sprintf("draft %t", draft), func(t *testing.T) {
+			t.Parallel()
+			pf, _ := newPoolSleepFixture(t, "ACTIVE")
+			// The last wake started the pool and failed to mount the lease.
+			delete(pf.mounter.states, "/var/www/devpool-3")
+			records, err := readLeaseRecords(pf.stateDir)
+			if err != nil || len(records) != 1 {
+				t.Fatalf("records %v: %v", records, err)
+			}
+			records[0].HQ = &hq.RepoRef{AppID: "app-1", Repo: "web"}
+			if err := writeLeaseRecord(pf.stateDir, records[0]); err != nil {
+				t.Fatal(err)
+			}
+			var woken []PoolWake
+			synctest.Test(t, func(t *testing.T) {
+				if draft {
+					woken, err = WakeDraftPools(context.Background(), pf.deps, "app-1", "feat-x")
+				} else {
+					woken = WakePools(context.Background(), pf.deps, []string{testPoolHost})
+				}
+			})
+			if err != nil || len(woken) != 1 || woken[0].Pool != testPoolHost || woken[0].Err != nil {
+				t.Fatalf("the wake answered %+v (%v); want devpool woken", woken, err)
+			}
+			if mounted := pf.mounter.states["/var/www/devpool-3"] == platform.MountStateActive; mounted != draft {
+				t.Errorf("devpool-3 mounted %t, want %t: a Draft's wake restores its lease on a running pool", mounted, draft)
+			}
+			if slices.Contains(pf.events, "service-start") {
+				t.Errorf("events %v: a running pool is not started", pf.events)
 			}
 		})
 	}

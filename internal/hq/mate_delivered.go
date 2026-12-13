@@ -67,7 +67,7 @@ func (r MateRead) Patched() bool { return r.patched }
 // state (HQ's answer for its branch, which settles its copies and refs, and
 // what work can start from), and only a whole read holds all of it, so a
 // patched read never answers what a whole read would answer otherwise.
-// A patched read carries no wakes. The read's slices are copied, never
+// A patched read carries the wakes of the read it patched. The read's slices are copied, never
 // written: a read already handed to a reader stays as it was.
 func (r MateRead) Delivered(d MateDelivery, build *PreviewBuild) (patched MateRead, ok bool) {
 	if r.Err() != nil {
@@ -84,9 +84,6 @@ func (r MateRead) Delivered(d MateDelivery, build *PreviewBuild) (patched MateRe
 	}
 	next := r
 	next.patched = true
-	// A wake travels with the one read its delivery asked: a patch of that
-	// read carries none, or the pass would act on it twice.
-	next.wakes = nil
 	facts := &next.state.facts
 	change := func(number int) *MateChange {
 		facts.Changes = slices.Clone(facts.Changes)

@@ -322,7 +322,7 @@ func TestPreviewPass_MRCheckLeft_APassDeletesAStageCheckWhoseLeaseEnded(t *testi
 	app := "app"
 	read := hq.HeardMateRead(hq.MateFacts{AppID: &app, Changes: []hq.MateChange{}, PreviewBuilds: []hq.PreviewBuild{}})
 	d := devGitDeps{client: mock, stateDir: stateDir, rt: runtime.Info{ProjectID: "project"}}
-	lines := previewPass(t.Context(), d, read, func() {})
+	lines, _ := previewPass(t.Context(), d, read, nil, func() {})
 	if names := serviceNames(t, mock); !slices.Equal(names, []string{"webpool3chk", "otherchk", "webpool5chk"}) || mock.CallCount("DeleteService") != 1 {
 		t.Errorf("services after the pass %v (lines %q), want webpool-4's check deleted once, the held lease's and the unmarked service kept and the one being deleted passed by", names, lines)
 	}

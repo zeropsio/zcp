@@ -59,17 +59,15 @@ type MateRead struct {
 	state MateState
 	// patched is a whole read with deliveries applied after it (Delivered).
 	patched bool
-	// wakes are the wakes delivered with the read: the ones the state
-	// file's deliveries named before HQ was asked and the caller had not
-	// acted on (ReadMateAfter). A patch carries none: a wake delivery asks
-	// a whole read, and a wake travels with that one read (Delivered).
+	// wakes are the state file's wakes when HQ was asked (ReadMateAfter);
+	// a patch keeps those of the read it patched (Delivered).
 	wakes []MateWake
 }
 
-// Wakes are the wakes delivered with the read, the latest last: each was
-// delivered before HQ answered, so the read tells what its change is, and a
-// wake is acted on once, against the read that carries it (docs/spec-mate.md
-// §2.8e Sleep and wake).
+// Wakes are the wakes the state file stood with before HQ was asked, the
+// latest last: each was delivered before HQ answered, so the read tells
+// what its change is. Every read carries them; which were worked only the
+// preview pass knows (docs/spec-mate.md §2.8e Sleep and wake).
 func (r MateRead) Wakes() []MateWake { return r.wakes }
 
 // HeardMateRead carries a state HQ answered whole, as facts gives it.
@@ -93,30 +91,13 @@ func (id Identity) ReadMate(parts ...MatePart) MateRead {
 func (c Client) ReadMate(parts ...MatePart) MateRead { return c.id.ReadMate(parts...) }
 
 // ReadMateAfter is HQ's answer asked after names, a read of the state file
-// (MateStateSource.Named, its one maker), carrying the wakes names'
-// deliveries carry that acted does not name (MateStateNamed.WakesAfter):
-// every wake the read carries was delivered before HQ answered, so the read
-// lists its change, and the wakes are the ones the caller read, never a
-// second read of the file that could fail or differ. ErrNoIdentity without
-// a source.
-func (id Identity) ReadMateAfter(names MateStateNamed, acted map[string]bool, parts ...MatePart) MateRead {
+// (MateStateSource.Named, its one maker), carrying the file's wakes
+// (MateStateNamed.Wakes): every wake the read carries was delivered before HQ
+// answered, so the read lists its change. ErrNoIdentity without a source.
+func (id Identity) ReadMateAfter(names MateStateNamed, parts ...MatePart) MateRead {
 	read := id.ReadMate(parts...)
-	read.wakes = names.WakesAfter(acted)
+	read.wakes = names.Wakes()
 	return read
-}
-
-// TakingWakesOf is r carrying, before its own, the wakes of earlier, a read
-// r replaces before anyone took it: a wake is acted on once, so it travels on
-// with the read that replaced the one handed with it.
-func (r MateRead) TakingWakesOf(earlier MateRead) MateRead {
-	wakes := slices.Clone(earlier.wakes)
-	for _, w := range r.wakes {
-		if !slices.ContainsFunc(wakes, func(k MateWake) bool { return k.Delivery == w.Delivery }) {
-			wakes = append(wakes, w)
-		}
-	}
-	r.wakes = wakes
-	return r
 }
 
 // State returns the state HQ answered, or why there is none. Its facts may

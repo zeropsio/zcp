@@ -31,8 +31,8 @@ func ShareMateState(ctx context.Context, env func() func(string) string, log fun
 	changed := watchMateState(ctx, state.Watch, func(err error) {
 		log(fmt.Sprintf("the Mate's state is read only at the service's start and on its observers' own wakes: %v", err))
 	})
-	shareMateState(ctx, changed, state.Named, func(names hq.MateStateNamed, acted map[string]bool) hq.MateRead {
-		return hqIdentity(runtime.DetectFrom(env())).ReadMateAfter(names, acted, hq.MatePartRepos, hq.MatePartChanges, hq.MatePartPreviewBuilds, hq.MatePartInventoryBranches)
+	shareMateState(ctx, changed, state.Named, func(names hq.MateStateNamed) hq.MateRead {
+		return hqIdentity(runtime.DetectFrom(env())).ReadMateAfter(names, hq.MatePartRepos, hq.MatePartChanges, hq.MatePartPreviewBuilds, hq.MatePartInventoryBranches)
 	}, func(ctx context.Context, id string) (hq.PreviewBuild, bool, error) {
 		return hqIdentity(runtime.DetectFrom(env())).ReadMateBuild(ctx, id)
 	}, log, readers)
@@ -112,14 +112,10 @@ func deliveryIDs(deliveries []hq.MateDelivery) map[string]bool {
 // closes the readers. Once a read was answered, a file that carries
 // `deliveries` patches that read with each delivery it did not carry at the
 // read nor at an earlier patch, once, and reads whole again only when
-// patchDeliveries cannot: every wake delivery asks one. A whole read carries
-// each wake the deliveries of the file's names that called for it carry, read
-// before HQ was asked, that no read carried before: a wake travels with one
-// read alone, and the start's carries none, its wakes delivered to the
-// process before (hq.MateRead.Wakes). acted, the wakes a read carried, only
-// grows: a file zcp could not read, or whose `deliveries` it could not,
-// takes none from it, and a wake it names again is not acted on again.
-func shareMateState(ctx context.Context, changed <-chan struct{}, named func() hq.MateStateNamed, read func(hq.MateStateNamed, map[string]bool) hq.MateRead, build mateBuildRead, log func(string), readers []chan hq.MateRead) {
+// patchDeliveries cannot: every wake delivery asks one. Every read, the
+// start's included, carries the file's wakes (hq.MateRead.Wakes); the preview
+// pass alone decides which it works.
+func shareMateState(ctx context.Context, changed <-chan struct{}, named func() hq.MateStateNamed, read func(hq.MateStateNamed) hq.MateRead, build mateBuildRead, log func(string), readers []chan hq.MateRead) {
 	defer func() {
 		for _, reader := range readers {
 			close(reader)
@@ -127,7 +123,7 @@ func shareMateState(ctx context.Context, changed <-chan struct{}, named func() h
 	}()
 	var heard *hq.MateStateNamed
 	var last hq.MateRead
-	var applied, acted map[string]bool
+	var applied map[string]bool
 	handAll := func(read hq.MateRead) {
 		for _, reader := range readers {
 			handOver(reader, read)
@@ -135,11 +131,7 @@ func shareMateState(ctx context.Context, changed <-chan struct{}, named func() h
 	}
 	ask := func(names hq.MateStateNamed, why string) {
 		log("the Mate's state: read whole from HQ: " + why)
-		carried := names.WakesAfter(acted)
-		answer := read(names, acted)
-		for _, wake := range carried {
-			acted[wake.Delivery] = true
-		}
+		answer := read(names)
 		if answer.Err() == nil {
 			heard, last = &names, answer
 			deliveries, _ := names.Deliveries()
@@ -147,12 +139,7 @@ func shareMateState(ctx context.Context, changed <-chan struct{}, named func() h
 		}
 		handAll(answer)
 	}
-	start := named()
-	acted = map[string]bool{}
-	for _, wake := range start.WakesAfter(nil) {
-		acted[wake.Delivery] = true
-	}
-	ask(start, "the service's start")
+	ask(named(), "the service's start")
 	for {
 		select {
 		case <-ctx.Done():
@@ -189,10 +176,9 @@ func shareMateState(ctx context.Context, changed <-chan struct{}, named func() h
 	}
 }
 
-// handOver puts read in reader, replacing a read not yet taken, whose wakes
-// read carries on (hq.MateRead.TakingWakesOf): a wake travels with one read
-// alone, so a replaced read must not drop it before the pass acted on it.
-// The one sender of a reader with room for one never blocks.
+// handOver puts read in reader, replacing a read not yet taken: the newer
+// read carries the file's wakes as they stand. The one sender of a reader
+// with room for one never blocks.
 func handOver(reader chan hq.MateRead, read hq.MateRead) {
 	select {
 	case reader <- read:
@@ -200,8 +186,7 @@ func handOver(reader chan hq.MateRead, read hq.MateRead) {
 	default:
 	}
 	select {
-	case untaken := <-reader:
-		read = read.TakingWakesOf(untaken)
+	case <-reader:
 	default:
 	}
 	reader <- read

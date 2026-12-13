@@ -2,7 +2,10 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -11,31 +14,43 @@ import (
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
-// A wake is a person's press on an asleep preview. zcp acts on it once, on
-// the read handed with its delivery, and says what came of it, naming the
-// change; nothing keeps it past that pass. A press that did not wake leaves
-// the preview asleep, its Wake pressable again, and the person who pressed
-// is the one who retries it (docs/spec-mate.md §2.8e Sleep and wake).
+// A wake is a person's press on an asleep preview, a standing fact of the
+// Mate's state file: every read carries the file's wakes, and the preview
+// pass keeps in the state directory which it worked (wakesWorked), so a zcp
+// reload or restart neither works one again nor loses one delivered while it
+// was down. Starting a preview or waking a pool twice does no harm. A wake
+// whose start did not finish stays unworked and the next read's pass works
+// it again, at most wakeTries passes in all (docs/spec-mate.md §2.8e Sleep
+// and wake).
 
 // wakeAct is what the preview pass does for one wake: start its change's
 // stopped previews, wake the pools holding its Draft (draft, its branch), or
-// nothing, outcome saying why.
+// nothing, outcome saying why and worked whether that settles the wake.
 type wakeAct struct {
 	wake    hq.MateWake
 	start   []platform.ServiceStack
 	draft   string
 	outcome string
+	worked  bool
 }
 
-// previewWakes is what the preview pass does for each wake read carries:
+// wakeDone is what the pass did with one wake: its journal line, and whether
+// the wake is worked, so no later pass works it again.
+type wakeDone struct {
+	wake   hq.MateWake
+	line   string
+	worked bool
+}
+
+// previewWakes is what the preview pass does for each of wakes, by read:
 // every stopped preview service of a change read lists open with previews
 // running, the Draft of one it lists open with previews stopped, by its
 // branch (its open is the dev copy, whose pools wake, docs/spec-mate.md
 // §2.8f), and nothing for any other, nor for one whose change read cannot
 // tell.
-func previewWakes(read hq.MateRead, previews []ops.PreviewService) []wakeAct {
+func previewWakes(read hq.MateRead, wakes []hq.MateWake, previews []ops.PreviewService) []wakeAct {
 	var acts []wakeAct
-	for _, wake := range read.Wakes() {
+	for _, wake := range wakes {
 		if slices.ContainsFunc(acts, func(a wakeAct) bool { return a.wake.Delivery == wake.Delivery }) {
 			continue
 		}
@@ -45,9 +60,9 @@ func previewWakes(read hq.MateRead, previews []ops.PreviewService) []wakeAct {
 		case err != nil:
 			act.outcome = fmt.Sprintf("not started: its change could not be read: %v", err)
 		case change == nil || !hq.ChangeIsOpen(change.State):
-			act.outcome = "nothing to wake: HQ lists the change open no more"
+			act.outcome, act.worked = "nothing to wake: HQ lists the change open no more", true
 		case change.Previews != hq.PreviewsRun && change.Branch == "":
-			act.outcome = "not started: its previews stop and HQ names no branch of its Draft"
+			act.outcome, act.worked = "nothing to wake: its previews stop and HQ names no branch of its Draft", true
 		case change.Previews != hq.PreviewsRun:
 			act.draft = change.Branch
 		default:
@@ -65,9 +80,9 @@ func previewWakes(read hq.MateRead, previews []ops.PreviewService) []wakeAct {
 			switch {
 			case len(act.start) > 0:
 			case len(starting) > 0:
-				act.outcome = "nothing to start: " + strings.Join(starting, ", ") + " starting already"
+				act.outcome, act.worked = "nothing to start: "+strings.Join(starting, ", ")+" starting already", true
 			default:
-				act.outcome = "nothing to start: none of its previews sleeps"
+				act.outcome, act.worked = "nothing to start: none of its previews sleeps", true
 			}
 		}
 		acts = append(acts, act)
@@ -75,12 +90,12 @@ func previewWakes(read hq.MateRead, previews []ops.PreviewService) []wakeAct {
 	return acts
 }
 
-// wakePreviews acts once on each wake read carries (previewWakes): it starts
-// the woken changes' stopped previews and wakes their Drafts' pools, and
-// answers one line for each wake saying what came of it. acted is whether
-// it started or woke anything.
-func wakePreviews(ctx context.Context, d devGitDeps, read hq.MateRead, app string, previews []ops.PreviewService, published func()) (lines []string, acted bool) {
-	acts := previewWakes(read, previews)
+// wakePreviews works each of wakes by read (previewWakes): it starts the
+// woken changes' stopped previews and wakes their Drafts' pools, and answers
+// for each wake what came of it. acted is whether it started or woke
+// anything.
+func wakePreviews(ctx context.Context, d devGitDeps, read hq.MateRead, wakes []hq.MateWake, app string, previews []ops.PreviewService, published func()) (done []wakeDone, acted bool) {
+	acts := previewWakes(read, wakes, previews)
 	var start []platform.ServiceStack
 	var branches []string
 	for _, act := range acts {
@@ -97,71 +112,66 @@ func wakePreviews(ctx context.Context, d devGitDeps, read hq.MateRead, app strin
 	if len(start) > 0 {
 		_, unstarted = previewProcesses(ctx, d, start, "start", d.client.StartService, published)
 	}
-	held, heldErr := map[string][]string{}, map[string]error{}
-	var pools []string
+	drafts := map[string]draftWake{}
 	for _, branch := range branches {
-		holding, err := ops.LeasePoolsOfDraft(d.stateDir, app, branch)
-		if err != nil {
-			heldErr[branch] = err
-			continue
-		}
-		held[branch] = holding
-		for _, pool := range holding {
-			if !slices.Contains(pools, pool) {
-				pools = append(pools, pool)
-			}
-		}
-	}
-	woken := map[string]ops.PoolWake{}
-	if len(pools) > 0 {
-		for _, w := range ops.WakePools(ctx, d.leaseDeps(), pools) {
-			woken[w.Pool] = w
-		}
+		pools, err := ops.WakeDraftPools(ctx, d.leaseDeps(), app, branch)
+		drafts[branch] = draftWake{pools: pools, err: err}
+		acted = acted || len(pools) > 0
 	}
 	for _, act := range acts {
-		lines = append(lines, fmt.Sprintf("the wake of change #%d: %s", act.wake.Number, wakeOutcome(act, unstarted, held, heldErr, woken)))
+		line, worked := wakeOutcome(act, unstarted, drafts)
+		done = append(done, wakeDone{wake: act.wake, line: fmt.Sprintf("the wake of change #%d: %s", act.wake.Number, line), worked: worked})
 	}
-	return lines, len(start) > 0 || len(pools) > 0
+	return done, acted || len(start) > 0
 }
 
-// startedOr is "not started:" with failed, the reasons, or started when none.
-func startedOr(failed []string, started string) string {
+// draftWake is what waking one Draft's pools did: each pool's wake, or why
+// which pools hold it could not be read.
+type draftWake struct {
+	pools []ops.PoolWake
+	err   error
+}
+
+// startedOr is "not started:" with failed, the reasons, or started when none;
+// worked when none failed.
+func startedOr(failed []string, started string) (string, bool) {
 	if len(failed) > 0 {
-		return "not started: " + strings.Join(failed, "; ")
+		return "not started: " + strings.Join(failed, "; "), false
 	}
-	return started
+	return started, true
 }
 
-// wakesNotStarted says each wake read carries not started, why: the pass
-// could not act on it, and nothing keeps it.
-func wakesNotStarted(read hq.MateRead, why string) []string {
-	lines := make([]string, 0, len(read.Wakes()))
-	for _, wake := range read.Wakes() {
-		lines = append(lines, fmt.Sprintf("the wake of change #%d: not started: %s", wake.Number, why))
+// wakesNotStarted is each of wakes not started, why: the pass could not
+// reach its previews, and a later pass works it again.
+func wakesNotStarted(wakes []hq.MateWake, why string) []wakeDone {
+	done := make([]wakeDone, 0, len(wakes))
+	for _, wake := range wakes {
+		done = append(done, wakeDone{wake: wake, line: fmt.Sprintf("the wake of change #%d: not started: %s", wake.Number, why)})
 	}
-	return lines
+	return done
 }
 
-// wakeOutcome says what came of act: its own outcome, else its starts'
-// (unstarted: why each start that did not finish did not, by service id), else
-// its Draft's pools' (held: the pools holding each branch, heldErr: why
-// those of a branch could not be read, woken: each pool's wake).
-func wakeOutcome(act wakeAct, unstarted map[string]string, held map[string][]string, heldErr map[string]error, woken map[string]ops.PoolWake) string {
+// wakeOutcome says what came of act, and whether that works it: its own
+// outcome, else its starts' (unstarted: why each start that did not finish
+// did not, by service id), else its Draft's pools' (drafts, by branch).
+func wakeOutcome(act wakeAct, unstarted map[string]string, drafts map[string]draftWake) (string, bool) {
+	draft := drafts[act.draft]
 	switch {
 	case act.outcome != "":
-		return act.outcome
-	case act.draft != "" && heldErr[act.draft] != nil:
-		return fmt.Sprintf("not started: which pools hold %s could not be read: %v", act.draft, heldErr[act.draft])
-	case act.draft != "" && len(held[act.draft]) == 0:
-		return fmt.Sprintf("nothing to wake: no pool holds its Draft %s", act.draft)
+		return act.outcome, act.worked
+	case act.draft != "" && draft.err != nil:
+		return fmt.Sprintf("not started: which pools hold %s could not be read: %v", act.draft, draft.err), false
+	case act.draft != "" && len(draft.pools) == 0:
+		return fmt.Sprintf("nothing to wake: no pool holds its Draft %s", act.draft), true
 	case act.draft != "":
-		var failed []string
-		for _, pool := range held[act.draft] {
-			if err := woken[pool].Err; err != nil {
-				failed = append(failed, err.Error())
+		var failed, pools []string
+		for _, pool := range draft.pools {
+			pools = append(pools, pool.Pool)
+			if pool.Err != nil {
+				failed = append(failed, pool.Err.Error())
 			}
 		}
-		return startedOr(failed, "woke the pools of its Draft: "+strings.Join(held[act.draft], ", "))
+		return startedOr(failed, "woke the pools of its Draft: "+strings.Join(pools, ", "))
 	default:
 		var failed, ok []string
 		for _, svc := range act.start {
@@ -173,4 +183,104 @@ func wakeOutcome(act wakeAct, unstarted map[string]string, held map[string][]str
 		}
 		return startedOr(failed, "started "+strings.Join(ok, ", "))
 	}
+}
+
+// wakesWorkedFile is the preview pass's record of the wakes it worked, in
+// zcp's state directory, replaced whole in one rename; the pass is its one
+// writer.
+const wakesWorkedFile = "preview-wakes.json"
+
+// wakeTries is how many passes work a wake whose start did not finish: a
+// preview that never starts must not wake its change on every read.
+const wakeTries = 3
+
+// wakesKept is how many wakes the record keeps, the latest last: twice the
+// state file's 32, so every wake the file still names is in it.
+const wakesKept = 64
+
+// wakeTried is the record of one wake: how many passes worked it, and
+// whether it is worked.
+type wakeTried struct {
+	Delivery string `json:"delivery"`
+	Tries    int    `json:"tries"`
+	Worked   bool   `json:"worked"`
+}
+
+// wakesWorked is the pass's record; found is false when the state directory
+// holds none zcp can read.
+type wakesWorked struct {
+	wakes []wakeTried
+	found bool
+}
+
+func readWakesWorked(stateDir string) wakesWorked {
+	raw, err := os.ReadFile(filepath.Join(stateDir, wakesWorkedFile))
+	if err != nil {
+		return wakesWorked{}
+	}
+	var wakes []wakeTried
+	if json.Unmarshal(raw, &wakes) != nil {
+		return wakesWorked{}
+	}
+	return wakesWorked{wakes: wakes, found: true}
+}
+
+// due are the wakes of standing the pass works now: each not worked. With no
+// record, none: zcp cannot tell a press delivered while it was down from one
+// an earlier zcp worked, so it records them all worked (record).
+func (w wakesWorked) due(standing []hq.MateWake) []hq.MateWake {
+	if !w.found {
+		return nil
+	}
+	var due []hq.MateWake
+	for _, wake := range standing {
+		if i := slices.IndexFunc(w.wakes, func(t wakeTried) bool { return t.Delivery == wake.Delivery }); i < 0 || !w.wakes[i].Worked {
+			due = append(due, wake)
+		}
+	}
+	return due
+}
+
+// record writes what the pass did with each wake (done), and, with no record
+// before, standing worked. A wake not worked counts one try; its wakeTries-th
+// works it. It writes nothing when nothing changed.
+func (w wakesWorked) record(stateDir string, standing []hq.MateWake, done []wakeDone) error {
+	if w.found && len(done) == 0 {
+		return nil
+	}
+	wakes := slices.Clone(w.wakes)
+	if !w.found {
+		for _, wake := range standing {
+			wakes = append(wakes, wakeTried{Delivery: wake.Delivery, Worked: true})
+		}
+	}
+	for _, d := range done {
+		i := slices.IndexFunc(wakes, func(t wakeTried) bool { return t.Delivery == d.wake.Delivery })
+		if i < 0 {
+			wakes, i = append(wakes, wakeTried{Delivery: d.wake.Delivery}), len(wakes)
+		}
+		wakes[i].Tries++
+		wakes[i].Worked = wakes[i].Worked || d.worked || wakes[i].Tries >= wakeTries
+	}
+	if len(wakes) > wakesKept {
+		wakes = wakes[len(wakes)-wakesKept:]
+	}
+	if wakes == nil {
+		wakes = []wakeTried{}
+	}
+	raw, err := json.Marshal(wakes)
+	if err != nil {
+		return fmt.Errorf("record the worked wakes: %w", err)
+	}
+	path := filepath.Join(stateDir, wakesWorkedFile)
+	if err := os.MkdirAll(stateDir, 0o755); err != nil {
+		return fmt.Errorf("record the worked wakes: %w", err)
+	}
+	if err := os.WriteFile(path+".tmp", raw, 0o600); err != nil {
+		return fmt.Errorf("record the worked wakes: %w", err)
+	}
+	if err := os.Rename(path+".tmp", path); err != nil {
+		return fmt.Errorf("record the worked wakes: %w", err)
+	}
+	return nil
 }

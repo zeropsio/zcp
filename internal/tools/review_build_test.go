@@ -542,9 +542,9 @@ func (s answerStateSource) Watch(context.Context) (<-chan struct{}, error) {
 
 // seen is a whole read of the Mate's state from an HQ answering read, asked
 // after the names given, as shareMateState takes it (hq.Identity.ReadMateAfter).
-func (f mateStateFile) seen(read func() hq.MateRead) func(hq.MateStateNamed, map[string]bool) hq.MateRead {
-	return func(names hq.MateStateNamed, acted map[string]bool) hq.MateRead {
-		return hq.Identity{State: answerStateSource{read: read}}.ReadMateAfter(names, acted)
+func (f mateStateFile) seen(read func() hq.MateRead) func(hq.MateStateNamed) hq.MateRead {
+	return func(names hq.MateStateNamed) hq.MateRead {
+		return hq.Identity{State: answerStateSource{read: read}}.ReadMateAfter(names)
 	}
 }
 

@@ -2880,17 +2880,21 @@ wakes nothing.
   in the state file (§2.8) and the preview pass works it once (L11): it starts every stopped preview
   service of the change, all at once, writes what runs as soon as the starts are asked (each
   `waking`), and writes it again when they end. A wake of a change the read does not list open with
-  `previews: "run"` is worked as nothing. zcp acts on a wake once, at its delivery: every
-  `wake` delivery asks one whole read (the deliveries of one moment share it), which carries the
-  wakes the file's `deliveries` named before HQ was asked and no read carried before, so a read
-  older than the wake, or one patched with a stale or absent previews word, never acts on it, and
-  no later read carries it again; an unreadable file asks nothing. The pass starts what that read
-  names and writes one journal line per wake naming the change: started, or not started with its
-  reason (the change unread, a start refused or its Zerops process failed, by id, a Draft's
-  leases unread or its pool not woken). Nothing keeps a wake past that pass: a press that did not
-  wake leaves the preview shown asleep with Wake pressable, and the person who pressed retries it.
-  HQ has no channel to show a wake's outcome to the person yet. Wakes delivered before the
-  service's start went to the process before, and the start's read carries none.
+  `previews: "run"` is worked as nothing. A wake is a standing fact in the state file:
+  every read carries the file's `wake` list as it stood before HQ was asked, and every `wake`
+  delivery asks one whole read (the deliveries of one moment share it), so a read older than the
+  wake, or one patched with a stale or absent previews word, never works it; an unreadable file
+  asks nothing. The pass is the one owner: it keeps the wakes it worked in
+  `.zcp/state/preview-wakes.json` (the latest 64), works each wake of a read not recorded worked,
+  and writes one journal line per wake naming the change: started, or not started with its reason
+  (the change unread, a start refused or its Zerops process failed, by id, a Draft's leases unread
+  or its pool not woken). A wake that started or found nothing to start is worked; one not started
+  stays unworked and the next read's pass tries it again, at most three passes in all. A reload or
+  restart of zcp neither works a worked wake again nor misses a press the server acknowledged
+  meanwhile: the start's read carries it. A state directory with no record takes its first read's
+  wakes as worked. A Draft's wake on a pool already running restores each of the Draft's leases on
+  it that is not mounted or whose supervisor is down. HQ has no channel to show a wake's outcome
+  to the person yet.
 
 **Only zcp writes them.** A marked service and a stage half belong to the preview machinery alone.
 Every other reader of the project's services in zcp passes a marked service by — the envelope,
