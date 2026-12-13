@@ -149,7 +149,22 @@ func DeleteLeaseStageCheck(ctx context.Context, client platform.Client, projectI
 			own = append(own, svc)
 		}
 	}
-	lines := DeleteStageChecks(ctx, client, own, func(a string) bool { return a == alias })
+	// A release never waits on Zerops: it starts the delete, and the next
+	// check of the lease or preview pass sees whether it is gone.
+	var lines []string
+	for _, svc := range own {
+		marked, ok, err := StageCheckAliasOf(ctx, client, svc)
+		switch {
+		case err != nil:
+			lines = append(lines, err.Error())
+			continue
+		case !ok || marked != alias:
+			continue
+		}
+		if _, err := client.DeleteService(context.WithoutCancel(ctx), svc.ID); err != nil {
+			lines = append(lines, fmt.Sprintf("start deleting the stage check %s: %v", svc.Name, err))
+		}
+	}
 	return strings.Join(lines, "; ")
 }
 
