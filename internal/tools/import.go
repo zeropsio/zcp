@@ -428,11 +428,12 @@ func pollImportProcesses(
 		}
 		proc.Status = finalProc.Status
 		proc.FailReason = finalProc.FailReason
-		switch finalProc.Status {
-		case statusFinished:
+		switch ops.ProcessOutcomeOf(finalProc.Status) {
+		case ops.ProcessFinished:
 			finished++
-		case statusFailed:
+		case ops.ProcessFailed, ops.ProcessCanceled:
 			failed++
+		case ops.ProcessRunning, ops.ProcessUnknown:
 		}
 	}
 
@@ -478,7 +479,7 @@ func overrideRecipeSteer(ctx context.Context, steer GroupRecipeSteer, result *op
 		}
 		asked = append(asked, p.Service)
 		landed := !slices.ContainsFunc(result.Processes, func(q ops.ImportProcessOutput) bool {
-			return q.Service == p.Service && q.Status != platform.ProcessStatusFinished
+			return q.Service == p.Service && ops.ProcessOutcomeOf(q.Status) != ops.ProcessFinished
 		})
 		if !landed {
 			continue

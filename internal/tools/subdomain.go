@@ -79,7 +79,7 @@ func RegisterSubdomain(srv *mcp.Server, client platform.Client, httpClient ops.H
 		// platform error (distinct failure mode not yet observed) never gets
 		// silently swallowed.
 		if input.Action == actionEnable && result.Process != nil &&
-			result.Process.Status == statusFailed && len(result.SubdomainUrls) > 0 {
+			ops.ProcessOutcomeOf(result.Process.Status) == ops.ProcessFailed && len(result.SubdomainUrls) > 0 {
 			reason := "FAILED process normalized to already_enabled (URLs present — likely TOCTOU race with concurrent enable)"
 			if result.Process.FailReason != nil && *result.Process.FailReason != "" {
 				reason = fmt.Sprintf("%s: %s", reason, *result.Process.FailReason)

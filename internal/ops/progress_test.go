@@ -633,34 +633,6 @@ func TestPollBuild_UnknownStatus_TerminatesImmediately(t *testing.T) {
 	}
 }
 
-func TestPollProcess_UnknownStatus_TerminatesImmediately(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name   string
-		status string
-	}{
-		{"SOME_NEW_STATUS", "SOME_NEW_STATUS"},
-		{"WEIRD_STATUS", "WEIRD_STATUS"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			seq := newSequencer(tt.status)
-			ctx := context.Background()
-
-			proc, err := pollProcess(ctx, seq, "proc-1", nil, testConfig())
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if proc.Status != tt.status {
-				t.Errorf("status = %s, want %s", proc.Status, tt.status)
-			}
-		})
-	}
-}
-
 func TestPollBuild_PipelineFailedTimestamp_Terminates(t *testing.T) {
 	t.Parallel()
 

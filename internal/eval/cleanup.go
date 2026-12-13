@@ -533,17 +533,11 @@ func pollProcess(ctx context.Context, client platform.Client, processID string) 
 			if err != nil {
 				return fmt.Errorf("poll process %s: %w", processID, err)
 			}
-			switch proc.Status {
-			case platform.ProcessStatusFinished:
-				return nil
-			case platform.ProcessStatusFailed:
-				reason := "unknown"
-				if proc.FailReason != nil {
-					reason = *proc.FailReason
+			if outcome := ops.ProcessOutcomeOf(proc.Status); outcome.Ended() {
+				if err := ops.ProcessEndError(proc.Status, proc.FailReason); err != nil {
+					return fmt.Errorf("process %s: %w", processID, err)
 				}
-				return fmt.Errorf("process %s failed: %s", processID, reason)
-			case platform.ProcessStatusCanceled:
-				return fmt.Errorf("process %s canceled", processID)
+				return nil
 			}
 		}
 	}

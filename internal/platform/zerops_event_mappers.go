@@ -7,13 +7,7 @@ import (
 )
 
 func mapEsProcessEvent(p output.EsProcess) ProcessEvent {
-	status := p.Status.String()
-	switch status {
-	case "DONE":
-		status = "FINISHED"
-	case statusCancelled:
-		status = "CANCELED"
-	}
+	status := processStatus(p.Status.String())
 
 	serviceStacks := make([]ServiceStackRef, 0, len(p.ServiceStacks))
 	for _, ss := range p.ServiceStacks {

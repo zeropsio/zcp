@@ -492,7 +492,7 @@ func (r *poolRetireRun) deleteVolume(ctx context.Context) *mcp.CallToolResult {
 		}
 		return r.volumeHeld(poolRetireRefuseVolumeMounted, r.volumeMountedMessage(ctx))
 	}
-	if !timedOut && final != nil && final.Status == platform.ProcessStatusFailed {
+	if !timedOut && final != nil && ops.ProcessOutcomeOf(final.Status) == ops.ProcessFailed {
 		reason := "no reason given"
 		if final.FailReason != nil {
 			reason = *final.FailReason

@@ -90,7 +90,7 @@ func writeBearerReference(ctx context.Context, client platform.Client, selfID, k
 	if err != nil {
 		return fmt.Errorf("write %s on this zcp service: %w", key, err)
 	}
-	if done.Status != platform.ProcessStatusFinished {
+	if ProcessOutcomeOf(done.Status) != ProcessFinished {
 		why := done.Status
 		if done.FailReason != nil && *done.FailReason != "" {
 			why += ": " + *done.FailReason

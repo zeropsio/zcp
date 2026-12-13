@@ -165,13 +165,13 @@ func TestProjectActivity_MultipleConcurrentOps(t *testing.T) {
 }
 
 // TestProjectActivity_LiveStatesBeyondRunning pins the full non-terminal set:
-// CANCELING and ROLLBACKING are live (busy); FINISHED/FAILED/CANCELED + unknown
-// are not.
+// CANCELING and ROLLBACKING are live (busy), and so is a status zcp does not
+// know, which has not ended (ProcessOutcome); FINISHED/FAILED/CANCELED are not.
 func TestProjectActivity_LiveStatesBeyondRunning(t *testing.T) {
 	const projectID, targetID = "p", "id-x"
 	for _, status := range []string{
 		platform.ProcessStatusPending, platform.ProcessStatusRunning,
-		platform.ProcessStatusRollbacking, platform.ProcessStatusCanceling,
+		platform.ProcessStatusRollbacking, platform.ProcessStatusCanceling, "SOME_FUTURE_UNKNOWN",
 	} {
 		t.Run("live/"+status, func(t *testing.T) {
 			mock := platform.NewMock().WithProjectProcesses([]platform.Process{{
@@ -187,7 +187,7 @@ func TestProjectActivity_LiveStatesBeyondRunning(t *testing.T) {
 	}
 	for _, status := range []string{
 		platform.ProcessStatusFinished, platform.ProcessStatusFailed,
-		platform.ProcessStatusCanceled, "SOME_FUTURE_UNKNOWN",
+		platform.ProcessStatusCanceled,
 	} {
 		t.Run("terminal/"+status, func(t *testing.T) {
 			mock := platform.NewMock().WithProjectProcesses([]platform.Process{{

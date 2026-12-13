@@ -381,7 +381,8 @@ func sleepSweep(ctx context.Context, d devGitDeps, at time.Time, named hq.MateSt
 		services = append(services, facts.changes[change]...)
 	}
 	if len(services) > 0 {
-		lines = append(lines, previewProcesses(ctx, d, services, "stop", d.client.StopService, nil)...)
+		said, _ := previewProcesses(ctx, d, services, "stop", d.client.StopService, nil)
+		lines = append(lines, said...)
 	}
 	slept := false
 	for _, verdict := range pools {

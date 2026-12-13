@@ -4228,8 +4228,8 @@ func TestPreviewBuild_RBStuck_AProcessPastItsLimitFailsByItsId(t *testing.T) {
 		// It ends as the wait's bound passes: only the read after the wait sees it.
 		until := time.Now().Add(50 * time.Millisecond)
 		late := previewLatePush{Mock: platform.NewMock().WithProcess(&process), at: until}
-		if status, err := waitPreviewProcess(t.Context(), late, "build-1", func(platform.Process) time.Time { return until }, nil); err != nil || status != platform.ProcessStatusFinished {
-			t.Fatalf("an ended build read %q, %v", status, err)
+		if outcome, err := waitPreviewProcess(t.Context(), late, "build-1", func(platform.Process) time.Time { return until }, nil); err != nil || outcome != ops.ProcessFinished {
+			t.Fatalf("an ended build read %q, %v", outcome, err)
 		}
 	})
 }

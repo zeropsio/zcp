@@ -146,7 +146,7 @@ func boxSetupAfterImport(ctx context.Context, deps ops.BoxDeps, input ImportInpu
 	type created struct{ hostname, serviceID string }
 	var targets []created
 	for _, p := range result.Processes {
-		if p.ActionName != importCreateAction || p.Status != statusFinished || p.ServiceID == "" || !slices.Contains(boxes, p.Service) {
+		if p.ActionName != importCreateAction || ops.ProcessOutcomeOf(p.Status) != ops.ProcessFinished || p.ServiceID == "" || !slices.Contains(boxes, p.Service) {
 			continue
 		}
 		if !slices.ContainsFunc(targets, func(c created) bool { return c.serviceID == p.ServiceID }) {

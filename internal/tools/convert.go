@@ -198,7 +198,7 @@ func processResult(v any, proc *platform.Process, also ...string) *mcp.CallToolR
 // or CANCELED.
 func processFailed(proc *platform.Process) bool {
 	return proc != nil &&
-		(proc.Status == platform.ProcessStatusFailed || proc.Status == platform.ProcessStatusCanceled)
+		(ops.ProcessOutcomeOf(proc.Status) == ops.ProcessFailed || ops.ProcessOutcomeOf(proc.Status) == ops.ProcessCanceled)
 }
 
 // processEndedError is a platform process that ended FAILED or CANCELED.
@@ -227,7 +227,7 @@ func processFailedWords(proc *platform.Process) string {
 	if !known {
 		return "Zerops could not finish this."
 	}
-	if proc.Status == platform.ProcessStatusCanceled {
+	if ops.ProcessOutcomeOf(proc.Status) == ops.ProcessCanceled {
 		return "Zerops canceled the " + strings.ReplaceAll(word, "-", " ") + "."
 	}
 	if object, verb, two := strings.Cut(word, "-"); two {

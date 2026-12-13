@@ -353,7 +353,7 @@ func (r *previewRun) pass(ctx context.Context, parts []previewPart) error {
 type previewProcessReceipt struct {
 	part      *previewPart
 	deploying bool
-	status    string
+	outcome   ops.ProcessOutcome
 	err       error
 }
 
@@ -377,10 +377,10 @@ func (r *previewRun) follow(ctx context.Context, parts []previewPart) error {
 		id := part.found.process
 		pending++
 		waiters.Go(func() {
-			status, err := waitPreviewProcess(wait, r.d.client, id, processUntil, func() {
+			outcome, err := waitPreviewProcess(wait, r.d.client, id, processUntil, func() {
 				receipts <- previewProcessReceipt{part: part, deploying: true}
 			})
-			receipts <- previewProcessReceipt{part: part, status: status, err: err}
+			receipts <- previewProcessReceipt{part: part, outcome: outcome, err: err}
 		})
 	}
 	for pending > 0 {
@@ -396,7 +396,7 @@ func (r *previewRun) follow(ctx context.Context, parts []previewPart) error {
 				continue
 			}
 			pending--
-			observed := r.readBuiltCandidate(ctx, part, receipt.status, receipt.err)
+			observed := r.readBuiltCandidate(ctx, part, receipt.outcome, receipt.err)
 			if err := r.advance(ctx, part, observed); err != nil {
 				return fmt.Errorf("run Preview part %s: %w", part.result.Part, err)
 			}
@@ -973,18 +973,22 @@ func (r *previewRun) start(ctx context.Context, part *previewPart, id string) (p
 	if process == nil || process.ID == "" {
 		return submitAccepted, true
 	}
-	if _, err = waitPreviewProcess(ctx, r.d.client, process.ID, processUntil, nil); err != nil {
+	outcome, err := waitPreviewProcess(ctx, r.d.client, process.ID, processUntil, nil)
+	if err != nil {
 		var bound *previewWaitBoundError
 		if errors.As(err, &bound) {
 			return r.processBound(ctx, part, "the preview service's start", bound), false
 		}
 		return part.wait(submitUnasked, "could not start the stopped preview service"), false
 	}
+	if outcome != ops.ProcessFinished {
+		return part.wait(submitUnasked, "the stopped preview service's start "+string(outcome)), false
+	}
 	return submitAccepted, true
 }
 
 // readBuiltCandidate reads the service after a terminal process receipt.
-func (r *previewRun) readBuiltCandidate(ctx context.Context, part *previewPart, status string, waitErr error) previewSeen {
+func (r *previewRun) readBuiltCandidate(ctx context.Context, part *previewPart, outcome ops.ProcessOutcome, waitErr error) previewSeen {
 	if waitErr != nil {
 		step := r.report.phase(part.result.Part)
 		if step == "" {
@@ -1002,7 +1006,7 @@ func (r *previewRun) readBuiltCandidate(ctx context.Context, part *previewPart, 
 	}
 	part.svc, part.found = svc, found
 	switch {
-	case found.seen == seenFailed || status == platform.ProcessStatusFailed || status == platform.ProcessStatusCanceled:
+	case found.seen == seenFailed || outcome != ops.ProcessFinished:
 		return seenFailed
 	case found.seen == seenActive:
 		return seenActive
@@ -1380,9 +1384,10 @@ func processUntil(p platform.Process) time.Time {
 }
 
 // waitPreviewProcess waits for process id to end, at most until the time
-// until names for it; the process is read once more before the wait says it
-// still runs, so an end whose push came late is not taken for a stuck one.
-func waitPreviewProcess(ctx context.Context, client ops.ProcessGetter, id string, until func(platform.Process) time.Time, deploy func()) (string, error) {
+// until names for it, and answers how it ended; the process is read once more
+// before the wait says it still runs, so an end whose push came late is not
+// taken for a stuck one.
+func waitPreviewProcess(ctx context.Context, client ops.ProcessGetter, id string, until func(platform.Process) time.Time, deploy func()) (ops.ProcessOutcome, error) {
 	if id == "" {
 		return "", fmt.Errorf("the candidate has no process id")
 	}
@@ -1401,8 +1406,8 @@ func waitPreviewProcess(ctx context.Context, client ops.ProcessGetter, id string
 	if err != nil {
 		return "", err
 	}
-	if !ops.IsProcessLive(process.Status) {
-		return process.Status, nil
+	if outcome := ops.ProcessOutcomeOf(process.Status); outcome.Ended() {
+		return outcome, nil
 	}
 	wait, cancel := context.WithDeadline(ctx, until(*process))
 	defer cancel()
@@ -1418,8 +1423,8 @@ func waitPreviewProcess(ctx context.Context, client ops.ProcessGetter, id string
 			if process, err = read(ctx); err != nil {
 				return "", err
 			}
-			if !ops.IsProcessLive(process.Status) {
-				return process.Status, nil
+			if outcome := ops.ProcessOutcomeOf(process.Status); outcome.Ended() {
+				return outcome, nil
 			}
 			since := processSince(*process)
 			return "", &previewWaitBoundError{process: id, action: process.ActionName, running: time.Since(since),
@@ -1429,7 +1434,7 @@ func waitPreviewProcess(ctx context.Context, client ops.ProcessGetter, id string
 			if len(result.Processes) == 0 {
 				return "", fmt.Errorf("the candidate process was not returned")
 			}
-			return result.Processes[0].Status, nil
+			return ops.ProcessOutcomeOf(result.Processes[0].Status), nil
 		}
 	}
 }

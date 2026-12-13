@@ -75,7 +75,7 @@ func waitMemoryScale(ctx context.Context, client platform.Client, process *platf
 	if err != nil {
 		return fmt.Errorf("wait for scaling: %w", err)
 	}
-	if proc.Status != platform.ProcessStatusFinished {
+	if ProcessOutcomeOf(proc.Status) != ProcessFinished {
 		return fmt.Errorf("scaling process ended %s", proc.Status)
 	}
 	return nil

@@ -106,7 +106,7 @@ func RegisterDelete(srv *mcp.Server, client platform.Client, projectID string, s
 
 		// Best-effort: clean up service meta after successful delete+poll.
 		var recipe string
-		if stateDir != "" && finalProc.Status == statusFinished {
+		if stateDir != "" && ops.ProcessOutcomeOf(finalProc.Status) == ops.ProcessFinished {
 			recipe = forgetStageOfSeveral(stateDir, input.ServiceHostname)
 			if delErr := workflow.DeleteServiceMeta(stateDir, input.ServiceHostname); delErr != nil {
 				fmt.Fprintf(os.Stderr, "zcp: delete service meta %s: %v\n", input.ServiceHostname, delErr)

@@ -151,7 +151,7 @@ const (
 // which): the volume stays — FAILED, still working — until a later delete
 // finds nothing mounting it.
 func VolumeStillMounted(proc *platform.Process) bool {
-	if proc == nil || proc.Status != platform.ProcessStatusFailed || proc.FailReason == nil {
+	if proc == nil || ProcessOutcomeOf(proc.Status) != ProcessFailed || proc.FailReason == nil {
 		return false
 	}
 	reason := *proc.FailReason

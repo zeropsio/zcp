@@ -126,13 +126,9 @@ func waitPreviewImport(ctx context.Context, client platform.Client, hostname str
 			fmt.Sprintf("the import of %s was still running in Zerops: %s", hostname, waited.Message), "")
 	}
 	for _, p := range waited.Processes {
-		if p.FailReason != nil || strings.EqualFold(p.Status, "FAILED") {
-			reason := p.Status
-			if p.FailReason != nil {
-				reason = *p.FailReason
-			}
+		if err := ProcessEndError(p.Status, p.FailReason); err != nil {
 			failed := platform.NewPlatformError(platform.ErrInvalidImportYml,
-				fmt.Sprintf("Zerops failed the import of %s: %s", hostname, reason), "")
+				fmt.Sprintf("Zerops did not finish the import of %s: %v", hostname, err), "")
 			failed.APICode = "importFailed" // Zerops's own answer: a refusal, never a wait
 			return failed
 		}

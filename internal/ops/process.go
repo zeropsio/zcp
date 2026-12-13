@@ -342,7 +342,10 @@ func newestFailedProcessForService(ctx context.Context, client platform.Client, 
 			newest = &procs[i]
 		}
 	}
-	if newest == nil || newest.Status != platform.ProcessStatusFailed {
+	if newest == nil {
+		return nil
+	}
+	if outcome := ProcessOutcomeOf(newest.Status); outcome != ProcessFailed && outcome != ProcessCanceled {
 		return nil
 	}
 	r := toStatusResult(newest)
@@ -391,17 +394,17 @@ func timedOutWait(results []ProcessStatusResult, msg string) *WaitResult {
 	return &WaitResult{Processes: results, Settled: false, TimedOut: true, Message: msg}
 }
 
-// settledMessage flags any FAILED process so the agent never reads "done
-// waiting" as "succeeded".
+// settledMessage flags any process that did not finish so the agent never
+// reads "done waiting" as "succeeded".
 func settledMessage(results []ProcessStatusResult, base string) string {
 	var failed []string
 	for _, r := range results {
-		if r.Status == statusFailed {
-			failed = append(failed, r.ProcessID)
+		if ProcessOutcomeOf(r.Status) != ProcessFinished {
+			failed = append(failed, r.ProcessID+" "+r.Status)
 		}
 	}
 	if len(failed) > 0 {
-		return base + fmt.Sprintf(" WARNING: %d operation(s) FAILED (%s) — check zerops_logs / zerops_events before proceeding.", len(failed), strings.Join(failed, ", "))
+		return base + fmt.Sprintf(" WARNING: %d operation(s) did not finish (%s) — check zerops_logs / zerops_events before proceeding.", len(failed), strings.Join(failed, ", "))
 	}
 	return base
 }

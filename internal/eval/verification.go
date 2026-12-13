@@ -669,7 +669,7 @@ func evaluateNoFailedProcesses(observation platformObservation, runStart time.Ti
 	var observed []string // one "<action> on <service>: <reason> (<id>)" per failed process
 	var messages []string
 	for _, process := range observation.processes {
-		if process.Status != platform.ProcessStatusFailed || !processCreatedAfter(process.Created, runStart) {
+		if ops.ProcessOutcomeOf(process.Status) != ops.ProcessFailed || !processCreatedAfter(process.Created, runStart) {
 			continue
 		}
 		if processOnAllowedService(process, allowFailed) {

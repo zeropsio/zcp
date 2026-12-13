@@ -321,7 +321,7 @@ func reviewVersionOf(head, service, active string, versions []platform.AppVersio
 		}
 		failed := reviewFailedStatus(v.Status)
 		for _, p := range processes {
-			if p.AppVersion != nil && p.AppVersion.ID == v.ID && p.Status == platform.ProcessStatusFailed && reviewTouches(p, service) {
+			if p.AppVersion != nil && p.AppVersion.ID == v.ID && ops.ProcessOutcomeOf(p.Status) == ops.ProcessFailed && reviewTouches(p, service) {
 				failed = true
 			}
 		}

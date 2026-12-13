@@ -160,7 +160,7 @@ func ReactivateAppVersion(
 		return result, nil
 	}
 
-	if final.Status == platform.ProcessStatusFinished {
+	if ProcessOutcomeOf(final.Status) == ProcessFinished {
 		result.Status = platform.BuildStatusDeployed
 		result.Message = fmt.Sprintf("re-activated appVersion %s on %s without a rebuild (stack.deploy.backup)", appVersionID, hostname)
 		return result, nil

@@ -94,11 +94,6 @@ func newLaunchAdmin(ctx context.Context, client platform.Client, state *launchSt
 	return projectAdminClientFactory(launchKey, apiHost, orgID)
 }
 
-// processStatusFinished is the canonical platform.Process success
-// terminal status. Pulled to a constant to satisfy strict-lint
-// (goconst) and centralize the magic string.
-const processStatusFinished = "FINISHED"
-
 // Core-package tier literals (single owner — goconst).
 const (
 	corePackageSerious = "SERIOUS"
@@ -1305,10 +1300,9 @@ func pollImportedServices(ctx context.Context, admin ops.ProcessGetter, state *l
 	return nil
 }
 
-// isProcessSuccess returns true for the platform's success-terminal
-// process status. FINISHED is the canonical success state.
+// isProcessSuccess reports whether the process finished (ops.ProcessOutcome).
 func isProcessSuccess(proc *platform.Process) bool {
-	return proc.Status == processStatusFinished
+	return ops.ProcessOutcomeOf(proc.Status) == ops.ProcessFinished
 }
 
 // launchFinalizeOutcome classifies the result of the shared post-import

@@ -3536,6 +3536,17 @@ a span attribute.
   environment, never `zcli login` (§10.10). The key is sent over SSH's standard input
   (`IFS= read -r ZEROPS_TOKEN && export ZEROPS_TOKEN && exec zcli push …`), so it is on no command
   line; it sits in zcli's environment, readable by the same user, for the push's duration.
+- A Zerops process is read as one outcome, once (`ops.ProcessOutcomeOf`): pending, running,
+  rolling back or canceling is running; `FINISHED` is finished; `FAILED` failed; `CANCELED`
+  canceled; any other status is unknown. Only finished is success: a step that waited on a
+  process (a pool's sleep, a preview's wake, start, stop or delete, a review build, a stage
+  check, an import) treats failed, canceled and unknown as not done, and a pool whose stop did
+  not finish keeps its leases mounted. Unknown is never read as ended, so a wait on it ends at its
+  bound. The platform adapter writes the API's `DONE` as `FINISHED` and `CANCELLED` as
+  `CANCELED`, and the process push is subscribed with `CANCELED`, the status a canceled
+  process is pushed with (`TestProcessOutcome_BWOutcome_EveryStatusReadsAsOneOutcome`,
+  `TestPoolSleep_LPSleepUnfinished_AStopThatDoesNotFinishPutsTheLeasesBack`,
+  `TestPreviewPass_MRWakeStart_AWakeWhoseStartDidNotFinishIsWorkedAgain`).
 
 ### 3.11 The Chief
 

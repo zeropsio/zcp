@@ -132,7 +132,7 @@ func RedeployLastAppVersion(
 		return result, nil
 	}
 
-	if final.Status == platform.ProcessStatusFinished {
+	if ProcessOutcomeOf(final.Status) == ProcessFinished {
 		result.Status = platform.BuildStatusDeployed
 		result.Message = fmt.Sprintf("Successfully redeployed the built artifact to %s.", hostname)
 		return result, nil

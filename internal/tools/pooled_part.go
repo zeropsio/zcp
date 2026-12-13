@@ -1082,8 +1082,16 @@ func (b *pooledBirth) importParts(ctx context.Context, parts []pooledPlanPart, d
 	if len(waitFor) > 0 {
 		b.progress.say("waiting for " + strings.Join(created, ", "))
 		begun := time.Now()
-		_, err := ops.WaitProcesses(ctx, d.batch.client, waitFor, b.progress.callback())
+		waited, err := ops.WaitProcesses(ctx, d.batch.client, waitFor, b.progress.callback())
 		b.timings.DependenciesMs = time.Since(begun).Milliseconds()
+		if err == nil && waited.TimedOut {
+			err = errors.New(waited.Message)
+		}
+		for i := 0; err == nil && i < len(waited.Processes); i++ {
+			if endErr := ops.ProcessEndError(waited.Processes[i].Status, waited.Processes[i].FailReason); endErr != nil {
+				err = fmt.Errorf("process %s: %w", waited.Processes[i].ProcessID, endErr)
+			}
+		}
 		if err != nil {
 			return platform.NewPlatformError(platform.ErrAPIError,
 				fmt.Sprintf("The plan's %s did not finish creating: %v.", strings.Join(created, ", "), err),

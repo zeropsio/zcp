@@ -710,7 +710,7 @@ func (m *Mock) CancelProcess(_ context.Context, processID string) (*Process, err
 	if !ok {
 		return nil, NewPlatformError(ErrProcessNotFound, fmt.Sprintf("mock: process %s not found", processID), "Check process ID")
 	}
-	p.Status = statusCancelled
+	p.Status = ProcessStatusCanceled
 	return p, nil
 }
 

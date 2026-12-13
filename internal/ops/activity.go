@@ -127,25 +127,15 @@ func liveOpFromProcess(p platform.Process) LiveOp {
 	return LiveOp{Action: action, Status: status, ProcessID: p.ID}
 }
 
-// IsProcessLive reports whether a process is non-terminal (still in flight):
-// PENDING, RUNNING, ROLLBACKING, or CANCELING. This is the busy-truth for
-// activity detection AND the poll-loop terminal check (PollProcess). It is
-// DELIBERATELY BROADER than ops.isProcessCancelable (PENDING/RUNNING only —
-// cancel-eligibility): a service mid-rollback or mid-cancel is still busy and
-// still being polled, but you cannot re-cancel an already-CANCELING process. The
-// terminal set (FINISHED/FAILED/CANCELED) and any unknown status
-// return false — unknown fails OPEN (degrade to activity-blind, never deadlock).
-// Mirrors the SDK ProcessStatusEnum non-terminal members.
+// IsProcessLive reports whether a process has not ended (ProcessOutcome):
+// in flight, or a status zcp does not know, which is never read as over. This
+// is the busy-truth for activity detection AND the poll-loop terminal check
+// (PollProcess). It is DELIBERATELY BROADER than ops.isProcessCancelable
+// (PENDING/RUNNING only — cancel-eligibility): a service mid-rollback or
+// mid-cancel is still busy and still being polled, but you cannot re-cancel an
+// already-CANCELING process. A wait on an unknown status ends at its bound.
 func IsProcessLive(status string) bool {
-	switch status {
-	case platform.ProcessStatusPending,
-		platform.ProcessStatusRunning,
-		platform.ProcessStatusRollbacking,
-		platform.ProcessStatusCanceling:
-		return true
-	default:
-		return false
-	}
+	return !ProcessOutcomeOf(status).Ended()
 }
 
 // isAppVersionInProgress reports whether an appVersion status is a live

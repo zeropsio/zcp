@@ -860,7 +860,7 @@ func settlePoolEnvWrites(ctx context.Context, client platform.Client, ids []stri
 		return "the pool's env writes are still settling; call the flow again in a moment."
 	}
 	for _, p := range res.Processes {
-		if p.Status != platform.ProcessStatusFinished {
+		if ProcessOutcomeOf(p.Status) != ProcessFinished {
 			return fmt.Sprintf("a write's process on the pool ended %s; call the step again.", p.Status)
 		}
 	}

@@ -349,8 +349,13 @@ func SleepPool(ctx context.Context, d LeaseDeps, svc *platform.ServiceStack, qui
 		return PoolSlept{}, fmt.Errorf("stop pool %s: %w", pool, err)
 	}
 	if process != nil && process.ID != "" {
-		if _, err := PollProcess(ctx, d.Client, process.ID, nil); err != nil {
-			fmt.Fprintf(os.Stderr, "[zcp] pool %s: could not see its stop end: %v\n", pool, err)
+		ended, err := PollProcess(ctx, d.Client, process.ID, nil)
+		if err == nil {
+			err = ProcessEndError(ended.Status, ended.FailReason)
+		}
+		if err != nil {
+			remount()
+			return PoolSlept{Why: fmt.Sprintf("its stop %s did not finish (%v)", process.ID, err)}, nil
 		}
 	}
 	for _, rec := range records {

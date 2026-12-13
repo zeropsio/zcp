@@ -305,7 +305,7 @@ func HoldDevAtOneContainer(ctx context.Context, client platform.Client, projectI
 		if err != nil {
 			return hold, fmt.Errorf("hold %s at one container: %w", hostname, err)
 		}
-		if proc.Status != platform.ProcessStatusFinished {
+		if ProcessOutcomeOf(proc.Status) != ProcessFinished {
 			return hold, fmt.Errorf("hold %s at one container: scaling process %s ended %s", hostname, proc.ID, proc.Status)
 		}
 	}

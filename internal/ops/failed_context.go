@@ -171,7 +171,7 @@ func LatestFailedAppVersionContext(
 func failedBuildProcessForStack(processes []platform.ProcessEvent, serviceStackID string) bool {
 	for i := range processes {
 		p := processes[i]
-		if p.Status != platform.ProcessStatusFailed || p.ActionName != actionStackBuild {
+		if ProcessOutcomeOf(p.Status) != ProcessFailed || p.ActionName != actionStackBuild {
 			continue
 		}
 		for _, ref := range p.ServiceStacks {

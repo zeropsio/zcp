@@ -132,7 +132,7 @@ func BoxRegionWarnings(content, filePath string, procs []ImportProcessOutput) []
 	var out []string
 	warned := map[string]bool{}
 	for _, p := range procs {
-		if !boxes[p.Service] || warned[p.Service] || p.Status != platform.ProcessStatusFailed ||
+		if !boxes[p.Service] || warned[p.Service] || ProcessOutcomeOf(p.Status) != ProcessFailed ||
 			p.FailReason == nil || !strings.Contains(*p.FailReason, boxCapacityMessage) {
 			continue
 		}

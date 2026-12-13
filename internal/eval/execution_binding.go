@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
@@ -179,11 +180,7 @@ func assertFreshTarget(ctx context.Context, client platform.Client, projectID st
 		return fmt.Errorf("fresh-target process read: %w", err)
 	}
 	for _, proc := range processes {
-		switch proc.Status {
-		case platform.ProcessStatusPending, platform.ProcessStatusRunning, platform.ProcessStatusRollbacking, platform.ProcessStatusCanceling:
-			if isAllowedServiceProcess(proc, allowed) {
-				continue
-			}
+		if ops.IsProcessLive(proc.Status) && !isAllowedServiceProcess(proc, allowed) {
 			return fmt.Errorf("target is not fresh: live process %s (%s)", proc.ID, proc.Status)
 		}
 	}

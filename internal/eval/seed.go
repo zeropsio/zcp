@@ -190,10 +190,7 @@ func waitProcessRunning(ctx context.Context, client platform.Client, processID s
 		if err != nil {
 			return fmt.Errorf("poll build process %s: %w", processID, err)
 		}
-		switch proc.Status {
-		case platform.ProcessStatusRunning:
-			return nil
-		case platform.ProcessStatusFinished, platform.ProcessStatusFailed, platform.ProcessStatusCanceled:
+		if proc.Status == platform.ProcessStatusRunning || ops.ProcessOutcomeOf(proc.Status).Ended() {
 			return nil
 		}
 		if time.Now().After(deadline) {
@@ -277,8 +274,7 @@ func pollProcessSettled(ctx context.Context, client platform.Client, processID s
 			if err != nil {
 				return fmt.Errorf("poll process %s: %w", processID, err)
 			}
-			switch proc.Status {
-			case platform.ProcessStatusFinished, platform.ProcessStatusFailed, platform.ProcessStatusCanceled:
+			if ops.ProcessOutcomeOf(proc.Status).Ended() {
 				return nil
 			}
 		}

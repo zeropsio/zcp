@@ -161,6 +161,35 @@ func TestPoolSleep_LPPoolSleep_AQuietPoolUnmountsThenStops(t *testing.T) {
 	}
 }
 
+// witness: internal/ops/pool_sleep.go | err = ProcessEndError(ended.Status, ended.FailReason) → _ = ended
+func TestPoolSleep_LPSleepUnfinished_AStopThatDoesNotFinishPutsTheLeasesBack(t *testing.T) {
+	t.Parallel()
+	for _, status := range []string{platform.ProcessStatusFailed, platform.ProcessStatusCanceled} {
+		t.Run(status, func(t *testing.T) {
+			t.Parallel()
+			pf, client := newPoolSleepFixture(t, platform.ServiceStatusActive)
+			client.WithProcess(&platform.Process{ID: "proc-stop-svc-pool", Status: status})
+			svc, err := client.GetService(context.Background(), "svc-pool")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var out PoolSlept
+			synctest.Test(t, func(t *testing.T) {
+				out, err = SleepPool(context.Background(), pf.deps, svc, parkNow.Add(-30*time.Minute))
+			})
+			if err != nil {
+				t.Fatalf("SleepPool: %v", err)
+			}
+			if out.Slept || out.Why == "" {
+				t.Errorf("a %s stop answered slept %t (%q), want not slept with why", status, out.Slept, out.Why)
+			}
+			if pf.mounter.states["/var/www/devpool-3"] != platform.MountStateActive {
+				t.Errorf("after a %s stop /var/www/devpool-3 is not mounted again: the pool runs on with its leases unmounted", status)
+			}
+		})
+	}
+}
+
 // witness: internal/ops/pool_limits.go | cause = &poolAsleepError{pool: pool, err: cause} → _ = pool
 // witness: internal/ops/pool_limits.go | return status == platform.ServiceStatusStopped || status == "STOPPING" → return status == platform.ServiceStatusStopped
 func TestLeaseCheck_LPAsleep_AStoppedPoolSleepsAndNothingElseDoes(t *testing.T) {

@@ -113,7 +113,7 @@ func standupRowOf(in StandupRowInput, leasable bool) mate.StandupRow {
 // cut off: one exists, it is not active, and its process did not finish (a
 // failed one is versionFailed's).
 func buildInFlight(in StandupRowInput) bool {
-	return in.AppVersionID != "" && in.AppVersionStatus != statusActive && in.ProcessStatus != platform.ProcessStatusFinished
+	return in.AppVersionID != "" && in.AppVersionStatus != statusActive && ProcessOutcomeOf(in.ProcessStatus) != ProcessFinished
 }
 
 // versionFailed reports a version or its build-and-deploy process that ended
@@ -124,7 +124,8 @@ func versionFailed(versionStatus, processStatus string) bool {
 		buildStatusValidationFailed, appVersionStatusCancelled:
 		return true
 	}
-	return processStatus == statusFailed || processStatus == statusCanceled
+	outcome := ProcessOutcomeOf(processStatus)
+	return outcome == ProcessFailed || outcome == ProcessCanceled
 }
 
 // The app-version statuses beyond platform's build constants that end a
@@ -157,7 +158,7 @@ func failedVersionVerdict(in StandupRowInput, leasable bool) (cause, next string
 	case appVersionStatusCancelled:
 		return "The setup deploy was canceled.", rerunStep
 	default:
-		if in.ProcessStatus == statusCanceled {
+		if ProcessOutcomeOf(in.ProcessStatus) == ProcessCanceled {
 			return "The setup deploy was canceled.", rerunStep
 		}
 		cause = "The build and deploy did not finish."

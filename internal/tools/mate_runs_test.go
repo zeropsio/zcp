@@ -668,3 +668,38 @@ func patchedRead(read hq.MateRead) hq.MateRead {
 	patched, _ := read.Delivered(hq.MateDelivery{Type: hq.DeliveryMerged, Repo: "api", Sha: hqtest.PreviewHead}, nil)
 	return patched
 }
+
+// witness: internal/tools/preview_pass.go | if i >= 0 && failed[wakes[i].Number] { → if i >= 0 && false {
+// witness: internal/tools/preview_pass.go | say(svc.ID, fmt.Sprintf("%s's %s %s", svc.Name, verb, outcome)) → _ = verb
+func TestPreviewPass_MRWakeStart_AWakeWhoseStartDidNotFinishIsWorkedAgain(t *testing.T) {
+	t.Parallel()
+	preview := func(name string, number int) ops.PreviewService {
+		svc := runsTestService(name, 3000, "v-"+name)
+		svc.Status = platform.ServiceStatusStopped
+		return ops.PreviewService{Service: svc, Mark: topology.PreviewMark{Number: number, Part: "apistage", Role: topology.PreviewChanged}}
+	}
+	previews := []ops.PreviewService{preview("apic15", 15), preview("webc15", 15), preview("apic16", 16)}
+	starts := []platform.ServiceStack{previews[0].Service, previews[1].Service, previews[2].Service}
+	mock := platform.NewMock().
+		WithProcess(&platform.Process{ID: "start-apic15", Status: platform.ProcessStatusFinished}).
+		WithProcess(&platform.Process{ID: "start-webc15", Status: platform.ProcessStatusFailed}).
+		WithProcess(&platform.Process{ID: "start-apic16", Status: platform.ProcessStatusFinished})
+	d := devGitDeps{client: mock}
+	start := func(_ context.Context, id string) (*platform.Process, error) {
+		for _, svc := range starts {
+			if svc.ID == id {
+				return &platform.Process{ID: "start-" + svc.Name, Status: platform.ProcessStatusPending}, nil
+			}
+		}
+		return nil, fmt.Errorf("no service %s", id)
+	}
+	lines, unstarted := previewProcesses(t.Context(), d, starts, "start", start, nil)
+	wakes := []hq.MateWake{{Delivery: "w1", Number: 15}, {Delivery: "w2", Number: 16}}
+	done := previewWakesDone([]string{"w1", "w2"}, wakes, previews, unstarted)
+	if want := []string{"w2"}; !slices.Equal(done, want) {
+		t.Errorf("wakes done %v, want %v: a wake whose start failed is worked again by the next pass", done, want)
+	}
+	if len(lines) != 1 || !strings.Contains(lines[0], "webc15") {
+		t.Errorf("the pass said %q, want one line naming webc15's start", lines)
+	}
+}

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/zeropsio/zcp/internal/eval"
+	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
@@ -1086,7 +1087,7 @@ func creationPhaseFailure(ctx context.Context, client PlatformClient, projectID 
 		return "", "", false
 	}
 	for _, p := range processes {
-		if p.Status != platform.ProcessStatusFailed || !isCreationPhaseAction(p.ActionName) || !referencesControlServiceOrProject(p.ServiceStacks) {
+		if ops.ProcessOutcomeOf(p.Status) != ops.ProcessFailed || !isCreationPhaseAction(p.ActionName) || !referencesControlServiceOrProject(p.ServiceStacks) {
 			continue
 		}
 		reason := ""

@@ -12,6 +12,18 @@ import (
 // statusCancelled is the API status string for cancelled operations.
 const statusCancelled = "CANCELLED"
 
+// processStatus is a process status as zcp reads it: the API's DONE is
+// FINISHED and its CANCELLED is CANCELED, once here for every process read.
+func processStatus(status string) string {
+	switch status {
+	case "DONE":
+		return ProcessStatusFinished
+	case statusCancelled:
+		return ProcessStatusCanceled
+	}
+	return status
+}
+
 // stringNullValue extracts the underlying string from a types.StringNull,
 // returning "" when the value is null. SDK v1.0.20 changed several scalar
 // fields (e.g. ServiceStack.Mode) from pointer-to-enum to types.StringNull;
@@ -29,13 +41,7 @@ func stringNullValue(s types.StringNull) string {
 // ---------------------------------------------------------------------------
 
 func mapProcess(p output.Process) Process {
-	status := p.Status.String()
-	switch status {
-	case "DONE":
-		status = "FINISHED"
-	case statusCancelled:
-		status = "CANCELED"
-	}
+	status := processStatus(p.Status.String())
 
 	serviceStacks := make([]ServiceStackRef, 0, len(p.ServiceStacks))
 	for _, ss := range p.ServiceStacks {

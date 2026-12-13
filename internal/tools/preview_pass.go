@@ -226,27 +226,50 @@ func previewWakes(read hq.MateRead, wakes []hq.MateWake, worked map[string]bool,
 	return start, drafts, works, waits
 }
 
+// previewWakesDone are the deliveries among works whose wake is done: none
+// of its change's previews is among unstarted, whose start did not finish, so
+// a wake whose start failed is worked again by the next pass.
+func previewWakesDone(works []string, wakes []hq.MateWake, previews []ops.PreviewService, unstarted []string) []string {
+	failed := map[int]bool{}
+	for _, preview := range previews {
+		if slices.Contains(unstarted, preview.Service.ID) {
+			failed[preview.Mark.Number] = true
+		}
+	}
+	var done []string
+	for _, delivery := range works {
+		i := slices.IndexFunc(wakes, func(w hq.MateWake) bool { return w.Delivery == delivery })
+		if i >= 0 && failed[wakes[i].Number] {
+			continue
+		}
+		done = append(done, delivery)
+	}
+	return done
+}
+
 // previewProcesses asks act (verb) of every service at once, calls asked
 // (when set) once every ask returned, and waits for the processes to end.
-// It answers what it could not do.
+// It answers what it could not do, and the ids of the services whose verb
+// did not finish: its ask refused, its process failed, canceled or not seen
+// to end.
 func previewProcesses(ctx context.Context, d devGitDeps, services []platform.ServiceStack, verb string,
-	act func(context.Context, string) (*platform.Process, error), asked func()) []string {
+	act func(context.Context, string) (*platform.Process, error), asked func()) (lines, unfinished []string) {
 	var (
 		mu    sync.Mutex
-		lines []string
 		group sync.WaitGroup
 	)
-	say := func(line string) {
+	say := func(id, line string) {
 		mu.Lock()
 		defer mu.Unlock()
 		lines = append(lines, line)
+		unfinished = append(unfinished, id)
 	}
 	processes := make([]*platform.Process, len(services))
 	for i, svc := range services {
 		group.Go(func() {
 			process, err := act(ctx, svc.ID)
 			if err != nil {
-				say(fmt.Sprintf("could not %s %s: %v", verb, svc.Name, err))
+				say(svc.ID, fmt.Sprintf("could not %s %s: %v", verb, svc.Name, err))
 				return
 			}
 			processes[i] = process
@@ -261,14 +284,19 @@ func previewProcesses(ctx context.Context, d devGitDeps, services []platform.Ser
 			continue
 		}
 		group.Go(func() {
-			if _, err := waitPreviewProcess(ctx, d.client, process.ID, processUntil, nil); err != nil {
-				say(fmt.Sprintf("could not see %s's %s end: %v", services[i].Name, verb, err))
+			svc := services[i]
+			outcome, err := waitPreviewProcess(ctx, d.client, process.ID, processUntil, nil)
+			switch {
+			case err != nil:
+				say(svc.ID, fmt.Sprintf("could not see %s's %s end: %v", svc.Name, verb, err))
+			case outcome != ops.ProcessFinished:
+				say(svc.ID, fmt.Sprintf("%s's %s %s", svc.Name, verb, outcome))
 			}
 		})
 	}
 	group.Wait()
 	slices.Sort(lines)
-	return lines
+	return lines, unfinished
 }
 
 // previewPass makes the project match one read of the Mate's state: each
@@ -334,8 +362,12 @@ func previewPass(ctx context.Context, d devGitDeps, read hq.MateRead, wakes []hq
 		}
 		acted = true
 		if process != nil && process.ID != "" {
-			if _, err := waitPreviewProcess(ctx, d.client, process.ID, processUntil, nil); err != nil {
+			outcome, err := waitPreviewProcess(ctx, d.client, process.ID, processUntil, nil)
+			switch {
+			case err != nil:
 				lines = append(lines, fmt.Sprintf("could not see %s's stop or delete end: %v", svc.Name, err))
+			case outcome != ops.ProcessFinished:
+				lines = append(lines, fmt.Sprintf("%s's stop or delete %s", svc.Name, outcome))
 			}
 		}
 	}
@@ -344,8 +376,11 @@ func previewPass(ctx context.Context, d devGitDeps, read hq.MateRead, wakes []hq
 	if previewsErr == nil {
 		start, drafts, works, waits := previewWakes(read, wakes, worked, previews)
 		lines = append(lines, waits...)
+		var unstarted []string
 		if len(start) > 0 {
-			lines = append(lines, previewProcesses(ctx, d, start, "start", d.client.StartService, published)...)
+			var said []string
+			said, unstarted = previewProcesses(ctx, d, start, "start", d.client.StartService, published)
+			lines = append(lines, said...)
 		}
 		var pools []string
 		for _, branch := range drafts {
@@ -364,7 +399,7 @@ func previewPass(ctx context.Context, d devGitDeps, read hq.MateRead, wakes []hq
 			lines = append(lines, ops.WakePools(ctx, d.leaseDeps(), pools)...)
 		}
 		acted = acted || len(start) > 0 || len(pools) > 0
-		for _, id := range works {
+		for _, id := range previewWakesDone(works, wakes, previews, unstarted) {
 			worked[id] = true
 		}
 	}
@@ -458,8 +493,12 @@ func (s mainStage) keepOnMain(ctx context.Context, d devGitDeps, source ops.Depl
 	if result.ProcessID == "" {
 		return "", ""
 	}
-	if _, err := waitPreviewProcess(ctx, d.client, result.ProcessID, processUntil, nil); err != nil {
+	outcome, err := waitPreviewProcess(ctx, d.client, result.ProcessID, processUntil, nil)
+	switch {
+	case err != nil:
 		return "", fmt.Sprintf("could not see main's deploy %s end: %v", result.ProcessID, err)
+	case outcome != ops.ProcessFinished:
+		return "", fmt.Sprintf("main's deploy %s to %s %s", result.ProcessID, hostname, outcome)
 	}
 	return "", ""
 }

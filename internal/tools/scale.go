@@ -157,12 +157,12 @@ func RegisterScale(srv *mcp.Server, client platform.Client, projectID string, rt
 			result.NextActions = nextActionScaleSuccess
 			// Only a change that landed is read back and is the recipe's
 			// business: a failed or canceled process changed nothing.
-			if result.Process == nil || result.Process.Status == platform.ProcessStatusFinished {
+			if result.Process == nil || ops.ProcessOutcomeOf(result.Process.Status) == ops.ProcessFinished {
 				if err := ops.ReadBackScale(ctx, client, result); err != nil {
 					result.Message = err.Error()
 				}
 			}
-			if steer != nil && result.Process != nil && result.Process.Status == platform.ProcessStatusFinished {
+			if steer != nil && result.Process != nil && ops.ProcessOutcomeOf(result.Process.Status) == ops.ProcessFinished {
 				resp.GroupRecipe = steer(ctx, input.ServiceHostname)
 			}
 		}

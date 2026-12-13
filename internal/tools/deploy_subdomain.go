@@ -233,7 +233,7 @@ func enablePublicSubdomain(ctx context.Context, client platform.Client, projectI
 			return nil, fmt.Errorf("wait for subdomain enable: %w", err)
 		}
 	}
-	if process.Status != platform.ProcessStatusFinished {
+	if ops.ProcessOutcomeOf(process.Status) != ops.ProcessFinished {
 		return nil, fmt.Errorf("subdomain enable ended %s", process.Status)
 	}
 	return result, nil

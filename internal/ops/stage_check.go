@@ -129,12 +129,8 @@ func DeleteStageCheck(ctx context.Context, client platform.Client, svc platform.
 		return fmt.Errorf("delete the stage check %s: Zerops's process %s was still running: %s", svc.Name, process.ID, waited.Message)
 	}
 	for _, p := range waited.Processes {
-		if p.FailReason != nil || strings.EqualFold(p.Status, "FAILED") {
-			reason := p.Status
-			if p.FailReason != nil {
-				reason = *p.FailReason
-			}
-			return fmt.Errorf("delete the stage check %s: Zerops's process %s failed: %s", svc.Name, process.ID, reason)
+		if err := ProcessEndError(p.Status, p.FailReason); err != nil {
+			return fmt.Errorf("delete the stage check %s: Zerops's process %s did not finish: %w", svc.Name, process.ID, err)
 		}
 	}
 	return nil

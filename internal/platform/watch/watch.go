@@ -70,10 +70,12 @@ func (s Stream) subscription() (entity, mode string, terms []searchTerm, event E
 	case ServiceUpdate:
 		return "service-stack", "updateStream", nil, EventServiceChanged
 	case ProcessUpdate:
-		// The frontend's process filter, with the failed and cancelled ends
-		// added so a process's every end is pushed.
+		// The frontend's process filter, with the failed and canceled ends
+		// added so a process's every end is pushed. A process ends as
+		// CANCELED: a push filtered on CANCELLED never arrives (recorded on a
+		// test organisation's canceled service create, 2026-12-13).
 		return "process", "updateStream", []searchTerm{
-			{Name: "status", Operator: "in", Value: []string{"PENDING", "RUNNING", "FINISHED", "FAILED", "CANCELLED"}},
+			{Name: "status", Operator: "in", Value: []string{"PENDING", "RUNNING", "FINISHED", "FAILED", "CANCELED"}},
 			{Name: "executorTag", Operator: "ne", Value: "L7_MASTER"},
 		}, EventProcessChanged
 	case ServiceList:

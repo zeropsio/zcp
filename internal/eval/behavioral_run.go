@@ -18,6 +18,7 @@ import (
 
 	"github.com/zeropsio/zcp/internal/capture"
 	initcmd "github.com/zeropsio/zcp/internal/init"
+	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
 )
@@ -943,8 +944,7 @@ func livePIDsAfter(observation platformObservation, startedAt time.Time) []strin
 		if !processCreatedAfter(process.Created, startedAt) {
 			continue
 		}
-		switch process.Status {
-		case platform.ProcessStatusPending, platform.ProcessStatusRunning, platform.ProcessStatusRollbacking, platform.ProcessStatusCanceling:
+		if ops.IsProcessLive(process.Status) {
 			ids = append(ids, process.ID)
 		}
 	}
