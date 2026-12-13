@@ -344,6 +344,12 @@ zcp and Mate, rollback marks, dev pin, pending requests), runs `mate-boot instal
 `/usr/local/bin/zcp` and wakes the loader. A zcp without the files, files that do not verify or a
 step that fails before the units are retired leave today's updater running.
 
+It crosses only when HQ opens the crossing for the Mate's organisation: `GET <origin>/api/mate/crossing`
+with the project key answers `{"cross":true|false}`. Off, no answer or an error keeps today's updater,
+which asks again at its next run. `sudo zcp cross-loader --reinstall` on a crossed container re-runs
+`mate-boot install --from` the carried files in the same transient unit (checked, idempotent, units
+rewritten, the serving slot untouched) and wakes the loader; on an uncrossed one it refuses.
+
 ## The updater seam
 
 zcp updates zcp and the Mate in place with one unit, `zcp-update.service` (`docs/spec-mate.md`

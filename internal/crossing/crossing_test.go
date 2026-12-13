@@ -248,3 +248,32 @@ func TestBuildImport_CrossImportTime_UndatedMarkTakesNow(t *testing.T) {
 		}
 	}
 }
+
+// witness: internal/crossing/crossing.go | 	if !h.Store.Crossed() { → 	if false {
+func TestReinstall_CrossReinstall_InstallAndWakeOnly(t *testing.T) {
+	w := newWorld(t)
+	if err := Reinstall(context.Background(), w.host, carriedAssets(t)); !errors.Is(err, ErrNotCrossed) || len(w.cmds) != 0 {
+		t.Fatalf("uncrossed: err %v cmds %v, want ErrNotCrossed and no command", err, w.cmds)
+	}
+	if err := os.MkdirAll(w.host.Store.Dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(w.host.Store.StatePath(), []byte(`{"schema":1}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := Reinstall(context.Background(), w.host, carriedAssets(t)); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"mate-boot install --from " + w.host.StageDir, "systemctl start --no-block " + loader.WakeUnit}
+	if !slices.Equal(w.cmds, want) {
+		t.Fatalf("commands %v, want %v", w.cmds, want)
+	}
+	if _, err := os.Stat(w.host.Store.ImportPath()); err == nil {
+		t.Error("a reinstall wrote import.json")
+	}
+	for _, f := range []string{BootFile, LoaderFile, ReleaseFile} {
+		if _, err := os.Stat(filepath.Join(w.host.StageDir, f)); err != nil {
+			t.Errorf("staged %s: %v", f, err)
+		}
+	}
+}
