@@ -71,6 +71,8 @@ const (
 	OutcomeCommitted = "committed"
 	OutcomeFailed    = "failed"
 	OutcomeWaiting   = "waiting"
+	// OutcomeHeld is a hold-local done: the run stopped the server and keeps it stopped.
+	OutcomeHeld = "held"
 )
 
 // Committed is one component's committed version.

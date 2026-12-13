@@ -115,6 +115,16 @@ func TestVerdict_LdrVerdict_ByReceipt(t *testing.T) {
 	}
 }
 
+// witness: internal/loader/request.go | 		return ExitCommitted, "held: " + strings.Join(held, "; "), true → 		return ExitUndecided, "held: " + strings.Join(held, "; "), true
+func TestVerdict_LdrHeld_Success(t *testing.T) {
+	t.Parallel()
+	st := State{Schema: 1, Receipts: []Receipt{{ID: "h", Kind: KindHoldLocal, Done: true, Outcomes: map[string]Outcome{"mate": {State: OutcomeHeld, Why: "server stopped for local work"}}}}}
+	code, line, done := Verdict(st, "h")
+	if code != ExitCommitted || !done || line != "held: server stopped for local work" {
+		t.Fatalf("got %d done=%v %q, want 0 done held: server stopped for local work", code, done, line)
+	}
+}
+
 // witness: internal/loader/request.go | 	if d < 0 || d > PinMax { → 	if d < 0 {
 func TestPin_LdrPin_DefaultAndBound(t *testing.T) {
 	t.Parallel()
