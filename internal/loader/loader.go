@@ -89,36 +89,32 @@ type Outcome struct {
 	At      string `json:"at,omitempty"`
 }
 
-// Receipt is the loader's answer to a request by its id.
+// Receipt is one request with the loader's answer, by its id (C2 "requests").
 type Receipt struct {
 	ID       string             `json:"id"`
 	Kind     string             `json:"kind"`
-	Done     bool               `json:"done"`
-	Outcomes map[string]Outcome `json:"outcomes"`
+	Targets  []string           `json:"targets"`
 	At       string             `json:"at"`
+	Done     bool               `json:"done"`
+	Outcomes map[string]Outcome `json:"outcome"`
 }
 
-// Policy is the organisation's update policy as HQ last answered it.
-type Policy struct {
-	State    string `json:"state"`
-	Revision int    `json:"revision"`
-}
-
-// State is state.json, the public projection (C2).
+// State is state.json, the public projection (C2), as the loader's run writes it.
 type State struct {
-	Schema       int                  `json:"schema"`
-	Committed    map[string]Committed `json:"committed"`
-	Phase        string               `json:"phase"`
-	Attempt      json.RawMessage      `json:"attempt,omitempty"`
-	ZCPGen       int                  `json:"zcpGen"`
-	Receipts     []Receipt            `json:"receipts"`
-	Waiting      map[string]string    `json:"waiting,omitempty"`
-	Policy       Policy               `json:"policy"`
-	LastAsk      string               `json:"lastAsk,omitempty"`
-	LastAskError string               `json:"lastAskError,omitempty"`
-	LastDiscover string               `json:"lastDiscovery,omitempty"`
-	Capabilities map[string][]string  `json:"capabilities,omitempty"`
-	Pin          *PinState            `json:"pin,omitempty"`
+	Schema        int                  `json:"schema"`
+	Phase         string               `json:"phase"`
+	Committed     map[string]Committed `json:"committed"`
+	ZCPGeneration int64                `json:"zcpGeneration"`
+	Available     map[string]string    `json:"available,omitempty"`
+	// Policy is hold, auto, pool or unknown: the organisation's policy as HQ last answered it.
+	Policy       string              `json:"policy"`
+	LastAsk      string              `json:"lastAsk,omitempty"`
+	LastAskError string              `json:"lastAskError,omitempty"`
+	LastDiscover string              `json:"lastDiscovery,omitempty"`
+	Waiting      map[string]string   `json:"waiting,omitempty"`
+	Receipts     []Receipt           `json:"requests"` // newest last
+	Capabilities map[string][]string `json:"capabilities,omitempty"`
+	Pin          *PinState           `json:"pin"`
 }
 
 // PinState is a pin the loader holds (C2): no automatic update until Until.
