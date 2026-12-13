@@ -923,7 +923,7 @@ func TestStatus_NamesNoCredentialOfTheCheckoutsOrigin(t *testing.T) {
 	if strings.Contains(text, secret) {
 		t.Errorf("status names the token:\n%s", text)
 	}
-	if want := "checkoutOrigin=https://***@github.com/acme/app"; !strings.Contains(text, want) {
+	if want := "checkoutOrigin=https://github.com/acme/app"; !strings.Contains(text, want) {
 		t.Errorf("status lacks %q:\n%s", want, text)
 	}
 }
