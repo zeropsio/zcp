@@ -329,6 +329,10 @@ and asks nobody for versions:
 - `zcp capabilities --json` prints `{"contract":N,"capabilities":[…]}`, the same list `mate status`
   reports; the release workflow signs it into zcp's manifest and the loader publishes the committed
   zcp's list in `state.json`.
+- `zcp work` is `zcp-work.service`: the side work `service start mate` ran beside the server (status
+  file, the Mate's state watch, previews, pools, dev git, stand-up), without a server. It says
+  `READY=1` once constructed; under `ZCP_WORK_HOLD=1` it starts nothing until
+  `/run/mate-loader/zcp-release` exists.
 - `zcp mate status` reads the committed pair and the updater key (status protocol 2) from
   `state.json`; an unreadable `state.json` is its `error`, never an empty install.
 
