@@ -568,11 +568,12 @@ func TestDevelopStart_SaysHowEachRepositorysCodeIsKept(t *testing.T) {
 	t.Parallel()
 	const github = "https://github.com/acme/app"
 	for _, tc := range []struct {
-		name   string
-		origin *hq.RepoOrigin
-		record workflow.HQOrigin
-		want   []string
-		never  []string
+		name     string
+		origin   *hq.RepoOrigin
+		archived bool
+		record   workflow.HQOrigin
+		want     []string
+		never    []string
 	}{
 		{
 			name: "kept on GitHub", origin: &hq.RepoOrigin{URL: github, Mode: hq.OriginOnGitHub},
@@ -586,6 +587,15 @@ func TestDevelopStart_SaysHowEachRepositorysCodeIsKept(t *testing.T) {
 				"Never push to GitHub — HQ alone does, and `zcp git` refuses it",
 			},
 			never: []string{"remote add", "set-url origin", "--fill", "own shell", "never over ssh", "its checkout's origin is GitHub"},
+		},
+		{
+			name: "kept on GitHub, archived there", origin: &hq.RepoOrigin{URL: github, Mode: hq.OriginOnGitHub}, archived: true,
+			record: workflow.HQOrigin{Mode: hq.OriginOnGitHub, URL: github},
+			want: []string{
+				"appdev: its code is on GitHub at " + github + ", which HQ does not mirror now: the repository is archived on GitHub; a person unarchives it there, or disconnects it in Mate",
+				"never push to GitHub",
+			},
+			never: []string{"which HQ mirrors,", "HQ alone puts that branch on GitHub"},
 		},
 		{
 			name: "followed", origin: &hq.RepoOrigin{URL: github, Mode: hq.OriginFollowed},
@@ -610,6 +620,11 @@ func TestDevelopStart_SaysHowEachRepositorysCodeIsKept(t *testing.T) {
 			})
 			if tc.origin != nil {
 				lab.hq.keepOn(*tc.origin)
+			}
+			if tc.archived {
+				lab.hq.mu.Lock()
+				lab.hq.archived["appdev"] = true
+				lab.hq.mu.Unlock()
 			}
 			lab.snapshotMate(t.Context())
 

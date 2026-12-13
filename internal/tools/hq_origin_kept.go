@@ -310,16 +310,49 @@ const originMovedMarker = "ZCP_ORIGIN_MOVED"
 // (originOnGitHub; limited says the application limits who merges). A pair
 // kept in HQ, or followed, gets none. A pair keyed
 // by its dev pool has no checkout for the line to name — its work is checked
-// out in a lease of the pool — so it gets none.
-func hqKeptOnGitHub(stateDir string, guide mergeGuidance) []string {
+// out in a lease of the pool — so it gets none. remotes reads the
+// application's remotes, once per application: a pair whose remote is no
+// mirror now (RepoRemote.Mirrored) is told why and who brings it back, the
+// same answer the repository pass gives; nil remotes or a read HQ does not
+// answer leaves the state's word.
+func hqKeptOnGitHub(stateDir string, guide mergeGuidance, remotes func(app string) ([]hq.AppRepo, error)) []string {
 	metas, err := workflow.ListServiceMetas(stateDir)
 	if err != nil {
 		return nil
 	}
 	sort.Slice(metas, func(i, j int) bool { return metas[i].Hostname < metas[j].Hostname })
+	listed := map[string][]hq.AppRepo{}
+	unread := map[string]bool{}
+	// pairRemote is repo's remote in app, nil when HQ lists none, and
+	// whether HQ answered.
+	pairRemote := func(app, repo string) (*hq.RepoRemote, bool) {
+		if remotes == nil || unread[app] {
+			return nil, false
+		}
+		repos, ok := listed[app]
+		if !ok {
+			var err error
+			if repos, err = remotes(app); err != nil {
+				unread[app] = true
+				return nil, false
+			}
+			listed[app] = repos
+		}
+		for _, r := range repos {
+			if r.Name == repo {
+				return r.Remote, true
+			}
+		}
+		return nil, true
+	}
 	var lines []string
 	for _, m := range metas {
 		if !hqPairWired(m) || m.DevIsPool() || m.HQ.Origin == nil || m.HQ.Origin.Mode != hq.OriginOnGitHub {
+			continue
+		}
+		if remote, read := pairRemote(m.HQ.AppID, m.HQ.Repo); read && !remote.Mirrored() {
+			lines = append(lines, fmt.Sprintf("%s: its code is on GitHub at %s, which HQ does not mirror now: %s. Its checkout's origin stays its repository in HQ: push your branch to origin and open its change; never push to GitHub.",
+				m.Hostname, m.HQ.Origin.URL, mirrorStop(remote)))
 			continue
 		}
 		lines = append(lines, fmt.Sprintf("%s: its code is on GitHub at %s, which HQ mirrors, and its checkout's origin is its repository in HQ: %s",

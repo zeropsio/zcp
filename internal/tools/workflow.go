@@ -435,7 +435,15 @@ func patchFlexBoolProperty(s *jsonschema.Schema, key string) {
 func handleDevelopStart(ctx context.Context, projectID string, engine *workflow.Engine, client platform.Client, httpClient ops.HTTPDoer, schemaCache *schema.Cache, input WorkflowInput, stateDir string, rt runtime.Info, sshDeployer ops.SSHDeployer) (*mcp.CallToolResult, any, error) {
 	report := reconcileMateRepositories(ctx, client, httpClient, sshDeployer, rt, stateDir, hqPassNow, schemaCache)
 	report.lines = append(report.lines, tellHQOriginMoved(stateDir)...)
-	report.lines = append(report.lines, hqKeptOnGitHub(stateDir, mergeGuidanceOf(hqIdentity(rt).ReadMate(hq.MatePartApp)))...)
+	var remotes func(app string) ([]hq.AppRepo, error)
+	if hqc, linked := openHQ(httpClient, rt); linked {
+		remotes = func(app string) ([]hq.AppRepo, error) {
+			callCtx, cancel := context.WithTimeout(ctx, hqCallTimeout)
+			defer cancel()
+			return hqc.Once().AppRepos(callCtx, app)
+		}
+	}
+	report.lines = append(report.lines, hqKeptOnGitHub(stateDir, mergeGuidanceOf(hqIdentity(rt).ReadMate(hq.MatePartApp)), remotes)...)
 	result, _, err := handleStart(ctx, projectID, engine, client, schemaCache, input, rt, sshDeployer)
 	return withRepositoryReport(result, report), nil, err
 }

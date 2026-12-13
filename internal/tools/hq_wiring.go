@@ -779,7 +779,7 @@ func recordHQWiring(stateDir string, m *workflow.ServiceMeta, repo hq.Repo, remo
 	return left, nil
 }
 
-var hqBranchURLAuthority = regexp.MustCompile(`(?i)https?://[^\s\p{Z}/?#<>"]*@[^\s\p{Z}/?#<>"]*`)
+var hqBranchURLAuthority = regexp.MustCompile(`(?i)[a-z][a-z0-9+.-]*://[^\s\p{Z}/?#<>"]*@[^\s\p{Z}/?#<>"]*`)
 
 // hqBranchDiagnostic keeps the last non-empty line. Redaction precedes the
 // cap so a cut through a URL cannot leave part of its userinfo in the report.
@@ -799,15 +799,7 @@ func hqBranchDiagnostic(output, projectKey string) string {
 }
 
 func redactHQBranchURLAuthority(authority string) string {
-	scheme, rest, _ := strings.Cut(authority, "://")
-	at := strings.LastIndexByte(rest, '@')
-	// A malformed remote can have unescaped @ in its credential. Escape the
-	// whole userinfo for the repository URL redactor, leaving only its mask.
-	normalized := strings.ToLower(scheme) + "://" + url.User(rest[:at]).String() + rest[at:]
-	if redacted := topology.RedactRepoURLCredentials(normalized); redacted != normalized {
-		return scheme + redacted[len(scheme):]
-	}
-	return scheme + "://***"
+	return topology.RedactRepoURLCredentials(authority)
 }
 
 // reservedRepository is why the pair hostname gets no repository repoName in

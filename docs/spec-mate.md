@@ -4120,7 +4120,8 @@ crosses the conversation.
   repository it mirrors or follows — never the checkout's remote, which `checkoutOrigin=` names.
   Status names every remote without the credentials a URL may carry (`***@`).
   Develop's start, which runs the pass, tells per repository kept on GitHub that HQ mirrors it, that
-  its checkout's origin is its repository in HQ, and how the work goes. The hq-git playbook,
+  its checkout's origin is its repository in HQ, and how the work goes; for one whose remote, read
+  then, is no mirror (`hq.RepoRemote.Mirrored`), it says instead why and who brings it back. The hq-git playbook,
   which AGENTS.md's git host paragraph points at for a repository kept on GitHub or a pending
   origin move, says the same for `origin.mode=github`, and that `checkoutOrigin` names a move still
   pending. zcp

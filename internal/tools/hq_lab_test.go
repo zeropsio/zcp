@@ -94,6 +94,9 @@ type fakeHQ struct {
 	// diverged is since when GitHub's default branch and HQ's `main` have
 	// diverged, by repository, for a repository the app mirrors.
 	diverged map[string]string
+	// archived names the repositories whose GitHub repository is archived:
+	// their app remote reads invalidSince and githubState archived.
+	archived map[string]bool
 	// handed are the changes a person handed the lab's Mate from a Mate that
 	// is gone, by repo#number.
 	handed map[string]bool
@@ -129,7 +132,7 @@ func newFakeHQReady(t *testing.T) *fakeHQ {
 	t.Helper()
 	f := &fakeHQ{
 		t: t, root: t.TempDir(), appID: labApp, rev: 1, credential: labCredential,
-		repos: map[string]bool{}, attachments: map[string][]byte{}, origins: map[string]hq.RepoOrigin{}, diverged: map[string]string{},
+		repos: map[string]bool{}, attachments: map[string][]byte{}, origins: map[string]hq.RepoOrigin{}, diverged: map[string]string{}, archived: map[string]bool{},
 		handed: map[string]bool{}, described: map[string]string{}, verdicts: map[string]string{}, corePushes: map[string]hq.CorePush{},
 	}
 	f.refsFile = filepath.Join(t.TempDir(), "open-refs")
@@ -583,6 +586,9 @@ func (f *fakeHQ) appRepos() []map[string]any {
 				remote["via"] = "app"
 				if since := f.diverged[name]; since != "" {
 					remote["divergedSince"] = since
+				}
+				if f.archived[name] {
+					remote["invalidSince"], remote["githubState"] = "2026-12-13T03:00:00.000Z", hq.GitHubArchived
 				}
 			}
 			repo["remote"] = remote

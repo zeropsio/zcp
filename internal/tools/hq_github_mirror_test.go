@@ -243,10 +243,10 @@ func TestTellMirror_DGRealign_OffersTheCommandWhenTheCopyFrees(t *testing.T) {
 		{name: "the copy frees", remote: diverged, route: plannedRoute(handedOverCopy()), wantLines: 1, wantCommand: true},
 		{name: "the command was already offered", remote: diverged, route: plannedRoute(handedOverCopy())},
 		{name: "in step again", remote: app},
-		{name: "archived on GitHub", remote: archived, wantLines: 1, wantSaid: "HQ no longer mirrors it to GitHub (acme/app): the repository is archived on GitHub; a person unarchives it on GitHub or reconnects it in Mate"},
+		{name: "archived on GitHub", remote: archived, wantLines: 1, wantSaid: "HQ no longer mirrors it to GitHub (acme/app): the repository is archived on GitHub; a person unarchives it there, or disconnects it in Mate"},
 		{name: "still archived", remote: archived},
 		{name: "live again", remote: app, wantLines: 1, wantSaid: "HQ mirrors it to GitHub now (acme/app)"},
-		{name: "a token's remote", remote: token, wantLines: 1, wantSaid: "HQ no longer mirrors it to GitHub (acme/app): its GitHub remote was disconnected"},
+		{name: "a token's remote", remote: token, wantLines: 1, wantSaid: "HQ no longer mirrors it to GitHub (acme/app): it now goes through a person's token, which HQ only follows"},
 		{name: "no remote", remote: nil},
 		{name: "the app connects it again", remote: app, wantLines: 1},
 	}
@@ -255,7 +255,7 @@ func TestTellMirror_DGRealign_OffersTheCommandWhenTheCopyFrees(t *testing.T) {
 		lines := tellMirror(stateDir, hqc, labApp, "appdev", step.remote, mergeGuidance{known: true}, step.route, false)
 		offered := strings.Contains(strings.Join(lines, "\n"), command)
 		if len(lines) != step.wantLines || offered != step.wantCommand || !strings.Contains(strings.Join(lines, "\n"), step.wantSaid) {
-			t.Fatalf("%s: said %q, want %d lines with command = %v", step.name, lines, step.wantLines, step.wantCommand)
+			t.Fatalf("%s: said %q, want %d lines with command = %v saying %q", step.name, lines, step.wantLines, step.wantCommand, step.wantSaid)
 		}
 		t.Logf("%s: lines = %d, realignment command = %v", step.name, len(lines), offered)
 	}

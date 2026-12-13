@@ -61,17 +61,10 @@ func hqMirrorPass(ctx context.Context, stateDir string, hqc hq.Client, state hq.
 	repos := hqChangeRepos(stateDir, app, hqChanges(stateDir))
 	var listing []string
 	for _, repo := range repos {
-		told := workflow.ReadHQRepoTold(stateDir, app, repo)
-		switch {
-		case mirrored[repo], told.Mirror != "":
-			// Named github, or told mirrored: its remote says which it is
-			// now, and a mirror that stopped is said once.
+		// Named github, or told mirrored: its remote says which it is now,
+		// and a mirror that stopped is said once.
+		if mirrored[repo] || workflow.ReadHQRepoTold(stateDir, app, repo).Mirror != "" {
 			listing = append(listing, repo)
-		case told != (workflow.HQRepoTold{}):
-			_ = workflow.TellHQRepo(stateDir, app, repo, func(told *workflow.HQRepoTold) error {
-				*told = workflow.HQRepoTold{}
-				return nil
-			})
 		}
 	}
 	if len(listing) == 0 {
@@ -148,21 +141,26 @@ func mirroredWords(name string) string {
 }
 
 // stoppedWords is the pass's line for a repository the agent was told HQ
-// mirrors to name on GitHub, whose remote is no mirror now: why, as HQ reads
-// it, and who brings it back.
+// mirrors to name on GitHub, whose remote is no mirror now (mirrorStop).
 func stoppedWords(name string, remote *hq.RepoRemote) string {
-	why := "its GitHub remote was disconnected"
+	return fmt.Sprintf("HQ no longer mirrors it to GitHub (%s): %s. Keep pushing your branch to origin and opening its change, never to GitHub.", name, mirrorStop(remote))
+}
+
+// mirrorStop is why a remote is no mirror (RepoRemote.Mirrored), as HQ reads
+// it, with the one thing a person does about it.
+func mirrorStop(remote *hq.RepoRemote) string {
 	switch {
-	case remote == nil || remote.Via != hq.RemoteViaApp:
+	case remote == nil:
+		return "its GitHub remote was disconnected; a person reconnects it in Mate"
+	case remote.Via != hq.RemoteViaApp:
+		return "it now goes through a person's token, which HQ only follows; a person connects it through the organisation's GitHub app in Mate to have it mirrored"
 	case remote.GitHubState == hq.GitHubArchived:
-		why = "the repository is archived on GitHub"
+		return "the repository is archived on GitHub; a person unarchives it there, or disconnects it in Mate"
 	case remote.GitHubState == hq.GitHubGone:
-		why = "GitHub no longer gives HQ the repository (deleted, moved or out of the GitHub app's reach)"
+		return "GitHub no longer gives HQ the repository (deleted, moved or out of the GitHub app's reach); a person gives the app access to it again, or disconnects it in Mate"
 	default:
-		why = "HQ cannot use its GitHub remote since " + remote.InvalidSince
+		return "HQ cannot use its GitHub remote since " + remote.InvalidSince + "; a person reconnects it in Mate"
 	}
-	return fmt.Sprintf("HQ no longer mirrors it to GitHub (%s): %s; a person unarchives it on GitHub or reconnects it in Mate. "+
-		"Until then nothing reaches GitHub: keep pushing to origin, never to GitHub.", name, why)
 }
 
 // divergedWords is the pass's line for a repository whose GitHub default

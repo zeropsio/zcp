@@ -257,7 +257,7 @@ func connectedRealignment(hqc hq.Client, remotes func(app string) ([]hq.AppRepo,
 		return " Whether GitHub's default branch and HQ's `main` are in step did not read: start develop, which says so and how to bring them back in step."
 	}
 	for _, r := range listed {
-		if r.Name == repo && r.Remote != nil && r.Remote.Via == hq.RemoteViaApp && r.Remote.DivergedSince != "" {
+		if r.Name == repo && r.Remote.Mirrored() && r.Remote.DivergedSince != "" {
 			words, _ := divergedWords(hqc, app, repo, route, r.Remote.URL, r.Remote.DivergedSince, guide)
 			return " " + words
 		}
