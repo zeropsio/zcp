@@ -437,11 +437,6 @@ func installedVersionIn(dir string) (string, error) {
 // package.json.
 type installedPackage struct {
 	Version string `json:"version"`
-	// Mate.HQOrigin is the HQ the server links to unless T3CODE_ZEROPS_HQ_ORIGIN
-	// names another; bundles before the declaration carry none.
-	Mate struct {
-		HQOrigin string `json:"hqOrigin"`
-	} `json:"mate"`
 }
 
 func installedPackageIn(dir string) (installedPackage, string, error) {
@@ -458,17 +453,20 @@ func installedPackageIn(dir string) (installedPackage, string, error) {
 }
 
 // HQIdentity is the identity hq.IdentityFrom reads from getenv, with HQ's
-// origin the installed Mate declares when getenv names none (spec-mate §3.5):
-// zcp holds no default of its own, and a process the Mate's server did not
-// start — the unit's supervisor, a plain shell — never inherits the origin the
-// server publishes to its children.
+// origin resolved the one way every zcp process resolves it (spec-mate §3.5).
 func HQIdentity(getenv func(string) string) hq.Identity {
-	return hq.IdentityFrom(getenv, func() string {
-		if pkg, _, err := installedPackageIn(CurrentLink()); err == nil {
-			return pkg.Mate.HQOrigin
-		}
+	return hq.IdentityFrom(getenv, func() string { return defaultOrigin(LiveEnvStorePath) })
+}
+
+// defaultOrigin is HQ's origin when getenv names none: production when the
+// live environment store reads and names none, nobody when it does not read,
+// so a key meant for another HQ is never presented to production and a
+// container outside Zerops asks no HQ unless told one.
+func defaultOrigin(storePath string) string {
+	if _, err := LoadLiveEnv(storePath); err != nil {
 		return ""
-	})
+	}
+	return hq.ProductionOrigin
 }
 
 // Replacing says what StageRelease does with a directory that holds the
