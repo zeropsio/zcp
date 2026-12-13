@@ -135,7 +135,8 @@ type startingMock struct {
 
 func (m startingMock) ListServiceAppVersions(ctx context.Context, serviceStackID string) ([]platform.AppVersionEvent, error) {
 	events, err := m.importingMock.ListServiceAppVersions(ctx, serviceStackID)
-	services, _ := m.ListServicesDirect(ctx, "proj-1")
+	listed, _ := m.ListServicesDirect(ctx, "proj-1")
+	services := slices.Clone(listed)
 	for i := range services {
 		if services[i].Name == m.add.Name {
 			services[i].Status = serviceStatusRunning
