@@ -52,8 +52,7 @@ func validateRemoteURL(remote string) error {
 	if scpStyleRemote.MatchString(remote) {
 		return nil
 	}
-	u, err := url.ParseRequestURI(remote)
-	if err != nil {
+	if _, err := url.ParseRequestURI(remote); err != nil {
 		// url.Error quotes the raw address, so only its cause is said, beside
 		// the address with any credential masked.
 		cause := err
@@ -69,13 +68,13 @@ func validateRemoteURL(remote string) error {
 	// Reject a credential embedded in the URL (https://user:token@host/...).
 	// Auth is via the PAT in gitToken (stored as the GIT_TOKEN service
 	// secret, consumed live by the credential helper), never the
-	// remote URL — accepting it lands the secret verbatim in meta.RemoteURL and
-	// the container's .git/config, and then leaks it on every drift echo. The
-	// error names the credential-free shape so the agent re-passes a clean URL.
+	// remote URL — accepting it would land the secret in the container's
+	// .git/config. The error names the credential-free shape so the agent
+	// re-passes a clean URL.
 	// An ssh login alone (ssh://git@host/…) is a username, not a secret;
 	// another scheme's user alone is often a token, and a password always is.
-	clean, had := topology.RepoURLWithoutCredential(u)
-	if !had {
+	clean := topology.RepoURLWithoutCredential(remote)
+	if clean == remote {
 		return nil
 	}
 	return platform.NewPlatformError(

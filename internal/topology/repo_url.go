@@ -5,23 +5,56 @@ import (
 	"strings"
 )
 
-// RedactRepoURLCredentials masks the credential in a repository address's
-// userinfo before the address is echoed into any agent-facing payload: an
-// ssh address (IsSSHScheme) keeps its login and masks a password as
-// `user:***` — a lone user (`ssh://git@host/…`) is a login, kept — and
-// every other scheme's whole userinfo becomes `***`, since there a lone
-// user is a token as often as a name: a live `git remote get-url origin`
-// can carry a full PAT the user pasted, and ZCP never reflects that secret
-// back into a response, a blocker message or a drift warning. It reads the
-// address's shape and never parses it, so an address a URL parser refuses is
-// masked too. A form without `://` (scp-style git@host:owner/repo, a path)
-// carries a host login, not a secret, and is returned unchanged. Single
-// owner: every echo site routes through here.
+// RedactRepoURLCredentials masks the credential in a repository address zcp
+// has not cleaned — an agent's input — before it is echoed into an
+// agent-facing payload, a blocker message or a warning: an ssh address keeps
+// its login and masks a password as `user:***`, every other scheme's whole
+// userinfo becomes `***` (repoURLCredential). An address a URL parser refuses
+// is masked too; a form without `://` is returned unchanged.
 func RedactRepoURLCredentials(remote string) string {
-	trimmed := strings.TrimSpace(remote)
-	scheme, rest, ok := strings.Cut(trimmed, "://")
+	scheme, login, host, ok := repoURLCredential(remote)
 	if !ok {
 		return remote
+	}
+	mask := "***"
+	if IsSSHScheme(scheme) {
+		mask = login + ":***"
+	}
+	return scheme + "://" + mask + "@" + host
+}
+
+// RepoURLWithoutCredential is remote with its credential dropped by the rule
+// of repoURLCredential: an ssh address keeps its login and loses its password,
+// every other loses its whole userinfo. An address without a credential is
+// returned as it is, so a caller tells a dropped credential by inequality.
+// Every repository address zcp keeps or emits — a pair record's RemoteURL, a
+// live origin it reads, the remote a push names — is this form: a tool result
+// reaches every reader of a Mate's conversation (docs/spec-mate.md §1.0), and
+// zcp authenticates git with the credential helper, never with the address.
+func RepoURLWithoutCredential(remote string) string {
+	scheme, login, host, ok := repoURLCredential(remote)
+	if !ok {
+		return remote
+	}
+	if IsSSHScheme(scheme) {
+		return scheme + "://" + login + "@" + host
+	}
+	return scheme + "://" + host
+}
+
+// repoURLCredential finds the credential in a repository address's userinfo.
+// An ssh address (IsSSHScheme) carries one only as a password — a lone user
+// (`ssh://git@host/…`) is a login — while in every other scheme the whole
+// userinfo is one, since there a lone user is a token as often as a name: a
+// live `git remote get-url origin` can carry a full PAT the user pasted. It
+// reads the address's shape and never parses it, so an address a URL parser
+// refuses is read too. A form without `://` (scp-style git@host:owner/repo, a
+// path) carries a host login, not a secret. ok is false when there is no
+// credential; login is the ssh login kept, host what follows the userinfo.
+func repoURLCredential(remote string) (scheme, login, host string, ok bool) {
+	scheme, rest, hasScheme := strings.Cut(strings.TrimSpace(remote), "://")
+	if !hasScheme {
+		return "", "", "", false
 	}
 	authority := rest
 	if end := strings.IndexAny(rest, "/?#"); end >= 0 {
@@ -29,17 +62,16 @@ func RedactRepoURLCredentials(remote string) string {
 	}
 	at := strings.LastIndex(authority, "@")
 	if at < 0 {
-		return remote
+		return "", "", "", false
 	}
-	mask := "***"
 	if IsSSHScheme(scheme) {
 		user, _, secret := strings.Cut(authority[:at], ":")
 		if !secret {
-			return remote
+			return "", "", "", false
 		}
-		mask = user + ":***"
+		login = user
 	}
-	return scheme + "://" + mask + "@" + rest[at+1:]
+	return scheme, login, rest[at+1:], true
 }
 
 // IsSSHScheme is whether scheme is git's ssh, in any case (ssh, git+ssh,
@@ -51,26 +83,6 @@ func IsSSHScheme(scheme string) bool {
 		}
 	}
 	return false
-}
-
-// RepoURLWithoutCredential is u with its credential dropped, the rule
-// RedactRepoURLCredentials masks by: an ssh address keeps its login and loses
-// its password, any other loses its whole userinfo. had is whether u carried
-// a credential, so an address with had false is used as it is.
-func RepoURLWithoutCredential(u *url.URL) (clean string, had bool) {
-	if u.User == nil {
-		return u.String(), false
-	}
-	_, hasPassword := u.User.Password()
-	if IsSSHScheme(u.Scheme) && !hasPassword {
-		return u.String(), false
-	}
-	stripped := *u
-	stripped.User = nil
-	if IsSSHScheme(u.Scheme) {
-		stripped.User = url.User(u.User.Username())
-	}
-	return stripped.String(), true
 }
 
 // CanonicalRepoURL normalizes a git repository URL to the form Zerops'
