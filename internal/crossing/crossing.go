@@ -205,10 +205,9 @@ type Host struct {
 // Cross runs the crossing's steps in order; a step that fails stops it with today's units still
 // in place, so today's updater keeps the container and a later call finishes the crossing.
 func Cross(ctx context.Context, h Host, a Assets, old func() (Old, error), newID func() string) error {
-	if h.Store.Crossed() {
-		h.Log("the release loader already owns this container")
-		return nil
-	}
+	// A crossed container is imported once only (the loader deleted the folded import); the rest
+	// is idempotent and runs again, so a store whose loader/good went missing gets one back.
+	crossed := h.Store.Crossed()
 	if err := a.Verify(); err != nil {
 		return err
 	}
@@ -216,8 +215,10 @@ func Cross(ctx context.Context, h Host, a Assets, old func() (Old, error), newID
 	if err != nil {
 		return err
 	}
-	if err := h.writeImport(old, newID); err != nil {
-		return err
+	if !crossed {
+		if err := h.writeImport(old, newID); err != nil {
+			return err
+		}
 	}
 	if err := h.Run(ctx, boot, "install", "--from", h.StageDir); err != nil {
 		return fmt.Errorf("cross: mate-boot install: %w", err)
@@ -230,6 +231,10 @@ func Cross(ctx context.Context, h Host, a Assets, old func() (Old, error), newID
 	}
 	if err := h.Run(ctx, "systemctl", "start", "--no-block", loader.WakeUnit); err != nil {
 		return fmt.Errorf("cross: wake the loader: %w", err)
+	}
+	if crossed {
+		h.Log("the release loader already owns this container: its install ran again (idempotent)")
+		return nil
 	}
 	h.Log("crossed: the release loader owns this container from its first run")
 	return nil

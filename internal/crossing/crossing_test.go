@@ -213,8 +213,8 @@ func TestCross_CrossImport_CarriesAndKeeps(t *testing.T) {
 	}
 }
 
-// witness: internal/crossing/crossing.go | 	if h.Store.Crossed() { → 	if false {
-func TestCross_CrossDone_NothingAgain(t *testing.T) {
+// witness: internal/crossing/crossing.go | 	if !crossed { → 	if true {
+func TestCross_CrossDone_InstallAgainNoImport(t *testing.T) {
 	w := newWorld(t)
 	if err := os.MkdirAll(w.host.Store.Dir, 0o755); err != nil {
 		t.Fatal(err)
@@ -222,8 +222,14 @@ func TestCross_CrossDone_NothingAgain(t *testing.T) {
 	if err := os.WriteFile(w.host.Store.StatePath(), []byte(`{"schema":1}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := Cross(context.Background(), w.host, signedAssets(t), noOld, seq()); err != nil || len(w.cmds) != 0 {
-		t.Fatalf("err %v commands %v, want nothing", err, w.cmds)
+	if err := Cross(context.Background(), w.host, signedAssets(t), noOld, seq()); err != nil {
+		t.Fatal(err)
+	}
+	if len(w.cmds) == 0 || !strings.HasPrefix(w.cmds[0], "mate-boot install --from ") {
+		t.Errorf("commands %v, want mate-boot install again (it restores a missing loader/good)", w.cmds)
+	}
+	if _, err := os.Stat(w.host.Store.ImportPath()); err == nil {
+		t.Error("a crossed container was imported again")
 	}
 }
 
