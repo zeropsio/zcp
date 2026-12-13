@@ -2,6 +2,7 @@ package ops
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"strings"
@@ -29,19 +30,36 @@ const stageCheckHostnameMax = 25
 // named by its process id.
 const stageCheckDeleteBudget = 5 * time.Minute
 
-// StageCheckHostname is the hostname of the stage check service of the lease
-// alias (<pool>-<number>): the pool's name, cut to fit, its container number
-// and "chk" — the lease is readable in the name.
-func StageCheckHostname(alias string) string {
+// stageCheckIDLen is the length of a check's own id in its hostname.
+const stageCheckIDLen = 4
+
+// StageCheckHostname is the hostname of one stage check of the lease alias
+// (<pool>-<number>) whose own id is id: the pool's name, cut to fit, its
+// container number, the id and "chk". The lease is readable in the name, and
+// each check has a name of its own, so a leftover still being deleted never
+// holds the next check's.
+func StageCheckHostname(alias, id string) string {
 	pool, number, found := strings.Cut(alias, "-")
 	if !found {
 		number = ""
 	}
-	room := max(stageCheckHostnameMax-len(number)-len(stageCheckSuffix), 1)
+	room := max(stageCheckHostnameMax-len(number)-len(id)-len(stageCheckSuffix), 1)
 	if len(pool) > room {
 		pool = pool[:room]
 	}
-	return pool + number + stageCheckSuffix
+	return pool + number + id + stageCheckSuffix
+}
+
+// NewStageCheckID is one check's own id: stageCheckIDLen lowercase letters,
+// so it never reads as part of the container number before it.
+func NewStageCheckID() string {
+	const letters = "abcdefghijklmnopqrstuvwxyz"
+	b := make([]byte, stageCheckIDLen)
+	_, _ = rand.Read(b)
+	for i := range b {
+		b[i] = letters[int(b[i])%len(letters)]
+	}
+	return string(b)
 }
 
 // ImportStageCheck imports the stage check service of the lease alias: the
@@ -147,14 +165,9 @@ func DeleteLeaseStageCheck(ctx context.Context, client platform.Client, projectI
 	if err != nil {
 		return fmt.Sprintf("could not read whether %s left a stage check: %v", alias, err)
 	}
-	host := StageCheckHostname(alias)
-	var own []platform.ServiceStack
-	for _, svc := range services {
-		if svc.Name == host {
-			own = append(own, svc)
-		}
-	}
-	lines := DeleteStageChecks(ctx, client, own, func(a string) bool { return a == alias })
+	// Each check has a name of its own: the mark finds every one the lease
+	// left.
+	lines := DeleteStageChecks(ctx, client, services, func(a string) bool { return a == alias })
 	return strings.Join(lines, "; ")
 }
 
@@ -170,21 +183,14 @@ func VerifyStageCheck(ctx context.Context, client platform.Client, fetcher platf
 // check: zcp never deletes a service it did not mark.
 var ErrStageCheckTaken = errors.New("the stage check's hostname is held by a service zcp did not create")
 
-// ErrStageCheckDeleting is a check service whose delete a release or a pass
-// started and Zerops has not finished.
-var ErrStageCheckDeleting = errors.New("the stage check's service is still being deleted; run the check again in a minute")
-
-// ClearStageCheck deletes a leftover check service named hostname before a
-// new check of alias imports it, and waits for the delete. A service of that
-// name without the mark of alias is refused (ErrStageCheckTaken); one already
-// being deleted is ErrStageCheckDeleting.
-func ClearStageCheck(ctx context.Context, client platform.Client, services []platform.ServiceStack, hostname, alias string) error {
+// DeleteOwnStageCheck deletes the check service named hostname, if it is
+// there, and waits for the delete: the end of the check of alias that
+// created it. A service of that name without the mark of alias is refused
+// (ErrStageCheckTaken); one already being deleted is on its way out.
+func DeleteOwnStageCheck(ctx context.Context, client platform.Client, services []platform.ServiceStack, hostname, alias string) error {
 	for _, svc := range services {
-		if svc.Name != hostname {
+		if svc.Name != hostname || platform.ServiceDeleting(svc.Status) {
 			continue
-		}
-		if platform.ServiceDeleting(svc.Status) {
-			return fmt.Errorf("%s: %w", hostname, ErrStageCheckDeleting)
 		}
 		marked, ok, err := StageCheckAliasOf(ctx, client, svc)
 		switch {

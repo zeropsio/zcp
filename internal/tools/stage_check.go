@@ -3,7 +3,6 @@ package tools
 import (
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -76,15 +75,16 @@ func runStageCheck(ctx context.Context, req *mcp.CallToolRequest, d stageCheckDe
 		return convertError(fmt.Errorf("stage check: %w", err), WithRecoveryStatus())
 	}
 	out := stageCheckResponse{
-		Check: ops.StageCheckHostname(lease.Alias),
+		Check: ops.StageCheckHostname(lease.Alias, ops.NewStageCheckID()),
 		Lease: lease.Alias,
 		Stage: stage.Hostname,
 		Setup: cmp.Or(input.Setup, stage.SetupName, stage.Hostname),
 	}
-	// A leftover of this lease's last check goes first; a service of that
-	// name zcp did not mark is refused, never deleted.
-	if err := ops.ClearStageCheck(ctx, d.client, services, out.Check, lease.Alias); err != nil {
-		return convertError(fmt.Errorf("stage check: %w", err), WithRecoveryStatus())
+	// Each check has a name of its own, so a leftover of an earlier one,
+	// which the lease's release and the preview pass delete, holds nothing
+	// here. A service already holding the new name is never the check's.
+	if _, err := ops.FindService(services, out.Check); err == nil {
+		return convertError(fmt.Errorf("stage check: %s: %w", out.Check, ops.ErrStageCheckTaken), WithRecoveryStatus())
 	}
 	// The check owns the service from its import on: it is deleted at the
 	// end whatever ended the check, an import that failed half-way included.
@@ -165,8 +165,7 @@ func deleteStageCheck(ctx context.Context, d stageCheckDeps, hostname, alias str
 	if err != nil {
 		return fmt.Errorf("could not read whether %s is left: %w", hostname, err)
 	}
-	// One a release or a pass is already deleting is on its way out.
-	if err := ops.ClearStageCheck(context.WithoutCancel(ctx), d.client, services, hostname, alias); err != nil && !errors.Is(err, ops.ErrStageCheckDeleting) {
+	if err := ops.DeleteOwnStageCheck(context.WithoutCancel(ctx), d.client, services, hostname, alias); err != nil {
 		return fmt.Errorf("stage check cleanup: %w", err)
 	}
 	return nil

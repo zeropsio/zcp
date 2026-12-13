@@ -2721,18 +2721,20 @@ HQ's stage check (§2.8a.6) builds only a revision that changes a stage definiti
 part's dependencies or the files its build reads (a `requirements.txt` line) shows its failure only at
 Accept. `zerops_deploy sourceService=<lease> targetService=<the lease's pair's stage> check=true`
 checks it in a Mate without touching the stage: zcp imports a private service set up as a change's
-preview is (the stage's type, one container), `<pool><n>chk` (the lease's pool cut to fit, then its
-container number, so a leftover names the lease that made it; never a preview's shape), with no
+preview is (the stage's type, one container), `<pool><n><id>chk` (the lease's pool cut to fit, its
+container number, so a leftover names the lease that made it, then four letters of the check's own,
+so no two checks share a name; never a preview's shape), with no
 subdomain, marked `ZCP_STAGE_CHECK=<lease alias>`; deploys the lease to it with the stage's setup (or
 the call's `setup`), records no deploy state, runs `zerops_verify` on it, and deletes it whatever
 the outcome, a cancelled call included — the check that created it owns its deletion, bounded at five
-minutes, a failed one naming Zerops's process id. A leftover is deleted on events, never a timer: the
-next check of the lease (an unmarked or foreign-marked service of that name refuses the check
-instead, and one still being deleted asks for the check again in a minute), the lease's release and
-each preview pass, for a check whose lease zcp no longer holds; those two start the delete and wait
-for none, passing by a service already being deleted.
-The atom `develop-dev-pool-mate` asks for the check before describing a commit that changes the
-dependencies or build files and not the setup, which HQ's check covers. Only a lease of the stage's
+minutes, a failed one naming Zerops's process id; a service of its name without its lease's mark is
+never deleted. A leftover (a check zcp died during) is deleted on events, never a timer, found by its
+mark: the lease's release, and each preview pass for a check whose lease zcp no longer holds. Both
+start the delete and wait for none, passing by a service already being deleted; a next check never
+waits on a leftover, since its name is its own.
+The Mate's AGENTS.md, which every Mate agent always carries, asks for the check before describing a
+commit that changes the dependencies or build files and not the setup, which HQ's check covers, and
+says it needs no one's approval. Only a lease of the stage's
 own pair checks it, and only in a Mate; anything else is refused before any import.
 
 *Why two checks.* HQ's describe check stays on stage definitions alone, because detection that also
