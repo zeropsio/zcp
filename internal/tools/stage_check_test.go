@@ -219,7 +219,7 @@ func TestMateDeploy_MDCheckDelete_TheCheckDeletesItsServiceWhateverItsEnd(t *tes
 	}
 }
 
-// witness: internal/tools/stage_check.go | Check: ops.StageCheckHostname(lease.Alias, ops.NewStageCheckID()), → Check: ops.StageCheckHostname(lease.Alias, ""),
+// witness: internal/tools/stage_check.go | Check: ops.UnusedStageCheckHostname(services, lease.Alias, ops.NewStageCheckID), → Check: ops.StageCheckHostname(lease.Alias, ""),
 func TestMateDeploy_MDCheckOwnName_ALeftoverBeingDeletedNeverHoldsTheNextCheck(t *testing.T) {
 	t.Parallel()
 	rig, client := stageCheckRig(t, statusActive)

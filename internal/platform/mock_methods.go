@@ -660,7 +660,9 @@ func (m *Mock) DeleteService(_ context.Context, serviceID string) (*Process, err
 	}
 	if m.deleteRemovesService {
 		m.mu.Lock()
-		filtered := m.services[:0]
+		// A new slice: a listing handed out before keeps its rows, as a
+		// read from Zerops does.
+		filtered := make([]ServiceStack, 0, len(m.services))
 		for _, s := range m.services {
 			if s.ID != serviceID {
 				filtered = append(filtered, s)
