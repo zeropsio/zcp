@@ -27,7 +27,7 @@ import (
 // These Mate server verbs run against the MCP server's lease state and read no stdin.
 const (
 	leaseAcquireUsage = "usage: zcp lease acquire --pool <pool> --branch <branch> [--repo <repo URL>] --json"
-	leaseReleaseUsage = "usage: zcp lease release --branch <branch> [--repo <repo URL>] --json or zcp lease release --lease-id <id> --json"
+	leaseReleaseUsage = "usage: zcp lease release --branch <branch> [--repo <repo URL>] --json or zcp lease release --lease-id <id> --json or zcp lease release --pool <pool> --branch <branch> [--repo <repo URL>] --if-held --json"
 	leaseTaskUsage    = "usage: zcp lease task --lease-id <id> --task <taskId> --json"
 	// zcp starts warm-clone itself (ops.LeaseDeps.HoldWarmClone).
 	leaseWarmCloneUsage = "usage: zcp lease warm-clone --pool <pool> --container <container id>"
@@ -106,10 +106,11 @@ func runLeaseCmd(args []string, stdout io.Writer, resolve func(context.Context) 
 	fs.SetOutput(io.Discard)
 	branch := fs.String("branch", "", "the branch to acquire or release")
 	var pool, leaseID string
-	if acquire {
-		fs.StringVar(&pool, "pool", "", "the pool service hostname")
-	} else {
+	var ifHeld bool
+	fs.StringVar(&pool, "pool", "", "the pool service hostname")
+	if !acquire {
 		fs.StringVar(&leaseID, "lease-id", "", "the agent lease's alias/acquiredAt or the id returned by a writer's acquire")
+		fs.BoolVar(&ifHeld, "if-held", false, "release the Mate's holding of the branch on the pool, if it holds one; never acquire")
 	}
 	repo := fs.String("repo", "", "the repository's clone URL, when zcp leases the branch for several")
 	fs.Bool("json", false, "answer as JSON")
@@ -127,11 +128,19 @@ func runLeaseCmd(args []string, stdout io.Writer, resolve func(context.Context) 
 	}
 	provided := map[string]bool{}
 	fs.Visit(func(f *flag.Flag) { provided[f.Name] = true })
-	if provided["lease-id"] {
+	switch {
+	case acquire:
+	case ifHeld:
+		if provided["lease-id"] || strings.TrimSpace(pool) == "" || strings.TrimSpace(*branch) == "" {
+			return fail("--if-held requires --pool and --branch and cannot be combined with --lease-id. " + usage)
+		}
+	case provided["pool"]:
+		return fail("--pool names the pool of a release --if-held. " + usage)
+	case provided["lease-id"]:
 		if strings.TrimSpace(leaseID) == "" || provided["branch"] || provided["repo"] {
 			return fail("--lease-id requires a nonempty id and cannot be combined with --branch or --repo. " + usage)
 		}
-	} else if strings.TrimSpace(*branch) == "" {
+	case strings.TrimSpace(*branch) == "":
 		return fail("--branch names the branch whose leases to release. " + usage)
 	}
 
@@ -157,9 +166,12 @@ func runLeaseCmd(args []string, stdout io.Writer, resolve func(context.Context) 
 		printLeaseJSON(stdout, answer)
 	} else {
 		var answer tools.LeaseReleaseAnswer
-		if leaseID != "" {
+		switch {
+		case ifHeld:
+			answer, code = tools.ReleaseLeaseHeldAnswer(ctx, deps, pool, *repo, *branch)
+		case leaseID != "":
 			answer, code = tools.ReleaseLeaseIDAnswer(ctx, deps, leaseID)
-		} else {
+		default:
 			answer, code = tools.ReleaseLeaseBranchAnswer(ctx, deps, *repo, *branch)
 		}
 		printLease(stdout, answer, asJSON)

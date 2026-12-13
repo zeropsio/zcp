@@ -399,3 +399,75 @@ func leaseReleaseTestServer(t *testing.T, ssh ops.SSHDeployer) (*mcp.Server, ops
 	t.Cleanup(background.Wait)
 	return srv, deps
 }
+
+// countingHandler counts the requests that reach the orchestrator.
+type countingHandler struct {
+	mu       sync.Mutex
+	requests int
+	next     http.Handler
+}
+
+func (h *countingHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	h.mu.Lock()
+	h.requests++
+	h.mu.Unlock()
+	h.next.ServeHTTP(w, r)
+}
+
+func (h *countingHandler) count() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.requests
+}
+
+// noLeaseHeldWire is the answer of a release --if-held the Mate holds no lease of.
+const noLeaseHeldWire = `{"released":[],"none":"This zcp holds no lease of that branch on that pool for the Mate, so nothing was released."}`
+
+// witness: internal/tools/lease_release_cli.go | if id == "" { → if id == "-" {
+func TestReleaseLease_LRIfHeld_ReleasesTheHoldingNeverAcquires(t *testing.T) {
+	t.Parallel()
+	const branch = "crewtree/writer"
+	wire := func(t *testing.T, answer LeaseReleaseAnswer, exit, wantExit int, want string) {
+		t.Helper()
+		raw, err := json.Marshal(answer)
+		if err != nil || string(raw) != want || exit != wantExit {
+			t.Fatalf("exit %d, %s; want %d, %s", exit, raw, wantExit, want)
+		}
+	}
+	t.Run("held", func(t *testing.T) {
+		t.Parallel()
+		deps := acquireCLIDeps(t, &fakeOrchestrator{})
+		if got, code := AcquireLeaseAnswer(t.Context(), deps, "devpool", leaseReleaseHQRepo, branch, time.Time{}); code != 0 {
+			t.Fatalf("acquire exit %d: %s", code, got.Error)
+		}
+		deps.SSH = &guardSSH{files: map[string]string{"devpool-3": ""}}
+		answer, exit := ReleaseLeaseHeldAnswer(t.Context(), deps, "devpool", leaseReleaseHQRepo, branch)
+		wire(t, answer, exit, 0, `{"released":[{"lease":"devpool-3","outcome":"reset"}]}`)
+		answer, exit = ReleaseLeaseHeldAnswer(t.Context(), deps, "devpool", leaseReleaseHQRepo, branch)
+		wire(t, answer, exit, 0, noLeaseHeldWire)
+	})
+	for _, status := range []string{"ACTIVE", "STOPPED"} {
+		t.Run("none held, pool "+status, func(t *testing.T) {
+			t.Parallel()
+			orch := &countingHandler{next: &fakeOrchestrator{}}
+			deps := acquireCLIDeps(t, orch)
+			mock := platform.NewMock().
+				WithServices([]platform.ServiceStack{swarmPoolService("svc-pool", "devpool", status)}).
+				WithServiceEnv("svc-pool", []platform.ServiceEnvVar{{Key: "API_TOKEN", Content: leaseTestToken, Sensitive: true}})
+			// A Mate's acquire refuses before its wake while no HQ link is
+			// named; the running pool's case reaches the orchestrator instead.
+			deps.Client, deps.MateEnabled = mock, status == "STOPPED"
+			answer, exit := ReleaseLeaseHeldAnswer(t.Context(), deps, "devpool", leaseReleaseHQRepo, branch)
+			wire(t, answer, exit, 0, noLeaseHeldWire)
+			if n := orch.count(); n != 0 {
+				t.Errorf("the orchestrator was asked %d times, want never", n)
+			}
+			if n := mock.CallCount("StartService"); n != 0 {
+				t.Errorf("the pool was started %d times, want never", n)
+			}
+			if left := leaseRecordsLeft(t, deps.StateDir); len(left) != 0 {
+				t.Errorf("leases recorded %v, want none", left)
+			}
+		})
+	}
+}

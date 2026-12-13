@@ -192,6 +192,26 @@ func releaseLeaseIDAnswer(ctx context.Context, deps ops.LeaseDeps, id string, al
 	return answer, code
 }
 
+// ReleaseLeaseHeldAnswer is `zcp lease release --pool --branch --if-held`:
+// the release of the Mate's holding of branch of repo on pool by its holder
+// id (ReleaseLeaseIDAnswer), or, when the Mate holds none, an empty released
+// list with its "none" sentence. It never acquires: finding no holding
+// reserves nothing and wakes no pool (ops.LeaseMateHolding).
+func ReleaseLeaseHeldAnswer(ctx context.Context, deps ops.LeaseDeps, pool, repo, branch string) (LeaseReleaseAnswer, int) {
+	id, err := ops.LeaseMateHolding(ctx, deps, pool, repo, branch)
+	if err != nil {
+		return LeaseReleaseFailedAnswer(err), LeaseReleaseExitFailed
+	}
+	if id == "" {
+		return LeaseReleaseAnswer{None: leaseHeldNone}, LeaseReleaseExitReleased
+	}
+	return ReleaseLeaseIDAnswer(ctx, deps, id)
+}
+
+// leaseHeldNone is the answer's word when the Mate holds no lease of the
+// pool and branch a release --if-held names.
+const leaseHeldNone = "This zcp holds no lease of that branch on that pool for the Mate, so nothing was released."
+
 // leaseIDNone is the answer's word when a release by id matched no lease.
 const leaseIDNone = "This zcp holds no lease of that id, so nothing was released."
 

@@ -1302,6 +1302,46 @@ func LeaseReleaseByID(ctx context.Context, d LeaseDeps, id string, confirm func(
 	return change, err
 }
 
+// LeaseMateHolding is the holder id of the Mate's holding of branch of repo
+// on pool (DP-40), "" when it holds none. It reads the records under that
+// key's lock (lockLeaseKeys) within the release's lock wait, so an acquire of
+// the key still in flight answers first; it reserves nothing and wakes no
+// pool, so finding no holding costs a sleeping pool nothing. repo empty is
+// the pool's recorded repository, as an acquire resolves it.
+func LeaseMateHolding(ctx context.Context, d LeaseDeps, pool, repo, branch string) (string, error) {
+	if !leasePoolNameRe.MatchString(pool) {
+		return "", platform.NewPlatformError(platform.ErrInvalidParameter,
+			fmt.Sprintf("'%s' is no pool service hostname", pool), "Pass the pool service's hostname as pool")
+	}
+	if err := validateLeaseBranch(branch); err != nil {
+		return "", err
+	}
+	repoURL, err := resolveLeaseRepo(d, pool, repo)
+	if err != nil {
+		return "", err
+	}
+	wait := cmp.Or(d.GroupLockWait, leaseReleaseGroupWait)
+	lctx, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	unlock, err := lockLeaseKeys(lctx, d.StateDir, repoURL, branch, []string{pool})
+	if err != nil {
+		return "", releaseLockRefusal(ctx, err, fmt.Sprintf("an acquire of branch %s held its lease's key for over %s — across its reservation and checkout", branch, wait), mateLeaseHeldReleaseCall)
+	}
+	defer unlock()
+	records, err := readLeaseRecords(d.StateDir)
+	if err != nil {
+		return "", fmt.Errorf("read leases for release: %w", err)
+	}
+	for _, r := range records {
+		if r.HolderID != "" && r.PoolHostname == pool && recordBranch(r) == branch && topology.SameRepoURL(r.Repo, repoURL) {
+			return r.HolderID, nil
+		}
+	}
+	return "", nil
+}
+
+const mateLeaseHeldReleaseCall = "zcp lease release --pool <pool> --branch <branch> --if-held --json"
+
 // refuseMateHeldByAgentID refuses id when it names, in an agent lease's form
 // (alias/acquiredAt), a holding the Mate keeps under an id of its own (DP-40):
 // that holding is the Mate's to release, and the call says so rather than

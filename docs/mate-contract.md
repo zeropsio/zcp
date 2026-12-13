@@ -241,6 +241,7 @@ used behind the gate its row names. Section numbers are `docs/spec-mate.md`'s, D
 | `lease acquire --pool <pool> --branch <branch> [--repo <repo URL>] --json` | a crew writer's copy, at Apply (DP-39) | the zcp release that has it |
 | `lease release --branch <branch> [--repo <repo URL>] --json` | a branch's release (DP-35) | |
 | `lease release --lease-id <id> --json` | a crew writer's copy at removal (DP-40), or one bound lease on archive (DP-35) | §6.3 |
+| `lease release --pool <pool> --branch <branch> [--repo <repo URL>] --if-held --json` | a crew writer's copy at removal when the Mate recorded no id for it (DP-40) | the zcp release that has it |
 | `lease task --lease-id <id> --task <taskId> --json` | a task's lease at binding (The lease tell) | the zcp release that has it |
 | `where [--lease <alias>]... --json` | a run's start (§2.8c) | W-5 |
 | `inventory --json` | §2.8d | `inventory` |
