@@ -26,6 +26,9 @@ func crossToUpdater() error {
 // runMateFuse is the old keep timer's ExecStart, `zcp mate fuse --<way>`: in this zcp only the
 // crossing, retried every 60-90 s while that timer is left (design Part 5).
 func runMateFuse(_ []string) int {
+	if loaderCrossed() {
+		return wakeLoader("mate fuse")
+	}
 	rt := runtime.DetectFrom(mate.LiveLookup(mate.LiveEnvStorePath))
 	if !rt.InContainer || !rt.MateEnabled {
 		return 0

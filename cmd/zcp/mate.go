@@ -11,6 +11,7 @@ import (
 	"time"
 
 	zcpinit "github.com/zeropsio/zcp/internal/init"
+	"github.com/zeropsio/zcp/internal/loader"
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/server"
@@ -27,7 +28,7 @@ const statusManifestTimeout = 5 * time.Second
 // `zcp mate pin`, the dev pin's one writer, and `zcp mate fuse`, the keep job
 // its systemd units run (mate_fuse.go). args is everything after "mate".
 func runMateCmd(args []string) int {
-	const usage = "usage: zcp mate <status|update> [--json] [--local] [--automatic|--force] | zcp mate configure | zcp mate pin [--for <duration> --reason <text> | --end]"
+	const usage = "usage: zcp mate <status|update> [--json] [--local] [--automatic|--force] | zcp mate update [--wait] [--request <id>] [--mate <v>] [--zcp <v>] | zcp mate restart | zcp mate hold-local | zcp mate configure | zcp mate pin [--for <duration> --reason <text> | --end]"
 	if len(args) == 0 {
 		log.Print(usage)
 		return 1
@@ -45,6 +46,10 @@ func runMateCmd(args []string) int {
 		return runMateConfigure(args[1:])
 	case "pin":
 		return runMatePin(args[1:])
+	case "restart":
+		return runMateRestart(args[1:])
+	case "hold-local":
+		return runMateHoldLocal(args[1:])
 	case "fuse":
 		return runMateFuse(args[1:])
 	case "reconcile":
@@ -157,6 +162,10 @@ func readMateStatus(zcpVersion string, local bool) mateStatusResult {
 		CheckedAt:    time.Now().UTC().Format(time.RFC3339),
 	}
 	result.Stage, result.LinkReason = mate.ReadStage(runtime.DetectFrom(mate.LiveLookup(mate.LiveEnvStorePath)).MateEnabled)
+	if store := loader.Container(); store.Crossed() {
+		st, err := store.ReadState()
+		return loaderMateStatus(result, st, err)
+	}
 	versions := mate.ReadVersions()
 	result.Installed = versions.Current
 	result.DevPin = versions.DevPin
@@ -317,6 +326,9 @@ func runMatePin(args []string) int {
 		fmt.Fprintf(os.Stderr, "--end takes no --for or --reason\n%s\n", usage)
 		return 2
 	}
+	if loaderCrossed() {
+		return runLoaderPin(end, values)
+	}
 
 	rt := runtime.Detect()
 	if !rt.InContainer {
@@ -392,6 +404,9 @@ func runMateUpdate(args []string) int {
 	wait := false
 	if rest := slices.DeleteFunc(slices.Clone(args), func(a string) bool { return a == "--wait" }); len(rest) == 1 && isFile(rest[0]) {
 		tarball, wait, args = rest[0], len(rest) < len(args), nil
+	}
+	if loaderCrossed() {
+		return runLoaderMateUpdate(args, usage)
 	}
 	flags, code, done := commandFlags(usage, args, "--json", "--automatic", "--force")
 	if done {
