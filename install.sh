@@ -12,10 +12,16 @@
 
 set -e
 
-# A Mate container that crossed to the in-place updater keeps its committed zcp: the updater alone
-# replaces /usr/local/bin/zcp, after judging the new one (docs/spec-mate.md §2.9). An absolute
-# path, since initCommands run this as root with HOME=/.
-if [ -e /home/zerops/.zcp/zcp/last-good ]; then
+# A Mate container keeps its committed zcp: the release loader (state.json there) or today's in-place
+# updater (last-good there) alone replaces /usr/local/bin/zcp, after judging the new one
+# (docs/mate-contract.md). Absolute paths, since initCommands run this as root with HOME=/;
+# ZCP_INSTALL_ROOT prefixes them only in tests.
+root="${ZCP_INSTALL_ROOT:-}"
+if [ -e "${root}/var/lib/mate-loader/state.json" ]; then
+  echo "zcp: the release loader owns this container's zcp; installing nothing" >&2
+  exit 0
+fi
+if [ -e "${root}/home/zerops/.zcp/zcp/last-good" ]; then
   echo "zcp: the in-place updater owns this container's zcp; installing nothing" >&2
   exit 0
 fi
