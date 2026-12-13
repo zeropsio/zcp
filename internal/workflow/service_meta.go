@@ -713,18 +713,21 @@ func NewServiceMeta(hostname string, mode topology.Mode) *ServiceMeta {
 // WriteServiceMeta writes service metadata to baseDir/services/{hostname}.json.
 func WriteServiceMeta(baseDir string, meta *ServiceMeta) error {
 	foldLegacyCloseMode(meta)
-	dropRemoteCredential(meta)
+	// The file gets the credential-free address; the caller's record is never changed, since
+	// callers share records across goroutines.
+	stored := *meta
+	dropRemoteCredential(&stored)
 	dir := filepath.Join(baseDir, "services")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("create services dir: %w", err)
 	}
 
-	data, err := json.MarshalIndent(meta, "", "  ")
+	data, err := json.MarshalIndent(&stored, "", "  ")
 	if err != nil {
 		return fmt.Errorf("marshal service meta: %w", err)
 	}
 
-	path := filepath.Join(dir, meta.Hostname+".json")
+	path := filepath.Join(dir, stored.Hostname+".json")
 	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, data, 0o600); err != nil {
 		return fmt.Errorf("write temp file: %w", err)

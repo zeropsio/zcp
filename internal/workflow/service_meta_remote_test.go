@@ -67,7 +67,7 @@ func TestListServiceMetas_METANOCREDREAD_RecordAndEnvelopeCarryNoCredential(t *t
 	}
 }
 
-// witness: internal/workflow/service_meta.go | dropRemoteCredential(meta) →
+// witness: internal/workflow/service_meta.go | dropRemoteCredential(&stored) →
 func TestWriteServiceMeta_METANOCREDWRITE_StoresNoCredential(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -86,8 +86,5 @@ func TestWriteServiceMeta_METANOCREDWRITE_StoresNoCredential(t *testing.T) {
 	}
 	if !strings.Contains(string(data), `"remoteUrl": "https://github.com/acme/app.git"`) {
 		t.Errorf("the stored record lacks the address without its credential:\n%s", data)
-	}
-	if meta.RemoteURL != "https://github.com/acme/app.git" {
-		t.Errorf("the writer's copy holds %q", meta.RemoteURL)
 	}
 }
