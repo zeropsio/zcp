@@ -404,7 +404,7 @@ func (s *Server) registerMateCards(httpClient *http.Client, projectID, stateDir 
 	tools.RegisterMcpPropose(s.server, projectID, s.rtInfo)
 	tools.RegisterMateMessages(s.server, httpClient, s.rtInfo)
 	tools.RegisterBoard(s.server, httpClient, s.rtInfo, func() string {
-		installed, _ := mate.InstalledVersion()
+		installed, _ := mate.RunningVersion()
 		return installed
 	})
 }
@@ -579,7 +579,7 @@ func (s *Server) registerTools() {
 	var envOpts []tools.EnvOption
 	if s.rtInfo.InContainer && s.rtInfo.MateEnabled {
 		envOpts = append(envOpts, tools.WithOrgAIKey(httpClient), tools.WithVaultAsks(stateDir), tools.WithCardRestarts(func() bool {
-			installed, _ := mate.InstalledVersion()
+			installed, _ := mate.RunningVersion()
 			return mate.CarriesCardRestart(installed)
 		}))
 	}
