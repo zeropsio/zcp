@@ -11,6 +11,7 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
 )
@@ -19,6 +20,8 @@ import (
 const (
 	observeEnvironments = "environments"
 	observeStatus       = "status"
+	// hqObserveDeployments reads without a projectId too.
+	hqObserveDeployments = "deployments"
 )
 
 // ObserveInput is HQ's fixed read contract; credentials never enter model input.
@@ -44,6 +47,22 @@ func RegisterObserve(srv *mcp.Server, httpClient hq.Doer, projectID, stateDir st
 		const again = "; fix it and call zerops_observe again."
 		failure := func(code, message string) *mcp.CallToolResult {
 			return convertError(platform.NewPlatformError(code, message+again, ""))
+		}
+		// No projectId where one is needed: the application's only stage or
+		// production, else a refusal naming each. Other input is checked first.
+		if probe := in; in.ProjectID == "" {
+			probe.ProjectID = "P"
+			if checked, err := probe.Normalize(); err == nil && checked.Action != observeEnvironments && checked.Action != hqObserveDeployments {
+				envs, err := (observedApp{doer: httpClient, projectID: projectID, rt: rt}).Environments(ctx)
+				if err != nil {
+					return readFailure(err, again), nil, nil
+				}
+				env, err := ops.OnlyAppEnvironment(envs, checked.Action)
+				if err != nil {
+					return convertError(err), nil, nil
+				}
+				in.ProjectID = env.ProjectID
+			}
 		}
 		in, err := in.Normalize()
 		if err != nil {

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -20,6 +21,7 @@ import (
 // witness: internal/hq/observation.go | && reason != ReasonNoCredential { → {
 // witness: internal/tools/hq_observe.go | case refused.Reason == hq.ReasonUnauthorized: → case false:
 // witness: internal/hq/observation.go | %w", ErrObserveCredentialRefused) → %w", ErrNoObserveCredential)
+// witness: internal/tools/hq_observe.go | in.ProjectID = env.ProjectID → in.ProjectID = env.Name[:0]
 func TestObserve_UnderTheKey_ReadsAndFailures(t *testing.T) {
 	// non-parallel: the Mate's identity is the process environment.
 	ctx := context.Background()
@@ -147,6 +149,7 @@ func TestObserve_UnderTheKey_ReadsAndFailures(t *testing.T) {
 			}
 		})
 	}
+	observeReadsWithoutProjectID(t)
 }
 
 func TestObserve_InvalidInputOrNoKey_NoRequest(t *testing.T) {
@@ -422,7 +425,7 @@ func TestObserve_InvalidFixedSelectors_NoHTTPRequest(t *testing.T) {
 		{"action": "version", "projectId": "P"},
 		{"action": "build_logs", "projectId": "P"},
 		{"action": "versions", "projectId": "P"},
-		{"action": "processes"},
+		{"action": "processes", "projectId": "P/Q"},
 		{"action": "logs", "projectId": "P", "serviceId": "S", "limit": -1},
 		{"action": "environments", "versionId": "../escape"},
 		{"action": "status", "projectId": "P", "from": "record-id"},
@@ -716,5 +719,56 @@ func TestObserve_MissingParent_ChildCannotAuthorize(t *testing.T) {
 	text := result.Content[0].(*mcp.TextContent).Text
 	if !result.IsError || calls.Load() != 0 || !strings.Contains(text, "ZCP_API_KEY") || strings.Contains(text, observeTestToken) {
 		t.Fatalf("child alone must fail safely before HTTP: error=%v calls=%d", result.IsError, calls.Load())
+	}
+}
+
+// observeReadsWithoutProjectID: a platform read without a projectId reads the
+// application's only environment or names each.
+func observeReadsWithoutProjectID(t *testing.T) {
+	t.Helper()
+	for _, tt := range []struct {
+		name, envs string
+		asked      []string
+		refusal    []string
+	}{
+		{name: "status without a projectId reads the application's only stage",
+			envs:  `{"environments":[{"projectId":"P_STAGE","name":"stage","tier":"stage"}],"siblingMates":[]}`,
+			asked: []string{"environments", "status P_STAGE"}},
+		{name: "status without a projectId names each of two environments by id and name",
+			envs:    `{"environments":[{"projectId":"P_STAGE","name":"stage","tier":"stage"},{"projectId":"P_PROD","name":"production","tier":"production"}],"siblingMates":[]}`,
+			asked:   []string{"environments"},
+			refusal: []string{"needs a projectId", `stage "stage" (projectId P_STAGE)`, `production "production" (projectId P_PROD)`}},
+		{name: "status without a projectId names two stages HQ named alike by their own names",
+			envs:    `{"environments":[{"projectId":"P_QA","name":"qa-stage","tier":"stage"},{"projectId":"P_DEMO","name":"demo-stage","tier":"stage"}],"siblingMates":[]}`,
+			asked:   []string{"environments"},
+			refusal: []string{`stage "qa-stage" (projectId P_QA)`, `stage "demo-stage" (projectId P_DEMO)`}},
+		{name: "status without a projectId says the application has no stage or production",
+			envs:    `{"environments":[],"siblingMates":[]}`,
+			asked:   []string{"environments"},
+			refusal: []string{"no stage or production listed"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			fake, asked := appObserveHQ(t, tt.envs)
+			hqtest.Link(t, fake.URL, "P_MATE", "good")
+			observeTestProfile(t)
+			srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1"}, nil)
+			RegisterObserve(srv, fake.Client(), "P_MATE", t.TempDir(), runtime.Info{InContainer: true, MateEnabled: true})
+			result := callTool(t, srv, "zerops_observe", map[string]any{"action": "status"})
+			text := result.Content[0].(*mcp.TextContent).Text
+			if result.IsError {
+				text = refusalText(result)
+			}
+			if result.IsError != (len(tt.refusal) > 0) {
+				t.Fatalf("answer %q (error %v)", text, result.IsError)
+			}
+			for _, want := range tt.refusal {
+				if !strings.Contains(text, want) {
+					t.Errorf("refusal %q lacks %q", text, want)
+				}
+			}
+			if got := asked(); !slices.Equal(got, tt.asked) {
+				t.Errorf("asked HQ %v, want %v", got, tt.asked)
+			}
+		})
 	}
 }

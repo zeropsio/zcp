@@ -157,6 +157,43 @@ var hqStageName = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*-stage$`)
 // appEnvironmentTitle names an environment as Mate's menu does, so a card
 // reads like the place the person sees: "Production"; a stage by its own name
 // with its first letter capitalised, or "Stage" where HQ made the name.
+// OnlyAppEnvironment is the one stage or production an observation without a
+// projectId reads: the application's only one, else a refusal naming each.
+func OnlyAppEnvironment(envs AppEnvironments, action string) (AppEnvironment, error) {
+	var listed []AppEnvironment
+	for _, env := range envs.List {
+		if env.Kind == AppEnvironmentStage || env.Kind == AppEnvironmentProduction {
+			listed = append(listed, env)
+		}
+	}
+	switch {
+	case len(listed) == 1 && !envs.Truncated:
+		env := listed[0]
+		env.Name = appEnvironmentTitle(env)
+		return env, nil
+	case len(listed) == 0 && !envs.Truncated:
+		return AppEnvironment{}, platform.NewPlatformError(platform.ErrInvalidParameter,
+			fmt.Sprintf("Your application has no stage or production listed, so action=%s has nothing to read", action),
+			"A stage or production appears in zerops_observe action=environments once the person adds one in Mate")
+	}
+	// Each by its own name: two stages HQ named both read as "Stage" titled.
+	each := make([]string, 0, len(listed))
+	for _, env := range listed {
+		name := strings.TrimSpace(env.Name)
+		if name == "" {
+			name = appEnvironmentTitle(env)
+		}
+		each = append(each, fmt.Sprintf("%s %q (projectId %s)", env.Kind, name, env.ProjectID))
+	}
+	more := ""
+	if envs.Truncated {
+		more = ", and HQ's list was cut short"
+	}
+	return AppEnvironment{}, platform.NewPlatformError(platform.ErrInvalidParameter,
+		fmt.Sprintf("action=%s needs a projectId: your application has %d environments: %s%s", action, len(listed), strings.Join(each, ", "), more),
+		"Pass the projectId of the one you mean, or ask the person which")
+}
+
 func appEnvironmentTitle(env AppEnvironment) string {
 	if env.Kind == AppEnvironmentProduction {
 		return "Production"

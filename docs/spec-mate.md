@@ -5101,6 +5101,9 @@ HQ delivers a fresh copy when the Mate's link next opens on a fingerprint that d
 person presses the Mate's menu → *Restart* (or *Authorize* where *Stage and Production* says Not
 authorized). HQ's `401` to a credential the Mate holds may
 follow a renewal, so it asks for one more call before the person authorizes again.
+A platform read without a `projectId` reads the application's only stage or production, found by one
+`environments` read first; with several, none, or a list HQ cut short it is refused, naming each listed
+environment's kind, name and projectId.
 No redirect forwards either credential. Each observation attempts once, including a
 `503`, within 45 seconds; unavailable and denied reads remain visible failures.
 HQ validates current native `read_project` for each target and `observe_mate` for
