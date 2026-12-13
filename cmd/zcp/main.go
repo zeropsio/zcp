@@ -99,20 +99,21 @@ const serveVerb = "serve"
 // after construction either way.
 func cliDispatch() map[string]func(rest []string, cfg telemetry.Config) int {
 	return map[string]func(rest []string, cfg telemetry.Config) int{
-		"init":      func(rest []string, _ telemetry.Config) int { return runInitCmd(rest) },
-		"service":   func(rest []string, _ telemetry.Config) int { return runServiceCmd(rest) },
-		"version":   func(_ []string, _ telemetry.Config) int { printVersion(); return 0 },
-		"--version": func(_ []string, _ telemetry.Config) int { printVersion(); return 0 },
-		"-v":        func(_ []string, _ telemetry.Config) int { printVersion(); return 0 },
-		helpVerb:    func(_ []string, _ telemetry.Config) int { printUsage(os.Stdout); return 0 },
-		"--help":    func(_ []string, _ telemetry.Config) int { printUsage(os.Stdout); return 0 },
-		"-h":        func(_ []string, _ telemetry.Config) int { printUsage(os.Stdout); return 0 },
-		"update":    func(rest []string, _ telemetry.Config) int { return runUpdate(rest) },
-		"mate":      func(rest []string, _ telemetry.Config) int { return runMateCmd(rest) },
-		"hq":        func(rest []string, _ telemetry.Config) int { return runHQCmd(rest) },
-		"lease":     func(rest []string, _ telemetry.Config) int { return runLeaseCmd(rest, os.Stdout, resolveLiveLeaseDeps) },
-		"where":     func(rest []string, _ telemetry.Config) int { return runWhereCmd(rest) },
-		"work":      func(rest []string, _ telemetry.Config) int { return runWorkCmd(rest) },
+		"init":         func(rest []string, _ telemetry.Config) int { return runInitCmd(rest) },
+		"service":      func(rest []string, _ telemetry.Config) int { return runServiceCmd(rest) },
+		"version":      func(_ []string, _ telemetry.Config) int { printVersion(); return 0 },
+		"--version":    func(_ []string, _ telemetry.Config) int { printVersion(); return 0 },
+		"-v":           func(_ []string, _ telemetry.Config) int { printVersion(); return 0 },
+		helpVerb:       func(_ []string, _ telemetry.Config) int { printUsage(os.Stdout); return 0 },
+		"--help":       func(_ []string, _ telemetry.Config) int { printUsage(os.Stdout); return 0 },
+		"-h":           func(_ []string, _ telemetry.Config) int { printUsage(os.Stdout); return 0 },
+		"update":       func(rest []string, _ telemetry.Config) int { return runUpdate(rest) },
+		"mate":         func(rest []string, _ telemetry.Config) int { return runMateCmd(rest) },
+		"hq":           func(rest []string, _ telemetry.Config) int { return runHQCmd(rest) },
+		"lease":        func(rest []string, _ telemetry.Config) int { return runLeaseCmd(rest, os.Stdout, resolveLiveLeaseDeps) },
+		"where":        func(rest []string, _ telemetry.Config) int { return runWhereCmd(rest) },
+		"work":         func(rest []string, _ telemetry.Config) int { return runWorkCmd(rest) },
+		"cross-loader": func(rest []string, _ telemetry.Config) int { return runCrossLoader(rest) },
 		inventoryVerb: func(rest []string, _ telemetry.Config) int {
 			return runInventoryCmd(rest)
 		},
@@ -196,11 +197,15 @@ func runInitCmd(args []string) int {
 		return code
 	}
 	rt := runtime.Detect()
-	// The crossing to the in-place updater goes first, before any step that can fail (design Part 5).
-	if rt.InContainer && rt.MateEnabled {
-		if err := crossToUpdater(); err != nil {
-			fmt.Fprintf(os.Stderr, "  ! in-place updater: %v\n    (continuing — the next boot or the old keep timer crosses again)\n", err)
-		}
+	// The crossing goes first, before any step that can fail: to the release loader when this zcp
+	// carries one, else to the in-place updater (design Part 5).
+	if rt.InContainer && rt.MateEnabled && !loaderCrossed() {
+		crossOrToday("init", liveCrossDeps(func() int {
+			if err := crossToUpdater(); err != nil {
+				fmt.Fprintf(os.Stderr, "  ! in-place updater: %v\n    (continuing — the next boot or the old keep timer crosses again)\n", err)
+			}
+			return 0
+		}))
 	}
 	// Ahead of the steps, so an init that fails still retires them.
 	retireDevServerKeeperAtBoot(context.Background(), rt, platform.NewSystemUnits(), os.Stderr)
@@ -287,7 +292,8 @@ func runUpdate(args []string) int {
 		if loaderCrossed() {
 			return wakeLoader("update run")
 		}
-		return runUpdateRun()
+		// Today's updater adopted this zcp and runs it: cross from here (section 20.1).
+		return crossOrToday("update run", liveCrossDeps(runUpdateRun))
 	}
 	if loaderCrossed() {
 		req, a, err := loaderZCPUpdate(args)

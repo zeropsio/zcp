@@ -80,6 +80,7 @@ func newWorld(t *testing.T) *world {
 	base := t.TempDir()
 	w.host = Host{
 		Store: loader.Store{Dir: filepath.Join(base, "loader")}, UnitDir: filepath.Join(base, "units"), StageDir: filepath.Join(base, "stage"),
+		Home: filepath.Join(base, "home"), ZCPLink: "/usr/local/bin/zcp",
 		Run: func(_ context.Context, name string, args ...string) error {
 			c := strings.TrimSpace(filepath.Base(name) + " " + strings.Join(args, " "))
 			w.cmds = append(w.cmds, c)
@@ -230,5 +231,33 @@ func TestCross_CrossDone_NothingAgain(t *testing.T) {
 func TestVerify_CrossNoassets_ErrNoAssets(t *testing.T) {
 	if err := (Assets{}).Verify(); !errors.Is(err, ErrNoAssets) {
 		t.Fatalf("got %v, want ErrNoAssets", err)
+	}
+}
+
+// witness: internal/crossing/crossing.go | 	if err := h.relink(); err != nil { → 	if err := error(nil); err != nil {
+func TestCross_CrossRelink_OldPathsPointAtTheLoadersLink(t *testing.T) {
+	w := newWorld(t)
+	home := w.host.Home
+	for _, d := range []string{".local/bin", ".zcp/zcp/versions/9.427.0"} {
+		if err := os.MkdirAll(filepath.Join(home, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(home, ".local/bin/zcp"), []byte("old zcp"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("versions/9.427.0", filepath.Join(home, ".zcp/zcp/last-good")); err != nil {
+		t.Fatal(err)
+	}
+	if err := Cross(context.Background(), w.host, signedAssets(t), noOld, seq()); err != nil {
+		t.Fatal(err)
+	}
+	for _, rel := range []string{".local/bin/zcp", ".zcp/zcp/last-good"} {
+		if to, err := os.Readlink(filepath.Join(home, rel)); err != nil || to != "/usr/local/bin/zcp" {
+			t.Errorf("%s points at %q (%v), want /usr/local/bin/zcp", rel, to, err)
+		}
+	}
+	if _, err := os.Lstat(filepath.Join(home, ".zcp/zcp/current")); err == nil {
+		t.Error("a path that did not exist was created")
 	}
 }
