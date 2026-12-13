@@ -171,3 +171,33 @@ func TestMateContract_LdrContract_ReadsPackage(t *testing.T) {
 		t.Fatalf("a package declaring no contract read as %d", c)
 	}
 }
+
+// stateSample is a state.json the loader's run wrote on a test Mate, with one answered request added.
+const stateSample = `{
+ "schema": 1,
+ "phase": "idle",
+ "committed": {"mate": {"version": "0.16.607", "sha256": "ab"}, "zcp": {"version": "v9.440.0", "sha256": "cd"}},
+ "zcpGeneration": 3,
+ "policy": "unknown",
+ "lastAsk": "2026-12-13T10:13:23.618317524Z",
+ "lastAskError": "hq: no answer: http 404",
+ "requests": [{"id": "r1", "kind": "update", "targets": ["zcp"], "at": "2026-12-13T10:14:00Z", "done": true,
+   "outcome": {"zcp": {"state": "failed", "why": "smoke failed", "version": "v9.441.0", "at": "2026-12-13T10:15:00Z"}}}],
+ "pin": null
+}`
+
+// witness: internal/loader/loader.go | 	Receipts     []Receipt           `json:"requests"` // newest last → 	Receipts     []Receipt           `json:"receipts"` // newest last
+func TestDecodeState_LdrC2_ReadsTheLoadersProjection(t *testing.T) {
+	t.Parallel()
+	st, err := decodeState([]byte(stateSample))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Policy != "unknown" || st.ZCPGeneration != 3 || st.Committed[ComponentZCP].Version != "v9.440.0" || st.Pin != nil {
+		t.Errorf("state %+v", st)
+	}
+	code, line, done := Verdict(st, "r1")
+	if code != ExitFailed || !done || line != "failed: zcp v9.441.0: smoke failed" {
+		t.Errorf("verdict %d done=%v %q, want the failed receipt", code, done, line)
+	}
+}

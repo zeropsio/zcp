@@ -9,3 +9,4 @@
 - LDR-HOLDLOCAL — A local hold is refused beyond 30 minutes. Breaks: a maintenance stop leaves a Mate's server down for good.
 - LDR-CONTRACT — the committed Mate's contract is read from the package the loader extracted, and a package declaring none is an error, never contract 0 passing as some number. Breaks: a missing field reads as a contract.
 - LDR-HELD — a done hold-local receipt whose outcome is "held" is success: exit 0 with "held: <why>". Breaks: a held Mate reads as still waiting (exit 3).
+- LDR-C2 — zcp reads state.json as the loader writes it (C2): policy a string, zcpGeneration, requests with their outcome, pin null or {reason,until}. Breaks: a real state.json fails to decode, or a receipt wait never sees its receipt.
