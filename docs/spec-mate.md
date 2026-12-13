@@ -3500,13 +3500,11 @@ a span attribute.
   overridden in development by `T3CODE_ZEROPS_HQ_ORIGIN`; nothing discovers HQ. The server re-reads
   `ZCP_API_KEY` from the live env store before every connect, so a regenerated key is presented on
   the next one.
-- zcp has no HQ default of its own: it reads `T3CODE_ZEROPS_HQ_ORIGIN`, else the default the
-  installed Mate declares (`mate.hqOrigin` in its package.json, written from the server's constant
-  at release; `mate.HQIdentity`). The server holds the single production default and puts the
-  resolved origin into the environment of every process it starts; zcp's unit supervisor starts the
-  server and a plain shell is none of its children, so both read the declaration. A container
-  without a Mate has no installed Mate whose declaration it could read, so it addresses HQ only
-  when its own environment carries `T3CODE_ZEROPS_HQ_ORIGIN`; zcp sets that variable nowhere (§6.7).
+- Every zcp process resolves HQ's origin one way (`mate.HQIdentity`): `T3CODE_ZEROPS_HQ_ORIGIN` from
+  the live env store or its own environment; else production (`hq.ProductionOrigin`, the same default
+  the server holds) when the live env store reads; else nobody. An unreadable store never means
+  production, so a key meant for another HQ is never presented there, and a machine outside Zerops
+  addresses HQ only when its environment names one. zcp sets that variable nowhere (§6.7).
 - The key travels in the link's first frame after the TLS upgrade and in zcp's header (§3.6), never
   in a URL.
 - HQ links every project that runs a Mate — one it holds as a Mate or as a devstage; a plain

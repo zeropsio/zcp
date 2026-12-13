@@ -18,6 +18,9 @@ const (
 	// the same name (spec-mate §3.5): nothing discovers HQ, and development
 	// points a container at another through the launch environment.
 	EnvOrigin = "T3CODE_ZEROPS_HQ_ORIGIN"
+	// ProductionOrigin is HQ's origin when the live environment store reads
+	// and names none (spec-mate §3.5): the same default the Mate's server holds.
+	ProductionOrigin = "https://mate-hq.zerops.io"
 	// EnvKey is the project's key: Zerops' own integration token on the zcp
 	// service, a sensitive service variable (spec-mate §3.3).
 	EnvKey = "ZCP_API_KEY"

@@ -8,13 +8,10 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/hq"
-	"github.com/zeropsio/zcp/internal/mate"
 )
 
 // non-parallel: the command reads process environment and writes os.Stdout.
@@ -35,14 +32,7 @@ func TestRunHQCmd_Status_NamesAddressedOriginAndUsesProjectMode(t *testing.T) {
 			t.Setenv("ZCP_MATE_ENABLED", fmt.Sprint(enabled))
 			t.Setenv("projectId", "project")
 			t.Setenv("ZCP_API_KEY", "test-key")
-			t.Setenv(hq.EnvOrigin, "")
-			packagePath := filepath.Join(mate.CurrentLink(), "node_modules", mate.PackageName, "package.json")
-			if err := os.MkdirAll(filepath.Dir(packagePath), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(packagePath, fmt.Appendf(nil, `{"mate":{"hqOrigin":%q}}`, server.URL), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			t.Setenv(hq.EnvOrigin, server.URL)
 			stdout := captureStdout(t, func() { runHQCmd([]string{"status", "--json"}) })
 			var status hqStatus
 			if err := json.Unmarshal([]byte(stdout), &status); err != nil {
