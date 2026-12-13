@@ -300,10 +300,10 @@ func boxImportMock(urlAPI string) *platform.Mock {
 				{ID: "svc-api", Name: "api", Processes: []platform.Process{{ID: "p-api", ActionName: "stack.create", Status: "PENDING"}}},
 			},
 		}).
-		WithProcess(&platform.Process{ID: "p-box1-create", ActionName: "stack.create", Status: statusFinished}).
-		WithProcess(&platform.Process{ID: "p-box1-sub", ActionName: "stack.enableSubdomainAccess", Status: statusFinished}).
-		WithProcess(&platform.Process{ID: "p-box2-create", ActionName: "stack.create", Status: statusFailed, FailReason: &capacity}).
-		WithProcess(&platform.Process{ID: "p-api", ActionName: "stack.create", Status: statusFinished})
+		WithProcess(&platform.Process{ID: "p-box1-create", ActionName: "stack.create", Status: platform.ProcessStatusFinished}).
+		WithProcess(&platform.Process{ID: "p-box1-sub", ActionName: "stack.enableSubdomainAccess", Status: platform.ProcessStatusFinished}).
+		WithProcess(&platform.Process{ID: "p-box2-create", ActionName: "stack.create", Status: platform.ProcessStatusFailed, FailReason: &capacity}).
+		WithProcess(&platform.Process{ID: "p-api", ActionName: "stack.create", Status: platform.ProcessStatusFinished})
 }
 
 const boxImportYAML = "services:\n" +
@@ -339,7 +339,7 @@ func TestImportTool_BoxSetup_OnlyForFinishedBoxes(t *testing.T) {
 		t.Errorf("Box clients built = %d, mints = %d: want one client, for box1 only", fake.builtWith, mock.CallCount("MintBoxAccess"))
 	}
 	for _, p := range got.Processes {
-		if p.Service == "box2" && (p.Status != statusFailed || p.FailReason == nil || *p.FailReason != boxCapacityReason) {
+		if p.Service == "box2" && (p.Status != platform.ProcessStatusFailed || p.FailReason == nil || *p.FailReason != boxCapacityReason) {
 			t.Errorf("box2's process = %+v, want its FAILED capacity reason kept as it was", p)
 		}
 	}
@@ -379,7 +379,7 @@ func TestImportTool_NoBox_NoSetupBlock(t *testing.T) {
 		WithImportResult(&platform.ImportResult{ProjectID: "proj-1", ServiceStacks: []platform.ImportedServiceStack{
 			{ID: "svc-api", Name: "api", Processes: []platform.Process{{ID: "p-api", ActionName: "stack.create", Status: "PENDING"}}},
 		}}).
-		WithProcess(&platform.Process{ID: "p-api", ActionName: "stack.create", Status: statusFinished})
+		WithProcess(&platform.Process{ID: "p-api", ActionName: "stack.create", Status: platform.ProcessStatusFinished})
 	fake := &toolFakeBox{}
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
 	RegisterImport(srv, mock, "proj-1", testEngine(t), "", nil, runtime.Info{}, withBoxSetupDeps(boxToolDeps(mock, fake.factory())))

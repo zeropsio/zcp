@@ -262,7 +262,7 @@ func TestDeployTool_SSHMode_AutoEnablesSubdomain(t *testing.T) {
 		}).
 		WithProcess(&platform.Process{
 			ID:     "proc-subdomain-enable-svc-1",
-			Status: statusFinished,
+			Status: platform.ProcessStatusFinished,
 		})
 	ssh := &stubSSH{output: []byte("ok")}
 	authInfo := &auth.Info{Key: func() string { return "t" }, APIHost: "api.app-prg1.zerops.io", Region: "prg1"}
@@ -351,7 +351,7 @@ func TestDeployResult_CarriesPublicAccessSummary(t *testing.T) {
 		}).
 		WithProcess(&platform.Process{
 			ID:     "proc-subdomain-enable-svc-1",
-			Status: statusFinished,
+			Status: platform.ProcessStatusFinished,
 		})
 	ssh := &stubSSH{output: []byte("ok")}
 	authInfo := &auth.Info{Key: func() string { return "t" }, APIHost: "api.app-prg1.zerops.io", Region: "prg1"}

@@ -30,7 +30,7 @@ func TestImportTool_CarriesEnvelope(t *testing.T) {
 				}},
 			},
 		}).
-		WithProcess(&platform.Process{ID: "p-1", ActionName: "serviceStackImport", Status: statusFinished})
+		WithProcess(&platform.Process{ID: "p-1", ActionName: "serviceStackImport", Status: platform.ProcessStatusFinished})
 
 	engine := testEngine(t)
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)

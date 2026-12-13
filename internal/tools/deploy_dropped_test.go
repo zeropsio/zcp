@@ -100,7 +100,7 @@ func TestDeployTool_CallerDropsMidBuild_StillEnablesPublicAccess(t *testing.T) {
 		WithServices([]platform.ServiceStack{svc}).WithService(&svc).
 		WithProject(&platform.Project{ID: "proj-1", Name: "t", Status: statusActive, SubdomainHost: "abc1.prg1.zerops.app"}).
 		WithAppVersionEvents([]platform.AppVersionEvent{{ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: statusActive, Sequence: 1}}).
-		WithProcess(&platform.Process{ID: "proc-subdomain-enable-svc-1", Status: statusFinished})
+		WithProcess(&platform.Process{ID: "proc-subdomain-enable-svc-1", Status: platform.ProcessStatusFinished})
 
 	callCtx, drop := context.WithCancel(context.Background())
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)

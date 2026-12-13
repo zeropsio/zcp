@@ -127,7 +127,7 @@ func TestEvents_StatusHints(t *testing.T) {
 		{
 			name: "process FINISHED",
 			process: &platform.ProcessEvent{
-				ID: "p1", ActionName: "stack.start", Status: statusFinished,
+				ID: "p1", ActionName: "stack.start", Status: platform.ProcessStatusFinished,
 				Created:       "2024-01-01T00:06:00Z",
 				ServiceStacks: []platform.ServiceStackRef{{ID: "svc-1", Name: "api"}},
 			},
@@ -145,7 +145,7 @@ func TestEvents_StatusHints(t *testing.T) {
 		{
 			name: "process FAILED",
 			process: &platform.ProcessEvent{
-				ID: "p3", ActionName: "stack.start", Status: statusFailed,
+				ID: "p3", ActionName: "stack.start", Status: platform.ProcessStatusFailed,
 				Created:       "2024-01-01T00:08:00Z",
 				ServiceStacks: []platform.ServiceStackRef{{ID: "svc-1", Name: "api"}},
 			},
@@ -203,12 +203,12 @@ func TestEvents_InternalActionsFiltered(t *testing.T) {
 
 	processes := []platform.ProcessEvent{
 		{
-			ID: "p1", ActionName: "stack.start", Status: statusFinished,
+			ID: "p1", ActionName: "stack.start", Status: platform.ProcessStatusFinished,
 			Created:       "2024-01-01T00:01:00Z",
 			ServiceStacks: []platform.ServiceStackRef{{ID: "svc-1", Name: "api"}},
 		},
 		{
-			ID: "p2", ActionName: "zL7Master.instanceL7BalancerConfigUpdate", Status: statusFinished,
+			ID: "p2", ActionName: "zL7Master.instanceL7BalancerConfigUpdate", Status: platform.ProcessStatusFinished,
 			Created:       "2024-01-01T00:02:00Z",
 			ServiceStacks: []platform.ServiceStackRef{{ID: "svc-1", Name: "api"}},
 		},
@@ -240,7 +240,7 @@ func TestEvents_FailReasonPropagated(t *testing.T) {
 
 	processes := []platform.ProcessEvent{
 		{
-			ID: "p1", ActionName: "stack.start", Status: statusFailed,
+			ID: "p1", ActionName: "stack.start", Status: platform.ProcessStatusFailed,
 			Created:       "2024-01-01T00:01:00Z",
 			FailReason:    &reason,
 			ServiceStacks: []platform.ServiceStackRef{{ID: "svc-1", Name: "api"}},

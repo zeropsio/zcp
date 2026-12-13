@@ -33,7 +33,7 @@ func TestImportTool_Content(t *testing.T) {
 		WithProcess(&platform.Process{
 			ID:         "p-1",
 			ActionName: "serviceStackImport",
-			Status:     statusFinished,
+			Status:     platform.ProcessStatusFinished,
 		})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
@@ -56,7 +56,7 @@ func TestImportTool_Content(t *testing.T) {
 	if len(parsed.Processes) != 1 {
 		t.Fatalf("expected 1 process, got %d", len(parsed.Processes))
 	}
-	if parsed.Processes[0].Status != statusFinished {
+	if parsed.Processes[0].Status != platform.ProcessStatusFinished {
 		t.Errorf("process status = %s, want FINISHED", parsed.Processes[0].Status)
 	}
 }
@@ -92,11 +92,11 @@ func TestImportTool_PollMultipleSuccess(t *testing.T) {
 		}).
 		WithProcess(&platform.Process{
 			ID:     "p-1",
-			Status: statusFinished,
+			Status: platform.ProcessStatusFinished,
 		}).
 		WithProcess(&platform.Process{
 			ID:     "p-2",
-			Status: statusFinished,
+			Status: platform.ProcessStatusFinished,
 		})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
@@ -117,7 +117,7 @@ func TestImportTool_PollMultipleSuccess(t *testing.T) {
 		t.Errorf("summary = %q, want 'All 2 processes completed successfully'", parsed.Summary)
 	}
 	for i, p := range parsed.Processes {
-		if p.Status != statusFinished {
+		if p.Status != platform.ProcessStatusFinished {
 			t.Errorf("process[%d] status = %s, want FINISHED", i, p.Status)
 		}
 	}
@@ -141,11 +141,11 @@ func TestImportTool_PollPartialFailure(t *testing.T) {
 		}).
 		WithProcess(&platform.Process{
 			ID:     "p-1",
-			Status: statusFinished,
+			Status: platform.ProcessStatusFinished,
 		}).
 		WithProcess(&platform.Process{
 			ID:         "p-2",
-			Status:     statusFailed,
+			Status:     platform.ProcessStatusFailed,
 			FailReason: &failReason,
 		})
 
@@ -166,7 +166,7 @@ func TestImportTool_PollPartialFailure(t *testing.T) {
 	if parsed.Summary != "1/2 processes completed, 1 failed" {
 		t.Errorf("summary = %q, want '1/2 processes completed, 1 failed'", parsed.Summary)
 	}
-	if parsed.Processes[1].Status != statusFailed {
+	if parsed.Processes[1].Status != platform.ProcessStatusFailed {
 		t.Errorf("process[1] status = %s, want FAILED", parsed.Processes[1].Status)
 	}
 	if parsed.Processes[1].FailReason == nil || *parsed.Processes[1].FailReason != failReason {
@@ -205,7 +205,7 @@ func TestImportTool_WithWorkflowSession_Succeeds(t *testing.T) {
 				}},
 			},
 		}).
-		WithProcess(&platform.Process{ID: "p-1", Status: statusFinished})
+		WithProcess(&platform.Process{ID: "p-1", Status: platform.ProcessStatusFinished})
 
 	dir := t.TempDir()
 	engine := workflow.NewEngine(dir, workflow.EnvLocal, nil)
@@ -233,7 +233,7 @@ func TestImportTool_WithWorkSession_Succeeds(t *testing.T) {
 				}},
 			},
 		}).
-		WithProcess(&platform.Process{ID: "p-1", Status: statusFinished})
+		WithProcess(&platform.Process{ID: "p-1", Status: platform.ProcessStatusFinished})
 
 	stateDir := t.TempDir()
 	ws := workflow.NewWorkSession("proj-1", "container", "test", []string{"appdev"})
@@ -364,10 +364,10 @@ func TestImportTool_BoxCapacityFailure_NamesTheRegionRule(t *testing.T) {
 			t.Parallel()
 			proc := func(id, reason string) *platform.Process {
 				if reason == "" {
-					return &platform.Process{ID: id, Status: statusFinished}
+					return &platform.Process{ID: id, Status: platform.ProcessStatusFinished}
 				}
 				r := reason
-				return &platform.Process{ID: id, Status: statusFailed, FailReason: &r}
+				return &platform.Process{ID: id, Status: platform.ProcessStatusFailed, FailReason: &r}
 			}
 			mock := platform.NewMock().
 				WithImportResult(&platform.ImportResult{

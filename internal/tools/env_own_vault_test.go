@@ -50,10 +50,10 @@ func fenMock() *platform.Mock {
 			{ID: "u-api-vscode", Key: "VSCODE_PASSWORD", Content: "v", Type: platform.ServiceEnvUser},
 		}).
 		WithAppVersionUserData("av-api", []platform.ServiceEnvVar{{Key: "ACCOUNTS", Content: "${zcp_TEST_ACCOUNTS}"}}).
-		WithProcess(&platform.Process{ID: "proc-envset-svc-zcp", Status: statusFinished}).
-		WithProcess(&platform.Process{ID: "proc-envdel-u-tool", Status: statusFinished}).
-		WithProcess(&platform.Process{ID: "proc-envdel-u-vscode", Status: statusFinished}).
-		WithProcess(&platform.Process{ID: "proc-restart-svc-api", Status: statusFinished})
+		WithProcess(&platform.Process{ID: "proc-envset-svc-zcp", Status: platform.ProcessStatusFinished}).
+		WithProcess(&platform.Process{ID: "proc-envdel-u-tool", Status: platform.ProcessStatusFinished}).
+		WithProcess(&platform.Process{ID: "proc-envdel-u-vscode", Status: platform.ProcessStatusFinished}).
+		WithProcess(&platform.Process{ID: "proc-restart-svc-api", Status: platform.ProcessStatusFinished})
 }
 
 // fenServer is zerops_env as Fen's zcp registers it: asks offered, the

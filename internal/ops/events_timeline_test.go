@@ -23,14 +23,14 @@ func TestEvents_MergedTimeline(t *testing.T) {
 		{
 			ID:            "p1",
 			ActionName:    "stack.start",
-			Status:        statusFinished,
+			Status:        platform.ProcessStatusFinished,
 			Created:       "2024-01-01T00:03:00Z",
 			ServiceStacks: []platform.ServiceStackRef{{ID: "svc-1", Name: "api"}},
 		},
 		{
 			ID:            "p2",
 			ActionName:    "stack.restart",
-			Status:        statusFinished,
+			Status:        platform.ProcessStatusFinished,
 			Created:       "2024-01-01T00:01:00Z",
 			ServiceStacks: []platform.ServiceStackRef{{ID: "svc-2", Name: "db"}},
 		},
@@ -159,14 +159,14 @@ func TestEvents_FilterByService(t *testing.T) {
 		{
 			ID:            "p1",
 			ActionName:    "stack.start",
-			Status:        statusFinished,
+			Status:        platform.ProcessStatusFinished,
 			Created:       "2024-01-01T00:01:00Z",
 			ServiceStacks: []platform.ServiceStackRef{{ID: "svc-1", Name: "api"}},
 		},
 		{
 			ID:            "p2",
 			ActionName:    "stack.restart",
-			Status:        statusFinished,
+			Status:        platform.ProcessStatusFinished,
 			Created:       "2024-01-01T00:02:00Z",
 			ServiceStacks: []platform.ServiceStackRef{{ID: "svc-2", Name: "db"}},
 		},
@@ -200,7 +200,7 @@ func TestEvents_LimitApplied(t *testing.T) {
 		processes[i] = platform.ProcessEvent{
 			ID:            fmt.Sprintf("p%d", i),
 			ActionName:    "stack.start",
-			Status:        statusFinished,
+			Status:        platform.ProcessStatusFinished,
 			Created:       fmt.Sprintf("2024-01-01T00:00:%02dZ", i),
 			ServiceStacks: []platform.ServiceStackRef{{ID: "svc-1"}},
 		}
@@ -270,14 +270,14 @@ func TestEvents_FilterByService_SummaryCounts(t *testing.T) {
 		{
 			ID:            "p1",
 			ActionName:    "stack.start",
-			Status:        statusFinished,
+			Status:        platform.ProcessStatusFinished,
 			Created:       "2024-01-01T00:01:00Z",
 			ServiceStacks: []platform.ServiceStackRef{{ID: "svc-1", Name: "api"}},
 		},
 		{
 			ID:            "p2",
 			ActionName:    "stack.restart",
-			Status:        statusFinished,
+			Status:        platform.ProcessStatusFinished,
 			Created:       "2024-01-01T00:02:00Z",
 			ServiceStacks: []platform.ServiceStackRef{{ID: "svc-2", Name: "db"}},
 		},
@@ -494,10 +494,10 @@ func TestAFailedBuildsEventsShowThePlatformsOutOfMemoryAlertAndTheBuildProcessEr
 		WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "web"}}).
 		WithLogAccess(&platform.LogAccess{URL: "https://log.example.com/logs"}).
 		WithProcessEvents([]platform.ProcessEvent{{
-			ID: "proc-build", ActionName: "stack.build", Status: statusFailed, Created: "2026-10-16T03:51:30Z",
+			ID: "proc-build", ActionName: "stack.build", Status: platform.ProcessStatusFailed, Created: "2026-10-16T03:51:30Z",
 			ServiceStacks: []platform.ServiceStackRef{{ID: "svc-1", Name: "web"}},
 		}}).
-		WithProcess(&platform.Process{ID: "proc-build", ActionName: "stack.build", Status: statusFailed, FailReason: strPtr(procErr)}).
+		WithProcess(&platform.Process{ID: "proc-build", ActionName: "stack.build", Status: platform.ProcessStatusFailed, FailReason: strPtr(procErr)}).
 		WithAppVersionEvents([]platform.AppVersionEvent{{
 			ID: "av-fail", ServiceStackID: "svc-1", Status: platform.BuildStatusBuildFailed, Created: "2026-10-16T03:51:33Z",
 			Build: &platform.BuildInfo{PipelineStart: strPtr("2026-10-16T03:51:33.711Z"), ServiceStackID: strPtr(buildSvc)},

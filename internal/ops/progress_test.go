@@ -82,8 +82,8 @@ func TestPollProcess_ImmediateFinish(t *testing.T) {
 		name   string
 		status string
 	}{
-		{name: statusFinished, status: statusFinished},
-		{name: statusFailed, status: statusFailed},
+		{name: platform.ProcessStatusFinished, status: platform.ProcessStatusFinished},
+		{name: platform.ProcessStatusFailed, status: platform.ProcessStatusFailed},
 		{name: "CANCELED", status: statusCanceled},
 	}
 
@@ -107,14 +107,14 @@ func TestPollProcess_ImmediateFinish(t *testing.T) {
 func TestPollProcess_PollThenFinish(t *testing.T) {
 	t.Parallel()
 
-	seq := newSequencer("PENDING", "RUNNING", statusFinished)
+	seq := newSequencer("PENDING", "RUNNING", platform.ProcessStatusFinished)
 	ctx := context.Background()
 
 	proc, err := pollProcess(ctx, seq, "proc-1", nil, testConfig())
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if proc.Status != statusFinished {
+	if proc.Status != platform.ProcessStatusFinished {
 		t.Errorf("status = %s, want FINISHED", proc.Status)
 	}
 }
@@ -135,7 +135,7 @@ func TestPollProcess_Failed(t *testing.T) {
 		}).
 		WithProcessScenario("proc-1", platform.ProcessScenario{
 			InitialStatus: "PENDING",
-			Transitions:   []platform.ProcessTransition{{AtCall: 2, Status: statusFailed}},
+			Transitions:   []platform.ProcessTransition{{AtCall: 2, Status: platform.ProcessStatusFailed}},
 		})
 	ctx := context.Background()
 
@@ -143,7 +143,7 @@ func TestPollProcess_Failed(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if proc.Status != statusFailed {
+	if proc.Status != platform.ProcessStatusFailed {
 		t.Errorf("status = %s, want FAILED", proc.Status)
 	}
 	if proc.FailReason == nil || *proc.FailReason != reason {
@@ -171,7 +171,7 @@ func TestPollProcess_ContextCanceled(t *testing.T) {
 func TestPollProcess_CallbackCalled(t *testing.T) {
 	t.Parallel()
 
-	seq := newSequencer("PENDING", "RUNNING", statusFinished)
+	seq := newSequencer("PENDING", "RUNNING", platform.ProcessStatusFinished)
 	ctx := context.Background()
 
 	var mu sync.Mutex
@@ -189,7 +189,7 @@ func TestPollProcess_CallbackCalled(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if proc.Status != statusFinished {
+	if proc.Status != platform.ProcessStatusFinished {
 		t.Errorf("status = %s, want FINISHED", proc.Status)
 	}
 
@@ -206,7 +206,7 @@ func TestPollProcess_CallbackCalled(t *testing.T) {
 		t.Errorf("callback called %d times, want 2", len(calls))
 	}
 	for _, msg := range calls {
-		if msg == "Process proc-1: "+statusFinished {
+		if msg == "Process proc-1: "+platform.ProcessStatusFinished {
 			t.Errorf("terminal-state callback emitted (%q) — would race with tool response", msg)
 		}
 	}
@@ -215,7 +215,7 @@ func TestPollProcess_CallbackCalled(t *testing.T) {
 func TestPollProcess_NilCallback(t *testing.T) {
 	t.Parallel()
 
-	seq := newSequencer(statusFinished)
+	seq := newSequencer(platform.ProcessStatusFinished)
 	ctx := context.Background()
 
 	// Must not panic with nil callback.
@@ -223,7 +223,7 @@ func TestPollProcess_NilCallback(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if proc.Status != statusFinished {
+	if proc.Status != platform.ProcessStatusFinished {
 		t.Errorf("status = %s, want FINISHED", proc.Status)
 	}
 }
@@ -692,14 +692,14 @@ func TestPollProcess_PublicFunction(t *testing.T) {
 	t.Parallel()
 
 	// Immediate finish — no actual waiting needed.
-	seq := newSequencer(statusFinished)
+	seq := newSequencer(platform.ProcessStatusFinished)
 	ctx := context.Background()
 
 	proc, err := PollProcess(ctx, seq, "proc-1", nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if proc.Status != statusFinished {
+	if proc.Status != platform.ProcessStatusFinished {
 		t.Errorf("status = %s, want FINISHED", proc.Status)
 	}
 }

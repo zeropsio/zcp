@@ -73,7 +73,7 @@ func TestDevServerStart_Success_EnablesSubdomainOnce(t *testing.T) {
 		}).
 		WithProcess(&platform.Process{
 			ID:     "proc-subdomain-enable-svc-1",
-			Status: statusFinished,
+			Status: platform.ProcessStatusFinished,
 		})
 	c := devservertest.NewSupervised("")
 

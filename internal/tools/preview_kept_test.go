@@ -34,7 +34,7 @@ func keptProject(extra ...platform.ServiceStack) *platform.Mock {
 		}, extra...)).
 		WithServiceEnv("svc-preview", []platform.ServiceEnvVar{{Key: topology.PreviewMarkKey, Content: mark}}).
 		WithServiceEnv("svc-doc", []platform.ServiceEnvVar{{Key: topology.PreviewMarkKey, Content: `{"repo":"web"}`}}).
-		WithProcess(&platform.Process{ID: "proc", Status: statusFinished})
+		WithProcess(&platform.Process{ID: "proc", Status: platform.ProcessStatusFinished})
 }
 
 // keptStateDir records the pair appdev → appstage and a lease of webpool.

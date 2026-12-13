@@ -43,13 +43,13 @@ func readersMock() *platform.Mock {
 		WithAppVersionUserData("av-web", []platform.ServiceEnvVar{{Key: "NODE_ENV", Content: "production"}}).
 		WithAppVersionUserData("av-zcp", []platform.ServiceEnvVar{{Key: "F", Content: "${FOO}"}}).
 		WithProjectEnv([]platform.ProjectEnvVar{{ID: "pe-foo", Key: "FOO", Content: "old"}}).
-		WithProcess(&platform.Process{ID: "proc-projenvset", Status: statusFinished}).
-		WithProcess(&platform.Process{ID: "proc-envset-svc-api", Status: statusFinished}).
-		WithProcess(&platform.Process{ID: "proc-envset-svc-web", Status: statusFinished}).
-		WithProcess(&platform.Process{ID: "proc-projenvdel-pe-foo", Status: statusFinished}).
-		WithProcess(&platform.Process{ID: "proc-restart-svc-api", Status: statusFinished}).
-		WithProcess(&platform.Process{ID: "proc-restart-svc-worker", Status: statusFinished}).
-		WithProcess(&platform.Process{ID: "proc-restart-svc-web", Status: statusFinished})
+		WithProcess(&platform.Process{ID: "proc-projenvset", Status: platform.ProcessStatusFinished}).
+		WithProcess(&platform.Process{ID: "proc-envset-svc-api", Status: platform.ProcessStatusFinished}).
+		WithProcess(&platform.Process{ID: "proc-envset-svc-web", Status: platform.ProcessStatusFinished}).
+		WithProcess(&platform.Process{ID: "proc-projenvdel-pe-foo", Status: platform.ProcessStatusFinished}).
+		WithProcess(&platform.Process{ID: "proc-restart-svc-api", Status: platform.ProcessStatusFinished}).
+		WithProcess(&platform.Process{ID: "proc-restart-svc-worker", Status: platform.ProcessStatusFinished}).
+		WithProcess(&platform.Process{ID: "proc-restart-svc-web", Status: platform.ProcessStatusFinished})
 }
 
 type envChangeWire struct {
@@ -192,8 +192,8 @@ func TestEnvChange_Pool_NeverRestarted_LeasesReadIt(t *testing.T) {
 			WithServices([]platform.ServiceStack{{ID: "svc-pool", Name: "devpool", Status: statusActive,
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1", ServiceStackTypeCategoryName: "USER"},
 				ActiveAppVersion:     &platform.ActiveAppVersionDigest{ID: "av-pool"}}}).
-			WithProcess(&platform.Process{ID: "proc-envset-svc-pool", Status: statusFinished}).
-			WithProcess(&platform.Process{ID: "proc-restart-svc-pool", Status: statusFinished})
+			WithProcess(&platform.Process{ID: "proc-envset-svc-pool", Status: platform.ProcessStatusFinished}).
+			WithProcess(&platform.Process{ID: "proc-restart-svc-pool", Status: platform.ProcessStatusFinished})
 		if readsIt {
 			mock = mock.WithAppVersionUserData("av-pool", []platform.ServiceEnvVar{{Key: "TOKEN_FOR_APP", Content: "${GIT_TOKEN}"}})
 		}
@@ -238,10 +238,10 @@ func boxEnvMock() *platform.Mock {
 			{Key: "BOX_API_KEY", Content: "${box_ZBOX_WORKSPACE_API_KEY}"},
 		}).
 		WithProjectEnv([]platform.ProjectEnvVar{{ID: "pe-foo", Key: "FOO", Content: "old"}}).
-		WithProcess(&platform.Process{ID: "proc-projenvset", Status: statusFinished}).
-		WithProcess(&platform.Process{ID: "proc-envset-svc-box", Status: statusFinished}).
-		WithProcess(&platform.Process{ID: "proc-restart-svc-api", Status: statusFinished}).
-		WithProcess(&platform.Process{ID: "proc-restart-svc-box", Status: statusFinished})
+		WithProcess(&platform.Process{ID: "proc-projenvset", Status: platform.ProcessStatusFinished}).
+		WithProcess(&platform.Process{ID: "proc-envset-svc-box", Status: platform.ProcessStatusFinished}).
+		WithProcess(&platform.Process{ID: "proc-restart-svc-api", Status: platform.ProcessStatusFinished}).
+		WithProcess(&platform.Process{ID: "proc-restart-svc-box", Status: platform.ProcessStatusFinished})
 }
 
 // TestEnvChange_Box_NeverRestarted — a Zerops Box is one VM whose restart

@@ -228,7 +228,7 @@ func TestEnvTool_Set_PollsToFinished(t *testing.T) {
 		WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "api"}}).
 		WithProcess(&platform.Process{
 			ID:     "proc-envset-svc-1",
-			Status: statusFinished,
+			Status: platform.ProcessStatusFinished,
 		})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
@@ -252,7 +252,7 @@ func TestEnvTool_Set_PollsToFinished(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected process in result, got: %v", parsed)
 	}
-	if proc["status"] != statusFinished {
+	if proc["status"] != platform.ProcessStatusFinished {
 		t.Errorf("process status = %v, want FINISHED", proc["status"])
 	}
 }
@@ -264,7 +264,7 @@ func TestEnvTool_Delete_PollsToFinished(t *testing.T) {
 		WithServiceEnv("svc-1", []platform.ServiceEnvVar{{ID: "env-1", Key: "OLD_VAR", Content: "old"}}).
 		WithProcess(&platform.Process{
 			ID:     "proc-envdel-env-1",
-			Status: statusFinished,
+			Status: platform.ProcessStatusFinished,
 		})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
@@ -288,7 +288,7 @@ func TestEnvTool_Delete_PollsToFinished(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected process in result, got: %v", parsed)
 	}
-	if proc["status"] != statusFinished {
+	if proc["status"] != platform.ProcessStatusFinished {
 		t.Errorf("process status = %v, want FINISHED", proc["status"])
 	}
 }
@@ -461,9 +461,9 @@ func shadowSetMock(baked, slim []platform.ServiceEnvVar) *platform.Mock {
 		}).
 		WithServiceEnv("svc-api", slim).
 		WithAppVersionUserData("av-api", baked).
-		WithProcess(&platform.Process{ID: "proc-projenvset", Status: statusFinished}).
-		WithProcess(&platform.Process{ID: "proc-envset-svc-api", Status: statusFinished}).
-		WithProcess(&platform.Process{ID: "proc-restart-svc-api", Status: statusFinished})
+		WithProcess(&platform.Process{ID: "proc-projenvset", Status: platform.ProcessStatusFinished}).
+		WithProcess(&platform.Process{ID: "proc-envset-svc-api", Status: platform.ProcessStatusFinished}).
+		WithProcess(&platform.Process{ID: "proc-restart-svc-api", Status: platform.ProcessStatusFinished})
 }
 
 // TestEnvSet_ProjectScope_ShadowedByYaml_WarnsNotLive — a project-scope set
@@ -975,7 +975,7 @@ func TestEnvSet_AStoredKeysAnswerNamesTheVaultItsRequestNamed(t *testing.T) {
 			t.Parallel()
 			mock := platform.NewMock().
 				WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: statusActive}}).
-				WithProcess(&platform.Process{ID: "proc-1", Status: statusFinished})
+				WithProcess(&platform.Process{ID: "proc-1", Status: platform.ProcessStatusFinished})
 			srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
 			RegisterEnv(srv, mock, "proj-1", "", WithAskCard())
 

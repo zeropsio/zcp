@@ -402,7 +402,7 @@ func TestEnsurePublicAccess_LeaseStampsPoolRecord(t *testing.T) {
 		WithServices(append([]platform.ServiceStack{pool}, poolPairServices()[1:]...)).
 		WithService(&pool).
 		WithProject(&platform.Project{ID: "proj-1", Name: "test", Status: statusActive, SubdomainHost: "abc1.prg1.zerops.app"}).
-		WithProcess(&platform.Process{ID: "proc-subdomain-enable-" + testPoolID, Status: statusFinished})
+		WithProcess(&platform.Process{ID: "proc-subdomain-enable-" + testPoolID, Status: platform.ProcessStatusFinished})
 	stageBefore := poolDeliveryMeta(t, stateDir).PublicAccessFor("appstage")
 
 	ensurePublicAccess(context.Background(), mock, okHTTP, "proj-1", stateDir, testPool+"-3", &ops.DeployResult{}, true)

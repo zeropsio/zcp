@@ -497,7 +497,7 @@ func TestImport_OverrideOnHealthyPasses(t *testing.T) {
 				}},
 			},
 		}).
-		WithProcess(&platform.Process{ID: "p-1", Status: statusFinished})
+		WithProcess(&platform.Process{ID: "p-1", Status: platform.ProcessStatusFinished})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
 	RegisterImport(srv, mock, "proj-1", testEngine(t), "", nil, runtime.Info{})
@@ -530,7 +530,7 @@ func TestImport_AcknowledgedOverrideProceeds(t *testing.T) {
 				}},
 			},
 		}).
-		WithProcess(&platform.Process{ID: "p-1", Status: statusFinished})
+		WithProcess(&platform.Process{ID: "p-1", Status: platform.ProcessStatusFinished})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
 	RegisterImport(srv, mock, "proj-1", testEngine(t), "", nil, runtime.Info{})
@@ -630,7 +630,7 @@ func TestImport_NonOverrideImportNotGated(t *testing.T) {
 				}},
 			},
 		}).
-		WithProcess(&platform.Process{ID: "p-1", Status: statusFinished})
+		WithProcess(&platform.Process{ID: "p-1", Status: platform.ProcessStatusFinished})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
 	RegisterImport(srv, mock, "proj-1", testEngine(t), "", nil, runtime.Info{})
@@ -668,7 +668,7 @@ func TestImport_OverrideSteersTheGroupRecipe(t *testing.T) {
 				WithImportResult(&platform.ImportResult{ProjectID: "proj-1", ServiceStacks: []platform.ImportedServiceStack{
 					{ID: "s1", Name: "api", Processes: []platform.Process{{ID: "p-1", ActionName: "serviceStackImport", Status: serviceStatusRunning}}},
 				}}).
-				WithProcess(&platform.Process{ID: "p-1", Status: statusFinished})
+				WithProcess(&platform.Process{ID: "p-1", Status: platform.ProcessStatusFinished})
 			var asked []string
 			steer := func(_ context.Context, host string) string {
 				asked = append(asked, host)

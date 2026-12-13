@@ -18,7 +18,7 @@ func TestManageTool_Start(t *testing.T) {
 		WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "api"}}).
 		WithProcess(&platform.Process{
 			ID:     "proc-start-svc-1",
-			Status: statusFinished,
+			Status: platform.ProcessStatusFinished,
 		})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
@@ -36,7 +36,7 @@ func TestManageTool_Start(t *testing.T) {
 	if err := json.Unmarshal([]byte(getTextContent(t, result)), &parsed); err != nil {
 		t.Fatalf("failed to parse result: %v", err)
 	}
-	if parsed["status"] != statusFinished {
+	if parsed["status"] != platform.ProcessStatusFinished {
 		t.Errorf("status = %v, want FINISHED", parsed["status"])
 	}
 	if _, ok := parsed["nextActions"]; !ok {
@@ -50,7 +50,7 @@ func TestManageTool_Stop(t *testing.T) {
 		WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "api"}}).
 		WithProcess(&platform.Process{
 			ID:     "proc-stop-svc-1",
-			Status: statusFinished,
+			Status: platform.ProcessStatusFinished,
 		})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
@@ -68,7 +68,7 @@ func TestManageTool_Stop(t *testing.T) {
 	if err := json.Unmarshal([]byte(getTextContent(t, result)), &parsed); err != nil {
 		t.Fatalf("failed to parse result: %v", err)
 	}
-	if parsed["status"] != statusFinished {
+	if parsed["status"] != platform.ProcessStatusFinished {
 		t.Errorf("status = %v, want FINISHED", parsed["status"])
 	}
 	if _, ok := parsed["nextActions"]; !ok {
@@ -82,7 +82,7 @@ func TestManageTool_Restart(t *testing.T) {
 		WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "api"}}).
 		WithProcess(&platform.Process{
 			ID:     "proc-restart-svc-1",
-			Status: statusFinished,
+			Status: platform.ProcessStatusFinished,
 		})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
@@ -100,7 +100,7 @@ func TestManageTool_Restart(t *testing.T) {
 	if err := json.Unmarshal([]byte(getTextContent(t, result)), &parsed); err != nil {
 		t.Fatalf("failed to parse result: %v", err)
 	}
-	if parsed["status"] != statusFinished {
+	if parsed["status"] != platform.ProcessStatusFinished {
 		t.Errorf("status = %v, want FINISHED", parsed["status"])
 	}
 	if _, ok := parsed["nextActions"]; !ok {
@@ -178,7 +178,7 @@ func TestManageTool_Reload(t *testing.T) {
 		WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "api"}}).
 		WithProcess(&platform.Process{
 			ID:     "proc-reload-svc-1",
-			Status: statusFinished,
+			Status: platform.ProcessStatusFinished,
 		})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
@@ -196,7 +196,7 @@ func TestManageTool_Reload(t *testing.T) {
 	if err := json.Unmarshal([]byte(getTextContent(t, result)), &parsed); err != nil {
 		t.Fatalf("failed to parse result: %v", err)
 	}
-	if parsed["status"] != statusFinished {
+	if parsed["status"] != platform.ProcessStatusFinished {
 		t.Errorf("status = %v, want FINISHED", parsed["status"])
 	}
 	if _, ok := parsed["nextActions"]; !ok {
@@ -249,7 +249,7 @@ func TestManageTool_Box_RestartStop_WarnSandboxesLoseMemory(t *testing.T) {
 			t.Parallel()
 			mock := platform.NewMock().
 				WithServices([]platform.ServiceStack{box, api}).
-				WithProcess(&platform.Process{ID: "proc-" + tt.action + "-svc-" + tt.host, Status: statusFinished})
+				WithProcess(&platform.Process{ID: "proc-" + tt.action + "-svc-" + tt.host, Status: platform.ProcessStatusFinished})
 			srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
 			RegisterManage(srv, mock, "proj-1", runtime.Info{})
 

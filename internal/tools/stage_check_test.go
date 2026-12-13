@@ -62,7 +62,7 @@ func stageCheckRig(t *testing.T, status string) (leaseDeployRig, importingMock) 
 	rig.mock.WithImportResult(&platform.ImportResult{}).
 		WithDeleteRemovesService(true).
 		WithServiceEnv("svc-chk", []platform.ServiceEnvVar{{Key: "ZCP_STAGE_CHECK", Content: "webpool-3"}}).
-		WithProcess(&platform.Process{ID: "proc-delete-svc-chk", Status: statusFinished}).
+		WithProcess(&platform.Process{ID: "proc-delete-svc-chk", Status: platform.ProcessStatusFinished}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
 			{ID: "av-stage", ProjectID: "proj-1", ServiceStackID: "svc-stage", Status: statusActive, Sequence: 1},
 			{ID: "av-chk", ProjectID: "proj-1", ServiceStackID: "svc-chk", Status: status, Sequence: 1},
@@ -208,7 +208,7 @@ func TestMateDeploy_MDCheckDelete_TheCheckDeletesItsServiceWhateverItsEnd(t *tes
 	cancelled := cancelHonoringMock{Mock: platform.NewMock().WithServices([]platform.ServiceStack{check}).
 		WithServiceEnv("svc-chk", []platform.ServiceEnvVar{{Key: "ZCP_STAGE_CHECK", Content: "webpool-3"}}).
 		WithDeleteRemovesService(true).
-		WithProcess(&platform.Process{ID: "proc-delete-svc-chk", Status: statusFinished})}
+		WithProcess(&platform.Process{ID: "proc-delete-svc-chk", Status: platform.ProcessStatusFinished})}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	if err := deleteStageCheck(ctx, stageCheckDeps{client: cancelled, projectID: "proj-1"}, "webpool3chk", "webpool-3"); err != nil {
@@ -315,7 +315,7 @@ func TestPreviewPass_MRCheckLeft_APassDeletesAStageCheckWhoseLeaseEnded(t *testi
 		WithServiceEnv("svc-3", []platform.ServiceEnvVar{{Key: "ZCP_STAGE_CHECK", Content: "webpool-3"}}).
 		WithServiceEnv("svc-4", []platform.ServiceEnvVar{{Key: "ZCP_STAGE_CHECK", Content: "webpool-4"}}).
 		WithDeleteRemovesService(true).
-		WithProcess(&platform.Process{ID: "proc-delete-svc-4", Status: statusFinished})
+		WithProcess(&platform.Process{ID: "proc-delete-svc-4", Status: platform.ProcessStatusFinished})
 	stateDir := t.TempDir()
 	writeLeaseFile(t, stateDir) // webpool-3 is held
 	app := "app"

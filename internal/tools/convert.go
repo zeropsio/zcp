@@ -31,8 +31,6 @@ const (
 	statusPreparingRuntimeFailed = platform.BuildStatusPreparingRuntimeFail
 	statusDeployFailed           = platform.BuildStatusDeployFailed
 	statusCanceled               = platform.ProcessStatusCanceled
-	statusFinished               = platform.ProcessStatusFinished
-	statusFailed                 = platform.ProcessStatusFailed
 )
 
 // wrapStageErr preserves a typed PlatformError when the underlying err

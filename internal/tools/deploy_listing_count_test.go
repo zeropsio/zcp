@@ -41,8 +41,8 @@ func listingCountMock() *platform.Mock {
 			{ID: "av-stage", ServiceStackID: "svc-stage", Status: statusActive, Sequence: 1},
 			{ID: "av-api", ServiceStackID: "svc-api", Status: statusActive, Sequence: 1},
 		}).
-		WithProcess(&platform.Process{ID: "proc-stop-svc-stage", Status: statusFinished}).
-		WithProcess(&platform.Process{ID: "proc-restart-svc-stage", Status: statusFinished})
+		WithProcess(&platform.Process{ID: "proc-stop-svc-stage", Status: platform.ProcessStatusFinished}).
+		WithProcess(&platform.Process{ID: "proc-restart-svc-stage", Status: platform.ProcessStatusFinished})
 }
 
 func TestDeployTool_NoPoolProject_ListsAsBeforePools(t *testing.T) {

@@ -96,7 +96,7 @@ func TestLeaseTool_Acquire_SwitchesThePoolsPublicAccessOn(t *testing.T) {
 		}
 		m.WithProject(&platform.Project{ID: "proj-1", Name: "proj", Status: statusActive, SubdomainHost: "abc1.prg1.zerops.app"}).
 			WithService(&pool).
-			WithProcess(&platform.Process{ID: "proc-subdomain-enable-svc-webpool", Status: statusFinished})
+			WithProcess(&platform.Process{ID: "proc-subdomain-enable-svc-webpool", Status: platform.ProcessStatusFinished})
 	})
 
 	res := callTool(t, srv, "zerops_lease", map[string]any{"action": "acquire", "pool": "webpool", "repo": leaseTestRepo, "branch": "feat-x"})

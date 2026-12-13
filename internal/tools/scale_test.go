@@ -52,7 +52,7 @@ func TestScaleTool_PollsToFinished(t *testing.T) {
 		}).
 		WithProcess(&platform.Process{
 			ID:         "proc-scale-1",
-			Status:     statusFinished,
+			Status:     platform.ProcessStatusFinished,
 			ActionName: "scale",
 		})
 
@@ -77,7 +77,7 @@ func TestScaleTool_PollsToFinished(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected process in result, got: %v", parsed)
 	}
-	if proc["status"] != statusFinished {
+	if proc["status"] != platform.ProcessStatusFinished {
 		t.Errorf("process status = %v, want FINISHED", proc["status"])
 	}
 }
@@ -206,9 +206,9 @@ func TestScaleTool_SteersTheGroupRecipe(t *testing.T) {
 		want      string
 		wantAsked bool
 	}{
-		{"the recipe differs", "The group recipe on acme/group@main still writes api differently", false, statusFinished, "The group recipe on acme/group@main still writes api differently", true},
-		{"the recipe already says it", "", false, statusFinished, "", true},
-		{"the scale failed", "never asked", true, statusFinished, "", false},
+		{"the recipe differs", "The group recipe on acme/group@main still writes api differently", false, platform.ProcessStatusFinished, "The group recipe on acme/group@main still writes api differently", true},
+		{"the recipe already says it", "", false, platform.ProcessStatusFinished, "", true},
+		{"the scale failed", "never asked", true, platform.ProcessStatusFinished, "", false},
 		{"the scale's process failed", "never asked", false, platform.ProcessStatusFailed, "", false},
 		{"the scale's process was canceled", "never asked", false, platform.ProcessStatusCanceled, "", false},
 	}
@@ -248,7 +248,7 @@ func TestScaleTool_FinishedScaleReportsTheEffectiveValuesAndNamesTheClamp(t *tes
 			CurrentAutoscaling: &platform.CustomAutoscaling{MinRAM: 6, MaxRAM: 6, MinCPU: 1, MaxCPU: 3},
 		}}).
 		WithAutoscalingProcess(&platform.Process{ID: "proc-scale-1", ActionName: "scale", Status: "PENDING"}).
-		WithProcess(&platform.Process{ID: "proc-scale-1", Status: statusFinished, ActionName: "scale"})
+		WithProcess(&platform.Process{ID: "proc-scale-1", Status: platform.ProcessStatusFinished, ActionName: "scale"})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
 	RegisterScale(srv, mock, "proj-1", runtime.Info{}, nil)

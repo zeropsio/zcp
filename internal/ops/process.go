@@ -23,8 +23,6 @@ const (
 	statusActive      = platform.ServiceStatusActive
 	statusBuilding    = platform.BuildStatusBuilding
 	statusBuildFailed = platform.BuildStatusBuildFailed
-	statusFinished    = platform.ProcessStatusFinished
-	statusFailed      = platform.ProcessStatusFailed
 	statusCanceled    = platform.ProcessStatusCanceled
 )
 
@@ -317,8 +315,8 @@ func waitForProcessSet(ctx context.Context, client ProcessGetter, ids []string, 
 }
 
 // newestFailedProcessForService returns the service's newest process when that
-// process is FAILED, else nil. Used by WaitServiceSettled to flag a build that
-// failed before the wait even saw it live (the <1s fast-fail), so "settled" is
+// process ended failed or canceled (ProcessOutcome), else nil. Used by
+// WaitServiceSettled to flag a build that ended before the wait even saw it live (the <1s fast-fail), so "settled" is
 // never read as "succeeded". A newest process that FINISHED (e.g. a successful
 // redeploy after an old failure) returns nil — only the latest verdict matters.
 func newestFailedProcessForService(ctx context.Context, client platform.Client, projectID, serviceID string) *ProcessStatusResult {

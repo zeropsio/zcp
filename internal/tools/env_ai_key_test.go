@@ -85,8 +85,8 @@ func aiKeyMock() *platform.Mock {
 			{Key: "OPENAI_BASE_URL", Content: "${NEBIUS_BASE_URL}"},
 		}).
 		WithAppVersionUserData("av-web", []platform.ServiceEnvVar{{Key: "NODE_ENV", Content: "production"}}).
-		WithProcess(&platform.Process{ID: "proc-projenvset", Status: statusFinished}).
-		WithProcess(&platform.Process{ID: "proc-restart-svc-app", Status: statusFinished})
+		WithProcess(&platform.Process{ID: "proc-projenvset", Status: platform.ProcessStatusFinished}).
+		WithProcess(&platform.Process{ID: "proc-restart-svc-app", Status: platform.ProcessStatusFinished})
 }
 
 const aiKeyAnswer = `{"provider":"nebius","env":"NEBIUS_API_KEY","value":"%s","baseUrl":"` + tokenFactoryURL + `"}`

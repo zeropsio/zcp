@@ -36,8 +36,8 @@ func regionImportMock(region string) *platform.Mock {
 				{ID: "svc-api", Name: "api", Processes: []platform.Process{{ID: "p-api", ActionName: "stack.create", Status: "PENDING"}}},
 			},
 		}).
-		WithProcess(&platform.Process{ID: "p-box", ActionName: "stack.create", Status: statusFinished}).
-		WithProcess(&platform.Process{ID: "p-api", ActionName: "stack.create", Status: statusFinished})
+		WithProcess(&platform.Process{ID: "p-box", ActionName: "stack.create", Status: platform.ProcessStatusFinished}).
+		WithProcess(&platform.Process{ID: "p-api", ActionName: "stack.create", Status: platform.ProcessStatusFinished})
 }
 
 func TestImportTool_BoxOutsidePrg1_RefusedBeforeImport(t *testing.T) {

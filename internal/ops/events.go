@@ -98,10 +98,10 @@ var actionNameMap = map[string]string{
 
 // processHintMap maps process statuses to interpretation hints.
 var processHintMap = map[string]string{
-	statusFinished: "COMPLETE: Process finished successfully.",
-	statusFailed:   "FAILED: Process failed.",
-	"RUNNING":      "IN_PROGRESS: Process still running.",
-	"PENDING":      "IN_PROGRESS: Process queued.",
+	platform.ProcessStatusFinished: "COMPLETE: Process finished successfully.",
+	platform.ProcessStatusFailed:   "FAILED: Process failed.",
+	"RUNNING":                      "IN_PROGRESS: Process still running.",
+	"PENDING":                      "IN_PROGRESS: Process queued.",
 }
 
 // internalActionPrefixes are action name prefixes for internal platform operations
@@ -387,7 +387,7 @@ func nameEventAppVersions(ctx context.Context, client platform.Client, projectID
 func readProcessErrors(ctx context.Context, client platform.Client, events []TimelineEvent) {
 	for i := range events {
 		e := &events[i]
-		if e.Type != eventTypeProcess || e.Status != statusFailed || e.FailReason != "" || e.ProcessID == "" {
+		if e.Type != eventTypeProcess || ProcessOutcomeOf(e.Status) != ProcessFailed || e.FailReason != "" || e.ProcessID == "" {
 			continue
 		}
 		proc, err := client.GetProcess(ctx, e.ProcessID)

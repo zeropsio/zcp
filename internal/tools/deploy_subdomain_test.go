@@ -72,7 +72,7 @@ func autoEnableTestMockWithType(t *testing.T, subdomainOn bool, typeVersion stri
 		}).
 		WithProcess(&platform.Process{
 			ID:     "proc-subdomain-enable-" + autoEnableTestServiceID,
-			Status: statusFinished,
+			Status: platform.ProcessStatusFinished,
 		})
 }
 
@@ -614,7 +614,7 @@ func TestEnsurePublicAccess_StageCrossDeploy_EnablesForStage(t *testing.T) {
 		}).
 		WithProcess(&platform.Process{
 			ID:     "proc-subdomain-enable-svc-stage",
-			Status: statusFinished,
+			Status: platform.ProcessStatusFinished,
 		})
 
 	result := &ops.DeployResult{TargetService: "appstage", TargetServiceID: "svc-stage"}

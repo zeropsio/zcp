@@ -57,7 +57,7 @@ func leasePoolMock(subdomainOn bool) *platform.Mock {
 		WithServices([]platform.ServiceStack{pool}).
 		WithService(&pool).
 		WithProject(&platform.Project{ID: "proj-1", Name: "test", Status: statusActive, SubdomainHost: "abc1.prg1.zerops.app"}).
-		WithProcess(&platform.Process{ID: "proc-subdomain-enable-svc-pool", Status: statusFinished})
+		WithProcess(&platform.Process{ID: "proc-subdomain-enable-svc-pool", Status: platform.ProcessStatusFinished})
 }
 
 func writePoolMeta(t *testing.T, dir string) {

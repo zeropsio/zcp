@@ -48,7 +48,7 @@ func TestSubdomainTool_EnableReturnsUrls(t *testing.T) {
 		}).
 		WithProcess(&platform.Process{
 			ID:     "proc-subdomain-enable-svc-1",
-			Status: statusFinished,
+			Status: platform.ProcessStatusFinished,
 		})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
@@ -95,7 +95,7 @@ func TestSubdomainTool_EnableReturnsUrls_BarePrefix(t *testing.T) {
 		}).
 		WithProcess(&platform.Process{
 			ID:     "proc-subdomain-enable-svc-1",
-			Status: statusFinished,
+			Status: platform.ProcessStatusFinished,
 		})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
@@ -128,7 +128,7 @@ func TestSubdomainTool_Enable_PollsProcess(t *testing.T) {
 		WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "api"}}).
 		WithProcess(&platform.Process{
 			ID:     "proc-subdomain-enable-svc-1",
-			Status: statusFinished,
+			Status: platform.ProcessStatusFinished,
 		})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
@@ -152,8 +152,8 @@ func TestSubdomainTool_Enable_PollsProcess(t *testing.T) {
 	if sr.Process == nil {
 		t.Fatal("expected process in result")
 	}
-	if sr.Process.Status != statusFinished {
-		t.Errorf("process status = %q, want %q (tool must poll to completion)", sr.Process.Status, statusFinished)
+	if sr.Process.Status != platform.ProcessStatusFinished {
+		t.Errorf("process status = %q, want %q (tool must poll to completion)", sr.Process.Status, platform.ProcessStatusFinished)
 	}
 }
 
@@ -163,7 +163,7 @@ func TestSubdomainTool_Disable_PollsProcess(t *testing.T) {
 		WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "api", SubdomainAccess: true}}).
 		WithProcess(&platform.Process{
 			ID:     "proc-subdomain-disable-svc-1",
-			Status: statusFinished,
+			Status: platform.ProcessStatusFinished,
 		})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
@@ -184,8 +184,8 @@ func TestSubdomainTool_Disable_PollsProcess(t *testing.T) {
 	if sr.Process == nil {
 		t.Fatal("expected process in result")
 	}
-	if sr.Process.Status != statusFinished {
-		t.Errorf("process status = %q, want %q (tool must poll to completion)", sr.Process.Status, statusFinished)
+	if sr.Process.Status != platform.ProcessStatusFinished {
+		t.Errorf("process status = %q, want %q (tool must poll to completion)", sr.Process.Status, platform.ProcessStatusFinished)
 	}
 }
 
@@ -240,7 +240,7 @@ func TestSubdomainTool_Enable_FailedProcess_TreatedAsAlreadyEnabled(t *testing.T
 		}).
 		WithProcess(&platform.Process{
 			ID:     "proc-subdomain-enable-svc-1",
-			Status: statusFailed, // API sometimes returns FAILED instead of error
+			Status: platform.ProcessStatusFailed, // API sometimes returns FAILED instead of error
 		})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
@@ -297,7 +297,7 @@ func TestSubdomainTool_Enable_FailedWithFailReason_PreservedInWarnings(t *testin
 		}).
 		WithProcess(&platform.Process{
 			ID:         "proc-subdomain-enable-svc-1",
-			Status:     statusFailed,
+			Status:     platform.ProcessStatusFailed,
 			FailReason: &reason,
 		})
 
@@ -424,7 +424,7 @@ func TestSubdomainTool_Enable_WaitsForHTTPReady(t *testing.T) {
 			}).
 			WithProcess(&platform.Process{
 				ID:     "proc-subdomain-enable-svc-1",
-				Status: statusFinished,
+				Status: platform.ProcessStatusFinished,
 			})
 
 		// Stub HTTP returns 502 twice (L7 warming), then 200. WaitHTTPReady
@@ -482,7 +482,7 @@ func TestSubdomainTool_Enable_HTTPReadyTimeout_WarningNotFatal(t *testing.T) {
 			}).
 			WithProcess(&platform.Process{
 				ID:     "proc-subdomain-enable-svc-1",
-				Status: statusFinished,
+				Status: platform.ProcessStatusFinished,
 			})
 
 		// Stub HTTP always returns 503 — WaitHTTPReady will time out.
@@ -573,7 +573,7 @@ func TestSubdomainTool_Enable_DeferredStart_SkipsProbe(t *testing.T) {
 		}).
 		WithProcess(&platform.Process{
 			ID:     "proc-subdomain-enable-svc-1",
-			Status: statusFinished,
+			Status: platform.ProcessStatusFinished,
 		})
 
 	stub := &sequencingHTTPFor500{remaining5xx: 999}
@@ -639,7 +639,7 @@ func TestSubdomainTool_Enable_DeferredStart_StaticStillProbes(t *testing.T) {
 			}).
 			WithProcess(&platform.Process{
 				ID:     "proc-subdomain-enable-svc-1",
-				Status: statusFinished,
+				Status: platform.ProcessStatusFinished,
 			})
 
 		stub := &sequencingHTTPFor500{remaining5xx: 999}
@@ -719,7 +719,7 @@ func TestSubdomainTool_Enable_StandardPairStageHalf_StillProbes(t *testing.T) {
 			}).
 			WithProcess(&platform.Process{
 				ID:     "proc-subdomain-enable-svc-stage",
-				Status: statusFinished,
+				Status: platform.ProcessStatusFinished,
 			})
 
 		stub := &sequencingHTTPFor500{remaining5xx: 999}
@@ -793,7 +793,7 @@ func TestSubdomainTool_EnableDisable_RecordsIntent_Table(t *testing.T) {
 				}).
 				WithProcess(&platform.Process{
 					ID:     "proc-subdomain-" + tc.action + "-svc-1",
-					Status: statusFinished,
+					Status: platform.ProcessStatusFinished,
 				})
 
 			srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)

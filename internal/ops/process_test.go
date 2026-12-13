@@ -40,11 +40,11 @@ func TestGetProcessStatus(t *testing.T) {
 				WithProcess(&platform.Process{
 					ID:         "proc-2",
 					ActionName: "start",
-					Status:     statusFailed,
+					Status:     platform.ProcessStatusFailed,
 					Created:    "2024-01-01T00:00:00Z",
 					FailReason: &failReason,
 				}),
-			wantStatus: statusFailed,
+			wantStatus: platform.ProcessStatusFailed,
 			wantFail:   &failReason,
 		},
 		{
@@ -172,7 +172,7 @@ func TestCancelProcess(t *testing.T) {
 			mock: platform.NewMock().
 				WithProcess(&platform.Process{
 					ID:     "proc-2",
-					Status: statusFinished,
+					Status: platform.ProcessStatusFinished,
 				}),
 			wantErr: platform.ErrProcessAlreadyTerminal,
 		},
@@ -182,7 +182,7 @@ func TestCancelProcess(t *testing.T) {
 			mock: platform.NewMock().
 				WithProcess(&platform.Process{
 					ID:     "proc-3",
-					Status: statusFailed,
+					Status: platform.ProcessStatusFailed,
 				}),
 			wantErr: platform.ErrProcessAlreadyTerminal,
 		},
