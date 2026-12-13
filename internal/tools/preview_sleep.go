@@ -396,7 +396,7 @@ func sleepSweep(ctx context.Context, d devGitDeps, at time.Time, named hq.MateSt
 		case err != nil:
 			lines = append(lines, fmt.Sprintf("could not put pool %s to sleep: %v", verdict.pool, err))
 		case !outcome.Slept:
-			lines = append(lines, fmt.Sprintf("pool %s stays up: %s", verdict.pool, outcome.Why))
+			lines = append(lines, fmt.Sprintf("pool %s did not sleep: %s", verdict.pool, outcome.Why))
 		default:
 			slept = true
 			lines = append(lines, verdict.line())

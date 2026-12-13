@@ -191,7 +191,7 @@ func TestPoolSleep_LPSleepUnfinished_AStopThatDoesNotFinishPutsTheLeasesBack(t *
 	}
 }
 
-// witness: internal/ops/pool_sleep.go | if readErr == nil && pool != nil && pool.IsLive() { → if readErr == nil && pool != nil && pool.Status != "" {
+// witness: internal/ops/pool_sleep.go | if readErr != nil || pool == nil || pool.Status != platform.ServiceStatusStopped { → if false {
 func TestPoolSleep_LPSleepUnseen_AStopNotSeenToEndLeavesAStoppedPoolsLeasesUnmounted(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

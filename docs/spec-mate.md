@@ -2977,7 +2977,7 @@ by a press.
   hour keeps it up), unmounts each of its leases (a stopped container's mount hangs whatever reads
   it; one that will not unmount keeps the pool up), stops the service and records each of its copies
   `parked` (§1.0a); a refused stop, or one that ends failed or canceled, mounts them again; a stop
-  not seen to end mounts them again only when the pool still reads running (§3.6). A sweep whose read fails, a file without
+  not seen to end mounts them again only when the process, read once more, reads failed or canceled. A sweep whose read fails, a file without
   `turn`, and an unreadable use mark stop no pool. A pool just woken is quiet since its wake: the
   wake marks it used and its start is a process. A running pool of the project that no pair records
   as a part's dev pool is never judged. Each sweep logs one line per running pool: that it sleeps,
@@ -3541,8 +3541,7 @@ a span attribute.
   rolling back or canceling is running; `FINISHED` is finished; `FAILED` failed; `CANCELED`
   canceled; any other status is unknown. Only finished is success: a step that waited on a
   process (a pool's sleep, a preview's wake, start, stop or delete, a review build, a stage
-  check, an import) treats failed, canceled and unknown as not done, and a pool whose stop did
-  not finish keeps its leases mounted. Unknown is never read as ended, so a wait on it ends at its
+  check, an import) treats failed, canceled and unknown as not done (a pool's sleep: §2.8f). Unknown is never read as ended, so a wait on it ends at its
   bound. The platform adapter writes the API's `DONE` as `FINISHED` and `CANCELLED` as
   `CANCELED`, and the process push is subscribed with `CANCELED`, the status a canceled
   process is pushed with (`TestProcessOutcome_BWOutcome_EveryStatusReadsAsOneOutcome`,

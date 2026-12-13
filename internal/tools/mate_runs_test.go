@@ -704,12 +704,12 @@ func TestPreviewPass_MRWakeStart_AWakeWhoseStartDidNotFinishIsWorkedAgain(t *tes
 	}
 }
 
-// witness: internal/tools/preview_pass.go | if slices.Contains(unstarted, svc.ID) || svc.Status == "STARTING" || svc.Status == "SERVICE_STARTING" { → if slices.Contains(unstarted, svc.ID) {
+// witness: internal/tools/preview_pass.go | if slices.Contains(unstarted, svc.ID) || svc.Status == platform.ServiceStatusStarting { → if slices.Contains(unstarted, svc.ID) {
 // witness: internal/tools/preview_pass.go | if tries[delivery] < wakeTries { → if true {
 func TestPreviewPass_MRWakeBound_AWakeWhoseStartIsUnseenWaitsAtMostItsPasses(t *testing.T) {
 	t.Parallel()
 	starting := runsTestService("apic15", 3000, "v-apic15")
-	starting.Status = "STARTING"
+	starting.Status = platform.ServiceStatusStarting
 	previews := []ops.PreviewService{{Service: starting, Mark: topology.PreviewMark{Number: 15, Part: "apistage", Role: topology.PreviewChanged}}}
 	wakes := []hq.MateWake{{Delivery: "w1", Number: 15}}
 	tries := map[string]int{}

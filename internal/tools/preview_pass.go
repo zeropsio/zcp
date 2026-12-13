@@ -240,7 +240,7 @@ func previewWakesDone(works []string, wakes []hq.MateWake, previews []ops.Previe
 	pending := map[int][]string{}
 	for _, preview := range previews {
 		svc := preview.Service
-		if slices.Contains(unstarted, svc.ID) || svc.Status == "STARTING" || svc.Status == "SERVICE_STARTING" {
+		if slices.Contains(unstarted, svc.ID) || svc.Status == platform.ServiceStatusStarting {
 			pending[preview.Mark.Number] = append(pending[preview.Mark.Number], svc.Name)
 		}
 	}

@@ -358,15 +358,17 @@ func SleepPool(ctx context.Context, d LeaseDeps, svc *platform.ServiceStack, qui
 			remount()
 			return PoolSlept{Why: fmt.Sprintf("its stop %s did not finish (%v)", process.ID, ProcessEndError(ended.Status, ended.FailReason))}, nil
 		case err != nil:
-			// The stop was not seen to end: the pool's own read decides. Only a
-			// pool that still runs gets its leases back; one stopping, stopped
-			// or unread keeps them unmounted, as reads of a stopped pool's
-			// mounts hang.
-			pool, readErr := d.Client.GetService(ctx, svc.ID)
-			if readErr == nil && pool != nil && pool.IsLive() {
-				remount()
-				return PoolSlept{Why: fmt.Sprintf("its stop %s was not seen to end (%v) and the pool still runs", process.ID, err)}, nil
+			// The stop was not seen to end: the process read once more decides.
+			// Only a stop read ended failed or canceled gives the leases back; a
+			// stop still pending may yet stop the pool, whose mounts' reads would
+			// then hang, so they stay unmounted.
+			if again, againErr := d.Client.GetProcess(ctx, process.ID); againErr == nil && again != nil {
+				if outcome := ProcessOutcomeOf(again.Status); outcome == ProcessFailed || outcome == ProcessCanceled {
+					remount()
+					return PoolSlept{Why: fmt.Sprintf("its stop %s %s", process.ID, outcome)}, nil
+				}
 			}
+			pool, readErr := d.Client.GetService(ctx, svc.ID)
 			if readErr != nil || pool == nil || pool.Status != platform.ServiceStatusStopped {
 				state := "could not be read"
 				if readErr == nil && pool != nil {

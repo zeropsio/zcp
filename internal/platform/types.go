@@ -308,6 +308,7 @@ const (
 	ServiceStatusRunning       = "RUNNING"
 	ServiceStatusFailed        = "FAILED"
 	ServiceStatusStopped       = "STOPPED"
+	ServiceStatusStarting      = "STARTING"
 
 	// The deletion states, in both spellings a service read returns.
 	ServiceStatusDeleting        = "DELETING"
