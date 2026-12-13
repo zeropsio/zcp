@@ -292,7 +292,7 @@ func mapDirectAppVersion(av output.GetAppVersion) AppVersionEvent {
 		ProjectID:      av.ProjectId.TypedString().String(),
 		ServiceStackID: av.ServiceStackId.TypedString().String(),
 		Source:         av.Source.String(),
-		Status:         av.Status.String(),
+		Status:         appVersionStatus(av.Status.String()),
 		Sequence:       av.Sequence.Native(),
 		Created:        av.Created.Format(time.RFC3339Nano),
 		LastUpdate:     av.LastUpdate.Format(time.RFC3339Nano),

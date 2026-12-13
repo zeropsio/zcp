@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/zeropsio/zcp/internal/ops"
+	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
@@ -121,7 +122,7 @@ func deployNextActionsFor(ctx context.Context, ssh ops.SSHDeployer, root string,
 // into result.Suggestion by deploy_poll (P7 single-owner); this only handles
 // the no-classification tail so the response always carries something.
 func deploySuggestionForStatus(status string, _ bool) string {
-	if status == statusCanceled {
+	if status == platform.AppVersionStatusCanceled {
 		return "Deploy was canceled. Re-run zerops_deploy."
 	}
 	return fmt.Sprintf("Deploy ended with status %s — inspect failedPhase + the logs in the response, then redeploy.", status)
@@ -131,7 +132,7 @@ func deploySuggestionForStatus(status string, _ bool) string {
 // non-ACTIVE status (see deploySuggestionForStatus — classified failures are
 // sourced from the classifier owner by deploy_poll).
 func deployNextActionForStatus(status string, _ bool) string {
-	if status == statusCanceled {
+	if status == platform.AppVersionStatusCanceled {
 		return "Re-run zerops_deploy."
 	}
 	return "Address the failure shown in the response, then re-run zerops_deploy."

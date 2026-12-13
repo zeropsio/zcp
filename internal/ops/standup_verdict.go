@@ -121,19 +121,16 @@ func buildInFlight(in StandupRowInput) bool {
 func versionFailed(versionStatus, processStatus string) bool {
 	switch versionStatus {
 	case platform.BuildStatusBuildFailed, platform.BuildStatusPreparingRuntimeFail, platform.BuildStatusDeployFailed,
-		buildStatusValidationFailed, appVersionStatusCancelled:
+		buildStatusValidationFailed, platform.AppVersionStatusCanceled:
 		return true
 	}
 	outcome := ProcessOutcomeOf(processStatus)
 	return outcome == ProcessFailed || outcome == ProcessCanceled
 }
 
-// The app-version statuses beyond platform's build constants that end a
-// version failed.
-const (
-	buildStatusValidationFailed = "BUILD_VALIDATION_FAILED"
-	appVersionStatusCancelled   = "CANCELLED"
-)
+// buildStatusValidationFailed is the app-version status beyond platform's
+// build constants that ends a version failed.
+const buildStatusValidationFailed = "BUILD_VALIDATION_FAILED"
 
 // failedVersionVerdict gives the person's explanation and the way to
 // continue. The logs and identifiers are available on the verdict row.
@@ -155,7 +152,7 @@ func failedVersionVerdict(in StandupRowInput, leasable bool) (cause, next string
 		cause = "The build could not prepare the runtime."
 	case buildStatusValidationFailed:
 		cause = "Zerops rejected the build configuration."
-	case appVersionStatusCancelled:
+	case platform.AppVersionStatusCanceled:
 		return "The setup deploy was canceled.", rerunStep
 	default:
 		if ProcessOutcomeOf(in.ProcessStatus) == ProcessCanceled {

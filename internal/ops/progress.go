@@ -198,7 +198,7 @@ func BuildFailed(event *platform.AppVersionEvent) bool {
 		return true
 	}
 	switch event.Status {
-	case "FAILED", "CANCELED", "CANCELLED":
+	case platform.ProcessStatusFailed, platform.AppVersionStatusCanceled:
 		return true
 	}
 	return false

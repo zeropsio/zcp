@@ -288,7 +288,11 @@ const (
 	ProcessStatusFailed      = "FAILED"
 	ProcessStatusCanceled    = "CANCELED"
 
-	AppVersionStatusUploading       = "UPLOADING"
+	AppVersionStatusUploading = "UPLOADING"
+	// AppVersionStatusCanceled is a cancelled version as the adapter reports it:
+	// the API spells it CANCELLED, a process CANCELED, and every read here
+	// carries the one spelling.
+	AppVersionStatusCanceled        = "CANCELED"
 	BuildStatusWaitingToBuild       = "WAITING_TO_BUILD"
 	BuildStatusBuilding             = "BUILDING"
 	BuildStatusDeploying            = "DEPLOYING"
