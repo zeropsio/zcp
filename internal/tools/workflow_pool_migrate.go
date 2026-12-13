@@ -908,10 +908,10 @@ func poolMigrateOriginRefusal(meta *workflow.ServiceMeta, rt runtime.Info) *pool
 			Recovery: setup,
 		}
 	}
-	if u, err := url.Parse(meta.RemoteURL); err != nil || u.Scheme != "https" || u.User != nil {
+	if u, err := url.Parse(meta.RemoteURL); err != nil || u.Scheme != "https" {
 		return &poolMigrateRefusal{
 			Reason:   poolMigrateRefuseNoOrigin,
-			Message:  fmt.Sprintf("%s's origin is not a plain https URL, and a pool's lease clones only https origins without credentials in the URL. Point it at the repository's https URL with zerops_workflow action=\"git-push-setup\" service=%q, then call again.", dev, dev),
+			Message:  fmt.Sprintf("%s's origin is not an https URL, and a pool's lease clones only https origins. Point it at the repository's https URL with zerops_workflow action=\"git-push-setup\" service=%q, then call again.", dev, dev),
 			Recovery: setup,
 		}
 	}

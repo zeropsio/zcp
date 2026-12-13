@@ -721,7 +721,7 @@ func wireHQCheckout(ctx context.Context, httpClient ops.HTTPDoer, sshDeployer op
 	if m.RemoteURL != "" && !sameGitRepository(m.RemoteURL, remote) && !ops.IsHQRemote(m.RemoteURL, hqc.Address()) {
 		return hqWiringOutcome{
 			line: fmt.Sprintf("%s already pushes to %s, not to its repository %q in HQ — that remote is left as the user's own.",
-				m.Hostname, topology.RedactRepoURLCredentials(m.RemoteURL), repoName),
+				m.Hostname, m.RemoteURL, repoName),
 			usersOwn: true,
 		}
 	}

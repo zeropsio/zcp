@@ -301,7 +301,7 @@ func handleGitPushSetup(
 		}
 		if meta.GitPushState == topology.GitPushConfigured && meta.RemoteURL != "" {
 			body["alreadyConfigured"] = map[string]any{
-				"remoteUrl": topology.RedactRepoURLCredentials(meta.RemoteURL),
+				"remoteUrl": meta.RemoteURL,
 				"note":      "git-push is ALREADY configured for this pair — re-running the walkthrough is only needed to point at a DIFFERENT remote. A confirm re-call with the same remoteUrl is a no-op (no probe, no restart).",
 			}
 		}
@@ -1188,7 +1188,7 @@ func gitPushConfiguredRecall(ctx context.Context, sshDeployer ops.SSHDeployer, h
 		if reconErr != nil {
 			return convertError(platform.NewPlatformError(
 				platform.ErrSSHDeployFailed,
-				withSSHStderr(fmt.Sprintf("git-push-setup: %s/.git missing on %q and reconstruction from %s failed", workDir, meta.Hostname, topology.RedactRepoURLCredentials(meta.RemoteURL)), reconErr),
+				withSSHStderr(fmt.Sprintf("git-push-setup: %s/.git missing on %q and reconstruction from %s failed", workDir, meta.Hostname, meta.RemoteURL), reconErr),
 				"The repo could not be rebuilt from the recorded remote (auth or network). Verify the service env still carries GIT_TOKEN (re-call with gitToken to rotate it), then re-call.",
 			), WithRecoveryStatus())
 		}
@@ -1197,7 +1197,7 @@ func gitPushConfiguredRecall(ctx context.Context, sshDeployer ops.SSHDeployer, h
 			"reconstructed": true,
 			"service":       input.Service,
 			"pushSource":    meta.Hostname,
-			"remoteUrl":     topology.RedactRepoURLCredentials(meta.RemoteURL),
+			"remoteUrl":     meta.RemoteURL,
 			"gitPushState":  meta.GitPushState,
 			"note":          workDir + "/.git was missing (a deploy replaced the container with a git-less artifact) and has been RECONSTRUCTED from the recorded remote: init + fetch + mixed reset — the working tree was not modified.",
 		}
@@ -1210,7 +1210,7 @@ func gitPushConfiguredRecall(ctx context.Context, sshDeployer ops.SSHDeployer, h
 		"status":       "already-configured",
 		"service":      input.Service,
 		"pushSource":   meta.Hostname,
-		"remoteUrl":    topology.RedactRepoURLCredentials(meta.RemoteURL),
+		"remoteUrl":    meta.RemoteURL,
 		"gitPushState": meta.GitPushState,
 		"note":         "git-push is already configured for this remote — no probe or env write performed. Pass a different remoteUrl to change the remote, or pass gitToken to ROTATE the credential for this remote (probe-first: the new token is verified before it replaces the stored secret).",
 	}

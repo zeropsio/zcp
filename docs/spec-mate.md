@@ -174,6 +174,16 @@ carriers a tool uses follows from the shape of its answer:
 A JSON document cannot take the fence — appending one would stop it parsing as JSON — and prose
 has no top-level key to hang the envelope from. Hence two carriers, one reducer (§1.3).
 
+A repository address in a result text carries no credential: a service's `remoteUrl` on the
+envelope's `services[]`, and every address a tool's own fields or words carry (a deploy's
+`remoteUrl` and message, a drift warning, a refusal). A pair's record holds its address without
+the credential, and a dev's live origin is read without it: an ssh address keeps its login and
+loses a password, any other address loses its whole userinfo, an scp-form address is as it is
+(`topology.RepoURLWithoutCredential`), as is an address an agent passes to a push; one a refusal
+echoes back has its credential masked. Git authenticates through the credential helper, never
+through the address. The Mate server forwards the text to every reader of the conversation and
+redacts nothing.
+
 ### 1.1 The fenced block (prose results)
 
 A prose tool result's text ends with exactly one fenced code block whose info string is

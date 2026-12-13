@@ -56,9 +56,10 @@ type ServiceMeta struct {
 	CloseDeployMode          topology.CloseDeployMode `json:"closeDeployMode,omitempty"`
 	CloseDeployModeConfirmed bool                     `json:"closeDeployModeConfirmed,omitempty"` // true after user explicitly confirms/sets close mode
 	GitPushState             topology.GitPushState    `json:"gitPushState,omitempty"`
-	// RemoteURL caches `git remote get-url origin`; a pair wired to HQ keeps
-	// its repository in HQ here, also where the person keeps the code on
-	// GitHub (HQ.Origin): the checkout's origin is HQ either way.
+	// RemoteURL caches `git remote get-url origin` without its credential
+	// (dropRemoteCredential); a pair wired to HQ keeps its repository in HQ
+	// here, also where the person keeps the code on GitHub (HQ.Origin): the
+	// checkout's origin is HQ either way.
 	RemoteURL        string                    `json:"remoteUrl,omitempty"`
 	BuildIntegration topology.BuildIntegration `json:"buildIntegration,omitempty"`
 	// TrackedRef is the ref a target consumes — what stage or prod is built
@@ -712,6 +713,7 @@ func NewServiceMeta(hostname string, mode topology.Mode) *ServiceMeta {
 // WriteServiceMeta writes service metadata to baseDir/services/{hostname}.json.
 func WriteServiceMeta(baseDir string, meta *ServiceMeta) error {
 	foldLegacyCloseMode(meta)
+	dropRemoteCredential(meta)
 	dir := filepath.Join(baseDir, "services")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("create services dir: %w", err)
@@ -911,7 +913,23 @@ func parseMeta(data []byte) (*ServiceMeta, error) {
 		return nil, err
 	}
 	foldLegacyCloseMode(&meta)
+	dropRemoteCredential(&meta)
 	return &meta, nil
+}
+
+// dropRemoteCredential holds the record's one rule for RemoteURL: it is a
+// repository's address without a credential (topology.RepoURLWithoutCredential).
+// The record is the source of the address every surface emits — the
+// envelope's remoteUrl, deploy results, close-mode and recipe answers — and a
+// tool result reaches every reader of a Mate's conversation, people without
+// vault access among them. Git authenticates through the credential helper,
+// never through the address, so nothing reads the credential. Held at both of
+// the record's doors: a write stores no credential whichever caller set the
+// field, and a read hands out none whatever the file holds — the file sits in
+// a state directory the agent's shell writes too, so the read cannot trust
+// what the write stored.
+func dropRemoteCredential(meta *ServiceMeta) {
+	meta.RemoteURL = topology.RepoURLWithoutCredential(meta.RemoteURL)
 }
 
 // MigrateStageKeys moves every meta under baseDir off the single-stage keys

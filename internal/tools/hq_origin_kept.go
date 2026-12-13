@@ -11,6 +11,7 @@ import (
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
@@ -280,7 +281,7 @@ func attachHQCheckoutOrigin(ctx context.Context, services []workflow.ServiceSnap
 			if err != nil {
 				return
 			}
-			now := strings.TrimSpace(string(out))
+			now := topology.RepoURLWithoutCredential(strings.TrimSpace(string(out)))
 			if now == "" {
 				now = workflow.HQOriginNone
 			}

@@ -1014,8 +1014,8 @@ func buildIntegrationRemoteDrift(ctx context.Context, sshDeployer ops.SSHDeploye
 	return fmt.Sprintf(
 		"Live `git remote get-url origin` on %s (%s) differs from the recorded RemoteURL (%s) the commands below are built from. Re-run zerops_workflow action=\"git-push-setup\" service=%q remoteUrl=<correct-url> to realign before running the gh commands — otherwise the secrets land on the wrong repository.",
 		meta.Hostname,
-		topology.RedactRepoURLCredentials(live),
-		topology.RedactRepoURLCredentials(meta.RemoteURL),
+		live,
+		meta.RemoteURL,
 		meta.Hostname,
 	)
 }

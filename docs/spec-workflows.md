@@ -89,7 +89,7 @@ ServiceMeta {
   CloseDeployMode          CloseDeployMode  // unset | auto | manual (legacy git-push folds to auto)
   CloseDeployModeConfirmed bool             // true after user explicitly confirms/sets close-mode
   GitPushState             GitPushState     // unconfigured | configured | broken (git-push capability, orthogonal to close-mode)
-  RemoteURL                string           // configured git remote (set when GitPushState=configured)
+  RemoteURL                string           // configured git remote, without its credential (set when GitPushState=configured)
   BuildIntegration         BuildIntegration // none | webhook | actions (ZCP-managed CI shape, requires GitPushState=configured)
   BootstrapSession         string           // session ID that created this; EMPTY for adoption
   BootstrappedAt           string           // date — empty = incomplete (bootstrap in progress)

@@ -72,8 +72,8 @@ func reconcileAdoptedGitPush(ctx context.Context, client platform.Client, sshDep
 			continue // no GIT_TOKEN secret → not git-push-configured outside ZCP
 		}
 		// Both live signals present — reflect the configured state. RemoteURL is
-		// stored verbatim (every identity compare/emit routes through
-		// topology.CanonicalRepoURL elsewhere).
+		// the origin as read, without its credential (readGitRemoteURL); every
+		// identity compare routes through topology.CanonicalRepoURL elsewhere.
 		if uerr := workflow.UpdateServiceMeta(stateDir, pushHost, func(sm *workflow.ServiceMeta) error {
 			sm.GitPushState = topology.GitPushConfigured
 			sm.RemoteURL = origin

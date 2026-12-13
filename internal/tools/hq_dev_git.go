@@ -382,14 +382,14 @@ func moveFromRetiredHQ(ctx context.Context, sshDeployer ops.SSHDeployer, stateDi
 	}
 	current, err := hqc.RepoURL(m.HQ.AppID, m.HQ.Repo)
 	if err != nil {
-		return fmt.Sprintf("it is wired at %s, an HQ this Mate no longer links to, and its repository on %s cannot be named: %v", topology.RedactRepoURLCredentials(retired), hqc.Address(), err), false
+		return fmt.Sprintf("it is wired at %s, an HQ this Mate no longer links to, and its repository on %s cannot be named: %v", retired, hqc.Address(), err), false
 	}
 	var out []byte
 	if !m.DevIsPool() {
 		out, err = sshDeployer.ExecSSH(ctx, m.Hostname, ops.BuildGitHQMoveCommand(hqPairWorkingDir(m), retired, current, hqc.Address()))
 	}
 	if err != nil {
-		return fmt.Sprintf("it is wired at %s, an HQ this Mate no longer links to, and its checkout could not be moved to %s (%v) — retrying", topology.RedactRepoURLCredentials(retired), current, err), false
+		return fmt.Sprintf("it is wired at %s, an HQ this Mate no longer links to, and its checkout could not be moved to %s (%v) — retrying", retired, current, err), false
 	}
 	if err := workflow.UpsertServiceMeta(stateDir, m.Hostname, func(meta *workflow.ServiceMeta, existed bool) error {
 		if !existed || meta.RemoteURL != retired {
@@ -404,7 +404,7 @@ func moveFromRetiredHQ(ctx context.Context, sshDeployer ops.SSHDeployer, stateDi
 	if !strings.Contains(string(out), ops.HQMovedMarker) {
 		return "", true
 	}
-	return fmt.Sprintf("it was wired at %s, an HQ this Mate no longer links to, so its checkout's origin is its repository on the current HQ now (%s)", topology.RedactRepoURLCredentials(retired), current), true
+	return fmt.Sprintf("it was wired at %s, an HQ this Mate no longer links to, so its checkout's origin is its repository on the current HQ now (%s)", retired, current), true
 }
 
 // isRetiredHQRepository reports whether remote is the repository ref names

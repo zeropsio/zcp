@@ -210,10 +210,13 @@ func degradeGitPushStateToBroken(stateDir, targetService string) {
 // origin (wrong) or fail.
 //
 // Shared by handleGitPush (container) and handleLocalGitPush (local) so
-// both halves of the deploy stack honor the same atom claim.
+// both halves of the deploy stack honor the same atom claim. The address is
+// credential-free (topology.RepoURLWithoutCredential) — the input's as the
+// record's: it becomes origin and rides the result and its message, and the
+// push authenticates through the credential helper, never the address.
 func resolveEffectiveRemote(stateDir, targetService, inputRemote string) string {
 	if inputRemote != "" {
-		return inputRemote
+		return topology.RepoURLWithoutCredential(inputRemote)
 	}
 	meta, _ := workflow.FindServiceMeta(stateDir, targetService)
 	if meta == nil {

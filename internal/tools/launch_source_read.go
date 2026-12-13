@@ -12,6 +12,7 @@ import (
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
@@ -228,7 +229,8 @@ func readLocalZeropsYAML(workingDir string) (string, error) {
 	return "", nil
 }
 
-// readLocalGitRemote reads the local repo's `git remote get-url origin`.
+// readLocalGitRemote reads the local repo's `git remote get-url origin`
+// without its credential, as readGitRemoteURL does in a container.
 // Empty stdout = no remote configured; caller surfaces source-control
 // blocker. Both "not a git repo" and "no origin" surface as
 // exit-status-1; the function intentionally swallows that error and
@@ -241,7 +243,7 @@ func readLocalGitRemote(ctx context.Context, workingDir string) (string, error) 
 	if err != nil {
 		return "", nil //nolint:nilerr // exit-status-1 means "not a repo" or "no origin" — both surface as empty per the source-control gate contract; caller chains to setup-git-push the same way container-mode does
 	}
-	return strings.TrimSpace(string(out)), nil
+	return topology.RepoURLWithoutCredential(strings.TrimSpace(string(out))), nil
 }
 
 // readLocalGitSHA reads the local repo's `git rev-parse HEAD`. Empty

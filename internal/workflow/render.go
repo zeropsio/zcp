@@ -590,7 +590,7 @@ func renderBootstrappedFields(svc ServiceSnapshot) string {
 	}
 	// Every remote is named without the credentials a URL may carry.
 	if svc.RemoteURL != "" {
-		fields = append(fields, "remoteUrl="+topology.RedactRepoURLCredentials(svc.RemoteURL))
+		fields = append(fields, "remoteUrl="+svc.RemoteURL)
 	}
 	fields = append(fields, hqFields(svc)...)
 	if len(svc.FeedsProduction) > 0 {
@@ -629,7 +629,7 @@ func hqFields(svc ServiceSnapshot) []string {
 		fields = append(fields, "origin="+topology.RedactRepoURLCredentials(svc.HQOrigin.URL))
 	}
 	if svc.HQCheckoutOrigin != "" {
-		checkout := "checkoutOrigin=" + topology.RedactRepoURLCredentials(svc.HQCheckoutOrigin)
+		checkout := "checkoutOrigin=" + svc.HQCheckoutOrigin
 		if svc.HQOriginPending != "" {
 			checkout += " (pending: develop's start points it at " + topology.RedactRepoURLCredentials(svc.HQOriginPending) + ")"
 		}

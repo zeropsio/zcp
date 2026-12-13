@@ -105,7 +105,7 @@ Read the home before new call sites:
 - ensurePublicAccess owns access; DTO fields are not import intent; strip in prod (`docs/spec-workflows.md` §8 O3/E9, `TestEnsurePublicAccess_*`, `TestServiceEligible_*`, `TestBuildLaunchBundle_StripsSubdomainAccess`).
 - Ingest clientIP uses authoritative X-Real-IP, never client XFF (`docs/spec-telemetry.md` §6, `TestClientIP_SpoofedXFF_Ignored`).
 - Use workflow.IsOpen/DeriveCloseState, never raw ClosedAt emptiness (`TestNoRawClosedAtReads`).
-- Repo identity/emission uses topology.CanonicalRepoURL; store meta.RemoteURL verbatim (`TestCanonicalRepoURL*`).
+- Repo identity/emission uses topology.CanonicalRepoURL; meta.RemoteURL and live origin reads are verbatim but credential-free (topology.RepoURLWithoutCredential), so echo them unredacted (`docs/spec-mate.md` §1.0, `TestCanonicalRepoURL*`).
 - Wrap SSH errors via tools.withSSHStderr to preserve Output (`TestGitPushSetupContainer_ProbeFailure_SurfacesGitStderr`).
 - Agent markdown uses zerops_knowledge uri=, never bare zerops:// or resources capability (`TestNoBareZeropsURIInAgentContent`, `TestServer_DoesNotAdvertiseResourcesCapability`).
 - AGENTS.md templates fit the budget of `TestAgentsBudget_AB1_EveryRenderFitsTheBudget` (`internal/content/agents_budget_SENTENCES.md`); run it before adding template text.

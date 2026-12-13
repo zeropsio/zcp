@@ -179,7 +179,7 @@ func handleLocalGitPush(ctx context.Context, client platform.Client, projectID s
 	// git exits non-zero when origin is not set; its words say so, or why
 	// else origin could not be read.
 	currentOrigin, originErr := runGit(ctx, workingDir, "remote", "get-url", "origin")
-	current := strings.TrimSpace(currentOrigin)
+	current := topology.RepoURLWithoutCredential(strings.TrimSpace(currentOrigin))
 	switch {
 	case current == "" && effectiveRemote == "":
 		record("no origin + no remoteUrl + no stamped meta.RemoteURL", topology.FailureClassConfig)
@@ -197,11 +197,11 @@ func handleLocalGitPush(ctx context.Context, client platform.Client, projectID s
 				"",
 			), WithRecoveryStatus()), nil, nil
 		}
-	case current != "" && input.RemoteURL != "" && topology.CanonicalRepoURL(current) != topology.CanonicalRepoURL(input.RemoteURL):
+	case current != "" && input.RemoteURL != "" && topology.CanonicalRepoURL(current) != topology.CanonicalRepoURL(effectiveRemote):
 		record("remoteUrl mismatch with existing origin", topology.FailureClassConfig)
 		return convertError(platform.NewPlatformError(
 			platform.ErrInvalidParameter,
-			fmt.Sprintf("origin is %q, you passed remoteUrl=%q — ZCP won't silently rewrite the remote", topology.RedactRepoURLCredentials(current), topology.RedactRepoURLCredentials(input.RemoteURL)),
+			fmt.Sprintf("origin is %q, you passed remoteUrl=%q — ZCP won't silently rewrite the remote", current, effectiveRemote),
 			"Reconcile manually (git remote set-url origin <url>) or re-run without remoteUrl to use the configured origin.",
 		), WithRecoveryStatus()), nil, nil
 	}

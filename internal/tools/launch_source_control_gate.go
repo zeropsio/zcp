@@ -702,7 +702,7 @@ func sourceControlBlockerFor(check *LaunchSourceControlCheck, ck sourceControlGa
 			Message: fmt.Sprintf(
 				"/var/www on %s is not a git repository — a deploy replaced the container with an artifact that carried no .git (CI build without -g, container replacement). This is an EXPECTED platform state, NOT remote drift: the recorded remote %q is intact and the code is safe on it. Re-run git-push-setup for service=%q — it reconstructs the repo from the recorded remote (init + fetch + non-destructive mixed reset; nothing on the container is overwritten).",
 				check.PushHostname,
-				topology.RedactRepoURLCredentials(check.MetaRemoteURL),
+				check.MetaRemoteURL,
 				check.PushHostname,
 			),
 			Recovery: &topology.Recovery{
@@ -719,8 +719,8 @@ func sourceControlBlockerFor(check *LaunchSourceControlCheck, ck sourceControlGa
 			Message: fmt.Sprintf(
 				"Live `git remote get-url origin` on %s does not match the recorded RemoteURL (live=%q, recorded=%q). The recorded URL is the repo the production pipeline will build from — the two must agree. Re-run git-push-setup for service=%q to realign, or rewrite the live remote to match.",
 				check.PushHostname,
-				topology.RedactRepoURLCredentials(check.LiveRemoteURL),
-				topology.RedactRepoURLCredentials(check.MetaRemoteURL),
+				check.LiveRemoteURL,
+				check.MetaRemoteURL,
 				check.PushHostname,
 			),
 			Recovery: &topology.Recovery{
@@ -778,7 +778,7 @@ func sourceControlBlockerFor(check *LaunchSourceControlCheck, ck sourceControlGa
 			Category: topology.BlockerCategorySourceControl,
 			Message: fmt.Sprintf(
 				"Could not VERIFY source control on %q — the live read did not yield a usable result (%s). This is an UNVERIFIED read, NOT a confirmed remote mismatch: do not assume the recorded remote %q drifted. If the source is unreachable, fix that (SSH/VPN reachability in container mode, repository accessibility in local mode); if no `origin` remote is wired on the source, re-run git-push-setup for service=%q. Then re-call launch — the gate re-reads on every call.",
-				check.PushHostname, check.ReadFailure, topology.RedactRepoURLCredentials(check.MetaRemoteURL), check.PushHostname,
+				check.PushHostname, check.ReadFailure, check.MetaRemoteURL, check.PushHostname,
 			),
 		}
 	case gateCheckOriginUnreadable:

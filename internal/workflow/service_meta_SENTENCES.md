@@ -1,3 +1,5 @@
 # The pair record (`service_meta.go`)
 
 - META-STAGEKEYS — A zcp start moves every pair record off stageHostname and stageSetupName: a record without stages gets its one stage from them, a record carrying them is written again without them, and no write carries them. Breaks: a pair whose record predates stages loses its stage, or Mates keep the old keys a reader would have to know.
+- META-NOCRED-READ — A pair record whose file holds a remote with a credential reads without it — an ssh address keeps its login and loses its password, any other address loses its whole userinfo, one a URL parser refuses included, and an scp-form address is read as it is — so the envelope's remoteUrl built from it carries no credential. Breaks: a GIT_TOKEN someone put in a dev's origin reaches every reader of a Mate's conversation, view-only colleagues included.
+- META-NOCRED-WRITE — A pair record written with a remote that holds a credential is stored without it, and the writer's copy holds the same address. Breaks: the token lands in zcp's state directory and rides every surface built from the writer's copy.

@@ -214,7 +214,7 @@ func releasePoolPart(ctx context.Context, deps poolPartOriginDeps, meta *workflo
 			"status":           "release-prompt",
 			"service":          input.Service,
 			"devPool":          meta.Hostname,
-			"origin":           topology.RedactRepoURLCredentials(remote),
+			"origin":           remote,
 			"ref":              tip.Ref,
 			"head":             shortSHA(tip.CommitSHA),
 			"commit":           tip.CommitSHA,

@@ -55,7 +55,7 @@ type poolPartOriginError struct {
 }
 
 func (e *poolPartOriginError) Error() string {
-	origin := topology.RedactRepoURLCredentials(e.origin)
+	origin := e.origin
 	if origin == "" {
 		origin = "no origin"
 	}
