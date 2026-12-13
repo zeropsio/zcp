@@ -29,6 +29,34 @@ func selfcheckRun(d selfcheckDeps) (int, string) {
 	return code, stderr.String()
 }
 
+// witness: cmd/zcp/selfcheck.go | 	if named := smokeMateOf(d); named != "" { → 	if named := smokeMateOf(d); false && named != "" {
+func TestSelfcheck_SckSmokeMate_ChecksTheNamedMate(t *testing.T) {
+	t.Parallel()
+	var asked []string
+	birth := passingSelfcheck()
+	birth.state = func() (loader.State, error) { return loader.State{Schema: loader.StateSchema}, nil }
+	birth.mateContract = func(v string) (int, error) { asked = append(asked, v); return mate.SupportedContract, nil }
+	birth.smokeMate = func() string { return "0.99.5" }
+	if code, out := selfcheckRun(birth); code != 0 {
+		t.Fatalf("birth with the candidate named: exit %d %q, want 0", code, out)
+	}
+	together := passingSelfcheck()
+	together.mateContract = func(v string) (int, error) {
+		asked = append(asked, v)
+		if v == "0.99.6" {
+			return mate.SupportedContract + 1, nil
+		}
+		return mate.SupportedContract, nil
+	}
+	together.smokeMate = func() string { return "0.99.6" }
+	if code, out := selfcheckRun(together); code != 1 || !strings.Contains(out, "smoked Mate 0.99.6 declares contract") {
+		t.Fatalf("together step whose candidate has another contract: exit %d %q, want 1 naming 0.99.6", code, out)
+	}
+	if strings.Join(asked, ",") != "0.99.5,0.99.6" {
+		t.Fatalf("contracts read for %v, want the named Mates 0.99.5,0.99.6", asked)
+	}
+}
+
 // witness: cmd/zcp/selfcheck.go | return errors.New("the release loader does not own this container (no state.json)") → return nil
 func TestSelfcheck_SckUncrossed_Fails(t *testing.T) {
 	d := passingSelfcheck()
