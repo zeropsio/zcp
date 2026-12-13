@@ -14,7 +14,7 @@ import (
 // then, says GitHub's default branch and HQ's main diverged; in step, kept
 // in Mate or unread, it carries none, and an unread one points at develop's
 // start.
-// witness: internal/tools/origin.go | if r.Name == repo && r.Remote != nil && r.Remote.Via == hq.RemoteViaApp && r.Remote.DivergedSince != "" { → if false {
+// witness: internal/tools/origin.go | if r.Name == repo && r.Remote.Mirrored() && r.Remote.DivergedSince != "" { → if false {
 func TestOriginAnswer_ORRealign_ConnectedCarriesTheRealignment(t *testing.T) {
 	t.Parallel()
 	hqc, err := hq.Open(http.DefaultClient, hq.Identity{Origin: "https://hq.example", Key: "k", ProjectID: "p1", OrgID: "org"})
