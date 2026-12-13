@@ -125,7 +125,7 @@ func RegisterAppPropose(srv *mcp.Server, httpClient hq.Doer, projectID string, r
 		if in.Secret {
 			// A Mate older than the card, or one whose version cannot be read ("" carries
 			// nothing), shows the call as a plain row: nobody would be asked.
-			if installed, _ := mate.InstalledVersion(); !mate.CarriesSecretAsk(installed) {
+			if installed, _ := mate.RunningVersion(); !mate.CarriesSecretAsk(installed) {
 				return convertError(platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 					"This Mate cannot ask the person for a stage or production secret yet: its card comes with a Mate update, so nothing was asked",
 					"Tell the person in one sentence which value the environment needs and that Mate will ask for it once it updates; never send them to a Vault page or ask for the value in the chat.")), nil, nil

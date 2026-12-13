@@ -42,7 +42,7 @@ type Versions struct {
 // now. A link or record that cannot be read is one that is not there.
 func ReadVersions() Versions {
 	var v Versions
-	v.Current, _ = InstalledVersion()
+	v.Current, _ = RunningVersion()
 	v.LastGood, _ = LastGoodVersion()
 	if raw, err := os.ReadFile(FailedVersionPath()); err == nil {
 		v.Failed = strings.TrimSpace(string(raw))

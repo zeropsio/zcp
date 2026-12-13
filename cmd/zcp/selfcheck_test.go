@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"errors"
+	"io/fs"
 	"strings"
 	"testing"
 
@@ -48,5 +49,15 @@ func TestSelfcheck_SckEnv_Fails(t *testing.T) {
 func TestSelfcheck_SckPass_Exits0(t *testing.T) {
 	if code, msg := selfcheckRun(passingSelfcheck()); code != 0 || msg != "" {
 		t.Fatalf("got %d %q, want 0 and nothing on stderr", code, msg)
+	}
+}
+
+// R-ID: review 12-13 (an environment's read failure is not a bad release)
+// witness: cmd/zcp/selfcheck.go | 			return 75 → 			return 1
+func TestSelfcheck_SckUnreadable_Exits75(t *testing.T) {
+	d := passingSelfcheck()
+	d.envStore = func() error { return &fs.PathError{Op: "open", Path: "/run/mate/env", Err: fs.ErrPermission} }
+	if code, _ := selfcheckRun(d); code != 75 {
+		t.Fatalf("got %d, want 75 (EX_TEMPFAIL) for a file that does not read", code)
 	}
 }

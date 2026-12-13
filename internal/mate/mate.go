@@ -37,6 +37,7 @@ import (
 	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/loader"
 	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/schema"
 	"github.com/zeropsio/zcp/internal/update"
@@ -421,6 +422,19 @@ func (e *BelowFloorError) Error() string {
 // or an unparsable/empty version field is all reported as an error: there is
 // no "no version" case that is not also "no usable install".
 func InstalledVersion() (string, error) { return installedVersionIn(CurrentLink()) }
+
+// RunningVersion is the Mate this container runs: on a crossed one the loader's committed Mate (npm's
+// current link is no longer moved there), else InstalledVersion (review 12-13: two authorities).
+func RunningVersion() (string, error) { return runningVersionIn(loader.Container(), CurrentLink()) }
+
+func runningVersionIn(store loader.Store, link string) (string, error) {
+	if st, err := store.ReadState(); err == nil {
+		if c := st.Committed[loader.ComponentMate]; c.Version != "" {
+			return c.Version, nil
+		}
+	}
+	return installedVersionIn(link)
+}
 
 func installedVersionIn(dir string) (string, error) {
 	pkg, path, err := installedPackageIn(dir)

@@ -142,6 +142,11 @@ jobs:
         run: |
           pre=""
           if grep -qx prerelease RELEASE-CHANNEL 2>/dev/null; then pre=--prerelease; fi
+          # a re-run after a failed upload: a draft nobody sees is made again whole; a published
+          # release is already whole and stays as it is
+          draft=$(gh release view "${{ github.ref_name }}" --repo "${{ github.repository }}" --json isDraft -q .isDraft 2>/dev/null || true)
+          if [ "$draft" = "false" ]; then echo "release ${{ github.ref_name }} is published already"; exit 0; fi
+          if [ "$draft" = "true" ]; then gh release delete "${{ github.ref_name }}" --yes --repo "${{ github.repository }}"; fi
           gh release create "${{ github.ref_name }}" --draft --repo "${{ github.repository }}" \
             --title "${{ github.ref_name }}" --generate-notes $pre
           gh release upload "${{ github.ref_name }}" ./builds/* ./install.sh --repo "${{ github.repository }}"

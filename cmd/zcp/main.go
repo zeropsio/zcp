@@ -201,12 +201,20 @@ func runInitCmd(args []string) int {
 	// A container with no Mate yet gets the release loader this zcp carries (loader design section 8);
 	// one that holds today's Mate reaches the loader only by an operator's `zcp cross-loader` (D1).
 	if rt.InContainer && rt.MateEnabled && !loaderCrossed() {
+		// the identity first: a born loader's first run may start the server before init's Mate step
+		// (review 12-13: a born Mate served without its Zerops identity)
+		if rt.ProjectID != "" {
+			if err := zcpinit.WriteMateEnv(rt); err != nil {
+				fmt.Fprintf(os.Stderr, "  ! Mate environment: %v\n", err)
+			}
+		}
 		born, err := birthLoader()
 		switch {
 		case born:
 			opts = append(opts, zcpinit.WithLoaderBorn())
 		case err != nil:
 			fmt.Fprintf(os.Stderr, "  ! release loader: %v\n    (continuing — the next container start installs it again)\n", err)
+			opts = append(opts, zcpinit.WithLoaderBirthFailed())
 		default:
 			fmt.Fprintf(os.Stderr, "  ! %s\n", notCrossedHint)
 		}

@@ -131,3 +131,19 @@ func TestRun_InitLoaderBorn_NoTodayUnitNoRequest(t *testing.T) {
 		t.Errorf("requests %v: a loader just installed is on from its first run", kinds)
 	}
 }
+
+// R-ID: review 12-13 (a failed birth repeats at the next start)
+// witness: internal/init/init.go | rt.InContainer && !o.loaderBirthFailed && (rt.MateEnabled → rt.InContainer && (rt.MateEnabled
+func TestRun_InitLoaderBirthFailed_NoTodayUnit(t *testing.T) {
+	rig := newMateRig(t)
+	rig.installBundle(t)
+	t.Cleanup(zcpinit.SetLoaderStore(t.TempDir()))
+	if err := zcpinit.Run(rig.baseDir, containerInfo(), zcpinit.WithLoaderBirthFailed()); err != nil {
+		t.Fatalf("Run(): %v", err)
+	}
+	for _, c := range rig.commands {
+		if line := strings.Join(c, " "); strings.Contains(line, "zerops@mate") || strings.Contains(line, "zsc unit") {
+			t.Errorf("init after a failed birth made today's server unit, so the next start cannot birth: %s", line)
+		}
+	}
+}
