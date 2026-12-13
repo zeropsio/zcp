@@ -275,32 +275,6 @@ func TestRunMateUpdate_RefusesWhenMateDisabled(t *testing.T) {
 	}
 }
 
-// Milo, 2026-10-09: after a manual update the descriptor still described the
-// automatic updater's postponement on a version two releases back.
-func TestRunMateStatus_AfterAManualUpdate_ReportsNoOlderAttempt(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	seedInstalledBundle(t, home, manifestVersion)
-	manifestAndTarballServer(t)
-	if err := os.WriteFile(mate.FailedVersionPath(), []byte("0.13.1\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	stdout := captureStdout(t, func() {
-		if runMateCmd([]string{"status", "--json"}) != 0 {
-			t.Fatal("status failed")
-		}
-	})
-	var got struct {
-		Updater mate.UpdaterStatus `json:"updater"`
-	}
-	if err := json.Unmarshal([]byte(strings.TrimSpace(stdout)), &got); err != nil {
-		t.Fatal(err)
-	}
-	if got.Updater.Phase != "idle" || got.Updater.RunningVersion != manifestVersion || got.Updater.FailedVersion != "" {
-		t.Fatalf("updater=%+v, want idle on %s with no failed version", got.Updater, manifestVersion)
-	}
-}
-
 // TestRunMateStatus_JSON_ReportsTheFloor: the receipt for the version floor —
 // the minimum this zcp drives, and whether the installed bundle is below it.
 func TestRunMateStatus_JSON_ReportsTheFloor(t *testing.T) {

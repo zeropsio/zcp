@@ -199,8 +199,7 @@ func runInitCmd(args []string) int {
 	rt := runtime.Detect()
 	opts := initOptions()
 	// A container with no Mate yet gets the release loader this zcp carries (loader design section 8);
-	// one that holds today's Mate crosses to the in-place updater first, before any step that can fail
-	// (design Part 5), and reaches the loader only by an operator's `zcp cross-loader` (D1).
+	// one that holds today's Mate reaches the loader only by an operator's `zcp cross-loader` (D1).
 	if rt.InContainer && rt.MateEnabled && !loaderCrossed() {
 		born, err := birthLoader()
 		switch {
@@ -209,9 +208,7 @@ func runInitCmd(args []string) int {
 		case err != nil:
 			fmt.Fprintf(os.Stderr, "  ! release loader: %v\n    (continuing — the next container start installs it again)\n", err)
 		default:
-			if err := crossToUpdater(); err != nil {
-				fmt.Fprintf(os.Stderr, "  ! in-place updater: %v\n    (continuing — the next boot or the old keep timer crosses again)\n", err)
-			}
+			fmt.Fprintf(os.Stderr, "  ! %s\n", notCrossedHint)
 		}
 	}
 	// Ahead of the steps, so an init that fails still retires them.
@@ -298,7 +295,7 @@ func runUpdate(args []string) int {
 		if loaderCrossed() {
 			return wakeLoader("update run")
 		}
-		return runUpdateRun()
+		return refuseNotCrossed("update run")
 	}
 	if loaderCrossed() {
 		req, a, err := loaderZCPUpdate(args)
@@ -309,19 +306,7 @@ func runUpdate(args []string) int {
 		return submitLoaderRequest(req, a.flags["--wait"], false, os.Stdout)
 	}
 	if update.MateStore().Crossed() {
-		// --wait: return the updater's verdict on this request once its run ends (requestUpdate).
-		wait := slices.Contains(args, "--wait")
-		rest := slices.DeleteFunc(slices.Clone(args), func(a string) bool { return a == "--wait" })
-		if len(rest) == 1 && update.IsRelease(rest[0]) {
-			return requestUpdate(update.WhatZCP, rest[0], wait)
-		}
-		if len(rest) == 1 && isFile(rest[0]) {
-			return requestDevZCP(rest[0], wait)
-		}
-		if _, code, done := commandFlags("usage: zcp update [--wait] [vX.Y.Z | <dev zcp binary>]", args, "--wait"); done {
-			return code
-		}
-		return requestUpdate(update.WhatZCP, "", wait)
+		return refuseNotCrossed("update")
 	}
 	if _, code, done := commandFlags("usage: zcp update", args); done {
 		return code
