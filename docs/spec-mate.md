@@ -5096,7 +5096,9 @@ Admin for read access with *Ask for read access* on the environment's row of the
 `no_credential` (a `503` that is HQ's refusal, never an outage) — someone with access to that project
 presses *Finish setting up* on Mate's *Projects* page; `zerops_refused`/`unauthorized` — someone with
 access to that project gives HQ a working deploy key again; no observe credential — someone who works on
-the Mate presses *Stage and Production* → *Authorize*. HQ's `401` to a credential the Mate holds may
+the Mate presses *Stage and Production* → *Authorize*; a damaged or unreadable observe credential —
+the same person presses *Stage and Production* → *Renew* (*Authorize* where it says Not authorized),
+which writes it again. HQ's `401` to a credential the Mate holds may
 follow a renewal, so it asks for one more call before the person authorizes again.
 No redirect forwards either credential. Each observation attempts once, including a
 `503`, within 45 seconds; unavailable and denied reads remain visible failures.

@@ -201,7 +201,7 @@ func RegisterAppPropose(srv *mcp.Server, httpClient hq.Doer, projectID string, r
 func appAnswer(result *ops.OrgProposalResult, err error) (*mcp.CallToolResult, any, error) {
 	var unavailable *hq.UnavailableError
 	var refused *hq.RefusedError
-	if errors.As(err, &unavailable) || errors.As(err, &refused) || errors.Is(err, hq.ErrNoObserveCredential) || errors.Is(err, hq.ErrObserveCredentialRefused) {
+	if errors.As(err, &unavailable) || errors.As(err, &refused) || errors.Is(err, hq.ErrNoObserveCredential) || errors.Is(err, hq.ErrObserveCredentialRefused) || errors.Is(err, hq.ErrInvalidObserveCredential) || errors.Is(err, hq.ErrReadObserveCredential) {
 		return readFailure(err, "; fix it and propose again."), nil, nil
 	}
 	return orgAnswer(result, err)

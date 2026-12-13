@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -211,25 +212,53 @@ func TestObserve_StatusActiveVersion_PassesIDAndActivationThrough(t *testing.T) 
 	}
 }
 
-// A project integration key does not prove personal observe authorization.
+// A project integration key does not prove personal observe authorization,
+// and a damaged or unreadable credential names the press that writes it again.
+// witness: internal/tools/hq_observe.go | damaged || unreadable { → (damaged || unreadable) && false {
 func TestObserve_MissingCredential_ProjectKeyCannotAuthorize(t *testing.T) {
 	// non-parallel: isolates the fixed profile path and project environment.
-	t.Setenv("HOME", t.TempDir())
-	var reads atomic.Int32
-	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		reads.Add(1)
-		writeHQJSON(w, http.StatusOK, map[string]any{"appId": "a1", "environments": []any{}})
-	}))
-	defer fake.Close()
-	hqtest.Link(t, fake.URL, "P_MATE", "good")
-	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1"}, nil)
-	RegisterObserve(srv, fake.Client(), "P_MATE", t.TempDir(), runtime.Info{InContainer: true, MateEnabled: true})
-	result := callTool(t, srv, "zerops_observe", map[string]any{"action": "environments"})
-	if !result.IsError || reads.Load() != 0 {
-		t.Fatalf("missing observe credential must fail closed before HTTP; error=%v requests=%d", result.IsError, reads.Load())
-	}
-	if text := result.Content[0].(*mcp.TextContent).Text; !strings.Contains(text, "observe_authorization_required") || !strings.Contains(text, "*Stage and Production* → *Authorize*") || strings.Contains(text, "good") {
-		t.Fatalf("missing credential must ask for observe authorization without exposing a key: %q", text)
+	for _, tc := range []struct {
+		name, code, press string
+		credential        func(t *testing.T, path string)
+	}{
+		{name: "A Mate with no credential asks a person to Authorize", code: "observe_authorization_required", press: "*Stage and Production* → *Authorize*"},
+		{name: "A damaged credential asks a person to Renew it", code: "observe_authorization_invalid", press: "*Stage and Production* → *Renew*", credential: func(t *testing.T, path string) {
+			t.Helper()
+			hqtest.GitCredential(t, path, "corrupt")
+		}},
+		{name: "An unreadable credential asks a person to Renew it", code: "observe_authorization_unreadable", press: "*Stage and Production* → *Renew*", credential: func(t *testing.T, path string) {
+			t.Helper()
+			if os.Geteuid() == 0 {
+				t.Skip("root reads a file whatever its mode")
+			}
+			hqtest.GitCredential(t, path, observeTestToken)
+			if err := os.Chmod(path, 0); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("HOME", t.TempDir())
+			if tc.credential != nil {
+				tc.credential(t, hq.ObserveCredentialPath())
+			}
+			var reads atomic.Int32
+			fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				reads.Add(1)
+				writeHQJSON(w, http.StatusOK, map[string]any{"appId": "a1", "environments": []any{}})
+			}))
+			defer fake.Close()
+			hqtest.Link(t, fake.URL, "P_MATE", "good")
+			srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1"}, nil)
+			RegisterObserve(srv, fake.Client(), "P_MATE", t.TempDir(), runtime.Info{InContainer: true, MateEnabled: true})
+			result := callTool(t, srv, "zerops_observe", map[string]any{"action": "environments"})
+			if !result.IsError || reads.Load() != 0 {
+				t.Fatalf("a credential it cannot use must fail closed before HTTP; error=%v requests=%d", result.IsError, reads.Load())
+			}
+			if text := result.Content[0].(*mcp.TextContent).Text; !strings.Contains(text, tc.code) || !strings.Contains(text, tc.press) || strings.Contains(text, "good") || strings.Contains(text, "corrupt") {
+				t.Fatalf("want %s naming %s without exposing a key: %q", tc.code, tc.press, text)
+			}
+		})
 	}
 }
 

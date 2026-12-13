@@ -143,6 +143,15 @@ func readFailure(err error, again string) *mcp.CallToolResult {
 		failure.APICode = "observe_authorization_required"
 		return convertError(failure)
 	}
+	if damaged, unreadable := errors.Is(err, hq.ErrInvalidObserveCredential), errors.Is(err, hq.ErrReadObserveCredential); damaged || unreadable {
+		words, code := "This Mate's authorization to read stage and production is damaged, so it reads nothing.", "observe_authorization_invalid"
+		if unreadable {
+			words, code = "This Mate could not read its own authorization to read stage and production from its files, so it reads nothing.", "observe_authorization_unreadable"
+		}
+		failure := causedError(err, platform.ErrAPIError, words+" Only a person fixes it: someone who works on this Mate presses the Mate's page → *Stage and Production* → *Renew* (*Authorize* where it says Not authorized), which writes it again."+observeAgain, "")
+		failure.APICode = code
+		return convertError(failure)
+	}
 	if errors.Is(err, hq.ErrObserveCredentialRefused) {
 		failure := causedError(err, platform.ErrAPIError, "HQ did not accept this Mate's authorization to read stage and production; it may have been renewing it, so call once more. If HQ refuses again, only a person fixes it: someone who works on this Mate presses the Mate's page → *Stage and Production* → *Authorize*, which Mate offers once the authorization has ended.", "")
 		failure.APICode = "observe_authorization_refused"
