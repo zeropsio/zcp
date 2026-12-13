@@ -78,13 +78,24 @@ type changeDescriptionResult struct {
 // descriptionCopy identifies the checkout whose words are being written.
 // checkout is the branch a classic dev half holds instead of the described
 // one, whose head is then the branch's pushed head (readDescriptionCopy); ""
-// when the checkout holds the described branch.
+// when the checkout holds the described branch. atPushed is such a checkout
+// whose working tree is that pushed head with no uncommitted work, as a
+// crew's finished run leaves its dev service after pushing it to a branch
+// of its own.
 type descriptionCopy struct {
 	name, root, branch, head string
 	lease                    bool
 	pool, acquiredAt         string
 	dirty                    bool
 	checkout                 string
+	atPushed                 bool
+}
+
+// servesDraft is whether the copy's dev servers run the described head: it
+// holds the described branch, or its working tree is that branch's pushed
+// head whatever branch it is on.
+func (c descriptionCopy) servesDraft() bool {
+	return c.checkout == "" || c.atPushed
 }
 
 // readDescriptionCopy reads Git before a change operation reaches HQ. A
@@ -157,6 +168,7 @@ func readDescriptionCopy(ctx context.Context, deps ops.LeaseDeps, target changeT
 			if pushed != "" {
 				// A detached checkout names HEAD as its branch (§2.8d).
 				workcopy.head, workcopy.branch, workcopy.checkout = pushed, target.Branch, cmp.Or(branch, "HEAD")
+				workcopy.atPushed = head == pushed && !dirty
 				return workcopy, nil
 			}
 		}
@@ -264,7 +276,7 @@ func readHandoverStep(ctx context.Context, deps ops.LeaseDeps, hqc hq.Client, ta
 		item := workflow.EditCopy{Name: copy.name}
 		if copy.checkout != "" {
 			// The branch as pushed is the whole copy: the checkout holds
-			// another branch's work, none of this one's.
+			// another branch, at most at this one's pushed head.
 			item.Ref = &topology.BranchRef{Head: copy.head, Published: true}
 		} else if ssh == nil {
 			item.Unread = "checkout was not read"
@@ -437,8 +449,8 @@ func readDraftServers(ctx context.Context, deps ops.LeaseDeps, copies []descript
 		if ctx.Err() != nil {
 			break
 		}
-		if copy.checkout != "" {
-			continue // its servers run another branch
+		if !copy.servesDraft() {
+			continue // its servers run another branch's work
 		}
 		pool := ""
 		if copy.lease {
@@ -620,7 +632,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	result.handover(target.Repo, workcopy.head, step, current, heard, func() []topology.DevServerState {
 		return readDraftServers(ctx, deps, copies)
 	})
-	if workcopy.checkout != "" {
+	if !workcopy.servesDraft() {
 		result.Message = fmt.Sprintf("%s holds %q, so these words describe %q at its pushed head %s. ",
 			workcopy.name, workcopy.checkout, workcopy.branch, workflow.ShortEditHead(workcopy.head)) + result.Message
 	}

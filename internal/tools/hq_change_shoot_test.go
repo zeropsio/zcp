@@ -158,3 +158,105 @@ func TestDescribe_HCShoot_PicturesTheNamedPagesWhereTheDraftRuns(t *testing.T) {
 		})
 	}
 }
+
+// witness: internal/tools/hq_change_description.go | workcopy.atPushed = head == pushed && !dirty → workcopy.atPushed = !dirty
+func TestDescribe_HCShootPushed_ADevServiceAtTheDraftsPushedHeadServesItOnAnyBranch(t *testing.T) {
+	// non-parallel: overrides the ops browser runner.
+	const other = "dddddddddddddddddddddddddddddddddddddddd"
+	const draft = "https://apidev-abc1-3000.prg1.zerops.app"
+	img := image.NewRGBA(image.Rect(0, 0, 1280, 720))
+	var shot bytes.Buffer
+	if err := png.Encode(&shot, img); err != nil {
+		t.Fatalf("encode test PNG: %v", err)
+	}
+	for _, tc := range []struct {
+		name   string
+		head   string
+		dirty  bool
+		served bool
+	}{
+		{name: "main at the Draft's pushed head is pictured", head: hqtest.PreviewHead, served: true},
+		{name: "main at another commit refuses", head: other},
+		{name: "main at the pushed head with uncommitted work refuses", head: hqtest.PreviewHead, dirty: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			runner := &draftPageRunner{png: shot.Bytes(), status: 200}
+			defer ops.OverrideBrowserRunnerForTest(runner)()
+			d := previewTestDeps(t)
+			writeDraftState(t, &d, "code")
+			apidev := platform.ServiceStack{ID: "svc-apidev", Name: "apidev", ProjectID: "project", Status: platform.ServiceStatusActive,
+				SubdomainAccess: true, Ports: []platform.Port{{Port: 3000, HTTPSupport: true}}}
+			client := platform.NewMock().WithProject(&platform.Project{ID: "project", SubdomainHost: "abc1.prg1.zerops.app"}).
+				WithServices([]platform.ServiceStack{apidev}).WithService(&apidev)
+			status := "clean"
+			if tc.dirty {
+				status = "dirty"
+			}
+			ssh := &leaseStubSSH{fn: func(command string) ([]byte, error) {
+				switch {
+				case strings.Contains(command, "checkout-head:"):
+					return []byte("checkout-head:" + tc.head + "\ncheckout-branch:main\ncheckout-" + status + "\n"), nil
+				case strings.Contains(command, "zcp-devsup ctl status --json"):
+					return []byte("{}\n@@zcp-devsup version 0\n" +
+						`{"format":1,"servers":{"web":{"status":"running"}}}` + "\n@@zcp-devsup status 0\n@@zcp-devsup listen 0\n" +
+						`{"version":1,"servers":[{"name":"web","port":3000,"command":"npm run dev"}]}` + "\n@@zcp-devsup declaration 0\n"), nil
+				}
+				return nil, fmt.Errorf("unexpected command %s", command)
+			}}
+			relay := func(_ context.Context, alias string, args ...string) ([]byte, error) {
+				if alias != "apidev" || strings.Join(args, " ") != "ls-remote origin refs/heads/feature" {
+					return nil, fmt.Errorf("unexpected relay %s %v", alias, args)
+				}
+				return []byte(hqtest.PreviewHead + "\trefs/heads/feature\n"), nil
+			}
+			deps := ops.LeaseDeps{Client: client, ProjectID: "project", StateDir: d.stateDir, SSH: ssh, GitRelay: relay}
+			input := WorkflowInput{Action: actionDescribeChange, Service: "apidev", Branch: "feature", Description: "The guestbook keeps each visitor's line.",
+				Shoot: []DraftShot{{Path: "/guestbook", Caption: "The guestbook with two lines"}}}
+			var edit hq.ChangeEdit
+			doer := checkLogDoer(func(req *http.Request) (*http.Response, error) {
+				switch req.Method + " " + req.URL.Path {
+				case "GET /api/mate/changes":
+					return previewTestAnswer(`{"change":` + recordedOpenChange(t, "draft.ready") + `}`), nil
+				case "POST /api/mate/changes/7/attachments":
+					answer := previewTestAnswer(`{"id":"att-1","path":"/api/apps/app/changes/7/attachments/att-1"}`)
+					answer.Header.Set("Mate-State-Rev", "3")
+					return answer, nil
+				case "PATCH /api/mate/changes/7":
+					if err := json.NewDecoder(req.Body).Decode(&edit); err != nil {
+						return nil, fmt.Errorf("decode description: %w", err)
+					}
+					answer := previewTestAnswer(hqtest.Change(t, "edit.described"))
+					answer.Header.Set("Mate-State-Rev", "4")
+					return answer, nil
+				}
+				t.Errorf("unexpected %s %s", req.Method, req.URL.Path)
+				return nil, fmt.Errorf("unexpected change request %s", req.Method)
+			})
+			result, _, err := handleDescribeChange(t.Context(), doer, deps, d.rt, input)
+			if err != nil || result == nil {
+				t.Fatalf("describe result = %v, %v", result, err)
+			}
+			body := resultText(t, result)
+			if !tc.served {
+				var wire ErrorWire
+				if err := json.Unmarshal([]byte(body), &wire); err != nil {
+					t.Fatal(err)
+				}
+				if !result.IsError || wire.Code != platform.ErrPrerequisiteMissing || !strings.Contains(wire.Error, `apidev holds "main"`) ||
+					edit.Body != nil || len(runner.opened) != 0 {
+					t.Fatalf("describe result = %s, edit = %+v, opened %v; want a refusal saying apidev holds main, nothing written or pictured", body, edit, runner.opened)
+				}
+				return
+			}
+			if result.IsError || edit.Body == nil || !strings.Contains(*edit.Body, `<img alt="The guestbook with two lines"`) {
+				t.Fatalf("describe result = %s, edit = %+v; want the page pictured in the description", body, edit)
+			}
+			if len(runner.opened) != 1 || runner.opened[0] != draft+"/guestbook" {
+				t.Errorf("the browser opened %v, want %s/guestbook", runner.opened, draft)
+			}
+			if strings.Contains(body, "holds") {
+				t.Errorf("describe result = %s; a copy at the Draft's head holds no other branch's work", body)
+			}
+		})
+	}
+}

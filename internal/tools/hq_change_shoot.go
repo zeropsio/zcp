@@ -100,7 +100,7 @@ func shootDraft(ctx context.Context, deps ops.LeaseDeps, workcopy descriptionCop
 				workcopy.branch, why, keptPicturesSentence(deps.StateDir, pictureTarget)),
 			"Describe it with the pictures it already shows, ![what it shows](shot-N), or once a copy serves the Draft, pass shoot again.")
 	}
-	if workcopy.checkout != "" {
+	if !workcopy.servesDraft() {
 		return "", nil, noCopy(fmt.Sprintf("%s holds %q", workcopy.name, workcopy.checkout))
 	}
 	urls := runningDraftURLs(readDraftServers(ctx, deps, []descriptionCopy{workcopy}))
