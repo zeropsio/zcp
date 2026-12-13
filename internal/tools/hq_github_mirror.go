@@ -29,7 +29,8 @@ const realignBranch = "realign-github"
 
 // hqMirrorPass is the GitHub mirror's turn of a repository pass, after its
 // changes': for each repository of the application HQ holds the Mate in that
-// the pass turns to (hqChangeRepos), what the agent was not told yet of its
+// the pass turns to (hqChangeRepos) or that has a told record
+// (workflow.HQToldRepos), what the agent was not told yet of its
 // mirror (workflow.TellHQRepo) — that HQ mirrors it to GitHub now, and the
 // command to realign divergent branches — each said once, and forgotten
 // once it no longer holds. The Mate's state names a repository's origin

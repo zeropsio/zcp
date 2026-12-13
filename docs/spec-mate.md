@@ -4160,9 +4160,10 @@ crosses the conversation.
   reads `invalidSince` (`githubState` `archived` or `gone`, or refused), goes through a token, or is
   gone — the pass says once that HQ no longer mirrors it, why, and that a person unarchives it on
   GitHub or reconnects it in Mate; mirrored again, it is said again. Every repository with a told
-  mirror is read so, also one no change, pair or lease names any more (`workflow.HQToldRepos`). `zerops_mirror` reads the same
-  answer (`hq.RepoRemote.Mirrored`). While the remote reads `divergedSince`, the pass offers the realignment command once
-  per divergence, and develop's start offers it again while the divergence stands, since an agent the
+  mirror is read so, and a told mirror alone brings the pass, also for a repository no change,
+  pair or lease names any more (`workflow.HQToldRepos`, `workflow.HasHQToldMirror`).
+  `zerops_mirror` reads the same answer (`hq.RepoRemote.Mirrored`). While the remote reads
+  `divergedSince`, the pass offers the realignment command once per divergence, and develop's start offers it again while the divergence stands, since an agent the
   first offer never reached — it started develop before the connect — has no other way to it. A
   notice that withholds the command repeats on subsequent passes until the command can be given. The realignment is one change (protocol *Realignment*) on a branch
   `realign-github` from GitHub's tip — the checkout's origin being HQ, fetched by GitHub's address

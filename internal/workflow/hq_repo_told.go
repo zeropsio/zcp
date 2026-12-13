@@ -43,7 +43,7 @@ func hqRepoToldPath(stateDir, appID, repo string) (string, error) {
 	return filepath.Join(stateDir, hqReposDir, appID, repo+".json"), nil
 }
 
-// HQToldRepos names, sorted, every repository of appID that has a told
+// HQToldRepos names every repository of appID that has a told
 // record — whether or not a change, pair or lease still names it. An
 // unreadable directory or an application name that is none names nothing.
 func HQToldRepos(stateDir, appID string) []string {
@@ -63,6 +63,20 @@ func HQToldRepos(stateDir, appID string) []string {
 		}
 	}
 	return repos
+}
+
+// HasHQToldMirror is whether the agent was told of a mirror of any
+// application's repository: a repository pass then turns to the mirrors even
+// with no pair, change or lease left to name it.
+func HasHQToldMirror(stateDir string) bool {
+	paths, _ := filepath.Glob(filepath.Join(stateDir, hqReposDir, "*", "*.json"))
+	for _, path := range paths {
+		var told HQRepoTold
+		if data, err := os.ReadFile(path); err == nil && json.Unmarshal(data, &told) == nil && told.Mirror != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // ReadHQRepoTold is what the agent was told of appID's repo, holding nothing:

@@ -281,7 +281,8 @@ func reconcileHQPairs(
 	// The changes are the repositories', not a pair's: their turn comes once
 	// a pair's turn read the Mate's state, at develop's start, or — with no
 	// pair to take a turn (work only in leases) — at every pass, while a
-	// wired pair, the ledger or an HQ lease names a repository. Develop's
+	// wired pair, the ledger or an HQ lease names a repository, or a mirror
+	// was told. Develop's
 	// start also reads with no
 	// repositories, so app findings do not depend on an open change.
 	changesDue := selfRead() || ((pace == hqPassNow || len(pending) == 0) && hqChangesHaveRepo(stateDir, pending))
@@ -322,11 +323,13 @@ func reconcileHQPairs(
 	return report
 }
 
-// hqChangesHaveRepo reports whether the pass has a repository to check for
-// changes. A wired pair among pending, a ledger entry or a lease with a
-// recorded HQ repository supplies one.
+// hqChangesHaveRepo reports whether the pass has a repository to turn to. A
+// wired pair among pending, a ledger entry or a lease with a recorded HQ
+// repository supplies one, and so does a mirror the agent was told of, whose
+// stop is said even after nothing else names its repository.
 func hqChangesHaveRepo(stateDir string, pending []*workflow.ServiceMeta) bool {
-	return slices.ContainsFunc(pending, hqPairWired) || len(hqChanges(stateDir)) > 0 || len(hqLeaseBranches(stateDir)) > 0
+	return slices.ContainsFunc(pending, hqPairWired) || len(hqChanges(stateDir)) > 0 || len(hqLeaseBranches(stateDir)) > 0 ||
+		workflow.HasHQToldMirror(stateDir)
 }
 
 // hqPassOption configures a repository pass (reconcileHQRepositories).
