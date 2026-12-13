@@ -75,16 +75,10 @@ func runStageCheck(ctx context.Context, req *mcp.CallToolRequest, d stageCheckDe
 		return convertError(fmt.Errorf("stage check: %w", err), WithRecoveryStatus())
 	}
 	out := stageCheckResponse{
-		Check: ops.StageCheckHostname(lease.Alias, ops.NewStageCheckID()),
+		Check: ops.UnusedStageCheckHostname(services, lease.Alias, ops.NewStageCheckID),
 		Lease: lease.Alias,
 		Stage: stage.Hostname,
 		Setup: cmp.Or(input.Setup, stage.SetupName, stage.Hostname),
-	}
-	// Each check has a name of its own, so a leftover of an earlier one,
-	// which the lease's release and the preview pass delete, holds nothing
-	// here. A service already holding the new name is never the check's.
-	if _, err := ops.FindService(services, out.Check); err == nil {
-		return convertError(fmt.Errorf("stage check: %s: %w", out.Check, ops.ErrStageCheckTaken), WithRecoveryStatus())
 	}
 	// The check owns the service from its import on: it is deleted at the
 	// end whatever ended the check, an import that failed half-way included.

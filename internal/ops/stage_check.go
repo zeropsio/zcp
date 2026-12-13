@@ -50,6 +50,18 @@ func StageCheckHostname(alias, id string) string {
 	return pool + number + id + stageCheckSuffix
 }
 
+// UnusedStageCheckHostname is a check name of alias that no service in the
+// listing holds, its id drawn from next: a draw that repeats an earlier
+// check's id, one still being deleted among them, is drawn again.
+func UnusedStageCheckHostname(services []platform.ServiceStack, alias string, next func() string) string {
+	for {
+		host := StageCheckHostname(alias, next())
+		if _, err := FindService(services, host); err != nil {
+			return host
+		}
+	}
+}
+
 // NewStageCheckID is one check's own id: stageCheckIDLen lowercase letters,
 // so it never reads as part of the container number before it.
 func NewStageCheckID() string {

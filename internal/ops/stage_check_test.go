@@ -24,10 +24,12 @@ func TestLeaseRelease_LPCheckEnd_TheReleaseDeletesItsLeasesStageCheck(t *testing
 		t.Fatal(err)
 	}
 	mock.WithServices(append(services,
-		platform.ServiceStack{ID: "svc-3", Name: "devpool3chk", Status: "ACTIVE", ServiceStackTypeInfo: node},
-		platform.ServiceStack{ID: "svc-4", Name: "devpool4chk", Status: "ACTIVE", ServiceStackTypeInfo: node},
+		platform.ServiceStack{ID: "svc-3", Name: "devpool3abcdchk", Status: "ACTIVE", ServiceStackTypeInfo: node},
+		platform.ServiceStack{ID: "svc-5", Name: "devpool3wxyzchk", Status: "ACTIVE", ServiceStackTypeInfo: node},
+		platform.ServiceStack{ID: "svc-4", Name: "devpool4efghchk", Status: "ACTIVE", ServiceStackTypeInfo: node},
 	)).
 		WithServiceEnv("svc-3", []platform.ServiceEnvVar{{Key: StageCheckMarkKey, Content: "devpool-3"}}).
+		WithServiceEnv("svc-5", []platform.ServiceEnvVar{{Key: StageCheckMarkKey, Content: "devpool-3"}}).
 		WithServiceEnv("svc-4", []platform.ServiceEnvVar{{Key: StageCheckMarkKey, Content: "devpool-4"}}).
 		WithDeleteRemovesService(true).
 		WithProcess(&platform.Process{ID: "proc-delete-svc-3", Status: "FINISHED"})
@@ -43,7 +45,22 @@ func TestLeaseRelease_LPCheckEnd_TheReleaseDeletesItsLeasesStageCheck(t *testing
 	for _, svc := range left {
 		names = append(names, svc.Name)
 	}
-	if slices.Contains(names, "devpool3chk") || !slices.Contains(names, "devpool4chk") {
-		t.Errorf("services after devpool-3's release %v, want its check gone and devpool-4's kept", names)
+	if slices.Contains(names, "devpool3abcdchk") || slices.Contains(names, "devpool3wxyzchk") || !slices.Contains(names, "devpool4efghchk") {
+		t.Errorf("services after devpool-3's release %v, want both its checks gone and devpool-4's kept", names)
+	}
+}
+
+// witness: internal/ops/stage_check.go | if _, err := FindService(services, host); err != nil { → if true {
+func TestStageCheckName_MDCheckOwnName_ARepeatedIDIsDrawnAgain(t *testing.T) {
+	t.Parallel()
+	services := []platform.ServiceStack{{ID: "svc-old", Name: "webpool3abcdchk", Status: platform.ServiceStatusServiceDeleting}}
+	ids := []string{"abcd", "efgh"}
+	next := func() string {
+		id := ids[0]
+		ids = ids[1:]
+		return id
+	}
+	if got := UnusedStageCheckHostname(services, "webpool-3", next); got != "webpool3efghchk" {
+		t.Errorf("name over a deleting webpool3abcdchk with ids abcd, efgh = %q, want webpool3efghchk", got)
 	}
 }

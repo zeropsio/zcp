@@ -2731,7 +2731,8 @@ minutes, a failed one naming Zerops's process id; a service of its name without 
 never deleted. A leftover (a check zcp died during) is deleted on events, never a timer, found by its
 mark: the lease's release, and each preview pass for a check whose lease zcp no longer holds. Both
 start the delete and wait for none, passing by a service already being deleted; a next check never
-waits on a leftover, since its name is its own.
+waits on a leftover, since its name is its own (an id a listed service holds is drawn again), and a
+held lease's leftover waits for its release.
 The Mate's AGENTS.md, which every Mate agent always carries, asks for the check before describing a
 commit that changes the dependencies or build files and not the setup, which HQ's check covers, and
 says it needs no one's approval. Only a lease of the stage's
