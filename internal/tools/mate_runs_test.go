@@ -451,7 +451,7 @@ func TestPreviewPass_MRWakeRead_AWakeTravelsOnlyWithTheReadThatSawIt(t *testing.
 // whose deliveries zcp cannot read still hands its new wake on, and the file
 // after it, read whole, carries no wake acted on before.
 // witness: internal/hq/mate_state.go | for _, wake := range n.wake { → for _, wake := range n.wake[:0] {
-// witness: internal/hq/mate_state.go | if !acted[wake.Delivery] && !seen[wake.Delivery] { → if !acted[wake.Delivery] {
+// witness: internal/hq/mate_state.go | if !acted[wake.Delivery] && !seen[wake.Delivery] { → if !seen[wake.Delivery] {
 func TestPreviewPass_MRWakeRead_AWakeIsActedOnOnceWhateverTheFileReads(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {

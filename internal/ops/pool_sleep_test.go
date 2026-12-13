@@ -136,6 +136,7 @@ func TestPoolWake_LPPoolWake_AUseStartsAStoppedPoolAndBringsItsLeasesBack(t *tes
 // witness: internal/ops/pool_sleep.go | if err != nil || v.State != LeaseStateHeld || v.supervisorDown { → if err != nil || v.supervisorDown {
 // witness: internal/ops/pool_sleep.go | if err == nil && unsure != "" { → if false {
 // witness: internal/ops/pool_sleep.go | if err != nil || v.State != LeaseStateHeld || v.supervisorDown { → if err != nil || v.State != LeaseStateHeld {
+// witness: internal/ops/lease_park.go | r.outcome != leaseSupervisorStarted && r.outcome != leaseSupervisorAbsent) → r.outcome != leaseSupervisorStarted)
 func TestPoolWake_LPPoolWakeSaid_APoolThatDidNotWakeIsSaidSo(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -143,10 +144,13 @@ func TestPoolWake_LPPoolWakeSaid_APoolThatDidNotWakeIsSaidSo(t *testing.T) {
 		readErr   error
 		unready   int
 		failStart bool
+		// absent: the pool's image carries no supervisor, no dev pool; it woke.
+		absent bool
 	}{
-		{"its service not read", errors.New("refused"), 0, false},
-		{"its lease not brought back", nil, 1 << 30, false},
-		{"its lease's supervisor not started", nil, 0, true},
+		{"its service not read", errors.New("refused"), 0, false, false},
+		{"its lease not brought back", nil, 1 << 30, false, false},
+		{"its lease's supervisor not started", nil, 0, true, false},
+		{"a pool with no supervisor in its image", nil, 0, false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -154,12 +158,13 @@ func TestPoolWake_LPPoolWakeSaid_APoolThatDidNotWakeIsSaidSo(t *testing.T) {
 			client.readErr = tc.readErr
 			pf.ssh.unready = tc.unready
 			pf.ssh.c.FailStart = tc.failStart
+			pf.ssh.c.Installed = !tc.absent
 			var woken []PoolWake
 			synctest.Test(t, func(t *testing.T) {
 				woken = WakePools(context.Background(), pf.deps, []string{testPoolHost})
 			})
-			if len(woken) != 1 || woken[0].Err == nil {
-				t.Errorf("WakePools answered %+v; want the pool said not woken", woken)
+			if len(woken) != 1 || (woken[0].Err == nil) != tc.absent {
+				t.Errorf("WakePools answered %+v; want the pool said not woken unless no supervisor belongs to it", woken)
 			}
 		})
 	}
