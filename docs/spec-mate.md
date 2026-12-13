@@ -2728,8 +2728,9 @@ the call's `setup`), records no deploy state, runs `zerops_verify` on it, and de
 the outcome, a cancelled call included — the check that created it owns its deletion, bounded at five
 minutes, a failed one naming Zerops's process id. A leftover is deleted on events, never a timer: the
 next check of the lease (an unmarked or foreign-marked service of that name refuses the check
-instead), the lease's release, which starts the delete and waits for none, and each preview pass, for
-a check whose lease zcp no longer holds.
+instead, and one still being deleted asks for the check again in a minute), the lease's release and
+each preview pass, for a check whose lease zcp no longer holds; those two start the delete and wait
+for none, passing by a service already being deleted.
 The atom `develop-dev-pool-mate` asks for the check before describing a commit that changes the
 dependencies or build files and not the setup, which HQ's check covers. Only a lease of the stage's
 own pair checks it, and only in a Mate; anything else is refused before any import.

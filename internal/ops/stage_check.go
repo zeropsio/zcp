@@ -110,12 +110,17 @@ func DeleteStageCheck(ctx context.Context, client platform.Client, svc platform.
 	return nil
 }
 
-// DeleteStageChecks deletes every stage check service among services whose
-// lease ended answers true for, by the lease its mark names. Each one it
-// could not read or delete is a line.
+// DeleteStageChecks starts deleting every stage check service among
+// services whose lease ended answers true for, by the lease its mark names,
+// and waits for none: a release or a pass never waits on Zerops, and the
+// next reader sees whether it is gone. A service already being deleted is
+// passed by. Each one it could not read or start deleting is a line.
 func DeleteStageChecks(ctx context.Context, client platform.Client, services []platform.ServiceStack, ended func(alias string) bool) []string {
 	var lines []string
 	for _, svc := range services {
+		if deleting := platform.ServiceDeleting(svc.Status); deleting {
+			continue
+		}
 		alias, ok, err := StageCheckAliasOf(ctx, client, svc)
 		switch {
 		case err != nil:
@@ -124,8 +129,8 @@ func DeleteStageChecks(ctx context.Context, client platform.Client, services []p
 		case !ok || !ended(alias):
 			continue
 		}
-		if err := DeleteStageCheck(ctx, client, svc); err != nil {
-			lines = append(lines, err.Error())
+		if _, err := client.DeleteService(context.WithoutCancel(ctx), svc.ID); err != nil {
+			lines = append(lines, fmt.Sprintf("start deleting the stage check %s: %v", svc.Name, err))
 		}
 	}
 	return lines
@@ -149,22 +154,7 @@ func DeleteLeaseStageCheck(ctx context.Context, client platform.Client, projectI
 			own = append(own, svc)
 		}
 	}
-	// A release never waits on Zerops: it starts the delete, and the next
-	// check of the lease or preview pass sees whether it is gone.
-	var lines []string
-	for _, svc := range own {
-		marked, ok, err := StageCheckAliasOf(ctx, client, svc)
-		switch {
-		case err != nil:
-			lines = append(lines, err.Error())
-			continue
-		case !ok || marked != alias:
-			continue
-		}
-		if _, err := client.DeleteService(context.WithoutCancel(ctx), svc.ID); err != nil {
-			lines = append(lines, fmt.Sprintf("start deleting the stage check %s: %v", svc.Name, err))
-		}
-	}
+	lines := DeleteStageChecks(ctx, client, own, func(a string) bool { return a == alias })
 	return strings.Join(lines, "; ")
 }
 
@@ -180,13 +170,21 @@ func VerifyStageCheck(ctx context.Context, client platform.Client, fetcher platf
 // check: zcp never deletes a service it did not mark.
 var ErrStageCheckTaken = errors.New("the stage check's hostname is held by a service zcp did not create")
 
+// ErrStageCheckDeleting is a check service whose delete a release or a pass
+// started and Zerops has not finished.
+var ErrStageCheckDeleting = errors.New("the stage check's service is still being deleted; run the check again in a minute")
+
 // ClearStageCheck deletes a leftover check service named hostname before a
-// new check of alias imports it. A service of that name without the mark
-// of alias is refused (ErrStageCheckTaken).
+// new check of alias imports it, and waits for the delete. A service of that
+// name without the mark of alias is refused (ErrStageCheckTaken); one already
+// being deleted is ErrStageCheckDeleting.
 func ClearStageCheck(ctx context.Context, client platform.Client, services []platform.ServiceStack, hostname, alias string) error {
 	for _, svc := range services {
 		if svc.Name != hostname {
 			continue
+		}
+		if platform.ServiceDeleting(svc.Status) {
+			return fmt.Errorf("%s: %w", hostname, ErrStageCheckDeleting)
 		}
 		marked, ok, err := StageCheckAliasOf(ctx, client, svc)
 		switch {

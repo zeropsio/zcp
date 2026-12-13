@@ -3,6 +3,7 @@ package tools
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -157,7 +158,8 @@ func deleteStageCheck(ctx context.Context, d stageCheckDeps, hostname, alias str
 	if err != nil {
 		return fmt.Errorf("could not read whether %s is left: %w", hostname, err)
 	}
-	if err := ops.ClearStageCheck(context.WithoutCancel(ctx), d.client, services, hostname, alias); err != nil {
+	// One a release or a pass is already deleting is on its way out.
+	if err := ops.ClearStageCheck(context.WithoutCancel(ctx), d.client, services, hostname, alias); err != nil && !errors.Is(err, ops.ErrStageCheckDeleting) {
 		return fmt.Errorf("stage check cleanup: %w", err)
 	}
 	return nil

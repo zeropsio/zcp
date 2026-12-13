@@ -129,7 +129,8 @@ func TestMateDeploy_MDStageCheck_TheLeaseRunsOnAPrivateServiceOfItsOwn(t *testin
 
 // witness: internal/tools/stage_check.go | if err := deleteStageCheck(ctx, d, out.Check, lease.Alias); err != nil { → if err := error(nil); err != nil {
 // witness: internal/ops/stage_check.go | case !ok || marked != alias: → case ok && marked != alias:
-// witness: internal/tools/stage_check.go | if err := ops.ClearStageCheck(context.WithoutCancel(ctx), d.client, services, hostname, alias); err != nil { → if err := ops.ClearStageCheck(ctx, d.client, services, hostname, alias); err != nil {
+// witness: internal/tools/stage_check.go | if err := ops.ClearStageCheck(context.WithoutCancel(ctx), d.client, services, hostname, alias); err != nil && !errors.Is(err, ops.ErrStageCheckDeleting) { → if err := ops.ClearStageCheck(ctx, d.client, services, hostname, alias); err != nil && !errors.Is(err, ops.ErrStageCheckDeleting) {
+// witness: internal/ops/stage_check.go | return fmt.Errorf("%s: %w", hostname, ErrStageCheckDeleting) → return nil
 func TestMateDeploy_MDCheckDelete_TheCheckDeletesItsServiceWhateverItsEnd(t *testing.T) {
 	t.Parallel()
 	rig, client := stageCheckRig(t, statusBuildFailed)
@@ -152,6 +153,14 @@ func TestMateDeploy_MDCheckDelete_TheCheckDeletesItsServiceWhateverItsEnd(t *tes
 	result, text = stageCheck(t, rig, client, &leaseSSH{}, map[string]any{"sourceService": "webpool-3", "targetService": "appstage", "check": true})
 	if !result.IsError || client.CallCount("DeleteService") != 0 || client.CallCount("ImportServices") != 0 {
 		t.Errorf("an unmarked webpool3chk: %s after %d deletes and %d imports, want a refusal before either", text, client.CallCount("DeleteService"), client.CallCount("ImportServices"))
+	}
+
+	// A check whose leftover a release is still deleting waits for no import.
+	dying, dyingClient := stageCheckRig(t, statusActive)
+	dyingClient.WithServices(append(mustServices(t, dyingClient), platform.ServiceStack{ID: "svc-chk", Name: "webpool3chk", Status: platform.ServiceStatusServiceDeleting}))
+	result, text = stageCheck(t, dying, dyingClient, &leaseSSH{}, map[string]any{"sourceService": "webpool-3", "targetService": "appstage", "check": true})
+	if !result.IsError || !strings.Contains(text, "still being deleted") || dyingClient.CallCount("ImportServices") != 0 || dyingClient.CallCount("DeleteService") != 0 {
+		t.Errorf("check over a service being deleted = %s, want a refusal to run it again before any delete or import", text)
 	}
 
 	// A cancelled call still deletes its service: the cleanup reads detached.
@@ -226,6 +235,7 @@ func TestMateDeploy_MDRollbackDirect_ARollbackReadsTheServiceDirectly(t *testing
 }
 
 // witness: internal/tools/preview_pass.go | return !isLease(d.stateDir, alias) })...) → return false })...)
+// witness: internal/ops/stage_check.go | if deleting := platform.ServiceDeleting(svc.Status); deleting { → if deleting := platform.ServiceDeleting(svc.Status); deleting && false {
 func TestPreviewPass_MRCheckLeft_APassDeletesAStageCheckWhoseLeaseEnded(t *testing.T) {
 	t.Parallel()
 	node := platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}
@@ -234,7 +244,9 @@ func TestPreviewPass_MRCheckLeft_APassDeletesAStageCheckWhoseLeaseEnded(t *testi
 			{ID: "svc-3", Name: "webpool3chk", Status: serviceStatusRunning, ServiceStackTypeInfo: node},
 			{ID: "svc-4", Name: "webpool4chk", Status: serviceStatusRunning, ServiceStackTypeInfo: node},
 			{ID: "svc-o", Name: "otherchk", Status: serviceStatusRunning, ServiceStackTypeInfo: node},
+			{ID: "svc-5", Name: "webpool5chk", Status: platform.ServiceStatusServiceDeleting, ServiceStackTypeInfo: node},
 		}).
+		WithServiceEnv("svc-5", []platform.ServiceEnvVar{{Key: "ZCP_STAGE_CHECK", Content: "webpool-5"}}).
 		WithServiceEnv("svc-3", []platform.ServiceEnvVar{{Key: "ZCP_STAGE_CHECK", Content: "webpool-3"}}).
 		WithServiceEnv("svc-4", []platform.ServiceEnvVar{{Key: "ZCP_STAGE_CHECK", Content: "webpool-4"}}).
 		WithDeleteRemovesService(true).
@@ -245,8 +257,8 @@ func TestPreviewPass_MRCheckLeft_APassDeletesAStageCheckWhoseLeaseEnded(t *testi
 	read := hq.HeardMateRead(hq.MateFacts{AppID: &app, Changes: []hq.MateChange{}, PreviewBuilds: []hq.PreviewBuild{}})
 	d := devGitDeps{client: mock, stateDir: stateDir, rt: runtime.Info{ProjectID: "project"}}
 	lines := previewPass(t.Context(), d, read, nil, map[string]bool{}, func() {})
-	if names := serviceNames(t, mock); !slices.Equal(names, []string{"webpool3chk", "otherchk"}) {
-		t.Errorf("services after the pass %v (lines %q), want webpool-4's check gone and the held lease's and the unmarked service kept", names, lines)
+	if names := serviceNames(t, mock); !slices.Equal(names, []string{"webpool3chk", "otherchk", "webpool5chk"}) || mock.CallCount("DeleteService") != 1 {
+		t.Errorf("services after the pass %v (lines %q), want webpool-4's check deleted once, the held lease's and the unmarked service kept and the one being deleted passed by", names, lines)
 	}
 }
 
