@@ -132,7 +132,14 @@ func runStageCheckDeploy(ctx context.Context, req *mcp.CallToolRequest, d stageC
 		out.Message = fmt.Sprintf("The revision does not build or start on %s, set up as the change's preview of %s will be: the deploy ended %s. Its logs and failureClassification are in deploy.", out.Check, out.Stage, result.Status)
 		return
 	}
-	svc, err := ops.FindService(services, out.Check)
+	// The listing read before the deploy holds the service as imported,
+	// READY_TO_DEPLOY with no ports: the verify reads it as it is now.
+	after, err := ops.ListProjectServicesDirect(ctx, d.client, d.projectID)
+	if err != nil {
+		out.Message = fmt.Sprintf("Built and deployed, but the services could not be read to verify %s: %v", out.Check, err)
+		return
+	}
+	svc, err := ops.FindService(after, out.Check)
 	if err != nil {
 		out.Message = fmt.Sprintf("Could not find %s to verify: %v", out.Check, err)
 		return

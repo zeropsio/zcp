@@ -127,6 +127,45 @@ func TestMateDeploy_MDStageCheck_TheLeaseRunsOnAPrivateServiceOfItsOwn(t *testin
 	}
 }
 
+// startingMock is Zerops starting the check service once its build is
+// followed: imported READY_TO_DEPLOY, running after the deploy.
+type startingMock struct {
+	importingMock
+}
+
+func (m startingMock) ListServiceAppVersions(ctx context.Context, serviceStackID string) ([]platform.AppVersionEvent, error) {
+	events, err := m.importingMock.ListServiceAppVersions(ctx, serviceStackID)
+	services, _ := m.ListServicesDirect(ctx, "proj-1")
+	for i := range services {
+		if services[i].Name == m.add.Name {
+			services[i].Status = serviceStatusRunning
+			services[i].Ports = []platform.Port{{Port: 8000}}
+		}
+	}
+	m.WithServices(services)
+	return events, err
+}
+
+// witness: internal/tools/stage_check.go | svc, err := ops.FindService(after, out.Check) → svc, err := ops.FindService(services, out.Check)
+func TestMateDeploy_MDCheckFresh_TheVerifyReadsTheServiceAfterItsDeploy(t *testing.T) {
+	t.Parallel()
+	rig, client := stageCheckRig(t, statusActive)
+	client.add.Status = serviceStatusReadyToDeploy
+	result, text := stageCheck(t, rig, startingMock{client}, &leaseSSH{}, map[string]any{"sourceService": "webpool-3", "targetService": "appstage", "check": true})
+	if result.IsError {
+		t.Fatalf("stage check refused: %s", text)
+	}
+	out := stageCheckOf(t, text)
+	if out.Verify == nil {
+		t.Fatalf("check = %+v, want a verify", out)
+	}
+	for _, c := range out.Verify.Checks {
+		if strings.Contains(c.Detail, serviceStatusReadyToDeploy) {
+			t.Errorf("verify check %+v: the verify read the service as imported, before its deploy", c)
+		}
+	}
+}
+
 // witness: internal/tools/stage_check.go | if err := deleteStageCheck(ctx, d, out.Check, lease.Alias); err != nil { → if err := error(nil); err != nil {
 // witness: internal/ops/stage_check.go | case !ok || marked != alias: → case ok && marked != alias:
 // witness: internal/tools/stage_check.go | if err := ops.ClearStageCheck(context.WithoutCancel(ctx), d.client, services, hostname, alias); err != nil && !errors.Is(err, ops.ErrStageCheckDeleting) { → if err := ops.ClearStageCheck(ctx, d.client, services, hostname, alias); err != nil && !errors.Is(err, ops.ErrStageCheckDeleting) {
