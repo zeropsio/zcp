@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 )
@@ -25,8 +26,8 @@ func (orgFake) ListProjects(context.Context) ([]platform.Project, error) {
 }
 func (orgFake) ListServices(_ context.Context, projectID string) ([]platform.ServiceStack, error) {
 	all := []platform.ServiceStack{
-		{ID: "sMedusa", ProjectID: "pProd", Name: "medusa", Status: "ACTIVE", Ports: []platform.Port{{Port: 9000, Protocol: "tcp", Scheme: "http"}}, ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}},
-		{ID: "sZcp", ProjectID: "pRossy", Name: "zcp", Status: "ACTIVE", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "zcp@1", ServiceStackTypeCategoryName: "USER"}},
+		{ID: "sMedusa", ProjectID: "pProd", Name: "medusa", Status: platform.ReadServiceStatus("ACTIVE"), Ports: []platform.Port{{Port: 9000, Protocol: "tcp", Scheme: "http"}}, ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}},
+		{ID: "sZcp", ProjectID: "pRossy", Name: "zcp", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "zcp@1", ServiceStackTypeCategoryName: "USER"}},
 	}
 	var out []platform.ServiceStack
 	for _, s := range all {
@@ -55,7 +56,7 @@ func (orgWithHQNamedService) ListProjects(ctx context.Context) ([]platform.Proje
 func (orgWithHQNamedService) ListServices(ctx context.Context, projectID string) ([]platform.ServiceStack, error) {
 	services, err := (orgFake{}).ListServices(ctx, projectID)
 	if projectID == "" || projectID == "pBackup" {
-		services = append(services, platform.ServiceStack{ID: "sBackup", ProjectID: "pBackup", Name: "hq", Status: "STOPPED"})
+		services = append(services, platform.ServiceStack{ID: "sBackup", ProjectID: "pBackup", Name: "hq", Status: platform.ReadServiceStatus("STOPPED")})
 	}
 	return services, err
 }

@@ -259,7 +259,7 @@ func (e *SetupRequiredError) Error() string {
 
 // RefResolveTransientError indicates a ${svc_var} reference could not
 // be resolved due to a likely-transient cause (Zerops API unreachable,
-// VPN down, service not yet RUNNING). Distinct from yaml-invalid
+// VPN down, service not yet ACTIVE). Distinct from yaml-invalid
 // errors: classification lets the agent surface "retry after `zcli
 // vpn up`" vs "fix the yaml".
 //

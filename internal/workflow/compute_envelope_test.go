@@ -81,7 +81,7 @@ func TestComputeEnvelope_ServicesBootstrapped(t *testing.T) {
 	}
 
 	svcAppDev := platform.ServiceStack{
-		ID: "s1", Name: "appdev", Status: "ACTIVE",
+		ID: "s1", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE"),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{
 			ServiceStackTypeVersionName:  "nodejs@22",
 			ServiceStackTypeCategoryName: "USER",
@@ -89,7 +89,7 @@ func TestComputeEnvelope_ServicesBootstrapped(t *testing.T) {
 		Ports: []platform.Port{{Port: 3000}},
 	}
 	svcAppStage := platform.ServiceStack{
-		ID: "s2", Name: "appstage", Status: "ACTIVE",
+		ID: "s2", Name: "appstage", Status: platform.ReadServiceStatus("ACTIVE"),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{
 			ServiceStackTypeVersionName:  "nodejs@22",
 			ServiceStackTypeCategoryName: "USER",
@@ -97,7 +97,7 @@ func TestComputeEnvelope_ServicesBootstrapped(t *testing.T) {
 		Ports: []platform.Port{{Port: 3000}},
 	}
 	svcDB := platform.ServiceStack{
-		ID: "s3", Name: "db", Status: "ACTIVE",
+		ID: "s3", Name: "db", Status: platform.ReadServiceStatus("ACTIVE"),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{
 			ServiceStackTypeVersionName:  "postgresql@16",
 			ServiceStackTypeCategoryName: "USER",
@@ -311,7 +311,7 @@ func TestComputeEnvelope_ServiceDeployedFlag(t *testing.T) {
 			}
 
 			svc := platform.ServiceStack{
-				ID: "s1", Name: tt.meta.Hostname, Status: tt.svcStatus,
+				ID: "s1", Name: tt.meta.Hostname, Status: platform.ReadServiceStatus(tt.svcStatus),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{
 					ServiceStackTypeVersionName:  "nodejs@22",
 					ServiceStackTypeCategoryName: "USER",
@@ -354,7 +354,7 @@ func TestComputeEnvelope_ResumableFlag(t *testing.T) {
 	}
 
 	svc := platform.ServiceStack{
-		ID: "s1", Name: "appdev", Status: "ACTIVE",
+		ID: "s1", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE"),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{
 			ServiceStackTypeVersionName:  "nodejs@22",
 			ServiceStackTypeCategoryName: "USER",
@@ -400,7 +400,7 @@ func TestComputeEnvelope_OrphanIncompleteMeta(t *testing.T) {
 	}
 
 	svc := platform.ServiceStack{
-		ID: "s1", Name: "appdev", Status: "ACTIVE",
+		ID: "s1", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE"),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{
 			ServiceStackTypeVersionName:  "nodejs@22",
 			ServiceStackTypeCategoryName: "USER",
@@ -488,11 +488,11 @@ func TestBuildServiceSnapshots_ContainerStandard_NoSynthetic(t *testing.T) {
 	}
 	services := []platform.ServiceStack{
 		{
-			ID: "s1", Name: "appdev", Status: "ACTIVE",
+			ID: "s1", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"},
 		},
 		{
-			ID: "s2", Name: "appstage", Status: "ACTIVE",
+			ID: "s2", Name: "appstage", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"},
 		},
 	}
@@ -564,7 +564,7 @@ func TestComputeEnvelope_ParallelIO(t *testing.T) {
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
 			{
-				ID: "s1", Name: "appdev", Status: "ACTIVE",
+				ID: "s1", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{
 					ServiceStackTypeVersionName:  "nodejs@22",
 					ServiceStackTypeCategoryName: "USER",
@@ -624,7 +624,7 @@ func TestComputeEnvelope_SkipsSystemAndSelf(t *testing.T) {
 	t.Parallel()
 
 	svcSelf := platform.ServiceStack{
-		ID: "self", Name: "zcpdev", Status: "ACTIVE",
+		ID: "self", Name: "zcpdev", Status: platform.ReadServiceStatus("ACTIVE"),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{
 			ServiceStackTypeVersionName:  "go@1.23",
 			ServiceStackTypeCategoryName: "USER",
@@ -638,7 +638,7 @@ func TestComputeEnvelope_SkipsSystemAndSelf(t *testing.T) {
 		},
 	}
 	svcOther := platform.ServiceStack{
-		ID: "app", Name: "appdev", Status: "ACTIVE",
+		ID: "app", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE"),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{
 			ServiceStackTypeVersionName:  "bun@1",
 			ServiceStackTypeCategoryName: "USER",
@@ -863,7 +863,7 @@ func TestTOPO1_SnapshotHealsEmptyDeployDims(t *testing.T) {
 		Mode:           topology.PlanModeLocalStage,
 		BootstrappedAt: "2026-01-01T00:00:00Z",
 	}
-	snap := buildOneSnapshot(platform.ServiceStack{Name: "appstage", Status: "ACTIVE"}, meta, nil)
+	snap := buildOneSnapshot(platform.ServiceStack{Name: "appstage", Status: platform.ReadServiceStatus("ACTIVE")}, meta, nil)
 	if snap.GitPushState != topology.GitPushUnconfigured {
 		t.Errorf("empty GitPushState should heal to %q; got %q", topology.GitPushUnconfigured, snap.GitPushState)
 	}
@@ -904,14 +904,14 @@ func TestDeriveDeployed_ProvisionedFromGit(t *testing.T) {
 		status string
 		want   bool
 	}{
-		{"git + ACTIVE → deployed", gitMeta, StatusActive, true},
+		{"git + ACTIVE → deployed", gitMeta, "ACTIVE", true},
 		{"git + READY_TO_DEPLOY → not yet", gitMeta, "READY_TO_DEPLOY", false},
-		{"classic + ACTIVE → not deployed (no flag)", classicMeta, StatusActive, false},
+		{"classic + ACTIVE → not deployed (no flag)", classicMeta, "ACTIVE", false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			live := &platform.ServiceStack{Name: "appdev", Status: tc.status}
+			live := &platform.ServiceStack{Name: "appdev", Status: platform.ReadServiceStatus(tc.status)}
 			if got := DeriveDeployed("appdev", live, tc.meta, nil); got != tc.want {
 				t.Errorf("DeriveDeployed = %v, want %v", got, tc.want)
 			}
@@ -936,12 +936,12 @@ func TestDeriveDeployed_AStageThePlatformStillListsReadyToDeployIsNotDeployed(t 
 		host, status string
 		want         bool
 	}{
-		{"petclinicdev", StatusActive, true},
+		{"petclinicdev", "ACTIVE", true},
 		{"vetsstage", "READY_TO_DEPLOY", false},
 		{"gatewaystage", "READY_TO_DEPLOY", true},
 	}
 	for _, tc := range cases {
-		live := &platform.ServiceStack{Name: tc.host, Status: tc.status}
+		live := &platform.ServiceStack{Name: tc.host, Status: platform.ReadServiceStatus(tc.status)}
 		if got := DeriveDeployed(tc.host, live, meta, ws); got != tc.want {
 			t.Errorf("DeriveDeployed(%s, %s) = %v, want %v", tc.host, tc.status, got, tc.want)
 		}
@@ -959,7 +959,7 @@ func TestComputeEnvelope_ReadsDirectList(t *testing.T) {
 		WithProject(&platform.Project{ID: "p1", Name: "demo"}).
 		WithServices(nil). // ES list not indexed yet
 		WithServicesDirect([]platform.ServiceStack{{
-			ID: "s1", Name: "appdev", Status: "ACTIVE",
+			ID: "s1", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"},
 		}})
 	env, err := ComputeEnvelope(context.Background(), mock, t.TempDir(), "p1", runtime.Info{}, fixedTime)
@@ -978,7 +978,7 @@ func TestComputeEnvelope_ReadsDirectList(t *testing.T) {
 func TestComputeEnvelope_UntrackedRuntimeDeployedFromPlatform(t *testing.T) {
 	t.Parallel()
 	svc := func(name, typ string, active *platform.ActiveAppVersionDigest) platform.ServiceStack {
-		return platform.ServiceStack{ID: name, Name: name, Status: "ACTIVE",
+		return platform.ServiceStack{ID: name, Name: name, Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: typ, ServiceStackTypeCategoryName: "USER"},
 			ActiveAppVersion:     active}
 	}
@@ -1010,14 +1010,14 @@ func TestComputeEnvelope_PoolClass(t *testing.T) {
 	t.Parallel()
 
 	pool := platform.ServiceStack{
-		ID: "pool-id", Name: "swarmpool", Status: "ACTIVE",
+		ID: "pool-id", Name: "swarmpool", Status: platform.ReadServiceStatus("ACTIVE"),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{
 			ServiceStackTypeVersionName:  "swarm@1",
 			ServiceStackTypeCategoryName: "USER",
 		},
 	}
 	box := platform.ServiceStack{
-		ID: "box-id", Name: "sandbox", Status: "ACTIVE",
+		ID: "box-id", Name: "sandbox", Status: platform.ReadServiceStatus("ACTIVE"),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{
 			ServiceStackTypeVersionName:  "ubuntu/zbox@1",
 			ServiceStackTypeCategoryName: "STANDARD",
@@ -1062,7 +1062,7 @@ func TestComputeEnvelope_IdleScenario_Pools(t *testing.T) {
 	t.Parallel()
 
 	svc := func(name, typeVersion, category string) platform.ServiceStack {
-		return platform.ServiceStack{ID: name + "-id", Name: name, Status: "ACTIVE",
+		return platform.ServiceStack{ID: name + "-id", Name: name, Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: typeVersion, ServiceStackTypeCategoryName: category}}
 	}
 	pool := poolService("webpool")
@@ -1100,7 +1100,7 @@ func TestComputeEnvelope_IdleScenario_Pools(t *testing.T) {
 // poolService is a Swarm pool the way the platform lists it.
 func poolService(hostname string) platform.ServiceStack {
 	return platform.ServiceStack{
-		ID: "pool-id", Name: hostname, Status: "ACTIVE",
+		ID: "pool-id", Name: hostname, Status: platform.ReadServiceStatus("ACTIVE"),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{
 			ServiceStackTypeVersionName:  "swarm@1",
 			ServiceStackTypeCategoryName: "USER",
@@ -1365,7 +1365,7 @@ func TestComputeEnvelope_PoolDevHalf_CarriesStages(t *testing.T) {
 		t.Fatal(err)
 	}
 	stage := platform.ServiceStack{
-		ID: "s2", Name: "appstage", Status: "ACTIVE",
+		ID: "s2", Name: "appstage", Status: platform.ReadServiceStatus("ACTIVE"),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"},
 	}
 	mock := platform.NewMock().

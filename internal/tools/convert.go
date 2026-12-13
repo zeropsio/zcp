@@ -8,29 +8,13 @@ import (
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
-// Local aliases of platform process/build/service status values — kept
-// so call sites stay readable without sprinkling the platform. prefix
-// everywhere. Source: internal/platform/types.go.
-const (
-	serviceStatusRunning       = platform.ServiceStatusRunning
-	serviceStatusActive        = platform.ServiceStatusActive
-	serviceStatusNew           = platform.ServiceStatusNew
-	serviceStatusReadyToDeploy = platform.ServiceStatusReadyToDeploy
-)
-
-const (
-	actionStatus                 = "status"
-	statusActive                 = platform.ServiceStatusActive
-	statusDeployed               = platform.BuildStatusDeployed
-	statusBuildFailed            = platform.BuildStatusBuildFailed
-	statusPreparingRuntimeFailed = platform.BuildStatusPreparingRuntimeFail
-	statusDeployFailed           = platform.BuildStatusDeployFailed
-)
+const actionStatus = "status"
 
 // wrapStageErr preserves a typed PlatformError when the underlying err
 // already carries one, prefixing the message with stage for UX context;

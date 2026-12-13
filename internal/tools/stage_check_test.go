@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/zeropsio/zcp/internal/auth"
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/platform"
@@ -58,13 +59,13 @@ func stageCheckRig(t *testing.T, status string) (leaseDeployRig, importingMock) 
 	}); err != nil {
 		t.Fatal(err)
 	}
-	check := &platform.ServiceStack{ID: "svc-chk", Status: serviceStatusRunning, ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}}
+	check := &platform.ServiceStack{ID: "svc-chk", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}}
 	rig.mock.WithImportResult(&platform.ImportResult{}).
 		WithDeleteRemovesService(true).
 		WithServiceEnv("svc-chk", []platform.ServiceEnvVar{{Key: "ZCP_STAGE_CHECK", Content: "webpool-3"}}).
 		WithProcess(&platform.Process{ID: "proc-delete-svc-chk", Status: platform.ProcessStatusFinished}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
-			{ID: "av-stage", ProjectID: "proj-1", ServiceStackID: "svc-stage", Status: statusActive, Sequence: 1},
+			{ID: "av-stage", ProjectID: "proj-1", ServiceStackID: "svc-stage", Status: "ACTIVE", Sequence: 1},
 			{ID: "av-chk", ProjectID: "proj-1", ServiceStackID: "svc-chk", Status: status, Sequence: 1},
 		})
 	return rig, importingMock{Mock: rig.mock, add: check}
@@ -106,7 +107,7 @@ func stageCheck(t *testing.T, rig leaseDeployRig, client platform.Client, ssh *l
 // witness: internal/ops/stage_check.go | "envVariables":  map[string]string{StageCheckMarkKey: alias}, → "envVariables":  map[string]string{},
 func TestMateDeploy_MDStageCheck_TheLeaseRunsOnAPrivateServiceOfItsOwn(t *testing.T) {
 	t.Parallel()
-	rig, client := stageCheckRig(t, statusActive)
+	rig, client := stageCheckRig(t, "ACTIVE")
 	ssh := &leaseSSH{}
 	result, text := stageCheck(t, rig, client, ssh, map[string]any{"sourceService": "webpool-3", "targetService": "appstage", "check": true})
 	if result.IsError {
@@ -150,7 +151,7 @@ func (m startingMock) ListServiceAppVersions(ctx context.Context, serviceStackID
 	services := slices.Clone(listed)
 	for i := range services {
 		if services[i].Name == m.add.Name {
-			services[i].Status = serviceStatusRunning
+			services[i].Status = platform.ReadServiceStatus("ACTIVE")
 			services[i].Ports = []platform.Port{{Port: 8000}}
 		}
 	}
@@ -161,8 +162,8 @@ func (m startingMock) ListServiceAppVersions(ctx context.Context, serviceStackID
 // witness: internal/tools/stage_check.go | after, err := ops.ListProjectServicesDirect(ctx, d.client, d.projectID) → after, err := services, error(nil)
 func TestMateDeploy_MDCheckFresh_TheVerifyReadsTheServiceAfterItsDeploy(t *testing.T) {
 	t.Parallel()
-	rig, client := stageCheckRig(t, statusActive)
-	client.add.Status = serviceStatusReadyToDeploy
+	rig, client := stageCheckRig(t, "ACTIVE")
+	client.add.Status = platform.ReadServiceStatus("READY_TO_DEPLOY")
 	result, text := stageCheck(t, rig, startingMock{client}, &leaseSSH{}, map[string]any{"sourceService": "webpool-3", "targetService": "appstage", "check": true})
 	if result.IsError {
 		t.Fatalf("stage check refused: %s", text)
@@ -172,7 +173,7 @@ func TestMateDeploy_MDCheckFresh_TheVerifyReadsTheServiceAfterItsDeploy(t *testi
 		t.Fatalf("check = %+v, want a verify", out)
 	}
 	for _, c := range out.Verify.Checks {
-		if strings.Contains(c.Detail, serviceStatusReadyToDeploy) {
+		if strings.Contains(c.Detail, "READY_TO_DEPLOY") {
 			t.Errorf("verify check %+v: the verify read the service as imported, before its deploy", c)
 		}
 	}
@@ -183,13 +184,13 @@ func TestMateDeploy_MDCheckFresh_TheVerifyReadsTheServiceAfterItsDeploy(t *testi
 // witness: internal/tools/stage_check.go | if err := ops.DeleteOwnStageCheck(context.WithoutCancel(ctx), d.client, services, hostname, alias); err != nil { → if err := ops.DeleteOwnStageCheck(ctx, d.client, services, hostname, alias); err != nil {
 func TestMateDeploy_MDCheckDelete_TheCheckDeletesItsServiceWhateverItsEnd(t *testing.T) {
 	t.Parallel()
-	rig, client := stageCheckRig(t, statusBuildFailed)
+	rig, client := stageCheckRig(t, platform.BuildStatusBuildFailed)
 	result, text := stageCheck(t, rig, client, &leaseSSH{}, map[string]any{"sourceService": "webpool-3", "targetService": "appstage", "check": true})
 	if result.IsError {
 		t.Fatalf("a failed build is the check's answer, not a tool error: %s", text)
 	}
 	out := stageCheckOf(t, text)
-	if out.Passed || !out.Deleted || out.Deploy == nil || out.Deploy.Status != statusBuildFailed {
+	if out.Passed || !out.Deleted || out.Deploy == nil || out.Deploy.Status != platform.BuildStatusBuildFailed {
 		t.Errorf("check = %+v, want a failed build, not passed, its service deleted", out)
 	}
 	if names := serviceNames(t, client); slices.Contains(names, out.Check) {
@@ -197,14 +198,14 @@ func TestMateDeploy_MDCheckDelete_TheCheckDeletesItsServiceWhateverItsEnd(t *tes
 	}
 
 	// A service of the check's name zcp did not mark is never deleted.
-	own := platform.ServiceStack{ID: "svc-own", Name: "webpool3abcdchk", Status: serviceStatusRunning}
+	own := platform.ServiceStack{ID: "svc-own", Name: "webpool3abcdchk", Status: platform.ReadServiceStatus("ACTIVE")}
 	unmarked := platform.NewMock().WithServices([]platform.ServiceStack{own}).WithDeleteRemovesService(true)
 	if err := deleteStageCheck(t.Context(), stageCheckDeps{client: unmarked, projectID: "proj-1"}, own.Name, "webpool-3"); err == nil || unmarked.CallCount("DeleteService") != 0 {
 		t.Errorf("cleanup over an unmarked %s: %v after %d deletes, want a refusal and none", own.Name, err, unmarked.CallCount("DeleteService"))
 	}
 
 	// A cancelled call still deletes its service: the cleanup reads detached.
-	check := platform.ServiceStack{ID: "svc-chk", Name: "webpool3chk", Status: serviceStatusRunning}
+	check := platform.ServiceStack{ID: "svc-chk", Name: "webpool3chk", Status: platform.ReadServiceStatus("ACTIVE")}
 	cancelled := cancelHonoringMock{Mock: platform.NewMock().WithServices([]platform.ServiceStack{check}).
 		WithServiceEnv("svc-chk", []platform.ServiceEnvVar{{Key: "ZCP_STAGE_CHECK", Content: "webpool-3"}}).
 		WithDeleteRemovesService(true).
@@ -222,14 +223,14 @@ func TestMateDeploy_MDCheckDelete_TheCheckDeletesItsServiceWhateverItsEnd(t *tes
 // witness: internal/tools/stage_check.go | Check: ops.UnusedStageCheckHostname(services, lease.Alias, ops.NewStageCheckID), → Check: ops.StageCheckHostname(lease.Alias, ""),
 func TestMateDeploy_MDCheckOwnName_ALeftoverBeingDeletedNeverHoldsTheNextCheck(t *testing.T) {
 	t.Parallel()
-	rig, client := stageCheckRig(t, statusActive)
-	dying := platform.ServiceStack{ID: "svc-old", Name: "webpool3chk", Status: platform.ServiceStatusServiceDeleting}
+	rig, client := stageCheckRig(t, "ACTIVE")
+	dying := platform.ServiceStack{ID: "svc-old", Name: "webpool3chk", Status: platform.ReadServiceStatus("SERVICE_DELETING")}
 	client.WithServices(append(mustServices(t, client), dying)).
 		WithServiceEnv("svc-old", []platform.ServiceEnvVar{{Key: "ZCP_STAGE_CHECK", Content: "webpool-3"}}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
-			{ID: "av-stage", ProjectID: "proj-1", ServiceStackID: "svc-stage", Status: statusActive, Sequence: 1},
-			{ID: "av-old", ProjectID: "proj-1", ServiceStackID: "svc-old", Status: statusActive, Sequence: 1},
-			{ID: "av-chk", ProjectID: "proj-1", ServiceStackID: "svc-chk", Status: statusActive, Sequence: 1},
+			{ID: "av-stage", ProjectID: "proj-1", ServiceStackID: "svc-stage", Status: "ACTIVE", Sequence: 1},
+			{ID: "av-old", ProjectID: "proj-1", ServiceStackID: "svc-old", Status: "ACTIVE", Sequence: 1},
+			{ID: "av-chk", ProjectID: "proj-1", ServiceStackID: "svc-chk", Status: "ACTIVE", Sequence: 1},
 		})
 	result, text := stageCheck(t, rig, client, &leaseSSH{}, map[string]any{"sourceService": "webpool-3", "targetService": "appstage", "check": true})
 	if result.IsError {
@@ -258,7 +259,7 @@ func TestMateDeploy_MDCheckRefused_OnlyALeaseOfTheStagesOwnPair(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			rig, client := stageCheckRig(t, statusActive)
+			rig, client := stageCheckRig(t, "ACTIVE")
 			if tc.outsideMate {
 				rig.rt.MateEnabled = false
 			}
@@ -285,9 +286,9 @@ func TestMateDeploy_MDRollbackDirect_ARollbackReadsTheServiceDirectly(t *testing
 	// The search does not list appstage yet; the direct listing does.
 	client := platform.NewMock().
 		WithProject(&platform.Project{ID: "proj-1", Name: "p"}).
-		WithServicesDirect([]platform.ServiceStack{{ID: "s1", Name: "appstage", Status: platform.ServiceStatusActive}}).
+		WithServicesDirect([]platform.ServiceStack{{ID: "s1", Name: "appstage", Status: platform.ReadServiceStatus("ACTIVE")}}).
 		WithServiceAppVersions("s1", []platform.AppVersionEvent{
-			{ID: "av-new", ServiceStackID: "s1", Status: platform.ServiceStatusActive, Sequence: 2},
+			{ID: "av-new", ServiceStackID: "s1", Status: "ACTIVE", Sequence: 2},
 			{ID: "av-old", ServiceStackID: "s1", Status: platform.BuildStatusBackup, Sequence: 1},
 		}).
 		WithRedeployAppVersionProcess(&platform.Process{ID: "proc-1", Status: platform.ProcessStatusPending, ActionName: "stack.deploy.backup"}).
@@ -306,10 +307,10 @@ func TestPreviewPass_MRCheckLeft_APassDeletesAStageCheckWhoseLeaseEnded(t *testi
 	node := platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}
 	mock := platform.NewMock().WithProject(&platform.Project{ID: "project"}).
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-3", Name: "webpool3chk", Status: serviceStatusRunning, ServiceStackTypeInfo: node},
-			{ID: "svc-4", Name: "webpool4chk", Status: serviceStatusRunning, ServiceStackTypeInfo: node},
-			{ID: "svc-o", Name: "otherchk", Status: serviceStatusRunning, ServiceStackTypeInfo: node},
-			{ID: "svc-5", Name: "webpool5chk", Status: platform.ServiceStatusServiceDeleting, ServiceStackTypeInfo: node},
+			{ID: "svc-3", Name: "webpool3chk", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: node},
+			{ID: "svc-4", Name: "webpool4chk", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: node},
+			{ID: "svc-o", Name: "otherchk", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: node},
+			{ID: "svc-5", Name: "webpool5chk", Status: platform.ReadServiceStatus("SERVICE_DELETING"), ServiceStackTypeInfo: node},
 		}).
 		WithServiceEnv("svc-5", []platform.ServiceEnvVar{{Key: "ZCP_STAGE_CHECK", Content: "webpool-5"}}).
 		WithServiceEnv("svc-3", []platform.ServiceEnvVar{{Key: "ZCP_STAGE_CHECK", Content: "webpool-3"}}).

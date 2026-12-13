@@ -47,7 +47,7 @@ func variantBCensus() string {
 }
 
 func variantBVolumeService() platform.ServiceStack {
-	return platform.ServiceStack{ID: "svc-vol", Name: "vol", Status: "ACTIVE",
+	return platform.ServiceStack{ID: "svc-vol", Name: "vol", Status: platform.ReadServiceStatus("ACTIVE"),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "local-storage:single@1"}}
 }
 
@@ -258,9 +258,9 @@ func (c *codeVolumeClient) GetService(ctx context.Context, id string) (*platform
 			return nil, err
 		}
 		out := *svc
-		out.Status = "DELETING"
+		out.Status = platform.ReadServiceStatus("DELETING")
 		if st == volumeFailed {
-			out.Status = "FAILED"
+			out.Status = platform.ReadServiceStatus("FAILED")
 		}
 		return &out, nil
 	}

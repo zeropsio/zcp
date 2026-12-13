@@ -28,8 +28,8 @@ func submitPlanBesidePool(t *testing.T, route workflow.BootstrapRoute, plan []wo
 		t.Fatalf("BootstrapStartWithRoute: %v", err)
 	}
 	mock := platform.NewMock().WithServices([]platform.ServiceStack{
-		{ID: "svc-app", Name: "app", Status: "ACTIVE", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
-		{ID: "svc-sandbox", Name: "sandbox", Status: "ACTIVE", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1"}},
+		{ID: "svc-app", Name: "app", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
+		{ID: "svc-sandbox", Name: "sandbox", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1"}},
 	})
 	input := WorkflowInput{Step: workflow.StepDiscover, Plan: plan}
 	result, _, err := handleBootstrapComplete(context.Background(), engine, mock, nil, nil, input, nil, "proj-1", dir, nil, nil, runtime.Info{}, nil)

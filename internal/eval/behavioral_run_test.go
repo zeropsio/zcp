@@ -476,7 +476,7 @@ printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"session_id
 `
 	h.writeClaudeScript(t, script)
 	scenarioPath := h.writeScenario(t, requiredExpectedAppScenario("required-retro-maxturns"))
-	mock := platform.NewMock().WithServicesDirect([]platform.ServiceStack{{ID: "app-1", Name: "app", Status: "ACTIVE"}})
+	mock := platform.NewMock().WithServicesDirect([]platform.ServiceStack{{ID: "app-1", Name: "app", Status: platform.ReadServiceStatus("ACTIVE")}})
 	cfg := h.config()
 	cfg.Capture = &capture.Connection{CaptureID: "owned", ProxyURL: "http://127.0.0.1:1", SessionDir: t.TempDir()}
 	cfg.CaptureOwned = true
@@ -625,7 +625,7 @@ func TestSeed_ExpectMismatch_AgentNeverSpawned(t *testing.T) { // non-parallel: 
 		"---\n" +
 		"Do the thing.\n"
 	scenarioPath := h.writeScenario(t, scenario)
-	mock := platform.NewMock().WithServicesDirect([]platform.ServiceStack{{ID: "app-1", Name: "app", Status: "FAILED"}})
+	mock := platform.NewMock().WithServicesDirect([]platform.ServiceStack{{ID: "app-1", Name: "app", Status: platform.ReadServiceStatus("FAILED")}})
 	runner := NewRunner(h.config(), nil, mock, "offline-project")
 
 	result, err := runner.RunBehavioralScenario(context.Background(), scenarioPath, "suite")
@@ -677,7 +677,7 @@ func TestRun_RequiredEnvVarMissing_BlocksPreparation_AgentNeverSpawned(t *testin
 		"---\n" +
 		"Do the thing.\n"
 	scenarioPath := h.writeScenario(t, scenario)
-	mock := platform.NewMock().WithServicesDirect([]platform.ServiceStack{{ID: "app-1", Name: "app", Status: "ACTIVE"}})
+	mock := platform.NewMock().WithServicesDirect([]platform.ServiceStack{{ID: "app-1", Name: "app", Status: platform.ReadServiceStatus("ACTIVE")}})
 	runner := NewRunner(h.config(), nil, mock, "offline-project")
 
 	result, err := runner.RunBehavioralScenario(context.Background(), scenarioPath, "suite")
@@ -725,7 +725,7 @@ func TestRun_RequiredEnvVarPresent_Proceeds(t *testing.T) { // non-parallel: pro
 		"---\n" +
 		"Do the thing.\n"
 	scenarioPath := h.writeScenario(t, scenario)
-	mock := platform.NewMock().WithServicesDirect([]platform.ServiceStack{{ID: "app-1", Name: "app", Status: "ACTIVE"}})
+	mock := platform.NewMock().WithServicesDirect([]platform.ServiceStack{{ID: "app-1", Name: "app", Status: platform.ReadServiceStatus("ACTIVE")}})
 	runner := NewRunner(h.config(), nil, mock, "offline-project")
 
 	result, err := runner.RunBehavioralScenario(context.Background(), scenarioPath, "suite")
@@ -769,7 +769,7 @@ func TestRun_GitRepoReset_MissingPAT_BlocksPreparation_AgentNeverSpawned(t *test
 		"---\n" +
 		"Do the thing.\n"
 	scenarioPath := h.writeScenario(t, scenario)
-	mock := platform.NewMock().WithServicesDirect([]platform.ServiceStack{{ID: "app-1", Name: "app", Status: "ACTIVE"}})
+	mock := platform.NewMock().WithServicesDirect([]platform.ServiceStack{{ID: "app-1", Name: "app", Status: platform.ReadServiceStatus("ACTIVE")}})
 	runner := NewRunner(h.config(), nil, mock, "offline-project")
 
 	result, err := runner.RunBehavioralScenario(context.Background(), scenarioPath, "suite")
@@ -822,7 +822,7 @@ func TestRun_GitRepoReset_RequiredMode_ResetsBeforeSeedAndAfterRun(t *testing.T)
 		"---\n" +
 		"Do the thing.\n"
 	scenarioPath := h.writeScenario(t, scenario)
-	mock := platform.NewMock().WithServicesDirect([]platform.ServiceStack{{ID: "app-1", Name: "app", Status: "ACTIVE"}})
+	mock := platform.NewMock().WithServicesDirect([]platform.ServiceStack{{ID: "app-1", Name: "app", Status: platform.ReadServiceStatus("ACTIVE")}})
 	cfg := h.config()
 	cfg.Capture = &capture.Connection{CaptureID: "owned", ProxyURL: "http://127.0.0.1:1", SessionDir: t.TempDir()}
 	cfg.CaptureOwned = true
@@ -876,7 +876,7 @@ func TestRun_GitRepoCreate_MissingPAT_BlocksPreparation_AgentNeverSpawned(t *tes
 		"---\n" +
 		"Do the thing at {{gitRepoURL}}.\n"
 	scenarioPath := h.writeScenario(t, scenario)
-	mock := platform.NewMock().WithServicesDirect([]platform.ServiceStack{{ID: "app-1", Name: "app", Status: "ACTIVE"}})
+	mock := platform.NewMock().WithServicesDirect([]platform.ServiceStack{{ID: "app-1", Name: "app", Status: platform.ReadServiceStatus("ACTIVE")}})
 	runner := NewRunner(h.config(), nil, mock, "offline-project")
 
 	result, err := runner.RunBehavioralScenario(context.Background(), scenarioPath, "suite")
@@ -929,7 +929,7 @@ func TestRun_GitRepoCreate_RequiredMode_CreatesBeforeSeedDeletesAfterAndSubstitu
 		"---\n" +
 		"Push it to {{gitRepoURL}}.\n"
 	scenarioPath := h.writeScenario(t, scenario)
-	mock := platform.NewMock().WithServicesDirect([]platform.ServiceStack{{ID: "app-1", Name: "app", Status: "ACTIVE"}})
+	mock := platform.NewMock().WithServicesDirect([]platform.ServiceStack{{ID: "app-1", Name: "app", Status: platform.ReadServiceStatus("ACTIVE")}})
 	cfg := h.config()
 	cfg.Capture = &capture.Connection{CaptureID: "owned", ProxyURL: "http://127.0.0.1:1", SessionDir: t.TempDir()}
 	cfg.CaptureOwned = true

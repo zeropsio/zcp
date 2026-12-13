@@ -25,7 +25,7 @@ func TestNonRunningRecovery_ReadyToDeployWithFailed_PointsAtEvents(t *testing.T)
 			{ID: "av-1", ServiceStackID: "s1", Status: platform.BuildStatusBuildFailed, Created: "2026-05-05T10:00:00Z"},
 		})
 
-	rec := NonRunningRecovery(context.Background(), client, nil, "p-1", "api", platform.ServiceStatusReadyToDeploy)
+	rec := NonRunningRecovery(context.Background(), client, nil, "p-1", "api", platform.ReadServiceStatus("READY_TO_DEPLOY"))
 	if rec == nil {
 		t.Fatalf("expected Recovery for READY_TO_DEPLOY+failed history, got nil")
 	}
@@ -46,7 +46,7 @@ func TestNonRunningRecovery_ReadyToDeployNoFailedHistory_PointsAtLogs(t *testing
 		WithServices([]platform.ServiceStack{{ID: "s1", Name: "api"}}).
 		WithAppVersionEvents(nil)
 
-	rec := NonRunningRecovery(context.Background(), client, nil, "p-1", "api", platform.ServiceStatusReadyToDeploy)
+	rec := NonRunningRecovery(context.Background(), client, nil, "p-1", "api", platform.ReadServiceStatus("READY_TO_DEPLOY"))
 	if rec == nil {
 		t.Fatalf("expected Recovery for never-deployed READY_TO_DEPLOY, got nil")
 	}
@@ -67,7 +67,7 @@ func TestNonRunningRecovery_FailedStatus_PointsAtEvents(t *testing.T) {
 	client := platform.NewMock().
 		WithServices([]platform.ServiceStack{{ID: "s1", Name: "api"}})
 
-	rec := NonRunningRecovery(context.Background(), client, nil, "p-1", "api", platform.ServiceStatusFailed)
+	rec := NonRunningRecovery(context.Background(), client, nil, "p-1", "api", platform.ReadServiceStatus("FAILED"))
 	if rec == nil {
 		t.Fatalf("expected Recovery for FAILED status, got nil")
 	}
@@ -84,7 +84,7 @@ func TestNonRunningRecovery_StoppedReturnsNil(t *testing.T) {
 	client := platform.NewMock().
 		WithServices([]platform.ServiceStack{{ID: "s1", Name: "api"}})
 
-	rec := NonRunningRecovery(context.Background(), client, nil, "p-1", "api", platform.ServiceStatusStopped)
+	rec := NonRunningRecovery(context.Background(), client, nil, "p-1", "api", platform.ReadServiceStatus("STOPPED"))
 	if rec != nil {
 		t.Fatalf("STOPPED is intentional state — expected nil Recovery, got %+v", rec)
 	}
@@ -95,7 +95,7 @@ func TestNonRunningRecovery_NewReturnsNil(t *testing.T) {
 	client := platform.NewMock().
 		WithServices([]platform.ServiceStack{{ID: "s1", Name: "api"}})
 
-	rec := NonRunningRecovery(context.Background(), client, nil, "p-1", "api", platform.ServiceStatusNew)
+	rec := NonRunningRecovery(context.Background(), client, nil, "p-1", "api", platform.ReadServiceStatus("NEW"))
 	if rec != nil {
 		t.Fatalf("NEW is pre-deploy state — expected nil Recovery, got %+v", rec)
 	}
@@ -106,9 +106,9 @@ func TestNonRunningRecovery_RunningReturnsNil(t *testing.T) {
 	client := platform.NewMock().
 		WithServices([]platform.ServiceStack{{ID: "s1", Name: "api"}})
 
-	rec := NonRunningRecovery(context.Background(), client, nil, "p-1", "api", platform.ServiceStatusRunning)
+	rec := NonRunningRecovery(context.Background(), client, nil, "p-1", "api", platform.ReadServiceStatus("ACTIVE"))
 	if rec != nil {
-		t.Fatalf("RUNNING is healthy — expected nil Recovery, got %+v", rec)
+		t.Fatalf("ACTIVE is healthy — expected nil Recovery, got %+v", rec)
 	}
 }
 
@@ -129,7 +129,7 @@ func TestNonRunningRecovery_ReadyToDeployWithQueuedBuild_PointsAtEvents(t *testi
 			{ID: "av-queued", ServiceStackID: "s1", Status: "WAITING_TO_BUILD", Source: "GIT_PUSH", Created: "2026-05-18T14:00:00Z"},
 		})
 
-	rec := NonRunningRecovery(context.Background(), client, nil, "p-1", "api", platform.ServiceStatusReadyToDeploy)
+	rec := NonRunningRecovery(context.Background(), client, nil, "p-1", "api", platform.ReadServiceStatus("READY_TO_DEPLOY"))
 	if rec == nil {
 		t.Fatalf("expected Recovery for READY_TO_DEPLOY+queued-deploy history, got nil")
 	}
@@ -156,49 +156,49 @@ func TestNonRunningRecovery_MatchesRecoveryState_Table(t *testing.T) {
 	}{
 		{
 			name:   "ready_to_deploy_with_failed_history",
-			status: platform.ServiceStatusReadyToDeploy,
+			status: "READY_TO_DEPLOY",
 			appVersions: []platform.AppVersionEvent{
 				{ID: "av-1", ServiceStackID: "s1", Status: platform.BuildStatusBuildFailed, Created: "2026-05-05T10:00:00Z"},
 			},
 		},
 		{
 			name:   "ready_to_deploy_no_history",
-			status: platform.ServiceStatusReadyToDeploy,
+			status: "READY_TO_DEPLOY",
 		},
 		{
 			name:   "ready_to_deploy_queued_build",
-			status: platform.ServiceStatusReadyToDeploy,
+			status: "READY_TO_DEPLOY",
 			appVersions: []platform.AppVersionEvent{
 				{ID: "av-queued", ServiceStackID: "s1", Status: "WAITING_TO_BUILD", Source: "GIT_PUSH", Created: "2026-05-18T14:00:00Z"},
 			},
 		},
 		{
 			name:   "failed_status",
-			status: platform.ServiceStatusFailed,
+			status: "FAILED",
 		},
 		{
 			name:   "stopped",
-			status: platform.ServiceStatusStopped,
+			status: "STOPPED",
 		},
 		{
 			name:   "new",
-			status: platform.ServiceStatusNew,
+			status: "NEW",
 		},
 		{
-			name:   "running",
-			status: platform.ServiceStatusRunning,
+			name:   "active",
+			status: "ACTIVE",
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			client := platform.NewMock().
-				WithServices([]platform.ServiceStack{{ID: "s1", Name: "api", Status: tt.status}}).
+				WithServices([]platform.ServiceStack{{ID: "s1", Name: "api", Status: platform.ReadServiceStatus(tt.status)}}).
 				WithAppVersionEvents(tt.appVersions)
 
-			rec := NonRunningRecovery(context.Background(), client, nil, "p-1", "api", tt.status)
+			rec := NonRunningRecovery(context.Background(), client, nil, "p-1", "api", platform.ReadServiceStatus(tt.status))
 
-			state, err := ComputeRecoveryState(context.Background(), client, nil, "p-1", "api", tt.status)
+			state, err := ComputeRecoveryState(context.Background(), client, nil, "p-1", "api", platform.ReadServiceStatus(tt.status))
 			if err != nil {
 				t.Fatalf("ComputeRecoveryState: %v", err)
 			}

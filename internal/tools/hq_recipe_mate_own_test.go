@@ -41,12 +41,12 @@ const mateOwnZeropsYAML = `zerops:
 // token one zcp can only generate — and the volume it keeps its home on.
 func mateOwnRecipeClient() *platform.Mock {
 	runner := publicBuildRuntime("svc-agentrunner", "agentrunner", "ubuntu@24.04", "https://github.com/acme/agent-runner")
-	home := platform.ServiceStack{ID: "svc-agenthome", Name: "agenthome", Status: "ACTIVE",
+	home := platform.ServiceStack{ID: "svc-agenthome", Name: "agenthome", Status: platform.ReadServiceStatus("ACTIVE"),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "local-storage", ServiceStackTypeCategoryName: "USER"}}
 	services := []platform.ServiceStack{
-		{ID: "svc-appdev", Name: "appdev", Status: "ACTIVE", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}},
-		{ID: "svc-appstage", Name: "appstage", Status: "ACTIVE", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}},
-		{ID: "svc-db", Name: "db", Status: "ACTIVE", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql:single@18", ServiceStackTypeCategoryName: "USER"}},
+		{ID: "svc-appdev", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}},
+		{ID: "svc-appstage", Name: "appstage", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}},
+		{ID: "svc-db", Name: "db", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql:single@18", ServiceStackTypeCategoryName: "USER"}},
 		runner, home,
 	}
 	return platform.NewMock().

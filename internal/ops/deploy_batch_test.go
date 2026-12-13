@@ -142,7 +142,7 @@ func deployBatchTestServices(names ...string) []platform.ServiceStack {
 		services = append(services, platform.ServiceStack{
 			ID:     "svc-" + name,
 			Name:   name,
-			Status: platform.ServiceStatusRunning,
+			Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{
 				ServiceStackTypeID:          "type-nodejs",
 				ServiceStackTypeVersionName: "nodejs@22",

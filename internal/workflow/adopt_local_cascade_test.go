@@ -21,7 +21,7 @@ func TestLocalAutoAdopt_Case1_CascadeHit_PopulatesStageSetupName(t *testing.T) {
 		WithProject(&platform.Project{ID: "p1", Name: "myproject"}).
 		WithServices([]platform.ServiceStack{
 			{
-				ID: "rt-1", Name: "apistage", Status: "ACTIVE",
+				ID: "rt-1", Name: "apistage", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{
 					ServiceStackTypeVersionName:  "nodejs@22",
 					ServiceStackTypeCategoryName: "USER",
@@ -61,7 +61,7 @@ func TestLocalAutoAdopt_Case1_CascadeMiss_SilentlySwallows(t *testing.T) {
 		WithProject(&platform.Project{ID: "p1", Name: "myproject"}).
 		WithServices([]platform.ServiceStack{
 			{
-				ID: "rt-1", Name: "apistage", Status: "ACTIVE",
+				ID: "rt-1", Name: "apistage", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{
 					ServiceStackTypeVersionName:  "nodejs@22",
 					ServiceStackTypeCategoryName: "USER",

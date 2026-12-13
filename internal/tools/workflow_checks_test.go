@@ -14,9 +14,9 @@ import (
 func TestCheckProvision_AllServicesExist_Pass(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().WithServices([]platform.ServiceStack{
-		{ID: "s1", Name: "appdev", Status: serviceStatusRunning},
-		{ID: "s2", Name: "appstage", Status: serviceStatusNew},
-		{ID: "s3", Name: "db", Status: serviceStatusRunning},
+		{ID: "s1", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE")},
+		{ID: "s2", Name: "appstage", Status: platform.ReadServiceStatus("NEW")},
+		{ID: "s3", Name: "db", Status: platform.ReadServiceStatus("ACTIVE")},
 	}).WithServiceEnv("s3", []platform.ServiceEnvVar{{Key: "connectionString", Content: "pg://..."}})
 
 	plan := &workflow.ServicePlan{
@@ -49,13 +49,13 @@ func TestCheckProvision_AllServicesExist_Pass(t *testing.T) {
 func TestCheckProvision_SearchLagsTheDirectRead_Pass(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().WithServices([]platform.ServiceStack{
-		{ID: "s1", Name: "appdev", Status: serviceStatusRunning},
-		{ID: "s2", Name: "appstage", Status: serviceStatusNew},
-		{ID: "s3", Name: "db", Status: "CREATING"},
+		{ID: "s1", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE")},
+		{ID: "s2", Name: "appstage", Status: platform.ReadServiceStatus("NEW")},
+		{ID: "s3", Name: "db", Status: platform.ReadServiceStatus("CREATING")},
 	}).WithServicesDirect([]platform.ServiceStack{
-		{ID: "s1", Name: "appdev", Status: serviceStatusRunning},
-		{ID: "s2", Name: "appstage", Status: serviceStatusNew},
-		{ID: "s3", Name: "db", Status: serviceStatusActive},
+		{ID: "s1", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE")},
+		{ID: "s2", Name: "appstage", Status: platform.ReadServiceStatus("NEW")},
+		{ID: "s3", Name: "db", Status: platform.ReadServiceStatus("ACTIVE")},
 	}).WithServiceEnv("s3", []platform.ServiceEnvVar{{Key: "connectionString", Content: "pg://..."}})
 
 	plan := &workflow.ServicePlan{
@@ -83,9 +83,9 @@ func TestCheckProvision_SearchLagsTheDirectRead_Pass(t *testing.T) {
 func TestCheckProvision_ActiveStatus_Pass(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().WithServices([]platform.ServiceStack{
-		{ID: "s1", Name: "appdev", Status: serviceStatusActive},
-		{ID: "s2", Name: "appstage", Status: serviceStatusReadyToDeploy},
-		{ID: "s3", Name: "db", Status: serviceStatusActive},
+		{ID: "s1", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE")},
+		{ID: "s2", Name: "appstage", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")},
+		{ID: "s3", Name: "db", Status: platform.ReadServiceStatus("ACTIVE")},
 	}).WithServiceEnv("s3", []platform.ServiceEnvVar{{Key: "connectionString", Content: "pg://..."}})
 
 	plan := &workflow.ServicePlan{
@@ -113,7 +113,7 @@ func TestCheckProvision_ActiveStatus_Pass(t *testing.T) {
 func TestCheckProvision_MissingService_Fail(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().WithServices([]platform.ServiceStack{
-		{ID: "s1", Name: "appdev", Status: serviceStatusRunning},
+		{ID: "s1", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE")},
 	})
 
 	plan := &workflow.ServicePlan{
@@ -148,8 +148,8 @@ func TestCheckProvision_MissingService_Fail(t *testing.T) {
 func TestCheckProvision_NoEnvVars_Fail(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().WithServices([]platform.ServiceStack{
-		{ID: "s1", Name: "appdev", Status: serviceStatusRunning},
-		{ID: "s2", Name: "db", Status: serviceStatusRunning},
+		{ID: "s1", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE")},
+		{ID: "s2", Name: "db", Status: platform.ReadServiceStatus("ACTIVE")},
 	})
 	// db has no env vars configured
 
@@ -175,8 +175,8 @@ func TestCheckProvision_NoEnvVars_Fail(t *testing.T) {
 func TestCheckProvision_SharedStorage_SkipEnvCheck(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().WithServices([]platform.ServiceStack{
-		{ID: "s1", Name: "appdev", Status: serviceStatusRunning},
-		{ID: "s2", Name: "files", Status: serviceStatusRunning},
+		{ID: "s1", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE")},
+		{ID: "s2", Name: "files", Status: platform.ReadServiceStatus("ACTIVE")},
 	})
 	// shared-storage has no env vars — should not be checked
 
@@ -205,8 +205,8 @@ func TestCheckProvision_SharedStorage_SkipEnvCheck(t *testing.T) {
 func TestCheckProvision_ObjectStorage_SkipEnvCheck(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().WithServices([]platform.ServiceStack{
-		{ID: "s1", Name: "appdev", Status: serviceStatusRunning},
-		{ID: "s2", Name: "storage", Status: serviceStatusRunning},
+		{ID: "s1", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE")},
+		{ID: "s2", Name: "storage", Status: platform.ReadServiceStatus("ACTIVE")},
 	})
 
 	plan := &workflow.ServicePlan{
@@ -315,9 +315,9 @@ func TestCheckProvision_StoresDiscoveredEnvVars(t *testing.T) {
 	}
 
 	mock := platform.NewMock().WithServices([]platform.ServiceStack{
-		{ID: "s1", Name: "appdev", Status: serviceStatusRunning},
-		{ID: "s2", Name: "appstage", Status: serviceStatusNew},
-		{ID: "s3", Name: "db", Status: serviceStatusRunning},
+		{ID: "s1", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE")},
+		{ID: "s2", Name: "appstage", Status: platform.ReadServiceStatus("NEW")},
+		{ID: "s3", Name: "db", Status: platform.ReadServiceStatus("ACTIVE")},
 	}).WithServiceEnv("s3", []platform.ServiceEnvVar{
 		{Key: "connectionString", Content: "pg://..."},
 		{Key: "port", Content: "5432"},
@@ -380,9 +380,9 @@ func TestEnvelope_DeployHistory_SuppliedForNonRunning_Table(t *testing.T) {
 	}
 
 	mock := platform.NewMock().WithServices([]platform.ServiceStack{
-		{ID: "s-appdev", Name: "appdev", Status: serviceStatusRunning},
-		{ID: "s-fresh", Name: "freshsvc", Status: serviceStatusReadyToDeploy},
-		{ID: "s-failed", Name: "failedsvc", Status: platform.ServiceStatusFailed},
+		{ID: "s-appdev", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE")},
+		{ID: "s-fresh", Name: "freshsvc", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")},
+		{ID: "s-failed", Name: "failedsvc", Status: platform.ReadServiceStatus("FAILED")},
 	}).WithAppVersionEvents([]platform.AppVersionEvent{
 		{ID: "av-1", ServiceStackID: "s-failed", Status: platform.BuildStatusBuildFailed, Created: "2026-05-05T10:00:00Z"},
 	})
@@ -426,9 +426,9 @@ func TestEnvelope_DeployHistory_SuppliedForNonRunning_Table(t *testing.T) {
 func TestCheckProvision_ExistingRuntime_StageActive_Pass(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().WithServices([]platform.ServiceStack{
-		{ID: "s1", Name: "appdev", Status: serviceStatusRunning},
-		{ID: "s2", Name: "appstage", Status: serviceStatusActive},
-		{ID: "s3", Name: "cache", Status: serviceStatusRunning},
+		{ID: "s1", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE")},
+		{ID: "s2", Name: "appstage", Status: platform.ReadServiceStatus("ACTIVE")},
+		{ID: "s3", Name: "cache", Status: platform.ReadServiceStatus("ACTIVE")},
 	}).WithServiceEnv("s3", []platform.ServiceEnvVar{{Key: "port", Content: "6379"}})
 
 	plan := &workflow.ServicePlan{
@@ -456,9 +456,9 @@ func TestCheckProvision_ExistingRuntime_StageActive_Pass(t *testing.T) {
 func TestCheckProvision_ExistingRuntime_StageRunning_Pass(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().WithServices([]platform.ServiceStack{
-		{ID: "s1", Name: "appdev", Status: serviceStatusActive},
-		{ID: "s2", Name: "appstage", Status: serviceStatusRunning},
-		{ID: "s3", Name: "queue", Status: serviceStatusRunning},
+		{ID: "s1", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE")},
+		{ID: "s2", Name: "appstage", Status: platform.ReadServiceStatus("ACTIVE")},
+		{ID: "s3", Name: "queue", Status: platform.ReadServiceStatus("ACTIVE")},
 	}).WithServiceEnv("s3", []platform.ServiceEnvVar{{Key: "connectionString", Content: "nats://..."}})
 
 	plan := &workflow.ServicePlan{
@@ -487,8 +487,8 @@ func TestCheckProvision_NewRuntime_StageActive_Pass(t *testing.T) {
 	t.Parallel()
 	// Stage can be ACTIVE even for new runtime (re-bootstrap or mixed adoption).
 	mock := platform.NewMock().WithServices([]platform.ServiceStack{
-		{ID: "s1", Name: "appdev", Status: serviceStatusRunning},
-		{ID: "s2", Name: "appstage", Status: serviceStatusActive},
+		{ID: "s1", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE")},
+		{ID: "s2", Name: "appstage", Status: platform.ReadServiceStatus("ACTIVE")},
 	})
 
 	plan := &workflow.ServicePlan{
@@ -527,9 +527,9 @@ func TestCheckProvision_ExistsDep_StoresEnvVars(t *testing.T) {
 	}
 
 	mock := platform.NewMock().WithServices([]platform.ServiceStack{
-		{ID: "s1", Name: "appdev", Status: serviceStatusRunning},
-		{ID: "s2", Name: "appstage", Status: serviceStatusRunning},
-		{ID: "s3", Name: "db", Status: serviceStatusRunning},
+		{ID: "s1", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE")},
+		{ID: "s2", Name: "appstage", Status: platform.ReadServiceStatus("ACTIVE")},
+		{ID: "s3", Name: "db", Status: platform.ReadServiceStatus("ACTIVE")},
 	}).WithServiceEnv("s3", []platform.ServiceEnvVar{
 		{Key: "connectionString", Content: "pg://..."},
 		{Key: "port", Content: "5432"},
@@ -569,8 +569,8 @@ func TestCheckProvision_ExistsDep_StoresEnvVars(t *testing.T) {
 func TestCheckProvision_ExistsDep_NoEnvVars_Fail(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().WithServices([]platform.ServiceStack{
-		{ID: "s1", Name: "appdev", Status: serviceStatusRunning},
-		{ID: "s2", Name: "db", Status: serviceStatusRunning},
+		{ID: "s1", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE")},
+		{ID: "s2", Name: "db", Status: platform.ReadServiceStatus("ACTIVE")},
 	})
 	// db has no env vars — EXISTS dep should still require them.
 
@@ -623,10 +623,10 @@ func TestCheckProvision_MixedResolution_StoresBoth(t *testing.T) {
 	}
 
 	mock := platform.NewMock().WithServices([]platform.ServiceStack{
-		{ID: "s1", Name: "appdev", Status: serviceStatusRunning},
-		{ID: "s2", Name: "appstage", Status: serviceStatusRunning},
-		{ID: "s3", Name: "db", Status: serviceStatusRunning},
-		{ID: "s4", Name: "cache", Status: serviceStatusRunning},
+		{ID: "s1", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE")},
+		{ID: "s2", Name: "appstage", Status: platform.ReadServiceStatus("ACTIVE")},
+		{ID: "s3", Name: "db", Status: platform.ReadServiceStatus("ACTIVE")},
+		{ID: "s4", Name: "cache", Status: platform.ReadServiceStatus("ACTIVE")},
 	}).WithServiceEnv("s3", []platform.ServiceEnvVar{
 		{Key: "connectionString", Content: "pg://..."},
 		{Key: "port", Content: "5432"},
@@ -670,8 +670,8 @@ func TestCheckProvision_MixedResolution_StoresBoth(t *testing.T) {
 func TestCheckProvision_SimpleMode_NoStage_Pass(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().WithServices([]platform.ServiceStack{
-		{ID: "s1", Name: "appdev", Status: serviceStatusRunning},
-		{ID: "s2", Name: "db", Status: serviceStatusRunning},
+		{ID: "s1", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE")},
+		{ID: "s2", Name: "db", Status: platform.ReadServiceStatus("ACTIVE")},
 	}).WithServiceEnv("s2", []platform.ServiceEnvVar{{Key: "connectionString", Content: "pg://..."}})
 
 	plan := &workflow.ServicePlan{
@@ -699,8 +699,8 @@ func TestCheckProvision_SimpleMode_NoStage_Pass(t *testing.T) {
 func TestCheckProvision_DevMode_NoStage_Pass(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().WithServices([]platform.ServiceStack{
-		{ID: "s1", Name: "appdev", Status: serviceStatusRunning},
-		{ID: "s2", Name: "db", Status: serviceStatusRunning},
+		{ID: "s1", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE")},
+		{ID: "s2", Name: "db", Status: platform.ReadServiceStatus("ACTIVE")},
 	}).WithServiceEnv("s2", []platform.ServiceEnvVar{{Key: "connectionString", Content: "pg://..."}})
 
 	plan := &workflow.ServicePlan{
@@ -740,9 +740,9 @@ func TestCheckProvision_StoreEnvVarsError_Fail(t *testing.T) {
 	}
 
 	mock := platform.NewMock().WithServices([]platform.ServiceStack{
-		{ID: "s1", Name: "appdev", Status: serviceStatusRunning},
-		{ID: "s2", Name: "appstage", Status: serviceStatusNew},
-		{ID: "s3", Name: "db", Status: serviceStatusRunning},
+		{ID: "s1", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE")},
+		{ID: "s2", Name: "appstage", Status: platform.ReadServiceStatus("NEW")},
+		{ID: "s3", Name: "db", Status: platform.ReadServiceStatus("ACTIVE")},
 	}).WithServiceEnv("s3", []platform.ServiceEnvVar{
 		{Key: "connectionString", Content: "pg://..."},
 	})
@@ -802,7 +802,7 @@ func TestCheckProvision_TypeMismatch_Fail(t *testing.T) {
 			t.Parallel()
 			services := []platform.ServiceStack{
 				{
-					ID: "s1", Name: "appdev", Status: serviceStatusRunning,
+					ID: "s1", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE"),
 					ServiceStackTypeInfo: platform.ServiceTypeInfo{
 						ServiceStackTypeVersionName: tt.apiType,
 					},
@@ -811,7 +811,7 @@ func TestCheckProvision_TypeMismatch_Fail(t *testing.T) {
 			var deps []workflow.Dependency
 			if !tt.isRuntime {
 				services = append(services, platform.ServiceStack{
-					ID: "s2", Name: tt.depHostname, Status: serviceStatusRunning,
+					ID: "s2", Name: tt.depHostname, Status: platform.ReadServiceStatus("ACTIVE"),
 					ServiceStackTypeInfo: platform.ServiceTypeInfo{
 						ServiceStackTypeVersionName: tt.apiDepType,
 					},
@@ -862,19 +862,19 @@ func TestCheckProvision_TypeMatch_Pass(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().WithServices([]platform.ServiceStack{
 		{
-			ID: "s1", Name: "appdev", Status: serviceStatusRunning,
+			ID: "s1", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{
 				ServiceStackTypeVersionName: "nodejs@22",
 			},
 		},
 		{
-			ID: "s2", Name: "appstage", Status: serviceStatusNew,
+			ID: "s2", Name: "appstage", Status: platform.ReadServiceStatus("NEW"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{
 				ServiceStackTypeVersionName: "nodejs@22",
 			},
 		},
 		{
-			ID: "s3", Name: "db", Status: serviceStatusRunning,
+			ID: "s3", Name: "db", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{
 				ServiceStackTypeVersionName: "postgresql@16",
 			},
@@ -943,8 +943,8 @@ func TestCheckProvision_BoxDependency_ActivePassesWithoutAnEnvRead(t *testing.T)
 	t.Parallel()
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "s1", Name: "api", Status: serviceStatusRunning},
-			{ID: "s2", Name: "sandbox", Status: serviceStatusActive,
+			{ID: "s1", Name: "api", Status: platform.ReadServiceStatus("ACTIVE")},
+			{ID: "s2", Name: "sandbox", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "ubuntu/zbox@1"}},
 		}).
 		WithError("GetServiceEnv", errors.New("a Box's env must never be read"))

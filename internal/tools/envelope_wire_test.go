@@ -33,7 +33,7 @@ func TestHandleLifecycleStatus_TextCarriesEnvelope(t *testing.T) {
 	mock := platform.NewMock().
 		WithProject(&platform.Project{ID: "proj-1", Name: "test"}).
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-1", Name: "apidev", Status: "ACTIVE",
+			{ID: "svc-1", Name: "apidev", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}},
 		})
 
@@ -81,7 +81,7 @@ func TestRenderDevelopBriefing_TextCarriesEnvelope(t *testing.T) {
 	mock := platform.NewMock().
 		WithProject(&platform.Project{ID: "proj-2", Name: "test"}).
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-1", Name: "apidev", Status: "ACTIVE",
+			{ID: "svc-1", Name: "apidev", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}},
 		})
 
@@ -115,9 +115,9 @@ func TestEnvelope_AttemptHistory_OnlyStatusCarriesItWhole(t *testing.T) {
 	mock := platform.NewMock().
 		WithProject(&platform.Project{ID: "proj-3", Name: "test"}).
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-1", Name: "apidev", Status: "ACTIVE",
+			{ID: "svc-1", Name: "apidev", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}},
-			{ID: "svc-2", Name: "webdev", Status: "ACTIVE",
+			{ID: "svc-2", Name: "webdev", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}},
 		})
 	rt := runtime.Info{InContainer: true}
@@ -247,7 +247,7 @@ func TestConvertError_CarriesNoEnvelope(t *testing.T) {
 func TestFreshEnvelope_CarriesLeases(t *testing.T) {
 	t.Parallel()
 
-	pool := platform.ServiceStack{ID: "svc-pool", Name: "devpool", Status: "ACTIVE",
+	pool := platform.ServiceStack{ID: "svc-pool", Name: "devpool", Status: platform.ReadServiceStatus("ACTIVE"),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1", ServiceStackTypeCategoryName: "USER"}}
 	tests := []struct {
 		name     string

@@ -650,7 +650,7 @@ func initDBConnRefused(_ string) *topology.DeployFailureClassification {
 	return &topology.DeployFailureClassification{
 		Category:        topology.FailureClassStart,
 		LikelyCause:     "Application could not reach its database — DB service may be down or env var points at the wrong host/port.",
-		SuggestedAction: "Run `zerops_discover` to confirm the DB service is RUNNING. Check env vars for ${db_*} refs (zerops_env). Inter-service traffic uses the hostname directly, not localhost.",
+		SuggestedAction: "Run `zerops_discover` to confirm the DB service is ACTIVE. Check env vars for ${db_*} refs (zerops_env). Inter-service traffic uses the hostname directly, not localhost.",
 		Signals:         []string{"init:db-connection-refused"},
 	}
 }
@@ -677,7 +677,7 @@ func initMigrationFailed(_ string) *topology.DeployFailureClassification {
 	return &topology.DeployFailureClassification{
 		Category:        topology.FailureClassStart,
 		LikelyCause:     "Database migration failed during init.",
-		SuggestedAction: "Check DB connectivity first (env vars + DB service status). If the migration runs in run.initCommands, ensure the DB is RUNNING before deploy. For dependent failures, fix and redeploy — migrations resume from the last successful one.",
+		SuggestedAction: "Check DB connectivity first (env vars + DB service status). If the migration runs in run.initCommands, ensure the DB is ACTIVE before deploy. For dependent failures, fix and redeploy — migrations resume from the last successful one.",
 		Signals:         []string{"init:migration-failed"},
 	}
 }
@@ -750,7 +750,7 @@ func transportSSHUnreachable(_ string) *topology.DeployFailureClassification {
 	return &topology.DeployFailureClassification{
 		Category:        topology.FailureClassNetwork,
 		LikelyCause:     "Source container unreachable over SSH (connection refused / no route).",
-		SuggestedAction: "Verify the source service is RUNNING via `zerops_discover service=<source>`. If it's not, start it via `zerops_manage action=start`.",
+		SuggestedAction: "Verify the source service is ACTIVE via `zerops_discover service=<source>`. If it's not, start it via `zerops_manage action=start`.",
 		Signals:         []string{"transport:ssh-unreachable"},
 	}
 }

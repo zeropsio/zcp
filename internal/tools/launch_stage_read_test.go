@@ -22,7 +22,7 @@ import (
 func stagedSourceClient() *platform.Mock {
 	return platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-dev", Name: "appdev", Status: "ACTIVE"},
+			{ID: "svc-dev", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE")},
 		}).
 		WithServiceEnv("svc-dev", []platform.ServiceEnvVar{
 			{ID: "env-1", Key: ops.LaunchTokenEnvKey, Content: sentinelLaunchKey, Type: platform.ServiceEnvUser, Sensitive: true},
@@ -67,7 +67,7 @@ func TestProdOps_ReadsStagedToken(t *testing.T) {
 	stateDir := t.TempDir()
 	seedProdOpsStateWithDevHost(t, stateDir, "appdev")
 	m := platform.NewMockProjectAdminClient().WithServices([]platform.ServiceStack{
-		{ID: "svc-app", Name: "app", Status: "ACTIVE"},
+		{ID: "svc-app", Name: "app", Status: platform.ReadServiceStatus("ACTIVE")},
 	})
 	captured := captureAdminFactory(t, m)
 	stageClient := stagedSourceClient()
@@ -98,7 +98,7 @@ func TestProdOps_StageFirst_PrefersStageOverExplicit(t *testing.T) {
 	stateDir := t.TempDir()
 	seedProdOpsStateWithDevHost(t, stateDir, "appdev")
 	m := platform.NewMockProjectAdminClient().WithServices([]platform.ServiceStack{
-		{ID: "svc-app", Name: "app", Status: "ACTIVE"},
+		{ID: "svc-app", Name: "app", Status: platform.ReadServiceStatus("ACTIVE")},
 	})
 	captured := captureAdminFactory(t, m)
 	stageClient := stagedSourceClient() // staged secret == sentinelLaunchKey
@@ -129,7 +129,7 @@ func TestProdOps_StageEmpty_Refuses(t *testing.T) {
 	// Dev service exists but carries NO staged secret (window closed or
 	// never staged).
 	stageClient := platform.NewMock().WithServices([]platform.ServiceStack{
-		{ID: "svc-dev", Name: "appdev", Status: "ACTIVE"},
+		{ID: "svc-dev", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE")},
 	})
 
 	result, _, _ := handleLaunchProdOps(context.Background(), "src-proj", stageClient, nil, WorkflowInput{
@@ -299,7 +299,7 @@ func TestProdOpsDoneBoundary_ActionsFamilyPendingIsDone(t *testing.T) {
 func TestLaunchKeyFromStage_MaskedStagedSecret_IsNotTheKey(t *testing.T) {
 	t.Parallel()
 	client := platform.NewMock().
-		WithServices([]platform.ServiceStack{{ID: "svc-dev", Name: "appdev", Status: "ACTIVE"}}).
+		WithServices([]platform.ServiceStack{{ID: "svc-dev", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE")}}).
 		WithServiceEnv("svc-dev", []platform.ServiceEnvVar{
 			{ID: "env-1", Key: ops.LaunchTokenEnvKey, Content: platform.MaskedEnvValue, Type: platform.ServiceEnvUser, Sensitive: true},
 		})

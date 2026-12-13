@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/fsnotify/fsnotify"
+
 	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/hq/hqtest"
@@ -150,7 +151,7 @@ func TestMateCopies_MCBootLeaseServers_PublishesCurrentServers(t *testing.T) {
 				if err := ops.PublishMateLeasesAtBoot(dir, path, previous.Add(time.Second)); err != nil {
 					t.Fatal(err)
 				}
-				pool := platform.ServiceStack{ID: "svc-pool", Name: "devpool", ProjectID: "proj-1", Status: "ACTIVE", SubdomainAccess: true,
+				pool := platform.ServiceStack{ID: "svc-pool", Name: "devpool", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"), SubdomainAccess: true,
 					Ports:                []platform.Port{{Port: 9003, Protocol: "tcp", HTTPSupport: true}},
 					ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1"}}
 				client := platform.NewMock().WithServices([]platform.ServiceStack{pool}).WithService(&pool).
@@ -193,8 +194,8 @@ func TestMateCopies_MCBootAsleep_ALeaseOfAStoppedPoolIsParked(t *testing.T) {
 		status string
 		want   mate.CopyState
 	}{
-		{platform.ServiceStatusStopped, mate.CopyParked},
-		{platform.ServiceStatusActive, mate.CopyUnknown},
+		{"STOPPED", mate.CopyParked},
+		{"ACTIVE", mate.CopyUnknown},
 	} {
 		t.Run(tc.status, func(t *testing.T) {
 			t.Parallel()
@@ -210,7 +211,7 @@ func TestMateCopies_MCBootAsleep_ALeaseOfAStoppedPoolIsParked(t *testing.T) {
 					t.Fatal(err)
 				}
 				time.Sleep(time.Second)
-				pool := platform.ServiceStack{ID: "svc-pool", Name: "devpool", ProjectID: "proj-1", Status: tc.status,
+				pool := platform.ServiceStack{ID: "svc-pool", Name: "devpool", ProjectID: "proj-1", Status: platform.ReadServiceStatus(tc.status),
 					ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1"}}
 				client := platform.NewMock().WithServices([]platform.ServiceStack{pool}).WithService(&pool).
 					WithProject(&platform.Project{ID: "proj-1"}).
@@ -341,7 +342,7 @@ func TestMateCopies_MCPreviewState_PublishesThePreviewReport(t *testing.T) {
 				if err := ops.MarkMateCopiesUnknown(path, time.Now().Add(time.Second)); err != nil {
 					t.Fatal(err)
 				}
-				pool := platform.ServiceStack{ID: "svc-pool", Name: "devpool", ProjectID: "proj-1", Status: "ACTIVE", SubdomainAccess: true,
+				pool := platform.ServiceStack{ID: "svc-pool", Name: "devpool", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"), SubdomainAccess: true,
 					Ports: []platform.Port{{Port: 9003, Protocol: "tcp", HTTPSupport: true}}, ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1"}}
 				client := platform.NewMock().WithServices([]platform.ServiceStack{pool}).WithService(&pool).
 					WithProject(&platform.Project{ID: "proj-1", SubdomainHost: "abc1.prg1.zerops.app"}).
@@ -394,7 +395,7 @@ func TestMateCopies_MCPreview_EnsuresTheSelectedServerAndReportsItsAddress(t *te
 			synctest.Test(t, func(t *testing.T) {
 				dir := t.TempDir()
 				writeDevpoolLeaseFile(t, dir)
-				pool := platform.ServiceStack{ID: "svc-pool", Name: "devpool", ProjectID: "proj-1", Status: "ACTIVE", SubdomainAccess: true,
+				pool := platform.ServiceStack{ID: "svc-pool", Name: "devpool", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"), SubdomainAccess: true,
 					Ports:                []platform.Port{{Port: 9003, Protocol: "tcp", HTTPSupport: true}},
 					ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1"}}
 				client := platform.NewMock().WithServices([]platform.ServiceStack{pool}).WithService(&pool).
@@ -453,7 +454,7 @@ func TestMateCopies_MCParked_OpeningAParkedDraftWakesIt(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				dir := t.TempDir()
 				writeDevpoolLeaseFile(t, dir)
-				pool := platform.ServiceStack{ID: "svc-pool", Name: "devpool", ProjectID: "proj-1", Status: "ACTIVE", SubdomainAccess: true,
+				pool := platform.ServiceStack{ID: "svc-pool", Name: "devpool", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"), SubdomainAccess: true,
 					Ports:                []platform.Port{{Port: 9003, Protocol: "tcp", HTTPSupport: true}},
 					ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1"}}
 				client := platform.NewMock().WithServices([]platform.ServiceStack{pool}).WithService(&pool).

@@ -33,17 +33,17 @@ func (c *poolPowerClient) GetService(ctx context.Context, id string) (*platform.
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	read := *svc
-	read.Status = c.status
+	read.Status = platform.ReadServiceStatus(c.status)
 	if c.ending > 0 {
 		c.ending--
-		read.Status = "STOPPING"
+		read.Status = platform.ReadServiceStatus("STOPPING")
 	}
 	return &read, nil
 }
 
 func (c *poolPowerClient) StartService(ctx context.Context, id string) (*platform.Process, error) {
 	c.mu.Lock()
-	c.status = platform.ServiceStatusActive
+	c.status = "ACTIVE"
 	*c.events = append(*c.events, "service-start")
 	c.mu.Unlock()
 	return c.Mock.StartService(ctx, id)
@@ -51,7 +51,7 @@ func (c *poolPowerClient) StartService(ctx context.Context, id string) (*platfor
 
 func (c *poolPowerClient) StopService(ctx context.Context, id string) (*platform.Process, error) {
 	c.mu.Lock()
-	c.status = platform.ServiceStatusStopped
+	c.status = "STOPPED"
 	*c.events = append(*c.events, "service-stop")
 	c.mu.Unlock()
 	return c.Mock.StopService(ctx, id)
@@ -67,14 +67,14 @@ func newPoolSleepFixture(t *testing.T, status string) (*parkFixture, *poolPowerC
 	mock.WithProcess(&platform.Process{ID: "proc-stop-svc-pool", Status: platform.ProcessStatusFinished})
 	client := &poolPowerClient{Mock: mock, status: status, events: &pf.events}
 	pf.deps.Client, pf.deps.MateEnabled, pf.deps.Env = client, true, mateLiveEnv
-	if status == platform.ServiceStatusStopped {
+	if status == "STOPPED" {
 		delete(pf.mounter.states, "/var/www/devpool-3")
 	}
 	return pf, client
 }
 
 // witness: internal/ops/pool_sleep.go | if err != nil || svc == nil || svc.IsLive() { → if err != nil || svc == nil {
-// witness: internal/ops/pool_sleep.go | case err == nil && svc != nil && svc.Status == platform.ServiceStatusStopped && !started: → case err == nil && svc != nil && svc.Status == platform.ServiceStatusStopped && !started && false:
+// witness: internal/ops/pool_sleep.go | case err == nil && svc != nil && svc.Status.Is(platform.ServiceStatusStopped) && !started: → case err == nil && svc != nil && svc.Status.Is(platform.ServiceStatusStopped) && !started && false:
 // witness: internal/ops/pool_sleep.go | v, err := unparkStarted(ctx, d, rp, rec, true, false, nil) → v, err, _ := LeaseView{}, error(nil), rp
 // witness: internal/ops/pool_sleep.go | if !d.MateEnabled || d.StateDir == "" || d.Client == nil || pool == "" { → if d.StateDir == "" || d.Client == nil || pool == "" {
 // witness: internal/ops/pool_sleep.go | if err := MarkPoolUsed(d.StateDir, pool, d.now()); err != nil { → if err := error(nil); err != nil {
@@ -88,10 +88,10 @@ func TestPoolWake_LPPoolWake_AUseStartsAStoppedPoolAndBringsItsLeasesBack(t *tes
 		want   []string
 		marked bool
 	}{
-		{"a stopped pool in a Mate", platform.ServiceStatusStopped, 0, true, []string{"service-start", "ssh-ready", "mount", "supervisor"}, true},
-		{"a pool whose stop still ends", platform.ServiceStatusStopped, 2, true, []string{"service-start", "ssh-ready", "mount", "supervisor"}, true},
-		{"a running pool in a Mate", platform.ServiceStatusActive, 0, true, nil, true},
-		{"a stopped pool outside a Mate", platform.ServiceStatusStopped, 0, false, nil, false},
+		{"a stopped pool in a Mate", "STOPPED", 0, true, []string{"service-start", "ssh-ready", "mount", "supervisor"}, true},
+		{"a pool whose stop still ends", "STOPPED", 2, true, []string{"service-start", "ssh-ready", "mount", "supervisor"}, true},
+		{"a running pool in a Mate", "ACTIVE", 0, true, nil, true},
+		{"a stopped pool outside a Mate", "STOPPED", 0, false, nil, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -140,7 +140,7 @@ func TestPoolSleep_LPPoolSleep_AQuietPoolUnmountsThenStops(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			pf, client := newPoolSleepFixture(t, platform.ServiceStatusActive)
+			pf, client := newPoolSleepFixture(t, "ACTIVE")
 			if err := MarkPoolUsed(pf.stateDir, testPoolHost, tc.usedAt); err != nil {
 				t.Fatal(err)
 			}
@@ -168,7 +168,7 @@ func TestPoolSleep_LPSleepUnfinished_AStopThatDoesNotFinishPutsTheLeasesBack(t *
 	for _, status := range []string{platform.ProcessStatusFailed, platform.ProcessStatusCanceled} {
 		t.Run(status, func(t *testing.T) {
 			t.Parallel()
-			pf, client := newPoolSleepFixture(t, platform.ServiceStatusActive)
+			pf, client := newPoolSleepFixture(t, "ACTIVE")
 			client.WithProcess(&platform.Process{ID: "proc-stop-svc-pool", Status: status})
 			svc, err := client.GetService(context.Background(), "svc-pool")
 			if err != nil {
@@ -191,7 +191,7 @@ func TestPoolSleep_LPSleepUnfinished_AStopThatDoesNotFinishPutsTheLeasesBack(t *
 	}
 }
 
-// witness: internal/ops/pool_sleep.go | if readErr != nil || pool == nil || pool.Status != platform.ServiceStatusStopped { → if false {
+// witness: internal/ops/pool_sleep.go | if readErr != nil || pool == nil || !pool.Status.Is(platform.ServiceStatusStopped) { → if false {
 func TestPoolSleep_LPSleepUnseen_AStopNotSeenToEndLeavesAStoppedPoolsLeasesUnmounted(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -204,7 +204,7 @@ func TestPoolSleep_LPSleepUnseen_AStopNotSeenToEndLeavesAStoppedPoolsLeasesUnmou
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			pf, client := newPoolSleepFixture(t, platform.ServiceStatusActive)
+			pf, client := newPoolSleepFixture(t, "ACTIVE")
 			client.WithError("GetProcess", errors.New("zerops answered 503"))
 			svc, err := client.GetService(context.Background(), "svc-pool")
 			if err != nil {
@@ -231,17 +231,17 @@ func TestPoolSleep_LPSleepUnseen_AStopNotSeenToEndLeavesAStoppedPoolsLeasesUnmou
 }
 
 // witness: internal/ops/pool_limits.go | cause = &poolAsleepError{pool: pool, err: cause} → _ = pool
-// witness: internal/ops/pool_limits.go | return status == platform.ServiceStatusStopped || status == "STOPPING" → return status == platform.ServiceStatusStopped
+// witness: internal/ops/pool_limits.go | return status.Is(platform.ServiceStatusStopped, platform.ServiceStatusStopping) → return status.Is(platform.ServiceStatusStopped)
 func TestLeaseCheck_LPAsleep_AStoppedPoolSleepsAndNothingElseDoes(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		status string
 		asleep bool
 	}{
-		{platform.ServiceStatusStopped, true},
+		{"STOPPED", true},
 		{"STOPPING", true},
 		{"STARTING", false},
-		{platform.ServiceStatusActive, false},
+		{"ACTIVE", false},
 	} {
 		t.Run(tc.status, func(t *testing.T) {
 			t.Parallel()
@@ -269,8 +269,8 @@ func TestLeaseRelease_LPSettledWake_TheReleaseAtASettledHeadWakesAndMarksNoPool(
 		status string
 		asleep bool
 	}{
-		{"a sleeping pool", platform.ServiceStatusStopped, true},
-		{"a running pool", platform.ServiceStatusActive, false},
+		{"a sleeping pool", "STOPPED", true},
+		{"a running pool", "ACTIVE", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

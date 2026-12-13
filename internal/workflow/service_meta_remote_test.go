@@ -52,7 +52,7 @@ func TestListServiceMetas_METANOCREDREAD_RecordAndEnvelopeCarryNoCredential(t *t
 				t.Errorf("the record reads remote %q, want %q", metas[0].RemoteURL, tt.want)
 			}
 			runtime := platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}
-			snaps := buildServiceSnapshots([]platform.ServiceStack{{Name: "appdev", Status: "ACTIVE", ServiceStackTypeInfo: runtime}}, metas, nil, "")
+			snaps := buildServiceSnapshots([]platform.ServiceStack{{Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: runtime}}, metas, nil, "")
 			wire, err := json.Marshal(snaps)
 			if err != nil {
 				t.Fatal(err)

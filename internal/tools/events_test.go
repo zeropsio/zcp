@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 )
@@ -92,7 +93,7 @@ func TestEvents_ServiceFilter_ListsAppVersions(t *testing.T) {
 		WithProcessEvents([]platform.ProcessEvent{}).
 		WithAppVersionEvents([]platform.AppVersionEvent{}).
 		WithServiceAppVersions("svc-1", []platform.AppVersionEvent{
-			{ID: "av-new", ServiceStackID: "svc-1", Status: platform.ServiceStatusActive, Sequence: 2},
+			{ID: "av-new", ServiceStackID: "svc-1", Status: "ACTIVE", Sequence: 2},
 			{ID: "av-old", ServiceStackID: "svc-1", Status: platform.BuildStatusBackup, Sequence: 1},
 		})
 
@@ -135,7 +136,7 @@ func TestEvents_NoServiceFilter_OmitsAppVersions(t *testing.T) {
 		WithProcessEvents([]platform.ProcessEvent{}).
 		WithAppVersionEvents([]platform.AppVersionEvent{}).
 		WithServiceAppVersions("svc-1", []platform.AppVersionEvent{
-			{ID: "av-new", ServiceStackID: "svc-1", Status: platform.ServiceStatusActive, Sequence: 1},
+			{ID: "av-new", ServiceStackID: "svc-1", Status: "ACTIVE", Sequence: 1},
 		})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)

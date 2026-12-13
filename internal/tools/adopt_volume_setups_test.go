@@ -232,7 +232,7 @@ func (*repoSSH) ExecSSHBackground(context.Context, string, string, time.Duration
 // and their stages, which deploy only their part and hold no zerops.yaml.
 func s2Project() ([]platform.ServiceStack, *repoSSH) {
 	svc := func(name, typ string) platform.ServiceStack {
-		return platform.ServiceStack{ID: name + "-id", Name: name, Status: "ACTIVE", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: typ}}
+		return platform.ServiceStack{ID: name + "-id", Name: name, Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: typ}}
 	}
 	ownerYml := "zerops:\n" +
 		"  - setup: appdev\n    run:\n      base: nodejs@24\n      start: zsc noop --silent\n" +

@@ -687,12 +687,12 @@ func localIsDir(dir string) bool {
 // in the current project AND that the service is in a state where a dev
 // server can attach — SSH needs a live container, so a FAILED or
 // failed-redeploy READY_TO_DEPLOY target gets a clear PRECONDITION error
-// ("deploy it to RUNNING first") instead of an opaque SSH timeout.
+// ("deploy it until it is ACTIVE first") instead of an opaque SSH timeout.
 //
 // This is a precondition, NOT the deleted deploy refusal. Starting a dev
 // server cannot itself fix a non-running container (unlike a corrective
 // redeploy — which is why zerops_deploy no longer gates), so there is no
-// deadlock: once the deploy lands the service is RUNNING and the dev server
+// deadlock: once the deploy lands the service is ACTIVE and the dev server
 // attaches.
 func verifyDevServerTarget(ctx context.Context, client platform.Client, projectID, hostname string) error {
 	if client == nil {
@@ -721,7 +721,8 @@ func verifyDevServerTarget(ctx context.Context, client platform.Client, projectI
 			fmt.Sprintf("%q is a Zerops Box, not a dev container", hostname),
 			"A Box hosts sandboxes; run dev servers in an app's dev container or a dev-pool lease.")
 	}
-	switch target.Status {
+	//exhaustive:ignore — the decision names the service words it acts on; every other word, unknown included, takes the default.
+	switch target.Status.Word() {
 	case platform.ServiceStatusStopped:
 		// Nothing answers SSH on a stopped service: say so before an SSH
 		// call waits out its bound on it.
@@ -731,7 +732,7 @@ func verifyDevServerTarget(ctx context.Context, client platform.Client, projectI
 			fmt.Sprintf("Start it (zerops_manage action=start serviceHostname=%q), then call zerops_dev_server again.", hostname),
 		)
 	case platform.ServiceStatusFailed:
-		return devServerNotRunningErr(hostname, target.Status)
+		return devServerNotRunningErr(hostname, target.Status.String())
 	case platform.ServiceStatusReadyToDeploy:
 		// Same trigger the old gate used (failed history only) — a
 		// never-deployed READY_TO_DEPLOY is left to the SSH layer, unchanged.
@@ -740,7 +741,7 @@ func verifyDevServerTarget(ctx context.Context, client platform.Client, projectI
 			return ctxErr
 		}
 		if failed != nil {
-			return devServerNotRunningErr(hostname, target.Status)
+			return devServerNotRunningErr(hostname, target.Status.String())
 		}
 	}
 	return nil
@@ -751,8 +752,8 @@ func verifyDevServerTarget(ctx context.Context, client platform.Client, projectI
 func devServerNotRunningErr(hostname, status string) error {
 	return platform.NewPlatformError(
 		platform.ErrInvalidParameter,
-		fmt.Sprintf("dev server target %q is in %s — a dev server needs a RUNNING container to attach to", hostname, status),
-		"Deploy the service (zerops_deploy) to bring it RUNNING, then start the dev server. If a previous deploy failed, read zerops_events to see why before redeploying.",
+		fmt.Sprintf("dev server target %q is in %s — a dev server needs an ACTIVE container to attach to", hostname, status),
+		"Deploy the service (zerops_deploy) to bring it ACTIVE, then start the dev server. If a previous deploy failed, read zerops_events to see why before redeploying.",
 	)
 }
 

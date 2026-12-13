@@ -21,7 +21,7 @@ func NonRunningRecovery(
 	ctx context.Context,
 	client platform.Client,
 	_ platform.LogFetcher,
-	projectID, hostname, status string,
+	projectID, hostname string, status platform.ServiceStatus,
 ) *topology.Recovery {
 	state, err := ComputeRecoveryState(ctx, client, nil, projectID, hostname, status)
 	if err != nil {

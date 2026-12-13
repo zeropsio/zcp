@@ -126,7 +126,7 @@ func (r mateRunsRead) poolSleep(parts map[string]mateRunPart) map[string]string 
 		switch {
 		case slices.ContainsFunc(r.processes, func(p platform.Process) bool { return ops.IsServiceStartProcess(p, svc.ID) }):
 			sleep[part.pool] = mate.RunWaking
-		case svc.Status == platform.ServiceStatusStopped:
+		case svc.Status.Is(platform.ServiceStatusStopped):
 			sleep[part.pool] = mate.RunAsleep
 		}
 	}
@@ -232,7 +232,7 @@ func (r mateRunsRead) stateOf(svc *platform.ServiceStack) string {
 		return mate.RunBuilding
 	case slices.ContainsFunc(r.processes, func(p platform.Process) bool { return ops.IsServiceStartProcess(p, svc.ID) }):
 		return mate.RunWaking
-	case svc.Status == platform.ServiceStatusStopped:
+	case svc.Status.Is(platform.ServiceStatusStopped):
 		return mate.RunAsleep
 	case r.failed[svc.ID]:
 		return mate.RunFailed

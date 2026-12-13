@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/zeropsio/zcp/internal/auth"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
@@ -82,7 +83,7 @@ func TestDeployLocalTool_WithSHA_PreservesExistingTags(t *testing.T) {
 			{ID: "svc-1", Name: "app", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
 		}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
-			{ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: statusActive, Sequence: 1},
+			{ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: "ACTIVE", Sequence: 1},
 		})
 	authInfo := &auth.Info{Key: func() string { return "t" }, APIHost: "api.app-prg1.zerops.io", Region: "prg1"}
 

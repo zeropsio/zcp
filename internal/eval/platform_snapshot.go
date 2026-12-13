@@ -120,7 +120,7 @@ func buildPlatformSnapshotFromObservation(
 				ID:               service.ID,
 				Hostname:         service.Name,
 				Type:             service.ServiceStackTypeInfo.ServiceStackTypeVersionName,
-				Status:           service.Status,
+				Status:           service.Status.String(),
 				System:           service.IsSystem(),
 				SubdomainEnabled: service.SubdomainAccess,
 			})

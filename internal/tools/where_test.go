@@ -204,7 +204,7 @@ func TestWhere_WGBound_KeepsIndependentFacts(t *testing.T) {
 		t.Fatal(err)
 	}
 	pool := swarmPoolService("svc-pool", "devpool", "ACTIVE")
-	stage := platform.ServiceStack{ID: "svc-stage", Name: "appstage", Status: "ACTIVE", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}}
+	stage := platform.ServiceStack{ID: "svc-stage", Name: "appstage", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}}
 	client := platform.NewMock().WithProject(&platform.Project{ID: "proj-1", Name: "proj"}).
 		WithServices([]platform.ServiceStack{pool, stage}).
 		WithServiceEnv("svc-pool", []platform.ServiceEnvVar{{Key: "API_TOKEN", Content: "test", Sensitive: true}})
@@ -283,7 +283,7 @@ func TestWhere_WGWire_PreservesExistingEnvelope(t *testing.T) {
 		t.Fatal(err)
 	}
 	pool := swarmPoolService("svc-pool", "devpool", "ACTIVE")
-	stage := platform.ServiceStack{ID: "svc-stage", Name: "appstage", Status: "ACTIVE", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}}
+	stage := platform.ServiceStack{ID: "svc-stage", Name: "appstage", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}}
 	client := platform.NewMock().WithProject(&platform.Project{ID: "proj-1", Name: "proj"}).WithServices([]platform.ServiceStack{pool, stage})
 	previewed, beforeReconcile := false, false
 	preview := workflow.WithEnvelopePreview(func(env workflow.StateEnvelope, _ []platform.ServiceStack) {

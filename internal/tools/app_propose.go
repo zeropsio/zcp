@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
@@ -279,7 +280,7 @@ func (a observedApp) Services(ctx context.Context, projectID string) ([]platform
 	}
 	services := make([]platform.ServiceStack, 0, len(out.Services))
 	for _, s := range out.Services {
-		service := platform.ServiceStack{ID: s.ID, Name: s.Name, Status: s.Status}
+		service := platform.ServiceStack{ID: s.ID, Name: s.Name, Status: platform.ReadServiceStatus(s.Status)}
 		// The running version: what tells an app, which runs code, from a database or storage.
 		if s.ActiveVersion != nil {
 			service.ActiveAppVersion = &platform.ActiveAppVersionDigest{ID: s.ActiveVersion.ID}

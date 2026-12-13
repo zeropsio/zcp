@@ -68,9 +68,9 @@ func TestStageVersion_VERStates_ActiveVersionOnly(t *testing.T) {
 			}
 			node := platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}
 			client := platform.NewMock().WithServicesDirect([]platform.ServiceStack{
-				{ID: "dev-id", Name: "appdev", Status: StatusActive, ServiceStackTypeInfo: node,
+				{ID: "dev-id", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: node,
 					ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: devID, Created: created, Source: "CLI", Built: true}},
-				{ID: "stage-id", Name: "appstage", Status: StatusActive, ServiceStackTypeInfo: node, ActiveAppVersion: tc.active},
+				{ID: "stage-id", Name: "appstage", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: node, ActiveAppVersion: tc.active},
 			}).WithProject(&platform.Project{ID: "proj-1", Name: "demo"})
 			answers := map[string]map[string]string{"dev-id": {devID: "zcp " + newerCommit}, "stage-id": tc.names}
 			read := func(_ context.Context, serviceID string) (map[string]string, error) {

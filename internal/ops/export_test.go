@@ -21,15 +21,15 @@ services:
     type: postgresql@16
 `
 	services := []platform.ServiceStack{
-		{ID: "svc-1", Name: "app", ProjectID: "proj-1", Status: "RUNNING", Mode: "HA",
+		{ID: "svc-1", Name: "app", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"), Mode: "HA",
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"},
 			SubdomainAccess:      true},
-		{ID: "svc-2", Name: "db", ProjectID: "proj-1", Status: "RUNNING", Mode: "NON_HA",
+		{ID: "svc-2", Name: "db", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"), Mode: "NON_HA",
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql@16"}},
 	}
 
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: statusActive}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: "ACTIVE"}).
 		WithServices(services).
 		WithExportYAML(exportYAML)
 
@@ -82,7 +82,7 @@ func TestExportProject_ExportAPIError(t *testing.T) {
 	t.Parallel()
 
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: statusActive}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: "ACTIVE"}).
 		WithError("GetProjectExport", platform.NewPlatformError(
 			platform.ErrServiceNotFound, "project not found", ""))
 
@@ -127,7 +127,7 @@ func TestExportService_Success(t *testing.T) {
 	t.Parallel()
 
 	services := []platform.ServiceStack{
-		{ID: "svc-1", Name: "app", ProjectID: "proj-1", Status: "RUNNING",
+		{ID: "svc-1", Name: "app", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
 	}
 	serviceYAML := "services:\n  - hostname: app\n    type: nodejs@22\n"
@@ -149,7 +149,7 @@ func TestExportService_NotFound(t *testing.T) {
 	t.Parallel()
 
 	services := []platform.ServiceStack{
-		{ID: "svc-1", Name: "app", ProjectID: "proj-1", Status: "RUNNING",
+		{ID: "svc-1", Name: "app", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
 	}
 

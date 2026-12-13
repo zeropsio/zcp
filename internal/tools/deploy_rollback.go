@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/workflow"
@@ -67,7 +68,7 @@ func runAppVersionRollback(
 	result.Mode = mode
 
 	switch {
-	case result.Status == statusDeployed:
+	case result.Status == platform.BuildStatusDeployed:
 		attempt.SucceededAt = time.Now().UTC().Format(time.RFC3339)
 	case result.TimedOut:
 		attempt.Error = deployBuildInFlightMsg

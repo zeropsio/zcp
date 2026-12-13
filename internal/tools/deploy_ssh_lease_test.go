@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/zeropsio/zcp/internal/auth"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
@@ -126,13 +127,13 @@ func newLeaseDeployRig(t *testing.T) leaseDeployRig {
 	writeLeaseFile(t, stateDir)
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-dev", Name: "appdev", Status: serviceStatusRunning, ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
-			{ID: "svc-stage", Name: "appstage", Status: serviceStatusRunning, ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
-			{ID: "svc-pool", Name: "webpool", Status: serviceStatusRunning, ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1"}},
+			{ID: "svc-dev", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
+			{ID: "svc-stage", Name: "appstage", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
+			{ID: "svc-pool", Name: "webpool", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1"}},
 		}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
-			{ID: "av-stage", ProjectID: "proj-1", ServiceStackID: "svc-stage", Status: statusActive, Sequence: 1},
-			{ID: "av-pool", ProjectID: "proj-1", ServiceStackID: "svc-pool", Status: statusActive, Sequence: 1},
+			{ID: "av-stage", ProjectID: "proj-1", ServiceStackID: "svc-stage", Status: "ACTIVE", Sequence: 1},
+			{ID: "av-pool", ProjectID: "proj-1", ServiceStackID: "svc-pool", Status: "ACTIVE", Sequence: 1},
 		})
 	return leaseDeployRig{stateDir: stateDir, alias: alias, mock: mock, rt: runtime.Info{InContainer: true, ServiceName: "zcp"}}
 }
@@ -159,7 +160,7 @@ func TestDeployTool_LeaseSource_NotRefusedByAdoptionGuard(t *testing.T) {
 	if err := json.Unmarshal([]byte(text), &parsed); err != nil {
 		t.Fatalf("parse result: %v", err)
 	}
-	if parsed.SourceService != rig.alias || parsed.TargetService != "appstage" || parsed.Status != statusDeployed {
+	if parsed.SourceService != rig.alias || parsed.TargetService != "appstage" || parsed.Status != platform.BuildStatusDeployed {
 		t.Errorf("result = source %q target %q status %q, want %s → appstage deployed", parsed.SourceService, parsed.TargetService, parsed.Status, rig.alias)
 	}
 	if parsed.ReachesNewContainersOnly {
@@ -287,11 +288,11 @@ func poolDeployCall(t *testing.T, ssh ops.SSHDeployer, stateDir string, args map
 	t.Helper()
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-dev", Name: "appdev", Status: serviceStatusRunning, ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
-			{ID: "svc-pool", Name: "webpool", Status: serviceStatusRunning, ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1"}},
+			{ID: "svc-dev", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
+			{ID: "svc-pool", Name: "webpool", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1"}},
 		}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
-			{ID: "av-pool", ProjectID: "proj-1", ServiceStackID: "svc-pool", Status: statusActive, Sequence: 1},
+			{ID: "av-pool", ProjectID: "proj-1", ServiceStackID: "svc-pool", Status: "ACTIVE", Sequence: 1},
 		})
 	authInfo := &auth.Info{Key: func() string { return "t" }, APIHost: "api.app-prg1.zerops.io", Region: "prg1"}
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
@@ -345,8 +346,8 @@ func TestDeployTool_ToPool_SaysOnlyNewContainers(t *testing.T) {
 	if err := json.Unmarshal([]byte(text), &parsed); err != nil {
 		t.Fatalf("parse result: %v", err)
 	}
-	if parsed.Status != statusDeployed || parsed.SourceService != "appdev" || parsed.TargetService != "webpool" {
-		t.Errorf("result = %s → %s %s, want appdev → webpool %s", parsed.SourceService, parsed.TargetService, parsed.Status, statusDeployed)
+	if parsed.Status != platform.BuildStatusDeployed || parsed.SourceService != "appdev" || parsed.TargetService != "webpool" {
+		t.Errorf("result = %s → %s %s, want appdev → webpool %s", parsed.SourceService, parsed.TargetService, parsed.Status, platform.BuildStatusDeployed)
 	}
 	assertPoolDeployResult(t, parsed)
 	if !strings.Contains(parsed.Message, "keep their version") {
@@ -491,7 +492,7 @@ func TestMateDeploy_MDStageRAM_RefusedRaise_PreventsDeploy(t *testing.T) {
 			t.Parallel()
 			stateDir := t.TempDir()
 			target := platform.ServiceStack{
-				ID: "target", Name: "appstage", ProjectID: "project", Status: platform.ServiceStatusActive,
+				ID: "target", Name: "appstage", ProjectID: "project", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: tc.serviceType},
 				CurrentAutoscaling:   &platform.CustomAutoscaling{MinRAM: 0.125, MaxRAM: 6},
 			}

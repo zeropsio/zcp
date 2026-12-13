@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/zeropsio/zcp/internal/ops"
@@ -153,7 +152,7 @@ func checkRepoInitAt(ctx context.Context, ssh ops.SSHDeployer, rt runtime.Info, 
 
 // checkStagesProvisioned checks every stage of a plan target exists in any
 // alive status — newly imported (NEW/READY_TO_DEPLOY) or already running
-// (RUNNING/ACTIVE); mixed cases (existing dev + new stage) are valid for
+// (ACTIVE); mixed cases (existing dev + new stage) are valid for
 // adoption. When the dev runtime was skipped (local-recipe) or is absent
 // (typeCheck), a stage MUST carry the type-check responsibility.
 // StageEffectiveType handles cross-type pairs (nodejs dev → static stage);
@@ -164,7 +163,7 @@ func checkStagesProvisioned(ctx context.Context, client platform.Client, fetcher
 	typeKnown := len(stages) == 1 || rt.StageType != ""
 	var checks []workflow.StepCheck
 	for _, stage := range stages {
-		checks = append(checks, checkServiceStatusAny(ctx, client, fetcher, projectID, svcMap, stage, serviceStatusNew, serviceStatusReadyToDeploy, serviceStatusRunning, serviceStatusActive)...)
+		checks = append(checks, checkServiceStatusAny(ctx, client, fetcher, projectID, svcMap, stage, platform.ServiceStatusNew, platform.ServiceStatusReadyToDeploy, platform.ServiceStatusActive)...)
 		if typeKnown && typeCheck {
 			checks = append(checks, checkServiceType(svcMap, stage, rt.StageEffectiveType())...)
 		}
@@ -189,7 +188,7 @@ func checkProvision(client platform.Client, fetcher platform.LogFetcher, project
 		statusMap := make(map[string]string, len(services))
 		for _, svc := range services {
 			svcMap[svc.Name] = svc
-			statusMap[svc.Name] = svc.Status
+			statusMap[svc.Name] = svc.Status.String()
 		}
 
 		// Local-recipe path (Theme 1): the recipe match-derived plan
@@ -212,7 +211,7 @@ func checkProvision(client platform.Client, fetcher platform.LogFetcher, project
 		allPassed := true
 
 		for _, target := range plan.Targets {
-			// Check dev runtime exists and is RUNNING. Skipped in local-
+			// Check dev runtime exists and is ACTIVE. Skipped in local-
 			// mode + recipe route (see skipDevCheck rationale above) and
 			// when DevHostname is empty (other local-mode shapes).
 			// A Mate's plan pairs a part's dev pool with its stage: the
@@ -227,7 +226,7 @@ func checkProvision(client platform.Client, fetcher platform.LogFetcher, project
 			}
 
 			// Check stage runtime exists in any alive status.
-			// Stage may be newly imported (NEW/READY_TO_DEPLOY) or already running (RUNNING/ACTIVE).
+			// Stage may be newly imported (NEW/READY_TO_DEPLOY) or already running (ACTIVE).
 			// Mixed cases (existing dev + new stage) are valid for adoption scenarios.
 			typeCheckStages := skipDevCheck || target.Runtime.DevHostname == "" || devIsPool
 			checks = append(checks, checkStagesProvisioned(ctx, client, fetcher, projectID, svcMap, target.Runtime, typeCheckStages)...)
@@ -308,11 +307,11 @@ func checkProvision(client platform.Client, fetcher platform.LogFetcher, project
 			// correctly during bootstrap-active phase. Classified ONLY for
 			// READY_TO_DEPLOY/FAILED services — every other status defaults to
 			// "ok" downstream (deployHistoryFor) and is never worth a recovery-
-			// state read here (busy-truth invariant: a RUNNING service is never
+			// state read here (busy-truth invariant: an ACTIVE service is never
 			// a recovery candidate, CLAUDE.md trap).
 			deployHistoryMap := make(map[string]string, len(services))
 			for _, svc := range services {
-				if svc.Status != platform.ServiceStatusReadyToDeploy && svc.Status != platform.ServiceStatusFailed {
+				if !svc.Status.Is(platform.ServiceStatusReadyToDeploy, platform.ServiceStatusFailed) {
 					continue
 				}
 				recovery, rsErr := ops.ComputeRecoveryState(ctx, client, fetcher, projectID, svc.Name, svc.Status)
@@ -356,9 +355,9 @@ func checkProvision(client platform.Client, fetcher platform.LogFetcher, project
 	}
 }
 
-// checkServiceRunning checks a service exists and is running (RUNNING or ACTIVE).
+// checkServiceRunning checks a service exists and is running (ACTIVE).
 func checkServiceRunning(ctx context.Context, client platform.Client, fetcher platform.LogFetcher, projectID string, svcMap map[string]platform.ServiceStack, hostname string) []workflow.StepCheck {
-	return checkServiceStatusAny(ctx, client, fetcher, projectID, svcMap, hostname, serviceStatusRunning, serviceStatusActive)
+	return checkServiceStatusAny(ctx, client, fetcher, projectID, svcMap, hostname, platform.ServiceStatusActive)
 }
 
 // checkServiceStatusAny checks a service exists with any of the expected
@@ -369,7 +368,7 @@ func checkServiceRunning(ctx context.Context, client platform.Client, fetcher pl
 // Wave-1 fix); READY_TO_DEPLOY clean → logs). This is a non-blocking HINT on
 // a status CHECK, not a refusal — the deploy/dev_server refusal that shared
 // this routing was deleted (plans/deploy-gate-category-error-2026-06-04.md).
-func checkServiceStatusAny(ctx context.Context, client platform.Client, fetcher platform.LogFetcher, projectID string, svcMap map[string]platform.ServiceStack, hostname string, statuses ...string) []workflow.StepCheck {
+func checkServiceStatusAny(ctx context.Context, client platform.Client, fetcher platform.LogFetcher, projectID string, svcMap map[string]platform.ServiceStack, hostname string, statuses ...platform.ServiceWord) []workflow.StepCheck {
 	svc, exists := svcMap[hostname]
 	if !exists {
 		return []workflow.StepCheck{{
@@ -378,7 +377,7 @@ func checkServiceStatusAny(ctx context.Context, client platform.Client, fetcher 
 			Detail: "service not found",
 		}}
 	}
-	if slices.Contains(statuses, svc.Status) {
+	if svc.Status.Is(statuses...) {
 		return []workflow.StepCheck{{
 			Name:   hostname + "_status",
 			Status: statusPass,
@@ -387,7 +386,7 @@ func checkServiceStatusAny(ctx context.Context, client platform.Client, fetcher 
 	check := workflow.StepCheck{
 		Name:   hostname + "_status",
 		Status: statusFail,
-		Detail: fmt.Sprintf("expected one of [%s], got %s", strings.Join(statuses, ", "), svc.Status),
+		Detail: fmt.Sprintf("expected one of %v, got %s", statuses, svc.Status),
 	}
 	check.Recovery = ops.NonRunningRecovery(ctx, client, fetcher, projectID, hostname, svc.Status)
 	return []workflow.StepCheck{check}

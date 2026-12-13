@@ -42,7 +42,7 @@ func EvaluateSeedExpect(ctx context.Context, expect *SeedExpect, client platform
 			if svc == nil {
 				return fmt.Sprintf("service %q not found", exp.Hostname), nil
 			}
-			if len(exp.Status) > 0 && !sliceContainsString(exp.Status, svc.Status) {
+			if len(exp.Status) > 0 && !sliceContainsString(exp.Status, svc.Status.String()) {
 				return fmt.Sprintf("service %q status %q, want one of %v", exp.Hostname, svc.Status, exp.Status), nil
 			}
 		}
@@ -219,7 +219,7 @@ func SeedDeployed(ctx context.Context, client platform.Client, projectID, fixtur
 
 // SeedSettled imports the fixture, then polls ListServices until every
 // non-system service reaches a terminal status (ACTIVE/FAILED/READY_TO_DEPLOY/
-// RUNNING/STOPPED). Unlike SeedDeployed, FAILED is treated as a valid settled
+// STOPPED). Unlike SeedDeployed, FAILED is treated as a valid settled
 // state — used by recovery scenarios that intentionally seed a broken runtime
 // to test the agent's FAILED-state recovery surface.
 //
@@ -318,11 +318,11 @@ func waitAllSettled(ctx context.Context, client platform.Client, projectID strin
 	}
 }
 
-func isTerminalServiceStatus(s string) bool {
-	switch s {
+func isTerminalServiceStatus(s platform.ServiceStatus) bool {
+	//exhaustive:ignore — the decision names the service words it acts on; every other word, unknown included, takes the default.
+	switch s.Word() {
 	case platform.ServiceStatusActive,
 		platform.ServiceStatusReadyToDeploy,
-		platform.ServiceStatusRunning,
 		platform.ServiceStatusFailed,
 		platform.ServiceStatusStopped:
 		return true
@@ -348,10 +348,11 @@ func waitAllActive(ctx context.Context, client platform.Client, projectID string
 			if svc.IsSystem() {
 				continue
 			}
-			switch svc.Status {
+			//exhaustive:ignore — the decision names the service words it acts on; every other word, unknown included, takes the default.
+			switch svc.Status.Word() {
 			case platform.ServiceStatusActive:
 				continue
-			case platform.ServiceStatusFailed, "DELETING":
+			case platform.ServiceStatusFailed, platform.ServiceStatusDeleting:
 				return fmt.Errorf("service %s entered terminal status %q", svc.Name, svc.Status)
 			default:
 				allActive = false

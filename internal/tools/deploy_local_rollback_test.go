@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/zeropsio/zcp/internal/auth"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
@@ -27,9 +28,9 @@ func TestDeployLocal_AppVersionID_ReactivatesBackup(t *testing.T) {
 	t.Parallel()
 
 	mock := platform.NewMock().
-		WithServices([]platform.ServiceStack{{ID: "s1", Name: "appstage", Status: platform.ServiceStatusActive}}).
+		WithServices([]platform.ServiceStack{{ID: "s1", Name: "appstage", Status: platform.ReadServiceStatus("ACTIVE")}}).
 		WithServiceAppVersions("s1", []platform.AppVersionEvent{
-			{ID: "av-new", ServiceStackID: "s1", Status: platform.ServiceStatusActive, Sequence: 2},
+			{ID: "av-new", ServiceStackID: "s1", Status: "ACTIVE", Sequence: 2},
 			{ID: "av-old", ServiceStackID: "s1", Status: platform.BuildStatusBackup, Sequence: 1},
 		}).
 		WithRedeployAppVersionProcess(&platform.Process{ID: "proc-1", Status: platform.ProcessStatusPending, ActionName: "stack.deploy.backup"}).
@@ -52,8 +53,8 @@ func TestDeployLocal_AppVersionID_ReactivatesBackup(t *testing.T) {
 	if err := json.Unmarshal([]byte(getTextContent(t, result)), &parsed); err != nil {
 		t.Fatalf("failed to parse result: %v", err)
 	}
-	if parsed.Status != statusDeployed {
-		t.Errorf("status = %s, want %s", parsed.Status, statusDeployed)
+	if parsed.Status != platform.BuildStatusDeployed {
+		t.Errorf("status = %s, want %s", parsed.Status, platform.BuildStatusDeployed)
 	}
 	if parsed.AppVersionID != "av-old" {
 		t.Errorf("appVersionId = %q, want av-old", parsed.AppVersionID)
@@ -76,7 +77,7 @@ func TestDeployLocal_AppVersionLatest_Unchanged(t *testing.T) {
 	t.Parallel()
 
 	mock := platform.NewMock().
-		WithServices([]platform.ServiceStack{{ID: "s1", Name: "api", Status: platform.ServiceStatusReadyToDeploy}}).
+		WithServices([]platform.ServiceStack{{ID: "s1", Name: "api", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")}}).
 		WithServiceAppVersions("s1", []platform.AppVersionEvent{
 			{ID: "av-2", ServiceStackID: "s1", Status: platform.BuildStatusDeployFailed, Source: "GIT", Sequence: 2},
 		}).
@@ -102,8 +103,8 @@ func TestDeployLocal_AppVersionLatest_Unchanged(t *testing.T) {
 	if err := json.Unmarshal([]byte(getTextContent(t, result)), &parsed); err != nil {
 		t.Fatalf("failed to parse result: %v", err)
 	}
-	if parsed.Status != statusDeployed {
-		t.Errorf("status = %s, want %s", parsed.Status, statusDeployed)
+	if parsed.Status != platform.BuildStatusDeployed {
+		t.Errorf("status = %s, want %s", parsed.Status, platform.BuildStatusDeployed)
 	}
 
 	if len(mock.CapturedRedeployAppVersion) != 1 {
@@ -121,9 +122,9 @@ func TestDeployLocal_AppVersionID_ActiveRefuses(t *testing.T) {
 	t.Parallel()
 
 	mock := platform.NewMock().
-		WithServices([]platform.ServiceStack{{ID: "s1", Name: "appstage", Status: platform.ServiceStatusActive}}).
+		WithServices([]platform.ServiceStack{{ID: "s1", Name: "appstage", Status: platform.ReadServiceStatus("ACTIVE")}}).
 		WithServiceAppVersions("s1", []platform.AppVersionEvent{
-			{ID: "av-new", ServiceStackID: "s1", Status: platform.ServiceStatusActive, Sequence: 2},
+			{ID: "av-new", ServiceStackID: "s1", Status: "ACTIVE", Sequence: 2},
 			{ID: "av-old", ServiceStackID: "s1", Status: platform.BuildStatusBackup, Sequence: 1},
 		})
 
@@ -155,9 +156,9 @@ func TestDeploy_AnAlreadyActiveNewestVersionAnswersTheSameCodeAsLatestOrByID(t *
 	t.Parallel()
 	for _, appVersion := range []string{"latest", "av-new"} {
 		mock := platform.NewMock().
-			WithServices([]platform.ServiceStack{{ID: "s1", Name: "appstage", Status: platform.ServiceStatusActive}}).
+			WithServices([]platform.ServiceStack{{ID: "s1", Name: "appstage", Status: platform.ReadServiceStatus("ACTIVE")}}).
 			WithServiceAppVersions("s1", []platform.AppVersionEvent{
-				{ID: "av-new", ServiceStackID: "s1", Status: platform.ServiceStatusActive, Sequence: 2},
+				{ID: "av-new", ServiceStackID: "s1", Status: "ACTIVE", Sequence: 2},
 				{ID: "av-old", ServiceStackID: "s1", Status: platform.BuildStatusBackup, Sequence: 1},
 			})
 		authInfo := &auth.Info{Key: func() string { return "t" }, APIHost: "api.app-prg1.zerops.io", Region: "prg1"}

@@ -75,7 +75,7 @@ func imagePool(maxContainers int32, active *platform.ActiveAppVersionDigest) pla
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{
 			ServiceStackTypeVersionName: "swarm@1", ServiceStackTypeCategoryName: "USER",
 		},
-		Status:             "ACTIVE",
+		Status:             platform.ReadServiceStatus("ACTIVE"),
 		CurrentAutoscaling: &platform.CustomAutoscaling{HorizontalMinCount: 0, HorizontalMaxCount: maxContainers},
 		ActiveAppVersion:   active,
 	}

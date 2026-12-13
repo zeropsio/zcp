@@ -23,7 +23,7 @@ func TestBuildExportEnvelope_KnownTargetSingleEntryServices(t *testing.T) {
 		{
 			ID:     "svc-app",
 			Name:   "appdev",
-			Status: "ACTIVE",
+			Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{
 				ServiceStackTypeVersionName: "nodejs@22",
 			},
@@ -31,7 +31,7 @@ func TestBuildExportEnvelope_KnownTargetSingleEntryServices(t *testing.T) {
 		{
 			ID:     "svc-db",
 			Name:   "db",
-			Status: "ACTIVE",
+			Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{
 				ServiceStackTypeVersionName: "postgresql@16",
 			},
@@ -103,7 +103,7 @@ func TestBuildExportEnvelope_ServiceNotFound(t *testing.T) {
 	t.Parallel()
 
 	mock := platform.NewMock().WithServices([]platform.ServiceStack{
-		{ID: "svc-other", Name: "other", Status: "ACTIVE"},
+		{ID: "svc-other", Name: "other", Status: platform.ReadServiceStatus("ACTIVE")},
 	})
 
 	_, err := BuildExportEnvelope(
@@ -217,7 +217,7 @@ func TestSynthesize_ServiceContextFiresOnTargetService(t *testing.T) {
 				Phase:        PhaseExportActive,
 				ExportStatus: topology.ExportStatusScaffoldRequired,
 				Services: []ServiceSnapshot{
-					{Hostname: "appdev", RuntimeClass: topology.RuntimeImplicitWeb, Status: "ACTIVE"},
+					{Hostname: "appdev", RuntimeClass: topology.RuntimeImplicitWeb, Status: platform.ReadServiceStatus("ACTIVE")},
 				},
 			},
 			wantMatched: true,
@@ -228,7 +228,7 @@ func TestSynthesize_ServiceContextFiresOnTargetService(t *testing.T) {
 				Phase:        PhaseExportActive,
 				ExportStatus: topology.ExportStatusScaffoldRequired,
 				Services: []ServiceSnapshot{
-					{Hostname: "appdev", RuntimeClass: topology.RuntimeDynamic, Status: "ACTIVE"},
+					{Hostname: "appdev", RuntimeClass: topology.RuntimeDynamic, Status: platform.ReadServiceStatus("ACTIVE")},
 				},
 			},
 			wantMatched: false,
@@ -248,7 +248,7 @@ func TestSynthesize_ServiceContextFiresOnTargetService(t *testing.T) {
 				Phase:        PhaseExportActive,
 				ExportStatus: topology.ExportStatusPublishReady,
 				Services: []ServiceSnapshot{
-					{Hostname: "appdev", RuntimeClass: topology.RuntimeImplicitWeb, Status: "ACTIVE"},
+					{Hostname: "appdev", RuntimeClass: topology.RuntimeImplicitWeb, Status: platform.ReadServiceStatus("ACTIVE")},
 				},
 			},
 			wantMatched: false,

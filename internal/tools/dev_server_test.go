@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/zeropsio/zcp/internal/auth"
 	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/ops"
@@ -52,7 +53,7 @@ func TestDevServerStart_Success_EnablesSubdomainOnce(t *testing.T) {
 
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-1", Name: "appdev", ProjectID: "proj-1", Status: "ACTIVE",
+			{ID: "svc-1", Name: "appdev", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 				Ports: []platform.Port{{Port: 3000, Protocol: "tcp"}},
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{
 					ServiceStackTypeCategoryName: "USER",
@@ -68,7 +69,7 @@ func TestDevServerStart_Success_EnablesSubdomainOnce(t *testing.T) {
 			},
 		}).
 		WithProject(&platform.Project{
-			ID: "proj-1", Name: "test", Status: statusActive,
+			ID: "proj-1", Name: "test", Status: "ACTIVE",
 			SubdomainHost: "abc1.prg1.zerops.app",
 		}).
 		WithProcess(&platform.Process{
@@ -143,7 +144,7 @@ func TestDevServer_RunningOnlyWhereChecked(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := t.TempDir()
 			mock := platform.NewMock().
-				WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "appdev", ProjectID: "proj-1", Status: "ACTIVE",
+				WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "appdev", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 					Ports: []platform.Port{{Port: 3000, Protocol: "tcp"}}}}).
 				WithService(&platform.ServiceStack{ID: "svc-1", Name: "appdev", ProjectID: "proj-1"})
 			c := devservertest.NewSupervised(`{"version":1,"servers":[{"name":"appdev","port":3000,"command":"npm run start:dev","cwd":"."}]}`)
@@ -195,7 +196,7 @@ func migrationToolServer(t *testing.T, c ops.SSHDeployer, buildStatus string) (*
 		t.Fatalf("WriteServiceMeta: %v", err)
 	}
 	mock := platform.NewMock().
-		WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "appdev", ProjectID: "proj-1", Status: serviceStatusRunning,
+		WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "appdev", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "bun@1.3"}}}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
 			{ID: "av-2", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: buildStatus, Sequence: 2},
@@ -243,7 +244,7 @@ func callDevServer(t *testing.T, srv *mcp.Server, args map[string]any) devServer
 func TestDevServer_FirstStartWithoutSupervisor_MigratesIt(t *testing.T) {
 	t.Parallel()
 	c := &devservertest.Container{YAMLFile: "zerops.yml", YAML: todaysDevSetup}
-	srv, _ := migrationToolServer(t, c, statusActive)
+	srv, _ := migrationToolServer(t, c, "ACTIVE")
 
 	a := callDevServer(t, srv, map[string]any{"action": "start", "hostname": "appdev", "command": "bun --watch index.ts", "port": 3000})
 	if !a.Running || a.URL != "http://appdev:3000/" {
@@ -294,7 +295,7 @@ func TestDevServer_AStartOnASupervisorThatDoesNotAnswerIsReportedUnresponsiveAnd
 	c := devservertest.NewSupervised(`{"version":1,"servers":[{"name":"appdev","port":3000,"command":"next dev","cwd":"."}]}`)
 	c.Unresponsive = true
 	yaml := c.YAML
-	srv, _ := migrationToolServer(t, c, statusActive)
+	srv, _ := migrationToolServer(t, c, "ACTIVE")
 
 	a := callDevServer(t, srv, map[string]any{"action": "start", "hostname": "appdev"})
 	if a.Reason != "supervisor_unresponsive" || a.Running || a.MigratedToSupervisor != nil {
@@ -312,7 +313,7 @@ func TestDevServer_ACallOnAContainerThatDoesNotAnswerSSHAnswersNotAnsweringNever
 	t.Parallel()
 	c := devservertest.NewSupervised(`{"version":1,"servers":[{"name":"appdev","port":3000,"command":"next dev","cwd":"."}]}`)
 	c.Silent = true
-	srv, _ := migrationToolServer(t, c, statusActive)
+	srv, _ := migrationToolServer(t, c, "ACTIVE")
 
 	a := callDevServer(t, srv, map[string]any{"action": "status", "hostname": "appdev"})
 	if a.Reason != "supervisor_unresponsive" || !strings.Contains(a.Message, "appdev did not answer over SSH") ||
@@ -330,7 +331,7 @@ func TestDevServer_MigrationsFinalStartWithNoServerRunning_IsNotRefusedOnMemory(
 	t.Parallel()
 	c := &devservertest.Container{YAMLFile: "zerops.yml", YAML: todaysDevSetup,
 		MemMaxB: 512 << 20, MemCurrentB: 400 << 20, Crash: map[string]bool{"appdev": true}}
-	srv, _ := migrationToolServer(t, c, statusActive)
+	srv, _ := migrationToolServer(t, c, "ACTIVE")
 
 	result := callTool(t, srv, "zerops_dev_server", map[string]any{"action": "start", "hostname": "appdev", "command": "bun --watch index.ts", "port": 3000})
 	if text := getTextContent(t, result); strings.Contains(text, "Not starting") {
@@ -380,7 +381,7 @@ func TestDevServer_MigrationSaysEachPhaseAndItsTime(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		const push, afterPush = 40 * time.Millisecond, 30 * time.Millisecond
 		c := &slowContainer{Container: &devservertest.Container{YAMLFile: "zerops.yml", YAML: todaysDevSetup}, push: push, afterPush: afterPush}
-		srv, _ := migrationToolServer(t, c, statusActive)
+		srv, _ := migrationToolServer(t, c, "ACTIVE")
 		st, ct := mcp.NewInMemoryTransports()
 		ss, err := srv.Connect(t.Context(), st, nil)
 		if err != nil {
@@ -479,12 +480,12 @@ func TestDevServer_FirstStartOnAVariantBDevService_RunsTheSupervisorOnTheCodeVol
 	}
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-api", Name: "apidev", ProjectID: "proj-1", Status: serviceStatusRunning,
+			{ID: "svc-api", Name: "apidev", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "go@1"}},
-			{ID: "svc-vol", Name: "vol", ProjectID: "proj-1", Status: "RUNNING",
+			{ID: "svc-vol", Name: "vol", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "local-storage:single@1", ServiceStackTypeCategoryName: "STANDARD"}},
 		}).
-		WithAppVersionEvents([]platform.AppVersionEvent{{ID: "av-2", ProjectID: "proj-1", ServiceStackID: "svc-api", Status: statusActive, Sequence: 2}})
+		WithAppVersionEvents([]platform.AppVersionEvent{{ID: "av-2", ProjectID: "proj-1", ServiceStackID: "svc-api", Status: "ACTIVE", Sequence: 2}})
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
 	RegisterDevServer(srv, DevServerDeps{
 		Client: mock, ProjectID: "proj-1", SSH: c, StateDir: dir,
@@ -527,12 +528,12 @@ func TestDevServer_VariantBDevService_WarnsThatPoolMigrateMovesItsPair(t *testin
 	}
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-api", Name: "apidev", ProjectID: "proj-1", Status: serviceStatusRunning,
+			{ID: "svc-api", Name: "apidev", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "go@1"}},
-			{ID: "svc-vol", Name: "vol", ProjectID: "proj-1", Status: "RUNNING",
+			{ID: "svc-vol", Name: "vol", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "local-storage:single@1", ServiceStackTypeCategoryName: "STANDARD"}},
 		}).
-		WithAppVersionEvents([]platform.AppVersionEvent{{ID: "av-2", ProjectID: "proj-1", ServiceStackID: "svc-api", Status: statusActive, Sequence: 2}})
+		WithAppVersionEvents([]platform.AppVersionEvent{{ID: "av-2", ProjectID: "proj-1", ServiceStackID: "svc-api", Status: "ACTIVE", Sequence: 2}})
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
 	RegisterDevServer(srv, DevServerDeps{
 		Client: mock, ProjectID: "proj-1", SSH: c, StateDir: dir,
@@ -559,12 +560,12 @@ func TestDevServer_DeclarationOfAVariantBDevService_LivesOnTheCodeVolume(t *test
 	}
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-api", Name: "apidev", ProjectID: "proj-1", Status: serviceStatusRunning,
+			{ID: "svc-api", Name: "apidev", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "go@1"}},
-			{ID: "svc-vol", Name: "vol", ProjectID: "proj-1", Status: "RUNNING",
+			{ID: "svc-vol", Name: "vol", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "local-storage:single@1", ServiceStackTypeCategoryName: "STANDARD"}},
 		}).
-		WithAppVersionEvents([]platform.AppVersionEvent{{ID: "av-2", ProjectID: "proj-1", ServiceStackID: "svc-api", Status: statusActive, Sequence: 2}})
+		WithAppVersionEvents([]platform.AppVersionEvent{{ID: "av-2", ProjectID: "proj-1", ServiceStackID: "svc-api", Status: "ACTIVE", Sequence: 2}})
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
 	RegisterDevServer(srv, DevServerDeps{
 		Client: mock, ProjectID: "proj-1", SSH: c, StateDir: dir,
@@ -589,7 +590,7 @@ func TestDevServer_DeclarationOfAVariantBDevService_LivesOnTheCodeVolume(t *test
 func TestDevServer_MigrationRedeployFails(t *testing.T) {
 	t.Parallel()
 	c := &devservertest.Container{YAMLFile: "zerops.yaml", YAML: todaysDevSetup}
-	srv, _ := migrationToolServer(t, c, statusBuildFailed)
+	srv, _ := migrationToolServer(t, c, platform.BuildStatusBuildFailed)
 
 	a := callDevServer(t, srv, map[string]any{"action": "start", "hostname": "appdev", "command": "bun index.ts", "port": 3000})
 	if a.Running || a.Reason != reasonMigrationDeployFailed {
@@ -607,7 +608,7 @@ func TestDevServer_MigrationRedeployFails(t *testing.T) {
 func TestDevServer_MigrationWaitsForDirtyCrewCopies(t *testing.T) {
 	t.Parallel()
 	c := &devservertest.Container{YAMLFile: "zerops.yml", YAML: todaysDevSetup, DirtyCrew: []string{"ada", "bob"}}
-	srv, _ := migrationToolServer(t, c, statusActive)
+	srv, _ := migrationToolServer(t, c, "ACTIVE")
 
 	a := callDevServer(t, srv, map[string]any{"action": "start", "hostname": "appdev", "command": "bun --watch index.ts", "port": 3000})
 	if a.Running || a.Reason != reasonCrewWorkUnsaved {
@@ -632,7 +633,7 @@ func TestDevServer_MigrationNeedsADevSetup(t *testing.T) {
 	t.Parallel()
 	yml := "zerops:\n  - setup: web\n  - setup: api\n"
 	c := &devservertest.Container{YAMLFile: "zerops.yaml", YAML: yml}
-	srv, dir := migrationToolServer(t, c, statusActive)
+	srv, dir := migrationToolServer(t, c, "ACTIVE")
 	if err := workflow.WriteServiceMeta(dir, &workflow.ServiceMeta{Hostname: "appdev", Mode: topology.PlanModeDev, BootstrapSession: "s", BootstrappedAt: "2026-10-14"}); err != nil {
 		t.Fatalf("WriteServiceMeta: %v", err)
 	}
@@ -704,7 +705,7 @@ func TestDeploy_KeptDevServer_ComesBackUnderTheSupervisor(t *testing.T) {
   "apidev": {"hostname": "apidev", "command": "go run .", "port": 8080, "container": "c-2", "startedAt": "2026-10-13T10:00:00Z"}
 }`
 	for _, tc := range []struct{ tool, build string }{
-		{"zerops_deploy", statusActive}, {"zerops_deploy", statusBuildFailed}, {"zerops_deploy_batch", statusActive},
+		{"zerops_deploy", "ACTIVE"}, {"zerops_deploy", platform.BuildStatusBuildFailed}, {"zerops_deploy_batch", "ACTIVE"},
 	} {
 		build := tc.build
 		t.Run(tc.tool+" "+build, func(t *testing.T) {
@@ -730,7 +731,7 @@ func TestDeploy_KeptDevServer_ComesBackUnderTheSupervisor(t *testing.T) {
 				t.Fatal(err)
 			}
 			mock := platform.NewMock().
-				WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "appdev", ProjectID: "proj-1", Status: serviceStatusRunning,
+				WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "appdev", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 					ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "bun@1.3"}}}).
 				WithAppVersionEvents([]platform.AppVersionEvent{{ID: "av-2", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: build, Sequence: 2}})
 			c := &devservertest.Container{YAMLFile: "zerops.yml", YAML: todaysDevSetup}
@@ -757,7 +758,7 @@ func TestDeploy_KeptDevServer_ComesBackUnderTheSupervisor(t *testing.T) {
 				t.Errorf("the deploy did not carry the supervisor lines:\n%s", c.YAML)
 			}
 			after, _ := os.ReadFile(recordPath)
-			if build == statusBuildFailed {
+			if build == platform.BuildStatusBuildFailed {
 				if string(after) != record {
 					t.Errorf("a failed deploy dropped the keeper record:\n%s", after)
 				}
@@ -830,7 +831,7 @@ func TestRetireDevServerKeeper(t *testing.T) {
 // witness: internal/tools/dev_server.go | resp.Envelope = &withServers → _ = withServers
 func TestDevServer_DSTEnvelope_ResultCarriesThePartsEnvelope(t *testing.T) {
 	t.Parallel()
-	mock := platform.NewMock().WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "appdev", ProjectID: "proj-1", Status: serviceStatusRunning,
+	mock := platform.NewMock().WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "appdev", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "bun@1.3"}}})
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
 	RegisterDevServer(srv, DevServerDeps{Client: mock, ProjectID: "proj-1", StateDir: t.TempDir(),
@@ -853,12 +854,12 @@ func TestDeploy_NewVariantBDevSetup_RunsTheSupervisorOnTheCodeVolume(t *testing.
 	}
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-api", Name: "apidev", ProjectID: "proj-1", Status: serviceStatusRunning,
+			{ID: "svc-api", Name: "apidev", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "go@1"}},
-			{ID: "svc-vol", Name: "vol", ProjectID: "proj-1", Status: "RUNNING",
+			{ID: "svc-vol", Name: "vol", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "local-storage:single@1", ServiceStackTypeCategoryName: "STANDARD"}},
 		}).
-		WithAppVersionEvents([]platform.AppVersionEvent{{ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-api", Status: statusActive, Sequence: 1}})
+		WithAppVersionEvents([]platform.AppVersionEvent{{ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-api", Status: "ACTIVE", Sequence: 1}})
 	c := &devservertest.Container{YAMLFile: "zerops.yml", YAML: variantBDevSetup}
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
 	RegisterDeploySSH(srv, mock, okHTTP, "proj-1", c, &auth.Info{Key: func() string { return "t" }, APIHost: "api.app-prg1.zerops.io", Region: "prg1"},
@@ -921,14 +922,14 @@ func TestDeploy_NewDevSetup_GetsTheSupervisorLines(t *testing.T) {
 			}
 			mock := platform.NewMock().
 				WithServices([]platform.ServiceStack{
-					{ID: "svc-1", Name: "appdev", ProjectID: "proj-1", Status: serviceStatusRunning,
+					{ID: "svc-1", Name: "appdev", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 						ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "bun@1.3"}},
-					{ID: "svc-2", Name: "appstage", ProjectID: "proj-1", Status: serviceStatusRunning,
+					{ID: "svc-2", Name: "appstage", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 						ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "bun@1.3"}},
 				}).
 				WithAppVersionEvents([]platform.AppVersionEvent{
-					{ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: statusActive, Sequence: 1},
-					{ID: "av-2", ProjectID: "proj-1", ServiceStackID: "svc-2", Status: statusActive, Sequence: 1},
+					{ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: "ACTIVE", Sequence: 1},
+					{ID: "av-2", ProjectID: "proj-1", ServiceStackID: "svc-2", Status: "ACTIVE", Sequence: 1},
 				})
 			c := &devservertest.Container{YAMLFile: "zerops.yml", YAML: todaysDevSetup}
 			srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
@@ -997,9 +998,9 @@ func TestDeploy_ADeployThatFailsAfterTheSupervisorRePinStillSaysTheDevSetupChang
 		t.Fatalf("WriteServiceMeta: %v", err)
 	}
 	mock := platform.NewMock().
-		WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "appdev", ProjectID: "proj-1", Status: serviceStatusRunning,
+		WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "appdev", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "bun@1.3"}}}).
-		WithAppVersionEvents([]platform.AppVersionEvent{{ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: statusActive, Sequence: 1}})
+		WithAppVersionEvents([]platform.AppVersionEvent{{ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: "ACTIVE", Sequence: 1}})
 	pinnedSetup, _, _, err := ops.AdoptSupervisorYAML([]byte(todaysDevSetup), "dev", "appdev", older, "")
 	if err != nil {
 		t.Fatalf("AdoptSupervisorYAML: %v", err)
@@ -1037,9 +1038,9 @@ func TestDeploy_ABuildThatFailsAfterTheSupervisorRePinSaysTheNextSuccessfulDeplo
 		t.Fatalf("WriteServiceMeta: %v", err)
 	}
 	mock := platform.NewMock().
-		WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "appdev", ProjectID: "proj-1", Status: serviceStatusRunning,
+		WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "appdev", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "bun@1.3"}}}).
-		WithAppVersionEvents([]platform.AppVersionEvent{{ID: "av-2", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: statusBuildFailed, Sequence: 2}})
+		WithAppVersionEvents([]platform.AppVersionEvent{{ID: "av-2", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: platform.BuildStatusBuildFailed, Sequence: 2}})
 	pinnedSetup, _, _, err := ops.AdoptSupervisorYAML([]byte(todaysDevSetup), "dev", "appdev", older, "")
 	if err != nil {
 		t.Fatalf("AdoptSupervisorYAML: %v", err)
@@ -1055,7 +1056,7 @@ func TestDeploy_ABuildThatFailsAfterTheSupervisorRePinSaysTheNextSuccessfulDeplo
 	if err := json.Unmarshal([]byte(text), &parsed); err != nil {
 		t.Fatalf("parse %s: %v", text, err)
 	}
-	if parsed.Status != statusBuildFailed {
+	if parsed.Status != platform.BuildStatusBuildFailed {
 		t.Fatalf("status = %s, want BUILD_FAILED: %s", parsed.Status, text)
 	}
 	if want := `Before this deploy zcp re-pinned zcp-devsup in setup "dev" of zerops.yml from v9.200.0 to v9.300.0, because the supervisor on appdev (zcp-devsup v9.200.0) cannot run declaration format 1, the one zcp writes; this deploy failed, so the next successful deploy of appdev installs it. zcp committed zerops.yml on branch feat-x as a commit of its own`; !strings.HasPrefix(parsed.Message, want) {

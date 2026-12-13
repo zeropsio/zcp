@@ -18,6 +18,7 @@ import (
 	"github.com/zeropsio/zcp/internal/hq/hqtest"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/zeropsio/zcp/internal/auth"
 	"github.com/zeropsio/zcp/internal/knowledge"
 	"github.com/zeropsio/zcp/internal/ops"
@@ -398,7 +399,7 @@ func TestServer_New_LocalAutoAdopt(t *testing.T) {
 			name: "local + one runtime → local-stage",
 			rt:   runtime.Info{},
 			services: []platform.ServiceStack{{
-				ID: "s1", Name: "apistage", Status: "ACTIVE",
+				ID: "s1", Name: "apistage", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{
 					ServiceStackTypeVersionName:  "nodejs@22",
 					ServiceStackTypeCategoryName: "USER",
@@ -420,14 +421,14 @@ func TestServer_New_LocalAutoAdopt(t *testing.T) {
 			rt:   runtime.Info{},
 			services: []platform.ServiceStack{
 				{
-					ID: "s1", Name: "api", Status: "ACTIVE",
+					ID: "s1", Name: "api", Status: platform.ReadServiceStatus("ACTIVE"),
 					ServiceStackTypeInfo: platform.ServiceTypeInfo{
 						ServiceStackTypeVersionName:  "nodejs@22",
 						ServiceStackTypeCategoryName: "USER",
 					},
 				},
 				{
-					ID: "s2", Name: "web", Status: "ACTIVE",
+					ID: "s2", Name: "web", Status: platform.ReadServiceStatus("ACTIVE"),
 					ServiceStackTypeInfo: platform.ServiceTypeInfo{
 						ServiceStackTypeVersionName:  "nodejs@22",
 						ServiceStackTypeCategoryName: "USER",
@@ -441,7 +442,7 @@ func TestServer_New_LocalAutoAdopt(t *testing.T) {
 			name: "container env → no adoption",
 			rt:   runtime.Info{InContainer: true, ServiceName: "zcp"},
 			services: []platform.ServiceStack{{
-				ID: "s1", Name: "apistage", Status: "ACTIVE",
+				ID: "s1", Name: "apistage", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{
 					ServiceStackTypeVersionName:  "nodejs@22",
 					ServiceStackTypeCategoryName: "USER",

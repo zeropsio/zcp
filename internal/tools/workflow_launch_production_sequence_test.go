@@ -114,7 +114,7 @@ func TestHandleLaunchProduction_FullSequence_HappyPath(t *testing.T) {
 					ServiceStackTypeVersionName:  "nodejs@22",
 					ServiceStackTypeCategoryName: "USER",
 				},
-				Status: "ACTIVE",
+				Status: platform.ReadServiceStatus("ACTIVE"),
 				Mode:   "NON_HA",
 			},
 		}).
@@ -309,7 +309,7 @@ func TestHandleLaunchProduction_PipelineConfigured_OmitsBlocker(t *testing.T) {
 					ServiceStackTypeVersionName:  "nodejs@22",
 					ServiceStackTypeCategoryName: "USER",
 				},
-				Status: "ACTIVE",
+				Status: platform.ReadServiceStatus("ACTIVE"),
 				Mode:   "NON_HA",
 			},
 		})
@@ -371,7 +371,7 @@ func TestHandleLaunchProduction_PipelineSkipFlag_NoBlocker(t *testing.T) {
 					ServiceStackTypeVersionName:  "nodejs@22",
 					ServiceStackTypeCategoryName: "USER",
 				},
-				Status: "ACTIVE",
+				Status: platform.ReadServiceStatus("ACTIVE"),
 				Mode:   "NON_HA",
 			},
 		})
@@ -456,7 +456,7 @@ func TestHandleLaunchProduction_ResumeRefreshesPipeline(t *testing.T) {
 					ServiceStackTypeVersionName:  "nodejs@22",
 					ServiceStackTypeCategoryName: "USER",
 				},
-				Status: "ACTIVE",
+				Status: platform.ReadServiceStatus("ACTIVE"),
 				Mode:   "NON_HA",
 			},
 		})
@@ -557,7 +557,7 @@ func TestHandleLaunchProduction_FullSequence_ProcessFailedTransitionsToFailed(t 
 					ServiceStackTypeVersionName:  "nodejs@22",
 					ServiceStackTypeCategoryName: "USER",
 				},
-				Status: "ACTIVE",
+				Status: platform.ReadServiceStatus("ACTIVE"),
 			},
 		})
 
@@ -658,7 +658,7 @@ func TestHandleLaunchProduction_AMateRefusesBeforeAnyStep(t *testing.T) {
 						ServiceStackTypeVersionName:  "nodejs@22",
 						ServiceStackTypeCategoryName: "USER",
 					},
-					Status: "ACTIVE", Mode: "NON_HA",
+					Status: platform.ReadServiceStatus("ACTIVE"), Mode: "NON_HA",
 				}}).
 				WithProjectEnv([]platform.ProjectEnvVar{{Key: "LOG_LEVEL", Content: "info"}})
 			ssh := &countingLaunchSSH{launchSSHStub: launchSSHStub{responses: map[string]string{

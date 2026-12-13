@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/zeropsio/zcp/internal/auth"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
@@ -45,7 +46,7 @@ func TestDeploySSH_AppVersionLatest_SkipsSourceAndRedeploys(t *testing.T) {
 	t.Parallel()
 
 	mock := platform.NewMock().
-		WithServices([]platform.ServiceStack{{ID: "s1", Name: "api", Status: platform.ServiceStatusReadyToDeploy}}).
+		WithServices([]platform.ServiceStack{{ID: "s1", Name: "api", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")}}).
 		WithServiceAppVersions("s1", []platform.AppVersionEvent{
 			{ID: "av-2", ServiceStackID: "s1", Status: platform.BuildStatusDeployFailed, Source: "GIT", Sequence: 2},
 		}).
@@ -77,8 +78,8 @@ func TestDeploySSH_AppVersionLatest_SkipsSourceAndRedeploys(t *testing.T) {
 	if err := json.Unmarshal([]byte(getTextContent(t, result)), &parsed); err != nil {
 		t.Fatalf("failed to parse result: %v", err)
 	}
-	if parsed.Status != statusDeployed {
-		t.Errorf("status = %s, want %s", parsed.Status, statusDeployed)
+	if parsed.Status != platform.BuildStatusDeployed {
+		t.Errorf("status = %s, want %s", parsed.Status, platform.BuildStatusDeployed)
 	}
 	if parsed.TargetService != "api" {
 		t.Errorf("targetService = %q, want api", parsed.TargetService)

@@ -435,13 +435,13 @@ const (
 const SwarmReasonHeldByOther = "held-by-other"
 
 // SwarmContainerActive is the status of a running container
-// (SwarmContainer.Status), the platform's own ACTIVE.
-const SwarmContainerActive = ServiceStatusActive
+// (SwarmContainer.Status), as the orchestrator spells it.
+const SwarmContainerActive = "ACTIVE"
 
-// SwarmContainerStopped is the status of a stopped container, the platform's
-// own STOPPED: with lockState reserved it is a container its holder stopped
+// SwarmContainerStopped is the status of a stopped container, as the
+// orchestrator spells it: with lockState reserved it is a container its holder stopped
 // and keeps.
-const SwarmContainerStopped = ServiceStatusStopped
+const SwarmContainerStopped = "STOPPED"
 
 // SwarmReasonContainersPreparing is the SwarmError.Reason of an acquire
 // refused because free containers are still being created (a create in

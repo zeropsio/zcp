@@ -127,7 +127,7 @@ func TestLaunchBundle_ServiceUserEnv_CarriedNotYamlBaked(t *testing.T) {
 			ServiceStackTypeVersionName:  "php-apache@8.4",
 			ServiceStackTypeCategoryName: "USER",
 		},
-		Status:           "ACTIVE",
+		Status:           platform.ReadServiceStatus("ACTIVE"),
 		Mode:             "NON_HA",
 		ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: "av-appdev"},
 	}

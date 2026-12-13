@@ -87,10 +87,10 @@ func TestGroupRecipe_SchemaUnavailable_ReportsUnavailableWithoutProposal(t *test
 // flipRecipeClient keeps the real nested storage/scaling shape on the proposal path.
 func flipRecipeClient(searchRAM float64) *platform.Mock {
 	services := []platform.ServiceStack{
-		{ID: "svc-appdev", Name: "appdev", Status: "ACTIVE", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "ubuntu/nodejs@24", ServiceStackTypeCategoryName: "USER"}, CustomAutoscaling: &platform.CustomAutoscaling{CPUMode: "SHARED", MinCPU: 1, MaxCPU: 8, MinRAM: 0.125, MaxRAM: 48}},
-		{ID: "svc-appstage", Name: "appstage", Status: "ACTIVE", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "ubuntu/nodejs@24", ServiceStackTypeCategoryName: "USER"}, CustomAutoscaling: &platform.CustomAutoscaling{CPUMode: "SHARED", MinCPU: 1, MaxCPU: 8, MinRAM: 0.125, MaxRAM: 48}},
-		{ID: "svc-storage", Name: "storage", Status: "ACTIVE", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "object-storage", ServiceStackTypeCategoryName: "USER"}},
-		{ID: "svc-search", Name: "search", Status: "ACTIVE", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "meilisearch:single@1.44", ServiceStackTypeCategoryName: "USER"}, CustomAutoscaling: &platform.CustomAutoscaling{CPUMode: "SHARED", MinCPU: 1, MaxCPU: 8, MinRAM: searchRAM, MaxRAM: 48, MinFreeRAMGB: 1}},
+		{ID: "svc-appdev", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "ubuntu/nodejs@24", ServiceStackTypeCategoryName: "USER"}, CustomAutoscaling: &platform.CustomAutoscaling{CPUMode: "SHARED", MinCPU: 1, MaxCPU: 8, MinRAM: 0.125, MaxRAM: 48}},
+		{ID: "svc-appstage", Name: "appstage", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "ubuntu/nodejs@24", ServiceStackTypeCategoryName: "USER"}, CustomAutoscaling: &platform.CustomAutoscaling{CPUMode: "SHARED", MinCPU: 1, MaxCPU: 8, MinRAM: 0.125, MaxRAM: 48}},
+		{ID: "svc-storage", Name: "storage", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "object-storage", ServiceStackTypeCategoryName: "USER"}},
+		{ID: "svc-search", Name: "search", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "meilisearch:single@1.44", ServiceStackTypeCategoryName: "USER"}, CustomAutoscaling: &platform.CustomAutoscaling{CPUMode: "SHARED", MinCPU: 1, MaxCPU: 8, MinRAM: searchRAM, MaxRAM: 48, MinFreeRAMGB: 1}},
 	}
 	return platform.NewMock().WithProject(&platform.Project{ID: labMate, Name: "flip.studio", Status: "ACTIVE"}).WithServicesDirect(services).WithServices(services).
 		WithServiceEnv("svc-storage", []platform.ServiceEnvVar{{Key: "quotaGBytes", Content: "1"}}).

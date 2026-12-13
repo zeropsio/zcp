@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/zeropsio/zcp/internal/auth"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/ops/git"
@@ -31,10 +32,6 @@ import (
 //     action is the same as a start failure
 //     (review prepareCommands / initCommands,
 //     not the build pipeline).
-//   - READY_TO_DEPLOY         — deploy ran but the container didn't
-//     transition past READY (no start command,
-//     port binding wrong, healthCheck flapping).
-//     FailureClassStart.
 //   - DEPLOY_FAILED           — generic deploy-stage failure (runtime
 //     init / startup). FailureClassStart so
 //     the LLM gets actionable wording in
@@ -45,9 +42,9 @@ import (
 // carries the raw status string so the LLM has the diagnostic content.
 func classifyDeployStatus(status string) topology.FailureClass {
 	switch status {
-	case statusBuildFailed:
+	case platform.BuildStatusBuildFailed:
 		return topology.FailureClassBuild
-	case statusPreparingRuntimeFailed, serviceStatusReadyToDeploy, statusDeployFailed:
+	case platform.BuildStatusPreparingRuntimeFail, platform.BuildStatusDeployFailed:
 		return topology.FailureClassStart
 	default:
 		return topology.FailureClassOther
@@ -142,7 +139,7 @@ func runAppVersionRedeploy(
 	result.Mode = mode
 
 	switch {
-	case result.Status == statusDeployed:
+	case result.Status == platform.BuildStatusDeployed:
 		attempt.SucceededAt = time.Now().UTC().Format(time.RFC3339)
 		ensurePublicAccess(ctx, client, httpClient, projectID, stateDir, targetService, result)
 	case result.TimedOut:
@@ -612,18 +609,18 @@ func runDeploySSHZCLIPush(
 	// L1 break-glass aftermath: a direct deploy on a push-delivering
 	// pair that shipped what the repo lacks leaves the container ahead of
 	// it — flag the standing reconcile push (spec-git-delivery-target §1.1).
-	if result.Status == statusDeployed && !toPool {
+	if result.Status == platform.BuildStatusDeployed && !toPool {
 		if warn := repoDeliveryDivergenceWarning(ctx, stateDir, input.TargetService, sshShipped(sshDeployer, input, result)); warn != "" {
 			result.Warnings = append(result.Warnings, warn)
 		}
 	}
 
 	switch {
-	case result != nil && result.Status == statusDeployed && toPool:
+	case result != nil && result.Status == platform.BuildStatusDeployed && toPool:
 		// The pool is no app runtime (PS-1/PS-2): no public access is decided
 		// on it, no dev server asked for, no code volume filled.
 		attempt.SucceededAt = time.Now().UTC().Format(time.RFC3339)
-	case result != nil && result.Status == statusDeployed:
+	case result != nil && result.Status == platform.BuildStatusDeployed:
 		attempt.SucceededAt = time.Now().UTC().Format(time.RFC3339)
 		// Plan 2: activate L7 subdomain for dev/stage/simple/standard/
 		// local-stage modes on first deploy (idempotent via ops.Subdomain's
@@ -703,7 +700,7 @@ func pollTriggeredDeploy(
 // Releasing and acquiring again can hand back the same outdated container,
 // so only the rollout puts free containers on this version.
 func sayPoolImageOnly(result *ops.DeployResult, pool, lease string) {
-	if result.Status != statusDeployed {
+	if result.Status != platform.BuildStatusDeployed {
 		return
 	}
 	result.Message = fmt.Sprintf("Built appVersion %s for pool %s%s.", result.AppVersionID, pool, ops.PoolDeployNote(pool, lease))

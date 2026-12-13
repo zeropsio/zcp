@@ -33,7 +33,7 @@ flowchart LR
     style Meta fill:#dfd,stroke:#0a0
 ```
 
-**Phase 1 — Infrastructure** (Option A since v8.100+): Bootstrap creates new services (or adoption registers existing ones) and writes an evidence file (ServiceMeta). Services come up with `startWithoutCode: true` so dev containers reach RUNNING with empty filesystems; managed dependencies reach RUNNING/ACTIVE. **No application code, no `zerops.yaml`, no first deploy.** Phase 1 answers: "are the services provisioned, mounted, and discoverable?"
+**Phase 1 — Infrastructure** (Option A since v8.100+): Bootstrap creates new services (or adoption registers existing ones) and writes an evidence file (ServiceMeta). Services come up with `startWithoutCode: true` so dev containers reach ACTIVE with empty filesystems; managed dependencies reach ACTIVE (Zerops sends no RUNNING service status; a word outside its list reads as unknown, never as live). **No application code, no `zerops.yaml`, no first deploy.** Phase 1 answers: "are the services provisioned, mounted, and discoverable?"
 
 **Phase 2 — Development**: Develop flow covers ALL code work on the service AND the first deploy — scaffold `zerops.yaml`, write the user's actual application, deploy, verify, iterate. CloseDeployMode + GitPushState + BuildIntegration are always read fresh from ServiceMeta; `develop-strategy-review` prompts the close-mode DECISION as soon as it is `unset` — even before the first deploy (B5), since the decision is deploy-state-independent and gates the whole session's auto-close.
 
@@ -507,7 +507,7 @@ reference for reachability and export/launch analysis.
 | `maxContainers` | `1` | omit | omit |
 | `enableSubdomainAccess` | `true` | `true` | `true` |
 
-**Expected states**: dev → RUNNING, stage → READY_TO_DEPLOY, managed → RUNNING/ACTIVE.
+**Expected states**: dev → ACTIVE, stage → READY_TO_DEPLOY, managed → ACTIVE.
 
 **On completion (container env)** — `action="complete" step="provision"` triggers `autoMountTargets` (`internal/tools/workflow_bootstrap.go`) which runs per runtime target in `plan.Targets`:
 

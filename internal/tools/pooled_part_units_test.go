@@ -294,7 +294,7 @@ func TestPooledPlan_PPStage_BirthAndProvisionAgreeOnStageType(t *testing.T) {
 			for _, svc := range imported.Services {
 				types[svc.Hostname] = svc.Type
 				live = append(live, platform.ServiceStack{
-					Name: svc.Hostname, Status: serviceStatusRunning,
+					Name: svc.Hostname, Status: platform.ReadServiceStatus("ACTIVE"),
 					ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: svc.Type},
 				})
 			}
@@ -325,7 +325,7 @@ func TestPooledPlan_PPStage_BirthAndProvisionAgreeOnStageType(t *testing.T) {
 func TestPooledPlan_PPPoolScale_NewPoolTakesItsSiblingsScale(t *testing.T) {
 	t.Parallel()
 	pool := func(id, name, typ string, minCPU int32, minRAM, maxRAM float64) platform.ServiceStack {
-		return platform.ServiceStack{ID: id, Name: name, Status: serviceStatusRunning,
+		return platform.ServiceStack{ID: id, Name: name, Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: typ},
 			CustomAutoscaling: &platform.CustomAutoscaling{HorizontalMaxCount: 3, CPUMode: "SHARED",
 				MinCPU: minCPU, MaxCPU: 8, MinRAM: minRAM, MaxRAM: maxRAM, MinDisk: 1, MaxDisk: 250}}
@@ -442,7 +442,7 @@ func TestPooledPlan_PPDepShape_ObjectStorageTakesNoMode(t *testing.T) {
 func TestPooledPlan_PPDeps_BirthImportsThePlansNewServices(t *testing.T) {
 	t.Parallel()
 	client := platform.NewMock().WithImportResult(&platform.ImportResult{}).WithServices([]platform.ServiceStack{
-		{ID: "c1", Name: "cache", Status: serviceStatusRunning, ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "valkey@7.2"}},
+		{ID: "c1", Name: "cache", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "valkey@7.2"}},
 	})
 	birth := pooledBirth{d: standupDeps{batch: batchDeployer{client: client, projectID: "p1", rtInfo: runtime.Info{ServiceName: "zcp"}}}}
 	deps := []workflow.Dependency{

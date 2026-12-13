@@ -11,7 +11,7 @@ import (
 
 func poolSandboxStack(id, name, typ, category string) platform.ServiceStack {
 	return platform.ServiceStack{
-		ID: id, Name: name, Status: "ACTIVE",
+		ID: id, Name: name, Status: platform.ReadServiceStatus("ACTIVE"),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{
 			ServiceStackTypeVersionName:  typ,
 			ServiceStackTypeCategoryName: category,

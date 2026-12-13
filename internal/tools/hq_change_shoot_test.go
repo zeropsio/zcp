@@ -184,7 +184,7 @@ func TestDescribe_HCShootPushed_ADevServiceAtTheDraftsPushedHeadServesItOnAnyBra
 			defer ops.OverrideBrowserRunnerForTest(runner)()
 			d := previewTestDeps(t)
 			writeDraftState(t, &d, "code")
-			apidev := platform.ServiceStack{ID: "svc-apidev", Name: "apidev", ProjectID: "project", Status: platform.ServiceStatusActive,
+			apidev := platform.ServiceStack{ID: "svc-apidev", Name: "apidev", ProjectID: "project", Status: platform.ReadServiceStatus("ACTIVE"),
 				SubdomainAccess: true, Ports: []platform.Port{{Port: 3000, HTTPSupport: true}}}
 			client := platform.NewMock().WithProject(&platform.Project{ID: "project", SubdomainHost: "abc1.prg1.zerops.app"}).
 				WithServices([]platform.ServiceStack{apidev}).WithService(&apidev)

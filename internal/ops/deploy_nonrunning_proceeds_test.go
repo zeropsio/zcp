@@ -24,7 +24,7 @@ func TestDeployLocal_FailedTargetProceeds(t *testing.T) {
 				ID:                   "svc-1",
 				Name:                 "app",
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"},
-				Status:               platform.ServiceStatusFailed,
+				Status:               platform.ReadServiceStatus("FAILED"),
 			},
 		})
 
@@ -52,7 +52,7 @@ func TestDeployLocal_ReadyToDeployFreshProceeds(t *testing.T) {
 				ID:                   "svc-1",
 				Name:                 "app",
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"},
-				Status:               platform.ServiceStatusReadyToDeploy,
+				Status:               platform.ReadServiceStatus("READY_TO_DEPLOY"),
 			},
 		})
 
@@ -84,7 +84,7 @@ func TestDeployLocal_ReadyToDeployAfterFailureProceeds(t *testing.T) {
 				ID:                   "svc-1",
 				Name:                 "app",
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"},
-				Status:               platform.ServiceStatusReadyToDeploy,
+				Status:               platform.ReadServiceStatus("READY_TO_DEPLOY"),
 			},
 		}).
 		WithAppVersionEvents([]platform.AppVersionEvent{

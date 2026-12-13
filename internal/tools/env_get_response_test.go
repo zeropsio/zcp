@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 )
@@ -31,9 +32,9 @@ func TestEnvGet_ResponseStructurallyExcludesAdoptionState(t *testing.T) {
 	t.Parallel()
 
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: statusActive}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: "ACTIVE"}).
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-1", Name: "db", Status: statusActive, ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql@17", ServiceStackTypeCategoryName: "USER"}},
+			{ID: "svc-1", Name: "db", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql@17", ServiceStackTypeCategoryName: "USER"}},
 		}).
 		WithServiceEnv("svc-1", []platform.ServiceEnvVar{
 			{Key: "hostname", Content: "db"},
@@ -102,7 +103,7 @@ func TestEnvGet_ResponseStructurallyExcludesAdoptionState(t *testing.T) {
 func TestEnvGet_ProjectScope_ReturnsProjectEnvs(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: statusActive}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: "ACTIVE"}).
 		WithProjectEnv([]platform.ProjectEnvVar{
 			{ID: "pe1", Key: "APP_KEY", Content: "base64:fakekey"},
 			{ID: "pe2", Key: "API_BASE", Content: "https://api.example/"},
@@ -165,7 +166,7 @@ func TestProjectEnvGetResponse_PreservesWarnings(t *testing.T) {
 	t.Parallel()
 	in := &ops.DiscoverResult{
 		Services: []ops.ServiceInfo{
-			{Hostname: "db", ServiceID: "svc-1", Type: "postgresql@17", Status: statusActive,
+			{Hostname: "db", ServiceID: "svc-1", Type: "postgresql@17", Status: platform.ReadServiceStatus("ACTIVE"),
 				Envs: []map[string]any{{"key": "hostname", "value": "db"}}},
 		},
 		Warnings: []string{"env fetch for db failed: timeout"},

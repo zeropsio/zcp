@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 )
@@ -14,9 +15,9 @@ import (
 func TestDiscoverTool_Basic(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: statusActive}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: "ACTIVE"}).
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-1", Name: "api", Status: statusActive, ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@20"}},
+			{ID: "svc-1", Name: "api", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@20"}},
 		})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
@@ -43,10 +44,10 @@ func TestDiscoverTool_Basic(t *testing.T) {
 func TestDiscoverTool_WithService(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: statusActive}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: "ACTIVE"}).
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-1", Name: "api", Status: statusActive, ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@20"}},
-			{ID: "svc-2", Name: "db", Status: statusActive, ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql@16"}},
+			{ID: "svc-1", Name: "api", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@20"}},
+			{ID: "svc-2", Name: "db", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql@16"}},
 		})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
@@ -73,9 +74,9 @@ func TestDiscoverTool_WithService(t *testing.T) {
 func TestDiscoverTool_WithEnvs(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: statusActive}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: "ACTIVE"}).
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-1", Name: "api", Status: statusActive, ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@20"}},
+			{ID: "svc-1", Name: "api", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@20"}},
 		}).
 		WithServiceEnv("svc-1", []platform.ServiceEnvVar{{Key: "PORT", Content: "3000"}})
 
@@ -106,9 +107,9 @@ func TestDiscoverTool_WithEnvs(t *testing.T) {
 func TestDiscoverTool_StringifiedBool(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: statusActive}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: "ACTIVE"}).
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-1", Name: "api", Status: statusActive, ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@20"}},
+			{ID: "svc-1", Name: "api", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@20"}},
 		}).
 		WithServiceEnv("svc-1", []platform.ServiceEnvVar{{Key: "PORT", Content: "3000"}})
 
@@ -153,9 +154,9 @@ func TestDiscoverTool_StringifiedBool(t *testing.T) {
 func TestDiscoverTool_BogusStringBoolRejected(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: statusActive}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: "ACTIVE"}).
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-1", Name: "api", Status: statusActive, ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@20"}},
+			{ID: "svc-1", Name: "api", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@20"}},
 		})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
@@ -170,7 +171,7 @@ func TestDiscoverTool_BogusStringBoolRejected(t *testing.T) {
 func TestDiscoverTool_ServiceNotFound(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: statusActive}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: "ACTIVE"}).
 		WithServices([]platform.ServiceStack{})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
@@ -186,9 +187,9 @@ func TestDiscoverTool_ServiceNotFound(t *testing.T) {
 func TestDiscoverTool_EnvRefAnnotation(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: statusActive}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: "ACTIVE"}).
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-1", Name: "api", Status: statusActive, ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@20"}},
+			{ID: "svc-1", Name: "api", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@20"}},
 		}).
 		WithServiceEnv("svc-1", []platform.ServiceEnvVar{
 			{Key: "PORT", Content: "3000"},

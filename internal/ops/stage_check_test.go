@@ -24,9 +24,9 @@ func TestLeaseRelease_LPCheckEnd_TheReleaseDeletesItsLeasesStageCheck(t *testing
 		t.Fatal(err)
 	}
 	mock.WithServices(append(services,
-		platform.ServiceStack{ID: "svc-3", Name: "devpool3abcdchk", Status: "ACTIVE", ServiceStackTypeInfo: node},
-		platform.ServiceStack{ID: "svc-5", Name: "devpool3wxyzchk", Status: "ACTIVE", ServiceStackTypeInfo: node},
-		platform.ServiceStack{ID: "svc-4", Name: "devpool4efghchk", Status: "ACTIVE", ServiceStackTypeInfo: node},
+		platform.ServiceStack{ID: "svc-3", Name: "devpool3abcdchk", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: node},
+		platform.ServiceStack{ID: "svc-5", Name: "devpool3wxyzchk", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: node},
+		platform.ServiceStack{ID: "svc-4", Name: "devpool4efghchk", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: node},
 	)).
 		WithServiceEnv("svc-3", []platform.ServiceEnvVar{{Key: StageCheckMarkKey, Content: "devpool-3"}}).
 		WithServiceEnv("svc-5", []platform.ServiceEnvVar{{Key: StageCheckMarkKey, Content: "devpool-3"}}).
@@ -53,7 +53,7 @@ func TestLeaseRelease_LPCheckEnd_TheReleaseDeletesItsLeasesStageCheck(t *testing
 // witness: internal/ops/stage_check.go | if _, err := FindService(services, host); err != nil { → if true {
 func TestStageCheckName_MDCheckIDAgain_ARepeatedIDIsDrawnAgain(t *testing.T) {
 	t.Parallel()
-	services := []platform.ServiceStack{{ID: "svc-old", Name: "webpool3abcdchk", Status: platform.ServiceStatusServiceDeleting}}
+	services := []platform.ServiceStack{{ID: "svc-old", Name: "webpool3abcdchk", Status: platform.ReadServiceStatus("SERVICE_DELETING")}}
 	ids := []string{"abcd", "efgh"}
 	next := func() string {
 		id := ids[0]

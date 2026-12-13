@@ -62,7 +62,7 @@ func TestHandleBootstrapComplete_AdoptProvisionComplete_CarriesRepoBlock(t *test
 		{
 			ID:                   "svc-app",
 			Name:                 "appdev",
-			Status:               serviceStatusRunning,
+			Status:               platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"},
 			ActiveAppVersion:     &platform.ActiveAppVersionDigest{ID: "av-1"},
 		},
@@ -121,7 +121,7 @@ func TestHandleBootstrapComplete_ClassicProvisionComplete_CarriesNoRepoBlock(t *
 	})
 
 	mock := platform.NewMock().WithServices([]platform.ServiceStack{
-		{ID: "svc-app", Name: "appdev", Status: serviceStatusRunning, ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
+		{ID: "svc-app", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
 	})
 	mounter := &mountRecorder{}
 	ssh := &sshRecorder{}

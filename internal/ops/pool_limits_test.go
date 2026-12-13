@@ -292,11 +292,11 @@ func poolStatusFixture(t *testing.T, searchStatus, directStatus string) *leaseFi
 	t.Helper()
 	fx := newLeaseFixture(t)
 	pool := platform.ServiceStack{
-		ID: "svc-pool", Name: testPoolHost, Status: searchStatus,
+		ID: "svc-pool", Name: testPoolHost, Status: platform.ReadServiceStatus(searchStatus),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1", ServiceStackTypeCategoryName: "USER"},
 	}
 	direct := pool
-	direct.Status = directStatus
+	direct.Status = platform.ReadServiceStatus(directStatus)
 	fx.deps.Client = platform.NewMock().
 		WithProject(&platform.Project{ID: "p1", Name: "proj"}).
 		WithServices([]platform.ServiceStack{pool}).
@@ -417,7 +417,7 @@ func multiPoolFixture(t *testing.T) *leaseFixture {
 	t.Helper()
 	fx := newLeaseFixture(t)
 	pool := func(id, name, status string) platform.ServiceStack {
-		return platform.ServiceStack{ID: id, Name: name, Status: status,
+		return platform.ServiceStack{ID: id, Name: name, Status: platform.ReadServiceStatus(status),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1", ServiceStackTypeCategoryName: "USER"}}
 	}
 	token := []platform.ServiceEnvVar{{Key: "API_TOKEN", Content: testPoolToken, Sensitive: true}}
@@ -494,7 +494,7 @@ func shrinkPoolClient(curMax int32) *scaleCaptureClient {
 	return &scaleCaptureClient{Mock: platform.NewMock().
 		WithProject(&platform.Project{ID: "p1", Name: "proj"}).
 		WithServices([]platform.ServiceStack{{
-			ID: "svc-pool", Name: testPoolHost, ProjectID: "p1", Status: "ACTIVE",
+			ID: "svc-pool", Name: testPoolHost, ProjectID: "p1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1", ServiceStackTypeCategoryName: "USER"},
 			CustomAutoscaling:    &platform.CustomAutoscaling{HorizontalMinCount: 0, HorizontalMaxCount: curMax},
 		}}).

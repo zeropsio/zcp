@@ -67,7 +67,7 @@ func autoEnableTestMockWithType(t *testing.T, subdomainOn bool, typeVersion stri
 		WithServices([]platform.ServiceStack{svc}).
 		WithService(&svc).
 		WithProject(&platform.Project{
-			ID: "proj-1", Name: "test", Status: statusActive,
+			ID: "proj-1", Name: "test", Status: "ACTIVE",
 			SubdomainHost: "abc1.prg1.zerops.app",
 		}).
 		WithProcess(&platform.Process{
@@ -93,7 +93,7 @@ func systemStackMock(t *testing.T, category string) *platform.Mock {
 		WithServices([]platform.ServiceStack{svc}).
 		WithService(&svc).
 		WithProject(&platform.Project{
-			ID: "proj-1", Name: "test", Status: statusActive,
+			ID: "proj-1", Name: "test", Status: "ACTIVE",
 			SubdomainHost: "abc1.prg1.zerops.app",
 		})
 }
@@ -609,7 +609,7 @@ func TestEnsurePublicAccess_StageCrossDeploy_EnablesForStage(t *testing.T) {
 		}).
 		WithService(&stageSvc).
 		WithProject(&platform.Project{
-			ID: "proj-1", Name: "test", Status: statusActive,
+			ID: "proj-1", Name: "test", Status: "ACTIVE",
 			SubdomainHost: "abc1.prg1.zerops.app",
 		}).
 		WithProcess(&platform.Process{

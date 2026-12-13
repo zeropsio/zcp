@@ -337,7 +337,7 @@ func TestBehavioralOutcome_RequiredFalseAssertion_Failed(t *testing.T) { // non-
 	h.writeClaudeScript(t, defaultFakeClaudeDone)
 	t.Setenv("RETRO_MARKER", filepath.Join(h.root, "retro-marker"))
 	scenarioPath := h.writeScenario(t, requiredExpectedAppScenario("required-false-assertion"))
-	mock := platform.NewMock().WithServicesDirect([]platform.ServiceStack{{ID: "app-1", Name: "app", Status: "FAILED"}})
+	mock := platform.NewMock().WithServicesDirect([]platform.ServiceStack{{ID: "app-1", Name: "app", Status: platform.ReadServiceStatus("FAILED")}})
 	cfg := h.config()
 	cfg.Capture = &capture.Connection{CaptureID: "owned", ProxyURL: "http://127.0.0.1:1", SessionDir: t.TempDir()}
 	cfg.CaptureOwned = true
@@ -439,7 +439,7 @@ func TestBehavioralOutcome_SimulatorOrLiveProcessUnsettled_NotPassed(t *testing.
 	scenarioPath := h.writeScenario(t, requiredExpectedAppScenario("required-unsettled"))
 
 	mock := platform.NewMock().
-		WithServicesDirect([]platform.ServiceStack{{ID: "app-1", Name: "app", Status: "ACTIVE"}}).
+		WithServicesDirect([]platform.ServiceStack{{ID: "app-1", Name: "app", Status: platform.ReadServiceStatus("ACTIVE")}}).
 		WithProjectProcesses([]platform.Process{
 			{ID: "p-live", ActionName: "stack.build", Status: platform.ProcessStatusRunning, Created: time.Now().Add(time.Minute).Format(time.RFC3339)},
 		})
@@ -483,7 +483,7 @@ func TestBehavioralOutcome_TaskEndPrecedesRetrospective_Frozen(t *testing.T) { /
 	h.writeClaudeScript(t, defaultFakeClaudeDone)
 	scenarioPath := h.writeScenario(t, requiredExpectedAppScenario("required-order"))
 
-	client := &orderProbeClient{Mock: platform.NewMock().WithServicesDirect([]platform.ServiceStack{{ID: "app-1", Name: "app", Status: "ACTIVE"}}), retroMarker: retroMarker}
+	client := &orderProbeClient{Mock: platform.NewMock().WithServicesDirect([]platform.ServiceStack{{ID: "app-1", Name: "app", Status: platform.ReadServiceStatus("ACTIVE")}}), retroMarker: retroMarker}
 	cfg := h.config()
 	cfg.Capture = &capture.Connection{CaptureID: "owned", ProxyURL: "http://127.0.0.1:1", SessionDir: t.TempDir()}
 	cfg.CaptureOwned = true
@@ -549,7 +549,7 @@ printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"session_id
 `
 	h.writeClaudeScript(t, script)
 	scenarioPath := h.writeScenario(t, requiredExpectedAppScenario("required-retro-fails"))
-	mock := platform.NewMock().WithServicesDirect([]platform.ServiceStack{{ID: "app-1", Name: "app", Status: "ACTIVE"}})
+	mock := platform.NewMock().WithServicesDirect([]platform.ServiceStack{{ID: "app-1", Name: "app", Status: platform.ReadServiceStatus("ACTIVE")}})
 	cfg := h.config()
 	cfg.Capture = &capture.Connection{CaptureID: "owned", ProxyURL: "http://127.0.0.1:1", SessionDir: t.TempDir()}
 	cfg.CaptureOwned = true
@@ -604,7 +604,7 @@ func TestBehavioralOutcome_PersistenceFailure_RetainsEvidenceAndNoCleanup(t *tes
 	h.writeClaudeScript(t, defaultFakeClaudeDone)
 	t.Setenv("RETRO_MARKER", filepath.Join(h.root, "retro-marker"))
 	scenarioPath := h.writeScenario(t, requiredExpectedAppScenario("required-persist-fails"))
-	mock := platform.NewMock().WithServicesDirect([]platform.ServiceStack{{ID: "app-1", Name: "app", Status: "ACTIVE"}})
+	mock := platform.NewMock().WithServicesDirect([]platform.ServiceStack{{ID: "app-1", Name: "app", Status: platform.ReadServiceStatus("ACTIVE")}})
 	cfg := h.config()
 	cfg.Capture = &capture.Connection{CaptureID: "owned", ProxyURL: "http://127.0.0.1:1", SessionDir: t.TempDir()}
 	cfg.CaptureOwned = true
@@ -668,8 +668,8 @@ Finish the offline fixture application.
 `
 	scenarioPath := h.writeScenario(t, scenario)
 	client := &deleteTrackingClient{Mock: platform.NewMock().
-		WithServices([]platform.ServiceStack{{ID: "app-1", Name: "app", Status: "FAILED"}}).
-		WithServicesDirect([]platform.ServiceStack{{ID: "app-1", Name: "app", Status: "FAILED"}}).
+		WithServices([]platform.ServiceStack{{ID: "app-1", Name: "app", Status: platform.ReadServiceStatus("FAILED")}}).
+		WithServicesDirect([]platform.ServiceStack{{ID: "app-1", Name: "app", Status: platform.ReadServiceStatus("FAILED")}}).
 		WithProcess(&platform.Process{ID: "proc-delete-app-1", ActionName: "delete", Status: platform.ProcessStatusFinished}).
 		WithDeleteRemovesService(true), retroMarker: retroMarker}
 	cfg := h.config()
@@ -734,7 +734,7 @@ func TestBehavioralOutcome_MetaPersistenceFailure_Blocked(t *testing.T) { // non
 	h.writeClaudeScript(t, defaultFakeClaudeDone)
 	t.Setenv("RETRO_MARKER", filepath.Join(h.root, "retro-marker"))
 	scenarioPath := h.writeScenario(t, requiredExpectedAppScenario("required-meta-fails"))
-	mock := platform.NewMock().WithServicesDirect([]platform.ServiceStack{{ID: "app-1", Name: "app", Status: "ACTIVE"}})
+	mock := platform.NewMock().WithServicesDirect([]platform.ServiceStack{{ID: "app-1", Name: "app", Status: platform.ReadServiceStatus("ACTIVE")}})
 	cfg := h.config()
 	cfg.Capture = &capture.Connection{CaptureID: "owned", ProxyURL: "http://127.0.0.1:1", SessionDir: t.TempDir()}
 	cfg.CaptureOwned = true
@@ -819,7 +819,7 @@ func TestBehavioralOutcome_SnapshotPersistenceFailure_ArtifactsAgree(t *testing.
 	h.writeClaudeScript(t, defaultFakeClaudeDone)
 	t.Setenv("RETRO_MARKER", filepath.Join(h.root, "retro-marker"))
 	scenarioPath := h.writeScenario(t, requiredExpectedAppScenario("required-snapshot-fails"))
-	mock := platform.NewMock().WithServicesDirect([]platform.ServiceStack{{ID: "app-1", Name: "app", Status: "ACTIVE"}})
+	mock := platform.NewMock().WithServicesDirect([]platform.ServiceStack{{ID: "app-1", Name: "app", Status: platform.ReadServiceStatus("ACTIVE")}})
 	cfg := h.config()
 	cfg.Capture = &capture.Connection{CaptureID: "owned", ProxyURL: "http://127.0.0.1:1", SessionDir: t.TempDir()}
 	cfg.CaptureOwned = true
@@ -910,9 +910,9 @@ Finish the offline fixture application.
 
 	client := &baselineOrderClient{agentMarker: agentMarker, Mock: platform.NewMock().
 		WithServicesDirect([]platform.ServiceStack{
-			{ID: "appstage-1", Name: "appstage", Status: "ACTIVE", SubdomainAccess: true, Ports: []platform.Port{{Port: 80, Scheme: "http"}}},
-			{ID: "db-1", Name: "db", Status: "ACTIVE"},
-			{ID: "other-1", Name: "other", Status: "ACTIVE", ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: "av-1"}},
+			{ID: "appstage-1", Name: "appstage", Status: platform.ReadServiceStatus("ACTIVE"), SubdomainAccess: true, Ports: []platform.Port{{Port: 80, Scheme: "http"}}},
+			{ID: "db-1", Name: "db", Status: platform.ReadServiceStatus("ACTIVE")},
+			{ID: "other-1", Name: "other", Status: platform.ReadServiceStatus("ACTIVE"), ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: "av-1"}},
 		}).
 		WithProject(&platform.Project{ID: "offline-project", SubdomainHost: "testproj.example.com"}).
 		WithServiceEnv("db-1", []platform.ServiceEnvVar{
@@ -964,7 +964,7 @@ func TestBehavioralOutcome_ProcessReadFails_UnsettledBlocked(t *testing.T) { // 
 	h.writeClaudeScript(t, defaultFakeClaudeDone)
 	t.Setenv("RETRO_MARKER", filepath.Join(h.root, "retro-marker"))
 	scenarioPath := h.writeScenario(t, requiredExpectedAppScenario("required-process-read-fails"))
-	mock := platform.NewMock().WithServicesDirect([]platform.ServiceStack{{ID: "app-1", Name: "app", Status: "ACTIVE"}})
+	mock := platform.NewMock().WithServicesDirect([]platform.ServiceStack{{ID: "app-1", Name: "app", Status: platform.ReadServiceStatus("ACTIVE")}})
 	mock.WithError("GetProjectProcessesDirect", errors.New("process read unavailable"))
 	cfg := h.config()
 	cfg.Capture = &capture.Connection{CaptureID: "owned", ProxyURL: "http://127.0.0.1:1", SessionDir: t.TempDir()}
@@ -1032,7 +1032,7 @@ exit 1
 `)
 	t.Setenv("RETRO_MARKER", filepath.Join(h.root, "retro-marker"))
 	scenarioPath := h.writeScenario(t, requiredExpectedAppScenario("required-maxturns"))
-	mock := platform.NewMock().WithServicesDirect([]platform.ServiceStack{{ID: "app-1", Name: "app", Status: "FAILED"}})
+	mock := platform.NewMock().WithServicesDirect([]platform.ServiceStack{{ID: "app-1", Name: "app", Status: platform.ReadServiceStatus("FAILED")}})
 	cfg := h.config()
 	cfg.Capture = &capture.Connection{CaptureID: "owned", ProxyURL: "http://127.0.0.1:1", SessionDir: t.TempDir()}
 	cfg.CaptureOwned = true

@@ -667,7 +667,7 @@ func serviceSatisfiesAxes(svc ServiceSnapshot, axes AxisVector, stageScope Stage
 	if len(axes.DeployStates) > 0 && (deployState == "" || !slices.Contains(axes.DeployStates, deployState)) {
 		return false
 	}
-	if len(axes.ServiceStatuses) > 0 && !slices.Contains(axes.ServiceStatuses, svc.Status) {
+	if len(axes.ServiceStatuses) > 0 && !slices.Contains(axes.ServiceStatuses, svc.Status.String()) {
 		return false
 	}
 	if len(axes.DeployHistories) > 0 && !slices.Contains(axes.DeployHistories, effectiveDeployHistory(svc.DeployHistory)) {

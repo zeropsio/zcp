@@ -87,7 +87,7 @@ func (c Client) ListServices(ctx context.Context, projectID string) ([]platform.
 			ports = append(ports, platform.NewPort(p.Port, p.Protocol, p.Scheme, p.PortRouting, p.HTTPRouting))
 		}
 		services = append(services, platform.ServiceStack{
-			ID: s.ID, ProjectID: s.ProjectID, Name: s.Name, Status: s.Status, Ports: ports,
+			ID: s.ID, ProjectID: s.ProjectID, Name: s.Name, Status: platform.ReadServiceStatus(s.Status), Ports: ports,
 			// The category name unchanged: IsSystem keys on it (USER, CORE, BUILD, …).
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: s.Type, ServiceStackTypeCategoryName: s.Category},
 		})

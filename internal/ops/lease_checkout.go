@@ -1270,7 +1270,7 @@ func unreachableGuard(ctx context.Context, d LeaseDeps, rec leaseRecord, sshErr 
 // "is being deleted" (DELETING), "no longer exists" (DELETED), "" for any
 // status of a pool that is still there. Either way out, its orchestrator
 // holds nothing of a lease any more.
-func poolDeletionState(status string) string {
+func poolDeletionState(status platform.ServiceStatus) string {
 	switch {
 	case platform.ServiceDeleting(status):
 		return "is being deleted"

@@ -60,8 +60,8 @@ func pollDeployBuild(
 	result.BuildStatus = event.Status
 	result.BuildDuration = calcBuildDuration(event)
 
-	if event.Status == statusActive {
-		result.Status = statusDeployed
+	if event.Status == platform.AppVersionStatusActive {
+		result.Status = platform.BuildStatusDeployed
 		result.MonitorHint = ""
 		// Post-deploy message is runtime-class-agnostic and strategy-agnostic
 		// (invariant DS-01, plans/dev-server-canonical-primitive.md):
@@ -135,7 +135,7 @@ func pollDeployBuild(
 			// stderr (the prepare phase logs under the build's tag).
 			// DEPLOY_FAILED: runtime container has the initCommand stderr.
 			switch event.Status {
-			case statusDeployFailed:
+			case platform.BuildStatusDeployFailed:
 				// Anchor the runtime log fetch to the current container's
 				// creation so stale crashes from a previous deploy's
 				// container do not bleed in.
@@ -194,11 +194,11 @@ const platformBuildToken = "build"
 // failedPhaseForStatus maps app version status to a short phase identifier.
 func failedPhaseForStatus(status string) string {
 	switch status {
-	case statusBuildFailed:
+	case platform.BuildStatusBuildFailed:
 		return platformBuildToken
-	case statusPreparingRuntimeFailed:
+	case platform.BuildStatusPreparingRuntimeFail:
 		return "prepare"
-	case statusDeployFailed:
+	case platform.BuildStatusDeployFailed:
 		return "init"
 	}
 	return ""

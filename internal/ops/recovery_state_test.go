@@ -28,20 +28,20 @@ func TestComputeRecoveryState_Shapes_Table(t *testing.T) {
 		wantLiveProcID string
 	}{
 		{
-			name:        "healthy_running",
-			status:      platform.ServiceStatusRunning,
+			name:        "healthy_active",
+			status:      "ACTIVE",
 			wantShape:   topology.RecoveryHealthy,
 			wantNextNil: true,
 		},
 		{
 			name:         "fresh_misconfigured_no_history",
-			status:       platform.ServiceStatusReadyToDeploy,
+			status:       "READY_TO_DEPLOY",
 			wantShape:    topology.RecoveryFreshMisconfigured,
 			wantNextTool: "zerops_logs",
 		},
 		{
 			name:   "failed_build",
-			status: platform.ServiceStatusReadyToDeploy,
+			status: "READY_TO_DEPLOY",
 			appVersions: []platform.AppVersionEvent{
 				{ID: "av-1", ServiceStackID: "s1", Status: platform.BuildStatusBuildFailed, Created: "2026-05-05T10:00:00Z"},
 			},
@@ -50,7 +50,7 @@ func TestComputeRecoveryState_Shapes_Table(t *testing.T) {
 		},
 		{
 			name:   "failed_init",
-			status: platform.ServiceStatusReadyToDeploy,
+			status: "READY_TO_DEPLOY",
 			appVersions: []platform.AppVersionEvent{
 				{ID: "av-1", ServiceStackID: "s1", Status: platform.BuildStatusDeployFailed, Created: "2026-05-05T10:00:00Z"},
 			},
@@ -59,7 +59,7 @@ func TestComputeRecoveryState_Shapes_Table(t *testing.T) {
 		},
 		{
 			name:   "stuck_building",
-			status: platform.ServiceStatusReadyToDeploy,
+			status: "READY_TO_DEPLOY",
 			appVersions: []platform.AppVersionEvent{
 				{ID: "av-q", ServiceStackID: "s1", Status: "WAITING_TO_BUILD", Source: "GIT_PUSH", Created: "2026-05-18T14:00:00Z"},
 			},
@@ -71,7 +71,7 @@ func TestComputeRecoveryState_Shapes_Table(t *testing.T) {
 		},
 		{
 			name:   "live_build_not_failed",
-			status: platform.ServiceStatusReadyToDeploy,
+			status: "READY_TO_DEPLOY",
 			appVersions: []platform.AppVersionEvent{
 				{ID: "av-1", ServiceStackID: "s1", Status: platform.BuildStatusBuildFailed, Created: "2026-05-05T10:00:00Z"},
 			},
@@ -87,11 +87,11 @@ func TestComputeRecoveryState_Shapes_Table(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			client := platform.NewMock().
-				WithServices([]platform.ServiceStack{{ID: "s1", Name: "api", Status: tt.status}}).
+				WithServices([]platform.ServiceStack{{ID: "s1", Name: "api", Status: platform.ReadServiceStatus(tt.status)}}).
 				WithAppVersionEvents(tt.appVersions).
 				WithProjectProcesses(tt.processes)
 
-			state, err := ComputeRecoveryState(context.Background(), client, nil, "p-1", "api", tt.status)
+			state, err := ComputeRecoveryState(context.Background(), client, nil, "p-1", "api", platform.ReadServiceStatus(tt.status))
 			if err != nil {
 				t.Fatalf("ComputeRecoveryState: %v", err)
 			}
@@ -141,8 +141,8 @@ func TestComputeRecoveryState_ArtifactAndContainerFacts_Table(t *testing.T) {
 	}{
 		{
 			name:    "failed_init_deploy_failed_no_container",
-			status:  platform.ServiceStatusReadyToDeploy,
-			service: platform.ServiceStack{ID: "s1", Name: "api", Status: platform.ServiceStatusReadyToDeploy},
+			status:  "READY_TO_DEPLOY",
+			service: platform.ServiceStack{ID: "s1", Name: "api", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")},
 			serviceAppVersions: []platform.AppVersionEvent{
 				{ID: "av-2", ServiceStackID: "s1", Status: platform.BuildStatusDeployFailed, Source: "GIT", Sequence: 2, Created: "2026-09-14T10:00:00Z"},
 			},
@@ -154,8 +154,8 @@ func TestComputeRecoveryState_ArtifactAndContainerFacts_Table(t *testing.T) {
 		},
 		{
 			name:    "failed_build_git_no_container",
-			status:  platform.ServiceStatusReadyToDeploy,
-			service: platform.ServiceStack{ID: "s1", Name: "api", Status: platform.ServiceStatusReadyToDeploy},
+			status:  "READY_TO_DEPLOY",
+			service: platform.ServiceStack{ID: "s1", Name: "api", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")},
 			serviceAppVersions: []platform.AppVersionEvent{
 				{ID: "av-1", ServiceStackID: "s1", Status: platform.BuildStatusBuildFailed, Source: "GIT", Sequence: 1, Created: "2026-09-14T10:00:00Z"},
 			},
@@ -167,9 +167,9 @@ func TestComputeRecoveryState_ArtifactAndContainerFacts_Table(t *testing.T) {
 		},
 		{
 			name:   "failed_init_with_running_container",
-			status: platform.ServiceStatusFailed,
+			status: "FAILED",
 			service: platform.ServiceStack{
-				ID: "s1", Name: "api", Status: platform.ServiceStatusFailed,
+				ID: "s1", Name: "api", Status: platform.ReadServiceStatus("FAILED"),
 				ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: "av-0"},
 			},
 			serviceAppVersions: []platform.AppVersionEvent{
@@ -183,8 +183,8 @@ func TestComputeRecoveryState_ArtifactAndContainerFacts_Table(t *testing.T) {
 		},
 		{
 			name:          "healthy",
-			status:        platform.ServiceStatusRunning,
-			service:       platform.ServiceStack{ID: "s1", Name: "api", Status: platform.ServiceStatusRunning},
+			status:        "ACTIVE",
+			service:       platform.ServiceStack{ID: "s1", Name: "api", Status: platform.ReadServiceStatus("ACTIVE")},
 			wantShape:     topology.RecoveryHealthy,
 			wantThenEmpty: true,
 		},
@@ -203,7 +203,7 @@ func TestComputeRecoveryState_ArtifactAndContainerFacts_Table(t *testing.T) {
 				WithAppVersionEvents(tt.serviceAppVersions).
 				WithServiceAppVersions("s1", tt.serviceAppVersions)
 
-			state, err := ComputeRecoveryState(context.Background(), client, nil, "p-1", "api", tt.status)
+			state, err := ComputeRecoveryState(context.Background(), client, nil, "p-1", "api", platform.ReadServiceStatus(tt.status))
 			if err != nil {
 				t.Fatalf("ComputeRecoveryState: %v", err)
 			}

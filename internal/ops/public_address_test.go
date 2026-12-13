@@ -28,7 +28,7 @@ func TestPublicAddress_TwoHTTPPorts_SelectsOneURI(t *testing.T) {
 					want = first
 				}
 				svc := platform.ServiceStack{
-					ID: "svc-1", Name: "portprobe", ProjectID: "proj-1", Status: "RUNNING",
+					ID: "svc-1", Name: "portprobe", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 					ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"},
 					SubdomainAccess:      true,
 					Ports:                []platform.Port{{Port: selected, Scheme: "http", HTTPSupport: true}, {Port: other, Scheme: "http", HTTPSupport: true}},

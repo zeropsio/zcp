@@ -610,11 +610,11 @@ func TestDevServer_SupervisorStartedByZcpOnlyInALease(t *testing.T) {
 func devPoolProjectClient() *platform.Mock {
 	return poolClient(0).WithServices([]platform.ServiceStack{
 		{
-			ID: "svc-pool", Name: "devpool", ProjectID: "p1", Status: "ACTIVE",
+			ID: "svc-pool", Name: "devpool", ProjectID: "p1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeCategoryName: "USER", ServiceStackTypeVersionName: "swarm@1"},
 		},
 		{
-			ID: "svc-app", Name: "appdev", ProjectID: "p1", Status: "ACTIVE",
+			ID: "svc-app", Name: "appdev", ProjectID: "p1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeCategoryName: "USER", ServiceStackTypeVersionName: "nodejs@22"},
 		},
 	})

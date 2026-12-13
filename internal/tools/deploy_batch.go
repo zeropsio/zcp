@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/zeropsio/zcp/internal/auth"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
@@ -315,11 +316,11 @@ func (d batchDeployer) deploy(ctx context.Context, onProgress ops.ProgressCallba
 			} else {
 				attempt.FailureClass = topology.FailureClassNetwork
 			}
-		case entry.Result != nil && entry.Result.Status == statusDeployed && entry.Result.ReachesNewContainersOnly:
+		case entry.Result != nil && entry.Result.Status == platform.BuildStatusDeployed && entry.Result.ReachesNewContainersOnly:
 			// The pool is no app runtime (PS-1/PS-2): no public access is
 			// decided on it and no dev server asked for (DP-7).
 			attempt.SucceededAt = entry.EndedAt
-		case entry.Result != nil && entry.Result.Status == statusDeployed:
+		case entry.Result != nil && entry.Result.Status == platform.BuildStatusDeployed:
 			attempt.SucceededAt = entry.EndedAt
 			// Whether something listens is the dev-server supervisor's
 			// word when the target runs one.

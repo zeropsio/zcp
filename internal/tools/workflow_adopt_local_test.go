@@ -111,7 +111,7 @@ func TestHandleAdoptLocal_TargetNotARuntime_Refused(t *testing.T) {
 	// The target is a managed service — reject, not a deploy target.
 	mock := platform.NewMock().WithServices([]platform.ServiceStack{
 		{
-			ID: "db-1", Name: "db", Status: "ACTIVE",
+			ID: "db-1", Name: "db", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{
 				ServiceStackTypeVersionName:  "postgresql@16",
 				ServiceStackTypeCategoryName: "USER",
@@ -169,7 +169,7 @@ func TestHandleAdoptLocal_LinksRuntime_UpgradesMode(t *testing.T) {
 	}
 	mock := platform.NewMock().WithServices([]platform.ServiceStack{
 		{
-			ID: "rt-1", Name: "apistage", Status: "ACTIVE",
+			ID: "rt-1", Name: "apistage", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{
 				ServiceStackTypeVersionName:  "nodejs@22",
 				ServiceStackTypeCategoryName: "USER",
@@ -222,7 +222,7 @@ func TestHandleAdoptLocal_StageStartedWithoutCode_NoStamp(t *testing.T) {
 	}
 	mock := platform.NewMock().WithServicesDirect([]platform.ServiceStack{
 		{
-			ID: "rt-1", Name: "apistage", Status: "ACTIVE",
+			ID: "rt-1", Name: "apistage", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{
 				ServiceStackTypeVersionName:  "nodejs@22",
 				ServiceStackTypeCategoryName: "USER",

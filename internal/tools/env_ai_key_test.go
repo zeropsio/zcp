@@ -73,12 +73,12 @@ func linkAt(t *testing.T, hqURL, projectID string) {
 // and whose web reads nothing of it.
 func aiKeyMock() *platform.Mock {
 	runtime := func(id, name string) platform.ServiceStack {
-		return platform.ServiceStack{ID: id, Name: name, Status: statusActive,
+		return platform.ServiceStack{ID: id, Name: name, Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"},
 			ActiveAppVersion:     &platform.ActiveAppVersionDigest{ID: "av-" + name}}
 	}
 	return platform.NewMock().
-		WithProject(&platform.Project{ID: "proj-1", Name: "tea-shop", Status: statusActive}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "tea-shop", Status: "ACTIVE"}).
 		WithServices([]platform.ServiceStack{runtime("svc-app", "app"), runtime("svc-web", "web")}).
 		WithAppVersionUserData("av-app", []platform.ServiceEnvVar{
 			{Key: "OPENAI_API_KEY", Content: "${NEBIUS_API_KEY}"},

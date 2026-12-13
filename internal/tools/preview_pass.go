@@ -217,7 +217,7 @@ func previewWakes(read hq.MateRead, worked map[string]bool, previews []ops.Previ
 		}
 		for _, preview := range previews {
 			svc := preview.Service
-			if preview.Mark.Number == wake.Number && svc.Status == platform.ServiceStatusStopped &&
+			if preview.Mark.Number == wake.Number && svc.Status.Is(platform.ServiceStatusStopped) &&
 				!slices.ContainsFunc(start, func(s platform.ServiceStack) bool { return s.ID == svc.ID }) {
 				start = append(start, svc)
 			}
@@ -239,7 +239,7 @@ func previewWakesDone(works []string, wakes []hq.MateWake, previews []ops.Previe
 	pending := map[int][]string{}
 	for _, preview := range previews {
 		svc := preview.Service
-		if slices.Contains(unstarted, svc.ID) || svc.Status == platform.ServiceStatusStarting {
+		if slices.Contains(unstarted, svc.ID) || svc.Status.Is(platform.ServiceStatusStarting) {
 			pending[preview.Mark.Number] = append(pending[preview.Mark.Number], svc.Name)
 		}
 	}

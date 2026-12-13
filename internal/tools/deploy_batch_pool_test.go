@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/zeropsio/zcp/internal/auth"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
@@ -24,13 +25,13 @@ import (
 func poolBatchMock() *platform.Mock {
 	return platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-dev", Name: "appdev", Status: serviceStatusRunning, ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
-			{ID: "svc-stage", Name: "appstage", Status: serviceStatusRunning, ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
-			{ID: "svc-pool", Name: "webpool", Status: serviceStatusRunning, ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1"}},
+			{ID: "svc-dev", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
+			{ID: "svc-stage", Name: "appstage", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
+			{ID: "svc-pool", Name: "webpool", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1"}},
 		}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
-			{ID: "av-stage", ProjectID: "proj-1", ServiceStackID: "svc-stage", Status: statusActive, Sequence: 1},
-			{ID: "av-pool", ProjectID: "proj-1", ServiceStackID: "svc-pool", Status: statusActive, Sequence: 1},
+			{ID: "av-stage", ProjectID: "proj-1", ServiceStackID: "svc-stage", Status: "ACTIVE", Sequence: 1},
+			{ID: "av-pool", ProjectID: "proj-1", ServiceStackID: "svc-pool", Status: "ACTIVE", Sequence: 1},
 		})
 }
 
@@ -95,8 +96,8 @@ func TestDeployBatch_PoolTarget_SaysOnlyNewContainers(t *testing.T) {
 	}
 
 	pool := batchEntryResult(t, batch, "appdev", "webpool")
-	if pool.Status != statusDeployed {
-		t.Errorf("pool entry status = %s, want %s", pool.Status, statusDeployed)
+	if pool.Status != platform.BuildStatusDeployed {
+		t.Errorf("pool entry status = %s, want %s", pool.Status, platform.BuildStatusDeployed)
 	}
 	assertPoolDeployResult(t, pool)
 	if !strings.Contains(pool.Message, "keep their version") {
@@ -172,7 +173,7 @@ func TestDeployBatch_LeaseSource_ResolvesAlias(t *testing.T) {
 	}
 
 	stage := batchEntryResult(t, batch, rig.alias, "appstage")
-	if stage.Status != statusDeployed || stage.SourceService != rig.alias {
+	if stage.Status != platform.BuildStatusDeployed || stage.SourceService != rig.alias {
 		t.Errorf("stage entry = source %q status %q, want %s deployed", stage.SourceService, stage.Status, rig.alias)
 	}
 	if stage.ReachesNewContainersOnly {

@@ -74,7 +74,7 @@ type ServiceStack struct {
 	Name                 string          `json:"name"` // hostname
 	ProjectID            string          `json:"projectId"`
 	ServiceStackTypeInfo ServiceTypeInfo `json:"serviceStackTypeInfo"`
-	Status               string          `json:"status"`
+	Status               ServiceStatus   `json:"status"`
 	Mode                 string          `json:"mode"` // HA, NON_HA (deprecated; the deployment variant in the type is authoritative)
 	// Profile is the live scaling tier (autoscalingProfileId) for
 	// profile-bearing managed services (PostgreSQL/Valkey) — e.g.
@@ -176,13 +176,12 @@ func (s *ServiceStack) IsSystem() bool {
 	return systemCategories[s.ServiceStackTypeInfo.ServiceStackTypeCategoryName]
 }
 
-// IsLive reports whether the service is a live, running process — either
-// RUNNING (a started runtime/managed service) or ACTIVE (a deployed runtime
-// serving an appVersion). Single owner for the "is this service live right
-// now" question; a RUNNING service keeps its boot env until restarted, so
-// env changes still need an auto-restart against it.
+// IsLive reports whether the service is live: ACTIVE, the word Zerops lists
+// for a started runtime or managed service. Single owner for the "is this
+// service live right now" question; a live service keeps its boot env until
+// restarted, so env changes still need an auto-restart against it.
 func (s *ServiceStack) IsLive() bool {
-	return s.Status == ServiceStatusRunning || s.Status == ServiceStatusActive
+	return s.Status.Is(ServiceStatusActive)
 }
 
 // Port represents a service port.
@@ -289,12 +288,16 @@ const (
 	ProcessStatusCanceled    = "CANCELED"
 
 	AppVersionStatusUploading = "UPLOADING"
+	// AppVersionStatusActive is the status of the running app version.
+	AppVersionStatusActive = "ACTIVE"
 	// AppVersionStatusCanceled is a cancelled version as the adapter reports it:
 	// the API spells it CANCELLED, a process CANCELED, and every read here
 	// carries the one spelling.
 	AppVersionStatusCanceled        = "CANCELED"
 	BuildStatusWaitingToBuild       = "WAITING_TO_BUILD"
 	BuildStatusBuilding             = "BUILDING"
+	BuildStatusPreparingRuntime     = "PREPARING_RUNTIME"
+	BuildStatusWaitingToDeploy      = "WAITING_TO_DEPLOY"
 	BuildStatusDeploying            = "DEPLOYING"
 	BuildStatusBuildFailed          = "BUILD_FAILED"
 	BuildStatusDeployFailed         = "DEPLOY_FAILED"
@@ -305,51 +308,35 @@ const (
 	// 2026-09-14, docs/spec-workflows.md §8 R2 / §12.6 GF-8) — the only
 	// status ops.ReactivateAppVersion accepts as a rollback target.
 	BuildStatusBackup = "BACKUP"
-
-	ServiceStatusNew           = "NEW"
-	ServiceStatusActive        = "ACTIVE"
-	ServiceStatusReadyToDeploy = "READY_TO_DEPLOY"
-	ServiceStatusRunning       = "RUNNING"
-	ServiceStatusFailed        = "FAILED"
-	ServiceStatusStopped       = "STOPPED"
-	ServiceStatusStarting      = "STARTING"
-
-	// The deletion states, in both spellings a service read returns.
-	ServiceStatusDeleting        = "DELETING"
-	ServiceStatusServiceDeleting = "SERVICE_DELETING"
-	ServiceStatusDeleted         = "DELETED"
-	ServiceStatusServiceDeleted  = "SERVICE_DELETED"
 )
 
 // ServiceDeleting reports whether a service status says the service is being
 // deleted.
-func ServiceDeleting(status string) bool {
-	return status == ServiceStatusDeleting || status == ServiceStatusServiceDeleting
+func ServiceDeleting(status ServiceStatus) bool {
+	return status.Is(ServiceStatusDeleting, ServiceStatusServiceDeleting)
 }
 
 // ServiceDeleted reports whether a service status says the service no longer
 // exists.
-func ServiceDeleted(status string) bool {
-	return status == ServiceStatusDeleted || status == ServiceStatusServiceDeleted
+func ServiceDeleted(status ServiceStatus) bool {
+	return status.Is(ServiceStatusDeleted, ServiceStatusServiceDeleted)
 }
 
 // KnownStatusStrings is the single owner of "is this a real platform status
-// string". It unions ZCP's curated service/build/process constants — which
-// reflect the LIVE platform and include states the SDK enums omit
-// (READY_TO_DEPLOY, RUNNING, DEPLOYED) — with the SDK status enums, which add
-// transitional states the curated set doesn't enumerate (CREATING, STARTING,
-// …). Atom-content lint validates status tokens against this so a phantom like
+// string". It unions ZCP's curated build/process constants — which
+// include DEPLOYED, a state the SDK enums omit — with the service-stack status
+// list and the SDK status enums. Atom-content lint validates status tokens against this so a phantom like
 // NOT_YET_DEPLOYED (which exists in neither) cannot ship in agent-facing prose.
 func KnownStatusStrings() map[string]bool {
 	set := make(map[string]bool)
 	for _, s := range []string{
 		ProcessStatusPending, ProcessStatusRunning, ProcessStatusFinished, ProcessStatusFailed, ProcessStatusCanceled,
 		BuildStatusBuilding, BuildStatusBuildFailed, BuildStatusDeployFailed, BuildStatusPreparingRuntimeFail, BuildStatusDeployed,
-		ServiceStatusNew, ServiceStatusActive, ServiceStatusReadyToDeploy, ServiceStatusRunning, ServiceStatusFailed, ServiceStatusStopped,
 	} {
 		set[s] = true
 	}
 	for _, group := range [][]string{
+		serviceWords[1:],
 		enum.ServiceStatusEnumAllStrings(),
 		enum.AppVersionStatusEnumAllStrings(),
 		enum.ProcessStatusEnumAllStrings(),

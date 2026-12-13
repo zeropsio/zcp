@@ -26,11 +26,11 @@ func keptProject(extra ...platform.ServiceStack) *platform.Mock {
 	return platform.NewMock().
 		WithProject(&platform.Project{ID: "proj-1", Name: "mate"}).
 		WithServices(append([]platform.ServiceStack{
-			{ID: "svc-preview", Name: "appc1", Status: platform.ServiceStatusActive, ServiceStackTypeInfo: node},
-			{ID: "svc-doc", Name: "doc1", Status: platform.ServiceStatusActive, ServiceStackTypeInfo: node},
-			{ID: "svc-dev", Name: "appdev", Status: platform.ServiceStatusActive, ServiceStackTypeInfo: node},
-			{ID: "svc-stage", Name: "appstage", Status: platform.ServiceStatusActive, ServiceStackTypeInfo: node},
-			{ID: "svc-db", Name: "db", Status: platform.ServiceStatusActive, ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql@16"}},
+			{ID: "svc-preview", Name: "appc1", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: node},
+			{ID: "svc-doc", Name: "doc1", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: node},
+			{ID: "svc-dev", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: node},
+			{ID: "svc-stage", Name: "appstage", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: node},
+			{ID: "svc-db", Name: "db", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql@16"}},
 		}, extra...)).
 		WithServiceEnv("svc-preview", []platform.ServiceEnvVar{{Key: topology.PreviewMarkKey, Content: mark}}).
 		WithServiceEnv("svc-doc", []platform.ServiceEnvVar{{Key: topology.PreviewMarkKey, Content: `{"repo":"web"}`}}).
@@ -247,7 +247,7 @@ func TestMateDeploy_MDKeptTarget_StageAndPreviewRefused(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			client := keptProject(platform.ServiceStack{ID: "svc-pool", Name: "webpool", Status: platform.ServiceStatusActive,
+			client := keptProject(platform.ServiceStack{ID: "svc-pool", Name: "webpool", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1"}})
 			err := refuseKeptService(t.Context(), client, "proj-1", keptStateDir(t), tc.mate, tc.target, tc.source)
 			if (err != nil) != tc.refused {

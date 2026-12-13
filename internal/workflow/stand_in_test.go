@@ -80,7 +80,7 @@ func TestComputeEnvelope_PoolMigrateStandIn(t *testing.T) {
 
 // runtimeService is a running bun service named host.
 func runtimeService(host string) platform.ServiceStack {
-	return platform.ServiceStack{ID: "svc-" + host, Name: host, Status: platform.ServiceStatusActive,
+	return platform.ServiceStack{ID: "svc-" + host, Name: host, Status: platform.ReadServiceStatus("ACTIVE"),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "bun@1.3", ServiceStackTypeCategoryName: "USER"}}
 }
 

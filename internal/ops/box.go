@@ -192,15 +192,15 @@ type BoxProblem struct {
 // BoxStatusResult is what a read of a Box's setup found. Reading changes
 // nothing.
 type BoxStatusResult struct {
-	Hostname      string               `json:"hostname"`
-	ServiceStatus string               `json:"serviceStatus"`
-	Orchestrator  string               `json:"orchestrator"`
-	Bases         []BoxBaseView        `json:"bases"`
-	Pull          *BoxBaseView         `json:"pull,omitempty"`
-	Domains       []platform.BoxDomain `json:"domains"`
-	Subdomain     BoxSubdomainView     `json:"subdomain"`
-	Problems      []BoxProblem         `json:"problems,omitempty"`
-	Next          string               `json:"next"`
+	Hostname      string                 `json:"hostname"`
+	ServiceStatus platform.ServiceStatus `json:"serviceStatus"`
+	Orchestrator  string                 `json:"orchestrator"`
+	Bases         []BoxBaseView          `json:"bases"`
+	Pull          *BoxBaseView           `json:"pull,omitempty"`
+	Domains       []platform.BoxDomain   `json:"domains"`
+	Subdomain     BoxSubdomainView       `json:"subdomain"`
+	Problems      []BoxProblem           `json:"problems,omitempty"`
+	Next          string                 `json:"next"`
 }
 
 func (r *BoxStatusResult) problem(what, fix string) {
@@ -283,7 +283,7 @@ func boxSetupFor(ctx context.Context, d BoxDeps, svc *platform.ServiceStack) Box
 	t := d.Timing.withDefaults()
 	host := svc.Name
 	r := BoxSetupResult{Hostname: host}
-	if svc.Status == platform.ServiceStatusStopped {
+	if svc.Status.Is(platform.ServiceStatusStopped) {
 		r.Status = BoxSetupFailed
 		r.Orchestrator = "not asked: the Box is stopped"
 		r.problem(boxStoppedProblem, boxStoppedFix(host))
@@ -724,7 +724,7 @@ func BoxStatus(ctx context.Context, d BoxDeps, hostname string) (BoxStatusResult
 	} else {
 		r.problem("could not read the Box's zeropsSubdomain: "+boxErrText(err), "Call zerops_box action=status serviceHostname="+host+" again")
 	}
-	if svc.Status == platform.ServiceStatusStopped {
+	if svc.Status.Is(platform.ServiceStatusStopped) {
 		r.Orchestrator = "not asked: the Box is stopped"
 		r.problem(boxStoppedProblem, boxStoppedFix(host))
 		r.Next = "Start the Box: " + boxStoppedFix(host) + "."

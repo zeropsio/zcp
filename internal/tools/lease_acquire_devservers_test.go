@@ -90,11 +90,11 @@ func TestLeaseTool_Acquire_SwitchesThePoolsPublicAccessOn(t *testing.T) {
 	ssh := &rewireToolSSH{containers: map[string]*devservertest.Container{"webpool-7": web}}
 	srv, _, _, mock := groupLeaseServerWith(t, ssh, runtime.Info{}, func(m *platform.Mock) {
 		pool := platform.ServiceStack{
-			ID: "svc-webpool", Name: "webpool", ProjectID: "proj-1", Status: "ACTIVE",
+			ID: "svc-webpool", Name: "webpool", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			Ports:                []platform.Port{{Port: 9001, Protocol: "tcp"}, {Port: 9002, Protocol: "tcp"}, {Port: 9003, Protocol: "tcp"}},
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1", ServiceStackTypeCategoryName: "USER"},
 		}
-		m.WithProject(&platform.Project{ID: "proj-1", Name: "proj", Status: statusActive, SubdomainHost: "abc1.prg1.zerops.app"}).
+		m.WithProject(&platform.Project{ID: "proj-1", Name: "proj", Status: "ACTIVE", SubdomainHost: "abc1.prg1.zerops.app"}).
 			WithService(&pool).
 			WithProcess(&platform.Process{ID: "proc-subdomain-enable-svc-webpool", Status: platform.ProcessStatusFinished})
 	})

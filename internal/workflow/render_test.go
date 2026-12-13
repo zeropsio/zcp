@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
@@ -336,19 +337,19 @@ func TestRenderServiceLine_UntrackedRuntimeSaysWhetherDeployed(t *testing.T) {
 	}{
 		{
 			name:    "imported without code",
-			svc:     ServiceSnapshot{Hostname: "appdev", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Status: "ACTIVE"},
+			svc:     ServiceSnapshot{Hostname: "appdev", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Status: platform.ReadServiceStatus("ACTIVE")},
 			want:    "appdev (nodejs@22) — not bootstrapped, deployed=false",
 			wantNot: "deployed=true",
 		},
 		{
 			name:    "a running app nobody adopted yet",
-			svc:     ServiceSnapshot{Hostname: "api", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Status: "ACTIVE", Deployed: true},
+			svc:     ServiceSnapshot{Hostname: "api", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Status: platform.ReadServiceStatus("ACTIVE"), Deployed: true},
 			want:    "api (nodejs@22) — not bootstrapped, deployed=true",
 			wantNot: "deployed=false",
 		},
 		{
 			name:    "managed",
-			svc:     ServiceSnapshot{Hostname: "db", TypeVersion: "postgresql@16", RuntimeClass: topology.RuntimeManaged, Status: "ACTIVE"},
+			svc:     ServiceSnapshot{Hostname: "db", TypeVersion: "postgresql@16", RuntimeClass: topology.RuntimeManaged, Status: platform.ReadServiceStatus("ACTIVE")},
 			want:    "db (postgresql@16) — managed",
 			wantNot: "deployed=",
 		},
@@ -771,12 +772,12 @@ func TestRenderServiceLine_PoolAndSandbox(t *testing.T) {
 	}{
 		{
 			name: "pool",
-			svc:  ServiceSnapshot{Hostname: "swarmpool", TypeVersion: "alpine/swarm@1", RuntimeClass: topology.RuntimePool, Status: "ACTIVE", Deployed: true},
+			svc:  ServiceSnapshot{Hostname: "swarmpool", TypeVersion: "alpine/swarm@1", RuntimeClass: topology.RuntimePool, Status: platform.ReadServiceStatus("ACTIVE"), Deployed: true},
 			want: "swarmpool (alpine/swarm@1) — pool",
 		},
 		{
 			name: "sandbox",
-			svc:  ServiceSnapshot{Hostname: "box", TypeVersion: "ubuntu/zbox@1", RuntimeClass: topology.RuntimeSandbox, Status: "ACTIVE"},
+			svc:  ServiceSnapshot{Hostname: "box", TypeVersion: "ubuntu/zbox@1", RuntimeClass: topology.RuntimeSandbox, Status: platform.ReadServiceStatus("ACTIVE")},
 			want: "box (ubuntu/zbox@1) — sandbox",
 		},
 	}
@@ -834,7 +835,7 @@ func TestRenderStatus_NoLeases_ByteIdentical(t *testing.T) {
 func TestRenderServiceLine_PoolDevHalf_NamesItsPair(t *testing.T) {
 	t.Parallel()
 	svc := ServiceSnapshot{
-		Hostname: "apppool", TypeVersion: "swarm@1", RuntimeClass: topology.RuntimePool, Status: "ACTIVE",
+		Hostname: "apppool", TypeVersion: "swarm@1", RuntimeClass: topology.RuntimePool, Status: platform.ReadServiceStatus("ACTIVE"),
 		Bootstrapped: true, Deployed: true, DevIsPool: true,
 		Stages:   []topology.StageRef{{Hostname: "webstage"}, {Hostname: "apistage"}},
 		HQRepo:   "appdev",

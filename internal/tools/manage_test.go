@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
 )
@@ -229,9 +230,9 @@ func TestManageTool_InvalidAction(t *testing.T) {
 // (spec-workflows.md §8 PS-8).
 func TestManageTool_Box_RestartStop_WarnSandboxesLoseMemory(t *testing.T) {
 	t.Parallel()
-	box := platform.ServiceStack{ID: "svc-box", Name: "box", Status: "ACTIVE",
+	box := platform.ServiceStack{ID: "svc-box", Name: "box", Status: platform.ReadServiceStatus("ACTIVE"),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "ubuntu/zbox@1", ServiceStackTypeCategoryName: "STANDARD"}}
-	api := platform.ServiceStack{ID: "svc-api", Name: "api", Status: "ACTIVE",
+	api := platform.ServiceStack{ID: "svc-api", Name: "api", Status: platform.ReadServiceStatus("ACTIVE"),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}}
 	tests := []struct {
 		name     string

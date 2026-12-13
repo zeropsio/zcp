@@ -189,7 +189,7 @@ func TestEnvKeyReaders(t *testing.T) {
 
 func runtimeStack(id, name, avID string) platform.ServiceStack {
 	return platform.ServiceStack{
-		ID: id, Name: name, Status: "ACTIVE",
+		ID: id, Name: name, Status: platform.ReadServiceStatus("ACTIVE"),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"},
 		ActiveAppVersion:     &platform.ActiveAppVersionDigest{ID: avID},
 	}
@@ -204,7 +204,7 @@ func TestReadProjectEnvScopes_FromDeployedRows(t *testing.T) {
 	worker := runtimeStack("s-worker", "worker", "av-worker")
 	fresh := runtimeStack("s-fresh", "fresh", "")
 	fresh.ActiveAppVersion = nil
-	db := platform.ServiceStack{ID: "s-db", Name: "db", Status: "ACTIVE",
+	db := platform.ServiceStack{ID: "s-db", Name: "db", Status: platform.ReadServiceStatus("ACTIVE"),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql@17", ServiceStackTypeCategoryName: "STANDARD"}}
 	services := []platform.ServiceStack{app, worker, fresh, db}
 	mock := platform.NewMock().

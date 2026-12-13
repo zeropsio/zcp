@@ -65,7 +65,7 @@ func TestServiceStack_HasDeployedCode(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			svc := ServiceStack{Name: "appdev", Status: ServiceStatusActive, ActiveAppVersion: tt.active}
+			svc := ServiceStack{Name: "appdev", Status: ReadServiceStatus("ACTIVE"), ActiveAppVersion: tt.active}
 			if got := svc.HasDeployedCode(); got != tt.want {
 				t.Errorf("HasDeployedCode() = %v, want %v", got, tt.want)
 			}

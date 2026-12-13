@@ -172,7 +172,7 @@ func (c *retireClient) GetService(ctx context.Context, id string) (*platform.Ser
 				return nil, err
 			}
 			out := *svc
-			out.Status = "DELETING"
+			out.Status = platform.ReadServiceStatus("DELETING")
 			return &out, nil
 		}
 	}

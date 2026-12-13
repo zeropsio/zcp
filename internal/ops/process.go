@@ -20,7 +20,6 @@ const waitTotalBudget = 15 * time.Minute
 // Local aliases of platform process/build status values — kept so call
 // sites stay readable without sprinkling the platform. prefix everywhere.
 const (
-	statusActive      = platform.ServiceStatusActive
 	statusBuilding    = platform.BuildStatusBuilding
 	statusBuildFailed = platform.BuildStatusBuildFailed
 	statusCanceled    = platform.ProcessStatusCanceled

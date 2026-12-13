@@ -77,7 +77,7 @@ func WatchIntegrationBuild(
 			res.Event = ev
 		}
 
-		if res.Observed && isBuildTerminal(res.Event, false) {
+		if res.Observed && isBuildTerminal(res.Event) {
 			return res, nil
 		}
 		now := time.Now()

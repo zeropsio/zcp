@@ -16,7 +16,7 @@ func TestPoolRetireDevState_DeletionStatuses(t *testing.T) {
 		status string
 		want   string
 	}{
-		{platform.ServiceStatusActive, poolRetireDevLive},
+		{"ACTIVE", poolRetireDevLive},
 		{"DELETING", poolRetireDevDeleting},
 		{"SERVICE_DELETING", poolRetireDevDeleting},
 		{"DELETED", poolRetireDevGone},
@@ -25,7 +25,7 @@ func TestPoolRetireDevState_DeletionStatuses(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.status, func(t *testing.T) {
 			t.Parallel()
-			svc := platform.ServiceStack{ID: "svc-dev", Name: "appdev", Status: tt.status}
+			svc := platform.ServiceStack{ID: "svc-dev", Name: "appdev", Status: platform.ReadServiceStatus(tt.status)}
 			mock := platform.NewMock().WithService(&svc)
 			got, err := poolRetireDevState(context.Background(), mock, "svc-dev")
 			if err != nil {

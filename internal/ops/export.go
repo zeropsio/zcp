@@ -191,13 +191,13 @@ type ExportResult struct {
 
 // ExportedService describes a service in the export result.
 type ExportedService struct {
-	Hostname         string `json:"hostname"`
-	ServiceID        string `json:"serviceId"`
-	Type             string `json:"type"`
-	Status           string `json:"status"`
-	Mode             string `json:"mode,omitempty"`
-	IsInfrastructure bool   `json:"isInfrastructure"`
-	SubdomainEnabled bool   `json:"subdomainEnabled,omitempty"`
+	Hostname         string                 `json:"hostname"`
+	ServiceID        string                 `json:"serviceId"`
+	Type             string                 `json:"type"`
+	Status           platform.ServiceStatus `json:"status"`
+	Mode             string                 `json:"mode,omitempty"`
+	IsInfrastructure bool                   `json:"isInfrastructure"`
+	SubdomainEnabled bool                   `json:"subdomainEnabled,omitempty"`
 }
 
 // ExportProject retrieves the project export YAML and enriches it with

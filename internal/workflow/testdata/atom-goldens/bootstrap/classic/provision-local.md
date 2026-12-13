@@ -108,7 +108,7 @@ plan set `publicAccess: "none"` — that runtime is internal-only by
 intent, and a stale `true` would surface a subdomain the plan asked to
 keep private.
 
-`startWithoutCode: true` lets dev/simple reach RUNNING before first
+`startWithoutCode: true` lets dev/simple reach ACTIVE before first
 deploy; without it they sit at READY_TO_DEPLOY, blocking SSHFS and SSH.
 Stage deliberately omits it and waits at READY_TO_DEPLOY for the first
 dev→stage cross-deploy.
@@ -122,8 +122,8 @@ runtime properties (`startWithoutCode`, `maxContainers`, paired stage entry)
 into the import yaml at provision time. Adding `mode: DEV` (or similar
 invented values) silently fails.
 
-Expected post-import states: Dev/Simple → RUNNING, Stage →
-READY_TO_DEPLOY, Managed → RUNNING/ACTIVE, Zerops Box → ACTIVE.
+Expected post-import states: Dev/Simple → ACTIVE, Stage →
+READY_TO_DEPLOY, Managed → ACTIVE, Zerops Box → ACTIVE.
 
 ### Zerops Box entry
 
@@ -160,7 +160,7 @@ verbatim to `zerops_import`.
 === bootstrap-env-var-discovery ===
 ### Discover env vars during provision
 
-Once newly-provisioned (classic) or newly-attached (adopt) services have reached RUNNING / ACTIVE, run discovery so the session records env-var KEYS for every managed service. This is authoritative — do not guess alternative spellings; unknown cross-service references become literal strings at runtime and fail silently.
+Once newly-provisioned (classic) or newly-attached (adopt) services have reached ACTIVE, run discovery so the session records env-var KEYS for every managed service. This is authoritative — do not guess alternative spellings; unknown cross-service references become literal strings at runtime and fail silently.
 
 ```
 zerops_discover includeEnvs=true
@@ -170,7 +170,7 @@ Record one row per service in the provision attestation. Keys are enough — val
 
 **Adopt route — skip when no new wiring:** adopted services already carry their env wiring in the running app, so this discovery is only needed if THIS task adds NEW cross-service references. For a code-only change to an already-wired app (edit / redesign / bugfix), skip it and fetch keys lazily at wiring time — running it now is a no-op round-trip.
 
-**Pre-first-deploy caveat (classic route)**: classic creates runtime services with `startWithoutCode: true` so they reach RUNNING before any code lands; env vars in such containers live in the project catalogue, not `process.env`, until develop runs the first deploy and references fire. Adopted services are usually ACTIVE.
+**Pre-first-deploy caveat (classic route)**: classic creates runtime services with `startWithoutCode: true` so they reach ACTIVE before any code lands; env vars in such containers live in the project catalogue, not `process.env`, until develop runs the first deploy and references fire. Adopted services are usually ACTIVE.
 
 When `zerops_discover` shows a runtime stuck at `status=READY_TO_DEPLOY`, branch on whether it ever tried to build (check `zerops_events`):
 
@@ -192,12 +192,12 @@ Poll service state:
 zerops_discover
 ```
 
-Repeat until every service reports a running status. Expected transitions: dev / simple runtimes → `RUNNING` (with `startWithoutCode: true`) or `ACTIVE` once a deploy lands; stage runtimes → `READY_TO_DEPLOY` (waiting for the first dev → stage cross-deploy); managed services → `RUNNING` / `ACTIVE`. The readiness predicate accepts BOTH `RUNNING` and `ACTIVE` as the operational state — do not block on a specific string. `READY_TO_DEPLOY` is acceptable for stage services in standard mode at this step.
+Repeat until every service reports a running status. Expected transitions: dev / simple runtimes → `ACTIVE` (with `startWithoutCode: true` before any deploy lands); stage runtimes → `READY_TO_DEPLOY` (waiting for the first dev → stage cross-deploy); managed services → `ACTIVE`, the one operational state. `READY_TO_DEPLOY` is acceptable for stage services in standard mode at this step.
 
 ---
 
 === bootstrap-provision-local-finalize ===
-### After services reach RUNNING
+### After services reach ACTIVE
 
 1. `zerops_discover includeEnvs=true` — keys only.
 2. `zerops_env action="generate-dotenv" serviceHostname=""` —

@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/ops/devservertest"
 	"github.com/zeropsio/zcp/internal/platform"
@@ -46,7 +47,7 @@ func writeDevpoolLeaseFile(t *testing.T, stateDir string) {
 // subdomain off, with four preview ports declared httpSupport.
 func leasePoolMock(subdomainOn bool) *platform.Mock {
 	pool := platform.ServiceStack{
-		ID: "svc-pool", Name: "devpool", ProjectID: "proj-1", Status: "ACTIVE", SubdomainAccess: subdomainOn,
+		ID: "svc-pool", Name: "devpool", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"), SubdomainAccess: subdomainOn,
 		Ports: []platform.Port{
 			{Port: 9001, Protocol: "tcp", HTTPSupport: true}, {Port: 9002, Protocol: "tcp", HTTPSupport: true},
 			{Port: 9003, Protocol: "tcp", HTTPSupport: true}, {Port: 9004, Protocol: "tcp", HTTPSupport: true},
@@ -56,7 +57,7 @@ func leasePoolMock(subdomainOn bool) *platform.Mock {
 	return platform.NewMock().
 		WithServices([]platform.ServiceStack{pool}).
 		WithService(&pool).
-		WithProject(&platform.Project{ID: "proj-1", Name: "test", Status: statusActive, SubdomainHost: "abc1.prg1.zerops.app"}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "test", Status: "ACTIVE", SubdomainHost: "abc1.prg1.zerops.app"}).
 		WithProcess(&platform.Process{ID: "proc-subdomain-enable-svc-pool", Status: platform.ProcessStatusFinished})
 }
 

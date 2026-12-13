@@ -503,7 +503,7 @@ func gitLeaseDeps(orch *gitLeaseOrch, built *int) func(context.Context) (ops.Lea
 		*built++
 		return ops.LeaseDeps{
 			Client: platform.NewMock().WithServices([]platform.ServiceStack{{
-				ID: "svc-pool", Name: "apppool", ProjectID: "proj", Status: platform.ServiceStatusActive,
+				ID: "svc-pool", Name: "apppool", ProjectID: "proj", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1"},
 			}}),
 			ProjectID: "proj",

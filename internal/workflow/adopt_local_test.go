@@ -38,7 +38,7 @@ func TestLocalAutoAdopt_NoRuntimes_LocalOnly(t *testing.T) {
 		WithProject(&platform.Project{ID: "p1", Name: "myproject"}).
 		WithServices([]platform.ServiceStack{
 			{
-				ID: "db-1", Name: "db", Status: "ACTIVE",
+				ID: "db-1", Name: "db", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{
 					ServiceStackTypeVersionName:  "postgresql@16",
 					ServiceStackTypeCategoryName: "USER",
@@ -87,7 +87,7 @@ func TestLocalAutoAdopt_OneRuntime_LocalStageLinked(t *testing.T) {
 		WithProject(&platform.Project{ID: "p1", Name: "myproject"}).
 		WithServices([]platform.ServiceStack{
 			{
-				ID: "rt-1", Name: "apistage", Status: "ACTIVE",
+				ID: "rt-1", Name: "apistage", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{
 					ServiceStackTypeVersionName:  "nodejs@22",
 					ServiceStackTypeCategoryName: "USER",
@@ -138,7 +138,7 @@ func TestAdopt_DerivesPublicAccessIntent_Table(t *testing.T) {
 				WithProject(&platform.Project{ID: "p1", Name: "myproject"}).
 				WithServices([]platform.ServiceStack{
 					{
-						ID: "rt-1", Name: "apistage", Status: "ACTIVE", SubdomainAccess: tt.subdomainAccess,
+						ID: "rt-1", Name: "apistage", Status: platform.ReadServiceStatus("ACTIVE"), SubdomainAccess: tt.subdomainAccess,
 						ServiceStackTypeInfo: platform.ServiceTypeInfo{
 							ServiceStackTypeVersionName:  "nodejs@22",
 							ServiceStackTypeCategoryName: "USER",
@@ -164,7 +164,7 @@ func TestLocalAutoAdopt_OneRuntime_ReadyToDeploy_NoStamp(t *testing.T) {
 		WithProject(&platform.Project{ID: "p1", Name: "myproject"}).
 		WithServices([]platform.ServiceStack{
 			{
-				ID: "rt-1", Name: "apistage", Status: "READY_TO_DEPLOY",
+				ID: "rt-1", Name: "apistage", Status: platform.ReadServiceStatus("READY_TO_DEPLOY"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{
 					ServiceStackTypeVersionName:  "nodejs@22",
 					ServiceStackTypeCategoryName: "USER",
@@ -190,7 +190,7 @@ func TestLocalAutoAdopt_OneRuntime_StartedWithoutCode_NoStamp(t *testing.T) {
 		WithProject(&platform.Project{ID: "p1", Name: "myproject"}).
 		WithServicesDirect([]platform.ServiceStack{
 			{
-				ID: "rt-1", Name: "apistage", Status: "ACTIVE",
+				ID: "rt-1", Name: "apistage", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{
 					ServiceStackTypeVersionName:  "nodejs@22",
 					ServiceStackTypeCategoryName: "USER",
@@ -217,21 +217,21 @@ func TestLocalAutoAdopt_MultipleRuntimes_LocalOnlyWithEnumeration(t *testing.T) 
 		WithProject(&platform.Project{ID: "p1", Name: "myproject"}).
 		WithServices([]platform.ServiceStack{
 			{
-				ID: "rt-1", Name: "api", Status: "ACTIVE",
+				ID: "rt-1", Name: "api", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{
 					ServiceStackTypeVersionName:  "nodejs@22",
 					ServiceStackTypeCategoryName: "USER",
 				},
 			},
 			{
-				ID: "rt-2", Name: "web", Status: "ACTIVE",
+				ID: "rt-2", Name: "web", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{
 					ServiceStackTypeVersionName:  "nodejs@22",
 					ServiceStackTypeCategoryName: "USER",
 				},
 			},
 			{
-				ID: "rt-3", Name: "worker", Status: "ACTIVE",
+				ID: "rt-3", Name: "worker", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{
 					ServiceStackTypeVersionName:  "nodejs@22",
 					ServiceStackTypeCategoryName: "USER",
@@ -510,9 +510,9 @@ func TestLocalAutoAdopt_PoolAndSandbox_NotStageCandidates(t *testing.T) {
 	mock := platform.NewMock().
 		WithProject(&platform.Project{ID: "p1", Name: "myproject"}).
 		WithServices([]platform.ServiceStack{
-			{ID: "pool-1", Name: "pool", Status: "ACTIVE", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1", ServiceStackTypeCategoryName: "USER"}},
-			{ID: "box-1", Name: "box", Status: "ACTIVE", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "ubuntu/zbox@1", ServiceStackTypeCategoryName: "STANDARD"}},
-			{ID: "app-1", Name: "appstage", Status: "ACTIVE", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}},
+			{ID: "pool-1", Name: "pool", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1", ServiceStackTypeCategoryName: "USER"}},
+			{ID: "box-1", Name: "box", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "ubuntu/zbox@1", ServiceStackTypeCategoryName: "STANDARD"}},
+			{ID: "app-1", Name: "appstage", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}},
 		})
 
 	result, err := LocalAutoAdopt(context.Background(), mock, "p1", dir)

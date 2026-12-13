@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -219,7 +220,7 @@ func gateOverrideOnFailedHistory(
 		// failing OPEN on a destructive op (Codex review: a lookup error must
 		// not silently bypass the gate).
 		svc, _ := ops.LookupService(ctx, client, projectID, hostname)
-		status := ""
+		var status platform.ServiceStatus
 		if svc != nil {
 			status = svc.Status
 		}

@@ -29,8 +29,8 @@ func seedProdOpsState(t *testing.T, stateDir string, status topology.LaunchProdu
 func prodOpsAdminMock(t *testing.T) *platform.MockProjectAdminClient {
 	t.Helper()
 	m := platform.NewMockProjectAdminClient().WithServices([]platform.ServiceStack{
-		{ID: "svc-app", Name: "app", Status: "ACTIVE"},
-		{ID: "svc-db", Name: "db", Status: "ACTIVE"},
+		{ID: "svc-app", Name: "app", Status: platform.ReadServiceStatus("ACTIVE")},
+		{ID: "svc-db", Name: "db", Status: platform.ReadServiceStatus("ACTIVE")},
 	})
 	cleanup := setProjectAdminClientFactory(func(launchKey, _, _ string) (platform.ProjectAdminClient, error) {
 		if launchKey == "" {
@@ -73,7 +73,7 @@ func TestProdOps_ThreadsAPIHostToFactory(t *testing.T) {
 	stateDir := t.TempDir()
 	seedProdOpsState(t, stateDir, topology.LaunchStatusLaunched)
 	m := platform.NewMockProjectAdminClient().WithServices([]platform.ServiceStack{
-		{ID: "svc-app", Name: "app", Status: "ACTIVE"},
+		{ID: "svc-app", Name: "app", Status: platform.ReadServiceStatus("ACTIVE")},
 	})
 	var gotHost string
 	cleanup := setProjectAdminClientFactory(func(launchKey, apiHost, _ string) (platform.ProjectAdminClient, error) {
@@ -140,8 +140,8 @@ func TestProdOps_StatusSurfacesSubdomainURL(t *testing.T) {
 	m := platform.NewMockProjectAdminClient().
 		WithProject(&platform.Project{ID: "prod-proj-123", Name: "myapp-prod", SubdomainHost: "23b4"}).
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-app", Name: "app", Status: "ACTIVE", SubdomainAccess: true, Ports: []platform.Port{{Port: 3000, HTTPSupport: true, Scheme: "http"}}},
-			{ID: "svc-core", Name: "core", Status: "ACTIVE"}, // no subdomain → no URL
+			{ID: "svc-app", Name: "app", Status: platform.ReadServiceStatus("ACTIVE"), SubdomainAccess: true, Ports: []platform.Port{{Port: 3000, HTTPSupport: true, Scheme: "http"}}},
+			{ID: "svc-core", Name: "core", Status: platform.ReadServiceStatus("ACTIVE")}, // no subdomain → no URL
 		})
 	cleanup := setProjectAdminClientFactory(func(launchKey, _, _ string) (platform.ProjectAdminClient, error) {
 		m.Closed = false

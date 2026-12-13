@@ -24,18 +24,18 @@ func TestDiscover_AllServices(t *testing.T) {
 	// (export/launch/autoscaling) read. Authoritative HA-ness for the agent
 	// lives in the type variant; runtime replica count in containers.minContainers.
 	services := []platform.ServiceStack{
-		{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: "RUNNING", Mode: "HA",
+		{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"), Mode: "HA",
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
-		{ID: "svc-2", Name: "db", ProjectID: "proj-1", Status: "RUNNING", Mode: "NON_HA",
+		{ID: "svc-2", Name: "db", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"), Mode: "NON_HA",
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql@16"}},
-		{ID: "svc-3", Name: "cache", ProjectID: "proj-1", Status: "RUNNING", Mode: "NON_HA",
+		{ID: "svc-3", Name: "cache", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"), Mode: "NON_HA",
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "valkey@7.2"}},
-		{ID: "svc-4", Name: "storage", ProjectID: "proj-1", Status: "RUNNING", Mode: "HA",
+		{ID: "svc-4", Name: "storage", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"), Mode: "HA",
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "object-storage@1"}},
 	}
 
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: statusActive}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: "ACTIVE"}).
 		WithServices(services)
 
 	result, err := Discover(context.Background(), mock, "proj-1", "", false, false, false)
@@ -70,10 +70,10 @@ func TestDiscover_AllServices(t *testing.T) {
 func TestDiscover_ReadsDirectNotES(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "proj-1", Name: "p", Status: statusActive}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "p", Status: "ACTIVE"}).
 		WithServices(nil). // ES list empty (not yet indexed)
 		WithServicesDirect([]platform.ServiceStack{
-			{ID: "svc-1", Name: "appdev", ProjectID: "proj-1", Status: "READY_TO_DEPLOY",
+			{ID: "svc-1", Name: "appdev", ProjectID: "proj-1", Status: platform.ReadServiceStatus("READY_TO_DEPLOY"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
 		})
 
@@ -93,11 +93,11 @@ func TestDiscover_ReadsDirectNotES(t *testing.T) {
 func TestDiscover_FiltersBuildContainersFromDirectList(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "proj-1", Name: "p", Status: statusActive}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "p", Status: "ACTIVE"}).
 		WithServicesDirect([]platform.ServiceStack{
-			{ID: "svc-1", Name: "appdev", ProjectID: "proj-1", Status: "READY_TO_DEPLOY",
+			{ID: "svc-1", Name: "appdev", ProjectID: "proj-1", Status: platform.ReadServiceStatus("READY_TO_DEPLOY"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}},
-			{ID: "svc-build", Name: "buildappdevv123", ProjectID: "proj-1", Status: "ACTIVE",
+			{ID: "svc-build", Name: "buildappdevv123", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "alpine_build_runtime", ServiceStackTypeCategoryName: "BUILD"}},
 		})
 
@@ -119,13 +119,13 @@ func TestDiscover_FiltersBuildContainersFromDirectList(t *testing.T) {
 func TestDiscover_RuntimeDeployedFlag(t *testing.T) {
 	t.Parallel()
 	runtime := func(id, name, typ string, active *platform.ActiveAppVersionDigest) platform.ServiceStack {
-		return platform.ServiceStack{ID: id, Name: name, ProjectID: "proj-1", Status: "ACTIVE",
+		return platform.ServiceStack{ID: id, Name: name, ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: typ, ServiceStackTypeCategoryName: "USER"},
 			ActiveAppVersion:     active}
 	}
 	placeholder := &platform.ActiveAppVersionDigest{ID: "av-none", Source: platform.AppVersionSourceNone}
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "proj-1", Name: "p", Status: statusActive}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "p", Status: "ACTIVE"}).
 		WithServicesDirect([]platform.ServiceStack{
 			runtime("s1", "appdev", "alpine/nodejs@24", placeholder),
 			runtime("s2", "appstage", "alpine/nodejs@24", &platform.ActiveAppVersionDigest{ID: "av-cli", Source: "CLI", Built: true}),
@@ -181,11 +181,11 @@ func TestDiscover_RuntimeDeployedFlag(t *testing.T) {
 func TestDiscover_ModeNotSerializedToAgent(t *testing.T) {
 	t.Parallel()
 	services := []platform.ServiceStack{
-		{ID: "svc-1", Name: "db", ProjectID: "proj-1", Status: "RUNNING", Mode: "NON_HA",
+		{ID: "svc-1", Name: "db", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"), Mode: "NON_HA",
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql:single@18"}},
 	}
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: statusActive}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: "ACTIVE"}).
 		WithServices(services)
 	result, err := Discover(context.Background(), mock, "proj-1", "", false, false, false)
 	if err != nil {
@@ -210,17 +210,17 @@ func TestDiscover_SingleService_Found(t *testing.T) {
 
 	// ListServices returns minimal info (only CustomAutoscaling — often nulls/zeros).
 	services := []platform.ServiceStack{
-		{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: "RUNNING",
+		{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"},
 			Ports:                []platform.Port{{Port: 3000, Protocol: "TCP", Public: true}},
 		},
-		{ID: "svc-2", Name: "db", ProjectID: "proj-1", Status: "RUNNING",
+		{ID: "svc-2", Name: "db", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql@16"}},
 	}
 
 	// GetService returns full detail including CurrentAutoscaling (active config).
 	detailSvc := &platform.ServiceStack{
-		ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: "RUNNING",
+		ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 		Mode:                 "HA",
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"},
 		Ports:                []platform.Port{{Port: 3000, Protocol: "TCP", Public: true}},
@@ -236,7 +236,7 @@ func TestDiscover_SingleService_Found(t *testing.T) {
 	}
 
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: statusActive}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: "ACTIVE"}).
 		WithServices(services).
 		WithService(detailSvc)
 
@@ -301,18 +301,18 @@ func TestDiscover_SingleService_OmitsZeroResources(t *testing.T) {
 
 	// Service with nil CurrentAutoscaling and nil CustomAutoscaling.
 	services := []platform.ServiceStack{
-		{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: "RUNNING",
+		{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
 	}
 
 	// GetService also returns nil autoscaling.
 	detailSvc := &platform.ServiceStack{
-		ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: "RUNNING",
+		ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"},
 	}
 
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: statusActive}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: "ACTIVE"}).
 		WithServices(services).
 		WithService(detailSvc)
 
@@ -337,12 +337,12 @@ func TestDiscover_SingleService_FallsBackToCustom(t *testing.T) {
 
 	// Service with nil CurrentAutoscaling but valid CustomAutoscaling.
 	services := []platform.ServiceStack{
-		{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: "RUNNING",
+		{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
 	}
 
 	detailSvc := &platform.ServiceStack{
-		ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: "RUNNING",
+		ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"},
 		CustomAutoscaling: &platform.CustomAutoscaling{
 			CPUMode: "SHARED", MinCPU: 1, MaxCPU: 4,
@@ -353,7 +353,7 @@ func TestDiscover_SingleService_FallsBackToCustom(t *testing.T) {
 	}
 
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: statusActive}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: "ACTIVE"}).
 		WithServices(services).
 		WithService(detailSvc)
 
@@ -386,11 +386,11 @@ func TestDiscover_SingleService_NotFound(t *testing.T) {
 	t.Parallel()
 
 	services := []platform.ServiceStack{
-		{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: "RUNNING"},
+		{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE")},
 	}
 
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: statusActive}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: "ACTIVE"}).
 		WithServices(services)
 
 	_, err := Discover(context.Background(), mock, "proj-1", "missing", false, false, false)
@@ -419,15 +419,15 @@ func TestDiscover_SingleService_NotFound(t *testing.T) {
 func TestDiscover_ScopedNotFound_SuggestionExcludesSystemHostnames(t *testing.T) {
 	t.Parallel()
 	services := []platform.ServiceStack{
-		{ID: "svc-build", Name: "buildappdevv123", ProjectID: "proj-1", Status: "RUNNING",
+		{ID: "svc-build", Name: "buildappdevv123", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeCategoryName: "BUILD"}},
-		{ID: "svc-core", Name: "core", ProjectID: "proj-1", Status: "RUNNING",
+		{ID: "svc-core", Name: "core", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeCategoryName: "CORE"}},
-		{ID: "svc-usr", Name: "api", ProjectID: "proj-1", Status: "RUNNING",
+		{ID: "svc-usr", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}},
 	}
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: statusActive}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: "ACTIVE"}).
 		WithServices(services)
 
 	_, err := Discover(context.Background(), mock, "proj-1", "nonexistent-host-xyz", false, false, false)
@@ -469,13 +469,13 @@ func TestDiscover_ScopedSystemService_NotFound(t *testing.T) {
 		t.Run(cat, func(t *testing.T) {
 			t.Parallel()
 			services := []platform.ServiceStack{
-				{ID: "svc-sys", Name: "internal-build-svc", ProjectID: "proj-1", Status: "RUNNING",
+				{ID: "svc-sys", Name: "internal-build-svc", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 					ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeCategoryName: cat}},
-				{ID: "svc-usr", Name: "api", ProjectID: "proj-1", Status: "RUNNING",
+				{ID: "svc-usr", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 					ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}},
 			}
 			mock := platform.NewMock().
-				WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: statusActive}).
+				WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: "ACTIVE"}).
 				WithServices(services)
 
 			_, err := Discover(context.Background(), mock, "proj-1", "internal-build-svc", false, false, false)
@@ -507,14 +507,14 @@ func TestDiscover_WithEnvs(t *testing.T) {
 	t.Parallel()
 
 	services := []platform.ServiceStack{
-		{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: "RUNNING",
+		{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
-		{ID: "svc-2", Name: "db", ProjectID: "proj-1", Status: "RUNNING",
+		{ID: "svc-2", Name: "db", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql@16"}},
 	}
 
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: statusActive}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: "ACTIVE"}).
 		WithServices(services).
 		WithServiceEnv("svc-1", []platform.ServiceEnvVar{
 			{ID: "e1", Key: "PORT", Content: "3000"},
@@ -556,9 +556,9 @@ func TestDiscover_YamlBakedLayer(t *testing.T) {
 	t.Run("live runtime — yaml-baked appended with source", func(t *testing.T) {
 		t.Parallel()
 		mock := platform.NewMock().
-			WithProject(&platform.Project{ID: "p1", Name: "p", Status: statusActive}).
+			WithProject(&platform.Project{ID: "p1", Name: "p", Status: "ACTIVE"}).
 			WithServices([]platform.ServiceStack{
-				{ID: "svc-api", Name: "api", Status: statusActive,
+				{ID: "svc-api", Name: "api", Status: platform.ReadServiceStatus("ACTIVE"),
 					ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"},
 					ActiveAppVersion:     &platform.ActiveAppVersionDigest{ID: "av-api"}},
 			}).
@@ -604,9 +604,9 @@ func TestDiscover_YamlBakedLayer(t *testing.T) {
 	t.Run("managed dep — no yaml-baked", func(t *testing.T) {
 		t.Parallel()
 		mock := platform.NewMock().
-			WithProject(&platform.Project{ID: "p1", Name: "p", Status: statusActive}).
+			WithProject(&platform.Project{ID: "p1", Name: "p", Status: "ACTIVE"}).
 			WithServices([]platform.ServiceStack{
-				{ID: "svc-db", Name: "db", Status: statusActive,
+				{ID: "svc-db", Name: "db", Status: platform.ReadServiceStatus("ACTIVE"),
 					ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql@16"},
 					ActiveAppVersion:     &platform.ActiveAppVersionDigest{ID: "av-db"}},
 			}).
@@ -625,9 +625,9 @@ func TestDiscover_YamlBakedLayer(t *testing.T) {
 	t.Run("never-deployed runtime — no yaml-baked", func(t *testing.T) {
 		t.Parallel()
 		mock := platform.NewMock().
-			WithProject(&platform.Project{ID: "p1", Name: "p", Status: statusActive}).
+			WithProject(&platform.Project{ID: "p1", Name: "p", Status: "ACTIVE"}).
 			WithServices([]platform.ServiceStack{
-				{ID: "svc-new", Name: "app", Status: statusActive,
+				{ID: "svc-new", Name: "app", Status: platform.ReadServiceStatus("ACTIVE"),
 					ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
 			}).
 			WithServiceEnv("svc-new", []platform.ServiceEnvVar{{Key: "PORT", Content: "3000"}})
@@ -664,9 +664,9 @@ func TestDiscover_IncludeEnvs_YamlBakedListedOnce(t *testing.T) {
 	}
 
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "p1", Name: "p", Status: statusActive}).
+		WithProject(&platform.Project{ID: "p1", Name: "p", Status: "ACTIVE"}).
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-api", Name: "api", Status: statusActive,
+			{ID: "svc-api", Name: "api", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"},
 				ActiveAppVersion:     &platform.ActiveAppVersionDigest{ID: "av-api"}},
 		}).
@@ -710,12 +710,12 @@ func TestDiscover_EnvFetchError_Graceful(t *testing.T) {
 	t.Parallel()
 
 	services := []platform.ServiceStack{
-		{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: "RUNNING",
+		{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
 	}
 
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: statusActive}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: "ACTIVE"}).
 		WithServices(services).
 		WithError("GetServiceEnv", fmt.Errorf("env fetch error"))
 
@@ -740,12 +740,12 @@ func TestDiscover_ProjectEnvs_NoFilter(t *testing.T) {
 	t.Parallel()
 
 	services := []platform.ServiceStack{
-		{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: "RUNNING",
+		{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
 	}
 
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: statusActive}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: "ACTIVE"}).
 		WithServices(services).
 		WithProjectEnv([]platform.ProjectEnvVar{
 			{ID: "pe1", Key: "GLOBAL_KEY", Content: "global_val"},
@@ -777,12 +777,12 @@ func TestDiscover_ProjectEnvs_OnServiceScope_DefaultExcluded(t *testing.T) {
 	t.Parallel()
 
 	services := []platform.ServiceStack{
-		{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: "RUNNING",
+		{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
 	}
 
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: statusActive}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: "ACTIVE"}).
 		WithServices(services).
 		WithProjectEnv([]platform.ProjectEnvVar{
 			{ID: "pe1", Key: "GLOBAL_KEY", Content: "global_val"},
@@ -807,12 +807,12 @@ func TestDiscover_ProjectEnvs_OnServiceScope_WhenIncluded(t *testing.T) {
 	t.Parallel()
 
 	services := []platform.ServiceStack{
-		{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: "RUNNING",
+		{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
 	}
 
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: statusActive}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: "ACTIVE"}).
 		WithServices(services).
 		WithProjectEnv([]platform.ProjectEnvVar{
 			{ID: "pe1", Key: "GLOBAL_KEY", Content: "global_val"},
@@ -844,12 +844,12 @@ func TestDiscover_ManagedService_RefsPopulated(t *testing.T) {
 	t.Parallel()
 
 	services := []platform.ServiceStack{
-		{ID: "svc-1", Name: "db", ProjectID: "proj-1", Status: "RUNNING",
+		{ID: "svc-1", Name: "db", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql@17"}},
 	}
 
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: statusActive}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: "ACTIVE"}).
 		WithServices(services).
 		WithServiceEnv("svc-1", []platform.ServiceEnvVar{
 			{Key: "hostname", Content: "db"},
@@ -889,12 +889,12 @@ func TestDiscover_DashHostname_UnderscoreCanonicalRefs(t *testing.T) {
 	t.Parallel()
 
 	services := []platform.ServiceStack{
-		{ID: "svc-1", Name: "my-db", ProjectID: "proj-1", Status: "RUNNING",
+		{ID: "svc-1", Name: "my-db", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql@17"}},
 	}
 
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: statusActive}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: "ACTIVE"}).
 		WithServices(services).
 		WithServiceEnv("svc-1", []platform.ServiceEnvVar{
 			{Key: "hostname", Content: "my-db"},
@@ -920,12 +920,12 @@ func TestDiscover_RuntimeService_NoRefs(t *testing.T) {
 	t.Parallel()
 
 	services := []platform.ServiceStack{
-		{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: "RUNNING",
+		{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
 	}
 
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: statusActive}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: "ACTIVE"}).
 		WithServices(services).
 		WithServiceEnv("svc-1", []platform.ServiceEnvVar{
 			{Key: "PORT", Content: "3000"},
@@ -948,12 +948,12 @@ func TestDiscover_NoIncludeEnvs_NoRefs(t *testing.T) {
 	t.Parallel()
 
 	services := []platform.ServiceStack{
-		{ID: "svc-1", Name: "db", ProjectID: "proj-1", Status: "RUNNING",
+		{ID: "svc-1", Name: "db", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql@17"}},
 	}
 
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: statusActive}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: "ACTIVE"}).
 		WithServices(services).
 		WithServiceEnv("svc-1", []platform.ServiceEnvVar{
 			{Key: "hostname", Content: "db"},
@@ -975,12 +975,12 @@ func TestDiscover_ManagedService_EmptyEnvs_OmitsRefs(t *testing.T) {
 	t.Parallel()
 
 	services := []platform.ServiceStack{
-		{ID: "svc-1", Name: "storage", ProjectID: "proj-1", Status: "RUNNING",
+		{ID: "svc-1", Name: "storage", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "object-storage@1"}},
 	}
 
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: statusActive}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: "ACTIVE"}).
 		WithServices(services).
 		WithServiceEnv("svc-1", nil)
 
@@ -997,12 +997,12 @@ func TestDiscover_ProjectEnvFetchError_Graceful(t *testing.T) {
 	t.Parallel()
 
 	services := []platform.ServiceStack{
-		{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: "RUNNING",
+		{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
 	}
 
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: statusActive}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: "ACTIVE"}).
 		WithServices(services).
 		WithError("GetProjectEnv", fmt.Errorf("project env fetch error"))
 
@@ -1027,12 +1027,12 @@ func TestDiscover_SuccessfulEnvs_NoWarnings(t *testing.T) {
 	t.Parallel()
 
 	services := []platform.ServiceStack{
-		{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: "RUNNING",
+		{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
 	}
 
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: statusActive}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: "ACTIVE"}).
 		WithServices(services).
 		WithServiceEnv("svc-1", []platform.ServiceEnvVar{
 			{ID: "e1", Key: "PORT", Content: "3000"},
@@ -1068,12 +1068,12 @@ func TestDiscover_FiltersSystemServices(t *testing.T) {
 		{
 			name: "filters CORE category",
 			services: []platform.ServiceStack{
-				{ID: "svc-0", Name: "core", ProjectID: "proj-1", Status: statusActive,
+				{ID: "svc-0", Name: "core", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 					ServiceStackTypeInfo: platform.ServiceTypeInfo{
 						ServiceStackTypeVersionName:  "core",
 						ServiceStackTypeCategoryName: "CORE",
 					}},
-				{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: "RUNNING",
+				{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 					ServiceStackTypeInfo: platform.ServiceTypeInfo{
 						ServiceStackTypeVersionName:  "nodejs@22",
 						ServiceStackTypeCategoryName: "USER",
@@ -1085,12 +1085,12 @@ func TestDiscover_FiltersSystemServices(t *testing.T) {
 		{
 			name: "filters BUILD category",
 			services: []platform.ServiceStack{
-				{ID: "svc-0", Name: "buildappdevv1771328058", ProjectID: "proj-1", Status: "RUNNING",
+				{ID: "svc-0", Name: "buildappdevv1771328058", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 					ServiceStackTypeInfo: platform.ServiceTypeInfo{
 						ServiceStackTypeVersionName:  "ubuntu-build@1",
 						ServiceStackTypeCategoryName: "BUILD",
 					}},
-				{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: "RUNNING",
+				{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 					ServiceStackTypeInfo: platform.ServiceTypeInfo{
 						ServiceStackTypeVersionName:  "nodejs@22",
 						ServiceStackTypeCategoryName: "USER",
@@ -1102,22 +1102,22 @@ func TestDiscover_FiltersSystemServices(t *testing.T) {
 		{
 			name: "filters all system categories at once",
 			services: []platform.ServiceStack{
-				{ID: "s1", Name: "core", ProjectID: "proj-1", Status: statusActive,
+				{ID: "s1", Name: "core", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 					ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeCategoryName: "CORE"}},
-				{ID: "s2", Name: "builder", ProjectID: "proj-1", Status: "RUNNING",
+				{ID: "s2", Name: "builder", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 					ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeCategoryName: "BUILD"}},
-				{ID: "s3", Name: "internal-svc", ProjectID: "proj-1", Status: "RUNNING",
+				{ID: "s3", Name: "internal-svc", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 					ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeCategoryName: "INTERNAL"}},
-				{ID: "s4", Name: "prep-runtime", ProjectID: "proj-1", Status: "RUNNING",
+				{ID: "s4", Name: "prep-runtime", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 					ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeCategoryName: "PREPARE_RUNTIME"}},
-				{ID: "s5", Name: "balancer", ProjectID: "proj-1", Status: "RUNNING",
+				{ID: "s5", Name: "balancer", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 					ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeCategoryName: "HTTP_L7_BALANCER"}},
-				{ID: "s6", Name: "api", ProjectID: "proj-1", Status: "RUNNING",
+				{ID: "s6", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 					ServiceStackTypeInfo: platform.ServiceTypeInfo{
 						ServiceStackTypeVersionName:  "nodejs@22",
 						ServiceStackTypeCategoryName: "USER",
 					}},
-				{ID: "s7", Name: "db", ProjectID: "proj-1", Status: "RUNNING",
+				{ID: "s7", Name: "db", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 					ServiceStackTypeInfo: platform.ServiceTypeInfo{
 						ServiceStackTypeVersionName:  "postgresql@16",
 						ServiceStackTypeCategoryName: "STANDARD",
@@ -1133,7 +1133,7 @@ func TestDiscover_FiltersSystemServices(t *testing.T) {
 			t.Parallel()
 
 			mock := platform.NewMock().
-				WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: statusActive}).
+				WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: "ACTIVE"}).
 				WithServices(tt.services)
 
 			result, err := Discover(context.Background(), mock, "proj-1", "", false, false, false)
@@ -1203,12 +1203,12 @@ func TestDiscover_EnvRefAnnotation(t *testing.T) {
 			t.Parallel()
 
 			services := []platform.ServiceStack{
-				{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: "RUNNING",
+				{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 					ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
 			}
 
 			mock := platform.NewMock().
-				WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: statusActive}).
+				WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: "ACTIVE"}).
 				WithServices(services).
 				WithServiceEnv("svc-1", tt.envs)
 
@@ -1242,12 +1242,12 @@ func TestDiscover_NotesOnReferences(t *testing.T) {
 	t.Parallel()
 
 	services := []platform.ServiceStack{
-		{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: "RUNNING",
+		{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
 	}
 
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: statusActive}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: "ACTIVE"}).
 		WithServices(services).
 		WithServiceEnv("svc-1", []platform.ServiceEnvVar{
 			{ID: "e1", Key: "PORT", Content: "3000"},
@@ -1271,12 +1271,12 @@ func TestDiscover_NoNotesWithoutReferences(t *testing.T) {
 	t.Parallel()
 
 	services := []platform.ServiceStack{
-		{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: "RUNNING",
+		{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
 	}
 
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: statusActive}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: "ACTIVE"}).
 		WithServices(services).
 		WithServiceEnv("svc-1", []platform.ServiceEnvVar{
 			{ID: "e1", Key: "PORT", Content: "3000"},
@@ -1296,16 +1296,16 @@ func TestDiscover_SubdomainEnabled_Summary(t *testing.T) {
 	t.Parallel()
 
 	services := []platform.ServiceStack{
-		{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: "RUNNING",
+		{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"},
 			SubdomainAccess:      true},
-		{ID: "svc-2", Name: "db", ProjectID: "proj-1", Status: "RUNNING",
+		{ID: "svc-2", Name: "db", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql@16"},
 			SubdomainAccess:      false},
 	}
 
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: statusActive}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: "ACTIVE"}).
 		WithServices(services)
 
 	result, err := Discover(context.Background(), mock, "proj-1", "", false, false, false)
@@ -1334,7 +1334,7 @@ func TestDiscover_SubdomainURL_DetailedView(t *testing.T) {
 	t.Parallel()
 
 	services := []platform.ServiceStack{
-		{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: "RUNNING",
+		{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"},
 			SubdomainAccess:      true,
 			Ports:                []platform.Port{{Port: 3000, Protocol: "TCP", Public: true}},
@@ -1342,14 +1342,14 @@ func TestDiscover_SubdomainURL_DetailedView(t *testing.T) {
 	}
 
 	detailSvc := &platform.ServiceStack{
-		ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: "RUNNING",
+		ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"},
 		SubdomainAccess:      true,
 		Ports:                []platform.Port{{Port: 3000, Protocol: "TCP", Public: true}},
 	}
 
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: statusActive}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: "ACTIVE"}).
 		WithServices(services).
 		WithService(detailSvc).
 		WithServiceEnv("svc-1", []platform.ServiceEnvVar{
@@ -1375,7 +1375,7 @@ func TestDiscover_SubdomainURL_DetailedNoEnvs(t *testing.T) {
 	t.Parallel()
 
 	services := []platform.ServiceStack{
-		{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: "RUNNING",
+		{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"},
 			SubdomainAccess:      true,
 			Ports:                []platform.Port{{Port: 3000, Protocol: "TCP", Public: true}},
@@ -1383,14 +1383,14 @@ func TestDiscover_SubdomainURL_DetailedNoEnvs(t *testing.T) {
 	}
 
 	detailSvc := &platform.ServiceStack{
-		ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: "RUNNING",
+		ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"},
 		SubdomainAccess:      true,
 		Ports:                []platform.Port{{Port: 3000, Protocol: "TCP", Public: true}},
 	}
 
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: statusActive}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: "ACTIVE"}).
 		WithServices(services).
 		WithService(detailSvc).
 		WithServiceEnv("svc-1", []platform.ServiceEnvVar{
@@ -1415,20 +1415,20 @@ func TestDiscover_SubdomainURL_DisabledNoFetch(t *testing.T) {
 	t.Parallel()
 
 	services := []platform.ServiceStack{
-		{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: "RUNNING",
+		{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"},
 			SubdomainAccess:      false,
 		},
 	}
 
 	detailSvc := &platform.ServiceStack{
-		ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: "RUNNING",
+		ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"},
 		SubdomainAccess:      false,
 	}
 
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: statusActive}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: "ACTIVE"}).
 		WithServices(services).
 		WithService(detailSvc).
 		WithError("GetServiceEnv", fmt.Errorf("should not be called"))
@@ -1517,16 +1517,16 @@ func TestDiscover_PublicAccessPerRuntime_OneRoutingRead(t *testing.T) {
 	t.Parallel()
 
 	services := []platform.ServiceStack{
-		{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: statusActive,
+		{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"},
 			Ports:                []platform.Port{{Port: 3000, Protocol: "tcp", HTTPSupport: true}}},
-		{ID: "svc-2", Name: "web", ProjectID: "proj-1", Status: statusActive,
+		{ID: "svc-2", Name: "web", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"},
 			Ports:                []platform.Port{{Port: 8080, Protocol: "tcp", HTTPSupport: true}}},
 	}
 
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: statusActive}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: "ACTIVE"}).
 		WithServices(services).
 		WithPublicHTTPRoutings(platform.PublicHTTPRouting{
 			ID:        "r1",
@@ -1582,17 +1582,17 @@ func TestDiscover_PoolAndSandbox_NoPublicAccess(t *testing.T) {
 
 	httpPort := []platform.Port{{Port: 8080, Protocol: "tcp", HTTPSupport: true}}
 	services := []platform.ServiceStack{
-		{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: statusActive,
+		{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}, Ports: httpPort},
-		{ID: "svc-2", Name: "pool", ProjectID: "proj-1", Status: statusActive,
+		{ID: "svc-2", Name: "pool", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1", ServiceStackTypeCategoryName: "USER"}, Ports: httpPort},
-		{ID: "svc-3", Name: "poolvm", ProjectID: "proj-1", Status: statusActive,
+		{ID: "svc-3", Name: "poolvm", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm-vm@1", ServiceStackTypeCategoryName: "USER"}, Ports: httpPort},
-		{ID: "svc-4", Name: "box", ProjectID: "proj-1", Status: statusActive,
+		{ID: "svc-4", Name: "box", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "ubuntu/zbox@1", ServiceStackTypeCategoryName: "STANDARD"}, Ports: httpPort},
 	}
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: statusActive}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: "ACTIVE"}).
 		WithServices(services)
 
 	result, err := Discover(context.Background(), mock, "proj-1", "", false, false, false)
@@ -1637,9 +1637,9 @@ func TestDiscover_IncludeEnvValues_SensitiveMasked(t *testing.T) {
 
 	const secret = "person-" + "vault-secret"
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "proj-1", Name: "p", Status: statusActive}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "p", Status: "ACTIVE"}).
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: "RUNNING",
+			{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
 		}).
 		WithServiceEnv("svc-1", []platform.ServiceEnvVar{
@@ -1706,15 +1706,15 @@ func TestDiscover_IncludeEnvValues_PoolAndBoxCredentialsMasked(t *testing.T) {
 
 	const secret = "pool-" + "orchestrator-secret"
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "proj-1", Name: "p", Status: statusActive}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "p", Status: "ACTIVE"}).
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-pool", Name: "devpool", ProjectID: "proj-1", Status: "RUNNING",
+			{ID: "svc-pool", Name: "devpool", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1"}},
-			{ID: "svc-vm", Name: "vmpool", ProjectID: "proj-1", Status: "RUNNING",
+			{ID: "svc-vm", Name: "vmpool", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "ubuntu/swarm-vm@1"}},
-			{ID: "svc-box", Name: "box", ProjectID: "proj-1", Status: "RUNNING",
+			{ID: "svc-box", Name: "box", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "ubuntu/zbox@1"}},
-			{ID: "svc-api", Name: "api", ProjectID: "proj-1", Status: "RUNNING",
+			{ID: "svc-api", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
 		}).
 		WithServiceEnv("svc-pool", []platform.ServiceEnvVar{
@@ -1792,9 +1792,9 @@ func TestDiscover_IncludeEnvValues_PoolAndBoxCredentialsMasked(t *testing.T) {
 func TestDiscover_ThePlatformsOwnSystemVars_AreMarkedPlatformInjected(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "p1", Name: "p", Status: statusActive}).
+		WithProject(&platform.Project{ID: "p1", Name: "p", Status: "ACTIVE"}).
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-api", Name: "api", Status: statusActive,
+			{ID: "svc-api", Name: "api", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"},
 				ActiveAppVersion:     &platform.ActiveAppVersionDigest{ID: "av-api"}},
 		}).

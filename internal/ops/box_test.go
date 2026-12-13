@@ -189,7 +189,7 @@ func (f *fakeBox) mutations() []string {
 // import finished: ACTIVE, subdomain access on.
 func testBoxService() platform.ServiceStack {
 	return platform.ServiceStack{
-		ID: testBoxID, Name: testBoxHost, ProjectID: "proj-1", Status: platform.ServiceStatusActive, SubdomainAccess: true,
+		ID: testBoxID, Name: testBoxHost, ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"), SubdomainAccess: true,
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "ubuntu/zbox@1", ServiceStackTypeCategoryName: "STANDARD"},
 	}
 }
@@ -201,7 +201,7 @@ func testBoxMock(svc platform.ServiceStack) *platform.Mock {
 	return platform.NewMock().
 		WithServices([]platform.ServiceStack{
 			svc,
-			{ID: "svc-app", Name: "app", Status: platform.ServiceStatusActive, ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
+			{ID: "svc-app", Name: "app", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
 		}).
 		WithServiceEnv(testBoxID, []platform.ServiceEnvVar{
 			{Key: "zeropsSubdomain", Content: "https://box1-3860-8080.prg1.zerops.app\nhttps://" + testBoxIngress},
@@ -447,7 +447,7 @@ func TestBoxSetup_Failures(t *testing.T) {
 	}{
 		{
 			name:       "a stopped Box is not asked at all",
-			svc:        func(s *platform.ServiceStack) { s.Status = platform.ServiceStatusStopped },
+			svc:        func(s *platform.ServiceStack) { s.Status = platform.ReadServiceStatus("STOPPED") },
 			fake:       &fakeBox{},
 			wantStatus: BoxSetupFailed, wantCalls: []string{},
 			wantIn: []string{"stopped", "zerops_manage action=start serviceHostname=box1", "zerops_box action=setup serviceHostname=box1"},
@@ -636,7 +636,7 @@ func TestBoxStatus_ReadsWithoutChangingAnything(t *testing.T) {
 	if m := fake.mutations(); len(m) != 0 {
 		t.Errorf("mutations = %v, want none: status only reads", m)
 	}
-	if got.Hostname != testBoxHost || got.ServiceStatus != platform.ServiceStatusActive || !strings.Contains(got.Orchestrator, "answering") {
+	if got.Hostname != testBoxHost || got.ServiceStatus.Word() != platform.ServiceStatusActive || !strings.Contains(got.Orchestrator, "answering") {
 		t.Errorf("status = %+v", got)
 	}
 	if len(got.Bases) != 1 || got.Bases[0].Status != platform.BoxBaseStatusPulling {
@@ -659,7 +659,7 @@ func TestBoxStatus_ReadsWithoutChangingAnything(t *testing.T) {
 func TestBoxStatus_StoppedBox_NotAsked(t *testing.T) {
 	t.Parallel()
 	svc := testBoxService()
-	svc.Status = platform.ServiceStatusStopped
+	svc.Status = platform.ReadServiceStatus("STOPPED")
 	fake := &fakeBox{}
 	got, err := BoxStatus(context.Background(), testBoxDeps(testBoxMock(svc), fake), testBoxHost)
 	if err != nil {

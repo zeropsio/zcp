@@ -26,7 +26,7 @@ func TestImportTool_CarriesEnvelope(t *testing.T) {
 			ProjectName: "myproject",
 			ServiceStacks: []platform.ImportedServiceStack{
 				{ID: "svc-1", Name: "api", Processes: []platform.Process{
-					{ID: "p-1", ActionName: "serviceStackImport", Status: serviceStatusRunning},
+					{ID: "p-1", ActionName: "serviceStackImport", Status: "RUNNING"},
 				}},
 			},
 		}).
@@ -68,7 +68,7 @@ func TestVerifyTool_CarriesEnvelope(t *testing.T) {
 	mock := platform.NewMock().
 		WithProject(&platform.Project{ID: "proj-1", Name: "z3-eval"}).
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-1", Name: "api", Status: "ACTIVE",
+			{ID: "svc-1", Name: "api", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{
 					ServiceStackTypeVersionName:  "nodejs@22",
 					ServiceStackTypeCategoryName: "USER",

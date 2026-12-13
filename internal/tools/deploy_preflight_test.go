@@ -54,13 +54,13 @@ func TestPreflightEnvRefs_Partition(t *testing.T) {
 		t.Fatal("no app entry parsed")
 	}
 
-	appSvc := platform.ServiceStack{ID: "svc-app", Name: "app", ProjectID: "proj-1", Status: "RUNNING",
+	appSvc := platform.ServiceStack{ID: "svc-app", Name: "app", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}}
 
 	t.Run("live_sibling_miss_FAILs", func(t *testing.T) {
 		t.Parallel()
 		// api is LIVE (active app version) but lacks API_URL → real typo → FAIL.
-		api := platform.ServiceStack{ID: "svc-api", Name: "api", ProjectID: "proj-1", Status: "RUNNING",
+		api := platform.ServiceStack{ID: "svc-api", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"},
 			ActiveAppVersion:     &platform.ActiveAppVersionDigest{ID: "av-api"}}
 		mock := platform.NewMock().
@@ -74,7 +74,7 @@ func TestPreflightEnvRefs_Partition(t *testing.T) {
 	t.Run("never_deployed_sibling_WARNs", func(t *testing.T) {
 		t.Parallel()
 		// api is a never-deployed runtime (no active app version) → WARN(pass).
-		api := platform.ServiceStack{ID: "svc-api", Name: "api", ProjectID: "proj-1", Status: "RUNNING",
+		api := platform.ServiceStack{ID: "svc-api", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}}
 		mock := platform.NewMock().
 			WithProject(&platform.Project{ID: "proj-1", Name: "test", Status: "ACTIVE"}).
@@ -99,10 +99,10 @@ func TestPreflightEnvRefs_Partition(t *testing.T) {
 		}
 		mentry := mdoc.FindEntry("app")
 		// api LIVE (miss → FAIL); web never-deployed (miss → WARN). FAIL wins.
-		api := platform.ServiceStack{ID: "svc-api", Name: "api", ProjectID: "proj-1", Status: "RUNNING",
+		api := platform.ServiceStack{ID: "svc-api", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"},
 			ActiveAppVersion:     &platform.ActiveAppVersionDigest{ID: "av-api"}}
-		web := platform.ServiceStack{ID: "svc-web", Name: "web", ProjectID: "proj-1", Status: "RUNNING",
+		web := platform.ServiceStack{ID: "svc-web", Name: "web", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}}
 		mock := platform.NewMock().
 			WithProject(&platform.Project{ID: "proj-1", Name: "test", Status: "ACTIVE"}).
@@ -131,9 +131,9 @@ func TestPreflightEnvRefs_LayerUnavailable_NeverFails(t *testing.T) {
 		t.Fatalf("parse yaml: %v", err)
 	}
 	entry := doc.FindEntry("app")
-	appSvc := platform.ServiceStack{ID: "svc-app", Name: "app", ProjectID: "proj-1", Status: "RUNNING",
+	appSvc := platform.ServiceStack{ID: "svc-app", Name: "app", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}}
-	liveAPI := platform.ServiceStack{ID: "svc-api", Name: "api", ProjectID: "proj-1", Status: "RUNNING",
+	liveAPI := platform.ServiceStack{ID: "svc-api", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"},
 		ActiveAppVersion:     &platform.ActiveAppVersionDigest{ID: "av-api"}}
 
@@ -179,7 +179,7 @@ func TestPreflightEnvRefs_SelfIntroducedVar_DoesNotFail(t *testing.T) {
 	}
 	entry := doc.FindEntry("app")
 	// app is a LIVE runtime whose prior app-version lacks FOO (slim env only).
-	app := platform.ServiceStack{ID: "svc-app", Name: "app", ProjectID: "proj-1", Status: "RUNNING",
+	app := platform.ServiceStack{ID: "svc-app", Name: "app", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"},
 		ActiveAppVersion:     &platform.ActiveAppVersionDigest{ID: "av-app"}}
 	mock := platform.NewMock().
@@ -1465,10 +1465,10 @@ func containsString(haystack, needle string) bool {
 // that could not confirm it WARNs (pass + detail), never FAILs.
 func TestPreflightEnvUnresolved(t *testing.T) {
 	t.Parallel()
-	app := platform.ServiceStack{ID: "svc-app", Name: "app", ProjectID: "proj-1", Status: "RUNNING",
+	app := platform.ServiceStack{ID: "svc-app", Name: "app", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"},
 		ActiveAppVersion:     &platform.ActiveAppVersionDigest{ID: "av-app"}}
-	db := platform.ServiceStack{ID: "svc-db", Name: "db", ProjectID: "proj-1", Status: "RUNNING",
+	db := platform.ServiceStack{ID: "svc-db", Name: "db", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql@17"}}
 	tests := []struct {
 		name       string

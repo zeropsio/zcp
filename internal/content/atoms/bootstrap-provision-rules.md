@@ -88,7 +88,7 @@ plan set `publicAccess: "none"` — that runtime is internal-only by
 intent, and a stale `true` would surface a subdomain the plan asked to
 keep private.
 
-`startWithoutCode: true` lets dev/simple reach RUNNING before first
+`startWithoutCode: true` lets dev/simple reach ACTIVE before first
 deploy; without it they sit at READY_TO_DEPLOY, blocking SSHFS and SSH.
 Stage deliberately omits it and waits at READY_TO_DEPLOY for the first
 dev→stage cross-deploy.
@@ -102,8 +102,8 @@ runtime properties (`startWithoutCode`, `maxContainers`, paired stage entry)
 into the import yaml at provision time. Adding `mode: DEV` (or similar
 invented values) silently fails.
 
-Expected post-import states: Dev/Simple → RUNNING, Stage →
-READY_TO_DEPLOY, Managed → RUNNING/ACTIVE, Zerops Box → ACTIVE.
+Expected post-import states: Dev/Simple → ACTIVE, Stage →
+READY_TO_DEPLOY, Managed → ACTIVE, Zerops Box → ACTIVE.
 
 ### Zerops Box entry
 

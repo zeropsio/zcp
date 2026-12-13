@@ -38,7 +38,7 @@ func leaseState(t *testing.T) string {
 // service named after the lease alias.
 func poolClient(maxRAM float64, ports ...platform.Port) *platform.Mock {
 	pool := platform.ServiceStack{
-		ID: "svc-pool", Name: "devpool", ProjectID: "p1", Status: "ACTIVE", SubdomainAccess: true, Ports: ports,
+		ID: "svc-pool", Name: "devpool", ProjectID: "p1", Status: platform.ReadServiceStatus("ACTIVE"), SubdomainAccess: true, Ports: ports,
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeCategoryName: "USER", ServiceStackTypeVersionName: "swarm@1"},
 	}
 	if maxRAM > 0 {
@@ -177,7 +177,7 @@ func TestLeasePreviewURL_BuiltFromThePoolsSubdomainAndThePreviewPort(t *testing.
 	t.Run("the pool's subdomain is off", func(t *testing.T) {
 		t.Parallel()
 		off := poolClient(0, httpPorts...)
-		off.WithServices([]platform.ServiceStack{{ID: "svc-pool", Name: "devpool", ProjectID: "p1", Status: "ACTIVE", Ports: httpPorts}})
+		off.WithServices([]platform.ServiceStack{{ID: "svc-pool", Name: "devpool", ProjectID: "p1", Status: platform.ReadServiceStatus("ACTIVE"), Ports: httpPorts}})
 		if got := LeasePreviewURL(context.Background(), off, "p1", "devpool", 9003); got != "" {
 			t.Fatalf("LeasePreviewURL = %q with the subdomain off, want none", got)
 		}

@@ -66,7 +66,7 @@ func fetchServiceBuildLog(
 		Build: &BuildLogSource{
 			AppVersionID: event.ID,
 			Status:       event.Status,
-			Running:      isBuildInProgress(event.Status),
+			Running:      BuildInProgress(event.Status),
 		},
 	}
 	for i, e := range entries {

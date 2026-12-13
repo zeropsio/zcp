@@ -19,10 +19,10 @@ func TestCollectBehavioralPlatformEvidence_DirectPositiveStateAndFreshProcesses(
 	runStart := time.Date(2026, 7, 15, 10, 0, 0, 0, time.UTC)
 	failedReason := "build failed"
 	client := platform.NewMock().
-		WithServices([]platform.ServiceStack{{ID: "stale", Name: "stale-search", Status: platform.ServiceStatusFailed}}).
+		WithServices([]platform.ServiceStack{{ID: "stale", Name: "stale-search", Status: platform.ReadServiceStatus("FAILED")}}).
 		WithServicesDirect([]platform.ServiceStack{
 			{
-				ID: "app-1", Name: "appdev", ProjectID: "project-1", Status: platform.ServiceStatusActive,
+				ID: "app-1", Name: "appdev", ProjectID: "project-1", Status: platform.ReadServiceStatus("ACTIVE"),
 				SubdomainAccess: true,
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{
 					ServiceStackTypeVersionName:  "nodejs@22",
@@ -41,7 +41,7 @@ func TestCollectBehavioralPlatformEvidence_DirectPositiveStateAndFreshProcesses(
 			},
 		})
 	scenario := &Scenario{Verification: &VerificationConfig{
-		ExpectedServices:  []ExpectedService{{Hostname: "appdev", Status: []string{platform.ServiceStatusActive}, Type: "nodejs@*"}},
+		ExpectedServices:  []ExpectedService{{Hostname: "appdev", Status: []string{"ACTIVE"}, Type: "nodejs@*"}},
 		NoFailedProcesses: true,
 	}}
 
@@ -89,7 +89,7 @@ func TestCollectBehavioralPlatformEvidence_QueryFailuresAreDiagnosticsNotEmptyTr
 		WithError("ListServicesDirect", errors.New("service read failed")).
 		WithError("GetProjectProcessesDirect", errors.New("process read failed"))
 	scenario := &Scenario{Verification: &VerificationConfig{
-		ExpectedServices:  []ExpectedService{{Hostname: "appdev", Status: []string{platform.ServiceStatusActive}}},
+		ExpectedServices:  []ExpectedService{{Hostname: "appdev", Status: []string{"ACTIVE"}}},
 		NoFailedProcesses: true,
 	}}
 

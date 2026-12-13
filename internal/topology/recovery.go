@@ -26,7 +26,7 @@ type Recovery struct {
 type RecoveryShape string
 
 const (
-	// RecoveryHealthy covers RUNNING/ACTIVE, an intentional pre-deploy/
+	// RecoveryHealthy covers ACTIVE, an intentional pre-deploy/
 	// stopped state, or a service with a LIVE process (busy is not
 	// failure — CLAUDE.md trap) — no recovery candidate.
 	RecoveryHealthy RecoveryShape = "healthy"

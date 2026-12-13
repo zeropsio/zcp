@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -52,7 +53,7 @@ func writeLeaseRecordFileAt(t *testing.T, stateDir, pool, poolServiceID, contain
 }
 
 func swarmPoolService(id, name, status string) platform.ServiceStack {
-	return platform.ServiceStack{ID: id, Name: name, Status: status,
+	return platform.ServiceStack{ID: id, Name: name, Status: platform.ReadServiceStatus(status),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1", ServiceStackTypeCategoryName: "USER"}}
 }
 

@@ -40,7 +40,7 @@ func TestGitPushSetupContainer_WritesServiceScopeSecret(t *testing.T) {
 	seedGpsMeta(t, stateDir, topology.GitPushUnconfigured, "")
 
 	mock := platform.NewMock().
-		WithServices([]platform.ServiceStack{{ID: "svc-appdev", Name: "appdev", Status: "ACTIVE"}}).
+		WithServices([]platform.ServiceStack{{ID: "svc-appdev", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE")}}).
 		WithProjectEnv([]platform.ProjectEnvVar{{ID: "env-legacy", Key: "GIT_TOKEN", Content: "old-project-singleton"}}).
 		WithProcess(&platform.Process{ID: "proc-restart-svc-appdev", ActionName: "restart", Status: "FINISHED"})
 
@@ -96,7 +96,7 @@ func TestGitPushSetup_Confirm_GitTokenIsSensitive(t *testing.T) {
 	seedGpsMeta(t, stateDir, topology.GitPushUnconfigured, "")
 
 	mock := platform.NewMock().
-		WithServices([]platform.ServiceStack{{ID: "svc-appdev", Name: "appdev", Status: "ACTIVE"}}).
+		WithServices([]platform.ServiceStack{{ID: "svc-appdev", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE")}}).
 		WithProcess(&platform.Process{ID: "proc-restart-svc-appdev", ActionName: "restart", Status: "FINISHED"})
 
 	ssh := &containerSSHStub{}

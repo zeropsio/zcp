@@ -285,7 +285,7 @@ func TestIsAppVersionInProgress(t *testing.T) {
 			t.Errorf("isAppVersionInProgress(%q) = false, want true", s)
 		}
 	}
-	for _, s := range []string{platform.ServiceStatusActive, platform.BuildStatusBuildFailed, "WAITING_TO_BUILD", ""} {
+	for _, s := range []string{"ACTIVE", platform.BuildStatusBuildFailed, "WAITING_TO_BUILD", ""} {
 		if isAppVersionInProgress(s) {
 			t.Errorf("isAppVersionInProgress(%q) = true, want false", s)
 		}

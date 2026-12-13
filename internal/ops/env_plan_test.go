@@ -52,7 +52,7 @@ func TestBuildEnvPlan_OnlyProjectEnv(t *testing.T) {
 `)
 
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "p1", Name: "test", Status: statusActive}).
+		WithProject(&platform.Project{ID: "p1", Name: "test", Status: "ACTIVE"}).
 		WithProjectEnv([]platform.ProjectEnvVar{
 			{ID: "pe1", Key: "APP_KEY", Content: "base64:secret"},
 			{ID: "pe2", Key: "JWT_SECRET", Content: "shared-jwt"},
@@ -90,9 +90,9 @@ func TestBuildEnvPlan_PrecedenceYAMLOverProject(t *testing.T) {
 `)
 
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "p1", Name: "test", Status: statusActive}).
+		WithProject(&platform.Project{ID: "p1", Name: "test", Status: "ACTIVE"}).
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-app", Name: "app", ProjectID: "p1", Status: "RUNNING"},
+			{ID: "svc-app", Name: "app", ProjectID: "p1", Status: platform.ReadServiceStatus("ACTIVE")},
 		}).
 		WithProjectEnv([]platform.ProjectEnvVar{
 			{ID: "pe1", Key: "APP_NAME", Content: "from-project"},
@@ -137,10 +137,10 @@ LOG_LEVEL=debug
 `)
 
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "p1", Name: "test", Status: statusActive}).
+		WithProject(&platform.Project{ID: "p1", Name: "test", Status: "ACTIVE"}).
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-app", Name: "app", ProjectID: "p1", Status: "RUNNING"},
-			{ID: "svc-db", Name: "db", ProjectID: "p1", Status: "RUNNING"},
+			{ID: "svc-app", Name: "app", ProjectID: "p1", Status: platform.ReadServiceStatus("ACTIVE")},
+			{ID: "svc-db", Name: "db", ProjectID: "p1", Status: platform.ReadServiceStatus("ACTIVE")},
 		}).
 		WithServiceEnv("svc-db", []platform.ServiceEnvVar{
 			{ID: "e1", Key: "hostname", Content: "db"},
@@ -206,7 +206,7 @@ func TestBuildEnvPlan_OverlayWinsOverProject(t *testing.T) {
 `)
 
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "p1", Name: "test", Status: statusActive}).
+		WithProject(&platform.Project{ID: "p1", Name: "test", Status: "ACTIVE"}).
 		WithProjectEnv([]platform.ProjectEnvVar{
 			{ID: "pe1", Key: "APP_KEY", Content: "base64:project-secret"},
 		})
@@ -250,9 +250,9 @@ BETA_VAR=b
 `)
 
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "p1", Name: "test", Status: statusActive}).
+		WithProject(&platform.Project{ID: "p1", Name: "test", Status: "ACTIVE"}).
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-app", Name: "app", ProjectID: "p1", Status: "RUNNING"},
+			{ID: "svc-app", Name: "app", ProjectID: "p1", Status: platform.ReadServiceStatus("ACTIVE")},
 		}).
 		WithProjectEnv([]platform.ProjectEnvVar{
 			{ID: "pe1", Key: "PROJECT_VAR", Content: "p"},
@@ -295,7 +295,7 @@ func TestBuildEnvPlan_MultipleSetups_RequiresSelection(t *testing.T) {
 `)
 
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "p1", Name: "test", Status: statusActive})
+		WithProject(&platform.Project{ID: "p1", Name: "test", Status: "ACTIVE"})
 
 	_, err := BuildEnvPlan(context.Background(), mock, "p1", "", tmpDir)
 	if err == nil {
@@ -334,9 +334,9 @@ func TestBuildEnvPlan_MultipleSetups_ExplicitPicks(t *testing.T) {
 `)
 
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "p1", Name: "test", Status: statusActive}).
+		WithProject(&platform.Project{ID: "p1", Name: "test", Status: "ACTIVE"}).
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-app", Name: "app", ProjectID: "p1", Status: "RUNNING"},
+			{ID: "svc-app", Name: "app", ProjectID: "p1", Status: platform.ReadServiceStatus("ACTIVE")},
 		})
 
 	plan, err := BuildEnvPlan(context.Background(), mock, "p1", "worker", tmpDir)
@@ -367,7 +367,7 @@ func TestBuildEnvPlan_SetupNotFound_ReturnsError(t *testing.T) {
 `)
 
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "p1", Name: "test", Status: statusActive})
+		WithProject(&platform.Project{ID: "p1", Name: "test", Status: "ACTIVE"})
 
 	_, err := BuildEnvPlan(context.Background(), mock, "p1", "nonexistent", tmpDir)
 	if err == nil {
@@ -392,7 +392,7 @@ func TestBuildEnvPlan_PlatformInternalsFiltered(t *testing.T) {
 `)
 
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "p1", Name: "test", Status: statusActive}).
+		WithProject(&platform.Project{ID: "p1", Name: "test", Status: "ACTIVE"}).
 		WithProjectEnv([]platform.ProjectEnvVar{
 			{ID: "p1", Key: "APP_KEY", Content: "base64:secret"},
 			{ID: "p2", Key: "ZCP_API_KEY", Content: "deploy-token-leak"},
@@ -442,11 +442,11 @@ func TestBuildEnvPlan_TouchedServiceHostnames(t *testing.T) {
 `)
 
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "p1", Name: "test", Status: statusActive}).
+		WithProject(&platform.Project{ID: "p1", Name: "test", Status: "ACTIVE"}).
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-app", Name: "app", ProjectID: "p1", Status: "RUNNING"},
-			{ID: "svc-db", Name: "db", ProjectID: "p1", Status: "RUNNING"},
-			{ID: "svc-cache", Name: "cache", ProjectID: "p1", Status: "RUNNING"},
+			{ID: "svc-app", Name: "app", ProjectID: "p1", Status: platform.ReadServiceStatus("ACTIVE")},
+			{ID: "svc-db", Name: "db", ProjectID: "p1", Status: platform.ReadServiceStatus("ACTIVE")},
+			{ID: "svc-cache", Name: "cache", ProjectID: "p1", Status: platform.ReadServiceStatus("ACTIVE")},
 		}).
 		WithServiceEnv("svc-db", []platform.ServiceEnvVar{
 			{ID: "e1", Key: "hostname", Content: "db"},
@@ -488,9 +488,9 @@ func TestBuildEnvPlan_NoTouchedServices_WhenNoRefs(t *testing.T) {
 `)
 
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "p1", Name: "test", Status: statusActive}).
+		WithProject(&platform.Project{ID: "p1", Name: "test", Status: "ACTIVE"}).
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-app", Name: "app", ProjectID: "p1", Status: "RUNNING"},
+			{ID: "svc-app", Name: "app", ProjectID: "p1", Status: platform.ReadServiceStatus("ACTIVE")},
 		})
 
 	plan, err := BuildEnvPlan(context.Background(), mock, "p1", "app", tmpDir)
@@ -698,9 +698,9 @@ func TestBuildEnvPlan_BrownfieldOverrides_MergeBetweenProjectAndYAML(t *testing.
 `)
 
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "p1", Name: "test", Status: statusActive}).
+		WithProject(&platform.Project{ID: "p1", Name: "test", Status: "ACTIVE"}).
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-app", Name: "app", ProjectID: "p1", Status: "RUNNING"},
+			{ID: "svc-app", Name: "app", ProjectID: "p1", Status: platform.ReadServiceStatus("ACTIVE")},
 		}).
 		WithProjectEnv([]platform.ProjectEnvVar{
 			{ID: "pe1", Key: "PROJECT_ONLY", Content: "from-project"},

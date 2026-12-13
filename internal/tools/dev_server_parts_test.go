@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/zeropsio/zcp/internal/ops/devservertest"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
@@ -23,7 +24,7 @@ const webAndDocs = `{"version":1,"servers":[` +
 
 func TestDevServer_AStatusOfSeveralServers_SaysNothingOfRunning(t *testing.T) {
 	t.Parallel()
-	mock := platform.NewMock().WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "appdev", ProjectID: "proj-1", Status: serviceStatusRunning}})
+	mock := platform.NewMock().WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "appdev", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE")}})
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
 	RegisterDevServer(srv, DevServerDeps{Client: mock, ProjectID: "proj-1", StateDir: t.TempDir(), SSH: devservertest.NewSupervised(webAndDocs)})
 
@@ -52,13 +53,13 @@ func TestDevServer_AStartedServer_ReportsTheSubdomainAddressOfItsOwnPort(t *test
 	}); err != nil {
 		t.Fatalf("WriteServiceMeta: %v", err)
 	}
-	svc := platform.ServiceStack{ID: "svc-1", Name: "appdev", ProjectID: "proj-1", Status: "ACTIVE", SubdomainAccess: true,
+	svc := platform.ServiceStack{ID: "svc-1", Name: "appdev", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"), SubdomainAccess: true,
 		Ports:                []platform.Port{{Port: 3000, Protocol: "tcp", Scheme: "http"}, {Port: 5173, Protocol: "tcp", Scheme: "http"}},
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeCategoryName: "USER", ServiceStackTypeVersionName: "nodejs@22"}}
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{svc}).
 		WithService(&svc).
-		WithProject(&platform.Project{ID: "proj-1", Name: "test", Status: statusActive, SubdomainHost: "abc1.prg1.zerops.app"})
+		WithProject(&platform.Project{ID: "proj-1", Name: "test", Status: "ACTIVE", SubdomainHost: "abc1.prg1.zerops.app"})
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
 	RegisterDevServer(srv, DevServerDeps{Client: mock, HTTPClient: okHTTP, ProjectID: "proj-1", SSH: devservertest.NewSupervised(webAndDocs), StateDir: dir})
 
@@ -95,13 +96,13 @@ func TestDevServer_AStartedServerThatListensOnLoopbackOnly_ReportsNoSubdomainAdd
 	}); err != nil {
 		t.Fatalf("WriteServiceMeta: %v", err)
 	}
-	svc := platform.ServiceStack{ID: "svc-1", Name: "appdev", ProjectID: "proj-1", Status: "ACTIVE", SubdomainAccess: true,
+	svc := platform.ServiceStack{ID: "svc-1", Name: "appdev", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"), SubdomainAccess: true,
 		Ports:                []platform.Port{{Port: 3000, Protocol: "tcp", Scheme: "http"}, {Port: 5173, Protocol: "tcp", Scheme: "http"}},
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeCategoryName: "USER", ServiceStackTypeVersionName: "nodejs@22"}}
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{svc}).
 		WithService(&svc).
-		WithProject(&platform.Project{ID: "proj-1", Name: "test", Status: statusActive, SubdomainHost: "abc1.prg1.zerops.app"})
+		WithProject(&platform.Project{ID: "proj-1", Name: "test", Status: "ACTIVE", SubdomainHost: "abc1.prg1.zerops.app"})
 	c := devservertest.NewSupervised(webAndDocs)
 	c.Loopback = map[int]bool{5173: true}
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)

@@ -559,11 +559,11 @@ func TestLaunchProduction_PoolKeyedPart_NamedStageCarriedThrough(t *testing.T) {
 	_, url, _ := poolPartOriginOn(t, map[string]string{"zerops.yaml": twoStageYAML}, nil)
 	stateDir := poolPartTwoStagePair(t, url)
 	services := append([]platform.ServiceStack{poolPairServices()[0]},
-		platform.ServiceStack{ID: "svc-webstage", Name: "webstage", Status: "ACTIVE", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}},
-		platform.ServiceStack{ID: "svc-apistage", Name: "apistage", Status: "ACTIVE", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}},
+		platform.ServiceStack{ID: "svc-webstage", Name: "webstage", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}},
+		platform.ServiceStack{ID: "svc-apistage", Name: "apistage", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}},
 		poolPartZcpService())
 	client := newLaunchMockClient().
-		WithProject(&platform.Project{ID: "proj-1", Name: "app", Status: statusActive}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "app", Status: "ACTIVE"}).
 		WithServices(services).
 		WithProjectEnv([]platform.ProjectEnvVar{{Key: "LOG_LEVEL", Content: "info"}})
 

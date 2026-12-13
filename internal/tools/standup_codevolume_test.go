@@ -58,13 +58,13 @@ func variantBTierFixture(t *testing.T) *standupFixture {
 	f.ssh.zeropsYAML = map[string]string{"medusadev": body}
 	empty := &platform.ActiveAppVersionDigest{ID: "av-placeholder", Source: platform.AppVersionSourceNone}
 	f.services = append(f.services,
-		platform.ServiceStack{ID: "svc-apidev", Name: "apidev", Status: statusActive, ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "go@1", ServiceStackTypeCategoryName: "USER"}, ActiveAppVersion: empty},
-		platform.ServiceStack{ID: "svc-apistage", Name: "apistage", Status: "READY_TO_DEPLOY", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "go@1", ServiceStackTypeCategoryName: "USER"}},
-		platform.ServiceStack{ID: "svc-vol", Name: "vol", Status: "RUNNING", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "local-storage:single@1", ServiceStackTypeCategoryName: "STANDARD"}},
+		platform.ServiceStack{ID: "svc-apidev", Name: "apidev", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "go@1", ServiceStackTypeCategoryName: "USER"}, ActiveAppVersion: empty},
+		platform.ServiceStack{ID: "svc-apistage", Name: "apistage", Status: platform.ReadServiceStatus("READY_TO_DEPLOY"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "go@1", ServiceStackTypeCategoryName: "USER"}},
+		platform.ServiceStack{ID: "svc-vol", Name: "vol", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "local-storage:single@1", ServiceStackTypeCategoryName: "STANDARD"}},
 	)
 	f.events = append(f.events,
-		platform.AppVersionEvent{ID: "av-apidev", ServiceStackID: "svc-apidev", Status: statusActive, Sequence: 2},
-		platform.AppVersionEvent{ID: "av-apistage", ServiceStackID: "svc-apistage", Status: statusActive, Sequence: 2})
+		platform.AppVersionEvent{ID: "av-apidev", ServiceStackID: "svc-apidev", Status: "ACTIVE", Sequence: 2},
+		platform.AppVersionEvent{ID: "av-apistage", ServiceStackID: "svc-apistage", Status: "ACTIVE", Sequence: 2})
 	f.mock.WithServices(f.services).WithAppVersionEvents(f.events)
 	return f
 }

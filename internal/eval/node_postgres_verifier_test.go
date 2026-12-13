@@ -142,7 +142,7 @@ func loopbackHTTPClient(server *httptest.Server) *http.Client {
 // uses as its stage service.
 func mockWithSubdomainFixture(extraServices ...platform.ServiceStack) *platform.Mock {
 	svc := platform.ServiceStack{
-		ID: "appstage-1", Name: "appstage", Status: "ACTIVE",
+		ID: "appstage-1", Name: "appstage", Status: platform.ReadServiceStatus("ACTIVE"),
 		SubdomainAccess: true,
 		Ports:           []platform.Port{{Port: 80, Scheme: "http"}},
 	}
@@ -168,8 +168,8 @@ func TestNodePostgresVerifier_KnownGood_AllRowsPassed(t *testing.T) {
 	defer server.Close()
 
 	client := mockWithSubdomainFixture(
-		platform.ServiceStack{ID: "db-1", Name: "db", Status: "ACTIVE"},
-		platform.ServiceStack{ID: "other-1", Name: "other", Status: "ACTIVE", ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: "av-1"}},
+		platform.ServiceStack{ID: "db-1", Name: "db", Status: platform.ReadServiceStatus("ACTIVE")},
+		platform.ServiceStack{ID: "other-1", Name: "other", Status: platform.ReadServiceStatus("ACTIVE"), ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: "av-1"}},
 	).WithServiceEnv("db-1", []platform.ServiceEnvVar{
 		{Key: "hostname", Content: "db"},
 		{Key: "port", Content: "5432"},
@@ -228,8 +228,8 @@ func TestNodePostgresVerifier_PlausibleHTTPWithoutManagedRow_Failed(t *testing.T
 	defer server.Close()
 
 	client := mockWithSubdomainFixture(
-		platform.ServiceStack{ID: "db-1", Name: "db", Status: "ACTIVE"},
-		platform.ServiceStack{ID: "other-1", Name: "other", Status: "ACTIVE", ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: "av-1"}},
+		platform.ServiceStack{ID: "db-1", Name: "db", Status: platform.ReadServiceStatus("ACTIVE")},
+		platform.ServiceStack{ID: "other-1", Name: "other", Status: platform.ReadServiceStatus("ACTIVE"), ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: "av-1"}},
 	).WithServiceEnv("db-1", []platform.ServiceEnvVar{
 		{Key: "hostname", Content: "db"}, {Key: "port", Content: "5432"},
 		{Key: "user", Content: "u"}, {Key: "password", Content: "p"}, {Key: "dbName", Content: "d"},
@@ -275,8 +275,8 @@ func nodePostgresBaseInput() NodePostgresInput {
 
 func nodePostgresFixtureClient() *platform.Mock {
 	return mockWithSubdomainFixture(
-		platform.ServiceStack{ID: "db-1", Name: "db", Status: "ACTIVE"},
-		platform.ServiceStack{ID: "other-1", Name: "other", Status: "ACTIVE", ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: "av-1"}},
+		platform.ServiceStack{ID: "db-1", Name: "db", Status: platform.ReadServiceStatus("ACTIVE")},
+		platform.ServiceStack{ID: "other-1", Name: "other", Status: platform.ReadServiceStatus("ACTIVE"), ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: "av-1"}},
 	).WithServiceEnv("db-1", []platform.ServiceEnvVar{
 		{Key: "hostname", Content: "db"}, {Key: "port", Content: "5432"},
 		{Key: "user", Content: "u"}, {Key: "password", Content: "p"}, {Key: "dbName", Content: "d"},
@@ -416,7 +416,7 @@ func TestNodePostgresVerifier_NoUnrelated_EmitsThreeRowsOnly(t *testing.T) {
 	defer server.Close()
 
 	client := mockWithSubdomainFixture(
-		platform.ServiceStack{ID: "db-1", Name: "db", Status: "ACTIVE"},
+		platform.ServiceStack{ID: "db-1", Name: "db", Status: platform.ReadServiceStatus("ACTIVE")},
 	).WithServiceEnv("db-1", []platform.ServiceEnvVar{
 		{Key: "hostname", Content: "db"}, {Key: "port", Content: "5432"},
 		{Key: "user", Content: "u"}, {Key: "password", Content: "p"}, {Key: "dbName", Content: "d"},
@@ -475,9 +475,9 @@ func TestNodePostgresVerifier_ForeignOrMissingBinding_ZeroDataPlaneCalls(t *test
 		defer server.Close()
 		// No SubdomainAccess — ResolveSubdomainURL yields "".
 		client := platform.NewMock().WithServicesDirect([]platform.ServiceStack{
-			{ID: "appstage-1", Name: "appstage", Status: "ACTIVE", SubdomainAccess: false},
-			{ID: "db-1", Name: "db", Status: "ACTIVE"},
-			{ID: "other-1", Name: "other", Status: "ACTIVE", ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: "av-1"}},
+			{ID: "appstage-1", Name: "appstage", Status: platform.ReadServiceStatus("ACTIVE"), SubdomainAccess: false},
+			{ID: "db-1", Name: "db", Status: platform.ReadServiceStatus("ACTIVE")},
+			{ID: "other-1", Name: "other", Status: platform.ReadServiceStatus("ACTIVE"), ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: "av-1"}},
 		}).WithProject(&platform.Project{ID: "proj-1", SubdomainHost: "testproj.example.com"})
 		db := &fakeNodePostgresDB{}
 
@@ -500,8 +500,8 @@ func TestNodePostgresVerifier_ForeignOrMissingBinding_ZeroDataPlaneCalls(t *test
 		server := httptest.NewServer(app.handler())
 		defer server.Close()
 		client := mockWithSubdomainFixture(
-			platform.ServiceStack{ID: "db-1", Name: "db", Status: "ACTIVE"},
-			platform.ServiceStack{ID: "other-1", Name: "other", Status: "ACTIVE", ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: "av-1"}},
+			platform.ServiceStack{ID: "db-1", Name: "db", Status: platform.ReadServiceStatus("ACTIVE")},
+			platform.ServiceStack{ID: "other-1", Name: "other", Status: platform.ReadServiceStatus("ACTIVE"), ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: "av-1"}},
 		).WithServiceEnv("db-1", []platform.ServiceEnvVar{
 			{Key: "hostname", Content: "user-overridden-host"}, {Key: "port", Content: "5432"},
 			{Key: "user", Content: "u"}, {Key: "password", Content: "p"}, {Key: "dbName", Content: "d"},
@@ -574,8 +574,8 @@ func TestNodePostgresVerifier_SecretsInDriverError_NotExposed(t *testing.T) {
 
 	const password = "s3cr3t-password"
 	client := mockWithSubdomainFixture(
-		platform.ServiceStack{ID: "db-1", Name: "db", Status: "ACTIVE"},
-		platform.ServiceStack{ID: "other-1", Name: "other", Status: "ACTIVE", ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: "av-1"}},
+		platform.ServiceStack{ID: "db-1", Name: "db", Status: platform.ReadServiceStatus("ACTIVE")},
+		platform.ServiceStack{ID: "other-1", Name: "other", Status: platform.ReadServiceStatus("ACTIVE"), ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: "av-1"}},
 	).WithServiceEnv("db-1", []platform.ServiceEnvVar{
 		{Key: "hostname", Content: "db"}, {Key: "port", Content: "5432"},
 		{Key: "user", Content: "u"}, {Key: "password", Content: password}, {Key: "dbName", Content: "d"},
@@ -624,8 +624,8 @@ func TestNodePostgresVerifier_NumericJSONID_Accepted(t *testing.T) {
 	defer server.Close()
 
 	client := mockWithSubdomainFixture(
-		platform.ServiceStack{ID: "db-1", Name: "db", Status: "ACTIVE"},
-		platform.ServiceStack{ID: "other-1", Name: "other", Status: "ACTIVE", ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: "av-1"}},
+		platform.ServiceStack{ID: "db-1", Name: "db", Status: platform.ReadServiceStatus("ACTIVE")},
+		platform.ServiceStack{ID: "other-1", Name: "other", Status: platform.ReadServiceStatus("ACTIVE"), ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: "av-1"}},
 	).WithServiceEnv("db-1", []platform.ServiceEnvVar{
 		{Key: "hostname", Content: "db"}, {Key: "port", Content: "5432"}, {Key: "user", Content: "u"}, {Key: "password", Content: "p"}, {Key: "dbName", Content: "d"},
 	})
@@ -662,8 +662,8 @@ func TestNodePostgresVerifier_MaskedPassword_DBRowBlockedNamingTheMask(t *testin
 	server := httptest.NewServer(app.handler())
 	defer server.Close()
 	client := mockWithSubdomainFixture(
-		platform.ServiceStack{ID: "db-1", Name: "db", Status: "ACTIVE"},
-		platform.ServiceStack{ID: "other-1", Name: "other", Status: "ACTIVE", ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: "av-1"}},
+		platform.ServiceStack{ID: "db-1", Name: "db", Status: platform.ReadServiceStatus("ACTIVE")},
+		platform.ServiceStack{ID: "other-1", Name: "other", Status: platform.ReadServiceStatus("ACTIVE"), ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: "av-1"}},
 	).WithServiceEnv("db-1", []platform.ServiceEnvVar{
 		{Key: "hostname", Content: "db"}, {Key: "port", Content: "5432"},
 		{Key: "user", Content: "u"}, {Key: "password", Content: "REDACTED", Sensitive: true}, {Key: "dbName", Content: "d"},

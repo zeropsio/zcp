@@ -341,9 +341,6 @@ func (z *ZeropsClient) RedeployAppVersion(ctx context.Context, appVersionID, zer
 	return &proc, nil
 }
 
-// AppVersionStatusActive is the status of the running app version.
-const AppVersionStatusActive = "ACTIVE"
-
 // UploadStall bounds an upload by progress, not by its length: it fails
 // once no archive byte moved, or no answer came after the last, for this
 // long. An upload runs as long as its archive needs, so the API client's
@@ -568,7 +565,7 @@ func (z *ZeropsClient) ActiveAppVersionName(ctx context.Context, projectID, serv
 			body.EsSearchItem{Name: types.NewString("clientId"), Operator: types.NewString("eq"), Value: types.NewString(clientID)},
 			body.EsSearchItem{Name: types.NewString("projectId"), Operator: types.NewString("eq"), Value: types.NewString(projectID)},
 			body.EsSearchItem{Name: types.NewString("serviceStackId"), Operator: types.NewString("eq"), Value: types.NewString(serviceID)},
-			body.EsSearchItem{Name: types.NewString("status"), Operator: types.NewString("eq"), Value: types.NewString("ACTIVE")},
+			body.EsSearchItem{Name: types.NewString("status"), Operator: types.NewString("eq"), Value: types.NewString(AppVersionStatusActive)},
 		},
 		Limit: types.NewIntNull(directListLimit),
 	}
@@ -591,7 +588,7 @@ func (z *ZeropsClient) ActiveAppVersionName(ctx context.Context, projectID, serv
 		return "", fmt.Errorf("decode active app version search: %w", err)
 	}
 	for _, item := range result.Items {
-		if item.ServiceID == serviceID && item.Status == ServiceStatusActive {
+		if item.ServiceID == serviceID && item.Status == AppVersionStatusActive {
 			return item.Name, nil
 		}
 	}

@@ -147,7 +147,7 @@ func mountDir(ctx context.Context, mounter Mounter, hostname string) (*MountResu
 		return nil, &platform.PlatformError{
 			Code:       platform.ErrMountFailed,
 			Message:    fmt.Sprintf("Failed to mount %s%s: %v", hostname, platform.ClassOf(err).Note(), err),
-			Suggestion: "The cause above is the last state zcp saw and the tail of the sshfs unit's log, which may hold only systemd's own lines. Check that the service is RUNNING (zerops_discover) and that its sshIsolation admits this service.",
+			Suggestion: "The cause above is the last state zcp saw and the tail of the sshfs unit's log, which may hold only systemd's own lines. Check that the service is ACTIVE (zerops_discover) and that its sshIsolation admits this service.",
 			Diagnostic: err.Error(),
 			Cause:      err,
 		}

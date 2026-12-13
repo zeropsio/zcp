@@ -124,10 +124,10 @@ type ProjectInfo struct {
 // env interpolator (`my-db` → `my_db`); runtime services omit the
 // field — they don't expose envs through the `${...}` interpolator.
 type ServiceInfo struct {
-	Hostname  string `json:"hostname"`
-	ServiceID string `json:"serviceId"`
-	Type      string `json:"type"`
-	Status    string `json:"status"`
+	Hostname  string                 `json:"hostname"`
+	ServiceID string                 `json:"serviceId"`
+	Type      string                 `json:"type"`
+	Status    platform.ServiceStatus `json:"status"`
 	// Mode is internal-only (json:"-") — NOT serialized to the agent. The
 	// deployment variant in Type (`postgresql:single@18`) is the authoritative
 	// HA indicator post-migration; a sibling `mode: NON_HA` is redundant and

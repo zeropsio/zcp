@@ -60,7 +60,7 @@ func liveBox(id, name string) platform.ServiceStack {
 // its pair, the broker it reads, the Box it runs jobs on, and zcp — and
 // whatever else a test runs beside them.
 func noolaRunnerProject(extra ...platform.ServiceStack) *platform.Mock {
-	broker := platform.ServiceStack{ID: "svc-broker", Name: "broker", Status: "ACTIVE",
+	broker := platform.ServiceStack{ID: "svc-broker", Name: "broker", Status: platform.ReadServiceStatus("ACTIVE"),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nats@2.12", ServiceStackTypeCategoryName: "USER"}}
 	services := append([]platform.ServiceStack{
 		liveRuntime("svc-runnerdev", "runnerdev", "go@1.22"),

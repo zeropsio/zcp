@@ -597,7 +597,7 @@ func standupDeployFrom(entry ops.DeployBatchEntryResult) *standupDeploy {
 		return &standupDeploy{Status: standupDeployFailed, Reason: "the deploy did not start: " + entry.Error}
 	case r == nil:
 		return &standupDeploy{Status: standupDeployFailed, Reason: "the deploy reported nothing"}
-	case r.Status == statusDeployed:
+	case r.Status == platform.BuildStatusDeployed:
 		url := r.SubdomainURL
 		if url == "" && r.PublicAccess != nil {
 			url = r.PublicAccess.URL

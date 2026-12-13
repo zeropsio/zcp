@@ -16,7 +16,7 @@ import (
 // beside the app, the app's prod setup reading it through envVariables.
 func launchSourceReading(extra platform.ServiceStack, envVariables string) (*platform.Mock, *stubSSHDeployer) {
 	app := platform.ServiceStack{
-		ID: "svc-app", Name: "app", Status: "ACTIVE",
+		ID: "svc-app", Name: "app", Status: platform.ReadServiceStatus("ACTIVE"),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeID: "nodejs", ServiceStackTypeVersionName: "nodejs@22"},
 	}
 	ssh := pLP3SSHFrozen()
@@ -29,7 +29,7 @@ func launchSourceReading(extra platform.ServiceStack, envVariables string) (*pla
 // §10.3 P-LP-19).
 func mailpitReadingSource() (*platform.Mock, *stubSSHDeployer) {
 	return launchSourceReading(platform.ServiceStack{
-		ID: "svc-mailpit", Name: "mailpit", Status: "ACTIVE",
+		ID: "svc-mailpit", Name: "mailpit", Status: platform.ReadServiceStatus("ACTIVE"),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "alpine@3.21", ServiceStackTypeCategoryName: "USER"},
 	}, "        MAIL_URL: smtp://mailpit:1025\n")
 }
@@ -38,7 +38,7 @@ func mailpitReadingSource() (*platform.Mock, *stubSSHDeployer) {
 // which the bundle carries.
 func boxReadingSource() (*platform.Mock, *stubSSHDeployer) {
 	return launchSourceReading(platform.ServiceStack{
-		ID: "svc-box", Name: "box", Status: "ACTIVE",
+		ID: "svc-box", Name: "box", Status: platform.ReadServiceStatus("ACTIVE"),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "ubuntu/zbox@1", ServiceStackTypeCategoryName: "STANDARD"},
 	}, "        BOX_API_URL: http://box:8080\n")
 }

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
@@ -513,8 +514,8 @@ func renderServiceLine(svc ServiceSnapshot) string {
 			parts = append(parts, "base prefix "+prefix+"/")
 		}
 	}
-	if svc.Status != "" && svc.Status != StatusActive {
-		parts = append(parts, "["+svc.Status+"]")
+	if word := svc.Status.String(); word != "" && !svc.Status.Is(platform.ServiceStatusActive) {
+		parts = append(parts, "["+word+"]")
 	}
 	return strings.Join(parts, " — ")
 }

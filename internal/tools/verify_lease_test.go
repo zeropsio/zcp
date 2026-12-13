@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/ops/devservertest"
 	"github.com/zeropsio/zcp/internal/platform"
@@ -59,7 +60,7 @@ func verifyLeaseCall(t *testing.T, stateDir string, ssh ops.SSHDeployer, host st
 	t.Helper()
 	// The project holds no service named like the lease alias: resolving it
 	// as a service could only fail.
-	mock := platform.NewMock().WithServices([]platform.ServiceStack{{ID: "svc-pool", Name: "webpool", Status: serviceStatusRunning,
+	mock := platform.NewMock().WithServices([]platform.ServiceStack{{ID: "svc-pool", Name: "webpool", Status: platform.ReadServiceStatus("ACTIVE"),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1"}}})
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
 	RegisterVerify(srv, mock, platform.NewMockLogFetcher(), "proj-1", stateDir, runtime.Info{InContainer: true}, ssh, append([]VerifyOption{verifyVouchHeld()}, opts...)...)
@@ -256,11 +257,11 @@ func TestVerify_LeaseAlias_ProbesThePreviewFromOutside(t *testing.T) {
 			writeLeaseFile(t, stateDir)
 			web := devservertest.NewSupervised(`{"version":1,"previewPortBase":9000,"servers":[{"name":"web","port":3000,"command":"run web"}]}`)
 			web.StableNumber = 3
-			pool := platform.ServiceStack{ID: "svc-pool", Name: "webpool", ProjectID: "proj-1", Status: serviceStatusRunning, SubdomainAccess: true,
+			pool := platform.ServiceStack{ID: "svc-pool", Name: "webpool", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"), SubdomainAccess: true,
 				Ports:                []platform.Port{{Port: 9001, Protocol: "tcp"}, {Port: 9002, Protocol: "tcp"}, {Port: 9003, Protocol: "tcp"}},
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1"}}
 			mock := platform.NewMock().WithServices([]platform.ServiceStack{pool}).WithService(&pool).
-				WithProject(&platform.Project{ID: "proj-1", Name: "proj", Status: statusActive, SubdomainHost: "abc1.prg1.zerops.app"})
+				WithProject(&platform.Project{ID: "proj-1", Name: "proj", Status: "ACTIVE", SubdomainHost: "abc1.prg1.zerops.app"})
 			answer := &previewAnswer{status: tt.status}
 			srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
 			RegisterVerify(srv, mock, platform.NewMockLogFetcher(), "proj-1", stateDir, runtime.Info{InContainer: true}, &hostSSH{inner: web}, verifyVouchHeld(), verifyBoxHTTP(answer))

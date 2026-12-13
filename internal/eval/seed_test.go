@@ -15,7 +15,7 @@ func TestSeedEmpty_DeletesNonSystemServices(t *testing.T) {
 
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-1", Name: "app", Status: "ACTIVE", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeCategoryName: "USER"}},
+			{ID: "svc-1", Name: "app", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeCategoryName: "USER"}},
 		}).
 		WithProcess(&platform.Process{ID: "proc-delete-svc-1", Status: "FINISHED"}).
 		WithDeleteRemovesService(true)
@@ -89,7 +89,7 @@ func TestSeedSettled_TolerantOfFailed(t *testing.T) {
 	// needed. After ImportServices the test arranges ListServices to report the
 	// api stack in FAILED so waitAllSettled returns immediately.
 	mock = mock.WithServices([]platform.ServiceStack{
-		{ID: "svc-failed", Name: "api", Status: "FAILED",
+		{ID: "svc-failed", Name: "api", Status: platform.ReadServiceStatus("FAILED"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeCategoryName: "USER"}},
 	})
 	// Note: the mock's ListServices returns this list both before AND after
@@ -127,7 +127,7 @@ func TestSeedSettled_TolerantOfCanceled(t *testing.T) {
 		WithDeleteRemovesService(true).
 		WithProcess(&platform.Process{ID: "proc-delete-svc-x", Status: "FINISHED"})
 	mock = mock.WithServices([]platform.ServiceStack{
-		{ID: "svc-x", Name: "api", Status: "FAILED",
+		{ID: "svc-x", Name: "api", Status: platform.ReadServiceStatus("FAILED"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeCategoryName: "USER"}},
 	})
 
@@ -148,7 +148,7 @@ func TestIsTerminalServiceStatus(t *testing.T) {
 		{"ACTIVE", true},
 		{"FAILED", true},
 		{"READY_TO_DEPLOY", true},
-		{"RUNNING", true},
+		{"RUNNING", false}, // not a Zerops word: unknown is not terminal
 		{"STOPPED", true},
 		{"NEW", false},
 		{"BUILDING", false},
@@ -159,7 +159,7 @@ func TestIsTerminalServiceStatus(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.status, func(t *testing.T) {
 			t.Parallel()
-			if got := isTerminalServiceStatus(c.status); got != c.want {
+			if got := isTerminalServiceStatus(platform.ReadServiceStatus(c.status)); got != c.want {
 				t.Errorf("isTerminalServiceStatus(%q) = %v, want %v", c.status, got, c.want)
 			}
 		})
@@ -262,7 +262,7 @@ func (f *fakeSeedExpectExecer) ExecSSH(_ context.Context, hostname, command stri
 func TestSeed_ExpectMismatch_BlocksPreparation(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().
-		WithServicesDirect([]platform.ServiceStack{{ID: "svc-api", Name: "api", Status: "ACTIVE"}}).
+		WithServicesDirect([]platform.ServiceStack{{ID: "svc-api", Name: "api", Status: platform.ReadServiceStatus("ACTIVE")}}).
 		WithProjectProcesses([]platform.Process{
 			{ID: "proc-deploy", ActionName: "stack.deploy", Status: "FINISHED", ServiceStacks: []platform.ServiceStackRef{{Name: "api"}}},
 		})
@@ -289,7 +289,7 @@ func TestSeed_ExpectMismatch_BlocksPreparation(t *testing.T) {
 func TestSeed_ExpectMatch_ProceedsToSpawn(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().
-		WithServicesDirect([]platform.ServiceStack{{ID: "svc-api", Name: "api", Status: "ACTIVE"}}).
+		WithServicesDirect([]platform.ServiceStack{{ID: "svc-api", Name: "api", Status: platform.ReadServiceStatus("ACTIVE")}}).
 		WithProjectProcesses([]platform.Process{
 			{ID: "proc-deploy", ActionName: "stack.deploy", Status: "FINISHED", ServiceStacks: []platform.ServiceStackRef{{Name: "api"}}},
 		})

@@ -18,7 +18,7 @@ import (
 )
 
 // workerStage is the stage of the part a Mate adds to the lab's app.
-var workerStage = platform.ServiceStack{ID: "svc-workerstage", Name: "workerstage", Status: "ACTIVE", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}}
+var workerStage = platform.ServiceStack{ID: "svc-workerstage", Name: "workerstage", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}}
 
 // newPartsLab is the recipe lab whose one-part app's recipe landed on main,
 // and which the group then edited by hand: Stage's runtime renamed to shop

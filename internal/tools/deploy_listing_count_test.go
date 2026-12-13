@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/zeropsio/zcp/internal/auth"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -37,9 +38,9 @@ func listingCountMock() *platform.Mock {
 	return platform.NewMock().
 		WithServices(listingCountServices()).
 		WithAppVersionEvents([]platform.AppVersionEvent{
-			{ID: "av-dev", ServiceStackID: "svc-dev", Status: statusActive, Sequence: 1},
-			{ID: "av-stage", ServiceStackID: "svc-stage", Status: statusActive, Sequence: 1},
-			{ID: "av-api", ServiceStackID: "svc-api", Status: statusActive, Sequence: 1},
+			{ID: "av-dev", ServiceStackID: "svc-dev", Status: "ACTIVE", Sequence: 1},
+			{ID: "av-stage", ServiceStackID: "svc-stage", Status: "ACTIVE", Sequence: 1},
+			{ID: "av-api", ServiceStackID: "svc-api", Status: "ACTIVE", Sequence: 1},
 		}).
 		WithProcess(&platform.Process{ID: "proc-stop-svc-stage", Status: platform.ProcessStatusFinished}).
 		WithProcess(&platform.Process{ID: "proc-restart-svc-stage", Status: platform.ProcessStatusFinished})

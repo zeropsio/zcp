@@ -50,7 +50,7 @@ func (f *fakeHQ) editRecipeChange(number int, path string, edit func(string) str
 // says so, naming the change.
 func TestGroupRecipe_AChangeSomeoneElseEdited_IsNeverPushedOver(t *testing.T) {
 	t.Parallel()
-	cache := platform.ServiceStack{ID: "svc-cache", Name: "cache", Status: "ACTIVE",
+	cache := platform.ServiceStack{ID: "svc-cache", Name: "cache", Status: platform.ReadServiceStatus("ACTIVE"),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "valkey:single@7", ServiceStackTypeCategoryName: "USER"}}
 	tests := []struct {
 		name string
@@ -167,7 +167,7 @@ func (l *hqLab) mustPropose(client platform.Client) int {
 // while zcp's own proposal still follows the project once it changes.
 func TestGroupRecipe_PushesOnlyWhenItsCompositionChanged(t *testing.T) {
 	t.Parallel()
-	cache := recipeReconcileClient(platform.ServiceStack{ID: "svc-cache", Name: "cache", Status: "ACTIVE",
+	cache := recipeReconcileClient(platform.ServiceStack{ID: "svc-cache", Name: "cache", Status: platform.ReadServiceStatus("ACTIVE"),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "valkey:single@7", ServiceStackTypeCategoryName: "USER"}})
 	tests := []struct {
 		name string

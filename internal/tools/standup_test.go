@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/zeropsio/zcp/internal/auth"
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/mate"
@@ -514,17 +515,17 @@ func newStandupFixture(t *testing.T) *standupFixture {
 	}
 	empty := &platform.ActiveAppVersionDigest{ID: "av-placeholder", Source: platform.AppVersionSourceNone}
 	f.services = []platform.ServiceStack{
-		{ID: "svc-zcp", Name: "zcp", Status: statusActive, ServiceStackTypeInfo: runtimeType("zcp@1")},
-		{ID: "svc-medusadev", Name: "medusadev", Status: statusActive, ServiceStackTypeInfo: runtimeType("nodejs@22"), ActiveAppVersion: empty},
-		{ID: "svc-medusastage", Name: "medusastage", Status: "READY_TO_DEPLOY", ServiceStackTypeInfo: runtimeType("nodejs@22")},
-		{ID: "svc-nextstoredev", Name: "nextstoredev", Status: statusActive, ServiceStackTypeInfo: runtimeType("nodejs@22"), ActiveAppVersion: empty},
-		{ID: "svc-nextstorestage", Name: "nextstorestage", Status: "READY_TO_DEPLOY", ServiceStackTypeInfo: runtimeType("nodejs@22")},
-		{ID: "svc-mailpit", Name: "mailpit", Status: statusActive, ServiceStackTypeInfo: runtimeType("alpine@3.20"),
+		{ID: "svc-zcp", Name: "zcp", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: runtimeType("zcp@1")},
+		{ID: "svc-medusadev", Name: "medusadev", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: runtimeType("nodejs@22"), ActiveAppVersion: empty},
+		{ID: "svc-medusastage", Name: "medusastage", Status: platform.ReadServiceStatus("READY_TO_DEPLOY"), ServiceStackTypeInfo: runtimeType("nodejs@22")},
+		{ID: "svc-nextstoredev", Name: "nextstoredev", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: runtimeType("nodejs@22"), ActiveAppVersion: empty},
+		{ID: "svc-nextstorestage", Name: "nextstorestage", Status: platform.ReadServiceStatus("READY_TO_DEPLOY"), ServiceStackTypeInfo: runtimeType("nodejs@22")},
+		{ID: "svc-mailpit", Name: "mailpit", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: runtimeType("alpine@3.20"),
 			ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: "av-mailpit", Source: "GIT", Built: true}},
-		{ID: "svc-db", Name: "db", Status: "RUNNING", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql@17", ServiceStackTypeCategoryName: "STANDARD"}},
+		{ID: "svc-db", Name: "db", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql@17", ServiceStackTypeCategoryName: "STANDARD"}},
 	}
 	for _, id := range []string{"svc-medusadev", "svc-medusastage", "svc-nextstoredev", "svc-nextstorestage"} {
-		f.events = append(f.events, platform.AppVersionEvent{ID: "av-" + strings.TrimPrefix(id, "svc-"), ServiceStackID: id, Status: statusActive, Sequence: 2})
+		f.events = append(f.events, platform.AppVersionEvent{ID: "av-" + strings.TrimPrefix(id, "svc-"), ServiceStackID: id, Status: "ACTIVE", Sequence: 2})
 	}
 	f.mock = platform.NewMock().
 		WithProject(&platform.Project{ID: "p1", Name: "beviro-wren"}).
@@ -806,7 +807,7 @@ func TestStandup_ASecondCallContinuesAndSkipsWhatIsDone(t *testing.T) {
 	deployed := slices.Clone(f.services)
 	for i := range deployed {
 		if strings.HasSuffix(deployed[i].Name, "dev") || strings.HasSuffix(deployed[i].Name, "stage") {
-			deployed[i].Status = statusActive
+			deployed[i].Status = platform.ReadServiceStatus("ACTIVE")
 			deployed[i].ActiveAppVersion = &platform.ActiveAppVersionDigest{ID: "av-" + deployed[i].Name, Source: "CLI", Built: true}
 		}
 	}
@@ -1113,7 +1114,7 @@ func (f *standupFixture) devsDeployed() { f.deployed("medusadev", "nextstoredev"
 func (f *standupFixture) deployed(hosts ...string) {
 	for i := range f.services {
 		if slices.Contains(hosts, f.services[i].Name) {
-			f.services[i].Status = statusActive
+			f.services[i].Status = platform.ReadServiceStatus("ACTIVE")
 			f.services[i].ActiveAppVersion = &platform.ActiveAppVersionDigest{ID: "av-" + f.services[i].Name, Source: "CLI", Built: true}
 		}
 	}
@@ -1124,7 +1125,7 @@ func (f *standupFixture) deployed(hosts ...string) {
 func (f *standupFixture) failBuild(id string) {
 	for i := range f.events {
 		if f.events[i].ServiceStackID == id {
-			f.events[i].Status = statusBuildFailed
+			f.events[i].Status = platform.BuildStatusBuildFailed
 		}
 	}
 	f.mock.WithAppVersionEvents(f.events)
@@ -1143,7 +1144,7 @@ func stillCreating(services []platform.ServiceStack, hosts ...string) []platform
 	out := slices.Clone(services)
 	for i := range out {
 		if slices.Contains(hosts, out[i].Name) {
-			out[i].Status = "CREATING"
+			out[i].Status = platform.ReadServiceStatus("CREATING")
 		}
 	}
 	return out
@@ -1258,8 +1259,8 @@ func TestStandup_TheRuntimesAreReadAgainWhenTheWaitEnds(t *testing.T) {
 		client := &importingClient{
 			Mock: platform.NewMock(),
 			stages: [][]platform.ServiceStack{
-				{{Name: "appdev", Status: "CREATING"}},
-				{{Name: "appdev", Status: "ACTIVE"}},
+				{{Name: "appdev", Status: platform.ReadServiceStatus("CREATING")}},
+				{{Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE")}},
 			},
 			pushes: make(chan struct{}, 1),
 		}
@@ -1328,7 +1329,7 @@ func (c *buildingClient) ListServicesDirect(ctx context.Context, projectID strin
 	out := slices.Clone(services)
 	for i := range out {
 		if out[i].Name == c.stage {
-			out[i].Status = statusActive
+			out[i].Status = platform.ReadServiceStatus("ACTIVE")
 			out[i].ActiveAppVersion = &platform.ActiveAppVersionDigest{ID: "av-built", Source: "CLI", Built: true}
 		}
 	}

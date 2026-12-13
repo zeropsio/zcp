@@ -13,11 +13,11 @@ import (
 func TestDiscover_DISQLDBName_NotesTheDatabaseNameOnlyForSQL(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: statusActive}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: "ACTIVE"}).
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-db", Name: "db", ProjectID: "proj-1", Status: "RUNNING",
+			{ID: "svc-db", Name: "db", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql@18"}},
-			{ID: "svc-cache", Name: "cache", ProjectID: "proj-1", Status: "RUNNING",
+			{ID: "svc-cache", Name: "cache", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "valkey@7.2"}},
 		}).
 		WithServiceEnv("svc-db", []platform.ServiceEnvVar{

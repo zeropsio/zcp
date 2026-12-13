@@ -60,7 +60,7 @@ func TestVerify_AnInternalAnswerTheHostCheckRefuses(t *testing.T) {
 			t.Parallel()
 			mock := platform.NewMock().
 				WithServices([]platform.ServiceStack{{
-					ID: "svc-1", Name: "app", Status: "RUNNING", SubdomainAccess: tt.subdomain,
+					ID: "svc-1", Name: "app", Status: platform.ReadServiceStatus("ACTIVE"), SubdomainAccess: tt.subdomain,
 					ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"},
 					Ports:                []platform.Port{{Port: 3000}},
 				}}).
@@ -194,7 +194,7 @@ func TestVerify_ADevModeRuntimeIsAllowedItsFirstCompile(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			mock := platform.NewMock().WithServices([]platform.ServiceStack{{
-				ID: "svc-1", Name: "appdev", Status: "RUNNING",
+				ID: "svc-1", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"},
 				Ports:                []platform.Port{{Port: 3000}},
 			}})
@@ -238,7 +238,7 @@ func TestVerify_ALoopbackOnlyDevServerIsHealthyWhereItListens(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{{
-			ID: "svc-1", Name: "appdev", Status: "RUNNING",
+			ID: "svc-1", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"},
 			Ports:                []platform.Port{{Port: 3000, HTTPSupport: true}},
 		}}).

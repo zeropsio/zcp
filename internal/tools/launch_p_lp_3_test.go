@@ -87,7 +87,7 @@ func pLP3MockClient() *platform.Mock {
 			{
 				ID:     "svc-app",
 				Name:   "app",
-				Status: "ACTIVE",
+				Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{
 					ServiceStackTypeID:          "nodejs",
 					ServiceStackTypeVersionName: "nodejs@22",
@@ -97,7 +97,7 @@ func pLP3MockClient() *platform.Mock {
 		WithService(&platform.ServiceStack{
 			ID:     "svc-app",
 			Name:   "app",
-			Status: "ACTIVE",
+			Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{
 				ServiceStackTypeID:          "nodejs",
 				ServiceStackTypeVersionName: "nodejs@22",

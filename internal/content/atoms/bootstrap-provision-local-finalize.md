@@ -5,10 +5,10 @@ phases: [bootstrap-active]
 routes: [classic]
 environments: [local]
 steps: [provision]
-title: "Local provision — post-RUNNING finalize (dotenv + VPN)"
+title: "Local provision — post-ACTIVE finalize (dotenv + VPN)"
 ---
 
-### After services reach RUNNING
+### After services reach ACTIVE
 
 1. `zerops_discover includeEnvs=true` — keys only.
 2. `zerops_env action="generate-dotenv" serviceHostname="{hostname}"` —

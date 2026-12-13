@@ -37,8 +37,8 @@ func TestRenderStatus_ADevHalfSaysHowItsRepositorysCodeIsKept(t *testing.T) {
 				HQ: &HQRepoRef{AppID: "app-1", Repo: "app", Origin: tc.origin},
 			}
 			runtime := platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}
-			dev := renderServiceLine(buildOneSnapshot(platform.ServiceStack{Name: "appdev", Status: "ACTIVE", ServiceStackTypeInfo: runtime}, meta, nil))
-			stage := renderServiceLine(buildOneSnapshot(platform.ServiceStack{Name: "appstage", Status: "ACTIVE", ServiceStackTypeInfo: runtime}, meta, nil))
+			dev := renderServiceLine(buildOneSnapshot(platform.ServiceStack{Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: runtime}, meta, nil))
+			stage := renderServiceLine(buildOneSnapshot(platform.ServiceStack{Name: "appstage", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: runtime}, meta, nil))
 			for _, want := range tc.want {
 				if !strings.Contains(dev, want) {
 					t.Errorf("the dev half's line lacks %q: %s", want, dev)
@@ -68,7 +68,7 @@ func TestRenderStatus_NoPairNamesAChange(t *testing.T) {
 	}
 	runtime := platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}
 	for _, host := range []string{"appdev", "appstage"} {
-		line := renderServiceLine(buildOneSnapshot(platform.ServiceStack{Name: host, Status: "ACTIVE", ServiceStackTypeInfo: runtime}, meta, nil))
+		line := renderServiceLine(buildOneSnapshot(platform.ServiceStack{Name: host, Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: runtime}, meta, nil))
 		if strings.Contains(line, "change") {
 			t.Errorf("%s's line names a change: %s", host, line)
 		}
@@ -111,7 +111,7 @@ func TestRenderStatus_ACheckoutWhoseTargetCannotBeNamedSaysWhy(t *testing.T) {
 		BootstrappedAt: "2026-10-22", GitPushState: topology.GitPushConfigured,
 		HQ: &HQRepoRef{AppID: "app-1", Repo: "app"},
 	}
-	svc := buildOneSnapshot(platform.ServiceStack{Name: "appdev", Status: "ACTIVE", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}}, meta, nil)
+	svc := buildOneSnapshot(platform.ServiceStack{Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}}, meta, nil)
 	svc.HQCheckoutOrigin, svc.HQOriginBlocked = HQOriginNone, "no organisation"
 	if line := renderServiceLine(svc); !strings.Contains(line, "cannot point it at HQ: no organisation") {
 		t.Errorf("the dev half's line does not say why: %s", line)

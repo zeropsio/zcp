@@ -137,7 +137,7 @@ type rawService struct {
 // hostname, status, project and every port.
 func checkService(t *testing.T, read string, got ServiceStack, want rawService) {
 	t.Helper()
-	if got.ID != want.ID || got.Name != want.Name || got.Status != want.Status || got.ProjectID != want.ProjectID {
+	if got.ID != want.ID || got.Name != want.Name || got.Status.String() != want.Status || got.ProjectID != want.ProjectID {
 		t.Errorf("%s: service decoded as id %q hostname %q status %q project %q, recorded id %q hostname %q status %q project %q",
 			read, got.ID, got.Name, got.Status, got.ProjectID, want.ID, want.Name, want.Status, want.ProjectID)
 	}
@@ -179,7 +179,7 @@ func checkServices(t *testing.T, read string, got []ServiceStack, recorded []raw
 }
 
 // RC-DECODE — Every recording in `e2e/recordings/` decodes through ZeropsClient's own reads into the user, the project and every recorded service with its hostname, status and ports as the recording holds them.
-// witness: internal/platform/zerops_mappers.go | Status:            s.Status.String(), → Status:            "",
+// witness: internal/platform/zerops_mappers.go | Status:            ReadServiceStatus(s.Status.String()), → Status:            ReadServiceStatus(""),
 func TestRecorded_RCDecode_EveryRecordingDecodesAsRecorded(t *testing.T) {
 	t.Parallel()
 	const (

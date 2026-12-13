@@ -686,12 +686,6 @@ func buildOneSnapshot(svc platform.ServiceStack, meta *ServiceMeta, ws *WorkSess
 	return snap
 }
 
-// StatusActive is the platform Status string that indicates a service is
-// running. Re-declared at package level (rather than importing from
-// internal/tools) so workflow-internal deploy-state derivation has no
-// outside dependency.
-const StatusActive = "ACTIVE"
-
 // DeriveDeployed answers "has this service ever received a real code deploy?"
 // Four signals, OR-composed:
 //
@@ -731,13 +725,13 @@ func DeriveDeployed(hostname string, live *platform.ServiceStack, meta *ServiceM
 		return true
 	}
 	if live != nil && !live.HasDeployedCode() &&
-		(live.Status == platform.ServiceStatusReadyToDeploy || live.ActiveAppVersion.IsStartWithoutCode()) {
+		(live.Status.Is(platform.ServiceStatusReadyToDeploy) || live.ActiveAppVersion.IsStartWithoutCode()) {
 		return false
 	}
 	if meta != nil && meta.IsDeployed() {
 		return true
 	}
-	active := live != nil && live.Status == StatusActive
+	active := live != nil && live.Status.Is(platform.ServiceStatusActive)
 	if meta != nil && meta.IsAdopted() && active && live.HasDeployedCode() {
 		return true
 	}

@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -244,16 +246,16 @@ func recordDeployBuildStatusGate(
 			"Push first via zerops_deploy strategy=\"git-push\" (or wait for the external deployer to run), then poll zerops_events until appVersion shows Status=ACTIVE before calling record-deploy."),
 			WithRecoveryStatus())
 	}
-	switch latest.Status {
-	case statusActive:
+	switch {
+	case latest.Status == platform.AppVersionStatusActive:
 		return nil
-	case "BUILDING", "DEPLOYING", "PREPARING_RUNTIME", "WAITING_TO_BUILD", "WAITING_TO_DEPLOY", "UPLOADING":
+	case ops.BuildInProgress(latest.Status):
 		return convertError(platform.NewPlatformError(
 			platform.ErrPrerequisiteMissing,
 			fmt.Sprintf("record-deploy: latest appVersion is still in flight (status=%s) — wait for ACTIVE before recording the deploy", latest.Status),
 			"Poll zerops_events serviceHostname=\""+targetService+"\" until the topmost appVersion event reports Status=ACTIVE, then re-run record-deploy. Pushes transmit instantly; webhook/actions builds run for tens of seconds."),
 			WithRecoveryStatus())
-	case statusBuildFailed, statusDeployFailed, statusPreparingRuntimeFailed, platform.AppVersionStatusCanceled:
+	case slices.Contains([]string{platform.BuildStatusBuildFailed, platform.BuildStatusDeployFailed, platform.BuildStatusPreparingRuntimeFail, platform.AppVersionStatusCanceled}, latest.Status):
 		return convertError(platform.NewPlatformError(
 			platform.ErrPrerequisiteMissing,
 			fmt.Sprintf("record-deploy: latest appVersion did not land successfully (status=%s) — there is no successful deploy to record", latest.Status),

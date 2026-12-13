@@ -8,6 +8,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
@@ -202,7 +203,7 @@ func (b *BootstrapState) synthesisEnvelope(step string, env Environment) StateEn
 func planTargetSnapshots(t BootstrapTarget, statuses, deployHistories map[string]string) []ServiceSnapshot {
 	mode := planModeToEnvelopeMode(t.Runtime.EffectiveMode())
 	runtimeClass := classifyEnvelopeRuntime(t.Runtime.Type)
-	devStatus := statuses[t.Runtime.DevHostname]
+	devStatus := platform.ReadServiceStatus(statuses[t.Runtime.DevHostname])
 	snaps := []ServiceSnapshot{{
 		Hostname:      t.Runtime.DevHostname,
 		TypeVersion:   t.Runtime.Type,
@@ -219,7 +220,7 @@ func planTargetSnapshots(t BootstrapTarget, statuses, deployHistories map[string
 			// (nodejs dev → static stage), so the stage snapshot carries the
 			// stage's own type + class — not the dev runtimeClass computed above.
 			stageType := t.Runtime.StageEffectiveType()
-			stageStatus := statuses[stage]
+			stageStatus := platform.ReadServiceStatus(statuses[stage])
 			snaps = append(snaps, ServiceSnapshot{
 				Hostname:      stage,
 				TypeVersion:   stageType,
@@ -243,18 +244,10 @@ func planTargetSnapshots(t BootstrapTarget, statuses, deployHistories map[string
 // not wired yet) is used verbatim; an empty classification (not yet
 // computed) also defaults to "ok", mirroring effectiveDeployHistory in
 // synthesize.go — the safe default for an override-gated atom.
-// deployHistoryRecoveryStatuses are the two platform.ServiceStatus* values
-// deployHistoryFor treats as recovery-relevant (R1/R3) — a local literal
-// pair rather than a platform import (this package doesn't otherwise import
-// platform for status strings; see atom.go's note on platform-side status
-// strings staying outside ZCP's vocabulary).
-const (
-	deployHistoryStatusReadyToDeploy = "READY_TO_DEPLOY"
-	deployHistoryStatusFailed        = "FAILED"
-)
-
-func deployHistoryFor(status, discovered string) string {
-	if status != deployHistoryStatusReadyToDeploy && status != deployHistoryStatusFailed {
+// READY_TO_DEPLOY and FAILED are the two statuses deployHistoryFor treats as
+// recovery-relevant (R1/R3).
+func deployHistoryFor(status platform.ServiceStatus, discovered string) string {
+	if !status.Is(platform.ServiceStatusReadyToDeploy, platform.ServiceStatusFailed) {
 		return "ok"
 	}
 	if discovered == "" {

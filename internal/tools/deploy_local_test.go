@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/zeropsio/zcp/internal/auth"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
@@ -343,10 +344,10 @@ func TestDeployLocalTool_ToPool_SaysOnlyNewContainers(t *testing.T) {
 	}
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-pool", Name: "webpool", Status: serviceStatusRunning, ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1"}},
+			{ID: "svc-pool", Name: "webpool", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1"}},
 		}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
-			{ID: "av-pool", ProjectID: "proj-1", ServiceStackID: "svc-pool", Status: statusActive, Sequence: 1},
+			{ID: "av-pool", ProjectID: "proj-1", ServiceStackID: "svc-pool", Status: "ACTIVE", Sequence: 1},
 		})
 	authInfo := &auth.Info{Key: func() string { return "t" }, APIHost: "api.app-prg1.zerops.io", Region: "prg1"}
 	restore := ops.OverrideRunnerForTest(localZcliMock{})
@@ -363,8 +364,8 @@ func TestDeployLocalTool_ToPool_SaysOnlyNewContainers(t *testing.T) {
 	if err := json.Unmarshal([]byte(text), &parsed); err != nil {
 		t.Fatalf("parse result: %v", err)
 	}
-	if parsed.Status != statusDeployed {
-		t.Fatalf("status = %q, want %s: %s", parsed.Status, statusDeployed, text)
+	if parsed.Status != platform.BuildStatusDeployed {
+		t.Fatalf("status = %q, want %s: %s", parsed.Status, platform.BuildStatusDeployed, text)
 	}
 	assertPoolDeployResult(t, parsed)
 }

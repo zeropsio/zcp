@@ -46,7 +46,7 @@ services. Don't edit resource limits, `buildFromGit`, `priority`,
 zerops_discover
 ```
 
-Runtimes must reach a running state (`RUNNING` or `ACTIVE`) before `deploy` — both states are acceptable. Managed deps usually transition first.
+Runtimes must reach `ACTIVE` before `deploy`. Managed deps usually transition first.
 
 4. **Record discovered env vars.**
 

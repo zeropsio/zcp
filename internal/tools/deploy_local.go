@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/zeropsio/zcp/internal/auth"
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
@@ -262,18 +263,18 @@ func settleLocalDeploy(
 	// L1 break-glass aftermath: a direct deploy on a push-delivering
 	// pair that shipped what the repo lacks leaves the container ahead of
 	// it — flag the standing reconcile push (spec-git-delivery-target §1.1).
-	if result.Status == statusDeployed && !toPool {
+	if result.Status == platform.BuildStatusDeployed && !toPool {
 		if warn := repoDeliveryDivergenceWarning(ctx, stateDir, target, localShipped(workingDir, result)); warn != "" {
 			result.Warnings = append(result.Warnings, warn)
 		}
 	}
 
 	switch {
-	case result.Status == statusDeployed && toPool:
+	case result.Status == platform.BuildStatusDeployed && toPool:
 		// The pool is no app runtime (PS-1/PS-2): no public access is
 		// decided on it.
 		attempt.SucceededAt = time.Now().UTC().Format(time.RFC3339)
-	case result.Status == statusDeployed:
+	case result.Status == platform.BuildStatusDeployed:
 		attempt.SucceededAt = time.Now().UTC().Format(time.RFC3339)
 		ensurePublicAccess(ctx, client, httpClient, projectID, stateDir, target, result)
 	case result.TimedOut:

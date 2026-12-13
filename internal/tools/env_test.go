@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 )
@@ -61,9 +62,9 @@ func TestEnvSchema_GenerateDotenv_PrefersSetupOverHostname(t *testing.T) {
 func TestEnvTool_GetAction_Success(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: statusActive}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: "ACTIVE"}).
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-1", Name: "db", Status: statusActive, ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql@17"}},
+			{ID: "svc-1", Name: "db", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql@17"}},
 		}).
 		WithServiceEnv("svc-1", []platform.ServiceEnvVar{
 			{Key: "hostname", Content: "db"},
@@ -117,9 +118,9 @@ func TestEnvTool_GetAction_Success(t *testing.T) {
 func TestEnvGet_ServiceScoped_NoProjectEnvLeak(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: statusActive}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: "ACTIVE"}).
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-1", Name: "db", Status: statusActive, ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql@17"}},
+			{ID: "svc-1", Name: "db", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql@17"}},
 		}).
 		WithServiceEnv("svc-1", []platform.ServiceEnvVar{
 			{Key: "hostname", Content: "db"},
@@ -204,9 +205,9 @@ func TestEnvTool_GetAction_RequiresTarget(t *testing.T) {
 func TestEnvTool_GetAction_StringifiedBoolProject(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: statusActive}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "myproject", Status: "ACTIVE"}).
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-1", Name: "api", Status: statusActive, ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
+			{ID: "svc-1", Name: "api", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
 		})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
@@ -368,9 +369,9 @@ func TestEnvTool_GenerateDotenv_LegacyHostname_AddsDeprecationWarning(t *testing
 	}
 
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "p1", Name: "test", Status: statusActive}).
+		WithProject(&platform.Project{ID: "p1", Name: "test", Status: "ACTIVE"}).
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-app", Name: "app", ProjectID: "p1", Status: statusActive},
+			{ID: "svc-app", Name: "app", ProjectID: "p1", Status: platform.ReadServiceStatus("ACTIVE")},
 		})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
@@ -419,9 +420,9 @@ func TestEnvTool_GenerateDotenv_SetupParam_NoWarning(t *testing.T) {
 	}
 
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "p1", Name: "test", Status: statusActive}).
+		WithProject(&platform.Project{ID: "p1", Name: "test", Status: "ACTIVE"}).
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-app", Name: "app", ProjectID: "p1", Status: statusActive},
+			{ID: "svc-app", Name: "app", ProjectID: "p1", Status: platform.ReadServiceStatus("ACTIVE")},
 		})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
@@ -453,9 +454,9 @@ func TestEnvTool_GenerateDotenv_SetupParam_NoWarning(t *testing.T) {
 // app-version userData (the yaml-baked layer); slim is its service userData.
 func shadowSetMock(baked, slim []platform.ServiceEnvVar) *platform.Mock {
 	return platform.NewMock().
-		WithProject(&platform.Project{ID: "proj-1", Name: "p", Status: statusActive}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "p", Status: "ACTIVE"}).
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-api", Name: "api", Status: statusActive,
+			{ID: "svc-api", Name: "api", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"},
 				ActiveAppVersion:     &platform.ActiveAppVersionDigest{ID: "av-api"}},
 		}).
@@ -674,9 +675,9 @@ func TestEnvSet_ProjectScope_ShadowScanUnavailable_DoesNotClaimLive(t *testing.T
 func TestEnvGet_LiveRuntime_ShowsYamlBaked_NoProjectLeak(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "proj-1", Name: "p", Status: statusActive}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "p", Status: "ACTIVE"}).
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-api", Name: "api", Status: statusActive,
+			{ID: "svc-api", Name: "api", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"},
 				ActiveAppVersion:     &platform.ActiveAppVersionDigest{ID: "av-api"}},
 		}).
@@ -876,7 +877,7 @@ func TestEnvTool_Request(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			mock := platform.NewMock().
-				WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: statusActive}}).
+				WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE")}}).
 				WithProjectEnv([]platform.ProjectEnvVar{{ID: "p1", Key: "OPENAI_API_KEY", Content: "sk-live-secret", Sensitive: true}})
 			srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
 			RegisterEnv(srv, mock, "proj-1", "", WithAskCard())
@@ -974,7 +975,7 @@ func TestEnvSet_AStoredKeysAnswerNamesTheVaultItsRequestNamed(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			mock := platform.NewMock().
-				WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: statusActive}}).
+				WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE")}}).
 				WithProcess(&platform.Process{ID: "proc-1", Status: platform.ProcessStatusFinished})
 			srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
 			RegisterEnv(srv, mock, "proj-1", "", WithAskCard())

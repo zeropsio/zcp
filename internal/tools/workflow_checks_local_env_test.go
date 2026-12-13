@@ -29,9 +29,9 @@ func TestCheckLocalDotenvFresh_Fresh(t *testing.T) {
 	}
 
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "p1", Name: "test", Status: statusActive}).
+		WithProject(&platform.Project{ID: "p1", Name: "test", Status: "ACTIVE"}).
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-app", Name: "app", ProjectID: "p1", Status: statusActive},
+			{ID: "svc-app", Name: "app", ProjectID: "p1", Status: platform.ReadServiceStatus("ACTIVE")},
 		})
 
 	got := checkLocalDotenvFresh(context.Background(), mock, "p1", "app", tmpDir)
@@ -63,9 +63,9 @@ func TestCheckLocalDotenvFresh_Stale(t *testing.T) {
 	}
 
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "p1", Name: "test", Status: statusActive}).
+		WithProject(&platform.Project{ID: "p1", Name: "test", Status: "ACTIVE"}).
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-app", Name: "app", ProjectID: "p1", Status: statusActive},
+			{ID: "svc-app", Name: "app", ProjectID: "p1", Status: platform.ReadServiceStatus("ACTIVE")},
 		})
 
 	got := checkLocalDotenvFresh(context.Background(), mock, "p1", "app", tmpDir)
@@ -97,9 +97,9 @@ func TestCheckLocalDotenvFresh_UnownedEdits(t *testing.T) {
 	}
 
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "p1", Name: "test", Status: statusActive}).
+		WithProject(&platform.Project{ID: "p1", Name: "test", Status: "ACTIVE"}).
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-app", Name: "app", ProjectID: "p1", Status: statusActive},
+			{ID: "svc-app", Name: "app", ProjectID: "p1", Status: platform.ReadServiceStatus("ACTIVE")},
 		})
 
 	got := checkLocalDotenvFresh(context.Background(), mock, "p1", "app", tmpDir)
@@ -130,9 +130,9 @@ func TestCheckLocalDotenvFresh_Missing(t *testing.T) {
 	}
 
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "p1", Name: "test", Status: statusActive}).
+		WithProject(&platform.Project{ID: "p1", Name: "test", Status: "ACTIVE"}).
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-app", Name: "app", ProjectID: "p1", Status: statusActive},
+			{ID: "svc-app", Name: "app", ProjectID: "p1", Status: platform.ReadServiceStatus("ACTIVE")},
 		})
 
 	got := checkLocalDotenvFresh(context.Background(), mock, "p1", "app", tmpDir)
@@ -161,10 +161,10 @@ func TestCheckLocalDotenvFresh_VPNDown(t *testing.T) {
 	}
 
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "p1", Name: "test", Status: statusActive}).
+		WithProject(&platform.Project{ID: "p1", Name: "test", Status: "ACTIVE"}).
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-app", Name: "app", ProjectID: "p1", Status: statusActive},
-			{ID: "svc-db", Name: "db", ProjectID: "p1", Status: statusActive},
+			{ID: "svc-app", Name: "app", ProjectID: "p1", Status: platform.ReadServiceStatus("ACTIVE")},
+			{ID: "svc-db", Name: "db", ProjectID: "p1", Status: platform.ReadServiceStatus("ACTIVE")},
 		}).
 		WithError("GetServiceEnv", errors.New("connection refused"))
 
@@ -181,7 +181,7 @@ func TestCheckLocalDotenvFresh_Skipped_NoZeropsYaml(t *testing.T) {
 	t.Parallel()
 	tmpDir := t.TempDir()
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "p1", Name: "test", Status: statusActive})
+		WithProject(&platform.Project{ID: "p1", Name: "test", Status: "ACTIVE"})
 	got := checkLocalDotenvFresh(context.Background(), mock, "p1", "app", tmpDir)
 	if got.Status != LocalDotenvSkipped {
 		t.Errorf("Status = %s, want %s", got.Status, LocalDotenvSkipped)

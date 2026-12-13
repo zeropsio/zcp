@@ -19,18 +19,18 @@ import (
 // session) reads FOO too.
 func readersMock() *platform.Mock {
 	runtime := func(id, name string) platform.ServiceStack {
-		return platform.ServiceStack{ID: id, Name: name, Status: statusActive,
+		return platform.ServiceStack{ID: id, Name: name, Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"},
 			ActiveAppVersion:     &platform.ActiveAppVersionDigest{ID: "av-" + name}}
 	}
 	return platform.NewMock().
-		WithProject(&platform.Project{ID: "proj-1", Name: "p", Status: statusActive}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "p", Status: "ACTIVE"}).
 		WithServices([]platform.ServiceStack{
 			runtime("svc-api", "api"),
 			runtime("svc-worker", "worker"),
 			runtime("svc-web", "web"),
 			runtime("svc-zcp", "zcp"),
-			{ID: "svc-db", Name: "db", Status: statusActive,
+			{ID: "svc-db", Name: "db", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql@17", ServiceStackTypeCategoryName: "STANDARD"}},
 		}).
 		WithServiceEnv("svc-api", []platform.ServiceEnvVar{{ID: "u-tok", Key: "TOKEN", Content: "t", Sensitive: true}}).
@@ -188,8 +188,8 @@ func TestEnvChange_Pool_NeverRestarted_LeasesReadIt(t *testing.T) {
 	t.Parallel()
 	for _, readsIt := range []bool{false, true} {
 		mock := platform.NewMock().
-			WithProject(&platform.Project{ID: "proj-1", Name: "p", Status: statusActive}).
-			WithServices([]platform.ServiceStack{{ID: "svc-pool", Name: "devpool", Status: statusActive,
+			WithProject(&platform.Project{ID: "proj-1", Name: "p", Status: "ACTIVE"}).
+			WithServices([]platform.ServiceStack{{ID: "svc-pool", Name: "devpool", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1", ServiceStackTypeCategoryName: "USER"},
 				ActiveAppVersion:     &platform.ActiveAppVersionDigest{ID: "av-pool"}}}).
 			WithProcess(&platform.Process{ID: "proc-envset-svc-pool", Status: platform.ProcessStatusFinished}).
@@ -224,12 +224,12 @@ func TestEnvChange_Pool_NeverRestarted_LeasesReadIt(t *testing.T) {
 // Shared FOO and the Box's workspace API key as `${box_ZBOX_WORKSPACE_API_KEY}`.
 func boxEnvMock() *platform.Mock {
 	return platform.NewMock().
-		WithProject(&platform.Project{ID: "proj-1", Name: "p", Status: statusActive}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "p", Status: "ACTIVE"}).
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-api", Name: "api", Status: statusActive,
+			{ID: "svc-api", Name: "api", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"},
 				ActiveAppVersion:     &platform.ActiveAppVersionDigest{ID: "av-api"}},
-			{ID: "svc-box", Name: "box", Status: statusActive,
+			{ID: "svc-box", Name: "box", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "ubuntu/zbox@1", ServiceStackTypeCategoryName: "STANDARD"}},
 		}).
 		WithServiceEnv("svc-box", []platform.ServiceEnvVar{{ID: "u-key", Key: "ZBOX_WORKSPACE_API_KEY", Content: "old-key", Sensitive: true}}).

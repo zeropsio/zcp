@@ -22,7 +22,7 @@ func TestCheckServiceRunning_ReadyToDeployAttachesRecovery(t *testing.T) {
 			{
 				ID: "svc-1", Name: "app",
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"},
-				Status:               platform.ServiceStatusReadyToDeploy,
+				Status:               platform.ReadServiceStatus("READY_TO_DEPLOY"),
 				SubdomainAccess:      true,
 				Ports:                []platform.Port{{Port: 3000}},
 			},
@@ -54,7 +54,7 @@ func TestCheckServiceRunning_FailedAttachesRecovery(t *testing.T) {
 			{
 				ID: "svc-1", Name: "app",
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"},
-				Status:               platform.ServiceStatusFailed,
+				Status:               platform.ReadServiceStatus("FAILED"),
 				SubdomainAccess:      true,
 				Ports:                []platform.Port{{Port: 3000}},
 			},
@@ -89,7 +89,7 @@ func TestCheckServiceRunning_StoppedNoRecovery(t *testing.T) {
 			{
 				ID: "svc-1", Name: "app",
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"},
-				Status:               platform.ServiceStatusStopped,
+				Status:               platform.ReadServiceStatus("STOPPED"),
 				SubdomainAccess:      true,
 				Ports:                []platform.Port{{Port: 3000}},
 			},
@@ -118,7 +118,7 @@ func TestVerify_PreservesSubdomainRecoveryWhenServiceNotRunning(t *testing.T) {
 			{
 				ID: "svc-1", Name: "app",
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"},
-				Status:               platform.ServiceStatusFailed,
+				Status:               platform.ReadServiceStatus("FAILED"),
 				SubdomainAccess:      false,
 				Ports:                []platform.Port{{Port: 3000}},
 			},

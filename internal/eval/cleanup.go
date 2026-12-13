@@ -95,12 +95,11 @@ var (
 // provisioned and the platform may reject delete with a transient error
 // or leave the service half-created. DELETING is treated as "wait for
 // the existing deletion to finish" — already on its way out.
-var terminalDeletableStatuses = map[string]bool{
-	platform.ServiceStatusActive:        true,
-	platform.ServiceStatusReadyToDeploy: true,
-	platform.ServiceStatusRunning:       true,
-	platform.ServiceStatusFailed:        true,
-	platform.ServiceStatusStopped:       true,
+var terminalDeletableStatuses = []platform.ServiceWord{
+	platform.ServiceStatusActive,
+	platform.ServiceStatusReadyToDeploy,
+	platform.ServiceStatusFailed,
+	platform.ServiceStatusStopped,
 }
 
 // CleanupProject performs a full project cleanup after an eval run:
@@ -300,7 +299,7 @@ func waitForDeletableSettlement(ctx context.Context, client platform.Client, pro
 // DeleteService can act on directly.
 func isAllSettled(services []platform.ServiceStack) bool {
 	for _, svc := range services {
-		if !terminalDeletableStatuses[svc.Status] {
+		if !svc.Status.Is(terminalDeletableStatuses...) {
 			return false
 		}
 	}

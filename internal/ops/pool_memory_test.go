@@ -135,7 +135,7 @@ func TestCommitDeploy_SVStageMemory_UndersizedStage_ScalesBeforeDeploy(t *testin
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			stage := &platform.ServiceStack{
-				ID: "stage", ProjectID: "project", Name: "appstage", Status: platform.ServiceStatusActive,
+				ID: "stage", ProjectID: "project", Name: "appstage", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "ubuntu/nodejs@24"},
 				CurrentAutoscaling:   &platform.CustomAutoscaling{MinRAM: tc.minRAM, MaxRAM: tc.maxRAM, MinCPU: 2},
 				CustomAutoscaling:    &platform.CustomAutoscaling{MaxRAM: tc.wantMax / 2, MinCPU: 2},

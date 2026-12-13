@@ -44,8 +44,8 @@ type RecoveryState struct {
 	// buildFromGit shape R2 names: the artifact can be redeployed in place
 	// via `zerops_deploy appVersion=latest` without a rebuild.
 	ArtifactBuilt bool
-	// HasContainer is true when the service is currently live (RUNNING/
-	// ACTIVE) or carries a non-nil ActiveAppVersion — i.e. a container
+	// HasContainer is true when the service is currently live (ACTIVE)
+	// or carries a non-nil ActiveAppVersion — i.e. a container
 	// exists to source an SSH self-deploy from. False is what makes the
 	// artifact-redeploy / re-import-with-override recovery the ONLY paths
 	// (no in-place rebuild exists on the platform for a container-less
@@ -107,7 +107,7 @@ func ComputeRecoveryState(
 	ctx context.Context,
 	client platform.Client,
 	fetcher platform.LogFetcher,
-	projectID, hostname, status string,
+	projectID, hostname string, status platform.ServiceStatus,
 ) (RecoveryState, error) {
 	state, err := computeRecoveryStateShape(ctx, client, fetcher, projectID, hostname, status)
 	if err != nil {
@@ -124,7 +124,7 @@ func computeRecoveryStateShape(
 	ctx context.Context,
 	client platform.Client,
 	fetcher platform.LogFetcher,
-	projectID, hostname, status string,
+	projectID, hostname string, status platform.ServiceStatus,
 ) (RecoveryState, error) {
 	liveProcessID, err := liveProcessForHostname(ctx, client, projectID, hostname)
 	if err != nil {
@@ -134,8 +134,9 @@ func computeRecoveryStateShape(
 		return RecoveryState{Shape: topology.RecoveryHealthy, LiveProcess: liveProcessID}, nil
 	}
 
-	switch status {
-	case platform.ServiceStatusRunning, platform.ServiceStatusActive:
+	//exhaustive:ignore — the decision names the service words it acts on; every other word, unknown included, takes the default.
+	switch status.Word() {
+	case platform.ServiceStatusActive:
 		return RecoveryState{Shape: topology.RecoveryHealthy}, nil
 	case platform.ServiceStatusStopped, platform.ServiceStatusNew:
 		// Intentional / pre-deploy state — no recovery candidate

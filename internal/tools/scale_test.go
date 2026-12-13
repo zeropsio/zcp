@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
 )
@@ -315,7 +316,7 @@ func TestScaleTool_Description_NamesPools(t *testing.T) {
 func TestScaleTool_Pool_ResultCarriesTheContainerCountNotice(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().WithServices([]platform.ServiceStack{{
-		ID: "svc-pool", Name: "pool", Status: "RUNNING",
+		ID: "svc-pool", Name: "pool", Status: platform.ReadServiceStatus("ACTIVE"),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1"},
 		CustomAutoscaling:    &platform.CustomAutoscaling{HorizontalMinCount: 1, HorizontalMaxCount: 4},
 	}})

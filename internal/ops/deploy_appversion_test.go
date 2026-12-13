@@ -20,7 +20,7 @@ func TestRedeployLastAppVersion_UserDataYaml_PollsToDeployed(t *testing.T) {
 	t.Parallel()
 
 	client := platform.NewMock().
-		WithServices([]platform.ServiceStack{{ID: "s1", Name: "api", Status: platform.ServiceStatusReadyToDeploy}}).
+		WithServices([]platform.ServiceStack{{ID: "s1", Name: "api", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")}}).
 		WithServiceAppVersions("s1", []platform.AppVersionEvent{
 			{ID: "av-2", ServiceStackID: "s1", Status: platform.BuildStatusDeployFailed, Source: "GIT", Sequence: 2},
 		}).
@@ -73,7 +73,7 @@ func TestRedeployLastAppVersion_ArchiveFallback(t *testing.T) {
 	t.Cleanup(func() { archiveYamlFetcher = orig })
 
 	client := platform.NewMock().
-		WithServices([]platform.ServiceStack{{ID: "s1", Name: "api", Status: platform.ServiceStatusReadyToDeploy}}).
+		WithServices([]platform.ServiceStack{{ID: "s1", Name: "api", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")}}).
 		WithServiceAppVersions("s1", []platform.AppVersionEvent{
 			{ID: "av-2", ServiceStackID: "s1", Status: platform.BuildStatusDeployFailed, Source: "GIT", Sequence: 2},
 		}).
@@ -104,7 +104,7 @@ func TestRedeployLastAppVersion_NoYaml_Errors(t *testing.T) {
 	t.Parallel()
 
 	client := platform.NewMock().
-		WithServices([]platform.ServiceStack{{ID: "s1", Name: "api", Status: platform.ServiceStatusReadyToDeploy}}).
+		WithServices([]platform.ServiceStack{{ID: "s1", Name: "api", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")}}).
 		WithServiceAppVersions("s1", []platform.AppVersionEvent{
 			{ID: "av-2", ServiceStackID: "s1", Status: platform.BuildStatusDeployFailed, Source: "GIT", Sequence: 2},
 		})
@@ -130,7 +130,7 @@ func TestRedeployLastAppVersion_AVersionWithNoStoredYamlIsACodedRebuildRequired(
 	t.Parallel()
 
 	client := platform.NewMock().
-		WithServices([]platform.ServiceStack{{ID: "s1", Name: "api", Status: platform.ServiceStatusActive}}).
+		WithServices([]platform.ServiceStack{{ID: "s1", Name: "api", Status: platform.ReadServiceStatus("ACTIVE")}}).
 		WithServiceAppVersions("s1", []platform.AppVersionEvent{
 			{ID: "av-2", ServiceStackID: "s1", Status: platform.BuildStatusDeployFailed, Source: "CLI", Sequence: 2},
 		})
@@ -165,14 +165,14 @@ func TestRedeployLastAppVersion_NewestStatus_Table(t *testing.T) {
 		wantErrSubstr string
 	}{
 		{"deploy_failed_proceeds", platform.BuildStatusDeployFailed, true, ""},
-		{"active_refused", platform.ServiceStatusActive, false, platform.ServiceStatusActive},
+		{"active_refused", "ACTIVE", false, "ACTIVE"},
 		{"building_refused", platform.BuildStatusBuilding, false, platform.BuildStatusBuilding},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			client := platform.NewMock().
-				WithServices([]platform.ServiceStack{{ID: "s1", Name: "api", Status: platform.ServiceStatusReadyToDeploy}}).
+				WithServices([]platform.ServiceStack{{ID: "s1", Name: "api", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")}}).
 				WithServiceAppVersions("s1", []platform.AppVersionEvent{
 					{ID: "av-2", ServiceStackID: "s1", Status: tt.status, Source: "GIT", Sequence: 2},
 				}).
@@ -264,7 +264,7 @@ func TestRedeployLastAppVersion_GitSourceFallback_SetupFromYaml(t *testing.T) {
 			t.Cleanup(func() { rawGitYamlFetcher = orig })
 
 			client := platform.NewMock().
-				WithServices([]platform.ServiceStack{{ID: "s1", Name: "api", Status: platform.ServiceStatusReadyToDeploy}}).
+				WithServices([]platform.ServiceStack{{ID: "s1", Name: "api", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")}}).
 				WithServiceAppVersions("s1", []platform.AppVersionEvent{
 					{ID: "av-3", ServiceStackID: "s1", Status: platform.BuildStatusDeployFailed, Source: "GIT", Sequence: 3,
 						PublicGitSource: &platform.AppVersionGitSource{GitURL: "https://github.com/zerops-recipe-apps/nodejs-hello-world-app", BranchName: "main"}},

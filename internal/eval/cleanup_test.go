@@ -106,8 +106,8 @@ func TestDeleteServices_NotFoundViaMessage_Skips(t *testing.T) {
 func TestVerifyProjectEmpty_NamesResidual(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().WithServices([]platform.ServiceStack{
-		{ID: "svc-zcp", Name: "zcp", Status: "ACTIVE"},
-		{ID: "svc-app", Name: "appdev", Status: "CREATING"},
+		{ID: "svc-zcp", Name: "zcp", Status: platform.ReadServiceStatus("ACTIVE")},
+		{ID: "svc-app", Name: "appdev", Status: platform.ReadServiceStatus("CREATING")},
 	})
 	err := verifyProjectEmpty(context.Background(), mock, "proj-1")
 	if err == nil {
@@ -123,7 +123,7 @@ func TestVerifyProjectEmpty_NamesResidual(t *testing.T) {
 func TestVerifyProjectEmpty_OnlyZcp_PassesClean(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().WithServices([]platform.ServiceStack{
-		{ID: "svc-zcp", Name: "zcp", Status: "ACTIVE"},
+		{ID: "svc-zcp", Name: "zcp", Status: platform.ReadServiceStatus("ACTIVE")},
 	})
 	if err := verifyProjectEmpty(context.Background(), mock, "proj-1"); err != nil {
 		t.Fatalf("zcp-only project must verify clean: %v", err)
@@ -141,7 +141,7 @@ func TestIsAllSettled_TerminalStates(t *testing.T) {
 	}{
 		{"ACTIVE", true},
 		{"READY_TO_DEPLOY", true},
-		{"RUNNING", true},
+		{"RUNNING", false}, // not a Zerops word: unknown never settles
 		{"FAILED", true},
 		{"STOPPED", true},
 		{"CREATING", false},
@@ -152,7 +152,7 @@ func TestIsAllSettled_TerminalStates(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.status, func(t *testing.T) {
 			t.Parallel()
-			got := isAllSettled([]platform.ServiceStack{{Name: "x", Status: tt.status}})
+			got := isAllSettled([]platform.ServiceStack{{Name: "x", Status: platform.ReadServiceStatus(tt.status)}})
 			if got != tt.want {
 				t.Errorf("isAllSettled(%s) = %v, want %v", tt.status, got, tt.want)
 			}
@@ -172,14 +172,14 @@ func TestDeleteAllUserServices_CreatingServiceWaitsThenDeletes(t *testing.T) {
 	// makes the mock honor the eventual delete, so verify-empty passes
 	// after the delete process FINISHEs.
 	mock := platform.NewMock().WithServices([]platform.ServiceStack{
-		{ID: "svc-app", Name: "appdev", Status: "CREATING"},
+		{ID: "svc-app", Name: "appdev", Status: platform.ReadServiceStatus("CREATING")},
 	}).WithProcess(&platform.Process{ID: "proc-delete-svc-app", Status: "FINISHED"}).
 		WithDeleteRemovesService(true)
 
 	go func() {
 		time.Sleep(20 * time.Millisecond)
 		mock.WithServices([]platform.ServiceStack{
-			{ID: "svc-app", Name: "appdev", Status: "ACTIVE"},
+			{ID: "svc-app", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE")},
 		})
 	}()
 
@@ -202,7 +202,7 @@ func TestDeleteAllUserServices_PersistentResidualFailsLoud(t *testing.T) {
 	// Service stays in CREATING forever. Settle-wait times out, delete
 	// fires (and "succeeds" per mock), but verify-empty still sees it.
 	mock := platform.NewMock().WithServices([]platform.ServiceStack{
-		{ID: "svc-stuck", Name: "appdev", Status: "CREATING"},
+		{ID: "svc-stuck", Name: "appdev", Status: platform.ReadServiceStatus("CREATING")},
 	}).WithProcess(&platform.Process{ID: "proc-delete-svc-stuck", Status: "FINISHED"})
 
 	err := deleteAllUserServices(context.Background(), mock, "proj-1")
@@ -346,7 +346,7 @@ func TestCleanupProject_SentinelEnvUnset_NoCheck(t *testing.T) {
 
 	dir := t.TempDir()
 	mock := platform.NewMock().WithServices([]platform.ServiceStack{
-		{ID: "svc-zcp", Name: "zcp", Status: "ACTIVE"},
+		{ID: "svc-zcp", Name: "zcp", Status: platform.ReadServiceStatus("ACTIVE")},
 	})
 
 	if err := CleanupProject(context.Background(), mock, "proj-1", dir); err != nil {
@@ -367,7 +367,7 @@ func TestCleanupProject_SentinelEnvSet_PresentAllows(t *testing.T) {
 	}
 
 	mock := platform.NewMock().WithServices([]platform.ServiceStack{
-		{ID: "svc-zcp", Name: "zcp", Status: "ACTIVE"},
+		{ID: "svc-zcp", Name: "zcp", Status: platform.ReadServiceStatus("ACTIVE")},
 	})
 
 	if err := CleanupProject(context.Background(), mock, "proj-1", dir); err != nil {
@@ -387,7 +387,7 @@ func TestCleanupProject_SentinelEnvSet_AbsentRefuses(t *testing.T) {
 	// No sentinel file written — bare temp dir.
 
 	mock := platform.NewMock().WithServices([]platform.ServiceStack{
-		{ID: "svc-other", Name: "other", Status: "ACTIVE"},
+		{ID: "svc-other", Name: "other", Status: platform.ReadServiceStatus("ACTIVE")},
 	})
 
 	err := CleanupProject(context.Background(), mock, "proj-1", dir)
@@ -423,7 +423,7 @@ func TestCleanupProject_RemovesClaudeMD_EndToEnd(t *testing.T) {
 
 	// Empty project (only zcp), so service-deletion half is a no-op.
 	mock := platform.NewMock().WithServices([]platform.ServiceStack{
-		{ID: "svc-zcp", Name: "zcp", Status: "ACTIVE"},
+		{ID: "svc-zcp", Name: "zcp", Status: platform.ReadServiceStatus("ACTIVE")},
 	})
 
 	if err := CleanupProject(context.Background(), mock, "proj-1", dir); err != nil {

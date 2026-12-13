@@ -20,8 +20,8 @@ func TestCheckServiceStatusAny_ReadyToDeployWithFailedAppVersion_RecoveryToImpor
 	t.Parallel()
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "s1", Name: "appdev", Status: serviceStatusRunning},
-			{ID: "s2", Name: "appstage", Status: serviceStatusReadyToDeploy},
+			{ID: "s1", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE")},
+			{ID: "s2", Name: "appstage", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")},
 		}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
 			{ID: "av-1", ServiceStackID: "s2", Status: platform.BuildStatusBuildFailed, Created: "2026-05-05T10:00:00Z"},
@@ -51,8 +51,8 @@ func TestCheckServiceStatusAny_ReadyToDeployWithFailedAppVersion_RecoveryToImpor
 	// and Recovery is attached.
 	mockReject := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "s1", Name: "appdev", Status: serviceStatusRunning},
-			{ID: "s2", Name: "appstage", Status: platform.ServiceStatusFailed},
+			{ID: "s1", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE")},
+			{ID: "s2", Name: "appstage", Status: platform.ReadServiceStatus("FAILED")},
 		}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
 			{ID: "av-1", ServiceStackID: "s2", Status: platform.BuildStatusBuildFailed, Created: "2026-05-05T10:00:00Z"},
@@ -78,8 +78,8 @@ func TestCheckServiceStatusAny_ReadyToDeployRejectFromRunningSet_AttachesEventsR
 	t.Parallel()
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "s1", Name: "appdev", Status: serviceStatusReadyToDeploy},
-			{ID: "s2", Name: "db", Status: serviceStatusRunning},
+			{ID: "s1", Name: "appdev", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")},
+			{ID: "s2", Name: "db", Status: platform.ReadServiceStatus("ACTIVE")},
 		}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
 			{ID: "av-1", ServiceStackID: "s1", Status: platform.BuildStatusBuildFailed, Created: "2026-05-05T10:00:00Z"},
@@ -123,7 +123,7 @@ func TestCheckServiceStatusAny_ReadyToDeployNoFailedHistory_RecoveryToLogs(t *te
 	t.Parallel()
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "s1", Name: "appdev", Status: serviceStatusReadyToDeploy},
+			{ID: "s1", Name: "appdev", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")},
 		}).
 		WithAppVersionEvents(nil)
 
@@ -157,7 +157,7 @@ func TestCheckServiceStatusAny_FailedStatus_RecoveryToEvents(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "s1", Name: "appdev", Status: platform.ServiceStatusFailed},
+			{ID: "s1", Name: "appdev", Status: platform.ReadServiceStatus("FAILED")},
 		})
 
 	plan := &workflow.ServicePlan{

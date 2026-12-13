@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
@@ -214,10 +215,10 @@ type ProjectSummary struct {
 // `plans/archive/deploy-strategy-decomposition-2026-04-28.md` §3.1 for
 // the orthogonality matrix.
 type ServiceSnapshot struct {
-	Hostname     string                `json:"hostname"`
-	TypeVersion  string                `json:"typeVersion"`
-	RuntimeClass topology.RuntimeClass `json:"runtimeClass"`
-	Status       string                `json:"status"`
+	Hostname     string                 `json:"hostname"`
+	TypeVersion  string                 `json:"typeVersion"`
+	RuntimeClass topology.RuntimeClass  `json:"runtimeClass"`
+	Status       platform.ServiceStatus `json:"status"`
 	// DeployHistory is the recovery-shape classification (`none` · `failed`
 	// · `ok`) atom selection gates on via AxisVector.DeployHistories (spec-
 	// workflows.md §8 R1/R3). Only meaningful when Status is

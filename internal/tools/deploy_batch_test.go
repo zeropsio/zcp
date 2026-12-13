@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/zeropsio/zcp/internal/auth"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
@@ -30,9 +31,9 @@ func TestDeployBatch_ThreeTargetsAllSucceed(t *testing.T) {
 			{ID: "svc-worker-tgt", Name: "workerstage"},
 		}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
-			{ID: "av-api", ServiceStackID: "svc-api-tgt", Status: statusActive, Sequence: 1},
-			{ID: "av-app", ServiceStackID: "svc-app-tgt", Status: statusActive, Sequence: 1},
-			{ID: "av-worker", ServiceStackID: "svc-worker-tgt", Status: statusActive, Sequence: 1},
+			{ID: "av-api", ServiceStackID: "svc-api-tgt", Status: "ACTIVE", Sequence: 1},
+			{ID: "av-app", ServiceStackID: "svc-app-tgt", Status: "ACTIVE", Sequence: 1},
+			{ID: "av-worker", ServiceStackID: "svc-worker-tgt", Status: "ACTIVE", Sequence: 1},
 		})
 	ssh := &stubSSH{output: []byte("ok")}
 	authInfo := &auth.Info{Key: func() string { return "t" }, APIHost: "api.app-prg1.zerops.io", Region: "prg1"}
@@ -73,7 +74,7 @@ func TestDeployBatch_ThreeTargetsAllSucceed(t *testing.T) {
 			t.Errorf("target %s: nil Result", e.Target.TargetService)
 			continue
 		}
-		if e.Result.Status != statusDeployed {
+		if e.Result.Status != platform.BuildStatusDeployed {
 			t.Errorf("target %s: status = %s, want DEPLOYED", e.Target.TargetService, e.Result.Status)
 		}
 	}
@@ -174,9 +175,9 @@ func TestDeployBatch_CrossDeploy_PreflightReadsSourceMounts(t *testing.T) {
 			{ID: "svc-worker-tgt", Name: "workerstage"},
 		}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
-			{ID: "av-api", ServiceStackID: "svc-api-tgt", Status: statusActive, Sequence: 1},
-			{ID: "av-app", ServiceStackID: "svc-app-tgt", Status: statusActive, Sequence: 1},
-			{ID: "av-worker", ServiceStackID: "svc-worker-tgt", Status: statusActive, Sequence: 1},
+			{ID: "av-api", ServiceStackID: "svc-api-tgt", Status: "ACTIVE", Sequence: 1},
+			{ID: "av-app", ServiceStackID: "svc-app-tgt", Status: "ACTIVE", Sequence: 1},
+			{ID: "av-worker", ServiceStackID: "svc-worker-tgt", Status: "ACTIVE", Sequence: 1},
 		})
 	ssh := &stubSSH{output: []byte("ok")}
 	authInfo := &auth.Info{Key: func() string { return "t" }, APIHost: "api.app-prg1.zerops.io", Region: "prg1"}
@@ -246,8 +247,8 @@ func TestDeployBatch_Deployed_NoTagOperations(t *testing.T) {
 			{ID: "svc-app-tgt", Name: "appstage"},
 		}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
-			{ID: "av-api", ServiceStackID: "svc-api-tgt", Status: statusActive, Sequence: 1},
-			{ID: "av-app", ServiceStackID: "svc-app-tgt", Status: statusActive, Sequence: 1},
+			{ID: "av-api", ServiceStackID: "svc-api-tgt", Status: "ACTIVE", Sequence: 1},
+			{ID: "av-app", ServiceStackID: "svc-app-tgt", Status: "ACTIVE", Sequence: 1},
 		})
 	ssh := &stubSSHSHA{headSHA: "f00dbeef1234567"}
 	authInfo := &auth.Info{Key: func() string { return "t" }, APIHost: "api.app-prg1.zerops.io", Region: "prg1"}
@@ -276,7 +277,7 @@ func TestDeployBatch_Deployed_NoTagOperations(t *testing.T) {
 		if entry.Result == nil {
 			t.Fatalf("missing result for %s", entry.Target.TargetService)
 		}
-		if entry.Result.SHA != ssh.headSHA || entry.Result.AppVersionID != versions[entry.Target.TargetService] || entry.Result.Status != statusDeployed {
+		if entry.Result.SHA != ssh.headSHA || entry.Result.AppVersionID != versions[entry.Target.TargetService] || entry.Result.Status != platform.BuildStatusDeployed {
 			t.Errorf("unexpected deploy result: %+v", entry.Result)
 		}
 	}
@@ -301,8 +302,8 @@ func TestDeployBatch_TargetSHA_DeploysThatCommit(t *testing.T) {
 			{ID: "svc-app-tgt", Name: "appstage"},
 		}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
-			{ID: "av-api", ServiceStackID: "svc-api-tgt", Status: statusActive, Sequence: 1},
-			{ID: "av-app", ServiceStackID: "svc-app-tgt", Status: statusActive, Sequence: 1},
+			{ID: "av-api", ServiceStackID: "svc-api-tgt", Status: "ACTIVE", Sequence: 1},
+			{ID: "av-app", ServiceStackID: "svc-app-tgt", Status: "ACTIVE", Sequence: 1},
 		})
 	ssh := &stubSSHSHA{sha: mainSHA, tmp: "/tmp/zcp-extract-7", headSHA: "f00dbeef1234567"}
 	authInfo := &auth.Info{Key: func() string { return "t" }, APIHost: "api.app-prg1.zerops.io", Region: "prg1"}

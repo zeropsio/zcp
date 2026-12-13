@@ -69,7 +69,7 @@ func TestGatherLaunchSourceContext_SingleRuntime_SuggestsAll(t *testing.T) {
 					ServiceStackTypeVersionName:  "nodejs@22",
 					ServiceStackTypeCategoryName: "USER",
 				},
-				Status: "ACTIVE",
+				Status: platform.ReadServiceStatus("ACTIVE"),
 			},
 			{
 				ID:   "svc-db",
@@ -78,7 +78,7 @@ func TestGatherLaunchSourceContext_SingleRuntime_SuggestsAll(t *testing.T) {
 					ServiceStackTypeVersionName:  "postgresql@17",
 					ServiceStackTypeCategoryName: "DATABASE",
 				},
-				Status: "ACTIVE",
+				Status: platform.ReadServiceStatus("ACTIVE"),
 			},
 		})
 
@@ -424,9 +424,9 @@ func TestGatherLaunchSourceContext_PoolNotARuntime(t *testing.T) {
 			client := platform.NewMock().
 				WithProject(&platform.Project{ID: "src", Name: "myapp-dev", Status: "ACTIVE"}).
 				WithServices([]platform.ServiceStack{
-					{ID: "svc-app", Name: "app", Status: "ACTIVE", ServiceStackTypeInfo: platform.ServiceTypeInfo{
+					{ID: "svc-app", Name: "app", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{
 						ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}},
-					{ID: "svc-pool", Name: "devpool", Status: "ACTIVE", ServiceStackTypeInfo: platform.ServiceTypeInfo{
+					{ID: "svc-pool", Name: "devpool", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{
 						ServiceStackTypeVersionName: tt.poolType, ServiceStackTypeCategoryName: "USER"}},
 				})
 
@@ -457,11 +457,11 @@ func TestGatherLaunchSourceContext_BoxNotAManagedDep(t *testing.T) {
 	client := platform.NewMock().
 		WithProject(&platform.Project{ID: "src", Name: "myapp-dev", Status: "ACTIVE"}).
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-app", Name: "app", Status: "ACTIVE", ServiceStackTypeInfo: platform.ServiceTypeInfo{
+			{ID: "svc-app", Name: "app", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{
 				ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}},
-			{ID: "svc-db", Name: "db", Status: "ACTIVE", ServiceStackTypeInfo: platform.ServiceTypeInfo{
+			{ID: "svc-db", Name: "db", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{
 				ServiceStackTypeVersionName: "postgresql@17", ServiceStackTypeCategoryName: "STANDARD"}},
-			{ID: "svc-box", Name: "sandbox", Status: "ACTIVE", ServiceStackTypeInfo: platform.ServiceTypeInfo{
+			{ID: "svc-box", Name: "sandbox", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{
 				ServiceStackTypeVersionName: "ubuntu/zbox@1", ServiceStackTypeCategoryName: "STANDARD"}},
 		})
 

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -145,7 +146,7 @@ func (f *toolFakeBox) mutations() []string {
 
 func boxToolService() platform.ServiceStack {
 	return platform.ServiceStack{
-		ID: boxToolID, Name: boxToolHost, ProjectID: "proj-1", Status: platform.ServiceStatusActive, SubdomainAccess: true,
+		ID: boxToolID, Name: boxToolHost, ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"), SubdomainAccess: true,
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "ubuntu/zbox@1", ServiceStackTypeCategoryName: "STANDARD"},
 	}
 }
@@ -154,7 +155,7 @@ func boxToolMock(urlAPI string) *platform.Mock {
 	return platform.NewMock().
 		WithServices([]platform.ServiceStack{
 			boxToolService(),
-			{ID: "svc-api", Name: "api", Status: platform.ServiceStatusActive, ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
+			{ID: "svc-api", Name: "api", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
 		}).
 		WithServiceEnv(boxToolID, []platform.ServiceEnvVar{{Key: "zeropsSubdomain", Content: "https://box1-3860-8080.prg1.zerops.app\nhttps://" + boxToolIngress}}).
 		WithBoxAccess(boxToolID, platform.BoxAccess{Token: boxToolToken, URLAPI: urlAPI})

@@ -87,7 +87,7 @@ func TestEvents_StatusHints(t *testing.T) {
 		{
 			name: "appVersion ACTIVE uppercase",
 			appVer: &platform.AppVersionEvent{
-				ID: "av1", ServiceStackID: "svc-1", Status: statusActive,
+				ID: "av1", ServiceStackID: "svc-1", Status: "ACTIVE",
 				Created: "2024-01-01T00:01:00Z",
 			},
 			wantHint: "DEPLOYED: App version is deployed and running. Build pipeline complete. No further polling needed.",

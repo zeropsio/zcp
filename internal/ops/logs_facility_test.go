@@ -21,11 +21,11 @@ func buildLogFixture(withBuildFacts bool) (*platform.Mock, *platform.MockLogFetc
 		running.Build = &platform.BuildInfo{ServiceStackID: &buildStack, PipelineStart: &start}
 	}
 	mock := platform.NewMock().
-		WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: platform.ServiceStatusActive}}).
+		WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE")}}).
 		WithLogAccess(&platform.LogAccess{URL: "https://logs.example.com"}).
 		WithServiceAppVersions("svc-1", []platform.AppVersionEvent{
 			running,
-			{ID: "av-old", ServiceStackID: "svc-1", Source: "CLI", Status: statusActive, Sequence: 2},
+			{ID: "av-old", ServiceStackID: "svc-1", Source: "CLI", Status: "ACTIVE", Sequence: 2},
 			{ID: "av-none", ServiceStackID: "svc-1", Source: "NONE", Status: "BACKUP", Sequence: 1},
 		})
 
@@ -96,9 +96,9 @@ func TestFetchLogs_Build_SearchAndLimit(t *testing.T) {
 func TestFetchLogs_Build_NoBuildYet_SaysSo(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().
-		WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: platform.ServiceStatusReadyToDeploy}}).
+		WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")}}).
 		WithLogAccess(&platform.LogAccess{URL: "https://logs.example.com"}).
-		WithServiceAppVersions("svc-1", []platform.AppVersionEvent{{ID: "av-none", ServiceStackID: "svc-1", Source: "NONE", Status: statusActive, Sequence: 1}})
+		WithServiceAppVersions("svc-1", []platform.AppVersionEvent{{ID: "av-none", ServiceStackID: "svc-1", Source: "NONE", Status: "ACTIVE", Sequence: 1}})
 	result, err := FetchLogs(context.Background(), mock, platform.NewMockLogFetcher(), "proj-1", "api", LogFacilityBuild, "", "", 100, "")
 	if err != nil {
 		t.Fatalf("FetchLogs: %v", err)

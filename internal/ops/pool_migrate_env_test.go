@@ -86,17 +86,17 @@ const (
 )
 
 func envDevService() platform.ServiceStack {
-	return platform.ServiceStack{ID: envDevID, Name: "appdev", Status: "ACTIVE",
+	return platform.ServiceStack{ID: envDevID, Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE"),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}}
 }
 
 func envPoolService() platform.ServiceStack {
-	return platform.ServiceStack{ID: envPoolID, Name: "apppool", Status: "ACTIVE",
+	return platform.ServiceStack{ID: envPoolID, Name: "apppool", Status: platform.ReadServiceStatus("ACTIVE"),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1", ServiceStackTypeCategoryName: "USER"}}
 }
 
 func envStageService() platform.ServiceStack {
-	return platform.ServiceStack{ID: envStageID, Name: "appstage", Status: "ACTIVE",
+	return platform.ServiceStack{ID: envStageID, Name: "appstage", Status: platform.ReadServiceStatus("ACTIVE"),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}}
 }
 
@@ -1081,7 +1081,7 @@ func (s *hostEnvSSH) recorded() []string {
 // source that does not answer fails the GIT_TOKEN alone.
 func TestPoolMigrateEnv_GitTokenFromThePairsPushSource(t *testing.T) {
 	t.Parallel()
-	webdev := platform.ServiceStack{ID: "svc-webdev", Name: "webdev", Status: "ACTIVE",
+	webdev := platform.ServiceStack{ID: "svc-webdev", Name: "webdev", Status: platform.ReadServiceStatus("ACTIVE"),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}}
 	tests := []struct {
 		name        string
@@ -1175,7 +1175,7 @@ func TestPoolMigrateEnv_GitTokenFromThePairsPushSource(t *testing.T) {
 // pool's own) and a later run does not write it again.
 func TestPoolMigrateEnv_DevReadFails_GitTokenCopiedFromElsewhereIsRecorded(t *testing.T) {
 	t.Parallel()
-	webdev := platform.ServiceStack{ID: "svc-webdev", Name: "webdev", Status: "ACTIVE",
+	webdev := platform.ServiceStack{ID: "svc-webdev", Name: "webdev", Status: platform.ReadServiceStatus("ACTIVE"),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}}
 	f := newEnvFixture(t)
 	f.in.GitTokenFrom, f.in.CopyGitToken = webdev, true

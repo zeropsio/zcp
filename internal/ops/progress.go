@@ -131,7 +131,7 @@ func pollBuild(
 			return nil, false, fmt.Errorf("poll build for service %s: %w", serviceStackID, err)
 		}
 		build := deployBuild(versions, buildFrom)
-		return build, build != nil && isBuildTerminal(build, true), nil
+		return build, build != nil && isBuildTerminal(build), nil
 	}
 	var waiting func(*platform.AppVersionEvent, time.Duration)
 	if onProgress != nil {
@@ -204,19 +204,19 @@ func BuildFailed(event *platform.AppVersionEvent) bool {
 	return false
 }
 
-// isBuildTerminal shares known lifecycle outcomes while preserving each
-// observer's unknown-status policy: PollBuild stops, integration watch waits.
-func isBuildTerminal(event *platform.AppVersionEvent, unknownIsTerminal bool) bool {
-	return BuildFailed(event) || event.Status == "ACTIVE" ||
-		(unknownIsTerminal && !isBuildInProgress(event.Status))
+// isBuildTerminal is whether a build has ended: ACTIVE, or failed or
+// canceled (BuildFailed). A status zcp does not know has not ended, so a wait
+// on it runs to its bound.
+func isBuildTerminal(event *platform.AppVersionEvent) bool {
+	return BuildFailed(event) || event.Status == platform.AppVersionStatusActive
 }
 
-// isBuildInProgress returns true only for known in-progress build states.
-// Unknown statuses are treated as terminal (fail-safe: stop polling immediately).
-// Full lifecycle: UPLOADING → WAITING_TO_BUILD → BUILDING → PREPARING_RUNTIME → WAITING_TO_DEPLOY → DEPLOYING → ACTIVE
-func isBuildInProgress(status string) bool {
+// BuildInProgress reports a build still on its way:
+// UPLOADING → WAITING_TO_BUILD → BUILDING → PREPARING_RUNTIME → WAITING_TO_DEPLOY → DEPLOYING → ACTIVE.
+func BuildInProgress(status string) bool {
 	switch status {
-	case "UPLOADING", "WAITING_TO_BUILD", "BUILDING", "PREPARING_RUNTIME", "WAITING_TO_DEPLOY", "DEPLOYING":
+	case platform.AppVersionStatusUploading, platform.BuildStatusWaitingToBuild, platform.BuildStatusBuilding,
+		platform.BuildStatusPreparingRuntime, platform.BuildStatusWaitingToDeploy, platform.BuildStatusDeploying:
 		return true
 	default:
 		return false

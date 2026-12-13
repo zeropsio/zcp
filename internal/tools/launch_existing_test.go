@@ -118,11 +118,11 @@ func TestLaunchExistingProject_SurfacesBundleWarnings(t *testing.T) {
 func TestLaunchExistingProject_ReadOfAServiceTheTargetRuns_Launches(t *testing.T) {
 	// non-parallel: setExistingProdTokenClientFactory mutates package state.
 	mailpit := platform.ServiceStack{
-		ID: "svc-mailpit", Name: "mailpit", Status: "ACTIVE",
+		ID: "svc-mailpit", Name: "mailpit", Status: platform.ReadServiceStatus("ACTIVE"),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "alpine@3.21", ServiceStackTypeCategoryName: "USER"},
 	}
 	app := platform.ServiceStack{
-		ID: "svc-app", Name: "app", Status: "ACTIVE",
+		ID: "svc-app", Name: "app", Status: platform.ReadServiceStatus("ACTIVE"),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeID: "nodejs", ServiceStackTypeVersionName: "nodejs@22"},
 	}
 	tests := []struct {
@@ -223,7 +223,7 @@ func TestLaunchExistingProject_HostnameConflict_Refuses(t *testing.T) {
 	// Target has an existing service named "app" — same hostname the
 	// launch bundle would create from input.TargetService="app".
 	targetMock := existingTargetMock("expected-target-id", []platform.ServiceStack{
-		{ID: "svc-existing-app", Name: "app", Status: "ACTIVE"},
+		{ID: "svc-existing-app", Name: "app", Status: platform.ReadServiceStatus("ACTIVE")},
 	})
 	defer setExistingProdTokenClientFactory(func(_, _ string) (platform.Client, error) {
 		return targetMock, nil
@@ -638,7 +638,7 @@ func TestExistingProdToken_NeverInResponse(t *testing.T) {
 			name: "hostname-conflict",
 			setup: func() (*platform.Mock, WorkflowInput, func()) {
 				targetMock := existingTargetMock("expected-target-id", []platform.ServiceStack{
-					{ID: "svc-existing-app", Name: "app", Status: "ACTIVE"},
+					{ID: "svc-existing-app", Name: "app", Status: platform.ReadServiceStatus("ACTIVE")},
 				})
 				restore := setExistingProdTokenClientFactory(func(_, _ string) (platform.Client, error) {
 					return targetMock, nil

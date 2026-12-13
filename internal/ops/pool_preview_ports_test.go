@@ -20,7 +20,7 @@ func previewPoolClient(curMax int32, ports []platform.Port) *scaleCaptureClient 
 	return &scaleCaptureClient{Mock: platform.NewMock().
 		WithProject(&platform.Project{ID: "p1", Name: "proj"}).
 		WithServices([]platform.ServiceStack{{
-			ID: "svc-pool", Name: testPoolHost, ProjectID: "p1", Status: "ACTIVE",
+			ID: "svc-pool", Name: testPoolHost, ProjectID: "p1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1", ServiceStackTypeCategoryName: "USER"},
 			CustomAutoscaling:    &platform.CustomAutoscaling{HorizontalMinCount: 0, HorizontalMaxCount: curMax},
 			Ports:                ports,

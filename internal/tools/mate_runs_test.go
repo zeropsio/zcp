@@ -41,7 +41,7 @@ func runsTestPair(repo, pool, stage string) *workflow.ServiceMeta {
 // runsTestService is a running service serving HTTP on port with its
 // subdomain enabled, its active version the one with the ID version.
 func runsTestService(name string, port int, version string) platform.ServiceStack {
-	return platform.ServiceStack{ID: name + "-id", Name: name, Status: platform.ServiceStatusActive, SubdomainAccess: true,
+	return platform.ServiceStack{ID: name + "-id", Name: name, Status: platform.ReadServiceStatus("ACTIVE"), SubdomainAccess: true,
 		Ports:            []platform.Port{{Port: port, Protocol: "tcp", Scheme: "http"}},
 		ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: version, Source: "GIT", Built: true}}
 }
@@ -160,7 +160,7 @@ func TestMateRuns_MRPush_PublishesWhatZeropsPushes(t *testing.T) {
 	}
 	preview := func(status string) []platform.ServiceStack {
 		apic15 := runsTestService("apic15", 3000, "v-apic15")
-		apic15.Status = status
+		apic15.Status = platform.ReadServiceStatus(status)
 		return []platform.ServiceStack{runsTestService("apistage", 3000, "v-api-main"), apic15}
 	}
 	deploy := platform.Process{ID: "redeploy", ActionName: "stack.deploy.backup", Status: platform.ProcessStatusRunning,
@@ -168,7 +168,7 @@ func TestMateRuns_MRPush_PublishesWhatZeropsPushes(t *testing.T) {
 	ended := deploy
 	ended.Status = platform.ProcessStatusFinished
 	mock := platform.NewMock().WithProject(&platform.Project{ID: "project", SubdomainHost: runsTestSubdomainHost}).
-		WithServices(preview(platform.ServiceStatusActive)).
+		WithServices(preview("ACTIVE")).
 		WithServiceEnv("apic15-id", []platform.ServiceEnvVar{{Key: topology.PreviewMarkKey, Content: runsTestMark("apistage", topology.PreviewChanged).Encode()}})
 	p := mateRuns{client: mock, projectID: "project", stateDir: stateDir, statusPath: path, log: func(line string) { t.Error(line) }}
 	synctest.Test(t, func(t *testing.T) {
@@ -183,9 +183,9 @@ func TestMateRuns_MRPush_PublishesWhatZeropsPushes(t *testing.T) {
 			process        platform.Process
 			state, address string
 		}{
-			{"stopped", platform.ServiceStatusStopped, ended, mate.RunAsleep, "https://apic15-1df2-3000.prg1.zerops.app"},
-			{"a redeploy runs", platform.ServiceStatusActive, deploy, mate.RunBuilding, "https://apic15-1df2-3000.prg1.zerops.app"},
-			{"the redeploy ended", platform.ServiceStatusActive, ended, mate.RunRunning, "https://apic15-1df2-3000.prg1.zerops.app"},
+			{"stopped", "STOPPED", ended, mate.RunAsleep, "https://apic15-1df2-3000.prg1.zerops.app"},
+			{"a redeploy runs", "ACTIVE", deploy, mate.RunBuilding, "https://apic15-1df2-3000.prg1.zerops.app"},
+			{"the redeploy ended", "ACTIVE", ended, mate.RunRunning, "https://apic15-1df2-3000.prg1.zerops.app"},
 		} {
 			mock.WithProjectProcesses([]platform.Process{step.process}).WithServices(preview(step.status))
 			wakes <- struct{}{}
@@ -290,7 +290,7 @@ func TestPreviewPass_MRPass_KeepsStopsOrDeletesByTheChange(t *testing.T) {
 
 // witness: internal/tools/preview_pass.go | case change.Previews != hq.PreviewsRun: → case false:
 // witness: internal/tools/preview_pass.go | if preview.Mark.Number == wake.Number && svc.Status → if svc.Status
-// witness: internal/tools/preview_pass.go | svc.Status == platform.ServiceStatusStopped && → true &&
+// witness: internal/tools/preview_pass.go | svc.Status.Is(platform.ServiceStatusStopped) && → true &&
 // witness: internal/tools/preview_pass.go | if worked[wake.Delivery] || slices.Contains(works, wake.Delivery) { → if slices.Contains(works, wake.Delivery) {
 func TestPreviewPass_MRWake_AWakeStartsItsChangesStoppedPreviews(t *testing.T) {
 	t.Parallel()
@@ -306,7 +306,7 @@ func TestPreviewPass_MRWake_AWakeStartsItsChangesStoppedPreviews(t *testing.T) {
 	preview := func(name string, number int, live bool) ops.PreviewService {
 		svc := runsTestService(name, 3000, "v-"+name)
 		if !live {
-			svc.Status = platform.ServiceStatusStopped
+			svc.Status = platform.ReadServiceStatus("STOPPED")
 		}
 		return ops.PreviewService{Service: svc, Mark: topology.PreviewMark{Number: number, Part: "apistage", Role: topology.PreviewChanged}}
 	}
@@ -344,7 +344,7 @@ func TestPreviewPass_MRWakeUnread_AnUnreadChangeKeepsItsWake(t *testing.T) {
 	t.Parallel()
 	previews := []ops.PreviewService{{Service: func() platform.ServiceStack {
 		svc := runsTestService("apic15", 3000, "v-apic15")
-		svc.Status = platform.ServiceStatusStopped
+		svc.Status = platform.ReadServiceStatus("STOPPED")
 		return svc
 	}(), Mark: topology.PreviewMark{Number: 15, Part: "apistage", Role: topology.PreviewChanged}}}
 	for name, fields := range map[string]string{
@@ -371,7 +371,7 @@ func TestPreviewPass_MRWakeRead_AWakeTravelsOnlyWithTheReadThatSawIt(t *testing.
 		{Number: 15, State: hq.ChangeOpen, Previews: hq.PreviewsRun, Branch: "f", Repos: []hq.ChangeRepo{{Repo: "api"}}}}})
 	previews := []ops.PreviewService{{Service: func() platform.ServiceStack {
 		svc := runsTestService("apic15", 3000, "v-apic15")
-		svc.Status = platform.ServiceStatusStopped
+		svc.Status = platform.ReadServiceStatus("STOPPED")
 		return svc
 	}(), Mark: topology.PreviewMark{Number: 15, Part: "apistage", Role: topology.PreviewChanged}}}
 	for name, files := range map[string][2]string{
@@ -563,7 +563,7 @@ func TestMateRuns_MRWaking_AStartRunningOnAPreviewIsWaking(t *testing.T) {
 	t.Parallel()
 	stopped := func(name string) platform.ServiceStack {
 		svc := runsTestService(name, 3000, "v-"+name)
-		svc.Status = platform.ServiceStatusStopped
+		svc.Status = platform.ReadServiceStatus("STOPPED")
 		return svc
 	}
 	process := func(action, status string, services ...string) platform.Process {
@@ -725,7 +725,7 @@ func TestPreviewPass_MRWakeStart_AWakeWhoseStartDidNotFinishIsWorkedAgain(t *tes
 	t.Parallel()
 	preview := func(name string, number int) ops.PreviewService {
 		svc := runsTestService(name, 3000, "v-"+name)
-		svc.Status = platform.ServiceStatusStopped
+		svc.Status = platform.ReadServiceStatus("STOPPED")
 		return ops.PreviewService{Service: svc, Mark: topology.PreviewMark{Number: number, Part: "apistage", Role: topology.PreviewChanged}}
 	}
 	previews := []ops.PreviewService{preview("apic15", 15), preview("webc15", 15), preview("apic16", 16)}
@@ -754,12 +754,12 @@ func TestPreviewPass_MRWakeStart_AWakeWhoseStartDidNotFinishIsWorkedAgain(t *tes
 	}
 }
 
-// witness: internal/tools/preview_pass.go | if slices.Contains(unstarted, svc.ID) || svc.Status == platform.ServiceStatusStarting { → if slices.Contains(unstarted, svc.ID) {
+// witness: internal/tools/preview_pass.go | if slices.Contains(unstarted, svc.ID) || svc.Status.Is(platform.ServiceStatusStarting) { → if slices.Contains(unstarted, svc.ID) {
 // witness: internal/tools/preview_pass.go | if tries[delivery] < wakeTries { → if true {
 func TestPreviewPass_MRWakeBound_AWakeWhoseStartIsUnseenWaitsAtMostItsPasses(t *testing.T) {
 	t.Parallel()
 	starting := runsTestService("apic15", 3000, "v-apic15")
-	starting.Status = platform.ServiceStatusStarting
+	starting.Status = platform.ReadServiceStatus("STARTING")
 	previews := []ops.PreviewService{{Service: starting, Mark: topology.PreviewMark{Number: 15, Part: "apistage", Role: topology.PreviewChanged}}}
 	wakes := []hq.MateWake{{Delivery: "w1", Number: 15}}
 	tries := map[string]int{}

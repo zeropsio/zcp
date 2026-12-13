@@ -31,7 +31,7 @@ func (d LeaseDeps) poolLimits(ctx context.Context, rp *resolvedPool) (platform.S
 // poolRunStatus is the pool service's status, read by id (the service search
 // lags writes, and a pool just stopped can still read ACTIVE there); the
 // status the pool was resolved with stands in when that read fails.
-func poolRunStatus(ctx context.Context, d LeaseDeps, rp *resolvedPool) (status string, running bool) {
+func poolRunStatus(ctx context.Context, d LeaseDeps, rp *resolvedPool) (status platform.ServiceStatus, running bool) {
 	svc := rp.svc
 	if d.Client != nil {
 		if fresh, err := d.Client.GetService(ctx, rp.svc.ID); err == nil && fresh != nil {
@@ -43,8 +43,8 @@ func poolRunStatus(ctx context.Context, d LeaseDeps, rp *resolvedPool) (status s
 
 // poolStopped is whether a pool service's status is a stop, done or still
 // ending: in a Mate the pool sleeps (docs/spec-mate.md §2.8f).
-func poolStopped(status string) bool {
-	return status == platform.ServiceStatusStopped || status == "STOPPING"
+func poolStopped(status platform.ServiceStatus) bool {
+	return status.Is(platform.ServiceStatusStopped, platform.ServiceStatusStopping)
 }
 
 // poolAsleepError is the cause a refusal carries when its pool's service is
@@ -77,14 +77,14 @@ func PoolAsleep(err error) (pool string, ok bool) {
 
 // poolNotRunningError says that an orchestrator does not answer because its
 // pool service is not running, and what brings it back.
-func poolNotRunningError(pool, op, status string, cause error) error {
+func poolNotRunningError(pool, op string, status platform.ServiceStatus, cause error) error {
 	var msg, suggestion string
 	switch {
 	case poolStopped(status):
 		msg = fmt.Sprintf("Cannot %s on pool '%s': the pool is stopped (status %s), so its orchestrator does not answer", op, pool, status)
 		suggestion = fmt.Sprintf("Start it: zerops_manage action=start serviceHostname=%q. %s", pool, poolStopKeeps)
 		cause = &poolAsleepError{pool: pool, err: cause}
-	case slices.Contains([]string{"CREATING", "STARTING", "RESTARTING", "RELOADING"}, status):
+	case status.Is(platform.ServiceStatusCreating, platform.ServiceStatusStarting, platform.ServiceStatusRestarting, platform.ServiceStatusReloading):
 		msg = fmt.Sprintf("Cannot %s on pool '%s': the pool is not running yet (status %s), so its orchestrator does not answer", op, pool, status)
 		suggestion = "Its orchestrator answers once the pool is ACTIVE (zerops_discover shows its status); retry then. " + poolStopKeeps
 	default:

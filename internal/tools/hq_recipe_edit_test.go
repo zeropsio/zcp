@@ -171,10 +171,10 @@ func TestGroupRecipeEdit_AMergedTierCorrectedOnTheMatesOwnChange_ZcpLeavesItAlon
 	// The project changes shape: zcp proposes its own tiers anew, and
 	// never the one the Mate corrected.
 	grown := recipeReconcileClient(
-		platform.ServiceStack{ID: "svc-search", Name: "search", Status: "ACTIVE",
+		platform.ServiceStack{ID: "svc-search", Name: "search", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "meilisearch:single@1.44", ServiceStackTypeCategoryName: "USER"},
 			CustomAutoscaling:    &platform.CustomAutoscaling{CPUMode: "SHARED", MinCPU: 1, MaxCPU: 8, MinRAM: 1, MaxRAM: 48, MinFreeRAMGB: 0.25}},
-		platform.ServiceStack{ID: "svc-cache", Name: "cache", Status: "ACTIVE",
+		platform.ServiceStack{ID: "svc-cache", Name: "cache", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "valkey:single@7", ServiceStackTypeCategoryName: "USER"}})
 	outcome := lab.proposeRecipe(grown)
 	if !slices.Contains(outcome.Replaced, "3 — Stage") {

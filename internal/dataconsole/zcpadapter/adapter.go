@@ -78,7 +78,7 @@ func (a *Adapter) ManagedServices(ctx context.Context) ([]console.ManagedService
 			ID:       svc.ID,
 			Hostname: svc.Name,
 			Type:     typ,
-			Status:   svc.Status,
+			Status:   svc.Status.String(),
 		})
 	}
 	a.mu.Lock()

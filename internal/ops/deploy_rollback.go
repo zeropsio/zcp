@@ -61,7 +61,7 @@ func AppVersionCandidates(ctx context.Context, client platform.Client, serviceID
 			Status:   v.Status,
 			Sequence: v.Sequence,
 			Created:  v.Created,
-			Active:   v.Status == platform.ServiceStatusActive,
+			Active:   v.Status == platform.AppVersionStatusActive,
 			Backup:   v.Status == platform.BuildStatusBackup,
 		})
 	}
@@ -123,7 +123,7 @@ func ReactivateAppVersion(
 	}
 
 	switch target.Status {
-	case platform.ServiceStatusActive:
+	case platform.AppVersionStatusActive:
 		return nil, platform.NewPlatformError(
 			platform.ErrInvalidParameter,
 			fmt.Sprintf("appVersion %s is already active, nothing to do", appVersionID),

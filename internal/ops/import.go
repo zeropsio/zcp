@@ -430,7 +430,7 @@ func waitForDeletingServices(
 
 		var conflicts []string
 		for _, svc := range services {
-			if svc.Status == "DELETING" && wantSet[svc.Name] {
+			if platform.ServiceDeleting(svc.Status) && wantSet[svc.Name] {
 				conflicts = append(conflicts, svc.Name)
 			}
 		}

@@ -20,7 +20,7 @@ import (
 
 // devPoolTestService is a service the way the platform lists it.
 func devPoolTestService(name, typeVersion, category string) platform.ServiceStack {
-	return platform.ServiceStack{ID: "svc-" + name, Name: name, Status: "ACTIVE",
+	return platform.ServiceStack{ID: "svc-" + name, Name: name, Status: platform.ReadServiceStatus("ACTIVE"),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: typeVersion, ServiceStackTypeCategoryName: category}}
 }
 

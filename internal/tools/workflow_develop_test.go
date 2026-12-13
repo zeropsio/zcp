@@ -1062,8 +1062,8 @@ func TestHandleDevelopBriefing_MateStandUp_LeavesTheStageOut(t *testing.T) {
 				t.Fatalf("WriteServiceMeta: %v", err)
 			}
 			mock := platform.NewMock().WithServices([]platform.ServiceStack{
-				{ID: "svc-appdev", Name: "appdev", Status: "ACTIVE", ActiveAppVersion: tt.devVersion, ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
-				{ID: "svc-appstage", Name: "appstage", Status: "ACTIVE", ActiveAppVersion: placeholder, ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
+				{ID: "svc-appdev", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE"), ActiveAppVersion: tt.devVersion, ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
+				{ID: "svc-appstage", Name: "appstage", Status: platform.ReadServiceStatus("ACTIVE"), ActiveAppVersion: placeholder, ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
 			})
 
 			result, _, err := handleDevelopBriefing(context.Background(), engine, mock, "proj1",

@@ -137,14 +137,14 @@ func TestComputeEnvelope_PopulatesSetupNameFromMeta(t *testing.T) {
 	}
 
 	svcDev := platform.ServiceStack{
-		ID: "s1", Name: "appdev", Status: "ACTIVE",
+		ID: "s1", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE"),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{
 			ServiceStackTypeVersionName:  "nodejs@22",
 			ServiceStackTypeCategoryName: "USER",
 		},
 	}
 	svcStage := platform.ServiceStack{
-		ID: "s2", Name: "appstage", Status: "ACTIVE",
+		ID: "s2", Name: "appstage", Status: platform.ReadServiceStatus("ACTIVE"),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{
 			ServiceStackTypeVersionName:  "nodejs@22",
 			ServiceStackTypeCategoryName: "USER",

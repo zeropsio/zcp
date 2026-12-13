@@ -78,7 +78,7 @@ func writeVariantBPair(t *testing.T, stateDir string) {
 
 func variantBServices() []platform.ServiceStack {
 	stack := func(id, name, typ string) platform.ServiceStack {
-		return platform.ServiceStack{ID: id, Name: name, Status: statusActive,
+		return platform.ServiceStack{ID: id, Name: name, Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: typ}}
 	}
 	return []platform.ServiceStack{
@@ -109,7 +109,7 @@ func TestDeployTool_FromVariantBDevService_RunsWithWorkingDirOnTheVolume(t *test
 			services := variantBServices()
 			events := make([]platform.AppVersionEvent, 0, len(services))
 			for _, svc := range services {
-				events = append(events, platform.AppVersionEvent{ID: "av-" + svc.ID, ProjectID: "proj-1", ServiceStackID: svc.ID, Status: statusActive, Sequence: 1})
+				events = append(events, platform.AppVersionEvent{ID: "av-" + svc.ID, ProjectID: "proj-1", ServiceStackID: svc.ID, Status: "ACTIVE", Sequence: 1})
 			}
 			mock := platform.NewMock().WithServices(services).WithAppVersionEvents(events)
 			ssh := &recordingSSH{}
@@ -135,7 +135,7 @@ func TestDeployTool_FromPairWithoutCodeVolume_RunsInVarWww(t *testing.T) {
 	stateDir := t.TempDir()
 	setupAdoptedService(t, stateDir, "appdev", "appstage")
 	mock := platform.NewMock().WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "appdev"}, {ID: "svc-2", Name: "appstage"}}).
-		WithAppVersionEvents([]platform.AppVersionEvent{{ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: statusActive, Sequence: 1}})
+		WithAppVersionEvents([]platform.AppVersionEvent{{ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: "ACTIVE", Sequence: 1}})
 	ssh := &recordingSSH{}
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
 	RegisterDeploySSH(srv, mock, okHTTP, "proj-1", ssh, &auth.Info{Key: func() string { return "t" }, APIHost: "api.app-prg1.zerops.io", Region: "prg1"},
@@ -215,7 +215,7 @@ func TestDeployTool_OfAVariantBDevHalf_FillsTheCodeVolumeOnceAndReloadsTheSuperv
 			services := variantBServices()
 			events := make([]platform.AppVersionEvent, 0, len(services))
 			for _, svc := range services {
-				events = append(events, platform.AppVersionEvent{ID: "av-" + svc.ID, ProjectID: "proj-1", ServiceStackID: svc.ID, Status: statusActive, Sequence: 1})
+				events = append(events, platform.AppVersionEvent{ID: "av-" + svc.ID, ProjectID: "proj-1", ServiceStackID: svc.ID, Status: "ACTIVE", Sequence: 1})
 			}
 			mock := platform.NewMock().WithServices(services).WithAppVersionEvents(events)
 			ssh := &fillingSSH{}
@@ -302,7 +302,7 @@ func TestDeployTool_VariantBPair_WarnsThatPoolMigrateMovesIt(t *testing.T) {
 			services := variantBServices()
 			events := make([]platform.AppVersionEvent, 0, len(services))
 			for _, svc := range services {
-				events = append(events, platform.AppVersionEvent{ID: "av-" + svc.ID, ProjectID: "proj-1", ServiceStackID: svc.ID, Status: statusActive, Sequence: 1})
+				events = append(events, platform.AppVersionEvent{ID: "av-" + svc.ID, ProjectID: "proj-1", ServiceStackID: svc.ID, Status: "ACTIVE", Sequence: 1})
 			}
 			mock := platform.NewMock().WithServices(services).WithAppVersionEvents(events)
 			srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
@@ -324,7 +324,7 @@ func TestDeployTool_VariantBPair_WarnsThatPoolMigrateMovesIt(t *testing.T) {
 		stateDir := t.TempDir()
 		setupAdoptedService(t, stateDir, "appdev", "appstage")
 		mock := platform.NewMock().WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "appdev"}, {ID: "svc-2", Name: "appstage"}}).
-			WithAppVersionEvents([]platform.AppVersionEvent{{ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: statusActive, Sequence: 1}})
+			WithAppVersionEvents([]platform.AppVersionEvent{{ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: "ACTIVE", Sequence: 1}})
 		srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
 		RegisterDeploySSH(srv, mock, okHTTP, "proj-1", &recordingSSH{}, &auth.Info{Key: func() string { return "t" }, APIHost: "api.app-prg1.zerops.io", Region: "prg1"},
 			nil, runtime.Info{}, stateDir, testDeployEngine(t), nil, DevsupSource{})

@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/zeropsio/zcp/internal/auth"
 	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/mate"
@@ -170,7 +171,7 @@ func RegisterDevServer(srv *mcp.Server, d DevServerDeps) {
 		}
 		if err != nil {
 			// verifyDevServerTarget may return a precondition error (target
-			// not RUNNING — deploy it first); a plain PlatformError carries
+			// not ACTIVE — deploy it first); a plain PlatformError carries
 			// its own Suggestion through convertError.
 			return convertError(err), nil, nil
 		}

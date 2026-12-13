@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -315,7 +316,7 @@ func developEditScope(scope []string, env workflow.StateEnvelope) bool {
 		}
 		if service.DevIsPool {
 			eligible[service.Hostname], pools[service.Hostname] = true, true
-		} else if (service.Mode == topology.ModeStandard || service.Mode == topology.ModeDev) && service.HasLiveCode && (service.Status == platform.ServiceStatusRunning || service.Status == platform.ServiceStatusActive) {
+		} else if (service.Mode == topology.ModeStandard || service.Mode == topology.ModeDev) && service.HasLiveCode && service.Status.Is(platform.ServiceStatusActive) {
 			eligible[service.Hostname] = true
 		}
 	}

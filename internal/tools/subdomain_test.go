@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -43,7 +44,7 @@ func TestSubdomainTool_EnableReturnsUrls(t *testing.T) {
 			Ports: []platform.Port{{Port: 3000, Protocol: "tcp"}},
 		}).
 		WithProject(&platform.Project{
-			ID: "proj-1", Name: "myproject", Status: statusActive,
+			ID: "proj-1", Name: "myproject", Status: "ACTIVE",
 			SubdomainHost: "abc1.prg1.zerops.app",
 		}).
 		WithProcess(&platform.Process{
@@ -87,7 +88,7 @@ func TestSubdomainTool_EnableReturnsUrls_BarePrefix(t *testing.T) {
 			Ports: []platform.Port{{Port: 3000, Protocol: "tcp"}},
 		}).
 		WithProject(&platform.Project{
-			ID: "proj-1", Name: "myproject", Status: statusActive,
+			ID: "proj-1", Name: "myproject", Status: "ACTIVE",
 			SubdomainHost: "abc1", // bare prefix — no domain suffix
 		}).
 		WithServiceEnv("svc-1", []platform.ServiceEnvVar{
@@ -235,7 +236,7 @@ func TestSubdomainTool_Enable_FailedProcess_TreatedAsAlreadyEnabled(t *testing.T
 			Ports: []platform.Port{{Port: 3000, Protocol: "tcp"}},
 		}).
 		WithProject(&platform.Project{
-			ID: "proj-1", Name: "myproject", Status: statusActive,
+			ID: "proj-1", Name: "myproject", Status: "ACTIVE",
 			SubdomainHost: "abc1.prg1.zerops.app",
 		}).
 		WithProcess(&platform.Process{
@@ -292,7 +293,7 @@ func TestSubdomainTool_Enable_FailedWithFailReason_PreservedInWarnings(t *testin
 			Ports: []platform.Port{{Port: 3000, Protocol: "tcp"}},
 		}).
 		WithProject(&platform.Project{
-			ID: "proj-1", Name: "myproject", Status: statusActive,
+			ID: "proj-1", Name: "myproject", Status: "ACTIVE",
 			SubdomainHost: "abc1.prg1.zerops.app",
 		}).
 		WithProcess(&platform.Process{
@@ -345,7 +346,7 @@ func TestSubdomainTool_Enable_PollFailure_SurfacedAsWarning(t *testing.T) {
 			Ports: []platform.Port{{Port: 3000, Protocol: "tcp"}},
 		}).
 		WithProject(&platform.Project{
-			ID: "proj-1", Name: "myproject", Status: statusActive,
+			ID: "proj-1", Name: "myproject", Status: "ACTIVE",
 			SubdomainHost: "abc1.prg1.zerops.app",
 		}).
 		// Enable returns a Process ID; GetProcess (used by pollManageProcess)
@@ -419,7 +420,7 @@ func TestSubdomainTool_Enable_WaitsForHTTPReady(t *testing.T) {
 				Ports: []platform.Port{{Port: 3000, Protocol: "tcp"}},
 			}).
 			WithProject(&platform.Project{
-				ID: "proj-1", Name: "myproject", Status: statusActive,
+				ID: "proj-1", Name: "myproject", Status: "ACTIVE",
 				SubdomainHost: "abc1.prg1.zerops.app",
 			}).
 			WithProcess(&platform.Process{
@@ -477,7 +478,7 @@ func TestSubdomainTool_Enable_HTTPReadyTimeout_WarningNotFatal(t *testing.T) {
 				Ports: []platform.Port{{Port: 3000, Protocol: "tcp"}},
 			}).
 			WithProject(&platform.Project{
-				ID: "proj-1", Name: "myproject", Status: statusActive,
+				ID: "proj-1", Name: "myproject", Status: "ACTIVE",
 				SubdomainHost: "abc1.prg1.zerops.app",
 			}).
 			WithProcess(&platform.Process{
@@ -568,7 +569,7 @@ func TestSubdomainTool_Enable_DeferredStart_SkipsProbe(t *testing.T) {
 			},
 		}).
 		WithProject(&platform.Project{
-			ID: "proj-1", Name: "myproject", Status: statusActive,
+			ID: "proj-1", Name: "myproject", Status: "ACTIVE",
 			SubdomainHost: "abc1.prg1.zerops.app",
 		}).
 		WithProcess(&platform.Process{
@@ -634,7 +635,7 @@ func TestSubdomainTool_Enable_DeferredStart_StaticStillProbes(t *testing.T) {
 				},
 			}).
 			WithProject(&platform.Project{
-				ID: "proj-1", Name: "myproject", Status: statusActive,
+				ID: "proj-1", Name: "myproject", Status: "ACTIVE",
 				SubdomainHost: "abc1.prg1.zerops.app",
 			}).
 			WithProcess(&platform.Process{
@@ -714,7 +715,7 @@ func TestSubdomainTool_Enable_StandardPairStageHalf_StillProbes(t *testing.T) {
 				},
 			}).
 			WithProject(&platform.Project{
-				ID: "proj-1", Name: "myproject", Status: statusActive,
+				ID: "proj-1", Name: "myproject", Status: "ACTIVE",
 				SubdomainHost: "abc1.prg1.zerops.app",
 			}).
 			WithProcess(&platform.Process{
@@ -788,7 +789,7 @@ func TestSubdomainTool_EnableDisable_RecordsIntent_Table(t *testing.T) {
 					Ports: []platform.Port{{Port: 3000, Protocol: "tcp"}},
 				}).
 				WithProject(&platform.Project{
-					ID: "proj-1", Name: "myproject", Status: statusActive,
+					ID: "proj-1", Name: "myproject", Status: "ACTIVE",
 					SubdomainHost: "abc1.prg1.zerops.app",
 				}).
 				WithProcess(&platform.Process{

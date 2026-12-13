@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
@@ -1278,7 +1279,7 @@ func TestScenario_PinCoverage_AllAtomsReachable(t *testing.T) {
 		// Develop-active deployed iterations across modes/close-modes/triggers.
 		{"develop-active/auto/dev/container", StateEnvelope{
 			Phase: PhaseDevelopActive, Environment: EnvContainer,
-			Services: []ServiceSnapshot{{Hostname: "appdev", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeDev, CloseDeployMode: topology.CloseModeAuto, Bootstrapped: true, Deployed: true, Status: "READY_TO_DEPLOY", DeployHistory: "none"}},
+			Services: []ServiceSnapshot{{Hostname: "appdev", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeDev, CloseDeployMode: topology.CloseModeAuto, Bootstrapped: true, Deployed: true, Status: platform.ReadServiceStatus("READY_TO_DEPLOY"), DeployHistory: "none"}},
 		}},
 		// R3 (spec-workflows.md §8): a READY_TO_DEPLOY/FAILED service that
 		// already holds failed deploy history — reachability pin for
@@ -1286,7 +1287,7 @@ func TestScenario_PinCoverage_AllAtomsReachable(t *testing.T) {
 		// develop-ready-to-deploy (mutually exclusive per deployHistory).
 		{"develop-active/failed-build-recover", StateEnvelope{
 			Phase: PhaseDevelopActive, Environment: EnvContainer,
-			Services: []ServiceSnapshot{{Hostname: "appdev", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeDev, CloseDeployMode: topology.CloseModeAuto, Bootstrapped: true, Deployed: true, Status: "FAILED", DeployHistory: "failed"}},
+			Services: []ServiceSnapshot{{Hostname: "appdev", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeDev, CloseDeployMode: topology.CloseModeAuto, Bootstrapped: true, Deployed: true, Status: platform.ReadServiceStatus("FAILED"), DeployHistory: "failed"}},
 		}},
 		{"develop-active/auto/simple/container", StateEnvelope{
 			Phase: PhaseDevelopActive, Environment: EnvContainer,
@@ -1709,8 +1710,8 @@ func TestScenario_AdoptingAPairAndAddingAPartNamesTheStageNotANewService(t *test
 	}
 	const atom = "bootstrap-adopt-new-part"
 	unadopted := []ServiceSnapshot{
-		{Hostname: "appdev", TypeVersion: "bun@1.3", RuntimeClass: topology.RuntimeDynamic, Status: "ACTIVE"},
-		{Hostname: "appstage", TypeVersion: "bun@1.3", RuntimeClass: topology.RuntimeDynamic, Status: "ACTIVE"},
+		{Hostname: "appdev", TypeVersion: "bun@1.3", RuntimeClass: topology.RuntimeDynamic, Status: platform.ReadServiceStatus("ACTIVE")},
+		{Hostname: "appstage", TypeVersion: "bun@1.3", RuntimeClass: topology.RuntimeDynamic, Status: platform.ReadServiceStatus("ACTIVE")},
 	}
 	fires := func(route BootstrapRoute, step string) (bool, string) {
 		env := StateEnvelope{
@@ -1814,7 +1815,7 @@ func TestScenario_DevPool_FiresOnlyWhenTheProjectHoldsAPool(t *testing.T) {
 	}
 	requireAtomIDsContain(t, "a leased pool", withPool, "develop-dev-pool")
 
-	box := ServiceSnapshot{Hostname: "box", TypeVersion: "ubuntu/zbox@1", RuntimeClass: topology.RuntimeSandbox, Status: "ACTIVE"}
+	box := ServiceSnapshot{Hostname: "box", TypeVersion: "ubuntu/zbox@1", RuntimeClass: topology.RuntimeSandbox, Status: platform.ReadServiceStatus("ACTIVE")}
 	for label, e := range map[string]StateEnvelope{"no pool": env(), "a Box only": env(box), "a pool nothing leases": env(fixSnapPool("devpool", "swarm@1"))} {
 		got, err := Synthesize(e, corpus)
 		if err != nil {
@@ -1844,8 +1845,8 @@ func TestScenario_IdleDevPool_NamesTheLease(t *testing.T) {
 		t.Fatalf("LoadAtomCorpus: %v", err)
 	}
 	pool := fixSnapPool("webpool", "swarm@1")
-	unmanaged := ServiceSnapshot{Hostname: "appdev", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Status: "ACTIVE"}
-	box := ServiceSnapshot{Hostname: "box", TypeVersion: "ubuntu/zbox@1", RuntimeClass: topology.RuntimeSandbox, Status: "ACTIVE"}
+	unmanaged := ServiceSnapshot{Hostname: "appdev", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Status: platform.ReadServiceStatus("ACTIVE")}
+	box := ServiceSnapshot{Hostname: "box", TypeVersion: "ubuntu/zbox@1", RuntimeClass: topology.RuntimeSandbox, Status: platform.ReadServiceStatus("ACTIVE")}
 
 	poolsOnly, err := Synthesize(StateEnvelope{Phase: PhaseIdle, Environment: EnvContainer, IdleScenario: IdleScenario("dev-pool"),
 		Services: []ServiceSnapshot{pool, fixSnapPool("hqpool", "swarm-vm@1")}}, corpus)
@@ -1913,8 +1914,8 @@ func TestScenario_PoolDevPair_RendersNoContainerWorkOnThePool(t *testing.T) {
 	}
 	services := func(closeMode topology.CloseDeployMode, gitPush topology.GitPushState, stageDeployed bool) []ServiceSnapshot {
 		s := poolDevPairServices(closeMode, gitPush)
-		s[0].TypeVersion, s[0].Status, s[0].BuildIntegration = "swarm@1", "ACTIVE", topology.BuildIntegrationNone
-		s[1].TypeVersion, s[1].Status, s[1].BuildIntegration = "nodejs@22", "ACTIVE", topology.BuildIntegrationNone
+		s[0].TypeVersion, s[0].Status, s[0].BuildIntegration = "swarm@1", platform.ReadServiceStatus("ACTIVE"), topology.BuildIntegrationNone
+		s[1].TypeVersion, s[1].Status, s[1].BuildIntegration = "nodejs@22", platform.ReadServiceStatus("ACTIVE"), topology.BuildIntegrationNone
 		s[1].Deployed = stageDeployed
 		return s
 	}

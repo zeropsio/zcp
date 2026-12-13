@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -905,7 +906,7 @@ func finishGitPushWithBuildWatch(
 	if pending == nil {
 		result.Status = gitPushStatusDelivered
 		result.BuildObserved = true
-		result.BuildStatus = appVersionActive
+		result.BuildStatus = platform.AppVersionStatusActive
 		result.AutoRecorded = true
 		result.VerifyTarget = buildHost
 		result.Message = fmt.Sprintf(
@@ -925,12 +926,8 @@ func finishGitPushWithBuildWatch(
 	}
 }
 
-// gitPushStatusDelivered is a push whose integration build landed ACTIVE;
-// appVersionActive is the app version status of a build that landed.
-const (
-	gitPushStatusDelivered = "DELIVERED"
-	appVersionActive       = "ACTIVE"
-)
+// gitPushStatusDelivered is a push whose integration build landed ACTIVE.
+const gitPushStatusDelivered = "DELIVERED"
 
 // watchIntegrationBuildOn watches the integration build the push triggered on
 // buildHost to terminal and writes what became of it into result:
@@ -977,7 +974,7 @@ func watchIntegrationBuildOn(
 			"Integration build observed on %q (status %s) but did not finish within the watch window. %s",
 			buildHost, watch.Event.Status, manualBridge,
 		)
-	case watch.Event.Status == appVersionActive && !ops.BuildFailed(watch.Event):
+	case watch.Event.Status == platform.AppVersionStatusActive && !ops.BuildFailed(watch.Event):
 		result.Status = gitPushStatusDelivered
 		result.BuildObserved = true
 		result.BuildStatus = watch.Event.Status

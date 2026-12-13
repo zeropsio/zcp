@@ -26,7 +26,7 @@ func TestEnrichWithMetaStatus_BusyAdoptable_WaitWarningNotAdoptNow(t *testing.T)
 	stateDir := filepath.Join(t.TempDir(), ".zcp", "state")
 	result := &ops.DiscoverResult{
 		Services: []ops.ServiceInfo{
-			{Hostname: "appdev", ServiceID: "id-appdev", Type: "nodejs@22", Status: "READY_TO_DEPLOY"},
+			{Hostname: "appdev", ServiceID: "id-appdev", Type: "nodejs@22", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")},
 		},
 	}
 	activity := map[string][]ops.LiveOp{
@@ -64,8 +64,8 @@ func TestEnrichWithMetaStatus_MixedBusyIdleAdoptable_TwoDistinctWarnings(t *test
 	stateDir := filepath.Join(t.TempDir(), ".zcp", "state")
 	result := &ops.DiscoverResult{
 		Services: []ops.ServiceInfo{
-			{Hostname: "appdev", ServiceID: "id-appdev", Type: "nodejs@22", Status: "READY_TO_DEPLOY"},
-			{Hostname: "frontend", ServiceID: "id-frontend", Type: "php-nginx@8.4", Status: "READY_TO_DEPLOY"},
+			{Hostname: "appdev", ServiceID: "id-appdev", Type: "nodejs@22", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")},
+			{Hostname: "frontend", ServiceID: "id-frontend", Type: "php-nginx@8.4", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")},
 		},
 	}
 	activity := map[string][]ops.LiveOp{
@@ -104,7 +104,7 @@ func TestEnrichWithMetaStatus_MultipleConcurrentOps(t *testing.T) {
 	stateDir := filepath.Join(t.TempDir(), ".zcp", "state")
 	result := &ops.DiscoverResult{
 		Services: []ops.ServiceInfo{
-			{Hostname: "appdev", ServiceID: "id-appdev", Type: "nodejs@22", Status: "NEW"},
+			{Hostname: "appdev", ServiceID: "id-appdev", Type: "nodejs@22", Status: platform.ReadServiceStatus("NEW")},
 		},
 	}
 	activity := map[string][]ops.LiveOp{
@@ -145,8 +145,8 @@ func TestEnrichWithMetaStatus_AdoptedButBusy_GetsLiveActivityNote(t *testing.T) 
 	}
 	result := &ops.DiscoverResult{
 		Services: []ops.ServiceInfo{
-			{Hostname: "appdev", ServiceID: "id-appdev", Type: "nodejs@22", Status: "READY_TO_DEPLOY"},
-			{Hostname: "appstage", ServiceID: "id-appstage", Type: "nodejs@22", Status: "READY_TO_DEPLOY"},
+			{Hostname: "appdev", ServiceID: "id-appdev", Type: "nodejs@22", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")},
+			{Hostname: "appstage", ServiceID: "id-appstage", Type: "nodejs@22", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")},
 		},
 	}
 	activity := map[string][]ops.LiveOp{
@@ -182,7 +182,7 @@ func TestEnrichWithMetaStatus_NilActivity_PriorBehavior(t *testing.T) {
 	stateDir := filepath.Join(t.TempDir(), ".zcp", "state")
 	result := &ops.DiscoverResult{
 		Services: []ops.ServiceInfo{
-			{Hostname: "appdev", ServiceID: "id-appdev", Type: "nodejs@22", Status: "READY_TO_DEPLOY"},
+			{Hostname: "appdev", ServiceID: "id-appdev", Type: "nodejs@22", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")},
 		},
 	}
 
@@ -223,7 +223,7 @@ func TestFetchProjectActivity_LiveBuildShape(t *testing.T) {
 
 	result := &ops.DiscoverResult{
 		Services: []ops.ServiceInfo{
-			{Hostname: "appdev", ServiceID: targetID, Type: "nodejs@22", Status: "READY_TO_DEPLOY"},
+			{Hostname: "appdev", ServiceID: targetID, Type: "nodejs@22", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")},
 		},
 	}
 

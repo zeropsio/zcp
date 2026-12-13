@@ -43,7 +43,7 @@ func TestRunVerification_ExpectedService_HostnameMissing(t *testing.T) {
 	}}
 	client := platform.NewMock().WithServices([]platform.ServiceStack{
 		// Only db, no appdev
-		{ID: "db1", Name: "db", Status: "ACTIVE",
+		{ID: "db1", Name: "db", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql@18"}},
 	})
 	got := RunVerification(context.Background(), sc, "p1", client, nil, "", time.Time{}, RuntimeInputs{})
@@ -62,7 +62,7 @@ func TestRunVerification_ExpectedService_StatusMismatch(t *testing.T) {
 		},
 	}}
 	client := platform.NewMock().WithServices([]platform.ServiceStack{
-		{ID: "app1", Name: "appdev", Status: "READY_TO_DEPLOY"},
+		{ID: "app1", Name: "appdev", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")},
 	})
 	got := RunVerification(context.Background(), sc, "p1", client, nil, "", time.Time{}, RuntimeInputs{})
 	if len(got) != 1 || got[0].Check != "service_status" || got[0].Severity != "fail" {
@@ -102,7 +102,7 @@ func TestRunVerification_ExpectedService_TypeGlob(t *testing.T) {
 				},
 			}}
 			client := platform.NewMock().WithServices([]platform.ServiceStack{
-				{ID: "db1", Name: "db", Status: "ACTIVE",
+				{ID: "db1", Name: "db", Status: platform.ReadServiceStatus("ACTIVE"),
 					ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: tt.actual}},
 			})
 			got := RunVerification(context.Background(), sc, "p1", client, nil, "", time.Time{}, RuntimeInputs{})
@@ -128,9 +128,9 @@ func TestGreenfieldVerificationAcceptsDirectPlatformCompositeTypes(t *testing.T)
 	}
 	client := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "dev", Name: "appdev", Status: "ACTIVE", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "ubuntu/nodejs@22"}},
-			{ID: "stage", Name: "appstage", Status: "ACTIVE", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "alpine/nodejs@22"}},
-			{ID: "db", Name: "db", Status: "ACTIVE", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql:single@18"}},
+			{ID: "dev", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "ubuntu/nodejs@22"}},
+			{ID: "stage", Name: "appstage", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "alpine/nodejs@22"}},
+			{ID: "db", Name: "db", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql:single@18"}},
 		}).
 		WithProjectProcesses([]platform.Process{})
 	findings := RunVerification(t.Context(), scenario, "project", client, nil, "", time.Now(), RuntimeInputs{})
@@ -248,8 +248,8 @@ func TestRunVerification_UsesDirectPlatformReads(t *testing.T) {
 		NoFailedProcesses: true,
 	}}
 	client := platform.NewMock().
-		WithServices([]platform.ServiceStack{{Name: "stale-search-only", Status: "FAILED"}}).
-		WithServicesDirect([]platform.ServiceStack{{Name: "appdev", Status: "ACTIVE"}}).
+		WithServices([]platform.ServiceStack{{Name: "stale-search-only", Status: platform.ReadServiceStatus("FAILED")}}).
+		WithServicesDirect([]platform.ServiceStack{{Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE")}}).
 		WithProcessEvents([]platform.ProcessEvent{{ID: "stale-es", Status: "FAILED"}}).
 		WithProjectProcesses([]platform.Process{{ID: "direct-ok", Status: "FINISHED"}})
 
@@ -1084,7 +1084,7 @@ func TestRunVerification_ExpectedService_SubdomainAccess(t *testing.T) {
 				},
 			}}
 			client := platform.NewMock().WithServices([]platform.ServiceStack{
-				{ID: "s1", Name: "appdev", Status: "ACTIVE", SubdomainAccess: tt.actual},
+				{ID: "s1", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE"), SubdomainAccess: tt.actual},
 			})
 			got := RunVerification(context.Background(), sc, "p1", client, nil, "", time.Time{}, RuntimeInputs{})
 			hasFail := false

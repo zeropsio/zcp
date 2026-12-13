@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
@@ -29,7 +30,7 @@ func fixtureEnvelope() StateEnvelope {
 				Hostname:        "apidev",
 				TypeVersion:     "nodejs@22",
 				RuntimeClass:    topology.RuntimeDynamic,
-				Status:          "ACTIVE",
+				Status:          platform.ReadServiceStatus("ACTIVE"),
 				Bootstrapped:    true,
 				Deployed:        true,
 				Mode:            topology.ModeStandard,
@@ -43,7 +44,7 @@ func fixtureEnvelope() StateEnvelope {
 				Hostname:     "db",
 				TypeVersion:  "postgresql@16",
 				RuntimeClass: topology.RuntimeManaged,
-				Status:       "ACTIVE",
+				Status:       platform.ReadServiceStatus("ACTIVE"),
 				Bootstrapped: true,
 			},
 		},

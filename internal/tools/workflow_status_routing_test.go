@@ -105,7 +105,7 @@ func TestHandleLifecycleStatus_BootstrappedProject_RoutesToDevelop(t *testing.T)
 			{
 				ID:     "svc-app",
 				Name:   "appdev",
-				Status: "ACTIVE",
+				Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{
 					ServiceStackTypeVersionName:  "nodejs@22",
 					ServiceStackTypeCategoryName: "USER",

@@ -163,7 +163,7 @@ func service(id, hostname, typ string) platform.ServiceStack {
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{
 			ServiceStackTypeVersionName: typ,
 		},
-		Status: platform.ServiceStatusRunning,
+		Status: platform.ReadServiceStatus("ACTIVE"),
 	}
 }
 

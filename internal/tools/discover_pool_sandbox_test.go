@@ -73,7 +73,7 @@ func TestClassifyAdoptionState_PoolAndSandbox(t *testing.T) {
 func TestDiscover_Box_NoEmptyRuntimeNote(t *testing.T) {
 	t.Parallel()
 	stack := func(id, name, typ, category string) platform.ServiceStack {
-		return platform.ServiceStack{ID: id, Name: name, ProjectID: "proj-1", Status: "ACTIVE",
+		return platform.ServiceStack{ID: id, Name: name, ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: typ, ServiceStackTypeCategoryName: category}}
 	}
 	mock := platform.NewMock().

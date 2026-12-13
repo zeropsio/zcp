@@ -29,7 +29,7 @@ func TestHandleAdoptLocal_CascadeHit_PopulatesStageSetupName(t *testing.T) {
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
 			{
-				ID: "rt-1", Name: "apistage", Status: "ACTIVE",
+				ID: "rt-1", Name: "apistage", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{
 					ServiceStackTypeVersionName:  "nodejs@22",
 					ServiceStackTypeCategoryName: "USER",
@@ -90,7 +90,7 @@ func TestHandleAdoptLocal_CascadeMiss_ReturnsRequiresSetupInput(t *testing.T) {
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
 			{
-				ID: "rt-1", Name: "apistage", Status: "ACTIVE",
+				ID: "rt-1", Name: "apistage", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{
 					ServiceStackTypeVersionName:  "nodejs@22",
 					ServiceStackTypeCategoryName: "USER",

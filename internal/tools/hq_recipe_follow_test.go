@@ -387,7 +387,7 @@ func TestGroupRecipeFollow_TheMatesOneChange(t *testing.T) {
 	lab := newRecipeLab(t)
 	lab.followRecipe(lab.mock, "zerops_import")
 	first := lab.hq.recipeHead(recipeBranch(1))
-	cache := recipeReconcileClient(platform.ServiceStack{ID: "svc-cache", Name: "cache", Status: "ACTIVE",
+	cache := recipeReconcileClient(platform.ServiceStack{ID: "svc-cache", Name: "cache", Status: platform.ReadServiceStatus("ACTIVE"),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "valkey:single@7", ServiceStackTypeCategoryName: "USER"}})
 
 	said := lab.followRecipe(cache, "zerops_import")

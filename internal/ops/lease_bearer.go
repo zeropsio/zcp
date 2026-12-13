@@ -7,18 +7,11 @@ import (
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
-// serviceStatusCreating is a service the platform is still creating.
-const serviceStatusCreating = "CREATING"
-
 // poolUndeployed reports a pool status before any successful deploy: a
 // reference to the pool's token resolves only during its first successful
 // deploy (live, 2026-11-16).
-func poolUndeployed(status string) bool {
-	switch status {
-	case platform.ServiceStatusReadyToDeploy, platform.ServiceStatusNew, serviceStatusCreating:
-		return true
-	}
-	return false
+func poolUndeployed(status platform.ServiceStatus) bool {
+	return status.Is(platform.ServiceStatusReadyToDeploy, platform.ServiceStatusNew, platform.ServiceStatusCreating)
 }
 
 // PoolBearerReference is the reference a Mate's zcp service carries for pool's

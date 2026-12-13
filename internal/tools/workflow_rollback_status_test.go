@@ -30,7 +30,7 @@ func TestAttachRollbackInfo_RuntimeService_GetsActiveAndBackup(t *testing.T) {
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{{ID: "s1", Name: "appstage"}}).
 		WithServiceAppVersions("s1", []platform.AppVersionEvent{
-			{ID: "av-new", ServiceStackID: "s1", Status: platform.ServiceStatusActive, Sequence: 2},
+			{ID: "av-new", ServiceStackID: "s1", Status: "ACTIVE", Sequence: 2},
 			{ID: "av-old", ServiceStackID: "s1", Status: platform.BuildStatusBackup, Sequence: 1},
 		})
 	services := []workflow.ServiceSnapshot{{Hostname: "appstage", RuntimeClass: topology.RuntimeDynamic}}
@@ -57,7 +57,7 @@ func TestAttachRollbackInfo_ManagedService_StaysNil(t *testing.T) {
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{{ID: "s1", Name: "db"}}).
 		WithServiceAppVersions("s1", []platform.AppVersionEvent{
-			{ID: "av-new", ServiceStackID: "s1", Status: platform.ServiceStatusActive, Sequence: 1},
+			{ID: "av-new", ServiceStackID: "s1", Status: "ACTIVE", Sequence: 1},
 		})
 	services := []workflow.ServiceSnapshot{{Hostname: "db", RuntimeClass: topology.RuntimeManaged}}
 
@@ -122,7 +122,7 @@ func TestAttachRollbackInfo_ManyServices_ReadsRunConcurrently(t *testing.T) {
 		})
 	for _, id := range []string{"s1", "s2", "s3", "s4", "s5"} {
 		mock.WithServiceAppVersions(id, []platform.AppVersionEvent{
-			{ID: "av-" + id, ServiceStackID: id, Status: platform.ServiceStatusActive, Sequence: 1},
+			{ID: "av-" + id, ServiceStackID: id, Status: "ACTIVE", Sequence: 1},
 		})
 	}
 	client := &barrierAppVersionsClient{Client: mock, barrier: barrier}
@@ -174,7 +174,7 @@ func TestAttachRollbackInfo_PoolAndSandbox_NeverRead(t *testing.T) {
 			counter := &appVersionReadCounter{Client: platform.NewMock().
 				WithServices([]platform.ServiceStack{{ID: "s1", Name: "box"}}).
 				WithServiceAppVersions("s1", []platform.AppVersionEvent{
-					{ID: "av-new", ServiceStackID: "s1", Status: platform.ServiceStatusActive, Sequence: 1},
+					{ID: "av-new", ServiceStackID: "s1", Status: "ACTIVE", Sequence: 1},
 				})}
 			services := []workflow.ServiceSnapshot{{Hostname: "box", RuntimeClass: class}}
 

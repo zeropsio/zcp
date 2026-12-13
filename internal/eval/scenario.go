@@ -22,7 +22,7 @@ const (
 	ModeImported SeedMode = "imported"
 	ModeDeployed SeedMode = "deployed"
 	// ModeSettled imports the fixture and waits for every non-system service
-	// to reach a terminal status (ACTIVE/FAILED/READY_TO_DEPLOY/RUNNING/STOPPED).
+	// to reach a terminal status (ACTIVE/FAILED/READY_TO_DEPLOY/STOPPED).
 	// Differs from ModeDeployed by NOT aborting on FAILED — used by recovery
 	// scenarios that intentionally seed a broken runtime to test the agent's
 	// FAILED-state recovery surface.

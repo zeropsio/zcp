@@ -39,8 +39,8 @@ func TestDevelop_WDPoolScope_LegacyModeStillMapsPool(t *testing.T) {
 			client := platform.NewMock().
 				WithProject(&platform.Project{ID: "project-1", Name: "demo"}).
 				WithServices([]platform.ServiceStack{
-					{ID: "svc-pool", Name: "apppool", Status: platform.ServiceStatusActive, ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeCategoryName: "USER", ServiceStackTypeVersionName: "swarm@1"}},
-					{ID: "svc-stage", Name: "appstage", Status: platform.ServiceStatusActive, ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeCategoryName: "USER", ServiceStackTypeVersionName: "nodejs@22"}},
+					{ID: "svc-pool", Name: "apppool", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeCategoryName: "USER", ServiceStackTypeVersionName: "swarm@1"}},
+					{ID: "svc-stage", Name: "appstage", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeCategoryName: "USER", ServiceStackTypeVersionName: "nodejs@22"}},
 				})
 
 			result, _, err := handleDevelopBriefing(context.Background(), engine, client, "project-1",

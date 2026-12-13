@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/topology"
 )
@@ -294,7 +295,7 @@ func TestAtomSelection_DeployHistoryAxis_Table(t *testing.T) {
 					Hostname:      "appdev",
 					RuntimeClass:  topology.RuntimeDynamic,
 					Bootstrapped:  true,
-					Status:        "READY_TO_DEPLOY",
+					Status:        platform.ReadServiceStatus("READY_TO_DEPLOY"),
 					DeployHistory: tt.deployHistory,
 				}},
 			}
@@ -345,7 +346,7 @@ func TestComposedGuidance_FailedHistoryReadyToDeploy_NoOverrideAdvice(t *testing
 			Mode:          topology.ModeDev,
 			Bootstrapped:  true,
 			Deployed:      true,
-			Status:        "READY_TO_DEPLOY",
+			Status:        platform.ReadServiceStatus("READY_TO_DEPLOY"),
 			DeployHistory: "failed",
 		}},
 	}

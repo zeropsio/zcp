@@ -42,9 +42,9 @@ type LogsResult struct {
 	// (B7). ServiceStatus is the live status; EmptyReason is its plain-English
 	// reading; Recovery points at zerops_events for never-started/failed
 	// services whose diagnosis is in the event timeline, not the log stream.
-	ServiceStatus string             `json:"serviceStatus,omitempty"`
-	EmptyReason   string             `json:"emptyReason,omitempty"`
-	Recovery      *topology.Recovery `json:"recovery,omitempty"`
+	ServiceStatus platform.ServiceStatus `json:"serviceStatus,omitzero"`
+	EmptyReason   string                 `json:"emptyReason,omitempty"`
+	Recovery      *topology.Recovery     `json:"recovery,omitempty"`
 }
 
 // LogEntryOutput is a single log entry in the response.
@@ -167,16 +167,17 @@ func FetchLogs(
 func enrichEmptyLogs(
 	ctx context.Context,
 	client platform.Client,
-	projectID, hostname, status, sinceInput string,
+	projectID, hostname string, status platform.ServiceStatus, sinceInput string,
 	result *LogsResult,
 ) {
 	result.ServiceStatus = status
 	eventsRecovery := func() *topology.Recovery {
 		return &topology.Recovery{Tool: "zerops_events", Action: "fetch", Args: map[string]string{"serviceHostname": hostname}}
 	}
-	switch status {
-	case platform.ServiceStatusNew, "CREATING", "STARTING":
-		result.EmptyReason = "service is still provisioning — no container exists yet, so no logs can exist. Re-check once it reaches RUNNING/ACTIVE."
+	//exhaustive:ignore — the decision names the service words it acts on; every other word, unknown included, takes the default.
+	switch status.Word() {
+	case platform.ServiceStatusNew, platform.ServiceStatusCreating, platform.ServiceStatusStarting:
+		result.EmptyReason = "service is still provisioning — no container exists yet, so no logs can exist. Re-check once it reaches ACTIVE."
 	case platform.ServiceStatusReadyToDeploy:
 		// READY_TO_DEPLOY with a prior (real) deploy attempt = a build/deploy
 		// that never produced a running process → events, not logs. Without a
@@ -198,7 +199,7 @@ func enrichEmptyLogs(
 	case platform.ServiceStatusStopped:
 		result.EmptyReason = "service is stopped — no new logs are produced; entries from before the stop may sit outside the effective window. Widen since."
 	default:
-		// ACTIVE / RUNNING and anything else live: the stream exists but the
+		// ACTIVE and anything else live: the stream exists but the
 		// filters matched nothing. Name them, including the silent 1h default.
 		window := sinceInput
 		if window == "" {

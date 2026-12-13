@@ -463,18 +463,18 @@ func TestEnvGenerateDotenv_ResolvesRefs(t *testing.T) {
 
 			services := make([]platform.ServiceStack, 0, 1+len(tt.serviceEnvs))
 			services = append(services, platform.ServiceStack{
-				ID: "svc-app", Name: "app", ProjectID: "proj-1", Status: "RUNNING",
+				ID: "svc-app", Name: "app", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"},
 			})
 			for svcName := range tt.serviceEnvs {
 				services = append(services, platform.ServiceStack{
-					ID: "svc-" + svcName, Name: svcName, ProjectID: "proj-1", Status: "RUNNING",
+					ID: "svc-" + svcName, Name: svcName, ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 					ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql@16"},
 				})
 			}
 
 			mock := platform.NewMock().
-				WithProject(&platform.Project{ID: "proj-1", Name: "test", Status: statusActive}).
+				WithProject(&platform.Project{ID: "proj-1", Name: "test", Status: "ACTIVE"}).
 				WithServices(services)
 			for svcName, envs := range tt.serviceEnvs {
 				mock = mock.WithServiceEnv("svc-"+svcName, envs)
@@ -556,11 +556,11 @@ func TestEnvGenerateDotenv_MaskedSource_RefusalNamesItAndTheWayOut(t *testing.T)
 				t.Fatalf("write zerops.yaml: %v", err)
 			}
 			mock := platform.NewMock().
-				WithProject(&platform.Project{ID: "proj-1", Name: "test", Status: statusActive}).
+				WithProject(&platform.Project{ID: "proj-1", Name: "test", Status: "ACTIVE"}).
 				WithServices([]platform.ServiceStack{
-					{ID: "svc-app", Name: "app", ProjectID: "proj-1", Status: "RUNNING",
+					{ID: "svc-app", Name: "app", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 						ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
-					{ID: "svc-db", Name: "db", ProjectID: "proj-1", Status: "RUNNING",
+					{ID: "svc-db", Name: "db", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 						ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql@16"}},
 				}).
 				WithServiceEnv("svc-db", dbEnv)
@@ -608,11 +608,11 @@ func TestEnvGenerateDotenv_RuntimeSiblingYamlBaked(t *testing.T) {
 		t.Fatalf("write zerops.yaml: %v", err)
 	}
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "proj-1", Name: "test", Status: statusActive}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "test", Status: "ACTIVE"}).
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-app", Name: "app", ProjectID: "proj-1", Status: "RUNNING",
+			{ID: "svc-app", Name: "app", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
-			{ID: "svc-api", Name: "api", ProjectID: "proj-1", Status: "RUNNING",
+			{ID: "svc-api", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"},
 				ActiveAppVersion:     &platform.ActiveAppVersionDigest{ID: "av-api"}},
 		}).
@@ -651,12 +651,12 @@ func TestEnvGenerateDotenv_AppVersionTransient_PropagatesTransientError(t *testi
 		t.Fatalf("write zerops.yaml: %v", err)
 	}
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "proj-1", Name: "test", Status: statusActive}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "test", Status: "ACTIVE"}).
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-app", Name: "app", ProjectID: "proj-1", Status: "RUNNING",
+			{ID: "svc-app", Name: "app", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
 			// api is a LIVE sibling whose app-version fetch fails transiently.
-			{ID: "svc-api", Name: "api", ProjectID: "proj-1", Status: "RUNNING",
+			{ID: "svc-api", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"},
 				ActiveAppVersion:     &platform.ActiveAppVersionDigest{ID: "av-api"}},
 		}).
@@ -693,12 +693,12 @@ func TestEnvGenerateDotenv_NeverDeployedRuntimeSibling_RefKeptLiteralNotUnresolv
 		t.Fatalf("write zerops.yaml: %v", err)
 	}
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "proj-1", Name: "test", Status: statusActive}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "test", Status: "ACTIVE"}).
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-app", Name: "app", ProjectID: "proj-1", Status: "RUNNING",
+			{ID: "svc-app", Name: "app", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
 			// api is a RUNTIME sibling with NO ActiveAppVersion → never-deployed.
-			{ID: "svc-api", Name: "api", ProjectID: "proj-1", Status: "RUNNING",
+			{ID: "svc-api", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
 		}).
 		WithServiceEnv("svc-api", []platform.ServiceEnvVar{{ID: "e1", Key: "hostname", Content: "api"}})
@@ -740,9 +740,9 @@ func TestEnvGenerateDotenv_PlatformInternalsFiltered(t *testing.T) {
 	}
 
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "proj-1", Name: "test", Status: statusActive}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "test", Status: "ACTIVE"}).
 		WithServices([]platform.ServiceStack{{
-			ID: "svc-app", Name: "app", ProjectID: "proj-1", Status: "RUNNING",
+			ID: "svc-app", Name: "app", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"},
 		}}).
 		WithProjectEnv([]platform.ProjectEnvVar{
@@ -832,9 +832,9 @@ func TestEnvGenerateDotenv_YamlRefOverridesDenylist(t *testing.T) {
 	}
 
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "proj-1", Name: "test", Status: statusActive}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "test", Status: "ACTIVE"}).
 		WithServices([]platform.ServiceStack{{
-			ID: "svc-app", Name: "app", ProjectID: "proj-1", Status: "RUNNING",
+			ID: "svc-app", Name: "app", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"},
 		}}).
 		WithProjectEnv([]platform.ProjectEnvVar{
@@ -886,18 +886,18 @@ func TestEnvGenerateDotenv_ListServices_CalledOncePerBatch(t *testing.T) {
 	}
 
 	services := []platform.ServiceStack{
-		{ID: "svc-app", Name: "app", ProjectID: "proj-1", Status: "RUNNING",
+		{ID: "svc-app", Name: "app", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
-		{ID: "svc-db", Name: "db", ProjectID: "proj-1", Status: "RUNNING",
+		{ID: "svc-db", Name: "db", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql@16"}},
-		{ID: "svc-cache", Name: "cache", ProjectID: "proj-1", Status: "RUNNING",
+		{ID: "svc-cache", Name: "cache", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "valkey@7.2"}},
-		{ID: "svc-queue", Name: "queue", ProjectID: "proj-1", Status: "RUNNING",
+		{ID: "svc-queue", Name: "queue", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nats@2"}},
 	}
 
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "proj-1", Name: "test", Status: statusActive}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "test", Status: "ACTIVE"}).
 		WithServices(services).
 		WithServiceEnv("svc-db", []platform.ServiceEnvVar{{ID: "d1", Key: "hostname", Content: "db"}}).
 		WithServiceEnv("svc-cache", []platform.ServiceEnvVar{{ID: "c1", Key: "url", Content: "redis://cache:6379"}}).
@@ -935,9 +935,9 @@ func TestGenerateDotenv_SetupExplicit_PicksMatchingBlock(t *testing.T) {
 	}
 
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "p1", Name: "test", Status: statusActive}).
+		WithProject(&platform.Project{ID: "p1", Name: "test", Status: "ACTIVE"}).
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-app", Name: "app", ProjectID: "p1", Status: "RUNNING"},
+			{ID: "svc-app", Name: "app", ProjectID: "p1", Status: platform.ReadServiceStatus("ACTIVE")},
 		})
 
 	result, err := EnvGenerateDotenv(context.Background(), mock, "p1", "worker", tmpDir, EnvGenerateDotenvOptions{})
@@ -972,9 +972,9 @@ func TestGenerateDotenv_SetupMissing_SingleBlock_AutoPicks(t *testing.T) {
 	}
 
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "p1", Name: "test", Status: statusActive}).
+		WithProject(&platform.Project{ID: "p1", Name: "test", Status: "ACTIVE"}).
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-app", Name: "app", ProjectID: "p1", Status: "RUNNING"},
+			{ID: "svc-app", Name: "app", ProjectID: "p1", Status: platform.ReadServiceStatus("ACTIVE")},
 		})
 
 	result, err := EnvGenerateDotenv(context.Background(), mock, "p1", "", tmpDir, EnvGenerateDotenvOptions{})
@@ -1009,9 +1009,9 @@ func TestGenerateDotenv_SetupMissing_MultipleBlocks_Refuses(t *testing.T) {
 	}
 
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "p1", Name: "test", Status: statusActive}).
+		WithProject(&platform.Project{ID: "p1", Name: "test", Status: "ACTIVE"}).
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-app", Name: "app", ProjectID: "p1", Status: "RUNNING"},
+			{ID: "svc-app", Name: "app", ProjectID: "p1", Status: platform.ReadServiceStatus("ACTIVE")},
 		})
 
 	_, err := EnvGenerateDotenv(context.Background(), mock, "p1", "", tmpDir, EnvGenerateDotenvOptions{})
@@ -1047,9 +1047,9 @@ func TestGenerateDotenv_LegacyHostname_StillWorks_WithWarning(t *testing.T) {
 	}
 
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "p1", Name: "test", Status: statusActive}).
+		WithProject(&platform.Project{ID: "p1", Name: "test", Status: "ACTIVE"}).
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-app", Name: "app", ProjectID: "p1", Status: "RUNNING"},
+			{ID: "svc-app", Name: "app", ProjectID: "p1", Status: platform.ReadServiceStatus("ACTIVE")},
 		})
 
 	// Legacy callers pass the setup name via the same positional arg
@@ -1094,10 +1094,10 @@ LOG_LEVEL=debug
 	}
 
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "p1", Name: "test", Status: statusActive}).
+		WithProject(&platform.Project{ID: "p1", Name: "test", Status: "ACTIVE"}).
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-app", Name: "app", ProjectID: "p1", Status: "RUNNING"},
-			{ID: "svc-db", Name: "db", ProjectID: "p1", Status: "RUNNING"},
+			{ID: "svc-app", Name: "app", ProjectID: "p1", Status: platform.ReadServiceStatus("ACTIVE")},
+			{ID: "svc-db", Name: "db", ProjectID: "p1", Status: platform.ReadServiceStatus("ACTIVE")},
 		}).
 		WithServiceEnv("svc-db", []platform.ServiceEnvVar{
 			{ID: "e1", Key: "hostname", Content: "db"},
@@ -1157,10 +1157,10 @@ func TestGenerateDotenv_PreviewReturnsDiff(t *testing.T) {
 	}
 
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "p1", Name: "test", Status: statusActive}).
+		WithProject(&platform.Project{ID: "p1", Name: "test", Status: "ACTIVE"}).
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-app", Name: "app", ProjectID: "p1", Status: "RUNNING"},
-			{ID: "svc-db", Name: "db", ProjectID: "p1", Status: "RUNNING"},
+			{ID: "svc-app", Name: "app", ProjectID: "p1", Status: platform.ReadServiceStatus("ACTIVE")},
+			{ID: "svc-db", Name: "db", ProjectID: "p1", Status: platform.ReadServiceStatus("ACTIVE")},
 		}).
 		WithServiceEnv("svc-db", []platform.ServiceEnvVar{
 			{ID: "e1", Key: "hostname", Content: "db"},
@@ -1216,9 +1216,9 @@ USER_MANUAL_EDIT=should-not-be-clobbered
 	}
 
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "p1", Name: "test", Status: statusActive}).
+		WithProject(&platform.Project{ID: "p1", Name: "test", Status: "ACTIVE"}).
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-app", Name: "app", ProjectID: "p1", Status: "RUNNING"},
+			{ID: "svc-app", Name: "app", ProjectID: "p1", Status: platform.ReadServiceStatus("ACTIVE")},
 		})
 
 	result, err := EnvGenerateDotenv(context.Background(), mock, "p1", "app", tmpDir, EnvGenerateDotenvOptions{})
@@ -1270,9 +1270,9 @@ func TestGenerateDotenv_ForceOverridesUnowned(t *testing.T) {
 	}
 
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "p1", Name: "test", Status: statusActive}).
+		WithProject(&platform.Project{ID: "p1", Name: "test", Status: "ACTIVE"}).
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-app", Name: "app", ProjectID: "p1", Status: "RUNNING"},
+			{ID: "svc-app", Name: "app", ProjectID: "p1", Status: platform.ReadServiceStatus("ACTIVE")},
 		})
 
 	result, err := EnvGenerateDotenv(context.Background(), mock, "p1", "app", tmpDir, EnvGenerateDotenvOptions{Force: true})
@@ -1316,9 +1316,9 @@ func TestGenerateDotenv_PreviewWithUnowned_DoesNotRefuse(t *testing.T) {
 	}
 
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "p1", Name: "test", Status: statusActive}).
+		WithProject(&platform.Project{ID: "p1", Name: "test", Status: "ACTIVE"}).
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-app", Name: "app", ProjectID: "p1", Status: "RUNNING"},
+			{ID: "svc-app", Name: "app", ProjectID: "p1", Status: platform.ReadServiceStatus("ACTIVE")},
 		})
 
 	result, err := EnvGenerateDotenv(context.Background(), mock, "p1", "app", tmpDir, EnvGenerateDotenvOptions{Preview: true})
@@ -1387,10 +1387,10 @@ func TestGenerateDotenv_VPNDown_LeavesPriorEnvIntact(t *testing.T) {
 
 	// Mock returns ServiceEnv error (simulates VPN-down / API failure).
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "p1", Name: "test", Status: statusActive}).
+		WithProject(&platform.Project{ID: "p1", Name: "test", Status: "ACTIVE"}).
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-app", Name: "app", ProjectID: "p1", Status: "RUNNING"},
-			{ID: "svc-db", Name: "db", ProjectID: "p1", Status: "RUNNING"},
+			{ID: "svc-app", Name: "app", ProjectID: "p1", Status: platform.ReadServiceStatus("ACTIVE")},
+			{ID: "svc-db", Name: "db", ProjectID: "p1", Status: platform.ReadServiceStatus("ACTIVE")},
 		}).
 		WithError("GetServiceEnv", errors.New("connection refused (VPN down?)"))
 
@@ -1426,9 +1426,9 @@ func TestGenerateDotenv_ConcurrentInvocations_Serialize(t *testing.T) {
 	}
 
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "p1", Name: "test", Status: statusActive}).
+		WithProject(&platform.Project{ID: "p1", Name: "test", Status: "ACTIVE"}).
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-app", Name: "app", ProjectID: "p1", Status: "RUNNING"},
+			{ID: "svc-app", Name: "app", ProjectID: "p1", Status: platform.ReadServiceStatus("ACTIVE")},
 		})
 
 	const N = 4
@@ -1525,13 +1525,13 @@ func TestGenerateDotenv_PreviewDiff_PoolAndBoxCredentialsMasked(t *testing.T) {
 	}
 	const secret = "pool-" + "orchestrator-secret"
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "p1", Name: "test", Status: statusActive}).
+		WithProject(&platform.Project{ID: "p1", Name: "test", Status: "ACTIVE"}).
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-app", Name: "app", ProjectID: "p1", Status: "RUNNING",
+			{ID: "svc-app", Name: "app", ProjectID: "p1", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
-			{ID: "svc-pool", Name: "devpool", ProjectID: "p1", Status: "RUNNING",
+			{ID: "svc-pool", Name: "devpool", ProjectID: "p1", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1"}},
-			{ID: "svc-box", Name: "box", ProjectID: "p1", Status: "RUNNING",
+			{ID: "svc-box", Name: "box", ProjectID: "p1", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "ubuntu/zbox@1"}},
 		}).
 		WithServiceEnv("svc-pool", []platform.ServiceEnvVar{
@@ -1605,10 +1605,10 @@ func TestGenerateDotenv_PreviewDiff_SensitiveMasked(t *testing.T) {
 	}
 	const secret = "person-" + "vault-secret"
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "p1", Name: "test", Status: statusActive}).
+		WithProject(&platform.Project{ID: "p1", Name: "test", Status: "ACTIVE"}).
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-app", Name: "app", ProjectID: "p1", Status: "RUNNING"},
-			{ID: "svc-mail", Name: "mail", ProjectID: "p1", Status: "RUNNING"},
+			{ID: "svc-app", Name: "app", ProjectID: "p1", Status: platform.ReadServiceStatus("ACTIVE")},
+			{ID: "svc-mail", Name: "mail", ProjectID: "p1", Status: platform.ReadServiceStatus("ACTIVE")},
 		}).
 		WithServiceEnv("svc-mail", []platform.ServiceEnvVar{
 			{ID: "e1", Key: "PASSWORD", Content: secret + "-mail", Sensitive: true},
@@ -1675,8 +1675,8 @@ func TestGenerateDotenv_PreviewDiff_OldSecretNeverEchoed(t *testing.T) {
 		t.Fatalf("write .env: %v", err)
 	}
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "p1", Name: "test", Status: statusActive}).
-		WithServices([]platform.ServiceStack{{ID: "svc-app", Name: "app", ProjectID: "p1", Status: "RUNNING"}})
+		WithProject(&platform.Project{ID: "p1", Name: "test", Status: "ACTIVE"}).
+		WithServices([]platform.ServiceStack{{ID: "svc-app", Name: "app", ProjectID: "p1", Status: platform.ReadServiceStatus("ACTIVE")}})
 
 	result, err := EnvGenerateDotenv(context.Background(), mock, "p1", "app", tmpDir, EnvGenerateDotenvOptions{Preview: true})
 	if err != nil {

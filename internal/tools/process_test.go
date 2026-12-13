@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 )
@@ -17,7 +18,7 @@ func TestProcessTool_Status(t *testing.T) {
 		WithProcess(&platform.Process{
 			ID:         "proc-1",
 			ActionName: "stack.start",
-			Status:     serviceStatusRunning,
+			Status:     "RUNNING",
 			Created:    "2025-01-01T00:00:00Z",
 		})
 
@@ -34,8 +35,8 @@ func TestProcessTool_Status(t *testing.T) {
 	if err := json.Unmarshal([]byte(getTextContent(t, result)), &pr); err != nil {
 		t.Fatalf("failed to parse result: %v", err)
 	}
-	if pr.Status != serviceStatusRunning {
-		t.Errorf("status = %q, want %q", pr.Status, serviceStatusRunning)
+	if pr.Status != "RUNNING" {
+		t.Errorf("status = %q, want %q", pr.Status, "RUNNING")
 	}
 }
 
@@ -45,7 +46,7 @@ func TestProcessTool_Cancel(t *testing.T) {
 		WithProcess(&platform.Process{
 			ID:         "proc-1",
 			ActionName: "stack.start",
-			Status:     serviceStatusRunning,
+			Status:     "RUNNING",
 			Created:    "2025-01-01T00:00:00Z",
 		})
 

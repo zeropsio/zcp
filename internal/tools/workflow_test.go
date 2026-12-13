@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/zeropsio/zcp/internal/knowledge"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -1235,8 +1236,8 @@ func TestBootstrapProvision_AutoMount_ContainerEnv(t *testing.T) {
 	t.Parallel()
 
 	mock := platform.NewMock().WithServices([]platform.ServiceStack{
-		{ID: "svc-1", Name: "appdev", Status: serviceStatusRunning},
-		{ID: "svc-2", Name: "db", Status: serviceStatusRunning},
+		{ID: "svc-1", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE")},
+		{ID: "svc-2", Name: "db", Status: platform.ReadServiceStatus("ACTIVE")},
 	}).WithServiceEnv("svc-2", []platform.ServiceEnvVar{{Key: "connectionString", Content: "pg://..."}})
 	mounter := newTestMounter()
 	engine := workflow.NewEngine(t.TempDir(), workflow.EnvContainer, nil)
@@ -1299,7 +1300,7 @@ func TestBootstrapProvision_AutoMount_LocalEnv_NoMount(t *testing.T) {
 	t.Parallel()
 
 	mock := platform.NewMock().WithServices([]platform.ServiceStack{
-		{ID: "svc-1", Name: "appdev", Status: serviceStatusRunning},
+		{ID: "svc-1", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE")},
 	})
 	engine := workflow.NewEngine(t.TempDir(), workflow.EnvLocal, nil)
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
@@ -1343,8 +1344,8 @@ func TestBootstrapProvision_AutoMount_MultipleTargets(t *testing.T) {
 	t.Parallel()
 
 	mock := platform.NewMock().WithServices([]platform.ServiceStack{
-		{ID: "svc-1", Name: "appdev", Status: serviceStatusRunning},
-		{ID: "svc-2", Name: "apidev", Status: serviceStatusRunning},
+		{ID: "svc-1", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE")},
+		{ID: "svc-2", Name: "apidev", Status: platform.ReadServiceStatus("ACTIVE")},
 	})
 	mounter := newTestMounter()
 	engine := workflow.NewEngine(t.TempDir(), workflow.EnvContainer, nil)
@@ -1403,7 +1404,7 @@ func TestBootstrapProvision_AutoMount_Failure_NonFatal(t *testing.T) {
 	t.Parallel()
 
 	mock := platform.NewMock().WithServices([]platform.ServiceStack{
-		{ID: "svc-1", Name: "appdev", Status: serviceStatusRunning},
+		{ID: "svc-1", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE")},
 	})
 	mounter := newTestMounter()
 	mounter.mountErr = errors.New("mount: SSHFS unavailable")

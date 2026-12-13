@@ -206,17 +206,17 @@ func TestFetchLogs_EmptyResultEnrichment(t *testing.T) {
 		reasonHas     string
 		wantEventsRec bool
 	}{
-		{"failed → events", platform.ServiceStatusFailed, false, "FAILED", "zerops_events", true},
-		{"ready+prior deploy → events", platform.ServiceStatusReadyToDeploy, true, "READY_TO_DEPLOY", "zerops_events", true},
-		{"ready, never deployed → deploy first", platform.ServiceStatusReadyToDeploy, false, "READY_TO_DEPLOY", "nothing has been deployed", false},
-		{"active → filters, 1h default", platform.ServiceStatusActive, false, "ACTIVE", "last 1h", false},
+		{"failed → events", "FAILED", false, "FAILED", "zerops_events", true},
+		{"ready+prior deploy → events", "READY_TO_DEPLOY", true, "READY_TO_DEPLOY", "zerops_events", true},
+		{"ready, never deployed → deploy first", "READY_TO_DEPLOY", false, "READY_TO_DEPLOY", "nothing has been deployed", false},
+		{"active → filters, 1h default", "ACTIVE", false, "ACTIVE", "last 1h", false},
 		{"creating → provisioning", "CREATING", false, "CREATING", "still provisioning", false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			mock := platform.NewMock().
-				WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: tc.status}}).
+				WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus(tc.status)}}).
 				WithLogAccess(&platform.LogAccess{URL: "https://logs.example.com"})
 			if tc.priorDeploy {
 				mock = mock.WithAppVersionEvents([]platform.AppVersionEvent{
@@ -231,7 +231,7 @@ func TestFetchLogs_EmptyResultEnrichment(t *testing.T) {
 			if len(result.Entries) != 0 {
 				t.Fatalf("expected empty entries")
 			}
-			if result.ServiceStatus != tc.wantStatus {
+			if result.ServiceStatus.String() != tc.wantStatus {
 				t.Errorf("ServiceStatus = %q, want %q", result.ServiceStatus, tc.wantStatus)
 			}
 			if !strings.Contains(result.EmptyReason, tc.reasonHas) {
@@ -294,7 +294,7 @@ func TestFetchLogs_SearchSaysWhereReadingStoppedWhenTheWindowIsCut(t *testing.T)
 			}
 			entries[tc.lines-1].Message = `Migrating schema "PUBLIC"`
 			mock := platform.NewMock().
-				WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: platform.ServiceStatusActive}}).
+				WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE")}}).
 				WithLogAccess(&platform.LogAccess{URL: "https://logs.example.com"})
 
 			result, err := FetchLogs(context.Background(), mock, platform.NewMockLogFetcher().WithEntries(entries), "proj-1", "api", "", "", "", 10, "Migrat")

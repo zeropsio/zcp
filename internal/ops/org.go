@@ -166,7 +166,7 @@ func OrgOverview(ctx context.Context, src OrgSource) (*OrgOverviewResult, error)
 			}
 			summary.Services++
 			if notRunning(s) {
-				summary.NotRunning = append(summary.NotRunning, s.Name+" "+s.Status)
+				summary.NotRunning = append(summary.NotRunning, s.Name+" "+s.Status.String())
 			}
 		}
 		grouped[class.Kind] = append(grouped[class.Kind], summary)
@@ -185,7 +185,7 @@ func OrgOverview(ctx context.Context, src OrgSource) (*OrgOverviewResult, error)
 
 // notRunning reports a service that is stopped or failing.
 func notRunning(s platform.ServiceStack) bool {
-	return s.Status == platform.ServiceStatusStopped || s.Status == platform.ServiceStatusFailed
+	return s.Status.Is(platform.ServiceStatusStopped, platform.ServiceStatusFailed)
 }
 
 // resolveOrgProject finds a project the Chief's person reaches by id, by its
@@ -275,11 +275,11 @@ type OrgServicePort struct {
 
 // OrgService is one service of a project.
 type OrgService struct {
-	ID       string           `json:"id"`
-	Hostname string           `json:"hostname"`
-	Type     string           `json:"type"`
-	Status   string           `json:"status"`
-	Ports    []OrgServicePort `json:"ports,omitempty"`
+	ID       string                 `json:"id"`
+	Hostname string                 `json:"hostname"`
+	Type     string                 `json:"type"`
+	Status   platform.ServiceStatus `json:"status"`
+	Ports    []OrgServicePort       `json:"ports,omitempty"`
 }
 
 // OrgServicesResult is a project's services.

@@ -29,9 +29,9 @@ import (
 // the lab's pair and the database it uses.
 func recipeReconcileClient(extra ...platform.ServiceStack) *platform.Mock {
 	services := append([]platform.ServiceStack{
-		{ID: "svc-appdev", Name: "appdev", Status: "ACTIVE", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}},
-		{ID: "svc-appstage", Name: "appstage", Status: "ACTIVE", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}},
-		{ID: "svc-db", Name: "db", Status: "ACTIVE", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql:single@18", ServiceStackTypeCategoryName: "USER"}},
+		{ID: "svc-appdev", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}},
+		{ID: "svc-appstage", Name: "appstage", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}},
+		{ID: "svc-db", Name: "db", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql:single@18", ServiceStackTypeCategoryName: "USER"}},
 	}, extra...)
 	return platform.NewMock().
 		WithProject(&platform.Project{ID: labMate, Name: "acme-mate-1", Status: "ACTIVE"}).
@@ -247,7 +247,7 @@ func TestGroupRecipe_ProposedOntoAnUnbornMain(t *testing.T) {
 		{name: "the next pass before it lands", next: recipeReconcileClient()},
 		{
 			name:       "the project gained a service before it landed",
-			next:       recipeReconcileClient(platform.ServiceStack{ID: "svc-cache", Name: "cache", Status: "ACTIVE", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "valkey@7.2", ServiceStackTypeCategoryName: "USER"}}),
+			next:       recipeReconcileClient(platform.ServiceStack{ID: "svc-cache", Name: "cache", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "valkey@7.2", ServiceStackTypeCategoryName: "USER"}}),
 			wantPushed: true,
 		},
 		{name: "the next pass once Core landed it", settle: func(f *fakeHQ) { f.mergeChange(hq.RecipeRepo, 1) }, next: recipeReconcileClient()},
@@ -387,7 +387,7 @@ func (f *fakeHQ) recipeTreeWith(base, path, body string) string {
 // proposal made after the merge and closed by a person still is.
 func TestGroupRecipeAtStart_RacedDuplicateClosed_IsNoDecline(t *testing.T) {
 	t.Parallel()
-	cache := platform.ServiceStack{ID: "svc-cache", Name: "cache", Status: "ACTIVE", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "valkey@7.2", ServiceStackTypeCategoryName: "USER"}}
+	cache := platform.ServiceStack{ID: "svc-cache", Name: "cache", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "valkey@7.2", ServiceStackTypeCategoryName: "USER"}}
 	tests := []struct {
 		name string
 		// settle leaves change #2 closed, after #1 landed.
@@ -473,7 +473,7 @@ func TestGroupRecipe_FollowsTheProjectOnTheSameChange(t *testing.T) {
 		t.Error("an identical recipe moved the change's branch")
 	}
 
-	cache := platform.ServiceStack{ID: "svc-cache", Name: "cache", Status: "ACTIVE",
+	cache := platform.ServiceStack{ID: "svc-cache", Name: "cache", Status: platform.ReadServiceStatus("ACTIVE"),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "valkey:single@7", ServiceStackTypeCategoryName: "USER"}}
 	changed := lab.proposeRecipe(recipeReconcileClient(cache))
 	if !changed.Committed || changed.Created || !strings.Contains(changed.Line, "change #1") {

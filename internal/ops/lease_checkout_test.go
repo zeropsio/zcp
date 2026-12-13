@@ -958,7 +958,7 @@ func TestLeaseCheckoutCommand_FetchHelperAnswersNothingWithoutToken(t *testing.T
 func TestLeaseRelease_Unreachable_SearchMissesPool_StillRefused(t *testing.T) {
 	t.Parallel()
 	hf, ssh := unsavedFixture(t, "", 0)
-	pool := platform.ServiceStack{ID: "svc-pool", Name: testPoolHost, Status: "ACTIVE", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1", ServiceStackTypeCategoryName: "USER"}}
+	pool := platform.ServiceStack{ID: "svc-pool", Name: testPoolHost, Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1", ServiceStackTypeCategoryName: "USER"}}
 	hf.deps.Client = platform.NewMock().
 		WithProject(&platform.Project{ID: "p1", Name: "proj"}).
 		WithServices(nil). // the search has not caught up with the pool
@@ -1005,7 +1005,7 @@ func TestLeaseRelease_Unreachable_PoolGoneByID_Lost(t *testing.T) {
 func TestLeaseRelease_PoolGoneOrBeingDeleted_DroppedAsLost(t *testing.T) {
 	t.Parallel()
 	pool := func(status string) platform.ServiceStack {
-		return platform.ServiceStack{ID: "svc-pool", Name: testPoolHost, Status: status,
+		return platform.ServiceStack{ID: "svc-pool", Name: testPoolHost, Status: platform.ReadServiceStatus(status),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1", ServiceStackTypeCategoryName: "USER"}}
 	}
 	notFound := platform.NewPlatformError(platform.ErrServiceNotFound, "service stack not found", "")

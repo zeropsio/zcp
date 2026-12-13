@@ -25,7 +25,7 @@ func TestVerifyDevServerTarget_PoolOrBoxHostname_Refused(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			mock := platform.NewMock().WithServices([]platform.ServiceStack{{
-				ID: "svc-" + tt.host, Name: tt.host, Status: platform.ServiceStatusActive,
+				ID: "svc-" + tt.host, Name: tt.host, Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: tt.typeVersion},
 			}})
 			err := verifyDevServerTarget(context.Background(), mock, "proj-1", tt.host)

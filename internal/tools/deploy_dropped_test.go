@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/zeropsio/zcp/internal/auth"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
@@ -98,8 +99,8 @@ func TestDeployTool_CallerDropsMidBuild_StillEnablesPublicAccess(t *testing.T) {
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeCategoryName: "USER"}}
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{svc}).WithService(&svc).
-		WithProject(&platform.Project{ID: "proj-1", Name: "t", Status: statusActive, SubdomainHost: "abc1.prg1.zerops.app"}).
-		WithAppVersionEvents([]platform.AppVersionEvent{{ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: statusActive, Sequence: 1}}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "t", Status: "ACTIVE", SubdomainHost: "abc1.prg1.zerops.app"}).
+		WithAppVersionEvents([]platform.AppVersionEvent{{ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: "ACTIVE", Sequence: 1}}).
 		WithProcess(&platform.Process{ID: "proc-subdomain-enable-svc-1", Status: platform.ProcessStatusFinished})
 
 	callCtx, drop := context.WithCancel(context.Background())

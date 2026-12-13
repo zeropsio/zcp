@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/zeropsio/zcp/internal/auth"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
@@ -97,7 +98,7 @@ func TestDeployTool_SSHMode_WithSHA_ThreadsWithoutTagOperations(t *testing.T) {
 			{ID: "svc-2", Name: "app"},
 		}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
-			{ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-2", Status: statusActive, Sequence: 1},
+			{ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-2", Status: "ACTIVE", Sequence: 1},
 		})
 	ssh := &stubSSHSHA{sha: sha, tmp: "/tmp/zcp-extract-9"}
 	authInfo := &auth.Info{Key: func() string { return "t" }, APIHost: "api.app-prg1.zerops.io", Region: "prg1"}
@@ -140,7 +141,7 @@ func TestDeployTool_SSHMode_NoSHA_NoTagOperations(t *testing.T) {
 			{ID: "svc-2", Name: "app"},
 		}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
-			{ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-2", Status: statusActive, Sequence: 1},
+			{ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-2", Status: "ACTIVE", Sequence: 1},
 		})
 	ssh := &stubSSHSHA{}
 	authInfo := &auth.Info{Key: func() string { return "t" }, APIHost: "api.app-prg1.zerops.io", Region: "prg1"}
@@ -172,7 +173,7 @@ func TestDeployTool_SSHMode_NoSHA_DirtyRepo_MessageSaysRecordedNotDeployed(t *te
 			{ID: "svc-2", Name: "app"},
 		}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
-			{ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-2", Status: statusActive, Sequence: 1},
+			{ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-2", Status: "ACTIVE", Sequence: 1},
 		})
 	ssh := &stubSSHSHA{headSHA: "fullhead1234567", headDirty: true}
 	authInfo := &auth.Info{Key: func() string { return "t" }, APIHost: "api.app-prg1.zerops.io", Region: "prg1"}
@@ -218,7 +219,7 @@ func TestDeployTool_SSHMode_NoSHA_CleanRepo_MessageNamesDeployedHEAD(t *testing.
 			{ID: "svc-2", Name: "app"},
 		}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
-			{ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-2", Status: statusActive, Sequence: 1},
+			{ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-2", Status: "ACTIVE", Sequence: 1},
 		})
 	ssh := &stubSSHSHA{headSHA: "fullhead1234567"}
 	authInfo := &auth.Info{Key: func() string { return "t" }, APIHost: "api.app-prg1.zerops.io", Region: "prg1"}
@@ -267,7 +268,7 @@ func TestDeployTool_SSHMode_SelfDeploy_CleanRepo_MessageKeepsSessionsGoneFact(t 
 			{ID: "svc-1", Name: "app"},
 		}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
-			{ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: statusActive, Sequence: 1},
+			{ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: "ACTIVE", Sequence: 1},
 		})
 	ssh := &stubSSHSHA{headSHA: "fullhead1234567"}
 	authInfo := &auth.Info{Key: func() string { return "t" }, APIHost: "api.app-prg1.zerops.io", Region: "prg1"}

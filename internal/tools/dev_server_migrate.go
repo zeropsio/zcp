@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
@@ -119,7 +120,7 @@ func migrateToSupervisor(ctx context.Context, req *mcp.CallToolRequest, d DevSer
 	}
 	say("moving " + host + " onto the dev-server supervisor: redeploying it once")
 	deployed := redeployForSupervisor(ctx, onProgress, d, host, setup, root, &m.times)
-	if deployed.Status != statusDeployed {
+	if deployed.Status != platform.BuildStatusDeployed {
 		return m, &ops.DevServerResult{
 			Action: p.Action, Hostname: host, Reason: reasonMigrationDeployFailed,
 			Message: fmt.Sprintf("The redeploy of %s that brings up the supervisor ended %s — read zerops_events and the build log. %s and %s are written; once fixed, zerops_deploy targetService=%s finishes the move and the supervisor starts the server.",
@@ -182,7 +183,7 @@ type devSetupMove struct {
 // build) says about the dev setup: a deploy that neither succeeded nor is
 // still building installed nothing.
 func (m devSetupMove) told(result *ops.DeployResult) string {
-	if m.failedSentence != "" && (result == nil || (result.Status != statusDeployed && !result.TimedOut)) {
+	if m.failedSentence != "" && (result == nil || (result.Status != platform.BuildStatusDeployed && !result.TimedOut)) {
 		return m.failedSentence
 	}
 	return m.sentence
@@ -385,7 +386,7 @@ func redeployForSupervisor(ctx context.Context, onProgress ops.ProgressCallback,
 	pollDeployBuild(ctx, d.Client, d.ProjectID, result, onProgress, d.LogFetcher, d.SSH, d.StateDir, "")
 	times.BuildMillis, times.BuildDuration = time.Since(built).Milliseconds(), result.BuildDuration
 	switch {
-	case result.Status == statusDeployed:
+	case result.Status == platform.BuildStatusDeployed:
 		attempt.SucceededAt = time.Now().UTC().Format(time.RFC3339)
 	case result.TimedOut:
 		attempt.Error = deployBuildInFlightMsg

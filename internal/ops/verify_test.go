@@ -212,7 +212,7 @@ func TestVerify_DynamicRuntime_AllChecks(t *testing.T) {
 	// Log+service checks still pass, so aggregate is degraded.
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-1", Name: "app", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}, Status: "ACTIVE", SubdomainAccess: false, Ports: []platform.Port{{Port: 3000}}},
+			{ID: "svc-1", Name: "app", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}, Status: platform.ReadServiceStatus("ACTIVE"), SubdomainAccess: false, Ports: []platform.Port{{Port: 3000}}},
 		}).
 		WithLogAccess(&platform.LogAccess{URL: "http://logs.test"})
 
@@ -260,7 +260,7 @@ func TestVerify_RuntimeStopped(t *testing.T) {
 	// TestVerify_PreservesSubdomainRecoveryWhenServiceNotRunning.
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-1", Name: "app", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}, Status: "READY_TO_DEPLOY", SubdomainAccess: true, Ports: []platform.Port{{Port: 3000}}},
+			{ID: "svc-1", Name: "app", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}, Status: platform.ReadServiceStatus("READY_TO_DEPLOY"), SubdomainAccess: true, Ports: []platform.Port{{Port: 3000}}},
 		})
 
 	result, err := Verify(context.Background(), mock, platform.NewMockLogFetcher(), alwaysOKHTTPDoer{}, "proj-1", "app")
@@ -295,7 +295,7 @@ func TestVerify_RuntimeErrorLogs(t *testing.T) {
 	// Error logs are advisory (CheckInfo) — they should NOT cause degraded status.
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-1", Name: "app", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}, Status: "RUNNING", SubdomainAccess: true, Ports: []platform.Port{{Port: 3000}}},
+			{ID: "svc-1", Name: "app", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}, Status: platform.ReadServiceStatus("ACTIVE"), SubdomainAccess: true, Ports: []platform.Port{{Port: 3000}}},
 		}).
 		WithLogAccess(&platform.LogAccess{URL: "http://logs.test"})
 
@@ -325,7 +325,7 @@ func TestVerify_RuntimeNoSubdomain(t *testing.T) {
 
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-1", Name: "app", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}, Status: "RUNNING", SubdomainAccess: false, Ports: []platform.Port{{Port: 3000}}},
+			{ID: "svc-1", Name: "app", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}, Status: platform.ReadServiceStatus("ACTIVE"), SubdomainAccess: false, Ports: []platform.Port{{Port: 3000}}},
 		}).
 		WithLogAccess(&platform.LogAccess{URL: "http://logs.test"})
 
@@ -367,7 +367,7 @@ func TestVerify_RuntimeSubdomainAccessUnresolved_SkipsHTTPRoot(t *testing.T) {
 
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-1", Name: "app", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}, Status: "RUNNING", SubdomainAccess: true, Ports: []platform.Port{{Port: 3000}}},
+			{ID: "svc-1", Name: "app", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}, Status: platform.ReadServiceStatus("ACTIVE"), SubdomainAccess: true, Ports: []platform.Port{{Port: 3000}}},
 		}).
 		WithProject(&platform.Project{ID: "proj-1", SubdomainHost: "1df2"}).
 		WithLogAccess(&platform.LogAccess{URL: "http://logs.test"})
@@ -411,7 +411,7 @@ func TestVerify_RuntimeCrashLoop(t *testing.T) {
 
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-1", Name: "app", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}, Status: "RUNNING", SubdomainAccess: true, Ports: []platform.Port{{Port: 3000}}},
+			{ID: "svc-1", Name: "app", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}, Status: platform.ReadServiceStatus("ACTIVE"), SubdomainAccess: true, Ports: []platform.Port{{Port: 3000}}},
 		}).
 		WithProject(&platform.Project{ID: "proj-1", SubdomainHost: "1df2"}).
 		WithLogAccess(&platform.LogAccess{URL: "http://logs.test"})
@@ -446,7 +446,7 @@ func TestVerify_StaticRuntime_SkipsStatusAndStartup(t *testing.T) {
 
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-1", Name: "web", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "static", ServiceStackTypeCategoryName: "USER"}, Status: "RUNNING", SubdomainAccess: false, Ports: []platform.Port{{Port: 80}}},
+			{ID: "svc-1", Name: "web", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "static", ServiceStackTypeCategoryName: "USER"}, Status: platform.ReadServiceStatus("ACTIVE"), SubdomainAccess: false, Ports: []platform.Port{{Port: 80}}},
 		}).
 		WithLogAccess(&platform.LogAccess{URL: "http://logs.test"})
 
@@ -473,7 +473,7 @@ func TestVerify_ImplicitWebserver_SkipsStartup(t *testing.T) {
 
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-1", Name: "phpapp", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "php-nginx@8.4", ServiceStackTypeCategoryName: "USER"}, Status: "RUNNING", SubdomainAccess: false, Ports: []platform.Port{{Port: 80}}},
+			{ID: "svc-1", Name: "phpapp", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "php-nginx@8.4", ServiceStackTypeCategoryName: "USER"}, Status: platform.ReadServiceStatus("ACTIVE"), SubdomainAccess: false, Ports: []platform.Port{{Port: 80}}},
 		}).
 		WithLogAccess(&platform.LogAccess{URL: "http://logs.test"})
 
@@ -506,7 +506,7 @@ func TestVerify_PhpNginxWorker_RecordedSetup_NoHTTPChecks(t *testing.T) {
 	recordedWorker := false
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-1", Name: "phpworker", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "php-nginx@8.4", ServiceStackTypeCategoryName: "USER"}, Status: "RUNNING", SubdomainAccess: false, Ports: []platform.Port{{Port: 80, Scheme: "http"}}},
+			{ID: "svc-1", Name: "phpworker", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "php-nginx@8.4", ServiceStackTypeCategoryName: "USER"}, Status: platform.ReadServiceStatus("ACTIVE"), SubdomainAccess: false, Ports: []platform.Port{{Port: 80, Scheme: "http"}}},
 		}).
 		WithLogAccess(&platform.LogAccess{URL: "http://logs.test"})
 
@@ -546,7 +546,7 @@ func TestVerify_PhpNginxWeb_RecordedSetup_HTTPProbed(t *testing.T) {
 	recordedWeb := true
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-1", Name: "phpweb", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "php-nginx@8.4", ServiceStackTypeCategoryName: "USER"}, Status: "RUNNING", SubdomainAccess: false, Ports: []platform.Port{{Port: 80, Scheme: "http"}}},
+			{ID: "svc-1", Name: "phpweb", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "php-nginx@8.4", ServiceStackTypeCategoryName: "USER"}, Status: platform.ReadServiceStatus("ACTIVE"), SubdomainAccess: false, Ports: []platform.Port{{Port: 80, Scheme: "http"}}},
 		}).
 		WithLogAccess(&platform.LogAccess{URL: "http://logs.test"})
 
@@ -577,7 +577,7 @@ func TestVerify_WorkerRuntime_NoHTTPChecks(t *testing.T) {
 
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-1", Name: "worker", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}, Status: "RUNNING"},
+			{ID: "svc-1", Name: "worker", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}, Status: platform.ReadServiceStatus("ACTIVE")},
 		}).
 		WithLogAccess(&platform.LogAccess{URL: "http://logs.test"})
 
@@ -613,7 +613,7 @@ func TestVerify_ManagedRunning(t *testing.T) {
 
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-1", Name: "db", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql@16", ServiceStackTypeCategoryName: "STANDARD"}, Status: "RUNNING"},
+			{ID: "svc-1", Name: "db", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql@16", ServiceStackTypeCategoryName: "STANDARD"}, Status: platform.ReadServiceStatus("ACTIVE")},
 		})
 
 	result, err := Verify(context.Background(), mock, platform.NewMockLogFetcher(), alwaysOKHTTPDoer{}, "proj-1", "db")
@@ -646,7 +646,7 @@ func TestVerify_ManagedStopped(t *testing.T) {
 
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-1", Name: "db", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql@16", ServiceStackTypeCategoryName: "STANDARD"}, Status: "RESTARTING"},
+			{ID: "svc-1", Name: "db", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql@16", ServiceStackTypeCategoryName: "STANDARD"}, Status: platform.ReadServiceStatus("RESTARTING")},
 		})
 
 	result, err := Verify(context.Background(), mock, platform.NewMockLogFetcher(), alwaysOKHTTPDoer{}, "proj-1", "db")
@@ -670,7 +670,7 @@ func TestVerify_LogFetchError(t *testing.T) {
 
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-1", Name: "app", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}, Status: "RUNNING", Ports: []platform.Port{{Port: 3000}}},
+			{ID: "svc-1", Name: "app", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}, Status: platform.ReadServiceStatus("ACTIVE"), Ports: []platform.Port{{Port: 3000}}},
 		}).
 		WithError("GetProjectLog", fmt.Errorf("log backend down"))
 
@@ -740,7 +740,7 @@ func TestVerify_PublicAccess_Matrix_Table(t *testing.T) {
 		return platform.ServiceStack{
 			ID: "svc-1", Name: "app",
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"},
-			Status:               "RUNNING",
+			Status:               platform.ReadServiceStatus("ACTIVE"),
 			SubdomainAccess:      subdomainAccess,
 			Ports:                []platform.Port{{Port: 3000}},
 		}
@@ -889,7 +889,7 @@ func TestVerify_PublicAccess_Matrix_Table(t *testing.T) {
 	t.Run("worker runtime class: no http checks at all", func(t *testing.T) {
 		t.Parallel()
 		mock := platform.NewMock().WithServices([]platform.ServiceStack{
-			{ID: "svc-1", Name: "worker", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}, Status: "RUNNING"},
+			{ID: "svc-1", Name: "worker", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}, Status: platform.ReadServiceStatus("ACTIVE")},
 		})
 		result, err := VerifyWithMeta(context.Background(), mock, platform.NewMockLogFetcher(), alwaysOKHTTPDoer{}, "proj-1", "worker",
 			RuntimeMeta{}, PublicAccessInput{Record: topology.PublicAccessRecord{Intent: topology.PublicAccessAuto}})
@@ -916,7 +916,7 @@ func TestVerify_NotRunning_IntentNone_NoSubdomainRecovery(t *testing.T) {
 			{
 				ID: "svc-1", Name: "app",
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"},
-				Status:               platform.ServiceStatusFailed,
+				Status:               platform.ReadServiceStatus("FAILED"),
 				SubdomainAccess:      false,
 				Ports:                []platform.Port{{Port: 3000}},
 			},
@@ -1155,7 +1155,8 @@ func TestCheckServiceRunning(t *testing.T) {
 		status     string
 		wantStatus string
 	}{
-		{"running", "RUNNING", "pass"},
+		{"active", "ACTIVE", "pass"},
+		{"a word outside the Zerops list", "RUNNING", "fail"},
 		{"active", "ACTIVE", "pass"},
 		{"ready to deploy", "READY_TO_DEPLOY", "fail"},
 		{"restarting", "RESTARTING", "fail"},
@@ -1165,7 +1166,7 @@ func TestCheckServiceRunning(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			svc := &platform.ServiceStack{Status: tt.status}
+			svc := &platform.ServiceStack{Status: platform.ReadServiceStatus(tt.status)}
 			c := checkServiceRunning(context.Background(), platform.NewMock(), nil, "proj-1", svc)
 			if c.Status != tt.wantStatus {
 				t.Errorf("status = %q, want %q", c.Status, tt.wantStatus)
@@ -1281,8 +1282,8 @@ func TestVerifyAll_AllHealthy(t *testing.T) {
 
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-1", Name: "app", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}, Status: "RUNNING", SubdomainAccess: true, Ports: []platform.Port{{Port: 3000}}},
-			{ID: "svc-2", Name: "db", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql@16", ServiceStackTypeCategoryName: "STANDARD"}, Status: "RUNNING"},
+			{ID: "svc-1", Name: "app", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}, Status: platform.ReadServiceStatus("ACTIVE"), SubdomainAccess: true, Ports: []platform.Port{{Port: 3000}}},
+			{ID: "svc-2", Name: "db", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql@16", ServiceStackTypeCategoryName: "STANDARD"}, Status: platform.ReadServiceStatus("ACTIVE")},
 		}).
 		WithProject(&platform.Project{ID: "proj-1", SubdomainHost: "1df2"}).
 		WithLogAccess(&platform.LogAccess{URL: "http://logs.test"})
@@ -1315,8 +1316,8 @@ func TestVerifyAll_MixedResults(t *testing.T) {
 
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-1", Name: "app", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}, Status: "READY_TO_DEPLOY", Ports: []platform.Port{{Port: 3000}}},
-			{ID: "svc-2", Name: "db", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql@16", ServiceStackTypeCategoryName: "STANDARD"}, Status: "RUNNING"},
+			{ID: "svc-1", Name: "app", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}, Status: platform.ReadServiceStatus("READY_TO_DEPLOY"), Ports: []platform.Port{{Port: 3000}}},
+			{ID: "svc-2", Name: "db", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql@16", ServiceStackTypeCategoryName: "STANDARD"}, Status: platform.ReadServiceStatus("ACTIVE")},
 		})
 
 	result, err := VerifyAll(context.Background(), mock, platform.NewMockLogFetcher(), alwaysOKHTTPDoer{}, "proj-1")
@@ -1359,11 +1360,11 @@ func TestVerifyAll_SingleListServicesCall(t *testing.T) {
 
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-1", Name: "app1", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}, Status: "RUNNING", Ports: []platform.Port{{Port: 3000}}},
-			{ID: "svc-2", Name: "app2", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "go@1", ServiceStackTypeCategoryName: "USER"}, Status: "RUNNING", Ports: []platform.Port{{Port: 8080}}},
-			{ID: "svc-3", Name: "db", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql@16", ServiceStackTypeCategoryName: "STANDARD"}, Status: "RUNNING"},
-			{ID: "svc-4", Name: "cache", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "valkey@7.2", ServiceStackTypeCategoryName: "STANDARD"}, Status: "RUNNING"},
-			{ID: "svc-5", Name: "worker", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "python@3.12", ServiceStackTypeCategoryName: "USER"}, Status: "RUNNING"},
+			{ID: "svc-1", Name: "app1", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}, Status: platform.ReadServiceStatus("ACTIVE"), Ports: []platform.Port{{Port: 3000}}},
+			{ID: "svc-2", Name: "app2", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "go@1", ServiceStackTypeCategoryName: "USER"}, Status: platform.ReadServiceStatus("ACTIVE"), Ports: []platform.Port{{Port: 8080}}},
+			{ID: "svc-3", Name: "db", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql@16", ServiceStackTypeCategoryName: "STANDARD"}, Status: platform.ReadServiceStatus("ACTIVE")},
+			{ID: "svc-4", Name: "cache", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "valkey@7.2", ServiceStackTypeCategoryName: "STANDARD"}, Status: platform.ReadServiceStatus("ACTIVE")},
+			{ID: "svc-5", Name: "worker", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "python@3.12", ServiceStackTypeCategoryName: "USER"}, Status: platform.ReadServiceStatus("ACTIVE")},
 		}).
 		WithLogAccess(&platform.LogAccess{URL: "http://logs.test"})
 
@@ -1423,7 +1424,7 @@ func TestVerify_DevPorts_EachDeclaredPort(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{{
-			ID: "svc-1", Name: "appdev", Status: "RUNNING", SubdomainAccess: true,
+			ID: "svc-1", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE"), SubdomainAccess: true,
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"},
 			Ports:                []platform.Port{{Port: 3000, HTTPSupport: true}, {Port: 8080, HTTPSupport: true}, {Port: 9000, HTTPSupport: true}, {Port: 9100, HTTPSupport: true}},
 		}}).
@@ -1508,7 +1509,7 @@ func TestVerify_DevPorts_ProbeEachServersHealthPath(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{{
-			ID: "svc-1", Name: "appdev", Status: "RUNNING", SubdomainAccess: true,
+			ID: "svc-1", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE"), SubdomainAccess: true,
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"},
 			Ports:                []platform.Port{{Port: 3000, HTTPSupport: true}, {Port: 8080, HTTPSupport: true}},
 		}}).
@@ -1548,7 +1549,7 @@ func TestVerify_HealthPath_ProbedInsideAndPublic(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{{
-			ID: "svc-1", Name: "apistage", Status: "RUNNING", SubdomainAccess: true,
+			ID: "svc-1", Name: "apistage", Status: platform.ReadServiceStatus("ACTIVE"), SubdomainAccess: true,
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"},
 			Ports:                []platform.Port{{Port: 3000, HTTPSupport: true}},
 		}}).
@@ -1577,7 +1578,7 @@ func TestVerify_APassOnAHealthPathNamesThePathItProbed(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{{
-			ID: "svc-1", Name: "vetsstage", Status: "RUNNING", SubdomainAccess: true,
+			ID: "svc-1", Name: "vetsstage", Status: platform.ReadServiceStatus("ACTIVE"), SubdomainAccess: true,
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "java@21", ServiceStackTypeCategoryName: "USER"},
 			Ports:                []platform.Port{{Port: 8080, HTTPSupport: true}},
 		}}).

@@ -445,7 +445,7 @@ func TestImport_DeletingServiceConflict_WaitsAndSucceeds(t *testing.T) {
 				if callCount <= 2 {
 					// First 2 polls: service still DELETING.
 					return []platform.ServiceStack{
-						{ID: "svc-old", Name: "api", Status: "DELETING"},
+						{ID: "svc-old", Name: "api", Status: platform.ReadServiceStatus("DELETING")},
 					}
 				}
 				// After 2 polls: service gone.
@@ -479,7 +479,7 @@ func TestImport_DeletingServiceConflict_Timeout(t *testing.T) {
 			listServicesFunc: func() []platform.ServiceStack {
 				// Always DELETING — never clears.
 				return []platform.ServiceStack{
-					{ID: "svc-old", Name: "api", Status: "DELETING"},
+					{ID: "svc-old", Name: "api", Status: platform.ReadServiceStatus("DELETING")},
 				}
 			},
 		}
@@ -517,7 +517,7 @@ func TestImport_DeletingServiceNoConflict(t *testing.T) {
 			callCount++
 			// DELETING service has different hostname — no conflict.
 			return []platform.ServiceStack{
-				{ID: "svc-old", Name: "other", Status: "DELETING"},
+				{ID: "svc-old", Name: "other", Status: platform.ReadServiceStatus("DELETING")},
 			}
 		},
 	}
@@ -985,7 +985,7 @@ func TestImport_Override_ReplacementWarning(t *testing.T) {
 `
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-1", Name: "appdev", Status: "READY_TO_DEPLOY"},
+			{ID: "svc-1", Name: "appdev", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")},
 		}).
 		WithImportResult(&platform.ImportResult{
 			ProjectID:   "proj-1",
@@ -1309,7 +1309,7 @@ func TestImport_IMReadBack_ATimedOutImportIsReadBackNeverSentAgain(t *testing.T)
 				return []platform.ServiceStackRef{{ID: id, Name: name}}
 			}
 			client := &importTimesOut{Mock: platform.NewMock().
-				WithServicesDirect([]platform.ServiceStack{{ID: "svc-api", Name: "api", Status: "CREATING"}, {ID: "svc-web", Name: "web", Status: "ACTIVE"}}).
+				WithServicesDirect([]platform.ServiceStack{{ID: "svc-api", Name: "api", Status: platform.ReadServiceStatus("CREATING")}, {ID: "svc-web", Name: "web", Status: platform.ReadServiceStatus("ACTIVE")}}).
 				WithProjectProcesses([]platform.Process{
 					{ID: "proc-create", ActionName: "stack.create", Status: platform.ProcessStatusFailed, Created: now, ServiceStacks: on("svc-api", "api")},
 					{ID: "proc-earlier", ActionName: "stack.create", Status: platform.ProcessStatusFinished, Created: before, ServiceStacks: on("svc-api", "api")},

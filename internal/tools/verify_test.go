@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/ops/devservertest"
 	"github.com/zeropsio/zcp/internal/platform"
@@ -31,7 +32,7 @@ func TestVerifyTool_RuntimeHealthy(t *testing.T) {
 	// All pass/skip → healthy.
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-1", Name: "app", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}, Status: serviceStatusRunning},
+			{ID: "svc-1", Name: "app", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}, Status: platform.ReadServiceStatus("ACTIVE")},
 		})
 	fetcher := platform.NewMockLogFetcher()
 
@@ -62,7 +63,7 @@ func TestVerifyTool_ManagedHealthy(t *testing.T) {
 
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-1", Name: "db", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql@16", ServiceStackTypeCategoryName: "STANDARD"}, Status: serviceStatusRunning},
+			{ID: "svc-1", Name: "db", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql@16", ServiceStackTypeCategoryName: "STANDARD"}, Status: platform.ReadServiceStatus("ACTIVE")},
 		})
 	fetcher := platform.NewMockLogFetcher()
 
@@ -96,7 +97,7 @@ func TestVerifyTool_RuntimeActive(t *testing.T) {
 	// ACTIVE is the real status returned by Zerops API for running services.
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-1", Name: "app", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}, Status: serviceStatusActive},
+			{ID: "svc-1", Name: "app", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}, Status: platform.ReadServiceStatus("ACTIVE")},
 		})
 	fetcher := platform.NewMockLogFetcher()
 
@@ -151,7 +152,7 @@ func TestVerifyTool_GracefulLogError(t *testing.T) {
 
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-1", Name: "app", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}, Status: serviceStatusRunning},
+			{ID: "svc-1", Name: "app", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}, Status: platform.ReadServiceStatus("ACTIVE")},
 		}).
 		WithError("GetProjectLog", fmt.Errorf("log backend down"))
 	fetcher := platform.NewMockLogFetcher()
@@ -184,8 +185,8 @@ func TestVerifyTool_BatchMode(t *testing.T) {
 
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-1", Name: "app", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}, Status: serviceStatusRunning, Ports: []platform.Port{{Port: 3000}}},
-			{ID: "svc-2", Name: "db", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql@16", ServiceStackTypeCategoryName: "STANDARD"}, Status: serviceStatusRunning},
+			{ID: "svc-1", Name: "app", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}, Status: platform.ReadServiceStatus("ACTIVE"), Ports: []platform.Port{{Port: 3000}}},
+			{ID: "svc-2", Name: "db", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql@16", ServiceStackTypeCategoryName: "STANDARD"}, Status: platform.ReadServiceStatus("ACTIVE")},
 		})
 	fetcher := platform.NewMockLogFetcher()
 
@@ -216,8 +217,8 @@ func TestVerifyTool_SingleMode(t *testing.T) {
 
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-1", Name: "app", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}, Status: serviceStatusRunning, Ports: []platform.Port{{Port: 3000}}},
-			{ID: "svc-2", Name: "db", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql@16", ServiceStackTypeCategoryName: "STANDARD"}, Status: serviceStatusRunning},
+			{ID: "svc-1", Name: "app", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}, Status: platform.ReadServiceStatus("ACTIVE"), Ports: []platform.Port{{Port: 3000}}},
+			{ID: "svc-2", Name: "db", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql@16", ServiceStackTypeCategoryName: "STANDARD"}, Status: platform.ReadServiceStatus("ACTIVE")},
 		})
 	fetcher := platform.NewMockLogFetcher()
 
@@ -272,7 +273,7 @@ func TestVerifyTool_ReportsLifecycleState(t *testing.T) {
 
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-worker", Name: "worker", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}, Status: serviceStatusRunning},
+			{ID: "svc-worker", Name: "worker", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}, Status: platform.ReadServiceStatus("ACTIVE")},
 		})
 	fetcher := platform.NewMockLogFetcher()
 
@@ -319,7 +320,7 @@ func TestVerifyTool_PassesIntentFromMeta(t *testing.T) {
 
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-1", Name: "app", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}, Status: serviceStatusRunning, SubdomainAccess: false, Ports: []platform.Port{{Port: 3000}}},
+			{ID: "svc-1", Name: "app", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}, Status: platform.ReadServiceStatus("ACTIVE"), SubdomainAccess: false, Ports: []platform.Port{{Port: 3000}}},
 		})
 	fetcher := platform.NewMockLogFetcher()
 
@@ -373,7 +374,7 @@ func TestVerifyTool_AServiceThatDeclaresNoPortIsNotDegradedOnHTTP(t *testing.T) 
 
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-w", Name: "workerstage", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "ubuntu/python@3.14", ServiceStackTypeCategoryName: "USER"}, Status: serviceStatusRunning, SubdomainAccess: false},
+			{ID: "svc-w", Name: "workerstage", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "ubuntu/python@3.14", ServiceStackTypeCategoryName: "USER"}, Status: platform.ReadServiceStatus("ACTIVE"), SubdomainAccess: false},
 		}).
 		WithLogAccess(&platform.LogAccess{URL: "http://logs.test"})
 
@@ -441,7 +442,7 @@ func TestVerifyTool_AStageThatServesHTTPKeepsItsHTTPCheckAfterAPortlessSiblingSt
 
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-a", Name: "apistage", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "ubuntu/python@3.14", ServiceStackTypeCategoryName: "USER"}, Status: platform.ServiceStatusStopped, Ports: []platform.Port{{Port: 5001}}},
+			{ID: "svc-a", Name: "apistage", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "ubuntu/python@3.14", ServiceStackTypeCategoryName: "USER"}, Status: platform.ReadServiceStatus("STOPPED"), Ports: []platform.Port{{Port: 5001}}},
 		}).
 		WithLogAccess(&platform.LogAccess{URL: "http://logs.test"})
 
@@ -532,7 +533,7 @@ func TestVerifyTool_DevServerRunning_ListenerTrue_InternalProbed(t *testing.T) {
 
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-1", Name: "appdev", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "ubuntu/bun@1.3.9", ServiceStackTypeCategoryName: "USER"}, Status: serviceStatusRunning, Ports: []platform.Port{{Port: 3000}}},
+			{ID: "svc-1", Name: "appdev", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "ubuntu/bun@1.3.9", ServiceStackTypeCategoryName: "USER"}, Status: platform.ReadServiceStatus("ACTIVE"), Ports: []platform.Port{{Port: 3000}}},
 		})
 	fetcher := platform.NewMockLogFetcher()
 	ssh := devservertest.NewSupervised(`{"version":1,"servers":[{"name":"appdev","port":3000,"command":"bun index.ts","cwd":"."}]}`)
@@ -581,7 +582,7 @@ func TestVerifyTool_DevServerStopped_StaysDeferred(t *testing.T) {
 
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-1", Name: "appdev", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "ubuntu/bun@1.3.9", ServiceStackTypeCategoryName: "USER"}, Status: serviceStatusRunning, Ports: []platform.Port{{Port: 3000}}},
+			{ID: "svc-1", Name: "appdev", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "ubuntu/bun@1.3.9", ServiceStackTypeCategoryName: "USER"}, Status: platform.ReadServiceStatus("ACTIVE"), Ports: []platform.Port{{Port: 3000}}},
 		})
 	fetcher := platform.NewMockLogFetcher()
 	ssh := devservertest.NewSupervised("")
@@ -631,7 +632,7 @@ func TestVerifyTool_DevServerStatusError_FallsBackToStatic(t *testing.T) {
 
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-1", Name: "appdev", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "ubuntu/bun@1.3.9", ServiceStackTypeCategoryName: "USER"}, Status: serviceStatusRunning, Ports: []platform.Port{{Port: 3000}}},
+			{ID: "svc-1", Name: "appdev", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "ubuntu/bun@1.3.9", ServiceStackTypeCategoryName: "USER"}, Status: platform.ReadServiceStatus("ACTIVE"), Ports: []platform.Port{{Port: 3000}}},
 		})
 	fetcher := platform.NewMockLogFetcher()
 	ssh := &stubSSH{err: fmt.Errorf("ssh: connection refused")}
@@ -682,7 +683,7 @@ func TestVerifyTool_PushSourceRedirect(t *testing.T) {
 		wantNote    string
 	}{
 		{name: "the stage never deployed: the dev half is checked", stageStatus: "READY_TO_DEPLOY", wantHost: "appdev"},
-		{name: "the stage runs a deploy: the stage is checked, and the answer says so", stageStatus: serviceStatusRunning, stageCode: deployed,
+		{name: "the stage runs a deploy: the stage is checked, and the answer says so", stageStatus: "ACTIVE", stageCode: deployed,
 			wantHost: "appstage", wantNote: `checked "appstage"`},
 	}
 	for _, tt := range tests {
@@ -698,8 +699,8 @@ func TestVerifyTool_PushSourceRedirect(t *testing.T) {
 			}
 			nodeType := platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}
 			mock := platform.NewMock().WithServices([]platform.ServiceStack{
-				{ID: "svc-dev", Name: "appdev", ServiceStackTypeInfo: nodeType, Status: serviceStatusRunning, ActiveAppVersion: deployed},
-				{ID: "svc-stage", Name: "appstage", ServiceStackTypeInfo: nodeType, Status: tt.stageStatus, ActiveAppVersion: tt.stageCode},
+				{ID: "svc-dev", Name: "appdev", ServiceStackTypeInfo: nodeType, Status: platform.ReadServiceStatus("ACTIVE"), ActiveAppVersion: deployed},
+				{ID: "svc-stage", Name: "appstage", ServiceStackTypeInfo: nodeType, Status: platform.ReadServiceStatus(tt.stageStatus), ActiveAppVersion: tt.stageCode},
 			})
 			srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
 			RegisterVerify(srv, mock, platform.NewMockLogFetcher(), "proj-1", dir, runtime.Info{}, nil)
@@ -749,7 +750,7 @@ func TestVerifyPublicAccess_ADevServerServesTheDevHalf(t *testing.T) {
 	hosts := []string{"appdev", "shopdev", "shopstage", "api"}
 	services := make([]platform.ServiceStack, 0, len(hosts))
 	for _, h := range hosts {
-		services = append(services, platform.ServiceStack{ID: "svc-" + h, Name: h, ServiceStackTypeInfo: runtimeType, Status: serviceStatusRunning})
+		services = append(services, platform.ServiceStack{ID: "svc-" + h, Name: h, ServiceStackTypeInfo: runtimeType, Status: platform.ReadServiceStatus("ACTIVE")})
 	}
 	mock := platform.NewMock().WithServices(services)
 	all := publicAccessResolver(dir)
@@ -802,7 +803,7 @@ func TestVerifyTool_EveryDeclaredPort(t *testing.T) {
 			}
 			mock := platform.NewMock().WithServices([]platform.ServiceStack{
 				{ID: "svc-1", Name: "appdev", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"},
-					Status: serviceStatusRunning, Ports: []platform.Port{{Port: 3000, HTTPSupport: true}, {Port: 8080, HTTPSupport: true}}},
+					Status: platform.ReadServiceStatus("ACTIVE"), Ports: []platform.Port{{Port: 3000, HTTPSupport: true}, {Port: 8080, HTTPSupport: true}}},
 			})
 			c := devservertest.NewSupervised(tt.decl)
 			if tt.setup != nil {
@@ -891,7 +892,7 @@ func TestVerifyTool_APartWithoutADevServer_NamesTheStartCall(t *testing.T) {
 			}
 			mock := platform.NewMock().
 				WithServices([]platform.ServiceStack{
-					{ID: "svc-1", Name: "appdev", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "ubuntu/bun@1.3.9", ServiceStackTypeCategoryName: "USER"}, Status: serviceStatusRunning, Ports: []platform.Port{{Port: 3000}}},
+					{ID: "svc-1", Name: "appdev", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "ubuntu/bun@1.3.9", ServiceStackTypeCategoryName: "USER"}, Status: platform.ReadServiceStatus("ACTIVE"), Ports: []platform.Port{{Port: 3000}}},
 				})
 			ssh := devservertest.NewSupervised(`{"version":1,"servers":[{"name":"appdev","port":3000,"command":"bun --watch index.ts","cwd":"."}]}`)
 			ssh.YAMLFile, ssh.YAML = "zerops.yml", appAndWorker
@@ -945,7 +946,7 @@ func TestVerify_Pool_NotProbedAsSingleRuntime(t *testing.T) {
 		{
 			name: "pool_with_ports_and_subdomain",
 			svc: platform.ServiceStack{
-				ID: "svc-1", Name: "swarmpool", Status: serviceStatusRunning, SubdomainAccess: true,
+				ID: "svc-1", Name: "swarmpool", Status: platform.ReadServiceStatus("ACTIVE"), SubdomainAccess: true,
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1", ServiceStackTypeCategoryName: "USER"},
 				Ports:                []platform.Port{{Port: 3000}},
 			},
@@ -954,7 +955,7 @@ func TestVerify_Pool_NotProbedAsSingleRuntime(t *testing.T) {
 		{
 			name: "pool_vm_composite",
 			svc: platform.ServiceStack{
-				ID: "svc-1", Name: "swarmpool", Status: serviceStatusRunning,
+				ID: "svc-1", Name: "swarmpool", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "alpine/swarm-vm@1", ServiceStackTypeCategoryName: "USER"},
 				Ports:                []platform.Port{{Port: 3000}},
 			},
@@ -963,7 +964,7 @@ func TestVerify_Pool_NotProbedAsSingleRuntime(t *testing.T) {
 		{
 			name: "box",
 			svc: platform.ServiceStack{
-				ID: "svc-1", Name: "box", Status: serviceStatusRunning,
+				ID: "svc-1", Name: "box", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "ubuntu/zbox@1", ServiceStackTypeCategoryName: "STANDARD"},
 			},
 			wantType: "sandbox",
@@ -1020,7 +1021,7 @@ func TestVerify_Pool_OrchestratorCheck_InContainer(t *testing.T) {
 	t.Cleanup(hs.Close)
 	mock := platform.NewMock().
 		WithProject(&platform.Project{ID: "proj-1", Name: "proj"}).
-		WithServices([]platform.ServiceStack{{ID: "svc-pool", Name: "devpool", Status: serviceStatusRunning,
+		WithServices([]platform.ServiceStack{{ID: "svc-pool", Name: "devpool", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1", ServiceStackTypeCategoryName: "USER"}}}).
 		WithServiceEnv("svc-pool", []platform.ServiceEnvVar{{Key: "API_TOKEN", Content: "orch-token-1", Sensitive: true}})
 	factory := func(_, token string) ops.SwarmAPI { return platform.NewSwarmClient(hs.URL, token, hs.Client()) }
@@ -1091,7 +1092,7 @@ func TestVerify_Box_OrchestratorCheck(t *testing.T) {
 			t.Parallel()
 			mock := platform.NewMock().
 				WithProject(&platform.Project{ID: "proj-1", Name: "proj"}).
-				WithServices([]platform.ServiceStack{{ID: "svc-box", Name: "box", Status: serviceStatusRunning,
+				WithServices([]platform.ServiceStack{{ID: "svc-box", Name: "box", Status: platform.ReadServiceStatus("ACTIVE"),
 					ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "ubuntu/zbox@1", ServiceStackTypeCategoryName: "STANDARD"}}})
 			doer := &boxPingAnswer{}
 			srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)

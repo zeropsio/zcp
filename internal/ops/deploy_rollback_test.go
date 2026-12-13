@@ -20,9 +20,9 @@ func TestReactivateAppVersion_Backup_Reactivates(t *testing.T) {
 	t.Parallel()
 
 	client := platform.NewMock().
-		WithServices([]platform.ServiceStack{{ID: "s1", Name: "appstage", Status: platform.ServiceStatusActive}}).
+		WithServices([]platform.ServiceStack{{ID: "s1", Name: "appstage", Status: platform.ReadServiceStatus("ACTIVE")}}).
 		WithServiceAppVersions("s1", []platform.AppVersionEvent{
-			{ID: "av-new", ServiceStackID: "s1", Status: platform.ServiceStatusActive, Sequence: 2},
+			{ID: "av-new", ServiceStackID: "s1", Status: "ACTIVE", Sequence: 2},
 			{ID: "av-old", ServiceStackID: "s1", Status: platform.BuildStatusBackup, Sequence: 1},
 		}).
 		WithRedeployAppVersionProcess(&platform.Process{ID: "proc-1", Status: platform.ProcessStatusPending, ActionName: "stack.deploy.backup"}).
@@ -64,9 +64,9 @@ func TestReactivateAppVersion_Active_RefusesNoOp(t *testing.T) {
 	t.Parallel()
 
 	client := platform.NewMock().
-		WithServices([]platform.ServiceStack{{ID: "s1", Name: "appstage", Status: platform.ServiceStatusActive}}).
+		WithServices([]platform.ServiceStack{{ID: "s1", Name: "appstage", Status: platform.ReadServiceStatus("ACTIVE")}}).
 		WithServiceAppVersions("s1", []platform.AppVersionEvent{
-			{ID: "av-new", ServiceStackID: "s1", Status: platform.ServiceStatusActive, Sequence: 2},
+			{ID: "av-new", ServiceStackID: "s1", Status: "ACTIVE", Sequence: 2},
 			{ID: "av-old", ServiceStackID: "s1", Status: platform.BuildStatusBackup, Sequence: 1},
 		})
 
@@ -90,9 +90,9 @@ func TestReactivateAppVersion_UnknownID_RefusesWithCandidates(t *testing.T) {
 	t.Parallel()
 
 	client := platform.NewMock().
-		WithServices([]platform.ServiceStack{{ID: "s1", Name: "appstage", Status: platform.ServiceStatusActive}}).
+		WithServices([]platform.ServiceStack{{ID: "s1", Name: "appstage", Status: platform.ReadServiceStatus("ACTIVE")}}).
 		WithServiceAppVersions("s1", []platform.AppVersionEvent{
-			{ID: "av-new", ServiceStackID: "s1", Status: platform.ServiceStatusActive, Sequence: 2},
+			{ID: "av-new", ServiceStackID: "s1", Status: "ACTIVE", Sequence: 2},
 			{ID: "av-old", ServiceStackID: "s1", Status: platform.BuildStatusBackup, Sequence: 1},
 		})
 
@@ -118,9 +118,9 @@ func TestReactivateAppVersion_WrongStatus_Refuses(t *testing.T) {
 	t.Parallel()
 
 	client := platform.NewMock().
-		WithServices([]platform.ServiceStack{{ID: "s1", Name: "appstage", Status: platform.ServiceStatusActive}}).
+		WithServices([]platform.ServiceStack{{ID: "s1", Name: "appstage", Status: platform.ReadServiceStatus("ACTIVE")}}).
 		WithServiceAppVersions("s1", []platform.AppVersionEvent{
-			{ID: "av-new", ServiceStackID: "s1", Status: platform.ServiceStatusActive, Sequence: 2},
+			{ID: "av-new", ServiceStackID: "s1", Status: "ACTIVE", Sequence: 2},
 			{ID: "av-failed", ServiceStackID: "s1", Status: platform.BuildStatusDeployFailed, Sequence: 1},
 		})
 
@@ -146,7 +146,7 @@ func TestAppVersionCandidates_MarksActiveAndBackup(t *testing.T) {
 
 	client := platform.NewMock().
 		WithServiceAppVersions("s1", []platform.AppVersionEvent{
-			{ID: "av-new", ServiceStackID: "s1", Status: platform.ServiceStatusActive, Sequence: 3, Created: "2026-09-14T10:00:00Z"},
+			{ID: "av-new", ServiceStackID: "s1", Status: "ACTIVE", Sequence: 3, Created: "2026-09-14T10:00:00Z"},
 			{ID: "av-old", ServiceStackID: "s1", Status: platform.BuildStatusBackup, Sequence: 2, Created: "2026-09-13T10:00:00Z"},
 			{ID: "av-failed", ServiceStackID: "s1", Status: platform.BuildStatusDeployFailed, Sequence: 1, Created: "2026-09-12T10:00:00Z"},
 		})
@@ -190,7 +190,7 @@ func TestAppVersionCandidates_OrderedNewestFirst(t *testing.T) {
 
 	client := platform.NewMock().
 		WithServiceAppVersions("s1", []platform.AppVersionEvent{
-			{ID: "av-3", ServiceStackID: "s1", Status: platform.ServiceStatusActive, Sequence: 3},
+			{ID: "av-3", ServiceStackID: "s1", Status: "ACTIVE", Sequence: 3},
 			{ID: "av-2", ServiceStackID: "s1", Status: platform.BuildStatusBackup, Sequence: 2},
 			{ID: "av-1", ServiceStackID: "s1", Status: platform.BuildStatusBackup, Sequence: 1},
 		})

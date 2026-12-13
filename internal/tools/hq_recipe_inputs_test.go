@@ -21,7 +21,7 @@ import (
 
 // liveRuntime is a running runtime service of a Mate's project.
 func liveRuntime(id, name, typ string) platform.ServiceStack {
-	return platform.ServiceStack{ID: id, Name: name, Status: "ACTIVE", SubdomainAccess: true,
+	return platform.ServiceStack{ID: id, Name: name, Status: platform.ReadServiceStatus("ACTIVE"), SubdomainAccess: true,
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: typ, ServiceStackTypeCategoryName: "USER"},
 		CurrentAutoscaling:   &platform.CustomAutoscaling{HorizontalMinCount: 1, HorizontalMaxCount: 1, CPUMode: "SHARED", MinRAM: 0.5}}
 }
@@ -45,13 +45,13 @@ func publicBuildRuntime(id, name, typ, gitURL string) platform.ServiceStack {
 func medusaLikeProject(extra ...platform.ServiceStack) *platform.Mock {
 	runtime := liveRuntime
 	mailpit := publicBuildRuntime("svc-mailpit", "mailpit", "alpine@3.21", "https://github.com/zerops-recipe-apps/mailpit-app")
-	db := platform.ServiceStack{ID: "svc-db", Name: "db", Status: "ACTIVE", Profile: "oltp-hobby",
+	db := platform.ServiceStack{ID: "svc-db", Name: "db", Status: platform.ReadServiceStatus("ACTIVE"), Profile: "oltp-hobby",
 		ProfileOverrides:     map[string]any{"max_connections": "200"},
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql@17", ServiceStackTypeCategoryName: "USER"},
 		CurrentAutoscaling:   &platform.CustomAutoscaling{CPUMode: "SHARED", MinRAM: 0.25, MaxRAM: 4}}
-	storage := platform.ServiceStack{ID: "svc-storage", Name: "storage", Status: "ACTIVE",
+	storage := platform.ServiceStack{ID: "svc-storage", Name: "storage", Status: platform.ReadServiceStatus("ACTIVE"),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "object-storage", ServiceStackTypeCategoryName: "USER"}}
-	search := platform.ServiceStack{ID: "svc-search", Name: "search", Status: "ACTIVE",
+	search := platform.ServiceStack{ID: "svc-search", Name: "search", Status: platform.ReadServiceStatus("ACTIVE"),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "meilisearch@1.20", ServiceStackTypeCategoryName: "USER"}}
 	services := append([]platform.ServiceStack{
 		runtime("svc-appdev", "appdev", "nodejs@22"),

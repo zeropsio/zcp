@@ -73,7 +73,7 @@ func TestFetchServiceUserEnvs_ExcludesSystemAndYamlBaked(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().
 		WithService(&platform.ServiceStack{
-			ID: "svc-api", Name: "api", Status: statusActive,
+			ID: "svc-api", Name: "api", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"},
 			ActiveAppVersion:     &platform.ActiveAppVersionDigest{ID: "av-api"},
 		}).
@@ -118,7 +118,7 @@ func TestFetchServiceUserEnvs_NeverDeployed_NoSubtraction(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().
 		WithService(&platform.ServiceStack{
-			ID: "svc-api", Name: "api", Status: statusActive,
+			ID: "svc-api", Name: "api", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"},
 			// ActiveAppVersion intentionally nil: never deployed.
 		}).
@@ -144,7 +144,7 @@ func TestFetchServiceUserEnvs_YamlFetchError_ReturnsError(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().
 		WithService(&platform.ServiceStack{
-			ID: "svc-api", Name: "api", Status: statusActive,
+			ID: "svc-api", Name: "api", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"},
 			ActiveAppVersion:     &platform.ActiveAppVersionDigest{ID: "av-api"},
 		}).
@@ -172,7 +172,7 @@ func TestFetchServiceUserEnvs_YamlFetchError_ReturnsError(t *testing.T) {
 func TestAppVersionEnvVars_NewModel_YamlLayerPresent(t *testing.T) {
 	t.Parallel()
 	svc := platform.ServiceStack{
-		ID: "svc-api", Name: "api", Status: statusActive,
+		ID: "svc-api", Name: "api", Status: platform.ReadServiceStatus("ACTIVE"),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"},
 		ActiveAppVersion:     &platform.ActiveAppVersionDigest{ID: "av-api"},
 	}

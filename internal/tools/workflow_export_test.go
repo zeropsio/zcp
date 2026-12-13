@@ -80,7 +80,7 @@ func runtimeService(hostname, typeVersion string, subdomain bool) platform.Servi
 			ServiceStackTypeVersionName:  typeVersion,
 			ServiceStackTypeCategoryName: "USER",
 		},
-		Status:          "ACTIVE",
+		Status:          platform.ReadServiceStatus("ACTIVE"),
 		Mode:            "NON_HA",
 		SubdomainAccess: subdomain,
 	}
@@ -97,7 +97,7 @@ func managedService() platform.ServiceStack {
 			ServiceStackTypeVersionName:  "postgresql@16",
 			ServiceStackTypeCategoryName: "DB", // any non-USER category surfaces as infrastructure
 		},
-		Status: "ACTIVE",
+		Status: platform.ReadServiceStatus("ACTIVE"),
 		Mode:   "NON_HA",
 	}
 }

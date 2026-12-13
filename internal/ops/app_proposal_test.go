@@ -43,11 +43,11 @@ func newTestApp() *testApp {
 			{ProjectID: "pProd", Name: "shop-production", Kind: "production"},
 		},
 		services: map[string][]platform.ServiceStack{
-			"pStage": {{ID: "sStageApi", Name: "api", Status: platform.ServiceStatusActive, ActiveAppVersion: deployed}},
+			"pStage": {{ID: "sStageApi", Name: "api", Status: platform.ReadServiceStatus("ACTIVE"), ActiveAppVersion: deployed}},
 			"pProd": {
-				{ID: "sApi", Name: "api", Status: platform.ServiceStatusActive, ActiveAppVersion: deployed},
-				{ID: "sWorker", Name: "worker", Status: platform.ServiceStatusStopped},
-				{ID: "sFiles", Name: "files", Status: platform.ServiceStatusActive},
+				{ID: "sApi", Name: "api", Status: platform.ReadServiceStatus("ACTIVE"), ActiveAppVersion: deployed},
+				{ID: "sWorker", Name: "worker", Status: platform.ReadServiceStatus("STOPPED")},
+				{ID: "sFiles", Name: "files", Status: platform.ReadServiceStatus("ACTIVE")},
 			},
 		},
 	}

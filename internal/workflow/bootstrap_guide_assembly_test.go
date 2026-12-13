@@ -545,17 +545,17 @@ func TestPlanTargetSnapshots_PopulatesStatusFromLive(t *testing.T) {
 	}
 	devSnap := snaps[0]
 	stageSnap := snaps[1]
-	if devSnap.Hostname != "appdev" || devSnap.Status != "READY_TO_DEPLOY" {
+	if devSnap.Hostname != "appdev" || devSnap.Status.String() != "READY_TO_DEPLOY" {
 		t.Errorf("dev snapshot Status: got %q, want %q", devSnap.Status, "READY_TO_DEPLOY")
 	}
-	if stageSnap.Hostname != "appstage" || stageSnap.Status != "ACTIVE" {
+	if stageSnap.Hostname != "appstage" || stageSnap.Status.String() != "ACTIVE" {
 		t.Errorf("stage snapshot Status: got %q, want %q", stageSnap.Status, "ACTIVE")
 	}
 
 	// Absent hostname yields empty Status — the safe default before the
 	// first provision check or in fixtures that don't carry live state.
 	empty := planTargetSnapshots(target, nil, nil)
-	if empty[0].Status != "" {
+	if empty[0].Status.String() != "" {
 		t.Errorf("nil statuses: Status must be empty, got %q", empty[0].Status)
 	}
 }
@@ -705,7 +705,7 @@ func TestSynthesisEnvelope_PropagatesDiscoveredStatuses(t *testing.T) {
 	if len(env.Services) != 1 {
 		t.Fatalf("expected 1 service snapshot, got %d", len(env.Services))
 	}
-	if env.Services[0].Status != "READY_TO_DEPLOY" {
+	if env.Services[0].Status.String() != "READY_TO_DEPLOY" {
 		t.Errorf("Status in envelope: got %q, want %q", env.Services[0].Status, "READY_TO_DEPLOY")
 	}
 }

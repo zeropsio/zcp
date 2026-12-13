@@ -78,7 +78,7 @@ func newRerouteFixture(t *testing.T, maxContainers int, ports []platform.Port) (
 	pf.deps.Client = platform.NewMock().
 		WithProject(&platform.Project{ID: "p1", Name: "proj"}).
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-pool", Name: testPoolHost, Status: "ACTIVE", Ports: ports, ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1", ServiceStackTypeCategoryName: "USER"}},
+			{ID: "svc-pool", Name: testPoolHost, Status: platform.ReadServiceStatus("ACTIVE"), Ports: ports, ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1", ServiceStackTypeCategoryName: "USER"}},
 		}).
 		WithServiceEnv("svc-pool", []platform.ServiceEnvVar{{Key: "API_TOKEN", Content: testPoolToken, Sensitive: true}})
 	return pf, orch

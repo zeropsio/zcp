@@ -194,7 +194,9 @@ func (d standupDeps) startPooledRows(ctx context.Context, tier workflow.MateTier
 				in.Cause = host + " is not in this project yet: the run imports it from the tier"
 			})
 		case serviceBeingCreated(svc.Status):
-			rows.set(host, func(in *ops.StandupRowInput) { in.Cause = host + " is still being created (" + svc.Status + ")" })
+			rows.set(host, func(in *ops.StandupRowInput) {
+				in.Cause = host + " is still being created (" + svc.Status.String() + ")"
+			})
 		}
 	}
 	d.status.verdict(rows.verdict())
@@ -208,8 +210,8 @@ func hasBuild(live map[string]*platform.ServiceStack, host string) bool {
 }
 
 // serviceBeingCreated is a service the import has not finished creating.
-func serviceBeingCreated(status string) bool {
-	return status == platform.ServiceStatusNew || status == "CREATING"
+func serviceBeingCreated(status platform.ServiceStatus) bool {
+	return status.Is(platform.ServiceStatusNew, platform.ServiceStatusCreating)
 }
 
 // buildPooled builds every pooled service that has no build from main's head,

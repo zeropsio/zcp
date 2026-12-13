@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
@@ -66,7 +67,7 @@ func TestStateEnvelope_JSONRoundtrip(t *testing.T) {
 				Hostname:        "appdev",
 				TypeVersion:     "nodejs@20",
 				RuntimeClass:    topology.RuntimeDynamic,
-				Status:          "ACTIVE",
+				Status:          platform.ReadServiceStatus("ACTIVE"),
 				Bootstrapped:    true,
 				Mode:            topology.ModeDev,
 				CloseDeployMode: topology.CloseModeAuto,

@@ -27,8 +27,8 @@ func assertDevServerPrecondition(t *testing.T, err error) {
 	if pe.Code != platform.ErrInvalidParameter {
 		t.Errorf("code = %s, want %s (precondition, not DIAGNOSIS_REQUIRED)", pe.Code, platform.ErrInvalidParameter)
 	}
-	if !strings.Contains(pe.Message, "RUNNING") {
-		t.Errorf("message should name the RUNNING precondition, got %q", pe.Message)
+	if !strings.Contains(pe.Message, "ACTIVE") {
+		t.Errorf("message should name the ACTIVE precondition, got %q", pe.Message)
 	}
 }
 
@@ -36,7 +36,7 @@ func TestDevServer_FailedReturnsPrecondition(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-1", Name: "appdev", Status: platform.ServiceStatusFailed},
+			{ID: "svc-1", Name: "appdev", Status: platform.ReadServiceStatus("FAILED")},
 		})
 
 	err := verifyDevServerTarget(context.Background(), mock, "proj-1", "appdev")
@@ -47,7 +47,7 @@ func TestDevServer_ReadyToDeployWithFailedAppVersionReturnsPrecondition(t *testi
 	t.Parallel()
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-1", Name: "appdev", Status: platform.ServiceStatusReadyToDeploy},
+			{ID: "svc-1", Name: "appdev", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")},
 		}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
 			{ID: "av-1", ServiceStackID: "svc-1", Status: platform.BuildStatusBuildFailed, Created: "2026-05-05T10:00:00Z"},
@@ -61,11 +61,11 @@ func TestDevServer_RunningPasses(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-1", Name: "appdev", Status: platform.ServiceStatusRunning},
+			{ID: "svc-1", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE")},
 		})
 
 	if err := verifyDevServerTarget(context.Background(), mock, "proj-1", "appdev"); err != nil {
-		t.Fatalf("RUNNING target should pass: %v", err)
+		t.Fatalf("ACTIVE target should pass: %v", err)
 	}
 }
 
@@ -76,7 +76,7 @@ func TestDevServer_ReadyToDeployFreshPasses(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-1", Name: "appdev", Status: platform.ServiceStatusReadyToDeploy},
+			{ID: "svc-1", Name: "appdev", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")},
 		})
 
 	if err := verifyDevServerTarget(context.Background(), mock, "proj-1", "appdev"); err != nil {

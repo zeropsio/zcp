@@ -15,8 +15,8 @@ func TestResolveServiceID(t *testing.T) {
 	t.Parallel()
 
 	services := []platform.ServiceStack{
-		{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: "RUNNING"},
-		{ID: "svc-2", Name: "db", ProjectID: "proj-1", Status: "RUNNING"},
+		{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE")},
+		{ID: "svc-2", Name: "db", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE")},
 	}
 
 	tests := []struct {

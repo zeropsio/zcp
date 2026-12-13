@@ -419,7 +419,7 @@ type groupFixture struct {
 }
 
 func poolService(id, name string) platform.ServiceStack {
-	return platform.ServiceStack{ID: id, Name: name, Status: "ACTIVE", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1", ServiceStackTypeCategoryName: "USER"}}
+	return platform.ServiceStack{ID: id, Name: name, Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1", ServiceStackTypeCategoryName: "USER"}}
 }
 
 // leaseCheckoutAnswer is a fake container's answer to a lease's checkout: the
@@ -445,7 +445,7 @@ func newGroupFixture(t *testing.T) *groupFixture {
 		WithProject(&platform.Project{ID: "p1", Name: "proj"}).
 		WithServices([]platform.ServiceStack{
 			poolService("svc-hq", groupHQPool), poolService("svc-web", groupWebPool),
-			{ID: "svc-app", Name: "appdev", Status: "ACTIVE", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}},
+			{ID: "svc-app", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}},
 		}).
 		WithServiceEnv("svc-hq", []platform.ServiceEnvVar{{Key: "API_TOKEN", Content: "hq-token", Sensitive: true}}).
 		WithServiceEnv("svc-web", []platform.ServiceEnvVar{{Key: "API_TOKEN", Content: "web-token", Sensitive: true}})
@@ -1439,7 +1439,7 @@ func TestLeaseReleaseGroup_EachMemberTakesTheOneLeasesPath(t *testing.T) {
 	gf := newGroupFixture(t)
 	gf.heldGroup(t)
 	gf.web.releaseErr = noPrimarySnapshot()
-	deleting := platform.ServiceStack{ID: "svc-hq", Name: groupHQPool, Status: "DELETING", ServiceStackTypeInfo: poolService("svc-hq", groupHQPool).ServiceStackTypeInfo}
+	deleting := platform.ServiceStack{ID: "svc-hq", Name: groupHQPool, Status: platform.ReadServiceStatus("DELETING"), ServiceStackTypeInfo: poolService("svc-hq", groupHQPool).ServiceStackTypeInfo}
 	gf.deps.Client.(*platform.Mock).WithServices([]platform.ServiceStack{deleting, poolService("svc-web", groupWebPool)})
 
 	views, err := LeaseReleaseGroup(context.Background(), gf.deps, "", "feat", true)

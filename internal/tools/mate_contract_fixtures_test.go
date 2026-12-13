@@ -145,7 +145,7 @@ func singlePairEnvelope() workflow.StateEnvelope {
 	pairDims := func(s workflow.ServiceSnapshot) workflow.ServiceSnapshot {
 		s.TypeVersion = "bun@1.3"
 		s.RuntimeClass = topology.RuntimeDynamic
-		s.Status = platform.ServiceStatusActive
+		s.Status = platform.ReadServiceStatus("ACTIVE")
 		s.Bootstrapped = true
 		s.Deployed = true
 		s.CloseDeployMode = topology.CloseModeAuto
@@ -456,11 +456,11 @@ func TestMateContractFixtures_DevServerResults_RenderedByTheHandler(t *testing.T
 				t.Fatalf("WriteServiceMeta: %v", err)
 			}
 			services := make([]platform.ServiceStack, 0, 1+len(tt.stages))
-			services = append(services, platform.ServiceStack{ID: "svc-dev", Name: "appdev", ProjectID: "proj-weather", Status: serviceStatusRunning, SubdomainAccess: true,
+			services = append(services, platform.ServiceStack{ID: "svc-dev", Name: "appdev", ProjectID: "proj-weather", Status: platform.ReadServiceStatus("ACTIVE"), SubdomainAccess: true,
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "bun@1.3", ServiceStackTypeCategoryName: "USER"},
 				Ports:                []platform.Port{{Port: 3000, HTTPSupport: true}, {Port: 8080, HTTPSupport: true}}})
 			for _, st := range tt.stages {
-				services = append(services, platform.ServiceStack{ID: "svc-" + st.Hostname, Name: st.Hostname, ProjectID: "proj-weather", Status: serviceStatusRunning,
+				services = append(services, platform.ServiceStack{ID: "svc-" + st.Hostname, Name: st.Hostname, ProjectID: "proj-weather", Status: platform.ReadServiceStatus("ACTIVE"),
 					ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "bun@1.3", ServiceStackTypeCategoryName: "USER"}})
 			}
 			mock := platform.NewMock().WithServices(services).
@@ -561,9 +561,9 @@ func TestMateContractFixtures_PoolPair_StagesRideThePoolSnapshot(t *testing.T) {
 	}
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-pool", Name: "apppool", ProjectID: "proj-weather", Status: platform.ServiceStatusActive,
+			{ID: "svc-pool", Name: "apppool", ProjectID: "proj-weather", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1", ServiceStackTypeCategoryName: "USER"}},
-			{ID: "svc-appstage", Name: "appstage", ProjectID: "proj-weather", Status: platform.ServiceStatusActive,
+			{ID: "svc-appstage", Name: "appstage", ProjectID: "proj-weather", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "bun@1.3", ServiceStackTypeCategoryName: "USER"}},
 		}).
 		WithProject(&platform.Project{ID: "proj-weather", Name: "weather"})

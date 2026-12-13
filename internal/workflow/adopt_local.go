@@ -128,7 +128,7 @@ func LocalAutoAdopt(ctx context.Context, client platform.Client, projectID, stat
 		meta := NewServiceMeta(project.Name, topology.PlanModeLocalStage)
 		meta.Stages = []topology.StageRef{{Hostname: rt.Name}}
 		meta.BootstrappedAt = now
-		if rt.Status == StatusActive && rt.HasDeployedCode() {
+		if rt.Status.Is(platform.ServiceStatusActive) && rt.HasDeployedCode() {
 			meta.FirstDeployedAt = time.Now().UTC().Format(time.RFC3339)
 		}
 		// §8 O3 PA-6: derive the linked runtime's public-access intent from

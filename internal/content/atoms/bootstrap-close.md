@@ -11,7 +11,7 @@ references-fields: [workflow.ServiceSnapshot.Bootstrapped, workflow.ServiceSnaps
 
 Bootstrap is **infrastructure-only**. After
 `action="complete" step="close"`, planned runtimes show
-`bootstrapped: true`: managed services are `RUNNING`, runtimes are
+`bootstrapped: true`: managed services are `ACTIVE`, runtimes are
 registered, dev containers are SSH-mount-ready, and managed env vars
 are discoverable. Classic and recipe-with-first-deploy-later services
 show `deployed: false` and enter develop's first-deploy branch. Adopted

@@ -106,7 +106,7 @@ func poolPartPair(t *testing.T, remoteURL, trackedRef string) string {
 
 // poolPartZcpService is zcp's own service, the container's (`hostname` zcp).
 func poolPartZcpService() platform.ServiceStack {
-	return platform.ServiceStack{ID: "svc-zcp", Name: "zcp", Status: "ACTIVE", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "zcp@1", ServiceStackTypeCategoryName: "USER"}}
+	return platform.ServiceStack{ID: "svc-zcp", Name: "zcp", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "zcp@1", ServiceStackTypeCategoryName: "USER"}}
 }
 
 // poolPartClient is the project after the move: the pool, holding the
@@ -114,7 +114,7 @@ func poolPartZcpService() platform.ServiceStack {
 // classify.
 func poolPartClient() *platform.Mock {
 	return newLaunchMockClient().
-		WithProject(&platform.Project{ID: "proj-1", Name: "app", Status: statusActive}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "app", Status: "ACTIVE"}).
 		WithServices(append(poolPairServices(), poolPartZcpService())).
 		WithServiceEnv(testPoolID, []platform.ServiceEnvVar{{Key: "GIT_TOKEN", Content: poolPartGitToken, Sensitive: true}}).
 		WithProjectEnv([]platform.ProjectEnvVar{{Key: "LOG_LEVEL", Content: "info"}})

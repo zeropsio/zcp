@@ -93,7 +93,7 @@ func detectExistingProjectConflicts(
 			Hostname:       svc.Name,
 			Kind:           kind,
 			ExistingType:   svc.ServiceStackTypeInfo.ServiceStackTypeVersionName,
-			ExistingStatus: svc.Status,
+			ExistingStatus: svc.Status.String(),
 		})
 	}
 	sort.Slice(conflicts, func(i, j int) bool {

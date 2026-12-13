@@ -394,14 +394,14 @@ func TestEnsurePublicAccess_LeaseStampsPoolRecord(t *testing.T) {
 	stateDir := poolDeliveryPair(t)
 	writePoolLeaseFile(t, stateDir)
 	pool := platform.ServiceStack{
-		ID: testPoolID, Name: testPool, ProjectID: "proj-1", Status: "ACTIVE",
+		ID: testPoolID, Name: testPool, ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 		Ports:                []platform.Port{{Port: 9001, Protocol: "tcp", HTTPSupport: true}},
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeCategoryName: "USER", ServiceStackTypeVersionName: "swarm@1"},
 	}
 	mock := platform.NewMock().
 		WithServices(append([]platform.ServiceStack{pool}, poolPairServices()[1:]...)).
 		WithService(&pool).
-		WithProject(&platform.Project{ID: "proj-1", Name: "test", Status: statusActive, SubdomainHost: "abc1.prg1.zerops.app"}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "test", Status: "ACTIVE", SubdomainHost: "abc1.prg1.zerops.app"}).
 		WithProcess(&platform.Process{ID: "proc-subdomain-enable-" + testPoolID, Status: platform.ProcessStatusFinished})
 	stageBefore := poolDeliveryMeta(t, stateDir).PublicAccessFor("appstage")
 

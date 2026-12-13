@@ -931,7 +931,7 @@ func TestLeaseAcquire_ContainersPreparing_RetriesWithinDeadline(t *testing.T) {
 				}
 				wf := newWarmFixture(t, orch)
 				wf.deps.Client.(*platform.Mock).WithServices([]platform.ServiceStack{
-					{ID: "svc-pool", Name: testPoolHost, Status: platform.SwarmContainerActive, ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: tt.poolType, ServiceStackTypeCategoryName: "USER"}},
+					{ID: "svc-pool", Name: testPoolHost, Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: tt.poolType, ServiceStackTypeCategoryName: "USER"}},
 				})
 				var mu sync.Mutex
 				clock := time.Date(2026, 10, 24, 8, 0, 0, 0, time.UTC)
@@ -1105,9 +1105,9 @@ func TestLeaseStatus_ListsTheServicesOnce(t *testing.T) {
 				t.Fatalf("client %T is not the mock", wf.deps.Client)
 			}
 			mock.WithServices([]platform.ServiceStack{
-				{ID: "svc-pool", Name: testPoolHost, Status: "ACTIVE", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1", ServiceStackTypeCategoryName: "USER"}},
-				{ID: "svc-web", Name: "webpool", Status: "ACTIVE", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1", ServiceStackTypeCategoryName: "USER"}},
-				{ID: "svc-app", Name: "appdev", Status: "ACTIVE", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}},
+				{ID: "svc-pool", Name: testPoolHost, Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1", ServiceStackTypeCategoryName: "USER"}},
+				{ID: "svc-web", Name: "webpool", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1", ServiceStackTypeCategoryName: "USER"}},
+				{ID: "svc-app", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}},
 			}).WithServiceEnv("svc-web", []platform.ServiceEnvVar{{Key: "API_TOKEN", Content: testPoolToken, Sensitive: true}})
 			wf.hold(t, 5, true)
 			before := mock.CallCount("ListServices")

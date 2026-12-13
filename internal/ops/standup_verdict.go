@@ -56,7 +56,7 @@ func StandupRowsOf(inputs []StandupRowInput) []mate.StandupRow {
 	poolBuilt := make(map[string]bool, len(inputs))
 	for _, in := range inputs {
 		if in.Kind == mate.RowPool {
-			poolBuilt[in.Hostname] = in.AppVersionStatus == statusActive
+			poolBuilt[in.Hostname] = in.AppVersionStatus == platform.AppVersionStatusActive
 		}
 	}
 	rows := make([]mate.StandupRow, 0, len(inputs))
@@ -77,7 +77,7 @@ func standupRowOf(in StandupRowInput, leasable bool) mate.StandupRow {
 		AppVersionID: in.AppVersionID,
 		ProcessID:    in.ProcessID,
 	}
-	active := in.AppVersionStatus == statusActive
+	active := in.AppVersionStatus == platform.AppVersionStatusActive
 	bearerMissing := in.Kind == mate.RowPool && !in.BearerResolves
 	switch {
 	case versionFailed(in.AppVersionStatus, in.ProcessStatus):
@@ -113,7 +113,7 @@ func standupRowOf(in StandupRowInput, leasable bool) mate.StandupRow {
 // cut off: one exists, it is not active, and its process did not finish (a
 // failed one is versionFailed's).
 func buildInFlight(in StandupRowInput) bool {
-	return in.AppVersionID != "" && in.AppVersionStatus != statusActive && ProcessOutcomeOf(in.ProcessStatus) != ProcessFinished
+	return in.AppVersionID != "" && in.AppVersionStatus != platform.AppVersionStatusActive && ProcessOutcomeOf(in.ProcessStatus) != ProcessFinished
 }
 
 // versionFailed reports a version or its build-and-deploy process that ended

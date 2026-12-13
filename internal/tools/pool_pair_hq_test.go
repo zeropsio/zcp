@@ -80,8 +80,8 @@ const (
 // was moved onto its dev pool: the dev service is gone.
 func poolPairServices() []platform.ServiceStack {
 	return []platform.ServiceStack{
-		{ID: testPoolID, Name: testPool, Status: "ACTIVE", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1", ServiceStackTypeCategoryName: "USER"}},
-		{ID: "svc-appstage", Name: "appstage", Status: "ACTIVE", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}},
+		{ID: testPoolID, Name: testPool, Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1", ServiceStackTypeCategoryName: "USER"}},
+		{ID: "svc-appstage", Name: "appstage", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}},
 	}
 }
 
@@ -352,7 +352,7 @@ func poolPairProject() *platform.Mock {
 	pool.CurrentAutoscaling = &platform.CustomAutoscaling{HorizontalMinCount: 0, HorizontalMaxCount: 3, CPUMode: "SHARED", MinRAM: 1}
 	stage := liveRuntime("svc-appstage", "appstage", "nodejs@22")
 	stage.CurrentAutoscaling = &platform.CustomAutoscaling{HorizontalMinCount: 1, HorizontalMaxCount: 2, CPUMode: "SHARED", MinRAM: 0.5}
-	db := platform.ServiceStack{ID: "svc-db", Name: "db", Status: "ACTIVE",
+	db := platform.ServiceStack{ID: "svc-db", Name: "db", Status: platform.ReadServiceStatus("ACTIVE"),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql@17", ServiceStackTypeCategoryName: "USER"}}
 	services := []platform.ServiceStack{pool, stage, db, liveRuntime("svc-zcp", "zcp", "zcp@1")}
 	return platform.NewMock().

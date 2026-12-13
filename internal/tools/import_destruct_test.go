@@ -17,6 +17,7 @@ import (
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
 )
@@ -25,7 +26,7 @@ func TestImport_OverrideOnFailedRequiresAck(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "s1", Name: "api", Status: platform.ServiceStatusReadyToDeploy},
+			{ID: "s1", Name: "api", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")},
 		}).
 		WithServiceEnv("s1", []platform.ServiceEnvVar{
 			{ID: "e1", Key: "DATABASE_URL", Content: "postgresql://..."},
@@ -118,7 +119,7 @@ func TestImport_OverrideOnPriorAttemptWithoutFailedPhaseRequiresAck(t *testing.T
 	t.Parallel()
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "s1", Name: "api", Status: platform.ServiceStatusReadyToDeploy},
+			{ID: "s1", Name: "api", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")},
 		}).
 		WithServiceEnv("s1", []platform.ServiceEnvVar{
 			{ID: "e1", Key: "DATABASE_URL", Content: "postgresql://..."},
@@ -161,7 +162,7 @@ func TestImport_RecoveryHint_NoFacilityArg(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "s1", Name: "api", Status: platform.ServiceStatusReadyToDeploy},
+			{ID: "s1", Name: "api", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")},
 		}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
 			{ID: "av-1", ServiceStackID: "s1", Status: platform.BuildStatusBuildFailed, Created: "2026-05-05T10:00:00Z"},
@@ -199,8 +200,8 @@ func TestGateOverrideOnFailedHistory_PopulatesEnvVarLoss(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "s1", Name: "api", Status: platform.ServiceStatusReadyToDeploy},
-			{ID: "s2", Name: "worker", Status: platform.ServiceStatusReadyToDeploy},
+			{ID: "s1", Name: "api", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")},
+			{ID: "s2", Name: "worker", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")},
 		}).
 		WithServiceEnv("s1", []platform.ServiceEnvVar{
 			{ID: "e1", Key: "DATABASE_URL", Content: "postgresql://..."},
@@ -263,7 +264,7 @@ func TestGateOverrideOnFailedHistory_SuggestionIncludesRetryShape(t *testing.T) 
 	t.Parallel()
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "s1", Name: "api", Status: platform.ServiceStatusReadyToDeploy},
+			{ID: "s1", Name: "api", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")},
 		})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
@@ -303,7 +304,7 @@ func TestImport_OverrideOnFailedBuild_NoRetrySuggestion_NextIsDeploy(t *testing.
 	t.Parallel()
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "s1", Name: "api", Status: platform.ServiceStatusReadyToDeploy},
+			{ID: "s1", Name: "api", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")},
 		}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
 			{ID: "av-1", ServiceStackID: "s1", Status: platform.BuildStatusBuildFailed, Created: "2026-05-05T10:00:00Z"},
@@ -349,7 +350,7 @@ func TestImport_OverrideOnFreshMisconfigured_CarriesRetry(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "s1", Name: "api", Status: platform.ServiceStatusReadyToDeploy},
+			{ID: "s1", Name: "api", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")},
 		})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
@@ -398,7 +399,7 @@ func TestImport_OverrideOnFailedInit_NoContainer_ThenNamesAppVersionRedeploy(t *
 	t.Parallel()
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "s1", Name: "api", Status: platform.ServiceStatusReadyToDeploy},
+			{ID: "s1", Name: "api", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")},
 		}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
 			{ID: "av-2", ServiceStackID: "s1", Status: platform.BuildStatusDeployFailed, Source: "GIT", Created: "2026-09-14T10:00:00Z"},
@@ -443,7 +444,7 @@ func TestImport_OverrideOnFailedBuild_GitNoContainer_CarriesRetry(t *testing.T) 
 	t.Parallel()
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "s1", Name: "api", Status: platform.ServiceStatusReadyToDeploy},
+			{ID: "s1", Name: "api", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")},
 		}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
 			{ID: "av-1", ServiceStackID: "s1", Status: platform.BuildStatusBuildFailed, Source: "GIT", Created: "2026-09-14T10:00:00Z"},
@@ -483,7 +484,7 @@ func TestImport_OverrideOnHealthyPasses(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "s1", Name: "api", Status: platform.ServiceStatusActive},
+			{ID: "s1", Name: "api", Status: platform.ReadServiceStatus("ACTIVE")},
 		}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
 			{ID: "av-1", ServiceStackID: "s1", Status: "ACTIVE", Created: "2026-05-05T10:00:00Z"},
@@ -493,7 +494,7 @@ func TestImport_OverrideOnHealthyPasses(t *testing.T) {
 			ProjectName: "myproject",
 			ServiceStacks: []platform.ImportedServiceStack{
 				{ID: "s1", Name: "api", Processes: []platform.Process{
-					{ID: "p-1", ActionName: "serviceStackImport", Status: serviceStatusRunning},
+					{ID: "p-1", ActionName: "serviceStackImport", Status: "RUNNING"},
 				}},
 			},
 		}).
@@ -516,7 +517,7 @@ func TestImport_AcknowledgedOverrideProceeds(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "s1", Name: "api", Status: platform.ServiceStatusReadyToDeploy},
+			{ID: "s1", Name: "api", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")},
 		}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
 			{ID: "av-1", ServiceStackID: "s1", Status: platform.BuildStatusBuildFailed, Created: "2026-05-05T10:00:00Z"},
@@ -526,7 +527,7 @@ func TestImport_AcknowledgedOverrideProceeds(t *testing.T) {
 			ProjectName: "myproject",
 			ServiceStacks: []platform.ImportedServiceStack{
 				{ID: "s1", Name: "api", Processes: []platform.Process{
-					{ID: "p-1", ActionName: "serviceStackImport", Status: serviceStatusRunning},
+					{ID: "p-1", ActionName: "serviceStackImport", Status: "RUNNING"},
 				}},
 			},
 		}).
@@ -553,8 +554,8 @@ func TestImport_PartialAckRejected(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "s1", Name: "api", Status: platform.ServiceStatusReadyToDeploy},
-			{ID: "s2", Name: "worker", Status: platform.ServiceStatusReadyToDeploy},
+			{ID: "s1", Name: "api", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")},
+			{ID: "s2", Name: "worker", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")},
 		}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
 			{ID: "av-1", ServiceStackID: "s1", Status: platform.BuildStatusBuildFailed, Created: "2026-05-05T10:00:00Z"},
@@ -589,7 +590,7 @@ func TestImport_AckOperationMismatchRejected(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "s1", Name: "api", Status: platform.ServiceStatusReadyToDeploy},
+			{ID: "s1", Name: "api", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")},
 		}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
 			{ID: "av-1", ServiceStackID: "s1", Status: platform.BuildStatusBuildFailed, Created: "2026-05-05T10:00:00Z"},
@@ -626,7 +627,7 @@ func TestImport_NonOverrideImportNotGated(t *testing.T) {
 			ProjectName: "myproject",
 			ServiceStacks: []platform.ImportedServiceStack{
 				{ID: "s2", Name: "newsvc", Processes: []platform.Process{
-					{ID: "p-1", ActionName: "serviceStackImport", Status: serviceStatusRunning},
+					{ID: "p-1", ActionName: "serviceStackImport", Status: "RUNNING"},
 				}},
 			},
 		}).
@@ -663,10 +664,10 @@ func TestImport_OverrideSteersTheGroupRecipe(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			mock := platform.NewMock().
-				WithServices([]platform.ServiceStack{{ID: "s1", Name: "api", Status: platform.ServiceStatusActive}}).
+				WithServices([]platform.ServiceStack{{ID: "s1", Name: "api", Status: platform.ReadServiceStatus("ACTIVE")}}).
 				WithAppVersionEvents([]platform.AppVersionEvent{{ID: "av-1", ServiceStackID: "s1", Status: "ACTIVE", Created: "2026-05-05T10:00:00Z"}}).
 				WithImportResult(&platform.ImportResult{ProjectID: "proj-1", ServiceStacks: []platform.ImportedServiceStack{
-					{ID: "s1", Name: "api", Processes: []platform.Process{{ID: "p-1", ActionName: "serviceStackImport", Status: serviceStatusRunning}}},
+					{ID: "s1", Name: "api", Processes: []platform.Process{{ID: "p-1", ActionName: "serviceStackImport", Status: "RUNNING"}}},
 				}}).
 				WithProcess(&platform.Process{ID: "p-1", Status: platform.ProcessStatusFinished})
 			var asked []string

@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
@@ -220,7 +221,7 @@ func projectEnvGetResponse(result *ops.DiscoverResult, projectScope bool) *EnvGe
 			Hostname:  s.Hostname,
 			ServiceID: s.ServiceID,
 			Type:      s.Type,
-			Status:    s.Status,
+			Status:    s.Status.String(),
 		}
 		resp.Envs = s.Envs
 		// Refs is the curated ${host_var} wiring menu ops.Discover computes

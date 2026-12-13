@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
@@ -50,7 +51,7 @@ var flipChangedAt = time.Date(2026, 10, 25, 8, 46, 0, 0, time.UTC)
 // flipMock is Filip's Shared vault: FLIP_GOOGLE_CLIENT_ID holds a placeholder.
 func flipMock() *platform.Mock {
 	return platform.NewMock().
-		WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: statusActive}}).
+		WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE")}}).
 		WithProjectEnv([]platform.ProjectEnvVar{{ID: "p-flip", Key: "FLIP_GOOGLE_CLIENT_ID", Content: "REDACTED", Sensitive: true, LastUpdate: flipChangedAt}})
 }
 
@@ -134,7 +135,7 @@ func TestEnvTool_Request_Replace_NeedsReplaceWhy(t *testing.T) {
 func TestEnvTool_Request_OpenAsk_AnswersAlreadyAsked(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().
-		WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: statusActive}})
+		WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE")}})
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
 	RegisterEnv(srv, mock, "proj-1", "", WithVaultAsks(t.TempDir()))
 

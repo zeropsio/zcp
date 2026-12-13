@@ -22,7 +22,7 @@ func TestStart_Success(t *testing.T) {
 
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: "STOPPED"},
+			{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("STOPPED")},
 		})
 
 	proc, err := Start(context.Background(), mock, "proj-1", "api")
@@ -42,7 +42,7 @@ func TestStop_Success(t *testing.T) {
 
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: "RUNNING"},
+			{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE")},
 		})
 
 	proc, svc, err := Stop(context.Background(), mock, "proj-1", "api")
@@ -62,7 +62,7 @@ func TestRestart_Success(t *testing.T) {
 
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: "RUNNING"},
+			{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE")},
 		})
 
 	proc, svc, err := Restart(context.Background(), mock, "proj-1", "api")
@@ -82,7 +82,7 @@ func TestStart_ServiceNotFound(t *testing.T) {
 
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: "RUNNING"},
+			{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE")},
 		})
 
 	_, err := Start(context.Background(), mock, "proj-1", "missing")
@@ -103,7 +103,7 @@ func TestScale_AllParams(t *testing.T) {
 
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: "RUNNING"},
+			{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE")},
 		})
 
 	result, err := Scale(context.Background(), mock, "proj-1", "api", ScaleParams{
@@ -136,7 +136,7 @@ func TestScale_NilProcess(t *testing.T) {
 
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: "RUNNING"},
+			{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE")},
 		})
 
 	// Default mock SetAutoscaling returns nil process
@@ -160,7 +160,7 @@ func TestScale_NoParams(t *testing.T) {
 
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: "RUNNING"},
+			{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE")},
 		})
 
 	_, err := Scale(context.Background(), mock, "proj-1", "api", ScaleParams{})
@@ -195,7 +195,7 @@ func TestScale_MinGtMax(t *testing.T) {
 
 			mock := platform.NewMock().
 				WithServices([]platform.ServiceStack{
-					{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: "RUNNING"},
+					{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE")},
 				})
 
 			_, err := Scale(context.Background(), mock, "proj-1", "api", tt.params)
@@ -218,7 +218,7 @@ func TestScale_StartCPU(t *testing.T) {
 
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: "RUNNING"},
+			{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE")},
 		})
 
 	result, err := Scale(context.Background(), mock, "proj-1", "api", ScaleParams{
@@ -283,7 +283,7 @@ func TestScale_MinFreeRamParams_Success(t *testing.T) {
 
 			mock := platform.NewMock().
 				WithServices([]platform.ServiceStack{
-					{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: "RUNNING"},
+					{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE")},
 				})
 
 			result, err := Scale(context.Background(), mock, "proj-1", "api", tt.params)
@@ -330,7 +330,7 @@ func TestScale_MinFreeCpuParams_Success(t *testing.T) {
 
 			mock := platform.NewMock().
 				WithServices([]platform.ServiceStack{
-					{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: "RUNNING"},
+					{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE")},
 				})
 
 			result, err := Scale(context.Background(), mock, "proj-1", "api", tt.params)
@@ -405,7 +405,7 @@ func TestScale_InvalidCPUMode(t *testing.T) {
 
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: "RUNNING"},
+			{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE")},
 		})
 
 	_, err := Scale(context.Background(), mock, "proj-1", "api", ScaleParams{
@@ -442,7 +442,7 @@ func TestScale_OmittedFieldsKeepTheServiceCurrentScaling(t *testing.T) {
 
 	client := &scaleCaptureClient{Mock: platform.NewMock().
 		WithServices([]platform.ServiceStack{{
-			ID: "svc-1", Name: "apidev", ProjectID: "proj-1", Status: "RUNNING",
+			ID: "svc-1", Name: "apidev", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"},
 			CustomAutoscaling: &platform.CustomAutoscaling{
 				CPUMode: dedicated, MinCPU: 2, MaxCPU: 4, StartCPUCoreCount: 2,
@@ -527,7 +527,7 @@ func TestScale_APartialScaleOnAServiceStillOnDefaultsSendsABodyThePlatformAccept
 			t.Parallel()
 			client := &scaleCaptureClient{Mock: platform.NewMock().
 				WithServices([]platform.ServiceStack{{
-					ID: "svc-1", Name: "vetsstage", ProjectID: "proj-1", Status: "RUNNING",
+					ID: "svc-1", Name: "vetsstage", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 					ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "java@21"},
 					CurrentAutoscaling:   defaults,
 					CustomAutoscaling:    tt.custom,
@@ -578,7 +578,7 @@ func TestScale_ARefusedMinAboveTheMaxTheServiceKeepsNamesBothValues(t *testing.T
 	refused.APICode = "invalidCustomAutoscalingValue"
 	client := &scaleCaptureClient{Mock: platform.NewMock().
 		WithServices([]platform.ServiceStack{{
-			ID: "svc-1", Name: "difydev", ProjectID: "proj-1", Status: "RUNNING",
+			ID: "svc-1", Name: "difydev", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "ubuntu/python@3.12"},
 			CustomAutoscaling: &platform.CustomAutoscaling{
 				MinCPU: 1, MaxCPU: 3, MinRAM: 4, MaxRAM: 6, MinDisk: 1, MaxDisk: 100,
@@ -609,7 +609,7 @@ func TestScale_ManagedServiceNeverSendsAContainerCount(t *testing.T) {
 
 	client := &scaleCaptureClient{Mock: platform.NewMock().
 		WithServices([]platform.ServiceStack{{
-			ID: "svc-db", Name: "db", ProjectID: "proj-1", Status: "RUNNING",
+			ID: "svc-db", Name: "db", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql@16"},
 			CustomAutoscaling: &platform.CustomAutoscaling{
 				MinCPU: 1, MaxCPU: 2, MinRAM: 0.25, MaxRAM: 2,
@@ -637,7 +637,7 @@ func TestReadBackScale_NamesEveryFieldThePlatformSetDifferently(t *testing.T) {
 	}
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{{
-			ID: "svc-1", Name: "webdev", ProjectID: "proj-1", Status: "RUNNING",
+			ID: "svc-1", Name: "webdev", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"},
 			CurrentAutoscaling:   effective,
 		}})
@@ -676,7 +676,7 @@ func TestReadBackScale_NothingClampedWhenTheServiceTookEveryValue(t *testing.T) 
 
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{{
-			ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: "RUNNING",
+			ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			CurrentAutoscaling: &platform.CustomAutoscaling{MinRAM: 0.5, MaxRAM: 2, HorizontalMinCount: 1, HorizontalMaxCount: 2},
 		}})
 
@@ -774,7 +774,7 @@ func TestScale_Pool_ZeroMinContainers_Accepted(t *testing.T) {
 				t.Parallel()
 				client := &scaleCaptureClient{Mock: platform.NewMock().
 					WithServices([]platform.ServiceStack{{
-						ID: "svc-pool", Name: "pool", ProjectID: "proj-1", Status: "RUNNING",
+						ID: "svc-pool", Name: "pool", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 						ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: poolType},
 					}})}
 
@@ -840,7 +840,7 @@ func TestScale_PoolMinContainersAboveZero_NoticeSaysUnresettable(t *testing.T) {
 			t.Parallel()
 			client := &scaleCaptureClient{Mock: platform.NewMock().
 				WithServices([]platform.ServiceStack{{
-					ID: "svc-pool", Name: "pool", ProjectID: "proj-1", Status: "RUNNING",
+					ID: "svc-pool", Name: "pool", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 					ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: tt.poolType},
 					CustomAutoscaling:    &platform.CustomAutoscaling{HorizontalMinCount: 0, HorizontalMaxCount: 4},
 				}})}
@@ -878,7 +878,7 @@ func TestScale_Box_ContainerCounts_Refused(t *testing.T) {
 			t.Parallel()
 			client := &scaleCaptureClient{Mock: platform.NewMock().
 				WithServices([]platform.ServiceStack{{
-					ID: "svc-box", Name: "box", ProjectID: "proj-1", Status: "RUNNING",
+					ID: "svc-box", Name: "box", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 					ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "ubuntu/zbox@1"},
 				}})}
 
@@ -904,7 +904,7 @@ func TestScale_Box_VerticalScaling_StillAllowed(t *testing.T) {
 
 	client := &scaleCaptureClient{Mock: platform.NewMock().
 		WithServices([]platform.ServiceStack{{
-			ID: "svc-box", Name: "box", ProjectID: "proj-1", Status: "RUNNING",
+			ID: "svc-box", Name: "box", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "ubuntu/zbox@1"},
 			CustomAutoscaling: &platform.CustomAutoscaling{
 				MinCPU: 2, MaxCPU: 2, MinRAM: 2, MaxRAM: 2, MinDisk: 10, MaxDisk: 10,
@@ -928,7 +928,7 @@ func TestScale_Pool_PartialScaleKeepsZeroMinContainers(t *testing.T) {
 
 	client := &scaleCaptureClient{Mock: platform.NewMock().
 		WithServices([]platform.ServiceStack{{
-			ID: "svc-pool", Name: "pool", ProjectID: "proj-1", Status: "RUNNING",
+			ID: "svc-pool", Name: "pool", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1"},
 			CustomAutoscaling: &platform.CustomAutoscaling{
 				MinCPU: 1, MaxCPU: 2, MinRAM: 0.5, MaxRAM: 2,
@@ -970,7 +970,7 @@ func TestScale_Box_ResizeNotice(t *testing.T) {
 			t.Parallel()
 			client := &scaleCaptureClient{Mock: platform.NewMock().
 				WithServices([]platform.ServiceStack{{
-					ID: "svc-1", Name: "svc", ProjectID: "proj-1", Status: "RUNNING",
+					ID: "svc-1", Name: "svc", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 					ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: tt.typeName},
 				}})}
 			result, err := Scale(context.Background(), client, "proj-1", "svc", tt.params)
@@ -994,7 +994,7 @@ func TestScale_PoolNotice_SaysWhatScaleDoesWithAHigherMax(t *testing.T) {
 	t.Parallel()
 	client := &scaleCaptureClient{Mock: platform.NewMock().
 		WithServices([]platform.ServiceStack{{
-			ID: "svc-pool", Name: "pool", ProjectID: "proj-1", Status: "RUNNING",
+			ID: "svc-pool", Name: "pool", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1"},
 			CustomAutoscaling:    &platform.CustomAutoscaling{HorizontalMinCount: 0, HorizontalMaxCount: 4},
 		}})}

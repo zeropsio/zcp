@@ -19,7 +19,7 @@ func TestDetectExistingProjectConflicts_NoOverlap(t *testing.T) {
 		[]string{"app", "worker"},
 		[]string{"db", "redis"},
 		[]platform.ServiceStack{
-			{Name: "different", Status: "ACTIVE"},
+			{Name: "different", Status: platform.ReadServiceStatus("ACTIVE")},
 		},
 	)
 	if len(conflicts) != 0 {
@@ -37,7 +37,7 @@ func TestDetectExistingProjectConflicts_PromotedHostnameMatch(t *testing.T) {
 		[]platform.ServiceStack{
 			{
 				Name:   "app",
-				Status: "ACTIVE",
+				Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{
 					ServiceStackTypeVersionName: "nodejs@22",
 				},
@@ -120,8 +120,8 @@ func TestDetectExistingProjectConflicts_TagsKind(t *testing.T) {
 		[]string{"app"},
 		[]string{"db"},
 		[]platform.ServiceStack{
-			{Name: "app", Status: "ACTIVE"},
-			{Name: "db", Status: "ACTIVE"},
+			{Name: "app", Status: platform.ReadServiceStatus("ACTIVE")},
+			{Name: "db", Status: platform.ReadServiceStatus("ACTIVE")},
 		},
 	)
 	kind := map[string]conflictKind{}

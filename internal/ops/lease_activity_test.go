@@ -972,7 +972,7 @@ func idleGroupFixture(t *testing.T, answers map[string]string) *leaseFixture {
 	t.Helper()
 	fx := newLeaseFixture(t)
 	pool := func(id, name string) platform.ServiceStack {
-		return platform.ServiceStack{ID: id, Name: name, Status: "ACTIVE",
+		return platform.ServiceStack{ID: id, Name: name, Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1", ServiceStackTypeCategoryName: "USER"}}
 	}
 	token := []platform.ServiceEnvVar{{Key: "API_TOKEN", Content: testPoolToken, Sensitive: true}}

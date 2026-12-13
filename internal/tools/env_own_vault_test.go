@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
@@ -28,12 +29,12 @@ const fenContainer = "zcp"
 // GIT_TOKEN and a VSCODE_PASSWORD of its own.
 func fenMock() *platform.Mock {
 	runtime := func(id, name string) platform.ServiceStack {
-		return platform.ServiceStack{ID: id, Name: name, ProjectID: "proj-1", Status: statusActive,
+		return platform.ServiceStack{ID: id, Name: name, ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"},
 			ActiveAppVersion:     &platform.ActiveAppVersionDigest{ID: "av-" + name}}
 	}
 	return platform.NewMock().
-		WithProject(&platform.Project{ID: "proj-1", Name: "Shop - Fen", Status: statusActive}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "Shop - Fen", Status: "ACTIVE"}).
 		WithServices([]platform.ServiceStack{runtime("svc-api", "api"), runtime("svc-zcp", fenContainer)}).
 		WithServiceEnv("svc-zcp", []platform.ServiceEnvVar{
 			{ID: "u-zcp-key", Key: "ZCP_API_KEY", Content: "k", Type: platform.ServiceEnvUser},

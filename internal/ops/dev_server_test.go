@@ -44,7 +44,7 @@ func mockClientWithServices(hostnames ...string) platform.Client {
 			ID:        "svc-" + h,
 			Name:      h, // Name IS the hostname on ServiceStack.
 			ProjectID: "p1",
-			Status:    "ACTIVE",
+			Status:    platform.ReadServiceStatus("ACTIVE"),
 		})
 	}
 	return platform.NewMock().
@@ -1135,7 +1135,7 @@ func TestDevServer_StartWhenTheServiceMaxRamIsAboveTheGrantedRam_JudgesAgainstTh
 	c := memoryContainer(4, 3, map[string]float64{"web": 2.5})
 	client := platform.NewMock().
 		WithProject(&platform.Project{ID: "p1", Name: "test"}).
-		WithServices([]platform.ServiceStack{{ID: "svc-appdev", Name: "appdev", ProjectID: "p1", Status: "ACTIVE",
+		WithServices([]platform.ServiceStack{{ID: "svc-appdev", Name: "appdev", ProjectID: "p1", Status: platform.ReadServiceStatus("ACTIVE"),
 			CustomAutoscaling: &platform.CustomAutoscaling{MaxRAM: 8}}})
 	if _, err := ExecuteDevServer(context.Background(), c, client, "p1",
 		DevServerParams{Action: "start", Hostname: "appdev", Name: "api"}); err != nil {
@@ -1178,8 +1178,8 @@ func TestDevServer_ADefaultAutoscaledService_IsJudgedAgainstItsAutoscalingMaxNot
 	// customAutoscaling.
 	client := platform.NewMock().
 		WithProject(&platform.Project{ID: "p1", Name: "test"}).
-		WithServices([]platform.ServiceStack{{ID: "svc-appdev", Name: "appdev", ProjectID: "p1", Status: "ACTIVE"}}).
-		WithService(&platform.ServiceStack{ID: "svc-appdev", Name: "appdev", ProjectID: "p1", Status: "ACTIVE",
+		WithServices([]platform.ServiceStack{{ID: "svc-appdev", Name: "appdev", ProjectID: "p1", Status: platform.ReadServiceStatus("ACTIVE")}}).
+		WithService(&platform.ServiceStack{ID: "svc-appdev", Name: "appdev", ProjectID: "p1", Status: platform.ReadServiceStatus("ACTIVE"),
 			CurrentAutoscaling: &platform.CustomAutoscaling{MinRAM: 0.5, MaxRAM: 6}})
 	if _, err := ExecuteDevServer(context.Background(), c, client, "p1",
 		DevServerParams{Action: "start", Hostname: "appdev", Name: "api"}); err != nil {

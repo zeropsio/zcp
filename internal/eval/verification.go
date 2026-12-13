@@ -542,12 +542,12 @@ func evaluateExpectedService(
 	var rows []RequiredCheck
 	if len(exp.Status) > 0 {
 		result := CheckFailed
-		if sliceContainsString(exp.Status, found.Status) {
+		if sliceContainsString(exp.Status, found.Status.String()) {
 			result = CheckPassed
 		}
 		rows = append(rows, RequiredCheck{
 			ID: expectedServiceRowID(exp.Hostname, "status"), Check: "service_status", Scope: exp.Hostname,
-			Result: result, Expected: fmt.Sprintf("%v", exp.Status), Observed: found.Status, ObservedAt: now, Source: "ListServicesDirect",
+			Result: result, Expected: fmt.Sprintf("%v", exp.Status), Observed: found.Status.String(), ObservedAt: now, Source: "ListServicesDirect",
 			Message: fmt.Sprintf("service %q status %q (want %v)", exp.Hostname, found.Status, exp.Status),
 		})
 	}

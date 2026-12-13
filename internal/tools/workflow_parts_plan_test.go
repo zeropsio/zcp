@@ -279,7 +279,7 @@ func submitPlanOverRepo(t *testing.T, route workflow.BootstrapRoute, dev, repo s
 	services := make([]platform.ServiceStack, 0, 1+len(stages))
 	for _, host := range append([]string{dev}, stages...) {
 		services = append(services, platform.ServiceStack{
-			ID: "svc-" + host, Name: host, Status: "ACTIVE",
+			ID: "svc-" + host, Name: host, Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "ubuntu/nodejs@22"},
 		})
 	}
@@ -337,7 +337,7 @@ func TestBootstrapPlan_InAMate_DevServicesHoldingOneRepository_PlannedAsOnePair(
 			services := make([]platform.ServiceStack, 0, 4)
 			for _, host := range []string{"boxdev", "boxstage", "hqdev", "hqstage"} {
 				services = append(services, platform.ServiceStack{
-					ID: "svc-" + host, Name: host, Status: "ACTIVE",
+					ID: "svc-" + host, Name: host, Status: platform.ReadServiceStatus("ACTIVE"),
 					ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "ubuntu/nodejs@22"},
 				})
 			}

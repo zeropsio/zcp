@@ -98,7 +98,7 @@ func TestLeaseStatus_LPBearerLive_AMateReadsTheLiveEnvAlone(t *testing.T) {
 	}{
 		{name: "the lease token", live: map[string]string{"devpool_LEASE_TOKEN": "live-lease"}, wantToken: "live-lease"},
 		{name: "none: refused naming the writer, never the env API", wantWords: []string{"devpool_LEASE_TOKEN", "when it creates a pool and at each of its starts"}, notWords: []string{"masked", "acquire"}},
-		{name: "literal on a pool with no deploy: no image yet", live: map[string]string{"devpool_LEASE_TOKEN": "${devpool_API_TOKEN}"}, status: platform.ServiceStatusReadyToDeploy, wantWords: []string{"no image yet"}},
+		{name: "literal on a pool with no deploy: no image yet", live: map[string]string{"devpool_LEASE_TOKEN": "${devpool_API_TOKEN}"}, status: "READY_TO_DEPLOY", wantWords: []string{"no image yet"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -107,7 +107,7 @@ func TestLeaseStatus_LPBearerLive_AMateReadsTheLiveEnvAlone(t *testing.T) {
 			if tc.status != "" {
 				mock := fx.deps.Client.(*platform.Mock)
 				services, _ := mock.ListServices(t.Context(), "p1")
-				services[0].Status = tc.status
+				services[0].Status = platform.ReadServiceStatus(tc.status)
 				mock.WithServices(services)
 			}
 			fx.deps.Env = func(key string) (string, bool) {

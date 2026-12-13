@@ -164,12 +164,12 @@ func TestPoolSweep_PSStray_ARunningPoolNoPartRecordsIsReadAsNotAPart(t *testing.
 		}
 	}
 	service := func(name, typ, status string) platform.ServiceStack {
-		return platform.ServiceStack{ID: name + "-id", Name: name, Status: status, ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: typ}}
+		return platform.ServiceStack{ID: name + "-id", Name: name, Status: platform.ReadServiceStatus(status), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: typ}}
 	}
 	services := []platform.ServiceStack{
-		service("apipool", "swarm@1", platform.ServiceStatusActive), service("shoppool", "swarm@1", platform.ServiceStatusActive),
-		service("cartpool", "swarm-vm@1", platform.ServiceStatusActive), service("spentpool", "swarm@1", platform.ServiceStatusStopped),
-		service("cartdev", "go@1.22", platform.ServiceStatusActive), service("apistage", "nodejs@24", platform.ServiceStatusActive),
+		service("apipool", "swarm@1", "ACTIVE"), service("shoppool", "swarm@1", "ACTIVE"),
+		service("cartpool", "swarm-vm@1", "ACTIVE"), service("spentpool", "swarm@1", "STOPPED"),
+		service("cartdev", "go@1.22", "ACTIVE"), service("apistage", "nodejs@24", "ACTIVE"),
 	}
 	running, _, strays, err := readSweepPools(devGitDeps{stateDir: dir}, services)
 	if err != nil {
@@ -193,7 +193,7 @@ func TestMateRuns_PSRuns_ASleepingPoolsLeasesRunAsleep(t *testing.T) {
 	}}
 	pool := func(status string) platform.ServiceStack {
 		svc := runsTestService("webpool", 4003, "v-pool")
-		svc.Status = status
+		svc.Status = platform.ReadServiceStatus(status)
 		return svc
 	}
 	start := platform.Process{ID: "start", ActionName: "stack.start", Status: platform.ProcessStatusRunning,
@@ -203,11 +203,11 @@ func TestMateRuns_PSRuns_ASleepingPoolsLeasesRunAsleep(t *testing.T) {
 		read mateRunsRead
 		want string
 	}{
-		{"a stopped pool", mateRunsRead{services: []platform.ServiceStack{pool(platform.ServiceStatusStopped)}},
+		{"a stopped pool", mateRunsRead{services: []platform.ServiceStack{pool("STOPPED")}},
 			`[{"slot":"dev","repo":"app","part":"webstage","host":"webpool-3","branch":"feature/cart","commit":null,"address":"https://webpool-1df2-4003.prg1.zerops.app","state":"asleep"}]`},
-		{"a pool a start runs on", mateRunsRead{services: []platform.ServiceStack{pool(platform.ServiceStatusStopped)}, processes: []platform.Process{start}},
+		{"a pool a start runs on", mateRunsRead{services: []platform.ServiceStack{pool("STOPPED")}, processes: []platform.Process{start}},
 			`[{"slot":"dev","repo":"app","part":"webstage","host":"webpool-3","branch":"feature/cart","commit":null,"address":"https://webpool-1df2-4003.prg1.zerops.app","state":"waking"}]`},
-		{"a running pool", mateRunsRead{services: []platform.ServiceStack{pool(platform.ServiceStatusActive)}},
+		{"a running pool", mateRunsRead{services: []platform.ServiceStack{pool("ACTIVE")}},
 			`[{"slot":"dev","repo":"app","part":"webstage","host":"webpool-3","branch":"feature/cart","commit":null,"state":"asleep"}]`},
 	} {
 		tc.read.metas, tc.read.copies = []*workflow.ServiceMeta{web}, copies

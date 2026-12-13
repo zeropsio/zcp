@@ -470,7 +470,7 @@ func standupFurtherDevService(sp *standupPair, ds *standupDevServiceRun) standup
 func standupSkippedService(s workflow.MateTierSkip, svc *platform.ServiceStack) standupService {
 	out := standupService{Hostname: s.Hostname, Status: "not in this project"}
 	if svc != nil {
-		out.Status = svc.Status
+		out.Status = svc.Status.String()
 	}
 	switch s.Reason {
 	case workflow.MateTierSkipManaged:

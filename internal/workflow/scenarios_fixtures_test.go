@@ -18,6 +18,7 @@ package workflow
 import (
 	"time"
 
+	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
@@ -78,7 +79,7 @@ func idleGoldenScenarios() []goldenScenario {
 						Hostname:     "appdev",
 						TypeVersion:  "nodejs@22",
 						RuntimeClass: topology.RuntimeDynamic,
-						Status:       "ACTIVE",
+						Status:       platform.ReadServiceStatus("ACTIVE"),
 					},
 				},
 			},
@@ -158,7 +159,7 @@ func bootstrapGoldenScenarios() []goldenScenario {
 						Hostname:     "appdev",
 						TypeVersion:  "nodejs@22",
 						RuntimeClass: topology.RuntimeDynamic,
-						Status:       "ACTIVE",
+						Status:       platform.ReadServiceStatus("ACTIVE"),
 						Bootstrapped: true,
 					},
 				},
@@ -218,13 +219,13 @@ func bootstrapGoldenScenarios() []goldenScenario {
 						Hostname:     "appdev",
 						TypeVersion:  "nodejs@22",
 						RuntimeClass: topology.RuntimeDynamic,
-						Status:       "ACTIVE",
+						Status:       platform.ReadServiceStatus("ACTIVE"),
 					},
 					{
 						Hostname:     "appstage",
 						TypeVersion:  "nodejs@22",
 						RuntimeClass: topology.RuntimeDynamic,
-						Status:       "ACTIVE",
+						Status:       platform.ReadServiceStatus("ACTIVE"),
 					},
 				},
 			},
@@ -244,7 +245,7 @@ func bootstrapGoldenScenarios() []goldenScenario {
 						Hostname:     "appdev",
 						TypeVersion:  "nodejs@22",
 						RuntimeClass: topology.RuntimeDynamic,
-						Status:       "ACTIVE",
+						Status:       platform.ReadServiceStatus("ACTIVE"),
 						Bootstrapped: true,
 					},
 				},
@@ -997,7 +998,7 @@ func fixSnapPool(hostname, typeVersion string) ServiceSnapshot {
 		Hostname:     hostname,
 		TypeVersion:  typeVersion,
 		RuntimeClass: topology.RuntimePool,
-		Status:       "ACTIVE",
+		Status:       platform.ReadServiceStatus("ACTIVE"),
 	}
 }
 

@@ -279,7 +279,7 @@ func startPoolAndWait(ctx context.Context, d LeaseDeps, id string) (*platform.Se
 		switch {
 		case err == nil && svc != nil && svc.IsLive():
 			return svc, nil
-		case err == nil && svc != nil && svc.Status == platform.ServiceStatusStopped && !started:
+		case err == nil && svc != nil && svc.Status.Is(platform.ServiceStatusStopped) && !started:
 			if _, err := d.Client.StartService(ctx, id); err != nil {
 				return nil, fmt.Errorf("its start was refused (%w)", err)
 			}
@@ -292,7 +292,7 @@ func startPoolAndWait(ctx context.Context, d LeaseDeps, id string) (*platform.Se
 			}
 			status := "unread"
 			if svc != nil {
-				status = svc.Status
+				status = svc.Status.String()
 			}
 			return nil, fmt.Errorf("its service was still %s after %s", status, poolWakeWait)
 		case <-time.After(poolWakeEvery):
@@ -369,10 +369,10 @@ func SleepPool(ctx context.Context, d LeaseDeps, svc *platform.ServiceStack, qui
 				}
 			}
 			pool, readErr := d.Client.GetService(ctx, svc.ID)
-			if readErr != nil || pool == nil || pool.Status != platform.ServiceStatusStopped {
+			if readErr != nil || pool == nil || !pool.Status.Is(platform.ServiceStatusStopped) {
 				state := "could not be read"
 				if readErr == nil && pool != nil {
-					state = "reads " + pool.Status
+					state = "reads " + pool.Status.String()
 				}
 				slept = PoolSlept{Why: fmt.Sprintf("its stop %s was not seen to end (%v) and the pool %s, so its leases stay unmounted", process.ID, err, state)}
 			}

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
@@ -43,13 +44,13 @@ func poolPartPair(part, stageType, setup string) []ServiceSnapshot {
 	pool, stage := part+"pool", part+"stage"
 	return []ServiceSnapshot{
 		{
-			Hostname: pool, TypeVersion: "swarm@1", RuntimeClass: topology.RuntimePool, Status: StatusActive,
+			Hostname: pool, TypeVersion: "swarm@1", RuntimeClass: topology.RuntimePool, Status: platform.ReadServiceStatus("ACTIVE"),
 			DevIsPool: true, Bootstrapped: true, Deployed: true,
 			Stages:          []topology.StageRef{{Hostname: stage, SetupName: setup}},
 			CloseDeployMode: topology.CloseModeUnset, GitPushState: topology.GitPushConfigured, HQRepo: "noola",
 		},
 		{
-			Hostname: stage, TypeVersion: stageType, RuntimeClass: topology.RuntimeClassFor(stageType), Status: "READY_TO_DEPLOY",
+			Hostname: stage, TypeVersion: stageType, RuntimeClass: topology.RuntimeClassFor(stageType), Status: platform.ReadServiceStatus("READY_TO_DEPLOY"),
 			Mode: topology.ModeStage, Bootstrapped: true, SetupName: setup,
 			CloseDeployMode: topology.CloseModeUnset, GitPushState: topology.GitPushConfigured,
 			RemoteURL: "https://mate-hq.zerops.io/git/m1VrZPJlSnAmnYAvfuEZEg/14031c2a-152a-41c7-b637-67a627692e48/noola.git",

@@ -180,6 +180,6 @@ func (a *revealApp) Environments(ctx context.Context) (AppEnvironments, error) {
 
 func revealTestApp() *revealApp {
 	app := newTestApp()
-	app.services["pProd"] = append(app.services["pProd"], platform.ServiceStack{ID: "sDb", Name: "db", Status: platform.ServiceStatusActive})
+	app.services["pProd"] = append(app.services["pProd"], platform.ServiceStack{ID: "sDb", Name: "db", Status: platform.ReadServiceStatus("ACTIVE")})
 	return &revealApp{testApp: app}
 }

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/topology"
@@ -126,7 +127,7 @@ func handleAdoptLocal(ctx context.Context, client platform.Client, projectID, st
 		// but write defensively in case an upgrade path leaves it stale.
 		m.CloseDeployMode = topology.CloseModeUnset
 		m.CloseDeployModeConfirmed = false
-		if target.Status == workflow.StatusActive && target.HasDeployedCode() && m.FirstDeployedAt == "" {
+		if target.Status.Is(platform.ServiceStatusActive) && target.HasDeployedCode() && m.FirstDeployedAt == "" {
 			m.FirstDeployedAt = time.Now().UTC().Format(time.RFC3339)
 		}
 		return nil

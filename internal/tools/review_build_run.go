@@ -783,7 +783,7 @@ func (r *previewRun) adopt(ctx context.Context, part *previewPart, svc *platform
 	if err != nil || found.seen != seenActive || !r.checkedAlike(ctx, part, svc.ID, found.id) {
 		return previewAdopted{}, false
 	}
-	if read.Status == platform.ServiceStatusStopped {
+	if read.Status.Is(platform.ServiceStatusStopped) {
 		if _, started := r.start(ctx, part, read.ID); !started {
 			return previewAdopted{}, false
 		}
@@ -869,7 +869,7 @@ func (r *previewRun) submit(ctx context.Context, part *previewPart) (previewSeen
 			return part.wait(submitUnasked, "could not close the preview's subdomain before the stage check: "+previewReason(err.Error())), nil
 		}
 	}
-	if part.svc.Status == platform.ServiceStatusStopped {
+	if part.svc.Status.Is(platform.ServiceStatusStopped) {
 		if seen, started := r.start(ctx, part, part.svc.ID); !started {
 			return seen, nil
 		}

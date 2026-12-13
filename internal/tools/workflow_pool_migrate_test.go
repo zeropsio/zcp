@@ -160,7 +160,7 @@ func poolMigrateRuntime(hostname, id string) platform.ServiceStack {
 			ServiceStackTypeVersionName:  "nodejs@22",
 			ServiceStackTypeCategoryName: "USER",
 		},
-		Status: "ACTIVE",
+		Status: platform.ReadServiceStatus("ACTIVE"),
 		CustomAutoscaling: &platform.CustomAutoscaling{
 			HorizontalMinCount: 1, HorizontalMaxCount: 1,
 			CPUMode: "SHARED", MinCPU: 1, MaxCPU: 4,
@@ -177,7 +177,7 @@ func poolMigratePool(hostname, id string) platform.ServiceStack {
 			ServiceStackTypeVersionName:  "swarm@1",
 			ServiceStackTypeCategoryName: "USER",
 		},
-		Status: "ACTIVE",
+		Status: platform.ReadServiceStatus("ACTIVE"),
 	}
 }
 

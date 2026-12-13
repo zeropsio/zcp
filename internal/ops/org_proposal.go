@@ -315,7 +315,7 @@ func (p *orgProject) ownService(ref string) (*platform.ServiceStack, error) {
 
 // serviceActionFits refuses an action the service's state makes pointless.
 func serviceActionFits(kind string, s *platform.ServiceStack, project string) error {
-	stopped := s.Status == platform.ServiceStatusStopped
+	stopped := s.Status.Is(platform.ServiceStatusStopped)
 	running := s.IsLive()
 	switch {
 	case kind == ProposalServiceStart && running:

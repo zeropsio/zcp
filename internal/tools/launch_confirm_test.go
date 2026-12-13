@@ -56,7 +56,7 @@ func TestConfirmProduction_DeletesStageAndStamps(t *testing.T) {
 	seedConfirmState(t, stateDir, topology.LaunchStatusLaunched, time.Time{})
 	stageClient := stagedSourceClient()
 	m := platform.NewMockProjectAdminClient().
-		WithServices([]platform.ServiceStack{{ID: "svc-prod-app", Name: "app", Status: "ACTIVE"}}).
+		WithServices([]platform.ServiceStack{{ID: "svc-prod-app", Name: "app", Status: platform.ReadServiceStatus("ACTIVE")}}).
 		WithIntegrationTokens([]platform.IntegrationTokenInfo{
 			{ID: "tok-1", Name: "zcp-launch-myapp-prod", CanCreateProjects: true, ProjectIDs: []string{"prod-proj-123"}},
 			{ID: "tok-2", Name: "unrelated", CanCreateProjects: false},
@@ -110,7 +110,7 @@ func TestConfirmProduction_RequiresAck(t *testing.T) {
 	seedConfirmState(t, stateDir, topology.LaunchStatusLaunched, time.Time{})
 	stageClient := stagedSourceClient()
 	m := platform.NewMockProjectAdminClient().
-		WithServices([]platform.ServiceStack{{ID: "svc-prod-app", Name: "app", Status: "ACTIVE"}})
+		WithServices([]platform.ServiceStack{{ID: "svc-prod-app", Name: "app", Status: platform.ReadServiceStatus("ACTIVE")}})
 	captureAdminFactory(t, m)
 
 	result, _, err := handleLaunchConfirmProduction(context.Background(), "src-proj", stageClient, confirmInput(false), stateDir, "")
@@ -161,7 +161,7 @@ func TestConfirmProduction_AlreadyClosed_Idempotent(t *testing.T) {
 	closedAt := time.Date(2026, 6, 11, 10, 0, 0, 0, time.UTC)
 	seedConfirmState(t, stateDir, topology.LaunchStatusLaunched, closedAt)
 	stageClient := platform.NewMock().WithServices([]platform.ServiceStack{
-		{ID: "svc-dev", Name: "appdev", Status: "ACTIVE"},
+		{ID: "svc-dev", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE")},
 	})
 
 	result, _, err := handleLaunchConfirmProduction(context.Background(), "src-proj", stageClient, confirmInput(true), stateDir, "")
@@ -187,7 +187,7 @@ func TestProdOps_AfterClose_LifecycleMessage(t *testing.T) {
 	seedConfirmState(t, stateDir, topology.LaunchStatusLaunched, closedAt)
 	// Stage deleted at close — the dev service carries no token.
 	stageClient := platform.NewMock().WithServices([]platform.ServiceStack{
-		{ID: "svc-dev", Name: "appdev", Status: "ACTIVE"},
+		{ID: "svc-dev", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE")},
 	})
 
 	result, _, _ := handleLaunchProdOps(context.Background(), "src-proj", stageClient, nil, WorkflowInput{

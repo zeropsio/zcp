@@ -45,7 +45,7 @@ func subdomainRecipeClient() *platform.Mock {
 	services := []platform.ServiceStack{
 		liveRuntime("svc-appdev", "appdev", "nodejs@22"),
 		liveRuntime("svc-appstage", "appstage", "nodejs@22"),
-		{ID: "svc-db", Name: "db", Status: "ACTIVE", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql:single@18", ServiceStackTypeCategoryName: "USER"}},
+		{ID: "svc-db", Name: "db", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql:single@18", ServiceStackTypeCategoryName: "USER"}},
 		runner,
 	}
 	return platform.NewMock().

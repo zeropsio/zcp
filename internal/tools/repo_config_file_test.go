@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/zeropsio/zcp/internal/auth"
 	"github.com/zeropsio/zcp/internal/knowledge"
 	"github.com/zeropsio/zcp/internal/ops"
@@ -47,7 +48,7 @@ func TestRepoConfigFile_AnAgentIsOnlyEverToldTheReposOwnConfigFileName(t *testin
 			mock := platform.NewMock().
 				WithProject(&platform.Project{ID: "proj1", Name: "weather"}).
 				WithServices([]platform.ServiceStack{{
-					ID: "svc-appdev", Name: "appdev", Status: "ACTIVE",
+					ID: "svc-appdev", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE"),
 					ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"},
 				}})
 			repos := &partsRepos{out: map[string]string{
@@ -155,15 +156,15 @@ func TestRepoConfigFile_ABuildFailureAndTheDiscoverEnvSource_NameTheReposOwnConf
 
 			buildSvcID := "build-svc-1"
 			mock := platform.NewMock().
-				WithProject(&platform.Project{ID: "proj-1", Name: "p", Status: statusActive}).
+				WithProject(&platform.Project{ID: "proj-1", Name: "p", Status: "ACTIVE"}).
 				WithServices([]platform.ServiceStack{{
-					ID: "svc-1", Name: "app", Status: statusActive,
+					ID: "svc-1", Name: "app", Status: platform.ReadServiceStatus("ACTIVE"),
 					ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"},
 					ActiveAppVersion:     &platform.ActiveAppVersionDigest{ID: "av-0"},
 				}}).
 				WithAppVersionUserData("av-0", []platform.ServiceEnvVar{{Key: "FOO", Content: "fromyaml", Type: platform.ServiceEnvUser}}).
 				WithAppVersionEvents([]platform.AppVersionEvent{{
-					ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: statusBuildFailed, Sequence: 1,
+					ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: platform.BuildStatusBuildFailed, Sequence: 1,
 					Build: &platform.BuildInfo{ServiceStackID: &buildSvcID},
 				}}).
 				WithLogAccess(&platform.LogAccess{URL: "https://log.example.com/logs"})
@@ -223,13 +224,13 @@ func TestRepoConfigFile_ADeployReplyKeepsBuildLogsAndErrorsAsWritten(t *testing.
 		engine.RecordRepoConfigFile("app", "zerops.yml")
 		buildSvcID := "build-svc-1"
 		mock := platform.NewMock().
-			WithProject(&platform.Project{ID: "proj-1", Name: "p", Status: statusActive}).
+			WithProject(&platform.Project{ID: "proj-1", Name: "p", Status: "ACTIVE"}).
 			WithServices([]platform.ServiceStack{{
-				ID: "svc-1", Name: "app", Status: statusActive,
+				ID: "svc-1", Name: "app", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"},
 			}}).
 			WithAppVersionEvents([]platform.AppVersionEvent{{
-				ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: statusBuildFailed, Sequence: 1,
+				ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: platform.BuildStatusBuildFailed, Sequence: 1,
 				Build: &platform.BuildInfo{ServiceStackID: &buildSvcID},
 			}}).
 			WithLogAccess(&platform.LogAccess{URL: "https://log.example.com/logs"})
@@ -257,7 +258,7 @@ func TestRepoConfigFile_ADeployReplyKeepsBuildLogsAndErrorsAsWritten(t *testing.
 		// The branch carries a control byte so the raw fetch fails on its URL
 		// before any network call; the error still names that URL.
 		mock := platform.NewMock().
-			WithServices([]platform.ServiceStack{{ID: "s1", Name: "api", Status: platform.ServiceStatusReadyToDeploy}}).
+			WithServices([]platform.ServiceStack{{ID: "s1", Name: "api", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")}}).
 			WithServiceAppVersions("s1", []platform.AppVersionEvent{{
 				ID: "av-2", ServiceStackID: "s1", Status: platform.BuildStatusDeployFailed, Source: "GIT", Sequence: 2,
 				PublicGitSource: &platform.AppVersionGitSource{GitURL: "https://github.com/o/r", BranchName: "main\x7f"},
@@ -300,13 +301,13 @@ func TestRepoConfigFile_ADeployNamesTheConfigFileItDeploysFrom(t *testing.T) {
 
 				buildSvcID := "build-svc-1"
 				mock := platform.NewMock().
-					WithProject(&platform.Project{ID: "proj-1", Name: "p", Status: statusActive}).
+					WithProject(&platform.Project{ID: "proj-1", Name: "p", Status: "ACTIVE"}).
 					WithServices([]platform.ServiceStack{{
-						ID: "svc-1", Name: "app", Status: statusActive,
+						ID: "svc-1", Name: "app", Status: platform.ReadServiceStatus("ACTIVE"),
 						ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"},
 					}}).
 					WithAppVersionEvents([]platform.AppVersionEvent{{
-						ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: statusBuildFailed, Sequence: 1,
+						ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: platform.BuildStatusBuildFailed, Sequence: 1,
 						Build: &platform.BuildInfo{ServiceStackID: &buildSvcID},
 					}}).
 					WithLogAccess(&platform.LogAccess{URL: "https://log.example.com/logs"})

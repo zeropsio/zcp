@@ -13,8 +13,8 @@ func TestMigrateAtMateStart_MSPoolBearers_EachPoolOnceAndNoOtherService(t *testi
 	t.Parallel()
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "svc-pool", Name: "devpool", Status: "ACTIVE", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1"}},
-			{ID: "svc-api", Name: "api", Status: "ACTIVE", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
+			{ID: "svc-pool", Name: "devpool", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1"}},
+			{ID: "svc-api", Name: "api", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
 		}).
 		WithServiceEnv("svc-zcp", nil).
 		WithProcess(&platform.Process{ID: "proc-envset-svc-zcp", Status: platform.ProcessStatusFinished})

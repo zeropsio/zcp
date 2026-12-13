@@ -16,9 +16,9 @@ ZCP transformed the recipe import.yml for local mode:
 - Services declaring `zeropsSetup: dev` were dropped (your CWD replaces them).
 - The remaining stage runtime keeps `buildFromGit` — Zerops API requires it whenever `zeropsSetup` is set.
 
-Submit the YAML you see in the guide via `zerops_import` as-is. After Zerops pulls upstream code via `buildFromGit`, the stage runtime is RUNNING with the recipe's reference build. Subdomain becomes live within 1-2 minutes; you can hit it to verify the recipe before any local edits.
+Submit the YAML you see in the guide via `zerops_import` as-is. After Zerops pulls upstream code via `buildFromGit`, the stage runtime is ACTIVE with the recipe's reference build. Subdomain becomes live within 1-2 minutes; you can hit it to verify the recipe before any local edits.
 
-### After services are RUNNING
+### After services are ACTIVE
 
 ```
 1. zerops_env action="get" project=true       # surface the project vault

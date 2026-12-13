@@ -14,7 +14,7 @@ import (
 
 // cacheService is a Valkey the Mate adds to its project after the group's
 // recipe landed on main.
-var cacheService = platform.ServiceStack{ID: "svc-cache", Name: "cache", Status: "ACTIVE", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "valkey:single@7.2", ServiceStackTypeCategoryName: "USER"}}
+var cacheService = platform.ServiceStack{ID: "svc-cache", Name: "cache", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "valkey:single@7.2", ServiceStackTypeCategoryName: "USER"}}
 
 // tierEntryType is the type a tier's entry for host writes, "" when the
 // tier names no host.
@@ -181,7 +181,7 @@ func TestGroupRecipeService_DatabaseAndCache_EachProposedInTurn(t *testing.T) {
 }
 
 // searchService is a Meilisearch the Mate adds beside the cache.
-var searchService = platform.ServiceStack{ID: "svc-search", Name: "search", Status: "ACTIVE",
+var searchService = platform.ServiceStack{ID: "svc-search", Name: "search", Status: platform.ReadServiceStatus("ACTIVE"),
 	ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "meilisearch:single@1.44", ServiceStackTypeCategoryName: "USER"},
 	CustomAutoscaling:    &platform.CustomAutoscaling{CPUMode: "SHARED", MinCPU: 1, MaxCPU: 8, MinRAM: 2, MaxRAM: 48, MinFreeRAMGB: 0.5}}
 

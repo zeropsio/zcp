@@ -21,6 +21,8 @@ import (
 	"testing/synctest"
 	"time"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/hq/hqtest"
 	"github.com/zeropsio/zcp/internal/ops"
@@ -28,7 +30,6 @@ import (
 	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
-	"gopkg.in/yaml.v3"
 )
 
 func reviewTestProcess(name, status string) platform.Process {
@@ -759,7 +760,7 @@ var previewTestVersion = ops.AppVersionName(previewCandidateName("build-1", hqte
 
 // previewTestMain is apistage, the part's main's preview.
 func previewTestMain() platform.ServiceStack {
-	return platform.ServiceStack{ID: "main", Name: "apistage", ProjectID: "project", Status: platform.ServiceStatusActive,
+	return platform.ServiceStack{ID: "main", Name: "apistage", ProjectID: "project", Status: platform.ReadServiceStatus("ACTIVE"),
 		Ports: []platform.Port{{Port: 80, Scheme: "http"}}, ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}}
 }
 
@@ -1150,7 +1151,7 @@ func (p previewStopping) GetService(ctx context.Context, id string) (*platform.S
 		return svc, err
 	}
 	out := *svc
-	out.Status = p.status
+	out.Status = platform.ReadServiceStatus(p.status)
 	return &out, nil
 }
 
@@ -1182,7 +1183,7 @@ func TestPreviewPass_RBSettle_ASubmitWaitsOutThePreviewsStop(t *testing.T) {
 			t.Parallel()
 			d := previewTestDeps(t)
 			preview := previewTestPreview()
-			preview.Status = platform.ServiceStatusActive
+			preview.Status = platform.ReadServiceStatus("ACTIVE")
 			live := slices.Clone(tc.live)
 			for i := range live {
 				live[i].ServiceStacks = []platform.ServiceStackRef{{ID: preview.ID}}
@@ -1193,7 +1194,7 @@ func TestPreviewPass_RBSettle_ASubmitWaitsOutThePreviewsStop(t *testing.T) {
 				mock.WithProcess(&tc.answered[i])
 			}
 			project := &previewProject{Mock: mock}
-			d.client = previewStopping{previewProject: project, status: platform.ServiceStatusStopped, read: &atomic.Bool{}}
+			d.client = previewStopping{previewProject: project, status: "STOPPED", read: &atomic.Bool{}}
 			report := previewReport{hq: previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
 				_, reply := previewAnswerProgress(t, req)
 				return reply, nil
@@ -1402,7 +1403,7 @@ func (p *previewProject) update(ctx context.Context, id string, change func(*pla
 // serve makes version the active one of the service with id.
 func (p *previewProject) serve(ctx context.Context, id, version string) {
 	p.update(ctx, id, func(svc *platform.ServiceStack) {
-		svc.Status, svc.ActiveAppVersion = platform.ServiceStatusActive, &platform.ActiveAppVersionDigest{ID: version}
+		svc.Status, svc.ActiveAppVersion = platform.ReadServiceStatus("ACTIVE"), &platform.ActiveAppVersionDigest{ID: version}
 	})
 }
 
@@ -1428,7 +1429,7 @@ func (p *previewProject) ImportServices(ctx context.Context, projectID, content 
 			continue
 		}
 		made := platform.ServiceStack{ID: id, Name: svc.Hostname, ProjectID: projectID,
-			Status: platform.ServiceStatusReadyToDeploy, ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: svc.Type}}
+			Status: platform.ReadServiceStatus("READY_TO_DEPLOY"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: svc.Type}}
 		if p.lost {
 			p.withheld = append(p.withheld, made)
 		} else {
@@ -1449,7 +1450,7 @@ func (p *previewProject) ImportServices(ctx context.Context, projectID, content 
 
 func (p *previewProject) StartService(ctx context.Context, id string) (*platform.Process, error) {
 	p.record("start " + id)
-	p.update(ctx, id, func(svc *platform.ServiceStack) { svc.Status = platform.ServiceStatusActive })
+	p.update(ctx, id, func(svc *platform.ServiceStack) { svc.Status = platform.ReadServiceStatus("ACTIVE") })
 	process := &platform.Process{ID: "start-" + id, ActionName: "start", Status: platform.ProcessStatusFinished}
 	p.WithProcess(process)
 	return process, nil
@@ -2076,10 +2077,10 @@ func TestReviewStage_RBCurrent_ActiveVersion_ProbesWithoutRebuilding(t *testing.
 			binding := previewTestBinding()
 			binding.http = tc.http
 			service := previewTestPreview()
-			service.Status, service.SubdomainAccess, service.Ports = "STOPPED", tc.http, nil
+			service.Status, service.SubdomainAccess, service.Ports = platform.ReadServiceStatus("STOPPED"), tc.http, nil
 			service.ActiveAppVersion = &platform.ActiveAppVersionDigest{ID: "version"}
 			if tc.live {
-				service.Status = "ACTIVE"
+				service.Status = platform.ReadServiceStatus("ACTIVE")
 			}
 			if tc.http {
 				service.Ports = []platform.Port{{Port: 80, Scheme: "http"}}
@@ -2396,7 +2397,7 @@ func TestPreviewStage_RBAdoptSettle_AnAcceptWaitsOutTheStopBeforeItAdopts(t *tes
 	d := previewTestDeps(t)
 	service := previewTestPreview()
 	service.Ports = nil
-	service.Status = platform.ServiceStatusActive
+	service.Status = platform.ReadServiceStatus("ACTIVE")
 	service.ActiveAppVersion = &platform.ActiveAppVersionDigest{ID: "checked"}
 	stop := platform.Process{ID: "stop-1", ActionName: "stack.stop", Status: platform.ProcessStatusRunning, Created: time.Now().Add(-time.Second).Format(time.RFC3339Nano),
 		ServiceStacks: []platform.ServiceStackRef{{ID: service.ID}}}
@@ -2408,7 +2409,7 @@ func TestPreviewStage_RBAdoptSettle_AnAcceptWaitsOutTheStopBeforeItAdopts(t *tes
 		WithProjectProcesses([]platform.Process{stop}).WithProcess(&ended).
 		WithError("CreateAppVersion", errors.New("must not create a version"))
 	project := &previewProject{Mock: mock}
-	d.client = previewStopEnding{previewStopping{previewProject: project, status: platform.ServiceStatusStopped, read: &atomic.Bool{}}}
+	d.client = previewStopEnding{previewStopping{previewProject: project, status: "STOPPED", read: &atomic.Bool{}}}
 	var mu sync.Mutex
 	var first []hq.PreviewBuildStep
 	report := previewReport{hq: previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
@@ -2477,7 +2478,7 @@ func TestPreviewStage_RBAdoptSetup_AnAcceptBuildsAgainWhenTheCheckedWiringMoved(
 			service.Ports = nil
 			service.ActiveAppVersion = &platform.ActiveAppVersionDigest{ID: "checked"}
 			called := func(port int) platform.ServiceStack {
-				return platform.ServiceStack{ID: "other", Name: "otherstage", ProjectID: "project", Status: platform.ServiceStatusActive,
+				return platform.ServiceStack{ID: "other", Name: "otherstage", ProjectID: "project", Status: platform.ReadServiceStatus("ACTIVE"),
 					Ports: []platform.Port{{Port: port, Scheme: "http"}}, ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}}
 			}
 			previewTestServices(d.client.(*platform.Mock), service, called(tc.acceptPort)).
@@ -2668,7 +2669,7 @@ func (s *previewPublicStage) BuildAndDeployAppVersion(_ context.Context, id, _, 
 	if s.service.ActiveAppVersion != nil && s.service.ActiveAppVersion.ID == id {
 		return nil, errors.New("the candidate is already active")
 	}
-	s.service.Status, s.service.Ports = platform.ServiceStatusActive, s.ports
+	s.service.Status, s.service.Ports = platform.ReadServiceStatus("ACTIVE"), s.ports
 	s.service.ActiveAppVersion = &platform.ActiveAppVersionDigest{ID: id}
 	process := reviewTestProcess(cmp.Or(s.version, previewTestVersion), platform.ProcessStatusFinished)
 	process.AppVersion.ID = id
@@ -3815,22 +3816,22 @@ func TestPreviewRun_RBWired_EachPoolNamesThePartAsTheChangeRunsIt(t *testing.T) 
 	}
 }
 
-// witness: internal/tools/review_build_run.go | if part.svc.Status == platform.ServiceStatusStopped { → if false {
+// witness: internal/tools/review_build_run.go | if part.svc.Status.Is(platform.ServiceStatusStopped) { → if false {
 func TestPreviewPass_RBStarted_AStoppedPreviewStartsBeforeItsSubmit(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		status string
 		want   []string
 	}{
-		{platform.ServiceStatusStopped, []string{"start preview", "submit preview"}},
-		{platform.ServiceStatusActive, []string{"submit preview"}},
-		{platform.ServiceStatusReadyToDeploy, []string{"submit preview"}},
+		{"STOPPED", []string{"start preview", "submit preview"}},
+		{"ACTIVE", []string{"submit preview"}},
+		{"READY_TO_DEPLOY", []string{"submit preview"}},
 	} {
 		t.Run(tc.status, func(t *testing.T) {
 			t.Parallel()
 			d := previewTestDeps(t)
 			preview := previewTestPreview()
-			preview.Status = tc.status
+			preview.Status = platform.ReadServiceStatus(tc.status)
 			mock := previewTestServices(d.client.(*platform.Mock), preview).WithError("BuildAndDeployAppVersion", errors.New("the build is not this case's"))
 			project := &previewProject{Mock: mock}
 			d.client = project

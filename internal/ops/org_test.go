@@ -32,7 +32,7 @@ func (f *fakeOrg) ListServices(_ context.Context, projectID string) ([]platform.
 
 func svc(id, project, name, typ, category, status string) platform.ServiceStack {
 	return platform.ServiceStack{
-		ID: id, ProjectID: project, Name: name, Status: status,
+		ID: id, ProjectID: project, Name: name, Status: platform.ReadServiceStatus(status),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: typ, ServiceStackTypeCategoryName: category},
 	}
 }
@@ -189,7 +189,7 @@ func TestOrgServices_StatusTypePorts(t *testing.T) {
 	if medusa.Hostname != "medusa" {
 		medusa = got.Services[0]
 	}
-	if medusa.Type != "nodejs@22" || medusa.Status != "ACTIVE" || len(medusa.Ports) != 1 || medusa.Ports[0].Port != 9000 {
+	if medusa.Type != "nodejs@22" || medusa.Status.String() != "ACTIVE" || len(medusa.Ports) != 1 || medusa.Ports[0].Port != 9000 {
 		t.Errorf("medusa = %+v", medusa)
 	}
 }

@@ -204,18 +204,19 @@ func launchConfirmLiveness(ctx context.Context, admin platform.ProjectAdminClien
 	if err != nil {
 		return nil, append(warnings, fmt.Sprintf("liveness unverified: list prod services: %v", err))
 	}
-	statusByName := make(map[string]string, len(services))
+	statusByName := make(map[string]platform.ServiceStatus, len(services))
 	for _, s := range services {
 		statusByName[s.Name] = s.Status
 	}
 	rows := make([]map[string]any, 0, len(state.RuntimeProds))
 	for _, rt := range state.RuntimeProds {
-		status, found := statusByName[rt.ProdHostname]
+		live, found := statusByName[rt.ProdHostname]
+		status := live.String()
 		if !found {
 			status = "MISSING"
 		}
 		rows = append(rows, map[string]any{"hostname": rt.ProdHostname, "status": status})
-		if status != appVersionActive {
+		if !live.Is(platform.ServiceStatusActive) {
 			warnings = append(warnings, fmt.Sprintf("prod runtime %q is %s (expected ACTIVE) — confirm with the user before closing", rt.ProdHostname, status))
 		}
 	}
