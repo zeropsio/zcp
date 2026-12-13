@@ -82,7 +82,7 @@ func newPoolSleepFixture(t *testing.T, status string) (*parkFixture, *poolPowerC
 
 // witness: internal/ops/pool_sleep.go | case svc.IsLive(): → case false:
 // witness: internal/ops/pool_sleep.go | case err == nil && svc != nil && svc.Status.Is(platform.ServiceStatusStopped) && !started: → case err == nil && svc != nil && svc.Status.Is(platform.ServiceStatusStopped) && !started && false:
-// witness: internal/ops/pool_sleep.go | v, err := unparkStarted(ctx, d, rp, rec, restarted, false, nil) → v, err, _ := LeaseView{}, error(nil), rp
+// witness: internal/ops/pool_sleep.go | return unparkStarted(ctx, d, rp, rec, true, false, nil) → return rec.view(LeaseStateHeld), nil
 // witness: internal/ops/pool_sleep.go | if !d.MateEnabled || d.StateDir == "" || d.Client == nil || pool == "" { → if d.StateDir == "" || d.Client == nil || pool == "" {
 // witness: internal/ops/pool_sleep.go | if err := MarkPoolUsed(d.StateDir, pool, d.now()); err != nil { → if err := error(nil); err != nil {
 func TestPoolWake_LPPoolWake_AUseStartsAStoppedPoolAndBringsItsLeasesBack(t *testing.T) {
@@ -166,10 +166,45 @@ func TestPoolWake_LPDraftWake_ARunningPoolsUnrestoredLeaseIsBroughtBack(t *testi
 			if mounted := pf.mounter.states["/var/www/devpool-3"] == platform.MountStateActive; mounted != draft {
 				t.Errorf("devpool-3 mounted %t, want %t: a Draft's wake restores its lease on a running pool", mounted, draft)
 			}
-			if slices.Contains(pf.events, "service-start") {
-				t.Errorf("events %v: a running pool is not started", pf.events)
+			if slices.Contains(pf.events, "service-start") || len(pf.swarm.starts) != 0 {
+				t.Errorf("events %v, starts %+v: a running pool and its running lease are not started", pf.events, pf.swarm.starts)
 			}
 		})
+	}
+}
+
+// A Draft's wake on a running pool whose lease an agent parked starts that
+// lease's container, as an unpark does, and brings the lease back.
+// witness: internal/ops/pool_sleep.go | if verdict.container.Status == platform.SwarmContainerActive { → if true {
+// witness: internal/ops/pool_sleep.go | if _, err := verdict.rp.api.Start(ctx, rec.ContainerID, rec.Lease); err != nil { → if err := error(nil); err != nil {
+func TestPoolWake_LPDraftWakeParked_ARunningPoolsParkedLeaseIsUnparked(t *testing.T) {
+	t.Parallel()
+	pf, _ := newPoolSleepFixture(t, "ACTIVE")
+	pf.swarm.containers[0].Status = platform.SwarmContainerStopped
+	delete(pf.mounter.states, "/var/www/devpool-3")
+	records, err := readLeaseRecords(pf.stateDir)
+	if err != nil || len(records) != 1 {
+		t.Fatalf("records %v: %v", records, err)
+	}
+	records[0].HQ = &hq.RepoRef{AppID: "app-1", Repo: "web"}
+	if err := writeLeaseRecord(pf.stateDir, records[0]); err != nil {
+		t.Fatal(err)
+	}
+	var woken []PoolWake
+	synctest.Test(t, func(t *testing.T) {
+		woken, err = WakeDraftPools(context.Background(), pf.deps, "app-1", "feat-x")
+	})
+	if err != nil || len(woken) != 1 || woken[0].Err != nil {
+		t.Fatalf("the wake answered %+v (%v); want devpool woken", woken, err)
+	}
+	if len(pf.swarm.starts) != 1 || pf.swarm.starts[0].id != "c-3" {
+		t.Errorf("starts %+v: want the parked c-3 started once", pf.swarm.starts)
+	}
+	if pf.mounter.states["/var/www/devpool-3"] != platform.MountStateActive {
+		t.Error("devpool-3 is not mounted after its wake")
+	}
+	if slices.Contains(pf.events, "service-start") {
+		t.Errorf("events %v: a running pool is not started", pf.events)
 	}
 }
 

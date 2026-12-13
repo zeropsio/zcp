@@ -332,7 +332,7 @@ func restoreLeases(ctx context.Context, d LeaseDeps, svc *platform.ServiceStack,
 	)
 	for _, rec := range records {
 		group.Go(func() {
-			v, err := unparkStarted(ctx, d, rp, rec, restarted, false, nil)
+			v, err := restoreLease(ctx, d, rp, rec, restarted)
 			note := v.Note
 			if err != nil {
 				note = err.Error()
@@ -354,6 +354,28 @@ func restoreLeases(ctx context.Context, d LeaseDeps, svc *platform.ServiceStack,
 		unsure = fmt.Sprintf("pool %s runs, but the wake did not bring back its lease %s: %s", pool, strings.Join(unrestored, ", "), note)
 	}
 	return note, unsure, nil
+}
+
+// restoreLease brings back one lease of a woken pool. Starting a pool starts
+// each of its containers, so after it the lease runs again. On a pool that ran
+// already, the orchestrator says whether the lease's own container runs: a
+// parked one is started first, as an unpark does, since the press asks for the
+// Draft awake; a running one is restored in place.
+func restoreLease(ctx context.Context, d LeaseDeps, rp *resolvedPool, rec leaseRecord, restarted bool) (LeaseView, error) {
+	if restarted {
+		return unparkStarted(ctx, d, rp, rec, true, false, nil)
+	}
+	verdict, err := leaseContainerFor(ctx, d, rec, "unpark")
+	if err != nil {
+		return LeaseView{}, err
+	}
+	if verdict.container.Status == platform.SwarmContainerActive {
+		return unparkStarted(ctx, d, verdict.rp, rec, false, false, nil)
+	}
+	if _, err := verdict.rp.api.Start(ctx, rec.ContainerID, rec.Lease); err != nil {
+		return LeaseView{}, leaseOrchestratorError(ctx, d, verdict.rp, "unpark "+rec.alias(), err)
+	}
+	return unparkStarted(ctx, d, verdict.rp, rec, true, true, nil)
 }
 
 // startPoolAndWait reads the pool's service every poolWakeEvery until it
