@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -179,9 +180,14 @@ func (s Store) Submit(r Request) error {
 	return syncDir(s.InboxPath())
 }
 
-// syncDir makes a rename in dir durable.
+// syncDir makes a rename in dir durable. The inbox is 1733 (others write, never list), so a writer that
+// is not root may not open it: the rename has landed, the request is accepted, and the loader, which
+// reads the inbox as root, makes it durable when it takes it.
 func syncDir(dir string) error {
 	d, err := os.Open(dir)
+	if errors.Is(err, fs.ErrPermission) {
+		return nil
+	}
 	if err != nil {
 		return fmt.Errorf("sync %s: %w", dir, err)
 	}

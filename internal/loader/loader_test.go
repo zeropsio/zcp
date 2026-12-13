@@ -160,3 +160,22 @@ func TestDecodeState_LdrC2_ReadsTheLoadersProjection(t *testing.T) {
 		t.Errorf("verdict %d done=%v %q, want the failed receipt", code, done, line)
 	}
 }
+
+// witness: internal/loader/request.go | 	if errors.Is(err, fs.ErrPermission) { → 	if errors.Is(err, fs.ErrPermission) && false {
+func TestSubmit_LdrWriteonly_AcceptedInAnUnlistableInbox(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root opens any directory")
+	}
+	t.Parallel()
+	s := store(t)
+	if err := os.Chmod(s.InboxPath(), 0o333); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(s.InboxPath(), 0o755) })
+	if err := s.Submit(Restart("r-writeonly")); err != nil {
+		t.Fatalf("submit into a write-only inbox: %v, want accepted", err)
+	}
+	if _, err := os.Stat(s.requestPath("r-writeonly")); err != nil {
+		t.Fatalf("request file: %v, want it in the inbox", err)
+	}
+}
