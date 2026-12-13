@@ -54,7 +54,7 @@ func inboxKinds(t *testing.T, dir string) []string {
 	return kinds
 }
 
-// witness: internal/init/init_mate.go | 	if loaderOwns() { → 	if false {
+// witness: internal/init/init_mate.go | 	if loaderOwned { → 	if false {
 func TestRun_InitLoader_EnvOnlyNoUnit(t *testing.T) {
 	rig := newMateRig(t)
 	rig.installBundle(t)
@@ -105,5 +105,29 @@ func TestRun_InitLoaderOn_OnRequestOnlyWhenOff(t *testing.T) {
 	}
 	if kinds := inboxKinds(t, dir); len(kinds) != 1 || kinds[0] != "on" {
 		t.Fatalf("requests %v, want one on for a Mate the loader holds off", kinds)
+	}
+}
+
+// witness: internal/init/init.go | 		reconcile := func(_ string, rt runtime.Info) error { return reconcileMateAs(rt, owned) } → 		reconcile := func(_ string, rt runtime.Info) error { return reconcileMateAs(rt, loaderOwns()) }
+func TestRun_InitLoaderBorn_NoTodayUnitNoRequest(t *testing.T) {
+	rig := newMateRig(t)
+	dir := t.TempDir() // the loader just installed: its first run has not written state.json yet
+	if err := os.MkdirAll(filepath.Join(dir, "inbox"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(zcpinit.SetLoaderStore(dir))
+	if err := zcpinit.Run(rig.baseDir, containerInfo(), zcpinit.WithLoaderBorn()); err != nil {
+		t.Fatalf("Run(): %v", err)
+	}
+	if _, err := os.Stat(mate.EnvFilePath()); err != nil {
+		t.Errorf("the Mate's environment was not written: %v", err)
+	}
+	for _, c := range rig.commands {
+		if line := strings.Join(c, " "); strings.Contains(line, "zerops@mate") || strings.Contains(line, "zsc unit") {
+			t.Errorf("init on a loader-born container touched today's server unit: %s", line)
+		}
+	}
+	if kinds := inboxKinds(t, dir); len(kinds) != 0 {
+		t.Errorf("requests %v: a loader just installed is on from its first run", kinds)
 	}
 }

@@ -33,7 +33,7 @@ func mateUnitFileExists() bool {
 	return err == nil
 }
 
-// reconcileMate converges this container toward the state rt.MateEnabled asks
+// reconcileMateAs converges this container toward the state rt.MateEnabled asks
 // for — a two-directional step, unlike every other init step:
 //
 //   - enabled: prepare Zerops Mate — the identity contract on disk, a
@@ -46,8 +46,11 @@ func mateUnitFileExists() bool {
 //
 // The step is BEST-EFFORT (see step.degraded): `zcp init` is a run.init
 // command, so a container with a stubborn unit must still start.
-func reconcileMate(_ string, rt runtime.Info) error {
-	if loaderOwns() {
+//
+// loaderOwned is true once state.json exists or this init has just installed the loader
+// (WithLoaderBorn).
+func reconcileMateAs(rt runtime.Info, loaderOwned bool) error {
+	if loaderOwned {
 		// The release loader owns the Mate's units (its own, today's masked): init refreshes the
 		// environment the Mate reads at launch and asks the loader for off or on (C4) when
 		// ZCP_MATE_ENABLED differs from state.json's enabled.
@@ -69,10 +72,14 @@ func reconcileMate(_ string, rt runtime.Info) error {
 
 // loaderSwitch writes an off or on request when the loader's state.json says the Mate is otherwise
 // (absent enabled is on). A state.json that does not read asks anyway: off and on are idempotent.
+// A loader just installed (no state.json yet) is on from its first run, so it is asked only for off.
 func loaderSwitch(enabled bool) error {
 	store := loaderStore()
 	st, err := store.ReadState()
 	if err == nil && (st.Enabled == nil || *st.Enabled) == enabled {
+		return nil
+	}
+	if enabled && errors.Is(err, loader.ErrNotCrossed) {
 		return nil
 	}
 	id, err := loader.NewID()

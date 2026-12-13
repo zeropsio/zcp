@@ -62,11 +62,20 @@ type options struct {
 	leaseCheck     LeaseCheck
 	envAdmission   EnvAdmission
 	holdSupervisor func() error
+	// loaderBorn: this zcp init installed the release loader (crossing.Birth), whose first run has not
+	// written state.json yet; the Mate step treats the loader as the owner all the same.
+	loaderBorn bool
 }
 
 // WithLeaseSupervisor holds the booting zcp release's verified companion.
 func WithLeaseSupervisor(hold func() error) Option {
 	return func(o *options) { o.holdSupervisor = hold }
+}
+
+// WithLoaderBorn says this init installed the release loader into a container with no Mate yet
+// (section 8): its Mate step creates no unit of today's and installs nothing, as on a crossed one.
+func WithLoaderBorn() Option {
+	return func(o *options) { o.loaderBorn = true }
 }
 
 func buildOptions(opts []Option) options {
@@ -130,8 +139,9 @@ func Run(baseDir string, rt runtime.Info, opts ...Option) error {
 	// The Mate step runs last, after container adapters, so its start sees
 	// every preceding init step. Register it only when there is a Mate to
 	// enable or an existing unit to remove under a now-off flag.
-	if rt.InContainer && (rt.MateEnabled || mateUnitFileExists() || updaterInstalled() || loaderOwns()) {
-		steps = append(steps, step{"Zerops Mate (mate)", reconcileMate, "this container stays as it is rather than reaching the state ZCP_MATE_ENABLED asks for — either nothing answers under " + mate.BasePath + "/, or a unit that should be gone is still registered"})
+	if owned := o.loaderBorn || loaderOwns(); rt.InContainer && (rt.MateEnabled || mateUnitFileExists() || updaterInstalled() || owned) {
+		reconcile := func(_ string, rt runtime.Info) error { return reconcileMateAs(rt, owned) }
+		steps = append(steps, step{"Zerops Mate (mate)", reconcile, "this container stays as it is rather than reaching the state ZCP_MATE_ENABLED asks for — either nothing answers under " + mate.BasePath + "/, or a unit that should be gone is still registered"})
 	}
 
 	for _, s := range steps {

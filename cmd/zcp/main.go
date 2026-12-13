@@ -197,11 +197,21 @@ func runInitCmd(args []string) int {
 		return code
 	}
 	rt := runtime.Detect()
-	// The crossing to the in-place updater goes first, before any step that can fail (design Part 5).
-	// The release loader is crossed to only by an operator's `zcp cross-loader` (loader design rev 7 D1).
+	opts := initOptions()
+	// A container with no Mate yet gets the release loader this zcp carries (loader design section 8);
+	// one that holds today's Mate crosses to the in-place updater first, before any step that can fail
+	// (design Part 5), and reaches the loader only by an operator's `zcp cross-loader` (D1).
 	if rt.InContainer && rt.MateEnabled && !loaderCrossed() {
-		if err := crossToUpdater(); err != nil {
-			fmt.Fprintf(os.Stderr, "  ! in-place updater: %v\n    (continuing — the next boot or the old keep timer crosses again)\n", err)
+		born, err := birthLoader()
+		switch {
+		case born:
+			opts = append(opts, zcpinit.WithLoaderBorn())
+		case err != nil:
+			fmt.Fprintf(os.Stderr, "  ! release loader: %v\n    (continuing — the next container start installs it again)\n", err)
+		default:
+			if err := crossToUpdater(); err != nil {
+				fmt.Fprintf(os.Stderr, "  ! in-place updater: %v\n    (continuing — the next boot or the old keep timer crosses again)\n", err)
+			}
 		}
 	}
 	// Ahead of the steps, so an init that fails still retires them.
@@ -215,7 +225,6 @@ func runInitCmd(args []string) int {
 		log.Printf("init: record guided preference: %v", err)
 		return 1
 	}
-	opts := initOptions()
 	if rt.InContainer && update.IsRelease(server.Version) {
 		release := ops.NewLeaseSupervisorRelease(server.Version)
 		opts = append(opts, zcpinit.WithLeaseSupervisor(func() error { return release.Hold(context.Background()) }))
