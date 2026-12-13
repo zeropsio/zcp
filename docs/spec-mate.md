@@ -6363,9 +6363,11 @@ the Draft, keeps it as one of the Mate's pictures exactly as a screenshot the ca
 appends `![<caption>](shot-N)` to the description in the order asked, before HQ is asked anything;
 the answer names each page's picture. A page that does not answer (the browser could not open it,
 its document answered HTTP 4xx or 5xx, the supervisor's page answered instead of the app, or no
-screenshot came) refuses the describe naming that path and why. A copy that holds another branch, or
-runs no dev server with an address, refuses saying no copy serves the Draft and names the pictures
-kept for it, those already on the Draft among them. Neither keeps nor writes the words. `shoot` is
+screenshot came) refuses the describe naming that path and why. A copy serves the Draft when it
+holds the Draft's branch, or when it is a classic dev service whose HEAD is the Draft's pushed head
+with no uncommitted changes, whatever branch it is on. Any other copy, or one that runs no dev server
+with an address, refuses saying no copy serves the Draft and names the pictures kept for it, those
+already on the Draft among them. Neither keeps nor writes the words. `shoot` is
 for `describe-change` only; an open-change carrying it is refused. The pictures a description shows
 are the screenshots `zerops_browser` and `shoot` take, and each is kept as one of the Mate's pictures
 (`workflow.KeepPicture`, under the state dir) and named in the tool's result — `screenshot.picture`,
