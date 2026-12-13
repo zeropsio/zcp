@@ -51,7 +51,7 @@ func TestLeaseRelease_LPCheckEnd_TheReleaseDeletesItsLeasesStageCheck(t *testing
 }
 
 // witness: internal/ops/stage_check.go | if _, err := FindService(services, host); err != nil { → if true {
-func TestStageCheckName_MDCheckOwnName_ARepeatedIDIsDrawnAgain(t *testing.T) {
+func TestStageCheckName_MDCheckIDAgain_ARepeatedIDIsDrawnAgain(t *testing.T) {
 	t.Parallel()
 	services := []platform.ServiceStack{{ID: "svc-old", Name: "webpool3abcdchk", Status: platform.ServiceStatusServiceDeleting}}
 	ids := []string{"abcd", "efgh"}
