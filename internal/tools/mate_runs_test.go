@@ -596,7 +596,7 @@ func TestPreviewPass_MRPassUnread_AnUnansweredReadActsOnNothingAndSaysWhy(t *tes
 	mock := platform.NewMock().WithProject(&platform.Project{ID: "project"})
 	d := devGitDeps{client: mock, stateDir: t.TempDir(), rt: runtime.Info{ProjectID: "project"}}
 	read := hq.MateRead{Cause: errors.New("hq unavailable")}
-	lines := previewPass(t.Context(), d, read, nil, map[string]bool{}, func() {})
+	lines := previewPass(t.Context(), d, read, nil, map[string]bool{}, map[string]int{}, func() {})
 	if want := []string{"kept every preview as it is: the Mate's state was not read from HQ: hq unavailable"}; !slices.Equal(lines, want) {
 		t.Fatalf("lines %q, want %q", lines, want)
 	}
@@ -629,7 +629,7 @@ func TestPreviewPass_MRWritten_RunsAreWrittenOnceThePassOrABuildActed(t *testing
 		d := devGitDeps{client: mock, stateDir: stateDir, rt: runtime.Info{ProjectID: "project",
 			HQ: &runtime.HQLink{Origin: "https://hq.example", ProjectID: "project", Key: "test-key"}}}
 		var at []string
-		lines := previewPass(t.Context(), d, read, nil, map[string]bool{}, func() {
+		lines := previewPass(t.Context(), d, read, nil, map[string]bool{}, map[string]int{}, func() {
 			at = append(at, fmt.Sprintf("deleted %d, main read %d", mock.CallCount("DeleteService"), mock.CallCount("GetService")))
 		})
 		if want := []string{"deleted 1, main read 0"}; !slices.Equal(at, want) {
@@ -669,7 +669,7 @@ func patchedRead(read hq.MateRead) hq.MateRead {
 	return patched
 }
 
-// witness: internal/tools/preview_pass.go | if i >= 0 && failed[wakes[i].Number] { → if i >= 0 && false {
+// witness: internal/tools/preview_pass.go | if i >= 0 && len(pending[wakes[i].Number]) > 0 { → if i >= 0 && false {
 // witness: internal/tools/preview_pass.go | say(svc.ID, fmt.Sprintf("%s's %s %s", svc.Name, verb, outcome)) → _ = verb
 func TestPreviewPass_MRWakeStart_AWakeWhoseStartDidNotFinishIsWorkedAgain(t *testing.T) {
 	t.Parallel()
@@ -695,11 +695,34 @@ func TestPreviewPass_MRWakeStart_AWakeWhoseStartDidNotFinishIsWorkedAgain(t *tes
 	}
 	lines, unstarted := previewProcesses(t.Context(), d, starts, "start", start, nil)
 	wakes := []hq.MateWake{{Delivery: "w1", Number: 15}, {Delivery: "w2", Number: 16}}
-	done := previewWakesDone([]string{"w1", "w2"}, wakes, previews, unstarted)
+	done, _ := previewWakesDone([]string{"w1", "w2"}, wakes, previews, unstarted, map[string]int{})
 	if want := []string{"w2"}; !slices.Equal(done, want) {
 		t.Errorf("wakes done %v, want %v: a wake whose start failed is worked again by the next pass", done, want)
 	}
 	if len(lines) != 1 || !strings.Contains(lines[0], "webc15") {
 		t.Errorf("the pass said %q, want one line naming webc15's start", lines)
+	}
+}
+
+// witness: internal/tools/preview_pass.go | if slices.Contains(unstarted, svc.ID) || svc.Status == "STARTING" || svc.Status == "SERVICE_STARTING" { → if slices.Contains(unstarted, svc.ID) {
+// witness: internal/tools/preview_pass.go | if tries[delivery] < wakeTries { → if true {
+func TestPreviewPass_MRWakeBound_AWakeWhoseStartIsUnseenWaitsAtMostItsPasses(t *testing.T) {
+	t.Parallel()
+	starting := runsTestService("apic15", 3000, "v-apic15")
+	starting.Status = "STARTING"
+	previews := []ops.PreviewService{{Service: starting, Mark: topology.PreviewMark{Number: 15, Part: "apistage", Role: topology.PreviewChanged}}}
+	wakes := []hq.MateWake{{Delivery: "w1", Number: 15}}
+	tries := map[string]int{}
+	for pass := 1; pass < 3; pass++ {
+		if done, lines := previewWakesDone([]string{"w1"}, wakes, previews, nil, tries); len(done) != 0 || len(lines) != 0 {
+			t.Fatalf("pass %d worked %v (%q) while apic15 reads starting: a start in flight whose end no pass saw is worked again", pass, done, lines)
+		}
+	}
+	done, lines := previewWakesDone([]string{"w1"}, wakes, previews, nil, tries)
+	if !slices.Equal(done, []string{"w1"}) || len(lines) != 1 || !strings.Contains(lines[0], "apic15") {
+		t.Errorf("the third pass worked %v and said %q, want w1 given up with a line naming apic15: a wake that never starts is retried without bound", done, lines)
+	}
+	if _, kept := tries["w1"]; kept {
+		t.Errorf("a given-up wake keeps its count %d", tries["w1"])
 	}
 }

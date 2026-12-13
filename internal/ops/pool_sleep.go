@@ -348,20 +348,38 @@ func SleepPool(ctx context.Context, d LeaseDeps, svc *platform.ServiceStack, qui
 		remount()
 		return PoolSlept{}, fmt.Errorf("stop pool %s: %w", pool, err)
 	}
+	slept := PoolSlept{Slept: true}
 	if process != nil && process.ID != "" {
 		ended, err := PollProcess(ctx, d.Client, process.ID, nil)
-		if err == nil {
-			err = ProcessEndError(ended.Status, ended.FailReason)
-		}
-		if err != nil {
+		switch {
+		case err == nil && ProcessEndError(ended.Status, ended.FailReason) != nil:
+			// The stop ended without finishing: the pool runs on, so its
+			// leases are mounted again.
 			remount()
-			return PoolSlept{Why: fmt.Sprintf("its stop %s did not finish (%v)", process.ID, err)}, nil
+			return PoolSlept{Why: fmt.Sprintf("its stop %s did not finish (%v)", process.ID, ProcessEndError(ended.Status, ended.FailReason))}, nil
+		case err != nil:
+			// The stop was not seen to end: the pool's own read decides. Only a
+			// pool that still runs gets its leases back; one stopping, stopped
+			// or unread keeps them unmounted, as reads of a stopped pool's
+			// mounts hang.
+			pool, readErr := d.Client.GetService(ctx, svc.ID)
+			if readErr == nil && pool != nil && pool.IsLive() {
+				remount()
+				return PoolSlept{Why: fmt.Sprintf("its stop %s was not seen to end (%v) and the pool still runs", process.ID, err)}, nil
+			}
+			if readErr != nil || pool == nil || pool.Status != platform.ServiceStatusStopped {
+				state := "could not be read"
+				if readErr == nil && pool != nil {
+					state = "reads " + pool.Status
+				}
+				slept = PoolSlept{Why: fmt.Sprintf("its stop %s was not seen to end (%v) and the pool %s, so its leases stay unmounted", process.ID, err, state)}
+			}
 		}
 	}
 	for _, rec := range records {
 		publishMateLeaseEvent(d, rec, mate.CopyEvent{Kind: mate.CopyPark})
 	}
-	return PoolSlept{Slept: true}, nil
+	return slept, nil
 }
 
 // LeasePoolsOfDraft are the pools holding a lease of the Draft on branch in

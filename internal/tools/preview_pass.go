@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -108,7 +109,7 @@ func KeepMatePreviews(ctx context.Context, env func() func(string) string, state
 // so.
 func keepMatePreviews(ctx context.Context, deps func(context.Context) (devGitDeps, bool), stateRead <-chan hq.MateRead,
 	mains *PreviewMains, ticks <-chan time.Time, log func(string)) {
-	worked := map[string]bool{}
+	worked, tries := map[string]bool{}, map[string]int{}
 	for {
 		select {
 		case <-ctx.Done():
@@ -120,7 +121,7 @@ func keepMatePreviews(ctx context.Context, deps func(context.Context) (devGitDep
 			if d, ok := deps(ctx); ok {
 				published := func() { publishMateRuns(ctx, d.client, d.rt.ProjectID, d.stateDir, d.rt) }
 				wakes := hqIdentity(d.rt).State.Named().Wakes()
-				for _, line := range previewPass(ctx, d, read, wakes, worked, published) {
+				for _, line := range previewPass(ctx, d, read, wakes, worked, tries, published) {
 					log("preview pass: " + line)
 				}
 				published()
@@ -226,25 +227,36 @@ func previewWakes(read hq.MateRead, wakes []hq.MateWake, worked map[string]bool,
 	return start, drafts, works, waits
 }
 
-// previewWakesDone are the deliveries among works whose wake is done: none
-// of its change's previews is among unstarted, whose start did not finish, so
-// a wake whose start failed is worked again by the next pass.
-func previewWakesDone(works []string, wakes []hq.MateWake, previews []ops.PreviewService, unstarted []string) []string {
-	failed := map[int]bool{}
+// wakeTries is how many passes work a wake whose change's previews did not
+// start before the wake is given up as done, and said.
+const wakeTries = 3
+
+// previewWakesDone are the deliveries among works whose wake is done, and a
+// line for each given up. A wake is not done while a preview of its change is
+// among unstarted, whose start did not finish, or reads starting, a start in
+// flight whose end no pass has seen: the next pass works it again, counted in
+// tries, until wakeTries passes have, when it is done and said.
+func previewWakesDone(works []string, wakes []hq.MateWake, previews []ops.PreviewService, unstarted []string, tries map[string]int) (done, lines []string) {
+	pending := map[int][]string{}
 	for _, preview := range previews {
-		if slices.Contains(unstarted, preview.Service.ID) {
-			failed[preview.Mark.Number] = true
+		svc := preview.Service
+		if slices.Contains(unstarted, svc.ID) || svc.Status == "STARTING" || svc.Status == "SERVICE_STARTING" {
+			pending[preview.Mark.Number] = append(pending[preview.Mark.Number], svc.Name)
 		}
 	}
-	var done []string
 	for _, delivery := range works {
 		i := slices.IndexFunc(wakes, func(w hq.MateWake) bool { return w.Delivery == delivery })
-		if i >= 0 && failed[wakes[i].Number] {
-			continue
+		if i >= 0 && len(pending[wakes[i].Number]) > 0 {
+			tries[delivery]++
+			if tries[delivery] < wakeTries {
+				continue
+			}
+			lines = append(lines, fmt.Sprintf("gave up waking change #%d after %d passes: %s did not start", wakes[i].Number, tries[delivery], strings.Join(pending[wakes[i].Number], ", ")))
 		}
+		delete(tries, delivery)
 		done = append(done, delivery)
 	}
-	return done
+	return done, lines
 }
 
 // previewProcesses asks act (verb) of every service at once, calls asked
@@ -307,7 +319,7 @@ func previewProcesses(ctx context.Context, d devGitDeps, services []platform.Ser
 // again when the starts ended, before each main's preview is brought to its
 // repository's main, whose upload can take minutes. It answers what it could
 // not do.
-func previewPass(ctx context.Context, d devGitDeps, read hq.MateRead, wakes []hq.MateWake, worked map[string]bool, published func()) []string {
+func previewPass(ctx context.Context, d devGitDeps, read hq.MateRead, wakes []hq.MateWake, worked map[string]bool, tries map[string]int, published func()) []string {
 	app, err := read.App()
 	if err != nil {
 		return []string{fmt.Sprintf("kept every preview as it is: %v", err)}
@@ -399,7 +411,9 @@ func previewPass(ctx context.Context, d devGitDeps, read hq.MateRead, wakes []hq
 			lines = append(lines, ops.WakePools(ctx, d.leaseDeps(), pools)...)
 		}
 		acted = acted || len(start) > 0 || len(pools) > 0
-		for _, id := range previewWakesDone(works, wakes, previews, unstarted) {
+		done, gaveUp := previewWakesDone(works, wakes, previews, unstarted, tries)
+		lines = append(lines, gaveUp...)
+		for _, id := range done {
 			worked[id] = true
 		}
 	}

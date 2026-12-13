@@ -9,7 +9,7 @@ import (
 // ProcessOutcome is how a Zerops process stands, read from its status. It is
 // the one reading of a process status: a caller branches on it, never on the
 // status string, so a failed, canceled or unknown process never passes as
-// done (docs/spec-mate.md §1, Zerops is an unreliable dependency).
+// done (docs/spec-mate.md §3.6).
 type ProcessOutcome string
 
 const (

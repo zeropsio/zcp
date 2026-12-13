@@ -4,6 +4,7 @@ package ops
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"sync"
 	"testing"
@@ -161,7 +162,7 @@ func TestPoolSleep_LPPoolSleep_AQuietPoolUnmountsThenStops(t *testing.T) {
 	}
 }
 
-// witness: internal/ops/pool_sleep.go | err = ProcessEndError(ended.Status, ended.FailReason) → _ = ended
+// witness: internal/ops/pool_sleep.go | case err == nil && ProcessEndError(ended.Status, ended.FailReason) != nil: → case false:
 func TestPoolSleep_LPSleepUnfinished_AStopThatDoesNotFinishPutsTheLeasesBack(t *testing.T) {
 	t.Parallel()
 	for _, status := range []string{platform.ProcessStatusFailed, platform.ProcessStatusCanceled} {
@@ -185,6 +186,45 @@ func TestPoolSleep_LPSleepUnfinished_AStopThatDoesNotFinishPutsTheLeasesBack(t *
 			}
 			if pf.mounter.states["/var/www/devpool-3"] != platform.MountStateActive {
 				t.Errorf("after a %s stop /var/www/devpool-3 is not mounted again: the pool runs on with its leases unmounted", status)
+			}
+		})
+	}
+}
+
+// witness: internal/ops/pool_sleep.go | if readErr == nil && pool != nil && pool.IsLive() { → if readErr == nil && pool != nil && pool.Status != "" {
+func TestPoolSleep_LPSleepUnseen_AStopNotSeenToEndLeavesAStoppedPoolsLeasesUnmounted(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		ending int
+		slept  bool
+	}{
+		{"the pool reads stopped", 0, true},
+		{"the pool reads stopping", 1, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			pf, client := newPoolSleepFixture(t, platform.ServiceStatusActive)
+			client.WithError("GetProcess", errors.New("zerops answered 503"))
+			svc, err := client.GetService(context.Background(), "svc-pool")
+			if err != nil {
+				t.Fatal(err)
+			}
+			client.mu.Lock()
+			client.ending = tc.ending
+			client.mu.Unlock()
+			var out PoolSlept
+			synctest.Test(t, func(t *testing.T) {
+				out, err = SleepPool(context.Background(), pf.deps, svc, parkNow.Add(-30*time.Minute))
+			})
+			if err != nil {
+				t.Fatalf("SleepPool: %v", err)
+			}
+			if out.Slept != tc.slept {
+				t.Errorf("a lost stop read where %s answered slept %t (%q), want %t", tc.name, out.Slept, out.Why, tc.slept)
+			}
+			if pf.mounter.states["/var/www/devpool-3"] == platform.MountStateActive {
+				t.Errorf("a lost stop read where %s mounted /var/www/devpool-3 again: reads of a stopped pool's mount hang", tc.name)
 			}
 		})
 	}

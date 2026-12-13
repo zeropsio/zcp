@@ -2976,7 +2976,8 @@ by a press.
   more before the sweep sleeps: under its pool lock zcp reads its use mark again (a use within the
   hour keeps it up), unmounts each of its leases (a stopped container's mount hangs whatever reads
   it; one that will not unmount keeps the pool up), stops the service and records each of its copies
-  `parked` (§1.0a); a refused stop mounts them again. A sweep whose read fails, a file without
+  `parked` (§1.0a); a refused stop, or one that ends failed or canceled, mounts them again; a stop
+  not seen to end mounts them again only when the pool still reads running (§3.6). A sweep whose read fails, a file without
   `turn`, and an unreadable use mark stop no pool. A pool just woken is quiet since its wake: the
   wake marks it used and its start is a process. A running pool of the project that no pair records
   as a part's dev pool is never judged. Each sweep logs one line per running pool: that it sleeps,
