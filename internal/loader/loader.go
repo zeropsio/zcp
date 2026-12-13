@@ -26,8 +26,6 @@ const (
 	InboxDir = "inbox"
 	// ImportFile is the crossing's hand-off, folded into the record by the loader's first run (C10).
 	ImportFile = "import.json"
-	// ZCPReleaseMark exists while /usr/local/bin/zcp is the committed zcp: zcp-work's hold lifts on it.
-	ZCPReleaseMark = "/run/mate-loader/zcp-release"
 	// WakeUnit is every event's way into a loader run (section 3).
 	WakeUnit = "mate-loader-wake.service"
 	// ZCPLink is the committed zcp agents and units run.
@@ -177,26 +175,4 @@ func Wake(ctx context.Context) error {
 		return fmt.Errorf("wake the loader: %w: %s", err, out)
 	}
 	return nil
-}
-
-// MateContract reads the zcp-Mate contract number staged Mate version v declares in its package
-// (C11: versions/mate/<v>/package/package.json, field mate.contract).
-func (s Store) MateContract(v string) (int, error) {
-	path := filepath.Join(s.Dir, "versions", ComponentMate, v, "package", "package.json")
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return 0, fmt.Errorf("mate contract: %w", err)
-	}
-	var pkg struct {
-		Mate struct {
-			Contract int `json:"contract"`
-		} `json:"mate"`
-	}
-	if err := json.Unmarshal(raw, &pkg); err != nil {
-		return 0, fmt.Errorf("mate contract: %s: %w", path, err)
-	}
-	if pkg.Mate.Contract == 0 {
-		return 0, fmt.Errorf("mate contract: %s declares none", path)
-	}
-	return pkg.Mate.Contract, nil
 }

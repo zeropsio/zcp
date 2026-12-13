@@ -110,13 +110,6 @@ type Import struct {
 	Failed    []ImportedFailure          `json:"failed"`
 	Pin       *loader.PinState           `json:"pin"`
 	Requests  []loader.Request           `json:"requests"`
-	Policy    *ImportPolicy              `json:"policy"`
-}
-
-// ImportPolicy is a policy today's updater knew (C10); today's keeps none, so it is always null.
-type ImportPolicy struct {
-	State    string `json:"state"`
-	Revision int    `json:"revision"`
 }
 
 // ImportedVersion is one artifact today's updater runs.

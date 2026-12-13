@@ -33,11 +33,9 @@ func runMateFuse(_ []string) int {
 	if !rt.InContainer || !rt.MateEnabled {
 		return 0
 	}
-	return crossOrToday("mate fuse", liveCrossDeps(func() int {
-		if err := crossToUpdater(); err != nil {
-			fmt.Fprintf(os.Stderr, "crossing to the in-place updater: %v\n", err)
-			return 1
-		}
-		return 0
-	}))
+	if err := crossToUpdater(); err != nil {
+		fmt.Fprintf(os.Stderr, "crossing to the in-place updater: %v\n", err)
+		return 1
+	}
+	return 0
 }

@@ -1,8 +1,6 @@
 package main
 
 import (
-	"bytes"
-	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -13,77 +11,6 @@ import (
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/update"
 )
-
-type crossRig struct {
-	deps            crossDeps
-	log             bytes.Buffer
-	handoffs, today int
-	handoffErr      error
-	cross           bool
-	crossErr        error
-}
-
-func newCrossRig(present bool, verifyErr error) *crossRig {
-	r := &crossRig{cross: true}
-	a := crossing.Assets{}
-	if present {
-		a.Boot = []byte("boot")
-	}
-	r.deps = crossDeps{
-		assets:   func() crossing.Assets { return a },
-		verify:   func(crossing.Assets) error { return verifyErr },
-		mayCross: func() (bool, error) { return r.cross, r.crossErr },
-		handoff:  func() error { r.handoffs++; return r.handoffErr },
-		today:    func() int { r.today++; return 0 },
-		log:      &r.log,
-	}
-	return r
-}
-
-// witness: cmd/zcp/cross_loader.go | 	if !a.Present() { → 	if false {
-func TestCrossOrToday_LcrossToday_QuietToday(t *testing.T) {
-	r := newCrossRig(false, crossing.ErrNoAssets)
-	crossOrToday("update run", r.deps)
-	if r.today != 1 || r.handoffs != 0 || r.log.Len() != 0 {
-		t.Fatalf("today %d handoffs %d log %q, want today's updater quietly", r.today, r.handoffs, r.log.String())
-	}
-}
-
-// witness: cmd/zcp/cross_loader.go | 	if err := d.handoff(); err != nil { → 	if err := d.handoff(); err == nil {
-func TestCrossOrToday_LcrossHandoff_NoTodayRun(t *testing.T) {
-	r := newCrossRig(true, nil)
-	if code := crossOrToday("update run", r.deps); code != 0 || r.handoffs != 1 || r.today != 0 {
-		t.Fatalf("code %d handoffs %d today %d, want one hand-off and no run of today's updater", code, r.handoffs, r.today)
-	}
-}
-
-// witness: cmd/zcp/cross_loader.go | 		fmt.Fprintf(d.log, "%s: the carried loader does not verify: %v; keeping today's updater\n", what, err) → 		return 0
-func TestCrossOrToday_LcrossFallback_TodayRuns(t *testing.T) {
-	r := newCrossRig(true, nil)
-	r.handoffErr = errors.New("unit failed")
-	crossOrToday("update run", r.deps)
-	bad := newCrossRig(true, errors.New("signature refused"))
-	crossOrToday("update run", bad.deps)
-	if r.today != 1 || bad.today != 1 || bad.handoffs != 0 {
-		t.Fatalf("failed hand-off: today %d; bad signature: today %d handoffs %d", r.today, bad.today, bad.handoffs)
-	}
-}
-
-// witness: cmd/zcp/cross_loader.go | 	} else if !ok { → 	} else if !ok && ok {
-func TestCrossOrToday_LcrossSwitch_OffOrUnknownKeepsToday(t *testing.T) {
-	off := newCrossRig(true, nil)
-	off.cross = false
-	crossOrToday("update run", off.deps)
-	unknown := newCrossRig(true, nil)
-	unknown.crossErr = errors.New("HQ is not active")
-	crossOrToday("update run", unknown.deps)
-	if off.handoffs != 0 || off.today != 1 || off.log.Len() != 0 {
-		t.Fatalf("switch off: handoffs %d today %d log %q, want today's updater quietly", off.handoffs, off.today, off.log.String())
-	}
-	if unknown.handoffs != 0 || unknown.today != 1 || unknown.log.Len() == 0 {
-		t.Fatalf("no answer: handoffs %d today %d log %q, want today's updater and the reason", unknown.handoffs, unknown.today, unknown.log.String())
-	}
-}
 
 func seedOldStores(t *testing.T) update.Store {
 	t.Helper()

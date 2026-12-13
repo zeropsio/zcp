@@ -22,11 +22,6 @@ func runMateReconcile(args []string) int {
 		fmt.Fprintln(os.Stderr, "zcp mate reconcile only runs inside a Mate container")
 		return 1
 	}
-	// Today's updater runs this right after it commits this zcp: the crossing starts here, and the
-	// crossing stops today's updater with this process in it.
-	if !loaderCrossed() {
-		crossOrToday("mate reconcile", liveCrossDeps(func() int { return 0 }))
-	}
 	if err := zcpinit.Run(mate.WorkspaceDir, rt, initOptions()...); err != nil {
 		fmt.Fprintf(os.Stderr, "mate reconcile: %v\n", err)
 		return 1

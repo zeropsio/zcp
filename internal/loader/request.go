@@ -119,6 +119,8 @@ func ReleaseLocal(id string) Request { return Request{ID: id, Kind: KindReleaseL
 func (s Store) requestPath(id string) string { return filepath.Join(s.InboxPath(), id+".json") }
 
 // Submit writes the request into the inbox, temp then rename, so the loader reads it whole or not at all.
+// The rename, with the inbox directory synced, is acceptance (C4): the request is durable, and a retry
+// with the same id finds it.
 func (s Store) Submit(r Request) error {
 	if r.ID == "" || strings.ContainsAny(r.ID, "/.") {
 		return fmt.Errorf("submit: invalid request id %q", r.ID)
@@ -145,20 +147,20 @@ func (s Store) Submit(r Request) error {
 	if err := os.Rename(tmp.Name(), s.requestPath(r.ID)); err != nil {
 		return fmt.Errorf("submit %s: %w", r.ID, err)
 	}
-	return nil
+	return syncDir(s.InboxPath())
 }
 
-// Accepted says the loader took request id: its file is gone from the inbox (moved into the record, or
-// dropped as a second file of a request already received, whose receipt answers the retry).
-func (s Store) Accepted(id string) (bool, error) {
-	_, err := os.Lstat(s.requestPath(id))
-	switch {
-	case errors.Is(err, os.ErrNotExist):
-		return true, nil
-	case err != nil:
-		return false, fmt.Errorf("read inbox: %w", err)
+// syncDir makes a rename in dir durable.
+func syncDir(dir string) error {
+	d, err := os.Open(dir)
+	if err != nil {
+		return fmt.Errorf("sync %s: %w", dir, err)
 	}
-	return false, nil
+	defer d.Close()
+	if err := d.Sync(); err != nil {
+		return fmt.Errorf("sync %s: %w", dir, err)
+	}
+	return nil
 }
 
 // Exit codes of a waited request, as the updater's --wait answered them.

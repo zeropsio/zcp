@@ -6,14 +6,12 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/crossing"
-	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/loader"
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/update"
@@ -167,65 +165,6 @@ func fileSHA256(path string) (string, error) {
 		return "", err
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
-}
-
-// crossDeps are what a caller of the crossing needs: the carried files, HQ's switch, the hand-off and
-// today's way.
-type crossDeps struct {
-	assets   func() crossing.Assets
-	verify   func(crossing.Assets) error
-	mayCross func() (bool, error)
-	handoff  func() error
-	today    func() int // today's updater path, when this zcp cannot cross
-	log      io.Writer
-}
-
-// crossOrToday crosses to the loader when this zcp carries one; a zcp without one, or a crossing
-// that fails before it retires today's units, keeps today's way, so the container is never left
-// without an updater.
-func crossOrToday(what string, d crossDeps) int {
-	a := d.assets()
-	if !a.Present() {
-		return d.today()
-	}
-	if err := d.verify(a); err != nil {
-		fmt.Fprintf(d.log, "%s: the carried loader does not verify: %v; keeping today's updater\n", what, err)
-		return d.today()
-	}
-	// HQ opens the crossing per organisation (section 10a); off, no answer or an error keeps today's
-	// updater, which asks again at its next run. Off is the default, so it says nothing.
-	if ok, err := d.mayCross(); err != nil {
-		fmt.Fprintf(d.log, "%s: HQ's crossing switch: %v; keeping today's updater\n", what, err)
-		return d.today()
-	} else if !ok {
-		return d.today()
-	}
-	if err := d.handoff(); err != nil {
-		fmt.Fprintf(d.log, "%s: crossing to the release loader: %v; keeping today's updater\n", what, err)
-		return d.today()
-	}
-	return 0
-}
-
-func liveCrossDeps(today func() int) crossDeps {
-	return crossDeps{
-		assets: crossing.Carried, verify: crossing.Assets.Verify, mayCross: liveMayCross,
-		handoff: func() error { return handOffCrossing(crossRunVerb) }, today: today, log: os.Stderr,
-	}
-}
-
-// crossSwitchTimeout bounds the ask of HQ's crossing switch.
-const crossSwitchTimeout = 15 * time.Second
-
-// liveMayCross asks this Mate's HQ, with its project key, whether its organisation may cross.
-func liveMayCross() (bool, error) {
-	c, err := hq.Open(&http.Client{Timeout: crossSwitchTimeout}, mate.HQIdentity(mate.LiveLookup(mate.LiveEnvStorePath)))
-	if err != nil {
-		return false, err
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), crossSwitchTimeout)
-	defer cancel()
-	return c.Bounded(5*time.Second, 10*time.Second).MayCross(ctx)
 }
 
 // newRequestID names an imported request; a failed random read leaves a time-based id, unique enough

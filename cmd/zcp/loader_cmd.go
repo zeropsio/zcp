@@ -150,11 +150,8 @@ func loaderZCPUpdate(args []string) (loader.Request, cliArgs, error) {
 	return req, a, err
 }
 
-// Bounds of a request's two waits: acceptance is the loader's next run taking the inbox, which follows any
-// run already working (a stage may take minutes); the receipt follows the Mate's drain (10 min) and the
-// judge.
+// The bound of a request's wait for its receipt: it follows the Mate's drain (10 min) and the judge.
 const (
-	acceptBound   = 2 * time.Minute
 	receiptBound  = 20 * time.Minute
 	loaderPollGap = 250 * time.Millisecond
 )
@@ -195,9 +192,9 @@ type requestAnswer struct {
 	Error    string `json:"error,omitempty"`
 }
 
-// submitLoaderRequest writes req into the loader's inbox and returns once the loader took it (C4: a
-// retry with the same id finds the same request); with wait it then waits for its receipt and exits
-// with the verdict's code. Lines go to w, one JSON answer under asJSON.
+// submitLoaderRequest writes req into the loader's inbox; the durable rename is acceptance (C4: a retry
+// with the same id finds the same request). With wait it then waits for its receipt and exits with the
+// verdict's code. Lines go to w, one JSON answer under asJSON.
 func submitLoaderRequest(req loader.Request, wait, asJSON bool, w io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
@@ -220,21 +217,12 @@ func submitLoaderRequest(req loader.Request, wait, asJSON bool, w io.Writer) int
 		answer.Error = err.Error()
 		return say(1, err.Error())
 	}
-	err := pollUntil(ctx, acceptBound, func() (bool, error) { return store.Accepted(req.ID) })
-	switch {
-	case errors.Is(err, errBound):
-		answer.Error = "queued: the loader takes it after the run it is in"
-		return say(loader.ExitUndecided, fmt.Sprintf("queued %s %s: the loader takes it after the run it is in (journalctl -u %s)", req.Kind, req.ID, loader.WakeUnit))
-	case err != nil:
-		answer.Error = err.Error()
-		return say(1, err.Error())
-	}
 	answer.Accepted = true
 	if !wait {
 		return say(0, fmt.Sprintf("accepted %s %s", req.Kind, req.ID))
 	}
 	code, line := loader.ExitUndecided, ""
-	err = pollUntil(ctx, receiptBound, func() (bool, error) {
+	err := pollUntil(ctx, receiptBound, func() (bool, error) {
 		st, rerr := store.ReadState()
 		if rerr != nil {
 			return false, rerr
@@ -261,38 +249,6 @@ func wakeLoader(what string) int {
 	}
 	fmt.Fprintf(os.Stderr, "%s: the release loader owns this container; woke it (journalctl -u %s)\n", what, loader.WakeUnit)
 	return 0
-}
-
-// loaderUpdaterStatus is `zcp mate status`'s "updater" key read from the loader's projection, in the shape
-// the Mate server reads (protocol 2) until it reads state.json itself: an attempt in flight is updating, a
-// component the loader left waiting is postponed with its reason, and the newest receipt with a failed
-// outcome is rolled back.
-func loaderUpdaterStatus(st loader.State) *mate.UpdaterStatus {
-	mateV, zcpV := st.Committed[loader.ComponentMate].Version, st.Committed[loader.ComponentZCP].Version
-	if mateV == "" {
-		return nil
-	}
-	s := &mate.UpdaterStatus{Protocol: 2, Phase: mate.PhaseIdle, RunningVersion: mateV, ZCPVersion: zcpV}
-	if st.Phase != loader.PhaseIdle && st.Phase != "" {
-		s.Phase = mate.PhaseUpdating
-		return s
-	}
-	for _, c := range []string{loader.ComponentMate, loader.ComponentZCP} {
-		if why := st.Waiting[c]; why != "" {
-			s.Phase, s.PostponedFor, s.PostponedWhy = mate.PhasePostponed, c, why
-			return s
-		}
-	}
-	if len(st.Receipts) == 0 {
-		return s
-	}
-	newest := st.Receipts[len(st.Receipts)-1]
-	if o, ok := newest.Outcomes[loader.ComponentMate]; ok && o.State == loader.OutcomeFailed {
-		s.Phase, s.FailedVersion = mate.PhaseRolledBack, o.Version
-	} else if o, ok := newest.Outcomes[loader.ComponentZCP]; ok && o.State == loader.OutcomeFailed {
-		s.Phase, s.FailedVersion = mate.PhaseRolledBack, "zcp "+o.Version
-	}
-	return s
 }
 
 // runLoaderMateUpdate is `zcp mate update` in a crossed container.
@@ -406,8 +362,8 @@ func runLoaderPin(end bool, values map[string]string) int {
 	return submitLoaderRequest(req, false, false, os.Stdout)
 }
 
-// loaderMateStatus fills `zcp mate status` from the loader's projection: the committed pair, the
-// updater key, no release lookup (the loader asks HQ and the index; zcp asks nobody).
+// loaderMateStatus fills `zcp mate status` from the loader's projection: the committed pair and the
+// projection itself under "loader" (C2, no translation into the old updater's shape), no release lookup (the loader asks HQ and the index; zcp asks nobody).
 func loaderMateStatus(result mateStatusResult, st loader.State, err error) mateStatusResult {
 	if err != nil {
 		result.Error = err.Error()
@@ -417,7 +373,7 @@ func loaderMateStatus(result mateStatusResult, st loader.State, err error) mateS
 	if result.Installed != "" {
 		result.BelowFloor = mate.BelowFloor(result.Installed)
 	}
-	result.Updater = loaderUpdaterStatus(st)
+	result.Loader = &st
 	result.Latest, result.UpdateAvailable = loaderLatest(st, loader.ComponentMate)
 	result.ZCP = zcpReleaseStatus{Installed: st.Committed[loader.ComponentZCP].Version}
 	result.ZCP.Latest, result.ZCP.Behind = loaderLatest(st, loader.ComponentZCP)

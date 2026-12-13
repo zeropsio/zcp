@@ -96,27 +96,3 @@ func TestLoaderMateStatus_LcmdLatest_FromAvailable(t *testing.T) {
 		t.Errorf("mate offered: got latest %q available %v, zcp %+v; want 0.99.6 available, zcp current", offered.Latest, offered.UpdateAvailable, offered.ZCP)
 	}
 }
-
-// witness: cmd/zcp/loader_cmd.go | 		s.Phase, s.FailedVersion = mate.PhaseRolledBack, "zcp "+o.Version → 		s.Phase, s.FailedVersion = mate.PhaseRolledBack, o.Version
-func TestLoaderUpdaterStatus_LcmdStatus_FromProjection(t *testing.T) {
-	t.Parallel()
-	committed := map[string]loader.Committed{"mate": {Version: "0.16.700"}, "zcp": {Version: "9.427.0"}}
-	failedZCP := []loader.Receipt{{ID: "a", Done: true, Outcomes: map[string]loader.Outcome{"zcp": {State: loader.OutcomeFailed, Version: "9.428.0"}}}}
-	cases := []struct {
-		name  string
-		st    loader.State
-		phase string
-		extra string
-	}{
-		{"in flight", loader.State{Committed: committed, Phase: loader.PhaseGo}, mate.PhaseUpdating, ""},
-		{"waiting", loader.State{Committed: committed, Phase: loader.PhaseIdle, Waiting: map[string]string{"mate": "drain: a turn is running"}}, mate.PhasePostponed, "drain: a turn is running"},
-		{"zcp failed", loader.State{Committed: committed, Phase: loader.PhaseIdle, Receipts: failedZCP}, mate.PhaseRolledBack, "zcp 9.428.0"},
-		{"idle", loader.State{Committed: committed, Phase: loader.PhaseIdle}, mate.PhaseIdle, ""},
-	}
-	for _, c := range cases {
-		s := loaderUpdaterStatus(c.st)
-		if s == nil || s.Phase != c.phase || s.PostponedWhy+s.FailedVersion != c.extra || s.ZCPVersion != "9.427.0" {
-			t.Errorf("%s: got %+v, want phase %s with %q", c.name, s, c.phase, c.extra)
-		}
-	}
-}
