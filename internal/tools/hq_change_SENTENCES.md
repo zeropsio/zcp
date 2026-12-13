@@ -3,6 +3,7 @@
 - HC-OLDLEASE — A lease an older zcp recorded with only its Git address on this Mate's HQ answers describe once zcp's start has placed it, and a lease of a repository outside it is named as outside this Mate's HQ. Breaks: a Mate that updates zcp mid-work refuses its held lease's change.
 - HC-LEASETASK — A status envelope carries the task of a told lease and omits the task of an untold lease, including when it can only read the records.
 - HC-OPENTASK — An open that names no task carries the task of its lease's branch. An untold lease, a classic pair and a recipe omit `task`. Breaks: a lease acquired for a task opens a Draft the Board never links, or work on a classic pair is linked to a task nobody named.
+- HC-CHECKFIRST — A Draft opened from a lease asks for the stage check, naming the lease, before describing a commit that changes dependencies or files the build reads; a plain pair's open does not. Breaks: an agent that never read the guidance describes a dependency change nobody built.
 - HC-NAMEDTASK — The task the agent names goes to HQ in the opening write for an unbound lease, a classic pair or a reused change. The answer names the confirmed task. Breaks: a Draft doing a taken task's work never ends its task when it merges.
 - HC-TASKMISMATCH — A named task and a lease naming a different task refuse `task_differs` before opening the change. Breaks: one Draft is linked to a task its lease's work is not.
 - HC-TASKREFUSAL — The open tool preserves HQ's `not_taken_here` and `task_differs` reasons as separate refusals.
