@@ -235,7 +235,7 @@ func resolveEffectiveRemote(stateDir, targetService, inputRemote string) string 
 // by its address, credential-free, for the credential helper to authenticate.
 func gitRemoteFor(origin, remote string) string {
 	if origin != "" && topology.SameRepoURL(origin, remote) {
-		return "origin"
+		return configuredRemote
 	}
 	return remote
 }
@@ -664,7 +664,7 @@ func handleGitPush(
 	// Origin is set only for another repository (gitRemoteFor); an origin
 	// that cannot be read is set as before.
 	setOrigin := effectiveRemote
-	if checkoutRemoteFor(ctx, sshDeployer, hostname, workingDir, effectiveRemote) == "origin" {
+	if checkoutRemoteFor(ctx, sshDeployer, hostname, workingDir, effectiveRemote) == configuredRemote {
 		setOrigin = ""
 	}
 	cmd := ops.BuildGitPushCommand(workingDir, setOrigin, branch)
