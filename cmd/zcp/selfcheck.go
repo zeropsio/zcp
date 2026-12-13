@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 
 	"github.com/zeropsio/zcp/internal/loader"
 	"github.com/zeropsio/zcp/internal/mate"
@@ -47,6 +48,11 @@ func runSelfcheckCmd(args []string, stderr io.Writer, d selfcheckDeps) int {
 	}
 	if err := mateSelfcheck(d); err != nil {
 		fmt.Fprintf(stderr, "selfcheck: %v\n", err)
+		// a file that does not read is the environment's failure, not this binary's (EX_TEMPFAIL): the
+		// loader never marks a good release bad for it (review 12-13)
+		if pe := (*fs.PathError)(nil); errors.As(err, &pe) {
+			return 75
+		}
 		return 1
 	}
 	return 0

@@ -171,6 +171,9 @@ func enableMate(rt runtime.Info) (retErr error) {
 	return nil
 }
 
+// WriteMateEnv is writeMateEnv for zcp init's birth, which writes it before the loader's first run.
+func WriteMateEnv(rt runtime.Info) error { return writeMateEnv(rt) }
+
 // writeMateEnv records the environment the mate server needs, for the supervisor
 // to merge at launch.
 //
