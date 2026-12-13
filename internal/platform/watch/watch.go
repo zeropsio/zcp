@@ -40,6 +40,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -121,7 +122,8 @@ type Config struct {
 	MaxBackoff     time.Duration
 	dialWebSocket  func(ctx context.Context, url string) (wsConn, error) // test seam
 	httpClient     *http.Client
-	insecureScheme bool // tests: use http/ws instead of https/wss
+	insecureScheme bool         // tests: use http/ws instead of https/wss
+	log            func(string) // test seam; nil => stderr
 }
 
 // wsConn is the minimal websocket surface the watcher uses (so tests can stub it).
@@ -134,20 +136,25 @@ type wsConn interface {
 
 // Watch runs the watcher until ctx is cancelled, calling emit for every event.
 // It blocks. emit must be cheap + non-blocking (the consumer should hand off);
-// it is called from the read goroutine. Reconnects forever with backoff while
-// ctx is live.
+// it is called from the read goroutine. Reconnects forever while ctx is live,
+// after a backoff that doubles from MinBackoff up to MaxBackoff over
+// connections that delivered nothing and starts again at MinBackoff after one
+// that delivered a frame; each ended connection is logged with its cause.
 func Watch(ctx context.Context, cfg Config, emit func(Event)) error {
 	cfg = withDefaults(cfg)
 	backoff := cfg.MinBackoff
 	for ctx.Err() == nil {
-		err := cfg.streamOnce(ctx, emit)
+		delivered, err := cfg.streamOnce(ctx, emit)
 		if ctx.Err() != nil {
 			return ctx.Err()
+		}
+		if delivered {
+			backoff = cfg.MinBackoff
 		}
 		// Connection ended (drop / auth expiry / read error). Tell the consumer
 		// so it can poll, then back off and reconnect.
 		emit(Event{Type: EventDisconnected})
-		_ = err // err is informational; the reconnect loop handles all failures
+		cfg.log(fmt.Sprintf("zerops push connection ended: %v; reconnecting in %s", err, backoff))
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
@@ -176,32 +183,38 @@ func withDefaults(cfg Config) Config {
 	if cfg.httpClient == nil {
 		cfg.httpClient = &http.Client{Timeout: 20 * time.Second}
 	}
+	if cfg.log == nil {
+		cfg.log = func(line string) { fmt.Fprintf(os.Stderr, "[zcp] %s\n", line) }
+	}
 	return cfg
 }
 
 // streamOnce does one full connect→subscribe→read lifecycle; it returns when the
-// connection ends (error, close, or ctx cancel). A successful connect resets the
-// caller's backoff via the EventConnected path.
-func (cfg Config) streamOnce(ctx context.Context, emit func(Event)) error {
+// connection ends (error, close, or ctx cancel), with whether the connection
+// delivered a frame and why it ended.
+func (cfg Config) streamOnce(ctx context.Context, emit func(Event)) (delivered bool, err error) {
 	token := cfg.Token()
 	wsToken, err := cfg.authExchange(ctx, token)
 	if err != nil {
-		return fmt.Errorf("auth exchange: %w", err)
+		return false, fmt.Errorf("auth exchange: %w", err)
 	}
 
 	receiverID := newReceiverID()
 	conn, err := cfg.dial(ctx, receiverID, wsToken)
 	if err != nil {
-		return fmt.Errorf("ws dial: %w", err)
+		return false, fmt.Errorf("ws dial: %w", err)
 	}
 	defer conn.Close()
+	// The connection's own context: its heartbeat and its closer end with it.
+	connCtx, endConn := context.WithCancel(ctx)
+	defer endConn()
 
 	// Subscribe AFTER connect so pushes route to our live receiverId.
 	events := make(map[Stream]EventType, len(cfg.Streams))
 	for _, stream := range cfg.Streams {
 		event, err := cfg.subscribe(ctx, token, receiverID, stream)
 		if err != nil {
-			return fmt.Errorf("subscribe %s: %w", stream, err)
+			return false, fmt.Errorf("subscribe %s: %w", stream, err)
 		}
 		events[stream] = event
 	}
@@ -209,14 +222,12 @@ func (cfg Config) streamOnce(ctx context.Context, emit func(Event)) error {
 	// Heartbeat writer (the only writer on this conn — gorilla allows one
 	// concurrent reader + one writer). A dead server stops sending pongs; the
 	// read deadline below then trips and the read loop returns -> reconnect.
-	pingCtx, stopPing := context.WithCancel(ctx)
-	defer stopPing()
 	go func() {
 		t := time.NewTicker(cfg.PingInterval)
 		defer t.Stop()
 		for {
 			select {
-			case <-pingCtx.Done():
+			case <-connCtx.Done():
 				return
 			case <-t.C:
 				if err := conn.WriteMessage(websocket.TextMessage, []byte(`{"type":"ping"}`)); err != nil {
@@ -228,7 +239,7 @@ func (cfg Config) streamOnce(ctx context.Context, emit func(Event)) error {
 
 	// Cancel the read by closing the conn when ctx ends.
 	go func() {
-		<-ctx.Done()
+		<-connCtx.Done()
 		_ = conn.Close()
 	}()
 
@@ -237,8 +248,9 @@ func (cfg Config) streamOnce(ctx context.Context, emit func(Event)) error {
 		_ = conn.SetReadDeadline(time.Now().Add(readTimeout))
 		_, data, err := conn.ReadMessage()
 		if err != nil {
-			return err
+			return delivered, fmt.Errorf("read: %w", err)
 		}
+		delivered = true
 		var msg struct {
 			Type             string `json:"type"`
 			SubscriptionName string `json:"subscriptionName"`

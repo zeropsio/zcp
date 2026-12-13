@@ -3,12 +3,15 @@ package watch
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -324,4 +327,67 @@ func TestWakes_OneWakeForEveryChangeSinceTheLastRead(t *testing.T) {
 	if n := woken(); n != 0 {
 		t.Fatalf("a pong left %d wakes, want none", n)
 	}
+}
+
+// scriptedConn delivers its frames, then ends as the server dropped it.
+type scriptedConn struct{ frames []string }
+
+func (c *scriptedConn) ReadMessage() (int, []byte, error) {
+	if len(c.frames) == 0 {
+		return 0, nil, errors.New("the server closed the connection")
+	}
+	frame := c.frames[0]
+	c.frames = c.frames[1:]
+	return 1, []byte(frame), nil
+}
+func (c *scriptedConn) WriteMessage(int, []byte) error  { return nil }
+func (c *scriptedConn) SetReadDeadline(time.Time) error { return nil }
+func (c *scriptedConn) Close() error                    { return nil }
+
+// answerAll answers the auth exchange and every subscribe without a network.
+type answerAll struct{}
+
+func (answerAll) RoundTrip(req *http.Request) (*http.Response, error) {
+	body := `{"items":[]}`
+	if strings.HasSuffix(req.URL.Path, "/web-socket/login") {
+		body = `{"webSocketToken":"wstok"}`
+	}
+	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body)), Header: http.Header{}, Request: req}, nil
+}
+
+// witness: internal/platform/watch/watch.go | backoff = cfg.MinBackoff → backoff = backoff
+// witness: internal/platform/watch/watch.go | err, backoff)) → nil, backoff))
+func TestWatch_WBReset_ADeliveredConnectionRestartsTheBackoffAndEachEndIsJournaled(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		start := time.Now()
+		var at []time.Duration
+		var logged []string
+		cfg := Config{
+			APIHost: "api", Token: func() string { return "tok" }, ClientID: "org", Streams: []Stream{ServiceList},
+			insecureScheme: true, httpClient: &http.Client{Transport: answerAll{}}, PingInterval: time.Hour,
+			MinBackoff: time.Second, MaxBackoff: time.Minute, log: func(line string) { logged = append(logged, line) },
+			dialWebSocket: func(context.Context, string) (wsConn, error) {
+				at = append(at, time.Since(start))
+				switch len(at) {
+				case 4:
+					return &scriptedConn{frames: []string{`{"type":"SocketSuccess"}`}}, nil
+				case 6:
+					cancel()
+				}
+				return nil, errors.New("refused")
+			},
+		}
+		_ = Watch(ctx, cfg, func(Event) {})
+		want := []time.Duration{0, time.Second, 3 * time.Second, 7 * time.Second, 8 * time.Second, 10 * time.Second}
+		if !slices.Equal(at, want) {
+			t.Fatalf("dials at %v, want %v: the backoff doubles over refused dials and starts again at its least after a connection that delivered", at, want)
+		}
+		if len(logged) != 5 || !strings.Contains(logged[0], "refused") || !strings.Contains(logged[0], "reconnecting in 1s") ||
+			!strings.Contains(logged[3], "the server closed the connection") || !strings.Contains(logged[3], "reconnecting in 1s") {
+			t.Errorf("journal %q, want each ended connection with its cause and its wait", logged)
+		}
+	})
 }
