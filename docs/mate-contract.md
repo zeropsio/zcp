@@ -322,6 +322,10 @@ and asks nobody for versions:
   `zcp mate pin [--end]` and `zcp mate hold-local` are the loader's `update`, `dev`, `restart`,
   `pin`, `pin-end`, `hold-local` and `release-local` requests, accepted and waited the same way.
 - `zcp update run`, `zcp service start mate` and `zcp mate fuse` only wake the loader.
+- `zcp selfcheck --mate` is the loader's smoke of a staged zcp: `state.json` readable, the committed
+  Mate at or above zcp's floor and declaring the contract zcp drives (`mate.contract` in its
+  `package.json`), the live environment store readable. Exit 0, or 1 with the reason on stderr; it
+  writes nothing.
 - `zcp mate status` reads the committed pair and the updater key (status protocol 2) from
   `state.json`; an unreadable `state.json` is its `error`, never an empty install.
 

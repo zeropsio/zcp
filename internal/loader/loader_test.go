@@ -139,3 +139,25 @@ func TestHoldLocal_LdrHoldLocal_Bound(t *testing.T) {
 		t.Fatalf("a 30 minute hold: %v", err)
 	}
 }
+
+// witness: internal/loader/loader.go | if pkg.Mate.Contract == 0 { → if pkg.Mate.Contract < 0 {
+func TestMateContract_LdrContract_ReadsPackage(t *testing.T) {
+	s := Store{Dir: t.TempDir()}
+	dir := filepath.Join(s.Dir, "versions", "mate", "0.16.700", "package")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write := func(body string) {
+		if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(`{"version":"0.16.700","mate":{"contract":2}}`)
+	if c, err := s.MateContract("0.16.700"); err != nil || c != 2 {
+		t.Fatalf("got %d %v, want 2", c, err)
+	}
+	write(`{"version":"0.16.700"}`)
+	if c, err := s.MateContract("0.16.700"); err == nil {
+		t.Fatalf("a package declaring no contract read as %d", c)
+	}
+}
