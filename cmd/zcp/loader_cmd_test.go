@@ -1,7 +1,9 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -31,15 +33,16 @@ func TestLoaderMateUpdate_LcmdAutomatic_WakeOnly(t *testing.T) {
 	}
 }
 
-// witness: cmd/zcp/loader_cmd.go | if len(targets) == 0 { → if len(targets) < 2 {
+// witness: cmd/zcp/loader_cmd.go | 		targets[component] = newestOr(v) → 		targets[component+"s"] = newestOr(v)
 func TestLoaderMateUpdate_LcmdTargets_OnlyNamed(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
 		args []string
 		want map[string]string
 	}{
-		{[]string{"--zcp", "newest"}, map[string]string{"zcp": ""}},
-		{[]string{"--mate", "0.16.701"}, map[string]string{"mate": "0.16.701"}},
+		{[]string{"--targets", "zcp=newest"}, map[string]string{"zcp": ""}},
+		{[]string{"--targets", "mate=v0.16.701"}, map[string]string{"mate": "0.16.701"}},
+		{[]string{"--targets", "mate,zcp=9.430.0"}, map[string]string{"mate": "", "zcp": "9.430.0"}},
 		{nil, map[string]string{"mate": "", "zcp": ""}},
 	}
 	for _, c := range cases {
@@ -50,20 +53,67 @@ func TestLoaderMateUpdate_LcmdTargets_OnlyNamed(t *testing.T) {
 	}
 }
 
-// witness: cmd/zcp/loader_cmd.go | case update.IsRelease(a.positional[0]): → case update.IsRelease(a.positional[0]) || isFile(a.positional[0]):
-func TestLoaderZCPUpdate_LcmdDevZcp_FileIsDev(t *testing.T) {
+// witness: cmd/zcp/loader_cmd.go | []string{"--request", "--targets"}) → []string{"--request", "--mate", "--zcp"})
+func TestLoaderMateUpdate_LcmdArgv_WhatZ3Sends(t *testing.T) {
 	t.Parallel()
-	bin := filepath.Join(t.TempDir(), "zcp-9.427.0-dev.3")
-	if err := os.WriteFile(bin, []byte("x"), 0o600); err != nil {
+	req, a, _, err := loaderMateUpdate([]string{"--request", "7f3c-browser", "--targets", "mate,zcp", "--json"})
+	if err != nil {
 		t.Fatal(err)
 	}
+	body, err := json.Marshal(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"id":"7f3c-browser","kind":"update","targets":{"mate":"","zcp":""}}`
+	if string(body) != want || !a.flags["--json"] {
+		t.Fatalf("request %s (json %v), want %s", body, a.flags["--json"], want)
+	}
+}
+
+// writeDevZCP is a dev zcp binary: a script that answers version as zcp does.
+func writeDevZCP(t *testing.T, version string) string {
+	t.Helper()
+	bin := filepath.Join(t.TempDir(), "zcp-dev")
+	script := "#!/bin/sh\necho 'zcp " + version + " (abc123, today)'\n"
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return bin
+}
+
+// witness: cmd/zcp/loader_cmd.go | 	return loader.BareVersion(fields[1]), nil → 	return loader.BareVersion(fields[0]), nil
+func TestLoaderZCPUpdate_LcmdDevZcp_FileIsDev(t *testing.T) {
+	t.Parallel()
+	bin := writeDevZCP(t, "v9.427.0-dev.3")
 	dev, _, err := loaderZCPUpdate([]string{"--wait", bin})
-	if err != nil || dev.Kind != loader.KindDev || dev.Dev["zcp"] != bin {
-		t.Fatalf("file: got %+v err %v, want a dev request for %s", dev, err, bin)
+	want := map[string]loader.Artifact{"zcp": {Path: bin, Version: "9.427.0-dev.3"}}
+	if err != nil || dev.Kind != loader.KindDev || !reflect.DeepEqual(dev.Artifacts, want) {
+		t.Fatalf("file: got %+v err %v, want a dev request with artifacts %v", dev, err, want)
 	}
 	rel, _, err := loaderZCPUpdate([]string{"v9.427.0"})
-	if err != nil || rel.Kind != loader.KindUpdate || rel.Targets["zcp"] != "v9.427.0" {
-		t.Fatalf("release: got %+v err %v, want an update of zcp to v9.427.0", rel, err)
+	if err != nil || rel.Kind != loader.KindUpdate || rel.Targets["zcp"] != "9.427.0" {
+		t.Fatalf("release: got %+v err %v, want an update of zcp to the bare 9.427.0", rel, err)
+	}
+}
+
+// witness: cmd/zcp/loader_cmd.go | 	return pkg.Version, nil → 	return "x" + pkg.Version, nil
+func TestLoaderMateUpdate_LcmdDevMate_TarballVersion(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "package"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "package", "package.json"), []byte(`{"name":"zerops-mate","version":"0.16.702-dev.1"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tgz := filepath.Join(dir, "mate.tgz")
+	if out, err := exec.CommandContext(t.Context(), "tar", "-czf", tgz, "-C", dir, "package").CombinedOutput(); err != nil {
+		t.Fatalf("tar: %v %s", err, out)
+	}
+	req, _, _, err := loaderMateUpdate([]string{tgz})
+	want := map[string]loader.Artifact{"mate": {Path: tgz, Version: "0.16.702-dev.1"}}
+	if err != nil || req.Kind != loader.KindDev || !reflect.DeepEqual(req.Artifacts, want) {
+		t.Fatalf("got %+v err %v, want a dev request with artifacts %v", req, err, want)
 	}
 }
 
