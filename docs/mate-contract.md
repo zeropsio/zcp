@@ -328,7 +328,7 @@ and asks nobody for versions:
   file, the Mate's state watch, previews, pools, dev git, stand-up), without a server. It says
   `READY=1` once constructed (the Mate's state lock taken, the side work set up).
 - `zcp mate status` reads the committed pair from `state.json` and prints the file whole under
-  `loader` (C2; no `updater` key); an unreadable `state.json` is its `error`, never an empty install.
+  `loader` (C2; no `updater` key), and its stage is up only while `serving` names a version; an unreadable `state.json` is its `error`, never an empty install.
 
 Without `state.json` the updater seam below still holds.
 

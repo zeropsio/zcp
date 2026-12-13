@@ -117,19 +117,21 @@ func TestLoaderMateUpdate_LcmdDevMate_TarballVersion(t *testing.T) {
 	}
 }
 
-// witness: cmd/zcp/loader_cmd.go | 	if reason == linkReasonStopped { → 	if false {
+// witness: cmd/zcp/loader_cmd.go | 	up := err == nil && st.Serving != nil && *st.Serving != "" → 	up := err == nil && st.Committed[loader.ComponentMate].Version != "" && st.Phase != loader.PhaseStarting
 func TestLoaderStage_LcmdStage_UpFromLoader(t *testing.T) {
 	t.Parallel()
 	committed := map[string]loader.Committed{"mate": {Version: "0.99.5"}}
-	idle := loader.State{Phase: loader.PhaseIdle, Committed: committed}
-	if s, _ := loaderStage(true, idle, nil, "not-linked", "stopped"); s == mate.StageInstalling {
-		t.Errorf("a committed Mate behind the drained server's \"stopped\" reads %s", s)
+	v := "0.99.5"
+	serving := loader.State{Phase: loader.PhaseIdle, Committed: committed, Serving: &v}
+	if s, _ := loaderStage(true, serving, nil, "not-linked", "stopped"); s == mate.StageInstalling {
+		t.Errorf("a serving Mate behind the drained server's \"stopped\" reads %s", s)
 	}
-	if s, _ := loaderStage(true, idle, nil, "linked", ""); s != mate.StageMate {
+	if s, _ := loaderStage(true, serving, nil, "linked", ""); s != mate.StageMate {
 		t.Errorf("linked: got %s, want mate", s)
 	}
-	if s, _ := loaderStage(true, loader.State{Phase: loader.PhaseIdle}, nil, "linked", ""); s != mate.StageInstalling {
-		t.Errorf("nothing committed: got %s, want installing", s)
+	held := loader.State{Phase: loader.PhaseIdle, Committed: committed}
+	if s, _ := loaderStage(true, held, nil, "linked", ""); s == mate.StageMate {
+		t.Errorf("committed but serving null (hold-local, a crash): got %s, want not up", s)
 	}
 }
 
