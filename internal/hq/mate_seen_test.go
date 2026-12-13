@@ -59,7 +59,7 @@ func TestMateRead_MSSeen_AReadCarriesOnlyTheWakesItSaw(t *testing.T) {
 // The file's wakes come once each, oldest first, from both its wake list and
 // its deliveries: 33 wakes the list of 32 holds w2 on of.
 // witness: internal/hq/mate_state.go | if !delivered[wake.Delivery] { → if true {
-func TestMateRead_MSSeen_TheFilesWakesComeOnceOldestFirst(t *testing.T) {
+func TestMateRead_MSSeenOrder_TheFilesWakesComeOnceOldestFirst(t *testing.T) {
 	t.Parallel()
 	var deliveries, wakes, want []string
 	for i := 1; i <= 33; i++ {

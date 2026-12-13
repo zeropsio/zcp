@@ -452,7 +452,7 @@ func TestPreviewPass_MRWakeRead_AWakeTravelsOnlyWithTheReadThatSawIt(t *testing.
 // after it, read whole, carries no wake acted on before.
 // witness: internal/hq/mate_state.go | for _, wake := range n.wake { → for _, wake := range n.wake[:0] {
 // witness: internal/hq/mate_state.go | if !acted[wake.Delivery] && !seen[wake.Delivery] { → if !seen[wake.Delivery] {
-func TestPreviewPass_MRWakeRead_AWakeIsActedOnOnceWhateverTheFileReads(t *testing.T) {
+func TestPreviewPass_MRWakeIds_AWakeIsActedOnOnceWhateverTheFileReads(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
@@ -499,7 +499,7 @@ func TestPreviewPass_MRWakeRead_AWakeIsActedOnOnceWhateverTheFileReads(t *testin
 // that replaced it: however many wakes come while the pass works (a main's
 // deploy), each reaches it once.
 // witness: internal/tools/mate_state_reads.go | read = read.TakingWakesOf(untaken) → _ = untaken
-func TestPreviewPass_MRWakeRead_EveryWakeReachesThePassOnce(t *testing.T) {
+func TestPreviewPass_MRWakeHand_EveryWakeReachesThePassOnce(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
@@ -591,7 +591,7 @@ func TestPreviewPass_MRWakeOnce_AFailedWakeIsSaidOnceAndNothingKeepsIt(t *testin
 // A wake the pass could not reach (the project's services unread) is said
 // not started, naming its change, and nothing keeps it.
 // witness: internal/tools/preview_pass.go | return append([]string{fmt.Sprintf("could not read the project's services: %v", err)}, wakesNotStarted(read, "the project's services could not be read")...) → return []string{fmt.Sprintf("could not read the project's services: %v", err)}
-func TestPreviewPass_MRWakeOnce_AWakeThePassCouldNotReachIsSaidNotStarted(t *testing.T) {
+func TestPreviewPass_MRWakeUnreached_AWakeThePassCouldNotReachIsSaidNotStarted(t *testing.T) {
 	t.Parallel()
 	app := "app"
 	read := wakingRead(t, hq.HeardMateRead(hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "api"}}, PreviewBuilds: []hq.PreviewBuild{},
@@ -973,7 +973,7 @@ func TestPreviewPass_MRWakeStart_AStartThatDidNotFinishIsSaidWithItsProcess(t *t
 // asks HQ nothing and hands no read: a read asked with it would act on
 // nothing.
 // witness: internal/tools/mate_state_reads.go | if names.Unread() && heard != nil { → if false {
-func TestPreviewPass_MRWakeRead_AnUnreadStateFileHandsNoRead(t *testing.T) {
+func TestPreviewPass_MRWakeUnreadFile_AnUnreadStateFileHandsNoRead(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
