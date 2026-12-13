@@ -398,7 +398,7 @@ func waitForServiceActive(ctx context.Context, client platform.Client, projectID
 			return fmt.Errorf("list services: %w", err)
 		}
 		for _, s := range services {
-			if s.Name == hostname && (s.Status == "RUNNING" || s.Status == "ACTIVE") {
+			if s.Name == hostname && s.Status.Is(platform.ServiceStatusActive) {
 				return nil
 			}
 		}

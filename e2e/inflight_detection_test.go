@@ -118,7 +118,7 @@ func TestInFlightActivity_LiveBuildTimeline(t *testing.T) {
 		if op, ok := buildOrDeployOp(act[hostname]); ok {
 			busy, sawBusy = op, true
 			svc, _ := h.client.GetService(ctx, serviceID)
-			if svc != nil && svc.Status == platform.ServiceStatusReadyToDeploy {
+			if svc != nil && svc.Status.Word() == platform.ServiceStatusReadyToDeploy {
 				sawReadyWhileBusy = true
 			}
 			t.Logf("busy: action=%s status=%s processId=%s svcStatus=%v", op.Action, op.Status, op.ProcessID, svc.Status)
@@ -181,7 +181,7 @@ func TestInFlightActivity_LiveBuildTimeline(t *testing.T) {
 			t.Fatalf("ProjectActivity (settle): %v", err)
 		}
 		svc, _ := h.client.GetService(ctx, serviceID)
-		if len(act[hostname]) == 0 && svc != nil && svc.Status == platform.ServiceStatusActive {
+		if len(act[hostname]) == 0 && svc != nil && svc.Status.Word() == platform.ServiceStatusActive {
 			settled = true
 			break
 		}
@@ -326,7 +326,7 @@ func TestInFlightWait_DrainsServiceToSettled(t *testing.T) {
 		t.Errorf("activity must be empty after settle; got %+v", act[hostname])
 	}
 	svc, _ := h.client.GetService(ctx, serviceID)
-	if svc == nil || svc.Status != platform.ServiceStatusActive {
+	if svc == nil || svc.Status.Word() != platform.ServiceStatusActive {
 		t.Errorf("service must be ACTIVE after settle; got %+v", svc)
 	}
 }

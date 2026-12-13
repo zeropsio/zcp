@@ -119,7 +119,7 @@ func TestE2E_Export_OpsExportProject(t *testing.T) {
 		if svc.Type == "" {
 			t.Errorf("service %s has empty type", svc.Hostname)
 		}
-		if svc.Status == "" {
+		if svc.Status.String() == "" {
 			t.Errorf("service %s has empty status", svc.Hostname)
 		}
 	}

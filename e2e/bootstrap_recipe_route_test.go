@@ -407,11 +407,11 @@ func waitForServiceStatusByID(t *testing.T, client platform.Client, id, hostname
 		}
 		last = svc
 		for _, w := range want {
-			if svc.Status == w {
+			if svc.Status.String() == w {
 				return svc
 			}
 		}
-		if svc.Status == "FAILED" {
+		if svc.Status.String() == "FAILED" {
 			t.Fatalf("service %s (%s) reached FAILED while waiting for %v", hostname, id, want)
 		}
 		if time.Now().After(deadline) {

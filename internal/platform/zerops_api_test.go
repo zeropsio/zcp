@@ -85,7 +85,7 @@ func TestAPI_ListServices(t *testing.T) {
 		if s.Name == "" {
 			t.Error("service Name is empty")
 		}
-		if s.Status == "" {
+		if s.Status.String() == "" {
 			t.Error("service Status is empty")
 		}
 		if s.ProjectID != h.ProjectID() {
