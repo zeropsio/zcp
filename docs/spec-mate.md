@@ -2866,7 +2866,9 @@ wakes nothing.
   in the state file (§2.8) and the preview pass works it once (L11): it starts every stopped preview
   service of the change, all at once, writes what runs as soon as the starts are asked (each
   `waking`), and writes it again when they end. A wake of a change the read does not list open with
-  `previews: "run"` is worked as nothing. The pass also works the wakes the file names at the
+  `previews: "run"` is worked as nothing. A wake is worked only against a read of HQ taken once
+  the file named it: each read the pass gets carries the wakes the file named when it was taken, so
+  a read older than the wake never consumes it. The pass also works the wakes the file names at the
   service's start: a wake whose starts a restart cut is not lost, and starting what runs changes
   nothing.
 

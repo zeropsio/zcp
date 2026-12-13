@@ -128,7 +128,7 @@ func shareMateState(ctx context.Context, changed <-chan struct{}, named func() h
 	}
 	ask := func(names hq.MateStateNamed, why string) {
 		log("the Mate's state: read whole from HQ: " + why)
-		answer := read()
+		answer := read().WithWakes(names.Wakes())
 		if answer.Err() == nil {
 			heard, last = &names, answer
 			deliveries, _ := names.Deliveries()
@@ -154,7 +154,7 @@ func shareMateState(ctx context.Context, changed <-chan struct{}, named func() h
 				case moved:
 					log(fmt.Sprintf("the Mate's state: %s patched the last read, nothing read whole", newDeliveries(patched, deliveries, applied)))
 					last, applied = patched, deliveryIDs(deliveries)
-					handAll(patched)
+					handAll(patched.WithWakes(names.Wakes()))
 				default:
 					applied = deliveryIDs(deliveries)
 				}

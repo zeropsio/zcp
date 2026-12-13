@@ -59,6 +59,20 @@ type MateRead struct {
 	state MateState
 	// patched is a whole read with deliveries applied after it (Delivered).
 	patched bool
+	// wakes are the wakes the state file named when the read was taken.
+	wakes []MateWake
+}
+
+// Wakes are the wakes the state file named when the read was taken, the
+// latest last: a wake is worked only against a read that saw it
+// (docs/spec-mate.md §2.8e Sleep and wake).
+func (r MateRead) Wakes() []MateWake { return r.wakes }
+
+// WithWakes is the read carrying wakes, the ones the state file named when
+// it was taken.
+func (r MateRead) WithWakes(wakes []MateWake) MateRead {
+	r.wakes = wakes
+	return r
 }
 
 // HeardMateRead carries a state HQ answered whole, as facts gives it.

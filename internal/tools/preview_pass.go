@@ -120,8 +120,7 @@ func keepMatePreviews(ctx context.Context, deps func(context.Context) (devGitDep
 			}
 			if d, ok := deps(ctx); ok {
 				published := func() { publishMateRuns(ctx, d.client, d.rt.ProjectID, d.stateDir, d.rt) }
-				wakes := hqIdentity(d.rt).State.Named().Wakes()
-				for _, line := range previewPass(ctx, d, read, wakes, worked, tries, published) {
+				for _, line := range previewPass(ctx, d, read, worked, tries, published) {
 					log("preview pass: " + line)
 				}
 				published()
@@ -188,16 +187,16 @@ func previewFateOf(read hq.MateRead, number int, live, held bool) previewFate {
 	return previewKeep
 }
 
-// previewWakes is what the preview pass wakes for wakes, the wakes the state
-// file names: every stopped preview service of each change a wake not yet
+// previewWakes is what the preview pass wakes for the wakes read carries, the
+// ones the state file named when read was taken: every stopped preview service of each change a wake not yet
 // worked names that read lists open with previews running, the Draft of each
 // it lists open with previews stopped, by its branch (its open is the dev
 // copy, whose pools wake, docs/spec-mate.md §2.8f), and the deliveries it
 // works. A wake of any
 // other change is worked as nothing. A wake whose change read cannot tell
 // is not worked: it waits, said in waits, for a read that names its change.
-func previewWakes(read hq.MateRead, wakes []hq.MateWake, worked map[string]bool, previews []ops.PreviewService) (start []platform.ServiceStack, drafts, works, waits []string) {
-	for _, wake := range wakes {
+func previewWakes(read hq.MateRead, worked map[string]bool, previews []ops.PreviewService) (start []platform.ServiceStack, drafts, works, waits []string) {
+	for _, wake := range read.Wakes() {
 		if worked[wake.Delivery] || slices.Contains(works, wake.Delivery) {
 			continue
 		}
@@ -319,7 +318,7 @@ func previewProcesses(ctx context.Context, d devGitDeps, services []platform.Ser
 // again when the starts ended, before each main's preview is brought to its
 // repository's main, whose upload can take minutes. It answers what it could
 // not do.
-func previewPass(ctx context.Context, d devGitDeps, read hq.MateRead, wakes []hq.MateWake, worked map[string]bool, tries map[string]int, published func()) []string {
+func previewPass(ctx context.Context, d devGitDeps, read hq.MateRead, worked map[string]bool, tries map[string]int, published func()) []string {
 	app, err := read.App()
 	if err != nil {
 		return []string{fmt.Sprintf("kept every preview as it is: %v", err)}
@@ -386,7 +385,7 @@ func previewPass(ctx context.Context, d devGitDeps, read hq.MateRead, wakes []hq
 	// A wake is worked only on marks read whole: one that could not be read
 	// may be a service of the woken change.
 	if previewsErr == nil {
-		start, drafts, works, waits := previewWakes(read, wakes, worked, previews)
+		start, drafts, works, waits := previewWakes(read, worked, previews)
 		lines = append(lines, waits...)
 		var unstarted []string
 		if len(start) > 0 {
@@ -411,7 +410,7 @@ func previewPass(ctx context.Context, d devGitDeps, read hq.MateRead, wakes []hq
 			lines = append(lines, ops.WakePools(ctx, d.leaseDeps(), pools)...)
 		}
 		acted = acted || len(start) > 0 || len(pools) > 0
-		done, gaveUp := previewWakesDone(works, wakes, previews, unstarted, tries)
+		done, gaveUp := previewWakesDone(works, read.Wakes(), previews, unstarted, tries)
 		lines = append(lines, gaveUp...)
 		for _, id := range done {
 			worked[id] = true

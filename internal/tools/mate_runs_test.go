@@ -318,7 +318,7 @@ func TestPreviewPass_MRWake_AWakeStartsItsChangesStoppedPreviews(t *testing.T) {
 		{Delivery: "w0", Number: 18}, {Delivery: "w1", Number: 15}, {Delivery: "w2", Number: 16},
 		{Delivery: "w3", Number: 19}, {Delivery: "w4", Number: 99}, {Delivery: "w1", Number: 15},
 	}
-	start, drafts, works, waits := previewWakes(read, wakes, map[string]bool{"w0": true}, previews)
+	start, drafts, works, waits := previewWakes(read.WithWakes(wakes), map[string]bool{"w0": true}, previews)
 	if len(waits) != 0 {
 		t.Errorf("waits %v, want none: every wake's change was read", waits)
 	}
@@ -352,10 +352,60 @@ func TestPreviewPass_MRWakeUnread_AnUnreadChangeKeepsItsWake(t *testing.T) {
 		"the changes unread": `"changes":{}`,
 	} {
 		read := runsTestState(t, fields)
-		start, drafts, works, waits := previewWakes(read, []hq.MateWake{{Delivery: "w1", Number: 15}}, map[string]bool{}, previews)
+		start, drafts, works, waits := previewWakes(read.WithWakes([]hq.MateWake{{Delivery: "w1", Number: 15}}), map[string]bool{}, previews)
 		if len(start) != 0 || len(drafts) != 0 || len(works) != 0 || len(waits) != 1 || !strings.Contains(waits[0], "#15") {
 			t.Errorf("%s: started %d, drafts %v, worked %v, waits %v; want the wake kept and said to wait", name, len(start), drafts, works, waits)
 		}
+	}
+}
+
+// A wake travels with the read taken once the state file named it: a read
+// taken before the wake carries none, so a pass on it consumes nothing, and
+// the read that saw it, read whole or patched, carries it with its change.
+// witness: internal/tools/mate_state_reads.go | answer := read().WithWakes(names.Wakes()) → answer := read()
+// witness: internal/tools/mate_state_reads.go | handAll(patched.WithWakes(names.Wakes())) → handAll(patched)
+func TestPreviewPass_MRWakeRead_AWakeTravelsOnlyWithTheReadThatSawIt(t *testing.T) {
+	t.Parallel()
+	before := hq.HeardMateRead(hq.MateFacts{Repos: []hq.MateRepo{{Name: "api"}}, Changes: []hq.MateChange{}})
+	after := hq.HeardMateRead(hq.MateFacts{Repos: []hq.MateRepo{{Name: "api"}}, Changes: []hq.MateChange{
+		{Number: 15, State: hq.ChangeOpen, Previews: hq.PreviewsRun, Branch: "f", Repos: []hq.ChangeRepo{{Repo: "api"}}}}})
+	previews := []ops.PreviewService{{Service: func() platform.ServiceStack {
+		svc := runsTestService("apic15", 3000, "v-apic15")
+		svc.Status = platform.ServiceStatusStopped
+		return svc
+	}(), Mark: topology.PreviewMark{Number: 15, Part: "apistage", Role: topology.PreviewChanged}}}
+	for name, files := range map[string][2]string{
+		"read whole": {`"wake":[]`, `"wake":[{"delivery":"w1","number":15}]`},
+		"patched": {`"wake":[],"deliveries":[]`,
+			`"wake":[{"delivery":"w1","number":15}],"deliveries":[{"delivery":"w1","type":"wake","number":15,"previews":"run","branch":"f"}]`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				file := mateStateTestFile(t)
+				file.name(files[0])
+				answer := before
+				changed := make(chan struct{})
+				preview := make(chan hq.MateRead, 1)
+				go shareMateState(ctx, changed, file.named, func() hq.MateRead { return answer }, noBuildRead, func(string) {}, []chan hq.MateRead{preview})
+				synctest.Wait()
+				stale := <-preview
+				answer = after
+				file.name(files[1])
+				changed <- struct{}{}
+				synctest.Wait()
+				fresh := <-preview
+				if start, _, works, _ := previewWakes(stale, map[string]bool{}, previews); len(start) != 0 || len(works) != 0 {
+					t.Errorf("the read taken before the wake started %d and worked %v; want nothing, the wake kept", len(start), works)
+				}
+				start, _, works, _ := previewWakes(fresh, map[string]bool{}, previews)
+				if len(start) != 1 || start[0].Name != "apic15" || !slices.Equal(works, []string{"w1"}) {
+					t.Errorf("the read that saw the wake started %d and worked %v; want apic15 started and w1 worked", len(start), works)
+				}
+			})
+		})
 	}
 }
 
@@ -596,7 +646,7 @@ func TestPreviewPass_MRPassUnread_AnUnansweredReadActsOnNothingAndSaysWhy(t *tes
 	mock := platform.NewMock().WithProject(&platform.Project{ID: "project"})
 	d := devGitDeps{client: mock, stateDir: t.TempDir(), rt: runtime.Info{ProjectID: "project"}}
 	read := hq.MateRead{Cause: errors.New("hq unavailable")}
-	lines := previewPass(t.Context(), d, read, nil, map[string]bool{}, map[string]int{}, func() {})
+	lines := previewPass(t.Context(), d, read, map[string]bool{}, map[string]int{}, func() {})
 	if want := []string{"kept every preview as it is: the Mate's state was not read from HQ: hq unavailable"}; !slices.Equal(lines, want) {
 		t.Fatalf("lines %q, want %q", lines, want)
 	}
@@ -629,7 +679,7 @@ func TestPreviewPass_MRWritten_RunsAreWrittenOnceThePassOrABuildActed(t *testing
 		d := devGitDeps{client: mock, stateDir: stateDir, rt: runtime.Info{ProjectID: "project",
 			HQ: &runtime.HQLink{Origin: "https://hq.example", ProjectID: "project", Key: "test-key"}}}
 		var at []string
-		lines := previewPass(t.Context(), d, read, nil, map[string]bool{}, map[string]int{}, func() {
+		lines := previewPass(t.Context(), d, read, map[string]bool{}, map[string]int{}, func() {
 			at = append(at, fmt.Sprintf("deleted %d, main read %d", mock.CallCount("DeleteService"), mock.CallCount("GetService")))
 		})
 		if want := []string{"deleted 1, main read 0"}; !slices.Equal(at, want) {
