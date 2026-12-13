@@ -59,11 +59,16 @@ jobs:
           artifact: ${{ needs.validation.outputs.corpus-artifact }}
           digest: ${{ needs.validation.outputs.corpus-digest }}
 
-      # The container binary carries the release loader for the crossing (internal/crossing);
-      # an empty internal/crossing/loader-version carries none.
+      # The container binary carries the release loader for the crossing (internal/crossing); every
+      # other zcp binary carries its root alone, so a standalone zcp takes only signed releases.
+      # An empty internal/crossing/loader-version carries none.
       - name: Fetch the loader the container binary carries
         if: matrix.file == 'zcp-linux-amd64'
         run: ./tools/fetch-loader-assets.sh
+
+      - name: Fetch the root a standalone zcp verifies its updates under
+        if: matrix.file != 'zcp-linux-amd64' && matrix.file != 'zcp-devsup-linux-amd64'
+        run: ./tools/fetch-loader-assets.sh --root-only
 
       # NOTE: Module path must match MODULE in Makefile (github.com/zeropsio/zcp)
       - name: Build
@@ -122,6 +127,18 @@ jobs:
         run: |
           sha256sum zcp-devsup-linux-amd64 > zcp-devsup-linux-amd64.sha256
           sha256sum zcp-linux-amd64 > zcp-linux-amd64.sha256
+
+      # C8: each binary's signed manifest, and manifest.json for the loader's index; nothing while no
+      # loader is pinned. The key is a secret of this repository (a release step for Karel).
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: "go.mod"
+          cache: false
+
+      - name: Sign the manifests
+        env:
+          ZCP_RELEASE_KEY: ${{ secrets.ZCP_RELEASE_KEY }}
+        run: chmod +x ./builds/zcp-linux-amd64 && ./tools/sign-release.sh "${{ github.ref_name }}" ./builds
 
       - name: Create GitHub release
         env:

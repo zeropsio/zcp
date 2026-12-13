@@ -12,7 +12,13 @@ if [ -z "$version" ]; then
 	exit 0
 fi
 base="https://github.com/zeropsio/mate-loader/releases/download/v$version"
-for f in mate-boot-linux-amd64 mate-boot-linux-amd64.manifest.json mate-loader-linux-amd64 mate-loader-linux-amd64.manifest.json root.json; do
+files=(mate-boot-linux-amd64 mate-boot-linux-amd64.manifest.json mate-loader-linux-amd64 mate-loader-linux-amd64.manifest.json root.json)
+# --root-only: every other binary carries the root alone, under which a standalone zcp takes only a
+# signed release (internal/update/signed.go).
+if [ "${1:-}" = "--root-only" ]; then
+	files=(root.json)
+fi
+for f in "${files[@]}"; do
 	curl -fsSL --retry 3 -o "$dest/$f" "$base/$f"
 done
-echo "fetch-loader-assets: loader v$version carried"
+echo "fetch-loader-assets: loader v$version: ${files[*]} carried"

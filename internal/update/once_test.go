@@ -19,7 +19,7 @@ func TestOnce_DevVersion_Skips(t *testing.T) {
 
 	var logBuf syncBuffer
 
-	Once(t.Context(), "dev", &logBuf)
+	Once(t.Context(), "dev", nil, &logBuf)
 
 	if logBuf.String() != "" {
 		t.Errorf("expected no log output for dev version, got: %s", logBuf.String())
