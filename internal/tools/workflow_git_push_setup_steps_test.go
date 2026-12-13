@@ -89,6 +89,8 @@ func TestValidateRemoteURL_RejectsEmbeddedCredential(t *testing.T) {
 		{"clean https accepted", "https://github.com/owner/repo.git", false, ""},
 		{"scp-form accepted (host login, not secret)", "git@github.com:owner/repo.git", false, ""},
 		{"ssh login accepted (a username, not a secret)", "ssh://git@github.com/owner/repo", false, ""},
+		{"git+ssh login accepted", "git+ssh://git@github.com/owner/repo", false, ""},
+		{"git+https token-as-user rejected", "git+https://ghp_abcd@github.com/owner/repo", true, "git+https://github.com/owner/repo"},
 		{"ssh credential rejected", "ssh://octocat:ghp_abcd@github.com/owner/repo", true, "ssh://octocat@github.com/owner/repo"},
 		{"unparseable with credential rejected", "https://octocat:ghp_abcd@github.com/owner/%zz", true, ""},
 	}

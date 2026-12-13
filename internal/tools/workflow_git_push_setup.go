@@ -73,23 +73,15 @@ func validateRemoteURL(remote string) error {
 	// the container's .git/config, and then leaks it on every drift echo. The
 	// error names the credential-free shape so the agent re-passes a clean URL.
 	// An ssh login alone (ssh://git@host/…) is a username, not a secret;
-	// an https user alone is often a token, and a password always is one.
-	if u.User == nil {
+	// another scheme's user alone is often a token, and a password always is.
+	clean, had := topology.RepoURLWithoutCredential(u)
+	if !had {
 		return nil
-	}
-	_, hasPassword := u.User.Password()
-	if !hasPassword && !topology.IsHTTPScheme(u.Scheme) {
-		return nil
-	}
-	clean := *u
-	clean.User = nil
-	if !topology.IsHTTPScheme(u.Scheme) {
-		clean.User = url.User(u.User.Username())
 	}
 	return platform.NewPlatformError(
 		platform.ErrInvalidParameter,
 		fmt.Sprintf("remoteUrl %q embeds a credential (user:token@) — ZCP authenticates with the PAT passed as gitToken, not via the URL.", topology.RedactRepoURLCredentials(remote)),
-		fmt.Sprintf("Pass the credential-free URL: %s, and supply the PAT as gitToken.", clean.String()),
+		fmt.Sprintf("Pass the credential-free URL: %s, and supply the PAT as gitToken.", clean),
 	)
 }
 

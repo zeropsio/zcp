@@ -7,9 +7,10 @@ import (
 
 // RedactRepoURLCredentials masks the credential in a repository address's
 // userinfo before the address is echoed into any agent-facing payload: an
-// http(s) address's whole userinfo becomes `***` (there a lone user is a
-// token as often as a name), any other scheme's password becomes
-// `user:***` and a lone user (`ssh://git@host/…`) is a login, kept: a live `git remote get-url origin`
+// ssh address (IsSSHScheme) keeps its login and masks a password as
+// `user:***` — a lone user (`ssh://git@host/…`) is a login, kept — and
+// every other scheme's whole userinfo becomes `***`, since there a lone
+// user is a token as often as a name: a live `git remote get-url origin`
 // can carry a full PAT the user pasted, and ZCP never reflects that secret
 // back into a response, a blocker message or a drift warning. It reads the
 // address's shape and never parses it, so an address a URL parser refuses is
@@ -31,7 +32,7 @@ func RedactRepoURLCredentials(remote string) string {
 		return remote
 	}
 	mask := "***"
-	if !IsHTTPScheme(scheme) {
+	if IsSSHScheme(scheme) {
 		user, _, secret := strings.Cut(authority[:at], ":")
 		if !secret {
 			return remote
@@ -41,10 +42,35 @@ func RedactRepoURLCredentials(remote string) string {
 	return scheme + "://" + mask + "@" + rest[at+1:]
 }
 
-// IsHTTPScheme is whether scheme is http or https, in any case: the schemes
-// whose userinfo is a credential even without a password.
-func IsHTTPScheme(scheme string) bool {
-	return strings.EqualFold(scheme, "http") || strings.EqualFold(scheme, "https")
+// IsSSHScheme is whether scheme is git's ssh, in any case (ssh, git+ssh,
+// ssh+git): the only schemes whose lone user is a login, never a secret.
+func IsSSHScheme(scheme string) bool {
+	for _, ssh := range []string{"ssh", "git+ssh", "ssh+git"} {
+		if strings.EqualFold(scheme, ssh) {
+			return true
+		}
+	}
+	return false
+}
+
+// RepoURLWithoutCredential is u with its credential dropped, the rule
+// RedactRepoURLCredentials masks by: an ssh address keeps its login and loses
+// its password, any other loses its whole userinfo. had is whether u carried
+// a credential, so an address with had false is used as it is.
+func RepoURLWithoutCredential(u *url.URL) (clean string, had bool) {
+	if u.User == nil {
+		return u.String(), false
+	}
+	_, hasPassword := u.User.Password()
+	if IsSSHScheme(u.Scheme) && !hasPassword {
+		return u.String(), false
+	}
+	stripped := *u
+	stripped.User = nil
+	if IsSSHScheme(u.Scheme) {
+		stripped.User = url.User(u.User.Username())
+	}
+	return stripped.String(), true
 }
 
 // CanonicalRepoURL normalizes a git repository URL to the form Zerops'
