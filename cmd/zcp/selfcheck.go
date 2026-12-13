@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"strings"
 
 	"github.com/zeropsio/zcp/internal/loader"
 	"github.com/zeropsio/zcp/internal/mate"
@@ -15,7 +17,13 @@ type selfcheckDeps struct {
 	state        func() (loader.State, error)
 	mateContract func(version string) (int, error)
 	envStore     func() error
+	// smokeMate is MATE_LOADER_SMOKE_MATE: the Mate the loader will run this zcp beside (C12a).
+	smokeMate func() string
 }
+
+// SmokeMateEnv names the Mate the loader smokes this zcp against (C12a): the pair's candidate at a
+// birth or a together step, else the committed one.
+const SmokeMateEnv = "MATE_LOADER_SMOKE_MATE"
 
 func liveSelfcheckDeps() selfcheckDeps {
 	store := loader.Container()
@@ -26,11 +34,12 @@ func liveSelfcheckDeps() selfcheckDeps {
 			_, err := mate.LoadLiveEnv(mate.LiveEnvStorePath)
 			return err
 		},
+		smokeMate: func() string { return os.Getenv(SmokeMateEnv) },
 	}
 }
 
 // mateSelfcheck answers the loader's question whether this zcp runs beside
-// the committed Mate: state.json readable at schema 1, the committed Mate at or
+// its Mate (the one MATE_LOADER_SMOKE_MATE names, else the committed one): state.json readable at schema 1, the committed Mate at or
 // above zcp's floor and its contract one zcp drives, the live environment
 // store readable.
 func mateSelfcheck(d selfcheckDeps) error {
@@ -41,24 +50,35 @@ func mateSelfcheck(d selfcheckDeps) error {
 	if err != nil {
 		return err
 	}
-	v := st.Committed[loader.ComponentMate].Version
+	which, v := "committed", st.Committed[loader.ComponentMate].Version
+	if named := smokeMateOf(d); named != "" {
+		which, v = "smoked", named
+	}
 	if v == "" {
-		return errors.New("state.json commits no Mate")
+		return errors.New("state.json commits no Mate and " + SmokeMateEnv + " names none")
 	}
 	if mate.BelowFloor(v) {
-		return fmt.Errorf("committed Mate %s is below this zcp's floor %s", v, mate.MinimumMateVersion)
+		return fmt.Errorf("%s Mate %s is below this zcp's floor %s", which, v, mate.MinimumMateVersion)
 	}
 	c, err := d.mateContract(v)
 	if err != nil {
-		return fmt.Errorf("committed Mate %s: %w", v, err)
+		return fmt.Errorf("%s Mate %s: %w", which, v, err)
 	}
 	if c != mate.SupportedContract {
-		return fmt.Errorf("committed Mate %s declares contract %d, this zcp drives contract %d", v, c, mate.SupportedContract)
+		return fmt.Errorf("%s Mate %s declares contract %d, this zcp drives contract %d", which, v, c, mate.SupportedContract)
 	}
 	if err := d.envStore(); err != nil {
 		return fmt.Errorf("live environment store: %w", err)
 	}
 	return nil
+}
+
+// smokeMateOf is the Mate the loader names for this smoke, "" when it names none.
+func smokeMateOf(d selfcheckDeps) string {
+	if d.smokeMate == nil {
+		return ""
+	}
+	return strings.TrimPrefix(strings.TrimSpace(d.smokeMate()), "v")
 }
 
 func runSelfcheckCmd(args []string, stderr io.Writer, d selfcheckDeps) int {
