@@ -248,13 +248,16 @@ used behind the gate its row names. Section numbers are `docs/spec-mate.md`'s, D
 | `git <host> ls-remote` | a checkout's remote health (§6.8) | |
 | `git <alias> fetch origin refs/heads/<branch>` | brings the copy to the Draft's head before the run's first task there, and the Mate's own copy to each head handed to the Draft during the run | |
 | `git <alias> fetch origin --stdin` | the object ids, one per line on stdin, of the file contents the copy's blobless clone lacks for that head, in one call before its tree moves there; at most §6.8's 1 MiB of stdin | |
-| `git <alias> push origin <commit>:refs/heads/<branch>` | a crew writer's copy only: hands a landing's head, and the run's verified head at finish, into the Draft's branch (DP-33) | |
+| `git <alias> push origin <commit>:refs/heads/<branch>` | a crew writer's copy only: hands a landing's head, and the run's verified head at finish, into the Draft's branch (DP-33); a crew run on main pushes the dev service's verified head at finish to a new branch of its own | |
+| `git <host> fetch origin +refs/heads/*:refs/remotes/origin/*` | a crew run on main, before its first task: every branch of the origin into the dev service's remote-tracking refs, so its checked-out main moves to the origin's main only where a branch holds each commit beyond it | |
 
 Every `git` command runs in the Mate's container, never by git in the dev service (§6.8). The three on
-`<alias>` serve a crew run that works in an open Draft: `<alias>` is a lease alias a crew writer's
-copy holds (DP-39) or the Mate's own lease of that Draft's branch (the copy whose dev server serves
-the Draft's address). The push is never forced: no `--force`, `--force-with-lease`, `-f` or `+`
-refspec, and a push Git refuses as non-fast-forward is the answer.
+`<alias>` serve a crew run: in an open Draft, `<alias>` is a lease alias a crew writer's copy holds
+(DP-39) or the Mate's own lease of that Draft's branch (the copy whose dev server serves the Draft's
+address); on main, it is the dev service the crew lands on, as `<host>` is. The push is never forced:
+no `--force`, `--force-with-lease`, `-f` or `+` refspec, and a push Git refuses as non-fast-forward is
+the answer. The `+` of the fetch of every branch forces only the dev service's own remote-tracking
+refs, never a branch of the origin.
 
 ## The release manifest
 
