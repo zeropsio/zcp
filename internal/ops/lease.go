@@ -285,6 +285,9 @@ type LeaseView struct {
 	// SupervisorVersion is the version the running supervisor reported when
 	// this acquire or unpark made sure it was answering.
 	SupervisorVersion string `json:"supervisorVersion,omitempty"`
+	// supervisorDown marks an unpark whose supervisor zcp found neither
+	// running nor started: the lease is held, its dev servers do not run.
+	supervisorDown bool
 	// Error is why a release of the lease's branch could not release this
 	// lease, which stays held and recorded (DP-23); "" on every other view.
 	Error string `json:"error,omitempty"`

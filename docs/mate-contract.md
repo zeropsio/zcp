@@ -155,7 +155,10 @@ names, replaced whole in one rename, never holding a credential:
   with each delivery it has not applied, in this order, reading only a build, alone
   (`GET /api/mate/preview-builds/:id`); it reads whole again only when the list is full and its
   oldest delivery was never applied, when a merge or a build names a repository the read does
-  not list, or on every `change-ended`: an end also moves HQ's answer for the change's branch
+  not list, on every `wake` (a press asks the change's previews word and branch as HQ holds them
+  when it answers, which the value may lack or a patched read hold stale; zcp takes wakes from
+  `wake` and `deliveries`, each once, and acts on each once), or on every
+  `change-ended`: an end also moves HQ's answer for the change's branch
   (which settles its dev copies and refs, DP-34) and the changes work can start from, which the
   delivery does not carry, so a patched read must never stand for the end. HQ alone holds a repository's facts (its origin, its first-version verdict) and no
   delivery carries them, so a repository made after zcp's start is learnt by that one whole read,

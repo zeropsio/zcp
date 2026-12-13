@@ -225,7 +225,7 @@ func TestMateWatch_RBDevwatch_Ended_ContinuesReading(t *testing.T) {
 				file.name(`"builds":[]`)
 				stateRead := make(chan hq.MateRead, 1)
 				go shareMateState(ctx, watchMateState(ctx, watch, func(err error) { said = err.Error() }), file.named,
-					func() hq.MateRead { return hq.HeardMateRead(hq.MateFacts{}) }, noBuildRead, func(string) {}, []chan hq.MateRead{stateRead})
+					file.seen(func() hq.MateRead { return hq.HeardMateRead(hq.MateFacts{}) }), noBuildRead, func(string) {}, []chan hq.MateRead{stateRead})
 				ticks := make(chan time.Time, 1)
 				reads := make(chan string, 4)
 				state := "first"
@@ -323,7 +323,7 @@ func TestMateStateShare_RBValues_ADeliveryPatchesTheLastReadOnceAndReadsNothing(
 		main := "a"
 		answer := hq.HeardMateRead(hq.MateFacts{
 			Repos:   []hq.MateRepo{{Name: "api", MainHead: &main}},
-			Changes: []hq.MateChange{{Number: 15, State: hq.ChangeOpen, Previews: hq.PreviewsStop, AcceptedVersion: 1, Branch: "mate/15"}},
+			Changes: []hq.MateChange{{Number: 15, State: hq.ChangeOpen, Previews: hq.PreviewsRun, AcceptedVersion: 1, Branch: "cart"}},
 		})
 		reads, builds, buildRepo := 0, 0, "api"
 		build := func(_ context.Context, id string) (hq.PreviewBuild, bool, error) {
@@ -332,10 +332,9 @@ func TestMateStateShare_RBValues_ADeliveryPatchesTheLastReadOnceAndReadsNothing(
 		}
 		changed := make(chan struct{})
 		preview := make(chan hq.MateRead, 1)
-		go shareMateState(ctx, changed, file.named, func() hq.MateRead { reads++; return answer }, build, func(string) {}, []chan hq.MateRead{preview})
+		go shareMateState(ctx, changed, file.named, file.seen(func() hq.MateRead { reads++; return answer }), build, func(string) {}, []chan hq.MateRead{preview})
 		synctest.Wait()
 		<-preview
-		wake := `{"delivery":"d1","type":"wake","number":15,"previews":"run","branch":"cart"}`
 		closed := `{"delivery":"d2","type":"preview-closed","number":15,"version":1}`
 		merged := `{"delivery":"d3","type":"merged","repo":"api","sha":"b"}`
 		queued := `{"delivery":"d4","type":"build","id":"b1"}`
@@ -347,11 +346,10 @@ func TestMateStateShare_RBValues_ADeliveryPatchesTheLastReadOnceAndReadsNothing(
 			name, deliveries string
 			want             *stand
 		}{
-			{"a wake", wake, &stand{hq.PreviewsRun, "cart", "a", 0}},
-			{"its previews stopped after it", wake + "," + closed, &stand{hq.PreviewsStop, "cart", "a", 0}},
-			{"the wake told again in its place", wake + "," + closed, nil},
-			{"a merge and a build", wake + "," + closed + "," + merged + "," + queued, &stand{hq.PreviewsStop, "cart", "b", 1}},
-			{"the link went down", wake + "," + closed + "," + merged + "," + queued, nil},
+			{"its previews stopped", closed, &stand{hq.PreviewsStop, "cart", "a", 0}},
+			{"the close told again in its place", closed, nil},
+			{"a merge and a build", closed + "," + merged + "," + queued, &stand{hq.PreviewsStop, "cart", "b", 1}},
+			{"the link went down", closed + "," + merged + "," + queued, nil},
 		} {
 			file.name(`"builds":["b1"],"deliveries":[` + step.deliveries + `]`)
 			changed <- struct{}{}
@@ -438,7 +436,7 @@ func TestMateStateShare_RBShare_OneReadPerNamedMoveForBothObservers(t *testing.T
 		reads := 0
 		changed := make(chan struct{})
 		devGit, preview := make(chan hq.MateRead, 1), make(chan hq.MateRead, 1)
-		go shareMateState(ctx, changed, file.named, func() hq.MateRead { reads++; return answer }, noBuildRead, func(string) {}, []chan hq.MateRead{devGit, preview})
+		go shareMateState(ctx, changed, file.named, file.seen(func() hq.MateRead { reads++; return answer }), noBuildRead, func(string) {}, []chan hq.MateRead{devGit, preview})
 		// The start's read is done once the sharer waits on changed: the steps
 		// below write answer and count reads only while it waits.
 		synctest.Wait()
@@ -530,6 +528,24 @@ func noBuildRead(context.Context, string) (hq.PreviewBuild, bool, error) {
 
 func (f mateStateFile) named() hq.MateStateNamed {
 	return hq.NewHQMateStateSource(nil, hq.Identity{}, f.path).Named()
+}
+
+// answerStateSource is the Mate's state source of a case: HQ answers what
+// read gives, and the state file is never read through it.
+type answerStateSource struct{ read func() hq.MateRead }
+
+func (s answerStateSource) Read(...hq.MatePart) hq.MateRead { return s.read() }
+func (s answerStateSource) Named() hq.MateStateNamed        { return hq.MateStateNamed{} }
+func (s answerStateSource) Watch(context.Context) (<-chan struct{}, error) {
+	return nil, errors.New("this case watches no file")
+}
+
+// seen is a whole read of the Mate's state from an HQ answering read, asked
+// after the names given, as shareMateState takes it (hq.Identity.ReadMateAfter).
+func (f mateStateFile) seen(read func() hq.MateRead) func(hq.MateStateNamed, map[string]bool) hq.MateRead {
+	return func(names hq.MateStateNamed, acted map[string]bool) hq.MateRead {
+		return hq.Identity{State: answerStateSource{read: read}}.ReadMateAfter(names, acted)
+	}
 }
 
 // stateReadCount is an HQ that counts the Mate's state reads it answers.
@@ -3566,7 +3582,7 @@ func TestReviewWatch_RBWatch_Ended_ContinuesReading(t *testing.T) {
 				file := mateStateTestFile(t)
 				file.name(`"builds":[]`)
 				stateRead := make(chan hq.MateRead, 1)
-				go shareMateState(ctx, wake, file.named, read, noBuildRead, func(string) {}, []chan hq.MateRead{stateRead})
+				go shareMateState(ctx, wake, file.named, file.seen(read), noBuildRead, func(string) {}, []chan hq.MateRead{stateRead})
 				o := previewObserver{read: read, mains: finishedMains(draft.read())}
 				go o.run(ctx, stateRead, standup)
 				synctest.Wait()

@@ -52,19 +52,23 @@ func (r MateRead) Patched() bool { return r.patched }
 // read would answer it once d happened; build is a "build" delivery's build
 // as HQ answers it now, nil when HQ answered it is no build of this Mate's.
 // A merge moves its repository's `main`; a preview's close stops the change's previews unless the change has a newer
-// Accepted version than the one closed; a wake sets the change's previews and
-// branch, and lists an open change the read did not list; a build replaces
+// Accepted version than the one closed; a build replaces
 // its entry, which leaves the list once the build is neither queued nor
 // building. A value naming a change the read does not list otherwise changes
 // nothing. ok is false when a merge or a build names a repository the read does
 // not list: HQ alone holds a repository's facts (its origin, its first-version
 // verdict), so a repository made since the read is learnt only by a whole read.
+// ok is false for every wake: the person's press asks the change's previews
+// and branch as HQ holds them when it answers, which a value may lack (an
+// older HQ's is optional) or a patched read may hold stale, so a wake is
+// worked only on a whole read asked after the file named it
+// (Identity.ReadMateAfter).
 // ok is false for every change's end: the end moves more than the change's
 // state (HQ's answer for its branch, which settles its copies and refs, and
 // what work can start from), and only a whole read holds all of it, so a
 // patched read never answers what a whole read would answer otherwise.
-// The read's slices are copied, never written: a read already handed to a
-// reader stays as it was.
+// A patched read carries no wakes. The read's slices are copied, never
+// written: a read already handed to a reader stays as it was.
 func (r MateRead) Delivered(d MateDelivery, build *PreviewBuild) (patched MateRead, ok bool) {
 	if r.Err() != nil {
 		return r, true
@@ -73,13 +77,16 @@ func (r MateRead) Delivered(d MateDelivery, build *PreviewBuild) (patched MateRe
 		return slices.ContainsFunc(r.state.facts.Repos, func(l MateRepo) bool { return l.Name == repo })
 	}
 	switch {
-	case d.Type == DeliveryChangeEnded,
+	case d.Type == DeliveryChangeEnded, d.Type == DeliveryWake,
 		d.Type == DeliveryMerged && !listed(d.Repo),
 		d.Type == DeliveryBuild && build != nil && slices.ContainsFunc(build.Repos, func(b BuildRepo) bool { return !listed(b.Repo) }):
 		return r, false
 	}
 	next := r
 	next.patched = true
+	// A wake travels with the one read its delivery asked: a patch of that
+	// read carries none, or the pass would act on it twice.
+	next.wakes = nil
 	facts := &next.state.facts
 	change := func(number int) *MateChange {
 		facts.Changes = slices.Clone(facts.Changes)
@@ -102,21 +109,6 @@ func (r MateRead) Delivered(d MateDelivery, build *PreviewBuild) (patched MateRe
 	case DeliveryPreviewClosed:
 		if c := change(d.Number); c != nil && c.AcceptedVersion <= d.Version && ChangeIsOpen(c.State) {
 			c.Previews = PreviewsStop
-		}
-	case DeliveryWake:
-		c := change(d.Number)
-		if c == nil && d.Previews != nil {
-			facts.Changes = append(facts.Changes, MateChange{Number: d.Number, State: ChangeOpen})
-			c = &facts.Changes[len(facts.Changes)-1]
-		}
-		if c == nil || !ChangeIsOpen(c.State) {
-			break
-		}
-		if d.Previews != nil {
-			c.Previews = *d.Previews
-		}
-		if d.Branch != nil && *d.Branch != "" {
-			c.Branch = *d.Branch
 		}
 	case DeliveryBuild:
 		builds := slices.DeleteFunc(slices.Clone(facts.PreviewBuilds), func(b PreviewBuild) bool { return b.ID == d.ID })

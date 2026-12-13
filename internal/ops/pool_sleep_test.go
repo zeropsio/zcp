@@ -22,10 +22,15 @@ type poolPowerClient struct {
 	status string
 	// ending is how many reads still say STOPPING: a stop that ends.
 	ending int
-	events *[]string
+	// readErr fails each read of svc-pool.
+	readErr error
+	events  *[]string
 }
 
 func (c *poolPowerClient) GetService(ctx context.Context, id string) (*platform.ServiceStack, error) {
+	if c.readErr != nil && id == "svc-pool" {
+		return nil, c.readErr
+	}
 	svc, err := c.Mock.GetService(ctx, id)
 	if err != nil || id != "svc-pool" {
 		return svc, err
@@ -73,7 +78,7 @@ func newPoolSleepFixture(t *testing.T, status string) (*parkFixture, *poolPowerC
 	return pf, client
 }
 
-// witness: internal/ops/pool_sleep.go | if err != nil || svc == nil || svc.IsLive() { → if err != nil || svc == nil {
+// witness: internal/ops/pool_sleep.go | case svc.IsLive(): → case false:
 // witness: internal/ops/pool_sleep.go | case err == nil && svc != nil && svc.Status.Is(platform.ServiceStatusStopped) && !started: → case err == nil && svc != nil && svc.Status.Is(platform.ServiceStatusStopped) && !started && false:
 // witness: internal/ops/pool_sleep.go | v, err := unparkStarted(ctx, d, rp, rec, true, false, nil) → v, err, _ := LeaseView{}, error(nil), rp
 // witness: internal/ops/pool_sleep.go | if !d.MateEnabled || d.StateDir == "" || d.Client == nil || pool == "" { → if d.StateDir == "" || d.Client == nil || pool == "" {
@@ -119,6 +124,42 @@ func TestPoolWake_LPPoolWake_AUseStartsAStoppedPoolAndBringsItsLeasesBack(t *tes
 			}
 			if _, marked, _ := PoolUsedAt(pf.stateDir, testPoolHost); marked != tc.marked {
 				t.Errorf("use marked = %t, want %t", marked, tc.marked)
+			}
+		})
+	}
+}
+
+// A pool's wake answered to a wake's caller says it did not wake where
+// WakePool leaves that to its caller: the pool's service not read, or a
+// lease the wake did not bring back.
+// witness: internal/ops/pool_sleep.go | return "", fmt.Sprintf("the service of pool %s could not be read: %v", pool, err), nil → return "", "", nil
+// witness: internal/ops/pool_sleep.go | if err != nil || v.State != LeaseStateHeld || v.supervisorDown { → if err != nil || v.supervisorDown {
+// witness: internal/ops/pool_sleep.go | if err == nil && unsure != "" { → if false {
+// witness: internal/ops/pool_sleep.go | if err != nil || v.State != LeaseStateHeld || v.supervisorDown { → if err != nil || v.State != LeaseStateHeld {
+func TestPoolWake_LPPoolWakeSaid_APoolThatDidNotWakeIsSaidSo(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		readErr   error
+		unready   int
+		failStart bool
+	}{
+		{"its service not read", errors.New("refused"), 0, false},
+		{"its lease not brought back", nil, 1 << 30, false},
+		{"its lease's supervisor not started", nil, 0, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			pf, client := newPoolSleepFixture(t, "STOPPED")
+			client.readErr = tc.readErr
+			pf.ssh.unready = tc.unready
+			pf.ssh.c.FailStart = tc.failStart
+			var woken []PoolWake
+			synctest.Test(t, func(t *testing.T) {
+				woken = WakePools(context.Background(), pf.deps, []string{testPoolHost})
+			})
+			if len(woken) != 1 || woken[0].Err == nil {
+				t.Errorf("WakePools answered %+v; want the pool said not woken", woken)
 			}
 		})
 	}

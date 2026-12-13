@@ -370,6 +370,9 @@ func superviseUnparked(ctx context.Context, d LeaseDeps, alias string, v *LeaseV
 	read, note := readLeaseCheckout(ctx, d.SSH, alias, "so zcp sent its supervisor no sibling overlay (it keeps the one it had)")
 	r, err := ensureLeaseSupervisor(ctx, d.SSH, alias)
 	v.SupervisorVersion = r.version
+	// A pool whose image carries no supervisor is no dev pool: nothing of it
+	// was down before the wake either.
+	v.supervisorDown = err != nil || (r.outcome != leaseSupervisorRunning && r.outcome != leaseSupervisorStarted && r.outcome != leaseSupervisorAbsent)
 	var wireNote, refused string
 	switch {
 	case note != "":

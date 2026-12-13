@@ -2880,11 +2880,17 @@ wakes nothing.
   in the state file (§2.8) and the preview pass works it once (L11): it starts every stopped preview
   service of the change, all at once, writes what runs as soon as the starts are asked (each
   `waking`), and writes it again when they end. A wake of a change the read does not list open with
-  `previews: "run"` is worked as nothing. A wake is worked only against a read of HQ taken once
-  the file named it: each read the pass gets carries the wakes the file named when it was taken, so
-  a read older than the wake never consumes it. The pass also works the wakes the file names at the
-  service's start: a wake whose starts a restart cut is not lost, and starting what runs changes
-  nothing.
+  `previews: "run"` is worked as nothing. zcp acts on a wake once, at its delivery: every
+  `wake` delivery asks one whole read (the deliveries of one moment share it), which carries the
+  wakes the file's `deliveries` named before HQ was asked and no read carried before, so a read
+  older than the wake, or one patched with a stale or absent previews word, never acts on it, and
+  no later read carries it again; an unreadable file asks nothing. The pass starts what that read
+  names and writes one journal line per wake naming the change: started, or not started with its
+  reason (the change unread, a start refused or its Zerops process failed, by id, a Draft's
+  leases unread or its pool not woken). Nothing keeps a wake past that pass: a press that did not
+  wake leaves the preview shown asleep with Wake pressable, and the person who pressed retries it.
+  HQ has no channel to show a wake's outcome to the person yet. Wakes delivered before the
+  service's start went to the process before, and the start's read carries none.
 
 **Only zcp writes them.** A marked service and a stage half belong to the preview machinery alone.
 Every other reader of the project's services in zcp passes a marked service by — the envelope,
@@ -3562,7 +3568,7 @@ a span attribute.
   `CANCELED`, and the process push is subscribed with `CANCELED`, the status a canceled
   process is pushed with (`TestProcessOutcome_BWOutcome_EveryStatusReadsAsOneOutcome`,
   `TestPoolSleep_LPSleepUnfinished_AStopThatDoesNotFinishPutsTheLeasesBack`,
-  `TestPreviewPass_MRWakeStart_AWakeWhoseStartDidNotFinishIsWorkedAgain`).
+  `TestPreviewPass_MRWakeStart_AStartThatDidNotFinishIsSaidWithItsProcess`).
 
 ### 3.11 The Chief
 

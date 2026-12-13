@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -124,51 +125,76 @@ func poolRecords(stateDir, pool string) ([]leaseRecord, error) {
 // wrong. It answers what the wake did, "" when the pool ran, and an error
 // when it did not wake.
 func WakePool(ctx context.Context, d LeaseDeps, pool string) (string, error) {
+	note, _, err := wakePool(ctx, d, pool)
+	return note, err
+}
+
+// wakePool is WakePool that also answers why the pool may not have woken
+// where WakePool leaves that to its caller: its service not found or not
+// read, or a lease the wake did not bring back. "" when none.
+func wakePool(ctx context.Context, d LeaseDeps, pool string) (note, unsure string, err error) {
 	if !d.MateEnabled || d.StateDir == "" || d.Client == nil || pool == "" {
-		return "", nil
+		return "", "", nil
 	}
 	if err := MarkPoolUsed(d.StateDir, pool, d.now()); err != nil {
-		return "", err
+		return "", "", err
 	}
 	id := poolServiceID(ctx, d, pool)
 	if id == "" {
-		return "", nil
+		return "", fmt.Sprintf("zcp found no service of pool %s", pool), nil
 	}
 	unlock, _, err := lockPool(ctx, d.StateDir, pool, true)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	defer unlock()
 	svc, err := d.Client.GetService(ctx, id)
-	if err != nil || svc == nil || svc.IsLive() {
-		return "", nil
+	switch {
+	case err != nil:
+		return "", fmt.Sprintf("the service of pool %s could not be read: %v", pool, err), nil
+	case svc == nil:
+		return "", fmt.Sprintf("zcp found no service of pool %s", pool), nil
+	case svc.IsLive():
+		return "", "", nil
 	}
 	return wakePoolLocked(ctx, d, svc)
 }
 
-// WakePools wakes each of pools at once (WakePool) and answers what each
-// wake said, an error's words among them.
-func WakePools(ctx context.Context, d LeaseDeps, pools []string) []string {
-	var (
-		mu    sync.Mutex
-		lines []string
-		group sync.WaitGroup
-	)
-	for _, pool := range pools {
+// PoolWake is what waking one pool did: Note what the wake said, Err why
+// the pool did not wake (nil when it woke or ran already).
+type PoolWake struct {
+	Pool string
+	Note string
+	Err  error
+}
+
+// Line is what the wake says: its error's words, else its note ("" for
+// none).
+func (w PoolWake) Line() string {
+	if w.Err != nil {
+		return w.Err.Error()
+	}
+	return w.Note
+}
+
+// WakePools wakes each of pools at once (WakePool) and answers each pool's
+// wake, in pools' order: Err also when its service was not found or read,
+// or a lease the wake did not bring back, which WakePool leaves to its
+// caller, since a wake's caller has no later call that would say so.
+func WakePools(ctx context.Context, d LeaseDeps, pools []string) []PoolWake {
+	woken := make([]PoolWake, len(pools))
+	var group sync.WaitGroup
+	for i, pool := range pools {
 		group.Go(func() {
-			note, err := WakePool(ctx, d, pool)
-			if err != nil {
-				note = err.Error()
+			note, unsure, err := wakePool(ctx, d, pool)
+			if err == nil && unsure != "" {
+				err = errors.New(unsure)
 			}
-			if note != "" {
-				mu.Lock()
-				lines = append(lines, note)
-				mu.Unlock()
-			}
+			woken[i] = PoolWake{Pool: pool, Note: note, Err: err}
 		})
 	}
 	group.Wait()
-	return lines
+	return woken
 }
 
 // wakeLeasePools wakes the pools of the lease records named by aliases
@@ -224,29 +250,30 @@ func poolServiceID(ctx context.Context, d LeaseDeps, pool string) string {
 // wakePoolLocked starts svc, waits until it runs, and brings each of its
 // leases back as an unpark does, without the reroute a service start does not
 // need. The caller holds the pool's lock.
-func wakePoolLocked(ctx context.Context, d LeaseDeps, svc *platform.ServiceStack) (string, error) {
+func wakePoolLocked(ctx context.Context, d LeaseDeps, svc *platform.ServiceStack) (note, unsure string, err error) {
 	pool := svc.Name
 	running, err := startPoolAndWait(ctx, d, svc.ID)
 	if err != nil {
-		return "", platform.NewPlatformError(platform.ErrAPIError,
+		return "", "", platform.NewPlatformError(platform.ErrAPIError,
 			fmt.Sprintf("Pool '%s' sleeps and did not wake: %v", pool, err),
 			fmt.Sprintf("zerops_discover shows its status; call again once it is ACTIVE. %s", poolStopKeeps))
 	}
 	records, err := poolRecords(d.StateDir, pool)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	if len(records) == 0 {
-		return fmt.Sprintf("pool %s woke", pool), nil
+		return fmt.Sprintf("pool %s woke", pool), "", nil
 	}
 	rp, err := orchestratorFor(ctx, d, running)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	var (
-		mu    sync.Mutex
-		notes []string
-		group sync.WaitGroup
+		mu         sync.Mutex
+		notes      []string
+		unrestored []string
+		group      sync.WaitGroup
 	)
 	for _, rec := range records {
 		group.Go(func() {
@@ -255,15 +282,23 @@ func wakePoolLocked(ctx context.Context, d LeaseDeps, svc *platform.ServiceStack
 			if err != nil {
 				note = err.Error()
 			}
+			mu.Lock()
+			defer mu.Unlock()
 			if note != "" {
-				mu.Lock()
 				notes = append(notes, rec.alias()+": "+note)
-				mu.Unlock()
+			}
+			if err != nil || v.State != LeaseStateHeld || v.supervisorDown {
+				unrestored = append(unrestored, rec.alias())
 			}
 		})
 	}
 	group.Wait()
-	return joinNotes(append([]string{fmt.Sprintf("pool %s woke", pool)}, notes...)...), nil
+	note = joinNotes(append([]string{fmt.Sprintf("pool %s woke", pool)}, notes...)...)
+	if len(unrestored) > 0 {
+		slices.Sort(unrestored)
+		unsure = fmt.Sprintf("pool %s runs, but the wake did not bring back its lease %s: %s", pool, strings.Join(unrestored, ", "), note)
+	}
+	return note, unsure, nil
 }
 
 // startPoolAndWait reads the pool's service every poolWakeEvery until it

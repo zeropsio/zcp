@@ -89,7 +89,12 @@ func wakeMatePools(ctx context.Context, d devGitDeps) []string {
 	if len(pools) == 0 {
 		return nil
 	}
-	lines := ops.WakePools(ctx, d.leaseDeps(), pools)
+	var lines []string
+	for _, woken := range ops.WakePools(ctx, d.leaseDeps(), pools) {
+		if line := woken.Line(); line != "" {
+			lines = append(lines, line)
+		}
+	}
 	publishMateRuns(ctx, d.client, d.rt.ProjectID, d.stateDir, d.rt)
 	return lines
 }

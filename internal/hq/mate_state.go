@@ -71,6 +71,7 @@ func (s hqMateStateSource) Named() MateStateNamed { return readMateStateNamed(s.
 // server's that names no merge, and one zcp cannot read names nothing it can
 // rely on. wakes is whether it carries `wake` at all: only a server that can
 // relay a wake writes the key. turns is whether it carries a `turn` zcp reads.
+// unread is whether zcp could not read the file at all (Unread).
 type MateStateNamed struct {
 	builds, merged, ended, closed []string
 	wake                          []MateWake
@@ -79,7 +80,12 @@ type MateStateNamed struct {
 	chief                         *Chief
 	merges, wakes, turns, chiefs  bool
 	values                        bool
+	unread                        bool
 }
+
+// Unread reports whether zcp could not read the file at all, absent or not
+// JSON: it names nothing, not even that no wake waits.
+func (n MateStateNamed) Unread() bool { return n.unread }
 
 // Deliveries are the deliveries the file's `deliveries` carries with their
 // values, in the order they arrived; ok is false when the file carries no
@@ -114,8 +120,39 @@ type MateWake struct {
 	Number   int    `json:"number"`
 }
 
-// Wakes are the wakes the file names, the latest last.
-func (n MateStateNamed) Wakes() []MateWake { return n.wake }
+// WakesAfter are the wakes the file names whose delivery acted does not
+// name, the latest last: each a person's press, acted on once at its
+// delivery (docs/spec-mate.md §2.8e Sleep and wake). They are the one answer
+// to which wakes the file names: its `wake` and the wakes of its
+// `deliveries` when zcp reads them, each once. Either list alone can miss a
+// wake: a server that names delivery ids alone writes no `deliveries`, and
+// a wake 64 later deliveries pushed out of `deliveries` stays in `wake`.
+func (n MateStateNamed) WakesAfter(acted map[string]bool) []MateWake {
+	var wakes []MateWake
+	seen := map[string]bool{}
+	add := func(wake MateWake) {
+		if !acted[wake.Delivery] && !seen[wake.Delivery] {
+			seen[wake.Delivery] = true
+			wakes = append(wakes, wake)
+		}
+	}
+	delivered := map[string]bool{}
+	for _, d := range n.deliveries {
+		delivered[d.Delivery] = true
+	}
+	// A wake `deliveries` no longer carries came before every one it does.
+	for _, wake := range n.wake {
+		if !delivered[wake.Delivery] {
+			add(wake)
+		}
+	}
+	for _, d := range n.deliveries {
+		if d.Type == DeliveryWake {
+			add(MateWake{Delivery: d.Delivery, Number: d.Number})
+		}
+	}
+	return wakes
+}
 
 // CarriesWake reports whether the file carries `wake`, empty or not: the
 // Mate's server can then relay a wake, and only then may previews sleep.
@@ -124,7 +161,7 @@ func (n MateStateNamed) CarriesWake() bool { return n.wakes }
 func readMateStateNamed(path string) MateStateNamed {
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return MateStateNamed{}
+		return MateStateNamed{unread: true}
 	}
 	var file struct {
 		Builds []string    `json:"builds"`
@@ -142,7 +179,7 @@ func readMateStateNamed(path string) MateStateNamed {
 		} `json:"turn"`
 	}
 	if json.Unmarshal(raw, &file) != nil {
-		return MateStateNamed{}
+		return MateStateNamed{unread: true}
 	}
 	var named MateStateNamed
 	if len(file.Deliveries) > 0 && json.Unmarshal(file.Deliveries, &named.deliveries) == nil && named.deliveries != nil {
