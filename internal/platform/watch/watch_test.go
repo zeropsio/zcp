@@ -356,6 +356,7 @@ func (answerAll) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 // witness: internal/platform/watch/watch.go | backoff = cfg.MinBackoff → backoff = backoff
+// witness: internal/platform/watch/watch.go | delivered = true // answered past its connect → // answered past its connect
 // witness: internal/platform/watch/watch.go | cfg.log(fmt.Sprintf("zerops push → _ = (fmt.Sprintf("zerops push
 func TestWatch_WBReset_ADeliveredConnectionRestartsTheBackoffAndEachEndIsJournaled(t *testing.T) {
 	t.Parallel()
@@ -372,8 +373,10 @@ func TestWatch_WBReset_ADeliveredConnectionRestartsTheBackoffAndEachEndIsJournal
 			dialWebSocket: func(context.Context, string) (wsConn, error) {
 				at = append(at, time.Since(start))
 				switch len(at) {
-				case 4:
+				case 3:
 					return &scriptedConn{frames: []string{`{"type":"SocketSuccess"}`}}, nil
+				case 4:
+					return &scriptedConn{frames: []string{`{"type":"SocketSuccess"}`, `{"type":"pong"}`}}, nil
 				case 6:
 					cancel()
 				}
@@ -383,7 +386,7 @@ func TestWatch_WBReset_ADeliveredConnectionRestartsTheBackoffAndEachEndIsJournal
 		_ = Watch(ctx, cfg, func(Event) {})
 		want := []time.Duration{0, time.Second, 3 * time.Second, 7 * time.Second, 8 * time.Second, 10 * time.Second}
 		if !slices.Equal(at, want) {
-			t.Fatalf("dials at %v, want %v: the backoff doubles over refused dials and starts again at its least after a connection that delivered", at, want)
+			t.Fatalf("dials at %v, want %v: the backoff doubles over refused dials and a connect that delivered nothing more, and starts again at its least after a connection that answered a ping", at, want)
 		}
 		if len(logged) != 5 || !strings.Contains(logged[0], "refused") || !strings.Contains(logged[0], "reconnecting in 1s") ||
 			!strings.Contains(logged[3], "the server closed the connection") || !strings.Contains(logged[3], "reconnecting in 1s") {

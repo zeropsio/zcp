@@ -126,6 +126,8 @@ func shareMateState(ctx context.Context, changed <-chan struct{}, named func() h
 			handOver(reader, read)
 		}
 	}
+	// ask reads HQ after names was read from the file, so every wake names
+	// carries was delivered before HQ answered: the read sees its change.
 	ask := func(names hq.MateStateNamed, why string) {
 		log("the Mate's state: read whole from HQ: " + why)
 		answer := read().WithWakes(names.Wakes())

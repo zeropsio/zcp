@@ -156,7 +156,7 @@ application in its project (§2.8e *The runs value*). zcp replaces it whole, whe
 stored one, on each of its own transitions of a run, at the Mate's launch beside the server's start
 (the server relays each change of the file), and, while the Mate's zcp service runs, on each change Zerops pushes of the project's services or
 processes, whoever made it. A push connection that ends is reconnected after a backoff of 1 s
-doubling up to 30 s, which starts again at 1 s after a connection that delivered a frame; zcp's
+doubling up to 30 s, which starts again at 1 s after a connection that delivered a push or a pong past its connect; zcp's
 journal names each end's cause. The reader replaces its set with the array as given, including an empty
 array, and keeps its set when the key is absent. If several replacements occur before a read, the
 latest file is authoritative.

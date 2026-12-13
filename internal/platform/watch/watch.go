@@ -138,8 +138,8 @@ type wsConn interface {
 // It blocks. emit must be cheap + non-blocking (the consumer should hand off);
 // it is called from the read goroutine. Reconnects forever while ctx is live,
 // after a backoff that doubles from MinBackoff up to MaxBackoff over
-// connections that delivered nothing and starts again at MinBackoff after one
-// that delivered a frame; each ended connection is logged with its cause.
+// connections that delivered nothing past their connect and starts again at
+// MinBackoff after one that delivered a push or a pong; each ended connection is logged with its cause.
 func Watch(ctx context.Context, cfg Config, emit func(Event)) error {
 	cfg = withDefaults(cfg)
 	backoff := cfg.MinBackoff
@@ -191,7 +191,9 @@ func withDefaults(cfg Config) Config {
 
 // streamOnce does one full connect→subscribe→read lifecycle; it returns when the
 // connection ends (error, close, or ctx cancel), with whether the connection
-// delivered a frame and why it ended.
+// delivered a frame past its connect (a push or a pong; a server that drops
+// each socket right after SocketSuccess keeps the backoff growing) and why it
+// ended.
 func (cfg Config) streamOnce(ctx context.Context, emit func(Event)) (delivered bool, err error) {
 	token := cfg.Token()
 	wsToken, err := cfg.authExchange(ctx, token)
@@ -250,7 +252,6 @@ func (cfg Config) streamOnce(ctx context.Context, emit func(Event)) (delivered b
 		if err != nil {
 			return delivered, fmt.Errorf("read: %w", err)
 		}
-		delivered = true
 		var msg struct {
 			Type             string `json:"type"`
 			SubscriptionName string `json:"subscriptionName"`
@@ -262,11 +263,14 @@ func (cfg Config) streamOnce(ctx context.Context, emit func(Event)) (delivered b
 		case "SocketSuccess":
 			emit(Event{Type: EventConnected})
 		case "search":
+			delivered = true
 			if event, ok := events[Stream(msg.SubscriptionName)]; ok {
 				emit(Event{Type: event})
 			}
 		case "pong":
-			// heartbeat ack — read deadline already refreshed above
+			// A heartbeat ack, the read deadline already refreshed above: the
+			// connection outlived its connect, as SocketSuccess alone never says.
+			delivered = true // answered past its connect
 		}
 	}
 }
