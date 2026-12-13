@@ -16,6 +16,7 @@ import (
 
 	"github.com/zeropsio/zcp/internal/loader"
 	"github.com/zeropsio/zcp/internal/mate"
+	"github.com/zeropsio/zcp/internal/service"
 	"github.com/zeropsio/zcp/internal/update"
 )
 
@@ -419,4 +420,17 @@ func loaderMateStatus(result mateStatusResult, st loader.State, err error) mateS
 	result.Updater = loaderUpdaterStatus(st)
 	result.ZCP = zcpReleaseStatus{Installed: st.Committed[loader.ComponentZCP].Version}
 	return result
+}
+
+// runWorkCmd is zcp-work.service's ExecStart (loader design C9, C11).
+func runWorkCmd(args []string) int {
+	if len(args) != 0 {
+		fmt.Fprintln(os.Stderr, "usage: zcp work")
+		return 2
+	}
+	if err := service.Work(); err != nil {
+		fmt.Fprintf(os.Stderr, "%v\n", err)
+		return 1
+	}
+	return 0
 }
