@@ -82,13 +82,15 @@ func TestValidateRemoteURL_RejectsEmbeddedCredential(t *testing.T) {
 		name      string
 		remote    string
 		wantError bool
+		wantFix   string // the credential-free URL the suggestion names
 	}{
-		{"credential https rejected", "https://octocat:ghp_abcd@github.com/owner/repo.git", true},
-		{"token-as-user rejected", "https://ghp_abcd@github.com/owner/repo", true},
-		{"clean https accepted", "https://github.com/owner/repo.git", false},
-		{"scp-form accepted (host login, not secret)", "git@github.com:owner/repo.git", false},
-		{"ssh credential rejected", "ssh://octocat:ghp_abcd@github.com/owner/repo", true},
-		{"unparseable with credential rejected", "https://octocat:ghp_abcd@github.com/owner/%zz", true},
+		{"credential https rejected", "https://octocat:ghp_abcd@github.com/owner/repo.git", true, "https://github.com/owner/repo.git"},
+		{"token-as-user rejected", "https://ghp_abcd@github.com/owner/repo", true, "https://github.com/owner/repo"},
+		{"clean https accepted", "https://github.com/owner/repo.git", false, ""},
+		{"scp-form accepted (host login, not secret)", "git@github.com:owner/repo.git", false, ""},
+		{"ssh login accepted (a username, not a secret)", "ssh://git@github.com/owner/repo", false, ""},
+		{"ssh credential rejected", "ssh://octocat:ghp_abcd@github.com/owner/repo", true, "ssh://octocat@github.com/owner/repo"},
+		{"unparseable with credential rejected", "https://octocat:ghp_abcd@github.com/owner/%zz", true, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -101,6 +103,10 @@ func TestValidateRemoteURL_RejectsEmbeddedCredential(t *testing.T) {
 			var pe *platform.PlatformError
 			if err != nil && errors.As(err, &pe) && strings.Contains(pe.Message+pe.Suggestion, "ghp_abcd") {
 				t.Errorf("validateRemoteURL error leaked the token: %s / %s", pe.Message, pe.Suggestion)
+			}
+			// The fix offered is a URL that passes, never a masked one.
+			if pe != nil && (strings.Contains(pe.Suggestion, "***") || !strings.Contains(pe.Suggestion, tt.wantFix)) {
+				t.Errorf("validateRemoteURL suggests %q, want the credential-free %q", pe.Suggestion, tt.wantFix)
 			}
 		})
 	}

@@ -5,9 +5,11 @@ import (
 	"strings"
 )
 
-// RedactRepoURLCredentials masks the userinfo of a repository address
-// (`scheme://user:password@host/…`, any scheme) as `***` before the address
-// is echoed into any agent-facing payload: a live `git remote get-url origin`
+// RedactRepoURLCredentials masks the credential in a repository address's
+// userinfo before the address is echoed into any agent-facing payload: an
+// http(s) address's whole userinfo becomes `***` (there a lone user is a
+// token as often as a name), any other scheme's password becomes
+// `user:***` and a lone user (`ssh://git@host/…`) is a login, kept: a live `git remote get-url origin`
 // can carry a full PAT the user pasted, and ZCP never reflects that secret
 // back into a response, a blocker message or a drift warning. It reads the
 // address's shape and never parses it, so an address a URL parser refuses is
@@ -28,7 +30,21 @@ func RedactRepoURLCredentials(remote string) string {
 	if at < 0 {
 		return remote
 	}
-	return scheme + "://***@" + rest[at+1:]
+	mask := "***"
+	if !IsHTTPScheme(scheme) {
+		user, _, secret := strings.Cut(authority[:at], ":")
+		if !secret {
+			return remote
+		}
+		mask = user + ":***"
+	}
+	return scheme + "://" + mask + "@" + rest[at+1:]
+}
+
+// IsHTTPScheme is whether scheme is http or https, in any case: the schemes
+// whose userinfo is a credential even without a password.
+func IsHTTPScheme(scheme string) bool {
+	return strings.EqualFold(scheme, "http") || strings.EqualFold(scheme, "https")
 }
 
 // CanonicalRepoURL normalizes a git repository URL to the form Zerops'
