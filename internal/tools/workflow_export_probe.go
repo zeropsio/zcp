@@ -41,14 +41,21 @@ func readZeropsYAMLBody(ctx context.Context, ssh ops.SSHDeployer, hostname strin
 }
 
 // readGitRemoteURL SSH-reads `git remote get-url origin` from the
-// chosen container's /var/www, without its credential
-// (topology.RepoURLWithoutCredential): every reader records, compares or
-// emits the address, none authenticates with it. Empty stdout = no remote
+// chosen container's /var/www (readGitRemoteURLIn). Empty = no remote
 // configured — handler chains to setup-git-push. The cached
 // ServiceMeta.RemoteURL is intentionally NOT consulted here per plan §6
 // Phase 6 contract: live remote is the source of truth; cache is just a hint.
 func readGitRemoteURL(ctx context.Context, ssh ops.SSHDeployer, hostname string) (string, error) {
-	cmd := fmt.Sprintf(`cd %s 2>/dev/null && git remote get-url origin 2>/dev/null || true`, exportRepoRoot)
+	return readGitRemoteURLIn(ctx, ssh, hostname, exportRepoRoot)
+}
+
+// readGitRemoteURLIn SSH-reads the origin of the checkout at dir on
+// hostname, without its credential (topology.RepoURLWithoutCredential):
+// every reader records, compares or emits the address, none authenticates
+// with it. Git that needs the credential goes through origin itself
+// (gitRemoteFor).
+func readGitRemoteURLIn(ctx context.Context, ssh ops.SSHDeployer, hostname, dir string) (string, error) {
+	cmd := fmt.Sprintf(`cd %s 2>/dev/null && git remote get-url origin 2>/dev/null || true`, ops.ShellQuote(dir))
 	out, err := ssh.ExecSSH(ctx, hostname, cmd)
 	if err != nil {
 		return "", platform.NewPlatformError(

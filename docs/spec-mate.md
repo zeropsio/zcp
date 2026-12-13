@@ -176,13 +176,15 @@ has no top-level key to hang the envelope from. Hence two carriers, one reducer 
 
 A repository address in a result text carries no credential: a service's `remoteUrl` on the
 envelope's `services[]`, and every address a tool's own fields or words carry (a deploy's
-`remoteUrl` and message, a drift warning, a refusal). A pair's record holds its address without
-the credential, and a dev's live origin is read without it: an ssh address keeps its login and
-loses a password, any other address loses its whole userinfo, an scp-form address is as it is
-(`topology.RepoURLWithoutCredential`), as is an address an agent passes to a push; one a refusal
-echoes back has its credential masked. Git authenticates through the credential helper, never
-through the address. The Mate server forwards the text to every reader of the conversation and
-redacts nothing.
+`remoteUrl` and message, a drift warning, a refusal). A pair's record, a dev's live origin as zcp
+reads it, and a `remoteUrl` an agent passes to a push all become the address without its
+credential: an ssh address keeps its login and loses a password, any other address loses its whole
+userinfo, an scp-form address is as it is (`topology.RepoURLWithoutCredential`). An address a
+refusal echoes back has its credential masked. zcp never rewrites a dev's own git setup to that
+end: a push or a remote read goes through the dev's origin as it is, a credential in it included,
+whenever the origin names the repository meant, and sets origin, credential-free, only for another
+repository, which git then reaches through the credential helper. The Mate server forwards the
+text to every reader of the conversation and redacts nothing.
 
 ### 1.1 The fenced block (prose results)
 

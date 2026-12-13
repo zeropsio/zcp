@@ -1458,6 +1458,7 @@ type stubSSHWithCommands struct {
 	statusErr       error
 	pushOutput      []byte // output for the actual push command
 	pushErr         error
+	originOutput    []byte // output for the checkout's origin read; nil = no origin
 
 	committedCalls int // committed-code check invocation counter
 	tokenCalls     int // GIT_TOKEN check invocation counter
@@ -1483,6 +1484,9 @@ func (s *stubSSHWithCommands) ExecSSH(_ context.Context, _ string, command strin
 			out = []byte("1")
 		}
 		return out, s.committedErr
+	}
+	if strings.Contains(command, "git remote get-url origin") {
+		return s.originOutput, nil
 	}
 	// GIT_TOKEN pre-flight (test -n ... && echo 1 || echo 0).
 	if strings.Contains(command, `test -n "$GIT_TOKEN"`) {

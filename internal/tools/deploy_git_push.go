@@ -225,6 +225,21 @@ func resolveEffectiveRemote(stateDir, targetService, inputRemote string) string 
 	return meta.RemoteURL
 }
 
+// gitRemoteFor is what git is pointed at for remote's repository from a
+// checkout whose live origin, read without its credential, is origin:
+// "origin" when origin names that repository, else remote's address. Through
+// "origin" git uses the address as the checkout keeps it — a credential the
+// person put there included, which may be the only working one — and zcp
+// leaves it as it is: zcp never emits a credential (docs/spec-mate.md §1.0),
+// it does not rewrite a working git setup. Only another repository is named
+// by its address, credential-free, for the credential helper to authenticate.
+func gitRemoteFor(origin, remote string) string {
+	if origin != "" && topology.SameRepoURL(origin, remote) {
+		return "origin"
+	}
+	return remote
+}
+
 // gitPushBuildIntegrationConfigured reports whether targetService has a
 // ZCP-managed CI integration wired (webhook or actions) — the only shape
 // that gives a successful git-push an async resolver (the build watch, or
@@ -636,7 +651,13 @@ func handleGitPush(
 	// created at-or-after this instant belong to THIS push.
 	pushedAt := time.Now().UTC()
 
-	cmd := ops.BuildGitPushCommand(workingDir, effectiveRemote, branch)
+	// Origin is set only for another repository (gitRemoteFor); an origin
+	// that cannot be read is set as before.
+	setOrigin := effectiveRemote
+	if origin, readErr := readGitRemoteURLIn(ctx, sshDeployer, hostname, workingDir); readErr == nil && gitRemoteFor(origin, effectiveRemote) == "origin" {
+		setOrigin = ""
+	}
+	cmd := ops.BuildGitPushCommand(workingDir, setOrigin, branch)
 
 	output, err := sshDeployer.ExecSSH(ctx, hostname, cmd)
 	if err != nil {

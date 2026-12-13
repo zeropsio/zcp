@@ -520,6 +520,8 @@ func readLaunchPushProof(ctx context.Context, sshDeployer ops.SSHDeployer, rt ru
 // repos do not false-fail as `head-not-pushed`, and tools/ carries
 // no inline auth duplicate (the 2026-05-28 audit consolidation).
 // The session env is live per fresh SSH session, no restart coupling.
+// It reads through origin when origin names the recorded repository
+// (gitRemoteFor), so a credential the person keeps there still works.
 func readLaunchPushProofContainer(ctx context.Context, ssh ops.SSHDeployer, pushHostname string, remoteURL string, trackedRef string) (LaunchPushProofResult, error) {
 	// Optional locks off: a plain status refreshes and rewrites the
 	// checkout's index (DM-7).
@@ -539,7 +541,12 @@ func readLaunchPushProofContainer(ctx context.Context, ssh ops.SSHDeployer, push
 
 	remote := ""
 	if remoteURL != "" {
-		lsOut, lsErr := ssh.ExecSSH(ctx, pushHostname, ops.BuildGitAuthedLsRemoteCommand(remoteURL, trackedRef))
+		origin, err := readGitRemoteURL(ctx, ssh, pushHostname)
+		if err != nil {
+			return LaunchPushProofResult{}, fmt.Errorf("git remote get-url on %s: %w", pushHostname, err)
+		}
+		lsCmd := "cd " + ops.ShellQuote(exportRepoRoot) + " && " + ops.BuildGitAuthedLsRemoteCommand(gitRemoteFor(origin, remoteURL), trackedRef)
+		lsOut, lsErr := ssh.ExecSSH(ctx, pushHostname, lsCmd)
 		if lsErr != nil {
 			return LaunchPushProofResult{}, fmt.Errorf("git ls-remote on %s: %w", pushHostname, lsErr)
 		}
@@ -571,7 +578,9 @@ func readLaunchPushProofLocal(ctx context.Context, remoteURL string, trackedRef 
 
 	remote := ""
 	if remoteURL != "" {
-		lsCmd := exec.CommandContext(ctx, "git", "ls-remote", remoteURL, trackedRef)
+		origin, _ := readLocalGitRemote(ctx, "")
+		target := gitRemoteFor(origin, remoteURL)
+		lsCmd := exec.CommandContext(ctx, "git", "ls-remote", target, trackedRef)
 		lsCmd.Env = append(lsCmd.Environ(),
 			"GIT_TERMINAL_PROMPT=0",
 			"GIT_SSH_COMMAND=ssh -o BatchMode=yes",
