@@ -176,7 +176,7 @@ func Verdict(st State, id string) (code int, line string, done bool) {
 	if !ok {
 		return ExitUndecided, "waiting: the loader has not answered request " + id, false
 	}
-	var failed, waiting, committed []string
+	var failed, waiting, committed, held []string
 	for _, c := range sortedKeys(r.Outcomes) {
 		o := r.Outcomes[c]
 		desc := strings.TrimSpace(c + " " + o.Version)
@@ -188,6 +188,8 @@ func Verdict(st State, id string) (code int, line string, done bool) {
 			failed = append(failed, desc)
 		case OutcomeCommitted:
 			committed = append(committed, desc)
+		case OutcomeHeld:
+			held = append(held, joinOr(nonEmpty(o.Why), desc))
 		default:
 			waiting = append(waiting, desc)
 		}
@@ -199,8 +201,17 @@ func Verdict(st State, id string) (code int, line string, done bool) {
 		return ExitFailed, "failed: " + strings.Join(failed, "; "), true
 	case len(waiting) > 0:
 		return ExitUndecided, "waiting: " + strings.Join(waiting, "; "), true
+	case len(held) > 0:
+		return ExitCommitted, "held: " + strings.Join(held, "; "), true
 	}
 	return ExitCommitted, "committed: " + joinOr(committed, r.Kind), true
+}
+
+func nonEmpty(s string) []string {
+	if s == "" {
+		return nil
+	}
+	return []string{s}
 }
 
 func sortedKeys(m map[string]Outcome) []string {

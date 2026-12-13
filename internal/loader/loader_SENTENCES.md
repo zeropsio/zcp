@@ -8,3 +8,4 @@
 - LDR-PIN — A pin lasts 24 h unless told otherwise and is refused beyond 7 days. Breaks: a dev build stays on a Mate for good.
 - LDR-HOLDLOCAL — A local hold is refused beyond 30 minutes. Breaks: a maintenance stop leaves a Mate's server down for good.
 - LDR-CONTRACT — the committed Mate's contract is read from the package the loader extracted, and a package declaring none is an error, never contract 0 passing as some number. Breaks: a missing field reads as a contract.
+- LDR-HELD — a done hold-local receipt whose outcome is "held" is success: exit 0 with "held: <why>". Breaks: a held Mate reads as still waiting (exit 3).
