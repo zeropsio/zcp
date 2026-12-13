@@ -15,6 +15,7 @@ import (
 )
 
 // non-parallel: the CLI reads process environment and writes os.Stdout.
+// An uncrossed container has no updater after the loader's cut: status names none, offline.
 func TestMateStatus_LocalStartup_CapabilityWithoutNetwork(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -40,8 +41,8 @@ func TestMateStatus_LocalStartup_CapabilityWithoutNetwork(t *testing.T) {
 	if calls.Load() != 0 {
 		t.Fatalf("startup made %d network calls", calls.Load())
 	}
-	if result.Updater.Protocol != 2 || result.Updater.Phase != "idle" {
-		t.Fatalf("startup capability=%+v", result.Updater)
+	if result.Updater.Protocol != 0 || result.Updater.Phase != "" {
+		t.Fatalf("an uncrossed container named an updater: %+v", result.Updater)
 	}
 }
 
@@ -62,20 +63,27 @@ func (p capabilityTransport) RoundTrip(req *http.Request) (*http.Response, error
 	return &http.Response{StatusCode: p.status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(p.body))}, nil
 }
 
-// non-parallel: the command reads process environment and writes os.Stderr.
-func TestMateUpdate_WorkerStarted_ReportsPendingDecision(t *testing.T) {
+// non-parallel: the command reads process environment and writes os.Stdout.
+// After the loader's cut an uncrossed Mate container has no updater to start: the answer names the
+// operator's crossing and starts nothing.
+// witness: cmd/zcp/mate.go | return failMateUpdate(flags["--json"], notCrossedHint) → return 0
+func TestMateUpdate_NotCrossed_NamesTheCrossing(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	containerEnv(t)
 	bin := t.TempDir()
-	writeFakeBin(t, filepath.Join(bin, "sudo"), "#!/bin/sh\nexit 0\n")
+	launched := filepath.Join(t.TempDir(), "sudo-ran")
+	writeFakeBin(t, filepath.Join(bin, "sudo"), "#!/bin/sh\necho \"$@\" > '"+launched+"'\n")
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
-	_, stderr := captureOutput(t, func() {
-		if code := runMateUpdate([]string{"--automatic"}); code != 0 {
-			t.Fatalf("exit = %d, want 0", code)
+	stdout, stderr := captureOutput(t, func() {
+		if code := runMateUpdate([]string{"--automatic"}); code != 1 {
+			t.Fatalf("exit = %d, want 1", code)
 		}
 	})
-	if want := "mate: updater started; it updates once the Mate is idle (zcp mate status)\n"; stderr != want {
-		t.Errorf("update output = %q, want %q", stderr, want)
+	if !strings.Contains(stdout+stderr, "sudo zcp cross-loader") {
+		t.Errorf("answer = %q %q, want the operator's crossing named", stdout, stderr)
+	}
+	if _, err := os.Stat(launched); err == nil {
+		t.Error("nothing may be started")
 	}
 }
 
