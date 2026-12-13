@@ -67,6 +67,36 @@ func TestLoaderZCPUpdate_LcmdDevZcp_FileIsDev(t *testing.T) {
 	}
 }
 
+// witness: cmd/zcp/loader_cmd.go | 	if reason == linkReasonStopped { → 	if false {
+func TestLoaderStage_LcmdStage_UpFromLoader(t *testing.T) {
+	t.Parallel()
+	committed := map[string]loader.Committed{"mate": {Version: "0.99.5"}}
+	idle := loader.State{Phase: loader.PhaseIdle, Committed: committed}
+	if s, _ := loaderStage(true, idle, nil, "not-linked", "stopped"); s == mate.StageInstalling {
+		t.Errorf("a committed Mate behind the drained server's \"stopped\" reads %s", s)
+	}
+	if s, _ := loaderStage(true, idle, nil, "linked", ""); s != mate.StageMate {
+		t.Errorf("linked: got %s, want mate", s)
+	}
+	if s, _ := loaderStage(true, loader.State{Phase: loader.PhaseIdle}, nil, "linked", ""); s != mate.StageInstalling {
+		t.Errorf("nothing committed: got %s, want installing", s)
+	}
+}
+
+// witness: cmd/zcp/loader_cmd.go | 	return committed, false → 	return "", false
+func TestLoaderMateStatus_LcmdLatest_FromAvailable(t *testing.T) {
+	t.Parallel()
+	committed := map[string]loader.Committed{"mate": {Version: "0.99.5"}, "zcp": {Version: "9.901.0"}}
+	idle := loaderMateStatus(mateStatusResult{}, loader.State{Phase: loader.PhaseIdle, Committed: committed}, nil)
+	if idle.Latest != "0.99.5" || idle.UpdateAvailable || idle.ZCP.Latest != "9.901.0" || idle.ZCP.Behind {
+		t.Errorf("nothing offered: got latest %q available %v, zcp %+v; want the committed pair, nothing available", idle.Latest, idle.UpdateAvailable, idle.ZCP)
+	}
+	offered := loaderMateStatus(mateStatusResult{}, loader.State{Phase: loader.PhaseIdle, Committed: committed, Available: map[string]string{"mate": "0.99.6", "zcp": "9.901.0"}}, nil)
+	if offered.Latest != "0.99.6" || !offered.UpdateAvailable || offered.ZCP.Behind {
+		t.Errorf("mate offered: got latest %q available %v, zcp %+v; want 0.99.6 available, zcp current", offered.Latest, offered.UpdateAvailable, offered.ZCP)
+	}
+}
+
 // witness: cmd/zcp/loader_cmd.go | 		s.Phase, s.FailedVersion = mate.PhaseRolledBack, "zcp "+o.Version → 		s.Phase, s.FailedVersion = mate.PhaseRolledBack, o.Version
 func TestLoaderUpdaterStatus_LcmdStatus_FromProjection(t *testing.T) {
 	t.Parallel()
