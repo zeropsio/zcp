@@ -521,7 +521,7 @@ func readLaunchPushProof(ctx context.Context, sshDeployer ops.SSHDeployer, rt ru
 // no inline auth duplicate (the 2026-05-28 audit consolidation).
 // The session env is live per fresh SSH session, no restart coupling.
 // It reads through origin when origin names the recorded repository
-// (gitRemoteFor), so a credential the person keeps there still works.
+// (checkoutRemoteFor), so a credential the person keeps there still works.
 func readLaunchPushProofContainer(ctx context.Context, ssh ops.SSHDeployer, pushHostname string, remoteURL string, trackedRef string) (LaunchPushProofResult, error) {
 	// Optional locks off: a plain status refreshes and rewrites the
 	// checkout's index (DM-7).
@@ -541,11 +541,7 @@ func readLaunchPushProofContainer(ctx context.Context, ssh ops.SSHDeployer, push
 
 	remote := ""
 	if remoteURL != "" {
-		origin, err := readGitRemoteURL(ctx, ssh, pushHostname)
-		if err != nil {
-			return LaunchPushProofResult{}, fmt.Errorf("git remote get-url on %s: %w", pushHostname, err)
-		}
-		lsCmd := "cd " + ops.ShellQuote(exportRepoRoot) + " && " + ops.BuildGitAuthedLsRemoteCommand(gitRemoteFor(origin, remoteURL), trackedRef)
+		lsCmd := "cd " + ops.ShellQuote(exportRepoRoot) + " && " + ops.BuildGitAuthedLsRemoteCommand(checkoutRemoteFor(ctx, ssh, pushHostname, exportRepoRoot, remoteURL), trackedRef)
 		lsOut, lsErr := ssh.ExecSSH(ctx, pushHostname, lsCmd)
 		if lsErr != nil {
 			return LaunchPushProofResult{}, fmt.Errorf("git ls-remote on %s: %w", pushHostname, lsErr)

@@ -240,6 +240,16 @@ func gitRemoteFor(origin, remote string) string {
 	return remote
 }
 
+// checkoutRemoteFor is gitRemoteFor over the live origin of the checkout at
+// dir on host; an origin it cannot read leaves remote's address.
+func checkoutRemoteFor(ctx context.Context, ssh ops.SSHDeployer, host, dir, remote string) string {
+	origin, err := readGitRemoteURLIn(ctx, ssh, host, dir)
+	if err != nil {
+		return remote
+	}
+	return gitRemoteFor(origin, remote)
+}
+
 // gitPushBuildIntegrationConfigured reports whether targetService has a
 // ZCP-managed CI integration wired (webhook or actions) — the only shape
 // that gives a successful git-push an async resolver (the build watch, or
@@ -654,7 +664,7 @@ func handleGitPush(
 	// Origin is set only for another repository (gitRemoteFor); an origin
 	// that cannot be read is set as before.
 	setOrigin := effectiveRemote
-	if origin, readErr := readGitRemoteURLIn(ctx, sshDeployer, hostname, workingDir); readErr == nil && gitRemoteFor(origin, effectiveRemote) == "origin" {
+	if checkoutRemoteFor(ctx, sshDeployer, hostname, workingDir, effectiveRemote) == "origin" {
 		setOrigin = ""
 	}
 	cmd := ops.BuildGitPushCommand(workingDir, setOrigin, branch)

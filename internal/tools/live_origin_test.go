@@ -123,3 +123,38 @@ func TestGitPush_LOPASSED_APassedRemoteIsPushedAndSaidWithoutItsCredential(t *te
 		t.Errorf("the push does not set origin to the address without its credential: %s", push)
 	}
 }
+
+// witness: internal/tools/launch_source_control_gate.go | checkoutRemoteFor(ctx, ssh, pushHostname, exportRepoRoot, remoteURL) → remoteURL
+func TestPushProof_LOPROOF_ReadsThroughAnOriginOfTheRecordedRepository(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name, origin, want string
+	}{
+		{"the same repository with a credential", "https://x-access-token:GOOD_TOKEN@github.com/acme/app.git\n", " ls-remote 'origin' 'main'"},
+		{"another repository", "https://x-access-token:GOOD_TOKEN@github.com/acme/other.git\n", " ls-remote 'https://github.com/acme/app' 'main'"},
+		{"no origin", "", " ls-remote 'https://github.com/acme/app' 'main'"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			ssh := &containerSSHStub{dispatch: func(cmd string) ([]byte, error) {
+				if strings.Contains(cmd, "git remote get-url origin") {
+					return []byte(tt.origin), nil
+				}
+				return []byte("ok"), nil
+			}}
+			if _, err := readLaunchPushProofContainer(context.Background(), ssh, "appdev", "https://github.com/acme/app", "main"); err != nil {
+				t.Fatalf("readLaunchPushProofContainer: %v", err)
+			}
+			var ls string
+			for _, cmd := range ssh.commands {
+				if strings.Contains(cmd, " ls-remote ") {
+					ls = cmd
+				}
+			}
+			if !strings.Contains(ls, tt.want) {
+				t.Errorf("the push proof's ls-remote lacks %q: %q", tt.want, ls)
+			}
+		})
+	}
+}
