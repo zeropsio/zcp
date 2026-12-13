@@ -146,7 +146,7 @@ func (m startingMock) ListServiceAppVersions(ctx context.Context, serviceStackID
 	return events, err
 }
 
-// witness: internal/tools/stage_check.go | svc, err := ops.FindService(after, out.Check) → svc, err := ops.FindService(services, out.Check)
+// witness: internal/tools/stage_check.go | after, err := ops.ListProjectServicesDirect(ctx, d.client, d.projectID) → after, err := services, error(nil)
 func TestMateDeploy_MDCheckFresh_TheVerifyReadsTheServiceAfterItsDeploy(t *testing.T) {
 	t.Parallel()
 	rig, client := stageCheckRig(t, statusActive)
