@@ -81,11 +81,11 @@ func TestHQPass_GitHubMirror_SaidOnceWhenHQMirrorsTheRepository(t *testing.T) {
 	}
 }
 
-// TestHQPass_GitHubMirror_StopSaidWhenNothingNamesTheRepository: a mirror
+// TestHQPass_HWMirrorUnread_StopSaidWhenNothingNamesTheRepository: a mirror
 // the agent was told of stops after its repository's last pair, change and
 // lease went: the pass still turns to it and says the stop once.
 // witness: internal/tools/hq_wiring.go | workflow.HasHQToldMirror(stateDir) → false
-func TestHQPass_GitHubMirror_StopSaidWhenNothingNamesTheRepository(t *testing.T) {
+func TestHQPass_HWMirrorUnread_StopSaidWhenNothingNamesTheRepository(t *testing.T) {
 	t.Parallel()
 	lab := newHQLab(t)
 	lab.wire()
