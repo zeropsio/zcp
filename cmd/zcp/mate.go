@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -151,13 +152,40 @@ const mateCapabilityPoolsSleep = "pools-sleep"
 // that lists it.
 const mateCapabilityPreviewsCheck = "previews-check"
 
+// mateCapabilities is the one list of what this zcp offers the Mate and HQ:
+// mate status reports it, and zcp capabilities gives it to the release
+// workflow, which signs it into the zcp manifest (loader design C10, row L2).
+func mateCapabilities() []string {
+	return []string{inventoryVerb, mateCapabilityPreviews, mateCapabilityPreviewsWake, mateCapabilityChangeNumbers, mateCapabilityChangeRepos, mateCapabilityPoolsSleep, mateCapabilityPreviewsCheck}
+}
+
+// capabilitiesAnswer is zcp capabilities --json.
+type capabilitiesAnswer struct {
+	Contract     int      `json:"contract"`
+	Capabilities []string `json:"capabilities"`
+}
+
+func runCapabilitiesCmd(args []string, w io.Writer) int {
+	if len(args) != 1 || args[0] != jsonFlag {
+		fmt.Fprintln(os.Stderr, "usage: zcp capabilities --json")
+		return 2
+	}
+	body, err := json.Marshal(capabilitiesAnswer{Contract: mate.SupportedContract, Capabilities: mateCapabilities()})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "capabilities: %v\n", err)
+		return 1
+	}
+	fmt.Fprintln(w, string(body))
+	return 0
+}
+
 // readMateStatus is the one reader behind `zcp mate status`: the installed
 // and latest Mate, the version to run, and this zcp of version zcpVersion
 // against its latest release.
 func readMateStatus(zcpVersion string, local bool) mateStatusResult {
 	result := mateStatusResult{
 		Contract:     mate.SupportedContract,
-		Capabilities: []string{inventoryVerb, mateCapabilityPreviews, mateCapabilityPreviewsWake, mateCapabilityChangeNumbers, mateCapabilityChangeRepos, mateCapabilityPoolsSleep, mateCapabilityPreviewsCheck},
+		Capabilities: mateCapabilities(),
 		Minimum:      mate.MinimumMateVersion,
 		CheckedAt:    time.Now().UTC().Format(time.RFC3339),
 	}
