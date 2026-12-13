@@ -135,7 +135,7 @@ func TestPoolWake_LPPoolWake_AUseStartsAStoppedPoolAndBringsItsLeasesBack(t *tes
 // brings back each of the Draft's leases on it that its last wake left
 // unmounted; a press's wake of the pool alone (WakePools) only marks it.
 // witness: internal/ops/pool_sleep.go | case svc.IsLive() && len(restore) > 0: → case false:
-// witness: internal/ops/pool_sleep.go | return wakeEach(ctx, d, pools, func(pool string) []leaseRecord { → return wakeEach(ctx, d, pools, nil); _ = func(pool string) []leaseRecord {
+// witness: internal/ops/pool_sleep.go | return on → return nil
 func TestPoolWake_LPDraftWake_ARunningPoolsUnrestoredLeaseIsBroughtBack(t *testing.T) {
 	t.Parallel()
 	for _, draft := range []bool{true, false} {
