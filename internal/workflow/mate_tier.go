@@ -73,6 +73,10 @@ type MateTierPair struct {
 	// ssh, mount, check out into or deploy from; its Setup is the one its
 	// image builds with.
 	DevPool bool
+	// PublicAccess is a pooled plan's public-access intent for both halves
+	// (docs/spec-workflows.md §8 O3 PA-6), recorded when the pair is first
+	// adopted; empty (auto) for a pair read from the recipe's tier.
+	PublicAccess string
 }
 
 // FirstStage is the pair's first stage.

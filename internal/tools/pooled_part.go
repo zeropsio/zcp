@@ -133,6 +133,10 @@ func (s *Standup) birth(ctx context.Context, req *mcp.CallToolRequest) *pooledBi
 type pooledPlanPart struct {
 	part, pool, stage  string
 	devType, stageType string
+	// publicAccess is the plan's intent for the part's pool and stage (§8 O3
+	// PA-6): none imports the pool without enableSubdomainAccess, and the
+	// stand-up records it on both, so no acquire turns the subdomain on.
+	publicAccess string
 }
 
 // pooledPartsFromPlan derives the parts from a validated pooled plan.
@@ -143,8 +147,9 @@ func pooledPartsFromPlan(plan []workflow.BootstrapTarget) []pooledPlanPart {
 		pool, stage, part, _ := matePooledPart(rt)
 		parts = append(parts, pooledPlanPart{
 			part: part, pool: pool, stage: stage,
-			devType:   rt.Type,
-			stageType: rt.StageEffectiveType(),
+			devType:      rt.Type,
+			stageType:    rt.StageEffectiveType(),
+			publicAccess: rt.PublicAccess,
 		})
 	}
 	return parts
@@ -159,7 +164,7 @@ func (p pooledPlanPart) poolPart() ops.PoolPart {
 // by the pool, its setup the pool's hostname, the stage's the part's name.
 func (p pooledPlanPart) tierPair(repository, repositoryURL string) workflow.MateTierPair {
 	return workflow.MateTierPair{
-		Repository: repositoryURL, RepoName: repository, DevPool: true,
+		Repository: repositoryURL, RepoName: repository, DevPool: true, PublicAccess: p.publicAccess,
 		Dev:    workflow.MateTierRuntime{Hostname: p.pool, Type: bundle.PoolType, Setup: p.pool},
 		Stages: []workflow.MateTierRuntime{{Hostname: p.stage, Type: p.stageType, Setup: p.part}},
 	}
@@ -1016,7 +1021,7 @@ func (b *pooledBirth) importParts(ctx context.Context, parts []pooledPlanPart, d
 	}
 	for _, p := range parts {
 		if live[p.pool] == nil {
-			stanza, err := bundle.PoolStanza{Hostname: p.pool, EnableSubdomainAccess: true, Vertical: vertical, ZcpHostname: d.batch.rtInfo.ServiceName}.Render()
+			stanza, err := bundle.PoolStanza{Hostname: p.pool, EnableSubdomainAccess: p.publicAccess != string(topology.PublicAccessNone), Vertical: vertical, ZcpHostname: d.batch.rtInfo.ServiceName}.Render()
 			if err != nil {
 				return platform.NewPlatformError(platform.ErrAPIError, fmt.Sprintf("Could not write %s's import: %v.", p.pool, err), "Nothing was imported.")
 			}

@@ -300,7 +300,19 @@ func mergeExistingMeta(meta, existing *ServiceMeta) {
 	// a mode-expansion re-plan. A hostname the existing meta never recorded
 	// (e.g. the new stage half of a dev→standard expansion) keeps the fresh
 	// meta's plan-derived value already set by setPlanPublicAccess.
+	// A pool's entry belongs to the service it was recorded on: a pool born
+	// again under its hostname (a new service id) is a service whose
+	// subdomain nobody enabled, so it keeps the fresh plan's entry, as a new
+	// pool does. The old one's stamp, or the none PA-2 reconciled it to once
+	// the old stamp met the new pool's subdomain off, would keep its first
+	// acquire from turning the subdomain on (DP-36).
+	poolReborn := meta.DevPool != nil && existing.DevPool != nil &&
+		meta.DevPool.ServiceID != "" && existing.DevPool.ServiceID != "" &&
+		meta.DevPool.ServiceID != existing.DevPool.ServiceID
 	for hostname, rec := range existing.PublicAccess {
+		if poolReborn && hostname == meta.Hostname {
+			continue
+		}
 		meta.SetPublicAccess(hostname, rec)
 	}
 }

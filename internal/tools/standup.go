@@ -905,6 +905,7 @@ func (d standupDeps) adopt(sp *standupPair, deps []workflow.Dependency) (workflo
 			BootstrapMode:    topology.PlanModeStandard,
 			IsExisting:       true,
 			PrimarySetupName: p.Dev.Setup,
+			PublicAccess:     p.PublicAccess,
 		},
 		Dependencies: deps,
 	}

@@ -258,7 +258,7 @@ func TestPooledPlan_PPRetry_RefusedBirthLeavesDiscoverForTheSamePlan(t *testing.
 	}
 }
 
-// witness: internal/tools/pooled_part.go | stageType: rt.StageEffectiveType(), → stageType: rt.Type,
+// witness: internal/tools/pooled_part.go | stageType:    rt.StageEffectiveType(), → stageType:    rt.Type,
 func TestPooledPlan_PPStage_BirthAndProvisionAgreeOnStageType(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
@@ -568,6 +568,50 @@ func TestPooledPlan_PPOriginAsk_NothingLandsWhileTheAskIsOpen(t *testing.T) {
 						t.Errorf("the refusal lacks %q: %s / %s", want, refusal.Message, refusal.Suggestion)
 					}
 				}
+			}
+		})
+	}
+}
+
+// witness: internal/tools/pooled_part.go | EnableSubdomainAccess: p.publicAccess != string(topology.PublicAccessNone), → EnableSubdomainAccess: true,
+func TestPooledPlan_PPPublic_ThePlansIntentReachesThePool(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, publicAccess string
+		wantFlag           bool
+	}{
+		{name: "omitted: auto", publicAccess: "", wantFlag: true},
+		{name: "subdomain", publicAccess: "subdomain", wantFlag: true},
+		{name: "none: internal only", publicAccess: "none", wantFlag: false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			plan := pooledParts("site")
+			plan[0].Runtime.PublicAccess = tt.publicAccess
+			parts := pooledPartsFromPlan(plan)
+			client := platform.NewMock().WithImportResult(&platform.ImportResult{})
+			birth := pooledBirth{d: standupDeps{batch: batchDeployer{client: client, projectID: "p1",
+				rtInfo: runtime.Info{ServiceName: "zcp"},
+			}}}
+			if err := birth.importParts(t.Context(), parts, nil); err != nil {
+				t.Fatalf("import pooled part: %v", err)
+			}
+			var imported struct {
+				Services []struct {
+					Hostname  string `yaml:"hostname"`
+					Subdomain bool   `yaml:"enableSubdomainAccess"`
+				} `yaml:"services"`
+			}
+			if err := yaml.Unmarshal([]byte(client.CapturedImportYAML), &imported); err != nil {
+				t.Fatalf("decode parts import: %v", err)
+			}
+			for _, svc := range imported.Services {
+				if svc.Hostname == "sitepool" && svc.Subdomain != tt.wantFlag {
+					t.Errorf("sitepool enableSubdomainAccess = %v, want %v: a part planned internal-only gets a public preview", svc.Subdomain, tt.wantFlag)
+				}
+			}
+			if got := parts[0].tierPair("site", "").PublicAccess; got != tt.publicAccess {
+				t.Errorf("the stand-up's pair carries publicAccess %q, want %q: the pool is recorded with another intent than the plan's", got, tt.publicAccess)
 			}
 		})
 	}
