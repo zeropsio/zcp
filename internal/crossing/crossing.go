@@ -238,6 +238,48 @@ func Cross(ctx context.Context, h Host, a Assets, old func() (Old, error), newID
 	return nil
 }
 
+// ErrNotUnborn is a birth asked of a container that holds a Mate already: the loader's or today's.
+var ErrNotUnborn = errors.New("this container holds a Mate already: the release loader is installed only into a container with none (an existing Mate is crossed by an operator's zcp cross-loader)")
+
+// Unborn says the container holds no Mate yet (section 8): the loader owns nothing (no state.json)
+// and none of today's paths exists (today's updater's last-good, its timer, a Mate today's updater
+// installed, today's server unit). A path that cannot be read counts as there.
+func Unborn(store loader.Store, today ...string) bool {
+	if store.Crossed() {
+		return false
+	}
+	for _, p := range today {
+		if _, err := os.Lstat(p); !errors.Is(err, os.ErrNotExist) {
+			return false
+		}
+	}
+	return true
+}
+
+// Birth installs the release loader into a container with no Mate yet (section 8, zcp init): it
+// verifies and stages the carried files and runs mate-boot install --from them, which seeds
+// loader/good, enables the units and wakes the loader, whose first run installs the Mate and zcp
+// from the catalog. Nothing is imported, retired or relinked. A container that is not Unborn is
+// refused before any command, so init never crosses an existing Mate (D1). Idempotent: a birth cut
+// short leaves no state.json, and the next container start runs it again.
+func Birth(ctx context.Context, h Host, a Assets, today ...string) error {
+	if !Unborn(h.Store, today...) {
+		return ErrNotUnborn
+	}
+	if verr := a.Verify(); verr != nil {
+		return fmt.Errorf("birth: %w", verr)
+	}
+	boot, err := h.stage(a)
+	if err != nil {
+		return err
+	}
+	if err := h.Run(ctx, boot, "install", "--from", h.StageDir); err != nil {
+		return fmt.Errorf("birth: mate-boot install: %w", err)
+	}
+	h.Log("installed the release loader from this zcp's carried files: its first run installs the Mate")
+	return nil
+}
+
 // ErrNotCrossed is a reinstall asked of a container the loader does not own yet.
 var ErrNotCrossed = errors.New("the release loader does not own this container (no state.json): cross it first")
 
