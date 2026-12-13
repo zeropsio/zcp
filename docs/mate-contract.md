@@ -306,26 +306,25 @@ and units are the loader's contract in `zeropsio/mate-loader`), zcp writes no bi
 and asks nobody for versions:
 
 - `zcp mate update [--request <id>] [--mate <v>] [--zcp <v>] [--json]` writes an `update` request
-  under the caller's id (a person's Update passes the browser's) and returns once the loader took it;
+  under the caller's id (a person's Update passes the browser's) and returns once the request is durable in
+  the inbox (that rename is acceptance);
   `--wait` then waits for its receipt (0 committed, 1 failed, 3 undecided). Neither `--mate` nor
   `--zcp` moves both; `newest` is the newest the policy allows. `--automatic` only wakes the loader.
 - `zcp update [vX.Y.Z | <dev zcp>]`, `zcp mate update <dev tarball>`, `zcp mate restart`,
   `zcp mate pin [--end]` and `zcp mate hold-local` are the loader's `update`, `dev`, `restart`,
   `pin`, `pin-end`, `hold-local` and `release-local` requests, accepted and waited the same way.
 - `zcp update run`, `zcp service start mate` and `zcp mate fuse` only wake the loader.
-- `zcp selfcheck --mate` is the loader's smoke of a staged zcp: `state.json` readable, the committed
-  Mate at or above zcp's floor and declaring the contract zcp drives (`mate.contract` in its
-  `package.json`), the live environment store readable. Exit 0, or 1 with the reason on stderr; it
+- `zcp selfcheck --mate` is the loader's smoke of a staged zcp: `state.json` readable at schema 1
+  and the live environment store readable; no floor or contract (the planner owns pairs). Exit 0, or 1 with the reason on stderr; it
   writes nothing.
 - `zcp capabilities --json` prints `{"contract":N,"capabilities":[…]}`, the same list `mate status`
   reports; the release workflow writes it into zcp's `release.json` and the loader publishes the committed
   zcp's list in `state.json`.
 - `zcp work` is `zcp-work.service`: the side work `service start mate` ran beside the server (status
   file, the Mate's state watch, previews, pools, dev git, stand-up), without a server. It says
-  `READY=1` once constructed; under `ZCP_WORK_HOLD=1` it starts nothing until
-  `/run/mate-loader/zcp-release` exists.
-- `zcp mate status` reads the committed pair and the updater key (status protocol 2) from
-  `state.json`; an unreadable `state.json` is its `error`, never an empty install.
+  `READY=1` once constructed (the Mate's state lock taken, the side work set up).
+- `zcp mate status` reads the committed pair from `state.json` and prints the file whole under
+  `loader` (C2; no `updater` key); an unreadable `state.json` is its `error`, never an empty install.
 
 Without `state.json` the updater seam below still holds.
 
@@ -344,9 +343,8 @@ zcp and Mate, rollback marks, dev pin, pending requests), runs `mate-boot instal
 `/usr/local/bin/zcp` and wakes the loader. A zcp without the files, files that do not verify or a
 step that fails before the units are retired leave today's updater running.
 
-It crosses only when HQ opens the crossing for the Mate's organisation: `GET <origin>/api/mate/crossing`
-with the project key answers `{"cross":true|false}`. Off, no answer or an error keeps today's updater,
-which asks again at its next run. `sudo zcp cross-loader --reinstall` on a crossed container re-runs
+An operator crosses a stage's Mates by running `sudo zcp cross-loader` on each (loader design rev 7 D1);
+no other entry point crosses. `sudo zcp cross-loader --reinstall` on a crossed container re-runs
 `mate-boot install --from` the carried files in the same transient unit (checked, idempotent, units
 rewritten, the serving slot untouched) and wakes the loader; on an uncrossed one it refuses.
 

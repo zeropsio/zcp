@@ -197,15 +197,12 @@ func runInitCmd(args []string) int {
 		return code
 	}
 	rt := runtime.Detect()
-	// The crossing goes first, before any step that can fail: to the release loader when this zcp
-	// carries one, else to the in-place updater (design Part 5).
+	// The crossing to the in-place updater goes first, before any step that can fail (design Part 5).
+	// The release loader is crossed to only by an operator's `zcp cross-loader` (loader design rev 7 D1).
 	if rt.InContainer && rt.MateEnabled && !loaderCrossed() {
-		crossOrToday("init", liveCrossDeps(func() int {
-			if err := crossToUpdater(); err != nil {
-				fmt.Fprintf(os.Stderr, "  ! in-place updater: %v\n    (continuing — the next boot or the old keep timer crosses again)\n", err)
-			}
-			return 0
-		}))
+		if err := crossToUpdater(); err != nil {
+			fmt.Fprintf(os.Stderr, "  ! in-place updater: %v\n    (continuing — the next boot or the old keep timer crosses again)\n", err)
+		}
 	}
 	// Ahead of the steps, so an init that fails still retires them.
 	retireDevServerKeeperAtBoot(context.Background(), rt, platform.NewSystemUnits(), os.Stderr)
@@ -292,8 +289,7 @@ func runUpdate(args []string) int {
 		if loaderCrossed() {
 			return wakeLoader("update run")
 		}
-		// Today's updater adopted this zcp and runs it: cross from here (section 20.1).
-		return crossOrToday("update run", liveCrossDeps(runUpdateRun))
+		return runUpdateRun()
 	}
 	if loaderCrossed() {
 		req, a, err := loaderZCPUpdate(args)

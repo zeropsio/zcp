@@ -88,8 +88,10 @@ type mateStatusResult struct {
 	Error           string              `json:"error,omitempty"`
 	LastRead        *mateLastRead       `json:"lastRead,omitempty"`
 	Updater         *mate.UpdaterStatus `json:"updater,omitempty"`
-	ZCP             zcpReleaseStatus    `json:"zcp"`
-	DevPin          *mate.DevPin        `json:"devPin,omitempty"`
+	// Loader is state.json as the release loader wrote it, in a crossed container (C2).
+	Loader *loader.State    `json:"loader,omitempty"`
+	ZCP    zcpReleaseStatus `json:"zcp"`
+	DevPin *mate.DevPin     `json:"devPin,omitempty"`
 }
 
 // mateLastRead is the release list's last good read: the version it named
