@@ -418,8 +418,34 @@ func loaderMateStatus(result mateStatusResult, st loader.State, err error) mateS
 		result.BelowFloor = mate.BelowFloor(result.Installed)
 	}
 	result.Updater = loaderUpdaterStatus(st)
+	result.Latest, result.UpdateAvailable = loaderLatest(st, loader.ComponentMate)
 	result.ZCP = zcpReleaseStatus{Installed: st.Committed[loader.ComponentZCP].Version}
+	result.ZCP.Latest, result.ZCP.Behind = loaderLatest(st, loader.ComponentZCP)
 	return result
+}
+
+// loaderStage is the stage in a crossed container: the loader says whether a server serves (a committed
+// Mate and no attempt failed to start one), not today's boot file, which no loader-run server writes. A
+// "stopped" in the link file is the drain of a server the loader replaced, so it is not read.
+func loaderStage(flag bool, st loader.State, err error, link, reason string) (mate.Stage, string) {
+	up := err == nil && st.Committed[loader.ComponentMate].Version != "" && st.Phase != loader.PhaseStarting
+	if reason == linkReasonStopped {
+		link, reason = "", ""
+	}
+	return mate.StageOf(flag, up, link, reason), reason
+}
+
+// linkReasonStopped is the link file's reason a server writes as it stops (docs/mate-contract.md).
+const linkReasonStopped = "stopped"
+
+// loaderLatest is a component's latest as the loader last found it: the version it offers (available)
+// when there is one, which is then an update, else the committed one.
+func loaderLatest(st loader.State, component string) (latest string, offered bool) {
+	committed := st.Committed[component].Version
+	if v := st.Available[component]; v != "" && v != committed {
+		return v, true
+	}
+	return committed, false
 }
 
 // runWorkCmd is zcp-work.service's ExecStart (loader design C9, C11).

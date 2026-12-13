@@ -11,6 +11,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/zeropsio/zcp/internal/hq"
 	zcpinit "github.com/zeropsio/zcp/internal/init"
 	"github.com/zeropsio/zcp/internal/loader"
 	"github.com/zeropsio/zcp/internal/mate"
@@ -189,11 +190,14 @@ func readMateStatus(zcpVersion string, local bool) mateStatusResult {
 		Minimum:      mate.MinimumMateVersion,
 		CheckedAt:    time.Now().UTC().Format(time.RFC3339),
 	}
-	result.Stage, result.LinkReason = mate.ReadStage(runtime.DetectFrom(mate.LiveLookup(mate.LiveEnvStorePath)).MateEnabled)
+	flag := runtime.DetectFrom(mate.LiveLookup(mate.LiveEnvStorePath)).MateEnabled
 	if store := loader.Container(); store.Crossed() {
 		st, err := store.ReadState()
+		link, reason := hq.ReadMateLink(hq.MateStatePath())
+		result.Stage, result.LinkReason = loaderStage(flag, st, err, link, reason)
 		return loaderMateStatus(result, st, err)
 	}
+	result.Stage, result.LinkReason = mate.ReadStage(flag)
 	versions := mate.ReadVersions()
 	result.Installed = versions.Current
 	result.DevPin = versions.DevPin
