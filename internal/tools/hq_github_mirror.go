@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/zeropsio/zcp/internal/hq"
@@ -58,7 +59,14 @@ func hqMirrorPass(ctx context.Context, stateDir string, hqc hq.Client, state hq.
 			mirrored[r.Name] = true
 		}
 	}
+	// The listed repositories, and every one told mirrored even after it
+	// left the list: a mirror that stops is said whatever names it now.
 	repos := hqChangeRepos(stateDir, app, hqChanges(stateDir))
+	for _, repo := range workflow.HQToldRepos(stateDir, app) {
+		if !slices.Contains(repos, repo) {
+			repos = append(repos, repo)
+		}
+	}
 	var listing []string
 	for _, repo := range repos {
 		// Named github, or told mirrored: its remote says which it is now,

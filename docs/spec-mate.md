@@ -4159,7 +4159,8 @@ crosses the conversation.
   not told so of that GitHub repository. When a mirror the agent was told of stops — the remote
   reads `invalidSince` (`githubState` `archived` or `gone`, or refused), goes through a token, or is
   gone — the pass says once that HQ no longer mirrors it, why, and that a person unarchives it on
-  GitHub or reconnects it in Mate; mirrored again, it is said again. `zerops_mirror` reads the same
+  GitHub or reconnects it in Mate; mirrored again, it is said again. Every repository with a told
+  mirror is read so, also one no change, pair or lease names any more (`workflow.HQToldRepos`). `zerops_mirror` reads the same
   answer (`hq.RepoRemote.Mirrored`). While the remote reads `divergedSince`, the pass offers the realignment command once
   per divergence, and develop's start offers it again while the divergence stands, since an agent the
   first offer never reached — it started develop before the connect — has no other way to it. A

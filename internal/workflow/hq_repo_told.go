@@ -43,6 +43,28 @@ func hqRepoToldPath(stateDir, appID, repo string) (string, error) {
 	return filepath.Join(stateDir, hqReposDir, appID, repo+".json"), nil
 }
 
+// HQToldRepos names, sorted, every repository of appID that has a told
+// record — whether or not a change, pair or lease still names it. An
+// unreadable directory or an application name that is none names nothing.
+func HQToldRepos(stateDir, appID string) []string {
+	probe, err := hqRepoToldPath(stateDir, appID, "probe")
+	if err != nil {
+		return nil
+	}
+	entries, err := os.ReadDir(filepath.Dir(probe))
+	if err != nil {
+		return nil
+	}
+	var repos []string
+	for _, e := range entries {
+		// The records only: never their locks or a write's temp file.
+		if repo, ok := strings.CutSuffix(e.Name(), ".json"); ok && e.Type().IsRegular() && repo != "" && !strings.HasPrefix(repo, ".") {
+			repos = append(repos, repo)
+		}
+	}
+	return repos
+}
+
 // ReadHQRepoTold is what the agent was told of appID's repo, holding nothing:
 // nothing yet for no record, a record that does not decode, or a name that
 // is none.

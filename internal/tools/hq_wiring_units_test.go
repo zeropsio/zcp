@@ -244,9 +244,9 @@ func TestMirrorPass_HWMirrorUnread_KeepsTheMirrorTold(t *testing.T) {
 	if err := workflow.RecordHQChange(stateDir, workflow.HQChange{AppID: app, Number: 1, Repos: []string{"appdev"}, Branch: "work"}); err != nil {
 		t.Fatal(err)
 	}
-	tell := func() {
-		if err := workflow.TellHQRepo(stateDir, app, "appdev", func(told *workflow.HQRepoTold) error {
-			told.Mirror = "owner/appdev"
+	tell := func(repo string) {
+		if err := workflow.TellHQRepo(stateDir, app, repo, func(told *workflow.HQRepoTold) error {
+			told.Mirror = "owner/" + repo
 			return nil
 		}); err != nil {
 			t.Fatal(err)
@@ -262,7 +262,10 @@ func TestMirrorPass_HWMirrorUnread_KeepsTheMirrorTold(t *testing.T) {
 		}
 		return state
 	}
-	tell()
+	tell("appdev")
+	// olddev was told mirrored and has since left the change list: no
+	// change, pair or lease names it any more.
+	tell("olddev")
 	hqMirrorPass(t.Context(), stateDir, hq.Client{}, stateOf(`"not a list"`), nil, false)
 	if told := workflow.ReadHQRepoTold(stateDir, app, "appdev"); told.Mirror != "owner/appdev" {
 		t.Errorf("an unread list of repositories forgot the mirror told: %+v", told)
@@ -277,8 +280,11 @@ func TestMirrorPass_HWMirrorUnread_KeepsTheMirrorTold(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	lines := hqMirrorPass(t.Context(), stateDir, hqc, stateOf(`[{"name":"appdev"}]`), nil, false)
-	if told := workflow.ReadHQRepoTold(stateDir, app, "appdev"); told.Mirror != "" || len(lines) != 1 || !strings.Contains(lines[0], "HQ no longer mirrors it to GitHub (owner/appdev)") {
-		t.Errorf("a list read without the mirror kept it told or said %q: %+v", lines, told)
+	lines := strings.Join(hqMirrorPass(t.Context(), stateDir, hqc, stateOf(`[{"name":"appdev"}]`), nil, false), "\n")
+	for _, repo := range []string{"appdev", "olddev"} {
+		said := `repository "` + repo + `": HQ no longer mirrors it to GitHub (owner/` + repo + ")"
+		if told := workflow.ReadHQRepoTold(stateDir, app, repo); told.Mirror != "" || strings.Count(lines, said) != 1 {
+			t.Errorf("%s: a list read without the mirror kept it told or did not say its stop once: %+v\n%s", repo, told, lines)
+		}
 	}
 }
