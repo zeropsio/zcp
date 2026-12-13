@@ -158,3 +158,24 @@ func TestTake_TakeStable_OtherChannelRefused(t *testing.T) {
 		t.Fatalf("target holds %q", got)
 	}
 }
+
+// witness: internal/update/take.go | 	if !info.Available { → 	if info.Available {
+func TestTake_IpApply_ReadOnlyDirKeepsTheBinary(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root can write to any directory")
+	}
+	t.Parallel()
+	r := newTakeRelease()
+	p := target(t)
+	dir := filepath.Dir(p)
+	if err := os.Chmod(dir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+	if err := r.serve(t).take(t.Context(), available, p, installedAt("v9.400.0")); err == nil {
+		t.Fatal("take into a read-only directory succeeded")
+	}
+	if got, err := os.ReadFile(p); err != nil || string(got) != "old zcp" {
+		t.Errorf("binary = %q, %v; want it untouched", got, err)
+	}
+}
