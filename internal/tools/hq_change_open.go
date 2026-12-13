@@ -456,23 +456,12 @@ func openChangeWords(target changeTarget, origin string, route repoRoute, handed
 		words += "."
 	} else {
 		words += fmt.Sprintf(": push the work there (%s) — never force-push — and write what it does and how you checked it with zerops_workflow action=\"describe-change\" description=\"…\" (markdown).", route.git("push origin "+branch))
-		words += stageCheckFirst(route.lease)
 	}
 	opens := ""
 	if state != nil {
 		opens = applicationOpenedWords(*state)
 	}
 	return lostNote + words + mirrored + handedNote + opens + guide.note()
-}
-
-// stageCheckFirst asks a lease's agent, where it opens a Draft, to run the
-// stage check before describing a commit HQ builds only at Accept: the
-// atom says so too, but an agent that never reads it reads this answer.
-func stageCheckFirst(lease string) string {
-	if lease == "" {
-		return ""
-	}
-	return fmt.Sprintf(" If a commit changes the part's dependencies (requirements.txt, package.json, a lockfile) or files its build commands read, run its stage check before you describe it: zerops_deploy sourceService=%q targetService=\"<its pair's stage>\" check=true. The check builds the lease on a temporary service of its own and deletes it; the stage is not touched, and it is part of the work, needing no one's approval.", lease)
 }
 
 // openUnanswered decides an open HQ did not answer. HQ's own refusal, and a

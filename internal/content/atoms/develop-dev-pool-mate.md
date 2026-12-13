@@ -79,15 +79,7 @@ its containers away from the app.
    describing never waits on a build: zcp builds the Draft's previews once the
    person accepts it.
    Follow the Draft handover and AGENTS.md's "Words for the person".
-   A commit that changes the part's dependencies (`requirements.txt`,
-   `package.json`, a lockfile) or files its build commands read, and not its
-   setup in `zerops.yaml` (HQ checks that when you describe), gets a stage
-   check before you describe it:
-   `zerops_deploy sourceService="<alias>" targetService="<stage>" check=true`.
-   The Draft address runs your dev server, never the build, and HQ builds
-   such a revision only once the person accepts it; the check builds the
-   lease on a temporary service of its own the way that build will and
-   deletes it, leaving the stage as it was.
+   Run AGENTS.md's stage check before describing a dependency or build change.
    For later commits on the same draft, push the commits first, then describe it again.
    To add work after releasing the lease, lease the same branch again.
 5. Keep a Draft's lease for its author to try. Once the lease is no longer

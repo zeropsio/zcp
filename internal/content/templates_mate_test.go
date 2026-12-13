@@ -285,3 +285,23 @@ func TestTemplates_TPBranch_ContinueInThePersonsBranchTakesItFromGitHub(t *testi
 		}
 	}
 }
+
+// witness: internal/content/templates/agents_git_host.md | It is part of the work: ask no one first. → Ask the person before you run it.
+func TestTemplates_TPStageCheck_AgentsAsksForTheStageCheck(t *testing.T) {
+	t.Parallel()
+	agents, err := BuildAgentsMD(runtime.Info{InContainer: true, ServiceName: "zcp", MateEnabled: true}, false)
+	if err != nil {
+		t.Fatalf("render Mate guidance: %v", err)
+	}
+	flat := strings.Join(strings.Fields(agents), " ")
+	for _, want := range []string{
+		"gets a stage check before you describe it",
+		`check=true`,
+		"the stage is not touched",
+		"It is part of the work: ask no one first.",
+	} {
+		if !strings.Contains(flat, want) {
+			t.Errorf("Mate AGENTS.md lacks %q", want)
+		}
+	}
+}

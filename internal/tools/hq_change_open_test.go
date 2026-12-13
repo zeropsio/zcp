@@ -890,18 +890,3 @@ func TestChangeLedger_HCLedger_AChangeIsKeptByItsNumberAcrossRepositories(t *tes
 		}
 	}
 }
-
-// witness: internal/tools/hq_change_open.go | words += stageCheckFirst(route.lease) → words += stageCheckFirst("")
-func TestOpenChange_HCCheckFirst_ALeaseOpenNamesTheStageCheck(t *testing.T) {
-	t.Parallel()
-	opened := hq.OpenedChange{Created: true, Change: hq.Change{Number: 7, Branch: "feature", State: hq.ChangeOpen, Repos: []hq.ChangeRepo{{Repo: "web"}}}}
-	target := changeTarget{Repo: "web", Branch: "feature", Lease: "webpool-3"}
-	leased := openChangeWords(target, "", repoRoute{lease: "webpool-3", pool: "webpool"}, nil, opened, "", hq.HeardMateRead(hq.MateFacts{}), false)
-	if !strings.Contains(leased, `zerops_deploy sourceService="webpool-3" targetService="<its pair's stage>" check=true`) {
-		t.Errorf("lease open = %q, want it to name the stage check", leased)
-	}
-	plain := openChangeWords(changeTarget{Repo: "web", Branch: "feature"}, "", repoRoute{host: "appdev"}, nil, opened, "", hq.HeardMateRead(hq.MateFacts{}), false)
-	if strings.Contains(plain, "check=true") {
-		t.Errorf("plain pair open = %q, want no stage check", plain)
-	}
-}
