@@ -22,6 +22,9 @@ var (
 	ErrNoObserveCredential      = errors.New("observe authorization required: this Mate is not yet authorized to read stage and production; the person authorizes it in Mate")
 	ErrInvalidObserveCredential = errors.New("observe authorization required: the profile credential is malformed; the person authorizes this Mate again in Mate")
 	ErrReadObserveCredential    = errors.New("observe authorization required: the profile credential could not be read")
+	// ErrObserveCredentialRefused is HQ's 401 to a credential this Mate holds:
+	// renewed meanwhile, or ended.
+	ErrObserveCredentialRefused = errors.New("observe authorization refused: HQ did not accept this Mate's credential")
 )
 
 const observeCredentialLimit = 256

@@ -103,7 +103,7 @@ func observeRefusalWords(refused *hq.RefusedError) string {
 	case refused.Reason == hq.ReasonNoCredential:
 		return "HQ holds no deploy key for this environment, so it reads nothing there. Only a person fixes it: someone with access to that environment's project presses *Finish setting up* for it on Mate's *Projects* page." + observeAgain
 	case refused.Reason == hq.ReasonUnauthorized:
-		return "Zerops refused the deploy key HQ holds for this environment. Only a person fixes it: someone with access to that environment's project presses *Finish setting up* for it on Mate's *Projects* page, which keys it again." + observeAgain
+		return "Zerops refused the deploy key HQ holds for this environment, so HQ reads nothing there. Only a person fixes it: someone with access to that environment's project gives HQ a working deploy key for it again in Mate." + observeAgain
 	}
 	return refused.Words()
 }
@@ -141,6 +141,11 @@ func readFailure(err error, again string) *mcp.CallToolResult {
 	if errors.Is(err, hq.ErrNoObserveCredential) {
 		failure := causedError(err, platform.ErrAPIError, "This Mate is not authorized to read stage and production yet. Only a person fixes it: someone who works on this Mate presses the Mate's page → *Stage and Production* → *Authorize*, and the Mate then reads as them."+observeAgain, "")
 		failure.APICode = "observe_authorization_required"
+		return convertError(failure)
+	}
+	if errors.Is(err, hq.ErrObserveCredentialRefused) {
+		failure := causedError(err, platform.ErrAPIError, "HQ did not accept this Mate's authorization to read stage and production; it may have been renewing it, so call once more. If HQ refuses again, only a person fixes it: someone who works on this Mate presses the Mate's page → *Stage and Production* → *Authorize*, which Mate offers once the authorization has ended.", "")
+		failure.APICode = "observe_authorization_refused"
 		return convertError(failure)
 	}
 	var unavailable *hq.UnavailableError

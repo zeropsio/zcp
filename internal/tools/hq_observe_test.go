@@ -18,6 +18,7 @@ import (
 // witness: internal/tools/hq_observe.go | case refused.Reason == hq.ReasonNoTargetAccess: → case false:
 // witness: internal/hq/observation.go | && reason != ReasonNoCredential { → {
 // witness: internal/tools/hq_observe.go | case refused.Reason == hq.ReasonUnauthorized: → case false:
+// witness: internal/hq/observation.go | %w", ErrObserveCredentialRefused) → %w", ErrNoObserveCredential)
 func TestObserve_UnderTheKey_ReadsAndFailures(t *testing.T) {
 	// non-parallel: the Mate's identity is the process environment.
 	ctx := context.Background()
@@ -86,7 +87,9 @@ func TestObserve_UnderTheKey_ReadsAndFailures(t *testing.T) {
 		{"an environment HQ holds no deploy key for is a person's to set up, not an outage", "status", "P_STAGE", "", "/api/mate/observe", `{"code":"zerops_unavailable","reason":"no_credential"}`, 503,
 			"HQ holds no deploy key for this environment, so it reads nothing there. Only a person fixes it: someone with access to that environment's project presses *Finish setting up* for it on Mate's *Projects* page. Tell the person; calling again before that answers the same."},
 		{"a deploy key Zerops refuses is a person's to key again", "status", "P_STAGE", "", "/api/mate/observe", `{"code":"zerops_refused","reason":"unauthorized"}`, 403,
-			"Zerops refused the deploy key HQ holds for this environment. Only a person fixes it: someone with access to that environment's project presses *Finish setting up* for it on Mate's *Projects* page, which keys it again. Tell the person; calling again before that answers the same."},
+			"Zerops refused the deploy key HQ holds for this environment, so HQ reads nothing there. Only a person fixes it: someone with access to that environment's project gives HQ a working deploy key for it again in Mate. Tell the person; calling again before that answers the same."},
+		{"a credential HQ no longer accepts is tried once more, then the person authorizes again", "status", "P_STAGE", "", "/api/mate/observe", `{"code":"observation_refused"}`, 401,
+			"HQ did not accept this Mate's authorization to read stage and production; it may have been renewing it, so call once more. If HQ refuses again, only a person fixes it: someone who works on this Mate presses the Mate's page → *Stage and Production* → *Authorize*, which Mate offers once the authorization has ended."},
 		{"an environment HQ does not know is named as HQ's refusal", "logs", "P_GONE", "S1", "/api/mate/observe", `{"code":"observation_refused","reason":"forbidden"}`, 403,
 			"HQ refused this: forbidden."},
 		{"a standby HQ asks the agent to try again later with nothing to fix", "environments", "", "", "/api/mate/observe", `{"code":"unavailable"}`, 503,
@@ -267,7 +270,9 @@ func observeTestWire(t *testing.T, action, body string, status int) string {
 			delete(environment, "tier")
 		}
 	}
-	facts["coverage"] = map[string]any{"source": "hq", "observedAt": "2026-10-29T12:00:00Z", "freshness": "fresh", "scope": "authorized current facts", "truncated": false}
+	truncated, _ := facts["truncated"].(bool)
+	delete(facts, "truncated")
+	facts["coverage"] = map[string]any{"source": "hq", "observedAt": "2026-10-29T12:00:00Z", "freshness": "fresh", "scope": "authorized current facts", "truncated": truncated}
 	encoded, err := json.Marshal(facts)
 	if err != nil {
 		t.Fatal(err)

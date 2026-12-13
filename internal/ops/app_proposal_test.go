@@ -165,7 +165,7 @@ func TestProposeAppAction_Refuses(t *testing.T) {
 		want string
 	}{
 		{name: "a stage asked of an application without one says none is listed", envs: []AppEnvironment{production}, in: OrgActionInput{Kind: ProposalServiceRestart, Project: "stage", Service: "api", Reason: "r"}, want: "Your application has no stage listed"},
-		{name: "two stages asked for as stage are refused with both listed", envs: []AppEnvironment{{ProjectID: "pStage", Name: "client demo", Kind: "stage"}, {ProjectID: "pQA", Name: "qa", Kind: "stage"}, production}, in: OrgActionInput{Kind: ProposalServiceRestart, Project: "stage", Service: "api", Reason: "r"}, want: `"stage" names 2 of your application's environments: stage "client demo" (projectId pStage), stage "qa" (projectId pQA)`},
+		{name: "two stages asked for as stage are refused with both listed", envs: []AppEnvironment{{ProjectID: "pStage", Name: "client demo", Kind: "stage"}, {ProjectID: "pQA", Name: "qa", Kind: "stage"}, production}, in: OrgActionInput{Kind: ProposalServiceRestart, Project: "stage", Service: "api", Reason: "r"}, want: `"stage" names 2 of your application's environments: stage "Client demo" (projectId pStage), stage "Qa" (projectId pQA)`},
 		{name: "a stage beyond a cut-short list is never called missing", envs: []AppEnvironment{production}, cut: true, in: OrgActionInput{Kind: ProposalServiceRestart, Project: "stage", Service: "api", Reason: "r"}, want: "its list was cut short"},
 		{name: "no environment", in: OrgActionInput{Kind: ProposalServiceRestart, Service: "api", Reason: "r"}, want: "zerops_observe"},
 		{name: "another project", in: OrgActionInput{Kind: ProposalServiceRestart, Project: "Northwind - production", Service: "api", Reason: "r"}, want: "zerops_observe"},

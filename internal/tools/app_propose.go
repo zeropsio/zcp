@@ -201,7 +201,7 @@ func RegisterAppPropose(srv *mcp.Server, httpClient hq.Doer, projectID string, r
 func appAnswer(result *ops.OrgProposalResult, err error) (*mcp.CallToolResult, any, error) {
 	var unavailable *hq.UnavailableError
 	var refused *hq.RefusedError
-	if errors.As(err, &unavailable) || errors.As(err, &refused) || errors.Is(err, hq.ErrNoObserveCredential) {
+	if errors.As(err, &unavailable) || errors.As(err, &refused) || errors.Is(err, hq.ErrNoObserveCredential) || errors.Is(err, hq.ErrObserveCredentialRefused) {
 		return readFailure(err, "; fix it and propose again."), nil, nil
 	}
 	return orgAnswer(result, err)
@@ -236,6 +236,10 @@ func (a observedApp) observe(ctx context.Context, in hq.ObservationRequest, out 
 	return nil
 }
 
+// observeListLimit is the most records HQ lists in one observation, the
+// limit an environments read asks for.
+const observeListLimit = 100
+
 func (a observedApp) Environments(ctx context.Context) (ops.AppEnvironments, error) {
 	var out struct {
 		Environments []struct {
@@ -250,7 +254,9 @@ func (a observedApp) Environments(ctx context.Context) (ops.AppEnvironments, err
 	if err := a.observe(ctx, hq.ObservationRequest{Action: observeEnvironments}, &out); err != nil {
 		return ops.AppEnvironments{}, err
 	}
-	envs := ops.AppEnvironments{List: make([]ops.AppEnvironment, 0, len(out.Environments)), Truncated: out.Coverage.Truncated}
+	// HQ's truncated covers its sibling Mates too: only a full environments
+	// list can have left an environment out.
+	envs := ops.AppEnvironments{List: make([]ops.AppEnvironment, 0, len(out.Environments)), Truncated: out.Coverage.Truncated && len(out.Environments) >= observeListLimit}
 	for _, e := range out.Environments {
 		envs.List = append(envs.List, ops.AppEnvironment{ProjectID: e.ProjectID, Name: e.Name, Kind: e.Kind})
 	}

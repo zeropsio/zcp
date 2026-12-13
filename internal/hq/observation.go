@@ -186,7 +186,7 @@ func (c ObservationClient) Observe(ctx context.Context, in ObservationRequest) (
 		return nil, &UnavailableError{Err: errors.New("HQ observation response could not be read")}
 	}
 	if resp.StatusCode == http.StatusUnauthorized {
-		return nil, fmt.Errorf("HQ refused observe authorization: %w", ErrNoObserveCredential)
+		return nil, fmt.Errorf("HQ refused observe authorization: %w", ErrObserveCredentialRefused)
 	}
 	if resp.StatusCode != http.StatusOK {
 		// Only fixed machine codes survive: exactly those HQ's POST

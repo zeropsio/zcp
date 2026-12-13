@@ -134,7 +134,7 @@ func appEnvironment(ctx context.Context, src AppSource, ref string) (AppEnvironm
 	case len(named) > 1:
 		each := make([]string, 0, len(named))
 		for _, env := range named {
-			each = append(each, fmt.Sprintf("%s %q (projectId %s)", env.Kind, env.Name, env.ProjectID))
+			each = append(each, fmt.Sprintf("%s %q (projectId %s)", env.Kind, appEnvironmentTitle(env), env.ProjectID))
 		}
 		return AppEnvironment{}, platform.NewPlatformError(platform.ErrInvalidParameter,
 			fmt.Sprintf("%q names %d of your application's environments: %s", ref, len(named), strings.Join(each, ", ")),
@@ -142,7 +142,7 @@ func appEnvironment(ctx context.Context, src AppSource, ref string) (AppEnvironm
 	case envs.Truncated:
 		return AppEnvironment{}, platform.NewPlatformError(platform.ErrInvalidParameter,
 			fmt.Sprintf("%q is not among the environments HQ listed, and its list was cut short", ref),
-			"Pass the environment's projectId")
+			"It may lie beyond HQ's list: pass the environment's projectId, or ask the person")
 	case strings.EqualFold(ref, AppEnvironmentStage) || strings.EqualFold(ref, AppEnvironmentProduction):
 		return AppEnvironment{}, platform.NewPlatformError(platform.ErrInvalidParameter,
 			fmt.Sprintf("Your application has no %s listed", strings.ToLower(ref)), listed)
@@ -330,7 +330,7 @@ func appProduction(ctx context.Context, src AppSource) (AppEnvironment, error) {
 	}
 	if envs.Truncated {
 		return AppEnvironment{}, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-			"HQ's list of your application's environments was cut short before any production, so nothing was proposed", "")
+			"HQ's list of your application's environments was cut short before any production, so nothing was proposed", "Ask the person whether the application has a production; HQ listed only part of its environments.")
 	}
 	return AppEnvironment{}, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 		"Your application has no production yet, so there is nothing to create a service in",

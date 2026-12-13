@@ -24,8 +24,12 @@ import (
 // production, and production's services. It records each observation asked.
 // It also answers the production tier of the recipe on main, which declares
 // the api production runs and a db it lacks.
-func appObserveHQ(t *testing.T) (*httptest.Server, func() []string) {
+func appObserveHQ(t *testing.T, environments ...string) (*httptest.Server, func() []string) {
 	t.Helper()
+	envs := `{"environments":[{"projectId":"P_STAGE","name":"stage","tier":"stage"},{"projectId":"P_PROD","name":"production","tier":"production"}],"siblingMates":[]}`
+	if len(environments) > 0 {
+		envs = environments[0]
+	}
 	var mu sync.Mutex
 	var asked []string
 	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -51,7 +55,7 @@ func appObserveHQ(t *testing.T) (*httptest.Server, func() []string) {
 		var body string
 		switch in.Action {
 		case "environments":
-			body = observeTestWire(t, "environments", `{"environments":[{"projectId":"P_STAGE","name":"stage","tier":"stage"},{"projectId":"P_PROD","name":"production","tier":"production"}],"siblingMates":[]}`, http.StatusOK)
+			body = observeTestWire(t, "environments", envs, http.StatusOK)
 		case "status":
 			body = observeTestWire(t, "status", `{"environment":{"projectId":"`+in.ProjectID+`","name":"production","tier":"production"},"services":[{"id":"S_API","name":"api","status":"ACTIVE","activeVersion":{"id":"V_API","activatedAt":null}}]}`, http.StatusOK)
 		default:
@@ -89,6 +93,7 @@ func appProposal(t *testing.T, result *mcp.CallToolResult) map[string]any {
 // TestAppPropose_OverMCP_ProposesFromObservationAndRunsNothing: each tool
 // reads the environments and the target's services through HQ's observation,
 // and answers a proposal of the Chief's shape — a card the person decides.
+// witness: internal/tools/app_propose.go | Truncated: out.Coverage.Truncated && len(out.Environments) >= observeListLimit} → Truncated: out.Coverage.Truncated}
 func TestAppPropose_OverMCP_ProposesFromObservationAndRunsNothing(t *testing.T) {
 	// non-parallel: the Mate's identity and profile are the process environment.
 	tests := []struct {
@@ -96,7 +101,17 @@ func TestAppPropose_OverMCP_ProposesFromObservationAndRunsNothing(t *testing.T) 
 		tool string
 		args map[string]any
 		want map[string]any
+		// envs is HQ's environments answer when not the default; refusal the
+		// words of a refusal wanted instead of a proposal.
+		envs, refusal string
 	}{
+		{
+			name:    "a list HQ cut short among its sibling Mates still says production is not there",
+			tool:    "zerops_propose_service",
+			args:    map[string]any{"project": "production", "service": "api", "action": "restart", "reason": "r"},
+			envs:    `{"environments":[{"projectId":"P_STAGE","name":"stage","tier":"stage"}],"siblingMates":[],"truncated":true}`,
+			refusal: "Your application has no production listed",
+		},
 		{
 			name: "a restart in production",
 			tool: "zerops_propose_service",
@@ -112,11 +127,24 @@ func TestAppPropose_OverMCP_ProposesFromObservationAndRunsNothing(t *testing.T) 
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			fake, asked := appObserveHQ(t)
+			var fake *httptest.Server
+			var asked func() []string
+			if tt.envs != "" {
+				fake, asked = appObserveHQ(t, tt.envs)
+			} else {
+				fake, asked = appObserveHQ(t)
+			}
 			hqtest.Link(t, fake.URL, "P_MATE", "good")
 			observeTestProfile(t)
 			srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1"}, nil)
 			RegisterAppPropose(srv, fake.Client(), "P_MATE", runtime.Info{InContainer: true, MateEnabled: true})
+			if tt.refusal != "" {
+				result := callTool(t, srv, tt.tool, tt.args)
+				if text := result.Content[0].(*mcp.TextContent).Text; !result.IsError || !strings.Contains(text, tt.refusal) {
+					t.Errorf("answer %q, want a refusal saying %q", text, tt.refusal)
+				}
+				return
+			}
 			proposal := appProposal(t, callTool(t, srv, tt.tool, tt.args))
 			for key, want := range tt.want {
 				if proposal[key] != want {

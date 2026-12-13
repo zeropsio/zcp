@@ -3232,8 +3232,8 @@ the Chief's `service.*` and `env.set` kinds for the Mate's application's stage o
 its token does not reach. Each checks the target against HQ's observation (§10.8) under the
 Mate's observe credential, one request at a time: `environments` names the stage and production
 (an exact project id, else the one environment whose name, kind or title it is; several are refused
-with their list, none is "no stage listed", and a ref missing from a `coverage.truncated` list is
-refused as beyond it, never as missing), then `status` of that one environment its services. The
+with their list, none is "no stage listed", and a ref missing from a full list of 100 that
+`coverage.truncated` marks is refused as beyond it, never as missing), then `status` of that one environment its services. The
 proposal is the shape above, its `projectName` the environment's title as Mate's menu shows it
 ("Production"; a stage by its own name, or "Stage" where HQ made the name). `env.set` carries a
 plain value only, `secret: false`. A running process reads a changed value only after a restart,
@@ -5076,9 +5076,11 @@ An HQ `413 observation_output_too_large` asks for a lower `limit` or narrower
 A refusal only a person fixes says who and where, and that calling again answers the same:
 `no_target_access` — the person the Mate reads as (the Mate's page → *Stage and Production*) asks an
 Admin for read access with *Ask for read access* on the environment's row of the project's *Places*;
-`no_credential` (a `503` that is HQ's refusal, never an outage) and `zerops_refused`/`unauthorized` —
-someone with access to that project presses *Finish setting up* on Mate's *Projects* page; no observe
-credential — someone who works on the Mate presses *Stage and Production* → *Authorize*.
+`no_credential` (a `503` that is HQ's refusal, never an outage) — someone with access to that project
+presses *Finish setting up* on Mate's *Projects* page; `zerops_refused`/`unauthorized` — someone with
+access to that project gives HQ a working deploy key again; no observe credential — someone who works on
+the Mate presses *Stage and Production* → *Authorize*. HQ's `401` to a credential the Mate holds may
+follow a renewal, so it asks for one more call before the person authorizes again.
 No redirect forwards either credential. Each observation attempts once, including a
 `503`, within 45 seconds; unavailable and denied reads remain visible failures.
 HQ validates current native `read_project` for each target and `observe_mate` for

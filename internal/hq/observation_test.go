@@ -171,7 +171,7 @@ func TestObserveClient_BadAnswers_FailClosedWithoutSecrets(t *testing.T) {
 			if calls.Load() != 1 {
 				t.Fatalf("requests=%d want one attempt", calls.Load())
 			}
-			if tt.status == 401 && !errors.Is(err, ErrNoObserveCredential) {
+			if tt.status == 401 && !errors.Is(err, ErrObserveCredentialRefused) {
 				t.Fatalf("401 needs clear authorization failure: %v", err)
 			}
 		})
