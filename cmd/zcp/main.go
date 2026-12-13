@@ -115,7 +115,8 @@ func cliDispatch() map[string]func(rest []string, cfg telemetry.Config) int {
 		inventoryVerb: func(rest []string, _ telemetry.Config) int {
 			return runInventoryCmd(rest)
 		},
-		"preview": func(rest []string, _ telemetry.Config) int { return runPreviewCmd(rest) },
+		"preview":      func(rest []string, _ telemetry.Config) int { return runPreviewCmd(rest) },
+		"capabilities": func(rest []string, _ telemetry.Config) int { return runCapabilitiesCmd(rest, os.Stdout) },
 		"selfcheck": func(rest []string, _ telemetry.Config) int {
 			return runSelfcheckCmd(rest, os.Stderr, liveSelfcheckDeps())
 		},

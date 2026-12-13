@@ -326,6 +326,9 @@ and asks nobody for versions:
   Mate at or above zcp's floor and declaring the contract zcp drives (`mate.contract` in its
   `package.json`), the live environment store readable. Exit 0, or 1 with the reason on stderr; it
   writes nothing.
+- `zcp capabilities --json` prints `{"contract":N,"capabilities":[…]}`, the same list `mate status`
+  reports; the release workflow signs it into zcp's manifest and the loader publishes the committed
+  zcp's list in `state.json`.
 - `zcp mate status` reads the committed pair and the updater key (status protocol 2) from
   `state.json`; an unreadable `state.json` is its `error`, never an empty install.
 
