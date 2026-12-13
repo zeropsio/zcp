@@ -8,8 +8,6 @@ package crossing
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,7 +17,7 @@ import (
 	"time"
 
 	"github.com/zeropsio/zcp/internal/loader"
-	"github.com/zeropsio/zcp/internal/trust"
+	"github.com/zeropsio/zcp/internal/release"
 )
 
 // Unit is the transient unit the crossing runs in, outside every unit it retires.
@@ -40,16 +38,15 @@ var RetiredUnits = []string{
 // keepRunning is today's server: masked only, never stopped here (C12).
 const keepRunning = "zerops@mate.service"
 
-// Assets are the files this zcp carries across (C12): the bootstrap and the loader, each with its
-// manifest signed by the loader's key, and the root that names that key.
+// Assets are the files this zcp carries across (C10, C12): the bootstrap, the loader and the
+// loader release's release.json naming both (integrity, not trust: revision 6 embeds no root).
 type Assets struct {
-	Boot, BootManifest     []byte
-	Loader, LoaderManifest []byte
-	Root                   []byte // trust envelope, JSON
-	Repository             string // the loader's repository the manifests must name
+	Boot, Loader []byte
+	Release      []byte // the loader release's release.json
+	Repository   string // the loader's repository release.json must name
 }
 
-// Release asset names the manifests bind (C12).
+// Release asset names release.json lists (C12).
 const (
 	BootAsset   = "mate-boot-linux-amd64"
 	LoaderAsset = "mate-loader-linux-amd64"
@@ -58,46 +55,32 @@ const (
 // ErrNoAssets is a zcp built without the files to cross with: it stays on today's updater.
 var ErrNoAssets = errors.New("this zcp carries no loader to cross with")
 
-// Verify checks both manifests under the carried root and each binary against its manifest.
-// Nothing is installed from assets that do not verify.
+// Verify checks both binaries' size and sha256 against the carried release.json. Nothing is
+// installed from assets that do not verify.
 func (a Assets) Verify() error {
-	if len(a.Boot) == 0 || len(a.Loader) == 0 || len(a.BootManifest) == 0 || len(a.LoaderManifest) == 0 || len(a.Root) == 0 {
+	if len(a.Boot) == 0 || len(a.Loader) == 0 || len(a.Release) == 0 {
 		return ErrNoAssets
 	}
-	var rootEnv trust.Envelope
-	if err := json.Unmarshal(a.Root, &rootEnv); err != nil {
-		return fmt.Errorf("verify crossing: root: %w", err)
-	}
-	root, err := trust.Seed(rootEnv)
+	r, err := release.Parse(a.Release)
 	if err != nil {
 		return fmt.Errorf("verify crossing: %w", err)
 	}
+	if r.Repository != a.Repository {
+		return fmt.Errorf("verify crossing: %s names %s, not %s", release.File, r.Repository, a.Repository)
+	}
 	for _, f := range []struct {
-		asset    string
-		body     []byte
-		manifest []byte
-	}{{BootAsset, a.Boot, a.BootManifest}, {LoaderAsset, a.Loader, a.LoaderManifest}} {
-		var env trust.Envelope
-		if err := json.Unmarshal(f.manifest, &env); err != nil {
-			return fmt.Errorf("verify crossing: %s manifest: %w", f.asset, err)
+		asset string
+		body  []byte
+	}{{BootAsset, a.Boot}, {LoaderAsset, a.Loader}} {
+		entry, ok := r.Asset(f.asset)
+		if !ok {
+			return fmt.Errorf("verify crossing: %s names no %s", release.File, f.asset)
 		}
-		m, err := root.VerifyManifest(env, trust.Expect{Component: trust.RoleLoader, Repository: a.Repository, OS: "linux", Arch: "amd64"})
-		if err != nil {
-			return fmt.Errorf("verify crossing: %s: %w", f.asset, err)
-		}
-		if m.Asset != f.asset {
-			return fmt.Errorf("verify crossing: manifest binds %s, not %s", m.Asset, f.asset)
-		}
-		if got := digest(f.body); got != m.SHA256 || int64(len(f.body)) != m.Size {
-			return fmt.Errorf("verify crossing: %s sha256 %s size %d, manifest names %s size %d", f.asset, got, len(f.body), m.SHA256, m.Size)
+		if err := entry.Check(f.body); err != nil {
+			return fmt.Errorf("verify crossing: %w", err)
 		}
 	}
 	return nil
-}
-
-func digest(b []byte) string {
-	s := sha256.Sum256(b)
-	return hex.EncodeToString(s[:])
 }
 
 // Old is what today's updater knows, read by the caller from its stores.
@@ -242,10 +225,9 @@ func Cross(ctx context.Context, h Host, a Assets, old func() (Old, error), newID
 
 // Carried file names in StageDir.
 const (
-	BootFile     = "mate-boot"
-	LoaderFile   = "mate-loader"
-	ManifestFile = "mate-loader.manifest.json"
-	RootFile     = "root.json"
+	BootFile    = "mate-boot"
+	LoaderFile  = "mate-loader"
+	ReleaseFile = release.File
 )
 
 func (h Host) stage(a Assets) (string, error) {
@@ -256,7 +238,7 @@ func (h Host) stage(a Assets) (string, error) {
 		name string
 		body []byte
 		mode os.FileMode
-	}{{BootFile, a.Boot, 0o755}, {LoaderFile, a.Loader, 0o755}, {ManifestFile, a.LoaderManifest, 0o644}, {RootFile, a.Root, 0o644}} {
+	}{{BootFile, a.Boot, 0o755}, {LoaderFile, a.Loader, 0o755}, {ReleaseFile, a.Release, 0o644}} {
 		if err := writeAtomic(filepath.Join(h.StageDir, f.name), f.body, f.mode); err != nil {
 			return "", fmt.Errorf("cross: stage %s: %w", f.name, err)
 		}

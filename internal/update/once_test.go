@@ -19,7 +19,7 @@ func TestOnce_DevVersion_Skips(t *testing.T) {
 
 	var logBuf syncBuffer
 
-	Once(t.Context(), "dev", nil, &logBuf)
+	Once(t.Context(), "dev", &logBuf)
 
 	if logBuf.String() != "" {
 		t.Errorf("expected no log output for dev version, got: %s", logBuf.String())
@@ -61,7 +61,11 @@ func TestOnce_UpdateAvailable_AppliesWithoutShutdown(t *testing.T) {
 	mux.HandleFunc("/latest", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/tag/v99.0.0", http.StatusFound)
 	})
-	mux.HandleFunc("/download/", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("/download/", func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/release.json") {
+			http.NotFound(w, r) // a release from before release.json
+			return
+		}
 		_, _ = w.Write(newBinary)
 	})
 	srv := httptest.NewServer(mux)
@@ -70,7 +74,8 @@ func TestOnce_UpdateAvailable_AppliesWithoutShutdown(t *testing.T) {
 
 	dir := t.TempDir()
 	binaryPath := filepath.Join(dir, "zcp")
-	if err := os.WriteFile(binaryPath, []byte("old"), 0o755); err != nil {
+	// The installed zcp answers its version: the update reads it again under the lock.
+	if err := os.WriteFile(binaryPath, []byte("#!/bin/sh\necho 'zcp 0.1.0 (test)'\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
