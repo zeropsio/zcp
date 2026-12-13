@@ -222,11 +222,11 @@ func TestObserve_MissingCredential_ProjectKeyCannotAuthorize(t *testing.T) {
 		credential        func(t *testing.T, path string)
 	}{
 		{name: "A Mate with no credential asks a person to Authorize", code: "observe_authorization_required", press: "*Stage and Production* → *Authorize*"},
-		{name: "A damaged credential asks a person to Renew it", code: "observe_authorization_invalid", press: "*Stage and Production* → *Renew*", credential: func(t *testing.T, path string) {
+		{name: "A damaged credential asks a person to restart the Mate, which HQ answers with a fresh copy", code: "observe_authorization_invalid", press: "the Mate's menu → *Restart*", credential: func(t *testing.T, path string) {
 			t.Helper()
 			hqtest.GitCredential(t, path, "corrupt")
 		}},
-		{name: "An unreadable credential asks a person to Renew it", code: "observe_authorization_unreadable", press: "*Stage and Production* → *Renew*", credential: func(t *testing.T, path string) {
+		{name: "An unreadable credential asks a person to restart the Mate, which HQ answers with a fresh copy", code: "observe_authorization_unreadable", press: "the Mate's menu → *Restart*", credential: func(t *testing.T, path string) {
 			t.Helper()
 			if os.Geteuid() == 0 {
 				t.Skip("root reads a file whatever its mode")

@@ -148,7 +148,7 @@ func readFailure(err error, again string) *mcp.CallToolResult {
 		if unreadable {
 			words, code = "This Mate could not read its own authorization to read stage and production from its files, so it reads nothing.", "observe_authorization_unreadable"
 		}
-		failure := causedError(err, platform.ErrAPIError, words+" Only a person fixes it: someone who works on this Mate presses the Mate's page → *Stage and Production* → *Renew* (*Authorize* where it says Not authorized), which writes it again."+observeAgain, "")
+		failure := causedError(err, platform.ErrAPIError, words+" HQ writes a fresh copy when this Mate next connects to it, so only a person fixes it: someone who works on this Mate presses the Mate's menu → *Restart*, which reconnects it and stops the work running in the Mate; where the Mate's page → *Stage and Production* says Not authorized, its *Authorize* fixes it instead."+observeAgain, "")
 		failure.APICode = code
 		return convertError(failure)
 	}
