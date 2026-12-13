@@ -452,6 +452,25 @@ func installedPackageIn(dir string) (installedPackage, string, error) {
 	return pkg, path, nil
 }
 
+// DeclaredContract is mate.contract in the package.json of the Mate installed in dir (a VersionDir);
+// 0 when the package declares none, as every Mate that predates the release loader does.
+func DeclaredContract(dir string) (int, error) {
+	path := filepath.Join(dir, "node_modules", PackageName, "package.json")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return 0, fmt.Errorf("read %s: %w", path, err)
+	}
+	var pkg struct {
+		Mate struct {
+			Contract int `json:"contract"`
+		} `json:"mate"`
+	}
+	if err := json.Unmarshal(data, &pkg); err != nil {
+		return 0, fmt.Errorf("parse %s: %w", path, err)
+	}
+	return pkg.Mate.Contract, nil
+}
+
 // HQIdentity is the identity hq.IdentityFrom reads from getenv, with HQ's
 // origin resolved the one way every zcp process resolves it (spec-mate §3.5).
 func HQIdentity(getenv func(string) string) hq.Identity {

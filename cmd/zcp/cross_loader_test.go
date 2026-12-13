@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -26,7 +27,24 @@ func seedOldStores(t *testing.T) update.Store {
 	if err := store.Link("9.427.0"); err != nil {
 		t.Fatal(err)
 	}
+	seedMate(t, "0.16.700", `{"version":"0.16.700","mate":{"contract":1}}`)
 	return store
+}
+
+// seedMate installs a Mate version in today's Mate store as its last-good, with its package.json.
+func seedMate(t *testing.T, v, pkg string) {
+	t.Helper()
+	dir := filepath.Join(mate.VersionDir(v), "node_modules", mate.PackageName)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(pkg), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Remove(mate.LastGoodLink())
+	if err := os.Symlink(mate.VersionDir(v), mate.LastGoodLink()); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // witness: cmd/zcp/cross_loader.go | 		o.Requests = append(o.Requests, crossing.OldRequest{Component: c, To: r.To}) → 		_ = c
@@ -50,7 +68,7 @@ func TestOldUpdater_LcrossOld_CarriesWhatTodayKnows(t *testing.T) {
 	if err := mate.WriteDevPin(pin); err != nil {
 		t.Fatal(err)
 	}
-	o, err := oldUpdater(store, now)
+	o, err := oldUpdater(store, now, store.Binary("9.427.0"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +89,28 @@ func TestOldUpdater_LcrossMidflight_Refused(t *testing.T) {
 	if err := store.WriteRecord(update.Record{Schema: 1, Phase: update.PhaseJudging, What: update.WhatZCP, To: "9.428.0"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := oldUpdater(store, time.Now()); err == nil {
+	if _, err := oldUpdater(store, time.Now(), store.Binary("9.427.0")); err == nil {
 		t.Fatal("a crossing mid-transaction was not refused")
+	}
+}
+
+// witness: cmd/zcp/cross_loader.go | 	if c < 1 { → 	if c < 0 {
+func TestOldUpdater_LcrossContract_MateWithoutOneRefused(t *testing.T) {
+	store := seedOldStores(t)
+	seedMate(t, "0.16.600", `{"version":"0.16.600"}`)
+	if _, err := oldUpdater(store, time.Now(), store.Binary("9.427.0")); err == nil || !strings.Contains(err.Error(), "mate.contract") {
+		t.Fatalf("err %v, want a refusal naming mate.contract", err)
+	}
+}
+
+// witness: cmd/zcp/cross_loader.go | 		if sum != selfSum { → 		if sum != selfSum && false {
+func TestOldUpdater_LcrossSelf_OtherLastGoodRefused(t *testing.T) {
+	store := seedOldStores(t)
+	other := filepath.Join(t.TempDir(), "zcp")
+	if err := os.WriteFile(other, []byte("zcp 9.430.0"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := oldUpdater(store, time.Now(), other); err == nil || !strings.Contains(err.Error(), "not this zcp") {
+		t.Fatalf("err %v, want a refusal: last-good is not the crossing zcp", err)
 	}
 }

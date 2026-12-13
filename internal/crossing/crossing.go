@@ -38,6 +38,17 @@ var RetiredUnits = []string{
 // keepRunning is today's server: masked only, never stopped here (C12).
 const keepRunning = "zerops@mate.service"
 
+// TodayTimers start today's updater and keep job: stopped before import.json is written, so no run of
+// today's updater starts while the crossing reads its stores, and started again when the crossing
+// stops before the loader's install.
+var TodayTimers = []string{"zcp-update.timer", "zcp-mate-fuse.timer"}
+
+// DefaultImportWait bounds the wait for the loader's first run to fold import.json.
+const DefaultImportWait = 3 * time.Minute
+
+// importLook is how often the crossing looks whether the loader folded import.json.
+const importLook = 500 * time.Millisecond
+
 // Assets are the files this zcp carries across (C10, C12): the bootstrap, the loader and the
 // loader release's release.json naming both (integrity, not trust: revision 6 embeds no root).
 type Assets struct {
@@ -176,10 +187,15 @@ type Host struct {
 	ZCPLink string
 	Run     func(ctx context.Context, name string, args ...string) error
 	Log     func(string)
+	// ImportWait bounds the wait for the loader to fold import.json; zero is DefaultImportWait.
+	ImportWait time.Duration
 }
 
-// Cross runs the crossing's steps in order; a step that fails stops it with today's units still
-// in place, so today's updater keeps the container and a later call finishes the crossing.
+// Cross runs the crossing's steps in order (loader design rev 7, Astra #8/#9): quiesce today's
+// updater, import once, install the loader (mate-boot install enables and wakes it), wait until the
+// loader has folded the import, and only then retire today's units, relink and wake. A failure before
+// the install leaves today's updater running; a failure after it leaves today's server enabled, so it
+// still starts at boot, and a later call resumes from what is on disk (state.json, import.json).
 func Cross(ctx context.Context, h Host, a Assets, old func() (Old, error), newID func() string) error {
 	// A crossed container is imported once only (the loader deleted the folded import); the rest
 	// is idempotent and runs again, so a store whose loader/good went missing gets one back.
@@ -192,12 +208,18 @@ func Cross(ctx context.Context, h Host, a Assets, old func() (Old, error), newID
 		return err
 	}
 	if !crossed {
+		h.quiesce(ctx)
 		if err := h.writeImport(old, newID); err != nil {
+			h.resume(ctx)
 			return err
 		}
 	}
 	if err := h.Run(ctx, boot, "install", "--from", h.StageDir); err != nil {
+		h.undoImport(ctx)
 		return fmt.Errorf("cross: mate-boot install: %w", err)
+	}
+	if err := h.awaitImport(ctx); err != nil {
+		return err
 	}
 	if err := h.retire(ctx); err != nil {
 		return err
@@ -241,6 +263,59 @@ func Reinstall(ctx context.Context, h Host, a Assets) error {
 	}
 	h.Log("reinstalled mate-boot and the loader from this zcp's carried files")
 	return nil
+}
+
+func (h Host) quiesce(ctx context.Context) {
+	for _, u := range TodayTimers {
+		if err := h.Run(ctx, "systemctl", "stop", u); err != nil {
+			h.Log(fmt.Sprintf("systemctl stop %s: %v (continuing)", u, err))
+		}
+	}
+}
+
+func (h Host) resume(ctx context.Context) {
+	for _, u := range TodayTimers {
+		if err := h.Run(ctx, "systemctl", "start", u); err != nil {
+			h.Log(fmt.Sprintf("systemctl start %s: %v", u, err))
+		}
+	}
+}
+
+// undoImport is a failed install on a container the loader never ran on: the import goes, so the
+// next crossing reads today's stores afresh, and today's updater runs again meanwhile.
+func (h Host) undoImport(ctx context.Context) {
+	if h.Store.Crossed() {
+		return
+	}
+	if err := os.Remove(h.Store.ImportPath()); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		h.Log(fmt.Sprintf("remove %s: %v", h.Store.ImportPath(), err))
+	}
+	h.resume(ctx)
+}
+
+// awaitImport waits until the loader's first run has folded import.json (state.json there, the import
+// gone). Until then today's server stays enabled: the old owner stays bootable.
+func (h Host) awaitImport(ctx context.Context) error {
+	wait := h.ImportWait
+	if wait == 0 {
+		wait = DefaultImportWait
+	}
+	deadline := time.Now().Add(wait)
+	for {
+		if h.Store.Crossed() {
+			if _, err := os.Stat(h.Store.ImportPath()); errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("cross: the loader has not folded import.json within %s; today's server stays enabled: run zcp cross-loader again (journalctl -u %s)", wait, loader.WakeUnit)
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("cross: waiting for the loader's import: %w", ctx.Err())
+		case <-time.After(importLook):
+		}
+	}
 }
 
 // Carried file names in StageDir.
@@ -320,9 +395,10 @@ func (h Host) retire(ctx context.Context) error {
 	return nil
 }
 
-// OldZCPPaths are where today's zcp lives under the Mate user's home: each one present is pointed
-// at the loader's link, so no PATH order picks an old zcp (C13).
-var OldZCPPaths = []string{".local/bin/zcp", ".zcp/zcp/last-good", ".zcp/zcp/current"}
+// OldZCPPaths are today's zcp paths on a shell's PATH under the Mate user's home: each one present is
+// pointed at the loader's link, so no PATH order picks an old zcp (C13). ~/.zcp/zcp/last-good is no
+// PATH entry and stays as it is: it is a directory link today's updater and install.sh read.
+var OldZCPPaths = []string{".local/bin/zcp"}
 
 func (h Host) relink() error {
 	for _, rel := range OldZCPPaths {

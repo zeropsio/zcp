@@ -331,17 +331,20 @@ Without `state.json` the updater seam below still holds.
 **The crossing.** A linux/amd64 zcp built with the loader's files (`tools/fetch-loader-assets.sh`
 fetches `mate-boot`, `mate-loader` and the loader release's `release.json` at
 `internal/crossing/loader-version`, that `release.json` by the sha256 in
-`internal/crossing/loader-release.sha256`) crosses from `update run`, `mate reconcile`, `mate fuse`
-and `init` through `zcp cross-loader`, which runs `zcp cross-loader run` in the transient unit
+`internal/crossing/loader-release.sha256`) crosses only through `zcp cross-loader`, which runs `zcp cross-loader run` in the transient unit
 `mate-cross`: it checks `mate-boot`'s and `mate-loader`'s size and sha256 against the carried
 `release.json` (integrity; nothing is signed), stages the three files for `mate-boot install --from`,
-waits out a transaction today's updater has in flight, writes `import.json` once (last-good
-zcp and Mate, rollback marks, dev pin, pending requests), runs `mate-boot install --from <dir>`
-(which enables the loader's units), then stops, disables, removes and masks `zcp-update.*` and
-`zcp-mate-fuse.*`, masks `zerops@mate` without stopping it (the loader drains it), points
-`~/.local/bin/zcp`, `~/.zcp/zcp/last-good` and `~/.zcp/zcp/current` (those present) at
-`/usr/local/bin/zcp` and wakes the loader. A zcp without the files, files that do not verify or a
-step that fails before the units are retired leave today's updater running.
+stops `zcp-update.timer` and `zcp-mate-fuse.timer`, writes `import.json` once (last-good zcp and
+Mate, rollback marks, dev pin, pending requests) and refuses, starting those timers again, when today's
+updater has a transaction in flight, when the committed Mate's package.json declares no
+`mate.contract` or when the last-good zcp is not the crossing zcp. It then runs `mate-boot install
+--from <dir>` (which enables and wakes the loader; on failure the import is deleted and today's timers
+start again) and waits until the loader's first run has folded `import.json` (`state.json` there, the
+import gone). Only then it stops, disables, removes and masks `zcp-update.*` and `zcp-mate-fuse.*`,
+masks `zerops@mate` without stopping it (the loader drains it), points `~/.local/bin/zcp` (when present)
+at `/usr/local/bin/zcp`, leaving `~/.zcp/zcp/last-good` as it is, and wakes the loader. Until the import
+is folded today's server stays enabled, so a reboot still starts a Mate; running `zcp cross-loader`
+again resumes from what is on disk.
 
 An operator crosses a stage's Mates by running `sudo zcp cross-loader` on each (loader design rev 7 D1);
 no other entry point crosses. `sudo zcp cross-loader --reinstall` on a crossed container re-runs
