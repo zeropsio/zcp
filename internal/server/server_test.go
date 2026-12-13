@@ -959,7 +959,7 @@ func TestServer_ObserveStandalone_ConfiguredProfileStillRequiresCredential(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	if text := result.Content[0].(*mcp.TextContent).Text; !result.IsError || !strings.Contains(text, "observe authorization required") || strings.Contains(text, "native-project-key") {
+	if text := result.Content[0].(*mcp.TextContent).Text; !result.IsError || !strings.Contains(text, `"apiCode":"observe_authorization_required"`) || strings.Contains(text, "native-project-key") {
 		t.Fatalf("standalone must fail closed without credential: %q", text)
 	}
 	if requests != 0 {
