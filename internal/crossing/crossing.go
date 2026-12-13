@@ -223,6 +223,33 @@ func Cross(ctx context.Context, h Host, a Assets, old func() (Old, error), newID
 	return nil
 }
 
+// ErrNotCrossed is a reinstall asked of a container the loader does not own yet.
+var ErrNotCrossed = errors.New("the release loader does not own this container (no state.json): cross it first")
+
+// Reinstall re-runs mate-boot install --from the carried files on a crossed container (section 10a):
+// the bootstrap, its units and a newer loader good, with the serving slot untouched; then it wakes
+// the loader. Nothing is imported, retired or relinked; mate-boot never regresses a newer good.
+func Reinstall(ctx context.Context, h Host, a Assets) error {
+	if !h.Store.Crossed() {
+		return ErrNotCrossed
+	}
+	if err := a.Verify(); err != nil {
+		return err
+	}
+	boot, err := h.stage(a)
+	if err != nil {
+		return err
+	}
+	if err := h.Run(ctx, boot, "install", "--from", h.StageDir); err != nil {
+		return fmt.Errorf("reinstall: mate-boot install: %w", err)
+	}
+	if err := h.Run(ctx, "systemctl", "start", "--no-block", loader.WakeUnit); err != nil {
+		return fmt.Errorf("reinstall: wake the loader: %w", err)
+	}
+	h.Log("reinstalled mate-boot and the loader from this zcp's carried files")
+	return nil
+}
+
 // Carried file names in StageDir.
 const (
 	BootFile    = "mate-boot"
