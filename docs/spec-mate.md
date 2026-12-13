@@ -2733,12 +2733,11 @@ The atom `develop-dev-pool-mate` asks for the check before describing a commit t
 dependencies or build files and not the setup, which HQ's check covers. Only a lease of the stage's
 own pair checks it, and only in a Mate; anything else is refused before any import.
 
-*Why two checks (decided 2026-12-12 by Karel, with the lead).* HQ's describe check stays on stage
-definitions alone: widening its detection to dependencies and build files was rejected, as detection
-that complex fails. The agent's check covers what that detection leaves out, and a dependency change is
-then built twice, once by the agent's check and again at Accept, with nothing reused. That duplicate is
-accepted because it catches the break earlier and more cheaply, before the person sees a Draft. Accept
-stays the gate and catches whatever slips past both.
+*Why two checks.* HQ's describe check stays on stage definitions alone, because detection that also
+read dependencies and build files would be complex and would fail. The agent's check covers what that
+detection leaves out, so a dependency change is built twice, once by the agent's check and again at
+Accept, with nothing reused. The duplicate stands because it catches a break earlier and more cheaply,
+before the person sees a Draft. Accept stays the gate and catches whatever slips past both.
 
 **What a change touches.** A change touches every part of each of its repositories (HQ's change
 `repos`; a build's `repos` while a repository of the change has merged): each stage the Mate's pairs
