@@ -342,6 +342,7 @@ func TestCheckLog_KL4_ListsReviewPartsBesideGitHub(t *testing.T) {
 
 // witness: internal/tools/hq_check_log.go | if part.Setup != setup { → if part.Setup == setup {
 // witness: internal/tools/hq_check_log.go | projectID, part.Service, part.AppVersionID, 100 → projectID, part.Setup, part.AppVersionID, 100
+// witness: internal/tools/hq_check_log.go | if part.AppVersionID == "" { → if false {
 func TestCheckLog_KL5_ReadsTheNamedReviewPartAndKeepsReadFailuresDistinct(t *testing.T) {
 	t.Parallel()
 	status := 503
@@ -349,6 +350,7 @@ func TestCheckLog_KL5_ReadsTheNamedReviewPartAndKeepsReadFailuresDistinct(t *tes
 	checks := hq.ChecksAnswer{Repos: []hq.ChecksRepo{{Repo: "code", Head: &head}}, PreviewBuild: &hq.PreviewBuild{Parts: []hq.PreviewBuildPart{
 		{PreviewPart: hq.PreviewPart{Repo: "code", Part: "stage", Setup: "api", Role: topology.PreviewChanged}, Service: "stage", Outcome: "failed", Phase: "build", AppVersionID: "v1", Reason: "build failed"},
 		{PreviewPart: hq.PreviewPart{Repo: "code", Part: "webstage", Setup: "web", Role: topology.PreviewChanged}, Service: "webc7", Outcome: "failed", Phase: "health", AppVersionID: "v2", Reason: "unhealthy", Probe: &hq.PreviewBuildProbe{URL: "https://web.example/health", Status: &status, At: "2026-11-26T20:00:00Z"}},
+		{PreviewPart: hq.PreviewPart{Repo: "code", Part: "workerstage", Setup: "worker", Role: topology.PreviewChanged}, Service: "stage", Outcome: "failed", Phase: "build", Reason: "zerops.yaml has no setup worker"},
 	}, Repos: []hq.BuildRepo{{Repo: "code", Head: "old"}}}}
 	tests := []struct {
 		name, setup string
@@ -359,6 +361,7 @@ func TestCheckLog_KL5_ReadsTheNamedReviewPartAndKeepsReadFailuresDistinct(t *tes
 		{"no log", "api", platform.NewMockLogFetcher(), []string{"platform keeps no log for this version"}},
 		{"read error", "api", platform.NewMockLogFetcher().WithError(errors.New("backend down")), []string{"could not be read", "backend down"}},
 		{"health", "web", platform.NewMockLogFetcher(), []string{"setup web", "https://web.example/health", "HTTP 503"}},
+		{"no version built", "worker", platform.NewMockLogFetcher().WithError(errors.New("backend down")), []string{"setup worker", "zerops.yaml has no setup worker", "No app version was built"}},
 		{"missing", "other", platform.NewMockLogFetcher(), []string{"No failing Preview build part for setup other"}},
 	}
 	for _, tt := range tests {
@@ -375,6 +378,9 @@ func TestCheckLog_KL5_ReadsTheNamedReviewPartAndKeepsReadFailuresDistinct(t *tes
 			}
 			if tt.name == "read error" && strings.Contains(got, "no log") {
 				t.Errorf("read error was called no log: %q", got)
+			}
+			if tt.name == "no version built" && strings.Contains(got, "could not be read") {
+				t.Errorf("a part with no version was called a failed read: %q", got)
 			}
 		})
 	}

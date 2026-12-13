@@ -290,6 +290,10 @@ func reviewBuildLog(ctx context.Context, client platform.Client, fetcher platfor
 			}
 			return b.String()
 		}
+		if part.AppVersionID == "" {
+			b.WriteString(" No app version was built, so the platform holds no log of it: the reason above is the failure.")
+			return b.String()
+		}
 		if part.Phase == reviewPhaseDeploy {
 			return b.String() + reviewDeployLog(ctx, client, fetcher, projectID, part)
 		}

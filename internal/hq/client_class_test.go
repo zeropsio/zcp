@@ -8,7 +8,8 @@ import (
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
-// witness: internal/hq/client.go | if r.Status >= http.StatusInternalServerError || r.Status == http.StatusTooManyRequests { → if r.Status == http.StatusTooManyRequests {
+// witness: internal/hq/client.go | if r.Reason != ReasonNoCredential && (r.Status >= http.StatusInternalServerError || r.Status == http.StatusTooManyRequests) { → if r.Reason != ReasonNoCredential && r.Status == http.StatusTooManyRequests {
+// witness: internal/hq/client.go | if r.Reason != ReasonNoCredential && ( → if (
 func TestErrorClass_E9_HQNotServingIsUnreachableAndItsNoIsRefused(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -19,6 +20,7 @@ func TestErrorClass_E9_HQNotServingIsUnreachableAndItsNoIsRefused(t *testing.T) 
 		{fmt.Errorf("open repo: %w", &RefusedError{Status: http.StatusTooManyRequests, Code: "rate_limited"}), platform.ClassUnreachable},
 		{fmt.Errorf("open repo: %w", &RefusedError{Status: http.StatusForbidden, Code: "forbidden", Reason: "repo.read"}), platform.ClassRefused},
 		{fmt.Errorf("open repo: %w", &UnavailableError{Code: "unavailable"}), platform.ClassUnreachable},
+		{fmt.Errorf("observe: %w", &RefusedError{Status: http.StatusServiceUnavailable, Code: "zerops_unavailable", Reason: ReasonNoCredential}), platform.ClassRefused},
 	}
 	for _, c := range cases {
 		if got := platform.ClassOf(c.err); got != c.want {

@@ -173,7 +173,7 @@ type revealApp struct {
 	envsRead bool
 }
 
-func (a *revealApp) Environments(ctx context.Context) ([]AppEnvironment, error) {
+func (a *revealApp) Environments(ctx context.Context) (AppEnvironments, error) {
 	a.envsRead = true
 	return a.testApp.Environments(ctx)
 }

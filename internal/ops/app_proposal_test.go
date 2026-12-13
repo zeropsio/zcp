@@ -19,11 +19,14 @@ import (
 // production, each with its own services.
 type testApp struct {
 	envs     []AppEnvironment
+	cut      bool
 	services map[string][]platform.ServiceStack
 	read     []string
 }
 
-func (a *testApp) Environments(context.Context) ([]AppEnvironment, error) { return a.envs, nil }
+func (a *testApp) Environments(context.Context) (AppEnvironments, error) {
+	return AppEnvironments{List: a.envs, Truncated: a.cut}, nil
+}
 
 func (a *testApp) Services(_ context.Context, projectID string) ([]platform.ServiceStack, error) {
 	a.read = append(a.read, projectID)
@@ -53,13 +56,21 @@ func newTestApp() *testApp {
 // TestProposeAppAction_Shape pins the proposal a Mate's card is drawn from:
 // the same document the Chief's tools return, named by the environment; a
 // value carries the running services its card restarts once it is set.
+// witness: internal/ops/app_proposal.go | if env.ProjectID == ref { → if false {
 func TestProposeAppAction_Shape(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name string
+		more []AppEnvironment
 		in   OrgActionInput
 		want string
 	}{
+		{
+			name: "an exact projectId picks one of two stages",
+			more: []AppEnvironment{{ProjectID: "pQA", Name: "qa", Kind: "stage"}},
+			in:   OrgActionInput{Kind: ProposalServiceStop, Project: "pStage", Service: "api", Reason: "unused this week"},
+			want: `{"proposal":{"id":"11111111-2222-3333-4444-555555555555","kind":"service.stop","summary":"Stop api in Client demo","reason":"unused this week","projectId":"pStage","projectName":"Client demo","serviceId":"sStageApi","serviceName":"api","params":{}},"note":"Nothing has run. The person approves or declines it on the card, which carries your reason and how it ends: never restate it or ask them to approve, and don't propose it again unless they ask. You are not told the outcome: read the state again before saying it ran."}`,
+		},
 		{
 			name: "service.restart by the environment's title",
 			in:   OrgActionInput{Kind: ProposalServiceRestart, Project: "Production", Service: "api", Reason: "502s since the release"},
@@ -99,7 +110,9 @@ func TestProposeAppAction_Shape(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := ProposeAppAction(context.Background(), newTestApp(), fixedID, tt.in)
+			app := newTestApp()
+			app.envs = append(app.envs, tt.more...)
+			got, err := ProposeAppAction(context.Background(), app, fixedID, tt.in)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -139,13 +152,21 @@ func TestProposeAppAction_ReadsOnlyTheTarget_OneEnvironment(t *testing.T) {
 // production, a service it lacks, an action its state makes pointless, or a
 // kind beyond a Mate's is refused with a plain error naming zerops_observe —
 // never the Chief's tools.
+// witness: internal/ops/app_proposal.go | case len(named) > 1: → case len(named) > 9:
+// witness: internal/ops/app_proposal.go | case envs.Truncated: → case false:
 func TestProposeAppAction_Refuses(t *testing.T) {
 	t.Parallel()
+	production := AppEnvironment{ProjectID: "pProd", Name: "shop-production", Kind: "production"}
 	tests := []struct {
 		name string
+		envs []AppEnvironment
+		cut  bool
 		in   OrgActionInput
 		want string
 	}{
+		{name: "a stage asked of an application without one says none is listed", envs: []AppEnvironment{production}, in: OrgActionInput{Kind: ProposalServiceRestart, Project: "stage", Service: "api", Reason: "r"}, want: "Your application has no stage listed"},
+		{name: "two stages asked for as stage are refused with both listed", envs: []AppEnvironment{{ProjectID: "pStage", Name: "client demo", Kind: "stage"}, {ProjectID: "pQA", Name: "qa", Kind: "stage"}, production}, in: OrgActionInput{Kind: ProposalServiceRestart, Project: "stage", Service: "api", Reason: "r"}, want: `"stage" names 2 of your application's environments: stage "client demo" (projectId pStage), stage "qa" (projectId pQA)`},
+		{name: "a stage beyond a cut-short list is never called missing", envs: []AppEnvironment{production}, cut: true, in: OrgActionInput{Kind: ProposalServiceRestart, Project: "stage", Service: "api", Reason: "r"}, want: "its list was cut short"},
 		{name: "no environment", in: OrgActionInput{Kind: ProposalServiceRestart, Service: "api", Reason: "r"}, want: "zerops_observe"},
 		{name: "another project", in: OrgActionInput{Kind: ProposalServiceRestart, Project: "Northwind - production", Service: "api", Reason: "r"}, want: "zerops_observe"},
 		{name: "no such service", in: OrgActionInput{Kind: ProposalServiceRestart, Project: "production", Service: "db", Reason: "r"}, want: "zerops_observe"},
@@ -163,7 +184,11 @@ func TestProposeAppAction_Refuses(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			_, err := ProposeAppAction(context.Background(), newTestApp(), fixedID, tt.in)
+			app := newTestApp()
+			if tt.envs != nil {
+				app.envs, app.cut = tt.envs, tt.cut
+			}
+			_, err := ProposeAppAction(context.Background(), app, fixedID, tt.in)
 			if err == nil {
 				t.Fatal("want a refusal")
 			}

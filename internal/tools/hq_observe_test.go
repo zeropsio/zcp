@@ -15,6 +15,9 @@ import (
 	"github.com/zeropsio/zcp/internal/runtime"
 )
 
+// witness: internal/tools/hq_observe.go | case refused.Reason == hq.ReasonNoTargetAccess: → case false:
+// witness: internal/hq/observation.go | && reason != ReasonNoCredential { → {
+// witness: internal/tools/hq_observe.go | case refused.Reason == hq.ReasonUnauthorized: → case false:
 func TestObserve_UnderTheKey_ReadsAndFailures(t *testing.T) {
 	// non-parallel: the Mate's identity is the process environment.
 	ctx := context.Background()
@@ -78,6 +81,12 @@ func TestObserve_UnderTheKey_ReadsAndFailures(t *testing.T) {
 			"HQ refused this: forbidden."},
 		{"unavailable", "status", "P_STAGE", "", "/api/mate/observe", `{"code":"zerops_unavailable"}`, 503,
 			"HQ could not read Zerops right now; try again later — nothing to fix on your side."},
+		{"a reader without access to the environment is told to ask an Admin for read access", "logs", "P_STAGE", "S1", "/api/mate/observe", `{"code":"observation_refused","reason":"no_target_access"}`, 403,
+			"HQ refused this: the person this Mate reads stage and production as (the Mate's page → *Stage and Production*) has no access to this environment. Only they fix it: they ask an Admin for read access with *Ask for read access* on its row of the project's *Places* in Mate. Tell the person; calling again before that answers the same."},
+		{"an environment HQ holds no deploy key for is a person's to set up, not an outage", "status", "P_STAGE", "", "/api/mate/observe", `{"code":"zerops_unavailable","reason":"no_credential"}`, 503,
+			"HQ holds no deploy key for this environment, so it reads nothing there. Only a person fixes it: someone with access to that environment's project presses *Finish setting up* for it on Mate's *Projects* page. Tell the person; calling again before that answers the same."},
+		{"a deploy key Zerops refuses is a person's to key again", "status", "P_STAGE", "", "/api/mate/observe", `{"code":"zerops_refused","reason":"unauthorized"}`, 403,
+			"Zerops refused the deploy key HQ holds for this environment. Only a person fixes it: someone with access to that environment's project presses *Finish setting up* for it on Mate's *Projects* page, which keys it again. Tell the person; calling again before that answers the same."},
 		{"an environment HQ does not know is named as HQ's refusal", "logs", "P_GONE", "S1", "/api/mate/observe", `{"code":"observation_refused","reason":"forbidden"}`, 403,
 			"HQ refused this: forbidden."},
 		{"a standby HQ asks the agent to try again later with nothing to fix", "environments", "", "", "/api/mate/observe", `{"code":"unavailable"}`, 503,
@@ -216,7 +225,7 @@ func TestObserve_MissingCredential_ProjectKeyCannotAuthorize(t *testing.T) {
 	if !result.IsError || reads.Load() != 0 {
 		t.Fatalf("missing observe credential must fail closed before HTTP; error=%v requests=%d", result.IsError, reads.Load())
 	}
-	if text := result.Content[0].(*mcp.TextContent).Text; !strings.Contains(text, "observe authorization required") || strings.Contains(text, "good") {
+	if text := result.Content[0].(*mcp.TextContent).Text; !strings.Contains(text, "observe_authorization_required") || !strings.Contains(text, "*Stage and Production* → *Authorize*") || strings.Contains(text, "good") {
 		t.Fatalf("missing credential must ask for observe authorization without exposing a key: %q", text)
 	}
 }

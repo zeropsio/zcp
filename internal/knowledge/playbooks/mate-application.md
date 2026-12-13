@@ -8,7 +8,7 @@ AGENTS.md carries the rules for every turn: stage and production are read with `
 
 ## 1. Stage and production
 
-HQ holds this Mate in an application, whose stage and production are other Zerops projects; this container's token reaches none of them, and the application's other Mates are not readable from here. Observe stage and production through HQ with `zerops_observe`: `action="environments"` lists the ones you may see, `action="status" projectId="<id>"` their services, status and active versions, and `action="logs" projectId="<id>" serviceId="<id>"` a service's recent logs, by the IDs it returns.
+HQ holds this Mate in an application, whose stage and production are other Zerops projects; this container's token reaches none of them, and the application's other Mates are not readable from here. Observe stage and production through HQ with `zerops_observe`: `action="environments"` lists every stage and production of the application, `action="status" projectId="<id>"` their services, status and active versions, and `action="logs" projectId="<id>" serviceId="<id>"` a service's recent logs, by the IDs it returns.
 
 The `zerops_*` tools that set or manage act on this Mate's own project only, and a domain or a port in stage or production is the person's to set in Mate. Look there before you provision anything of your own — what you are about to build may already run. Code reaches stage and production only through the repository: a person merges a change and releases it, never from here, and another Mate's work reaches you through `main`.
 
@@ -26,7 +26,7 @@ When HQ says production's effects wait for approval (`production_effect_approval
 
 ## 4. Beyond your application
 
-When you need what neither this project nor `zerops_observe` shows — another project's logs, another application's production error, the organization's state — ask the person's Chief, their Mate for the whole organization, when they have one: `zerops_list_mates` names it among their Mates, and you message it with `zerops_message_mate`: the ask, written for the Chief, and the lines that matter as the attachment. Its answer comes back to this conversation as a new message after your turn, so do not wait or poll for it.
+When you need what neither this project nor `zerops_observe` shows — another project's logs, another application's production error, the organization's state — the person's Chief, their Mate for the whole organization, reads only the projects and services the person reaches, never logs: for another project's logs or errors it can only relay your ask to that project's Mate. Ask it when the person has one: `zerops_list_mates` names it among their Mates, and you message it with `zerops_message_mate`: the ask, written for the Chief, and the lines that matter as the attachment. Its answer comes back to this conversation as a new message after your turn, so do not wait or poll for it.
 
 ## 5. Your owner's other Mates
 

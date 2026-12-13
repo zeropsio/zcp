@@ -48,9 +48,10 @@ func (r *RefusedError) Words() string {
 }
 
 // Class is the refusal's error class (platform.Classed): HQ's own 5xx or 429
-// may change by waiting (unreachable); any other no will not (refused).
+// may change by waiting (unreachable), except a 503 no_credential, which waits
+// for a person to key the environment; any other no will not (refused).
 func (r *RefusedError) Class() platform.ErrorClass {
-	if r.Status >= http.StatusInternalServerError || r.Status == http.StatusTooManyRequests {
+	if r.Reason != ReasonNoCredential && (r.Status >= http.StatusInternalServerError || r.Status == http.StatusTooManyRequests) {
 		return platform.ClassUnreachable
 	}
 	return platform.ClassRefused

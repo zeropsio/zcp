@@ -150,8 +150,8 @@ func TestAppPropose_NoObserveAuthorization_SaysSoWithoutARequest(t *testing.T) {
 	if !result.IsError || reads.Load() != 0 {
 		t.Fatalf("want a refusal before any request; error=%v requests=%d: %s", result.IsError, reads.Load(), text)
 	}
-	if !strings.Contains(text, "observe authorization required") || strings.Contains(text, "good") {
-		t.Errorf("refusal = %q, want it to ask for observe authorization without the key", text)
+	if !strings.Contains(text, "observe_authorization_required") || !strings.Contains(text, "*Stage and Production* → *Authorize*") || strings.Contains(text, "good") {
+		t.Errorf("refusal = %q, want it to say who authorizes observation, and where, without the key", text)
 	}
 }
 

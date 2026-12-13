@@ -91,6 +91,16 @@ func (in ObservationRequest) Normalize() (ObservationRequest, error) {
 	return in, nil
 }
 
+// The reasons of an observation refusal that a person fixes, never the agent.
+const (
+	// ReasonNoTargetAccess: the person the Mate reads as has no access to the target.
+	ReasonNoTargetAccess = "no_target_access"
+	// ReasonNoCredential: HQ holds no deploy token for the target environment.
+	ReasonNoCredential = "no_credential"
+	// ReasonUnauthorized: Zerops refused the credential HQ read the target with.
+	ReasonUnauthorized = "unauthorized"
+)
+
 // ObservationClient presents the narrow Observe authority and its current
 // native parent proof. HQ checks their source/app/org binding on every read.
 type ObservationClient struct {
@@ -196,13 +206,15 @@ func (c ObservationClient) Observe(ctx context.Context, in ObservationRequest) (
 			"credential_required", "escalation_unavailable", "zerops_refused", "zerops_unexpected_answer", "zerops_unanswered", "zerops_unavailable", "unavailable":
 			code = refusal.Code
 		}
-		if resp.StatusCode == http.StatusServiceUnavailable || resp.StatusCode == http.StatusTooManyRequests {
-			return nil, &UnavailableError{Code: code}
-		}
 		reason := ""
 		switch refusal.Reason {
-		case "forbidden", "no_target_access", "held", "unauthorized", "not_found", "invalid":
+		case "forbidden", ReasonNoTargetAccess, "held", ReasonUnauthorized, "not_found", "invalid", ReasonNoCredential:
 			reason = refusal.Reason
+		}
+		// A 503 no_credential is no outage: HQ holds no deploy token for the
+		// environment until a person keys it, so it is HQ's refusal.
+		if (resp.StatusCode == http.StatusServiceUnavailable || resp.StatusCode == http.StatusTooManyRequests) && reason != ReasonNoCredential {
+			return nil, &UnavailableError{Code: code, Reason: reason}
 		}
 		return nil, &RefusedError{Status: resp.StatusCode, Code: code, Reason: reason}
 	}

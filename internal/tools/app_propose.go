@@ -236,20 +236,23 @@ func (a observedApp) observe(ctx context.Context, in hq.ObservationRequest, out 
 	return nil
 }
 
-func (a observedApp) Environments(ctx context.Context) ([]ops.AppEnvironment, error) {
+func (a observedApp) Environments(ctx context.Context) (ops.AppEnvironments, error) {
 	var out struct {
 		Environments []struct {
 			ProjectID string `json:"projectId"`
 			Name      string `json:"name"`
 			Kind      string `json:"kind"`
 		} `json:"environments"`
+		Coverage struct {
+			Truncated bool `json:"truncated"`
+		} `json:"coverage"`
 	}
 	if err := a.observe(ctx, hq.ObservationRequest{Action: observeEnvironments}, &out); err != nil {
-		return nil, err
+		return ops.AppEnvironments{}, err
 	}
-	envs := make([]ops.AppEnvironment, 0, len(out.Environments))
+	envs := ops.AppEnvironments{List: make([]ops.AppEnvironment, 0, len(out.Environments)), Truncated: out.Coverage.Truncated}
 	for _, e := range out.Environments {
-		envs = append(envs, ops.AppEnvironment{ProjectID: e.ProjectID, Name: e.Name, Kind: e.Kind})
+		envs.List = append(envs.List, ops.AppEnvironment{ProjectID: e.ProjectID, Name: e.Name, Kind: e.Kind})
 	}
 	return envs, nil
 }

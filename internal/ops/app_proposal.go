@@ -27,10 +27,17 @@ type AppEnvironment struct {
 	Kind      string
 }
 
+// AppEnvironments is the application's environments as HQ lists them;
+// Truncated is HQ's own word that the list was cut short.
+type AppEnvironments struct {
+	List      []AppEnvironment
+	Truncated bool
+}
+
 // AppSource is what a Mate reads of its application to check a proposal:
 // HQ's observation of the environments, and of one environment's services.
 type AppSource interface {
-	Environments(ctx context.Context) ([]AppEnvironment, error)
+	Environments(ctx context.Context) (AppEnvironments, error)
 	Services(ctx context.Context, projectID string) ([]platform.ServiceStack, error)
 }
 
@@ -91,8 +98,10 @@ func ProposeAppAction(ctx context.Context, src AppSource, newID func() string, i
 	return proposalResult(newID, in.Kind, reason, p, s, summary, params)
 }
 
-// appEnvironment is the application's stage or production that ref names: by
-// project id, name or kind.
+// appEnvironment is the application's stage or production that ref names:
+// its project id, else the one environment whose name, kind or title it is.
+// Several are refused with their list; none is "not listed", unless HQ's list
+// was cut short, when the environment may exist beyond it.
 func appEnvironment(ctx context.Context, src AppSource, ref string) (AppEnvironment, error) {
 	const listed = "zerops_observe action=environments lists your application's stage and production"
 	ref = strings.TrimSpace(ref)
@@ -103,15 +112,40 @@ func appEnvironment(ctx context.Context, src AppSource, ref string) (AppEnvironm
 	if err != nil {
 		return AppEnvironment{}, fmt.Errorf("read your application's environments: %w", err)
 	}
-	for _, env := range envs {
+	var named []AppEnvironment
+	for _, env := range envs.List {
 		if env.Kind != AppEnvironmentStage && env.Kind != AppEnvironmentProduction {
 			continue
 		}
 		title := appEnvironmentTitle(env)
-		if env.ProjectID == ref || strings.EqualFold(env.Name, ref) || strings.EqualFold(env.Kind, ref) || strings.EqualFold(title, ref) {
+		if env.ProjectID == ref {
 			env.Name = title
 			return env, nil
 		}
+		if strings.EqualFold(env.Name, ref) || strings.EqualFold(env.Kind, ref) || strings.EqualFold(title, ref) {
+			named = append(named, env)
+		}
+	}
+	switch {
+	case len(named) == 1:
+		env := named[0]
+		env.Name = appEnvironmentTitle(env)
+		return env, nil
+	case len(named) > 1:
+		each := make([]string, 0, len(named))
+		for _, env := range named {
+			each = append(each, fmt.Sprintf("%s %q (projectId %s)", env.Kind, env.Name, env.ProjectID))
+		}
+		return AppEnvironment{}, platform.NewPlatformError(platform.ErrInvalidParameter,
+			fmt.Sprintf("%q names %d of your application's environments: %s", ref, len(named), strings.Join(each, ", ")),
+			"Pass the projectId of the one you mean, or ask the person which")
+	case envs.Truncated:
+		return AppEnvironment{}, platform.NewPlatformError(platform.ErrInvalidParameter,
+			fmt.Sprintf("%q is not among the environments HQ listed, and its list was cut short", ref),
+			"Pass the environment's projectId")
+	case strings.EqualFold(ref, AppEnvironmentStage) || strings.EqualFold(ref, AppEnvironmentProduction):
+		return AppEnvironment{}, platform.NewPlatformError(platform.ErrInvalidParameter,
+			fmt.Sprintf("Your application has no %s listed", strings.ToLower(ref)), listed)
 	}
 	return AppEnvironment{}, platform.NewPlatformError(platform.ErrInvalidParameter,
 		fmt.Sprintf("%q is not your application's stage or production", ref), listed)
@@ -288,11 +322,15 @@ func appProduction(ctx context.Context, src AppSource) (AppEnvironment, error) {
 	if err != nil {
 		return AppEnvironment{}, fmt.Errorf("read your application's environments: %w", err)
 	}
-	for _, env := range envs {
+	for _, env := range envs.List {
 		if env.Kind == AppEnvironmentProduction {
 			env.Name = appEnvironmentTitle(env)
 			return env, nil
 		}
+	}
+	if envs.Truncated {
+		return AppEnvironment{}, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+			"HQ's list of your application's environments was cut short before any production, so nothing was proposed", "")
 	}
 	return AppEnvironment{}, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 		"Your application has no production yet, so there is nothing to create a service in",

@@ -92,6 +92,22 @@ func RegisterObserve(srv *mcp.Server, httpClient hq.Doer, projectID, stateDir st
 	})
 }
 
+// observeRefusalWords is HQ's refusal of an observation as the agent acts on
+// it: who fixes it and where, for a reason a person fixes.
+func observeRefusalWords(refused *hq.RefusedError) string {
+	switch {
+	case refused.Code == "observation_output_too_large":
+		return "HQ refused the observation: its output is too large; reduce limit or narrow from/till and try zerops_observe again. A single record over the output limit cannot be returned."
+	case refused.Reason == hq.ReasonNoTargetAccess:
+		return "HQ refused this: " + observeReader + " has no access to this environment. Only they fix it: they ask an Admin for read access with *Ask for read access* on its row of the project's *Places* in Mate." + observeAgain
+	case refused.Reason == hq.ReasonNoCredential:
+		return "HQ holds no deploy key for this environment, so it reads nothing there. Only a person fixes it: someone with access to that environment's project presses *Finish setting up* for it on Mate's *Projects* page." + observeAgain
+	case refused.Reason == hq.ReasonUnauthorized:
+		return "Zerops refused the deploy key HQ holds for this environment. Only a person fixes it: someone with access to that environment's project presses *Finish setting up* for it on Mate's *Projects* page, which keys it again." + observeAgain
+	}
+	return refused.Words()
+}
+
 // Derive from HQ's request tags, but keep optional boundaries non-nullable.
 // Pointers distinguish an omitted boundary from an explicitly empty string;
 // schema inference otherwise also admits null, which HQ's contract rejects.
@@ -110,10 +126,23 @@ func observeInputSchema() *jsonschema.Schema {
 	return s
 }
 
+// observeReader is who a read of stage and production reads as, where the
+// person finds them.
+const observeReader = "the person this Mate reads stage and production as (the Mate's page → *Stage and Production*)"
+
+// observeAgain ends the words of a refusal only a person fixes.
+const observeAgain = " Tell the person; calling again before that answers the same."
+
 // readFailure distinguishes an unavailable HQ from a refused read or output
 // bound; again ends any other failure's words. Neither path retries;
-// authorization and input failures remain visible.
+// authorization and input failures remain visible. A refusal only a person
+// fixes says who and where, never "fix it and call again".
 func readFailure(err error, again string) *mcp.CallToolResult {
+	if errors.Is(err, hq.ErrNoObserveCredential) {
+		failure := causedError(err, platform.ErrAPIError, "This Mate is not authorized to read stage and production yet. Only a person fixes it: someone who works on this Mate presses the Mate's page → *Stage and Production* → *Authorize*, and the Mate then reads as them."+observeAgain, "")
+		failure.APICode = "observe_authorization_required"
+		return convertError(failure)
+	}
 	var unavailable *hq.UnavailableError
 	if errors.As(err, &unavailable) {
 		words := "HQ is not serving right now; try again later — nothing to fix on your side."
@@ -126,11 +155,7 @@ func readFailure(err error, again string) *mcp.CallToolResult {
 	}
 	var refused *hq.RefusedError
 	if errors.As(err, &refused) {
-		words := refused.Words()
-		if refused.Code == "observation_output_too_large" {
-			words = "HQ refused the observation: its output is too large; reduce limit or narrow from/till and try zerops_observe again. A single record over the output limit cannot be returned."
-		}
-		return convertError(causedError(err, platform.ErrAPIError, words, ""))
+		return convertError(causedError(err, platform.ErrAPIError, observeRefusalWords(refused), ""))
 	}
 	return convertError(causedError(err, platform.ErrAPIError, err.Error()+again, ""))
 }
