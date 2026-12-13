@@ -261,3 +261,18 @@ func TestCross_CrossRelink_OldPathsPointAtTheLoadersLink(t *testing.T) {
 		t.Error("a path that did not exist was created")
 	}
 }
+
+// witness: internal/crossing/crossing.go | 		failedAt = o.Now → 		failedAt = time.Time{}
+func TestBuildImport_CrossImportTime_UndatedMarkTakesNow(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 13, 10, 13, 21, 0, time.UTC)
+	in := BuildImport(Old{FailedMate: "0.16.541", FailedZCP: "v9.363.0", Now: now}, seq())
+	if len(in.Failed) != 2 {
+		t.Fatalf("failed %+v", in.Failed)
+	}
+	for _, f := range in.Failed {
+		if _, err := time.Parse(time.RFC3339, f.At); err != nil || f.At != "2026-12-13T10:13:21Z" {
+			t.Errorf("%s %s at %q, want the read time as RFC3339 (%v)", f.Component, f.Version, f.At, err)
+		}
+	}
+}

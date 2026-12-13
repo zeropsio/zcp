@@ -9,3 +9,4 @@
 - CROSS-DONE — a container whose state.json exists is not crossed again. Breaks: a crossed container runs mate-boot and masks again.
 - CROSS-NOASSETS — a zcp built without the files to cross with refuses with ErrNoAssets. Breaks: an empty asset set passes verification.
 - CROSS-RELINK — after the units are retired, each of ~/.local/bin/zcp, ~/.zcp/zcp/last-good and ~/.zcp/zcp/current that exists points at /usr/local/bin/zcp; an absent one stays absent. Breaks: a shell's PATH picks an old zcp after the crossing.
+- CROSS-IMPORT-TIME — every time in import.json is RFC3339: a rollback mark today's updater kept without its time is dated by when the crossing read the stores. Breaks: an empty "at" the loader cannot parse, so it keeps the import unfolded and commits nothing.
