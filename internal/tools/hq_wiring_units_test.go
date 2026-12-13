@@ -237,13 +237,12 @@ func TestRecipeRepository_HWRecipeRepo_AsksHQOnlyForAnUnlistedRepository(t *test
 }
 
 // witness: internal/tools/hq_github_mirror.go | stateRepos, err := state.Repos() → stateRepos, _ := state.Repos()
+// witness: internal/tools/hq_wiring.go | workflow.HasHQToldMirror(stateDir) → false
+// witness: internal/tools/hq_github_mirror.go | for _, repo := range workflow.HQToldRepos(stateDir, app) { → for _, repo := range []string{} {
 func TestMirrorPass_HWMirrorUnread_KeepsTheMirrorTold(t *testing.T) {
 	t.Parallel()
 	stateDir := t.TempDir()
 	const app = "app-1"
-	if err := workflow.RecordHQChange(stateDir, workflow.HQChange{AppID: app, Number: 1, Repos: []string{"appdev"}, Branch: "work"}); err != nil {
-		t.Fatal(err)
-	}
 	tell := func(repo string) {
 		if err := workflow.TellHQRepo(stateDir, app, repo, func(told *workflow.HQRepoTold) error {
 			told.Mirror = "owner/" + repo
@@ -262,10 +261,13 @@ func TestMirrorPass_HWMirrorUnread_KeepsTheMirrorTold(t *testing.T) {
 		}
 		return state
 	}
+	// Told mirrored, and no change, pair or lease names either repository
+	// any more: the pass still turns to them.
 	tell("appdev")
-	// olddev was told mirrored and has since left the change list: no
-	// change, pair or lease names it any more.
 	tell("olddev")
+	if !hqChangesHaveRepo(stateDir, nil) {
+		t.Error("a told mirror alone does not bring the repository pass")
+	}
 	hqMirrorPass(t.Context(), stateDir, hq.Client{}, stateOf(`"not a list"`), nil, false)
 	if told := workflow.ReadHQRepoTold(stateDir, app, "appdev"); told.Mirror != "owner/appdev" {
 		t.Errorf("an unread list of repositories forgot the mirror told: %+v", told)

@@ -81,31 +81,6 @@ func TestHQPass_GitHubMirror_SaidOnceWhenHQMirrorsTheRepository(t *testing.T) {
 	}
 }
 
-// TestHQPass_HWMirrorUnread_StopSaidWhenNothingNamesTheRepository: a mirror
-// the agent was told of stops after its repository's last pair, change and
-// lease went: the pass still turns to it and says the stop once.
-// witness: internal/tools/hq_wiring.go | workflow.HasHQToldMirror(stateDir) → false
-func TestHQPass_HWMirrorUnread_StopSaidWhenNothingNamesTheRepository(t *testing.T) {
-	t.Parallel()
-	lab := newHQLab(t)
-	lab.wire()
-	lab.hq.keepOn(flipOnGitHub)
-	if report := lab.passReport(); !strings.Contains(report, "HQ mirrors it to GitHub now (lukaspitter-x/flip)") {
-		t.Fatalf("the mirror is not said:\n%s", report)
-	}
-	if err := workflow.DeleteServiceMeta(lab.stateDir, "appdev"); err != nil {
-		t.Fatal(err)
-	}
-	lab.hq.keepOn(hq.RepoOrigin{URL: flipOnGitHub.URL, Mode: hq.OriginFollowed})
-
-	if stopped := lab.passReport(); !strings.Contains(stopped, "HQ no longer mirrors it to GitHub (lukaspitter-x/flip)") {
-		t.Errorf("a stopped mirror no pair, change or lease names is not said:\n%s", stopped)
-	}
-	if after := lab.passReport(); strings.Contains(after, "mirrors it to GitHub") {
-		t.Errorf("the next pass says the mirror again:\n%s", after)
-	}
-}
-
 // TestHQPass_GitHubMirror_DivergenceSaidOnceWithTheRealignment: while
 // neither GitHub's default branch nor HQ's `main` holds the other, HQ's
 // follow moves neither and the repository's remote reads divergedSince. The
