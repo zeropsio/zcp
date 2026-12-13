@@ -433,14 +433,16 @@ type mateUpdateResult struct {
 // wait for the Mate's work to end. Container-only, with ZCP_MATE_ENABLED on.
 func runMateUpdate(args []string) int {
 	const usage = "usage: zcp mate update [--json] [--automatic|--force] | zcp mate update [--wait] <dev Mate tarball>"
+	// A crossed container hands the whole command line to the loader: its dev tarball is a dev request
+	// there, never dropped into an update of the newest.
+	if loaderCrossed() {
+		return loaderMateUpdateRun(args, usage)
+	}
 	var tarball string
 	// --wait (with a dev tarball): return the updater's verdict once its run ends (requestUpdate).
 	wait := false
 	if rest := slices.DeleteFunc(slices.Clone(args), func(a string) bool { return a == "--wait" }); len(rest) == 1 && isFile(rest[0]) {
 		tarball, wait, args = rest[0], len(rest) < len(args), nil
-	}
-	if loaderCrossed() {
-		return runLoaderMateUpdate(args, usage)
 	}
 	flags, code, done := commandFlags(usage, args, "--json", "--automatic", "--force")
 	if done {

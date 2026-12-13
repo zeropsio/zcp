@@ -148,3 +148,24 @@ func TestLoaderMateStatus_LcmdLatest_FromAvailable(t *testing.T) {
 		t.Errorf("mate offered: got latest %q available %v, zcp %+v; want 0.99.6 available, zcp current", offered.Latest, offered.UpdateAvailable, offered.ZCP)
 	}
 }
+
+// witness: cmd/zcp/mate.go | return loaderMateUpdateRun(args, usage) → return loaderMateUpdateRun(nil, usage)
+// In a crossed container `zcp mate update [--wait] <tarball>` hands the loader its whole line, so the
+// tarball becomes a dev request, never an update of the newest (loader-rows, env-5 row 5).
+func TestRunMateUpdate_LcmdCrossedTarball_ReachesLoader(t *testing.T) {
+	tgz := filepath.Join(t.TempDir(), "mate.tgz")
+	if err := os.WriteFile(tgz, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	crossed, run := loaderCrossed, loaderMateUpdateRun
+	t.Cleanup(func() { loaderCrossed, loaderMateUpdateRun = crossed, run })
+	var got []string
+	loaderCrossed = func() bool { return true }
+	loaderMateUpdateRun = func(args []string, _ string) int { got = args; return 0 }
+	for _, line := range [][]string{{tgz}, {"--wait", tgz}} {
+		got = nil
+		if code := runMateUpdate(line); code != 0 || !reflect.DeepEqual(got, line) {
+			t.Errorf("runMateUpdate(%q): code %d, the loader got %q", line, code, got)
+		}
+	}
+}

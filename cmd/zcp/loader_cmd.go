@@ -26,7 +26,7 @@ import (
 // (loader design C4, C10), and the old entry points only wake the loader.
 
 // loaderCrossed says the release loader owns this container.
-func loaderCrossed() bool { return loader.Container().Crossed() }
+var loaderCrossed = func() bool { return loader.Container().Crossed() }
 
 // cliArgs is a command line split into its flags, flag values and positional arguments.
 type cliArgs struct {
@@ -312,6 +312,9 @@ func wakeLoader(what string) int {
 	fmt.Fprintf(os.Stderr, "%s: the release loader owns this container; woke it (journalctl -u %s)\n", what, loader.WakeUnit)
 	return 0
 }
+
+// loaderMateUpdateRun is runMateUpdate's way into the loader; a test reads the line it is handed.
+var loaderMateUpdateRun = runLoaderMateUpdate
 
 // runLoaderMateUpdate is `zcp mate update` in a crossed container.
 func runLoaderMateUpdate(args []string, usage string) int {
