@@ -241,6 +241,9 @@ func runServiceCmd(args []string) int {
 		log.Print(usage)
 		return 1
 	}
+	if args[1] == mate.UnitName && loaderCrossed() {
+		return wakeLoader("service start mate")
+	}
 	if err := service.Start(args[1]); err != nil {
 		log.Printf("service start: %v", err)
 		return 1
@@ -276,7 +279,18 @@ func printVersion() {
 
 func runUpdate(args []string) int {
 	if len(args) == 1 && args[0] == runVerbName {
+		if loaderCrossed() {
+			return wakeLoader("update run")
+		}
 		return runUpdateRun()
+	}
+	if loaderCrossed() {
+		req, a, err := loaderZCPUpdate(args)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "update: %v\nusage: zcp update [--wait] [--request <id>] [vX.Y.Z | <dev zcp binary>]\n", err)
+			return 2
+		}
+		return submitLoaderRequest(req, a.flags["--wait"], false, os.Stdout)
 	}
 	if update.MateStore().Crossed() {
 		// --wait: return the updater's verdict on this request once its run ends (requestUpdate).

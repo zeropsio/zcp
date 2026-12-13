@@ -235,6 +235,8 @@ used behind the gate its row names. Section numbers are `docs/spec-mate.md`'s, D
 |---|---|---|
 | `mate status` | what is installed and available, for the screen (§2.1a) | |
 | `mate update` | a person's "update now" (§2.9 MU-2); never `--force`, an operator's verb | |
+| `mate update --request <id> [--mate <v>] [--zcp <v>] --json` | a person's Update under the loader ([The release loader](#the-release-loader)) | `state.json` exists |
+| `mate restart --request <id> --json` | a restart on the committed Mate under the loader | `state.json` exists |
 | `mate configure` | the steps that need the Mate's key (§2.1), once the key arrives in a Mate started without it | the zcp release that has it |
 | `studio console serve` | the loopback data console the server hosts and brokers (§5.7) | |
 | `version` | which zcp runs, read for the gates | |
@@ -296,6 +298,25 @@ and its release workflow fetch the published stable manifest and refuse to publi
 reaches the floor and its contract equals `SupportedContract`. The release check uses the canonical
 stable channel, never a container's manifest override or recorded read; a prerelease of the floor
 sorts below it and cannot authorize publication.
+
+## The release loader
+
+In a container the release loader owns (`/var/lib/mate-loader/state.json` exists; its files, requests
+and units are the loader's contract in `zeropsio/mate-loader`), zcp writes no binary, starts no Mate
+and asks nobody for versions:
+
+- `zcp mate update [--request <id>] [--mate <v>] [--zcp <v>] [--json]` writes an `update` request
+  under the caller's id (a person's Update passes the browser's) and returns once the loader took it;
+  `--wait` then waits for its receipt (0 committed, 1 failed, 3 undecided). Neither `--mate` nor
+  `--zcp` moves both; `newest` is the newest the policy allows. `--automatic` only wakes the loader.
+- `zcp update [vX.Y.Z | <dev zcp>]`, `zcp mate update <dev tarball>`, `zcp mate restart`,
+  `zcp mate pin [--end]` and `zcp mate hold-local` are the loader's `update`, `dev`, `restart`,
+  `pin`, `pin-end`, `hold-local` and `release-local` requests, accepted and waited the same way.
+- `zcp update run`, `zcp service start mate` and `zcp mate fuse` only wake the loader.
+- `zcp mate status` reads the committed pair and the updater key (status protocol 2) from
+  `state.json`; an unreadable `state.json` is its `error`, never an empty install.
+
+Without `state.json` the updater seam below still holds.
 
 ## The updater seam
 
