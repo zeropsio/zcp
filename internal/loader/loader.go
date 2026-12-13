@@ -113,6 +113,8 @@ type State struct {
 	Receipts     []Receipt           `json:"requests"` // newest last
 	Capabilities map[string][]string `json:"capabilities,omitempty"`
 	Pin          *PinState           `json:"pin"`
+	// Enabled is false after an off request (C2 rev 7); absent is on.
+	Enabled *bool `json:"enabled,omitempty"`
 }
 
 // PinState is a pin the loader holds (C2): no automatic update until Until.

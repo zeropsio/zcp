@@ -5,6 +5,7 @@ package init
 import (
 	"time"
 
+	"github.com/zeropsio/zcp/internal/loader"
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
 )
@@ -61,11 +62,11 @@ func ResetLeaseCheckTimeout()              { leaseCheckTimeout = defaultLeaseChe
 func SetMateUnitFilePath(path string) { mateUnitFilePath = path }
 func ResetMateUnitFilePath()          { mateUnitFilePath = mate.UnitFilePath }
 
-// SetLoaderOwns replaces the check whether the release loader owns this container.
-func SetLoaderOwns(fn func() bool) func() {
-	prev := loaderOwns
-	loaderOwns = fn
-	return func() { loaderOwns = prev }
+// SetLoaderStore points the release loader's directory at dir.
+func SetLoaderStore(dir string) func() {
+	prev := loaderStore
+	loaderStore = func() loader.Store { return loader.Store{Dir: dir} }
+	return func() { loaderStore = prev }
 }
 
 // RegisteredAdapterNames lists the container adapters `zcp init` dispatches,

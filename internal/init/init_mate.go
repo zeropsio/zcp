@@ -16,8 +16,11 @@ import (
 // tests can point the existence check at a temp path instead of /usr/lib.
 var mateUnitFilePath = mate.UnitFilePath
 
+// loaderStore is the release loader's directory; tests point it at a temp one.
+var loaderStore = loader.Container
+
 // loaderOwns says whether the release loader owns this container (its state.json exists).
-var loaderOwns = func() bool { return loader.Container().Crossed() }
+var loaderOwns = func() bool { return loaderStore().Crossed() }
 
 // mateUnitFileExists reports whether a previous `zcp init` registered the
 // unit — the same check ensureMateUnit uses to tell "already registered" from
@@ -45,17 +48,45 @@ func mateUnitFileExists() bool {
 // command, so a container with a stubborn unit must still start.
 func reconcileMate(_ string, rt runtime.Info) error {
 	if loaderOwns() {
-		// The release loader owns the Mate's units (its own, today's masked): init only refreshes
-		// the environment the Mate reads at launch.
-		if !rt.MateEnabled || rt.ProjectID == "" {
-			return nil
+		// The release loader owns the Mate's units (its own, today's masked): init refreshes the
+		// environment the Mate reads at launch and asks the loader for off or on (C4) when
+		// ZCP_MATE_ENABLED differs from state.json's enabled.
+		if !rt.MateEnabled {
+			return loaderSwitch(false)
 		}
-		return writeMateEnv(rt)
+		if rt.ProjectID != "" {
+			if err := writeMateEnv(rt); err != nil {
+				return err
+			}
+		}
+		return loaderSwitch(true)
 	}
 	if !rt.MateEnabled {
 		return disableMate()
 	}
 	return enableMate(rt)
+}
+
+// loaderSwitch writes an off or on request when the loader's state.json says the Mate is otherwise
+// (absent enabled is on). A state.json that does not read asks anyway: off and on are idempotent.
+func loaderSwitch(enabled bool) error {
+	store := loaderStore()
+	st, err := store.ReadState()
+	if err == nil && (st.Enabled == nil || *st.Enabled) == enabled {
+		return nil
+	}
+	id, err := loader.NewID()
+	if err != nil {
+		return err
+	}
+	req := loader.Off(id)
+	if enabled {
+		req = loader.On(id)
+	}
+	if err := store.Submit(req); err != nil {
+		return fmt.Errorf("ask the release loader for %s: %w", req.Kind, err)
+	}
+	return nil
 }
 
 // disableMate undoes an enabled container's install steps for a container whose

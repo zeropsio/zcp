@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"slices"
@@ -68,10 +69,10 @@ func requestID(a cliArgs) (string, error) {
 
 // loaderMateUpdate is `zcp mate update` in a crossed container: --automatic only wakes the loader (its own
 // run asks HQ and drains on the policy); a dev tarball is a dev request; otherwise an update of the
-// components named by --mate and --zcp ("" or "newest" is the newest the policy allows), both when neither
-// is named. wakeOnly is true for --automatic.
+// components named by --targets (C4: `mate,zcp`, each optionally `=<version>`; no version or "newest" is
+// the newest the policy allows), both when none is named. wakeOnly is true for --automatic.
 func loaderMateUpdate(args []string) (req loader.Request, a cliArgs, wakeOnly bool, err error) {
-	a, err = splitArgs(args, []string{"--json", "--automatic", "--force", "--wait"}, []string{"--request", "--mate", "--zcp"})
+	a, err = splitArgs(args, []string{"--json", "--automatic", "--force", "--wait"}, []string{"--request", "--targets"})
 	if err != nil {
 		return loader.Request{}, a, false, err
 	}
@@ -92,22 +93,41 @@ func loaderMateUpdate(args []string) (req loader.Request, a cliArgs, wakeOnly bo
 		if aerr != nil {
 			return loader.Request{}, a, false, fmt.Errorf("dev Mate %s: %w", a.positional[0], aerr)
 		}
-		req, err = loader.Dev(id, map[string]string{loader.ComponentMate: abs})
+		v, verr := devMateVersion(abs)
+		if verr != nil {
+			return loader.Request{}, a, false, verr
+		}
+		req, err = loader.Dev(id, map[string]loader.Artifact{loader.ComponentMate: {Path: abs, Version: v}})
 		return req, a, false, err
 	default:
 		return loader.Request{}, a, false, errors.New("one dev Mate tarball at most")
 	}
-	targets := map[string]string{}
-	for flag, component := range map[string]string{"--mate": loader.ComponentMate, "--zcp": loader.ComponentZCP} {
-		if v, ok := a.values[flag]; ok {
-			targets[component] = newestOr(v)
-		}
+	targets, err := parseTargets(a.values["--targets"])
+	if err != nil {
+		return loader.Request{}, a, false, err
 	}
 	if len(targets) == 0 {
 		targets = map[string]string{loader.ComponentMate: "", loader.ComponentZCP: ""}
 	}
 	req, err = loader.Update(id, targets)
 	return req, a, false, err
+}
+
+// parseTargets reads --targets: components separated by commas, each optionally =<version>.
+func parseTargets(list string) (map[string]string, error) {
+	targets := map[string]string{}
+	for item := range strings.SplitSeq(list, ",") {
+		item = strings.TrimSpace(item)
+		if item == "" {
+			continue
+		}
+		component, v, _ := strings.Cut(item, "=")
+		if _, dup := targets[component]; dup {
+			return nil, fmt.Errorf("--targets names %s twice", component)
+		}
+		targets[component] = newestOr(v)
+	}
+	return targets, nil
 }
 
 // newestOr is a target version; "newest" names the newest the policy allows, as "" does.
@@ -136,7 +156,7 @@ func loaderZCPUpdate(args []string) (loader.Request, cliArgs, error) {
 	case len(a.positional) > 1:
 		return loader.Request{}, a, errors.New("one version or dev binary at most")
 	case update.IsRelease(a.positional[0]):
-		req, err := loader.Update(id, map[string]string{loader.ComponentZCP: a.positional[0]})
+		req, err := loader.Update(id, map[string]string{loader.ComponentZCP: loader.BareVersion(a.positional[0])})
 		return req, a, err
 	}
 	abs, err := filepath.Abs(a.positional[0])
@@ -146,8 +166,50 @@ func loaderZCPUpdate(args []string) (loader.Request, cliArgs, error) {
 	if !isFile(abs) {
 		return loader.Request{}, a, fmt.Errorf("%s is neither a release version (vX.Y.Z) nor a file", a.positional[0])
 	}
-	req, err := loader.Dev(id, map[string]string{loader.ComponentZCP: abs})
+	v, err := devZCPVersion(abs)
+	if err != nil {
+		return loader.Request{}, a, err
+	}
+	req, err := loader.Dev(id, map[string]loader.Artifact{loader.ComponentZCP: {Path: abs, Version: v}})
 	return req, a, err
+}
+
+// devVersionBound bounds reading a dev build's version.
+const devVersionBound = 10 * time.Second
+
+// devZCPVersion is the version a dev zcp binary reports (`zcp version` prints "zcp <version> (...)").
+func devZCPVersion(bin string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), devVersionBound)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, bin, "version").Output()
+	if err != nil {
+		return "", fmt.Errorf("dev zcp %s: run version: %w", bin, err)
+	}
+	fields := strings.Fields(string(out))
+	if len(fields) < 2 || fields[0] != "zcp" {
+		return "", fmt.Errorf("dev zcp %s: version printed %q, want \"zcp <version> ...\"", bin, strings.TrimSpace(string(out)))
+	}
+	return loader.BareVersion(fields[1]), nil
+}
+
+// devMateVersion is the version in a dev Mate tarball's package/package.json.
+func devMateVersion(tarball string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), devVersionBound)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "tar", "-xzOf", tarball, "package/package.json").Output()
+	if err != nil {
+		return "", fmt.Errorf("dev Mate %s: read package.json: %w", tarball, err)
+	}
+	var pkg struct {
+		Version string `json:"version"`
+	}
+	if err := json.Unmarshal(out, &pkg); err != nil {
+		return "", fmt.Errorf("dev Mate %s: package.json: %w", tarball, err)
+	}
+	if pkg.Version == "" {
+		return "", fmt.Errorf("dev Mate %s: package.json names no version", tarball)
+	}
+	return pkg.Version, nil
 }
 
 // The bound of a request's wait for its receipt: it follows the Mate's drain (10 min) and the judge.

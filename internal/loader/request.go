@@ -21,6 +21,9 @@ const (
 	KindPinEnd       = "pin-end"
 	KindHoldLocal    = "hold-local"
 	KindReleaseLocal = "release-local"
+	KindOff          = "off"
+	KindOn           = "on"
+	KindWake         = "wake"
 )
 
 // Components the loader places.
@@ -36,15 +39,29 @@ const (
 	HoldLocalMax = 30 * time.Minute
 )
 
-// Request is one inbox file (C4). Targets name each component the request moves: "" is the newest the
-// policy allows, an absent component is left as it is.
+// Request is one inbox file (C4, loader design rev 7). Targets name each component the request moves, by
+// bare version: "" is the newest the policy allows, an absent component is left as it is.
 type Request struct {
-	ID      string            `json:"id"`
-	Kind    string            `json:"kind"`
-	Targets map[string]string `json:"targets,omitempty"`
-	Dev     map[string]string `json:"dev,omitempty"`
-	Reason  string            `json:"reason,omitempty"`
-	Until   string            `json:"until,omitempty"`
+	ID        string              `json:"id"`
+	Kind      string              `json:"kind"`
+	Targets   map[string]string   `json:"targets,omitempty"`
+	Artifacts map[string]Artifact `json:"artifacts,omitempty"`
+	Reason    string              `json:"reason,omitempty"`
+	Until     string              `json:"until,omitempty"`
+}
+
+// Artifact is a dev build of one component (C4 dev): a file the loader can read and the version it is.
+type Artifact struct {
+	Path    string `json:"path"`
+	Version string `json:"version"`
+}
+
+// BareVersion drops a leading v of a release version (v9.427.0 is 9.427.0): the wire carries bare ones.
+func BareVersion(v string) string {
+	if len(v) > 1 && (v[0] == 'v' || v[0] == 'V') && v[1] >= '0' && v[1] <= '9' {
+		return v[1:]
+	}
+	return v
 }
 
 // NewID is a request id: a random UUID (version 4).
@@ -63,12 +80,14 @@ func Update(id string, targets map[string]string) (Request, error) {
 	if len(targets) == 0 {
 		return Request{}, errors.New("update: name at least one component")
 	}
-	for c := range targets {
+	bare := make(map[string]string, len(targets))
+	for c, v := range targets {
 		if c != ComponentMate && c != ComponentZCP {
 			return Request{}, fmt.Errorf("update: unknown component %q", c)
 		}
+		bare[c] = BareVersion(v)
 	}
-	return Request{ID: id, Kind: KindUpdate, Targets: targets}, nil
+	return Request{ID: id, Kind: KindUpdate, Targets: bare}, nil
 }
 
 // Restart asks for a handover onto the committed Mate.
@@ -91,18 +110,28 @@ func Pin(id, reason string, now time.Time, d time.Duration) (Request, error) {
 // PinEnd returns to the newest release on the next run.
 func PinEnd(id string) Request { return Request{ID: id, Kind: KindPinEnd} }
 
-// Dev places a dev build of one component: paths name files the loader can read.
-func Dev(id string, paths map[string]string) (Request, error) {
-	if len(paths) == 0 {
+// Dev places dev builds: each artifact names a file the loader can read and its version. The writer keeps
+// the file until the request's receipt is done (C4).
+func Dev(id string, artifacts map[string]Artifact) (Request, error) {
+	if len(artifacts) == 0 {
 		return Request{}, errors.New("dev: name a build")
 	}
-	for c, p := range paths {
-		if (c != ComponentMate && c != ComponentZCP) || !filepath.IsAbs(p) {
-			return Request{}, fmt.Errorf("dev: %s needs an absolute path, got %q", c, p)
+	for c, a := range artifacts {
+		if (c != ComponentMate && c != ComponentZCP) || !filepath.IsAbs(a.Path) {
+			return Request{}, fmt.Errorf("dev: %s needs an absolute path, got %q", c, a.Path)
+		}
+		if a.Version == "" {
+			return Request{}, fmt.Errorf("dev: %s %s names no version", c, a.Path)
 		}
 	}
-	return Request{ID: id, Kind: KindDev, Dev: paths}, nil
+	return Request{ID: id, Kind: KindDev, Artifacts: artifacts}, nil
 }
+
+// Off turns the Mate off: the loader stops its server and keeps it stopped until On (state.json enabled false).
+func Off(id string) Request { return Request{ID: id, Kind: KindOff} }
+
+// On turns an off Mate on again.
+func On(id string) Request { return Request{ID: id, Kind: KindOn} }
 
 // HoldLocal leaves the server stopped on every wake until now+for, at most HoldLocalMax.
 func HoldLocal(id, reason string, now time.Time, d time.Duration) (Request, error) {
