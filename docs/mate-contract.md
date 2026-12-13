@@ -318,7 +318,7 @@ and asks nobody for versions:
   `package.json`), the live environment store readable. Exit 0, or 1 with the reason on stderr; it
   writes nothing.
 - `zcp capabilities --json` prints `{"contract":N,"capabilities":[…]}`, the same list `mate status`
-  reports; the release workflow signs it into zcp's manifest and the loader publishes the committed
+  reports; the release workflow writes it into zcp's `release.json` and the loader publishes the committed
   zcp's list in `state.json`.
 - `zcp work` is `zcp-work.service`: the side work `service start mate` ran beside the server (status
   file, the Mate's state watch, previews, pools, dev git, stand-up), without a server. It says
@@ -330,10 +330,13 @@ and asks nobody for versions:
 Without `state.json` the updater seam below still holds.
 
 **The crossing.** A linux/amd64 zcp built with the loader's files (`tools/fetch-loader-assets.sh`
-reads `internal/crossing/loader-version`) crosses from `update run`, `mate reconcile`, `mate fuse`
+fetches `mate-boot`, `mate-loader` and the loader release's `release.json` at
+`internal/crossing/loader-version`, that `release.json` by the sha256 in
+`internal/crossing/loader-release.sha256`) crosses from `update run`, `mate reconcile`, `mate fuse`
 and `init` through `zcp cross-loader`, which runs `zcp cross-loader run` in the transient unit
-`mate-cross`: it verifies `mate-boot` and `mate-loader` against their manifests under the carried
-root, waits out a transaction today's updater has in flight, writes `import.json` once (last-good
+`mate-cross`: it checks `mate-boot`'s and `mate-loader`'s size and sha256 against the carried
+`release.json` (integrity; nothing is signed), stages the three files for `mate-boot install --from`,
+waits out a transaction today's updater has in flight, writes `import.json` once (last-good
 zcp and Mate, rollback marks, dev pin, pending requests), runs `mate-boot install --from <dir>`
 (which enables the loader's units), then stops, disables, removes and masks `zcp-update.*` and
 `zcp-mate-fuse.*`, masks `zerops@mate` without stopping it (the loader drains it), points

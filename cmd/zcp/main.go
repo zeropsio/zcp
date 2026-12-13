@@ -19,7 +19,6 @@ import (
 	"github.com/zeropsio/zcp/cmd/zcp/analyze"
 	"github.com/zeropsio/zcp/internal/auth"
 	"github.com/zeropsio/zcp/internal/content"
-	"github.com/zeropsio/zcp/internal/crossing"
 	"github.com/zeropsio/zcp/internal/hq"
 	zcpinit "github.com/zeropsio/zcp/internal/init"
 	"github.com/zeropsio/zcp/internal/knowledge"
@@ -349,7 +348,7 @@ func runUpdate(args []string) int {
 		return 1
 	}
 
-	if err := checker.Take(ctx, info, binary, crossing.Carried().Root); err != nil {
+	if err := checker.Take(ctx, info, binary); err != nil {
 		log.Printf("update: %v", err)
 		return 1
 	}
@@ -555,7 +554,7 @@ func runServer(mcpStdout io.Writer, tel telemetry.Emitter) (*server.Server, erro
 	// In a Mate container the container restart is zcp's only update
 	// (docs/spec-mate.md MU-4), so serve makes no check of its own there.
 	if !rtInfo.MateEnabled && os.Getenv("ZCP_AUTO_UPDATE") != "0" {
-		go update.Once(ctx, server.Version, crossing.Carried().Root, os.Stderr)
+		go update.Once(ctx, server.Version, os.Stderr)
 	}
 
 	err = srv.Run(ctx, mcpStdout)

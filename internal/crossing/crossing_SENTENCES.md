@@ -1,6 +1,6 @@
 # The crossing to the release loader
 
-- CROSS-VERIFY — carried files that do not match their signed manifests, or manifests the carried root does not sign, are refused before anything is written or run. Breaks: a binary whose digest differs is installed.
+- CROSS-VERIFY — carried binaries whose size and sha256 are not the carried release.json's are refused before anything is written or run. Breaks: a binary whose digest differs is installed.
 - CROSS-ORDER — mate-boot install runs before any of today's units is touched, and the loader is woken last. Breaks: today's units are retired before the loader's are enabled.
 - CROSS-BOOTFAIL — a mate-boot install that fails leaves today's units untouched, so today's updater keeps the container. Breaks: the retirement runs after a failed install.
 - CROSS-SERVER — today's server unit is disabled and masked but never stopped; today's updater and keep job are stopped as they are disabled. Breaks: zerops@mate is stopped by the crossing, or the old timer keeps running.

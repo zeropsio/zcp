@@ -2,10 +2,7 @@ package crossing
 
 import (
 	"context"
-	"crypto/ed25519"
-	"crypto/rand"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -17,55 +14,24 @@ import (
 	"time"
 
 	"github.com/zeropsio/zcp/internal/loader"
-	"github.com/zeropsio/zcp/internal/trust"
+	"github.com/zeropsio/zcp/internal/release"
 )
 
-func sign(t *testing.T, v any, k ed25519.PrivateKey) []byte {
-	t.Helper()
-	b, err := trust.Canonical(v)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pub := k.Public().(ed25519.PublicKey)
-	env := trust.Envelope{Signed: b, Signatures: []trust.Sig{{KeyID: trust.KeyID(pub), Sig: base64.StdEncoding.EncodeToString(ed25519.Sign(k, b))}}}
-	out, err := json.Marshal(env)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return out
-}
-
-func key(t *testing.T) (ed25519.PublicKey, ed25519.PrivateKey) {
-	t.Helper()
-	pub, priv, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return pub, priv
-}
-
-func manifestFor(asset string, body []byte) trust.Manifest {
+func entry(asset string, body []byte) release.Asset {
 	s := sha256.Sum256(body)
-	return trust.Manifest{Type: "manifest", Repository: "zeropsio/mate-loader", Component: trust.RoleLoader, Version: "1.0.0", Channel: "stable",
-		OS: "linux", Arch: "amd64", Asset: asset, Size: int64(len(body)), SHA256: hex.EncodeToString(s[:])}
+	return release.Asset{Name: asset, OS: "linux", Arch: "amd64", Size: int64(len(body)), SHA256: hex.EncodeToString(s[:])}
 }
 
-// signedAssets are carried files signed by a throwaway root.
-func signedAssets(t *testing.T) Assets {
+// carriedAssets are the bootstrap, the loader and the release.json naming both.
+func carriedAssets(t *testing.T) Assets {
 	t.Helper()
-	rootPub, rootKey := key(t)
-	loaderPub, loaderKey := key(t)
-	root := trust.Root{Type: "root", Version: 1, Keys: map[string]string{}, Roles: map[string]trust.Role{}}
-	for role, pub := range map[string]ed25519.PublicKey{trust.RoleRoot: rootPub, trust.RoleLoader: loaderPub} {
-		root.Keys[trust.KeyID(pub)] = base64.StdEncoding.EncodeToString(pub)
-		root.Roles[role] = trust.Role{KeyIDs: []string{trust.KeyID(pub)}, Threshold: 1}
-	}
 	boot, ldr := []byte("#!boot"), []byte("loader binary")
-	return Assets{
-		Boot: boot, BootManifest: sign(t, manifestFor(BootAsset, boot), loaderKey),
-		Loader: ldr, LoaderManifest: sign(t, manifestFor(LoaderAsset, ldr), loaderKey),
-		Root: sign(t, root, rootKey), Repository: "zeropsio/mate-loader",
+	meta, err := json.Marshal(release.Release{Schema: 1, Repository: "zeropsio/mate-loader", Component: "loader", Version: "1.0.0", Channel: "stable",
+		Assets: []release.Asset{entry(BootAsset, boot), entry(LoaderAsset, ldr)}})
+	if err != nil {
+		t.Fatal(err)
 	}
+	return Assets{Boot: boot, Loader: ldr, Release: meta, Repository: "zeropsio/mate-loader"}
 }
 
 type world struct {
@@ -104,10 +70,10 @@ func seq() func() string {
 	return func() string { n++; return "id-" + string(rune('0'+n)) }
 }
 
-// witness: internal/crossing/crossing.go | if got := digest(f.body); got != m.SHA256 || int64(len(f.body)) != m.Size { → if got := digest(f.body); got == "" {
+// witness: internal/crossing/crossing.go | 		if err := entry.Check(f.body); err != nil { → 		if err := entry.Check(f.body); false && err != nil {
 func TestCross_CrossVerify_RefusesBeforeAnyEffect(t *testing.T) {
 	w := newWorld(t)
-	a := signedAssets(t)
+	a := carriedAssets(t)
 	a.Loader = []byte("another loader binary")
 	err := Cross(context.Background(), w.host, a, noOld, seq())
 	if err == nil || len(w.cmds) != 0 {
@@ -121,7 +87,7 @@ func TestCross_CrossVerify_RefusesBeforeAnyEffect(t *testing.T) {
 // witness: internal/crossing/crossing.go | if err := h.retire(ctx); err != nil { → if err := error(nil); err != nil {
 func TestCross_CrossOrder_InstallFirstWakeLast(t *testing.T) {
 	w := newWorld(t)
-	if err := Cross(context.Background(), w.host, signedAssets(t), noOld, seq()); err != nil {
+	if err := Cross(context.Background(), w.host, carriedAssets(t), noOld, seq()); err != nil {
 		t.Fatal(err)
 	}
 	if len(w.cmds) < 3 || w.cmds[0] != "mate-boot install --from "+w.host.StageDir || w.cmds[len(w.cmds)-1] != "systemctl start --no-block "+loader.WakeUnit {
@@ -136,7 +102,7 @@ func TestCross_CrossOrder_InstallFirstWakeLast(t *testing.T) {
 func TestCross_CrossBootfail_TodaysUnitsKept(t *testing.T) {
 	w := newWorld(t)
 	w.fail = "mate-boot install"
-	if err := Cross(context.Background(), w.host, signedAssets(t), noOld, seq()); err == nil {
+	if err := Cross(context.Background(), w.host, carriedAssets(t), noOld, seq()); err == nil {
 		t.Fatal("a failed mate-boot install crossed")
 	}
 	for _, c := range w.cmds {
@@ -149,7 +115,7 @@ func TestCross_CrossBootfail_TodaysUnitsKept(t *testing.T) {
 // witness: internal/crossing/crossing.go | 		if u == keepRunning { → 		if u == "" {
 func TestCross_CrossServer_MaskedNotStopped(t *testing.T) {
 	w := newWorld(t)
-	if err := Cross(context.Background(), w.host, signedAssets(t), noOld, seq()); err != nil {
+	if err := Cross(context.Background(), w.host, carriedAssets(t), noOld, seq()); err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{"systemctl disable zerops@mate.service", "systemctl mask zerops@mate.service", "systemctl disable --now zcp-update.timer", "systemctl disable --now zcp-update.service"} {
@@ -169,7 +135,7 @@ func TestCross_CrossMask_RegularFileRemovedFirst(t *testing.T) {
 	if err := os.WriteFile(unit, []byte("[Timer]\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := Cross(context.Background(), w.host, signedAssets(t), noOld, seq()); err != nil {
+	if err := Cross(context.Background(), w.host, carriedAssets(t), noOld, seq()); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Lstat(unit); err == nil {
@@ -197,7 +163,7 @@ func TestCross_CrossImport_CarriesAndKeeps(t *testing.T) {
 	}
 
 	w := newWorld(t)
-	if err := Cross(context.Background(), w.host, signedAssets(t), noOld, seq()); err != nil {
+	if err := Cross(context.Background(), w.host, carriedAssets(t), noOld, seq()); err != nil {
 		t.Fatal(err)
 	}
 	first, err := os.ReadFile(w.host.Store.ImportPath())
@@ -205,7 +171,7 @@ func TestCross_CrossImport_CarriesAndKeeps(t *testing.T) {
 		t.Fatal(err)
 	}
 	second := func() (Old, error) { return Old{MateVersion: "0.16.999"}, nil }
-	if err := Cross(context.Background(), w.host, signedAssets(t), second, seq()); err != nil {
+	if err := Cross(context.Background(), w.host, carriedAssets(t), second, seq()); err != nil {
 		t.Fatal(err)
 	}
 	if again, _ := os.ReadFile(w.host.Store.ImportPath()); string(again) != string(first) {
@@ -222,7 +188,7 @@ func TestCross_CrossDone_InstallAgainNoImport(t *testing.T) {
 	if err := os.WriteFile(w.host.Store.StatePath(), []byte(`{"schema":1}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := Cross(context.Background(), w.host, signedAssets(t), noOld, seq()); err != nil {
+	if err := Cross(context.Background(), w.host, carriedAssets(t), noOld, seq()); err != nil {
 		t.Fatal(err)
 	}
 	if len(w.cmds) == 0 || !strings.HasPrefix(w.cmds[0], "mate-boot install --from ") {
@@ -233,7 +199,7 @@ func TestCross_CrossDone_InstallAgainNoImport(t *testing.T) {
 	}
 }
 
-// witness: internal/crossing/crossing.go | if len(a.Boot) == 0 || len(a.Loader) == 0 || len(a.BootManifest) == 0 || len(a.LoaderManifest) == 0 || len(a.Root) == 0 { → if false {
+// witness: internal/crossing/crossing.go | 	if len(a.Boot) == 0 || len(a.Loader) == 0 || len(a.Release) == 0 { → 	if false {
 func TestVerify_CrossNoassets_ErrNoAssets(t *testing.T) {
 	if err := (Assets{}).Verify(); !errors.Is(err, ErrNoAssets) {
 		t.Fatalf("got %v, want ErrNoAssets", err)
@@ -255,7 +221,7 @@ func TestCross_CrossRelink_OldPathsPointAtTheLoadersLink(t *testing.T) {
 	if err := os.Symlink("versions/9.427.0", filepath.Join(home, ".zcp/zcp/last-good")); err != nil {
 		t.Fatal(err)
 	}
-	if err := Cross(context.Background(), w.host, signedAssets(t), noOld, seq()); err != nil {
+	if err := Cross(context.Background(), w.host, carriedAssets(t), noOld, seq()); err != nil {
 		t.Fatal(err)
 	}
 	for _, rel := range []string{".local/bin/zcp", ".zcp/zcp/last-good"} {
