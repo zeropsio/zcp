@@ -177,7 +177,7 @@ func TestPoolWake_LPDraftWake_ARunningPoolsUnrestoredLeaseIsBroughtBack(t *testi
 // lease's container, as an unpark does, and brings the lease back.
 // witness: internal/ops/pool_sleep.go | if verdict.container.Status == platform.SwarmContainerActive { → if true {
 // witness: internal/ops/pool_sleep.go | if _, err := verdict.rp.api.Start(ctx, rec.ContainerID, rec.Lease); err != nil { → if err := error(nil); err != nil {
-func TestPoolWake_LPDraftWake_ARunningPoolsParkedLeaseIsUnparked(t *testing.T) {
+func TestPoolWake_LPDraftWakeParked_ARunningPoolsParkedLeaseIsUnparked(t *testing.T) {
 	t.Parallel()
 	pf, _ := newPoolSleepFixture(t, "ACTIVE")
 	pf.swarm.containers[0].Status = platform.SwarmContainerStopped
