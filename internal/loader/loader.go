@@ -116,6 +116,13 @@ type State struct {
 	LastAskError string               `json:"lastAskError,omitempty"`
 	LastDiscover string               `json:"lastDiscovery,omitempty"`
 	Capabilities map[string][]string  `json:"capabilities,omitempty"`
+	Pin          *PinState            `json:"pin,omitempty"`
+}
+
+// PinState is a pin the loader holds (C2): no automatic update until Until.
+type PinState struct {
+	Reason string `json:"reason"`
+	Until  string `json:"until"`
 }
 
 // Receipt finds the receipt of request id.
@@ -172,4 +179,26 @@ func Wake(ctx context.Context) error {
 		return fmt.Errorf("wake the loader: %w: %s", err, out)
 	}
 	return nil
+}
+
+// MateContract reads the zcp-Mate contract number staged Mate version v declares in its package
+// (C11: versions/mate/<v>/package/package.json, field mate.contract).
+func (s Store) MateContract(v string) (int, error) {
+	path := filepath.Join(s.Dir, "versions", ComponentMate, v, "package", "package.json")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return 0, fmt.Errorf("mate contract: %w", err)
+	}
+	var pkg struct {
+		Mate struct {
+			Contract int `json:"contract"`
+		} `json:"mate"`
+	}
+	if err := json.Unmarshal(raw, &pkg); err != nil {
+		return 0, fmt.Errorf("mate contract: %s: %w", path, err)
+	}
+	if pkg.Mate.Contract == 0 {
+		return 0, fmt.Errorf("mate contract: %s declares none", path)
+	}
+	return pkg.Mate.Contract, nil
 }
