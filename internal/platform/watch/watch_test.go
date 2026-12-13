@@ -356,7 +356,7 @@ func (answerAll) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 // witness: internal/platform/watch/watch.go | backoff = cfg.MinBackoff → backoff = backoff
-// witness: internal/platform/watch/watch.go | err, backoff)) → nil, backoff))
+// witness: internal/platform/watch/watch.go | cfg.log(fmt.Sprintf("zerops push → _ = (fmt.Sprintf("zerops push
 func TestWatch_WBReset_ADeliveredConnectionRestartsTheBackoffAndEachEndIsJournaled(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
