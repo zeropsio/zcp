@@ -35,9 +35,10 @@ func carriedAssets(t *testing.T) Assets {
 }
 
 type world struct {
-	host Host
-	cmds []string
-	fail string // a command prefix that fails
+	host   Host
+	cmds   []string
+	fail   string // a command prefix that fails
+	noFold bool   // the loader's first run does not fold import.json
 }
 
 func newWorld(t *testing.T) *world {
@@ -53,14 +54,34 @@ func newWorld(t *testing.T) *world {
 			if w.fail != "" && strings.HasPrefix(c, w.fail) {
 				return errors.New("failed")
 			}
+			if strings.HasPrefix(c, "mate-boot install") && !w.noFold {
+				w.fold(t) // mate-boot install wakes the loader, whose first run folds the import
+			}
 			return nil
 		},
-		Log: func(string) {},
+		Log:        func(string) {},
+		ImportWait: 50 * time.Millisecond,
 	}
 	if err := os.MkdirAll(w.host.UnitDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return w
+}
+
+// fold is the loader's first run: state.json written, import.json folded and deleted.
+func (w *world) fold(t *testing.T) {
+	t.Helper()
+	if err := os.MkdirAll(w.host.Store.Dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(w.host.Store.StatePath(), []byte(`{"schema":1}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Remove(w.host.Store.ImportPath())
+}
+
+func index(cmds []string, prefix string) int {
+	return slices.IndexFunc(cmds, func(c string) bool { return strings.HasPrefix(c, prefix) })
 }
 
 func noOld() (Old, error) { return Old{MateVersion: "0.16.700", MatePath: "/m"}, nil }
@@ -85,30 +106,68 @@ func TestCross_CrossVerify_RefusesBeforeAnyEffect(t *testing.T) {
 }
 
 // witness: internal/crossing/crossing.go | if err := h.retire(ctx); err != nil { → if err := error(nil); err != nil {
-func TestCross_CrossOrder_InstallFirstWakeLast(t *testing.T) {
+func TestCross_CrossOrder_QuiesceImportInstallRetireWake(t *testing.T) {
 	w := newWorld(t)
 	if err := Cross(context.Background(), w.host, carriedAssets(t), noOld, seq()); err != nil {
 		t.Fatal(err)
 	}
-	if len(w.cmds) < 3 || w.cmds[0] != "mate-boot install --from "+w.host.StageDir || w.cmds[len(w.cmds)-1] != "systemctl start --no-block "+loader.WakeUnit {
-		t.Fatalf("commands %v, want mate-boot install first and the wake last", w.cmds)
+	stop, install, mask := index(w.cmds, "systemctl stop zcp-update.timer"), index(w.cmds, "mate-boot install --from "+w.host.StageDir), index(w.cmds, "systemctl mask")
+	if stop < 0 || install < stop || mask < install || w.cmds[len(w.cmds)-1] != "systemctl start --no-block "+loader.WakeUnit {
+		t.Fatalf("commands %v, want today's timer stopped, then mate-boot install, then the masks, the wake last", w.cmds)
 	}
 	if !slices.Contains(w.cmds, "systemctl mask zcp-update.timer") {
 		t.Fatalf("commands %v, want today's timer masked", w.cmds)
 	}
 }
 
-// witness: internal/crossing/crossing.go | return fmt.Errorf("cross: mate-boot install: %w", err) → _ = err
-func TestCross_CrossBootfail_TodaysUnitsKept(t *testing.T) {
+// witness: internal/crossing/crossing.go | 		h.undoImport(ctx) → 		_ = ctx
+func TestCross_CrossBootfail_TodaysUpdaterRunsAgain(t *testing.T) {
 	w := newWorld(t)
 	w.fail = "mate-boot install"
 	if err := Cross(context.Background(), w.host, carriedAssets(t), noOld, seq()); err == nil {
 		t.Fatal("a failed mate-boot install crossed")
 	}
-	for _, c := range w.cmds {
-		if strings.HasPrefix(c, "systemctl") {
-			t.Fatalf("commands %v: today's units were touched after a failed install", w.cmds)
-		}
+	if index(w.cmds, "systemctl disable") >= 0 || index(w.cmds, "systemctl mask") >= 0 {
+		t.Fatalf("commands %v: today's units were retired after a failed install", w.cmds)
+	}
+	if !slices.Contains(w.cmds, "systemctl start zcp-update.timer") {
+		t.Fatalf("commands %v, want today's timer started again", w.cmds)
+	}
+	if _, err := os.Stat(w.host.Store.ImportPath()); err == nil {
+		t.Fatal("import.json kept after a failed install: the next crossing would import a stale state")
+	}
+}
+
+// witness: internal/crossing/crossing.go | 			h.resume(ctx) → 			_ = ctx
+func TestCross_CrossQuiesce_RefusedImportResumesToday(t *testing.T) {
+	w := newWorld(t)
+	refused := func() (Old, error) { return Old{}, errors.New("today's updater is mid-transaction") }
+	if err := Cross(context.Background(), w.host, carriedAssets(t), refused, seq()); err == nil {
+		t.Fatal("a refused import crossed")
+	}
+	want := []string{"systemctl stop zcp-update.timer", "systemctl stop zcp-mate-fuse.timer", "systemctl start zcp-update.timer", "systemctl start zcp-mate-fuse.timer"}
+	if !slices.Equal(w.cmds, want) {
+		t.Fatalf("commands %v, want %v (stopped while the stores are read, started again, nothing installed)", w.cmds, want)
+	}
+}
+
+// witness: internal/crossing/crossing.go | 			return fmt.Errorf("cross: the loader has not folded import.json within %s; today's server stays enabled: run zcp cross-loader again (journalctl -u %s)", wait, loader.WakeUnit) → 			return nil
+func TestCross_CrossFold_ServerBootableUntilImported(t *testing.T) {
+	w := newWorld(t)
+	w.noFold = true
+	if err := Cross(context.Background(), w.host, carriedAssets(t), noOld, seq()); err == nil {
+		t.Fatal("crossed although the loader never folded the import")
+	}
+	if index(w.cmds, "systemctl disable") >= 0 || index(w.cmds, "systemctl mask") >= 0 {
+		t.Fatalf("commands %v: today's units retired before the loader folded the import", w.cmds)
+	}
+	w.fold(t)
+	w.cmds = nil
+	if err := Cross(context.Background(), w.host, carriedAssets(t), noOld, seq()); err != nil {
+		t.Fatalf("the next call, once folded: %v", err)
+	}
+	if !slices.Contains(w.cmds, "systemctl mask zerops@mate.service") {
+		t.Fatalf("commands %v, want the resumed crossing to retire today's server", w.cmds)
 	}
 }
 
@@ -163,17 +222,14 @@ func TestCross_CrossImport_CarriesAndKeeps(t *testing.T) {
 	}
 
 	w := newWorld(t)
-	if err := Cross(context.Background(), w.host, carriedAssets(t), noOld, seq()); err != nil {
-		t.Fatal(err)
-	}
+	w.noFold = true
+	_ = Cross(context.Background(), w.host, carriedAssets(t), noOld, seq())
 	first, err := os.ReadFile(w.host.Store.ImportPath())
 	if err != nil {
 		t.Fatal(err)
 	}
 	second := func() (Old, error) { return Old{MateVersion: "0.16.999"}, nil }
-	if err := Cross(context.Background(), w.host, carriedAssets(t), second, seq()); err != nil {
-		t.Fatal(err)
-	}
+	_ = Cross(context.Background(), w.host, carriedAssets(t), second, seq())
 	if again, _ := os.ReadFile(w.host.Store.ImportPath()); string(again) != string(first) {
 		t.Fatalf("a second call rewrote import.json: %s", again)
 	}
@@ -206,8 +262,8 @@ func TestVerify_CrossNoassets_ErrNoAssets(t *testing.T) {
 	}
 }
 
-// witness: internal/crossing/crossing.go | 	if err := h.relink(); err != nil { → 	if err := error(nil); err != nil {
-func TestCross_CrossRelink_OldPathsPointAtTheLoadersLink(t *testing.T) {
+// witness: internal/crossing/crossing.go | var OldZCPPaths = []string{".local/bin/zcp"} → var OldZCPPaths = []string{".local/bin/zcp", ".zcp/zcp/last-good"}
+func TestCross_CrossRelink_LocalBinOnlyLastGoodKept(t *testing.T) {
 	w := newWorld(t)
 	home := w.host.Home
 	for _, d := range []string{".local/bin", ".zcp/zcp/versions/9.427.0"} {
@@ -224,13 +280,11 @@ func TestCross_CrossRelink_OldPathsPointAtTheLoadersLink(t *testing.T) {
 	if err := Cross(context.Background(), w.host, carriedAssets(t), noOld, seq()); err != nil {
 		t.Fatal(err)
 	}
-	for _, rel := range []string{".local/bin/zcp", ".zcp/zcp/last-good"} {
-		if to, err := os.Readlink(filepath.Join(home, rel)); err != nil || to != "/usr/local/bin/zcp" {
-			t.Errorf("%s points at %q (%v), want /usr/local/bin/zcp", rel, to, err)
-		}
+	if to, err := os.Readlink(filepath.Join(home, ".local/bin/zcp")); err != nil || to != "/usr/local/bin/zcp" {
+		t.Errorf(".local/bin/zcp points at %q (%v), want /usr/local/bin/zcp", to, err)
 	}
-	if _, err := os.Lstat(filepath.Join(home, ".zcp/zcp/current")); err == nil {
-		t.Error("a path that did not exist was created")
+	if to, err := os.Readlink(filepath.Join(home, ".zcp/zcp/last-good")); err != nil || to != "versions/9.427.0" {
+		t.Errorf("last-good points at %q (%v), want its version directory kept (last-good/zcp must still resolve)", to, err)
 	}
 }
 
