@@ -8,3 +8,4 @@
 - CROSS-IMPORT — today's committed versions, rollback marks, dev pin and pending requests reach import.json, and an import.json already there is kept. Breaks: a rollback mark is lost, or a second call rewrites the import with new request ids.
 - CROSS-DONE — a container whose state.json exists is not crossed again. Breaks: a crossed container runs mate-boot and masks again.
 - CROSS-NOASSETS — a zcp built without the files to cross with refuses with ErrNoAssets. Breaks: an empty asset set passes verification.
+- CROSS-RELINK — after the units are retired, each of ~/.local/bin/zcp, ~/.zcp/zcp/last-good and ~/.zcp/zcp/current that exists points at /usr/local/bin/zcp; an absent one stays absent. Breaks: a shell's PATH picks an old zcp after the crossing.

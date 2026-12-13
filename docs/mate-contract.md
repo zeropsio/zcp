@@ -329,6 +329,18 @@ and asks nobody for versions:
 
 Without `state.json` the updater seam below still holds.
 
+**The crossing.** A linux/amd64 zcp built with the loader's files (`tools/fetch-loader-assets.sh`
+reads `internal/crossing/loader-version`) crosses from `update run`, `mate reconcile`, `mate fuse`
+and `init` through `zcp cross-loader`, which runs `zcp cross-loader run` in the transient unit
+`mate-cross`: it verifies `mate-boot` and `mate-loader` against their manifests under the carried
+root, waits out a transaction today's updater has in flight, writes `import.json` once (last-good
+zcp and Mate, rollback marks, dev pin, pending requests), runs `mate-boot install --from <dir>`
+(which enables the loader's units), then stops, disables, removes and masks `zcp-update.*` and
+`zcp-mate-fuse.*`, masks `zerops@mate` without stopping it (the loader drains it), points
+`~/.local/bin/zcp`, `~/.zcp/zcp/last-good` and `~/.zcp/zcp/current` (those present) at
+`/usr/local/bin/zcp` and wakes the loader. A zcp without the files, files that do not verify or a
+step that fails before the units are retired leave today's updater running.
+
 ## The updater seam
 
 zcp updates zcp and the Mate in place with one unit, `zcp-update.service` (`docs/spec-mate.md`

@@ -184,8 +184,12 @@ type Host struct {
 	Store    loader.Store
 	UnitDir  string
 	StageDir string
-	Run      func(ctx context.Context, name string, args ...string) error
-	Log      func(string)
+	// Home is the Mate user's home, whose old zcp paths are pointed at ZCPLink.
+	Home string
+	// ZCPLink is the loader's link to the committed zcp (/usr/local/bin/zcp).
+	ZCPLink string
+	Run     func(ctx context.Context, name string, args ...string) error
+	Log     func(string)
 }
 
 // Cross runs the crossing's steps in order; a step that fails stops it with today's units still
@@ -209,6 +213,9 @@ func Cross(ctx context.Context, h Host, a Assets, old func() (Old, error), newID
 		return fmt.Errorf("cross: mate-boot install: %w", err)
 	}
 	if err := h.retire(ctx); err != nil {
+		return err
+	}
+	if err := h.relink(); err != nil {
 		return err
 	}
 	if err := h.Run(ctx, "systemctl", "start", "--no-block", loader.WakeUnit); err != nil {
@@ -292,6 +299,47 @@ func (h Host) retire(ctx context.Context) error {
 	}
 	if err := h.Run(ctx, "systemctl", "daemon-reload"); err != nil {
 		return fmt.Errorf("cross: daemon-reload: %w", err)
+	}
+	return nil
+}
+
+// OldZCPPaths are where today's zcp lives under the Mate user's home: each one present is pointed
+// at the loader's link, so no PATH order picks an old zcp (C13).
+var OldZCPPaths = []string{".local/bin/zcp", ".zcp/zcp/last-good", ".zcp/zcp/current"}
+
+func (h Host) relink() error {
+	for _, rel := range OldZCPPaths {
+		p := filepath.Join(h.Home, rel)
+		fi, err := os.Lstat(p)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("cross: %w", err)
+		}
+		if fi.Mode()&os.ModeSymlink != 0 {
+			if to, err := os.Readlink(p); err == nil && to == h.ZCPLink {
+				continue
+			}
+		}
+		if fi.IsDir() {
+			// A real directory is no zcp of today's; leave it.
+			continue
+		}
+		tmp := p + ".cross-tmp"
+		_ = os.Remove(tmp)
+		if err := os.Symlink(h.ZCPLink, tmp); err != nil {
+			return fmt.Errorf("cross: relink %s: %w", p, err)
+		}
+		if parent, err := os.Stat(filepath.Dir(p)); err == nil {
+			if st, ok := ownerOf(parent); ok {
+				_ = os.Lchown(tmp, st.uid, st.gid)
+			}
+		}
+		if err := os.Rename(tmp, p); err != nil {
+			_ = os.Remove(tmp)
+			return fmt.Errorf("cross: relink %s: %w", p, err)
+		}
 	}
 	return nil
 }

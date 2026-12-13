@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/zeropsio/zcp/internal/loader"
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/runtime"
 )
@@ -14,6 +15,9 @@ import (
 // mateUnitFilePath is where `zsc unit create` lands the unit. Package-level so
 // tests can point the existence check at a temp path instead of /usr/lib.
 var mateUnitFilePath = mate.UnitFilePath
+
+// loaderOwns says whether the release loader owns this container (its state.json exists).
+var loaderOwns = func() bool { return loader.Container().Crossed() }
 
 // mateUnitFileExists reports whether a previous `zcp init` registered the
 // unit — the same check ensureMateUnit uses to tell "already registered" from
@@ -40,6 +44,14 @@ func mateUnitFileExists() bool {
 // The step is BEST-EFFORT (see step.degraded): `zcp init` is a run.init
 // command, so a container with a stubborn unit must still start.
 func reconcileMate(_ string, rt runtime.Info) error {
+	if loaderOwns() {
+		// The release loader owns the Mate's units (its own, today's masked): init only refreshes
+		// the environment the Mate reads at launch.
+		if !rt.MateEnabled || rt.ProjectID == "" {
+			return nil
+		}
+		return writeMateEnv(rt)
+	}
 	if !rt.MateEnabled {
 		return disableMate()
 	}

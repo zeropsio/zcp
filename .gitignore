@@ -1,4 +1,6 @@
 # Build artifacts
+/internal/crossing/assets/*
+!/internal/crossing/assets/.gitkeep
 bin/
 builds/
 /zcp

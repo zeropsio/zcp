@@ -61,6 +61,13 @@ func ResetLeaseCheckTimeout()              { leaseCheckTimeout = defaultLeaseChe
 func SetMateUnitFilePath(path string) { mateUnitFilePath = path }
 func ResetMateUnitFilePath()          { mateUnitFilePath = mate.UnitFilePath }
 
+// SetLoaderOwns replaces the check whether the release loader owns this container.
+func SetLoaderOwns(fn func() bool) func() {
+	prev := loaderOwns
+	loaderOwns = fn
+	return func() { loaderOwns = prev }
+}
+
 // RegisteredAdapterNames lists the container adapters `zcp init` dispatches,
 // in dispatch order.
 func RegisteredAdapterNames() []string {
