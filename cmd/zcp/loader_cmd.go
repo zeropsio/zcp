@@ -446,7 +446,7 @@ func loaderMateStatus(result mateStatusResult, st loader.State, err error) mateS
 // Mate and no attempt failed to start one), not today's boot file, which no loader-run server writes. A
 // "stopped" in the link file is the drain of a server the loader replaced, so it is not read.
 func loaderStage(flag bool, st loader.State, err error, link, reason string) (mate.Stage, string) {
-	up := err == nil && st.Committed[loader.ComponentMate].Version != "" && st.Phase != loader.PhaseStarting
+	up := err == nil && st.Serving != nil && *st.Serving != ""
 	if reason == linkReasonStopped {
 		link, reason = "", ""
 	}

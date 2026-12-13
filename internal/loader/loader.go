@@ -113,6 +113,8 @@ type State struct {
 	Receipts     []Receipt           `json:"requests"` // newest last
 	Capabilities map[string][]string `json:"capabilities,omitempty"`
 	Pin          *PinState           `json:"pin"`
+	// Serving is the Mate version a ready server serves, null while none does (C2, the value C6 sends).
+	Serving *string `json:"serving"`
 	// Enabled is false after an off request (C2 rev 7); absent is on.
 	Enabled *bool `json:"enabled,omitempty"`
 }
