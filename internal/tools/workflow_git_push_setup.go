@@ -54,9 +54,15 @@ func validateRemoteURL(remote string) error {
 	}
 	u, err := url.ParseRequestURI(remote)
 	if err != nil {
+		// url.Error quotes the raw address, so only its cause is said, beside
+		// the address with any credential masked.
+		cause := err
+		if urlErr := (*url.Error)(nil); errors.As(err, &urlErr) {
+			cause = urlErr.Err
+		}
 		return platform.NewPlatformError(
 			platform.ErrInvalidParameter,
-			fmt.Sprintf("remoteUrl %q is not a valid git remote: %v", remote, err),
+			fmt.Sprintf("remoteUrl %q is not a valid git remote: %v", topology.RedactRepoURLCredentials(remote), cause),
 			"Pass a fully-qualified URL (https://github.com/owner/repo) or scp-form SSH remote (git@github.com:owner/repo)",
 		)
 	}

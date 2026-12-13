@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -266,8 +267,18 @@ func TestMirrorPass_HWMirrorUnread_KeepsTheMirrorTold(t *testing.T) {
 	if told := workflow.ReadHQRepoTold(stateDir, app, "appdev"); told.Mirror != "owner/appdev" {
 		t.Errorf("an unread list of repositories forgot the mirror told: %+v", told)
 	}
-	hqMirrorPass(t.Context(), stateDir, hq.Client{}, stateOf(`[{"name":"appdev"}]`), nil, false)
-	if told := workflow.ReadHQRepoTold(stateDir, app, "appdev"); told.Mirror != "" {
-		t.Errorf("a list read without the mirror kept it told: %+v", told)
+	// Told mirrored, the state no longer names it github: its remote, now
+	// none, is read and the stop said once.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"repos":[{"name":"appdev","remote":null}]}`)
+	}))
+	t.Cleanup(srv.Close)
+	hqc, err := hq.Open(srv.Client(), hq.Identity{Origin: srv.URL, Key: "unit-key", ProjectID: "p1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := hqMirrorPass(t.Context(), stateDir, hqc, stateOf(`[{"name":"appdev"}]`), nil, false)
+	if told := workflow.ReadHQRepoTold(stateDir, app, "appdev"); told.Mirror != "" || len(lines) != 1 || !strings.Contains(lines[0], "HQ no longer mirrors it to GitHub (owner/appdev)") {
+		t.Errorf("a list read without the mirror kept it told or said %q: %+v", lines, told)
 	}
 }

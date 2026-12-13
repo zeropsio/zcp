@@ -47,7 +47,11 @@ func TestRedactRepoURLCredentials(t *testing.T) {
 		{"http embedded", "http://user:tok@github.com/owner/repo", "http://***@github.com/owner/repo"},
 		{"clean https unchanged", "https://github.com/owner/repo.git", "https://github.com/owner/repo.git"},
 		{"scp-form unchanged (host login, not secret)", "git@github.com:owner/repo.git", "git@github.com:owner/repo.git"},
-		{"ssh scheme unchanged", "ssh://git@github.com/owner/repo", "ssh://git@github.com/owner/repo"},
+		{"ssh user and token", "ssh://user:token@github.com/owner/repo", "ssh://***@github.com/owner/repo"},
+		{"ssh login masked too", "ssh://git@github.com/owner/repo", "ssh://***@github.com/owner/repo"},
+		{"git+ssh with port", "git+ssh://user:token@host:2222/owner/repo", "git+ssh://***@host:2222/owner/repo"},
+		{"unparseable still masked", "https://user:token@github.com/owner/%zz", "https://***@github.com/owner/%zz"},
+		{"@ in the path only unchanged", "https://github.com/owner/repo@v1", "https://github.com/owner/repo@v1"},
 		{"empty unchanged", "", ""},
 		{"garbage unchanged", "not a url", "not a url"},
 	}

@@ -126,7 +126,7 @@ func mirrorAnswerOf(req ops.MirrorRequest, repos []hq.AppRepo) (mirrorAnswer, er
 			fmt.Sprintf("The application in HQ has no repository %q, so nothing was asked", req.Repo),
 			"repo is a repository of the application in HQ, by its name: "+have+".")
 	}
-	if remote := repos[i].Remote; remote != nil && remote.InvalidSince == "" && remote.Via == hq.RemoteViaApp {
+	if remote := repos[i].Remote; remote.Mirrored() {
 		return mirrorAnswer{
 			Connected: &mirrorConnected{Mirror: ops.MirrorConnection{Repo: req.Repo, URL: remote.URL}},
 			NextActions: fmt.Sprintf("Nothing was asked: %s already has a remote in HQ, %s. If the person asked to connect it, tell them so in one sentence; "+

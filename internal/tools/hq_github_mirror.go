@@ -32,10 +32,11 @@ const realignBranch = "realign-github"
 // mirror (workflow.TellHQRepo) — that HQ mirrors it to GitHub now, and the
 // command to realign divergent branches — each said once, and forgotten
 // once it no longer holds. The Mate's state names a repository's origin
-// `github` exactly when the organisation's app connects its remote, so the
+// `github` when the organisation's app connects its remote, so the
 // application's repositories with their remotes (GET /api/apps/:appId/repos)
-// are read only while the state names one so; a read HQ does not answer says
-// nothing, and the next pass reads again. read reads a plain pair's
+// are read only while the state names one so or the agent was told one is
+// mirrored, which a stopped mirror's line then corrects; a read HQ does not
+// answer says nothing, and the next pass reads again. read reads a plain pair's
 // checkout, once per repository, for words that would switch its branch
 // (repoRoute.readingCopy). again is develop's start, which says a standing
 // divergence with its realignment again (tellMirror).
@@ -60,13 +61,13 @@ func hqMirrorPass(ctx context.Context, stateDir string, hqc hq.Client, state hq.
 	repos := hqChangeRepos(stateDir, app, hqChanges(stateDir))
 	var listing []string
 	for _, repo := range repos {
-		if mirrored[repo] {
+		told := workflow.ReadHQRepoTold(stateDir, app, repo)
+		switch {
+		case mirrored[repo], told.Mirror != "":
+			// Named github, or told mirrored: its remote says which it is
+			// now, and a mirror that stopped is said once.
 			listing = append(listing, repo)
-			continue
-		}
-		// No longer mirrored, as the state says without a read: forgotten,
-		// so a mirror connected again is said again.
-		if workflow.ReadHQRepoTold(stateDir, app, repo) != (workflow.HQRepoTold{}) {
+		case told != (workflow.HQRepoTold{}):
 			_ = workflow.TellHQRepo(stateDir, app, repo, func(told *workflow.HQRepoTold) error {
 				*told = workflow.HQRepoTold{}
 				return nil
@@ -88,10 +89,8 @@ func hqMirrorPass(ctx context.Context, stateDir string, hqc hq.Client, state hq.
 	}
 	var lines []string
 	for _, repo := range listing {
-		remote, ok := remotes[repo]
-		if !ok {
-			continue
-		}
+		// A repository HQ no longer lists has no remote.
+		remote := remotes[repo]
 		route := repoDevHost(stateDir, app, repo).readingCopy(read, repo)
 		for _, line := range tellMirror(stateDir, hqc, app, repo, remote, mergeGuidanceOf(hq.HeardState(state)), route, again) {
 			lines = append(lines, fmt.Sprintf("repository %q: %s", repo, line))
@@ -101,8 +100,9 @@ func hqMirrorPass(ctx context.Context, stateDir string, hqc hq.Client, state hq.
 }
 
 // tellMirror is what the agent is told now of repo's remote: that HQ mirrors
-// it to GitHub, when the organisation's app connects it and the agent was
-// not told so of that GitHub repository; that GitHub and HQ diverged, when
+// it to GitHub, when it is mirrored (RepoRemote.Mirrored) and the agent was
+// not told so of that GitHub repository; that HQ no longer mirrors it, when
+// the agent was told it does and it is not; that GitHub and HQ diverged, when
 // the agent still needs its realignment command. A notice that supplies the
 // command records it in the same hold. route is where repo's git runs.
 // again (develop's start) says a standing divergence with its command once
@@ -110,13 +110,16 @@ func hqMirrorPass(ctx context.Context, stateDir string, hqc hq.Client, state hq.
 // reached, and the person asking to bring the mains in step needs it then.
 func tellMirror(stateDir string, hqc hq.Client, app, repo string, remote *hq.RepoRemote, guide mergeGuidance, route repoRoute, again bool) []string {
 	now := workflow.HQRepoTold{}
-	if remote != nil && remote.Via == hq.RemoteViaApp {
+	if remote.Mirrored() {
 		now = workflow.HQRepoTold{Mirror: gitHubRepoName(remote.URL), DivergedSince: remote.DivergedSince}
 	}
 	var lines []string
 	_ = workflow.TellHQRepo(stateDir, app, repo, func(told *workflow.HQRepoTold) error {
-		if now.Mirror != "" && now.Mirror != told.Mirror {
+		switch {
+		case now.Mirror != "" && now.Mirror != told.Mirror:
 			lines = append(lines, mirroredWords(now.Mirror))
+		case now.Mirror == "" && told.Mirror != "":
+			lines = append(lines, stoppedWords(told.Mirror, remote))
 		}
 		if now.DivergedSince != "" && (now.DivergedSince != told.DivergedSince || again) {
 			line, offered := divergedWords(hqc, app, repo, route, remote.URL, now.DivergedSince, guide)
@@ -142,6 +145,24 @@ func mirroredWords(name string) string {
 		"Drop any note of your own that says to push to GitHub or to sync it after a merge — HQ pushes `main` to GitHub's default branch itself, "+
 		"puts each open change's branch there and opens its pull request, and a merged change reaches GitHub as that pull request, squash-merged there. "+
 		"Work still goes on a branch of your own, pushed to origin, its change opened with open-change.", name)
+}
+
+// stoppedWords is the pass's line for a repository the agent was told HQ
+// mirrors to name on GitHub, whose remote is no mirror now: why, as HQ reads
+// it, and who brings it back.
+func stoppedWords(name string, remote *hq.RepoRemote) string {
+	why := "its GitHub remote was disconnected"
+	switch {
+	case remote == nil || remote.Via != hq.RemoteViaApp:
+	case remote.GitHubState == hq.GitHubArchived:
+		why = "the repository is archived on GitHub"
+	case remote.GitHubState == hq.GitHubGone:
+		why = "GitHub no longer gives HQ the repository (deleted, moved or out of the GitHub app's reach)"
+	default:
+		why = "HQ cannot use its GitHub remote since " + remote.InvalidSince
+	}
+	return fmt.Sprintf("HQ no longer mirrors it to GitHub (%s): %s; a person unarchives it on GitHub or reconnects it in Mate. "+
+		"Until then nothing reaches GitHub: keep pushing to origin, never to GitHub.", name, why)
 }
 
 // divergedWords is the pass's line for a repository whose GitHub default

@@ -68,6 +68,15 @@ func TestHQPass_GitHubMirror_SaidOnceWhenHQMirrorsTheRepository(t *testing.T) {
 			if again := lab.passReport(); strings.Contains(again, "mirrors it to GitHub") {
 				t.Errorf("the next pass says it again:\n%s", again)
 			}
+			// Disconnected, so the state no longer names it github: the
+			// pass still says once that the mirror stopped.
+			lab.hq.keepOn(hq.RepoOrigin{URL: flipOnGitHub.URL, Mode: hq.OriginFollowed})
+			if stopped := lab.passReport(); !strings.Contains(stopped, "HQ no longer mirrors it to GitHub (lukaspitter-x/flip)") {
+				t.Errorf("a stopped mirror is not said:\n%s", stopped)
+			}
+			if after := lab.passReport(); strings.Contains(after, "mirrors it to GitHub") {
+				t.Errorf("the next pass says the mirror again:\n%s", after)
+			}
 		})
 	}
 }
@@ -219,12 +228,14 @@ func TestTellMirror_DGRealign_OffersTheCommandWhenTheCopyFrees(t *testing.T) {
 	app := &hq.RepoRemote{URL: "https://github.com/acme/app.git", Via: hq.RemoteViaApp}
 	diverged := &hq.RepoRemote{URL: app.URL, Via: hq.RemoteViaApp, DivergedSince: "2026-10-28T10:00:00.000Z"}
 	token := &hq.RepoRemote{URL: app.URL, Via: hq.RemoteViaToken}
+	archived := &hq.RepoRemote{URL: app.URL, Via: hq.RemoteViaApp, InvalidSince: "2026-12-13T03:00:00.000Z", GitHubState: hq.GitHubArchived}
 	steps := []struct {
 		name        string
 		remote      *hq.RepoRemote
 		route       repoRoute
 		wantLines   int
 		wantCommand bool
+		wantSaid    string
 	}{
 		{name: "the app connects it", remote: app, wantLines: 1},
 		{name: "the same mirror", remote: app},
@@ -232,7 +243,10 @@ func TestTellMirror_DGRealign_OffersTheCommandWhenTheCopyFrees(t *testing.T) {
 		{name: "the copy frees", remote: diverged, route: plannedRoute(handedOverCopy()), wantLines: 1, wantCommand: true},
 		{name: "the command was already offered", remote: diverged, route: plannedRoute(handedOverCopy())},
 		{name: "in step again", remote: app},
-		{name: "a token's remote", remote: token},
+		{name: "archived on GitHub", remote: archived, wantLines: 1, wantSaid: "HQ no longer mirrors it to GitHub (acme/app): the repository is archived on GitHub; a person unarchives it on GitHub or reconnects it in Mate"},
+		{name: "still archived", remote: archived},
+		{name: "live again", remote: app, wantLines: 1, wantSaid: "HQ mirrors it to GitHub now (acme/app)"},
+		{name: "a token's remote", remote: token, wantLines: 1, wantSaid: "HQ no longer mirrors it to GitHub (acme/app): its GitHub remote was disconnected"},
 		{name: "no remote", remote: nil},
 		{name: "the app connects it again", remote: app, wantLines: 1},
 	}
@@ -240,7 +254,7 @@ func TestTellMirror_DGRealign_OffersTheCommandWhenTheCopyFrees(t *testing.T) {
 	for _, step := range steps {
 		lines := tellMirror(stateDir, hqc, labApp, "appdev", step.remote, mergeGuidance{known: true}, step.route, false)
 		offered := strings.Contains(strings.Join(lines, "\n"), command)
-		if len(lines) != step.wantLines || offered != step.wantCommand {
+		if len(lines) != step.wantLines || offered != step.wantCommand || !strings.Contains(strings.Join(lines, "\n"), step.wantSaid) {
 			t.Fatalf("%s: said %q, want %d lines with command = %v", step.name, lines, step.wantLines, step.wantCommand)
 		}
 		t.Logf("%s: lines = %d, realignment command = %v", step.name, len(lines), offered)

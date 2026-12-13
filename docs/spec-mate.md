@@ -4141,8 +4141,12 @@ crosses the conversation.
   pull request. The repository pass, in its changes' turn, says once per repository it turns to
   (`hqMirrorPass`): that HQ mirrors it to GitHub now (owner/name) and alone pushes there, the
   checkout's origin staying its repository in HQ, and to drop any note that says to push to GitHub
-  or to sync it, when the remote is the app's and the agent was not told so of that GitHub
-  repository. While the remote reads `divergedSince`, the pass offers the realignment command once
+  or to sync it, when the remote is mirrored — the app's and not `invalidSince` — and the agent was
+  not told so of that GitHub repository. When a mirror the agent was told of stops — the remote
+  reads `invalidSince` (`githubState` `archived` or `gone`, or refused), goes through a token, or is
+  gone — the pass says once that HQ no longer mirrors it, why, and that a person unarchives it on
+  GitHub or reconnects it in Mate; mirrored again, it is said again. `zerops_mirror` reads the same
+  answer (`hq.RepoRemote.Mirrored`). While the remote reads `divergedSince`, the pass offers the realignment command once
   per divergence, and develop's start offers it again while the divergence stands, since an agent the
   first offer never reached — it started develop before the connect — has no other way to it. A
   notice that withholds the command repeats on subsequent passes until the command can be given. The realignment is one change (protocol *Realignment*) on a branch
@@ -4161,11 +4165,11 @@ crosses the conversation.
   Mate, HQ squash-merges its pull request on GitHub and moves `main` onto that squash. Never a
   force, never a rebase. The pass records the mirror notice and the offer of the realignment command
   per repository (`<stateDir>/hq/repos/<appId>/<repo>.json`, 0600), in the same `workflow.TellHQRepo`
-  hold that decides what to say. It forgets a mirror the state no longer names and clears the
-  divergence when the remote is in step again. A reconnected mirror gets a new notice and a later
+  hold that decides what to say. It clears the divergence when the remote is in step again. A reconnected mirror gets a new notice and a later
   divergence is eligible for its own command. The application's repositories with their remotes
   (`GET /api/apps/:appId/repos`, which a Mate reads with its project key via `hq.Client.AppRepos`)
-  are read only while the state names a repository the pass turns to `github`. If the read goes
+  are read only while the state names a repository the pass turns to `github` or the agent was told
+  it is mirrored. If the read goes
   unanswered, the pass says nothing and reads again on the next pass.
   zcp `TestHQPass_GitHubMirror_SaidOnceWhenHQMirrorsTheRepository`,
   `TestHQPass_GitHubMirror_DivergenceSaidOnceWithTheRealignment`,

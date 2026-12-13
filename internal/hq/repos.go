@@ -28,6 +28,24 @@ type RepoRemote struct {
 	// InvalidSince is when HQ found the remote unusable (its GitHub app was
 	// forgotten, say), "" while it is valid.
 	InvalidSince string `json:"invalidSince,omitempty"`
+	// GitHubState is GitHub's last answer about an app remote's repository:
+	// present, archived or gone (deleted, moved or out of the app's reach);
+	// "" when HQ names none.
+	GitHubState string `json:"githubState,omitempty"`
+}
+
+// The GitHub states HQ names an app remote's repository by that keep it
+// invalid until GitHub finds it present again.
+const (
+	GitHubArchived = "archived"
+	GitHubGone     = "gone"
+)
+
+// Mirrored is whether HQ mirrors the repository to GitHub now: its remote
+// goes through the organisation's GitHub app and HQ has not found it
+// unusable. The one answer every reader of a mirror asks.
+func (r *RepoRemote) Mirrored() bool {
+	return r != nil && r.Via == RemoteViaApp && r.InvalidSince == ""
 }
 
 // The ways HQ reaches a repository's remote. Through the organisation's
