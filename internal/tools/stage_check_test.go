@@ -225,7 +225,12 @@ func TestMateDeploy_MDCheckOwnName_ALeftoverBeingDeletedNeverHoldsTheNextCheck(t
 	rig, client := stageCheckRig(t, statusActive)
 	dying := platform.ServiceStack{ID: "svc-old", Name: "webpool3chk", Status: platform.ServiceStatusServiceDeleting}
 	client.WithServices(append(mustServices(t, client), dying)).
-		WithServiceEnv("svc-old", []platform.ServiceEnvVar{{Key: "ZCP_STAGE_CHECK", Content: "webpool-3"}})
+		WithServiceEnv("svc-old", []platform.ServiceEnvVar{{Key: "ZCP_STAGE_CHECK", Content: "webpool-3"}}).
+		WithAppVersionEvents([]platform.AppVersionEvent{
+			{ID: "av-stage", ProjectID: "proj-1", ServiceStackID: "svc-stage", Status: statusActive, Sequence: 1},
+			{ID: "av-old", ProjectID: "proj-1", ServiceStackID: "svc-old", Status: statusActive, Sequence: 1},
+			{ID: "av-chk", ProjectID: "proj-1", ServiceStackID: "svc-chk", Status: statusActive, Sequence: 1},
+		})
 	result, text := stageCheck(t, rig, client, &leaseSSH{}, map[string]any{"sourceService": "webpool-3", "targetService": "appstage", "check": true})
 	if result.IsError {
 		t.Fatalf("a check while the lease's last one is still being deleted is refused: %s", text)
