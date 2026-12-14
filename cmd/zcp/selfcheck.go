@@ -17,6 +17,9 @@ type selfcheckDeps struct {
 	envStore func() error
 }
 
+// errLiveEnv marks any failure to read the live environment store: the container's, never the binary's.
+var errLiveEnv = errors.New("live environment store")
+
 func liveSelfcheckDeps() selfcheckDeps {
 	return selfcheckDeps{
 		state: loader.Container().ReadState,
@@ -36,7 +39,7 @@ func mateSelfcheck(d selfcheckDeps) error {
 		return err
 	}
 	if err := d.envStore(); err != nil {
-		return fmt.Errorf("live environment store: %w", err)
+		return fmt.Errorf("%w: %w", errLiveEnv, err)
 	}
 	return nil
 }
@@ -50,7 +53,8 @@ func runSelfcheckCmd(args []string, stderr io.Writer, d selfcheckDeps) int {
 		fmt.Fprintf(stderr, "selfcheck: %v\n", err)
 		// a file that does not read is the environment's failure, not this binary's (EX_TEMPFAIL): the
 		// loader never marks a good release bad for it (review 12-13)
-		if pe := (*fs.PathError)(nil); errors.As(err, &pe) {
+		// the live store that does not decode is the platform's too (review 12-14)
+		if pe := (*fs.PathError)(nil); errors.As(err, &pe) || errors.Is(err, errLiveEnv) {
 			return 75
 		}
 		return 1
