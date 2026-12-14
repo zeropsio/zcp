@@ -40,8 +40,8 @@ func TestSelfcheck_SckUncrossed_Fails(t *testing.T) {
 func TestSelfcheck_SckEnv_Fails(t *testing.T) {
 	d := passingSelfcheck()
 	d.envStore = func() error { return errors.New("permission denied") }
-	if code, msg := selfcheckRun(d); code != 1 || !strings.Contains(msg, "permission denied") {
-		t.Fatalf("got %d %q, want 1 with the store error", code, msg)
+	if code, msg := selfcheckRun(d); code != 75 || !strings.Contains(msg, "permission denied") {
+		t.Fatalf("got %d %q, want 75 with the store error", code, msg)
 	}
 }
 
@@ -59,5 +59,15 @@ func TestSelfcheck_SckUnreadable_Exits75(t *testing.T) {
 	d.envStore = func() error { return &fs.PathError{Op: "open", Path: "/run/mate/env", Err: fs.ErrPermission} }
 	if code, _ := selfcheckRun(d); code != 75 {
 		t.Fatalf("got %d, want 75 (EX_TEMPFAIL) for a file that does not read", code)
+	}
+}
+
+// R-ID: review 12-14 (a live store that does not decode is the environment's)
+// witness: cmd/zcp/selfcheck.go | 		if pe := (*fs.PathError)(nil); errors.As(err, &pe) || errors.Is(err, errLiveEnv) { → 		if pe := (*fs.PathError)(nil); errors.As(err, &pe) {
+func TestSelfcheck_SckUndecodable_Exits75(t *testing.T) {
+	d := passingSelfcheck()
+	d.envStore = func() error { return errors.New("live env store: unexpected end of JSON input") }
+	if code, _ := selfcheckRun(d); code != 75 {
+		t.Fatalf("got %d, want 75 (EX_TEMPFAIL) for a store that does not decode", code)
 	}
 }
