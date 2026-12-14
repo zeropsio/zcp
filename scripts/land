@@ -12,7 +12,10 @@
 #
 # A clone whose git config sets `land.requireBranch` (an extended regex) lands only a branch whose
 # name matches it, and its .githooks/pre-push lets main move only through this command (the
-# command exports ZCP_LAND_SHA for its own push). Unset, neither rule applies.
+# command exports ZCP_LAND_SHA for its own push). The clone's owner sets it where several people or
+# agents land from one machine: this command is then main's one writer, so every change reaches main
+# gated and one at a time, and a raw push, which skips the gate and races another landing, is
+# refused. Unset, neither rule applies.
 #
 # A held lock is waited on until its holder exits; a dead holder's lock is taken over; a moved main
 # is rebased onto and pushed again, not gated again. The lock is a directory in the git common dir

@@ -1,5 +1,6 @@
 #!/bin/bash
-# Pre-push hook: in a clone that sets land.requireBranch, main moves only through scripts/land;
+# Pre-push hook: in a clone that sets land.requireBranch, main moves only through scripts/land, its
+# one writer, so every change reaches main gated and one at a time (scripts/land says who sets it);
 # then the static witness and drop-trailer checks per pushed range. No tests run. Native lint
 # runs once in pre-commit; CI runs lint, vet and build.
 # Install: git config core.hooksPath .githooks (done by make setup)
@@ -10,7 +11,7 @@ if [ -n "$(git config --get land.requireBranch)" ]; then
 	while read -r _ local_sha remote_ref _; do
 		[ "$remote_ref" = refs/heads/main ] || continue
 		[ -n "${ZCP_LAND_SHA:-}" ] && [ "$local_sha" = "$ZCP_LAND_SHA" ] && continue
-		echo "pre-push: main moves only through scripts/land in this clone" >&2
+		echo "pre-push: refused: this clone sets land.requireBranch, so main moves only through scripts/land, which gates each change and lands one at a time; run scripts/land (or the landing command that wraps it) instead of git push" >&2
 		exit 1
 	done <<<"$lines"
 fi
