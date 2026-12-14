@@ -380,8 +380,8 @@ func runMatePin(args []string) int {
 			fmt.Fprintf(os.Stderr, "mate pin: %v\n", err)
 			return 1
 		}
-		fmt.Fprintf(os.Stderr, "mate pin: dev pin ended, but nothing installs the release here: %s\n", notCrossedHint)
-		return 1
+		fmt.Fprintln(os.Stderr, "mate pin: dev pin ended; the release loader installs the release once this container is crossed")
+		return crossOrRefuse("mate pin")
 	case len(values) == 0:
 		if pin, ok := mate.ActiveDevPin(time.Now()); ok {
 			fmt.Fprintln(os.Stdout, devPinLine(&pin))
@@ -421,7 +421,7 @@ type mateUpdateResult struct {
 }
 
 // runMateUpdate hands the command line to the release loader in a crossed container; anywhere else it
-// answers, in --json's shape too, that only an operator's crossing brings the loader (design D1).
+// starts the container's crossing (selfCross) and answers, in --json's shape too, to update again once it ends.
 func runMateUpdate(args []string) int {
 	const usage = "usage: zcp mate update [--json] [--automatic] | zcp mate update [--wait] <dev Mate tarball>"
 	// A crossed container hands the whole command line to the loader: its dev tarball is a dev request
@@ -432,6 +432,9 @@ func runMateUpdate(args []string) int {
 	flags, code, done := commandFlags(usage, args, "--json", "--automatic", "--force", "--wait")
 	if done {
 		return code
+	}
+	if selfCross("mate update", liveSelfCrossDeps(), os.Stderr) {
+		return failMateUpdate(flags["--json"], "crossing this Mate container to the release loader; update again once it ends")
 	}
 	return failMateUpdate(flags["--json"], notCrossedHint)
 }

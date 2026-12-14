@@ -199,7 +199,7 @@ func runInitCmd(args []string) int {
 	rt := runtime.Detect()
 	opts := initOptions()
 	// A container with no Mate yet gets the release loader this zcp carries (loader design section 8);
-	// one that holds today's Mate reaches the loader only by an operator's `zcp cross-loader` (D1).
+	// one that holds today's Mate crosses itself at its start (selfCross), as the operator's crossing does.
 	if rt.InContainer && rt.MateEnabled && !loaderCrossed() {
 		born, err := birthWithIdentity(rt, zcpinit.WriteMateEnv, birthLoader)
 		switch {
@@ -209,7 +209,7 @@ func runInitCmd(args []string) int {
 			fmt.Fprintf(os.Stderr, "  ! release loader: %v\n    (continuing — the next container start installs it again)\n", err)
 			opts = append(opts, zcpinit.WithLoaderBirthFailed())
 		default:
-			fmt.Fprintf(os.Stderr, "  ! %s\n", notCrossedHint)
+			selfCross("init", liveSelfCrossDeps(), os.Stderr)
 		}
 	}
 	// Ahead of the steps, so an init that fails still retires them.
@@ -296,7 +296,10 @@ func runUpdate(args []string) int {
 		if loaderCrossed() {
 			return wakeLoader("update run")
 		}
-		return refuseNotCrossed("update run")
+		if selfCross("update run", liveSelfCrossDeps(), os.Stderr) {
+			return 0
+		}
+		return 1
 	}
 	if loaderCrossed() {
 		req, a, err := loaderZCPUpdate(args)
@@ -307,7 +310,7 @@ func runUpdate(args []string) int {
 		return submitLoaderRequest(req, a.flags["--wait"], false, os.Stdout)
 	}
 	if update.MateStore().Crossed() {
-		return refuseNotCrossed("update")
+		return crossOrRefuse("update")
 	}
 	if _, code, done := commandFlags("usage: zcp update", args); done {
 		return code
