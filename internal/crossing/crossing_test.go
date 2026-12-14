@@ -190,7 +190,7 @@ func TestCross_CrossFold_ServerBootableUntilImported(t *testing.T) {
 }
 
 // witness: internal/crossing/crossing.go | 	if err := h.Drain(ctx); err != nil { → 	if err := error(nil); err != nil {
-func TestCross_CrossServer_DrainedBeforeInstallRetiredOnceServing(t *testing.T) {
+func TestCross_CrossDrain_DrainedBeforeInstallRetiredOnceServing(t *testing.T) {
 	w := newWorld(t)
 	if err := Cross(context.Background(), w.host, carriedAssets(t), noOld); err != nil {
 		t.Fatal(err)

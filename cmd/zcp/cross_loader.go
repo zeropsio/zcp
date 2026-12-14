@@ -26,8 +26,8 @@ const (
 	crossReinstallVerb = "reinstall"
 )
 
-// crossTimeout bounds one crossing: the drain of today's Mate (crossDrainDeadline), then mate-boot
-// install and the unit changes.
+// crossTimeout bounds one crossing: the drain of today's Mate (up to ten minutes, the one bound its drain
+// route takes), then mate-boot install and the unit changes.
 const crossTimeout = 20 * time.Minute
 
 // runCrossLoader is `zcp cross-loader`: it hands the crossing to a transient unit, outside every unit
@@ -134,25 +134,34 @@ func runCrossing(log io.Writer, reinstall bool) int {
 // mate.contract (the loader never starts one, so the Mate would stay down after any restart), and a
 // last-good zcp that is not self, the zcp crossing (the loader would run an imported zcp it cannot
 // judge, without its side work).
+//
+// While no zcp of today's updater is last-good, today's updater may still run, so its open transaction,
+// round or requests refuse the crossing until it ended them. Once self is last-good no updater is left
+// (this zcp has none, and every timer runs it), so they are what a run cut short left, never ended by
+// anyone: the crossing carries the committed state on, as the loader then owns the updates.
 func oldUpdater(store update.Store, now time.Time, self string) (crossing.Old, error) {
 	rec, err := store.ReadRecord()
 	if err != nil {
 		return crossing.Old{}, err
 	}
-	if rec.Phase != "" && rec.Phase != update.PhaseIdle {
-		// The crossing waits for today's transaction to end, so it imports a committed state.
-		return crossing.Old{}, fmt.Errorf("today's updater is mid-transaction (%s %s %s); crossing at its next run", rec.Phase, rec.What, rec.To)
-	}
-	// A person's round still open (an attended request postponed by a busy Mate, a named version) or a
-	// request today's updater has not taken is finished by today's updater first: the crossing carries
-	// only a quiet Mate (lead 12-14), so a person's Update keeps its meaning until decided.
-	if rec.Attended || rec.Force || rec.Want != "" || rec.WantMate != "" {
-		return crossing.Old{}, fmt.Errorf("busy: a person's update round is open (%s); today's updater finishes it first: run again later", strings.TrimSpace(rec.PostponedFor+" "+rec.Postponed))
-	}
-	if _, reqs := store.Requests(); len(reqs) > 0 {
-		return crossing.Old{}, fmt.Errorf("busy: %d update request(s) wait for today's updater, which takes them first: run again later", len(reqs))
-	}
 	o := crossing.Old{FailedMate: rec.FailedMate, FailedZCP: rec.FailedZCP, FailedAt: rec.At, Now: now}
+	if v := store.LastGood(); v != "" {
+		bin := store.Binary(v)
+		sum, err := fileSHA256(bin)
+		if err != nil {
+			return crossing.Old{}, fmt.Errorf("last-good zcp %s: %w", v, err)
+		}
+		selfSum, err := fileSHA256(self)
+		if err != nil {
+			return crossing.Old{}, fmt.Errorf("this zcp %s: %w", self, err)
+		}
+		if sum != selfSum {
+			return crossing.Old{}, fmt.Errorf("last-good zcp %s is not this zcp (%s): let today's updater commit this zcp, then cross", v, self)
+		}
+		o.ZCPVersion, o.ZCPPath, o.ZCPSHA256 = v, bin, sum
+	} else if err := todayAtWork(store, rec); err != nil {
+		return crossing.Old{}, err
+	}
 	if v, err := mate.LastGoodVersion(); err == nil {
 		o.MateVersion, o.MatePath = v, mate.VersionDir(v)
 	} else if v, err := mate.InstalledVersion(); err == nil {
@@ -174,32 +183,30 @@ func oldUpdater(store update.Store, now time.Time, self string) (crossing.Old, e
 			return crossing.Old{}, fmt.Errorf("the committed Mate %s: %w", o.MateVersion, err)
 		}
 	}
-	if v := store.LastGood(); v != "" {
-		bin := store.Binary(v)
-		sum, err := fileSHA256(bin)
-		if err != nil {
-			return crossing.Old{}, fmt.Errorf("last-good zcp %s: %w", v, err)
-		}
-		selfSum, err := fileSHA256(self)
-		if err != nil {
-			return crossing.Old{}, fmt.Errorf("this zcp %s: %w", self, err)
-		}
-		if sum != selfSum {
-			return crossing.Old{}, fmt.Errorf("last-good zcp %s is not this zcp (%s): let today's updater commit this zcp, then cross", v, self)
-		}
-		o.ZCPVersion, o.ZCPPath, o.ZCPSHA256 = v, bin, sum
-	}
 	if pin, ok := mate.ActiveDevPin(now); ok {
 		o.PinReason, o.PinUntil = pin.Reason, pin.Until
 	}
 	return o, nil
 }
 
-// crossDrainDeadline is how long the crossing's drain waits for today's Mate to turn idle: a running
-// turn longer than this refuses the crossing (busy, nothing changed), and the next verb runs it again.
-// Today's Mate takes no other bound: its drain route accepts deadlineMs 600000 only and answers any
-// other HTTP 400 (z3 mateUpdateHttp.ts DrainInput), which refused every crossing as busy (env-3 12-14).
-const crossDrainDeadline = 10 * time.Minute
+// todayAtWork refuses a crossing while today's updater has a transaction, a person's round or requests
+// open, which it ends itself.
+func todayAtWork(store update.Store, rec update.Record) error {
+	if rec.Phase != "" && rec.Phase != update.PhaseIdle {
+		// The crossing waits for today's transaction to end, so it imports a committed state.
+		return fmt.Errorf("today's updater is mid-transaction (%s %s %s); crossing at its next run", rec.Phase, rec.What, rec.To)
+	}
+	// A person's round still open (an attended request postponed by a busy Mate, a named version) or a
+	// request today's updater has not taken is finished by today's updater first: the crossing carries
+	// only a quiet Mate (lead 12-14), so a person's Update keeps its meaning until decided.
+	if rec.Attended || rec.Force || rec.Want != "" || rec.WantMate != "" {
+		return fmt.Errorf("busy: a person's update round is open (%s); today's updater finishes it first: run again later", strings.TrimSpace(rec.PostponedFor+" "+rec.Postponed))
+	}
+	if _, reqs := store.Requests(); len(reqs) > 0 {
+		return fmt.Errorf("busy: %d update request(s) wait for today's updater, which takes them first: run again later", len(reqs))
+	}
+	return nil
+}
 
 // drainToday is the crossing's drain of today's server (Host.Drain): attended, as an operator's act, on the
 // committed version. Nothing answering is no Mate to drain; a refusal reopens the Mate and names why.
@@ -208,7 +215,7 @@ func drainToday(ctx context.Context) error {
 	return drainTodayWith(ctx, todayDrain{
 		readiness: mate.ReadUpdateReadiness,
 		drain: func(ctx context.Context) (mate.UpdateReadiness, error) {
-			return mate.DrainUpdateWithin(ctx, v, false, false, crossDrainDeadline)
+			return mate.DrainUpdate(ctx, v, false, false)
 		},
 		reopen: mate.OpenCommitted,
 	})
@@ -224,10 +231,16 @@ type todayDrain struct {
 // drainTodayWith reads today's Mate's readiness first: a Mate at work (a running turn, an open terminal)
 // is busy at once, nothing drained or held, since today's drain would wait up to ten minutes for it with
 // admission closing (lead 12-14: cross only a quiet Mate, else change nothing and say busy). Only a Mate
-// that reads idle, or gives no readiness answer, is drained: the drain then proves the quiet behind its
-// barrier, and a turn begun in between still makes it wait.
+// that reads idle, or where nothing answers (no server to drain), is drained: the drain then proves the
+// quiet behind its barrier, and a turn begun in between still makes it wait. A readiness read that fails
+// otherwise (its 2 s bound passed on a loaded Mate, an answer it cannot read) is busy too: a Mate that
+// may be at work is never drained.
 func drainTodayWith(ctx context.Context, t todayDrain) error {
-	if r, err := t.readiness(ctx); err == nil && !r.Ready {
+	r, err := t.readiness(ctx)
+	if err != nil && !errors.Is(err, mate.ErrNotAnswering) {
+		return busyToday(mate.UpdateReadiness{}, fmt.Errorf("today's Mate gave no readiness answer: %w", err))
+	}
+	if err == nil && !r.Ready {
 		return busyToday(r, errors.New("today's Mate is not idle"))
 	}
 	d, err := t.drain(ctx)

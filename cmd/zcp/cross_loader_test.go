@@ -76,13 +76,22 @@ func TestOldUpdater_LcrossOld_CarriesWhatTodayKnows(t *testing.T) {
 	}
 }
 
+// seedTodayAtWork is a container where today's updater committed no zcp of its own yet (no zcp
+// last-good), so today's updater may still run there.
+func seedTodayAtWork(t *testing.T) update.Store {
+	t.Helper()
+	t.Setenv("HOME", t.TempDir())
+	seedMate(t, "0.16.700", `{"version":"0.16.700","mate":{"contract":1}}`)
+	return update.StoreAt(t.TempDir())
+}
+
 // witness: cmd/zcp/cross_loader.go | 	if rec.Attended || rec.Force || rec.Want != "" || rec.WantMate != "" { → 	if false {
 func TestOldUpdater_LcrossOpen_AttendedRoundRefused(t *testing.T) {
-	store := seedOldStores(t)
+	store := seedTodayAtWork(t)
 	if err := store.WriteRecord(update.Record{Schema: 1, Phase: update.PhaseIdle, Attended: true, Postponed: "a turn runs", PostponedFor: "mate 0.17.1"}); err != nil {
 		t.Fatal(err)
 	}
-	_, err := oldUpdater(store, time.Now(), store.Binary("9.427.0"))
+	_, err := oldUpdater(store, time.Now(), filepath.Join(t.TempDir(), "zcp"))
 	if err == nil || !strings.HasPrefix(err.Error(), "busy: ") {
 		t.Fatalf("err %v, want a busy refusal while a person's postponed Update is open", err)
 	}
@@ -90,14 +99,14 @@ func TestOldUpdater_LcrossOpen_AttendedRoundRefused(t *testing.T) {
 
 // witness: cmd/zcp/cross_loader.go | 	if _, reqs := store.Requests(); len(reqs) > 0 { → 	if _, reqs := store.Requests(); len(reqs) > 99 {
 func TestOldUpdater_LcrossOpen_RequestRefused(t *testing.T) {
-	store := seedOldStores(t)
+	store := seedTodayAtWork(t)
 	if err := store.WriteRecord(update.Record{Schema: 1, Phase: update.PhaseIdle}); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.AddRequest(update.WhatZCP, "", true); err != nil {
 		t.Fatal(err)
 	}
-	_, err := oldUpdater(store, time.Now(), store.Binary("9.427.0"))
+	_, err := oldUpdater(store, time.Now(), filepath.Join(t.TempDir(), "zcp"))
 	if err == nil || !strings.HasPrefix(err.Error(), "busy: ") {
 		t.Fatalf("err %v, want a busy refusal while a plain Update request waits", err)
 	}
@@ -105,12 +114,30 @@ func TestOldUpdater_LcrossOpen_RequestRefused(t *testing.T) {
 
 // witness: cmd/zcp/cross_loader.go | 	if rec.Phase != "" && rec.Phase != update.PhaseIdle { → 	if false {
 func TestOldUpdater_LcrossMidflight_Refused(t *testing.T) {
-	store := seedOldStores(t)
+	store := seedTodayAtWork(t)
 	if err := store.WriteRecord(update.Record{Schema: 1, Phase: update.PhaseJudging, What: update.WhatZCP, To: "9.428.0"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := oldUpdater(store, time.Now(), store.Binary("9.427.0")); err == nil {
+	if _, err := oldUpdater(store, time.Now(), filepath.Join(t.TempDir(), "zcp")); err == nil {
 		t.Fatal("a crossing mid-transaction was not refused")
+	}
+}
+
+// Once this zcp is last-good no updater is left: a commit cut short after its link (the container
+// restarted while it judged), a round never closed and a request never taken carry on into the import
+// instead of refusing every crossing forever (review 12-14).
+// witness: cmd/zcp/cross_loader.go | 	} else if err := todayAtWork(store, rec); err != nil { → 	}; if err := todayAtWork(store, rec); err != nil {
+func TestOldUpdater_LcrossLinked_SelfCarriesOn(t *testing.T) {
+	store := seedOldStores(t)
+	if err := store.WriteRecord(update.Record{Schema: 1, Phase: update.PhaseJudging, What: update.WhatZCP, To: "9.427.0", Attended: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AddRequest(update.WhatZCP, "", true); err != nil {
+		t.Fatal(err)
+	}
+	o, err := oldUpdater(store, time.Now(), store.Binary("9.427.0"))
+	if err != nil || o.ZCPVersion != "9.427.0" || o.MateVersion != "0.16.700" {
+		t.Fatalf("o %+v err %v, want the committed state carried on", o, err)
 	}
 }
 
@@ -135,23 +162,30 @@ func TestOldUpdater_LcrossSelf_OtherLastGoodRefused(t *testing.T) {
 	}
 }
 
-// The crossing's drain gives today's Mate the one bound its drain route takes (z3 mateUpdateHttp.ts
-// DrainInput, deadlineMs: Schema.Literal(600000)): any other was HTTP 400, every crossing busy (env-3
-// 12-14); and the crossing's unit outlives that drain.
-// witness: cmd/zcp/cross_loader.go | const crossDrainDeadline = 10 * time.Minute → const crossDrainDeadline = time.Minute
-func TestDrainToday_LcrossDrain_DeadlineTodaysMateTakes(t *testing.T) {
+// A readiness read that fails but not for want of a server (its 2 s bound passed on a loaded Mate) is
+// busy: a Mate that may be at work is never drained (review 12-14).
+// witness: cmd/zcp/cross_loader.go | 	if err != nil && !errors.Is(err, mate.ErrNotAnswering) { → 	if false {
+func TestDrainToday_LcrossBusy_NoReadinessAnswerNotDrained(t *testing.T) {
 	t.Parallel()
-	if crossDrainDeadline != 600000*time.Millisecond {
-		t.Fatalf("crossDrainDeadline = %s; today's Mate takes deadlineMs 600000 only", crossDrainDeadline)
-	}
-	if crossTimeout <= crossDrainDeadline {
-		t.Fatalf("crossTimeout %s does not outlive the drain %s", crossTimeout, crossDrainDeadline)
+	drained := false
+	err := drainTodayWith(context.Background(), todayDrain{
+		readiness: func(context.Context) (mate.UpdateReadiness, error) {
+			return mate.UpdateReadiness{}, context.DeadlineExceeded
+		},
+		drain: func(context.Context) (mate.UpdateReadiness, error) {
+			drained = true
+			return mate.UpdateReadiness{Drained: true}, nil
+		},
+		reopen: func(context.Context) error { return nil },
+	})
+	if err == nil || !strings.HasPrefix(err.Error(), "busy: ") || drained {
+		t.Fatalf("err = %v, drained = %v; want busy and no drain", err, drained)
 	}
 }
 
 // A Mate at work is busy at once: no drain asked, so no admission closed and nothing held (lead 12-14,
 // R-b; env-3 a running turn).
-// witness: cmd/zcp/cross_loader.go | 	if r, err := t.readiness(ctx); err == nil && !r.Ready { → 	if r, err := t.readiness(ctx); err == nil && false {
+// witness: cmd/zcp/cross_loader.go | 	if err == nil && !r.Ready { → 	if err == nil && false {
 func TestDrainToday_LcrossBusy_WorkingMateNotDrained(t *testing.T) {
 	t.Parallel()
 	drained := false

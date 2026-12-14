@@ -281,9 +281,14 @@ dc-live-remote: ## Run Data Console live conformance ON the zcp container over S
 #########
 # BUILD #
 #########
+# A linux/amd64 zcp carries the release loader's files: without them it cannot cross a Mate container,
+# and the zcp that has no in-place updater would strand one it is committed to (a dev push included).
+loader-assets: ## Fetch the pinned release loader's files into internal/crossing/assets
+	./tools/fetch-loader-assets.sh
+
 all: linux-amd linux-386 darwin-amd darwin-arm windows-amd devsup-linux-amd ## Cross-build all platforms
 
-linux-amd: ## Build for Linux amd64
+linux-amd: loader-assets ## Build for Linux amd64 (carrying the pinned release loader's files)
 	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags "$(LDFLAGS)" -o builds/zcp-linux-amd64 ./cmd/zcp
 
 linux-386: ## Build for Linux 386

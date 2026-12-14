@@ -360,15 +360,7 @@ is folded today's server stays enabled, so a reboot still starts a Mate; running
 again resumes from what is on disk. A forced update pending in today's updater imports as an ordinary
 update; the operator forces it again with `zcp mate force` once the loader's handover waits on a busy Mate.
 
-A Mate container crosses itself from this zcp, which has no in-place updater (Karel 12-14): the first
-verb it runs in an uncrossed Mate container with today's last-good (today's updater's `zcp mate reconcile`
-right after it commits this zcp, the old timers' `zcp update run` and `zcp mate fuse`, `zcp init` at a
-container start, a person's `zcp update`, `zcp mate update` or `zcp mate pin --end`) starts `zcp cross-loader
-run` in the transient unit `mate-cross` and does not wait for it; the person's verbs answer to run again once
-it ends. The crossing is the operator's, with the same refusals: one refused before install leaves today's
-server serving and its timers running, so the next of these verbs starts it again. A zcp without loader files
-that verify, or a container with no last-good, names the operator's crossing instead. An operator may still
-cross a Mate at once with `sudo zcp cross-loader` (loader design rev 7 D1).
+A Mate container also crosses itself from the cut zcp (Self-crossing, below). An operator may still cross a Mate at once with `sudo zcp cross-loader` (loader design rev 7 D1).
 `sudo zcp cross-loader --reinstall` on a crossed container re-runs
 `mate-boot install --from` the carried files in the same transient unit (checked, idempotent, units
 rewritten, the serving slot untouched) and wakes the loader; on an uncrossed one it refuses.
@@ -399,10 +391,13 @@ requires zstd (TODO(raw-end) in .github/workflows/release.yml).
 
 **Self-crossing (legacy, with the cut only).** The cut zcp has no in-place updater. In an uncrossed Mate
 container with today's last-good, the first verb it runs starts the operator's crossing (`zcp cross-loader
-run` in `mate-cross`, not awaited): today's updater's `zcp mate reconcile` right after it commits the cut
-zcp, the old timers' `zcp update run` and `zcp mate fuse`, `zcp init` at a container start, and a person's
-`zcp update`, `zcp mate update` or `zcp mate pin --end`, which answer to run again once it ends. Same
-refusals and retry as the operator's crossing; a zcp whose loader files do not verify, or a container with
+run` in `mate-cross`, not awaited): the old timer's `zcp update run` (the first after the run that committed
+the cut zcp; that run's own `zcp mate reconcile` starts none, as the run goes on to its offers), `zcp mate fuse`,
+`zcp init` at a container start, and a person's `zcp update`, `zcp mate update` or `zcp mate pin --end`, read
+whole first (help or a refused line starts nothing), which answer to run again once it ends. Same refusals and
+retry as the operator's crossing, with one difference: once the cut zcp is last-good no updater is left, so a
+transaction, round or request today's updater left open carries on into the import instead of refusing. A
+Mate at work (its readiness not ready, or no readiness answer) is busy at once: nothing drained, nothing changed; a zcp whose loader files do not verify, or a container with
 no last-good, names the operator's crossing instead. It ships with the cut, after the manual crossing has
 proven itself on running Mates, and is removed about a month later (TODO 2027-01-14 in
 `cmd/zcp/update_cross.go`) when the crossing list shows no Mate not crossed and none `org absent`.

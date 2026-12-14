@@ -2,11 +2,14 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"time"
 
 	"github.com/zeropsio/zcp/internal/crossing"
 	"github.com/zeropsio/zcp/internal/mate"
@@ -20,7 +23,7 @@ import (
 const notCrossedHint = "this Mate container is not crossed to the release loader and this zcp cannot cross it; an operator crosses it: hq operator mate-command -- sudo zcp cross-loader"
 
 // TODO(2027-01-14): remove this legacy self-crossing (selfCross, its callers in init, update, mate fuse,
-// mate reconcile, mate update and mate pin, and its tests) about a month after the cut, once
+// mate update and mate pin, and its tests) about a month after the cut, once
 // `hq operator crossing --show not-crossed` lists no Mate; the operator's `zcp cross-loader` stays.
 
 // selfCrossDeps are what selfCross reads and starts.
@@ -46,8 +49,8 @@ func liveSelfCrossDeps() selfCrossDeps {
 }
 
 // selfCross crosses an uncrossed Mate container from the first verb this zcp runs there (Karel 12-14):
-// this zcp has no in-place updater, so the commit's `zcp mate reconcile`, the old timers' `zcp update
-// run` and `zcp mate fuse`, `zcp init` at a container start and a person's update verb each start the
+// this zcp has no in-place updater, so the old timers' `zcp update run` (the first one after the run that
+// committed this zcp) and `zcp mate fuse`, `zcp init` at a container start and a person's update verb each start the
 // operator's crossing (`zcp cross-loader run`) in its transient unit and return without waiting for it.
 // A crossing refused before install leaves today's server serving and its timers running, so the next of
 // these verbs starts it again; while one runs, systemd refuses a second unit of its name. It answers
@@ -107,6 +110,41 @@ func runMateFuse(_ []string) int {
 	}
 	selfCross("mate fuse", liveSelfCrossDeps(), os.Stderr)
 	return 0
+}
+
+// legacyUpdateUsage is `zcp update`'s command line in a Mate container, crossed or not.
+const legacyUpdateUsage = "usage: zcp update [--wait] [--request <id>] [vX.Y.Z | <dev zcp binary>]"
+
+// checkLegacyUpdateArgs reads `zcp update`'s command line in an uncrossed Mate container before the
+// crossing it starts, which is not undone: a help request prints the usage, a line the loader would refuse
+// (an unknown flag, two positionals, a positional that is neither a release nor a file) fails; done tells
+// the caller to return code.
+func checkLegacyUpdateArgs(args []string) (code int, done bool) {
+	if slices.ContainsFunc(args, isHelpArg) {
+		fmt.Fprintln(os.Stdout, legacyUpdateUsage)
+		return 0, true
+	}
+	a, err := splitArgs(args, []string{"--wait"}, []string{"--request"})
+	switch {
+	case err != nil:
+	case len(a.positional) > 1:
+		err = errors.New("one version or dev binary at most")
+	case len(a.positional) == 1 && !update.IsRelease(a.positional[0]) && !isFile(a.positional[0]):
+		err = fmt.Errorf("%s is neither a release version (vX.Y.Z) nor a file", a.positional[0])
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "update: %v\n%s\n", err, legacyUpdateUsage)
+		return 2, true
+	}
+	return 0, false
+}
+
+// crossingRuns says whether the crossing's transient unit runs now (a second verb then starts none).
+func crossingRuns() bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	//nolint:gosec // constant argv: the unit name is a package constant
+	return exec.CommandContext(ctx, "systemctl", "is-active", "--quiet", crossing.Unit+".service").Run() == nil
 }
 
 // isFile says whether path names a regular file: a build to place, not a version.

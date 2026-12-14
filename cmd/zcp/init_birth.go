@@ -18,13 +18,14 @@ import (
 // birthTimeout bounds mate-boot install at a container's start.
 const birthTimeout = 3 * time.Minute
 
-// todayPaths are what today's updater leaves on a container: its last-good link, its timer, a Mate it
-// installed and today's server unit. Any of them there means the container holds a Mate already.
+// todayPaths are what today's updater leaves on a container: its last-good link, its timer and today's
+// server unit. Any of them there means the container holds a Mate already. The Mate versions today's
+// updater installed are not one of them: turning the Mate off removes the updater, its store and the
+// unit but keeps those versions (removeUpdater), so a re-enable is a birth, not a Mate to cross.
 func todayPaths() []string {
 	return []string{
 		update.MateStore().LastGoodLink(),
 		"/etc/systemd/system/zcp-update.timer",
-		mate.VersionsDir(),
 		mate.UnitFilePath,
 	}
 }

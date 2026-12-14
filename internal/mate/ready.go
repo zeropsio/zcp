@@ -86,16 +86,11 @@ var ErrNotAnswering = errors.New("mate does not answer")
 // The caller cancels on failure and switches only after this proof succeeds; a
 // failure wrapping ErrNotAnswering has no barrier to cancel.
 func DrainUpdate(ctx context.Context, version string, automatic, force bool) (UpdateReadiness, error) {
-	return DrainUpdateWithin(ctx, version, automatic, force, drainDeadline)
-}
-
-// DrainUpdateWithin is DrainUpdate whose Mate waits at most deadline for its work to end.
-func DrainUpdateWithin(ctx context.Context, version string, automatic, force bool, deadline time.Duration) (UpdateReadiness, error) {
-	body, err := drainBody(version, automatic, force, deadline)
+	body, err := drainBody(version, automatic, force, drainDeadline)
 	if err != nil {
 		return UpdateReadiness{}, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, deadline+time.Second)
+	ctx, cancel := context.WithTimeout(ctx, drainDeadline+time.Second)
 	defer cancel()
 	var drain UpdateReadiness
 	if err := UpdateRequest(ctx, "drain", body, &drain); err != nil {
@@ -176,12 +171,17 @@ func ExitUpdate(ctx context.Context, bootID string) (refused bool, err error) {
 }
 
 // ReadUpdateReadiness is one loopback readiness read, bounded to 2 s; an answer of a protocol this
-// zcp does not read is an error.
+// zcp does not read is an error, and a request that got no response (not its bound passing) wraps
+// ErrNotAnswering, as DrainUpdate's does.
 func ReadUpdateReadiness(ctx context.Context) (UpdateReadiness, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	var r UpdateReadiness
 	if err := UpdateRequest(ctx, "readiness", nil, &r); err != nil {
+		var unanswered *url.Error
+		if errors.As(err, &unanswered) && !unanswered.Timeout() {
+			return r, fmt.Errorf("readiness: %w: %w", ErrNotAnswering, err)
+		}
 		return r, err
 	}
 	if !speaksUpdater(r.Protocol) {

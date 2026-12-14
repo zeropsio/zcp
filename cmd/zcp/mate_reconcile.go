@@ -22,12 +22,9 @@ func runMateReconcile(args []string) int {
 		fmt.Fprintln(os.Stderr, "zcp mate reconcile only runs inside a Mate container")
 		return 1
 	}
-	err := zcpinit.Run(mate.WorkspaceDir, rt, initOptions()...)
-	// today's updater runs this right after it commits this zcp: the container crosses now (selfCross)
-	if !loaderCrossed() {
-		selfCross("mate reconcile", liveSelfCrossDeps(), os.Stderr)
-	}
-	if err != nil {
+	// No crossing starts here: today's updater runs this in the middle of its run, which goes on to its
+	// offers and the round's end; its timer's next `zcp update run` (this zcp) crosses once it ended.
+	if err := zcpinit.Run(mate.WorkspaceDir, rt, initOptions()...); err != nil {
 		fmt.Fprintf(os.Stderr, "mate reconcile: %v\n", err)
 		return 1
 	}

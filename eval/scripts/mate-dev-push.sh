@@ -180,6 +180,12 @@ NODE
   cd "$original_dir"
   tarball="$(ls "$MATE_REPO"/builds/mate/*.tgz | head -n 1)"
   echo "==> Tarball: $tarball ($(du -h "$tarball" | cut -f1))"
+  # A Mate that declares no mate.contract is one the release loader never starts: an uncrossed Mate
+  # container cannot cross with it, and the zcp without an in-place updater would never replace it.
+  if ! tar -xzOf "$tarball" package/package.json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.exit((JSON.parse(s).mate?.contract ?? 0) >= 1 ? 0 : 1))'; then
+    echo "$tarball declares no mate.contract (package/package.json): rebase the Mate onto a release that declares one; nothing was pushed" >&2
+    exit 1
+  fi
 
   hand_over "zcp mate update" "$tarball"
   wait_for "$version" "readlink '$MATE_PREFIX/last-good' | sed 's|^versions/||'"

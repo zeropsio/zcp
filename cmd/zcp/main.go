@@ -310,6 +310,9 @@ func runUpdate(args []string) int {
 		return submitLoaderRequest(req, a.flags["--wait"], false, os.Stdout)
 	}
 	if update.MateStore().Crossed() {
+		if code, done := checkLegacyUpdateArgs(args); done {
+			return code
+		}
 		return crossOrRefuse("update")
 	}
 	if _, code, done := commandFlags("usage: zcp update", args); done {
