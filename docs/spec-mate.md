@@ -396,8 +396,9 @@ remove — so a container that never had mate prints not one extra line (§2.0).
    at its next start.
 3. **Unit.** `mate.UnitFilePath` absent ⇒ `sudo -E zsc unit create --enable=false --start=false mate
    "zcp service start mate"`; every enabled init then runs `sudo systemctl disable
-   zerops@mate.service` (a failed disable is a named line, not a stop) and writes the keep job's units
-   (§2.1d). When systemd says the unit's file changed on disk since it loaded it (`systemctl show
+   zerops@mate.service` (a failed disable is a named line, not a stop) and, in a container not crossed
+   yet, writes the keep job's units (§2.1d); in a crossed one the release loader owns the units and init
+   asks it for on or off. When systemd says the unit's file changed on disk since it loaded it (`systemctl show
    --property=NeedDaemonReload --value zerops@mate.service` answers `yes`), `sudo systemctl
    daemon-reload` before the start; an unchanged unit is never reloaded
    (`TestRun_Mate_UnitFileChangedOnDisk_ReloadsSystemd`).
@@ -734,14 +735,14 @@ updater seam).
 **Without HQ.** The organization's policy holds whether or not the Mate has a link to HQ; a start of
 the Mate starts the version to run (§2.1a).
 
-**`zcp mate update [--automatic | --force] [--json]`** starts the in-place updater (§2.1e) now and
-answers at once `{action: "none", from: <installed>, restarted: false, started: true}`, outside the
-Mate server that may be calling it: the question can take the drain's 10 minutes. Without
-`--automatic` it writes a request first, so the drain asks without the policy (a person's or an
-operator's update); with it, with the policy; with `--force` the request is an operator's forced
-update, whose drain passes the overridable blockers. A request's mode lasts until the Mate's
-answer to the offer it started: a not now ends it, and the updater's next offer asks with the
-policy, as without a request. `--force` with `--automatic` is a usage error (exit 1) before any
+**`zcp mate update [--automatic] [--targets <c[=v],…>] [--wait] [--json]`** in a container the
+release loader owns writes an `update` request to it for the components `--targets` names (`mate`,
+`zcp`, each optionally `=<version>`; both, at the newest the policy allows, when none is named) and
+answers at once, outside the Mate server that may be calling it: the drain can take 10 minutes.
+`--automatic` takes nothing else and only wakes the loader, whose own run asks HQ and drains on the
+policy. `--force` is no update's: `zcp mate force` drains the Mate a waiting update is busy on. In a
+container not crossed yet the verb starts nothing and answers with the crossing hint (one whose
+updater tick is due crosses within 60 s; update again then). `--force` with `--automatic` is a usage error (exit 1) before any
 other check.
 
 ### 2.1e The in-place updater
@@ -1489,10 +1490,10 @@ Without a public origin the Mate does not link and reports `not-linked` / `no_pu
 | MD-10 | The release list comes from `stable.json` and nowhere else: a manifest whose `contract` is not `SupportedContract` or whose `version` is below `MinimumMateVersion` is refused before any download; the tarball must match the manifest's `sha256` before npm runs; there is no registry-package fallback. An unreachable manifest starts `current`; a version below the floor is never started. `TestDesiredRelease_*`, `TestInstallRelease_ChecksumMismatch_RefusesInstall`, `TestInstallRelease_DownloadFailure_RefusesInstall`, `TestRunMateStatus_JSON_ReportsTheFloor`. |
 | MD-11 | **With `ZCP_MATE_ENABLED` unset, a container behaves exactly as one predating mate**: the rendered nginx.conf carries no `/mate`, no `3773`, no `healthz` and no marker path while keeping every non-mate structure; nothing is downloaded or installed; no unit is registered; no readiness marker is written; and `zcp init` prints no extra step line. `TestRunNginx_MateDisabled_RendersNoMateSurface`, `TestRun_MateDisabled_NoUnitFile_NoOp`, `TestDetect_MateDisabled_ByDefault`. |
 | MD-12 | Disabling is a real reverse direction, not an absence of the forward one: a leftover unit is stopped and removed and `~/.zcp/mate.env` deleted, while `mate.Prefix()` is left on disk so re-enabling costs no network. `zcp service start mate` refuses under the off flag, so a unit surviving a failed removal cannot resurrect the server — reading the flag from the **live env store**, never from its own environment, because a systemd unit inherits neither (live-verified: a guard reading `os.Environ` crash-looped the unit on an enabled container). An unreadable store fails OPEN, since the unit exists only because an enabling `zcp init` created it. `TestRun_MateDisabled_UnitFilePresent_StopsAndRemoves`, `TestStart_Mate_GuardReadsLiveEnvStore_NotOnlyProcessEnv`, `TestStart_Mate_GuardRefusesWhenStoreSaysDisabled`, `TestStart_Mate_GuardFailsOpenOnUnreadableStore`, `TestStart_OtherServices_UnaffectedByMateGuard`. |
-| MD-13 | A version is installed into its own directory, smoke-tested, and only then made `current` by an atomic symlink rename; any failure leaves `current` as it was. The start job is the only installer and the only writer of `current`, `last-good` and the failed version; the start job and the keep job read one version to run (`mate.VersionToRun`), never older than `last-good`; an installed dev build at or above `MinimumMateVersion` is kept under an active dev pin, and without one the newest release replaces it (`update.Due`, §2.1a). |
-| MD-15 | Prepare installs nothing and never restarts a running Mate; the start job holds the install lock from its download until its verdict, and a keep run that finds the lock held does nothing (§2.1, §2.1a, §2.1d). `TestLockInstall`. |
+| MD-13 | In a container not crossed yet (in a crossed one the release loader installs and commits, `docs/mate-contract.md`): a version is installed into its own directory, smoke-tested, and only then made `current` by an atomic symlink rename; any failure leaves `current` as it was. The start job is the only installer and the only writer of `current`, `last-good` and the failed version; the start job and the keep job read one version to run (`mate.VersionToRun`), never older than `last-good`; an installed dev build at or above `MinimumMateVersion` is kept under an active dev pin, and without one the newest release replaces it (`update.Due`, §2.1a). |
+| MD-15 | Prepare installs nothing and never restarts a running Mate; in a container not crossed yet the start job holds the install lock from its download until its verdict, and a keep run that finds the lock held does nothing (§2.1, §2.1a, §2.1d). `TestLockInstall`. |
 | MD-16 | Every flag in `ServeArgv` belongs to contract 2's flag list (C-2), asserted on the zcp side against a literal list and on the fork side by CI against `mate serve --help`; the env contract's key set is exactly `T3CODE_ZEROPS_{PROJECT_ID,API_HOST}`, both always written and nothing else. `TestServeArgv_FlagsAreContract1`, `TestEnvContract_KeysAreTheSpecList`, `TestEnvLines`, `TestRun_Mate_WritesEnvContract`; fork: `serve-contract.test.ts`. |
-| MD-17 | `zcp mate status --json` reads `DesiredRelease()` and the versions the container holds and never installs; `zcp mate update` starts the in-place updater and answers at once; both answer JSON a caller can act on without parsing prose; every status but `--local` reads the release source (§2.1a). `TestMateStatus_*`, `TestMateUpdate_*`. |
+| MD-17 | `zcp mate status --json` reads `DesiredRelease()` and the versions the container holds and never installs; `zcp mate update` writes an `update` request to the release loader and answers at once (a container not crossed yet answers with the crossing hint); both answer JSON a caller can act on without parsing prose; every status but `--local` reads the release source (§2.1a). `TestMateStatus_*`, `TestMateUpdate_*`. |
 
 ### 2.8a Monorepo: dev servers, stage halves and Preview builds (C-8…C-12)
 
@@ -3066,7 +3067,8 @@ else about "is there a newer Mate" is answered by zcp and merely displayed:
    owns it prints the loader's `state.json` under `loader`, the committed pair and the newest the
    policy allows (`docs/mate-contract.md`, The release loader).
 2. **The server relays.** The mate server runs it through a narrow spawner with its own
-   timeout and error types at start (`--local`), on the keep job's `cancel` (`--local`, §2.1d) and
+   timeout and error types at start (`--local`), on the keep job's `cancel` in a container not crossed
+   yet (`--local`, §2.1d) and
    on demand; the answer becomes the descriptor field `update: {installed, latest, available}` on
    `/.well-known/t3/environment` and rides the existing `serverConfig` the client already holds. A
    missing `zcp` (a standalone server) leaves the field absent, and the client shows nothing.
@@ -3090,7 +3092,7 @@ else about "is there a newer Mate" is answered by zcp and merely displayed:
    Mate, installs the newer Mate or zcp, starts it and records its receipt; zcp being behind is the
    same verb (step 7).
 5. **One check: Check for updates.** The status behind the line is the server's last read of it —
-   at start, on the keep job's `cancel`, or on demand — so a release just published is invisible
+   at start, on the keep job's `cancel` (a container not crossed yet), or on demand — so a release just published is invisible
    until one of those.
    The Mate menu therefore always offers "Check for updates"
    wherever `capabilities.mateUpdate` is true; it calls `zerops.mate.checkUpdate` (read scope,
