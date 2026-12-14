@@ -736,8 +736,10 @@ answers at once `{action: "none", from: <installed>, restarted: false, started: 
 Mate server that may be calling it: the question can take the drain's 10 minutes. Without
 `--automatic` it writes a request first, so the drain asks without the policy (a person's or an
 operator's update); with it, with the policy; with `--force` the request is an operator's forced
-update, whose drain passes the overridable blockers. `--force` with `--automatic` is a usage error
-(exit 1) before any other check.
+update, whose drain passes the overridable blockers. A request's mode lasts until the Mate's
+answer to the offer it started: a not now ends it, and the updater's next offer asks with the
+policy, as without a request. `--force` with `--automatic` is a usage error (exit 1) before any
+other check.
 
 ### 2.1e The in-place updater
 

@@ -1,6 +1,9 @@
 package update
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 // A serving Mate that runs the wrong version is moved at most once per boot and only until the
 // judge's deadline: the drained boot exits once, the next boot is drained again, and a deadline gone
@@ -128,5 +131,43 @@ func TestInplace_IPLoop_CountedFromTheUnitsOwnRestarts(t *testing.T) {
 	c.Read(18)
 	if c.Looping(18) {
 		t.Fatal("restarts of the phase before count in the next one")
+	}
+}
+
+// IP-NOTNOW: a not now ends a person's request with the offer it started: the next drain asks
+// with the policy and unforced, while the versions asked for, the failed marks and the reason
+// stay; a phase past draining keeps the request's modes.
+// witness: internal/update/inplace.go | 		Want: r.Want, WantMate: r.WantMate, → 		Want: r.Want, WantMate: r.WantMate, Attended: r.Attended,
+func TestNotNow_IPNotNow_EndsTheRequestWithItsOffer(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 12, 13, 18, 7, 39, 0, time.UTC)
+	tests := []struct {
+		name string
+		r    Record
+		want Record
+	}{
+		{
+			"an attended offer turns idle and automatic",
+			Record{Phase: PhaseDraining, What: WhatMate, To: "0.16.611", Attended: true, WantMate: "0.16.611-dev.1", FailedMate: "0.16.610"},
+			Record{Phase: PhaseIdle, WantMate: "0.16.611-dev.1", FailedMate: "0.16.610", Postponed: "a turn runs", PostponedAt: at, PostponedFor: "mate 0.16.611"},
+		},
+		{
+			"a forced offer turns idle and unforced",
+			Record{Phase: PhaseDraining, What: WhatZCP, To: "v9.4.0", Attended: true, Force: true, Want: "v9.4.0"},
+			Record{Phase: PhaseIdle, Want: "v9.4.0", Postponed: "a turn runs", PostponedAt: at, PostponedFor: "zcp v9.4.0"},
+		},
+		{
+			"rolling back keeps its phase and the request's modes",
+			Record{Phase: PhaseRollingBack, What: WhatMate, To: "0.16.611", Attended: true, DrainBootID: "b1"},
+			Record{Phase: PhaseRollingBack, What: WhatMate, To: "0.16.611", Attended: true, DrainBootID: "b1", Postponed: "a turn runs", PostponedAt: at, PostponedFor: "mate 0.16.611"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := NotNow(tt.r, "a turn runs", at); got != tt.want {
+				t.Errorf("NotNow = %+v, want %+v", got, tt.want)
+			}
+		})
 	}
 }

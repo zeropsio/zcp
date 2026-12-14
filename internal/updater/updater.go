@@ -260,15 +260,7 @@ func (r *Runner) drain(ctx context.Context) (bool, error) {
 		why = err.Error()
 	}
 	r.Logf("not now: %s", why)
-	next := r.rec
-	next.Postponed, next.PostponedAt, next.PostponedFor = why, time.Now().UTC(), r.rec.What+" "+r.rec.To
-	if r.rec.Phase == update.PhaseDraining {
-		next = update.Record{Phase: update.PhaseIdle, Failed: r.rec.Failed, FailedZCP: r.rec.FailedZCP,
-			FailedMate: r.rec.FailedMate, Want: r.rec.Want, WantMate: r.rec.WantMate, Attended: r.rec.Attended, Force: r.rec.Force,
-			Postponed: why, PostponedAt: next.PostponedAt,
-			PostponedFor: next.PostponedFor}
-	}
-	if err := r.write(next); err != nil {
+	if err := r.write(update.NotNow(r.rec, why, time.Now().UTC())); err != nil {
 		return true, err
 	}
 	if r.rec.Phase != update.PhaseRollingBack {

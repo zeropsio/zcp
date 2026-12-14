@@ -51,7 +51,7 @@ type Record struct {
 	// WantMate is the Mate build a request named (a dev build `zcp mate update <tarball>` placed).
 	WantMate string `json:"wantMate,omitempty"`
 	// Attended and Force are the requests' modes, kept until the transaction ends so a restarted run
-	// asks the drain as the person asked (docs/spec-mate.md §2.1d).
+	// asks the drain as the person asked (docs/spec-mate.md §2.1d); a not now ends it (NotNow).
 	Attended bool `json:"attended,omitempty"`
 	Force    bool `json:"force,omitempty"`
 	// Postponed is the Mate's "not now" to the last drain, until the next offer or commit.
@@ -213,6 +213,22 @@ func exitOrDrain(r Record, f Facts, m Memory) Action {
 		return ActReload
 	}
 	return ActExit
+}
+
+// NotNow is the record the Mate's not now to a drain leaves, postponed for why at at. A draining
+// offer's transaction ends there: the record turns idle with only what outlives it (the failed marks,
+// the versions asked for), and a request's modes end with it, so the next offer asks with the
+// organization's policy rather than closing a busy Mate at once again (docs/spec-mate.md §2.1d).
+// Any other phase's transaction goes on as it was asked.
+func NotNow(r Record, why string, at time.Time) Record {
+	next := r
+	next.Postponed, next.PostponedAt, next.PostponedFor = why, at, r.What+" "+r.To
+	if r.Phase != PhaseDraining {
+		return next
+	}
+	return Record{Phase: PhaseIdle, Failed: r.Failed, FailedZCP: r.FailedZCP, FailedMate: r.FailedMate,
+		Want: r.Want, WantMate: r.WantMate,
+		Postponed: why, PostponedAt: at, PostponedFor: next.PostponedFor}
 }
 
 // LoopCount is where the updater counts a Mate's loop from: a Mate that does not answer is looping once
