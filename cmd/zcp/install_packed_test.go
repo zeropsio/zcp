@@ -70,11 +70,13 @@ func installFrom(t *testing.T, src string) (string, []string) {
 	return string(got), strings.Fields(string(names))
 }
 
+// installAsset is the binary install.sh downloads on this machine: darwin's by its arch, else linux amd64.
 func installAsset() string {
+	const darwin = "darwin"
 	switch {
-	case runtime.GOOS == "darwin" && runtime.GOARCH == "arm64":
+	case runtime.GOOS == darwin && runtime.GOARCH == "arm64":
 		return "zcp-darwin-arm64"
-	case runtime.GOOS == "darwin":
+	case runtime.GOOS == darwin:
 		return "zcp-darwin-amd64"
 	}
 	return "zcp-linux-amd64"
