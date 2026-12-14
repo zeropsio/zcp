@@ -17,7 +17,7 @@
 #   ./eval/scripts/mate-dev-push.sh mate     # build fork → pack → the release's artifact (Docker) → zcp mate update --wait <artifact> → the loader's receipt
 #   ./eval/scripts/mate-dev-push.sh all      # both
 #
-# Every build gets a version of its own, `-dev.<sha>.<UTC build time>`: the loader refuses a dev build
+# Every build gets a version of its own, `-dev.g<sha>.<UTC build time>`: the loader refuses a dev build
 # under its committed version, so a rebuild of the same commit (a dirty tree) needs a new name.
 #
 # The Mate goes to the loader as a release ships it: the fork's scripts/build-mate-artifact.sh turns
@@ -134,7 +134,7 @@ push_zcp() {
   echo "### zcp binary → $REMOTE_HOST"
   local version
   # A dev zcp never carries a release's name (`zcp update <binary>` refuses one).
-  version="$(git -C "$PROJECT_DIR" describe --tags --always --dirty)-dev.$(git -C "$PROJECT_DIR" rev-parse --short HEAD).$BUILD_STAMP"
+  version="$(git -C "$PROJECT_DIR" describe --tags --always --dirty)-dev.g$(git -C "$PROJECT_DIR" rev-parse --short HEAD).$BUILD_STAMP"
   (cd "$PROJECT_DIR" && make linux-amd VERSION="$version")
   hand_over "zcp update" "$PROJECT_DIR/builds/zcp-linux-amd64"
 }

@@ -452,7 +452,7 @@ job: the release the release list names when `update.Due` offers it over `last-g
 `last-good`, or any release while `last-good` is a dev build and no pin is active) and it is neither the failed version nor older than `current`; otherwise `current`, or `last-good` when `current` is missing or
 older. It never moves `current` back: a release list that is missing or goes backwards changes
 nothing, and a `current` newer than `last-good` (a start that was cut short, or an update the previous
-zcp left) runs and is judged; only that verdict returns it to `last-good`, never below `MinimumMateVersion` (step 4). A dev build in `current` (`<base>-dev.<sha>.<build time>`)
+zcp left) runs and is judged; only that verdict returns it to `last-good`, never below `MinimumMateVersion` (step 4). A dev build in `current` (`<base>-dev.g<sha>.<build time>`)
 at or above `MinimumMateVersion` is kept while a dev pin is active; without one it is not run, and
 the newest release replaces it (`update.Due`, below).
 
@@ -466,7 +466,7 @@ release (a release part is offered its update under a pin as without one), and a
 `last-good` only through the updater under an active pin: `zcp update <binary>` and `zcp mate update
 <tarball>` refuse without one, place the build in the store under the version it reads (a dev build
 never carries a release's name: `eval/scripts/mate-dev-push.sh` builds zcp with
-`VERSION=<describe>-dev.<sha>.<build time>`, the Mate as `<base>-dev.<sha>.<build time>` (each build a name of its own), and a release name is refused; another
+`VERSION=<describe>-dev.g<sha>.<build time>`, the Mate as `<base>-dev.g<sha>.<build time>` (each build a name of its own), and a release name is refused; another
 build under a held name is refused too) and request it, and the updater drains, judges and commits it like any candidate.
 With `--wait` (`zcp update --wait [<version> | <binary>]`, `zcp mate update --wait <tarball>`) the request starts the
 updater's oneshot unit and blocks until that run ends (a start of an active run merges into it), then prints the run's

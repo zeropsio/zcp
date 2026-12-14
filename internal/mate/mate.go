@@ -392,8 +392,8 @@ func InstallRelease(ctx context.Context, client *http.Client, releaseURL, expect
 }
 
 // IsDevVersion reports whether v is a semver PRERELEASE — any version
-// carrying a "-", e.g. "0.1.0-dev.a1b2c3.20261214215710" (a dev build: <package
-// version>-dev.<git sha>.<build time>). That is what distinguishes a dev build from a
+// carrying a "-", e.g. "0.1.0-dev.ga1b2c3.20261214215710" (a dev build: <package
+// version>-dev.g<git sha>.<build time>). That is what distinguishes a dev build from a
 // tagged release: it stays only under an active dev pin (update.Due).
 func IsDevVersion(v string) bool { return strings.Contains(v, "-") }
 

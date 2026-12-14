@@ -127,7 +127,7 @@ func PlaceDev(ctx context.Context, tarball string) (string, error) {
 	case err != nil:
 		return "", err
 	case !IsDevVersion(v):
-		return "", fmt.Errorf("a dev Mate names a version no release names (<base>-dev.<sha>.<build time>), not %q", v)
+		return "", fmt.Errorf("a dev Mate names a version no release names (<base>-dev.g<sha>.<build time>), not %q", v)
 	case BelowFloor(v):
 		return "", &BelowFloorError{Installed: v, Minimum: MinimumMateVersion}
 	}

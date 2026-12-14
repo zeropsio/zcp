@@ -49,7 +49,8 @@ try {
       throw new Error("release source is not an ancestor of Mate HEAD; choose a supported base");
     }
   }
-  console.log(`${base}-dev.${sha}`);
+  // "g" keeps an all-digit short sha with a leading zero from being an invalid semver identifier.
+  console.log(`${base}-dev.g${sha}`);
 } catch (error) {
   console.error(`Mate dev version: ${error.message}`);
   process.exitCode = 1;
