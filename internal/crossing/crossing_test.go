@@ -379,6 +379,9 @@ func TestCross_CrossServe_FailedStartPointsBack(t *testing.T) {
 	if index(w.cmds, "systemctl mask") >= 0 || index(w.cmds, "systemctl disable --now zerops@mate") >= 0 || index(w.cmds, "systemctl disable zerops@mate") >= 0 {
 		t.Fatalf("commands %v: today's server retired although the loader's never served", w.cmds)
 	}
+	if w.host.Store.Crossed() {
+		t.Fatal("state.json left in place: zcp hands today's server start to the loader")
+	}
 	off, start := index(w.cmds, "systemctl disable --now mate-server@a.service"), index(w.cmds, "systemctl start zerops@mate.service")
 	if off < 0 || start < off || !slices.Contains(w.cmds, "systemctl start zcp-update.timer") {
 		t.Fatalf("commands %v, want the loader's units off, then today's server and updater started again", w.cmds)
@@ -409,5 +412,24 @@ func TestExecBins_CrossBins_NpmBinExecutable(t *testing.T) {
 	}
 	if err := ExecBins(t.TempDir()); err != nil {
 		t.Errorf("a directory without package.json: %v", err)
+	}
+}
+
+// witness: internal/crossing/crossing.go | 		if err := ExecBins(pkg); err != nil { → 		if err := error(nil); err != nil {
+func TestCross_CrossRerunBins_StoredBinExecutable(t *testing.T) {
+	w := newWorld(t)
+	bin := filepath.Join(w.host.Store.Dir, "versions", "mate", "0.16.617", "package", "bin", "mate")
+	if err := os.MkdirAll(filepath.Dir(bin), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// a failed crossing moved state.json aside: the rerun imports again, the stored copy stays
+	if err := Cross(context.Background(), w.host, carriedAssets(t), noOld, seq()); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(bin); err != nil || info.Mode().Perm() != 0o755 {
+		t.Fatalf("the loader's stored bin/mate: %v (%v), want 0755 after a crossing run again", info.Mode().Perm(), err)
 	}
 }

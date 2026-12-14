@@ -214,6 +214,14 @@ func Cross(ctx context.Context, h Host, a Assets, old func() (Old, error), newID
 	if err != nil {
 		return err
 	}
+	// A crossing run again after a failed first start finds the loader's own copy of the committed
+	// Mate, imported with npm's 0644 bin, which an import may not copy again: made executable here.
+	pkgs, _ := filepath.Glob(filepath.Join(h.Store.Dir, "versions", "mate", "*", "package"))
+	for _, pkg := range pkgs {
+		if err := ExecBins(pkg); err != nil {
+			return fmt.Errorf("cross: the loader's copy of the Mate: %w", err)
+		}
+	}
 	if !crossed {
 		h.quiesce(ctx)
 		if err := h.writeImport(old, newID); err != nil {
@@ -414,7 +422,8 @@ func (h Host) awaitServing(ctx context.Context) error {
 
 // pointBack hands the Mate back to today's server after the loader's server never served: the loader's
 // units stopped and disabled (a reboot starts today's server alone), today's server started. state.json
-// stays, so the next zcp cross-loader installs the loader again and imports nothing.
+// goes aside (zcp defers a start to the loader while it is there), so the next zcp cross-loader imports
+// again.
 func (h Host) pointBack(ctx context.Context) {
 	for _, u := range LoaderUnits {
 		if err := h.Run(ctx, "systemctl", "disable", "--now", u); err != nil {
@@ -422,6 +431,12 @@ func (h Host) pointBack(ctx context.Context) {
 		}
 	}
 	_ = h.Run(ctx, "systemctl", append([]string{"reset-failed"}, slotUnits...)...)
+	// zcp hands a start of today's server to the loader while state.json says the loader owns the
+	// container (Kara 12-14: zerops@mate started and stopped at once), so the ownership goes aside.
+	aside := h.Store.StatePath() + ".failed-" + time.Now().UTC().Format("20060102T150405Z")
+	if err := os.Rename(h.Store.StatePath(), aside); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		h.Log(fmt.Sprintf("move %s aside: %v (today's server may defer to the loader)", h.Store.StatePath(), err))
+	}
 	if err := h.Run(ctx, "systemctl", "start", keepRunning); err != nil {
 		h.Log(fmt.Sprintf("systemctl start %s: %v", keepRunning, err))
 	}
@@ -576,20 +591,6 @@ func writeAtomic(path string, body []byte, mode os.FileMode) error {
 // the mode the npm pack carried (0644), and the loader's import copies modes as they are (lead 12-14,
 // Skye: exit 126 at the loader's first start). A package with no package.json or no bin is left alone.
 func ExecBins(pkgDir string) error {
-	raw, err := os.ReadFile(filepath.Join(pkgDir, "package.json"))
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	var p struct {
-		Name string          `json:"name"`
-		Bin  json.RawMessage `json:"bin"`
-	}
-	if err := json.Unmarshal(raw, &p); err != nil {
-		return fmt.Errorf("%s/package.json: %w", pkgDir, err)
-	}
 	// bin/* first: the loader's gate execs package/bin/mate, a launcher package.json need not name.
 	var paths []string
 	if entries, err := os.ReadDir(filepath.Join(pkgDir, "bin")); err == nil {
@@ -597,15 +598,28 @@ func ExecBins(pkgDir string) error {
 			paths = append(paths, filepath.Join("bin", e.Name()))
 		}
 	}
-	var one string
-	var many map[string]string
+	raw, err := os.ReadFile(filepath.Join(pkgDir, "package.json"))
 	switch {
-	case len(p.Bin) == 0:
-	case json.Unmarshal(p.Bin, &one) == nil:
-		paths = append(paths, one)
-	case json.Unmarshal(p.Bin, &many) == nil:
-		for _, v := range many {
-			paths = append(paths, v)
+	case errors.Is(err, fs.ErrNotExist):
+	case err != nil:
+		return err
+	default:
+		var p struct {
+			Bin json.RawMessage `json:"bin"`
+		}
+		if err := json.Unmarshal(raw, &p); err != nil {
+			return fmt.Errorf("%s/package.json: %w", pkgDir, err)
+		}
+		var one string
+		var many map[string]string
+		switch {
+		case len(p.Bin) == 0:
+		case json.Unmarshal(p.Bin, &one) == nil:
+			paths = append(paths, one)
+		case json.Unmarshal(p.Bin, &many) == nil:
+			for _, v := range many {
+				paths = append(paths, v)
+			}
 		}
 	}
 	for _, rel := range paths {
