@@ -32,6 +32,8 @@ type changeOpenResult struct {
 	Created        bool               `json:"created"`
 	Message        string             `json:"message"`
 	Holds          []hq.ChangeHolding `json:"holds,omitempty"`
+	// Revision is HQ's Draft revision of the change as HQ answered the open.
+	Revision *handedRevision `json:"revision,omitempty"`
 	// Landed says what became of the ledger's other changes in the
 	// repository that the Mate's state names settled since the last pass.
 	Landed string `json:"landed,omitempty"`
@@ -151,6 +153,7 @@ func handleOpenChange(
 		_ = recordHQChange(stateDir, target.AppID, h.RepoNames(), h.Number, branch, titleOf(h), workflow.HQChangeFromHanded)
 		result.Branch, result.PullRequest = branch, h.Number
 		result.Holds = h.Holds
+		result.Revision = handedRevisionOf(h.Revision)
 		result.PullRequestURL = hqc.ChangeURL(target.AppID, h.Number)
 		result.Message = sentenceOf(handedWork(route, target.Repo, h)) + fmt.Sprintf(" It holds the work on %q, so nothing else was opened.", branch)
 		if workcopy == nil {
@@ -184,6 +187,7 @@ func handleOpenChange(
 	result.Task = opening.Task
 	result.Branch = opened.Change.Branch
 	result.Holds = opened.Change.Holds
+	result.Revision = handedRevisionOf(opened.Change.Revision)
 	result.Joined = opened.Joined
 	if repos := opened.Change.RepoNames(); len(repos) > 1 {
 		result.Repos = repos

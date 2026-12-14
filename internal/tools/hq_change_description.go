@@ -72,7 +72,26 @@ type changeDescriptionResult struct {
 	// DraftURLs are the running Draft's temporary browser addresses.
 	DraftURLs         []string             `json:"draftUrls,omitempty"`
 	PreviewBuildState hq.PreviewBuildState `json:"previewBuildState,omitempty"`
-	Message           string               `json:"message"`
+	// Revision is HQ's Draft revision of the described head as HQ answered
+	// it, which Mate's reply head offers Accept on.
+	Revision *handedRevision `json:"revision,omitempty"`
+	Message  string          `json:"message"`
+}
+
+// handedRevision is HQ's Draft revision as a handover passes it to Mate:
+// its heads and its opaque description text, the expectedHeads and
+// expectedText of a revision-guarded action. Ready is in the labels.
+type handedRevision struct {
+	Heads map[string]string `json:"heads"`
+	Text  string            `json:"text"`
+}
+
+// handedRevisionOf is rev as a handover passes it; nil without one.
+func handedRevisionOf(rev *hq.ChangeRevision) *handedRevision {
+	if rev == nil {
+		return nil
+	}
+	return &handedRevision{Heads: rev.Heads, Text: rev.Text}
 }
 
 // descriptionCopy identifies the checkout whose words are being written.
@@ -356,6 +375,7 @@ func (r *changeDescriptionResult) handover(repo, head string, step workflow.Edit
 	if current != nil && current.Number == number && current.Heads()[repo] == head {
 		name = changeName(number, &current.Standing, current.AcceptedVersion != nil)
 		r.Labels = changeLabels(*current)
+		r.Revision = handedRevisionOf(current.Revision)
 		if build, fromState := handoverBuild(repo, head, current.PreviewBuild, heard); build != nil {
 			r.PreviewBuildState = build.State
 			if fromState {

@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -521,6 +522,37 @@ func TestOpenChange_HCOpenHolds_CarriesHQsFourHoldings(t *testing.T) {
 			var answer changeOpenResult
 			if err := json.Unmarshal([]byte(resultText(t, res)), &answer); err != nil || !slices.Equal(answer.Holds, tc.want) {
 				t.Fatalf("open holds = %+v, %v, want %+v", answer.Holds, err, tc.want)
+			}
+		})
+	}
+}
+
+// witness: internal/tools/hq_change_open.go | result.Revision = handedRevisionOf(opened.Change.Revision) →
+func TestOpenChange_HCOpenRevision_CarriesHQsDraftRevision(t *testing.T) {
+	// non-parallel: openHQ reads the live identity before the supplied link.
+	head := strings.Repeat("a", 40)
+	for _, tc := range []struct {
+		name string
+		body string
+		want *handedRevision
+	}{
+		{name: "a draft",
+			body: `{"change":{"number":7,"repos":[{"repo":"web","head":"` + head + `"}],"branch":"feature","state":"open","revision":{"heads":{"web":"` + head + `"},"text":"text-3","state":"working"}},"created":true}`,
+			want: &handedRevision{Heads: map[string]string{"web": head}, Text: "text-3"}},
+		{name: "no revision", body: `{"change":{"number":7,"repos":[{"repo":"web"}],"branch":"feature","state":"open"},"created":true}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, rt := openTaskState(t, openTaskRepo, "", &topology.LeaseStart{Without: []int{}})
+			doer := checkLogDoer(func(*http.Request) (*http.Response, error) {
+				return taskOpenAnswer(http.StatusOK, tc.body), nil
+			})
+			res, _, err := handleOpenChange(t.Context(), doer, ops.LeaseDeps{StateDir: dir}, rt, WorkflowInput{Service: "devpool-3", Title: "The work"})
+			if err != nil || res.IsError {
+				t.Fatalf("open = %v, %v", res, err)
+			}
+			var answer changeOpenResult
+			if err := json.Unmarshal([]byte(resultText(t, res)), &answer); err != nil || !reflect.DeepEqual(answer.Revision, tc.want) {
+				t.Fatalf("open revision = %+v, %v, want %+v", answer.Revision, err, tc.want)
 			}
 		})
 	}

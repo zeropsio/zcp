@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"path/filepath"
 	"slices"
@@ -53,6 +54,7 @@ func runningDraftLease(t *testing.T, dir, hqOrigin string, subdomainAccess bool)
 
 // witness: internal/tools/hq_change_description.go | return next, true → return build, false
 // witness: internal/tools/hq_change_description.go | case step.Action == workflow.EditChecking && current != nil: → case false && current != nil:
+// witness: internal/tools/hq_change_description.go | r.Revision = handedRevisionOf(current.Revision) → r.Revision = nil
 func TestDescribe_HCDescribe_HandoverReportsStanding(t *testing.T) {
 	t.Parallel()
 	const head = hqtest.PreviewHead
@@ -133,6 +135,13 @@ func TestDescribe_HCDescribe_HandoverReportsStanding(t *testing.T) {
 			}
 			if !slices.Equal(got.DraftURLs, tc.wantDraft) {
 				t.Errorf("draftUrls = %v, want %v", got.DraftURLs, tc.wantDraft)
+			}
+			if tc.answer == "" {
+				if got.Revision != nil {
+					t.Errorf("revision = %+v with no change HQ answered", got.Revision)
+				}
+			} else if got.Revision == nil || got.Revision.Text == "" || got.Revision.Text != change.Revision.Text || !maps.Equal(got.Revision.Heads, change.Revision.Heads) {
+				t.Errorf("revision = %+v, want HQ's answered %+v", got.Revision, change.Revision)
 			}
 			if strings.Contains(got.Message, "Accept") || strings.Contains(got.Message, "Merge") {
 				t.Errorf("handover narrates a person’s action: %q", got.Message)

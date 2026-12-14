@@ -221,7 +221,10 @@ type ChangeHolding struct {
 // repository of the change whose branch holds a head, and that head.
 type ChangeRevision struct {
 	Heads map[string]string `json:"heads"`
-	State string            `json:"state"`
+	// Text is HQ's opaque description revision, the expectedText of a
+	// revision-guarded write.
+	Text  string `json:"text"`
+	State string `json:"state"`
 }
 
 // ChangeStanding is HQ's answer for the current reader. The private draft
