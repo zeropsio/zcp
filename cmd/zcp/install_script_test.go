@@ -1,11 +1,13 @@
 package main
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // runInstallScript runs the repository's install.sh under root, with a curl that only records it ran.
@@ -17,7 +19,11 @@ func runInstallScript(t *testing.T, root string) (string, bool) {
 	if err := os.WriteFile(filepath.Join(bin, "curl"), []byte(fake), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.CommandContext(t.Context(), "sh", "../../install.sh")
+	// A script that goes on past its guard retries the download; the bound ends it as a failure, not a hang.
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "sh", "../../install.sh")
+	cmd.WaitDelay = time.Second
 	cmd.Env = append(os.Environ(), "ZCP_INSTALL_ROOT="+root, "PATH="+bin+":/usr/bin:/bin", "HOME="+t.TempDir())
 	out, _ := cmd.CombinedOutput()
 	_, err := os.Stat(ran)
