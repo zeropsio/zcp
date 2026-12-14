@@ -47,7 +47,7 @@ by the ownership table below.
    as a reader of the envelope it already emits (§1), and as CLI subcommands mate spawns. `zcp
    studio watch` is the Zerops Studio extension's transport; mate does not consume it.
 4. **Recover automatically; never let a clock or a hidden fix stand in for an owner's answer**
-   (the owner, 2026-10-05: "problém mám s automatickými opakováními jako třeba to, že se na FE
+   (the owner: "problém mám s automatickými opakováními jako třeba to, že se na FE
    nastavilo a čekalo, že něco proběhne do 30 min, nebo že se magicky dělo něco v Gitee — ne to, že
    se něco automaticky opakuje a vyrovnává se stavem, který vzniká, a je to jeho legitimní řešení,
    jako že se automaticky obnoví session"). Wanted, in the client, the server and zcp alike:
@@ -59,7 +59,7 @@ by the ownership table below.
    standing in for an owner's answer ("after 30 min assume it ended"); a side effect nobody asked
    for — a timer that silently compares and fixes, the Gitea era's magic; retrying a definitive
    refusal; and repeating a non-idempotent side effect without first reading its own handle.
-   One clock may act, by the owner's word (2026-12-09, for dev pools 2026-12-10): a change's
+   One clock may act, by the owner's word: a change's
    previews, and each dev pool of a Mate, sleep when nobody used them for an hour, found by a sweep
    at every :00 and :30 UTC, the first of them at least five minutes after zcp's service starts
    (§2.8e *Sleep and wake*, §2.8f). Sleeping only stops them, keeping
@@ -369,9 +369,10 @@ flag off means
 `zcp init` is the reconciler for all of it, and it converges **both** directions: turning the flag
 off and restarting is a supported operation, not a state zcp only knows how to enter.
 
-### 2.1 Four jobs — prepare, configure, start, keep
+### 2.1 The jobs — zcp's prepare and configure, the loader's versions
 
-zcp has four small jobs for the Mate, and one owner per decision.
+zcp has two small jobs for the Mate; which zcp and Mate run is the release loader's, and each decision
+has one owner.
 This section covers zcp's part in a Mate's birth, while
 `zeropsio/mate-hq:docs/architecture/lifecycle-and-runtime.md` traces the birth across the web,
 HQ, the platform and zcp and names its three ends (deployment active, HQ admission and first
@@ -380,10 +381,9 @@ installed or launched anything.
 
 | Job | Runs | Does |
 |---|---|---|
-| prepare | `zcp init`, once per container boot | crosses to the in-place updater (seeds `~/.zcp/zcp`, writes `zcp-update.service` and its timer, points the unit at last-good's zcp, deletes the keep job, then enables and starts the timer), writes the server's configuration, creates the unit, starts the unit; installs and repairs nothing |
+| prepare | `zcp init`, once per container boot | in a container with no Mate yet installs the release loader from the files this zcp carries (`state.json` written); in a container the loader owns writes the Mate's environment and an `on` or `off` request; in a container not crossed yet starts today's updater's tick, on which it crosses (`docs/mate-contract.md`, Self-crossing); repairs nothing |
 | configure | `zcp mate configure`: by `zcp init` when the container starts with its key, else once the key is written | the container's steps that need the Mate's key; each idempotent |
-| start | `~/.zcp/zcp/last-good/zcp service start mate`, the unit's command, at every start of the unit | at birth the installer and the writer of `last-good` (§2.1a); afterwards starts the version the updater's record names as its candidate for this boot, else the Mate's `last-good`, and judges nothing |
-| update | `zcp update run` as `zcp-update.service`, started by its timer (60 s after boot and after each run) or by a request (`zcp mate update`, `zcp update`) | the one writer of /usr/local/bin/zcp and of both last-goods after birth: offers, drains, judges, commits or rolls back one candidate at a time (§2.1e) |
+| versions, start, update | the release loader (`zeropsio/mate-loader`), its own units | decides which zcp and Mate run, installs and starts them, and answers zcp's requests (`zcp mate update`, `zcp update`, `zcp mate restart`, `zcp mate pin`) with receipts; zcp writes no binary and starts no Mate there (`docs/mate-contract.md`, The release loader) |
 
 **Prepare** is init's last step, **Zerops Mate (mate)**, after Agent adapters. It is registered only
 when there is something to reconcile — `MateEnabled`, or a leftover unit file a now-off flag has to
@@ -426,6 +426,9 @@ key (MA-6). Container-only, with `ZCP_MATE_ENABLED` on.
 
 ### 2.1a The start job — the version to run
 
+> In a container the release loader owns, the loader picks and starts the version (`docs/mate-contract.md`,
+> The release loader). This section is the start job of a container not crossed yet.
+
 Each version is its own complete npm prefix, and links name the live one and the last one that came up:
 
 ```
@@ -452,7 +455,7 @@ zcp left) runs and is judged; only that verdict returns it to `last-good`, never
 at or above `MinimumMateVersion` is kept while a dev pin is active; without one it is not run, and
 the newest release replaces it (`update.Due`, below).
 
-**Which build runs is one rule with one owner** (`update.Due`, the in-place updater's offer, §2.1e),
+**Which build runs is one rule with one owner** (the release loader's plan in a container it owns, `docs/mate-contract.md`; `update.Due` in one not crossed yet),
 the same for zcp and for the Mate: a dev build placed on a Mate stays for the whole test or work, so an
 active dev pin keeps exactly the dev build it finds and nothing replaces it under the tester's hands;
 the newest release replaces a dev build only on the way back, once no pin is active (`zcp mate pin
@@ -746,10 +749,11 @@ other check.
 `zcp-update.service` updates zcp and the Mate in place (the `update` unit of §2.1). Its seam with the
 Mate server, protocols 1 and 2, is in `docs/mate-contract.md` (The updater seam).
 
-> Being replaced by the release loader: a zcp carrying the loader's files births new containers into it,
-> and each existing Mate container crosses to it (by an operator, or itself once the cut zcp runs there);
-> each group, its trigger, what its person sees and its retry are in `docs/mate-contract.md` (The release
-> loader, Crossing group by group).
+> This zcp carries no in-place updater: it births new containers into the release loader, and each
+> existing Mate container crosses to it (by an operator, or itself from this zcp); each group, its
+> trigger, what its person sees and its retry are in `docs/mate-contract.md` (The release loader,
+> Crossing group by group). This section is the updater a container not crossed yet runs from the zcp it
+> committed before, until the crossing list names no such container.
 
 A Mate release it stages (`mate.StageRelease`) is then prefolded under what the staging left of
 `mate.InstallTimeout` (`mate.PrefoldRelease`): the staged bundle's `mate prefold --base-dir ~/.t3`,
@@ -2351,7 +2355,7 @@ How zcp does it:
   pool setup named after its pool, the stage setup the stage records, the pool setup's
   `zcp-devsup run`, its install line and preview ports with `httpSupport`, and `previewPortBase`.
   Each part's pool then takes from the dev service what pool-migrate gives a pool made from it: its
-  vertical scale (never its container counts, so the pool's maximum is the template's default 3),
+  vertical scale (never its container counts, so the pool's maximum is the template's default, `devsup.PoolContainerCeiling`, 10),
   its subdomain, its service variables and `sshIsolation` admitting the composing zcp service; its
   comment names `main`'s setup named after the pool. The composer warns once per pair so written,
   naming the pair, its pools and the repository. Otherwise the pair is written as it runs.
@@ -2798,7 +2802,7 @@ zcp enables the subdomain after the service's first deploy, before which Zerops 
 public address. Its address is its zerops.app subdomain on the port its readiness check uses,
 written as §10.10 writes a tier's address (`https://<hostname>-${zeropsSubdomainHost}-<port>.`
 and the project's domain, no `-<port>` for port 80), so it is known before the service exists. A
-part with no HTTP port has no subdomain and no address. (Live-verified 2026-12-09:
+part with no HTTP port has no subdomain and no address. (Read live:
 `zcli push --setup <name>` deploys a named setup into a differently named service; a stopped
 service answers 502, and after a start the subdomain answers on its first request.)
 
@@ -2809,7 +2813,7 @@ named pool's part as this change runs it: the change's preview service of that p
 change touches it, else that part's main's preview. A variable naming the pool of no part keeps the
 setup's value. The copy lives for the deploy alone; zcp writes nothing into any repository. A value
 in a setup's `run.envVariables` beats a service variable of the same key, and Zerops refuses the
-same key on the service (live-verified 2026-12-09), so wiring rides the copy, never the service.
+same key on the service, so wiring rides the copy, never the service.
 
 **Lifecycle.** Each preview service has one state, keyed by its mark. A run of a Preview build
 (§2.8a.6), the preview pass and the sweep (*Sleep and wake*) are its only writers; a read of Zerops
@@ -2874,9 +2878,9 @@ wakes nothing.
   of the change is queued or building (HQ's `previewBuilds`) or a Zerops process runs on any of its
   preview services. The sweep stops, in parallel, every running preview service of each change not
   held and quiet since an hour or more before the sweep, and writes what runs. A sweep whose HQ,
-  process or log read fails stops nothing. (Live-verified 2026-12-09: `from` is honoured and `since`
+  process or log read fails stops nothing. (Read live: `from` is honoured and `since`
   ignored; lines arrive within seconds; a request to a stopped service is logged with its host and
-  502. Live-verified 2026-12-10: the project's process list, `GET /project/{id}/process`, names
+  502; the project's process list, `GET /project/{id}/process`, names
   finished processes too, newest first, each with its `finished` time; a line carries the status
   and user agent where the format above puts them.)
 - **Waking.** Only a press wakes previews: the next build of the change (L2 starts a stopped
@@ -2991,7 +2995,7 @@ by a press.
   again stays off the pool's public routes until the pool's containers change, and every orchestrator
   stop or removal stalls all the pool's routes for seconds (`docs/spec-workflows.md` §8 DP-28). A
   service stop and start keeps each container's id, number, hostname, lease, `/var/www` and `$HOME`
-  (DP-10) and routes every slot again at once. Live-verified 2026-12-10: a stop takes 8.4–8.6 s and
+  (DP-10) and routes every slot again at once. Read live: a stop takes 8.4–8.6 s and
   its service reads `STOPPING` for up to half a minute after, a start 6.4–8.5 s; while stopped the
   orchestrator does not answer, ssh finds no host and every slot answers 502; a lease's uncommitted
   files and `$HOME` survive; a container never reset runs `run.start` again, so its supervisor and
@@ -3058,8 +3062,9 @@ The web client knows **nothing about versions** except the floor it needs to sig
 (the "Update required" refusal; _The sign-in floor_ below). Everything
 else about "is there a newer Mate" is answered by zcp and merely displayed:
 
-1. **zcp reads.** `zcp mate status --json` (§2.1a) is the only place that compares an installed
-   mate with the stable manifest.
+1. **zcp reads.** `zcp mate status --json` is the only reader: in a container the release loader
+   owns it prints the loader's `state.json` under `loader`, the committed pair and the newest the
+   policy allows (`docs/mate-contract.md`, The release loader).
 2. **The server relays.** The mate server runs it through a narrow spawner with its own
    timeout and error types at start (`--local`), on the keep job's `cancel` (`--local`, §2.1d) and
    on demand; the answer becomes the descriptor field `update: {installed, latest, available}` on
@@ -3081,9 +3086,9 @@ else about "is there a newer Mate" is answered by zcp and merely displayed:
    version it left. `bootId` is a value of the server process, new at every start and never
    persisted, optional on the wire — older servers send none — and not part of the zcp↔mate
    contract (C-1…C-12): zcp neither writes nor reads it. Running threads stop; the client says so before
-   the click. `zcp mate update` writes a request and starts the in-place updater (§2.1e), which
-   drains the Mate, installs the newer Mate or zcp as a candidate, judges it and commits or rolls
-   back; zcp being behind is the same verb (step 7).
+   the click. `zcp mate update` writes an `update` request to the release loader, which drains the
+   Mate, installs the newer Mate or zcp, starts it and records its receipt; zcp being behind is the
+   same verb (step 7).
 5. **One check: Check for updates.** The status behind the line is the server's last read of it —
    at start, on the keep job's `cancel`, or on demand — so a release just published is invisible
    until one of those.
@@ -3097,13 +3102,11 @@ else about "is there a newer Mate" is answered by zcp and merely displayed:
    version-skew rule the thread commands already follow. The data console is `capabilities.dataConsole`;
    without it the Data surface shows one line ("This Mate doesn't include the data console yet")
    with the update line and verb from step 3–4 beside it, instead of a defect from an older server.
-7. **The updater is the update.** In a Mate container zcp and the Mate update in place, never by a
-   container restart: `zcp-update.service` (§2.1e; design mate-dev
-   `notes/designs/2026-12-10-zcp-inplace-update.md`) is the one writer of /usr/local/bin/zcp, and a
-   boot's `install.sh` installs nothing once `/home/zerops/.zcp/zcp/last-good` exists. `zcp mate
-   status --json` answers `zcp: {installed, latest, behind}` (§2.1a) and `updater: {protocol: 2,
-   phase, runningVersion, zcpVersion, …}`, which the server relays; `zcp mate update` and `zcp update`
-   are requests to the updater. A container restart keeps the committed zcp and Mate.
+7. **The loader is the update.** In a Mate container the release loader is the one writer of the zcp
+   and the Mate that run, never a container restart, and a container restart keeps the committed pair.
+   `zcp mate status --json` prints the loader's `state.json` under `loader`, which the server relays;
+   `zcp mate update` and `zcp update` are requests to the loader (`docs/mate-contract.md`, The release
+   loader).
 
 **The sign-in floor.** The GUI's minimum supported Mate server version is explicit and independent of its own package version.
 **Release rule:** the hosted client's floor never exceeds the Mate version the fork's published
@@ -3124,7 +3127,7 @@ never repeatedly restarts on an uncertain response. No manually paired fallback 
 | MU-1 | The client compares versions in exactly one place, the sign-in floor; the update line and verb render only from the descriptor's `update` field, and an update's outcome reads only the descriptor's version and `bootId` for equality with those it was pressed with. |
 | MU-2 | `zerops.mate.update` is offered only inside a Zerops project with `zcp` on PATH and requires `exec:operate`; a failing `zcp mate update` is a successful RPC carrying its JSON, never a transport error. |
 | MU-3 | The descriptor's `update` field is absent, never fabricated, when `zcp` cannot be run; the card then shows the installed version alone. |
-| MU-4 | The updater is the update (step 7). `zcp mate status --json` always carries `zcp: {installed, latest, behind}` (`latest` `""` and `behind` false while the release is unknown; a dev build is behind whenever no dev pin is active, `update.Due`) and `updater` with protocol 2 and its phase (`idle`, `postponed`, `updating`, `rolled-back`). `zcp self restart` does not exist; `zcp mate update` writes a request and starts `zcp-update.service`. `TestRunMateStatus_ZCPRelease_BehindFromTheCachedLatest`, `TestRunMateStatus_Text_ZCPBehind_OneAddedLine`, `TestDue_IPPin_APinKeepsADevBuildAndOnlyThePinKeepsIt`, `TestStore_IPDev_PlacesADevBuildUnderItsOwnName`, `TestMateStatus_LocalStartup_CapabilityWithoutNetwork`, `TestCLIDispatch_SelfIsAVerb`. |
+| MU-4 | The loader is the update (step 7). In a container the release loader owns, `zcp mate status --json` prints `state.json` whole under `loader` (an unreadable one is its `error`, never an empty install) and `latest` from what the loader names available; `zcp mate update` writes an `update` request to the loader and `zcp self restart` does not exist. `TestLoaderMateStatus_LcmdLatest_FromAvailable`, `TestLoaderMateUpdate_LcmdArgv_WhatZ3Sends`, `TestRunMateUpdate_LcmdCrossedTarball_ReachesLoader`, `TestCLIDispatch_SelfIsAVerb`. |
 
 ### 2.10 A paired Mac — Mate's mechanism, zcp's guidance
 
@@ -3486,8 +3489,9 @@ a span attribute.
   recheck per key per minute) and on a definite refusal acts as for `key-refused`. A `403` does not
   trigger that recheck. An unclaimed Mate pool item carries the pool organisation's integration token as its key
   until its claim, while its env store's `ZEROPS_ClientId` names the Mate pool's organisation: neither zcp nor
-  the Mate's server presents that key to HQ, which would refuse it `not_a_mate`, so the item asks HQ nothing; the
-  claim moves the project into its owner's organisation and writes the owner's key.
+  the Mate's server presents that key to HQ, which would refuse it `not_a_mate`. Its release loader asks HQ for
+  versions without a key, so an unclaimed item updates like any other (`docs/mate-contract.md`, The release
+  loader). The claim moves the project into its owner's organisation and writes the owner's key.
 - **The profile's observe credential** — a narrow personal authorization issued by HQ,
   delivered by Mate into `~/.zcp/hq/observe-credential`, and read by zcp at every use.
   Only the Observe route accepts it, presented with the current own-project native key (§3.6).
@@ -3633,8 +3637,8 @@ a span attribute.
   websocket connect; a closed websocket reconnects with backoff.
 - **What the server holds.** No session store, no HMAC key, no Zerops person token, no member list:
   its own project as last read with the project key, the open connections with their role and
-  grant, the tickets acknowledged and not yet used (60 s), the project key read from the env store at
-  each connect and each read, and the Git credential HQ sent its link, in memory only.
+  grant (each ticket a browser presents is redeemed at HQ in one call and kept nowhere), the project
+  key read from the env store at each connect and each read, and the Git credential HQ sent its link, in memory only.
 
 ### Invariants
 
