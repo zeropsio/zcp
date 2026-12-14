@@ -89,8 +89,9 @@ node_pty_prebuild() {
 # hand_over copies a build to the container and hands it to the loader: `zcp $1 --wait <path>`
 # writes a dev request for it and waits for its receipt. The upload keeps the artifact's .tgz suffix
 # (the loader extracts only an archive so named). The loader reads the file when it stages, which a
-# maintenance hold can defer past the wait's bound: only a decided receipt (0 committed, 1 failed)
-# removes it; an undecided one (3) leaves it in place and says where.
+# maintenance hold can defer past the wait's bound, and zcp exits 1 also for an accepted request whose
+# wait broke (an unreadable state.json, a cancelled wait): only a committed receipt (0) removes it;
+# any other answer leaves it in place and says where.
 hand_over() {
   local verb="$1" artifact="$2" suffix="" tmp out rc
   case "$artifact" in *.tgz) suffix=".tgz" ;; esac
@@ -98,12 +99,12 @@ hand_over() {
   [[ "$tmp" =~ ^/tmp/mate-dev-push\.[A-Za-z0-9]+(\.tgz)?$ ]] || { echo "invalid upload path: $tmp" >&2; exit 1; }
   scp "${SSH_OPTS[@]}" "$artifact" "$REMOTE_HOST:$tmp" >&2
   rc=0
-  out="$(remote "chmod 0755 $(shell_quote "$tmp") && $verb --wait $(shell_quote "$tmp"); rc=\$?; [ \$rc -eq 3 ] || rm -f $(shell_quote "$tmp"); exit \$rc")" || rc=$?
+  out="$(remote "chmod 0755 $(shell_quote "$tmp") && $verb --wait $(shell_quote "$tmp"); rc=\$?; [ \$rc -ne 0 ] || rm -f $(shell_quote "$tmp"); exit \$rc")" || rc=$?
   echo "$out" >&2
   case "$rc" in
     0) ;;
     3) echo "$verb is undecided after its wait (a hold or a long drain); the upload stays at $REMOTE_HOST:$tmp for the loader, read zcp mate status" >&2; exit 3 ;;
-    *) echo "$verb failed (exit $rc)" >&2; exit 1 ;;
+    *) echo "$verb failed or its wait broke (exit $rc); the upload stays at $REMOTE_HOST:$tmp, read zcp mate status" >&2; exit 1 ;;
   esac
 }
 
