@@ -383,6 +383,9 @@ func TestCross_CrossServe_FailedStartPointsBack(t *testing.T) {
 	if _, serr := os.Stat(unit); serr == nil {
 		t.Error("the loader's wake unit file left in place: today's zcp wakes the loader again")
 	}
+	if r, s := index(w.cmds, "systemctl daemon-reload"), index(w.cmds, "systemctl stop mate-loader.timer"); s < r {
+		t.Errorf("commands %v: the loader's units not stopped again after the reload (a run going rewrites state.json)", w.cmds)
+	}
 	if index(w.cmds, "systemctl stop zcp-work.service") < 0 {
 		t.Errorf("commands %v: zcp-work not stopped after the loader (it holds the HQ state lock)", w.cmds)
 	}

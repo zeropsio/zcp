@@ -454,6 +454,9 @@ func (h Host) pointBack(ctx context.Context) {
 		}
 	}
 	_ = h.Run(ctx, "systemctl", "daemon-reload")
+	// A loader run already going writes state.json once more as it ends, and its slot start pulls the
+	// socket back up (Kara 12-14): every unit stopped again, now that nothing can start them.
+	_ = h.Run(ctx, "systemctl", append([]string{"stop"}, LoaderUnits...)...)
 	for _, f := range []string{h.Store.StatePath(), filepath.Join(h.Store.Dir, "record.json")} {
 		if err := os.Rename(f, f+".failed-"+stamp); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			h.Log(fmt.Sprintf("move %s aside: %v (today's server may defer to the loader)", f, err))
