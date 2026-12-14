@@ -746,6 +746,11 @@ other check.
 `zcp-update.service` updates zcp and the Mate in place (the `update` unit of §2.1). Its seam with the
 Mate server, protocols 1 and 2, is in `docs/mate-contract.md` (The updater seam).
 
+> Being replaced by the release loader: a zcp carrying the loader's files births new containers into it,
+> and each existing Mate container crosses to it (by an operator, or itself once the cut zcp runs there);
+> each group, its trigger, what its person sees and its retry are in `docs/mate-contract.md` (The release
+> loader, Crossing group by group).
+
 A Mate release it stages (`mate.StageRelease`) is then prefolded under what the staging left of
 `mate.InstallTimeout` (`mate.PrefoldRelease`): the staged bundle's `mate prefold --base-dir ~/.t3`,
 at nice 19 with a 256 MiB heap, folds the engine's records into snapshots of its own state shape

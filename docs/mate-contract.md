@@ -365,6 +365,29 @@ no other entry point crosses. `sudo zcp cross-loader --reinstall` on a crossed c
 `mate-boot install --from` the carried files in the same transient unit (checked, idempotent, units
 rewritten, the serving slot untouched) and wakes the loader; on an uncrossed one it refuses.
 
+**Crossing, group by group.** What brings each container to the loader, what its person sees and how a
+failure retries. The cut is the zcp release without today's updater (release plan step 8); `hq operator
+crossing` (mate-hq docs/operations/releases.md, Crossing) lists every Mate and counts `not_crossed`.
+
+| group | what crosses it, and when | what the person sees | failure and retry |
+|---|---|---|---|
+| running linked Mate, born before this zcp | the operator, after this zcp is released: `hq operator mate-command --org <orgId> --project <projectId> --operator <name> --timeout-ms 600000 -- sudo zcp cross-loader` for each Mate the crossing list names, KRLS first, until `not_crossed=0` | nothing during the import; the loader then drains the Mate like an update (a running turn is waited for), the same versions come back | refused before install (a transaction in flight, no `mate.contract`, last-good not this zcp, files that do not verify): today's server and timers keep running; the operator runs it again. Failed install: the import is deleted, today's timers start again |
+| stopped Mate (Zerops-stopped, or its container off) | none while stopped (mate-command reaches only a linked running Mate). At its start before the cut: today's updater takes the newest zcp, then the operator crosses it. After the cut: the cut zcp crosses it itself at its first run (below) | its Mate starts on today's server; with the cut, the self-crossing follows within minutes | as for a running Mate; the self-crossing retries at the next start or update |
+| unlinked Mate (no HQ link) | the operator over SSH: `sudo zcp cross-loader`; after the cut the self-crossing | as above | as above. The crossing list counts it crossed only once its loader asks with a key HQ admits; a keyless one stays `not crossed` there |
+| pool stock born before this zcp | is a today's Mate: once claimed and running it is a running Mate above; unclaimed stock is not in the crossing list. After the cut the self-crossing crosses it at its first start | nothing | as above |
+| pool stock and births after this zcp | `zcp init` at its first start installs the loader from this zcp's carried files (birth, `state.json` there); never crossed | nothing | a failed birth leaves today's install path and retries at the next start |
+| standalone zcp (no Mate) | nothing: no Mate, no loader, no crossing | nothing | — |
+
+**Self-crossing (legacy, with the cut only).** The cut zcp has no in-place updater. In an uncrossed Mate
+container with today's last-good, the first verb it runs starts the operator's crossing (`zcp cross-loader
+run` in `mate-cross`, not awaited): today's updater's `zcp mate reconcile` right after it commits the cut
+zcp, the old timers' `zcp update run` and `zcp mate fuse`, `zcp init` at a container start, and a person's
+`zcp update`, `zcp mate update` or `zcp mate pin --end`, which answer to run again once it ends. Same
+refusals and retry as the operator's crossing; a zcp whose loader files do not verify, or a container with
+no last-good, names the operator's crossing instead. It ships with the cut, after the manual crossing has
+proven itself on running Mates, and is removed about a month later (TODO 2027-01-14 in
+`cmd/zcp/update_cross.go`) when the crossing list shows no Mate not crossed.
+
 ## The updater seam
 
 zcp updates zcp and the Mate in place with one unit, `zcp-update.service` (`docs/spec-mate.md`
