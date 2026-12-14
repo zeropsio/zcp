@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Writes a zcp release's release.json (loader design C8) into <dir>, beside the binaries it names:
+# Writes a zcp release's release.json into <dir>, beside the binaries it names:
 # zcp-linux-amd64, zcp-darwin-amd64, zcp-darwin-arm64 and zcp-win-x64.exe, each with its size and
 # sha256, the Mate floor and zcp's capabilities. The tool is the loader repository's mate-release
 # release-json at the version internal/crossing/loader-version pins (MATE_RELEASE names a built one);
@@ -20,11 +20,6 @@ if [ -z "$tool" ]; then
 	GOBIN="$bin" go install "github.com/zeropsio/mate-loader/cmd/mate-release@v$loader"
 	tool="$bin/mate-release"
 fi
-# A prerelease (RELEASE-CHANNEL) is channel dev, which no standalone zcp or loader takes.
-channel=stable
-if grep -qx prerelease "$here/RELEASE-CHANNEL" 2>/dev/null; then
-	channel=dev
-fi
 floor="$(sed -n 's/^[[:space:]]*MinimumMateVersion = "\(.*\)"/\1/p' "$here/internal/mate/manifest.go")"
 [ -n "$floor" ] || { echo "release-json: MinimumMateVersion not found" >&2; exit 1; }
 args=()
@@ -35,7 +30,7 @@ for asset in zcp-linux-amd64 zcp-darwin-amd64 zcp-darwin-arm64 zcp-win-x64.exe; 
 	if [ -f "$dir/$asset.zst" ]; then args+=(--asset "$asset.zst"); fi
 done
 while IFS= read -r c; do args+=(--capability "$c"); done < <("$dir/zcp-linux-amd64" capabilities --json | jq -r '.capabilities[]')
-(cd "$dir" && "$tool" release-json --repository zeropsio/zcp --component zcp --version "${tag#v}" --channel "$channel" \
+(cd "$dir" && "$tool" release-json --repository zeropsio/zcp --component zcp --version "${tag#v}" --channel stable \
 	--floor "mate=$floor" "${args[@]}") > "$dir/release.json.tmp"
 mv "$dir/release.json.tmp" "$dir/release.json"
-echo "release-json: zcp ${tag#v} ($channel): release.json written"
+echo "release-json: zcp ${tag#v}: release.json written"

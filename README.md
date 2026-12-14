@@ -98,7 +98,7 @@ Bootstrap opens with a two-call discovery+commit: the first call (no `route` arg
 | Step | What happens | Checker |
 |------|-------------|---------|
 | **discover** | Validate hostnames against live catalog, compute `plan.IsAllExisting()`, check hostname locks | Plan must be valid; adoption targets must exist |
-| **provision** | Generate import.yaml, create services via API, mount dev filesystems, discover env vars from managed services | Dev runtime RUNNING/ACTIVE, stage READY_TO_DEPLOY, managed deps RUNNING + env vars |
+| **provision** | Generate import.yaml, create services via API, mount dev filesystems, discover env vars from managed services | Dev runtime ACTIVE, stage READY_TO_DEPLOY, managed deps ACTIVE + env vars |
 | **close** | Writes `ServiceMeta` per target; session file deleted; registry entry removed | — |
 
 Provision is single-shot. If the checker fails, the session surfaces the error and escalates to the user; bootstrap does not iterate. Generate + deploy work for application code is owned by the develop workflow's first-deploy branch.
@@ -233,17 +233,15 @@ EVAL_REMOTE_HOST=your-mate-ssh-host ./eval/scripts/mate-dev-push.sh zcp
 ```
 
 Use `mate` for a Mate build or `all` for both. Set `MATE_REPO` to your Mate checkout for these modes.
-The push places a dev pin and hands each build to zcp's updater, which keeps it while the pin is
-active. To return the container to the newest release, end the pin (`zcp mate pin --end`): the
-updater's next run, within about a minute, replaces every dev build.
+The push places a dev pin and hands each build to the container's release loader as a `dev`
+request, and the loader keeps it while the pin is active. To return the container to the newest
+release, end the pin (`zcp mate pin --end`): the loader then replaces every dev build.
 
 ## Release
 
 From a clean checkout at `origin/main`, run `make release` for a minor bump, `make release-patch`
 for a patch, or `make release V=x.y.z` for a specific version. The tag starts the GitHub release
-workflow. While the repository holds a `RELEASE-CHANNEL` file, the workflow publishes the release
-as a GitHub prerelease: `releases/latest` (install.sh, `zcp update`, the updater) keeps naming the
-last promoted release until someone promotes it and deletes the file.
+workflow, which publishes every release as the latest at once.
 
 Release automation runs `make release-after-ci V=x.y.z` in a clean checkout of the exact
 `origin/main` commit that passed main CI. It checks for a compatible published Mate before
