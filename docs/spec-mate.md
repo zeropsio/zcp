@@ -700,8 +700,8 @@ could not record ends the run with 1. No timer, retry or forced
 restart rides on it: a Mate that never says yes keeps its version until it, its person or an
 operator says yes, an operator's yes being an operator's forced update (below).
 
-**An operator's forced update** (`zcp mate update --force`, which runs `zcp mate fuse --forced`)
-asks in place of the Mate's own drain wherever a run asks (steps 2 and 3), so a Mate whose outgoing
+**An operator's forced update** (`zcp mate update --force`, which runs `zcp mate fuse --forced`; on a
+container the release loader owns it is `zcp mate force`, docs/mate-contract.md) asks in place of the Mate's own drain wherever a run asks (steps 2 and 3), so a Mate whose outgoing
 version's drain refuses on a blocker that is no live work can still be replaced without
 interrupting live work. It runs, in order:
 
