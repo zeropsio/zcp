@@ -30,7 +30,7 @@ const statusManifestTimeout = 5 * time.Second
 // `zcp mate pin`, the dev pin's one writer, and `zcp mate fuse`, the keep job
 // its systemd units run (mate_fuse.go). args is everything after "mate".
 func runMateCmd(args []string) int {
-	const usage = "usage: zcp mate <status|update> [--json] [--local] [--automatic|--force] | zcp mate update [--wait] [--request <id>] [--mate <v>] [--zcp <v>] | zcp mate restart | zcp mate hold-local | zcp mate configure | zcp mate pin [--for <duration> --reason <text> | --end]"
+	const usage = "usage: zcp mate <status|update> [--json] [--local] [--automatic|--force] | zcp mate update [--wait] [--request <id>] [--mate <v>] [--zcp <v>] | zcp mate restart | zcp mate force | zcp mate hold-local | zcp mate configure | zcp mate pin [--for <duration> --reason <text> | --end]"
 	if len(args) == 0 {
 		log.Print(usage)
 		return 1
@@ -52,6 +52,8 @@ func runMateCmd(args []string) int {
 		return runMateRestart(args[1:])
 	case "hold-local":
 		return runMateHoldLocal(args[1:])
+	case "force":
+		return runMateForce(args[1:], os.Stdout, os.Stderr, liveForceDeps())
 	case "fuse":
 		return runMateFuse(args[1:])
 	case "reconcile":

@@ -76,8 +76,12 @@ func loaderMateUpdate(args []string) (req loader.Request, a cliArgs, wakeOnly bo
 	if err != nil {
 		return loader.Request{}, a, false, err
 	}
+	if a.flags["--force"] {
+		// force is the Mate's drain's, not a request's (lead 12-14)
+		return loader.Request{}, a, false, errors.New("--force is not an update's: zcp mate force drains the Mate a waiting update is busy on, then wakes the loader")
+	}
 	if a.flags["--automatic"] {
-		if len(a.positional) > 0 || len(a.values) > 0 || a.flags["--force"] {
+		if len(a.positional) > 0 || len(a.values) > 0 {
 			return loader.Request{}, a, false, errors.New("--automatic takes nothing else: the loader's own run decides")
 		}
 		return loader.Request{}, a, true, nil
@@ -97,9 +101,6 @@ func loaderMateUpdate(args []string) (req loader.Request, a cliArgs, wakeOnly bo
 		if verr != nil {
 			return loader.Request{}, a, false, verr
 		}
-		if a.flags["--force"] {
-			return loader.Request{}, a, false, errors.New("--force drains an update; a dev build waits for an idle Mate")
-		}
 		req, err = loader.Dev(id, map[string]loader.Artifact{loader.ComponentMate: {Path: abs, Version: v}})
 		return req, a, false, err
 	default:
@@ -113,8 +114,6 @@ func loaderMateUpdate(args []string) (req loader.Request, a cliArgs, wakeOnly bo
 		targets = map[string]string{loader.ComponentMate: "", loader.ComponentZCP: ""}
 	}
 	req, err = loader.Update(id, targets)
-	// an operator's forced drain goes with the request to the server's drain (Astra 12-14 #4)
-	req.Force = a.flags["--force"]
 	return req, a, false, err
 }
 
