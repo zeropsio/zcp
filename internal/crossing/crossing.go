@@ -46,9 +46,8 @@ var TodayTimers = []string{"zcp-update.timer", "zcp-mate-fuse.timer"}
 // DefaultImportWait bounds the wait for the loader's first run to fold import.json.
 const DefaultImportWait = 3 * time.Minute
 
-// DefaultServeWait bounds only a hang of the loader's first start, once it folded the import: the gate's
-// own prepared bound (60 s) and a margin. A failed start is seen at once (a failed slot unit), so a Mate
-// is down only seconds on a failed crossing; a drain held by a running turn past it fails safely.
+// DefaultServeWait bounds only the decision on a hung first start, once the loader folded the import:
+// the gate's own prepared bound (60 s) and a margin. A failed start is seen at once (a failed slot unit).
 const DefaultServeWait = 90 * time.Second
 
 // importLook is how often the crossing looks whether the loader folded import.json.
@@ -239,7 +238,9 @@ func Cross(ctx context.Context, h Host, a Assets, old func() (Old, error), newID
 		return err
 	}
 	if err := h.awaitServing(ctx); err != nil {
-		h.pointBack(ctx)
+		// No rollback (Karel 12-14): the failure is reported loudly with the loader's own lines, today's
+		// units stay as they are, and the Mate is fixed forward.
+		_ = h.Run(ctx, "journalctl", "--no-pager", "-n", "12", "-u", "mate-server@a.service", "-u", "mate-server@b.service", "-u", "mate-loader.service")
 		return err
 	}
 	if err := h.retire(ctx); err != nil {
@@ -381,26 +382,12 @@ func (h Host) awaitImport(ctx context.Context) error {
 	}
 }
 
-// LoaderUnits are the units mate-boot install enables or the loader starts: stopped and disabled when
-// the loader's server never served, so today's server is the one that runs (pointBack).
-var LoaderUnits = []string{
-	"mate-loader.timer", "mate-loader-inbox.path", "mate-loader.service", "mate-loader-wake.service",
-	"mate-server@a.service", "mate-server@b.service", "mate-socket-hold.service", "mate-server.socket",
-	"zcp-work.service",
-}
-
-// LoaderUnitFiles are the unit files mate-boot install writes into UnitDir.
-var LoaderUnitFiles = []string{
-	"mate-loader.timer", "mate-loader-inbox.path", "mate-loader.service", "mate-loader-wake.service",
-	"mate-server@.service", "mate-socket-hold.service", "mate-server.socket", "zcp-work.service",
-}
-
 // slotUnits are the loader's server units; a failed one is the loader's gate refusing its first start.
 var slotUnits = []string{"mate-server@a.service", "mate-server@b.service"}
 
-// awaitServing waits until the loader's server serves (state.json names a serving version): today's
-// units are retired only once the loader has proven the Mate runs under it (lead 12-14, Skye: a first
-// start that fails must never leave the Mate down).
+// awaitServing decides whether the crossing worked: the loader's server serves (state.json names a
+// serving version). A failed first start or a hang is reported as a failed crossing; nothing is rolled
+// back (Karel 12-14), today's units are not retired, and the Mate is fixed forward.
 func (h Host) awaitServing(ctx context.Context) error {
 	wait := h.ServeWait
 	if wait == 0 {
@@ -414,10 +401,10 @@ func (h Host) awaitServing(ctx context.Context) error {
 		// The loader leaves a failed cold start in no record (a committed Mate is never marked failed),
 		// but its slot unit fails at once ("gate: the server ended before prepared"): point back then.
 		if h.Run(ctx, "systemctl", append([]string{"is-failed", "--quiet"}, slotUnits...)...) == nil {
-			return fmt.Errorf("cross: the loader's server failed its first start; the crossing failed and today's server starts again (journalctl -u mate-server@a -u %s)", loader.WakeUnit)
+			return fmt.Errorf("crossing failed: the loader's server failed its first start; the Mate serves nothing until it is fixed forward (journalctl -u mate-server@a -u %s)", loader.WakeUnit)
 		}
 		if time.Now().After(deadline) {
-			return fmt.Errorf("cross: the loader's server has not served within %s (a hang); the crossing failed and today's server starts again (journalctl -u mate-server@a -u %s)", wait, loader.WakeUnit)
+			return fmt.Errorf("crossing failed: the loader's server has not served within %s (a hang); the Mate serves nothing until it is fixed forward (journalctl -u mate-server@a -u %s)", wait, loader.WakeUnit)
 		}
 		select {
 		case <-ctx.Done():
@@ -425,49 +412,6 @@ func (h Host) awaitServing(ctx context.Context) error {
 		case <-time.After(importLook):
 		}
 	}
-}
-
-// pointBack hands the Mate back to today's server after the loader's server never served: the loader's
-// units stopped and disabled (a reboot starts today's server alone), today's server started. state.json
-// goes aside (zcp defers a start to the loader while it is there), so the next zcp cross-loader imports
-// again.
-func (h Host) pointBack(ctx context.Context) {
-	stamp := time.Now().UTC().Format("20060102T150405Z")
-	for _, u := range LoaderUnits {
-		if err := h.Run(ctx, "systemctl", "disable", "--now", u); err != nil {
-			h.Log(fmt.Sprintf("systemctl disable --now %s: %v (continuing)", u, err))
-		}
-	}
-	// zcp-work starts once the loader stops ("held until the loader releases it") and holds the HQ
-	// state lock today's server waits for (Kara 12-14): stopped again after everything else.
-	_ = h.Run(ctx, "systemctl", "stop", "zcp-work.service")
-	// A wake from today's zcp starts static units whatever their enablement, and each loader run
-	// writes state.json again from record.json: the unit files and both go aside, so nothing starts
-	// the loader and zcp no longer hands today's server to it. The next crossing installs and imports again.
-	aside := filepath.Join(h.Store.Dir, "units.failed-"+stamp)
-	if err := os.MkdirAll(aside, 0o755); err != nil {
-		h.Log(fmt.Sprintf("mkdir %s: %v", aside, err))
-	}
-	for _, f := range LoaderUnitFiles {
-		if err := os.Rename(filepath.Join(h.UnitDir, f), filepath.Join(aside, f)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			h.Log(fmt.Sprintf("move %s aside: %v", f, err))
-		}
-	}
-	_ = h.Run(ctx, "systemctl", "daemon-reload")
-	// A loader run already going writes state.json once more as it ends, and its slot start pulls the
-	// socket back up (Kara 12-14): every unit stopped again, now that nothing can start them.
-	_ = h.Run(ctx, "systemctl", append([]string{"stop"}, LoaderUnits...)...)
-	for _, f := range []string{h.Store.StatePath(), filepath.Join(h.Store.Dir, "record.json")} {
-		if err := os.Rename(f, f+".failed-"+stamp); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			h.Log(fmt.Sprintf("move %s aside: %v (today's server may defer to the loader)", f, err))
-		}
-	}
-	_ = h.Run(ctx, "systemctl", "reset-failed")
-	if err := h.Run(ctx, "systemctl", "start", keepRunning); err != nil {
-		h.Log(fmt.Sprintf("systemctl start %s: %v", keepRunning, err))
-	}
-	h.resume(ctx)
-	h.Log("the loader's server never served: today's server and updater run again")
 }
 
 // Carried file names in StageDir.

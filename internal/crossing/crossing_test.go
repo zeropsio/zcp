@@ -354,53 +354,33 @@ func TestBuildImport_CrossBare_TagsLoseTheirV(t *testing.T) {
 	}
 }
 
-// witness: internal/crossing/crossing.go | 			return fmt.Errorf("cross: the loader's server has not served within %s (a hang); the crossing failed and today's server starts again (journalctl -u mate-server@a -u %s)", wait, loader.WakeUnit) → 			return nil
-func TestCross_CrossHang_StartHangPointsBack(t *testing.T) {
+// witness: internal/crossing/crossing.go | 			return fmt.Errorf("crossing failed: the loader's server has not served within %s (a hang); the Mate serves nothing until it is fixed forward (journalctl -u mate-server@a -u %s)", wait, loader.WakeUnit) → 			return nil
+func TestCross_CrossHang_StartHangReportsFailed(t *testing.T) {
 	w := newWorld(t)
 	w.noServe = true
 	w.fail = "systemctl is-failed" // no slot failed: the start hangs
 	err := Cross(context.Background(), w.host, carriedAssets(t), noOld, seq())
-	if err == nil || !strings.Contains(err.Error(), "a hang") {
-		t.Fatalf("err %v, want the crossing failed at the hang bound", err)
+	if err == nil || !strings.Contains(err.Error(), "crossing failed") || !strings.Contains(err.Error(), "a hang") {
+		t.Fatalf("err %v, want a crossing failed at the hang bound", err)
 	}
-	if index(w.cmds, "systemctl mask") >= 0 || index(w.cmds, "systemctl start zerops@mate.service") < 0 {
-		t.Fatalf("commands %v, want today's server started again and nothing masked", w.cmds)
+	if index(w.cmds, "systemctl mask") >= 0 || index(w.cmds, "systemctl start zerops@mate") >= 0 {
+		t.Fatalf("commands %v: a failed crossing retires nothing and rolls nothing back", w.cmds)
 	}
 }
 
-// witness: internal/crossing/crossing.go | 		h.pointBack(ctx) → 		_ = ctx
-func TestCross_CrossServe_FailedStartPointsBack(t *testing.T) {
+// witness: internal/crossing/crossing.go | 			return fmt.Errorf("crossing failed: the loader's server failed its first start; the Mate serves nothing until it is fixed forward (journalctl -u mate-server@a -u %s)", loader.WakeUnit) → 			_ = 0
+func TestCross_CrossServe_FailedStartReportsFailed(t *testing.T) {
 	w := newWorld(t)
 	w.noServe = true
-	unit := filepath.Join(w.host.UnitDir, "mate-loader-wake.service")
-	if err := os.MkdirAll(w.host.UnitDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(unit, []byte("[Unit]\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
 	err := Cross(context.Background(), w.host, carriedAssets(t), noOld, seq())
-	if _, serr := os.Stat(unit); serr == nil {
-		t.Error("the loader's wake unit file left in place: today's zcp wakes the loader again")
+	if err == nil || !strings.Contains(err.Error(), "crossing failed") || !strings.Contains(err.Error(), "failed its first start") {
+		t.Fatalf("err %v, want a crossing failed at once on the loader's failed first start", err)
 	}
-	if r, s := index(w.cmds, "systemctl daemon-reload"), index(w.cmds, "systemctl stop mate-loader.timer"); s < r {
-		t.Errorf("commands %v: the loader's units not stopped again after the reload (a run going rewrites state.json)", w.cmds)
+	if index(w.cmds, "systemctl mask") >= 0 || index(w.cmds, "systemctl start zerops@mate") >= 0 || index(w.cmds, "systemctl disable --now mate-") >= 0 {
+		t.Fatalf("commands %v: a failed crossing retires nothing and rolls nothing back", w.cmds)
 	}
-	if index(w.cmds, "systemctl stop zcp-work.service") < 0 {
-		t.Errorf("commands %v: zcp-work not stopped after the loader (it holds the HQ state lock)", w.cmds)
-	}
-	if err == nil || !strings.Contains(err.Error(), "failed its first start") {
-		t.Fatalf("err %v, want the crossing failed at once on the loader's failed first start", err)
-	}
-	if index(w.cmds, "systemctl mask") >= 0 || index(w.cmds, "systemctl disable --now zerops@mate") >= 0 || index(w.cmds, "systemctl disable zerops@mate") >= 0 {
-		t.Fatalf("commands %v: today's server retired although the loader's never served", w.cmds)
-	}
-	if w.host.Store.Crossed() {
-		t.Fatal("state.json left in place: zcp hands today's server start to the loader")
-	}
-	off, start := index(w.cmds, "systemctl disable --now mate-server@a.service"), index(w.cmds, "systemctl start zerops@mate.service")
-	if off < 0 || start < off || !slices.Contains(w.cmds, "systemctl start zcp-update.timer") {
-		t.Fatalf("commands %v, want the loader's units off, then today's server and updater started again", w.cmds)
+	if index(w.cmds, "journalctl --no-pager -n 12 -u mate-server@a.service") < 0 {
+		t.Fatalf("commands %v: the loader's journal lines not shown with the failure", w.cmds)
 	}
 }
 
