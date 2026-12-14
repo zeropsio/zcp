@@ -378,6 +378,17 @@ crossing` (mate-hq docs/operations/releases.md, Crossing) lists every Mate and c
 | pool stock and births after this zcp | `zcp init` at its first start installs the loader from this zcp's carried files (birth, `state.json` there); never crossed | nothing | a failed birth leaves today's install path and retries at the next start |
 | standalone zcp (no Mate) | nothing: no Mate, no loader, no crossing | nothing | — |
 
+**Packed assets.** A zcp, Mate-loader release lists each binary twice in `release.json`: the plain one and
+`<name>.zst` (`zstd -19 --long=27`, about a quarter of the bytes) with `"encoding": "zstd", "of": "<name>"`,
+after the plain ones. A loader from 1.4.0 stages the packed asset (decoded with a window up to 128 MiB, then
+checked against the plain asset's size and sha256) and falls back to the plain one on any failure; an older
+loader picks the first platform match, the plain binary. zcp's `zcp update` (internal/update take) and
+`install.sh` (where `zstd` is) take the packed asset the same way; today's in-place updater
+(`StageBinary`) takes `zcp-linux-amd64` and its `.sha256` by name, unchanged. HQ copies every asset and
+counts plain and packed apart (eight each). The plain assets stay until every Mate runs loader 1.4.0 or newer
+and none is uncrossed (HQ's fleet versions, mate-hq docs/operations/releases.md), and install.sh
+requires zstd (TODO(raw-end) in .github/workflows/release.yml).
+
 **Self-crossing (legacy, with the cut only).** The cut zcp has no in-place updater. In an uncrossed Mate
 container with today's last-good, the first verb it runs starts the operator's crossing (`zcp cross-loader
 run` in `mate-cross`, not awaited): today's updater's `zcp mate reconcile` right after it commits the cut

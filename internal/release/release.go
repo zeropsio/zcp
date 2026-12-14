@@ -24,7 +24,14 @@ type Asset struct {
 	Arch   string `json:"arch"`
 	Size   int64  `json:"size"`
 	SHA256 string `json:"sha256"`
+	// Encoding and Of make a packed asset: Of's bytes compressed by Encoding (EncodingZstd), listed
+	// after Of (the loader's release.Asset; mate-release lists <asset>.zst so).
+	Encoding string `json:"encoding,omitempty"`
+	Of       string `json:"of,omitempty"`
 }
+
+// EncodingZstd is a packed asset compressed by zstd with a window of at most 128 MiB (zstd --long=27).
+const EncodingZstd = "zstd"
 
 // Release is the part of release.json zcp reads; unknown fields are ignored (forward compatible).
 type Release struct {
@@ -71,6 +78,16 @@ func Parse(raw []byte) (Release, error) {
 func (r Release) Asset(name string) (Asset, bool) {
 	for _, a := range r.Assets {
 		if a.Name == name {
+			return a, true
+		}
+	}
+	return Asset{}, false
+}
+
+// Packed is the zstd-packed form of asset name, when the release lists one.
+func (r Release) Packed(name string) (Asset, bool) {
+	for _, a := range r.Assets {
+		if a.Of == name && a.Encoding == EncodingZstd {
 			return a, true
 		}
 	}

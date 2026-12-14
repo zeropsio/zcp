@@ -124,6 +124,18 @@ jobs:
           sha256sum zcp-devsup-linux-amd64 > zcp-devsup-linux-amd64.sha256
           sha256sum zcp-linux-amd64 > zcp-linux-amd64.sha256
 
+      # Each binary also as <name>.zst (zstd -19 --long=27, about a quarter of the bytes); release.json
+      # names it packed (encoding zstd, of <name>), taken by loader >= 1.4.0, this zcp's updater and
+      # install.sh where zstd is. TODO(raw-end): the plain binaries go only when every Mate's loader is
+      # >= 1.4.0 (HQ's fleet versions, mate-hq docs/operations/releases.md), no Mate is left on the
+      # in-place updater of a zcp before the packed take, and install.sh no longer falls back to plain (zstd required); until then both are published.
+      - name: Pack the binaries
+        working-directory: ./builds
+        run: |
+          for b in zcp-linux-amd64 zcp-darwin-amd64 zcp-darwin-arm64 zcp-win-x64.exe; do
+            zstd -19 --long=27 -T0 -q "$b" -o "$b.zst"
+          done
+
       # C8: release.json names every binary's size and sha256, the Mate floor and zcp's capabilities;
       # none while no loader is pinned. Nothing is signed.
       - uses: actions/setup-go@v6

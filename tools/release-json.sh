@@ -31,6 +31,8 @@ args=()
 for asset in zcp-linux-amd64 zcp-darwin-amd64 zcp-darwin-arm64 zcp-win-x64.exe; do
 	[ -f "$dir/$asset" ] || { echo "release-json: $asset missing in $dir" >&2; exit 1; }
 	args+=(--asset "$asset")
+	# its zstd form, named packed by mate-release >= 1.4.0 (encoding zstd, of $asset)
+	if [ -f "$dir/$asset.zst" ]; then args+=(--asset "$asset.zst"); fi
 done
 while IFS= read -r c; do args+=(--capability "$c"); done < <("$dir/zcp-linux-amd64" capabilities --json | jq -r '.capabilities[]')
 (cd "$dir" && "$tool" release-json --repository zeropsio/zcp --component zcp --version "${tag#v}" --channel "$channel" \

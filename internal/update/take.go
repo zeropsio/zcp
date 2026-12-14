@@ -16,6 +16,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/klauspost/compress/zstd"
+
 	"github.com/zeropsio/zcp/internal/release"
 )
 
@@ -47,7 +49,7 @@ func (c *Checker) take(ctx context.Context, info *Info, binaryPath string, insta
 
 	tag := info.LatestVersion
 	asset := assetName(runtime.GOOS, runtime.GOARCH)
-	want, named, err := c.releaseAsset(ctx, &client, tag, asset)
+	want, packed, named, err := c.releaseAsset(ctx, &client, tag, asset)
 	if err != nil {
 		return err
 	}
@@ -56,9 +58,20 @@ func (c *Checker) take(ctx context.Context, info *Info, binaryPath string, insta
 		check = &want
 	}
 	dir := filepath.Dir(binaryPath)
-	tmp, err := fetchChecked(ctx, &client, c.assetURL(tag, asset), dir, check)
-	if err != nil {
-		return err
+	tmp := ""
+	if packed != nil {
+		// a quarter of the bytes, in half the bound so a stalled download leaves the plain one its
+		// time; any failure leaves the plain asset to fetch
+		pctx, pcancel := context.WithTimeout(ctx, bound/2)
+		if tmp, err = fetchPacked(pctx, &client, c.assetURL(tag, packed.Name), dir, *packed, want); err != nil {
+			fmt.Fprintf(os.Stderr, "zcp update: packed %s not taken, the plain one is downloaded: %v\n", packed.Name, err)
+		}
+		pcancel()
+	}
+	if tmp == "" {
+		if tmp, err = fetchChecked(ctx, &client, c.assetURL(tag, asset), dir, check); err != nil {
+			return err
+		}
 	}
 	defer os.Remove(tmp)
 
@@ -80,34 +93,79 @@ func (c *Checker) take(ctx context.Context, info *Info, binaryPath string, insta
 	return nil
 }
 
-// releaseAsset reads release tag's release.json and returns the entry of asset; named is false when
-// the release publishes none (releases before C8). A release.json that is unreadable, names another
+// releaseAsset reads release tag's release.json and returns the entry of asset and its packed form
+// when the release lists one; named is false when the release publishes none (releases before C8). A release.json that is unreadable, names another
 // repository, version or a channel other than stable, or lacks this asset refuses the update.
-func (c *Checker) releaseAsset(ctx context.Context, client *http.Client, tag, asset string) (release.Asset, bool, error) {
+func (c *Checker) releaseAsset(ctx context.Context, client *http.Client, tag, asset string) (release.Asset, *release.Asset, bool, error) {
 	body, err := openReleaseAsset(ctx, client, c.assetURL(tag, release.File))
 	if errors.Is(err, ErrNoAsset) {
-		return release.Asset{}, false, nil
+		return release.Asset{}, nil, false, nil
 	}
 	if err != nil {
-		return release.Asset{}, false, fmt.Errorf("read %s of %s: %w", release.File, tag, err)
+		return release.Asset{}, nil, false, fmt.Errorf("read %s of %s: %w", release.File, tag, err)
 	}
 	defer body.Close()
 	raw, err := io.ReadAll(io.LimitReader(body, 256<<10))
 	if err != nil {
-		return release.Asset{}, false, fmt.Errorf("read %s of %s: %w", release.File, tag, err)
+		return release.Asset{}, nil, false, fmt.Errorf("read %s of %s: %w", release.File, tag, err)
 	}
 	r, err := release.Parse(raw)
 	if err != nil {
-		return release.Asset{}, false, fmt.Errorf("%s: %w", tag, err)
+		return release.Asset{}, nil, false, fmt.Errorf("%s: %w", tag, err)
 	}
 	if r.Repository != Repository || r.Channel != "stable" || strings.TrimPrefix(r.Version, "v") != strings.TrimPrefix(tag, "v") {
-		return release.Asset{}, false, fmt.Errorf("%s of %s names %s %s %s: %w", release.File, tag, r.Repository, r.Version, r.Channel, release.ErrBad)
+		return release.Asset{}, nil, false, fmt.Errorf("%s of %s names %s %s %s: %w", release.File, tag, r.Repository, r.Version, r.Channel, release.ErrBad)
 	}
 	a, ok := r.Asset(asset)
 	if !ok {
-		return release.Asset{}, false, fmt.Errorf("%s of %s names no %s: %w", release.File, tag, asset, release.ErrBad)
+		return release.Asset{}, nil, false, fmt.Errorf("%s of %s names no %s: %w", release.File, tag, asset, release.ErrBad)
 	}
-	return a, true, nil
+	if p, ok := r.Packed(asset); ok {
+		return a, &p, true, nil
+	}
+	return a, nil, true, nil
+}
+
+// fetchPacked downloads packed (checked by its own size and sha256) and decodes it into a temp file in
+// dir, returned once it holds want's size and sha256.
+func fetchPacked(ctx context.Context, client *http.Client, target, dir string, packed, want release.Asset) (string, error) {
+	src, err := fetchChecked(ctx, client, target, dir, &packed)
+	if err != nil {
+		return "", err
+	}
+	defer os.Remove(src)
+	in, err := os.Open(src)
+	if err != nil {
+		return "", err
+	}
+	defer in.Close()
+	dec, err := zstd.NewReader(in, zstd.WithDecoderConcurrency(1), zstd.WithDecoderMaxWindow(128<<20))
+	if err != nil {
+		return "", err
+	}
+	defer dec.Close()
+	tmp, err := os.CreateTemp(dir, "zcp-update-*")
+	if err != nil {
+		return "", fmt.Errorf("create temp file in %s: %w", dir, err)
+	}
+	hash := sha256.New()
+	n, copyErr := io.Copy(io.MultiWriter(tmp, hash), io.LimitReader(dec, want.Size+1))
+	closeErr := tmp.Close()
+	switch {
+	case copyErr != nil:
+		err = fmt.Errorf("decode %s: %w", packed.Name, copyErr)
+	case closeErr != nil:
+		err = fmt.Errorf("close temp file: %w", closeErr)
+	case n != want.Size || hex.EncodeToString(hash.Sum(nil)) != want.SHA256:
+		err = fmt.Errorf("%s does not decode to %s of its %s", packed.Name, want.Name, release.File)
+	default:
+		err = os.Chmod(tmp.Name(), 0o755)
+	}
+	if err != nil {
+		os.Remove(tmp.Name())
+		return "", err
+	}
+	return tmp.Name(), nil
 }
 
 // fetchChecked downloads target into a temp file in dir and returns its path once its size and

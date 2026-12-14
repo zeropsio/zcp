@@ -75,11 +75,25 @@ bin_path="$bin_dir/zcp"
 # arrives, so a failed attempt never clobbers an existing working binary or
 # leaves a half-written one behind.
 tmp_path="$bin_path.$$.download"
-trap 'rm -f "$tmp_path"' EXIT
+trap 'rm -f "$tmp_path" "$tmp_path.zst"' EXIT
+
+# The release's zstd form is a quarter of the binary (zcp-<target>.zst, zstd --long=27): taken when
+# zstd is here and it decodes (its frame checksum checks the bytes), else the plain binary below.
+packed=0
+if command -v zstd >/dev/null 2>&1; then
+  if curl --fail --location --silent --connect-timeout 30 \
+    --speed-limit 1024 --speed-time 30 --output "$tmp_path.zst" "$zcp_uri.zst" 2>/dev/null &&
+    zstd -d -q -f --long=27 "$tmp_path.zst" -o "$tmp_path" && [ -s "$tmp_path" ]; then
+    packed=1
+  else
+    rm -f "$tmp_path"
+  fi
+  rm -f "$tmp_path.zst"
+fi
 
 attempt=1
 max_attempts=6
-while :; do
+while [ "$packed" = 0 ]; do
   # --connect-timeout bounds a hung connect; --speed-limit/--speed-time abort
   # a wedged transfer (sustained <1 KB/s for 30s) so the retry can take over.
   # A slow-but-progressing link stays above that floor and is never cut off.

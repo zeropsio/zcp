@@ -12,6 +12,8 @@ import (
 	"runtime"
 	"testing"
 
+	"github.com/klauspost/compress/zstd"
+
 	"github.com/zeropsio/zcp/internal/release"
 )
 
@@ -21,6 +23,9 @@ type takeRelease struct {
 	binary []byte
 	served []byte // the bytes the release serves (binary unless tampered)
 	noMeta bool   // the release publishes no release.json
+	packed []byte // the release also lists <asset>.zst of these bytes (nil: no packed asset)
+	plain  bool   // the plain asset answers 404 when false and packed is set
+	hits   map[string]int
 }
 
 func newTakeRelease() *takeRelease {
@@ -33,13 +38,30 @@ func (r *takeRelease) serve(t *testing.T) *Checker {
 	t.Helper()
 	asset := assetName(runtime.GOOS, runtime.GOARCH)
 	s := sha256.Sum256(r.binary)
-	meta, err := json.Marshal(release.Release{Schema: 1, Repository: Repository, Component: "zcp", Version: "9.500.0", Channel: "stable",
-		Assets: []release.Asset{{Name: asset, OS: runtime.GOOS, Arch: runtime.GOARCH, Size: int64(len(r.binary)), SHA256: hex.EncodeToString(s[:])}}})
+	assets := []release.Asset{{Name: asset, OS: runtime.GOOS, Arch: runtime.GOARCH, Size: int64(len(r.binary)), SHA256: hex.EncodeToString(s[:])}}
+	if r.packed != nil {
+		ps := sha256.Sum256(r.packed)
+		assets = append(assets, release.Asset{Name: asset + ".zst", OS: runtime.GOOS, Arch: runtime.GOARCH, Size: int64(len(r.packed)),
+			SHA256: hex.EncodeToString(ps[:]), Encoding: release.EncodingZstd, Of: asset})
+	}
+	meta, err := json.Marshal(release.Release{Schema: 1, Repository: Repository, Component: "zcp", Version: "9.500.0", Channel: "stable", Assets: assets})
 	if err != nil {
 		t.Fatal(err)
 	}
+	r.hits = map[string]int{}
 	mux := http.NewServeMux()
-	mux.HandleFunc("/download/"+takeTag+"/"+asset, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(r.served) })
+	mux.HandleFunc("/download/"+takeTag+"/"+asset, func(w http.ResponseWriter, req *http.Request) {
+		r.hits["plain"]++
+		if r.packed != nil && !r.plain {
+			http.NotFound(w, req)
+			return
+		}
+		_, _ = w.Write(r.served)
+	})
+	mux.HandleFunc("/download/"+takeTag+"/"+asset+".zst", func(w http.ResponseWriter, _ *http.Request) {
+		r.hits["packed"]++
+		_, _ = w.Write(r.packed)
+	})
 	mux.HandleFunc("/download/"+takeTag+"/"+release.File, func(w http.ResponseWriter, req *http.Request) {
 		if r.noMeta {
 			http.NotFound(w, req)
@@ -87,6 +109,51 @@ func TestTake_TakeChecked_RenamedOverTarget(t *testing.T) {
 	}
 	if got, _ := os.ReadFile(p); string(got) != string(r.binary) {
 		t.Fatalf("target holds %q, want the release", got)
+	}
+	onlyTarget(t, p)
+}
+
+func packedOf(t *testing.T, b []byte) []byte {
+	t.Helper()
+	enc, err := zstd.NewWriter(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer enc.Close()
+	return enc.EncodeAll(b, nil)
+}
+
+// A release listing the binary's zstd form is taken from it, decoded and checked: the plain asset is
+// never fetched.
+// witness: internal/update/take.go | 	if packed != nil { → 	if packed == nil {
+func TestTake_TakePacked_DecodedOverTarget(t *testing.T) {
+	t.Parallel()
+	r := newTakeRelease()
+	r.packed = packedOf(t, r.binary)
+	p := target(t)
+	if err := r.serve(t).take(t.Context(), available, p, installedAt("v9.400.0")); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(p); string(got) != string(r.binary) || r.hits["plain"] != 0 || r.hits["packed"] != 1 {
+		t.Fatalf("target holds %q, hits %v", got, r.hits)
+	}
+	onlyTarget(t, p)
+}
+
+// A packed asset decoding to other bytes than release.json names for the binary is dropped and the
+// plain asset taken.
+// witness: internal/update/take.go | 	case n != want.Size || hex.EncodeToString(hash.Sum(nil)) != want.SHA256: → 	case n != want.Size:
+func TestTake_TakePackedFallback_OtherBytesToPlain(t *testing.T) {
+	t.Parallel()
+	r := newTakeRelease()
+	r.packed = packedOf(t, []byte("zcp 9.500.0 bunary"))
+	r.plain = true
+	p := target(t)
+	if err := r.serve(t).take(t.Context(), available, p, installedAt("v9.400.0")); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(p); string(got) != string(r.binary) || r.hits["plain"] != 1 {
+		t.Fatalf("target holds %q, hits %v", got, r.hits)
 	}
 	onlyTarget(t, p)
 }
