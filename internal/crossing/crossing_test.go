@@ -415,7 +415,7 @@ func TestExecBins_CrossBins_NpmBinExecutable(t *testing.T) {
 	}
 }
 
-// witness: internal/crossing/crossing.go | 		if err := ExecBins(pkg); err != nil { → 		if err := error(nil); err != nil {
+// witness: internal/crossing/crossing.go | 		if err := ExecBins(pkg); err != nil { → 		if err := ExecBins(pkg + "-none"); err != nil {
 func TestCross_CrossRerunBins_StoredBinExecutable(t *testing.T) {
 	w := newWorld(t)
 	bin := filepath.Join(w.host.Store.Dir, "versions", "mate", "0.16.617", "package", "bin", "mate")
