@@ -9,7 +9,7 @@ import (
 
 // R-ID: review 12-14 (birth refuses without the Mate's identity)
 // witness: cmd/zcp/init_identity.go | 		return false, fmt.Errorf("the Mate's identity: %w; the loader is not installed", err) → 		return birth()
-func TestBirthWithIdentity_WriteFails_NoBirth(t *testing.T) {
+func TestBirthWithIdentity_BirthIdentityWrite_NoBirth(t *testing.T) {
 	t.Parallel()
 	born := false
 	_, err := birthWithIdentity(runtime.Info{ProjectID: "p1"},
@@ -22,7 +22,7 @@ func TestBirthWithIdentity_WriteFails_NoBirth(t *testing.T) {
 
 // R-ID: review 12-14 (birth refuses without the Mate's identity)
 // witness: cmd/zcp/init_identity.go | 		return false, fmt.Errorf("no project id: the Mate's identity cannot be written, the loader is not installed") → 		return birth()
-func TestBirthWithIdentity_NoProject_NoBirth(t *testing.T) {
+func TestBirthWithIdentity_BirthIdentityProject_NoBirth(t *testing.T) {
 	t.Parallel()
 	born := false
 	_, err := birthWithIdentity(runtime.Info{},

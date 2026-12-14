@@ -386,7 +386,7 @@ zcp, the old timers' `zcp update run` and `zcp mate fuse`, `zcp init` at a conta
 refusals and retry as the operator's crossing; a zcp whose loader files do not verify, or a container with
 no last-good, names the operator's crossing instead. It ships with the cut, after the manual crossing has
 proven itself on running Mates, and is removed about a month later (TODO 2027-01-14 in
-`cmd/zcp/update_cross.go`) when the crossing list shows no Mate not crossed.
+`cmd/zcp/update_cross.go`) when the crossing list shows no Mate not crossed and none `org absent`.
 
 ## The updater seam
 

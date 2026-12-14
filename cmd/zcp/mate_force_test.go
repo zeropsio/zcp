@@ -33,7 +33,7 @@ func fakeForce(waiting string, drainErr, wakeErr error) (forceDeps, *forceLog) {
 
 // R-ID: lead 12-14 (operator force is the Mate's drain's, then the loader's wake)
 // witness: cmd/zcp/mate_force.go | 	if err := d.wake(ctx); err != nil { → 	if err := error(nil); err != nil {
-func TestMateForce_WaitingBusy_DrainsThenWakes(t *testing.T) {
+func TestMateForce_ForceWaitingBusy_DrainsThenWakes(t *testing.T) {
 	t.Parallel()
 	d, l := fakeForce("busy: native resume binding is missing or disagrees", nil, nil)
 	if _, err := mateForce(context.Background(), d); err != nil || l.drained != 1 || l.woken != 1 || l.canceled != 0 {
@@ -43,7 +43,7 @@ func TestMateForce_WaitingBusy_DrainsThenWakes(t *testing.T) {
 
 // R-ID: lead 12-14 (no Mate is left drained without a waiting handover)
 // witness: cmd/zcp/mate_force.go | 	if busy == "" { → 	if busy == "x" {
-func TestMateForce_NoWaitingHandover_Refused(t *testing.T) {
+func TestMateForce_ForceNoHandover_Refused(t *testing.T) {
 	t.Parallel()
 	for _, waiting := range []string{"", "held by the organisation", "at the switch: withdrawn", "the Mate is busy", "drain: timeout"} {
 		d, l := fakeForce(waiting, nil, nil)
@@ -55,7 +55,7 @@ func TestMateForce_NoWaitingHandover_Refused(t *testing.T) {
 
 // R-ID: lead 12-14 (a failed wake reopens the Mate)
 // witness: cmd/zcp/mate_force.go | 		if cerr := d.cancel(ctx); cerr != nil { → 		if cerr := error(nil); cerr != nil {
-func TestMateForce_WakeFails_Reopens(t *testing.T) {
+func TestMateForce_ForceWakeFails_Reopens(t *testing.T) {
 	t.Parallel()
 	d, l := fakeForce("busy: the Mate named no blocker", nil, errors.New("no sudo"))
 	if _, err := mateForce(context.Background(), d); err == nil || l.canceled != 1 {
@@ -65,7 +65,7 @@ func TestMateForce_WakeFails_Reopens(t *testing.T) {
 
 // R-ID: lead 12-14 (a Mate still busy forced is not woken over)
 // witness: cmd/zcp/mate_force.go | 			return "", fmt.Errorf("the Mate stays busy even forced: %s", ans.Why) → 			_ = ans
-func TestMateForce_StillBusy_NoWake(t *testing.T) {
+func TestMateForce_ForceStillBusy_NoWake(t *testing.T) {
 	t.Parallel()
 	d, l := fakeForce("busy: a turn is running", errors.New("mate did not prove idle"), nil)
 	_, err := mateForce(context.Background(), d)

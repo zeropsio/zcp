@@ -10,7 +10,7 @@ import (
 
 // R-ID: review 12-13 S8 (one installed-version authority)
 // witness: internal/mate/mate.go | if c := st.Committed[loader.ComponentMate]; c.Version != "" { → if c := st.Committed[loader.ComponentMate]; c.Version == "x" {
-func TestRunningVersionReadsTheLoadersCommittedMate(t *testing.T) {
+func TestRunningVersion_RunningCommitted_ReadsTheLoadersMate(t *testing.T) {
 	link := filepath.Join(t.TempDir(), "current")
 	must(t, os.MkdirAll(filepath.Join(link, "node_modules", "zerops-mate"), 0o755))
 	must(t, os.WriteFile(filepath.Join(link, "node_modules", "zerops-mate", "package.json"), []byte(`{"version":"0.16.1"}`), 0o644))

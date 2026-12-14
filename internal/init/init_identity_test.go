@@ -13,7 +13,7 @@ import (
 
 // R-ID: review 12-14 (identity written atomically before birth)
 // witness: internal/init/init_mate.go | 	if err := tmp.Chmod(0o600); err != nil { → 	if err := tmp.Chmod(0o644); err != nil {
-func TestWriteMateEnv_Atomic_PrivateNoTemp(t *testing.T) {
+func TestWriteMateEnv_InitEnvAtomic_PrivateNoTemp(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	if err := zcpinit.WriteMateEnv(runtime.Info{ProjectID: "nTV3oMB2SS634ImDJnQckg"}); err != nil {
 		t.Fatal(err)
