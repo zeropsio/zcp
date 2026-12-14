@@ -170,15 +170,13 @@ func TestRunMateUpdate_LcmdCrossedTarball_ReachesLoader(t *testing.T) {
 	}
 }
 
-// R-ID: review 12-14 (Astra 4: an operator's --force reaches the drain)
-// witness: cmd/zcp/loader_cmd.go | 	req.Force = a.flags["--force"] → 	req.Force = false
-func TestLoaderMateUpdate_LcmdForce_Carried(t *testing.T) {
+// R-ID: lead 12-14 (force is the Mate's drain's: zcp mate update --force goes away in a crossed container)
+// witness: cmd/zcp/loader_cmd.go | 	if a.flags["--force"] { → 	if false {
+func TestLoaderMateUpdate_LcmdForce_Refused(t *testing.T) {
 	t.Parallel()
-	req, _, _, err := loaderMateUpdate([]string{"--force", "--json"})
-	if err != nil || !req.Force || req.Kind != loader.KindUpdate {
-		t.Fatalf("got %+v err %v, want a forced update", req, err)
-	}
-	if _, _, _, err := loaderMateUpdate([]string{"--automatic", "--force"}); err == nil {
-		t.Fatal("--automatic --force accepted: the loader's own run decides")
+	for _, args := range [][]string{{"--force"}, {"--targets", "mate=1.1.0", "--force"}, {"--automatic", "--force"}} {
+		if _, _, _, err := loaderMateUpdate(args); err == nil {
+			t.Errorf("%v accepted", args)
+		}
 	}
 }
