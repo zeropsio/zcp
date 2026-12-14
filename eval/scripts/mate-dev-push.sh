@@ -61,8 +61,9 @@ node_pty_prebuild() {
   cache="$MATE_REPO/builds/node-pty-linux-x64/$version"
   if [ -f "$cache/pty.node" ]; then echo "$cache"; return; fi
   mkdir -p "$cache"
-  # Any release installed on the container bundles one; take it when the version matches.
-  found="$(remote "for d in '$MATE_PREFIX'/versions/*/node_modules/zerops-mate/node_modules/node-pty; do
+  # Any release installed on the container bundles one (the loader's under versions/mate/<v>/package,
+  # an uncrossed install's under MATE_PREFIX); take it when the version matches.
+  found="$(remote "for d in /var/lib/mate-loader/versions/mate/*/package/node_modules/node-pty '$MATE_PREFIX'/versions/*/node_modules/zerops-mate/node_modules/node-pty; do
       [ -f \"\$d/prebuilds/linux-x64/pty.node\" ] && grep -q '\"version\": \"$version\"' \"\$d/package.json\" &&
         { echo \"\$d/prebuilds/linux-x64/pty.node\"; break; }
     done" || true)"
@@ -86,21 +87,33 @@ node_pty_prebuild() {
 }
 
 # hand_over copies a build to the container and hands it to the loader: `zcp $1 --wait <path>`
-# writes a dev request for it and waits for the receipt (exit 0 committed), so the file stays until
-# the loader took it; it shows zcp's answer.
+# writes a dev request for it and waits for its receipt. The upload keeps the artifact's .tgz suffix
+# (the loader extracts only an archive so named). The loader reads the file when it stages, which a
+# maintenance hold can defer past the wait's bound: only a decided receipt (0 committed, 1 failed)
+# removes it; an undecided one (3) leaves it in place and says where.
 hand_over() {
-  local verb="$1" artifact="$2" tmp out
-  tmp="$(remote 'mktemp /tmp/mate-dev-push.XXXXXX')"
-  [[ "$tmp" =~ ^/tmp/mate-dev-push\.[A-Za-z0-9]+$ ]] || { echo "invalid upload path: $tmp" >&2; exit 1; }
+  local verb="$1" artifact="$2" suffix="" tmp out rc
+  case "$artifact" in *.tgz) suffix=".tgz" ;; esac
+  tmp="$(remote "mktemp --suffix=$(shell_quote "$suffix") /tmp/mate-dev-push.XXXXXX")"
+  [[ "$tmp" =~ ^/tmp/mate-dev-push\.[A-Za-z0-9]+(\.tgz)?$ ]] || { echo "invalid upload path: $tmp" >&2; exit 1; }
   scp "${SSH_OPTS[@]}" "$artifact" "$REMOTE_HOST:$tmp" >&2
-  out="$(remote "chmod 0755 $(shell_quote "$tmp") && $verb --wait $(shell_quote "$tmp"); rc=\$?; rm -f $(shell_quote "$tmp"); exit \$rc")" || { echo "$verb failed: $out" >&2; exit 1; }
+  rc=0
+  out="$(remote "chmod 0755 $(shell_quote "$tmp") && $verb --wait $(shell_quote "$tmp"); rc=\$?; [ \$rc -eq 3 ] || rm -f $(shell_quote "$tmp"); exit \$rc")" || rc=$?
   echo "$out" >&2
+  case "$rc" in
+    0) ;;
+    3) echo "$verb is undecided after its wait (a hold or a long drain); the upload stays at $REMOTE_HOST:$tmp for the loader, read zcp mate status" >&2; exit 3 ;;
+    *) echo "$verb failed (exit $rc)" >&2; exit 1 ;;
+  esac
 }
 
 # require_crossed refuses a container the release loader does not own yet: only the loader takes a
 # dev build, and the zcp a container not crossed runs has no updater that would.
 require_crossed() {
-  remote 'test -e /var/lib/mate-loader/state.json' && return
+  local answer
+  answer="$(remote 'if test -e /var/lib/mate-loader/state.json; then echo crossed; else echo uncrossed; fi')" ||
+    { echo "cannot reach $REMOTE_HOST over ssh (VPN up?); nothing was pushed" >&2; exit 1; }
+  [ "$answer" = crossed ] && return
   echo "$REMOTE_HOST is not crossed to the release loader; cross it first (sudo zcp cross-loader), then push again" >&2
   exit 1
 }
