@@ -296,7 +296,7 @@ func runUpdate(args []string) int {
 		if loaderCrossed() {
 			return wakeLoader("update run")
 		}
-		if selfCross("update run", liveSelfCrossDeps(), os.Stderr) {
+		if selfCross(crossRunTick, liveSelfCrossDeps(), os.Stderr) {
 			return 0
 		}
 		return 1

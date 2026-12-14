@@ -104,9 +104,10 @@ type mateLastRead struct {
 }
 
 // runMateStatus answers what zcp knows about the installed and latest mate
-// release. It never installs anything, and it always exits 0 — even when
-// the manifest is unreachable, in which case Error names why and
-// UpdateAvailable is false.
+// release. It never installs anything, and it exits 0 — even when the
+// manifest is unreachable, in which case Error names why and
+// UpdateAvailable is false — but for --local in an uncrossed Mate container
+// this zcp cannot cross (crossBlocker): that is today's updater's judge.
 func runMateStatus(args []string) int { return runMateStatusFor(args, server.Version) }
 
 // runMateStatusFor is runMateStatus for a zcp of version zcpVersion. Every
@@ -119,6 +120,12 @@ func runMateStatusFor(args []string, zcpVersion string) int {
 		return code
 	}
 	printMateStatus(readMateStatus(zcpVersion, flags["--local"]), flags["--json"])
+	if flags["--local"] {
+		if err := crossBlocker(liveSelfCrossDeps()); err != nil {
+			fmt.Fprintf(os.Stderr, "mate status: this Mate container cannot cross to the release loader: %v\n", err)
+			return 1
+		}
+	}
 	return 0
 }
 
@@ -433,7 +440,7 @@ func runMateUpdate(args []string) int {
 	}
 	// A dev tarball (with or without --wait) is read before the flags, as before the cut; the command line
 	// is whole before anything starts, since the crossing it starts is not undone.
-	if rest := slices.DeleteFunc(slices.Clone(args), func(a string) bool { return a == "--wait" }); len(rest) == 1 && isFile(rest[0]) {
+	if rest := slices.DeleteFunc(slices.Clone(args), func(a string) bool { return a == "--wait" }); len(rest) == 1 && hasMagic(rest[0], "\x1f\x8b") {
 		args = nil
 	}
 	flags, code, done := commandFlags(usage, args, "--json", "--automatic", "--force", "--wait")

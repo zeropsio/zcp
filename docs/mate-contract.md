@@ -396,7 +396,10 @@ the cut zcp; that run's own `zcp mate reconcile` starts none, as the run goes on
 `zcp init` at a container start, and a person's `zcp update`, `zcp mate update` or `zcp mate pin --end`, read
 whole first (help or a refused line starts nothing), which answer to run again once it ends. Same refusals and
 retry as the operator's crossing, with one difference: once the cut zcp is last-good no updater is left, so a
-transaction, round or request today's updater left open carries on into the import instead of refusing. A
+transaction, round or request today's updater left open carries on into the import instead of refusing. A person's verb or the fuse timer starts no crossing while `zcp-update.service` runs (its own
+tick does). The cut zcp's `zcp mate status --local` fails in an uncrossed container it cannot cross (no loader
+files that verify, or a committed Mate without `mate.contract`): that is today's updater's judge of a committed
+zcp, so it rolls such a zcp back and stays the update owner. A
 Mate at work (its readiness not ready, or no readiness answer) is busy at once: nothing drained, nothing changed; a zcp whose loader files do not verify, or a container with
 no last-good, names the operator's crossing instead. It ships with the cut, after the manual crossing has
 proven itself on running Mates, and is removed about a month later (TODO 2027-01-14 in

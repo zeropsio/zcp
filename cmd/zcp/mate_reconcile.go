@@ -7,6 +7,7 @@ import (
 	zcpinit "github.com/zeropsio/zcp/internal/init"
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/update"
 )
 
 // runMateReconcile is `zcp mate reconcile`: the container-owned init steps, run by the in-place
@@ -20,6 +21,13 @@ func runMateReconcile(args []string) int {
 	rt := runtime.DetectFrom(mate.LiveLookup(mate.LiveEnvStorePath))
 	if !rt.InContainer || !rt.MateEnabled {
 		fmt.Fprintln(os.Stderr, "zcp mate reconcile only runs inside a Mate container")
+		return 1
+	}
+	// After a Mate turned off and on again no updater is left to run this (removeUpdater took its
+	// store): `zcp init` births the container, and a unit registered here first would make it look
+	// held (todayPaths) and strand it (review 12-14).
+	if !loaderCrossed() && !update.MateStore().Crossed() {
+		fmt.Fprintln(os.Stderr, "mate reconcile: no updater committed a zcp here; run zcp init, which installs the release loader")
 		return 1
 	}
 	// No crossing starts here: today's updater runs this in the middle of its run, which goes on to its

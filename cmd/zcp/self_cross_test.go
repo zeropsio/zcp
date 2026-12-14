@@ -77,3 +77,37 @@ func TestSelfCross_StartFails_Reported(t *testing.T) {
 		t.Fatalf("started %d out %q, want a reported failure", l.started, out.String())
 	}
 }
+
+// R-ID: review 12-14 (a person's verb or the old fuse timer starts no crossing while today's updater's run is under way; its own tick does)
+// witness: cmd/zcp/update_cross.go | 	if verb != crossRunTick && d.updaterRuns != nil && d.updaterRuns() { → 	if false {
+func TestSelfCross_UpdaterRuns_OnlyItsTickCrosses(t *testing.T) {
+	t.Parallel()
+	d, l := fakeSelfCross(true, false, true, nil, nil)
+	d.updaterRuns = func() bool { return true }
+	var out bytes.Buffer
+	if selfCross("mate update", d, &out) || l.started != 0 || !strings.Contains(out.String(), "zcp-update.service") {
+		t.Fatalf("started %d out %q, want nothing started beside today's updater's run", l.started, out.String())
+	}
+	if !selfCross(crossRunTick, d, &bytes.Buffer{}) || l.started != 1 {
+		t.Fatalf("started %d, want today's updater's own tick to cross", l.started)
+	}
+}
+
+// R-ID: review 12-14 (a zcp that cannot cross an uncrossed container fails today's updater's judge, which rolls it back and stays the update owner)
+// witness: cmd/zcp/update_cross.go | 	return d.mateContract() → 	return nil
+func TestCrossBlocker_CannotCross_Named(t *testing.T) {
+	t.Parallel()
+	d, _ := fakeSelfCross(true, false, true, nil, nil)
+	d.mateContract = func() error { return errors.New("the committed Mate 0.16.1 declares no mate.contract") }
+	if err := crossBlocker(d); err == nil || !strings.Contains(err.Error(), "mate.contract") {
+		t.Fatalf("err %v, want the pre-contract Mate named", err)
+	}
+	d, _ = fakeSelfCross(true, false, true, crossing.ErrNoAssets, nil)
+	if err := crossBlocker(d); err == nil {
+		t.Fatal("a zcp without loader files passed the judge")
+	}
+	d, _ = fakeSelfCross(true, true, true, crossing.ErrNoAssets, nil)
+	if err := crossBlocker(d); err != nil {
+		t.Fatalf("a crossed container: %v, want no blocker", err)
+	}
+}

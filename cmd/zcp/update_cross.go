@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/crossing"
@@ -33,6 +34,8 @@ type selfCrossDeps struct {
 	today         func() bool  // today's updater committed a zcp here (its last-good)
 	carried       func() error // this zcp's loader files verify
 	start         func() error // the crossing's transient unit is started, not awaited
+	updaterRuns   func() bool  // today's updater's run (zcp-update.service) is under way
+	mateContract  func() error // the committed Mate declares the loader's contract
 }
 
 func liveSelfCrossDeps() selfCrossDeps {
@@ -45,7 +48,43 @@ func liveSelfCrossDeps() selfCrossDeps {
 		today:   func() bool { return update.MateStore().Crossed() },
 		carried: func() error { return crossing.Carried().Verify() },
 		start:   startCrossing,
+		updaterRuns: func() bool {
+			return unitActive("zcp-update.service")
+		},
+		mateContract: committedMateContract,
 	}
+}
+
+// committedMateContract refuses a committed Mate that declares no mate.contract, which the crossing
+// refuses too; no committed Mate is no refusal here (the crossing names it).
+func committedMateContract() error {
+	v, err := mate.LastGoodVersion()
+	if err != nil {
+		return nil //nolint:nilerr // no committed Mate: the crossing itself names it
+	}
+	c, err := mate.DeclaredContract(mate.VersionDir(v))
+	if err != nil {
+		return fmt.Errorf("the committed Mate %s: %w", v, err)
+	}
+	if c < 1 {
+		return fmt.Errorf("the committed Mate %s declares no mate.contract", v)
+	}
+	return nil
+}
+
+// crossBlocker names what keeps this uncrossed Mate container, where today's updater committed a zcp, from
+// crossing for good: this zcp carries no loader that verifies, or the committed Mate declares no contract.
+// `zcp mate status --local` fails on it, and that is today's updater's judge of a zcp it committed
+// (healthy: a smoke of that verb), so today's updater rolls such a zcp back and stays the container's
+// update owner instead of handing it to a zcp that can neither update nor cross (review 12-14).
+func crossBlocker(d selfCrossDeps) error {
+	if !d.mateContainer() || d.crossed() || !d.today() {
+		return nil
+	}
+	if carriedErr := d.carried(); carriedErr != nil {
+		return fmt.Errorf("this zcp carries no release loader that verifies: %w", carriedErr)
+	}
+	return d.mateContract()
 }
 
 // selfCross crosses an uncrossed Mate container from the first verb this zcp runs there (Karel 12-14):
@@ -65,6 +104,13 @@ func selfCross(verb string, d selfCrossDeps, stderr io.Writer) bool {
 	}
 	if err := d.carried(); err != nil {
 		fmt.Fprintf(stderr, "%s: %s (%v)\n", verb, notCrossedHint, err)
+		return false
+	}
+	// Today's updater may still be in the run that committed this zcp (it goes on to its offers, a drain
+	// and a judge); a crossing beside it would import a Mate it is switching. Its own `update run` is that
+	// service, so only the other verbs wait for its end; the next verb or tick crosses.
+	if verb != crossRunTick && d.updaterRuns != nil && d.updaterRuns() {
+		fmt.Fprintf(stderr, "%s: today's updater runs (zcp-update.service); the crossing to the release loader starts once it ends\n", verb)
 		return false
 	}
 	if err := d.start(); err != nil {
@@ -104,13 +150,21 @@ func crossOrRefuse(verb string) int {
 
 // runMateFuse is the old keep timer's ExecStart, `zcp mate fuse --<way>`. A crossed container wakes the
 // loader; any other Mate container starts its crossing.
-func runMateFuse(_ []string) int {
+func runMateFuse(args []string) int {
+	if fuseHelp := slices.ContainsFunc(args, isHelpArg); fuseHelp {
+		fmt.Fprintln(os.Stdout, "usage: zcp mate fuse --<way> (the old keep timer's verb)")
+		return 0
+	}
 	if loaderCrossed() {
 		return wakeLoader("mate fuse")
 	}
 	selfCross("mate fuse", liveSelfCrossDeps(), os.Stderr)
 	return 0
 }
+
+// crossRunTick is the verb of today's updater's own timer tick, `zcp update run`, which runs inside
+// zcp-update.service and so crosses beside no run of it.
+const crossRunTick = "update run"
 
 // legacyUpdateUsage is `zcp update`'s command line in a Mate container, crossed or not.
 const legacyUpdateUsage = "usage: zcp update [--wait] [--request <id>] [vX.Y.Z | <dev zcp binary>]"
@@ -129,8 +183,10 @@ func checkLegacyUpdateArgs(args []string) (code int, done bool) {
 	case err != nil:
 	case len(a.positional) > 1:
 		err = errors.New("one version or dev binary at most")
-	case len(a.positional) == 1 && !update.IsRelease(a.positional[0]) && !isFile(a.positional[0]):
-		err = fmt.Errorf("%s is neither a release version (vX.Y.Z) nor a file", a.positional[0])
+	case len(a.positional) == 1 && !update.IsRelease(a.positional[0]) && !hasMagic(a.positional[0], "\x7fELF"):
+		err = fmt.Errorf("%s is neither a release version (vX.Y.Z) nor a zcp binary", a.positional[0])
+	case a.values["--request"] != "" && strings.ContainsAny(a.values["--request"], "/."):
+		err = fmt.Errorf("invalid request id %q", a.values["--request"])
 	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "update: %v\n%s\n", err, legacyUpdateUsage)
@@ -140,11 +196,28 @@ func checkLegacyUpdateArgs(args []string) (code int, done bool) {
 }
 
 // crossingRuns says whether the crossing's transient unit runs now (a second verb then starts none).
-func crossingRuns() bool {
+func crossingRuns() bool { return unitActive(crossing.Unit + ".service") }
+
+// unitActive says whether systemd runs unit now.
+func unitActive(unit string) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	//nolint:gosec // constant argv: the unit name is a package constant
-	return exec.CommandContext(ctx, "systemctl", "is-active", "--quiet", crossing.Unit+".service").Run() == nil
+	return exec.CommandContext(ctx, "systemctl", "is-active", "--quiet", unit).Run() == nil
+}
+
+// hasMagic says whether path is a regular file that starts with magic: a build of the kind a verb places.
+func hasMagic(path, magic string) bool {
+	if !isFile(path) {
+		return false
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	head := make([]byte, len(magic))
+	n, _ := io.ReadFull(f, head)
+	return string(head[:n]) == magic
 }
 
 // isFile says whether path names a regular file: a build to place, not a version.
