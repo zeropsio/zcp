@@ -348,7 +348,8 @@ import gone). Only then it stops, disables, removes and masks `zcp-update.*` and
 masks `zerops@mate` without stopping it (the loader drains it), points `~/.local/bin/zcp` (when present)
 at `/usr/local/bin/zcp`, leaving `~/.zcp/zcp/last-good` as it is, and wakes the loader. Until the import
 is folded today's server stays enabled, so a reboot still starts a Mate; running `zcp cross-loader`
-again resumes from what is on disk.
+again resumes from what is on disk. A forced update pending in today's updater imports as an ordinary
+update; the operator forces it again with `zcp mate force` once the loader's handover waits on a busy Mate.
 
 An operator crosses a stage's Mates by running `sudo zcp cross-loader` on each (loader design rev 7 D1);
 no other entry point crosses. `sudo zcp cross-loader --reinstall` on a crossed container re-runs

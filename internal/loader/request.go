@@ -49,8 +49,6 @@ type Request struct {
 	Artifacts map[string]Artifact `json:"artifacts,omitempty"`
 	Reason    string              `json:"reason,omitempty"`
 	Until     string              `json:"until,omitempty"`
-	// Force is an operator's forced drain (zcp mate update --force), carried by the loader to the drain.
-	Force bool `json:"force,omitempty"`
 }
 
 // Artifact is a dev build of one component (C4 dev): a file the loader can read and the version it is.
