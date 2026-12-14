@@ -173,8 +173,8 @@ func TestCross_CrossQuiesce_RefusedImportResumesToday(t *testing.T) {
 func TestCross_CrossFold_ServerBootableUntilImported(t *testing.T) {
 	w := newWorld(t)
 	w.noFold = true
-	if err := Cross(context.Background(), w.host, carriedAssets(t), noOld); err == nil {
-		t.Fatal("crossed although the loader never folded the import")
+	if err := Cross(context.Background(), w.host, carriedAssets(t), noOld); err == nil || !strings.Contains(err.Error(), "has not folded import.json") {
+		t.Fatalf("got %v, want the crossing to stop on the import the loader never folded", err)
 	}
 	if index(w.cmds, "systemctl disable") >= 0 || index(w.cmds, "systemctl mask") >= 0 {
 		t.Fatalf("commands %v: today's units retired before the loader folded the import", w.cmds)
@@ -307,8 +307,8 @@ func TestCross_CrossDone_InstallAgainNoImport(t *testing.T) {
 	if index(w.cmds, "mate-boot install --from ") < 0 || slices.Contains(w.cmds, "drain") {
 		t.Errorf("commands %v, want mate-boot install again (it restores a missing loader/good)", w.cmds)
 	}
-	if _, err := os.Stat(w.host.Store.ImportPath()); err == nil {
-		t.Error("a crossed container was imported again")
+	if _, err := os.Stat(w.host.Store.ImportPath()); err == nil || slices.Contains(w.cmds, "systemctl stop zcp-update.timer") {
+		t.Errorf("commands %v: a crossed container was quiesced or imported again", w.cmds)
 	}
 }
 
