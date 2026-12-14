@@ -155,6 +155,12 @@ func oldUpdater(store update.Store, now time.Time, self string) (crossing.Old, e
 	if c < 1 {
 		return crossing.Old{}, fmt.Errorf("the committed Mate %s declares no mate.contract: let today's updater install a Mate that declares one, then cross", o.MateVersion)
 	}
+	// The loader's import copies the package with its modes; npm left its bin at the pack's 0644.
+	for _, pkg := range []string{filepath.Join(o.MatePath, "node_modules", "zerops-mate"), filepath.Join(o.MatePath, "package")} {
+		if err := crossing.ExecBins(pkg); err != nil {
+			return crossing.Old{}, fmt.Errorf("the committed Mate %s: %w", o.MateVersion, err)
+		}
+	}
 	if v := store.LastGood(); v != "" {
 		bin := store.Binary(v)
 		sum, err := fileSHA256(bin)

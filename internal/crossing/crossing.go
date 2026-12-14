@@ -46,6 +46,11 @@ var TodayTimers = []string{"zcp-update.timer", "zcp-mate-fuse.timer"}
 // DefaultImportWait bounds the wait for the loader's first run to fold import.json.
 const DefaultImportWait = 3 * time.Minute
 
+// DefaultServeWait is how long the crossing waits for the loader's server to serve once it folded the
+// import: the loader drains today's server (a running turn is waited for, up to its deadline) and then
+// starts the committed Mate.
+const DefaultServeWait = 12 * time.Minute
+
 // importLook is how often the crossing looks whether the loader folded import.json.
 const importLook = 500 * time.Millisecond
 
@@ -189,6 +194,8 @@ type Host struct {
 	Log     func(string)
 	// ImportWait bounds the wait for the loader to fold import.json; zero is DefaultImportWait.
 	ImportWait time.Duration
+	// ServeWait bounds the wait for the loader's server to serve; zero is DefaultServeWait.
+	ServeWait time.Duration
 }
 
 // Cross runs the crossing's steps in order (loader design rev 7, Astra #8/#9): quiesce today's
@@ -219,6 +226,10 @@ func Cross(ctx context.Context, h Host, a Assets, old func() (Old, error), newID
 		return fmt.Errorf("cross: mate-boot install: %w", err)
 	}
 	if err := h.awaitImport(ctx); err != nil {
+		return err
+	}
+	if err := h.awaitServing(ctx); err != nil {
+		h.pointBack(ctx)
 		return err
 	}
 	if err := h.retire(ctx); err != nil {
@@ -358,6 +369,53 @@ func (h Host) awaitImport(ctx context.Context) error {
 		case <-time.After(importLook):
 		}
 	}
+}
+
+// LoaderUnits are the units mate-boot install enables or the loader starts: stopped and disabled when
+// the loader's server never served, so today's server is the one that runs (pointBack).
+var LoaderUnits = []string{
+	"mate-loader.timer", "mate-loader-inbox.path", "mate-loader.service", "mate-loader-wake.service",
+	"mate-server@a.service", "mate-server@b.service", "mate-socket-hold.service", "mate-server.socket",
+}
+
+// awaitServing waits until the loader's server serves (state.json names a serving version): today's
+// units are retired only once the loader has proven the Mate runs under it (lead 12-14, Skye: a first
+// start that fails must never leave the Mate down).
+func (h Host) awaitServing(ctx context.Context) error {
+	wait := h.ServeWait
+	if wait == 0 {
+		wait = DefaultServeWait
+	}
+	deadline := time.Now().Add(wait)
+	for {
+		if st, err := h.Store.ReadState(); err == nil && st.Serving != nil && *st.Serving != "" {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("cross: the loader's server has not served within %s; the crossing failed and today's server starts again (journalctl -u mate-server@a -u %s)", wait, loader.WakeUnit)
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("cross: waiting for the loader's server: %w", ctx.Err())
+		case <-time.After(importLook):
+		}
+	}
+}
+
+// pointBack hands the Mate back to today's server after the loader's server never served: the loader's
+// units stopped and disabled (a reboot starts today's server alone), today's server started. state.json
+// stays, so the next zcp cross-loader installs the loader again and imports nothing.
+func (h Host) pointBack(ctx context.Context) {
+	for _, u := range LoaderUnits {
+		if err := h.Run(ctx, "systemctl", "disable", "--now", u); err != nil {
+			h.Log(fmt.Sprintf("systemctl disable --now %s: %v (continuing)", u, err))
+		}
+	}
+	if err := h.Run(ctx, "systemctl", "start", keepRunning); err != nil {
+		h.Log(fmt.Sprintf("systemctl start %s: %v", keepRunning, err))
+	}
+	h.resume(ctx)
+	h.Log("the loader's server never served: today's server and updater run again")
 }
 
 // Carried file names in StageDir.
@@ -500,4 +558,48 @@ func writeAtomic(path string, body []byte, mode os.FileMode) error {
 		return err
 	}
 	return os.Rename(tmp.Name(), path)
+}
+
+// ExecBins sets the executable bits on the files a Mate package's package.json names as "bin" (a string
+// or a map), as npm's install does for its own link: today's npm tree keeps the package's bin/mate at
+// the mode the npm pack carried (0644), and the loader's import copies modes as they are (lead 12-14,
+// Skye: exit 126 at the loader's first start). A package with no package.json or no bin is left alone.
+func ExecBins(pkgDir string) error {
+	raw, err := os.ReadFile(filepath.Join(pkgDir, "package.json"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var p struct {
+		Name string          `json:"name"`
+		Bin  json.RawMessage `json:"bin"`
+	}
+	if err := json.Unmarshal(raw, &p); err != nil {
+		return fmt.Errorf("%s/package.json: %w", pkgDir, err)
+	}
+	var paths []string
+	var one string
+	var many map[string]string
+	switch {
+	case len(p.Bin) == 0:
+	case json.Unmarshal(p.Bin, &one) == nil:
+		paths = append(paths, one)
+	case json.Unmarshal(p.Bin, &many) == nil:
+		for _, v := range many {
+			paths = append(paths, v)
+		}
+	}
+	for _, rel := range paths {
+		path := filepath.Join(pkgDir, filepath.Clean("/"+rel))
+		info, err := os.Lstat(path)
+		if err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		if err := os.Chmod(path, info.Mode().Perm()|0o111); err != nil {
+			return err
+		}
+	}
+	return nil
 }

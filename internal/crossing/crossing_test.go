@@ -35,10 +35,11 @@ func carriedAssets(t *testing.T) Assets {
 }
 
 type world struct {
-	host   Host
-	cmds   []string
-	fail   string // a command prefix that fails
-	noFold bool   // the loader's first run does not fold import.json
+	host    Host
+	cmds    []string
+	fail    string // a command prefix that fails
+	noFold  bool   // the loader's first run does not fold import.json
+	noServe bool   // the loader's server never serves (its first start fails)
 }
 
 func newWorld(t *testing.T) *world {
@@ -61,11 +62,20 @@ func newWorld(t *testing.T) *world {
 		},
 		Log:        func(string) {},
 		ImportWait: 50 * time.Millisecond,
+		ServeWait:  50 * time.Millisecond,
 	}
 	if err := os.MkdirAll(w.host.UnitDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return w
+}
+
+// state is state.json as the loader's first run leaves it: serving, unless its server never started.
+func (w *world) state() []byte {
+	if w.noServe {
+		return []byte(`{"schema":1,"serving":null}`)
+	}
+	return []byte(`{"schema":1,"serving":"0.16.616"}`)
 }
 
 // fold is the loader's first run: state.json written, import.json folded and deleted.
@@ -74,7 +84,7 @@ func (w *world) fold(t *testing.T) {
 	if err := os.MkdirAll(w.host.Store.Dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(w.host.Store.StatePath(), []byte(`{"schema":1}`), 0o644); err != nil {
+	if err := os.WriteFile(w.host.Store.StatePath(), w.state(), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	_ = os.Remove(w.host.Store.ImportPath())
@@ -241,7 +251,7 @@ func TestCross_CrossDone_InstallAgainNoImport(t *testing.T) {
 	if err := os.MkdirAll(w.host.Store.Dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(w.host.Store.StatePath(), []byte(`{"schema":1}`), 0o644); err != nil {
+	if err := os.WriteFile(w.host.Store.StatePath(), []byte(`{"schema":1,"serving":"0.16.616"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := Cross(context.Background(), w.host, carriedAssets(t), noOld, seq()); err != nil {
@@ -312,7 +322,7 @@ func TestReinstall_CrossReinstall_InstallAndWakeOnly(t *testing.T) {
 	if err := os.MkdirAll(w.host.Store.Dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(w.host.Store.StatePath(), []byte(`{"schema":1}`), 0o644); err != nil {
+	if err := os.WriteFile(w.host.Store.StatePath(), []byte(`{"schema":1,"serving":"0.16.616"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := Reinstall(context.Background(), w.host, carriedAssets(t)); err != nil {
@@ -341,5 +351,49 @@ func TestBuildImport_CrossBare_TagsLoseTheirV(t *testing.T) {
 	}
 	if len(in.Failed) != 1 || in.Failed[0].Version != "9.428.0" {
 		t.Errorf("failed %+v, want the bare version the loader keys its marks by", in.Failed)
+	}
+}
+
+// witness: internal/crossing/crossing.go | 		h.pointBack(ctx) → 		_ = ctx
+func TestCross_CrossServe_FailedStartPointsBack(t *testing.T) {
+	w := newWorld(t)
+	w.noServe = true
+	err := Cross(context.Background(), w.host, carriedAssets(t), noOld, seq())
+	if err == nil || !strings.Contains(err.Error(), "has not served") {
+		t.Fatalf("err %v, want the crossing failed because the loader's server never served", err)
+	}
+	if index(w.cmds, "systemctl mask") >= 0 || index(w.cmds, "systemctl disable --now zerops@mate") >= 0 || index(w.cmds, "systemctl disable zerops@mate") >= 0 {
+		t.Fatalf("commands %v: today's server retired although the loader's never served", w.cmds)
+	}
+	off, start := index(w.cmds, "systemctl disable --now mate-server@a.service"), index(w.cmds, "systemctl start zerops@mate.service")
+	if off < 0 || start < off || !slices.Contains(w.cmds, "systemctl start zcp-update.timer") {
+		t.Fatalf("commands %v, want the loader's units off, then today's server and updater started again", w.cmds)
+	}
+}
+
+// witness: internal/crossing/crossing.go | 		if err := os.Chmod(path, info.Mode().Perm()|0o111); err != nil { → 		if err := os.Chmod(path, info.Mode().Perm()); err != nil {
+func TestExecBins_CrossBins_NpmBinExecutable(t *testing.T) {
+	t.Parallel()
+	for _, bin := range []string{`{"mate":"bin/mate"}`, `"./bin/mate"`} {
+		dir := t.TempDir()
+		if err := os.MkdirAll(filepath.Join(dir, "bin"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"name":"zerops-mate","bin":`+bin+`}`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "bin", "mate"), []byte("#!/bin/sh\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := ExecBins(dir); err != nil {
+			t.Fatal(err)
+		}
+		info, err := os.Stat(filepath.Join(dir, "bin", "mate"))
+		if err != nil || info.Mode().Perm() != 0o755 {
+			t.Fatalf("bin %s: mode %v (%v), want 0755 as npm's install leaves it", bin, info.Mode().Perm(), err)
+		}
+	}
+	if err := ExecBins(t.TempDir()); err != nil {
+		t.Errorf("a directory without package.json: %v", err)
 	}
 }
