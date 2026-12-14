@@ -45,7 +45,7 @@ func TestMateForce_WaitingBusy_DrainsThenWakes(t *testing.T) {
 // witness: cmd/zcp/mate_force.go | 	if busy == "" { → 	if busy == "x" {
 func TestMateForce_NoWaitingHandover_Refused(t *testing.T) {
 	t.Parallel()
-	for _, waiting := range []string{"", "held by the organisation", "at the switch: withdrawn"} {
+	for _, waiting := range []string{"", "held by the organisation", "at the switch: withdrawn", "the Mate is busy", "drain: timeout"} {
 		d, l := fakeForce(waiting, nil, nil)
 		if _, err := mateForce(context.Background(), d); err == nil || l.drained != 0 || l.woken != 0 {
 			t.Errorf("waiting %q: err %v log %+v, want a refusal and no drain", waiting, err, l)
@@ -57,7 +57,7 @@ func TestMateForce_NoWaitingHandover_Refused(t *testing.T) {
 // witness: cmd/zcp/mate_force.go | 		if cerr := d.cancel(ctx); cerr != nil { → 		if cerr := error(nil); cerr != nil {
 func TestMateForce_WakeFails_Reopens(t *testing.T) {
 	t.Parallel()
-	d, l := fakeForce("the Mate is busy", nil, errors.New("no sudo"))
+	d, l := fakeForce("busy: the Mate named no blocker", nil, errors.New("no sudo"))
 	if _, err := mateForce(context.Background(), d); err == nil || l.canceled != 1 {
 		t.Fatalf("err %v log %+v, want an error and the drain canceled", err, l)
 	}

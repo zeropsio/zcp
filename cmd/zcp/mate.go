@@ -26,11 +26,11 @@ import (
 const statusManifestTimeout = 5 * time.Second
 
 // runMateCmd implements `zcp mate status [--json] [--local]`,
-// `zcp mate update [--json] [--automatic|--force]`, `zcp mate configure`,
+// `zcp mate update [--json] [--automatic]`, `zcp mate force`, `zcp mate configure`,
 // `zcp mate pin`, the dev pin's one writer, and `zcp mate fuse`, the keep job
 // its systemd units run (mate_fuse.go). args is everything after "mate".
 func runMateCmd(args []string) int {
-	const usage = "usage: zcp mate <status|update> [--json] [--local] [--automatic|--force] | zcp mate update [--wait] [--request <id>] [--mate <v>] [--zcp <v>] | zcp mate restart | zcp mate force | zcp mate hold-local | zcp mate configure | zcp mate pin [--for <duration> --reason <text> | --end]"
+	const usage = "usage: zcp mate <status|update> [--json] [--local] [--automatic] | zcp mate update [--wait] [--request <id>] [--mate <v>] [--zcp <v>] | zcp mate restart | zcp mate force | zcp mate hold-local | zcp mate configure | zcp mate pin [--for <duration> --reason <text> | --end]"
 	if len(args) == 0 {
 		log.Print(usage)
 		return 1
@@ -434,7 +434,7 @@ type mateUpdateResult struct {
 // person's or an operator's update); --force is an operator's forced update, whose drain does not
 // wait for the Mate's work to end. Container-only, with ZCP_MATE_ENABLED on.
 func runMateUpdate(args []string) int {
-	const usage = "usage: zcp mate update [--json] [--automatic|--force] | zcp mate update [--wait] <dev Mate tarball>"
+	const usage = "usage: zcp mate update [--json] [--automatic] | zcp mate update [--wait] <dev Mate tarball>"
 	// A crossed container hands the whole command line to the loader: its dev tarball is a dev request
 	// there, never dropped into an update of the newest.
 	if loaderCrossed() {
