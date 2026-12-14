@@ -257,7 +257,7 @@ func TestCross_CrossDone_InstallAgainNoImport(t *testing.T) {
 	if err := Cross(context.Background(), w.host, carriedAssets(t), noOld, seq()); err != nil {
 		t.Fatal(err)
 	}
-	if len(w.cmds) == 0 || !strings.HasPrefix(w.cmds[0], "mate-boot install --from ") {
+	if index(w.cmds, "mate-boot install --from ") < 0 {
 		t.Errorf("commands %v, want mate-boot install again (it restores a missing loader/good)", w.cmds)
 	}
 	if _, err := os.Stat(w.host.Store.ImportPath()); err == nil {
@@ -354,13 +354,27 @@ func TestBuildImport_CrossBare_TagsLoseTheirV(t *testing.T) {
 	}
 }
 
+// witness: internal/crossing/crossing.go | 			return fmt.Errorf("cross: the loader's server has not served within %s (a hang); the crossing failed and today's server starts again (journalctl -u mate-server@a -u %s)", wait, loader.WakeUnit) → 			return nil
+func TestCross_CrossServe_HangPointsBack(t *testing.T) {
+	w := newWorld(t)
+	w.noServe = true
+	w.fail = "systemctl is-failed" // no slot failed: the start hangs
+	err := Cross(context.Background(), w.host, carriedAssets(t), noOld, seq())
+	if err == nil || !strings.Contains(err.Error(), "a hang") {
+		t.Fatalf("err %v, want the crossing failed at the hang bound", err)
+	}
+	if index(w.cmds, "systemctl mask") >= 0 || index(w.cmds, "systemctl start zerops@mate.service") < 0 {
+		t.Fatalf("commands %v, want today's server started again and nothing masked", w.cmds)
+	}
+}
+
 // witness: internal/crossing/crossing.go | 		h.pointBack(ctx) → 		_ = ctx
 func TestCross_CrossServe_FailedStartPointsBack(t *testing.T) {
 	w := newWorld(t)
 	w.noServe = true
 	err := Cross(context.Background(), w.host, carriedAssets(t), noOld, seq())
-	if err == nil || !strings.Contains(err.Error(), "has not served") {
-		t.Fatalf("err %v, want the crossing failed because the loader's server never served", err)
+	if err == nil || !strings.Contains(err.Error(), "failed its first start") {
+		t.Fatalf("err %v, want the crossing failed at once on the loader's failed first start", err)
 	}
 	if index(w.cmds, "systemctl mask") >= 0 || index(w.cmds, "systemctl disable --now zerops@mate") >= 0 || index(w.cmds, "systemctl disable zerops@mate") >= 0 {
 		t.Fatalf("commands %v: today's server retired although the loader's never served", w.cmds)

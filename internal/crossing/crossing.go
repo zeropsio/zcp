@@ -46,10 +46,10 @@ var TodayTimers = []string{"zcp-update.timer", "zcp-mate-fuse.timer"}
 // DefaultImportWait bounds the wait for the loader's first run to fold import.json.
 const DefaultImportWait = 3 * time.Minute
 
-// DefaultServeWait is how long the crossing waits for the loader's server to serve once it folded the
-// import: the loader drains today's server and starts the committed Mate, so the Mate serves nothing
-// while it waits; a drain held by a running turn past it fails the crossing safely (run it again).
-const DefaultServeWait = 4 * time.Minute
+// DefaultServeWait bounds only a hang of the loader's first start, once it folded the import: the gate's
+// own prepared bound (60 s) and a margin. A failed start is seen at once (a failed slot unit), so a Mate
+// is down only seconds on a failed crossing; a drain held by a running turn past it fails safely.
+const DefaultServeWait = 90 * time.Second
 
 // importLook is how often the crossing looks whether the loader folded import.json.
 const importLook = 500 * time.Millisecond
@@ -221,6 +221,8 @@ func Cross(ctx context.Context, h Host, a Assets, old func() (Old, error), newID
 			return err
 		}
 	}
+	// A slot failed by an earlier crossing must not read as this one's failed start.
+	_ = h.Run(ctx, "systemctl", append([]string{"reset-failed"}, slotUnits...)...)
 	if err := h.Run(ctx, boot, "install", "--from", h.StageDir); err != nil {
 		h.undoImport(ctx)
 		return fmt.Errorf("cross: mate-boot install: %w", err)
@@ -378,6 +380,9 @@ var LoaderUnits = []string{
 	"mate-server@a.service", "mate-server@b.service", "mate-socket-hold.service", "mate-server.socket",
 }
 
+// slotUnits are the loader's server units; a failed one is the loader's gate refusing its first start.
+var slotUnits = []string{"mate-server@a.service", "mate-server@b.service"}
+
 // awaitServing waits until the loader's server serves (state.json names a serving version): today's
 // units are retired only once the loader has proven the Mate runs under it (lead 12-14, Skye: a first
 // start that fails must never leave the Mate down).
@@ -391,8 +396,13 @@ func (h Host) awaitServing(ctx context.Context) error {
 		if st, err := h.Store.ReadState(); err == nil && st.Serving != nil && *st.Serving != "" {
 			return nil
 		}
+		// The loader leaves a failed cold start in no record (a committed Mate is never marked failed),
+		// but its slot unit fails at once ("gate: the server ended before prepared"): point back then.
+		if h.Run(ctx, "systemctl", append([]string{"is-failed", "--quiet"}, slotUnits...)...) == nil {
+			return fmt.Errorf("cross: the loader's server failed its first start; the crossing failed and today's server starts again (journalctl -u mate-server@a -u %s)", loader.WakeUnit)
+		}
 		if time.Now().After(deadline) {
-			return fmt.Errorf("cross: the loader's server has not served within %s; the crossing failed and today's server starts again (journalctl -u mate-server@a -u %s)", wait, loader.WakeUnit)
+			return fmt.Errorf("cross: the loader's server has not served within %s (a hang); the crossing failed and today's server starts again (journalctl -u mate-server@a -u %s)", wait, loader.WakeUnit)
 		}
 		select {
 		case <-ctx.Done():
@@ -411,6 +421,7 @@ func (h Host) pointBack(ctx context.Context) {
 			h.Log(fmt.Sprintf("systemctl disable --now %s: %v (continuing)", u, err))
 		}
 	}
+	_ = h.Run(ctx, "systemctl", append([]string{"reset-failed"}, slotUnits...)...)
 	if err := h.Run(ctx, "systemctl", "start", keepRunning); err != nil {
 		h.Log(fmt.Sprintf("systemctl start %s: %v", keepRunning, err))
 	}
