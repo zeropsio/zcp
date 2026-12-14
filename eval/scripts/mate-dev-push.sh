@@ -207,16 +207,21 @@ NODE
   fi
 
   echo "==> Building the loader artifact (scripts/build-mate-artifact.sh, linux/amd64 in Docker)..."
-  rm -rf "$MATE_REPO/builds/mate-artifact"
+  # Each push builds into a directory of its own, made here by the caller, and the container runs as
+  # the caller: on a Linux host a root container would leave files the next push cannot remove, and
+  # two pushes from one checkout would delete each other's artifact.
+  mkdir -p "$MATE_REPO/builds"
+  out="$(mktemp -d "$MATE_REPO/builds/mate-artifact.XXXXXX")"
   # The checkout is mounted at its own path, so the build's absolute paths and its links resolve.
-  artifact="$(docker run --rm --platform linux/amd64 -v "$MATE_REPO:$MATE_REPO" -w "$MATE_REPO" \
-      "${MATE_ARTIFACT_IMAGE:-node:24-bookworm}" \
-      bash scripts/build-mate-artifact.sh "$tarball" "$version" "$MATE_REPO/builds/mate-artifact" |
+  artifact="$(docker run --rm --platform linux/amd64 --user "$(id -u):$(id -g)" -e HOME=/tmp \
+      -v "$MATE_REPO:$MATE_REPO" -w "$MATE_REPO" "$MATE_ARTIFACT_IMAGE" \
+      bash scripts/build-mate-artifact.sh "$tarball" "$version" "$out" |
     tee /dev/stderr | sed -n 's/^artifact=//p')"
   [ -f "$artifact" ] || { echo "build-mate-artifact.sh named no artifact; nothing was pushed" >&2; exit 1; }
   echo "==> Artifact: $artifact ($(du -h "$artifact" | cut -f1))"
 
   hand_over "zcp mate update" "$artifact"
+  rm -rf "$out"
 }
 
 # require_docker refuses a Mate push before anything reaches the container when no Docker daemon answers
@@ -227,7 +232,12 @@ require_docker() {
     echo "a Mate push builds its artifact in Docker (linux/amd64) and no Docker daemon answers; nothing was pushed" >&2
     exit 1
   fi
-  docker run --rm --platform linux/amd64 -v "$MATE_REPO:$MATE_REPO" "${MATE_ARTIFACT_IMAGE:-node:24-bookworm}" \
+  if ! docker image inspect "$MATE_ARTIFACT_IMAGE" >/dev/null 2>&1 &&
+    ! docker pull --platform linux/amd64 "$MATE_ARTIFACT_IMAGE"; then
+    echo "Docker cannot pull $MATE_ARTIFACT_IMAGE (above); nothing was pushed" >&2
+    exit 1
+  fi
+  docker run --rm --platform linux/amd64 -v "$MATE_REPO:$MATE_REPO" "$MATE_ARTIFACT_IMAGE" \
     test -f "$MATE_REPO/scripts/build-mate-artifact.sh" && return
   echo "Docker does not share $MATE_REPO (or the fork there has no scripts/build-mate-artifact.sh); share it with the daemon; nothing was pushed" >&2
   exit 1
@@ -262,6 +272,9 @@ shell_quote() {
 case "$WHAT" in
   zcp) require_crossed; place_pin; push_zcp ;;
   mate|all)
+    # Docker mounts only absolute paths; a relative MATE_REPO (../z3) is resolved once here.
+    MATE_REPO="$(cd "$MATE_REPO" && pwd)"
+    MATE_ARTIFACT_IMAGE="${MATE_ARTIFACT_IMAGE:-node:24-bookworm}"
     # Reject an unsupported base before even the zcp half of an all push.
     version="$(node "$SCRIPT_DIR/mate-dev-version.mjs" "$MATE_REPO").$BUILD_STAMP"
     require_docker

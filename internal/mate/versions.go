@@ -127,13 +127,13 @@ func PlaceDev(ctx context.Context, tarball string) (string, error) {
 	case err != nil:
 		return "", err
 	case !IsDevVersion(v):
-		return "", fmt.Errorf("a dev Mate names a version no release names (<base>-dev.<sha>), not %q", v)
+		return "", fmt.Errorf("a dev Mate names a version no release names (<base>-dev.<sha>.<build time>), not %q", v)
 	case BelowFloor(v):
 		return "", &BelowFloorError{Installed: v, Minimum: MinimumMateVersion}
 	}
 	if held, err := installedVersionIn(VersionDir(v)); err == nil && held == v {
 		if b, err := os.ReadFile(filepath.Join(VersionDir(v), devTarballSum)); err != nil || strings.TrimSpace(string(b)) != sum {
-			return "", fmt.Errorf("another build is held as %s: a dev Mate names its commit, so commit the change and build again", v)
+			return "", fmt.Errorf("another build is held as %s: a dev Mate names its commit and build time, so build again", v)
 		}
 		return v, nil
 	}

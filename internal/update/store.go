@@ -117,7 +117,7 @@ func (s Store) Link(v string) error {
 // updater can tell it from one), is no plain name, or names a held version of other content.
 func (s Store) PlaceDev(v, src string) error {
 	if v == "" || IsRelease(v) || strings.ContainsAny(v, "/\\") || v == "." || v == ".." {
-		return fmt.Errorf("a dev zcp names a version no release names, not %q (build it with VERSION=<describe>-dev.<sha>)", v)
+		return fmt.Errorf("a dev zcp names a version no release names, not %q (build it with eval/scripts/mate-dev-push.sh, which names it <describe>-dev.<sha>.<build time>)", v)
 	}
 	held, err := os.ReadFile(s.Binary(v))
 	if errors.Is(err, os.ErrNotExist) {
