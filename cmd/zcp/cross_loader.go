@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/crossing"
@@ -99,7 +100,9 @@ func runCrossing(log io.Writer, reinstall bool) int {
 			cmd.Stdout, cmd.Stderr = log, log
 			return cmd.Run()
 		},
-		Log: func(s string) { fmt.Fprintln(log, "cross-loader: "+s) },
+		Log:     func(s string) { fmt.Fprintln(log, "cross-loader: "+s) },
+		Drain:   drainToday,
+		Undrain: mate.OpenCommitted,
 	}
 	if reinstall {
 		if err := crossing.Reinstall(ctx, h, crossing.Carried()); err != nil {
@@ -117,7 +120,7 @@ func runCrossing(log io.Writer, reinstall bool) int {
 		self = resolved
 	}
 	old := func() (crossing.Old, error) { return oldUpdater(update.MateStore(), time.Now(), self) }
-	if err := crossing.Cross(ctx, h, crossing.Carried(), old, newRequestID); err != nil {
+	if err := crossing.Cross(ctx, h, crossing.Carried(), old); err != nil {
 		fmt.Fprintf(log, "cross-loader: %v\n", err)
 		return 1
 	}
@@ -138,6 +141,15 @@ func oldUpdater(store update.Store, now time.Time, self string) (crossing.Old, e
 	if rec.Phase != "" && rec.Phase != update.PhaseIdle {
 		// The crossing waits for today's transaction to end, so it imports a committed state.
 		return crossing.Old{}, fmt.Errorf("today's updater is mid-transaction (%s %s %s); crossing at its next run", rec.Phase, rec.What, rec.To)
+	}
+	// A person's round still open (an attended request postponed by a busy Mate, a named version) or a
+	// request today's updater has not taken is finished by today's updater first: the crossing carries
+	// only a quiet Mate (lead 12-14), so a person's Update keeps its meaning until decided.
+	if rec.Attended || rec.Force || rec.Want != "" || rec.WantMate != "" {
+		return crossing.Old{}, fmt.Errorf("busy: a person's update round is open (%s); today's updater finishes it first: run again later", strings.TrimSpace(rec.PostponedFor+" "+rec.Postponed))
+	}
+	if _, reqs := store.Requests(); len(reqs) > 0 {
+		return crossing.Old{}, fmt.Errorf("busy: %d update request(s) wait for today's updater, which takes them first: run again later", len(reqs))
 	}
 	o := crossing.Old{FailedMate: rec.FailedMate, FailedZCP: rec.FailedZCP, FailedAt: rec.At, Now: now}
 	if v, err := mate.LastGoodVersion(); err == nil {
@@ -179,15 +191,32 @@ func oldUpdater(store update.Store, now time.Time, self string) (crossing.Old, e
 	if pin, ok := mate.ActiveDevPin(now); ok {
 		o.PinReason, o.PinUntil = pin.Reason, pin.Until
 	}
-	_, reqs := store.Requests()
-	for _, r := range reqs {
-		c := loader.ComponentZCP
-		if r.What == update.WhatMate {
-			c = loader.ComponentMate
-		}
-		o.Requests = append(o.Requests, crossing.OldRequest{Component: c, To: r.To})
-	}
 	return o, nil
+}
+
+// crossDrainDeadline is how long the crossing's drain waits for today's Mate to turn idle: a running
+// turn longer than this refuses the crossing (busy, nothing changed), and the operator runs it again.
+const crossDrainDeadline = time.Minute
+
+// drainToday is the crossing's drain of today's server (Host.Drain): attended, as an operator's act, on the
+// committed version. Nothing answering is no Mate to drain; a refusal reopens the Mate and names why.
+func drainToday(ctx context.Context) error {
+	v, _ := mate.LastGoodVersion()
+	d, err := mate.DrainUpdateWithin(ctx, v, false, false, crossDrainDeadline)
+	if err == nil || errors.Is(err, mate.ErrNotAnswering) {
+		return nil
+	}
+	if cerr := mate.OpenCommitted(ctx); cerr != nil {
+		fmt.Fprintf(os.Stderr, "cross-loader: reopen today's Mate: %v\n", cerr)
+	}
+	why := d.Why
+	if why == "" {
+		why = strings.Join(d.Blockers, "; ")
+	}
+	if why == "" {
+		why = err.Error()
+	}
+	return fmt.Errorf("busy: %s; nothing changed, today's server serves on: run again later", why)
 }
 
 func fileSHA256(path string) (string, error) {
@@ -201,13 +230,4 @@ func fileSHA256(path string) (string, error) {
 		return "", err
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
-}
-
-// newRequestID names an imported request; a failed random read leaves a time-based id, unique enough
-// for the few requests one crossing carries.
-func newRequestID() string {
-	if id, err := loader.NewID(); err == nil {
-		return id
-	}
-	return fmt.Sprintf("imported-%d", time.Now().UnixNano())
 }
