@@ -2469,7 +2469,8 @@ build and `previews`. A build covers one or more repositories of its change, eac
 head (HQ's build `repos`). zcp takes a queued build by ID, supplies, for each of the build's
 repositories, its head and the current `main` the state names (the take's `repos`), and the build's
 complete part set, and builds each part into the change's own preview service of it (§2.8e): a
-part the change touches from its repository's taken head merged onto that repository's `main`, a
+part the change touches from its repository's taken head merged onto that repository's `main` (a
+head with a history of its own onto `main`'s unwritten root is its own tree, as HQ lands it), a
 caller from its repository's `main` as the state names it at the take. Its finish reports each of
 the build's repositories with its head and, on a pass of an Accept or Rebuild, its built tree. HQ
 settles an empty part set in the Take. The setup repository is excluded from Preview builds.

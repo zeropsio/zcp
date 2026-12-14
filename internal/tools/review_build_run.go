@@ -905,10 +905,19 @@ func (r *previewRun) submit(ctx context.Context, part *previewPart) (previewSeen
 		}
 		return part.wait(submitUnasked, reason), nil
 	}
-	if asked {
-		return part.wait(submitLost, "could not submit the Preview candidate"), nil
+	submitted := "could not submit the Preview candidate: " + previewReason(maskReviewLogCredentials(err.Error()))
+	if ctx.Err() == nil && r.report.log != nil {
+		r.report.log(fmt.Sprintf("Preview build %s, part %s: %v", r.report.buildID, part.result.Part, err))
 	}
-	return part.wait(submitUnasked, "could not submit the Preview candidate"), nil
+	var source *ops.SourceError
+	if errors.As(err, &source) && ctx.Err() == nil && platform.ClassOf(err) != platform.ClassUnreachable {
+		// The source cannot be built: no wait changes git's or the tree's answer.
+		return part.wait(submitRefused, submitted), nil
+	}
+	if asked {
+		return part.wait(submitLost, submitted), nil
+	}
+	return part.wait(submitUnasked, submitted), nil
 }
 
 // settle waits out the preview service's live processes, oldest first, then

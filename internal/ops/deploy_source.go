@@ -164,6 +164,9 @@ func (s reviewDeploySource) Open(ctx context.Context, repository, _ string) (Com
 // mergeTree is the tree of head merged onto main, as a Preview build merges
 // them; a conflict is a MergeConflictError naming its files.
 func (g sourceGit) mergeTree(ctx context.Context, main, head string) (string, error) {
+	if tree, joined, err := g.joined(ctx, main, head); err != nil || joined {
+		return tree, err
+	}
 	args := []string{"merge-tree", "--write-tree", "--name-only", "-z", main, head}
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir, cmd.Env, cmd.WaitDelay = g.dir, g.env, gitWaitDelay
@@ -188,6 +191,28 @@ func (g sourceGit) mergeTree(ctx context.Context, main, head string) (string, er
 		return "", g.failure(args, stderr.String(), err)
 	}
 	return strings.TrimSpace(strings.TrimRight(stdout.String(), "\x00")), nil
+}
+
+// joined is HQ's rule for a head that shares no history with main (mate-hq
+// internal/box/server, joined): onto a main whose tree is empty, as HQ seeds
+// every repository, the head lands with its own history, so the merge is the
+// head's own tree. git merge-tree refuses such a pair as unrelated histories.
+func (g sourceGit) joined(ctx context.Context, main, head string) (string, bool, error) {
+	files, err := g.run(ctx, nil, "ls-tree", "-z", main)
+	if err != nil || files != "" {
+		return "", false, err
+	}
+	_, err = g.run(ctx, nil, "merge-base", main, head)
+	var exit *exec.ExitError
+	switch {
+	case err == nil:
+		return "", false, nil
+	case errors.As(err, &exit) && exit.ExitCode() == 1:
+		tree, err := g.run(ctx, nil, "rev-parse", head+"^{tree}")
+		return strings.TrimSpace(tree), true, err
+	default:
+		return "", false, err
+	}
 }
 
 func (g sourceGit) openMerge(ctx context.Context, repoURL, main, head string) (CommitSource, error) {

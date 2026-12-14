@@ -224,7 +224,7 @@ func (r commitRun) removeCutUploads(ctx context.Context, keep string) error {
 func (r commitRun) submit(ctx context.Context, source DeploySource, req CommitDeployRequest, name string) (CommitDeployResult, bool, error) {
 	opened, err := source.Open(ctx, req.Repository, req.Commit)
 	if err != nil {
-		return CommitDeployResult{}, false, err
+		return CommitDeployResult{}, false, &SourceError{Err: err}
 	}
 	defer opened.Archive.Close()
 	if err := ctx.Err(); err != nil {
@@ -302,6 +302,13 @@ func pause(ctx context.Context, d time.Duration) bool {
 		return true
 	}
 }
+
+// SourceError is a deploy source that could not be opened, before Zerops was
+// asked anything: the source's own words, its class the cause's.
+type SourceError struct{ Err error }
+
+func (e *SourceError) Error() string { return e.Err.Error() }
+func (e *SourceError) Unwrap() error { return e.Err }
 
 // deployError is a commit deploy's own failure, not a Zerops answer: the
 // step, the source's words verbatim and its class (platform.Classed).

@@ -2736,6 +2736,27 @@ func TestReviewStage_RBSetupFail_InvalidSetup_ReportsFailure(t *testing.T) {
 	}
 }
 
+// witness: internal/tools/review_build_run.go | return part.wait(submitRefused, submitted), nil → return part.wait(submitUnasked, submitted), nil
+func TestReviewStage_RBSourceRefused_UnbuildableSource_FailsWithItsWords(t *testing.T) {
+	t.Parallel()
+	for _, said := range []string{"git merge-tree: fatal: refusing to merge unrelated histories", "git ls-tree: fatal: not a tree object"} {
+		d := previewTestDeps(t)
+		var logged []string
+		report := previewReport{hq: previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
+			_, reply := previewAnswerProgress(t, req)
+			return reply, nil
+		}), buildID: "build-1", last: hq.PreviewBuildProgress{TakeID: "take-1"}, log: func(line string) { logged = append(logged, line) }}
+		run := previewTestRun(t, d, &report, reviewTestSource{err: errors.New(said)})
+		part, _, err := previewTestPass(t, &run, previewTestBinding(), partUnread)
+		if err != nil || part.Outcome != "failed" || !strings.Contains(part.Reason, said) {
+			t.Fatalf("unbuildable source %q: %+v, error %v; want a failed part with the source's words", said, part, err)
+		}
+		if !strings.Contains(strings.Join(logged, "\n"), said) {
+			t.Fatalf("unbuildable source %q: journal %q; want the source's words", said, logged)
+		}
+	}
+}
+
 // witness: internal/tools/review_build_run.go | errors.As(err, &conflict) → !errors.As(err, &conflict)
 func TestReviewStage_RBConflict_MergeConflictError_ReportsFiles(t *testing.T) {
 	t.Parallel()
