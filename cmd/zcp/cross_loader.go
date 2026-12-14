@@ -205,16 +205,46 @@ const crossDrainDeadline = 10 * time.Minute
 // committed version. Nothing answering is no Mate to drain; a refusal reopens the Mate and names why.
 func drainToday(ctx context.Context) error {
 	v, _ := mate.LastGoodVersion()
-	d, err := mate.DrainUpdateWithin(ctx, v, false, false, crossDrainDeadline)
+	return drainTodayWith(ctx, todayDrain{
+		readiness: mate.ReadUpdateReadiness,
+		drain: func(ctx context.Context) (mate.UpdateReadiness, error) {
+			return mate.DrainUpdateWithin(ctx, v, false, false, crossDrainDeadline)
+		},
+		reopen: mate.OpenCommitted,
+	})
+}
+
+// todayDrain is what drainTodayWith asks today's Mate.
+type todayDrain struct {
+	readiness func(context.Context) (mate.UpdateReadiness, error)
+	drain     func(context.Context) (mate.UpdateReadiness, error)
+	reopen    func(context.Context) error
+}
+
+// drainTodayWith reads today's Mate's readiness first: a Mate at work (a running turn, an open terminal)
+// is busy at once, nothing drained or held, since today's drain would wait up to ten minutes for it with
+// admission closing (lead 12-14: cross only a quiet Mate, else change nothing and say busy). Only a Mate
+// that reads idle, or gives no readiness answer, is drained: the drain then proves the quiet behind its
+// barrier, and a turn begun in between still makes it wait.
+func drainTodayWith(ctx context.Context, t todayDrain) error {
+	if r, err := t.readiness(ctx); err == nil && !r.Ready {
+		return busyToday(r, errors.New("today's Mate is not idle"))
+	}
+	d, err := t.drain(ctx)
 	if err == nil || errors.Is(err, mate.ErrNotAnswering) {
 		return nil
 	}
-	if cerr := mate.OpenCommitted(ctx); cerr != nil {
+	if cerr := t.reopen(ctx); cerr != nil {
 		fmt.Fprintf(os.Stderr, "cross-loader: reopen today's Mate: %v\n", cerr)
 	}
-	why := d.Why
+	return busyToday(d, err)
+}
+
+// busyToday is the crossing's busy answer, naming what today's Mate waits on.
+func busyToday(r mate.UpdateReadiness, err error) error {
+	why := r.Why
 	if why == "" {
-		why = strings.Join(d.Blockers, "; ")
+		why = strings.Join(r.Blockers, "; ")
 	}
 	if why == "" {
 		why = err.Error()

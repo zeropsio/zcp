@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -145,5 +146,49 @@ func TestDrainToday_LcrossDrain_DeadlineTodaysMateTakes(t *testing.T) {
 	}
 	if crossTimeout <= crossDrainDeadline {
 		t.Fatalf("crossTimeout %s does not outlive the drain %s", crossTimeout, crossDrainDeadline)
+	}
+}
+
+// A Mate at work is busy at once: no drain asked, so no admission closed and nothing held (lead 12-14,
+// R-b; env-3 a running turn).
+// witness: cmd/zcp/cross_loader.go | 	if r, err := t.readiness(ctx); err == nil && !r.Ready { → 	if r, err := t.readiness(ctx); err == nil && false {
+func TestDrainToday_LcrossBusy_WorkingMateNotDrained(t *testing.T) {
+	t.Parallel()
+	drained := false
+	err := drainTodayWith(context.Background(), todayDrain{
+		readiness: func(context.Context) (mate.UpdateReadiness, error) {
+			return mate.UpdateReadiness{Protocol: 1, Blockers: []string{"turn running"}}, nil
+		},
+		drain: func(context.Context) (mate.UpdateReadiness, error) {
+			drained = true
+			return mate.UpdateReadiness{Drained: true}, nil
+		},
+		reopen: func(context.Context) error { return nil },
+	})
+	if err == nil || !strings.HasPrefix(err.Error(), "busy: turn running") {
+		t.Fatalf("err = %v; want busy naming the turn", err)
+	}
+	if drained {
+		t.Fatal("a working Mate was drained")
+	}
+}
+
+// An idle Mate is drained, and a drain that proves quiet crosses.
+// witness: cmd/zcp/cross_loader.go | 	if err == nil || errors.Is(err, mate.ErrNotAnswering) { → 	if errors.Is(err, mate.ErrNotAnswering) {
+func TestDrainToday_LcrossQuiet_IdleMateDrained(t *testing.T) {
+	t.Parallel()
+	drained := false
+	err := drainTodayWith(context.Background(), todayDrain{
+		readiness: func(context.Context) (mate.UpdateReadiness, error) {
+			return mate.UpdateReadiness{Protocol: 1, Ready: true}, nil
+		},
+		drain: func(context.Context) (mate.UpdateReadiness, error) {
+			drained = true
+			return mate.UpdateReadiness{Drained: true}, nil
+		},
+		reopen: func(context.Context) error { return nil },
+	})
+	if err != nil || !drained {
+		t.Fatalf("err = %v, drained = %v; want nil, true", err, drained)
 	}
 }
