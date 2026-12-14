@@ -31,11 +31,13 @@ func liveForceDeps() forceDeps {
 	}
 }
 
-// waitingBusy is the handover the loader's last run left waiting on a busy Mate, "" when none: the
-// loader writes waiting.mate "busy: <blocker>" or "the Mate is busy" when the drain answered not now.
+// busyPrefix starts the loader's one shape of a wait on a busy Mate in state.json's waiting.mate
+// (loader waitBusy: a handover's, a restart's or the crossing's drain answered not now).
+const busyPrefix = "busy: "
+
+// waitingBusy is the wait the loader's last run left on a busy Mate, "" when none.
 func waitingBusy(st loader.State) string {
-	why := st.Waiting[loader.ComponentMate]
-	if strings.HasPrefix(why, "busy: ") || why == "the Mate is busy" {
+	if why := st.Waiting[loader.ComponentMate]; strings.HasPrefix(why, busyPrefix) {
 		return why
 	}
 	return ""
@@ -72,7 +74,7 @@ func mateForce(ctx context.Context, d forceDeps) (string, error) {
 		}
 		return "", fmt.Errorf("%w; the Mate is open again", err)
 	}
-	return "forced past " + strings.TrimPrefix(busy, "busy: ") + "; the loader is woken and its waiting update proceeds", nil
+	return "forced past " + strings.TrimPrefix(busy, busyPrefix) + "; the loader is woken and its waiting update proceeds", nil
 }
 
 func runMateForce(args []string, stdout, stderr io.Writer, d forceDeps) int {
@@ -86,7 +88,7 @@ func runMateForce(args []string, stdout, stderr io.Writer, d forceDeps) int {
 		return 2
 	}
 	if !loaderCrossed() {
-		fmt.Fprintln(stderr, "mate force: the release loader does not own this container; use zcp mate update --force")
+		fmt.Fprintln(stderr, "mate force: acts only on a crossed container, whose release loader waits on a busy Mate; this one is not crossed")
 		return 1
 	}
 	line, err := mateForce(context.Background(), d)
