@@ -145,10 +145,10 @@ type ImportedFailure struct {
 func BuildImport(o Old, newID func() string) Import {
 	in := Import{Schema: ImportSchema, From: "zcp-updater", Committed: map[string]ImportedVersion{}, Failed: []ImportedFailure{}, Requests: []loader.Request{}}
 	if o.MateVersion != "" {
-		in.Committed[loader.ComponentMate] = ImportedVersion{Version: o.MateVersion, Path: o.MatePath}
+		in.Committed[loader.ComponentMate] = ImportedVersion{Version: loader.BareVersion(o.MateVersion), Path: o.MatePath}
 	}
 	if o.ZCPVersion != "" {
-		in.Committed[loader.ComponentZCP] = ImportedVersion{Version: o.ZCPVersion, SHA256: o.ZCPSHA256, Path: o.ZCPPath}
+		in.Committed[loader.ComponentZCP] = ImportedVersion{Version: loader.BareVersion(o.ZCPVersion), SHA256: o.ZCPSHA256, Path: o.ZCPPath}
 	}
 	failedAt := o.FailedAt
 	if failedAt.IsZero() {
@@ -157,7 +157,7 @@ func BuildImport(o Old, newID func() string) Import {
 	at := failedAt.UTC().Format(time.RFC3339)
 	for c, v := range map[string]string{loader.ComponentMate: o.FailedMate, loader.ComponentZCP: o.FailedZCP} {
 		if v != "" {
-			in.Failed = append(in.Failed, ImportedFailure{Component: c, Version: v, Class: "bad-artifact", Why: "rolled back by zcp's in-place updater", At: at})
+			in.Failed = append(in.Failed, ImportedFailure{Component: c, Version: loader.BareVersion(v), Class: "bad-artifact", Why: "rolled back by zcp's in-place updater", At: at})
 		}
 	}
 	if len(in.Failed) == 2 && in.Failed[0].Component != loader.ComponentMate {

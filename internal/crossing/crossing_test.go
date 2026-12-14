@@ -331,3 +331,15 @@ func TestReinstall_CrossReinstall_InstallAndWakeOnly(t *testing.T) {
 		}
 	}
 }
+
+// witness: internal/crossing/crossing.go | 		in.Committed[loader.ComponentZCP] = ImportedVersion{Version: loader.BareVersion(o.ZCPVersion), SHA256: o.ZCPSHA256, Path: o.ZCPPath} → 		in.Committed[loader.ComponentZCP] = ImportedVersion{Version: o.ZCPVersion, SHA256: o.ZCPSHA256, Path: o.ZCPPath}
+func TestBuildImport_CrossBare_TagsLoseTheirV(t *testing.T) {
+	t.Parallel()
+	in := BuildImport(Old{ZCPVersion: "v9.427.0", ZCPPath: "/home/zerops/.zcp/zcp/versions/v9.427.0/zcp", FailedZCP: "v9.428.0", Now: time.Now()}, seq())
+	if in.Committed["zcp"].Version != "9.427.0" || in.Committed["zcp"].Path != "/home/zerops/.zcp/zcp/versions/v9.427.0/zcp" {
+		t.Errorf("committed %+v, want the bare version and the path as it is", in.Committed["zcp"])
+	}
+	if len(in.Failed) != 1 || in.Failed[0].Version != "9.428.0" {
+		t.Errorf("failed %+v, want the bare version the loader keys its marks by", in.Failed)
+	}
+}
