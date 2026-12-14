@@ -905,7 +905,7 @@ func (r *previewRun) submit(ctx context.Context, part *previewPart) (previewSeen
 		}
 		return part.wait(submitUnasked, reason), nil
 	}
-	submitted := "could not submit the Preview candidate: " + previewReason(maskReviewLogCredentials(err.Error()))
+	submitted := previewReason("could not submit the Preview candidate: " + maskReviewLogCredentials(err.Error()))
 	if ctx.Err() == nil && r.report.log != nil {
 		r.report.log(fmt.Sprintf("Preview build %s, part %s: %v", r.report.buildID, part.result.Part, err))
 	}

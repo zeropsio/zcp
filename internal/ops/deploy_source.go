@@ -424,6 +424,8 @@ func (g sourceGit) failure(args []string, said string, err error) error {
 	}
 	var exit *exec.ExitError
 	if !errors.As(err, &exit) {
+		// git did not run (no process could start): not the source's answer.
+		class = platform.ClassUnreachable
 		said = strings.TrimSpace(said + " " + err.Error())
 	}
 	return &deployError{class: class, step: step, words: said, err: err}
