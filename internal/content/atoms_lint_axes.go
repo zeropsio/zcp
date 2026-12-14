@@ -390,7 +390,7 @@ var axisOLeakPatterns = []*regexp.Regexp{
 	// readiness assumptions that depend on a redeploy-volatile signal.
 	regexp.MustCompile(`(?i)\b(?:is|are)\s+already\s+running\b`),
 	// "every service ACTIVE" / "every service is ACTIVE" — service-
-	// status assertion that matches managed-service status RUNNING too.
+	// status assertion that lies for a service stopped, starting or waiting for its first deploy.
 	regexp.MustCompile(`(?i)\bevery\s+service\b[^.]*\bACTIVE\b`),
 	// "is empty" / "are empty" tied to a working-tree / mount /
 	// container — implies a starting state the axis can't guarantee.

@@ -67,11 +67,11 @@ The `Phase` enum is defined in `internal/workflow/envelope.go`.
 
 The two-phase separation (bootstrap infra → develop application + first deploy) is the foundational architectural decision of the workflow system. It applies to **ALL modes** — standard, dev, and simple — without exception.
 
-**Fault isolation.** When bootstrap and application are separate, failures have unambiguous origin. If bootstrap fails, the problem is infrastructure — service config, import YAML shape, env-var discovery, managed-service initialization. If develop fails (during scaffolding, first deploy, or iteration), infrastructure is already proven (services reached RUNNING + env catalogue is complete). Without this separation, every failure requires diagnosing both layers simultaneously, which is exponentially harder for an AI agent.
+**Fault isolation.** When bootstrap and application are separate, failures have unambiguous origin. If bootstrap fails, the problem is infrastructure — service config, import YAML shape, env-var discovery, managed-service initialization. If develop fails (during scaffolding, first deploy, or iteration), infrastructure is already proven (services reached ACTIVE + env catalogue is complete). Without this separation, every failure requires diagnosing both layers simultaneously, which is exponentially harder for an AI agent.
 
 **Universal deploy flow.** Develop's deploy → verify → iterate cadence is identical regardless of mode (standard dev/stage pairs, single dev container, simple single service). This universality makes the deployment flow stable and eliminates mode-specific edge cases.
 
-**Reduced blast radius.** Bootstrap creates services with `startWithoutCode: true` so dev containers reach RUNNING with empty filesystems and managed services initialize cleanly. Bugs at this layer are config-only (wrong type, hostname collision, missing env). Once infra is proven, develop adds application complexity on a stable foundation.
+**Reduced blast radius.** Bootstrap creates services with `startWithoutCode: true` so dev containers reach ACTIVE with empty filesystems and managed services initialize cleanly. Bugs at this layer are config-only (wrong type, hostname collision, missing env). Once infra is proven, develop adds application complexity on a stable foundation.
 
 **Faster iteration in develop.** Once bootstrap completes, develop knows that services exist, env vars resolve, managed services connect. Develop iterations focus purely on application logic + `zerops.yaml` shape — no re-verification of infrastructure plumbing.
 
@@ -301,7 +301,7 @@ flowchart TD
 
         Provision["2. PROVISION<br/>─────────────<br/>Generate import.yaml<br/>Create services<br/>Mount dev filesystems<br/>Discover env vars"]
 
-        Close["3. CLOSE<br/>─────────────<br/>Verify services RUNNING<br/>Write ServiceMeta<br/>Append reflog<br/>Hand off to develop"]
+        Close["3. CLOSE<br/>─────────────<br/>Verify services ACTIVE<br/>Write ServiceMeta<br/>Append reflog<br/>Hand off to develop"]
     end
 
     Discover -->|"plan submitted"| Provision
@@ -544,7 +544,7 @@ live type passes with a resolution note; a different family fails.
 3. Delete session, unregister.
 4. Return completion message: service list with modes. NO close-mode prompt.
 
-**Bootstrap is done. Services are provisioned (managed = RUNNING,
+**Bootstrap is done. Services are provisioned (managed = ACTIVE,
 runtimes = bootstrapped but not-yet-deployed), ServiceMeta written with
 BootstrappedAt. No application code written, nothing deployed.**
 
@@ -774,7 +774,7 @@ flowchart TD
 
 Develop flow MUST start for ANY work on runtime service code:
 
-- **After bootstrap**: Service is RUNNING with an empty filesystem — develop flow scaffolds `zerops.yaml`, writes the user's application, and runs the first deploy
+- **After bootstrap**: Service is ACTIVE with an empty filesystem — develop flow scaffolds `zerops.yaml`, writes the user's application, and runs the first deploy
 - **Implementing features**: User said "add photo upload" → develop flow
 - **Bug fixes**: "Login doesn't work" → develop flow
 - **Config changes**: "Change the port" → develop flow
@@ -889,7 +889,7 @@ Deploy modes (self-deploy vs cross-deploy) are orthogonal to workflow modes and 
 **Simple mode**: Deploy → auto-starts → verify.
 
 **Deploy status classification** (`classifyDeployStatus` in `internal/tools/deploy_ssh.go` + `ClassifyDeployFailure` in `internal/ops/deploy_failure.go`):
-- `RUNNING`/`ACTIVE` → pass
+- `ACTIVE` → pass
 - `READY_TO_DEPLOY` → fail: "container didn't start — check start command, ports, env vars"
 - Other status → fail: "check zerops_logs severity=error"
 - Subdomain access check for services with ports

@@ -631,7 +631,6 @@ Enforced by `TestAtomAuthoringLint` (`internal/content/atoms_lint.go`):
    Superseded plans drift; spec should be self-contained.
 5. **Configuration-conditional state as universal fact.**
    *"Bootstrap does NOT ship a stub"* (lie for recipe-route),
-   *"every service reports ACTIVE"* (managed services report RUNNING),
    *"the dev process is already running"* (post-redeploy / first-time
    break it), *"Recipes with X..."* (pattern reachable from any route),
    *"You are at status=X"* (when other atoms in the same phase assume
@@ -909,7 +908,7 @@ HIGH-signal phrases at commit time:
 - `is/are already running` — deploy-state / readiness assumption
   (volatile across redeploys).
 - `every service ... ACTIVE` — service-status assertion that lies
-  for managed-service status `RUNNING`.
+  for a service stopped, starting or waiting for its first deploy.
 - `(tree|mount|container|workspace) is empty` — implied starting
   state the atom's axes can't guarantee.
 - `landed and verified` — verify-state assertion (see §11.9 rule).
@@ -1040,10 +1039,6 @@ inspection. Examples from the atom-corpus-verification work:
 - *"The first deploy landed and verified"* → *"The first deploy is on
   record (`deployed: true`)"* — drop the verify-state assertion
   because the synthesizer doesn't pin verify-pass; see §11.9 below.
-- *"Every service reaches `status: ACTIVE`"* → *"every service reaches
-  a running state (`RUNNING` or `ACTIVE`); the readiness predicate at
-  `internal/tools/workflow_checks.go::checkServiceRunning` accepts
-  both"* — corpus-wide RUNNING-vs-ACTIVE sweep from Cycle 3.
 
 ### 11.9 Verify-state assertion rule
 
@@ -1062,7 +1057,7 @@ to "The first deploy is on record (`deployed: true`)" because the
 
 When an atom asserts platform behavior beyond what
 `references-fields` / `references-atoms` covers (e.g. "Zerops L7
-balancer terminates SSL", "managed services report RUNNING not ACTIVE",
+balancer terminates SSL", "a stopped service answers 502",
 "subdomain takes 440ms-1.3s to propagate", "`zerops_deploy` SSHes
 using ZCP's runtime container internal key"), the assertion MUST be
 backed by either:

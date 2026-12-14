@@ -120,7 +120,7 @@ Bootstrap runs three steps: `discover`, `provision`, `close`. `discover` and `pr
 | Step | Envelope | Plan.Primary | Atoms |
 |---|---|---|---|
 | `discover` | `route=recipe, step=discover` | `zerops_workflow action=iterate workflow=bootstrap step=provision` once the match is confirmed | `bootstrap-intro`, `bootstrap-route-options` (recipe shape + rename flow injected by `formatRecipeImportYAMLForGuide`) |
-| `provision` | `route=recipe, step=provision` | `zerops_import args={yaml: <recipe-import-body>}` (once) → poll via `zerops_discover` until services are RUNNING | `bootstrap-recipe-import`, `bootstrap-wait-active`, `bootstrap-env-var-discovery` |
+| `provision` | `route=recipe, step=provision` | `zerops_import args={yaml: <recipe-import-body>}` (once) → poll via `zerops_discover` until services are ACTIVE | `bootstrap-recipe-import`, `bootstrap-wait-active`, `bootstrap-env-var-discovery` |
 | `close` | `route=recipe, step=close` | `zerops_workflow action=close workflow=bootstrap` | `bootstrap-recipe-close` |
 
 **After close** → envelope returns to `idle` with services bootstrapped (strategy unset) → §1.6 takes over; develop's first-deploy branch drives scaffolding and first deploy.
@@ -141,7 +141,7 @@ Bootstrap runs three steps: `discover`, `provision`, `close`. `discover` and `pr
 
 Edge case: plan generates `[postgresql@16]` with no runtimes.
 
-- `provision` validates the managed services reached RUNNING and discovered env vars.
+- `provision` validates the managed services reached ACTIVE and discovered env vars.
 - `close` writes metas only for services that actually exist (managed services do not receive a BootstrapMode).
 - **User sees**: *"Bootstrap complete. No runtime to develop against — add one via bootstrap, or use `zerops_manage` to configure the managed service."*
 

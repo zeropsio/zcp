@@ -322,7 +322,7 @@ Both `hostname` and `hostname.zerops` work over VPN (live-verified macOS 2026-03
 ### Connection Diagnostics
 
 When local app can't connect to managed service:
-1. `zerops_discover service="db"` — is service RUNNING?
+1. `zerops_discover service="db"` — is service ACTIVE?
 2. `nc -zv db 5432 -w 3` — is VPN working?
 3. Compare .env vs `zerops_env generate-dotenv preview=true` (or `zerops_discover includeEnvValues=true` for stored values — `includeEnvs` is key templates only) — credentials match?
 
