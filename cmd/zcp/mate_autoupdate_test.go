@@ -64,10 +64,10 @@ func (p capabilityTransport) RoundTrip(req *http.Request) (*http.Response, error
 }
 
 // non-parallel: the command reads process environment and writes os.Stdout.
-// After the loader's cut an uncrossed Mate container has no updater to start: the answer names the
-// operator's crossing and starts nothing.
-// witness: cmd/zcp/mate.go | return failMateUpdate(flags["--json"], notCrossedHint) → return 0
-func TestMateUpdate_NotCrossed_NamesTheCrossing(t *testing.T) {
+// After the loader's cut a Mate container with no updater of its own (no zcp last-good) has none to start:
+// the answer names the operator's crossing and starts nothing.
+// witness: cmd/zcp/mate.go | return failMateUpdate(asJSON, notCrossedHint) → return 0
+func TestMateUpdate_LcrossNoUpdater_NamesTheCrossing(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	containerEnv(t)
 	bin := t.TempDir()

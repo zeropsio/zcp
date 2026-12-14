@@ -4,4 +4,18 @@
 - LCROSS-MIDFLIGHT — a crossing while today's updater is mid-transaction is refused before anything is written, as long as today's updater can still run (no zcp of its own last-good). Breaks: the import names a state today's updater has not committed.
 - LCROSS-LINKED — once the crossing zcp is last-good no updater is left: a transaction, round or request today's updater left open (a run cut short after its link) carries on into the import. Breaks: such a container refuses every crossing forever.
 - LCROSS-CONTRACT — a committed Mate whose package.json declares no mate.contract refuses the crossing: the loader never starts such a Mate, so it would stay down after any restart. Breaks: a Mate predating the loader is handed over and stays down.
+- LCROSS-JUDGE — a zcp that cannot cross an uncrossed container (its carried loader assets missing or unverified, or a committed Mate without mate.contract) says why and fails `zcp mate status --local`, so today's updater's judge rolls it back and stays the update owner. Breaks: a zcp that can never cross is committed and the container is left with no updater.
+- LCROSS-ROUND — with no zcp of today's updater last-good, an attended or forced round, or a wanted version, today's updater left open refuses the crossing. Breaks: the import drops a round a person started.
+- LCROSS-REQUEST — with no zcp of today's updater last-good, a pending update request refuses the crossing. Breaks: a person's request is lost across.
+- LCROSS-NO-ANSWER — a readiness read that fails other than for want of a server (its bound passed on a loaded Mate) is busy: no drain is asked. Breaks: a Mate that may be at work is drained.
+- LCROSS-BUSY — a Mate whose readiness says not ready is busy at once: no drain asked, no admission closed, nothing changed. Breaks: a running turn is drained or cut.
+- LCROSS-QUIET — an idle Mate is drained, and a drain that proves quiet crosses. Breaks: an idle Mate never crosses.
+- LCROSS-TICK — today's updater's own tick (`zcp update run`) of the cut zcp starts the crossing in an uncrossed Mate container, with no operator. Breaks: the fleet stays on today's updater.
+- LCROSS-CARRIED — a zcp whose carried loader files are missing or fail to verify starts no crossing and names the operator's crossing. Breaks: a crossing installs a loader it cannot verify.
+- LCROSS-NO-LAST-GOOD — a container with no committed zcp of today's updater starts no crossing: the import has nothing to carry. Breaks: an import with no zcp to carry.
+- LCROSS-CROSSED — a crossed container, or one without a Mate, is left alone, quietly. Breaks: a crossed container is crossed again.
+- LCROSS-START-FAILS — a crossing that does not start is reported, and the next tick tries again. Breaks: a failed start is silent.
+- LCROSS-NUDGE — every verb but the tick starts no crossing: it starts today's updater's tick sooner and says the crossing comes on that tick. Breaks: two crossings race, or a person's verb crosses mid-run.
+- LCROSS-REENABLE — a Mate turned off and on again keeps only today's Mate versions: a birth, not a Mate stranded on a missing last-good. Breaks: a re-enabled Mate points at a last-good it lost.
+- LCROSS-NO-UPDATER — `zcp mate update` in a Mate container with no updater of its own starts nothing and names the operator's crossing. Breaks: an updater is started that no zcp owns.
 - LCROSS-SELF — a last-good zcp that is not the crossing zcp (another sha256) refuses the crossing: the loader would carry on with an imported zcp it never judged. Breaks: an older zcp is imported and its side work stops.

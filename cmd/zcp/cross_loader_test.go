@@ -86,7 +86,7 @@ func seedTodayAtWork(t *testing.T) update.Store {
 }
 
 // witness: cmd/zcp/cross_loader.go | 	if rec.Attended || rec.Force || rec.Want != "" || rec.WantMate != "" { → 	if false {
-func TestOldUpdater_LcrossOpen_AttendedRoundRefused(t *testing.T) {
+func TestOldUpdater_LcrossRound_AttendedRoundRefused(t *testing.T) {
 	store := seedTodayAtWork(t)
 	if err := store.WriteRecord(update.Record{Schema: 1, Phase: update.PhaseIdle, Attended: true, Postponed: "a turn runs", PostponedFor: "mate 0.17.1"}); err != nil {
 		t.Fatal(err)
@@ -98,7 +98,7 @@ func TestOldUpdater_LcrossOpen_AttendedRoundRefused(t *testing.T) {
 }
 
 // witness: cmd/zcp/cross_loader.go | 	if _, reqs := store.Requests(); len(reqs) > 0 { → 	if _, reqs := store.Requests(); len(reqs) > 99 {
-func TestOldUpdater_LcrossOpen_RequestRefused(t *testing.T) {
+func TestOldUpdater_LcrossRequest_RequestRefused(t *testing.T) {
 	store := seedTodayAtWork(t)
 	if err := store.WriteRecord(update.Record{Schema: 1, Phase: update.PhaseIdle}); err != nil {
 		t.Fatal(err)
@@ -165,7 +165,7 @@ func TestOldUpdater_LcrossSelf_OtherLastGoodRefused(t *testing.T) {
 // A readiness read that fails but not for want of a server (its 2 s bound passed on a loaded Mate) is
 // busy: a Mate that may be at work is never drained (review 12-14).
 // witness: cmd/zcp/cross_loader.go | 	if err != nil && !errors.Is(err, mate.ErrNotAnswering) { → 	if false {
-func TestDrainToday_LcrossBusy_NoReadinessAnswerNotDrained(t *testing.T) {
+func TestDrainToday_LcrossNoAnswer_NoReadinessAnswerNotDrained(t *testing.T) {
 	t.Parallel()
 	drained := false
 	err := drainTodayWith(context.Background(), todayDrain{

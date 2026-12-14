@@ -11,7 +11,7 @@ import (
 
 // R-ID: review 12-14 (a Mate turned off and on again keeps only today's Mate versions: a birth, not a Mate stranded on a missing last-good)
 // witness: cmd/zcp/init_birth.go | 		mate.UnitFilePath, → 		mate.UnitFilePath, mate.VersionsDir(),
-func TestTodayPaths_ReenabledMate_IsUnborn(t *testing.T) {
+func TestTodayPaths_LcrossReenable_IsUnborn(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	if err := os.MkdirAll(mate.VersionDir("0.16.700"), 0o755); err != nil {
 		t.Fatal(err)
