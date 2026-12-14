@@ -280,9 +280,10 @@ The fork's release workflow publishes, next to the tarball, a release asset `sta
 zcp reads it at `https://github.com/zeropsio/mate/releases/latest/download/stable.json`, GitHub's own
 "latest release" redirect, as is: GitHub caches that redirect by its URL and names the previous release
 for about two minutes after a publish, which a read accepts (a query of its own on every read spent the
-Mates' shared anonymous GitHub limit: HTTP 429). A release marked *pre-release* is never "latest", which is the rollback
-lever: mark the bad release as pre-release, re-mark the previous one as latest. An older zcp ignores
-additive manifest metadata.
+Mates' shared anonymous GitHub limit: HTTP 429). A release marked *pre-release* is never "latest": an
+operator marking a faulty release so ends its offer to the Mates that have not taken it, and a Mate that
+already runs it is fixed forward by the next release, never moved back. An older zcp ignores additive
+manifest metadata.
 
 | Check | Rule |
 |---|---|
@@ -311,11 +312,11 @@ sorts below it and cannot authorize publication.
 ## The release loader
 
 In a container the release loader owns (`/var/lib/mate-loader/state.json` exists; its files, requests
-and units are the loader's contract in `zeropsio/mate-loader`), zcp writes no binary, starts no Mate
-and asks nobody for versions:
+and units are the loader's contract, `zeropsio/mate-loader:docs/contract.md`), zcp writes no binary,
+starts no Mate and asks nobody for versions:
 
 - `zcp mate update [--request <id>] [--targets mate[=<v>],zcp[=<v>]] [--json]` writes an `update`
-  request (C4: targets an object of bare versions, "" the newest the policy allows, a leading v dropped)
+  request (targets an object of bare versions, "" the newest the policy allows, a leading v dropped)
   under the caller's id and returns once the request is durable in the inbox (that rename is acceptance);
   `--wait` then waits for its receipt (0 committed, 1 failed, 3 undecided). No `--targets` moves both;
   `newest` is the newest the policy allows. `--automatic` only wakes the loader.
@@ -337,9 +338,10 @@ and asks nobody for versions:
   file, the Mate's state watch, previews, pools, dev git, stand-up), without a server. It says
   `READY=1` once constructed (the Mate's state lock taken, the side work set up).
 - `zcp mate status` reads the committed pair from `state.json` and prints the file whole under
-  `loader` (C2; no `updater` key), and its stage is up only while `serving` names a version; an unreadable `state.json` is its `error`, never an empty install.
+  `loader` (no `updater` key), and its stage is up only while `serving` names a version; an unreadable `state.json` is its `error`, never an empty install.
 
-Without `state.json` the updater seam below still holds.
+Without `state.json` (a container not crossed yet) the zcp that container committed before the cut runs
+the updater seam below until the container crosses.
 
 **The crossing.** A linux/amd64 zcp built with the loader's files (`tools/fetch-loader-assets.sh`
 fetches `mate-boot`, `mate-loader` and the loader release's `release.json` at
@@ -360,18 +362,18 @@ is folded today's server stays enabled, so a reboot still starts a Mate; running
 again resumes from what is on disk. A forced update pending in today's updater imports as an ordinary
 update; the operator forces it again with `zcp mate force` once the loader's handover waits on a busy Mate.
 
-A Mate container also crosses itself from the cut zcp (Self-crossing, below). An operator may still cross a Mate at once with `sudo zcp cross-loader` (loader design rev 7 D1).
+A Mate container also crosses itself from the cut zcp (Self-crossing, below). An operator may still cross a Mate at once with `sudo zcp cross-loader`.
 `sudo zcp cross-loader --reinstall` on a crossed container re-runs
 `mate-boot install --from` the carried files in the same transient unit (checked, idempotent, units
 rewritten, the serving slot untouched) and wakes the loader; on an uncrossed one it refuses.
 
 **Crossing, group by group.** What brings each container to the loader, what its person sees and how a
-failure retries. The cut is the zcp release without today's updater (release plan step 8); `hq operator
+failure retries. The cut is the zcp release without today's updater; `hq operator
 crossing` (mate-hq docs/operations/releases.md, Crossing) lists every Mate and counts `not_crossed`.
 
 | group | what crosses it, and when | what the person sees | failure and retry |
 |---|---|---|---|
-| running linked Mate, born before this zcp | the operator, after this zcp is released: `hq operator mate-command --org <orgId> --project <projectId> --operator <name> --timeout-ms 600000 -- sudo zcp cross-loader` for each Mate the crossing list names, KRLS first, until `not_crossed=0` | nothing during the import; the loader then drains the Mate like an update (a running turn is waited for), the same versions come back | refused before install (a transaction in flight, no `mate.contract`, last-good not this zcp, files that do not verify): today's server and timers keep running; the operator runs it again. Failed install: the import is deleted, today's timers start again. The loader's server failing its first start (a failed slot unit, at once) or hanging past 90 s: the crossing reports "crossing failed" with the loader's journal lines and exits non-zero; nothing is rolled back and the Mate is fixed forward (Karel 12-14); today's units are retired only once the loader's server serves |
+| running linked Mate, born before this zcp | the operator, after this zcp is released: `hq operator mate-command --org <orgId> --project <projectId> --operator <name> --timeout-ms 600000 -- sudo zcp cross-loader` for each Mate the crossing list names, the test organisation first | nothing during the import; the loader then drains the Mate like an update (a running turn is waited for), the same versions come back | refused before install (a transaction in flight, no `mate.contract`, last-good not this zcp, files that do not verify): today's server and timers keep running; the operator runs it again. Failed install: the import is deleted, today's timers start again. The loader's server failing its first start (a failed slot unit, at once) or hanging past 90 s: the crossing reports "crossing failed" with the loader's journal lines and exits non-zero; nothing is rolled back and the Mate is fixed forward; today's units are retired only once the loader's server serves |
 | stopped Mate (Zerops-stopped, or its container off) | none while stopped (mate-command reaches only a linked running Mate). At its start before the cut: today's updater takes the newest zcp, then the operator crosses it. After the cut: today's updater's first tick of the cut zcp crosses it (below) | its Mate starts on today's server; with the cut, the self-crossing follows within minutes | as for a running Mate; the self-crossing retries at the next tick |
 | unlinked Mate (no HQ link) | the operator over SSH: `sudo zcp cross-loader`; after the cut the self-crossing | as above | as above. The crossing list counts it crossed only once its loader asks with a key HQ admits; a keyless one stays `not crossed` there |
 | pool stock born before this zcp | is a today's Mate: once claimed and running it is a running Mate above; unclaimed stock is not in the crossing list. After the cut the self-crossing crosses it on the first tick after its start | nothing | as above |
@@ -410,8 +412,10 @@ proven itself on running Mates, and is removed about a month later (TODO 2027-01
 
 ## The updater seam
 
-zcp updates zcp and the Mate in place with one unit, `zcp-update.service` (`docs/spec-mate.md`
-§2.1e). This is the seam it and the Mate server agree on.
+In a container not crossed yet, the zcp it committed before the cut updates zcp and the Mate in place
+with one unit, `zcp-update.service` (`docs/spec-mate.md` §2.1e); this zcp carries no such updater.
+This is the seam that updater and the Mate server agree on, kept until the crossing list names no
+container not crossed.
 
 The question "may I restart you now?" is the server's loopback updater
 (`http://127.0.0.1:3773/api/mate/update/`). **Protocol 1:** `GET readiness` answers `{protocol: 1, version, bootId, ready, blockers}` once the
@@ -497,9 +501,9 @@ admission, so zcp never probes for them.
   by a later restore, and a boot without the variable that restores nothing drops every snapshot. zcp
   depends on none of this. zcp still
   never reads, copies, moves or restores the server's state; the snapshot is the server's own.
-- **The version the server runs is zcp's choice:** `zcp service start mate` starts the Mate version
-  `~/.zcp/zcp/update.json` names in flight for this boot, else the Mate's `last-good`. The server
-  writes no version link.
+- **The version the server runs is the updater's choice:** `zcp service start mate` starts the Mate
+  version `~/.zcp/zcp/update.json` names in flight for this boot, else the Mate's `last-good` (in a
+  container the loader owns, the loader's, The release loader). The server writes no version link.
 - **Status protocol 2.** `zcp mate status --json`'s `updater` becomes `{protocol: 2, phase,
   runningVersion, failedVersion?, zcpVersion, to?, postponed*}`, with `phase` one of `idle`,
   `postponed`, `updating` (`to`: `zcp <v>`, `mate <v>` or both, comma-joined), `rolled-back`
