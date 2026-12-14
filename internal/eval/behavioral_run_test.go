@@ -743,12 +743,12 @@ func TestRun_RequiredEnvVarPresent_Proceeds(t *testing.T) { // non-parallel: pro
 // TestRun_GitRepoReset_MissingPAT_BlocksPreparation_AgentNeverSpawned pins
 // docs/spec-eval-farm.md §3.3 FM-67: a scenario declaring gitRepoReset resets
 // that repo BEFORE seed — checked here without any network access reaching
-// GitHub, by leaving ZCP_E2E_GITHUB_PAT unset so resetScenarioGitRepo fails
+// GitHub, by leaving ZCP_E2E_GITHUB_PAT_ADMIN unset so resetScenarioGitRepo fails
 // deterministically. The failure is a preparation mismatch (not an execution
 // error), routed through the same path as a seed.expect/requiredEnvVars
 // mismatch: the agent is never spawned.
 func TestRun_GitRepoReset_MissingPAT_BlocksPreparation_AgentNeverSpawned(t *testing.T) { // non-parallel: process environment
-	t.Setenv(GitHubPATEnvVar, "")
+	t.Setenv(GitHubAdminPATEnvVar, "")
 
 	h := newBehavioralHarness(t)
 	spawnMarker := filepath.Join(h.root, "spawn-marker")
@@ -776,7 +776,7 @@ func TestRun_GitRepoReset_MissingPAT_BlocksPreparation_AgentNeverSpawned(t *test
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	wantMsg := "mismatch: git repo " + repoURL + " not clean: " + GitHubPATEnvVar + " not set in this process's environment"
+	wantMsg := "mismatch: git repo " + repoURL + " not clean: " + GitHubAdminPATEnvVar + " not set in this process's environment"
 	if result.Preparation != wantMsg {
 		t.Errorf("Preparation = %q, want %q", result.Preparation, wantMsg)
 	}
@@ -799,7 +799,7 @@ func TestRun_GitRepoReset_MissingPAT_BlocksPreparation_AgentNeverSpawned(t *test
 // inherits whatever the agent pushed (observed live on gf-cargo-4). The reset
 // is injected so no network reaches GitHub.
 func TestRun_GitRepoReset_RequiredMode_ResetsBeforeSeedAndAfterRun(t *testing.T) { // non-parallel: process environment
-	t.Setenv(GitHubPATEnvVar, "offline-pat")
+	t.Setenv(GitHubAdminPATEnvVar, "offline-pat")
 
 	h := newBehavioralHarness(t)
 	script := "#!/bin/sh\n" +

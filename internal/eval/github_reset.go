@@ -12,11 +12,11 @@ import (
 )
 
 // GitHubPATEnvVar names the environment variable carrying the GitHub
-// personal access token a `gitRepoReset` scenario needs — both for the
-// farm controller (which injects it into the run project as a sensitive
-// env when a scenario's requiredEnvVars names it, internal/eval/farm) and
-// for this package's own pre-seed/cleanup reset (docs/spec-eval-farm.md
-// §3.3).
+// personal access token the launch scenarios hand their agent; the farm
+// controller injects it into the run project as a sensitive env when a
+// scenario's requiredEnvVars names it (internal/eval/farm). The
+// gitRepoReset reset itself uses GitHubAdminPATEnvVar (docs/spec-eval-farm.md
+// §2.4/§3.3).
 const GitHubPATEnvVar = "ZCP_E2E_GITHUB_PAT"
 
 // githubResetBaselineMessage is both the commit message and the README.md

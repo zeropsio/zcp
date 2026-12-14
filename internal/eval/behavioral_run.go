@@ -740,16 +740,17 @@ func (r *Runner) resetSharedRepoAfterScenario(ctx context.Context, sc *Scenario)
 }
 
 // resetScenarioGitRepo resets sc.GitRepoReset to a clean single-commit
-// baseline (ResetGitHubRepo) using GitHubPATEnvVar from this process's own
-// environment. A scenario declaring gitRepoReset is expected to also
-// declare GitHubPATEnvVar in requiredEnvVars, so checkRequiredEnvVars has
+// baseline (ResetGitHubRepo) using GitHubAdminPATEnvVar from this process's
+// own environment (the one test-account PAT that reaches every repository).
+// A scenario declaring gitRepoReset is expected to also declare
+// GitHubAdminPATEnvVar in requiredEnvVars, so checkRequiredEnvVars has
 // already gated preparation on its presence by the time this runs; this
 // still checks for itself rather than trusting that declaration, since it
 // is also called from cleanup, past the requiredEnvVars gate.
 func resetScenarioGitRepo(ctx context.Context, sc *Scenario) error {
-	pat := os.Getenv(GitHubPATEnvVar)
+	pat := os.Getenv(GitHubAdminPATEnvVar)
 	if pat == "" {
-		return fmt.Errorf("%s not set in this process's environment", GitHubPATEnvVar)
+		return fmt.Errorf("%s not set in this process's environment", GitHubAdminPATEnvVar)
 	}
 	return ResetGitHubRepo(ctx, sc.GitRepoReset, pat)
 }

@@ -63,7 +63,7 @@ type Scenario struct {
 	RequiredEnvVars []string
 	// GitRepoReset is the `https://github.com/<owner>/<repo>` URL of a
 	// GitHub repository this scenario's fixture pushes to and shares with
-	// other farm cells. When set (and ZCP_E2E_GITHUB_PAT is present in the
+	// other farm cells. When set (and ZCP_E2E_GITHUB_PAT_ADMIN is present in the
 	// runner's own environment), the runner resets the repo to a clean
 	// single-commit baseline before seed and again in cleanup
 	// (docs/spec-eval-farm.md §3.3), and the farm controller serializes

@@ -8,14 +8,14 @@ import (
 )
 
 // GitHubAdminPATEnvVar names the environment variable carrying the
-// administration-scoped GitHub PAT a `gitRepoCreate` scenario needs — same
+// administration-scoped GitHub PAT a `gitRepoCreate` or `gitRepoReset` scenario needs — same
 // pass-through shape as GitHubPATEnvVar (the farm controller injects it into
 // a run project only when the scenario names it in requiredEnvVars;
 // wrapper.sh redacts it before upload), but with the broader scopes
 // (Administration, Contents, Workflows, Secrets, Actions write) that
 // creating and deleting a repository — and `farm gc`'s repo cleanup pass —
-// need. The plain gitRepoReset PAT (GitHubPATEnvVar) is deliberately
-// narrower and cannot create or delete a repository.
+// need; it reaches every repository of the test account, so it also resets
+// a shared `gitRepoReset` repository.
 // docs/spec-eval-farm.md §2.4/§3.3.
 const GitHubAdminPATEnvVar = "ZCP_E2E_GITHUB_PAT_ADMIN"
 

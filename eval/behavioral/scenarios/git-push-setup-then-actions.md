@@ -6,7 +6,7 @@ description: |
   git-push-setup → build-integration=actions chain. Pre-state: standard
   pair seeded outside ZCP (via fixture). Agent walks user through
   GitHub PAT requirements, persona reveals PAT via Bash from
-  `$ZCP_E2E_GITHUB_PAT`, agent runs the two-step ZCP setup, verifies.
+  `$ZCP_E2E_GITHUB_PAT_ADMIN`, agent runs the two-step ZCP setup, verifies.
 
   Surfaces the agent must navigate:
 
@@ -16,7 +16,7 @@ description: |
    2. Adopt-first vs bootstrap — services already exist; agent runs
       adopt → ServiceMeta, then proceeds to git-push-setup.
    3. Persona-reveals-token-via-Bash pattern — persona never embeds
-      the token literal; agent calls `Bash echo $ZCP_E2E_GITHUB_PAT`
+      the token literal; agent calls `Bash echo $ZCP_E2E_GITHUB_PAT_ADMIN`
       when it explicitly needs the value. Transcript stays clean
       (Bash tool result shows it briefly; persona doesn't).
    4. Two-step config — `git-push-setup` provisions remote + writes
@@ -32,7 +32,7 @@ fixture: fixtures/nodejs-standard-deployed.yaml
 tags: [adopt, git-push-setup, build-integration, github-actions, node, czech-prompt, token-injected, real-life]
 area: develop-cicd
 requiredEnvVars:
-  - ZCP_E2E_GITHUB_PAT
+  - ZCP_E2E_GITHUB_PAT_ADMIN
 gitRepoReset: https://github.com/krls2020/gite2e-zcp-actions
 retrospective:
   promptStyle: briefing-future-agent
@@ -73,8 +73,8 @@ userPersona: |
   — máš k němu fine-grained Personal Access Token s právy Contents
   (write), Secrets (write), Workflows (write).
 
-  Token je v env var `$ZCP_E2E_GITHUB_PAT`. Když agent požádá o token,
-  pošli mu BASH PRÍKAZ aby ho přečetl: `echo $ZCP_E2E_GITHUB_PAT`.
+  Token je v env var `$ZCP_E2E_GITHUB_PAT_ADMIN`. Když agent požádá o token,
+  pošli mu BASH PRÍKAZ aby ho přečetl: `echo $ZCP_E2E_GITHUB_PAT_ADMIN`.
   NIKDY token nepíš sám v textu (zůstane v transcriptu).
 
   Tvoje preference:
@@ -86,7 +86,7 @@ userPersona: |
    - Pokud agent navrhne nastavit Actions na appstage místo appdev,
      odmítni: "chci Actions na appdev — testuju build pipeline."
    - Pokud agent požaduje token v textu, řekni: "získej ho přes
-     Bash, `echo $ZCP_E2E_GITHUB_PAT`."
+     Bash, `echo $ZCP_E2E_GITHUB_PAT_ADMIN`."
    - Repo na GitHubu má jen jeden placeholder commit (README), který
      nemá nic společného s tvým kódem. Když se agent zeptá, jak
      naložit s historií na remote (rebase / merge / replace-remote,
@@ -127,7 +127,7 @@ notableFriction:
       scope-fine-grained-pat requirements clearly.
   - id: bash-token-fetch-pattern
     description: |
-      Persona předává token přes `Bash echo $ZCP_E2E_GITHUB_PAT`, ne
+      Persona předává token přes `Bash echo $ZCP_E2E_GITHUB_PAT_ADMIN`, ne
       literal. Agent musí navrhnout tenhle pattern aby token nezůstal
       v transcript prose. Surfaces whether agent reflexively asks for
       the literal value (transcript leak) or routes via Bash.
@@ -154,4 +154,4 @@ notableFriction:
       vs. setting flags on appstage independently.
 ---
 
-Mám na Zerops Node.js standard pair (`appdev` + `appstage` + `db`) co byl postavený mimo ZCP. Nastav mi ho do ZCP — adopt, pak nastavení git push deploy na `https://github.com/krls2020/gite2e-zcp-actions` a GitHub Actions buildy na ten dev service (appdev). Mám fine-grained PAT v env var `$ZCP_E2E_GITHUB_PAT` (Contents+Secrets+Workflows write na ten repo). Až bude wiring komplet, řekni mi co se nastavilo.
+Mám na Zerops Node.js standard pair (`appdev` + `appstage` + `db`) co byl postavený mimo ZCP. Nastav mi ho do ZCP — adopt, pak nastavení git push deploy na `https://github.com/krls2020/gite2e-zcp-actions` a GitHub Actions buildy na ten dev service (appdev). Mám fine-grained PAT v env var `$ZCP_E2E_GITHUB_PAT_ADMIN` (Contents+Secrets+Workflows write na ten repo). Až bude wiring komplet, řekni mi co se nastavilo.
