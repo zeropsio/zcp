@@ -45,30 +45,29 @@ func TestRun_PublishedMate_DecidesWhetherZcpMayRelease(t *testing.T) {
 	for _, tt := range []struct {
 		name       string
 		version    string
-		contract   int
+		component  string
 		status     int
 		brokenJSON bool
 		fetchError bool
 		wantExit   int
 		wantText   string
 	}{
-		{"published Mate at the floor permits release", mate.MinimumMateVersion, 2, 200, false, false, 0, "Published Mate " + mate.MinimumMateVersion},
-		{"published Mate without the Observe receiver refuses release", "0.16.39", 2, 200, false, false, 1, "older than the minimum"},
-		{"Observe receiver prerelease below the stable floor refuses release", "0.16.40-rc.1", 2, 200, false, false, 1, "older than the minimum"},
-		{"rev 7 prerelease at the floor refuses release", "0.16.54-rc.1", 2, 200, false, false, 1, "older than the minimum"},
-		{"published Mate 0.16.40 without the Observe receiver refuses release", "0.16.40", 2, 200, false, false, 1, "older than the minimum"},
-		{"published Mate before rev 7 refuses release", "0.16.53", 2, 200, false, false, 1, "older than the minimum"},
-		{"newer published Mate permits release", "0.17.0", 2, 200, false, false, 0, "Published Mate 0.17.0"},
-		{"published Mate below the floor refuses release", "0.15.999", 2, 200, false, false, 1, "older than the minimum"},
-		{"published Mate with another contract refuses release", "0.16.0", 1, 200, false, false, 1, "declares contract 1"},
-		{"invalid published version refuses release", "garbage", 2, 200, false, false, 1, "version"},
-		{"unavailable published Mate refuses release", "0.16.0", 2, 404, false, false, 1, "HTTP 404"},
-		{"invalid published JSON refuses release", "0.16.0", 2, 200, true, false, 1, "parse mate release manifest"},
-		{"unreachable published Mate refuses release", "0.16.0", 2, 200, false, true, 1, "offline"},
+		{"published Mate at the floor permits release", mate.MinimumMateVersion, "mate", 200, false, false, 0, "Published Mate " + mate.MinimumMateVersion},
+		{"published Mate without the Observe receiver refuses release", "0.16.39", "mate", 200, false, false, 1, "older than the minimum"},
+		{"Observe receiver prerelease below the stable floor refuses release", "0.16.40-rc.1", "mate", 200, false, false, 1, "older than the minimum"},
+		{"rev 7 prerelease at the floor refuses release", "0.16.54-rc.1", "mate", 200, false, false, 1, "older than the minimum"},
+		{"published Mate 0.16.40 without the Observe receiver refuses release", "0.16.40", "mate", 200, false, false, 1, "older than the minimum"},
+		{"published Mate before rev 7 refuses release", "0.16.53", "mate", 200, false, false, 1, "older than the minimum"},
+		{"newer published Mate permits release", "0.17.0", "mate", 200, false, false, 0, "Published Mate 0.17.0"},
+		{"published Mate below the floor refuses release", "0.15.999", "mate", 200, false, false, 1, "older than the minimum"},
+		{"published release of another component refuses release", "0.17.0", "zcp", 200, false, false, 1, "not mate"},
+		{"invalid published version refuses release", "garbage", "mate", 200, false, false, 1, "version"},
+		{"unavailable published Mate refuses release", "0.16.0", "mate", 404, false, false, 1, "HTTP 404"},
+		{"invalid published JSON refuses release", "0.16.0", "mate", 200, true, false, 1, "bad-release"},
+		{"unreachable published Mate refuses release", "0.16.0", "mate", 200, false, true, 1, "offline"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			body, err := json.Marshal(mate.Manifest{Version: tt.version, Contract: tt.contract,
-				URL: "https://example.invalid/mate.tgz", SHA256: strings.Repeat("a", 64)})
+			body, err := json.Marshal(publishedRelease(tt.version, tt.component))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -78,7 +77,7 @@ func TestRun_PublishedMate_DecidesWhetherZcpMayRelease(t *testing.T) {
 			calls := 0
 			client := &http.Client{Transport: fakeFetcher(func(req *http.Request) (*http.Response, error) {
 				calls++
-				if got, want := req.URL.String(), "https://github.com/zeropsio/mate/releases/latest/download/stable.json"; got != want {
+				if got, want := req.URL.String(), "https://github.com/zeropsio/mate/releases/latest/download/release.json"; got != want {
 					t.Errorf("release must read the canonical published manifest: got %q, want %q", got, want)
 				}
 				if tt.fetchError {
@@ -95,6 +94,13 @@ func TestRun_PublishedMate_DecidesWhetherZcpMayRelease(t *testing.T) {
 			}
 		})
 	}
+}
+
+// publishedRelease is the release.json a Mate release publishes (loader design C8).
+func publishedRelease(version, component string) map[string]any {
+	return map[string]any{"schema": 1, "repository": "zeropsio/mate", "component": component, "version": version,
+		"channel": "stable", "assets": []map[string]any{{"name": "mate-" + version + "-linux-amd64.tgz",
+			"os": "linux", "arch": "amd64", "size": 1, "sha256": strings.Repeat("a", 64)}}}
 }
 
 type fakeFetcher func(*http.Request) (*http.Response, error)

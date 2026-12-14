@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -12,6 +13,8 @@ import (
 	"time"
 
 	"golang.org/x/mod/semver"
+
+	"github.com/zeropsio/zcp/internal/release"
 )
 
 const (
@@ -86,6 +89,10 @@ const (
 	// manifestURLEnvOverride lets a test or a private deploy point
 	// DesiredRelease at a different manifest.
 	manifestURLEnvOverride = "ZCP_MATE_MANIFEST_URL"
+
+	// publishedReleaseURL is the latest release's release.json: what a zcp
+	// release is gated on (CheckPublishedRelease).
+	publishedReleaseURL = "https://github.com/zeropsio/mate/releases/latest/download/release.json"
 
 	// manifestFetchTimeout bounds the manifest GET — one small JSON file,
 	// nowhere near InstallTimeout's budget for the tarball + npm install.
@@ -193,25 +200,56 @@ func DesiredRelease(ctx context.Context, client *http.Client) (Manifest, error) 
 }
 
 // CheckPublishedRelease gates a zcp release on the Mate already published to
-// the canonical stable channel. Release authorization never uses the last read
-// or the installation URL override: neither proves what new containers fetch.
+// the canonical stable channel: the latest release's release.json, the file the
+// release loader and HQ read (stable.json is the uncrossed updater's alone and
+// is no longer published). Release authorization never uses the last read or
+// the installation URL override: neither proves what new containers fetch.
 // A non-empty githubToken signs the request in: anonymous github.com downloads
 // from runners can connect and never answer. net/http drops the header when the
 // download redirects off github.com.
 func CheckPublishedRelease(ctx context.Context, client *http.Client, githubToken string) (Manifest, error) {
-	m, err := fetchManifest(ctx, client, defaultManifestURL, githubToken)
+	raw, err := fetchBody(ctx, client, publishedReleaseURL, githubToken)
 	if err != nil {
 		return Manifest{}, fmt.Errorf("check published Mate: %w", err)
 	}
-	if err := validateManifest(m); err != nil {
+	r, err := release.Parse(raw)
+	if err != nil {
 		return Manifest{}, fmt.Errorf("check published Mate: %w", err)
 	}
-	return m, nil
+	if r.Component != "mate" {
+		return Manifest{}, fmt.Errorf("check published Mate: %s names component %q, not mate", release.File, r.Component)
+	}
+	cmp, err := compareSemver(r.Version, MinimumMateVersion)
+	if err != nil {
+		return Manifest{}, fmt.Errorf("check published Mate: mate release manifest: %w", err)
+	}
+	if cmp < 0 {
+		return Manifest{}, fmt.Errorf("check published Mate: %w", &VersionTooOldError{Version: r.Version, Minimum: MinimumMateVersion})
+	}
+	for _, a := range r.Assets {
+		if a.OS == "linux" && a.Arch == "amd64" && a.Of == "" {
+			return Manifest{Version: r.Version, Asset: a.Name, SHA256: a.SHA256, Size: a.Size}, nil
+		}
+	}
+	return Manifest{}, fmt.Errorf("check published Mate: %s %s names no linux-amd64 asset", release.File, r.Version)
 }
 
 // fetchManifest reads the manifest from url, unvalidated; an empty githubToken
 // keeps the request anonymous.
 func fetchManifest(ctx context.Context, client *http.Client, url, githubToken string) (Manifest, error) {
+	raw, err := fetchBody(ctx, client, url, githubToken)
+	if err != nil {
+		return Manifest{}, err
+	}
+	var m Manifest
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return Manifest{}, fmt.Errorf("parse mate release manifest: %w", err)
+	}
+	return m, nil
+}
+
+// fetchBody reads one small JSON file from url within manifestFetchTimeout.
+func fetchBody(ctx context.Context, client *http.Client, url, githubToken string) ([]byte, error) {
 	if client == nil {
 		client = http.DefaultClient
 	}
@@ -220,26 +258,25 @@ func fetchManifest(ctx context.Context, client *http.Client, url, githubToken st
 
 	req, err := http.NewRequestWithContext(fetchCtx, http.MethodGet, url, nil)
 	if err != nil {
-		return Manifest{}, fmt.Errorf("build mate manifest request: %w", err)
+		return nil, fmt.Errorf("build mate manifest request: %w", err)
 	}
 	if githubToken != "" {
 		req.Header.Set("Authorization", "Bearer "+githubToken)
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return Manifest{}, fmt.Errorf("%s did not answer: %w", req.URL.Host, err)
+		return nil, fmt.Errorf("%s did not answer: %w", req.URL.Host, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
 		// The host that answered, past GitHub's redirect to the asset.
-		return Manifest{}, fmt.Errorf("%s answered HTTP %d", resp.Request.URL.Host, resp.StatusCode)
+		return nil, fmt.Errorf("%s answered HTTP %d", resp.Request.URL.Host, resp.StatusCode)
 	}
-
-	var m Manifest
-	if err := json.NewDecoder(resp.Body).Decode(&m); err != nil {
-		return Manifest{}, fmt.Errorf("parse mate release manifest: %w", err)
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return nil, fmt.Errorf("read mate release manifest: %w", err)
 	}
-	return m, nil
+	return raw, nil
 }
 
 // writeLastRead records read for LastReadRelease, best effort: written under

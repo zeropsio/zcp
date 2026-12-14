@@ -22,6 +22,6 @@ func run(ctx context.Context, client *http.Client, githubToken string, output io
 		fmt.Fprintf(output, "Release refused: %v. Publish a compatible Mate release first.\n", err)
 		return 1
 	}
-	fmt.Fprintf(output, "Published Mate %s (contract %d) permits this zcp release.\n", published.Version, published.Contract)
+	fmt.Fprintf(output, "Published Mate %s permits this zcp release.\n", published.Version)
 	return 0
 }
