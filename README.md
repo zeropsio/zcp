@@ -232,7 +232,8 @@ Connect to your own Mate test environment over its project VPN. From the ZCP wor
 EVAL_REMOTE_HOST=your-mate-ssh-host ./eval/scripts/mate-dev-push.sh zcp
 ```
 
-Use `mate` for a Mate build or `all` for both. Set `MATE_REPO` to your Mate checkout for these modes.
+Use `mate` for a Mate build or `all` for both. Set `MATE_REPO` to your Mate checkout for these modes;
+they build the Mate's release artifact in Docker on linux/amd64, so a Docker daemon must run.
 The push places a dev pin and hands each build to the container's release loader as a `dev`
 request, and the loader keeps it while the pin is active. To return the container to the newest
 release, end the pin (`zcp mate pin --end`): the loader then replaces every dev build.

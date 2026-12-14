@@ -14,13 +14,22 @@
 # Usage:
 #   ./eval/scripts/mate-dev-push.sh          # zcp (default)
 #   ./eval/scripts/mate-dev-push.sh zcp      # build zcp → zcp update --wait <binary> → the loader's receipt
-#   ./eval/scripts/mate-dev-push.sh mate     # build fork → pack → zcp mate update --wait <tarball> → the loader's receipt
+#   ./eval/scripts/mate-dev-push.sh mate     # build fork → pack → the release's artifact (Docker) → zcp mate update --wait <artifact> → the loader's receipt
 #   ./eval/scripts/mate-dev-push.sh all      # both
+#
+# Every build gets a version of its own, `-dev.<sha>.<UTC build time>`: the loader refuses a dev build
+# under its committed version, so a rebuild of the same commit (a dirty tree) needs a new name.
+#
+# The Mate goes to the loader as a release ships it: the fork's scripts/build-mate-artifact.sh turns
+# the packed tarball into mate-<version>-linux-amd64.tgz (its dependency closure, an executable
+# bin/mate) and smokes it, run in Docker on linux/amd64, the container's platform.
 #
 # Environment:
 #   EVAL_REMOTE_HOST  ssh host (default: zcp — resolves inside whichever project VPN is up)
 #   EVAL_SSH_OPTS     ssh/scp options replacing the unchecked-host-key default
 #   MATE_REPO           fork checkout (default: ../z3 next to this repo)
+#   MATE_ARTIFACT_IMAGE  Docker image the Mate artifact is built in (default: node:24-bookworm,
+#                     the fork's engines.node)
 #   MATE_DEV_BASE_VERSION  optional canonical MAJOR.MINOR.PATCH of an official
 #                     fetched release whose validated source is an ancestor of HEAD;
 #                     needed when static package version is below zcp's runtime floor
@@ -44,6 +53,8 @@ REMOTE_HOST="${EVAL_REMOTE_HOST:-zcp}"
 MATE_REPO="${MATE_REPO:-$(cd "$PROJECT_DIR/.." && pwd)/z3}"
 MATE_PREFIX="${MATE_PREFIX:-/home/zerops/.zcp/mate}"
 WHAT="${1:-zcp}"
+# One build time for the whole push names every build in it (see the header).
+BUILD_STAMP="$(date -u +%Y%m%d%H%M%S)"
 
 # Container host keys rotate on every recreate: unchecked unless EVAL_SSH_OPTS
 # (a word-split option list) supplies the options.
@@ -123,7 +134,7 @@ push_zcp() {
   echo "### zcp binary → $REMOTE_HOST"
   local version
   # A dev zcp never carries a release's name (`zcp update <binary>` refuses one).
-  version="$(git -C "$PROJECT_DIR" describe --tags --always --dirty)-dev.$(git -C "$PROJECT_DIR" rev-parse --short HEAD)"
+  version="$(git -C "$PROJECT_DIR" describe --tags --always --dirty)-dev.$(git -C "$PROJECT_DIR" rev-parse --short HEAD).$BUILD_STAMP"
   (cd "$PROJECT_DIR" && make linux-amd VERSION="$version")
   hand_over "zcp update" "$PROJECT_DIR/builds/zcp-linux-amd64"
 }
@@ -132,7 +143,7 @@ push_mate() {
   echo "### mate server (fork) → $REMOTE_HOST:$MATE_PREFIX"
   [ -d "$MATE_REPO/apps/server" ] || { echo "fork not found at $MATE_REPO (set MATE_REPO)"; exit 1; }
 
-  local version="$1" tarball prebuild
+  local version="$1" tarball artifact prebuild
 
   # vp is the fork's toolchain CLI; a shell without it on PATH uses the
   # fork's own copy from its dependencies.
@@ -195,7 +206,31 @@ NODE
     exit 1
   fi
 
-  hand_over "zcp mate update" "$tarball"
+  echo "==> Building the loader artifact (scripts/build-mate-artifact.sh, linux/amd64 in Docker)..."
+  rm -rf "$MATE_REPO/builds/mate-artifact"
+  # The checkout is mounted at its own path, so the build's absolute paths and its links resolve.
+  artifact="$(docker run --rm --platform linux/amd64 -v "$MATE_REPO:$MATE_REPO" -w "$MATE_REPO" \
+      "${MATE_ARTIFACT_IMAGE:-node:24-bookworm}" \
+      bash scripts/build-mate-artifact.sh "$tarball" "$version" "$MATE_REPO/builds/mate-artifact" |
+    tee /dev/stderr | sed -n 's/^artifact=//p')"
+  [ -f "$artifact" ] || { echo "build-mate-artifact.sh named no artifact; nothing was pushed" >&2; exit 1; }
+  echo "==> Artifact: $artifact ($(du -h "$artifact" | cut -f1))"
+
+  hand_over "zcp mate update" "$artifact"
+}
+
+# require_docker refuses a Mate push before anything reaches the container when no Docker daemon answers
+# or it does not share the fork's checkout (Colima shares only the home directory unless started with
+# --mount).
+require_docker() {
+  if ! docker info >/dev/null 2>&1; then
+    echo "a Mate push builds its artifact in Docker (linux/amd64) and no Docker daemon answers; nothing was pushed" >&2
+    exit 1
+  fi
+  docker run --rm --platform linux/amd64 -v "$MATE_REPO:$MATE_REPO" "${MATE_ARTIFACT_IMAGE:-node:24-bookworm}" \
+    test -f "$MATE_REPO/scripts/build-mate-artifact.sh" && return
+  echo "Docker does not share $MATE_REPO (or the fork there has no scripts/build-mate-artifact.sh); share it with the daemon; nothing was pushed" >&2
+  exit 1
 }
 
 # The dev pin goes in before any build lands: without it the loader replaces a
@@ -228,7 +263,8 @@ case "$WHAT" in
   zcp) require_crossed; place_pin; push_zcp ;;
   mate|all)
     # Reject an unsupported base before even the zcp half of an all push.
-    version="$(node "$SCRIPT_DIR/mate-dev-version.mjs" "$MATE_REPO")"
+    version="$(node "$SCRIPT_DIR/mate-dev-version.mjs" "$MATE_REPO").$BUILD_STAMP"
+    require_docker
     require_crossed
     place_pin
     if [ "$WHAT" = "all" ]; then push_zcp; fi
