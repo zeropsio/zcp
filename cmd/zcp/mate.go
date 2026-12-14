@@ -11,7 +11,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/zeropsio/zcp/internal/crossing"
 	"github.com/zeropsio/zcp/internal/hq"
 	zcpinit "github.com/zeropsio/zcp/internal/init"
 	"github.com/zeropsio/zcp/internal/loader"
@@ -389,7 +388,7 @@ func runMatePin(args []string) int {
 			return 1
 		}
 		fmt.Fprintln(os.Stderr, "mate pin: dev pin ended; the release loader installs the release once this container is crossed")
-		selfCross("mate pin", liveSelfCrossDeps(), os.Stderr)
+		nudgeTick("mate pin", liveSelfCrossDeps(), os.Stderr)
 		return 0
 	case len(values) == 0:
 		if pin, ok := mate.ActiveDevPin(time.Now()); ok {
@@ -438,26 +437,20 @@ func runMateUpdate(args []string) int {
 	if loaderCrossed() {
 		return loaderMateUpdateRun(args, usage)
 	}
-	// A dev tarball (with or without --wait) is read before the flags, as before the cut; the command line
-	// is whole before anything starts, since the crossing it starts is not undone.
-	if rest := slices.DeleteFunc(slices.Clone(args), func(a string) bool { return a == "--wait" }); len(rest) == 1 && hasMagic(rest[0], "\x1f\x8b") {
+	// The verb's own line (help, an unknown flag; a dev tarball, with or without --wait, is known) is read as
+	// before the cut; nothing in it starts or stops the crossing, which starts on today's updater's tick.
+	if rest := slices.DeleteFunc(slices.Clone(args), func(a string) bool { return a == "--wait" }); len(rest) == 1 && isFile(rest[0]) {
 		args = nil
 	}
 	flags, code, done := commandFlags(usage, args, "--json", "--automatic", "--force", "--wait")
 	if done {
 		return code
 	}
-	if flags["--force"] && flags["--automatic"] {
-		fmt.Fprintf(os.Stderr, "--force takes no --automatic: a forced update is an operator's, never the policy's\n%s\n", usage)
-		return 2
+	asJSON := flags["--json"]
+	if nudgeTick("mate update", liveSelfCrossDeps(), os.Stderr) {
+		return failMateUpdate(asJSON, "this Mate container crosses to the release loader on today's updater's next tick (<=60 s); update again once it crossed")
 	}
-	if selfCross("mate update", liveSelfCrossDeps(), os.Stderr) {
-		return failMateUpdate(flags["--json"], "crossing this Mate container to the release loader; update again once it ends")
-	}
-	if crossingRuns() {
-		return failMateUpdate(flags["--json"], "a crossing to the release loader runs (journalctl -u "+crossing.Unit+"); update again once it ends")
-	}
-	return failMateUpdate(flags["--json"], notCrossedHint)
+	return failMateUpdate(asJSON, notCrossedHint)
 }
 
 func failMateUpdate(asJSON bool, reason string) int {

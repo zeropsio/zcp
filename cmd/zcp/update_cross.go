@@ -2,15 +2,11 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
-	"strings"
-	"time"
 
 	"github.com/zeropsio/zcp/internal/crossing"
 	"github.com/zeropsio/zcp/internal/mate"
@@ -23,8 +19,8 @@ import (
 // there): the in-place updater is gone from this zcp (release loader design, D1 and §10a).
 const notCrossedHint = "this Mate container is not crossed to the release loader and this zcp cannot cross it; an operator crosses it: hq operator mate-command -- sudo zcp cross-loader"
 
-// TODO(2027-01-14): remove this legacy self-crossing (selfCross, its callers in init, update, mate fuse,
-// mate update and mate pin, and its tests) about a month after the cut, once
+// TODO(2027-01-14): remove this legacy self-crossing (selfCross in `zcp update run`, nudgeTick in init,
+// update, mate fuse, mate update and mate pin, and their tests) about a month after the cut, once
 // `hq operator crossing --show not-crossed` lists no Mate; the operator's `zcp cross-loader` stays.
 
 // selfCrossDeps are what selfCross reads and starts.
@@ -34,7 +30,7 @@ type selfCrossDeps struct {
 	today         func() bool  // today's updater committed a zcp here (its last-good)
 	carried       func() error // this zcp's loader files verify
 	start         func() error // the crossing's transient unit is started, not awaited
-	updaterRuns   func() bool  // today's updater's run (zcp-update.service) is under way
+	tick          func() error // today's updater's tick (zcp-update.service) is started, not awaited
 	mateContract  func() error // the committed Mate declares the loader's contract
 }
 
@@ -44,13 +40,11 @@ func liveSelfCrossDeps() selfCrossDeps {
 			rt := runtime.DetectFrom(mate.LiveLookup(mate.LiveEnvStorePath))
 			return rt.InContainer && rt.MateEnabled
 		},
-		crossed: func() bool { return loaderCrossed() },
-		today:   func() bool { return update.MateStore().Crossed() },
-		carried: func() error { return crossing.Carried().Verify() },
-		start:   startCrossing,
-		updaterRuns: func() bool {
-			return unitActive("zcp-update.service")
-		},
+		crossed:      func() bool { return loaderCrossed() },
+		today:        func() bool { return update.MateStore().Crossed() },
+		carried:      func() error { return crossing.Carried().Verify() },
+		start:        startCrossing,
+		tick:         startTick,
 		mateContract: committedMateContract,
 	}
 }
@@ -87,14 +81,10 @@ func crossBlocker(d selfCrossDeps) error {
 	return d.mateContract()
 }
 
-// selfCross crosses an uncrossed Mate container from the first verb this zcp runs there (Karel 12-14):
-// this zcp has no in-place updater, so the old timers' `zcp update run` (the first one after the run that
-// committed this zcp) and `zcp mate fuse`, `zcp init` at a container start and a person's update verb each start the
-// operator's crossing (`zcp cross-loader run`) in its transient unit and return without waiting for it.
-// A crossing refused before install leaves today's server serving and its timers running, so the next of
-// these verbs starts it again; while one runs, systemd refuses a second unit of its name. It answers
-// whether a crossing started.
-func selfCross(verb string, d selfCrossDeps, stderr io.Writer) bool {
+// uncrossedHere answers whether this zcp may cross this container itself: a Mate container the loader does
+// not run, where today's updater committed a zcp and this zcp carries loader files that verify. A container
+// it cannot cross is named with the operator's crossing; a crossed or Mate-less one is left alone, quietly.
+func uncrossedHere(verb string, d selfCrossDeps, stderr io.Writer) bool {
 	if !d.mateContainer() || d.crossed() {
 		return false
 	}
@@ -106,19 +96,47 @@ func selfCross(verb string, d selfCrossDeps, stderr io.Writer) bool {
 		fmt.Fprintf(stderr, "%s: %s (%v)\n", verb, notCrossedHint, err)
 		return false
 	}
-	// Today's updater may still be in the run that committed this zcp (it goes on to its offers, a drain
-	// and a judge); a crossing beside it would import a Mate it is switching. Its own `update run` is that
-	// service, so only the other verbs wait for its end; the next verb or tick crosses.
-	if verb != crossRunTick && d.updaterRuns != nil && d.updaterRuns() {
-		fmt.Fprintf(stderr, "%s: today's updater runs (zcp-update.service); the crossing to the release loader starts once it ends\n", verb)
+	return true
+}
+
+// selfCross crosses an uncrossed Mate container from today's updater's own tick, `zcp update run` in
+// zcp-update.service, the one verb that starts a crossing (Karel 12-14, lead 12-14): this zcp has no
+// in-place updater, and a tick runs beside no run of today's updater, since systemd runs one of that
+// service at a time. It starts the operator's crossing (`zcp cross-loader run`) in its transient unit and
+// does not wait for it. A crossing refused before install leaves today's server serving and its timer
+// running, so the next tick starts it again; while one runs, systemd refuses a second unit of its name.
+// It answers whether a crossing started.
+func selfCross(d selfCrossDeps, stderr io.Writer) bool {
+	const verb = "update run"
+	if !uncrossedHere(verb, d, stderr) {
 		return false
 	}
 	if err := d.start(); err != nil {
-		fmt.Fprintf(stderr, "%s: crossing to the release loader did not start: %v; the next start or update tries again\n", verb, err)
+		fmt.Fprintf(stderr, "%s: crossing to the release loader did not start: %v; the next tick tries again\n", verb, err)
 		return false
 	}
 	fmt.Fprintf(stderr, "%s: crossing this Mate container to the release loader (journalctl -u %s)\n", verb, crossing.Unit)
 	return true
+}
+
+// nudgeTick answers every other verb that would cross (init at a container start, a person's update verbs,
+// the old fuse timer): it starts no crossing, only today's updater's tick sooner than its timer would, and
+// says the container crosses on that tick. A verb's command line is never read for it: the tick crosses
+// within a minute whatever the line said. It answers whether it nudged.
+func nudgeTick(verb string, d selfCrossDeps, stderr io.Writer) bool {
+	if !uncrossedHere(verb, d, stderr) {
+		return false
+	}
+	if err := d.tick(); err != nil {
+		fmt.Fprintf(stderr, "%s: today's updater's tick did not start now (%v); its timer runs it within a minute\n", verb, err)
+	}
+	fmt.Fprintf(stderr, "%s: this Mate container crosses to the release loader on today's updater's next tick (<=60 s; journalctl -u zcp-update -u %s)\n", verb, crossing.Unit)
+	return true
+}
+
+// startTick starts today's updater's service now and does not wait; a run under way makes it a no-op.
+func startTick() error {
+	return exec.CommandContext(context.Background(), "sudo", "systemctl", "start", "--no-block", "zcp-update.service").Run()
 }
 
 // startCrossing starts `zcp cross-loader run` of this zcp in the crossing's transient unit, outside every
@@ -138,86 +156,24 @@ func startCrossing() error {
 	return cmd.Run()
 }
 
-// crossOrRefuse answers a person's update verb in a container the loader does not run: it starts the
-// crossing (selfCross) and says to repeat the verb once it ends; exit 1 either way, since the verb did
-// not run.
+// crossOrRefuse answers a person's update verb in a container the loader does not run: it nudges the tick
+// that crosses it (nudgeTick) and says to repeat the verb once it crossed; exit 1 either way, since the verb
+// did not run.
 func crossOrRefuse(verb string) int {
-	if selfCross(verb, liveSelfCrossDeps(), os.Stderr) {
+	if nudgeTick(verb, liveSelfCrossDeps(), os.Stderr) {
 		fmt.Fprintf(os.Stderr, "%s: run it again once the crossing ends (zcp mate status)\n", verb)
 	}
 	return 1
 }
 
 // runMateFuse is the old keep timer's ExecStart, `zcp mate fuse --<way>`. A crossed container wakes the
-// loader; any other Mate container starts its crossing.
-func runMateFuse(args []string) int {
-	if fuseHelp := slices.ContainsFunc(args, isHelpArg); fuseHelp {
-		fmt.Fprintln(os.Stdout, "usage: zcp mate fuse --<way> (the old keep timer's verb)")
-		return 0
-	}
+// loader; any other Mate container nudges the tick that crosses it.
+func runMateFuse(_ []string) int {
 	if loaderCrossed() {
 		return wakeLoader("mate fuse")
 	}
-	selfCross("mate fuse", liveSelfCrossDeps(), os.Stderr)
+	nudgeTick("mate fuse", liveSelfCrossDeps(), os.Stderr)
 	return 0
-}
-
-// crossRunTick is the verb of today's updater's own timer tick, `zcp update run`, which runs inside
-// zcp-update.service and so crosses beside no run of it.
-const crossRunTick = "update run"
-
-// legacyUpdateUsage is `zcp update`'s command line in a Mate container, crossed or not.
-const legacyUpdateUsage = "usage: zcp update [--wait] [--request <id>] [vX.Y.Z | <dev zcp binary>]"
-
-// checkLegacyUpdateArgs reads `zcp update`'s command line in an uncrossed Mate container before the
-// crossing it starts, which is not undone: a help request prints the usage, a line the loader would refuse
-// (an unknown flag, two positionals, a positional that is neither a release nor a file) fails; done tells
-// the caller to return code.
-func checkLegacyUpdateArgs(args []string) (code int, done bool) {
-	if slices.ContainsFunc(args, isHelpArg) {
-		fmt.Fprintln(os.Stdout, legacyUpdateUsage)
-		return 0, true
-	}
-	a, err := splitArgs(args, []string{"--wait"}, []string{"--request"})
-	switch {
-	case err != nil:
-	case len(a.positional) > 1:
-		err = errors.New("one version or dev binary at most")
-	case len(a.positional) == 1 && !update.IsRelease(a.positional[0]) && !hasMagic(a.positional[0], "\x7fELF"):
-		err = fmt.Errorf("%s is neither a release version (vX.Y.Z) nor a zcp binary", a.positional[0])
-	case a.values["--request"] != "" && strings.ContainsAny(a.values["--request"], "/."):
-		err = fmt.Errorf("invalid request id %q", a.values["--request"])
-	}
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "update: %v\n%s\n", err, legacyUpdateUsage)
-		return 2, true
-	}
-	return 0, false
-}
-
-// crossingRuns says whether the crossing's transient unit runs now (a second verb then starts none).
-func crossingRuns() bool { return unitActive(crossing.Unit + ".service") }
-
-// unitActive says whether systemd runs unit now.
-func unitActive(unit string) bool {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	return exec.CommandContext(ctx, "systemctl", "is-active", "--quiet", unit).Run() == nil
-}
-
-// hasMagic says whether path is a regular file that starts with magic: a build of the kind a verb places.
-func hasMagic(path, magic string) bool {
-	if !isFile(path) {
-		return false
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return false
-	}
-	defer f.Close()
-	head := make([]byte, len(magic))
-	n, _ := io.ReadFull(f, head)
-	return string(head[:n]) == magic
 }
 
 // isFile says whether path names a regular file: a build to place, not a version.

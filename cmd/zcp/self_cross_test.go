@@ -9,7 +9,7 @@ import (
 	"github.com/zeropsio/zcp/internal/crossing"
 )
 
-type selfCrossLog struct{ started int }
+type selfCrossLog struct{ started, ticked int }
 
 func fakeSelfCross(mateContainer, crossed, today bool, carried, start error) (selfCrossDeps, *selfCrossLog) {
 	l := &selfCrossLog{}
@@ -19,16 +19,17 @@ func fakeSelfCross(mateContainer, crossed, today bool, carried, start error) (se
 		today:         func() bool { return today },
 		carried:       func() error { return carried },
 		start:         func() error { l.started++; return start },
+		tick:          func() error { l.ticked++; return nil },
 	}, l
 }
 
-// R-ID: Karel 12-14 (an uncrossed Mate crosses itself the first time the cut zcp runs there, no operator)
+// R-ID: Karel 12-14, lead 12-14 (an uncrossed Mate crosses itself on today's updater's first tick of the cut zcp, no operator)
 // witness: cmd/zcp/update_cross.go | 	if err := d.start(); err != nil { → 	if err := error(nil); err != nil {
 func TestSelfCross_UncrossedMate_StartsTheCrossing(t *testing.T) {
 	t.Parallel()
 	d, l := fakeSelfCross(true, false, true, nil, nil)
 	var out bytes.Buffer
-	if !selfCross("mate reconcile", d, &out) || l.started != 1 || !strings.Contains(out.String(), crossing.Unit) {
+	if !selfCross(d, &out) || l.started != 1 || !strings.Contains(out.String(), crossing.Unit) {
 		t.Fatalf("started %d out %q, want one crossing started and its unit named", l.started, out.String())
 	}
 }
@@ -39,7 +40,7 @@ func TestSelfCross_NoCarriedFiles_StartsNothing(t *testing.T) {
 	t.Parallel()
 	d, l := fakeSelfCross(true, false, true, crossing.ErrNoAssets, nil)
 	var out bytes.Buffer
-	if selfCross("update run", d, &out) || l.started != 0 || !strings.Contains(out.String(), "sudo zcp cross-loader") {
+	if selfCross(d, &out) || l.started != 0 || !strings.Contains(out.String(), "sudo zcp cross-loader") {
 		t.Fatalf("started %d out %q, want nothing started and the operator's crossing named", l.started, out.String())
 	}
 }
@@ -49,7 +50,7 @@ func TestSelfCross_NoCarriedFiles_StartsNothing(t *testing.T) {
 func TestSelfCross_NoLastGood_StartsNothing(t *testing.T) {
 	t.Parallel()
 	d, l := fakeSelfCross(true, false, false, nil, nil)
-	if selfCross("init", d, &bytes.Buffer{}) || l.started != 0 {
+	if selfCross(d, &bytes.Buffer{}) || l.started != 0 {
 		t.Fatalf("started %d, want nothing started without today's last-good", l.started)
 	}
 }
@@ -61,35 +62,35 @@ func TestSelfCross_CrossedContainer_Quiet(t *testing.T) {
 	for _, c := range []struct{ mate, crossed bool }{{true, true}, {false, false}} {
 		d, l := fakeSelfCross(c.mate, c.crossed, true, nil, nil)
 		var out bytes.Buffer
-		if selfCross("mate fuse", d, &out) || l.started != 0 || out.Len() != 0 {
+		if selfCross(d, &out) || l.started != 0 || out.Len() != 0 {
 			t.Errorf("%+v: started %d out %q, want nothing", c, l.started, out.String())
 		}
 	}
 }
 
 // R-ID: Karel 12-14 (a crossing that does not start is reported and retried by the next verb)
-// witness: cmd/zcp/update_cross.go | 		fmt.Fprintf(stderr, "%s: crossing to the release loader did not start: %v; the next start or update tries again\n", verb, err) → 		_ = err
+// witness: cmd/zcp/update_cross.go | 		fmt.Fprintf(stderr, "%s: crossing to the release loader did not start: %v; the next tick tries again\n", verb, err) → 		_ = err
 func TestSelfCross_StartFails_Reported(t *testing.T) {
 	t.Parallel()
 	d, l := fakeSelfCross(true, false, true, nil, errors.New("Unit mate-cross.service already exists"))
 	var out bytes.Buffer
-	if selfCross("update run", d, &out) || l.started != 1 || !strings.Contains(out.String(), "tries again") {
+	if selfCross(d, &out) || l.started != 1 || !strings.Contains(out.String(), "tries again") {
 		t.Fatalf("started %d out %q, want a reported failure", l.started, out.String())
 	}
 }
 
-// R-ID: review 12-14 (a person's verb or the old fuse timer starts no crossing while today's updater's run is under way; its own tick does)
-// witness: cmd/zcp/update_cross.go | 	if verb != crossRunTick && d.updaterRuns != nil && d.updaterRuns() { → 	if false {
-func TestSelfCross_UpdaterRuns_OnlyItsTickCrosses(t *testing.T) {
+// R-ID: lead 12-14 (only today's updater's own tick crosses; every other verb starts no crossing, only that tick sooner, and says so)
+// witness: cmd/zcp/update_cross.go | 	if err := d.tick(); err != nil { → 	if err := d.start(); err != nil {
+func TestNudgeTick_OtherVerbs_StartNoCrossing(t *testing.T) {
 	t.Parallel()
 	d, l := fakeSelfCross(true, false, true, nil, nil)
-	d.updaterRuns = func() bool { return true }
 	var out bytes.Buffer
-	if selfCross("mate update", d, &out) || l.started != 0 || !strings.Contains(out.String(), "zcp-update.service") {
-		t.Fatalf("started %d out %q, want nothing started beside today's updater's run", l.started, out.String())
+	if !nudgeTick("mate update", d, &out) || l.started != 0 || l.ticked != 1 || !strings.Contains(out.String(), "next tick") {
+		t.Fatalf("started %d ticked %d out %q, want the tick nudged and no crossing started", l.started, l.ticked, out.String())
 	}
-	if !selfCross(crossRunTick, d, &bytes.Buffer{}) || l.started != 1 {
-		t.Fatalf("started %d, want today's updater's own tick to cross", l.started)
+	d, l = fakeSelfCross(true, true, true, nil, nil)
+	if nudgeTick("init", d, &bytes.Buffer{}) || l.ticked != 0 {
+		t.Fatalf("ticked %d in a crossed container, want nothing", l.ticked)
 	}
 }
 
