@@ -515,14 +515,14 @@ func changeBranchWords(c workflow.HQChange) string {
 // in stay there, said once. Develop's start ends with how work is cut where
 // other Mates work or a production is attached (applicationStartWords). read
 // reads a plain pair's checkout, once per repository of the pass, for words
-// that would switch its branch (repoRoute.readingCopy).
-func hqChangesPass(ctx context.Context, stateDir string, state hq.MateState, atStart bool, read copyReader) []string {
+// that would switch its branch (repoRoute.readingCopy). changes is the ledger
+// as listed before state was read (readAfterLedger).
+func hqChangesPass(ctx context.Context, stateDir string, state hq.MateState, changes []workflow.HQChange, atStart bool, read copyReader) []string {
 	appID, err := state.App()
 	if err != nil || appID == nil {
 		return nil
 	}
 	app := *appID
-	changes := hqChanges(stateDir)
 	var lines []string
 	for _, c := range changes {
 		if c.AppID != app {
@@ -716,14 +716,32 @@ func hqChangeRepos(stateDir, app string, changes []workflow.HQChange) []string {
 
 // trackedSelf is lazySelf with whether a pass read the state at all: the
 // changes' turn runs only once a pair's turn asked HQ, so the pairs' backoff
-// paces it too.
-func trackedSelf(hqc hq.Client) (self func() hq.MateRead, read func() bool) {
-	lazy := lazySelf(func() hq.MateRead {
+// paces it too. ledger is the ledger as listed before the read
+// (readAfterLedger).
+func trackedSelf(hqc hq.Client, stateDir string) (self func() hq.MateRead, read func() bool, ledger func() []workflow.HQChange) {
+	lazy, ledger := readAfterLedger(stateDir, func() hq.MateRead {
 		return hqc.ReadMate(hq.MatePartApp, hq.MatePartRepos, hq.MatePartChanges, hq.MatePartProblems)
 	})
 	asked := false
 	return func() hq.MateRead {
 		asked = true
 		return lazy()
-	}, func() bool { return asked }
+	}, func() bool { return asked }, ledger
+}
+
+// readAfterLedger reads the Mate's state once, on its first ask, and lists
+// the ledger just before HQ is asked (ledger, which asks the read if nothing
+// did yet). What the read says became of a change is judged only for the
+// changes ledger lists: one recorded after HQ answered (an open another call
+// made meanwhile) is newer than the read, which would call it no longer open.
+func readAfterLedger(stateDir string, ask func() hq.MateRead) (self func() hq.MateRead, ledger func() []workflow.HQChange) {
+	var listed []workflow.HQChange
+	self = lazySelf(func() hq.MateRead {
+		listed = hqChanges(stateDir)
+		return ask()
+	})
+	return self, func() []workflow.HQChange {
+		self()
+		return listed
+	}
 }

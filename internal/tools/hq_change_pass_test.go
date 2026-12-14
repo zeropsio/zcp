@@ -8,10 +8,12 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -832,5 +834,38 @@ func askedWordsOnEveryRead(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestChangesPass_OpenAfterTheStateRead_StaysKept: an open another call makes
+// lands in the ledger after the pass read the Mate's state, which does not
+// list it yet. The pass judges only the changes the ledger listed before its
+// read, so the new change is neither forgotten nor said to be no longer open.
+// witness: internal/tools/hq_wiring.go | hqChangesPass(ctx, stateDir, state, ledger(), pace == hqPassNow, read) → hqChangesPass(ctx, stateDir, state, hqChanges(stateDir), pace == hqPassNow, read)
+func TestChangesPass_OpenAfterTheStateRead_StaysKept(t *testing.T) {
+	lab := newHQLab(t)
+	lab.wire()
+	lab.snapshotMate(t.Context())
+	var landed sync.Once
+	lab.hq.after = func(r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/api/mate/state" {
+			return
+		}
+		landed.Do(func() {
+			if err := workflow.RecordHQChange(lab.stateDir, workflow.HQChange{
+				AppID: labApp, Repos: []string{"appdev"}, Number: 1, Branch: "badge", Source: workflow.HQChangeFromOpen,
+			}); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+
+	report := lab.passReport()
+
+	if strings.Contains(report, "#1 is no longer open") {
+		t.Errorf("the pass called the change opened after its read no longer open:\n%s", report)
+	}
+	if kept := lab.kept(1); kept == nil {
+		t.Errorf("the pass forgot the change opened after its read:\n%s", report)
 	}
 }

@@ -155,8 +155,9 @@ func hqLaunchProductionNextStep(httpClient ops.HTTPDoer, rt runtime.Info, stateD
 	guide := mergeGuidance{known: true}
 	if metas, err := workflow.ListServiceMetas(stateDir); err == nil {
 		self := func() hq.MateRead { return hq.MateRead{Kind: hq.MateUnreadable, Cause: hq.ErrNoIdentity} }
+		ledger := func() []workflow.HQChange { return nil }
 		if hqc, linked := openHQ(httpClient, rt); linked {
-			self = lazySelf(func() hq.MateRead { return hqc.ReadMate(hq.MatePartApp, hq.MatePartChanges) })
+			self, ledger = readAfterLedger(stateDir, func() hq.MateRead { return hqc.ReadMate(hq.MatePartApp, hq.MatePartChanges) })
 		}
 		var repos []changeRef
 		for _, m := range metas {
@@ -186,7 +187,7 @@ func hqLaunchProductionNextStep(httpClient ops.HTTPDoer, rt runtime.Info, stateD
 				continue
 			}
 			guide = mergeGuidanceOf(read)
-			for _, c := range changesIn(hqChanges(stateDir), repo.AppID, repo.Repo) {
+			for _, c := range changesIn(ledger(), repo.AppID, repo.Repo) {
 				learnChangeLanding(stateDir, c, state, repo.Repo, repoDevHost(stateDir, c.AppID, repo.Repo))
 			}
 			// HQ keeps the merged history: read it there, rather than keeping

@@ -255,7 +255,7 @@ func reconcileHQPairs(
 	sort.Slice(pending, func(i, j int) bool { return pending[i].Hostname < pending[j].Hostname })
 
 	now := time.Now().UTC()
-	self, selfRead := trackedSelf(hqc)
+	self, selfRead, ledger := trackedSelf(hqc, stateDir)
 	var report []string
 	for _, m := range pending {
 		state := readHQPairState(stateDir, m.Hostname)
@@ -312,7 +312,7 @@ func reconcileHQPairs(
 			return append(report, err.Error())
 		}
 		read := classicCopyRead(ctx, ops.LeaseDeps{SSH: sshDeployer, StateDir: stateDir}, rt)
-		report = append(report, hqChangesPass(ctx, stateDir, state, pace == hqPassNow, read)...)
+		report = append(report, hqChangesPass(ctx, stateDir, state, ledger(), pace == hqPassNow, read)...)
 		if _, err := frame.Repos(); err == nil {
 			report = append(report, hqMirrorPass(ctx, stateDir, hqc, state, read, pace == hqPassNow)...)
 		}
