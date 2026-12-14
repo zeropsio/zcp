@@ -134,6 +134,11 @@ func passProjectPair(ctx context.Context, client hq.ProjectClient, ssh ops.SSHDe
 	if origin != "" && origin != expected {
 		return "", true, "", "", nil
 	}
+	// A monorepo is one repository: a dev checkout holding a wired pair's
+	// repository asks HQ for no second one (hq_one_repository.go).
+	if line := hqOneRepositoryRefusal(ctx, ssh, stateDir, m, projectRepositoryDoor(id.Origin)); line != "" {
+		return line, false, "", "", nil
+	}
 	repo, err := client.EnsureRepo(ctx, m.Hostname)
 	if err != nil {
 		return "", false, "", "", err

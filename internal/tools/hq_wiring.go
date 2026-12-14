@@ -393,7 +393,7 @@ func passHQPair(
 	case hqPairGetsRepository(m, address, rt):
 		// A monorepo is one repository: a dev checkout holding a wired
 		// pair's repository asks HQ for no second one (hq_one_repository.go).
-		if line := hqOneRepositoryRefusal(ctx, sshDeployer, rt, stateDir, m); line != "" {
+		if line := hqOneRepositoryRefusal(ctx, sshDeployer, stateDir, m, mateRepositoryDoor); line != "" {
 			return line, false
 		}
 		attempt := wireHQPair(ctx, httpClient, sshDeployer, rt, stateDir, hqc, self, m, hqRepoNameOf(m))
@@ -611,11 +611,17 @@ func hqRemoteIsThePairs(remote, address, hostname string) bool {
 	if !ops.IsHQRemote(remote, address) {
 		return false
 	}
+	return strings.EqualFold(hqRemoteRepoName(remote), hostname)
+}
+
+// hqRemoteRepoName is the repository an HQ remote names — the last segment
+// of `<HQ>/git/<org>/<app>/<name>.git` — "" when it cannot be parsed.
+func hqRemoteRepoName(remote string) string {
 	u, err := url.Parse(remote)
 	if err != nil {
-		return false
+		return ""
 	}
-	return strings.EqualFold(strings.TrimSuffix(path.Base(u.Path), ".git"), hostname)
+	return strings.TrimSuffix(path.Base(u.Path), ".git")
 }
 
 // hqWiringOutcome is what one wiring attempt for a pair ended in.

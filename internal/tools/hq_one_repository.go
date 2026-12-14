@@ -16,13 +16,15 @@ import (
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
-// A Mate's monorepo is one repository in HQ (docs/spec-mate.md §10.10, "One
-// repository per monorepo"). Every pair a pass wires asks HQ for a
-// repository named after its dev hostname (hqRepoNameOf), so a dev service
-// per part — each holding a checkout of the same repository — would split
-// one repository into as many as there are dev services, and HQ cannot
-// remove one. The pass therefore compares a pair's checkout with the
-// checkouts of the pairs already wired before it asks HQ for a new one.
+// A monorepo is one repository in HQ (docs/spec-mate.md §10.10, "One
+// repository per monorepo"), at every door that asks HQ for a repository: a
+// Mate's pass (passHQPair) and the plain-project door (passProjectPair). Both
+// name a new repository after the pair's dev hostname, so a dev service per
+// part — each holding a checkout of the same repository — would split one
+// repository into as many as there are dev services, each a stray copy a
+// person has to delete in HQ. Each door therefore compares a pair's checkout
+// with the checkouts of the pairs already wired before it asks HQ for a new
+// one (hqOneRepositoryRefusal).
 
 // planStagesFallback is what a plan refusal names in place of the plan made
 // from it when that plan cannot be marshalled.
@@ -46,20 +48,55 @@ func readPairRoots(ctx context.Context, sshDeployer ops.SSHDeployer, host, worki
 	return roots
 }
 
-// hqOneRepositoryRefusal is why a Mate's pass gives the pair m no repository
-// of its own in HQ: m is not wired yet, so wiring it would ask HQ for a new
-// repository, and its dev checkout holds the repository a pair already wired
-// checks out — the two share a root commit carrying code. Such a pair stays
-// unwired, and the line names both dev services, the wired pair's
-// repository and the way out: one dev service with a stage per part, then
-// pool-migrate. "" outside a Mate, for a pair already wired (it is wired
-// again to the repository its record names), when no wired pair's checkout
-// shares a root with m's, and when m's checkout cannot be read or has no
-// root carrying code — no evidence, so the pair is wired as before. A wired
-// pair whose checkout cannot be read is skipped, and a pair keyed by its dev
-// pool is never compared: a pool holds no checkout of its own.
-func hqOneRepositoryRefusal(ctx context.Context, sshDeployer ops.SSHDeployer, rt runtime.Info, stateDir string, m *workflow.ServiceMeta) string {
-	if !rt.MateEnabled || m == nil || hqPairWired(m) {
+// hqRepositoryDoor is a door through which a pass asks HQ for a pair's
+// repository: what it counts as a wired pair, and the way out it can name.
+type hqRepositoryDoor struct {
+	// wiredTo is the repository in HQ the pair is wired to through this
+	// door, "" when it is wired to none.
+	wiredTo func(m *workflow.ServiceMeta) string
+	// poolMigrate: pool-migrate can then give each part a dev pool of its
+	// own. A plain-door pair has no origin pool-migrate moves work through
+	// (docs/spec-workflows.md §13 PM-9), so that door names none.
+	poolMigrate bool
+}
+
+// mateRepositoryDoor is a Mate's: a pair is wired by its HQ record.
+var mateRepositoryDoor = hqRepositoryDoor{
+	wiredTo: func(m *workflow.ServiceMeta) string {
+		if hqPairWired(m) {
+			return m.HQ.Repo
+		}
+		return ""
+	},
+	poolMigrate: true,
+}
+
+// projectRepositoryDoor is the plain-project door of the HQ at hqOrigin: a
+// pair is wired by the remote on that HQ its record keeps
+// (docs/spec-mate.md §6.7).
+func projectRepositoryDoor(hqOrigin string) hqRepositoryDoor {
+	return hqRepositoryDoor{wiredTo: func(m *workflow.ServiceMeta) string {
+		if m == nil || !ops.IsHQRemote(m.RemoteURL, hqOrigin) {
+			return ""
+		}
+		return hqRemoteRepoName(m.RemoteURL)
+	}}
+}
+
+// hqOneRepositoryRefusal is why a pass gives the pair m no repository of
+// its own in HQ through door: m is not wired yet, so wiring it would ask HQ
+// for a new repository, and its dev checkout holds the repository a pair
+// already wired checks out — the two share a root commit carrying code. Such
+// a pair stays unwired, and the line names both dev services, the wired
+// pair's repository and the way out: one dev service with a stage per part.
+// "" for a pair already wired (it is wired again to the repository its
+// record names), when no wired pair's checkout shares a root with m's, and
+// when m's checkout cannot be read or has no root carrying code — no
+// evidence, so the pair is wired as before. A wired pair whose checkout
+// cannot be read is skipped, and a pair keyed by its dev pool is never
+// compared: a pool holds no checkout of its own.
+func hqOneRepositoryRefusal(ctx context.Context, sshDeployer ops.SSHDeployer, stateDir string, m *workflow.ServiceMeta, door hqRepositoryDoor) string {
+	if m == nil || door.wiredTo(m) != "" {
 		return ""
 	}
 	// Read now, not with the pass's list: a pair this pass wired is wired.
@@ -69,7 +106,7 @@ func hqOneRepositoryRefusal(ctx context.Context, sshDeployer ops.SSHDeployer, rt
 	}
 	var wired []*workflow.ServiceMeta
 	for _, other := range metas {
-		if other.Hostname != m.Hostname && hqPairWired(other) && !other.DevIsPool() {
+		if other.Hostname != m.Hostname && door.wiredTo(other) != "" && !other.DevIsPool() {
 			wired = append(wired, other)
 		}
 	}
@@ -83,15 +120,16 @@ func hqOneRepositoryRefusal(ctx context.Context, sshDeployer ops.SSHDeployer, rt
 	}
 	for _, other := range wired {
 		if ops.RepositoryRootsShared(roots, readPairRoots(ctx, sshDeployer, other.Hostname, hqPairWorkingDir(other))) {
-			return oneRepositoryLine(m, other)
+			return oneRepositoryLine(m, other, door.wiredTo(other), door.poolMigrate)
 		}
 	}
 	return ""
 }
 
 // oneRepositoryLine is the pass's line for the pair m whose checkout holds
-// the repository the pair kept is wired to.
-func oneRepositoryLine(m, kept *workflow.ServiceMeta) string {
+// repo, the repository the pair kept is wired to; poolMigrate names the
+// flow that then gives each part a dev pool of its own.
+func oneRepositoryLine(m, kept *workflow.ServiceMeta, repo string, poolMigrate bool) string {
 	takes := fmt.Sprintf("%s's part becomes a stage of %s's pair", m.Hostname, kept.Hostname)
 	switch stages := m.StageHostnames(); len(stages) {
 	case 0:
@@ -100,10 +138,14 @@ func oneRepositoryLine(m, kept *workflow.ServiceMeta) string {
 	default:
 		takes = fmt.Sprintf("%s's pair takes %s's stages %s", kept.Hostname, m.Hostname, quotedList(stages))
 	}
-	return fmt.Sprintf("gets no repository in HQ: its checkout holds the same repository as %s's, which is wired to %q, and a monorepo is one repository, never one per dev service. "+
-		"Keep one dev service with a stage per part — %s, %s's work goes onto a branch of %q, and %s then serves no part — "+
-		"then zerops_workflow workflow=\"pool-migrate\" service=%q gives each part a dev pool of its own (zerops_knowledge uri=\"zerops://playbooks/monorepo\")",
-		kept.Hostname, kept.HQ.Repo, takes, m.Hostname, kept.HQ.Repo, m.Hostname, kept.Hostname)
+	line := fmt.Sprintf("gets no repository in HQ: its checkout holds the same repository as %s's, which is wired to %q, and a monorepo is one repository, never one per dev service. "+
+		"Keep one dev service with a stage per part — %s, %s's work goes onto a branch of %q, and %s then serves no part",
+		kept.Hostname, repo, takes, m.Hostname, repo, m.Hostname)
+	if !poolMigrate {
+		return line
+	}
+	return fmt.Sprintf("%s — then zerops_workflow workflow=\"pool-migrate\" service=%q gives each part a dev pool of its own (zerops_knowledge uri=\"zerops://playbooks/monorepo\")",
+		line, kept.Hostname)
 }
 
 // oneRepositoryPlanError refuses a Mate's bootstrap plan pairing two existing

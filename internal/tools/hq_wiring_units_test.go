@@ -290,3 +290,114 @@ func TestMirrorPass_HWMirrorUnread_KeepsTheMirrorTold(t *testing.T) {
 		}
 	}
 }
+
+// plainCheckoutSSH answers the plain-project door's reads of each dev
+// service's checkout: its origin, and its root commits carrying code
+// (ops.ReadRepositoryRoots). The wiring command answers as a wiring that
+// went through does.
+type plainCheckoutSSH struct {
+	stubSSHDeployer
+	origins, roots map[string]string
+}
+
+func (s *plainCheckoutSSH) ExecSSH(_ context.Context, host, command string) ([]byte, error) {
+	if strings.Contains(command, "--max-parents=0") {
+		if root := s.roots[host]; root != "" {
+			return []byte("@@zcp-root " + root + "\n"), nil
+		}
+		return nil, nil
+	}
+	return []byte(s.origins[host] + "\n"), nil
+}
+
+func (s *plainCheckoutSSH) ExecSSHStdin(ctx context.Context, host, command string, _ []byte) ([]byte, error) {
+	return s.ExecSSH(ctx, host, command)
+}
+
+// witness: internal/tools/hq_project.go | projectRepositoryDoor(id.Origin)); line != "" { → mateRepositoryDoor); line != "" {
+func TestReconcileHQRepositories_HWPlainOneRepo_AMonorepoIsOneRepositoryAtThePlainDoor(t *testing.T) {
+	t.Parallel()
+	const appRemote = "https://hq.example/git/org/app-1/appdev.git"
+	tests := []struct {
+		name          string
+		appWired      bool
+		webRoot       string
+		wantRepos     []string
+		wantWebRefuse bool
+	}{
+		{name: "the dev holds the repository a wired pair is wired to", appWired: true, webRoot: "c0de", wantWebRefuse: true},
+		{name: "both devs hold one repository, neither wired yet", webRoot: "c0de", wantRepos: []string{"appdev"}, wantWebRefuse: true},
+		{name: "two repositories", appWired: true, webRoot: "beef", wantRepos: []string{"webdev"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			stateDir := t.TempDir()
+			ssh := &plainCheckoutSSH{origins: map[string]string{}, roots: map[string]string{"appdev": "c0de", "webdev": tt.webRoot}}
+			for _, pair := range [][2]string{{"appdev", "appstage"}, {"webdev", "webstage"}} {
+				meta := &workflow.ServiceMeta{
+					Hostname: pair[0], Mode: topology.PlanModeStandard, Stages: []topology.StageRef{{Hostname: pair[1]}},
+					BootstrapSession: "test", BootstrappedAt: "2026-12-14",
+				}
+				if pair[0] == "appdev" && tt.appWired {
+					meta.RemoteURL = appRemote
+					ssh.origins["appdev"] = appRemote
+				}
+				if err := workflow.WriteServiceMeta(stateDir, meta); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var asked []string
+			doer := checkLogDoer(func(req *http.Request) (*http.Response, error) {
+				switch {
+				case req.URL.Path == "/api/project/self":
+					return previewTestAnswer(`{"orgId":"org","projectId":"p1","appId":"app-1"}`), nil
+				case req.URL.Path == "/api/project/repos":
+					var in struct {
+						Name string `json:"name"`
+					}
+					if err := json.NewDecoder(req.Body).Decode(&in); err != nil {
+						t.Fatal(err)
+					}
+					asked = append(asked, in.Name)
+					return previewTestAnswer(`{"appId":"app-1","name":"` + in.Name + `"}`), nil
+				case strings.HasSuffix(req.URL.Path, ".git/info/refs"):
+					return previewTestAnswer(""), nil
+				}
+				t.Errorf("unexpected HQ request: %s %s", req.Method, req.URL.Path)
+				return previewTestRefusal(http.StatusNotFound, `{"code":"not_found"}`), nil
+			})
+			rt := runtime.Info{InContainer: true, OrgID: "org", HQ: &runtime.HQLink{
+				Origin: "https://hq.example", ProjectID: "p1", Key: "fixture-key",
+			}}
+
+			report := reconcileHQRepositories(t.Context(), nil, doer, ssh, rt, stateDir, hqPassNow)
+
+			if strings.Join(asked, ",") != strings.Join(tt.wantRepos, ",") {
+				t.Errorf("HQ was asked for repositories %q, want %q; report %q", asked, tt.wantRepos, report)
+			}
+			web, err := workflow.FindServiceMeta(stateDir, "webdev")
+			if err != nil || web == nil {
+				t.Fatalf("webdev's record: %v", err)
+			}
+			line := reportLine(report, "webdev")
+			if !tt.wantWebRefuse {
+				if web.RemoteURL != "https://hq.example/git/org/app-1/webdev.git" {
+					t.Errorf("webdev's remote = %q, want its own repository; report %q", web.RemoteURL, report)
+				}
+				return
+			}
+			if web.RemoteURL != "" {
+				t.Errorf("webdev was wired to %q", web.RemoteURL)
+			}
+			for _, want := range []string{`wired to "appdev"`, "a monorepo is one repository", "a stage per part", `"webstage"`} {
+				if !strings.Contains(line, want) {
+					t.Errorf("the line lacks %q: %q", want, line)
+				}
+			}
+			if strings.Contains(line, "pool-migrate") {
+				t.Errorf("a plain project's pair, which pool-migrate refuses, is told to migrate: %q", line)
+			}
+		})
+	}
+}

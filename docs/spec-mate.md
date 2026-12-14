@@ -4508,7 +4508,7 @@ of every recipe tier; zcp reads no Gitea variable.
 
 Decision (the owner): the project key passes through HQ as a temporary exception until the Zerops business API arrives; zcp never stores or logs it beyond the existing ZCP_API_KEY handling.
 
-Decision: zcp of a project without a Mate sends the header `Authorization: Project <ZCP_API_KEY>` on every project route and Git HTTP request (git http.extraHeader), enrolls via GET /api/project/self and POST /api/project/repos, names the repo after the dev service hostname, and leaves an existing external origin unchanged. A project that has a Mate keeps the existing Mate mode.
+Decision: zcp of a project without a Mate sends the header `Authorization: Project <ZCP_API_KEY>` on every project route and Git HTTP request (git http.extraHeader), enrolls via GET /api/project/self and POST /api/project/repos, names the repo after the dev service hostname — never for a dev whose checkout holds the repository of a pair already wired (§10.10 "One repository per monorepo") — and leaves an existing external origin unchanged. A project that has a Mate keeps the existing Mate mode.
 
 Decision: on 401 key_refused zcp calls POST /api/project/key-recheck once and reports the refusal plainly; no retry loop.
 
@@ -5739,18 +5739,23 @@ through `confirmGitPushSetupContainer`, and a remote of the user's own stays the
   `GIT_OPTIONAL_LOCKS=0`); a root of the empty tree is no evidence, since HQ seeds every
   repository's `main` with one and `zcp init` makes one in every fresh checkout, the same commit in
   checkouts initialised in the same second:
-  - The repository pass, before it asks HQ for a NEW repository for a pair (a pair not wired yet;
-    a wired one is wired again to its record's), compares the pair's dev checkout with the checkouts
-    of the pairs already wired — read when the pair's turn comes, so a pair this pass wired counts —
-    and on a shared root asks HQ for nothing: the pair stays unwired, and its report line names both
-    dev services, the wired pair's repository and the way out — one dev service with a stage per
-    part (the wired pair takes the other's stages, its work goes onto a branch of that repository),
-    then `zerops_workflow workflow="pool-migrate" service=<the wired dev>`. The attempt is
-    recorded and backs off as any unwired one, and the group recipe waits for the pair as for any
-    pair the pass will still wire. A checkout that cannot be read, or holds no root carrying code,
-    is no evidence (the pair is wired as before), and a pair keyed by its dev pool is never compared
-    — a pool holds no checkout of its own (`hq_one_repository.go`;
-    `TestReconcileHQRepositories_ADevHoldingAWiredPairsRepository_GetsNoRepositoryOfItsOwn`).
+  - Every door that asks HQ for a repository — a Mate's repository pass, and the plain-project door
+    of a container without a Mate (§6.7) — before it asks HQ for a NEW repository for a pair (a pair
+    not wired yet: in a Mate one with no HQ record, at the plain door one whose record keeps no
+    remote on HQ; a wired one is wired again to its record's), compares the pair's dev checkout with
+    the checkouts of the pairs already wired through that door — read when the pair's turn comes, so
+    a pair this pass wired counts — and on a shared root asks HQ for no repository: the pair stays
+    unwired, and its report line names both dev services, the wired pair's repository and the way
+    out — one dev service with a stage per part (the wired pair takes the other's stages, its work
+    goes onto a branch of that repository), then, in a Mate, `zerops_workflow
+    workflow="pool-migrate" service=<the wired dev>` (a plain-door pair has no origin pool-migrate
+    moves work through, `spec-workflows.md` §13 PM-9). The attempt is recorded and backs off as any
+    unwired one, and a Mate's group recipe waits for the pair as for any pair the pass will still
+    wire. A checkout that cannot be read, or holds no root carrying code, is no evidence (the pair
+    is wired as before), and a pair keyed by its dev pool is never compared — a pool holds no
+    checkout of its own (`hq_one_repository.go`;
+    `TestReconcileHQRepositories_ADevHoldingAWiredPairsRepository_GetsNoRepositoryOfItsOwn`,
+    `TestReconcileHQRepositories_HWPlainOneRepo_AMonorepoIsOneRepositoryAtThePlainDoor`).
   - A Mate's explicit bootstrap plan (classic or adopt) pairing two existing dev services whose
     checkouts share such a root is refused before the parts read and before anything is recorded,
     with the plan made from it: the first of them keeps every stage of the pairs holding its
