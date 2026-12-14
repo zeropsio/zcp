@@ -35,10 +35,12 @@ func carriedAssets(t *testing.T) Assets {
 }
 
 type world struct {
-	host   Host
-	cmds   []string
-	fail   string // a command prefix that fails
-	noFold bool   // the loader's first run does not fold import.json
+	host      Host
+	cmds      []string
+	fail      string // a command prefix that fails
+	noFold    bool   // the loader's first run does not fold import.json
+	busy      error  // today's Mate's drain answer: nil is idle
+	todayDown bool   // today's server is not running
 }
 
 func newWorld(t *testing.T) *world {
@@ -54,6 +56,9 @@ func newWorld(t *testing.T) *world {
 			if w.fail != "" && strings.HasPrefix(c, w.fail) {
 				return errors.New("failed")
 			}
+			if c == "systemctl is-active --quiet "+TodayServer && w.todayDown {
+				return errors.New("inactive")
+			}
 			if strings.HasPrefix(c, "mate-boot install") && !w.noFold {
 				w.fold(t) // mate-boot install wakes the loader, whose first run folds the import
 			}
@@ -61,6 +66,14 @@ func newWorld(t *testing.T) *world {
 		},
 		Log:        func(string) {},
 		ImportWait: 50 * time.Millisecond,
+		Drain: func(context.Context) error {
+			w.cmds = append(w.cmds, "drain")
+			return w.busy
+		},
+		Undrain: func(context.Context) error {
+			w.cmds = append(w.cmds, "undrain")
+			return nil
+		},
 	}
 	if err := os.MkdirAll(w.host.UnitDir, 0o755); err != nil {
 		t.Fatal(err)
@@ -86,17 +99,12 @@ func index(cmds []string, prefix string) int {
 
 func noOld() (Old, error) { return Old{MateVersion: "0.16.700", MatePath: "/m"}, nil }
 
-func seq() func() string {
-	n := 0
-	return func() string { n++; return "id-" + string(rune('0'+n)) }
-}
-
 // witness: internal/crossing/crossing.go | 		if err := entry.Check(f.body); err != nil { → 		if err := entry.Check(f.body); false && err != nil {
 func TestCross_CrossVerify_RefusesBeforeAnyEffect(t *testing.T) {
 	w := newWorld(t)
 	a := carriedAssets(t)
 	a.Loader = []byte("another loader binary")
-	err := Cross(context.Background(), w.host, a, noOld, seq())
+	err := Cross(context.Background(), w.host, a, noOld)
 	if err == nil || len(w.cmds) != 0 {
 		t.Fatalf("err %v cmds %v, want a refusal and no command", err, w.cmds)
 	}
@@ -108,7 +116,7 @@ func TestCross_CrossVerify_RefusesBeforeAnyEffect(t *testing.T) {
 // witness: internal/crossing/crossing.go | if err := h.retire(ctx); err != nil { → if err := error(nil); err != nil {
 func TestCross_CrossOrder_QuiesceImportInstallRetireWake(t *testing.T) {
 	w := newWorld(t)
-	if err := Cross(context.Background(), w.host, carriedAssets(t), noOld, seq()); err != nil {
+	if err := Cross(context.Background(), w.host, carriedAssets(t), noOld); err != nil {
 		t.Fatal(err)
 	}
 	stop, install, mask := index(w.cmds, "systemctl stop zcp-update.timer"), index(w.cmds, "mate-boot install --from "+w.host.StageDir), index(w.cmds, "systemctl mask")
@@ -120,18 +128,18 @@ func TestCross_CrossOrder_QuiesceImportInstallRetireWake(t *testing.T) {
 	}
 }
 
-// witness: internal/crossing/crossing.go | 		h.undoImport(ctx) → 		_ = ctx
+// witness: internal/crossing/crossing.go | 		return fmt.Errorf("cross: mate-boot install: %w", err) → 		return nil
 func TestCross_CrossBootfail_TodaysUpdaterRunsAgain(t *testing.T) {
 	w := newWorld(t)
 	w.fail = "mate-boot install"
-	if err := Cross(context.Background(), w.host, carriedAssets(t), noOld, seq()); err == nil {
+	if err := Cross(context.Background(), w.host, carriedAssets(t), noOld); err == nil {
 		t.Fatal("a failed mate-boot install crossed")
 	}
 	if index(w.cmds, "systemctl disable") >= 0 || index(w.cmds, "systemctl mask") >= 0 {
 		t.Fatalf("commands %v: today's units were retired after a failed install", w.cmds)
 	}
-	if !slices.Contains(w.cmds, "systemctl start zcp-update.timer") {
-		t.Fatalf("commands %v, want today's timer started again", w.cmds)
+	if !slices.Contains(w.cmds, "systemctl start zcp-update.timer") || !slices.Contains(w.cmds, "systemctl start "+TodayServer) {
+		t.Fatalf("commands %v, want today's timer and server started again", w.cmds)
 	}
 	if _, err := os.Stat(w.host.Store.ImportPath()); err == nil {
 		t.Fatal("import.json kept after a failed install: the next crossing would import a stale state")
@@ -142,7 +150,7 @@ func TestCross_CrossBootfail_TodaysUpdaterRunsAgain(t *testing.T) {
 func TestCross_CrossQuiesce_RefusedImportResumesToday(t *testing.T) {
 	w := newWorld(t)
 	refused := func() (Old, error) { return Old{}, errors.New("today's updater is mid-transaction") }
-	if err := Cross(context.Background(), w.host, carriedAssets(t), refused, seq()); err == nil {
+	if err := Cross(context.Background(), w.host, carriedAssets(t), refused); err == nil {
 		t.Fatal("a refused import crossed")
 	}
 	want := []string{"systemctl stop zcp-update.timer", "systemctl stop zcp-mate-fuse.timer", "systemctl start zcp-update.timer", "systemctl start zcp-mate-fuse.timer"}
@@ -151,11 +159,11 @@ func TestCross_CrossQuiesce_RefusedImportResumesToday(t *testing.T) {
 	}
 }
 
-// witness: internal/crossing/crossing.go | 			return fmt.Errorf("cross: the loader has not folded import.json within %s; today's server stays enabled: run zcp cross-loader again (journalctl -u %s)", wait, loader.WakeUnit) → 			return nil
+// witness: internal/crossing/crossing.go | 			return fmt.Errorf("cross: the loader has not folded import.json within %s; today's server starts again: run zcp cross-loader again (journalctl -u %s)", wait, loader.WakeUnit) → 			return nil
 func TestCross_CrossFold_ServerBootableUntilImported(t *testing.T) {
 	w := newWorld(t)
 	w.noFold = true
-	if err := Cross(context.Background(), w.host, carriedAssets(t), noOld, seq()); err == nil {
+	if err := Cross(context.Background(), w.host, carriedAssets(t), noOld); err == nil {
 		t.Fatal("crossed although the loader never folded the import")
 	}
 	if index(w.cmds, "systemctl disable") >= 0 || index(w.cmds, "systemctl mask") >= 0 {
@@ -163,7 +171,7 @@ func TestCross_CrossFold_ServerBootableUntilImported(t *testing.T) {
 	}
 	w.fold(t)
 	w.cmds = nil
-	if err := Cross(context.Background(), w.host, carriedAssets(t), noOld, seq()); err != nil {
+	if err := Cross(context.Background(), w.host, carriedAssets(t), noOld); err != nil {
 		t.Fatalf("the next call, once folded: %v", err)
 	}
 	if !slices.Contains(w.cmds, "systemctl mask zerops@mate.service") {
@@ -171,19 +179,42 @@ func TestCross_CrossFold_ServerBootableUntilImported(t *testing.T) {
 	}
 }
 
-// witness: internal/crossing/crossing.go | 		if u == keepRunning { → 		if u == "" {
-func TestCross_CrossServer_MaskedNotStopped(t *testing.T) {
+// witness: internal/crossing/crossing.go | 	if err := h.Drain(ctx); err != nil { → 	if err := error(nil); err != nil {
+func TestCross_CrossServer_DrainedThenStoppedBeforeInstall(t *testing.T) {
 	w := newWorld(t)
-	if err := Cross(context.Background(), w.host, carriedAssets(t), noOld, seq()); err != nil {
+	if err := Cross(context.Background(), w.host, carriedAssets(t), noOld); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"systemctl disable zerops@mate.service", "systemctl mask zerops@mate.service", "systemctl disable --now zcp-update.timer", "systemctl disable --now zcp-update.service"} {
-		if !slices.Contains(w.cmds, want) {
-			t.Errorf("commands lack %q", want)
+	drain, stop, install, mask := index(w.cmds, "drain"), index(w.cmds, "systemctl stop "+TodayServer), index(w.cmds, "mate-boot install"), index(w.cmds, "systemctl mask "+TodayServer)
+	if drain < 0 || stop < drain || install < stop || mask < install {
+		t.Fatalf("commands %v, want today's server drained, then stopped, then the loader installed, then the server masked", w.cmds)
+	}
+	w = newWorld(t)
+	w.busy = errors.New("busy: a turn runs")
+	err := Cross(context.Background(), w.host, carriedAssets(t), noOld)
+	if err == nil || !strings.Contains(err.Error(), "busy: a turn runs") {
+		t.Fatalf("err %v, want the busy refusal", err)
+	}
+	for _, never := range []string{"systemctl stop " + TodayServer, "mate-boot install", "systemctl mask", "systemctl disable"} {
+		if index(w.cmds, never) >= 0 {
+			t.Fatalf("commands %v: a busy Mate's crossing ran %q", w.cmds, never)
 		}
 	}
-	if slices.Contains(w.cmds, "systemctl disable --now zerops@mate.service") {
-		t.Errorf("commands %v stop today's server", w.cmds)
+	if _, err := os.Stat(w.host.Store.ImportPath()); err == nil || !slices.Contains(w.cmds, "systemctl start zcp-update.timer") {
+		t.Fatalf("commands %v: a busy refusal left import.json or today's timers stopped", w.cmds)
+	}
+}
+
+// witness: internal/crossing/crossing.go | 	if h.Run(ctx, "systemctl", "is-active", "--quiet", TodayServer) != nil { → 	if false && h.Run(ctx, "systemctl", "is-active", "--quiet", TodayServer) != nil {
+func TestCross_CrossServerDown_NoDrain(t *testing.T) {
+	w := newWorld(t)
+	w.todayDown = true
+	w.busy = errors.New("busy: would be asked")
+	if err := Cross(context.Background(), w.host, carriedAssets(t), noOld); err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(w.cmds, "drain") || slices.Contains(w.cmds, "systemctl stop "+TodayServer) {
+		t.Fatalf("commands %v: a server that does not run was drained or stopped", w.cmds)
 	}
 }
 
@@ -194,7 +225,7 @@ func TestCross_CrossMask_RegularFileRemovedFirst(t *testing.T) {
 	if err := os.WriteFile(unit, []byte("[Timer]\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := Cross(context.Background(), w.host, carriedAssets(t), noOld, seq()); err != nil {
+	if err := Cross(context.Background(), w.host, carriedAssets(t), noOld); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Lstat(unit); err == nil {
@@ -209,45 +240,45 @@ func TestCross_CrossImport_CarriesAndKeeps(t *testing.T) {
 		MateVersion: "0.16.700", MatePath: "/home/zerops/.zcp/mate/versions/0.16.700",
 		ZCPVersion: "9.427.0", ZCPPath: "/home/zerops/.zcp/zcp/versions/9.427.0/zcp", ZCPSHA256: "ab",
 		FailedZCP: "9.428.0", FailedAt: at, PinReason: "testing", PinUntil: at.Add(time.Hour),
-		Requests: []OldRequest{{Component: "zcp", To: ""}},
-	}, seq())
+	})
 	if in.Committed["zcp"].Path != "/home/zerops/.zcp/zcp/versions/9.427.0/zcp" || in.Committed["mate"].Version != "0.16.700" {
 		t.Errorf("committed %+v", in.Committed)
 	}
 	if len(in.Failed) != 1 || in.Failed[0] != (ImportedFailure{Component: "zcp", Version: "9.428.0", Class: "bad-artifact", Why: "rolled back by zcp's in-place updater", At: "2026-12-12T10:00:00Z"}) {
 		t.Errorf("failed %+v", in.Failed)
 	}
-	if in.Pin == nil || in.Pin.Until != "2026-12-12T11:00:00Z" || len(in.Requests) != 1 || in.Requests[0].Kind != loader.KindUpdate {
+	if in.Pin == nil || in.Pin.Until != "2026-12-12T11:00:00Z" || len(in.Requests) != 0 {
 		t.Errorf("pin %+v requests %+v", in.Pin, in.Requests)
 	}
 
 	w := newWorld(t)
 	w.noFold = true
-	_ = Cross(context.Background(), w.host, carriedAssets(t), noOld, seq())
+	_ = Cross(context.Background(), w.host, carriedAssets(t), noOld)
 	first, err := os.ReadFile(w.host.Store.ImportPath())
 	if err != nil {
 		t.Fatal(err)
 	}
 	second := func() (Old, error) { return Old{MateVersion: "0.16.999"}, nil }
-	_ = Cross(context.Background(), w.host, carriedAssets(t), second, seq())
+	_ = Cross(context.Background(), w.host, carriedAssets(t), second)
 	if again, _ := os.ReadFile(w.host.Store.ImportPath()); string(again) != string(first) {
 		t.Fatalf("a second call rewrote import.json: %s", again)
 	}
 }
 
-// witness: internal/crossing/crossing.go | 	if !crossed { → 	if true {
+// witness: internal/crossing/crossing.go | 	crossed := h.Store.Crossed() → 	crossed := false
 func TestCross_CrossDone_InstallAgainNoImport(t *testing.T) {
 	w := newWorld(t)
+	w.todayDown = true // a crossed container's today's server is stopped and masked
 	if err := os.MkdirAll(w.host.Store.Dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(w.host.Store.StatePath(), []byte(`{"schema":1}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := Cross(context.Background(), w.host, carriedAssets(t), noOld, seq()); err != nil {
+	if err := Cross(context.Background(), w.host, carriedAssets(t), noOld); err != nil {
 		t.Fatal(err)
 	}
-	if len(w.cmds) == 0 || !strings.HasPrefix(w.cmds[0], "mate-boot install --from ") {
+	if len(w.cmds) < 2 || !strings.HasPrefix(w.cmds[1], "mate-boot install --from ") || slices.Contains(w.cmds, "drain") {
 		t.Errorf("commands %v, want mate-boot install again (it restores a missing loader/good)", w.cmds)
 	}
 	if _, err := os.Stat(w.host.Store.ImportPath()); err == nil {
@@ -277,7 +308,7 @@ func TestCross_CrossRelink_LocalBinOnlyLastGoodKept(t *testing.T) {
 	if err := os.Symlink("versions/9.427.0", filepath.Join(home, ".zcp/zcp/last-good")); err != nil {
 		t.Fatal(err)
 	}
-	if err := Cross(context.Background(), w.host, carriedAssets(t), noOld, seq()); err != nil {
+	if err := Cross(context.Background(), w.host, carriedAssets(t), noOld); err != nil {
 		t.Fatal(err)
 	}
 	if to, err := os.Readlink(filepath.Join(home, ".local/bin/zcp")); err != nil || to != "/usr/local/bin/zcp" {
@@ -292,7 +323,7 @@ func TestCross_CrossRelink_LocalBinOnlyLastGoodKept(t *testing.T) {
 func TestBuildImport_CrossImportTime_UndatedMarkTakesNow(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 12, 13, 10, 13, 21, 0, time.UTC)
-	in := BuildImport(Old{FailedMate: "0.16.541", FailedZCP: "v9.363.0", Now: now}, seq())
+	in := BuildImport(Old{FailedMate: "0.16.541", FailedZCP: "v9.363.0", Now: now})
 	if len(in.Failed) != 2 {
 		t.Fatalf("failed %+v", in.Failed)
 	}
@@ -303,7 +334,7 @@ func TestBuildImport_CrossImportTime_UndatedMarkTakesNow(t *testing.T) {
 	}
 }
 
-// witness: internal/crossing/crossing.go | 	if !h.Store.Crossed() { → 	if false {
+// witness: internal/crossing/crossing.go | 		return ErrNotCrossed → 		return nil
 func TestReinstall_CrossReinstall_InstallAndWakeOnly(t *testing.T) {
 	w := newWorld(t)
 	if err := Reinstall(context.Background(), w.host, carriedAssets(t)); !errors.Is(err, ErrNotCrossed) || len(w.cmds) != 0 {
@@ -329,5 +360,17 @@ func TestReinstall_CrossReinstall_InstallAndWakeOnly(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(w.host.StageDir, f)); err != nil {
 			t.Errorf("staged %s: %v", f, err)
 		}
+	}
+}
+
+// witness: internal/crossing/crossing.go | 		in.Committed[loader.ComponentZCP] = ImportedVersion{Version: loader.BareVersion(o.ZCPVersion), SHA256: o.ZCPSHA256, Path: o.ZCPPath} → 		in.Committed[loader.ComponentZCP] = ImportedVersion{Version: o.ZCPVersion, SHA256: o.ZCPSHA256, Path: o.ZCPPath}
+func TestBuildImport_CrossBare_TagsLoseTheirV(t *testing.T) {
+	t.Parallel()
+	in := BuildImport(Old{ZCPVersion: "v9.427.0", ZCPPath: "/home/zerops/.zcp/zcp/versions/v9.427.0/zcp", FailedZCP: "v9.428.0", Now: time.Now()})
+	if in.Committed["zcp"].Version != "9.427.0" || in.Committed["zcp"].Path != "/home/zerops/.zcp/zcp/versions/v9.427.0/zcp" {
+		t.Errorf("committed %+v, want the bare version and the path as it is", in.Committed["zcp"])
+	}
+	if len(in.Failed) != 1 || in.Failed[0].Version != "9.428.0" {
+		t.Errorf("failed %+v, want the bare version the loader keys its marks by", in.Failed)
 	}
 }

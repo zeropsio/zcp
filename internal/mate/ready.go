@@ -86,11 +86,16 @@ var ErrNotAnswering = errors.New("mate does not answer")
 // The caller cancels on failure and switches only after this proof succeeds; a
 // failure wrapping ErrNotAnswering has no barrier to cancel.
 func DrainUpdate(ctx context.Context, version string, automatic, force bool) (UpdateReadiness, error) {
-	body, err := drainBody(version, automatic, force)
+	return DrainUpdateWithin(ctx, version, automatic, force, drainDeadline)
+}
+
+// DrainUpdateWithin is DrainUpdate whose Mate waits at most deadline for its work to end.
+func DrainUpdateWithin(ctx context.Context, version string, automatic, force bool, deadline time.Duration) (UpdateReadiness, error) {
+	body, err := drainBody(version, automatic, force, deadline)
 	if err != nil {
 		return UpdateReadiness{}, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, drainBound)
+	ctx, cancel := context.WithTimeout(ctx, deadline+time.Second)
 	defer cancel()
 	var drain UpdateReadiness
 	if err := UpdateRequest(ctx, "drain", body, &drain); err != nil {
@@ -108,17 +113,18 @@ func DrainUpdate(ctx context.Context, version string, automatic, force bool) (Up
 	return drain, nil
 }
 
-// drainBound is a drain request's own bound: the Mate's deadline and a second.
-const drainBound = 10*time.Minute + time.Second
+// drainDeadline is how long a drain's Mate waits for its work to end; the request's own bound is a
+// second more.
+const drainDeadline = 10 * time.Minute
 
 // drainBody is a drain request's body for version.
-func drainBody(version string, automatic, force bool) ([]byte, error) {
+func drainBody(version string, automatic, force bool, deadline time.Duration) ([]byte, error) {
 	body, err := json.Marshal(struct {
 		Version    string `json:"version"`
 		DeadlineMS int    `json:"deadlineMs"`
 		Automatic  bool   `json:"automatic"`
 		Force      bool   `json:"force,omitempty"`
-	}{version, 600000, automatic, force})
+	}{version, int(deadline / time.Millisecond), automatic, force})
 	if err != nil {
 		return nil, fmt.Errorf("encode drain request: %w", err)
 	}

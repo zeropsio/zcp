@@ -7,8 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/zeropsio/zcp/internal/crossing"
-	"github.com/zeropsio/zcp/internal/loader"
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/update"
 )
@@ -47,14 +45,11 @@ func seedMate(t *testing.T, v, pkg string) {
 	}
 }
 
-// witness: cmd/zcp/cross_loader.go | 		o.Requests = append(o.Requests, crossing.OldRequest{Component: c, To: r.To}) → 		_ = c
+// witness: cmd/zcp/cross_loader.go | 		o.PinReason, o.PinUntil = pin.Reason, pin.Until → 		_ = pin
 func TestOldUpdater_LcrossOld_CarriesWhatTodayKnows(t *testing.T) {
 	store := seedOldStores(t)
 	at := time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)
 	if err := store.WriteRecord(update.Record{Schema: 1, Phase: update.PhaseIdle, FailedMate: "0.17.0", At: at}); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.AddRequest(update.WhatMate, "0.17.1", false); err != nil {
 		t.Fatal(err)
 	}
 	now := at.Add(time.Minute)
@@ -78,8 +73,32 @@ func TestOldUpdater_LcrossOld_CarriesWhatTodayKnows(t *testing.T) {
 	if o.FailedMate != "0.17.0" || o.PinReason != "trying a build" || o.PinUntil.IsZero() {
 		t.Errorf("failed %q pin %q until %v", o.FailedMate, o.PinReason, o.PinUntil)
 	}
-	if len(o.Requests) != 1 || o.Requests[0] != (crossing.OldRequest{Component: loader.ComponentMate, To: "0.17.1"}) {
-		t.Errorf("requests %+v", o.Requests)
+}
+
+// witness: cmd/zcp/cross_loader.go | 	if rec.Attended || rec.Force || rec.Want != "" || rec.WantMate != "" { → 	if false {
+func TestOldUpdater_LcrossOpen_AttendedRoundRefused(t *testing.T) {
+	store := seedOldStores(t)
+	if err := store.WriteRecord(update.Record{Schema: 1, Phase: update.PhaseIdle, Attended: true, Postponed: "a turn runs", PostponedFor: "mate 0.17.1"}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := oldUpdater(store, time.Now(), store.Binary("9.427.0"))
+	if err == nil || !strings.HasPrefix(err.Error(), "busy: ") {
+		t.Fatalf("err %v, want a busy refusal while a person's postponed Update is open", err)
+	}
+}
+
+// witness: cmd/zcp/cross_loader.go | 	if _, reqs := store.Requests(); len(reqs) > 0 { → 	if _, reqs := store.Requests(); len(reqs) > 99 {
+func TestOldUpdater_LcrossOpen_RequestRefused(t *testing.T) {
+	store := seedOldStores(t)
+	if err := store.WriteRecord(update.Record{Schema: 1, Phase: update.PhaseIdle}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AddRequest(update.WhatZCP, "", true); err != nil {
+		t.Fatal(err)
+	}
+	_, err := oldUpdater(store, time.Now(), store.Binary("9.427.0"))
+	if err == nil || !strings.HasPrefix(err.Error(), "busy: ") {
+		t.Fatalf("err %v, want a busy refusal while a plain Update request waits", err)
 	}
 }
 

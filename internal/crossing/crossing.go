@@ -27,16 +27,18 @@ const Unit = "mate-cross"
 const ImportSchema = 1
 
 // RetiredUnits are today's updater, keep job and server units: stopped and disabled, their regular
-// files removed and masked once the loader's units are enabled. Today's server is not stopped; the
-// loader drains and stops it (section 10 step 3).
+// files removed and masked once the loader's units are enabled. Today's server is already stopped by
+// then: the crossing stopped it after its own drain said yes, before the loader's install.
 var RetiredUnits = []string{
 	"zcp-update.timer", "zcp-update.service",
 	"zcp-mate-fuse.timer", "zcp-mate-fuse@.service", "zcp-mate-fuse.service",
 	"zerops@mate.service",
 }
 
-// keepRunning is today's server: masked only, never stopped here (C12).
-const keepRunning = "zerops@mate.service"
+// TodayServer is today's server unit. The crossing stops it only after its drain said yes, and never
+// masks it while it serves: a busy Mate keeps everything as it was (lead 12-14, one concept: the
+// crossing happens only on a quiet Mate, otherwise it changes nothing).
+const TodayServer = "zerops@mate.service"
 
 // TodayTimers start today's updater and keep job: stopped before import.json is written, so no run of
 // today's updater starts while the crossing reads its stores, and started again when the crossing
@@ -106,12 +108,7 @@ type Old struct {
 	Now       time.Time
 	PinReason string
 	PinUntil  time.Time // zero: no pin
-	// Requests are today's pending update requests: component and the version it named ("" newest).
-	Requests []OldRequest
 }
-
-// OldRequest is one pending request of today's updater.
-type OldRequest struct{ Component, To string }
 
 // Import is import.json (C10).
 type Import struct {
@@ -142,13 +139,13 @@ type ImportedFailure struct {
 // BuildImport turns what today's updater knows into import.json. A rollback mark is the loader's
 // bad-artifact: today's updater never offers a marked version again either. Today's updater keeps
 // no policy of its own (it asks the drain with the organisation's), so none is imported.
-func BuildImport(o Old, newID func() string) Import {
+func BuildImport(o Old) Import {
 	in := Import{Schema: ImportSchema, From: "zcp-updater", Committed: map[string]ImportedVersion{}, Failed: []ImportedFailure{}, Requests: []loader.Request{}}
 	if o.MateVersion != "" {
-		in.Committed[loader.ComponentMate] = ImportedVersion{Version: o.MateVersion, Path: o.MatePath}
+		in.Committed[loader.ComponentMate] = ImportedVersion{Version: loader.BareVersion(o.MateVersion), Path: o.MatePath}
 	}
 	if o.ZCPVersion != "" {
-		in.Committed[loader.ComponentZCP] = ImportedVersion{Version: o.ZCPVersion, SHA256: o.ZCPSHA256, Path: o.ZCPPath}
+		in.Committed[loader.ComponentZCP] = ImportedVersion{Version: loader.BareVersion(o.ZCPVersion), SHA256: o.ZCPSHA256, Path: o.ZCPPath}
 	}
 	failedAt := o.FailedAt
 	if failedAt.IsZero() {
@@ -157,7 +154,7 @@ func BuildImport(o Old, newID func() string) Import {
 	at := failedAt.UTC().Format(time.RFC3339)
 	for c, v := range map[string]string{loader.ComponentMate: o.FailedMate, loader.ComponentZCP: o.FailedZCP} {
 		if v != "" {
-			in.Failed = append(in.Failed, ImportedFailure{Component: c, Version: v, Class: "bad-artifact", Why: "rolled back by zcp's in-place updater", At: at})
+			in.Failed = append(in.Failed, ImportedFailure{Component: c, Version: loader.BareVersion(v), Class: "bad-artifact", Why: "rolled back by zcp's in-place updater", At: at})
 		}
 	}
 	if len(in.Failed) == 2 && in.Failed[0].Component != loader.ComponentMate {
@@ -165,12 +162,6 @@ func BuildImport(o Old, newID func() string) Import {
 	}
 	if !o.PinUntil.IsZero() {
 		in.Pin = &loader.PinState{Reason: o.PinReason, Until: o.PinUntil.UTC().Format(time.RFC3339)}
-	}
-	for _, r := range o.Requests {
-		if r.Component != loader.ComponentMate && r.Component != loader.ComponentZCP {
-			continue
-		}
-		in.Requests = append(in.Requests, loader.Request{ID: newID(), Kind: loader.KindUpdate, Targets: map[string]string{r.Component: r.To}})
 	}
 	return in
 }
@@ -187,16 +178,23 @@ type Host struct {
 	ZCPLink string
 	Run     func(ctx context.Context, name string, args ...string) error
 	Log     func(string)
+	// Drain asks today's serving Mate to prove idle behind its admission barrier (its own drain, attended,
+	// a short deadline): nil once idle or when nothing answers (no Mate to drain). A refusal reopens the
+	// Mate and answers "busy: <blocker>…", so nothing changed.
+	Drain func(ctx context.Context) error
+	// Undrain reopens today's Mate after its drain said yes when the crossing stops before stopping it.
+	Undrain func(ctx context.Context) error
 	// ImportWait bounds the wait for the loader to fold import.json; zero is DefaultImportWait.
 	ImportWait time.Duration
 }
 
 // Cross runs the crossing's steps in order (loader design rev 7, Astra #8/#9): quiesce today's
-// updater, import once, install the loader (mate-boot install enables and wakes it), wait until the
-// loader has folded the import, and only then retire today's units, relink and wake. A failure before
-// the install leaves today's updater running; a failure after it leaves today's server enabled, so it
-// still starts at boot, and a later call resumes from what is on disk (state.json, import.json).
-func Cross(ctx context.Context, h Host, a Assets, old func() (Old, error), newID func() string) error {
+// updater, import once, drain and stop today's server, install the loader (mate-boot install enables
+// and wakes it; its first run starts the committed Mate), wait until the loader has folded the import,
+// and only then retire today's units, relink and wake. A busy Mate refuses the crossing with nothing
+// changed. A failure before the loader folded the import starts today's server and updater again, and a
+// later call resumes from what is on disk (state.json, import.json).
+func Cross(ctx context.Context, h Host, a Assets, old func() (Old, error)) error {
 	// A crossed container is imported once only (the loader deleted the folded import); the rest
 	// is idempotent and runs again, so a store whose loader/good went missing gets one back.
 	crossed := h.Store.Crossed()
@@ -209,16 +207,27 @@ func Cross(ctx context.Context, h Host, a Assets, old func() (Old, error), newID
 	}
 	if !crossed {
 		h.quiesce(ctx)
-		if err := h.writeImport(old, newID); err != nil {
+		if err := h.writeImport(old); err != nil {
 			h.resume(ctx)
 			return err
 		}
 	}
+	stopped, err := h.stopToday(ctx)
+	if err != nil {
+		if !crossed {
+			h.undoImport(ctx)
+		}
+		return err
+	}
 	if err := h.Run(ctx, boot, "install", "--from", h.StageDir); err != nil {
 		h.undoImport(ctx)
+		h.startToday(ctx, stopped)
 		return fmt.Errorf("cross: mate-boot install: %w", err)
 	}
 	if err := h.awaitImport(ctx); err != nil {
+		if !h.Store.Crossed() {
+			h.startToday(ctx, stopped)
+		}
 		return err
 	}
 	if err := h.retire(ctx); err != nil {
@@ -307,6 +316,40 @@ func Reinstall(ctx context.Context, h Host, a Assets) error {
 	return nil
 }
 
+// stopToday drains today's server when it runs and stops it once the drain said yes; true when it
+// stopped it. A server that does not run is left as it is (a crossed container's is masked already).
+func (h Host) stopToday(ctx context.Context) (bool, error) {
+	if h.Run(ctx, "systemctl", "is-active", "--quiet", TodayServer) != nil {
+		return false, nil //nolint:nilerr // is-active's non-zero exit: today's server does not run
+	}
+	if h.Drain == nil {
+		return false, errors.New("cross: no drain for today's server")
+	}
+	if err := h.Drain(ctx); err != nil {
+		return false, err
+	}
+	if err := h.Run(ctx, "systemctl", "stop", TodayServer); err != nil {
+		if h.Undrain != nil {
+			if uerr := h.Undrain(ctx); uerr != nil {
+				h.Log(fmt.Sprintf("reopen today's Mate: %v", uerr))
+			}
+		}
+		return false, fmt.Errorf("cross: stop %s: %w", TodayServer, err)
+	}
+	h.Log("today's server drained and stopped; the loader starts the committed Mate")
+	return true, nil
+}
+
+// startToday starts today's server again after the crossing stopped it and then stopped short.
+func (h Host) startToday(ctx context.Context, stopped bool) {
+	if !stopped {
+		return
+	}
+	if err := h.Run(ctx, "systemctl", "start", TodayServer); err != nil {
+		h.Log(fmt.Sprintf("systemctl start %s: %v", TodayServer, err))
+	}
+}
+
 func (h Host) quiesce(ctx context.Context) {
 	for _, u := range TodayTimers {
 		if err := h.Run(ctx, "systemctl", "stop", u); err != nil {
@@ -350,7 +393,7 @@ func (h Host) awaitImport(ctx context.Context) error {
 			}
 		}
 		if time.Now().After(deadline) {
-			return fmt.Errorf("cross: the loader has not folded import.json within %s; today's server stays enabled: run zcp cross-loader again (journalctl -u %s)", wait, loader.WakeUnit)
+			return fmt.Errorf("cross: the loader has not folded import.json within %s; today's server starts again: run zcp cross-loader again (journalctl -u %s)", wait, loader.WakeUnit)
 		}
 		select {
 		case <-ctx.Done():
@@ -385,7 +428,7 @@ func (h Host) stage(a Assets) (string, error) {
 
 // writeImport leaves import.json once: a file already there is the same crossing's, and the
 // loader folds it whole or not at all.
-func (h Host) writeImport(old func() (Old, error), newID func() string) error {
+func (h Host) writeImport(old func() (Old, error)) error {
 	path := h.Store.ImportPath()
 	if _, err := os.Stat(path); err == nil {
 		return nil
@@ -394,7 +437,7 @@ func (h Host) writeImport(old func() (Old, error), newID func() string) error {
 	if err != nil {
 		return fmt.Errorf("cross: read today's updater: %w", err)
 	}
-	body, err := json.Marshal(BuildImport(o, newID))
+	body, err := json.Marshal(BuildImport(o))
 	if err != nil {
 		return fmt.Errorf("cross: %w", err)
 	}
@@ -412,11 +455,7 @@ func (h Host) writeImport(old func() (Old, error), newID func() string) error {
 // so no later install can bring it back.
 func (h Host) retire(ctx context.Context) error {
 	for _, u := range RetiredUnits {
-		args := []string{"disable", "--now", u}
-		if u == keepRunning {
-			args = []string{"disable", u}
-		}
-		if err := h.Run(ctx, "systemctl", args...); err != nil {
+		if err := h.Run(ctx, "systemctl", "disable", "--now", u); err != nil {
 			h.Log(fmt.Sprintf("systemctl disable %s: %v (continuing)", u, err))
 		}
 		path := filepath.Join(h.UnitDir, u)
