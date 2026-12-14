@@ -374,7 +374,7 @@ func TestCross_CrossServe_FailedStartPointsBack(t *testing.T) {
 // witness: internal/crossing/crossing.go | 		if err := os.Chmod(path, info.Mode().Perm()|0o111); err != nil { → 		if err := os.Chmod(path, info.Mode().Perm()); err != nil {
 func TestExecBins_CrossBins_NpmBinExecutable(t *testing.T) {
 	t.Parallel()
-	for _, bin := range []string{`{"mate":"bin/mate"}`, `"./bin/mate"`} {
+	for _, bin := range []string{`{"mate":"bin/mate"}`, `"./bin/mate"`, `{"mate":"./dist/bin.mjs"}`} {
 		dir := t.TempDir()
 		if err := os.MkdirAll(filepath.Join(dir, "bin"), 0o755); err != nil {
 			t.Fatal(err)

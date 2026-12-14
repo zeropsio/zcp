@@ -47,9 +47,9 @@ var TodayTimers = []string{"zcp-update.timer", "zcp-mate-fuse.timer"}
 const DefaultImportWait = 3 * time.Minute
 
 // DefaultServeWait is how long the crossing waits for the loader's server to serve once it folded the
-// import: the loader drains today's server (a running turn is waited for, up to its deadline) and then
-// starts the committed Mate.
-const DefaultServeWait = 12 * time.Minute
+// import: the loader drains today's server and starts the committed Mate, so the Mate serves nothing
+// while it waits; a drain held by a running turn past it fails the crossing safely (run it again).
+const DefaultServeWait = 4 * time.Minute
 
 // importLook is how often the crossing looks whether the loader folded import.json.
 const importLook = 500 * time.Millisecond
@@ -560,8 +560,8 @@ func writeAtomic(path string, body []byte, mode os.FileMode) error {
 	return os.Rename(tmp.Name(), path)
 }
 
-// ExecBins sets the executable bits on the files a Mate package's package.json names as "bin" (a string
-// or a map), as npm's install does for its own link: today's npm tree keeps the package's bin/mate at
+// ExecBins sets the executable bits on the files in a Mate package's bin/ (the loader execs bin/mate)
+// and on those its package.json names as "bin" (a string or a map), as npm's install does for its link: today's npm tree keeps the package's bin/mate at
 // the mode the npm pack carried (0644), and the loader's import copies modes as they are (lead 12-14,
 // Skye: exit 126 at the loader's first start). A package with no package.json or no bin is left alone.
 func ExecBins(pkgDir string) error {
@@ -579,7 +579,13 @@ func ExecBins(pkgDir string) error {
 	if err := json.Unmarshal(raw, &p); err != nil {
 		return fmt.Errorf("%s/package.json: %w", pkgDir, err)
 	}
+	// bin/* first: the loader's gate execs package/bin/mate, a launcher package.json need not name.
 	var paths []string
+	if entries, err := os.ReadDir(filepath.Join(pkgDir, "bin")); err == nil {
+		for _, e := range entries {
+			paths = append(paths, filepath.Join("bin", e.Name()))
+		}
+	}
 	var one string
 	var many map[string]string
 	switch {
