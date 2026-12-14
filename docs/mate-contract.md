@@ -351,8 +351,16 @@ is folded today's server stays enabled, so a reboot still starts a Mate; running
 again resumes from what is on disk. A forced update pending in today's updater imports as an ordinary
 update; the operator forces it again with `zcp mate force` once the loader's handover waits on a busy Mate.
 
-An operator crosses a stage's Mates by running `sudo zcp cross-loader` on each (loader design rev 7 D1);
-no other entry point crosses. `sudo zcp cross-loader --reinstall` on a crossed container re-runs
+A Mate container crosses itself from this zcp, which has no in-place updater (Karel 12-14): the first
+verb it runs in an uncrossed Mate container with today's last-good (today's updater's `zcp mate reconcile`
+right after it commits this zcp, the old timers' `zcp update run` and `zcp mate fuse`, `zcp init` at a
+container start, a person's `zcp update`, `zcp mate update` or `zcp mate pin --end`) starts `zcp cross-loader
+run` in the transient unit `mate-cross` and does not wait for it; the person's verbs answer to run again once
+it ends. The crossing is the operator's, with the same refusals: one refused before install leaves today's
+server serving and its timers running, so the next of these verbs starts it again. A zcp without loader files
+that verify, or a container with no last-good, names the operator's crossing instead. An operator may still
+cross a Mate at once with `sudo zcp cross-loader` (loader design rev 7 D1).
+`sudo zcp cross-loader --reinstall` on a crossed container re-runs
 `mate-boot install --from` the carried files in the same transient unit (checked, idempotent, units
 rewritten, the serving slot untouched) and wakes the loader; on an uncrossed one it refuses.
 
