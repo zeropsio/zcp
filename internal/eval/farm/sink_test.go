@@ -44,8 +44,15 @@ func TestSinkClient_DefaultTransportAndReadsAreBounded(t *testing.T) {
 	defer srv.Close()
 
 	client := NewSinkClient(Config{URL: srv.URL, Bucket: "zcp-farm", Key: "key", Secret: "secret"})
-	if client.client == http.DefaultClient || client.client.Timeout <= 0 {
-		t.Fatalf("sink HTTP client has no independent finite timeout: client=%p timeout=%s", client.client, client.client.Timeout)
+	if client.client == http.DefaultClient {
+		t.Fatal("sink HTTP client is the process's default client")
+	}
+	if got := sinkRequestDeadline(0); got != sinkRequestTimeout {
+		t.Errorf("sinkRequestDeadline(0) = %s, want %s", got, sinkRequestTimeout)
+	}
+	// An 85 MB binary at 2 Mbit/s takes about 340 s.
+	if got := sinkRequestDeadline(85 << 20); got < 340*time.Second {
+		t.Errorf("sinkRequestDeadline(85 MiB) = %s, want at least 340s", got)
 	}
 	_, err := client.Get(context.Background(), "runs/r1/results/oversize.txt")
 	if err == nil || !strings.Contains(err.Error(), "exceeds 67108864 bytes") {

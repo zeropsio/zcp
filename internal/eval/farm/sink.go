@@ -26,9 +26,13 @@ var ErrObjectExists = fmt.Errorf("farm: object already exists")
 // on S3 (docs/spec-eval-farm.md §1: "AWS SigV4, region us-east-1, service
 // s3").
 const (
-	awsRegion           = "us-east-1"
-	awsService          = "s3"
-	sinkRequestTimeout  = 30 * time.Second
+	awsRegion          = "us-east-1"
+	awsService         = "s3"
+	sinkRequestTimeout = 30 * time.Second
+	// sinkMinUploadRate is the slowest uplink a request body is given time
+	// for (256 KiB/s, about 2 Mbit/s): a candidate or evaluator binary is
+	// about 85 MB, which a flat 30 s bound cut on a 21 Mbit/s uplink.
+	sinkMinUploadRate   = 256 << 10
 	sinkMaxResponseSize = 64 << 20
 	sinkMaxListSize     = 8 << 20
 )
@@ -102,16 +106,17 @@ type SinkClient struct {
 	now    func() time.Time
 }
 
-// NewSinkClient creates a SinkClient with its own finite request deadline.
-// Several CLI call sites intentionally use context.Background; the client
-// deadline keeps an unreachable object store from blocking them forever. Its
+// NewSinkClient creates a SinkClient whose every request carries its own
+// finite deadline (sinkRequestDeadline). Several CLI call sites intentionally
+// use context.Background; the deadline keeps an unreachable object store from
+// blocking them forever. Its
 // transport is its own (a clone of the default's settings): anything in the
 // process that closes http.DefaultTransport's idle connections — every
 // httptest.Server.Close does — would otherwise break a request that picked
 // one up at that moment, and the transport never retries a PUT, so a
 // conditional create would read as ambiguous.
 func NewSinkClient(cfg Config) *SinkClient {
-	return &SinkClient{cfg: cfg, client: &http.Client{Timeout: sinkRequestTimeout, Transport: ownTransport()}, now: time.Now}
+	return &SinkClient{cfg: cfg, client: &http.Client{Transport: ownTransport()}, now: time.Now}
 }
 
 // ownTransport is a transport of the sink's own with the default transport's
@@ -146,8 +151,10 @@ func (c *SinkClient) signAndDoWithHeaders(ctx context.Context, method, key, rawQ
 	if rawQuery != "" {
 		rawURL += "?" + rawQuery
 	}
+	ctx, cancel := context.WithTimeout(ctx, sinkRequestDeadline(len(body)))
 	req, err := http.NewRequestWithContext(ctx, method, rawURL, bytes.NewReader(body))
 	if err != nil {
+		cancel()
 		return nil, fmt.Errorf("farm: build request: %w", err)
 	}
 
@@ -182,9 +189,30 @@ func (c *SinkClient) signAndDoWithHeaders(ctx context.Context, method, key, rawQ
 
 	resp, err := c.client.Do(req)
 	if err != nil {
+		cancel()
 		return nil, fmt.Errorf("farm: %s %s: %w", method, rawURL, err)
 	}
+	resp.Body = cancelOnClose{ReadCloser: resp.Body, cancel: cancel}
 	return resp, nil
+}
+
+// sinkRequestDeadline bounds one request, its response body's read included:
+// sinkRequestTimeout plus the time the body takes at sinkMinUploadRate.
+func sinkRequestDeadline(bodyLen int) time.Duration {
+	return sinkRequestTimeout + time.Duration(bodyLen)*time.Second/sinkMinUploadRate
+}
+
+// cancelOnClose ends a request's deadline context when its caller closes the
+// response body, so the deadline still covers reading that body.
+type cancelOnClose struct {
+	io.ReadCloser
+	cancel context.CancelFunc
+}
+
+func (b cancelOnClose) Close() error {
+	err := b.ReadCloser.Close()
+	b.cancel()
+	return err
 }
 
 // sinkAttempts and sinkRetryBackoff bound signAndDoRetrying below: the
