@@ -355,7 +355,7 @@ func TestBuildImport_CrossBare_TagsLoseTheirV(t *testing.T) {
 }
 
 // witness: internal/crossing/crossing.go | 			return fmt.Errorf("cross: the loader's server has not served within %s (a hang); the crossing failed and today's server starts again (journalctl -u mate-server@a -u %s)", wait, loader.WakeUnit) → 			return nil
-func TestCross_CrossServe_HangPointsBack(t *testing.T) {
+func TestCross_CrossHang_StartHangPointsBack(t *testing.T) {
 	w := newWorld(t)
 	w.noServe = true
 	w.fail = "systemctl is-failed" // no slot failed: the start hangs
