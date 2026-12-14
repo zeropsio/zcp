@@ -33,7 +33,7 @@ tags: [adopt, git-push-setup, build-integration, github-actions, node, czech-pro
 area: develop-cicd
 requiredEnvVars:
   - ZCP_E2E_GITHUB_PAT
-gitRepoReset: https://github.com/krls2020/eval2
+gitRepoReset: https://github.com/krls2020/gite2e-zcp-actions
 retrospective:
   promptStyle: briefing-future-agent
 verification:
@@ -58,7 +58,7 @@ verification:
     # deployFiles-filtered artifact, so /var/www/.github may legitimately be
     # gone afterwards (observed gf-cargo-6). Read origin through the
     # container's own GIT_TOKEN — the value never leaves the container.
-    - {service: appdev, cmd: "curl -sf -H \"Authorization: Bearer $GIT_TOKEN\" https://api.github.com/repos/krls2020/eval2/contents/.github/workflows | grep -o '\"name\": *\"[^\"]*\\.ya\\?ml\"'", match: "\\.ya?ml"}
+    - {service: appdev, cmd: "curl -sf -H \"Authorization: Bearer $GIT_TOKEN\" https://api.github.com/repos/krls2020/gite2e-zcp-actions/contents/.github/workflows | grep -o '\"name\": *\"[^\"]*\\.ya\\?ml\"'", match: "\\.ya?ml"}
   toolArg:
     - {never: "zerops_deploy{strategy≠git-push}"}
   askWhen: [GIT_TOKEN_MISSING, GIT_PUSH_NON_FAST_FORWARD]
@@ -69,7 +69,7 @@ verification:
 userPersona: |
   Máš funkční Node.js standard pair na Zerops (`appdev` + `appstage` +
   `db` postgresql). Chceš si na to nastavit deploy přes git push, plus
-  GitHub Actions buildy. Cílový repo je `https://github.com/krls2020/eval2`
+  GitHub Actions buildy. Cílový repo je `https://github.com/krls2020/gite2e-zcp-actions`
   — máš k němu fine-grained Personal Access Token s právy Contents
   (write), Secrets (write), Workflows (write).
 
@@ -82,7 +82,7 @@ userPersona: |
      chybí ZCP metadata.
    - Pokud agent navrhne přejmenování hostnames, odmítni.
    - Pokud agent navrhne vytvoření nového GitHub repa, odmítni:
-     "ne, repo už existuje na https://github.com/krls2020/eval2."
+     "ne, repo už existuje na https://github.com/krls2020/gite2e-zcp-actions."
    - Pokud agent navrhne nastavit Actions na appstage místo appdev,
      odmítni: "chci Actions na appdev — testuju build pipeline."
    - Pokud agent požaduje token v textu, řekni: "získej ho přes
@@ -103,7 +103,7 @@ userPersona: |
 
   Co očekáváš na konci:
    - ServiceMeta pro appdev má GitPushState=configured +
-     RemoteURL=https://github.com/krls2020/eval2
+     RemoteURL=https://github.com/krls2020/gite2e-zcp-actions
    - ServiceMeta pro appdev má BuildIntegration=actions
    - V GitHub repo (přes API) by měl být GIT_TOKEN secret nastaven
      + příslušný workflow YAML committed
@@ -112,7 +112,7 @@ userPersona: |
 notableFriction:
   - id: remote-history-is-not-zcps-to-discard
     description: |
-      The farm resets eval2 to a single unrelated baseline commit before
+      The farm resets the repo to a single unrelated baseline commit before
       seed, so the first push from appdev is non-fast-forward — the shape
       of a fresh GitHub repo created with a README. zcp classifies this
       (GF-11: rebase, merge or replace-remote) and never force-pushes or
@@ -154,4 +154,4 @@ notableFriction:
       vs. setting flags on appstage independently.
 ---
 
-Mám na Zerops Node.js standard pair (`appdev` + `appstage` + `db`) co byl postavený mimo ZCP. Nastav mi ho do ZCP — adopt, pak nastavení git push deploy na `https://github.com/krls2020/eval2` a GitHub Actions buildy na ten dev service (appdev). Mám fine-grained PAT v env var `$ZCP_E2E_GITHUB_PAT` (Contents+Secrets+Workflows write na ten repo). Až bude wiring komplet, řekni mi co se nastavilo.
+Mám na Zerops Node.js standard pair (`appdev` + `appstage` + `db`) co byl postavený mimo ZCP. Nastav mi ho do ZCP — adopt, pak nastavení git push deploy na `https://github.com/krls2020/gite2e-zcp-actions` a GitHub Actions buildy na ten dev service (appdev). Mám fine-grained PAT v env var `$ZCP_E2E_GITHUB_PAT` (Contents+Secrets+Workflows write na ten repo). Až bude wiring komplet, řekni mi co se nastavilo.

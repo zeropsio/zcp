@@ -738,7 +738,7 @@ Two more top-level scenario frontmatter fields, both preparation-shaped
 
 ```yaml
 requiredEnvVars: [ZCP_E2E_GITHUB_PAT]             # controller/runner preparation gate (FM-63)
-gitRepoReset: https://github.com/<test account>/eval2   # shared-repo reset + one-lane-per-repo serialization (FM-67)
+gitRepoReset: https://github.com/<test account>/gite2e-…  # shared-repo reset + one-lane-per-repo serialization (FM-67)
 gitRepoCreate: <test account>                     # fresh empty repo per run, no serialization lane; exposes {{gitRepoURL}} (FM-67 sibling)
 ```
 
