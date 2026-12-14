@@ -3,17 +3,18 @@
 #
 # Unreleased mate work ships nothing while it is built: the modified zcp binary
 # and the forked mate server are copied into the target container over VPN +
-# ssh and handed to zcp's in-place updater, the one owner of which build runs
-# (docs/spec-mate.md §2.1a): every mode first places the dev pin, then
-# `zcp update <binary>` / `zcp mate update <tarball>` place the build and
-# request it, and the updater drains, reloads, judges and commits it. The build
-# stays while the pin is active; once it ends the updater's next run replaces it
-# with the newest release. A redeploy replaces the container and loses both.
+# ssh and handed to its release loader, the one owner of which build runs
+# (docs/mate-contract.md, The release loader): every mode first places the dev
+# pin, then `zcp update --wait <binary>` / `zcp mate update --wait <tarball>`
+# write a dev request and wait for the loader's receipt, after its drain and
+# start. The build stays while the pin is active; once it ends the loader
+# replaces it with the newest release. A redeploy replaces the container and
+# loses both. The container must be crossed to the loader.
 #
 # Usage:
 #   ./eval/scripts/mate-dev-push.sh          # zcp (default)
-#   ./eval/scripts/mate-dev-push.sh zcp      # build zcp → zcp update <binary> → wait for the commit
-#   ./eval/scripts/mate-dev-push.sh mate     # build fork → pack → zcp mate update <tarball> → wait for the commit
+#   ./eval/scripts/mate-dev-push.sh zcp      # build zcp → zcp update --wait <binary> → the loader's receipt
+#   ./eval/scripts/mate-dev-push.sh mate     # build fork → pack → zcp mate update --wait <tarball> → the loader's receipt
 #   ./eval/scripts/mate-dev-push.sh all      # both
 #
 # Environment:
@@ -25,7 +26,6 @@
 #                     needed when static package version is below zcp's runtime floor
 #   MATE_PREFIX         npm prefix on the container mate lives under (default:
 #                     /home/zerops/.zcp/mate); a node-pty prebuild is taken from it
-#   MATE_COMMIT_WAIT    seconds to wait for the updater's commit (default: 600)
 #   MATE_SKIP_WEB=1     reuse apps/web/dist instead of rebuilding the web client
 #   MATE_BASE_PATH      public path prefix baked into the web bundle (default: /mate,
 #                     what a release bakes in per spec-mate C-6; empty = root-served)
@@ -43,7 +43,6 @@ PROJECT_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
 REMOTE_HOST="${EVAL_REMOTE_HOST:-zcp}"
 MATE_REPO="${MATE_REPO:-$(cd "$PROJECT_DIR/.." && pwd)/z3}"
 MATE_PREFIX="${MATE_PREFIX:-/home/zerops/.zcp/mate}"
-COMMIT_WAIT="${MATE_COMMIT_WAIT:-600}"
 WHAT="${1:-zcp}"
 
 # Container host keys rotate on every recreate: unchecked unless EVAL_SSH_OPTS
@@ -86,27 +85,23 @@ node_pty_prebuild() {
   echo "$cache"
 }
 
-# hand_over copies a build to the container and hands it to the updater: `zcp $1 <path>` places
-# it under the pinned version it reads and requests it, and shows zcp's answer.
+# hand_over copies a build to the container and hands it to the loader: `zcp $1 --wait <path>`
+# writes a dev request for it and waits for the receipt (exit 0 committed), so the file stays until
+# the loader took it; it shows zcp's answer.
 hand_over() {
   local verb="$1" artifact="$2" tmp out
   tmp="$(remote 'mktemp /tmp/mate-dev-push.XXXXXX')"
   [[ "$tmp" =~ ^/tmp/mate-dev-push\.[A-Za-z0-9]+$ ]] || { echo "invalid upload path: $tmp" >&2; exit 1; }
   scp "${SSH_OPTS[@]}" "$artifact" "$REMOTE_HOST:$tmp" >&2
-  out="$(remote "chmod 0755 $(shell_quote "$tmp") && $verb $(shell_quote "$tmp"); rc=\$?; rm -f $(shell_quote "$tmp"); exit \$rc")" || { echo "$verb failed: $out" >&2; exit 1; }
+  out="$(remote "chmod 0755 $(shell_quote "$tmp") && $verb --wait $(shell_quote "$tmp"); rc=\$?; rm -f $(shell_quote "$tmp"); exit \$rc")" || { echo "$verb failed: $out" >&2; exit 1; }
   echo "$out" >&2
 }
 
-# wait_for runs $2 on the container until it prints $1 or COMMIT_WAIT seconds pass: the updater
-# commits a requested build after its drain, reload and judgement.
-wait_for() {
-  local want="$1" probe="$2" got="" end=$((SECONDS + COMMIT_WAIT))
-  while [ $SECONDS -lt $end ]; do
-    got="$(remote "$probe" 2>/dev/null || true)"
-    [ "$got" = "$want" ] && { echo "==> committed: $want"; return; }
-    sleep 5
-  done
-  echo "the updater did not commit $want within ${COMMIT_WAIT}s (runs: $got); read zcp mate status and journalctl -u zcp-update" >&2
+# require_crossed refuses a container the release loader does not own yet: only the loader takes a
+# dev build, and the zcp a container not crossed runs has no updater that would.
+require_crossed() {
+  remote 'test -e /var/lib/mate-loader/state.json' && return
+  echo "$REMOTE_HOST is not crossed to the release loader; cross it first (sudo zcp cross-loader), then push again" >&2
   exit 1
 }
 
@@ -117,7 +112,6 @@ push_zcp() {
   version="$(git -C "$PROJECT_DIR" describe --tags --always --dirty)-dev.$(git -C "$PROJECT_DIR" rev-parse --short HEAD)"
   (cd "$PROJECT_DIR" && make linux-amd VERSION="$version")
   hand_over "zcp update" "$PROJECT_DIR/builds/zcp-linux-amd64"
-  wait_for "$version" "readlink ~/.zcp/zcp/last-good | sed 's|^versions/||'"
 }
 
 push_mate() {
@@ -181,19 +175,17 @@ NODE
   tarball="$(ls "$MATE_REPO"/builds/mate/*.tgz | head -n 1)"
   echo "==> Tarball: $tarball ($(du -h "$tarball" | cut -f1))"
   # A Mate that declares no mate.contract is one the release loader never starts: an uncrossed Mate
-  # container cannot cross with it, and the zcp without an in-place updater would never replace it.
+  # container cannot cross with it.
   if ! tar -xzOf "$tarball" package/package.json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.exit((JSON.parse(s).mate?.contract ?? 0) >= 1 ? 0 : 1))'; then
     echo "$tarball declares no mate.contract (package/package.json): rebase the Mate onto a release that declares one; nothing was pushed" >&2
     exit 1
   fi
 
   hand_over "zcp mate update" "$tarball"
-  wait_for "$version" "readlink '$MATE_PREFIX/last-good' | sed 's|^versions/||'"
 }
 
-# The dev pin goes in before any build lands: without it `zcp update <binary>`
-# and `zcp mate update <tarball>` refuse, and the updater replaces a dev build
-# with the newest release at its next run.
+# The dev pin goes in before any build lands: without it the loader replaces a
+# dev build with the newest release.
 place_pin() {
   local pin="${MATE_DEV_PIN:-24h}" reason="${MATE_DEV_PIN_REASON:-}"
   if [ -z "$reason" ]; then
@@ -219,10 +211,11 @@ shell_quote() {
 }
 
 case "$WHAT" in
-  zcp) place_pin; push_zcp ;;
+  zcp) require_crossed; place_pin; push_zcp ;;
   mate|all)
     # Reject an unsupported base before even the zcp half of an all push.
     version="$(node "$SCRIPT_DIR/mate-dev-version.mjs" "$MATE_REPO")"
+    require_crossed
     place_pin
     if [ "$WHAT" = "all" ]; then push_zcp; fi
     push_mate "$version"

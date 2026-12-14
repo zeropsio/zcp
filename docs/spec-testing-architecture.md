@@ -196,7 +196,7 @@ lines, and runs T1 as a blocking job; it runs no other test. Every other test
 suite runs in the `Tests` workflow (`.github/workflows/tests.yml`) after each
 push to `main` and on dispatch; it blocks no landing or release, and a red run
 is fixed forward.
-Decision: T1 runs whole in the gate and in every CI run and blocks; every other test suite runs after each push to `main` and blocks nothing (d_49d930af).
+Decision: T1 runs whole in the gate and in every CI run and blocks; every other test suite runs after each push to `main` and blocks nothing.
 
 CI's witness check covers every commit no earlier CI run of the same branch
 proved: its range starts at the newest first-parent ancestor whose `witness` job

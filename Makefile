@@ -33,7 +33,7 @@ setup: ## Bootstrap development environment (install all tools)
 check-changed: ## Run witness lines and native lint of affected packages (staged diff)
 	./scripts/check-changed.sh
 
-test: ## Manually run all tests (only on explicit request; CI runs none)
+test: ## Run all tests (the Tests workflow runs them after each push to main)
 	go test ./... -count=1
 
 test-short: ## Manually run all packages in short mode
@@ -217,7 +217,7 @@ e2e-zcp-deploy: e2e-deploy ## Run deploy E2E tests on $(ZCP_HOST) (~10 min)
 		-test.run 'TestE2E_Deploy|TestE2E_FailureClassification|TestE2E_DeployPrepare' \
 		-test.v -test.timeout 900s"
 
-zcp-dev-deploy: ## Hand the locally-built zcp to $(ZCP_HOST)'s updater under a dev pin (dev loop — no release; VPN up first)
+zcp-dev-deploy: ## Hand the locally-built zcp to $(ZCP_HOST)'s release loader as a dev request under a dev pin (dev loop — no release; crossed container; VPN up first)
 	@EVAL_REMOTE_HOST=$(ZCP_HOST) ./eval/scripts/mate-dev-push.sh zcp
 
 # Full welcome auth-bridge loop against a REAL code-server (this container or
