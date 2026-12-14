@@ -26,8 +26,9 @@ const (
 	crossReinstallVerb = "reinstall"
 )
 
-// crossTimeout bounds one crossing: mate-boot install and the unit changes.
-const crossTimeout = 10 * time.Minute
+// crossTimeout bounds one crossing: the drain of today's Mate (crossDrainDeadline), then mate-boot
+// install and the unit changes.
+const crossTimeout = 20 * time.Minute
 
 // runCrossLoader is `zcp cross-loader`: it hands the crossing to a transient unit, outside every unit
 // the crossing retires (section 20.1 rule 2), and waits for it. `zcp cross-loader run` is that unit's
@@ -195,8 +196,10 @@ func oldUpdater(store update.Store, now time.Time, self string) (crossing.Old, e
 }
 
 // crossDrainDeadline is how long the crossing's drain waits for today's Mate to turn idle: a running
-// turn longer than this refuses the crossing (busy, nothing changed), and the operator runs it again.
-const crossDrainDeadline = time.Minute
+// turn longer than this refuses the crossing (busy, nothing changed), and the next verb runs it again.
+// Today's Mate takes no other bound: its drain route accepts deadlineMs 600000 only and answers any
+// other HTTP 400 (z3 mateUpdateHttp.ts DrainInput), which refused every crossing as busy (env-3 12-14).
+const crossDrainDeadline = 10 * time.Minute
 
 // drainToday is the crossing's drain of today's server (Host.Drain): attended, as an operator's act, on the
 // committed version. Nothing answering is no Mate to drain; a refusal reopens the Mate and names why.

@@ -133,3 +133,17 @@ func TestOldUpdater_LcrossSelf_OtherLastGoodRefused(t *testing.T) {
 		t.Fatalf("err %v, want a refusal: last-good is not the crossing zcp", err)
 	}
 }
+
+// The crossing's drain gives today's Mate the one bound its drain route takes (z3 mateUpdateHttp.ts
+// DrainInput, deadlineMs: Schema.Literal(600000)): any other was HTTP 400, every crossing busy (env-3
+// 12-14); and the crossing's unit outlives that drain.
+// witness: cmd/zcp/cross_loader.go | const crossDrainDeadline = 10 * time.Minute → const crossDrainDeadline = time.Minute
+func TestDrainToday_LcrossDrain_DeadlineTodaysMateTakes(t *testing.T) {
+	t.Parallel()
+	if crossDrainDeadline != 600000*time.Millisecond {
+		t.Fatalf("crossDrainDeadline = %s; today's Mate takes deadlineMs 600000 only", crossDrainDeadline)
+	}
+	if crossTimeout <= crossDrainDeadline {
+		t.Fatalf("crossTimeout %s does not outlive the drain %s", crossTimeout, crossDrainDeadline)
+	}
+}
