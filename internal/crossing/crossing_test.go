@@ -372,7 +372,20 @@ func TestCross_CrossHang_StartHangPointsBack(t *testing.T) {
 func TestCross_CrossServe_FailedStartPointsBack(t *testing.T) {
 	w := newWorld(t)
 	w.noServe = true
+	unit := filepath.Join(w.host.UnitDir, "mate-loader-wake.service")
+	if err := os.MkdirAll(w.host.UnitDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(unit, []byte("[Unit]\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	err := Cross(context.Background(), w.host, carriedAssets(t), noOld, seq())
+	if _, serr := os.Stat(unit); serr == nil {
+		t.Error("the loader's wake unit file left in place: today's zcp wakes the loader again")
+	}
+	if index(w.cmds, "systemctl stop zcp-work.service") < 0 {
+		t.Errorf("commands %v: zcp-work not stopped after the loader (it holds the HQ state lock)", w.cmds)
+	}
 	if err == nil || !strings.Contains(err.Error(), "failed its first start") {
 		t.Fatalf("err %v, want the crossing failed at once on the loader's failed first start", err)
 	}

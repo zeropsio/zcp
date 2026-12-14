@@ -386,6 +386,13 @@ func (h Host) awaitImport(ctx context.Context) error {
 var LoaderUnits = []string{
 	"mate-loader.timer", "mate-loader-inbox.path", "mate-loader.service", "mate-loader-wake.service",
 	"mate-server@a.service", "mate-server@b.service", "mate-socket-hold.service", "mate-server.socket",
+	"zcp-work.service",
+}
+
+// LoaderUnitFiles are the unit files mate-boot install writes into UnitDir.
+var LoaderUnitFiles = []string{
+	"mate-loader.timer", "mate-loader-inbox.path", "mate-loader.service", "mate-loader-wake.service",
+	"mate-server@.service", "mate-socket-hold.service", "mate-server.socket", "zcp-work.service",
 }
 
 // slotUnits are the loader's server units; a failed one is the loader's gate refusing its first start.
@@ -425,18 +432,34 @@ func (h Host) awaitServing(ctx context.Context) error {
 // goes aside (zcp defers a start to the loader while it is there), so the next zcp cross-loader imports
 // again.
 func (h Host) pointBack(ctx context.Context) {
+	stamp := time.Now().UTC().Format("20060102T150405Z")
 	for _, u := range LoaderUnits {
 		if err := h.Run(ctx, "systemctl", "disable", "--now", u); err != nil {
 			h.Log(fmt.Sprintf("systemctl disable --now %s: %v (continuing)", u, err))
 		}
 	}
-	_ = h.Run(ctx, "systemctl", append([]string{"reset-failed"}, slotUnits...)...)
-	// zcp hands a start of today's server to the loader while state.json says the loader owns the
-	// container (Kara 12-14: zerops@mate started and stopped at once), so the ownership goes aside.
-	aside := h.Store.StatePath() + ".failed-" + time.Now().UTC().Format("20060102T150405Z")
-	if err := os.Rename(h.Store.StatePath(), aside); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		h.Log(fmt.Sprintf("move %s aside: %v (today's server may defer to the loader)", h.Store.StatePath(), err))
+	// zcp-work starts once the loader stops ("held until the loader releases it") and holds the HQ
+	// state lock today's server waits for (Kara 12-14): stopped again after everything else.
+	_ = h.Run(ctx, "systemctl", "stop", "zcp-work.service")
+	// A wake from today's zcp starts static units whatever their enablement, and each loader run
+	// writes state.json again from record.json: the unit files and both go aside, so nothing starts
+	// the loader and zcp no longer hands today's server to it. The next crossing installs and imports again.
+	aside := filepath.Join(h.Store.Dir, "units.failed-"+stamp)
+	if err := os.MkdirAll(aside, 0o755); err != nil {
+		h.Log(fmt.Sprintf("mkdir %s: %v", aside, err))
 	}
+	for _, f := range LoaderUnitFiles {
+		if err := os.Rename(filepath.Join(h.UnitDir, f), filepath.Join(aside, f)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			h.Log(fmt.Sprintf("move %s aside: %v", f, err))
+		}
+	}
+	_ = h.Run(ctx, "systemctl", "daemon-reload")
+	for _, f := range []string{h.Store.StatePath(), filepath.Join(h.Store.Dir, "record.json")} {
+		if err := os.Rename(f, f+".failed-"+stamp); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			h.Log(fmt.Sprintf("move %s aside: %v (today's server may defer to the loader)", f, err))
+		}
+	}
+	_ = h.Run(ctx, "systemctl", "reset-failed")
 	if err := h.Run(ctx, "systemctl", "start", keepRunning); err != nil {
 		h.Log(fmt.Sprintf("systemctl start %s: %v", keepRunning, err))
 	}
