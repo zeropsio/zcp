@@ -106,13 +106,6 @@ func handleCloseChange(
 	callCtx, cancel := context.WithTimeout(ctx, hqCallTimeout)
 	closed, err := hqc.CloseChange(callCtx, pick.Number)
 	cancel()
-	if closed.StateRev > 0 {
-		if recordErr := recordHQChange(stateDir, target.AppID, []string{target.Repo}, pick.Number, pick.Branch, pick.Title, workflow.HQChangeFromState, closed.StateRev); recordErr != nil {
-			return convertError(platform.NewPlatformError(platform.ErrAPIError,
-				fmt.Sprintf("HQ committed a write for %s in %q, but zcp could not record it (%v).", pick.Name, target.Repo, recordErr),
-				"Restore access to the local state directory. HQ holds the entry: the next read of the Mate's state reports it."), WithRecoveryStatus()), nil, nil
-		}
-	}
 	if refusal := accessRefusal(err); refusal != "" {
 		result.Message = closeAccessRefusedWords(refusal)
 		return jsonResult(result), nil, nil
@@ -126,19 +119,14 @@ func handleCloseChange(
 		result.Message = personClosesWords(pick.Name, target.Branch, result.PullRequestURL, fmt.Sprintf("HQ refused this Mate the close (%s)", hqRefusalWords(refused)))
 		return jsonResult(result), nil, nil
 	case err != nil:
-		words := fmt.Sprintf("HQ did not close %s in %q (%v).", pick.Name, target.Repo, err)
-		if closed.StateRev > 0 {
-			words = fmt.Sprintf("Whether %s in %q closed is unknown. HQ committed a write but did not confirm its answer (%v).", pick.Name, target.Repo, err)
-		}
 		return convertError(causedError(err, platform.ErrAPIError,
-			words,
+			fmt.Sprintf("HQ did not close %s in %q (%v).", pick.Name, target.Repo, err),
 			`Call zerops_workflow action="close-change" again. The branch is kept.`), WithRecoveryStatus()), nil, nil
 	}
 	if err := workflow.UpsertHQChange(stateDir, target.AppID, pick.Number, func(c *workflow.HQChange, existed bool) error {
 		if !existed {
 			c.Repos, c.Branch, c.Title, c.Source = []string{target.Repo}, pick.Branch, pick.Title, workflow.HQChangeFromState
 		}
-		c.StateRev = max(c.StateRev, closed.StateRev)
 		c.Told = &workflow.HQChangeTold{State: hq.ChangeClosed}
 		return nil
 	}); err != nil {

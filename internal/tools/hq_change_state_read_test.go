@@ -68,7 +68,6 @@ func TestOpenBoundTask_HCTaskRead_AsksOnlyForAKnownOpenChange(t *testing.T) {
 					t.Fatalf("request %s %s %+v", req.Method, req.URL.Path, asked)
 				}
 				reply := previewTestAnswer(`{"created":false,"change":{"number":7,"branch":"fix"}}`)
-				reply.Header.Set("Mate-State-Rev", "8")
 				return reply, nil
 			})
 			got, err := openBoundTask(t.Context(), identity, doer, t.TempDir(), ops.LeaseTargetInfo{

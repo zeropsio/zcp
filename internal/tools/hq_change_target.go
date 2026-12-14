@@ -412,7 +412,7 @@ func (t changeTarget) openCandidates(state *hq.MateState, ledger []workflow.HQCh
 	}
 	var out []changePick
 	for _, c := range ledger {
-		if c.AppID != t.AppID || !c.Touches(t.Repo) || (state != nil && state.Rev() >= c.StateRev) {
+		if c.AppID != t.AppID || !c.Touches(t.Repo) || state != nil {
 			continue
 		}
 		if c.Told == nil || c.Told.State != hq.ChangeClosed {
@@ -433,9 +433,6 @@ func (t changeTarget) openCandidates(state *hq.MateState, ledger []workflow.HQCh
 		}
 		for _, c := range changes {
 			if !hq.ChangeIsOpen(c.State) {
-				continue
-			}
-			if k := kept(c.Number); k != nil && state.Rev() < k.StateRev {
 				continue
 			}
 			pick := changePick{Number: c.Number, Branch: strings.TrimPrefix(c.Branch, "refs/heads/"), Name: mateChangeName(c), InState: true, Handed: c.Handed}

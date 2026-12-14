@@ -38,8 +38,8 @@ func TestPoolMigrateWorkBranch_TheLedgersOneChangeOfTheRepository(t *testing.T) 
 
 // TestLearnChangeLanding_ReadsAMissingChangeByTheStatesWindow: a change the
 // ledger keeps that a current Mate state no longer lists settled beyond its
-// window. A state older than the write leaves the ledger alone.
-// witness: internal/tools/hq_change.go | if state.Rev() < c.StateRev { → if state.Rev() <= c.StateRev {
+// window.
+// witness: internal/tools/hq_change.go | return changeUnlisted, nil → return changeUnknown, nil
 func TestLearnChangeLanding_ReadsAMissingChangeByTheStatesWindow(t *testing.T) {
 	t.Parallel()
 	app := labApp
@@ -52,16 +52,14 @@ func TestLearnChangeLanding_ReadsAMissingChangeByTheStatesWindow(t *testing.T) {
 		state     hq.MateState
 		wantWords string // "" nothing said
 		wantKept  bool
-		writeRev  int64
 	}{
-		{name: "a state older than the write", state: hq.NewMateState(hq.MateFacts{Rev: 9, AppID: &app, Changes: settled}), writeRev: 10, wantKept: true},
-		{name: "settled beyond the list", state: hq.NewMateState(hq.MateFacts{Rev: 10, AppID: &app, Changes: settled}), writeRev: 10, wantWords: "no longer open"},
+		{name: "settled beyond the list", state: hq.NewMateState(hq.MateFacts{Rev: 10, AppID: &app, Changes: settled}), wantWords: "no longer open"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			stateDir := t.TempDir()
-			c := workflow.HQChange{AppID: labApp, Repos: []string{"appsdev"}, Number: 2, Branch: "pool-previews", StateRev: tt.writeRev}
+			c := workflow.HQChange{AppID: labApp, Repos: []string{"appsdev"}, Number: 2, Branch: "pool-previews"}
 			if err := workflow.RecordHQChange(stateDir, c); err != nil {
 				t.Fatal(err)
 			}

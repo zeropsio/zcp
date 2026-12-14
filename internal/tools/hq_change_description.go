@@ -422,7 +422,7 @@ func handoverOrigin(origin hq.PreviewBuildOrigin) bool {
 	return origin == hq.PreviewBuildAccept || origin == hq.PreviewBuildDescribe
 }
 
-func descriptionOutcome(hqc hq.Client, ref changeRef, writeRev int64) *hq.MateChange {
+func descriptionOutcome(hqc hq.Client, ref changeRef) *hq.MateChange {
 	read := hqc.ReadMate(hq.MatePartChanges)
 	app, err := read.App()
 	if err != nil || app == nil || *app != ref.AppID {
@@ -432,7 +432,7 @@ func descriptionOutcome(hqc hq.Client, ref changeRef, writeRev int64) *hq.MateCh
 	if err != nil {
 		return nil
 	}
-	_, change := outcomeOf(state, workflow.HQChange{AppID: ref.AppID, Repos: []string{ref.Repo}, Number: ref.Number, StateRev: writeRev})
+	_, change := outcomeOf(state, workflow.HQChange{AppID: ref.AppID, Repos: []string{ref.Repo}, Number: ref.Number})
 	return change
 }
 
@@ -608,7 +608,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	keepErr := keepChangeDescription(stateDir, ref, pick, text, title, workcopy.head)
 
 	url := hqc.ChangeURL(target.AppID, number)
-	answered, err := putChangeDescription(ctx, hqc, stateDir, ref, text, title, workcopy.head, heads)
+	_, err = putChangeDescription(ctx, hqc, stateDir, ref, text, title, workcopy.head, heads)
 	if err != nil {
 		result := changeDescriptionResult{Service: service, Parts: parts, PullRequest: number, PullRequestURL: url, Kept: true}
 		readStep := func() workflow.EditStep {
@@ -627,7 +627,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	}
 	var heard *hq.MateChange
 	if rt.MateEnabled && (current == nil || current.Number != number || current.Heads()[target.Repo] != workcopy.head || step.Action == workflow.EditAccepting || step.Action == workflow.EditChecking) {
-		heard = descriptionOutcome(hqc, ref, answered.StateRev)
+		heard = descriptionOutcome(hqc, ref)
 	}
 	result.handover(target.Repo, workcopy.head, step, current, heard, func() []topology.DevServerState {
 		return readDraftServers(ctx, deps, copies)
@@ -931,11 +931,6 @@ func putChangeDescription(ctx context.Context, hqc hq.Client, stateDir string, r
 	}
 	edit := descriptionEdit(body, title, heads)
 	change, err := hqc.EditChange(ctx, ref.Number, edit)
-	if change.StateRev > 0 {
-		if recordErr := rememberChangeRevision(stateDir, ref, change.StateRev); recordErr != nil {
-			return hq.Change{}, fmt.Errorf("record HQ's write after edit: %w", recordErr)
-		}
-	}
 	if err != nil {
 		return hq.Change{}, err
 	}
@@ -1009,11 +1004,6 @@ func changeBody(ctx context.Context, hqc hq.Client, stateDir string, ref changeR
 			callCtx, cancel := context.WithTimeout(ctx, hqCallTimeout)
 			kept, err := hqc.Attach(callCtx, ref.Number, png)
 			cancel()
-			if kept.StateRev > 0 {
-				if recordErr := rememberChangeRevision(stateDir, ref, kept.StateRev); recordErr != nil {
-					return "", fmt.Errorf("record HQ's write after attachment: %w", recordErr)
-				}
-			}
 			var refused *hq.RefusedError
 			if errors.As(err, &refused) && pictureRefused(refused) {
 				return "", fmt.Errorf("%w: HQ refused %s (%s)", errCannotAttach, id, hqRefusalWords(refused))

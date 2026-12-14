@@ -659,9 +659,7 @@ func TestDescribeChange_HCRepairHead_DescribesOnlyTheRequestedPushedRepair(t *te
 					}
 					// The dev service can switch to other work once HQ has saved the words.
 					branch = "next-work"
-					answer := previewTestAnswer(hqtest.Change(t, "edit.described"))
-					answer.Header = http.Header{"Mate-State-Rev": {"2"}}
-					return answer, nil
+					return previewTestAnswer(hqtest.Change(t, "edit.described")), nil
 				case "GET /api/mate/changes":
 					return previewTestAnswer(`{"change":` + ready + `}`), nil
 				default:

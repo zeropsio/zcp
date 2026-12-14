@@ -109,14 +109,12 @@ func TestDescribe_HCShoot_PicturesTheNamedPagesWhereTheDraftRuns(t *testing.T) {
 					}
 					attachments = append(attachments, data)
 					answer := previewTestAnswer(`{"id":"att-1","path":"` + picturePath + `"}`)
-					answer.Header.Set("Mate-State-Rev", "3")
 					return answer, nil
 				case "PATCH /api/mate/changes/7":
 					if err := json.NewDecoder(req.Body).Decode(&edit); err != nil {
 						return nil, fmt.Errorf("decode description: %w", err)
 					}
 					answer := previewTestAnswer(hqtest.Change(t, "edit.described"))
-					answer.Header.Set("Mate-State-Rev", "4")
 					return answer, nil
 				}
 				t.Errorf("unexpected %s %s", req.Method, req.URL.Path)
@@ -219,14 +217,12 @@ func TestDescribe_HCShootPushed_ADevServiceAtTheDraftsPushedHeadServesItOnAnyBra
 					return previewTestAnswer(`{"change":` + recordedOpenChange(t, "draft.ready") + `}`), nil
 				case "POST /api/mate/changes/7/attachments":
 					answer := previewTestAnswer(`{"id":"att-1","path":"/api/apps/app/changes/7/attachments/att-1"}`)
-					answer.Header.Set("Mate-State-Rev", "3")
 					return answer, nil
 				case "PATCH /api/mate/changes/7":
 					if err := json.NewDecoder(req.Body).Decode(&edit); err != nil {
 						return nil, fmt.Errorf("decode description: %w", err)
 					}
 					answer := previewTestAnswer(hqtest.Change(t, "edit.described"))
-					answer.Header.Set("Mate-State-Rev", "4")
 					return answer, nil
 				}
 				t.Errorf("unexpected %s %s", req.Method, req.URL.Path)

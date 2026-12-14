@@ -171,7 +171,6 @@ func ChangeIsOpen(state string) bool {
 // description, standing and versions across all of them. LandedWith is as
 // MateChange has it.
 type Change struct {
-	StateRev      int64        `json:"-"`
 	AppID         string       `json:"appId"`
 	Number        int          `json:"number"`
 	Repos         []ChangeRepo `json:"repos"`
@@ -289,10 +288,9 @@ type AcceptedRepo struct {
 // repository to the Mate's open change on the branch, which touched other
 // repositories until then (Joined).
 type OpenedChange struct {
-	Change   Change `json:"change"`
-	Created  bool   `json:"created"`
-	Joined   bool   `json:"joined,omitempty"`
-	StateRev int64  `json:"-"`
+	Change  Change `json:"change"`
+	Created bool   `json:"created"`
+	Joined  bool   `json:"joined,omitempty"`
 }
 
 // OpenChange is the Mate's open change on branch in repo, or the next number
@@ -328,8 +326,7 @@ func (c Client) OpenChangeWithLease(ctx context.Context, repo, title, branch, ta
 		Task   string                  `json:"task,omitempty"`
 		Base   *topology.ChangeVersion `json:"base,omitempty"`
 	}{repo, title, branch, task, base}
-	err := c.call.jsonWithRevision(ctx, http.MethodPost, "/api/mate/changes", c.authorization(),
-		body, &opened, &opened.StateRev)
+	err := c.call.json(ctx, http.MethodPost, "/api/mate/changes", c.authorization(), body, &opened)
 	return opened, err
 }
 
@@ -567,7 +564,7 @@ type ChangeEdit struct {
 // EditChange retitles or describes the Mate's open change number.
 func (c Client) EditChange(ctx context.Context, number int, edit ChangeEdit) (Change, error) {
 	var change Change
-	err := c.call.jsonWithRevision(ctx, http.MethodPatch, changePath(number), c.authorization(), edit, &change, &change.StateRev)
+	err := c.call.json(ctx, http.MethodPatch, changePath(number), c.authorization(), edit, &change)
 	return change, err
 }
 
@@ -580,16 +577,15 @@ func changePath(number int) string {
 // Attachment is a picture HQ keeps for a change's description: its id, and
 // the path HQ serves it at, which a description shows after HQ's address.
 type Attachment struct {
-	ID       string `json:"id"`
-	Path     string `json:"path"`
-	StateRev int64  `json:"-"`
+	ID   string `json:"id"`
+	Path string `json:"path"`
 }
 
 // Attach keeps png, a PNG of at most 20 MiB, for the Mate's open change
 // number.
 func (c Client) Attach(ctx context.Context, number int, png []byte) (Attachment, error) {
 	var kept Attachment
-	err := c.call.sendWithRevision(ctx, http.MethodPost, changePath(number)+"/attachments", c.authorization(), "image/png", png, &kept, &kept.StateRev)
+	err := c.call.send(ctx, http.MethodPost, changePath(number)+"/attachments", c.authorization(), "image/png", png, &kept)
 	return kept, err
 }
 
@@ -599,7 +595,7 @@ func (c Client) Attach(ctx context.Context, number int, png []byte) (Attachment,
 // (403) and one no longer open (409, reason "change_not_open").
 func (c Client) CloseChange(ctx context.Context, number int) (Change, error) {
 	var change Change
-	err := c.call.jsonWithRevision(ctx, http.MethodPost, changePath(number)+"/close", c.authorization(), struct{}{}, &change, &change.StateRev)
+	err := c.call.json(ctx, http.MethodPost, changePath(number)+"/close", c.authorization(), struct{}{}, &change)
 	return change, err
 }
 
@@ -610,7 +606,7 @@ func (c Client) CloseChange(ctx context.Context, number int) (Change, error) {
 // "A Mate's ask to land").
 func (c Client) SeedChange(ctx context.Context, number int) (Change, error) {
 	var change Change
-	err := c.call.jsonWithRevision(ctx, http.MethodPost, changePath(number)+"/land", c.authorization(), nil, &change, &change.StateRev)
+	err := c.call.json(ctx, http.MethodPost, changePath(number)+"/land", c.authorization(), nil, &change)
 	return change, err
 }
 

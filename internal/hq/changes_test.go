@@ -31,7 +31,6 @@ func answering(t *testing.T, body string) (Client, *[]hqCall) {
 		raw, _ := io.ReadAll(r.Body)
 		calls = append(calls, hqCall{r.Method, r.URL.EscapedPath(), r.Header.Get("Authorization"), r.Header.Get("Content-Type"), string(raw)})
 		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("Mate-State-Rev", "1")
 		_, _ = io.WriteString(w, body)
 	}))
 	t.Cleanup(srv.Close)
@@ -82,7 +81,7 @@ func TestClient_OpenChange_DecodesTheChangeHQOpenedOrHeld(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := OpenedChange{StateRev: 1, Created: true, Change: Change{
+	want := OpenedChange{Created: true, Change: Change{
 		AppID: "0b6e7c1e-8f7a-4a52-9d1c-2f1f5d0a3c11", Number: 3, MateProjectID: "p-mate",
 		Repos: []ChangeRepo{{Repo: "appdev", Mergeability: "unknown"}},
 		Title: "Add a todo list", State: ChangeOpen, OpenedAt: "2026-10-02T09:12:44.512Z",
@@ -146,9 +145,8 @@ func TestClient_Attach_SendsThePictureItselfAsAPNG(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := Attachment{
-		StateRev: 1,
-		ID:       "7f1c2a90-3d4e-4b5f-8a6b-9c0d1e2f3a4b",
-		Path:     "/api/apps/0b6e7c1e-8f7a-4a52-9d1c-2f1f5d0a3c11/changes/3/attachments/7f1c2a90-3d4e-4b5f-8a6b-9c0d1e2f3a4b",
+		ID:   "7f1c2a90-3d4e-4b5f-8a6b-9c0d1e2f3a4b",
+		Path: "/api/apps/0b6e7c1e-8f7a-4a52-9d1c-2f1f5d0a3c11/changes/3/attachments/7f1c2a90-3d4e-4b5f-8a6b-9c0d1e2f3a4b",
 	}
 	if got != want {
 		t.Errorf("attachment = %+v, want %+v", got, want)

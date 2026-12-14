@@ -123,9 +123,6 @@ func groupRecipeEdit(ctx context.Context, httpClient ops.HTTPDoer, rt runtime.In
 		return none, refuse(platform.ErrPrerequisiteMissing, "this Mate is in no application in HQ yet, so it has no recipe repository.", "")
 	}
 	appID := *state.app
-	if recipeStateBehind(stateDir, appID, state) {
-		return none, refuse(platform.ErrAPIError, "the recipe is waiting for HQ's state after its last change.", "Call again once HQ's answer includes the last change.")
-	}
 	result := recipeEditResult{GroupRepo: hq.RecipeRepo}
 	if url, err := hqc.RepoURL(appID, hq.RecipeRepo); err == nil {
 		result.RepoURL = url
@@ -163,7 +160,7 @@ func groupRecipeEdit(ctx context.Context, httpClient ops.HTTPDoer, rt runtime.In
 	number := opened.Change.Number
 	result.Change, result.Created = number, opened.Created
 	result.Branch = opened.Change.Branch
-	if err := recordHQChange(stateDir, appID, []string{hq.RecipeRepo}, number, result.Branch, opened.Change.Title, workflow.HQChangeFromOpen, opened.StateRev); err != nil {
+	if err := recordHQChange(stateDir, appID, []string{hq.RecipeRepo}, number, result.Branch, opened.Change.Title, workflow.HQChangeFromOpen); err != nil {
 		return none, refuse(platform.ErrAPIError, fmt.Sprintf("HQ answered recipe change #%d open, but zcp could not record it (%v).", number, err), "Restore access to the local state directory and call again.")
 	}
 	result.ChangeURL = hqc.ChangeURL(appID, number)

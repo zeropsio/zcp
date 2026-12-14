@@ -145,10 +145,10 @@ func handleOpenChange(
 	}
 	for _, h := range handed {
 		// A task link needs HQ's opening write, even for a handed change.
-		if h.Branch != branch || opening.Task != "" || slices.ContainsFunc(keptBefore, func(c workflow.HQChange) bool { return c.Number == h.Number && c.StateRev > state.Rev() }) {
+		if h.Branch != branch || opening.Task != "" {
 			continue
 		}
-		_ = recordHQChange(stateDir, target.AppID, h.RepoNames(), h.Number, branch, titleOf(h), workflow.HQChangeFromHanded, 0)
+		_ = recordHQChange(stateDir, target.AppID, h.RepoNames(), h.Number, branch, titleOf(h), workflow.HQChangeFromHanded)
 		result.Branch, result.PullRequest = branch, h.Number
 		result.Holds = h.Holds
 		result.PullRequestURL = hqc.ChangeURL(target.AppID, h.Number)
@@ -167,7 +167,7 @@ func handleOpenChange(
 		return jsonResult(result), nil, nil
 	}
 
-	opened, lostNote, err := openChangeAtHQ(ctx, hqc, stateDir, target, title, opening, state, keptBefore)
+	opened, lostNote, err := openChangeAtHQ(ctx, hqc, target, title, opening, state)
 	if err != nil {
 		if reason := openBaseRefusal(err); reason != "" {
 			err = releaseRefusedOpen(ctx, deps, opening, unlock, reason)
@@ -192,7 +192,7 @@ func handleOpenChange(
 	if slices.ContainsFunc(handed, func(c hq.MateChange) bool { return c.Number == number }) {
 		source = workflow.HQChangeFromHanded
 	}
-	if recordErr := recordHQChange(stateDir, target.AppID, append([]string{target.Repo}, opened.Change.RepoNames()...), number, result.Branch, titleIfCreated(opened), source, opened.StateRev); recordErr != nil {
+	if recordErr := recordHQChange(stateDir, target.AppID, append([]string{target.Repo}, opened.Change.RepoNames()...), number, result.Branch, titleIfCreated(opened), source); recordErr != nil {
 		return convertError(platform.NewPlatformError(platform.ErrAPIError,
 			fmt.Sprintf("HQ answered with %s in %q, but zcp could not record it (%v).", openedChangeName(target, opened, &state), target.Repo, recordErr),
 			"Restore access to the local state directory and call open-change again. HQ answers with the existing entry."), WithRecoveryStatus()), nil, nil
@@ -323,9 +323,8 @@ func openDescriptionResult(opened changeOpenResult, described *mcp.CallToolResul
 }
 
 // openChangeAtHQ sends the write and resolves its answer against the state
-// read before the write. A committed revision is recorded before that state
-// can be used to judge any change already in the ledger.
-func openChangeAtHQ(ctx context.Context, hqc hq.Client, stateDir string, target changeTarget, title string, opening ops.LeaseOpening, state hq.MateState, keptBefore []workflow.HQChange) (hq.OpenedChange, string, error) {
+// read before the write.
+func openChangeAtHQ(ctx context.Context, hqc hq.Client, target changeTarget, title string, opening ops.LeaseOpening, state hq.MateState) (hq.OpenedChange, string, error) {
 	branch := target.Branch
 	callCtx, cancel := context.WithTimeout(ctx, hqCallTimeout)
 	opened, err := hqc.OpenChangeWithLease(callCtx, target.Repo, title, branch, opening.Task, opening.Base)
@@ -333,21 +332,9 @@ func openChangeAtHQ(ctx context.Context, hqc hq.Client, stateDir string, target 
 	if err == nil || openBaseRefusal(err) != "" {
 		return opened, "", err
 	}
-	if opened.StateRev > 0 {
-		for i := range keptBefore {
-			c := &keptBefore[i]
-			if c.Branch != branch {
-				continue
-			}
-			if recordErr := rememberChangeRevision(stateDir, changeRef{AppID: c.AppID, Repo: target.Repo, Number: c.Number}, opened.StateRev); recordErr != nil {
-				return hq.OpenedChange{}, "", fmt.Errorf("HQ committed a write for #%d but zcp could not record it: %w", c.Number, recordErr)
-			}
-			c.StateRev = max(c.StateRev, opened.StateRev)
-		}
-	}
 	// HQ refuses a branch as {code, reason}: the reason names which refusal.
 	var refused *hq.RefusedError
-	if opened.StateRev == 0 && errors.As(err, &refused) {
+	if errors.As(err, &refused) {
 		if taskRefusal := openTaskRefusal(refused.Reason); taskRefusal != nil {
 			return hq.OpenedChange{}, "", taskRefusal
 		}
@@ -384,7 +371,7 @@ func openChangeAtHQ(ctx context.Context, hqc hq.Client, stateDir string, target 
 				"Tell the person the Mate needs an update: a restart of its container installs the current Mate and zcp. Open the draft again after it.")
 		}
 	}
-	found, refusal := openUnanswered(target, branch, err, opened.StateRev, state, keptBefore)
+	found, refusal := openUnanswered(target, branch, err, state)
 	if refusal != nil {
 		return hq.OpenedChange{}, "", refusal
 	}
@@ -473,9 +460,9 @@ func openChangeWords(target changeTarget, origin string, route repoRoute, handed
 // new one was opened. Without a change there the outcome is unknown; a retry
 // is safe because HQ answers the open change on a branch instead of opening
 // another one.
-func openUnanswered(target changeTarget, branch string, openErr error, writeRev int64, before hq.MateState, kept []workflow.HQChange) (hq.OpenedChange, *platform.PlatformError) {
+func openUnanswered(target changeTarget, branch string, openErr error, before hq.MateState) (hq.OpenedChange, *platform.PlatformError) {
 	var refused *hq.RefusedError
-	if writeRev == 0 && ((errors.As(openErr, &refused) && refused.Status < http.StatusInternalServerError) || hqNotReached(openErr)) {
+	if (errors.As(openErr, &refused) && refused.Status < http.StatusInternalServerError) || hqNotReached(openErr) {
 		return hq.OpenedChange{}, causedError(openErr, platform.ErrAPIError,
 			fmt.Sprintf("Nothing was opened in %q (%v).", target.Repo, openErr),
 			`Call zerops_workflow action="open-change" again; the branch you pushed stays as it is.`)
@@ -487,18 +474,12 @@ func openUnanswered(target changeTarget, branch string, openErr error, writeRev 
 			fmt.Sprintf("Whether work was opened in %q is unknown. HQ's answer to the open never arrived (%s), and the Mate's state could not say (%v).",
 				target.Repo, hqNotServingWords(openErr), stateErr), again)
 	}
-	if before.Rev() < writeRev {
-		ok = false
-	}
-	if ok && slices.ContainsFunc(kept, func(c workflow.HQChange) bool { return c.Number == change.Number && before.Rev() < c.StateRev }) {
-		ok = false
-	}
 	if !ok {
 		return hq.OpenedChange{}, platform.NewPlatformError(platform.ErrAPIError,
 			fmt.Sprintf("Whether work was opened in %q is unknown. HQ's answer to the open never arrived (%s), and the Mate's state does not yet show work open on %q.",
 				target.Repo, hqNotServingWords(openErr), branch), again)
 	}
-	return hq.OpenedChange{Change: change, StateRev: max(before.Rev(), writeRev)}, nil
+	return hq.OpenedChange{Change: change}, nil
 }
 
 // openedIn finds the Mate's open change on the addressed branch. A handed

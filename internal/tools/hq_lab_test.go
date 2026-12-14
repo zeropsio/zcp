@@ -314,7 +314,7 @@ func (f *fakeHQ) answerState(w http.ResponseWriter) {
 }
 
 // committedWrite answers a change write: only one HQ commits moves the
-// revision and names it in Mate-State-Rev — a refusal commits nothing.
+// revision — a refusal commits nothing.
 // f.mu is held.
 type committedWrite struct {
 	http.ResponseWriter
@@ -325,7 +325,6 @@ type committedWrite struct {
 func (w *committedWrite) WriteHeader(status int) {
 	if !w.written && status < http.StatusMultipleChoices {
 		w.f.rev++
-		w.Header().Set("Mate-State-Rev", strconv.FormatInt(w.f.rev, 10))
 	}
 	w.written = true
 	w.ResponseWriter.WriteHeader(status)
@@ -1477,7 +1476,7 @@ func (l *hqLab) record(number int, branch string) {
 // written leaves it.
 func (l *hqLab) forget(number int) {
 	l.t.Helper()
-	if err := workflow.ForgetHQChange(l.stateDir, labApp, number); err != nil {
+	if _, err := workflow.ForgetHQChange(l.stateDir, labApp, number); err != nil {
 		l.t.Fatal(err)
 	}
 }

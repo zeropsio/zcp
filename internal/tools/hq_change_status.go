@@ -329,10 +329,6 @@ func changeLineNow(c workflow.HQChange, state *hq.MateState) (workflow.HQChangeL
 	if !heardIn(state, c.AppID) {
 		return line, nil, name
 	}
-	if state.Rev() < c.StateRev {
-		line.Labels = []string{"waiting for HQ's state after this write"}
-		return line, nil, name
-	}
 	outcome, change := outcomeOf(*state, c)
 	if change == nil {
 		return line, nil, name

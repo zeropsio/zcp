@@ -66,9 +66,9 @@ func mateChangeName(c hq.MateChange) string {
 // recordHQChange keeps appID's change number, on branch and touching repos,
 // in the ledger. A change on the branch ends its wait to open
 // (HQWaitingOpen) in each of them, whoever's slot it took.
-func recordHQChange(stateDir, appID string, repos []string, number int, branch, title, source string, rev int64) error {
+func recordHQChange(stateDir, appID string, repos []string, number int, branch, title, source string) error {
 	if err := workflow.RecordHQChange(stateDir, workflow.HQChange{
-		AppID: appID, Repos: repos, Number: number, Branch: branch, Title: title, Source: source, StateRev: rev,
+		AppID: appID, Repos: repos, Number: number, Branch: branch, Title: title, Source: source,
 	}); err != nil {
 		return fmt.Errorf("record HQ entry #%d: %w", number, err)
 	}
@@ -76,16 +76,6 @@ func recordHQChange(stateDir, appID string, repos []string, number int, branch, 
 		if branch != "" {
 			_, _ = workflow.ForgetHQWaitingOpen(stateDir, appID, repo, branch)
 		}
-	}
-	return nil
-}
-
-func rememberChangeRevision(stateDir string, ref changeRef, rev int64) error {
-	if err := workflow.UpsertHQChange(stateDir, ref.AppID, ref.Number, func(c *workflow.HQChange, _ bool) error {
-		c.StateRev = max(c.StateRev, rev)
-		return nil
-	}); err != nil {
-		return fmt.Errorf("record the revision of HQ entry #%d: %w", ref.Number, err)
 	}
 	return nil
 }
@@ -165,7 +155,7 @@ func hqTakeHanded(stateDir string, state hq.MateState, appID, repo string, kept 
 			continue
 		}
 		branch := handed.Branch
-		_ = recordHQChange(stateDir, appID, handed.RepoNames(), handed.Number, branch, titleOf(handed), workflow.HQChangeFromHanded, 0)
+		_ = recordHQChange(stateDir, appID, handed.RepoNames(), handed.Number, branch, titleOf(handed), workflow.HQChangeFromHanded)
 		lines = append(lines, handedWork(route, repo, handed))
 	}
 	return lines
@@ -196,16 +186,13 @@ const (
 	// changeUnlisted: the change settled beyond the state's list. Its review
 	// holds the outcome.
 	changeUnlisted
-	// changeUnknown: the state has not reached the recorded write's revision.
+	// changeUnknown: the state's changes were not read.
 	changeUnknown
 )
 
 // outcomeOf is what state says became of c, with the change as state names
 // it (nil when it names none).
 func outcomeOf(state hq.MateState, c workflow.HQChange) (changeOutcome, *hq.MateChange) {
-	if state.Rev() < c.StateRev {
-		return changeUnknown, nil
-	}
 	s, err := state.Change(c.Number)
 	switch {
 	case err != nil:
@@ -246,7 +233,7 @@ func learnChangeLanding(stateDir string, c workflow.HQChange, state hq.MateState
 	if outcome == changeStillOpen || outcome == changeUnknown {
 		return ""
 	}
-	forgot, err := workflow.ForgetHQChangeAtState(stateDir, c.AppID, c.Number, state.Rev())
+	forgot, err := workflow.ForgetHQChange(stateDir, c.AppID, c.Number)
 	if err != nil || !forgot {
 		return ""
 	}
@@ -539,7 +526,7 @@ func hqChangesPass(ctx context.Context, stateDir string, state hq.MateState, atS
 	var lines []string
 	for _, c := range changes {
 		if c.AppID != app {
-			if forgot, _ := workflow.ForgetHQChangeAtState(stateDir, c.AppID, c.Number, state.Rev()); forgot {
+			if forgot, _ := workflow.ForgetHQChange(stateDir, c.AppID, c.Number); forgot {
 				lines = append(lines, fmt.Sprintf("#%d stays in the application it was opened in: HQ holds this Mate in another now", c.Number))
 			}
 		}
@@ -567,7 +554,7 @@ func hqChangesPass(ctx context.Context, stateDir string, state hq.MateState, atS
 		said = append(said, handed...)
 		if atStart && len(handed) == 0 {
 			// Unread, the pass names what was not read instead.
-			if open, err := openChangesOf(state, app, repo, kept); err == nil {
+			if open, err := openChangesOf(state, app, repo); err == nil {
 				if words := openChangesWords(open, route, time.Now(), &state); words != "" {
 					said = append(said, words)
 				}
@@ -629,7 +616,7 @@ func passChange(ctx context.Context, stateDir string, c workflow.HQChange, state
 	words, now := hqChangeStanding(c, *s, route, leasesOnBranch(stateDir, c.AppID, s.RepoNames(), c.Branch), mergeGuidanceOf(hq.HeardState(state)), gh)
 	if c.Told == nil || *c.Told != now {
 		_ = workflow.UpsertHQChange(stateDir, c.AppID, c.Number, func(kept *workflow.HQChange, existed bool) error {
-			if !existed || kept.StateRev > state.Rev() {
+			if !existed {
 				return workflow.ErrSkipWrite
 			}
 			kept.Told = &now
@@ -645,7 +632,7 @@ func passChange(ctx context.Context, stateDir string, c workflow.HQChange, state
 // keeps a Mate there — a handed one marked handed, which new work never goes
 // onto. state is of appID's application; an error when its changes touching
 // repo were not read.
-func openChangesOf(state hq.MateState, appID, repo string, kept []workflow.HQChange) ([]workflow.HQChange, error) {
+func openChangesOf(state hq.MateState, appID, repo string) ([]workflow.HQChange, error) {
 	changes, err := state.Changes(repo)
 	if err != nil {
 		return nil, err
@@ -655,19 +642,11 @@ func openChangesOf(state hq.MateState, appID, repo string, kept []workflow.HQCha
 		if !hq.ChangeIsOpen(s.State) {
 			continue
 		}
-		if slices.ContainsFunc(kept, func(c workflow.HQChange) bool { return c.Number == s.Number && c.StateRev > state.Rev() }) {
-			continue
-		}
 		c := workflow.HQChange{AppID: appID, Repos: s.RepoNames(), Number: s.Number, Branch: s.Branch}
 		if s.Handed {
 			c.Source = workflow.HQChangeFromHanded
 		}
 		open = append(open, c)
-	}
-	for _, c := range kept {
-		if c.StateRev > state.Rev() && (c.Told == nil || c.Told.State != hq.ChangeClosed) {
-			open = append(open, c)
-		}
 	}
 	slices.SortFunc(open, func(a, b workflow.HQChange) int { return a.Number - b.Number })
 	return open, nil

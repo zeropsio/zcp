@@ -510,7 +510,7 @@ func TestOpenChangesOf_MarksAHandedChangeAsHanded(t *testing.T) {
 		{Number: 2, State: hq.ChangeOpen, Branch: "mate/gone/2", Handed: true, Repos: []hq.ChangeRepo{{Repo: "web"}}},
 	}})
 	handed := map[int]bool{}
-	open, err := openChangesOf(state, "app-1", "web", nil)
+	open, err := openChangesOf(state, "app-1", "web")
 	if err != nil {
 		t.Fatal(err)
 	}

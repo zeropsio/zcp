@@ -143,8 +143,7 @@ type recipeOutcome struct {
 // and finds the change in the Mate's state. That read is good only until
 // another pass writes, so passes run one at a time on the Mate, across every
 // zcp it runs (holdRecipePass): the second waits for the first and then
-// reads the Mate's state from HQ. A state older than this Mate's own recipe
-// write holds the next proposal (recipeStateBehind).
+// reads the Mate's state from HQ.
 func reconcileGroupRecipe(
 	ctx context.Context,
 	client platform.Client,
@@ -549,9 +548,6 @@ func composeGroupRecipePass(
 	if err != nil {
 		return groupRecipeComposition{}, recipeOutcome{Line: fmt.Sprintf("could not read this Mate's changes in HQ to propose the recipe (%v) — retrying on the next pass.", err)}, false
 	}
-	if recipeStateBehind(stateDir, repo.AppID, state) {
-		return groupRecipeComposition{}, recipeOutcome{Line: "the group recipe is waiting for HQ's state after its last change — retrying on the next pass."}, false
-	}
 	// An unread name would name the recipe by its application's id.
 	appName, err := state.AppName()
 	if err != nil {
@@ -720,12 +716,6 @@ func recipeStateOf(state hq.MateState) (recipeState, error) {
 	return recipeState{MateState: state, app: app, changes: changes}, nil
 }
 
-func recipeStateBehind(stateDir, appID string, state recipeState) bool {
-	return slices.ContainsFunc(changesIn(hqChanges(stateDir), appID, hq.RecipeRepo), func(c workflow.HQChange) bool {
-		return state.Rev() < c.StateRev
-	})
-}
-
 // recipeWrite is what a write to the Mate's change in the recipe repository
 // did: the change that carries it (0 when none is) and the branch HQ binds it
 // to, whether this call opened it, whether anything was pushed, and — when the Mate's open change there is
@@ -868,7 +858,7 @@ func ownRecipeChange(ctx context.Context, hqc hq.Client, stateDir, appID string,
 	if err != nil {
 		return recipeWrite{}, fmt.Errorf("could not open the Mate's change in the recipe repository %q (%w)", hq.RecipeRepo, err)
 	}
-	if err := recordHQChange(stateDir, appID, []string{hq.RecipeRepo}, opened.Change.Number, opened.Change.Branch, opened.Change.Title, workflow.HQChangeFromOpen, opened.StateRev); err != nil {
+	if err := recordHQChange(stateDir, appID, []string{hq.RecipeRepo}, opened.Change.Number, opened.Change.Branch, opened.Change.Title, workflow.HQChangeFromOpen); err != nil {
 		return recipeWrite{}, fmt.Errorf("HQ answered recipe change #%d open, but zcp could not record it: %w", opened.Change.Number, err)
 	}
 	if !opened.Created && opened.Change.Title != title {

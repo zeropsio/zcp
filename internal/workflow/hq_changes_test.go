@@ -56,8 +56,8 @@ func TestHQChangeLedger_OneFilePerChange(t *testing.T) {
 		t.Errorf("change #6 = %+v (%v)", c, err)
 	}
 
-	if err := ForgetHQChange(stateDir, "app-1", 6); err != nil {
-		t.Fatal(err)
+	if forgot, err := ForgetHQChange(stateDir, "app-1", 6); err != nil || !forgot {
+		t.Fatalf("forget = %t, %v, want the kept change forgotten", forgot, err)
 	}
 	if c, found, err := ReadHQChange(stateDir, "app-1", 6); err != nil || found {
 		t.Errorf("a forgotten change reads %+v (%v)", c, err)
@@ -65,8 +65,8 @@ func TestHQChangeLedger_OneFilePerChange(t *testing.T) {
 	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("a forgotten change's file stays: %v", err)
 	}
-	if err := ForgetHQChange(t.TempDir(), "app-1", 6); err != nil {
-		t.Errorf("forgetting a change of a repository the ledger never kept: %v", err)
+	if forgot, err := ForgetHQChange(t.TempDir(), "app-1", 6); err != nil || forgot {
+		t.Errorf("forgetting a change of a repository the ledger never kept: %t, %v", forgot, err)
 	}
 }
 

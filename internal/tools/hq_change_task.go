@@ -28,7 +28,6 @@ func openBoundTask(ctx context.Context, identity hq.Identity, httpClient ops.HTT
 		return ops.LeaseTaskChange{}, nil
 	}
 	appID, repo := ref.AppID, ref.Repo
-	kept := changesIn(hqChanges(stateDir), appID, repo)
 	target := changeTarget{AppID: appID, Repo: repo, Branch: lease.Branch}
 	state, stateErr := target.readState(identity.ReadMate(hq.MatePartChanges))
 	if stateErr != nil {
@@ -41,7 +40,7 @@ func openBoundTask(ctx context.Context, identity hq.Identity, httpClient ops.HTT
 	if !inApp {
 		return ops.LeaseTaskChange{}, errors.New("the task's open change is unknown, nothing was asked: the lease's repository is outside this Mate's application")
 	}
-	open, err := openChangesOf(state, appID, repo, kept)
+	open, err := openChangesOf(state, appID, repo)
 	if err != nil {
 		return ops.LeaseTaskChange{}, fmt.Errorf("the task's open change is unknown, nothing was asked: %w", err)
 	}
@@ -73,7 +72,7 @@ func openBoundTask(ctx context.Context, identity hq.Identity, httpClient ops.HTT
 	if opened.Created || opened.Change.Number != change.Number || opened.Change.Branch != lease.Branch {
 		return ops.LeaseTaskChange{}, fmt.Errorf("expected HQ to reuse #%d on %q, got #%d on %q", change.Number, lease.Branch, opened.Change.Number, opened.Change.Branch)
 	}
-	if err := recordHQChange(stateDir, appID, []string{repo}, change.Number, lease.Branch, "", change.Source, opened.StateRev); err != nil {
+	if err := recordHQChange(stateDir, appID, []string{repo}, change.Number, lease.Branch, "", change.Source); err != nil {
 		return ops.LeaseTaskChange{}, fmt.Errorf("keep the reopened change: %w", err)
 	}
 	return ops.LeaseTaskChange{Repo: repo, Number: change.Number}, nil

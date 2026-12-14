@@ -57,8 +57,6 @@ type HQChange struct {
 	// the order it learned them: HQ's answer to an opening there, or the
 	// Mate's state naming them.
 	Repos []string `json:"repos"`
-	// StateRev is the newest HQ state revision committed by a write to this change.
-	StateRev int64 `json:"stateRev,omitempty"`
 	// Branch is the branch the change is on, by its short name, as HQ named
 	// it; "" for one HQ answered without naming it.
 	Branch string `json:"branch,omitempty"`
@@ -157,7 +155,6 @@ func readHQChangeFile(path string) (HQChange, bool, error) {
 // keeps its words and what the agent was told.
 func RecordHQChange(stateDir string, c HQChange) error {
 	return UpsertHQChange(stateDir, c.AppID, c.Number, func(kept *HQChange, _ bool) error {
-		kept.StateRev = max(kept.StateRev, c.StateRev)
 		for _, repo := range c.Repos {
 			if repo != "" && !kept.Touches(repo) {
 				kept.Repos = append(kept.Repos, repo)
@@ -256,18 +253,9 @@ func writeHQChangeFile(path string, c *HQChange) error {
 }
 
 // ForgetHQChange drops appID's change number from the ledger, once HQ says
-// it is no longer open; one the ledger does not keep is no error.
-func ForgetHQChange(stateDir, appID string, number int) error {
-	_, err := forgetHQChange(stateDir, appID, number, nil)
-	return err
-}
-
-// ForgetHQChangeAtState forgets only if the state covers the latest recorded write.
-func ForgetHQChangeAtState(stateDir, appID string, number int, rev int64) (bool, error) {
-	return forgetHQChange(stateDir, appID, number, &rev)
-}
-
-func forgetHQChange(stateDir, appID string, number int, rev *int64) (bool, error) {
+// it is no longer open, and reports whether the ledger kept it; one the
+// ledger does not keep is no error.
+func ForgetHQChange(stateDir, appID string, number int) (bool, error) {
 	path, err := hqChangePath(stateDir, appID, number)
 	if err != nil {
 		return false, err
@@ -280,16 +268,9 @@ func forgetHQChange(stateDir, appID string, number int, rev *int64) (bool, error
 		return false, fmt.Errorf("hq change #%d: %w", number, err)
 	}
 	defer release()
-	if rev != nil {
-		kept, found, err := readHQChangeFile(path)
-		if err != nil {
-			return false, fmt.Errorf("read change before forgetting: %w", err)
-		}
-		if !found || kept.StateRev > *rev {
-			return false, nil
-		}
-	}
-	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := os.Remove(path); errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	} else if err != nil {
 		return false, fmt.Errorf("forget hq change #%d: %w", number, err)
 	}
 	return true, nil

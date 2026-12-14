@@ -95,15 +95,6 @@ func releaseSettledLeases(
 			if currentHead, settled := latest.SettledHead(); !settled || currentHead != head {
 				return false
 			}
-			state, err := read.State()
-			if err != nil {
-				return false
-			}
-			for _, kept := range changesIn(hqChanges(stateDir), *appID, group.repo) {
-				if kept.Branch == group.branch && state.Rev() < kept.StateRev {
-					return false
-				}
-			}
 			for _, lease := range leases {
 				if lease.HQ == nil || lease.HQ.AppID != *appID || lease.HQ.Repo != group.repo {
 					return false
