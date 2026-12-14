@@ -837,12 +837,12 @@ func askedWordsOnEveryRead(t *testing.T) {
 	}
 }
 
-// TestChangesPass_OpenAfterTheStateRead_StaysKept: an open another call makes
+// TestChangesPass_HCPassLedger_OpenAfterTheStateReadStaysKept: an open another call makes
 // lands in the ledger after the pass read the Mate's state, which does not
 // list it yet. The pass judges only the changes the ledger listed before its
 // read, so the new change is neither forgotten nor said to be no longer open.
 // witness: internal/tools/hq_wiring.go | hqChangesPass(ctx, stateDir, state, ledger(), pace == hqPassNow, read) → hqChangesPass(ctx, stateDir, state, hqChanges(stateDir), pace == hqPassNow, read)
-func TestChangesPass_OpenAfterTheStateRead_StaysKept(t *testing.T) {
+func TestChangesPass_HCPassLedger_OpenAfterTheStateReadStaysKept(t *testing.T) {
 	lab := newHQLab(t)
 	lab.wire()
 	lab.snapshotMate(t.Context())
