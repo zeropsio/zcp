@@ -195,7 +195,28 @@ func writeMateEnv(rt runtime.Info) error {
 	body := "# Written by `zcp init` on every container boot. Read by `zcp service start " +
 		mate.UnitName + "`.\n" + strings.Join(lines, "\n") + "\n"
 
-	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+	// atomic: a born loader's server reads it at any moment and never sees half a file (review 12-14)
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".mate-env-*")
+	if err != nil {
+		return fmt.Errorf("write %s: %w", path, err)
+	}
+	defer os.Remove(tmp.Name())
+	if _, err := tmp.WriteString(body); err != nil {
+		tmp.Close()
+		return fmt.Errorf("write %s: %w", path, err)
+	}
+	if err := tmp.Chmod(0o600); err != nil {
+		tmp.Close()
+		return fmt.Errorf("write %s: %w", path, err)
+	}
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return fmt.Errorf("write %s: %w", path, err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("write %s: %w", path, err)
+	}
+	if err := os.Rename(tmp.Name(), path); err != nil {
 		return fmt.Errorf("write %s: %w", path, err)
 	}
 	return nil
