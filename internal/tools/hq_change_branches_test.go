@@ -162,6 +162,7 @@ func TestOpenChange_FromLeaseAlias(t *testing.T) {
 	if kept := lab.kept(1); kept == nil || kept.Branch != "badge" {
 		t.Errorf("the ledger keeps %+v, want change #1 on badge", kept)
 	}
+	lab.snapshotMate(t.Context())
 	if words, isError := lab.describe(alias, describedWords); isError || !strings.Contains(words, `"described":true`) || !strings.Contains(words, `"pullRequest":1`) {
 		t.Errorf("describing by the lease: %s", words)
 	}
@@ -248,6 +249,7 @@ func TestOpenChange_PairsSharingARepositoryOpenAChangePerBranch(t *testing.T) {
 	if answer, text, isError := lab.openFrom("", "pool-previews", "Pool previews"); isError || !answer.Created {
 		t.Fatalf("the first open, naming no pair: %s", text)
 	}
+	lab.snapshotMate(t.Context())
 
 	_, text, isError := lab.openFrom("", "mate-test-badge", "A test badge")
 

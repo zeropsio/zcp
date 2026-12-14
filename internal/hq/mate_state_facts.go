@@ -21,9 +21,6 @@ func NewMateState(facts MateFacts) MateState {
 	return MateState{facts: facts, asked: mateParts(everyMatePart())}
 }
 
-// Rev is the state's revision; a heard state always carries it.
-func (s MateState) Rev() int64 { return s.facts.Rev }
-
 // ProjectID is the Mate's project; a heard state always carries it.
 func (s MateState) ProjectID() string { return s.facts.ProjectID }
 

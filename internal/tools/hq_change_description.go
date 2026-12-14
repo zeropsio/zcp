@@ -608,7 +608,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	keepErr := keepChangeDescription(stateDir, ref, pick, text, title, workcopy.head)
 
 	url := hqc.ChangeURL(target.AppID, number)
-	_, err = putChangeDescription(ctx, hqc, stateDir, ref, text, title, workcopy.head, heads)
+	err = putChangeDescription(ctx, hqc, stateDir, ref, text, title, workcopy.head, heads)
 	if err != nil {
 		result := changeDescriptionResult{Service: service, Parts: parts, PullRequest: number, PullRequestURL: url, Kept: true}
 		readStep := func() workflow.EditStep {
@@ -921,21 +921,18 @@ func keepChangeDescription(stateDir string, ref changeRef, pick changePick, text
 // Once HQ takes it, the words the ledger kept are
 // forgotten, unless newer ones were kept meanwhile, which stay for the next
 // put. Nothing is written when a picture could not be attached: never a
-// description with a broken picture. It answers the change as HQ answered the
-// edit.
-func putChangeDescription(ctx context.Context, hqc hq.Client, stateDir string, ref changeRef, text, title, head string, heads map[string]string) (hq.Change, error) {
+// description with a broken picture.
+func putChangeDescription(ctx context.Context, hqc hq.Client, stateDir string, ref changeRef, text, title, head string, heads map[string]string) error {
 	hqc = hqc.Once().Bounded(hqConnectBound, hqCallTimeout)
 	body, err := changeBody(ctx, hqc, stateDir, ref, text)
 	if err != nil {
-		return hq.Change{}, err
+		return err
 	}
-	edit := descriptionEdit(body, title, heads)
-	change, err := hqc.EditChange(ctx, ref.Number, edit)
-	if err != nil {
-		return hq.Change{}, err
+	if _, err := hqc.EditChange(ctx, ref.Number, descriptionEdit(body, title, heads)); err != nil {
+		return err
 	}
 	forgetChangeDescription(stateDir, ref, text, head)
-	return change, nil
+	return nil
 }
 
 // describedHeads are the heads a description of change number pins: the

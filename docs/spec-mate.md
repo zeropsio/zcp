@@ -5820,8 +5820,7 @@ through `confirmGitPushSetupContainer`, and a remote of the user's own stays the
   answer timed out or the connection dropped once HQ had the request, a balancer's 502 or 504, a
   500 — answers from the Mate's state (§2.8): a change open for the branch there is the answer,
   kept in the ledger and answered as an existing open, the answer first saying HQ's never arrived.
-  A state older than a revision on the unanswered write cannot identify its change. With none
-  established there, whether a change was opened is unknown and the
+  With none there, whether a change was opened is unknown and the
   answer says so — never "Nothing was opened" — with the call again, which HQ answers by the open
   change on the branch, never a second one (`openUnanswered`,
   `TestOpenChange_AnswerLost_AnswersTheChangeItOpened`,

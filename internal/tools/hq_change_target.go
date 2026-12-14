@@ -411,15 +411,13 @@ func (t changeTarget) openCandidates(state *hq.MateState, ledger []workflow.HQCh
 		return nil
 	}
 	var out []changePick
-	for _, c := range ledger {
-		if c.AppID != t.AppID || !c.Touches(t.Repo) || state != nil {
-			continue
+	if state == nil {
+		for _, c := range ledger {
+			if c.AppID == t.AppID && c.Touches(t.Repo) && (c.Told == nil || c.Told.State != hq.ChangeClosed) {
+				out = append(out, changePick{Number: c.Number, Branch: c.Branch, Title: c.Title, Name: changeName(c.Number, nil, false), Handed: c.Source == workflow.HQChangeFromHanded})
+			}
 		}
-		if c.Told == nil || c.Told.State != hq.ChangeClosed {
-			out = append(out, changePick{Number: c.Number, Branch: c.Branch, Title: c.Title, Name: changeName(c.Number, nil, false), Handed: c.Source == workflow.HQChangeFromHanded})
-		}
-	}
-	if state != nil {
+	} else {
 		inApp, err := stateInApp(*state, t.AppID)
 		if err != nil {
 			return nil, err
