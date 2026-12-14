@@ -22,10 +22,10 @@ func TestQuotaWindow_CapsRunWindowToOrgHeadroom(t *testing.T) {
 		wantErrMatch string
 	}{
 		{name: "room for the requested window", projects: 20, requested: 8, wantWindow: 8},
-		{name: "requested window capped", projects: 41, requested: 8, wantWindow: 5},
-		{name: "unlimited window capped", projects: 28, requested: 0, wantWindow: 18},
-		{name: "exactly one slot", projects: 45, requested: 16, wantWindow: 1},
-		{name: "no room refuses", projects: 46, requested: 8, wantErrMatch: "holds 46 of 50 projects"},
+		{name: "requested window capped", projects: 91, requested: 8, wantWindow: 5},
+		{name: "unlimited window capped", projects: 78, requested: 0, wantWindow: 18},
+		{name: "exactly one slot", projects: 95, requested: 16, wantWindow: 1},
+		{name: "no room refuses", projects: 96, requested: 8, wantErrMatch: "holds 96 of 100 projects"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -6,8 +6,9 @@ import (
 )
 
 // OrgProjectLimit is the platform's project limit per org: a create past it
-// fails with "You have reached the limit of 50 projects".
-const OrgProjectLimit = 50
+// fails with "You have reached the limit of 100 projects". The platform
+// exposes no read of it, so it is written here as the refusal states it.
+const OrgProjectLimit = 100
 
 // QuotaHeadroom is how many project slots a batch leaves free for launch
 // runs' production targets and for other users of the same org.
