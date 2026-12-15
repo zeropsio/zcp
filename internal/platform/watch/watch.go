@@ -396,7 +396,7 @@ func (cfg Config) subscribe(ctx context.Context, token, clientID, receiverID str
 	body, err := json.Marshal(subscribeBody{
 		Search:           append([]searchTerm{{Name: "clientId", Operator: "eq", Value: clientID}}, terms...),
 		Sort:             []string{},
-		Limit:            subscribeLimit,
+		Limit:            limitOf(mode),
 		SubscriptionName: string(stream),
 		ReceiverID:       receiverID,
 		WSOutputType:     mode,
@@ -423,8 +423,19 @@ func (cfg Config) subscribe(ctx context.Context, token, clientID, receiverID str
 	return event, nil
 }
 
-// subscribeLimit is the frontend's page size for a subscribed search.
+// subscribeLimit is the frontend's page size for a subscribed list.
 const subscribeLimit = 200
+
+// limitOf is the limit a stream of mode asks: a list's page, and none on an
+// update stream, as Zerops' GUI and HQ subscribe. An update stream with a
+// limit pushes only changes within its window of rows, so past 200 processes
+// a change can come late, inside an unrelated frame, or not at all.
+func limitOf(mode string) int {
+	if mode == "listStream" {
+		return subscribeLimit
+	}
+	return 0
+}
 
 func (cfg Config) dial(ctx context.Context, receiverID, wsToken string) (wsConn, error) {
 	url := cfg.scheme("wss") + "://" + cfg.APIHost + "/api/rest/public/web-socket/" + receiverID + "/" + wsToken
@@ -446,7 +457,7 @@ func (cfg Config) dial(ctx context.Context, receiverID, wsToken string) (wsConn,
 type subscribeBody struct {
 	Search           []searchTerm `json:"search"`
 	Sort             []string     `json:"sort"`
-	Limit            int          `json:"limit"`
+	Limit            int          `json:"limit,omitempty"`
 	SubscriptionName string       `json:"subscriptionName"`
 	ReceiverID       string       `json:"receiverId"`
 	WSOutputType     string       `json:"wsOutputType"`

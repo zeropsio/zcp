@@ -216,6 +216,7 @@ type recordedSubscribe struct {
 		Operator string `json:"operator"`
 		Value    any    `json:"value"`
 	} `json:"search"`
+	Limit            *int   `json:"limit"`
 	SubscriptionName string `json:"subscriptionName"`
 	WSOutputType     string `json:"wsOutputType"`
 	DisableOutput    bool   `json:"disableOutput"`
@@ -271,6 +272,38 @@ func TestWatch_ProjectStreams_SubscribedByTheOrgOnlyAndPushed(t *testing.T) {
 			if term.Name == "projectId" {
 				t.Errorf("%s filters by projectId, which answers 400: %+v", sub.SubscriptionName, sub.Search)
 			}
+		}
+	}
+}
+
+// witness: internal/platform/watch/watch.go | Limit:            limitOf(mode), → Limit:            subscribeLimit,
+func TestWatch_WBNoLimit_AnUpdateStreamAsksNoLimitAndAListItsPage(t *testing.T) {
+	t.Parallel()
+	host, client, subscribed := projectAPI(t)
+	stub := newStub()
+	stub.msgs <- []byte(`{"type":"SocketSuccess"}`)
+	cfg := Config{
+		APIHost: host, Token: func() string { return "tok" }, ClientID: "org", Streams: ProjectStreams(),
+		insecureScheme: true, httpClient: client, PingInterval: time.Hour,
+		dialWebSocket: func(context.Context, string) (wsConn, error) { return stub, nil },
+	}
+	connected := make(chan struct{}, 1)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go func() {
+		_ = Watch(ctx, cfg, func(e Event) {
+			if e.Type == EventConnected {
+				connected <- struct{}{}
+			}
+		})
+	}()
+	<-connected
+	for _, sub := range subscribed() {
+		switch {
+		case sub.WSOutputType == "listStream" && (sub.Limit == nil || *sub.Limit != 200):
+			t.Errorf("%s asks limit %v, want the list's page of 200", sub.SubscriptionName, sub.Limit)
+		case sub.WSOutputType == "updateStream" && sub.Limit != nil:
+			t.Errorf("%s asks limit %d: an update stream with a limit pushes only changes within its window of rows", sub.SubscriptionName, *sub.Limit)
 		}
 	}
 }
