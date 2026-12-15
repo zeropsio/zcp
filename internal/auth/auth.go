@@ -20,11 +20,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/mate"
@@ -72,22 +74,42 @@ type cliRegion struct {
 //  2. zcli fallback — read cli.data from OS config directory
 //
 // Both paths validate via client.GetUserInfo and discover the project.
+//
+// A transient answer (platform.IsTransient: the network, a timeout, the rate
+// limit, Zerops' own 5xx) is asked again once after startupRetryWait, with
+// one stderr line: a serve that fails here takes the zerops_* tools from its
+// agent's whole conversation (AU-RETRY).
 func Resolve(ctx context.Context, client platform.Client) (*Info, error) {
+	return resolve(ctx, client, startupRetryWait, os.Stderr)
+}
+
+// startupRetryWait is the first step of the 10 s / 1 min / 5 min retry of a
+// call to a service we do not own. Only that step fits: an agent gives its
+// MCP server about 30 s to connect (Claude Code's default), and a serve still
+// resolving after that is dropped as one that failed.
+const startupRetryWait = 10 * time.Second
+
+func resolve(ctx context.Context, client platform.Client, wait time.Duration, log io.Writer) (*Info, error) {
 	key, apiHost, region, scopeProjectID, err := resolveCredentials()
 	if err != nil {
 		return nil, err
 	}
 
-	// Validate token by fetching user info.
-	userInfo, err := client.GetUserInfo(ctx)
-	if err != nil {
-		return nil, err
+	userInfo, project, err := readIdentity(ctx, client, scopeProjectID)
+	if err != nil && platform.IsTransient(err) {
+		fmt.Fprintf(log, "zcp: Zerops did not answer the start-up read (%v); asking again in %s\n", err, wait)
+		timer := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil, fmt.Errorf("start-up read: %w", ctx.Err())
+		case <-timer.C:
+		}
+		userInfo, project, err = readIdentity(ctx, client, scopeProjectID)
+		if err != nil {
+			return nil, fmt.Errorf("start-up read, asked again after %s: %w", wait, err)
+		}
 	}
-
-	// Discover project, then bind the client to the org that owns it: a
-	// token can belong to several orgs, and every clientId-filtered call
-	// (service, env, process searches) must target the project's.
-	project, err := discoverProject(ctx, client, userInfo.Memberships, scopeProjectID)
 	if err != nil {
 		return nil, err
 	}
@@ -108,6 +130,23 @@ func Resolve(ctx context.Context, client platform.Client) (*Info, error) {
 		ProjectID:   project.ID,
 		ProjectName: project.Name,
 	}, nil
+}
+
+// readIdentity validates the key (GetUserInfo) and discovers the project,
+// both reads only, so the pair is safe to ask again. The client is bound to
+// the org that owns the project afterwards: a token can belong to several
+// orgs, and every clientId-filtered call (service, env, process searches)
+// must target the project's.
+func readIdentity(ctx context.Context, client platform.Client, scopeProjectID *string) (*platform.UserInfo, *platform.Project, error) {
+	userInfo, err := client.GetUserInfo(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	project, err := discoverProject(ctx, client, userInfo.Memberships, scopeProjectID)
+	if err != nil {
+		return nil, nil, err
+	}
+	return userInfo, project, nil
 }
 
 // Credentials holds raw connection info needed to create a platform client.
