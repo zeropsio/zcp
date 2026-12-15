@@ -141,7 +141,7 @@ func NewStandup(
 		mounter:     mounter,
 		identity:    func() hq.Identity { return hqIdentity(rtInfo) },
 		runtimeWait: standupRuntimeWait,
-		pushes:      watch.ProjectPushes(authInfo.APIHost, authInfo.Key, authInfo.ClientID),
+		pushes:      watch.ProjectPushes(authInfo.APIHost, authInfo.Key, platform.ProjectOrg(authInfo.APIHost, authInfo.Key, authInfo.ProjectID), watch.WaitFallback),
 		statusPath:  mate.StatusFilePath(),
 		source:      ops.NewHQDeploySource(httpClient, hqIdentity(rtInfo)),
 		warm:        poolWarmer(client, projectID, stateDir, mounter, sshDeployer, rtInfo),

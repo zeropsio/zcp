@@ -157,7 +157,7 @@ stored one, on each of its own transitions of a run, at the Mate's launch beside
 (the server relays each change of the file), and, while the Mate's zcp service runs, on each change Zerops pushes of the project's services or
 processes, whoever made it. A push connection that ends is reconnected after a backoff of 1 s
 doubling up to 30 s, which starts again at 1 s after a connection that delivered a push or a pong past its connect; zcp's
-journal names each end's cause. The reader replaces its set with the array as given, including an empty
+journal names each end's cause. Each connection reads the org that owns the project at that moment and logs in with the key as it reads then, so the pushes of a pool item its owner claimed come from the owner's org. A connection Zerops refuses (a 4xx to its login or a subscribe) is retried from scratch after 10 s, then 1 min, then every 5 min, and the journal carries Zerops' answer. While the streams are not subscribed, the keeper reads every 30 s and a wait reads every 5 s, with one journal line when these reads start and one when they end. A serve also writes these lines to `~/.zcp/serve.log`. The reader replaces its set with the array as given, including an empty
 array, and keeps its set when the key is absent. If several replacements occur before a read, the
 latest file is authoritative.
 
@@ -2567,7 +2567,8 @@ A wait spends no try of the other. Every part a run did not see failed is read a
 ends.
 
 A Zerops process a part waits on (the candidate's build, the service's start, a stop or build already
-live on the service) wakes the wait on the project's pushes from Zerops, not on a timer. One wait
+live on the service) wakes the wait on the project's pushes from Zerops, not on a timer, except while
+those pushes are not subscribed: then the wait reads every 5 s until they are (§2.8e *The runs value*). One wait
 lasts at most twenty minutes, then the part waits (W2) with the process's id and age named, so HQ
 hears of a long build instead of nothing. A process's limit is Zerops's own: it ends a build
 pipeline an hour after it started, and zcp allows five minutes more, counted from the process's

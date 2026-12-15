@@ -92,6 +92,11 @@ func Resolve(ctx context.Context, client platform.Client) (*Info, error) {
 		return nil, err
 	}
 	client.BindOrg(project.ClientID)
+	if bound, ok := client.(interface {
+		BindProject(projectID, clientID string)
+	}); ok {
+		bound.BindProject(project.ID, project.ClientID)
+	}
 
 	return &Info{
 		Key:         key,

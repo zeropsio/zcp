@@ -46,6 +46,9 @@ type ZeropsClient struct {
 	mu            sync.Mutex // guards cachedID/cachedTokenID lazy init with retry on error
 	cachedID      string
 	cachedTokenID string
+	// projectID is the project the client works on (BindProject), whose
+	// org the pushes read again at each connect.
+	projectID string
 
 	// keyRefused hears Zerops refusing the key (OnKeyRefused).
 	keyRefused keyRefusalHook
@@ -80,7 +83,7 @@ func NewProjectClient(ctx context.Context, token, apiHost, projectID string) (*Z
 	if err != nil {
 		return nil, fmt.Errorf("read the project's organization: %w", err)
 	}
-	z.BindOrg(project.ClientID)
+	z.BindProject(projectID, project.ClientID)
 	return z, nil
 }
 
@@ -130,6 +133,15 @@ func resolveEndpoint(apiHost string) string {
 // org without a step of its own.
 func (z *ZeropsClient) BindOrg(clientID string) {
 	z.mu.Lock()
+	z.cachedID = clientID
+	z.mu.Unlock()
+}
+
+// BindProject is BindOrg of the org owning projectID, the project
+// remembered so the pushes read its org again at each connect (orgNow).
+func (z *ZeropsClient) BindProject(projectID, clientID string) {
+	z.mu.Lock()
+	z.projectID = projectID
 	z.cachedID = clientID
 	z.mu.Unlock()
 }

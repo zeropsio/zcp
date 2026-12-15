@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"slices"
+	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/mate"
@@ -412,6 +413,11 @@ func publishMateRuns(ctx context.Context, client platform.Client, projectID, sta
 // version process and every start and stop, whoever made it. A Zerops that
 // does not answer leaves every preview unknown, and no keeper: the value then
 // changes only at zcp's own publishes.
+// keeperFallback is how often the runs keeper reads while its pushes are not
+// subscribed: it runs for the service's life, so its reads are fewer than a
+// wait's.
+const keeperFallback = 30 * time.Second
+
 func PublishMateRunsAtBoot(ctx context.Context, env func() func(string) string, stateDir, statusPath string, log func(string)) {
 	lookup := env()
 	rt := runtime.DetectFrom(lookup)
@@ -422,9 +428,8 @@ func PublishMateRunsAtBoot(ctx context.Context, env func() func(string) string, 
 	defer cancel()
 	apiHost := mate.ResolveAPIHost(lookup("ZCP_API_HOST"))
 	client, err := platform.NewProjectClient(boot, lookup(hq.EnvKey), apiHost, rt.ProjectID)
-	var orgID string
 	if err == nil {
-		orgID, err = client.OrgID(boot)
+		_, err = client.OrgID(boot)
 	}
 	p := mateRuns{client: client, unread: err, projectID: rt.ProjectID, stateDir: stateDir, statusPath: statusPath, log: log}
 	p.publish(boot)
@@ -438,6 +443,7 @@ func PublishMateRunsAtBoot(ctx context.Context, env func() func(string) string, 
 				log(fmt.Sprintf("keeping the runs stopped: %v", r))
 			}
 		}()
-		p.keep(ctx, watch.ProjectPushes(apiHost, func() string { return env()(hq.EnvKey) }, orgID))
+		liveKey := func() string { return env()(hq.EnvKey) }
+		p.keep(ctx, watch.ProjectPushes(apiHost, liveKey, platform.ProjectOrg(apiHost, liveKey, rt.ProjectID), keeperFallback))
 	}()
 }

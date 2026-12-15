@@ -25,6 +25,7 @@ import (
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/platform/watch"
 	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/server"
 	"github.com/zeropsio/zcp/internal/service"
@@ -446,6 +447,9 @@ func runServe() int {
 	logStartup(os.Stderr, server.Version, server.Commit, server.Built)
 
 	crashLog := setupCrashLog()
+	if crashLog != nil {
+		watch.JournalTo(crashLog)
+	}
 	startedAt := time.Now()
 
 	home, _ := os.UserHomeDir()

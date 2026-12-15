@@ -357,7 +357,7 @@ func (answerAll) RoundTrip(req *http.Request) (*http.Response, error) {
 
 // witness: internal/platform/watch/watch.go | backoff = cfg.MinBackoff → backoff = backoff
 // witness: internal/platform/watch/watch.go | delivered = true // answered past its connect → // answered past its connect
-// witness: internal/platform/watch/watch.go | cfg.log(fmt.Sprintf("zerops push → _ = (fmt.Sprintf("zerops push
+// witness: internal/platform/watch/watch.go | cfg.log(fmt.Sprintf("zerops push connection ended → _ = (fmt.Sprintf("zerops push connection ended
 func TestWatch_WBReset_ADeliveredConnectionRestartsTheBackoffAndEachEndIsJournaled(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -384,6 +384,7 @@ func TestWatch_WBReset_ADeliveredConnectionRestartsTheBackoffAndEachEndIsJournal
 			},
 		}
 		_ = Watch(ctx, cfg, func(Event) {})
+		logged = slices.DeleteFunc(logged, func(line string) bool { return strings.Contains(line, "connection subscribed") })
 		want := []time.Duration{0, time.Second, 3 * time.Second, 7 * time.Second, 8 * time.Second, 10 * time.Second}
 		if !slices.Equal(at, want) {
 			t.Fatalf("dials at %v, want %v: the backoff doubles over refused dials and a connect that delivered nothing more, and starts again at its least after a connection that answered a ping", at, want)
