@@ -2548,7 +2548,7 @@ A part's service is the change's preview service of that part, found by its mark
 | P9 | to submit | the source cannot be built (conflict, setup, HQ refused its fetch) | failed in build |
 | P10 | to create, to submit | the call was not asked, the source's fetch unanswered included | unread, W2 |
 | P11 | building | the process ended and the service was read again; the process is past its bound | as P5 or P6, else submitted, W2; failed in its phase |
-| P12 | probing | healthy through the service's private hostname, its subdomain enabled where it has an HTTP port; unhealthy or HQ refused the source's fetch; could not be verified, the enable included | passed; failed in health; submitted, W2 |
+| P12 | probing | healthy through the service's private hostname, its subdomain enabled where it has an HTTP port; unhealthy, its service settled and not running, or HQ refused the source's fetch; could not be verified, the enable included and a service still settling (`CREATING`, `READY_TO_DEPLOY`, `STARTING` and the like) five minutes after its deploy ended, awaited on the project's service-stack pushes | passed; failed in health; submitted, W2 |
 | P13 | to create | the import was answered, or asked with its answer lost, and a read finds the marked service | to submit |
 | P14 | to create | no hostname is free (§2.8e *The name*) or Zerops refused the import | failed in deploy |
 

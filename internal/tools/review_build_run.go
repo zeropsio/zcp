@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -502,6 +503,8 @@ type previewRun struct {
 	subdomainHost string
 	// view is the run's latest read of the change's preview services.
 	view previewView
+	// settleBound replaces previewSettleBound when set (tests).
+	settleBound time.Duration
 }
 
 // previewRunOf names the sources of a taken build.
@@ -1142,6 +1145,11 @@ func (r *previewRun) failureReason(ctx context.Context, part *previewPart, statu
 	return previewReason(status)
 }
 
+// previewSettleBound is how long a probe waits for Zerops to push a settled
+// status of a preview whose deploy ended while it still settles: past it the
+// part waits (W2) and is read again.
+const previewSettleBound = 5 * time.Minute
+
 // probe checks the active candidate through its service's private hostname,
 // its subdomain enabled first where the candidate serves HTTP. Whether it does
 // is the candidate's own prepared setup's answer (servesHTTP), never its
@@ -1150,7 +1158,19 @@ func (r *previewRun) failureReason(ctx context.Context, part *previewPart, statu
 func (r *previewRun) probe(ctx context.Context, part *previewPart) (string, string) {
 	svc, result, source := part.svc, part.result, part.source
 	if !svc.IsLive() {
-		return reviewOutcomeFailed, "the preview service is not running"
+		if svc.Status.Settling() {
+			settled, err := ops.AwaitServiceSettled(ctx, r.d.client, svc.ID, cmp.Or(r.settleBound, previewSettleBound))
+			switch {
+			case errors.Is(err, ops.ErrServiceSettling):
+				return reviewUnavailable, fmt.Sprintf("Zerops did not settle the preview service: it still reads %s after the candidate's deploy ended", settled.Status)
+			case err != nil:
+				return reviewUnavailable, "could not read the preview service"
+			}
+			part.svc, svc = settled, settled
+		}
+		if !svc.IsLive() {
+			return reviewOutcomeFailed, "the preview service is not running"
+		}
 	}
 	repository, candidate := r.app+"/"+part.binding.part.Repo, r.candidate(part.binding)
 	if *source.tree == "" {

@@ -83,6 +83,40 @@ func awaitPushes[T any](
 	}
 }
 
+// ServiceReader reads one service and the project's pushes.
+type ServiceReader interface {
+	GetService(ctx context.Context, serviceID string) (*platform.ServiceStack, error)
+	Pushes(ctx context.Context) (<-chan struct{}, error)
+}
+
+// ErrServiceSettling is a service still settling (ServiceStatus.Settling)
+// when AwaitServiceSettled's bound was up.
+var ErrServiceSettling = errors.New("the service is still settling")
+
+// AwaitServiceSettled reads the service until its status is no longer on
+// Zerops's way to running (ServiceStatus.Settling), reading again at each of
+// the project's pushes: its service-stack update stream carries the status
+// change, the event Zerops's own GUI follows to see a service turn ACTIVE. A
+// deploy's process can end before the service reads ACTIVE (a first deploy
+// read READY_TO_DEPLOY or CREATING a moment after its build FINISHED), so its
+// end alone does not say the service runs. bound covers a push lost on the
+// way: the service still settling then answers ErrServiceSettling beside the
+// last read.
+func AwaitServiceSettled(ctx context.Context, client ServiceReader, serviceID string, bound time.Duration) (*platform.ServiceStack, error) {
+	read := func() (*platform.ServiceStack, bool, error) {
+		svc, err := client.GetService(ctx, serviceID)
+		if err != nil {
+			return nil, false, fmt.Errorf("read service %s: %w", serviceID, err)
+		}
+		return svc, !svc.Status.Settling(), nil
+	}
+	svc, err := awaitPushes(ctx, client.Pushes, waitConfig{timeout: bound}, read, nil)
+	if errors.Is(err, errWaitUp) {
+		return svc, ErrServiceSettling
+	}
+	return svc, err
+}
+
 // waitProgress is a wait's elapsed share of its time, in percent.
 func waitProgress(elapsed time.Duration, cfg waitConfig) float64 {
 	return min(float64(elapsed)/float64(cfg.timeout)*100, 100)

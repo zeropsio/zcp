@@ -29,8 +29,10 @@ wiring), HQ checks the stage now: describe-change answers at once, Mate shows
 the Draft checking, and zcp builds that part into the change's own preview the
 way Accept will and checks its readiness and HTTP root. Accept waits until the
 check passes. A failed check calls you the way a failed Accept does: fix what
-it names, verify on the dev server, commit, push and describe again. Accept of
-that same revision reuses the checked build. A code-only revision is checked
+it names, verify on the dev server, commit, push and describe again. When the
+Draft passes the same check on its dev server and needs no change, describe it
+again at the same commit: HQ runs the failed check again without a new commit.
+Accept of that same revision reuses the checked build. A code-only revision is checked
 when it is accepted.
 
 When `main` moves, zcp checks every accepted change again on the new `main` by

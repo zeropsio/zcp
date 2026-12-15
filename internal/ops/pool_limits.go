@@ -84,7 +84,7 @@ func poolNotRunningError(pool, op string, status platform.ServiceStatus, cause e
 		msg = fmt.Sprintf("Cannot %s on pool '%s': the pool is stopped (status %s), so its orchestrator does not answer", op, pool, status)
 		suggestion = fmt.Sprintf("Start it: zerops_manage action=start serviceHostname=%q. %s", pool, poolStopKeeps)
 		cause = &poolAsleepError{pool: pool, err: cause}
-	case status.Is(platform.ServiceStatusCreating, platform.ServiceStatusStarting, platform.ServiceStatusRestarting, platform.ServiceStatusReloading):
+	case status.Settling():
 		msg = fmt.Sprintf("Cannot %s on pool '%s': the pool is not running yet (status %s), so its orchestrator does not answer", op, pool, status)
 		suggestion = "Its orchestrator answers once the pool is ACTIVE (zerops_discover shows its status); retry then. " + poolStopKeeps
 	default:

@@ -2225,6 +2225,94 @@ func TestPreviewStage_RBPublicAccess_FinishReportsTheDeployedAddress(t *testing.
 	}
 }
 
+// previewSettling is a public stage whose first deploy ends while Zerops
+// still settles its service: the service reads its settling status until its
+// read numbered settleAt after the deploy, ACTIVE from then on (0: never).
+type previewSettling struct {
+	*previewPublicStage
+	reads, settleAt int
+}
+
+func (s *previewSettling) GetService(ctx context.Context, id string) (*platform.ServiceStack, error) {
+	if s.service.ActiveAppVersion != nil && id == s.service.ID {
+		s.reads++
+		if s.reads == s.settleAt {
+			s.service.Status = platform.ReadServiceStatus("ACTIVE")
+			previewTestServices(s.Mock, s.service)
+		}
+	}
+	return s.Mock.GetService(ctx, id)
+}
+
+// witness: internal/tools/review_build_run.go | if svc.Status.Settling() { → if false {
+// witness: internal/ops/progress.go | return svc, !svc.Status.Settling(), nil → return svc, true, nil
+func TestPreviewStage_RBPostDeploy_AServiceStillSettlingIsAwaitedNotFailed(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name     string
+		settleAt int
+		want     hq.PreviewBuildState
+		inReason string
+	}{
+		{name: "Zerops pushes ACTIVE after the deploy ended", settleAt: 3, want: hq.PreviewBuildPassed},
+		{name: "never settles", want: hq.PreviewBuildUnavailable, inReason: "Zerops did not settle the preview service: it still reads READY_TO_DEPLOY"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			d := previewTestDeps(t)
+			ports := []platform.Port{{Port: 3000, Scheme: "http"}}
+			preview := previewTestPreview()
+			preview.Ports = nil
+			mock := previewTestServices(d.client.(*platform.Mock), preview).
+				WithProject(&platform.Project{ID: d.rt.ProjectID, SubdomainHost: "test.prg1.zerops.app"})
+			stage := &previewSettling{previewPublicStage: &previewPublicStage{Mock: mock, service: preview, ports: ports, settling: "READY_TO_DEPLOY"}, settleAt: tc.settleAt}
+			client := &previewSubmission{Client: stage}
+			d.client = client
+			var probes int
+			d.httpClient = checkLogDoer(func(*http.Request) (*http.Response, error) {
+				probes++
+				return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
+			})
+			var finished hq.PreviewBuildFinish
+			hqc := previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
+				if strings.HasSuffix(req.URL.Path, "/finish") {
+					if err := json.NewDecoder(req.Body).Decode(&finished); err != nil {
+						return nil, fmt.Errorf("decode Preview finish: %w", err)
+					}
+					if finished.Outcome == hq.PreviewBuildUnavailable {
+						return previewTestAnswer(recordedReceipt(t, "finish.unavailable")), nil
+					}
+					return previewTestAnswer(recordedReceipt(t, "finish.passed")), nil
+				}
+				_, reply := previewAnswerProgress(t, req)
+				return reply, nil
+			})
+			// No W2 retry: a pass shows the probe itself waited for the status.
+			report := previewReport{hq: hqc, buildID: "build-1", last: hq.PreviewBuildProgress{TakeID: "take-1"}, waits: &previewWaits{}}
+			source := reviewTestSource{yaml: "zerops:\n  - setup: api\n    run:\n      ports:\n        - port: 3000\n          httpSupport: true\n      healthCheck:\n        httpGet:\n          path: /ready\n"}
+			run := previewTestRun(t, d, &report, source)
+			run.subdomainHost, run.settleBound = "test.prg1.zerops.app", 20*time.Millisecond
+			binding := previewTestBinding()
+			binding.stage.Ports, binding.http = ports, true
+			result := hq.PreviewBuildFinish{TakeID: "take-1", Repos: []hq.FinishRepo{{Repo: "code", Head: hqtest.PreviewHead}}, Parts: []hq.PreviewBuildPart{{PreviewPart: binding.part}}}
+			runErr := run.run(t.Context(), []previewBinding{binding}, &result)
+			if _, err := report.complete(t.Context(), result, runErr); err != nil {
+				t.Fatal(err)
+			}
+			part := finished.Parts[0]
+			if finished.Outcome != tc.want || client.creates != 1 {
+				t.Fatalf("finish = %s with %+v after %d submissions, want %s on one candidate", finished.Outcome, part, client.creates, tc.want)
+			}
+			if tc.settleAt > 0 && (probes != 1 || stage.reads < tc.settleAt) {
+				t.Errorf("a service Zerops settled was probed %d times after %d reads, want once after at least %d", probes, stage.reads, tc.settleAt)
+			}
+			if tc.settleAt == 0 && (probes != 0 || !strings.Contains(part.Reason, tc.inReason) || strings.Contains(part.Reason, "not running")) {
+				t.Errorf("unsettled part = %+v after %d probes, want unavailable with %q", part, probes, tc.inReason)
+			}
+		})
+	}
+}
+
 // witness: internal/ops/review_readiness.go | _, public = reviewSetupHTTPPort(entry, nil) → _, _ = reviewSetupHTTPPort(entry, nil)
 // witness: internal/tools/review_build_run.go | func (s reviewReadySource) servesHTTP() bool { return *s.serves > 0 } → func (s reviewReadySource) servesHTTP() bool { return false }
 func TestPreviewStage_RBFirstSetup_FirstRealSetupIsProbedOverAPlaceholder(t *testing.T) {
@@ -2679,13 +2767,16 @@ type previewPublicStage struct {
 	// enabledBeforeDeploy is set when an enable reached a service with no
 	// active version.
 	enabledBeforeDeploy bool
+	// settling is the status the service reads when the build's process
+	// ends, ACTIVE when "".
+	settling string
 }
 
 func (s *previewPublicStage) BuildAndDeployAppVersion(_ context.Context, id, _, _ string) (*platform.Process, error) {
 	if s.service.ActiveAppVersion != nil && s.service.ActiveAppVersion.ID == id {
 		return nil, errors.New("the candidate is already active")
 	}
-	s.service.Status, s.service.Ports = platform.ReadServiceStatus("ACTIVE"), s.ports
+	s.service.Status, s.service.Ports = platform.ReadServiceStatus(cmp.Or(s.settling, "ACTIVE")), s.ports
 	s.service.ActiveAppVersion = &platform.ActiveAppVersionDigest{ID: id}
 	process := reviewTestProcess(cmp.Or(s.version, previewTestVersion), platform.ProcessStatusFinished)
 	process.AppVersion.ID = id
