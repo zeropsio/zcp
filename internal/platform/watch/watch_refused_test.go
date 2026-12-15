@@ -148,7 +148,7 @@ func TestWakes_WBFallback_ReadsEveryFallbackWhileNotSubscribedAndStopsWhenSubscr
 		var logged []string
 		api := &orgAPI{}
 		cfg := Config{
-			APIHost: "api", Token: func() string { return "tok" }, Org: orgs("pool", "pool", "krls"), Fallback: 5 * time.Second,
+			APIHost: "api", Token: func() string { return "tok" }, Org: orgs("pool", "pool", "krls"), Fallback: 4 * time.Second,
 			Streams: ProjectStreams(), insecureScheme: true, httpClient: &http.Client{Transport: api}, PingInterval: time.Hour,
 			log: func(line string) { mu.Lock(); logged = append(logged, line); mu.Unlock() },
 			dialWebSocket: func(context.Context, string) (wsConn, error) {
@@ -183,22 +183,23 @@ func TestWakes_WBFallback_ReadsEveryFallbackWhileNotSubscribedAndStopsWhenSubscr
 				after++
 			}
 		}
-		// Refused at 0 s and 10 s, subscribed at 70 s: a read every 5 s from 5 s.
-		if before != 13 || after != 0 {
-			t.Fatalf("woken at %v: %d reads before the streams were subscribed at 70s, want 13 (every 5s), and %d after, want none", woken, before, after)
+		// Refused at 0 s and 10 s, subscribed at 70 s: a read every 4 s from 4 s
+		// (no tick at 70 s, so the subscribe and a tick never race).
+		if before != 17 || after != 0 {
+			t.Fatalf("woken at %v: %d reads before the streams were subscribed at 70s, want 17 (every 4s), and %d after, want none", woken, before, after)
 		}
 		mu.Lock()
 		defer mu.Unlock()
 		var starts, ends int
 		for _, line := range logged {
-			if strings.Contains(line, "not subscribed: reading every 5s") {
+			if strings.Contains(line, "not subscribed: reading every 4s") {
 				starts++
 			}
-			if strings.Contains(line, "reads every 5s ended") {
+			if strings.Contains(line, "reads every 4s ended") {
 				ends++
 			}
 		}
-		if starts != 1 || ends != 1 || !strings.Contains(strings.Join(logged, "\n"), "subscribed: reads every 5s ended after 1m10s") {
+		if starts != 1 || ends != 1 || !strings.Contains(strings.Join(logged, "\n"), "subscribed: reads every 4s ended after 1m8s") {
 			t.Errorf("journal %q, want one line when the reads start and one when they end", logged)
 		}
 	})
