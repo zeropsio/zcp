@@ -75,7 +75,12 @@ func NewZeropsClient(token, apiHost string) (*ZeropsClient, error) {
 // org that owns it, as auth.Resolve does for the CLI, so a key in several
 // orgs still targets the project's.
 func NewProjectClient(ctx context.Context, token, apiHost, projectID string) (*ZeropsClient, error) {
-	z, err := NewZeropsClient(token, apiHost)
+	return NewKeyedProjectClient(ctx, func() string { return token }, apiHost, projectID)
+}
+
+// NewKeyedProjectClient is NewProjectClient under a key read at each request.
+func NewKeyedProjectClient(ctx context.Context, key func() string, apiHost, projectID string) (*ZeropsClient, error) {
+	z, err := NewKeyedZeropsClient(key, apiHost)
 	if err != nil {
 		return nil, err
 	}

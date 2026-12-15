@@ -7,7 +7,6 @@ import (
 	"maps"
 	"os"
 	"slices"
-	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/mate"
@@ -413,11 +412,6 @@ func publishMateRuns(ctx context.Context, client platform.Client, projectID, sta
 // version process and every start and stop, whoever made it. A Zerops that
 // does not answer leaves every preview unknown, and no keeper: the value then
 // changes only at zcp's own publishes.
-// keeperFallback is how often the runs keeper reads while its pushes are not
-// subscribed: it runs for the service's life, so its reads are fewer than a
-// wait's.
-const keeperFallback = 30 * time.Second
-
 func PublishMateRunsAtBoot(ctx context.Context, env func() func(string) string, stateDir, statusPath string, log func(string)) {
 	lookup := env()
 	rt := runtime.DetectFrom(lookup)
@@ -427,10 +421,11 @@ func PublishMateRunsAtBoot(ctx context.Context, env func() func(string) string, 
 	boot, cancel := context.WithTimeout(ctx, standupBootRead)
 	defer cancel()
 	apiHost := mate.ResolveAPIHost(lookup("ZCP_API_HOST"))
-	client, err := platform.NewProjectClient(boot, lookup(hq.EnvKey), apiHost, rt.ProjectID)
-	if err == nil {
-		_, err = client.OrgID(boot)
-	}
+	// The key is read at each request and the org at each push connect: a pool
+	// item's service boots under the pool's key and org, which its claim
+	// replaces without restarting it.
+	liveKey := func() string { return env()(hq.EnvKey) }
+	client, err := platform.NewKeyedProjectClient(boot, liveKey, apiHost, rt.ProjectID)
 	p := mateRuns{client: client, unread: err, projectID: rt.ProjectID, stateDir: stateDir, statusPath: statusPath, log: log}
 	p.publish(boot)
 	if err != nil {
@@ -443,7 +438,9 @@ func PublishMateRunsAtBoot(ctx context.Context, env func() func(string) string, 
 				log(fmt.Sprintf("keeping the runs stopped: %v", r))
 			}
 		}()
-		liveKey := func() string { return env()(hq.EnvKey) }
-		p.keep(ctx, watch.ProjectPushes(apiHost, liveKey, platform.ProjectOrg(apiHost, liveKey, rt.ProjectID), keeperFallback))
+		// No reads while unsubscribed: the keeper's value heals at the next
+		// connect, and a fleet's keepers reading every few seconds through a
+		// Zerops-wide drop would load Zerops while it is down.
+		p.keep(ctx, watch.ProjectPushes(apiHost, liveKey, client.CurrentOrg, 0))
 	}()
 }

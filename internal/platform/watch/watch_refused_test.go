@@ -89,7 +89,11 @@ func TestWatch_WBOrg_EachSessionSubscribesInTheOrgTheProjectIsInThen(t *testing.
 				}
 			})
 		}()
-		<-connected
+		select {
+		case <-connected:
+		case <-time.After(10 * time.Minute):
+			t.Fatal("never subscribed in the org the project moved to")
+		}
 		logins, clients := api.seen()
 		want := []string{"pool", "krls", "krls", "krls"}
 		if logins != 2 || !slices.Equal(clients, want) {
@@ -99,7 +103,7 @@ func TestWatch_WBOrg_EachSessionSubscribesInTheOrgTheProjectIsInThen(t *testing.
 }
 
 // witness: internal/platform/watch/watch.go | wait = refusedBackoff[min(refusals, len(refusedBackoff)-1)] → wait = backoff
-// witness: internal/platform/watch/watch.go | return "", answerFailure(resp, raw) → return "", fmt.Errorf("subscribe status %d", resp.StatusCode)
+// witness: internal/platform/watch/watch.go | return "", answerFailure(resp, raw) → return "", answerFailure(resp, raw[:0])
 func TestWatch_WBRefused_ARefusedSessionIsTriedAgainAfter10s1mThen5mWithZeropsReason(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -190,11 +194,11 @@ func TestWakes_WBFallback_ReadsEveryFallbackWhileNotSubscribedAndStopsWhenSubscr
 			if strings.Contains(line, "not subscribed: reading every 5s") {
 				starts++
 			}
-			if strings.Contains(line, "subscribed: reads every 5s ended after 1m10s") {
+			if strings.Contains(line, "reads every 5s ended") {
 				ends++
 			}
 		}
-		if starts != 1 || ends != 1 {
+		if starts != 1 || ends != 1 || !strings.Contains(strings.Join(logged, "\n"), "subscribed: reads every 5s ended after 1m10s") {
 			t.Errorf("journal %q, want one line when the reads start and one when they end", logged)
 		}
 	})

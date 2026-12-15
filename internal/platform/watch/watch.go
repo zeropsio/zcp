@@ -211,9 +211,22 @@ var refusedBackoff = []time.Duration{10 * time.Second, time.Minute, 5 * time.Min
 type refusal struct {
 	status int
 	body   string
+	cause  error // an OrgOf's refused read (Refused)
 }
 
-func (r *refusal) Error() string { return fmt.Sprintf("refused with status %d: %s", r.status, r.body) }
+func (r *refusal) Error() string {
+	if r.cause != nil {
+		return "refused: " + r.cause.Error()
+	}
+	return fmt.Sprintf("refused with status %d: %s", r.status, r.body)
+}
+
+func (r *refusal) Unwrap() error { return r.cause }
+
+// Refused marks err, an OrgOf's answer, as Zerops refusing the session's key
+// or project (a 4xx): the session is tried again at the refused pace, not
+// every few seconds.
+func Refused(err error) error { return &refusal{cause: err} }
 
 // refusalBodyCap bounds the body a refusal journals.
 const refusalBodyCap = 300
@@ -521,7 +534,11 @@ func fallbackReads(ctx context.Context, cfg Config, subscribed *atomic.Bool, wak
 	for {
 		select {
 		case <-ctx.Done():
-			if !since.IsZero() {
+			switch {
+			case since.IsZero():
+			case subscribed.Load():
+				cfg.log(fmt.Sprintf("zerops pushes subscribed: reads every %s ended after %s", cfg.Fallback, time.Since(since).Round(time.Second)))
+			default:
 				cfg.log(fmt.Sprintf("zerops pushes still not subscribed: reads every %s ended with the wait after %s", cfg.Fallback, time.Since(since).Round(time.Second)))
 			}
 			return
