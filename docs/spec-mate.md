@@ -2541,7 +2541,7 @@ A part's service is the change's preview service of that part, found by its mark
 | P3 | unread | the service has no candidate of this build | to submit |
 | P3a | unread | an Accept's part the change touches, its service has no candidate of this build, and its active version is the stage check's candidate of the same revision, every repository's `main` and head (started first where it was stopped) | probing, that candidate adopted |
 | P4 | unread, submitted | the candidate's build is live | building |
-| P5 | unread, submitted | the candidate is the active version | probing |
+| P5 | unread, submitted | the candidate is the active version (an unread part's service started first where it was stopped) | probing |
 | P6 | unread, submitted | the candidate failed | failed in that phase, the reason from the phase's owner |
 | P7 | to submit | the service's live processes ended, the service, read again and started first where it was stopped, accepted the submit; one of those processes, or the start, is past its limit | building; failed in build |
 | P8 | to submit | the submit was asked and its answer is lost | submitted |

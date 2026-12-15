@@ -2074,18 +2074,22 @@ func TestReviewStage_RBName_SearchLag_DoesNotBuildAgain(t *testing.T) {
 }
 
 // witness: internal/tools/review_build_run.go | part.result.AppVersionID = part.found.id → part.result.AppVersionID = ""
+// witness: internal/tools/review_build_run.go | if stopped := part.svc.Status.Is(platform.ServiceStatusStopped); stopped { → if stopped := false; stopped {
 func TestReviewStage_RBCurrent_ActiveVersion_ProbesWithoutRebuilding(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name       string
 		http, live bool
+		refused    bool // the stopped service's start is refused
 		httpStatus int
 		want       string
 	}{
-		{"worker", false, true, 0, "ok"},
-		{"healthy HTTP part", true, true, 200, "ok"},
-		{"unhealthy HTTP part", true, true, 503, "failed"},
-		{"stopped worker", false, false, 0, "failed"},
+		{"worker", false, true, false, 0, "ok"},
+		{"healthy HTTP part", true, true, false, 200, "ok"},
+		{"unhealthy HTTP part", true, true, false, 503, "failed"},
+		{"stopped worker, started first", false, false, false, 0, "ok"},
+		{"stopped HTTP part, started first and probed", true, false, false, 200, "ok"},
+		{"stopped worker whose start is refused", false, false, true, 0, "unavailable"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -2101,11 +2105,18 @@ func TestReviewStage_RBCurrent_ActiveVersion_ProbesWithoutRebuilding(t *testing.
 			if tc.http {
 				service.Ports = []platform.Port{{Port: 80, Scheme: "http"}}
 			}
-			previewTestServices(d.client.(*platform.Mock), service).
+			mock := previewTestServices(d.client.(*platform.Mock), service).
 				WithProject(&platform.Project{ID: "project", SubdomainHost: "test.prg1.zerops.app"}).
 				WithServiceAppVersions("preview", []platform.AppVersionEvent{{ID: "version", Status: "ACTIVE"}}).
 				WithAppVersionEvents([]platform.AppVersionEvent{{ID: "version", Name: previewTestVersion, ServiceStackID: "preview"}}).
 				WithError("CreateAppVersion", errors.New("must not create a version"))
+			project := &previewProject{Mock: mock}
+			if tc.refused {
+				mock.WithError("StartService", errors.New("start refused"))
+				d.client = mock
+			} else {
+				d.client = project
+			}
 			var probes int
 			d.httpClient = checkLogDoer(func(req *http.Request) (*http.Response, error) {
 				probes++
@@ -2127,11 +2138,20 @@ func TestReviewStage_RBCurrent_ActiveVersion_ProbesWithoutRebuilding(t *testing.
 			report := previewReport{hq: hqc, buildID: "build-1", last: hq.PreviewBuildProgress{TakeID: "take-1"}}
 			run := previewTestRun(t, d, &report, source)
 			part, _, err := previewTestPass(t, &run, binding, partUnread)
-			if err != nil || part.Outcome != tc.want || part.AppVersionID != "version" || part.Part != "apistage" || (tc.httpStatus > 0) != (probes > 0) {
+			if err != nil || part.Outcome != tc.want || (!tc.refused && part.AppVersionID != "version") || part.Part != "apistage" || (tc.httpStatus > 0) != (probes > 0) {
 				t.Fatalf("active part = %+v, %v, probes %d", part, err, probes)
 			}
 			if tc.want == "failed" && (part.Phase != "health" || part.Reason == "") {
 				t.Errorf("unhealthy part lacks diagnosis: %+v", part)
+			}
+			if tc.refused {
+				if part.Reason != "could not start the stopped preview service" {
+					t.Errorf("a refused start reads %q, want the start named", part.Reason)
+				}
+				return
+			}
+			if started := slices.Contains(project.seen(), "start preview"); started == tc.live {
+				t.Errorf("calls %v: a stopped preview whose active version is the candidate is started before its probe, a running one is not", project.seen())
 			}
 			if len(reports) != 2 || len(reports[0].Steps) != 1 || reports[0].Steps[0].Phase != "health" || reports[0].Steps[0].State != "started" {
 				t.Errorf("an active candidate reports only its health: %+v", reports)

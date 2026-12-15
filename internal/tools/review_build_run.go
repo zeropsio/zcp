@@ -699,6 +699,24 @@ func (r *previewRun) observe(ctx context.Context, part *previewPart, view previe
 			read, found = adopted.svc, adopted.found
 		}
 	}
+	if found.seen == seenActive && part.state == partUnread && !part.adopted {
+		// The candidate is the active version (P5), but the preview pass, a
+		// person or a stop still running may have stopped its service: wait
+		// out its processes and start it, as P3a and P7 do, so the probe
+		// checks the candidate rather than a stopped service (RB-CURRENT).
+		part.svc = read
+		if settled, ready := r.settle(ctx, part, nil); !ready {
+			return settled
+		}
+		if stopped := part.svc.Status.Is(platform.ServiceStatusStopped); stopped {
+			if seen, started := r.start(ctx, part, read.ID); !started {
+				return seen
+			}
+			if read, found, err = reviewReadStageVersion(ctx, r.d, svc.ID, name); err != nil {
+				return part.wait(seenNothing, "could not read the preview's candidate")
+			}
+		}
+	}
 	if r.rechecks(part, found) {
 		// An earlier check of the revision, cancelled or failed, left its
 		// candidate under this name: this check builds it again (RB-RECHECK).
