@@ -705,16 +705,18 @@ func (r *previewRun) observe(ctx context.Context, part *previewPart, view previe
 		// out its processes and start it, as P3a and P7 do, so the probe
 		// checks the candidate rather than a stopped service (RB-CURRENT).
 		part.svc = read
-		if settled, ready := r.settle(ctx, part, nil); !ready {
-			return settled
+		if waited, ready := r.settle(ctx, part, r.reportWaiting); !ready {
+			return waited
 		}
 		if stopped := part.svc.Status.Is(platform.ServiceStatusStopped); stopped {
 			if seen, started := r.start(ctx, part, read.ID); !started {
 				return seen
 			}
-			if read, found, err = reviewReadStageVersion(ctx, r.d, svc.ID, name); err != nil {
-				return part.wait(seenNothing, "could not read the preview's candidate")
-			}
+		}
+		// Read again whether or not it started: a deploy that ran during the
+		// wait may have made another version active.
+		if read, found, err = reviewReadStageVersion(ctx, r.d, svc.ID, name); err != nil {
+			return part.wait(seenNothing, "could not read the preview's candidate")
 		}
 	}
 	if r.rechecks(part, found) {
