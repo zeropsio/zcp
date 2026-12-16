@@ -330,7 +330,8 @@ func TestBuildGroupRecipe_Polyglot_EachRuntimeFromItsOwnPart(t *testing.T) {
 // TestBuildGroupRecipe_DevOnlyUtilities_OnlyInTheAIAgentTier: a mail catcher
 // or a database admin UI is the Mate's own tooling — production once came up
 // with the medusa group's mailpit (D30) — so the group environments leave it
-// out; any other public-build utility runs in every tier.
+// out; any other public-build utility runs in every tier a release does
+// not create (GS-RELEASED).
 func TestBuildGroupRecipe_DevOnlyUtilities_OnlyInTheAIAgentTier(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -354,7 +355,7 @@ func TestBuildGroupRecipe_DevOnlyUtilities_OnlyInTheAIAgentTier(t *testing.T) {
 			}
 			for _, tier := range layout.Tiers {
 				_, carried := tierServiceTypes(t, tier.ImportYAML)[tt.utility.Hostname]
-				want := tier.Title == "AI Agent" || !tt.devOnly
+				want := tier.Title == "AI Agent" || (!tt.devOnly && tier.Title != "Small Production")
 				if carried != want {
 					t.Errorf("tier %q carries %s = %v, want %v", tier.Title, tt.utility.Hostname, carried, want)
 				}
@@ -377,7 +378,8 @@ func TestBuildGroupRecipe_DevOnlyUtilities_OnlyInTheAIAgentTier(t *testing.T) {
 func TestBuildGroupRecipe_MateOwnServices_OnlyInTheAIAgentTier(t *testing.T) {
 	t.Parallel()
 	runner := func(envs ...ProjectEnvVar) GroupUtility {
-		return GroupUtility{Hostname: "agentrunner", ServiceType: "ubuntu@24.04", BuildFromGit: "https://github.com/acme/agent-runner",
+		// Built from the app's own repository: production carries no other code (GS-RELEASED).
+		return GroupUtility{Hostname: "agentrunner", ServiceType: "ubuntu@24.04", BuildFromGit: groupInputsFixture().Runtimes[0].RepoURL,
 			ServiceEnvs: append([]ProjectEnvVar{{Key: "CLAUDE_CODE_OAUTH_TOKEN", Value: "sk-ant-oat01-fake", Sensitive: true}}, envs...)}
 	}
 	wired := ProjectEnvVar{Key: "FLIP_SERVER", Value: "https://apidev-3901-5195.prg1.zerops.app"}

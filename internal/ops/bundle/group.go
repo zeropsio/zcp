@@ -8,6 +8,8 @@ import (
 	"sort"
 	"strings"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/recipe"
 	"github.com/zeropsio/zcp/internal/schema"
@@ -239,6 +241,11 @@ type groupTierPolicy struct {
 	// projectSuffix is appended to the group's name for the tier's project;
 	// the AI Agent tier uses MateProjectName instead and leaves it empty.
 	projectSuffix string
+	// released is the tier HQ's release review creates production from: a
+	// service it carries is managed, without code, or built from one of the
+	// application's own repositories in HQ, which a release pins
+	// (releasedTierSources); nothing else is ever written into it.
+	released bool
 }
 
 // groupTiers is the published set, in the order and with the numbering the
@@ -261,7 +268,7 @@ var groupTiers = []groupTierPolicy{
 		summary:       "Production: every runtime replicated, every managed service highly available, dedicated CPU.",
 		promoteHA:     true,
 		minContainers: runtimeProductionMinContainers, cpuMode: runtimeProductionCPUMode,
-		projectSuffix: "production",
+		projectSuffix: "production", released: true,
 	},
 }
 
@@ -412,6 +419,11 @@ func BuildGroupRecipe(inputs GroupRecipeInputs) (recipe.Layout, []string, error)
 			return recipe.Layout{}, nil, fmt.Errorf("group recipe %q: tier %q: %w", inputs.Name, policy.title, err)
 		}
 		body := tier.body
+		if policy.released {
+			if err := releasedTierSources(body, plan.appRepository); err != nil {
+				return recipe.Layout{}, nil, fmt.Errorf("group recipe %q: tier %q: %w", inputs.Name, policy.title, err)
+			}
+		}
 		if mate := strings.TrimSpace(inputs.MateProjectID); mate != "" {
 			body = StampTier(body, mate)
 		}
@@ -928,7 +940,8 @@ func composeGroupTierYAML(plan groupPlan, policy groupTierPolicy) (groupTier, er
 		}
 	}
 	for _, u := range plan.utilities {
-		if !policy.pairs && plan.mateOnly[u.Hostname] {
+		if out, why := plan.utilityOut(policy, u); out {
+			warnings = append(warnings, why...)
 			continue
 		}
 		entry, comment := groupUtilityEntry(u, priorities[u.Hostname], source)
@@ -1579,6 +1592,66 @@ func ValidateGroupTier(validator *schema.ImportValidator, path, body string) err
 	}
 	if len(problems) != 0 {
 		return fmt.Errorf("published import schema %s (sha256=%s): %s", validator.SourceURL, validator.Digest, strings.Join(problems, "; "))
+	}
+	return nil
+}
+
+// appRepository reports whether raw, a service's buildFromGit, is one of the
+// application's own repositories in HQ: a repository one of its parts builds
+// from, the only code a release pins.
+func (plan groupPlan) appRepository(raw string) bool {
+	repo, private := publicRepoURL(raw)
+	if private || repo == "" {
+		return false
+	}
+	return slices.ContainsFunc(plan.runtimes, func(r GroupRuntime) bool {
+		own, ownPrivate := publicRepoURL(r.RepoURL)
+		return !ownPrivate && own == repo
+	})
+}
+
+// utilityOut reports whether the tier (policy) leaves utility u out, and
+// any line saying why. A group tier leaves out what serves only this Mate,
+// said where it was decided. The released tier also leaves out a utility
+// built from another repository: production is created only from the app's
+// own code at the commit a release pins, so it would refuse the release,
+// whatever the person chose for Stage.
+func (plan groupPlan) utilityOut(policy groupTierPolicy, u GroupUtility) (bool, []string) {
+	if !policy.pairs && plan.mateOnly[u.Hostname] {
+		return true, nil
+	}
+	if !policy.released || strings.TrimSpace(u.BuildFromGit) == "" || plan.appRepository(u.BuildFromGit) {
+		return false, nil
+	}
+	return true, []string{fmt.Sprintf(
+		"%q stays out of %s: a release creates production only from this app's own code, and %q is built from another repository. A dev helper such as a mail catcher belongs to the Mate and Stage, and production uses the real service in its place; one production needs runs there only once it is built from this app's own repository",
+		u.Hostname, policy.title, u.Hostname)}
+}
+
+// releasedTierSources refuses a released tier (body) carrying a service HQ's
+// release review would refuse to create (zeropsio/mate-hq:spec/delivery.md,
+// release review): every service is managed or without code — no
+// buildFromGit — or built from one of the application's own repositories
+// (own), which a release pins. It names each service it refuses, so nothing
+// the review would stop is ever written.
+func releasedTierSources(body string, own func(string) bool) error {
+	var doc struct {
+		Services []struct {
+			Hostname     string `yaml:"hostname"`
+			BuildFromGit string `yaml:"buildFromGit"`
+		} `yaml:"services"`
+	}
+	if err := yaml.Unmarshal([]byte(body), &doc); err != nil {
+		return fmt.Errorf("read the production tier: %w", err)
+	}
+	var refused []string
+	for _, s := range doc.Services {
+		if strings.TrimSpace(s.BuildFromGit) != "" && !own(s.BuildFromGit) {
+			refused = append(refused, s.Hostname)
+		}
+	}
+	if len(refused) > 0 {
+		return fmt.Errorf("it would carry %s built from code a release cannot pin (a release creates production only from managed services, services without code and this app's own repositories): left unwritten", strings.Join(refused, ", "))
 	}
 	return nil
 }

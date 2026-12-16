@@ -45,7 +45,8 @@ var flipManaged = []string{"agenthome", "db", "storage"}
 func TestBuildGroupRecipe_SubdomainReference_TheServiceItNamesComesFirst(t *testing.T) {
 	t.Parallel()
 	docs := func(in *GroupRecipeInputs) {
-		in.Utilities = []GroupUtility{{Hostname: "docs", ServiceType: "nodejs@22", BuildFromGit: "https://github.com/acme/docs"}}
+		// Built from the app's own repository: production carries no other code (GS-RELEASED).
+		in.Utilities = []GroupUtility{{Hostname: "docs", ServiceType: "nodejs@22", BuildFromGit: in.Runtimes[0].RepoURL}}
 		in.ProjectHostnames = append(in.ProjectHostnames, "docs")
 		in.Runtimes[0].ZeropsYAMLBody = strings.Replace(flipServerZeropsYAML,
 			"        BETTER_AUTH_URL: ${FLIP_PUBLIC_URL}\n",

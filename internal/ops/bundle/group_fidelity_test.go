@@ -199,7 +199,7 @@ func TestBuildGroupRecipe_HAIncapableStaysSingle(t *testing.T) {
 
 // A runtime the project builds from a public repository and no pair —
 // a utility such as an image proxy — is written as the project runs it on every
-// tier: its own hostname, its public build, its own scale, no tier's
+// tier a release does not create (GS-RELEASED): its own hostname, its public build, its own scale, no tier's
 // transform. It takes its place in the dependency order like any runtime: one
 // read only once the reader runs orders nothing, so it shares the reader's
 // priority.
@@ -219,6 +219,9 @@ func TestBuildGroupRecipe_PublicBuildUtility(t *testing.T) {
 		t.Fatalf("BuildGroupRecipe: %v", err)
 	}
 	for _, tier := range layout.Tiers {
+		if tier.Title == "Small Production" {
+			continue // a release creates no utility from another repository (GS-RELEASED)
+		}
 		t.Run(tier.Title, func(t *testing.T) {
 			t.Parallel()
 			imgproxy := serviceNode(t, tier.ImportYAML, "imgproxy")
@@ -278,6 +281,9 @@ func TestBuildGroupRecipe_UtilityBuildCarriesNoCredential(t *testing.T) {
 				t.Fatalf("BuildGroupRecipe: %v", err)
 			}
 			for _, tier := range layout.Tiers {
+				if tier.Title == "Small Production" {
+					continue // a release creates no utility from another repository (GS-RELEASED)
+				}
 				imgproxy := serviceNode(t, tier.ImportYAML, "imgproxy")
 				got := map[string]string{}
 				for _, key := range []string{"buildFromGit", "zeropsSetup"} {

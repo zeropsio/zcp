@@ -329,7 +329,9 @@ func TestBuildGroupRecipe_Box_ReadByARuntimesOwnVariable(t *testing.T) {
 		{
 			name: "a utility a stage and a production run reads it by address",
 			mutate: func(in *GroupRecipeInputs) {
-				in.Utilities = []GroupUtility{utility("worker", "worker", ProjectEnvVar{Key: "BOX_API_URL", Value: "http://box:8080"})}
+				worker := utility("worker", "worker", ProjectEnvVar{Key: "BOX_API_URL", Value: "http://box:8080"})
+				worker.BuildFromGit = in.Runtimes[0].RepoURL // production carries only the app's own code (GS-RELEASED)
+				in.Utilities = []GroupUtility{worker}
 			},
 			wantTiers: groupTierDirs,
 		},

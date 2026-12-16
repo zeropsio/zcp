@@ -304,7 +304,8 @@ func partsMateInputs() GroupRecipeInputs {
 // a service the recipe carries on no tier), or a utility already wired to
 // the Mate. One part naming another part's stage, or a utility naming a
 // stage, is the app's own wiring, and so is a stage naming the Mate's mail
-// catcher: both stay in Stage and Small Production, and the pass says
+// catcher: both stay in Stage and Small Production — a utility built from
+// another repository in Stage alone (GS-RELEASED) — and the pass says
 // nothing of them.
 func TestBuildGroupRecipe_MateWiring_OnlyAnAddressNoGroupEnvironmentRuns(t *testing.T) {
 	t.Parallel()
@@ -327,7 +328,10 @@ func TestBuildGroupRecipe_MateWiring_OnlyAnAddressNoGroupEnvironmentRuns(t *test
 		// kept and dropped are runtimes of the group tiers by the names they
 		// run under there.
 		kept, dropped []string
-		said, unsaid  []string
+		// staged is a utility built from another repository: Stage carries
+		// it, Small Production never does (GS-RELEASED).
+		staged       []string
+		said, unsaid []string
 	}{
 		{
 			name:   "a part's stage naming another part's stage",
@@ -344,7 +348,8 @@ func TestBuildGroupRecipe_MateWiring_OnlyAnAddressNoGroupEnvironmentRuns(t *test
 		{
 			name:   "a utility naming a part's stage",
 			edits:  []func(*GroupRecipeInputs){runner("https://apistage-1df2-3000.prg1.zerops.app")},
-			kept:   []string{"api", "web", "agentrunner"},
+			kept:   []string{"api", "web"},
+			staged: []string{"agentrunner"},
 			unsaid: []string{`"agentrunner" stays on the AI Agent tier only`},
 		},
 		{
@@ -415,6 +420,11 @@ func TestBuildGroupRecipe_MateWiring_OnlyAnAddressNoGroupEnvironmentRuns(t *test
 						t.Errorf("tier %q does not carry %s", tier.Title, host)
 					}
 				}
+				for _, host := range tt.staged {
+					if _, carried := types[host]; carried != (tier.Title == "Stage") {
+						t.Errorf("tier %q carries %s = %v, want it on Stage alone", tier.Title, host, carried)
+					}
+				}
 				for _, host := range tt.dropped {
 					if _, carried := types[host]; carried {
 						t.Errorf("tier %q carries %s, which serves the Mate alone", tier.Title, host)
@@ -459,7 +469,8 @@ const mateOnlyOverride = "zcp's address rule alone decided"
 // only this Mate is the person's to say. A utility or a stage they marked
 // stays on the AI Agent tier with the volume only it uses, whatever zcp's
 // rules read; one they cleared is carried in every tier, whatever the rules
-// read; one they said nothing of is left to the rules — and where the
+// read — but Small Production, which carries no utility built from another
+// repository (GS-RELEASED); one they said nothing of is left to the rules — and where the
 // address rule alone decided, the pass says so once, naming the rule and
 // the call that overrides it.
 func TestBuildGroupRecipe_PersonsMateOnlyChoice_WinsOverZcpsRules(t *testing.T) {
@@ -474,7 +485,10 @@ func TestBuildGroupRecipe_PersonsMateOnlyChoice_WinsOverZcpsRules(t *testing.T) 
 		// mateOwn is what only the AI Agent tier carries; everywhere what
 		// every group tier carries, by the names it runs under there.
 		mateOwn, everywhere []string
-		said, unsaid        []string
+		// staged is a utility built from another repository: every group
+		// tier but Small Production carries it (GS-RELEASED).
+		staged       []string
+		said, unsaid []string
 		// overrides is how often the pass says the address rule decided.
 		overrides int
 	}{
@@ -513,8 +527,8 @@ func TestBuildGroupRecipe_PersonsMateOnlyChoice_WinsOverZcpsRules(t *testing.T) 
 				in.MateOnly = map[string]bool{"runner": false}
 				return in
 			},
-			everywhere: []string{"flip", "runner", "agentrunner", "agenthome"},
-			unsaid:     []string{`"runner" stays on the AI Agent tier only`, mateOnlyOverride},
+			everywhere: []string{"flip", "agentrunner", "agenthome"}, staged: []string{"runner"},
+			unsaid: []string{`"runner" stays on the AI Agent tier only`, mateOnlyOverride},
 		},
 		{
 			name: "the Mate's mail catcher, cleared",
@@ -524,8 +538,8 @@ func TestBuildGroupRecipe_PersonsMateOnlyChoice_WinsOverZcpsRules(t *testing.T) 
 				in.MateOnly = map[string]bool{"mailpit": false}
 				return in
 			},
-			everywhere: []string{"flip", "mailpit"},
-			unsaid:     []string{`"mailpit" stays on the AI Agent tier only`},
+			everywhere: []string{"flip"}, staged: []string{"mailpit"},
+			unsaid: []string{`"mailpit" stays on the AI Agent tier only`},
 		},
 		{
 			name: "a stage the rule would keep, cleared",
@@ -574,6 +588,11 @@ func TestBuildGroupRecipe_PersonsMateOnlyChoice_WinsOverZcpsRules(t *testing.T) 
 					}
 					if _, carried := types[host]; !carried {
 						t.Errorf("tier %q does not carry %s", tier.Title, host)
+					}
+				}
+				for _, host := range tt.staged {
+					if _, carried := types[host]; carried == (tier.Title == "Small Production") {
+						t.Errorf("tier %q carries %s = %v, want every tier but Small Production to", tier.Title, host, carried)
 					}
 				}
 			}
@@ -651,6 +670,46 @@ func TestBuildGroupRecipe_GSLeftOut_APartZcpsRuleLeavesOutIsNamed(t *testing.T) 
 			if _, app := tier.LeftOut["flipstage"]; app {
 				t.Errorf("%s: tier %q names flipstage left out, though it carries it", tc.name, tier.Title)
 			}
+		}
+	}
+}
+
+// witness: internal/ops/bundle/group.go | 	if !policy.released || strings.TrimSpace(u.BuildFromGit) == "" || plan.appRepository(u.BuildFromGit) { → 	if true || !policy.released || strings.TrimSpace(u.BuildFromGit) == "" || plan.appRepository(u.BuildFromGit) {
+func TestBuildGroupRecipe_GSReleased_ProductionCarriesOnlyTheAppsOwnCode(t *testing.T) {
+	t.Parallel()
+	in := flipAsItRuns()
+	in.Utilities = []GroupUtility{
+		{Hostname: "mailpit", ServiceType: "alpine@3.21", BuildFromGit: "https://github.com/zerops-recipe-apps/mailpit-app"},
+		{Hostname: "jobs", ServiceType: "ubuntu@24.04", BuildFromGit: in.Runtimes[0].RepoURL},
+	}
+	in.MateOnly = map[string]bool{"mailpit": false}
+	layout, warnings, err := BuildGroupRecipe(in)
+	if err != nil {
+		t.Fatalf("BuildGroupRecipe: %v", err)
+	}
+	for _, tier := range layout.Tiers {
+		types := tierServiceTypes(t, tier.ImportYAML)
+		if _, carried := types["mailpit"]; carried == (tier.Title == "Small Production") {
+			t.Errorf("tier %q carries mailpit = %v, want every tier but Small Production to", tier.Title, carried)
+		}
+		if _, carried := types["jobs"]; !carried {
+			t.Errorf("tier %q does not carry jobs, built from the app's own repository", tier.Title)
+		}
+	}
+	if said := strings.Join(warnings, "\n"); !strings.Contains(said, `"mailpit" stays out of Small Production`) {
+		t.Errorf("warnings do not say mailpit stays out of Small Production:\n%s", said)
+	}
+
+	own := func(raw string) bool { return raw == "https://hq.example/git/org/flip/flipdev.git" }
+	for _, tc := range []struct {
+		name, body, refused string
+	}{
+		{"managed, without code and the app's own", "services:\n  - hostname: db\n    type: postgresql@16\n  - hostname: flip\n    type: nodejs@22\n    buildFromGit: https://hq.example/git/org/flip/flipdev.git\n", ""},
+		{"another repository", "services:\n  - hostname: mailpit\n    type: alpine@3.21\n    buildFromGit: https://github.com/zerops-recipe-apps/mailpit-app\n  - hostname: db\n    type: postgresql@16\n", "mailpit"},
+	} {
+		err := releasedTierSources(tc.body, own)
+		if (err != nil) != (tc.refused != "") || (err != nil && !strings.Contains(err.Error(), tc.refused)) {
+			t.Errorf("%s: releasedTierSources = %v, want refused %q", tc.name, err, tc.refused)
 		}
 	}
 }

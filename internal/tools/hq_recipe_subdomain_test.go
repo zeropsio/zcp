@@ -105,15 +105,17 @@ func TestGroupRecipe_AnAddressOfTheMatesProject_IsTheEnvironmentsReference(t *te
 	}{
 		{recipeAgentTier, "APP_SERVER: https://appstage-${zeropsSubdomainHost}-3000.prg1.zerops.app/api", "appstage"},
 		{recipeStageTier, "APP_SERVER: https://app-${zeropsSubdomainHost}-3000.prg1.zerops.app/api", "app"},
-		{recipeProdTier, "APP_SERVER: https://app-${zeropsSubdomainHost}-3000.prg1.zerops.app/api", "app"},
+		// Small Production carries no runtime built from another repository
+		// (GS-RELEASED): only the app's own address is written there.
+		{recipeProdTier, "", "app"},
 	}
 	for _, tt := range tests {
 		body := branch[tt.path]
-		if p := tierRuntimePriorities(t, body); p[tt.app] != p["agentrunner"] {
+		if p := tierRuntimePriorities(t, body); tt.server != "" && p[tt.app] != p["agentrunner"] {
 			t.Errorf("%s: %s at priority %d, agentrunner at %d, want the address to order neither", tt.path, tt.app, p[tt.app], p["agentrunner"])
 		}
 		for _, want := range []string{tt.server, "PUBLIC_URL: https://" + tt.app + "-${zeropsSubdomainHost}-3000.prg1.zerops.app"} {
-			if !strings.Contains(body, want) {
+			if want != "" && !strings.Contains(body, want) {
 				t.Errorf("%s does not write %q:\n%s", tt.path, want, body)
 			}
 		}

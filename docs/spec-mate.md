@@ -2376,11 +2376,17 @@ How zcp does it:
   pass carries it or the person says it serves only this Mate
   (`TestBuildGroupRecipe_GSLeftOut_APartZcpsRuleLeavesOutIsNamed`). A Zerops Box goes on each tier where an entry the tier carries reads it, so one
   only such a runtime reads stays on the AI Agent tier with it (docs/spec-workflows.md §8 PS-3).
+  Small Production is what HQ's release review creates production from, and a release creates a
+  service only managed, without code, or built from one of the application's own repositories at
+  the commit the release pins (`zeropsio/mate-hq:spec/delivery.md`, release review). So a utility
+  built from any other repository never goes on Small Production, whatever the person chose: the
+  pass says it stays out and why, and the composer refuses, naming it, a Small Production body that
+  would still carry one (`TestBuildGroupRecipe_GSReleased_ProductionCarriesOnlyTheAppsOwnCode`).
 - Choice. `zerops_workflow action="group-recipe" mateOnly={"<host>": true}` records, at the
   person's word, that a utility or a stage of a pair (by the Mate's hostname) serves only this Mate:
   the AI Agent tier carries it, Stage and Small Production leave it out with a volume only it uses,
-  whatever zcp's rules read; `{"<host>": false}` carries it in every tier, whatever the address rule
-  or the dev-tooling rule read. The agent asks the person when a runtime looks like it serves them
+  whatever zcp's rules read; `{"<host>": false}` carries it in every tier a release does not
+  create, whatever the address rule or the dev-tooling rule read. The agent asks the person when a runtime looks like it serves them
   rather than the app — their cloud agent, their own tooling — and never guesses (the
   mate-application playbook says so, which a Mate's AGENTS.md points at). zcp keeps the choices, merged over earlier ones, in
   `<stateDir>/hq/group-recipe-choices.json`, which every zcp of the Mate shares, written under the

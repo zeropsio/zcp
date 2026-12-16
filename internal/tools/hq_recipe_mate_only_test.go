@@ -31,8 +31,9 @@ func (l *hqLab) chooseMateOnly(choice map[string]bool) *mcp.CallToolResult {
 // says the owner's cloud agent — which zcp's address rule keeps on the AI
 // Agent tier, its server the Mate's own dev address — belongs to the app.
 // The call records it and proposes the recipe with the agent and the volume
-// it keeps its home on in Stage and Small Production, and a later pass
-// composes the same, pushing nothing new.
+// it keeps its home on in Stage — Small Production carries no runtime built
+// from another repository (GS-RELEASED) — and a later pass composes the
+// same, pushing nothing new.
 func TestGroupRecipe_TheMateOnlyChoice_IsKeptAndEveryPassHonoursIt(t *testing.T) {
 	t.Parallel()
 	lab := newRecipeLab(t)
@@ -54,6 +55,9 @@ func TestGroupRecipe_TheMateOnlyChoice_IsKeptAndEveryPassHonoursIt(t *testing.T)
 	branch := lab.hq.recipeFiles(recipeBranch(outcome.Change))
 	for _, path := range []string{recipeAgentTier, recipeStageTier, recipeProdTier} {
 		for _, host := range []string{"agentrunner", "agenthome", "db"} {
+			if path == recipeProdTier && host != "db" {
+				continue
+			}
 			if !bundle.TierListsService(branch[path], host) {
 				t.Errorf("%s lacks %s, which the person said belongs to the app:\n%s", path, host, branch[path])
 			}
