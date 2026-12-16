@@ -39,7 +39,7 @@ import (
 // its own too.
 func recipeOwnTitles() string {
 	return regexp.QuoteMeta(hq.RecipeProposalTitle) + `|Update \S+(?:(?:, | and )\S+)* in the app's environments|Update \S+'s size in the app's environments` +
-		`|Mate: the group's import files|Mate: \S+(?:, \S+)* in the group recipe|Mate: \S+'s scale in the group recipe`
+		`|Mate: the group's import files|Mate: \S+(?:, \S+)* in the group recipe|Mate: \S+'s scale in the group recipe|Mate: \S+ as the front door`
 }
 
 // recipeOwnSubject is the subject Core's squash gives one of zcp's recipe

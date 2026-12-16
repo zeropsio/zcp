@@ -35,6 +35,18 @@ var RecipeTierPaths = map[string]string{
 	RecipeTierProduction: "4 — Small Production/import.yaml",
 }
 
+// RecipeFrontDoorPath is the application's front door in the recipe
+// repository: the part people open, by the name its Stage and Small
+// Production tiers give it (mate-hq spec/structure.md, front door). HQ reads
+// its `hostname` and carries it to every surface that names the
+// application's address.
+const RecipeFrontDoorPath = "front-door.yaml"
+
+// RecipeFrontDoor is the front door file naming hostname.
+func RecipeFrontDoor(hostname string) string {
+	return "# The part people open: Mate names its address wherever it names the application's.\nhostname: " + hostname + "\n"
+}
+
 // The states a tier is in on `main`.
 const (
 	RecipePresent = "present"

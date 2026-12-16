@@ -41,3 +41,7 @@ The person puts a project on their own domain, turns a service's zerops.app addr
 ## 7. What serves only the person
 
 A runtime that looks like it serves the person rather than the app — their cloud agent, their own tooling — leaves the group's Stage and Small Production only at their word: ask them, and record the answer with `zerops_workflow action="group-recipe" mateOnly={"<hostname>": true}` (false carries it in every tier). Never guess.
+
+## 8. The part people open
+
+An app with several parts people could open — a storefront beside its API — names its front door, the one Mate shows as the application's address: name it with `zerops_workflow action="group-recipe" frontDoor="<hostname>"`, asking the person when it is not plain which part that is. Never guess.

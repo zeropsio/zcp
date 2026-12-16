@@ -357,6 +357,15 @@ func groupRecipeProposals(ctx context.Context, comp groupRecipeComposition, outc
 	case steer != "":
 		outcome.Line = steer
 	}
+	steer, err = recipeFrontDoorSteer(ctx, comp)
+	switch {
+	case err != nil:
+		outcome.Warnings = append(outcome.Warnings, err.Error())
+	case steer != "" && outcome.Line != "":
+		outcome.Line += "; " + steer
+	case steer != "":
+		outcome.Line = steer
+	}
 	return outcome
 }
 
@@ -1009,6 +1018,9 @@ func handleGroupRecipeAction(
 		// The person's choice of what serves only this Mate, recorded, then
 		// the recipe pass (hq_recipe_mate_only.go).
 		return handleGroupRecipeMateOnly(ctx, client, httpClient, rt, stateDir, input.MateOnly, schemas)
+	case input.FrontDoor != "":
+		// The part people open, named in the recipe (hq_recipe_front_door.go).
+		return handleGroupRecipeFrontDoor(ctx, client, httpClient, rt, stateDir, input.FrontDoor, schemas)
 	case input.Scaling != "":
 		// That host's scale into the tiers on main (hq_recipe_scaling.go).
 		return handleGroupRecipeScaling(ctx, client, httpClient, rt, stateDir, input.Scaling, schemas)
