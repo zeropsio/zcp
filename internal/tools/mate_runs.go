@@ -32,6 +32,7 @@ type mateRunsRead struct {
 	failed    map[string]bool   // service ID: its newest version failed
 	unread    map[string]bool   // service ID: its versions could not be read
 	names     map[string]string // service ID: its active version's name
+	failures  map[string]string // service ID: its newest version's name, while that version failed
 	addresses map[string]string // service ID: its subdomain's address, while enabled
 	err       error
 }
@@ -91,7 +92,14 @@ func mateRunsOf(read mateRunsRead, stored []mate.Run) []mate.Run {
 		if commit := topology.AppVersionCommit(read.names[svc.ID]); commit != "" {
 			run.Commit = &commit
 		}
-		runs = append(runs, read.served(run, &svc, before(run)))
+		run = read.served(run, &svc, before(run))
+		if run.State == mate.RunFailed {
+			run.FailedCommit = topology.AppVersionCommit(read.failures[svc.ID])
+			if old := before(run); run.FailedCommit == "" && read.unread[svc.ID] && old != nil && old.State == mate.RunFailed {
+				run.FailedCommit = old.FailedCommit
+			}
+		}
+		runs = append(runs, run)
 	}
 	return orderMateRuns(runs, read.records)
 }
@@ -368,7 +376,7 @@ func (p mateRuns) readZerops(ctx context.Context, read *mateRunsRead) {
 	if project, err := p.client.GetProject(ctx, p.projectID); err == nil && project != nil {
 		subdomainHost = project.SubdomainHost
 	}
-	read.failed, read.unread, read.names, read.addresses = map[string]bool{}, map[string]bool{}, map[string]string{}, map[string]string{}
+	read.failed, read.unread, read.names, read.failures, read.addresses = map[string]bool{}, map[string]bool{}, map[string]string{}, map[string]string{}, map[string]string{}
 	targets := make([]platform.ServiceStack, 0, len(read.previews))
 	for _, preview := range read.previews {
 		targets = append(targets, preview.Service)
@@ -384,6 +392,7 @@ func (p mateRuns) readZerops(ctx context.Context, read *mateRunsRead) {
 			port, _ := ops.PreferredHTTPPort(svc.Ports)
 			read.addresses[svc.ID] = ops.SubdomainAddress(ctx, p.client, subdomainHost, &svc, port.Port)
 		}
+		failedID := ""
 		if versions, err := p.client.ListServiceAppVersions(ctx, svc.ID); err != nil {
 			read.unread[svc.ID] = true
 		} else {
@@ -391,13 +400,22 @@ func (p mateRuns) readZerops(ctx context.Context, read *mateRunsRead) {
 				return cmp.Compare(a.Created, b.Created)
 			})
 			read.failed[svc.ID] = reviewFailedStatus(newest.Status)
+			if read.failed[svc.ID] {
+				failedID = newest.ID
+			}
 		}
-		if svc.ActiveAppVersion == nil {
+		if svc.ActiveAppVersion == nil && failedID == "" {
 			continue
 		}
 		names, err := p.client.ListServiceAppVersionNames(ctx, p.projectID, svc.ID)
-		if err == nil {
+		if err != nil {
+			continue
+		}
+		if svc.ActiveAppVersion != nil {
 			read.names[svc.ID] = names[svc.ActiveAppVersion.ID]
+		}
+		if failedID != "" {
+			read.failures[svc.ID] = names[failedID]
 		}
 	}
 }

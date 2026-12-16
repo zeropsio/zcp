@@ -152,6 +152,49 @@ func TestMateRuns_MRRuns_NamesWhatRunsInItsOrder(t *testing.T) {
 	}
 }
 
+// witness: internal/tools/mate_runs.go | 			run.FailedCommit = topology.AppVersionCommit(read.failures[svc.ID]) → 			run.FailedCommit = ""
+func TestMateRuns_MRFailedCommit_AFailedMainsPreviewNamesTheCommitThatFailed(t *testing.T) {
+	t.Parallel()
+	api := runsTestPair("api", "", "apistage")
+	apistage := runsTestService("apistage", 3000, "v-api-main")
+	older, failed := strings.Repeat("c", 40), strings.Repeat("d", 40)
+	read := func(state map[string]bool, failures map[string]string, unread bool) mateRunsRead {
+		return mateRunsRead{
+			metas: []*workflow.ServiceMeta{api}, services: []platform.ServiceStack{apistage},
+			failed: state, unread: map[string]bool{"apistage-id": unread},
+			names: map[string]string{"apistage-id": "zcp " + older}, failures: failures,
+		}
+	}
+	main := func(state, failedCommit string) mate.Run {
+		return mate.Run{Slot: mate.RunMain, Repo: "api", Part: "apistage", Host: "apistage", Commit: &older,
+			FailedCommit: failedCommit, State: state}
+	}
+	for _, tc := range []struct {
+		name   string
+		read   mateRunsRead
+		stored []mate.Run
+		want   mate.Run
+	}{
+		{"its newest version failed", read(map[string]bool{"apistage-id": true}, map[string]string{"apistage-id": "zcp " + failed}, false), nil,
+			main(mate.RunFailed, failed)},
+		{"a failed version zcp did not build", read(map[string]bool{"apistage-id": true}, map[string]string{"apistage-id": "redeployed by hand"}, false), nil,
+			main(mate.RunFailed, "")},
+		{"its newest version built", read(map[string]bool{}, map[string]string{}, false), nil, main(mate.RunRunning, "")},
+		{"versions unread keep the failed commit", read(map[string]bool{}, map[string]string{}, true),
+			[]mate.Run{main(mate.RunFailed, failed)}, main(mate.RunFailed, failed)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := mateRunsOf(tc.read, tc.stored)
+			if len(got) != 1 || !reflect.DeepEqual(got[0], tc.want) {
+				raw, _ := json.Marshal(got)
+				want, _ := json.Marshal(tc.want)
+				t.Fatalf("runs = %s\nwant [%s]", raw, want)
+			}
+		})
+	}
+}
+
 // witness: internal/tools/mate_runs.go | if read.processes, read.err = p.client.GetProjectProcessesDirect(ctx, p.projectID); read.err != nil { → if _, read.err = p.client.GetProjectProcessesDirect(ctx, p.projectID); read.err != nil {
 func TestMateRuns_MRPush_PublishesWhatZeropsPushes(t *testing.T) {
 	t.Parallel()

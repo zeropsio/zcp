@@ -2965,7 +2965,7 @@ contract 2: a release that does not read a capability advertises nothing of it.
 **The runs value.** zcp composes the status file's `runs` (§1.0a): what runs for the Mate's
 application in its project, whole, one entry per run; the Mate server sends it to HQ unchanged as
 its `runs` up value (HQ's protocol, *Runs*). A run is `{slot, repo, part, host, branch?, change?,
-role?, commit, address?, state}`:
+role?, commit, failedCommit?, address?, state}`:
 
 | Field | Value |
 | --- | --- |
@@ -2977,6 +2977,7 @@ role?, commit, address?, state}`:
 | `change` | `preview` only: the change's number from its mark |
 | `role` | `preview` only: `changed` or `caller` from its mark |
 | `commit` | the full commit it runs: a copy's checkout head; for a preview or a stage, the commit its active version was deployed from (a changed part: the build's head; a caller: its repository's `main`; a stage: `main`); `null` when zcp cannot tell |
+| `failedCommit` | `main` only, while its `state` is `failed`: the full commit its newest version, the one that failed, was built from (a `zcp <full commit>` version, §2.8b B-1); absent when zcp cannot tell. `commit` stays the active version's, which still serves |
 | `address` | its public HTTPS address: a copy's dev address (`draftUrl`) while its dev server runs, and the one it last served while its pool is stopped or starting (§2.8f); a preview's or stage's zerops.app subdomain on its HTTP port while that subdomain is enabled, whatever the service's state |
 | `state` | `building`, `waking`, `running`, `asleep`, `failed` or `unknown` |
 
