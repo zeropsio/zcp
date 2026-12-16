@@ -5322,7 +5322,9 @@ reconcile, after a tool call that changes what the recipe reads, by the start pa
 change*, below), and when the agent asks (`zerops_workflow action="group-recipe"`), which answers with the change or that
 `main` already carries every tier; Core lands a proposal by itself, adds or edits alike, and a person
 merges one whose merge would import, stop or start a service in a stage or production environment
-made from a tier (SPEC §3.2c). Core judges a proposal once, on its push, so a Mate's HQ
+made from a tier (SPEC §3.2c). One whose tier builds a setup `main` of its repository does not declare
+yet waits `recipe_setup_not_on_main`, and Core lands it once that `main` declares it
+(`zeropsio/mate-hq:spec/structure.md`); the pass says so and pushes nothing more for it. Core judges a proposal once, on its push, so a Mate's HQ
 pass (the repository reconcile's changes' turn) answers what it judged of the Mate's own open
 proposal, as the Mate's state names it (`changes[].mergeability`, and `changes[].verdict` — Core's
 refusal to land it at its head, an HQ field a newer HQ names): in `conflict` with `main` — a sibling's

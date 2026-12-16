@@ -29,6 +29,9 @@ import (
 //   - refused head_moved — a push arrived while Core judged — the change is
 //     pushed once more, its tree unchanged, to be judged again; once per
 //     change, so a refusal that persists never loops;
+//   - refused recipe_setup_not_on_main — a tier builds a setup its
+//     repository's main does not declare yet — Core lands it by itself once
+//     main does, so zcp pushes nothing and says what it waits for;
 //   - refused for anything else — recipe_changes_environments,
 //     files_past_bound, a git failure — it is a person's to land or close:
 //     zcp never pushes it again for it, and the pass names it.
@@ -45,6 +48,11 @@ const recipeVerdictHeadMoved = "head_moved"
 // merge would change an environment made from a tier: it waits for a person
 // with production rights (recipeHeldForPerson).
 const recipeVerdictChangesEnvironments = "recipe_changes_environments"
+
+// recipeVerdictSetupNotOnMain is Core's refusal of a recipe change whose tier
+// builds a setup main of its repository does not declare yet: Core judges it
+// again when that main moves, and lands it once main declares the setup.
+const recipeVerdictSetupNotOnMain = "recipe_setup_not_on_main"
 
 // recipeChangeTurn is a Mate pass's turn for its own open import-files change
 // (hq.RecipeProposalTitle in hq.RecipeRepo) as state names it; one line for
@@ -76,6 +84,8 @@ func recipeChangeTurn(ctx context.Context, client platform.Client, httpClient op
 		return []string{fmt.Sprintf("the group's import files change #%d (%s) is in conflict with main — a tier landed there first — so zcp composed it again from main: %s", open.Number, where, line)}
 	case open.Verdict == "":
 		return nil
+	case open.Verdict == recipeVerdictSetupNotOnMain:
+		return []string{fmt.Sprintf("Core has not landed the group's import files change #%d (%s): a service its tiers build uses a setup main of its repository does not declare yet — Core lands it by itself once the change that adds that setup is merged; zcp pushes nothing more for it", open.Number, where)}
 	case open.Verdict == recipeVerdictChangesEnvironments:
 		return []string{fmt.Sprintf("Core did not land the group's import files change #%d (%s): %s — %s; zcp pushes nothing more for it", open.Number, where, open.Verdict, recipeHeldForPerson)}
 	case open.Verdict != recipeVerdictHeadMoved:
