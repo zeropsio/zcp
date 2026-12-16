@@ -2523,7 +2523,7 @@ are the whole model of a run. A build is one of:
 
 | Row | Build state | Event | Next |
 | --- | --- | --- | --- |
-| B1 | queued in HQ's state | no other build is being taken, `main` is known, and a preview pass finished a read naming the same `main` of every repository (§2.8e) | taking |
+| B1 | queued in HQ's state | no other build is being taken, `main` is known, and main's previews settled for a read naming the same `main` of every repository (§2.8e) | taking |
 | B2 | taking | HQ answered the Take, or may have recorded it | taken |
 | B3 | taking | the attempt ended and HQ cannot have recorded the Take | to take, on the next wake |
 | B4 | building in HQ's state, no run here | zcp started, or HQ answers again | taken |
@@ -2735,8 +2735,8 @@ runs value*); the Mate's clients draw what HQ keeps of that report. A person ope
 copy before Accept and its preview after, never both (HQ's `open`).
 
 **Main's preview.** zcp commit-deploys each stage half with its repository's `main` as HQ's state
-names it (`repos[].mainHead`): at the part's birth (§2.8b B-1) and in every preview pass whose read
-names a `main` the stage runs no version of. The deploy is B-1's: a version named `zcp <full
+names it (`repos[].mainHead`): at the part's birth (§2.8b B-1) and, beside the preview passes, for
+the newest read whose `main` the stage runs no version of. The deploy is B-1's: a version named `zcp <full
 commit>`, never built twice. A commit whose deploy failed on the stage is left failed until `main`
 moves, and a part whose setups `main` does not hold yet stays as its birth left it. Nothing else
 deploys a stage half in a Mate: a Preview build writes only its change's own services, and the
@@ -2847,16 +2847,19 @@ pass has not worked (*Sleep and wake*); and the dev copies of an ended change ar
 the unforced branch guard (`docs/spec-workflows.md` §8 DP-34). The pass passes by a service a build
 run holds; a run that ends without a pass hands its services to the pass that follows its end. A
 pass deletes, stops and wakes nothing on a read HQ did not answer, and deletes nothing while a
-repository's changes could not be read whole. Its stops, deletes and wakes come first, then what runs is written,
-then main's previews are brought to `main`. It runs on no clock: only the service's start, a link's
+repository's changes could not be read whole. Its stops, deletes and wakes come first, then what runs is written.
+Main's previews are brought to `main` beside the passes, for the newest read not yet brought, so no
+read's stops, deletes and wakes wait for a stage's deploy: a merged change's previews go at its
+`change-ended` while the stage still builds the merge. It runs on no clock: only the service's start, a link's
 opening and a delivery trigger it (§0 rule 4). A preview
 HQ's state wants and Zerops no longer holds has no run; the next build of its change makes it again.
 A zcp restart never builds `main` twice: a pass that finds a build of `main` running on a main's
 preview (one a stopped zcp started) starts no deploy and waits for that build as for its own, and an
 upload a stop cut before its build request is deleted and sent again.
-A pass ends once the main's preview deploys it started ended, and a Preview build is taken only after
-a pass finished a read naming the same `main` of every repository (§2.8a.6 B1): after a `merged`,
-main's previews run the moved `main` before any build, rechecks included, reaches them.
+A read's main's previews are settled once the deploys started or found running for it ended, and a
+Preview build is taken only after main's previews settled for a read naming the same `main` of every
+repository (§2.8a.6 B1): after a `merged`, main's previews run the moved `main` before any build,
+rechecks included, reaches them, and the build waits queued at HQ until then.
 
 **Sleep and wake.** The unit is the change: every preview service of a change, its callers and parts
 with no HTTP port included, sleeps and wakes with the others. Sleeping is a stop, which keeps each

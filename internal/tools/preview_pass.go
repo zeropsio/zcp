@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
@@ -101,13 +102,31 @@ func KeepMatePreviews(ctx context.Context, env func() func(string) string, state
 	keepMatePreviews(ctx, liveDevGitDeps(env, log), stateRead, mains, sweepTicks(ctx), log)
 }
 
-// keepMatePreviews runs the preview pass on each read from stateRead,
-// recording each pass's end in mains, and the sweep on each tick, until ctx
-// ends or stateRead closes. A tick while the state file carries neither
-// `wake` nor `turn`, or without a platform client, sweeps nothing and says
-// so.
+// keepMatePreviews runs the preview pass on each read from stateRead and
+// the sweep on each tick, until ctx ends or stateRead closes; beside them it
+// brings main's previews to each read's mains (keepMainsBeside), so no
+// read's stops, deletes and wakes wait for a stage's deploy. A tick while
+// the state file carries neither `wake` nor `turn`, or without a platform
+// client, sweeps nothing and says so.
 func keepMatePreviews(ctx context.Context, deps func(context.Context) (devGitDeps, bool), stateRead <-chan hq.MateRead,
 	mains *PreviewMains, ticks <-chan time.Time, log func(string)) {
+	mainReads := make(chan hq.MateRead, 1)
+	beside := make(chan struct{})
+	go func() {
+		defer close(beside)
+		// Isolated as the pass is (service.keepMatePreviews): a panic here stops main's previews
+		// being brought, never the server.
+		defer func() {
+			if r := recover(); r != nil {
+				log(fmt.Sprintf("bringing main's previews to main stopped: %v", r))
+			}
+		}()
+		keepMainsBeside(ctx, deps, mainReads, mains, log)
+	}()
+	defer func() {
+		close(mainReads)
+		<-beside
+	}()
 	for {
 		select {
 		case <-ctx.Done():
@@ -133,7 +152,16 @@ func keepMatePreviews(ctx context.Context, deps func(context.Context) (devGitDep
 			} else if len(read.Wakes()) > 0 {
 				log("preview pass: the state file's wakes wait: zcp has no platform client for the Mate yet")
 			}
-			mains.finish(read)
+			// The newest read waits for main's previews: one an older read left waiting is passed by.
+			select {
+			case mainReads <- read:
+			default:
+				select {
+				case <-mainReads:
+				default:
+				}
+				mainReads <- read
+			}
 		case at := <-ticks:
 			d, ok := deps(ctx)
 			if !ok {
@@ -331,7 +359,47 @@ func previewPass(ctx context.Context, d devGitDeps, read hq.MateRead, wakes []hq
 	if acted {
 		published()
 	}
-	return append(lines, keepMainsOnMain(ctx, d, read, *app, services)...), done
+	return lines, done
+}
+
+// keepMainsBeside brings main's previews to the mains of each read from
+// reads, the newest waiting, and records each read's end in mains once the
+// deploys it started or found running ended: a Preview build after a merge
+// is taken only then (B1). It runs beside the preview pass, so a merged
+// change's previews are deleted at its end while the stage still builds.
+// It publishes the runs only after a read whose deploys it started or
+// followed: a read that finds each on main changed nothing.
+func keepMainsBeside(ctx context.Context, deps func(context.Context) (devGitDeps, bool), reads <-chan hq.MateRead,
+	mains *PreviewMains, log func(string)) {
+	for read := range reads {
+		if d, ok := deps(ctx); ok {
+			lines, deployed := previewMainsPass(ctx, d, read)
+			for _, line := range lines {
+				log("preview pass: " + line)
+			}
+			// What its deploys left: the keeper publishes on Zerops's pushes, but it runs only
+			// where Zerops answered at boot.
+			if deployed {
+				publishMateRuns(ctx, d.client, d.rt.ProjectID, d.stateDir, d.rt)
+			}
+		}
+		mains.finish(read)
+	}
+}
+
+// previewMainsPass brings each main's preview to the main read names
+// (keepMainsOnMain), and says whether it started or followed a deploy; a read
+// without the application or the project's services brings none.
+func previewMainsPass(ctx context.Context, d devGitDeps, read hq.MateRead) ([]string, bool) {
+	app, err := read.App()
+	if err != nil || app == nil {
+		return nil, false
+	}
+	services, err := ops.ListProjectServicesDirect(ctx, d.client, d.rt.ProjectID)
+	if err != nil {
+		return []string{fmt.Sprintf("could not read the project's services for main's previews: %v", err)}, false
+	}
+	return keepMainsOnMain(ctx, d, read, *app, services)
 }
 
 // keepMainsOnMain commit-deploys each born main's preview whose active version
@@ -343,11 +411,12 @@ func previewPass(ctx context.Context, d devGitDeps, read hq.MateRead, wakes []hq
 // checks to their deploy's end; what it could not do is answered in the
 // stages' order, every deploy's own answer before any wait's.
 // A stage with no build yet is the stand-up's to birth, and one whose active
-// version's name zcp cannot read is left as it is.
-func keepMainsOnMain(ctx context.Context, d devGitDeps, read hq.MateRead, app string, services []platform.ServiceStack) []string {
+// version's name zcp cannot read is left as it is. It says whether it started
+// or followed a deploy.
+func keepMainsOnMain(ctx context.Context, d devGitDeps, read hq.MateRead, app string, services []platform.ServiceStack) ([]string, bool) {
 	metas, err := workflow.ListServiceMetas(d.stateDir)
 	if err != nil {
-		return []string{fmt.Sprintf("could not read the stage records: %v", err)}
+		return []string{fmt.Sprintf("could not read the stage records: %v", err)}, false
 	}
 	source := ops.NewHQDeploySource(d.httpClient, hqIdentity(d.rt))
 	var stages []mainStage
@@ -365,13 +434,18 @@ func keepMainsOnMain(ctx context.Context, d devGitDeps, read hq.MateRead, app st
 		}
 	}
 	deployed, waited := make([]string, len(stages)), make([]string, len(stages))
+	var followed atomic.Bool
 	slots := make(chan struct{}, buildsAtOnce)
 	var group sync.WaitGroup
 	for n, stage := range stages {
 		group.Go(func() {
 			slots <- struct{}{}
 			defer func() { <-slots }()
-			deployed[n], waited[n] = stage.keepOnMain(ctx, d, source, app)
+			var deploys bool
+			deployed[n], waited[n], deploys = stage.keepOnMain(ctx, d, source, app)
+			if deploys {
+				followed.Store(true)
+			}
 		})
 	}
 	group.Wait()
@@ -381,7 +455,7 @@ func keepMainsOnMain(ctx context.Context, d devGitDeps, read hq.MateRead, app st
 			lines = append(lines, line)
 		}
 	}
-	return lines
+	return lines, followed.Load()
 }
 
 // mainStage is a born main's preview the pass checks against its
@@ -394,41 +468,41 @@ type mainStage struct {
 // keepOnMain commit-deploys main to the stage when it runs and builds no
 // version of it, and waits for that deploy to end, or for the build of main
 // it finds running. It answers what it could not do: deployed for the check
-// and the deploy, waited for the wait.
-func (s mainStage) keepOnMain(ctx context.Context, d devGitDeps, source ops.DeploySource, app string) (deployed, waited string) {
+// and the deploy, waited for the wait; and whether it started or followed one.
+func (s mainStage) keepOnMain(ctx context.Context, d devGitDeps, source ops.DeploySource, app string) (deployed, waited string, deploys bool) {
 	hostname := s.svc.Name
 	runs, known := stageRunsCommit(ctx, d, s.svc, s.main)
 	if !known {
-		return fmt.Sprintf("could not tell which commit %s runs; it is left as it is", hostname), ""
+		return fmt.Sprintf("could not tell which commit %s runs; it is left as it is", hostname), "", false
 	}
 	if runs {
-		return "", ""
+		return "", "", false
 	}
 	_, found, err := reviewReadStageVersion(ctx, d, s.svc.ID, s.main)
 	switch {
 	case err != nil:
-		return "", ""
+		return "", "", false
 	case found.seen == seenLive:
 		// A build of main this pass did not start, one a stopped zcp left running, is followed to its
 		// end as its own: never built again, and the pass still ends with main running.
-		return "", s.waitMain(ctx, d, found.process)
+		return "", s.waitMain(ctx, d, found.process), true
 	case found.seen != seenAbsent:
-		return "", ""
+		return "", "", false
 	}
 	if err := ops.PrepareDeploy(ctx, d.client, d.rt.ProjectID, s.svc, true); err != nil {
-		return fmt.Sprintf("could not prepare %s for main: %v", hostname, err), ""
+		return fmt.Sprintf("could not prepare %s for main: %v", hostname, err), "", false
 	}
 	result, err := ops.CommitDeploy(ctx, d.client, source, ops.CommitDeployRequest{
 		ServiceID: s.svc.ID, Hostname: hostname, Setup: s.setup,
 		Repository: app + "/" + s.repo, Commit: s.main,
 	})
 	if err != nil {
-		return fmt.Sprintf("could not deploy main to %s: %v", hostname, err), ""
+		return fmt.Sprintf("could not deploy main to %s: %v", hostname, err), "", false
 	}
 	if result.ProcessID == "" {
-		return "", ""
+		return "", "", true
 	}
-	return "", s.waitMain(ctx, d, result.ProcessID)
+	return "", s.waitMain(ctx, d, result.ProcessID), true
 }
 
 // waitMain waits for main's deploy process to the stage to end; it answers what it could not see.

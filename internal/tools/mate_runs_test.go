@@ -802,7 +802,7 @@ func TestPreviewPass_MRMains_DeploysMainWhereNoVersionOfItIs(t *testing.T) {
 		HQ: &runtime.HQLink{Origin: "https://hq.example", ProjectID: "project", Key: "test-key"}}}
 	app := "app"
 	read := hq.HeardMateRead(hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "api", MainHead: &main}}})
-	lines := keepMainsOnMain(t.Context(), d, read, app, services)
+	lines, _ := keepMainsOnMain(t.Context(), d, read, app, services)
 	deployed := make([]string, 0, len(lines))
 	for _, line := range lines {
 		stage, ok := strings.CutPrefix(line, "could not deploy main to ")
@@ -851,7 +851,10 @@ func TestPreviewPass_MRRejoin_ALiveBuildOfMainIsWaitedForAndNotBuiltAgain(t *tes
 		app := "app"
 		read := hq.HeardMateRead(hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "api", MainHead: &main}}})
 		done := make(chan []string, 1)
-		go func() { done <- keepMainsOnMain(t.Context(), d, read, app, []platform.ServiceStack{svc}) }()
+		go func() {
+			lines, _ := keepMainsOnMain(t.Context(), d, read, app, []platform.ServiceStack{svc})
+			done <- lines
+		}()
 		synctest.Wait()
 		select {
 		case lines := <-done:
@@ -865,6 +868,69 @@ func TestPreviewPass_MRRejoin_ALiveBuildOfMainIsWaitedForAndNotBuiltAgain(t *tes
 		if lines := <-done; len(lines) != 0 {
 			t.Fatalf("the pass answered %q, want main's build followed to its end and nothing built", lines)
 		}
+	})
+}
+
+// witness: internal/tools/preview_pass.go | 	return lines, done → 	return append(lines, func() []string { l, _ := previewMainsPass(ctx, d, read); return l }()...), done
+func TestPreviewPass_MRBeside_AMergedChangesPreviewsGoWhileTheStageStillBuilds(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		main, older := strings.Repeat("c", 40), strings.Repeat("b", 40)
+		stage, preview := runsTestService("apistage", 3000, "v-old"), runsTestService("apic15", 3000, "v-15")
+		stage.ProjectID, preview.ProjectID = "project", "project"
+		versions := []platform.AppVersionEvent{
+			{ID: "v-main", ServiceStackID: stage.ID, Status: platform.BuildStatusBuilding, Name: "zcp " + main},
+			{ID: "v-old", ServiceStackID: stage.ID, Status: platform.AppVersionStatusActive, Name: "zcp " + older},
+		}
+		build := platform.Process{ID: "build", ActionName: "stack.build", Status: platform.ProcessStatusRunning,
+			ServiceStacks: []platform.ServiceStackRef{{ID: stage.ID}}, AppVersion: &platform.ProcessAppVersion{ID: "v-main", Name: "zcp " + main}}
+		running := build
+		mock := platform.NewMock().WithProject(&platform.Project{ID: "project"}).WithServices([]platform.ServiceStack{stage, preview}).
+			WithServiceEnv("apic15-id", []platform.ServiceEnvVar{{Key: topology.PreviewMarkKey, Content: runsTestMark("apistage", topology.PreviewChanged).Encode()}}).
+			WithServiceAppVersions(stage.ID, versions).WithAppVersionEvents(versions).
+			WithProjectProcesses([]platform.Process{build}).WithProcess(&running).
+			WithProcess(&platform.Process{ID: "proc-delete-apic15-id", Status: platform.ProcessStatusFinished})
+		pushes := make(chan struct{}, 1)
+		mock.WithPushes(pushes)
+		meta := runsTestPair("api", "", "")
+		meta.Stages = []topology.StageRef{{Hostname: stage.Name, SetupName: "api"}}
+		stateDir := t.TempDir()
+		if err := workflow.WriteServiceMeta(stateDir, meta); err != nil {
+			t.Fatal(err)
+		}
+		d := devGitDeps{client: mock, stateDir: stateDir, rt: runtime.Info{ProjectID: "project",
+			HQ: &runtime.HQLink{Origin: "https://hq.example", ProjectID: "project", Key: "test-key"}}}
+		app := "app"
+		facts := func(state string) hq.MateFacts {
+			return hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "api", MainHead: &main}}, PreviewBuilds: []hq.PreviewBuild{},
+				Changes: []hq.MateChange{{Number: 15, State: state, Previews: hq.PreviewsRun, Branch: "f", Repos: []hq.ChangeRepo{{Repo: "api"}}}}}
+		}
+		// The merge's read, the change still open, then the change's end.
+		reads := make(chan hq.MateRead, 2)
+		reads <- hq.HeardMateRead(facts(hq.ChangeOpen))
+		ended := hq.HeardMateRead(facts(hq.ChangeMerged))
+		reads <- ended
+		mains := NewPreviewMains()
+		ctx, cancel := context.WithCancel(t.Context())
+		stopped := make(chan struct{})
+		go func() {
+			defer close(stopped)
+			keepMatePreviews(ctx, func(context.Context) (devGitDeps, bool) { return d, true }, reads, mains, nil, func(string) {})
+		}()
+		synctest.Wait()
+		if n := mock.CallCount("DeleteService"); n != 1 || mains.settled(ended) {
+			t.Fatalf("while main's build ran: %d deletes, main's previews settled %t; want the merged change's preview deleted, main not settled", n, mains.settled(ended))
+		}
+		finished := build
+		finished.Status = platform.ProcessStatusFinished
+		mock.WithProcess(&finished)
+		pushes <- struct{}{}
+		synctest.Wait()
+		if !mains.settled(ended) {
+			t.Fatal("main's previews did not settle once main's build ended")
+		}
+		cancel()
+		<-stopped
 	})
 }
 
@@ -916,7 +982,7 @@ func TestPreviewPass_MRTogether_MainsDeployAtMostFiveAtOnce(t *testing.T) {
 		app := "app"
 		read := hq.HeardMateRead(hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "api", MainHead: &main}}})
 		done := make(chan []string)
-		go func() { done <- keepMainsOnMain(t.Context(), d, read, app, services) }()
+		go func() { lines, _ := keepMainsOnMain(t.Context(), d, read, app, services); done <- lines }()
 		synctest.Wait()
 		client.mu.Lock()
 		begun := client.begun
@@ -1061,16 +1127,16 @@ func TestPreviewPass_MRWritten_RunsAreWrittenOnceThePassOrABuildActed(t *testing
 		d := devGitDeps{client: mock, stateDir: stateDir, rt: runtime.Info{ProjectID: "project",
 			HQ: &runtime.HQLink{Origin: "https://hq.example", ProjectID: "project", Key: "test-key"}}}
 		var at []string
-		lines, _ := previewPass(t.Context(), d, read, nil, func() {
+		_, _ = previewPass(t.Context(), d, read, nil, func() {
 			at = append(at, fmt.Sprintf("deleted %d, main read %d", mock.CallCount("DeleteService"), mock.CallCount("GetService")))
 		})
 		if want := []string{"deleted 1, main read 0"}; !slices.Equal(at, want) {
 			t.Fatalf("runs written at %v, want %v: once the delete ended, before main's preview is looked at", at, want)
 		}
-		// HQ's identity names no organisation, so the deploy the pass then
-		// starts ends in its answer.
-		if !slices.ContainsFunc(lines, func(line string) bool { return strings.HasPrefix(line, "could not deploy main to apistage") }) {
-			t.Fatalf("the pass did not go on to main's preview after writing the runs: %v", lines)
+		// HQ's identity names no organisation, so the deploy main's previews
+		// then start ends in its answer.
+		if lines, _ := previewMainsPass(t.Context(), d, read); !slices.ContainsFunc(lines, func(line string) bool { return strings.HasPrefix(line, "could not deploy main to apistage") }) {
+			t.Fatalf("main's preview was not brought to main after the runs were written: %v", lines)
 		}
 	})
 	t.Run("a build", func(t *testing.T) {
