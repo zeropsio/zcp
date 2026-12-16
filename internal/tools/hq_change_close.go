@@ -115,6 +115,12 @@ func handleCloseChange(
 	case errors.As(err, &refused) && refused.Reason == "change_not_open":
 		result.Message = fmt.Sprintf("#%d on %q is no longer open. The next pass will report its outcome.", pick.Number, target.Branch)
 		return jsonResult(result), nil, nil
+	case errors.As(err, &refused) && refused.Status == http.StatusConflict && refused.Reason == "change_held":
+		result.Message = heldByChangeWords(pick.Name, target.Branch, changeHolder(state, pick.Number))
+		return jsonResult(result), nil, nil
+	case errors.As(err, &refused) && refused.Status == http.StatusConflict && refused.Reason == "change_on_task":
+		result.Message = personClosesWords(pick.Name, target.Branch, result.PullRequestURL, "It belongs to a task, which a person decides with the task")
+		return jsonResult(result), nil, nil
 	case errors.As(err, &refused) && refused.Status == http.StatusForbidden:
 		result.Message = personClosesWords(pick.Name, target.Branch, result.PullRequestURL, fmt.Sprintf("HQ refused this Mate the close (%s)", hqRefusalWords(refused)))
 		return jsonResult(result), nil, nil
@@ -201,6 +207,33 @@ func closeAccessRefusedWords(refusal string) string {
 func personClosesWords(name, branch, url, why string) string {
 	return fmt.Sprintf("Nothing was closed. %s. Ask the person to close %s on %q in its review (%s), and say why. Its branch is kept.",
 		why, name, branch, url)
+}
+
+// heldByChangeWords answer a close HQ refused because another open change
+// holds the change (zeropsio/mate-hq:spec/changes.md, change_held): final,
+// as the holder carries the work and HQ closes the held change as carried
+// when the holder is merged. holder is that change's number, 0 when this
+// Mate's state names none.
+func heldByChangeWords(name, branch string, holder int) string {
+	carrier, by := "Another open change", "that change"
+	if holder != 0 {
+		carrier = fmt.Sprintf("#%d", holder)
+		by = carrier
+	}
+	return fmt.Sprintf("Nothing was closed. %s carries the work of %s on %q, and HQ closes it as carried when %s is merged: leave it open, as asking again closes nothing.",
+		carrier, name, branch, by)
+}
+
+// changeHolder is the open change of state whose holdings name number, 0
+// for none.
+func changeHolder(state hq.MateState, number int) int {
+	changes, _ := state.Changes("")
+	for _, c := range changes {
+		if c.State == hq.ChangeOpen && slices.ContainsFunc(c.Holds, func(h hq.ChangeHolding) bool { return h.Number == number }) {
+			return c.Number
+		}
+	}
+	return 0
 }
 
 // closedRepos are the repositories HQ's answer to a close names the change

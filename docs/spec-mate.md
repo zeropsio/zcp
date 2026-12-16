@@ -6054,7 +6054,10 @@ through `confirmGitPushSetupContainer`, and a remote of the user's own stays the
   key_refused` and the other key codes), Zerops, or its project confirmed gone — read from its state
   or from the close, is a known answer: it names that cause, as describe-change does (one
   derivation), says nothing was closed and that calling again will not help until the access is
-  back, and never advises a retry
+  back, and never advises a retry. A change another open change holds (`409 conflict/change_held`)
+  or a task holds (`change_on_task`) is a final answer too: the first names the holder from the
+  Mate's state and says HQ closes the change as carried when the holder is merged, the second links
+  to the review for a person (HC-HELDCLOSE)
   (`TestCloseChange_RefusedKey_SaysSoAndNoRetry`, `TestCloseChange_OwnByBranch`,
   `TestCloseChange_NamesItsBranch`,
   `TestClient_CloseChange_PostsTheCloseOfTheMatesOwnChange`). The refusal past five open changes
