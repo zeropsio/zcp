@@ -93,7 +93,7 @@ func (l *hqLab) proposeFrontDoor(host string) (*hqFrontDoorAnswer, string) {
 // names the front door by its Mate's stage, and the Mate's change writes
 // front-door.yaml naming the part as the group tiers name it, over main,
 // and nothing else; over a file a person wrote, only its hostname line.
-// witness: internal/tools/hq_recipe_front_door.go | return map[string]string{hq.RecipeFrontDoorPath: frontDoorFile(held, name)}, nil → return map[string]string{hq.RecipeFrontDoorPath: frontDoorFile(held, host)}, nil
+// witness: internal/tools/hq_recipe_front_door.go | file, err := frontDoorFile(held, name) → file, err := frontDoorFile(held, host)
 func TestGroupRecipeFrontDoor_RPDoorPropose_ProposesTheFileOverMain(t *testing.T) {
 	t.Parallel()
 	requireGitForLab(t)
@@ -219,5 +219,33 @@ func TestGroupRecipePass_RPDoorOpen_NoSteerWhileItsProposalIsOpen(t *testing.T) 
 	}
 	if line := lab.proposeRecipe(lab.mock).Line; strings.Contains(line, `frontDoor="<hostname>"`) {
 		t.Errorf("pass line with the front door proposal open = %q, want no call", line)
+	}
+}
+
+// TestGroupRecipePass_RPDoorDeclined_NoSteerOnceAPersonTurnedItDown: a
+// person who closed the Mate's front door proposal unmerged, or took away
+// the front door it merged, is not asked again by the passes after.
+// witness: internal/tools/hq_recipe_front_door.go | 	if line == "" || recipeFrontDoorDeclined(ctx, comp.scratch, comp.main, comp.state, named) { → 	if line == "" {
+func TestGroupRecipePass_RPDoorDeclined_NoSteerOnceAPersonTurnedItDown(t *testing.T) {
+	t.Parallel()
+	requireGitForLab(t)
+	for _, how := range []string{"closed unmerged", "taken off main"} {
+		t.Run(how, func(t *testing.T) {
+			t.Parallel()
+			lab := newFrontDoorLab(t, labTwoPublic)
+			if answer, text := lab.proposeFrontDoor("appstage"); answer == nil || answer.Change != 2 {
+				t.Fatalf("front door proposal = %s, want change #2", text)
+			}
+			if how == "closed unmerged" {
+				lab.hq.closeChange(hq.RecipeRepo, 2)
+			} else {
+				// HQ read app from the merge, then none once a person took the file away.
+				lab.hq.mergeChange(hq.RecipeRepo, 2)
+				lab.hq.nameFrontDoor("")
+			}
+			if line := lab.proposeRecipe(lab.mock).Line; strings.Contains(line, `frontDoor="<hostname>"`) {
+				t.Errorf("pass line after the front door was %s = %q, want no call", how, line)
+			}
+		})
 	}
 }

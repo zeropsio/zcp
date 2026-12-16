@@ -1406,8 +1406,6 @@ func requireGitForLab(t *testing.T) {
 	}
 }
 
-// landOnMain puts another Mate's merged work on the repository's main, the
-// way an earlier merge of HQ's would have.
 // nameFrontDoor is HQ's main-facts read naming name as the application's
 // front door, "" for none: the fake reads no file, as zcp reads none.
 func (f *fakeHQ) nameFrontDoor(name string) {
@@ -1416,6 +1414,8 @@ func (f *fakeHQ) nameFrontDoor(name string) {
 	f.frontDoor = name
 }
 
+// landOnMain puts another Mate's merged work on the repository's main, the
+// way an earlier merge of HQ's would have.
 func (f *fakeHQ) landOnMain(repo string, files map[string]string) {
 	f.t.Helper()
 	f.landAs(repo, "other", "other@example.invalid", "Another Mate's work", files)

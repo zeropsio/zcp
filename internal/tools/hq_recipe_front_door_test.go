@@ -4,6 +4,7 @@
 package tools
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -24,12 +25,12 @@ func frontDoorTierHosts() map[string]map[string]string {
 func TestDecideFrontDoor_RPDoorFile_TheFileNamesThePartAsTheTiersDo(t *testing.T) {
 	t.Parallel()
 	for _, host := range []string{"appstage", "app", " appstage "} {
-		got := decideFrontDoor(frontDoorTierHosts(), []string{"app", "api"}, true, "", host)
+		got := decideFrontDoor(frontDoorTierHosts(), []string{"app", "api"}, []string{"app", "api"}, true, "", host)
 		if got.refusal != "" || got.name != "app" || got.already {
 			t.Errorf("frontDoor=%q = %+v, want the file naming app", host, got)
 		}
 	}
-	if got := frontDoorFile("", "app"); got != hq.RecipeFrontDoor("app") || !strings.Contains(got, "\nhostname: app\n") {
+	if got, err := frontDoorFile("", "app"); err != nil || got != hq.RecipeFrontDoor("app") || !strings.Contains(got, "\nhostname: app\n") {
 		t.Errorf("front-door.yaml with none on main = %q, want zcp's file naming app", got)
 	}
 }
@@ -38,23 +39,36 @@ func TestDecideFrontDoor_RPDoorFile_TheFileNamesThePartAsTheTiersDo(t *testing.T
 func TestDecideFrontDoor_RPDoorRefuse_AHostNoGroupTierRuns(t *testing.T) {
 	t.Parallel()
 	for _, host := range []string{"db", "appdev", "shop"} {
-		got := decideFrontDoor(frontDoorTierHosts(), []string{"app", "api"}, true, "", host)
+		got := decideFrontDoor(frontDoorTierHosts(), []string{"app", "api"}, []string{"app", "api"}, true, "", host)
 		if got.name != "" || !strings.Contains(got.refusal, "run no "+host) || !strings.Contains(got.refusal, "app, api") {
 			t.Errorf("frontDoor=%s = %+v, want it refused naming the runtimes app, api", host, got)
 		}
 	}
-	if got := decideFrontDoor(frontDoorTierHosts(), nil, false, "", "appstage"); got.name != "" || !strings.Contains(got.refusal, "neither a Stage nor a Small Production tier") {
+	if got := decideFrontDoor(frontDoorTierHosts(), nil, nil, false, "", "appstage"); got.name != "" || !strings.Contains(got.refusal, "neither a Stage nor a Small Production tier") {
 		t.Errorf("frontDoor while main carries no group tier = %+v, want it refused", got)
+	}
+}
+
+// witness: internal/tools/hq_recipe_front_door.go | 	if !slices.Contains(public, name) { → 	if false {
+func TestDecideFrontDoor_RPDoorPrivate_APartTheTiersOpenToNobody(t *testing.T) {
+	t.Parallel()
+	runtimes := []string{"app", "api", "worker"}
+	got := decideFrontDoor(frontDoorTierHosts(), runtimes, []string{"app", "api"}, true, "", "worker")
+	if got.name != "" || !strings.Contains(got.refusal, "open worker to nobody") || !strings.Contains(got.refusal, "they open app, api") {
+		t.Errorf("frontDoor=worker = %+v, want it refused naming the public parts app, api", got)
+	}
+	if got := decideFrontDoor(frontDoorTierHosts(), runtimes, nil, true, "", "appstage"); got.name != "" || !strings.Contains(got.refusal, "they open no part") {
+		t.Errorf("frontDoor=appstage with no public part = %+v, want it refused", got)
 	}
 }
 
 // witness: internal/tools/hq_recipe_front_door.go | 	return frontDoorVerdict{name: name, already: named == name} → 	return frontDoorVerdict{name: name}
 func TestDecideFrontDoor_RPDoorNamed_AFrontDoorMainNamesProposesNothing(t *testing.T) {
 	t.Parallel()
-	if got := decideFrontDoor(frontDoorTierHosts(), []string{"app", "api"}, true, "app", "appstage"); !got.already || got.name != "app" {
+	if got := decideFrontDoor(frontDoorTierHosts(), []string{"app", "api"}, []string{"app", "api"}, true, "app", "appstage"); !got.already || got.name != "app" {
 		t.Errorf("frontDoor=appstage over main naming app = %+v, want it already named", got)
 	}
-	if got := decideFrontDoor(frontDoorTierHosts(), []string{"app", "api"}, true, "api", "appstage"); got.already {
+	if got := decideFrontDoor(frontDoorTierHosts(), []string{"app", "api"}, []string{"app", "api"}, true, "api", "appstage"); got.already {
 		t.Errorf("frontDoor=appstage over main naming api = %+v, want the file written", got)
 	}
 }
@@ -71,18 +85,37 @@ func TestFrontDoorFile_RPDoorKeep_KeepsThePersonsLines(t *testing.T) {
 		{"none on main", "", hq.RecipeFrontDoor("api")},
 		{"no top-level hostname line", "{hostname: app}\n", hq.RecipeFrontDoor("api")},
 		{"two hostname lines", "hostname: app\nhostname: web\n", hq.RecipeFrontDoor("api")},
+		{"a comment after the hostname", "hostname: app  # the shop\n", "hostname: api  # the shop\n"},
+		{"a quoted hostname and its comment", "hostname: \"app\"\t# the shop\nnote: kept\n", "hostname: api\t# the shop\nnote: kept\n"},
+		{"a comment line below", "hostname: app\n  # the shop\n", "hostname: api\n  # the shop\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := frontDoorFile(tt.held, "api"); got != tt.want {
-				t.Errorf("frontDoorFile(%q, api) = %q, want %q", tt.held, got, tt.want)
+			if got, err := frontDoorFile(tt.held, "api"); err != nil || got != tt.want {
+				t.Errorf("frontDoorFile(%q, api) = %q, %v, want %q", tt.held, got, err, tt.want)
 			}
 		})
 	}
 }
 
-// witness: internal/tools/hq_recipe_front_door.go | 	if len(public) < 2 || slices.Contains(runtimes, named) { → 	if len(runtimes) < 2 || slices.Contains(runtimes, named) {
+// witness: internal/tools/hq_recipe_front_door.go | 		return "", errFrontDoorSeveralLines → 		return hq.RecipeFrontDoor(name), nil
+func TestFrontDoorFile_RPDoorLines_AHostnameOverSeveralLinesIsNeverRewritten(t *testing.T) {
+	t.Parallel()
+	for _, held := range []string{
+		"hostname: >-\n  app\n",
+		"hostname: |\n  app\n",
+		"# the shop\nhostname:\n  app\n",
+		"hostname: \"app\n  \"\n",
+		"hostname: ap\n  p\n",
+	} {
+		if got, err := frontDoorFile(held, "api"); !errors.Is(err, errFrontDoorSeveralLines) || got != "" {
+			t.Errorf("frontDoorFile(%q, api) = %q, %v, want errFrontDoorSeveralLines", held, got, err)
+		}
+	}
+}
+
+// witness: internal/tools/hq_recipe_front_door.go | 	if len(public) < 2 || slices.Contains(public, named) { → 	if len(public) < 2 || slices.Contains(runtimes, named) {
 func TestFrontDoorSteerLine_RPDoorSteer_SeveralPublicPartsAndNoFrontDoorSayTheCall(t *testing.T) {
 	t.Parallel()
 	call := `frontDoor="<hostname>"`
@@ -97,7 +130,7 @@ func TestFrontDoorSteerLine_RPDoorSteer_SeveralPublicPartsAndNoFrontDoorSayTheCa
 		{name: "one public part, its front door gone", runtimes: []string{"app", "worker"}, public: []string{"app"}, named: "shop"},
 		{name: "several public parts, no front door", runtimes: []string{"app", "api", "worker"}, public: []string{"app", "api"}, steer: true},
 		{name: "several public parts, front door named", runtimes: []string{"app", "api"}, public: []string{"app", "api"}, named: "app"},
-		{name: "several public parts, a private part named", runtimes: []string{"app", "api", "worker"}, public: []string{"app", "api"}, named: "worker"},
+		{name: "several public parts, a private part named", runtimes: []string{"app", "api", "worker"}, public: []string{"app", "api"}, named: "worker", steer: true},
 		{name: "several public parts, front door gone", runtimes: []string{"app", "api"}, public: []string{"app", "api"}, named: "shop", steer: true},
 	}
 	for _, tt := range tests {
@@ -113,13 +146,44 @@ func TestFrontDoorSteerLine_RPDoorSteer_SeveralPublicPartsAndNoFrontDoorSayTheCa
 			if !strings.Contains(got, call) {
 				t.Errorf("line = %q, want it to carry the call %s", got, call)
 			}
-			for _, part := range tt.public {
-				if !strings.Contains(got, part) {
-					t.Errorf("line = %q, want it to name the public part %s", got, part)
-				}
+			if offered := "(" + strings.Join(tt.public, ", ") + ")"; !strings.Contains(got, offered) {
+				t.Errorf("line = %q, want it to offer exactly the public parts %s", got, offered)
 			}
-			if strings.Contains(got, "worker") {
-				t.Errorf("line = %q, names the private part worker", got)
+		})
+	}
+}
+
+// witness: internal/tools/hq_recipe_front_door.go | 	if named != "" { → 	if true {
+func TestRecipeFrontDoorDeclined_RPDoorDecline_ATurnedDownFrontDoorIsNotAskedAgain(t *testing.T) {
+	t.Parallel()
+	title := func(s string) *string { return &s }
+	merged := func(n int, t string) hq.MateChange {
+		return hq.MateChange{Number: n, Title: title(t), State: hq.ChangeMerged}
+	}
+	closed := func(n int, t string) hq.MateChange {
+		return hq.MateChange{Number: n, Title: title(t), State: hq.ChangeClosed}
+	}
+	door, parts := recipeFrontDoorTitle("app"), recipeServiceTitle("api")
+	tests := []struct {
+		name     string
+		changes  []hq.MateChange
+		named    string
+		declined bool
+	}{
+		{name: "no front door proposal", changes: []hq.MateChange{merged(1, hq.RecipeProposalTitle)}},
+		{name: "a person closed it unmerged", changes: []hq.MateChange{closed(2, door)}, declined: true},
+		{name: "closed, then a part landed", changes: []hq.MateChange{closed(2, door), merged(3, parts)}},
+		{name: "merged, then taken off main", changes: []hq.MateChange{merged(2, door)}, declined: true},
+		{name: "merged, taken off main, then a part landed", changes: []hq.MateChange{merged(2, door), merged(3, parts)}},
+		{name: "merged and still named", changes: []hq.MateChange{merged(2, door)}, named: "app"},
+		{name: "merged, a part it named renamed", changes: []hq.MateChange{merged(2, door)}, named: "shop"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			state := recipeState{changes: tt.changes}
+			if got := recipeFrontDoorDeclined(t.Context(), nil, "", state, tt.named); got != tt.declined {
+				t.Errorf("declined = %t, want %t", got, tt.declined)
 			}
 		})
 	}

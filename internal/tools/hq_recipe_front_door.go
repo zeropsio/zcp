@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -27,10 +28,23 @@ import (
 // address (mate-hq spec/structure.md, front door), through the recipe's own
 // change machinery: one targeted proposal over main, which changes no
 // environment, so Core lands it by itself. zcp writes none unasked; a pass
-// whose group tiers run several public parts while main names none of them
-// says the call (recipeFrontDoorSteer). HQ alone reads the file: what main
-// names is HQ's answer in the Mate's state (hq.MateState.FrontDoor), never
-// zcp's own reading of it.
+// whose group tiers open several parts while main names none of them says
+// the call (recipeFrontDoorSteer), until a person turns it down. HQ alone
+// reads the file: what main names is HQ's answer in the Mate's state
+// (hq.MateState.FrontDoor), never zcp's own reading of it.
+//
+// A part is public as the group tiers open it (`enableSubdomainAccess`):
+// zcp's key reaches the Mate's own project alone, never a Stage or a
+// Production, so a part an environment opens by hand — a domain, a
+// subdomain switched on there — is one zcp cannot see. Surfaces that read
+// those places see it; there the person asks the Mate, whose call names
+// a part the tiers open, or names it in front-door.yaml themselves.
+
+// recipeFrontDoorTitled matches the titles of the Mate's front door
+// proposals (recipeFrontDoorTitle).
+func recipeFrontDoorTitled(title string) bool {
+	return strings.HasPrefix(title, "Mate: ") && strings.HasSuffix(title, " as the front door")
+}
 
 // recipeFrontDoorTitle is the title of a front door proposal's change.
 func recipeFrontDoorTitle(name string) string {
@@ -110,9 +124,10 @@ func recipeFrontDoorName(tierHosts map[string]map[string]string, runtimes []stri
 
 // recipeFrontDoorSteer is the pass's line while the group tiers on main open
 // several parts to the internet and the application's front door, as HQ
-// read it, is none of their runtimes (frontDoorSteerLine). A pass while
-// another proposal of the Mate is open, its front door one among them, says
-// no steer at all (groupRecipeProposals).
+// read it, is none of them (frontDoorSteerLine), unless a person turned the
+// front door down (recipeFrontDoorDeclined). A pass while another proposal
+// of the Mate is open, its front door one among them, says no steer at all
+// (groupRecipeProposals).
 func recipeFrontDoorSteer(ctx context.Context, comp groupRecipeComposition) (string, error) {
 	runtimes, public, _, err := recipeGroupParts(ctx, comp.scratch, comp.main)
 	if err != nil || len(public) < 2 {
@@ -122,22 +137,54 @@ func recipeFrontDoorSteer(ctx context.Context, comp groupRecipeComposition) (str
 	if err != nil {
 		return "", err
 	}
-	return frontDoorSteerLine(runtimes, public, named), nil
+	line := frontDoorSteerLine(runtimes, public, named)
+	if line == "" || recipeFrontDoorDeclined(ctx, comp.scratch, comp.main, comp.state, named) {
+		return "", nil
+	}
+	return line, nil
+}
+
+// recipeFrontDoorDeclined reports whether a person turned the front door
+// down: closed the Mate's latest front door proposal unmerged
+// (recipeDeclined), or, while HQ reads none on main, took away the one it
+// merged — the Mate's latest front door change is on main and none of the
+// Mate's recipe changes reached main after it. A later recipe change of the
+// Mate reaching main, a part added, renamed or dropped, asks again. scratch
+// holds main of the recipe repository at main.
+func recipeFrontDoorDeclined(ctx context.Context, scratch *hq.Scratch, main string, state recipeState, named string) bool {
+	if recipeDeclined(ctx, scratch, main, state, recipeFrontDoorTitled) {
+		return true
+	}
+	if named != "" {
+		return false
+	}
+	var latest *hq.MateChange
+	for i := range state.changes {
+		if c := &state.changes[i]; c.Title != nil && recipeFrontDoorTitled(*c.Title) && (latest == nil || c.Number > latest.Number) {
+			latest = c
+		}
+	}
+	return latest != nil && latest.OnMain() && !slices.ContainsFunc(state.changes, func(c hq.MateChange) bool {
+		return c.OnMain() && c.Number > latest.Number
+	})
 }
 
 // frontDoorSteerLine is what a pass says of the front door, given the
 // runtimes the group tiers on main run, the public ones of them, and the
 // hostname HQ read as the front door ("" for none): while several parts are
-// public and named is none of the runtimes — no file, or one naming a part
-// they no longer run — that the agent asks which part people open and names
-// it with the call. One public part, a storefront beside a worker, needs
-// none, and is told nothing.
+// public and named is none of them — no file, one naming a part they no
+// longer run, or one they open to nobody — that the agent asks which part
+// people open and names it with the call. One public part, a storefront
+// beside a worker, needs none, and is told nothing.
 func frontDoorSteerLine(runtimes, public []string, named string) string {
-	if len(public) < 2 || slices.Contains(runtimes, named) {
+	if len(public) < 2 || slices.Contains(public, named) {
 		return ""
 	}
 	why := "the application names no front door"
-	if named != "" {
+	switch {
+	case slices.Contains(runtimes, named):
+		why = fmt.Sprintf("the application's front door on main of the recipe repository %q, %s, is a part its Stage and Small Production open to nobody", hq.RecipeRepo, named)
+	case named != "":
 		why = fmt.Sprintf("the application's front door on main of the recipe repository %q, %s, is no part its Stage or Small Production runs", hq.RecipeRepo, named)
 	}
 	return fmt.Sprintf("%s, so Mate names no address as the application's among its public parts (%s): ask the person which part people open, unless it is plain (the storefront, not its API), then call zerops_workflow action=\"group-recipe\" frontDoor=\"<hostname>\" — never guess",
@@ -153,9 +200,10 @@ type frontDoorVerdict struct {
 }
 
 // decideFrontDoor is the call's verdict for host, given the composer's
-// tier names (tierHosts), the runtimes the group tiers on main run, whether
-// main carries either of them (held), and what main's front door names.
-func decideFrontDoor(tierHosts map[string]map[string]string, runtimes []string, held bool, named, host string) frontDoorVerdict {
+// tier names (tierHosts), the runtimes the group tiers on main run and the
+// public ones of them, whether main carries either tier (held), and what
+// main's front door names.
+func decideFrontDoor(tierHosts map[string]map[string]string, runtimes, public []string, held bool, named, host string) frontDoorVerdict {
 	if !held {
 		return frontDoorVerdict{
 			refusal: fmt.Sprintf("main of the recipe repository %q carries neither a Stage nor a Small Production tier, whose part a front door names.", hq.RecipeRepo),
@@ -174,6 +222,16 @@ func decideFrontDoor(tierHosts map[string]map[string]string, runtimes []string, 
 			next:    "Name the part people open by one of those hostnames, or by this Mate's stage of it.",
 		}
 	}
+	if !slices.Contains(public, name) {
+		opened := "they open no part"
+		if len(public) > 0 {
+			opened = "they open " + strings.Join(public, ", ")
+		}
+		return frontDoorVerdict{
+			refusal: fmt.Sprintf("the Stage and Small Production tiers on main of the recipe repository %q open %s to nobody (no `enableSubdomainAccess`), and a front door is a part people open; %s.", hq.RecipeRepo, name, opened),
+			next:    "Name one of the parts they open. A part an environment opens by hand is one zcp cannot see: the person names it in " + hq.RecipeFrontDoorPath + " on main of the recipe repository.",
+		}
+	}
 	return frontDoorVerdict{name: name, already: named == name}
 }
 
@@ -181,7 +239,8 @@ func decideFrontDoor(tierHosts map[string]map[string]string, runtimes []string, 
 // frontDoor=<host>`: the Mate's change in the recipe repository writing
 // front-door.yaml over main, naming the part host is in the group tiers.
 // Refused while main carries neither group tier, for a host they carry no
-// runtime of, while another recipe change of the Mate is open, and once
+// runtime of or open to nobody, over a file writing its hostname over
+// several lines, while another recipe change of the Mate is open, and once
 // someone else wrote on its branch; a file already naming it proposes
 // nothing.
 func handleGroupRecipeFrontDoor(
@@ -205,7 +264,7 @@ func handleGroupRecipeFrontDoor(
 		return refuse(reason, "Retry once this Mate is linked to its HQ and a pair has its repository there."), nil, nil
 	}
 	defer comp.close()
-	runtimes, _, held, err := recipeGroupParts(ctx, comp.scratch, comp.main)
+	runtimes, public, held, err := recipeGroupParts(ctx, comp.scratch, comp.main)
 	if err != nil {
 		return frontDoorProposalFailed(err), nil, nil
 	}
@@ -213,7 +272,7 @@ func handleGroupRecipeFrontDoor(
 	if err != nil {
 		return frontDoorProposalFailed(err), nil, nil
 	}
-	verdict := decideFrontDoor(comp.tierHosts, runtimes, held, named, host)
+	verdict := decideFrontDoor(comp.tierHosts, runtimes, public, held, named, host)
 	if verdict.refusal != "" {
 		return refuse(verdict.refusal, verdict.next), nil, nil
 	}
@@ -233,9 +292,16 @@ func handleGroupRecipeFrontDoor(
 			if !found || named == "" {
 				held = ""
 			}
-			return map[string]string{hq.RecipeFrontDoorPath: frontDoorFile(held, name)}, nil
+			file, err := frontDoorFile(held, name)
+			if err != nil {
+				return nil, err
+			}
+			return map[string]string{hq.RecipeFrontDoorPath: file}, nil
 		})
 	switch {
+	case errors.Is(err, errFrontDoorSeveralLines):
+		return refuse(fmt.Sprintf("%s on main of the recipe repository %q writes its hostname over several lines, and zcp rewrites only a one-line `hostname: <name>`.", hq.RecipeFrontDoorPath, hq.RecipeRepo),
+			"Ask the person to write the hostname on one line there, or to name "+name+" in it themselves."), nil, nil
 	case err != nil:
 		return frontDoorProposalFailed(err), nil, nil
 	case written.edited:
@@ -253,27 +319,55 @@ func handleGroupRecipeFrontDoor(
 	return jsonResult(result), nil, nil
 }
 
+// errFrontDoorSeveralLines is a held front-door.yaml whose `hostname` runs
+// over several lines (a block scalar, or a value on the lines below), which
+// frontDoorFile never rewrites.
+var errFrontDoorSeveralLines = errors.New("front-door.yaml writes its hostname over several lines")
+
 // frontDoorFile is front-door.yaml naming name: held, the file HQ read a
 // front door from, with its one top-level `hostname` line naming name and
-// every other line as it is — a person's comment stays — or, where there is
-// none to keep or it carries no such line, the file zcp writes
-// (hq.RecipeFrontDoor).
-func frontDoorFile(held, name string) string {
+// every other line as it is — a person's comment stays, on its own line or
+// after the hostname — or, where there is none to keep or it carries no
+// such line or two, the file zcp writes (hq.RecipeFrontDoor). A hostname
+// written over several lines is errFrontDoorSeveralLines.
+func frontDoorFile(held, name string) (string, error) {
 	lines := strings.SplitAfter(held, "\n")
 	at := -1
 	for i, line := range lines {
 		if strings.HasPrefix(line, "hostname:") {
 			if at >= 0 {
-				return hq.RecipeFrontDoor(name)
+				return hq.RecipeFrontDoor(name), nil
 			}
 			at = i
 		}
 	}
 	if at < 0 {
-		return hq.RecipeFrontDoor(name)
+		return hq.RecipeFrontDoor(name), nil
 	}
-	lines[at] = "hostname: " + name + "\n"
-	return strings.Join(lines, "")
+	value, comment := frontDoorValue(lines[at])
+	next := ""
+	if at+1 < len(lines) {
+		next = lines[at+1]
+	}
+	if value == "" || strings.ContainsAny(value[:1], "|>") || strings.ContainsAny(value[:1], `"'`) && (len(value) < 2 || value[len(value)-1] != value[0]) ||
+		strings.TrimLeft(next, " \t") != next && !strings.HasPrefix(strings.TrimSpace(next), "#") && strings.TrimSpace(next) != "" {
+		return "", errFrontDoorSeveralLines
+	}
+	lines[at] = "hostname: " + name + comment + "\n"
+	return strings.Join(lines, ""), nil
+}
+
+// frontDoorValue splits a `hostname:` line into its value, trimmed, and the
+// comment after it with the blanks before it ("" for none).
+func frontDoorValue(line string) (value, comment string) {
+	rest := strings.TrimRight(strings.TrimPrefix(line, "hostname:"), "\r\n")
+	for i := 0; i < len(rest); i++ {
+		if rest[i] == '#' && (i == 0 || rest[i-1] == ' ' || rest[i-1] == '\t') {
+			start := len(strings.TrimRight(rest[:i], " \t"))
+			return strings.TrimSpace(rest[:i]), rest[start:]
+		}
+	}
+	return strings.TrimSpace(rest), ""
 }
 
 func frontDoorProposalFailed(err error) *mcp.CallToolResult {
