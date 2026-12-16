@@ -5678,7 +5678,8 @@ asks for it rather than reading it as already set — and the header names it ri
 tier is: `Set before this environment can work: GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET
 in the project; OPENAI_API_KEY in runtime "app". A person set each by hand in the Mate "…"; a tier
 carries no such value and makes none up, so each is left out here.` A tier that leaves nothing out
-says nothing of it. An empty secret stays empty, written sensitive: there was nothing to hide or to
+says nothing of it. The recipe pass names the same values to the agent as a required step, each until
+the environment made from the tier holds its key in HQ's keys-only `variables` read (RP-TOSET). An empty secret stays empty, written sensitive: there was nothing to hide or to
 make up. A variable left out names no service, so it adds no read and removes none that the closure
 check (PS-3a) sees (`bundle.unsetParagraph`, `TestBuildGroupRecipe_HandSetValue_LeftOutAndNamed`,
 `TestBuildGroupRecipe_NothingHandSet_HeaderSaysNothing`). The flag alone is not the rule: older

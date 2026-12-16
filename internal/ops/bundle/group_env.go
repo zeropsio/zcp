@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/recipe"
 )
 
 // What a group recipe does with a live variable.
@@ -421,8 +422,9 @@ func groupVaultFields(envs []ProjectEnvVar, w valueWriter) []yamlField {
 
 // unsetValue is a value a tier leaves out for a person to set before the
 // environment can work: the variable's owner — `runtime "flip"`, "" for the
-// project — and its key.
-type unsetValue struct{ owner, key string }
+// project — the hostname the tier runs that service under ("" for the
+// project) and its key.
+type unsetValue struct{ owner, host, key string }
 
 // unsetParagraph is what a tier's header says of the values it leaves out
 // (unsetValue), "" for none: each key, the project's first and then each
@@ -450,6 +452,27 @@ func unsetParagraph(unset []unsetValue, mate string) string {
 	}
 	return fmt.Sprintf("Set before this environment can work: %s. A person set each by hand in the Mate %q; a tier carries no such value and makes none up, so each is left out here.",
 		strings.Join(places, "; "), mate)
+}
+
+// UnsetStep is the step a pass names of the values a tier leaves for a
+// person to set (recipe.Tier.ToSet) that its environment does not hold yet
+// (held: the environment's keys by hostname, "" for the project's; nil when
+// nothing was read, which keeps every value), "" when none is left: the
+// tier's header says them to whoever creates the environment, the agent asks
+// for each once the application lists it. mate names the Mate they were set
+// by hand in.
+func UnsetStep(tier recipe.Tier, mate string, held map[string][]string) string {
+	var unset []unsetValue
+	for _, u := range tier.ToSet {
+		if !slices.Contains(held[u.Host], u.Key) {
+			unset = append(unset, unsetValue{owner: u.Owner, host: u.Host, key: u.Key})
+		}
+	}
+	line := unsetParagraph(unset, mate)
+	if line == "" {
+		return ""
+	}
+	return fmt.Sprintf("%s — %s Once the application lists that environment (zerops_observe action=environments), ask the person for each with zerops_propose_env secret=true.", tier.Title, line)
 }
 
 // joinAnd joins words as a sentence lists them: `A`, `A and B`, `A, B and C`.

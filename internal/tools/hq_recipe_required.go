@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/ops/bundle"
 	"github.com/zeropsio/zcp/internal/recipe"
 )
@@ -113,17 +115,66 @@ func recipeLeftOutSteps(layout recipe.Layout) []string {
 }
 
 // recipeToSetSteps are the required steps for the values each tier leaves
-// for a person to set (recipe.Tier.ToSet): an environment made from it
-// cannot work until they are, and the agent asks for each once the
-// application lists it.
-func recipeToSetSteps(layout recipe.Layout) []string {
+// for a person to set (recipe.Tier.ToSet, bundle.UnsetStep): an environment
+// made from it cannot work until they are. A value its environment already
+// holds is no step — the person set it (held: a tier's environment's keys by
+// hostname, nil where nothing was read, which keeps every value).
+func recipeToSetSteps(layout recipe.Layout, mate string, held func(recipe.Tier) map[string][]string) []string {
 	var steps []string
 	for _, tier := range layout.Tiers {
-		if tier.ToSet != "" {
-			steps = append(steps, tier.ToSet)
+		if step := bundle.UnsetStep(tier, mate, held(tier)); step != "" {
+			steps = append(steps, step)
 		}
 	}
 	return steps
+}
+
+// recipeEnvironmentKeys reads, once each, the variable keys of the
+// environment each tier made — Stage's stage, Small Production's production —
+// through HQ's observation; nil for a tier that made no environment, for an
+// application with more than one of that kind (which of them the step is
+// for is not the tier's to say) and for a read that fails, so no value a
+// person may still have to set goes unasked.
+func recipeEnvironmentKeys(ctx context.Context, app observedApp) func(recipe.Tier) map[string][]string {
+	var envs *ops.AppEnvironments
+	read := map[string]map[string][]string{}
+	return func(tier recipe.Tier) map[string][]string {
+		var kind string
+		switch tier.ImportPath() {
+		case hq.RecipeTierPaths[hq.RecipeTierStage]:
+			kind = ops.AppEnvironmentStage
+		case hq.RecipeTierPaths[hq.RecipeTierProduction]:
+			kind = ops.AppEnvironmentProduction
+		default:
+			return nil
+		}
+		if keys, done := read[kind]; done {
+			return keys
+		}
+		read[kind] = nil
+		if envs == nil {
+			listed, err := app.Environments(ctx)
+			if err != nil {
+				return nil
+			}
+			envs = &listed
+		}
+		var made []string
+		for _, env := range envs.List {
+			if env.Kind == kind {
+				made = append(made, env.ProjectID)
+			}
+		}
+		if len(made) != 1 || envs.Truncated {
+			return nil
+		}
+		keys, err := app.KeysByName(ctx, made[0])
+		if err != nil {
+			return nil
+		}
+		read[kind] = keys
+		return keys
+	}
 }
 
 // recipeHeldBackSteps are the required steps for the tiers the composer

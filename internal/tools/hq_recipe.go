@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -636,7 +637,8 @@ func composeGroupRecipePass(
 	outcome.Warnings = append(outcome.Warnings, warnings...)
 	outcome.Required = append(outcome.Required, recipeLeftOutSteps(layout)...)
 	outcome.Required = append(outcome.Required, recipeHeldBackSteps(layout)...)
-	outcome.Required = append(outcome.Required, recipeToSetSteps(layout)...)
+	outcome.Required = append(outcome.Required, recipeToSetSteps(layout, cmp.Or(inputs.MateProjectName, inputs.Name),
+		recipeEnvironmentKeys(ctx, observedApp{doer: httpClient, projectID: rt.ProjectID, rt: rt}))...)
 	for _, line := range bundle.MateHostsInSetups(inputs.Runtimes, layout) {
 		outcome.Required = append(outcome.Required, line+". "+recipeRequiredAgain)
 	}

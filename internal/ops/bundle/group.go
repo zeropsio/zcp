@@ -825,7 +825,7 @@ type groupTier struct {
 	// leftOut is what it leaves out of the Mate's parts (recipe.Tier.LeftOut).
 	leftOut map[string]string
 	// toSet is what it leaves for a person to set (recipe.Tier.ToSet).
-	toSet    string
+	toSet    []recipe.Unset
 	warnings []string
 	boxes    []string
 	unclosed []string
@@ -1029,7 +1029,7 @@ func composeGroupTierYAML(plan groupPlan, policy groupTierPolicy) (groupTier, er
 		project = append(project, yamlField{key: "vault", value: vault})
 	}
 
-	toSet := unsetStep(policy, addresses.unset, source)
+	toSet := unsetValues(policy, addresses.unset)
 	body, err := tierDocument{
 		header:   groupTierHeader(inputs, policy, addresses.unset),
 		project:  project,
@@ -1041,17 +1041,19 @@ func composeGroupTierYAML(plan groupPlan, policy groupTierPolicy) (groupTier, er
 	return groupTier{body: body, hosts: hosts, leftOut: leftOut, toSet: toSet, warnings: warnings, boxes: carriedBoxes, unclosed: unclosed, heldBack: heldBack, kept: addresses.kept, notes: notes}, nil
 }
 
-// unsetStep is the step the pass names of the values a group tier leaves for
-// a person to set (unsetParagraph, recipe.Tier.ToSet): the header is read by
-// whoever creates the environment, the agent reads the step and asks for
-// each value once the environment exists. The AI Agent tier's are the Mate's
-// own, and name none.
-func unsetStep(policy groupTierPolicy, unset []unsetValue, mate string) string {
-	line := unsetParagraph(unset, mate)
-	if line == "" || policy.pairs {
-		return ""
+// unsetValues are the values a group tier leaves for a person to set
+// (recipe.Tier.ToSet): the header says them to whoever creates the
+// environment, and the pass asks the agent for each the environment does not
+// hold yet. The AI Agent tier's are the Mate's own, and name none.
+func unsetValues(policy groupTierPolicy, unset []unsetValue) []recipe.Unset {
+	if policy.pairs {
+		return nil
 	}
-	return fmt.Sprintf("%s — %s Once the application lists that environment (zerops_observe action=environments), ask the person for each with zerops_propose_env secret=true.", policy.title, line)
+	values := make([]recipe.Unset, 0, len(unset))
+	for _, u := range unset {
+		values = append(values, recipe.Unset{Owner: u.owner, Host: u.host, Key: u.key})
+	}
+	return values
 }
 
 // tierEntry is one service of a tier as it is composed: its priority, the

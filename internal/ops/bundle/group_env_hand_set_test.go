@@ -39,14 +39,15 @@ func TestBuildGroupRecipe_HandSetValue_LeftOutAndNamed(t *testing.T) {
 	// for each once the environment exists, rather than meaning to set it by
 	// hand some day.
 	for _, tier := range layout.Tiers {
+		step := UnsetStep(tier, in.MateProjectName, nil)
 		if tier.Title == "AI Agent" {
-			if tier.ToSet != "" {
-				t.Errorf("the AI Agent tier asks for values no environment of the application holds: %s", tier.ToSet)
+			if step != "" {
+				t.Errorf("the AI Agent tier asks for values no environment of the application holds: %s", step)
 			}
 			continue
 		}
-		if !strings.Contains(tier.ToSet, tier.Title+` — Set before this environment can work: FLIP_GOOGLE_CLIENT_ID`) || !strings.Contains(tier.ToSet, "zerops_propose_env secret=true") {
-			t.Errorf("%s does not name what it needs set and how to ask for it: %q", tier.Title, tier.ToSet)
+		if !strings.Contains(step, tier.Title+` — Set before this environment can work: FLIP_GOOGLE_CLIENT_ID`) || !strings.Contains(step, "zerops_propose_env secret=true") {
+			t.Errorf("%s does not name what it needs set and how to ask for it: %q", tier.Title, step)
 		}
 	}
 	for _, tier := range layout.Tiers {

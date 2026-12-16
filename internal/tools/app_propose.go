@@ -296,25 +296,57 @@ func (a observedApp) Services(ctx context.Context, projectID string) ([]platform
 // the place's names.
 var errVariablesUnlisted = errors.New("HQ's variable keys do not list the place")
 
-// VariableKeys reads the keys of the place's variables through HQ's
-// observation (zeropsio/mate-hq:spec/observe.md, `variables`), which answers
-// keys only: the project's own (serviceID "") or the service's.
-func (a observedApp) VariableKeys(ctx context.Context, projectID, serviceID string) ([]string, error) {
+// placeVariables is one place of HQ's `variables` answer
+// (zeropsio/mate-hq:spec/observe.md): the project's own (ServiceID and Name
+// nil) or a service's, with its keys and never a value.
+type placeVariables struct {
+	ServiceID *string  `json:"serviceId"`
+	Name      *string  `json:"name"`
+	Keys      []string `json:"keys"`
+}
+
+func (a observedApp) variables(ctx context.Context, projectID string) ([]placeVariables, error) {
 	var out struct {
-		Variables []struct {
-			ServiceID *string  `json:"serviceId"`
-			Keys      []string `json:"keys"`
-		} `json:"variables"`
+		Variables []placeVariables `json:"variables"`
 	}
 	if err := a.observe(ctx, hq.ObservationRequest{Action: observeVariables, ProjectID: projectID}, &out); err != nil {
 		return nil, err
 	}
-	for _, place := range out.Variables {
+	return out.Variables, nil
+}
+
+// VariableKeys reads the keys of the place's variables through HQ's
+// observation, which answers keys only: the project's own (serviceID "") or
+// the service's.
+func (a observedApp) VariableKeys(ctx context.Context, projectID, serviceID string) ([]string, error) {
+	places, err := a.variables(ctx, projectID)
+	if err != nil {
+		return nil, err
+	}
+	for _, place := range places {
 		if place.ServiceID == nil && serviceID == "" || place.ServiceID != nil && *place.ServiceID == serviceID {
 			return place.Keys, nil
 		}
 	}
 	return nil, errVariablesUnlisted
+}
+
+// KeysByName are the keys of every place of an environment by the service's
+// hostname, "" for the project's own: what a tier's values are matched by.
+func (a observedApp) KeysByName(ctx context.Context, projectID string) (map[string][]string, error) {
+	places, err := a.variables(ctx, projectID)
+	if err != nil {
+		return nil, err
+	}
+	keys := make(map[string][]string, len(places))
+	for _, place := range places {
+		name := ""
+		if place.Name != nil {
+			name = *place.Name
+		}
+		keys[name] = place.Keys
+	}
+	return keys, nil
 }
 
 // keyed is a client of the Mate's HQ under its project key, sending each

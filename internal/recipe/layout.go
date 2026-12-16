@@ -77,10 +77,18 @@ type Tier struct {
 	// tier comes up without it. Composed upstream with ImportYAML; no file
 	// carries it.
 	LeftOut map[string]string
-	// ToSet says the values an environment made from the tier lacks until a
-	// person sets them, and how the agent asks for each; "" for none.
-	// Composed upstream with ImportYAML; the tier's header says it too.
-	ToSet string
+	// ToSet are the values an environment made from the tier lacks until a
+	// person sets them, in the order the tier writes them; none for a tier
+	// whose values are the Mate's own. Composed upstream with ImportYAML; the
+	// tier's header says them too.
+	ToSet []Unset
+}
+
+// Unset is a value a tier leaves for a person to set: its key, the variable's
+// owner as the tier's header names it (`runtime "api"`) and the hostname the
+// tier runs that service under — both "" for the project's own.
+type Unset struct {
+	Owner, Host, Key string
 }
 
 // ImportPath is the tier's import file, relative to the recipe root.

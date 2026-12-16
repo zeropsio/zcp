@@ -245,7 +245,7 @@ func (w vaultWriter) write(key, value string) string {
 // renders the tier, never on the dry run that orders it.
 func (w vaultWriter) leaveOut(key string) {
 	if !w.tier.collecting {
-		w.tier.unset = append(w.tier.unset, unsetValue{owner: w.owner, key: key})
+		w.tier.unset = append(w.tier.unset, unsetValue{owner: w.owner, host: w.own, key: key})
 	}
 }
 
