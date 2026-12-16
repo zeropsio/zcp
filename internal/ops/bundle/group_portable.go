@@ -2,12 +2,15 @@ package bundle
 
 import (
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"sort"
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/zeropsio/zcp/internal/recipe"
 )
 
 // One zerops.yaml serves every environment: the Mate's main's preview runs a
@@ -20,33 +23,26 @@ import (
 
 // MateHostsInSetups is, for each stage setup of the Mate's parts, every
 // envVariables value that names one of the Mate's own runtime hostnames — a
-// dev service or dev pool, or a stage the group environments run under
-// another name — as a word or a reference (`http://apistage:9000`,
-// `${apistage_zeropsSubdomain}`): one line per setup variable, saying what
-// the environments call it instead and where the address belongs. None when
-// no setup names one.
-func MateHostsInSetups(runtimes []GroupRuntime) []string {
-	renamed := map[string]string{}
+// dev service or dev pool, or a stage a tier the environments are made from
+// runs under another name or not at all — as a word or a reference
+// (`http://apistage:9000`, `${apistage_zeropsSubdomain}`): one line per setup
+// variable, saying what those tiers of layout, as the composer named them,
+// call it instead and where the address belongs. None when no setup names
+// one.
+func MateHostsInSetups(runtimes []GroupRuntime, layout recipe.Layout) []string {
+	tiers := environmentTiers(layout)
+	instead := map[string]string{}
 	for _, r := range runtimes {
-		if r.DevHostname != "" {
-			renamed[r.DevHostname] = ""
-		}
-		for _, st := range r.Stages {
-			if stem, ok := strings.CutSuffix(st.Hostname, "stage"); ok && stem != "" {
-				renamed[st.Hostname] = stem
+		for _, host := range append([]string{r.DevHostname}, stageHostnames(r)...) {
+			if line := tierNamesOf(tiers, host); host != "" && line != "" {
+				instead[host] = line
 			}
 		}
 	}
-	if len(renamed) == 0 {
+	if len(instead) == 0 {
 		return nil
 	}
-	hosts := slices.Sorted(func(yield func(string) bool) {
-		for h := range renamed {
-			if !yield(h) {
-				return
-			}
-		}
-	})
+	hosts := slices.Sorted(maps.Keys(instead))
 	words := make([]string, len(hosts))
 	for i, h := range hosts {
 		words[i] = regexp.QuoteMeta(h)
@@ -63,19 +59,80 @@ func MateHostsInSetups(runtimes []GroupRuntime) []string {
 		for _, setup := range setups {
 			for _, v := range setupEnvValues(r.ZeropsYAMLBody, setup) {
 				for _, m := range named.FindAllStringSubmatch(v.value, -1) {
-					host := m[1]
-					instead := "no group environment runs it"
-					if stem := renamed[host]; stem != "" {
-						instead = fmt.Sprintf("Stage and production call it %q", stem)
-					}
 					lines = append(lines, fmt.Sprintf(
 						"setup %q of %s's zerops.yaml names %q in %s: %s, and zerops.yaml reaches every environment as written, so there it is an address nothing answers. Keep the address in the service's or the project's own variables (zerops_env), which zcp renames for each environment, and have the setup and the code read that variable",
-						setup, r.DevHostname, host, v.path, instead))
+						setup, r.DevHostname, m[1], v.path, instead[m[1]]))
 				}
 			}
 		}
 	}
 	return slices.Compact(lines)
+}
+
+// environmentTiers are the tiers of layout the application's environments
+// are made from: every tier but the one re-creating a Mate's own project.
+func environmentTiers(layout recipe.Layout) []recipe.Tier {
+	var tiers []recipe.Tier
+	for _, tier := range layout.Tiers {
+		if !slices.ContainsFunc(groupTiers, func(p groupTierPolicy) bool { return p.pairs && p.index == tier.Index }) {
+			tiers = append(tiers, tier)
+		}
+	}
+	return tiers
+}
+
+// stageHostnames are r's stages' hostnames.
+func stageHostnames(r GroupRuntime) []string {
+	hosts := make([]string, 0, len(r.Stages))
+	for _, st := range r.Stages {
+		hosts = append(hosts, st.Hostname)
+	}
+	return hosts
+}
+
+// tierNamesOf says what each of tiers calls the Mate's service host, by the
+// composer's names (recipe.Tier.Hostnames, else its own where the tier
+// carries it): "" when every tier runs it under its own name, which reaches
+// them as written.
+func tierNamesOf(tiers []recipe.Tier, host string) string {
+	names := make([]string, len(tiers))
+	same := true
+	for i, tier := range tiers {
+		switch {
+		case tier.Hostnames[host] != "":
+			names[i] = tier.Hostnames[host]
+		case slices.Contains(TierHostnames(tier.ImportYAML), host):
+			names[i] = host
+		}
+		same = same && names[i] == host
+	}
+	if same {
+		return ""
+	}
+	titles := func(pick func(string) bool) []string {
+		var out []string
+		for i, tier := range tiers {
+			if pick(names[i]) {
+				out = append(out, tier.Title)
+			}
+		}
+		return out
+	}
+	if run := titles(func(n string) bool { return n != "" }); len(run) == 0 {
+		return strings.Join(titles(func(string) bool { return true }), " and ") + " do not run it: it serves this Mate alone"
+	}
+	if run := titles(func(n string) bool { return n == names[0] }); len(run) == len(tiers) {
+		return fmt.Sprintf("%s call it %q", strings.Join(run, " and "), names[0])
+	}
+	var says []string
+	for i, tier := range tiers {
+		if names[i] == "" {
+			says = append(says, tier.Title+" does not run it")
+			continue
+		}
+		says = append(says, fmt.Sprintf("%s calls it %q", tier.Title, names[i]))
+	}
+	return strings.Join(says, ", ")
 }
 
 // setupEnv is one envVariables value of a setup, with where it stands.
