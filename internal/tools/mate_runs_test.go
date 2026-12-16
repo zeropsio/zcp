@@ -863,12 +863,16 @@ func TestPreviewPass_MRMains_DeploysMainWhereNoVersionOfItIs(t *testing.T) {
 
 // witness: internal/tools/preview_pass.go | 		return "", s.waitMain(ctx, d, found.process) → 		return "", ""
 // witness: internal/tools/preview_pass.go | 	case found.seen == seenLive: → 	case found.seen == seenFailed:
+// witness: internal/tools/preview_pass.go | return s.open(ctx, d) // the stage runs main → return "" // the stage runs main
 func TestPreviewPass_MRRejoin_ALiveBuildOfMainIsWaitedForAndNotBuiltAgain(t *testing.T) {
-	t.Parallel()
+	// non-parallel: the HTTP readiness wait's bounds are the package's.
+	restore := ops.OverrideHTTPReadyConfigForTest(time.Millisecond, 50*time.Millisecond)
+	defer restore()
 	synctest.Test(t, func(t *testing.T) {
 		main, older := strings.Repeat("c", 40), strings.Repeat("b", 40)
 		svc := runsTestService("apistage", 3000, "v-old")
-		svc.ProjectID = "project"
+		svc.ProjectID, svc.SubdomainAccess = "project", false
+		svc.ServiceStackTypeInfo = platform.ServiceTypeInfo{ServiceStackTypeCategoryName: "USER", ServiceStackTypeVersionName: "nodejs@22"}
 		versions := []platform.AppVersionEvent{
 			{ID: "v-main", ServiceStackID: svc.ID, Status: platform.BuildStatusBuilding, Name: "zcp " + main},
 			{ID: "v-old", ServiceStackID: svc.ID, Status: platform.AppVersionStatusActive, Name: "zcp " + older},
@@ -876,13 +880,15 @@ func TestPreviewPass_MRRejoin_ALiveBuildOfMainIsWaitedForAndNotBuiltAgain(t *tes
 		build := platform.Process{ID: "build", ActionName: "stack.build", Status: platform.ProcessStatusRunning,
 			ServiceStacks: []platform.ServiceStackRef{{ID: svc.ID}}, AppVersion: &platform.ProcessAppVersion{ID: "v-main", Name: "zcp " + main}}
 		running := build
-		mock := platform.NewMock().WithProject(&platform.Project{ID: "project"}).WithServices([]platform.ServiceStack{svc}).
+		mock := platform.NewMock().WithProject(&platform.Project{ID: "project", SubdomainHost: runsTestSubdomainHost}).WithServices([]platform.ServiceStack{svc}).WithService(&svc).
 			WithServiceAppVersions(svc.ID, versions).WithAppVersionEvents(versions).
-			WithProjectProcesses([]platform.Process{build}).WithProcess(&running)
+			WithProjectProcesses([]platform.Process{build}).WithProcess(&running).
+			WithProcess(&platform.Process{ID: "proc-subdomain-enable-" + svc.ID, Status: platform.ProcessStatusFinished})
 		// Zerops pushes a change of its processes: the wait reads the build again on each.
 		pushes := make(chan struct{}, 1)
 		mock.WithPushes(pushes)
-		meta := runsTestPair("api", "", "")
+		meta := runsTestPair("api", "apipool", "apistage")
+		meta.Mode = topology.PlanModeStandard
 		meta.Stages = []topology.StageRef{{Hostname: svc.Name, SetupName: "api"}}
 		stateDir := t.TempDir()
 		if err := workflow.WriteServiceMeta(stateDir, meta); err != nil {
@@ -890,7 +896,7 @@ func TestPreviewPass_MRRejoin_ALiveBuildOfMainIsWaitedForAndNotBuiltAgain(t *tes
 		}
 		// HQ's identity names no organisation, so a deploy the pass started
 		// would end in its answer, naming the stage.
-		d := devGitDeps{client: mock, stateDir: stateDir, rt: runtime.Info{ProjectID: "project",
+		d := devGitDeps{client: mock, httpClient: okHTTP, stateDir: stateDir, rt: runtime.Info{ProjectID: "project",
 			HQ: &runtime.HQLink{Origin: "https://hq.example", ProjectID: "project", Key: "test-key"}}}
 		app := "app"
 		read := hq.HeardMateRead(hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "api", MainHead: &main}}})
@@ -911,6 +917,9 @@ func TestPreviewPass_MRRejoin_ALiveBuildOfMainIsWaitedForAndNotBuiltAgain(t *tes
 		pushes <- struct{}{}
 		if lines := <-done; len(lines) != 0 {
 			t.Fatalf("the pass answered %q, want main's build followed to its end and nothing built", lines)
+		}
+		if got := mock.CallCount("EnableSubdomainAccess"); got != 1 {
+			t.Errorf("apistage's subdomain was switched on %d times once the build of main it waited for ended, want once", got)
 		}
 	})
 }

@@ -520,7 +520,7 @@ func (s mainStage) waitMain(ctx context.Context, d devGitDeps, process string) s
 	case outcome != ops.ProcessFinished:
 		return fmt.Sprintf("main's deploy %s to %s %s", process, s.svc.Name, outcome)
 	}
-	return s.open(ctx, d)
+	return s.open(ctx, d) // the stage runs main: its address
 }
 
 // open is PA-1's hook on the stage once it runs main (openMainsPreview):
