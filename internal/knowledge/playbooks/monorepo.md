@@ -146,6 +146,13 @@ runtime as it is: `API_URL: ${API_URL}` in zerops.yaml gives the app the literal
 container started after that service was deployed; one started earlier reads it
 literally until it restarts. The `${zeropsSubdomainHost}` form has no such order.
 
+A queue, a cache or a bucket is one service this project's Drafts and main's
+preview share. Key what one side writes for the other by a variable each service
+sets for itself — `QUEUE_PREFIX=draft` on the pools, `QUEUE_PREFIX=stage` on the
+stages — and put it in front of every subject, consumer group, key prefix or path,
+so a Draft's worker never takes main's preview's jobs. Two Drafts still share the
+`draft` prefix; say so when two are open at once.
+
 ## 6. docker-compose
 
 Convert compose services to native parts: app services become runtime setups,
