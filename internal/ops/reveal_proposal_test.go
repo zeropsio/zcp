@@ -29,18 +29,18 @@ func TestProposeReveal_Shape(t *testing.T) {
 	}{
 		{
 			name: "a service's value in production",
-			in:   RevealInput{Environment: "production", Service: "db", Key: "DATABASE_PASSWORD", Reason: "You asked for it to connect from your laptop."},
-			want: `{"proposal":{"id":"11111111-2222-3333-4444-555555555555","kind":"env.reveal","summary":"Show DATABASE_PASSWORD from Production","reason":"You asked for it to connect from your laptop.","projectId":"pProd","projectName":"Production","serviceId":"sDb","serviceName":"db","params":{"scope":"service","key":"DATABASE_PASSWORD"}},` + note + `}`,
+			in:   RevealInput{Environment: "production", Service: "db", Key: "DATABASE_PASSWORD", Label: "the database password", Reason: "You asked for it to connect from your laptop."},
+			want: `{"proposal":{"id":"11111111-2222-3333-4444-555555555555","kind":"env.reveal","summary":"Show the database password","reason":"You asked for it to connect from your laptop.","projectId":"pProd","projectName":"Production","serviceId":"sDb","serviceName":"db","params":{"scope":"service","key":"DATABASE_PASSWORD","label":"the database password"}},` + note + `}`,
 		},
 		{
 			name: "a project's value on stage, by the stage's id",
-			in:   RevealInput{Environment: "stage", Project: "pStage", Key: "STRIPE_SECRET_KEY", Reason: "to compare with your local one"},
-			want: `{"proposal":{"id":"11111111-2222-3333-4444-555555555555","kind":"env.reveal","summary":"Show STRIPE_SECRET_KEY from Client demo","reason":"to compare with your local one","projectId":"pStage","projectName":"Client demo","params":{"scope":"project","key":"STRIPE_SECRET_KEY"}},` + note + `}`,
+			in:   RevealInput{Environment: "stage", Project: "pStage", Key: "STRIPE_SECRET_KEY", Label: "the Stripe secret key", Reason: "to compare with your local one"},
+			want: `{"proposal":{"id":"11111111-2222-3333-4444-555555555555","kind":"env.reveal","summary":"Show the Stripe secret key","reason":"to compare with your local one","projectId":"pStage","projectName":"Client demo","params":{"scope":"project","key":"STRIPE_SECRET_KEY","label":"the Stripe secret key"}},` + note + `}`,
 		},
 		{
 			name: "a service's value in this Mate",
-			in:   RevealInput{Environment: "mate", Service: "appdev", Key: "JWT_SECRET", Reason: "to sign a test token"},
-			want: `{"proposal":{"id":"11111111-2222-3333-4444-555555555555","kind":"env.reveal","summary":"Show JWT_SECRET from this Mate","reason":"to sign a test token","projectId":"pMate","projectName":"This Mate","serviceName":"appdev","params":{"scope":"service","key":"JWT_SECRET"}},` + note + `}`,
+			in:   RevealInput{Environment: "mate", Service: "appdev", Key: "JWT_SECRET", Label: "the token signing secret", Reason: "to sign a test token"},
+			want: `{"proposal":{"id":"11111111-2222-3333-4444-555555555555","kind":"env.reveal","summary":"Show the token signing secret","reason":"to sign a test token","projectId":"pMate","projectName":"This Mate","serviceName":"appdev","params":{"scope":"service","key":"JWT_SECRET","label":"the token signing secret"}},` + note + `}`,
 		},
 	}
 	for _, tt := range tests {
@@ -76,9 +76,9 @@ func TestProposeReveal_ReadsOnlyWhatItNames(t *testing.T) {
 		in   RevealInput
 		want []string
 	}{
-		{name: "this Mate", in: RevealInput{Environment: "mate", Key: "API_KEY", Reason: "r"}, want: nil},
-		{name: "a project value", in: RevealInput{Environment: "production", Key: "API_KEY", Reason: "r"}, want: nil},
-		{name: "a service value", in: RevealInput{Environment: "production", Service: "db", Key: "API_KEY", Reason: "r"}, want: []string{"pProd"}},
+		{name: "this Mate", in: RevealInput{Environment: "mate", Key: "API_KEY", Label: "the API key", Reason: "r"}, want: nil},
+		{name: "a project value", in: RevealInput{Environment: "production", Key: "API_KEY", Label: "the API key", Reason: "r"}, want: nil},
+		{name: "a service value", in: RevealInput{Environment: "production", Service: "db", Key: "API_KEY", Label: "the API key", Reason: "r"}, want: []string{"pProd"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -94,10 +94,11 @@ func TestProposeReveal_ReadsOnlyWhatItNames(t *testing.T) {
 	}
 }
 
-// TestProposeReveal_RefusesAValue: a reveal carries a name and a reason, never
-// a value — a key written as KEY=value, a reason holding what looks like a
-// secret or more than one line, and a name Mate's vault never lists are
-// refused before anything is read, and the refusal never repeats the value.
+// TestProposeReveal_RefusesAValue: a reveal carries a name, a label and a
+// reason, never a value — a key written as KEY=value, a reason holding what
+// looks like a secret or more than one line, a name Mate's vault never lists,
+// and a label that is a variable's name or holds a token are refused before
+// anything is read, and the refusal never repeats the value.
 func TestProposeReveal_RefusesAValue(t *testing.T) {
 	t.Parallel()
 	secret := strings.Join([]string{"hK7q", "2mVz", "P9xR", "4tLw", "8nB3"}, "")
@@ -107,10 +108,14 @@ func TestProposeReveal_RefusesAValue(t *testing.T) {
 		want string
 	}{
 		{name: "a key with its value", in: RevealInput{Environment: "production", Key: "DATABASE_PASSWORD=" + secret, Reason: "r"}, want: "never KEY=value"},
-		{name: "a reason with a token in it", in: RevealInput{Environment: "production", Key: "DATABASE_PASSWORD", Reason: "it is " + secret + " I think"}, want: "never a value"},
-		{name: "a reason quoting the key's value", in: RevealInput{Environment: "production", Key: "API_KEY", Reason: "API_KEY: abc"}, want: "never a value"},
-		{name: "a reason on two lines", in: RevealInput{Environment: "production", Key: "API_KEY", Reason: "to connect\nabc"}, want: "one line"},
+		{name: "a reason with a token in it", in: RevealInput{Environment: "production", Key: "DATABASE_PASSWORD", Label: "the database password", Reason: "it is " + secret + " I think"}, want: "never a value"},
+		{name: "a reason quoting the key's value", in: RevealInput{Environment: "production", Key: "API_KEY", Label: "the API key", Reason: "API_KEY: abc"}, want: "never a value"},
+		{name: "a reason on two lines", in: RevealInput{Environment: "production", Key: "API_KEY", Label: "the API key", Reason: "to connect\nabc"}, want: "one line"},
 		{name: "a name the vault never lists", in: RevealInput{Environment: "mate", Key: "ZCP_TOKEN", Reason: "r"}, want: "keep for themselves"},
+		{name: "a label that is the key", in: RevealInput{Environment: "production", Key: "ADMIN_PASSWORD", Label: "ADMIN_PASSWORD", Reason: "r"}, want: "words a person reads"},
+		{name: "a label naming the key", in: RevealInput{Environment: "production", Key: "ADMIN_PASSWORD", Label: "Show ADMIN_PASSWORD", Reason: "r"}, want: "words a person reads"},
+		{name: "a label naming another variable", in: RevealInput{Environment: "production", Key: "ADMIN_PASSWORD", Label: "the shop's ADMIN_PASS", Reason: "r"}, want: "words a person reads"},
+		{name: "a label with a token in it", in: RevealInput{Environment: "production", Key: "ADMIN_PASSWORD", Label: "it is " + secret, Reason: "r"}, want: "looks like a value"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -138,11 +143,12 @@ func TestProposeReveal_RefusesWhatIsNotThere(t *testing.T) {
 		in   RevealInput
 		want string
 	}{
-		{name: "no environment", in: RevealInput{Key: "API_KEY", Reason: "r"}, want: "stage, production or mate"},
-		{name: "another environment", in: RevealInput{Environment: "dev", Key: "API_KEY", Reason: "r"}, want: "stage, production or mate"},
-		{name: "a production that is the stage", in: RevealInput{Environment: "production", Project: "pStage", Key: "API_KEY", Reason: "r"}, want: "zerops_observe"},
-		{name: "no such service", in: RevealInput{Environment: "production", Service: "cache", Key: "API_KEY", Reason: "r"}, want: "zerops_observe"},
-		{name: "no reason", in: RevealInput{Environment: "production", Key: "API_KEY"}, want: "reason"},
+		{name: "no environment", in: RevealInput{Key: "API_KEY", Label: "the API key", Reason: "r"}, want: "stage, production or mate"},
+		{name: "another environment", in: RevealInput{Environment: "dev", Key: "API_KEY", Label: "the API key", Reason: "r"}, want: "stage, production or mate"},
+		{name: "a production that is the stage", in: RevealInput{Environment: "production", Project: "pStage", Key: "API_KEY", Label: "the API key", Reason: "r"}, want: "zerops_observe"},
+		{name: "no such service", in: RevealInput{Environment: "production", Service: "cache", Key: "API_KEY", Label: "the API key", Reason: "r"}, want: "zerops_observe"},
+		{name: "no reason", in: RevealInput{Environment: "production", Key: "API_KEY", Label: "the API key"}, want: "reason"},
+		{name: "no label", in: RevealInput{Environment: "production", Key: "API_KEY", Reason: "r"}, want: "the card's title"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -3452,15 +3452,18 @@ from the server list, and tells the agent with the person's next message which a
 
 **A Mate proposes a reveal.** Agents never read a secret's value: zcp answers names, and masks a
 secret even on an explicit read. In a Mate's container (`ZCP_MATE_ENABLED`, project mode),
-`zerops_propose_reveal {environment, project?, service?, key, reason}` proposes `env.reveal`: the
+`zerops_propose_reveal {environment, project?, service?, key, label, reason}` proposes `env.reveal`: the
 person sees the value on the card, on their own screen, read with their own access. `environment`
 is `stage` or `production` (checked against HQ's observation as above: `environments`, then that
 environment's `status` only when a `service` is named; `project` picks one by id or name) or `mate`,
 this Mate's own project, read nowhere (`projectName` "This Mate", `serviceName` the hostname, no
 `serviceId`: the card finds the service in its own vault). `params` → `{"scope": "project" |
-"service", "key"}`, summarised "Show <key> from <environment title | this Mate>". It never carries
+"service", "key", "label"}`, summarised "Show <label>": `label` is what the value is in people's
+words ("the shop admin's password"), as a vault request's label; the card's place chip names where
+it lives and the key stays in `params`. It never carries
 a value: a key that is not a variable name (`KEY=value`) is refused without repeating it, as are a
-name Mate's vault never lists, a reason over one line or 280 characters, and a reason holding the
+name Mate's vault never lists, a missing label, one over one line or 60 characters, one with no
+lowercase letter, one holding `_`, `=`, `$` or the key as written, or a token-like run, a reason over one line or 280 characters, and a reason holding the
 key followed by `=` or `:` and something, or a token-like run (twenty or more token characters with
 letters and digits); each before anything is read. Its note says nothing is shown to the agent,
 now or later, and that it is not told the person revealed it; the client tells the agent nothing
@@ -3535,7 +3538,7 @@ neither its project nor `zerops_observe` shows included. The shared section tell
 | OM-8 | A Mate's `zerops_propose_service` and `zerops_propose_env` return a `service.*` or `env.set` proposal of the shape above for its application's stage or production, checked against HQ's observation of that one environment — an `env.set` carrying the running services its card restarts and the named ones that run nothing — and change nothing; only a Mate's project mode registers them. `TestProposeAppAction_Shape`, `TestProposeAppAction_ReadsOnlyTheTarget_OneEnvironment`, `TestProposeAppAction_Refuses`, `TestAppPropose_OverMCP_ProposesFromObservationAndRunsNothing`, `TestServer_AppProposeToolGating`. |
 | OM-8a | A Mate's `zerops_propose_env secret=true` answers env request's `requested` shape with the environment and the running services its card restarts, always sensitive, never a value: a value, a key holding one or a reason holding one is refused before anything is observed and never repeated; `generate` passes only the directives the card makes as zParser does; a Mate below `SecretAskMateVersion` is refused. `TestProposeSecretAsk_Shape`, `TestProposeSecretAsk_RefusesAValue`, `TestProposeSecretAsk_RefusesWhatIsNotThere`, `TestSecretGenerate_AllowList`, `TestSecretGenerate_ExpandsAsTheCardMakesIt`, `TestCarriesSecretAsk`. |
 | OM-9 | A Mate's `zerops_propose_mcp` returns an `mcp.add` proposal of the shape above from its own project, never carrying a secret value, and runs nothing; only a Mate's project mode registers it. `TestProposeMcp_Shape`, `TestProposeMcp_RefusesSecretsAndWhatCannotConnect`, `TestMcpPropose_OverMCP_ProposesAndRunsNothing`, `TestServer_AppProposeToolGating`. |
-| OM-10 | A Mate's `zerops_propose_reveal` returns an `env.reveal` proposal of the shape above naming a key in its application's stage or production or its own project, never a value: a key or reason holding one is refused before anything is read; only a Mate's project mode registers it. `TestProposeReveal_Shape`, `TestProposeReveal_RefusesAValue`, `TestProposeReveal_RefusesWhatIsNotThere`, `TestRevealPropose_OverMCP_ProposesANameNeverAValue`, `TestServer_AppProposeToolGating`. |
+| OM-10 | A Mate's `zerops_propose_reveal` returns an `env.reveal` proposal of the shape above naming a key in its application's stage or production or its own project, never a value, titled by the agent's plain-words label: a key, label or reason holding one is refused before anything is read; only a Mate's project mode registers it. `TestProposeReveal_Shape`, `TestProposeReveal_RefusesAValue`, `TestProposeReveal_RefusesWhatIsNotThere`, `TestRevealPropose_OverMCP_ProposesANameNeverAValue`, `TestServer_AppProposeToolGating`. |
 | OM-11 | A Mate's `zerops_propose_create_service` returns a `service.create` proposal of the shape above for its application's production: hostnames the production tier on `main` declares and production's observed status lacks, with the recipe head the tier was read at, never an import; anything else is refused by the hostname. It creates nothing; only a Mate's project mode registers it. `TestProposeCreateService_DeclaredAndMissing_Shape`, `TestProposeCreateService_Refuses`, `TestAppPropose_CreateService_OverMCP_ProposesWhatProductionLacks`, `TestServer_AppProposeToolGating`. |
 | OM-12 | A Mate's `zerops_propose_release` returns a `release.offer` proposal of the shape above carrying the `head` and `suggestion` of HQ's `releaseOffer`, and answers "Nothing waits for release" while HQ names none, or "No production yet", naming Put it live, while HQ's facts name no production. It releases nothing; only a Mate's project mode registers it. `TestClient_ReleaseOffer_DecodesWhatWaitsAndNone`, `TestProposeRelease_WhatWaits_ShapeAndNothing`, `TestAppPropose_Release_OverMCP_ProposesWhatWaitsOrSaysNothingDoes`, `TestServer_AppProposeToolGating`. |
 

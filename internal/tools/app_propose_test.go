@@ -196,7 +196,7 @@ func TestRevealPropose_OverMCP_ProposesANameNeverAValue(t *testing.T) {
 	RegisterAppPropose(srv, fake.Client(), "P_MATE", runtime.Info{InContainer: true, MateEnabled: true})
 
 	result := callTool(t, srv, "zerops_propose_reveal", map[string]any{
-		"environment": "production", "service": "api", "key": "DATABASE_PASSWORD", "reason": "to connect from the laptop",
+		"environment": "production", "service": "api", "key": "DATABASE_PASSWORD", "label": "the database password", "reason": "to connect from the laptop",
 	})
 	text := result.Content[0].(*mcp.TextContent).Text
 	if result.IsError {
@@ -209,7 +209,7 @@ func TestRevealPropose_OverMCP_ProposesANameNeverAValue(t *testing.T) {
 	if err := json.Unmarshal([]byte(text), &doc); err != nil {
 		t.Fatalf("result is not a proposal: %v\n%s", err, text)
 	}
-	for key, want := range map[string]any{"kind": "env.reveal", "summary": "Show DATABASE_PASSWORD from Production", "projectId": "P_PROD", "serviceId": "S_API"} {
+	for key, want := range map[string]any{"kind": "env.reveal", "summary": "Show the database password", "projectId": "P_PROD", "serviceId": "S_API"} {
 		if doc.Proposal[key] != want {
 			t.Errorf("proposal.%s = %v, want %v", key, doc.Proposal[key], want)
 		}
@@ -223,7 +223,7 @@ func TestRevealPropose_OverMCP_ProposesANameNeverAValue(t *testing.T) {
 
 	secret := strings.Join([]string{"hK7q", "2mVz", "P9xR"}, "-")
 	refused := callTool(t, srv, "zerops_propose_reveal", map[string]any{
-		"environment": "production", "key": "DATABASE_PASSWORD", "value": secret, "reason": "r",
+		"environment": "production", "key": "DATABASE_PASSWORD", "label": "the database password", "value": secret, "reason": "r",
 	})
 	if !refused.IsError || len(asked()) != 2 {
 		t.Errorf("a call with a value: error=%v observations=%v, want a refusal before any read", refused.IsError, asked())

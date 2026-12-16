@@ -51,6 +51,7 @@ type AppProposeRevealInput struct {
 	Project     string `json:"project,omitempty" jsonschema:"Which stage or production, by its projectId or name from zerops_observe action=environments, when there is more than one."`
 	Service     string `json:"service,omitempty" jsonschema:"The service's hostname when the value is that service's own; omit for a project value."`
 	Key         string `json:"key"               jsonschema:"The variable's name only."`
+	Label       string `json:"label"             jsonschema:"What the value is, in the person's words: the card's title after Show, e.g. the shop admin's password. Never the variable's name."`
 	Reason      string `json:"reason"            jsonschema:"Why the person wants to see it, in one sentence, for the card. Never a value."`
 }
 
@@ -162,11 +163,11 @@ func RegisterAppPropose(srv *mcp.Server, httpClient hq.Doer, projectID string, r
 
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "zerops_propose_reveal",
-		Description: "Propose showing the person a hidden value you cannot read: a password or key in your application's stage or production, or in this Mate. Shows you nothing: the person reveals it on a card, on their own screen, and you are not told. Never print or paste a secret value.",
+		Description: "Propose showing the person a hidden value you cannot read: a password or key in your application's stage or production, or in this Mate. The card is titled with label, never the key. Shows you nothing: the person reveals it on a card, on their own screen, and you are not told. Never print or paste a secret value.",
 		Annotations: orgPropose("Propose a reveal"),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in AppProposeRevealInput) (*mcp.CallToolResult, any, error) {
 		return appAnswer(ops.ProposeReveal(ctx, src, uuid.NewString, projectID, ops.RevealInput{
-			Environment: in.Environment, Project: in.Project, Service: in.Service, Key: in.Key, Reason: in.Reason,
+			Environment: in.Environment, Project: in.Project, Service: in.Service, Key: in.Key, Label: in.Label, Reason: in.Reason,
 		}))
 	})
 

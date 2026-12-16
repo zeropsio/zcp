@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"unicode"
 
 	"github.com/zeropsio/zcp/internal/platform"
 )
@@ -25,19 +26,45 @@ const mateProjectTitle = "This Mate"
 
 // RevealInput is what a reveal names: where the value lives (Environment,
 // with Project picking one stage or production by id or name, and Service a
-// service's own value), its Key, and why — never the value.
+// service's own value), its Key, what the value is in people's words (Label,
+// the card's title, as a vault request's label), and why — never the value.
 type RevealInput struct {
 	Environment string
 	Project     string
 	Service     string
 	Key         string
+	Label       string
 	Reason      string
 }
 
-// RevealParams are env.reveal's params: the value's name and its scope.
+// RevealParams are env.reveal's params: the variable's key and scope, and
+// what the value is in people's words.
 type RevealParams struct {
 	Scope string `json:"scope"`
 	Key   string `json:"key"`
+	Label string `json:"label"`
+}
+
+// revealLabelHint is how a refused label is put right.
+const revealLabelHint = "label: what the value is, in people's words, as the card's title says it after Show (the shop admin's password, the payment provider's secret key); the variable's name goes in key."
+
+// validateRevealLabel checks the card's title words: one short line a person
+// reads, never the variable's name, a token standing in for one, or a value.
+func validateRevealLabel(label, key string) error {
+	if err := validateRequestLine("label", label, RequestLabelMax, revealLabelHint); err != nil {
+		return err
+	}
+	// A key in capitals written into the label is the variable, not words; "the
+	// database password" for PASSWORD is words.
+	named := strings.ContainsFunc(key, unicode.IsUpper) && strings.Contains(label, key)
+	if named || !strings.ContainsFunc(label, unicode.IsLower) ||
+		strings.ContainsFunc(label, func(r rune) bool { return r == '_' || r == '=' || r == '$' }) {
+		return invalid("the label is a variable's name, not words a person reads", revealLabelHint)
+	}
+	if looksLikeValue(label, key) {
+		return invalid("the label holds what looks like a value", revealLabelHint)
+	}
+	return nil
 }
 
 // revealWhyMax bounds the reason to the one line the card shows whole.
@@ -83,6 +110,10 @@ func ProposeReveal(ctx context.Context, src AppSource, newID func() string, mate
 	if err := validateRequestKey(key); err != nil {
 		return nil, err
 	}
+	label := strings.TrimSpace(in.Label)
+	if err := validateRevealLabel(label, key); err != nil {
+		return nil, err
+	}
 	reason := strings.TrimSpace(in.Reason)
 	if reason == "" {
 		return nil, invalid("a reveal needs a reason", "Say in one sentence why the person wants to see it")
@@ -98,7 +129,9 @@ func ProposeReveal(ctx context.Context, src AppSource, newID func() string, mate
 	if hostname != "" {
 		scope = OrgScopeService
 	}
-	params := RevealParams{Scope: scope, Key: key}
+	params := RevealParams{Scope: scope, Key: key, Label: label}
+	// The card's chip names where the value lives; the title says what it is.
+	summary := "Show " + label
 
 	environment := strings.ToLower(strings.TrimSpace(in.Environment))
 	switch environment {
@@ -109,7 +142,7 @@ func ProposeReveal(ctx context.Context, src AppSource, newID func() string, mate
 			// This Mate's own services are its vault's: the card finds the service by name there.
 			s = &platform.ServiceStack{Name: hostname}
 		}
-		return revealResult(newID, reason, p, s, fmt.Sprintf("Show %s from this Mate", key), params)
+		return revealResult(newID, reason, p, s, summary, params)
 	case AppEnvironmentStage, AppEnvironmentProduction:
 	default:
 		return nil, invalid(fmt.Sprintf("%q is not where a reveal can show a value", in.Environment),
@@ -138,7 +171,7 @@ func ProposeReveal(ctx context.Context, src AppSource, newID func() string, mate
 			return nil, err
 		}
 	}
-	return revealResult(newID, reason, p, s, fmt.Sprintf("Show %s from %s", key, env.Name), params)
+	return revealResult(newID, reason, p, s, summary, params)
 }
 
 // revealResult is the proposal with the reveal's own note.
