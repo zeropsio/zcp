@@ -194,14 +194,14 @@ func revealTestApp() *revealApp {
 	return &revealApp{testApp: app}
 }
 
-// TestProposeReveal_ReadsThePlacesNames: a reveal reads the names of the
+// TestProposeReveal_RVNames_ReadsThePlacesNames: a reveal reads the names of the
 // variables its place holds, never a value. A key the place holds — in any
 // case, as Zerops compares names — is offered; one it does not hold is
 // refused, naming the place and the key and where the value is added; names
 // that could not be read refuse nothing, and the note says so, never that
 // the value is there.
 // witness: internal/ops/reveal_proposal.go | 	if err == nil && !slices.ContainsFunc(keys, func(k string) bool { return strings.EqualFold(k, key) }) { → 	if false {
-func TestProposeReveal_ReadsThePlacesNames(t *testing.T) {
+func TestProposeReveal_RVNames_ReadsThePlacesNames(t *testing.T) {
 	t.Parallel()
 	in := RevealInput{Environment: "production", Key: "ADMIN_PASSWORD", Label: "the shop admin's password", Reason: "to sign in to the admin"}
 
@@ -228,11 +228,11 @@ func TestProposeReveal_ReadsThePlacesNames(t *testing.T) {
 	}
 }
 
-// TestProposeReveal_LabelsInAnyScript: a label is words in any script (here
+// TestProposeReveal_RVScript_LabelsInAnyScript: a label is words in any script (here
 // Chinese, Arabic and Hebrew, escaped), and a short acronym key may be one of
 // its words.
 // witness: internal/ops/reveal_proposal.go | return unicode.IsLetter(r) && !unicode.IsUpper(r) && !unicode.IsTitle(r) → return unicode.IsLower(r)
-func TestProposeReveal_LabelsInAnyScript(t *testing.T) {
+func TestProposeReveal_RVScript_LabelsInAnyScript(t *testing.T) {
 	t.Parallel()
 	for _, in := range []RevealInput{
 		{Environment: "mate", Key: "ADMIN_PASSWORD", Label: "\u7ba1\u7406\u5458\u5bc6\u7801", Reason: "r"},
