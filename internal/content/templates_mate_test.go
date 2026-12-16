@@ -287,6 +287,8 @@ func TestTemplates_TPBranch_ContinueInThePersonsBranchTakesItFromGitHub(t *testi
 }
 
 // witness: internal/content/templates/agents_git_host.md | It is part of the work: ask no one first. → Ask the person before you run it.
+// witness: internal/content/templates/agents_git_host.md | What a merge of `main` brought needs none → What a merge of `main` brought needs one too
+// witness: internal/content/templates/agents_git_host.md | in the background and look meanwhile → beside your looks
 func TestTemplates_TPStageCheck_AgentsAsksForTheStageCheck(t *testing.T) {
 	t.Parallel()
 	agents, err := BuildAgentsMD(runtime.Info{InContainer: true, ServiceName: "zcp", MateEnabled: true}, false)
@@ -295,8 +297,11 @@ func TestTemplates_TPStageCheck_AgentsAsksForTheStageCheck(t *testing.T) {
 	}
 	flat := strings.Join(strings.Fields(agents), " ")
 	for _, want := range []string{
+		"a commit of this Draft's own that changes",
+		"What a merge of `main` brought needs none",
 		"gets a stage check before you describe it",
 		`check=true`,
+		"in the background and look meanwhile",
 		"the stage is not touched",
 		"It is part of the work: ask no one first.",
 	} {

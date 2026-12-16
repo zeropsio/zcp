@@ -78,7 +78,8 @@ its containers away from the app.
    describing never waits on a build: zcp builds the Draft's previews once the
    person accepts it.
    Follow the Draft handover and AGENTS.md's "Words for the person".
-   Run AGENTS.md's stage check before describing a dependency or build change.
+   Run AGENTS.md's stage check before describing a dependency or build change
+   of this Draft's own commits, never for what a merge of `main` brought.
    For later commits on the same draft, push the commits first, then describe it again.
    To add work after releasing the lease, lease the same branch again.
 5. Keep a Draft's lease for its author to try. Once the lease is no longer
