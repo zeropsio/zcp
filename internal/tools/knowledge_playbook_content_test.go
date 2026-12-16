@@ -302,7 +302,7 @@ func TestPlaybookMonorepo_ContentPins_PartRules(t *testing.T) {
 		{"compose to native parts", "Convert compose services to native parts"},
 		{"docker only with registry images", "only when its image already exists in a registry"},
 		{"SPA and API in one folder is one part", "SPA and API in one folder are one app"},
-		{"cross-part URLs from project variables", "project variable built on `${zeropsSubdomainHost}`"},
+		{"cross-part URLs from a service's or the project's variables", "read that variable at build or run time"},
 		{"heavy build scaling", "`zsc scale cpu max 10m`"},
 		{"a build killed out of memory scales its RAM for the build", "`zsc scale ram max 10m`"},
 		{"the Node run image's own pnpm is used as it stands", "never `npm i -g pnpm` in `run.prepareCommands`"},
