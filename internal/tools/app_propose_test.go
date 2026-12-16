@@ -21,7 +21,9 @@ import (
 )
 
 // appObserveHQ answers a Mate's observations of its application: stage and
-// production, and production's services. It records each observation asked.
+// production, production's services and the keys of production's variables;
+// stage's variables it refuses as an HQ that reads none would. It records
+// each observation asked.
 // It also answers the production tier of the recipe on main, which declares
 // the api production runs and a db it lacks.
 func appObserveHQ(t *testing.T, environments ...string) (*httptest.Server, func() []string) {
@@ -58,6 +60,13 @@ func appObserveHQ(t *testing.T, environments ...string) (*httptest.Server, func(
 			body = observeTestWire(t, "environments", envs, http.StatusOK)
 		case "status":
 			body = observeTestWire(t, "status", `{"environment":{"projectId":"`+in.ProjectID+`","name":"production","tier":"production"},"services":[{"id":"S_API","name":"api","status":"ACTIVE","activeVersion":{"id":"V_API","activatedAt":null}}]}`, http.StatusOK)
+		case "variables":
+			if in.ProjectID != "P_PROD" {
+				w.WriteHeader(http.StatusBadRequest)
+				body = `{"code":"invalid"}`
+				break
+			}
+			body = observeTestWire(t, "variables", `{"projectId":"P_PROD","variables":[{"serviceId":null,"name":null,"keys":["LOG_LEVEL"]},{"serviceId":"S_API","name":"api","keys":["DATABASE_PASSWORD"]}]}`, http.StatusOK)
 		default:
 			t.Errorf("unexpected observation %q", in.Action)
 		}
@@ -185,8 +194,11 @@ func TestAppPropose_NoObserveAuthorization_SaysSoWithoutARequest(t *testing.T) {
 
 // TestRevealPropose_OverMCP_ProposesANameNeverAValue: zerops_propose_reveal
 // answers an env.reveal proposal naming the key and where it lives, read
-// through HQ's observation, with a note that the agent is never shown it; a
-// call that hands it a value is refused before anything is read.
+// through HQ's observation, with a note that the agent is never shown it,
+// once HQ's variable keys show the place holds the key; a key the place does
+// not hold is refused, and a place whose keys HQ did not answer is offered
+// with a note saying so; a call that hands it a value is refused before
+// anything is read.
 func TestRevealPropose_OverMCP_ProposesANameNeverAValue(t *testing.T) {
 	// non-parallel: the Mate's identity and profile are the process environment.
 	fake, asked := appObserveHQ(t)
@@ -214,21 +226,33 @@ func TestRevealPropose_OverMCP_ProposesANameNeverAValue(t *testing.T) {
 			t.Errorf("proposal.%s = %v, want %v", key, doc.Proposal[key], want)
 		}
 	}
-	// HQ's observation reads no variable names, so the note says whether
-	// production holds the key could not be read.
-	if !strings.HasPrefix(doc.Note, ops.RevealNote) || !strings.Contains(doc.Note, "could not be read") || strings.Contains(text, `"value"`) {
-		t.Errorf("result %s, want the reveal's note saying the names were not read, and no value", text)
+	if doc.Note != ops.RevealNote || strings.Contains(text, `"value"`) {
+		t.Errorf("result %s, want the reveal's note alone, and no value", text)
 	}
-	if got := asked(); !slices.Equal(got, []string{"environments", "status P_PROD"}) {
-		t.Errorf("observations = %v, want the environments, then production's status only", got)
+	if got := asked(); !slices.Equal(got, []string{"environments", "status P_PROD", "variables P_PROD"}) {
+		t.Errorf("observations = %v, want the environments, production's status, then its variable keys", got)
 	}
+
+	missing := callTool(t, srv, "zerops_propose_reveal", map[string]any{
+		"environment": "production", "service": "api", "key": "ADMIN_TOKEN", "label": "the admin token", "reason": "r",
+	})
+	if text := missing.Content[0].(*mcp.TextContent).Text; !missing.IsError || !strings.Contains(text, "api of Production holds no ADMIN_TOKEN") {
+		t.Errorf("a key production's api lacks: %s, want a refusal naming the place and the key", text)
+	}
+	unread := callTool(t, srv, "zerops_propose_reveal", map[string]any{
+		"environment": "stage", "key": "ADMIN_TOKEN", "label": "the admin token", "reason": "r",
+	})
+	if text := unread.Content[0].(*mcp.TextContent).Text; unread.IsError || !strings.Contains(text, "could not be read") {
+		t.Errorf("a place whose keys HQ did not answer: %s, want the card with a note saying so", text)
+	}
+	read := len(asked())
 
 	secret := strings.Join([]string{"hK7q", "2mVz", "P9xR"}, "-")
 	refused := callTool(t, srv, "zerops_propose_reveal", map[string]any{
 		"environment": "production", "key": "DATABASE_PASSWORD", "label": "the database password", "value": secret, "reason": "r",
 	})
-	if !refused.IsError || len(asked()) != 2 {
-		t.Errorf("a call with a value: error=%v observations=%v, want a refusal before any read", refused.IsError, asked())
+	if !refused.IsError || len(asked()) != read {
+		t.Errorf("a call with a value: error=%v observations=%v, want a refusal before any read", refused.IsError, asked()[read:])
 	}
 }
 

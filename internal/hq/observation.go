@@ -18,7 +18,7 @@ import (
 // ObservationRequest is the closed read surface shared with HQ's
 // wire/observation.ts. No authority, arbitrary path or URL comes from the model.
 type ObservationRequest struct {
-	Action    string  `json:"action,omitempty"    jsonschema:"environments (default), status, deployments, processes, process, versions, version, logs, build_logs"`
+	Action    string  `json:"action,omitempty"    jsonschema:"environments (default), status, variables (keys only, never a value), deployments, processes, process, versions, version, logs, build_logs"`
 	ProjectID string  `json:"projectId,omitempty" jsonschema:"Target project ID from environments; required for platform reads; optional for deployments"`
 	ServiceID string  `json:"serviceId,omitempty" jsonschema:"Service ID from status; required for versions and logs"`
 	ProcessID string  `json:"processId,omitempty" jsonschema:"Exact process ID; required for process"`
@@ -31,6 +31,7 @@ type ObservationRequest struct {
 const (
 	observeActionEnvironments = "environments"
 	observeActionStatus       = "status"
+	observeActionVariables    = "variables"
 	observeActionDeployments  = "deployments"
 	observeActionProcesses    = "processes"
 	observeActionProcess      = "process"
@@ -47,7 +48,7 @@ func (in ObservationRequest) Normalize() (ObservationRequest, error) {
 		in.Action = observeActionEnvironments
 	}
 	switch in.Action {
-	case observeActionEnvironments, observeActionStatus, observeActionDeployments, observeActionProcesses, observeActionProcess, observeActionVersions, observeActionVersion, observeActionLogs, observeActionBuildLogs:
+	case observeActionEnvironments, observeActionStatus, observeActionVariables, observeActionDeployments, observeActionProcesses, observeActionProcess, observeActionVersions, observeActionVersion, observeActionLogs, observeActionBuildLogs:
 	default:
 		return in, errors.New("unknown observation action")
 	}
@@ -246,6 +247,7 @@ func validateObservation(raw []byte, in ObservationRequest) error {
 		Environments json.RawMessage `json:"environments"`
 		SiblingMates json.RawMessage `json:"siblingMates"`
 		Services     json.RawMessage `json:"services"`
+		Variables    json.RawMessage `json:"variables"`
 		Deployments  json.RawMessage `json:"deployments"`
 		Pushes       json.RawMessage `json:"pushes"`
 		Processes    json.RawMessage `json:"processes"`
@@ -278,6 +280,8 @@ func validateObservation(raw []byte, in ObservationRequest) error {
 		payload = out.Environments
 	case observeActionStatus:
 		payload = out.Services
+	case observeActionVariables:
+		payload = out.Variables
 	case observeActionDeployments:
 		payload = out.Deployments
 	case observeActionProcesses, observeActionProcess:
@@ -290,7 +294,7 @@ func validateObservation(raw []byte, in ObservationRequest) error {
 	if len(payload) == 0 {
 		return invalid
 	}
-	for _, array := range []json.RawMessage{out.Environments, out.SiblingMates, out.Services, out.Deployments, out.Pushes, out.Processes, out.Versions, out.Entries} {
+	for _, array := range []json.RawMessage{out.Environments, out.SiblingMates, out.Services, out.Variables, out.Deployments, out.Pushes, out.Processes, out.Versions, out.Entries} {
 		if len(array) == 0 {
 			continue
 		}

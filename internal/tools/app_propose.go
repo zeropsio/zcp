@@ -291,14 +291,30 @@ func (a observedApp) Services(ctx context.Context, projectID string) ([]platform
 	return services, nil
 }
 
-// errVariablesUnread is why a place's variable names are not read: HQ's
-// observation answers no variables (zeropsio/mate-hq:spec/observe.md, the
-// typed projections omit env), so a reveal cannot tell whether stage or
-// production holds its key.
-var errVariablesUnread = errors.New("HQ's observation reads no variable names")
+// errVariablesUnlisted is a place HQ's variables answer does not list: one
+// its limit left out, or a service it does not show. It proves nothing about
+// the place's names.
+var errVariablesUnlisted = errors.New("HQ's variable keys do not list the place")
 
-func (a observedApp) VariableKeys(context.Context, string, string) ([]string, error) {
-	return nil, errVariablesUnread
+// VariableKeys reads the keys of the place's variables through HQ's
+// observation (zeropsio/mate-hq:spec/observe.md, `variables`), which answers
+// keys only: the project's own (serviceID "") or the service's.
+func (a observedApp) VariableKeys(ctx context.Context, projectID, serviceID string) ([]string, error) {
+	var out struct {
+		Variables []struct {
+			ServiceID *string  `json:"serviceId"`
+			Keys      []string `json:"keys"`
+		} `json:"variables"`
+	}
+	if err := a.observe(ctx, hq.ObservationRequest{Action: observeVariables, ProjectID: projectID}, &out); err != nil {
+		return nil, err
+	}
+	for _, place := range out.Variables {
+		if place.ServiceID == nil && serviceID == "" || place.ServiceID != nil && *place.ServiceID == serviceID {
+			return place.Keys, nil
+		}
+	}
+	return nil, errVariablesUnlisted
 }
 
 // keyed is a client of the Mate's HQ under its project key, sending each

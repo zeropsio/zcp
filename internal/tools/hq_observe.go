@@ -20,6 +20,7 @@ import (
 const (
 	observeEnvironments = "environments"
 	observeStatus       = "status"
+	observeVariables    = "variables"
 	// hqObserveDeployments reads without a projectId too.
 	hqObserveDeployments = "deployments"
 )

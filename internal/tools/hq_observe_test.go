@@ -342,7 +342,7 @@ func TestObserve_AllActions_FixedInputsAndCredentialRotationReachMCP(t *testing.
 			return
 		}
 		action, _ := in["action"].(string)
-		field := map[string]string{"environments": "environments", "status": "services", "deployments": "deployments", "processes": "processes", "process": "processes", "versions": "versions", "version": "versions", "logs": "entries", "build_logs": "entries"}[action]
+		field := map[string]string{"environments": "environments", "status": "services", "variables": "variables", "deployments": "deployments", "processes": "processes", "process": "processes", "versions": "versions", "version": "versions", "logs": "entries", "build_logs": "entries"}[action]
 		if field == "" {
 			t.Error("unknown action reached HQ")
 			return
@@ -367,7 +367,7 @@ func TestObserve_AllActions_FixedInputsAndCredentialRotationReachMCP(t *testing.
 	t.Setenv(hq.EnvKey, "native-project-key")
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1"}, nil)
 	RegisterObserve(srv, fake.Client(), "P_MATE", t.TempDir(), runtime.Info{InContainer: true, MateEnabled: true})
-	for _, action := range []string{"environments", "status", "deployments", "processes", "process", "versions", "version", "logs", "build_logs"} {
+	for _, action := range []string{"environments", "status", "variables", "deployments", "processes", "process", "versions", "version", "logs", "build_logs"} {
 		// Replacing the profile file changes authority on the same registered tool.
 		token := "zobs.org." + strings.Repeat("A", 43)
 		if requests%2 == 1 {
@@ -403,12 +403,12 @@ func TestObserve_AllActions_FixedInputsAndCredentialRotationReachMCP(t *testing.
 			t.Fatalf("%s facts changed: %s", action, text)
 		}
 	}
-	if requests != 9 {
-		t.Fatalf("requests=%d want exactly 9", requests)
+	if requests != 10 {
+		t.Fatalf("requests=%d want exactly 10", requests)
 	}
 	t.Setenv(hq.EnvKey, "")
 	result := callTool(t, srv, "zerops_observe", map[string]any{"action": "status", "projectId": "P_STAGE"})
-	if !result.IsError || requests != 9 {
+	if !result.IsError || requests != 10 {
 		t.Fatalf("removing the current parent must refuse without reusing a cached key: error=%v requests=%d", result.IsError, requests)
 	}
 }

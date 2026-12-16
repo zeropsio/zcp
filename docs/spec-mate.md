@@ -3497,12 +3497,12 @@ letter words are written in (a lowercase one, or one of a script without case), 
 token-like run, a reason over one line or 280 characters, and a reason holding the
 key followed by `=` or `:` and something, or a token-like run (twenty or more token characters with
 letters and digits); each before anything is read. In `stage` or `production` it then reads the
-names of the variables its place holds (the project's, or the named service's), never a value: a key
+names of the variables its place holds (the project's, or the named service's) through HQ's observation
+`variables`, never a value: a key
 the place does not hold, compared ignoring case as Zerops does, is refused naming the place and the
 key, with where the value is added (production's by the release sheet, Stage's from this Mate's
-vault); names it cannot read refuse nothing, and its note says whether the place holds the key could
-not be read. HQ's observation reads no variable names today (`zeropsio/mate-hq:spec/observe.md`), so
-every such reveal's note says so. Its note says nothing is shown to the agent,
+vault); names HQ refused, cut short or did not list refuse nothing, and its note says whether the
+place holds the key could not be read. Its note says nothing is shown to the agent,
 now or later, and that it is not told the person revealed it; the client tells the agent nothing
 of a reveal. The person's client reveals through Zerops' own reveal (sudo step-up included), shows
 the value only in the card for 30 seconds or until the person leaves, never stores it, and records
@@ -5233,6 +5233,7 @@ application/person ID, URL, API path or command is accepted.
 |---|---|---|
 | `environments` (default) | none required | Permission-filtered stage/production catalog and sibling Mate metadata |
 | `status` | projectId | Services and actually active versions |
+| `variables` | projectId | The keys of the target's Shared variables, then of each service status lists; never a value, content or reference |
 | `deployments` | optional projectId | Visible HQ deployment jobs; requests are separate from platform runtime |
 | `processes` / `process` | projectId; processId for detail | Platform processes, with direct ownership-checked detail and nullable native versionId |
 | `versions` / `version` | projectId; serviceId for list, versionId for detail | Exact service version facts |
