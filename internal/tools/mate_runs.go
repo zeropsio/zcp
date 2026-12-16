@@ -67,13 +67,16 @@ func mateRunsOf(read mateRunsRead, stored []mate.Run) []mate.Run {
 		return &stored[i]
 	}
 	if read.err != nil {
-		// Whether a copy's pool sleeps is Zerops's word: the one before holds.
+		// Whether a copy's pool sleeps is Zerops's word: the one before holds
+		// when Zerops did not answer. When Zerops was not asked, a copy just
+		// heard running or starting proves its pool awake.
 		for i, run := range runs {
 			old := before(run)
 			if old == nil {
 				continue
 			}
-			if old.State == mate.RunAsleep || old.State == mate.RunWaking {
+			awake := errors.Is(read.err, errZeropsNotAsked) && (run.State == mate.RunRunning || run.State == mate.RunBuilding)
+			if (old.State == mate.RunAsleep || old.State == mate.RunWaking) && !awake {
 				runs[i].State, runs[i].Address = old.State, old.Address
 				runs[i].Listeners = devListeners(runs[i].State, copyServers(read.copies, run.Host))
 			}

@@ -9,6 +9,7 @@ import (
 
 	"github.com/zeropsio/zcp/internal/links"
 	"github.com/zeropsio/zcp/internal/mate"
+	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
@@ -224,4 +225,44 @@ func TestMateRuns_MRPagesLine_AResultSaysTheCopysPagesAsItsCheckoutDescribes(t *
 			t.Errorf("pages line = %q, want %q", got, want)
 		}
 	})
+}
+
+// witness: internal/tools/mate_runs.go | awake := errors.Is(read.err, errZeropsNotAsked) && (run.State == mate.RunRunning || run.State == mate.RunBuilding) → awake := errors.Is(read.err, errZeropsNotAsked) && run.State == mate.RunBuilding
+func TestMateRuns_MRAwake_ACopyStartedAgainRunsWithNoZeropsEvent(t *testing.T) {
+	t.Parallel()
+	webURL := "https://webpool-1df2-4003.prg1.zerops.app"
+	servers := []topology.DevServerState{{Name: "web", Port: 4003, URL: webURL, Status: "running"}}
+	for _, tc := range []struct {
+		name  string
+		state mate.CopyState
+		want  string
+	}{
+		{"started again", mate.CopyRunning, mate.RunRunning},
+		{"still stopped", mate.CopyStopped, mate.RunAsleep},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			copies := &mate.CopyStatus{Leases: []mate.LeaseCopyStatus{{Alias: "webpool-3", Pool: "webpool", Branch: "feature/cart",
+				State: tc.state, AcquiredAt: "2026-12-16T09:00:00Z", DevServers: &servers}}}
+			asleep := mate.Run{Slot: mate.RunDev, Repo: "app", Part: "webstage", Host: "webpool-3", Branch: "feature/cart", State: mate.RunAsleep}
+			read := mateRunsRead{metas: []*workflow.ServiceMeta{runsTestPair("app", "webpool", "webstage")}, copies: copies, err: errZeropsNotAsked}
+			runs := mateRunsOf(read, []mate.Run{asleep})
+			if len(runs) != 1 || runs[0].State != tc.want {
+				t.Fatalf("dev run = %+v, want one %s", runs, tc.want)
+			}
+		})
+	}
+}
+
+// witness: internal/tools/lease_sync.go | if m.Outcome == ops.LeaseSyncFastForwarded && m.Alias != source { → if m.Alias == "" {
+func TestMateRuns_MRSynced_ASyncReadsEveryCheckoutItMoved(t *testing.T) {
+	t.Parallel()
+	view := ops.LeaseSyncView{Members: []ops.LeaseSyncMember{
+		{Alias: "webpool-1", Outcome: ops.LeaseSyncUpToDate},
+		{Alias: "apipool-1", Outcome: ops.LeaseSyncFastForwarded},
+		{Alias: "workerpool-1", Outcome: ops.LeaseSyncHasOwnCommits},
+	}}
+	if got, want := syncedAliases("webpool-1", view), []string{"webpool-1", "apipool-1"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("synced = %v, want %v", got, want)
+	}
 }

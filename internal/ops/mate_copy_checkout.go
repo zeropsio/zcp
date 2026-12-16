@@ -36,7 +36,9 @@ func ReadCopyCheckout(ctx context.Context, ssh SSHDeployer, alias, root string, 
 // parseCopyCheckout reads ReadCopyCheckout's answer: the three lines of the
 // head, then the file of pages's.
 func parseCopyCheckout(out string, at time.Time) (mate.CopyCheckout, string, error) {
-	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
+	// One trailing newline ends the answer: an emptied file's body is an
+	// empty line of its own.
+	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
 	if len(lines) < 3 {
 		return mate.CopyCheckout{}, "", errInvalidEditHead
 	}

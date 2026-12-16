@@ -462,7 +462,7 @@ func registerLease(srv *mcp.Server, deps ops.LeaseDeps, httpClient ops.HTTPDoer,
 				return convertError(withLeaseSSHStderr(err), WithMatePoolCredential(rt.MateEnabled, leaseSyncSourcePools(rt.MateEnabled, stateDir, input.Lease)...)), nil, nil
 			}
 			return jsonResult(leaseSyncToolResult{Action: input.Action, Sync: view, NextActions: leaseSyncNext(view, rt.MateEnabled), Envelope: envelope(ctx),
-				Pages: leasePages(ctx, deps, rt, input.Lease)}), nil, nil
+				Pages: leasePages(ctx, deps, rt, syncedAliases(input.Lease, view)...)}), nil, nil
 		case leaseActionPark, leaseActionUnpark:
 			if refusal := leaseParkInputRefusal(input); refusal != nil {
 				return convertError(refusal), nil, nil

@@ -24,6 +24,18 @@ type leaseSyncToolResult struct {
 	Pages []string `json:"pages,omitempty"`
 }
 
+// syncedAliases are the copies whose checkout a sync moved: its source and
+// each member it fast-forwarded.
+func syncedAliases(source string, view ops.LeaseSyncView) []string {
+	aliases := []string{source}
+	for _, m := range view.Members {
+		if m.Outcome == ops.LeaseSyncFastForwarded && m.Alias != source {
+			aliases = append(aliases, m.Alias)
+		}
+	}
+	return aliases
+}
+
 // leaseSyncInputRefusal refuses a sync call that is not one lease alone: the
 // branch and its other leases are the lease's own, so pool, branch and repo
 // have no part in it, and a sync never forces. nil when the call is one.
