@@ -135,10 +135,9 @@ func TestGroupRecipeEdit_AMergedTierCorrectedOnTheMatesOwnChange_ZcpLeavesItAlon
 	if !strings.Contains(answer.Message, repoURL) {
 		t.Errorf("message %q does not say where the recipe repository is (%s)", answer.Message, repoURL)
 	}
-	// HQ judges a recipe change on a push to its branch
-	// (mate-hq spec/protocol.md § Changes): a branch pushed
-	// before the change opened waits for one more push.
-	if !strings.Contains(answer.Message, "judges it on each push") {
+	// HQ judges a recipe change as it opens on a pushed branch and on
+	// each push to it (mate-hq spec/structure.md, Core landing).
+	if !strings.Contains(answer.Message, "again on each push to it") {
 		t.Errorf("message %q does not say HQ judges the change on a push to it", answer.Message)
 	}
 

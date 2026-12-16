@@ -3028,7 +3028,12 @@ when that changes. A Mate at protocol 1 keeps every change route of a change tou
 repository, in the shapes it reads today; HQ refuses it only joining a second repository and acting
 on a change that touches several, `409 conflict` `mate_needs_update` (HQ's protocol, Changes, *The
 protocol 1 branch*), and below protocol 1 every change route. So a server or zcp that has not
-updated keeps its one-repository changes, and either side may update first. Neither side changes
+updated keeps its one-repository changes, and either side may update first. zcp lists `change-next`
+beside `change-repos` when it also reads HQ's next move on a change (`next`) and plans and words a
+recipe change by it; the Mate server advertises `identity.changes = { "protocol": 3 }` while the zcp
+it last read lists both. HQ names a recipe change's Mate the one to act on it only at protocol 3 or
+above; below, the person the Mate works for reviews it, so a Mate whose zcp reads no `next` is never
+left waiting on a move it does not read, and either side may still update first. Neither side changes
 contract 2: a release that does not read a capability advertises nothing of it.
 `TestMateStatus_GLChangeRepos_AdvertisesChangeNumbersAndChangeRepos`.
 
@@ -5408,26 +5413,29 @@ reconcile, after a tool call that changes what the recipe reads, by the start pa
 change*, below), and when the agent asks (`zerops_workflow action="group-recipe"`), which answers with the change or that
 `main` already carries every tier; Core lands a proposal by itself, adds or edits alike, and a person
 merges one whose merge would import, stop or start a service in a stage or production environment
-made from a tier (SPEC §3.2c). One whose tier builds a setup `main` of its repository does not declare
-yet waits `recipe_setup_not_on_main`, and Core lands it once that `main` declares it
-(`zeropsio/mate-hq:spec/structure.md`); the pass says so, naming each service, repository and
-setup HQ names (`changes[].unbuilt`) and the open change carrying them when HQ names one (the
-standing's `with`), that its only ways out are the setup reaching `main` — that change merged, or the
-setup committed there — or a person closing it, since a tier that builds the service no more is the
-part proposed again while the Mate's other recipe proposals wait behind it, and pushes nothing
-more for it. Core judges a proposal on its push, and a recipe change held for a setup again on every
-move of an application repository's `main`, so a Mate's HQ
-pass (the repository reconcile's changes' turn) answers what it judged of the Mate's own open
-proposal, as the Mate's state names it (`changes[].mergeability`, and `changes[].verdict` — Core's
-refusal to land it at its head, an HQ field a newer HQ names): in `conflict` with `main` — a sibling's
-tier landed first — or refused `recipe_tier_changed_on_main` — `main` changed a tier it changes
-too — the recipe reconcile runs again, so the branch takes `main` in and Core lands it
-or closes it as empty (bootstrap, adopt and develop start leave it to the reconcile that follows them); refused
-`head_moved` — a push arrived while Core judged — it is pushed once more, its tree unchanged, to be
-judged again, once per change (`<stateDir>/hq-recipe-repushed/<appId>-<number>`), so a refusal that
-persists never loops; refused for anything else — `recipe_changes_environments`, `files_past_bound`, a git
-failure — it waits for a person, who lands or closes it in HQ: zcp never pushes it again for it, and
-the pass's report names the change, its address and the refusal (`hq_recipe_judged.go`). The recipe, and the stage and production projects its
+made from a tier (SPEC §3.2c). Core judges a proposal on its opening on a pushed branch and on each push
+to it, and a recipe change held for a setup again on every move of an application repository's
+`main`; HQ's next move on it (`changes[].next`, zeropsio/mate-hq:spec/changes.md, Change
+standing) is the one answer to who acts, so a Mate's HQ pass (the repository reconcile's changes'
+turn) answers what it judged of the Mate's own open proposal, as the Mate's state names it
+(`changes[].mergeability`, `changes[].verdict` — Core's refusal to land it at its head — and
+`changes[].next`): in `conflict` with `main` (or `next` the Mate's `merge-main`) — a sibling's
+tier landed first, or `main` changed a tier it changes too (`recipe_tier_changed_on_main`) — the
+recipe reconcile runs again, so the branch takes `main` in and Core lands it
+or closes it as empty (bootstrap, adopt and develop start leave it to the reconcile that follows them);
+`next` the Mate's `describe` — a refusal HQ names the Mate's to repair, such as `files_past_bound` —
+the pass's report names it for the agent to repair on the branch; `next` `wait-setup` — its tier
+builds a setup `main` of its repository does not declare yet (`recipe_setup_not_on_main`), and Core
+lands it once that `main` declares it (`zeropsio/mate-hq:spec/structure.md`) — the pass says so,
+naming each service, repository and setup HQ names (`changes[].unbuilt`) and the open change
+carrying them when HQ names one (the standing's `with`), that its only ways out are the setup
+reaching `main` — that change merged, or the setup committed there — or a person closing it, since a
+tier that builds the service no more is the part proposed again while the Mate's other recipe
+proposals wait behind it, and pushes nothing more for it, for any proposal zcp titled;
+`next` `wait-core` (Core still judges a push, `head_moved` included) is worth no words; refused for
+anything else — `recipe_changes_environments`, `not_a_mate` — it waits for a person, who lands or
+closes it in HQ: zcp pushes nothing for it, and the pass's report names the change, its address and
+the refusal (`hq_recipe_judged.go`; `TestHQPass_RecipeChangeJudged`). The recipe, and the stage and production projects its
 tiers create, are named after the application: the slug of its name as HQ gives it
 (`MateState.appName`, by the group-slug rule main's client named groups with — lowercase letters,
 digits and dashes, starting with a letter, 2 to 30 long), its id while HQ names it nothing. The
@@ -5599,10 +5607,8 @@ container.
   recipe call that finds nothing to propose over the tiers on main names this call
   (`hq_recipe_edit.go`; `TestGroupRecipeEdit_AMergedTierCorrectedOnTheMatesOwnChange_ZcpLeavesItAlone`,
   `TestGroupRecipeEdit_TheMatesRecipeChangeOpen_GoesOnIt`, `TestGroupRecipeEdit_Refusals`,
-  `TestGroupRecipe_NothingToPropose_NamesTheTierEdit`). Named limits: the change is not in the change
-  ledger, so describe-change does not reach it — its title is what the person reviews by; a
-  scaling proposal of a host the edited tier names still composes the floors, and is made only when
-  the agent asks.
+  `TestGroupRecipe_NothingToPropose_NamesTheTierEdit`). Named limit: a scaling proposal of a host
+  the edited tier names still composes the floors, and is made only when the agent asks.
 - **The recipe follows a service change.** A second Mate, a stage and a production
   are made from the tiers, so the recipe pass runs again after a tool call that changes what the
   recipe reads, without the agent asking. A call asks for a

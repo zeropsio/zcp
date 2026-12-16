@@ -390,6 +390,84 @@ func TestPlanEdit_WHHanded_ReadyOrAcceptedAtHead(t *testing.T) {
 	})
 }
 
+// witness: internal/workflow/where.go | return planRecipeEdit(copies[0].Name, change, beforeEdit) → return EditStep{Action: EditHandedOver, Head: change.Head, Number: change.Number}
+// witness: internal/workflow/where.go | case change.Next.Mates(hq.NextDescribe): → case false:
+// witness: internal/workflow/where.go | case change.Next.Waits(hq.NextWaitCore): → case false:
+// witness: internal/workflow/where.go | case change.Conflicts || change.Next.Mates(hq.NextMergeMain): → case change.Conflicts:
+// witness: internal/workflow/where.go | case change.Next == nil && (change.Validation == hq.RecipeValidationUnavailable || change.Validation == hq.RecipeValidationInvalid): → case false:
+func TestPlanEdit_WHRecipe_RecipeChangeAtHead(t *testing.T) {
+	t.Parallel()
+	const copyName, branch = "apppool-6", "production-keeps-secrets"
+	copies := []EditCopy{{Name: copyName, Ref: &topology.BranchRef{Head: "head", Published: true}}}
+	mates := func(move string) *hq.ChangeNext {
+		return &hq.ChangeNext{Who: hq.NextWho{Mate: true, Group: "mate"}, Move: move}
+	}
+	waitCore := &hq.ChangeNext{Move: hq.NextWaitCore}
+	recipe := func(next *hq.ChangeNext, edit func(*EditChange)) *EditChange {
+		change := &EditChange{Number: 13, Repo: hq.RecipeRepo, Branch: branch, Head: "head", Next: next}
+		if edit != nil {
+			edit(change)
+		}
+		return change
+	}
+	invalid := hq.Problem{Code: "recipe_schema_invalid", What: "services[0].mode is not allowed.", Where: hq.ProblemWhere{File: "production/import.yml", Head: "head"},
+		Next: hq.ProblemNext{Actor: hq.ProblemActorAuthor, Action: "Fix the tier and push."}}
+	unchecked := hq.Problem{Code: "recipe_validation_unavailable", What: "HQ could not complete published-schema validation of this group head.",
+		Where: hq.ProblemWhere{Head: "head"}, Next: hq.ProblemNext{Actor: "hq-operator", Action: "Restore the reads."}}
+	handed := func(verdict string) EditStep {
+		return EditStep{Action: EditHandedOver, Number: 13, Head: "head", Reason: verdict}
+	}
+	at := func(action, reason string) EditStep {
+		return EditStep{Action: action, Copy: copyName, Branch: branch, Head: "head", Number: 13, Reason: reason}
+	}
+	verdict := func(v string) func(*EditChange) { return func(c *EditChange) { c.Verdict = v } }
+	runEditCases(t, []editPlanCase{
+		{name: "described before Core judged it", copies: copies, change: recipe(waitCore, nil), fresh: true, want: at(EditRecipeJudging, "")},
+		{name: "Core judges a newer push", copies: copies, change: recipe(waitCore, verdict("head_moved")), fresh: true, want: at(EditRecipeJudging, "")},
+		{name: "a person merging it", copies: copies, change: recipe(&hq.ChangeNext{Move: "wait-merge"}, nil), fresh: true, want: handed("")},
+		{name: "Core left it for a person", copies: copies, change: recipe(&hq.ChangeNext{Who: hq.NextWho{People: []string{"alice"}}, Move: "merge"}, verdict("recipe_changes_environments")), fresh: true,
+			want: handed("recipe_changes_environments")},
+		{name: "its Mate moved to another application", copies: copies, change: recipe(&hq.ChangeNext{Who: hq.NextWho{Group: "mergers"}, Move: "merge"}, verdict("author_not_in_app")), fresh: true,
+			want: handed("author_not_in_app")},
+		{name: "refused for a person nobody may merge for", copies: copies, change: recipe(nil, verdict("main_moved")), fresh: true, want: handed("main_moved")},
+		{name: "in conflict with main", copies: copies, change: recipe(waitCore, func(c *EditChange) { c.Conflicts = true }), fresh: true, want: at(editRepairRecipeConflict, "")},
+		{name: "Core refused a conflict", copies: copies, change: recipe(mates(hq.NextMergeMain), verdict("conflict")), fresh: true, want: at(editRepairRecipeConflict, "")},
+		{name: "invalid head", copies: copies, change: recipe(mates(hq.NextDescribe), func(c *EditChange) {
+			c.Validation, c.Findings, c.Verdict = hq.RecipeValidationInvalid, []hq.Problem{invalid}, "recipe_validation_invalid"
+		}), fresh: true, want: at(editFixRecipe, "production/import.yml: services[0].mode is not allowed. Fix the tier and push.")},
+		{name: "invalid head with more findings than shown", copies: copies, change: recipe(mates(hq.NextDescribe), func(c *EditChange) {
+			c.Validation, c.Findings = hq.RecipeValidationInvalid, []hq.Problem{invalid, invalid, invalid, invalid}
+		}), fresh: true, want: at(editFixRecipe, strings.Repeat("production/import.yml: services[0].mode is not allowed. Fix the tier and push.; ", 2)+
+			"production/import.yml: services[0].mode is not allowed. Fix the tier and push.; and 1 more, which zerops_workflow action=status lists")},
+		{name: "invalid head before Core judged it", copies: copies, change: recipe(waitCore, func(c *EditChange) {
+			c.Validation, c.Findings = hq.RecipeValidationInvalid, []hq.Problem{invalid}
+		}), fresh: true, want: at(EditRecipeJudging, "")},
+		{name: "Core refused too many files", copies: copies, change: recipe(mates(hq.NextDescribe), verdict("files_past_bound")), fresh: true,
+			want: at(editFixRecipe, "Core refused to land it: files_past_bound")},
+		{name: "validation unavailable", copies: copies, change: recipe(nil, func(c *EditChange) {
+			c.Validation, c.Findings, c.Verdict = hq.RecipeValidationUnavailable, []hq.Problem{unchecked}, "recipe_validation_unavailable"
+		}), fresh: true, want: at(EditRecipeWaits, "HQ could not complete published-schema validation of this group head. Restore the reads.")},
+		{name: "validation unavailable with no finding", copies: copies, change: recipe(nil, func(c *EditChange) {
+			c.Validation, c.Verdict = hq.RecipeValidationUnavailable, "recipe_validation_unavailable"
+		}), fresh: true, want: at(EditRecipeWaits, "Core refused to land it: recipe_validation_unavailable")},
+		{name: "behind main, not edited", copies: copies, change: recipe(waitCore, func(c *EditChange) { c.Behind = true }), fresh: true, want: at(EditRecipeJudging, "")},
+		{name: "edited again behind main", copies: copies, change: recipe(waitCore, func(c *EditChange) { c.Behind = true }), fresh: true, beforeEdit: true,
+			want: EditStep{Action: editRefreshRecipe, Copy: copyName, Branch: branch, Head: "head", Number: 13, ReadyToSwitch: true}},
+		{name: "checkout moved past HQ's head", copies: copies, change: recipe(waitCore, func(c *EditChange) { c.Head = "older" }), fresh: true,
+			want: EditStep{Action: EditUnknown, Reason: "HQ's change head differs from the checkout"}},
+		{name: "HQ read cut short", copies: copies, change: recipe(waitCore, nil), fresh: false, want: EditStep{Action: EditUnknown, Reason: "HQ was not read"}},
+		{name: "uncommitted recipe work", copies: []EditCopy{{Name: copyName, Dirty: true, Ref: &topology.BranchRef{Head: "head", Published: true}}},
+			change: recipe(waitCore, nil), fresh: true, want: EditStep{Action: "commit", Copy: copyName}},
+		{name: "code change with no Draft side", copies: copies, change: recipe(nil, func(c *EditChange) { c.Repo = "app" }), fresh: true,
+			want: EditStep{Action: EditUnknown, Reason: "HQ has not reported this draft ready or accepted"}},
+	})
+	for _, step := range []EditStep{at(editFixRecipe, "x"), at(EditRecipeWaits, "x"), at(EditRecipeJudging, ""), at(editRepairRecipeConflict, ""), {Action: editRefreshRecipe, Number: 13, Copy: copyName}} {
+		if words := step.Words(); !strings.Contains(strings.ToLower(words), "change #13") || strings.Contains(strings.ToLower(words), "draft") || strings.Contains(words, "Accepted") {
+			t.Errorf("%s: words %q, want change #13 and no Draft words", step.Action, words)
+		}
+	}
+}
+
 // witness: internal/workflow/where.go | if change.DraftKind == hq.DraftAccepting { → if change.DraftKind == hq.DraftReady {
 func TestPlanEdit_WHAccepting_AcceptBuildingAtHead(t *testing.T) {
 	t.Parallel()

@@ -16,10 +16,10 @@ import (
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
-// witness: cmd/zcp/mate.go | []string{inventoryVerb, mateCapabilityPreviews, mateCapabilityPreviewsWake, mateCapabilityChangeNumbers, mateCapabilityChangeRepos, mateCapabilityPoolsSleep, mateCapabilityPreviewsCheck} → []string{inventoryVerb, mateCapabilityPreviewsWake, mateCapabilityChangeNumbers, mateCapabilityChangeRepos, mateCapabilityPoolsSleep, mateCapabilityPreviewsCheck}
+// witness: cmd/zcp/mate.go | []string{inventoryVerb, mateCapabilityPreviews, mateCapabilityPreviewsWake, → []string{inventoryVerb, mateCapabilityPreviewsWake,
 // witness: cmd/zcp/mate.go | mateCapabilityPreviews, mateCapabilityPreviewsWake, mateCapabilityChangeNumbers, → mateCapabilityPreviews, mateCapabilityChangeNumbers,
-// witness: cmd/zcp/mate.go | mateCapabilityChangeRepos, mateCapabilityPoolsSleep, → mateCapabilityPoolsSleep,
-// witness: cmd/zcp/mate.go | mateCapabilityChangeRepos, mateCapabilityPoolsSleep, → mateCapabilityChangeRepos,
+// witness: cmd/zcp/mate.go | mateCapabilityChangeRepos, mateCapabilityChangeNext, → mateCapabilityChangeNext,
+// witness: cmd/zcp/mate.go | mateCapabilityChangeNext, mateCapabilityPoolsSleep, → mateCapabilityChangeNext,
 // witness: cmd/zcp/mate.go | mateCapabilityPoolsSleep, mateCapabilityPreviewsCheck} → mateCapabilityPoolsSleep}
 func TestMateStatus_GLPreviews_AdvertisesPreviews(t *testing.T) {
 	t.Parallel()
@@ -49,6 +49,17 @@ func TestMateStatus_GLChangeRepos_AdvertisesChangeNumbersAndChangeRepos(t *testi
 		capabilities := readMateStatus("v9.400.0", true).Capabilities
 		if !slices.Contains(capabilities, "change-repos") || !slices.Contains(capabilities, "change-numbers") {
 			t.Errorf("capabilities = %v, want change-numbers and change-repos", capabilities)
+		}
+	})
+}
+
+// witness: cmd/zcp/mate.go | mateCapabilityChangeRepos, mateCapabilityChangeNext, → mateCapabilityChangeRepos,
+func TestMateStatus_GLChangeNext_AdvertisesThatItReadsHQsNextMove(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		capabilities := readMateStatus("v9.400.0", true).Capabilities
+		if !slices.Contains(capabilities, "change-repos") || !slices.Contains(capabilities, "change-next") {
+			t.Errorf("capabilities = %v, want change-repos and change-next", capabilities)
 		}
 	})
 }

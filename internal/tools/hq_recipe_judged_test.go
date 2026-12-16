@@ -1,8 +1,9 @@
 // Tests for: tools/hq_recipe_judged.go — a Mate's HQ pass answers what Core
-// judged of the Mate's own import-files change: in conflict with main, it is
-// composed again from main; refused head_moved, it is pushed once more to be
-// judged again; refused for anything else, a person takes it, and the pass
-// says so (docs/spec-mate.md §10.10, the group's recipe).
+// judged of the Mate's own import-files change, by HQ's next move on it: in
+// conflict with main, it is composed again from main; a refusal HQ names the
+// Mate's is named for the agent; one Core still judges is worth no words;
+// refused for anything else, a person takes it, and the pass says so
+// (docs/spec-mate.md §10.10, the group's recipe).
 package tools
 
 import (
@@ -28,8 +29,9 @@ func judgedRecipeLab(t *testing.T) *hqLab {
 }
 
 // judge is Core's verdict on the recipe repository's change number: how it
-// merges with main now, and its refusal to land it ("" for none).
-func (f *fakeHQ) judge(number int, mergeability, verdict string) {
+// merges with main now, its refusal to land it ("" for none), and HQ's next
+// move on it (nil for none).
+func (f *fakeHQ) judge(number int, mergeability, verdict string, next *hq.ChangeNext) {
 	f.t.Helper()
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -39,39 +41,47 @@ func (f *fakeHQ) judge(number int, mergeability, verdict string) {
 	}
 	change.Mergeability = mergeability
 	f.verdicts[hq.RecipeRepo+"#"+strconv.Itoa(number)] = verdict
+	f.nexts[hq.RecipeRepo+"#"+strconv.Itoa(number)] = next
 }
 
-// TestHQPass_RecipeChangeJudged: the pass reads Core's verdict on the Mate's
+// TestHQPass_RecipeChangeJudged: the pass reads HQ's next move on the Mate's
 // own import-files change. In conflict with main — a sibling's tier landed
-// first — the recipe reconcile runs again: the branch takes main in, so Core
-// lands it or closes it as empty. Refused head_moved (a push arrived while
-// Core judged), it is pushed once more, its tree the same, to be judged
-// again — once: a second pass that still reads head_moved pushes nothing and
-// names the change for a person. Refused for anything else
-// (recipe_changes_environments, files_past_bound, a git failure) it is a
+// first — or refused because main changed a tier it changes too (next: the
+// Mate's merge-main), the recipe reconcile runs again: the branch takes main
+// in, so Core lands it or closes it as empty. A refusal HQ names the Mate's to repair
+// (next: the Mate's describe) is named for the agent, never pushed. One Core
+// still judges (wait-core, head_moved included) is worth no words and no
+// push. Refused for anything else (recipe_changes_environments) it is a
 // person's: never pushed again, named in the pass's report. Clean and
 // unrefused, the change is left as it is.
+// witness: internal/tools/hq_recipe_judged.go | case open.Next.Mates(hq.NextDescribe): → case false:
 func TestHQPass_RecipeChangeJudged(t *testing.T) {
 	requireGitForLab(t)
 	t.Parallel()
+	waitCore := &hq.ChangeNext{Move: hq.NextWaitCore}
 	tests := []struct {
 		name         string
 		mergeability string
 		verdict      string
+		next         *hq.ChangeNext
 		wantPushes   int
 		wantMain     bool
 		wantLine     []string
 		wantAgain    []string
 		wantNot      []string
 	}{
-		{name: "conflict", mergeability: hq.MergeConflict, wantPushes: 1, wantMain: true,
+		{name: "conflict", mergeability: hq.MergeConflict, next: &hq.ChangeNext{Who: hq.NextWho{Mate: true, Group: "mate"}, Move: hq.NextMergeMain}, wantPushes: 1, wantMain: true,
 			wantLine: []string{"change #1", "conflict", "main"}},
-		{name: "recipe_tier_changed_on_main", mergeability: hq.MergeClean, verdict: "recipe_tier_changed_on_main", wantPushes: 1, wantMain: true,
+		{name: "recipe_tier_changed_on_main", mergeability: hq.MergeClean, verdict: "recipe_tier_changed_on_main", next: &hq.ChangeNext{Who: hq.NextWho{Mate: true, Group: "mate"}, Move: hq.NextMergeMain}, wantPushes: 1, wantMain: true,
 			wantLine: []string{"change #1", "changes a tier main changed too", "main"}},
-		{name: "clean", mergeability: hq.MergeClean},
-		{name: "head_moved", mergeability: hq.MergeClean, verdict: "head_moved", wantPushes: 1,
-			wantLine: []string{"change #1", "head_moved", "pushed"}, wantAgain: []string{"change #1", "head_moved", "person"}},
-		{name: "recipe_changes_environments", mergeability: hq.MergeClean, verdict: "recipe_changes_environments",
+		{name: "recipe_setup_not_on_main", mergeability: hq.MergeClean, verdict: "recipe_setup_not_on_main", next: &hq.ChangeNext{Move: hq.NextWaitSetup},
+			wantLine: []string{"setup change #1", "lands it by itself", "a person closes this change"}, wantAgain: []string{"setup change #1"}},
+		{name: "clean", mergeability: hq.MergeClean, next: waitCore},
+		{name: "head_moved", mergeability: hq.MergeClean, verdict: "head_moved", next: waitCore},
+		{name: "files_past_bound", mergeability: hq.MergeClean, verdict: "files_past_bound", next: &hq.ChangeNext{Who: hq.NextWho{Mate: true, Group: "mate"}, Move: hq.NextDescribe},
+			wantLine: []string{"change #1", "files_past_bound", "HQ asks this Mate to repair it on its branch", "describe it again"}, wantAgain: []string{"files_past_bound"},
+			wantNot: []string{"a person"}},
+		{name: "recipe_changes_environments", mergeability: hq.MergeClean, verdict: "recipe_changes_environments", next: &hq.ChangeNext{Who: hq.NextWho{People: []string{"alice"}}, Move: "merge"},
 			wantLine:  []string{"change #1", "recipe_changes_environments", "how Stage or Production is built", "a person with production rights", "on the project's page", "Changes how"},
 			wantAgain: []string{"recipe_changes_environments", "on the project's page"},
 			wantNot:   []string{"in Review", "press Merge", "in HQ"}},
@@ -80,7 +90,7 @@ func TestHQPass_RecipeChangeJudged(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			lab := judgedRecipeLab(t)
-			lab.hq.judge(1, tt.mergeability, tt.verdict)
+			lab.hq.judge(1, tt.mergeability, tt.verdict, tt.next)
 			before := lab.hq.recipeHead(recipeBranch(1))
 
 			report := lab.passReport()
@@ -101,12 +111,6 @@ func TestHQPass_RecipeChangeJudged(t *testing.T) {
 			if tt.wantMain && !lab.hq.recipeHolds(lab.hq.recipeHead("main"), recipeBranch(1)) {
 				t.Errorf("the branch did not take main in:\n%s", report)
 			}
-			if tt.verdict == "head_moved" && after != before {
-				if lab.hq.git(t.Context(), lab.hq.repoDir(labApp, hq.RecipeRepo), "rev-parse", before+"^{tree}") !=
-					lab.hq.git(t.Context(), lab.hq.repoDir(labApp, hq.RecipeRepo), "rev-parse", after+"^{tree}") {
-					t.Error("the push for a head_moved verdict changed what the change holds")
-				}
-			}
 			for _, want := range tt.wantLine {
 				if !strings.Contains(report, want) {
 					t.Errorf("the pass lacks %q:\n%s", want, report)
@@ -123,7 +127,7 @@ func TestHQPass_RecipeChangeJudged(t *testing.T) {
 				}
 			}
 			if tt.wantLine == nil && strings.Contains(report, "change #1") {
-				t.Errorf("a clean, unrefused change is worth no words:\n%s", report)
+				t.Errorf("a change Core still judges is worth no words:\n%s", report)
 			}
 		})
 	}
@@ -156,7 +160,7 @@ func TestRecipeSetupWaitLine_RPWaitLine_NamesWhatItWaitsForAndWhatIfItNeverLands
 // holds back until the part's setup is on main: the pass says the wait as it
 // does for the setup proposal. Titled by the agent, the same change gets no
 // line: it is the agent's own.
-// witness: internal/tools/hq_recipe_judged.go | if open.Verdict == recipeVerdictSetupNotOnMain && recipeOwnTitle.MatchString(*open.Title) { → if false {
+// witness: internal/tools/hq_recipe_judged.go | if open.Next.Waits(hq.NextWaitSetup) && recipeOwnTitle.MatchString(*open.Title) { → if false {
 func TestHQPass_RPWaitAll_EveryOwnRecipeChangeSaysItsSetupWait(t *testing.T) {
 	requireGitForLab(t)
 	t.Parallel()
@@ -170,7 +174,7 @@ func TestHQPass_RPWaitAll_EveryOwnRecipeChangeSaysItsSetupWait(t *testing.T) {
 		t.Run(tc.title, func(t *testing.T) {
 			t.Parallel()
 			lab := judgedRecipeLab(t)
-			lab.hq.judge(1, hq.MergeClean, recipeVerdictSetupNotOnMain)
+			lab.hq.judge(1, hq.MergeClean, "recipe_setup_not_on_main", &hq.ChangeNext{Move: hq.NextWaitSetup})
 			lab.hq.mu.Lock()
 			lab.hq.find(lab.hq.appID, hq.RecipeRepo, 1, hq.ChangeOpen).Title = tc.title
 			lab.hq.mu.Unlock()

@@ -160,6 +160,91 @@ func TestDescribe_HCDescribe_HandoverReportsStanding(t *testing.T) {
 	}
 }
 
+// witness: internal/tools/hq_change_description.go | case handedOver && current != nil && recipe: → case false:
+// witness: internal/tools/hq_change_description.go | change.Verdict, change.Next = current.Verdict, current.Next → change.Verdict = current.Verdict
+// witness: internal/tools/hq_change_description.go | case (step.Action == workflow.EditRecipeWaits || step.Action == workflow.EditRecipeJudging) && current != nil: → case step.Action == workflow.EditRecipeWaits && current != nil:
+func TestDescribe_HCRecipe_HandoverAtItsHead(t *testing.T) {
+	t.Parallel()
+	unchecked := hq.Problem{Code: "recipe_validation_unavailable", What: "HQ could not complete published-schema validation of this group head.",
+		Next: hq.ProblemNext{Actor: "hq-operator", Action: "Restore the reads."}}
+	for _, row := range []struct {
+		name, recorded string
+		edit           func(*hq.Change)
+		want, unwanted []string
+	}{
+		{name: "described before Core judged it", recorded: "edit.recipe-unjudged",
+			want:     []string{". Core has still to judge change #11 at ", "lands it on main by itself, or HQ tells you here what to repair, or asks a person", "End your turn."},
+			unwanted: []string{"not handed over", recipeLanding, "draft", "Draft"}},
+		{name: "Core refused it for its Mate", recorded: "branch.recipe-refused-mate",
+			want:     []string{", but not handed over: HQ will not land change #11 at ", ": Core refused to land it: files_past_bound.", "commit and push", "describe-change"},
+			unwanted: []string{"End your turn", "draft"}},
+		{name: "Core left it for a person", recorded: "branch.recipe-refused-person",
+			want: []string{". Core did not land it: " + recipeHeldForPerson, "End your turn."}, unwanted: []string{"not handed over", recipeLanding}},
+		{name: "Core refused it for a person's other reason", recorded: "branch.recipe-refused-person", edit: func(c *hq.Change) { c.Verdict = "author_not_in_app" },
+			want: []string{". Core did not land it (author_not_in_app): it waits for a person with merge rights", "End your turn."}, unwanted: []string{"not handed over"}},
+		{name: "invalid head", recorded: "branch.recipe-invalid",
+			want:     []string{", but not handed over: HQ will not land change #11 at ", "3 — Stage/import.yaml: The tier import file exceeds HQ's 1 MiB read limit. Reduce 3 — Stage/import.yaml to at most 1 MiB", "describe-change"},
+			unwanted: []string{"End your turn", "draft"}},
+		{name: "Core refused a conflict", recorded: "branch.recipe-refused-mate", edit: func(c *hq.Change) {
+			c.Verdict, c.Next.Move = hq.MergeConflict, hq.NextMergeMain
+		}, want: []string{", but not handed over: Change #11 at ", " does not merge into main.", "merge origin/main into", "describe-change"},
+			unwanted: []string{"If asked", "Accepted", "End your turn", "draft"}},
+		{name: "validation unavailable", recorded: "branch.recipe-refused-person", edit: func(c *hq.Change) {
+			unchecked.Where.Head = *c.Repos[0].Head
+			c.Next, c.Verdict, c.Problems = nil, "recipe_validation_unavailable", []hq.Problem{unchecked}
+			c.RecipeValidation = &hq.RecipeValidation{Head: unchecked.Where.Head, State: hq.RecipeValidationUnavailable, Problems: []hq.Problem{unchecked}}
+		}, want: []string{". HQ has not judged change #11 at ", ": HQ could not complete published-schema validation", "Nothing in it is yours to fix", "End your turn."},
+			unwanted: []string{"not handed over", recipeLanding}},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			t.Parallel()
+			change := recordedRecipeChange(t, row.recorded)
+			if row.edit != nil {
+				row.edit(change)
+			}
+			head := *change.Repos[0].Head
+			step := workflow.PlanEdit([]workflow.EditCopy{{Name: "apppool-6", Ref: &topology.BranchRef{Head: head, Published: true}}},
+				editChange(change, hq.RecipeRepo), true, false)
+			got := changeDescriptionResult{PullRequest: change.Number, Described: true}
+			got.handover(hq.RecipeRepo, head, step, change, nil, func() []topology.DevServerState { return nil })
+			if saved := "Description saved for change #11 at " + workflow.ShortEditHead(head); !strings.HasPrefix(got.Message, saved) {
+				t.Errorf("handover = %q, want it to start %q", got.Message, saved)
+			}
+			for _, want := range row.want {
+				if !strings.Contains(got.Message, want) {
+					t.Errorf("handover = %q, want it to contain %q", got.Message, want)
+				}
+			}
+			for _, unwanted := range row.unwanted {
+				if strings.Contains(got.Message, unwanted) {
+					t.Errorf("handover = %q, want no %q", got.Message, unwanted)
+				}
+			}
+		})
+	}
+}
+
+// recordedRecipeChange is HQ's recorded answer name about the recipe change
+// it opened in group: a branch read's change, or a description's.
+func recordedRecipeChange(t *testing.T, name string) *hq.Change {
+	t.Helper()
+	raw := []byte(hqtest.Change(t, name))
+	var wrapped struct {
+		Change json.RawMessage `json:"change"`
+	}
+	if err := json.Unmarshal(raw, &wrapped); err == nil && wrapped.Change != nil {
+		raw = wrapped.Change
+	}
+	var change hq.Change
+	if err := json.Unmarshal(raw, &change); err != nil {
+		t.Fatal(err)
+	}
+	if len(change.Repos) != 1 || change.Repos[0].Repo != hq.RecipeRepo || change.Repos[0].Head == nil {
+		t.Fatalf("%s holds no recipe change at a head: %+v", name, change.Repos)
+	}
+	return &change
+}
+
 const describedWords = "## What it does\n\nShows how many todos are still open, above the list.\n\n" +
 	"## How I checked it\n\nOpened the stage and counted."
 

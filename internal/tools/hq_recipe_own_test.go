@@ -352,7 +352,7 @@ func TestGroupRecipe_ATierProposedAnew_IsRewrittenOnlyForItsShape(t *testing.T) 
 			if !first.Created || !slices.Contains(first.Replaced, "3 — Stage") {
 				t.Fatalf("the cache did not propose the Stage tier anew: %+v", first)
 			}
-			lab.hq.judge(first.Change, hq.MergeClean, "recipe_changes_environments")
+			lab.hq.judge(first.Change, hq.MergeClean, "recipe_changes_environments", &hq.ChangeNext{Who: hq.NextWho{People: []string{"alice"}}, Move: "merge"})
 			held := lab.hq.recipeHead(recipeBranch(first.Change))
 			if lab.composedTier(tt.next, recipeStageTier) == lab.hq.recipeFiles(recipeBranch(first.Change))[recipeStageTier] {
 				t.Fatal("the next project composes the Stage tier as the change holds it: nothing moved")

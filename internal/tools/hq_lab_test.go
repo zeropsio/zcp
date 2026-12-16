@@ -69,7 +69,9 @@ type fakeHQ struct {
 	changes   []labChange
 	// verdicts is Core's last refusal to land each change at its head, by
 	// "<repo>#<number>": what the Mate's state names as the change's verdict.
-	verdicts    map[string]string
+	verdicts map[string]string
+	// nexts is HQ's next move on each change, by repo#number; nil for none.
+	nexts       map[string]*hq.ChangeNext
 	attachments map[string][]byte
 	// failing is how many of the next requests failOn matches — any, when
 	// nil — are answered failStatus with failCode, and failReason when one
@@ -136,7 +138,7 @@ func newFakeHQReady(t *testing.T) *fakeHQ {
 	f := &fakeHQ{
 		t: t, root: t.TempDir(), appID: labApp, rev: 1, credential: labCredential,
 		repos: map[string]bool{}, attachments: map[string][]byte{}, origins: map[string]hq.RepoOrigin{}, diverged: map[string]string{}, archived: map[string]bool{},
-		handed: map[string]bool{}, described: map[string]string{}, verdicts: map[string]string{}, corePushes: map[string]hq.CorePush{},
+		handed: map[string]bool{}, described: map[string]string{}, verdicts: map[string]string{}, nexts: map[string]*hq.ChangeNext{}, corePushes: map[string]hq.CorePush{},
 	}
 	f.refsFile = filepath.Join(t.TempDir(), "open-refs")
 	f.writeRefs()
@@ -527,7 +529,7 @@ func (f *fakeHQ) self(ctx context.Context) map[string]any {
 		if !f.untitled {
 			change.Title = &c.Title
 		}
-		change.Verdict = f.verdicts[key]
+		change.Verdict, change.Next = f.verdicts[key], f.nexts[key]
 		if push, ok := f.corePushes[key]; ok {
 			change.Repos[0].CorePush = &push
 		}

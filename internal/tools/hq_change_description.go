@@ -9,6 +9,7 @@ import (
 	"maps"
 	"math"
 	"net/http"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -340,7 +341,43 @@ func editChange(current *hq.Change, repo string) *workflow.EditChange {
 			}
 		}
 	}
+	if repo == hq.RecipeRepo && head != "" {
+		change.Verdict, change.Next = current.Verdict, current.Next
+		change.Findings = findingsAt(head, current.Problems)
+		if v := current.RecipeValidation; v != nil && v.Head == head {
+			change.Validation = v.State
+			for _, finding := range v.Problems {
+				if !slices.ContainsFunc(change.Findings, func(known hq.Problem) bool { return reflect.DeepEqual(known, finding) }) {
+					change.Findings = append(change.Findings, finding)
+				}
+			}
+		}
+	}
 	return change
+}
+
+// findingsAt are the findings HQ placed at head, as given.
+func findingsAt(head string, findings []hq.Problem) []hq.Problem {
+	var at []hq.Problem
+	for _, finding := range findings {
+		if finding.Where.Head == head {
+			at = append(at, finding)
+		}
+	}
+	return at
+}
+
+// recipeHandover is where a handed-over recipe change goes from here, by
+// Core's verdict on its head: Core lands it (""), or a person does.
+func recipeHandover(verdict string) string {
+	switch verdict {
+	case "":
+		return recipeLanding
+	case recipeVerdictChangesEnvironments:
+		return "Core did not land it: " + recipeHeldForPerson + ". Tell the person so in one line"
+	default:
+		return "Core did not land it (" + verdict + "): it waits for a person with merge rights, who merges or closes it on the project's page, whose card lists it as a change row. Tell the person so in one line"
+	}
 }
 
 // buildFailedIn reports whether a failed build's failure is in repo: repo
@@ -372,8 +409,10 @@ func (r *changeDescriptionResult) handover(repo, head string, step workflow.Edit
 		}
 	}
 	name := changeName(number, nil, false)
+	// A recipe change is never a Draft: it has no Draft side to accept.
+	recipe := repo == hq.RecipeRepo
 	if current != nil && current.Number == number && current.Heads()[repo] == head {
-		name = changeName(number, &current.Standing, current.AcceptedVersion != nil)
+		name = changeName(number, &current.Standing, current.AcceptedVersion != nil || recipe)
 		r.Labels = changeLabels(*current)
 		r.Revision = handedRevisionOf(current.Revision)
 		if build, fromState := handoverBuild(repo, head, current.PreviewBuild, heard); build != nil {
@@ -393,6 +432,10 @@ func (r *changeDescriptionResult) handover(repo, head string, step workflow.Edit
 		r.DraftURLs = runningDraftURLs(readServers())
 		r.Message = fmt.Sprintf("Draft #%d is ready at %s. Tell the author about #%d as AGENTS.md's \"Words for the person\" says; its card in Mate links to it, so never write its address.", number, workflow.ShortEditHead(head), number)
 		r.Message += " Leave the Draft's actions to the Mate app. End your turn."
+	case handedOver && current != nil && recipe:
+		r.Message = prefix + ". " + recipeHandover(step.Reason) + ". End your turn."
+	case (step.Action == workflow.EditRecipeWaits || step.Action == workflow.EditRecipeJudging) && current != nil:
+		r.Message = prefix + ". " + step.Words() + "."
 	case handedOver && current != nil:
 		r.Message = prefix + ". This version is already accepted. End your turn."
 	case step.Action == workflow.EditChecking && current != nil:

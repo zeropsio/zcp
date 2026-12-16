@@ -258,6 +258,9 @@ const (
 	// NextWaitCore waits for Core to judge the change's head and land it by
 	// itself or name who acts.
 	NextWaitCore = "wait-core"
+	// NextWaitSetup waits for the setup a recipe change's tiers build to reach
+	// its repository's main, or the change `with` names that carries it.
+	NextWaitSetup = "wait-setup"
 )
 
 // NextWho is who acts on a ChangeNext: the change's Mate, a group HQ names
