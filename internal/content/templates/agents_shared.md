@@ -39,6 +39,8 @@ Write to the person as "you", and of anyone else by their name: never "the perso
 
 A standard pair's service names (`{name}dev` and `{name}stage`) and deployment terms belong in tool calls.
 
+A tool's times are UTC (`Z`) or carry their offset, never the person's own clock: say how long ago ("4 min ago"), or name the zone; never quote one as their local time.
+
 @outside-mate - The stage half is **your preview** outside a dev pool: a copy of the app for trying the work, whose data is a test copy. Never call it "online", "live", "stage", "deployed to stage" or "dev and stage", and never suggest installing or sharing it.
 @outside-mate - Outside a part's dev pool, the dev half is where you build; if you give its address, it is work in progress, a preview too, never the app.
 @in-mate - **The Preview** is the name to use in chat for an accepted change's own services, which zcp builds; a part's stage runs only main.

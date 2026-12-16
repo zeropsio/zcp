@@ -114,7 +114,9 @@ func onceMore(retry, startCrash, previewed bool) string {
 // pageID names the holding page v gives: two views with one ID give the same
 // page. The page sends it with its held request.
 func pageID(v previewView) string {
-	title, says := pageText(v)
+	// No clock: a page saying how long ago a server ended is the same page
+	// minute after minute.
+	title, says := pageText(v, time.Time{})
 	h := fnv.New32a()
 	fmt.Fprintf(h, "%d\x00%s\x00%s", v.kind, title, strings.Join(says, "\x00"))
 	return fmt.Sprintf("%08x", h.Sum32())
@@ -144,7 +146,7 @@ func pageMark(view previewView) string {
 // fetched but the held request. That request reloads the page on any answer
 // but holdAgain, on which it asks again, and 2 s after it failed.
 func holdingPage(v previewView) []byte {
-	title, says := pageText(v)
+	title, says := pageText(v, time.Now())
 	var b strings.Builder
 	b.WriteString("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">")
 	b.WriteString("<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">")
@@ -162,13 +164,14 @@ func holdingPage(v previewView) []byte {
 	return []byte(b.String())
 }
 
-// pageText is the holding page's title and lines for v.
-func pageText(v previewView) (string, []string) {
+// pageText is the holding page's title and lines for v, an exit said as how
+// long before now it was (none for a zero now).
+func pageText(v previewView, now time.Time) (string, []string) {
 	if v.kind == previewHold {
 		const soon = "This page opens it as soon as it answers."
 		switch {
 		case v.status == StatusCrashed:
-			return "Restarting the dev server", []string{v.name + " " + exitText(v.exit) + " and starts once more.", soon}
+			return "Restarting the dev server", []string{v.name + " " + exitText(v.exit, now) + " and starts once more.", soon}
 		case v.reason != "":
 			return "Restarting the dev server", []string{v.name + " is starting again: " + v.reason + ".", soon}
 		}
@@ -176,13 +179,15 @@ func pageText(v previewView) (string, []string) {
 	}
 	const opens = "This page opens it once it runs."
 	if v.status == StatusCrashed {
-		return "The dev server stopped", []string{v.name + " " + exitText(v.exit) + ".", "Ask your Mate to start it again.", opens}
+		return "The dev server stopped", []string{v.name + " " + exitText(v.exit, now) + ".", "Ask your Mate to start it again.", opens}
 	}
 	return "The dev server is stopped", []string{v.name + " is stopped.", "Ask your Mate to start it.", opens}
 }
 
-// exitText says how a server's last process ended.
-func exitText(e *Exit) string {
+// exitText says how a server's last process ended, and how long before now
+// (none for a zero now): a person reads the page in their own zone, so it
+// never says a clock time.
+func exitText(e *Exit, now time.Time) string {
 	if e == nil {
 		return "stopped"
 	}
@@ -197,10 +202,25 @@ func exitText(e *Exit) string {
 	default:
 		how = "was ended by " + e.Signal
 	}
-	if !e.At.IsZero() {
-		how += " at " + e.At.UTC().Format("15:04 UTC")
+	if !e.At.IsZero() && !now.IsZero() {
+		how += " " + AgoWords(now.Sub(e.At))
 	}
 	return how
+}
+
+// AgoWords says a past moment to a person as how long ago it was — "just
+// now", "4 min ago", "3 h ago", "2 d ago" — never a clock time, which a
+// person reads as their own zone's.
+func AgoWords(d time.Duration) string {
+	switch {
+	case d < time.Minute:
+		return "just now"
+	case d < time.Hour:
+		return fmt.Sprintf("%d min ago", int(d/time.Minute))
+	case d < 48*time.Hour:
+		return fmt.Sprintf("%d h ago", int(d/time.Hour))
+	}
+	return fmt.Sprintf("%d d ago", int(d/(24*time.Hour)))
 }
 
 // writeAnswer writes one HTTP/1.1 answer that ends the connection and is never

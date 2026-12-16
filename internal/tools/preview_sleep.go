@@ -238,7 +238,7 @@ func (v poolVerdict) line() string {
 
 // lastUse says the pool's latest use and the fact it is.
 func (v poolVerdict) lastUse() string {
-	at := v.since.UTC().Format("15:04 UTC")
+	at := v.since.UTC().Format(time.RFC3339)
 	switch v.by {
 	case usedLogCut:
 		return "the balancer's access log read reaches back only to " + at

@@ -216,3 +216,28 @@ func TestPreview_PVMark_SaysWhetherTheServerIsComing(t *testing.T) {
 		}
 	}
 }
+
+// A crashed server's page says how long ago it ended, never a clock time a
+// person would read as their own zone's, and it stays the same page while
+// the minutes pass, so it never reloads into itself.
+// witness: internal/devsup/preview.go | 		return fmt.Sprintf("%d min ago", int(d/time.Minute)) → 		return time.Now().Add(-d).UTC().Format("15:04")
+func TestPreview_PVAgo_AnExitIsSaidAsHowLongAgo(t *testing.T) {
+	t.Parallel()
+	for d, want := range map[time.Duration]string{
+		20 * time.Second: "just now", 4 * time.Minute: "4 min ago", 3 * time.Hour: "3 h ago", 72 * time.Hour: "3 d ago",
+	} {
+		if got := AgoWords(d); got != want {
+			t.Errorf("AgoWords(%s) = %q, want %q", d, got, want)
+		}
+	}
+	now := time.Date(2026, 12, 16, 14, 25, 0, 0, time.UTC)
+	view := previewView{kind: previewFinal, name: "web", status: StatusCrashed, exit: &Exit{Code: 1, At: now.Add(-4 * time.Minute)}}
+	if _, says := pageText(view, now); !slices.Contains(says, "web exited with code 1 4 min ago.") {
+		t.Errorf("page says %q, want the exit 4 min ago", says)
+	}
+	before := pageID(view)
+	view.exit.At = view.exit.At.Add(-time.Hour)
+	if pageID(view) != before {
+		t.Error("the page's identity moved with the clock")
+	}
+}

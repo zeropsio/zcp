@@ -8,3 +8,4 @@
 - PV-MARK — The holding page tells a program what it tells a person: `hold` when something will start the server, `final` when nothing will. Breaks: zcp's browser tells an agent to fix a server that is only starting, or to wait for one nothing starts.
 - PV-RESERVED — A pool supervisor skips listeners on ports reserved for any of its copy Preview forwards and picks its preview server from the remaining declarations. A classic dev service has no reserved range. Breaks: one copy listens on another copy's public port.
 - PV-RESERVEDRUN — Direct runtime starts in a pool refuse the reserved ports the declaration reconciler excludes. Breaks: a server started through the supervisor can answer on another copy's address.
+- PV-AGO — The holding page says how long ago a crashed server ended ("4 min ago"), never a clock time, and is the same page as the minutes pass. Breaks: a person reads a UTC clock as their own time, or the page reloads into itself every minute.
