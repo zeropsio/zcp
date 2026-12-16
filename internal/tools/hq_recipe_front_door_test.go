@@ -153,7 +153,7 @@ func TestFrontDoorSteerLine_RPDoorSteer_SeveralPublicPartsAndNoFrontDoorSayTheCa
 	}
 }
 
-// witness: internal/tools/hq_recipe_front_door.go | 	if named != "" { → 	if true {
+// witness: internal/tools/hq_recipe_front_door.go | 	case named != "" || !latest.OnMain(): → 	case !latest.OnMain():
 func TestRecipeFrontDoorDeclined_RPDoorDecline_ATurnedDownFrontDoorIsNotAskedAgain(t *testing.T) {
 	t.Parallel()
 	title := func(s string) *string { return &s }
@@ -163,7 +163,9 @@ func TestRecipeFrontDoorDeclined_RPDoorDecline_ATurnedDownFrontDoorIsNotAskedAga
 	closed := func(n int, t string) hq.MateChange {
 		return hq.MateChange{Number: n, Title: title(t), State: hq.ChangeClosed}
 	}
-	door, parts := recipeFrontDoorTitle("app"), recipeServiceTitle("api")
+	door, parts := recipeFrontDoorTitle("app"), recipeServiceTitle("worker")
+	// No scratch: git cannot tell which parts were public when the no was
+	// said, so it stands; the lab (RP-DOORAGAIN) asks again over real git.
 	tests := []struct {
 		name     string
 		changes  []hq.MateChange
@@ -172,9 +174,9 @@ func TestRecipeFrontDoorDeclined_RPDoorDecline_ATurnedDownFrontDoorIsNotAskedAga
 	}{
 		{name: "no front door proposal", changes: []hq.MateChange{merged(1, hq.RecipeProposalTitle)}},
 		{name: "a person closed it unmerged", changes: []hq.MateChange{closed(2, door)}, declined: true},
-		{name: "closed, then a part landed", changes: []hq.MateChange{closed(2, door), merged(3, parts)}},
+		{name: "closed, then another part landed", changes: []hq.MateChange{closed(2, door), merged(3, parts)}, declined: true},
 		{name: "merged, then taken off main", changes: []hq.MateChange{merged(2, door)}, declined: true},
-		{name: "merged, taken off main, then a part landed", changes: []hq.MateChange{merged(2, door), merged(3, parts)}},
+		{name: "merged, taken off main, then another part landed", changes: []hq.MateChange{merged(2, door), merged(3, parts)}, declined: true},
 		{name: "merged and still named", changes: []hq.MateChange{merged(2, door)}, named: "app"},
 		{name: "merged, a part it named renamed", changes: []hq.MateChange{merged(2, door)}, named: "shop"},
 	}
@@ -182,7 +184,7 @@ func TestRecipeFrontDoorDeclined_RPDoorDecline_ATurnedDownFrontDoorIsNotAskedAga
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			state := recipeState{changes: tt.changes}
-			if got := recipeFrontDoorDeclined(t.Context(), nil, "", state, tt.named); got != tt.declined {
+			if got := recipeFrontDoorDeclined(t.Context(), nil, "", state, tt.named, []string{"app", "api"}); got != tt.declined {
 				t.Errorf("declined = %t, want %t", got, tt.declined)
 			}
 		})

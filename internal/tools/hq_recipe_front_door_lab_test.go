@@ -7,6 +7,7 @@ package tools
 
 import (
 	"encoding/json"
+	"fmt"
 	"maps"
 	"strings"
 	"testing"
@@ -15,15 +16,27 @@ import (
 	"github.com/zeropsio/zcp/internal/ops/bundle"
 )
 
-// apiRuntime is a second part of the app as a person adds it to a group
-// tier: a runtime built from its own repository in HQ with a setup, public
-// where a tier opens it to the internet.
-func apiRuntime(public bool) string {
-	part := "  - hostname: api\n    type: nodejs@22\n    buildFromGit: https://hq.example.invalid/git/org-1/app-1/api.git\n    zeropsSetup: prod\n"
+// labPart is another part of the app as a person adds it to a group tier: a
+// runtime built from its own repository in HQ with a setup, public where a
+// tier opens it to the internet.
+func labPart(host string, public bool) string {
+	part := "  - hostname: " + host + "\n    type: nodejs@22\n    buildFromGit: https://hq.example.invalid/git/org-1/app-1/" + host + ".git\n    zeropsSetup: prod\n"
 	if public {
 		part += "    enableSubdomainAccess: true\n"
 	}
 	return part
+}
+
+// landPart is the Mate's own recipe change adding host to both group tiers
+// on main, public or not, merged.
+func (l *hqLab) landPart(host string, public bool) {
+	l.t.Helper()
+	main := l.hq.recipeFiles("main")
+	edits := map[string]string{}
+	for _, path := range recipeGroupTierPaths() {
+		edits[path] = strings.TrimRight(main[path], "\n") + "\n" + labPart(host, public)
+	}
+	l.hq.mergeChange(hq.RecipeRepo, l.hq.handOver(hq.RecipeRepo, recipeServiceTitle(host), "", edits))
 }
 
 // The lab apps a front door names a part of: the pair's part alone, beside
@@ -52,7 +65,7 @@ func newFrontDoorLab(t *testing.T, app int) *hqLab {
 		edits := map[string]string{}
 		for _, path := range recipeGroupTierPaths() {
 			body := strings.Replace(main[path], "  - hostname: app\n", "  - hostname: app\n    enableSubdomainAccess: true\n", 1)
-			body = strings.TrimRight(body, "\n") + "\n" + apiRuntime(app == labTwoPublic)
+			body = strings.TrimRight(body, "\n") + "\n" + labPart("api", app == labTwoPublic)
 			if got := len(bundle.HeldRuntimes(body)); got != 2 {
 				t.Fatalf("%s holds %d runtimes with api added, want 2:\n%s", path, got, body)
 			}
@@ -222,29 +235,63 @@ func TestGroupRecipePass_RPDoorOpen_NoSteerWhileItsProposalIsOpen(t *testing.T) 
 	}
 }
 
+// turnDownFrontDoor is the Mate proposing app as the front door and a person
+// turning it down: closing the change unmerged, or, once merged, taking the
+// file away so that HQ reads none.
+func (l *hqLab) turnDownFrontDoor(how string) {
+	l.t.Helper()
+	if answer, text := l.proposeFrontDoor("appstage"); answer == nil || answer.Change != 2 {
+		l.t.Fatalf("front door proposal = %s, want change #2", text)
+	}
+	if how == "closed unmerged" {
+		l.hq.closeChange(hq.RecipeRepo, 2)
+		return
+	}
+	l.hq.mergeChange(hq.RecipeRepo, 2)
+	l.hq.nameFrontDoor("")
+}
+
 // TestGroupRecipePass_RPDoorDeclined_NoSteerOnceAPersonTurnedItDown: a
 // person who closed the Mate's front door proposal unmerged, or took away
-// the front door it merged, is not asked again by the passes after.
-// witness: internal/tools/hq_recipe_front_door.go | 	if line == "" || recipeFrontDoorDeclined(ctx, comp.scratch, comp.main, comp.state, named) { → 	if line == "" {
+// the front door it merged, is not asked again by the passes after, nor
+// once a later recipe change of the Mate adds a part the tiers open to
+// nobody.
+// witness: internal/tools/hq_recipe_front_door.go | 	if line == "" || recipeFrontDoorDeclined(ctx, comp.scratch, comp.main, comp.state, named, public) { → 	if line == "" {
 func TestGroupRecipePass_RPDoorDeclined_NoSteerOnceAPersonTurnedItDown(t *testing.T) {
+	t.Parallel()
+	requireGitForLab(t)
+	for _, how := range []string{"closed unmerged", "taken off main"} {
+		for _, worker := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, a worker landed after: %t", how, worker), func(t *testing.T) {
+				t.Parallel()
+				lab := newFrontDoorLab(t, labTwoPublic)
+				lab.turnDownFrontDoor(how)
+				if worker {
+					lab.landPart("worker", false)
+				}
+				if line := lab.proposeRecipe(lab.mock).Line; strings.Contains(line, `frontDoor="<hostname>"`) {
+					t.Errorf("pass line after the front door was %s = %q, want no call", how, line)
+				}
+			})
+		}
+	}
+}
+
+// TestGroupRecipePass_RPDoorAgain_ANewPublicPartAsksAgain: once a person
+// turned the front door down, a later recipe change that opens another
+// part to the internet asks which part people open again, naming it.
+// witness: internal/tools/hq_recipe_front_door.go | 	return slices.Equal(slices.Sorted(slices.Values(then)), slices.Sorted(slices.Values(public))) → 	return then != nil
+func TestGroupRecipePass_RPDoorAgain_ANewPublicPartAsksAgain(t *testing.T) {
 	t.Parallel()
 	requireGitForLab(t)
 	for _, how := range []string{"closed unmerged", "taken off main"} {
 		t.Run(how, func(t *testing.T) {
 			t.Parallel()
 			lab := newFrontDoorLab(t, labTwoPublic)
-			if answer, text := lab.proposeFrontDoor("appstage"); answer == nil || answer.Change != 2 {
-				t.Fatalf("front door proposal = %s, want change #2", text)
-			}
-			if how == "closed unmerged" {
-				lab.hq.closeChange(hq.RecipeRepo, 2)
-			} else {
-				// HQ read app from the merge, then none once a person took the file away.
-				lab.hq.mergeChange(hq.RecipeRepo, 2)
-				lab.hq.nameFrontDoor("")
-			}
-			if line := lab.proposeRecipe(lab.mock).Line; strings.Contains(line, `frontDoor="<hostname>"`) {
-				t.Errorf("pass line after the front door was %s = %q, want no call", how, line)
+			lab.turnDownFrontDoor(how)
+			lab.landPart("admin", true)
+			if line := lab.proposeRecipe(lab.mock).Line; !strings.Contains(line, `frontDoor="<hostname>"`) || !strings.Contains(line, "admin") {
+				t.Errorf("pass line after a public part landed = %q, want the call over admin among the parts", line)
 			}
 		})
 	}

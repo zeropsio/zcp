@@ -138,35 +138,80 @@ func recipeFrontDoorSteer(ctx context.Context, comp groupRecipeComposition) (str
 		return "", err
 	}
 	line := frontDoorSteerLine(runtimes, public, named)
-	if line == "" || recipeFrontDoorDeclined(ctx, comp.scratch, comp.main, comp.state, named) {
+	if line == "" || recipeFrontDoorDeclined(ctx, comp.scratch, comp.main, comp.state, named, public) {
 		return "", nil
 	}
 	return line, nil
 }
 
 // recipeFrontDoorDeclined reports whether a person turned the front door
-// down: closed the Mate's latest front door proposal unmerged
-// (recipeDeclined), or, while HQ reads none on main, took away the one it
-// merged — the Mate's latest front door change is on main and none of the
-// Mate's recipe changes reached main after it. A later recipe change of the
-// Mate reaching main, a part added, renamed or dropped, asks again. scratch
-// holds main of the recipe repository at main.
-func recipeFrontDoorDeclined(ctx context.Context, scratch *hq.Scratch, main string, state recipeState, named string) bool {
-	if recipeDeclined(ctx, scratch, main, state, recipeFrontDoorTitled) {
-		return true
-	}
-	if named != "" {
-		return false
-	}
+// down over the public parts the group tiers on main open now (public): the
+// Mate's latest front door change was closed unmerged — a duplicate an
+// earlier merge superseded is no decline (recipeSuperseded) — or, while HQ
+// reads none on main, it reached main and was taken away, and the tiers
+// opened the same parts to the internet when that change was said
+// (recipeFrontDoorSaidAt). A part made public since asks again; any other
+// recipe change — a worker added, a tier edited — does not. Whatever git
+// cannot tell leaves the no standing. scratch holds main of the recipe
+// repository at main.
+func recipeFrontDoorDeclined(ctx context.Context, scratch *hq.Scratch, main string, state recipeState, named string, public []string) bool {
 	var latest *hq.MateChange
 	for i := range state.changes {
 		if c := &state.changes[i]; c.Title != nil && recipeFrontDoorTitled(*c.Title) && (latest == nil || c.Number > latest.Number) {
 			latest = c
 		}
 	}
-	return latest != nil && latest.OnMain() && !slices.ContainsFunc(state.changes, func(c hq.MateChange) bool {
-		return c.OnMain() && c.Number > latest.Number
-	})
+	switch {
+	case latest == nil:
+		return false
+	case latest.State == hq.ChangeClosed && !latest.OnMain():
+		if earlier := recipeEarlierMerges(state, *latest); len(earlier) > 0 && recipeSuperseded(ctx, scratch, main, *latest, earlier) {
+			return false
+		}
+	case named != "" || !latest.OnMain():
+		return false
+	}
+	at, ok := recipeFrontDoorSaidAt(ctx, scratch, state, *latest)
+	if !ok {
+		return true
+	}
+	_, then, _, err := recipeGroupParts(ctx, scratch, at)
+	if err != nil {
+		return true
+	}
+	return slices.Equal(slices.Sorted(slices.Values(then)), slices.Sorted(slices.Values(public)))
+}
+
+// recipeFrontDoorSaidAt is the commit whose group tiers a person's no on the
+// front door change c was said over: c's head for one closed unmerged, read
+// into scratch from its branch; for one on main, the commit its landing — or
+// the landing of the change that carried it — left there. ok is false when
+// git or HQ's state cannot tell.
+func recipeFrontDoorSaidAt(ctx context.Context, scratch *hq.Scratch, state recipeState, c hq.MateChange) (string, bool) {
+	if scratch == nil {
+		return "", false
+	}
+	if !c.OnMain() {
+		in, _ := c.In(hq.RecipeRepo)
+		if in.Head == nil {
+			return "", false
+		}
+		if _, found, err := scratch.Fetch(ctx, c.Branch); err != nil || !found {
+			return "", false
+		}
+		return *in.Head, true
+	}
+	if carrier := c.CarriedBy(); carrier > 0 {
+		i := slices.IndexFunc(state.changes, func(each hq.MateChange) bool { return each.Number == carrier })
+		if i < 0 {
+			return "", false
+		}
+		c = state.changes[i]
+	}
+	if in, _ := c.In(hq.RecipeRepo); in.MergedSha != nil {
+		return *in.MergedSha, true
+	}
+	return "", false
 }
 
 // frontDoorSteerLine is what a pass says of the front door, given the
