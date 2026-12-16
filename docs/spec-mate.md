@@ -2851,6 +2851,9 @@ repository's changes could not be read whole. Its stops, deletes and wakes come 
 then main's previews are brought to `main`. It runs on no clock: only the service's start, a link's
 opening and a delivery trigger it (§0 rule 4). A preview
 HQ's state wants and Zerops no longer holds has no run; the next build of its change makes it again.
+A zcp restart never builds `main` twice: a pass that finds a build of `main` running on a main's
+preview (one a stopped zcp started) starts no deploy and waits for that build as for its own, and an
+upload a stop cut before its build request is deleted and sent again.
 A pass ends once the main's preview deploys it started ended, and a Preview build is taken only after
 a pass finished a read naming the same `main` of every repository (§2.8a.6 B1): after a `merged`,
 main's previews run the moved `main` before any build, rechecks included, reaches them.

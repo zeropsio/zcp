@@ -739,7 +739,7 @@ func TestPreviewPass_MRWakeDraft_ADraftWhosePoolDidNotWakeIsSaidNotStarted(t *te
 }
 
 // witness: internal/tools/preview_pass.go | if main == "" || stage.SetupName == "" || i < 0 || !services[i].HasDeployedCode() { → if main == "" || stage.SetupName == "" || i < 0 {
-// witness: internal/tools/preview_pass.go | found.seen != seenAbsent { → found.seen == seenActive || found.seen == seenLive {
+// witness: internal/tools/preview_pass.go | case found.seen != seenAbsent: → case found.seen == seenActive:
 // witness: internal/tools/preview_pass.go | return topology.VersionBuiltFrom(name, commit), true → return topology.AppVersionCommit(name) == commit, true
 func TestPreviewPass_MRMains_DeploysMainWhereNoVersionOfItIs(t *testing.T) {
 	t.Parallel()
@@ -773,7 +773,9 @@ func TestPreviewPass_MRMains_DeploysMainWhereNoVersionOfItIs(t *testing.T) {
 	meta.Stages = nil
 	mock := platform.NewMock().WithProject(&platform.Project{ID: "project"}).
 		WithProjectProcesses([]platform.Process{{ID: "build", ActionName: "stack.build", Status: platform.ProcessStatusRunning,
-			ServiceStacks: []platform.ServiceStackRef{{ID: "buildstage-id"}}, AppVersion: &platform.ProcessAppVersion{ID: "v-build", Name: "zcp " + main}}})
+			ServiceStacks: []platform.ServiceStackRef{{ID: "buildstage-id"}}, AppVersion: &platform.ProcessAppVersion{ID: "v-build", Name: "zcp " + main}}}).
+		// The build of main the pass finds is followed to its end (MR-REJOIN), here already reached.
+		WithProcess(&platform.Process{ID: "build", ActionName: "stack.build", Status: platform.ProcessStatusFinished})
 	services := make([]platform.ServiceStack, 0, len(stages))
 	events := make([]platform.AppVersionEvent, 0, len(stages))
 	var want []string
@@ -813,6 +815,57 @@ func TestPreviewPass_MRMains_DeploysMainWhereNoVersionOfItIs(t *testing.T) {
 	if !slices.Equal(deployed, want) {
 		t.Fatalf("main was deployed to %v, want %v", deployed, want)
 	}
+}
+
+// witness: internal/tools/preview_pass.go | 		return "", s.waitMain(ctx, d, found.process) → 		return "", ""
+// witness: internal/tools/preview_pass.go | 	case found.seen == seenLive: → 	case found.seen == seenFailed:
+func TestPreviewPass_MRRejoin_ALiveBuildOfMainIsWaitedForAndNotBuiltAgain(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		main, older := strings.Repeat("c", 40), strings.Repeat("b", 40)
+		svc := runsTestService("apistage", 3000, "v-old")
+		svc.ProjectID = "project"
+		versions := []platform.AppVersionEvent{
+			{ID: "v-main", ServiceStackID: svc.ID, Status: platform.BuildStatusBuilding, Name: "zcp " + main},
+			{ID: "v-old", ServiceStackID: svc.ID, Status: platform.AppVersionStatusActive, Name: "zcp " + older},
+		}
+		build := platform.Process{ID: "build", ActionName: "stack.build", Status: platform.ProcessStatusRunning,
+			ServiceStacks: []platform.ServiceStackRef{{ID: svc.ID}}, AppVersion: &platform.ProcessAppVersion{ID: "v-main", Name: "zcp " + main}}
+		running := build
+		mock := platform.NewMock().WithProject(&platform.Project{ID: "project"}).WithServices([]platform.ServiceStack{svc}).
+			WithServiceAppVersions(svc.ID, versions).WithAppVersionEvents(versions).
+			WithProjectProcesses([]platform.Process{build}).WithProcess(&running)
+		// Zerops pushes a change of its processes: the wait reads the build again on each.
+		pushes := make(chan struct{}, 1)
+		mock.WithPushes(pushes)
+		meta := runsTestPair("api", "", "")
+		meta.Stages = []topology.StageRef{{Hostname: svc.Name, SetupName: "api"}}
+		stateDir := t.TempDir()
+		if err := workflow.WriteServiceMeta(stateDir, meta); err != nil {
+			t.Fatal(err)
+		}
+		// HQ's identity names no organisation, so a deploy the pass started
+		// would end in its answer, naming the stage.
+		d := devGitDeps{client: mock, stateDir: stateDir, rt: runtime.Info{ProjectID: "project",
+			HQ: &runtime.HQLink{Origin: "https://hq.example", ProjectID: "project", Key: "test-key"}}}
+		app := "app"
+		read := hq.HeardMateRead(hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "api", MainHead: &main}}})
+		done := make(chan []string, 1)
+		go func() { done <- keepMainsOnMain(t.Context(), d, read, app, []platform.ServiceStack{svc}) }()
+		synctest.Wait()
+		select {
+		case lines := <-done:
+			t.Fatalf("the pass ended while main's build ran, answering %q", lines)
+		default:
+		}
+		finished := build
+		finished.Status = platform.ProcessStatusFinished
+		mock.WithProcess(&finished)
+		pushes <- struct{}{}
+		if lines := <-done; len(lines) != 0 {
+			t.Fatalf("the pass answered %q, want main's build followed to its end and nothing built", lines)
+		}
+	})
 }
 
 // heldReads holds every read of a service until release closes, counting the

@@ -337,7 +337,8 @@ func previewPass(ctx context.Context, d devGitDeps, read hq.MateRead, wakes []hq
 // keepMainsOnMain commit-deploys each born main's preview whose active version
 // was not built from its repository's main, whatever deploy named it, and
 // that builds or failed on no version of it (B-1's deploy, never built twice),
-// and waits for those deploys to end, so the pass ends with main running.
+// and waits for those deploys to end, and for each build of main it finds
+// running (one a stopped zcp started), so the pass ends with main running.
 // The stages are worked at once, at most buildsAtOnce of them from their
 // checks to their deploy's end; what it could not do is answered in the
 // stages' order, every deploy's own answer before any wait's.
@@ -391,8 +392,9 @@ type mainStage struct {
 }
 
 // keepOnMain commit-deploys main to the stage when it runs and builds no
-// version of it, and waits for that deploy to end. It answers what it could
-// not do: deployed for the check and the deploy, waited for the wait.
+// version of it, and waits for that deploy to end, or for the build of main
+// it finds running. It answers what it could not do: deployed for the check
+// and the deploy, waited for the wait.
 func (s mainStage) keepOnMain(ctx context.Context, d devGitDeps, source ops.DeploySource, app string) (deployed, waited string) {
 	hostname := s.svc.Name
 	runs, known := stageRunsCommit(ctx, d, s.svc, s.main)
@@ -402,7 +404,15 @@ func (s mainStage) keepOnMain(ctx context.Context, d devGitDeps, source ops.Depl
 	if runs {
 		return "", ""
 	}
-	if _, found, err := reviewReadStageVersion(ctx, d, s.svc.ID, s.main); err != nil || found.seen != seenAbsent {
+	_, found, err := reviewReadStageVersion(ctx, d, s.svc.ID, s.main)
+	switch {
+	case err != nil:
+		return "", ""
+	case found.seen == seenLive:
+		// A build of main this pass did not start, one a stopped zcp left running, is followed to its
+		// end as its own: never built again, and the pass still ends with main running.
+		return "", s.waitMain(ctx, d, found.process)
+	case found.seen != seenAbsent:
 		return "", ""
 	}
 	if err := ops.PrepareDeploy(ctx, d.client, d.rt.ProjectID, s.svc, true); err != nil {
@@ -418,14 +428,19 @@ func (s mainStage) keepOnMain(ctx context.Context, d devGitDeps, source ops.Depl
 	if result.ProcessID == "" {
 		return "", ""
 	}
-	outcome, err := waitPreviewProcess(ctx, d.client, result.ProcessID, processUntil, nil)
+	return "", s.waitMain(ctx, d, result.ProcessID)
+}
+
+// waitMain waits for main's deploy process to the stage to end; it answers what it could not see.
+func (s mainStage) waitMain(ctx context.Context, d devGitDeps, process string) string {
+	outcome, err := waitPreviewProcess(ctx, d.client, process, processUntil, nil)
 	switch {
 	case err != nil:
-		return "", fmt.Sprintf("could not see main's deploy %s end: %v", result.ProcessID, err)
+		return fmt.Sprintf("could not see main's deploy %s end: %v", process, err)
 	case outcome != ops.ProcessFinished:
-		return "", fmt.Sprintf("main's deploy %s to %s %s", result.ProcessID, hostname, outcome)
+		return fmt.Sprintf("main's deploy %s to %s %s", process, s.svc.Name, outcome)
 	}
-	return "", ""
+	return ""
 }
 
 // stageRunsCommit reports whether svc's active version was built from commit
