@@ -13,7 +13,8 @@
 // range form (scripts/witness-check.sh in pre-push, and CI) also checks
 // witnesses in untouched test files that name an owner touched in the range
 // and the drop trailers. With --replay, each new witness of a short test must
-// make its case fail; tests behind an e2e build tag get the static checks only.
+// make its case fail; tests behind a live suite's build tag (e2e, api,
+// livegit), which a plain `go test` never runs, get the static checks only.
 // With --units, new untagged top-level cases must map to a unit ID.
 package main
 
@@ -101,8 +102,10 @@ type testCase struct {
 
 // testFile is one parsed _test.go file.
 type testFile struct {
-	cases  []testCase
-	e2e    bool
+	cases []testCase
+	// live is a file behind a live suite's build tag (liveTags): its cases
+	// never run in a replay's plain `go test`.
+	live   bool
 	tagged bool
 }
 
@@ -210,8 +213,8 @@ func collectCases(file string, src []byte) (testFile, error) {
 			}
 			comments[pos.Line] = c.Text[2:]
 			if c.Slash < parsed.Package {
-				if expr, err := constraint.Parse(c.Text); err == nil && mentionsTag(expr, "e2e") {
-					result.e2e = true
+				if expr, err := constraint.Parse(c.Text); err == nil && slices.ContainsFunc(liveTags, func(tag string) bool { return mentionsTag(expr, tag) }) {
+					result.live = true
 				}
 			}
 		}
@@ -499,13 +502,17 @@ type replayItem struct {
 	witness           witness
 }
 
-// newWitnesses lists the own witnesses in touched non-e2e test files that the
+// liveTags are the build tags of the suites a plain `go test` never runs, the
+// ones the gate vets apart.
+var liveTags = []string{"e2e", "api", "livegit"}
+
+// newWitnesses lists the own witnesses in touched non-live test files that the
 // base version of the file did not carry.
 func newWitnesses(in input) []replayItem {
 	var items []replayItem
 	for _, file := range sortedKeys(in.head) {
 		f := in.head[file]
-		if f.e2e {
+		if f.live {
 			continue
 		}
 		old := in.base[file].witnessLines()

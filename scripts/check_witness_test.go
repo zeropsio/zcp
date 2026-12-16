@@ -421,13 +421,14 @@ func TestSpan_WGPush_CaseAPushAddedThenADroppedPushLostNeedsATrailer(t *testing.
 	}
 }
 
-// witness: scripts/check-witness.go | if f.e2e { → if false {
+// witness: scripts/check-witness.go | if f.live { → if false {
 func TestNewWitnesses_E2ETaggedFile_StaticCheckOnly(t *testing.T) {
 	witnessed := "\n\nimport \"testing\"\n\n// witness: calc/calc.go | return n * 2 → return n * 3\nfunc TestDouble(t *testing.T) {}\n"
 	items := newWitnesses(input{
 		base: map[string]testFile{},
 		head: parsed(t, map[string]string{
 			"e2e/calc_test.go":  "//go:build e2e\n\npackage e2e" + witnessed,
+			"api/calc_test.go":  "//go:build api\n\npackage api" + witnessed,
 			"calc/calc_test.go": "package calc" + witnessed,
 		}),
 	})
