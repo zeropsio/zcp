@@ -1020,7 +1020,7 @@ func TestMainsPreview_MROpened_ACommitDeployThatWentActiveSwitchesTheSubdomainOn
 // main, gets its subdomain from the preview pass without waiting for main to
 // move; one zcp switched on before and someone switched off since stays off.
 // witness: internal/tools/preview_pass.go | 		if !s.svc.SubdomainAccess { → 		if false {
-func TestPreviewPass_MROpened_AStageOnMainWithNoAddressGetsIt(t *testing.T) {
+func TestPreviewPass_MRHeal_AStageOnMainWithNoAddressGetsIt(t *testing.T) {
 	// non-parallel: the HTTP readiness wait's bounds are the package's.
 	restore := ops.OverrideHTTPReadyConfigForTest(time.Millisecond, 50*time.Millisecond)
 	defer restore()

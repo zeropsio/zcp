@@ -210,7 +210,7 @@ func TestRecipeNewParts_NPCarried_APartTheRepositoryGainedIsNew(t *testing.T) {
 // proposed into Stage and Small Production, and the AI Agent tier, which holds
 // it, is left as it is.
 // witness: internal/tools/hq_recipe_parts.go | 	for _, tier := range []string{hq.RecipeTierStage, hq.RecipeTierProduction} { → 	for _, tier := range []string{hq.RecipeTierMate, hq.RecipeTierStage, hq.RecipeTierProduction} {
-func TestRecipeNewParts_NPCarried_APartOnlyTheAIAgentTierHoldsIsNew(t *testing.T) {
+func TestRecipeNewParts_NPAgentTier_APartOnlyTheAIAgentTierHoldsIsNew(t *testing.T) {
 	t.Parallel()
 	tiers := shopTiers()
 	mate := hq.RecipeTierPaths[hq.RecipeTierMate]
