@@ -425,7 +425,6 @@ func TestPlanEdit_WHRecipe_RecipeChangeAtHead(t *testing.T) {
 	verdict := func(v string) func(*EditChange) { return func(c *EditChange) { c.Verdict = v } }
 	runEditCases(t, []editPlanCase{
 		{name: "described before Core judged it", copies: copies, change: recipe(waitCore, nil), fresh: true, want: at(EditRecipeJudging, "")},
-		{name: "Core judges a newer push", copies: copies, change: recipe(waitCore, verdict("head_moved")), fresh: true, want: at(EditRecipeJudging, "")},
 		{name: "a person merging it", copies: copies, change: recipe(&hq.ChangeNext{Move: "wait-merge"}, nil), fresh: true, want: handed("")},
 		{name: "Core left it for a person", copies: copies, change: recipe(&hq.ChangeNext{Who: hq.NextWho{People: []string{"alice"}}, Move: "merge"}, verdict("recipe_changes_environments")), fresh: true,
 			want: handed("recipe_changes_environments")},

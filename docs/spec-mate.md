@@ -5432,7 +5432,7 @@ carrying them when HQ names one (the standing's `with`), that its only ways out 
 reaching `main` — that change merged, or the setup committed there — or a person closing it, since a
 tier that builds the service no more is the part proposed again while the Mate's other recipe
 proposals wait behind it, and pushes nothing more for it, for any proposal zcp titled;
-`next` `wait-core` (Core still judges a push, `head_moved` included) is worth no words; refused with
+`next` `wait-core` (Core still judges its head) is worth no words; refused with
 no `next` (HQ could not read or validate its head) it waits for HQ, and the pass says so; refused for
 anything else — `recipe_changes_environments`, `not_a_mate` — it waits for a person, who lands or
 closes it in HQ: zcp pushes nothing for it, and the pass's report names the change, its address and

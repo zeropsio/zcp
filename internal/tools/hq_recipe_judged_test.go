@@ -50,7 +50,7 @@ func (f *fakeHQ) judge(number int, mergeability, verdict string, next *hq.Change
 // Mate's merge-main), the recipe reconcile runs again: the branch takes main
 // in, so Core lands it or closes it as empty. A refusal HQ names the Mate's to repair
 // (next: the Mate's describe) is named for the agent, never pushed. One Core
-// still judges (wait-core, head_moved included) is worth no words and no
+// still judges (wait-core) is worth no words and no
 // push. Refused with no next move (validation unavailable) it waits for HQ,
 // never named a person's. Refused for anything else (recipe_changes_environments) it is a
 // person's: never pushed again, named in the pass's report. Clean and
@@ -79,7 +79,6 @@ func TestHQPass_RecipeChangeJudged(t *testing.T) {
 		{name: "recipe_setup_not_on_main", mergeability: hq.MergeClean, verdict: "recipe_setup_not_on_main", next: &hq.ChangeNext{Move: hq.NextWaitSetup},
 			wantLine: []string{"setup change #1", "lands it by itself", "a person closes this change"}, wantAgain: []string{"setup change #1"}},
 		{name: "clean", mergeability: hq.MergeClean, next: waitCore},
-		{name: "head_moved", mergeability: hq.MergeClean, verdict: "head_moved", next: waitCore},
 		{name: "files_past_bound", mergeability: hq.MergeClean, verdict: "files_past_bound", next: &hq.ChangeNext{Who: hq.NextWho{Mate: true, Group: "mate"}, Move: hq.NextDescribe},
 			wantLine: []string{"change #1", "files_past_bound", "HQ asks this Mate to repair it on its branch", "describe it again"}, wantAgain: []string{"files_past_bound"},
 			wantNot: []string{"a person"}},
