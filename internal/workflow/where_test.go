@@ -395,6 +395,8 @@ func TestPlanEdit_WHHanded_ReadyOrAcceptedAtHead(t *testing.T) {
 // witness: internal/workflow/where.go | case change.Next.Waits(hq.NextWaitCore): → case false:
 // witness: internal/workflow/where.go | case change.Conflicts || change.Next.Mates(hq.NextMergeMain): → case change.Conflicts:
 // witness: internal/workflow/where.go | case change.Next == nil && (change.Validation == hq.RecipeValidationUnavailable || change.Validation == hq.RecipeValidationInvalid): → case false:
+// witness: internal/workflow/where.go | case change.Next.Waits(hq.NextWaitSetup): → case false:
+// witness: internal/workflow/where.go | classic.Step.Action != EditRecipeWaitsSetup && → true &&
 func TestPlanEdit_WHRecipe_RecipeChangeAtHead(t *testing.T) {
 	t.Parallel()
 	const copyName, branch = "apppool-6", "production-keeps-secrets"
@@ -430,6 +432,13 @@ func TestPlanEdit_WHRecipe_RecipeChangeAtHead(t *testing.T) {
 		{name: "its Mate moved to another application", copies: copies, change: recipe(&hq.ChangeNext{Who: hq.NextWho{Group: "mergers"}, Move: "merge"}, verdict("author_not_in_app")), fresh: true,
 			want: handed("author_not_in_app")},
 		{name: "refused for a person nobody may merge for", copies: copies, change: recipe(nil, verdict("main_moved")), fresh: true, want: handed("main_moved")},
+		{name: "Core holds it for a setup", copies: copies, change: recipe(&hq.ChangeNext{Move: hq.NextWaitSetup}, verdict("recipe_setup_not_on_main")), fresh: true,
+			want: at(EditRecipeWaitsSetup, "a service its tiers build uses a setup main of its repository does not declare yet. Core lands it by itself once that setup is on main")},
+		{name: "Core holds it for a setup another change carries", copies: copies, change: recipe(&hq.ChangeNext{Move: hq.NextWaitSetup}, func(c *EditChange) {
+			c.Verdict, c.SetupCarrier = "recipe_setup_not_on_main", 8
+			c.Unbuilt = []hq.RecipeBuild{{Host: "api", Repo: "app", Setup: "prod"}}
+		}), fresh: true,
+			want: at(EditRecipeWaitsSetup, `"api" builds setup "prod", which main of "app" does not declare yet. Core lands it by itself once that setup is on main: change #8 carries it, and this one lands once #8 is merged`)},
 		{name: "in conflict with main", copies: copies, change: recipe(waitCore, func(c *EditChange) { c.Conflicts = true }), fresh: true, want: at(editRepairRecipeConflict, "")},
 		{name: "Core refused a conflict", copies: copies, change: recipe(mates(hq.NextMergeMain), verdict("conflict")), fresh: true, want: at(editRepairRecipeConflict, "")},
 		{name: "invalid head", copies: copies, change: recipe(mates(hq.NextDescribe), func(c *EditChange) {
@@ -461,7 +470,14 @@ func TestPlanEdit_WHRecipe_RecipeChangeAtHead(t *testing.T) {
 		{name: "code change with no Draft side", copies: copies, change: recipe(nil, func(c *EditChange) { c.Repo = "app" }), fresh: true,
 			want: EditStep{Action: EditUnknown, Reason: "HQ has not reported this draft ready or accepted"}},
 	})
-	for _, step := range []EditStep{at(editFixRecipe, "x"), at(EditRecipeWaits, "x"), at(EditRecipeJudging, ""), at(editRepairRecipeConflict, ""), {Action: editRefreshRecipe, Number: 13, Copy: copyName}} {
+	setupWait := at(EditRecipeWaitsSetup, "x")
+	if words := setupWait.Words(); !strings.Contains(words, "Nothing in it is yours to do now") || strings.Contains(words, "person") {
+		t.Errorf("setup wait words %q, want nothing for the agent and no person", words)
+	}
+	if _, free := handoverStep(&WhereCopy{Name: copyName, Branch: branch, Step: &setupWait}, EditStep{Action: "occupied"}); !free {
+		t.Error("a checkout whose setup change waits for a setup holds the agent's next work")
+	}
+	for _, step := range []EditStep{at(editFixRecipe, "x"), at(EditRecipeWaits, "x"), at(EditRecipeJudging, ""), setupWait, at(editRepairRecipeConflict, ""), {Action: editRefreshRecipe, Number: 13, Copy: copyName}} {
 		if words := step.Words(); !strings.Contains(strings.ToLower(words), "change #13") || strings.Contains(strings.ToLower(words), "draft") || strings.Contains(words, "Accepted") {
 			t.Errorf("%s: words %q, want change #13 and no Draft words", step.Action, words)
 		}

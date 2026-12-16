@@ -343,6 +343,7 @@ func editChange(current *hq.Change, repo string) *workflow.EditChange {
 	}
 	if repo == hq.RecipeRepo && head != "" {
 		change.Verdict, change.Next = current.Verdict, current.Next
+		change.SetupCarrier = current.Standing.SetupCarrier()
 		change.Findings = findingsAt(head, current.Problems)
 		if v := current.RecipeValidation; v != nil && v.Head == head {
 			change.Validation = v.State
@@ -368,15 +369,31 @@ func findingsAt(head string, findings []hq.Problem) []hq.Problem {
 }
 
 // recipeHandover is where a handed-over recipe change goes from here, by
-// Core's verdict on its head: Core lands it (""), or a person does.
-func recipeHandover(verdict string) string {
+// HQ's next move on it (zeropsio/mate-hq:spec/changes.md, Change standing):
+// a person HQ names, or any person with merge rights, merges or reviews it;
+// any other wait is HQ's. Core's verdict only gives the reason a person is
+// asked.
+func recipeHandover(next *hq.ChangeNext, verdict string) string {
+	why := "Core did not land it"
 	switch verdict {
 	case "":
-		return recipeLanding
 	case recipeVerdictChangesEnvironments:
-		return "Core did not land it: " + recipeHeldForPerson + ". Tell the person so in one line"
+		why += ": " + recipeHeldForPerson
 	default:
-		return "Core did not land it (" + verdict + "): it waits for a person with merge rights, who merges or closes it on the project's page, whose card lists it as a change row. Tell the person so in one line"
+		why += " (" + verdict + ")"
+	}
+	page := "on the project's page, whose card lists it as a change row. Tell the person so in one line"
+	switch {
+	case next == nil:
+		return "HQ names no next move on it; Mate shows its standing"
+	case next.Who.Mate:
+		return "HQ names this Mate's " + next.Move + " on it; zerops_workflow action=status shows its standing"
+	case len(next.Who.People) == 1:
+		return why + ": HQ asks one person to " + next.Move + " it " + page
+	case len(next.Who.People) > 1 || next.Who.Group != "":
+		return why + ": it waits for a person with merge rights, who can " + next.Move + " it " + page
+	default:
+		return "HQ waits on it (" + next.Move + "); Mate shows when it lands"
 	}
 }
 
@@ -431,7 +448,14 @@ func (r *changeDescriptionResult) handover(repo, head string, step workflow.Edit
 		r.Message = fmt.Sprintf("Draft #%d is ready at %s. Tell the author about #%d as AGENTS.md's \"Words for the person\" says; its card in Mate links to it, so never write its address.", number, workflow.ShortEditHead(head), number)
 		r.Message += " Leave the Draft's actions to the Mate app. End your turn."
 	case handedOver && current != nil && repo == hq.RecipeRepo:
-		r.Message = prefix + ". " + recipeHandover(step.Reason) + ". End your turn."
+		r.Message = prefix + ". " + recipeHandover(current.Next, current.Verdict) + ". End your turn."
+	case step.Action == workflow.EditRecipeWaitsSetup && current != nil:
+		// The builds the wait names are in the Mate's state, read from HQ
+		// beside the change; without that read the wait is said in general.
+		if heard != nil && heard.Number == number && heard.Heads()[repo] == head {
+			step.Reason = workflow.RecipeSetupWait(heard.Unbuilt, heard.Standing.SetupCarrier())
+		}
+		r.Message = prefix + ". " + step.Words() + "."
 	case (step.Action == workflow.EditRecipeWaits || step.Action == workflow.EditRecipeJudging) && current != nil:
 		r.Message = prefix + ". " + step.Words() + "."
 	case handedOver && current != nil:
@@ -687,7 +711,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 		Described:      true,
 	}
 	var heard *hq.MateChange
-	if rt.MateEnabled && (current == nil || current.Number != number || current.Heads()[target.Repo] != workcopy.head || step.Action == workflow.EditAccepting || step.Action == workflow.EditChecking) {
+	if rt.MateEnabled && (current == nil || current.Number != number || current.Heads()[target.Repo] != workcopy.head || step.Action == workflow.EditAccepting || step.Action == workflow.EditChecking || step.Action == workflow.EditRecipeWaitsSetup) {
 		heard = descriptionOutcome(hqc, ref)
 	}
 	result.handover(target.Repo, workcopy.head, step, current, heard, func() []topology.DevServerState {

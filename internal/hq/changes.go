@@ -241,6 +241,15 @@ type ChangeStanding struct {
 	Change *StandingSide `json:"change"`
 }
 
+// SetupCarrier is, on a change whose merge waits for a setup, the open change
+// HQ names as carrying that setup (the side's `with`); 0 where HQ names none.
+func (s ChangeStanding) SetupCarrier() int {
+	if side := s.Change; side != nil && side.Kind == StandingMergeWaits && side.Reason == "setup" && side.With != nil {
+		return *side.With
+	}
+	return 0
+}
+
 // ChangeNext is HQ's next move on a change (zeropsio/mate-hq:spec/changes.md,
 // Change standing, `next`): who acts and the move; nil for none. HQ decides
 // it; zcp only reads whether the move is its Mate's.

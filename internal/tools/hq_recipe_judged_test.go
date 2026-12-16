@@ -51,10 +51,12 @@ func (f *fakeHQ) judge(number int, mergeability, verdict string, next *hq.Change
 // in, so Core lands it or closes it as empty. A refusal HQ names the Mate's to repair
 // (next: the Mate's describe) is named for the agent, never pushed. One Core
 // still judges (wait-core, head_moved included) is worth no words and no
-// push. Refused for anything else (recipe_changes_environments) it is a
+// push. Refused with no next move (validation unavailable) it waits for HQ,
+// never named a person's. Refused for anything else (recipe_changes_environments) it is a
 // person's: never pushed again, named in the pass's report. Clean and
 // unrefused, the change is left as it is.
 // witness: internal/tools/hq_recipe_judged.go | case open.Next.Mates(hq.NextDescribe): → case false:
+// witness: internal/tools/hq_recipe_judged.go | case open.Next == nil: → case false:
 func TestHQPass_RecipeChangeJudged(t *testing.T) {
 	requireGitForLab(t)
 	t.Parallel()
@@ -80,6 +82,9 @@ func TestHQPass_RecipeChangeJudged(t *testing.T) {
 		{name: "head_moved", mergeability: hq.MergeClean, verdict: "head_moved", next: waitCore},
 		{name: "files_past_bound", mergeability: hq.MergeClean, verdict: "files_past_bound", next: &hq.ChangeNext{Who: hq.NextWho{Mate: true, Group: "mate"}, Move: hq.NextDescribe},
 			wantLine: []string{"change #1", "files_past_bound", "HQ asks this Mate to repair it on its branch", "describe it again"}, wantAgain: []string{"files_past_bound"},
+			wantNot: []string{"a person"}},
+		{name: "recipe_validation_unavailable", mergeability: hq.MergeClean, verdict: "recipe_validation_unavailable",
+			wantLine: []string{"HQ has not judged the setup change #1", "recipe_validation_unavailable", "it waits for HQ"}, wantAgain: []string{"it waits for HQ"},
 			wantNot: []string{"a person"}},
 		{name: "recipe_changes_environments", mergeability: hq.MergeClean, verdict: "recipe_changes_environments", next: &hq.ChangeNext{Who: hq.NextWho{People: []string{"alice"}}, Move: "merge"},
 			wantLine:  []string{"change #1", "recipe_changes_environments", "how Stage or Production is built", "a person with production rights", "on the project's page", "Changes how"},
@@ -137,7 +142,7 @@ func TestHQPass_RecipeChangeJudged(t *testing.T) {
 // each service, its repository and the setup, the change carrying it when HQ
 // names one, and its only ways out — the setup reaching main, or a person
 // closing it — never taking the service out of the tier.
-// witness: internal/tools/hq_recipe_judged.go | 	if side := open.Standing.Change; side != nil && side.Kind == hq.StandingMergeWaits && side.Reason == "setup" && side.With != nil { → 	if side := open.Standing.Change; side != nil && false {
+// witness: internal/hq/changes.go | if side := s.Change; side != nil && side.Kind == StandingMergeWaits && side.Reason == "setup" && side.With != nil { → if side := s.Change; side != nil && false {
 func TestRecipeSetupWaitLine_RPWaitLine_NamesWhatItWaitsForAndWhatIfItNeverLands(t *testing.T) {
 	t.Parallel()
 	eight := 8

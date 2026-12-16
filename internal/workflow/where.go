@@ -44,6 +44,12 @@ const EditRecipeWaits = "recipe change waits for HQ"
 // for something the Mate repairs, or asks a person.
 const EditRecipeJudging = "recipe change being judged"
 
+// EditRecipeWaitsSetup is a step whose recipe change Core holds until a setup
+// its tiers build reaches its repository's main (HQ's next move wait-setup):
+// handed over to Core, which lands it by itself then, and nothing in it waits
+// on the agent.
+const EditRecipeWaitsSetup = "recipe change waits for a setup"
+
 const editRepairConflict = "repair conflict"
 const editRepairPreview = "repair failed Preview"
 const editDescribe = "describe change"
@@ -127,6 +133,11 @@ type EditChange struct {
 	Validation string
 	Verdict    string
 	Next       *hq.ChangeNext
+	// Unbuilt and SetupCarrier are, on a recipe change waiting for a setup,
+	// the builds HQ names whose setup main lacks and the open change HQ
+	// names as carrying it (0 for none): none where the read holds none.
+	Unbuilt      []hq.RecipeBuild
+	SetupCarrier int
 }
 
 // EditStep is the next action and the copy that needs it.
@@ -243,9 +254,10 @@ func PlanEdit(copies []EditCopy, change *EditChange, fresh, beforeEdit bool) Edi
 // standing): the Mate's merge-main or a conflict the checkout sees is the
 // Mate's to repair now, the Mate's describe is a refusal to fix on the
 // branch, wait-core is Core still judging the head; with no move, a head HQ
-// could not validate waits for HQ. Any other is handed over, for Core to land
-// or a person to merge. Reason carries the findings or the refusal the step
-// names.
+// could not validate waits for HQ, and wait-setup is Core holding it until
+// the setup it builds is on main. Any other is handed over, its words chosen
+// from HQ's next move. Reason carries the findings, the refusal or the setup
+// wait the step names.
 func planRecipeEdit(copyName string, change *EditChange, beforeEdit bool) EditStep {
 	step := EditStep{Copy: copyName, Branch: change.Branch, Head: change.Head, Number: change.Number}
 	refused := ""
@@ -268,8 +280,31 @@ func planRecipeEdit(copyName string, change *EditChange, beforeEdit bool) EditSt
 	case change.Next.Waits(hq.NextWaitCore):
 		step.Action = EditRecipeJudging
 		return step
+	case change.Next.Waits(hq.NextWaitSetup):
+		step.Action, step.Reason = EditRecipeWaitsSetup, RecipeSetupWait(change.Unbuilt, change.SetupCarrier)
+		return step
 	}
 	return EditStep{Action: EditHandedOver, Head: change.Head, Number: change.Number, Reason: change.Verdict}
+}
+
+// RecipeSetupWait is what a recipe change Core holds for a setup waits for,
+// as HQ names it: each build whose setup main of its repository lacks (the
+// wait in general where HQ names none), that Core lands it by itself once the
+// setup is on main, and the open change carrying it where HQ names one.
+func RecipeSetupWait(unbuilt []hq.RecipeBuild, carrier int) string {
+	waits := "a service its tiers build uses a setup main of its repository does not declare yet"
+	if len(unbuilt) > 0 {
+		builds := make([]string, 0, len(unbuilt))
+		for _, b := range unbuilt {
+			builds = append(builds, fmt.Sprintf("%q builds setup %q, which main of %q does not declare yet", b.Host, b.Setup, b.Repo))
+		}
+		waits = strings.Join(builds, "; ")
+	}
+	words := waits + ". Core lands it by itself once that setup is on main"
+	if carrier > 0 {
+		words += fmt.Sprintf(": change #%d carries it, and this one lands once #%d is merged", carrier, carrier)
+	}
+	return words
 }
 
 // recipeFindingWords names HQ's findings as HQ gives them: where, what, and
@@ -367,7 +402,7 @@ func handoverStep(classic *WhereCopy, occupied EditStep) (EditStep, bool) {
 		}
 	case classic.Step == nil:
 		return EditStep{Action: EditUnknown, Reason: "checkout " + classic.Name + " handover has not been checked"}, false
-	case classic.Step.Action != EditHandedOver && classic.Step.Action != EditAccepting && classic.Step.Action != EditChecking && classic.Step.Action != EditRecipeWaits && classic.Step.Action != EditRecipeJudging && !classic.Step.ReadyToSwitch:
+	case classic.Step.Action != EditHandedOver && classic.Step.Action != EditAccepting && classic.Step.Action != EditChecking && classic.Step.Action != EditRecipeWaits && classic.Step.Action != EditRecipeJudging && classic.Step.Action != EditRecipeWaitsSetup && !classic.Step.ReadyToSwitch:
 		return occupied, false
 	}
 	return EditStep{}, true
@@ -401,6 +436,9 @@ func (step EditStep) Words() string {
 	}
 	if step.Action == EditRecipeJudging {
 		return fmt.Sprintf("Core has still to judge change #%d at %s. It lands it on main by itself, or HQ tells you here what to repair, or asks a person to merge it. Nothing in it is yours to do now. End your turn", step.Number, ShortEditHead(step.Head))
+	}
+	if step.Action == EditRecipeWaitsSetup {
+		return fmt.Sprintf("Core has not landed change #%d at %s: %s. Nothing in it is yours to do now; Mate shows when it lands. End your turn", step.Number, ShortEditHead(step.Head), step.Reason)
 	}
 	if step.Action == editRefreshRecipe {
 		return fmt.Sprintf("before editing change #%d, fetch origin and merge origin/main into its branch in %s", step.Number, step.Copy)

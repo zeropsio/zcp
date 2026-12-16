@@ -4,13 +4,13 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"strings"
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/schema"
+	"github.com/zeropsio/zcp/internal/workflow"
 )
 
 // Core lands the Mate's setup change in the recipe repository by itself,
@@ -33,6 +33,8 @@ import (
 //     as HQ names them (hq.MateChange.Unbuilt), and that it waits for ever if
 //     that setup never reaches main;
 //   - one Core still judges (next: wait-core) is worth no words;
+//   - a refusal with no next move waits for HQ, which could not read or
+//     validate its head: zcp pushes nothing for it, and the pass says so;
 //   - any other refusal is a person's to land or close: zcp pushes nothing
 //     for it, and the pass names it.
 
@@ -94,6 +96,9 @@ func recipeChangeTurn(ctx context.Context, client platform.Client, httpClient op
 		return []string{recipeSetupWaitLine(open, where)}
 	case open.Verdict == "" || open.Next.Waits(hq.NextWaitCore):
 		return nil
+	case open.Next == nil:
+		// HQ names no move: it could not read or validate the change's head.
+		return []string{fmt.Sprintf("HQ has not judged the setup change #%d (%s): %s — it waits for HQ, which names who acts once it reads the change; zcp pushes nothing more for it", open.Number, where, open.Verdict)}
 	case open.Verdict == recipeVerdictChangesEnvironments:
 		return []string{fmt.Sprintf("Core did not land the setup change #%d (%s): %s — %s; zcp pushes nothing more for it", open.Number, where, open.Verdict, recipeHeldForPerson)}
 	}
@@ -108,18 +113,6 @@ func recipeChangeTurn(ctx context.Context, client platform.Client, httpClient op
 // Taking the service out of the tier is none: the next pass proposes the
 // part again, and the Mate's other recipe proposals wait behind this one.
 func recipeSetupWaitLine(open *hq.MateChange, where string) string {
-	waits := "a service its tiers build uses a setup main of its repository does not declare yet"
-	if len(open.Unbuilt) > 0 {
-		builds := make([]string, 0, len(open.Unbuilt))
-		for _, b := range open.Unbuilt {
-			builds = append(builds, fmt.Sprintf("%q builds setup %q, which main of %q does not declare yet", b.Host, b.Setup, b.Repo))
-		}
-		waits = strings.Join(builds, "; ")
-	}
-	carrier := ""
-	if side := open.Standing.Change; side != nil && side.Kind == hq.StandingMergeWaits && side.Reason == "setup" && side.With != nil {
-		carrier = fmt.Sprintf(": change #%d carries it, and this one lands once #%d is merged", *side.With, *side.With)
-	}
-	return fmt.Sprintf("Core has not landed the setup change #%d (%s): %s. Core lands it by itself once that setup is on main%s; zcp pushes nothing more for it, and the Mate's other setup proposals wait behind it. It leaves the wait only when the setup reaches main — the code change carrying it merged, or the setup committed to that repository's main — or when a person closes this change in HQ",
-		open.Number, where, waits, carrier)
+	return fmt.Sprintf("Core has not landed the setup change #%d (%s): %s; zcp pushes nothing more for it, and the Mate's other setup proposals wait behind it. It leaves the wait only when the setup reaches main — the code change carrying it merged, or the setup committed to that repository's main — or when a person closes this change in HQ",
+		open.Number, where, workflow.RecipeSetupWait(open.Unbuilt, open.Standing.SetupCarrier()))
 }
