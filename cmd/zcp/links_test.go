@@ -85,6 +85,15 @@ func TestLinksCmd_LCWrite_WritesOnlyTheCheckoutsFile(t *testing.T) {
 			t.Fatalf("%v: exit %d (%s), file:\n%s\nwant exit %d, file:\n%s", s.args, code, out, read(), s.code, want)
 		}
 	}
+	// A page set without --stated leaves the person's statement behind and says so.
+	if code, out := run("set", "page", "shop", "store", "--label", "Shop", "--stated", "Call it Shop"); code != 0 {
+		t.Fatalf("stated set: exit %d (%s)", code, out)
+	}
+	if code, out := run("set", "page", "shop", "store", "--path", "/shop"); code != 0 || !strings.Contains(out, "STATED") || strings.Contains(read(), "Call it Shop") {
+		t.Errorf("set without --stated on a stated page: exit %d (%s), file:\n%s", code, out, read())
+	}
+	want = read()
+
 	// A slot written twice by hand is one line again after set, even with the values it held.
 	twice := want + `{"service":"web","usual":"none"}
 `
@@ -149,5 +158,24 @@ func TestLinksCmd_LCMerge_NamesAUsualPageACleanGitMergeRemoved(t *testing.T) {
 	code := runLinksCmd([]string{"merge"}, &out, &errOut, root, time.Now())
 	if code != 1 || !strings.Contains(out.String(), "names no page api") {
 		t.Errorf("merge after a clean Git merge left a usual page removed: exit %d, %s%s", code, out.String(), errOut.String())
+	}
+
+	// Git applied the page's removal on its own and conflicts only on the name: the result is asked too.
+	mixed := `<<<<<<< ours
+{"service":"app","name":"Obchod"}
+||||||| base
+{"service":"app","name":"Shop"}
+=======
+{"service":"app","name":"Store"}
+>>>>>>> theirs
+` + merged
+	if err := os.WriteFile(file, []byte(mixed), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	errOut.Reset()
+	code = runLinksCmd([]string{"merge"}, &out, &errOut, root, time.Now())
+	if code != 1 || !strings.Contains(out.String(), "names no page api") {
+		t.Errorf("merge of a conflict beside a usual page Git removed: exit %d, %s%s", code, out.String(), errOut.String())
 	}
 }

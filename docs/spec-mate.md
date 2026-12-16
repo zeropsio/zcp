@@ -3132,11 +3132,16 @@ around the current folder) and commits nothing:
 | `show [<service>] [--json]` | the answer per service; `--json` prints `{service: answer}` |
 | `check` | the file's problems; exit 1 when it has any |
 | `set page\|usual\|name …`, `drop page\|usual\|name …` | one slot written or removed (every line it held), the file rewritten sorted; a page keeps the fields not given; `set usual <service> --nowhere` writes `null`; `--stated "<say>"` marks the choice a person's, dated today in UTC. Refused: a usual page the service lacks, dropping the page a usual choice names, and any edit of a file with an unreadable line, which stays as it is. Dropping the last line leaves the file empty |
-| `merge` | resolves Git's conflict in the file from its diff3 hunks (`git checkout --conflict=diff3` writes them): edits of different slots and of different fields of one page unite (a field two agents changed keeps ours); a newly stated line is taken whole, since a statement belongs to the values it was made with; two stated choices that differ are a question while ours stays; a page the usual choice opens stays and is a question when the other side removed it. After a merge Git made on its own, it names the file's problems (exit 1) |
+| `merge` | resolves Git's conflict in the file from its diff3 hunks (`git checkout --conflict=diff3` writes them): edits of different slots and of different fields of one page unite (a field two agents changed keeps ours). A newly stated line (it carries a statement and its stated values differ from the base) stays exactly as the person stated it, and the other side's change to it is a question, never applied or dropped silently; two stated choices that differ are a question while ours stays; a page the usual choice opens stays and is a question when the other side removed it. Every merge result, Git's own included, then goes through the same check: a usual choice naming no page, or a slot held twice, is a question for the person (exit 1) |
 
 Each write prints the changes slot by slot and marks with `STATED` every change that touched a
 person's choice. Writes in one checkout run one at a time (a lock on its `.zcp` folder from read to
-rename); another waits up to 5 s, then refuses and asks to be run again.
+rename); another waits up to 5 s, then refuses and asks to be run again. Writes need that lock, so on
+Windows only `show` and `check` run; writes run in a Mate's Linux container. A `set` without
+`--stated` on a stated line removes the statement: it belongs to the values the person confirmed.
+
+A merge Git makes on its own can leave a usual choice whose page the other side removed. Readers
+take it as no choice, never as an error; `zcp links check` (and `merge`) names it for the person.
 
 ### 2.9 Updates in the product — one reader, one verb
 

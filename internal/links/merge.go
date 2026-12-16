@@ -213,16 +213,17 @@ func mergeSlot(b, o, t *Line) (*Line, *Question) {
 		}
 		return nil, nil
 	}
-	// A statement belongs to the values it was made with, so a newly stated line is taken whole:
-	// the other side's finding yields to it, and two differing statements are a question.
+	// A newly stated line stays exactly as the person stated it: which fields their statement
+	// covers is unknown, so the other side's change to that line is asked, never applied or
+	// dropped silently; two differing statements are a question too.
 	oStated, tStated := newlyStated(b, o), newlyStated(b, t)
 	switch {
 	case oStated && tStated:
 		return o, &Question{Ours: o, Theirs: t, Kept: o, Why: "people stated two different choices"}
 	case oStated:
-		return o, nil
+		return o, &Question{Ours: o, Theirs: t, Kept: o, Why: "the other side changed what a person stated"}
 	case tStated:
-		return t, nil
+		return t, &Question{Ours: o, Theirs: t, Kept: t, Why: "our side changed what a person stated"}
 	}
 	return mergeFields(b, o, t), nil
 }
@@ -234,12 +235,10 @@ func same(a, b *Line) bool {
 	return encode(*a) == encode(*b)
 }
 
-// newlyStated reports whether x carries a person's choice its base did not.
+// newlyStated reports whether x is a person's choice its base was not: it carries a statement
+// and its stated values differ from the base's (same words on new values are a new choice).
 func newlyStated(b, x *Line) bool {
-	if x.Stated == nil {
-		return false
-	}
-	return b == nil || b.Stated == nil || *b.Stated != *x.Stated
+	return x.Stated != nil && !same(b, x)
 }
 
 // field is one part of a line a merge or a difference compares on its own.

@@ -149,6 +149,10 @@ func Parse(data []byte) File {
 	return f
 }
 
+// Check names the problems of lines taken together: slots stated twice and usual choices naming
+// no page. Every merge result goes through it, whichever side merged.
+func Check(lines []Line) []Problem { return fileProblems(lines) }
+
 // fileProblems names slots stated twice and usual choices naming no page.
 func fileProblems(lines []Line) []Problem {
 	var out []Problem
@@ -374,13 +378,16 @@ func validPath(p string) error {
 	// A fragment carries parameters before a "?" too (an OAuth return reads #access_token=…).
 	pairs := strings.Split(u.RawQuery, "&")
 	pairs = append(pairs, strings.FieldsFunc(u.Fragment, func(r rune) bool { return r == '?' || r == '&' })...)
-	for _, pair := range pairs {
-		name, _, _ := strings.Cut(pair, "=")
+	for i, pair := range pairs {
+		name, _, isParam := strings.Cut(pair, "=")
+		if i >= len(strings.Split(u.RawQuery, "&")) && !isParam {
+			continue // a fragment piece with no "=" is an anchor, not a parameter
+		}
 		if decoded, err := url.QueryUnescape(name); err == nil {
 			name = decoded
 		}
 		if slices.Contains(secretNames, strings.ReplaceAll(strings.ToLower(name), "-", "_")) {
-			return fmt.Errorf("path %q carries a credential (%s)", p, name)
+			return fmt.Errorf("the path carries a credential in its %s parameter; record the page without it", name)
 		}
 	}
 	return nil

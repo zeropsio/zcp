@@ -33,6 +33,12 @@ const (
 	linksKindUsual = "usual"
 )
 
+// linksFlagJSON asks show for its JSON answer.
+const linksFlagJSON = "json"
+
+// linksFlagNowhere sets the usual choice to open nowhere.
+const linksFlagNowhere = "nowhere"
+
 // linksValueFlags are the flags that take a value; --json and --nowhere take none.
 var linksValueFlags = map[string]bool{"repo": true, "path": true, "label": true, "purpose": true, "port": true, "server": true, "stated": true}
 
@@ -110,7 +116,7 @@ func splitLinksArgs(args []string) ([]string, map[string]string, error) {
 			continue
 		}
 		name, value, inline := strings.Cut(strings.TrimPrefix(a, "--"), "=")
-		if (name == "json" || name == "nowhere") && !inline {
+		if (name == linksFlagJSON || name == linksFlagNowhere) && !inline {
 			flags[name] = "true"
 			continue
 		}
@@ -157,7 +163,7 @@ func linksShow(f links.File, args []string, flags map[string]string, stdout, std
 	for _, s := range services {
 		answers[s] = links.Project(f, s)
 	}
-	if flags["json"] != "" {
+	if flags[linksFlagJSON] != "" {
 		data, err := json.Marshal(answers)
 		if err != nil {
 			fmt.Fprintln(stderr, "links:", err)
@@ -223,7 +229,7 @@ func linksEdit(lines []links.Line, pos []string, flags map[string]string, now ti
 			return nil, err
 		}
 	case linksKindUsual:
-		nowhere := flags["nowhere"] != ""
+		nowhere := flags[linksFlagNowhere] != ""
 		if valid := len(pos) == 4 && !nowhere || len(pos) == 3 && nowhere; !valid {
 			return nil, errors.New("set usual takes <service> <key>, or <service> --nowhere")
 		}
@@ -239,9 +245,14 @@ func linksEdit(lines []links.Line, pos []string, flags map[string]string, now ti
 		}
 		line.Name = pos[3]
 	}
+	for name := range flags {
+		if kind == linksKindPage && (name == linksFlagNowhere || name == linksFlagJSON) {
+			return nil, fmt.Errorf("--%s is not for set page", name)
+		}
+	}
 	if kind != linksKindPage {
 		for name := range flags {
-			if name != "stated" && name != "repo" && (name != "nowhere" || kind != linksKindUsual) {
+			if name != "stated" && name != "repo" && (name != linksFlagNowhere || kind != linksKindUsual) {
 				return nil, fmt.Errorf("--%s is for set page", name)
 			}
 		}
@@ -253,7 +264,8 @@ func linksEdit(lines []links.Line, pos []string, flags map[string]string, now ti
 }
 
 // linksPage starts a set page from the page as the file holds it, so flags not given keep their
-// values; a new page opens / as an app.
+// values; a new page opens / as an app. A statement belongs to the values a person confirmed, so
+// a set without --stated removes the one the page carried (and its change prints STATED).
 func linksPage(lines []links.Line, slot links.Slot, stated *links.Stated) links.Line {
 	line := links.Line{Service: slot.Service, Kind: links.KindPage, Key: slot.Key, Purpose: "app", Path: "/"}
 	for _, l := range lines {
@@ -262,9 +274,7 @@ func linksPage(lines []links.Line, slot links.Slot, stated *links.Stated) links.
 			break
 		}
 	}
-	if stated != nil {
-		line.Stated = stated
-	}
+	line.Stated = stated
 	return line
 }
 
@@ -377,12 +387,22 @@ func linksMerge(file string, data []byte, stdout, stderr io.Writer) int {
 	for _, c := range links.Diff(sides[1].Lines, merged) {
 		fmt.Fprintln(stdout, "  "+c.String())
 	}
+	problems := links.Check(merged)
 	for _, q := range questions {
 		fmt.Fprintln(stdout, "ask: "+q.String())
 	}
+	for _, p := range problems {
+		fmt.Fprintln(stdout, "ask: "+p.Text+"; ask the person, then fix it with zcp links set or drop")
+	}
 	fmt.Fprintln(stdout, "Mark it resolved with git add "+links.Path+".")
+	if len(problems) > 0 {
+		return 1
+	}
 	return 0
 }
+
+// errLinksWritesNeedLinux refuses a write where no lock serialises writers (Windows).
+var errLinksWritesNeedLinux = errors.New("zcp links writes run in a Mate's Linux container; here show and check work")
 
 // linksLockWait bounds how long a write waits for another in the same checkout.
 const linksLockWait = 5 * time.Second
@@ -401,6 +421,10 @@ func lockLinks(root string, wait time.Duration) (func(), error) {
 	deadline := time.Now().Add(wait)
 	for {
 		ok, err := tryLockLinksDir(f)
+		if errors.Is(err, errLinksWritesNeedLinux) {
+			f.Close()
+			return nil, err
+		}
 		if err != nil {
 			f.Close()
 			return nil, fmt.Errorf("lock %s: %w", dir, err)

@@ -4,6 +4,6 @@
 - LK-DUPLICATE — Two lines for one choice of a service make it a conflict: neither line is chosen and the service has no usual page, so its other pages stand equal.
 - LK-USUAL — A service that opens nowhere, one with no usual choice and one the file never names stay three different answers.
 - LK-CANONICAL — The file is written sorted by service, kind and key with its fields in one order, and writing a written file again changes nothing.
-- LK-MERGE — A merge of two edits unites independent edits, lets an agent's finding yield to a person's newly stated choice and asks the person when two stated choices differ or a usual page was removed, keeping ours meanwhile.
+- LK-MERGE — A merge of two edits unites independent edits, keeps a person's newly stated line exactly as stated and asks about the other side's change to it, asks when two stated choices differ (keeping ours) and keeps the page a usual choice opens, asking, when the other side removed it.
 - LK-DIFF — A difference names each page added, removed, moved or relabelled and the usual choice changed, marking every one that touches a person's stated choice.
 - LK-GITMERGE — The page files Git merged or left in conflict are split back into their three sides and merged to the recorded result.

@@ -44,10 +44,16 @@ func TestValidate_LKPath_KeepsAPageOnItsOwnOrigin(t *testing.T) {
 		{"/#/cb?jwt=abc", false},
 		{"/#access_token=abc&state=x", false},
 		{"/#state=x&id-token=abc", false},
+		{"/account#password", true},
+		{"/docs#auth", true},
 	} {
 		l := Line{Service: "app", Kind: KindPage, Key: "home", Purpose: "app", Path: tt.path}
-		if err := Validate(l); (err == nil) != tt.ok {
+		err := Validate(l)
+		if (err == nil) != tt.ok {
 			t.Errorf("path %q: accepted %v, want %v (%v)", tt.path, err == nil, tt.ok, err)
+		}
+		if err != nil && strings.Contains(err.Error(), "abc") {
+			t.Errorf("path %q: the refusal repeats the secret: %v", tt.path, err)
 		}
 	}
 }
@@ -166,6 +172,26 @@ func TestMerge3_LKMerge_UnitesEditsAndAsksRivalStatedChoices(t *testing.T) {
 			ours:   strings.Replace(base, `"path":"/api"`, `"path":"/v1"`, 1),
 			theirs: strings.Replace(base, `"path":"/api"}`, `"path":"/v2","stated":{"on":"2026-12-16","say":"API at v2"}}`, 1),
 			want:   strings.Replace(base, `"path":"/api"}`, `"path":"/v2","stated":{"on":"2026-12-16","say":"API at v2"}}`, 1),
+			asks:   []Slot{{Service: "app", Kind: KindPage, Key: "api"}},
+			kept:   "theirs",
+		},
+		{
+			name:   "the same words stated on two different paths are two choices: ask, keep ours",
+			base:   strings.Replace(base, `"path":"/api"}`, `"path":"/api","stated":{"on":"2026-12-16","say":"Use current API docs"}}`, 1),
+			ours:   strings.Replace(base, `"path":"/api"}`, `"path":"/v2","stated":{"on":"2026-12-16","say":"Use current API docs"}}`, 1),
+			theirs: strings.Replace(base, `"path":"/api"}`, `"path":"/v3","stated":{"on":"2026-12-16","say":"Preview docs"}}`, 1),
+			want:   strings.Replace(base, `"path":"/api"}`, `"path":"/v2","stated":{"on":"2026-12-16","say":"Use current API docs"}}`, 1),
+			asks:   []Slot{{Service: "app", Kind: KindPage, Key: "api"}},
+			kept:   "ours",
+		},
+		{
+			name:   "a stated label and an agent's path correction: the stated line stays, the path is asked",
+			base:   base,
+			ours:   strings.Replace(base, `"label":"API","purpose":"api","path":"/api"}`, `"label":"REST","purpose":"api","path":"/api","stated":{"on":"2026-12-16","say":"Call it REST"}}`, 1),
+			theirs: strings.Replace(base, `"path":"/api"`, `"path":"/v2"`, 1),
+			want:   strings.Replace(base, `"label":"API","purpose":"api","path":"/api"}`, `"label":"REST","purpose":"api","path":"/api","stated":{"on":"2026-12-16","say":"Call it REST"}}`, 1),
+			asks:   []Slot{{Service: "app", Kind: KindPage, Key: "api"}},
+			kept:   "ours",
 		},
 		{
 			name: "two Drafts add different pages at the same spot: both, no question",
@@ -237,6 +263,8 @@ func TestMerge3_LKMerge_UnitesEditsAndAsksRivalStatedChoices(t *testing.T) {
 			ours:   strings.Replace(base, `"usual":"guestbook"}`, `"usual":"api"}`, 1),
 			theirs: strings.Replace(base, `"usual":"guestbook"}`, `"usual":"guestbook","stated":{"on":"2026-12-16","say":"Guestbook first"}}`, 1),
 			want:   strings.Replace(base, `"usual":"guestbook"}`, `"usual":"guestbook","stated":{"on":"2026-12-16","say":"Guestbook first"}}`, 1),
+			asks:   []Slot{{Service: "app", Kind: KindUsual}},
+			kept:   "theirs",
 		},
 		{
 			name:   "a field two agents changed keeps ours and the other side's other fields stay",
