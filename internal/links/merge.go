@@ -1,0 +1,268 @@
+package links
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+)
+
+type marker int
+
+const (
+	markerNone marker = iota
+	markerOurs
+	markerBase
+	markerTheirs
+	markerEnd
+)
+
+func conflictMarker(line string) marker {
+	for _, m := range []struct {
+		prefix string
+		kind   marker
+	}{{"<<<<<<<", markerOurs}, {"|||||||", markerBase}, {"=======", markerTheirs}, {">>>>>>>", markerEnd}} {
+		if line == m.prefix || strings.HasPrefix(line, m.prefix+" ") {
+			return m.kind
+		}
+	}
+	return markerNone
+}
+
+// ErrNoBase is a conflicted file whose hunks do not carry the merge base, as Git writes them
+// unless asked for the diff3 style.
+var ErrNoBase = errors.New("the conflict carries no base")
+
+// SplitConflict takes a file Git left with diff3 conflict markers apart into the three files
+// it merged. found is false for a file with no conflict.
+func SplitConflict(data []byte) (base, ours, theirs []byte, found bool, err error) {
+	var b, o, t strings.Builder
+	state := markerNone
+	sawBase := false
+	for _, raw := range strings.SplitAfter(string(data), "\n") {
+		m := conflictMarker(strings.TrimRight(raw, "\r\n"))
+		switch {
+		case m == markerOurs && state == markerNone:
+			found, sawBase, state = true, false, markerOurs
+		case m == markerBase && state == markerOurs:
+			sawBase, state = true, markerBase
+		case m == markerTheirs && (state == markerOurs || state == markerBase):
+			if !sawBase {
+				return nil, nil, nil, true, ErrNoBase
+			}
+			state = markerTheirs
+		case m == markerEnd && state == markerTheirs:
+			state = markerNone
+		case m != markerNone:
+			return nil, nil, nil, true, errors.New("conflict markers out of order")
+		default:
+			switch state {
+			case markerNone:
+				b.WriteString(raw)
+				o.WriteString(raw)
+				t.WriteString(raw)
+			case markerOurs:
+				o.WriteString(raw)
+			case markerBase:
+				b.WriteString(raw)
+			case markerTheirs:
+				t.WriteString(raw)
+			case markerEnd:
+			}
+		}
+	}
+	if state != markerNone {
+		return nil, nil, nil, true, errors.New("a conflict hunk is not closed")
+	}
+	return []byte(b.String()), []byte(o.String()), []byte(t.String()), found, nil
+}
+
+// Question is a slot where the two sides chose differently and a person decides; the merge
+// kept Kept.
+type Question struct {
+	Slot   Slot
+	Ours   *Line
+	Theirs *Line
+	Kept   *Line
+	Why    string
+}
+
+func (q Question) String() string {
+	return fmt.Sprintf("%s: %s; ours %s, theirs %s; kept %s", q.Slot, q.Why, describe(q.Ours), describe(q.Theirs), side(q))
+}
+
+func side(q Question) string {
+	switch q.Kept {
+	case nil:
+		return "none"
+	case q.Ours:
+		return "ours"
+	default:
+		return "theirs"
+	}
+}
+
+func describe(l *Line) string {
+	if l == nil {
+		return "removed it"
+	}
+	var s string
+	switch l.Kind {
+	case KindName:
+		s = fmt.Sprintf("%q", l.Name)
+	case KindUsual:
+		s = "opens nowhere"
+		if l.Usual != "" {
+			s = "opens " + l.Usual
+		}
+	case KindPage:
+		s = l.Path
+		if l.Port != 0 {
+			s = fmt.Sprintf("%s on %d", s, l.Port)
+		}
+		if l.Label != "" {
+			s = fmt.Sprintf("%q %s", l.Label, s)
+		}
+	}
+	if l.Stated != nil {
+		s += fmt.Sprintf(" (stated %s %q)", l.Stated.On, l.Stated.Say)
+	}
+	return s
+}
+
+// Merge3 merges two edits of a page file by slot over their base: edits of different slots and
+// of different fields of one page unite, an agent's finding yields to a person's newly stated
+// choice, and two newly stated choices that differ are questions; while a question waits, ours
+// stays. A usual choice whose page the merge removed is a question too.
+func Merge3(base, ours, theirs []Line) ([]Line, []Question) {
+	b, o, t := group(base), group(ours), group(theirs)
+	all := map[Slot][]Line{}
+	for _, g := range []map[Slot][]Line{b, o, t} {
+		for s := range g {
+			all[s] = nil
+		}
+	}
+	var merged []Line
+	var questions []Question
+	for _, s := range sortedSlots(all) {
+		if len(b[s]) > 1 || len(o[s]) > 1 || len(t[s]) > 1 {
+			merged = append(merged, o[s]...)
+			questions = append(questions, Question{Slot: s, Ours: first(o[s]), Theirs: first(t[s]), Kept: first(o[s]), Why: "a side holds several lines"})
+			continue
+		}
+		l, q := mergeSlot(first(b[s]), first(o[s]), first(t[s]))
+		if l != nil {
+			merged = append(merged, *l)
+		}
+		if q != nil {
+			q.Slot = s
+			questions = append(questions, *q)
+		}
+	}
+	pages := group(merged)
+	for _, l := range merged {
+		if l.Kind != KindUsual || l.Usual == "" {
+			continue
+		}
+		if _, ok := pages[Slot{Service: l.Service, Kind: KindPage, Key: l.Usual}]; !ok {
+			kept := l
+			questions = append(questions, Question{Slot: l.Slot(), Ours: first(o[l.Slot()]), Theirs: first(t[l.Slot()]), Kept: &kept,
+				Why: "it opens page " + l.Usual + ", which the other side removed"})
+		}
+	}
+	return merged, questions
+}
+
+func first(ls []Line) *Line {
+	if len(ls) == 0 {
+		return nil
+	}
+	return &ls[0]
+}
+
+func mergeSlot(b, o, t *Line) (*Line, *Question) {
+	switch {
+	case same(o, t), same(t, b):
+		return o, nil
+	case same(o, b):
+		return t, nil
+	case o == nil || t == nil:
+		kept := o
+		if kept == nil {
+			kept = t
+		}
+		if newlyStated(b, kept) {
+			return kept, &Question{Ours: o, Theirs: t, Kept: kept, Why: "one side removed what a person stated on the other"}
+		}
+		return nil, nil
+	}
+	if l, ok := mergeFields(b, o, t); ok {
+		return l, nil
+	}
+	oStated, tStated := newlyStated(b, o), newlyStated(b, t)
+	switch {
+	case oStated && tStated:
+		return o, &Question{Ours: o, Theirs: t, Kept: o, Why: "people stated two different choices"}
+	case tStated:
+		return t, nil
+	default:
+		return o, nil
+	}
+}
+
+func same(a, b *Line) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return encode(*a) == encode(*b)
+}
+
+// newlyStated reports whether x carries a person's choice its base did not.
+func newlyStated(b, x *Line) bool {
+	if x.Stated == nil {
+		return false
+	}
+	return b == nil || b.Stated == nil || *b.Stated != *x.Stated
+}
+
+// field is one part of a line a merge or a difference compares on its own.
+type field struct {
+	name string
+	get  func(Line) string
+	set  func(dst *Line, src Line)
+}
+
+var fields = []field{
+	{"name", func(l Line) string { return l.Name }, func(d *Line, s Line) { d.Name = s.Name }},
+	{"label", func(l Line) string { return l.Label }, func(d *Line, s Line) { d.Label = s.Label }},
+	{"purpose", func(l Line) string { return l.Purpose }, func(d *Line, s Line) { d.Purpose = s.Purpose }},
+	{"path", func(l Line) string { return l.Path }, func(d *Line, s Line) { d.Path = s.Path }},
+	{"port", func(l Line) string { return fmt.Sprintf("%d %s", l.Port, l.Server) }, func(d *Line, s Line) { d.Port, d.Server = s.Port, s.Server }},
+	{"usual", func(l Line) string { return l.Usual }, func(d *Line, s Line) { d.Usual = s.Usual }},
+	{"stated", func(l Line) string {
+		if l.Stated == nil {
+			return ""
+		}
+		return l.Stated.On + " " + l.Stated.Say
+	}, func(d *Line, s Line) { d.Stated = s.Stated }},
+}
+
+// mergeFields unites edits of different fields of one slot; ok is false when a field was
+// changed two ways.
+func mergeFields(b, o, t *Line) (*Line, bool) {
+	var base Line
+	if b != nil {
+		base = *b
+	}
+	out := *o
+	for _, f := range fields {
+		bv, ov, tv := f.get(base), f.get(*o), f.get(*t)
+		switch {
+		case ov == tv, tv == bv:
+		case ov == bv:
+			f.set(&out, *t)
+		default:
+			return nil, false
+		}
+	}
+	return &out, true
+}

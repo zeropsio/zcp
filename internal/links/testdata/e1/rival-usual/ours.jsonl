@@ -1,0 +1,3 @@
+{"service":"app","page":"api","label":"API","purpose":"api","path":"/api"}
+{"service":"app","page":"guestbook","label":"Guestbook","purpose":"app","path":"/"}
+{"service":"app","usual":"guestbook","stated":{"on":"2026-12-16","say":"Guestbook first"}}

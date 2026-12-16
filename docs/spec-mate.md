@@ -3064,6 +3064,76 @@ by a press.
 
 ---
 
+### 2.8g Pages — `.zcp/links.jsonl`
+
+A repository says which pages a person opens on each service it sets up in one optional file,
+`.zcp/links.jsonl` at its root. The file is the contract: zcp reads it in a checkout, HQ reads it at
+a commit with its own copy of these rules, and both answer the same thing for the same bytes. It
+holds no address: an origin is composed by the reader from live routing, and a page carries only
+its path.
+
+**Lines.** UTF-8 JSON Lines, LF, one fact per line, each a JSON object with exactly one of `name`,
+`page` or `usual`; an unknown field makes the line unreadable.
+
+| Line | Fields |
+|---|---|
+| name | `service`, `name`, `stated?` |
+| page | `service`, `page` (key), `label?`, `purpose`, `path`, `port?`, `server?`, `stated?` |
+| usual | `service`, `usual` (a page key of the service, or `null`: it opens nowhere), `stated?` |
+
+- `service` is the `zeropsSetup` the page belongs to. A service's pages are stated only in the
+  repository that owns its setup.
+- `name` is a short human name for an application's own service, in the language of the
+  people who use it ("Obchod"). A known tool or product keeps its own name (Mailpit, Adminer,
+  Grafana), never a translation.
+- A page key matches `^[a-z][a-z0-9-]{0,39}$` and never changes when the label, path, port or host
+  does: (repository, service, key) names a page everywhere.
+- `purpose` is `app`, `admin`, `tool` or `api`, for presentation only; it never ranks pages.
+- `path` starts with exactly one `/` (absent: `/`) and stays on the service's own origin: no
+  scheme, host, backslash, whitespace or control character, no `.` or `..` segment and no decoded
+  leading `//`; query and fragment are kept as written, and no query or fragment parameter is named
+  `token`, `access_token`, `id_token`, `refresh_token`, `api_key`, `apikey`, `secret`,
+  `client_secret`, `password`, `passwd`, `pwd`, `auth`, `jwt`, `session`, `sessionid`,
+  `signature`, `sig` or `x_amz_signature` (lower case, `-` read as `_`).
+- `port` (1–65535) is given only where the service has several HTTP listeners; `server` names the
+  dev server of that port where the dev port differs from the deployed one, and needs `port`.
+- `name`, `label` and `stated.say` are 1–255 characters on one line, no control character
+  and no `://`.
+- `stated` is `{"on": "YYYY-MM-DD", "say": "<instruction>"}`: a person made this choice, and
+  `say` is the instruction in words anyone may read ("Admin first"), never a person's name or the
+  chat's words. Absent: an agent's finding. An agent never changes or drops a stated line on its
+  own judgement.
+
+**Order.** Lines are sorted by service, then kind (`name`, `page`, `usual`), then key, with the
+fields in the order of the table. Sorting puts each choice on its own line, so Git's text merge
+conflicts where two edits chose differently for one slot and unites edits of different slots.
+
+**Answers.** For one service the file answers one of:
+
+| State | When | Pages |
+|---|---|---|
+| `undescribed` | no line names the service | none claimed; readers keep its plain address |
+| `described` | its lines | its pages; `usual` absent: the pages stand equal; `null`: it opens nowhere |
+| `conflict` | two lines share one (service, kind, key) | neither line is chosen, no usual choice; its other pages stand equal |
+| `unknown` | the file was not read, or the pages were left out for size | never drawn as undescribed or empty |
+
+A line that cannot be read is skipped and named as a problem; its siblings stand. A usual choice
+naming no page of its service counts as no choice. Reading the file never fails other work.
+
+**`zcp links`.** The agent edits the file only through this command, which writes
+`<checkout>/.zcp/links.jsonl` and nothing else (the checkout is `--repo` or the Git checkout
+around the current folder) and commits nothing:
+
+| Verb | Effect |
+|---|---|
+| `show [<service>] [--json]` | the answer per service; `--json` prints `{service: answer}` |
+| `check` | the file's problems; exit 1 when it has any |
+| `set page|usual|name …`, `drop page|usual|name …` | one slot written or removed, the file rewritten sorted; a page keeps the fields not given; `--stated "<say>"` marks the choice a person's, dated today in UTC. Refused: a usual page the service lacks, dropping the page a usual choice names, and any edit of a file with an unreadable line, which stays as it is |
+| `merge` | resolves Git's conflict in the file from its diff3 hunks (`git checkout --conflict=diff3` writes them): edits of different slots and of different fields of one page unite, an agent's finding yields to a newly stated choice, and two stated choices that differ, or a usual page the other side removed, are printed as questions to ask the person while ours stays |
+
+Each write prints the changes slot by slot and marks with `STATED` every change that touched a
+person's choice.
+
 ### 2.9 Updates in the product — one reader, one verb
 
 The web client knows **nothing about versions** except the floor it needs to sign in

@@ -1,0 +1,5 @@
+{"service":"app","page":"admin","label":"Admin","purpose":"admin","path":"/admin"}
+{"service":"app","page":"api","label":"API","purpose":"api","path":"/api"}
+{"service":"app","page":"guestbook","label":"Guestbook","purpose":"app","path":"/"}
+{"service":"app","page":"orders","label":"Orders","purpose":"admin","path":"/orders"}
+{"service":"app","usual":"guestbook"}

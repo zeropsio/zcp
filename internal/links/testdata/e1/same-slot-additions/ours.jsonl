@@ -1,0 +1,4 @@
+{"service":"app","page":"api","label":"API","purpose":"api","path":"/api"}
+{"service":"app","page":"docs","label":"Docs","purpose":"app","path":"/docs"}
+{"service":"app","page":"guestbook","label":"Guestbook","purpose":"app","path":"/"}
+{"service":"app","usual":"guestbook"}

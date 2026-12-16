@@ -1,0 +1,9 @@
+{"service":"app","page":"api","label":"API","purpose":"api","path":"/api"}
+<<<<<<< a
+{"service":"app","page":"docs","label":"Docs","purpose":"app","path":"/docs"}
+||||||| a7c9620
+=======
+{"service":"app","page":"faq","label":"FAQ","purpose":"app","path":"/faq"}
+>>>>>>> b
+{"service":"app","page":"guestbook","label":"Guestbook","purpose":"app","path":"/"}
+{"service":"app","usual":"guestbook"}
