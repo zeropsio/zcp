@@ -39,6 +39,10 @@ type AppEnvironments struct {
 type AppSource interface {
 	Environments(ctx context.Context) (AppEnvironments, error)
 	Services(ctx context.Context, projectID string) ([]platform.ServiceStack, error)
+	// VariableKeys are the names of the variables a place holds — the
+	// project's own (serviceID "") or a service's — never a value. An error
+	// is a read refused or cut short, which proves nothing about the names.
+	VariableKeys(ctx context.Context, projectID, serviceID string) ([]string, error)
 }
 
 // ProposeAppAction validates a change to the Mate's application's stage or

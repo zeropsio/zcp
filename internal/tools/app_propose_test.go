@@ -214,8 +214,10 @@ func TestRevealPropose_OverMCP_ProposesANameNeverAValue(t *testing.T) {
 			t.Errorf("proposal.%s = %v, want %v", key, doc.Proposal[key], want)
 		}
 	}
-	if doc.Note != ops.RevealNote || strings.Contains(text, `"value"`) {
-		t.Errorf("result %s, want the reveal's note and no value", text)
+	// HQ's observation reads no variable names, so the note says whether
+	// production holds the key could not be read.
+	if !strings.HasPrefix(doc.Note, ops.RevealNote) || !strings.Contains(doc.Note, "could not be read") || strings.Contains(text, `"value"`) {
+		t.Errorf("result %s, want the reveal's note saying the names were not read, and no value", text)
 	}
 	if got := asked(); !slices.Equal(got, []string{"environments", "status P_PROD"}) {
 		t.Errorf("observations = %v, want the environments, then production's status only", got)

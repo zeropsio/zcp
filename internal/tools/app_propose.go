@@ -291,6 +291,16 @@ func (a observedApp) Services(ctx context.Context, projectID string) ([]platform
 	return services, nil
 }
 
+// errVariablesUnread is why a place's variable names are not read: HQ's
+// observation answers no variables (zeropsio/mate-hq:spec/observe.md, the
+// typed projections omit env), so a reveal cannot tell whether stage or
+// production holds its key.
+var errVariablesUnread = errors.New("HQ's observation reads no variable names")
+
+func (a observedApp) VariableKeys(context.Context, string, string) ([]string, error) {
+	return nil, errVariablesUnread
+}
+
 // keyed is a client of the Mate's HQ under its project key, sending each
 // call once: what a proposal reads beside the observation.
 func (a observedApp) keyed() (hq.Client, error) {

@@ -22,10 +22,25 @@ type testApp struct {
 	cut      bool
 	services map[string][]platform.ServiceStack
 	read     []string
+	keys     map[string][]string
+	keysErr  error
 }
 
 func (a *testApp) Environments(context.Context) (AppEnvironments, error) {
 	return AppEnvironments{List: a.envs, Truncated: a.cut}, nil
+}
+
+// VariableKeys answers the names keys holds for the place — by service id,
+// else by project id — or keysErr, a read refused or cut short; a place keys
+// does not name holds none.
+func (a *testApp) VariableKeys(_ context.Context, projectID, serviceID string) ([]string, error) {
+	if a.keysErr != nil {
+		return nil, a.keysErr
+	}
+	if serviceID != "" {
+		return a.keys[serviceID], nil
+	}
+	return a.keys[projectID], nil
 }
 
 func (a *testApp) Services(_ context.Context, projectID string) ([]platform.ServiceStack, error) {

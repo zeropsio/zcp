@@ -68,7 +68,7 @@ func TestProposeReveal_Shape(t *testing.T) {
 
 // TestProposeReveal_ReadsOnlyWhatItNames: a reveal in this Mate reads nothing
 // through HQ; one in production reads production's services only when it
-// names a service.
+// names a service, beside the names of the variables it holds.
 func TestProposeReveal_ReadsOnlyWhatItNames(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -84,6 +84,7 @@ func TestProposeReveal_ReadsOnlyWhatItNames(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			app := revealTestApp()
+			app.keys["pProd"], app.keys["sDb"] = []string{"API_KEY"}, []string{"API_KEY"}
 			if _, err := ProposeReveal(context.Background(), app, fixedID, "pMate", tt.in); err != nil {
 				t.Fatal(err)
 			}
@@ -189,7 +190,42 @@ func (a *revealApp) Environments(ctx context.Context) (AppEnvironments, error) {
 func revealTestApp() *revealApp {
 	app := newTestApp()
 	app.services["pProd"] = append(app.services["pProd"], platform.ServiceStack{ID: "sDb", Name: "db", Status: platform.ReadServiceStatus("ACTIVE")})
+	app.keys = map[string][]string{"sDb": {"database_password"}, "pStage": {"STRIPE_SECRET_KEY"}, "pProd": {"STRIPE_SECRET_KEY"}}
 	return &revealApp{testApp: app}
+}
+
+// TestProposeReveal_ReadsThePlacesNames: a reveal reads the names of the
+// variables its place holds, never a value. A key the place holds — in any
+// case, as Zerops compares names — is offered; one it does not hold is
+// refused, naming the place and the key and where the value is added; names
+// that could not be read refuse nothing, and the note says so, never that
+// the value is there.
+// witness: internal/ops/reveal_proposal.go | 	if err == nil && !slices.ContainsFunc(keys, func(k string) bool { return strings.EqualFold(k, key) }) { → 	if false {
+func TestProposeReveal_ReadsThePlacesNames(t *testing.T) {
+	t.Parallel()
+	in := RevealInput{Environment: "production", Key: "ADMIN_PASSWORD", Label: "the shop admin's password", Reason: "to sign in to the admin"}
+
+	held := revealTestApp()
+	held.keys["pProd"] = []string{"admin_password"}
+	got, err := ProposeReveal(context.Background(), held, fixedID, "pMate", in)
+	if err != nil || got.Note != RevealNote {
+		t.Errorf("a key production holds: %+v, %v; want the card with the reveal's note alone", got, err)
+	}
+
+	_, err = ProposeReveal(context.Background(), revealTestApp(), fixedID, "pMate", in)
+	assertRevealRefusal(t, err, "Production holds no ADMIN_PASSWORD")
+	assertRevealRefusal(t, err, "release sheet")
+	stage := in
+	stage.Environment = "stage"
+	_, err = ProposeReveal(context.Background(), revealTestApp(), fixedID, "pMate", stage)
+	assertRevealRefusal(t, err, "vault")
+
+	unread := revealTestApp()
+	unread.keysErr = errors.New("cut short")
+	got, err = ProposeReveal(context.Background(), unread, fixedID, "pMate", in)
+	if err != nil || !strings.Contains(got.Note, "could not be read") || !strings.Contains(got.Note, "never tell the person it is there") {
+		t.Errorf("names unread: %+v, %v; want the card, its note saying whether the value is there could not be read", got, err)
+	}
 }
 
 // TestProposeReveal_LabelsInAnyScript: a label is words in any script (here

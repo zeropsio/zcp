@@ -116,11 +116,19 @@ func looksLikeValue(reason, key string) bool {
 	return false
 }
 
+// RevealUnreadNote follows a reveal's note where the place's variable names
+// could not be read: the card is offered, and nothing says the value is there.
+const RevealUnreadNote = " Whether %s holds %s could not be read, so the card may find nothing there: never tell the person it is there."
+
 // ProposeReveal checks a reveal against where its value lives and returns it
 // as an env.reveal proposal (docs/spec-mate.md §2.11). Nothing is read but the
-// place: the person's client reveals the value with their own access, only on
-// their screen, and the agent never holds it. A key or reason that carries a
-// value is refused before anything is read.
+// place and the names of the variables it holds, never a value: the person's
+// client reveals the value with their own access, only on their screen, and
+// the agent never holds it. A key the place's names do not hold (Zerops
+// compares names ignoring case) is refused, naming the place, the key and
+// where it is added; names that could not be read refuse nothing, and the
+// note says so. A key or reason that carries a value is refused before
+// anything is read.
 func ProposeReveal(ctx context.Context, src AppSource, newID func() string, mateProjectID string, in RevealInput) (*OrgProposalResult, error) {
 	key := strings.TrimSpace(in.Key)
 	// A key that is no name may hold its value: refused without repeating it.
@@ -184,6 +192,7 @@ func ProposeReveal(ctx context.Context, src AppSource, newID func() string, mate
 	}
 	p := &orgProject{Project: platform.Project{ID: env.ProjectID, Name: env.Name}}
 	var s *platform.ServiceStack
+	place, serviceID := env.Name, ""
 	if hostname != "" {
 		if p.Services, err = src.Services(ctx, env.ProjectID); err != nil {
 			return nil, fmt.Errorf("read the services of %s: %w", env.Name, err)
@@ -191,8 +200,26 @@ func ProposeReveal(ctx context.Context, src AppSource, newID func() string, mate
 		if s, err = appService(p, hostname); err != nil {
 			return nil, err
 		}
+		place, serviceID = fmt.Sprintf("%s of %s", s.Name, env.Name), s.ID
 	}
-	return revealResult(newID, reason, p, s, summary, params)
+	keys, err := src.VariableKeys(ctx, env.ProjectID, serviceID)
+	if err == nil && !slices.ContainsFunc(keys, func(k string) bool { return strings.EqualFold(k, key) }) {
+		return nil, invalid(fmt.Sprintf("%s holds no %s, so there is nothing to show", place, key), revealMissingHint(environment))
+	}
+	result, rerr := revealResult(newID, reason, p, s, summary, params)
+	if result != nil && err != nil {
+		result.Note += fmt.Sprintf(RevealUnreadNote, place, key)
+	}
+	return result, rerr
+}
+
+// revealMissingHint is the way to a value an environment lacks: production's
+// are added by the release sheet, Stage's from this Mate's vault.
+func revealMissingHint(environment string) string {
+	if environment == AppEnvironmentProduction {
+		return "Tell the person production lacks it: the release sheet adds production's missing values when they put the app live."
+	}
+	return "Tell the person Stage lacks it: Stage's values are added from this Mate's vault — ask for it with zerops_propose_env secret=true."
 }
 
 // revealResult is the proposal with the reveal's own note.
