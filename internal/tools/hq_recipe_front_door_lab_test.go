@@ -16,13 +16,29 @@ import (
 )
 
 // apiRuntime is a second part of the app as a person adds it to a group
-// tier: a runtime built from its own repository in HQ with a setup.
-const apiRuntime = "  - hostname: api\n    type: nodejs@22\n    buildFromGit: https://hq.example.invalid/git/org-1/app-1/api.git\n    zeropsSetup: prod\n"
+// tier: a runtime built from its own repository in HQ with a setup, public
+// where a tier opens it to the internet.
+func apiRuntime(public bool) string {
+	part := "  - hostname: api\n    type: nodejs@22\n    buildFromGit: https://hq.example.invalid/git/org-1/app-1/api.git\n    zeropsSetup: prod\n"
+	if public {
+		part += "    enableSubdomainAccess: true\n"
+	}
+	return part
+}
+
+// The lab apps a front door names a part of: the pair's part alone, beside
+// a worker, or beside a second public part.
+const (
+	labOnePart = iota
+	labWithWorker
+	labTwoPublic
+)
 
 // newFrontDoorLab is the recipe lab whose group's first recipe landed on
 // main — its Stage and Small Production run the pair's part as `app` — and,
-// with parts, whose group tiers run a second part, `api`, beside it.
-func newFrontDoorLab(t *testing.T, parts bool) *hqLab {
+// past labOnePart, whose group tiers open `app` to the internet and run a
+// second part, `api`, beside it: a worker, or public.
+func newFrontDoorLab(t *testing.T, app int) *hqLab {
 	t.Helper()
 	requireGitForLab(t)
 	lab := newRecipeLab(t)
@@ -31,11 +47,12 @@ func newFrontDoorLab(t *testing.T, parts bool) *hqLab {
 		t.Fatalf("the first recipe was not proposed: %+v", outcome)
 	}
 	lab.hq.mergeChange(hq.RecipeRepo, 1)
-	if parts {
+	if app != labOnePart {
 		main := lab.hq.recipeFiles("main")
 		edits := map[string]string{}
 		for _, path := range recipeGroupTierPaths() {
-			body := strings.TrimRight(main[path], "\n") + "\n" + apiRuntime
+			body := strings.Replace(main[path], "  - hostname: app\n", "  - hostname: app\n    enableSubdomainAccess: true\n", 1)
+			body = strings.TrimRight(body, "\n") + "\n" + apiRuntime(app == labTwoPublic)
 			if got := len(bundle.HeldRuntimes(body)); got != 2 {
 				t.Fatalf("%s holds %d runtimes with api added, want 2:\n%s", path, got, body)
 			}
@@ -75,12 +92,12 @@ func (l *hqLab) proposeFrontDoor(host string) (*hqFrontDoorAnswer, string) {
 // TestGroupRecipeFrontDoor_RPDoorPropose_ProposesTheFileOverMain: the agent
 // names the front door by its Mate's stage, and the Mate's change writes
 // front-door.yaml naming the part as the group tiers name it, over main,
-// and nothing else.
-// witness: internal/tools/hq_recipe_front_door.go | return map[string]string{hq.RecipeFrontDoorPath: hq.RecipeFrontDoor(name)}, nil → return map[string]string{hq.RecipeFrontDoorPath: hq.RecipeFrontDoor(host)}, nil
+// and nothing else; over a file a person wrote, only its hostname line.
+// witness: internal/tools/hq_recipe_front_door.go | return map[string]string{hq.RecipeFrontDoorPath: frontDoorFile(held, name)}, nil → return map[string]string{hq.RecipeFrontDoorPath: frontDoorFile(held, host)}, nil
 func TestGroupRecipeFrontDoor_RPDoorPropose_ProposesTheFileOverMain(t *testing.T) {
 	t.Parallel()
 	requireGitForLab(t)
-	lab := newFrontDoorLab(t, true)
+	lab := newFrontDoorLab(t, labTwoPublic)
 	main := lab.hq.recipeFiles("main")
 
 	answer, text := lab.proposeFrontDoor("appstage")
@@ -98,6 +115,15 @@ func TestGroupRecipeFrontDoor_RPDoorPropose_ProposesTheFileOverMain(t *testing.T
 	if !maps.Equal(proposed, main) {
 		t.Errorf("the proposal changes more than front-door.yaml: %v", added(main, proposed))
 	}
+	kept := newFrontDoorLab(t, labTwoPublic)
+	kept.hq.landOnMain(hq.RecipeRepo, map[string]string{hq.RecipeFrontDoorPath: "# a person's own words\nhostname: api\nnote: kept\n"})
+	kept.hq.nameFrontDoor("api")
+	if answer, text := kept.proposeFrontDoor("appstage"); answer == nil || answer.Change != 2 {
+		t.Fatalf("front door proposal over a person's file = %s, want change #2", text)
+	}
+	if got, want := kept.hq.recipeFiles(recipeBranch(2))[hq.RecipeFrontDoorPath], "# a person's own words\nhostname: app\nnote: kept\n"; got != want {
+		t.Errorf("front-door.yaml over a person's file = %q, want %q", got, want)
+	}
 }
 
 // TestGroupRecipeFrontDoor_RPDoorRefused_RefusesAHostNoGroupTierCarries: a
@@ -109,7 +135,7 @@ func TestGroupRecipeFrontDoor_RPDoorPropose_ProposesTheFileOverMain(t *testing.T
 func TestGroupRecipeFrontDoor_RPDoorRefused_RefusesAHostNoGroupTierCarries(t *testing.T) {
 	t.Parallel()
 	requireGitForLab(t)
-	lab := newFrontDoorLab(t, true)
+	lab := newFrontDoorLab(t, labTwoPublic)
 	for _, host := range []string{"db", "appdev", "shop"} {
 		answer, text := lab.proposeFrontDoor(host)
 		if answer != nil || !strings.Contains(text, "run no "+host) || !strings.Contains(text, "app, api") {
@@ -133,8 +159,9 @@ func TestGroupRecipeFrontDoor_RPDoorRefused_RefusesAHostNoGroupTierCarries(t *te
 func TestGroupRecipeFrontDoor_RPDoorAlready_AlreadyNamedProposesNothing(t *testing.T) {
 	t.Parallel()
 	requireGitForLab(t)
-	lab := newFrontDoorLab(t, true)
+	lab := newFrontDoorLab(t, labTwoPublic)
 	lab.hq.landOnMain(hq.RecipeRepo, map[string]string{hq.RecipeFrontDoorPath: "# a person's own words\nhostname: app\nnote: kept\n"})
+	lab.hq.nameFrontDoor("app")
 	answer, text := lab.proposeFrontDoor("app")
 	if answer == nil || answer.Change != 0 || !strings.Contains(answer.Message, "already the application's front door") {
 		t.Fatalf("frontDoor=app over main naming app = %s, want nothing proposed", text)
@@ -144,43 +171,53 @@ func TestGroupRecipeFrontDoor_RPDoorAlready_AlreadyNamedProposesNothing(t *testi
 	}
 }
 
-// TestGroupRecipePass_RPDoorPass_SeveralRuntimesNoFrontDoorSaysTheCall: a
-// recipe pass whose group tiers run several parts while main names none of
-// them as the front door — no file, or one naming a part they no longer
-// run — says so with the call; a front door they run, and an app of one
-// part, are told nothing.
+// TestGroupRecipePass_RPDoorPass_SeveralPublicPartsNoFrontDoorSaysTheCall: a
+// recipe pass whose group tiers open several parts to the internet while the
+// front door HQ read is none of their runtimes — none, or one naming a part
+// they no longer run — says the call; a front door they run, a storefront
+// beside a worker, an app of one part, and a pass while the Mate's own front
+// door proposal is open, are told nothing.
 // witness: internal/tools/hq_recipe.go | 	steer, err = recipeFrontDoorSteer(ctx, comp) → 	steer, err = "", nil
-func TestGroupRecipePass_RPDoorPass_SeveralRuntimesNoFrontDoorSaysTheCall(t *testing.T) {
+func TestGroupRecipePass_RPDoorPass_SeveralPublicPartsNoFrontDoorSaysTheCall(t *testing.T) {
 	t.Parallel()
 	requireGitForLab(t)
 	call := `frontDoor="<hostname>"`
 	tests := []struct {
 		name  string
-		parts bool
-		file  string
-		want  []string
+		app   int
+		named string
+		steer bool
 	}{
-		{name: "one part", parts: false},
-		{name: "several parts, no front door", parts: true, want: []string{"names no front door", "(app, api)", "ask the person", call}},
-		{name: "several parts, front door named", parts: true, file: "hostname: app\n"},
-		{name: "several parts, front door gone", parts: true, file: "hostname: shop\n", want: []string{"shop, is no part", "(app, api)", call}},
+		{name: "one part", app: labOnePart},
+		{name: "a storefront beside a worker", app: labWithWorker},
+		{name: "two public parts, no front door", app: labTwoPublic, steer: true},
+		{name: "two public parts, front door named", app: labTwoPublic, named: "app"},
+		{name: "two public parts, front door gone", app: labTwoPublic, named: "shop", steer: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			lab := newFrontDoorLab(t, tt.parts)
-			if tt.file != "" {
-				lab.hq.landOnMain(hq.RecipeRepo, map[string]string{hq.RecipeFrontDoorPath: tt.file})
-			}
-			line := lab.proposeRecipe(lab.mock).Line
-			if len(tt.want) == 0 && strings.Contains(line, "front door") {
-				t.Errorf("pass line = %q, want nothing of a front door", line)
-			}
-			for _, w := range tt.want {
-				if !strings.Contains(line, w) {
-					t.Errorf("pass line = %q, want it to carry %q", line, w)
-				}
+			lab := newFrontDoorLab(t, tt.app)
+			lab.hq.nameFrontDoor(tt.named)
+			if line := lab.proposeRecipe(lab.mock).Line; strings.Contains(line, call) != tt.steer {
+				t.Errorf("pass line = %q, want the call said: %t", line, tt.steer)
 			}
 		})
+	}
+}
+
+// TestGroupRecipePass_RPDoorOpen_NoSteerWhileItsProposalIsOpen: once the
+// Mate proposed a front door, its passes say no call until the change
+// settles, since the proposal already names one.
+// witness: internal/tools/hq_recipe.go | 		return recipeWithNewParts(ctx, comp, outcome) → 		outcome = recipeWithNewParts(ctx, comp, outcome)
+func TestGroupRecipePass_RPDoorOpen_NoSteerWhileItsProposalIsOpen(t *testing.T) {
+	t.Parallel()
+	requireGitForLab(t)
+	lab := newFrontDoorLab(t, labTwoPublic)
+	if answer, text := lab.proposeFrontDoor("appstage"); answer == nil || answer.Change != 2 {
+		t.Fatalf("front door proposal = %s, want change #2", text)
+	}
+	if line := lab.proposeRecipe(lab.mock).Line; strings.Contains(line, `frontDoor="<hostname>"`) {
+		t.Errorf("pass line with the front door proposal open = %q, want no call", line)
 	}
 }

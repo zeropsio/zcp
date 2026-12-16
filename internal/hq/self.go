@@ -47,6 +47,10 @@ type MateFacts struct {
 	// one from an older HQ: Mates does.
 	Production string `json:"production,omitempty"`
 	HasStage   bool   `json:"hasStage,omitempty"`
+	// FrontDoor is the hostname of the application's front door, the part
+	// people open, as HQ last read it from the recipe's main (mate-hq
+	// spec/mate-link.md); "" while the recipe names none, and from an older HQ.
+	FrontDoor string `json:"frontDoor,omitempty"`
 	// Mates is how many Mates the application holds, this one included: at
 	// least 1, always, from an HQ that sends these facts, 0 from an older one.
 	// The three word zcp's guidance and decide nothing.

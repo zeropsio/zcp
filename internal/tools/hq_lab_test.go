@@ -62,8 +62,11 @@ type fakeHQ struct {
 	rev   int64
 	// appName is the application's name HQ answers, "" for none.
 	appName string
-	repos   map[string]bool
-	changes []labChange
+	// frontDoor is the front door HQ read from the recipe's main and answers
+	// in the Mate's state, "" for none (nameFrontDoor).
+	frontDoor string
+	repos     map[string]bool
+	changes   []labChange
 	// verdicts is Core's last refusal to land each change at its head, by
 	// "<repo>#<number>": what the Mate's state names as the change's verdict.
 	verdicts    map[string]string
@@ -505,6 +508,9 @@ func (f *fakeHQ) self(ctx context.Context) map[string]any {
 	state["appId"] = f.appID
 	if f.appName != "" {
 		state["appName"] = f.appName
+	}
+	if f.frontDoor != "" {
+		state["frontDoor"] = f.frontDoor
 	}
 	var mine []hq.MateChange
 	for _, c := range f.changes {
@@ -1402,6 +1408,14 @@ func requireGitForLab(t *testing.T) {
 
 // landOnMain puts another Mate's merged work on the repository's main, the
 // way an earlier merge of HQ's would have.
+// nameFrontDoor is HQ's main-facts read naming name as the application's
+// front door, "" for none: the fake reads no file, as zcp reads none.
+func (f *fakeHQ) nameFrontDoor(name string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.frontDoor = name
+}
+
 func (f *fakeHQ) landOnMain(repo string, files map[string]string) {
 	f.t.Helper()
 	f.landAs(repo, "other", "other@example.invalid", "Another Mate's work", files)
