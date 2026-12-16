@@ -211,6 +211,10 @@ type MateChange struct {
 	// the change's tiers build with a setup main of their repository does not
 	// declare yet; none from an HQ that names none.
 	Unbuilt []RecipeBuild `json:"unbuilt,omitempty"`
+	// Next is HQ's next move on the change, nil for none: for a recipe
+	// change, whether Core still judges it, it waits for a setup, its Mate
+	// repairs it, or a person merges it.
+	Next *ChangeNext `json:"next"`
 	// Problems and RecipeValidation are HQ's findings for this head, absent
 	// from an older HQ. zcp reports them without judging validity itself.
 	Problems         []Problem         `json:"problems,omitempty"`
@@ -402,6 +406,17 @@ type ProblemEvidence struct {
 	AppVersionID string `json:"appVersionId,omitempty"`
 	LogURL       string `json:"logUrl,omitempty"`
 }
+
+// The states of HQ's published-schema result (RecipeValidation.State).
+const (
+	RecipeValidationValid       = "valid"
+	RecipeValidationInvalid     = "invalid"
+	RecipeValidationUnavailable = "unavailable"
+)
+
+// ProblemActorAuthor is a finding's next actor when it is the change's
+// author: for a recipe change, which no person authors, its Mate.
+const ProblemActorAuthor = "author"
 
 // RecipeValidation is HQ's published-schema result for one exact group head.
 type RecipeValidation struct {

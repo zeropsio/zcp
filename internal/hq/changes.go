@@ -193,6 +193,13 @@ type Change struct {
 	AcceptedVersion *AcceptedVersion `json:"acceptedVersion,omitempty"`
 	PreviewBuild    *PreviewBuild    `json:"previewBuild,omitempty"`
 	ChecksGivenUp   *ChecksGivenUp   `json:"checksGivenUp,omitempty"`
+	// Verdict, Problems and RecipeValidation are as MateChange has them:
+	// Core's refusal to land a recipe change at its head, and HQ's findings
+	// for that head. Next is as MateChange has it.
+	Next             *ChangeNext       `json:"next"`
+	Verdict          string            `json:"verdict,omitempty"`
+	Problems         []Problem         `json:"problems,omitempty"`
+	RecipeValidation *RecipeValidation `json:"recipeValidation,omitempty"`
 }
 
 // In is what c is in repo, and whether c touches it.
@@ -232,6 +239,70 @@ type ChangeRevision struct {
 type ChangeStanding struct {
 	Draft  *StandingSide `json:"draft"`
 	Change *StandingSide `json:"change"`
+}
+
+// ChangeNext is HQ's next move on a change (zeropsio/mate-hq:spec/changes.md,
+// Change standing, `next`): who acts and the move; nil for none. HQ decides
+// it; zcp only reads whether the move is its Mate's.
+type ChangeNext struct {
+	Who  NextWho `json:"who"`
+	Move string  `json:"move"`
+}
+
+// The moves of ChangeNext zcp acts on or words.
+const (
+	// NextDescribe is the Mate's: push its repair and describe the change.
+	NextDescribe = "describe"
+	// NextMergeMain is the Mate's: merge main into the branch, resolve, push.
+	NextMergeMain = "merge-main"
+	// NextWaitCore waits for Core to judge the change's head and land it by
+	// itself or name who acts.
+	NextWaitCore = "wait-core"
+)
+
+// NextWho is who acts on a ChangeNext: the change's Mate, a group HQ names
+// ("mergers", "structure-writers"), the people it names, or none for a wait.
+type NextWho struct {
+	Mate   bool
+	Group  string
+	People []string
+}
+
+// UnmarshalJSON reads `who`: "mate", another group's name, an array of
+// Zerops user IDs, or null.
+func (w *NextWho) UnmarshalJSON(data []byte) error {
+	*w = NextWho{}
+	if string(data) == "null" {
+		return nil
+	}
+	if len(data) > 0 && data[0] == '[' {
+		return json.Unmarshal(data, &w.People)
+	}
+	var group string
+	if err := json.Unmarshal(data, &group); err != nil {
+		return err
+	}
+	w.Mate, w.Group = group == "mate", group
+	return nil
+}
+
+// MarshalJSON writes `who` as HQ does.
+func (w NextWho) MarshalJSON() ([]byte, error) {
+	switch {
+	case w.People != nil:
+		return json.Marshal(w.People)
+	case w.Group != "":
+		return json.Marshal(w.Group)
+	}
+	return []byte("null"), nil
+}
+
+// Mates is whether next is move by the change's Mate.
+func (n *ChangeNext) Mates(move string) bool { return n != nil && n.Who.Mate && n.Move == move }
+
+// Waits is whether next is move with no one acting.
+func (n *ChangeNext) Waits(move string) bool {
+	return n != nil && !n.Who.Mate && n.Who.Group == "" && len(n.Who.People) == 0 && n.Move == move
 }
 
 type StandingSide struct {

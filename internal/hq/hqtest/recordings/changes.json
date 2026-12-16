@@ -1127,6 +1127,461 @@
       ],
       "updatedAt": "2026-11-28T12:00:00Z",
       "verdict": "recipe_setup_not_on_main"
+    },
+    "open.recipe": {
+      "route": "POST /api/mate/changes",
+      "status": 200,
+      "body": {
+        "change": {
+          "standing": {
+            "draft": null,
+            "change": null
+          },
+          "may": [],
+          "asks": false,
+          "next": {
+            "who": null,
+            "move": "wait-core"
+          },
+          "open": null,
+          "authorUserId": null,
+          "versions": [],
+          "appId": "app",
+          "recipeValidation": {
+            "head": "8888888888888888888888888888888888888888",
+            "state": "valid",
+            "schemaUrl": "",
+            "problems": []
+          },
+          "problems": [],
+          "number": 11,
+          "mateProjectId": "project",
+          "branch": "setup",
+          "title": "Setup",
+          "body": "",
+          "state": "open",
+          "openedAt": "2026-11-28T12:00:00Z",
+          "mergedAt": null,
+          "closedAt": null,
+          "updatedAt": "2026-11-28T12:00:00Z",
+          "ready": true,
+          "comments": 0,
+          "repos": [
+            {
+              "repo": "group",
+              "head": "8888888888888888888888888888888888888888",
+              "mergedSha": null,
+              "landedHead": null,
+              "mergeability": "unknown",
+              "behind": false,
+              "mergeRoute": {
+                "via": "hq"
+              }
+            }
+          ],
+          "repo": "group",
+          "head": "8888888888888888888888888888888888888888",
+          "mergedSha": null,
+          "landedHead": null,
+          "mergeability": "unknown",
+          "behind": false,
+          "mergeRoute": {
+            "via": "hq"
+          }
+        },
+        "created": true
+      }
+    },
+    "edit.recipe-unjudged": {
+      "route": "PATCH /api/mate/changes/{n}",
+      "status": 200,
+      "body": {
+        "standing": {
+          "draft": null,
+          "change": null
+        },
+        "may": [],
+        "asks": false,
+        "next": {
+          "who": null,
+          "move": "wait-core"
+        },
+        "open": null,
+        "authorUserId": null,
+        "versions": [],
+        "appId": "app",
+        "recipeValidation": {
+          "head": "8888888888888888888888888888888888888888",
+          "state": "valid",
+          "schemaUrl": "",
+          "problems": []
+        },
+        "problems": [],
+        "number": 11,
+        "mateProjectId": "project",
+        "branch": "setup",
+        "title": "Setup",
+        "body": "Keeps secrets out of the tier",
+        "state": "open",
+        "openedAt": "2026-11-28T12:00:00Z",
+        "mergedAt": null,
+        "closedAt": null,
+        "updatedAt": "2026-11-28T12:00:00Z",
+        "ready": true,
+        "comments": 0,
+        "repos": [
+          {
+            "repo": "group",
+            "head": "8888888888888888888888888888888888888888",
+            "mergedSha": null,
+            "landedHead": null,
+            "mergeability": "unknown",
+            "behind": false,
+            "mergeRoute": {
+              "via": "hq"
+            }
+          }
+        ],
+        "repo": "group",
+        "head": "8888888888888888888888888888888888888888",
+        "mergedSha": null,
+        "landedHead": null,
+        "mergeability": "unknown",
+        "behind": false,
+        "mergeRoute": {
+          "via": "hq"
+        }
+      }
+    },
+    "branch.recipe-refused-mate": {
+      "route": "GET /api/mate/changes?repo\u0026branch",
+      "status": 200,
+      "body": {
+        "change": {
+          "standing": {
+            "draft": null,
+            "change": null
+          },
+          "may": [],
+          "asks": false,
+          "next": {
+            "who": "mate",
+            "move": "describe"
+          },
+          "open": null,
+          "authorUserId": null,
+          "versions": [],
+          "appId": "app",
+          "recipeValidation": {
+            "head": "8888888888888888888888888888888888888888",
+            "state": "valid",
+            "schemaUrl": "",
+            "problems": []
+          },
+          "problems": [],
+          "number": 11,
+          "mateProjectId": "project",
+          "branch": "setup",
+          "title": "Setup",
+          "body": "Keeps secrets out of the tier",
+          "state": "open",
+          "openedAt": "2026-11-28T12:00:00Z",
+          "mergedAt": null,
+          "closedAt": null,
+          "updatedAt": "2026-11-28T12:00:00Z",
+          "ready": true,
+          "comments": 0,
+          "verdict": "files_past_bound",
+          "repos": [
+            {
+              "repo": "group",
+              "head": "8888888888888888888888888888888888888888",
+              "mergedSha": null,
+              "landedHead": null,
+              "mergeability": "unknown",
+              "behind": false,
+              "mergeRoute": {
+                "via": "hq"
+              }
+            }
+          ],
+          "repo": "group",
+          "head": "8888888888888888888888888888888888888888",
+          "mergedSha": null,
+          "landedHead": null,
+          "mergeability": "unknown",
+          "behind": false,
+          "mergeRoute": {
+            "via": "hq"
+          }
+        }
+      }
+    },
+    "branch.recipe-refused-person": {
+      "route": "GET /api/mate/changes?repo\u0026branch",
+      "status": 200,
+      "body": {
+        "change": {
+          "standing": {
+            "draft": null,
+            "change": {
+              "kind": "mergeable"
+            }
+          },
+          "may": [],
+          "asks": false,
+          "next": {
+            "who": "mergers",
+            "move": "merge"
+          },
+          "open": null,
+          "authorUserId": null,
+          "versions": [],
+          "appId": "app",
+          "recipeValidation": {
+            "head": "8888888888888888888888888888888888888888",
+            "state": "valid",
+            "schemaUrl": "",
+            "problems": []
+          },
+          "problems": [],
+          "number": 11,
+          "mateProjectId": "project",
+          "branch": "setup",
+          "title": "Setup",
+          "body": "Keeps secrets out of the tier",
+          "state": "open",
+          "openedAt": "2026-11-28T12:00:00Z",
+          "mergedAt": null,
+          "closedAt": null,
+          "updatedAt": "2026-11-28T12:00:00Z",
+          "ready": true,
+          "comments": 0,
+          "verdict": "recipe_changes_environments",
+          "repos": [
+            {
+              "repo": "group",
+              "head": "8888888888888888888888888888888888888888",
+              "mergedSha": null,
+              "landedHead": null,
+              "mergeability": "clean",
+              "behind": false,
+              "mergeRoute": {
+                "via": "hq"
+              }
+            }
+          ],
+          "repo": "group",
+          "head": "8888888888888888888888888888888888888888",
+          "mergedSha": null,
+          "landedHead": null,
+          "mergeability": "clean",
+          "behind": false,
+          "mergeRoute": {
+            "via": "hq"
+          }
+        }
+      }
+    },
+    "branch.recipe-invalid": {
+      "route": "GET /api/mate/changes?repo\u0026branch",
+      "status": 200,
+      "body": {
+        "change": {
+          "standing": {
+            "draft": null,
+            "change": null
+          },
+          "may": [],
+          "asks": false,
+          "next": {
+            "who": "mate",
+            "move": "describe"
+          },
+          "open": null,
+          "authorUserId": null,
+          "versions": [],
+          "appId": "app",
+          "recipeValidation": {
+            "head": "9999999999999999999999999999999999999999",
+            "state": "invalid",
+            "schemaUrl": "https://api.app-prg1.zerops.io/api/rest/public/settings/import-project-yml-json-schema.json",
+            "schemaDigest": "digest",
+            "problems": [
+              {
+                "code": "recipe_tier_too_large",
+                "what": "The tier import file exceeds HQ's 1 MiB read limit.",
+                "where": {
+                  "appId": "app",
+                  "tier": "stage",
+                  "file": "3 — Stage/import.yaml",
+                  "repo": "group",
+                  "change": 11,
+                  "head": "9999999999999999999999999999999999999999"
+                },
+                "rule": {
+                  "source": "hq",
+                  "code": "recipe_read_max"
+                },
+                "next": {
+                  "actor": "author",
+                  "action": "Reduce 3 — Stage/import.yaml to at most 1 MiB, then push the corrected group head.",
+                  "target": "3 — Stage/import.yaml"
+                }
+              }
+            ]
+          },
+          "problems": [
+            {
+              "code": "recipe_tier_too_large",
+              "what": "The tier import file exceeds HQ's 1 MiB read limit.",
+              "where": {
+                "appId": "app",
+                "tier": "stage",
+                "file": "3 — Stage/import.yaml",
+                "repo": "group",
+                "change": 11,
+                "head": "9999999999999999999999999999999999999999"
+              },
+              "rule": {
+                "source": "hq",
+                "code": "recipe_read_max"
+              },
+              "next": {
+                "actor": "author",
+                "action": "Reduce 3 — Stage/import.yaml to at most 1 MiB, then push the corrected group head.",
+                "target": "3 — Stage/import.yaml"
+              }
+            }
+          ],
+          "number": 11,
+          "mateProjectId": "project",
+          "branch": "setup",
+          "title": "Setup",
+          "body": "Keeps secrets out of the tier",
+          "state": "open",
+          "openedAt": "2026-11-28T12:00:00Z",
+          "mergedAt": null,
+          "closedAt": null,
+          "updatedAt": "2026-11-28T12:00:00Z",
+          "ready": true,
+          "comments": 0,
+          "verdict": "recipe_validation_invalid",
+          "repos": [
+            {
+              "repo": "group",
+              "head": "9999999999999999999999999999999999999999",
+              "mergedSha": null,
+              "landedHead": null,
+              "mergeability": "unknown",
+              "behind": false,
+              "mergeRoute": {
+                "via": "hq"
+              }
+            }
+          ],
+          "repo": "group",
+          "head": "9999999999999999999999999999999999999999",
+          "mergedSha": null,
+          "landedHead": null,
+          "mergeability": "unknown",
+          "behind": false,
+          "mergeRoute": {
+            "via": "hq"
+          }
+        }
+      }
+    },
+    "state.change.recipe-invalid": {
+      "acceptedHead": null,
+      "asks": false,
+      "authorUserId": null,
+      "behind": false,
+      "branch": "setup",
+      "head": "9999999999999999999999999999999999999999",
+      "landedHead": null,
+      "may": [],
+      "mergeability": "unknown",
+      "mergedSha": null,
+      "next": {
+        "who": "mate",
+        "move": "describe"
+      },
+      "number": 11,
+      "previews": "stop",
+      "problems": [
+        {
+          "code": "recipe_tier_too_large",
+          "what": "The tier import file exceeds HQ's 1 MiB read limit.",
+          "where": {
+            "appId": "app",
+            "tier": "stage",
+            "file": "3 — Stage/import.yaml",
+            "repo": "group",
+            "change": 11,
+            "head": "9999999999999999999999999999999999999999"
+          },
+          "rule": {
+            "source": "hq",
+            "code": "recipe_read_max"
+          },
+          "next": {
+            "actor": "author",
+            "action": "Reduce 3 — Stage/import.yaml to at most 1 MiB, then push the corrected group head.",
+            "target": "3 — Stage/import.yaml"
+          }
+        }
+      ],
+      "ready": true,
+      "recipeValidation": {
+        "head": "9999999999999999999999999999999999999999",
+        "state": "invalid",
+        "schemaUrl": "https://api.app-prg1.zerops.io/api/rest/public/settings/import-project-yml-json-schema.json",
+        "schemaDigest": "digest",
+        "problems": [
+          {
+            "code": "recipe_tier_too_large",
+            "what": "The tier import file exceeds HQ's 1 MiB read limit.",
+            "where": {
+              "appId": "app",
+              "tier": "stage",
+              "file": "3 — Stage/import.yaml",
+              "repo": "group",
+              "change": 11,
+              "head": "9999999999999999999999999999999999999999"
+            },
+            "rule": {
+              "source": "hq",
+              "code": "recipe_read_max"
+            },
+            "next": {
+              "actor": "author",
+              "action": "Reduce 3 — Stage/import.yaml to at most 1 MiB, then push the corrected group head.",
+              "target": "3 — Stage/import.yaml"
+            }
+          }
+        ]
+      },
+      "repo": "group",
+      "repos": [
+        {
+          "acceptedHead": null,
+          "behind": false,
+          "head": "9999999999999999999999999999999999999999",
+          "landedHead": null,
+          "mergeability": "unknown",
+          "mergedSha": null,
+          "repo": "group"
+        }
+      ],
+      "standing": {
+        "draft": null,
+        "change": null
+      },
+      "state": "open",
+      "title": "Setup",
+      "updatedAt": "2026-11-28T12:00:00Z",
+      "verdict": "recipe_validation_invalid"
     }
   }
 }

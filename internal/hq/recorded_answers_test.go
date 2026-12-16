@@ -16,18 +16,19 @@ import (
 // no type: a path from the answer's top, "[]" for each element of an array.
 var unread = map[string][]string{
 	"open":                prefixed("change.", changeUnread),
+	"open.":               prefixed("change.", changeUnread),
 	"branch.":             prefixed("change.", changeUnread),
 	"edit.":               changeUnread,
 	"close":               append(append([]string{"closedByMate", "previewBuild.repo", "previewBuild.head", "previewBuild.main"}, changeUnread...), prefixed("acceptedVersion.", acceptedUnread)...),
 	"checks.failed-build": {"head", "checks", "previewBuild.repo", "previewBuild.head", "previewBuild.main"},
-	"state.change.":       {"previewBuild.repo", "previewBuild.head", "previewBuild.main", "acceptedHead", "may", "asks", "next", "ready", "authorUserId", "repo", "head", "mergedSha", "landedHead", "mergeability", "behind", "revision.text", "revision.head", "githubBranch", "mirrorDivergedSince", "pullRequest", "repos[].pullRequest.number", "repos[].pullRequest.url", "repos[].pullRequest.state"},
+	"state.change.":       {"previewBuild.repo", "previewBuild.head", "previewBuild.main", "acceptedHead", "may", "asks", "ready", "authorUserId", "repo", "head", "mergedSha", "landedHead", "mergeability", "behind", "revision.text", "revision.head", "githubBranch", "mirrorDivergedSince", "pullRequest", "repos[].pullRequest.number", "repos[].pullRequest.url", "repos[].pullRequest.state"},
 	"state.previewBuild.": {"repo", "head", "main"},
 	"standings":           {"change.repo"},
 }
 
 // changeUnread are the fields of HQ's change zcp reads with no type, in every
 // answer that carries the change as a Mate's branch read gives it.
-var changeUnread = []string{"may", "asks", "next", "open", "authorUserId", "versions", "ready", "comments", "repos[].mergeRoute", "mergeRoute", "repo", "head", "mergedSha", "landedHead", "mergeability", "behind", "revision.text", "revision.head"}
+var changeUnread = []string{"may", "asks", "open", "authorUserId", "versions", "ready", "comments", "repos[].mergeRoute", "mergeRoute", "repo", "head", "mergedSha", "landedHead", "mergeability", "behind", "revision.text", "revision.head"}
 
 // acceptedUnread are the fields of an Accepted version zcp reads with no type.
 var acceptedUnread = []string{"title", "acceptedAt", "acceptedBy", "text", "body", "buildId", "latestBuildId", "snapshot", "head", "main", "builtTree", "headRef", "builtRef", "repos[].main", "repos[].builtTree", "repos[].headRef", "repos[].builtRef"}
@@ -52,7 +53,7 @@ func reader(file, name string, status int) any {
 		return nil
 	case status != 200 && status != 201:
 		return &refusalBody{}
-	case name == "open":
+	case name == "open", strings.HasPrefix(name, "open."):
 		return &OpenedChange{}
 	case strings.HasPrefix(name, "branch."):
 		return &struct {
