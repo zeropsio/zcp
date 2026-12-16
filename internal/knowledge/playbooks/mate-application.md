@@ -18,6 +18,8 @@ Describe a Draft once its work is committed and pushed. Describing never waits o
 
 ## 2. A secret stage or production needs
 
+Two places need a part's values, and both exist from the stand-up on. Main's preview, the stage services in this project, reads this project's own variables: set what it lacks with `zerops_env` now, as for the dev service. The application's Stage and production are made from the setup's environment files: those generate a secret the app makes for itself and leave out one a person set by hand, and `zerops_workflow action="group-recipe"` names each one left out per environment. An environment `zerops_observe action=environments` does not list yet has nothing to set: tell the person what it will need, and ask for each value as soon as it is listed — never promise to set it later by hand.
+
 Ask for one with `zerops_propose_env secret=true`. Every value the app reads — a secret above all — is referenced in its service's zerops.yaml `run.envVariables` (or `build.envVariables`), never read straight from an auto-injected vault value: the release review sees only what zerops.yaml references, so an unreferenced read ships a production that crashes. Before you propose a release whose zerops.yml reads a secret that environment lacks, ask for it first; when a crash or a log there names a missing value, ask for it.
 
 ## 3. A release

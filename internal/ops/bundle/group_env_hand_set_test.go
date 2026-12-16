@@ -31,9 +31,20 @@ func TestBuildGroupRecipe_HandSetValue_LeftOutAndNamed(t *testing.T) {
 		{Key: "OPENAI_API_KEY", Value: "sk-" + "proj-abcdefghijklmnopqrstuvwx"},
 		{Key: "SMTP_PASSWORD", Value: "m4il-Pa55-w0rd"},
 	}
-	layout, _, err := BuildGroupRecipe(in)
+	layout, warnings, err := BuildGroupRecipe(in)
 	if err != nil {
 		t.Fatalf("BuildGroupRecipe: %v", err)
+	}
+	// The pass says it too, so the agent asks for each once the environment
+	// exists, rather than meaning to set it by hand some day.
+	said := strings.Join(warnings, "\n")
+	for _, title := range []string{"Stage", "Small Production"} {
+		if !strings.Contains(said, title+` — Set before this environment can work: FLIP_GOOGLE_CLIENT_ID`) || !strings.Contains(said, "zerops_propose_env secret=true") {
+			t.Errorf("warnings do not name what %s needs set and how to ask for it:\n%s", title, said)
+		}
+	}
+	if strings.Contains(said, "AI Agent — Set before") {
+		t.Errorf("warnings ask for the AI Agent tier's values, which no environment of the application holds:\n%s", said)
 	}
 	for _, tier := range layout.Tiers {
 		t.Run(tier.Title, func(t *testing.T) {

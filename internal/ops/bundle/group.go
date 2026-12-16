@@ -1005,6 +1005,7 @@ func composeGroupTierYAML(plan groupPlan, policy groupTierPolicy) (groupTier, er
 		project = append(project, yamlField{key: "vault", value: vault})
 	}
 
+	warnings = append(warnings, unsetWarnings(policy, addresses.unset, source)...)
 	body, err := tierDocument{
 		header:   groupTierHeader(inputs, policy, addresses.unset),
 		project:  project,
@@ -1014,6 +1015,18 @@ func composeGroupTierYAML(plan groupPlan, policy groupTierPolicy) (groupTier, er
 		return groupTier{}, err
 	}
 	return groupTier{body: body, hosts: hosts, leftOut: leftOut, warnings: warnings, boxes: carriedBoxes, unclosed: unclosed, kept: addresses.kept, notes: notes}, nil
+}
+
+// unsetWarnings is what the pass says of the values a group tier leaves for
+// a person to set (unsetParagraph): the header is read by whoever creates
+// the environment, the agent reads the pass and asks for each value once the
+// environment exists. The AI Agent tier's are the Mate's own, and say nothing.
+func unsetWarnings(policy groupTierPolicy, unset []unsetValue, mate string) []string {
+	line := unsetParagraph(unset, mate)
+	if line == "" || policy.pairs {
+		return nil
+	}
+	return []string{fmt.Sprintf("%s — %s Once the application lists that environment (zerops_observe action=environments), ask the person for each with zerops_propose_env secret=true.", policy.title, line)}
 }
 
 // tierEntry is one service of a tier as it is composed: its priority, the
