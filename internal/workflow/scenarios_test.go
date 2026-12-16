@@ -1629,6 +1629,7 @@ func TestScenario_PinCoverage_AllAtomsReachable(t *testing.T) {
 		"develop-edit",
 		"develop-dev-pool-mate",
 		"develop-mate-accept",
+		"develop-mate-pages",
 	)
 }
 

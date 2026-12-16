@@ -157,6 +157,29 @@ func Services(f File) []string {
 }
 
 // Summary is one line a person or an agent reads for a service.
+// pagesLineMax is the most one service's pages line takes, in characters.
+const pagesLineMax = 160
+
+// pagesLineShown is how many pages a pages line names before "+N".
+const pagesLineShown = 3
+
+// Line is service's pages as one line of a tool's result: its Summary with
+// the first three pages and how many more, at most 160 characters.
+func (p ServicePages) Line(service string) string {
+	more := 0
+	if len(p.Pages) > pagesLineShown {
+		more, p.Pages = len(p.Pages)-pagesLineShown, p.Pages[:pagesLineShown]
+	}
+	line := "pages " + p.Summary(service)
+	if more > 0 {
+		line += fmt.Sprintf(" · +%d", more)
+	}
+	if runes := []rune(line); len(runes) > pagesLineMax {
+		line = string(runes[:pagesLineMax-1]) + "…"
+	}
+	return line
+}
+
 func (p ServicePages) Summary(service string) string {
 	head := service
 	if p.Name != "" {

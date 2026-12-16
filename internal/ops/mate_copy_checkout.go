@@ -70,36 +70,38 @@ func parseCopyCheckout(out string, at time.Time) (mate.CopyCheckout, string, err
 // ObserveMateLeaseCheckout reads lease alias's checkout and keeps it on its
 // copy in the status file while the record names the acquisition the read
 // began under. A host with no lease record is not a lease: false.
-func ObserveMateLeaseCheckout(ctx context.Context, ssh SSHDeployer, stateDir, statusPath, alias string) (bool, error) {
+// The checkout read is returned when it was read, kept or not.
+func ObserveMateLeaseCheckout(ctx context.Context, ssh SSHDeployer, stateDir, statusPath, alias string) (bool, *mate.CopyCheckout, error) {
 	if platform.ValidateLeaseAlias(alias) != nil {
-		return false, nil //nolint:nilerr // a host named no lease alias is a dev service: no failure
+		return false, nil, nil //nolint:nilerr // a host named no lease alias is a dev service: no failure
 	}
 	rec, ok, err := readLeaseRecord(stateDir, alias)
 	if err != nil {
-		return true, fmt.Errorf("observe checkout: %w", err)
+		return true, nil, fmt.Errorf("observe checkout: %w", err)
 	}
 	if !ok {
-		return false, nil
+		return false, nil, nil
 	}
-	return true, observeLeaseCheckout(ctx, ssh, stateDir, statusPath, rec)
+	checkout, err := observeLeaseCheckout(ctx, ssh, stateDir, statusPath, rec)
+	return true, checkout, err
 }
 
-func observeLeaseCheckout(ctx context.Context, ssh SSHDeployer, stateDir, statusPath string, rec leaseRecord) error {
+func observeLeaseCheckout(ctx context.Context, ssh SSHDeployer, stateDir, statusPath string, rec leaseRecord) (*mate.CopyCheckout, error) {
 	checkout, _, err := ReadCopyCheckout(ctx, ssh, rec.alias(), LeaseWorkDir, time.Now())
 	if err != nil {
-		return fmt.Errorf("observe checkout: %w", err)
+		return nil, fmt.Errorf("observe checkout: %w", err)
 	}
 	unlock, err := lockLeaseRecord(stateDir, rec.alias())
 	if err != nil {
-		return fmt.Errorf("lock lease observation: %w", err)
+		return &checkout, fmt.Errorf("lock lease observation: %w", err)
 	}
 	defer unlock()
 	now, ok, err := readLeaseRecord(stateDir, rec.alias())
 	if err != nil {
-		return fmt.Errorf("read lease observation: %w", err)
+		return &checkout, fmt.Errorf("read lease observation: %w", err)
 	}
 	if !ok || now.AcquiredAt != rec.AcquiredAt || now.Branch != rec.Branch {
-		return nil
+		return &checkout, nil
 	}
 	if err := mate.UpdateStatus(statusPath, func(s *mate.Status) {
 		if s.Copies == nil {
@@ -113,9 +115,9 @@ func observeLeaseCheckout(ctx context.Context, ssh SSHDeployer, stateDir, status
 			}
 		}
 	}); err != nil {
-		return fmt.Errorf("store checkout: %w", err)
+		return &checkout, fmt.Errorf("store checkout: %w", err)
 	}
-	return nil
+	return &checkout, nil
 }
 
 // NewerCheckout is whether read was taken after the checkout stored.

@@ -660,6 +660,7 @@ func runDeploySSHZCLIPush(
 		DeployResult:     result,
 		WorkSessionState: sessionAnnotationsForRuntime(stateDir, rtInfo),
 		Envelope:         freshEnvelope(ctx, stateDir, client, projectID, rtInfo),
+		Pages:            deployPages(ctx, sshDeployer, stateDir, rtInfo, input.SourceService),
 	})
 }
 
@@ -723,6 +724,18 @@ type deploySSHResponse struct {
 	// Absent when its computation failed — the rest of the response is
 	// unaffected.
 	Envelope *workflow.StateEnvelope `json:"envelope,omitempty"`
+	// Pages is, inside a Mate, the pages line of the source copy's part as
+	// its checkout describes them (docs/spec-mate.md §2.8g).
+	Pages string `json:"pages,omitempty"`
+}
+
+// deployPages is, inside a Mate, the source copy's pages line, its
+// checkout read into the Mate's copies on the way; empty outside a Mate.
+func deployPages(ctx context.Context, ssh ops.SSHDeployer, stateDir string, rt runtime.Info, source string) string {
+	if !rt.MateEnabled || source == "" {
+		return ""
+	}
+	return copyPagesLine(stateDir, source, ObserveMateCheckout(ctx, ssh, stateDir, source))
 }
 
 // leaseDeployGit chooses the executor of a deploy's git reads in a lease

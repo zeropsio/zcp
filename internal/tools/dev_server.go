@@ -235,7 +235,7 @@ func RegisterDevServer(srv *mcp.Server, d DevServerDeps) {
 			} else if err := storeClassicServers(stateDir, mate.StatusFilePath(), input.Hostname, states, result.Read.ReadAt); err != nil {
 				logMateCopyError("publish dev servers", err)
 			}
-			ObserveMateCheckout(ctx, ssh, stateDir, input.Hostname)
+			resp.Pages = copyPagesLine(stateDir, input.Hostname, ObserveMateCheckout(ctx, ssh, stateDir, input.Hostname))
 		}
 		// A status of a lease read its checkout: leases[] carries what
 		// releasing it would lose, as a zerops_lease status's does.
@@ -363,6 +363,9 @@ type devServerToolResult struct {
 	// hook's scratch *ops.DeployResult — nil when the hook never ran (a
 	// non-start action, or a failed start).
 	PublicAccess *ops.PublicAccessSummary `json:"publicAccess,omitempty"`
+	// Pages is, inside a Mate, the pages line of the copy's part as its
+	// checkout describes them (docs/spec-mate.md §2.8g).
+	Pages string `json:"pages,omitempty"`
 	// Warnings carries any non-fatal anomaly: a public-access hook failure,
 	// or what moving the dev setup onto the supervisor could not finish —
 	// and, for a variant-B dev service, that pool-migrate moves its pair.

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -468,7 +469,7 @@ func (o *mateCopyObserver) bootLeases(ctx context.Context, d ops.LeaseDeps) {
 			if err := ops.StoreMateLeaseServers(d.StateDir, o.statusPath, info, states, read.ReadAt); err != nil {
 				o.log("copy observer cannot publish lease servers")
 			}
-			if _, err := ops.ObserveMateLeaseCheckout(ctx, d.SSH, d.StateDir, o.statusPath, target.Hostname); err != nil {
+			if _, _, err := ops.ObserveMateLeaseCheckout(ctx, d.SSH, d.StateDir, o.statusPath, target.Hostname); err != nil {
 				o.log("copy observer cannot read lease checkout")
 			}
 		}()
@@ -552,7 +553,7 @@ func (o *mateCopyObserver) readCheckouts(ctx context.Context, leases []mate.Leas
 		}
 		o.checkoutRead[key] = true
 		go func() {
-			if _, err := ops.ObserveMateLeaseCheckout(ctx, o.ssh, o.stateDir, o.statusPath, lease.Alias); err != nil {
+			if _, _, err := ops.ObserveMateLeaseCheckout(ctx, o.ssh, o.stateDir, o.statusPath, lease.Alias); err != nil {
 				o.log("copy observer cannot read lease checkout")
 			}
 		}()
@@ -682,21 +683,57 @@ func lookMateDevServices(ctx context.Context, stateDir, statusPath string, ssh o
 // (ops.ObserveMateCheckout): a lease's at its work directory, a dev service's
 // where its supervisor runs. Its failure is only logged: metadata never fails
 // the work it follows.
-func ObserveMateCheckout(ctx context.Context, ssh ops.SSHDeployer, stateDir, host string) {
+// The checkout read is returned, nil when unread.
+func ObserveMateCheckout(ctx context.Context, ssh ops.SSHDeployer, stateDir, host string) *mate.CopyCheckout {
 	root := supervisorRoot(stateDir, host)
 	if root == "" {
 		root = ops.DevRepoRoot
 	}
-	if lease, err := ops.ObserveMateLeaseCheckout(ctx, ssh, stateDir, mate.StatusFilePath(), host); lease {
+	if lease, checkout, err := ops.ObserveMateLeaseCheckout(ctx, ssh, stateDir, mate.StatusFilePath(), host); lease {
 		logMateCopyError("observe checkout", err)
-		return
+		return checkout
 	}
 	checkout, branch, err := ops.ReadCopyCheckout(ctx, ssh, host, root, time.Now())
 	if err != nil {
 		logMateCopyError("observe checkout", err)
-		return
+		return nil
 	}
 	logMateCopyError("store checkout", storeClassicLook(mate.StatusFilePath(), host, &branch, &checkout, nil, time.Time{}))
+	return &checkout
+}
+
+// copyPagesLine is the pages line (links.ServicePages.Line) of each part
+// copy host belongs to, read from its checkout, one per line; empty when the
+// copy is no part's or its checkout unread.
+func copyPagesLine(stateDir, host string, checkout *mate.CopyCheckout) string {
+	if checkout == nil {
+		return ""
+	}
+	metas, err := workflow.ListServiceMetas(stateDir)
+	if err != nil {
+		return ""
+	}
+	pool := host
+	if leases, err := ops.LeaseBranches(stateDir); err == nil {
+		for _, lease := range leases {
+			if lease.Alias == host {
+				pool = lease.Pool
+			}
+		}
+	}
+	var lines []string
+	for _, part := range mateRunParts(metas) {
+		if part.setup == "" || (part.pool != pool && part.dev != host) {
+			continue
+		}
+		var run mate.Run
+		devCheckout(&run, checkout, part.setup)
+		if run.Pages != nil {
+			lines = append(lines, run.Pages.Line(part.setup))
+		}
+	}
+	slices.Sort(lines)
+	return strings.Join(slices.Compact(lines), "\n")
 }
 
 func storeClassicServers(stateDir, statusPath, host string, servers []topology.DevServerState, at time.Time) error {

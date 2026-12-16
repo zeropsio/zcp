@@ -185,3 +185,43 @@ func TestMateRuns_MRBound_OversizedRunsGiveUpTheLargestPagesFirst(t *testing.T) 
 		t.Errorf("smaller run = %+v, want its pages kept", got[1])
 	}
 }
+
+// witness: internal/tools/mate_copies.go | if part.setup == "" || (part.pool != pool && part.dev != host) { → if part.setup == "" || part.dev != host {
+// witness: internal/tools/mate_copies.go | lines = append(lines, run.Pages.Line(part.setup)) → lines = append(lines, run.Pages.Summary(part.setup))
+func TestMateRuns_MRPagesLine_AResultSaysTheCopysPagesAsItsCheckoutDescribes(t *testing.T) {
+	t.Parallel()
+	shop := `{"service":"app","page":"store","label":"Store","purpose":"app","path":"/"}
+`
+	read := &mate.CopyCheckout{Commit: strings.Repeat("e", 40), Links: &shop, ReadAt: "2026-12-16T10:00:00Z"}
+	for _, tc := range []struct {
+		name, host string
+		checkout   *mate.CopyCheckout
+		want       string
+	}{
+		{"a classic dev service", "appdev", read, "pages app: store Store /"},
+		{"a checkout not read", "appdev", nil, ""},
+		{"a host of no part", "otherdev", read, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			if err := workflow.WriteServiceMeta(dir, runsTestPair("app", "", "appstage")); err != nil {
+				t.Fatal(err)
+			}
+			if got := copyPagesLine(dir, tc.host, tc.checkout); got != tc.want {
+				t.Errorf("pages line = %q, want %q", got, tc.want)
+			}
+		})
+	}
+	t.Run("a lease of the part's pool", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		if err := workflow.WriteServiceMeta(dir, runsTestPair("app", "webpool", "appstage")); err != nil {
+			t.Fatal(err)
+		}
+		writeLeaseFile(t, dir)
+		if got, want := copyPagesLine(dir, "webpool-3", read), "pages app: store Store /"; got != want {
+			t.Errorf("pages line = %q, want %q", got, want)
+		}
+	})
+}

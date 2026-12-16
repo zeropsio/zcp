@@ -142,7 +142,7 @@ func mateCheckoutObserver(rt runtime.Info) func(context.Context, string) {
 		return nil
 	}
 	return func(ctx context.Context, host string) {
-		tools.ObserveMateCheckout(ctx, platform.NewSystemSSHDeployer(), brokeredGitStateDir(), host)
+		_ = tools.ObserveMateCheckout(ctx, platform.NewSystemSSHDeployer(), brokeredGitStateDir(), host)
 	}
 }
 

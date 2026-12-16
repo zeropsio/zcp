@@ -222,6 +222,33 @@ type leaseToolResult struct {
 	PoolNotices []ops.LeasePoolNotice   `json:"poolNotices,omitempty"`
 	NextActions string                  `json:"nextActions,omitempty"`
 	Envelope    *workflow.StateEnvelope `json:"envelope,omitempty"`
+	// Pages are, inside a Mate, the pages line of each lease's part as its
+	// checkout describes them (docs/spec-mate.md §2.8g).
+	Pages []string `json:"pages,omitempty"`
+}
+
+// leasePages reads, inside a Mate, the checkout of each lease into the
+// Mate's copies and answers its part's pages line; nil outside a Mate.
+func leasePages(ctx context.Context, deps ops.LeaseDeps, rt runtime.Info, aliases ...string) []string {
+	if !rt.MateEnabled {
+		return nil
+	}
+	var lines []string
+	for _, alias := range aliases {
+		if line := copyPagesLine(deps.StateDir, alias, ObserveMateCheckout(ctx, deps.SSH, deps.StateDir, alias)); line != "" {
+			lines = append(lines, line)
+		}
+	}
+	return lines
+}
+
+// viewAliases are the aliases of views, in their order.
+func viewAliases(views []ops.LeaseView) []string {
+	aliases := make([]string, 0, len(views))
+	for _, v := range views {
+		aliases = append(aliases, v.Alias)
+	}
+	return aliases
 }
 
 // leaseRolloutToolResult is what zerops_lease action=rollout returns.
@@ -323,6 +350,7 @@ func acquireLease(ctx context.Context, deps ops.LeaseDeps, httpClient ops.HTTPDo
 		Action: input.Action, Leases: change.Leases, Rewired: change.Rewired,
 		// Stamp the dev servers this acquire read into the envelope (DP-30).
 		NextActions: next, Envelope: envelope(ctx, change.Leases...),
+		Pages: leasePages(ctx, deps, rt, viewAliases(change.Leases)...),
 	}), nil, nil
 }
 
@@ -433,7 +461,8 @@ func registerLease(srv *mcp.Server, deps ops.LeaseDeps, httpClient ops.HTTPDoer,
 				err = corePushSyncRefusal(err, stateDir, input.Lease, leaseHQState(rt))
 				return convertError(withLeaseSSHStderr(err), WithMatePoolCredential(rt.MateEnabled, leaseSyncSourcePools(rt.MateEnabled, stateDir, input.Lease)...)), nil, nil
 			}
-			return jsonResult(leaseSyncToolResult{Action: input.Action, Sync: view, NextActions: leaseSyncNext(view, rt.MateEnabled), Envelope: envelope(ctx)}), nil, nil
+			return jsonResult(leaseSyncToolResult{Action: input.Action, Sync: view, NextActions: leaseSyncNext(view, rt.MateEnabled), Envelope: envelope(ctx),
+				Pages: leasePages(ctx, deps, rt, input.Lease)}), nil, nil
 		case leaseActionPark, leaseActionUnpark:
 			if refusal := leaseParkInputRefusal(input); refusal != nil {
 				return convertError(refusal), nil, nil

@@ -20,6 +20,8 @@ type leaseSyncToolResult struct {
 	Sync        ops.LeaseSyncView       `json:"sync"`
 	NextActions string                  `json:"nextActions,omitempty"`
 	Envelope    *workflow.StateEnvelope `json:"envelope,omitempty"`
+	// Pages is, inside a Mate, the lease part's pages line (leasePages).
+	Pages []string `json:"pages,omitempty"`
 }
 
 // leaseSyncInputRefusal refuses a sync call that is not one lease alone: the
