@@ -64,7 +64,8 @@ const recipeVerdictTierChangedOnMain = "recipe_tier_changed_on_main"
 const recipeVerdictSetupNotOnMain = "recipe_setup_not_on_main"
 
 // recipeChangeTurn is a Mate pass's turn for its own open setup change
-// (hq.RecipeProposalTitle in hq.RecipeRepo) as state names it; one line for
+// (hq.RecipeProposalTitle in hq.RecipeRepo; for zcp's other proposals only
+// Core's setup wait) as state names it; one line for
 // what it did or what waits for a person, none for a change in step with
 // main that Core refused nothing of. recipeFollows: the recipe reconcile runs
 // right after this pass (bootstrap and adopt), so a conflict is left to it.
@@ -75,11 +76,21 @@ func recipeChangeTurn(ctx context.Context, client platform.Client, httpClient op
 		return nil
 	}
 	open := openRecipeChange(read)
-	if !rt.MateEnabled || read.app == nil || open == nil || open.Title == nil || *open.Title != hq.RecipeProposalTitle {
+	if !rt.MateEnabled || read.app == nil || open == nil || open.Title == nil {
 		return nil
 	}
 	app := *read.app
 	where := hqc.ChangeURL(app, open.Number)
+	if *open.Title != hq.RecipeProposalTitle {
+		// A part's, a managed service's or a scale's proposal is composed by
+		// its own call and never again here, but Core holds any of zcp's back
+		// for a setup main lacks — a Draft's new part first of all — and the
+		// agent hears it the same way. A change of the agent's own is its own.
+		if open.Verdict == recipeVerdictSetupNotOnMain && recipeOwnTitle.MatchString(*open.Title) {
+			return []string{recipeSetupWaitLine(open, where)}
+		}
+		return nil
+	}
 	recipe, _ := open.In(hq.RecipeRepo)
 	switch {
 	case recipe.Mergeability == hq.MergeConflict || open.Verdict == recipeVerdictTierChangedOnMain:

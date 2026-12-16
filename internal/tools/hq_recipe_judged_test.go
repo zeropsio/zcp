@@ -150,3 +150,36 @@ func TestRecipeSetupWaitLine_RPWaitLine_NamesWhatItWaitsForAndWhatIfItNeverLands
 		t.Errorf("line names a way out that is none:\n%s", line)
 	}
 }
+
+// TestHQPass_RPWaitAll_EveryOwnRecipeChangeSaysItsSetupWait: the open recipe
+// change is a Draft's new part proposed into the environments, which Core
+// holds back until the part's setup is on main: the pass says the wait as it
+// does for the setup proposal. Titled by the agent, the same change gets no
+// line: it is the agent's own.
+// witness: internal/tools/hq_recipe_judged.go | if open.Verdict == recipeVerdictSetupNotOnMain && recipeOwnTitle.MatchString(*open.Title) { → if false {
+func TestHQPass_RPWaitAll_EveryOwnRecipeChangeSaysItsSetupWait(t *testing.T) {
+	requireGitForLab(t)
+	t.Parallel()
+	for _, tc := range []struct {
+		title string
+		said  bool
+	}{
+		{recipeServiceTitle("worker"), true},
+		{"Lean production at its own domain", false},
+	} {
+		t.Run(tc.title, func(t *testing.T) {
+			t.Parallel()
+			lab := judgedRecipeLab(t)
+			lab.hq.judge(1, hq.MergeClean, recipeVerdictSetupNotOnMain)
+			lab.hq.mu.Lock()
+			lab.hq.find(lab.hq.appID, hq.RecipeRepo, 1, hq.ChangeOpen).Title = tc.title
+			lab.hq.mu.Unlock()
+
+			report := lab.passReport()
+			said := strings.Contains(report, "setup change #1") && strings.Contains(report, "a person closes this change")
+			if said != tc.said {
+				t.Errorf("%q: the wait said = %v, want %v:\n%s", tc.title, said, tc.said, report)
+			}
+		})
+	}
+}
