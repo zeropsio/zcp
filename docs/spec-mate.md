@@ -2415,9 +2415,10 @@ How zcp does it:
   dev pool beside its stage on the AI Agent tier — or its entry, its comment lines and its blank
   separator are removed from each tier still carrying it; a dev half is never removed, and a tier
   carrying no service of the repository is one people wrote without it and is left alone. A **new
-  part** — one this Mate runs that no tier on `main` holds, in a repository the tiers carry (a part
-  a Draft added after the tiers landed: after the repository's last service in each tier carrying
-  it, its dev pool beside its stage) or in one no tier carries — goes into every
+  part** — one this Mate runs that neither Stage nor Small Production on `main` holds, whether the
+  AI Agent tier holds it or not, in a repository the tiers carry (a part a Draft added after the tiers
+  landed: after the repository's last service in each tier carrying it, its dev pool beside its
+  stage) or in one no tier carries — goes into every
   tier file on `main` where the composer places it: on the AI Agent tier each of its entries (its dev
   pool or dev service, and its stage), on Stage and Small Production the runtime the composer writes
   for it there (none for a part the person marked Mate-only), each after the tier's last runtime,
@@ -2430,7 +2431,7 @@ How zcp does it:
   dev half keeps its own setup (`TestGroupRecipeService_PreviewVariant_IsThePartOfTheSetupItExtends`). The change is
   titled `Mate: <host> in the group recipe`; the Mate keeps one recipe proposal open at a time —
   its one change there opened naming no branch, zcp's choice, since proposals touch the same tier
-  files — as for scaling. The reconcile's line names the call for each part of a carried repository
+  files — as for scaling. A required step names the call for each part of a carried repository
   one tier on `main` holds and another lacks or still carries, unless that part's change is the open one. New parts are the
   pass's own: every recipe pass — each zcp start, service change, bootstrap close, adopt, develop
   start and the agent's `group-recipe` — proposes every new part `main` lacks as one change titled

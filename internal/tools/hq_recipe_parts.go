@@ -159,11 +159,15 @@ func (t recipeTiers) partOf(host string) (recipePart, bool) {
 	return recipePart{}, false
 }
 
-// holds reports whether a tier on main holds part: a service built from its
-// repository for its setup.
+// holds reports whether Stage or Small Production on main holds part: a
+// service built from its repository for its setup. Those are the tiers the
+// composer places a part in, and the environments are made from them; the
+// AI Agent tier re-creates a Mate's own project, so its holding a part — as
+// it does once a Draft that added the part landed — leaves the part new to
+// the environments.
 func (t recipeTiers) holds(part recipePart) bool {
-	for _, body := range t.main {
-		if slices.ContainsFunc(bundle.HeldRuntimes(body), func(held bundle.HeldRuntime) bool {
+	for _, tier := range []string{hq.RecipeTierStage, hq.RecipeTierProduction} {
+		if slices.ContainsFunc(bundle.HeldRuntimes(t.main[hq.RecipeTierPaths[tier]]), func(held bundle.HeldRuntime) bool {
 			return held.RepoURL == part.repo && recipePartSetup(t.runtimes, held) == part.setup
 		}) {
 			return true

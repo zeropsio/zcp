@@ -205,6 +205,26 @@ func TestRecipeNewParts_NPCarried_APartTheRepositoryGainedIsNew(t *testing.T) {
 	}
 }
 
+// A Draft that added a part and landed leaves it on the AI Agent tier alone:
+// the environments' tiers still lack it, so it is a new part all the same,
+// proposed into Stage and Small Production, and the AI Agent tier, which holds
+// it, is left as it is.
+// witness: internal/tools/hq_recipe_parts.go | 	for _, tier := range []string{hq.RecipeTierStage, hq.RecipeTierProduction} { → 	for _, tier := range []string{hq.RecipeTierMate, hq.RecipeTierStage, hq.RecipeTierProduction} {
+func TestRecipeNewParts_NPCarried_APartOnlyTheAIAgentTierHoldsIsNew(t *testing.T) {
+	t.Parallel()
+	tiers := shopTiers()
+	mate := hq.RecipeTierPaths[hq.RecipeTierMate]
+	tiers.main[mate] = tiers.composed[0].Body
+	parts := tiers.newParts()
+	if len(parts) != 1 || parts[0].host != "workerstage" {
+		t.Fatalf("new parts = %+v, want the worker's, named by workerstage", parts)
+	}
+	want := []string{"3 — Stage: adds worker", "4 — Small Production: adds worker"}
+	if got := serviceTierEdits(tiers.plan([]recipePart{parts[0].part})); !slices.Equal(got, want) {
+		t.Errorf("edits = %q, want %q", got, want)
+	}
+}
+
 // witness: internal/tools/hq_recipe_parts.go | case !carried: → case !carried && part.setup == "":
 func TestPlanRecipeService_NPHandWritten_ATierPeopleWroteStaysAsWritten(t *testing.T) {
 	t.Parallel()

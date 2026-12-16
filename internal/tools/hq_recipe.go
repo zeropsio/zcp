@@ -337,16 +337,24 @@ func groupRecipeProposals(ctx context.Context, comp groupRecipeComposition, outc
 		return outcome
 	}
 	outcome = recipeWithNewParts(ctx, comp, outcome)
-	for _, steerOf := range []func(context.Context, groupRecipeComposition) (string, error){recipePartSteer, recipeManagedSteer} {
-		steer, err := steerOf(ctx, comp)
-		switch {
-		case err != nil:
-			outcome.Warnings = append(outcome.Warnings, err.Error())
-		case steer != "" && outcome.Line != "":
-			outcome.Line += "; " + steer
-		case steer != "":
-			outcome.Line = steer
-		}
+	// A part the environments' tiers lack or still carry leaves an
+	// environment made from them without it, or with one the Mate dropped:
+	// required, until a proposal brings the tiers in line.
+	steer, err := recipePartSteer(ctx, comp)
+	switch {
+	case err != nil:
+		outcome.Warnings = append(outcome.Warnings, err.Error())
+	case steer != "":
+		outcome.Required = append(outcome.Required, steer)
+	}
+	steer, err = recipeManagedSteer(ctx, comp)
+	switch {
+	case err != nil:
+		outcome.Warnings = append(outcome.Warnings, err.Error())
+	case steer != "" && outcome.Line != "":
+		outcome.Line += "; " + steer
+	case steer != "":
+		outcome.Line = steer
 	}
 	return outcome
 }

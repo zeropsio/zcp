@@ -171,8 +171,10 @@ func TestGroupRecipeService_AddThenRemovePart_OnlyThatService(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if outcome := lab.proposeRecipe(lab.mock); !strings.Contains(outcome.Line, `action="group-recipe" service="workerstage"`) {
-		t.Fatalf("reconcile after removing a part = %+v, want the steer to service=workerstage", outcome)
+	// The tiers still carry a part the Mate dropped: a required step, never
+	// only a line.
+	if outcome := lab.proposeRecipe(lab.mock); !strings.Contains(strings.Join(outcome.Required, "\n"), `action="group-recipe" service="workerstage"`) {
+		t.Fatalf("reconcile after removing a part = %+v, want the required step to service=workerstage", outcome)
 	}
 	answer, text = lab.proposeService(lab.mock, "workerstage")
 	if answer == nil || answer.Change != 3 {
