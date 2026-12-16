@@ -636,6 +636,7 @@ func composeGroupRecipePass(
 	outcome.Warnings = append(outcome.Warnings, warnings...)
 	outcome.Required = append(outcome.Required, recipeLeftOutSteps(layout)...)
 	outcome.Required = append(outcome.Required, recipeHeldBackSteps(layout)...)
+	outcome.Required = append(outcome.Required, recipeToSetSteps(layout)...)
 	for _, line := range bundle.MateHostsInSetups(inputs.Runtimes, layout) {
 		outcome.Required = append(outcome.Required, line+". "+recipeRequiredAgain)
 	}

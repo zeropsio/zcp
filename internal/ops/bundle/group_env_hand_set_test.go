@@ -31,20 +31,23 @@ func TestBuildGroupRecipe_HandSetValue_LeftOutAndNamed(t *testing.T) {
 		{Key: "OPENAI_API_KEY", Value: "sk-" + "proj-abcdefghijklmnopqrstuvwx"},
 		{Key: "SMTP_PASSWORD", Value: "m4il-Pa55-w0rd"},
 	}
-	layout, warnings, err := BuildGroupRecipe(in)
+	layout, _, err := BuildGroupRecipe(in)
 	if err != nil {
 		t.Fatalf("BuildGroupRecipe: %v", err)
 	}
-	// The pass says it too, so the agent asks for each once the environment
-	// exists, rather than meaning to set it by hand some day.
-	said := strings.Join(warnings, "\n")
-	for _, title := range []string{"Stage", "Small Production"} {
-		if !strings.Contains(said, title+` — Set before this environment can work: FLIP_GOOGLE_CLIENT_ID`) || !strings.Contains(said, "zerops_propose_env secret=true") {
-			t.Errorf("warnings do not name what %s needs set and how to ask for it:\n%s", title, said)
+	// The tier names it too, a required step of the pass, so the agent asks
+	// for each once the environment exists, rather than meaning to set it by
+	// hand some day.
+	for _, tier := range layout.Tiers {
+		if tier.Title == "AI Agent" {
+			if tier.ToSet != "" {
+				t.Errorf("the AI Agent tier asks for values no environment of the application holds: %s", tier.ToSet)
+			}
+			continue
 		}
-	}
-	if strings.Contains(said, "AI Agent — Set before") {
-		t.Errorf("warnings ask for the AI Agent tier's values, which no environment of the application holds:\n%s", said)
+		if !strings.Contains(tier.ToSet, tier.Title+` — Set before this environment can work: FLIP_GOOGLE_CLIENT_ID`) || !strings.Contains(tier.ToSet, "zerops_propose_env secret=true") {
+			t.Errorf("%s does not name what it needs set and how to ask for it: %q", tier.Title, tier.ToSet)
+		}
 	}
 	for _, tier := range layout.Tiers {
 		t.Run(tier.Title, func(t *testing.T) {

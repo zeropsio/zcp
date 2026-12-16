@@ -112,6 +112,20 @@ func recipeLeftOutSteps(layout recipe.Layout) []string {
 	return steps
 }
 
+// recipeToSetSteps are the required steps for the values each tier leaves
+// for a person to set (recipe.Tier.ToSet): an environment made from it
+// cannot work until they are, and the agent asks for each once the
+// application lists it.
+func recipeToSetSteps(layout recipe.Layout) []string {
+	var steps []string
+	for _, tier := range layout.Tiers {
+		if tier.ToSet != "" {
+			steps = append(steps, tier.ToSet)
+		}
+	}
+	return steps
+}
+
 // recipeHeldBackSteps are the required steps for the tiers the composer
 // does not propose (recipe.Layout.HeldBack), one per tier: main keeps its
 // own of it, so the environments made from it miss what this Mate's project

@@ -462,6 +462,7 @@ func BuildGroupRecipe(inputs GroupRecipeInputs) (recipe.Layout, []string, error)
 			Summary:    policy.summary,
 			Hostnames:  tier.hosts,
 			LeftOut:    tier.leftOut,
+			ToSet:      tier.toSet,
 		})
 	}
 
@@ -822,7 +823,9 @@ type groupTier struct {
 	// runs under another name to that name (recipe.Tier.Hostnames).
 	hosts map[string]string
 	// leftOut is what it leaves out of the Mate's parts (recipe.Tier.LeftOut).
-	leftOut  map[string]string
+	leftOut map[string]string
+	// toSet is what it leaves for a person to set (recipe.Tier.ToSet).
+	toSet    string
 	warnings []string
 	boxes    []string
 	unclosed []string
@@ -1026,7 +1029,7 @@ func composeGroupTierYAML(plan groupPlan, policy groupTierPolicy) (groupTier, er
 		project = append(project, yamlField{key: "vault", value: vault})
 	}
 
-	warnings = append(warnings, unsetWarnings(policy, addresses.unset, source)...)
+	toSet := unsetStep(policy, addresses.unset, source)
 	body, err := tierDocument{
 		header:   groupTierHeader(inputs, policy, addresses.unset),
 		project:  project,
@@ -1035,19 +1038,20 @@ func composeGroupTierYAML(plan groupPlan, policy groupTierPolicy) (groupTier, er
 	if err != nil {
 		return groupTier{}, err
 	}
-	return groupTier{body: body, hosts: hosts, leftOut: leftOut, warnings: warnings, boxes: carriedBoxes, unclosed: unclosed, heldBack: heldBack, kept: addresses.kept, notes: notes}, nil
+	return groupTier{body: body, hosts: hosts, leftOut: leftOut, toSet: toSet, warnings: warnings, boxes: carriedBoxes, unclosed: unclosed, heldBack: heldBack, kept: addresses.kept, notes: notes}, nil
 }
 
-// unsetWarnings is what the pass says of the values a group tier leaves for
-// a person to set (unsetParagraph): the header is read by whoever creates
-// the environment, the agent reads the pass and asks for each value once the
-// environment exists. The AI Agent tier's are the Mate's own, and say nothing.
-func unsetWarnings(policy groupTierPolicy, unset []unsetValue, mate string) []string {
+// unsetStep is the step the pass names of the values a group tier leaves for
+// a person to set (unsetParagraph, recipe.Tier.ToSet): the header is read by
+// whoever creates the environment, the agent reads the step and asks for
+// each value once the environment exists. The AI Agent tier's are the Mate's
+// own, and name none.
+func unsetStep(policy groupTierPolicy, unset []unsetValue, mate string) string {
 	line := unsetParagraph(unset, mate)
 	if line == "" || policy.pairs {
-		return nil
+		return ""
 	}
-	return []string{fmt.Sprintf("%s — %s Once the application lists that environment (zerops_observe action=environments), ask the person for each with zerops_propose_env secret=true.", policy.title, line)}
+	return fmt.Sprintf("%s — %s Once the application lists that environment (zerops_observe action=environments), ask the person for each with zerops_propose_env secret=true.", policy.title, line)
 }
 
 // tierEntry is one service of a tier as it is composed: its priority, the

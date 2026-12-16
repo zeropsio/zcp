@@ -77,6 +77,10 @@ type Tier struct {
 	// tier comes up without it. Composed upstream with ImportYAML; no file
 	// carries it.
 	LeftOut map[string]string
+	// ToSet says the values an environment made from the tier lacks until a
+	// person sets them, and how the agent asks for each; "" for none.
+	// Composed upstream with ImportYAML; the tier's header says it too.
+	ToSet string
 }
 
 // ImportPath is the tier's import file, relative to the recipe root.
