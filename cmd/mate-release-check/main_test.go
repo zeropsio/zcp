@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/zeropsio/zcp/internal/mate"
 )
@@ -101,6 +102,28 @@ func publishedRelease(version, component string) map[string]any {
 	return map[string]any{"schema": 1, "repository": "zeropsio/mate", "component": component, "version": version,
 		"channel": "stable", "assets": []map[string]any{{"name": "mate-" + version + "-linux-amd64.tgz",
 			"os": "linux", "arch": "amd64", "size": 1, "sha256": strings.Repeat("a", 64)}}}
+}
+
+// witness: internal/mate/manifest.go | 	publishedReleaseFetchTimeout = 30 * time.Second → 	publishedReleaseFetchTimeout = 5 * time.Second
+//
+// non-parallel: HOME and the install manifest override are process-wide.
+func TestRun_RGWAIT_SlowFirstRedirectGatesWithinThirtySeconds(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	body, err := json.Marshal(publishedRelease(mate.MinimumMateVersion, "mate"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &http.Client{Transport: fakeFetcher(func(req *http.Request) (*http.Response, error) {
+		deadline, ok := req.Context().Deadline()
+		if !ok || time.Until(deadline) < 25*time.Second {
+			return nil, errors.New("the release gate gives GitHub's first redirect to a fresh asset under 25 s")
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(body)), Header: make(http.Header), Request: req}, nil
+	})}
+	var output bytes.Buffer
+	if got := run(t.Context(), client, "", &output); got != 0 {
+		t.Fatalf("release exit = %d, want 0: %s", got, output.String())
+	}
 }
 
 type fakeFetcher func(*http.Request) (*http.Response, error)

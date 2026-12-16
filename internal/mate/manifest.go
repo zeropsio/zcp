@@ -98,6 +98,11 @@ const (
 	// nowhere near InstallTimeout's budget for the tarball + npm install.
 	manifestFetchTimeout = 5 * time.Second
 
+	// publishedReleaseFetchTimeout bounds the release gate's GET: GitHub's
+	// first redirect to a just-published asset can take over 7 s, and a
+	// release waits on this read rather than a running Mate.
+	publishedReleaseFetchTimeout = 30 * time.Second
+
 	lastReadFileName = "manifest.json"
 )
 
@@ -208,7 +213,7 @@ func DesiredRelease(ctx context.Context, client *http.Client) (Manifest, error) 
 // from runners can connect and never answer. net/http drops the header when the
 // download redirects off github.com.
 func CheckPublishedRelease(ctx context.Context, client *http.Client, githubToken string) (Manifest, error) {
-	raw, err := fetchBody(ctx, client, publishedReleaseURL, githubToken)
+	raw, err := fetchBody(ctx, client, publishedReleaseURL, githubToken, publishedReleaseFetchTimeout)
 	if err != nil {
 		return Manifest{}, fmt.Errorf("check published Mate: %w", err)
 	}
@@ -237,7 +242,7 @@ func CheckPublishedRelease(ctx context.Context, client *http.Client, githubToken
 // fetchManifest reads the manifest from url, unvalidated; an empty githubToken
 // keeps the request anonymous.
 func fetchManifest(ctx context.Context, client *http.Client, url, githubToken string) (Manifest, error) {
-	raw, err := fetchBody(ctx, client, url, githubToken)
+	raw, err := fetchBody(ctx, client, url, githubToken, manifestFetchTimeout)
 	if err != nil {
 		return Manifest{}, err
 	}
@@ -248,12 +253,12 @@ func fetchManifest(ctx context.Context, client *http.Client, url, githubToken st
 	return m, nil
 }
 
-// fetchBody reads one small JSON file from url within manifestFetchTimeout.
-func fetchBody(ctx context.Context, client *http.Client, url, githubToken string) ([]byte, error) {
+// fetchBody reads one small JSON file from url within timeout.
+func fetchBody(ctx context.Context, client *http.Client, url, githubToken string, timeout time.Duration) ([]byte, error) {
 	if client == nil {
 		client = http.DefaultClient
 	}
-	fetchCtx, cancel := context.WithTimeout(ctx, manifestFetchTimeout)
+	fetchCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
 	req, err := http.NewRequestWithContext(fetchCtx, http.MethodGet, url, nil)
