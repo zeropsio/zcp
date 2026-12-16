@@ -369,7 +369,7 @@ func TestBuildGroupRecipe_DevOnlyUtilities_OnlyInTheAIAgentTier(t *testing.T) {
 // of no pair whose variables name a public address of another service of the
 // Mate's own project, written out, and a volume nothing a group environment
 // runs mounts or names beside such a runtime; Stage and Small Production
-// leave them out and say so (flip.studio's agentrunner, its server the
+// leave them out and say so (atlas.studio's agentrunner, its server the
 // Mate's dev address and its token a secret zcp can only generate, and its
 // agenthome, 2026-10-28). A runtime naming only its own address, another
 // project's or one through the subdomain variables, a volume a part names or
@@ -384,7 +384,7 @@ func TestBuildGroupRecipe_MateOwnServices_OnlyInTheAIAgentTier(t *testing.T) {
 			AppBuild:    &UtilityAppBuild{RepoURL: repo, Setup: "agentrunner", MainZeropsYAML: "zerops:\n  - setup: agentrunner\n"},
 			ServiceEnvs: append([]ProjectEnvVar{{Key: "CLAUDE_CODE_OAUTH_TOKEN", Value: "sk-ant-oat01-fake", Sensitive: true}}, envs...)}
 	}
-	wired := ProjectEnvVar{Key: "FLIP_SERVER", Value: "https://apidev-3901-5195.prg1.zerops.app"}
+	wired := ProjectEnvVar{Key: "ATLAS_SERVER", Value: "https://apidev-3901-5195.prg1.zerops.app"}
 	home := ManagedServiceEntry{Hostname: "agenthome", Type: "local-storage"}
 	tests := []struct {
 		name string
@@ -401,7 +401,7 @@ func TestBuildGroupRecipe_MateOwnServices_OnlyInTheAIAgentTier(t *testing.T) {
 				in.ManagedServices = append(in.ManagedServices, home)
 			},
 			mateOwn: []string{"agentrunner", "agenthome"}, everywhere: []string{"db", "api"},
-			warn: []string{`"agentrunner" stays on the AI Agent tier only`, "FLIP_SERVER", `"agenthome" stays on the AI Agent tier only`},
+			warn: []string{`"agentrunner" stays on the AI Agent tier only`, "ATLAS_SERVER", `"agenthome" stays on the AI Agent tier only`},
 		},
 		{
 			name: "a runtime naming only its own address",
@@ -414,14 +414,14 @@ func TestBuildGroupRecipe_MateOwnServices_OnlyInTheAIAgentTier(t *testing.T) {
 		{
 			name: "an address of another project",
 			edit: func(in *GroupRecipeInputs) {
-				in.Utilities = []GroupUtility{runner(ProjectEnvVar{Key: "FLIP_SERVER", Value: "https://apidev-9f3c-3000.prg1.zerops.app"})}
+				in.Utilities = []GroupUtility{runner(ProjectEnvVar{Key: "ATLAS_SERVER", Value: "https://apidev-9f3c-3000.prg1.zerops.app"})}
 			},
 			everywhere: []string{"agentrunner"},
 		},
 		{
 			name: "an address through the subdomain variables",
 			edit: func(in *GroupRecipeInputs) {
-				in.Utilities = []GroupUtility{runner(ProjectEnvVar{Key: "FLIP_SERVER", Value: "https://apidev-${zeropsSubdomainHost}-3000.prg1.zerops.app"})}
+				in.Utilities = []GroupUtility{runner(ProjectEnvVar{Key: "ATLAS_SERVER", Value: "https://apidev-${zeropsSubdomainHost}-3000.prg1.zerops.app"})}
 			},
 			everywhere: []string{"agentrunner"},
 		},

@@ -527,12 +527,12 @@ func TestParseMateTier_HQMigrationDecisions(t *testing.T) {
 	t.Parallel()
 	const app = "424dcb59-29a9-4a57-ad71-0c3c6ca06553"
 	const formerHQ = "https://53h3i3i53j9t767n7kibd1tj0t0.prg1-zerops.zone"
-	const source = formerHQ + "/git/" + app + "/flipdev"
+	const source = formerHQ + "/git/" + app + "/atlasdev"
 	t.Run("A Mate added after HQ migration stands up the migrated application's existing dev/stage pair.", func(t *testing.T) {
 		t.Parallel()
 		body := "services:\n" +
-			"  - hostname: flipdev\n    type: nodejs@22\n    buildFromGit: " + source + "\n" +
-			"  - hostname: flipstage\n    type: nodejs@22\n    buildFromGit: " + source + "\n"
+			"  - hostname: atlasdev\n    type: nodejs@22\n    buildFromGit: " + source + "\n" +
+			"  - hostname: atlasstage\n    type: nodejs@22\n    buildFromGit: " + source + "\n"
 		tier, err := ParseMateTier(body, tierHQ, app)
 		if err != nil {
 			t.Fatalf("ASSERTION: migrated application's existing pair must parse: %v", err)
@@ -541,8 +541,8 @@ func TestParseMateTier_HQMigrationDecisions(t *testing.T) {
 			t.Fatalf("pairs=%+v skipped=%+v, want one pair and no skips", tier.Pairs, tier.Skipped)
 		}
 		pair := tier.Pairs[0]
-		if pair.RepoName != "flipdev" || pair.Repository != source || pair.Dev.Hostname != "flipdev" || len(pair.Stages) != 1 || pair.FirstStage().Hostname != "flipstage" {
-			t.Errorf("migrated pair = %+v, want flipdev/flipstage from %s", pair, source)
+		if pair.RepoName != "atlasdev" || pair.Repository != source || pair.Dev.Hostname != "atlasdev" || len(pair.Stages) != 1 || pair.FirstStage().Hostname != "atlasstage" {
+			t.Errorf("migrated pair = %+v, want atlasdev/atlasstage from %s", pair, source)
 		}
 	})
 	t.Run("A recipe reference to another application's repository is never treated as this application's repository.", func(t *testing.T) {
@@ -551,8 +551,8 @@ func TestParseMateTier_HQMigrationDecisions(t *testing.T) {
 			t.Run(host, func(t *testing.T) {
 				t.Parallel()
 				body := "services:\n" +
-					"  - hostname: flipdev\n    type: nodejs@22\n    buildFromGit: " + host + "/git/another-app/flipdev\n" +
-					"  - hostname: flipstage\n    type: nodejs@22\n    buildFromGit: " + host + "/git/another-app/flipdev\n"
+					"  - hostname: atlasdev\n    type: nodejs@22\n    buildFromGit: " + host + "/git/another-app/atlasdev\n" +
+					"  - hostname: atlasstage\n    type: nodejs@22\n    buildFromGit: " + host + "/git/another-app/atlasdev\n"
 				tier, err := ParseMateTier(body, tierHQ, app)
 				if !errors.Is(err, ErrMateTierNoPairs) || len(tier.Pairs) != 0 || len(tier.Skipped) != 2 {
 					t.Fatalf("foreign application: pairs=%+v skipped=%+v err=%v", tier.Pairs, tier.Skipped, err)

@@ -65,7 +65,7 @@ func TestRun_Container_CLAUDEMDImportsEachPairsRepository(t *testing.T) {
 	t.Cleanup(func() { zcpinit.ResetSSHFSMountBase(); zcpinit.ResetLeaseStateDir(); zcpinit.ResetLeaseAliasFile() })
 	writeLeaseRecordFile(t, stateDir, "apipool", 3, "node-id-3.runtime.apipool.zerops")
 
-	above := "# Franta\n\nUse the team's branch naming.\n\n"
+	above := "# Our notes\n\nUse the team's branch naming.\n\n"
 	below := "\n## Notes\n\n- see @docs/runbook.md for the on-call steps\n"
 	if err := os.WriteFile(filepath.Join(dir, "CLAUDE.md"), []byte(above+beginMarker+"@AGENTS.md\n"+endMarker+below), 0o644); err != nil {
 		t.Fatal(err)

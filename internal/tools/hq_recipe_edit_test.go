@@ -78,14 +78,14 @@ func (f *fakeHQ) matePush(base, branch, path string, edit func(string) string) (
 	return commit, string(output), err
 }
 
-// leanProduction is flip.studio's correction of its Small Production tier
+// leanProduction is atlas.studio's correction of its Small Production tier
 // (2026-10-25): shared CPU where zcp's floor wrote dedicated.
 func leanProduction(body string) string {
 	return strings.ReplaceAll(body, "cpuMode: DEDICATED", "cpuMode: SHARED")
 }
 
 // TestGroupRecipeEdit_AMergedTierCorrectedOnTheMatesOwnChange_ZcpLeavesItAlone
-// is flip.studio's Small Production (2026-10-25): zcp drafted it with the
+// is atlas.studio's Small Production (2026-10-25): zcp drafted it with the
 // production floors, a person merged it, and the Mate's correction had no way
 // in — a push to the merged change's branch was refused (change_closed), one
 // to a branch no change binds too (unknown_change), and group-recipe
@@ -95,14 +95,14 @@ func leanProduction(body string) string {
 // waits for it, and once it lands no pass proposes over the tier it edited.
 func TestGroupRecipeEdit_AMergedTierCorrectedOnTheMatesOwnChange_ZcpLeavesItAlone(t *testing.T) {
 	t.Parallel()
-	const title = "Lean production at s.flip.studio"
+	const title = "Lean production at s.atlas.studio"
 	const wantBranch = "recipe/lean-production"
 	lab := newScalingLab(t)
 	client := scalingRecipeClient(1, 0.25)
 	if !strings.Contains(lab.hq.recipeFiles("main")[recipeProdTier], "cpuMode: DEDICATED") {
 		t.Fatalf("the merged Small Production carries no dedicated CPU:\n%s", lab.hq.recipeFiles("main")[recipeProdTier])
 	}
-	// flip.studio's two pushes, as HQ refused them: onto the merged
+	// atlas.studio's two pushes, as HQ refused them: onto the merged
 	// change's branch, and to a mate/ branch no change binds.
 	for _, push := range []struct{ base, ref, reason string }{
 		{recipeBranch(1), recipeBranch(1), "change_closed"},
@@ -262,7 +262,7 @@ func TestGroupRecipeEdit_Refusals(t *testing.T) {
 // TestGroupRecipe_NothingToPropose_NamesTheTierEdit: every recipe call that
 // finds nothing to propose over the tiers on main says how the agent changes
 // what no proposal of zcp's can — the call that opens a change of its own.
-// flip.studio's agent, told "nothing to propose" by scaling=, found no way
+// atlas.studio's agent, told "nothing to propose" by scaling=, found no way
 // to a correction (2026-10-25).
 func TestGroupRecipe_NothingToPropose_NamesTheTierEdit(t *testing.T) {
 	t.Parallel()

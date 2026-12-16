@@ -19,11 +19,11 @@ import (
 // the Mate's own infrastructure, a utility already so wired; never an
 // address of the app's own parts), and a volume only such a runtime can be
 // using. A stage and a production are projects of their own, so a runtime
-// wired to the Mate's project serves nobody there — flip.studio's Stage and
+// wired to the Mate's project serves nobody there — atlas.studio's Stage and
 // Small Production once came up with the owner's cloud agent, its server the
 // Mate's dev address and its token a string zcp generated, beside the volume
-// it kept its home on (2026-10-28); the agent was a stage of the flipdev
-// pair, built from flip's own repository by a setup of its own that mounts
+// it kept its home on (2026-10-28); the agent was a stage of the atlasdev
+// pair, built from atlas's own repository by a setup of its own that mounts
 // that volume. Both are read from what the project shows, never from a list
 // of names.
 

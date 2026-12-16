@@ -354,7 +354,7 @@ func RegisterEnv(srv *mcp.Server, client platform.Client, projectID, selfHostnam
 			// `stored[]` names each key written, whether it is masked and
 			// whether it replaced one — never a value (ops.StoredEnv marshals
 			// none). A plain value echoed back put a secret written plain into
-			// the conversation (Franta, 2026-10-28: a session secret set with
+			// the conversation (a person, 2026-10-28: a session secret set with
 			// sensitive=false beside a plain URL); an unredacted echo once put
 			// the raw PAT there (prod.txt T3).
 			resp := envChangeResult{Process: setResult.Process, Stored: setResult.Stored, Scope: setResult.Scope, ServiceHostname: setResult.ServiceHostname, TimedOut: setTimedOut}

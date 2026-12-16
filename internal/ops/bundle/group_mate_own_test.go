@@ -8,11 +8,11 @@ import (
 	"testing"
 )
 
-// flipZeropsYAML is flip's zerops.yaml: the dev loop, the app's production
+// atlasZeropsYAML is atlas's zerops.yaml: the dev loop, the app's production
 // setup reading the database and the object storage, and the owner's cloud
 // agent, built from the same repository and keeping its home on agenthome.
-const flipZeropsYAML = `zerops:
-  - setup: flipdev
+const atlasZeropsYAML = `zerops:
+  - setup: atlasdev
     build:
       base: nodejs@22
     run:
@@ -45,31 +45,31 @@ const flipZeropsYAML = `zerops:
         mountPath: /home/agent
 `
 
-// flipStudioInputs is the flip.studio Mate's project as it ran on
-// 2026-10-28: the flipdev pair with two stages — flipstage, the app, and
-// agentrunner, the owner's cloud agent, its FLIP_SERVER the Mate's own dev
+// atlasStudioInputs is the atlas.studio Mate's project as it ran on
+// 2026-10-28: the atlasdev pair with two stages — atlasstage, the app, and
+// agentrunner, the owner's cloud agent, its ATLAS_SERVER the Mate's own dev
 // address and its token a secret zcp can only generate — beside the
 // database and object storage the app reads, and agenthome, the local
 // storage the agent keeps its home on.
-func flipStudioInputs() GroupRecipeInputs {
+func atlasStudioInputs() GroupRecipeInputs {
 	return GroupRecipeInputs{
-		Name:              "flip",
-		Title:             "flip",
-		MateProjectName:   "flip-studio",
+		Name:              "atlas",
+		Title:             "atlas",
+		MateProjectName:   "atlas-studio",
 		MateSubdomainHost: "1df2.prg1.zerops.app",
 		Runtimes: []GroupRuntime{{
-			DevHostname: "flipdev",
+			DevHostname: "atlasdev",
 			Stages: []GroupStage{
-				{Hostname: "flipstage", SetupName: "prod", ServiceType: "nodejs@22", SubdomainEnabled: true},
+				{Hostname: "atlasstage", SetupName: "prod", ServiceType: "nodejs@22", SubdomainEnabled: true},
 				{Hostname: "agentrunner", SetupName: "agentrunner", ServiceType: "ubuntu@24.04", ServiceEnvs: []ProjectEnvVar{
-					{Key: "FLIP_SERVER", Value: "https://flipdev-1df2-3000.prg1.zerops.app"},
+					{Key: "ATLAS_SERVER", Value: "https://atlasdev-1df2-3000.prg1.zerops.app"},
 					{Key: "CLAUDE_CODE_OAUTH_TOKEN", Value: "sk-ant-oat01-Xq3vR8pLm2", Sensitive: true},
 				}},
 			},
 			ServiceType:      "nodejs@22",
-			RepoURL:          "https://hq.example/git/org/flip/flipdev.git",
-			SetupName:        "flipdev",
-			ZeropsYAMLBody:   flipZeropsYAML,
+			RepoURL:          "https://hq.example/git/org/atlas/atlasdev.git",
+			SetupName:        "atlasdev",
+			ZeropsYAMLBody:   atlasZeropsYAML,
 			SubdomainEnabled: true,
 		}},
 		ManagedServices: []ManagedServiceEntry{
@@ -77,15 +77,15 @@ func flipStudioInputs() GroupRecipeInputs {
 			{Hostname: "db", Type: "postgresql:single@18"},
 			{Hostname: "storage", Type: "object-storage", QuotaGBytes: 2},
 		},
-		ProjectHostnames: []string{"agentrunner", "agenthome", "storage", "db", "flipdev", "flipstage", "zcp", "core"},
+		ProjectHostnames: []string{"agentrunner", "agenthome", "storage", "db", "atlasdev", "atlasstage", "zcp", "core"},
 	}
 }
 
-// TestBuildGroupRecipe_MateWiredStage_OnlyInTheAIAgentTier is flip.studio's
+// TestBuildGroupRecipe_MateWiredStage_OnlyInTheAIAgentTier is atlas.studio's
 // group recipe (2026-10-28) as the project really is: the owner's cloud
-// agent is no utility but a stage of the flipdev pair, built from flip's own
-// repository by its own setup, which mounts agenthome, and its FLIP_SERVER
-// names flipdev, the pair's dev service. A stage whose own variables name
+// agent is no utility but a stage of the atlasdev pair, built from atlas's own
+// repository by its own setup, which mounts agenthome, and its ATLAS_SERVER
+// names atlasdev, the pair's dev service. A stage whose own variables name
 // the address of a service of the Mate's own project no group environment
 // runs is wired to that Mate, as a utility is: it and the volume only it
 // uses stay on the AI Agent tier, and Stage and Small Production carry the
@@ -93,7 +93,7 @@ func flipStudioInputs() GroupRecipeInputs {
 // what they left out.
 func TestBuildGroupRecipe_MateWiredStage_OnlyInTheAIAgentTier(t *testing.T) {
 	t.Parallel()
-	layout, warnings, err := BuildGroupRecipe(flipStudioInputs())
+	layout, warnings, err := BuildGroupRecipe(atlasStudioInputs())
 	if err != nil {
 		t.Fatalf("BuildGroupRecipe: %v", err)
 	}
@@ -108,9 +108,9 @@ func TestBuildGroupRecipe_MateWiredStage_OnlyInTheAIAgentTier(t *testing.T) {
 				t.Errorf("tier %q carries %s = %v, want it on the AI Agent tier alone:\n%s", tier.Title, host, carried, tier.ImportYAML)
 			}
 		}
-		app := []string{"db", "storage", "flip"}
+		app := []string{"db", "storage", "atlas"}
 		if agent {
-			app = []string{"db", "storage", "flipdev", "flipstage"}
+			app = []string{"db", "storage", "atlasdev", "atlasstage"}
 		}
 		for _, host := range app {
 			if _, carried := types[host]; !carried {
@@ -122,7 +122,7 @@ func TestBuildGroupRecipe_MateWiredStage_OnlyInTheAIAgentTier(t *testing.T) {
 		}
 	}
 	said := strings.Join(warnings, "\n")
-	for _, want := range []string{`"agentrunner" stays on the AI Agent tier only`, "FLIP_SERVER", `"agenthome" stays on the AI Agent tier only`} {
+	for _, want := range []string{`"agentrunner" stays on the AI Agent tier only`, "ATLAS_SERVER", `"agenthome" stays on the AI Agent tier only`} {
 		if !strings.Contains(said, want) {
 			t.Errorf("warnings do not say %q:\n%s", want, said)
 		}
@@ -145,10 +145,10 @@ func TestBuildGroupRecipe_StageWiring_DecidesItsTiers(t *testing.T) {
 	mountIn := func(start string) func(*GroupRecipeInputs) {
 		return func(in *GroupRecipeInputs) {
 			line := "      start: " + start + "\n"
-			if !strings.Contains(flipZeropsYAML, line) {
+			if !strings.Contains(atlasZeropsYAML, line) {
 				t.Fatalf("no setup starts with %q", start)
 			}
-			in.Runtimes[0].ZeropsYAMLBody = strings.Replace(flipZeropsYAML, line, line+"      volume:\n        hostname: agenthome\n", 1)
+			in.Runtimes[0].ZeropsYAMLBody = strings.Replace(atlasZeropsYAML, line, line+"      volume:\n        hostname: agenthome\n", 1)
 		}
 	}
 	tests := []struct {
@@ -161,64 +161,64 @@ func TestBuildGroupRecipe_StageWiring_DecidesItsTiers(t *testing.T) {
 		{
 			name:    "the agent stage wired to the Mate's dev, the volume only it mounts",
 			edit:    func(*GroupRecipeInputs) {},
-			mateOwn: []string{"agentrunner", "agenthome"}, everywhere: []string{"flip", "db", "storage"},
+			mateOwn: []string{"agentrunner", "agenthome"}, everywhere: []string{"atlas", "db", "storage"},
 		},
 		{
 			name:    "only the dev setup mounts the volume beside it",
 			edit:    mountIn("npm run dev"),
-			mateOwn: []string{"agentrunner", "agenthome"}, everywhere: []string{"flip"},
+			mateOwn: []string{"agentrunner", "agenthome"}, everywhere: []string{"atlas"},
 		},
 		{
 			name:    "the app's setup mounts the volume too",
 			edit:    mountIn("npm start"),
-			mateOwn: []string{"agentrunner"}, everywhere: []string{"flip", "agenthome"},
+			mateOwn: []string{"agentrunner"}, everywhere: []string{"atlas", "agenthome"},
 		},
 		{
 			name: "the app's setup extends one mounting the volume",
 			edit: func(in *GroupRecipeInputs) {
-				in.Runtimes[0].ZeropsYAMLBody = strings.Replace(flipZeropsYAML, "  - setup: prod\n",
+				in.Runtimes[0].ZeropsYAMLBody = strings.Replace(atlasZeropsYAML, "  - setup: prod\n",
 					"  - setup: base\n    run:\n      volume:\n        hostname: agenthome\n  - setup: prod\n    extends: base\n", 1)
 			},
-			mateOwn: []string{"agentrunner"}, everywhere: []string{"flip", "agenthome"},
+			mateOwn: []string{"agentrunner"}, everywhere: []string{"atlas", "agenthome"},
 		},
 		{
 			name: "the app's stage names the volume",
 			edit: func(in *GroupRecipeInputs) {
 				in.Runtimes[0].Stages[0].ServiceEnvs = []ProjectEnvVar{{Key: "HOME_DIR", Value: "/mnt/agenthome"}}
 			},
-			mateOwn: []string{"agentrunner"}, everywhere: []string{"flip", "agenthome"},
+			mateOwn: []string{"agentrunner"}, everywhere: []string{"atlas", "agenthome"},
 		},
 		{
 			name: "the agent stage names only its own address",
 			edit: func(in *GroupRecipeInputs) {
 				agent(in).ServiceEnvs[0].Value = "https://agentrunner-1df2-8080.prg1.zerops.app"
 			},
-			everywhere: []string{"flip", "agentrunner", "agenthome"},
+			everywhere: []string{"atlas", "agentrunner", "agenthome"},
 		},
 		{
 			name: "the agent stage names another project's address",
 			edit: func(in *GroupRecipeInputs) {
-				agent(in).ServiceEnvs[0].Value = "https://flipdev-9f3c-3000.prg1.zerops.app"
+				agent(in).ServiceEnvs[0].Value = "https://atlasdev-9f3c-3000.prg1.zerops.app"
 			},
-			everywhere: []string{"flip", "agentrunner", "agenthome"},
+			everywhere: []string{"atlas", "agentrunner", "agenthome"},
 		},
 		{
 			name: "the agent stage names an address through the subdomain variables",
 			edit: func(in *GroupRecipeInputs) {
-				agent(in).ServiceEnvs[0].Value = "https://flipdev-${zeropsSubdomainHost}-3000.prg1.zerops.app"
+				agent(in).ServiceEnvs[0].Value = "https://atlasdev-${zeropsSubdomainHost}-3000.prg1.zerops.app"
 			},
-			everywhere: []string{"flip", "agentrunner", "agenthome"},
+			everywhere: []string{"atlas", "agentrunner", "agenthome"},
 		},
 		{
 			name:       "no subdomain host known",
 			edit:       func(in *GroupRecipeInputs) { in.MateSubdomainHost = "" },
-			everywhere: []string{"flip", "agentrunner", "agenthome"},
+			everywhere: []string{"atlas", "agentrunner", "agenthome"},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			inputs := flipStudioInputs()
+			inputs := atlasStudioInputs()
 			tt.edit(&inputs)
 			layout, _, err := BuildGroupRecipe(inputs)
 			if err != nil {
@@ -236,8 +236,8 @@ func TestBuildGroupRecipe_StageWiring_DecidesItsTiers(t *testing.T) {
 					}
 				}
 				for _, host := range tt.everywhere {
-					if host == "flip" && agentTier {
-						host = "flipstage"
+					if host == "atlas" && agentTier {
+						host = "atlasstage"
 					}
 					if _, carried := types[host]; !carried {
 						t.Errorf("tier %q does not carry %s", tier.Title, host)
@@ -256,8 +256,8 @@ func TestBuildGroupRecipe_StageWiring_DecidesItsTiers(t *testing.T) {
 // stage.
 func TestBuildGroupRecipe_TierClosure_ReadOfAMateWiredStage_Fails(t *testing.T) {
 	t.Parallel()
-	inputs := flipStudioInputs()
-	inputs.Runtimes[0].ZeropsYAMLBody = strings.Replace(flipZeropsYAML,
+	inputs := atlasStudioInputs()
+	inputs.Runtimes[0].ZeropsYAMLBody = strings.Replace(atlasZeropsYAML,
 		"        S3_ENDPOINT: ${storage_apiUrl}\n  - setup: agentrunner\n",
 		"        S3_ENDPOINT: ${storage_apiUrl}\n        AGENT_URL: http://agentrunner:8080\n  - setup: agentrunner\n", 1)
 	layout, warnings, err := BuildGroupRecipe(inputs)
@@ -265,7 +265,7 @@ func TestBuildGroupRecipe_TierClosure_ReadOfAMateWiredStage_Fails(t *testing.T) 
 		t.Fatalf("composed %d tiers, want the recipe refused (warnings %v)", len(layout.Tiers), warnings)
 	}
 	msg := err.Error()
-	for _, want := range []string{"does not carry", `tier "Stage"`, `tier "Small Production"`, `runtime "flip"`, `setup "prod"`, "run.envVariables.AGENT_URL", `names "agentrunner"`} {
+	for _, want := range []string{"does not carry", `tier "Stage"`, `tier "Small Production"`, `runtime "atlas"`, `setup "prod"`, "run.envVariables.AGENT_URL", `names "agentrunner"`} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("error does not say %s:\n%s", want, msg)
 		}
@@ -318,7 +318,7 @@ func TestBuildGroupRecipe_MateWiring_OnlyAnAddressNoGroupEnvironmentRuns(t *test
 	runner := func(value string) func(*GroupRecipeInputs) {
 		return func(in *GroupRecipeInputs) {
 			in.Utilities = append(in.Utilities, GroupUtility{Hostname: "agentrunner", ServiceType: "ubuntu@24.04", BuildFromGit: "https://github.com/acme/agent-runner",
-				ServiceEnvs: []ProjectEnvVar{{Key: "FLIP_SERVER", Value: value}}})
+				ServiceEnvs: []ProjectEnvVar{{Key: "ATLAS_SERVER", Value: value}}})
 			in.ProjectHostnames = append(in.ProjectHostnames, "agentrunner")
 		}
 	}
@@ -447,18 +447,18 @@ func TestBuildGroupRecipe_MateWiring_OnlyAnAddressNoGroupEnvironmentRuns(t *test
 	}
 }
 
-// flipAsItRuns is flip.studio's project as it runs (#2's AI Agent tier,
-// 2026-10-28): agentrunner's FLIP_SERVER names flipstage — the pair's own
+// atlasAsItRuns is atlas.studio's project as it runs (#2's AI Agent tier,
+// 2026-10-28): agentrunner's ATLAS_SERVER names atlasstage — the pair's own
 // stage — so zcp's address rule does not read it as the Mate's.
-func flipAsItRuns() GroupRecipeInputs {
-	inputs := flipStudioInputs()
+func atlasAsItRuns() GroupRecipeInputs {
+	inputs := atlasStudioInputs()
 	inputs.MateSubdomainHost = "3901.prg1.zerops.app"
 	agent := &inputs.Runtimes[0].Stages[1]
 	agent.ServiceType = "ubuntu/nodejs@24"
 	agent.ServiceEnvs = []ProjectEnvVar{
 		{Key: "CLAUDE_CODE_OAUTH_TOKEN", Value: "sk-ant-oat01-Xq3vR8pLm2", Sensitive: true},
-		{Key: "FLIP_AGENT_LINK_CODE", Value: "Jd8s7Hq2Lp0", Sensitive: true},
-		{Key: "FLIP_SERVER", Value: "https://flipstage-3901-5195.prg1.zerops.app"},
+		{Key: "ATLAS_AGENT_LINK_CODE", Value: "Jd8s7Hq2Lp0", Sensitive: true},
+		{Key: "ATLAS_SERVER", Value: "https://atlasstage-3901-5195.prg1.zerops.app"},
 	}
 	return inputs
 }
@@ -478,7 +478,7 @@ func TestBuildGroupRecipe_PersonsMateOnlyChoice_WinsOverZcpsRules(t *testing.T) 
 	t.Parallel()
 	tooling := GroupUtility{Hostname: "tooling", ServiceType: "ubuntu@24.04", BuildFromGit: "https://github.com/acme/tooling"}
 	runner := GroupUtility{Hostname: "runner", ServiceType: "ubuntu@24.04", BuildFromGit: "https://github.com/acme/agent-runner",
-		ServiceEnvs: []ProjectEnvVar{{Key: "FLIP_SERVER", Value: "https://flipdev-3901-3000.prg1.zerops.app"}}}
+		ServiceEnvs: []ProjectEnvVar{{Key: "ATLAS_SERVER", Value: "https://atlasdev-3901-3000.prg1.zerops.app"}}}
 	mailpit := GroupUtility{Hostname: "mailpit", ServiceType: "alpine@3.21", BuildFromGit: "https://github.com/zerops-recipe-apps/mailpit-app"}
 	tests := []struct {
 		name   string
@@ -494,73 +494,73 @@ func TestBuildGroupRecipe_PersonsMateOnlyChoice_WinsOverZcpsRules(t *testing.T) 
 		overrides int
 	}{
 		{
-			name: "flip as it runs, marked as serving only this Mate",
+			name: "atlas as it runs, marked as serving only this Mate",
 			inputs: func() GroupRecipeInputs {
-				in := flipAsItRuns()
+				in := atlasAsItRuns()
 				in.MateOnly = map[string]bool{"agentrunner": true}
 				return in
 			},
-			mateOwn: []string{"agentrunner", "agenthome"}, everywhere: []string{"flip", "db", "storage"},
+			mateOwn: []string{"agentrunner", "agenthome"}, everywhere: []string{"atlas", "db", "storage"},
 			said: []string{`"agentrunner" stays on the AI Agent tier only`, "the person", `"agenthome" stays on the AI Agent tier only`},
 		},
 		{
-			name:       "flip as it runs, unmarked",
-			inputs:     flipAsItRuns,
-			everywhere: []string{"flip", "agentrunner", "agenthome", "db", "storage"},
+			name:       "atlas as it runs, unmarked",
+			inputs:     atlasAsItRuns,
+			everywhere: []string{"atlas", "agentrunner", "agenthome", "db", "storage"},
 			unsaid:     []string{`"agentrunner" stays on the AI Agent tier only`},
 		},
 		{
 			name: "a utility the rule would carry, marked",
 			inputs: func() GroupRecipeInputs {
-				in := flipAsItRuns()
+				in := atlasAsItRuns()
 				in.Utilities = []GroupUtility{tooling}
 				in.MateOnly = map[string]bool{"tooling": true}
 				return in
 			},
-			mateOwn: []string{"tooling"}, everywhere: []string{"flip", "agentrunner"},
+			mateOwn: []string{"tooling"}, everywhere: []string{"atlas", "agentrunner"},
 			said: []string{`"tooling" stays on the AI Agent tier only`, "the person"},
 		},
 		{
 			name: "a utility the rule would keep, cleared",
 			inputs: func() GroupRecipeInputs {
-				in := flipAsItRuns()
+				in := atlasAsItRuns()
 				in.Utilities = []GroupUtility{runner}
 				in.MateOnly = map[string]bool{"runner": false}
 				return in
 			},
-			everywhere: []string{"flip", "agentrunner", "agenthome"}, staged: []string{"runner"},
+			everywhere: []string{"atlas", "agentrunner", "agenthome"}, staged: []string{"runner"},
 			unsaid: []string{`"runner" stays on the AI Agent tier only`, mateOnlyOverride},
 		},
 		{
 			name: "the Mate's mail catcher, cleared",
 			inputs: func() GroupRecipeInputs {
-				in := flipAsItRuns()
+				in := atlasAsItRuns()
 				in.Utilities = []GroupUtility{mailpit}
 				in.MateOnly = map[string]bool{"mailpit": false}
 				return in
 			},
-			everywhere: []string{"flip"}, staged: []string{"mailpit"},
+			everywhere: []string{"atlas"}, staged: []string{"mailpit"},
 			unsaid: []string{`"mailpit" stays on the AI Agent tier only`},
 		},
 		{
 			name: "a stage the rule would keep, cleared",
 			inputs: func() GroupRecipeInputs {
-				in := flipStudioInputs()
+				in := atlasStudioInputs()
 				in.MateOnly = map[string]bool{"agentrunner": false}
 				return in
 			},
-			everywhere: []string{"flip", "agentrunner", "agenthome"},
+			everywhere: []string{"atlas", "agentrunner", "agenthome"},
 			unsaid:     []string{`"agentrunner" stays on the AI Agent tier only`, mateOnlyOverride},
 		},
 		{
 			name: "the address rule alone decides, and says so once",
 			inputs: func() GroupRecipeInputs {
-				in := flipStudioInputs()
+				in := atlasStudioInputs()
 				in.Utilities = []GroupUtility{{Hostname: "runner", ServiceType: "ubuntu@24.04", BuildFromGit: "https://github.com/acme/agent-runner",
-					ServiceEnvs: []ProjectEnvVar{{Key: "FLIP_SERVER", Value: "https://flipdev-1df2-3000.prg1.zerops.app"}}}}
+					ServiceEnvs: []ProjectEnvVar{{Key: "ATLAS_SERVER", Value: "https://atlasdev-1df2-3000.prg1.zerops.app"}}}}
 				return in
 			},
-			mateOwn: []string{"agentrunner", "agenthome", "runner"}, everywhere: []string{"flip"},
+			mateOwn: []string{"agentrunner", "agenthome", "runner"}, everywhere: []string{"atlas"},
 			said:      []string{mateOnlyOverride, `mateOnly={"agentrunner": false}`, `"runner"`},
 			overrides: 1,
 		},
@@ -584,8 +584,8 @@ func TestBuildGroupRecipe_PersonsMateOnlyChoice_WinsOverZcpsRules(t *testing.T) 
 					}
 				}
 				for _, host := range tt.everywhere {
-					if host == "flip" && agentTier {
-						host = "flipstage"
+					if host == "atlas" && agentTier {
+						host = "atlasstage"
 					}
 					if _, carried := types[host]; !carried {
 						t.Errorf("tier %q does not carry %s", tier.Title, host)
@@ -621,9 +621,9 @@ func TestBuildGroupRecipe_PersonsMateOnlyChoice_WinsOverZcpsRules(t *testing.T) 
 // the recipe, naming it — for the group tiers alone.
 func TestBuildGroupRecipe_TierClosure_ReadOfAMarkedService_Fails(t *testing.T) {
 	t.Parallel()
-	inputs := flipAsItRuns()
+	inputs := atlasAsItRuns()
 	inputs.MateOnly = map[string]bool{"agentrunner": true}
-	inputs.Runtimes[0].ZeropsYAMLBody = strings.Replace(flipZeropsYAML,
+	inputs.Runtimes[0].ZeropsYAMLBody = strings.Replace(atlasZeropsYAML,
 		"        S3_ENDPOINT: ${storage_apiUrl}\n  - setup: agentrunner\n",
 		"        S3_ENDPOINT: ${storage_apiUrl}\n        AGENT_URL: http://agentrunner:8080\n  - setup: agentrunner\n", 1)
 	layout, warnings, err := BuildGroupRecipe(inputs)
@@ -631,7 +631,7 @@ func TestBuildGroupRecipe_TierClosure_ReadOfAMarkedService_Fails(t *testing.T) {
 		t.Fatalf("composed %d tiers, want the recipe refused (warnings %v)", len(layout.Tiers), warnings)
 	}
 	msg := err.Error()
-	for _, want := range []string{`tier "Stage"`, `tier "Small Production"`, `runtime "flip"`, "run.envVariables.AGENT_URL", `names "agentrunner"`} {
+	for _, want := range []string{`tier "Stage"`, `tier "Small Production"`, `runtime "atlas"`, "run.envVariables.AGENT_URL", `names "agentrunner"`} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("error does not say %s:\n%s", want, msg)
 		}
@@ -657,7 +657,7 @@ func TestBuildGroupRecipe_GSLeftOut_APartZcpsRuleLeavesOutIsNamed(t *testing.T) 
 		{"zcp's address rule", nil, true},
 		{"the person's word", map[string]bool{"agentrunner": true}, false},
 	} {
-		in := flipStudioInputs()
+		in := atlasStudioInputs()
 		in.MateOnly = tc.mateOnly
 		layout, _, err := BuildGroupRecipe(in)
 		if err != nil {
@@ -665,11 +665,11 @@ func TestBuildGroupRecipe_GSLeftOut_APartZcpsRuleLeavesOutIsNamed(t *testing.T) 
 		}
 		for _, tier := range layout.Tiers {
 			why, named := tier.LeftOut["agentrunner"]
-			if want := tc.want && tier.Title != "AI Agent"; named != want || (named && !strings.Contains(why, "FLIP_SERVER")) {
+			if want := tc.want && tier.Title != "AI Agent"; named != want || (named && !strings.Contains(why, "ATLAS_SERVER")) {
 				t.Errorf("%s: tier %q names agentrunner left out = %v (%q), want %v, saying which variable", tc.name, tier.Title, named, why, want)
 			}
-			if _, app := tier.LeftOut["flipstage"]; app {
-				t.Errorf("%s: tier %q names flipstage left out, though it carries it", tc.name, tier.Title)
+			if _, app := tier.LeftOut["atlasstage"]; app {
+				t.Errorf("%s: tier %q names atlasstage left out, though it carries it", tc.name, tier.Title)
 			}
 		}
 	}
@@ -678,9 +678,9 @@ func TestBuildGroupRecipe_GSLeftOut_APartZcpsRuleLeavesOutIsNamed(t *testing.T) 
 // witness: internal/ops/bundle/group.go | 	if u.AppBuild == nil { → 	if u.AppBuild == nil && false {
 func TestBuildGroupRecipe_GSReleased_ProductionCarriesOnlyTheAppsOwnCode(t *testing.T) {
 	t.Parallel()
-	const ownRepo = "https://hq.example/git/org/flip/tools.git"
+	const ownRepo = "https://hq.example/git/org/atlas/tools.git"
 	declares := "zerops:\n  - setup: jobs\n    run:\n      base: ubuntu@24.04\n"
-	in := flipAsItRuns()
+	in := atlasAsItRuns()
 	in.Utilities = []GroupUtility{
 		{Hostname: "mailpit", ServiceType: "alpine@3.21", BuildFromGit: "https://github.com/zerops-recipe-apps/mailpit-app"},
 		{Hostname: "jobs", ServiceType: "ubuntu@24.04", BuildFromGit: "https://github.com/acme/tools",
@@ -728,14 +728,14 @@ func TestBuildGroupRecipe_GSReleased_ProductionCarriesOnlyTheAppsOwnCode(t *test
 	}
 
 	creates := func(host, build, setup string) bool {
-		return host == "search" || build == "" || (build == "https://hq.example/git/org/flip/flipdev.git" && setup != "")
+		return host == "search" || build == "" || (build == "https://hq.example/git/org/atlas/atlasdev.git" && setup != "")
 	}
 	for _, tc := range []struct {
 		name, body, refused string
 	}{
-		{"managed, without code, the app's own and what production carries", "services:\n  - hostname: db\n    type: postgresql@16\n  - hostname: flip\n    type: nodejs@22\n    buildFromGit: https://hq.example/git/org/flip/flipdev.git\n    zeropsSetup: prod\n  - hostname: search\n    type: ubuntu@24.04\n    buildFromGit: https://github.com/acme/search\n", ""},
+		{"managed, without code, the app's own and what production carries", "services:\n  - hostname: db\n    type: postgresql@16\n  - hostname: atlas\n    type: nodejs@22\n    buildFromGit: https://hq.example/git/org/atlas/atlasdev.git\n    zeropsSetup: prod\n  - hostname: search\n    type: ubuntu@24.04\n    buildFromGit: https://github.com/acme/search\n", ""},
 		{"another repository", "services:\n  - hostname: mailpit\n    type: alpine@3.21\n    buildFromGit: https://github.com/zerops-recipe-apps/mailpit-app\n  - hostname: db\n    type: postgresql@16\n", "mailpit"},
-		{"the app's own with no setup", "services:\n  - hostname: flip\n    type: nodejs@22\n    buildFromGit: https://hq.example/git/org/flip/flipdev.git\n", "flip"},
+		{"the app's own with no setup", "services:\n  - hostname: atlas\n    type: nodejs@22\n    buildFromGit: https://hq.example/git/org/atlas/atlasdev.git\n", "atlas"},
 	} {
 		err := releasedTierSources(tc.body, creates)
 		if (err != nil) != (tc.refused != "") || (err != nil && !strings.Contains(err.Error(), tc.refused)) {
@@ -747,11 +747,11 @@ func TestBuildGroupRecipe_GSReleased_ProductionCarriesOnlyTheAppsOwnCode(t *test
 // witness: internal/ops/bundle/group_reads.go | 		if out[gap.read.host] { → 		if false {
 func TestBuildGroupRecipe_GSHeldBack_AReadOfAHelperProductionLacksHoldsBackProductionAlone(t *testing.T) {
 	t.Parallel()
-	in := flipAsItRuns()
+	in := atlasAsItRuns()
 	in.Utilities = []GroupUtility{{Hostname: "mailpit", ServiceType: "alpine@3.21", BuildFromGit: "https://github.com/zerops-recipe-apps/mailpit-app"}}
 	in.MateOnly = map[string]bool{"mailpit": false}
 	in.ProjectHostnames = append(in.ProjectHostnames, "mailpit")
-	in.Runtimes[0].ZeropsYAMLBody = strings.Replace(flipZeropsYAML,
+	in.Runtimes[0].ZeropsYAMLBody = strings.Replace(atlasZeropsYAML,
 		"        S3_ENDPOINT: ${storage_apiUrl}\n  - setup: agentrunner\n",
 		"        S3_ENDPOINT: ${storage_apiUrl}\n        SMTP_URL: smtp://mailpit:1025\n  - setup: agentrunner\n", 1)
 	layout, _, err := BuildGroupRecipe(in)

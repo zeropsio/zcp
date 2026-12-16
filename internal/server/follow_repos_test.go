@@ -23,7 +23,7 @@ import (
 const (
 	reposBegin = "<!-- ZCP:BEGIN -->\n"
 	reposEnd   = "<!-- ZCP:END -->\n"
-	reposAbove = "# Franta\n\nKeep this.\n\n"
+	reposAbove = "# Our notes\n\nKeep this.\n\n"
 	reposBelow = "\n## Mine\n\n- and this, @verbatim\n"
 )
 

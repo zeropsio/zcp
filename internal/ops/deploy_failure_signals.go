@@ -260,7 +260,7 @@ func buildSignalLibrary() []failureSignal {
 			build:         transportUploadUnfinished,
 		},
 		{
-			// Live incident (flip.studio, 2026-10-28): zcli's upload of a
+			// Live incident (atlas.studio, 2026-10-28): zcli's upload of a
 			// 1.2 GB tree ended "io: read/write on closed pipe" 65 s in. zcli
 			// opens the upload before it packs the tree, so a large tree
 			// leaves it idle at first. No build was triggered.

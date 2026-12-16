@@ -51,7 +51,7 @@ type tierRank struct {
 // subdomainRead is a read by a runtime of a tier (reader) of another of the
 // tier's services' public address (target), through a
 // ${<host>_zeropsSubdomain} reference: where the reader reads it
-// (variable: `its FLIP_SERVER`, `setup "prod"'s run.envVariables.API_URL`).
+// (variable: `its ATLAS_SERVER`, `setup "prod"'s run.envVariables.API_URL`).
 type subdomainRead struct {
 	reader, target, variable string
 }

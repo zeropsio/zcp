@@ -259,7 +259,7 @@ func TestEnvReads_CarryWhenEachRowLastChanged(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	row := `{"id":"row-1","key":"FLIP_GOOGLE_CLIENT_ID","content":"REDACTED","type":"USER","sensitive":true,` +
+	row := `{"id":"row-1","key":"ATLAS_GOOGLE_CLIENT_ID","content":"REDACTED","type":"USER","sensitive":true,` +
 		`"created":"2026-10-25T08:46:00Z","lastUpdate":"` + changed + `"}`
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

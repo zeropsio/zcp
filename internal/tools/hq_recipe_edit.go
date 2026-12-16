@@ -23,7 +23,7 @@ import (
 // tier say anything the Mate does not run — production leaner than the
 // floors, a service's settings, an address of its own — and HQ takes a
 // Mate's push in the recipe repository only on a branch a change of its own
-// binds (flip.studio, 2026-10-25: Small Production merged with HA PostgreSQL
+// binds (atlas.studio, 2026-10-25: Small Production merged with HA PostgreSQL
 // and two dedicated-CPU containers, and the Mate's correction was refused on
 // the merged change's branch, `change_closed`, and on a branch no change
 // binds, `unknown_change`, while scaling= found nothing to propose).

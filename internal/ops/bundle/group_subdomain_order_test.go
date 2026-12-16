@@ -25,8 +25,8 @@ func tierPriorities(t *testing.T, body string, managed ...string) map[string]int
 	return out
 }
 
-// flipManaged are the flip Mate's managed services, created first at 10.
-var flipManaged = []string{"agenthome", "db", "storage"}
+// atlasManaged are the atlas Mate's managed services, created first at 10.
+var atlasManaged = []string{"agenthome", "db", "storage"}
 
 // TestBuildGroupRecipe_SubdomainReference_TheServiceItNamesComesFirst: a
 // service's zeropsSubdomain resolves in another only when the service was
@@ -48,9 +48,9 @@ func TestBuildGroupRecipe_SubdomainReference_TheServiceItNamesComesFirst(t *test
 		// Built from the app's own repository: production carries no other code (GS-RELEASED).
 		in.Utilities = []GroupUtility{{Hostname: "docs", ServiceType: "nodejs@22", BuildFromGit: in.Runtimes[0].RepoURL}}
 		in.ProjectHostnames = append(in.ProjectHostnames, "docs")
-		in.Runtimes[0].ZeropsYAMLBody = strings.Replace(flipServerZeropsYAML,
-			"        BETTER_AUTH_URL: ${FLIP_PUBLIC_URL}\n",
-			"        BETTER_AUTH_URL: ${FLIP_PUBLIC_URL}\n        DOCS_URL: ${docs_zeropsSubdomain}\n", 1)
+		in.Runtimes[0].ZeropsYAMLBody = strings.Replace(atlasServerZeropsYAML,
+			"        BETTER_AUTH_URL: ${ATLAS_PUBLIC_URL}\n",
+			"        BETTER_AUTH_URL: ${ATLAS_PUBLIC_URL}\n        DOCS_URL: ${docs_zeropsSubdomain}\n", 1)
 	}
 	server := func(value string) func(*GroupRecipeInputs) {
 		return func(in *GroupRecipeInputs) { in.Runtimes[0].Stages[1].ServiceEnvs[0].Value = value }
@@ -63,48 +63,48 @@ func TestBuildGroupRecipe_SubdomainReference_TheServiceItNamesComesFirst(t *test
 		agent, group map[string]int
 	}{
 		{
-			name:  "flip's case: the address the rewrite writes orders nothing",
+			name:  "atlas's case: the address the rewrite writes orders nothing",
 			edit:  func(*GroupRecipeInputs) {},
-			agent: map[string]int{"flipdev": 1, "flipstage": 1, "agentrunner": 1},
-			group: map[string]int{"flip": 1, "agentrunner": 1},
+			agent: map[string]int{"atlasdev": 1, "atlasstage": 1, "agentrunner": 1},
+			group: map[string]int{"atlas": 1, "agentrunner": 1},
 		},
 		{
 			name:  "a reference a person wrote",
-			edit:  server("${flipstage_zeropsSubdomain}/api"),
-			agent: map[string]int{"flipdev": 1, "flipstage": 2, "agentrunner": 1},
-			group: map[string]int{"flip": 2, "agentrunner": 1},
+			edit:  server("${atlasstage_zeropsSubdomain}/api"),
+			agent: map[string]int{"atlasdev": 1, "atlasstage": 2, "agentrunner": 1},
+			group: map[string]int{"atlas": 2, "agentrunner": 1},
 		},
 		{
 			name: "a reference in the app's setup, chained through the app to the agent",
 			edit: func(in *GroupRecipeInputs) {
 				docs(in)
-				server("${flipstage_zeropsSubdomain}")(in)
+				server("${atlasstage_zeropsSubdomain}")(in)
 			},
-			agent: map[string]int{"flipdev": 1, "flipstage": 2, "agentrunner": 1, "docs": 3},
-			group: map[string]int{"flip": 2, "agentrunner": 1, "docs": 3},
+			agent: map[string]int{"atlasdev": 1, "atlasstage": 2, "agentrunner": 1, "docs": 3},
+			group: map[string]int{"atlas": 2, "agentrunner": 1, "docs": 3},
 		},
 		{
 			name:  "a variable that is no public address",
-			edit:  server("http://${flipstage_hostname}:5195"),
-			agent: map[string]int{"flipdev": 1, "flipstage": 1, "agentrunner": 1},
-			group: map[string]int{"flip": 1, "agentrunner": 1},
+			edit:  server("http://${atlasstage_hostname}:5195"),
+			agent: map[string]int{"atlasdev": 1, "atlasstage": 1, "agentrunner": 1},
+			group: map[string]int{"atlas": 1, "agentrunner": 1},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			inputs := flipChangeTwoInputs()
+			inputs := atlasChangeTwoInputs()
 			tt.edit(&inputs)
 			layout, warnings, err := BuildGroupRecipe(inputs)
 			if err != nil {
 				t.Fatalf("BuildGroupRecipe: %v", err)
 			}
 			for _, tier := range layout.Tiers {
-				want, reader, target := tt.group, "agentrunner", "flip"
+				want, reader, target := tt.group, "agentrunner", "atlas"
 				if tier.Title == "AI Agent" {
-					want, target = tt.agent, "flipstage"
+					want, target = tt.agent, "atlasstage"
 				}
-				if got := tierPriorities(t, tier.ImportYAML, flipManaged...); !maps.Equal(got, want) {
+				if got := tierPriorities(t, tier.ImportYAML, atlasManaged...); !maps.Equal(got, want) {
 					t.Errorf("tier %q: priorities = %v, want %v", tier.Title, got, want)
 				}
 				// The file lists the services in the order they are created.
@@ -137,13 +137,13 @@ func TestBuildGroupRecipe_SubdomainReference_ACycleKeepsOneSideAsWritten(t *test
 	t.Parallel()
 	const (
 		agentAddress = "https://agentrunner-3901-8080.prg1.zerops.app"
-		stageAddress = "https://flipstage-3901-5195.prg1.zerops.app"
+		stageAddress = "https://atlasstage-3901-5195.prg1.zerops.app"
 	)
 	// both has the app name the agent at value, the agent the app at server,
 	// and the agent serve HTTP on 8080.
 	both := func(value, server string) GroupRecipeInputs {
-		in := flipChangeTwoInputs()
-		in.Runtimes[0].ZeropsYAMLBody = strings.Replace(flipServerZeropsYAML,
+		in := atlasChangeTwoInputs()
+		in.Runtimes[0].ZeropsYAMLBody = strings.Replace(atlasServerZeropsYAML,
 			"      volume:\n", "      ports:\n        - port: 8080\n          httpSupport: true\n      volume:\n", 1)
 		in.Runtimes[0].Stages[0].ServiceEnvs = append(in.Runtimes[0].Stages[0].ServiceEnvs, ProjectEnvVar{Key: "AGENT_URL", Value: value})
 		in.Runtimes[0].Stages[1].ServiceEnvs[0].Value = server
@@ -157,24 +157,24 @@ func TestBuildGroupRecipe_SubdomainReference_ACycleKeepsOneSideAsWritten(t *test
 			t.Fatalf("BuildGroupRecipe: %v", err)
 		}
 		for _, tier := range layout.Tiers {
-			app := "flip"
+			app := "atlas"
 			if tier.Title == "AI Agent" {
-				app = "flipstage"
+				app = "atlasstage"
 			}
 			agentURL, _ := tierVaultValue(t, tier.ImportYAML, app, "AGENT_URL")
 			if want := "https://agentrunner-${zeropsSubdomainHost}-8080.prg1.zerops.app"; agentURL != want {
 				t.Errorf("tier %q: AGENT_URL = %q, want %q", tier.Title, agentURL, want)
 			}
-			server, _ := tierVaultValue(t, tier.ImportYAML, "agentrunner", "FLIP_SERVER")
+			server, _ := tierVaultValue(t, tier.ImportYAML, "agentrunner", "ATLAS_SERVER")
 			if want := "https://" + app + "-${zeropsSubdomainHost}-5195.prg1.zerops.app"; server != want {
-				t.Errorf("tier %q: FLIP_SERVER = %q, want %q", tier.Title, server, want)
+				t.Errorf("tier %q: ATLAS_SERVER = %q, want %q", tier.Title, server, want)
 			}
-			if priorities := tierPriorities(t, tier.ImportYAML, flipManaged...); priorities[app] != priorities["agentrunner"] {
+			if priorities := tierPriorities(t, tier.ImportYAML, atlasManaged...); priorities[app] != priorities["agentrunner"] {
 				t.Errorf("tier %q: %s at %d, agentrunner at %d, want the addresses to order neither", tier.Title, app, priorities[app], priorities["agentrunner"])
 			}
 		}
 		for _, w := range warnings {
-			if strings.Contains(w, "AGENT_URL") || strings.Contains(w, "FLIP_SERVER") {
+			if strings.Contains(w, "AGENT_URL") || strings.Contains(w, "ATLAS_SERVER") {
 				t.Errorf("an address written in every tier is warned of: %s", w)
 			}
 		}
@@ -182,20 +182,20 @@ func TestBuildGroupRecipe_SubdomainReference_ACycleKeepsOneSideAsWritten(t *test
 
 	t.Run("references a person wrote", func(t *testing.T) {
 		t.Parallel()
-		layout, warnings, err := BuildGroupRecipe(both("${agentrunner_zeropsSubdomain}", "${flipstage_zeropsSubdomain}"))
+		layout, warnings, err := BuildGroupRecipe(both("${agentrunner_zeropsSubdomain}", "${atlasstage_zeropsSubdomain}"))
 		if err != nil {
 			t.Fatalf("BuildGroupRecipe: %v", err)
 		}
 		for _, tier := range layout.Tiers {
-			app := "flip"
+			app := "atlas"
 			if tier.Title == "AI Agent" {
-				app = "flipstage"
+				app = "atlasstage"
 			}
 			if got, _ := tierVaultValue(t, tier.ImportYAML, app, "AGENT_URL"); got != "${agentrunner_zeropsSubdomain}" {
 				t.Errorf("tier %q: AGENT_URL = %q, want the person's reference", tier.Title, got)
 			}
-			if got, _ := tierVaultValue(t, tier.ImportYAML, "agentrunner", "FLIP_SERVER"); got != "${"+app+"_zeropsSubdomain}" {
-				t.Errorf("tier %q: FLIP_SERVER = %q, want the person's reference", tier.Title, got)
+			if got, _ := tierVaultValue(t, tier.ImportYAML, "agentrunner", "ATLAS_SERVER"); got != "${"+app+"_zeropsSubdomain}" {
+				t.Errorf("tier %q: ATLAS_SERVER = %q, want the person's reference", tier.Title, got)
 			}
 		}
 		if !slices.ContainsFunc(warnings, func(w string) bool {
@@ -213,18 +213,18 @@ func TestBuildGroupRecipe_SubdomainReference_ACycleKeepsOneSideAsWritten(t *test
 // wrote there stays theirs, and the pass says so.
 func TestBuildGroupRecipe_SubdomainReference_InAProjectVariable_Said(t *testing.T) {
 	t.Parallel()
-	inputs := flipChangeTwoInputs()
-	inputs.ProjectEnvs = []ProjectEnvVar{{Key: "FLIP_URL", Value: "${flipstage_zeropsSubdomain}"}}
+	inputs := atlasChangeTwoInputs()
+	inputs.ProjectEnvs = []ProjectEnvVar{{Key: "ATLAS_URL", Value: "${atlasstage_zeropsSubdomain}"}}
 	layout, warnings, err := BuildGroupRecipe(inputs)
 	if err != nil {
 		t.Fatalf("BuildGroupRecipe: %v", err)
 	}
-	if got, _ := tierVaultValue(t, tierBody(t, layout.Tiers, "Stage"), "", "FLIP_URL"); got != "${flip_zeropsSubdomain}" {
-		t.Errorf("Stage: FLIP_URL = %q, want the person's reference, renamed", got)
+	if got, _ := tierVaultValue(t, tierBody(t, layout.Tiers, "Stage"), "", "ATLAS_URL"); got != "${atlas_zeropsSubdomain}" {
+		t.Errorf("Stage: ATLAS_URL = %q, want the person's reference, renamed", got)
 	}
 	if !slices.ContainsFunc(warnings, func(w string) bool {
-		return strings.Contains(w, "FLIP_URL") && strings.Contains(w, "every service")
+		return strings.Contains(w, "ATLAS_URL") && strings.Contains(w, "every service")
 	}) {
-		t.Errorf("no warning says every service reads FLIP_URL:\n%s", strings.Join(warnings, "\n"))
+		t.Errorf("no warning says every service reads ATLAS_URL:\n%s", strings.Join(warnings, "\n"))
 	}
 }

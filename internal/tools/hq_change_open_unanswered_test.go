@@ -14,7 +14,7 @@ func isOpenCall(r *http.Request) bool {
 	return r.Method == http.MethodPost && r.URL.Path == "/api/mate/changes"
 }
 
-// TestOpenChange_AnswerLost_AnswersTheChangeItOpened is Filip on 2026-10-26:
+// TestOpenChange_AnswerLost_AnswersTheChangeItOpened is Ada on 2026-10-26:
 // If HQ does not answer, an existing open change in the state already read
 // is the answer. A call again answers the same change.
 func TestOpenChange_AnswerLost_AnswersTheChangeItOpened(t *testing.T) {

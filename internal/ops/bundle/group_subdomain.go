@@ -10,10 +10,10 @@ import (
 )
 
 // A value of the Mate's project may name the public address of one of its
-// own services written out — `https://flipstage-3901-5195.prg1.zerops.app`,
+// own services written out — `https://atlasstage-3901-5195.prg1.zerops.app`,
 // 3901 the first label of the project's subdomain host. Copied into a tier it
 // names the Mate's service from every project the tier makes, and renamed
-// with its part (`flip-3901-5195`) a host that exists nowhere: flip.studio's
+// with its part (`atlas-3901-5195`) a host that exists nowhere: atlas.studio's
 // Stage and Small Production came up with their cloud agent's server so
 // (group change #2, 2026-10-28). Every project a tier makes — the AI Agent
 // tier's too — gets a subdomain label of its own, and the platform gives it
@@ -28,15 +28,15 @@ import (
 //
 //   - `https://<host>-${zeropsSubdomainHost}-<port>.` and the domain as
 //     written, <host> the tier's name for the service (a group environment's
-//     part renamed: flipstage → flip), no `-<port>` where the address names
+//     part renamed: atlasstage → atlas), no `-<port>` where the address names
 //     none (port 80);
 //   - what follows the address — a path, a query — kept.
 //
 // Never as `${zeropsSubdomain}` or `${<host>_zeropsSubdomain}`:
 // zeropsSubdomain holds one `https://` address for each HTTP port the
 // service serves, one per line, so a reference written for a setup of one
-// HTTP port became two lines once flip's setup gained a second (5196), and
-// flip's app refused to start (2026-10-29). And since the label is there from
+// HTTP port became two lines once atlas's setup gained a second (5196), and
+// atlas's app refused to start (2026-10-29). And since the label is there from
 // the start, the address needs no service created before its reader: it adds
 // no read the order sees (orderSubdomainReads), and a project variable, which
 // every service reads, is written the same way.
@@ -75,7 +75,7 @@ type mateAddress struct {
 	host string
 	// port is the port the address names, 80 when it names none.
 	port int
-	// address is the host as written: `flipstage-3901-5195.prg1.zerops.app`.
+	// address is the host as written: `atlasstage-3901-5195.prg1.zerops.app`.
 	address string
 	// https reports the address written `https://` with no port after it,
 	// the form the platform serves it in.
@@ -313,7 +313,7 @@ func (t *tierAddresses) carry(hosts []string) {
 	}
 }
 
-// writer writes the variables of owner — `runtime "flip"`, `dev pool
+// writer writes the variables of owner — `runtime "atlas"`, `dev pool
 // "webpool"`, "" for the project's — whose own address is the one of the
 // tier's service own ("" for none).
 func (t *tierAddresses) writer(owner, own string) valueWriter {

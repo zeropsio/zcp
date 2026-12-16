@@ -212,13 +212,13 @@ func TestEnvRequest_LabelFromKey(t *testing.T) {
 
 // TestEnvRequest_WhySaysWhatItIsForAndWhereToFindIt: Mate shows a why of up
 // to 280 characters whole, and the person needs what the value is for and
-// where they find it (Filip, 2026-10-25: a why naming the Google client and
+// where they find it (Ada, 2026-10-25: a why naming the Google client and
 // its format was refused at 160). Past 280 the refusal says what to shorten.
 func TestEnvRequest_WhySaysWhatItIsForAndWhereToFindIt(t *testing.T) {
 	t.Parallel()
 	const filip = "Lets you sign in with Google on Flip's preview and dev server. It is the Client ID of the Web application client " +
 		"in your Flip Studio Dev Google Cloud project, ending in .apps.googleusercontent.com."
-	got, err := EnvRequest(context.Background(), platform.NewMock(), "proj-1", EnvRequestInput{Project: true, Key: "FLIP_GOOGLE_CLIENT_ID", Label: "Google sign-in client ID", Why: filip})
+	got, err := EnvRequest(context.Background(), platform.NewMock(), "proj-1", EnvRequestInput{Project: true, Key: "ATLAS_GOOGLE_CLIENT_ID", Label: "Google sign-in client ID", Why: filip})
 	if err != nil {
 		t.Fatalf("a %d-character why was refused: %v", utf8.RuneCountInString(filip), err)
 	}
@@ -239,16 +239,16 @@ func TestEnvRequest_WhySaysWhatItIsForAndWhereToFindIt(t *testing.T) {
 }
 
 // TestNewOriginRequest_WhyUpTo280: an origin's why is shown on Mate's card
-// like a value's, up to 280 characters (Kaďák, 2026-10-28: a why naming the
+// like a value's, up to 280 characters (Bea, 2026-10-28: a why naming the
 // commit and the missing GitHub read token was refused at 160).
 func TestNewOriginRequest_WhyUpTo280(t *testing.T) {
 	t.Parallel()
-	const kadak = "Fetch GitHub master 48150fb0 or later and synchronize the verified local-and-hosted merge back to master, as requested. " +
+	const bea = "Fetch GitHub master 48150fb0 or later and synchronize the verified local-and-hosted merge back to master, as requested. " +
 		"HQ currently has no GitHub read token for this repository."
-	if _, err := NewOriginRequest("https://github.com/lukaspitter-x/flip", "flipdev", kadak); err != nil {
-		t.Errorf("a %d-character why was refused: %v", utf8.RuneCountInString(kadak), err)
+	if _, err := NewOriginRequest("https://github.com/acme/atlas", "atlasdev", bea); err != nil {
+		t.Errorf("a %d-character why was refused: %v", utf8.RuneCountInString(bea), err)
 	}
-	if _, err := NewOriginRequest("https://github.com/lukaspitter-x/flip", "flipdev", strings.Repeat("x", 281)); err == nil {
+	if _, err := NewOriginRequest("https://github.com/acme/atlas", "atlasdev", strings.Repeat("x", 281)); err == nil {
 		t.Error("a 281-character why was taken")
 	}
 }
@@ -269,9 +269,9 @@ func TestEnvRequest_Replace(t *testing.T) {
 	}{
 		{
 			name: "a held Shared key is asked again, the person told why",
-			in:   EnvRequestInput{Project: true, Key: "FLIP_GOOGLE_CLIENT_ID", Label: "Google sign-in client ID", Why: "for Google sign-in on the preview", Replace: true, ReplaceWhy: "it is not in Google's format"},
-			want: EnvRequestResult{Key: "FLIP_GOOGLE_CLIENT_ID", Label: "Google sign-in client ID", Why: "for Google sign-in on the preview — replacing the saved value: it is not in Google's format",
-				Scope: EnvRequestScopeShared, Sensitive: true, Replace: true, HeldID: "p-flip", HeldChanged: heldAt},
+			in:   EnvRequestInput{Project: true, Key: "ATLAS_GOOGLE_CLIENT_ID", Label: "Google sign-in client ID", Why: "for Google sign-in on the preview", Replace: true, ReplaceWhy: "it is not in Google's format"},
+			want: EnvRequestResult{Key: "ATLAS_GOOGLE_CLIENT_ID", Label: "Google sign-in client ID", Why: "for Google sign-in on the preview — replacing the saved value: it is not in Google's format",
+				Scope: EnvRequestScopeShared, Sensitive: true, Replace: true, HeldID: "p-atlas", HeldChanged: heldAt},
 		},
 		{
 			name: "the why's full stop gives way to the replacement",
@@ -281,9 +281,9 @@ func TestEnvRequest_Replace(t *testing.T) {
 		},
 		{
 			name: "a held secret stays secret whatever the flag",
-			in:   EnvRequestInput{Project: true, Key: "FLIP_GOOGLE_CLIENT_ID", Label: "Google sign-in client ID", Why: purpose, Sensitive: &no, Replace: true, ReplaceWhy: "it expired"},
-			want: EnvRequestResult{Key: "FLIP_GOOGLE_CLIENT_ID", Label: "Google sign-in client ID", Why: purpose + " — replacing the saved value: it expired",
-				Scope: EnvRequestScopeShared, Sensitive: true, Replace: true, HeldID: "p-flip", HeldChanged: heldAt},
+			in:   EnvRequestInput{Project: true, Key: "ATLAS_GOOGLE_CLIENT_ID", Label: "Google sign-in client ID", Why: purpose, Sensitive: &no, Replace: true, ReplaceWhy: "it expired"},
+			want: EnvRequestResult{Key: "ATLAS_GOOGLE_CLIENT_ID", Label: "Google sign-in client ID", Why: purpose + " — replacing the saved value: it expired",
+				Scope: EnvRequestScopeShared, Sensitive: true, Replace: true, HeldID: "p-atlas", HeldChanged: heldAt},
 		},
 		{
 			name: "a key the vault does not hold is asked as any other",
@@ -296,7 +296,7 @@ func TestEnvRequest_Replace(t *testing.T) {
 			t.Parallel()
 			mock := platform.NewMock().
 				WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "api", ProjectID: "proj-1"}}).
-				WithProjectEnv([]platform.ProjectEnvVar{{ID: "p-flip", Key: "FLIP_GOOGLE_CLIENT_ID", Content: "REDACTED", Sensitive: true, LastUpdate: heldAt}}).
+				WithProjectEnv([]platform.ProjectEnvVar{{ID: "p-atlas", Key: "ATLAS_GOOGLE_CLIENT_ID", Content: "REDACTED", Sensitive: true, LastUpdate: heldAt}}).
 				WithServiceEnv("svc-1", []platform.ServiceEnvVar{{ID: "s1", Key: "MAIL_FROM", Content: "a@b.c", Type: platform.ServiceEnvUser, LastUpdate: heldAt}})
 
 			got, err := EnvRequest(context.Background(), mock, "proj-1", tt.in)
@@ -333,9 +333,9 @@ func TestEnvRequest_Replace_Refuses(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			mock := platform.NewMock().
-				WithProjectEnv([]platform.ProjectEnvVar{{ID: "p-flip", Key: "FLIP_GOOGLE_CLIENT_ID", Content: "REDACTED", Sensitive: true, LastUpdate: heldAt}})
+				WithProjectEnv([]platform.ProjectEnvVar{{ID: "p-atlas", Key: "ATLAS_GOOGLE_CLIENT_ID", Content: "REDACTED", Sensitive: true, LastUpdate: heldAt}})
 			in := tt.in
-			in.Project, in.Key, in.Label = true, "FLIP_GOOGLE_CLIENT_ID", "Google sign-in client ID"
+			in.Project, in.Key, in.Label = true, "ATLAS_GOOGLE_CLIENT_ID", "Google sign-in client ID"
 			if in.Why == "" {
 				in.Why = purpose
 			}

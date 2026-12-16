@@ -9,9 +9,9 @@ import (
 	"testing"
 )
 
-// flipServerZeropsYAML is flip's zerops.yaml as its repository holds it: the
+// atlasServerZeropsYAML is atlas's zerops.yaml as its repository holds it: the
 // dev loop and the app each serve HTTP on 5195, the cloud agent on no port.
-const flipServerZeropsYAML = `zerops:
+const atlasServerZeropsYAML = `zerops:
   - setup: dev
     build:
       base: ubuntu/nodejs@24
@@ -31,7 +31,7 @@ const flipServerZeropsYAML = `zerops:
           httpSupport: true
       envVariables:
         DATABASE_URL: ${db_connectionString}/${db_dbName}
-        BETTER_AUTH_URL: ${FLIP_PUBLIC_URL}
+        BETTER_AUTH_URL: ${ATLAS_PUBLIC_URL}
       start: node hosted/server/src/main.ts
   - setup: agentrunner
     build:
@@ -44,48 +44,48 @@ const flipServerZeropsYAML = `zerops:
       start: node hosted/agent-runner/run.mjs
 `
 
-// flipBothHTTPPorts are the app's run.ports as flip's prod setup declares
+// atlasBothHTTPPorts are the app's run.ports as atlas's prod setup declares
 // them since it gained its second HTTP port (2026-10-29): 5195 and 5196.
-const flipBothHTTPPorts = "      ports:\n        - port: 5195\n          httpSupport: true\n        - port: 5196\n          httpSupport: true\n"
+const atlasBothHTTPPorts = "      ports:\n        - port: 5195\n          httpSupport: true\n        - port: 5196\n          httpSupport: true\n"
 
-// flipAppPortsYAML is flip's zerops.yaml with ports — run.ports as YAML
+// atlasAppPortsYAML is atlas's zerops.yaml with ports — run.ports as YAML
 // lines, "" for none — in place of the app's one HTTP port.
-func flipAppPortsYAML(t *testing.T, ports string) string {
+func atlasAppPortsYAML(t *testing.T, ports string) string {
 	t.Helper()
 	const declared = "      ports:\n        - port: 5195\n          httpSupport: true\n      envVariables:\n        DATABASE_URL"
-	if !strings.Contains(flipServerZeropsYAML, declared) {
+	if !strings.Contains(atlasServerZeropsYAML, declared) {
 		t.Fatal("the app's setup declares no port to replace")
 	}
-	return strings.Replace(flipServerZeropsYAML, declared, ports+"      envVariables:\n        DATABASE_URL", 1)
+	return strings.Replace(atlasServerZeropsYAML, declared, ports+"      envVariables:\n        DATABASE_URL", 1)
 }
 
-// flipChangeTwoInputs is the flip.studio Mate as its group change #2 was
-// composed from (2026-10-28): the flipdev pair with two stages — flipstage,
-// the app, whose FLIP_PUBLIC_URL a person had set to its own
+// atlasChangeTwoInputs is the atlas.studio Mate as its group change #2 was
+// composed from (2026-10-28): the atlasdev pair with two stages — atlasstage,
+// the app, whose ATLAS_PUBLIC_URL a person had set to its own
 // ${zeropsSubdomain}, and agentrunner, the owner's cloud agent, whose
-// FLIP_SERVER is the stage's public address written out — beside the agent's
+// ATLAS_SERVER is the stage's public address written out — beside the agent's
 // home, the database and the object storage. The Mate's project's subdomain
 // label is 3901.
-func flipChangeTwoInputs() GroupRecipeInputs {
+func atlasChangeTwoInputs() GroupRecipeInputs {
 	return GroupRecipeInputs{
-		Name:              "flip-studio",
-		MateProjectName:   "flip.studio - Filip",
+		Name:              "atlas-studio",
+		MateProjectName:   "atlas.studio - Ada",
 		MateSubdomainHost: "3901.prg1.zerops.app",
 		Runtimes: []GroupRuntime{{
-			DevHostname:      "flipdev",
+			DevHostname:      "atlasdev",
 			ServiceType:      "ubuntu/nodejs@24",
-			RepoURL:          "https://hq.example/git/org/app/flipdev",
+			RepoURL:          "https://hq.example/git/org/app/atlasdev",
 			SetupName:        "dev",
-			ZeropsYAMLBody:   flipServerZeropsYAML,
+			ZeropsYAMLBody:   atlasServerZeropsYAML,
 			SubdomainEnabled: true,
-			ServiceEnvs:      []ProjectEnvVar{{Key: "FLIP_PUBLIC_URL", Value: "https://flipdev-3901-5195.prg1.zerops.app"}},
+			ServiceEnvs:      []ProjectEnvVar{{Key: "ATLAS_PUBLIC_URL", Value: "https://atlasdev-3901-5195.prg1.zerops.app"}},
 			Stages: []GroupStage{
-				{Hostname: "flipstage", SetupName: "prod", ServiceType: "ubuntu/nodejs@24", SubdomainEnabled: true,
-					ServiceEnvs: []ProjectEnvVar{{Key: "FLIP_PUBLIC_URL", Value: "${zeropsSubdomain}"}}},
+				{Hostname: "atlasstage", SetupName: "prod", ServiceType: "ubuntu/nodejs@24", SubdomainEnabled: true,
+					ServiceEnvs: []ProjectEnvVar{{Key: "ATLAS_PUBLIC_URL", Value: "${zeropsSubdomain}"}}},
 				{Hostname: "agentrunner", SetupName: "agentrunner", ServiceType: "ubuntu/nodejs@24",
 					ServiceEnvs: []ProjectEnvVar{
-						{Key: "FLIP_SERVER", Value: "https://flipstage-3901-5195.prg1.zerops.app"},
-						{Key: "FLIP_AGENT_LINK_CODE", Value: "Zp4mQ8rT2vX9", Sensitive: true},
+						{Key: "ATLAS_SERVER", Value: "https://atlasstage-3901-5195.prg1.zerops.app"},
+						{Key: "ATLAS_AGENT_LINK_CODE", Value: "Zp4mQ8rT2vX9", Sensitive: true},
 					}},
 			},
 		}},
@@ -94,7 +94,7 @@ func flipChangeTwoInputs() GroupRecipeInputs {
 			{Hostname: "db", Type: "postgresql:single@17"},
 			{Hostname: "storage", Type: "object-storage", QuotaGBytes: 20},
 		},
-		ProjectHostnames: []string{"agenthome", "agentrunner", "db", "flipdev", "flipstage", "storage", "zcp"},
+		ProjectHostnames: []string{"agenthome", "agentrunner", "db", "atlasdev", "atlasstage", "storage", "zcp"},
 	}
 }
 
@@ -111,27 +111,27 @@ func tierVaultValue(t *testing.T, body, host, key string) (string, bool) {
 	return value, ok
 }
 
-// TestBuildGroupRecipe_FlipServer_NamesTheEnvironmentsOwnStage is flip.studio's
-// group change #2 and what came after it: agentrunner's FLIP_SERVER, the
+// TestBuildGroupRecipe_FlipServer_NamesTheEnvironmentsOwnStage is atlas.studio's
+// group change #2 and what came after it: agentrunner's ATLAS_SERVER, the
 // Mate's stage's public address written out, came out in Stage and Small
-// Production renamed to https://flip-3901-5195.prg1.zerops.app — a host that
+// Production renamed to https://atlas-3901-5195.prg1.zerops.app — a host that
 // exists nowhere, and even with the right name it would point back into the
-// Mate's project. A person set it by hand to ${flip_zeropsSubdomain}; then
-// flip's prod setup gained a second HTTP port, 5196, the reference resolved
+// Mate's project. A person set it by hand to ${atlas_zeropsSubdomain}; then
+// atlas's prod setup gained a second HTTP port, 5196, the reference resolved
 // to two lines, one address per port, and the app refused to start
 // (2026-10-29). Every tier now writes the address with the project's own
 // subdomain label, which exists from the project's creation — on the group
-// environments under flip, on the AI Agent tier, whose new project has a
-// label of its own, under flipstage — for any number of HTTP ports the setup
+// environments under atlas, on the AI Agent tier, whose new project has a
+// label of its own, under atlasstage — for any number of HTTP ports the setup
 // declares, as long as the address's is one of them. The dev service's own
-// address is written the same way. The stage's FLIP_PUBLIC_URL, which a
+// address is written the same way. The stage's ATLAS_PUBLIC_URL, which a
 // person set to its own ${zeropsSubdomain}, stays as written, and the pass
 // says it holds an address for each of the two ports. No tier names the
 // Mate's own project.
 func TestBuildGroupRecipe_FlipServer_NamesTheEnvironmentsOwnStage(t *testing.T) {
 	t.Parallel()
-	inputs := flipChangeTwoInputs()
-	inputs.Runtimes[0].ZeropsYAMLBody = flipAppPortsYAML(t, flipBothHTTPPorts)
+	inputs := atlasChangeTwoInputs()
+	inputs.Runtimes[0].ZeropsYAMLBody = atlasAppPortsYAML(t, atlasBothHTTPPorts)
 	layout, warnings, err := BuildGroupRecipe(inputs)
 	if err != nil {
 		t.Fatalf("BuildGroupRecipe: %v", err)
@@ -139,22 +139,22 @@ func TestBuildGroupRecipe_FlipServer_NamesTheEnvironmentsOwnStage(t *testing.T) 
 	tests := []struct {
 		tier, app, server string
 	}{
-		{tier: "AI Agent", app: "flipstage", server: "https://flipstage-${zeropsSubdomainHost}-5195.prg1.zerops.app"},
-		{tier: "Stage", app: "flip", server: "https://flip-${zeropsSubdomainHost}-5195.prg1.zerops.app"},
-		{tier: "Small Production", app: "flip", server: "https://flip-${zeropsSubdomainHost}-5195.prg1.zerops.app"},
+		{tier: "AI Agent", app: "atlasstage", server: "https://atlasstage-${zeropsSubdomainHost}-5195.prg1.zerops.app"},
+		{tier: "Stage", app: "atlas", server: "https://atlas-${zeropsSubdomainHost}-5195.prg1.zerops.app"},
+		{tier: "Small Production", app: "atlas", server: "https://atlas-${zeropsSubdomainHost}-5195.prg1.zerops.app"},
 	}
 	for _, tt := range tests {
 		body := tierBody(t, layout.Tiers, tt.tier)
-		if got, _ := tierVaultValue(t, body, "agentrunner", "FLIP_SERVER"); got != tt.server {
-			t.Errorf("tier %q: agentrunner FLIP_SERVER = %q, want %q", tt.tier, got, tt.server)
+		if got, _ := tierVaultValue(t, body, "agentrunner", "ATLAS_SERVER"); got != tt.server {
+			t.Errorf("tier %q: agentrunner ATLAS_SERVER = %q, want %q", tt.tier, got, tt.server)
 		}
-		if got, _ := tierVaultValue(t, body, tt.app, "FLIP_PUBLIC_URL"); got != "${zeropsSubdomain}" {
-			t.Errorf("tier %q: %s FLIP_PUBLIC_URL = %q, want ${zeropsSubdomain} as written", tt.tier, tt.app, got)
+		if got, _ := tierVaultValue(t, body, tt.app, "ATLAS_PUBLIC_URL"); got != "${zeropsSubdomain}" {
+			t.Errorf("tier %q: %s ATLAS_PUBLIC_URL = %q, want ${zeropsSubdomain} as written", tt.tier, tt.app, got)
 		}
 		if tt.tier == "AI Agent" {
-			const own = "https://flipdev-${zeropsSubdomainHost}-5195.prg1.zerops.app"
-			if got, _ := tierVaultValue(t, body, "flipdev", "FLIP_PUBLIC_URL"); got != own {
-				t.Errorf("tier %q: flipdev FLIP_PUBLIC_URL = %q, want %q", tt.tier, got, own)
+			const own = "https://atlasdev-${zeropsSubdomainHost}-5195.prg1.zerops.app"
+			if got, _ := tierVaultValue(t, body, "atlasdev", "ATLAS_PUBLIC_URL"); got != own {
+				t.Errorf("tier %q: atlasdev ATLAS_PUBLIC_URL = %q, want %q", tt.tier, got, own)
 			}
 		}
 		if strings.Contains(body, "-3901") {
@@ -162,11 +162,11 @@ func TestBuildGroupRecipe_FlipServer_NamesTheEnvironmentsOwnStage(t *testing.T) 
 		}
 	}
 	for _, w := range warnings {
-		if strings.Contains(w, "FLIP_SERVER") {
+		if strings.Contains(w, "ATLAS_SERVER") {
 			t.Errorf("an address written in every tier is warned of: %s", w)
 		}
 	}
-	said := []string{"FLIP_PUBLIC_URL", "${zeropsSubdomain}", "5195 and 5196", "one per line", "https://flip-${zeropsSubdomainHost}-<port>.prg1.zerops.app", "Stage and Small Production"}
+	said := []string{"ATLAS_PUBLIC_URL", "${zeropsSubdomain}", "5195 and 5196", "one per line", "https://atlas-${zeropsSubdomainHost}-<port>.prg1.zerops.app", "Stage and Small Production"}
 	if !slices.ContainsFunc(warnings, func(w string) bool {
 		return !slices.ContainsFunc(said, func(want string) bool { return !strings.Contains(w, want) })
 	}) {
@@ -195,12 +195,12 @@ func TestBuildGroupRecipe_FlipServer_NamesTheEnvironmentsOwnStage(t *testing.T) 
 // neither is renamed.
 func TestBuildGroupRecipe_MateAddress_WrittenAsTheEnvironmentsReference(t *testing.T) {
 	t.Parallel()
-	const stageAddress = "https://flipstage-3901-5195.prg1.zerops.app"
+	const stageAddress = "https://atlasstage-3901-5195.prg1.zerops.app"
 	server := func(value string) func(*GroupRecipeInputs) {
 		return func(in *GroupRecipeInputs) { in.Runtimes[0].Stages[1].ServiceEnvs[0].Value = value }
 	}
 	appPorts := func(ports string) func(*GroupRecipeInputs) {
-		return func(in *GroupRecipeInputs) { in.Runtimes[0].ZeropsYAMLBody = flipAppPortsYAML(t, ports) }
+		return func(in *GroupRecipeInputs) { in.Runtimes[0].ZeropsYAMLBody = atlasAppPortsYAML(t, ports) }
 	}
 	both := func(edits ...func(*GroupRecipeInputs)) func(*GroupRecipeInputs) {
 		return func(in *GroupRecipeInputs) {
@@ -224,10 +224,10 @@ func TestBuildGroupRecipe_MateAddress_WrittenAsTheEnvironmentsReference(t *testi
 		{
 			name:      "the path and the query after the address kept",
 			edit:      server(stageAddress + "/api/v1?region=eu"),
-			agentHost: "agentrunner", groupHost: "agentrunner", key: "FLIP_SERVER",
-			agentWant: "https://flipstage-${zeropsSubdomainHost}-5195.prg1.zerops.app/api/v1?region=eu",
-			groupWant: "https://flip-${zeropsSubdomainHost}-5195.prg1.zerops.app/api/v1?region=eu",
-			unsaid:    []string{"FLIP_SERVER"},
+			agentHost: "agentrunner", groupHost: "agentrunner", key: "ATLAS_SERVER",
+			agentWant: "https://atlasstage-${zeropsSubdomainHost}-5195.prg1.zerops.app/api/v1?region=eu",
+			groupWant: "https://atlas-${zeropsSubdomainHost}-5195.prg1.zerops.app/api/v1?region=eu",
+			unsaid:    []string{"ATLAS_SERVER"},
 		},
 		{
 			// A label is the platform's name for the project, as public as
@@ -236,66 +236,66 @@ func TestBuildGroupRecipe_MateAddress_WrittenAsTheEnvironmentsReference(t *testi
 			name: "the usual label, a letter among its digits",
 			edit: func(in *GroupRecipeInputs) {
 				in.MateSubdomainHost = "1df2.prg1.zerops.app"
-				in.Runtimes[0].Stages[1].ServiceEnvs[0].Value = "https://flipstage-1df2-5195.prg1.zerops.app"
+				in.Runtimes[0].Stages[1].ServiceEnvs[0].Value = "https://atlasstage-1df2-5195.prg1.zerops.app"
 			},
-			agentHost: "agentrunner", groupHost: "agentrunner", key: "FLIP_SERVER",
-			agentWant: "https://flipstage-${zeropsSubdomainHost}-5195.prg1.zerops.app",
-			groupWant: "https://flip-${zeropsSubdomainHost}-5195.prg1.zerops.app",
-			unsaid:    []string{"FLIP_SERVER"},
+			agentHost: "agentrunner", groupHost: "agentrunner", key: "ATLAS_SERVER",
+			agentWant: "https://atlasstage-${zeropsSubdomainHost}-5195.prg1.zerops.app",
+			groupWant: "https://atlas-${zeropsSubdomainHost}-5195.prg1.zerops.app",
+			unsaid:    []string{"ATLAS_SERVER"},
 		},
 		{
 			name: "the service's own address, with its trailing slash",
 			edit: func(in *GroupRecipeInputs) {
 				in.Runtimes[0].Stages[0].ServiceEnvs[0].Value = stageAddress + "/"
 			},
-			agentHost: "flipstage", groupHost: "flip", key: "FLIP_PUBLIC_URL",
-			agentWant: "https://flipstage-${zeropsSubdomainHost}-5195.prg1.zerops.app/",
-			groupWant: "https://flip-${zeropsSubdomainHost}-5195.prg1.zerops.app/",
-			unsaid:    []string{"FLIP_PUBLIC_URL"},
+			agentHost: "atlasstage", groupHost: "atlas", key: "ATLAS_PUBLIC_URL",
+			agentWant: "https://atlasstage-${zeropsSubdomainHost}-5195.prg1.zerops.app/",
+			groupWant: "https://atlas-${zeropsSubdomainHost}-5195.prg1.zerops.app/",
+			unsaid:    []string{"ATLAS_PUBLIC_URL"},
 		},
 		{
 			name:      "an address naming no port: the setup's HTTP port 80",
-			edit:      both(appPorts("      ports:\n        - port: 80\n          httpSupport: true\n"), server("https://flipstage-3901.prg1.zerops.app/health")),
-			agentHost: "agentrunner", groupHost: "agentrunner", key: "FLIP_SERVER",
-			agentWant: "https://flipstage-${zeropsSubdomainHost}.prg1.zerops.app/health",
-			groupWant: "https://flip-${zeropsSubdomainHost}.prg1.zerops.app/health",
-			unsaid:    []string{"FLIP_SERVER"},
+			edit:      both(appPorts("      ports:\n        - port: 80\n          httpSupport: true\n"), server("https://atlasstage-3901.prg1.zerops.app/health")),
+			agentHost: "agentrunner", groupHost: "agentrunner", key: "ATLAS_SERVER",
+			agentWant: "https://atlasstage-${zeropsSubdomainHost}.prg1.zerops.app/health",
+			groupWant: "https://atlas-${zeropsSubdomainHost}.prg1.zerops.app/health",
+			unsaid:    []string{"ATLAS_SERVER"},
 		},
 		{
 			name:      "several HTTP ports, the address's among them",
-			edit:      appPorts(flipBothHTTPPorts),
-			agentHost: "agentrunner", groupHost: "agentrunner", key: "FLIP_SERVER",
-			agentWant: "https://flipstage-${zeropsSubdomainHost}-5195.prg1.zerops.app",
-			groupWant: "https://flip-${zeropsSubdomainHost}-5195.prg1.zerops.app",
-			unsaid:    []string{"FLIP_SERVER"},
+			edit:      appPorts(atlasBothHTTPPorts),
+			agentHost: "agentrunner", groupHost: "agentrunner", key: "ATLAS_SERVER",
+			agentWant: "https://atlasstage-${zeropsSubdomainHost}-5195.prg1.zerops.app",
+			groupWant: "https://atlas-${zeropsSubdomainHost}-5195.prg1.zerops.app",
+			unsaid:    []string{"ATLAS_SERVER"},
 		},
 		{
 			name:      "several HTTP ports, none the address names",
 			edit:      appPorts("      ports:\n        - port: 3000\n          httpSupport: true\n        - port: 5196\n          httpSupport: true\n"),
-			agentHost: "agentrunner", groupHost: "agentrunner", key: "FLIP_SERVER",
+			agentHost: "agentrunner", groupHost: "agentrunner", key: "ATLAS_SERVER",
 			agentWant: stageAddress, groupWant: stageAddress,
-			said: []string{"FLIP_SERVER", "flipstage-3901-5195.prg1.zerops.app", "3000 and 5196", "not 5195", "Stage and Small Production"},
+			said: []string{"ATLAS_SERVER", "atlasstage-3901-5195.prg1.zerops.app", "3000 and 5196", "not 5195", "Stage and Small Production"},
 		},
 		{
 			name:      "one HTTP port, not the one the address names",
 			edit:      appPorts("      ports:\n        - port: 3000\n          httpSupport: true\n        - port: 5195\n"),
-			agentHost: "agentrunner", groupHost: "agentrunner", key: "FLIP_SERVER",
+			agentHost: "agentrunner", groupHost: "agentrunner", key: "ATLAS_SERVER",
 			agentWant: stageAddress, groupWant: stageAddress,
-			said: []string{"FLIP_SERVER", "flipstage-3901-5195.prg1.zerops.app", "3000"},
+			said: []string{"ATLAS_SERVER", "atlasstage-3901-5195.prg1.zerops.app", "3000"},
 		},
 		{
 			name:      "no port declared",
 			edit:      appPorts(""),
-			agentHost: "agentrunner", groupHost: "agentrunner", key: "FLIP_SERVER",
+			agentHost: "agentrunner", groupHost: "agentrunner", key: "ATLAS_SERVER",
 			agentWant: stageAddress, groupWant: stageAddress,
-			said: []string{"FLIP_SERVER", "flipstage-3901-5195.prg1.zerops.app"},
+			said: []string{"ATLAS_SERVER", "atlasstage-3901-5195.prg1.zerops.app"},
 		},
 		{
 			name:      "a bare host, which the rewrite does not write",
-			edit:      server("flipstage-3901-5195.prg1.zerops.app"),
-			agentHost: "agentrunner", groupHost: "agentrunner", key: "FLIP_SERVER",
-			agentWant: "flipstage-3901-5195.prg1.zerops.app", groupWant: "flipstage-3901-5195.prg1.zerops.app",
-			said: []string{"FLIP_SERVER", "flipstage-3901-5195.prg1.zerops.app"},
+			edit:      server("atlasstage-3901-5195.prg1.zerops.app"),
+			agentHost: "agentrunner", groupHost: "agentrunner", key: "ATLAS_SERVER",
+			agentWant: "atlasstage-3901-5195.prg1.zerops.app", groupWant: "atlasstage-3901-5195.prg1.zerops.app",
+			said: []string{"ATLAS_SERVER", "atlasstage-3901-5195.prg1.zerops.app"},
 		},
 		{
 			name: "a project variable, which needs no service before another",
@@ -303,16 +303,16 @@ func TestBuildGroupRecipe_MateAddress_WrittenAsTheEnvironmentsReference(t *testi
 				in.ProjectEnvs = []ProjectEnvVar{{Key: "APP_URL", Value: stageAddress}}
 			},
 			key:       "APP_URL",
-			agentWant: "https://flipstage-${zeropsSubdomainHost}-5195.prg1.zerops.app",
-			groupWant: "https://flip-${zeropsSubdomainHost}-5195.prg1.zerops.app",
+			agentWant: "https://atlasstage-${zeropsSubdomainHost}-5195.prg1.zerops.app",
+			groupWant: "https://atlas-${zeropsSubdomainHost}-5195.prg1.zerops.app",
 			unsaid:    []string{"APP_URL"},
 		},
 		{
 			name:      "a person's reference to a service whose setup declares several HTTP ports",
-			edit:      both(appPorts(flipBothHTTPPorts), server("${flipstage_zeropsSubdomain}")),
-			agentHost: "agentrunner", groupHost: "agentrunner", key: "FLIP_SERVER",
-			agentWant: "${flipstage_zeropsSubdomain}", groupWant: "${flip_zeropsSubdomain}",
-			said: []string{"FLIP_SERVER", "${flip_zeropsSubdomain}", "5195 and 5196", "one per line", "https://flip-${zeropsSubdomainHost}-<port>.prg1.zerops.app", "Stage and Small Production"},
+			edit:      both(appPorts(atlasBothHTTPPorts), server("${atlasstage_zeropsSubdomain}")),
+			agentHost: "agentrunner", groupHost: "agentrunner", key: "ATLAS_SERVER",
+			agentWant: "${atlasstage_zeropsSubdomain}", groupWant: "${atlas_zeropsSubdomain}",
+			said: []string{"ATLAS_SERVER", "${atlas_zeropsSubdomain}", "5195 and 5196", "one per line", "https://atlas-${zeropsSubdomainHost}-<port>.prg1.zerops.app", "Stage and Small Production"},
 		},
 		{
 			name: "a service the group environments do not carry: the Mate's mail catcher",
@@ -322,7 +322,7 @@ func TestBuildGroupRecipe_MateAddress_WrittenAsTheEnvironmentsReference(t *testi
 				in.Runtimes[0].Stages[0].ServiceEnvs = append(in.Runtimes[0].Stages[0].ServiceEnvs,
 					ProjectEnvVar{Key: "MAIL_UI", Value: "https://mailpit-3901-8025.prg1.zerops.app"})
 			},
-			agentHost: "flipstage", groupHost: "flip", key: "MAIL_UI",
+			agentHost: "atlasstage", groupHost: "atlas", key: "MAIL_UI",
 			agentWant: "https://mailpit-3901-8025.prg1.zerops.app", groupWant: "https://mailpit-3901-8025.prg1.zerops.app",
 			// The AI Agent tier carries the mail catcher, whose ports the
 			// recipe does not read.
@@ -331,16 +331,16 @@ func TestBuildGroupRecipe_MateAddress_WrittenAsTheEnvironmentsReference(t *testi
 		},
 		{
 			name:      "a URL off Zerops",
-			edit:      server("https://s.flip.studio/api"),
-			agentHost: "agentrunner", groupHost: "agentrunner", key: "FLIP_SERVER",
-			agentWant: "https://s.flip.studio/api", groupWant: "https://s.flip.studio/api",
-			unsaid: []string{"FLIP_SERVER"},
+			edit:      server("https://s.atlas.studio/api"),
+			agentHost: "agentrunner", groupHost: "agentrunner", key: "ATLAS_SERVER",
+			agentWant: "https://s.atlas.studio/api", groupWant: "https://s.atlas.studio/api",
+			unsaid: []string{"ATLAS_SERVER"},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			inputs := flipChangeTwoInputs()
+			inputs := atlasChangeTwoInputs()
 			tt.edit(&inputs)
 			layout, warnings, err := BuildGroupRecipe(inputs)
 			if err != nil {
@@ -383,24 +383,24 @@ func TestBuildGroupRecipe_MateAddress_WrittenAsTheEnvironmentsReference(t *testi
 // neither rewritten nor printed, in a tier or in a warning.
 func TestBuildGroupRecipe_MateAddress_SensitiveNeverRewrittenOrSaid(t *testing.T) {
 	t.Parallel()
-	inputs := flipChangeTwoInputs()
+	inputs := atlasChangeTwoInputs()
 	inputs.Runtimes[0].Stages[1].ServiceEnvs[0].Sensitive = true
-	inputs.ProjectEnvs = []ProjectEnvVar{{Key: "APP_URL", Value: "https://flipstage-3901-5195.prg1.zerops.app", Sensitive: true}}
+	inputs.ProjectEnvs = []ProjectEnvVar{{Key: "APP_URL", Value: "https://atlasstage-3901-5195.prg1.zerops.app", Sensitive: true}}
 	layout, warnings, err := BuildGroupRecipe(inputs)
 	if err != nil {
 		t.Fatalf("BuildGroupRecipe: %v", err)
 	}
 	for _, tier := range layout.Tiers {
-		if got, ok := tierVaultValue(t, tier.ImportYAML, "agentrunner", "FLIP_SERVER"); ok {
-			t.Errorf("tier %q: FLIP_SERVER = %q, want it left out", tier.Title, got)
+		if got, ok := tierVaultValue(t, tier.ImportYAML, "agentrunner", "ATLAS_SERVER"); ok {
+			t.Errorf("tier %q: ATLAS_SERVER = %q, want it left out", tier.Title, got)
 		}
-		if strings.Contains(tier.ImportYAML, "flipstage-3901") || strings.Contains(tier.ImportYAML, "_zeropsSubdomain}") ||
-			strings.Contains(tier.ImportYAML, "flipstage-${zeropsSubdomainHost}") || strings.Contains(tier.ImportYAML, "flip-${zeropsSubdomainHost}") {
+		if strings.Contains(tier.ImportYAML, "atlasstage-3901") || strings.Contains(tier.ImportYAML, "_zeropsSubdomain}") ||
+			strings.Contains(tier.ImportYAML, "atlasstage-${zeropsSubdomainHost}") || strings.Contains(tier.ImportYAML, "atlas-${zeropsSubdomainHost}") {
 			t.Errorf("tier %q prints or rewrites a sensitive value:\n%s", tier.Title, tier.ImportYAML)
 		}
 	}
 	for _, w := range warnings {
-		if strings.Contains(w, "flipstage-3901") {
+		if strings.Contains(w, "atlasstage-3901") {
 			t.Errorf("a warning prints a sensitive value: %s", w)
 		}
 	}
