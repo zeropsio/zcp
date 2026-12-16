@@ -21,8 +21,8 @@ import (
 // An application with a storefront and an API beside it answers at both, and
 // nothing a reader sees says which one people open: a release's "Live at"
 // named whichever part opened first. The part people open is the Mate's
-// agent's to say — it knows which part is the storefront, or a person picks
-// it from the application's Places, which asks a Mate — and never zcp's to
+// agent's to say — it knows which part is the storefront, or a person asks
+// it to from the application's Places and tells it which — and never zcp's to
 // read off a name or a port. zcp writes the agent's word as front-door.yaml
 // on main of the recipe repository (hq.RecipeFrontDoorPath), the file HQ
 // reads and carries to every surface that names the application's address
@@ -224,10 +224,11 @@ func recipeFrontDoorLanding(state recipeState, c hq.MateChange) (string, bool) {
 // and the hostname HQ read as the front door ("" for none): while several
 // parts are public and named is none of them — no file, one naming a part
 // they no longer run, or one they open to nobody — that it names the part
-// people open with the call if it knows which, and otherwise leaves it. The
-// agent never asks the person: a person picks it from the application's
-// Places. One public part, a storefront beside a worker, needs none, and is
-// told nothing.
+// people open with the call if it knows which, and otherwise leaves it,
+// never asking the person unprompted. A person who wants it named asks from
+// the application's Places, which writes their Mate's composer; then the
+// agent asks them which part people open and names it. One public part, a
+// storefront beside a worker, needs none, and is told nothing.
 func frontDoorSteerLine(runtimes, public []string, named string) string {
 	if len(public) < 2 || slices.Contains(public, named) {
 		return ""
@@ -239,7 +240,7 @@ func frontDoorSteerLine(runtimes, public []string, named string) string {
 	case named != "":
 		why = fmt.Sprintf("the front door on main of the recipe repository %q, %s, is no part its Stage or Small Production runs", hq.RecipeRepo, named)
 	}
-	return fmt.Sprintf("Several parts are public (%s) and %s. If you know which part people open, name it with zerops_workflow action=\"group-recipe\" frontDoor=\"<part>\"; otherwise leave it, and never ask the person: they can pick it from Places",
+	return fmt.Sprintf("Several parts are public (%s) and %s. If you know which part people open, name it with zerops_workflow action=\"group-recipe\" frontDoor=\"<part>\"; otherwise leave it and never ask the person unprompted; when the person asks (from Places), ask them which part people open and name it",
 		strings.Join(public, ", "), why)
 }
 

@@ -143,7 +143,7 @@ func TestFrontDoorSteerLine_RPDoorSteer_SeveralPublicPartsAndNoFrontDoorTellTheA
 				}
 				return
 			}
-			if !strings.Contains(got, call) || !strings.Contains(got, "never ask the person") {
+			if !strings.Contains(got, call) || !strings.Contains(got, "never ask the person unprompted") {
 				t.Errorf("line = %q, want it to carry the call %s to the agent alone", got, call)
 			}
 			if offered := "(" + strings.Join(tt.public, ", ") + ")"; !strings.Contains(got, offered) {
