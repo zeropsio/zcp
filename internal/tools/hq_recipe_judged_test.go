@@ -66,6 +66,8 @@ func TestHQPass_RecipeChangeJudged(t *testing.T) {
 	}{
 		{name: "conflict", mergeability: hq.MergeConflict, wantPushes: 1, wantMain: true,
 			wantLine: []string{"change #1", "conflict", "main"}},
+		{name: "recipe_tier_changed_on_main", mergeability: hq.MergeClean, verdict: "recipe_tier_changed_on_main", wantPushes: 1, wantMain: true,
+			wantLine: []string{"change #1", "changes a tier main changed too", "main"}},
 		{name: "clean", mergeability: hq.MergeClean},
 		{name: "head_moved", mergeability: hq.MergeClean, verdict: "head_moved", wantPushes: 1,
 			wantLine: []string{"change #1", "head_moved", "pushed"}, wantAgain: []string{"change #1", "head_moved", "person"}},
@@ -124,5 +126,21 @@ func TestHQPass_RecipeChangeJudged(t *testing.T) {
 				t.Errorf("a clean, unrefused change is worth no words:\n%s", report)
 			}
 		})
+	}
+}
+
+// A change Core holds back for a setup main lacks is said as HQ names it:
+// each service, its repository and the setup, that Core lands it once that
+// main declares the setup, and what holds if it never does — the change
+// waits for good until the setup is committed or the tier builds the
+// service no more.
+// witness: internal/tools/hq_recipe_judged.go | 	if len(open.Unbuilt) > 0 { → 	if len(open.Unbuilt) < 0 {
+func TestRecipeSetupWaitLine_NamesWhatItWaitsForAndWhatIfItNeverLands(t *testing.T) {
+	t.Parallel()
+	line := recipeSetupWaitLine(&hq.MateChange{Number: 7, Unbuilt: []hq.RecipeBuild{{Host: "api", Repo: "shop", Setup: "api"}}}, "https://hq.example/changes/app/7")
+	for _, want := range []string{"change #7", `"api" builds setup "api", which main of "shop" does not declare yet`, "lands it by itself", "waits for good", "commit the setup", "take the service out of the tier"} {
+		if !strings.Contains(line, want) {
+			t.Errorf("line lacks %q:\n%s", want, line)
+		}
 	}
 }

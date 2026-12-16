@@ -203,6 +203,10 @@ type MateChange struct {
 	// files_past_bound, or a git failure's kind; "" while Core refused
 	// nothing, and from an HQ that names none.
 	Verdict string `json:"verdict,omitempty"`
+	// Unbuilt are, beside the verdict recipe_setup_not_on_main, the services
+	// the change's tiers build with a setup main of their repository does not
+	// declare yet; none from an HQ that names none.
+	Unbuilt []RecipeBuild `json:"unbuilt,omitempty"`
 	// Problems and RecipeValidation are HQ's findings for this head, absent
 	// from an older HQ. zcp reports them without judging validity itself.
 	Problems         []Problem         `json:"problems,omitempty"`
@@ -280,6 +284,14 @@ func changeHeads(repos []ChangeRepo) map[string]string {
 		}
 	}
 	return heads
+}
+
+// RecipeBuild is a service a recipe change's tier builds (Host) from an
+// application repository (Repo) with a setup (Setup).
+type RecipeBuild struct {
+	Host  string `json:"host"`
+	Repo  string `json:"repo"`
+	Setup string `json:"setup"`
 }
 
 // ChecksVerdict is one verdict over the GitHub checks verdicts of a change's

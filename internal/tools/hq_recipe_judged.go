@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
@@ -22,16 +23,19 @@ import (
 // to land it (hq.MateChange.Verdict). A Mate's HQ pass answers it, so the
 // change never waits for a person on something zcp can do itself:
 //
-//   - in conflict with main — a sibling's tier landed first — the recipe
-//     reconcile runs again: the branch takes main in (a commit with main as a
-//     second parent, only what main lacks added), and Core lands it, or
-//     closes it as empty once main carries every tier;
+//   - in conflict with main — a sibling's tier landed first — or refused
+//     recipe_tier_changed_on_main — main changed a tier it changes too — the
+//     recipe reconcile runs again: the branch takes main in (a commit with
+//     main as a second parent, only what main lacks added), and Core lands
+//     it, or closes it as empty once main carries every tier;
 //   - refused head_moved — a push arrived while Core judged — the change is
 //     pushed once more, its tree unchanged, to be judged again; once per
 //     change, so a refusal that persists never loops;
 //   - refused recipe_setup_not_on_main — a tier builds a setup its
 //     repository's main does not declare yet — Core lands it by itself once
-//     main does, so zcp pushes nothing and says what it waits for;
+//     main does, so zcp pushes nothing and says what it waits for, each
+//     service, repository and setup as HQ names them (hq.MateChange.Unbuilt),
+//     and that it waits for ever if that setup never reaches main;
 //   - refused for anything else — recipe_changes_environments,
 //     files_past_bound, a git failure — it is a person's to land or close:
 //     zcp never pushes it again for it, and the pass names it.
@@ -48,6 +52,11 @@ const recipeVerdictHeadMoved = "head_moved"
 // merge would change an environment made from a tier: it waits for a person
 // with production rights (recipeHeldForPerson).
 const recipeVerdictChangesEnvironments = "recipe_changes_environments"
+
+// recipeVerdictTierChangedOnMain is Core's refusal of a recipe change that
+// merges a tier main changed too since: its Mate takes main in, as on a
+// conflict.
+const recipeVerdictTierChangedOnMain = "recipe_tier_changed_on_main"
 
 // recipeVerdictSetupNotOnMain is Core's refusal of a recipe change whose tier
 // builds a setup main of its repository does not declare yet: Core judges it
@@ -73,19 +82,23 @@ func recipeChangeTurn(ctx context.Context, client platform.Client, httpClient op
 	where := hqc.ChangeURL(app, open.Number)
 	recipe, _ := open.In(hq.RecipeRepo)
 	switch {
-	case recipe.Mergeability == hq.MergeConflict:
+	case recipe.Mergeability == hq.MergeConflict || open.Verdict == recipeVerdictTierChangedOnMain:
 		if recipeFollows {
 			return nil
+		}
+		why := "is in conflict with main — a tier landed there first"
+		if recipe.Mergeability != hq.MergeConflict {
+			why = "changes a tier main changed too since"
 		}
 		line := reconcileGroupRecipe(ctx, client, httpClient, rt, stateDir, schemas)
 		if line == "" {
 			line = "it already holds main"
 		}
-		return []string{fmt.Sprintf("the group's import files change #%d (%s) is in conflict with main — a tier landed there first — so zcp composed it again from main: %s", open.Number, where, line)}
+		return []string{fmt.Sprintf("the group's import files change #%d (%s) %s, so zcp composed it again from main: %s", open.Number, where, why, line)}
 	case open.Verdict == "":
 		return nil
 	case open.Verdict == recipeVerdictSetupNotOnMain:
-		return []string{fmt.Sprintf("Core has not landed the group's import files change #%d (%s): a service its tiers build uses a setup main of its repository does not declare yet — Core lands it by itself once the change that adds that setup is merged; zcp pushes nothing more for it", open.Number, where)}
+		return []string{recipeSetupWaitLine(open, where)}
 	case open.Verdict == recipeVerdictChangesEnvironments:
 		return []string{fmt.Sprintf("Core did not land the group's import files change #%d (%s): %s — %s; zcp pushes nothing more for it", open.Number, where, open.Verdict, recipeHeldForPerson)}
 	case open.Verdict != recipeVerdictHeadMoved:
@@ -98,6 +111,26 @@ func recipeChangeTurn(ctx context.Context, client platform.Client, httpClient op
 	}
 	markRecipeRepushed(stateDir, app, open.Number)
 	return []string{fmt.Sprintf("Core did not land the group's import files change #%d (%s): %s — a push arrived while it judged — so zcp pushed it once more, unchanged, to be judged again", open.Number, where, open.Verdict)}
+}
+
+// recipeSetupWaitLine is what the pass says of the Mate's recipe change
+// (open, at where) Core holds back recipe_setup_not_on_main: each service
+// its tiers build with a setup main of its repository lacks, as HQ names
+// them, that Core lands it by itself once that main declares the setup, and
+// that it waits for ever if none ever does — the change adding the setup
+// closed, or the setup never committed — until the setup is committed to that
+// main or the tier builds the service no more.
+func recipeSetupWaitLine(open *hq.MateChange, where string) string {
+	waits := "a service its tiers build uses a setup main of its repository does not declare yet"
+	if len(open.Unbuilt) > 0 {
+		builds := make([]string, 0, len(open.Unbuilt))
+		for _, b := range open.Unbuilt {
+			builds = append(builds, fmt.Sprintf("%q builds setup %q, which main of %q does not declare yet", b.Host, b.Setup, b.Repo))
+		}
+		waits = strings.Join(builds, "; ")
+	}
+	return fmt.Sprintf("Core has not landed the group's import files change #%d (%s): %s. Core lands it by itself once that main declares the setup; zcp pushes nothing more for it. If the setup never reaches main — the change adding it is closed, or nobody commits it — this change waits for good: commit the setup to that repository's main, or take the service out of the tier",
+		open.Number, where, waits)
 }
 
 // repushRecipeChange pushes change, unchanged, once more onto its branch: a

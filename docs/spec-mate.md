@@ -5341,18 +5341,21 @@ change*, below), and when the agent asks (`zerops_workflow action="group-recipe"
 merges one whose merge would import, stop or start a service in a stage or production environment
 made from a tier (SPEC §3.2c). One whose tier builds a setup `main` of its repository does not declare
 yet waits `recipe_setup_not_on_main`, and Core lands it once that `main` declares it
-(`zeropsio/mate-hq:spec/structure.md`); the pass says so and pushes nothing more for it. Core judges a proposal once, on its push, so a Mate's HQ
+(`zeropsio/mate-hq:spec/structure.md`); the pass says so, naming each service, repository and
+setup HQ names (`changes[].unbuilt`), that the change waits for good if that setup never reaches
+`main` — until it is committed there or the tier builds the service no more — and pushes nothing
+more for it. Core judges a proposal once, on its push, so a Mate's HQ
 pass (the repository reconcile's changes' turn) answers what it judged of the Mate's own open
 proposal, as the Mate's state names it (`changes[].mergeability`, and `changes[].verdict` — Core's
 refusal to land it at its head, an HQ field a newer HQ names): in `conflict` with `main` — a sibling's
-tier landed first — the recipe reconcile runs again, so the branch takes `main` in and Core lands it
+tier landed first — or refused `recipe_tier_changed_on_main` — `main` changed a tier it changes
+too — the recipe reconcile runs again, so the branch takes `main` in and Core lands it
 or closes it as empty (bootstrap, adopt and develop start leave it to the reconcile that follows them); refused
 `head_moved` — a push arrived while Core judged — it is pushed once more, its tree unchanged, to be
 judged again, once per change (`<stateDir>/hq-recipe-repushed/<appId>-<number>`), so a refusal that
 persists never loops; refused for anything else — `recipe_changes_environments`, `files_past_bound`, a git
 failure — it waits for a person, who lands or closes it in HQ: zcp never pushes it again for it, and
-the pass's report names the change, its address and the refusal (`hq_recipe_judged.go`;
-`TestHQPass_RecipeChangeJudged`). The recipe, and the stage and production projects its
+the pass's report names the change, its address and the refusal (`hq_recipe_judged.go`). The recipe, and the stage and production projects its
 tiers create, are named after the application: the slug of its name as HQ gives it
 (`MateState.appName`, by the group-slug rule main's client named groups with — lowercase letters,
 digits and dashes, starting with a letter, 2 to 30 long), its id while HQ names it nothing. The
