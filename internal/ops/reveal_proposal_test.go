@@ -190,27 +190,31 @@ func (a *revealApp) Environments(ctx context.Context) (AppEnvironments, error) {
 func revealTestApp() *revealApp {
 	app := newTestApp()
 	app.services["pProd"] = append(app.services["pProd"], platform.ServiceStack{ID: "sDb", Name: "db", Status: platform.ReadServiceStatus("ACTIVE")})
-	app.keys = map[string][]string{"sDb": {"database_password"}, "pStage": {"STRIPE_SECRET_KEY"}, "pProd": {"STRIPE_SECRET_KEY"}}
+	app.keys = map[string][]string{"sDb": {"DATABASE_PASSWORD"}, "pStage": {"STRIPE_SECRET_KEY"}, "pProd": {"STRIPE_SECRET_KEY"}}
 	return &revealApp{testApp: app}
 }
 
 // TestProposeReveal_RVNames_ReadsThePlacesNames: a reveal reads the names of the
-// variables its place holds, never a value. A key the place holds — in any
-// case, as Zerops compares names — is offered; one it does not hold is
+// variables its place holds, never a value. A key the place holds as
+// written is offered; one it does not hold — in another case too — is
 // refused, naming the place and the key and where the value is added; names
 // that could not be read refuse nothing, and the note says so, never that
 // the value is there.
-// witness: internal/ops/reveal_proposal.go | return strings.EqualFold(k, key) }) { → return true }) {
+// witness: internal/ops/reveal_proposal.go | if err == nil && !slices.Contains(keys, key) { → if err == nil && len(keys) < 0 {
 func TestProposeReveal_RVNames_ReadsThePlacesNames(t *testing.T) {
 	t.Parallel()
 	in := RevealInput{Environment: "production", Key: "ADMIN_PASSWORD", Label: "the shop admin's password", Reason: "to sign in to the admin"}
 
 	held := revealTestApp()
-	held.keys["pProd"] = []string{"admin_password"}
+	held.keys["pProd"] = []string{"ADMIN_PASSWORD"}
 	got, err := ProposeReveal(context.Background(), held, fixedID, "pMate", in)
 	if err != nil || got.Note != RevealNote {
 		t.Errorf("a key production holds: %+v, %v; want the card with the reveal's note alone", got, err)
 	}
+	other := revealTestApp()
+	other.keys["pProd"] = []string{"admin_password"}
+	_, err = ProposeReveal(context.Background(), other, fixedID, "pMate", in)
+	assertRevealRefusal(t, err, "Production holds no ADMIN_PASSWORD")
 
 	_, err = ProposeReveal(context.Background(), revealTestApp(), fixedID, "pMate", in)
 	assertRevealRefusal(t, err, "Production holds no ADMIN_PASSWORD")

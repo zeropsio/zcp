@@ -3503,7 +3503,7 @@ key followed by `=` or `:` and something, or a token-like run (twenty or more to
 letters and digits); each before anything is read. In `stage` or `production` it then reads the
 names of the variables its place holds (the project's, or the named service's) through HQ's observation
 `variables`, never a value: a key
-the place does not hold, compared ignoring case as Zerops does, is refused naming the place and the
+the place does not hold, compared exactly as written, is refused naming the place and the
 key, with where the value is added (production's by the release sheet, Stage's from this Mate's
 vault); names HQ refused, cut short or did not list refuse nothing, and its note says whether the
 place holds the key could not be read. Its note says nothing is shown to the agent,

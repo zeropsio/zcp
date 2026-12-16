@@ -124,8 +124,8 @@ const RevealUnreadNote = " Whether %s holds %s could not be read, so the card ma
 // as an env.reveal proposal (docs/spec-mate.md §2.11). Nothing is read but the
 // place and the names of the variables it holds, never a value: the person's
 // client reveals the value with their own access, only on their screen, and
-// the agent never holds it. A key the place's names do not hold (Zerops
-// compares names ignoring case) is refused, naming the place, the key and
+// the agent never holds it. A key the place's names do not hold, exactly as
+// written, is refused, naming the place, the key and
 // where it is added; names that could not be read refuse nothing, and the
 // note says so. A key or reason that carries a value is refused before
 // anything is read.
@@ -203,7 +203,7 @@ func ProposeReveal(ctx context.Context, src AppSource, newID func() string, mate
 		place, serviceID = fmt.Sprintf("%s of %s", s.Name, env.Name), s.ID
 	}
 	keys, err := src.VariableKeys(ctx, env.ProjectID, serviceID)
-	if err == nil && !slices.ContainsFunc(keys, func(k string) bool { return strings.EqualFold(k, key) }) {
+	if err == nil && !slices.Contains(keys, key) {
 		return nil, invalid(fmt.Sprintf("%s holds no %s, so there is nothing to show", place, key), revealMissingHint(environment))
 	}
 	result, rerr := revealResult(newID, reason, p, s, summary, params)
