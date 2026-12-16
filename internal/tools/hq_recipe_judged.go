@@ -63,7 +63,7 @@ const recipeVerdictTierChangedOnMain = "recipe_tier_changed_on_main"
 // again when that main moves, and lands it once main declares the setup.
 const recipeVerdictSetupNotOnMain = "recipe_setup_not_on_main"
 
-// recipeChangeTurn is a Mate pass's turn for its own open import-files change
+// recipeChangeTurn is a Mate pass's turn for its own open setup change
 // (hq.RecipeProposalTitle in hq.RecipeRepo) as state names it; one line for
 // what it did or what waits for a person, none for a change in step with
 // main that Core refused nothing of. recipeFollows: the recipe reconcile runs
@@ -94,32 +94,32 @@ func recipeChangeTurn(ctx context.Context, client platform.Client, httpClient op
 		if line == "" {
 			line = "it already holds main"
 		}
-		return []string{fmt.Sprintf("the group's import files change #%d (%s) %s, so zcp composed it again from main: %s", open.Number, where, why, line)}
+		return []string{fmt.Sprintf("the setup change #%d (%s) %s, so zcp composed it again from main: %s", open.Number, where, why, line)}
 	case open.Verdict == "":
 		return nil
 	case open.Verdict == recipeVerdictSetupNotOnMain:
 		return []string{recipeSetupWaitLine(open, where)}
 	case open.Verdict == recipeVerdictChangesEnvironments:
-		return []string{fmt.Sprintf("Core did not land the group's import files change #%d (%s): %s — %s; zcp pushes nothing more for it", open.Number, where, open.Verdict, recipeHeldForPerson)}
+		return []string{fmt.Sprintf("Core did not land the setup change #%d (%s): %s — %s; zcp pushes nothing more for it", open.Number, where, open.Verdict, recipeHeldForPerson)}
 	case open.Verdict != recipeVerdictHeadMoved:
-		return []string{fmt.Sprintf("Core did not land the group's import files change #%d (%s): %s — it waits for a person, who lands or closes it in HQ; zcp pushes nothing more for it", open.Number, where, open.Verdict)}
+		return []string{fmt.Sprintf("Core did not land the setup change #%d (%s): %s — it waits for a person, who lands or closes it in HQ; zcp pushes nothing more for it", open.Number, where, open.Verdict)}
 	case recipeRepushed(stateDir, app, open.Number):
-		return []string{fmt.Sprintf("Core still did not land the group's import files change #%d (%s): %s, after zcp pushed it again — it waits for a person, who lands or closes it in HQ", open.Number, where, open.Verdict)}
+		return []string{fmt.Sprintf("Core still did not land the setup change #%d (%s): %s, after zcp pushed it again — it waits for a person, who lands or closes it in HQ", open.Number, where, open.Verdict)}
 	}
 	if err := repushRecipeChange(ctx, hqc, app, open); err != nil {
-		return []string{fmt.Sprintf("Core did not land the group's import files change #%d (%s): %s, and pushing it again to be judged again failed (%v) — retrying on the next pass", open.Number, where, open.Verdict, err)}
+		return []string{fmt.Sprintf("Core did not land the setup change #%d (%s): %s, and pushing it again to be judged again failed (%v) — retrying on the next pass", open.Number, where, open.Verdict, err)}
 	}
 	markRecipeRepushed(stateDir, app, open.Number)
-	return []string{fmt.Sprintf("Core did not land the group's import files change #%d (%s): %s — a push arrived while it judged — so zcp pushed it once more, unchanged, to be judged again", open.Number, where, open.Verdict)}
+	return []string{fmt.Sprintf("Core did not land the setup change #%d (%s): %s — a push arrived while it judged — so zcp pushed it once more, unchanged, to be judged again", open.Number, where, open.Verdict)}
 }
 
 // recipeSetupWaitLine is what the pass says of the Mate's recipe change
 // (open, at where) Core holds back recipe_setup_not_on_main: each service
 // its tiers build with a setup main of its repository lacks, as HQ names
-// them, that Core lands it by itself once that main declares the setup, and
-// that it waits for ever if none ever does — the change adding the setup
-// closed, or the setup never committed — until the setup is committed to that
-// main or the tier builds the service no more.
+// them, the open change whose landing lets it land when HQ names one, and
+// its only ways out — the setup reaching that main, or a person closing it.
+// Taking the service out of the tier is none: the next pass proposes the
+// part again, and the Mate's other recipe proposals wait behind this one.
 func recipeSetupWaitLine(open *hq.MateChange, where string) string {
 	waits := "a service its tiers build uses a setup main of its repository does not declare yet"
 	if len(open.Unbuilt) > 0 {
@@ -129,8 +129,12 @@ func recipeSetupWaitLine(open *hq.MateChange, where string) string {
 		}
 		waits = strings.Join(builds, "; ")
 	}
-	return fmt.Sprintf("Core has not landed the group's import files change #%d (%s): %s. Core lands it by itself once that main declares the setup; zcp pushes nothing more for it. If the setup never reaches main — the change adding it is closed, or nobody commits it — this change waits for good: commit the setup to that repository's main, or take the service out of the tier",
-		open.Number, where, waits)
+	carrier := ""
+	if side := open.Standing.Change; side != nil && side.Kind == hq.StandingMergeWaits && side.Reason == "setup" && side.With != nil {
+		carrier = fmt.Sprintf(": change #%d carries it, and this one lands once #%d is merged", *side.With, *side.With)
+	}
+	return fmt.Sprintf("Core has not landed the setup change #%d (%s): %s. Core lands it by itself once that setup is on main%s; zcp pushes nothing more for it, and the Mate's other setup proposals wait behind it. It leaves the wait only when the setup reaches main — the code change carrying it merged, or the setup committed to that repository's main — or when a person closes this change in HQ",
+		open.Number, where, waits, carrier)
 }
 
 // repushRecipeChange pushes change, unchanged, once more onto its branch: a

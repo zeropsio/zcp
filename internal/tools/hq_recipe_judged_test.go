@@ -130,17 +130,23 @@ func TestHQPass_RecipeChangeJudged(t *testing.T) {
 }
 
 // A change Core holds back for a setup main lacks is said as HQ names it:
-// each service, its repository and the setup, that Core lands it once that
-// main declares the setup, and what holds if it never does — the change
-// waits for good until the setup is committed or the tier builds the
-// service no more.
-// witness: internal/tools/hq_recipe_judged.go | 	if len(open.Unbuilt) > 0 { → 	if len(open.Unbuilt) < 0 {
+// each service, its repository and the setup, the change carrying it when HQ
+// names one, and its only ways out — the setup reaching main, or a person
+// closing it — never taking the service out of the tier.
+// witness: internal/tools/hq_recipe_judged.go | 	if side := open.Standing.Change; side != nil && side.Kind == hq.StandingMergeWaits && side.Reason == "setup" && side.With != nil { → 	if side := open.Standing.Change; side != nil && false {
 func TestRecipeSetupWaitLine_RPWaitLine_NamesWhatItWaitsForAndWhatIfItNeverLands(t *testing.T) {
 	t.Parallel()
-	line := recipeSetupWaitLine(&hq.MateChange{Number: 7, Unbuilt: []hq.RecipeBuild{{Host: "api", Repo: "shop", Setup: "api"}}}, "https://hq.example/changes/app/7")
-	for _, want := range []string{"change #7", `"api" builds setup "api", which main of "shop" does not declare yet`, "lands it by itself", "waits for good", "commit the setup", "take the service out of the tier"} {
+	eight := 8
+	held := &hq.MateChange{Number: 7, Unbuilt: []hq.RecipeBuild{{Host: "api", Repo: "shop", Setup: "api"}},
+		Standing: hq.ChangeStanding{Change: &hq.StandingSide{Kind: hq.StandingMergeWaits, Reason: "setup", With: &eight}}}
+	line := recipeSetupWaitLine(held, "https://hq.example/changes/app/7")
+	for _, want := range []string{"setup change #7", `"api" builds setup "api", which main of "shop" does not declare yet`, "lands it by itself",
+		"change #8 carries it", "the setup reaches main", "a person closes this change"} {
 		if !strings.Contains(line, want) {
 			t.Errorf("line lacks %q:\n%s", want, line)
 		}
+	}
+	if strings.Contains(line, "out of the tier") || strings.Contains(line, "waits for good") {
+		t.Errorf("line names a way out that is none:\n%s", line)
 	}
 }

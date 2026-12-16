@@ -5351,9 +5351,12 @@ merges one whose merge would import, stop or start a service in a stage or produ
 made from a tier (SPEC §3.2c). One whose tier builds a setup `main` of its repository does not declare
 yet waits `recipe_setup_not_on_main`, and Core lands it once that `main` declares it
 (`zeropsio/mate-hq:spec/structure.md`); the pass says so, naming each service, repository and
-setup HQ names (`changes[].unbuilt`), that the change waits for good if that setup never reaches
-`main` — until it is committed there or the tier builds the service no more — and pushes nothing
-more for it. Core judges a proposal once, on its push, so a Mate's HQ
+setup HQ names (`changes[].unbuilt`) and the open change carrying them when HQ names one (the
+standing's `with`), that its only ways out are the setup reaching `main` — that change merged, or the
+setup committed there — or a person closing it, since a tier that builds the service no more is the
+part proposed again while the Mate's other recipe proposals wait behind it, and pushes nothing
+more for it. Core judges a proposal on its push, and a recipe change held for a setup again on every
+move of an application repository's `main`, so a Mate's HQ
 pass (the repository reconcile's changes' turn) answers what it judged of the Mate's own open
 proposal, as the Mate's state names it (`changes[].mergeability`, and `changes[].verdict` — Core's
 refusal to land it at its head, an HQ field a newer HQ names): in `conflict` with `main` — a sibling's

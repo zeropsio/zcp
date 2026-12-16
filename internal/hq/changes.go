@@ -254,6 +254,9 @@ const (
 	StandingNotMerged = "not-merged"
 	StandingMainMoved = "main-moved"
 	StandingSending   = "sending"
+	// StandingMergeWaits is an automatic Merge's wait; its reason "setup" is
+	// Core's landing of a recipe change waiting for a setup to reach main.
+	StandingMergeWaits = "merge-waits"
 	// StandingDiverged is a sending standing's reason: the change's branch on
 	// GitHub holds a head its accepted head lacks, work Mate did not put there.
 	StandingDiverged = "diverged"
