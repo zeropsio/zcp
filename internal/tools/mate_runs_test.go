@@ -73,7 +73,7 @@ func runsJSON(t *testing.T, runs any) any {
 // witness: internal/tools/mate_runs.go | slot := map[string]int{mate.RunDev: 0, mate.RunPreview: 1, mate.RunMain: 2} → slot := map[string]int{mate.RunDev: 0, mate.RunPreview: 2, mate.RunMain: 1}
 // witness: internal/tools/mate_runs.go | record.AppVersionID == svc.ActiveAppVersion.ID && record.Commit != "" → record.Commit != ""
 // witness: internal/tools/mate_runs.go | lease.Branch == "" || lease.Branch == leaseMainBranch → lease.Branch == ""
-// witness: internal/tools/mate_runs.go | case r.unread[svc.ID]: → case false:
+// witness: internal/tools/mate_runs.go | case !r.unread[svc.ID]: → case true:
 // witness: internal/tools/mate_runs.go | stage, part, ok := partOf(func(p mateRunPart) bool { return p.dev == dev.Hostname }) → stage, part, ok := partOf(func(p mateRunPart) bool { return p.pool == dev.Hostname })
 func TestMateRuns_MRRuns_NamesWhatRunsInItsOrder(t *testing.T) {
 	t.Parallel()
@@ -203,7 +203,8 @@ func TestMateRuns_MRPush_PublishesWhatZeropsPushes(t *testing.T) {
 	})
 }
 
-// witness: internal/tools/mate_runs.go | run.State, run.Address, run.Commit = mate.RunUnknown, "", nil → run.State, run.Address, run.Commit = mate.RunUnknown, run.Address, nil
+// witness: internal/tools/mate_runs.go | runs[i].State, runs[i].Address, runs[i].Commit = mate.RunUnknown, "", nil → runs[i].State, runs[i].Address, runs[i].Commit = mate.RunUnknown, runs[i].Address, nil
+// witness: internal/tools/mate_runs.go | log: log, launch: true} → log: log, launch: false}
 // witness: internal/tools/mate_runs.go | if run.Slot != mate.RunDev { → if run.Slot == mate.RunPreview {
 func TestMateRuns_MRBoot_UnreadZeropsLeavesNoAddress(t *testing.T) {
 	t.Parallel()
@@ -231,6 +232,120 @@ func TestMateRuns_MRBoot_UnreadZeropsLeavesNoAddress(t *testing.T) {
 	status, err := mate.ReadStatus(path)
 	if err != nil || status.Runs == nil || !reflect.DeepEqual(runsJSON(t, *status.Runs), runsJSON(t, want)) {
 		t.Fatalf("after boot the status file holds %+v (%v), want %+v", status.Runs, err, want)
+	}
+}
+
+// unansweredProcesses answers the project's processes with errs in order,
+// then as the Mock.
+type unansweredProcesses struct {
+	*platform.Mock
+	mu    sync.Mutex
+	errs  []error
+	calls int
+}
+
+func (u *unansweredProcesses) GetProjectProcessesDirect(ctx context.Context, projectID string) ([]platform.Process, error) {
+	u.mu.Lock()
+	u.calls++
+	var err error
+	if len(u.errs) > 0 {
+		err, u.errs = u.errs[0], u.errs[1:]
+	}
+	u.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	return u.Mock.GetProjectProcessesDirect(ctx, projectID)
+}
+
+// witness: internal/tools/mate_runs.go | for _, run := range stored { → for _, run := range forgotten(stored) {
+// witness: internal/tools/mate_runs.go | if read.err == nil || !platform.IsTransient(read.err) { → if true {
+// witness: internal/tools/mate_runs.go | if read.err == nil || !platform.IsTransient(read.err) { → if read.err == nil {
+// witness: internal/tools/mate_runs.go | case before != nil && (before.State == mate.RunRunning || before.State == mate.RunFailed): → case false:
+// witness: internal/tools/mate_runs.go | if run.Address == "" && svc.SubdomainAccess && before != nil { → if false {
+// witness: internal/tools/mate_runs.go | read.unread[svc.ID] = true → read.unread[svc.ID] = true; continue
+// witness: internal/tools/mate_runs.go | runs[i].State, runs[i].Address = old.State, old.Address → runs[i].State, runs[i].Address = run.State, run.Address
+func TestMateRuns_MRUnanswered_AFailedReadTakesBackNoFact(t *testing.T) {
+	t.Parallel()
+	unavailable := platform.NewPlatformError(platform.ErrNetworkError, "Service Unavailable", "")
+	refused := platform.NewPlatformError(platform.ErrPermissionDenied, "forbidden", "")
+	commit := strings.Repeat("c", 40)
+	address := func(host string) string { return "https://" + host + "-1df2-3000.prg1.zerops.app" }
+	// The value before: a Draft's pool sleeps, change #15's preview failed,
+	// main's preview runs main. Change #16's preview is not in it.
+	served := "https://apipool-1df2-4003.prg1.zerops.app"
+	servers := []topology.DevServerState{{Name: "api", Port: 4003, URL: served, Status: "running"}}
+	draft := func(state string) mate.Run {
+		return mate.Run{Slot: mate.RunDev, Repo: "api", Part: "apistage", Host: "apipool-1", Branch: "fix", Address: served, State: state}
+	}
+	before := []mate.Run{
+		draft(mate.RunAsleep),
+		{Slot: mate.RunPreview, Repo: "api", Part: "apistage", Host: "apic15", Change: 15, Role: "changed", Address: address("apic15"), State: mate.RunFailed},
+		{Slot: mate.RunMain, Repo: "api", Part: "apistage", Host: "apistage", Commit: &commit, Address: address("apistage"), State: mate.RunRunning},
+	}
+	preview := func(number int, state, address string) mate.Run {
+		host := fmt.Sprintf("apic%d", number)
+		return mate.Run{Slot: mate.RunPreview, Repo: "api", Part: "apistage", Host: host, Change: number, Role: "changed", Address: address, State: state}
+	}
+	main := func(state string) mate.Run {
+		return mate.Run{Slot: mate.RunMain, Repo: "api", Part: "apistage", Host: "apistage", Commit: &commit, Address: address("apistage"), State: state}
+	}
+	for _, tc := range []struct {
+		name      string
+		errs      []error
+		failing   string // a Mock method that fails throughout
+		want      []mate.Run
+		wantCalls int
+	}{
+		{name: "Zerops unanswered, asked again", errs: []error{unavailable, unavailable}, want: before, wantCalls: 2},
+		{name: "a refusal, not asked again", errs: []error{refused}, want: before, wantCalls: 1},
+		{name: "answered when asked again", errs: []error{unavailable}, wantCalls: 2, want: []mate.Run{
+			draft(mate.RunRunning), preview(15, mate.RunRunning, address("apic15")), preview(16, mate.RunRunning, address("apic16")), main(mate.RunRunning),
+		}},
+		{name: "versions unread", failing: "ListServiceAppVersions", wantCalls: 1, want: []mate.Run{
+			draft(mate.RunRunning), preview(15, mate.RunFailed, address("apic15")), preview(16, mate.RunUnknown, address("apic16")), main(mate.RunRunning),
+		}},
+		{name: "the subdomain host unread", failing: "GetProject", wantCalls: 1, want: []mate.Run{
+			draft(mate.RunRunning), preview(15, mate.RunRunning, address("apic15")), preview(16, mate.RunRunning, ""), main(mate.RunRunning),
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			path, stateDir := filepath.Join(t.TempDir(), "status.json"), t.TempDir()
+			if err := workflow.WriteServiceMeta(stateDir, runsTestPair("api", "apipool", "apistage")); err != nil {
+				t.Fatal(err)
+			}
+			if err := mate.UpdateStatus(path, func(s *mate.Status) {
+				s.Copies = &mate.CopyStatus{Leases: []mate.LeaseCopyStatus{
+					{Alias: "apipool-1", Pool: "apipool", Branch: "fix", State: mate.CopyRunning, DevServers: &servers},
+				}}
+				s.Runs = &before
+			}); err != nil {
+				t.Fatal(err)
+			}
+			mark := func(number int) []platform.ServiceEnvVar {
+				return []platform.ServiceEnvVar{{Key: topology.PreviewMarkKey, Content: topology.PreviewMark{Number: number, Part: "apistage", Role: topology.PreviewChanged}.Encode()}}
+			}
+			mock := platform.NewMock().WithProject(&platform.Project{ID: "project", SubdomainHost: runsTestSubdomainHost}).
+				WithServices([]platform.ServiceStack{runsTestService("apistage", 3000, "v-api-main"),
+					runsTestService("apic15", 3000, "v-apic15"), runsTestService("apic16", 3000, "v-apic16")}).
+				WithServiceEnv("apic15-id", mark(15)).WithServiceEnv("apic16-id", mark(16)).
+				WithAppVersionEvents([]platform.AppVersionEvent{{ID: "v-api-main", ServiceStackID: "apistage-id", Name: topology.AppVersionPrefix + commit}})
+			if tc.failing != "" {
+				mock.WithError(tc.failing, unavailable)
+			}
+			client := &unansweredProcesses{Mock: mock, errs: tc.errs}
+			p := mateRuns{client: client, projectID: "project", stateDir: stateDir, statusPath: path, log: func(line string) { t.Error(line) }}
+			synctest.Test(t, func(t *testing.T) { p.publish(t.Context()) })
+			status, err := mate.ReadStatus(path)
+			if err != nil || status.Runs == nil || !reflect.DeepEqual(runsJSON(t, *status.Runs), runsJSON(t, tc.want)) {
+				raw, _ := json.Marshal(status.Runs)
+				t.Fatalf("runs = %s (%v)\nwant %+v", raw, err, tc.want)
+			}
+			if client.calls != tc.wantCalls {
+				t.Errorf("processes read %d times, want %d", client.calls, tc.wantCalls)
+			}
+		})
 	}
 }
 
@@ -803,7 +918,7 @@ func TestMateRuns_MRWaking_AStartRunningOnAPreviewIsWaking(t *testing.T) {
 		{stopped("webc16"), mate.RunAsleep},
 		{stopped("apic16"), mate.RunBuilding},
 	} {
-		if got := read.stateOf(&tc.svc); got != tc.want {
+		if got := read.stateOf(&tc.svc, nil); got != tc.want {
 			t.Errorf("%s: state = %s, want %s", tc.svc.Name, got, tc.want)
 		}
 	}

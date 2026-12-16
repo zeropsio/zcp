@@ -2975,17 +2975,22 @@ role?, commit, address?, state}`:
 | `state` | `building`, `waking`, `running`, `asleep`, `failed` or `unknown` |
 
 A copy's `state` follows its copy state (§1.0a): `starting` is `building`, `parked` and `stopped`
-are `asleep`, the others keep their name; a lease whose pool is stopped is `asleep` and one whose pool
-a start runs on `waking`, whatever its copy state (§2.8f). A preview's follows its lifecycle; gone and none leave the
-value. A main's preview is `building` while a deploy of it runs, `waking` while a start of it runs,
-`asleep` while it is stopped,
-`failed` while its newest deploy failed, `unknown` while unread and `running` otherwise. Runs are
-grouped by `slot` and then by change (a preview by its `change`, a copy by `repo` and `branch`, a
-main's preview by `repo`); within a group a part comes before every part it calls (*What a change
-touches*), else by `host`. So a change's first run is a part none of its others calls: the one a
-person opens. The key is additive to the status file and needs no version gate; a Mate server that
-does not know a state (`waking`, before previews protocol 2) keeps the value it holds until zcp
-writes one without it.
+are `asleep`, the others keep their name; a lease whose pool is stopped is `asleep` and one whose
+pool a start runs on `waking`, whatever its copy state (§2.8f). A preview's follows its lifecycle;
+gone and none leave the value. A main's preview is `building` while a deploy of it runs, `waking`
+while a start of it runs, `asleep` while it is stopped, `failed` while its newest deploy failed,
+`unknown` while its versions are unread and `running` otherwise. A read that fails takes back no
+fact the value holds: when Zerops does not answer (asked again once after 10 s when its answer is
+transient), each preview and main's preview keeps its run as the value holds it, and a copy it holds
+`asleep` or `waking` its state and address; a service whose versions are unread keeps the value's
+`running` or `failed`; an enabled subdomain whose address is unread keeps the value's address. A
+launch's first value holds nothing of the previous launch's value: what that read cannot tell is
+`unknown`, with no address and no commit. Runs are grouped by `slot` and then by change (a preview
+by its `change`, a copy by `repo` and `branch`, a main's preview by `repo`); within a group a part
+comes before every part it calls (*What a change touches*), else by `host`. So a change's first run
+is a part none of its others calls: the one a person opens. The key is additive to the status file
+and needs no version gate; a Mate server that does not know a state (`waking`, before previews
+protocol 2) keeps the value it holds until zcp writes one without it.
 
 ### 2.8f Dev pools — sleep and wake
 
