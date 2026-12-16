@@ -135,7 +135,7 @@ func TestHQPass_RecipeChangeJudged(t *testing.T) {
 // waits for good until the setup is committed or the tier builds the
 // service no more.
 // witness: internal/tools/hq_recipe_judged.go | 	if len(open.Unbuilt) > 0 { → 	if len(open.Unbuilt) < 0 {
-func TestRecipeSetupWaitLine_NamesWhatItWaitsForAndWhatIfItNeverLands(t *testing.T) {
+func TestRecipeSetupWaitLine_RPWaitLine_NamesWhatItWaitsForAndWhatIfItNeverLands(t *testing.T) {
 	t.Parallel()
 	line := recipeSetupWaitLine(&hq.MateChange{Number: 7, Unbuilt: []hq.RecipeBuild{{Host: "api", Repo: "shop", Setup: "api"}}}, "https://hq.example/changes/app/7")
 	for _, want := range []string{"change #7", `"api" builds setup "api", which main of "shop" does not declare yet`, "lands it by itself", "waits for good", "commit the setup", "take the service out of the tier"} {
