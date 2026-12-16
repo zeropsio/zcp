@@ -15,6 +15,7 @@ import (
 	"sync"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/hq/hqtest"
@@ -975,6 +976,44 @@ func TestPreviewPass_MRBeside_AMergedChangesPreviewsGoWhileTheStageStillBuilds(t
 		cancel()
 		<-stopped
 	})
+}
+
+// A main's preview zcp's commit deploy brought to an active version switches
+// its subdomain on, as a zerops_deploy's would: in a Mate nothing else
+// deploys a stage half, so nothing else ever would.
+// witness: internal/tools/standup_pooled.go | case mate.RowStage: → case mate.StandupRowKind("stages"):
+func TestMainsPreview_MROpened_ACommitDeployThatWentActiveSwitchesTheSubdomainOn(t *testing.T) {
+	// non-parallel: the HTTP readiness wait's bounds are the package's.
+	restore := ops.OverrideHTTPReadyConfigForTest(time.Millisecond, 50*time.Millisecond)
+	defer restore()
+	commit := strings.Repeat("c", 40)
+	stage := runsTestService("apistage", 3000, "v-main")
+	stage.ProjectID, stage.SubdomainAccess = "project", false
+	stage.ServiceStackTypeInfo = platform.ServiceTypeInfo{ServiceStackTypeCategoryName: "USER", ServiceStackTypeVersionName: "nodejs@22"}
+	mock := platform.NewMock().WithProject(&platform.Project{ID: "project", SubdomainHost: runsTestSubdomainHost}).
+		WithServices([]platform.ServiceStack{stage}).WithService(&stage).
+		// The build of main the deploy joins, and its end.
+		WithProjectProcesses([]platform.Process{{ID: "build", ActionName: "stack.build", Status: platform.ProcessStatusRunning,
+			ServiceStacks: []platform.ServiceStackRef{{ID: stage.ID}}, AppVersion: &platform.ProcessAppVersion{ID: "v-main", Name: ops.AppVersionName(commit)}}}).
+		WithProcess(&platform.Process{ID: "build", Status: platform.ProcessStatusFinished}).
+		WithProcess(&platform.Process{ID: "proc-subdomain-enable-" + stage.ID, Status: platform.ProcessStatusFinished}).
+		WithServiceAppVersions(stage.ID, []platform.AppVersionEvent{{ID: "v-main", ServiceStackID: stage.ID, Status: platform.AppVersionStatusActive}})
+	stateDir := t.TempDir()
+	meta := runsTestPair("api", "apipool", "apistage")
+	meta.Mode = topology.PlanModeStandard
+	if err := workflow.WriteServiceMeta(stateDir, meta); err != nil {
+		t.Fatal(err)
+	}
+	d := standupDeps{batch: batchDeployer{client: mock, httpClient: okHTTP, projectID: "project", stateDir: stateDir}}
+	pair := &standupPair{repository: "app/api", pair: workflow.MateTierPair{RepoName: "api", Dev: workflow.MateTierRuntime{Hostname: "apipool"}}}
+	service := pooledService{pair: pair, host: "apistage", kind: mate.RowStage, setup: "api"}
+	rows := newStandupVerdictRows(newStandupStatus(filepath.Join(t.TempDir(), "status.json")), []pooledService{service})
+	if !d.commitDeployOne(t.Context(), pair, service, &stage, commit, rows, newStandupProgress(nil)) {
+		t.Fatal("the deploy of main to apistage did not start")
+	}
+	if got := mock.CallCounts["EnableSubdomainAccess"]; got != 1 {
+		t.Errorf("apistage's subdomain was switched on %d times after main went active on it, want once", got)
+	}
 }
 
 // heldReads holds every read of a service until release closes, counting the

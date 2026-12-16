@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -513,6 +514,9 @@ func (s mainStage) waitMain(ctx context.Context, d devGitDeps, process string) s
 		return fmt.Sprintf("could not see main's deploy %s end: %v", process, err)
 	case outcome != ops.ProcessFinished:
 		return fmt.Sprintf("main's deploy %s to %s %s", process, s.svc.Name, outcome)
+	}
+	if warnings := openMainsPreview(ctx, d.client, d.httpClient, d.rt.ProjectID, d.stateDir, s.svc.Name); len(warnings) > 0 {
+		return fmt.Sprintf("%s runs main; its public address: %s", s.svc.Name, strings.Join(warnings, "; "))
 	}
 	return ""
 }

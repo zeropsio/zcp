@@ -88,6 +88,20 @@ func ensureDevServerPublicAccess(
 	return result
 }
 
+// openMainsPreview is PA-1's deploy hook on a main's preview
+// (docs/spec-workflows.md §8 O3, docs/spec-mate.md §2.8e). In a Mate the
+// agent's tools never deploy a stage half (DP-8): zcp's own commit deploys of
+// main — the stand-up's birth and the preview pass — are its only deploys, so
+// each one that went active switches the subdomain on as a zerops_deploy
+// would, at most once and only as its public-access intent allows. Without
+// it no stage in a Mate ever had a public address. Answers what it could not
+// do.
+func openMainsPreview(ctx context.Context, client platform.Client, httpClient ops.HTTPDoer, projectID, stateDir, hostname string) []string {
+	result := &ops.DeployResult{}
+	ensurePublicAccess(ctx, client, httpClient, projectID, stateDir, hostname, result)
+	return result.Warnings
+}
+
 // ensurePublicAccessAt is ensurePublicAccess's body. listener nil derives
 // "is a listener up now" from the runtime's deferred-start classification.
 // address nil makes the reported (and probed) address the service's preferred

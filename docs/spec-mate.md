@@ -2737,7 +2737,9 @@ copy before Accept and its preview after, never both (HQ's `open`).
 **Main's preview.** zcp commit-deploys each stage half with its repository's `main` as HQ's state
 names it (`repos[].mainHead`): at the part's birth (§2.8b B-1) and, beside the preview passes, for
 the newest read whose `main` the stage runs no version of. The deploy is B-1's: a version named `zcp <full
-commit>`, never built twice. A commit whose deploy failed on the stage is left failed until `main`
+commit>`, never built twice. Each such deploy that goes active runs PA-1's deploy hook on the
+stage (`docs/spec-workflows.md` §8 O3), so its subdomain is switched on once where its public-access
+intent allows and a person opens `main` at its address. A commit whose deploy failed on the stage is left failed until `main`
 moves, and a part whose setups `main` does not hold yet stays as its birth left it. Nothing else
 deploys a stage half in a Mate: a Preview build writes only its change's own services, and the
 agent's tools refuse a stage half as a deploy target (`docs/spec-workflows.md` §8 DP-8).

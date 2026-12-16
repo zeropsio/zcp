@@ -457,8 +457,13 @@ func (d standupDeps) commitDeployOne(ctx context.Context, sp *standupPair, s poo
 	if _, _, err := workflow.RecordExternalDeploy(d.batch.stateDir, s.host); err != nil {
 		fmt.Fprintf(os.Stderr, "zcp: stand-up: record the first deploy of %s: %v\n", s.host, err)
 	}
-	if s.kind == mate.RowPool {
+	switch s.kind {
+	case mate.RowPool:
 		d.confirmBearer(ctx, s.host, rows)
+	case mate.RowStage:
+		for _, warning := range openMainsPreview(ctx, d.batch.client, d.batch.httpClient, d.batch.projectID, d.batch.stateDir, s.host) {
+			fmt.Fprintf(os.Stderr, "zcp: stand-up: %s's public address: %s\n", s.host, warning)
+		}
 	}
 	return true
 }
