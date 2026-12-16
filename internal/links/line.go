@@ -216,7 +216,7 @@ func decodeLine(text []byte) (Line, error) {
 		if !ok {
 			return nil
 		}
-		if err := json.Unmarshal(raw, into); err != nil {
+		if string(raw) == jsonNull || json.Unmarshal(raw, into) != nil {
 			return fmt.Errorf("%s is not a string", name)
 		}
 		return nil
@@ -230,11 +230,11 @@ func decodeLine(text []byte) (Line, error) {
 		}
 	}
 	if raw, ok := fields["port"]; ok {
-		if err := json.Unmarshal(raw, &l.Port); err != nil {
-			return Line{}, errors.New("port is not a whole number")
+		if err := json.Unmarshal(raw, &l.Port); err != nil || string(raw) == jsonNull || l.Port == 0 {
+			return Line{}, errors.New("port is a whole number from 1 to 65535")
 		}
 	}
-	if raw, ok := fields["usual"]; ok && string(raw) != "null" {
+	if raw, ok := fields["usual"]; ok && string(raw) != jsonNull {
 		if err := json.Unmarshal(raw, &l.Usual); err != nil {
 			return Line{}, errors.New("usual is a page key or null")
 		}
@@ -258,6 +258,9 @@ func decodeLine(text []byte) (Line, error) {
 	}
 	return l, nil
 }
+
+// jsonNull is the one JSON value a usual line may hold for a field.
+const jsonNull = "null"
 
 var (
 	serviceRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
@@ -368,19 +371,16 @@ func validPath(p string) error {
 			return fmt.Errorf("path %q leaves its folder", p)
 		}
 	}
-	for _, part := range []string{u.RawQuery, u.Fragment} {
-		_, params, _ := strings.Cut(part, "?")
-		if part == u.RawQuery {
-			params = part
+	// A fragment carries parameters before a "?" too (an OAuth return reads #access_token=…).
+	pairs := strings.Split(u.RawQuery, "&")
+	pairs = append(pairs, strings.FieldsFunc(u.Fragment, func(r rune) bool { return r == '?' || r == '&' })...)
+	for _, pair := range pairs {
+		name, _, _ := strings.Cut(pair, "=")
+		if decoded, err := url.QueryUnescape(name); err == nil {
+			name = decoded
 		}
-		for pair := range strings.SplitSeq(params, "&") {
-			name, _, _ := strings.Cut(pair, "=")
-			if decoded, err := url.QueryUnescape(name); err == nil {
-				name = decoded
-			}
-			if slices.Contains(secretNames, strings.ReplaceAll(strings.ToLower(name), "-", "_")) {
-				return fmt.Errorf("path %q carries a credential (%s)", p, name)
-			}
+		if slices.Contains(secretNames, strings.ReplaceAll(strings.ToLower(name), "-", "_")) {
+			return fmt.Errorf("path %q carries a credential (%s)", p, name)
 		}
 	}
 	return nil

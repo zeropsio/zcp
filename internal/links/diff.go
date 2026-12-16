@@ -2,6 +2,7 @@ package links
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -49,8 +50,8 @@ func orNone(s string) string {
 	return s
 }
 
-// Diff lists what changed from old to now, slot by slot; a slot holding several lines compares
-// its first.
+// Diff lists what changed from old to now, slot by slot. A slot that held several lines names
+// each line it no longer holds, so a person's choice on any of them is seen.
 func Diff(old, now []Line) []Change {
 	o, n := group(old), group(now)
 	all := map[Slot][]Line{}
@@ -61,9 +62,22 @@ func Diff(old, now []Line) []Change {
 	}
 	var out []Change
 	for _, s := range sortedSlots(all) {
-		was, is := first(o[s]), first(n[s])
-		if !same(was, is) {
-			out = append(out, Change{Slot: s, Was: was, Now: is})
+		was, is := o[s], n[s]
+		if len(was) <= 1 && len(is) <= 1 {
+			if !same(first(was), first(is)) {
+				out = append(out, Change{Slot: s, Was: first(was), Now: first(is)})
+			}
+			continue
+		}
+		for i := range was {
+			if !slices.ContainsFunc(is, func(l Line) bool { return same(&l, &was[i]) }) {
+				out = append(out, Change{Slot: s, Was: &was[i], Now: first(is)})
+			}
+		}
+		for i := range is {
+			if !slices.ContainsFunc(was, func(l Line) bool { return same(&l, &is[i]) }) && len(was) == 0 {
+				out = append(out, Change{Slot: s, Now: &is[i]})
+			}
 		}
 	}
 	return out

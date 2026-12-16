@@ -77,7 +77,7 @@ func run(args []string) int {
 	}
 	if dispatch, ok := cliDispatch()[args[0]]; ok {
 		// The Mate consumes these answers as one JSON document.
-		if args[0] == "where" || args[0] == "preview" || args[0] == inventoryVerb {
+		if args[0] == "where" || args[0] == "preview" || args[0] == inventoryVerb || args[0] == "links" {
 			return dispatch(args[1:], telemetry.Config{})
 		}
 		return runCLI(args, dispatch)

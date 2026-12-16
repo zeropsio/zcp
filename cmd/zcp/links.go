@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,18 +20,20 @@ const linksUsage = `usage: zcp links <verb> [--repo <checkout>]
   show [<service>] [--json]     the pages of every service, or of one
   check                         the file's problems; exit 1 when it has any
   set page <service> <key> [--path /…] [--label …] [--purpose app|admin|tool|api] [--port N [--server <dev server>]] [--stated "<instruction>"]
-  set usual <service> <key|none> [--stated "<instruction>"]
+  set usual <service> <key> | set usual <service> --nowhere   [--stated "<instruction>"]
   set name <service> <name> [--stated "<instruction>"]
   drop page <service> <key> | drop usual <service> | drop name <service>
   merge                         resolve Git's conflict in the file
-Writes only <checkout>/` + links.Path + `; the checkout is --repo or the Git checkout around the current folder.`
+Writes only <checkout>/` + links.Path + `; the checkout is --repo or the Git checkout around the current folder.
+One write runs at a time in a checkout; another waits up to 5 s.`
 
 const (
-	linksVerbSet  = "set"
-	linksKindPage = "page"
+	linksVerbSet   = "set"
+	linksKindPage  = "page"
+	linksKindUsual = "usual"
 )
 
-// linksValueFlags are the flags that take a value; --json takes none.
+// linksValueFlags are the flags that take a value; --json and --nowhere take none.
 var linksValueFlags = map[string]bool{"repo": true, "path": true, "label": true, "purpose": true, "port": true, "server": true, "stated": true}
 
 func runLinksCmd(args []string, stdout, stderr io.Writer, cwd string, now time.Time) int {
@@ -66,7 +69,21 @@ func runLinksCmd(args []string, stdout, stderr io.Writer, cwd string, now time.T
 		}
 		fmt.Fprintf(stdout, "%s: no problem; services described: %d\n", links.Path, len(links.Services(f)))
 		return 0
-	case linksVerbSet, "drop":
+	case linksVerbSet, "drop", "merge":
+		unlock, err := lockLinks(root, linksLockWait)
+		if err != nil {
+			fmt.Fprintln(stderr, "links:", err)
+			return 1
+		}
+		defer unlock()
+		// Read again under the lock: the bytes read before it may predate another writer.
+		if data, err = os.ReadFile(file); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			fmt.Fprintf(stderr, "links: %s not read: %v\n", file, err)
+			return 1
+		}
+		if pos[0] == "merge" {
+			return linksMerge(file, data, stdout, stderr)
+		}
 		f := links.Parse(data)
 		if f.Unreadable() {
 			fmt.Fprintf(stderr, "links: %s has lines zcp cannot read; fix them first (zcp links check, or zcp links merge for a Git conflict)\n", links.Path)
@@ -77,9 +94,7 @@ func runLinksCmd(args []string, stdout, stderr io.Writer, cwd string, now time.T
 			fmt.Fprintln(stderr, "links:", err)
 			return 2
 		}
-		return linksWrite(file, f.Lines, next, stdout, stderr)
-	case "merge":
-		return linksMerge(file, data, stdout, stderr)
+		return linksWrite(file, data, f.Lines, next, stdout, stderr)
 	}
 	fmt.Fprintln(stderr, linksUsage)
 	return 2
@@ -95,7 +110,7 @@ func splitLinksArgs(args []string) ([]string, map[string]string, error) {
 			continue
 		}
 		name, value, inline := strings.Cut(strings.TrimPrefix(a, "--"), "=")
-		if name == "json" && !inline {
+		if (name == "json" || name == "nowhere") && !inline {
 			flags[name] = "true"
 			continue
 		}
@@ -180,7 +195,7 @@ func linksEdit(lines []links.Line, pos []string, flags map[string]string, now ti
 			return nil, errors.New(verb + " page takes <service> <key>")
 		}
 		slot = links.Slot{Service: service, Kind: links.KindPage, Key: pos[3]}
-	case "usual":
+	case linksKindUsual:
 		slot = links.Slot{Service: service, Kind: links.KindUsual}
 	case "name":
 		slot = links.Slot{Service: service, Kind: links.KindName}
@@ -207,11 +222,12 @@ func linksEdit(lines []links.Line, pos []string, flags map[string]string, now ti
 		if err := applyPageFlags(&line, flags); err != nil {
 			return nil, err
 		}
-	case "usual":
-		if len(pos) != 4 {
-			return nil, errors.New("set usual takes <service> <key|none>")
+	case linksKindUsual:
+		nowhere := flags["nowhere"] != ""
+		if valid := len(pos) == 4 && !nowhere || len(pos) == 3 && nowhere; !valid {
+			return nil, errors.New("set usual takes <service> <key>, or <service> --nowhere")
 		}
-		if pos[3] != "none" {
+		if !nowhere {
 			line.Usual = pos[3]
 			if !linksHas(lines, links.Slot{Service: service, Kind: links.KindPage, Key: pos[3]}) {
 				return nil, fmt.Errorf("%s has no page %s: set the page first", service, pos[3])
@@ -225,7 +241,7 @@ func linksEdit(lines []links.Line, pos []string, flags map[string]string, now ti
 	}
 	if kind != linksKindPage {
 		for name := range flags {
-			if name != "stated" && name != "repo" {
+			if name != "stated" && name != "repo" && (name != "nowhere" || kind != linksKindUsual) {
 				return nil, fmt.Errorf("--%s is for set page", name)
 			}
 		}
@@ -285,9 +301,9 @@ func linksHas(lines []links.Line, slot links.Slot) bool {
 
 // linksWrite writes the file in its canonical form, by rename, and prints what changed; a
 // change touching a person's stated choice is marked STATED.
-func linksWrite(file string, was, now []links.Line, stdout, stderr io.Writer) int {
+func linksWrite(file string, data []byte, was, now []links.Line, stdout, stderr io.Writer) int {
 	changes := links.Diff(was, now)
-	if len(changes) == 0 {
+	if len(changes) == 0 && bytes.Equal(links.Canonical(now), data) {
 		fmt.Fprintln(stdout, "no change")
 		return 0
 	}
@@ -307,12 +323,8 @@ func linksWrite(file string, was, now []links.Line, stdout, stderr io.Writer) in
 }
 
 func writeLinksFile(file string, data []byte) error {
-	if len(data) == 0 {
-		if err := os.Remove(file); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("remove %s: %w", file, err)
-		}
-		return nil
-	}
+	// An emptied file stays, read as undescribed: a removal would meet another side's edit as a
+	// modify/delete conflict, which carries no lines to merge.
 	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
 		return fmt.Errorf("create %s: %w", filepath.Dir(file), err)
 	}
@@ -337,6 +349,15 @@ func linksMerge(file string, data []byte, stdout, stderr io.Writer) int {
 		return 1
 	}
 	if !found {
+		// Git can merge cleanly yet leave a usual choice whose page the other side removed.
+		f := links.Parse(data)
+		if len(f.Problems) > 0 {
+			for _, p := range f.Problems {
+				fmt.Fprintln(stdout, p)
+			}
+			fmt.Fprintln(stdout, "no Git conflict in "+links.Path+", but the merged file has the problems above: ask the person, then fix them with zcp links set or drop")
+			return 1
+		}
 		fmt.Fprintln(stdout, "no Git conflict in "+links.Path)
 		return 0
 	}
@@ -361,4 +382,36 @@ func linksMerge(file string, data []byte, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintln(stdout, "Mark it resolved with git add "+links.Path+".")
 	return 0
+}
+
+// linksLockWait bounds how long a write waits for another in the same checkout.
+const linksLockWait = 5 * time.Second
+
+// lockLinks serialises the file's writers in one checkout: an exclusive lock on its .zcp folder
+// from read to rename, so two conversations' edits cannot overwrite each other.
+func lockLinks(root string, wait time.Duration) (func(), error) {
+	dir := filepath.Join(root, filepath.Dir(links.Path))
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil, fmt.Errorf("create %s: %w", dir, err)
+	}
+	f, err := os.Open(dir)
+	if err != nil {
+		return nil, fmt.Errorf("open %s: %w", dir, err)
+	}
+	deadline := time.Now().Add(wait)
+	for {
+		ok, err := tryLockLinksDir(f)
+		if err != nil {
+			f.Close()
+			return nil, fmt.Errorf("lock %s: %w", dir, err)
+		}
+		if ok {
+			return func() { f.Close() }, nil // closing the folder's descriptor releases its lock
+		}
+		if time.Now().After(deadline) {
+			f.Close()
+			return nil, errors.New("another zcp links write is running in this checkout; run it again")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 }

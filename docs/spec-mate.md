@@ -3081,7 +3081,7 @@ its path.
 | page | `service`, `page` (key), `label?`, `purpose`, `path`, `port?`, `server?`, `stated?` |
 | usual | `service`, `usual` (a page key of the service, or `null`: it opens nowhere), `stated?` |
 
-- `service` is the `zeropsSetup` the page belongs to. A service's pages are stated only in the
+- `service` is the `zeropsSetup` the page belongs to (`^[A-Za-z0-9][A-Za-z0-9._-]*$`). A service's pages are stated only in the
   repository that owns its setup.
 - `name` is a short human name for an application's own service, in the language of the
   people who use it ("Obchod"). A known tool or product keeps its own name (Mailpit, Adminer,
@@ -3096,9 +3096,11 @@ its path.
   `client_secret`, `password`, `passwd`, `pwd`, `auth`, `jwt`, `session`, `sessionid`,
   `signature`, `sig` or `x_amz_signature` (lower case, `-` read as `_`).
 - `port` (1–65535) is given only where the service has several HTTP listeners; `server` names the
-  dev server of that port where the dev port differs from the deployed one, and needs `port`.
-- `name`, `label` and `stated.say` are 1–255 characters on one line, no control character
-  and no `://`.
+  dev server of that port where the dev port differs from the deployed one, matches the page key
+  pattern, and needs `port`.
+- `name`, `label` and `stated.say` are 1–255 characters on one line, with no leading or trailing
+  space, no control character and no `://`.
+- An optional field is absent or has its value; `null` is a value only of `usual`.
 - `stated` is `{"on": "YYYY-MM-DD", "say": "<instruction>"}`: a person made this choice, and
   `say` is the instruction in words anyone may read ("Admin first"), never a person's name or the
   chat's words. Absent: an agent's finding. An agent never changes or drops a stated line on its
@@ -3118,7 +3120,8 @@ conflicts where two edits chose differently for one slot and unites edits of dif
 | `unknown` | the file was not read, or the pages were left out for size | never drawn as undescribed or empty |
 
 A line that cannot be read is skipped and named as a problem; its siblings stand. A usual choice
-naming no page of its service counts as no choice. Reading the file never fails other work.
+naming no page of its service counts as no choice. An empty file, like a missing one, describes no
+service. Reading the file never fails other work.
 
 **`zcp links`.** The agent edits the file only through this command, which writes
 `<checkout>/.zcp/links.jsonl` and nothing else (the checkout is `--repo` or the Git checkout
@@ -3128,11 +3131,12 @@ around the current folder) and commits nothing:
 |---|---|
 | `show [<service>] [--json]` | the answer per service; `--json` prints `{service: answer}` |
 | `check` | the file's problems; exit 1 when it has any |
-| `set page|usual|name …`, `drop page|usual|name …` | one slot written or removed, the file rewritten sorted; a page keeps the fields not given; `--stated "<say>"` marks the choice a person's, dated today in UTC. Refused: a usual page the service lacks, dropping the page a usual choice names, and any edit of a file with an unreadable line, which stays as it is |
-| `merge` | resolves Git's conflict in the file from its diff3 hunks (`git checkout --conflict=diff3` writes them): edits of different slots and of different fields of one page unite, an agent's finding yields to a newly stated choice, and two stated choices that differ, or a usual page the other side removed, are printed as questions to ask the person while ours stays |
+| `set page\|usual\|name …`, `drop page\|usual\|name …` | one slot written or removed (every line it held), the file rewritten sorted; a page keeps the fields not given; `set usual <service> --nowhere` writes `null`; `--stated "<say>"` marks the choice a person's, dated today in UTC. Refused: a usual page the service lacks, dropping the page a usual choice names, and any edit of a file with an unreadable line, which stays as it is. Dropping the last line leaves the file empty |
+| `merge` | resolves Git's conflict in the file from its diff3 hunks (`git checkout --conflict=diff3` writes them): edits of different slots and of different fields of one page unite (a field two agents changed keeps ours); a newly stated line is taken whole, since a statement belongs to the values it was made with; two stated choices that differ are a question while ours stays; a page the usual choice opens stays and is a question when the other side removed it. After a merge Git made on its own, it names the file's problems (exit 1) |
 
 Each write prints the changes slot by slot and marks with `STATED` every change that touched a
-person's choice.
+person's choice. Writes in one checkout run one at a time (a lock on its `.zcp` folder from read to
+rename); another waits up to 5 s, then refuses and asks to be run again.
 
 ### 2.9 Updates in the product — one reader, one verb
 

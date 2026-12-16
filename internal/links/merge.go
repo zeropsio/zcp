@@ -3,6 +3,7 @@ package links
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -91,13 +92,15 @@ func (q Question) String() string {
 }
 
 func side(q Question) string {
-	switch q.Kept {
-	case nil:
+	switch {
+	case q.Kept == nil:
 		return "none"
-	case q.Ours:
+	case same(q.Kept, q.Ours):
 		return "ours"
-	default:
+	case same(q.Kept, q.Theirs):
 		return "theirs"
+	default:
+		return describe(q.Kept)
 	}
 }
 
@@ -158,16 +161,31 @@ func Merge3(base, ours, theirs []Line) ([]Line, []Question) {
 			questions = append(questions, *q)
 		}
 	}
+	// A usual choice keeps the page it opens: a side that removed that page is asked, and the page
+	// stays (as the side that still holds it has it) so the file keeps the choice.
 	pages := group(merged)
-	for _, l := range merged {
+	for _, l := range slices.Clone(merged) {
 		if l.Kind != KindUsual || l.Usual == "" {
 			continue
 		}
-		if _, ok := pages[Slot{Service: l.Service, Kind: KindPage, Key: l.Usual}]; !ok {
-			kept := l
-			questions = append(questions, Question{Slot: l.Slot(), Ours: first(o[l.Slot()]), Theirs: first(t[l.Slot()]), Kept: &kept,
-				Why: "it opens page " + l.Usual + ", which the other side removed"})
+		page := Slot{Service: l.Service, Kind: KindPage, Key: l.Usual}
+		if _, ok := pages[page]; ok {
+			continue
 		}
+		kept := first(o[page])
+		if kept == nil {
+			kept = first(t[page])
+		}
+		if kept == nil {
+			kept = first(b[page])
+		}
+		if kept == nil {
+			continue
+		}
+		merged = append(merged, *kept)
+		pages[page] = []Line{*kept}
+		questions = append(questions, Question{Slot: page, Ours: first(o[page]), Theirs: first(t[page]), Kept: kept,
+			Why: "one side removed the page that the usual choice (" + describe(&l) + ") opens"})
 	}
 	return merged, questions
 }
@@ -195,18 +213,18 @@ func mergeSlot(b, o, t *Line) (*Line, *Question) {
 		}
 		return nil, nil
 	}
-	if l, ok := mergeFields(b, o, t); ok {
-		return l, nil
-	}
+	// A statement belongs to the values it was made with, so a newly stated line is taken whole:
+	// the other side's finding yields to it, and two differing statements are a question.
 	oStated, tStated := newlyStated(b, o), newlyStated(b, t)
 	switch {
 	case oStated && tStated:
 		return o, &Question{Ours: o, Theirs: t, Kept: o, Why: "people stated two different choices"}
+	case oStated:
+		return o, nil
 	case tStated:
 		return t, nil
-	default:
-		return o, nil
 	}
+	return mergeFields(b, o, t), nil
 }
 
 func same(a, b *Line) bool {
@@ -246,9 +264,9 @@ var fields = []field{
 	}, func(d *Line, s Line) { d.Stated = s.Stated }},
 }
 
-// mergeFields unites edits of different fields of one slot; ok is false when a field was
-// changed two ways.
-func mergeFields(b, o, t *Line) (*Line, bool) {
+// mergeFields unites edits of different fields of one slot; a field two agents changed two
+// ways keeps ours, and the other fields keep their edits.
+func mergeFields(b, o, t *Line) *Line {
 	var base Line
 	if b != nil {
 		base = *b
@@ -260,9 +278,7 @@ func mergeFields(b, o, t *Line) (*Line, bool) {
 		case ov == tv, tv == bv:
 		case ov == bv:
 			f.set(&out, *t)
-		default:
-			return nil, false
 		}
 	}
-	return &out, true
+	return &out
 }

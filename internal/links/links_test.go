@@ -42,6 +42,8 @@ func TestValidate_LKPath_KeepsAPageOnItsOwnOrigin(t *testing.T) {
 		{"/x?Access-Token=abc", false},
 		{"/x?api_key=abc", false},
 		{"/#/cb?jwt=abc", false},
+		{"/#access_token=abc&state=x", false},
+		{"/#state=x&id-token=abc", false},
 	} {
 		l := Line{Service: "app", Kind: KindPage, Key: "home", Purpose: "app", Path: tt.path}
 		if err := Validate(l); (err == nil) != tt.ok {
@@ -148,6 +150,7 @@ func TestMerge3_LKMerge_UnitesEditsAndAsksRivalStatedChoices(t *testing.T) {
 	for _, tt := range []struct {
 		name, base, ours, theirs, want string
 		asks                           []Slot
+		kept                           string // the side each question says it kept, when given
 	}{
 		{
 			name:   "two Drafts state different usual pages: ask, keep ours",
@@ -211,12 +214,36 @@ func TestMerge3_LKMerge_UnitesEditsAndAsksRivalStatedChoices(t *testing.T) {
 			want:   strings.Replace(base, `{"service":"app","page":"api","label":"API","purpose":"api","path":"/api"}`+"\n", "", 1),
 		},
 		{
-			name:   "a usual page stated on one side whose page the other side removed is asked",
+			name:   "a usual page stated on one side whose page the other side removed keeps the page and is asked",
 			base:   base,
 			ours:   strings.Replace(base, `{"service":"app","page":"api","label":"API","purpose":"api","path":"/api"}`+"\n", "", 1),
 			theirs: strings.Replace(base, `"usual":"guestbook"}`, `"usual":"api","stated":{"on":"2026-12-16","say":"API first"}}`, 1),
-			want:   `{"service":"app","page":"guestbook","label":"Guestbook","purpose":"app","path":"/"}` + "\n" + `{"service":"app","usual":"api","stated":{"on":"2026-12-16","say":"API first"}}` + "\n",
-			asks:   []Slot{{Service: "app", Kind: KindUsual}},
+			want:   strings.Replace(base, `"usual":"guestbook"}`, `"usual":"api","stated":{"on":"2026-12-16","say":"API first"}}`, 1),
+			asks:   []Slot{{Service: "app", Kind: KindPage, Key: "api"}},
+			kept:   "theirs",
+		},
+		{
+			name:   "a usual page our Draft stated that main removed keeps our page and says ours",
+			base:   admin + "\n" + base,
+			ours:   admin + "\n" + strings.Replace(base, `{"service":"app","usual":"guestbook"}`, usualAdmin, 1),
+			theirs: base,
+			want:   admin + "\n" + strings.Replace(base, `{"service":"app","usual":"guestbook"}`, usualAdmin, 1),
+			asks:   []Slot{{Service: "app", Kind: KindPage, Key: "admin"}},
+			kept:   "ours",
+		},
+		{
+			name:   "a person's statement stays with the page it confirmed, over an agent's other choice",
+			base:   base,
+			ours:   strings.Replace(base, `"usual":"guestbook"}`, `"usual":"api"}`, 1),
+			theirs: strings.Replace(base, `"usual":"guestbook"}`, `"usual":"guestbook","stated":{"on":"2026-12-16","say":"Guestbook first"}}`, 1),
+			want:   strings.Replace(base, `"usual":"guestbook"}`, `"usual":"guestbook","stated":{"on":"2026-12-16","say":"Guestbook first"}}`, 1),
+		},
+		{
+			name:   "a field two agents changed keeps ours and the other side's other fields stay",
+			base:   base,
+			ours:   strings.Replace(base, `"path":"/api"`, `"path":"/v1"`, 1),
+			theirs: strings.Replace(base, `"label":"API","purpose":"api","path":"/api"`, `"label":"REST","purpose":"api","path":"/v2"`, 1),
+			want:   strings.Replace(base, `"label":"API","purpose":"api","path":"/api"`, `"label":"REST","purpose":"api","path":"/v1"`, 1),
 		},
 		{
 			name:   "edits of two services unite",
@@ -239,11 +266,16 @@ func TestMerge3_LKMerge_UnitesEditsAndAsksRivalStatedChoices(t *testing.T) {
 			if !slices.Equal(asked, tt.asks) {
 				t.Errorf("asked %v, want %v (%v)", asked, tt.asks, questions)
 			}
+			for _, q := range questions {
+				if tt.kept != "" && side(q) != tt.kept {
+					t.Errorf("%v: says kept %s, want %s", q, side(q), tt.kept)
+				}
+			}
 		})
 	}
 }
 
-// witness: internal/links/diff.go | if !same(was, is) { → if was == nil || is == nil {
+// witness: internal/links/diff.go | if !same(first(was), first(is)) { → if first(was) == nil || first(is) == nil {
 func TestDiff_LKDiff_NamesTouchedStatedChoices(t *testing.T) {
 	t.Parallel()
 	old := mustLines(t, `{"service":"app","page":"admin","label":"Admin","purpose":"admin","path":"/app","stated":{"on":"2026-12-16","say":"Admin at /app"}}
@@ -275,6 +307,16 @@ func TestDiff_LKDiff_NamesTouchedStatedChoices(t *testing.T) {
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("diff:\n%+v\nwant:\n%+v", got, want)
+	}
+
+	// Keeping one of two lines in a slot names the other, with the person's choice it carried.
+	twice := mustLines(t, `{"service":"app","usual":"admin","stated":{"on":"2026-12-16","say":"Admin first"}}
+{"service":"app","usual":"docs"}
+`)
+	kept := Set(twice, twice[1])
+	changes = Diff(twice, kept)
+	if len(changes) != 1 || changes[0].Stated() == nil || changes[0].Now == nil || changes[0].Now.Usual != "docs" {
+		t.Errorf("keeping one of two lines: %v, want the stated line named as replaced by docs", changes)
 	}
 }
 

@@ -3,6 +3,7 @@ package links
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -119,10 +120,11 @@ func hasPage(pages []Page, key string) bool {
 func Services(f File) []string {
 	var out []string
 	for _, l := range f.Lines {
-		if len(out) == 0 || out[len(out)-1] != l.Service {
+		if !slices.Contains(out, l.Service) {
 			out = append(out, l.Service)
 		}
 	}
+	slices.Sort(out)
 	return out
 }
 

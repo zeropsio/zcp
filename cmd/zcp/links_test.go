@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -59,17 +60,41 @@ func TestLinksCmd_LCWrite_WritesOnlyTheCheckoutsFile(t *testing.T) {
 {"service":"shop","page":"store","label":"Store","purpose":"app","path":"/"}
 {"service":"shop","usual":"admin","stated":{"on":"2026-12-16","say":"Admin first"}}
 `},
+		{[]string{"set", "page", "web", "none"}, 0, ""},
+		{[]string{"set", "usual", "web", "none"}, 0, ""},
+		{[]string{"set", "usual", "web", "--nowhere"}, 0,
+			`{"service":"shop","name":"Obchod"}
+{"service":"shop","page":"admin","label":"Admin","purpose":"admin","path":"/app"}
+{"service":"shop","page":"store","label":"Store","purpose":"app","path":"/"}
+{"service":"shop","usual":"admin","stated":{"on":"2026-12-16","say":"Admin first"}}
+{"service":"web","page":"none","purpose":"app","path":"/"}
+{"service":"web","usual":null}
+`},
+		{[]string{"set", "usual", "web", "none", "--nowhere"}, 2, ""},
 	}
 	want := ""
 	for _, s := range steps {
 		code, out := run(s.args...)
-		if s.code == 0 {
+		if s.code == 0 && s.want != "" {
 			want = s.want
+		}
+		if s.want == "" && s.code == 0 {
+			want = read()
 		}
 		if code != s.code || read() != want {
 			t.Fatalf("%v: exit %d (%s), file:\n%s\nwant exit %d, file:\n%s", s.args, code, out, read(), s.code, want)
 		}
 	}
+	// A slot written twice by hand is one line again after set, even with the values it held.
+	twice := want + `{"service":"web","usual":"none"}
+`
+	if err := os.WriteFile(file, []byte(twice), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := run("set", "usual", "web", "none"); code != 0 || strings.Count(read(), `"service":"web","usual"`) != 1 || !strings.Contains(read(), `{"service":"web","usual":"none"}`) {
+		t.Errorf("set on a slot held twice: exit %d (%s), file:\n%s", code, out, read())
+	}
+	want = read()
 	broken := want + "{not json\n"
 	if err := os.WriteFile(file, []byte(broken), 0o644); err != nil {
 		t.Fatal(err)
@@ -80,5 +105,49 @@ func TestLinksCmd_LCWrite_WritesOnlyTheCheckoutsFile(t *testing.T) {
 	entries, _ := os.ReadDir(filepath.Join(root, ".zcp"))
 	if len(entries) != 1 {
 		t.Errorf("the checkout's .zcp holds %d entries, want only the page file", len(entries))
+	}
+}
+
+// witness: cmd/zcp/links.go | 		if ok { → 		if ok || true {
+func TestLockLinks_LCLock_OneWriterAtATime(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	unlock, err := lockLinks(root, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := lockLinks(root, 100*time.Millisecond); err == nil || !strings.Contains(err.Error(), "run it again") {
+		t.Errorf("a second writer while the first holds the checkout: %v, want a refusal to run again", err)
+	}
+	unlock()
+	again, err := lockLinks(root, 0)
+	if err != nil {
+		t.Errorf("after the first writer ended: %v", err)
+	} else {
+		again()
+	}
+}
+
+// witness: cmd/zcp/links.go | 			fmt.Fprintln(stdout, "no Git conflict in "+links.Path+", but the merged file has the problems above: ask the person, then fix them with zcp links set or drop") → 			return 0
+func TestLinksCmd_LCMerge_NamesAUsualPageACleanGitMergeRemoved(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(root, ".zcp", "links.jsonl")
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	merged := `{"service":"app","page":"guestbook","purpose":"app","path":"/"}
+{"service":"app","usual":"api","stated":{"on":"2026-12-16","say":"API first"}}
+`
+	if err := os.WriteFile(file, []byte(merged), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var out, errOut bytes.Buffer
+	code := runLinksCmd([]string{"merge"}, &out, &errOut, root, time.Now())
+	if code != 1 || !strings.Contains(out.String(), "names no page api") {
+		t.Errorf("merge after a clean Git merge left a usual page removed: exit %d, %s%s", code, out.String(), errOut.String())
 	}
 }
