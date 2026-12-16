@@ -30,8 +30,9 @@ import (
 // its merge would change an environment made from a tier (recipeLanding). The
 // service added is the composer's entry, under the hostname the tier holds
 // for the part or the one the naming rule gives a new part — never one
-// recomputed for a service a tier already carries. A part on a repository
-// no tier carries yet is the pass's own to propose (recipeNewPartsTurn).
+// recomputed for a service a tier already carries. A part no tier holds yet,
+// in a repository the tiers carry or a new one, is the pass's own to propose
+// (recipeNewPartsTurn).
 
 // recipeServiceTitle is the title of a part's proposal; hosts joined by
 // ", " title the pass's proposal of several new parts (recipeNewPartsTurn).
@@ -158,6 +159,19 @@ func (t recipeTiers) partOf(host string) (recipePart, bool) {
 	return recipePart{}, false
 }
 
+// holds reports whether a tier on main holds part: a service built from its
+// repository for its setup.
+func (t recipeTiers) holds(part recipePart) bool {
+	for _, body := range t.main {
+		if slices.ContainsFunc(bundle.HeldRuntimes(body), func(held bundle.HeldRuntime) bool {
+			return held.RepoURL == part.repo && recipePartSetup(t.runtimes, held) == part.setup
+		}) {
+			return true
+		}
+	}
+	return false
+}
+
 // carries reports whether a tier on main holds a service built from repo.
 func (t recipeTiers) carries(repo string) bool {
 	for _, body := range t.main {
@@ -280,9 +294,11 @@ func (t recipeTiers) plan(parts []recipePart) []recipeServiceTier {
 	return tiers
 }
 
-// newParts are this Mate's new parts: each whose repository no tier on main
-// carries, which a tier main holds gains (plan) — named by its stage, never
-// its dev half.
+// newParts are this Mate's new parts: each no tier on main holds, in a
+// repository the tiers carry or a new one, which a tier main holds gains
+// (plan) — named by its stage, never its dev half. A part some tier holds
+// and another lacks is one people left out of that tier: only a call
+// proposes it (recipePartSteer).
 func (t recipeTiers) newParts() []recipeNamedPart {
 	seen := map[recipePart]bool{}
 	var parts []recipeNamedPart
@@ -290,7 +306,7 @@ func (t recipeTiers) newParts() []recipeNamedPart {
 		for _, held := range bundle.HeldRuntimes(file.Body) {
 			part := recipePart{held.RepoURL, recipePartSetup(t.runtimes, held)}
 			paired := slices.ContainsFunc(t.runtimes, func(r bundle.GroupRuntime) bool { return r.DevHostname == held.Hostname && len(r.Stages) > 0 })
-			if seen[part] || paired || t.carries(part.repo) {
+			if seen[part] || paired || t.holds(part) {
 				continue
 			}
 			seen[part] = true
@@ -380,7 +396,7 @@ func refusedServiceTiers(tiers []recipeServiceTier) string {
 
 // recipePartSteer is what the reconcile says when main's tiers do not carry
 // this Mate's parts of a repository they carry as it runs them: for each
-// part a tier lacks or still carries, the call that proposes it — named by
+// part one tier holds and another lacks or still carries, the call that proposes it — named by
 // the Mate's stage, as the AI Agent tier lists it, or else by a tier's
 // runtime. A new part is the pass's own to propose (recipeNewPartsTurn),
 // and a part whose proposal is the Mate's open change already is not said
@@ -395,7 +411,7 @@ func recipePartSteer(ctx context.Context, comp groupRecipeComposition) (string, 
 	for _, file := range t.composed {
 		for _, held := range append(bundle.HeldRuntimes(file.Body), bundle.HeldRuntimes(t.main[file.Path])...) {
 			part := recipePart{held.RepoURL, recipePartSetup(t.runtimes, held)}
-			if !seen[part] && t.carries(part.repo) {
+			if !seen[part] && t.carries(part.repo) && t.holds(part) {
 				seen[part] = true
 				candidates = append(candidates, recipeNamedPart{part, held.Hostname})
 			}

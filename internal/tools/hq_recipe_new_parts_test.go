@@ -136,9 +136,10 @@ func TestPlanRecipeService_NPEveryTier_ANewPartGoesIntoEveryTier(t *testing.T) {
 	})
 }
 
-// witness: internal/tools/hq_recipe_parts.go | if (r.DevPool || devs) && → if devs &&
-func TestPlanRecipeService_NPPool_APoolKeyedPartBringsItsPool(t *testing.T) {
-	t.Parallel()
+// shopTiers is a shop whose one repository runs an api and a worker, each a
+// pool-keyed part: main's tiers carry the api alone, and this Mate's
+// composition adds the worker, a part the repository gained after them.
+func shopTiers() recipeTiers {
 	group := func(name string, worker bool) string {
 		entries := []string{dbEntry, tierEntry("api", "nodejs@22", shopRepo, "api")}
 		if worker {
@@ -147,7 +148,7 @@ func TestPlanRecipeService_NPPool_APoolKeyedPartBringsItsPool(t *testing.T) {
 		return tierBody(name, entries...)
 	}
 	paths := hq.RecipeTierPaths
-	tiers := recipeTiers{
+	return recipeTiers{
 		composed: []recipe.File{
 			{Path: paths[hq.RecipeTierMate], Body: tierBody("shop-mate", dbEntry, poolEntry("apipool"), tierEntry("apistage", "nodejs@22", shopRepo, "api"),
 				poolEntry("workerpool"), tierEntry("workerstage", "nodejs@22", shopRepo, "worker"))},
@@ -164,6 +165,13 @@ func TestPlanRecipeService_NPPool_APoolKeyedPartBringsItsPool(t *testing.T) {
 			{DevHostname: "workerpool", DevPool: true, RepoURL: shopRepo, SetupName: "workerpool", Stages: []bundle.GroupStage{{Hostname: "workerstage", SetupName: "worker"}}},
 		},
 	}
+}
+
+// witness: internal/tools/hq_recipe_parts.go | if (r.DevPool || devs) && → if devs &&
+func TestPlanRecipeService_NPPool_APoolKeyedPartBringsItsPool(t *testing.T) {
+	t.Parallel()
+	paths := hq.RecipeTierPaths
+	tiers := shopTiers()
 	part, found := tiers.partOf("workerstage")
 	if !found {
 		t.Fatal("workerstage names no part")
@@ -178,6 +186,23 @@ func TestPlanRecipeService_NPPool_APoolKeyedPartBringsItsPool(t *testing.T) {
 		paths[hq.RecipeTierStage]:      {"db", "api", "worker"},
 		paths[hq.RecipeTierProduction]: {"db", "api", "worker"},
 	})
+}
+
+// A part the repository gained after the tiers landed — no tier on main holds
+// it, though they carry its repository — is the pass's own new part, named by
+// its stage, and goes into every tier after the repository's last service.
+// witness: internal/tools/hq_recipe_parts.go | 			if seen[part] || paired || t.holds(part) { → 			if seen[part] || paired || t.carries(part.repo) {
+func TestRecipeNewParts_NPCarried_APartTheRepositoryGainedIsNew(t *testing.T) {
+	t.Parallel()
+	tiers := shopTiers()
+	parts := tiers.newParts()
+	if len(parts) != 1 || parts[0].host != "workerstage" {
+		t.Fatalf("new parts = %+v, want the worker's, named by workerstage", parts)
+	}
+	want := []string{"0 — AI Agent: adds workerpool, workerstage", "3 — Stage: adds worker", "4 — Small Production: adds worker"}
+	if got := serviceTierEdits(tiers.plan([]recipePart{parts[0].part})); !slices.Equal(got, want) {
+		t.Errorf("edits = %q, want %q", got, want)
+	}
 }
 
 // witness: internal/tools/hq_recipe_parts.go | case !carried: → case !carried && part.setup == "":

@@ -113,13 +113,11 @@ func TestGroupRecipeService_AddThenRemovePart_OnlyThatService(t *testing.T) {
 	lab, main := newPartsLab(t)
 	client := addWorker(t, lab)
 
-	// The reconcile adds no whole tier and steers to the targeted call.
+	// The reconcile adds no whole tier: a part no tier holds is its own new
+	// part, proposed as the Mate's recipe change, never left to a call.
 	outcome := lab.proposeRecipe(client)
-	if outcome.Change != 0 || !strings.Contains(outcome.Line, `action="group-recipe" service="workerstage"`) {
-		t.Fatalf("reconcile after adding a part = %+v, want the steer to service=workerstage", outcome)
-	}
-	if !strings.Contains(outcome.Line, "to propose each as the Mate's recipe change") || strings.Contains(outcome.Line, "the person reviews") {
-		t.Errorf("reconcile after adding a part = %q, want the steer to name the Mate's recipe change", outcome.Line)
+	if !strings.Contains(outcome.Line, "this Mate's new parts workerstage are proposed") || strings.Contains(outcome.Line, `service="workerstage"`) {
+		t.Fatalf("reconcile after adding a part = %+v, want workerstage proposed by the pass itself", outcome)
 	}
 
 	answer, text := lab.proposeService(client, "workerstage")
@@ -245,7 +243,7 @@ func composeLabWithYAML(t *testing.T, lab *hqLab, client platform.Client, yaml s
 // variant, the group environments the part building the setup it extends
 // (bundle.groupEnvironmentSetup). So a stage that starts deploying a variant
 // changes no part — the reconcile proposes nothing over main — and a part the
-// Mate gains with a variant is ONE proposal, adding the stage to the AI Agent
+// Mate gains with a variant is ONE new part, adding the stage to the AI Agent
 // tier and the extended setup's runtime to Stage and Small Production.
 func TestGroupRecipeService_PreviewVariant_IsThePartOfTheSetupItExtends(t *testing.T) {
 	t.Run("a stage that starts deploying the variant changes no part", func(t *testing.T) {
@@ -286,12 +284,12 @@ func TestGroupRecipeService_PreviewVariant_IsThePartOfTheSetupItExtends(t *testi
 		if got := serviceTierEdits(tiers); strings.Join(got, "; ") != strings.Join(want, "; ") {
 			t.Errorf("service=workerstage edits = %q, want %q", got, want)
 		}
-		steer, err := recipePartSteer(t.Context(), comp)
+		recipe, err := readRecipeTiers(t.Context(), comp)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(steer, `service="workerstage"`) || strings.Contains(steer, `service="worker"`) {
-			t.Errorf("steer = %q, want the one call service=\"workerstage\", never a second one for the extended setup's runtime", steer)
+		if parts := recipe.newParts(); len(parts) != 1 || parts[0].host != "workerstage" {
+			t.Errorf("new parts = %+v, want the one part workerstage, never a second one for the extended setup's runtime", parts)
 		}
 	})
 }
