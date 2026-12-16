@@ -22,7 +22,7 @@ var unread = map[string][]string{
 	"checks.failed-build": {"head", "checks", "previewBuild.repo", "previewBuild.head", "previewBuild.main"},
 	"state.change.":       {"previewBuild.repo", "previewBuild.head", "previewBuild.main", "acceptedHead", "may", "asks", "next", "ready", "authorUserId", "repo", "head", "mergedSha", "landedHead", "mergeability", "behind", "revision.text", "revision.head", "githubBranch", "mirrorDivergedSince", "pullRequest", "repos[].pullRequest.number", "repos[].pullRequest.url", "repos[].pullRequest.state"},
 	"state.previewBuild.": {"repo", "head", "main"},
-	"standings":           {"change.with", "change.repo"},
+	"standings":           {"change.repo"},
 }
 
 // changeUnread are the fields of HQ's change zcp reads with no type, in every

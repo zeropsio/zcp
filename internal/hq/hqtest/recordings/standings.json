@@ -288,6 +288,14 @@
         "reason": "review"
       }
     },
+    "change.merge-waits.setup": {
+      "draft": null,
+      "change": {
+        "kind": "merge-waits",
+        "reason": "setup",
+        "with": 4
+      }
+    },
     "change.github-wait.checks": {
       "draft": null,
       "change": {

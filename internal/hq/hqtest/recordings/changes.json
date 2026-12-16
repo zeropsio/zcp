@@ -1077,6 +1077,56 @@
       "state": "open",
       "title": "Both",
       "updatedAt": "2026-11-28T12:00:00Z"
+    },
+    "state.change.setup-wait": {
+      "acceptedHead": null,
+      "asks": false,
+      "authorUserId": "alice",
+      "behind": false,
+      "branch": "mate/10",
+      "head": "8888888888888888888888888888888888888888",
+      "landedHead": null,
+      "may": [],
+      "mergeability": "unknown",
+      "mergedSha": null,
+      "next": {
+        "who": null,
+        "move": "wait-setup"
+      },
+      "number": 10,
+      "previews": "stop",
+      "ready": true,
+      "repo": "group",
+      "repos": [
+        {
+          "acceptedHead": null,
+          "behind": false,
+          "head": "8888888888888888888888888888888888888888",
+          "landedHead": null,
+          "mergeability": "unknown",
+          "mergedSha": null,
+          "repo": "group"
+        }
+      ],
+      "standing": {
+        "draft": null,
+        "change": {
+          "kind": "merge-waits",
+          "reason": "setup",
+          "with": 8
+        }
+      },
+      "state": "open",
+      "title": "Production for the shop: adds the api part",
+      "unbuilt": [
+        {
+          "host": "api",
+          "repo": "code",
+          "setup": "api"
+        }
+      ],
+      "updatedAt": "2026-11-28T12:00:00Z",
+      "verdict": "recipe_setup_not_on_main"
     }
   }
 }

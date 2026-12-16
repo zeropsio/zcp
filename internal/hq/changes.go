@@ -241,6 +241,10 @@ type StandingSide struct {
 	Notes   []string `json:"notes,omitempty"`
 	Wait    string   `json:"wait,omitempty"`
 	RetryAt string   `json:"retryAt,omitempty"`
+	// With is, on a merge-waits side for setup, the open change whose landing
+	// lets the recipe change land; nil where HQ names none (zeropsio/mate-hq:
+	// spec/changes.md, Change standing).
+	With *int `json:"with,omitempty"`
 }
 
 // The change-side standing kinds zcp acts on
