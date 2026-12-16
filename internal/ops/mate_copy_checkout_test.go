@@ -11,7 +11,7 @@ import (
 
 // witness: internal/ops/mate_copy_checkout.go | if err != nil || len(body) != size { → if err != nil {
 // witness: internal/ops/mate_copy_checkout.go | if err != nil || size > copyLinksMax || len(rest) != 2 { → if err != nil || len(rest) != 2 {
-// witness: internal/ops/mate_copy_checkout.go | checkout := mate.CopyCheckout{Commit: head, Dirty: dirty, ReadAt: at.UTC().Format(time.RFC3339Nano)} → checkout := mate.CopyCheckout{Commit: head, ReadAt: at.UTC().Format(time.RFC3339Nano)}
+// witness: internal/ops/mate_copy_checkout.go | checkout := mate.CopyCheckout{Commit: head, Dirty: dirty, ReadAt: at.UTC().Format(time.RFC3339Nano)} → checkout := mate.CopyCheckout{Commit: head, Dirty: !dirty, ReadAt: at.UTC().Format(time.RFC3339Nano)}
 func TestCopyCheckout_CCRead_ACheckoutReadsItsCommitAndPageFileApart(t *testing.T) {
 	t.Parallel()
 	head := strings.Repeat("a", 40)
@@ -29,7 +29,7 @@ func TestCopyCheckout_CCRead_ACheckoutReadsItsCommitAndPageFileApart(t *testing.
 		{name: "no page file", out: checkout + "links-none\n", wantBranch: "feature/cart"},
 		{name: "a page file", out: checkout + "links-size:" + strconv.Itoa(len(text)) + "\n" + encoded + "\n", links: &text, wantBranch: "feature/cart"},
 		{name: "a dirty checkout", out: strings.Replace(checkout, "checkout-clean", "checkout-dirty", 1) + "links-none\n", dirty: true, wantBranch: "feature/cart"},
-		{name: "a page file over its bound", out: checkout + "links-size:70000\n", unread: true, wantBranch: "feature/cart"},
+		{name: "a page file over its bound", out: checkout + "links-size:70000\n" + base64.StdEncoding.EncodeToString([]byte(strings.Repeat("x", 70000))) + "\n", unread: true, wantBranch: "feature/cart"},
 		{name: "a page file cut short", out: checkout + "links-size:" + strconv.Itoa(len(text)+1) + "\n" + encoded + "\n", unread: true, wantBranch: "feature/cart"},
 		{name: "a page file that could not be read", out: checkout + "links-unread\n", unread: true, wantBranch: "feature/cart"},
 	} {

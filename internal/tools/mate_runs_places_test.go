@@ -158,7 +158,7 @@ func withCheckout(lease mate.LeaseCopyStatus, c, text string) mate.LeaseCopyStat
 	return lease
 }
 
-// witness: internal/tools/mate_runs.go | if n := size(run.Pages); n > at { → if n := size(run.Pages); n >= 0 {
+// witness: internal/tools/mate_runs.go | if n := size(run.Pages); n > at { → if n := size(run.Pages); n < at {
 func TestMateRuns_MRBound_OversizedRunsGiveUpTheLargestPagesFirst(t *testing.T) {
 	t.Parallel()
 	pages := func(n int) *links.ServicePages {
@@ -186,7 +186,7 @@ func TestMateRuns_MRBound_OversizedRunsGiveUpTheLargestPagesFirst(t *testing.T) 
 	}
 }
 
-// witness: internal/tools/mate_copies.go | if part.setup == "" || (part.pool != pool && part.dev != host) { → if part.setup == "" || part.dev != host {
+// witness: internal/tools/mate_copies.go | if lease.Alias == host { → if lease.Alias == "" {
 // witness: internal/tools/mate_copies.go | lines = append(lines, run.Pages.Line(part.setup)) → lines = append(lines, run.Pages.Summary(part.setup))
 func TestMateRuns_MRPagesLine_AResultSaysTheCopysPagesAsItsCheckoutDescribes(t *testing.T) {
 	t.Parallel()
