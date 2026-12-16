@@ -46,11 +46,13 @@ func changesIn(changes []workflow.HQChange, appID, repo string) []workflow.HQCha
 	return out
 }
 
-// changeName names a numbered entry from HQ's standing and acceptance evidence.
-// A nil standing leaves just the number when the entry's standing is unknown.
-func changeName(number int, standing *hq.ChangeStanding, accepted bool) string {
+// changeName names a numbered entry from HQ's standing: a change when it can
+// never be a Draft (isChange) or HQ stands its change side, a draft while HQ
+// stands only its Draft side. A nil standing leaves just the number when the
+// entry's standing is unknown.
+func changeName(number int, standing *hq.ChangeStanding, isChange bool) string {
 	switch {
-	case accepted || (standing != nil && standing.Change != nil):
+	case isChange || (standing != nil && standing.Change != nil):
 		return fmt.Sprintf("change #%d", number)
 	case standing != nil:
 		return fmt.Sprintf("draft #%d", number)
@@ -59,8 +61,17 @@ func changeName(number int, standing *hq.ChangeStanding, accepted bool) string {
 	}
 }
 
+// hqChangeName names a change HQ answered, touching repos, as changeName
+// does: settled is whether it has an Accepted version or landed. A change in
+// the recipe repository, which has no Draft side, is always a change.
+func hqChangeName(number int, standing *hq.ChangeStanding, repos []hq.ChangeRepo, settled bool) string {
+	recipe := slices.ContainsFunc(repos, func(r hq.ChangeRepo) bool { return r.Repo == hq.RecipeRepo })
+	return changeName(number, standing, settled || recipe)
+}
+
+// mateChangeName names c from the Mate's state (hqChangeName).
 func mateChangeName(c hq.MateChange) string {
-	return changeName(c.Number, &c.Standing, c.AcceptedVersion > 0 || c.State == hq.ChangeMerged || c.CarriedBy() > 0)
+	return hqChangeName(c.Number, &c.Standing, c.Repos, c.AcceptedVersion > 0 || c.State == hq.ChangeMerged || c.CarriedBy() > 0)
 }
 
 // recordHQChange keeps appID's change number, on branch and touching repos,

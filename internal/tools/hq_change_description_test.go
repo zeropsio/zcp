@@ -160,7 +160,7 @@ func TestDescribe_HCDescribe_HandoverReportsStanding(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/hq_change_description.go | case handedOver && current != nil && recipe: → case false:
+// witness: internal/tools/hq_change_description.go | case handedOver && current != nil && repo == hq.RecipeRepo: → case false:
 // witness: internal/tools/hq_change_description.go | change.Verdict, change.Next = current.Verdict, current.Next → change.Verdict = current.Verdict
 // witness: internal/tools/hq_change_description.go | case (step.Action == workflow.EditRecipeWaits || step.Action == workflow.EditRecipeJudging) && current != nil: → case step.Action == workflow.EditRecipeWaits && current != nil:
 func TestDescribe_HCRecipe_HandoverAtItsHead(t *testing.T) {
@@ -243,6 +243,37 @@ func recordedRecipeChange(t *testing.T, name string) *hq.Change {
 		t.Fatalf("%s holds no recipe change at a head: %+v", name, change.Repos)
 	}
 	return &change
+}
+
+// witness: internal/tools/hq_change.go | recipe := slices.ContainsFunc(repos, func(r hq.ChangeRepo) bool { return r.Repo == hq.RecipeRepo }) → recipe := false
+func TestMateChangeName_HCRecipeName_ARecipeChangeIsAChange(t *testing.T) {
+	t.Parallel()
+	standing := hq.ChangeStanding{}
+	for _, row := range []struct {
+		repo, want string
+	}{
+		{hq.RecipeRepo, "change #13"},
+		{"app", "draft #13"},
+	} {
+		got := mateChangeName(hq.MateChange{Number: 13, State: hq.ChangeOpen, Standing: standing, Repos: []hq.ChangeRepo{{Repo: row.repo}}})
+		if got != row.want {
+			t.Errorf("%s: named %q, want %q", row.repo, got, row.want)
+		}
+	}
+	var opened hq.OpenedChange
+	if err := json.Unmarshal([]byte(hqtest.Change(t, "open.recipe")), &opened); err != nil {
+		t.Fatal(err)
+	}
+	if got := openedChangeName(changeTarget{Repo: hq.RecipeRepo}, opened, nil); got != "change #11" {
+		t.Errorf("a recipe change HQ just opened: named %q, want change #11", got)
+	}
+	var code hq.OpenedChange
+	if err := json.Unmarshal([]byte(hqtest.Change(t, "open")), &code); err != nil {
+		t.Fatal(err)
+	}
+	if got := openedChangeName(changeTarget{Repo: "code"}, code, nil); got != "draft #8" {
+		t.Errorf("a code change HQ just opened: named %q, want draft #8", got)
+	}
 }
 
 const describedWords = "## What it does\n\nShows how many todos are still open, above the list.\n\n" +

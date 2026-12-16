@@ -409,10 +409,8 @@ func (r *changeDescriptionResult) handover(repo, head string, step workflow.Edit
 		}
 	}
 	name := changeName(number, nil, false)
-	// A recipe change is never a Draft: it has no Draft side to accept.
-	recipe := repo == hq.RecipeRepo
 	if current != nil && current.Number == number && current.Heads()[repo] == head {
-		name = changeName(number, &current.Standing, current.AcceptedVersion != nil || recipe)
+		name = hqChangeName(number, &current.Standing, current.Repos, current.AcceptedVersion != nil)
 		r.Labels = changeLabels(*current)
 		r.Revision = handedRevisionOf(current.Revision)
 		if build, fromState := handoverBuild(repo, head, current.PreviewBuild, heard); build != nil {
@@ -432,7 +430,7 @@ func (r *changeDescriptionResult) handover(repo, head string, step workflow.Edit
 		r.DraftURLs = runningDraftURLs(readServers())
 		r.Message = fmt.Sprintf("Draft #%d is ready at %s. Tell the author about #%d as AGENTS.md's \"Words for the person\" says; its card in Mate links to it, so never write its address.", number, workflow.ShortEditHead(head), number)
 		r.Message += " Leave the Draft's actions to the Mate app. End your turn."
-	case handedOver && current != nil && recipe:
+	case handedOver && current != nil && repo == hq.RecipeRepo:
 		r.Message = prefix + ". " + recipeHandover(step.Reason) + ". End your turn."
 	case (step.Action == workflow.EditRecipeWaits || step.Action == workflow.EditRecipeJudging) && current != nil:
 		r.Message = prefix + ". " + step.Words() + "."

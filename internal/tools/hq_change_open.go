@@ -396,9 +396,9 @@ func openChangeAtHQ(ctx context.Context, hqc hq.Client, target changeTarget, tit
 // state is nil when it was not read.
 func openedChangeName(target changeTarget, opened hq.OpenedChange, state *hq.MateState) string {
 	c := opened.Change
-	accepted := c.AcceptedVersion != nil || c.State == hq.ChangeMerged || c.LandedWith > 0
-	if opened.Created || accepted || c.Standing.Draft != nil || c.Standing.Change != nil {
-		return changeName(c.Number, &c.Standing, accepted)
+	settled := c.AcceptedVersion != nil || c.State == hq.ChangeMerged || c.LandedWith > 0
+	if opened.Created || settled || c.Standing.Draft != nil || c.Standing.Change != nil {
+		return hqChangeName(c.Number, &c.Standing, c.Repos, settled)
 	}
 	if heardIn(state, target.AppID) {
 		if known, err := state.Change(c.Number); err == nil && known != nil {
