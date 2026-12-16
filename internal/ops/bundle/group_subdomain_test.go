@@ -111,7 +111,7 @@ func tierVaultValue(t *testing.T, body, host, key string) (string, bool) {
 	return value, ok
 }
 
-// TestBuildGroupRecipe_FlipServer_NamesTheEnvironmentsOwnStage is atlas.studio's
+// TestBuildGroupRecipe_GSOwnLabel_NamesTheEnvironmentsOwnStage is atlas.studio's
 // group change #2 and what came after it: agentrunner's ATLAS_SERVER, the
 // Mate's stage's public address written out, came out in Stage and Small
 // Production renamed to https://atlas-4ae2-5173.prg1.zerops.app — a host that
@@ -129,7 +129,7 @@ func tierVaultValue(t *testing.T, body, host, key string) (string, bool) {
 // says it holds an address for each of the two ports. No tier names the
 // Mate's own project.
 // witness: internal/ops/bundle/group_subdomain.go | const subdomainHostReference = "${zeropsSubdomainHost}" → const subdomainHostReference = "${zeropsSubdomain}"
-func TestBuildGroupRecipe_FlipServer_NamesTheEnvironmentsOwnStage(t *testing.T) {
+func TestBuildGroupRecipe_GSOwnLabel_NamesTheEnvironmentsOwnStage(t *testing.T) {
 	t.Parallel()
 	inputs := atlasChangeTwoInputs()
 	inputs.Runtimes[0].ZeropsYAMLBody = atlasAppPortsYAML(t, atlasBothHTTPPorts)

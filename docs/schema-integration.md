@@ -98,7 +98,7 @@ import authority. `zerops_import` retains its API-only contract above.
 Tests: `TestImportValidator_CachedPublication_UsesPublishedConstraints`,
 `TestImportValidator_PublicationUnavailable_NeverUsesEmbeddedFloor`,
 `TestGroupRecipeScaling_FlatMinCPU_RefusesBeforeProposal`,
-`TestGroupRecipe_FlipShape_ProposesAgainstPublishedSchema`,
+`TestGroupRecipe_RPSchema_ProposesAgainstPublishedSchema`,
 `TestGroupRecipe_SchemaUnavailable_ReportsUnavailableWithoutProposal`.
 
 ## What we explicitly do NOT use schema for

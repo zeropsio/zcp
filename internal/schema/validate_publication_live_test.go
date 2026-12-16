@@ -10,7 +10,7 @@ import (
 )
 
 // witness: internal/schema/validate_jsonschema.go | if err := v.compiled.Validate(doc); err != nil { → if err := v.compiled.Validate(map[string]any{"services": 1}); err != nil {
-func TestImportValidator_PublishedPRG1Schema_ValidatesFlipShape(t *testing.T) {
+func TestImportValidator_PublishedPRG1Schema_ValidatesAtlasShape(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()

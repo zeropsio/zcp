@@ -5408,7 +5408,7 @@ scaling, object storage size and unversioned types follow the publication, with 
 list. Placement and closure keep their existing composition rules; `zerops_import` keeps its
 API-only validation contract (`schema-integration.md` §4;
 `TestGroupRecipeScaling_FlatMinCPU_RefusesBeforeProposal`,
-`TestGroupRecipe_FlipShape_ProposesAgainstPublishedSchema`,
+`TestGroupRecipe_RPSchema_ProposesAgainstPublishedSchema`,
 `TestGroupRecipe_SchemaUnavailable_ReportsUnavailableWithoutProposal`).
 
 **The recipe follows the project.** The tiers describe the Mate's project as it really is —
@@ -5758,7 +5758,7 @@ the Box rule would see.
 The address is as public as its subdomain, so its label — `1df2` as often as `4ae2` — never makes
 a value a secret the tier generates; a value the platform flags sensitive or reads back masked is
 generated as before, never rewritten or said (`bundle.tierAddresses`, `bundle.mateAddresses`;
-`TestBuildGroupRecipe_FlipServer_NamesTheEnvironmentsOwnStage`,
+`TestBuildGroupRecipe_GSOwnLabel_NamesTheEnvironmentsOwnStage`,
 `TestBuildGroupRecipe_MateAddress_WrittenAsTheEnvironmentsReference`,
 `TestBuildGroupRecipe_MateAddress_SensitiveNeverRewrittenOrSaid`,
 `TestBuildGroupRecipe_MateAddress_RewriteAndReadsAgree`,
