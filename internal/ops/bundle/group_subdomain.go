@@ -10,33 +10,33 @@ import (
 )
 
 // A value of the Mate's project may name the public address of one of its
-// own services written out — `https://atlasstage-4ae2-5173.prg1.zerops.app`,
-// 4ae2 the first label of the project's subdomain host. Copied into a tier it
+// own services written out — `https://appstage-4821-3000.prg1.zerops.app`,
+// 4821 the first label of the project's subdomain host. Copied into a tier it
 // names the Mate's service from every project the tier makes, and renamed
-// with its part (`atlas-4ae2-5173`) a host that exists nowhere: atlas.studio's
-// Stage and Small Production came up with their cloud agent's server so
-// (group change #2, 2026-10-28). Every project a tier makes — the AI Agent
-// tier's too — gets a subdomain label of its own, and the platform gives it
-// to the project's services and variables as `${zeropsSubdomainHost}` from
-// the project's creation, before any service is built: an address written
-// with it resolved on the first boot, in a service variable and a project
-// variable alike, on a project with no subdomain enabled anywhere (Mate2
-// lab, 2026-10-29: `https://app-${zeropsSubdomainHost}-8080.prg1.zerops.app`
-// read `https://app-396e-8080.prg1.zerops.app`). So every tier writes such
-// an address as the address the service it names has in the environment the
-// tier makes:
+// with its part (`app-4821-3000`) a host that exists nowhere: a Stage and a
+// Small Production made from such a tier came up with a server address of
+// no service. Every project a tier makes — the AI Agent tier's too — gets a
+// subdomain label of its own, and the platform gives it to the project's
+// services and variables as `${zeropsSubdomainHost}` from the project's
+// creation, before any service is built: an address written with it
+// resolved on the first boot, in a service variable and a project variable
+// alike, on a project with no subdomain enabled anywhere (a live check
+// read `https://app-${zeropsSubdomainHost}-8080.prg1.zerops.app` as the
+// address with the project's own label, `https://app-<label>-8080.…`). So
+// every tier writes such an address as the address the service it names has
+// in the environment the tier makes:
 //
 //   - `https://<host>-${zeropsSubdomainHost}-<port>.` and the domain as
 //     written, <host> the tier's name for the service (a group environment's
-//     part renamed: atlasstage → atlas), no `-<port>` where the address names
+//     part renamed: appstage → app), no `-<port>` where the address names
 //     none (port 80);
 //   - what follows the address — a path, a query — kept.
 //
 // Never as `${zeropsSubdomain}` or `${<host>_zeropsSubdomain}`:
 // zeropsSubdomain holds one `https://` address for each HTTP port the
 // service serves, one per line, so a reference written for a setup of one
-// HTTP port became two lines once atlas's setup gained a second (5174), and
-// atlas's app refused to start (2026-10-29). And since the label is there from
+// HTTP port became two lines once its setup gained a second (5196), and the
+// app reading it refused to start. And since the label is there from
 // the start, the address needs no service created before its reader: it adds
 // no read the order sees (orderSubdomainReads), and a project variable, which
 // every service reads, is written the same way.
@@ -59,7 +59,7 @@ import (
 //
 // The address is as public as the subdomain it names, so it never makes a
 // value look secret: the secret rule reads its label — the platform's name
-// for the project, which may be a number (4ae2) and as often is not (1df2) —
+// for the project, which may be a number (4821) and as often is not (b03f) —
 // as a number (tierSecret), where before a label with a letter in it made
 // the whole value opaque and generated. Everything else the rule weighs
 // stands: a credential's name, a password in the URL. A value the platform
@@ -75,7 +75,7 @@ type mateAddress struct {
 	host string
 	// port is the port the address names, 80 when it names none.
 	port int
-	// address is the host as written: `atlasstage-4ae2-5173.prg1.zerops.app`.
+	// address is the host as written: `appstage-4821-3000.prg1.zerops.app`.
 	address string
 	// https reports the address written `https://` with no port after it,
 	// the form the platform serves it in.
@@ -313,7 +313,7 @@ func (t *tierAddresses) carry(hosts []string) {
 	}
 }
 
-// writer writes the variables of owner — `runtime "atlas"`, `dev pool
+// writer writes the variables of owner — `runtime "app"`, `dev pool
 // "webpool"`, "" for the project's — whose own address is the one of the
 // tier's service own ("" for none).
 func (t *tierAddresses) writer(owner, own string) valueWriter {
