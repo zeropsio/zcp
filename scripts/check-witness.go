@@ -136,12 +136,14 @@ func subtestName(name string) string {
 	return b.String()
 }
 
+// mentionsTag reports whether expr asks for tag: a negation (`!api`) does
+// not, since a file built without the tag is what a plain `go test` runs.
 func mentionsTag(expr constraint.Expr, tag string) bool {
 	switch e := expr.(type) {
 	case *constraint.TagExpr:
 		return e.Tag == tag
 	case *constraint.NotExpr:
-		return mentionsTag(e.X, tag)
+		return false
 	case *constraint.AndExpr:
 		return mentionsTag(e.X, tag) || mentionsTag(e.Y, tag)
 	case *constraint.OrExpr:

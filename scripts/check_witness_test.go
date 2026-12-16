@@ -422,17 +422,25 @@ func TestSpan_WGPush_CaseAPushAddedThenADroppedPushLostNeedsATrailer(t *testing.
 }
 
 // witness: scripts/check-witness.go | if f.live { → if false {
+// witness: scripts/check-witness.go | case *constraint.NotExpr: → case *constraint.NotExpr: return mentionsTag(e.X, tag)
 func TestNewWitnesses_E2ETaggedFile_StaticCheckOnly(t *testing.T) {
 	witnessed := "\n\nimport \"testing\"\n\n// witness: calc/calc.go | return n * 2 → return n * 3\nfunc TestDouble(t *testing.T) {}\n"
 	items := newWitnesses(input{
 		base: map[string]testFile{},
 		head: parsed(t, map[string]string{
-			"e2e/calc_test.go":  "//go:build e2e\n\npackage e2e" + witnessed,
-			"api/calc_test.go":  "//go:build api\n\npackage api" + witnessed,
-			"calc/calc_test.go": "package calc" + witnessed,
+			"e2e/calc_test.go":     "//go:build e2e\n\npackage e2e" + witnessed,
+			"api/calc_test.go":     "//go:build api\n\npackage api" + witnessed,
+			"livegit/calc_test.go": "//go:build livegit\n\npackage livegit" + witnessed,
+			"short/calc_test.go":   "//go:build !api\n\npackage short" + witnessed,
+			"calc/calc_test.go":    "package calc" + witnessed,
 		}),
 	})
-	if len(items) != 1 || items[0].file != "calc/calc_test.go" {
-		t.Fatalf("want only the short test's witness replayed, got %+v", items)
+	replayed := make([]string, 0, len(items))
+	for _, item := range items {
+		replayed = append(replayed, item.file)
+	}
+	slices.Sort(replayed)
+	if !slices.Equal(replayed, []string{"calc/calc_test.go", "short/calc_test.go"}) {
+		t.Fatalf("want only the short tests' witnesses replayed (a negated tag is one), got %+v", items)
 	}
 }
