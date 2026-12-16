@@ -93,11 +93,13 @@ func recipeClosureStep(refusal *bundle.TierClosureError) string {
 
 // recipeLeftOutSteps are the required steps for this Mate's services the
 // tiers leave out by zcp's own rule (recipe.Tier.LeftOut) — a part, or a
-// utility Small Production cannot carry — one per service in hostname order:
-// the tiers that leave it out and why, in the composer's words. An
-// environment made from those tiers would come up without it, so it is never
-// only a warning the agent may not read. None when every tier carries every
-// service, or the person said one serves only this Mate.
+// utility whose setup main does not declare yet — one per service in
+// hostname order: the tiers that leave it out and why, in the composer's
+// words. An environment made from those tiers would come up without it, so
+// it is never only a warning the agent may not read. None when every tier
+// carries every service, the person said one serves only this Mate, or the
+// service stays out for good (a helper built from another repository, which
+// the pass says once as a warning: no step of the Mate's brings it back).
 func recipeLeftOutSteps(layout recipe.Layout) []string {
 	tiers, why := map[string][]string{}, map[string]string{}
 	for _, tier := range layout.Tiers {

@@ -691,19 +691,33 @@ func TestBuildGroupRecipe_GSReleased_ProductionCarriesOnlyTheAppsOwnCode(t *test
 	}
 	in.MateOnly = map[string]bool{"mailpit": false}
 	in.ReleasedHosts = []string{"search"}
-	layout, _, err := BuildGroupRecipe(in)
+	layout, warnings, err := BuildGroupRecipe(in)
 	if err != nil {
 		t.Fatalf("BuildGroupRecipe: %v", err)
+	}
+	// Built from another repository, it stays out for good: said once, as a
+	// line, never a step the Mate is asked to take on every start.
+	said := 0
+	for _, w := range warnings {
+		if strings.Contains(w, `Small Production leaves "mailpit" out`) && strings.Contains(w, "built from another repository") {
+			said++
+		}
+	}
+	if said != 1 {
+		t.Errorf("Small Production leaving mailpit out is said %d times, want once:\n%s", said, strings.Join(warnings, "\n"))
 	}
 	for _, tier := range layout.Tiers {
 		types := tierServiceTypes(t, tier.ImportYAML)
 		production := tier.Title == "Small Production"
+		if _, named := tier.LeftOut["mailpit"]; named {
+			t.Errorf("tier %q names mailpit a required step, though nothing the Mate does brings it back", tier.Title)
+		}
 		for host, want := range map[string]bool{"mailpit": !production, "cron": !production, "jobs": true, "search": true} {
 			if _, carried := types[host]; carried != want {
 				t.Errorf("tier %q carries %s = %v, want %v", tier.Title, host, carried, want)
 			}
 		}
-		for host, says := range map[string]string{"mailpit": "built from another repository", "cron": `setup "cron"`} {
+		for host, says := range map[string]string{"cron": `setup "cron"`} {
 			if why, named := tier.LeftOut[host]; named != production || (named && !strings.Contains(why, says)) {
 				t.Errorf("tier %q names %s left out = %v (%q), want %v saying %s", tier.Title, host, named, why, production, says)
 			}

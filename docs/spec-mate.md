@@ -2371,10 +2371,13 @@ How zcp does it:
   zcp's fallback: what serves only this Mate is the person's to say, and their choice wins both ways
   (*Choice*, below). A service of the Mate's that a tier leaves out by any of zcp's own rules — a
   part nothing types (every tier, the AI Agent tier too), whose name is taken or no hostname, or
-  whose stage the address rule reads as the Mate's (Stage and Small Production), or a utility Small
-  Production cannot carry (below) — is never only a warning: every pass that composes makes it a
-  required step (status, the bootstrap response, a develop start) naming the service, those tiers
-  and why, until a pass carries it or the person says it serves only this Mate. A Zerops Box goes on each tier where an entry the tier carries reads it, so one
+  whose stage the address rule reads as the Mate's (Stage and Small Production), or a utility whose
+  setup `main` of the app's repository does not declare yet (below) — is never only a warning: every
+  pass that composes makes it a required step (status, the bootstrap response, a develop start)
+  naming the service, those tiers and why, until a pass carries it or the person says it serves only
+  this Mate. A utility built from a repository outside the application stays out of Small Production
+  for good, since nothing the Mate does lets a release create it: the pass says so once, as a
+  warning with why, never a required step. A Zerops Box goes on each tier where an entry the tier carries reads it, so one
   only such a runtime reads stays on the AI Agent tier with it (docs/spec-workflows.md §8 PS-3).
   Small Production is what HQ's release review creates production from, and a release creates a
   service only managed, without code, or built from one of the application's repositories at the
@@ -2382,9 +2385,10 @@ How zcp does it:
   review). So a utility built from one of the application's repositories — every repository HQ lists
   for it, by the address HQ serves it at or the origin HQ follows or mirrors — goes on Small
   Production built from HQ's address with its setup (the one named after its hostname where its
-  build named none), once that repository's `main` declares the setup; one built from any other
-  repository, or whose setup that `main` does not declare yet, stays out of it whatever the person
-  chose, a required step naming why. What Small Production on `main` carries already stays as
+  build named none), once that repository's `main` declares the setup; one whose setup that `main`
+  does not declare yet stays out of it whatever the person chose, a required step naming the setup
+  to commit, and one built from any other repository stays out of it whatever the person chose, a
+  warning naming why (production uses the real service in its place). What Small Production on `main` carries already stays as
   written: a release judges a service's code only where it creates it. A tier that carries a runtime
   whose setup reads a utility it leaves out is not proposed — `main` keeps its own — and the pass
   makes that a required step naming each read and why; every other tier is proposed. The composer

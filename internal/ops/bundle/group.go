@@ -1,6 +1,7 @@
 package bundle
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"net/url"
@@ -824,6 +825,9 @@ type groupTier struct {
 	hosts map[string]string
 	// leftOut is what it leaves out of the Mate's parts (recipe.Tier.LeftOut).
 	leftOut map[string]string
+	// outside are the utilities it leaves out for good, with why
+	// (utilityOut): a warning, never a required step.
+	outside map[string]string
 	// toSet is what it leaves for a person to set (recipe.Tier.ToSet).
 	toSet    []recipe.Unset
 	warnings []string
@@ -975,7 +979,11 @@ func composeGroupTierYAML(plan groupPlan, policy groupTierPolicy) (groupTier, er
 	}
 	// out are the utilities zcp's rule leaves out of this tier: a runtime the
 	// tier carries that reads one holds the tier back (heldBack).
-	utilities, utilityReaders, out := plan.tierUtilities(policy, priorities, source, promote, leftOut)
+	outside := map[string]string{}
+	utilities, utilityReaders, out := plan.tierUtilities(policy, priorities, source, promote, leftOut, outside)
+	for _, host := range slices.Sorted(maps.Keys(outside)) {
+		warnings = append(warnings, fmt.Sprintf("%s leaves %q out: %s", policy.title, host, outside[host]))
+	}
 	ranked, readers = append(ranked, utilities...), append(readers, utilityReaders...)
 	for _, m := range plan.managed {
 		if !policy.pairs && plan.mateOnly[m.Hostname] {
@@ -1038,7 +1046,7 @@ func composeGroupTierYAML(plan groupPlan, policy groupTierPolicy) (groupTier, er
 	if err != nil {
 		return groupTier{}, err
 	}
-	return groupTier{body: body, hosts: hosts, leftOut: leftOut, toSet: toSet, warnings: warnings, boxes: carriedBoxes, unclosed: unclosed, heldBack: heldBack, kept: addresses.kept, notes: notes}, nil
+	return groupTier{body: body, hosts: hosts, leftOut: leftOut, outside: outside, toSet: toSet, warnings: warnings, boxes: carriedBoxes, unclosed: unclosed, heldBack: heldBack, kept: addresses.kept, notes: notes}, nil
 }
 
 // unsetValues are the values a group tier leaves for a person to set
@@ -1639,14 +1647,19 @@ func ValidateGroupTier(validator *schema.ImportValidator, path, body string) err
 // tierUtilities are the entries the tier (policy) writes for the utilities
 // and what each reads with, by priorities, source naming the Mate's project
 // and promote naming the environment's runtimes; out are the utilities zcp's
-// rule leaves out, each recorded in leftOut with why.
-func (plan groupPlan) tierUtilities(policy groupTierPolicy, priorities map[string]int, source string, promote func(string) string, leftOut map[string]string) ([]tierEntry, []tierReader, map[string]bool) {
+// rule leaves out, each recorded with why: in leftOut where a step brings it
+// back, in outside where none of the Mate's does (utilityOut).
+func (plan groupPlan) tierUtilities(policy groupTierPolicy, priorities map[string]int, source string, promote func(string) string, leftOut, outside map[string]string) ([]tierEntry, []tierReader, map[string]bool) {
 	var ranked []tierEntry
 	var readers []tierReader
 	out := map[string]bool{}
 	for _, u := range plan.utilities {
-		if left, why := plan.utilityOut(policy, u); left {
-			if why != "" {
+		if left, why, lasting := plan.utilityOut(policy, u); left {
+			switch {
+			case why == "":
+			case lasting:
+				outside[u.Hostname], out[u.Hostname] = why, true
+			default:
 				leftOut[u.Hostname], out[u.Hostname] = why, true
 			}
 			continue
@@ -1700,7 +1713,7 @@ func groupHeldBackWhy(tier groupTier) string {
 		reads = append(reads, gap.String())
 		if host := gap.read.host; !seen[host] {
 			seen[host] = true
-			whys = append(whys, fmt.Sprintf("%q stays out of it because %s", host, tier.leftOut[host]))
+			whys = append(whys, fmt.Sprintf("%q stays out of it because %s", host, cmp.Or(tier.leftOut[host], tier.outside[host])))
 		}
 	}
 	return fmt.Sprintf("%s, and an environment made from it would start an app that cannot reach it; %s. Until the helper is built where a release can create it, or the setup reads it no more, production is made from the tier main holds",
@@ -1732,30 +1745,33 @@ func (plan groupPlan) releaseCreates(host, build, setup string) bool {
 }
 
 // utilityOut reports whether the tier (policy) leaves utility u out, and
-// why where zcp's rule decides it (recipe.Tier.LeftOut) — "" where the
-// person said it serves only this Mate. The released tier writes a utility
-// as a release builds it (utilityRelease) and leaves out one it could not
-// create there (releaseCreates), whatever the person chose for Stage: one
-// built from another repository, and one whose setup main of the app's
-// repository does not declare yet. A utility Small Production on main
+// why where zcp's rule decides it — "" where the person said it serves only
+// this Mate. The released tier writes a utility as a release builds it
+// (utilityRelease) and leaves out one it could not create there
+// (releaseCreates), whatever the person chose for Stage: one whose setup
+// main of the app's repository does not declare yet, which committing the
+// setup brings back (recipe.Tier.LeftOut, a required step), and one built
+// from another repository, which is lasting — production uses the real
+// service in its place, and nothing the Mate does changes it, so it is said
+// once as a line and never asked again. A utility Small Production on main
 // carries already stays as written.
-func (plan groupPlan) utilityOut(policy groupTierPolicy, u GroupUtility) (bool, string) {
+func (plan groupPlan) utilityOut(policy groupTierPolicy, u GroupUtility) (left bool, why string, lasting bool) {
 	if !policy.pairs && plan.mateOnly[u.Hostname] {
-		return true, ""
+		return true, "", false
 	}
 	if !policy.released || plan.releasedHosts[u.Hostname] || strings.TrimSpace(u.BuildFromGit) == "" {
-		return false, ""
+		return false, "", false
 	}
 	if u.AppBuild == nil {
 		return true, fmt.Sprintf("a release creates production only from this app's own code, and %q is built from another repository (%s): production uses the real service in its place, and runs this helper only once it is built from one of this app's repositories",
-			u.Hostname, u.BuildFromGit)
+			u.Hostname, u.BuildFromGit), true
 	}
 	declared, _ := setupNamesInZeropsYAML(u.AppBuild.MainZeropsYAML)
 	if !slices.Contains(declared, u.AppBuild.Setup) {
 		return true, fmt.Sprintf("a release builds %q from main of this app's repository %s with setup %q, which the zerops.yaml there does not declare yet: commit that setup to its main",
-			u.Hostname, u.AppBuild.RepoURL, u.AppBuild.Setup)
+			u.Hostname, u.AppBuild.RepoURL, u.AppBuild.Setup), false
 	}
-	return false, ""
+	return false, "", false
 }
 
 // utilityRelease is entry, utility u's as the project runs it, as the
