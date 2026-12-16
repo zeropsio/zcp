@@ -3473,12 +3473,14 @@ is `stage` or `production` (checked against HQ's observation as above: `environm
 environment's `status` only when a `service` is named; `project` picks one by id or name) or `mate`,
 this Mate's own project, read nowhere (`projectName` "This Mate", `serviceName` the hostname, no
 `serviceId`: the card finds the service in its own vault). `params` → `{"scope": "project" |
-"service", "key", "label"}`, summarised "Show <label>": `label` is what the value is in people's
-words ("the shop admin's password"), as a vault request's label; the card's place chip names where
-it lives and the key stays in `params`. It never carries
+"service", "key"}`, summarised "Show <label>": `label` is the tool's input only, what the value is in
+people's words ("the shop admin's password"), as a vault request's label; the summary is the one place
+it travels, the card's place chip names where the value lives and the key stays in `params`. It never carries
 a value: a key that is not a variable name (`KEY=value`) is refused without repeating it, as are a
 name Mate's vault never lists, a missing label, one over one line or 60 characters, one with no
-lowercase letter, one holding `_`, `=`, `$` or the key as written, or a token-like run, a reason over one line or 280 characters, and a reason holding the
+letter words are written in (a lowercase one, or one of a script without case), one holding `_`,
+`=` or `$`, one writing a key with capitals longer than four characters as one of its words, or a
+token-like run, a reason over one line or 280 characters, and a reason holding the
 key followed by `=` or `:` and something, or a token-like run (twenty or more token characters with
 letters and digits); each before anything is read. Its note says nothing is shown to the agent,
 now or later, and that it is not told the person revealed it; the client tells the agent nothing

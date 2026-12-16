@@ -30,17 +30,17 @@ func TestProposeReveal_Shape(t *testing.T) {
 		{
 			name: "a service's value in production",
 			in:   RevealInput{Environment: "production", Service: "db", Key: "DATABASE_PASSWORD", Label: "the database password", Reason: "You asked for it to connect from your laptop."},
-			want: `{"proposal":{"id":"11111111-2222-3333-4444-555555555555","kind":"env.reveal","summary":"Show the database password","reason":"You asked for it to connect from your laptop.","projectId":"pProd","projectName":"Production","serviceId":"sDb","serviceName":"db","params":{"scope":"service","key":"DATABASE_PASSWORD","label":"the database password"}},` + note + `}`,
+			want: `{"proposal":{"id":"11111111-2222-3333-4444-555555555555","kind":"env.reveal","summary":"Show the database password","reason":"You asked for it to connect from your laptop.","projectId":"pProd","projectName":"Production","serviceId":"sDb","serviceName":"db","params":{"scope":"service","key":"DATABASE_PASSWORD"}},` + note + `}`,
 		},
 		{
 			name: "a project's value on stage, by the stage's id",
 			in:   RevealInput{Environment: "stage", Project: "pStage", Key: "STRIPE_SECRET_KEY", Label: "the Stripe secret key", Reason: "to compare with your local one"},
-			want: `{"proposal":{"id":"11111111-2222-3333-4444-555555555555","kind":"env.reveal","summary":"Show the Stripe secret key","reason":"to compare with your local one","projectId":"pStage","projectName":"Client demo","params":{"scope":"project","key":"STRIPE_SECRET_KEY","label":"the Stripe secret key"}},` + note + `}`,
+			want: `{"proposal":{"id":"11111111-2222-3333-4444-555555555555","kind":"env.reveal","summary":"Show the Stripe secret key","reason":"to compare with your local one","projectId":"pStage","projectName":"Client demo","params":{"scope":"project","key":"STRIPE_SECRET_KEY"}},` + note + `}`,
 		},
 		{
 			name: "a service's value in this Mate",
 			in:   RevealInput{Environment: "mate", Service: "appdev", Key: "JWT_SECRET", Label: "the token signing secret", Reason: "to sign a test token"},
-			want: `{"proposal":{"id":"11111111-2222-3333-4444-555555555555","kind":"env.reveal","summary":"Show the token signing secret","reason":"to sign a test token","projectId":"pMate","projectName":"This Mate","serviceName":"appdev","params":{"scope":"service","key":"JWT_SECRET","label":"the token signing secret"}},` + note + `}`,
+			want: `{"proposal":{"id":"11111111-2222-3333-4444-555555555555","kind":"env.reveal","summary":"Show the token signing secret","reason":"to sign a test token","projectId":"pMate","projectName":"This Mate","serviceName":"appdev","params":{"scope":"service","key":"JWT_SECRET"}},` + note + `}`,
 		},
 	}
 	for _, tt := range tests {
@@ -115,6 +115,8 @@ func TestProposeReveal_RefusesAValue(t *testing.T) {
 		{name: "a label that is the key", in: RevealInput{Environment: "production", Key: "ADMIN_PASSWORD", Label: "ADMIN_PASSWORD", Reason: "r"}, want: "words a person reads"},
 		{name: "a label naming the key", in: RevealInput{Environment: "production", Key: "ADMIN_PASSWORD", Label: "Show ADMIN_PASSWORD", Reason: "r"}, want: "words a person reads"},
 		{name: "a label naming another variable", in: RevealInput{Environment: "production", Key: "ADMIN_PASSWORD", Label: "the shop's ADMIN_PASS", Reason: "r"}, want: "words a person reads"},
+		{name: "a label of capitals alone", in: RevealInput{Environment: "production", Key: "ADMIN_PASSWORD", Label: "SHOP PASSWORD", Reason: "r"}, want: "words a person reads"},
+		{name: "a label writing a key as a word", in: RevealInput{Environment: "production", Key: "PASSWORD", Label: "the shop's PASSWORD", Reason: "r"}, want: "words a person reads"},
 		{name: "a label with a token in it", in: RevealInput{Environment: "production", Key: "ADMIN_PASSWORD", Label: "it is " + secret, Reason: "r"}, want: "looks like a value"},
 	}
 	for _, tt := range tests {
@@ -188,4 +190,23 @@ func revealTestApp() *revealApp {
 	app := newTestApp()
 	app.services["pProd"] = append(app.services["pProd"], platform.ServiceStack{ID: "sDb", Name: "db", Status: platform.ReadServiceStatus("ACTIVE")})
 	return &revealApp{testApp: app}
+}
+
+// TestProposeReveal_LabelsInAnyScript: a label is words in any script (here
+// Chinese, Arabic and Hebrew, escaped), and a short acronym key may be one of
+// its words.
+// witness: internal/ops/reveal_proposal.go | return unicode.IsLetter(r) && !unicode.IsUpper(r) && !unicode.IsTitle(r) → return unicode.IsLower(r)
+func TestProposeReveal_LabelsInAnyScript(t *testing.T) {
+	t.Parallel()
+	for _, in := range []RevealInput{
+		{Environment: "mate", Key: "ADMIN_PASSWORD", Label: "\u7ba1\u7406\u5458\u5bc6\u7801", Reason: "r"},
+		{Environment: "mate", Key: "ADMIN_PASSWORD", Label: "\u0643\u0644\u0645\u0629 \u0645\u0631\u0648\u0631 \u0627\u0644\u0645\u0633\u0624\u0648\u0644", Reason: "r"},
+		{Environment: "mate", Key: "ADMIN_PASSWORD", Label: "\u05d4\u05e1\u05d9\u05e1\u05de\u05d4 \u05e9\u05dc \u05de\u05e0\u05d4\u05dc \u05d4\u05d7\u05e0\u05d5\u05ea", Reason: "r"},
+		{Environment: "mate", Key: "DSN", Label: "the Sentry DSN", Reason: "r"},
+	} {
+		got, err := ProposeReveal(context.Background(), revealTestApp(), fixedID, "pMate", in)
+		if err != nil || got.Proposal.Summary != "Show "+in.Label {
+			t.Errorf("label %q: %+v, %v; want it shown as the card's title", in.Label, got, err)
+		}
+	}
 }

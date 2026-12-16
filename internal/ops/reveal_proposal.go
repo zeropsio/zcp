@@ -4,8 +4,10 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/zeropsio/zcp/internal/platform"
 )
@@ -37,12 +39,12 @@ type RevealInput struct {
 	Reason      string
 }
 
-// RevealParams are env.reveal's params: the variable's key and scope, and
-// what the value is in people's words.
+// RevealParams are env.reveal's params: the variable's key and scope. What
+// the value is in people's words is the proposal's summary, never a param:
+// the client decodes params strictly.
 type RevealParams struct {
 	Scope string `json:"scope"`
 	Key   string `json:"key"`
-	Label string `json:"label"`
 }
 
 // revealLabelHint is how a refused label is put right.
@@ -54,10 +56,7 @@ func validateRevealLabel(label, key string) error {
 	if err := validateRequestLine("label", label, RequestLabelMax, revealLabelHint); err != nil {
 		return err
 	}
-	// A key in capitals written into the label is the variable, not words; "the
-	// database password" for PASSWORD is words.
-	named := strings.ContainsFunc(key, unicode.IsUpper) && strings.Contains(label, key)
-	if named || !strings.ContainsFunc(label, unicode.IsLower) ||
+	if namesKey(label, key) || !strings.ContainsFunc(label, wordLetter) ||
 		strings.ContainsFunc(label, func(r rune) bool { return r == '_' || r == '=' || r == '$' }) {
 		return invalid("the label is a variable's name, not words a person reads", revealLabelHint)
 	}
@@ -65,6 +64,28 @@ func validateRevealLabel(label, key string) error {
 		return invalid("the label holds what looks like a value", revealLabelHint)
 	}
 	return nil
+}
+
+// wordLetter is a letter words are written in: a lowercase one, or one of a
+// script without case (CJK, Arabic, Hebrew). A label of capitals alone is a
+// variable's name.
+func wordLetter(r rune) bool {
+	return unicode.IsLetter(r) && !unicode.IsUpper(r) && !unicode.IsTitle(r)
+}
+
+// acronymMax is the longest key that may also be a word of its label: "the
+// Sentry DSN" names DSN in words, "the shop's PASSWORD" does not.
+const acronymMax = 4
+
+// namesKey reports whether label writes key, as written, as one of its words:
+// a key with capitals, longer than an acronym ("the database password" for
+// a key `password` is words).
+func namesKey(label, key string) bool {
+	if !strings.ContainsFunc(key, unicode.IsUpper) || utf8.RuneCountInString(key) <= acronymMax {
+		return false
+	}
+	words := strings.FieldsFunc(label, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+	return slices.Contains(words, key)
 }
 
 // revealWhyMax bounds the reason to the one line the card shows whole.
@@ -129,7 +150,7 @@ func ProposeReveal(ctx context.Context, src AppSource, newID func() string, mate
 	if hostname != "" {
 		scope = OrgScopeService
 	}
-	params := RevealParams{Scope: scope, Key: key, Label: label}
+	params := RevealParams{Scope: scope, Key: key}
 	// The card's chip names where the value lives; the title says what it is.
 	summary := "Show " + label
 
