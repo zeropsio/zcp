@@ -1016,6 +1016,51 @@ func TestMainsPreview_MROpened_ACommitDeployThatWentActiveSwitchesTheSubdomainOn
 	}
 }
 
+// A main's preview the stand-up made without an address, already running
+// main, gets its subdomain from the preview pass without waiting for main to
+// move; one zcp switched on before and someone switched off since stays off.
+// witness: internal/tools/preview_pass.go | 		if !s.svc.SubdomainAccess { → 		if false {
+func TestPreviewPass_MROpened_AStageOnMainWithNoAddressGetsIt(t *testing.T) {
+	// non-parallel: the HTTP readiness wait's bounds are the package's.
+	restore := ops.OverrideHTTPReadyConfigForTest(time.Millisecond, 50*time.Millisecond)
+	defer restore()
+	main := strings.Repeat("c", 40)
+	for _, tc := range []struct {
+		name    string
+		stamped string
+		want    int
+	}{
+		{"never switched on", "", 1},
+		{"switched on by zcp, off since", "2026-12-01T10:00:00Z", 0},
+	} {
+		stage := runsTestService("apistage", 3000, "v-main")
+		stage.ProjectID, stage.SubdomainAccess = "project", false
+		stage.ServiceStackTypeInfo = platform.ServiceTypeInfo{ServiceStackTypeCategoryName: "USER", ServiceStackTypeVersionName: "nodejs@22"}
+		versions := []platform.AppVersionEvent{{ID: "v-main", ServiceStackID: stage.ID, Status: platform.AppVersionStatusActive, Name: "zcp " + main}}
+		mock := platform.NewMock().WithProject(&platform.Project{ID: "project", SubdomainHost: runsTestSubdomainHost}).
+			WithServices([]platform.ServiceStack{stage}).WithService(&stage).
+			WithServiceAppVersions(stage.ID, versions).WithAppVersionEvents(versions).
+			WithProcess(&platform.Process{ID: "proc-subdomain-enable-" + stage.ID, Status: platform.ProcessStatusFinished})
+		stateDir := t.TempDir()
+		meta := runsTestPair("api", "apipool", "apistage")
+		meta.Mode = topology.PlanModeStandard
+		if tc.stamped != "" {
+			meta.SetPublicAccess("apistage", topology.PublicAccessRecord{Intent: topology.PublicAccessAuto, SubdomainEnabledByZcpAt: tc.stamped})
+		}
+		if err := workflow.WriteServiceMeta(stateDir, meta); err != nil {
+			t.Fatal(err)
+		}
+		d := devGitDeps{client: mock, httpClient: okHTTP, stateDir: stateDir, rt: runtime.Info{ProjectID: "project",
+			HQ: &runtime.HQLink{Origin: "https://hq.example", ProjectID: "project", Key: "test-key"}}}
+		app := "app"
+		read := hq.HeardMateRead(hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "api", MainHead: &main}}})
+		lines, _ := keepMainsOnMain(t.Context(), d, read, app, []platform.ServiceStack{stage})
+		if got := mock.CallCounts["EnableSubdomainAccess"]; got != tc.want {
+			t.Errorf("%s: apistage's subdomain was switched on %d times, want %d (lines %q)", tc.name, got, tc.want, lines)
+		}
+	}
+}
+
 // heldReads holds every read of a service until release closes, counting the
 // reads begun: CommitDeploy's first call, so each deploy the pass runs at once
 // waits there.

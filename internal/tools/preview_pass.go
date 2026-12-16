@@ -477,6 +477,11 @@ func (s mainStage) keepOnMain(ctx context.Context, d devGitDeps, source ops.Depl
 		return fmt.Sprintf("could not tell which commit %s runs; it is left as it is", hostname), "", false
 	}
 	if runs {
+		// A stage the stand-up made without an address, already on main,
+		// gets it here rather than at main's next move.
+		if !s.svc.SubdomainAccess {
+			return s.open(ctx, d), "", false
+		}
 		return "", "", false
 	}
 	_, found, err := reviewReadStageVersion(ctx, d, s.svc.ID, s.main)
@@ -515,6 +520,13 @@ func (s mainStage) waitMain(ctx context.Context, d devGitDeps, process string) s
 	case outcome != ops.ProcessFinished:
 		return fmt.Sprintf("main's deploy %s to %s %s", process, s.svc.Name, outcome)
 	}
+	return s.open(ctx, d)
+}
+
+// open is PA-1's hook on the stage once it runs main (openMainsPreview):
+// its subdomain switched on once where its public-access intent allows,
+// answering what it could not do.
+func (s mainStage) open(ctx context.Context, d devGitDeps) string {
 	if warnings := openMainsPreview(ctx, d.client, d.httpClient, d.rt.ProjectID, d.stateDir, s.svc.Name); len(warnings) > 0 {
 		return fmt.Sprintf("%s runs main; its public address: %s", s.svc.Name, strings.Join(warnings, "; "))
 	}

@@ -2761,7 +2761,12 @@ names it (`repos[].mainHead`): at the part's birth (§2.8b B-1) and, beside the 
 the newest read whose `main` the stage runs no version of. The deploy is B-1's: a version named `zcp <full
 commit>`, never built twice. Each such deploy that goes active runs PA-1's deploy hook on the
 stage (`docs/spec-workflows.md` §8 O3), so its subdomain is switched on once where its public-access
-intent allows and a person opens `main` at its address. A commit whose deploy failed on the stage is left failed until `main`
+intent allows and a person opens `main` at its address; so does a pass that finds a stage already
+running `main` with no address, so a stage the stand-up made without one gets it without waiting
+for `main` to move. Once is zcp's own record (the stage's `subdomainEnabledByZcpAt`): the platform
+keeps no history of a subdomain's switches a pass could read whole, so a subdomain someone switched
+off before zcp ever switched it on is switched on once, and one zcp switched on is never switched
+on again. A commit whose deploy failed on the stage is left failed until `main`
 moves, and a part whose setups `main` does not hold yet stays as its birth left it. Nothing else
 deploys a stage half in a Mate: a Preview build writes only its change's own services, and the
 agent's tools refuse a stage half as a deploy target (`docs/spec-workflows.md` §8 DP-8).
