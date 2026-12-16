@@ -21,16 +21,17 @@ import (
 // An application with a storefront and an API beside it answers at both, and
 // nothing a reader sees says which one people open: a release's "Live at"
 // named whichever part opened first. The part people open is the Mate's
-// agent's to say — it knows which part is the storefront, or asks the person
-// — and never zcp's to read off a name or a port. zcp writes the agent's word
-// as front-door.yaml on main of the recipe repository (hq.RecipeFrontDoorPath),
-// the file HQ reads and carries to every surface that names the application's
-// address (mate-hq spec/structure.md, front door), through the recipe's own
-// change machinery: one targeted proposal over main, which changes no
-// environment, so Core lands it by itself. zcp writes none unasked; a pass
-// whose group tiers open several parts while main names none of them says
-// the call (recipeFrontDoorSteer), until a person turns it down. HQ alone
-// reads the file: what main names is HQ's answer in the Mate's state
+// agent's to say — it knows which part is the storefront, or a person picks
+// it from the application's Places, which asks a Mate — and never zcp's to
+// read off a name or a port. zcp writes the agent's word as front-door.yaml
+// on main of the recipe repository (hq.RecipeFrontDoorPath), the file HQ
+// reads and carries to every surface that names the application's address
+// (mate-hq spec/structure.md, front door), through the recipe's own change
+// machinery: one targeted proposal over main, which changes no environment,
+// so Core lands it by itself. zcp writes none unasked; a pass whose group
+// tiers open several parts while main names none of them tells the agent
+// alone (recipeFrontDoorSteer), until a person turns it down. HQ alone reads
+// the file: what main names is HQ's answer in the Mate's state
 // (hq.MateState.FrontDoor), never zcp's own reading of it.
 //
 // A part is public as the group tiers open it (`enableSubdomainAccess`):
@@ -148,12 +149,11 @@ func recipeFrontDoorSteer(ctx context.Context, comp groupRecipeComposition) (str
 // down over the public parts the group tiers on main open now (public): the
 // Mate's latest front door change was closed unmerged — a duplicate an
 // earlier merge superseded is no decline (recipeSuperseded) — or, while HQ
-// reads none on main, it reached main and was taken away, and the tiers
-// opened the same parts to the internet when that change was said
-// (recipeFrontDoorSaidAt). A part made public since asks again; any other
-// recipe change — a worker added, a tier edited — does not. Whatever git
-// cannot tell leaves the no standing. scratch holds main of the recipe
-// repository at main.
+// reads none on main, it reached main and was taken away, and every part
+// public now was public when that change was said. A part made public since
+// tells the agent again; any other recipe change — a worker added, a part
+// made private, a tier edited — does not. Whatever git cannot tell leaves
+// the no standing. scratch holds main of the recipe repository at main.
 func recipeFrontDoorDeclined(ctx context.Context, scratch *hq.Scratch, main string, state recipeState, named string, public []string) bool {
 	var latest *hq.MateChange
 	for i := range state.changes {
@@ -161,46 +161,51 @@ func recipeFrontDoorDeclined(ctx context.Context, scratch *hq.Scratch, main stri
 			latest = c
 		}
 	}
+	var at string
 	switch {
 	case latest == nil:
 		return false
 	case latest.State == hq.ChangeClosed && !latest.OnMain():
-		if earlier := recipeEarlierMerges(state, *latest); len(earlier) > 0 && recipeSuperseded(ctx, scratch, main, *latest, earlier) {
-			return false
+		// The no was said over the closed change's head: recipeSuperseded
+		// reads its branch into scratch when a merge came before it, and
+		// it is read here otherwise.
+		if earlier := recipeEarlierMerges(state, *latest); len(earlier) > 0 {
+			if recipeSuperseded(ctx, scratch, main, *latest, earlier) {
+				return false
+			}
+		} else if scratch == nil {
+			return true
+		} else if _, found, err := scratch.Fetch(ctx, latest.Branch); err != nil || !found {
+			return true
 		}
+		in, _ := latest.In(hq.RecipeRepo)
+		if in.Head == nil {
+			return true
+		}
+		at = *in.Head
 	case named != "" || !latest.OnMain():
 		return false
+	default:
+		landing, ok := recipeFrontDoorLanding(state, *latest)
+		if !ok {
+			return true
+		}
+		at = landing
 	}
-	at, ok := recipeFrontDoorSaidAt(ctx, scratch, state, *latest)
-	if !ok {
+	if scratch == nil {
 		return true
 	}
 	_, then, _, err := recipeGroupParts(ctx, scratch, at)
 	if err != nil {
 		return true
 	}
-	return slices.Equal(slices.Sorted(slices.Values(then)), slices.Sorted(slices.Values(public)))
+	return !slices.ContainsFunc(public, func(part string) bool { return !slices.Contains(then, part) })
 }
 
-// recipeFrontDoorSaidAt is the commit whose group tiers a person's no on the
-// front door change c was said over: c's head for one closed unmerged, read
-// into scratch from its branch; for one on main, the commit its landing — or
-// the landing of the change that carried it — left there. ok is false when
-// git or HQ's state cannot tell.
-func recipeFrontDoorSaidAt(ctx context.Context, scratch *hq.Scratch, state recipeState, c hq.MateChange) (string, bool) {
-	if scratch == nil {
-		return "", false
-	}
-	if !c.OnMain() {
-		in, _ := c.In(hq.RecipeRepo)
-		if in.Head == nil {
-			return "", false
-		}
-		if _, found, err := scratch.Fetch(ctx, c.Branch); err != nil || !found {
-			return "", false
-		}
-		return *in.Head, true
-	}
+// recipeFrontDoorLanding is the commit the landing of front door change c,
+// on main, left there — or the landing of the change that carried it; ok is
+// false when HQ's state names none.
+func recipeFrontDoorLanding(state recipeState, c hq.MateChange) (string, bool) {
 	if carrier := c.CarriedBy(); carrier > 0 {
 		i := slices.IndexFunc(state.changes, func(each hq.MateChange) bool { return each.Number == carrier })
 		if i < 0 {
@@ -214,26 +219,28 @@ func recipeFrontDoorSaidAt(ctx context.Context, scratch *hq.Scratch, state recip
 	return "", false
 }
 
-// frontDoorSteerLine is what a pass says of the front door, given the
-// runtimes the group tiers on main run, the public ones of them, and the
-// hostname HQ read as the front door ("" for none): while several parts are
-// public and named is none of them — no file, one naming a part they no
-// longer run, or one they open to nobody — that the agent asks which part
-// people open and names it with the call. One public part, a storefront
-// beside a worker, needs none, and is told nothing.
+// frontDoorSteerLine is what a pass tells the agent of the front door,
+// given the runtimes the group tiers on main run, the public ones of them,
+// and the hostname HQ read as the front door ("" for none): while several
+// parts are public and named is none of them — no file, one naming a part
+// they no longer run, or one they open to nobody — that it names the part
+// people open with the call if it knows which, and otherwise leaves it. The
+// agent never asks the person: a person picks it from the application's
+// Places. One public part, a storefront beside a worker, needs none, and is
+// told nothing.
 func frontDoorSteerLine(runtimes, public []string, named string) string {
 	if len(public) < 2 || slices.Contains(public, named) {
 		return ""
 	}
-	why := "the application names no front door"
+	why := "none is named the front door"
 	switch {
 	case slices.Contains(runtimes, named):
-		why = fmt.Sprintf("the application's front door on main of the recipe repository %q, %s, is a part its Stage and Small Production open to nobody", hq.RecipeRepo, named)
+		why = fmt.Sprintf("the front door on main of the recipe repository %q, %s, is a part its Stage and Small Production open to nobody", hq.RecipeRepo, named)
 	case named != "":
-		why = fmt.Sprintf("the application's front door on main of the recipe repository %q, %s, is no part its Stage or Small Production runs", hq.RecipeRepo, named)
+		why = fmt.Sprintf("the front door on main of the recipe repository %q, %s, is no part its Stage or Small Production runs", hq.RecipeRepo, named)
 	}
-	return fmt.Sprintf("%s, so Mate names no address as the application's among its public parts (%s): ask the person which part people open, unless it is plain (the storefront, not its API), then call zerops_workflow action=\"group-recipe\" frontDoor=\"<hostname>\" — never guess",
-		why, strings.Join(public, ", "))
+	return fmt.Sprintf("Several parts are public (%s) and %s. If you know which part people open, name it with zerops_workflow action=\"group-recipe\" frontDoor=\"<part>\"; otherwise leave it, and never ask the person: they can pick it from Places",
+		strings.Join(public, ", "), why)
 }
 
 // frontDoorVerdict is what a front door call does: write the file naming

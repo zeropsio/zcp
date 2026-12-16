@@ -116,9 +116,9 @@ func TestFrontDoorFile_RPDoorLines_AHostnameOverSeveralLinesIsNeverRewritten(t *
 }
 
 // witness: internal/tools/hq_recipe_front_door.go | 	if len(public) < 2 || slices.Contains(public, named) { → 	if len(public) < 2 || slices.Contains(runtimes, named) {
-func TestFrontDoorSteerLine_RPDoorSteer_SeveralPublicPartsAndNoFrontDoorSayTheCall(t *testing.T) {
+func TestFrontDoorSteerLine_RPDoorSteer_SeveralPublicPartsAndNoFrontDoorTellTheAgent(t *testing.T) {
 	t.Parallel()
-	call := `frontDoor="<hostname>"`
+	call := `frontDoor="<part>"`
 	tests := []struct {
 		name             string
 		runtimes, public []string
@@ -143,8 +143,8 @@ func TestFrontDoorSteerLine_RPDoorSteer_SeveralPublicPartsAndNoFrontDoorSayTheCa
 				}
 				return
 			}
-			if !strings.Contains(got, call) {
-				t.Errorf("line = %q, want it to carry the call %s", got, call)
+			if !strings.Contains(got, call) || !strings.Contains(got, "never ask the person") {
+				t.Errorf("line = %q, want it to carry the call %s to the agent alone", got, call)
 			}
 			if offered := "(" + strings.Join(tt.public, ", ") + ")"; !strings.Contains(got, offered) {
 				t.Errorf("line = %q, want it to offer exactly the public parts %s", got, offered)
@@ -154,7 +154,7 @@ func TestFrontDoorSteerLine_RPDoorSteer_SeveralPublicPartsAndNoFrontDoorSayTheCa
 }
 
 // witness: internal/tools/hq_recipe_front_door.go | 	case named != "" || !latest.OnMain(): → 	case !latest.OnMain():
-func TestRecipeFrontDoorDeclined_RPDoorDecline_ATurnedDownFrontDoorIsNotAskedAgain(t *testing.T) {
+func TestRecipeFrontDoorDeclined_RPDoorDecline_ATurnedDownFrontDoorIsNotRaisedAgain(t *testing.T) {
 	t.Parallel()
 	title := func(s string) *string { return &s }
 	merged := func(n int, t string) hq.MateChange {

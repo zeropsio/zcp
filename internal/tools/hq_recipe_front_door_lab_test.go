@@ -27,16 +27,25 @@ func labPart(host string, public bool) string {
 	return part
 }
 
-// landPart is the Mate's own recipe change adding host to both group tiers
-// on main, public or not, merged.
-func (l *hqLab) landPart(host string, public bool) {
+// landTiers is the Mate's own recipe change titled title, edit applied to
+// both group tiers on main, merged.
+func (l *hqLab) landTiers(title string, edit func(string) string) {
 	l.t.Helper()
 	main := l.hq.recipeFiles("main")
 	edits := map[string]string{}
 	for _, path := range recipeGroupTierPaths() {
-		edits[path] = strings.TrimRight(main[path], "\n") + "\n" + labPart(host, public)
+		edits[path] = edit(main[path])
 	}
-	l.hq.mergeChange(hq.RecipeRepo, l.hq.handOver(hq.RecipeRepo, recipeServiceTitle(host), "", edits))
+	l.hq.mergeChange(hq.RecipeRepo, l.hq.handOver(hq.RecipeRepo, title, "", edits))
+}
+
+// landPart is the Mate's own recipe change adding host to both group tiers
+// on main, public or not, merged.
+func (l *hqLab) landPart(host string, public bool) {
+	l.t.Helper()
+	l.landTiers(recipeServiceTitle(host), func(body string) string {
+		return strings.TrimRight(body, "\n") + "\n" + labPart(host, public)
+	})
 }
 
 // The lab apps a front door names a part of: the pair's part alone, beside
@@ -184,17 +193,17 @@ func TestGroupRecipeFrontDoor_RPDoorAlready_AlreadyNamedProposesNothing(t *testi
 	}
 }
 
-// TestGroupRecipePass_RPDoorPass_SeveralPublicPartsNoFrontDoorSaysTheCall: a
+// TestGroupRecipePass_RPDoorPass_SeveralPublicPartsNoFrontDoorTellsTheAgent: a
 // recipe pass whose group tiers open several parts to the internet while the
 // front door HQ read is none of their runtimes — none, or one naming a part
 // they no longer run — says the call; a front door they run, a storefront
 // beside a worker, an app of one part, and a pass while the Mate's own front
 // door proposal is open, are told nothing.
 // witness: internal/tools/hq_recipe.go | 	steer, err = recipeFrontDoorSteer(ctx, comp) → 	steer, err = "", nil
-func TestGroupRecipePass_RPDoorPass_SeveralPublicPartsNoFrontDoorSaysTheCall(t *testing.T) {
+func TestGroupRecipePass_RPDoorPass_SeveralPublicPartsNoFrontDoorTellsTheAgent(t *testing.T) {
 	t.Parallel()
 	requireGitForLab(t)
-	call := `frontDoor="<hostname>"`
+	call := `frontDoor="<part>"`
 	tests := []struct {
 		name  string
 		app   int
@@ -230,7 +239,7 @@ func TestGroupRecipePass_RPDoorOpen_NoSteerWhileItsProposalIsOpen(t *testing.T) 
 	if answer, text := lab.proposeFrontDoor("appstage"); answer == nil || answer.Change != 2 {
 		t.Fatalf("front door proposal = %s, want change #2", text)
 	}
-	if line := lab.proposeRecipe(lab.mock).Line; strings.Contains(line, `frontDoor="<hostname>"`) {
+	if line := lab.proposeRecipe(lab.mock).Line; strings.Contains(line, `frontDoor="<part>"`) {
 		t.Errorf("pass line with the front door proposal open = %q, want no call", line)
 	}
 }
@@ -240,14 +249,15 @@ func TestGroupRecipePass_RPDoorOpen_NoSteerWhileItsProposalIsOpen(t *testing.T) 
 // file away so that HQ reads none.
 func (l *hqLab) turnDownFrontDoor(how string) {
 	l.t.Helper()
-	if answer, text := l.proposeFrontDoor("appstage"); answer == nil || answer.Change != 2 {
-		l.t.Fatalf("front door proposal = %s, want change #2", text)
+	answer, text := l.proposeFrontDoor("appstage")
+	if answer == nil || answer.Change == 0 {
+		l.t.Fatalf("front door proposal = %s, want a change", text)
 	}
 	if how == "closed unmerged" {
-		l.hq.closeChange(hq.RecipeRepo, 2)
+		l.hq.closeChange(hq.RecipeRepo, answer.Change)
 		return
 	}
-	l.hq.mergeChange(hq.RecipeRepo, 2)
+	l.hq.mergeChange(hq.RecipeRepo, answer.Change)
 	l.hq.nameFrontDoor("")
 }
 
@@ -269,7 +279,7 @@ func TestGroupRecipePass_RPDoorDeclined_NoSteerOnceAPersonTurnedItDown(t *testin
 				if worker {
 					lab.landPart("worker", false)
 				}
-				if line := lab.proposeRecipe(lab.mock).Line; strings.Contains(line, `frontDoor="<hostname>"`) {
+				if line := lab.proposeRecipe(lab.mock).Line; strings.Contains(line, `frontDoor="<part>"`) {
 					t.Errorf("pass line after the front door was %s = %q, want no call", how, line)
 				}
 			})
@@ -277,11 +287,11 @@ func TestGroupRecipePass_RPDoorDeclined_NoSteerOnceAPersonTurnedItDown(t *testin
 	}
 }
 
-// TestGroupRecipePass_RPDoorAgain_ANewPublicPartAsksAgain: once a person
+// TestGroupRecipePass_RPDoorAgain_ANewPublicPartTellsTheAgentAgain: once a person
 // turned the front door down, a later recipe change that opens another
 // part to the internet asks which part people open again, naming it.
-// witness: internal/tools/hq_recipe_front_door.go | 	return slices.Equal(slices.Sorted(slices.Values(then)), slices.Sorted(slices.Values(public))) → 	return then != nil
-func TestGroupRecipePass_RPDoorAgain_ANewPublicPartAsksAgain(t *testing.T) {
+// witness: internal/tools/hq_recipe_front_door.go | 	return !slices.ContainsFunc(public, func(part string) bool { return !slices.Contains(then, part) }) → 	return then != nil
+func TestGroupRecipePass_RPDoorAgain_ANewPublicPartTellsTheAgentAgain(t *testing.T) {
 	t.Parallel()
 	requireGitForLab(t)
 	for _, how := range []string{"closed unmerged", "taken off main"} {
@@ -290,8 +300,31 @@ func TestGroupRecipePass_RPDoorAgain_ANewPublicPartAsksAgain(t *testing.T) {
 			lab := newFrontDoorLab(t, labTwoPublic)
 			lab.turnDownFrontDoor(how)
 			lab.landPart("admin", true)
-			if line := lab.proposeRecipe(lab.mock).Line; !strings.Contains(line, `frontDoor="<hostname>"`) || !strings.Contains(line, "admin") {
+			if line := lab.proposeRecipe(lab.mock).Line; !strings.Contains(line, `frontDoor="<part>"`) || !strings.Contains(line, "admin") {
 				t.Errorf("pass line after a public part landed = %q, want the call over admin among the parts", line)
+			}
+		})
+	}
+}
+
+// TestGroupRecipePass_RPDoorNarrowed_APartMadePrivateKeepsTheNo: a person's
+// no over three public parts still holds once a later recipe change of the
+// Mate opens one of them to nobody, since no part is public that was not.
+// witness: internal/tools/hq_recipe_front_door.go | 	return !slices.ContainsFunc(public, func(part string) bool { return !slices.Contains(then, part) }) → 	return len(public) == len(then)
+func TestGroupRecipePass_RPDoorNarrowed_APartMadePrivateKeepsTheNo(t *testing.T) {
+	t.Parallel()
+	requireGitForLab(t)
+	for _, how := range []string{"closed unmerged", "taken off main"} {
+		t.Run(how, func(t *testing.T) {
+			t.Parallel()
+			lab := newFrontDoorLab(t, labTwoPublic)
+			lab.landPart("admin", true)
+			lab.turnDownFrontDoor(how)
+			lab.landTiers(recipeServiceTitle("admin"), func(body string) string {
+				return strings.Replace(body, labPart("admin", true), labPart("admin", false), 1)
+			})
+			if line := lab.proposeRecipe(lab.mock).Line; strings.Contains(line, `frontDoor="<part>"`) {
+				t.Errorf("pass line after admin was made private = %q, want no call", line)
 			}
 		})
 	}
