@@ -218,12 +218,14 @@ func tierSecret(env ProjectEnvVar, mate mateAddressReader) (secret, setAgain boo
 }
 
 // valueWriter writes the variables a tier carries: which of them are secrets
-// the tier generates or leaves out, what each other value is written as, and
-// it hears of each value left out for a person to set (unsetValue).
+// the tier generates or leaves for a person to set, what each other value is
+// written as, whether they are the project's, and it hears of each value left
+// for a person to set (unsetValue).
 type valueWriter interface {
 	secret(env ProjectEnvVar) (secret, setAgain bool)
 	write(key, value string) string
-	leaveOut(key string)
+	project() bool
+	toSet(key string)
 }
 
 // vaultWriter is the valueWriter of one owner's variables in a tier
@@ -241,9 +243,16 @@ func (w vaultWriter) write(key, value string) string {
 	return w.tier.write(w.owner, w.own, key, value)
 }
 
-// leaveOut records a value the tier leaves out — once, on the write that
-// renders the tier, never on the dry run that orders it.
-func (w vaultWriter) leaveOut(key string) {
+// project is whether the variables are the project's: a secret a person
+// sets is written empty there, which an environment made from the tier (HQ:
+// a release's review, a Mate's stand-up) names as unset, and never in a
+// service's vault, which an import writes onto the runtime as a value it
+// holds, so the environment's keys (RP-TOSET) would read it as set.
+func (w vaultWriter) project() bool { return w.owner == "" }
+
+// toSet records a value the tier leaves for a person to set — once, on the
+// write that renders the tier, never on the dry run that orders it.
+func (w vaultWriter) toSet(key string) {
 	if !w.tier.collecting {
 		w.tier.unset = append(w.tier.unset, unsetValue{owner: w.owner, host: w.own, key: key})
 	}
@@ -295,8 +304,9 @@ type tierAddresses struct {
 	projectReads []projectRead
 	// kept is what the tier kept as written for a person to set.
 	kept []keptAddress
-	// unset is what the tier left out for a person to set, a value set by
-	// hand no random value serves (groupVaultFields): its header names it.
+	// unset is what the tier leaves for a person to set, a secret no tier
+	// carries and no random value serves (groupVaultFields): its header names
+	// it.
 	unset []unsetValue
 }
 

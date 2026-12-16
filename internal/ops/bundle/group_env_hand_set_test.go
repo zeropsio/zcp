@@ -1,11 +1,12 @@
 package bundle
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
 
-// TestBuildGroupRecipe_HandSetValue_LeftOutAndNamed is atlas.studio's Bea:
+// TestBuildGroupRecipe_GSToSet_HandSetValueNamedAndNeverCarried is atlas.studio's Bea:
 // every tier wrote ATLAS_GOOGLE_CLIENT_ID and ATLAS_GOOGLE_CLIENT_SECRET, which
 // a person set by hand in the Mate, as 32 random characters, and the project
 // made from the AI Agent tier answered Google's sign-in with invalid_client
@@ -13,10 +14,13 @@ import (
 // A random value serves only a secret the app makes and reads itself — a
 // signing secret like ATLAS_AUTH_SECRET. A value a person set by hand — an
 // OAuth client's, an API key, a mail password — no tier carries and none
-// makes up: it is left out of the vault it was in, so the environment holds
-// no such variable until a person sets it, and the tier's header names it as
-// what to set before the environment can work.
-func TestBuildGroupRecipe_HandSetValue_LeftOutAndNamed(t *testing.T) {
+// makes up. A project's is written empty and sensitive, so whatever makes an
+// environment from the tier sees its key is to be set (HQ names it in a
+// release's review and a Mate's stand-up); a service's is left out of its
+// vault, which an import would write onto the runtime as held. The tier's
+// header names each as what to set before the environment can work.
+// witness: internal/ops/bundle/group_env.go | if w.project() { → if false {
+func TestBuildGroupRecipe_GSToSet_HandSetValueNamedAndNeverCarried(t *testing.T) {
 	t.Parallel()
 	in := groupInputsFixture()
 	in.MateProjectName = "atlas.studio - Ada"
@@ -68,9 +72,12 @@ func TestBuildGroupRecipe_HandSetValue_LeftOutAndNamed(t *testing.T) {
 				t.Errorf("%s's NODE_ENV = %q, want it written as it is", stage, got)
 			}
 			for _, key := range []string{"ATLAS_GOOGLE_CLIENT_ID", "ATLAS_GOOGLE_CLIENT_SECRET"} {
-				if got, ok := tierVaultValue(t, body, "", key); ok {
-					t.Errorf("the project's %s is written as %q, want it left out", key, got)
+				if got, ok := tierVaultValue(t, body, "", key); !ok || got != "" {
+					t.Errorf("the project's %s is written as %q (present %t), want it written empty", key, got, ok)
 				}
+			}
+			if got := sensitiveKeys(mappingValue(mappingValue(tierMapping(t, body), "project"), "vault")); !slices.Contains(got, "ATLAS_GOOGLE_CLIENT_ID") || !slices.Contains(got, "ATLAS_GOOGLE_CLIENT_SECRET") {
+				t.Errorf("the project's sensitive keys are %q, want both hand-set keys among them", got)
 			}
 			for _, key := range []string{"OPENAI_API_KEY", "SMTP_PASSWORD"} {
 				if got, ok := tierVaultValue(t, body, stage, key); ok {
@@ -78,7 +85,7 @@ func TestBuildGroupRecipe_HandSetValue_LeftOutAndNamed(t *testing.T) {
 				}
 			}
 			header := tierHeaderText(body)
-			want := `Set before this environment can work: ATLAS_GOOGLE_CLIENT_ID and ATLAS_GOOGLE_CLIENT_SECRET in the project; OPENAI_API_KEY and SMTP_PASSWORD in runtime "` + stage + `". A person set each by hand in the Mate "atlas.studio - Ada"; a tier carries no such value and makes none up, so each is left out here.`
+			want := `Set before this environment can work: ATLAS_GOOGLE_CLIENT_ID and ATLAS_GOOGLE_CLIENT_SECRET in the project; OPENAI_API_KEY and SMTP_PASSWORD in runtime "` + stage + `". Each is a secret of the Mate "atlas.studio - Ada" that a tier carries no value of and makes none up: written empty in the project's vault, left out of a service's.`
 			if !strings.Contains(header, want) {
 				t.Errorf("header = %q, want it to say %q", header, want)
 			}

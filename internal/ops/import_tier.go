@@ -3,6 +3,7 @@ package ops
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -58,17 +59,22 @@ func TierServicesImport(tierYAML string, hostnames []string) (string, error) {
 }
 
 // TierProjectVariablesToAdd are the variables of the tier's project block
-// (its `vault`, and the deprecated `envVariables`) the project lacks — has
-// says which keys it holds — each as `KEY=value`, in key order, with its
-// sensitivity where the tier marks one (docs/spec-mate.md §2.8b B-2). A part
+// (its deprecated `envVariables`, its `envSecrets` and its `vault`, read in
+// that order as HQ's birth reads them, each key once, case aside, the first
+// kept) the project lacks — has says which keys it holds — each as
+// `KEY=value`, in key order, with its sensitivity where the tier marks one,
+// an `envSecrets` value sensitive (docs/spec-mate.md §2.8b B-2). A part
 // added to the application after the Mate was made may read a variable that
 // came into the tier with it; a variable the project holds keeps its own
-// value, a generated secret above all.
+// value, a generated secret above all. A secret the tier writes empty is a
+// value a person sets, never one added as nothing, as HQ's birth writes none:
+// a project holding it empty would read it as set.
 func TierProjectVariablesToAdd(tierYAML string, has func(key string) bool) (pairs []string, flags map[string]bool, err error) {
 	var doc struct {
 		Project struct {
-			Vault        map[string]any `yaml:"vault"`
 			EnvVariables map[string]any `yaml:"envVariables"`
+			EnvSecrets   map[string]any `yaml:"envSecrets"`
+			Vault        map[string]any `yaml:"vault"`
 		} `yaml:"project"`
 	}
 	if err := yaml.Unmarshal([]byte(tierYAML), &doc); err != nil {
@@ -77,19 +83,31 @@ func TierProjectVariablesToAdd(tierYAML string, has func(key string) bool) (pair
 	flags = map[string]bool{}
 	seen := map[string]bool{}
 	for _, block := range []struct {
-		name   string
-		values map[string]any
-	}{{"project.vault", doc.Project.Vault}, {"project.envVariables", doc.Project.EnvVariables}} {
-		for key, raw := range block.values {
+		name      string
+		values    map[string]any
+		sensitive bool
+	}{
+		{"project.envVariables", doc.Project.EnvVariables, false},
+		{"project.envSecrets", doc.Project.EnvSecrets, true},
+		{"project.vault", doc.Project.Vault, false},
+	} {
+		for _, key := range slices.Sorted(maps.Keys(block.values)) {
+			raw := block.values[key]
 			key = strings.TrimSpace(key)
-			if key == "" || seen[key] || has(key) {
+			if key == "" || seen[strings.ToUpper(key)] || has(key) {
 				continue
 			}
 			item, err := parseVaultItem(block.name, key, raw)
 			if err != nil {
 				return nil, nil, err
 			}
-			seen[key] = true
+			seen[strings.ToUpper(key)] = true
+			if item.sensitive == nil && block.sensitive {
+				item.sensitive = &block.sensitive
+			}
+			if item.value == "" && item.sensitive != nil && *item.sensitive {
+				continue
+			}
 			pairs = append(pairs, key+"="+item.value)
 			if item.sensitive != nil {
 				flags[key] = *item.sensitive
@@ -102,17 +120,20 @@ func TierProjectVariablesToAdd(tierYAML string, has func(key string) bool) (pair
 
 // AddTierProjectVariables adds to the project the tier's project variables it
 // lacks (TierProjectVariablesToAdd), generated values expanded as an import's
-// are, and names the keys it added. It never writes a key the project holds.
+// are, and names the keys it added. It never writes a key the project holds,
+// in any case.
 func AddTierProjectVariables(ctx context.Context, client platform.Client, projectID, tierYAML string) ([]string, error) {
 	existing, err := client.GetProjectEnv(ctx, projectID)
 	if err != nil {
 		return nil, fmt.Errorf("read the project's variables: %w", err)
 	}
+	// The project holds a key in any case, as the platform and HQ's birth
+	// compare keys: a case-variant added beside it would be a second variable.
 	held := make(map[string]bool, len(existing))
 	for _, v := range existing {
-		held[v.Key] = true
+		held[strings.ToUpper(v.Key)] = true
 	}
-	pairs, flags, err := TierProjectVariablesToAdd(tierYAML, func(key string) bool { return held[key] })
+	pairs, flags, err := TierProjectVariablesToAdd(tierYAML, func(key string) bool { return held[strings.ToUpper(key)] })
 	if err != nil || len(pairs) == 0 {
 		return nil, err
 	}

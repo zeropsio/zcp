@@ -206,9 +206,12 @@ func TestBuildGroupRecipe_FailsClosed(t *testing.T) {
 		secret    string
 		sensitive bool
 		verbatim  bool
+		// generated is an app's own secret: generated wherever it is
+		// written, never written empty.
+		generated bool
 	}{
 		// What leaked before.
-		{name: "Strapi's APP_KEYS", key: "APP_KEYS", value: "ZJ4/nKcrXq3bT9sLw2Vm8pYd1g==,uQ1NhR7cWk5eJ0zFa6Ts4Ob3iA=="},
+		{name: "Strapi's APP_KEYS", key: "APP_KEYS", value: "ZJ4/nKcrXq3bT9sLw2Vm8pYd1g==,uQ1NhR7cWk5eJ0zFa6Ts4Ob3iA==", generated: true},
 		{name: "a Slack webhook", key: "SLACK_WEBHOOK_URL", value: slackHook},
 		{name: "a DSN whose user is a key", key: "MAILER_DSN", value: "sendgrid+api://" + fakeSendGridKey + "@default", secret: fakeSendGridKey},
 		{name: "a clone URL whose user is a token", key: "THEME_REPO", value: "https://" + fakeGitHubToken + "@github.com/acme/theme", secret: fakeGitHubToken},
@@ -311,14 +314,19 @@ func TestBuildGroupRecipe_FailsClosed(t *testing.T) {
 						written[host] = value{text, ok}
 					}
 				}
-				// A secret is generated where it is the app's own and left
-				// out where a person set it by hand: never written as it is.
+				// A secret is generated where it is the app's own; where a
+				// person set it by hand it is written empty in the project's
+				// vault and left out of a service's, never generated: never
+				// written as it is.
 				for where, got := range written {
+					generated := strings.Contains(got.text, "<@generateRandomString(")
 					switch {
 					case tt.verbatim && got.text != tt.value:
 						t.Errorf("%s: %s's %s = %q, want it written as it is", tier.Title, where, tt.key, got.text)
-					case !tt.verbatim && got.written && !strings.Contains(got.text, "<@generateRandomString("):
-						t.Errorf("%s: %s's %s = %q, want it generated or left out", tier.Title, where, tt.key, got.text)
+					case tt.generated && (!got.written || !generated):
+						t.Errorf("%s: %s's %s = %q (written %t), want it generated", tier.Title, where, tt.key, got.text, got.written)
+					case !tt.verbatim && !tt.generated && got.written && (where != "project" || got.text != ""):
+						t.Errorf("%s: %s's %s = %q, want it written empty in the project and left out of a service, never generated", tier.Title, where, tt.key, got.text)
 					}
 				}
 			}
@@ -472,9 +480,15 @@ func TestGeneratedSecret_KeepsTheLength(t *testing.T) {
 // written, and a secret the app makes for itself as a generator written
 // sensitive, which a fresh environment simply generates anew. A value a
 // person set by hand — a vendor's key, an opaque ID, an admin's password —
-// no file carries and no random value replaces: it is left out of the vault
-// and named in the tier's header as what to set before the environment can
-// work.
+// no file carries and no random value replaces: it is written empty and
+// sensitive, and named in the tier's header as what to set before the
+// environment can work. So is a secret the project holds empty
+// (STRIPE_WEBHOOK_SECRET): an environment made from the tier holds none, as
+// HQ writes no empty secret, so it is set by a person too. An empty value
+// that is no secret (CACHE_KEY_PREFIX) is written plain whatever its name,
+// so nothing asks for it.
+// witness: internal/ops/bundle/group_env.go | if w != nil && w.project() { → if false {
+// witness: internal/ops/bundle/group_env.go | written = vaultValue{} → written = newVaultValue(env.Key, value, false)
 func TestBuildGroupRecipe_ProjectVariables(t *testing.T) {
 	t.Parallel()
 	in := groupInputsFixture()
@@ -482,6 +496,7 @@ func TestBuildGroupRecipe_ProjectVariables(t *testing.T) {
 		{Key: "APP_URL", Value: "https://app-${zeropsSubdomainHost}.prg1.zerops.app"},
 		{Key: "STORE_PUBLISHABLE_KEY", Value: "${api_CHANNEL_PUBLISHABLE_KEY}"},
 		{Key: "SUPERADMIN_EMAIL", Value: "admin@example.com"},
+		{Key: "CACHE_KEY_PREFIX", Value: ""},
 		{Key: "JWT_SECRET", Value: strings.Repeat("j", 48)},
 		{Key: "STRIPE_API_KEY", Value: "rk_" + "live_" + strings.Repeat("s", 22)},
 		{Key: "STRIPE_PRICE_PRO", Value: "price_" + "1Mq7Xz2Lb9Rt4Wv8Kd3Nc6Hs"},
@@ -506,13 +521,17 @@ func TestBuildGroupRecipe_ProjectVariables(t *testing.T) {
 				"APP_URL":               "https://app-${zeropsSubdomainHost}.prg1.zerops.app",
 				"STORE_PUBLISHABLE_KEY": "${api_CHANNEL_PUBLISHABLE_KEY}",
 				"SUPERADMIN_EMAIL":      "admin@example.com",
+				"CACHE_KEY_PREFIX":      "",
 				"JWT_SECRET":            "<@generateRandomString(<48>)>",
 				"STRIPE_WEBHOOK_SECRET": "",
+				"STRIPE_API_KEY":        "",
+				"STRIPE_PRICE_PRO":      "",
+				"SUPERADMIN_PASSWORD":   "",
 			}
 			if got := scalarMap(secrets); !maps.Equal(got, wantVault) {
 				t.Errorf("vault = %v, want %v", got, wantVault)
 			}
-			wantSensitive := []string{"JWT_SECRET", "STRIPE_WEBHOOK_SECRET"}
+			wantSensitive := []string{"JWT_SECRET", "STRIPE_API_KEY", "STRIPE_PRICE_PRO", "STRIPE_WEBHOOK_SECRET", "SUPERADMIN_PASSWORD"}
 			if got := sensitiveKeys(secrets); !slices.Equal(got, wantSensitive) {
 				t.Errorf("sensitive = %v, want %v", got, wantSensitive)
 			}
@@ -524,7 +543,7 @@ func TestBuildGroupRecipe_ProjectVariables(t *testing.T) {
 					t.Errorf("%s is written as it is, generated or empty, yet says %q", key, c)
 				}
 			}
-			want := `Set before this environment can work: STRIPE_API_KEY, STRIPE_PRICE_PRO and SUPERADMIN_PASSWORD in the project. A person set each by hand in the Mate "acme-mate-1"; a tier carries no such value and makes none up, so each is left out here.`
+			want := `Set before this environment can work: STRIPE_API_KEY, STRIPE_PRICE_PRO, STRIPE_WEBHOOK_SECRET and SUPERADMIN_PASSWORD in the project. Each is a secret of the Mate "acme-mate-1" that a tier carries no value of and makes none up: written empty in the project's vault, left out of a service's.`
 			if header := tierHeaderText(tier.ImportYAML); !strings.Contains(header, want) {
 				t.Errorf("header = %q, want it to say %q", header, want)
 			}
@@ -552,7 +571,7 @@ func tierHeaderText(body string) string {
 
 // A runtime's own variables go into its own vault: config as written, an
 // app's own secret generated and written sensitive, a value set by hand left
-// out (TestBuildGroupRecipe_HandSetValue_LeftOutAndNamed). Each half of the
+// out (TestBuildGroupRecipe_GSToSet_HandSetValueNamedAndNeverCarried). Each half of the
 // AI Agent tier carries its own half's; a group environment runs what the
 // stage half runs.
 func TestBuildGroupRecipe_ServiceVariables(t *testing.T) {

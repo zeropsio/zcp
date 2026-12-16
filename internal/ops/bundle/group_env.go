@@ -251,7 +251,8 @@ var recipeExternalShapes = []*regexp.Regexp{
 
 // recipeSecret decides one live variable: whether its value stays out of the
 // group repo, and whether a person set it by hand and sets it again — no
-// random value serving it, the tier leaves it out (groupVaultFields).
+// random value serving it, the tier leaves it for a person to set
+// (groupVaultFields).
 func recipeSecret(env ProjectEnvVar) (secret, setAgain bool) {
 	value := strings.TrimSpace(env.Value)
 	if isStrictWiring(value) {
@@ -389,10 +390,15 @@ func matchesAny(patterns []*regexp.Regexp, value string) bool {
 // and writes an address of the Mate's own project as the environment's own
 // and a group environment's own runtimes by their names (tierAddresses; nil
 // judges by recipeSecret and keeps every value as it is) — an app's own
-// secret generated, and a secret a person set by hand left out, told to w
-// (valueWriter.leaveOut) for the tier's header to name. Each value is
-// sensitive per newVaultValue, a generated secret counting as one. The
-// project's vault and each service's own carry the same shape.
+// secret generated, and a secret no tier carries told to w (valueWriter.toSet)
+// for the tier's header to name: one a person set by hand, the project's
+// written empty and sensitive, so whatever makes an environment from the
+// tier knows its key is to be set, a service's left out; and the project's
+// secret held empty, written so too. A value judged no secret is never
+// written `{value: "", sensitive: true}`: empty, it is written plain. Each
+// other value is sensitive per newVaultValue, a generated secret counting as
+// one. The project's vault and
+// each service's own carry the same shape.
 func groupVaultFields(envs []ProjectEnvVar, w valueWriter) []yamlField {
 	sorted := append([]ProjectEnvVar(nil), envs...)
 	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Key < sorted[j].Key })
@@ -408,26 +414,44 @@ func groupVaultFields(envs []ProjectEnvVar, w valueWriter) []yamlField {
 			if w != nil {
 				value = w.write(env.Key, value)
 			}
-			fields = append(fields, yamlField{key: env.Key, value: newVaultValue(env.Key, value, false)})
+			written := newVaultValue(env.Key, value, false)
+			// An empty value judged no secret is written plain whatever its
+			// name: written sensitive, it would read as one to set.
+			if value == "" {
+				written = vaultValue{}
+			}
+			fields = append(fields, yamlField{key: env.Key, value: written})
 		case setAgain:
-			if w != nil {
-				w.leaveOut(env.Key)
+			if w == nil {
+				continue
+			}
+			w.toSet(env.Key)
+			if w.project() {
+				fields = append(fields, yamlField{key: env.Key, value: vaultValue{value: "", sensitive: true}})
 			}
 		default:
-			fields = append(fields, yamlField{key: env.Key, value: newVaultValue(env.Key, generatedSecret(env.Value), true)})
+			generated := generatedSecret(env.Value)
+			if generated == "" {
+				if w != nil && w.project() {
+					w.toSet(env.Key)
+				}
+				fields = append(fields, yamlField{key: env.Key, value: vaultValue{value: "", sensitive: true}})
+				continue
+			}
+			fields = append(fields, yamlField{key: env.Key, value: newVaultValue(env.Key, generated, true)})
 		}
 	}
 	return fields
 }
 
-// unsetValue is a value a tier leaves out for a person to set before the
+// unsetValue is a value a tier leaves for a person to set before the
 // environment can work: the variable's owner — `runtime "atlas"`, "" for the
 // project — the hostname the tier runs that service under ("" for the
 // project) and its key.
 type unsetValue struct{ owner, host, key string }
 
-// unsetParagraph is what a tier's header says of the values it leaves out
-// (unsetValue), "" for none: each key, the project's first and then each
+// unsetParagraph is what a tier's header says of the values it leaves for a
+// person to set (unsetValue), "" for none: each key, the project's first and then each
 // service's in the order the tier writes them, and why no file carries it.
 func unsetParagraph(unset []unsetValue, mate string) string {
 	if len(unset) == 0 {
@@ -450,21 +474,22 @@ func unsetParagraph(unset []unsetValue, mate string) string {
 		}
 		places = append(places, joinAnd(keys[owner])+" in "+where)
 	}
-	return fmt.Sprintf("Set before this environment can work: %s. A person set each by hand in the Mate %q; a tier carries no such value and makes none up, so each is left out here.",
+	return fmt.Sprintf("Set before this environment can work: %s. Each is a secret of the Mate %q that a tier carries no value of and makes none up: written empty in the project's vault, left out of a service's.",
 		strings.Join(places, "; "), mate)
 }
 
 // UnsetStep is the step a pass names of the values a tier leaves for a
 // person to set (recipe.Tier.ToSet) that its environment does not hold yet
-// (held: the environment's keys by hostname, "" for the project's; nil when
-// nothing was read, which keeps every value), "" when none is left: the
+// (held: the environment's keys by hostname, "" for the project's, matched
+// case aside as the platform compares keys; nil when nothing was read, which
+// keeps every value), "" when none is left: the
 // tier's header says them to whoever creates the environment, the agent asks
 // for each once the application lists it. mate names the Mate they were set
 // by hand in.
 func UnsetStep(tier recipe.Tier, mate string, held map[string][]string) string {
 	var unset []unsetValue
 	for _, u := range tier.ToSet {
-		if !slices.Contains(held[u.Host], u.Key) {
+		if !slices.ContainsFunc(held[u.Host], func(key string) bool { return strings.EqualFold(key, u.Key) }) {
 			unset = append(unset, unsetValue{owner: u.Owner, host: u.Host, key: u.Key})
 		}
 	}

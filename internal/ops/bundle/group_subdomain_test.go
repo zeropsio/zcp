@@ -379,8 +379,8 @@ func TestBuildGroupRecipe_MateAddress_WrittenAsTheEnvironmentsReference(t *testi
 }
 
 // TestBuildGroupRecipe_MateAddress_SensitiveNeverRewrittenOrSaid: a value the
-// platform flags sensitive was set by hand and is left out of every tier
-// (TestBuildGroupRecipe_HandSetValue_LeftOutAndNamed); its address is
+// platform flags sensitive was set by hand and no tier carries its value
+// (TestBuildGroupRecipe_GSToSet_HandSetValueNamedAndNeverCarried); its address is
 // neither rewritten nor printed, in a tier or in a warning.
 func TestBuildGroupRecipe_MateAddress_SensitiveNeverRewrittenOrSaid(t *testing.T) {
 	t.Parallel()

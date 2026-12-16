@@ -102,7 +102,8 @@ services:
     type: swarm@1
 `
 
-// witness: internal/ops/import_tier.go | if key == "" || seen[key] || has(key) { → if key == "" || seen[key] {
+// witness: internal/ops/import_tier.go | if key == "" || seen[strings.ToUpper(key)] || has(key) { → if key == "" || seen[strings.ToUpper(key)] {
+// witness: internal/ops/import_tier.go | held[strings.ToUpper(v.Key)] = true → held[v.Key] = true
 func TestTierProjectVariables_IMTierVars_TheProjectGetsOnlyWhatItLacks(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().WithProjectEnv([]platform.ProjectEnvVar{
@@ -133,9 +134,34 @@ func TestTierProjectVariables_IMTierVars_TheProjectGetsOnlyWhatItLacks(t *testin
 		t.Errorf("SHOP_SECRET = %+v, want a generated 24-character secret, marked sensitive", c)
 	}
 	none, err := AddTierProjectVariables(context.Background(), platform.NewMock().WithProjectEnv([]platform.ProjectEnvVar{
-		{Key: "API_URL"}, {Key: "SHOP_SECRET"}, {Key: "APP_KEY"}, {Key: "CART_TTL"},
+		{Key: "API_URL"}, {Key: "shop_secret"}, {Key: "App_Key"}, {Key: "CART_TTL"},
 	}), "proj-1", tierWithVariables)
 	if err != nil || len(none) != 0 {
-		t.Errorf("a project holding every variable got %v (%v), want nothing added", none, err)
+		t.Errorf("a project holding every variable, some cased its own way, got %v (%v), want nothing added", none, err)
+	}
+}
+
+// witness: internal/ops/import_tier.go | if item.value == "" && item.sensitive != nil && *item.sensitive { → if false {
+func TestTierProjectVariables_IMTierEmpty_AnEmptySecretIsNotAdded(t *testing.T) {
+	t.Parallel()
+	tier := `project:
+  name: shop
+  envVariables:
+    STRIPE_KEY: {value: "", sensitive: true}
+  envSecrets:
+    SMTP_PASSWORD: ""
+    stripe_key: given
+  vault:
+    LABEL: ""
+    SENDGRID_API_KEY: {value: "", sensitive: true}
+    SMTP_PASSWORD: given
+services: []
+`
+	pairs, flags, err := TierProjectVariablesToAdd(tier, func(string) bool { return false })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"LABEL="}; !slices.Equal(pairs, want) || len(flags) != 0 {
+		t.Errorf("added %v %v, want %v alone: an empty secret is a person's to set, in the field HQ reads first", pairs, flags, want)
 	}
 }

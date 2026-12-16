@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/hq/hqtest"
+	"github.com/zeropsio/zcp/internal/ops/bundle"
 	"github.com/zeropsio/zcp/internal/recipe"
 	"github.com/zeropsio/zcp/internal/runtime"
 )
@@ -16,7 +17,7 @@ import (
 // Small Production's step asks for SMTP_PASSWORD alone; HQ reads none of
 // stage's keys, so Stage's step keeps every value; a tier whose values are
 // all held asks for nothing.
-// witness: internal/ops/bundle/group_env.go | if !slices.Contains(held[u.Host], u.Key) { → if true {
+// witness: internal/ops/bundle/group_env.go | if !slices.ContainsFunc(held[u.Host], func(key string) bool { return strings.EqualFold(key, u.Key) }) { → if true {
 func TestRecipeToSetSteps_RPToSet_AsksOnlyForWhatTheEnvironmentLacks(t *testing.T) {
 	// non-parallel: the Mate's identity and profile are the process environment.
 	fake, asked := appObserveHQ(t)
@@ -47,5 +48,14 @@ func TestRecipeToSetSteps_RPToSet_AsksOnlyForWhatTheEnvironmentLacks(t *testing.
 	}
 	if got := asked(); !slices.Equal(got, []string{"environments", "variables P_STAGE", "variables P_PROD", "environments", "variables P_PROD"}) {
 		t.Errorf("observations = %v, want the environments once and each environment's keys once per pass", got)
+	}
+}
+
+// witness: internal/ops/bundle/group_env.go | return strings.EqualFold(key, u.Key) → return key == u.Key
+func TestRecipeToSetSteps_RPToSetCase_AHeldKeyMatchesCaseAside(t *testing.T) {
+	t.Parallel()
+	tier := recipe.Tier{Index: 4, Title: "Small Production", ToSet: []recipe.Unset{{Key: "SMTP_PASSWORD"}}}
+	if got := bundle.UnsetStep(tier, "shop - Ana", map[string][]string{"": {"smtp_password"}}); got != "" {
+		t.Errorf("step = %q, want none: production holds the key, cased its own way", got)
 	}
 }
