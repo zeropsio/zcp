@@ -236,8 +236,10 @@ func TestGroupRecipeEdit_Refusals(t *testing.T) {
 		{name: "HQ's mate/ namespace", branch: "mate/" + labMate + "/2", title: "Lean production", want: "mate/"},
 		{name: "a tag", branch: "refs/tags/v1", title: "Lean production", want: "refs/tags/v1"},
 		{name: "zcp's additive title", branch: "recipe/lean", title: hq.RecipeProposalTitle, want: "zcp"},
-		{name: "zcp's scale title", branch: "recipe/lean", title: "Mate: db's scale in the group recipe", want: "zcp"},
-		{name: "zcp's part title", branch: "recipe/lean", title: "Mate: api in the group recipe", want: "zcp"},
+		{name: "zcp's scale title", branch: "recipe/lean", title: "Update db's size in the app's environments", want: "zcp"},
+		{name: "zcp's scale title before person words", branch: "recipe/lean", title: "Mate: db's scale in the group recipe", want: "zcp"},
+		{name: "zcp's part title", branch: "recipe/lean", title: "Update api and web in the app's environments", want: "zcp"},
+		{name: "zcp's part title before person words", branch: "recipe/lean", title: "Mate: api in the group recipe", want: "zcp"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

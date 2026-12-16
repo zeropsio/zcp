@@ -67,7 +67,7 @@ func TestGroupRecipeService_ManagedAdded_ProposedIntoEveryTierLackingIt(t *testi
 	if answer == nil || answer.Change != 2 || len(answer.Tiers) != 3 {
 		t.Fatalf("service=cache = %s, want change #2 adding it to three tiers", text)
 	}
-	if change := lab.hq.changeIn(hq.RecipeRepo, 2); change == nil || change.Title != "Mate: cache in the group recipe" {
+	if change := lab.hq.changeIn(hq.RecipeRepo, 2); change == nil || change.Title != "Update cache in the app's environments" {
 		t.Fatalf("change #2 = %+v", change)
 	}
 	if !strings.Contains(answer.Message, "Merging it imports cache into every stage or production environment made from the tiers it changes.") ||

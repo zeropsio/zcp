@@ -15,9 +15,10 @@ import (
 // the name is reserved for it.
 const RecipeRepo = "group"
 
-// RecipeProposalTitle is the exact title of a Mate's recipe proposal: zcp
-// writes it, the client knows a proposal by it.
-const RecipeProposalTitle = "Mate: the group's import files"
+// RecipeProposalTitle is the exact title of a Mate's recipe proposal of the
+// tiers main lacks, in the person's words: HQ shows a setup change by its
+// own title, and zcp knows its proposal by it.
+const RecipeProposalTitle = "Set up the app's environments"
 
 // The tiers, by the name HQ answers them by: a Mate's, a stage's, a
 // production's.

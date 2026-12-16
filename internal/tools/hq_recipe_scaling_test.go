@@ -40,7 +40,7 @@ func (u unreadService) GetService(ctx context.Context, id string) (*platform.Ser
 }
 
 // scalingTitle is the title of the Mate's scaling proposal for search.
-const scalingTitle = "Mate: search's scale in the group recipe"
+const scalingTitle = "Update search's size in the app's environments"
 
 // newScalingLab is the recipe lab whose group's first recipe, written from
 // a search at 1 GB, landed on main: the floor wrote it at 2 GB with a 0.5 GB

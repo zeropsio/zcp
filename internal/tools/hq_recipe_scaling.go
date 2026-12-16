@@ -33,7 +33,7 @@ import (
 
 // recipeScalingTitle is the title of a scaling proposal's change.
 func recipeScalingTitle(host string) string {
-	return "Mate: " + host + "'s scale in the group recipe"
+	return "Update " + host + "'s size in the app's environments"
 }
 
 // recipeScalingTier is one tier file on main that names a scaling

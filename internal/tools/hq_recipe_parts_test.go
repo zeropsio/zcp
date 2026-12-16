@@ -127,7 +127,7 @@ func TestGroupRecipeService_AddThenRemovePart_OnlyThatService(t *testing.T) {
 	if !strings.Contains(text, "HQ lands the change on main by itself") || strings.Contains(text, "reviews and merges") {
 		t.Errorf("service=workerstage = %s, want it to say HQ lands the change by itself unless it changes an environment", text)
 	}
-	if change := lab.hq.changeIn(hq.RecipeRepo, 2); change == nil || change.Title != "Mate: workerstage in the group recipe" {
+	if change := lab.hq.changeIn(hq.RecipeRepo, 2); change == nil || change.Title != "Update workerstage in the app's environments" {
 		t.Fatalf("change #2 = %+v", change)
 	}
 	added := lab.hq.recipeFiles(recipeBranch(2))

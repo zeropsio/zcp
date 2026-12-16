@@ -34,21 +34,29 @@ import (
 // in a repository the tiers carry or a new one, is the pass's own to propose
 // (recipeNewPartsTurn).
 
-// recipeServiceTitle is the title of a part's proposal; hosts joined by
-// ", " title the pass's proposal of several new parts (recipeNewPartsTurn).
-func recipeServiceTitle(host string) string {
-	return "Mate: " + host + " in the group recipe"
+// recipeServiceTitle is the title of a part's proposal, in the person's
+// words: the parts by their names, the last joined by " and "; several title
+// the pass's proposal of several new parts (recipeNewPartsTurn).
+func recipeServiceTitle(hosts ...string) string {
+	named := strings.Join(hosts, ", ")
+	if len(hosts) > 1 {
+		named = strings.Join(hosts[:len(hosts)-1], ", ") + " and " + hosts[len(hosts)-1]
+	}
+	return "Update " + named + " in the app's environments"
 }
 
 // recipeTitleHosts are the hosts a part's or a managed service's proposal
 // title names, none for any other title.
 func recipeTitleHosts(title string) []string {
-	rest, ok := strings.CutPrefix(title, "Mate: ")
+	rest, ok := strings.CutPrefix(title, "Update ")
 	if !ok {
 		return nil
 	}
-	if rest, ok = strings.CutSuffix(rest, " in the group recipe"); !ok {
+	if rest, ok = strings.CutSuffix(rest, " in the app's environments"); !ok {
 		return nil
+	}
+	if before, last, several := strings.Cut(rest, " and "); several {
+		rest = before + ", " + last
 	}
 	hosts := strings.Split(rest, ", ")
 	for _, host := range hosts {
@@ -503,7 +511,7 @@ func handleGroupRecipeService(
 		tiers = t.plan(parts)
 	}
 	written, err := writeRecipeChange(ctx, comp, openRecipeChange(comp.state), title,
-		"recipe: "+host+" in the group recipe, from "+comp.inputs.MateProjectName, recipeTierBodies(tiers))
+		recipeServiceTitle(host)+", from "+comp.inputs.MateProjectName, recipeTierBodies(tiers))
 	if err != nil {
 		return serviceProposalFailed(err), nil, nil
 	}
@@ -601,8 +609,8 @@ func recipeNewPartsTurn(ctx context.Context, comp groupRecipeComposition) (line 
 	}
 	named := strings.Join(hosts, ", ")
 	tiers := t.plan(proposed)
-	written, err := writeRecipeChange(ctx, comp, openRecipeChange(comp.state), recipeServiceTitle(named),
-		"recipe: "+named+" in the group recipe, from "+comp.inputs.MateProjectName, recipeTierBodies(tiers))
+	written, err := writeRecipeChange(ctx, comp, openRecipeChange(comp.state), recipeServiceTitle(hosts...),
+		recipeServiceTitle(hosts...)+", from "+comp.inputs.MateProjectName, recipeTierBodies(tiers))
 	if err != nil {
 		return "", &recipeNewParts{Hosts: hosts}, err
 	}
