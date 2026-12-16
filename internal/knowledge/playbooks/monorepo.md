@@ -134,8 +134,14 @@ name. A repo whose `appstage` deploys `setup: prod` gains a `worker` part as
 
 ## 5. Cross-part URLs
 
-A part never hardcodes another part's URL. Define the URL as a project variable
-built on `${zeropsSubdomainHost}` and read that variable at build or run time. A
+A part never hardcodes another part's URL, in its code or in zerops.yaml. One
+zerops.yaml serves every environment, and a part runs as `apistage` here and as
+`api` in Stage and production. Keep each address in a variable of the service or
+the project (`zerops_env`), written with this project's names — `http://apistage:9000`
+inside, `https://apistage-${zeropsSubdomainHost}-9000.prg1.zerops.app` from a
+browser — and read that variable at build or run time: zcp renames it for each
+environment when it composes Stage and production. A project variable reaches every
+runtime as it is: `API_URL: ${API_URL}` in zerops.yaml gives the app the literal text. A
 `${<service>_zeropsSubdomain}` reference in a project variable resolves only in a
 container started after that service was deployed; one started earlier reads it
 literally until it restarts. The `${zeropsSubdomainHost}` form has no such order.
