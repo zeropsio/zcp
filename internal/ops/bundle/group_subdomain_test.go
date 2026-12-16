@@ -10,7 +10,7 @@ import (
 )
 
 // atlasServerZeropsYAML is atlas's zerops.yaml as its repository holds it: the
-// dev loop and the app each serve HTTP on 5195, the cloud agent on no port.
+// dev loop and the app each serve HTTP on 5173, the cloud agent on no port.
 const atlasServerZeropsYAML = `zerops:
   - setup: dev
     build:
@@ -18,7 +18,7 @@ const atlasServerZeropsYAML = `zerops:
     run:
       base: ubuntu/nodejs@24
       ports:
-        - port: 5195
+        - port: 5173
           httpSupport: true
       start: zcp-devsup run
   - setup: prod
@@ -27,7 +27,7 @@ const atlasServerZeropsYAML = `zerops:
     run:
       base: ubuntu/nodejs@24
       ports:
-        - port: 5195
+        - port: 5173
           httpSupport: true
       envVariables:
         DATABASE_URL: ${db_connectionString}/${db_dbName}
@@ -45,14 +45,14 @@ const atlasServerZeropsYAML = `zerops:
 `
 
 // atlasBothHTTPPorts are the app's run.ports as atlas's prod setup declares
-// them since it gained its second HTTP port (2026-10-29): 5195 and 5196.
-const atlasBothHTTPPorts = "      ports:\n        - port: 5195\n          httpSupport: true\n        - port: 5196\n          httpSupport: true\n"
+// them since it gained its second HTTP port (2026-10-29): 5173 and 5174.
+const atlasBothHTTPPorts = "      ports:\n        - port: 5173\n          httpSupport: true\n        - port: 5174\n          httpSupport: true\n"
 
 // atlasAppPortsYAML is atlas's zerops.yaml with ports — run.ports as YAML
 // lines, "" for none — in place of the app's one HTTP port.
 func atlasAppPortsYAML(t *testing.T, ports string) string {
 	t.Helper()
-	const declared = "      ports:\n        - port: 5195\n          httpSupport: true\n      envVariables:\n        DATABASE_URL"
+	const declared = "      ports:\n        - port: 5173\n          httpSupport: true\n      envVariables:\n        DATABASE_URL"
 	if !strings.Contains(atlasServerZeropsYAML, declared) {
 		t.Fatal("the app's setup declares no port to replace")
 	}
@@ -65,12 +65,12 @@ func atlasAppPortsYAML(t *testing.T, ports string) string {
 // ${zeropsSubdomain}, and agentrunner, the owner's cloud agent, whose
 // ATLAS_SERVER is the stage's public address written out — beside the agent's
 // home, the database and the object storage. The Mate's project's subdomain
-// label is 3901.
+// label is 4ae2.
 func atlasChangeTwoInputs() GroupRecipeInputs {
 	return GroupRecipeInputs{
 		Name:              "atlas-studio",
 		MateProjectName:   "atlas.studio - Ada",
-		MateSubdomainHost: "3901.prg1.zerops.app",
+		MateSubdomainHost: "4ae2.prg1.zerops.app",
 		Runtimes: []GroupRuntime{{
 			DevHostname:      "atlasdev",
 			ServiceType:      "ubuntu/nodejs@24",
@@ -78,13 +78,13 @@ func atlasChangeTwoInputs() GroupRecipeInputs {
 			SetupName:        "dev",
 			ZeropsYAMLBody:   atlasServerZeropsYAML,
 			SubdomainEnabled: true,
-			ServiceEnvs:      []ProjectEnvVar{{Key: "ATLAS_PUBLIC_URL", Value: "https://atlasdev-3901-5195.prg1.zerops.app"}},
+			ServiceEnvs:      []ProjectEnvVar{{Key: "ATLAS_PUBLIC_URL", Value: "https://atlasdev-4ae2-5173.prg1.zerops.app"}},
 			Stages: []GroupStage{
 				{Hostname: "atlasstage", SetupName: "prod", ServiceType: "ubuntu/nodejs@24", SubdomainEnabled: true,
 					ServiceEnvs: []ProjectEnvVar{{Key: "ATLAS_PUBLIC_URL", Value: "${zeropsSubdomain}"}}},
 				{Hostname: "agentrunner", SetupName: "agentrunner", ServiceType: "ubuntu/nodejs@24",
 					ServiceEnvs: []ProjectEnvVar{
-						{Key: "ATLAS_SERVER", Value: "https://atlasstage-3901-5195.prg1.zerops.app"},
+						{Key: "ATLAS_SERVER", Value: "https://atlasstage-4ae2-5173.prg1.zerops.app"},
 						{Key: "ATLAS_AGENT_LINK_CODE", Value: "Zp4mQ8rT2vX9", Sensitive: true},
 					}},
 			},
@@ -114,10 +114,10 @@ func tierVaultValue(t *testing.T, body, host, key string) (string, bool) {
 // TestBuildGroupRecipe_FlipServer_NamesTheEnvironmentsOwnStage is atlas.studio's
 // group change #2 and what came after it: agentrunner's ATLAS_SERVER, the
 // Mate's stage's public address written out, came out in Stage and Small
-// Production renamed to https://atlas-3901-5195.prg1.zerops.app — a host that
+// Production renamed to https://atlas-4ae2-5173.prg1.zerops.app — a host that
 // exists nowhere, and even with the right name it would point back into the
 // Mate's project. A person set it by hand to ${atlas_zeropsSubdomain}; then
-// atlas's prod setup gained a second HTTP port, 5196, the reference resolved
+// atlas's prod setup gained a second HTTP port, 5174, the reference resolved
 // to two lines, one address per port, and the app refused to start
 // (2026-10-29). Every tier now writes the address with the project's own
 // subdomain label, which exists from the project's creation — on the group
@@ -128,6 +128,7 @@ func tierVaultValue(t *testing.T, body, host, key string) (string, bool) {
 // person set to its own ${zeropsSubdomain}, stays as written, and the pass
 // says it holds an address for each of the two ports. No tier names the
 // Mate's own project.
+// witness: internal/ops/bundle/group_subdomain.go | const subdomainHostReference = "${zeropsSubdomainHost}" → const subdomainHostReference = "${zeropsSubdomain}"
 func TestBuildGroupRecipe_FlipServer_NamesTheEnvironmentsOwnStage(t *testing.T) {
 	t.Parallel()
 	inputs := atlasChangeTwoInputs()
@@ -139,9 +140,9 @@ func TestBuildGroupRecipe_FlipServer_NamesTheEnvironmentsOwnStage(t *testing.T) 
 	tests := []struct {
 		tier, app, server string
 	}{
-		{tier: "AI Agent", app: "atlasstage", server: "https://atlasstage-${zeropsSubdomainHost}-5195.prg1.zerops.app"},
-		{tier: "Stage", app: "atlas", server: "https://atlas-${zeropsSubdomainHost}-5195.prg1.zerops.app"},
-		{tier: "Small Production", app: "atlas", server: "https://atlas-${zeropsSubdomainHost}-5195.prg1.zerops.app"},
+		{tier: "AI Agent", app: "atlasstage", server: "https://atlasstage-${zeropsSubdomainHost}-5173.prg1.zerops.app"},
+		{tier: "Stage", app: "atlas", server: "https://atlas-${zeropsSubdomainHost}-5173.prg1.zerops.app"},
+		{tier: "Small Production", app: "atlas", server: "https://atlas-${zeropsSubdomainHost}-5173.prg1.zerops.app"},
 	}
 	for _, tt := range tests {
 		body := tierBody(t, layout.Tiers, tt.tier)
@@ -152,12 +153,12 @@ func TestBuildGroupRecipe_FlipServer_NamesTheEnvironmentsOwnStage(t *testing.T) 
 			t.Errorf("tier %q: %s ATLAS_PUBLIC_URL = %q, want ${zeropsSubdomain} as written", tt.tier, tt.app, got)
 		}
 		if tt.tier == "AI Agent" {
-			const own = "https://atlasdev-${zeropsSubdomainHost}-5195.prg1.zerops.app"
+			const own = "https://atlasdev-${zeropsSubdomainHost}-5173.prg1.zerops.app"
 			if got, _ := tierVaultValue(t, body, "atlasdev", "ATLAS_PUBLIC_URL"); got != own {
 				t.Errorf("tier %q: atlasdev ATLAS_PUBLIC_URL = %q, want %q", tt.tier, got, own)
 			}
 		}
-		if strings.Contains(body, "-3901") {
+		if strings.Contains(body, "-4ae2") {
 			t.Errorf("tier %q names an address of the Mate's own project:\n%s", tt.tier, body)
 		}
 	}
@@ -166,7 +167,7 @@ func TestBuildGroupRecipe_FlipServer_NamesTheEnvironmentsOwnStage(t *testing.T) 
 			t.Errorf("an address written in every tier is warned of: %s", w)
 		}
 	}
-	said := []string{"ATLAS_PUBLIC_URL", "${zeropsSubdomain}", "5195 and 5196", "one per line", "https://atlas-${zeropsSubdomainHost}-<port>.prg1.zerops.app", "Stage and Small Production"}
+	said := []string{"ATLAS_PUBLIC_URL", "${zeropsSubdomain}", "5173 and 5174", "one per line", "https://atlas-${zeropsSubdomainHost}-<port>.prg1.zerops.app", "Stage and Small Production"}
 	if !slices.ContainsFunc(warnings, func(w string) bool {
 		return !slices.ContainsFunc(said, func(want string) bool { return !strings.Contains(w, want) })
 	}) {
@@ -195,7 +196,7 @@ func TestBuildGroupRecipe_FlipServer_NamesTheEnvironmentsOwnStage(t *testing.T) 
 // neither is renamed.
 func TestBuildGroupRecipe_MateAddress_WrittenAsTheEnvironmentsReference(t *testing.T) {
 	t.Parallel()
-	const stageAddress = "https://atlasstage-3901-5195.prg1.zerops.app"
+	const stageAddress = "https://atlasstage-4ae2-5173.prg1.zerops.app"
 	server := func(value string) func(*GroupRecipeInputs) {
 		return func(in *GroupRecipeInputs) { in.Runtimes[0].Stages[1].ServiceEnvs[0].Value = value }
 	}
@@ -225,8 +226,8 @@ func TestBuildGroupRecipe_MateAddress_WrittenAsTheEnvironmentsReference(t *testi
 			name:      "the path and the query after the address kept",
 			edit:      server(stageAddress + "/api/v1?region=eu"),
 			agentHost: "agentrunner", groupHost: "agentrunner", key: "ATLAS_SERVER",
-			agentWant: "https://atlasstage-${zeropsSubdomainHost}-5195.prg1.zerops.app/api/v1?region=eu",
-			groupWant: "https://atlas-${zeropsSubdomainHost}-5195.prg1.zerops.app/api/v1?region=eu",
+			agentWant: "https://atlasstage-${zeropsSubdomainHost}-5173.prg1.zerops.app/api/v1?region=eu",
+			groupWant: "https://atlas-${zeropsSubdomainHost}-5173.prg1.zerops.app/api/v1?region=eu",
 			unsaid:    []string{"ATLAS_SERVER"},
 		},
 		{
@@ -236,11 +237,11 @@ func TestBuildGroupRecipe_MateAddress_WrittenAsTheEnvironmentsReference(t *testi
 			name: "the usual label, a letter among its digits",
 			edit: func(in *GroupRecipeInputs) {
 				in.MateSubdomainHost = "1df2.prg1.zerops.app"
-				in.Runtimes[0].Stages[1].ServiceEnvs[0].Value = "https://atlasstage-1df2-5195.prg1.zerops.app"
+				in.Runtimes[0].Stages[1].ServiceEnvs[0].Value = "https://atlasstage-1df2-5173.prg1.zerops.app"
 			},
 			agentHost: "agentrunner", groupHost: "agentrunner", key: "ATLAS_SERVER",
-			agentWant: "https://atlasstage-${zeropsSubdomainHost}-5195.prg1.zerops.app",
-			groupWant: "https://atlas-${zeropsSubdomainHost}-5195.prg1.zerops.app",
+			agentWant: "https://atlasstage-${zeropsSubdomainHost}-5173.prg1.zerops.app",
+			groupWant: "https://atlas-${zeropsSubdomainHost}-5173.prg1.zerops.app",
 			unsaid:    []string{"ATLAS_SERVER"},
 		},
 		{
@@ -249,13 +250,13 @@ func TestBuildGroupRecipe_MateAddress_WrittenAsTheEnvironmentsReference(t *testi
 				in.Runtimes[0].Stages[0].ServiceEnvs[0].Value = stageAddress + "/"
 			},
 			agentHost: "atlasstage", groupHost: "atlas", key: "ATLAS_PUBLIC_URL",
-			agentWant: "https://atlasstage-${zeropsSubdomainHost}-5195.prg1.zerops.app/",
-			groupWant: "https://atlas-${zeropsSubdomainHost}-5195.prg1.zerops.app/",
+			agentWant: "https://atlasstage-${zeropsSubdomainHost}-5173.prg1.zerops.app/",
+			groupWant: "https://atlas-${zeropsSubdomainHost}-5173.prg1.zerops.app/",
 			unsaid:    []string{"ATLAS_PUBLIC_URL"},
 		},
 		{
 			name:      "an address naming no port: the setup's HTTP port 80",
-			edit:      both(appPorts("      ports:\n        - port: 80\n          httpSupport: true\n"), server("https://atlasstage-3901.prg1.zerops.app/health")),
+			edit:      both(appPorts("      ports:\n        - port: 80\n          httpSupport: true\n"), server("https://atlasstage-4ae2.prg1.zerops.app/health")),
 			agentHost: "agentrunner", groupHost: "agentrunner", key: "ATLAS_SERVER",
 			agentWant: "https://atlasstage-${zeropsSubdomainHost}.prg1.zerops.app/health",
 			groupWant: "https://atlas-${zeropsSubdomainHost}.prg1.zerops.app/health",
@@ -265,37 +266,37 @@ func TestBuildGroupRecipe_MateAddress_WrittenAsTheEnvironmentsReference(t *testi
 			name:      "several HTTP ports, the address's among them",
 			edit:      appPorts(atlasBothHTTPPorts),
 			agentHost: "agentrunner", groupHost: "agentrunner", key: "ATLAS_SERVER",
-			agentWant: "https://atlasstage-${zeropsSubdomainHost}-5195.prg1.zerops.app",
-			groupWant: "https://atlas-${zeropsSubdomainHost}-5195.prg1.zerops.app",
+			agentWant: "https://atlasstage-${zeropsSubdomainHost}-5173.prg1.zerops.app",
+			groupWant: "https://atlas-${zeropsSubdomainHost}-5173.prg1.zerops.app",
 			unsaid:    []string{"ATLAS_SERVER"},
 		},
 		{
 			name:      "several HTTP ports, none the address names",
-			edit:      appPorts("      ports:\n        - port: 3000\n          httpSupport: true\n        - port: 5196\n          httpSupport: true\n"),
+			edit:      appPorts("      ports:\n        - port: 3000\n          httpSupport: true\n        - port: 5174\n          httpSupport: true\n"),
 			agentHost: "agentrunner", groupHost: "agentrunner", key: "ATLAS_SERVER",
 			agentWant: stageAddress, groupWant: stageAddress,
-			said: []string{"ATLAS_SERVER", "atlasstage-3901-5195.prg1.zerops.app", "3000 and 5196", "not 5195", "Stage and Small Production"},
+			said: []string{"ATLAS_SERVER", "atlasstage-4ae2-5173.prg1.zerops.app", "3000 and 5174", "not 5173", "Stage and Small Production"},
 		},
 		{
 			name:      "one HTTP port, not the one the address names",
-			edit:      appPorts("      ports:\n        - port: 3000\n          httpSupport: true\n        - port: 5195\n"),
+			edit:      appPorts("      ports:\n        - port: 3000\n          httpSupport: true\n        - port: 5173\n"),
 			agentHost: "agentrunner", groupHost: "agentrunner", key: "ATLAS_SERVER",
 			agentWant: stageAddress, groupWant: stageAddress,
-			said: []string{"ATLAS_SERVER", "atlasstage-3901-5195.prg1.zerops.app", "3000"},
+			said: []string{"ATLAS_SERVER", "atlasstage-4ae2-5173.prg1.zerops.app", "3000"},
 		},
 		{
 			name:      "no port declared",
 			edit:      appPorts(""),
 			agentHost: "agentrunner", groupHost: "agentrunner", key: "ATLAS_SERVER",
 			agentWant: stageAddress, groupWant: stageAddress,
-			said: []string{"ATLAS_SERVER", "atlasstage-3901-5195.prg1.zerops.app"},
+			said: []string{"ATLAS_SERVER", "atlasstage-4ae2-5173.prg1.zerops.app"},
 		},
 		{
 			name:      "a bare host, which the rewrite does not write",
-			edit:      server("atlasstage-3901-5195.prg1.zerops.app"),
+			edit:      server("atlasstage-4ae2-5173.prg1.zerops.app"),
 			agentHost: "agentrunner", groupHost: "agentrunner", key: "ATLAS_SERVER",
-			agentWant: "atlasstage-3901-5195.prg1.zerops.app", groupWant: "atlasstage-3901-5195.prg1.zerops.app",
-			said: []string{"ATLAS_SERVER", "atlasstage-3901-5195.prg1.zerops.app"},
+			agentWant: "atlasstage-4ae2-5173.prg1.zerops.app", groupWant: "atlasstage-4ae2-5173.prg1.zerops.app",
+			said: []string{"ATLAS_SERVER", "atlasstage-4ae2-5173.prg1.zerops.app"},
 		},
 		{
 			name: "a project variable, which needs no service before another",
@@ -303,8 +304,8 @@ func TestBuildGroupRecipe_MateAddress_WrittenAsTheEnvironmentsReference(t *testi
 				in.ProjectEnvs = []ProjectEnvVar{{Key: "APP_URL", Value: stageAddress}}
 			},
 			key:       "APP_URL",
-			agentWant: "https://atlasstage-${zeropsSubdomainHost}-5195.prg1.zerops.app",
-			groupWant: "https://atlas-${zeropsSubdomainHost}-5195.prg1.zerops.app",
+			agentWant: "https://atlasstage-${zeropsSubdomainHost}-5173.prg1.zerops.app",
+			groupWant: "https://atlas-${zeropsSubdomainHost}-5173.prg1.zerops.app",
 			unsaid:    []string{"APP_URL"},
 		},
 		{
@@ -312,7 +313,7 @@ func TestBuildGroupRecipe_MateAddress_WrittenAsTheEnvironmentsReference(t *testi
 			edit:      both(appPorts(atlasBothHTTPPorts), server("${atlasstage_zeropsSubdomain}")),
 			agentHost: "agentrunner", groupHost: "agentrunner", key: "ATLAS_SERVER",
 			agentWant: "${atlasstage_zeropsSubdomain}", groupWant: "${atlas_zeropsSubdomain}",
-			said: []string{"ATLAS_SERVER", "${atlas_zeropsSubdomain}", "5195 and 5196", "one per line", "https://atlas-${zeropsSubdomainHost}-<port>.prg1.zerops.app", "Stage and Small Production"},
+			said: []string{"ATLAS_SERVER", "${atlas_zeropsSubdomain}", "5173 and 5174", "one per line", "https://atlas-${zeropsSubdomainHost}-<port>.prg1.zerops.app", "Stage and Small Production"},
 		},
 		{
 			name: "a service the group environments do not carry: the Mate's mail catcher",
@@ -320,13 +321,13 @@ func TestBuildGroupRecipe_MateAddress_WrittenAsTheEnvironmentsReference(t *testi
 				in.Utilities = []GroupUtility{{Hostname: "mailpit", ServiceType: "alpine@3.21", BuildFromGit: "https://github.com/zerops-recipe-apps/mailpit-app"}}
 				in.ProjectHostnames = append(in.ProjectHostnames, "mailpit")
 				in.Runtimes[0].Stages[0].ServiceEnvs = append(in.Runtimes[0].Stages[0].ServiceEnvs,
-					ProjectEnvVar{Key: "MAIL_UI", Value: "https://mailpit-3901-8025.prg1.zerops.app"})
+					ProjectEnvVar{Key: "MAIL_UI", Value: "https://mailpit-4ae2-8025.prg1.zerops.app"})
 			},
 			agentHost: "atlasstage", groupHost: "atlas", key: "MAIL_UI",
-			agentWant: "https://mailpit-3901-8025.prg1.zerops.app", groupWant: "https://mailpit-3901-8025.prg1.zerops.app",
+			agentWant: "https://mailpit-4ae2-8025.prg1.zerops.app", groupWant: "https://mailpit-4ae2-8025.prg1.zerops.app",
 			// The AI Agent tier carries the mail catcher, whose ports the
 			// recipe does not read.
-			said:   []string{"MAIL_UI", "mailpit-3901-8025.prg1.zerops.app", "AI Agent"},
+			said:   []string{"MAIL_UI", "mailpit-4ae2-8025.prg1.zerops.app", "AI Agent"},
 			unsaid: []string{"Stage"},
 		},
 		{
@@ -385,7 +386,7 @@ func TestBuildGroupRecipe_MateAddress_SensitiveNeverRewrittenOrSaid(t *testing.T
 	t.Parallel()
 	inputs := atlasChangeTwoInputs()
 	inputs.Runtimes[0].Stages[1].ServiceEnvs[0].Sensitive = true
-	inputs.ProjectEnvs = []ProjectEnvVar{{Key: "APP_URL", Value: "https://atlasstage-3901-5195.prg1.zerops.app", Sensitive: true}}
+	inputs.ProjectEnvs = []ProjectEnvVar{{Key: "APP_URL", Value: "https://atlasstage-4ae2-5173.prg1.zerops.app", Sensitive: true}}
 	layout, warnings, err := BuildGroupRecipe(inputs)
 	if err != nil {
 		t.Fatalf("BuildGroupRecipe: %v", err)
@@ -394,13 +395,13 @@ func TestBuildGroupRecipe_MateAddress_SensitiveNeverRewrittenOrSaid(t *testing.T
 		if got, ok := tierVaultValue(t, tier.ImportYAML, "agentrunner", "ATLAS_SERVER"); ok {
 			t.Errorf("tier %q: ATLAS_SERVER = %q, want it left out", tier.Title, got)
 		}
-		if strings.Contains(tier.ImportYAML, "atlasstage-3901") || strings.Contains(tier.ImportYAML, "_zeropsSubdomain}") ||
+		if strings.Contains(tier.ImportYAML, "atlasstage-4ae2") || strings.Contains(tier.ImportYAML, "_zeropsSubdomain}") ||
 			strings.Contains(tier.ImportYAML, "atlasstage-${zeropsSubdomainHost}") || strings.Contains(tier.ImportYAML, "atlas-${zeropsSubdomainHost}") {
 			t.Errorf("tier %q prints or rewrites a sensitive value:\n%s", tier.Title, tier.ImportYAML)
 		}
 	}
 	for _, w := range warnings {
-		if strings.Contains(w, "atlasstage-3901") {
+		if strings.Contains(w, "atlasstage-4ae2") {
 			t.Errorf("a warning prints a sensitive value: %s", w)
 		}
 	}

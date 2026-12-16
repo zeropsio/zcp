@@ -5710,7 +5710,7 @@ a finished pair the repository pass will still wire, or a dev/stage pair zcp has
 the recipe back, while a pair no pass will wire (its own remote, an unfinished bootstrap) is left
 out, said; the group environments' values name their own runtimes (`http://appstage:9000` →
 `http://app:9000`). A public address of a service of the Mate's own project written out in a
-value (`https://appstage-3901-5195.prg1.zerops.app`, the label the first of the project's
+value (`https://appstage-4ae2-5173.prg1.zerops.app`, the label the first of the project's
 subdomain host) names that Mate's service from every project a tier makes, and renamed with its
 part a host that exists nowhere. So every tier — the AI Agent tier too, since a project made
 from it gets a label of its own — writes it as the address the service has in the environment the
@@ -5755,7 +5755,7 @@ address of a service the tier does not carry is kept as it is:
 an address written out reads nothing (docs/spec-workflows.md §8 PS-3) and a reference the rewrite
 writes names only what the tier carries, so the rewrite adds no read the closure check (PS-3a) or
 the Box rule would see.
-The address is as public as its subdomain, so its label — `1df2` as often as `3901` — never makes
+The address is as public as its subdomain, so its label — `1df2` as often as `4ae2` — never makes
 a value a secret the tier generates; a value the platform flags sensitive or reads back masked is
 generated as before, never rewritten or said (`bundle.tierAddresses`, `bundle.mateAddresses`;
 `TestBuildGroupRecipe_FlipServer_NamesTheEnvironmentsOwnStage`,

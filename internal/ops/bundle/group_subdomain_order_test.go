@@ -85,7 +85,7 @@ func TestBuildGroupRecipe_SubdomainReference_TheServiceItNamesComesFirst(t *test
 		},
 		{
 			name:  "a variable that is no public address",
-			edit:  server("http://${atlasstage_hostname}:5195"),
+			edit:  server("http://${atlasstage_hostname}:5173"),
 			agent: map[string]int{"atlasdev": 1, "atlasstage": 1, "agentrunner": 1},
 			group: map[string]int{"atlas": 1, "agentrunner": 1},
 		},
@@ -136,8 +136,8 @@ func TestBuildGroupRecipe_SubdomainReference_TheServiceItNamesComesFirst(t *test
 func TestBuildGroupRecipe_SubdomainReference_ACycleKeepsOneSideAsWritten(t *testing.T) {
 	t.Parallel()
 	const (
-		agentAddress = "https://agentrunner-3901-8080.prg1.zerops.app"
-		stageAddress = "https://atlasstage-3901-5195.prg1.zerops.app"
+		agentAddress = "https://agentrunner-4ae2-8080.prg1.zerops.app"
+		stageAddress = "https://atlasstage-4ae2-5173.prg1.zerops.app"
 	)
 	// both has the app name the agent at value, the agent the app at server,
 	// and the agent serve HTTP on 8080.
@@ -166,7 +166,7 @@ func TestBuildGroupRecipe_SubdomainReference_ACycleKeepsOneSideAsWritten(t *test
 				t.Errorf("tier %q: AGENT_URL = %q, want %q", tier.Title, agentURL, want)
 			}
 			server, _ := tierVaultValue(t, tier.ImportYAML, "agentrunner", "ATLAS_SERVER")
-			if want := "https://" + app + "-${zeropsSubdomainHost}-5195.prg1.zerops.app"; server != want {
+			if want := "https://" + app + "-${zeropsSubdomainHost}-5173.prg1.zerops.app"; server != want {
 				t.Errorf("tier %q: ATLAS_SERVER = %q, want %q", tier.Title, server, want)
 			}
 			if priorities := tierPriorities(t, tier.ImportYAML, atlasManaged...); priorities[app] != priorities["agentrunner"] {

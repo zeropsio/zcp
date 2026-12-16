@@ -42,6 +42,7 @@ func TestGroupRecipeScaling_FlatMinCPU_RefusesBeforeProposal(t *testing.T) {
 	}
 }
 
+// witness: internal/ops/bundle/rules.go | entry["objectStorageSize"] = size → entry["objectStorageSize"] = size + 1
 func TestGroupRecipe_FlipShape_ProposesAgainstPublishedSchema(t *testing.T) {
 	t.Parallel()
 	lab := newRecipeLab(t)

@@ -57,6 +57,7 @@ func TestImportValidator_CachedPublication_UsesPublishedConstraints(t *testing.T
 	}
 }
 
+// witness: internal/schema/validate_jsonschema.go | if err := v.compiled.Validate(doc); err != nil { → if err := v.compiled.Validate(map[string]any{"services": 1}); err != nil {
 func TestImportValidator_FlipShape_AcceptsNestedScalingAndUnversionedStorage(t *testing.T) {
 	t.Parallel()
 	cache := NewCache(time.Hour, "", nil)

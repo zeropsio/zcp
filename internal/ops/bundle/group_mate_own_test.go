@@ -452,13 +452,13 @@ func TestBuildGroupRecipe_MateWiring_OnlyAnAddressNoGroupEnvironmentRuns(t *test
 // stage — so zcp's address rule does not read it as the Mate's.
 func atlasAsItRuns() GroupRecipeInputs {
 	inputs := atlasStudioInputs()
-	inputs.MateSubdomainHost = "3901.prg1.zerops.app"
+	inputs.MateSubdomainHost = "4ae2.prg1.zerops.app"
 	agent := &inputs.Runtimes[0].Stages[1]
 	agent.ServiceType = "ubuntu/nodejs@24"
 	agent.ServiceEnvs = []ProjectEnvVar{
 		{Key: "CLAUDE_CODE_OAUTH_TOKEN", Value: "sk-ant-oat01-Xq3vR8pLm2", Sensitive: true},
 		{Key: "ATLAS_AGENT_LINK_CODE", Value: "Jd8s7Hq2Lp0", Sensitive: true},
-		{Key: "ATLAS_SERVER", Value: "https://atlasstage-3901-5195.prg1.zerops.app"},
+		{Key: "ATLAS_SERVER", Value: "https://atlasstage-4ae2-5173.prg1.zerops.app"},
 	}
 	return inputs
 }
@@ -478,7 +478,7 @@ func TestBuildGroupRecipe_PersonsMateOnlyChoice_WinsOverZcpsRules(t *testing.T) 
 	t.Parallel()
 	tooling := GroupUtility{Hostname: "tooling", ServiceType: "ubuntu@24.04", BuildFromGit: "https://github.com/acme/tooling"}
 	runner := GroupUtility{Hostname: "runner", ServiceType: "ubuntu@24.04", BuildFromGit: "https://github.com/acme/agent-runner",
-		ServiceEnvs: []ProjectEnvVar{{Key: "ATLAS_SERVER", Value: "https://atlasdev-3901-3000.prg1.zerops.app"}}}
+		ServiceEnvs: []ProjectEnvVar{{Key: "ATLAS_SERVER", Value: "https://atlasdev-4ae2-3000.prg1.zerops.app"}}}
 	mailpit := GroupUtility{Hostname: "mailpit", ServiceType: "alpine@3.21", BuildFromGit: "https://github.com/zerops-recipe-apps/mailpit-app"}
 	tests := []struct {
 		name   string

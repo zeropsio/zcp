@@ -384,7 +384,7 @@ func TestBuildGroupRecipe_MateOwnServices_OnlyInTheAIAgentTier(t *testing.T) {
 			AppBuild:    &UtilityAppBuild{RepoURL: repo, Setup: "agentrunner", MainZeropsYAML: "zerops:\n  - setup: agentrunner\n"},
 			ServiceEnvs: append([]ProjectEnvVar{{Key: "CLAUDE_CODE_OAUTH_TOKEN", Value: "sk-ant-oat01-fake", Sensitive: true}}, envs...)}
 	}
-	wired := ProjectEnvVar{Key: "ATLAS_SERVER", Value: "https://apidev-3901-5195.prg1.zerops.app"}
+	wired := ProjectEnvVar{Key: "ATLAS_SERVER", Value: "https://apidev-4ae2-5173.prg1.zerops.app"}
 	home := ManagedServiceEntry{Hostname: "agenthome", Type: "local-storage"}
 	tests := []struct {
 		name string
@@ -406,7 +406,7 @@ func TestBuildGroupRecipe_MateOwnServices_OnlyInTheAIAgentTier(t *testing.T) {
 		{
 			name: "a runtime naming only its own address",
 			edit: func(in *GroupRecipeInputs) {
-				in.Utilities = []GroupUtility{runner(ProjectEnvVar{Key: "PUBLIC_URL", Value: "https://agentrunner-3901-8080.prg1.zerops.app"})}
+				in.Utilities = []GroupUtility{runner(ProjectEnvVar{Key: "PUBLIC_URL", Value: "https://agentrunner-4ae2-8080.prg1.zerops.app"})}
 				in.ManagedServices = append(in.ManagedServices, home)
 			},
 			everywhere: []string{"agentrunner", "agenthome", "db"},
@@ -458,7 +458,7 @@ func TestBuildGroupRecipe_MateOwnServices_OnlyInTheAIAgentTier(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			inputs := groupInputsFixture()
-			inputs.MateSubdomainHost = "3901.prg1.zerops.app"
+			inputs.MateSubdomainHost = "4ae2.prg1.zerops.app"
 			tt.edit(&inputs)
 			layout, warnings, err := BuildGroupRecipe(inputs)
 			if err != nil {
