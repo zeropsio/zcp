@@ -97,6 +97,17 @@ type Layout struct {
 	// Intro is the paragraph the recipe page lifts from that README.
 	Intro string
 	Tiers []Tier
+	// HeldBack are the tiers the composer does not propose, and why: each
+	// carries a runtime that reads a service zcp's own rule leaves out of
+	// it. main keeps its own of each. Composed upstream; no file carries it.
+	HeldBack []HeldTier
+}
+
+// HeldTier is a tier the composer does not propose (Layout.HeldBack): its
+// human name and why, in the composer's words.
+type HeldTier struct {
+	Title string
+	Why   string
 }
 
 // dirName is the directory a tier lives in, which is also how it is ordered

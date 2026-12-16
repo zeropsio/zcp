@@ -185,6 +185,11 @@ type GroupRecipeInputs struct {
 	// Held is what the group tiers on main already carry (HeldRuntimes): a
 	// part a tier holds keeps the hostname the tier gave it.
 	Held []HeldRuntime
+	// ReleasedHosts are the services Small Production on main already
+	// carries. HQ's release review judges a service's code only where a
+	// release creates it, so the tier keeps a utility it carries as written,
+	// whatever it is built from: production may run it already.
+	ReleasedHosts []string
 }
 
 // GroupUtility is a runtime the project builds from a public repository and
@@ -206,6 +211,22 @@ type GroupUtility struct {
 	Scaling          *Scaling
 	// ServiceEnvs is its user-set service variables (recipeSecret).
 	ServiceEnvs []ProjectEnvVar
+	// AppBuild is how a release builds it when its build is one of the
+	// application's repositories — by the address HQ serves it at or the
+	// origin HQ follows or mirrors for it; nil for any other repository.
+	AppBuild *UtilityAppBuild
+}
+
+// UtilityAppBuild is a utility built from one of the application's
+// repositories as Small Production writes it: the repository at the address
+// HQ serves it to build from (hq.RepoURLAt), which a release pins, the setup
+// its build names (the setup named after its hostname where it named none,
+// as the platform built it), and main's zerops.yaml there ("" when main holds
+// none), which must declare that setup.
+type UtilityAppBuild struct {
+	RepoURL        string
+	Setup          string
+	MainZeropsYAML string
 }
 
 // GroupBox is a Zerops Box the project runs (topology.IsSandboxType):
@@ -394,7 +415,7 @@ func BuildGroupRecipe(inputs GroupRecipeInputs) (recipe.Layout, []string, error)
 		managed: managed, haIncapable: haIncapable, parts: parts, ranking: ranking,
 		promoter: newPairPromoter(pairRenames(runtimes, parts)),
 		boxes:    boxes, reader: reader, projectServices: projectServices,
-		mate: mate,
+		mate: mate, releasedHosts: hostSet(inputs.ReleasedHosts),
 	}
 
 	layout := recipe.Layout{
@@ -418,14 +439,13 @@ func BuildGroupRecipe(inputs GroupRecipeInputs) (recipe.Layout, []string, error)
 		if err != nil {
 			return recipe.Layout{}, nil, fmt.Errorf("group recipe %q: tier %q: %w", inputs.Name, policy.title, err)
 		}
-		body := tier.body
-		if policy.released {
-			if err := releasedTierSources(body, plan.appRepository); err != nil {
-				return recipe.Layout{}, nil, fmt.Errorf("group recipe %q: tier %q: %w", inputs.Name, policy.title, err)
-			}
+		if len(tier.heldBack) > 0 {
+			layout.HeldBack = append(layout.HeldBack, recipe.HeldTier{Title: policy.title, Why: groupHeldBackWhy(tier)})
+			continue
 		}
-		if mate := strings.TrimSpace(inputs.MateProjectID); mate != "" {
-			body = StampTier(body, mate)
+		body, err := plan.tierBody(policy, tier)
+		if err != nil {
+			return recipe.Layout{}, nil, fmt.Errorf("group recipe %q: tier %q: %w", inputs.Name, policy.title, err)
 		}
 		warnings = append(warnings, tier.warnings...)
 		for _, host := range tier.boxes {
@@ -786,6 +806,9 @@ type groupPlan struct {
 	// written out in a value, which every tier writes as the environment's
 	// own (tierAddresses).
 	mate mateAddressReader
+	// releasedHosts are the services Small Production on main carries
+	// (GroupRecipeInputs.ReleasedHosts).
+	releasedHosts map[string]bool
 }
 
 // groupTier is one composed tier: its import.yaml, its warnings, the Boxes
@@ -803,6 +826,10 @@ type groupTier struct {
 	warnings []string
 	boxes    []string
 	unclosed []string
+	// heldBack are the reads, by a runtime it carries, of a utility zcp's
+	// rule leaves out of it (groupTierClosure): the tier is not proposed
+	// while one stands (recipe.Layout.HeldBack), and no other tier waits.
+	heldBack []closureGap
 	kept     []keptAddress
 	notes    []orderNote
 }
@@ -902,8 +929,12 @@ func composeGroupTierYAML(plan groupPlan, policy groupTierPolicy) (groupTier, er
 				halves = append(halves, half{r.DevHostname, r.SetupName, r.ServiceEnvs, devHalfFacts(r)})
 			}
 			for _, part := range plan.parts[r.DevHostname] {
-				if part.stage != "" && part.facts.serviceType != "" {
+				switch {
+				case part.stage != "" && part.facts.serviceType != "":
 					halves = append(halves, half{part.stage, part.setup, part.envs, part.facts})
+				case part.stage != "" && part.leftOut != "":
+					// Nothing types it: every tier leaves it out, this one too.
+					leftOut[part.stage] = part.leftOut
 				}
 			}
 		} else {
@@ -939,20 +970,10 @@ func composeGroupTierYAML(plan groupPlan, policy groupTierPolicy) (groupTier, er
 			})
 		}
 	}
-	for _, u := range plan.utilities {
-		if out, why := plan.utilityOut(policy, u); out {
-			warnings = append(warnings, why...)
-			continue
-		}
-		entry, comment := groupUtilityEntry(u, priorities[u.Hostname], source)
-		ranked = append(ranked, tierEntry{
-			priority: priorities[u.Hostname], comment: comment, entry: entry,
-			owner: fmt.Sprintf("runtime %q", u.Hostname), own: u.Hostname, app: u.Hostname,
-			vault: func(write valueWriter) []yamlField { return groupVaultFields(u.ServiceEnvs, write) },
-		})
-		// Its own variables are all the recipe reads of it.
-		readers = append(readers, tierReader{hostname: u.Hostname, vault: writtenValues(u.ServiceEnvs, promote, plan.mate)})
-	}
+	// out are the utilities zcp's rule leaves out of this tier: a runtime the
+	// tier carries that reads one holds the tier back (heldBack).
+	utilities, utilityReaders, out := plan.tierUtilities(policy, priorities, source, promote, leftOut)
+	ranked, readers = append(ranked, utilities...), append(readers, utilityReaders...)
 	for _, m := range plan.managed {
 		if !policy.pairs && plan.mateOnly[m.Hostname] {
 			continue
@@ -995,7 +1016,7 @@ func composeGroupTierYAML(plan groupPlan, policy groupTierPolicy) (groupTier, er
 		}
 		services = append(services, yamlItem{comment: r.comment, fields: orderedFields(r.entry, serviceKeyOrder)})
 	}
-	unclosed := groupTierClosure(plan.reader, readers, tierHostnames(services), plan.projectServices, policy.title)
+	unclosed, heldBack := groupTierClosure(plan.reader, readers, tierHostnames(services), plan.projectServices, policy.title, out)
 
 	project := []yamlField{{key: "name", value: groupTierProjectName(inputs, policy)}}
 	if core := strings.TrimSpace(inputs.CorePackage); core == "LIGHT" || core == "SERIOUS" {
@@ -1014,7 +1035,7 @@ func composeGroupTierYAML(plan groupPlan, policy groupTierPolicy) (groupTier, er
 	if err != nil {
 		return groupTier{}, err
 	}
-	return groupTier{body: body, hosts: hosts, leftOut: leftOut, warnings: warnings, boxes: carriedBoxes, unclosed: unclosed, kept: addresses.kept, notes: notes}, nil
+	return groupTier{body: body, hosts: hosts, leftOut: leftOut, warnings: warnings, boxes: carriedBoxes, unclosed: unclosed, heldBack: heldBack, kept: addresses.kept, notes: notes}, nil
 }
 
 // unsetWarnings is what the pass says of the values a group tier leaves for
@@ -1609,49 +1630,150 @@ func ValidateGroupTier(validator *schema.ImportValidator, path, body string) err
 	return nil
 }
 
-// appRepository reports whether raw, a service's buildFromGit, is one of the
-// application's own repositories in HQ: a repository one of its parts builds
-// from, the only code a release pins.
-func (plan groupPlan) appRepository(raw string) bool {
-	repo, private := publicRepoURL(raw)
-	if private || repo == "" {
+// tierUtilities are the entries the tier (policy) writes for the utilities
+// and what each reads with, by priorities, source naming the Mate's project
+// and promote naming the environment's runtimes; out are the utilities zcp's
+// rule leaves out, each recorded in leftOut with why.
+func (plan groupPlan) tierUtilities(policy groupTierPolicy, priorities map[string]int, source string, promote func(string) string, leftOut map[string]string) ([]tierEntry, []tierReader, map[string]bool) {
+	var ranked []tierEntry
+	var readers []tierReader
+	out := map[string]bool{}
+	for _, u := range plan.utilities {
+		if left, why := plan.utilityOut(policy, u); left {
+			if why != "" {
+				leftOut[u.Hostname], out[u.Hostname] = why, true
+			}
+			continue
+		}
+		entry, comment := groupUtilityEntry(u, priorities[u.Hostname], source)
+		entry, comment = plan.utilityRelease(policy, u, entry, comment)
+		ranked = append(ranked, tierEntry{
+			priority: priorities[u.Hostname], comment: comment, entry: entry,
+			owner: fmt.Sprintf("runtime %q", u.Hostname), own: u.Hostname, app: u.Hostname,
+			vault: func(write valueWriter) []yamlField { return groupVaultFields(u.ServiceEnvs, write) },
+		})
+		// Its own variables are all the recipe reads of it.
+		readers = append(readers, tierReader{hostname: u.Hostname, vault: writtenValues(u.ServiceEnvs, promote, plan.mate)})
+	}
+	return ranked, readers, out
+}
+
+// tierBody is the composed tier's import.yaml as written: a released tier's
+// refused when it carries what a release cannot create, and stamped with
+// zcp's mark for the Mate's project when one is named.
+func (plan groupPlan) tierBody(policy groupTierPolicy, tier groupTier) (string, error) {
+	if policy.released {
+		if err := releasedTierSources(tier.body, plan.releaseCreates); err != nil {
+			return "", err
+		}
+	}
+	if mate := strings.TrimSpace(plan.inputs.MateProjectID); mate != "" {
+		return StampTier(tier.body, mate), nil
+	}
+	return tier.body, nil
+}
+
+// hostSet is hosts as a set.
+func hostSet(hosts []string) map[string]bool {
+	set := make(map[string]bool, len(hosts))
+	for _, host := range hosts {
+		set[host] = true
+	}
+	return set
+}
+
+// groupHeldBackWhy is why tier is not proposed: each read, by a runtime it
+// carries, of a utility it leaves out, and why that utility stays out
+// (utilityOut). The way out is the person's: the helper built where a
+// release can create it, or the setup reading it no more.
+func groupHeldBackWhy(tier groupTier) string {
+	reads := make([]string, 0, len(tier.heldBack))
+	var whys []string
+	seen := map[string]bool{}
+	for _, gap := range tier.heldBack {
+		reads = append(reads, gap.String())
+		if host := gap.read.host; !seen[host] {
+			seen[host] = true
+			whys = append(whys, fmt.Sprintf("%q stays out of it because %s", host, tier.leftOut[host]))
+		}
+	}
+	return fmt.Sprintf("%s, and an environment made from it would start an app that cannot reach it; %s. Until the helper is built where a release can create it, or the setup reads it no more, production is made from the tier main holds",
+		strings.Join(reads, "; "), strings.Join(whys, "; "))
+}
+
+// releaseCreates reports whether HQ's release review creates the service
+// host, built from build (its buildFromGit, "" for none) with setup, in
+// production (zeropsio/mate-hq:spec/delivery.md, release review): a service
+// main's Small Production carries already is no creation, and a managed
+// service or one without code needs no build; any other service is built
+// from one of the application's repositories in HQ — a part's, or one a
+// utility is built from (UtilityAppBuild) — and names its setup.
+func (plan groupPlan) releaseCreates(host, build, setup string) bool {
+	build = strings.TrimSpace(build)
+	if plan.releasedHosts[host] || build == "" {
+		return true
+	}
+	repo, private := publicRepoURL(build)
+	if private || repo == "" || strings.TrimSpace(setup) == "" {
 		return false
 	}
-	return slices.ContainsFunc(plan.runtimes, func(r GroupRuntime) bool {
-		own, ownPrivate := publicRepoURL(r.RepoURL)
-		return !ownPrivate && own == repo
-	})
+	own := func(raw string) bool {
+		got, gotPrivate := publicRepoURL(raw)
+		return !gotPrivate && got == repo
+	}
+	return slices.ContainsFunc(plan.runtimes, func(r GroupRuntime) bool { return own(r.RepoURL) }) ||
+		slices.ContainsFunc(plan.utilities, func(u GroupUtility) bool { return u.AppBuild != nil && own(u.AppBuild.RepoURL) })
 }
 
 // utilityOut reports whether the tier (policy) leaves utility u out, and
-// any line saying why. A group tier leaves out what serves only this Mate,
-// said where it was decided. The released tier also leaves out a utility
-// built from another repository: production is created only from the app's
-// own code at the commit a release pins, so it would refuse the release,
-// whatever the person chose for Stage.
-func (plan groupPlan) utilityOut(policy groupTierPolicy, u GroupUtility) (bool, []string) {
+// why where zcp's rule decides it (recipe.Tier.LeftOut) — "" where the
+// person said it serves only this Mate. The released tier writes a utility
+// as a release builds it (utilityRelease) and leaves out one it could not
+// create there (releaseCreates), whatever the person chose for Stage: one
+// built from another repository, and one whose setup main of the app's
+// repository does not declare yet. A utility Small Production on main
+// carries already stays as written.
+func (plan groupPlan) utilityOut(policy groupTierPolicy, u GroupUtility) (bool, string) {
 	if !policy.pairs && plan.mateOnly[u.Hostname] {
-		return true, nil
+		return true, ""
 	}
-	if !policy.released || strings.TrimSpace(u.BuildFromGit) == "" || plan.appRepository(u.BuildFromGit) {
-		return false, nil
+	if !policy.released || plan.releasedHosts[u.Hostname] || strings.TrimSpace(u.BuildFromGit) == "" {
+		return false, ""
 	}
-	return true, []string{fmt.Sprintf(
-		"%q stays out of %s: a release creates production only from this app's own code, and %q is built from another repository. A dev helper such as a mail catcher belongs to the Mate and Stage, and production uses the real service in its place; one production needs runs there only once it is built from this app's own repository",
-		u.Hostname, policy.title, u.Hostname)}
+	if u.AppBuild == nil {
+		return true, fmt.Sprintf("a release creates production only from this app's own code, and %q is built from another repository (%s): production uses the real service in its place, and runs this helper only once it is built from one of this app's repositories",
+			u.Hostname, u.BuildFromGit)
+	}
+	declared, _ := setupNamesInZeropsYAML(u.AppBuild.MainZeropsYAML)
+	if !slices.Contains(declared, u.AppBuild.Setup) {
+		return true, fmt.Sprintf("a release builds %q from main of this app's repository %s with setup %q, which the zerops.yaml there does not declare yet: commit that setup to its main",
+			u.Hostname, u.AppBuild.RepoURL, u.AppBuild.Setup)
+	}
+	return false, ""
+}
+
+// utilityRelease is entry, utility u's as the project runs it, as the
+// released tier writes it: built from the application's repository in HQ
+// with its setup, which a release pins, where u is built from one; as it is
+// otherwise.
+func (plan groupPlan) utilityRelease(policy groupTierPolicy, u GroupUtility, entry map[string]any, comment string) (map[string]any, string) {
+	if !policy.released || u.AppBuild == nil || plan.releasedHosts[u.Hostname] {
+		return entry, comment
+	}
+	entry["buildFromGit"] = u.AppBuild.RepoURL
+	entry["zeropsSetup"] = u.AppBuild.Setup
+	return entry, ""
 }
 
 // releasedTierSources refuses a released tier (body) carrying a service HQ's
-// release review would refuse to create (zeropsio/mate-hq:spec/delivery.md,
-// release review): every service is managed or without code — no
-// buildFromGit — or built from one of the application's own repositories
-// (own), which a release pins. It names each service it refuses, so nothing
-// the review would stop is ever written.
-func releasedTierSources(body string, own func(string) bool) error {
+// release review would refuse to create (releaseCreates), naming each, so
+// nothing the review would stop is ever written.
+func releasedTierSources(body string, creates func(host, build, setup string) bool) error {
 	var doc struct {
 		Services []struct {
 			Hostname     string `yaml:"hostname"`
 			BuildFromGit string `yaml:"buildFromGit"`
+			ZeropsSetup  string `yaml:"zeropsSetup"`
 		} `yaml:"services"`
 	}
 	if err := yaml.Unmarshal([]byte(body), &doc); err != nil {
@@ -1659,12 +1781,12 @@ func releasedTierSources(body string, own func(string) bool) error {
 	}
 	var refused []string
 	for _, s := range doc.Services {
-		if strings.TrimSpace(s.BuildFromGit) != "" && !own(s.BuildFromGit) {
+		if !creates(s.Hostname, s.BuildFromGit, s.ZeropsSetup) {
 			refused = append(refused, s.Hostname)
 		}
 	}
 	if len(refused) > 0 {
-		return fmt.Errorf("it would carry %s built from code a release cannot pin (a release creates production only from managed services, services without code and this app's own repositories): left unwritten", strings.Join(refused, ", "))
+		return fmt.Errorf("it would carry %s, which a release cannot create (a release creates production only from managed services, services without code and this app's own repositories with the setup each names): left unwritten", strings.Join(refused, ", "))
 	}
 	return nil
 }

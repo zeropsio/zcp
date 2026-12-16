@@ -2369,19 +2369,27 @@ How zcp does it:
   infrastructure such as zcp, a utility already so wired; never an address of the app's own parts),
   and a volume only such a runtime can be using (§10.10, *What serves the Mate*). Those rules are
   zcp's fallback: what serves only this Mate is the person's to say, and their choice wins both ways
-  (*Choice*, below). A part of the Mate's that Stage and Small Production leave out by any of zcp's
-  own rules — nothing types it, its name is taken or no hostname, or the address rule reads its
-  stage as the Mate's — is never only a warning: every pass that composes makes it a required step
-  (status, the bootstrap response, a develop start) naming the part, those tiers and why, until a
-  pass carries it or the person says it serves only this Mate
-  (`TestBuildGroupRecipe_GSLeftOut_APartZcpsRuleLeavesOutIsNamed`). A Zerops Box goes on each tier where an entry the tier carries reads it, so one
+  (*Choice*, below). A service of the Mate's that a tier leaves out by any of zcp's own rules — a
+  part nothing types (every tier, the AI Agent tier too), whose name is taken or no hostname, or
+  whose stage the address rule reads as the Mate's (Stage and Small Production), or a utility Small
+  Production cannot carry (below) — is never only a warning: every pass that composes makes it a
+  required step (status, the bootstrap response, a develop start) naming the service, those tiers
+  and why, until a pass carries it or the person says it serves only this Mate. A Zerops Box goes on each tier where an entry the tier carries reads it, so one
   only such a runtime reads stays on the AI Agent tier with it (docs/spec-workflows.md §8 PS-3).
   Small Production is what HQ's release review creates production from, and a release creates a
-  service only managed, without code, or built from one of the application's own repositories at
-  the commit the release pins (`zeropsio/mate-hq:spec/delivery.md`, release review). So a utility
-  built from any other repository never goes on Small Production, whatever the person chose: the
-  pass says it stays out and why, and the composer refuses, naming it, a Small Production body that
-  would still carry one (`TestBuildGroupRecipe_GSReleased_ProductionCarriesOnlyTheAppsOwnCode`).
+  service only managed, without code, or built from one of the application's repositories at the
+  commit the release pins, with the setup it names (`zeropsio/mate-hq:spec/delivery.md`, release
+  review). So a utility built from one of the application's repositories — every repository HQ lists
+  for it, by the address HQ serves it at or the origin HQ follows or mirrors — goes on Small
+  Production built from HQ's address with its setup (the one named after its hostname where its
+  build named none), once that repository's `main` declares the setup; one built from any other
+  repository, or whose setup that `main` does not declare yet, stays out of it whatever the person
+  chose, a required step naming why. What Small Production on `main` carries already stays as
+  written: a release judges a service's code only where it creates it. A tier that carries a runtime
+  whose setup reads a utility it leaves out is not proposed — `main` keeps its own — and the pass
+  makes that a required step naming each read and why; every other tier is proposed. The composer
+  refuses, naming it, a Small Production body that would still carry a service a release cannot
+  create.
 - Choice. `zerops_workflow action="group-recipe" mateOnly={"<host>": true}` records, at the
   person's word, that a utility or a stage of a pair (by the Mate's hostname) serves only this Mate:
   the AI Agent tier carries it, Stage and Small Production leave it out with a volume only it uses,

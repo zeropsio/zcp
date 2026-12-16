@@ -3,6 +3,7 @@
 package bundle
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -674,42 +675,88 @@ func TestBuildGroupRecipe_GSLeftOut_APartZcpsRuleLeavesOutIsNamed(t *testing.T) 
 	}
 }
 
-// witness: internal/ops/bundle/group.go | 	if !policy.released || strings.TrimSpace(u.BuildFromGit) == "" || plan.appRepository(u.BuildFromGit) { → 	if true || !policy.released || strings.TrimSpace(u.BuildFromGit) == "" || plan.appRepository(u.BuildFromGit) {
+// witness: internal/ops/bundle/group.go | 	if u.AppBuild == nil { → 	if u.AppBuild == nil && false {
 func TestBuildGroupRecipe_GSReleased_ProductionCarriesOnlyTheAppsOwnCode(t *testing.T) {
 	t.Parallel()
+	const ownRepo = "https://hq.example/git/org/flip/tools.git"
+	declares := "zerops:\n  - setup: jobs\n    run:\n      base: ubuntu@24.04\n"
 	in := flipAsItRuns()
 	in.Utilities = []GroupUtility{
 		{Hostname: "mailpit", ServiceType: "alpine@3.21", BuildFromGit: "https://github.com/zerops-recipe-apps/mailpit-app"},
-		{Hostname: "jobs", ServiceType: "ubuntu@24.04", BuildFromGit: in.Runtimes[0].RepoURL},
+		{Hostname: "jobs", ServiceType: "ubuntu@24.04", BuildFromGit: "https://github.com/acme/tools",
+			AppBuild: &UtilityAppBuild{RepoURL: ownRepo, Setup: "jobs", MainZeropsYAML: declares}},
+		{Hostname: "cron", ServiceType: "ubuntu@24.04", BuildFromGit: "https://github.com/acme/tools",
+			AppBuild: &UtilityAppBuild{RepoURL: ownRepo, Setup: "cron", MainZeropsYAML: declares}},
+		{Hostname: "search", ServiceType: "ubuntu@24.04", BuildFromGit: "https://github.com/acme/search"},
 	}
 	in.MateOnly = map[string]bool{"mailpit": false}
-	layout, warnings, err := BuildGroupRecipe(in)
+	in.ReleasedHosts = []string{"search"}
+	layout, _, err := BuildGroupRecipe(in)
 	if err != nil {
 		t.Fatalf("BuildGroupRecipe: %v", err)
 	}
 	for _, tier := range layout.Tiers {
 		types := tierServiceTypes(t, tier.ImportYAML)
-		if _, carried := types["mailpit"]; carried == (tier.Title == "Small Production") {
-			t.Errorf("tier %q carries mailpit = %v, want every tier but Small Production to", tier.Title, carried)
+		production := tier.Title == "Small Production"
+		for host, want := range map[string]bool{"mailpit": !production, "cron": !production, "jobs": true, "search": true} {
+			if _, carried := types[host]; carried != want {
+				t.Errorf("tier %q carries %s = %v, want %v", tier.Title, host, carried, want)
+			}
 		}
-		if _, carried := types["jobs"]; !carried {
-			t.Errorf("tier %q does not carry jobs, built from the app's own repository", tier.Title)
+		for host, says := range map[string]string{"mailpit": "built from another repository", "cron": `setup "cron"`} {
+			if why, named := tier.LeftOut[host]; named != production || (named && !strings.Contains(why, says)) {
+				t.Errorf("tier %q names %s left out = %v (%q), want %v saying %s", tier.Title, host, named, why, production, says)
+			}
 		}
-	}
-	if said := strings.Join(warnings, "\n"); !strings.Contains(said, `"mailpit" stays out of Small Production`) {
-		t.Errorf("warnings do not say mailpit stays out of Small Production:\n%s", said)
+		if production && (!strings.Contains(tier.ImportYAML, "buildFromGit: "+ownRepo) || !strings.Contains(tier.ImportYAML, "zeropsSetup: jobs")) {
+			t.Errorf("Small Production does not build jobs from the app's repository in HQ with its setup:\n%s", tier.ImportYAML)
+		}
 	}
 
-	own := func(raw string) bool { return raw == "https://hq.example/git/org/flip/flipdev.git" }
+	creates := func(host, build, setup string) bool {
+		return host == "search" || build == "" || (build == "https://hq.example/git/org/flip/flipdev.git" && setup != "")
+	}
 	for _, tc := range []struct {
 		name, body, refused string
 	}{
-		{"managed, without code and the app's own", "services:\n  - hostname: db\n    type: postgresql@16\n  - hostname: flip\n    type: nodejs@22\n    buildFromGit: https://hq.example/git/org/flip/flipdev.git\n", ""},
+		{"managed, without code, the app's own and what production carries", "services:\n  - hostname: db\n    type: postgresql@16\n  - hostname: flip\n    type: nodejs@22\n    buildFromGit: https://hq.example/git/org/flip/flipdev.git\n    zeropsSetup: prod\n  - hostname: search\n    type: ubuntu@24.04\n    buildFromGit: https://github.com/acme/search\n", ""},
 		{"another repository", "services:\n  - hostname: mailpit\n    type: alpine@3.21\n    buildFromGit: https://github.com/zerops-recipe-apps/mailpit-app\n  - hostname: db\n    type: postgresql@16\n", "mailpit"},
+		{"the app's own with no setup", "services:\n  - hostname: flip\n    type: nodejs@22\n    buildFromGit: https://hq.example/git/org/flip/flipdev.git\n", "flip"},
 	} {
-		err := releasedTierSources(tc.body, own)
+		err := releasedTierSources(tc.body, creates)
 		if (err != nil) != (tc.refused != "") || (err != nil && !strings.Contains(err.Error(), tc.refused)) {
 			t.Errorf("%s: releasedTierSources = %v, want refused %q", tc.name, err, tc.refused)
+		}
+	}
+}
+
+// witness: internal/ops/bundle/group_reads.go | 		if out[gap.read.host] { → 		if false {
+func TestBuildGroupRecipe_GSHeldBack_AReadOfAHelperProductionLacksHoldsBackProductionAlone(t *testing.T) {
+	t.Parallel()
+	in := flipAsItRuns()
+	in.Utilities = []GroupUtility{{Hostname: "mailpit", ServiceType: "alpine@3.21", BuildFromGit: "https://github.com/zerops-recipe-apps/mailpit-app"}}
+	in.MateOnly = map[string]bool{"mailpit": false}
+	in.ProjectHostnames = append(in.ProjectHostnames, "mailpit")
+	in.Runtimes[0].ZeropsYAMLBody = strings.Replace(flipZeropsYAML,
+		"        S3_ENDPOINT: ${storage_apiUrl}\n  - setup: agentrunner\n",
+		"        S3_ENDPOINT: ${storage_apiUrl}\n        SMTP_URL: smtp://mailpit:1025\n  - setup: agentrunner\n", 1)
+	layout, _, err := BuildGroupRecipe(in)
+	if err != nil {
+		t.Fatalf("BuildGroupRecipe: %v, want Small Production held back and every other tier proposed", err)
+	}
+	titles := make([]string, 0, len(layout.Tiers))
+	for _, tier := range layout.Tiers {
+		titles = append(titles, tier.Title)
+	}
+	if want := []string{"AI Agent", "Stage"}; !slices.Equal(titles, want) {
+		t.Errorf("tiers %v, want %v", titles, want)
+	}
+	if len(layout.HeldBack) != 1 || layout.HeldBack[0].Title != "Small Production" {
+		t.Fatalf("held back %+v, want Small Production alone", layout.HeldBack)
+	}
+	for _, want := range []string{"SMTP_URL", `"mailpit"`, "built from another repository"} {
+		if !strings.Contains(layout.HeldBack[0].Why, want) {
+			t.Errorf("why Small Production is held back does not say %s:\n%s", want, layout.HeldBack[0].Why)
 		}
 	}
 }

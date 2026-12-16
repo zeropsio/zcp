@@ -588,6 +588,23 @@ func composeGroupRecipePass(
 		outcome.Line = err.Error() + " — retrying on the next pass."
 		return groupRecipeComposition{}, outcome, false
 	}
+	// Small Production writes what a release can create: a utility built
+	// from one of the application's repositories as HQ serves it, and what
+	// production carries already as written.
+	if inputs.ReleasedHosts, err = recipeReleasedHosts(ctx, scratch, main); err != nil {
+		comp.close()
+		outcome.Line = err.Error() + " — retrying on the next pass."
+		return groupRecipeComposition{}, outcome, false
+	}
+	repos, err := read.Repos()
+	if err == nil {
+		inputs.Utilities, err = recipeUtilityAppBuilds(ctx, inputs.Utilities, repos, hqc.Address(), hqc.OrgID(), repo.AppID, recipeMainSetupReader(hqc, repo.AppID, stateDir))
+	}
+	if err != nil {
+		comp.close()
+		outcome.Line = fmt.Sprintf("the group recipe is not proposed yet (%v) — retrying on the next pass.", err)
+		return groupRecipeComposition{}, outcome, false
+	}
 	// This composes unattended, with nobody to classify a variable the way the
 	// export and launch flows ask the agent to, so the composer decides each
 	// one itself: config as written, a secret as a generator — never its value.
@@ -610,6 +627,7 @@ func composeGroupRecipePass(
 	}
 	outcome.Warnings = append(outcome.Warnings, warnings...)
 	outcome.Required = append(outcome.Required, recipeLeftOutSteps(layout)...)
+	outcome.Required = append(outcome.Required, recipeHeldBackSteps(layout)...)
 	for _, line := range bundle.MateHostsInSetups(inputs.Runtimes) {
 		outcome.Required = append(outcome.Required, line+". "+recipeRequiredAgain)
 	}

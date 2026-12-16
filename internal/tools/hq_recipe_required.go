@@ -89,25 +89,37 @@ func recipeClosureStep(refusal *bundle.TierClosureError) string {
 	return refusal.Error() + ". " + recipeRequiredAgain
 }
 
-// recipeLeftOutSteps are the required steps for this Mate's parts the group
-// environments leave out by zcp's own rule (recipe.Tier.LeftOut), one per
-// part in its stage's order: the tiers that leave it out and why, in the
-// composer's words. A stage and a production made from those tiers would come
-// up without the part, so it is never only a warning the agent may not read.
-// None when every tier carries every part, or the person said a part serves
-// only this Mate.
+// recipeLeftOutSteps are the required steps for this Mate's services the
+// tiers leave out by zcp's own rule (recipe.Tier.LeftOut) — a part, or a
+// utility Small Production cannot carry — one per service in hostname order:
+// the tiers that leave it out and why, in the composer's words. An
+// environment made from those tiers would come up without it, so it is never
+// only a warning the agent may not read. None when every tier carries every
+// service, or the person said one serves only this Mate.
 func recipeLeftOutSteps(layout recipe.Layout) []string {
 	tiers, why := map[string][]string{}, map[string]string{}
 	for _, tier := range layout.Tiers {
-		for part, reason := range tier.LeftOut {
-			tiers[part] = append(tiers[part], tier.Title)
-			why[part] = reason
+		for host, reason := range tier.LeftOut {
+			tiers[host] = append(tiers[host], tier.Title)
+			why[host] = reason
 		}
 	}
 	steps := make([]string, 0, len(tiers))
-	for _, part := range slices.Sorted(maps.Keys(tiers)) {
-		steps = append(steps, fmt.Sprintf("the group recipe leaves this Mate's part %q out of %s, so a stage or production made from them comes up without it: %s. %s",
-			part, strings.Join(tiers[part], " and "), why[part], recipeRequiredAgain))
+	for _, host := range slices.Sorted(maps.Keys(tiers)) {
+		steps = append(steps, fmt.Sprintf("the group recipe leaves this Mate's %q out of %s, so an environment made from them comes up without it: %s. %s",
+			host, strings.Join(tiers[host], " and "), why[host], recipeRequiredAgain))
+	}
+	return steps
+}
+
+// recipeHeldBackSteps are the required steps for the tiers the composer
+// does not propose (recipe.Layout.HeldBack), one per tier: main keeps its
+// own of it, so the environments made from it miss what this Mate's project
+// gained, and the composer's words say which read holds it and the way out.
+func recipeHeldBackSteps(layout recipe.Layout) []string {
+	steps := make([]string, 0, len(layout.HeldBack))
+	for _, held := range layout.HeldBack {
+		steps = append(steps, fmt.Sprintf("the group recipe does not propose %s: %s. %s", held.Title, held.Why, recipeRequiredAgain))
 	}
 	return steps
 }

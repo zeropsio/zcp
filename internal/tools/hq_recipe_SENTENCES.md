@@ -1,3 +1,4 @@
 # A Mate's group recipe pass (`hq_recipe.go`)
 
 - RP-ONEREAD — A recipe pass nobody asked for (zcp's start in a Mate, a call that changed what the recipe reads) reads the Mate's state in HQ once, after its turn, and from that read stops where a person declined the proposal; a pass with no pair to compose from asks HQ nothing. Breaks: every agent session's start asks HQ for the Mate's changes twice, and once more where nothing composes.
+- RP-APPBUILD — A utility whose build is one of the application's repositories — the address HQ serves it at, or the origin HQ follows or mirrors for it — is composed with HQ's address, its setup (the one named after its hostname where its build named none) and main's zerops.yaml there; a utility built from any other repository is left as it runs, and a main HQ did not answer stops the pass. Breaks: production is made without a helper built from the app's own code, or with one HQ's release review refuses.

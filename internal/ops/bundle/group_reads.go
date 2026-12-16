@@ -234,14 +234,20 @@ func closureGaps(sr *serviceReader, readers []tierReader, carried, project map[s
 
 // groupTierClosure is each gap of a tier (closureGaps) said as `tier
 // "<title>": <gap>` — `tier "<title>": runtime "<host>" builds setup
-// "<setup>", whose <variable> names "<service>"` — in the tier's order.
-func groupTierClosure(sr *serviceReader, readers []tierReader, carried, project map[string]bool, title string) []string {
-	gaps := closureGaps(sr, readers, carried, project)
-	out := make([]string, 0, len(gaps))
-	for _, gap := range gaps {
-		out = append(out, fmt.Sprintf("tier %q: %s", title, gap))
+// "<setup>", whose <variable> names "<service>"` — in the tier's order,
+// but a gap reading a utility zcp's rule leaves out of the tier (out),
+// which holds the tier back instead (heldBack) and refuses no other tier.
+func groupTierClosure(sr *serviceReader, readers []tierReader, carried, project map[string]bool, title string, out map[string]bool) ([]string, []closureGap) {
+	var unclosed []string
+	var heldBack []closureGap
+	for _, gap := range closureGaps(sr, readers, carried, project) {
+		if out[gap.read.host] {
+			heldBack = append(heldBack, gap)
+			continue
+		}
+		unclosed = append(unclosed, fmt.Sprintf("tier %q: %s", title, gap))
 	}
-	return out
+	return unclosed, heldBack
 }
 
 // tierHostnames is the hostnames a tier's services carry.

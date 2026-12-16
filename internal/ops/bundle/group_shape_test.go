@@ -379,7 +379,9 @@ func TestBuildGroupRecipe_MateOwnServices_OnlyInTheAIAgentTier(t *testing.T) {
 	t.Parallel()
 	runner := func(envs ...ProjectEnvVar) GroupUtility {
 		// Built from the app's own repository: production carries no other code (GS-RELEASED).
-		return GroupUtility{Hostname: "agentrunner", ServiceType: "ubuntu@24.04", BuildFromGit: groupInputsFixture().Runtimes[0].RepoURL,
+		repo := groupInputsFixture().Runtimes[0].RepoURL
+		return GroupUtility{Hostname: "agentrunner", ServiceType: "ubuntu@24.04", BuildFromGit: repo,
+			AppBuild:    &UtilityAppBuild{RepoURL: repo, Setup: "agentrunner", MainZeropsYAML: "zerops:\n  - setup: agentrunner\n"},
 			ServiceEnvs: append([]ProjectEnvVar{{Key: "CLAUDE_CODE_OAUTH_TOKEN", Value: "sk-ant-oat01-fake", Sensitive: true}}, envs...)}
 	}
 	wired := ProjectEnvVar{Key: "FLIP_SERVER", Value: "https://apidev-3901-5195.prg1.zerops.app"}
