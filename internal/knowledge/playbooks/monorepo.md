@@ -138,8 +138,10 @@ A part never hardcodes another part's URL, in its code or in zerops.yaml. One
 zerops.yaml serves every environment, and a part runs as `apistage` here and as
 `api` in Stage and production. Keep each address in a variable of the service or
 the project (`zerops_env`), written with this project's names — `http://apistage:9000`
-inside, `https://apistage-${zeropsSubdomainHost}-9000.prg1.zerops.app` from a
-browser — and read that variable at build or run time. How each environment gets
+inside; from a browser, the subdomain address `zerops_discover` shows for it with
+this project's part written as `${zeropsSubdomainHost}`
+(`https://apistage-${zeropsSubdomainHost}-9000.` and the domain as shown) — and
+read that variable at build or run time. How each environment gets
 its own value is the application playbook's rule
 (`zerops_knowledge uri="zerops://playbooks/mate-application"`, §2). A
 `${<service>_zeropsSubdomain}` reference in a project variable resolves only in a
