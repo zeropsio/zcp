@@ -33,7 +33,7 @@ import (
 const poolRaiseNote = "; a raise is an infrastructure change, so ask the person first, and each container it adds needs its preview port declared in the pool's run.ports first"
 
 // poolPreviewBlock is the run of consecutive ports the pool declares as HTTP
-// (isHTTPScheme: the scheme is set at deploy from the port's httpSupport,
+// (IsHTTPScheme: the scheme is set at deploy from the port's httpSupport,
 // unlike the routing flag, which follows the subdomain) that its leases'
 // previews answer on: the longest such run. ok is false when the pool
 // declares no HTTP port, or two runs of that length — zcp cannot tell which
@@ -49,7 +49,7 @@ const poolRaiseNote = "; a raise is an infrastructure change, so ask the person 
 func poolPreviewBlock(ports []platform.Port) (first, last int, ok bool) {
 	declared := map[int]bool{}
 	for _, p := range ports {
-		if isHTTPScheme(p) {
+		if IsHTTPScheme(p) {
 			declared[p.Port] = true
 		}
 	}

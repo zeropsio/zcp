@@ -31,8 +31,9 @@ func PublishMateLeases(stateDir, statusPath string) error {
 
 // PublishMateRuns replaces the status file's runs value with what compose
 // makes of the stored one. The lock spans the reads compose makes, so a value
-// read earlier never lands over one read later.
-func PublishMateRuns(ctx context.Context, stateDir, statusPath string, compose func(ctx context.Context, stored []mate.Run) []mate.Run) error {
+// read earlier never lands over one read later; compose reads the copies of
+// the same update.
+func PublishMateRuns(ctx context.Context, stateDir, statusPath string, compose func(ctx context.Context, copies *mate.CopyStatus, stored []mate.Run) []mate.Run) error {
 	if err := os.MkdirAll(stateDir, 0o755); err != nil {
 		return fmt.Errorf("publish the runs: create the state directory: %w", err)
 	}
@@ -41,7 +42,9 @@ func PublishMateRuns(ctx context.Context, stateDir, statusPath string, compose f
 		return fmt.Errorf("publish the runs: %w", err)
 	}
 	defer release()
-	if err := mate.UpdateRuns(statusPath, func(stored []mate.Run) []mate.Run { return compose(ctx, stored) }); err != nil {
+	if err := mate.UpdateRuns(statusPath, func(copies *mate.CopyStatus, stored []mate.Run) []mate.Run {
+		return compose(ctx, copies, stored)
+	}); err != nil {
 		return fmt.Errorf("publish the runs: %w", err)
 	}
 	return nil

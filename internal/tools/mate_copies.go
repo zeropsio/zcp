@@ -290,15 +290,35 @@ func KeepMateCopies(ctx context.Context, env func() func(string) string, statusP
 	}
 	o := &mateCopyObserver{stateDir: stateDir, statusPath: statusPath, log: log,
 		deps: liveDevGitDeps(env, log), ssh: platform.NewSystemSSHDeployer(),
-		done: make(chan mateCopyWaited, 64), scanDone: make(chan struct{}, 1),
-		active: map[mateCopyWaitKey]mateCopyActive{}, seen: map[mateCopyWaitKey]string{}}
+		done: make(chan mateCopyWaited, 64), scanDone: make(chan struct{}, 1), runs: make(chan struct{}, 1),
+		active: map[mateCopyWaitKey]mateCopyActive{}, seen: map[mateCopyWaitKey]string{},
+		checkoutRead: map[mateCopyWaitKey]bool{}}
 	if d, ok := o.deps(ctx); ok {
 		leaseDeps := LeaseDepsFor(d.client, d.rt.ProjectID, stateDir, ops.NewSwarmFactory(&http.Client{Timeout: ops.LeaseCallTimeout}), nil, d.ssh, d.rt)
 		o.bootLeases(ctx, leaseDeps)
 	}
+	go o.keepMateDevRuns(ctx)
 	o.scan(ctx)
 	o.observe(ctx)
 	o.run(ctx, watcher, changed)
+}
+
+// keepMateDevRuns composes the dev portion of the runs value again at each
+// ask, one at a time beside the observer's loop: every replacement of the
+// status file asks, so a save, a dev server's start or stop, a park, a wake or
+// a release changes the copies' runs with no Zerops event (docs/spec-mate.md
+// §1.0a). Its own write asks once more and writes nothing.
+func (o *mateCopyObserver) keepMateDevRuns(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-o.runs:
+			if err := publishMateDevRuns(ctx, o.stateDir, o.statusPath); err != nil {
+				o.log("copy observer cannot publish the copies' runs")
+			}
+		}
+	}
 }
 
 type mateCopyWaitKey struct{ host, acquired, branch string }
@@ -319,9 +339,13 @@ type mateCopyObserver struct {
 	ssh                  ops.SSHDeployer
 	done                 chan mateCopyWaited
 	scanDone             chan struct{}
-	active               map[mateCopyWaitKey]mateCopyActive
-	seen                 map[mateCopyWaitKey]string
-	scanning, scanAgain  bool
+	// runs asks the runs keeper (keepMateDevRuns) to compose the dev
+	// portion again; one pending ask stands for any number.
+	runs                chan struct{}
+	active              map[mateCopyWaitKey]mateCopyActive
+	seen                map[mateCopyWaitKey]string
+	checkoutRead        map[mateCopyWaitKey]bool
+	scanning, scanAgain bool
 }
 
 func (o *mateCopyObserver) run(ctx context.Context, watcher *fsnotify.Watcher, changed <-chan struct{}) {
@@ -444,11 +468,18 @@ func (o *mateCopyObserver) bootLeases(ctx context.Context, d ops.LeaseDeps) {
 			if err := ops.StoreMateLeaseServers(d.StateDir, o.statusPath, info, states, read.ReadAt); err != nil {
 				o.log("copy observer cannot publish lease servers")
 			}
+			if _, err := ops.ObserveMateLeaseCheckout(ctx, d.SSH, d.StateDir, o.statusPath, target.Hostname); err != nil {
+				o.log("copy observer cannot read lease checkout")
+			}
 		}()
 	}
 }
 
 func (o *mateCopyObserver) observe(ctx context.Context) {
+	select {
+	case o.runs <- struct{}{}:
+	default:
+	}
 	status, err := mate.ReadStatus(o.statusPath)
 	if err != nil || status.Copies == nil {
 		return
@@ -483,6 +514,7 @@ func (o *mateCopyObserver) observe(ctx context.Context) {
 			o.startWait(ctx, key, target, d)
 		}
 	}
+	o.readCheckouts(ctx, status.Copies.Leases)
 	for _, v := range status.Copies.Leases {
 		start(ops.MateCopyTarget{Hostname: v.Alias, Pool: v.Pool, Branch: v.Branch, AcquiredAt: v.AcquiredAt, State: v.State, StateAt: v.StateAt, DevServers: v.DevServers})
 	}
@@ -497,6 +529,37 @@ func (o *mateCopyObserver) observe(ctx context.Context) {
 	for key := range o.seen {
 		if !present[key] {
 			delete(o.seen, key)
+		}
+	}
+}
+
+// readCheckouts reads, once per acquisition, the checkout of each lease the
+// copies hold with none read, so a lease just acquired or synced has its
+// commit and pages before its first save. A parked or lost copy is not
+// reached; it is read once it runs again.
+func (o *mateCopyObserver) readCheckouts(ctx context.Context, leases []mate.LeaseCopyStatus) {
+	held := map[mateCopyWaitKey]bool{}
+	for _, lease := range leases {
+		key := mateCopyWaitKey{lease.Alias, lease.AcquiredAt, lease.Branch}
+		held[key] = true
+		switch lease.State {
+		case mate.CopyRunning, mate.CopyStarting, mate.CopyStopped, mate.CopyFailed:
+		case mate.CopyParked, mate.CopyGone, mate.CopyUnknown:
+			continue
+		}
+		if lease.Checkout != nil || o.checkoutRead[key] {
+			continue
+		}
+		o.checkoutRead[key] = true
+		go func() {
+			if _, err := ops.ObserveMateLeaseCheckout(ctx, o.ssh, o.stateDir, o.statusPath, lease.Alias); err != nil {
+				o.log("copy observer cannot read lease checkout")
+			}
+		}()
+	}
+	for key := range o.checkoutRead {
+		if !held[key] {
+			delete(o.checkoutRead, key)
 		}
 	}
 }
@@ -587,8 +650,7 @@ func lookMateDevServices(ctx context.Context, stateDir, statusPath string, ssh o
 		if root == "" {
 			root = ops.DevRepoRoot
 		}
-		_, branch, _, branchErr := ops.ReadEditHead(lookCtx, ssh, dev.Hostname, root)
-		branchAt := time.Now().UTC()
+		checkout, branch, branchErr := ops.ReadCopyCheckout(lookCtx, ssh, dev.Hostname, root, time.Now())
 		read, serverErr := ops.ReadDevServers(lookCtx, ssh, dev.Hostname, root)
 		var servers *[]topology.DevServerState
 		var serversAt time.Time
@@ -598,10 +660,6 @@ func lookMateDevServices(ctx context.Context, stateDir, statusPath string, ssh o
 			serversAt = read.ReadAt
 		}
 		cancel()
-		var branchRead *string
-		if branchErr == nil {
-			branchRead = &branch
-		}
 		if branchErr != nil || serverErr != nil {
 			log("copy observer could not read every fact for " + dev.Hostname)
 		}
@@ -609,10 +667,36 @@ func lookMateDevServices(ctx context.Context, stateDir, statusPath string, ssh o
 		if err := ops.ReportMateCopy(ctx, ld, statusPath, ops.MateCopyTarget{Hostname: dev.Hostname}, read); err != nil {
 			log("copy observer could not report " + dev.Hostname)
 		}
-		if err := storeClassicLook(statusPath, dev.Hostname, branchRead, branchAt, servers, serversAt); err != nil {
+		var branchRead *string
+		var checkoutRead *mate.CopyCheckout
+		if branchErr == nil {
+			branchRead, checkoutRead = &branch, &checkout
+		}
+		if err := storeClassicLook(statusPath, dev.Hostname, branchRead, checkoutRead, servers, serversAt); err != nil {
 			log("copy observer could not store the observation for " + dev.Hostname)
 		}
 	}
+}
+
+// ObserveMateCheckout reads host's checkout into its copy in the status file
+// (ops.ObserveMateCheckout): a lease's at its work directory, a dev service's
+// where its supervisor runs. Its failure is only logged: metadata never fails
+// the work it follows.
+func ObserveMateCheckout(ctx context.Context, ssh ops.SSHDeployer, stateDir, host string) {
+	root := supervisorRoot(stateDir, host)
+	if root == "" {
+		root = ops.DevRepoRoot
+	}
+	if lease, err := ops.ObserveMateLeaseCheckout(ctx, ssh, stateDir, mate.StatusFilePath(), host); lease {
+		logMateCopyError("observe checkout", err)
+		return
+	}
+	checkout, branch, err := ops.ReadCopyCheckout(ctx, ssh, host, root, time.Now())
+	if err != nil {
+		logMateCopyError("observe checkout", err)
+		return
+	}
+	logMateCopyError("store checkout", storeClassicLook(mate.StatusFilePath(), host, &branch, &checkout, nil, time.Time{}))
 }
 
 func storeClassicServers(stateDir, statusPath, host string, servers []topology.DevServerState, at time.Time) error {
@@ -626,10 +710,12 @@ func storeClassicServers(stateDir, statusPath, host string, servers []topology.D
 	if err := reconcileMateDevServices(stateDir, statusPath); err != nil {
 		return fmt.Errorf("reconcile development services: %w", err)
 	}
-	return storeClassicLook(statusPath, host, nil, time.Time{}, &servers, at)
+	return storeClassicLook(statusPath, host, nil, nil, &servers, at)
 }
 
-func storeClassicLook(statusPath, host string, branch *string, branchAt time.Time, servers *[]topology.DevServerState, serversAt time.Time) error {
+// storeClassicLook keeps what a look at classic dev service host read, each
+// fact only over an older one: its branch, its checkout and its dev servers.
+func storeClassicLook(statusPath, host string, branch *string, checkout *mate.CopyCheckout, servers *[]topology.DevServerState, serversAt time.Time) error {
 	return mate.UpdateStatus(statusPath, func(s *mate.Status) {
 		if s.Copies == nil {
 			return
@@ -639,10 +725,16 @@ func storeClassicLook(statusPath, host string, branch *string, branchAt time.Tim
 			if dev.Hostname != host {
 				continue
 			}
-			oldBranchAt, _ := time.Parse(time.RFC3339Nano, dev.BranchReadAt)
 			oldServersAt, _ := time.Parse(time.RFC3339Nano, dev.DevServersReadAt)
-			if branch != nil && branchAt.After(oldBranchAt) {
-				dev.Branch, dev.BranchReadAt = branch, branchAt.UTC().Format(time.RFC3339Nano)
+			if checkout != nil {
+				readAt, _ := time.Parse(time.RFC3339Nano, checkout.ReadAt)
+				oldBranchAt, _ := time.Parse(time.RFC3339Nano, dev.BranchReadAt)
+				if branch != nil && readAt.After(oldBranchAt) {
+					dev.Branch, dev.BranchReadAt = branch, checkout.ReadAt
+				}
+				if ops.NewerCheckout(dev.Checkout, *checkout) {
+					dev.Checkout = checkout
+				}
 			}
 			if servers != nil && serversAt.After(oldServersAt) {
 				dev.DevServers, dev.DevServersReadAt = servers, serversAt.UTC().Format(time.RFC3339Nano)

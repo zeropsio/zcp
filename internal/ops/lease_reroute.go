@@ -182,7 +182,7 @@ func poolServesHTTP(ctx context.Context, d LeaseDeps, rp *resolvedPool) bool {
 			svc = fresh
 		}
 	}
-	return slices.ContainsFunc(svc.Ports, func(p platform.Port) bool { return p.HTTPSupport || isHTTPScheme(p) })
+	return slices.ContainsFunc(svc.Ports, func(p platform.Port) bool { return p.HTTPSupport || IsHTTPScheme(p) })
 }
 
 // replaceRemoved creates the pool's warm container again once the one an

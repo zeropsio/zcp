@@ -92,6 +92,9 @@ type gitCmdDeps struct {
 	stdin     io.Reader
 	stdout    io.Writer
 	stderr    io.Writer
+	// observe reads host's checkout into the Mate's copies after a call that
+	// moved it (a save among them); nil outside a Mate.
+	observe func(ctx context.Context, host string)
 }
 
 // hostVerb is the command d resolves a host for: `zcp git` unless d names
@@ -128,7 +131,19 @@ func runGit(args []string) int {
 		stdin:      os.Stdin,
 		stdout:     os.Stdout,
 		stderr:     os.Stderr,
+		observe:    mateCheckoutObserver(runtime.DetectFrom(lookup)),
 	})
+}
+
+// mateCheckoutObserver reads a copy's checkout into the Mate's status file
+// (tools.ObserveMateCheckout), in a Mate only.
+func mateCheckoutObserver(rt runtime.Info) func(context.Context, string) {
+	if !rt.MateEnabled {
+		return nil
+	}
+	return func(ctx context.Context, host string) {
+		tools.ObserveMateCheckout(ctx, platform.NewSystemSSHDeployer(), brokeredGitStateDir(), host)
+	}
 }
 
 // handleSIGPIPE catches SIGPIPE, into a channel nobody reads: a relayed call
@@ -225,6 +240,9 @@ func runGitCmd(ctx context.Context, args []string, d gitCmdDeps) int {
 		code, err = ops.RunBrokeredGit(ctx, d.ssh, host, dir, gitArgs, d.stdin, d.stdout, d.stderr)
 	}
 	if err == nil {
+		if code == 0 && d.observe != nil && gitMovesCheckout(gitArgs) {
+			d.observe(ctx, host)
+		}
 		return code
 	}
 	if ctx.Err() != nil {
@@ -233,6 +251,16 @@ func runGitCmd(ctx context.Context, args []string, d gitCmdDeps) int {
 	}
 	fmt.Fprintf(d.stderr, "zcp git: %v\n", err)
 	return gitExitSSHFailed
+}
+
+// gitMovingSubcommands are the git subcommands that may move a checkout's
+// commit or working tree.
+const gitMovingSubcommands = "commit push merge pull checkout switch reset revert cherry-pick rebase stash am restore rm mv"
+
+// gitMovesCheckout is whether a call that ran may have moved the checkout's
+// commit or worktree: the Mate's copies then read it again.
+func gitMovesCheckout(args ops.BrokeredGitArgs) bool {
+	return args.Dir == "" && slices.Contains(strings.Fields(gitMovingSubcommands), args.Subcommand)
 }
 
 // gitChangesLeaseBranch checks commands that can move HEAD in the lease's

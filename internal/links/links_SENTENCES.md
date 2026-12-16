@@ -7,3 +7,4 @@
 - LK-MERGE — A merge of two edits unites independent edits, keeps a person's newly stated line exactly as stated and asks about the other side's change to it, asks when two stated choices differ (keeping ours) and keeps the page a usual choice opens, asking, when the other side removed it.
 - LK-DIFF — A difference names each page added, removed, moved or relabelled and the usual choice changed, marking every one that touches a person's stated choice.
 - LK-GITMERGE — The page files Git merged or left in conflict are split back into their three sides and merged to the recorded result.
+- LK-WIRE — A service's pages read back from JSON exactly as written: no usual choice, a usual choice that opens nowhere and one that opens a page stay apart, as do undescribed and unknown.

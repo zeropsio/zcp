@@ -16,9 +16,40 @@
       "part": "webstage",
       "host": "webpool-3",
       "branch": "feature/cart",
-      "commit": null,
+      "commit": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
       "address": "https://webpool-1df2-4003.prg1.zerops.app",
-      "state": "running"
+      "state": "running",
+      "serviceId": "webpool-id",
+      "acquiredAt": "2026-12-09T14:00:00Z",
+      "listeners": [
+        {
+          "server": "web",
+          "port": 4003,
+          "state": "running"
+        }
+      ],
+      "pages": {
+        "name": "Shop",
+        "pages": [
+          {
+            "key": "admin",
+            "purpose": "admin",
+            "path": "/app"
+          },
+          {
+            "key": "store",
+            "label": "Store",
+            "purpose": "app",
+            "path": "/"
+          }
+        ],
+        "state": "described",
+        "usual": "store"
+      },
+      "pagesAt": {
+        "commit": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "dirty": true
+      }
     },
     {
       "slot": "preview",
@@ -29,7 +60,15 @@
       "role": "caller",
       "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
       "address": "https://webc15-1df2.prg1.zerops.app",
-      "state": "running"
+      "state": "running",
+      "serviceId": "webc15-id",
+      "appVersionId": "v-webc15",
+      "listeners": [
+        {
+          "port": 80,
+          "state": "running"
+        }
+      ]
     },
     {
       "slot": "preview",
@@ -40,7 +79,15 @@
       "role": "changed",
       "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "address": "https://apic15-1df2-3000.prg1.zerops.app",
-      "state": "running"
+      "state": "running",
+      "serviceId": "apic15-id",
+      "appVersionId": "v-apic15",
+      "listeners": [
+        {
+          "port": 3000,
+          "state": "running"
+        }
+      ]
     },
     {
       "slot": "main",
@@ -49,7 +96,18 @@
       "host": "apistage",
       "commit": "cccccccccccccccccccccccccccccccccccccccc",
       "address": "https://apistage-1df2-3000.prg1.zerops.app",
-      "state": "running"
+      "state": "running",
+      "serviceId": "apistage-id",
+      "appVersionId": "v-api-main",
+      "listeners": [
+        {
+          "port": 3000,
+          "state": "running"
+        }
+      ],
+      "pages": {
+        "state": "unknown"
+      }
     },
     {
       "slot": "main",
@@ -57,7 +115,18 @@
       "part": "webstage",
       "host": "webstage",
       "commit": null,
-      "state": "unknown"
+      "state": "unknown",
+      "serviceId": "webstage-id",
+      "appVersionId": "v-web-main",
+      "listeners": [
+        {
+          "port": 80,
+          "state": "unknown"
+        }
+      ],
+      "pages": {
+        "state": "unknown"
+      }
     }
   ]
 }

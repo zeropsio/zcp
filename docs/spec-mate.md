@@ -124,6 +124,17 @@ read and none. A lease entry carries `alias`, `pool`, `containerHostname`, `bran
 `acquiredAt` from the lease record. A classic dev-half entry carries `hostname`, its checked-out
 `branch` and `branchReadAt` when read. Lease credentials never enter the file.
 
+Each entry may carry `checkout`: its checkout as last read, `{commit, dirty?, links?, linksUnread?,
+readAt}`: the head commit (empty while unborn), whether the working tree differs from it, and the
+text of `.zcp/links.jsonl` (§2.8g) as the checkout holds it, saved or not; `links` absent means no
+page file, and a file over 64 KiB or a read cut short sets `linksUnread`, never an empty text. A
+lease's checkout is kept only while the lease record names the acquisition the read began under,
+and an older read never replaces a newer one. zcp reads it after each `zcp git` call that may move
+the checkout (a save's commit and push among them), a dev-server call, a classic dev service's look, a
+lease's transition wait and, once per acquisition, a held lease with none read.
+Each change of the copies makes zcp say the runs' dev portion again from the copies alone, with no
+Zerops read (MR-DEVPORTION).
+
 Each held copy carries `state` and `stateAt`, the time zcp emitted that state. State is of the
 copy's declared preview server (§2.8a.1): `parked`, `starting`, `running`, `stopped`, `failed` or
 `unknown`. A copy declaring no preview server is `stopped`. `unknown` means the link to its writer
@@ -2998,7 +3009,8 @@ contract 2: a release that does not read a capability advertises nothing of it.
 **The runs value.** zcp composes the status file's `runs` (§1.0a): what runs for the Mate's
 application in its project, whole, one entry per run; the Mate server sends it to HQ unchanged as
 its `runs` up value (HQ's protocol, *Runs*). A run is `{slot, repo, part, host, branch?, change?,
-role?, commit, failedCommit?, address?, state}`:
+role?, commit, failedCommit?, address?, state, serviceId?, appVersionId?, acquiredAt?, listeners?,
+pages?, pagesAt?}`:
 
 | Field | Value |
 | --- | --- |
@@ -3013,6 +3025,16 @@ role?, commit, failedCommit?, address?, state}`:
 | `failedCommit` | `main` only, while its `state` is `failed`: the full commit its newest version, the one that failed, was built from (a `zcp <full commit>` version, §2.8b B-1); absent when zcp cannot tell. `commit` stays the active version's, which still serves |
 | `address` | its public HTTPS address: a copy's dev address (`draftUrl`) while its dev server runs, and the one it last served while its pool is stopped or starting (§2.8f); a preview's or stage's zerops.app subdomain on its HTTP port while that subdomain is enabled, whatever the service's state |
 | `state` | `building`, `waking`, `running`, `asleep`, `failed` or `unknown` |
+| `serviceId` | the Zerops service it runs on: the pool's or dev service's (`dev`), the preview's, the stage's; absent while unread |
+| `appVersionId` | `preview` and `main`: the service's active version |
+| `acquiredAt` | `dev` on a lease: the acquisition the run belongs to |
+| `listeners` | where it listens, `[{server?, port, state}]`: a copy's dev servers with a port, each by its own status (`running`, `starting` as `building`, `stopped` as `asleep`, `crashed` as `failed`) and never more awake than the run; a preview's or stage's HTTP ports in the run's state. Absent while unread |
+| `pages` | the service's pages (§2.8g `Project`): `dev` from its copy's checkout, `undescribed` when it has no page file and `unknown` when the file is unread; `main` `unknown` while no read proves its active version's commit; `preview` none |
+| `pagesAt` | with described pages: `{commit, dirty?}`, the checkout they were read at |
+
+No new field carries an address. The value is bounded to 48 KiB encoded, so the Mate server's
+64 KiB frame holds it with its envelope: past the bound, pages are given up largest first, each to
+`unknown` with no `pagesAt`; identities, states and listeners are never dropped (MR-BOUND).
 
 A copy's `state` follows its copy state (§1.0a): `starting` is `building`, `parked` and `stopped`
 are `asleep`, the others keep their name; a lease whose pool is stopped is `asleep` and one whose

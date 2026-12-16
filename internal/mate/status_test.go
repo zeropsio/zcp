@@ -252,7 +252,7 @@ func TestMarkLaunch(t *testing.T) {
 
 // witness: internal/mate/status.go | Runs *[]Run `json:"runs,omitempty"` → Runs *[]Run `json:"runs"`
 // witness: internal/mate/status.go | Commit *string `json:"commit"` → Commit *string `json:"commit,omitempty"`
-// witness: internal/mate/status.go | if runs == nil || s.Runs != nil && reflect.DeepEqual(stored, runs) { → if runs == nil || s.Runs == nil && reflect.DeepEqual(stored, runs) {
+// witness: internal/mate/status.go | if runs == nil || s.Runs != nil && sameRuns(stored, runs) { → if runs == nil || s.Runs == nil && sameRuns(stored, runs) {
 func TestStatus_MSRunValue_UnrelatedWritesPreserveTheRuns(t *testing.T) {
 	t.Parallel()
 	fixture, err := os.ReadFile("../tools/testdata/mate-contract/status.runs.json")
@@ -295,7 +295,7 @@ func TestStatus_MSRunValue_UnrelatedWritesPreserveTheRuns(t *testing.T) {
 			if err := os.WriteFile(path, tc.seed, 0o600); err != nil {
 				t.Fatal(err)
 			}
-			if err := mate.UpdateRuns(path, func([]mate.Run) []mate.Run { return tc.equal }); err != nil {
+			if err := mate.UpdateRuns(path, func(*mate.CopyStatus, []mate.Run) []mate.Run { return tc.equal }); err != nil {
 				t.Fatal(err)
 			}
 			kept, err := os.ReadFile(path)

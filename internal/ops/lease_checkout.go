@@ -1320,23 +1320,35 @@ func saveWorkHint(onHQ bool, where string) string {
 // An unborn branch has no commit and a detached checkout has no branch; a
 // failed status is not a clean checkout.
 func ReadEditHead(ctx context.Context, ssh SSHDeployer, alias, root string) (string, string, bool, error) {
+	out, err := ssh.ExecSSH(ctx, alias, editHeadScript(root))
+	if err != nil {
+		return "", "", false, fmt.Errorf("read checkout: %w", err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	if len(lines) != 3 {
+		return "", "", false, errInvalidEditHead
+	}
+	return parseEditHead(lines)
+}
+
+// errInvalidEditHead is a checkout's answer that is no head, branch and status.
+var errInvalidEditHead = errors.New("checkout answered an invalid head, branch or status")
+
+// editHeadScript prints root's head, branch and worktree state on three lines.
+func editHeadScript(root string) string {
 	git := leaseGitRead + shellQuote(root)
-	script := "zcp_head=$(" + git + " rev-parse -q --verify " + shellQuote("HEAD^{commit}") + "); zcp_head_rc=$?; " +
+	return "zcp_head=$(" + git + " rev-parse -q --verify " + shellQuote("HEAD^{commit}") + "); zcp_head_rc=$?; " +
 		`if [ "$zcp_head_rc" -gt 1 ]; then exit "$zcp_head_rc"; fi; ` +
 		"zcp_branch=$(" + git + " symbolic-ref -q --short HEAD); zcp_branch_rc=$?; " +
 		`if [ "$zcp_branch_rc" -gt 1 ]; then exit "$zcp_branch_rc"; fi; ` +
 		"zcp_work_status=$(" + git + " status --porcelain) && " +
 		`printf 'checkout-head:%s\ncheckout-branch:%s\n' "$zcp_head" "$zcp_branch" && ` +
 		`if [ -n "$zcp_work_status" ]; then printf 'checkout-dirty\n'; else printf 'checkout-clean\n'; fi`
-	out, err := ssh.ExecSSH(ctx, alias, script)
-	if err != nil {
-		return "", "", false, fmt.Errorf("read checkout: %w", err)
-	}
-	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-	invalid := errors.New("checkout answered an invalid head, branch or status")
-	if len(lines) != 3 {
-		return "", "", false, invalid
-	}
+}
+
+// parseEditHead reads editHeadScript's three lines.
+func parseEditHead(lines []string) (string, string, bool, error) {
+	invalid := errInvalidEditHead
 	head, hasHead := strings.CutPrefix(lines[0], "checkout-head:")
 	branch, hasBranch := strings.CutPrefix(lines[1], "checkout-branch:")
 	if !hasHead || !hasBranch || (head != "" && !topology.IsCommitID(head)) || (head == "" && branch == "") || (lines[2] != "checkout-clean" && lines[2] != "checkout-dirty") {

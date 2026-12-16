@@ -204,11 +204,11 @@ func TestMateRuns_PSRuns_ASleepingPoolsLeasesRunAsleep(t *testing.T) {
 		want string
 	}{
 		{"a stopped pool", mateRunsRead{services: []platform.ServiceStack{pool("STOPPED")}},
-			`[{"slot":"dev","repo":"app","part":"webstage","host":"webpool-3","branch":"feature/cart","commit":null,"address":"https://webpool-1df2-4003.prg1.zerops.app","state":"asleep"}]`},
+			`[{"slot":"dev","repo":"app","part":"webstage","host":"webpool-3","branch":"feature/cart","commit":null,"address":"https://webpool-1df2-4003.prg1.zerops.app","state":"asleep","serviceId":"webpool-id","listeners":[{"server":"web","port":4003,"state":"asleep"}]}]`},
 		{"a pool a start runs on", mateRunsRead{services: []platform.ServiceStack{pool("STOPPED")}, processes: []platform.Process{start}},
-			`[{"slot":"dev","repo":"app","part":"webstage","host":"webpool-3","branch":"feature/cart","commit":null,"address":"https://webpool-1df2-4003.prg1.zerops.app","state":"waking"}]`},
+			`[{"slot":"dev","repo":"app","part":"webstage","host":"webpool-3","branch":"feature/cart","commit":null,"address":"https://webpool-1df2-4003.prg1.zerops.app","state":"waking","serviceId":"webpool-id","listeners":[{"server":"web","port":4003,"state":"waking"}]}]`},
 		{"a running pool", mateRunsRead{services: []platform.ServiceStack{pool("ACTIVE")}},
-			`[{"slot":"dev","repo":"app","part":"webstage","host":"webpool-3","branch":"feature/cart","commit":null,"state":"asleep"}]`},
+			`[{"slot":"dev","repo":"app","part":"webstage","host":"webpool-3","branch":"feature/cart","commit":null,"state":"asleep","serviceId":"webpool-id","listeners":[{"server":"web","port":4003,"state":"asleep"}]}]`},
 	} {
 		tc.read.metas, tc.read.copies = []*workflow.ServiceMeta{web}, copies
 		tc.read.failed, tc.read.unread = map[string]bool{}, map[string]bool{}

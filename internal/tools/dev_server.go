@@ -235,6 +235,7 @@ func RegisterDevServer(srv *mcp.Server, d DevServerDeps) {
 			} else if err := storeClassicServers(stateDir, mate.StatusFilePath(), input.Hostname, states, result.Read.ReadAt); err != nil {
 				logMateCopyError("publish dev servers", err)
 			}
+			ObserveMateCheckout(ctx, ssh, stateDir, input.Hostname)
 		}
 		// A status of a lease read its checkout: leases[] carries what
 		// releasing it would lose, as a zerops_lease status's does.

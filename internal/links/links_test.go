@@ -400,3 +400,38 @@ func TestSplitConflict_LKGitmerge_MergesTheRecordedGitConflicts(t *testing.T) {
 		t.Errorf("a conflict without its base: %v, want ErrNoBase", err)
 	}
 }
+
+// witness: internal/links/project.go | out.Usual = &Opens{} → out.Usual = nil
+// witness: internal/links/project.go | out.Usual.Page = *key → out.Usual.Page = ""
+func TestLinks_LKWire_PagesReadBackAsWritten(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		pages ServicePages
+	}{
+		{"no usual choice", ServicePages{State: StateDescribed, Name: "Shop", Pages: []Page{{Key: "store", Purpose: "app", Path: "/"}}}},
+		{"opens nowhere", ServicePages{State: StateDescribed, Usual: &Opens{}, Pages: []Page{{Key: "store", Purpose: "app", Path: "/"}}}},
+		{"opens a page", ServicePages{State: StateDescribed, Usual: &Opens{Page: "store"}, Pages: []Page{{Key: "store", Purpose: "app", Path: "/"}}}},
+		{"undescribed", ServicePages{State: StateUndescribed}},
+		{"unknown", ServicePages{State: StateUnknown}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			raw, err := json.Marshal(tc.pages)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got ServicePages
+			if err := json.Unmarshal(raw, &got); err != nil {
+				t.Fatal(err)
+			}
+			again, err := json.Marshal(got)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(again) != string(raw) {
+				t.Errorf("read back as %s, want %s", again, raw)
+			}
+		})
+	}
+}

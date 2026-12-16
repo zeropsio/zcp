@@ -1929,7 +1929,7 @@ func DevServerSubdomainURL(ctx context.Context, client platform.Client, projectI
 	if err != nil {
 		return "", fmt.Errorf("look up %s for its subdomain address: %w", result.Hostname, err)
 	}
-	if !slices.ContainsFunc(svc.Ports, func(p platform.Port) bool { return p.Port == result.Port && (p.HTTPSupport || isHTTPScheme(p)) }) {
+	if !slices.ContainsFunc(svc.Ports, func(p platform.Port) bool { return p.Port == result.Port && (p.HTTPSupport || IsHTTPScheme(p)) }) {
 		return "", nil
 	}
 	return SubdomainURLForPort(ctx, client, projectID, svc, result.Port), nil

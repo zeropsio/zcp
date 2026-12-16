@@ -25,7 +25,7 @@ const domainMaxLength = 253
 func webPorts(s *platform.ServiceStack) []int {
 	var ports []int
 	for _, p := range s.Ports {
-		if (p.HTTPSupport || isHTTPScheme(p)) && !slices.Contains(ports, p.Port) {
+		if (p.HTTPSupport || IsHTTPScheme(p)) && !slices.Contains(ports, p.Port) {
 			ports = append(ports, p.Port)
 		}
 	}

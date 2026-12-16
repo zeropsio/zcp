@@ -3,13 +3,17 @@ package tools
 import (
 	"cmp"
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
 	"slices"
 	"time"
 
+	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/links"
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
@@ -48,7 +52,11 @@ type mateRunsRead struct {
 // its stored address.
 func mateRunsOf(read mateRunsRead, stored []mate.Run) []mate.Run {
 	parts := mateRunParts(read.metas)
-	runs := mateDevRuns(read.copies, parts, read.poolSleep(parts))
+	ids := map[string]string{}
+	for _, svc := range read.services {
+		ids[svc.Name] = svc.ID
+	}
+	runs := mateDevRuns(read.copies, parts, read.poolSleep(parts), ids)
 	before := func(run mate.Run) *mate.Run {
 		i := slices.IndexFunc(stored, func(old mate.Run) bool {
 			return old.Slot == run.Slot && old.Host == run.Host && old.Branch == run.Branch && old.Change == run.Change
@@ -61,8 +69,16 @@ func mateRunsOf(read mateRunsRead, stored []mate.Run) []mate.Run {
 	if read.err != nil {
 		// Whether a copy's pool sleeps is Zerops's word: the one before holds.
 		for i, run := range runs {
-			if old := before(run); old != nil && (old.State == mate.RunAsleep || old.State == mate.RunWaking) {
+			old := before(run)
+			if old == nil {
+				continue
+			}
+			if old.State == mate.RunAsleep || old.State == mate.RunWaking {
 				runs[i].State, runs[i].Address = old.State, old.Address
+				runs[i].Listeners = devListeners(runs[i].State, copyServers(read.copies, run.Host))
+			}
+			if runs[i].ServiceID == "" {
+				runs[i].ServiceID = old.ServiceID
 			}
 		}
 		for _, run := range stored {
@@ -70,16 +86,21 @@ func mateRunsOf(read mateRunsRead, stored []mate.Run) []mate.Run {
 				runs = append(runs, run)
 			}
 		}
-		return orderMateRuns(runs, read.records)
+		return fitMateRuns(orderMateRuns(runs, read.records), mateRunsBudget)
 	}
 	for _, preview := range read.previews {
 		svc, mark := preview.Service, preview.Mark
 		run := mate.Run{Slot: mate.RunPreview, Repo: parts[mark.Part].repo, Part: mark.Part, Host: svc.Name,
-			Change: mark.Number, Role: string(mark.Role)}
+			Change: mark.Number, Role: string(mark.Role), ServiceID: svc.ID}
+		if svc.ActiveAppVersion != nil {
+			run.AppVersionID = svc.ActiveAppVersion.ID
+		}
 		if record, ok := read.records[svc.ID]; ok && svc.ActiveAppVersion != nil && record.AppVersionID == svc.ActiveAppVersion.ID && record.Commit != "" {
 			run.Commit = &record.Commit
 		}
-		runs = append(runs, read.served(run, &svc, before(run)))
+		run = read.served(run, &svc, before(run))
+		run.Listeners = httpListeners(svc.Ports, run.State)
+		runs = append(runs, run)
 	}
 	for _, stage := range slices.Sorted(maps.Keys(parts)) {
 		part := parts[stage]
@@ -88,7 +109,13 @@ func mateRunsOf(read mateRunsRead, stored []mate.Run) []mate.Run {
 			continue
 		}
 		svc := read.services[i]
-		run := mate.Run{Slot: mate.RunMain, Repo: part.repo, Part: stage, Host: stage}
+		run := mate.Run{Slot: mate.RunMain, Repo: part.repo, Part: stage, Host: stage, ServiceID: svc.ID,
+			// Main's pages are read at its active version's commit, which
+			// this read does not prove: unknown, never undescribed.
+			Pages: &links.ServicePages{State: links.StateUnknown}}
+		if svc.ActiveAppVersion != nil {
+			run.AppVersionID = svc.ActiveAppVersion.ID
+		}
 		if commit := topology.AppVersionCommit(read.names[svc.ID]); commit != "" {
 			run.Commit = &commit
 		}
@@ -99,9 +126,10 @@ func mateRunsOf(read mateRunsRead, stored []mate.Run) []mate.Run {
 				run.FailedCommit = old.FailedCommit
 			}
 		}
+		run.Listeners = httpListeners(svc.Ports, run.State)
 		runs = append(runs, run)
 	}
-	return orderMateRuns(runs, read.records)
+	return fitMateRuns(orderMateRuns(runs, read.records), mateRunsBudget)
 }
 
 // served is run with svc's state (stateOf) and address: an enabled subdomain
@@ -116,7 +144,8 @@ func (r mateRunsRead) served(run mate.Run, svc *platform.ServiceStack, before *m
 
 // mateRunPart is a part of the Mate's application: its repository and the
 // pool its dev copies come from, or its classic dev service.
-type mateRunPart struct{ repo, pool, dev string }
+// setup is the zeropsSetup its pages are stated for.
+type mateRunPart struct{ repo, pool, dev, setup string }
 
 // mateRunParts is every part the Mate's pairs record, by the hostname of its
 // main's preview. The setup repository has no previews.
@@ -131,7 +160,7 @@ func mateRunParts(metas []*workflow.ServiceMeta) map[string]mateRunPart {
 				continue
 			}
 			part := parts[stage.Hostname]
-			part.repo = meta.HQ.Repo
+			part.repo, part.setup = meta.HQ.Repo, stage.SetupName
 			if meta.DevIsPool() {
 				part.pool = meta.Hostname
 			} else {
@@ -172,8 +201,10 @@ func (r mateRunsRead) poolSleep(parts map[string]mateRunPart) map[string]string 
 // classic dev services. A copy's state follows its copy state, and its
 // address is its running preview server's, except that a lease of a pool that
 // sleeps or wakes (poolSleep) takes the pool's state and the address its
-// preview server last served; its commit zcp's status does not hold.
-func mateDevRuns(copies *mate.CopyStatus, parts map[string]mateRunPart, poolSleep map[string]string) []mate.Run {
+// preview server last served. Its service is the pool's or the dev service's
+// in ids (by hostname), its listeners its named dev servers', and its commit
+// and pages its checkout's last read (devCheckout).
+func mateDevRuns(copies *mate.CopyStatus, parts map[string]mateRunPart, poolSleep map[string]string, ids map[string]string) []mate.Run {
 	if copies == nil {
 		return nil
 	}
@@ -192,10 +223,13 @@ func mateDevRuns(copies *mate.CopyStatus, parts map[string]mateRunPart, poolSlee
 			continue
 		}
 		run := mate.Run{Slot: mate.RunDev, Repo: part.repo, Part: stage, Host: lease.Alias, Branch: lease.Branch,
-			State: devRunState(lease.State), Address: devRunAddress(lease.State, lease.DevServers)}
+			State: devRunState(lease.State), Address: devRunAddress(lease.State, lease.DevServers),
+			ServiceID: ids[lease.Pool], AcquiredAt: lease.AcquiredAt}
 		if sleep, ok := poolSleep[lease.Pool]; ok {
 			run.State, run.Address = sleep, servedAddress(lease.DevServers)
 		}
+		run.Listeners = devListeners(run.State, lease.DevServers)
+		devCheckout(&run, lease.Checkout, part.setup)
 		runs = append(runs, run)
 	}
 	for _, dev := range copies.DevServices {
@@ -203,8 +237,135 @@ func mateDevRuns(copies *mate.CopyStatus, parts map[string]mateRunPart, poolSlee
 		if !ok || dev.Branch == nil || *dev.Branch == "" || *dev.Branch == leaseMainBranch {
 			continue
 		}
-		runs = append(runs, mate.Run{Slot: mate.RunDev, Repo: part.repo, Part: stage, Host: dev.Hostname, Branch: *dev.Branch,
-			State: devRunState(dev.State), Address: devRunAddress(dev.State, dev.DevServers)})
+		run := mate.Run{Slot: mate.RunDev, Repo: part.repo, Part: stage, Host: dev.Hostname, Branch: *dev.Branch,
+			State: devRunState(dev.State), Address: devRunAddress(dev.State, dev.DevServers), ServiceID: ids[dev.Hostname]}
+		run.Listeners = devListeners(run.State, dev.DevServers)
+		devCheckout(&run, dev.Checkout, part.setup)
+		runs = append(runs, run)
+	}
+	return runs
+}
+
+// devCheckout gives a dev run its checkout's commit and the pages its file
+// states for setup, read at that commit and marked dirty where the worktree
+// differed. A checkout never read says nothing; a file not read whole, an
+// unborn branch or a part with no setup are unknown pages, never undescribed.
+func devCheckout(run *mate.Run, checkout *mate.CopyCheckout, setup string) {
+	if checkout == nil {
+		return
+	}
+	if checkout.Commit != "" {
+		commit := checkout.Commit
+		run.Commit = &commit
+	}
+	if checkout.LinksUnread || checkout.Commit == "" || setup == "" {
+		run.Pages = &links.ServicePages{State: links.StateUnknown}
+		return
+	}
+	text := ""
+	if checkout.Links != nil {
+		text = *checkout.Links
+	}
+	pages := links.Project(links.Parse([]byte(text)), setup)
+	run.Pages, run.PagesAt = &pages, &mate.RunPagesAt{Commit: checkout.Commit, Dirty: checkout.Dirty}
+}
+
+// devListeners are a copy's named dev servers' ports as the run's listeners:
+// each server's own state, except that one the supervisor last read running
+// stands as the run does while the run does not run (its pool asleep,
+// waking or unknown). Servers never read say nothing.
+func devListeners(runState string, servers *[]topology.DevServerState) *[]mate.RunListener {
+	if servers == nil {
+		return nil
+	}
+	listeners := []mate.RunListener{}
+	for _, server := range *servers {
+		if server.Port <= 0 {
+			continue
+		}
+		state := devServerRunState(server.Status)
+		if state == mate.RunRunning && runState != mate.RunRunning {
+			state = runState
+		}
+		listeners = append(listeners, mate.RunListener{Server: server.Name, Port: server.Port, State: state})
+	}
+	return &listeners
+}
+
+// devServerRunState is a dev server's supervisor status as a run's state.
+func devServerRunState(status string) string {
+	switch devsup.Status(status) {
+	case devsup.StatusRunning:
+		return mate.RunRunning
+	case devsup.StatusStarting:
+		return mate.RunBuilding
+	case devsup.StatusStopped:
+		return mate.RunAsleep
+	case devsup.StatusCrashed:
+		return mate.RunFailed
+	}
+	return mate.RunUnknown
+}
+
+// copyServers are the dev servers the copies hold for host.
+func copyServers(copies *mate.CopyStatus, host string) *[]topology.DevServerState {
+	if copies == nil {
+		return nil
+	}
+	for _, lease := range copies.Leases {
+		if lease.Alias == host {
+			return lease.DevServers
+		}
+	}
+	for _, dev := range copies.DevServices {
+		if dev.Hostname == host {
+			return dev.DevServers
+		}
+	}
+	return nil
+}
+
+// httpListeners are a preview's or main's preview's HTTP-scheme ports, each
+// standing as the run does.
+func httpListeners(ports []platform.Port, state string) *[]mate.RunListener {
+	listeners := []mate.RunListener{}
+	for _, port := range ports {
+		if ops.IsHTTPScheme(port) {
+			listeners = append(listeners, mate.RunListener{Port: port.Port, State: state})
+		}
+	}
+	return &listeners
+}
+
+// mateRunsBudget is the most the runs value takes encoded: the Mate server
+// relays it in a frame of 64 KiB with its envelope.
+const mateRunsBudget = 48 << 10
+
+// fitMateRuns keeps runs within budget encoded by leaving out pages, the
+// largest first, as unknown: identities, states and commits always stay.
+func fitMateRuns(runs []mate.Run, budget int) []mate.Run {
+	size := func(v any) int {
+		raw, err := json.Marshal(v)
+		if err != nil {
+			return 0 // runs and pages are plain values: never so
+		}
+		return len(raw)
+	}
+	for total := size(runs); total > budget; {
+		largest, at := -1, 0
+		for i, run := range runs {
+			if run.Pages == nil || run.Pages.State == links.StateUnknown {
+				continue
+			}
+			if n := size(run.Pages); n > at {
+				largest, at = i, n
+			}
+		}
+		if largest < 0 {
+			return runs
+		}
+		runs[largest].Pages, runs[largest].PagesAt = &links.ServicePages{State: links.StateUnknown}, nil
+		total = size(runs)
 	}
 	return runs
 }
@@ -425,13 +586,10 @@ func (p mateRuns) readZerops(ctx context.Context, read *mateRunsRead) {
 func (p mateRuns) publish(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(ctx, platform.DefaultAPITimeout)
 	defer cancel()
-	if err := ops.PublishMateRuns(ctx, p.stateDir, p.statusPath, func(ctx context.Context, stored []mate.Run) []mate.Run {
-		read := mateRunsRead{}
+	if err := ops.PublishMateRuns(ctx, p.stateDir, p.statusPath, func(ctx context.Context, copies *mate.CopyStatus, stored []mate.Run) []mate.Run {
+		read := mateRunsRead{copies: copies}
 		read.metas, _ = workflow.ListServiceMetas(p.stateDir)
 		read.records, _ = ops.ReadPreviewRecords(p.stateDir)
-		if status, err := mate.ReadStatus(p.statusPath); err == nil {
-			read.copies = status.Copies
-		}
 		p.read(ctx, &read)
 		if read.err != nil {
 			fmt.Fprintf(os.Stderr, "[zcp] read what runs: %v\n", read.err)
@@ -449,6 +607,34 @@ func (p mateRuns) publish(ctx context.Context) {
 	}
 }
 
+// errZeropsNotAsked is the Zerops part of a dev portion's composition: not
+// read, so every run but the copies' keeps what the value held.
+var errZeropsNotAsked = errors.New("composing the copies' runs only")
+
+// publishMateDevRuns composes the dev portion of the runs value again from
+// the copies of the same update of the status file, with no network read: the
+// previews and main's previews stay as the value held them, a copy's pool
+// sleep and service as its run before held them. A value never published is
+// left for the launch's publish. Its failure is the caller's to log.
+func publishMateDevRuns(ctx context.Context, stateDir, statusPath string) error {
+	if err := ops.PublishMateRuns(ctx, stateDir, statusPath, func(_ context.Context, copies *mate.CopyStatus, stored []mate.Run) []mate.Run {
+		if stored == nil {
+			return nil
+		}
+		read := mateRunsRead{copies: copies, err: errZeropsNotAsked}
+		read.metas, _ = workflow.ListServiceMetas(stateDir)
+		read.records, _ = ops.ReadPreviewRecords(stateDir)
+		runs := mateRunsOf(read, stored)
+		if runs == nil {
+			runs = []mate.Run{}
+		}
+		return runs
+	}); err != nil {
+		return fmt.Errorf("publish the copies' runs: %w", err)
+	}
+	return nil
+}
+
 // forgotten is the previous launch's value as the launch's first publish
 // holds it: no fact of this launch, so each run is unknown with no address
 // and no commit.
@@ -456,6 +642,10 @@ func forgotten(stored []mate.Run) []mate.Run {
 	runs := slices.Clone(stored)
 	for i := range runs {
 		runs[i].State, runs[i].Address, runs[i].Commit = mate.RunUnknown, "", nil
+		runs[i].AppVersionID, runs[i].Listeners = "", nil
+		if runs[i].Pages != nil {
+			runs[i].Pages, runs[i].PagesAt = &links.ServicePages{State: links.StateUnknown}, nil
+		}
 	}
 	return runs
 }

@@ -109,7 +109,7 @@ func devServerPublicURLs(ctx context.Context, client platform.Client, projectID 
 	}
 	urls := map[int]string{}
 	for _, s := range ds.Servers() {
-		if s.Port == 0 || ds.LoopbackOnly[s.Port] || !slices.ContainsFunc(svc.Ports, func(p platform.Port) bool { return p.Port == s.Port && (p.HTTPSupport || isHTTPScheme(p)) }) {
+		if s.Port == 0 || ds.LoopbackOnly[s.Port] || !slices.ContainsFunc(svc.Ports, func(p platform.Port) bool { return p.Port == s.Port && (p.HTTPSupport || IsHTTPScheme(p)) }) {
 			continue
 		}
 		if u := subdomainURLForPort(ctx, client, proj.SubdomainHost, svc, s.Port, nil); u != "" {

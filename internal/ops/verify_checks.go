@@ -417,7 +417,7 @@ func devPortPublicChecks(ctx context.Context, client platform.Client, probe http
 		if d.Status != devsup.StatusRunning && d.Status != devsup.StatusStarting {
 			continue
 		}
-		if !slices.ContainsFunc(svc.Ports, func(p platform.Port) bool { return p.Port == d.Port && (p.HTTPSupport || isHTTPScheme(p)) }) {
+		if !slices.ContainsFunc(svc.Ports, func(p platform.Port) bool { return p.Port == d.Port && (p.HTTPSupport || IsHTTPScheme(p)) }) {
 			continue
 		}
 		check := CheckResult{Name: checkNameHTTPRoot, Status: CheckSkip, Detail: "cannot resolve subdomain URL"}

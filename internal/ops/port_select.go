@@ -11,14 +11,14 @@ import "github.com/zeropsio/zcp/internal/platform"
 // timing, so it is the reliable signal for which port serves HTTP. HTTPSupport
 // is a post-enable hint only (empty until a subdomain enable propagates).
 
-// isHTTPScheme reports whether a port's scheme indicates HTTP(S) traffic.
-func isHTTPScheme(p platform.Port) bool {
+// IsHTTPScheme reports whether a port's scheme indicates HTTP(S) traffic.
+func IsHTTPScheme(p platform.Port) bool {
 	return p.Scheme == "http" || p.Scheme == "https"
 }
 
 // IsHTTPPort identifies an HTTP port from the deployed scheme or live routing.
 func IsHTTPPort(p platform.Port) bool {
-	return isHTTPScheme(p) || p.HTTPSupport
+	return IsHTTPScheme(p) || p.HTTPSupport
 }
 
 // PreferredHTTPPort returns the port most likely to serve HTTP, for building a
@@ -30,7 +30,7 @@ func PreferredHTTPPort(ports []platform.Port) (port platform.Port, ok bool) {
 		return platform.Port{}, false
 	}
 	for _, p := range ports {
-		if isHTTPScheme(p) {
+		if IsHTTPScheme(p) {
 			return p, true
 		}
 	}

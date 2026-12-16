@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"reflect"
 	"time"
 
+	"github.com/zeropsio/zcp/internal/links"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/topology"
@@ -105,6 +105,35 @@ type Run struct {
 	FailedCommit string `json:"failedCommit,omitempty"`
 	Address      string `json:"address,omitempty"`
 	State        string `json:"state"`
+	// ServiceID is the Zerops service the run runs in, AppVersionID a
+	// preview's or main's preview's active version, AcquiredAt a dev copy's
+	// lease acquisition (RFC 3339).
+	ServiceID    string `json:"serviceId,omitempty"`
+	AppVersionID string `json:"appVersionId,omitempty"`
+	AcquiredAt   string `json:"acquiredAt,omitempty"`
+	// Listeners are the run's outward ports: a dev copy's named dev servers,
+	// a preview's or main's preview's HTTP-scheme ports. Nil is not said; an
+	// empty list is none.
+	Listeners *[]RunListener `json:"listeners,omitempty"`
+	// Pages are a dev copy's or main's preview's service's pages, read at
+	// PagesAt; PagesAt is present exactly when Pages is present and not
+	// unknown. A preview's run carries no pages.
+	Pages   *links.ServicePages `json:"pages,omitempty"`
+	PagesAt *RunPagesAt         `json:"pagesAt,omitempty"`
+}
+
+// RunListener is one outward port of a run and how it stands.
+type RunListener struct {
+	Server string `json:"server,omitempty"`
+	Port   int    `json:"port"`
+	State  string `json:"state"`
+}
+
+// RunPagesAt is the commit a run's pages were read at; Dirty, on a dev copy
+// only, says its checkout differed from that commit.
+type RunPagesAt struct {
+	Commit string `json:"commit"`
+	Dirty  bool   `json:"dirty,omitempty"`
 }
 
 // CopyStatus is the Mate-wide projection of its working copies. A nil
@@ -126,6 +155,19 @@ type LeaseCopyStatus struct {
 	StateAt           string                     `json:"stateAt"`
 	DevServers        *[]topology.DevServerState `json:"devServers,omitempty"`
 	DevServersReadAt  string                     `json:"devServersReadAt,omitempty"`
+	Checkout          *CopyCheckout              `json:"checkout,omitempty"`
+}
+
+// CopyCheckout is a copy's checkout at its last read: its commit ("" on an
+// unborn branch), whether its worktree differed from it, and its file of
+// pages as the worktree held it. Links nil with LinksUnread false is no
+// file; LinksUnread is a file zcp could not read whole. Nil is never read.
+type CopyCheckout struct {
+	Commit      string  `json:"commit"`
+	Dirty       bool    `json:"dirty,omitempty"`
+	Links       *string `json:"links,omitempty"`
+	LinksUnread bool    `json:"linksUnread,omitempty"`
+	ReadAt      string  `json:"readAt"`
 }
 
 // DevCopyStatus is a classic dev half and its last observed checkout.
@@ -137,6 +179,7 @@ type DevCopyStatus struct {
 	BranchReadAt     string                     `json:"branchReadAt,omitempty"`
 	DevServers       *[]topology.DevServerState `json:"devServers,omitempty"`
 	DevServersReadAt string                     `json:"devServersReadAt,omitempty"`
+	Checkout         *CopyCheckout              `json:"checkout,omitempty"`
 }
 
 // StandupStatus is the stand-up's section.
@@ -377,19 +420,30 @@ var errStatusUnchanged = errors.New("the status section is unchanged")
 // UpdateRuns replaces the runs value whole with what change makes of the
 // stored one. An equal value, or a nil one, leaves the file alone: its
 // replacement is the event to the Mate.
-func UpdateRuns(path string, change func(stored []Run) []Run) error {
+// change also reads the copies of the same update, so a value composed from
+// them is never one update behind.
+func UpdateRuns(path string, change func(copies *CopyStatus, stored []Run) []Run) error {
 	return UpdateStatusChecked(path, func(s *Status) error {
 		var stored []Run
 		if s.Runs != nil {
 			stored = *s.Runs
 		}
-		runs := change(stored)
-		if runs == nil || s.Runs != nil && reflect.DeepEqual(stored, runs) {
+		runs := change(s.Copies, stored)
+		if runs == nil || s.Runs != nil && sameRuns(stored, runs) {
 			return errStatusUnchanged
 		}
 		s.Runs = &runs
 		return nil
 	})
+}
+
+// sameRuns compares two values as the file writes them: a value read back
+// from the file equals the one that wrote it, so a keeper composing again on
+// each replacement of the file writes once.
+func sameRuns(a, b []Run) bool {
+	ra, errA := json.Marshal(a)
+	rb, errB := json.Marshal(b)
+	return errA == nil && errB == nil && string(ra) == string(rb)
 }
 
 // UpdateStandup changes the stand-up's section.

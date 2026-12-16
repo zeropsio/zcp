@@ -74,6 +74,34 @@ func (p ServicePages) MarshalJSON() ([]byte, error) {
 	return data, nil
 }
 
+// UnmarshalJSON reads what MarshalJSON writes: usual absent, null or a page key stay apart.
+func (p *ServicePages) UnmarshalJSON(data []byte) error {
+	var in struct {
+		State       State           `json:"state"`
+		Name        string          `json:"name"`
+		NameStated  *Stated         `json:"nameStated"`
+		Usual       json.RawMessage `json:"usual"`
+		UsualStated *Stated         `json:"usualStated"`
+		Pages       []Page          `json:"pages"`
+	}
+	if err := json.Unmarshal(data, &in); err != nil {
+		return fmt.Errorf("service pages: %w", err)
+	}
+	out := ServicePages{State: in.State, Name: in.Name, NameStated: in.NameStated, UsualStated: in.UsualStated, Pages: in.Pages}
+	if len(in.Usual) > 0 {
+		var key *string
+		if err := json.Unmarshal(in.Usual, &key); err != nil {
+			return fmt.Errorf("service pages: usual: %w", err)
+		}
+		out.Usual = &Opens{}
+		if key != nil {
+			out.Usual.Page = *key
+		}
+	}
+	*p = out
+	return nil
+}
+
 // Project answers one service's pages from a parsed file. A slot stated twice is a conflict:
 // neither line is chosen and the service has no usual choice, so its pages stand equal.
 func Project(f File, service string) ServicePages {

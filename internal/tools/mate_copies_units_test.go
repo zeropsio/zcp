@@ -555,7 +555,7 @@ func TestMateCopies_MCEnded_RefusesAChangedOrMissingLease(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/mate_copies.go | dev.Branch, dev.BranchReadAt = branch, branchAt.UTC().Format(time.RFC3339Nano) → dev.BranchReadAt = branchAt.UTC().Format(time.RFC3339Nano)
+// witness: internal/tools/mate_copies.go | dev.Branch, dev.BranchReadAt = branch, checkout.ReadAt → dev.BranchReadAt = checkout.ReadAt
 func TestMateCopies_MCClassic_RecordsTheCheckedOutBranch(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ name, branch string }{{"work branch", "feature/card"}, {"detached checkout", ""}} {
@@ -577,7 +577,7 @@ func TestMateCopies_MCClassic_RecordsTheCheckedOutBranch(t *testing.T) {
 					t.Fatal(err)
 				}
 				at := time.Date(2026, 11, 27, 7, 0, 0, 0, time.UTC)
-				if err := storeClassicLook(path, "appdev", &tc.branch, at, nil, time.Time{}); err != nil {
+				if err := storeClassicLook(path, "appdev", &tc.branch, &mate.CopyCheckout{Commit: "0123456789abcdef0123456789abcdef01234567", ReadAt: at.Format(time.RFC3339Nano)}, nil, time.Time{}); err != nil {
 					t.Fatal(err)
 				}
 				status, err := mate.ReadStatus(path)
