@@ -429,6 +429,7 @@ func BuildGroupRecipe(inputs GroupRecipeInputs) (recipe.Layout, []string, error)
 			ImportYAML: body,
 			Summary:    policy.summary,
 			Hostnames:  tier.hosts,
+			LeftOut:    tier.leftOut,
 		})
 	}
 
@@ -465,6 +466,11 @@ type groupPart struct {
 	envs                                     []ProjectEnvVar
 	facts                                    entryFacts
 	mateWired                                bool
+	// leftOut is why the group environments leave the part out by zcp's own
+	// rule — nothing types it, its name is taken or no hostname, or zcp's
+	// address rule read it as the Mate's — "" when they carry it or the
+	// person said it serves only this Mate (recipe.Tier.LeftOut).
+	leftOut string
 }
 
 // entryFacts is what one runtime entry of a tier is: its platform type, its
@@ -580,7 +586,7 @@ func groupPartsOf(r GroupRuntime, setups []string) ([]groupPart, []string) {
 				warnings = append(warnings, w)
 			}
 		}
-		p := groupPart{setup: setup, environmentSetup: environmentSetup, envs: envs, facts: facts}
+		p := groupPart{setup: setup, environmentSetup: environmentSetup, envs: envs, facts: facts, leftOut: why}
 		if stage != nil {
 			p.stage = stage.Hostname
 		}
@@ -650,14 +656,16 @@ func nameGroupParts(runtimes []GroupRuntime, parts map[string][]groupPart, held 
 		name := part.hostname
 		switch {
 		case platform.ValidateHostname(name) != nil:
-			warnings = append(warnings, fmt.Sprintf(
+			part.leftOut = fmt.Sprintf(
 				"part %q of %q is left out of the group environments: its name is no hostname (lowercase letters and digits, starting with a letter) — rename its setup, or add it to the tiers by hand",
-				part.environmentSetup, freshOwner[part]))
+				part.environmentSetup, freshOwner[part])
+			warnings = append(warnings, part.leftOut)
 			part.hostname = ""
 		case taken[name]:
-			warnings = append(warnings, fmt.Sprintf(
+			part.leftOut = fmt.Sprintf(
 				"part %q of %q is left out of the group environments: another of their services is already named %q — add it to the tiers by hand under a name of its own",
-				part.environmentSetup, freshOwner[part], name))
+				part.environmentSetup, freshOwner[part], name)
+			warnings = append(warnings, part.leftOut)
 			part.hostname = ""
 		default:
 			taken[name] = true
@@ -777,7 +785,9 @@ type groupTier struct {
 	body string
 	// hosts maps each service of the Mate's project whose part this tier
 	// runs under another name to that name (recipe.Tier.Hostnames).
-	hosts    map[string]string
+	hosts map[string]string
+	// leftOut is what it leaves out of the Mate's parts (recipe.Tier.LeftOut).
+	leftOut  map[string]string
 	warnings []string
 	boxes    []string
 	unclosed []string
@@ -846,6 +856,7 @@ func composeGroupTierYAML(plan groupPlan, policy groupTierPolicy) (groupTier, er
 		promote = plan.promoter.promote
 	}
 	addresses := plan.addressWriter(policy, promote)
+	leftOut := map[string]string{}
 	hosts := map[string]string{}
 
 	// Every entry carries its priority, and the file lists the services in
@@ -888,6 +899,9 @@ func composeGroupTierYAML(plan groupPlan, policy groupTierPolicy) (groupTier, er
 			// per part: the dev half's setup is the dev loop's, never a
 			// stage's, and a stage wired to the Mate serves the Mate alone.
 			for _, part := range plan.parts[r.DevHostname] {
+				if part.leftOut != "" {
+					leftOut[firstNonBlank(part.stage, r.DevHostname)] = part.leftOut
+				}
 				if part.hostname != "" && !part.mateWired {
 					halves = append(halves, half{part.hostname, part.environmentSetup, part.envs, part.facts})
 					if source := partSource(r, part); source != "" && source != part.hostname {
@@ -986,7 +1000,7 @@ func composeGroupTierYAML(plan groupPlan, policy groupTierPolicy) (groupTier, er
 	if err != nil {
 		return groupTier{}, err
 	}
-	return groupTier{body: body, hosts: hosts, warnings: warnings, boxes: carriedBoxes, unclosed: unclosed, kept: addresses.kept, notes: notes}, nil
+	return groupTier{body: body, hosts: hosts, leftOut: leftOut, warnings: warnings, boxes: carriedBoxes, unclosed: unclosed, kept: addresses.kept, notes: notes}, nil
 }
 
 // tierEntry is one service of a tier as it is composed: its priority, the

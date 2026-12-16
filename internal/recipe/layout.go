@@ -71,6 +71,12 @@ type Tier struct {
 	// → `app`). A service it does not list keeps its own name, or is absent.
 	// Composed upstream with ImportYAML; no file carries it.
 	Hostnames map[string]string
+	// LeftOut maps each part of the Mate's — by the service that runs it in
+	// the Mate's project, its stage — that this tier leaves out by zcp's own
+	// rule, never the person's choice, to why. An environment made from the
+	// tier comes up without it. Composed upstream with ImportYAML; no file
+	// carries it.
+	LeftOut map[string]string
 }
 
 // ImportPath is the tier's import file, relative to the recipe root.

@@ -620,3 +620,37 @@ func TestBuildGroupRecipe_TierClosure_ReadOfAMarkedService_Fails(t *testing.T) {
 		t.Errorf("error names the AI Agent tier, which carries the stage:\n%s", msg)
 	}
 }
+
+// A stage zcp's address rule reads as the Mate's is left out of Stage and
+// Small Production by zcp, not by anyone's word: each of those tiers names
+// it and why, so the pass can hold it up; the AI Agent tier, which carries
+// it, names nothing, and once the person said it serves only this Mate no
+// tier does.
+// witness: internal/ops/bundle/group_mate_own.go | 			if !wire.chosen { → 			if wire.chosen {
+func TestBuildGroupRecipe_GSLeftOut_APartZcpsRuleLeavesOutIsNamed(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name     string
+		mateOnly map[string]bool
+		want     bool
+	}{
+		{"zcp's address rule", nil, true},
+		{"the person's word", map[string]bool{"agentrunner": true}, false},
+	} {
+		in := flipStudioInputs()
+		in.MateOnly = tc.mateOnly
+		layout, _, err := BuildGroupRecipe(in)
+		if err != nil {
+			t.Fatalf("%s: BuildGroupRecipe: %v", tc.name, err)
+		}
+		for _, tier := range layout.Tiers {
+			why, named := tier.LeftOut["agentrunner"]
+			if want := tc.want && tier.Title != "AI Agent"; named != want || (named && !strings.Contains(why, "FLIP_SERVER")) {
+				t.Errorf("%s: tier %q names agentrunner left out = %v (%q), want %v, saying which variable", tc.name, tier.Title, named, why, want)
+			}
+			if _, app := tier.LeftOut["flipstage"]; app {
+				t.Errorf("%s: tier %q names flipstage left out, though it carries it", tc.name, tier.Title)
+			}
+		}
+	}
+}

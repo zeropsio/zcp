@@ -2369,7 +2369,12 @@ How zcp does it:
   infrastructure such as zcp, a utility already so wired; never an address of the app's own parts),
   and a volume only such a runtime can be using (§10.10, *What serves the Mate*). Those rules are
   zcp's fallback: what serves only this Mate is the person's to say, and their choice wins both ways
-  (*Choice*, below). A Zerops Box goes on each tier where an entry the tier carries reads it, so one
+  (*Choice*, below). A part of the Mate's that Stage and Small Production leave out by any of zcp's
+  own rules — nothing types it, its name is taken or no hostname, or the address rule reads its
+  stage as the Mate's — is never only a warning: every pass that composes makes it a required step
+  (status, the bootstrap response, a develop start) naming the part, those tiers and why, until a
+  pass carries it or the person says it serves only this Mate
+  (`TestBuildGroupRecipe_GSLeftOut_APartZcpsRuleLeavesOutIsNamed`). A Zerops Box goes on each tier where an entry the tier carries reads it, so one
   only such a runtime reads stays on the AI Agent tier with it (docs/spec-workflows.md §8 PS-3).
 - Choice. `zerops_workflow action="group-recipe" mateOnly={"<host>": true}` records, at the
   person's word, that a utility or a stage of a pair (by the Mate's hostname) serves only this Mate:

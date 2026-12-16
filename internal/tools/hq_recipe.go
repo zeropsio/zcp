@@ -609,6 +609,7 @@ func composeGroupRecipePass(
 		return groupRecipeComposition{}, outcome, false
 	}
 	outcome.Warnings = append(outcome.Warnings, warnings...)
+	outcome.Required = append(outcome.Required, recipeLeftOutSteps(layout)...)
 	files, err := recipe.Build(layout)
 	if err != nil {
 		comp.close()

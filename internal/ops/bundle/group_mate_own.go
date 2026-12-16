@@ -180,6 +180,12 @@ func markMateWiredStages(runtimes []GroupRuntime, parts map[string][]groupPart, 
 			part.mateWired = true
 			wired = append(wired, part.stage)
 			warnings = append(warnings, wire.warning(part.stage))
+			if !wire.chosen {
+				// zcp's rule, not the person's word: the stage's own part is
+				// left out of every environment made from Stage and Small
+				// Production until they say.
+				part.leftOut = wire.warning(part.stage)
+			}
 		}
 	}
 	sort.Strings(wired)

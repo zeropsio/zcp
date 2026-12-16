@@ -4,12 +4,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops/bundle"
+	"github.com/zeropsio/zcp/internal/recipe"
 )
 
 // A Mate's group recipe is what a second Mate (Add Mate), the group's stage
@@ -84,6 +87,29 @@ func recipeRequiredStep(blockers []bundle.GroupRecipeBlocker, pooled map[string]
 // reading it no more — and the call that tries again.
 func recipeClosureStep(refusal *bundle.TierClosureError) string {
 	return refusal.Error() + ". " + recipeRequiredAgain
+}
+
+// recipeLeftOutSteps are the required steps for this Mate's parts the group
+// environments leave out by zcp's own rule (recipe.Tier.LeftOut), one per
+// part in its stage's order: the tiers that leave it out and why, in the
+// composer's words. A stage and a production made from those tiers would come
+// up without the part, so it is never only a warning the agent may not read.
+// None when every tier carries every part, or the person said a part serves
+// only this Mate.
+func recipeLeftOutSteps(layout recipe.Layout) []string {
+	tiers, why := map[string][]string{}, map[string]string{}
+	for _, tier := range layout.Tiers {
+		for part, reason := range tier.LeftOut {
+			tiers[part] = append(tiers[part], tier.Title)
+			why[part] = reason
+		}
+	}
+	steps := make([]string, 0, len(tiers))
+	for _, part := range slices.Sorted(maps.Keys(tiers)) {
+		steps = append(steps, fmt.Sprintf("the group recipe leaves this Mate's part %q out of %s, so a stage or production made from them comes up without it: %s. %s",
+			part, strings.Join(tiers[part], " and "), why[part], recipeRequiredAgain))
+	}
+	return steps
 }
 
 // recipeRequiredAgain ends each required step of the group recipe: the call
