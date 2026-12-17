@@ -163,7 +163,7 @@ func TestRecipeFrontDoorDeclined_RPDoorDecline_ATurnedDownFrontDoorIsNotRaisedAg
 	closed := func(n int, t string) hq.MateChange {
 		return hq.MateChange{Number: n, Title: title(t), State: hq.ChangeClosed}
 	}
-	door, parts := recipeFrontDoorTitle("app"), recipeServiceTitle("worker")
+	door, parts := recipeFrontDoorTitle("app"), "Add worker to the app's environments"
 	// No scratch: git cannot tell which parts were public when the no was
 	// said, so it stands; the lab (RP-DOORAGAIN) asks again over real git.
 	tests := []struct {

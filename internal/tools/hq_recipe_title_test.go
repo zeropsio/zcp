@@ -1,0 +1,67 @@
+// Tests for: tools/hq_recipe_parts.go and tools/hq_recipe_own.go — the
+// titles of a part's or a managed service's recipe proposal: what one says
+// as it opens, and which zcp reads back as its own.
+package tools
+
+import (
+	"slices"
+	"testing"
+)
+
+// witness: internal/tools/hq_recipe_parts.go | 	case adds && !removes: → 	case adds:
+// witness: internal/tools/hq_recipe_parts.go | 	case removes && !adds: → 	case removes:
+// witness: internal/tools/hq_recipe_parts.go | 	{"Add ", " to the app's environments"}, → 	{"Add ", " to the environments"},
+func TestRecipeServiceTitle_NPTitle_SaysWhatTheProposalDoes(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name  string
+		tiers []recipeServiceTier
+		hosts []string
+		want  string
+	}{
+		{"every edit adds", []recipeServiceTier{{added: []string{"cache"}}, {}, {added: []string{"cache"}}}, []string{"cache"}, "Add cache to the app's environments"},
+		{"several new parts", []recipeServiceTier{{added: []string{"api", "web", "worker"}}}, []string{"api", "web", "worker"}, "Add api, web and worker to the app's environments"},
+		{"every edit removes", []recipeServiceTier{{removed: []string{"workerstage"}}, {removed: []string{"worker"}}}, []string{"workerstage"}, "Remove workerstage from the app's environments"},
+		{"one tier adds, another removes", []recipeServiceTier{{added: []string{"worker"}}, {removed: []string{"worker"}}}, []string{"workerstage"}, "Update workerstage in the app's environments"},
+		{"one tier adds and removes", []recipeServiceTier{{added: []string{"worker"}, removed: []string{"worker"}}}, []string{"workerstage"}, "Update workerstage in the app's environments"},
+		{"nothing to tell", []recipeServiceTier{{refused: "a flow sequence"}}, []string{"cache"}, "Update cache in the app's environments"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := recipeServiceTitle(tc.tiers, tc.hosts...)
+			if got != tc.want {
+				t.Errorf("title = %q, want %q", got, tc.want)
+			}
+			if hosts := recipeTitleHosts(got); !slices.Equal(hosts, tc.hosts) {
+				t.Errorf("%q reads back as the proposal of %q, want %q", got, hosts, tc.hosts)
+			}
+		})
+	}
+}
+
+// witness: internal/tools/hq_recipe_own.go | |Add \S+(?:(?:, | and )\S+)* to the app's environments| → |
+// witness: internal/tools/hq_recipe_own.go | |Remove \S+(?:(?:, | and )\S+)* from the app's environments →
+// witness: internal/tools/hq_recipe_own.go | |Update \S+(?:(?:, | and )\S+)* in the app's environments| → |
+func TestRecipeOwnSubject_NPTitleOwn_EveryTitleZcpGaveIsItsOwn(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		subject string
+		own     bool
+	}{
+		{"Add cache to the app's environments (#2)", true},
+		{"Add api, web and worker to the app's environments (#3)", true},
+		{"Remove workerstage from the app's environments (#4)", true},
+		{"Update workerstage in the app's environments (#5)", true},
+		{"Update cache in the app's environments (#6)", true},
+		{"Update api and web in the app's environments (#7)", true},
+		{"Update db's size in the app's environments (#8)", true},
+		{"Add a lean production to the app's environments (#9)", false},
+		{"Remove cache from production (#10)", false},
+	}
+	for _, tc := range tests {
+		if got := recipeOwnSubject.MatchString(tc.subject); got != tc.own {
+			t.Errorf("%q read as zcp's own = %v, want %v", tc.subject, got, tc.own)
+		}
+	}
+}

@@ -127,7 +127,7 @@ func TestGroupRecipeService_AddThenRemovePart_OnlyThatService(t *testing.T) {
 	if !strings.Contains(text, "HQ lands the change on main by itself") || strings.Contains(text, "reviews and merges") {
 		t.Errorf("service=workerstage = %s, want it to say HQ lands the change by itself unless it changes an environment", text)
 	}
-	if change := lab.hq.changeIn(hq.RecipeRepo, 2); change == nil || change.Title != "Update workerstage in the app's environments" {
+	if change := lab.hq.changeIn(hq.RecipeRepo, 2); change == nil || change.Title != "Add workerstage to the app's environments" {
 		t.Fatalf("change #2 = %+v", change)
 	}
 	added := lab.hq.recipeFiles(recipeBranch(2))
@@ -183,6 +183,59 @@ func TestGroupRecipeService_AddThenRemovePart_OnlyThatService(t *testing.T) {
 	if removed := lab.hq.recipeFiles(recipeBranch(3)); !equalFiles(removed, main) {
 		t.Errorf("removing the part does not bring the tiers back to what main held before it: %v", diffPaths(main, removed))
 	}
+}
+
+// retitle gives the Mate's change number in the recipe repository title, as
+// an older zcp titled it.
+func (f *fakeHQ) retitle(number int, title string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.find(labApp, hq.RecipeRepo, number, "").Title = title
+}
+
+// A proposal zcp opened as "Update <host> in the app's environments", before
+// it titled one by what it does, stays the Mate's own while it is open: the
+// call for its managed service moves it forward under that title, and the
+// pass moves its new parts forward rather than waiting for it as another
+// proposal.
+// witness: internal/tools/hq_recipe_parts.go | 		tiers, title = planned, recipeProposalTitle(open, planned, host) → 		tiers, title = planned, recipeServiceTitle(planned, host)
+// witness: internal/tools/hq_recipe_parts.go | recipeProposalTitle(openRecipeChange(comp.state), tiers, hosts...), → recipeServiceTitle(tiers, hosts...),
+func TestGroupRecipeService_NPTitleKept_AProposalTitledBeforeStaysTheMatesOwn(t *testing.T) {
+	t.Parallel()
+	t.Run("a managed service", func(t *testing.T) {
+		t.Parallel()
+		lab, _ := newPartsLab(t)
+		client := recipeReconcileClient(cacheService)
+		if answer, text := lab.proposeService(client, "cache"); answer == nil || answer.Change != 2 {
+			t.Fatalf("service=cache = %s", text)
+		}
+		const before = "Update cache in the app's environments"
+		lab.hq.retitle(2, before)
+		answer, text := lab.proposeService(client, "cache")
+		if answer == nil || answer.Change != 2 || strings.Contains(text, "one recipe proposal open at a time") {
+			t.Fatalf("service=cache with its proposal open as %q = %s, want change #2 moved forward", before, text)
+		}
+		if change := lab.hq.changeIn(hq.RecipeRepo, 2); change == nil || change.Title != before {
+			t.Errorf("change #2 = %+v, want it still titled %q", change, before)
+		}
+	})
+	t.Run("new parts", func(t *testing.T) {
+		t.Parallel()
+		lab, _ := newPartsLab(t)
+		client := addWorker(t, lab)
+		if outcome := lab.proposeRecipe(client); outcome.Change != 2 && !strings.Contains(outcome.Line, "change #2") {
+			t.Fatalf("reconcile after adding a part = %+v, want workerstage proposed as change #2", outcome)
+		}
+		const before = "Update workerstage in the app's environments"
+		lab.hq.retitle(2, before)
+
+		if outcome := lab.proposeRecipe(client); strings.Contains(outcome.Line, "wait for its change #2") {
+			t.Errorf("reconcile with the new part's proposal open as %q = %q, want it moved forward as the Mate's own", before, outcome.Line)
+		}
+		if change := lab.hq.changeIn(hq.RecipeRepo, 2); change == nil || change.Title != before {
+			t.Errorf("change #2 = %+v, want it still titled %q", change, before)
+		}
+	})
 }
 
 // recipePreviewYAML is the lab app's zerops.yaml once its stages deploy Mate's

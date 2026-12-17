@@ -176,7 +176,7 @@ func TestHQPass_RPWaitAll_EveryOwnRecipeChangeSaysItsSetupWait(t *testing.T) {
 		title string
 		said  bool
 	}{
-		{recipeServiceTitle("worker"), true},
+		{"Add worker to the app's environments", true},
 		{"Lean production at its own domain", false},
 	} {
 		t.Run(tc.title, func(t *testing.T) {

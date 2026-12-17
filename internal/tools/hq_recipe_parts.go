@@ -34,42 +34,91 @@ import (
 // in a repository the tiers carry or a new one, is the pass's own to propose
 // (recipeNewPartsTurn).
 
-// recipeServiceTitle is the title of a part's proposal, in the person's
-// words: the parts by their names, the last joined by " and "; several title
-// the pass's proposal of several new parts (recipeNewPartsTurn).
-func recipeServiceTitle(hosts ...string) string {
+// recipeServiceTitle is the title of a part's or a managed service's
+// proposal, in the person's words, by what its tiers' edits do as it opens:
+// "Add" when every edit adds, "Remove" when every edit removes, "Update"
+// otherwise; the parts by their names, the last joined by " and ". Several
+// title the pass's proposal of several new parts (recipeNewPartsTurn). An
+// open proposal keeps the title it opened with (recipeProposalTitle).
+func recipeServiceTitle(tiers []recipeServiceTier, hosts ...string) string {
 	named := strings.Join(hosts, ", ")
 	if len(hosts) > 1 {
 		named = strings.Join(hosts[:len(hosts)-1], ", ") + " and " + hosts[len(hosts)-1]
 	}
+	var adds, removes bool
+	for _, tier := range tiers {
+		adds = adds || len(tier.added) > 0
+		removes = removes || len(tier.removed) > 0
+	}
+	switch {
+	case adds && !removes:
+		return "Add " + named + " to the app's environments"
+	case removes && !adds:
+		return "Remove " + named + " from the app's environments"
+	}
 	return "Update " + named + " in the app's environments"
 }
 
+// recipeServiceTitleForms are the forms of recipeServiceTitle, each its
+// words before the hosts and after them.
+var recipeServiceTitleForms = [][2]string{
+	{"Add ", " to the app's environments"},
+	{"Remove ", " from the app's environments"},
+	{"Update ", " in the app's environments"},
+}
+
 // recipeTitleHosts are the hosts a part's or a managed service's proposal
-// title names, none for any other title.
+// title names, in any of its forms — the "Update" one too for a proposal
+// that adds or removes, titled before zcp said which — none for any other
+// title.
 func recipeTitleHosts(title string) []string {
-	rest, ok := strings.CutPrefix(title, "Update ")
-	if !ok {
-		return nil
-	}
-	if rest, ok = strings.CutSuffix(rest, " in the app's environments"); !ok {
-		return nil
-	}
-	if before, last, several := strings.Cut(rest, " and "); several {
-		rest = before + ", " + last
-	}
-	hosts := strings.Split(rest, ", ")
-	for _, host := range hosts {
-		if host == "" || strings.ContainsAny(host, " '") {
-			return nil
+	for _, form := range recipeServiceTitleForms {
+		rest, ok := strings.CutPrefix(title, form[0])
+		if !ok {
+			continue
 		}
+		if rest, ok = strings.CutSuffix(rest, form[1]); !ok {
+			continue
+		}
+		if before, last, several := strings.Cut(rest, " and "); several {
+			rest = before + ", " + last
+		}
+		hosts := strings.Split(rest, ", ")
+		for _, host := range hosts {
+			if host == "" || strings.ContainsAny(host, " '") {
+				return nil
+			}
+		}
+		return hosts
 	}
-	return hosts
+	return nil
 }
 
 // recipeProposes reports whether change is a proposal naming host.
 func recipeProposes(change *hq.MateChange, host string) bool {
 	return change != nil && change.Title != nil && slices.Contains(recipeTitleHosts(*change.Title), host)
+}
+
+// recipeTitledHosts matches the title of a proposal of hosts alone, in
+// any of its forms (recipeTitleHosts).
+func recipeTitledHosts(hosts ...string) func(string) bool {
+	return func(title string) bool { return slices.Equal(recipeTitleHosts(title), hosts) }
+}
+
+// recipeProposesOnly reports whether change is a proposal of hosts alone.
+func recipeProposesOnly(change *hq.MateChange, hosts ...string) bool {
+	return change != nil && change.Title != nil && recipeTitledHosts(hosts...)(*change.Title)
+}
+
+// recipeProposalTitle is the title a proposal of hosts is written under:
+// the open change's while it proposes hosts alone — zcp knows its open
+// proposal by its title (ownRecipeChange), so a proposal keeps the one it
+// opened with — and otherwise the one tiers give it (recipeServiceTitle).
+func recipeProposalTitle(open *hq.MateChange, tiers []recipeServiceTier, hosts ...string) string {
+	if recipeProposesOnly(open, hosts...) {
+		return *open.Title
+	}
+	return recipeServiceTitle(tiers, hosts...)
 }
 
 // recipePart is a part of the app as the recipe names it: the repository a
@@ -474,21 +523,22 @@ func handleGroupRecipeService(
 	defer comp.close()
 	// A managed service the Mate's project runs is proposed for any app
 	// (hq_recipe_managed.go); anything else is a part of the app.
-	what, title := "the managed service "+host, recipeServiceTitle(host)
+	what, open := "the managed service "+host, openRecipeChange(comp.state)
+	var title string
 	var tiers []recipeServiceTier
 	if recipeManagedService(comp, host) {
 		planned, err := planRecipeManaged(ctx, comp, host)
 		if err != nil {
 			return serviceProposalFailed(err), nil, nil
 		}
-		tiers = planned
+		tiers, title = planned, recipeProposalTitle(open, planned, host)
 	} else {
 		t, err := readRecipeTiers(ctx, comp)
 		if err != nil {
 			return serviceProposalFailed(err), nil, nil
 		}
 		part, found := t.partOf(host)
-		if open := openRecipeChange(comp.state); !found && open != nil && open.Title != nil && *open.Title == recipeServiceTitle(host) {
+		if !found && recipeProposesOnly(open, host) {
 			return withdrawRecipeService(ctx, comp, open, host), nil, nil
 		}
 		if !found {
@@ -498,9 +548,9 @@ func handleGroupRecipeService(
 		}
 		what = host + "'s part"
 		parts := []recipePart{part}
-		if open := openRecipeChange(comp.state); recipeProposes(open, host) {
+		if recipeProposes(open, host) {
 			// The pass's one proposal of several new parts, host's among
-			// them, moves forward whole.
+			// them, moves forward whole, under its title.
 			title, parts = *open.Title, nil
 			for _, h := range recipeTitleHosts(title) {
 				if p, ok := t.partOf(h); ok {
@@ -509,9 +559,12 @@ func handleGroupRecipeService(
 			}
 		}
 		tiers = t.plan(parts)
+		if title == "" {
+			title = recipeServiceTitle(tiers, host)
+		}
 	}
-	written, err := writeRecipeChange(ctx, comp, openRecipeChange(comp.state), title,
-		recipeServiceTitle(host)+", from "+comp.inputs.MateProjectName, recipeTierBodies(tiers))
+	written, err := writeRecipeChange(ctx, comp, open, title,
+		recipeServiceTitle(tiers, host)+", from "+comp.inputs.MateProjectName, recipeTierBodies(tiers))
 	if err != nil {
 		return serviceProposalFailed(err), nil, nil
 	}
@@ -559,9 +612,10 @@ func serviceProposalFailed(err error) *mcp.CallToolResult {
 // withdrawRecipeService is a service= call for host while the Mate's open
 // change in the recipe repository is host's proposal and nothing names host
 // any more — a managed service the Mate has since deleted: the change is
-// brought to main's tree, so it adds nothing and Core closes it.
+// brought to main's tree under its title, so it adds nothing and Core closes
+// it.
 func withdrawRecipeService(ctx context.Context, comp groupRecipeComposition, open *hq.MateChange, host string) *mcp.CallToolResult {
-	written, err := writeRecipeChange(ctx, comp, open, recipeServiceTitle(host),
+	written, err := writeRecipeChange(ctx, comp, open, *open.Title,
 		"recipe: "+host+" withdrawn, from "+comp.inputs.MateProjectName,
 		func(context.Context, *hq.Scratch, string, []string) (map[string]string, error) {
 			return map[string]string{}, nil
@@ -609,8 +663,8 @@ func recipeNewPartsTurn(ctx context.Context, comp groupRecipeComposition) (line 
 	}
 	named := strings.Join(hosts, ", ")
 	tiers := t.plan(proposed)
-	written, err := writeRecipeChange(ctx, comp, openRecipeChange(comp.state), recipeServiceTitle(hosts...),
-		recipeServiceTitle(hosts...)+", from "+comp.inputs.MateProjectName, recipeTierBodies(tiers))
+	written, err := writeRecipeChange(ctx, comp, openRecipeChange(comp.state), recipeProposalTitle(openRecipeChange(comp.state), tiers, hosts...),
+		recipeServiceTitle(tiers, hosts...)+", from "+comp.inputs.MateProjectName, recipeTierBodies(tiers))
 	if err != nil {
 		return "", &recipeNewParts{Hosts: hosts}, err
 	}

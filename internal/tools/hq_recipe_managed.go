@@ -192,9 +192,8 @@ func recipeManagedSteer(ctx context.Context, comp groupRecipeComposition) (strin
 		if len(refused) > 0 {
 			byHand = append(byHand, fmt.Sprintf("%s (%s)", m.Hostname, strings.Join(refused, ", ")))
 		}
-		title := recipeServiceTitle(m.Hostname)
 		edits := serviceTierEdits(tiers)
-		if len(edits) == 0 || open != nil && open.Title != nil && *open.Title == title || recipeDeclined(ctx, comp.scratch, comp.main, comp.state, recipeTitled(title)) {
+		if len(edits) == 0 || recipeProposesOnly(open, m.Hostname) || recipeDeclined(ctx, comp.scratch, comp.main, comp.state, recipeTitledHosts(m.Hostname)) {
 			continue
 		}
 		calls = append(calls, fmt.Sprintf("zerops_workflow action=\"group-recipe\" service=%q (%s)", m.Hostname, strings.Join(edits, "; ")))

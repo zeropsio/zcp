@@ -43,7 +43,7 @@ func (l *hqLab) landTiers(title string, edit func(string) string) {
 // on main, public or not, merged.
 func (l *hqLab) landPart(host string, public bool) {
 	l.t.Helper()
-	l.landTiers(recipeServiceTitle(host), func(body string) string {
+	l.landTiers("Add "+host+" to the app's environments", func(body string) string {
 		return strings.TrimRight(body, "\n") + "\n" + labPart(host, public)
 	})
 }
@@ -320,7 +320,7 @@ func TestGroupRecipePass_RPDoorNarrowed_APartMadePrivateKeepsTheNo(t *testing.T)
 			lab := newFrontDoorLab(t, labTwoPublic)
 			lab.landPart("admin", true)
 			lab.turnDownFrontDoor(how)
-			lab.landTiers(recipeServiceTitle("admin"), func(body string) string {
+			lab.landTiers("Update admin in the app's environments", func(body string) string {
 				return strings.Replace(body, labPart("admin", true), labPart("admin", false), 1)
 			})
 			if line := lab.proposeRecipe(lab.mock).Line; strings.Contains(line, `frontDoor="<part>"`) {
