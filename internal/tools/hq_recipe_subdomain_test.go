@@ -36,7 +36,7 @@ const subdomainZeropsYAML = `zerops:
       start: npm start
 `
 
-// subdomainRecipeClient is the recipe lab's project as atlas.studio's ran
+// subdomainRecipeClient is the recipe lab's project as the kiosk's ran
 // for its group change #2: the stage knows its own public address written
 // out, and a runtime built from a public repository talks to the stage at
 // that address.
@@ -80,7 +80,7 @@ func tierRuntimePriorities(t *testing.T, body string) map[string]int {
 }
 
 // TestGroupRecipe_AnAddressOfTheMatesProject_IsTheEnvironmentsReference is
-// atlas.studio's group change #2 through the pass: a value holding the Mate's
+// the kiosk's group change #2 through the pass: a value holding the Mate's
 // stage's address written out came out in Stage and Small Production renamed
 // to a host that exists nowhere. Every tier now names the service in its own
 // environment — the group environments' app, the AI Agent tier's appstage —

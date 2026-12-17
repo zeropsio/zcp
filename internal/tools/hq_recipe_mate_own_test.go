@@ -35,7 +35,7 @@ const mateOwnZeropsYAML = `zerops:
         DATABASE_URL: ${db_connectionString}
 `
 
-// mateOwnRecipeClient is the recipe lab's project as atlas.studio's ran on
+// mateOwnRecipeClient is the recipe lab's project as the kiosk's ran on
 // 2026-10-28: the pair and its database, the owner's cloud agent — built
 // from a public repository, its server the Mate's own dev address, its
 // token one zcp can only generate — and the volume it keeps its home on.
@@ -54,12 +54,12 @@ func mateOwnRecipeClient() *platform.Mock {
 		WithServicesDirect(services).
 		WithServices(services).
 		WithServiceEnv("svc-agentrunner", []platform.ServiceEnvVar{
-			{Key: "ATLAS_SERVER", Content: "https://appdev-4ae2-5173.prg1.zerops.app", Type: platform.ServiceEnvUser},
+			{Key: "KIOSK_SERVER", Content: "https://appdev-4ae2-5173.prg1.zerops.app", Type: platform.ServiceEnvUser},
 			{Key: "CLAUDE_CODE_OAUTH_TOKEN", Content: "sk-ant-oat01-fake", Type: platform.ServiceEnvUser, Sensitive: true},
 		})
 }
 
-// TestGroupRecipe_TheMatesOwnServices_StayOnTheAIAgentTier is atlas.studio's
+// TestGroupRecipe_TheMatesOwnServices_StayOnTheAIAgentTier is the kiosk's
 // group recipe (2026-10-28): the owner's cloud agent and its home came out
 // in Stage and Small Production, its server the Mate's own dev address and
 // its token a generated string. A runtime wired to an address of the Mate's

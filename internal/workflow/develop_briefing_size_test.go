@@ -47,18 +47,18 @@ func poolPartPair(part, stageType, setup string) []ServiceSnapshot {
 			Hostname: pool, TypeVersion: "swarm@1", RuntimeClass: topology.RuntimePool, Status: platform.ReadServiceStatus("ACTIVE"),
 			DevIsPool: true, Bootstrapped: true, Deployed: true,
 			Stages:          []topology.StageRef{{Hostname: stage, SetupName: setup}},
-			CloseDeployMode: topology.CloseModeUnset, GitPushState: topology.GitPushConfigured, HQRepo: "relay",
+			CloseDeployMode: topology.CloseModeUnset, GitPushState: topology.GitPushConfigured, HQRepo: "queue",
 		},
 		{
 			Hostname: stage, TypeVersion: stageType, RuntimeClass: topology.RuntimeClassFor(stageType), Status: platform.ReadServiceStatus("READY_TO_DEPLOY"),
 			Mode: topology.ModeStage, Bootstrapped: true, SetupName: setup,
 			CloseDeployMode: topology.CloseModeUnset, GitPushState: topology.GitPushConfigured,
-			RemoteURL: "https://mate-hq.zerops.io/git/Xo1Example0Org0Id00001/00000000-0000-4000-8000-000000000001/relay.git",
+			RemoteURL: "https://mate-hq.zerops.io/git/Xo1Example0Org0Id00001/00000000-0000-4000-8000-000000000001/queue.git",
 		},
 	}
 }
 
-// multiPartPoolProject is the Relay project as its fourth develop start saw
+// multiPartPoolProject is a Mate's project as its fourth develop start saw
 // it: six parts, each keyed by its dev pool with a held lease and a stage
 // imported without code, beside the managed services they use; the session
 // puts main on the six stages.
@@ -95,7 +95,7 @@ func multiPartPoolProject() StateEnvelope {
 	session.Intent = "Deploy HQ main (merged change #1) to the previews apistage, edgestage, embedderstage, geostage, sitestage, webstage with their *prod setups, wired like the recipe's stage tier; verify each"
 	return StateEnvelope{
 		Phase: PhaseDevelopActive, Environment: EnvContainer,
-		Project:  ProjectSummary{ID: "proj-relay", Name: "relay"},
+		Project:  ProjectSummary{ID: "proj-queue", Name: "queue"},
 		Services: services, Leases: &leases, WorkSession: session,
 	}
 }

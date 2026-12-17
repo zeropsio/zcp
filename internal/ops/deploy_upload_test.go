@@ -306,7 +306,7 @@ func TestClassifySSHError_UnfinishedUpload_NamesItsSizeAndIsNoNetworkFailure(t *
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			pe := classifySSHError(&platform.SSHExecError{Hostname: "atlasdev", Output: tt.output, Err: tt.err}, "atlasdev", "atlasstage")
+			pe := classifySSHError(&platform.SSHExecError{Hostname: "kioskdev", Output: tt.output, Err: tt.err}, "kioskdev", "kioskstage")
 			for _, want := range []string{uploadUnfinishedPhrase, "1.3 GB", "app/ 1.2 GB", "started no build", tt.wantWord} {
 				if !strings.Contains(pe.Message, want) {
 					t.Errorf("message %q missing %q", pe.Message, want)
@@ -341,7 +341,7 @@ func TestClassifyDeployFailure_ClosedUploadPipe_IsNoNetworkFailure(t *testing.T)
 		"time=\"2026-10-28T00:50:03Z\" level=info msg=\"➤ INFO Creating package\"\n" +
 		"time=\"2026-10-28T00:51:08Z\" level=info msg=\"➤ INFO Uploading package\"\n" +
 		"time=\"2026-10-28T00:51:08Z\" level=error msg=\"✗ ERR io: read/write on closed pipe\"\n"
-	pe := classifySSHError(&platform.SSHExecError{Hostname: "atlasdev", Output: out, Err: errors.New("exit status 1")}, "atlasdev", "atlasstage")
+	pe := classifySSHError(&platform.SSHExecError{Hostname: "kioskdev", Output: out, Err: errors.New("exit status 1")}, "kioskdev", "kioskstage")
 	if !strings.Contains(pe.Message, "1.3 GB") {
 		t.Errorf("message %q should name the upload's size", pe.Message)
 	}

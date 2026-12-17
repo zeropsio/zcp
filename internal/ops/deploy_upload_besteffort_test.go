@@ -319,7 +319,7 @@ func TestDeploySSH_UnmeasuredUpload_SaysSoInTheResult(t *testing.T) {
 func TestClassifySSHError_UnfinishedUnmeasuredUpload_SaysItWasNotMeasured(t *testing.T) {
 	t.Parallel()
 	out := "ZCP_UPLOAD_UNMEASURED reason=failed budget=1800\n➤ INFO Creating package\nZCP_UPLOAD_UNFINISHED budget=1800\n"
-	pe := classifySSHError(&platform.SSHExecError{Hostname: "atlasdev", Output: out, Err: errors.New("exit status 124")}, "atlasdev", "atlasstage")
+	pe := classifySSHError(&platform.SSHExecError{Hostname: "kioskdev", Output: out, Err: errors.New("exit status 124")}, "kioskdev", "kioskstage")
 	for _, want := range []string{uploadUnfinishedPhrase, "could not be measured", "30m0s", "started no build"} {
 		if !strings.Contains(pe.Message, want) {
 			t.Errorf("message %q missing %q", pe.Message, want)

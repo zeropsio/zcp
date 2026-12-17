@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-const atlasImportYAML = `services:
+const kioskImportYAML = `services:
   - hostname: agenthome
     type: local-storage:single@1
     verticalAutoscaling:
@@ -42,7 +42,7 @@ func TestImportValidator_CachedPublication_UsesPublishedConstraints(t *testing.T
 	if validator.SourceURL != "https://instance.example"+importYmlSchemaPath || len(validator.Digest) != 64 {
 		t.Fatalf("missing publication identity: %q %q", validator.SourceURL, validator.Digest)
 	}
-	errs := validator.Validate(atlasImportYAML)
+	errs := validator.Validate(kioskImportYAML)
 	if len(errs) == 0 {
 		t.Fatal("cached publication's objectStorageSize minimum must reject embedded-valid input")
 	}
@@ -66,7 +66,7 @@ func TestImportValidator_IVNested_AcceptsNestedScalingAndUnversionedStorage(t *t
 	if err != nil {
 		t.Fatal(err)
 	}
-	if errs := validator.Validate(atlasImportYAML); len(errs) != 0 {
+	if errs := validator.Validate(kioskImportYAML); len(errs) != 0 {
 		t.Fatalf("published nested shape rejected: %+v", errs)
 	}
 }
@@ -79,12 +79,12 @@ func TestImportValidator_FlatMinCPU_NamesSchemaLocationAndCorrection(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	errs := validator.Validate("services:\n  - hostname: atlas\n    type: ubuntu/nodejs@24\n    minCpu: 1\n")
+	errs := validator.Validate("services:\n  - hostname: kiosk\n    type: ubuntu/nodejs@24\n    minCpu: 1\n")
 	if len(errs) == 0 {
 		t.Fatal("flat service minCpu must be refused")
 	}
 	for _, failure := range errs {
-		if failure.Service == "atlas" && failure.Path == "/services/0" && strings.HasSuffix(failure.SchemaPath, "/additionalProperties") && strings.Contains(failure.Correction, "verticalAutoscaling.minCpu") {
+		if failure.Service == "kiosk" && failure.Path == "/services/0" && strings.HasSuffix(failure.SchemaPath, "/additionalProperties") && strings.Contains(failure.Correction, "verticalAutoscaling.minCpu") {
 			return
 		}
 	}

@@ -450,7 +450,7 @@ func poolImageSiblingPair(remote string) *workflow.ServiceMeta {
 // pool of a pair that builds from the dev's own repository is that pool's
 // supervisor's to run, so the image step names the deploy; a pool pair whose
 // records name another repository, or none, proves no sibling, and a stage is
-// no pool — those servers still hold the step (Relay's runner, 2026-10-28:
+// no pool — those servers still hold the step (a job runner, 2026-10-28:
 // held on its servers' `"service": "runnerpool"` for the six migrated parts'
 // servers naming apipool, edgepool, …).
 func TestPoolMigrateImageStep_SiblingPartsPools_NotFindings(t *testing.T) {
@@ -533,7 +533,7 @@ func TestPoolMigrateImageStep_SiblingPartsPools_NotFindings(t *testing.T) {
 // topology.SameRepoURL compares. Records that prove neither are no proof.
 func TestPoolMigrateSameRepository_HQRecordElseOrigin(t *testing.T) {
 	t.Parallel()
-	const origin = "https://hq.example/git/org-1/app-1/relay"
+	const origin = "https://hq.example/git/org-1/app-1/queue"
 	hq := func(app, repo string) *workflow.HQRepoRef { return &workflow.HQRepoRef{AppID: app, Repo: repo} }
 	pair := func(host string, ref *workflow.HQRepoRef, remote string) *workflow.ServiceMeta {
 		return &workflow.ServiceMeta{Hostname: host, HQ: ref, RemoteURL: remote}
@@ -545,46 +545,46 @@ func TestPoolMigrateSameRepository_HQRecordElseOrigin(t *testing.T) {
 	}{
 		{
 			name: "one HQ repository, origins on HQ's former and current host",
-			a:    pair("relay", hq("app-1", "relay"), origin),
-			b:    pair("apipool", hq("app-1", "relay"), "https://hq-former.example/git/app-1/relay.git"),
+			a:    pair("queue", hq("app-1", "queue"), origin),
+			b:    pair("apipool", hq("app-1", "queue"), "https://hq-former.example/git/app-1/queue.git"),
 			want: true,
 		},
 		{
 			name: "one repository name in two HQ applications",
-			a:    pair("relay", hq("app-1", "relay"), origin),
-			b:    pair("apipool", hq("app-2", "relay"), origin),
+			a:    pair("queue", hq("app-1", "queue"), origin),
+			b:    pair("apipool", hq("app-2", "queue"), origin),
 		},
 		{
 			name: "two HQ repositories, one origin",
-			a:    pair("relay", hq("app-1", "relay"), origin),
+			a:    pair("queue", hq("app-1", "queue"), origin),
 			b:    pair("apipool", hq("app-1", "api"), origin),
 		},
 		{
 			name: "one origin but for case and suffix",
-			a:    pair("relay", nil, "https://github.com/acme/relay.git"),
-			b:    pair("apipool", nil, "https://github.com/ACME/relay/"),
+			a:    pair("queue", nil, "https://github.com/acme/queue.git"),
+			b:    pair("apipool", nil, "https://github.com/ACME/queue/"),
 			want: true,
 		},
 		{
 			name: "two origins",
-			a:    pair("relay", nil, "https://github.com/acme/relay"),
+			a:    pair("queue", nil, "https://github.com/acme/queue"),
 			b:    pair("apipool", nil, "https://github.com/acme/other"),
 		},
 		{
 			name: "one wired to HQ, both recording one origin",
-			a:    pair("relay", hq("app-1", "relay"), origin),
+			a:    pair("queue", hq("app-1", "queue"), origin),
 			b:    pair("apipool", nil, origin),
 			want: true,
 		},
 		{
 			name: "an HQ record naming no repository, both recording one origin",
-			a:    pair("relay", &workflow.HQRepoRef{AppID: "app-1"}, origin),
-			b:    pair("apipool", hq("app-1", "relay"), origin),
+			a:    pair("queue", &workflow.HQRepoRef{AppID: "app-1"}, origin),
+			b:    pair("apipool", hq("app-1", "queue"), origin),
 			want: true,
 		},
 		{
 			name: "neither recording a repository",
-			a:    pair("relay", nil, ""),
+			a:    pair("queue", nil, ""),
 			b:    pair("apipool", nil, ""),
 		},
 	}

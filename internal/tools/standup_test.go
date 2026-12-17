@@ -32,14 +32,14 @@ import (
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
-// standupTierTemplate is a real group's AI Agent tier (the Beviro trial,
+// standupTierTemplate is a real group's AI Agent tier (a customer trial,
 // 2026-09-29) with HQ standing for the fake HQ's origin: two pairs
 // whose setups are named after them, no priority between them — their order
 // is what the storefront's build reads (standupZeropsYAML) — a public-build
 // mailpit and a managed database.
 const standupTierTemplate = `#yamlPreprocessor=on
 project:
-  name: beviro-wren
+  name: acme-trial
 services:
   - hostname: nextstoredev
     type: nodejs@22
@@ -528,7 +528,7 @@ func newStandupFixture(t *testing.T) *standupFixture {
 		f.events = append(f.events, platform.AppVersionEvent{ID: "av-" + strings.TrimPrefix(id, "svc-"), ServiceStackID: id, Status: "ACTIVE", Sequence: 2})
 	}
 	f.mock = platform.NewMock().
-		WithProject(&platform.Project{ID: "p1", Name: "beviro-wren"}).
+		WithProject(&platform.Project{ID: "p1", Name: "acme-trial"}).
 		WithServices(f.services).
 		WithAppVersionEvents(f.events)
 	return f

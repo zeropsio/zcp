@@ -239,7 +239,7 @@ func TestPoolMigrateImage_SetupChecks_EachGapNamed(t *testing.T) {
 // TestPoolMigrateImage_InstallMissing_DevSetupWithoutOne_PrintsTheLine: a pool
 // setup without the zcp-devsup install line, in a repository whose dev setup
 // carries none either, is told the whole line to add — never pointed at a
-// line it cannot see. Vega spent five minutes and a redeploy finding it in the
+// line it cannot see. A Mate spent five minutes and a redeploy finding it in the
 // zcp binary (2026-10-27).
 func TestPoolMigrateImage_InstallMissing_DevSetupWithoutOne_PrintsTheLine(t *testing.T) {
 	t.Parallel()
@@ -480,7 +480,7 @@ func TestPoolMigrateImage_SetupChecks_SeveralParts_DeclarationNamesEachPartsPool
 // never a finding of this part's commit. The dev service's own hostname, a
 // stage, and a hostname that is no sibling's pool still fail it, and without
 // sibling pools a server naming another pool still fails a single part, as
-// before (Relay's runner, 2026-10-28: six parts on apipool, edgepool, … and
+// before (a job runner, 2026-10-28: six parts on apipool, edgepool, … and
 // the runner held on its servers' `"service": "runnerpool"` for the other
 // six's servers).
 func TestPoolMigrateImage_SetupChecks_SiblingPartsPools_RunTheirOwnServers(t *testing.T) {
@@ -650,7 +650,7 @@ func imageOutput(config, declaration, changed, deployed string) string {
 // TestPoolMigrateImage_Current_DecidedByThePoolsOwnSetup: a pool's image is
 // stale only when its own setup changed after its app version was built — an
 // edit of another part's setup in the same zerops.yaml leaves it current.
-// Vega rebuilt five healthy pools after fixing the edge pool's setup, because
+// A Mate rebuilt five healthy pools after fixing the edge pool's setup, because
 // any change of the file made every pool's image step current again
 // (2026-10-27).
 func TestPoolMigrateImage_Current_DecidedByThePoolsOwnSetup(t *testing.T) {

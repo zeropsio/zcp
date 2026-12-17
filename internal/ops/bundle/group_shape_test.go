@@ -81,17 +81,17 @@ func poolPart(part, repo, body, stageType, stageSetup string, stageScaling *Scal
 	}
 }
 
-// poolMonorepoInputs is Sample Apps as it runs (2026-10-27): web, hq and box,
+// poolMonorepoInputs is a monorepo as it runs (2026-10-27): web, hq and box,
 // each its dev pool and its stage on one repository — the web a node server,
 // hq and box static sites.
 func poolMonorepoInputs() GroupRecipeInputs {
 	nodeStage := &Scaling{MinContainers: 1, MaxContainers: 1, CPUMode: "SHARED", MinCPU: 1, MaxCPU: 4, MinRAM: 0.5, MaxRAM: 4}
 	staticStage := &Scaling{MinContainers: 1, MaxContainers: 1, CPUMode: "SHARED", MinCPU: 1, MaxCPU: 2, MinRAM: 0.25, MaxRAM: 1}
 	return GroupRecipeInputs{
-		Name:            "sample-apps",
-		Title:           "Sample Apps",
-		MateProjectName: "Sample Apps - Juno",
-		MateProjectID:   "p-juno",
+		Name:            "acme-apps",
+		Title:           "Acme Apps",
+		MateProjectName: "Acme Apps - Pip",
+		MateProjectID:   "p-pip",
 		CorePackage:     "LIGHT",
 		Runtimes: []GroupRuntime{
 			poolPart("web", appsRepo, poolMonorepoYAML, "alpine/nodejs@24", "web", nodeStage),
@@ -101,7 +101,7 @@ func poolMonorepoInputs() GroupRecipeInputs {
 	}
 }
 
-const relayRepo = "https://hq.example.com/git/org-1/app-2/relay"
+const queueRepo = "https://hq.example.com/git/org-1/app-2/queue"
 
 const polyglotYAML = `zerops:
   - setup: apipool
@@ -160,18 +160,18 @@ const polyglotYAML = `zerops:
       base: static
 `
 
-// polyglotInputs is Relay as it runs (2026-10-27): an api in node, an edge
+// polyglotInputs is a Mate's project as it runs (2026-10-27): an api in node, an edge
 // in elixir, a site and a web served static — each its dev pool and its stage
 // — a geo part whose stage is not running, the data they share, and a mail
 // catcher only the Mate's own project needs.
 func polyglotInputs() GroupRecipeInputs {
 	scale := &Scaling{MinContainers: 1, MaxContainers: 1, CPUMode: "SHARED", MinCPU: 1, MaxCPU: 8, MinRAM: 1, MaxRAM: 48, MinDisk: 1, MaxDisk: 250}
-	geo := poolPart("geo", relayRepo, polyglotYAML, "", "geoprod", nil)
+	geo := poolPart("geo", queueRepo, polyglotYAML, "", "geoprod", nil)
 	return GroupRecipeInputs{
-		Name:            "relay",
-		Title:           "relay",
-		MateProjectName: "Relay - Vega",
-		MateProjectID:   "p-vega",
+		Name:            "queue",
+		Title:           "queue",
+		MateProjectName: "Queue - Kit",
+		MateProjectID:   "p-kit",
 		CorePackage:     "LIGHT",
 		ProjectEnvs: []ProjectEnvVar{
 			{Key: "API_INTERNAL_URL", Value: "http://apistage:3000"},
@@ -179,11 +179,11 @@ func polyglotInputs() GroupRecipeInputs {
 			{Key: "SMTP_PORT", Value: "1025"},
 		},
 		Runtimes: []GroupRuntime{
-			poolPart("api", relayRepo, polyglotYAML, "ubuntu/nodejs@24", "apiprod", scale),
-			poolPart("edge", relayRepo, polyglotYAML, "alpine/elixir@1.16.3", "edgeprod", scale),
+			poolPart("api", queueRepo, polyglotYAML, "ubuntu/nodejs@24", "apiprod", scale),
+			poolPart("edge", queueRepo, polyglotYAML, "alpine/elixir@1.16.3", "edgeprod", scale),
 			geo,
-			poolPart("site", relayRepo, polyglotYAML, "alpine/static@1.0", "siteprod", scale),
-			poolPart("web", relayRepo, polyglotYAML, "alpine/static@1.0", "webprod", scale),
+			poolPart("site", queueRepo, polyglotYAML, "alpine/static@1.0", "siteprod", scale),
+			poolPart("web", queueRepo, polyglotYAML, "alpine/static@1.0", "webprod", scale),
 		},
 		ManagedServices: []ManagedServiceEntry{
 			{Hostname: "cache", Type: "valkey:single@7.2", Profile: "hobby"},
@@ -369,7 +369,7 @@ func TestBuildGroupRecipe_DevOnlyUtilities_OnlyInTheAIAgentTier(t *testing.T) {
 // of no pair whose variables name a public address of another service of the
 // Mate's own project, written out, and a volume nothing a group environment
 // runs mounts or names beside such a runtime; Stage and Small Production
-// leave them out and say so (atlas.studio's agentrunner, its server the
+// leave them out and say so (a Mate's agentrunner, its server the
 // Mate's dev address and its token a secret zcp can only generate, and its
 // agenthome, 2026-10-28). A runtime naming only its own address, another
 // project's or one through the subdomain variables, a volume a part names or
@@ -384,7 +384,7 @@ func TestBuildGroupRecipe_MateOwnServices_OnlyInTheAIAgentTier(t *testing.T) {
 			AppBuild:    &UtilityAppBuild{RepoURL: repo, Setup: "agentrunner", MainZeropsYAML: "zerops:\n  - setup: agentrunner\n"},
 			ServiceEnvs: append([]ProjectEnvVar{{Key: "CLAUDE_CODE_OAUTH_TOKEN", Value: "sk-ant-oat01-fake", Sensitive: true}}, envs...)}
 	}
-	wired := ProjectEnvVar{Key: "ATLAS_SERVER", Value: "https://apidev-4ae2-5173.prg1.zerops.app"}
+	wired := ProjectEnvVar{Key: "KIOSK_SERVER", Value: "https://apidev-4ae2-5173.prg1.zerops.app"}
 	home := ManagedServiceEntry{Hostname: "agenthome", Type: "local-storage"}
 	tests := []struct {
 		name string
@@ -401,7 +401,7 @@ func TestBuildGroupRecipe_MateOwnServices_OnlyInTheAIAgentTier(t *testing.T) {
 				in.ManagedServices = append(in.ManagedServices, home)
 			},
 			mateOwn: []string{"agentrunner", "agenthome"}, everywhere: []string{"db", "api"},
-			warn: []string{`"agentrunner" stays on the AI Agent tier only`, "ATLAS_SERVER", `"agenthome" stays on the AI Agent tier only`},
+			warn: []string{`"agentrunner" stays on the AI Agent tier only`, "KIOSK_SERVER", `"agenthome" stays on the AI Agent tier only`},
 		},
 		{
 			name: "a runtime naming only its own address",
@@ -414,14 +414,14 @@ func TestBuildGroupRecipe_MateOwnServices_OnlyInTheAIAgentTier(t *testing.T) {
 		{
 			name: "an address of another project",
 			edit: func(in *GroupRecipeInputs) {
-				in.Utilities = []GroupUtility{runner(ProjectEnvVar{Key: "ATLAS_SERVER", Value: "https://apidev-9f3c-3000.prg1.zerops.app"})}
+				in.Utilities = []GroupUtility{runner(ProjectEnvVar{Key: "KIOSK_SERVER", Value: "https://apidev-9f3c-3000.prg1.zerops.app"})}
 			},
 			everywhere: []string{"agentrunner"},
 		},
 		{
 			name: "an address through the subdomain variables",
 			edit: func(in *GroupRecipeInputs) {
-				in.Utilities = []GroupUtility{runner(ProjectEnvVar{Key: "ATLAS_SERVER", Value: "https://apidev-${zeropsSubdomainHost}-3000.prg1.zerops.app"})}
+				in.Utilities = []GroupUtility{runner(ProjectEnvVar{Key: "KIOSK_SERVER", Value: "https://apidev-${zeropsSubdomainHost}-3000.prg1.zerops.app"})}
 			},
 			everywhere: []string{"agentrunner"},
 		},
@@ -500,7 +500,7 @@ func TestTierStamp_NamesTheMateAndHoldsOnlyWhileUntouched(t *testing.T) {
 	}
 	for _, tier := range layout.Tiers {
 		mate, intact, stamped := TierStamp(tier.ImportYAML)
-		if !stamped || !intact || mate != "p-juno" {
+		if !stamped || !intact || mate != "p-pip" {
 			t.Errorf("tier %q stamp = %q intact %v stamped %v, want p-juno, intact", tier.Title, mate, intact, stamped)
 		}
 		if !strings.HasPrefix(tier.ImportYAML, "# ") && !strings.HasPrefix(tier.ImportYAML, "#zeropsPreprocessor=on\n") {

@@ -852,7 +852,7 @@ func TestBuildAgentsMD_Local_HasNoMateContext(t *testing.T) {
 // TestBuildAgentsMD_Container_StandUpRoutesToTheTool pins how a new Mate's
 // first turn is routed. Its person's client sends "Stand up development of
 // the project." once, and without the route the model improvised an adopt
-// and one deploy after another (the Beviro trial, 2026-09-29, sixteen
+// and one deploy after another (a customer trial, 2026-09-29, sixteen
 // minutes). In a Mate the agent context routes that message, before the
 // rules a first message would otherwise take, to the standup playbook, which
 // calls zerops_standup; what to say first and the fallback are the playbook's.

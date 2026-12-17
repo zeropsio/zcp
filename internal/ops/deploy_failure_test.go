@@ -1046,7 +1046,7 @@ func TestClassifyDeployFailure_ArchiveWriteTooLong_SourceChangedNotNetwork(t *te
 // TestAVMHittingTheThreadLimitIsNamedWithTheCapOnItsThreads: an Erlang VM —
 // Elixir's — starts a scheduler thread per core it sees, and in a prepare or
 // build container that runs it into the task limit ("Failed to create dirty
-// cpu scheduler thread … error = 11", EAGAIN). Relay's elixir pool image failed
+// cpu scheduler thread … error = 11", EAGAIN). A Mate's elixir pool image failed
 // PREPARING_RUNTIME_FAILED on it (2026-10-27) with only the phase baseline to
 // go on; the classification names the limit and how to cap the VM's threads.
 func TestAVMHittingTheThreadLimitIsNamedWithTheCapOnItsThreads(t *testing.T) {

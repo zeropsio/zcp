@@ -1,8 +1,8 @@
 # The Small Production tier. Production: every runtime replicated, every managed
 # service highly available, dedicated CPU.
 #
-# zcp wrote this file from the Mate "Sample Apps - Juno". It is the group's now:
-# a person may edit it. zcp adds only a whole tier the group repo lacks; into a
+# zcp wrote this file from the Mate "Acme Apps - Pip". It is the group's now: a
+# person may edit it. zcp adds only a whole tier the group repo lacks; into a
 # tier it already carries, zcp proposes only a service's scale (group-recipe
 # scaling=<hostname>), a managed service added to the Mate's project or a part's
 # service added or removed (group-recipe service=<hostname>), as the Mate's
@@ -19,10 +19,10 @@
 # proposes it anew when that Mate's project changes shape — a part added or
 # removed, a dev pool, a runtime's type; an edit of any line makes the file the
 # group's alone.
-# zcp-recipe: p-juno sha256=19843ff6270cca137eea48746ab83f3bce7ef1f89b3ac0052c60b6423d990db7
+# zcp-recipe: p-pip sha256=abf6f0b24bf128825a542d4bf7787fcd439d5207f92b58a1f099ef41bb037d6a
 
 project:
-  name: sample-apps production
+  name: acme-apps production
   corePackage: LIGHT
 
 services:

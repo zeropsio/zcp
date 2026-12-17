@@ -235,7 +235,7 @@ func TestCodex_ContainerInit_EmptyHomeReturnsError(t *testing.T) {
 // among them. Codex strips whatever env_vars does not name, so a gate left
 // out reads as off inside the Mate it is on in: under Codex, zcp serve ran
 // without ZCP_MATE_ENABLED, and a scale never told the agent its group
-// recipe still wrote the old one (E2E F15, 2026-10-03, Bea).
+// recipe still wrote the old one (E2E F15, 2026-10-03).
 func TestCodex_MCPEntry_PassesEveryVariableRuntimeDetectionReads(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()

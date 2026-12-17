@@ -247,7 +247,7 @@ func TestComputeEnvelope_ServiceDeployedFlag(t *testing.T) {
 			wantDeployed: true,
 		},
 		{
-			// The Beviro trial (2026-09-29): a Mate's recipe runtimes are
+			// A customer trial (2026-09-29): a Mate's recipe runtimes are
 			// imported startWithoutCode, ACTIVE with a placeholder version;
 			// adopting them must not read them as deployed, or develop skips
 			// the first deploy and the agent treats empty containers as apps.

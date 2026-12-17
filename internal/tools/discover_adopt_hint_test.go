@@ -411,7 +411,7 @@ func TestEnrichWithMetaStatus_ZCPSelf_StateExcludedFromWarning(t *testing.T) {
 // TestEnrichWithMetaStatus_EmptyRuntimes_NoteNamesThem pins the one note an
 // agent needs before it reads a status: which runtimes hold no deployed code.
 // A startWithoutCode runtime reads ACTIVE like a deployed one, and a Mate's
-// checkout may already carry the repository's source — the Beviro trial's
+// checkout may already carry the repository's source — a customer trial's
 // agent read "all services active and deployed" and adopted them as running
 // apps (2026-09-29). The note names only the runtimes discover marked
 // deployed=false, and says what fills them.

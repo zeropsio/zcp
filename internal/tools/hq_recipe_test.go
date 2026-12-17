@@ -344,7 +344,7 @@ func TestGroupRecipeAtStart_ReopensNothingAPersonDeclined(t *testing.T) {
 // racedRecipeDuplicate is what a second recipe pass left when it raced the
 // first, before passes ran one at a time: the Mate's change number, open,
 // its branch a root commit of tree — the recipe composed against main still
-// unborn — which HQ judges unrelated to main (Mate Web, 2026-10-27).
+// unborn — which HQ judges unrelated to main (live, 2026-10-27).
 func (f *fakeHQ) racedRecipeDuplicate(number int, tree string) {
 	f.t.Helper()
 	f.mu.Lock()

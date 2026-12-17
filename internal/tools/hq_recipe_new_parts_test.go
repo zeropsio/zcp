@@ -16,8 +16,8 @@ import (
 const (
 	medusaRepo    = "https://hq.example.com/org-1/medusa.git"
 	nextstoreRepo = "https://hq.example.com/org-1/nextstore.git"
-	firmaRepo     = "https://hq.example.com/org-1/firma.git"
-	dakarRepo     = "https://hq.example.com/org-1/dakar.git"
+	promoRepo     = "https://hq.example.com/org-1/promo.git"
+	forumRepo     = "https://hq.example.com/org-1/forum.git"
 	shopRepo      = "https://hq.example.com/org-1/shop.git"
 )
 
@@ -47,13 +47,13 @@ func tierBody(name string, entries ...string) string {
 	return "project:\n  name: " + name + "\nservices:\n" + strings.Join(entries, "\n")
 }
 
-// bigShock is the Big Shock application's tiers: main carrying two classic
+// newPartsTiers is a shop application's tiers: main carrying two classic
 // pairs (medusa, nextstore) beside a utility and managed services — Stage
 // and Small Production with the storage written after the runtimes by hand
-// — and the Mate's composition adding a part on the new repository firma,
-// keyed by its dev pool, with dakar, a classic pair on a new repository,
-// when dakar is set.
-func bigShock(dakar bool) recipeTiers {
+// — and the Mate's composition adding a part on the new repository promo,
+// keyed by its dev pool, with forum, a classic pair on a new repository,
+// when forum is set.
+func newPartsTiers(forum bool) recipeTiers {
 	medusa := []string{tierEntry("medusadev", "nodejs@22", medusaRepo, "dev"), tierEntry("medusastage", "nodejs@22", medusaRepo, "prod")}
 	nextstore := []string{tierEntry("nextstoredev", "nodejs@22", nextstoreRepo, "dev"), tierEntry("nextstorestage", "nodejs@22", nextstoreRepo, "prod")}
 	mailpit := tierEntry("mailpit", "go@1", "", "")
@@ -62,16 +62,16 @@ func bigShock(dakar bool) recipeTiers {
 		return tierBody(name, dbEntry, tierEntry("medusa", "nodejs@22", medusaRepo, "prod"), tierEntry("nextstore", "nodejs@22", nextstoreRepo, "prod"), storageEntry)
 	}
 	runtimes := []bundle.GroupRuntime{
-		{DevHostname: "firmapool", DevPool: true, RepoURL: firmaRepo, SetupName: "firmapool", Stages: []bundle.GroupStage{{Hostname: "firmastage", SetupName: "prod"}}},
+		{DevHostname: "promopool", DevPool: true, RepoURL: promoRepo, SetupName: "promopool", Stages: []bundle.GroupStage{{Hostname: "promostage", SetupName: "prod"}}},
 		{DevHostname: "medusadev", RepoURL: medusaRepo, SetupName: "dev", Stages: []bundle.GroupStage{{Hostname: "medusastage", SetupName: "prod"}}},
 		{DevHostname: "nextstoredev", RepoURL: nextstoreRepo, SetupName: "dev", Stages: []bundle.GroupStage{{Hostname: "nextstorestage", SetupName: "prod"}}},
 	}
-	newAgent := []string{poolEntry("firmapool"), tierEntry("firmastage", "nodejs@22", firmaRepo, "prod")}
-	newGroup := []string{tierEntry("firma", "nodejs@22", firmaRepo, "prod")}
-	if dakar {
-		runtimes = append(runtimes, bundle.GroupRuntime{DevHostname: "dakardev", RepoURL: dakarRepo, SetupName: "dev", Stages: []bundle.GroupStage{{Hostname: "dakarstage", SetupName: "prod"}}})
-		newAgent = append([]string{tierEntry("dakardev", "nodejs@22", dakarRepo, "dev"), tierEntry("dakarstage", "nodejs@22", dakarRepo, "prod")}, newAgent...)
-		newGroup = append([]string{tierEntry("dakar", "nodejs@22", dakarRepo, "prod")}, newGroup...)
+	newAgent := []string{poolEntry("promopool"), tierEntry("promostage", "nodejs@22", promoRepo, "prod")}
+	newGroup := []string{tierEntry("promo", "nodejs@22", promoRepo, "prod")}
+	if forum {
+		runtimes = append(runtimes, bundle.GroupRuntime{DevHostname: "forumdev", RepoURL: forumRepo, SetupName: "dev", Stages: []bundle.GroupStage{{Hostname: "forumstage", SetupName: "prod"}}})
+		newAgent = append([]string{tierEntry("forumdev", "nodejs@22", forumRepo, "dev"), tierEntry("forumstage", "nodejs@22", forumRepo, "prod")}, newAgent...)
+		newGroup = append([]string{tierEntry("forum", "nodejs@22", forumRepo, "prod")}, newGroup...)
 	}
 	composedGroup := func(name string) string {
 		return tierBody(name, append(append([]string{dbEntry, storageEntry}, newGroup...),
@@ -80,14 +80,14 @@ func bigShock(dakar bool) recipeTiers {
 	paths := hq.RecipeTierPaths
 	return recipeTiers{
 		composed: []recipe.File{
-			{Path: paths[hq.RecipeTierMate], Body: tierBody("bob-shock", append(append([]string{dbEntry, storageEntry, mailpit}, newAgent...), append(medusa, nextstore...)...)...)},
-			{Path: paths[hq.RecipeTierStage], Body: composedGroup("big-shock-stage")},
-			{Path: paths[hq.RecipeTierProduction], Body: composedGroup("big-shock-production")},
+			{Path: paths[hq.RecipeTierMate], Body: tierBody("acme-mate", append(append([]string{dbEntry, storageEntry, mailpit}, newAgent...), append(medusa, nextstore...)...)...)},
+			{Path: paths[hq.RecipeTierStage], Body: composedGroup("acme-shop-stage")},
+			{Path: paths[hq.RecipeTierProduction], Body: composedGroup("acme-shop-production")},
 		},
 		main: map[string]string{
-			paths[hq.RecipeTierMate]:       tierBody("bob-shock", agent...),
-			paths[hq.RecipeTierStage]:      group("big-shock-stage"),
-			paths[hq.RecipeTierProduction]: group("big-shock-production"),
+			paths[hq.RecipeTierMate]:       tierBody("acme-mate", agent...),
+			paths[hq.RecipeTierStage]:      group("acme-shop-stage"),
+			paths[hq.RecipeTierProduction]: group("acme-shop-production"),
 		},
 		runtimes: runtimes,
 	}
@@ -117,20 +117,20 @@ func checkOnlyAdded(t *testing.T, tiers recipeTiers, planned []recipeServiceTier
 // witness: internal/tools/hq_recipe_parts.go | if !t.carries(part.repo) { → if !t.carries(part.repo) && part.setup == "" {
 func TestPlanRecipeService_NPEveryTier_ANewPartGoesIntoEveryTier(t *testing.T) {
 	t.Parallel()
-	tiers := bigShock(false)
+	tiers := newPartsTiers(false)
 	parts := tiers.newParts()
-	if len(parts) != 1 || parts[0].host != "firmastage" {
-		t.Fatalf("new parts = %+v, want firma's, named by firmastage", parts)
+	if len(parts) != 1 || parts[0].host != "promostage" {
+		t.Fatalf("new parts = %+v, want promo's, named by promostage", parts)
 	}
 	planned := tiers.plan([]recipePart{parts[0].part})
-	want := []string{"0 — AI Agent: adds firmapool, firmastage", "3 — Stage: adds firma", "4 — Small Production: adds firma"}
+	want := []string{"0 — AI Agent: adds promopool, promostage", "3 — Stage: adds promo", "4 — Small Production: adds promo"}
 	if got := serviceTierEdits(planned); !slices.Equal(got, want) {
 		t.Errorf("edits = %q, want %q", got, want)
 	}
 	paths := hq.RecipeTierPaths
-	group := []string{"db", "medusa", "nextstore", "firma", "storage"}
+	group := []string{"db", "medusa", "nextstore", "promo", "storage"}
 	checkOnlyAdded(t, tiers, planned, map[string][]string{
-		paths[hq.RecipeTierMate]:       {"db", "storage", "mailpit", "medusadev", "medusastage", "nextstoredev", "nextstorestage", "firmapool", "firmastage"},
+		paths[hq.RecipeTierMate]:       {"db", "storage", "mailpit", "medusadev", "medusastage", "nextstoredev", "nextstorestage", "promopool", "promostage"},
 		paths[hq.RecipeTierStage]:      group,
 		paths[hq.RecipeTierProduction]: group,
 	})
@@ -228,9 +228,9 @@ func TestRecipeNewParts_NPAgentTier_APartOnlyTheAIAgentTierHoldsIsNew(t *testing
 // witness: internal/tools/hq_recipe_parts.go | case !carried: → case !carried && part.setup == "":
 func TestPlanRecipeService_NPHandWritten_ATierPeopleWroteStaysAsWritten(t *testing.T) {
 	t.Parallel()
-	tiers := bigShock(false)
+	tiers := newPartsTiers(false)
 	production := hq.RecipeTierPaths[hq.RecipeTierProduction]
-	tiers.main[production] = tierBody("big-shock-production", dbEntry, tierEntry("medusa", "nodejs@22", medusaRepo, "prod"), storageEntry)
+	tiers.main[production] = tierBody("acme-shop-production", dbEntry, tierEntry("medusa", "nodejs@22", medusaRepo, "prod"), storageEntry)
 	part, found := tiers.partOf("nextstorestage")
 	if !found {
 		t.Fatal("nextstorestage names no part")
@@ -244,27 +244,27 @@ func TestPlanRecipeService_NPHandWritten_ATierPeopleWroteStaysAsWritten(t *testi
 			t.Errorf("%s changed:\n%s", tier.path, tier.body)
 		}
 	}
-	if parts := tiers.newParts(); len(parts) != 1 || parts[0].host != "firmastage" {
-		t.Errorf("new parts = %+v, want firma's alone", parts)
+	if parts := tiers.newParts(); len(parts) != 1 || parts[0].host != "promostage" {
+		t.Errorf("new parts = %+v, want promo's alone", parts)
 	}
 }
 
 // witness: internal/tools/hq_recipe_parts.go | if r.DevPool && r.DevHostname == host && len(r.Stages) > 0 { → if r.DevPool && r.DevHostname == host && len(r.Stages) > 1 {
 func TestPlanRecipeService_NPService_APoolNamesItsStagesPart(t *testing.T) {
 	t.Parallel()
-	tiers := bigShock(false)
-	stage, found := tiers.partOf("firmastage")
+	tiers := newPartsTiers(false)
+	stage, found := tiers.partOf("promostage")
 	if !found {
-		t.Fatal("firmastage names no part")
+		t.Fatal("promostage names no part")
 	}
-	for _, host := range []string{"firmastage", "firmapool"} {
+	for _, host := range []string{"promostage", "promopool"} {
 		part, found := tiers.partOf(host)
 		if !found || part != stage {
-			t.Errorf("service=%s names %+v (%v), want firmastage's part %+v", host, part, found, stage)
+			t.Errorf("service=%s names %+v (%v), want promostage's part %+v", host, part, found, stage)
 			continue
 		}
 		if edits := serviceTierEdits(tiers.plan([]recipePart{part})); len(edits) != 3 {
-			t.Errorf("service=%s proposes %q, want firma's part in every tier", host, edits)
+			t.Errorf("service=%s proposes %q, want promo's part in every tier", host, edits)
 		}
 	}
 }
@@ -272,17 +272,17 @@ func TestPlanRecipeService_NPService_APoolNamesItsStagesPart(t *testing.T) {
 // witness: internal/tools/hq_recipe_parts.go | if !declined(p.host) { → if declined(p.host) {
 func TestRecipeNewPartsProposal_NPPass_EveryNewPartInOneProposal(t *testing.T) {
 	t.Parallel()
-	tiers := bigShock(true)
+	tiers := newPartsTiers(true)
 	hosts, parts := recipeNewPartsProposal(tiers, func(string) bool { return false })
-	if !slices.Equal(hosts, []string{"dakarstage", "firmastage"}) {
-		t.Fatalf("proposed %q, want dakarstage and firmastage, by their stages", hosts)
+	if !slices.Equal(hosts, []string{"forumstage", "promostage"}) {
+		t.Fatalf("proposed %q, want forumstage and promostage, by their stages", hosts)
 	}
-	want := []string{"0 — AI Agent: adds dakardev, dakarstage, firmapool, firmastage", "3 — Stage: adds dakar, firma", "4 — Small Production: adds dakar, firma"}
+	want := []string{"0 — AI Agent: adds forumdev, forumstage, promopool, promostage", "3 — Stage: adds forum, promo", "4 — Small Production: adds forum, promo"}
 	if got := serviceTierEdits(tiers.plan(parts)); !slices.Equal(got, want) {
 		t.Errorf("edits = %q, want %q", got, want)
 	}
-	if hosts, _ := recipeNewPartsProposal(tiers, func(host string) bool { return host == "firmastage" }); !slices.Equal(hosts, []string{"dakarstage"}) {
-		t.Errorf("with firmastage declined, proposed %q, want dakarstage alone", hosts)
+	if hosts, _ := recipeNewPartsProposal(tiers, func(host string) bool { return host == "promostage" }); !slices.Equal(hosts, []string{"forumstage"}) {
+		t.Errorf("with promostage declined, proposed %q, want forumstage alone", hosts)
 	}
 }
 
@@ -292,16 +292,16 @@ func TestRecipeNewPartsSteps_NPStatus_CallThenChangeThenNothing(t *testing.T) {
 	const url = "https://hq.example.com/changes/app-1/7"
 	open := hq.NewMateState(hq.MateFacts{Changes: []hq.MateChange{{Number: 7, State: hq.ChangeOpen, Repos: []hq.ChangeRepo{{Repo: hq.RecipeRepo}}}}})
 	merged := hq.NewMateState(hq.MateFacts{Changes: []hq.MateChange{{Number: 7, State: hq.ChangeMerged, Repos: []hq.ChangeRepo{{Repo: hq.RecipeRepo}}}}})
-	unproposed := &recipeNewParts{Hosts: []string{"dakarstage", "firmastage"}}
-	proposed := &recipeNewParts{Hosts: []string{"dakarstage", "firmastage"}, Change: 7, ChangeURL: url}
+	unproposed := &recipeNewParts{Hosts: []string{"forumstage", "promostage"}}
+	proposed := &recipeNewParts{Hosts: []string{"forumstage", "promostage"}, Change: 7, ChangeURL: url}
 	tests := []struct {
 		name  string
 		parts *recipeNewParts
 		state *hq.MateState
 		want  []string
 	}{
-		{"no change proposes them", unproposed, &open, []string{`zerops_workflow action="group-recipe"`, "dakarstage, firmastage"}},
-		{"their change is open", proposed, &open, []string{"#7", url, "dakarstage, firmastage"}},
+		{"no change proposes them", unproposed, &open, []string{`zerops_workflow action="group-recipe"`, "forumstage, promostage"}},
+		{"their change is open", proposed, &open, []string{"#7", url, "forumstage, promostage"}},
 		{"their change is open, state unheard", proposed, nil, []string{"#7", url}},
 		{"their change merged", proposed, &merged, nil},
 		{"no new parts", nil, &open, nil},

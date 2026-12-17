@@ -18,14 +18,14 @@ func TestImportValidator_PublishedPRG1Schema_ValidatesAtlasShape(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if errs := validator.Validate(atlasImportYAML); len(errs) != 0 {
-		t.Fatalf("published schema rejected nested atlas shape: %+v", errs)
+	if errs := validator.Validate(kioskImportYAML); len(errs) != 0 {
+		t.Fatalf("published schema rejected the nested shape: %+v", errs)
 	}
-	errs := validator.Validate("services:\n  - hostname: atlas\n    type: ubuntu/nodejs@24\n    minCpu: 1\n")
+	errs := validator.Validate("services:\n  - hostname: kiosk\n    type: ubuntu/nodejs@24\n    minCpu: 1\n")
 	if len(errs) == 0 {
 		t.Fatal("published schema accepted flat minCpu")
 	}
-	if errs[0].Service != "atlas" || !strings.Contains(errs[0].Correction, "verticalAutoscaling.minCpu") {
+	if errs[0].Service != "kiosk" || !strings.Contains(errs[0].Correction, "verticalAutoscaling.minCpu") {
 		t.Fatalf("published schema finding lacks recovery: %+v", errs)
 	}
 	t.Logf("published import schema: %s sha256=%s", validator.SourceURL, validator.Digest)

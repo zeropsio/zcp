@@ -156,7 +156,7 @@ func TestLogsTool_DefaultsToApplicationFacility(t *testing.T) {
 func TestLogsTool_FacilityBuild_ReadsTheRunningBuild(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().
-		WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "atlasdev", ProjectID: "proj-1"}}).
+		WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "kioskdev", ProjectID: "proj-1"}}).
 		WithLogAccess(&platform.LogAccess{URL: "http://logs.test"}).
 		WithServiceAppVersions("svc-1", []platform.AppVersionEvent{
 			{ID: "av-9", ServiceStackID: "svc-1", Source: "CLI", Status: platform.BuildStatusBuilding, Sequence: 9},
@@ -168,7 +168,7 @@ func TestLogsTool_FacilityBuild_ReadsTheRunningBuild(t *testing.T) {
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
 	RegisterLogs(srv, mock, fetcher, "proj-1")
 
-	result := callTool(t, srv, "zerops_logs", map[string]any{"serviceHostname": "atlasdev", "limit": 15, "facility": "build"})
+	result := callTool(t, srv, "zerops_logs", map[string]any{"serviceHostname": "kioskdev", "limit": 15, "facility": "build"})
 	if result.IsError {
 		t.Fatalf("facility=build refused: %s", getTextContent(t, result))
 	}

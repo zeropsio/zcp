@@ -46,7 +46,7 @@ func zeropsYAMLWithVars(setups ...setupVars) string {
 	return b.String()
 }
 
-// boxRunnerInputs is Relay's runner as the Mate's project runs it: a pair
+// boxRunnerInputs is a job runner as the Mate's project runs it: a pair
 // built from one repository — its dev service, or its part's dev pool, and
 // its stage building runnerprod — beside the broker it reads and the
 // project's Box.
@@ -55,7 +55,7 @@ func boxRunnerInputs(body string, pool bool) GroupRecipeInputs {
 		DevHostname:    "runnerdev",
 		Stages:         []GroupStage{{Hostname: "runnerstage", SetupName: "runnerprod", ServiceType: "alpine/go@1"}},
 		ServiceType:    "alpine/go@1",
-		RepoURL:        "https://hq.example/git/org/app/relay.git",
+		RepoURL:        "https://hq.example/git/org/app/queue.git",
 		SetupName:      "runnerdev",
 		ZeropsYAMLBody: body,
 	}
@@ -63,15 +63,15 @@ func boxRunnerInputs(body string, pool bool) GroupRecipeInputs {
 		runtime.DevHostname, runtime.DevPool, runtime.ServiceType, runtime.SetupName = "runnerpool", true, "swarm@1", "runnerpool"
 	}
 	return GroupRecipeInputs{
-		Name:            "relay",
-		MateProjectName: "relay-mate",
+		Name:            "queue",
+		MateProjectName: "queue-mate",
 		Runtimes:        []GroupRuntime{runtime},
 		ManagedServices: []ManagedServiceEntry{{Hostname: "broker", Type: "nats:single@2.12"}},
 		Boxes:           []GroupBox{{Hostname: "box", ServiceType: "ubuntu/zbox@1"}},
 	}
 }
 
-// boxReads is how Relay's runner reads its Box: the workspace API by its
+// boxReads is how a job runner reads its Box: the workspace API by its
 // address on the project network, and the key by reference.
 var boxReads = map[string]string{
 	"BOX_API_URL": "http://box:8080",
@@ -82,7 +82,7 @@ var boxReads = map[string]string{
 var groupTierDirs = []string{"0 — AI Agent", "3 — Stage", "4 — Small Production"}
 
 // A Box is infrastructure an app uses, so the recipe used to leave every Box
-// out — and Relay's runner, whose setups name the project's Box, came up in
+// out — and a job runner, whose setups name the project's Box, came up in
 // every environment made from a tier with nothing to run a job on. A tier
 // carries a Box exactly where a runtime it carries reads it: the setup the
 // tier builds for that runtime names the Box in a variable — a
@@ -253,7 +253,7 @@ func TestBuildGroupRecipe_Box_WrittenAsABoxImport(t *testing.T) {
 }
 
 // A group environment names a part after its stage's stem, and a part can
-// be named like the Box a runtime reads: Sample Apps' `box` part runs as
+// be named like the Box a runtime reads: a monorepo's `box` part runs as
 // `boxdev`/`boxstage` in its Mate, and a Box named `box` beside it would
 // make a stage with two services of one hostname, which the import refuses
 // whole. The Box keeps its name — it is what the runtimes' setups read — and

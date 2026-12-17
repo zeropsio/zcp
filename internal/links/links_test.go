@@ -447,22 +447,22 @@ func TestLinks_LKLine_APagesLineNamesThreePagesAndHowManyMore(t *testing.T) {
 		pages ServicePages
 		want  string
 	}{
-		{"undescribed", ServicePages{State: StateUndescribed}, "pages firma: undescribed"},
+		{"undescribed", ServicePages{State: StateUndescribed}, "pages shop: undescribed"},
 		{"opens nowhere", ServicePages{State: StateDescribed, Usual: &Opens{}, UsualStated: &Stated{On: "12-16"}},
-			"pages firma: opens nowhere (stated 12-16)"},
+			"pages shop: opens nowhere (stated 12-16)"},
 		{"five pages", ServicePages{State: StateDescribed, Pages: []Page{page("a"), page("b"), page("c"), page("d"), page("e")}},
-			"pages firma: a /a · b /b · c /c · +2"},
+			"pages shop: a /a · b /b · c /c · +2"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := tc.pages.Line("firma"); got != tc.want {
+			if got := tc.pages.Line("shop"); got != tc.want {
 				t.Errorf("line = %q, want %q", got, tc.want)
 			}
 		})
 	}
 	t.Run("a long label", func(t *testing.T) {
 		t.Parallel()
-		got := ServicePages{State: StateDescribed, Pages: []Page{{Key: "a", Label: long, Purpose: "app", Path: "/"}}}.Line("firma")
+		got := ServicePages{State: StateDescribed, Pages: []Page{{Key: "a", Label: long, Purpose: "app", Path: "/"}}}.Line("shop")
 		if n := len([]rune(got)); n != 160 || !strings.HasSuffix(got, "…") {
 			t.Errorf("line of %d characters %q, want 160 ending in …", n, got)
 		}

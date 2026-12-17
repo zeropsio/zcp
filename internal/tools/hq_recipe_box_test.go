@@ -16,10 +16,10 @@ import (
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
-// relayRunnerYAML is the runner's part of Relay's zerops.yaml (acme/relay):
+// queueRunnerYAML is the runner's part of a job runner's zerops.yaml (acme/queue):
 // both setups reach the project's Box — the workspace API at its address on
 // the project network, its key by reference.
-const relayRunnerYAML = `zerops:
+const queueRunnerYAML = `zerops:
   - setup: runnerdev
     build:
       base: go@1.22
@@ -56,10 +56,10 @@ func liveBox(id, name string) platform.ServiceStack {
 	return box
 }
 
-// relayRunnerProject is the Relay Mate's project as far as the runner goes:
+// queueRunnerProject is the job runner Mate's project as far as the runner goes:
 // its pair, the broker it reads, the Box it runs jobs on, and zcp — and
 // whatever else a test runs beside them.
-func relayRunnerProject(extra ...platform.ServiceStack) *platform.Mock {
+func queueRunnerProject(extra ...platform.ServiceStack) *platform.Mock {
 	broker := platform.ServiceStack{ID: "svc-broker", Name: "broker", Status: platform.ReadServiceStatus("ACTIVE"),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nats@2.12", ServiceStackTypeCategoryName: "USER"}}
 	services := append([]platform.ServiceStack{
@@ -69,14 +69,14 @@ func relayRunnerProject(extra ...platform.ServiceStack) *platform.Mock {
 		broker,
 	}, extra...)
 	return platform.NewMock().
-		WithProject(&platform.Project{ID: "p1", Name: "relay-mate", Status: "ACTIVE", Mode: "LIGHT"}).
+		WithProject(&platform.Project{ID: "p1", Name: "queue-mate", Status: "ACTIVE", Mode: "LIGHT"}).
 		WithServicesDirect(services).
 		WithServices(services)
 }
 
-// writeRelayRunnerMeta seeds the runner pair the repository pass wired, both
+// writeQueueRunnerMeta seeds the runner pair the repository pass wired, both
 // halves deployed.
-func writeRelayRunnerMeta(t *testing.T, stateDir string) []*workflow.ServiceMeta {
+func writeQueueRunnerMeta(t *testing.T, stateDir string) []*workflow.ServiceMeta {
 	t.Helper()
 	if err := workflow.WriteServiceMeta(stateDir, &workflow.ServiceMeta{
 		Hostname:         "runnerdev",
@@ -117,22 +117,22 @@ func tierServiceTypes(t *testing.T, body string) map[string]string {
 	return out
 }
 
-// Relay's runner (live 2026-10-28): its setups name the project's Box, and
+// A job runner (live 2026-10-28): its setups name the project's Box, and
 // the recipe zcp composed carried the runner in every tier and the Box in
 // none, so a project born from any tier got a runner with nothing to run a
 // job on. Read off the live project and composed, every tier that carries
 // the runner carries the Box — keyed on the Box's type, written as a Box
 // import takes it. Spec: spec-workflows.md §8 PS-3.
 func TestGroupRecipe_NoolaRunner_EveryTierCarriesTheBox(t *testing.T) {
-	metas := writeRelayRunnerMeta(t, t.TempDir())
+	metas := writeQueueRunnerMeta(t, t.TempDir())
 	readMain := func(_ context.Context, repo string) (recipeMainSetup, error) {
 		if repo == "runnerdev" {
-			return recipeMainSetup{ZeropsYAML: relayRunnerYAML}, nil
+			return recipeMainSetup{ZeropsYAML: queueRunnerYAML}, nil
 		}
 		return recipeMainSetup{}, nil
 	}
-	inputs, readWarnings, err := composeGroupRecipeInputs(context.Background(), relayRunnerProject(liveBox("svc-box", "box")),
-		"p1", "relay", t.TempDir(), testHQAddress, testHQOrg, labApp, "zcp", metas, metas, readMain)
+	inputs, readWarnings, err := composeGroupRecipeInputs(context.Background(), queueRunnerProject(liveBox("svc-box", "box")),
+		"p1", "queue", t.TempDir(), testHQAddress, testHQOrg, labApp, "zcp", metas, metas, readMain)
 	if err != nil {
 		t.Fatalf("composeGroupRecipeInputs: %v", err)
 	}
@@ -160,15 +160,15 @@ func TestGroupRecipe_NoolaRunner_EveryTierCarriesTheBox(t *testing.T) {
 	}
 }
 
-// A Box is known by its type, never by its hostname: in the Sample Apps
+// A Box is known by its type, never by its hostname: in a monorepo's
 // Mate `box` is an ordinary alpine/static runtime, which the recipe carries
 // as what it is — here a utility built from a public repository — and a Box
 // is a Box under any name.
 func TestComposeGroupRecipeInputs_BoxKeyedOnType_NotHostname(t *testing.T) {
-	metas := writeRelayRunnerMeta(t, t.TempDir())
+	metas := writeQueueRunnerMeta(t, t.TempDir())
 	static := publicBuildRuntime("svc-box", "box", "alpine/static", "https://github.com/zerops-recipe-apps/box-app")
-	inputs, _, err := composeGroupRecipeInputs(context.Background(), relayRunnerProject(static, liveBox("svc-sandbox", "sandbox")),
-		"p1", "relay", t.TempDir(), testHQAddress, testHQOrg, labApp, "zcp", metas, metas, nil)
+	inputs, _, err := composeGroupRecipeInputs(context.Background(), queueRunnerProject(static, liveBox("svc-sandbox", "sandbox")),
+		"p1", "queue", t.TempDir(), testHQAddress, testHQOrg, labApp, "zcp", metas, metas, nil)
 	if err != nil {
 		t.Fatalf("composeGroupRecipeInputs: %v", err)
 	}

@@ -325,8 +325,8 @@ func TestRenderServiceLine_BasePrefixHint(t *testing.T) {
 // TestRenderServiceLine_UntrackedRuntimeSaysWhetherDeployed pins the status
 // line of a runtime zcp does not track yet: it says deployed=true|false, the
 // same key a tracked runtime carries, so a runtime imported without code —
-// ACTIVE like any other — is not read as a running app before adoption (the
-// Beviro trial, 2026-09-29). Managed services never carry the key.
+// ACTIVE like any other — is not read as a running app before adoption (a
+// customer trial, 2026-09-29). Managed services never carry the key.
 func TestRenderServiceLine_UntrackedRuntimeSaysWhetherDeployed(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

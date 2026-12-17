@@ -13,12 +13,12 @@ import (
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
-// atlasOnGitHub is atlas.studio's GitHub repository, connected through the
+// kioskOnGitHub is the kiosk's GitHub repository, connected through the
 // organisation's GitHub app.
-var atlasOnGitHub = hq.RepoOrigin{URL: "https://github.com/acme/atlas", Mode: hq.OriginOnGitHub}
+var kioskOnGitHub = hq.RepoOrigin{URL: "https://github.com/acme/kiosk", Mode: hq.OriginOnGitHub}
 
-// TestHQPass_GitHubMirror_SaidOnceWhenHQMirrorsTheRepository is Ada on
-// atlas.studio: after every merged change it cherry-picked the change onto
+// TestHQPass_GitHubMirror_SaidOnceWhenHQMirrorsTheRepository is a Mate on
+// its project: after every merged change it cherry-picked the change onto
 // GitHub's master in a clone of its own and pushed it, as its memory said to.
 // Once the organisation's GitHub app connects the repository, HQ mirrors it —
 // `main` to GitHub's default branch, each change as its pull request — and a
@@ -27,14 +27,14 @@ var atlasOnGitHub = hq.RepoOrigin{URL: "https://github.com/acme/atlas", Mode: hq
 // token is no mirror and says nothing.
 func TestHQPass_GitHubMirror_SaidOnceWhenHQMirrorsTheRepository(t *testing.T) {
 	t.Parallel()
-	const said = "HQ mirrors it to GitHub now (acme/atlas)"
+	const said = "HQ mirrors it to GitHub now (acme/kiosk)"
 	tests := []struct {
 		name   string
 		origin hq.RepoOrigin
 		want   bool
 	}{
-		{name: "connected through the organisation's GitHub app", origin: atlasOnGitHub, want: true},
-		{name: "followed with a person's token", origin: hq.RepoOrigin{URL: atlasOnGitHub.URL, Mode: hq.OriginFollowed}},
+		{name: "connected through the organisation's GitHub app", origin: kioskOnGitHub, want: true},
+		{name: "followed with a person's token", origin: hq.RepoOrigin{URL: kioskOnGitHub.URL, Mode: hq.OriginFollowed}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -70,8 +70,8 @@ func TestHQPass_GitHubMirror_SaidOnceWhenHQMirrorsTheRepository(t *testing.T) {
 			}
 			// Disconnected, so the state no longer names it github: the
 			// pass still says once that the mirror stopped.
-			lab.hq.keepOn(hq.RepoOrigin{URL: atlasOnGitHub.URL, Mode: hq.OriginFollowed})
-			if stopped := lab.passReport(); !strings.Contains(stopped, "HQ no longer mirrors it to GitHub (acme/atlas)") {
+			lab.hq.keepOn(hq.RepoOrigin{URL: kioskOnGitHub.URL, Mode: hq.OriginFollowed})
+			if stopped := lab.passReport(); !strings.Contains(stopped, "HQ no longer mirrors it to GitHub (acme/kiosk)") {
 				t.Errorf("a stopped mirror is not said:\n%s", stopped)
 			}
 			if after := lab.passReport(); strings.Contains(after, "mirrors it to GitHub") {
@@ -93,7 +93,7 @@ func TestHQPass_GitHubMirror_DivergenceSaidOnceWithTheRealignment(t *testing.T) 
 	t.Parallel()
 	lab := newHQLab(t)
 	lab.wire()
-	lab.hq.keepOn(atlasOnGitHub)
+	lab.hq.keepOn(kioskOnGitHub)
 	lab.passReport()
 	lab.hq.diverge("appdev", "2026-10-28T10:00:00.000Z")
 
@@ -103,7 +103,7 @@ func TestHQPass_GitHubMirror_DivergenceSaidOnceWithTheRealignment(t *testing.T) 
 		`repository "appdev": `,
 		"have diverged",
 		"since 2026-10-28T10:00:00.000Z",
-		"zcp git appdev fetch " + atlasOnGitHub.URL + " +HEAD:refs/remotes/github/default",
+		"zcp git appdev fetch " + kioskOnGitHub.URL + " +HEAD:refs/remotes/github/default",
 		"+main:refs/remotes/hq/main",
 		"zcp git appdev checkout -b realign-github refs/remotes/github/default",
 		"zcp git appdev merge --allow-unrelated-histories refs/remotes/hq/main",

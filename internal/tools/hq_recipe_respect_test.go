@@ -14,7 +14,7 @@ import (
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
-// theMatesWords is the Mate's agent's own edit of a tier, as atlas.studio's
+// theMatesWords is the Mate's agent's own edit of a tier, as the kiosk's
 // was: stage and production without the owner's cloud agent.
 func theMatesWords(body string) string {
 	return strings.Replace(body, "project:\n", "# Without the owner's cloud agent.\nproject:\n", 1)
@@ -40,7 +40,7 @@ func (f *fakeHQ) editRecipeChange(number int, path string, edit func(string) str
 	return commit
 }
 
-// TestGroupRecipe_AChangeSomeoneElseEdited_IsNeverPushedOver is atlas.studio's
+// TestGroupRecipe_AChangeSomeoneElseEdited_IsNeverPushedOver is the kiosk's
 // change #2 (2026-10-28): zcp proposed its own tiers anew, the Mate's agent
 // pushed its own edit onto the change's branch, and every pass after pushed
 // zcp's composition over it again. A recipe change whose branch holds a
@@ -160,7 +160,7 @@ func (l *hqLab) mustPropose(client platform.Client) int {
 
 // TestGroupRecipe_PushesOnlyWhenItsCompositionChanged: a pass pushes when
 // what zcp composes differs from what zcp itself last proposed on the change,
-// never because the branch differs from the composition. atlas.studio's
+// never because the branch differs from the composition. The kiosk's
 // change took zcp's composition three times over a night; an agent that puts
 // its edit back each time it finds it gone would fight zcp for ever. Over
 // passes the Mate's edit is never pushed over, the project unchanged or not,

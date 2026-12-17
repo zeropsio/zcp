@@ -217,7 +217,7 @@ func TestComposeLaunchBundleInputs_ProjectHostnames_EveryServiceTheProjectRuns(t
 	}
 }
 
-// Relay's shape through the handler: a Box the launched runtime's setup
+// A job runner's shape through the handler: a Box the launched runtime's setup
 // reads rides into the production import beside the managed dependency, and
 // the launch no longer tells the agent to add it by hand. Spec:
 // spec-workflows.md §10.3 P-LP-19.

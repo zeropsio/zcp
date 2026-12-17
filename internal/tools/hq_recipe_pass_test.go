@@ -45,7 +45,7 @@ func (c *recipePassTestContext) recipePassBlocked() {
 // and reads HQ afresh: main carrying the tiers Core landed, or the first's
 // change. Both used to read the Mate's state and main before either change
 // existed: Core landed the first, and the second pushed a root commit of its
-// own onto change #2, unrelated to main, which can never land (Mate Web,
+// own onto change #2, unrelated to main, which can never land (live,
 // 2026-10-27).
 func TestGroupRecipePass_TwoAtOnceOntoUnbornMain_OpensOneChange(t *testing.T) {
 	t.Parallel()

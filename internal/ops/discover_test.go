@@ -113,7 +113,7 @@ func TestDiscover_FiltersBuildContainersFromDirectList(t *testing.T) {
 // TestDiscover_RuntimeDeployedFlag pins the per-runtime answer to "was code
 // ever deployed here?". A startWithoutCode import leaves a runtime ACTIVE with
 // an ACTIVE placeholder app version (source NONE, no build), so the status
-// alone read as "active and deployed" (the Beviro trial, 2026-09-29): every
+// alone read as "active and deployed" (a customer trial, 2026-09-29): every
 // runtime now says deployed=true|false, read off the direct list's active
 // version; managed services and the control plane carry no flag at all.
 func TestDiscover_RuntimeDeployedFlag(t *testing.T) {

@@ -67,7 +67,7 @@ func pinnedDevSetup(t *testing.T, url string) string {
 // dev service's first deploy and on every later one whose supervisor runs what
 // zcp writes. zcp edits nothing, commits nothing and says nothing of it: a
 // newer release out since is no reason to change the person's file in the
-// middle of their change (Bea 2026-10-27, Ada 2026-10-28).
+// middle of their change (live, 2026-10-27 and 2026-10-28).
 func TestDeploy_ADevSetupThatAlreadyRunsTheSupervisor_KeepsTheReleaseItPins(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
