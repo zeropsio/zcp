@@ -1,6 +1,8 @@
 package hq
 
 import (
+	"encoding/json"
+	"fmt"
 	"slices"
 
 	"github.com/zeropsio/zcp/internal/topology"
@@ -106,7 +108,50 @@ type MateRepo struct {
 	Origin   *RepoOrigin `json:"origin"`
 	// FirstVersion is HQ's verdict. Nil means HQ's answer supplied no verdict.
 	FirstVersion *bool `json:"firstVersion,omitempty"`
+	// StageHead is the commit HQ names for the repository's main's preview
+	// (docs/spec-mate.md §2.8e Main's preview); read it through Stage.
+	StageHead StageHead `json:"stageHead,omitzero"`
 }
+
+// Stage is the commit the repository's main's preview runs as HQ names it: its
+// stageHead, or its main from an HQ that names none; "" leaves a born main's
+// preview as it runs (its Mate holds its stage and HQ pins no commit).
+func (r MateRepo) Stage() string {
+	switch {
+	case r.StageHead.Named && r.StageHead.Commit != nil:
+		return *r.StageHead.Commit
+	case !r.StageHead.Named && r.MainHead != nil:
+		return *r.MainHead
+	}
+	return ""
+}
+
+// StageHead is HQ's `stageHead` of a repository: Named false where the answer
+// carries none (an HQ before it), Commit nil where it carries null.
+type StageHead struct {
+	Named  bool
+	Commit *string
+}
+
+// IsZero is an answer that carries none, which marshals to nothing.
+func (h StageHead) IsZero() bool { return !h.Named }
+
+// UnmarshalJSON reads a commit or null as named.
+func (h *StageHead) UnmarshalJSON(raw []byte) error {
+	h.Named, h.Commit = true, nil
+	if string(raw) == "null" {
+		return nil
+	}
+	var commit string
+	if err := json.Unmarshal(raw, &commit); err != nil {
+		return fmt.Errorf("stageHead: %w", err)
+	}
+	h.Commit = &commit
+	return nil
+}
+
+// MarshalJSON writes the commit, or null.
+func (h StageHead) MarshalJSON() ([]byte, error) { return json.Marshal(h.Commit) }
 
 // RepoOrigin is the origin connected to a repository in HQ — the repository
 // HQ follows or mirrors, never a checkout's `origin` remote, which is HQ: its

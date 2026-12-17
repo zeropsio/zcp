@@ -1,14 +1,79 @@
 package hq
 
 import (
+	"encoding/json"
 	"reflect"
 	"testing"
 )
 
+// witness: internal/hq/self.go | case r.StageHead.Named && r.StageHead.Commit != nil: → case false:
+// witness: internal/hq/self.go | case !r.StageHead.Named && r.MainHead != nil: → case r.MainHead != nil:
+// witness: internal/hq/mate_delivered.go | facts.Repos[i].StageHead = d.StageHead → _ = d
+// witness: internal/hq/mate_delivered.go | 		(d.Type == DeliveryMerged || d.Type == DeliveryStage) && !listed(d.Repo), → 		d.Type == DeliveryMerged && !listed(d.Repo),
+// witness: internal/hq/mate_delivered.go | 	case DeliveryStage: → 	case "nothing":
+func TestMateDelivered_MSStage_TheStageCommitIsHQsStageHeadElseMain(t *testing.T) {
+	t.Parallel()
+	decode := func(raw string) MateRepo {
+		var repo MateRepo
+		if err := json.Unmarshal([]byte(raw), &repo); err != nil {
+			t.Fatalf("%s: %v", raw, err)
+		}
+		return repo
+	}
+	for raw, want := range map[string]string{
+		`{"name":"api","mainHead":"m"}`:                  "m",
+		`{"name":"api","mainHead":"m","stageHead":"s"}`:  "s",
+		`{"name":"api","mainHead":"m","stageHead":null}`: "",
+		`{"name":"api","mainHead":null}`:                 "",
+	} {
+		if got := decode(raw).Stage(); got != want {
+			t.Errorf("%s: stage %q, want %q", raw, got, want)
+		}
+	}
+	held, main := "s", "m"
+	whole := HeardMateRead(MateFacts{Repos: []MateRepo{{Name: "api", MainHead: &main, StageHead: StageHead{Named: true, Commit: &held}}}})
+	stage := func(read MateRead) string {
+		repo, _ := read.Repo("api")
+		if repo == nil {
+			return "?"
+		}
+		return repo.Stage()
+	}
+	next := "n"
+	for _, tc := range []struct {
+		name  string
+		d     MateDelivery
+		want  string
+		whole bool
+	}{
+		{"a merge from an HQ or a Mate server before stageHead moves it with main", MateDelivery{Type: DeliveryMerged, Repo: "api", Sha: "b"}, "b", false},
+		{"a merge naming the held commit", MateDelivery{Type: DeliveryMerged, Repo: "api", Sha: "b", StageHead: StageHead{Named: true, Commit: &held}}, "s", false},
+		{"a merge naming the moved main", MateDelivery{Type: DeliveryMerged, Repo: "api", Sha: "b", StageHead: StageHead{Named: true, Commit: &next}}, "n", false},
+		{"an Update", MateDelivery{Type: DeliveryStage, Repo: "api", StageHead: StageHead{Named: true, Commit: &next}}, "n", false},
+		{"a hold with none pinned", MateDelivery{Type: DeliveryStage, Repo: "api", StageHead: StageHead{Named: true}}, "", false},
+		{"a stage of a repository the read does not list", MateDelivery{Type: DeliveryStage, Repo: "web", StageHead: StageHead{Named: true, Commit: &next}}, "s", true},
+	} {
+		got, ok := whole.Delivered(tc.d, nil)
+		if s := stage(got); s != tc.want {
+			t.Errorf("%s: stage %q, want %q", tc.name, s, tc.want)
+		}
+		if ok == tc.whole {
+			t.Errorf("%s: patched %t, want %t", tc.name, ok, !tc.whole)
+		}
+	}
+	if s := stage(whole); s != "s" {
+		t.Fatalf("the whole read changed under its patches: stage %q", s)
+	}
+	var d MateDelivery
+	if err := json.Unmarshal([]byte(`{"delivery":"x","type":"stage","repo":"api","stageHead":null}`), &d); err != nil || !d.StageHead.Named || d.StageHead.Commit != nil {
+		t.Errorf("a stage delivery of null reads %+v (%v), want named with no commit", d.StageHead, err)
+	}
+}
+
 // witness: internal/hq/mate_delivered.go | c.AcceptedVersion <= d.Version && ChangeIsOpen(c.State) → ChangeIsOpen(c.State)
 // witness: internal/hq/mate_delivered.go | case d.Type == DeliveryChangeEnded, d.Type == DeliveryWake, → case d.Type == DeliveryChangeEnded,
 // witness: internal/hq/mate_delivered.go | facts.Repos = slices.Clone(facts.Repos) → _ = 0
-// witness: internal/hq/mate_delivered.go | 		d.Type == DeliveryMerged && !listed(d.Repo), → 		false,
+// witness: internal/hq/mate_delivered.go | 		(d.Type == DeliveryMerged || d.Type == DeliveryStage) && !listed(d.Repo), → 		false,
 // witness: internal/hq/mate_delivered.go | case d.Type == DeliveryChangeEnded, → case false,
 // witness: internal/hq/mate_delivered.go | func(b BuildRepo) bool { return !listed(b.Repo) }): → func(b BuildRepo) bool { return false }):
 // witness: internal/hq/mate_delivered.go | if build != nil && (build.State == PreviewBuildQueued || build.State == PreviewBuildBuilding) { → if build != nil {

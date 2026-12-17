@@ -2615,7 +2615,7 @@ are the whole model of a run. A build is one of:
 
 | Row | Build state | Event | Next |
 | --- | --- | --- | --- |
-| B1 | queued in HQ's state | no other build is being taken, `main` is known, and main's previews settled for a read naming the same `main` of every repository (§2.8e) | taking |
+| B1 | queued in HQ's state | no other build is being taken, `main` is known, and main's previews settled for a read naming the same stage commit of every repository (§2.8e Main's preview) | taking |
 | B2 | taking | HQ answered the Take, or may have recorded it | taken |
 | B3 | taking | the attempt ended and HQ cannot have recorded the Take | to take, on the next wake |
 | B4 | building in HQ's state, no run here | zcp started, or HQ answers again | taken |
@@ -2827,9 +2827,16 @@ zcp alone creates, deploys, stops, starts and deletes these services and reports
 runs value*); the Mate's clients draw what HQ keeps of that report. A person opens a change's dev
 copy before Accept and its preview after, never both (HQ's `open`).
 
-**Main's preview.** zcp commit-deploys each stage half with its repository's `main` as HQ's state
-names it (`repos[].mainHead`): at the part's birth (§2.8b B-1) and, beside the preview passes, for
-the newest read whose `main` the stage runs no version of. The deploy is B-1's: a version named `zcp <full
+**Main's preview.** zcp commit-deploys each stage half with the commit HQ's state names for it
+(`repos[].stageHead`): the repository's `main` while the Mate's main's preview follows main, the
+Mate's default; the commit a person last brought it to (Update) while the Mate holds it; null while
+it holds it with no commit pinned, when zcp leaves the born stage as it runs. An HQ that names no
+`stageHead` is read as following, `repos[].mainHead`. A `merged` delivery carries the Mate's
+`stageHead` with the moved `main` (one naming none is read as following: the moved `main`), and a `stage` delivery `{repo, stageHead}` moves it alone
+(a person held, followed or updated it); zcp patches its read with both (`docs/mate-contract.md`).
+zcp advertises `stage-hold`, which the Mate server reads as previews protocol 7: HQ lets a person
+hold only the stage of a Mate that advertises it. It deploys at the part's birth (§2.8b B-1) with
+`main` and, beside the preview passes, for the newest read whose stage commit the stage runs no version of. The deploy is B-1's: a version named `zcp <full
 commit>`, never built twice. Each such deploy that goes active runs PA-1's deploy hook on the
 stage (`docs/spec-workflows.md` §8 O3), so its subdomain is switched on once where its public-access
 intent allows and a person opens `main` at its address; so does a pass that finds a stage already
@@ -2940,7 +2947,7 @@ A zcp restart never builds `main` twice: a pass that finds a build of `main` run
 preview (one a stopped zcp started) starts no deploy and waits for that build as for its own, and an
 upload a stop cut before its build request is deleted and sent again.
 A read's main's previews are settled once the deploys started or found running for it ended, and a
-Preview build is taken only after main's previews settled for a read naming the same `main` of every
+Preview build is taken only after main's previews settled for a read naming the same stage commit of every
 repository (§2.8a.6 B1): after a `merged`, main's previews run the moved `main` before any build,
 rechecks included, reaches them, and the build waits queued at HQ until then.
 

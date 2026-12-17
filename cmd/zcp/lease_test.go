@@ -64,7 +64,7 @@ func TestMateStatus_GLChangeNext_AdvertisesThatItReadsHQsNextMove(t *testing.T) 
 	})
 }
 
-// witness: cmd/zcp/mate.go | mateCapabilityPreviewsCheck, mateCapabilityPreviewsHandover, mateCapabilityPreviewsDraftWake} → mateCapabilityPreviewsCheck, mateCapabilityPreviewsDraftWake}
+// witness: cmd/zcp/mate.go | mateCapabilityPreviewsCheck, mateCapabilityPreviewsHandover, mateCapabilityPreviewsDraftWake, mateCapabilityStageHold} → mateCapabilityPreviewsCheck, mateCapabilityPreviewsDraftWake, mateCapabilityStageHold}
 func TestMateStatus_GLHandover_AdvertisesTheHandover(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -75,13 +75,23 @@ func TestMateStatus_GLHandover_AdvertisesTheHandover(t *testing.T) {
 	})
 }
 
-// witness: cmd/zcp/mate.go | mateCapabilityPreviewsHandover, mateCapabilityPreviewsDraftWake} → mateCapabilityPreviewsHandover}
+// witness: cmd/zcp/mate.go | mateCapabilityPreviewsHandover, mateCapabilityPreviewsDraftWake, mateCapabilityStageHold} → mateCapabilityPreviewsHandover, mateCapabilityStageHold}
 func TestMateStatus_GLDraftWake_AdvertisesTheDraftWake(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		capabilities := readMateStatus("v9.400.0", true).Capabilities
 		if !slices.Contains(capabilities, "previews-draft-wake") || !slices.Contains(capabilities, "previews-handover") {
 			t.Errorf("capabilities = %v, want previews-handover and previews-draft-wake", capabilities)
+		}
+	})
+}
+
+// witness: cmd/zcp/mate.go | mateCapabilityPreviewsDraftWake, mateCapabilityStageHold} → mateCapabilityPreviewsDraftWake}
+func TestMateStatus_GLStage_AdvertisesTheStageHold(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		if capabilities := readMateStatus("v9.400.0", true).Capabilities; !slices.Contains(capabilities, "stage-hold") {
+			t.Errorf("capabilities = %v, want stage-hold", capabilities)
 		}
 	})
 }

@@ -58,7 +58,9 @@ func (p *PreviewMains) settled(read hq.MateRead) bool {
 	return mainsSettled(mains, p.finished)
 }
 
-// readMains is each repository read names a main of, with that main.
+// readMains is each repository read names a commit of for its main's
+// preview, with that commit (MateRepo.Stage): its main unless its Mate holds
+// its stage.
 func readMains(read hq.MateRead) (map[string]string, error) {
 	repos, err := read.Repos()
 	if err != nil {
@@ -66,8 +68,8 @@ func readMains(read hq.MateRead) (map[string]string, error) {
 	}
 	mains := make(map[string]string, len(repos))
 	for _, repo := range repos {
-		if repo.MainHead != nil {
-			mains[repo.Name] = *repo.MainHead
+		if stage := repo.Stage(); stage != "" {
+			mains[repo.Name] = stage
 		}
 	}
 	return mains, nil
@@ -424,7 +426,7 @@ func keepMainsOnMain(ctx context.Context, d devGitDeps, read hq.MateRead, app st
 		if meta == nil || meta.HQ == nil || meta.HQ.AppID != app || !hasPreviewBuilds(meta.HQ.Repo) {
 			continue
 		}
-		main := previewMain(read, meta.HQ.Repo)
+		main := previewStage(read, meta.HQ.Repo)
 		for _, stage := range meta.Stages {
 			i := slices.IndexFunc(services, func(svc platform.ServiceStack) bool { return svc.Name == stage.Hostname })
 			if main == "" || stage.SetupName == "" || i < 0 || !services[i].HasDeployedCode() {

@@ -87,7 +87,7 @@ func newDeliveries(patched hq.MateRead, deliveries []hq.MateDelivery, applied ma
 			continue
 		}
 		line := d.Type + " " + d.Delivery
-		if d.Type != hq.DeliveryBuild && d.Type != hq.DeliveryMerged {
+		if d.Type != hq.DeliveryBuild && d.Type != hq.DeliveryMerged && d.Type != hq.DeliveryStage {
 			line += fmt.Sprintf(" #%d", d.Number)
 			if c, err := patched.Change(d.Number); err == nil && c != nil {
 				line += fmt.Sprintf(" (%s, previews %q)", c.State, c.Previews)

@@ -184,11 +184,17 @@ const mateCapabilityPreviewsHandover = "previews-handover"
 // wake).
 const mateCapabilityPreviewsDraftWake = "previews-draft-wake"
 
+// mateCapabilityStageHold says this zcp deploys to each main's preview the
+// commit HQ names for it (stageHead) and leaves a held one as it runs: a Mate
+// server whose zcp lists it advertises previews protocol 7, and only then may a
+// person hold the Mate's stage (docs/spec-mate.md §2.8e Main's preview).
+const mateCapabilityStageHold = "stage-hold"
+
 // mateCapabilities is the one list of what this zcp offers the Mate and HQ:
 // mate status reports it, and zcp capabilities gives it to the release
 // workflow, which signs it into the zcp manifest (loader design C10, row L2).
 func mateCapabilities() []string {
-	return []string{inventoryVerb, mateCapabilityPreviews, mateCapabilityPreviewsWake, mateCapabilityChangeNumbers, mateCapabilityChangeRepos, mateCapabilityChangeNext, mateCapabilityPoolsSleep, mateCapabilityPreviewsCheck, mateCapabilityPreviewsHandover, mateCapabilityPreviewsDraftWake}
+	return []string{inventoryVerb, mateCapabilityPreviews, mateCapabilityPreviewsWake, mateCapabilityChangeNumbers, mateCapabilityChangeRepos, mateCapabilityChangeNext, mateCapabilityPoolsSleep, mateCapabilityPreviewsCheck, mateCapabilityPreviewsHandover, mateCapabilityPreviewsDraftWake, mateCapabilityStageHold}
 }
 
 // capabilitiesAnswer is zcp capabilities --json.

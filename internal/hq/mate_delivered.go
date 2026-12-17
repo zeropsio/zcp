@@ -17,9 +17,13 @@ type MateDelivery struct {
 	Type     string `json:"type"`
 	// ID is a "build" delivery's Preview build.
 	ID string `json:"id,omitempty"`
-	// Repo and Sha are a "merged" delivery's repository and its new `main`.
+	// Repo and Sha are a "merged" delivery's repository and its new `main`;
+	// Repo also names a "stage" delivery's.
 	Repo string `json:"repo,omitempty"`
 	Sha  string `json:"sha,omitempty"`
+	// StageHead is the commit a "merged" or "stage" delivery names for the
+	// repository's main's preview, unnamed on a merge from an HQ before it.
+	StageHead StageHead `json:"stageHead,omitzero"`
 	// Number is the change a "change-ended", "preview-closed" or "wake"
 	// delivery names.
 	Number int `json:"number,omitempty"`
@@ -41,6 +45,7 @@ const (
 	DeliveryChangeEnded   = "change-ended"
 	DeliveryPreviewClosed = "preview-closed"
 	DeliveryWake          = "wake"
+	DeliveryStage         = "stage"
 )
 
 // Patched reports whether the read is a whole read HQ answered with
@@ -51,11 +56,12 @@ func (r MateRead) Patched() bool { return r.patched }
 // Delivered is the read with the value of delivery d applied, as HQ's whole
 // read would answer it once d happened; build is a "build" delivery's build
 // as HQ answers it now, nil when HQ answered it is no build of this Mate's.
-// A merge moves its repository's `main`; a preview's close stops the change's previews unless the change has a newer
+// A merge moves its repository's `main`, and its main's preview's commit where it names one; a
+// stage delivery moves that commit alone (docs/spec-mate.md §2.8e); a preview's close stops the change's previews unless the change has a newer
 // Accepted version than the one closed; a build replaces
 // its entry, which leaves the list once the build is neither queued nor
 // building. A value naming a change the read does not list otherwise changes
-// nothing. ok is false when a merge or a build names a repository the read does
+// nothing. ok is false when a merge, a stage or a build names a repository the read does
 // not list: HQ alone holds a repository's facts (its origin, its first-version
 // verdict), so a repository made since the read is learnt only by a whole read.
 // ok is false for every wake: the person's press asks the change's previews
@@ -78,7 +84,7 @@ func (r MateRead) Delivered(d MateDelivery, build *PreviewBuild) (patched MateRe
 	}
 	switch {
 	case d.Type == DeliveryChangeEnded, d.Type == DeliveryWake,
-		d.Type == DeliveryMerged && !listed(d.Repo),
+		(d.Type == DeliveryMerged || d.Type == DeliveryStage) && !listed(d.Repo),
 		d.Type == DeliveryBuild && build != nil && slices.ContainsFunc(build.Repos, func(b BuildRepo) bool { return !listed(b.Repo) }):
 		return r, false
 	}
@@ -101,8 +107,18 @@ func (r MateRead) Delivered(d MateDelivery, build *PreviewBuild) (patched MateRe
 			if facts.Repos[i].Name == d.Repo {
 				sha := d.Sha
 				facts.Repos[i].MainHead = &sha
+				// One naming no stageHead (an HQ or a Mate server before it) reads as following: the moved main.
+				facts.Repos[i].StageHead = d.StageHead
 			}
 		}
+	case DeliveryStage:
+		repos := slices.Clone(facts.Repos)
+		for i := range repos {
+			if repos[i].Name == d.Repo {
+				repos[i].StageHead = d.StageHead
+			}
+		}
+		facts.Repos = repos
 	case DeliveryPreviewClosed:
 		if c := change(d.Number); c != nil && c.AcceptedVersion <= d.Version && ChangeIsOpen(c.State) {
 			c.Previews = PreviewsStop

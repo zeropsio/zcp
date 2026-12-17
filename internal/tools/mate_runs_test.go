@@ -940,6 +940,47 @@ func TestPreviewPass_MRMains_DeploysMainWhereNoVersionOfItIs(t *testing.T) {
 	}
 }
 
+// witness: internal/tools/preview_pass.go | main := previewStage(read, meta.HQ.Repo) → main := previewMain(read, meta.HQ.Repo)
+// witness: internal/tools/preview_pass.go | if stage := repo.Stage(); stage != "" { → if stage := repo.MainHead; stage != nil { stage := *stage
+func TestPreviewPass_MRHeld_AHeldStageRunsItsPinNeverTheMovedMain(t *testing.T) {
+	t.Parallel()
+	main, pinned, other := strings.Repeat("c", 40), strings.Repeat("b", 40), strings.Repeat("d", 40)
+	svc := runsTestService("apistage", 3000, "v-pin")
+	svc.ProjectID = "project"
+	versions := []platform.AppVersionEvent{{ID: "v-pin", ServiceStackID: svc.ID, Status: platform.AppVersionStatusActive, Name: "zcp " + pinned}}
+	for _, tc := range []struct {
+		name   string
+		stage  hq.StageHead
+		deploy bool
+		mains  map[string]string
+	}{
+		{"held on the commit it runs", hq.StageHead{Named: true, Commit: &pinned}, false, map[string]string{"api": pinned}},
+		{"held with none pinned", hq.StageHead{Named: true}, false, map[string]string{}},
+		{"updated to another commit", hq.StageHead{Named: true, Commit: &other}, true, map[string]string{"api": other}},
+		{"from an HQ that names no stage", hq.StageHead{}, true, map[string]string{"api": main}},
+	} {
+		mock := platform.NewMock().WithProject(&platform.Project{ID: "project"}).WithServices([]platform.ServiceStack{svc}).
+			WithServiceAppVersions(svc.ID, versions).WithAppVersionEvents(versions)
+		meta := runsTestPair("api", "", "")
+		meta.Stages = []topology.StageRef{{Hostname: svc.Name, SetupName: "api"}}
+		stateDir := t.TempDir()
+		if err := workflow.WriteServiceMeta(stateDir, meta); err != nil {
+			t.Fatal(err)
+		}
+		d := devGitDeps{client: mock, stateDir: stateDir, rt: runtime.Info{ProjectID: "project",
+			HQ: &runtime.HQLink{Origin: "https://hq.example", ProjectID: "project", Key: "test-key"}}}
+		app := "app"
+		read := hq.HeardMateRead(hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "api", MainHead: &main, StageHead: tc.stage}}})
+		lines, _ := keepMainsOnMain(t.Context(), d, read, app, []platform.ServiceStack{svc})
+		if deployed := len(lines) == 1 && strings.HasPrefix(lines[0], "could not deploy main to apistage"); deployed != tc.deploy || len(lines) > 1 {
+			t.Errorf("%s: the pass answered %q, want a deploy %t", tc.name, lines, tc.deploy)
+		}
+		if mains, err := readMains(read); err != nil || !maps.Equal(mains, tc.mains) {
+			t.Errorf("%s: B1 waits on %v (%v), want %v", tc.name, mains, err, tc.mains)
+		}
+	}
+}
+
 // witness: internal/tools/preview_pass.go | 		return "", s.waitMain(ctx, d, found.process) → 		return "", ""
 // witness: internal/tools/preview_pass.go | 	case found.seen == seenLive: → 	case found.seen == seenFailed:
 // witness: internal/tools/preview_pass.go | return s.open(ctx, d) // the stage runs main → return "" // the stage runs main

@@ -466,6 +466,15 @@ func previewMain(read hq.MateRead, repo string) string {
 	return ""
 }
 
+// previewStage is the commit HQ names for the repository's main's preview
+// (hq.MateRepo.Stage), "" where it names none or the read lacks the repository.
+func previewStage(read hq.MateRead, repo string) string {
+	if row, err := read.Repo(repo); err == nil && row != nil {
+		return row.Stage()
+	}
+	return ""
+}
+
 // Include build ID so a new build can build the same source again. A name is
 // at most 40 characters, so it fits the platform's commit-deploy name length,
 // and its marker keeps it from being mistaken for a Git commit in the stage
