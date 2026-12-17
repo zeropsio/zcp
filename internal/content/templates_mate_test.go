@@ -296,7 +296,7 @@ func TestTemplates_TPDraftCopy_AgentsKeepsTheDraftAsTheRunningCopy(t *testing.T)
 		"a save shows and offers nothing",
 		"one run of at most about 30 s",
 		"never the repository's gate, a test suite, a build or a deploy",
-		"the repository's CI runs its tests on the pull request",
+		"its suite or gate is its CI on the pull request",
 	} {
 		if !strings.Contains(flat, want) {
 			t.Errorf("Mate AGENTS.md lacks %q", want)
@@ -321,7 +321,7 @@ func TestTemplates_TPHandover_AgentsEndsADraftWithAHandover(t *testing.T) {
 		"What a merge of `main` brought is main's",
 		"read `zerops_check_log` for that revision",
 		"use `action=\"retry-build\"`, never a second handover",
-		"never a bare dev copy address",
+		"Never a bare dev copy address",
 	} {
 		if !strings.Contains(flat, want) {
 			t.Errorf("Mate AGENTS.md lacks %q", want)
@@ -352,4 +352,42 @@ func mateAgentsFlat(t *testing.T) string {
 		t.Fatalf("render Mate guidance: %v", err)
 	}
 	return strings.Join(strings.Fields(agents), " ")
+}
+
+// A repository's own rules bind its code, and in a Mate its workflow steps are
+// carried out by what the Mate runs (Karel 12-17).
+// witness: internal/content/templates/agents_container.md | read them before your first edit there → read them when it helps
+// witness: internal/content/templates/agents_git_host.md | its suite or gate is its CI on the pull request → its suite or gate runs in the lease
+func TestTemplates_TPRepoRules_ReposRulesAreFollowedByMatesMeans(t *testing.T) {
+	t.Parallel()
+	mate, err := BuildAgentsMD(runtime.Info{InContainer: true, ServiceName: "zcp", MateEnabled: true}, false)
+	if err != nil {
+		t.Fatalf("render Mate guidance: %v", err)
+	}
+	standalone, err := BuildAgentsMD(runtime.Info{InContainer: true, ServiceName: "zcp"}, false)
+	if err != nil {
+		t.Fatalf("render standalone guidance: %v", err)
+	}
+	read := "a checkout's own `AGENTS.md`, `CLAUDE.md` and `CONTRIBUTING` bind its code: read them before your first edit there"
+	ways := []string{
+		"Do the repository's own steps by the Mate's means: its local dev server is the Draft's,",
+		"its suite or gate is its CI on the pull request",
+	}
+	for _, tc := range []struct {
+		name, body string
+		wantWays   bool
+	}{
+		{"Mate", mate, true},
+		{"standalone container", standalone, false},
+	} {
+		body := strings.Join(strings.Fields(tc.body), " ")
+		if !strings.Contains(body, read) {
+			t.Errorf("%s: lacks %q", tc.name, read)
+		}
+		for _, w := range ways {
+			if strings.Contains(body, w) != tc.wantWays {
+				t.Errorf("%s: contains %q = %v, want %v", tc.name, w, !tc.wantWays, tc.wantWays)
+			}
+		}
+	}
 }
