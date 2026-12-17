@@ -127,7 +127,7 @@ func TestRefreshAgentsAtWork_WaCommitted_CandidateWritesNothing(t *testing.T) {
 }
 
 // WA-SAME: the agents' zcp is this zcp only when it is the same file.
-// witness: cmd/zcp/work_agents.go | os.SameFile(a, s) → os.SameFile(a, a)
+// witness: cmd/zcp/work_agents.go | os.SameFile(a, s) → os.SameFile(a, a) || s == nil
 func TestWaitCommitted_WaSame_OtherBinaryIsNot(t *testing.T) {
 	t.Parallel()
 	other := filepath.Join(t.TempDir(), "zcp")
