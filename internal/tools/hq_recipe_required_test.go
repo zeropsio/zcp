@@ -29,6 +29,7 @@ import (
 // there and proposes the recipe, and nothing is required any more; once the
 // pair moves onto its dev pool, the tiers zcp wrote are proposed anew with
 // the pool.
+// witness: internal/tools/hq_recipe.go | 	if len(withheld) == 0 || len(blockers) == 0 { → 	if true {
 func TestGroupRecipe_TheMateWebShape_RequiredUntilItComposes(t *testing.T) {
 	t.Parallel()
 	lab := newHQLab(t)

@@ -123,6 +123,7 @@ func tierServiceTypes(t *testing.T, body string) map[string]string {
 // job on. Read off the live project and composed, every tier that carries
 // the runner carries the Box — keyed on the Box's type, written as a Box
 // import takes it. Spec: spec-workflows.md §8 PS-3.
+// witness: internal/tools/hq_recipe_inputs.go | inputs.Boxes = append(inputs.Boxes, bundle.GroupBox{ → _ = append(inputs.Boxes, bundle.GroupBox{
 func TestGroupRecipe_NoolaRunner_EveryTierCarriesTheBox(t *testing.T) {
 	metas := writeQueueRunnerMeta(t, t.TempDir())
 	readMain := func(_ context.Context, repo string) (recipeMainSetup, error) {
