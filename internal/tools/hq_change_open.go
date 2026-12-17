@@ -91,7 +91,8 @@ func handleOpenChange(
 		workcopy, err = openDescriptionCopy(ctx, deps, target, input, addressedCopy)
 	}
 	if err != nil {
-		if answer, aimed := setupHandoverOnRefusal(stateDir, target, input, func() hq.MateRead { return hqc.ReadMate(hq.MatePartChanges) }); aimed {
+		// Only an open setup change: HQ would refuse this open on its branch.
+		if answer, aimed := setupHandoverOnRefusal(stateDir, target, input, func() hq.MateRead { return hqc.ReadMate(hq.MatePartChanges) }, openSetupChangeOn); aimed {
 			return answer, nil, nil
 		}
 		return convertError(err, WithRecoveryStatus()), nil, nil
@@ -400,14 +401,22 @@ func openChangeAtHQ(ctx context.Context, hqc hq.Client, target changeTarget, tit
 
 // setupChangeHolding is this Mate's open setup change HQ refused an open for:
 // HQ's branch_in_other_repo, on a branch HQ's state names this Mate's open
-// change in the setup repository on. That change takes no hand-over, so the
-// open is answered as needing none; nil for any other refusal, and while HQ's
-// state names no such change, so HQ's verdict on the branch stands.
+// change in the setup repository on (openSetupChangeOn). That change takes no
+// hand-over, so the open is answered as needing none; nil for any other
+// refusal, so HQ's verdict on the branch stands.
 func setupChangeHolding(reason string, state hq.MateState, branch string) *hq.MateChange {
 	if reason != reasonBranchInOtherRepo {
 		return nil
 	}
-	setup, err := state.ChangeOn(hq.RecipeRepo, branch)
+	return openSetupChangeOn(hq.HeardState(state), branch)
+}
+
+// openSetupChangeOn is this Mate's open change in the setup repository on
+// branch, by HQ's state: the one change binding the branch in the whole
+// application, so HQ refuses a code open on it. nil for none, for a merged
+// or closed one, which binds nothing, and for an unread state.
+func openSetupChangeOn(read hq.MateRead, branch string) *hq.MateChange {
+	setup, err := read.ChangeOn(hq.RecipeRepo, branch)
 	if err != nil || setup == nil || setup.State != hq.ChangeOpen {
 		return nil
 	}

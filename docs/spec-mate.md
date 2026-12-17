@@ -6620,16 +6620,20 @@ classic dev service; two copies that could hold the words are a refusal asking f
 service — and describes the change open on the branch that copy holds, never another open change
 (`TestDescribeChange_ByBranch`). No copy is a refusal naming the step that makes one, except for a
 setup change: the agent pushes its own tier edit from its shell (*A tier edit of the Mate's own*),
-so no copy of zcp's holds it. Where no copy holds the branch named and the Mate's newest change on
-it in HQ's state is its change in `group`, open or merged (HQ may land it on the push, before the
-describe), the describe is answered without an error: the setup change needs no hand-over, since
-HQ judges it on each push, nothing is written and no change is named. So is one aimed at
-`service=group` while no pair carries that name, naming the open setup change, or that none is
-open. An open-change that would refuse before asking HQ, for want of its target or of the copy
-its words describe, is answered by the same rule; every other open asks HQ, whose
-`branch_in_other_repo` alone may say the setup change holds the branch (*The agent's work*, the open's
-refusals). A closed setup change, or newer work of a code repository on the branch, leaves the
-refusal standing, and a lease of `group` is a copy, described as any other
+so no copy of zcp's holds it. A describe whose target or copy is refused (no repository resolved,
+no copy holding the branch, a copy not read, a moved expected head) reads HQ's state, unless it
+named a lease of `group`, which is a copy like any other and keeps its refusal. Where the Mate's
+newest change on the branch named is its change in `group`, open or merged (HQ may land it on the
+push, before the describe), the describe is answered without an error: the setup change needs no
+hand-over, since HQ judges it on each push, nothing is written, no change is named, and the answer
+asks for code work on that branch to be pushed under another name. So is one aimed at
+`service=group` while no pair carries that name, naming the setup change open, or that none is.
+A closed setup change, or newer work of a code repository on the branch, leaves the refusal
+standing. An open-change refused the same way before it asks HQ (its target or the copy its words
+describe) is answered so only where HQ's state names the Mate's open change in `group` on the
+branch, or at `service=group` as above: a merged or closed one binds no branch, so the refusal
+stands. Every other open asks HQ, whose `branch_in_other_repo` alone may say the setup change
+holds the branch (*The agent's work*, the open's refusals)
 (`TestHandover_HCSetupHandover_ASetupChangeTakesNoHandover`). A copy that
 holds no branch, `main` or no commit is a refusal: it must hold the named branch and a commit; and
 with no change open on its branch the Mate is told so and nothing is kept. The words replace what

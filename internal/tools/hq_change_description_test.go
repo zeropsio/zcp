@@ -877,8 +877,9 @@ func recordedOpenChange(t *testing.T, standing string) string {
 	return string(data)
 }
 
-// witness: internal/tools/hq_change_description.go | newest, err := state.ChangeOn("", branch) → newest, err := state.ChangeOn(hq.RecipeRepo, branch)
-// witness: internal/tools/hq_change_description.go | (newest.State == hq.ChangeOpen || newest.State == hq.ChangeMerged) → newest.State != ""
+// witness: internal/tools/hq_change_description.go | newest, err := read.ChangeOn("", branch) → newest, err := read.ChangeOn(hq.RecipeRepo, branch)
+// witness: internal/tools/hq_change_description.go | (newest.State != hq.ChangeOpen && newest.State != hq.ChangeMerged) → newest.State == ""
+// witness: internal/tools/hq_change_open.go | return hqc.ReadMate(hq.MatePartChanges) }, openSetupChangeOn); aimed { → return hqc.ReadMate(hq.MatePartChanges) }, describedSetupChange); aimed {
 // witness: internal/tools/hq_change_description.go | return setupHandoverAnswer(input.Service, nil), true → return nil, false
 // witness: internal/tools/hq_change_description.go | if target.Repo == hq.RecipeRepo { → if false {
 // witness: internal/tools/hq_change_description.go | return err == nil && meta == nil → return err == nil || meta == nil
@@ -893,13 +894,17 @@ func TestHandover_HCSetupHandover_ASetupChangeTakesNoHandover(t *testing.T) {
 	const open, describe = "open-change", actionDescribeChange
 	inOtherRepo := `{"code":"conflict","reason":"branch_in_other_repo"}`
 	for _, tc := range []struct {
-		name, action, pair, service, branch, lease string
-		changes                                    []string
+		name, action, pair, service, branch, lease, words string
+		// more are further pairs of other repositories, hostname → repo.
+		more    map[string]string
+		changes []string
 		// opened is HQ's answer to the open: its status and body; 0 for an
 		// open HQ is never asked.
 		status   int
 		opened   string
 		handover bool
+		// wantCode is the refusal that stands, "" for any.
+		wantCode string
 	}{
 		{name: "describe: the merged setup change's branch", action: describe, branch: "setup/cache-noeviction",
 			changes: []string{change(35, hq.RecipeRepo, "setup/cache-noeviction", "merged")}, handover: true},
@@ -927,6 +932,10 @@ func TestHandover_HCSetupHandover_ASetupChangeTakesNoHandover(t *testing.T) {
 			changes: []string{change(12, hq.RecipeRepo, "fix-cache", "merged")}, status: http.StatusConflict, opened: inOtherRepo},
 		{name: "open: HQ refuses the branch as taken in its own repository", action: open, branch: "setup/lean",
 			changes: []string{change(36, hq.RecipeRepo, "setup/lean", "open")}, status: http.StatusConflict, opened: `{"code":"conflict","reason":"branch_taken"}`},
+		{name: "open: two repositories and no service on a branch a merged setup change once used", action: open, branch: "fix-cache",
+			more: map[string]string{"webdev": "web"}, changes: []string{change(12, hq.RecipeRepo, "fix-cache", "merged")}, wantCode: platform.ErrServiceRequired},
+		{name: "open: words before the push on a branch a merged setup change once used", action: open, branch: "fix-cache", words: "Fixes the cache.",
+			changes: []string{change(12, hq.RecipeRepo, "fix-cache", "merged")}, wantCode: platform.ErrPrerequisiteMissing},
 		{name: "open: the setup repository itself", action: open, service: hq.RecipeRepo,
 			changes: []string{change(36, hq.RecipeRepo, "setup/lean", "open")}, handover: true},
 		{name: "open: a pair named after the setup repository reaches HQ", action: open, pair: hq.RecipeRepo, service: hq.RecipeRepo, branch: "feature",
@@ -936,6 +945,9 @@ func TestHandover_HCSetupHandover_ASetupChangeTakesNoHandover(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
 			writeWiredPair(t, dir, cmp.Or(tc.pair, "appdev"), "code")
+			for host, repo := range tc.more {
+				writeWiredPair(t, dir, host, repo)
+			}
 			service := tc.service
 			if tc.lease != "" {
 				writeHQLeaseRecord(t, dir, "grouppool", 2, "https://hq.example/git/org/"+labApp+"/"+hq.RecipeRepo+".git", tc.lease)
@@ -956,7 +968,7 @@ func TestHandover_HCSetupHandover_ASetupChangeTakesNoHandover(t *testing.T) {
 				return nil, fmt.Errorf("unexpected %s %s", req.Method, req.URL.Path)
 			})
 			// An open without words reads no copy before it asks HQ.
-			input := WorkflowInput{Action: tc.action, Service: service, Branch: tc.branch, Title: "Keep every key"}
+			input := WorkflowInput{Action: tc.action, Service: service, Branch: tc.branch, Title: "Keep every key", Description: tc.words}
 			handle := handleOpenChange
 			if tc.action == describe {
 				input.Description, handle = "Valkey keeps every key.", handleDescribeChange
@@ -983,6 +995,9 @@ func TestHandover_HCSetupHandover_ASetupChangeTakesNoHandover(t *testing.T) {
 			}
 			if !tc.handover && tc.status == 0 && !refused {
 				t.Errorf("%s = %s; want the refusal to stand", tc.action, body)
+			}
+			if tc.wantCode != "" && answer["code"] != tc.wantCode {
+				t.Errorf("%s = %s; want the %s refusal to stand", tc.action, body, tc.wantCode)
 			}
 		})
 	}
