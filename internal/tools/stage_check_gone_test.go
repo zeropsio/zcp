@@ -45,7 +45,7 @@ func TestMateDeploy_MDCheckGone_ACheckIsAParameterThatDoesNotExist(t *testing.T)
 	rig := newLeaseDeployRig(t)
 	rig.rt = runtime.Info{InContainer: true, MateEnabled: true, ServiceName: "zcp"}
 	result, text := deployCall(t, rig, rig.mock, &leaseSSH{}, map[string]any{"sourceService": "webpool-3", "targetService": "appstage", "check": true})
-	if !result.IsError || !strings.Contains(text, "check") {
+	if !result.IsError || !strings.Contains(text, `unexpected additional properties ["check"]`) {
 		t.Fatalf("zerops_deploy check=true answered %q, want a refusal naming the parameter check", text)
 	}
 	if n := rig.mock.CallCount("ImportServices"); n != 0 {
