@@ -296,13 +296,13 @@ func TestTemplates_TPDraftCopy_AgentsKeepsTheDraftAsTheRunningCopy(t *testing.T)
 		"a save shows and offers nothing",
 		"one run of at most about 30 s",
 		"never the repository's gate, a test suite, a build or a deploy",
-		"Mate runs the repository's checks (`.zcp/checks.json`) and the build once, when the person accepts",
+		"the repository's CI runs its tests on the pull request",
 	} {
 		if !strings.Contains(flat, want) {
 			t.Errorf("Mate AGENTS.md lacks %q", want)
 		}
 	}
-	for _, gone := range []string{"check=true", "stage check", "Describe each pushed revision", "The built app, not the dev server"} {
+	for _, gone := range []string{"checks.json", "check=true", "stage check", "Describe each pushed revision", "The built app, not the dev server"} {
 		if strings.Contains(flat, gone) {
 			t.Errorf("Mate AGENTS.md still says %q", gone)
 		}

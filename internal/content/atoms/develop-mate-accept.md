@@ -35,17 +35,10 @@ push and hand over again. When the Draft needs no change,
 new commit; never hand over twice for it. Accept of that same revision reuses
 the checked build. A code-only revision is built when it is accepted.
 
-**Declared checks.** A repository's own checks (tests, a typecheck, a lint)
-are declared on its branch in `.zcp/checks.json`:
-`{"checks": [{"name": "<label>", "part": "<dev pool>", "command": "<shell line>"}]}`,
-each with an optional `cwd` and `timeoutSeconds` (600 by default). Accept
-runs each once, beside the parts' builds, in a container of that dev pool of its
-own, on the Draft's head merged onto `main`; Mate shows each as a step, and
-the first that fails fails the Accept with its last output line. That
-container is a fresh one of the pool, so the pool's image must hold everything
-a check needs; a reason that starts "the pool's container cannot run this
-check" is repaired in that image, not in the code. Leave them to
-Accept: looping them to green in the Draft only spends the person's turn.
+**Tests.** A repository's full tests run in its own CI on the change's pull
+request, not in the Draft and not in Accept's build: HQ reads the pull
+request's checks, holds Merge while one fails and calls you with it. Leave
+them to CI: looping them to green in the Draft only spends the person's turn.
 
 When `main` moves, zcp checks every accepted change again on the new `main` by
 itself, and Merge waits until that check passes. A failed recheck calls you the

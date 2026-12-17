@@ -2843,8 +2843,8 @@ agent's tools refuse a stage half as a deploy target (`docs/spec-workflows.md` �
 
 **The agent's stage check (gone).** zcp once let the agent build its lease on a private service
 (`zerops_deploy ... check=true`) before describing a dependency change. A Draft now ends with a
-commit and a handover; the repository's declared checks and the build run once at Accept (§2.8a
-*Declared checks*), and a handover with `builds="changed"` has HQ build the changed parts privately
+commit and a handover; the build runs once at Accept, the repository's tests in its CI on the pull request (§2.8a
+*Tests*), and a handover with `builds="changed"` has HQ build the changed parts privately
 before Accept. `zerops_deploy` takes no `check`: its schema refuses the parameter as one that does
 not exist (MD-CHECKGONE). A service an earlier zcp left for such a check carries
 `ZCP_STAGE_CHECK=<lease alias>` on a hostname ending in `chk`; each preview pass starts deleting
@@ -6638,7 +6638,7 @@ number, never writes a Draft address, and leaves change actions to the Mate app.
 on Accept lives in the Mate reference atom reached with
 `zerops_knowledge uri="zerops://atoms/develop-mate-accept"`.
 
-**Declared checks.** A repository may declare its checks in `.zcp/checks.json` (`{checks:[{name, part, command, cwd?, timeoutSeconds?}]}`, at most 8; `part` names a dev pool as `.zcp/dev-servers.json` does; one shell line run in `cwd`, default `.`, within 30–1800 s, default 600), read from the build's source as the dev-server declaration is (CK-PARSE). Only a build of origin `accept` runs them, beside its parts' builds, since a check needs only the take's source, and the build ends, naming a built tree only when every check passed, once both have (RB-CHECKSBESIDE): each in a free container of its pool taken for it alone, checked out at the take's head joined with its main and given back reset, never a Draft's lease (CK-OWNCONTAINER); each a progress step `{part, phase: "check", name, state}` of the pool's part (RB-CHECKS, RB-CHECKSTEP). The first failing check fails its part at phase `check` with its output's last line (≤ 300 characters) or `timed out after N s`, and its output is kept for `zerops_check_log` with that part's setup (RB-CHECKFAILS, CK-VERDICT, KL-CHECKOUTPUT); a declaration that does not parse, or a check naming no dev pool, fails the first check step with its reason (RB-CHECKDECLARATION). A check's container is a fresh one of its pool, so the pool's image must hold every program and module the check needs; its shell runs in a scope of its own, out of the platform agent's 300 tasks, as a `zcp run` command's: a gate's stages start tens of worker threads per process whatever the cores, and past 300 the kernel refuses them with EAGAIN (CK-SCOPE); a check its container cannot run (exit 126/127, a missing program or module, a refused thread or process) says so first in its reason (CK-ENVIRONMENT). A pool with no free container waits as `unavailable` with `retryAt`; a resumed take runs again only checks whose end it never reported (RB-CHECKRUNS). zcp advertises `previews-handover` (GL-HANDOVER), which the Mate server reads as previews protocol 5.
+**Tests.** zcp runs no repository tests: a repository's full tests run in its own CI on the change's mirrored pull request, whose checks HQ reads, tells the Mate and holds Merge on while one fails. zcp advertises `previews-handover` (GL-HANDOVER), which the Mate server reads as previews protocol 5.
 
 A call sends the description once. The Mate reports HQ's typed refusal when it has one.
 If the request may have reached HQ and the answer was lost, its outcome is unknown and the

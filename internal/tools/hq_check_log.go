@@ -79,9 +79,6 @@ func RegisterCheckLog(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info, plat
 		if refusal := checkLogHeadRefusal(in.Repo, in.ExpectedHead, checks, log); refusal != nil {
 			return convertError(refusal), nil, nil
 		}
-		if text, ok := checkRunLog(runtime.ContainerStateDir, in.Setup, checks); ok {
-			return textResult(text), nil, nil
-		}
 		if in.Setup != "" {
 			return textResult(reviewBuildLog(ctx, platformClient, logFetcher, projectID, in.Setup, checks)), nil, nil
 		}
@@ -281,33 +278,6 @@ func currentBuildWords(build, failed *hq.PreviewBuild) string {
 		b.WriteString(" It has not ended, so it has no failure to read; Mate shows its outcome.")
 	}
 	return b.String()
-}
-
-// checkRunLog is the output of the failed declared check of setup's part
-// in HQ's failing Preview build, as the run that failed it kept it in
-// stateDir; false when setup's part failed no check.
-func checkRunLog(stateDir, setup string, checks hq.ChecksAnswer) (string, bool) {
-	build := checks.PreviewBuild
-	if build == nil || setup == "" {
-		return "", false
-	}
-	i := slices.IndexFunc(build.Parts, func(p hq.PreviewBuildPart) bool {
-		return p.Setup == setup && p.Outcome == reviewOutcomeFailed && p.Phase == hq.PreviewPhaseCheck
-	})
-	if i < 0 {
-		return "", false
-	}
-	part := build.Parts[i]
-	kept, ok := readCheckOutput(stateDir, build.ID, part.Part)
-	if !ok {
-		return fmt.Sprintf("Preview build setup %s, check failed: %s. Its output is no longer kept: the reason above is the failure.", setup, part.Reason), true
-	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "Preview build setup %s, check %s failed: %s.", setup, kept.Name, part.Reason)
-	if kept.Output != "" {
-		b.WriteString(" Its output (the last 64 KiB):\n" + kept.Output)
-	}
-	return b.String(), true
 }
 
 // reviewBuildLog reads the setup HQ named, from the platform rather than HQ.

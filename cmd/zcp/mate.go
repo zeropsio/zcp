@@ -171,10 +171,9 @@ const mateCapabilityPoolsSleep = "pools-sleep"
 const mateCapabilityPreviewsCheck = "previews-check"
 
 // mateCapabilityPreviewsHandover says this zcp ends a Draft by a handover
-// alone (describe-change handover, a working note leaves it open) and runs a
-// repository's declared checks (.zcp/checks.json) in an Accept's build, with
+// alone (describe-change handover, a working note leaves it open) and keeps
 // no check of the agent's own: a Mate server whose zcp lists it advertises
-// previews protocol 5 (docs/spec-mate.md §2.8e Handover and checks).
+// previews protocol 5 (docs/spec-mate.md §2.8e Handover).
 const mateCapabilityPreviewsHandover = "previews-handover"
 
 // mateCapabilities is the one list of what this zcp offers the Mate and HQ:

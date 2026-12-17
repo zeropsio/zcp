@@ -41,9 +41,6 @@ type devGitDeps struct {
 	// release returns a merged or dropped change's copies (DP-34); nil
 	// releases none.
 	release leaseBranchRelease
-	// checks runs an Accept's declared checks; nil runs them in the pools'
-	// own containers (ops.RunPoolCheck).
-	checks previewCheckRunner
 }
 
 // devGitSSHWithin bounds each command the Mate's service runs on a dev

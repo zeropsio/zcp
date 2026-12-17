@@ -544,17 +544,12 @@ type PreviewBuildTake struct {
 }
 
 // PreviewBuildStep is one step of a taken build: a part's build, deploy or
-// health, or a declared check (phase PreviewPhaseCheck), which alone carries
-// its Name.
+// health.
 type PreviewBuildStep struct {
 	Part  string `json:"part"`
 	Phase string `json:"phase"`
-	Name  string `json:"name,omitempty"`
 	State string `json:"state"`
 }
-
-// PreviewPhaseCheck is a step or failure of a repository's declared check.
-const PreviewPhaseCheck = "check"
 
 type PreviewBuildProgress struct {
 	TakeID   string             `json:"takeId"`
