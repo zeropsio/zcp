@@ -2476,7 +2476,8 @@ How zcp does it:
   proposes; the Mate keeps one recipe proposal open at a time —
   its one change there opened naming no branch, zcp's choice, since proposals touch the same tier
   files — as for scaling. A required step names the call for each part of a carried repository
-  one tier on `main` holds and another lacks or still carries, unless that part's change is the open one. New parts are the
+  one tier on `main` holds and another lacks or still carries, and none while another of the Mate's
+  recipe proposals is open. New parts are the
   pass's own: every recipe pass — each zcp start, service change, bootstrap close, adopt, develop
   start and the agent's `group-recipe` — proposes every new part `main` lacks as one change titled
   `Add <host>, <host> and <host> to the app's environments` (each part by its stage), the Mate's one recipe

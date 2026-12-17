@@ -459,9 +459,8 @@ func refusedServiceTiers(tiers []recipeServiceTier) string {
 // this Mate's parts of a repository they carry as it runs them: for each
 // part one tier holds and another lacks or still carries, the call that proposes it — named by
 // the Mate's stage, as the AI Agent tier lists it, or else by a tier's
-// runtime. A new part is the pass's own to propose (recipeNewPartsTurn),
-// and a part whose proposal is the Mate's open change already is not said
-// again. "" when every tier carries the parts as the Mate runs them.
+// runtime. A new part is the pass's own to propose (recipeNewPartsTurn).
+// "" when every tier carries the parts as the Mate runs them.
 func recipePartSteer(ctx context.Context, comp groupRecipeComposition) (string, error) {
 	t, err := readRecipeTiers(ctx, comp)
 	if err != nil {
@@ -478,11 +477,10 @@ func recipePartSteer(ctx context.Context, comp groupRecipeComposition) (string, 
 			}
 		}
 	}
-	open := openRecipeChange(comp.state)
 	var calls []string
 	for _, c := range candidates {
 		edits := serviceTierEdits(t.plan([]recipePart{c.part}))
-		if len(edits) == 0 || recipeProposes(open, c.host) {
+		if len(edits) == 0 {
 			continue
 		}
 		calls = append(calls, fmt.Sprintf("zerops_workflow action=\"group-recipe\" service=%q (%s)", c.host, strings.Join(edits, "; ")))

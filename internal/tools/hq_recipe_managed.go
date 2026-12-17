@@ -172,11 +172,9 @@ func recipeCarriedByMain(ctx context.Context, scratch *hq.Scratch, main, rev str
 // proposes it — or, for the tiers zcp's edit cannot write, that it is added
 // to them by hand — and that merging the change imports it into every stage
 // or production environment made from those tiers, so it waits for a person
-// unless none is. A service whose proposal is the Mate's open change already,
-// or one a person declined (recipeDeclined), is not said again. "" when
-// every tier on main lists every managed service.
+// unless none is. A service a person declined (recipeDeclined) is not said
+// again. "" when every tier on main lists every managed service.
 func recipeManagedSteer(ctx context.Context, comp groupRecipeComposition) (string, error) {
-	open := openRecipeChange(comp.state)
 	var calls, byHand []string
 	for _, m := range comp.inputs.ManagedServices {
 		tiers, err := planRecipeManaged(ctx, comp, m.Hostname)
@@ -193,7 +191,7 @@ func recipeManagedSteer(ctx context.Context, comp groupRecipeComposition) (strin
 			byHand = append(byHand, fmt.Sprintf("%s (%s)", m.Hostname, strings.Join(refused, ", ")))
 		}
 		edits := serviceTierEdits(tiers)
-		if len(edits) == 0 || recipeProposesOnly(open, m.Hostname) || recipeDeclined(ctx, comp.scratch, comp.main, comp.state, recipeTitledHosts(m.Hostname)) {
+		if len(edits) == 0 || recipeDeclined(ctx, comp.scratch, comp.main, comp.state, recipeTitledHosts(m.Hostname)) {
 			continue
 		}
 		calls = append(calls, fmt.Sprintf("zerops_workflow action=\"group-recipe\" service=%q (%s)", m.Hostname, strings.Join(edits, "; ")))

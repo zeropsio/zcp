@@ -333,7 +333,9 @@ func groupRecipeProposals(ctx context.Context, comp groupRecipeComposition, outc
 	// A part the tiers on main lack or still carry, and a managed service
 	// they lack, is the targeted proposal's, never this one's
 	// (hq_recipe_parts.go, hq_recipe_managed.go): said, with its call — but
-	// not beside tiers this change proposes anew, which carry them already.
+	// not beside tiers this change proposes anew, which carry them already,
+	// and never while another proposal of the Mate is open (written.other,
+	// above), so no steer names the call of an open proposal.
 	if len(replaced) > 0 {
 		return outcome
 	}
