@@ -1080,7 +1080,7 @@ func deliverGroupSupervisors(ctx context.Context, d LeaseDeps, fresh []*groupMem
 	asset := sync.OnceValues(func() ([]byte, error) { return d.SupervisorRelease.load(ctx, true) })
 	runMembers(fresh, func(m *groupMember) {
 		if !m.checkedOut {
-			if err := swapLeaseSupervisor(ctx, d, m.rec.alias(), asset); err != nil {
+			if err := swapLeaseSupervisor(ctx, d, m.rec.alias(), false, asset); err != nil {
 				m.view.Note = joinNotes(m.view.Note, scrubSecrets(leaseSupervisorSwapNote(err), leaseSecrets(d, m.pool)))
 			}
 		}

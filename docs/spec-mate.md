@@ -1595,14 +1595,19 @@ first boot and marks the image as a dev pool.
 driving it, or zcp's answer about that container says it does not, naming both versions. An older
 supervisor is never silent. The rule binds every place one runs:
 - A fresh acquire, an unpark and a warm container's creation deliver zcp's release when the
-  running supervisor is idle (LP-SUP-ACQUIRE, LP-SUP-UNPARK, LP-SUP-WARM). Each fetches a missing
+  running supervisor is idle (LP-SUP-ACQUIRE, LP-SUP-UNPARK, LP-SUP-WARM). An unpark or a pool's
+  wake that started the container delivers it even when servers run: the supervisor that answers
+  then is the image's, which the container's `run.start` booted and which started the declared
+  servers before zcp could read it, so zcp ends it, its servers with it (each within its grace,
+  up to 60 s), and the release supervisor that follows starts them again (LP-SUP-WOKEN). Each fetches a missing
   asset itself, so a zcp updated in place delivers like a booted one.
 - A failed delivery, or one refused because servers run, leaves the older supervisor serving, and
   the answer names its version beside zcp's (LP-SUP-FALLBACK, LP-SUP-ACTIVE, LP-SUP-CURRENT). For a
   warm container that answer is the pool's warm status, kept until the next delivery
   (LP-SUP-WARM-RECORD).
 - A held lease keeps its supervisor, because a swap would stop the person's running servers: its
-  acquire reads the version and says so when it is older (LP-SUP-HELD).
+  acquire, and an unpark that finds its container running, reads the version and says so when it
+  is older (LP-SUP-HELD).
 - A pool's image installs the supervisor of the release that wrote the pool, a named release like a
   classic dev setup's pin, so the fallback has a version zcp reads (PT-DEVSUP-PIN). A development
   build names none and installs `releases/latest`. The line lives in the repository's zerops file,

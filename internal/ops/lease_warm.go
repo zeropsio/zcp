@@ -650,7 +650,7 @@ func (w *LeaseWarm) prepareWarmSupervisor(ctx context.Context, d LeaseDeps, rp *
 	}
 	out, err := w.runLaunch(ctx, d.SSH, c.Hostname, leaseSupervisorVersionRead, false)
 	if err == nil {
-		err = d.SupervisorRelease.swap(ctx, d.SSH, c.Hostname, out, true, func() ([]byte, error) {
+		err = d.SupervisorRelease.swap(ctx, d.SSH, c.Hostname, out, true, false, func() ([]byte, error) {
 			return d.SupervisorRelease.load(ctx, true)
 		})
 	}

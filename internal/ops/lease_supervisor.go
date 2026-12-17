@@ -170,7 +170,13 @@ const (
 	leaseSupervisorStatusRead  = leaseSupervisorStatus + `; c=$?; echo; echo "@@zcp-devsup status $c"`
 )
 
-func swapLeaseSupervisor(ctx context.Context, d LeaseDeps, alias string, load func() ([]byte, error)) error {
+// swapLeaseSupervisor puts the acquiring zcp's supervisor in the lease
+// container alias. woken says this call just started the container (an
+// unpark, a pool's wake): the supervisor that answers then is the image's,
+// booted by run.start with the container, and its servers are that boot's
+// starts, not a person's work, so it is ended even with servers running — the
+// supervisor that replaces it starts them again (LP-SUP-WOKEN).
+func swapLeaseSupervisor(ctx context.Context, d LeaseDeps, alias string, woken bool, load func() ([]byte, error)) error {
 	if d.SupervisorRelease.checker == nil {
 		return nil
 	}
@@ -180,13 +186,14 @@ func swapLeaseSupervisor(ctx context.Context, d LeaseDeps, alias string, load fu
 	if err != nil {
 		return fmt.Errorf("read image supervisor: %w", err)
 	}
-	return d.SupervisorRelease.swap(ctx, d.SSH, alias, out, false, load)
+	return d.SupervisorRelease.swap(ctx, d.SSH, alias, out, false, woken, load)
 }
 
 // swap changes the installed executable only when the answering supervisor,
-// if any, is idle. Before signaling it the copy rechecks the state from the
-// same control socket under the lock DP-13 uses to start an instance.
-func (r LeaseSupervisorRelease) swap(ctx context.Context, ssh SSHDeployer, host string, versionOut []byte, warm bool, load func() ([]byte, error)) error {
+// if any, is idle, or woken: the container was just started by this call
+// (swapLeaseSupervisor). Before signaling it the copy rechecks the state from
+// the same control socket under the lock DP-13 uses to start an instance.
+func (r LeaseSupervisorRelease) swap(ctx context.Context, ssh SSHDeployer, host string, versionOut []byte, warm, woken bool, load func() ([]byte, error)) error {
 	sections, err := splitDevsupSections(string(versionOut))
 	if err != nil {
 		return fmt.Errorf("read image supervisor version: %w", err)
@@ -205,7 +212,7 @@ func (r LeaseSupervisorRelease) swap(ctx context.Context, ssh SSHDeployer, host 
 	}
 	callCtx, cancel := context.WithTimeout(ctx, leaseSupervisorTimeout)
 	defer cancel()
-	status, err := idleLeaseSupervisor(callCtx, ssh, host)
+	status, err := idleLeaseSupervisor(callCtx, ssh, host, woken)
 	if err != nil {
 		return fmt.Errorf("inspect the image supervisor: %w", err)
 	}
@@ -223,12 +230,16 @@ func (r LeaseSupervisorRelease) swap(ctx context.Context, ssh SSHDeployer, host 
 	return nil
 }
 
+// idleSupervisor is the supervisor a swap ends: its pid (0: none answers),
+// the status it answered and whether it was woken with its container, whose
+// servers may run and change their status meanwhile.
 type idleSupervisor struct {
 	pid    int
 	status string
+	woken  bool
 }
 
-func idleLeaseSupervisor(ctx context.Context, ssh SSHDeployer, host string) (idleSupervisor, error) {
+func idleLeaseSupervisor(ctx context.Context, ssh SSHDeployer, host string, woken bool) (idleSupervisor, error) {
 	out, err := ssh.ExecSSH(ctx, host, leaseSupervisorStatusRead)
 	if err != nil {
 		return idleSupervisor{}, fmt.Errorf("read supervisor before swapping: %w", err)
@@ -247,11 +258,11 @@ func idleLeaseSupervisor(ctx context.Context, ssh SSHDeployer, host string) (idl
 		return idleSupervisor{}, errors.New("the supervisor did not confirm it was idle")
 	}
 	for _, server := range state.Servers {
-		if server.Status != devsup.StatusStopped || server.Desired != devsup.DesiredStopped || server.Pid != 0 || server.Pgid != 0 {
+		if !woken && (server.Status != devsup.StatusStopped || server.Desired != devsup.DesiredStopped || server.Pid != 0 || server.Pgid != 0) {
 			return idleSupervisor{}, errors.New("the existing supervisor has active dev servers")
 		}
 	}
-	return idleSupervisor{pid: state.Supervisor.Pid, status: status.body}, nil
+	return idleSupervisor{pid: state.Supervisor.Pid, status: status.body, woken: woken}, nil
 }
 
 func leaseSupervisorLock(seconds int) string {
@@ -265,7 +276,8 @@ func leaseSupervisorLock(seconds int) string {
 // process exits. Keep its executable open so the signal and exit check still
 // identify it after the rename. The process is not the SSH shell's child
 // and ctl exposes no shutdown receipt, so this call checks its exit for up to
-// five seconds.
+// five seconds, or, for a woken supervisor that stops its servers first,
+// leaseSupervisorWokenExit.
 func leaseSupervisorSwapCommand(installed, want string, idle idleSupervisor, warm bool) string {
 	q := shellQuote
 	steps := []string{
@@ -297,8 +309,14 @@ func leaseSupervisorSwapCommand(installed, want string, idle idleSupervisor, war
 	if idle.pid == 0 {
 		steps = append(steps, `[ "$code" -eq 2 ] || refuse 'a supervisor appeared during delivery'`)
 	} else {
+		same := `[ "$code" -eq 0 ] && [ "$state" = ` + q(idle.status) + ` ] || refuse 'the supervisor changed or started servers during delivery'`
+		exit := 5
+		if idle.woken {
+			same = `[ "$code" -eq 0 ] || refuse 'the supervisor stopped answering during delivery'`
+			exit = int(leaseSupervisorWokenExit / time.Second)
+		}
 		steps = append(steps,
-			`[ "$code" -eq 0 ] && [ "$state" = `+q(idle.status)+` ] || refuse 'the supervisor changed or started servers during delivery'`,
+			same,
 			"pid="+strconv.Itoa(idle.pid),
 			`exec 8<"$bin" || refuse 'cannot open the image supervisor executable'`,
 			`imageExe=/proc/$$/fd/8`,
@@ -307,7 +325,7 @@ func leaseSupervisorSwapCommand(installed, want string, idle idleSupervisor, war
 		stop = []string{
 			`if [ "/proc/$pid/exe" -ef "$imageExe" ]; then`,
 			`  kill -TERM "$pid" || refuse 'cannot end the idle image supervisor'`,
-			`  end=$(( $(date +%s) + 5 ))`,
+			`  end=$(( $(date +%s) + ` + strconv.Itoa(exit) + ` ))`,
 			`  while [ "/proc/$pid/exe" -ef "$imageExe" ]; do [ "$(date +%s)" -lt "$end" ] || refuse 'the idle image supervisor did not exit'; sleep 0.1; done`,
 			`fi`,
 		}
@@ -317,6 +335,10 @@ func leaseSupervisorSwapCommand(installed, want string, idle idleSupervisor, war
 	steps = append(steps, `printf '%s\n' `+q(want))
 	return strings.Join(steps, "\n")
 }
+
+// leaseSupervisorWokenExit bounds the wait for a woken supervisor's exit: it
+// stops its servers first, each within the supervisor's grace.
+const leaseSupervisorWokenExit = 60 * time.Second
 
 func leaseSupervisorSwapNote(err error) string {
 	if err == nil {

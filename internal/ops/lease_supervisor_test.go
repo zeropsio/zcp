@@ -240,6 +240,23 @@ func TestLeaseUnpark_LPSupUnpark_StartsReleaseSupervisor(t *testing.T) {
 	}
 }
 
+// witness: internal/ops/lease_park.go | swapLeaseSupervisor(ctx, d, alias, true, func() → swapLeaseSupervisor(ctx, d, alias, false, func()
+func TestLeaseUnpark_LPSupWoken_EndsTheImageSupervisorItsBootStartedServersUnder(t *testing.T) {
+	t.Parallel()
+	pf := newParkFixture(t, true)
+	// The container's run.start booted the image supervisor, and it started
+	// the declared servers, before zcp's swap reads it.
+	c := &releaseLeaseContainer{installed: imageSupervisorVersion, running: imageSupervisorVersion, pid: 11, busy: true, restartsOnExit: true}
+	pf.deps.SSH = newReleaseLeaseSSH(map[string]*releaseLeaseContainer{"devpool-3": c})
+	pf.deps.SupervisorRelease = releaseSupervisorFixture(t, true)
+
+	view, err := pf.unpark(t)
+	if err != nil || view.State != LeaseStateHeld || view.SupervisorVersion != releaseSupervisorVersion || c.running != releaseSupervisorVersion || c.installed != releaseSupervisorVersion {
+		t.Errorf("unpark left %s reporting %q and container %+v, note %q, err %v; want the release supervisor running",
+			view.State, view.SupervisorVersion, c, view.Note, err)
+	}
+}
+
 // witness: internal/ops/lease_warm_clone.go | if d.SupervisorRelease.checker != nil { → if d.SupervisorRelease.checker == nil {
 func TestLeaseAcquire_LPSupWarm_DeliversToWarmTopUp(t *testing.T) {
 	t.Parallel()
@@ -357,7 +374,7 @@ func TestLeaseAcquire_LPSupFallback_KeepsImageAndExplainsFailure(t *testing.T) {
 	}
 }
 
-// witness: internal/ops/lease_supervisor.go | if server.Status != devsup.StatusStopped || server.Desired != devsup.DesiredStopped || server.Pid != 0 || server.Pgid != 0 { → if server.Status == devsup.StatusStopped && server.Pgid != 0 {
+// witness: internal/ops/lease_supervisor.go | if !woken && (server.Status != devsup.StatusStopped || server.Desired != devsup.DesiredStopped || server.Pid != 0 || server.Pgid != 0) { → if !woken && (server.Status == devsup.StatusStopped && server.Pgid != 0) {
 func TestLeaseAcquire_LPSupActive_LeavesDeclaredServersRunning(t *testing.T) {
 	t.Parallel()
 	c := &releaseLeaseContainer{installed: imageSupervisorVersion, running: imageSupervisorVersion, pid: 11, busy: true}

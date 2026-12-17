@@ -47,9 +47,10 @@
 - LP-SUP-CURRENT — A lease left on a supervisor older than the acquiring zcp has a note naming both versions; a current one has none. Breaks: an agent debugs a dev server against a supervisor that lacks what this zcp expects, and nothing says so.
 - LP-SUP-WARM-RECORD — A warm container's failed supervisor delivery is kept as the pool's warm status, naming the failure and this zcp's version. Breaks: the warm container serves the next lease on the image's supervisor with the reason on stderr only.
 - LP-SUP-UNPARK — Unpark installs the acquiring zcp's supervisor before starting it on a parked lease and leaves an already running lease on its version.
+- LP-SUP-WOKEN — An unpark or a pool's wake that started the lease's container ends the image supervisor its boot started, servers and all, for the acquiring zcp's, which starts them again; a lease whose container was running keeps its supervisor. Breaks: every woken lease runs the image's old supervisor, because its boot starts servers before zcp can swap an idle one.
 - LP-SUP-WARM — An acquire's warm top-up leaves its new free container with the acquiring zcp's release binary.
 - LP-SUP-FALLBACK — A missing release asset or a failed copy leaves a fresh lease held with its image supervisor and a note naming the failure.
-- LP-SUP-ACTIVE — An answering supervisor with running declared servers is left in place, and the lease reports its version and why it was kept.
+- LP-SUP-ACTIVE — An answering supervisor with running declared servers is left in place on an acquire, and the lease reports its version and why it was kept.
 - LP-SUP-DEV — A development build leaves a new lease on its image supervisor without a version probe for delivery or a binary copy.
 - LP-SUP-CHECKSUM — zcp holds only a companion binary verified by its exact release checksum, and an acquire can use those held bytes without fetching them again.
 - LP-POOL-MEMORY — An acquire and its warm top-up raise a pool's lower `minRam` to 0.5 GB once, before the orchestrator is asked for a container, and keep its other bounds; a higher one is left alone, and a refused raise of a running pool asks for no container. Breaks: a newborn container is killed for memory and the pool is left failed.
