@@ -329,8 +329,7 @@ func standingLabel(t workflow.HQChangeTold) string {
 
 // changeStandingLabel is what HQ's standing of the accepted change asks of
 // the agent: "conflict" for a conflict with main, also once an automatic
-// Merge stopped on one; "behind" for one whose main moved (HQ's main-moved);
-// "diverged" for one whose branch on GitHub holds work Mate did not put
+// Merge stopped on one; "diverged" for one whose branch on GitHub holds work Mate did not put
 // there (HQ's sending, reason diverged); ""
 // for none, a draft with no accepted side included. HQ owns the verdict;
 // zcp never works it out from mergeability (docs/spec-mate.md §10.10).
@@ -340,8 +339,6 @@ func changeStandingLabel(side *hq.StandingSide) string {
 		return ""
 	case side.Kind == hq.StandingConflict || (side.Kind == hq.StandingNotMerged && side.Reason == hq.StandingConflict):
 		return "conflict"
-	case side.Kind == hq.StandingMainMoved:
-		return "behind"
 	case side.Kind == hq.StandingSending && side.Reason == hq.StandingDiverged:
 		return labelDiverged
 	}
@@ -413,21 +410,20 @@ func corePushWords(number, landed int, branch string, route repoRoute, leases []
 
 // hqChangeStanding is what the agent is told of c's standing as the Mate's
 // state names it now (s) — HQ's own merge commit at its head, to fetch and
-// fast-forward before the next push; a draft with a push to describe, behind
-// main, no longer merging cleanly — each said only when it differs from what
-// the agent was last told (c.Told), the fast-forward first, since every other
-// step ends in a push; "" for nothing worth words, and for an HQ that judges
-// nothing. leases are the leases on c's branch; limited says the application
-// limits who merges (standingWords); gh is c's branch on GitHub. It answers the standing to keep as told. Never a rebase, never a force: a branch takes main by a
+// fast-forward before the next push; a draft with a push to describe, no
+// longer merging cleanly — each said only when it differs from what the agent
+// was last told (c.Told), the fast-forward first, since every other step ends
+// in a push; "" for nothing worth words, and for an HQ that judges nothing.
+// leases are the leases on c's branch; gh is c's branch on GitHub. It answers the standing to keep as told. Never a rebase, never a force: a branch takes main by a
 // merge, checked on its own preview before it is pushed.
-func hqChangeStanding(c workflow.HQChange, s hq.MateChange, route repoRoute, leases []string, guide mergeGuidance, gh gitHubBranch) (string, workflow.HQChangeTold) {
+func hqChangeStanding(c workflow.HQChange, s hq.MateChange, route repoRoute, leases []string, gh gitHubBranch) (string, workflow.HQChangeTold) {
 	now := standingOf(s)
 	told := workflow.HQChangeTold{}
 	if c.Told != nil {
 		told = *c.Told
 	}
 	branch := cmp.Or(c.Branch, cmp.Or(s.Branch, "its branch"))
-	standing := standingWords(mateChangeName(s), branch, now, told, route, leases, guide, gh)
+	standing := standingWords(mateChangeName(s), branch, now, told, route, leases, gh)
 	if now.CoreHead == "" || now.CoreHead == told.CoreHead {
 		return standing, now
 	}
@@ -439,13 +435,14 @@ func hqChangeStanding(c workflow.HQChange, s hq.MateChange, route repoRoute, lea
 }
 
 // standingWords is what the agent is told of change number on branch whose
-// standing is now — a draft with a push to describe, behind main, no longer
-// merging cleanly, its GitHub branch (gh) holding work Mate did not put
-// there — when it differs from what it was told; "" otherwise.
+// standing is now — a draft with a push to describe, no longer merging
+// cleanly, its GitHub branch (gh) holding work Mate did not put there — when
+// it differs from what it was told; "" otherwise. Behind main alone (HQ's
+// main-moved) asks nothing of the agent: a person updates an accepted change,
+// and work merged in would undo their Accept (docs/spec-mate.md §10.10).
 // leases are the leases on the branch, whose git runs there through `zcp git <alias>`; with
-// none, its git runs where route says. limited, in an application that limits
-// who merges, names who merges the change as that, never as the person.
-func standingWords(name, branch string, now, told workflow.HQChangeTold, route repoRoute, leases []string, guide mergeGuidance, gh gitHubBranch) string {
+// none, its git runs where route says.
+func standingWords(name, branch string, now, told workflow.HQChangeTold, route repoRoute, leases []string, gh gitHubBranch) string {
 	label := standingLabel(now)
 	if label == "" || label == standingLabel(told) {
 		return ""
@@ -462,9 +459,6 @@ func standingWords(name, branch string, now, told workflow.HQChangeTold, route r
 	case "conflict":
 		return fmt.Sprintf("%s on %q no longer merges cleanly with main: %s, merge origin/main in (%s), resolve the conflicts, check it works, commit and push it (%s)%s — never rebase, never force-push — and %s",
 			name, branch, where, merge, push, sync, describe)
-	case "behind":
-		return fmt.Sprintf("%s on %q is behind main and still merges cleanly — to check it with main: %s, %s, check it works there, push it (%s)%s, and %s, a new draft the author accepts again; or leave it, and %s merges it on top of what it was not checked with",
-			name, branch, where, merge, push, sync, describe, guide.who()) + guide.note()
 	case labelPushed:
 		return fmt.Sprintf("%s on %q holds a push a person made to it through HQ's git, which your checkout lacks and Mate has not described: %s, fetch it and merge it in (%s) — a fast-forward where your branch has nothing of its own — resolve any conflicts so the branch keeps what both sides should, check it works, commit and push it (%s)%s — never rebase, never force-push — and %s",
 			name, branch, where, route.git("fetch origin", "merge origin/"+branch), push, sync, describe)
@@ -624,7 +618,7 @@ func passChange(ctx context.Context, stateDir string, c workflow.HQChange, state
 	if gh.repo != repo && changeStandingLabel(s.Standing.Change) == labelDiverged {
 		route = repoDevHost(stateDir, c.AppID, gh.repo)
 	}
-	words, now := hqChangeStanding(c, *s, route, leasesOnBranch(stateDir, c.AppID, s.RepoNames(), c.Branch), mergeGuidanceOf(hq.HeardState(state)), gh)
+	words, now := hqChangeStanding(c, *s, route, leasesOnBranch(stateDir, c.AppID, s.RepoNames(), c.Branch), gh)
 	if c.Told == nil || *c.Told != now {
 		_ = workflow.UpsertHQChange(stateDir, c.AppID, c.Number, func(kept *workflow.HQChange, existed bool) error {
 			if !existed {

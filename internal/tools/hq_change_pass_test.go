@@ -98,17 +98,19 @@ func TestHQPass_MergedChangeNamesItsLeasesAndStages(t *testing.T) {
 }
 
 // TestHQChangeStanding_SaysOnlyWhatChanged: a change's standing is said only
-// when it is worth words — a draft with something pushed, behind main, a
-// conflict — and only when it differs from what the agent was last told;
-// an HQ that judges nothing says nothing. Behind main is HQ's recorded
-// main-moved standing. A change whose branch on GitHub holds work Mate did
+// when it is worth words — a draft with something pushed, a conflict — and
+// only when it differs from what the agent was last told; an HQ that judges
+// nothing says nothing. Behind main alone (HQ's recorded main-moved standing)
+// asks nothing: a person updates the accepted change, and a merge of main
+// handed over by the agent would undo their Accept; a real conflict asks for
+// that merge. A change whose branch on GitHub holds work Mate did
 // not put there (HQ's sending, reason diverged) is told to fetch that branch
 // by GitHub's address, merge it in and push to origin — never to GitHub, never
 // by force — and describe again. A person's own push through HQ's Git onto
 // the branch (HQ's draftReason pushed_by_person) is told once to fetch origin,
 // merge the branch in and push it — never rebase or force — and describe again.
 // witness: internal/tools/hq_change.go | if s.DraftReason == hq.DraftPushedByPerson { → if false {
-// witness: internal/tools/hq_change.go | case side.Kind == hq.StandingMainMoved: → case side.Kind == "mergeable" && slices.Contains(side.Notes, "main moved"):
+// witness: internal/tools/hq_change.go | case side.Kind == hq.StandingConflict || (side.Kind == hq.StandingNotMerged && side.Reason == hq.StandingConflict): → case side.Kind == hq.StandingConflict || side.Kind == hq.StandingMainMoved || (side.Kind == hq.StandingNotMerged && side.Reason == hq.StandingConflict):
 // witness: internal/tools/hq_change.go | case side.Kind == hq.StandingSending && side.Reason == hq.StandingDiverged: → case false:
 func TestHQChangeStanding_SaysOnlyWhatChanged(t *testing.T) {
 	t.Parallel()
@@ -157,15 +159,10 @@ func TestHQChangeStanding_SaysOnlyWhatChanged(t *testing.T) {
 		{name: "a draft told already", now: at(&no, nil, true), told: told(&no, "")},
 		{name: "nothing pushed yet", now: at(&no, nil, false)},
 		{name: "a draft HQ shows no accepted side of", now: at(&yes, nil, true), told: told(&yes, "")},
-		{name: "behind and clean, with a lease", now: at(&yes, mainMoved, true), told: told(&yes, ""), leases: []string{"hqpool-4"}, wantTold: "behind",
-			want: []string{"behind main and still merges cleanly", "`zcp git hqpool-4 fetch origin && zcp git hqpool-4 merge origin/main`",
-				"`zcp git hqpool-4 push origin badge`", "zerops_lease action=sync lease=hqpool-4"}},
-		{name: "behind and clean, in its dev service", now: at(&yes, mainMoved, true), told: told(&yes, ""), wantTold: "behind",
-			want: []string{"behind main and still merges cleanly", "in its dev service appsdev", "`zcp git appsdev fetch origin && zcp git appsdev merge origin/main`",
-				"`zcp git appsdev push origin badge`"}},
-		{name: "behind told already", now: at(&yes, mainMoved, true), told: told(&yes, "behind"), wantTold: "behind"},
-		{name: "a conflict after behind", now: at(&yes, conflict, true), told: told(&yes, "behind"), wantTold: "conflict",
-			want: []string{"no longer merges cleanly", "never rebase"}},
+		{name: "behind main, with a lease", now: at(&yes, mainMoved, true), told: told(&yes, ""), leases: []string{"hqpool-4"}},
+		{name: "behind main, in its dev service", now: at(&yes, mainMoved, true), told: told(&yes, "")},
+		{name: "a conflict after behind main", now: at(&yes, conflict, true), told: told(&yes, ""), wantTold: "conflict",
+			want: []string{"no longer merges cleanly", "`zcp git appsdev fetch origin && zcp git appsdev merge origin/main`", "never rebase"}},
 		{name: "an automatic Merge stopped on a conflict", now: at(&yes, &hq.StandingSide{Kind: hq.StandingNotMerged, Reason: "conflict"}, true), wantTold: "conflict",
 			want: []string{"no longer merges cleanly"}},
 		{name: "an HQ that judges nothing", now: at(nil, nil, true)},
@@ -191,7 +188,7 @@ func TestHQChangeStanding_SaysOnlyWhatChanged(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			c := workflow.HQChange{AppID: labApp, Repos: []string{"appsdev"}, Number: 6, Branch: "badge", Told: tt.told}
-			words, now := hqChangeStanding(c, tt.now, appsdevRoute(t), tt.leases, mergeGuidance{known: true}, tt.gh)
+			words, now := hqChangeStanding(c, tt.now, appsdevRoute(t), tt.leases, tt.gh)
 			if strings.Contains(words, "(`git ") || strings.Contains(words, "own shell") {
 				t.Errorf("words %q run git outside the dev service or a lease", words)
 			}
@@ -322,11 +319,10 @@ func TestHQChangeStanding_CorePushAtHead_SaidOnce(t *testing.T) {
 				"`zcp git hqpool-4 fetch origin && zcp git hqpool-4 merge --ff-only origin/badge`"},
 			never: []string{"in your own shell", "zcp git appsdev", "in its dev service"}, wantHead: corePushMerge},
 		{name: "at head, and main moved on past the squash", now: corePushed(t, corePushMerge, true, true),
-			want: []string{line, ff, "is behind main"}, wantHead: corePushMerge},
+			want: []string{line, ff}, never: []string{"behind main", "merge origin/main"}, wantHead: corePushMerge},
 		{name: "pushed past HQ's merge commit", now: corePushed(t, corePushLater, true, false), never: []string{"HQ brought main"}},
 		{name: "no corePush, in step", now: corePushed(t, corePushLater, false, false), never: []string{"HQ brought main"}},
-		{name: "no corePush, behind main", now: corePushed(t, corePushLater, false, true),
-			want: []string{`change #6 on "badge" is behind main and still merges cleanly`}, never: []string{"HQ brought main"}},
+		{name: "no corePush, behind main", now: corePushed(t, corePushLater, false, true)},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -335,7 +331,7 @@ func TestHQChangeStanding_CorePushAtHead_SaidOnce(t *testing.T) {
 			c := workflow.HQChange{AppID: labApp, Repos: []string{"appsdev"}, Number: 6, Branch: "badge",
 				Told: &workflow.HQChangeTold{State: hq.ChangeOpen, Ready: &yes}}
 
-			words, now := hqChangeStanding(c, tt.now, appsdevRoute(t), tt.leases, mergeGuidance{known: true}, gitHubBranch{})
+			words, now := hqChangeStanding(c, tt.now, appsdevRoute(t), tt.leases, gitHubBranch{})
 
 			if len(tt.want) == 0 && words != "" {
 				t.Errorf("said %q, want nothing", words)
@@ -350,16 +346,12 @@ func TestHQChangeStanding_CorePushAtHead_SaidOnce(t *testing.T) {
 					t.Errorf("words %q say %q", words, never)
 				}
 			}
-			if strings.Contains(words, "HQ brought main") && strings.Contains(words, "behind main") &&
-				strings.Index(words, "HQ brought main") > strings.Index(words, "behind main") {
-				t.Errorf("words %q bring main in before the fast-forward HQ's push asks for", words)
-			}
 			if now.CoreHead != tt.wantHead {
 				t.Errorf("told HQ's merge commit %q, want %q", now.CoreHead, tt.wantHead)
 			}
 
 			c.Told = &now
-			if again, _ := hqChangeStanding(c, tt.now, appsdevRoute(t), tt.leases, mergeGuidance{known: true}, gitHubBranch{}); again != "" {
+			if again, _ := hqChangeStanding(c, tt.now, appsdevRoute(t), tt.leases, gitHubBranch{}); again != "" {
 				t.Errorf("the next pass says again: %q", again)
 			}
 		})

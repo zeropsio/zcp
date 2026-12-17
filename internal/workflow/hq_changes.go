@@ -83,7 +83,7 @@ type HQChangeTold struct {
 	State string `json:"state,omitempty"`
 	Ready *bool  `json:"ready,omitempty"`
 	// Change is HQ's standing of the accepted change that asks something
-	// of the agent: "conflict", "behind" (mergeable, main moved), "diverged"
+	// of the agent: "conflict", "diverged"
 	// (its branch on GitHub holds work Mate did not put there) or "".
 	Change string `json:"change,omitempty"`
 	// Draft is "pushed_by_person" while HQ says a person's own push through
