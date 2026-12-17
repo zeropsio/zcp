@@ -39,7 +39,7 @@ the checked build. A code-only revision is built when it is accepted.
 are declared on its branch in `.zcp/checks.json`:
 `{"checks": [{"name": "<label>", "part": "<dev pool>", "command": "<shell line>"}]}`,
 each with an optional `cwd` and `timeoutSeconds` (600 by default). Accept
-runs each once, after the parts build, in a container of that dev pool of its
+runs each once, beside the parts' builds, in a container of that dev pool of its
 own, on the Draft's head merged onto `main`; Mate shows each as a step, and
 the first that fails fails the Accept with its last output line. That
 container is a fresh one of the pool, so the pool's image must hold everything

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/hq/hqtest"
@@ -26,6 +27,8 @@ type checksRig struct {
 	ran    []string
 	source []ops.CheckSource
 	steps  []hq.PreviewBuildStep
+	// seen is called with each progress report, under mu.
+	seen func(hq.PreviewBuildProgress)
 }
 
 func newChecksRig(t *testing.T, checks string, answer func(ops.Check) (ops.CheckRun, error)) *checksRig {
@@ -50,6 +53,9 @@ func newChecksRig(t *testing.T, checks string, answer func(ops.Check) (ops.Check
 		rig.mu.Lock()
 		defer rig.mu.Unlock()
 		rig.steps = progress.Steps
+		if rig.seen != nil {
+			rig.seen(progress)
+		}
 		if last := progress.Steps[len(progress.Steps)-1]; last.Phase == hq.PreviewPhaseCheck {
 			return previewTestAnswer(recordedProgress(t, "progress.check", progress.Sequence)), nil
 		}
@@ -101,8 +107,7 @@ func (r *checksRig) checkSteps() []string {
 
 const twoChecks = `{"checks":[{"name":"unit","part":"apidev","command":"make test"},{"name":"marker","part":"apidev","command":"test ! -e FAIL"}]}`
 
-// witness: internal/tools/review_build_run.go | if result.Outcome == hq.PreviewBuildPassed && r.work.build.Origin == hq.PreviewBuildAccept { → if false {
-// witness: internal/tools/review_build_run.go | if result.Outcome == hq.PreviewBuildPassed && r.work.build.Origin == hq.PreviewBuildAccept { → if false {
+// witness: internal/tools/review_build_run.go | if r.work.build.Origin == hq.PreviewBuildAccept { → if false {
 func TestPreviewBuild_RBChecks_AnAcceptRunsEachDeclaredCheckAsAStep(t *testing.T) {
 	t.Parallel()
 	rig := newChecksRig(t, twoChecks, func(ops.Check) (ops.CheckRun, error) { return ops.CheckRun{Passed: true}, nil })
@@ -121,7 +126,7 @@ func TestPreviewBuild_RBChecks_AnAcceptRunsEachDeclaredCheckAsAStep(t *testing.T
 	}
 }
 
-// witness: internal/tools/review_build_checks.go | return r.failCheck(ctx, part, check.Name, got.Reason, got.Output, result) → continue
+// witness: internal/tools/review_build_checks.go | return r.failCheck(ctx, parts, at, check.Name, got.Reason, got.Output) → continue
 // witness: internal/tools/review_build_checks.go | part.result.Outcome, part.result.Phase, part.result.Reason = reviewOutcomeFailed, hq.PreviewPhaseCheck, reason → part.result.Outcome = reviewOutcomeFailed
 func TestPreviewBuild_RBCheckFails_AFailedCheckFailsTheBuildWithItsLastLine(t *testing.T) {
 	t.Parallel()
@@ -148,7 +153,7 @@ func TestPreviewBuild_RBCheckFails_AFailedCheckFailsTheBuildWithItsLastLine(t *t
 	}
 }
 
-// witness: internal/tools/review_build_checks.go | return r.failCheck(ctx, &parts[changed], checksDeclarationStep, err.Error(), "", result) → return nil
+// witness: internal/tools/review_build_checks.go | return r.failCheck(ctx, parts, changed, checksDeclarationStep, err.Error(), "") → return previewChecks{}
 // witness: internal/tools/review_build_checks.go | if at < 0 { → if at < -1 {
 func TestPreviewBuild_RBCheckDeclaration_ABrokenDeclarationFailsTheFirstCheckStep(t *testing.T) {
 	t.Parallel()
@@ -170,8 +175,8 @@ func TestPreviewBuild_RBCheckDeclaration_ABrokenDeclarationFailsTheFirstCheckSte
 	}
 }
 
-// witness: internal/tools/review_build_checks.go | if r.report.checkDone(part.result.Part, check.Name) { → if false {
-// witness: internal/tools/review_build_checks.go | result.Outcome, result.Reason = hq.PreviewBuildUnavailable, fmt.Sprintf("check %q found no container of %s to run in: %v", check.Name, check.Part, err) → result.Outcome = hq.PreviewBuildPassed
+// witness: internal/tools/review_build_checks.go | if r.report.checkDone(part, check.Name) { → if false {
+// witness: internal/tools/review_build_checks.go | return previewChecks{unavailable: fmt.Sprintf("check %q found no container of %s to run in: %v", check.Name, check.Part, err)} → return previewChecks{}
 func TestPreviewBuild_RBCheckRuns_OnlyAnAcceptRunsChecksOnceEachAndWaitsForAContainer(t *testing.T) {
 	t.Parallel()
 	t.Run("rebuild runs none", func(t *testing.T) {
@@ -201,6 +206,39 @@ func TestPreviewBuild_RBCheckRuns_OnlyAnAcceptRunsChecksOnceEachAndWaitsForACont
 			t.Errorf("outcome %s reason %q tree %q, want unavailable with no built tree", result.Outcome, result.Reason, result.Repos[0].BuiltTree)
 		}
 	})
+}
+
+// witness: internal/tools/review_build_checks.go | go func() { done <- r.runChecks(ctx, ids) }() → done <- r.runChecks(ctx, ids)
+func TestPreviewBuild_RBChecksBeside_ACheckRunsWhileThePartsBuild(t *testing.T) {
+	t.Parallel()
+	partPassed := make(chan struct{})
+	var once sync.Once
+	var checkStarted, partEnded int
+	rig := newChecksRig(t, `{"checks":[{"name":"unit","part":"apidev","command":"make test"}]}`, func(ops.Check) (ops.CheckRun, error) {
+		select {
+		case <-partPassed:
+			return ops.CheckRun{Passed: true}, nil
+		case <-time.After(10 * time.Second):
+			return ops.CheckRun{Reason: "the part never passed while the check ran"}, nil
+		}
+	})
+	rig.seen = func(p hq.PreviewBuildProgress) {
+		for _, s := range p.Steps {
+			switch {
+			case s.Phase == hq.PreviewPhaseCheck && s.State == previewStarted && checkStarted == 0:
+				checkStarted = p.Sequence
+			case s.Phase != hq.PreviewPhaseCheck && s.State == previewPassed && partEnded == 0:
+				partEnded = p.Sequence
+				once.Do(func() { close(partPassed) })
+			}
+		}
+	}
+	result := rig.build(t)
+	rig.mu.Lock()
+	defer rig.mu.Unlock()
+	if result.Outcome != hq.PreviewBuildPassed || checkStarted == 0 || partEnded == 0 || checkStarted > partEnded {
+		t.Errorf("outcome %s (%s), check started at report %d, part passed at %d; want passed, the check started before the part passed", result.Outcome, result.Parts[0].Reason, checkStarted, partEnded)
+	}
 }
 
 // witness: internal/tools/review_build.go | if steps[i].Part == part && steps[i].Phase != hq.PreviewPhaseCheck { → if steps[i].Part == part {

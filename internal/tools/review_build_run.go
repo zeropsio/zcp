@@ -28,7 +28,10 @@ type previewReport struct {
 	buildID string
 	waits   *previewWaits
 	log     func(string)
-	last    hq.PreviewBuildProgress
+	// mu orders the reports of the parts' run and of the checks beside it:
+	// each reads last and sends the next.
+	mu   sync.Mutex
+	last hq.PreviewBuildProgress
 	// resumed is a take an earlier run may have reported.
 	resumed bool
 }
@@ -75,6 +78,8 @@ func (p *previewReport) writeProgress(ctx context.Context, report hq.PreviewBuil
 }
 
 func (p *previewReport) step(ctx context.Context, part, phase, state string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("advance Preview step: %w", err)
 	}
@@ -87,6 +92,8 @@ func (p *previewReport) step(ctx context.Context, part, phase, state string) err
 
 // checkStep reports a declared check's step (previewNextCheck).
 func (p *previewReport) checkStep(ctx context.Context, part, name, state string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("advance Preview check: %w", err)
 	}
@@ -102,12 +109,16 @@ func (p *previewReport) checkStep(ctx context.Context, part, name, state string)
 // checkDone is whether part's check name already ended in this take: a
 // resumed run reruns only a check whose end was never reported.
 func (p *previewReport) checkDone(part, name string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	return slices.ContainsFunc(p.last.Steps, func(s hq.PreviewBuildStep) bool {
 		return s.Part == part && s.Phase == hq.PreviewPhaseCheck && s.Name == name && s.State != previewStarted
 	})
 }
 
 func (p *previewReport) phase(part string) string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	if index := previewLastStep(p.last.Steps, part); index >= 0 {
 		return p.last.Steps[index].Phase
 	}
@@ -118,16 +129,9 @@ func (p *previewReport) phase(part string) string {
 // waits its try out, or answers false when the run has no retry clock or its
 // tries are spent.
 func (p *previewReport) unavailableWait(ctx context.Context) (bool, error) {
-	if p.waits.retryAt == nil {
-		return false, nil
-	}
-	next, _ := previewNextReport(p.last, previewObservation{unavailable: true, tries: p.waits.stage, now: time.Now()})
-	if next == nil {
-		return false, nil
-	}
-	p.waits.stage++
-	if err := p.send(ctx, *next); err != nil {
-		return false, fmt.Errorf("report the wait: %w", err)
+	next, ok, err := p.reportWait(ctx)
+	if !ok || err != nil {
+		return false, err
 	}
 	at, err := time.Parse(time.RFC3339Nano, next.RetryAt)
 	if err != nil {
@@ -137,6 +141,26 @@ func (p *previewReport) unavailableWait(ctx context.Context) (bool, error) {
 		return false, fmt.Errorf("wait for the retry time: %w", err)
 	}
 	return true, nil
+}
+
+// reportWait reports the next unavailable try and answers it, or false when
+// the run has no retry clock or its tries are spent. The parts' run and the checks
+// beside it share the tries.
+func (p *previewReport) reportWait(ctx context.Context) (hq.PreviewBuildProgress, bool, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.waits.retryAt == nil {
+		return hq.PreviewBuildProgress{}, false, nil
+	}
+	next, _ := previewNextReport(p.last, previewObservation{unavailable: true, tries: p.waits.stage, now: time.Now()})
+	if next == nil {
+		return hq.PreviewBuildProgress{}, false, nil
+	}
+	p.waits.stage++
+	if err := p.send(ctx, *next); err != nil {
+		return hq.PreviewBuildProgress{}, false, fmt.Errorf("report the wait: %w", err)
+	}
+	return *next, true, nil
 }
 
 func executePreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *previewWork, prepared previewPrepared) error {
@@ -282,6 +306,14 @@ func (r *previewRun) run(ctx context.Context, bindings []previewBinding, result 
 	for i := range parts {
 		parts[i] = previewPart{binding: bindings[i], result: &result.Parts[i]}
 	}
+	// An Accept's declared checks run beside its parts' builds; its record
+	// waits for both.
+	var checks func() previewChecks
+	if r.work.build.Origin == hq.PreviewBuildAccept {
+		wait, stop := r.startChecks(ctx, parts)
+		defer stop()
+		checks = wait
+	}
 	for {
 		if result.Snapshot == nil {
 			if snapshot, err := readPreviewSnapshot(ctx, r.d); err == nil {
@@ -294,6 +326,11 @@ func (r *previewRun) run(ctx context.Context, bindings []previewBinding, result 
 			}
 			result.Outcome = previewOutcome(result.Parts)
 			if result.Outcome == hq.PreviewBuildFailed {
+				if checks != nil {
+					if err := applyChecks(checks(), parts, result); err != nil {
+						return err
+					}
+				}
 				break
 			}
 			// A stage check (origin describe) freezes no version: its pass
@@ -301,8 +338,8 @@ func (r *previewRun) run(ctx context.Context, bindings []previewBinding, result 
 			if result.Outcome == hq.PreviewBuildPassed && r.work.build.Origin == hq.PreviewBuildDescribe {
 				break
 			}
-			if result.Outcome == hq.PreviewBuildPassed && r.work.build.Origin == hq.PreviewBuildAccept {
-				if err := r.runChecks(ctx, parts, result); err != nil {
+			if result.Outcome == hq.PreviewBuildPassed && checks != nil {
+				if err := applyChecks(checks(), parts, result); err != nil {
 					return err
 				}
 				if result.Outcome != hq.PreviewBuildPassed {
