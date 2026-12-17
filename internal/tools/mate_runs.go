@@ -639,13 +639,13 @@ func publishMateDevRuns(ctx context.Context, stateDir, statusPath string) error 
 }
 
 // forgotten is the previous launch's value as the launch's first publish
-// holds it: no fact of this launch, so each run is unknown with no address
-// and no commit.
+// holds it: no fact of this launch, so each run is unknown with no address,
+// no commit and no failed commit (a run names one only while it is failed).
 func forgotten(stored []mate.Run) []mate.Run {
 	runs := slices.Clone(stored)
 	for i := range runs {
 		runs[i].State, runs[i].Address, runs[i].Commit = mate.RunUnknown, "", nil
-		runs[i].AppVersionID, runs[i].Listeners = "", nil
+		runs[i].AppVersionID, runs[i].Listeners, runs[i].FailedCommit = "", nil, ""
 		if runs[i].Pages != nil {
 			runs[i].Pages, runs[i].PagesAt = &links.ServicePages{State: links.StateUnknown}, nil
 		}

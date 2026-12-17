@@ -261,6 +261,7 @@ func TestMateRuns_MRPush_PublishesWhatZeropsPushes(t *testing.T) {
 
 // witness: internal/tools/mate_runs.go | runs[i].State, runs[i].Address, runs[i].Commit = mate.RunUnknown, "", nil → runs[i].State, runs[i].Address, runs[i].Commit = mate.RunUnknown, runs[i].Address, nil
 // witness: internal/tools/mate_runs.go | log: log, launch: true} → log: log, launch: false}
+// witness: internal/tools/mate_runs.go | runs[i].AppVersionID, runs[i].Listeners, runs[i].FailedCommit = "", nil, "" → runs[i].AppVersionID, runs[i].Listeners = "", nil
 // witness: internal/tools/mate_runs.go | if run.Slot != mate.RunDev { → if run.Slot == mate.RunPreview {
 func TestMateRuns_MRBoot_UnreadZeropsLeavesNoAddress(t *testing.T) {
 	t.Parallel()
@@ -268,11 +269,14 @@ func TestMateRuns_MRBoot_UnreadZeropsLeavesNoAddress(t *testing.T) {
 	if err := workflow.WriteServiceMeta(stateDir, runsTestPair("api", "", "apistage")); err != nil {
 		t.Fatal(err)
 	}
-	commit := strings.Repeat("a", 40)
+	commit, failed := strings.Repeat("a", 40), strings.Repeat("f", 40)
+	// Main's preview failed before the restart: an unknown run names no
+	// failed commit, which HQ refuses on any run but a failed main.
 	before := []mate.Run{
 		{Slot: mate.RunPreview, Repo: "api", Part: "apistage", Host: "apic15", Change: 15, Role: "changed",
 			Commit: &commit, Address: "https://apic15-a001-3000.prg1.zerops.app", State: mate.RunRunning},
-		{Slot: mate.RunMain, Repo: "api", Part: "apistage", Host: "apistage", Commit: &commit, Address: "https://apistage-a001-3000.prg1.zerops.app", State: mate.RunRunning},
+		{Slot: mate.RunMain, Repo: "api", Part: "apistage", Host: "apistage", Commit: &commit, FailedCommit: failed,
+			Address: "https://apistage-a001-3000.prg1.zerops.app", State: mate.RunFailed},
 	}
 	if err := mate.UpdateRuns(path, func(*mate.CopyStatus, []mate.Run) []mate.Run { return before }); err != nil {
 		t.Fatal(err)
