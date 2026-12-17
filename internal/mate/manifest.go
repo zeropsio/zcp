@@ -76,6 +76,13 @@ const (
 	// (CarriesBoardPlan). Set at mate's release.
 	BoardPlanMateVersion = "0.16.359"
 
+	// McpWakeMateVersion is the first mate release that wakes the
+	// conversation which proposed an MCP server once the person finished its
+	// card (`zerops_propose_mcp`): zcp tells the agent it is woken only from
+	// it on (CarriesMcpWake); an older Mate tells the agent with the person's
+	// next message, so the agent waits for it. Set at mate's release.
+	McpWakeMateVersion = "0.16.664"
+
 	// defaultManifestURL is GitHub's own "latest release" redirect for the
 	// fork's stable release asset. The fork's release workflow triggers only
 	// on stable v<major>.<minor>.<patch> tags, so this is the stable
@@ -355,6 +362,14 @@ func CarriesBoard(installed string) bool {
 func CarriesBoardPlan(installed string) bool {
 	core, _, _ := strings.Cut(installed, "-")
 	return carriesParts(core, BoardPlanMateVersion)
+}
+
+// CarriesMcpWake reports whether the installed mate version wakes the
+// proposing conversation once an MCP card is finished. An unreadable
+// version carries nothing.
+func CarriesMcpWake(installed string) bool {
+	core, _, _ := strings.Cut(installed, "-")
+	return carriesParts(core, McpWakeMateVersion)
 }
 
 func carriesParts(minimum, accepting string) bool {

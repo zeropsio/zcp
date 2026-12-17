@@ -261,6 +261,31 @@ func TestCarriesCardRestart(t *testing.T) {
 	}
 }
 
+// TestCarries_McpWakeVersion_FromItsRelease: the agent is told it is woken
+// once the person finishes an MCP card only on a Mate at or past
+// McpWakeMateVersion, or a dev build cut from it; an older or unreadable one
+// is told the person's next message says, since nothing would wake it.
+// witness: internal/mate/manifest.go | return carriesParts(core, McpWakeMateVersion) → return carriesParts(core, SecretAskMateVersion)
+func TestCarries_McpWakeVersion_FromItsRelease(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		installed string
+		want      bool
+	}{
+		{installed: mate.McpWakeMateVersion, want: true},
+		{installed: "99.0.0", want: true},
+		{installed: mate.McpWakeMateVersion + "-dev.a1b2c3", want: true},
+		{installed: mate.SecretAskMateVersion, want: false},
+		{installed: mate.SecretAskMateVersion + "-dev.a1b2c3", want: false},
+		{installed: "", want: false},
+	}
+	for _, tt := range tests {
+		if got := mate.CarriesMcpWake(tt.installed); got != tt.want {
+			t.Errorf("CarriesMcpWake(%q) = %v, want %v", tt.installed, got, tt.want)
+		}
+	}
+}
+
 // TestCarriesSecretAsk: a stage or production secret is asked for only of a
 // Mate whose engine opens its card — a release at or past
 // SecretAskMateVersion, or a dev build cut from one — never of an older or

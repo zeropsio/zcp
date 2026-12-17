@@ -76,7 +76,7 @@ func TestProposeMcp_Shape(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := ProposeMcp("pJuno", "Northwind Shop - Juno", fixedID, tt.in)
+			got, err := ProposeMcp("pJuno", "Northwind Shop - Juno", fixedID, false, tt.in)
 			if err != nil {
 				t.Fatalf("ProposeMcp: %v", err)
 			}
@@ -86,6 +86,45 @@ func TestProposeMcp_Shape(t *testing.T) {
 			}
 			if string(raw) != tt.want {
 				t.Errorf("proposal =\n%s\nwant\n%s", raw, tt.want)
+			}
+		})
+	}
+}
+
+// TestProposeMcp_McpWoken_NoteByMateVersion: on a Mate that wakes the
+// proposing conversation once the card is finished, the note tells the agent
+// to end its turn without asking the person to message it; on an older one,
+// that the person's next message tells it. A proposal for more than this Mate
+// says so after either.
+// witness: internal/ops/mcp_proposal.go | if woken { → if !woken {
+func TestProposeMcp_McpWoken_NoteByMateVersion(t *testing.T) {
+	t.Parallel()
+	const head = "Nothing is set up yet. The person adds it on the card and types any key there: never ask for a key in chat. "
+	const woken = head + "Once they finish, you are woken with which of this Mate's agents have it, so end your turn here without asking them to message you."
+	const told = head + "Their next message tells you which of this Mate's agents have it, and whether it waits for them to sign in."
+	const scope = " Only this Mate is set up for now; the card tells the person so."
+	in := McpProposalInput{Name: "linear", Why: "w", Transport: "http", URL: "https://mcp.linear.app/mcp", Auth: "oauth"}
+	project := in
+	project.Scope = "project"
+	tests := []struct {
+		name  string
+		woken bool
+		in    McpProposalInput
+		want  string
+	}{
+		{name: "a Mate that wakes the agent", woken: true, in: in, want: woken},
+		{name: "an older Mate", woken: false, in: in, want: told},
+		{name: "a Mate that wakes the agent, for the project", woken: true, in: project, want: woken + scope},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := ProposeMcp("pJuno", "Juno", fixedID, tt.woken, tt.in)
+			if err != nil {
+				t.Fatalf("ProposeMcp: %v", err)
+			}
+			if got.Note != tt.want {
+				t.Errorf("note =\n%s\nwant\n%s", got.Note, tt.want)
 			}
 		})
 	}
@@ -163,7 +202,7 @@ func TestProposeMcp_RefusesSecretsAndWhatCannotConnect(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			_, err := ProposeMcp("pJuno", "Juno", fixedID, tt.in)
+			_, err := ProposeMcp("pJuno", "Juno", fixedID, false, tt.in)
 			var pe *platform.PlatformError
 			if !errors.As(err, &pe) || pe.Code != platform.ErrInvalidParameter || !strings.Contains(pe.Message, tt.wantMsg) {
 				t.Fatalf("err = %v, want %s containing %q", err, platform.ErrInvalidParameter, tt.wantMsg)
@@ -179,7 +218,7 @@ func TestProposeMcp_RefusesSecretsAndWhatCannotConnect(t *testing.T) {
 			in.URL = "https://x.example/p/123e4567-e89b-12d3-a456-426614174000/mcp?region=eu"
 		}),
 	} {
-		if _, err := ProposeMcp("pJuno", "Juno", fixedID, in); err != nil {
+		if _, err := ProposeMcp("pJuno", "Juno", fixedID, false, in); err != nil {
 			t.Errorf("%+v is refused: %v", in, err)
 		}
 	}

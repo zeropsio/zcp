@@ -5,6 +5,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/runtime"
 )
@@ -22,6 +23,7 @@ func RegisterMcpPropose(srv *mcp.Server, projectID string, rt runtime.Info) {
 		Description: "Propose connecting an MCP server (Linear, GitHub, Sentry, a command) for this Mate's agents: its address or command, how it signs in, and the keys it needs by name only. Runs nothing: the person adds it on a card and types any key there, never in chat.",
 		Annotations: orgPropose("Propose an MCP server"),
 	}, func(_ context.Context, _ *mcp.CallToolRequest, in ops.McpProposalInput) (*mcp.CallToolResult, any, error) {
-		return orgAnswer(ops.ProposeMcp(projectID, rt.ProjectName, uuid.NewString, in))
+		installed, _ := mate.RunningVersion()
+		return orgAnswer(ops.ProposeMcp(projectID, rt.ProjectName, uuid.NewString, mate.CarriesMcpWake(installed), in))
 	})
 }
