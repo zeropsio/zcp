@@ -90,7 +90,7 @@ type WorkflowInput struct {
 	// Shoot is the pages of the Draft describe-change pictures itself
 	// (hq_change_shoot.go).
 	// Handover and Builds are describe-change's handover (hq.ChangeEdit).
-	Handover FlexBool    `json:"handover,omitempty" jsonschema:"For describe-change: true hands the Draft over at the heads your copies stand on, once the requested work is committed and pushed; then Mate offers Accept. Without it the description is a working note and the Draft stays working."`
+	Handover FlexBool    `json:"handover,omitempty" jsonschema:"For describe-change: true hands the Draft over at the heads your copies stand on, once the requested work is committed and pushed; then Mate offers it to the person. Without it the description is a working note and the Draft stays working."`
 	Builds   string      `json:"builds,omitempty"   jsonschema:"For describe-change with handover=true: \"changed\" when this work changed how a part builds or boots (a dependency or lockfile, a build or start command, zerops.yaml, .deployignore, the dev-server declaration); Mate then builds it once."`
 	Shoot    []DraftShot `json:"shoot,omitempty"    jsonschema:"For describe-change: pages of the Draft for zcp to picture with its own browser where the Draft's copy serves it, at most 4, each {path, caption}; each picture is appended to the description as ![caption](shot-N). A page that does not answer refuses the describe, naming it and why."`
 

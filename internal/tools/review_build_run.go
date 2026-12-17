@@ -85,6 +85,28 @@ func (p *previewReport) step(ctx context.Context, part, phase, state string) err
 	return p.send(ctx, *next)
 }
 
+// checkStep reports a declared check's step (previewNextCheck).
+func (p *previewReport) checkStep(ctx context.Context, part, name, state string) error {
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("advance Preview check: %w", err)
+	}
+	next := p.last
+	next.Sequence++
+	reported := previewNextCheck(p.last, next, hq.PreviewBuildStep{Part: part, Phase: hq.PreviewPhaseCheck, Name: name, State: state})
+	if reported == nil {
+		return nil
+	}
+	return p.send(ctx, *reported)
+}
+
+// checkDone is whether part's check name already ended in this take: a
+// resumed run reruns only a check whose end was never reported.
+func (p *previewReport) checkDone(part, name string) bool {
+	return slices.ContainsFunc(p.last.Steps, func(s hq.PreviewBuildStep) bool {
+		return s.Part == part && s.Phase == hq.PreviewPhaseCheck && s.Name == name && s.State != previewStarted
+	})
+}
+
 func (p *previewReport) phase(part string) string {
 	if index := previewLastStep(p.last.Steps, part); index >= 0 {
 		return p.last.Steps[index].Phase
@@ -278,6 +300,14 @@ func (r *previewRun) run(ctx context.Context, bindings []previewBinding, result 
 			// names no built tree and leaves the change's other previews.
 			if result.Outcome == hq.PreviewBuildPassed && r.work.build.Origin == hq.PreviewBuildDescribe {
 				break
+			}
+			if result.Outcome == hq.PreviewBuildPassed && r.work.build.Origin == hq.PreviewBuildAccept {
+				if err := r.runChecks(ctx, parts, result); err != nil {
+					return err
+				}
+				if result.Outcome != hq.PreviewBuildPassed {
+					break
+				}
 			}
 			if result.Outcome == hq.PreviewBuildPassed {
 				if !r.builtTrees(ctx, result.Repos) {

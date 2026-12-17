@@ -746,7 +746,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 // workingNoteWords is describe-change's answer to a working note on the
 // Draft name: saved, and nothing offered until the handover.
 func workingNoteWords(name string, workcopy descriptionCopy) string {
-	words := fmt.Sprintf("Working note saved on %s at %s. The Draft stays working and offers no Accept: the person sees your running copy.", name, workflow.ShortEditHead(workcopy.head))
+	words := fmt.Sprintf("Working note saved on %s at %s. The Draft stays working: the person sees your running copy, and nothing is offered to take until the handover.", name, workflow.ShortEditHead(workcopy.head))
 	if workcopy.dirty {
 		words += fmt.Sprintf(" %s holds uncommitted work.", workcopy.name)
 	}

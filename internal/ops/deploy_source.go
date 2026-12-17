@@ -45,6 +45,9 @@ type CommitSource struct {
 	// DevServersJSON is the commit's optional .zcp/dev-servers.json, read
 	// from the same tree as ZeropsYaml and before .deployignore.
 	DevServersJSON string
+	// ChecksJSON is the commit's optional .zcp/checks.json (ParseChecks),
+	// read from the same tree.
+	ChecksJSON string
 	// Tree is the Git tree before .deployignore and setup adjustments.
 	Tree string
 }
@@ -235,6 +238,10 @@ func (g sourceGit) openMerge(ctx context.Context, repoURL, main, head string) (C
 	if err != nil {
 		return CommitSource{}, err
 	}
+	checks, err := g.optionalBlob(ctx, tree, ChecksPath)
+	if err != nil {
+		return CommitSource{}, err
+	}
 	empty := filepath.Join(g.dir, "no-worktree")
 	if err := os.Mkdir(empty, 0o700); err != nil {
 		return CommitSource{}, fmt.Errorf("review source worktree: %w", err)
@@ -247,7 +254,7 @@ func (g sourceGit) openMerge(ctx context.Context, repoURL, main, head string) (C
 	if err != nil {
 		return CommitSource{}, err
 	}
-	return CommitSource{Archive: archive, ZeropsYaml: yaml, DevServersJSON: devServers, Tree: tree}, nil
+	return CommitSource{Archive: archive, ZeropsYaml: yaml, DevServersJSON: devServers, ChecksJSON: checks, Tree: tree}, nil
 }
 
 // removeLeftScratches removes the scratch directories of deploy sources
@@ -306,6 +313,10 @@ func (g sourceGit) open(ctx context.Context, repoURL, commit string) (CommitSour
 	if err != nil {
 		return CommitSource{}, err
 	}
+	checks, err := g.optionalBlob(ctx, commit, ChecksPath)
+	if err != nil {
+		return CommitSource{}, err
+	}
 	empty := filepath.Join(g.dir, "no-worktree")
 	if err := os.Mkdir(empty, 0o700); err != nil {
 		return CommitSource{}, &deployError{class: platform.ClassFailed, step: "deploy source", err: err}
@@ -318,7 +329,7 @@ func (g sourceGit) open(ctx context.Context, repoURL, commit string) (CommitSour
 	if err != nil {
 		return CommitSource{}, err
 	}
-	return CommitSource{Archive: archive, ZeropsYaml: yaml, DevServersJSON: devServers}, nil
+	return CommitSource{Archive: archive, ZeropsYaml: yaml, DevServersJSON: devServers, ChecksJSON: checks}, nil
 }
 
 // optionalBlob reads name from commit without making its absence an error.

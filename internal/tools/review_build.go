@@ -85,6 +85,9 @@ func previewNextReport(last hq.PreviewBuildProgress, observed previewObservation
 	}
 
 	step := observed.step
+	if step.Phase == hq.PreviewPhaseCheck {
+		return previewNextCheck(last, next, step), hq.PreviewBuildBuilding
+	}
 	if step.Part == "" || previewPhaseOrder(step.Phase) == 0 {
 		return nil, hq.PreviewBuildBuilding
 	}
@@ -109,9 +112,36 @@ func previewNextReport(last hq.PreviewBuildProgress, observed previewObservation
 	return &next, hq.PreviewBuildBuilding
 }
 
+// previewNextCheck is next with a declared check's step: one starts once,
+// after its part's last phase passed, and ends passed or failed once.
+func previewNextCheck(last hq.PreviewBuildProgress, next hq.PreviewBuildProgress, step hq.PreviewBuildStep) *hq.PreviewBuildProgress {
+	if step.Part == "" || step.Name == "" {
+		return nil
+	}
+	index := slices.IndexFunc(last.Steps, func(s hq.PreviewBuildStep) bool {
+		return s.Part == step.Part && s.Phase == hq.PreviewPhaseCheck && s.Name == step.Name
+	})
+	if step.State == previewStarted {
+		if index >= 0 {
+			return nil
+		}
+		next.Steps = append(slices.Clone(last.Steps), step)
+	} else {
+		if index < 0 || last.Steps[index].State != previewStarted || (step.State != previewPassed && step.State != reviewOutcomeFailed) {
+			return nil
+		}
+		next.Steps = slices.Clone(last.Steps)
+		next.Steps[index] = step
+	}
+	next.Wait, next.RetryAt = "", ""
+	return &next
+}
+
+// previewLastStep is the index of part's last build, deploy or health step;
+// a declared check's step is no phase of the part's own.
 func previewLastStep(steps []hq.PreviewBuildStep, part string) int {
 	for i := len(steps) - 1; i >= 0; i-- {
-		if steps[i].Part == part {
+		if steps[i].Part == part && steps[i].Phase != hq.PreviewPhaseCheck {
 			return i
 		}
 	}

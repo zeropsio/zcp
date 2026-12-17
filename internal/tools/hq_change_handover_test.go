@@ -84,7 +84,7 @@ func refusalCode(t *testing.T, body string) string {
 func TestDescribeChange_HCWorkNote_KeepsTheDraftWorking(t *testing.T) {
 	t.Parallel()
 	rig := newHandoverRig(t, func(*http.Request) (*http.Response, error) {
-		return previewTestAnswer(hqtest.Change(t, "edit.described")), nil
+		return previewTestAnswer(hqtest.Change(t, "edit.working")), nil
 	})
 	body, failed := rig.call(t, map[string]any{"action": "describe-change", "service": "apidev", "branch": "feature", "description": "Adds the item count."})
 	edits, _ := rig.written()
@@ -103,19 +103,16 @@ func TestDescribeChange_HCWorkNote_KeepsTheDraftWorking(t *testing.T) {
 func TestDescribeChange_HCHandover_SendsTheHeadsAndReadsTheAcknowledgement(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name, builds, answer, want, code string
+		name, builds, recording, want, code string
 	}{
-		{name: "code only", answer: "pending", want: "pending"},
-		{name: "builds changed", builds: "changed", answer: "queued", want: "queued"},
-		{name: "unacknowledged", code: platform.ErrAPIError},
+		{name: "code only", recording: "edit.handover", want: "pending"},
+		{name: "builds changed", builds: "changed", recording: "edit.handover-builds", want: "queued"},
+		{name: "unacknowledged", recording: "edit.working", code: platform.ErrAPIError},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			rig := newHandoverRig(t, func(*http.Request) (*http.Response, error) {
-				if tc.answer == "" {
-					return previewTestAnswer(hqtest.Change(t, "edit.described")), nil
-				}
-				return previewTestAnswer(strings.Replace(handedOverAnswer(t), `"buildCheck":"pending"`, `"buildCheck":"`+tc.answer+`"`, 1)), nil
+				return previewTestAnswer(hqtest.Change(t, tc.recording)), nil
 			})
 			input := map[string]any{"action": "describe-change", "service": "apidev", "branch": "feature", "description": "Adds the item count.", "handover": true}
 			if tc.builds != "" {
@@ -189,11 +186,12 @@ func TestDescribeChange_HCHandoverArgs_RefusesBuildsOutsideAHandover(t *testing.
 func TestRetryBuild_HCRetryBuild_AsksHQForANewBuildOfTheHandedOverRevision(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name, reason, want string
+		name, recording, want string
+		status                int
 	}{
-		{name: "queued", want: "is queued"},
-		{name: "build open", reason: "build_open", want: "already running"},
-		{name: "not ready", reason: "revision_not_ready", want: "hand over again"},
+		{name: "queued", recording: "retry-build.queued", want: "is queued"},
+		{name: "build open", recording: "retry-build.build-open", status: http.StatusConflict, want: "already running"},
+		{name: "not ready", recording: "retry-build.not-ready", status: http.StatusConflict, want: "hand over again"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -201,10 +199,10 @@ func TestRetryBuild_HCRetryBuild_AsksHQForANewBuildOfTheHandedOverRevision(t *te
 				if req.Method+" "+req.URL.Path != "POST /api/mate/changes/7/retry-build" {
 					return nil, fmt.Errorf("unexpected %s %s", req.Method, req.URL.Path)
 				}
-				if tc.reason != "" {
-					return previewTestRefusal(http.StatusConflict, `{"code":"conflict","reason":"`+tc.reason+`"}`), nil
+				if tc.status != 0 {
+					return previewTestRefusal(tc.status, hqtest.Change(t, tc.recording)), nil
 				}
-				return previewTestAnswer(`{"buildId":"b-9","state":"queued"}`), nil
+				return previewTestAnswer(hqtest.Change(t, tc.recording)), nil
 			})
 			body, failed := rig.call(t, map[string]any{"action": "retry-build", "service": "apidev", "branch": "feature"})
 			_, posts := rig.written()
@@ -212,8 +210,8 @@ func TestRetryBuild_HCRetryBuild_AsksHQForANewBuildOfTheHandedOverRevision(t *te
 			if err := json.Unmarshal([]byte(body), &answer); err != nil || failed || len(posts) != 1 || answer.PullRequest != 7 || !strings.Contains(answer.Message, tc.want) {
 				t.Fatalf("retry-build = %s (posts %v), want #7 saying %q", body, posts, tc.want)
 			}
-			if tc.reason == "" && answer.BuildID != "b-9" {
-				t.Errorf("retry-build build = %q, want b-9", answer.BuildID)
+			if tc.status == 0 && answer.BuildID != "build-8" {
+				t.Errorf("retry-build build = %q, want build-8", answer.BuildID)
 			}
 			t.Logf("retry-build %s: %s", tc.name, answer.Message)
 		})

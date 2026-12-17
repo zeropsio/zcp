@@ -114,7 +114,7 @@ func TestDescribe_HCShoot_PicturesTheNamedPagesWhereTheDraftRuns(t *testing.T) {
 					if err := json.NewDecoder(req.Body).Decode(&edit); err != nil {
 						return nil, fmt.Errorf("decode description: %w", err)
 					}
-					answer := previewTestAnswer(hqtest.Change(t, "edit.described"))
+					answer := previewTestAnswer(hqtest.Change(t, "edit.working"))
 					return answer, nil
 				}
 				t.Errorf("unexpected %s %s", req.Method, req.URL.Path)
@@ -222,7 +222,7 @@ func TestDescribe_HCShootPushed_ADevServiceAtTheDraftsPushedHeadServesItOnAnyBra
 					if err := json.NewDecoder(req.Body).Decode(&edit); err != nil {
 						return nil, fmt.Errorf("decode description: %w", err)
 					}
-					answer := previewTestAnswer(hqtest.Change(t, "edit.described"))
+					answer := previewTestAnswer(hqtest.Change(t, "edit.working"))
 					return answer, nil
 				}
 				t.Errorf("unexpected %s %s", req.Method, req.URL.Path)

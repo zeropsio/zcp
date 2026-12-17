@@ -20,7 +20,7 @@ import (
 // witness: cmd/zcp/mate.go | mateCapabilityPreviews, mateCapabilityPreviewsWake, mateCapabilityChangeNumbers, → mateCapabilityPreviews, mateCapabilityChangeNumbers,
 // witness: cmd/zcp/mate.go | mateCapabilityChangeRepos, mateCapabilityChangeNext, → mateCapabilityChangeNext,
 // witness: cmd/zcp/mate.go | mateCapabilityChangeNext, mateCapabilityPoolsSleep, → mateCapabilityChangeNext,
-// witness: cmd/zcp/mate.go | mateCapabilityPoolsSleep, mateCapabilityPreviewsCheck} → mateCapabilityPoolsSleep}
+// witness: cmd/zcp/mate.go | mateCapabilityPoolsSleep, mateCapabilityPreviewsCheck, → mateCapabilityPoolsSleep,
 func TestMateStatus_GLPreviews_AdvertisesPreviews(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -60,6 +60,17 @@ func TestMateStatus_GLChangeNext_AdvertisesThatItReadsHQsNextMove(t *testing.T) 
 		capabilities := readMateStatus("v9.400.0", true).Capabilities
 		if !slices.Contains(capabilities, "change-repos") || !slices.Contains(capabilities, "change-next") {
 			t.Errorf("capabilities = %v, want change-repos and change-next", capabilities)
+		}
+	})
+}
+
+// witness: cmd/zcp/mate.go | mateCapabilityPreviewsCheck, mateCapabilityPreviewsHandover} → mateCapabilityPreviewsCheck}
+func TestMateStatus_GLHandover_AdvertisesHandoverAndDeclaredChecks(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		capabilities := readMateStatus("v9.400.0", true).Capabilities
+		if !slices.Contains(capabilities, "previews-handover") || !slices.Contains(capabilities, "previews-check") {
+			t.Errorf("capabilities = %v, want previews-check and previews-handover", capabilities)
 		}
 	})
 }

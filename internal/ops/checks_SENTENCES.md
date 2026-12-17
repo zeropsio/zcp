@@ -1,0 +1,6 @@
+# Declared checks (`checks.go`, `check_run.go`)
+
+- CK-PARSE — A repository's `.zcp/checks.json` declares at most 8 checks, each a unique name of up to 40 characters, a dev pool by its service name, one shell line and a cwd inside the checkout, each run within 30 to 1800 seconds (600 unless stated); an absent file declares none, and any other file is refused with the reason the build's first check step shows. Breaks: an Accept runs a declaration the person never meant, or passes with a broken one unnoticed.
+- CK-OWNCONTAINER — A check runs in a free container of its pool taken for it alone: the checkout is the build's head joined with the main it took, the command runs in its cwd within its timeout, and the container goes back reset whatever happened, recorded in no lease. Breaks: a check runs in the Draft's own copy and changes it, or a pool keeps a container no one holds.
+- CK-VERDICT — A check passes on exit 0; it fails with its output's last line (at most 300 characters) as the reason, or "timed out after N s" when its timeout stopped it, and keeps the end of its output. Breaks: a red Accept says nothing the person can act on, or a hung check holds the build.
+- CK-NOCONTAINER — A pool with no free container answers ErrNoCheckContainer and gives nothing back. Breaks: the build fails a check that never ran, or releases a container it never took.

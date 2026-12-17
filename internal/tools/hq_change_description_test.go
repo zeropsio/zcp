@@ -823,7 +823,7 @@ func TestDescribeChange_HCRepairHead_DescribesOnlyTheRequestedPushedRepair(t *te
 					}
 					// The dev service can switch to other work once HQ has saved the words.
 					branch = "next-work"
-					return previewTestAnswer(handedOverAnswer(t)), nil
+					return previewTestAnswer(hqtest.Change(t, "edit.handover")), nil
 				case "GET /api/mate/changes":
 					return previewTestAnswer(`{"change":` + ready + `}`), nil
 				default:
@@ -1008,12 +1008,4 @@ func TestHandover_HCSetupHandover_ASetupChangeTakesNoHandover(t *testing.T) {
 			}
 		})
 	}
-}
-
-// handedOverAnswer is HQ's answer to a handover: the recorded described
-// change with its acknowledgement.
-func handedOverAnswer(t *testing.T) string {
-	t.Helper()
-	return strings.TrimSuffix(hqtest.Change(t, "edit.described"), "}") +
-		`,"handover":{"heads":{"code":"` + hqtest.PreviewHead + `"},"at":"2026-11-28T12:00:00Z","buildCheck":"pending"}}`
 }

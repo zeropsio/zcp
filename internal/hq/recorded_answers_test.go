@@ -69,8 +69,10 @@ func reader(file, name string, status int) any {
 		return &MateChange{}
 	case strings.HasPrefix(name, "state.previewBuild."):
 		return &PreviewBuild{}
-	case strings.HasPrefix(name, "take."), strings.HasPrefix(name, "finish."):
+	case strings.HasPrefix(name, "take."), strings.HasPrefix(name, "finish."), strings.HasPrefix(name, "retry-build."):
 		return &PreviewBuildReceipt{}
+	case strings.HasPrefix(name, "progress."):
+		return &PreviewBuildProgressReceipt{}
 	}
 	return nil
 }

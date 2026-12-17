@@ -142,7 +142,86 @@
         "change": null
       }
     },
-    "edit.described": {
+    "edit.working": {
+      "route": "PATCH /api/mate/changes/{n}",
+      "status": 200,
+      "body": {
+        "standing": {
+          "draft": {
+            "kind": "working"
+          },
+          "change": null
+        },
+        "may": [],
+        "asks": false,
+        "next": {
+          "who": "mate",
+          "move": "describe"
+        },
+        "open": null,
+        "authorUserId": "alice",
+        "revision": {
+          "heads": {
+            "code": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "text": "43f704a844e4667cc290292fb5165e0c19299e3baf12b20d4f3863705c0a6491",
+          "state": "working",
+          "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "versions": [],
+        "appId": "app",
+        "number": 7,
+        "mateProjectId": "project",
+        "branch": "feature",
+        "title": "Work",
+        "body": "",
+        "state": "open",
+        "openedAt": "2026-11-28T12:00:00Z",
+        "mergedAt": null,
+        "closedAt": null,
+        "updatedAt": "2026-11-28T12:00:00Z",
+        "ready": false,
+        "comments": 0,
+        "repos": [
+          {
+            "repo": "code",
+            "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "mergedSha": null,
+            "landedHead": null,
+            "mergeability": "unknown",
+            "behind": false,
+            "mergeRoute": {
+              "via": "hq"
+            }
+          }
+        ],
+        "repo": "code",
+        "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "mergedSha": null,
+        "landedHead": null,
+        "mergeability": "unknown",
+        "behind": false,
+        "mergeRoute": {
+          "via": "hq"
+        }
+      }
+    },
+    "retry-build.not-ready": {
+      "route": "POST /api/mate/changes/{n}/retry-build",
+      "status": 409,
+      "body": {
+        "code": "conflict",
+        "reason": "revision_not_ready"
+      }
+    },
+    "edit.handover-invalid": {
+      "route": "PATCH /api/mate/changes/{n}",
+      "status": 400,
+      "body": {
+        "code": "invalid"
+      }
+    },
+    "edit.handover": {
       "route": "PATCH /api/mate/changes/{n}",
       "status": 200,
       "body": {
@@ -198,6 +277,13 @@
             }
           }
         ],
+        "handover": {
+          "heads": {
+            "code": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "at": "2026-11-28T12:00:00Z",
+          "buildCheck": "pending"
+        },
         "repo": "code",
         "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "mergedSha": null,
@@ -1025,6 +1111,132 @@
       "title": "Both",
       "updatedAt": "2026-11-28T12:00:00Z"
     },
+    "edit.handover-builds": {
+      "route": "PATCH /api/mate/changes/{n}",
+      "status": 200,
+      "body": {
+        "standing": {
+          "draft": {
+            "kind": "checking",
+            "reason": "waiting",
+            "wait": "offline"
+          },
+          "change": null
+        },
+        "may": [],
+        "asks": false,
+        "next": {
+          "who": null,
+          "move": "wait-mate"
+        },
+        "open": null,
+        "authorUserId": "alice",
+        "revision": {
+          "heads": {
+            "code": "7777777777777777777777777777777777777777",
+            "web": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+          },
+          "text": "e0bcae229f6f8e3785ab536ae7c71fb6992b0fbc88d4d4590b8a523550333aff",
+          "state": "ready"
+        },
+        "versions": [],
+        "previewBuild": {
+          "id": "build-7",
+          "number": 9,
+          "repos": [
+            {
+              "repo": "code",
+              "head": "7777777777777777777777777777777777777777"
+            },
+            {
+              "repo": "web",
+              "head": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+            }
+          ],
+          "origin": "describe",
+          "state": "queued",
+          "at": "2026-11-28T12:00:00Z"
+        },
+        "appId": "app",
+        "number": 9,
+        "mateProjectId": "project",
+        "branch": "both",
+        "title": "Both",
+        "body": "Across both, with bob's",
+        "state": "open",
+        "openedAt": "2026-11-28T12:00:00Z",
+        "mergedAt": null,
+        "closedAt": null,
+        "updatedAt": "2026-11-28T12:00:00Z",
+        "ready": true,
+        "comments": 0,
+        "repos": [
+          {
+            "repo": "code",
+            "head": "7777777777777777777777777777777777777777",
+            "mergedSha": null,
+            "landedHead": null,
+            "mergeability": "unknown",
+            "behind": false,
+            "mergeRoute": {
+              "via": "hq"
+            }
+          },
+          {
+            "repo": "web",
+            "head": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "mergedSha": null,
+            "landedHead": null,
+            "mergeability": "unknown",
+            "behind": false,
+            "mergeRoute": {
+              "via": "hq"
+            }
+          }
+        ],
+        "handover": {
+          "heads": {
+            "code": "7777777777777777777777777777777777777777",
+            "web": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+          },
+          "at": "2026-11-28T12:00:00Z",
+          "buildCheck": "queued"
+        }
+      }
+    },
+    "retry-build.build-open": {
+      "route": "POST /api/mate/changes/{n}/retry-build",
+      "status": 409,
+      "body": {
+        "code": "conflict",
+        "reason": "build_open"
+      }
+    },
+    "progress.check": {
+      "route": "POST /api/mate/preview-builds/{buildId}/progress",
+      "status": 200,
+      "body": {
+        "buildId": "build-7",
+        "state": "building",
+        "sequence": 1
+      }
+    },
+    "finish.failed-check": {
+      "route": "POST /api/mate/preview-builds/{buildId}/finish",
+      "status": 200,
+      "body": {
+        "buildId": "build-7",
+        "state": "failed"
+      }
+    },
+    "retry-build.queued": {
+      "route": "POST /api/mate/changes/{n}/retry-build",
+      "status": 200,
+      "body": {
+        "buildId": "build-8",
+        "state": "queued"
+      }
+    },
     "state.change.pushed-by-person.described": {
       "asks": false,
       "authorUserId": "alice",
@@ -1037,6 +1249,23 @@
         "move": "accept"
       },
       "number": 9,
+      "previewBuild": {
+        "id": "build-8",
+        "number": 9,
+        "repos": [
+          {
+            "repo": "code",
+            "head": "7777777777777777777777777777777777777777"
+          },
+          {
+            "repo": "web",
+            "head": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+          }
+        ],
+        "origin": "describe",
+        "state": "void",
+        "at": "2026-11-28T12:00:00Z"
+      },
       "previews": "stop",
       "ready": true,
       "repos": [
@@ -1242,6 +1471,13 @@
             }
           }
         ],
+        "handover": {
+          "heads": {
+            "group": "8888888888888888888888888888888888888888"
+          },
+          "at": "2026-11-28T12:00:00Z",
+          "buildCheck": "pending"
+        },
         "repo": "group",
         "head": "8888888888888888888888888888888888888888",
         "mergedSha": null,
