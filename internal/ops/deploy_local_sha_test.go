@@ -58,7 +58,7 @@ func TestDeployLocal_WithSHA_ResolvesExtractsAndPassesVersionName(t *testing.T) 
 		})
 	var extractedDir string
 	var zeropsYamlPresentDuringPush bool
-	mr := &mockRunner{runResults: []runResult{{}, {}}}
+	mr := &mockRunner{runResults: []runResult{{}}}
 	mr.onRun = func(name string, args []string) {
 		if name == "zcli" && len(args) > 0 && args[0] == "push" {
 			for i, a := range args {
@@ -83,7 +83,7 @@ func TestDeployLocal_WithSHA_ResolvesExtractsAndPassesVersionName(t *testing.T) 
 		t.Errorf("result.SHA = %q, want %q", result.SHA, sha)
 	}
 
-	pushArgs := strings.Join(mr.runCalls[1].args, " ")
+	pushArgs := strings.Join(mr.runCalls[0].args, " ")
 	// The commit is the checked-out branch's tip: named by the branch.
 	if !strings.Contains(pushArgs, "--version-name main "+sha[:7]) {
 		t.Errorf("push args should contain --version-name main %s, got: %s", sha[:7], pushArgs)
@@ -154,7 +154,7 @@ func TestDeployLocal_VersionNameFromHead(t *testing.T) {
 		WithServices([]platform.ServiceStack{
 			{ID: "svc-1", Name: "appstage", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
 		})
-	mr := &mockRunner{runResults: []runResult{{}, {}}}
+	mr := &mockRunner{runResults: []runResult{{}}}
 	restore := OverrideRunnerForTest(mr)
 	defer restore()
 
@@ -173,10 +173,10 @@ func TestDeployLocal_VersionNameFromHead(t *testing.T) {
 	if result.VersionName != want {
 		t.Errorf("result.VersionName = %q, want %q (branch and short sha, clean — no -dirty suffix)", result.VersionName, want)
 	}
-	if len(mr.runCalls) != 2 {
-		t.Fatalf("zcli calls = %d, want 2 (login, push)", len(mr.runCalls))
+	if len(mr.runCalls) != 1 {
+		t.Fatalf("zcli calls = %d, want 1 (push)", len(mr.runCalls))
 	}
-	pushArgs := strings.Join(mr.runCalls[1].args, " ")
+	pushArgs := strings.Join(mr.runCalls[0].args, " ")
 	if !strings.Contains(pushArgs, "--version-name "+want) {
 		t.Errorf("push args should carry --version-name %s for a clean working-tree deploy, got: %s", want, pushArgs)
 	}
@@ -200,7 +200,7 @@ func TestDeployLocal_NoSHA_SourceHasDirtyRepo_RecordsDirty(t *testing.T) {
 		WithServices([]platform.ServiceStack{
 			{ID: "svc-1", Name: "appstage", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
 		})
-	mr := &mockRunner{runResults: []runResult{{}, {}}}
+	mr := &mockRunner{runResults: []runResult{{}}}
 	restore := OverrideRunnerForTest(mr)
 	defer restore()
 
@@ -219,7 +219,7 @@ func TestDeployLocal_NoSHA_SourceHasDirtyRepo_RecordsDirty(t *testing.T) {
 	if result.VersionName != want {
 		t.Errorf("result.VersionName = %q, want %q (GF-10 dirty suffix)", result.VersionName, want)
 	}
-	pushArgs := strings.Join(mr.runCalls[1].args, " ")
+	pushArgs := strings.Join(mr.runCalls[0].args, " ")
 	if !strings.Contains(pushArgs, "--version-name "+want) {
 		t.Errorf("push args should carry --version-name %s, got: %s", want, pushArgs)
 	}

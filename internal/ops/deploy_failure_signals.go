@@ -812,7 +812,7 @@ func transportZCLIUnknownRuntime(match string) *topology.DeployFailureClassifica
 func transportZCLIAuth(_ string) *topology.DeployFailureClassification {
 	return &topology.DeployFailureClassification{
 		Category:        topology.FailureClassCredential,
-		LikelyCause:     "zcli login token rejected.",
+		LikelyCause:     "Zerops rejected the key that zcli push used.",
 		SuggestedAction: "Generate a new access token in the Zerops GUI (Settings → Access Tokens Management) with Custom access per project, this one project at Full access. Replace ZCP_API_KEY where it is set, then restart ZCP.",
 		Signals:         []string{"transport:zcli-auth-failed"},
 	}

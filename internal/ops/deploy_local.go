@@ -18,7 +18,8 @@ import (
 // commandRunner abstracts command execution for testability.
 type commandRunner interface {
 	LookPath(file string) (string, error)
-	Run(ctx context.Context, name string, args ...string) (stdout, stderr string, err error)
+	// Run starts the command with env added to this process's environment.
+	Run(ctx context.Context, env []string, name string, args ...string) (stdout, stderr string, err error)
 }
 
 // execRunner is the production implementation using os/exec.
@@ -26,8 +27,9 @@ type execRunner struct{}
 
 func (execRunner) LookPath(file string) (string, error) { return exec.LookPath(file) }
 
-func (execRunner) Run(ctx context.Context, name string, args ...string) (string, string, error) {
+func (execRunner) Run(ctx context.Context, env []string, name string, args ...string) (string, string, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Env = append(os.Environ(), env...)
 	var out, errBuf bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &errBuf
@@ -244,13 +246,7 @@ func DeployLocalFromListing(
 		return nil, fmt.Errorf("deploy %s: %w", targetService, err)
 	}
 
-	// 5. Login.
-	stdout, stderr, err := runner.Run(ctx, "zcli", "login", "--", authInfo.Key())
-	if err != nil {
-		return nil, zcliFailure("zcli login", stdout, stderr, err)
-	}
-
-	// 6. Push with explicit --service-id + --project-id → non-interactive (no TTY needed).
+	// 5. Push with explicit --service-id + --project-id → non-interactive (no TTY needed).
 	// zcli blocks until build+deploy completes, then pollDeployBuild confirms via API.
 	args := []string{
 		"push",
@@ -278,7 +274,12 @@ func DeployLocalFromListing(
 	if versionName != "" {
 		args = append(args, "--version-name", versionName)
 	}
-	stdout, stderr, err = runner.Run(ctx, "zcli", args...)
+	zcliEnv, removeZcliData, err := isolatedZcliEnv(authInfo.Key())
+	if err != nil {
+		return nil, err
+	}
+	defer removeZcliData()
+	stdout, stderr, err := runner.Run(ctx, zcliEnv, "zcli", args...)
 	if err != nil {
 		return nil, zcliFailure("zcli push", stdout, stderr, err)
 	}
@@ -286,6 +287,19 @@ func DeployLocalFromListing(
 	result := localTriggeredResult(target, targetService, sha, resolvedSHA, versionName, dirty, warnings)
 	result.buildFrom = buildFrom
 	return result, nil
+}
+
+// isolatedZcliEnv gives one zcli run zcp's key and a data file of its own.
+// The run neither uses nor changes the login and region that the person has in zcli.
+func isolatedZcliEnv(key string) (env []string, cleanup func(), err error) {
+	dir, err := os.MkdirTemp("", "zcp-zcli-")
+	if err != nil {
+		return nil, nil, fmt.Errorf("create zcli data dir: %w", err)
+	}
+	return []string{
+		"ZEROPS_TOKEN=" + key,
+		"ZEROPS_CLI_DATA_FILE_PATH=" + filepath.Join(dir, "cli.data"),
+	}, func() { _ = os.RemoveAll(dir) }, nil
 }
 
 // zcliFailure is a local zcli run that failed, in zcli's own words: the exit

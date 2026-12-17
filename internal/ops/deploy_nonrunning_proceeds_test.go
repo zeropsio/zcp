@@ -28,7 +28,7 @@ func TestDeployLocal_FailedTargetProceeds(t *testing.T) {
 			},
 		})
 
-	mr := &mockRunner{runResults: []runResult{{}, {}}}
+	mr := &mockRunner{runResults: []runResult{{}}}
 	restore := OverrideRunnerForTest(mr)
 	defer restore()
 
@@ -56,7 +56,7 @@ func TestDeployLocal_ReadyToDeployFreshProceeds(t *testing.T) {
 			},
 		})
 
-	mr := &mockRunner{runResults: []runResult{{}, {}}}
+	mr := &mockRunner{runResults: []runResult{{}}}
 	restore := OverrideRunnerForTest(mr)
 	defer restore()
 
@@ -91,7 +91,7 @@ func TestDeployLocal_ReadyToDeployAfterFailureProceeds(t *testing.T) {
 			{ID: "av-1", ServiceStackID: "svc-1", Status: platform.BuildStatusBuildFailed, Created: "2026-05-05T10:00:00Z"},
 		})
 
-	mr := &mockRunner{runResults: []runResult{{}, {}}}
+	mr := &mockRunner{runResults: []runResult{{}}}
 	restore := OverrideRunnerForTest(mr)
 	defer restore()
 

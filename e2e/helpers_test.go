@@ -241,17 +241,6 @@ func cleanupServices(ctx context.Context, client platform.Client, projectID stri
 	}
 }
 
-// zcliLogin logs zcli in with the given token.
-func zcliLogin(t *testing.T, token string) {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	out, err := exec.CommandContext(ctx, "zcli", "login", token).CombinedOutput()
-	if err != nil {
-		t.Fatalf("zcli login failed: %s (%v)", string(out), err)
-	}
-}
-
 // createMinimalApp creates a temp directory with a minimal Node.js app and zerops.yml.
 // Returns the temp directory path.
 func createMinimalApp(t *testing.T, hostname string) string {

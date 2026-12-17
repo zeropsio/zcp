@@ -75,9 +75,6 @@ func TestE2E_Subdomain(t *testing.T) {
 	suffix := randomSuffix()
 	appHostname := "zcpsub" + suffix
 
-	// Login zcli with the same token.
-	zcliLogin(t, h.authInfo.Key())
-
 	// Create minimal app in temp directory.
 	appDir := createMinimalApp(t, appHostname)
 	t.Logf("Created minimal app in %s", appDir)
