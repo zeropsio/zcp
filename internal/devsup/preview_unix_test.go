@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"net/http"
 	"os"
 	"strconv"
 	"strings"
@@ -261,6 +262,7 @@ func TestForward_AnAcceptErrorNeverEndsTheForward(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	f := &forward{name: "web", view: forwardAll, listenPort: listen, targetPort: target, ln: &acceptFailsOnce{Listener: ln}, seen: &previewSeen{}, cancel: cancel, conns: map[net.Conn]bool{}}
+	f.http = f.newHTTPProxy(ctx)
 	f.wg.Go(func() { f.accept(ctx) })
 	t.Cleanup(f.close)
 
@@ -560,7 +562,7 @@ func askHeld(t *testing.T, port int, page, path string, wait time.Duration) []by
 // request among them, were it relayed — keeps that page's held request
 // waiting, so the page never reloads in a loop; another page's held request,
 // whose address replies, is answered at once.
-// witness: internal/devsup/forward_unix.go | 		if _, held := relayedRequest(head); !held { → 		if _, held := relayedRequest(head); true || !held {
+// witness: internal/devsup/forward_http_unix.go | 	if r.URL.Path == HoldPath { → 	if false {
 func TestPreview_PVPath_AHeldRequestWaitsForItsOwnPageNotAnother(t *testing.T) {
 	t.Parallel()
 	listen := freePort(t)
@@ -575,6 +577,19 @@ func TestPreview_PVPath_AHeldRequestWaitsForItsOwnPageNotAnother(t *testing.T) {
 	}
 	if got := askHeld(t, listen, page, "%2Freport", 3*time.Second); !bytes.HasPrefix(got, []byte("HTTP/1.1 204")) {
 		t.Fatalf("the held request of a page whose address replies got %q, want a 204 that reloads it", got)
+	}
+	// A balancer sends the held request on a connection it kept from an
+	// earlier request: the port answers it there too.
+	k := dialKept(t, listen)
+	if code, _ := k.get("/report"); code != http.StatusNotFound {
+		t.Fatalf("the server's page got %d, want its 404", code)
+	}
+	_ = k.c.SetReadDeadline(time.Now().Add(1500 * time.Millisecond))
+	if _, err := io.WriteString(k.c, "GET "+HoldPath+"?page="+page+"&path=%2Fdashboard HTTP/1.1\r\nHost: x\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := k.r.Peek(1); len(got) > 0 {
+		t.Fatalf("the held request on a kept connection of a page that still drops was answered: %q", got)
 	}
 }
 
@@ -608,10 +623,182 @@ func TestPreview_PVDropped_AStopGivesAPageInFlightTheHoldingPage(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the target never accepted the forward's connection")
 	}
-	eventually(t, "the relay to hold the server's end", func() bool { return previewOpen(seen) == 1 })
+	eventually(t, "the forward to hold the server's end", func() bool { return previewOpen(seen) == 1 && serverEnds(f) == 1 })
 	f.cut()
-	got, _ := io.ReadAll(c)
-	if !bytes.HasPrefix(got, []byte("HTTP/1.1 503")) {
-		t.Fatalf("a request in flight across a stop got %q, want the holding page", got)
+	resp, err := http.ReadResponse(bufio.NewReader(c), nil)
+	if err != nil {
+		t.Fatalf("a request in flight across a stop got no reply (%v), want the holding page", err)
 	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("a request in flight across a stop got %d, want the holding page", resp.StatusCode)
+	}
+}
+
+// httpTarget is a dev server over HTTP: /drop ends its connection without a
+// byte, /stream sends "one" and "two" only once release closes, /ws upgrades
+// and echoes, and any other path names the Host and X-Forwarded-Proto it got.
+func httpTarget(t *testing.T, release <-chan struct{}) int {
+	t.Helper()
+	var lc net.ListenConfig
+	ln, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{ReadHeaderTimeout: 5 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/drop", "/ws":
+			c, _, err := http.NewResponseController(w).Hijack()
+			if err != nil {
+				return
+			}
+			defer c.Close()
+			if r.URL.Path == "/ws" {
+				_, _ = io.WriteString(c, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: test\r\nConnection: Upgrade\r\n\r\n")
+				_, _ = io.Copy(c, c)
+			}
+		case "/stream":
+			_, _ = io.WriteString(w, "one")
+			_ = http.NewResponseController(w).Flush()
+			<-release
+			_, _ = io.WriteString(w, "two")
+		default:
+			_, _ = io.WriteString(w, "host="+r.Host+" proto="+r.Header.Get("X-Forwarded-Proto"))
+		}
+	})}
+	go func() { _ = srv.Serve(ln) }()
+	t.Cleanup(func() { _ = srv.Close() })
+	addr, ok := ln.Addr().(*net.TCPAddr)
+	if !ok {
+		t.Fatalf("listener address %v is not TCP", ln.Addr())
+	}
+	return addr.Port
+}
+
+// keptConn is one client connection to the preview port that sends requests
+// one after another, as a balancer that keeps its connection does.
+type keptConn struct {
+	t *testing.T
+	c net.Conn
+	r *bufio.Reader
+}
+
+func dialKept(t *testing.T, port int) *keptConn {
+	t.Helper()
+	d := net.Dialer{Timeout: time.Second}
+	c, err := d.DialContext(context.Background(), "tcp", "127.0.0.1:"+strconv.Itoa(port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = c.Close() })
+	_ = c.SetDeadline(time.Now().Add(10 * time.Second))
+	return &keptConn{t: t, c: c, r: bufio.NewReader(c)}
+}
+
+// ask sends a GET for path with the header lines given and reads its reply's
+// head.
+func (k *keptConn) ask(path string, header ...string) *http.Response {
+	k.t.Helper()
+	req := append([]string{"GET " + path + " HTTP/1.1", "Host: app.example"}, header...)
+	if _, err := io.WriteString(k.c, strings.Join(req, "\r\n")+"\r\n\r\n"); err != nil {
+		k.t.Fatal(err)
+	}
+	resp, err := http.ReadResponse(k.r, nil)
+	if err != nil {
+		k.t.Fatalf("GET %s on a kept connection: no reply (%v)", path, err)
+	}
+	return resp
+}
+
+// get is ask with the whole reply read: its status and body.
+func (k *keptConn) get(path string, header ...string) (int, string) {
+	k.t.Helper()
+	resp := k.ask(path, header...)
+	defer resp.Body.Close()
+	b, err := io.ReadAll(resp.Body)
+	if err != nil {
+		k.t.Fatal(err)
+	}
+	return resp.StatusCode, string(b)
+}
+
+// TestPreview_PVDropped_ALaterRequestOnAKeptConnectionGetsTheHoldingPage: a
+// balancer keeps its connection to the preview port for request after
+// request; a request the server drops gets the holding page whichever request
+// of the connection it is, and the connection serves the next one.
+// witness: internal/devsup/forward_http_unix.go | 			if r.Context().Err() != nil { → 			if true {
+func TestPreview_PVDropped_ALaterRequestOnAKeptConnectionGetsTheHoldingPage(t *testing.T) {
+	t.Parallel()
+	listen := freePort(t)
+	f, err := openForward("web", listen, httpTarget(t, nil), &previewSeen{}, forwardAll)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(f.close)
+	k := dialKept(t, listen)
+	if code, _ := k.get("/"); code != http.StatusOK {
+		t.Fatalf("the first request got %d, want the server's 200", code)
+	}
+	if code, got := k.get("/drop"); code != http.StatusServiceUnavailable || !strings.Contains(got, "zcp-devsup") {
+		t.Fatalf("a dropped second request got %d %q, want the holding page", code, got)
+	}
+	if code, _ := k.get("/"); code != http.StatusOK {
+		t.Fatalf("the request after the holding page got %d, want the server's 200", code)
+	}
+}
+
+// TestForward_HTTPKeepsTheRequestStreamsAndUpgrades: a request reaches the
+// server with the Host and X-Forwarded headers the balancer sent, a reply
+// streams as the server writes it, and a websocket's upgrade passes and then
+// carries its bytes both ways.
+// witness: internal/devsup/forward_http_unix.go | 			pr.Out.Host = pr.In.Host → 			pr.Out.Host = ""
+func TestForward_HTTPKeepsTheRequestStreamsAndUpgrades(t *testing.T) {
+	t.Parallel()
+	release := make(chan struct{})
+	listen := freePort(t)
+	f, err := openForward("web", listen, httpTarget(t, release), &previewSeen{}, forwardAll)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(f.close)
+	k := dialKept(t, listen)
+	if _, got := k.get("/", "X-Forwarded-Proto: https"); got != "host=app.example proto=https" {
+		t.Fatalf("the server got %q, want the client's Host and X-Forwarded-Proto", got)
+	}
+	resp := k.ask("/stream")
+	defer resp.Body.Close()
+	first := make([]byte, 3)
+	if _, err := io.ReadFull(resp.Body, first); err != nil || string(first) != "one" {
+		t.Fatalf("read %q (%v) before the server finished, want its first write", first, err)
+	}
+	close(release)
+	if rest, _ := io.ReadAll(resp.Body); string(rest) != "two" {
+		t.Fatalf("the rest of the stream is %q, want %q", rest, "two")
+	}
+	ws := dialKept(t, listen)
+	up := ws.ask("/ws", "Connection: Upgrade", "Upgrade: test")
+	defer up.Body.Close()
+	if up.StatusCode != http.StatusSwitchingProtocols {
+		t.Fatalf("the upgrade got %d, want 101", up.StatusCode)
+	}
+	if _, err := io.WriteString(ws.c, "ping"); err != nil {
+		t.Fatal(err)
+	}
+	got := make([]byte, 4)
+	if _, err := io.ReadFull(ws.r, got); err != nil || string(got) != "ping" {
+		t.Fatalf("the upgraded connection echoed %q (%v), want %q", got, err, "ping")
+	}
+}
+
+// serverEnds counts the forward's open connections to the server.
+func serverEnds(f *forward) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := 0
+	for _, server := range f.conns {
+		if server {
+			n++
+		}
+	}
+	return n
 }

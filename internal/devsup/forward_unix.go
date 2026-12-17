@@ -34,12 +34,12 @@ const forwardHalfCloseWait = 30 * time.Second
 // itself, and for writing its answer.
 const forwardRequestWait = 10 * time.Second
 
-// forward is the TCP forward from the preview server's preview port, on every
+// forward is the forward from the preview server's preview port, on every
 // interface, to the port the server listens on at 127.0.0.1. It lives with the
-// supervisor, whatever the server's status: to a running server it is nothing
-// but a byte copy, so any protocol the server speaks (HTTP, a dev server's
-// websocket) passes; otherwise it answers the request itself with the holding
-// page (previewAnswer). A stop of the server cuts its connections. It records
+// supervisor, whatever the server's status: to a running server it forwards
+// an HTTP client a request at a time (forwardRequest), a websocket upgraded,
+// and any other protocol as a byte copy; otherwise it answers the request
+// itself with the holding page (previewAnswer). A stop of the server cuts its connections. It records
 // the connections it takes in the server's previewSeen.
 type forward struct {
 	// name is the server it reaches; view is what to answer for it now and
@@ -52,6 +52,9 @@ type forward struct {
 
 	// cancel ends a dial to the server still under way (shut).
 	cancel context.CancelFunc
+
+	// http forwards a client whose first request is HTTP (forwardRequest).
+	http *httpProxy
 
 	// conns holds every open connection, true for the two ends of a relay
 	// to the server — what a stop of the server cuts.
@@ -110,6 +113,7 @@ func openForward(name string, listenPort, targetPort int, seen *previewSeen, vie
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	f := &forward{name: name, view: view, listenPort: listenPort, targetPort: targetPort, ln: ln, seen: seen, cancel: cancel, conns: map[net.Conn]bool{}}
+	f.http = f.newHTTPProxy(ctx)
 	f.wg.Go(func() { f.accept(ctx) })
 	return f, nil
 }
@@ -178,7 +182,12 @@ func (f *forward) serve(ctx context.Context, client net.Conn) {
 	head, _ := br.Peek(br.Buffered())
 	c := &peekedConn{Conn: client, r: br}
 	if v, _ := f.view(); v.kind == previewForward {
-		if _, held := relayedRequest(head); !held {
+		isHTTP, held := relayedRequest(head)
+		if isHTTP && !held {
+			f.serveHTTP(ctx, c)
+			return
+		}
+		if !isHTTP {
 			d := net.Dialer{Timeout: forwardDialTimeout}
 			server, err := d.DialContext(ctx, "tcp", "127.0.0.1:"+strconv.Itoa(f.targetPort))
 			if err == nil {
@@ -210,13 +219,10 @@ func (p *peekedConn) CloseWrite() error {
 	return nil
 }
 
-// relay copies the bytes between a client and the server until both ends
-// are done; the client counts as seen (previewSeen) meanwhile. A server that
-// ends the connection before its first byte, under a client that sent an
-// HTTP request, never answered it — a dev server that drops its first pages
-// while it compiles, one whose process ended, or one a stop cut — so the
-// client gets the holding page (heldAnswer), which opens the server once it
-// replies, and never an empty end a balancer shows as its own error.
+// relay copies the bytes between a client whose first bytes are not an HTTP
+// request and the server until both ends are done; the client counts as seen
+// (previewSeen) meanwhile. An HTTP client is forwarded a request at a time
+// (forwardRequest).
 func (f *forward) relay(ctx context.Context, client, server net.Conn) {
 	if !f.track(server, false) {
 		_ = server.Close()
@@ -242,32 +248,16 @@ func (f *forward) relay(ctx context.Context, client, server net.Conn) {
 			_ = hc.CloseWrite()
 		}
 	}
-	req := newRequestStart()
 	// cut: the forward closed the server's end (a stop of the server), which
 	// ends the relay at once rather than after forwardHalfCloseWait.
 	cut := make(chan struct{})
 	f.wg.Go(func() {
-		_, _ = io.Copy(server, io.TeeReader(client, req))
-		req.end()
+		_, _ = io.Copy(server, client)
 		halfClose(server)
 		done <- struct{}{}
 	})
 	f.wg.Go(func() {
-		first := make([]byte, 32<<10)
-		n, err := server.Read(first)
-		switch {
-		case n == 0 && err != nil:
-			if req.read(ctx) {
-				_ = client.SetWriteDeadline(time.Now().Add(forwardRequestWait))
-				_ = f.heldAnswer(client)
-			}
-		case n > 0:
-			if _, werr := client.Write(first[:n]); werr == nil {
-				_, err = io.Copy(client, server)
-			}
-		case err == nil:
-			_, err = io.Copy(client, server)
-		}
+		_, err := io.Copy(client, server)
 		if errors.Is(err, net.ErrClosed) {
 			close(cut)
 		}
@@ -289,56 +279,9 @@ func (f *forward) relay(ctx context.Context, client, server net.Conn) {
 	}
 }
 
-// requestStart records the first bytes a client sent through a relay, enough
-// to tell an HTTP request (relayedRequest).
-type requestStart struct {
-	mu    sync.Mutex
-	head  []byte
-	first chan struct{}
-	ended chan struct{}
-	once  sync.Once
-}
-
-// requestHeadLen bounds the bytes requestStart records: a held request's
-// line fits many times over.
+// requestHeadLen bounds the client's first bytes serve reads ahead: a
+// request's line fits many times over.
 const requestHeadLen = 1 << 10
-
-func newRequestStart() *requestStart {
-	return &requestStart{first: make(chan struct{}), ended: make(chan struct{})}
-}
-
-func (r *requestStart) Write(p []byte) (int, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if len(r.head) == 0 && len(p) > 0 {
-		close(r.first)
-	}
-	if room := requestHeadLen - len(r.head); room > 0 {
-		r.head = append(r.head, p[:min(room, len(p))]...)
-	}
-	return len(p), nil
-}
-
-// end says the client's direction ended.
-func (r *requestStart) end() { r.once.Do(func() { close(r.ended) }) }
-
-// read says whether the client's first bytes start an HTTP request
-// (relayedRequest), waiting up to forwardRequestWait for them to come: a
-// server can end the connection before the client's request reached it.
-func (r *requestStart) read(ctx context.Context) bool {
-	wait := time.NewTimer(forwardRequestWait)
-	defer wait.Stop()
-	select {
-	case <-r.first:
-	case <-r.ended:
-	case <-wait.C:
-	case <-ctx.Done():
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	isHTTP, _ := relayedRequest(r.head)
-	return isHTTP
-}
 
 // forwardBodyDrain bounds the request body the preview port reads and drops
 // before it answers a request itself: an answer written over a body left
@@ -479,6 +422,7 @@ func (f *forward) shut() {
 	f.mu.Unlock()
 	f.cancel()
 	_ = f.ln.Close()
+	f.http.shut()
 	for _, c := range conns {
 		_ = c.Close()
 	}
