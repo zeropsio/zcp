@@ -18,6 +18,10 @@ VERSION=2.8.0
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P)
 COMMON=$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir)
 
+# golangci-lint can't read what a Go newer than the one it was built for writes, so every run uses the toolchain of go.mod.
+GOTOOLCHAIN=$(awk '$1 == "toolchain" { print $2 }' "$ROOT/go.mod")
+export GOTOOLCHAIN
+
 pinned() {
 	[ -x "$1" ] && [ "$("$1" version --short 2>/dev/null)" = "$VERSION" ]
 }
