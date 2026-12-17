@@ -169,10 +169,10 @@ func applyChecks(v previewChecks, parts []previewPart, result *hq.PreviewBuildFi
 	case v.err != nil:
 		return v.err
 	case v.failed:
-		part, reason := &parts[v.part], v.reason
+		part := &parts[v.part]
 		if part.result.Outcome != reviewOutcomeFailed {
 			part.state = partFailed
-			part.result.Outcome, part.result.Phase, part.result.Reason = reviewOutcomeFailed, hq.PreviewPhaseCheck, reason
+			part.result.Outcome, part.result.Phase, part.result.Reason = reviewOutcomeFailed, hq.PreviewPhaseCheck, v.reason
 		}
 		result.Outcome = hq.PreviewBuildFailed
 	case v.unavailable != "" && result.Outcome == hq.PreviewBuildPassed:

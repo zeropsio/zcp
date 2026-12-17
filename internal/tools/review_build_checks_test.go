@@ -127,7 +127,7 @@ func TestPreviewBuild_RBChecks_AnAcceptRunsEachDeclaredCheckAsAStep(t *testing.T
 }
 
 // witness: internal/tools/review_build_checks.go | return r.failCheck(ctx, parts, at, check.Name, got.Reason, got.Output) → continue
-// witness: internal/tools/review_build_checks.go | part.result.Outcome, part.result.Phase, part.result.Reason = reviewOutcomeFailed, hq.PreviewPhaseCheck, reason → part.result.Outcome = reviewOutcomeFailed
+// witness: internal/tools/review_build_checks.go | part.result.Outcome, part.result.Phase, part.result.Reason = reviewOutcomeFailed, hq.PreviewPhaseCheck, v.reason → part.result.Outcome = reviewOutcomeFailed
 func TestPreviewBuild_RBCheckFails_AFailedCheckFailsTheBuildWithItsLastLine(t *testing.T) {
 	t.Parallel()
 	rig := newChecksRig(t, twoChecks, func(c ops.Check) (ops.CheckRun, error) {
