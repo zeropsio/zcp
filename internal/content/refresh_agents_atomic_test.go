@@ -45,7 +45,7 @@ func TestRefreshAgentsMD_RaAtomic_FailedWriteKeepsFile(t *testing.T) {
 }
 
 // RA-MODE: a rewrite keeps the file's mode.
-// witness: internal/content/refresh_agents.go | if err := os.Chmod(tmp.Name(), mode); err != nil { → if err := os.Chmod(tmp.Name(), 0o600); err != nil {
+// witness: internal/content/refresh_agents.go | target, mode = resolved, info.Mode().Perm() → target, mode = resolved, info.Mode().Perm()&0o600
 func TestRefreshAgentsMD_RaMode_KeepsMode(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "AGENTS.md")
