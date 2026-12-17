@@ -313,6 +313,9 @@ func (o *previewObserver) execute(ctx context.Context, d devGitDeps, work *previ
 	for {
 		prepared, err := preparePreviewBuild(ctx, d, hqc, *work)
 		if err == nil {
+			for _, line := range prepared.unwired {
+				o.log(fmt.Sprintf("Preview build %s: %s", work.build.ID, line))
+			}
 			return executePreviewBuild(ctx, d, hqc, work, prepared)
 		}
 		if ctx.Err() == nil {

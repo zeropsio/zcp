@@ -46,6 +46,9 @@ type previewBinding struct {
 type previewPrepared struct {
 	bindings     []previewBinding
 	declarations *previewDeclarations
+	// unwired says, a line each, which repository's parts the build goes
+	// on without wiring as callers, and why (previewCallers).
+	unwired []string
 }
 
 func preparePreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work previewWork) (previewPrepared, error) {
@@ -85,7 +88,8 @@ func preparePreviewBindings(ctx context.Context, d devGitDeps, hqc hq.Client, wo
 			}
 			parts = append(parts, changed...)
 		}
-		callers, err := previewCallers(ctx, prepared.declarations, hqc, work.app, build, read, metas, parts, &tier)
+		callers, unwired, err := previewCallers(ctx, prepared.declarations, hqc, work.app, build, read, metas, parts, &tier)
+		prepared.unwired = unwired
 		if err != nil {
 			return previewPrepared{}, fmt.Errorf("read the parts that call this change's: %w", err)
 		}
@@ -153,8 +157,11 @@ func previewRepoParts(ctx context.Context, hqc hq.Client, app, repo string, meta
 // previewCallers is every part of a repository of the application build
 // does not cover whose declaration on its repository's main names, in
 // siblingEnv or siblingPreviewEnv, the pool of a part in changed: a direct
-// caller only.
-func previewCallers(ctx context.Context, declarations *previewDeclarations, hqc hq.Client, app string, build hq.PreviewBuild, read hq.MateRead, metas []*workflow.ServiceMeta, changed []hq.PreviewPart, tier **workflow.MateTier) ([]hq.PreviewPart, error) {
+// caller only. A repository HQ holds no main of has no main to deploy a
+// caller from, so it calls nothing the build could wire: the build goes on
+// without it, and unwired says so in a line naming its parts. Only a state
+// that could not be read holds the build.
+func previewCallers(ctx context.Context, declarations *previewDeclarations, hqc hq.Client, app string, build hq.PreviewBuild, read hq.MateRead, metas []*workflow.ServiceMeta, changed []hq.PreviewPart, tier **workflow.MateTier) (callers []hq.PreviewPart, unwired []string, err error) {
 	touched := make(map[string]bool)
 	for _, part := range changed {
 		if pool := reviewPoolForStage(metas, app, part.Repo, part.Part); pool != "" {
@@ -162,7 +169,7 @@ func previewCallers(ctx context.Context, declarations *previewDeclarations, hqc 
 		}
 	}
 	if len(touched) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 	repos := map[string]bool{}
 	for _, meta := range metas {
@@ -173,26 +180,44 @@ func previewCallers(ctx context.Context, declarations *previewDeclarations, hqc 
 			repos[meta.HQ.Repo] = true
 		}
 	}
-	var callers []hq.PreviewPart
 	for _, repo := range slices.Sorted(maps.Keys(repos)) {
-		main := previewMain(read, repo)
-		if main == "" {
-			return nil, fmt.Errorf("the main of %s is unknown", repo)
-		}
-		declaration, err := declarations.read(ctx, hq.BuildRepo{Repo: repo, Main: main})
+		row, err := read.Repo(repo)
 		if err != nil {
-			return nil, fmt.Errorf("read the declaration of %s's main: %w", repo, err)
+			return nil, nil, fmt.Errorf("read the main of %s: %w", repo, err)
+		}
+		if row == nil || row.MainHead == nil {
+			unwired = append(unwired, previewUnwiredLine(repo, reviewStages(metas, app, repo), row == nil))
+			continue
+		}
+		declaration, err := declarations.read(ctx, hq.BuildRepo{Repo: repo, Main: *row.MainHead})
+		if err != nil {
+			return nil, nil, fmt.Errorf("read the declaration of %s's main: %w", repo, err)
 		}
 		if !previewCalls(declaration, touched) {
 			continue
 		}
 		parts, err := previewRepoParts(ctx, hqc, app, repo, metas, hq.PreviewPart{Repo: repo, Role: topology.PreviewCaller}, tier)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		callers = append(callers, parts...)
 	}
-	return callers, nil
+	return callers, unwired, nil
+}
+
+// previewUnwiredLine is the one line a build that goes on without wiring
+// repo's parts says: which parts, and that HQ holds no main of repo
+// (absent: HQ does not know repo at all).
+func previewUnwiredLine(repo string, stages []topology.StageRef, absent bool) string {
+	names := make([]string, 0, len(stages))
+	for _, stage := range stages {
+		names = append(names, stage.Hostname)
+	}
+	why := "HQ holds no main of it yet"
+	if absent {
+		why = "HQ does not know that repository"
+	}
+	return fmt.Sprintf("parts %s of repository %s are not wired as callers: %s, so no main of theirs could call this change's parts", cmp.Or(strings.Join(names, ", "), "(none recorded)"), repo, why)
 }
 
 // previewCalls reports whether a repository's declaration names one of

@@ -4286,10 +4286,36 @@ func TestPreviewParts_RBCallers_OnlyARepositoryTheChangeLeavesAloneCalls(t *test
 		{Repo: "web", Part: "webstage", Setup: "web", Role: topology.PreviewChanged},
 	}
 	tier := &workflow.MateTier{}
-	got, err := previewCallers(t.Context(), declarations, hq.Client{}, "app", state.Mate.PreviewBuilds[0], state.read(), metas, changed, &tier)
+	got, unwired, err := previewCallers(t.Context(), declarations, hq.Client{}, "app", state.Mate.PreviewBuilds[0], state.read(), metas, changed, &tier)
 	want := []hq.PreviewPart{{Repo: "admin", Part: "adminstage", Setup: "admin", Role: topology.PreviewCaller}}
-	if err != nil || !reflect.DeepEqual(got, want) {
+	if err != nil || len(unwired) != 0 || !reflect.DeepEqual(got, want) {
 		t.Fatalf("callers = %+v, %v; want only admin's part", got, err)
+	}
+}
+
+// witness: internal/tools/review_build_take.go | if row == nil || row.MainHead == nil { → if row == nil {
+// witness: internal/tools/review_build_take.go | unwired = append(unwired, previewUnwiredLine(repo, reviewStages(metas, app, repo), row == nil)) → unwired = append(unwired, repo)
+func TestPreviewParts_RBCallerNoMain_ARepositoryWithoutAMainGoesUnwired(t *testing.T) {
+	t.Parallel()
+	pooled := func(pool, repo, stage, setup string) *workflow.ServiceMeta {
+		return &workflow.ServiceMeta{Hostname: pool, HQ: &workflow.HQRepoRef{AppID: "app", Repo: repo},
+			DevPool: &workflow.DevPoolRef{ServiceID: "svc-" + pool}, Stages: []topology.StageRef{{Hostname: stage, SetupName: setup}}}
+	}
+	metas := []*workflow.ServiceMeta{pooled("apipool", "code", "apistage", "api"), pooled("webpool", "web", "webstage", "web"),
+		pooled("adminpool", "admin", "adminstage", "admin"), pooled("legacypool", "legacy", "legacystage", "legacy")}
+	declarations := &previewDeclarations{app: "app", pools: previewPools(metas, "app"), cache: map[hq.BuildRepo]string{}}
+	state := previewTwoReposState()
+	state.Mate.Repos[2].MainHead = nil // admin: HQ holds no main of it yet; legacy: HQ does not know it
+	changed := []hq.PreviewPart{{Repo: "code", Part: "apistage", Setup: "api", Role: topology.PreviewChanged}}
+	tier := &workflow.MateTier{}
+	got, unwired, err := previewCallers(t.Context(), declarations, hq.Client{}, "app", state.Mate.PreviewBuilds[0], state.read(), metas, changed, &tier)
+	if err != nil || len(got) != 0 || len(unwired) != 2 {
+		t.Fatalf("callers = %+v, unwired = %q, %v; want none wired and two lines", got, unwired, err)
+	}
+	for i, want := range []string{"parts adminstage of repository admin are not wired as callers: HQ holds no main of it yet", "parts legacystage of repository legacy are not wired as callers: HQ does not know that repository"} {
+		if !strings.HasPrefix(unwired[i], want) {
+			t.Errorf("unwired[%d] = %q, want it to start %q", i, unwired[i], want)
+		}
 	}
 }
 
