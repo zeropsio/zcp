@@ -20,8 +20,8 @@ each other and to every other part's main. One Accept checks the parts of all
 the change's repositories together; one Merge then lands its repositories in
 order, a repository whose parts others call first. zcp alone deploys a preview and, in a Mate, a
 stage: each part's stage runs only `main`, which zcp keeps it on. On a pass HQ records a numbered accepted version and Mate shows the
-preview's address. A push past the accepted version stops the previews until
-the next Accept.
+preview's address. A push past the accepted version leaves its previews
+running; the next Accept builds the newer one.
 
 When this Draft's own commits change how a part builds or boots (its setup
 in `zerops.yaml`, its `.deployignore`, or its dev server's port or sibling
@@ -30,10 +30,9 @@ shows the Draft checking, and zcp builds that part into the change's own
 preview the way Accept will and checks its readiness and HTTP root. Do not
 wait for it. Accept waits until the build passes. A failed build calls you the
 way a failed Accept does: fix what it names, verify on the dev server, commit,
-push and hand over again. When the Draft needs no change,
-`zerops_workflow action="retry-build"` runs the failed build again without a
-new commit; never hand over twice for it. Accept of that same revision reuses
-the checked build. A code-only revision is built when it is accepted.
+push and hand over again: a failed build runs again only on the next
+handover, and a handover of the same revision builds nothing. Accept of that
+same revision reuses the checked build. A code-only revision is built when it is accepted.
 
 **Tests.** A repository's full tests run in its own CI on the change's pull
 request, not in the Draft and not in Accept's build: HQ reads the pull

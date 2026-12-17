@@ -259,6 +259,26 @@ func LintAtomCorpus(source fs.FS) ([]AtomLintViolation, error) {
 var retiredPresses = regexp.MustCompile(strings.ReplaceAll(
 	`(?i)\b(?:(?-i:Open [Dd]raft)|Add to your app|adding to your app|add(?:ing)? (?:it |the draft )?to the app|add(?:ing)? (?:it|the draft) to your app|Review build|failed add|adding (?:it|the draft) starts (?:its|the) build)\b`, " ", `\s+`))
 
+// contractBreaks are words the change contract rules out wherever an agent
+// reads them (docs/spec-mate.md, change flow): a Draft opened or noted while
+// the work grows, a push that moves the previews. mateContractBreaks are ruled
+// out in Mate-facing text only (mateFacing), since a classic pair outside a
+// Mate still deploys its stage and runs its tests: a stage deployed from a
+// dev copy and tests run red to green in the agent's turn.
+var (
+	contractBreaks = regexp.MustCompile(strings.ReplaceAll(
+		`(?i)\b(?:as the work grows|something to see and open|stops the previews)\b`, " ", `\s+`))
+	mateContractBreaks = regexp.MustCompile(strings.ReplaceAll(
+		`(?i)(?:targetService="<stage>"|\bits stage from it\b|\bred ?(?:→|->) ?green\b|\bTDD\b)`, " ", `\s+`))
+	mateAtom = regexp.MustCompile(`(?m)^mate: \[in\]$`)
+)
+
+// mateFacing: embedded text only a Mate's agent reads, a playbook or an atom
+// for a Mate alone.
+func mateFacing(file, body string) bool {
+	return strings.HasPrefix(file, "playbooks/") || strings.HasPrefix(file, "atoms/") && mateAtom.MatchString(body)
+}
+
 const mateAcceptAtom = "atoms/develop-mate-accept.md"
 
 var acceptGuidance = regexp.MustCompile(`\bAccept\b|(?i:\b(?:press(?:es|ed|ing)?|click(?:s|ed|ing)?)\s+(?:the\s+)?[\x60*]*accept\b)`)
@@ -341,6 +361,10 @@ func literalText(node ast.Node) (string, bool) {
 
 func lintChangePresses(file, body string, line int) []AtomLintViolation {
 	violations := lintPressPattern(file, body, line, retiredPresses, "retired-press")
+	violations = append(violations, lintPressPattern(file, body, line, contractBreaks, "change-contract")...)
+	if mateFacing(file, body) {
+		violations = append(violations, lintPressPattern(file, body, line, mateContractBreaks, "change-contract")...)
+	}
 	// A bare literal also names the HTTP header.
 	if file != mateAcceptAtom && body != "Accept" {
 		violations = append(violations, lintPressPattern(file, body, line, acceptGuidance, "accept-guidance")...)

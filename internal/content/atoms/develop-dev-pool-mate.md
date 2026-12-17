@@ -59,8 +59,8 @@ its containers away from the app.
    port (3000, 8000, ...), never one of `draft.reservedFrom` through
    `draft.reservedTo` (the pool's `run.ports`): those are the Draft
    forwards, and zcp-devsup forwards the Draft address to your server.
-3. Run Git inside the lease. To publish a new branch before opening a draft,
-   commit and push in the lease —
+3. Run Git inside the lease: commit and push in the lease as you go (a
+   push moves nothing) —
    `zcp run <alias> sh -c "git add -A && git commit -m '<what>' && git push -u origin <branch>"`
    (the first push of a new branch sets its upstream). The same pool secret
    authenticates it there. For a repository on this Mate's HQ run git
@@ -73,17 +73,19 @@ its containers away from the app.
    <!-- axis-k-keep: signal-#1 — mount-vs-lease-SSH guardrail: git on the mount has no credential -->
    from this container: no credential reaches the mount, so a fetch or push
    there fails asking for one. A release never commits for you.
-4. Open a draft for the branch in HQ with `zerops_workflow action="open-change" service="<alias>" title="<what it does>"`
-   — the repository and the branch come from the lease.
-   `zerops_workflow action="describe-change" service="<alias>" description="…"`
-   keeps a working note; when the requested work is done, hand it over with
-   `handover=true`, adding `builds="changed"` when this Draft's own commits
+4. Once the requested work is done, committed and pushed, open its draft in
+   HQ with `zerops_workflow action="open-change" service="<alias>" title="<what it does>"`
+   — the repository and the branch come from the lease — and hand it over
+   with `zerops_workflow action="describe-change" service="<alias>" handover=true description="…"`,
+   adding `builds="changed"` when this Draft's own commits
    change how a part builds or boots, as your instructions' "A Draft ends with a
    commit and your handover" says. Nothing waits on a build: zcp builds the
    Draft's previews once the person accepts it, and the repository's CI runs its
    tests on the pull request.
    Follow the Draft handover and your instructions' "Words for the person".
-   For later commits on the same draft, push the commits first, then hand it over again.
+   A describe-change without `handover` is a working note and moves nothing.
+   For later work on the same draft, push its commits, then hand it over
+   again once that work is done.
    To add work after releasing the lease, lease the same branch again.
 5. Keep a Draft's lease for its author to try. Once the lease is no longer
    needed, `zerops_lease action=release lease="<alias>"` hands it back. The

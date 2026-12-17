@@ -22,4 +22,4 @@ Then call `zerops_standup` again in the same turn: it builds the stages, and onc
 
 ## 4. A failure
 
-If it reports a failure, carry on in the same turn with that failure in hand, using the tools you would have used without it: adopt with `zerops_workflow action="start" workflow="bootstrap" route="adopt"`, deploy with `zerops_deploy_batch` (each dev half, then its stage from it), start dev servers with `zerops_dev_server`. It is safe to call again after a fix — it skips what is done.
+If it reports a failure, carry on in the same turn with that failure in hand, using the tools you would have used without it: adopt with `zerops_workflow action="start" workflow="bootstrap" route="adopt"`, deploy the dev halves with `zerops_deploy_batch`, start dev servers with `zerops_dev_server`, then call `zerops_standup` again: it builds the stages from `main`, which you never deploy yourself. It is safe to call again after a fix — it skips what is done.

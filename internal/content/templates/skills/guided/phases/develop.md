@@ -6,7 +6,7 @@ Goal: build one serial slice, or a reviewed safe sibling lane, to working softwa
 
 ### In a Mate
 
-Work in the selected dev copy and verify the draft. Commit, push and describe it and follow its handover (phase 5).
+Work in the selected dev copy and look at each slice at the Draft address. Write each slice's acceptance tests with its code, but run no tests in the turn beyond one check of at most about 30 s: the repository's CI runs them on the pull request. Commit and push each slice; a push moves nothing. Hand the Draft over once, after the last slice (phase 5).
 
 ### Outside a Mate
 
@@ -37,6 +37,8 @@ The orchestrator integrates receipts one at a time, runs review + verify per sli
 
 ## TDD at the seam (red → green)
 
+In a Mate, write the tests below with the code and leave their red→green to the repository's CI on the pull request; the steps' runs are for outside a Mate.
+
 The slice's **acceptance criteria are the test contract**, and the slice's seam is **the interface a real caller crosses — that same interface is the test surface.** Test *through* it: exercise the behavior the user relies on, not the functions behind it. If a test has to reach past the interface to assert anything, the seam is the wrong shape — fix the shape, don't weaken the test. The subagent:
 
 1. **Red** — write the acceptance test(s) through the slice's seam (behavior at the use-case/API interface, not internals), plus the one Preserve check if it is not already covered. Run them; see them fail for the right reason (the feature doesn't exist yet — not a setup error).
@@ -65,7 +67,7 @@ Return a short receipt to the orchestrator — NOT the full implementation trans
 Slice NN — <name>: built on dev.
 - Acceptance: <what now works at the dev URL>
 - Preserve: <existing flow/invariant checked>
-- Tests: <named test(s)> — green (red→green confirmed)
+- Tests: <named test(s)> — green (red→green confirmed); in a Mate: written, left to CI
 - Boundary: <PRD boundary/module touched; any adapter/repository added>
 - Touched: <files / services wired>
 - Notes: <anything the orchestrator needs — a deferred edge, a vetoable choice made>

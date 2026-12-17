@@ -309,7 +309,7 @@ func TestTemplates_TPDraftCopy_AgentsKeepsTheDraftAsTheRunningCopy(t *testing.T)
 	}
 }
 
-// witness: internal/content/templates/agents_git_host.md | never a second handover → or a second handover
+// witness: internal/content/templates/agents_git_host.md | only on your next handover → on retry-build
 // witness: internal/content/templates/agents_git_host.md | add `builds="changed"` → add nothing
 func TestTemplates_TPHandover_AgentsEndsADraftWithAHandover(t *testing.T) {
 	t.Parallel()
@@ -320,7 +320,7 @@ func TestTemplates_TPHandover_AgentsEndsADraftWithAHandover(t *testing.T) {
 		"add `builds=\"changed\"`",
 		"What a merge of `main` brought is main's",
 		"read `zerops_check_log` for that revision",
-		"use `action=\"retry-build\"`, never a second handover",
+		"a failed build runs again only on your next handover",
 		"Never a bare dev copy address",
 	} {
 		if !strings.Contains(flat, want) {

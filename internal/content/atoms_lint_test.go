@@ -2,6 +2,7 @@ package content
 
 import (
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -769,6 +770,34 @@ func TestStripAxisMarkers(t *testing.T) {
 			if got != tt.want {
 				t.Errorf("StripAxisMarkers mismatch\n  in:   %q\n  got:  %q\n  want: %q",
 					tt.in, got, tt.want)
+			}
+		})
+	}
+}
+
+// witness: internal/content/atoms_lint.go | (?:as the work grows| → (?:
+func TestAtomAuthoringLint_ALContract_MateTextKeepsTheChangeContract(t *testing.T) {
+	t.Parallel()
+
+	mate := "---\nid: x\nmate: [in]\n---\n"
+	for _, tc := range []struct {
+		name, file, head, line string
+		want                   bool
+	}{
+		{name: "a note while the work grows", file: "atoms/x.md", line: "Keep a working note as the work grows.", want: true},
+		{name: "opening at the first push", file: "atoms/x.md", line: "Commit and push once there is something to see and open its change.", want: true},
+		{name: "a push stopping previews", file: "templates/x.md", line: "A push past the accepted version stops the previews.", want: true},
+		{name: "a stage deploy in a playbook", file: "playbooks/x.md", line: "Deploy it with `zerops_deploy sourceService=\"<dev>\" targetService=\"<stage>\"`.", want: true},
+		{name: "tests in the turn in a Mate atom", file: "atoms/x.md", head: mate, line: "Build it with TDD.", want: true},
+		{name: "a stage deploy outside a Mate", file: "atoms/x.md", line: "Promote with `zerops_deploy sourceService=\"<dev>\" targetService=\"<stage>\"`."},
+		{name: "a handover once done", file: "atoms/x.md", head: mate, line: "Once the requested work is done, hand the Draft over."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			found := lintChangePresses(tc.file, tc.head+tc.line+"\n", 1)
+			got := slices.ContainsFunc(found, func(v AtomLintViolation) bool { return v.Category == "change-contract" })
+			if got != tc.want {
+				t.Errorf("%s: change-contract violation = %v, want %v (%+v)", tc.line, got, tc.want, found)
 			}
 		})
 	}

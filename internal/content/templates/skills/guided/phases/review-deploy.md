@@ -27,6 +27,8 @@ The slice is already live on the dev runtime. Confirm it: `zerops_verify` probes
 | Reachable / healthy | ZCP | `zerops_verify` on the dev URL |
 | Looks & feels right | you | rendering the dev URL against the design chapter + the floor (screenshot if you can) |
 
+In a Mate the acceptance row is the repository's CI's on the pull request, run there and not in the turn; the composite is review + the Draft address + `zerops_verify`.
+
 Surface the composite to the user. State it as the composite ("acceptance tests green + reviewed + the dev URL serves it + I checked it looks right"), never as a bare "verified" that implies test quality. In a Mate, describe the result in the person's words without naming a URL. `zerops_verify` proves reachability only — it is not a design or test guarantee.
 
 **Delayed effects:** if the slice touched async work, cache, search indexing, webhook/email/notification, auth/session, or a migration, do not call it verified on the first HTTP response alone. Probe the delayed result explicitly after the expected delay: job result, notification record, searchable item, session behavior, migrated read path, or failure/status log. If there is no observable delayed path, add one before advancing.
@@ -35,7 +37,7 @@ Surface the composite to the user. State it as the composite ("acceptance tests 
 
 ### In a Mate
 
-Verify the draft in the selected dev copy. Commit and push, then open the work with a description or describe the existing draft. Follow the Draft handover.
+Verify the slice at the Draft address in the selected dev copy. Commit and push it: a push moves nothing. After the last slice, open the change and hand it over once (`describe-change` with `handover=true`), following the Draft handover.
 
 ### Outside a Mate
 
@@ -51,4 +53,4 @@ In a Mate, follow the Draft handover and "Words for the person". Outside a Mate,
 
 Outside a Mate, add: "Next I'll add **[the next slice, in their words]** unless that is off."
 
-A reaction ("others should log in", "make it public") maps to a seam you built cheap to change (`phases/slices.md` codebase-design) → flip it, reload, re-narrate; update the PRD's inferred-assumptions if a veto changed a one-way call. In a Mate, end the turn after handing over the described change. Elsewhere, advance to the next slice (phase 4); read `zerops_workflow action="status"` to confirm where things stand.
+A reaction ("others should log in", "make it public") maps to a seam you built cheap to change (`phases/slices.md` codebase-design) → flip it, reload, re-narrate; update the PRD's inferred-assumptions if a veto changed a one-way call. In a Mate, advance to the next slice, and end the turn after the last slice's handover. Elsewhere, advance to the next slice (phase 4); read `zerops_workflow action="status"` to confirm where things stand.

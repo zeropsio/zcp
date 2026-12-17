@@ -6,7 +6,7 @@ description: "A Mate's edit of a part whose dev is a pool: lease, work, push, op
 === develop-edit ===
 ### Edit the code
 
-Work in the selected dev copy, the Draft's running copy, and look at each edit at its Draft address. Commit and push once there is something to see and open its change; a describe-change without `handover` is a working note. Follow the copy's next step if work remains, and hand the Draft over (`handover=true`) when the requested work is done. When a check or build of record fails, read `zerops_check_log`, fix it in the same Draft, then commit, push and hand over again; to run a failed build again with no new commit use `action="retry-build"`.
+Work in the selected dev copy, the Draft's running copy, and look at each edit at its Draft address. Commit and push as you go: a push moves nothing. Once the requested work is done, commit, push, open its change and hand the Draft over in one go (`describe-change` with `handover=true`); a describe-change without `handover` is a working note and moves nothing. When a check or build of record fails, read `zerops_check_log`, fix it in the same Draft, then commit, push and hand over again: a failed build runs again only on the next handover.
 
 ---
 
@@ -59,8 +59,8 @@ its containers away from the app.
    port (3000, 8000, ...), never one of `draft.reservedFrom` through
    `draft.reservedTo` (the pool's `run.ports`): those are the Draft
    forwards, and zcp-devsup forwards the Draft address to your server.
-3. Run Git inside the lease. To publish a new branch before opening a draft,
-   commit and push in the lease —
+3. Run Git inside the lease: commit and push in the lease as you go (a
+   push moves nothing) —
    `zcp run <alias> sh -c "git add -A && git commit -m '<what>' && git push -u origin <branch>"`
    (the first push of a new branch sets its upstream). The same pool secret
    authenticates it there. For a repository on this Mate's HQ run git
@@ -72,17 +72,19 @@ its containers away from the app.
    (`zerops_lease action="acquire"`). Never run git on the mount `/var/www/<alias>`
    from this container: no credential reaches the mount, so a fetch or push
    there fails asking for one. A release never commits for you.
-4. Open a draft for the branch in HQ with `zerops_workflow action="open-change" service="<alias>" title="<what it does>"`
-   — the repository and the branch come from the lease.
-   `zerops_workflow action="describe-change" service="<alias>" description="…"`
-   keeps a working note; when the requested work is done, hand it over with
-   `handover=true`, adding `builds="changed"` when this Draft's own commits
+4. Once the requested work is done, committed and pushed, open its draft in
+   HQ with `zerops_workflow action="open-change" service="<alias>" title="<what it does>"`
+   — the repository and the branch come from the lease — and hand it over
+   with `zerops_workflow action="describe-change" service="<alias>" handover=true description="…"`,
+   adding `builds="changed"` when this Draft's own commits
    change how a part builds or boots, as your instructions' "A Draft ends with a
    commit and your handover" says. Nothing waits on a build: zcp builds the
    Draft's previews once the person accepts it, and the repository's CI runs its
    tests on the pull request.
    Follow the Draft handover and your instructions' "Words for the person".
-   For later commits on the same draft, push the commits first, then hand it over again.
+   A describe-change without `handover` is a working note and moves nothing.
+   For later work on the same draft, push its commits, then hand it over
+   again once that work is done.
    To add work after releasing the lease, lease the same branch again.
 5. Keep a Draft's lease for its author to try. Once the lease is no longer
    needed, `zerops_lease action=release lease="<alias>"` hands it back. The
