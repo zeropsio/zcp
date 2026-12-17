@@ -775,9 +775,9 @@ func describedCopy(ctx context.Context, deps ops.LeaseDeps, target changeTarget,
 // tier edit from its shell (group-recipe branch=), so no copy of zcp's ever
 // holds it. It is aimed when setupOn finds the setup change on the branch
 // named in HQ's state (describedSetupChange for a describe,
-// openSetupChangeOn for an open); or, with service naming the setup
-// repository itself and no pair of that name, at the setup repository, whose
-// open change it names when one is. A lease of the setup repository is a copy
+// openSetupChangeOn for an open); or, with no branch named and service
+// naming the setup repository itself and no pair of that name, at the setup
+// repository, whose open change it names when one is. A lease of the setup repository is a copy
 // like any other, and its refusal stands. read is asked only past that check.
 // aimed is false while the state is unread.
 func setupHandoverOnRefusal(stateDir string, target changeTarget, input WorkflowInput, read func() hq.MateRead, setupOn func(hq.MateRead, string) *hq.MateChange) (*mcp.CallToolResult, bool) {
@@ -785,12 +785,15 @@ func setupHandoverOnRefusal(stateDir string, target changeTarget, input Workflow
 		return nil, false
 	}
 	state := read()
-	if branch, refusal := changeBranchOf(input.Branch); refusal == nil {
+	named := strings.TrimSpace(input.Branch)
+	if branch, refusal := changeBranchOf(named); refusal == nil {
 		if setup := setupOn(state, branch); setup != nil {
 			return setupHandoverAnswer(input.Service, setup), true
 		}
 	}
-	if !namesSetupRepository(stateDir, input.Service) {
+	// A named branch is decided by the branch rule alone: work on it is
+	// none of the setup repository's.
+	if named != "" || !namesSetupRepository(stateDir, input.Service) {
 		return nil, false
 	}
 	changes, err := state.Changes(hq.RecipeRepo)

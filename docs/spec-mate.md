@@ -6627,7 +6627,8 @@ newest change on the branch named is its change in `group`, open or merged (HQ m
 push, before the describe), the describe is answered without an error: the setup change needs no
 hand-over, since HQ judges it on each push, nothing is written, no change is named, and the answer
 asks for code work on that branch to be pushed under another name. So is one aimed at
-`service=group` while no pair carries that name, naming the setup change open, or that none is.
+`service=group` with no branch named while no pair carries that name, naming the setup change open,
+or that none is; with a branch named, the branch alone decides.
 A closed setup change, or newer work of a code repository on the branch, leaves the refusal
 standing. An open-change refused the same way before it asks HQ (its target or the copy its words
 describe) is answered so only where HQ's state names the Mate's open change in `group` on the

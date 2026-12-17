@@ -883,6 +883,7 @@ func recordedOpenChange(t *testing.T, standing string) string {
 // witness: internal/tools/hq_change_description.go | return setupHandoverAnswer(input.Service, nil), true → return nil, false
 // witness: internal/tools/hq_change_description.go | if target.Repo == hq.RecipeRepo { → if false {
 // witness: internal/tools/hq_change_description.go | return err == nil && meta == nil → return err == nil || meta == nil
+// witness: internal/tools/hq_change_description.go | if named != "" || !namesSetupRepository(stateDir, input.Service) { → if !namesSetupRepository(stateDir, input.Service) {
 // witness: internal/tools/hq_change_open.go | if setup := setupChangeHolding(refused.Reason, state, branch); setup != nil { → if setup := setupChangeHolding(refused.Reason, state, branch); false && setup != nil {
 // witness: internal/tools/hq_change_open.go | if err != nil || setup == nil || setup.State != hq.ChangeOpen { → if err != nil || setup == nil {
 // witness: internal/tools/hq_change_open.go | if reason != reasonBranchInOtherRepo { → if false {
@@ -895,6 +896,8 @@ func TestHandover_HCSetupHandover_ASetupChangeTakesNoHandover(t *testing.T) {
 	inOtherRepo := `{"code":"conflict","reason":"branch_in_other_repo"}`
 	for _, tc := range []struct {
 		name, action, pair, service, branch, lease, words string
+		// checkout is the branch the dev checkout holds, "other" for none given.
+		checkout string
 		// more are further pairs of other repositories, hostname → repo.
 		more    map[string]string
 		changes []string
@@ -922,7 +925,7 @@ func TestHandover_HCSetupHandover_ASetupChangeTakesNoHandover(t *testing.T) {
 			changes: []string{change(4, hq.RecipeRepo, "setup/dropped", "closed")}},
 		{name: "describe: a lease of the setup repository off its branch", action: describe, lease: "setup/lean", branch: "setup/lean",
 			changes: []string{change(36, hq.RecipeRepo, "setup/lean", "open")}},
-		{name: "describe: a pair named after the setup repository", action: describe, pair: hq.RecipeRepo, service: hq.RecipeRepo, branch: "feature",
+		{name: "describe: a pair named after the setup repository", action: describe, pair: hq.RecipeRepo, service: hq.RecipeRepo, checkout: "main",
 			changes: []string{change(36, hq.RecipeRepo, "setup/lean", "open")}},
 		{name: "open: a code branch a merged setup change once used reaches HQ", action: open, branch: "fix-cache",
 			changes: []string{change(12, hq.RecipeRepo, "fix-cache", "merged")}, status: http.StatusOK, opened: hqtest.Change(t, "open")},
@@ -936,6 +939,10 @@ func TestHandover_HCSetupHandover_ASetupChangeTakesNoHandover(t *testing.T) {
 			more: map[string]string{"webdev": "web"}, changes: []string{change(12, hq.RecipeRepo, "fix-cache", "merged")}, wantCode: platform.ErrServiceRequired},
 		{name: "open: words before the push on a branch a merged setup change once used", action: open, branch: "fix-cache", words: "Fixes the cache.",
 			changes: []string{change(12, hq.RecipeRepo, "fix-cache", "merged")}, wantCode: platform.ErrPrerequisiteMissing},
+		{name: "describe: the setup repository with a code Draft's branch named", action: describe, service: hq.RecipeRepo, branch: "feature",
+			changes: []string{change(36, hq.RecipeRepo, "setup/lean", "open"), change(7, "code", "feature", "open")}, wantCode: platform.ErrServiceNotFound},
+		{name: "open: the setup repository with a code branch named", action: open, service: hq.RecipeRepo, branch: "feature",
+			changes: []string{change(36, hq.RecipeRepo, "setup/lean", "open"), change(7, "code", "feature", "open")}, wantCode: platform.ErrServiceNotFound},
 		{name: "open: the setup repository itself", action: open, service: hq.RecipeRepo,
 			changes: []string{change(36, hq.RecipeRepo, "setup/lean", "open")}, handover: true},
 		{name: "open: a pair named after the setup repository reaches HQ", action: open, pair: hq.RecipeRepo, service: hq.RecipeRepo, branch: "feature",
@@ -957,7 +964,7 @@ func TestHandover_HCSetupHandover_ASetupChangeTakesNoHandover(t *testing.T) {
 				`"changes":[` + strings.Join(tc.changes, ",") + `],"previewBuilds":[]}`
 			rt := runtime.Info{InContainer: true, MateEnabled: true, OrgID: "org", HQ: &runtime.HQLink{Origin: "https://hq.example", ProjectID: "project", Key: "test-key",
 				StatePath: filepath.Join(dir, "mate-state.json"), HTTP: hqtest.StateHQ(state, nil)}}
-			ssh := &stubSSHWithCommands{statusOutput: []byte("checkout-head:" + hqtest.PreviewMain + "\ncheckout-branch:other\ncheckout-clean\n")}
+			ssh := &stubSSHWithCommands{statusOutput: []byte("checkout-head:" + hqtest.PreviewMain + "\ncheckout-branch:" + cmp.Or(tc.checkout, "other") + "\ncheckout-clean\n")}
 			neverPushed := func(context.Context, string, ...string) ([]byte, error) { return nil, nil }
 			var asked []string
 			doer := checkLogDoer(func(req *http.Request) (*http.Response, error) {
