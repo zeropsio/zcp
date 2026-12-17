@@ -465,9 +465,9 @@ func (r *changeDescriptionResult) handover(repo, head string, step workflow.Edit
 	case handedOver && current != nil:
 		r.Message = prefix + ". This version is already accepted. End your turn."
 	case step.Action == workflow.EditChecking && current != nil:
-		r.Message = prefix + ". HQ checks it on its stage previews; Mate shows the outcome. End your turn."
+		r.Message = prefix + ". HQ builds it privately; Mate shows the outcome. End your turn."
 		if r.PreviewBuildState == hq.PreviewBuildQueued || r.PreviewBuildState == hq.PreviewBuildBuilding {
-			r.Message = fmt.Sprintf("%s. Its stage check was %s at this read. Mate shows its outcome. End your turn.", prefix, r.PreviewBuildState)
+			r.Message = fmt.Sprintf("%s. Its build was %s at this read. Mate shows its outcome. End your turn.", prefix, r.PreviewBuildState)
 		}
 	case step.Action == workflow.EditAccepting && current != nil:
 		r.Message = prefix + ". Mate shows the current Preview build and merge outcome. End your turn."
@@ -477,6 +477,11 @@ func (r *changeDescriptionResult) handover(repo, head string, step workflow.Edit
 		case hq.PreviewBuildPassed, hq.PreviewBuildFailed, hq.PreviewBuildStopped, hq.PreviewBuildUnavailable, hq.PreviewBuildVoid:
 			r.Message = fmt.Sprintf("%s. Its Preview build result is %s. Mate shows the change's standing. End your turn.", prefix, r.PreviewBuildState)
 		}
+	case r.Handover != nil && repo != hq.RecipeRepo:
+		// HQ acknowledged the handover of the pushed head: whatever the
+		// read after it shows, it is handed over; a copy's uncommitted
+		// work is outside it.
+		r.Message = fmt.Sprintf("%s and handed over at %s. Mate shows its standing.", prefix, workflow.ShortEditHead(head))
 	case step.Action == "commit" && step.Copy != "":
 		r.Message = fmt.Sprintf("%s, but %s holds uncommitted work: not handed over.", prefix, step.Copy)
 	case current == nil:
@@ -740,6 +745,9 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 			workcopy.name, workcopy.checkout, workcopy.branch, workflow.ShortEditHead(workcopy.head)) + result.Message
 	}
 	result.Message = shotWords + result.Message + handoverBuildWords(answer.Handover)
+	if workcopy.dirty && answer.Handover != nil && target.Repo != hq.RecipeRepo {
+		result.Message += fmt.Sprintf(" %s also holds uncommitted work, which is not in this handover: if it belongs to the change, commit and push it, then hand over that commit.", workcopy.name)
+	}
 	return jsonResult(result), nil, nil
 }
 

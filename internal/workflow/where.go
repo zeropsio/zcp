@@ -421,7 +421,7 @@ func (step EditStep) Words() string {
 		return fmt.Sprintf("Mate shows the Preview build and merge outcome for draft #%d at %s. End your turn", step.Number, ShortEditHead(step.Head))
 	}
 	if step.Action == EditChecking {
-		return fmt.Sprintf("HQ checks draft #%d at %s on its stage previews and Mate shows the outcome. End your turn", step.Number, ShortEditHead(step.Head))
+		return fmt.Sprintf("HQ builds draft #%d at %s privately and Mate shows the outcome. End your turn", step.Number, ShortEditHead(step.Head))
 	}
 	if step.Action == editRepairConflict {
 		return fmt.Sprintf("If asked to repair change #%d at %s, fetch origin and merge origin/main into %q in %s. Resolve, verify and push, then run zerops_workflow action=describe-change on that branch with expectedHead set to the pushed commit. Keep the Accepted version in place", step.Number, ShortEditHead(step.Head), step.Branch, step.Copy)

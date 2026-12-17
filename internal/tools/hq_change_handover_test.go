@@ -138,6 +138,27 @@ func TestDescribeChange_HCHandover_SendsTheHeadsAndReadsTheAcknowledgement(t *te
 	}
 }
 
+// witness: internal/tools/hq_change_description.go | case r.Handover != nil && repo != hq.RecipeRepo: → case false:
+// witness: internal/tools/hq_change_description.go | if workcopy.dirty && answer.Handover != nil && target.Repo != hq.RecipeRepo { → if false {
+func TestDescribeChange_HCHandoverDirty_AnAcknowledgedHandoverIsHandedOver(t *testing.T) {
+	t.Parallel()
+	rig := newHandoverRig(t, func(*http.Request) (*http.Response, error) {
+		return previewTestAnswer(hqtest.Change(t, "edit.handover-builds")), nil
+	})
+	rig.d.ssh = &leaseStubSSH{fn: draftCheckout{dirty: true}.checkout}
+	rig.srv = mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
+	engine := workflow.NewEngine(rig.d.stateDir, workflow.EnvContainer, nil)
+	RegisterWorkflow(rig.srv, rig.d.client, rig.d.httpClient, rig.d.rt.ProjectID, nil, engine, nil, rig.d.stateDir, "zcp", nil, rig.d.ssh, rig.d.rt, "")
+	body, failed := rig.call(t, map[string]any{"action": "describe-change", "service": "apidev", "branch": "feature", "description": "Adds the item count.", "handover": true, "builds": "changed"})
+	var answer changeDescriptionResult
+	if err := json.Unmarshal([]byte(body), &answer); err != nil || failed || answer.Handover == nil {
+		t.Fatalf("handover = %s, want acknowledged", body)
+	}
+	if strings.Contains(answer.Message, "not handed over") || !strings.Contains(answer.Message, "handed over at") || !strings.Contains(answer.Message, "uncommitted work, which is not in this handover") {
+		t.Errorf("message = %s, want handed over at the pushed head with the uncommitted work outside it", answer.Message)
+	}
+}
+
 // witness: internal/tools/hq_change_description.go | if len(missing) > 0 { → if false {
 func TestDescribeChange_HCHandoverCopies_RefusesAHandoverMissingARepository(t *testing.T) {
 	t.Parallel()
