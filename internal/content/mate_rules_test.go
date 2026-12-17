@@ -111,7 +111,7 @@ func TestMigrateMateInstructions_MrOnce_PersonsFileUntouched(t *testing.T) {
 
 // MR-SAVED: a save made between zcp's read and its rename wins: the file is
 // left as saved. Not parallel: it swaps writeManaged.
-// witness: internal/content/refresh_agents.go | if !bytes.Equal(now, expect) { → if false {
+// witness: internal/content/refresh_agents.go | if !bytes.Equal(now, expect) { → if !bytes.Equal(now, expect) && false {
 func TestMigrateMateInstructions_MrSaved_ConcurrentSaveWins(t *testing.T) {
 	agents := agentMarkerBegin + "\nold\n" + agentMarkerEnd + "\n"
 	root := mateRoot(t, agents, "@AGENTS.md\n")

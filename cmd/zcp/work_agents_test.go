@@ -33,7 +33,7 @@ func workAgentsRoot(t *testing.T) (string, runtime.Info) {
 // WA-RELEASE: zcp work's start writes the release's text into zcp's rules
 // file and moves AGENTS.md off the old managed block, keeping what lies
 // outside the markers.
-// witness: cmd/zcp/work_agents.go | rt.ProjectName = name → rt.ProjectName = ""
+// witness: cmd/zcp/work_agents.go | rt.ProjectName = name → rt.ProjectName = name[:0]
 func TestRefreshAgentsAtWork_WaRelease_RewritesManagedBlock(t *testing.T) {
 	t.Parallel()
 	root, rt := workAgentsRoot(t)
@@ -127,7 +127,7 @@ func TestRefreshAgentsAtWork_WaCommitted_CandidateWritesNothing(t *testing.T) {
 }
 
 // WA-SAME: the agents' zcp is this zcp only when it is the same file.
-// witness: cmd/zcp/work_agents.go | os.SameFile(a, s) → true
+// witness: cmd/zcp/work_agents.go | os.SameFile(a, s) → os.SameFile(a, a)
 func TestWaitCommitted_WaSame_OtherBinaryIsNot(t *testing.T) {
 	t.Parallel()
 	other := filepath.Join(t.TempDir(), "zcp")
