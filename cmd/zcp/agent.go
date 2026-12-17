@@ -55,8 +55,7 @@ func defaultAgentMarkOAuthDeps() agentMarkOAuthDeps {
 }
 
 // buildAgentPlatformClient mirrors the existing cmd credential-resolution
-// path (env -> .mcp.json -> zcli fallback, whatever auth.ResolveCredentials
-// currently does) rather than inventing a parallel one. No project
+// path (auth.ResolveCredentials) rather than inventing a parallel one. No project
 // discovery (auth.Resolve) is needed: mark-oauth already has its serviceID
 // from runtime detection.
 func buildAgentPlatformClient() (platform.Client, error) {

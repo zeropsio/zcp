@@ -11,7 +11,7 @@ User ←→ Claude Code (terminal in code-server) ←→ ZCP (MCP over STDIO) �
 
 The user opens code-server on the `zcp` service subdomain. Claude Code is preconfigured with ZCP as its MCP server. The user describes what they want, the LLM figures out what to do, calls ZCP tools to make it happen.
 
-ZCP authenticates once at startup (env var or zcli token), discovers which project it's in, and exposes everything as MCP tools. The LLM sees a system prompt with the environment concept, current service classification, and available workflows — the LLM decides what to do.
+ZCP authenticates once at startup (`ZCP_API_KEY`), discovers which project it's in, and exposes everything as MCP tools. The LLM sees a system prompt with the environment concept, current service classification, and available workflows — the LLM decides what to do.
 
 ## What the LLM can do
 
@@ -44,7 +44,7 @@ cmd/zcp/main.go → internal/server  → MCP tools  → internal/ops       → i
 | `internal/workflow` | Envelope composition, typed Plan dispatch, atom synthesis, bootstrap/develop conductors, work session |
 | `internal/content` | Embedded templates (`templates/`) + atom corpus (`atoms/*.md`) |
 | `internal/platform` | Zerops API client, types, error codes |
-| `internal/auth` | Token resolution (env var / zcli), project discovery |
+| `internal/auth` | Token resolution (`ZCP_API_KEY`), project discovery |
 | `internal/knowledge` | Text search, embedded docs pages, themed knowledge base |
 | `internal/runtime` | Container vs local detection, self-service hostname |
 | `internal/schema` | Live Zerops YAML schema fetching, caching, enum extraction |

@@ -296,7 +296,7 @@ func newRecipeRouteHarness(t *testing.T, projectID string) *e2eHarness {
 	t.Helper()
 	creds, err := auth.ResolveCredentials()
 	if err != nil {
-		t.Skipf("blocked: no Zerops credentials available (%v) — set ZCP_API_KEY or run `zcli login <token>`", err)
+		t.Skipf("blocked: no Zerops credentials available (%v) — set ZCP_API_KEY", err)
 	}
 	client, err := platform.NewZeropsClient(creds.Token, creds.APIHost)
 	if err != nil {

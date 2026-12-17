@@ -491,7 +491,7 @@ func runServer(mcpStdout io.Writer, tel telemetry.Emitter) (*server.Server, erro
 		}
 	}
 
-	// Bootstrap: resolve credentials (env var or zcli) to create platform client.
+	// Bootstrap: resolve credentials (ZCP_API_KEY) to create platform client.
 	creds, err := auth.ResolveCredentials()
 	if err != nil {
 		return nil, fmt.Errorf("auth: %w", err)

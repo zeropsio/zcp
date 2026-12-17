@@ -37,7 +37,7 @@ func TestInitLeaseCheck_NoAPIClient_UnverifiedSaysWhy(t *testing.T) {
 	var built atomic.Int32
 	check := initLeaseCheck(func(context.Context) (ops.LeaseDeps, error) {
 		built.Add(1)
-		return ops.LeaseDeps{}, errors.New("auth: No authentication found: set ZCP_API_KEY or log in with zcli")
+		return ops.LeaseDeps{}, errors.New("auth: No authentication found: set ZCP_API_KEY")
 	})
 	stateDir := t.TempDir()
 	writeInitLeaseRecord(t, stateDir)
@@ -110,12 +110,10 @@ func TestInitLeaseCheck_AsksThroughLeaseTargetChecked(t *testing.T) {
 	}
 }
 
-// TestResolveInitLeaseDeps_NoCredentials_SaysAuth: with neither ZCP_API_KEY
-// nor a zcli login, zcp init builds no client and says why, as serve mode does.
+// TestResolveInitLeaseDeps_NoCredentials_SaysAuth: without ZCP_API_KEY, zcp init builds no client and says why, as serve mode does.
 func TestResolveInitLeaseDeps_NoCredentials_SaysAuth(t *testing.T) {
 	// Not parallel — t.Setenv.
 	t.Setenv("ZCP_API_KEY", "")
-	t.Setenv("ZCP_ZCLI_DATA_DIR", t.TempDir())
 
 	_, err := resolveInitLeaseDeps(context.Background())
 

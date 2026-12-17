@@ -634,7 +634,7 @@ func TestRunGitCmd_LeaseAlias_NotVouched_RefusedBeforeSSH(t *testing.T) {
 			name: "no API client",
 			orch: &gitLeaseOrch{renew: ownedLease},
 			deps: func(ops.LeaseDeps) (ops.LeaseDeps, error) {
-				return ops.LeaseDeps{}, errors.New("auth: No authentication found: set ZCP_API_KEY or log in with zcli")
+				return ops.LeaseDeps{}, errors.New("auth: No authentication found: set ZCP_API_KEY")
 			},
 			want: []string{"apppool-3", "API client", "set ZCP_API_KEY"},
 		},

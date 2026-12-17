@@ -77,7 +77,7 @@ func resolveInitLeaseDeps(ctx context.Context) (ops.LeaseDeps, error) {
 }
 
 // resolveInitClient builds the API client the way serve mode does
-// (runServer): the credentials (ZCP_API_KEY, else zcli's login), the platform
+// (runServer): the credentials (ZCP_API_KEY), the platform
 // client, and the project auth resolves — validating the token and binding
 // the client to the project's org.
 func resolveInitClient(ctx context.Context) (platform.Client, *auth.Info, error) {
