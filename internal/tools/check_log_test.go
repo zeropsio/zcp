@@ -405,7 +405,7 @@ func TestCheckLog_KLDeployLog_ADeployFailureReadsItsRuntimeLog(t *testing.T) {
 		{Facility: "local0", Tag: "api", Timestamp: "2026-11-26T20:00:05Z", ContainerID: "runtime", Message: "panic: connect https://user:hunter2@db.example refused"},
 	})
 	got := reviewBuildLog(context.Background(), client, fetcher, "project", "api", checks)
-	for _, want := range []string{"phase deploy", "Last runtime log lines:", "panic: connect", "Repair the app in the Draft", "runs again only on your next handover"} {
+	for _, want := range []string{"phase deploy", "Last runtime log lines:", "panic: connect", "Repair the app in the Draft", "runs again only on your next handover", "make an empty commit"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("answer %q lacks %q", got, want)
 		}

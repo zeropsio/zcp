@@ -130,8 +130,10 @@ const readinessRepairWords = "Repair the app in the Draft. Verify its configured
 
 // handoverAgainWords tell the Mate that a handover's failed build runs again
 // only on its next handover, which a repair's commit starts: HQ builds a
-// revision once, so a handover of the same commit builds nothing.
-const handoverAgainWords = "This build ran because you handed the Draft over, and it runs again only on your next handover: after a repair, commit, push and hand over. A handover of the same commit builds nothing again; when the Draft needs no change, tell the person what failed."
+// revision once, so a handover of the same commit builds nothing; a cause
+// outside the repository is repaired there and an empty commit makes the
+// revision HQ builds again.
+const handoverAgainWords = "This build ran because you handed the Draft over, and it runs again only on your next handover: after a repair, commit, push and hand over. A handover of the same commit builds nothing again: when the cause was outside the repository (a service's setting, a passing fault), repair it there, then make an empty commit in the Draft's copy, push it and hand over as before."
 
 // acceptAgainWords tell the Mate how a failed Accept's build runs again.
 const acceptAgainWords = "The person's acceptance started this build: after a repair, commit and hand over; when the Draft needs no change, the person runs this build again."
