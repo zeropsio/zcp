@@ -2470,13 +2470,16 @@ How zcp does it:
   Small Production build the setup it extends — is that setup's part, so a part gained with a variant
   is one proposal over every tier, and a stage that only switched to its variant changes no part; a
   dev half keeps its own setup (`TestGroupRecipeService_PreviewVariant_IsThePartOfTheSetupItExtends`). The change is
-  titled `Update <host> in the app's environments`; the Mate keeps one recipe proposal open at a time —
+  titled by what it does when it opens: `Add <host> to the app's environments` when every tier edit
+  adds, `Remove <host> from the app's environments` when every one removes, `Update <host> in the
+  app's environments` otherwise, and it keeps that title while it is open, whatever it later
+  proposes; the Mate keeps one recipe proposal open at a time —
   its one change there opened naming no branch, zcp's choice, since proposals touch the same tier
   files — as for scaling. A required step names the call for each part of a carried repository
   one tier on `main` holds and another lacks or still carries, unless that part's change is the open one. New parts are the
   pass's own: every recipe pass — each zcp start, service change, bootstrap close, adopt, develop
   start and the agent's `group-recipe` — proposes every new part `main` lacks as one change titled
-  `Update <host>, <host> and <host> in the app's environments` (each part by its stage), the Mate's one recipe
+  `Add <host>, <host> and <host> to the app's environments` (each part by its stage), the Mate's one recipe
   proposal; while another recipe change of the Mate is open they wait for a later pass, and a
   proposal a person closed unmerged is not proposed again until a later recipe change of the Mate
   merges. `service=` for one of them moves that change forward whole. Status says, while no change
@@ -2499,8 +2502,9 @@ How zcp does it:
   proposal's answer does, that merging the change imports the service into every stage or
   production environment made from those tiers, which is why it waits for a person to merge it
   unless none is made from them. A proposal a person closed unmerged is not named again until a later recipe change of the Mate's
-  merges. The call for a service the project no longer runs, while its proposal is the open change,
-  withdraws it: the change is brought to `main`'s tree.
+  merges. The change is titled `Add <host> to the app's environments`. The call for a service the
+  project no longer runs, while its proposal is the open change, withdraws it under its title: the
+  change is brought to `main`'s tree.
 - Tier header. Every tier says it also takes a managed service the Mate's project gained; an app
   with more than one part — parts counted per repository, so a monorepo of pool-keyed pairs is one
   app of several parts — says it also takes a part's service added or removed. A tier zcp composes
@@ -5387,7 +5391,9 @@ exactly "Set up the app's environments" with no description (the client knows th
 title): HQ shows a setup change by its own title,
 so each of zcp's recipe proposals is titled in the person's words, a scale's
 `Update <host>'s size in the app's environments`; zcp knows its proposals by these titles, and reads
-the squashes of proposals titled before them (`Mate: …`) on `main` as its own too, pushed from a scratch repository of zcp's own on the `zcp` container (`hq.Scratch`: the
+the squashes of proposals titled before them on `main` as its own too — `Mate: …`, and `Update <host>
+in the app's environments` for a part or a managed service it added or removed, which also names
+such a proposal still open — pushed from a scratch repository of zcp's own on the `zcp` container (`hq.Scratch`: the
 credential reaches git through its environment only, as an Authorization header scoped to HQ). Its
 branch holds `main`'s tree with the missing files written over it, so it only ever adds, and only
 moves forward: a changed composition is a commit on its head, with `main` as a second parent once
