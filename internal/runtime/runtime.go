@@ -28,7 +28,7 @@ type Info struct {
 
 	// SubdomainOrigin is the origin of this container's own zerops.app
 	// subdomain — scheme and host of the Zerops-injected zeropsSubdomain
-	// (https://zcp-1df2-8080.prg1.zerops.app) — where Mate's container
+	// (https://zcp-a001-8080.prg1.zerops.app) — where Mate's container
 	// client is served under /mate/. "" outside a container, or when the
 	// service has no subdomain URL.
 	SubdomainOrigin string

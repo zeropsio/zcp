@@ -38,7 +38,7 @@ func seedBootstrapPlanAtClose(t *testing.T, eng *workflow.Engine, targets []work
 // the URL could not be resolved yet.
 //
 // Independent-oracle literal: hostname "tmponb3astage", project subdomain
-// host "24cb", port 3000 → "https://tmponb3astage-24cb-3000.prg1.zerops.app"
+// host "a006", port 3000 → "https://tmponb3astage-a006-3000.prg1.zerops.app"
 // (live-verified observation cited in the slice brief) — hand-written here,
 // not recomputed via ops.BuildSubdomainURL's own formula.
 func TestWorkflowBootstrap_PopulatesRuntimeURLs(t *testing.T) {
@@ -62,7 +62,7 @@ func TestWorkflowBootstrap_PopulatesRuntimeURLs(t *testing.T) {
 		t.Parallel()
 		eng := newEngineAtClose(t)
 		mock := platform.NewMock().
-			WithProject(&platform.Project{ID: "proj-1", SubdomainHost: "24cb.prg1.zerops.app"}).
+			WithProject(&platform.Project{ID: "proj-1", SubdomainHost: "a006.prg1.zerops.app"}).
 			WithServices([]platform.ServiceStack{
 				{ID: "svc-dev", Name: "tmponb3adev", SubdomainAccess: false},
 				{ID: "svc-stage", Name: "tmponb3astage", SubdomainAccess: true, Ports: []platform.Port{{Port: 3000}}},
@@ -84,7 +84,7 @@ func TestWorkflowBootstrap_PopulatesRuntimeURLs(t *testing.T) {
 		want := workflow.RuntimeURL{
 			Hostname: "tmponb3astage",
 			Role:     workflow.RuntimeURLRoleStage,
-			URL:      "https://tmponb3astage-24cb-3000.prg1.zerops.app",
+			URL:      "https://tmponb3astage-a006-3000.prg1.zerops.app",
 			Handoff:  true,
 		}
 		got := resp.RuntimeURLs[0]
@@ -119,7 +119,7 @@ func TestWorkflowBootstrap_PopulatesRuntimeURLs(t *testing.T) {
 		t.Parallel()
 		eng := newEngineAtClose(t)
 		mock := platform.NewMock().
-			WithProject(&platform.Project{ID: "proj-1", SubdomainHost: "24cb.prg1.zerops.app"}).
+			WithProject(&platform.Project{ID: "proj-1", SubdomainHost: "a006.prg1.zerops.app"}).
 			WithServices([]platform.ServiceStack{
 				{ID: "svc-stage", Name: "tmponb3astage", SubdomainAccess: true, Ports: []platform.Port{{Port: 3000}}},
 			}).
@@ -158,8 +158,8 @@ func safeGuide(resp *workflow.BootstrapResponse) string {
 // endpoint, never the newline-separated platform URL list.
 func TestBuildRuntimeURLs_TwoHTTPPorts_ProjectsSelectedURI(t *testing.T) {
 	t.Parallel()
-	const first = "https://portprobe-31e1-5733.prg1.zerops.app"
-	const second = "https://portprobe-31e1-5734.prg1.zerops.app"
+	const first = "https://portprobe-a009-5733.prg1.zerops.app"
+	const second = "https://portprobe-a009-5734.prg1.zerops.app"
 	for _, tc := range []struct {
 		name  string
 		ports []platform.Port
@@ -171,7 +171,7 @@ func TestBuildRuntimeURLs_TwoHTTPPorts_ProjectsSelectedURI(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			svc := platform.ServiceStack{ID: "svc-1", Name: "portprobe", SubdomainAccess: true, Ports: tc.ports}
-			mock := platform.NewMock().WithProject(&platform.Project{ID: "proj-1", SubdomainHost: "31e1"}).
+			mock := platform.NewMock().WithProject(&platform.Project{ID: "proj-1", SubdomainHost: "a009"}).
 				WithServiceEnv(svc.ID, []platform.ServiceEnvVar{{Key: "zeropsSubdomain", Content: second + "\n" + first}})
 			got := buildRuntimeURLs(context.Background(), mock, "proj-1", []platform.ServiceStack{svc}, &workflow.ServicePlan{}, false)
 			if len(got) != 1 {

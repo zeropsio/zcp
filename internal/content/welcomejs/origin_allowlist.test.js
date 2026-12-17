@@ -37,7 +37,7 @@ const ACCEPT_CASES = [
 ];
 
 const REJECT_CASES = [
-  { name: "a *.zerops.app subdomain deploy with no operator opt-in (shared customer namespace)", origin: "https://febridge-24cb.prg1.zerops.app" },
+  { name: "a *.zerops.app subdomain deploy with no operator opt-in (shared customer namespace)", origin: "https://febridge-a006.prg1.zerops.app" },
   { name: "prod host on a nondefault port", origin: "https://app.zerops.io:4444" },
   { name: "a *.zerops.dev subdomain on a nondefault port", origin: "https://x.zerops.dev:8443" },
   { name: "a leading-dot zerops.dev host (empty label before the suffix)", origin: "https://.zerops.dev" },
@@ -68,7 +68,7 @@ test("isAllowedGuiOrigin rejects everything outside the Zerops-exclusive set, in
 
 test("isAllowedGuiOrigin trusts an operator-configured extra origin by exact match only", () => {
   const { isAllowedGuiOrigin } = loadPureFns();
-  const extras = ["https://febridge-24cb.prg1.zerops.app"];
-  assert.equal(isAllowedGuiOrigin("https://febridge-24cb.prg1.zerops.app", extras), true, "the exact configured origin must be accepted");
+  const extras = ["https://febridge-a006.prg1.zerops.app"];
+  assert.equal(isAllowedGuiOrigin("https://febridge-a006.prg1.zerops.app", extras), true, "the exact configured origin must be accepted");
   assert.equal(isAllowedGuiOrigin("https://other.prg1.zerops.app", extras), false, "a different *.zerops.app origin must stay rejected — extras opt in an exact origin, never the shared namespace's suffix");
 });

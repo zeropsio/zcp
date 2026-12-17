@@ -601,7 +601,7 @@ func TestBootstrapResponse_RuntimeURLs_StructPresence(t *testing.T) {
 	populated := []RuntimeURL{{
 		Hostname: "appstage",
 		Role:     RuntimeURLRoleStage,
-		URL:      "https://appstage-24cb-3000.prg1.zerops.app",
+		URL:      "https://appstage-a006-3000.prg1.zerops.app",
 		Handoff:  true,
 	}}
 
@@ -652,12 +652,12 @@ func TestBootstrapGuide_CloseGuidance_RendersFromRuntimeURLs(t *testing.T) {
 	t.Run("stage marked handoff, dev never presented as the app URL", func(t *testing.T) {
 		t.Parallel()
 		urls := []RuntimeURL{
-			{Hostname: "appdev", Role: RuntimeURLRoleDev, URL: "https://appdev-24cb-3000.prg1.zerops.app", Handoff: false},
-			{Hostname: "appstage", Role: RuntimeURLRoleStage, URL: "https://appstage-24cb-3000.prg1.zerops.app", Handoff: true},
+			{Hostname: "appdev", Role: RuntimeURLRoleDev, URL: "https://appdev-a006-3000.prg1.zerops.app", Handoff: false},
+			{Hostname: "appstage", Role: RuntimeURLRoleStage, URL: "https://appstage-a006-3000.prg1.zerops.app", Handoff: true},
 		}
 		guide := FormatRuntimeURLsForGuide(urls, false, "")
 
-		if !strings.Contains(guide, "https://appstage-24cb-3000.prg1.zerops.app") {
+		if !strings.Contains(guide, "https://appstage-a006-3000.prg1.zerops.app") {
 			t.Errorf("guide should carry the stage URL, got:\n%s", guide)
 		}
 		if !strings.Contains(guide, "handoff") {
@@ -667,7 +667,7 @@ func TestBootstrapGuide_CloseGuidance_RendersFromRuntimeURLs(t *testing.T) {
 		// URL, never the dev one — assert the dev URL never appears on the
 		// same line as the handoff callout wording.
 		for line := range strings.SplitSeq(guide, "\n") {
-			if strings.Contains(line, "appdev-24cb-3000") && strings.Contains(strings.ToLower(line), "hand") {
+			if strings.Contains(line, "appdev-a006-3000") && strings.Contains(strings.ToLower(line), "hand") {
 				t.Errorf("dev URL must never be presented as the app/handoff URL, got line:\n%s", line)
 			}
 		}

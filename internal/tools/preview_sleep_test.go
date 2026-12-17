@@ -98,14 +98,14 @@ func TestPreviewSweep_MRSweepRead_ASweepWithNothingToStopAsksHQNothing(t *testin
 func TestPreviewSweep_MRRequested_AQuotedHostNamesItsPreview(t *testing.T) {
 	t.Parallel()
 	lines := []string{
-		`10.0.0.1 - - [10/Dec/2026:10:00:00 +0000] "GET /cart HTTP/1.1" 200 512 "-" "Mozilla/5.0" "apic15-1df2-3000.prg1.zerops.app" 0.012`,
-		`10.0.0.2 - - [10/Dec/2026:10:00:01 +0000] "GET / HTTP/1.1" 200 64 "-" "curl/8.5.0" "webc15-1df2.prg1.zerops.app" 0.003`,
-		`10.0.0.3 - - [10/Dec/2026:10:00:02 +0000] "GET /a.js HTTP/1.1" 200 64 "https://dbc15-1df2-5432.prg1.zerops.app/page" "Mozilla/5.0" "shop.example.com" 0.002`,
-		`10.0.0.4 - - [10/Dec/2026:10:00:03 +0000] "GET / HTTP/1.1" 502 150 "-" "Mozilla/5.0" "apic16-9ab3-3000.prg1.zerops.app" 0.001`,
-		`10.0.0.5 - - [10/Dec/2026:10:00:04 +0000] "GET / HTTP/1.1" 200 64 "-" "Mozilla/5.0" "apic17-1df2-web.prg1.zerops.app" 0.001`,
+		`10.0.0.1 - - [10/Dec/2026:10:00:00 +0000] "GET /cart HTTP/1.1" 200 512 "-" "Mozilla/5.0" "apic15-a001-3000.prg1.zerops.app" 0.012`,
+		`10.0.0.2 - - [10/Dec/2026:10:00:01 +0000] "GET / HTTP/1.1" 200 64 "-" "curl/8.5.0" "webc15-a001.prg1.zerops.app" 0.003`,
+		`10.0.0.3 - - [10/Dec/2026:10:00:02 +0000] "GET /a.js HTTP/1.1" 200 64 "https://dbc15-a001-5432.prg1.zerops.app/page" "Mozilla/5.0" "shop.example.com" 0.002`,
+		`10.0.0.4 - - [10/Dec/2026:10:00:03 +0000] "GET / HTTP/1.1" 502 150 "-" "Mozilla/5.0" "apic16-a014-3000.prg1.zerops.app" 0.001`,
+		`10.0.0.5 - - [10/Dec/2026:10:00:04 +0000] "GET / HTTP/1.1" 200 64 "-" "Mozilla/5.0" "apic17-a001-web.prg1.zerops.app" 0.001`,
 		`10.0.0.6 - - [10/Dec/2026:10:00:05 +0000] "GET / HTTP/1.1" 200 64 "-" "Mozilla/5.0" "app-8080.example.org" 0.001`,
 	}
-	for _, subdomainHost := range []string{"1df2", "1df2.prg1.zerops.app"} {
+	for _, subdomainHost := range []string{"a001", "a001.prg1.zerops.app"} {
 		got := slices.Sorted(maps.Keys(previewRequestedHosts(lines, subdomainHost)))
 		if want := []string{"apic15", "webc15"}; !slices.Equal(got, want) {
 			t.Errorf("subdomain host %q: requested %v, want %v: a quoted host of this project's subdomain host, with or without a port, never a referer's or another project's", subdomainHost, got, want)
@@ -157,19 +157,19 @@ func TestPreviewSweep_MRLastRequest_EachPreviewsNewestLine(t *testing.T) {
 	const browser = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 	line := func(at time.Time, host string, status int, agent string) platform.LogEntry {
 		return platform.LogEntry{Timestamp: at.Format(time.RFC3339Nano),
-			Message: fmt.Sprintf(`http 10.0.0.1 - 10.0.0.2 - [10/Dec/2026:11:00:00 +0000] "GET / HTTP/1.1" %d 64 "https://webc15-1df2.prg1.zerops.app/" "%s" "%s.prg1.zerops.app" "-" 0.001`, status, agent, host)}
+			Message: fmt.Sprintf(`http 10.0.0.1 - 10.0.0.2 - [10/Dec/2026:11:00:00 +0000] "GET / HTTP/1.1" %d 64 "https://webc15-a001.prg1.zerops.app/" "%s" "%s.prg1.zerops.app" "-" 0.001`, status, agent, host)}
 	}
 	whole := []platform.LogEntry{
-		line(first, "apic15-1df2-3000", 200, browser),
-		line(first.Add(10*time.Minute), "webc15-1df2", 200, browser),
-		line(first.Add(25*time.Minute+500*time.Millisecond), "apic15-1df2-3000", 304, browser),
-		line(first.Add(30*time.Minute), "webc15-1df2", 502, browser),
-		line(first.Add(40*time.Minute), "apic15-1df2-3000", 200, "meta-webindexer/1.1 (+https://developers.facebook.com/docs/sharing/webmasters/crawler)"),
-		line(first.Add(45*time.Minute), "webc15-1df2", 200, "Mozilla/5.0 (compatible; Yahoo! Slurp)"),
+		line(first, "apic15-a001-3000", 200, browser),
+		line(first.Add(10*time.Minute), "webc15-a001", 200, browser),
+		line(first.Add(25*time.Minute+500*time.Millisecond), "apic15-a001-3000", 304, browser),
+		line(first.Add(30*time.Minute), "webc15-a001", 502, browser),
+		line(first.Add(40*time.Minute), "apic15-a001-3000", 200, "meta-webindexer/1.1 (+https://developers.facebook.com/docs/sharing/webmasters/crawler)"),
+		line(first.Add(45*time.Minute), "webc15-a001", 200, "Mozilla/5.0 (compatible; Yahoo! Slurp)"),
 	}
 	cut := make([]platform.LogEntry, 0, platform.LogLimitMax)
 	for i := range platform.LogLimitMax {
-		cut = append(cut, line(first.Add(time.Duration(i)*time.Second), "webc15-1df2", 200, browser))
+		cut = append(cut, line(first.Add(time.Duration(i)*time.Second), "webc15-a001", 200, browser))
 	}
 	for _, tc := range []struct {
 		name      string
@@ -182,7 +182,7 @@ func TestPreviewSweep_MRLastRequest_EachPreviewsNewestLine(t *testing.T) {
 		{"a read of its most lines gives its oldest line as the cut", cut,
 			map[string]time.Time{"webc15": first.Add((platform.LogLimitMax - 1) * time.Second)}, first},
 	} {
-		requested, at := previewRequestedAt(tc.entries, "1df2.prg1.zerops.app")
+		requested, at := previewRequestedAt(tc.entries, "a001.prg1.zerops.app")
 		if !maps.EqualFunc(requested, tc.requested, time.Time.Equal) || !at.Equal(tc.cut) {
 			t.Errorf("%s: requested %v and cut %v, want %v and %v", tc.name, requested, at, tc.requested, tc.cut)
 		}

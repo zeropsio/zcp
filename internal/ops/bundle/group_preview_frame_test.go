@@ -92,8 +92,8 @@ const (
     extends: prod
     run:
       envVariables:
-        Z_URL: https://apistage-1f2a-3000.prg1.zerops.app
-        Z_COOKIE_DOMAIN: apistage-1f2a-3000.prg1.zerops.app
+        Z_URL: https://apistage-a003-3000.prg1.zerops.app
+        Z_COOKIE_DOMAIN: apistage-a003-3000.prg1.zerops.app
 `
 	// previewFrameBuildlessBase is a production setup over a shared base that
 	// builds nothing (the wordpress recipe's shape): its address is a
@@ -267,20 +267,20 @@ const poolMonorepoPreviewVariants = `  - setup: webpreview
     extends: web
     run:
       envVariables:
-        Z_URL: https://webstage-1f2a-3000.prg1.zerops.app
-        FRAME_ANCESTORS: "'self' https://mate.zerops.io https://zcp-1f2a-3773.prg1.zerops.app"
+        Z_URL: https://webstage-a003-3000.prg1.zerops.app
+        FRAME_ANCESTORS: "'self' https://mate.zerops.io https://zcp-a003-3773.prg1.zerops.app"
   - setup: hqpreview
     extends: hq
     run:
       envVariables:
-        Z_URL: https://hqstage-1f2a.prg1.zerops.app
-        Z_COOKIE_DOMAIN: hqstage-1f2a.prg1.zerops.app
+        Z_URL: https://hqstage-a003.prg1.zerops.app
+        Z_COOKIE_DOMAIN: hqstage-a003.prg1.zerops.app
   - setup: boxpreview
     extends: box
     run:
       envVariables:
-        Z_URL: https://boxstage-1f2a.prg1.zerops.app
-        Z_HQ_URL: https://hqstage-1f2a.prg1.zerops.app
+        Z_URL: https://boxstage-a003.prg1.zerops.app
+        Z_HQ_URL: https://hqstage-a003.prg1.zerops.app
 `
 
 // poolMonorepoPoolsYAML is the pool monorepo's zerops.yaml with its dev
@@ -366,7 +366,7 @@ const monorepoMainYAML = `zerops:
               Content-Security-Policy: >-
                 "default-src 'self';
                 connect-src 'self' https://*.zerops.io https://*.zerops.dev;
-                frame-ancestors https://mate.zerops.io https://zcp-38ff-8080.prg1.zerops.app" always
+                frame-ancestors https://mate.zerops.io https://zcp-a010-8080.prg1.zerops.app" always
       envVariables:
         Z_URL: https://hqstage-${zeropsSubdomainHost}.${zeropsLocation}.zerops.app
         Z_COOKIE_DOMAIN: hqstage-${zeropsSubdomainHost}.${zeropsLocation}.zerops.app

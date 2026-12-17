@@ -161,7 +161,7 @@ func TestInstallBootstrap_WritesStartupPolicyFromZeropsSubdomain(t *testing.T) {
 	}{
 		{
 			name:            "container subdomain enables agent-first",
-			zeropsSubdomain: "https://zcp-24cb-8080.prg1.zerops.app",
+			zeropsSubdomain: "https://zcp-a006-8080.prg1.zerops.app",
 			wantAgentFirst:  true,
 		},
 		{

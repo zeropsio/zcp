@@ -54,14 +54,14 @@
           {
             "name": "web",
             "port": 3000,
-            "url": "https://appdev-1df2-3000.prg1.zerops.app",
+            "url": "https://appdev-a001-3000.prg1.zerops.app",
             "status": "running",
             "readAt": "2026-10-14T21:04:00Z"
           },
           {
             "name": "api",
             "port": 8080,
-            "url": "https://appdev-1df2-8080.prg1.zerops.app",
+            "url": "https://appdev-a001-8080.prg1.zerops.app",
             "status": "running",
             "readAt": "2026-10-14T21:04:00Z"
           },

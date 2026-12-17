@@ -49,14 +49,14 @@ func subdomainRecipeClient() *platform.Mock {
 		runner,
 	}
 	return platform.NewMock().
-		WithProject(&platform.Project{ID: labMate, Name: "acme-mate-1", Status: "ACTIVE", SubdomainHost: "4ae2.prg1.zerops.app"}).
+		WithProject(&platform.Project{ID: labMate, Name: "acme-mate-1", Status: "ACTIVE", SubdomainHost: "a012.prg1.zerops.app"}).
 		WithServicesDirect(services).
 		WithServices(services).
 		WithServiceEnv("svc-appstage", []platform.ServiceEnvVar{
-			{Key: "PUBLIC_URL", Content: "https://appstage-4ae2-3000.prg1.zerops.app", Type: platform.ServiceEnvUser},
+			{Key: "PUBLIC_URL", Content: "https://appstage-a012-3000.prg1.zerops.app", Type: platform.ServiceEnvUser},
 		}).
 		WithServiceEnv("svc-agentrunner", []platform.ServiceEnvVar{
-			{Key: "APP_SERVER", Content: "https://appstage-4ae2-3000.prg1.zerops.app/api", Type: platform.ServiceEnvUser},
+			{Key: "APP_SERVER", Content: "https://appstage-a012-3000.prg1.zerops.app/api", Type: platform.ServiceEnvUser},
 		})
 }
 
@@ -119,7 +119,7 @@ func TestGroupRecipe_AnAddressOfTheMatesProject_IsTheEnvironmentsReference(t *te
 				t.Errorf("%s does not write %q:\n%s", tt.path, want, body)
 			}
 		}
-		if strings.Contains(body, "-4ae2-") {
+		if strings.Contains(body, "-a012-") {
 			t.Errorf("%s names an address of the Mate's own project:\n%s", tt.path, body)
 		}
 	}

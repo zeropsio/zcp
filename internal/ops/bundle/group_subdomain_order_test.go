@@ -136,8 +136,8 @@ func TestBuildGroupRecipe_SubdomainReference_TheServiceItNamesComesFirst(t *test
 func TestBuildGroupRecipe_SubdomainReference_ACycleKeepsOneSideAsWritten(t *testing.T) {
 	t.Parallel()
 	const (
-		agentAddress = "https://agentrunner-4ae2-8080.prg1.zerops.app"
-		stageAddress = "https://kioskstage-4ae2-5173.prg1.zerops.app"
+		agentAddress = "https://agentrunner-a012-8080.prg1.zerops.app"
+		stageAddress = "https://kioskstage-a012-5173.prg1.zerops.app"
 	)
 	// both has the app name the agent at value, the agent the app at server,
 	// and the agent serve HTTP on 8080.

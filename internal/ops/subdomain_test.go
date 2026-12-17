@@ -23,21 +23,21 @@ func TestBuildSubdomainURL(t *testing.T) {
 		{
 			name:          "normal with port 3000",
 			hostname:      "app",
-			subdomainHost: "1df2.prg1.zerops.app",
+			subdomainHost: "a001.prg1.zerops.app",
 			port:          3000,
-			want:          "https://app-1df2-3000.prg1.zerops.app",
+			want:          "https://app-a001-3000.prg1.zerops.app",
 		},
 		{
 			name:          "port 80 omits port suffix",
 			hostname:      "web",
-			subdomainHost: "1df2.prg1.zerops.app",
+			subdomainHost: "a001.prg1.zerops.app",
 			port:          80,
-			want:          "https://web-1df2.prg1.zerops.app",
+			want:          "https://web-a001.prg1.zerops.app",
 		},
 		{
 			name:          "bare prefix without dot returns empty",
 			hostname:      "app",
-			subdomainHost: "1df2",
+			subdomainHost: "a001",
 			port:          3000,
 			want:          "",
 		},
@@ -51,7 +51,7 @@ func TestBuildSubdomainURL(t *testing.T) {
 		{
 			name:          "trailing dot only returns empty",
 			hostname:      "app",
-			subdomainHost: "1df2.",
+			subdomainHost: "a001.",
 			port:          3000,
 			want:          "",
 		},
@@ -79,17 +79,17 @@ func TestParseSubdomainDomain(t *testing.T) {
 	}{
 		{
 			name: "full zerops subdomain URL",
-			url:  "https://app-1df2-3000.prg1.zerops.app",
+			url:  "https://app-a001-3000.prg1.zerops.app",
 			want: "prg1.zerops.app",
 		},
 		{
 			name: "port 80 URL without port suffix",
-			url:  "https://web-1df2.prg1.zerops.app",
+			url:  "https://web-a001.prg1.zerops.app",
 			want: "prg1.zerops.app",
 		},
 		{
 			name: "URL with trailing slash",
-			url:  "https://app-1df2-3000.prg1.zerops.app/",
+			url:  "https://app-a001-3000.prg1.zerops.app/",
 			want: "prg1.zerops.app",
 		},
 		{
@@ -99,12 +99,12 @@ func TestParseSubdomainDomain(t *testing.T) {
 		},
 		{
 			name: "no dot after hostname part",
-			url:  "https://app-1df2",
+			url:  "https://app-a001",
 			want: "",
 		},
 		{
 			name: "URL with path",
-			url:  "https://app-1df2-3000.prg1.zerops.app/health",
+			url:  "https://app-a001-3000.prg1.zerops.app/health",
 			want: "prg1.zerops.app",
 		},
 	}
@@ -165,11 +165,11 @@ func TestSubdomain_EnableReturnsUrls(t *testing.T) {
 				}).
 				WithProject(&platform.Project{
 					ID: "proj-1", Name: "myproject", Status: "ACTIVE",
-					SubdomainHost: "1df2.prg1.zerops.app",
+					SubdomainHost: "a001.prg1.zerops.app",
 				}),
 			hostname: "app",
 			action:   "enable",
-			wantUrls: []string{"https://app-1df2-3000.prg1.zerops.app"},
+			wantUrls: []string{"https://app-a001-3000.prg1.zerops.app"},
 		},
 		{
 			name: "enable with multiple ports",
@@ -190,13 +190,13 @@ func TestSubdomain_EnableReturnsUrls(t *testing.T) {
 				}).
 				WithProject(&platform.Project{
 					ID: "proj-1", Name: "myproject", Status: "ACTIVE",
-					SubdomainHost: "1df2.prg1.zerops.app",
+					SubdomainHost: "a001.prg1.zerops.app",
 				}),
 			hostname: "app",
 			action:   "enable",
 			wantUrls: []string{
-				"https://app-1df2-3000.prg1.zerops.app",
-				"https://app-1df2-8080.prg1.zerops.app",
+				"https://app-a001-3000.prg1.zerops.app",
+				"https://app-a001-8080.prg1.zerops.app",
 			},
 		},
 		{
@@ -212,11 +212,11 @@ func TestSubdomain_EnableReturnsUrls(t *testing.T) {
 				}).
 				WithProject(&platform.Project{
 					ID: "proj-1", Name: "myproject", Status: "ACTIVE",
-					SubdomainHost: "1df2.prg1.zerops.app",
+					SubdomainHost: "a001.prg1.zerops.app",
 				}),
 			hostname: "web",
 			action:   "enable",
-			wantUrls: []string{"https://web-1df2.prg1.zerops.app"},
+			wantUrls: []string{"https://web-a001.prg1.zerops.app"},
 		},
 		{
 			// Check-before-enable short-circuits when SubdomainAccess==true;
@@ -235,11 +235,11 @@ func TestSubdomain_EnableReturnsUrls(t *testing.T) {
 				}).
 				WithProject(&platform.Project{
 					ID: "proj-1", Name: "myproject", Status: "ACTIVE",
-					SubdomainHost: "1df2.prg1.zerops.app",
+					SubdomainHost: "a001.prg1.zerops.app",
 				}),
 			hostname: "app",
 			action:   "enable",
-			wantUrls: []string{"https://app-1df2-3000.prg1.zerops.app"},
+			wantUrls: []string{"https://app-a001-3000.prg1.zerops.app"},
 		},
 		{
 			name: "disable returns nil URLs",
@@ -250,7 +250,7 @@ func TestSubdomain_EnableReturnsUrls(t *testing.T) {
 				}).
 				WithProject(&platform.Project{
 					ID: "proj-1", Name: "myproject", Status: "ACTIVE",
-					SubdomainHost: "1df2.prg1.zerops.app",
+					SubdomainHost: "a001.prg1.zerops.app",
 				}),
 			hostname: "app",
 			action:   "disable",
@@ -267,7 +267,7 @@ func TestSubdomain_EnableReturnsUrls(t *testing.T) {
 				}).
 				WithProject(&platform.Project{
 					ID: "proj-1", Name: "myproject", Status: "ACTIVE",
-					SubdomainHost: "1df2.prg1.zerops.app",
+					SubdomainHost: "a001.prg1.zerops.app",
 				}),
 			hostname: "app",
 			action:   "enable",
@@ -286,14 +286,14 @@ func TestSubdomain_EnableReturnsUrls(t *testing.T) {
 				}).
 				WithProject(&platform.Project{
 					ID: "proj-1", Name: "myproject", Status: "ACTIVE",
-					SubdomainHost: "1df2",
+					SubdomainHost: "a001",
 				}).
 				WithServiceEnv("svc-1", []platform.ServiceEnvVar{
-					{ID: "env-1", Key: "zeropsSubdomain", Content: "https://app-1df2-3000.prg1.zerops.app"},
+					{ID: "env-1", Key: "zeropsSubdomain", Content: "https://app-a001-3000.prg1.zerops.app"},
 				}),
 			hostname: "app",
 			action:   "enable",
-			wantUrls: []string{"https://app-1df2-3000.prg1.zerops.app"},
+			wantUrls: []string{"https://app-a001-3000.prg1.zerops.app"},
 		},
 		{
 			name: "bare prefix with multiple ports uses env var domain",
@@ -314,16 +314,16 @@ func TestSubdomain_EnableReturnsUrls(t *testing.T) {
 				}).
 				WithProject(&platform.Project{
 					ID: "proj-1", Name: "myproject", Status: "ACTIVE",
-					SubdomainHost: "1df2",
+					SubdomainHost: "a001",
 				}).
 				WithServiceEnv("svc-1", []platform.ServiceEnvVar{
-					{ID: "env-1", Key: "zeropsSubdomain", Content: "https://app-1df2-3000.prg1.zerops.app"},
+					{ID: "env-1", Key: "zeropsSubdomain", Content: "https://app-a001-3000.prg1.zerops.app"},
 				}),
 			hostname: "app",
 			action:   "enable",
 			wantUrls: []string{
-				"https://app-1df2-3000.prg1.zerops.app",
-				"https://app-1df2-8080.prg1.zerops.app",
+				"https://app-a001-3000.prg1.zerops.app",
+				"https://app-a001-8080.prg1.zerops.app",
 			},
 		},
 		{
@@ -339,7 +339,7 @@ func TestSubdomain_EnableReturnsUrls(t *testing.T) {
 				}).
 				WithProject(&platform.Project{
 					ID: "proj-1", Name: "myproject", Status: "ACTIVE",
-					SubdomainHost: "1df2",
+					SubdomainHost: "a001",
 				}),
 			hostname: "app",
 			action:   "enable",

@@ -150,11 +150,11 @@ func TestBuildGroupRecipe_TierClosure_MateOwnRuntimesReadsNeverRefuse(t *testing
 	t.Parallel()
 	plain := map[string]string{"NATS_PORT": "${broker_port}"}
 	inputs := closureInputs(setupVars{name: "runnerdev", vars: plain}, setupVars{name: "runnerprod", vars: plain})
-	inputs.MateSubdomainHost = "1df2.prg1.zerops.app"
+	inputs.MateSubdomainHost = "a001.prg1.zerops.app"
 	inputs.Utilities = append(inputs.Utilities, GroupUtility{
 		Hostname: "agent", ServiceType: "alpine@3.21", BuildFromGit: "https://github.com/acme/agent-runner",
 		ServiceEnvs: []ProjectEnvVar{
-			{Key: "SERVER", Value: "https://runnerdev-1df2-8080.prg1.zerops.app"},
+			{Key: "SERVER", Value: "https://runnerdev-a001-8080.prg1.zerops.app"},
 			{Key: "MAIL_URL", Value: "smtp://mailpit:1025"},
 			{Key: "ORPHAN_URL", Value: "http://orphan:3000"},
 		},

@@ -22,10 +22,10 @@ func TestWirePreviewSetup_PWWiring_SetsTheChangesWiringInItsOwnSetup(t *testing.
         WEB_HOST: webstage
         SELF_URL: ${apistage_zeropsSubdomain}
         DB: ${db_connectionString}
-        DOCS: https://apistage-1df2-3000.prg1.zerops.app
+        DOCS: https://apistage-a001-3000.prg1.zerops.app
 `
 	wired, err := WirePreviewSetup(body, "api", PreviewWiring{
-		Set:   map[string]string{"WEB_HOST": "webc15", "WEB_URL": "https://webc15-1df2.prg1.zerops.app"},
+		Set:   map[string]string{"WEB_HOST": "webc15", "WEB_URL": "https://webc15-a001.prg1.zerops.app"},
 		Stage: "apistage", Service: "apic15",
 	})
 	if err != nil {
@@ -46,9 +46,9 @@ func TestWirePreviewSetup_PWWiring_SetsTheChangesWiringInItsOwnSetup(t *testing.
 	want := map[string]map[string]string{
 		"apipool": {"SELF": "${apistage_zeropsSubdomain}"},
 		"api": {
-			"WEB_HOST": "webc15", "WEB_URL": "https://webc15-1df2.prg1.zerops.app",
+			"WEB_HOST": "webc15", "WEB_URL": "https://webc15-a001.prg1.zerops.app",
 			"SELF_URL": "${apic15_zeropsSubdomain}", "DB": "${db_connectionString}",
-			"DOCS": "https://apistage-1df2-3000.prg1.zerops.app",
+			"DOCS": "https://apistage-a001-3000.prg1.zerops.app",
 		},
 	}
 	for _, entry := range doc.Zerops {

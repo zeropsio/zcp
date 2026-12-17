@@ -319,7 +319,7 @@ test("a relayed ack from an arbitrary *.zerops.app subdomain is rejected without
 
   panel.webview.__fireMessage({
     type: "bridge-window-message",
-    origin: "https://febridge-24cb.prg1.zerops.app",
+    origin: "https://febridge-a006.prg1.zerops.app",
     data: { channel: BRIDGE_CHANNEL, version: 1, type: "open-agent-auth-ack", eventId, accepted: true },
   });
 
@@ -327,7 +327,7 @@ test("a relayed ack from an arbitrary *.zerops.app subdomain is rejected without
 });
 
 test("a relayed ack from a ZCP_WELCOME_BRIDGE_ORIGINS-configured origin is accepted (comma-separated list, entries trimmed)", () => {
-  const extraOrigin = "https://febridge-24cb.prg1.zerops.app";
+  const extraOrigin = "https://febridge-a006.prg1.zerops.app";
   const { panel } = openWelcome({
     readZembedEnv: () => ({ ZCP_WELCOME_BRIDGE_ORIGINS: ` https://other-test.prg1.zerops.app , ${extraOrigin} ,` }),
   });
@@ -345,7 +345,7 @@ test("a relayed ack from a ZCP_WELCOME_BRIDGE_ORIGINS-configured origin is accep
 
 test("ZCP_WELCOME_BRIDGE_ORIGINS opt-in is exact-match only — a different *.zerops.app origin not on the list stays rejected", () => {
   const { panel } = openWelcome({
-    readZembedEnv: () => ({ ZCP_WELCOME_BRIDGE_ORIGINS: "https://febridge-24cb.prg1.zerops.app" }),
+    readZembedEnv: () => ({ ZCP_WELCOME_BRIDGE_ORIGINS: "https://febridge-a006.prg1.zerops.app" }),
   });
   panel.webview.__fireMessage({ type: "authorize", agentId: "claude-code" });
   const eventId = bridgeSendMessages(panel)[0].payload.eventId;
@@ -360,7 +360,7 @@ test("ZCP_WELCOME_BRIDGE_ORIGINS opt-in is exact-match only — a different *.ze
 });
 
 test("ZCP_WELCOME_BRIDGE_ORIGINS is read from the LIVE zembed store only — a readable store WITHOUT the key means no extras, even if the extension host's frozen process.env still carries the origin (closes the stale-trust window)", () => {
-  const extraOrigin = "https://febridge-24cb.prg1.zerops.app";
+  const extraOrigin = "https://febridge-a006.prg1.zerops.app";
   const original = process.env.ZCP_WELCOME_BRIDGE_ORIGINS;
   process.env.ZCP_WELCOME_BRIDGE_ORIGINS = extraOrigin; // frozen at host boot; operator has since revoked it from the live store
   try {
@@ -382,7 +382,7 @@ test("ZCP_WELCOME_BRIDGE_ORIGINS is read from the LIVE zembed store only — a r
 });
 
 test("ZCP_WELCOME_BRIDGE_ORIGINS fails closed when the zembed store is unreadable (readZembedEnv null: no store or a transient/malformed read) — no extras, even with process.env set", () => {
-  const extraOrigin = "https://febridge-24cb.prg1.zerops.app";
+  const extraOrigin = "https://febridge-a006.prg1.zerops.app";
   const original = process.env.ZCP_WELCOME_BRIDGE_ORIGINS;
   process.env.ZCP_WELCOME_BRIDGE_ORIGINS = extraOrigin;
   try {
@@ -445,7 +445,7 @@ test("control: an origin still configured at ack time is accepted (contrasts wit
 });
 
 test("a ZCP_WELCOME_BRIDGE_ORIGINS entry with a trailing slash still matches the canonical browser origin", () => {
-  const canonical = "https://febridge-24cb.prg1.zerops.app";
+  const canonical = "https://febridge-a006.prg1.zerops.app";
   const { panel } = openWelcome({
     readZembedEnv: () => ({ ZCP_WELCOME_BRIDGE_ORIGINS: canonical + "/" }),
   });
@@ -462,7 +462,7 @@ test("a ZCP_WELCOME_BRIDGE_ORIGINS entry with a trailing slash still matches the
 });
 
 test("a ZCP_WELCOME_BRIDGE_ORIGINS entry with an explicit default :443 port still matches the canonical (portless) browser origin", () => {
-  const canonical = "https://febridge-24cb.prg1.zerops.app";
+  const canonical = "https://febridge-a006.prg1.zerops.app";
   const { panel } = openWelcome({
     readZembedEnv: () => ({ ZCP_WELCOME_BRIDGE_ORIGINS: canonical + ":443" }),
   });
@@ -479,9 +479,9 @@ test("a ZCP_WELCOME_BRIDGE_ORIGINS entry with an explicit default :443 port stil
 });
 
 test("a ZCP_WELCOME_BRIDGE_ORIGINS entry with an uppercase host still matches the canonical lowercase browser origin", () => {
-  const canonical = "https://febridge-24cb.prg1.zerops.app";
+  const canonical = "https://febridge-a006.prg1.zerops.app";
   const { panel } = openWelcome({
-    readZembedEnv: () => ({ ZCP_WELCOME_BRIDGE_ORIGINS: "https://FEBRIDGE-24cb.PRG1.ZEROPS.APP" }),
+    readZembedEnv: () => ({ ZCP_WELCOME_BRIDGE_ORIGINS: "https://FEBRIDGE-a006.PRG1.ZEROPS.APP" }),
   });
   panel.webview.__fireMessage({ type: "authorize", agentId: "claude-code" });
   const eventId = bridgeSendMessages(panel)[0].payload.eventId;
@@ -496,7 +496,7 @@ test("a ZCP_WELCOME_BRIDGE_ORIGINS entry with an uppercase host still matches th
 });
 
 test("a junk ZCP_WELCOME_BRIDGE_ORIGINS entry is skipped silently without breaking a valid sibling entry", () => {
-  const canonical = "https://febridge-24cb.prg1.zerops.app";
+  const canonical = "https://febridge-a006.prg1.zerops.app";
   const { panel } = openWelcome({
     readZembedEnv: () => ({ ZCP_WELCOME_BRIDGE_ORIGINS: `not a url, ${canonical}` }),
   });

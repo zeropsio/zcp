@@ -285,7 +285,7 @@ func subdomainHTTPPorts(ports []platform.Port) []platform.Port {
 
 // ParseSubdomainDomain extracts the domain suffix from the first valid
 // zerops subdomain URL, including when zeropsSubdomain lists multiple URLs.
-// E.g. "https://app-1df2-3000.prg1.zerops.app" → "prg1.zerops.app".
+// E.g. "https://app-a001-3000.prg1.zerops.app" → "prg1.zerops.app".
 func ParseSubdomainDomain(content string) string {
 	for _, u := range parseSubdomainURLs(content) {
 		_, domain, found := strings.Cut(u.Hostname(), ".")

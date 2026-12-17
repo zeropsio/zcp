@@ -27,7 +27,7 @@ import (
 const (
 	boxToolHost    = "box1"
 	boxToolID      = "svc-box"
-	boxToolIngress = "box1-3860-8081.prg1.zerops.app"
+	boxToolIngress = "box1-9107-8081.prg1.zerops.app"
 	boxToolDigest  = "sha256:da2f61de16533fd55d06058a5f72701d9c57ad65cf630f9d441ca5fbee38a21f"
 	// boxToolToken is the sentinel zproxy access token the mock mints.
 	boxToolToken = "zbxACCESSsentinel-tools-0001"
@@ -157,7 +157,7 @@ func boxToolMock(urlAPI string) *platform.Mock {
 			boxToolService(),
 			{ID: "svc-api", Name: "api", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
 		}).
-		WithServiceEnv(boxToolID, []platform.ServiceEnvVar{{Key: "zeropsSubdomain", Content: "https://box1-3860-8080.prg1.zerops.app\nhttps://" + boxToolIngress}}).
+		WithServiceEnv(boxToolID, []platform.ServiceEnvVar{{Key: "zeropsSubdomain", Content: "https://box1-9107-8080.prg1.zerops.app\nhttps://" + boxToolIngress}}).
 		WithBoxAccess(boxToolID, platform.BoxAccess{Token: boxToolToken, URLAPI: urlAPI})
 }
 

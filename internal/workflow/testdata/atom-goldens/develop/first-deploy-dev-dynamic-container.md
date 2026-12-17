@@ -217,7 +217,7 @@ default to
 2. **Subdomain URL** — static / implicit-webserver:
    `https://appdev-${zeropsSubdomainHost}.prg1.zerops.app/`; dynamic
    adds `-{port}`. `${zeropsSubdomainHost}` is a project label, not always
-   numeric (`396e`), never a UUID. Read it with
+   numeric (`a011`), never a UUID. Read it with
    `env | grep zeropsSubdomainHost`, or use `zerops_discover` for the
    resolved URL.
    A subdomain URL answering 502 (not a connection error — the L7

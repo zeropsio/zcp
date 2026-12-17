@@ -464,7 +464,7 @@ func TestMateContractFixtures_DevServerResults_RenderedByTheHandler(t *testing.T
 					ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "bun@1.3", ServiceStackTypeCategoryName: "USER"}})
 			}
 			mock := platform.NewMock().WithServices(services).
-				WithProject(&platform.Project{ID: "proj-weather", Name: "weather", SubdomainHost: "1df2.prg1.zerops.app"})
+				WithProject(&platform.Project{ID: "proj-weather", Name: "weather", SubdomainHost: "a001.prg1.zerops.app"})
 			c := devservertest.NewSupervised(tt.decl)
 			if tt.setup != nil {
 				tt.setup(c)

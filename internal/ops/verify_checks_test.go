@@ -13,7 +13,7 @@ import (
 func TestResolveSubdomainURL_DirectBuild(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "p1", SubdomainHost: "1df2.prg1.zerops.app"})
+		WithProject(&platform.Project{ID: "p1", SubdomainHost: "a001.prg1.zerops.app"})
 
 	svc := &platform.ServiceStack{
 		ID: "svc-1", Name: "api",
@@ -22,7 +22,7 @@ func TestResolveSubdomainURL_DirectBuild(t *testing.T) {
 	}
 
 	got := ResolveSubdomainURL(context.Background(), mock, "p1", svc)
-	want := "https://api-1df2-3000.prg1.zerops.app"
+	want := "https://api-a001-3000.prg1.zerops.app"
 	if got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
@@ -36,9 +36,9 @@ func TestResolveSubdomainURL_DirectBuild(t *testing.T) {
 func TestResolveSubdomainURL_BarePrefixFallback(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "p1", SubdomainHost: "1df2"}).
+		WithProject(&platform.Project{ID: "p1", SubdomainHost: "a001"}).
 		WithServiceEnv("svc-1", []platform.ServiceEnvVar{
-			{Key: "zeropsSubdomain", Content: "https://api-1df2-3000.prg1.zerops.app"},
+			{Key: "zeropsSubdomain", Content: "https://api-a001-3000.prg1.zerops.app"},
 		})
 
 	svc := &platform.ServiceStack{
@@ -48,7 +48,7 @@ func TestResolveSubdomainURL_BarePrefixFallback(t *testing.T) {
 	}
 
 	got := ResolveSubdomainURL(context.Background(), mock, "p1", svc)
-	want := "https://api-1df2-3000.prg1.zerops.app"
+	want := "https://api-a001-3000.prg1.zerops.app"
 	if got != want {
 		t.Errorf("got %q, want %q (bare-prefix fallback)", got, want)
 	}
@@ -60,9 +60,9 @@ func TestResolveSubdomainURL_BarePrefixFallback(t *testing.T) {
 func TestResolveSubdomainURL_BarePrefixPort80(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "p1", SubdomainHost: "1df2"}).
+		WithProject(&platform.Project{ID: "p1", SubdomainHost: "a001"}).
 		WithServiceEnv("svc-1", []platform.ServiceEnvVar{
-			{Key: "zeropsSubdomain", Content: "https://api-1df2.prg1.zerops.app"},
+			{Key: "zeropsSubdomain", Content: "https://api-a001.prg1.zerops.app"},
 		})
 
 	svc := &platform.ServiceStack{
@@ -72,7 +72,7 @@ func TestResolveSubdomainURL_BarePrefixPort80(t *testing.T) {
 	}
 
 	got := ResolveSubdomainURL(context.Background(), mock, "p1", svc)
-	want := "https://api-1df2.prg1.zerops.app"
+	want := "https://api-a001.prg1.zerops.app"
 	if got != want {
 		t.Errorf("got %q, want %q (bare-prefix port 80)", got, want)
 	}

@@ -339,9 +339,9 @@ func TestBuildGroupRecipe_Box_ReadByARuntimesOwnVariable(t *testing.T) {
 		{
 			name: "a runtime wired to the Mate's own project reads it",
 			mutate: func(in *GroupRecipeInputs) {
-				in.MateSubdomainHost = "1df2.prg1.zerops.app"
+				in.MateSubdomainHost = "a001.prg1.zerops.app"
 				in.Utilities = []GroupUtility{utility("agent", "agent-runner",
-					ProjectEnvVar{Key: "SERVER", Value: "https://runnerdev-1df2-8080.prg1.zerops.app"}, keyRef)}
+					ProjectEnvVar{Key: "SERVER", Value: "https://runnerdev-a001-8080.prg1.zerops.app"}, keyRef)}
 			},
 			wantTiers: []string{"0 — AI Agent"},
 		},

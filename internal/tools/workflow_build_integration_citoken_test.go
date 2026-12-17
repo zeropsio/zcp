@@ -82,7 +82,7 @@ func TestActionsConfirm_UnknownHost_KeepsGitHubEmission(t *testing.T) {
 		Mode:             topology.PlanModeStandard,
 		Stages:           []topology.StageRef{{Hostname: "apistage"}},
 		GitPushState:     topology.GitPushConfigured,
-		RemoteURL:        "https://web-2ff4-3000.prg1.zerops.app/acme/api",
+		RemoteURL:        "https://web-a007-3000.prg1.zerops.app/acme/api",
 		BootstrapSession: "test",
 		BootstrappedAt:   "2026-09-16",
 	}); err != nil {

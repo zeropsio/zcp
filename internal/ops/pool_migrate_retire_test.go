@@ -69,7 +69,7 @@ func TestPoolMigrateDevDomains_OwnPlatformSubdomain_NotACustomDomain(t *testing.
 	t.Parallel()
 	mock := platform.NewMock().WithPublicHTTPRoutings(
 		platform.PublicHTTPRouting{
-			Domains:   []platform.PublicHTTPDomain{{Name: "appdev-38ff-3000.prg1.zerops.app"}, {Name: "appdev-38ff.prg1.zerops.app"}},
+			Domains:   []platform.PublicHTTPDomain{{Name: "appdev-a010-3000.prg1.zerops.app"}, {Name: "appdev-a010.prg1.zerops.app"}},
 			Locations: []platform.PublicHTTPLocation{{Path: "/", Port: 3000, ServiceID: "svc-dev"}},
 		},
 	)

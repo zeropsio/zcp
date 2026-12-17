@@ -1973,7 +1973,7 @@ retired dev service, so this snapshot is where the part's pool shows beside its 
 
 ```json
 "devServers": [
-  { "name": "web", "port": 3000, "url": "https://appdev-1df2-3000.prg1.zerops.app", "status": "running",
+  { "name": "web", "port": 3000, "url": "https://appdev-a001-3000.prg1.zerops.app", "status": "running",
     "readAt": "2026-10-14T21:04:00Z", "verify": { "ok": true, "httpStatus": 200, "at": "2026-10-14T21:04:00Z" } },
   { "name": "worker", "status": "crashed", "readAt": "2026-10-14T21:04:00Z",
     "lastExit": { "code": 1, "at": "2026-10-14T21:03:10Z" } }
@@ -5794,7 +5794,7 @@ a finished pair the repository pass will still wire, or a dev/stage pair zcp has
 the recipe back, while a pair no pass will wire (its own remote, an unfinished bootstrap) is left
 out, said; the group environments' values name their own runtimes (`http://appstage:9000` →
 `http://app:9000`). A public address of a service of the Mate's own project written out in a
-value (`https://appstage-4ae2-5173.prg1.zerops.app`, the label the first of the project's
+value (`https://appstage-a012-5173.prg1.zerops.app`, the label the first of the project's
 subdomain host) names that Mate's service from every project a tier makes, and renamed with its
 part a host that exists nowhere. So every tier — the AI Agent tier too, since a project made
 from it gets a label of its own — writes it as the address the service has in the environment the
@@ -5804,7 +5804,7 @@ names none (port 80), and a path or query after it kept. `${zeropsSubdomainHost}
 label, given to its services and variables from the project's creation, before any service is
 built: an address written with it resolved on the first boot in a service variable and a project
 variable alike, on a project with no subdomain enabled
-(`https://app-${zeropsSubdomainHost}-8080.prg1.zerops.app` reads `https://app-396e-8080.prg1.zerops.app`;
+(`https://app-${zeropsSubdomainHost}-8080.prg1.zerops.app` reads `https://app-a011-8080.prg1.zerops.app`;
 the label is not always a number). So the address needs no service created before its reader and is
 written the same way in a project variable. Never as `${zeropsSubdomain}` or
 `${<host>_zeropsSubdomain}`: `zeropsSubdomain` is the whole `https://` address with no slash after
@@ -5839,7 +5839,7 @@ address of a service the tier does not carry is kept as it is:
 an address written out reads nothing (docs/spec-workflows.md §8 PS-3) and a reference the rewrite
 writes names only what the tier carries, so the rewrite adds no read the closure check (PS-3a) or
 the Box rule would see.
-The address is as public as its subdomain, so its label — `1df2` as often as `4ae2` — never makes
+The address is as public as its subdomain, so its label — `a001` as often as `a012` — never makes
 a value a secret the tier generates; a value the platform flags sensitive or reads back masked is
 generated as before, never rewritten or said (`bundle.tierAddresses`, `bundle.mateAddresses`;
 `TestBuildGroupRecipe_GSOwnLabel_NamesTheEnvironmentsOwnStage`,

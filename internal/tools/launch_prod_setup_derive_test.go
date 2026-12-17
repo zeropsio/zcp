@@ -199,10 +199,10 @@ func TestDeriveProdSetupBlock_DropsMatesFramingAllowance(t *testing.T) {
         headers:
           - for: "/*"
             values:
-              Content-Security-Policy: '"frame-ancestors ''self'' https://mate.zerops.io https://zcp-1df2-8080.prg1.zerops.app" always'
+              Content-Security-Policy: '"frame-ancestors ''self'' https://mate.zerops.io https://zcp-a001-8080.prg1.zerops.app" always'
 `,
 			want:   []string{`"frame-ancestors 'self'" always`},
-			absent: []string{"mate.zerops.io", "zcp-1df2-8080"},
+			absent: []string{"mate.zerops.io", "zcp-a001-8080"},
 		},
 		{
 			name: "Mate's exact origins leave a variable the app reads",
@@ -214,10 +214,10 @@ func TestDeriveProdSetupBlock_DropsMatesFramingAllowance(t *testing.T) {
       base: nodejs@22
       start: zsc noop --silent
       envVariables:
-        FRAME_ANCESTORS: "'self' https://mate.zerops.io https://zcp-1df2-8080.prg1.zerops.app"
+        FRAME_ANCESTORS: "'self' https://mate.zerops.io https://zcp-a001-8080.prg1.zerops.app"
 `,
 			want:   []string{"'self'"},
-			absent: []string{"mate.zerops.io", "zcp-1df2-8080"},
+			absent: []string{"mate.zerops.io", "zcp-a001-8080"},
 		},
 		{
 			// An app that talks to Mate names its address in a setting; only

@@ -187,7 +187,7 @@ func TestPoolSweep_PSStray_ARunningPoolNoPartRecordsIsReadAsNotAPart(t *testing.
 func TestMateRuns_PSRuns_ASleepingPoolsLeasesRunAsleep(t *testing.T) {
 	t.Parallel()
 	web := runsTestPair("app", "webpool", "webstage")
-	served := []topology.DevServerState{{Name: "web", Port: 4003, URL: "https://webpool-1df2-4003.prg1.zerops.app", Status: "running"}}
+	served := []topology.DevServerState{{Name: "web", Port: 4003, URL: "https://webpool-a001-4003.prg1.zerops.app", Status: "running"}}
 	copies := &mate.CopyStatus{Leases: []mate.LeaseCopyStatus{
 		{Alias: "webpool-3", Pool: "webpool", Branch: "feature/cart", State: mate.CopyParked, DevServers: &served},
 	}}
@@ -204,9 +204,9 @@ func TestMateRuns_PSRuns_ASleepingPoolsLeasesRunAsleep(t *testing.T) {
 		want string
 	}{
 		{"a stopped pool", mateRunsRead{services: []platform.ServiceStack{pool("STOPPED")}},
-			`[{"slot":"dev","repo":"app","part":"webstage","host":"webpool-3","branch":"feature/cart","commit":null,"address":"https://webpool-1df2-4003.prg1.zerops.app","state":"asleep","serviceId":"webpool-id","listeners":[{"server":"web","port":4003,"state":"asleep"}]}]`},
+			`[{"slot":"dev","repo":"app","part":"webstage","host":"webpool-3","branch":"feature/cart","commit":null,"address":"https://webpool-a001-4003.prg1.zerops.app","state":"asleep","serviceId":"webpool-id","listeners":[{"server":"web","port":4003,"state":"asleep"}]}]`},
 		{"a pool a start runs on", mateRunsRead{services: []platform.ServiceStack{pool("STOPPED")}, processes: []platform.Process{start}},
-			`[{"slot":"dev","repo":"app","part":"webstage","host":"webpool-3","branch":"feature/cart","commit":null,"address":"https://webpool-1df2-4003.prg1.zerops.app","state":"waking","serviceId":"webpool-id","listeners":[{"server":"web","port":4003,"state":"waking"}]}]`},
+			`[{"slot":"dev","repo":"app","part":"webstage","host":"webpool-3","branch":"feature/cart","commit":null,"address":"https://webpool-a001-4003.prg1.zerops.app","state":"waking","serviceId":"webpool-id","listeners":[{"server":"web","port":4003,"state":"waking"}]}]`},
 		{"a running pool", mateRunsRead{services: []platform.ServiceStack{pool("ACTIVE")}},
 			`[{"slot":"dev","repo":"app","part":"webstage","host":"webpool-3","branch":"feature/cart","commit":null,"state":"asleep","serviceId":"webpool-id","listeners":[{"server":"web","port":4003,"state":"asleep"}]}]`},
 	} {

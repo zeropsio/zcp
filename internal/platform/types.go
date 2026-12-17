@@ -51,7 +51,7 @@ type Project struct {
 	// Description is the project's own description; a launch marks the
 	// project it creates with it (bundle.LaunchMarker). Read by ListProjects.
 	Description   string `json:"description,omitempty"`
-	SubdomainHost string `json:"subdomainHost,omitempty"` // e.g. "1df2.prg1.zerops.app"
+	SubdomainHost string `json:"subdomainHost,omitempty"` // e.g. "a001.prg1.zerops.app"
 	// Mode is the project core tier the platform reports: LIGHT | SERIOUS
 	// (| LEGACY). The launch read-back verifies the emitted
 	// project.corePackage was honored (the platform has silently dropped

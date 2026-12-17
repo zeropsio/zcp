@@ -79,7 +79,7 @@ shapes. Use them as-is; do not compose, prefix, or transform.
 | `${<host>_password}`           | password                                 | auth pass                               |
 | `${<host>_<keyname>}`          | the value as-is                          | direct value                            |
 | `${<host>_connectionString}`   | full DSN                                 | pass to client constructor              |
-| `${<host>_zeropsSubdomain}`    | **full HTTPS URL** (e.g. `https://apistage-2204-3000.prg1.zerops.app`) | Origin / Host / fetch URL — do NOT prepend `https://` |
+| `${<host>_zeropsSubdomain}`    | **full HTTPS URL** (e.g. `https://apistage-9101-3000.prg1.zerops.app`) | Origin / Host / fetch URL — do NOT prepend `https://` |
 | `${zeropsSubdomain}`           | **this service's own full HTTPS URL**    | APP_URL, callback URL, redirect target  |
 
 **Resolution timing.** `${<host>_zeropsSubdomain}` is a literal token

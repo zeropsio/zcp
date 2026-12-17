@@ -39,7 +39,7 @@ func (h hostAnswers) Do(req *http.Request) (*http.Response, error) {
 // a 4xx with no public answer to set it against, still fails.
 func TestVerify_AnInternalAnswerTheHostCheckRefuses(t *testing.T) {
 	t.Parallel()
-	const publicHost = "app-1df2-3000.prg1.zerops.app"
+	const publicHost = "app-a001-3000.prg1.zerops.app"
 	tests := []struct {
 		name         string
 		internal     int
@@ -64,7 +64,7 @@ func TestVerify_AnInternalAnswerTheHostCheckRefuses(t *testing.T) {
 					ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"},
 					Ports:                []platform.Port{{Port: 3000}},
 				}}).
-				WithProject(&platform.Project{ID: "proj-1", SubdomainHost: "1df2.prg1.zerops.app"})
+				WithProject(&platform.Project{ID: "proj-1", SubdomainHost: "a001.prg1.zerops.app"})
 			doer := hostAnswers{"app:3000": tt.internal, publicHost: tt.public}
 			result, err := VerifyWithMeta(context.Background(), mock, platform.NewMockLogFetcher(), doer, "proj-1", "app",
 				RuntimeMeta{}, PublicAccessInput{Record: topology.PublicAccessRecord{Intent: tt.intent}})
@@ -242,7 +242,7 @@ func TestVerify_ALoopbackOnlyDevServerIsHealthyWhereItListens(t *testing.T) {
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"},
 			Ports:                []platform.Port{{Port: 3000, HTTPSupport: true}},
 		}}).
-		WithProject(&platform.Project{ID: "proj-1", SubdomainHost: "1df2.prg1.zerops.app"})
+		WithProject(&platform.Project{ID: "proj-1", SubdomainHost: "a001.prg1.zerops.app"})
 	doer := hostAnswers{"appdev:13773": 0}
 	input := defaultPublicAccessInput()
 	input.DevPorts = []DevPort{{Name: "server", Port: 13773, Status: devsup.StatusRunning, LoopbackOnly: true}}

@@ -9,8 +9,8 @@ Result:
 Checks:
   expected_service/appstage/status: passed (expected="[ACTIVE]" observed="ACTIVE" source=ListServicesDirect)
   expected_service/db/status: passed (expected="[ACTIVE]" observed="ACTIVE" source=ListServicesDirect)
-  node_postgres_record/appstage/record_roundtrip: passed (expected="id=3 nonce=8830cad6be95c30bbaaa4fd03456895b value=9b0d10e303b46fc48690227e9a1cb02e" observed="id=3 nonce=8830cad6be95c30bbaaa4fd03456895b value=9b0d10e303b46fc48690227e9a1cb02e" source=HTTP GET https://appstage-2358-3000.prg1.zerops.app/records/3)
-  node_postgres_record/appstage/environment: passed (expected="stage" observed="stage" source=HTTP GET https://appstage-2358-3000.prg1.zerops.app/records/3)
+  node_postgres_record/appstage/record_roundtrip: passed (expected="id=3 nonce=8830cad6be95c30bbaaa4fd03456895b value=9b0d10e303b46fc48690227e9a1cb02e" observed="id=3 nonce=8830cad6be95c30bbaaa4fd03456895b value=9b0d10e303b46fc48690227e9a1cb02e" source=HTTP GET https://appstage-9104-3000.prg1.zerops.app/records/3)
+  node_postgres_record/appstage/environment: passed (expected="stage" observed="stage" source=HTTP GET https://appstage-9104-3000.prg1.zerops.app/records/3)
   node_postgres_record/db/db_row: passed (expected="id=3 value=9b0d10e303b46fc48690227e9a1cb02e" observed="id=3 value=9b0d10e303b46fc48690227e9a1cb02e" source=SELECT records WHERE nonce=$1)
   unrelated_artifact/other/unchanged: passed (expected="dcJRIq0tQYWmAdmYNflZ8g" observed="dcJRIq0tQYWmAdmYNflZ8g" source=ListServicesDirect)
 

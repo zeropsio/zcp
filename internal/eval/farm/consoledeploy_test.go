@@ -455,7 +455,7 @@ func TestConsoleDeploy_EnablesSubdomainAfterPushAndRecordsURL(t *testing.T) {
 		t.Fatalf("deploy.sh failed: %v\nstdout=%s\nstderr=%s", res.err, res.stdout, res.stderr)
 	}
 
-	const wantURL = "https://console-4d2f-8080.prg1.zerops.app"
+	const wantURL = "https://console-a013-8080.prg1.zerops.app"
 
 	if strings.TrimSpace(res.stdout) != "console: "+wantURL {
 		t.Fatalf("stdout: got %q want %q", res.stdout, "console: "+wantURL+"\n")

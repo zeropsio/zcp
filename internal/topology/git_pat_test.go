@@ -36,11 +36,11 @@ func TestGitTokenSettingsURL(t *testing.T) {
 	}
 	// A host we cannot identify must not be told to go to github.com; it gets
 	// its own host back, with the path most self-hosted forges use.
-	got := GitTokenSettingsURL("https://web-2ff4-3000.prg1.zerops.app/mate/shortlink.git")
+	got := GitTokenSettingsURL("https://web-a007-3000.prg1.zerops.app/mate/shortlink.git")
 	if got == GHPATSettingsURL {
 		t.Fatalf("an unknown host must not be pointed at github.com, got %q", got)
 	}
-	if want := "https://web-2ff4-3000.prg1.zerops.app"; got[:len(want)] != want {
+	if want := "https://web-a007-3000.prg1.zerops.app"; got[:len(want)] != want {
 		t.Errorf("settings URL = %q, want it rooted at %q", got, want)
 	}
 }

@@ -130,7 +130,7 @@ func TestProdOps_StatusListsServicesAndDoneBoundary(t *testing.T) {
 // (which re-surface the launch token).
 //
 // REALISTIC fixture (the v9.116.1 bug was a mock-vs-reality gap): GetProject
-// returns the subdomain-host PREFIX only ("23b4", NOT a full dotted host —
+// returns the subdomain-host PREFIX only ("a005", NOT a full dotted host —
 // live-verified in TestE2E_ProdSubdomainURL). The region domain derives from the
 // apiHost ("api.app-prg1.zerops.io" → "prg1.zerops.app"), NO env values (P-LP-5).
 func TestProdOps_StatusSurfacesSubdomainURL(t *testing.T) {
@@ -138,7 +138,7 @@ func TestProdOps_StatusSurfacesSubdomainURL(t *testing.T) {
 	seedProdOpsState(t, stateDir, topology.LaunchStatusLaunched)
 
 	m := platform.NewMockProjectAdminClient().
-		WithProject(&platform.Project{ID: "prod-proj-123", Name: "myapp-prod", SubdomainHost: "23b4"}).
+		WithProject(&platform.Project{ID: "prod-proj-123", Name: "myapp-prod", SubdomainHost: "a005"}).
 		WithServices([]platform.ServiceStack{
 			{ID: "svc-app", Name: "app", Status: platform.ReadServiceStatus("ACTIVE"), SubdomainAccess: true, Ports: []platform.Port{{Port: 3000, HTTPSupport: true, Scheme: "http"}}},
 			{ID: "svc-core", Name: "core", Status: platform.ReadServiceStatus("ACTIVE")}, // no subdomain → no URL
@@ -158,11 +158,11 @@ func TestProdOps_StatusSurfacesSubdomainURL(t *testing.T) {
 	if result.IsError {
 		t.Fatalf("status failed: %s", body)
 	}
-	if !strings.Contains(body, "https://app-23b4-3000.prg1.zerops.app") {
+	if !strings.Contains(body, "https://app-a005-3000.prg1.zerops.app") {
 		t.Errorf("status must surface the app subdomain URL: %s", body)
 	}
 	// A service without subdomain access must NOT get a fabricated URL.
-	if strings.Contains(body, "core-23b4") {
+	if strings.Contains(body, "core-a005") {
 		t.Errorf("non-subdomain service must not carry a URL: %s", body)
 	}
 }

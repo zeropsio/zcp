@@ -24,7 +24,7 @@ func TestBootstrapResponse_BRUrls_MateCompletionAndStatus(t *testing.T) {
 		DevHostname: "appdev", Type: "nodejs@22", BootstrapMode: "standard", ExplicitStage: "appstage",
 	}}})
 	client := platform.NewMock().
-		WithProject(&platform.Project{ID: "proj-1", SubdomainHost: "24cb.prg1.zerops.app"}).
+		WithProject(&platform.Project{ID: "proj-1", SubdomainHost: "a006.prg1.zerops.app"}).
 		WithServices([]platform.ServiceStack{{ID: "svc-stage", Name: "appstage", SubdomainAccess: true, Ports: []platform.Port{{Port: 3000}}}})
 	rt := runtime.Info{MateEnabled: true}
 	ctx := context.Background()
@@ -65,7 +65,7 @@ func TestBootstrapResponse_BRUrls_MateCompletionAndStatus(t *testing.T) {
 			for _, want := range []string{
 				"Once the draft is ready, tell the person they can open it in Mate.",
 				"stage: serves the Preview for accepted versions",
-				"https://appstage-24cb-3000.prg1.zerops.app",
+				"https://appstage-a006-3000.prg1.zerops.app",
 			} {
 				if !strings.Contains(guide, want) {
 					t.Errorf("bootstrap %s guide lacks %q: %s", tc.name, want, guide)

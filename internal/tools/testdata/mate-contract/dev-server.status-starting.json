@@ -52,7 +52,7 @@
           {
             "name": "appdev",
             "port": 3000,
-            "url": "https://appdev-1df2-3000.prg1.zerops.app",
+            "url": "https://appdev-a001-3000.prg1.zerops.app",
             "status": "starting",
             "readAt": "2026-10-14T21:04:00Z"
           }

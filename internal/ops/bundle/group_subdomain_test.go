@@ -65,12 +65,12 @@ func kioskAppPortsYAML(t *testing.T, ports string) string {
 // ${zeropsSubdomain}, and agentrunner, the owner's cloud agent, whose
 // KIOSK_SERVER is the stage's public address written out — beside the agent's
 // home, the database and the object storage. The Mate's project's subdomain
-// label is 4ae2.
+// label is a012.
 func kioskChangeTwoInputs() GroupRecipeInputs {
 	return GroupRecipeInputs{
 		Name:              "kiosk-site",
 		MateProjectName:   "kiosk.example - Pip",
-		MateSubdomainHost: "4ae2.prg1.zerops.app",
+		MateSubdomainHost: "a012.prg1.zerops.app",
 		Runtimes: []GroupRuntime{{
 			DevHostname:      "kioskdev",
 			ServiceType:      "ubuntu/nodejs@24",
@@ -78,13 +78,13 @@ func kioskChangeTwoInputs() GroupRecipeInputs {
 			SetupName:        "dev",
 			ZeropsYAMLBody:   kioskServerZeropsYAML,
 			SubdomainEnabled: true,
-			ServiceEnvs:      []ProjectEnvVar{{Key: "KIOSK_PUBLIC_URL", Value: "https://kioskdev-4ae2-5173.prg1.zerops.app"}},
+			ServiceEnvs:      []ProjectEnvVar{{Key: "KIOSK_PUBLIC_URL", Value: "https://kioskdev-a012-5173.prg1.zerops.app"}},
 			Stages: []GroupStage{
 				{Hostname: "kioskstage", SetupName: "prod", ServiceType: "ubuntu/nodejs@24", SubdomainEnabled: true,
 					ServiceEnvs: []ProjectEnvVar{{Key: "KIOSK_PUBLIC_URL", Value: "${zeropsSubdomain}"}}},
 				{Hostname: "agentrunner", SetupName: "agentrunner", ServiceType: "ubuntu/nodejs@24",
 					ServiceEnvs: []ProjectEnvVar{
-						{Key: "KIOSK_SERVER", Value: "https://kioskstage-4ae2-5173.prg1.zerops.app"},
+						{Key: "KIOSK_SERVER", Value: "https://kioskstage-a012-5173.prg1.zerops.app"},
 						{Key: "KIOSK_AGENT_LINK_CODE", Value: "Zp4mQ8rT2vX9", Sensitive: true},
 					}},
 			},
@@ -114,7 +114,7 @@ func tierVaultValue(t *testing.T, body, host, key string) (string, bool) {
 // TestBuildGroupRecipe_GSOwnLabel_NamesTheEnvironmentsOwnStage is the kiosk's
 // group change #2 and what came after it: agentrunner's KIOSK_SERVER, the
 // Mate's stage's public address written out, came out in Stage and Small
-// Production renamed to https://kiosk-4ae2-5173.prg1.zerops.app — a host that
+// Production renamed to https://kiosk-a012-5173.prg1.zerops.app — a host that
 // exists nowhere, and even with the right name it would point back into the
 // Mate's project. A person set it by hand to ${kiosk_zeropsSubdomain}; then
 // kiosk's prod setup gained a second HTTP port, 5174, the reference resolved
@@ -158,7 +158,7 @@ func TestBuildGroupRecipe_GSOwnLabel_NamesTheEnvironmentsOwnStage(t *testing.T) 
 				t.Errorf("tier %q: kioskdev KIOSK_PUBLIC_URL = %q, want %q", tt.tier, got, own)
 			}
 		}
-		if strings.Contains(body, "-4ae2") {
+		if strings.Contains(body, "-a012") {
 			t.Errorf("tier %q names an address of the Mate's own project:\n%s", tt.tier, body)
 		}
 	}
@@ -196,7 +196,7 @@ func TestBuildGroupRecipe_GSOwnLabel_NamesTheEnvironmentsOwnStage(t *testing.T) 
 // neither is renamed.
 func TestBuildGroupRecipe_MateAddress_WrittenAsTheEnvironmentsReference(t *testing.T) {
 	t.Parallel()
-	const stageAddress = "https://kioskstage-4ae2-5173.prg1.zerops.app"
+	const stageAddress = "https://kioskstage-a012-5173.prg1.zerops.app"
 	server := func(value string) func(*GroupRecipeInputs) {
 		return func(in *GroupRecipeInputs) { in.Runtimes[0].Stages[1].ServiceEnvs[0].Value = value }
 	}
@@ -236,8 +236,8 @@ func TestBuildGroupRecipe_MateAddress_WrittenAsTheEnvironmentsReference(t *testi
 			// makes the value a secret the tier generates.
 			name: "the usual label, a letter among its digits",
 			edit: func(in *GroupRecipeInputs) {
-				in.MateSubdomainHost = "1df2.prg1.zerops.app"
-				in.Runtimes[0].Stages[1].ServiceEnvs[0].Value = "https://kioskstage-1df2-5173.prg1.zerops.app"
+				in.MateSubdomainHost = "a001.prg1.zerops.app"
+				in.Runtimes[0].Stages[1].ServiceEnvs[0].Value = "https://kioskstage-a001-5173.prg1.zerops.app"
 			},
 			agentHost: "agentrunner", groupHost: "agentrunner", key: "KIOSK_SERVER",
 			agentWant: "https://kioskstage-${zeropsSubdomainHost}-5173.prg1.zerops.app",
@@ -256,7 +256,7 @@ func TestBuildGroupRecipe_MateAddress_WrittenAsTheEnvironmentsReference(t *testi
 		},
 		{
 			name:      "an address naming no port: the setup's HTTP port 80",
-			edit:      both(appPorts("      ports:\n        - port: 80\n          httpSupport: true\n"), server("https://kioskstage-4ae2.prg1.zerops.app/health")),
+			edit:      both(appPorts("      ports:\n        - port: 80\n          httpSupport: true\n"), server("https://kioskstage-a012.prg1.zerops.app/health")),
 			agentHost: "agentrunner", groupHost: "agentrunner", key: "KIOSK_SERVER",
 			agentWant: "https://kioskstage-${zeropsSubdomainHost}.prg1.zerops.app/health",
 			groupWant: "https://kiosk-${zeropsSubdomainHost}.prg1.zerops.app/health",
@@ -275,28 +275,28 @@ func TestBuildGroupRecipe_MateAddress_WrittenAsTheEnvironmentsReference(t *testi
 			edit:      appPorts("      ports:\n        - port: 3000\n          httpSupport: true\n        - port: 5174\n          httpSupport: true\n"),
 			agentHost: "agentrunner", groupHost: "agentrunner", key: "KIOSK_SERVER",
 			agentWant: stageAddress, groupWant: stageAddress,
-			said: []string{"KIOSK_SERVER", "kioskstage-4ae2-5173.prg1.zerops.app", "3000 and 5174", "not 5173", "Stage and Small Production"},
+			said: []string{"KIOSK_SERVER", "kioskstage-a012-5173.prg1.zerops.app", "3000 and 5174", "not 5173", "Stage and Small Production"},
 		},
 		{
 			name:      "one HTTP port, not the one the address names",
 			edit:      appPorts("      ports:\n        - port: 3000\n          httpSupport: true\n        - port: 5173\n"),
 			agentHost: "agentrunner", groupHost: "agentrunner", key: "KIOSK_SERVER",
 			agentWant: stageAddress, groupWant: stageAddress,
-			said: []string{"KIOSK_SERVER", "kioskstage-4ae2-5173.prg1.zerops.app", "3000"},
+			said: []string{"KIOSK_SERVER", "kioskstage-a012-5173.prg1.zerops.app", "3000"},
 		},
 		{
 			name:      "no port declared",
 			edit:      appPorts(""),
 			agentHost: "agentrunner", groupHost: "agentrunner", key: "KIOSK_SERVER",
 			agentWant: stageAddress, groupWant: stageAddress,
-			said: []string{"KIOSK_SERVER", "kioskstage-4ae2-5173.prg1.zerops.app"},
+			said: []string{"KIOSK_SERVER", "kioskstage-a012-5173.prg1.zerops.app"},
 		},
 		{
 			name:      "a bare host, which the rewrite does not write",
-			edit:      server("kioskstage-4ae2-5173.prg1.zerops.app"),
+			edit:      server("kioskstage-a012-5173.prg1.zerops.app"),
 			agentHost: "agentrunner", groupHost: "agentrunner", key: "KIOSK_SERVER",
-			agentWant: "kioskstage-4ae2-5173.prg1.zerops.app", groupWant: "kioskstage-4ae2-5173.prg1.zerops.app",
-			said: []string{"KIOSK_SERVER", "kioskstage-4ae2-5173.prg1.zerops.app"},
+			agentWant: "kioskstage-a012-5173.prg1.zerops.app", groupWant: "kioskstage-a012-5173.prg1.zerops.app",
+			said: []string{"KIOSK_SERVER", "kioskstage-a012-5173.prg1.zerops.app"},
 		},
 		{
 			name: "a project variable, which needs no service before another",
@@ -321,13 +321,13 @@ func TestBuildGroupRecipe_MateAddress_WrittenAsTheEnvironmentsReference(t *testi
 				in.Utilities = []GroupUtility{{Hostname: "mailpit", ServiceType: "alpine@3.21", BuildFromGit: "https://github.com/zerops-recipe-apps/mailpit-app"}}
 				in.ProjectHostnames = append(in.ProjectHostnames, "mailpit")
 				in.Runtimes[0].Stages[0].ServiceEnvs = append(in.Runtimes[0].Stages[0].ServiceEnvs,
-					ProjectEnvVar{Key: "MAIL_UI", Value: "https://mailpit-4ae2-8025.prg1.zerops.app"})
+					ProjectEnvVar{Key: "MAIL_UI", Value: "https://mailpit-a012-8025.prg1.zerops.app"})
 			},
 			agentHost: "kioskstage", groupHost: "kiosk", key: "MAIL_UI",
-			agentWant: "https://mailpit-4ae2-8025.prg1.zerops.app", groupWant: "https://mailpit-4ae2-8025.prg1.zerops.app",
+			agentWant: "https://mailpit-a012-8025.prg1.zerops.app", groupWant: "https://mailpit-a012-8025.prg1.zerops.app",
 			// The AI Agent tier carries the mail catcher, whose ports the
 			// recipe does not read.
-			said:   []string{"MAIL_UI", "mailpit-4ae2-8025.prg1.zerops.app", "AI Agent"},
+			said:   []string{"MAIL_UI", "mailpit-a012-8025.prg1.zerops.app", "AI Agent"},
 			unsaid: []string{"Stage"},
 		},
 		{
@@ -386,7 +386,7 @@ func TestBuildGroupRecipe_MateAddress_SensitiveNeverRewrittenOrSaid(t *testing.T
 	t.Parallel()
 	inputs := kioskChangeTwoInputs()
 	inputs.Runtimes[0].Stages[1].ServiceEnvs[0].Sensitive = true
-	inputs.ProjectEnvs = []ProjectEnvVar{{Key: "APP_URL", Value: "https://kioskstage-4ae2-5173.prg1.zerops.app", Sensitive: true}}
+	inputs.ProjectEnvs = []ProjectEnvVar{{Key: "APP_URL", Value: "https://kioskstage-a012-5173.prg1.zerops.app", Sensitive: true}}
 	layout, warnings, err := BuildGroupRecipe(inputs)
 	if err != nil {
 		t.Fatalf("BuildGroupRecipe: %v", err)
@@ -395,13 +395,13 @@ func TestBuildGroupRecipe_MateAddress_SensitiveNeverRewrittenOrSaid(t *testing.T
 		if got, ok := tierVaultValue(t, tier.ImportYAML, "agentrunner", "KIOSK_SERVER"); ok {
 			t.Errorf("tier %q: KIOSK_SERVER = %q, want it left out", tier.Title, got)
 		}
-		if strings.Contains(tier.ImportYAML, "kioskstage-4ae2") || strings.Contains(tier.ImportYAML, "_zeropsSubdomain}") ||
+		if strings.Contains(tier.ImportYAML, "kioskstage-a012") || strings.Contains(tier.ImportYAML, "_zeropsSubdomain}") ||
 			strings.Contains(tier.ImportYAML, "kioskstage-${zeropsSubdomainHost}") || strings.Contains(tier.ImportYAML, "kiosk-${zeropsSubdomainHost}") {
 			t.Errorf("tier %q prints or rewrites a sensitive value:\n%s", tier.Title, tier.ImportYAML)
 		}
 	}
 	for _, w := range warnings {
-		if strings.Contains(w, "kioskstage-4ae2") {
+		if strings.Contains(w, "kioskstage-a012") {
 			t.Errorf("a warning prints a sensitive value: %s", w)
 		}
 	}
@@ -418,7 +418,7 @@ func TestBuildGroupRecipe_MateAddress_SensitiveNeverRewrittenOrSaid(t *testing.T
 // ports.
 func TestBuildGroupRecipe_MateAddress_RewriteAndReadsAgree(t *testing.T) {
 	t.Parallel()
-	const boxUI = "https://box-1df2-8081.prg1.zerops.app"
+	const boxUI = "https://box-a001-8081.prg1.zerops.app"
 	plain := map[string]string{"NATS_PORT": "${broker_port}"}
 	tests := []struct {
 		name      string
@@ -433,7 +433,7 @@ func TestBuildGroupRecipe_MateAddress_RewriteAndReadsAgree(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			inputs := boxRunnerInputs(zeropsYAMLWithVars(setupVars{name: "runnerdev", vars: tt.runner}, setupVars{name: "runnerprod", vars: tt.runner}), false)
-			inputs.MateSubdomainHost = "1df2.prg1.zerops.app"
+			inputs.MateSubdomainHost = "a001.prg1.zerops.app"
 			inputs.ProjectHostnames = []string{"broker", "box", "runnerdev", "runnerstage", "zcp"}
 			inputs.Runtimes[0].Stages[0].ServiceEnvs = []ProjectEnvVar{{Key: "SANDBOX_UI", Value: boxUI}}
 			layout, warnings, err := BuildGroupRecipe(inputs)
@@ -460,7 +460,7 @@ func TestBuildGroupRecipe_MateAddress_RewriteAndReadsAgree(t *testing.T) {
 				}
 			}
 			said := slices.ContainsFunc(warnings, func(w string) bool {
-				return strings.Contains(w, "SANDBOX_UI") && strings.Contains(w, "box-1df2-8081.prg1.zerops.app")
+				return strings.Contains(w, "SANDBOX_UI") && strings.Contains(w, "box-a001-8081.prg1.zerops.app")
 			})
 			if said != tt.said {
 				t.Errorf("a warning names the Box's address = %v, want %v:\n%s", said, tt.said, strings.Join(warnings, "\n"))

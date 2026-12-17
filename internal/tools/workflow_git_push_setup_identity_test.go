@@ -347,7 +347,7 @@ func TestGitPushSetupContainer_NonGitHubHost_SkipsDerivation(t *testing.T) {
 // never answered with the Mate credential. Not parallel: HOME is the
 // enrollment's.
 func TestGitPushSetupContainer_HQRemote_PersistsTheHelperTheMatesShellAnswers(t *testing.T) {
-	const hqURL = "https://hq-30db-8080.prg1.zerops.app"
+	const hqURL = "https://hq-a008-8080.prg1.zerops.app"
 	const remote = hqURL + "/git/org-1/a1/api.git"
 	for _, tt := range []struct {
 		name     string

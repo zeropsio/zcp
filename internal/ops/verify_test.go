@@ -369,7 +369,7 @@ func TestVerify_RuntimeSubdomainAccessUnresolved_SkipsHTTPRoot(t *testing.T) {
 		WithServices([]platform.ServiceStack{
 			{ID: "svc-1", Name: "app", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}, Status: platform.ReadServiceStatus("ACTIVE"), SubdomainAccess: true, Ports: []platform.Port{{Port: 3000}}},
 		}).
-		WithProject(&platform.Project{ID: "proj-1", SubdomainHost: "1df2"}).
+		WithProject(&platform.Project{ID: "proj-1", SubdomainHost: "a001"}).
 		WithLogAccess(&platform.LogAccess{URL: "http://logs.test"})
 
 	fetcher := &callbackLogFetcher{fn: func(params platform.LogFetchParams) ([]platform.LogEntry, error) {
@@ -413,7 +413,7 @@ func TestVerify_RuntimeCrashLoop(t *testing.T) {
 		WithServices([]platform.ServiceStack{
 			{ID: "svc-1", Name: "app", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}, Status: platform.ReadServiceStatus("ACTIVE"), SubdomainAccess: true, Ports: []platform.Port{{Port: 3000}}},
 		}).
-		WithProject(&platform.Project{ID: "proj-1", SubdomainHost: "1df2"}).
+		WithProject(&platform.Project{ID: "proj-1", SubdomainHost: "a001"}).
 		WithLogAccess(&platform.LogAccess{URL: "http://logs.test"})
 
 	fetcher := &callbackLogFetcher{fn: func(params platform.LogFetchParams) ([]platform.LogEntry, error) {
@@ -780,8 +780,8 @@ func TestVerify_PublicAccess_Matrix_Table(t *testing.T) {
 		t.Parallel()
 		mock := platform.NewMock().
 			WithServices([]platform.ServiceStack{dynamicSvc(true)}).
-			WithProject(&platform.Project{ID: "proj-1", SubdomainHost: "1df2.prg1.zerops.app"})
-		wantURL := BuildSubdomainURL("app", "1df2.prg1.zerops.app", 3000)
+			WithProject(&platform.Project{ID: "proj-1", SubdomainHost: "a001.prg1.zerops.app"})
+		wantURL := BuildSubdomainURL("app", "a001.prg1.zerops.app", 3000)
 		if wantURL == "" {
 			t.Fatal("test setup: BuildSubdomainURL returned empty")
 		}
@@ -1285,7 +1285,7 @@ func TestVerifyAll_AllHealthy(t *testing.T) {
 			{ID: "svc-1", Name: "app", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}, Status: platform.ReadServiceStatus("ACTIVE"), SubdomainAccess: true, Ports: []platform.Port{{Port: 3000}}},
 			{ID: "svc-2", Name: "db", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql@16", ServiceStackTypeCategoryName: "STANDARD"}, Status: platform.ReadServiceStatus("ACTIVE")},
 		}).
-		WithProject(&platform.Project{ID: "proj-1", SubdomainHost: "1df2"}).
+		WithProject(&platform.Project{ID: "proj-1", SubdomainHost: "a001"}).
 		WithLogAccess(&platform.LogAccess{URL: "http://logs.test"})
 
 	fetcher := &callbackLogFetcher{fn: func(params platform.LogFetchParams) ([]platform.LogEntry, error) {
@@ -1428,7 +1428,7 @@ func TestVerify_DevPorts_EachDeclaredPort(t *testing.T) {
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"},
 			Ports:                []platform.Port{{Port: 3000, HTTPSupport: true}, {Port: 8080, HTTPSupport: true}, {Port: 9000, HTTPSupport: true}, {Port: 9100, HTTPSupport: true}},
 		}}).
-		WithProject(&platform.Project{ID: "proj-1", SubdomainHost: "1df2.prg1.zerops.app"})
+		WithProject(&platform.Project{ID: "proj-1", SubdomainHost: "a001.prg1.zerops.app"})
 	doer := &recordingHTTPDoer{}
 	input := defaultPublicAccessInput()
 	input.DevPorts = []DevPort{
@@ -1456,8 +1456,8 @@ func TestVerify_DevPorts_EachDeclaredPort(t *testing.T) {
 	wantURL := map[key]string{
 		{"http_internal", "web", 3000}: "http://appdev:3000/",
 		{"http_internal", "api", 8080}: "http://appdev:8080/",
-		{"http_public", "web", 3000}:   "https://appdev-1df2-3000.prg1.zerops.app/",
-		{"http_public", "api", 8080}:   "https://appdev-1df2-8080.prg1.zerops.app/",
+		{"http_public", "web", 3000}:   "https://appdev-a001-3000.prg1.zerops.app/",
+		{"http_public", "api", 8080}:   "https://appdev-a001-8080.prg1.zerops.app/",
 	}
 	for k := range got {
 		if gotURL[k] != wantURL[k] {
@@ -1513,7 +1513,7 @@ func TestVerify_DevPorts_ProbeEachServersHealthPath(t *testing.T) {
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"},
 			Ports:                []platform.Port{{Port: 3000, HTTPSupport: true}, {Port: 8080, HTTPSupport: true}},
 		}}).
-		WithProject(&platform.Project{ID: "proj-1", SubdomainHost: "1df2.prg1.zerops.app"})
+		WithProject(&platform.Project{ID: "proj-1", SubdomainHost: "a001.prg1.zerops.app"})
 	doer := &recordingHTTPDoer{}
 	input := defaultPublicAccessInput()
 	input.DevPorts = []DevPort{
@@ -1526,15 +1526,15 @@ func TestVerify_DevPorts_ProbeEachServersHealthPath(t *testing.T) {
 	want := []string{
 		"http://appdev:3000/",
 		"http://appdev:8080/actuator/health",
-		"https://appdev-1df2-3000.prg1.zerops.app/",
-		"https://appdev-1df2-8080.prg1.zerops.app/actuator/health",
+		"https://appdev-a001-3000.prg1.zerops.app/",
+		"https://appdev-a001-8080.prg1.zerops.app/actuator/health",
 	}
 	for _, u := range want {
 		if !slices.Contains(doer.urls, u) {
 			t.Errorf("%s not probed; probed: %v", u, doer.urls)
 		}
 	}
-	for _, u := range []string{"http://appdev:8080/", "https://appdev-1df2-8080.prg1.zerops.app/"} {
+	for _, u := range []string{"http://appdev:8080/", "https://appdev-a001-8080.prg1.zerops.app/"} {
 		if slices.Contains(doer.urls, u) {
 			t.Errorf("api probed at / although it declares /actuator/health: %v", doer.urls)
 		}
@@ -1553,14 +1553,14 @@ func TestVerify_HealthPath_ProbedInsideAndPublic(t *testing.T) {
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"},
 			Ports:                []platform.Port{{Port: 3000, HTTPSupport: true}},
 		}}).
-		WithProject(&platform.Project{ID: "proj-1", SubdomainHost: "1df2.prg1.zerops.app"})
+		WithProject(&platform.Project{ID: "proj-1", SubdomainHost: "a001.prg1.zerops.app"})
 	doer := &recordingHTTPDoer{}
 	input := defaultPublicAccessInput()
 	input.HealthPath = "/api/health"
 	if _, err := VerifyWithMeta(context.Background(), mock, platform.NewMockLogFetcher(), doer, "proj-1", "apistage", RuntimeMeta{}, input); err != nil {
 		t.Fatalf("VerifyWithMeta: %v", err)
 	}
-	for _, u := range []string{"http://apistage:3000/api/health", "https://apistage-1df2-3000.prg1.zerops.app/api/health"} {
+	for _, u := range []string{"http://apistage:3000/api/health", "https://apistage-a001-3000.prg1.zerops.app/api/health"} {
 		if !slices.Contains(doer.urls, u) {
 			t.Errorf("%s not probed; probed: %v", u, doer.urls)
 		}
@@ -1582,7 +1582,7 @@ func TestVerify_APassOnAHealthPathNamesThePathItProbed(t *testing.T) {
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "java@21", ServiceStackTypeCategoryName: "USER"},
 			Ports:                []platform.Port{{Port: 8080, HTTPSupport: true}},
 		}}).
-		WithProject(&platform.Project{ID: "proj-1", SubdomainHost: "1df2.prg1.zerops.app"})
+		WithProject(&platform.Project{ID: "proj-1", SubdomainHost: "a001.prg1.zerops.app"})
 	input := defaultPublicAccessInput()
 	input.HealthPath = "/actuator/health"
 	result, err := VerifyWithMeta(context.Background(), mock, platform.NewMockLogFetcher(), &recordingHTTPDoer{}, "proj-1", "vetsstage", RuntimeMeta{}, input)

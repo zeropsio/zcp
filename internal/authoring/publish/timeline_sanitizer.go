@@ -11,7 +11,7 @@ import (
 // metadata, which carries the author's real Zerops project ID,
 // hostname hashes, machine paths, and machine-path-anchored URLs.
 // Run-39 shipped these verbatim to the porter-facing tarball:
-// `7HfLxoquTxiNEg1fD4Xo7w` (project ID), `apidev-2304-3000.prg1.zerops.app`
+// `7HfLxoquTxiNEg1fD4Xo7w` (project ID), `apidev-9102-3000.prg1.zerops.app`
 // (hostname-with-project-hash), `/var/www/zcprecipator/nestjs-showcase/`
 // (author machine path). The deliverable is meant to generalize across
 // porters; embedding author data leaks identity and breaks the
@@ -138,7 +138,7 @@ var hostnameHashWithPortRedactor = regexp.MustCompile(`([a-z][a-z0-9-]+(?:dev|st
 // shape `<host>stage-<project-hash>.<zone>.zerops.app` — what
 // `base: static` runtimes mint (no port suffix because Nginx serves
 // 80/443 implicitly). Run-40 gap: hostnameHashWithPortRedactor
-// required `-<port>`, so `appstage-2311.prg1.zerops.app` passed
+// required `-<port>`, so `appstage-9103.prg1.zerops.app` passed
 // through unchanged.
 //
 // Capture groups:

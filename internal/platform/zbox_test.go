@@ -199,7 +199,7 @@ func (b *boxRecorder) handler(t *testing.T) http.Handler {
 
 // boxWorkspaceFixture is GET /workspace as the live orchestrator answers it
 // once its first domain is set.
-const boxWorkspaceFixture = `{"alwaysDenied":[],"capacity":{"cpus":2},"domains":[{"domain":"lvzbox-3860-8081.prg1.zerops.app","form":"DASH"}],` +
+const boxWorkspaceFixture = `{"alwaysDenied":[],"capacity":{"cpus":2},"domains":[{"domain":"lvzbox-9107-8081.prg1.zerops.app","form":"DASH"}],` +
 	`"host":{},"imageRelease":"runtime_ubuntu_26_04_vm_zbox_1_1","policy":{},"substrate":"FIRECRACKER","usage":{},"version":"zerops-v3.1.0"}`
 
 // staticMint hands out one access to the fake at base.
@@ -241,7 +241,7 @@ func TestBoxClient_BearerOnlyInHeader(t *testing.T) {
 	if _, err := c.Operation(ctx, "op-1", 30*time.Second); err != nil {
 		t.Fatalf("Operation: %v", err)
 	}
-	if _, err := c.PutDomains(ctx, []BoxDomain{{Domain: "lvzbox-3860-8081.prg1.zerops.app", Form: BoxDomainFormDash}}); err != nil {
+	if _, err := c.PutDomains(ctx, []BoxDomain{{Domain: "lvzbox-9107-8081.prg1.zerops.app", Form: BoxDomainFormDash}}); err != nil {
 		t.Fatalf("PutDomains: %v", err)
 	}
 
@@ -252,7 +252,7 @@ func TestBoxClient_BearerOnlyInHeader(t *testing.T) {
 		{http.MethodGet, "/service-api/api/rest/operation-list?kind=PULL_BASE&limit=20", "", ""},
 		{http.MethodPost, "/service-api/api/rest/base", "zcp-key-1", `{"imageRef":"https://storage.cdn.zerops.app/4ga3k-boxstorage/zbox/zbox-base.tar.gz","name":"default"}`},
 		{http.MethodGet, "/service-api/api/rest/operation/op-1?waitSeconds=30", "", ""},
-		{http.MethodPut, "/service-api/api/rest/workspace/domains", "", `{"domains":[{"domain":"lvzbox-3860-8081.prg1.zerops.app","form":"DASH"}]}`},
+		{http.MethodPut, "/service-api/api/rest/workspace/domains", "", `{"domains":[{"domain":"lvzbox-9107-8081.prg1.zerops.app","form":"DASH"}]}`},
 	}
 	rec.mu.Lock()
 	defer rec.mu.Unlock()
@@ -298,7 +298,7 @@ func TestBoxClient_DecodesLiveShapes(t *testing.T) {
 		t.Errorf("Ping = %+v, %v", ping, err)
 	}
 	ws, err := c.Workspace(ctx)
-	if err != nil || len(ws.Domains) != 1 || ws.Domains[0] != (BoxDomain{Domain: "lvzbox-3860-8081.prg1.zerops.app", Form: BoxDomainFormDash}) {
+	if err != nil || len(ws.Domains) != 1 || ws.Domains[0] != (BoxDomain{Domain: "lvzbox-9107-8081.prg1.zerops.app", Form: BoxDomainFormDash}) {
 		t.Errorf("Workspace = %+v, %v", ws, err)
 	}
 	bases, err := c.Bases(ctx)

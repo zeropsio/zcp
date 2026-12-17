@@ -19,7 +19,7 @@ import (
 const (
 	testBoxHost    = "box1"
 	testBoxID      = "svc-box"
-	testBoxIngress = "box1-3860-8081.prg1.zerops.app"
+	testBoxIngress = "box1-9107-8081.prg1.zerops.app"
 	testBoxDigest  = "sha256:da2f61de16533fd55d06058a5f72701d9c57ad65cf630f9d441ca5fbee38a21f"
 )
 
@@ -204,7 +204,7 @@ func testBoxMock(svc platform.ServiceStack) *platform.Mock {
 			{ID: "svc-app", Name: "app", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
 		}).
 		WithServiceEnv(testBoxID, []platform.ServiceEnvVar{
-			{Key: "zeropsSubdomain", Content: "https://box1-3860-8080.prg1.zerops.app\nhttps://" + testBoxIngress},
+			{Key: "zeropsSubdomain", Content: "https://box1-9107-8080.prg1.zerops.app\nhttps://" + testBoxIngress},
 			{Key: "ZBOX_WORKSPACE_API_KEY", Content: platform.MaskedEnvValue, Sensitive: true},
 		}).
 		WithBoxAccess(testBoxID, platform.BoxAccess{Token: "access-token-1", URLAPI: "https://proxy.app-prg1.zerops.io/service-api"})
@@ -678,10 +678,10 @@ func TestBoxIngressHost_FromZeropsSubdomain(t *testing.T) {
 	tests := []struct {
 		name, value, want string
 	}{
-		{"API host first, ingress second", "https://box1-3860-8080.prg1.zerops.app\nhttps://box1-3860-8081.prg1.zerops.app", "box1-3860-8081.prg1.zerops.app"},
-		{"the 8081 host wins whatever its line", "https://box1-3860-8081.prg1.zerops.app\nhttps://box1-3860-8080.prg1.zerops.app", "box1-3860-8081.prg1.zerops.app"},
+		{"API host first, ingress second", "https://box1-9107-8080.prg1.zerops.app\nhttps://box1-9107-8081.prg1.zerops.app", "box1-9107-8081.prg1.zerops.app"},
+		{"the 8081 host wins whatever its line", "https://box1-9107-8081.prg1.zerops.app\nhttps://box1-9107-8080.prg1.zerops.app", "box1-9107-8081.prg1.zerops.app"},
 		{"line 2 when no host names 8081", "https://a.example\r\nhttps://b.example/\n", "b.example"},
-		{"one line names no ingress host", "https://box1-3860-8080.prg1.zerops.app", ""},
+		{"one line names no ingress host", "https://box1-9107-8080.prg1.zerops.app", ""},
 		{"empty", "", ""},
 	}
 	for _, tt := range tests {

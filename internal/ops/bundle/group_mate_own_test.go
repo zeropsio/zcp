@@ -56,13 +56,13 @@ func kioskInputs() GroupRecipeInputs {
 		Name:              "kiosk",
 		Title:             "kiosk",
 		MateProjectName:   "kiosk-site",
-		MateSubdomainHost: "1df2.prg1.zerops.app",
+		MateSubdomainHost: "a001.prg1.zerops.app",
 		Runtimes: []GroupRuntime{{
 			DevHostname: "kioskdev",
 			Stages: []GroupStage{
 				{Hostname: "kioskstage", SetupName: "prod", ServiceType: "nodejs@22", SubdomainEnabled: true},
 				{Hostname: "agentrunner", SetupName: "agentrunner", ServiceType: "ubuntu@24.04", ServiceEnvs: []ProjectEnvVar{
-					{Key: "KIOSK_SERVER", Value: "https://kioskdev-1df2-3000.prg1.zerops.app"},
+					{Key: "KIOSK_SERVER", Value: "https://kioskdev-a001-3000.prg1.zerops.app"},
 					{Key: "CLAUDE_CODE_OAUTH_TOKEN", Value: "sk-ant-oat01-Xq3vR8pLm2", Sensitive: true},
 				}},
 			},
@@ -117,7 +117,7 @@ func TestBuildGroupRecipe_MateWiredStage_OnlyInTheAIAgentTier(t *testing.T) {
 				t.Errorf("tier %q does not carry %s:\n%s", tier.Title, host, tier.ImportYAML)
 			}
 		}
-		if !agent && strings.Contains(tier.ImportYAML, "-1df2-") {
+		if !agent && strings.Contains(tier.ImportYAML, "-a001-") {
 			t.Errorf("tier %q names an address of the Mate's own project:\n%s", tier.Title, tier.ImportYAML)
 		}
 	}
@@ -191,14 +191,14 @@ func TestBuildGroupRecipe_StageWiring_DecidesItsTiers(t *testing.T) {
 		{
 			name: "the agent stage names only its own address",
 			edit: func(in *GroupRecipeInputs) {
-				agent(in).ServiceEnvs[0].Value = "https://agentrunner-1df2-8080.prg1.zerops.app"
+				agent(in).ServiceEnvs[0].Value = "https://agentrunner-a001-8080.prg1.zerops.app"
 			},
 			everywhere: []string{"kiosk", "agentrunner", "agenthome"},
 		},
 		{
 			name: "the agent stage names another project's address",
 			edit: func(in *GroupRecipeInputs) {
-				agent(in).ServiceEnvs[0].Value = "https://kioskdev-9f3c-3000.prg1.zerops.app"
+				agent(in).ServiceEnvs[0].Value = "https://kioskdev-a015-3000.prg1.zerops.app"
 			},
 			everywhere: []string{"kiosk", "agentrunner", "agenthome"},
 		},
@@ -285,7 +285,7 @@ func partsMateInputs() GroupRecipeInputs {
 	return GroupRecipeInputs{
 		Name:              "app",
 		MateProjectName:   "app-mate",
-		MateSubdomainHost: "1df2.prg1.zerops.app",
+		MateSubdomainHost: "a001.prg1.zerops.app",
 		Runtimes: []GroupRuntime{
 			{DevHostname: "apidev", Stages: []GroupStage{{Hostname: "apistage", SetupName: "apiprod", ServiceType: "go@1.22"}},
 				ServiceType: "go@1.22", RepoURL: repo, SetupName: "apidev", ZeropsYAMLBody: body},
@@ -336,47 +336,47 @@ func TestBuildGroupRecipe_MateWiring_OnlyAnAddressNoGroupEnvironmentRuns(t *test
 	}{
 		{
 			name:   "a part's stage naming another part's stage",
-			edits:  []func(*GroupRecipeInputs){stageEnv(web, "API_URL", "https://apistage-1df2-3000.prg1.zerops.app")},
+			edits:  []func(*GroupRecipeInputs){stageEnv(web, "API_URL", "https://apistage-a001-3000.prg1.zerops.app")},
 			kept:   []string{"api", "web"},
 			unsaid: []string{`"webstage" stays on the AI Agent tier only`},
 		},
 		{
 			name:   "a part's stage naming the Mate's mail catcher",
-			edits:  []func(*GroupRecipeInputs){stageEnv(web, "MAIL_UI", "https://mailpit-1df2-8025.prg1.zerops.app")},
+			edits:  []func(*GroupRecipeInputs){stageEnv(web, "MAIL_UI", "https://mailpit-a001-8025.prg1.zerops.app")},
 			kept:   []string{"api", "web"},
 			unsaid: []string{`"webstage" stays on the AI Agent tier only`},
 		},
 		{
 			name:   "a utility naming a part's stage",
-			edits:  []func(*GroupRecipeInputs){runner("https://apistage-1df2-3000.prg1.zerops.app")},
+			edits:  []func(*GroupRecipeInputs){runner("https://apistage-a001-3000.prg1.zerops.app")},
 			kept:   []string{"api", "web"},
 			staged: []string{"agentrunner"},
 			unsaid: []string{`"agentrunner" stays on the AI Agent tier only`},
 		},
 		{
 			name:    "a part's stage naming a dev service",
-			edits:   []func(*GroupRecipeInputs){stageEnv(web, "API_URL", "https://apidev-1df2-3000.prg1.zerops.app")},
+			edits:   []func(*GroupRecipeInputs){stageEnv(web, "API_URL", "https://apidev-a001-3000.prg1.zerops.app")},
 			kept:    []string{"api"},
 			dropped: []string{"web"},
 			said:    []string{`"webstage" stays on the AI Agent tier only`},
 		},
 		{
 			name:    "a part's stage naming a dev pool",
-			edits:   []func(*GroupRecipeInputs){stageEnv(api, "PREVIEW_URL", "https://webpool-1df2-5173.prg1.zerops.app")},
+			edits:   []func(*GroupRecipeInputs){stageEnv(api, "PREVIEW_URL", "https://webpool-a001-5173.prg1.zerops.app")},
 			kept:    []string{"web"},
 			dropped: []string{"api"},
 			said:    []string{`"apistage" stays on the AI Agent tier only`},
 		},
 		{
 			name:    "a part's stage naming the Mate's zcp",
-			edits:   []func(*GroupRecipeInputs){stageEnv(web, "ZCP_URL", "https://zcp-1df2-8080.prg1.zerops.app")},
+			edits:   []func(*GroupRecipeInputs){stageEnv(web, "ZCP_URL", "https://zcp-a001-8080.prg1.zerops.app")},
 			kept:    []string{"api"},
 			dropped: []string{"web"},
 			said:    []string{`"webstage" stays on the AI Agent tier only`},
 		},
 		{
 			name:    "a utility naming the Mate's core",
-			edits:   []func(*GroupRecipeInputs){runner("https://core-1df2-8080.prg1.zerops.app")},
+			edits:   []func(*GroupRecipeInputs){runner("https://core-a001-8080.prg1.zerops.app")},
 			kept:    []string{"api", "web"},
 			dropped: []string{"agentrunner"},
 			said:    []string{`"agentrunner" stays on the AI Agent tier only`},
@@ -384,8 +384,8 @@ func TestBuildGroupRecipe_MateWiring_OnlyAnAddressNoGroupEnvironmentRuns(t *test
 		{
 			name: "a part's stage naming a utility wired to the Mate",
 			edits: []func(*GroupRecipeInputs){
-				runner("https://apidev-1df2-3000.prg1.zerops.app"),
-				stageEnv(web, "AGENT_URL", "https://agentrunner-1df2-8080.prg1.zerops.app"),
+				runner("https://apidev-a001-3000.prg1.zerops.app"),
+				stageEnv(web, "AGENT_URL", "https://agentrunner-a001-8080.prg1.zerops.app"),
 			},
 			kept:    []string{"api"},
 			dropped: []string{"web", "agentrunner"},
@@ -452,13 +452,13 @@ func TestBuildGroupRecipe_MateWiring_OnlyAnAddressNoGroupEnvironmentRuns(t *test
 // stage — so zcp's address rule does not read it as the Mate's.
 func kioskAsItRuns() GroupRecipeInputs {
 	inputs := kioskInputs()
-	inputs.MateSubdomainHost = "4ae2.prg1.zerops.app"
+	inputs.MateSubdomainHost = "a012.prg1.zerops.app"
 	agent := &inputs.Runtimes[0].Stages[1]
 	agent.ServiceType = "ubuntu/nodejs@24"
 	agent.ServiceEnvs = []ProjectEnvVar{
 		{Key: "CLAUDE_CODE_OAUTH_TOKEN", Value: "sk-ant-oat01-Xq3vR8pLm2", Sensitive: true},
 		{Key: "KIOSK_AGENT_LINK_CODE", Value: "Jd8s7Hq2Lp0", Sensitive: true},
-		{Key: "KIOSK_SERVER", Value: "https://kioskstage-4ae2-5173.prg1.zerops.app"},
+		{Key: "KIOSK_SERVER", Value: "https://kioskstage-a012-5173.prg1.zerops.app"},
 	}
 	return inputs
 }
@@ -478,7 +478,7 @@ func TestBuildGroupRecipe_PersonsMateOnlyChoice_WinsOverZcpsRules(t *testing.T) 
 	t.Parallel()
 	tooling := GroupUtility{Hostname: "tooling", ServiceType: "ubuntu@24.04", BuildFromGit: "https://github.com/acme/tooling"}
 	runner := GroupUtility{Hostname: "runner", ServiceType: "ubuntu@24.04", BuildFromGit: "https://github.com/acme/agent-runner",
-		ServiceEnvs: []ProjectEnvVar{{Key: "KIOSK_SERVER", Value: "https://kioskdev-4ae2-3000.prg1.zerops.app"}}}
+		ServiceEnvs: []ProjectEnvVar{{Key: "KIOSK_SERVER", Value: "https://kioskdev-a012-3000.prg1.zerops.app"}}}
 	mailpit := GroupUtility{Hostname: "mailpit", ServiceType: "alpine@3.21", BuildFromGit: "https://github.com/zerops-recipe-apps/mailpit-app"}
 	tests := []struct {
 		name   string
@@ -557,7 +557,7 @@ func TestBuildGroupRecipe_PersonsMateOnlyChoice_WinsOverZcpsRules(t *testing.T) 
 			inputs: func() GroupRecipeInputs {
 				in := kioskInputs()
 				in.Utilities = []GroupUtility{{Hostname: "runner", ServiceType: "ubuntu@24.04", BuildFromGit: "https://github.com/acme/agent-runner",
-					ServiceEnvs: []ProjectEnvVar{{Key: "KIOSK_SERVER", Value: "https://kioskdev-1df2-3000.prg1.zerops.app"}}}}
+					ServiceEnvs: []ProjectEnvVar{{Key: "KIOSK_SERVER", Value: "https://kioskdev-a001-3000.prg1.zerops.app"}}}}
 				return in
 			},
 			mateOwn: []string{"agentrunner", "agenthome", "runner"}, everywhere: []string{"kiosk"},

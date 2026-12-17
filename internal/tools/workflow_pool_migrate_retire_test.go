@@ -892,7 +892,7 @@ func TestPoolMigrateRetire_OwnPortSubdomain_NoDomainRefusal(t *testing.T) {
 		f.meta.SetPublicAccess("appdev", topology.PublicAccessRecord{Intent: topology.PublicAccessDomain})
 	})
 	r.f.mock.WithPublicHTTPRoutings(platform.PublicHTTPRouting{
-		Domains:   []platform.PublicHTTPDomain{{Name: "appdev-38ff-3000.prg1.zerops.app"}},
+		Domains:   []platform.PublicHTTPDomain{{Name: "appdev-a010-3000.prg1.zerops.app"}},
 		Locations: []platform.PublicHTTPLocation{{Path: "/", Port: 3000, ServiceID: "svc-dev"}},
 	})
 	out, isErr := r.retire(t, retireInput(false, false))

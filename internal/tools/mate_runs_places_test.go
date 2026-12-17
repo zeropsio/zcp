@@ -37,7 +37,7 @@ func TestMateRuns_MRPlaces_ARunNamesItsServiceCheckoutAndPlaces(t *testing.T) {
 	served := func(name string, port int, url, status string) topology.DevServerState {
 		return topology.DevServerState{Name: name, Port: port, URL: url, Status: status}
 	}
-	webURL := "https://webpool-1df2-4003.prg1.zerops.app"
+	webURL := "https://webpool-a001-4003.prg1.zerops.app"
 	fix := "fix"
 	for _, tc := range []struct {
 		name string
@@ -100,7 +100,7 @@ func TestMateRuns_MRDevPortion_EachSaveAndAReleaseSayTheDevRunAgain(t *testing.T
 	mainCommit := strings.Repeat("c", 40)
 	main := mate.Run{Slot: mate.RunMain, Repo: "app", Part: "webstage", Host: "webstage", Commit: &mainCommit, State: mate.RunRunning,
 		ServiceID: "webstage-id", AppVersionID: "v-main", Pages: &links.ServicePages{State: links.StateUnknown}}
-	served := []topology.DevServerState{{Name: "web", Port: 4003, URL: "https://webpool-1df2-4003.prg1.zerops.app", Status: "running"}}
+	served := []topology.DevServerState{{Name: "web", Port: 4003, URL: "https://webpool-a001-4003.prg1.zerops.app", Status: "running"}}
 	lease := mate.LeaseCopyStatus{Alias: "webpool-3", Pool: "webpool", Branch: "feature/cart", State: mate.CopyRunning,
 		AcquiredAt: "2026-12-16T09:00:00Z", DevServers: &served}
 	if err := mate.UpdateStatus(path, func(s *mate.Status) {
@@ -230,7 +230,7 @@ func TestMateRuns_MRPagesLine_AResultSaysTheCopysPagesAsItsCheckoutDescribes(t *
 // witness: internal/tools/mate_runs.go | awake := errors.Is(read.err, errZeropsNotAsked) && (run.State == mate.RunRunning || run.State == mate.RunBuilding) → awake := errors.Is(read.err, errZeropsNotAsked) && run.State == mate.RunBuilding
 func TestMateRuns_MRAwake_ACopyStartedAgainRunsWithNoZeropsEvent(t *testing.T) {
 	t.Parallel()
-	webURL := "https://webpool-1df2-4003.prg1.zerops.app"
+	webURL := "https://webpool-a001-4003.prg1.zerops.app"
 	servers := []topology.DevServerState{{Name: "web", Port: 4003, URL: webURL, Status: "running"}}
 	for _, tc := range []struct {
 		name  string

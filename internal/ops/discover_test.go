@@ -1353,7 +1353,7 @@ func TestDiscover_SubdomainURL_DetailedView(t *testing.T) {
 		WithServices(services).
 		WithService(detailSvc).
 		WithServiceEnv("svc-1", []platform.ServiceEnvVar{
-			{ID: "e1", Key: "zeropsSubdomain", Content: "https://api-1df2-3000.prg1.zerops.app"},
+			{ID: "e1", Key: "zeropsSubdomain", Content: "https://api-a001-3000.prg1.zerops.app"},
 			{ID: "e2", Key: "hostname", Content: "api"},
 		})
 
@@ -1366,7 +1366,7 @@ func TestDiscover_SubdomainURL_DetailedView(t *testing.T) {
 	if !svc.SubdomainEnabled {
 		t.Error("expected subdomainEnabled=true")
 	}
-	if svc.SubdomainURL != "https://api-1df2-3000.prg1.zerops.app" {
+	if svc.SubdomainURL != "https://api-a001-3000.prg1.zerops.app" {
 		t.Errorf("expected subdomainUrl from env var, got %q", svc.SubdomainURL)
 	}
 }
@@ -1394,7 +1394,7 @@ func TestDiscover_SubdomainURL_DetailedNoEnvs(t *testing.T) {
 		WithServices(services).
 		WithService(detailSvc).
 		WithServiceEnv("svc-1", []platform.ServiceEnvVar{
-			{ID: "e1", Key: "zeropsSubdomain", Content: "https://api-1df2-3000.prg1.zerops.app"},
+			{ID: "e1", Key: "zeropsSubdomain", Content: "https://api-a001-3000.prg1.zerops.app"},
 		})
 
 	// Detailed view with includeEnvs=false — should still fetch env to get URL.
@@ -1406,7 +1406,7 @@ func TestDiscover_SubdomainURL_DetailedNoEnvs(t *testing.T) {
 	if !svc.SubdomainEnabled {
 		t.Error("expected subdomainEnabled=true")
 	}
-	if svc.SubdomainURL != "https://api-1df2-3000.prg1.zerops.app" {
+	if svc.SubdomainURL != "https://api-a001-3000.prg1.zerops.app" {
 		t.Errorf("expected subdomainUrl even without includeEnvs, got %q", svc.SubdomainURL)
 	}
 }
@@ -1455,10 +1455,10 @@ func TestExtractSubdomainURL_RawEnvsHit(t *testing.T) {
 	mock := platform.NewMock().
 		WithError("GetServiceEnv", fmt.Errorf("should not be called"))
 	rawEnvs := []platform.ServiceEnvVar{
-		{Key: "zeropsSubdomain", Content: "https://app-1df2-3000.prg1.zerops.app"},
+		{Key: "zeropsSubdomain", Content: "https://app-a001-3000.prg1.zerops.app"},
 	}
 	got := ExtractSubdomainURL(context.Background(), mock, &platform.ServiceStack{ID: "svc-1"}, rawEnvs)
-	if got != "https://app-1df2-3000.prg1.zerops.app" {
+	if got != "https://app-a001-3000.prg1.zerops.app" {
 		t.Errorf("got %q, want URL from rawEnvs", got)
 	}
 }
@@ -1801,7 +1801,7 @@ func TestDiscover_ThePlatformsOwnSystemVars_AreMarkedPlatformInjected(t *testing
 		WithServiceEnv("svc-api", []platform.ServiceEnvVar{
 			{Key: "ZEROPS_DEBUG_BUILD", Content: "false", Type: platform.ServiceEnvSystem},
 			{Key: "ZEROPS_DEBUG_RUNTIME_PREPARE", Content: "false", Type: platform.ServiceEnvSystem},
-			{Key: "zeropsSubdomain", Content: "https://api-1df2.prg1.zerops.app", Type: platform.ServiceEnvSystem},
+			{Key: "zeropsSubdomain", Content: "https://api-a001.prg1.zerops.app", Type: platform.ServiceEnvSystem},
 			{Key: "API_KEY", Content: "x", Type: platform.ServiceEnvUser},
 		}).
 		WithAppVersionUserData("av-api", []platform.ServiceEnvVar{

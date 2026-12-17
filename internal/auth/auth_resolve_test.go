@@ -509,7 +509,7 @@ func TestContainerAPIDefaults(t *testing.T) {
 			// lacks the "app-" prefix its API host carries, so the default is
 			// the only correct value.
 			name:       "prod prg1 keeps default",
-			sub:        "https://zcp-24cb-8080.prg1.zerops.app",
+			sub:        "https://zcp-a006-8080.prg1.zerops.app",
 			wantHost:   "api.app-prg1.zerops.io",
 			wantRegion: "prg1",
 		},

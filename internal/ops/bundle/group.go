@@ -149,7 +149,7 @@ type GroupRecipeInputs struct {
 	// writes no mark.
 	MateProjectID string
 	// MateSubdomainHost is the Mate's own project's subdomain host as the
-	// platform names it (`1df2.prg1.zerops.app`, or its first label alone):
+	// platform names it (`a001.prg1.zerops.app`, or its first label alone):
 	// every public address of one of its services is
 	// `<hostname>-<first label>[-<port>].<region>.zerops.app`. "" names none.
 	MateSubdomainHost string

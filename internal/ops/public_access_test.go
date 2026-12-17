@@ -135,10 +135,10 @@ func TestObservePublicAccess_OwnPlatformSubdomain_NotACustomDomain(t *testing.T)
 		domains []string
 		want    []string
 	}{
-		{name: "a port subdomain", domains: []string{"api-38ff-3000.prg1.zerops.app"}},
-		{name: "the plain subdomain", domains: []string{"api-38ff.prg1.zerops.app"}},
-		{name: "upper case and a trailing dot", domains: []string{"API-38FF-3000.PRG1.ZEROPS.APP."}},
-		{name: "a custom domain beside it", domains: []string{"api-38ff-3000.prg1.zerops.app", "shop.example.com"}, want: []string{"shop.example.com"}},
+		{name: "a port subdomain", domains: []string{"api-a010-3000.prg1.zerops.app"}},
+		{name: "the plain subdomain", domains: []string{"api-a010.prg1.zerops.app"}},
+		{name: "upper case and a trailing dot", domains: []string{"API-A010-3000.PRG1.ZEROPS.APP."}},
+		{name: "a custom domain beside it", domains: []string{"api-a010-3000.prg1.zerops.app", "shop.example.com"}, want: []string{"shop.example.com"}},
 		{name: "a custom domain that only ends like one", domains: []string{"notzerops.app"}, want: []string{"notzerops.app"}},
 	}
 	for _, tt := range tests {
@@ -173,7 +173,7 @@ func TestObservePublicAccess_OwnPlatformSubdomain_NotACustomDomain(t *testing.T)
 func TestObservePublicAccess_URLOnlyWhenOn(t *testing.T) {
 	const projectID = "p1"
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: projectID, SubdomainHost: "1df2.prg1.zerops.app"})
+		WithProject(&platform.Project{ID: projectID, SubdomainHost: "a001.prg1.zerops.app"})
 
 	on := &platform.ServiceStack{
 		ID: "svc-1", Name: "api",

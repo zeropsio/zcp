@@ -523,7 +523,7 @@ func TestRunBrowserSteps_OpenWithNoAnswer_ServerAnswers_IsASlowPage(t *testing.T
 	asked := pageProbeAnswer(t, 200, 30200*time.Millisecond, nil)
 	var seen [][]string
 	run := scriptedSteps(map[string]answer{"open": {stdout: noResponse}}, &seen)
-	steps := [][]string{{"open", "https://webdev-1df2-5173.prg1.zerops.app/"}, browserPaintWait, {"wait", "--text", "Sign in"}, {"errors"}}
+	steps := [][]string{{"open", "https://webdev-a001-5173.prg1.zerops.app/"}, browserPaintWait, {"wait", "--text", "Sign in"}, {"errors"}}
 	stdout, _, _, err := runBrowserSteps(context.Background(), steps, run)
 	if err != nil {
 		t.Fatalf("walk: %v", err)
@@ -593,7 +593,7 @@ func TestRunBrowserSteps_ServerErrorPage_SkipsTheCallersCommands(t *testing.T) {
 				}
 				return `{"success":true,"data":{"ok":true},"error":null}`, "", nil
 			}
-			steps := append([][]string{{"open", "https://webdev-1df2-2222.prg1.zerops.app/"}, browserPaintWait,
+			steps := append([][]string{{"open", "https://webdev-a001-2222.prg1.zerops.app/"}, browserPaintWait,
 				{"wait", "--text", "Pricing", "--timeout", "60000"}, {"click", "#buy"}}, tail...)
 			stdout, _, _, err := runBrowserSteps(context.Background(), steps, run)
 			if err != nil {

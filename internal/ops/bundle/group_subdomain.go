@@ -10,10 +10,10 @@ import (
 )
 
 // A value of the Mate's project may name the public address of one of its
-// own services written out — `https://appstage-4821-3000.prg1.zerops.app`,
-// 4821 the first label of the project's subdomain host. Copied into a tier it
+// own services written out — `https://appstage-9108-3000.prg1.zerops.app`,
+// 9108 the first label of the project's subdomain host. Copied into a tier it
 // names the Mate's service from every project the tier makes, and renamed
-// with its part (`app-4821-3000`) a host that exists nowhere: a Stage and a
+// with its part (`app-9108-3000`) a host that exists nowhere: a Stage and a
 // Small Production made from such a tier came up with a server address of
 // no service. Every project a tier makes — the AI Agent tier's too — gets a
 // subdomain label of its own, and the platform gives it to the project's
@@ -59,7 +59,7 @@ import (
 //
 // The address is as public as the subdomain it names, so it never makes a
 // value look secret: the secret rule reads its label — the platform's name
-// for the project, which may be a number (4821) and as often is not (b03f) —
+// for the project, which may be a number (9108) and as often is not (a016) —
 // as a number (tierSecret), where before a label with a letter in it made
 // the whole value opaque and generated. Everything else the rule weighs
 // stands: a credential's name, a password in the URL. A value the platform
@@ -75,7 +75,7 @@ type mateAddress struct {
 	host string
 	// port is the port the address names, 80 when it names none.
 	port int
-	// address is the host as written: `appstage-4821-3000.prg1.zerops.app`.
+	// address is the host as written: `appstage-9108-3000.prg1.zerops.app`.
 	address string
 	// https reports the address written `https://` with no port after it,
 	// the form the platform serves it in.

@@ -81,7 +81,7 @@ func TestMergeMateEnv_StoreNamesTheSubdomain_ServerGetsItsPublicOrigin(t *testin
 		t.Parallel()
 		dir := t.TempDir()
 		storePath := filepath.Join(dir, "env.json")
-		storeBody := `{"ZCP_API_KEY":"key-1","zeropsSubdomain":"https://zcp-3199-8080.prg1.zerops.app","zeropsSubdomainString":"https://zcp-3199-${port}.prg1.zerops.app"}`
+		storeBody := `{"ZCP_API_KEY":"key-1","zeropsSubdomain":"https://zcp-9106-8080.prg1.zerops.app","zeropsSubdomainString":"https://zcp-9106-${port}.prg1.zerops.app"}`
 		if err := os.WriteFile(storePath, []byte(storeBody), 0o644); err != nil {
 			t.Fatalf("write store: %v", err)
 		}
@@ -103,7 +103,7 @@ func TestMergeMateEnv_StoreNamesTheSubdomain_ServerGetsItsPublicOrigin(t *testin
 
 		got := mergeMateEnv(storePath, envPath)
 
-		if want := "zeropsSubdomain=https://zcp-3199-8080.prg1.zerops.app"; !slices.Contains(got, want) {
+		if want := "zeropsSubdomain=https://zcp-9106-8080.prg1.zerops.app"; !slices.Contains(got, want) {
 			t.Errorf("mate's launch environment must carry %q from the store, got %q", want, got)
 		}
 	})

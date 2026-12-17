@@ -15,8 +15,8 @@ import (
 // and evidence/66-public-address-list.json, not the URL builder under test.
 func TestPublicAddress_TwoHTTPPorts_SelectsOneURI(t *testing.T) {
 	t.Parallel()
-	const first = "https://portprobe-31e1-5733.prg1.zerops.app"
-	const second = "https://portprobe-31e1-5734.prg1.zerops.app"
+	const first = "https://portprobe-a009-5733.prg1.zerops.app"
+	const second = "https://portprobe-a009-5734.prg1.zerops.app"
 	for order, content := range []string{first + "\n" + second, second + "\n" + first} {
 		for _, selected := range []int{5733, 5734} {
 			t.Run(fmt.Sprintf("port=%d/order=%d", selected, order), func(t *testing.T) {
@@ -34,11 +34,11 @@ func TestPublicAddress_TwoHTTPPorts_SelectsOneURI(t *testing.T) {
 					Ports:                []platform.Port{{Port: selected, Scheme: "http", HTTPSupport: true}, {Port: other, Scheme: "http", HTTPSupport: true}},
 				}
 				mock := platform.NewMock().WithServices([]platform.ServiceStack{svc}).WithService(&svc).
-					WithProject(&platform.Project{ID: "proj-1", SubdomainHost: "31e1"}).
+					WithProject(&platform.Project{ID: "proj-1", SubdomainHost: "a009"}).
 					WithServiceEnv(svc.ID, []platform.ServiceEnvVar{{Key: "zeropsSubdomain", Content: content}})
 				ctx := context.Background()
 				t.Run("projection", func(t *testing.T) {
-					got := subdomainURLForPort(ctx, mock, "31e1", &svc, selected, nil)
+					got := subdomainURLForPort(ctx, mock, "a009", &svc, selected, nil)
 					if got != want {
 						t.Errorf("ASSERTION: selected port %d address = %q, want %q", selected, got, want)
 					}
@@ -96,8 +96,8 @@ func TestPublicAddress_TwoHTTPPorts_SelectsOneURI(t *testing.T) {
 
 func TestExtractSubdomainURL_AdvertisedAddresses_ProjectsSelectedPort(t *testing.T) {
 	t.Parallel()
-	const first = "https://portprobe-31e1-5733.prg1.zerops.app"
-	const second = "https://portprobe-31e1-5734.prg1.zerops.app"
+	const first = "https://portprobe-a009-5733.prg1.zerops.app"
+	const second = "https://portprobe-a009-5734.prg1.zerops.app"
 	for _, tc := range []struct {
 		name     string
 		hostname string
@@ -109,7 +109,7 @@ func TestExtractSubdomainURL_AdvertisedAddresses_ProjectsSelectedPort(t *testing
 		{"port80/numeric-prefix", "web", []platform.Port{{Port: 80, Scheme: "http"}, {Port: 5734, Scheme: "http"}}, "https://web-1234-5734.prg1.zerops.app\nhttps://web-1234.prg1.zerops.app", "https://web-1234.prg1.zerops.app"},
 		{"valid-single", "portprobe", []platform.Port{{Port: 5733}}, first, first},
 		{"empty", "portprobe", []platform.Port{{Port: 5733}}, "", ""},
-		{"invalid-URI", "portprobe", []platform.Port{{Port: 5733}}, "https://portprobe-31e1-5733.prg1.zerops.app\x00", ""},
+		{"invalid-URI", "portprobe", []platform.Port{{Port: 5733}}, "https://portprobe-a009-5733.prg1.zerops.app\x00", ""},
 		{"valid-after-invalid", "portprobe", []platform.Port{{Port: 5733}}, "https://broken\x00\n" + first, first},
 		{"unadvertised-port", "portprobe", []platform.Port{{Port: 5735}}, first + "\n" + second, ""},
 	} {

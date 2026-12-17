@@ -45,14 +45,14 @@ func TestPreferredHTTPPort(t *testing.T) {
 func TestResolveSubdomainURL_MultiPort_PicksHTTPScheme(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "p1", SubdomainHost: "1df2.prg1.zerops.app"})
+		WithProject(&platform.Project{ID: "p1", SubdomainHost: "a001.prg1.zerops.app"})
 	svc := &platform.ServiceStack{
 		ID: "svc-1", Name: "mailpit",
 		SubdomainAccess: true,
 		Ports:           []platform.Port{{Port: 1025, Scheme: "tcp"}, {Port: 8025, Scheme: "http"}},
 	}
 	got := ResolveSubdomainURL(context.Background(), mock, "p1", svc)
-	want := "https://mailpit-1df2-8025.prg1.zerops.app"
+	want := "https://mailpit-a001-8025.prg1.zerops.app"
 	if got != want {
 		t.Errorf("got %q, want %q (must pick HTTP port 8025, not SMTP 1025)", got, want)
 	}

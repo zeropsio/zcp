@@ -30,7 +30,7 @@ func TestSanitizeTimeline_ProjectID(t *testing.T) {
 // see the format they'll encounter on their own deploys.
 func TestSanitizeTimeline_HostnameHash(t *testing.T) {
 	t.Parallel()
-	in := []byte("Access the dashboard at https://apidev-2304-3000.prg1.zerops.app/api/status.\n")
+	in := []byte("Access the dashboard at https://apidev-9102-3000.prg1.zerops.app/api/status.\n")
 	out := string(SanitizeTimeline(in, SanitizeTimelineOpts{}))
 	if strings.Contains(out, "2304-3000") {
 		t.Errorf("hostname hash leaked: %q", out)
@@ -46,9 +46,9 @@ func TestSanitizeTimeline_HostnameHash(t *testing.T) {
 func TestSanitizeTimeline_HostnameHash_MultipleHostsAndPorts(t *testing.T) {
 	t.Parallel()
 	in := []byte(`URLs:
-  - apidev-2304-3000.prg1.zerops.app
-  - appdev-2304-5173.prg1.zerops.app
-  - workerstage-2304-9229.prg1.zerops.app
+  - apidev-9102-3000.prg1.zerops.app
+  - appdev-9102-5173.prg1.zerops.app
+  - workerstage-9102-9229.prg1.zerops.app
 `)
 	out := string(SanitizeTimeline(in, SanitizeTimelineOpts{}))
 	for _, leaked := range []string{"-2304-3000", "-2304-5173", "-2304-9229"} {
@@ -121,7 +121,7 @@ func TestSanitizeTimeline_ServiceCount_ZeroSkipsSubstitution(t *testing.T) {
 func TestSanitizeTimeline_Idempotent(t *testing.T) {
 	t.Parallel()
 	in := []byte(`Project name: ` + "`zcprecipator-nestjs-showcase`" + ` (id ` + "`7HfLxoquTxiNEg1fD4Xo7w`" + `).
-Dashboard: apidev-2304-3000.prg1.zerops.app
+Dashboard: apidev-9102-3000.prg1.zerops.app
 Output root: /var/www/zcprecipator/nestjs-showcase/
 Author cwd: /Users/someone/www/zcp/
 provisioned 14 services
@@ -151,13 +151,13 @@ Parent recipe absent; outputRoot=/var/www/zcprecipator/nestjs-showcase/.
 
 ## 6. Close
 Project name: ` + "`zcprecipator-nestjs-showcase`" + ` (id ` + "`7HfLxoquTxiNEg1fD4Xo7w`" + `).
-Dashboard: https://apidev-2304-3000.prg1.zerops.app/api/status
+Dashboard: https://apidev-9102-3000.prg1.zerops.app/api/status
 `)
 	out := string(SanitizeTimeline(in, SanitizeTimelineOpts{ServiceCount: 11}))
 
 	forbidden := []string{
 		"7HfLxoquTxiNEg1fD4Xo7w",
-		"apidev-2304-3000",
+		"apidev-9102-3000",
 		"/var/www/zcprecipator/nestjs-showcase/",
 		"provisioned 14 services",
 	}
@@ -184,9 +184,9 @@ Dashboard: https://apidev-2304-3000.prg1.zerops.app/api/status
 // through. Catches over-eager regex regressions.
 func TestSanitizeTimeline_NonZeropsHostUnchanged(t *testing.T) {
 	t.Parallel()
-	in := []byte("Refer to https://nestjs.com/docs and https://example.com/api-2304-3000 for details.\n")
+	in := []byte("Refer to https://nestjs.com/docs and https://example.com/api-9102-3000 for details.\n")
 	out := string(SanitizeTimeline(in, SanitizeTimelineOpts{}))
-	if !strings.Contains(out, "example.com/api-2304-3000") {
+	if !strings.Contains(out, "example.com/api-9102-3000") {
 		t.Errorf("non-zerops host should pass through unchanged; got %q", out)
 	}
 	if !strings.Contains(out, "nestjs.com/docs") {
@@ -246,9 +246,9 @@ func TestSanitizeTimeline_SessionUUID(t *testing.T) {
 // `-<port>`.
 func TestSanitizeTimeline_HostnameHashNoPort(t *testing.T) {
 	t.Parallel()
-	in := []byte("Browser-walked on appstage (https://appstage-2311.prg1.zerops.app/).\n")
+	in := []byte("Browser-walked on appstage (https://appstage-9103.prg1.zerops.app/).\n")
 	out := string(SanitizeTimeline(in, SanitizeTimelineOpts{}))
-	if strings.Contains(out, "appstage-2311.prg1.zerops.app") {
+	if strings.Contains(out, "appstage-9103.prg1.zerops.app") {
 		t.Errorf("no-port stage hostname leaked: %q", out)
 	}
 	if !strings.Contains(out, "appstage-<id>.prg1.zerops.app") {
@@ -326,7 +326,7 @@ func TestSanitizeTimeline_Run40FixtureFullCoverage(t *testing.T) {
 		"Cross-deploys dev→stage all green (`zerops_verify` healthy on every slot).\n\n" +
 		"Stage subdomain URLs (workspace, not deliverable):\n" +
 		"- apistage: `https://apistage-<id>-3000.prg1.zerops.app/`\n" +
-		"- appstage: `https://appstage-2311.prg1.zerops.app/`\n\n" +
+		"- appstage: `https://appstage-9103.prg1.zerops.app/`\n\n" +
 		"## 7. Finalize\n\n" +
 		"- `stitch-content` rendered every surface into `<output-root>/`.\n" +
 		"- `complete-phase phase=finalize` refused with `phase=finalize requires refinement sub-agent dispatch first`.\n")
@@ -334,7 +334,7 @@ func TestSanitizeTimeline_Run40FixtureFullCoverage(t *testing.T) {
 	for _, leak := range []string{
 		"f1NS28GZRByGbQz3WaihAw",
 		"ca8266e6-3e42-4620-854a-cd02c6ac2b40",
-		"appstage-2311.prg1.zerops.app",
+		"appstage-9103.prg1.zerops.app",
 		"zerops_import",
 		"zerops_discover",
 		"zerops_verify",

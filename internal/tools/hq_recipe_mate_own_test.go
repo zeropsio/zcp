@@ -50,11 +50,11 @@ func mateOwnRecipeClient() *platform.Mock {
 		runner, home,
 	}
 	return platform.NewMock().
-		WithProject(&platform.Project{ID: labMate, Name: "acme-mate-1", Status: "ACTIVE", SubdomainHost: "4ae2.prg1.zerops.app"}).
+		WithProject(&platform.Project{ID: labMate, Name: "acme-mate-1", Status: "ACTIVE", SubdomainHost: "a012.prg1.zerops.app"}).
 		WithServicesDirect(services).
 		WithServices(services).
 		WithServiceEnv("svc-agentrunner", []platform.ServiceEnvVar{
-			{Key: "KIOSK_SERVER", Content: "https://appdev-4ae2-5173.prg1.zerops.app", Type: platform.ServiceEnvUser},
+			{Key: "KIOSK_SERVER", Content: "https://appdev-a012-5173.prg1.zerops.app", Type: platform.ServiceEnvUser},
 			{Key: "CLAUDE_CODE_OAUTH_TOKEN", Content: "sk-ant-oat01-fake", Type: platform.ServiceEnvUser, Sensitive: true},
 		})
 }
@@ -88,7 +88,7 @@ func TestGroupRecipe_TheMatesOwnServices_StayOnTheAIAgentTier(t *testing.T) {
 		if !bundle.TierListsService(branch[path], "db") {
 			t.Errorf("%s lacks the database the part reads:\n%s", path, branch[path])
 		}
-		if !agent && strings.Contains(branch[path], "-4ae2-") {
+		if !agent && strings.Contains(branch[path], "-a012-") {
 			t.Errorf("%s names an address of the Mate's own project:\n%s", path, branch[path])
 		}
 	}

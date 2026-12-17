@@ -17,19 +17,19 @@ func TestWithoutMateFraming_ExactContainerOrigin(t *testing.T) {
 	}{
 		{
 			name:   "a directive keeps the app's own sources",
-			in:     `"default-src 'self'; frame-ancestors 'self' https://mate.zerops.io https://zcp-1df2-8080.prg1.zerops.app" always`,
+			in:     `"default-src 'self'; frame-ancestors 'self' https://mate.zerops.io https://zcp-a001-8080.prg1.zerops.app" always`,
 			want:   `"default-src 'self'; frame-ancestors 'self'" always`,
 			framed: true,
 		},
 		{
 			name:   "a bare source list of a devel container",
-			in:     "'self' https://mate.zerops.io https://zcp-1df2-8080.app-tatami.zerops.dev",
+			in:     "'self' https://mate.zerops.io https://zcp-a001-8080.app-tatami.zerops.dev",
 			want:   "'self'",
 			framed: true,
 		},
 		{
 			name:   "only Mate's origins leave none",
-			in:     "https://mate.zerops.io https://zcp-1df2-8080.prg1.zerops.app/",
+			in:     "https://mate.zerops.io https://zcp-a001-8080.prg1.zerops.app/",
 			want:   "'none'",
 			framed: true,
 		},
@@ -40,8 +40,8 @@ func TestWithoutMateFraming_ExactContainerOrigin(t *testing.T) {
 		},
 		{
 			name: "a zerops.app source without Mate's hosted origin is the app's own",
-			in:   `"frame-ancestors https://partner.example.com https://appstage-1df2.prg1.zerops.app" always`,
-			want: `"frame-ancestors https://partner.example.com https://appstage-1df2.prg1.zerops.app" always`,
+			in:   `"frame-ancestors https://partner.example.com https://appstage-a001.prg1.zerops.app" always`,
+			want: `"frame-ancestors https://partner.example.com https://appstage-a001.prg1.zerops.app" always`,
 		},
 	}
 	for _, tt := range tests {
@@ -66,9 +66,9 @@ func TestNamesZeropsSubdomainAddress_ReferencesInLabels_Count(t *testing.T) {
 		value string
 		want  bool
 	}{
-		{name: "an address written out", value: "https://apistage-1f2a-3000.prg1.zerops.app", want: true},
-		{name: "a cookie domain without a scheme", value: "hqstage-1f2a.prg1.zerops.app", want: true},
-		{name: "a devel address", value: "https://apistage-1f2a-3000.dev1.zerops.dev/login", want: true},
+		{name: "an address written out", value: "https://apistage-a003-3000.prg1.zerops.app", want: true},
+		{name: "a cookie domain without a scheme", value: "hqstage-a003.prg1.zerops.app", want: true},
+		{name: "a devel address", value: "https://apistage-a003-3000.dev1.zerops.dev/login", want: true},
 		{name: "the zerops.app wildcard", value: "https://*.zerops.app", want: true},
 		{name: "the location as a reference", value: "https://hqstage-${zeropsSubdomainHost}.${zeropsLocation}.zerops.app", want: true},
 		{name: "the subdomain host and port inside a label", value: "https://webstage-${zeropsSubdomainHost}-3000.${zeropsLocation}.zerops.app", want: true},

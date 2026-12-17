@@ -29,7 +29,7 @@ import (
 
 // mateSubdomainLabel is the label every public address of a service of the
 // Mate's own project carries after the service's hostname: the first label
-// of the project's subdomain host (`1df2.prg1.zerops.app` → `1df2`).
+// of the project's subdomain host (`a001.prg1.zerops.app` → `a001`).
 func mateSubdomainLabel(subdomainHost string) string {
 	label, _, _ := strings.Cut(strings.ToLower(strings.TrimSpace(subdomainHost)), ".")
 	return label

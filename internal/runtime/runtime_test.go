@@ -204,13 +204,13 @@ func TestDetectFrom_SubdomainOrigin(t *testing.T) {
 	}{
 		{
 			name: "a service URL",
-			env:  map[string]string{"serviceId": "svc1", "zeropsSubdomain": "https://zcp-1df2-8080.prg1.zerops.app"},
-			want: "https://zcp-1df2-8080.prg1.zerops.app",
+			env:  map[string]string{"serviceId": "svc1", "zeropsSubdomain": "https://zcp-a001-8080.prg1.zerops.app"},
+			want: "https://zcp-a001-8080.prg1.zerops.app",
 		},
 		{
 			name: "a trailing path and spaces are no part of the origin",
-			env:  map[string]string{"serviceId": "svc1", "zeropsSubdomain": " https://zcp-1df2-8080.app-tatami.zerops.dev/mate/ "},
-			want: "https://zcp-1df2-8080.app-tatami.zerops.dev",
+			env:  map[string]string{"serviceId": "svc1", "zeropsSubdomain": " https://zcp-a001-8080.app-tatami.zerops.dev/mate/ "},
+			want: "https://zcp-a001-8080.app-tatami.zerops.dev",
 		},
 		{
 			name: "no subdomain",
@@ -218,11 +218,11 @@ func TestDetectFrom_SubdomainOrigin(t *testing.T) {
 		},
 		{
 			name: "not a URL",
-			env:  map[string]string{"serviceId": "svc1", "zeropsSubdomain": "zcp-1df2-8080.prg1.zerops.app"},
+			env:  map[string]string{"serviceId": "svc1", "zeropsSubdomain": "zcp-a001-8080.prg1.zerops.app"},
 		},
 		{
 			name: "outside a container",
-			env:  map[string]string{"zeropsSubdomain": "https://zcp-1df2-8080.prg1.zerops.app"},
+			env:  map[string]string{"zeropsSubdomain": "https://zcp-a001-8080.prg1.zerops.app"},
 		},
 	}
 	for _, tt := range tests {

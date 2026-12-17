@@ -1157,7 +1157,7 @@ func TestBuildAgentsMD_Container_PreviewPaneNamesMatesExactOrigins(t *testing.T)
 		origin  string
 		sources string
 	}{
-		{name: "the container's own subdomain", origin: "https://zcp-1df2-8080.prg1.zerops.app", sources: "https://mate.zerops.io https://zcp-1df2-8080.prg1.zerops.app"},
+		{name: "the container's own subdomain", origin: "https://zcp-a001-8080.prg1.zerops.app", sources: "https://mate.zerops.io https://zcp-a001-8080.prg1.zerops.app"},
 		{name: "no subdomain of its own", sources: "https://mate.zerops.io"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
