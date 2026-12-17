@@ -28,8 +28,7 @@ const (
 	// be reset, DP-15).
 	PoolMinContainers = 0
 	// PoolSSHIsolationKey is a pool's SSH admission: which service its
-	// containers answer SSH from. It reaches the containers only as a
-	// service variable.
+	// containers answer SSH from.
 	PoolSSHIsolationKey = "sshIsolation"
 )
 
@@ -66,9 +65,8 @@ type poolStanzaService struct {
 	// preview is the pool's subdomain on the lease's preview port.
 	EnableSubdomainAccess bool           `yaml:"enableSubdomainAccess,omitempty"`
 	VerticalAutoscaling   map[string]any `yaml:"verticalAutoscaling"`
-	// Vault holds the pool's own service env. A service-level envVariables
-	// block is deprecated in the import schema, and sshIsolation reaches the
-	// pool's containers only as a service env variable.
+	// Vault holds the pool's own service env, its sshIsolation included. A service-level
+	// envVariables block is deprecated in the import schema.
 	Vault map[string]string `yaml:"vault"`
 }
 

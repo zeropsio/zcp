@@ -243,9 +243,8 @@ leases are keyed by branch, so they never meet.
   waited on or polled in a loop: `zerops_lease action=status` marks it
   `notAnswering` with why — at its process limit nothing new starts in it
   until what fills it ends.
-- A container answers SSH only when the pool's `sshIsolation` is set as a
-  service env variable admitting the zcp service; the top-level import field
-  does not reach them.
+- A container answers SSH from the zcp service only when the pool's
+  `sshIsolation` admits it.
 - A dev server needs the supervisor, `zcp-devsup`, in the pool's image:
   install it in `run.prepareCommands` and set `run.start: zcp-devsup run`. A
   reused container starts clean — only the image survives its reset — and `run.start` never runs in it again, so

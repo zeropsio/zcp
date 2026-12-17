@@ -565,24 +565,22 @@ const (
 
 // BoxLifecycleNotice is what a restart, a stop or a resize does to a Zerops
 // Box's sandboxes, "" for any other service or action (spec-workflows.md §8
-// PS-8). A Box is one VM: each of the three stops it, and its running
-// sandboxes come back PARKED without their memory, while parked ones keep
-// theirs; only a reload, which restarts the orchestrator alone, leaves them
-// running. Every resize stops the VM, CPU and RAM as well as disk, and the
-// disk only grows.
+// PS-8). A Box is one VM, and each of the three stops it, a resize of CPU and
+// RAM as well as disk. It has 30 s to park its running sandboxes with their
+// memory. A reload restarts only the orchestrator and leaves them running.
 func BoxLifecycleNotice(hostname, serviceType, action string) string {
 	if !topology.IsSandboxType(serviceType) {
 		return ""
 	}
-	const lost = "its running sandboxes come back PARKED without their memory — their processes are gone, and writes not yet flushed to disk may be lost; parked sandboxes keep theirs"
+	const lost = "its running sandboxes are first parked with their memory, as many as 30 seconds suffice for; the rest come back PARKED without their memory, their processes gone"
 	reload := fmt.Sprintf("zerops_manage action=reload serviceHostname=%q restarts only the orchestrator, keeps running sandboxes and applies an API key change", hostname)
 	switch action {
 	case BoxActionRestart:
-		return fmt.Sprintf("%s is a Zerops Box: a restart reboots its VM, so %s. Before the next restart, stop or resize, park the sandboxes to keep; when the VM need not reboot, %s.", hostname, lost, reload)
+		return fmt.Sprintf("%s is a Zerops Box: a restart reboots its VM, so %s. Before the next restart, stop or resize, park large sandboxes yourself; when the VM need not reboot, %s.", hostname, lost, reload)
 	case BoxActionStop:
-		return fmt.Sprintf("%s is a Zerops Box: a stop shuts its VM down — its API, console and every sandbox URL are unreachable until it starts — and %s. Before the next stop, restart or resize, park the sandboxes to keep; when the VM need not stop, %s.", hostname, lost, reload)
+		return fmt.Sprintf("%s is a Zerops Box: a stop shuts its VM down — its API, console and every sandbox URL are unreachable until it starts — and %s. Before the next stop, restart or resize, park large sandboxes yourself; when the VM need not stop, %s.", hostname, lost, reload)
 	case BoxActionResize:
-		return fmt.Sprintf("%s is a Zerops Box, a single VM: every resize — CPU and RAM as well as disk — stops and starts it, so %s; park the ones to keep before resizing. Its disk can only grow: the platform refuses a smaller one.", hostname, lost)
+		return fmt.Sprintf("%s is a Zerops Box, a single VM: every resize — CPU and RAM as well as disk — stops and starts it, so %s; park large ones yourself before resizing. Its disk can only grow: the platform refuses a smaller one.", hostname, lost)
 	}
 	return ""
 }
