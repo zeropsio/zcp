@@ -253,8 +253,8 @@ func PlanEdit(copies []EditCopy, change *EditChange, fresh, beforeEdit bool) Edi
 // by HQ's next move on it (zeropsio/mate-hq:spec/changes.md, Change
 // standing): the Mate's merge-main or a conflict the checkout sees is the
 // Mate's to repair now, the Mate's describe is a refusal to fix on the
-// branch, wait-core is Core still judging the head; with no move, a head HQ
-// could not validate waits for HQ, and wait-setup is Core holding it until
+// branch, wait-core is Core still judging the head; a head HQ could not
+// validate waits for HQ, with no move or while Core reads it again (wait-core), and wait-setup is Core holding it until
 // the setup it builds is on main. Any other is handed over, its words chosen
 // from HQ's next move. Reason carries the findings, the refusal or the setup
 // wait the step names.
@@ -271,7 +271,8 @@ func planRecipeEdit(copyName string, change *EditChange, beforeEdit bool) EditSt
 	case change.Next.Mates(hq.NextDescribe):
 		step.Action, step.Reason = editFixRecipe, cmp.Or(recipeFindingWords(change.Findings), refused, "HQ holds no pushed head of it")
 		return step
-	case change.Next == nil && (change.Validation == hq.RecipeValidationUnavailable || change.Validation == hq.RecipeValidationInvalid):
+	case change.Next == nil && (change.Validation == hq.RecipeValidationUnavailable || change.Validation == hq.RecipeValidationInvalid),
+		change.Next.Waits(hq.NextWaitCore) && change.Validation == hq.RecipeValidationUnavailable:
 		step.Action, step.Reason = EditRecipeWaits, cmp.Or(recipeFindingWords(change.Findings), refused, "HQ could not validate its head against the published schema")
 		return step
 	case change.Behind && beforeEdit:

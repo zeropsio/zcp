@@ -43,6 +43,11 @@ import (
 // with production rights (recipeHeldForPerson).
 const recipeVerdictChangesEnvironments = "recipe_changes_environments"
 
+// recipeVerdictValidationUnavailable is Core's refusal of a recipe change
+// whose head's published-schema verdict HQ could not read; Core reads it
+// again before it judges (HQ's next move wait-core).
+const recipeVerdictValidationUnavailable = "recipe_validation_unavailable"
+
 // recipeVerdictTierChangedOnMain is Core's refusal of a recipe change that
 // merges a tier main changed too since; HQ names it the Mate's merge-main,
 // and the pass says so in its own words.
@@ -94,11 +99,14 @@ func recipeChangeTurn(ctx context.Context, client platform.Client, httpClient op
 		return []string{fmt.Sprintf("Core did not land the setup change #%d (%s): %s — HQ asks this Mate to repair it on its branch %q (zerops_workflow action=status names HQ's findings), push it and describe it again", open.Number, where, cmp.Or(open.Verdict, "HQ holds no pushed head of it"), open.Branch)}
 	case open.Next.Waits(hq.NextWaitSetup):
 		return []string{recipeSetupWaitLine(open, where)}
+	case open.Verdict == recipeVerdictValidationUnavailable && open.Next.Waits(hq.NextWaitCore):
+		// Core reads the head's published-schema verdict again before it judges the change.
+		return []string{fmt.Sprintf("HQ has not judged the setup change #%d (%s): %s — it waits for HQ, which names who acts once it reads the change; zcp pushes nothing more for it", open.Number, where, open.Verdict)}
 	case open.Verdict == "" || open.Next.Waits(hq.NextWaitCore):
 		return nil
 	case open.Next == nil:
-		// HQ names no move: it could not read or validate the change's head.
-		return []string{fmt.Sprintf("HQ has not judged the setup change #%d (%s): %s — it waits for HQ, which names who acts once it reads the change; zcp pushes nothing more for it", open.Number, where, open.Verdict)}
+		// HQ names no move: nobody may merge the change.
+		return []string{fmt.Sprintf("Core did not land the setup change #%d (%s): %s — HQ names nobody who may merge it; zcp pushes nothing more for it", open.Number, where, open.Verdict)}
 	case open.Verdict == recipeVerdictChangesEnvironments:
 		return []string{fmt.Sprintf("Core did not land the setup change #%d (%s): %s — %s; zcp pushes nothing more for it", open.Number, where, open.Verdict, recipeHeldForPerson)}
 	}

@@ -50,9 +50,10 @@ func (f *fakeHQ) judge(number int, mergeability, verdict string, next *hq.Change
 // Mate's merge-main), the recipe reconcile runs again: the branch takes main
 // in, so Core lands it or closes it as empty. A refusal HQ names the Mate's to repair
 // (next: the Mate's describe) is named for the agent, never pushed. One Core
-// still judges (wait-core) is worth no words and no
-// push. Refused with no next move (validation unavailable) it waits for HQ,
-// never named a person's. Refused for anything else (recipe_changes_environments) it is a
+// still judges (wait-core) is worth no words and no push, except refused
+// validation unavailable, which Core reads again: it waits for HQ, never
+// named a person's. Refused with no next move, nobody may merge it, and the
+// pass says so. Refused for anything else (recipe_changes_environments) it is a
 // person's: never pushed again, named in the pass's report. Clean and
 // unrefused, the change is left as it is.
 // witness: internal/tools/hq_recipe_judged.go | case open.Next.Mates(hq.NextDescribe): → case false:
@@ -82,9 +83,12 @@ func TestHQPass_RecipeChangeJudged(t *testing.T) {
 		{name: "files_past_bound", mergeability: hq.MergeClean, verdict: "files_past_bound", next: &hq.ChangeNext{Who: hq.NextWho{Mate: true, Group: "mate"}, Move: hq.NextDescribe},
 			wantLine: []string{"change #1", "files_past_bound", "HQ asks this Mate to repair it on its branch", "describe it again"}, wantAgain: []string{"files_past_bound"},
 			wantNot: []string{"a person"}},
-		{name: "recipe_validation_unavailable", mergeability: hq.MergeClean, verdict: "recipe_validation_unavailable",
+		{name: "recipe_validation_unavailable", mergeability: hq.MergeClean, verdict: "recipe_validation_unavailable", next: waitCore,
 			wantLine: []string{"HQ has not judged the setup change #1", "recipe_validation_unavailable", "it waits for HQ"}, wantAgain: []string{"it waits for HQ"},
 			wantNot: []string{"a person"}},
+		{name: "nobody may merge it", mergeability: hq.MergeClean, verdict: "recipe_changes_environments",
+			wantLine: []string{"setup change #1", "recipe_changes_environments", "HQ names nobody who may merge it"}, wantAgain: []string{"nobody who may merge it"},
+			wantNot: []string{"waits for HQ"}},
 		{name: "recipe_changes_environments", mergeability: hq.MergeClean, verdict: "recipe_changes_environments", next: &hq.ChangeNext{Who: hq.NextWho{People: []string{"alice"}}, Move: "merge"},
 			wantLine:  []string{"change #1", "recipe_changes_environments", "how Stage or Production is built", "a person with production rights", "on the project's page", "Changes how"},
 			wantAgain: []string{"recipe_changes_environments", "on the project's page"},

@@ -394,7 +394,7 @@ func TestPlanEdit_WHHanded_ReadyOrAcceptedAtHead(t *testing.T) {
 // witness: internal/workflow/where.go | case change.Next.Mates(hq.NextDescribe): → case false:
 // witness: internal/workflow/where.go | case change.Next.Waits(hq.NextWaitCore): → case false:
 // witness: internal/workflow/where.go | case change.Conflicts || change.Next.Mates(hq.NextMergeMain): → case change.Conflicts:
-// witness: internal/workflow/where.go | case change.Next == nil && (change.Validation == hq.RecipeValidationUnavailable || change.Validation == hq.RecipeValidationInvalid): → case false:
+// witness: internal/workflow/where.go | change.Next.Waits(hq.NextWaitCore) && change.Validation == hq.RecipeValidationUnavailable: → false:
 // witness: internal/workflow/where.go | case change.Next.Waits(hq.NextWaitSetup): → case false:
 // witness: internal/workflow/where.go | classic.Step.Action != EditRecipeWaitsSetup && → true &&
 func TestPlanEdit_WHRecipe_RecipeChangeAtHead(t *testing.T) {
@@ -452,12 +452,15 @@ func TestPlanEdit_WHRecipe_RecipeChangeAtHead(t *testing.T) {
 		}), fresh: true, want: at(EditRecipeJudging, "")},
 		{name: "Core refused too many files", copies: copies, change: recipe(mates(hq.NextDescribe), verdict("files_past_bound")), fresh: true,
 			want: at(editFixRecipe, "Core refused to land it: files_past_bound")},
-		{name: "validation unavailable", copies: copies, change: recipe(nil, func(c *EditChange) {
+		{name: "validation unavailable, Core reading it again", copies: copies, change: recipe(waitCore, func(c *EditChange) {
 			c.Validation, c.Findings, c.Verdict = hq.RecipeValidationUnavailable, []hq.Problem{unchecked}, "recipe_validation_unavailable"
 		}), fresh: true, want: at(EditRecipeWaits, "HQ could not complete published-schema validation of this group head. Restore the reads.")},
-		{name: "validation unavailable with no finding", copies: copies, change: recipe(nil, func(c *EditChange) {
+		{name: "validation unavailable with no finding", copies: copies, change: recipe(waitCore, func(c *EditChange) {
 			c.Validation, c.Verdict = hq.RecipeValidationUnavailable, "recipe_validation_unavailable"
 		}), fresh: true, want: at(EditRecipeWaits, "Core refused to land it: recipe_validation_unavailable")},
+		{name: "validation unavailable, HQ naming no move", copies: copies, change: recipe(nil, func(c *EditChange) {
+			c.Validation, c.Findings, c.Verdict = hq.RecipeValidationUnavailable, []hq.Problem{unchecked}, "recipe_validation_unavailable"
+		}), fresh: true, want: at(EditRecipeWaits, "HQ could not complete published-schema validation of this group head. Restore the reads.")},
 		{name: "behind main, not edited", copies: copies, change: recipe(waitCore, func(c *EditChange) { c.Behind = true }), fresh: true, want: at(EditRecipeJudging, "")},
 		{name: "edited again behind main", copies: copies, change: recipe(waitCore, func(c *EditChange) { c.Behind = true }), fresh: true, beforeEdit: true,
 			want: EditStep{Action: editRefreshRecipe, Copy: copyName, Branch: branch, Head: "head", Number: 13, ReadyToSwitch: true}},
