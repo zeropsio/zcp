@@ -211,9 +211,10 @@ own git CLI.
 6. `RunPreDeployValidation(...)` — Zerops validates zerops.yaml pre-flight
    so field/syntax errors surface with field-level apiMeta before a build
    cycle is wasted (any failure aborts deploy)
-7. `zcli login -- <token>`
-8. `zcli push --service-id <id> --project-id <pid> --working-dir <path> [--setup <name>] --no-git`
-9. Return `DeployResult{Status: "BUILD_TRIGGERED", Mode: "local"}`
+7. `zcli push --service-id <id> --project-id <pid> --working-dir <path> [--setup <name>] --no-git`
+   — the key in `ZEROPS_TOKEN`, and `ZEROPS_CLI_DATA_FILE_PATH` naming an empty data file made for
+   this push, so the person's zcli login and region stay as they are (DL-OWNLOGIN)
+8. Return `DeployResult{Status: "BUILD_TRIGGERED", Mode: "local"}`
 
 ### Build Polling
 

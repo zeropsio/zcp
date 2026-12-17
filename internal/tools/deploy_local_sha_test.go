@@ -51,13 +51,13 @@ func initGitRepoWithZerops(t *testing.T) (dir, sha string) {
 
 // localZcliMock scripts ops's commandRunner for a successful local zcli
 // push (see ops.OverrideRunnerForTest) — LookPath succeeds, every Run
-// (login, push) succeeds with no output. The interface is unexported in
+// succeeds with no output. The interface is unexported in
 // ops, but Go's structural typing lets this satisfy it from another
 // package by matching the method set exactly.
 type localZcliMock struct{}
 
 func (localZcliMock) LookPath(_ string) (string, error) { return "/usr/local/bin/zcli", nil }
-func (localZcliMock) Run(_ context.Context, _ string, _ ...string) (string, string, error) {
+func (localZcliMock) Run(_ context.Context, _ []string, _ string, _ ...string) (string, string, error) {
 	return "", "", nil
 }
 

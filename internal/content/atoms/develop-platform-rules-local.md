@@ -45,7 +45,7 @@ foreground call once the background task is up.
 | Topic | Local rule |
 |---|---|
 | Code | Edit the working directory. No SSHFS, no `/var/www/{hostname}` mount — that shape is container-only. |
-| VPN | For managed services, use `zcli vpn up <projectId>`; it needs sudo/admin and ZCP cannot start it. |
+| VPN | For managed services, use `zcli vpn up <projectId>`; it needs sudo/admin and the user's own `zcli login`, and ZCP cannot start it. |
 | `.env` bridge | Generate live vars with `zerops_env action="generate-dotenv" serviceHostname="{stage-hostname}"`; add `.env` to `.gitignore` because it contains secrets. |
 | Health checks | Probe localhost directly: `curl -s localhost:{port}/health`. Port comes from `zerops.yaml` `run.ports` or the user's command. |
 | Deploy source | `zerops_deploy` deploys from the working directory. Check `git status` before deploying uncommitted edits: `strategy=git-push` needs commits; the default zcli-push path ships the tree. |

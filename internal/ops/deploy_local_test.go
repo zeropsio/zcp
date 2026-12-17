@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -23,6 +24,8 @@ type mockRunner struct {
 	// the next scripted result — lets a test observe a value only known at
 	// call time (e.g. a generated temp dir path) without pre-scripting it.
 	onRun func(name string, args []string)
+	// runEnv is what the last Run added to the environment.
+	runEnv []string
 }
 
 type runResult struct {
@@ -43,7 +46,8 @@ func (m *mockRunner) LookPath(_ string) (string, error) {
 	return "/usr/local/bin/zcli", nil
 }
 
-func (m *mockRunner) Run(_ context.Context, name string, args ...string) (string, string, error) {
+func (m *mockRunner) Run(_ context.Context, env []string, name string, args ...string) (string, string, error) {
+	m.runEnv = env
 	m.runCalls = append(m.runCalls, runCall{name: name, args: args})
 	if m.onRun != nil {
 		m.onRun(name, args)
@@ -89,7 +93,7 @@ func TestDeployLocal_Success(t *testing.T) {
 			},
 		})
 
-	mr := &mockRunner{runResults: []runResult{{}, {}}}
+	mr := &mockRunner{runResults: []runResult{{}}}
 	restore := OverrideRunnerForTest(mr)
 	defer restore()
 
@@ -118,13 +122,10 @@ func TestDeployLocal_Success(t *testing.T) {
 	}
 
 	// Verify zcli commands.
-	if len(mr.runCalls) != 2 {
-		t.Fatalf("expected 2 run calls, got %d", len(mr.runCalls))
+	if len(mr.runCalls) != 1 {
+		t.Fatalf("expected 1 run call, got %d", len(mr.runCalls))
 	}
-	if mr.runCalls[0].name != "zcli" || mr.runCalls[0].args[0] != "login" {
-		t.Errorf("call[0] = %s %v, want zcli login ...", mr.runCalls[0].name, mr.runCalls[0].args)
-	}
-	pushArgs := strings.Join(mr.runCalls[1].args, " ")
+	pushArgs := strings.Join(mr.runCalls[0].args, " ")
 	if !strings.Contains(pushArgs, "push") {
 		t.Errorf("push args should contain push, got: %s", pushArgs)
 	}
@@ -133,6 +134,40 @@ func TestDeployLocal_Success(t *testing.T) {
 	}
 	if !strings.Contains(pushArgs, "--no-git") {
 		t.Errorf("push args should contain --no-git by default, got: %s", pushArgs)
+	}
+}
+
+// witness: internal/ops/deploy_local.go | "ZEROPS_CLI_DATA_FILE_PATH=" + filepath.Join(dir, "cli.data"), → "",
+// witness: internal/ops/deploy_local.go | runner.Run(ctx, zcliEnv, "zcli", args...) → runner.Run(ctx, zcliEnv, "zcli", append(args, authInfo.Key())...)
+func TestDeployLocal_DLOwnLogin_KeyOnlyInTheEnvironmentWithAnOwnDataFile(t *testing.T) {
+	client := platform.NewMock().WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "app"}})
+	mr := &mockRunner{}
+	defer OverrideRunnerForTest(mr)()
+
+	if _, err := DeployLocal(context.Background(), client, "proj-1", localTestAuth(), "app", "", tmpWithZeropsYml(t), ""); err != nil {
+		t.Fatalf("DeployLocal: %v", err)
+	}
+
+	if len(mr.runCalls) != 1 {
+		t.Fatalf("zcli calls = %v, want one push", mr.runCalls)
+	}
+	if args := strings.Join(mr.runCalls[0].args, " "); !strings.HasPrefix(args, "push --service-id svc-1 ") || strings.Contains(args, "test-token") {
+		t.Errorf("zcli args = %q, want a push without the key", args)
+	}
+	if !slices.Contains(mr.runEnv, "ZEROPS_TOKEN=test-token") {
+		t.Errorf("env = %v, want the key in ZEROPS_TOKEN", mr.runEnv)
+	}
+	dataFile := ""
+	for _, v := range mr.runEnv {
+		if path, ok := strings.CutPrefix(v, "ZEROPS_CLI_DATA_FILE_PATH="); ok {
+			dataFile = path
+		}
+	}
+	if dataFile == "" {
+		t.Fatalf("env = %v, want a data file of its own", mr.runEnv)
+	}
+	if _, err := os.Stat(filepath.Dir(dataFile)); !os.IsNotExist(err) {
+		t.Errorf("the data file's folder stays after the push: %v", err)
 	}
 }
 
@@ -175,7 +210,7 @@ func TestDeployLocal_AcceptsZeropsYaml(t *testing.T) {
 			},
 		})
 
-	mr := &mockRunner{runResults: []runResult{{}, {}}}
+	mr := &mockRunner{runResults: []runResult{{}}}
 	restore := OverrideRunnerForTest(mr)
 	defer restore()
 
@@ -227,42 +262,12 @@ func TestDeployLocal_MissingZeropsYml(t *testing.T) {
 	}
 }
 
-func TestDeployLocal_LoginFailed(t *testing.T) {
-	mock := platform.NewMock().
-		WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "app"}})
-
-	mr := &mockRunner{
-		runResults: []runResult{
-			{stderr: "Error: login failed\n", err: fmt.Errorf("exit status 1")},
-		},
-	}
-	restore := OverrideRunnerForTest(mr)
-	defer restore()
-
-	dir := tmpWithZeropsYml(t)
-
-	_, err := DeployLocal(context.Background(), mock, "proj-1", localTestAuth(),
-		"app", "", dir, "")
-	if err == nil {
-		t.Fatal("expected error for login failure")
-	}
-
-	var pe *platform.PlatformError
-	if !errorAs(err, &pe) {
-		t.Fatalf("expected PlatformError, got %T: %v", err, err)
-	}
-	if pe.Code != platform.ErrDeployFailed {
-		t.Errorf("code = %s, want %s", pe.Code, platform.ErrDeployFailed)
-	}
-}
-
 func TestDeployLocal_PushFailed(t *testing.T) {
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "app"}})
 
 	mr := &mockRunner{
 		runResults: []runResult{
-			{}, // login ok
 			{stderr: "Error: push failed\nbuild error\n", err: fmt.Errorf("exit status 1")},
 		},
 	}
@@ -349,7 +354,7 @@ func TestDeployLocal_Dirty_WarnsNotReproducible(t *testing.T) {
 		WithServices([]platform.ServiceStack{
 			{ID: "svc-1", Name: "appstage", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
 		})
-	mr := &mockRunner{runResults: []runResult{{}, {}}}
+	mr := &mockRunner{runResults: []runResult{{}}}
 	restore := OverrideRunnerForTest(mr)
 	defer restore()
 
@@ -388,7 +393,7 @@ func TestDeployLocal_Clean_NoReproducibilityWarning(t *testing.T) {
 		WithServices([]platform.ServiceStack{
 			{ID: "svc-1", Name: "appstage", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
 		})
-	mr := &mockRunner{runResults: []runResult{{}, {}}}
+	mr := &mockRunner{runResults: []runResult{{}}}
 	restore := OverrideRunnerForTest(mr)
 	defer restore()
 
