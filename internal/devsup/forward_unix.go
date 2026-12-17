@@ -169,7 +169,9 @@ func (f *forward) serve(ctx context.Context, client net.Conn) {
 		d := net.Dialer{Timeout: forwardDialTimeout}
 		server, err := d.DialContext(ctx, "tcp", "127.0.0.1:"+strconv.Itoa(f.targetPort))
 		if err == nil {
-			f.relay(ctx, client, server)
+			if page, held := f.relay(ctx, client, server); held {
+				f.hold(ctx, client, page)
+			}
 			return
 		}
 		if ctx.Err() != nil {
@@ -180,11 +182,18 @@ func (f *forward) serve(ctx context.Context, client net.Conn) {
 }
 
 // relay copies the bytes between a client and the server until both ends
-// are done; the client counts as seen (previewSeen) meanwhile.
-func (f *forward) relay(ctx context.Context, client, server net.Conn) {
+// are done; the client counts as seen (previewSeen) meanwhile. A server that
+// ends the connection before its first byte, under a client that sent an
+// HTTP request, never answered it — a dev server that drops its first pages
+// while it compiles, or one whose process ended — so the client gets the
+// holding page (heldAnswer), which opens the server once it replies, and never
+// an empty end a balancer shows as its own error. A dropped held request of a
+// holding page is returned (held) for the caller to hold, so the page waits
+// for the server rather than reloading into the page again.
+func (f *forward) relay(ctx context.Context, client, server net.Conn) (page string, held bool) {
 	if !f.track(server, false) {
 		_ = server.Close()
-		return
+		return "", false
 	}
 	f.seen.opened(time.Now().UTC())
 	defer f.seen.closed()
@@ -206,16 +215,50 @@ func (f *forward) relay(ctx context.Context, client, server net.Conn) {
 	// forward is shut: both are closed on return, which ends a copy still
 	// running.
 	done := make(chan struct{}, 2)
-	pipe := func(dst, src net.Conn) {
-		_, _ = io.Copy(dst, src)
-		if hc, ok := dst.(interface{ CloseWrite() error }); ok {
+	halfClose := func(c net.Conn) {
+		if hc, ok := c.(interface{ CloseWrite() error }); ok {
 			_ = hc.CloseWrite()
 		}
-		done <- struct{}{}
 	}
-	f.wg.Go(func() { pipe(server, client) })
-	f.wg.Go(func() { pipe(client, server) })
+	req := newRequestStart()
+	heldReq := make(chan string, 1)
+	f.wg.Go(func() {
+		_, _ = io.Copy(server, io.TeeReader(client, req))
+		req.end()
+		halfClose(server)
+		done <- struct{}{}
+	})
+	f.wg.Go(func() {
+		first := make([]byte, 32<<10)
+		n, err := server.Read(first)
+		switch {
+		case n == 0 && err != nil:
+			isHTTP, held, page := req.read(ctx)
+			if held {
+				heldReq <- page
+				done <- struct{}{}
+				return
+			}
+			if isHTTP {
+				_ = client.SetWriteDeadline(time.Now().Add(forwardRequestWait))
+				_ = f.heldAnswer(client)
+			}
+		case n > 0:
+			if _, err := client.Write(first[:n]); err == nil {
+				_, _ = io.Copy(client, server)
+			}
+		case err == nil:
+			_, _ = io.Copy(client, server)
+		}
+		halfClose(client)
+		done <- struct{}{}
+	})
 	<-done
+	select {
+	case page := <-heldReq:
+		return page, true
+	default:
+	}
 	wait := time.NewTimer(forwardHalfCloseWait)
 	defer wait.Stop()
 	select {
@@ -223,6 +266,62 @@ func (f *forward) relay(ctx context.Context, client, server net.Conn) {
 	case <-wait.C:
 	case <-ctx.Done():
 	}
+	select {
+	case page := <-heldReq:
+		return page, true
+	default:
+	}
+	return "", false
+}
+
+// requestStart records the first bytes a client sent through a relay, enough
+// to tell an HTTP request and a held request's page (relayedRequest).
+type requestStart struct {
+	mu    sync.Mutex
+	head  []byte
+	first chan struct{}
+	ended chan struct{}
+	once  sync.Once
+}
+
+// requestHeadLen bounds the bytes requestStart records: a held request's
+// line fits many times over.
+const requestHeadLen = 1 << 10
+
+func newRequestStart() *requestStart {
+	return &requestStart{first: make(chan struct{}), ended: make(chan struct{})}
+}
+
+func (r *requestStart) Write(p []byte) (int, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.head) == 0 && len(p) > 0 {
+		close(r.first)
+	}
+	if room := requestHeadLen - len(r.head); room > 0 {
+		r.head = append(r.head, p[:min(room, len(p))]...)
+	}
+	return len(p), nil
+}
+
+// end says the client's direction ended.
+func (r *requestStart) end() { r.once.Do(func() { close(r.ended) }) }
+
+// read reads the client's first bytes (relayedRequest), waiting up to
+// forwardRequestWait for them to come: a server can end the connection before
+// the client's request reached it.
+func (r *requestStart) read(ctx context.Context) (isHTTP, held bool, page string) {
+	wait := time.NewTimer(forwardRequestWait)
+	defer wait.Stop()
+	select {
+	case <-r.first:
+	case <-r.ended:
+	case <-wait.C:
+	case <-ctx.Done():
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return relayedRequest(r.head)
 }
 
 // forwardBodyDrain bounds the request body the preview port reads and drops
@@ -247,52 +346,67 @@ func (f *forward) answer(ctx context.Context, client net.Conn) {
 		f.hold(ctx, client, req.URL.Query().Get("page"))
 		return
 	}
+	_ = client.SetWriteDeadline(time.Now().Add(forwardRequestWait))
+	_ = f.heldAnswer(client)
+}
+
+// heldAnswer writes the holding page, with 503, for what the port answers
+// now: a server that runs gets the page that says it is starting, as one
+// that does not reply is.
+func (f *forward) heldAnswer(w io.Writer) error {
 	v, _ := f.view()
 	if v.kind == previewForward {
 		v.kind = previewHold
 	}
-	_ = client.SetWriteDeadline(time.Now().Add(forwardRequestWait))
-	_ = writeAnswer(client, http.StatusServiceUnavailable, []string{"Content-Type: text/html; charset=utf-8"}, holdingPage(v))
+	return writeAnswer(w, http.StatusServiceUnavailable, []string{"Content-Type: text/html; charset=utf-8"}, holdingPage(v))
 }
 
 // now is what the port answers for its server now: its view, except that a
-// running server whose port refuses a dial gets the page that says it is
-// starting, as answer gives it — the dial is the probe, so a page never
-// reloads into a refusal.
-func (f *forward) now(ctx context.Context) (previewView, <-chan struct{}) {
+// running server that does not reply to a probe of its healthPath within wait
+// gets the page that says it is starting, as answer and relay give it — the
+// probe is what the page's reload would meet, so a page never reloads into a
+// refusal or a connection the server drops.
+func (f *forward) now(ctx context.Context, wait time.Duration) (previewView, <-chan struct{}) {
 	v, changed := f.view()
-	if v.kind != previewForward {
-		return v, changed
+	if v.kind == previewForward {
+		v = probedView(v, probe(ctx, f.targetPort, healthPathOf(v.healthPath), wait))
 	}
-	d := net.Dialer{Timeout: 200 * time.Millisecond}
-	c, err := d.DialContext(ctx, "tcp", "127.0.0.1:"+strconv.Itoa(f.targetPort))
-	if err != nil {
-		v.kind = previewHold
-		return v, changed
-	}
-	_ = c.Close()
 	return v, changed
 }
+
+// holdProbeEvery is how soon a held request probes a running server again
+// after it did not reply: a refused dial returns at once.
+const holdProbeEvery = time.Second
 
 // hold answers the held request of the holding page served (its pageID)
 // once the port would answer something else (holdDone), and after holdWait
 // with holdAgain, on which the page asks again; a client that leaves ends it.
 func (f *forward) hold(ctx context.Context, client net.Conn, served string) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	gone := make(chan struct{})
 	f.wg.Go(func() {
 		_, _ = client.Read(make([]byte, 1))
 		close(gone)
+		cancel()
 	})
+	until := time.Now().Add(holdWait)
 	wait := time.NewTimer(holdWait)
 	defer wait.Stop()
 	header := []string{"Access-Control-Allow-Origin: *", "Access-Control-Expose-Headers: " + holdHeader}
 	for {
-		v, changed := f.now(ctx)
+		v, changed := f.now(ctx, max(time.Until(until), forwardDialTimeout))
 		if holdDone(served, v) {
 			break
 		}
+		var again <-chan time.Time
+		if v.status == StatusRunning {
+			again = time.After(holdProbeEvery)
+		}
 		select {
 		case <-changed:
+			continue
+		case <-again:
 			continue
 		case <-wait.C:
 			header = append(header, holdHeader+": "+holdAgain)

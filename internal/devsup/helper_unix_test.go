@@ -3,6 +3,7 @@
 package devsup
 
 import (
+	"bufio"
 	"context"
 	"fmt"
 	"io"
@@ -21,7 +22,7 @@ import (
 // The test binary doubles as the dev server the tests supervise: with
 // SUPERVISOR_TEST_HELPER set, TestMain runs the helper instead of the tests.
 //
-//	listen       accept on $PORT and fork a grandchild (`sleep`) into the same group
+//	listen       answer HTTP on $PORT and fork a grandchild (`sleep`) into the same group
 //	ignore-term  the same, but ignore SIGTERM so only SIGKILL ends it
 //	echo         accept on $PORT and echo every connection's bytes back
 //	exit         print "line 1".."line 30" and exit with $CODE
@@ -77,8 +78,23 @@ func helperListen(ignoreTerm bool) int {
 		if err != nil {
 			return 0
 		}
-		_ = c.Close()
+		go helperReply(c)
 	}
+}
+
+// helperReply answers one HTTP request with an empty 200 and ends the
+// connection: a dev server whose page answers.
+func helperReply(c net.Conn) {
+	defer c.Close()
+	_ = c.SetDeadline(time.Now().Add(2 * time.Second))
+	r := bufio.NewReader(c)
+	for {
+		line, err := r.ReadString('\n')
+		if err != nil || line == "\r\n" {
+			break
+		}
+	}
+	_, _ = io.WriteString(c, "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
 }
 
 func helperEcho() int {

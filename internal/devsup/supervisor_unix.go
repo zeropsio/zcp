@@ -762,7 +762,7 @@ func (s *Supervisor) awaitAnswer(sv *server, g *group, port int, path string) {
 			waitEnded = true
 			break
 		}
-		if answers(port, healthPathOf(path), min(answerProbeWait, left)) {
+		if probe(context.Background(), port, healthPathOf(path), min(answerProbeWait, left)) == replyReal {
 			break
 		}
 		// A refused dial returns at once: the port has no listener yet.
@@ -788,24 +788,24 @@ func healthPathOf(path string) string {
 	return path
 }
 
-// answers reports whether the server on the loopback port reacted within wait
-// to a GET of path: with the first byte of a reply, or by ending the
-// connection. A refused dial, or a wait that passed with the request held, is
-// no answer — a dev server that accepts at once and holds its first page
-// while it compiles has not answered.
-func answers(port int, path string, wait time.Duration) bool {
+// probe GETs path from the server on the loopback port and reads its reply's
+// start within wait.
+func probe(ctx context.Context, port int, path string, wait time.Duration) reply {
 	d := net.Dialer{Timeout: forwardDialTimeout}
-	c, err := d.DialContext(context.Background(), "tcp", "127.0.0.1:"+strconv.Itoa(port))
+	c, err := d.DialContext(ctx, "tcp", "127.0.0.1:"+strconv.Itoa(port))
 	if err != nil {
-		return false
+		return replyNone
 	}
 	defer c.Close()
+	// A probe whose asker left ends at once.
+	defer context.AfterFunc(ctx, func() { _ = c.Close() })()
 	_ = c.SetDeadline(time.Now().Add(wait))
 	// A write the server refused is read below as the end it is.
 	_, _ = fmt.Fprintf(c, "GET %s HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nUser-Agent: zcp-devsup\r\nConnection: close\r\n\r\n", path, port)
-	_, err = c.Read(make([]byte, 1))
-	var ne net.Error
-	return !errors.As(err, &ne) || !ne.Timeout()
+	// "HTTP/1.1 503": the status line up to its code.
+	head := make([]byte, len("HTTP/1.1 503"))
+	n, _ := io.ReadFull(c, head)
+	return replyOf(head[:n])
 }
 
 func exitOf(ps *os.ProcessState) *Exit {
@@ -1435,8 +1435,9 @@ func (s *Supervisor) WaitCopy(ctx context.Context, after Status, afterServers ma
 
 // previewView is what the preview port answers for server name now, and the
 // channel closed at the next change of the servers' state. It never probes:
-// for a live server that answered, the forward's own dial is the probe, and
-// a refused one answers the page (forward.serve, forward.now).
+// for a live server that answered, the forward's own dial and the reply it
+// relays are the probe, and a refused dial or a reply that never came answers
+// the page (forward.serve, forward.relay, forward.now).
 func (s *Supervisor) previewView(name string) (previewView, <-chan struct{}) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1447,7 +1448,7 @@ func (s *Supervisor) previewView(name string) (previewView, <-chan struct{}) {
 	}
 	f := sv.facts()
 	f.accepts = true
-	v := previewView{name: name, status: deriveStatus(f), exit: sv.exit}
+	v := previewView{name: name, status: deriveStatus(f), exit: sv.exit, healthPath: sv.spec.HealthPath}
 	if sv.starts > 1 {
 		v.reason = sv.restartReason
 	}

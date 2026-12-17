@@ -1,11 +1,13 @@
 package devsup
 
 import (
+	"bytes"
 	"fmt"
 	"hash/fnv"
 	"html"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -82,6 +84,9 @@ type previewView struct {
 	// reason is why the supervisor last restarted it, "" before its first
 	// restart.
 	reason string
+	// healthPath is the path the held request probes on a server that runs
+	// ("" for /).
+	healthPath string
 }
 
 // previewForwarded reports whether the preview port listens for the
@@ -109,6 +114,68 @@ func onceMore(retry, startCrash, previewed bool) string {
 		return reasonExited
 	}
 	return ""
+}
+
+// reply is how a server reacted to one probe of its healthPath.
+type reply int
+
+const (
+	// replyNone: the dial was refused, the wait passed with the request held,
+	// or the server ended the connection without a byte — a dev server that
+	// accepts at once and holds or drops its first page while it compiles.
+	replyNone reply = iota
+	// replyNotReady: an HTTP 503, which says the server is not ready yet.
+	replyNotReady
+	// replyReal: any other reply — the app answers.
+	replyReal
+)
+
+// replyOf classifies the start of a server's reply.
+func replyOf(head []byte) reply {
+	switch {
+	case len(head) == 0:
+		return replyNone
+	case bytes.HasPrefix(head, []byte("HTTP/")) && bytes.HasSuffix(head, []byte(" 503")):
+		return replyNotReady
+	}
+	return replyReal
+}
+
+// probedView is what the preview port answers for a server it would forward
+// to (v) whose probe replied r: one that sent nothing gets the page that says
+// it is starting, so a page never reloads into a refusal or a dropped
+// connection; any reply, a 503 included, is the server's own to show.
+func probedView(v previewView, r reply) previewView {
+	if r == replyNone {
+		v.kind = previewHold
+	}
+	return v
+}
+
+// relayedRequest reads the first bytes a client sent through a relay: whether
+// they start an HTTP request and, when the request is a holding page's held
+// request, the page it was served (held, page). A request line cut before its
+// target ends is HTTP but no held request.
+func relayedRequest(head []byte) (isHTTP, held bool, page string) {
+	method, rest, ok := bytes.Cut(head, []byte(" "))
+	if !ok {
+		return false, false, ""
+	}
+	switch string(method) {
+	case http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch,
+		http.MethodDelete, http.MethodOptions, http.MethodConnect, http.MethodTrace:
+	default:
+		return false, false, ""
+	}
+	target, _, ok := bytes.Cut(rest, []byte(" "))
+	if !ok {
+		return true, false, ""
+	}
+	u, err := url.ParseRequestURI(string(target))
+	if err != nil || u.Path != HoldPath {
+		return true, false, ""
+	}
+	return true, true, u.Query().Get("page")
 }
 
 // pageID names the holding page v gives: two views with one ID give the same

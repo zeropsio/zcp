@@ -241,3 +241,82 @@ func TestPreview_PVAgo_AnExitIsSaidAsHowLongAgo(t *testing.T) {
 		t.Error("the page's identity moved with the clock")
 	}
 }
+
+// witness: internal/devsup/preview.go | case len(head) == 0: → case len(head) < 0:
+func TestPreview_PVReply_OnlyARealReplyAnswersTheHealthPath(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		head string
+		want reply
+	}{
+		{name: "the server ended the connection without a byte", head: "", want: replyNone},
+		{name: "an HTTP 503: not ready yet", head: "HTTP/1.1 503", want: replyNotReady},
+		{name: "an HTTP 200", head: "HTTP/1.1 200", want: replyReal},
+		{name: "an app's own 500", head: "HTTP/1.1 500", want: replyReal},
+		{name: "an app's 404", head: "HTTP/1.0 404", want: replyReal},
+		{name: "a reply cut short", head: "HTTP/1", want: replyReal},
+		{name: "a server that speaks no HTTP", head: "SSH-2.0-Go", want: replyReal},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := replyOf([]byte(tt.head)); got != tt.want {
+				t.Fatalf("reply = %d, want %d", got, tt.want)
+			}
+		})
+	}
+}
+
+// witness: internal/devsup/preview.go | 	if r == replyNone { → 	if r != replyReal {
+func TestPreview_PVProbed_AHeldPageOpensAServerOnceItReplies(t *testing.T) {
+	t.Parallel()
+	running := previewView{kind: previewForward, name: "web", status: StatusRunning}
+	tests := []struct {
+		name string
+		r    reply
+		want previewKind
+	}{
+		{name: "refused, dropped or still compiling", r: replyNone, want: previewHold},
+		{name: "a 503 of its own", r: replyNotReady, want: previewForward},
+		{name: "the app answers", r: replyReal, want: previewForward},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := probedView(running, tt.r).kind; got != tt.want {
+				t.Fatalf("answer = %d, want %d", got, tt.want)
+			}
+		})
+	}
+}
+
+// witness: internal/devsup/preview.go | 	if err != nil || u.Path != HoldPath { → 	if err != nil {
+func TestPreview_PVDropped_AnHTTPRequestTheServerDroppedGetsTheHoldingPage(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		head   string
+		isHTTP bool
+		held   bool
+		page   string
+	}{
+		{name: "a page load", head: "GET / HTTP/1.1\r\n", isHTTP: true},
+		{name: "a form post", head: "POST /a HTTP/1.1\r\n", isHTTP: true},
+		{name: "a holding page's held request", head: "GET /.zcp-devsup/hold?page=1a2b HTTP/1.1\r\n", isHTTP: true, held: true, page: "1a2b"},
+		{name: "a held request cut before its target ends", head: "GET /.zcp-devsup/hold?pa", isHTTP: true},
+		{name: "a request line cut before its space", head: "GE"},
+		{name: "nothing sent"},
+		{name: "a TLS hello", head: "\x16\x03\x01\x02\x00\x01\x00\x01"},
+		{name: "another protocol", head: "PING x\r\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			isHTTP, held, page := relayedRequest([]byte(tt.head))
+			if isHTTP != tt.isHTTP || held != tt.held || page != tt.page {
+				t.Fatalf("relayedRequest = %v %v %q, want %v %v %q", isHTTP, held, page, tt.isHTTP, tt.held, tt.page)
+			}
+		})
+	}
+}

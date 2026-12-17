@@ -1734,9 +1734,12 @@ lost on a redeploy — which is exactly the start-up rule below.
   running, no live group, `exit` set; `starting` = live group with a `port` whose `healthPath` has
   not yet answered, or whose port does not accept TCP now, or no live group and no `exit` (a start
   about to begin, a stop under way); `running` = everything else, so only a live group runs; a start
-  still waiting for its port is `starting`. The `healthPath` answered when the server reacted to a
-  `GET` of it on its port — a first byte of a reply, or the end of the connection — within 30 s of
-  the request; a dev server that accepts at once and holds its first page while it compiles (Vite
+  still waiting for its port is `starting`. The `healthPath` answered when the server replied to a
+  `GET` of it on its port within 30 s of the request, with anything but an HTTP `503`
+  (`TestPreview_PVReply_OnlyARealReplyAnswersTheHealthPath`); a connection it ends without a byte,
+  as a dev server that drops its first requests while it compiles does, is no answer, nor is a
+  framework's own `200` page that says it is still bundling, which nothing generic tells from the
+  app's; a dev server that accepts at once and holds its first page while it compiles (Vite
   for over a minute) has not, and is asked again. Every server with a `port` is asked so: one that
   reads a `GET` and neither answers nor closes the connection stays `starting` — and holds back its
   siblings' one more starts — until, past the listen wait (10 min after the start) without an
@@ -1800,10 +1803,14 @@ lost on a redeploy — which is exactly the start-up rule below.
 declaration without it ends it — a dev server that has not started, starts, crashed or is stopped
 never leaves the port to the platform's error page (`TestPreview_PVForward_EveryStatusOfThePreviewServerIsForwarded`).
 Each connection is decided when the port takes it, without a probe: to a `running` server it is the
-byte copy of §2.8a.1; otherwise, and when the dial to a running server fails, the port reads the
-request itself (and drops up to 1 MiB of its body, so the answer never ends in a reset) and
-answers, with what holds once the request came, `503` and the holding page, `Cache-Control:
-no-store` and `Connection: close`, so each later request is decided again. The page names the
+byte copy of §2.8a.1; otherwise, when the dial to a running server fails, and when a running server
+ends the connection before the first byte of its reply under an HTTP request (it died, or drops
+requests while it compiles), the port reads the request itself, or the bytes it already relayed, (and drops up to 1 MiB of its body, so the answer never ends in a reset) and
+answers, with what holds once the request came, `503` and the holding page — a running server's
+page says it is starting — `Cache-Control:
+no-store` and `Connection: close`, so each later request is decided again; no request ever gets an empty end the
+balancer shows as its `502`, and a client of another protocol gets the bare end
+(`TestPreview_PVDropped_AnHTTPRequestTheServerDroppedGetsTheHoldingPage`). The page names the
 server and says why: starting; starting again, with `lastRestartReason`; stopped with its `exit`
 and one more start to come; or, with nothing to start it, stopped with its `exit`, or stopped by a
 `stop` (`TestPreview_PVPage_SaysWhetherSomethingWillStartTheServer`). A `meta` named `zcp-devsup`
@@ -1819,7 +1826,11 @@ included, so it opens the server once someone starts it — and it holds while t
 same, so no page reloads into itself (`TestPreview_PVHold_TheHeldRequestReturnsOnceThePortWouldAnswerAnotherPage`).
 After 25 s with nothing changed it answers `204` with `X-Zcp-Devsup: again`, on which the page asks
 again; it reloads on every other answer, and 2 s after the request failed. A running server gets
-the path like any other, and the page reloads on its answer too. The held request is the page's
+the path like any other, and the page reloads on its answer too; one that drops it, or that a
+probe of its `healthPath` finds refusing or dropping the connection, has the port hold the request
+as if the server were starting, probing again each second, and answer `204` once the server
+replies, a `503` of its own included, so a page never reloads into a dropped connection and an app
+that answers `503` is shown (`TestPreview_PVProbed_AHeldPageOpensAServerOnceItReplies`). The held request is the page's
 only channel to the supervisor: it starts when the page is served and ends when what the port
 would answer changes, the bound passes or the tab closes. A `stop` and an exit reach it at once,
 before the group's grace; a shutdown lets the port go before it stops the servers. `ctl version` lists `hold` for the port, the page, the reserved
