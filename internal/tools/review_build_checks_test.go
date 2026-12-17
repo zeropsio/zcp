@@ -154,7 +154,7 @@ func TestPreviewBuild_RBCheckFails_AFailedCheckFailsTheBuildWithItsLastLine(t *t
 }
 
 // witness: internal/tools/review_build_checks.go | return r.failCheck(ctx, parts, changed, checksDeclarationStep, err.Error(), "") → return previewChecks{}
-// witness: internal/tools/review_build_checks.go | if at < 0 { → if at < -1 {
+// witness: internal/tools/review_build_checks.go | no dev pool of this repository: checks need a dev pool" → no dev pool of this repository"
 func TestPreviewBuild_RBCheckDeclaration_ABrokenDeclarationFailsTheFirstCheckStep(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
