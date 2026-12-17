@@ -201,6 +201,7 @@ func (f *fakeHQ) retitle(number int, title string) {
 // witness: internal/tools/hq_recipe_parts.go | 		tiers, title = planned, recipeProposalTitle(open, planned, host) → 		tiers, title = planned, recipeServiceTitle(planned, host)
 // witness: internal/tools/hq_recipe_parts.go | recipeProposalTitle(openRecipeChange(comp.state), tiers, hosts...), → recipeServiceTitle(tiers, hosts...),
 func TestGroupRecipeService_NPTitleKept_AProposalTitledBeforeStaysTheMatesOwn(t *testing.T) {
+	requireGitForLab(t)
 	t.Parallel()
 	t.Run("a managed service", func(t *testing.T) {
 		t.Parallel()
