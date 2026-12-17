@@ -74,7 +74,7 @@ func retryBuildWords(name string, receipt hq.PreviewBuildReceipt, err error) str
 	case errors.As(err, &refused) && refused.Status == http.StatusConflict && refused.Reason == "build_open":
 		return fmt.Sprintf("A build of %s is already running, so nothing was queued. Mate shows its outcome. End your turn.", name)
 	case errors.As(err, &refused) && refused.Status == http.StatusConflict && refused.Reason == "revision_not_ready":
-		return fmt.Sprintf("%s has no failed build to retry at its handed-over revision: its last build there did not fail, or the Draft moved since its handover. After a new commit, hand over again instead.", name)
+		return fmt.Sprintf("%s has no failed handover build to retry at its handed-over revision: its last build there did not fail, was an Accept's (which the person runs again, or a new commit and handover does), or the Draft moved since its handover. After a new commit, hand over again instead.", name)
 	case errors.As(err, &refused):
 		return fmt.Sprintf("HQ refused the retry of %s's build (%s).", name, hqRefusalWords(refused))
 	}
