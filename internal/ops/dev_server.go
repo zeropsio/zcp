@@ -169,6 +169,9 @@ type DevServerRead struct {
 	ServersUnread DevServerReadFailure
 	Unsaved       *topology.LeaseUnsaved
 	WorkUnread    string
+	// states are the supervisor's own records of the servers read, which
+	// DevServerNotices reads; nil when the supervisor was not read.
+	states map[string]devsup.ServerState
 }
 
 // DevServerReadFailure is a safe reason for an unread supervisor: raw SSH
@@ -220,7 +223,7 @@ func ReadDevServerStates(ctx context.Context, ssh SSHDeployer, client platform.C
 	}
 	ds.Service = pool
 	result := &DevServerResult{Hostname: hostname, Pool: pool, Read: ds}
-	return DevServerRead{Servers: DevServerStates(ctx, client, projectID, result)}
+	return DevServerRead{Servers: DevServerStates(ctx, client, projectID, result), states: ds.State.Servers}
 }
 
 // devServerReadReason names the failed read without exposing an untrusted

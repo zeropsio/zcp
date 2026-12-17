@@ -92,6 +92,24 @@ func ownCgroup() string {
 	return ""
 }
 
+// readOOMKills reads the out-of-memory kills of this supervisor's cgroup,
+// which its servers share (memory.events, oomKillsIn), from the nearest
+// cgroup up from it that has the memory controller: a Zerops container's
+// service cgroup has none, and the container's root counts its descendants'
+// kills.
+func readOOMKills() (int64, bool) {
+	path := ownCgroup()
+	if path == "" {
+		return 0, false
+	}
+	for dir := filepath.Join("/sys/fs/cgroup", path); strings.HasPrefix(dir, "/sys/fs/cgroup"); dir = filepath.Dir(dir) {
+		if b, err := os.ReadFile(filepath.Join(dir, "memory.events")); err == nil {
+			return oomKillsIn(b)
+		}
+	}
+	return 0, false
+}
+
 // readTasks reads the task budget of the cgroup this supervisor runs in.
 func readTasks() (Tasks, bool) {
 	path := ownCgroup()

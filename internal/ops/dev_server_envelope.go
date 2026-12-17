@@ -76,7 +76,7 @@ func DevServerStates(ctx context.Context, client platform.Client, projectID stri
 			entry.Verify = &topology.DevServerProbe{OK: result.HealthOK, HTTPStatus: result.HealthStatus, At: ds.ReadAt.UTC()}
 		}
 		if e := st.Exit; e != nil {
-			exit := &topology.DevServerExit{Signal: e.Signal, At: e.At.UTC()}
+			exit := &topology.DevServerExit{Signal: e.Signal, At: e.At.UTC(), OutOfMemory: e.OutOfMemory}
 			if e.Signal == "" {
 				code := e.Code
 				exit.Code = &code

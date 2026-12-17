@@ -68,7 +68,16 @@ func (f *forward) newHTTPProxy(ctx context.Context) *httpProxy {
 		},
 		Transport:     traffic,
 		FlushInterval: -1,
-		ErrorLog:      quiet,
+		// The framing an HTML answer limits is read by the agent's next
+		// turn (ServerState.PreviewFraming): a refused frame says nothing
+		// the browser reports anywhere else.
+		ModifyResponse: func(res *http.Response) error {
+			if fr, ok := framingOf(res.Header, time.Now().UTC()); ok {
+				f.seen.framed(fr)
+			}
+			return nil
+		},
+		ErrorLog: quiet,
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, _ error) {
 			if r.Context().Err() != nil {
 				return

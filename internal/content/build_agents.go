@@ -167,6 +167,7 @@ const mateHostedOrigin = "https://mate.zerops.io"
 // Never a zerops.app wildcard — every app on the shared domain matches one
 // and could frame the page (docs/spec-mate.md §10.10).
 func renderPreviewFrameOrigins(tmpl string, rt runtime.Info) string {
+	// MateFrameOrigins lists the same origins.
 	origins := mateHostedOrigin
 	prose := "`" + mateHostedOrigin + "`, the hosted client the desktop shell loads too; this container has no subdomain of its own to serve `/mate/` from"
 	if rt.SubdomainOrigin != "" {
@@ -177,6 +178,15 @@ func renderPreviewFrameOrigins(tmpl string, rt runtime.Info) string {
 		"{{.MateFrameOriginsProse}}", prose,
 		"{{.MateFrameOrigins}}", origins,
 	).Replace(tmpl)
+}
+
+// MateFrameOrigins are the exact origins Mate's preview pane frames a page
+// from, as agents_preview.md names them (renderPreviewFrameOrigins).
+func MateFrameOrigins(rt runtime.Info) []string {
+	if rt.SubdomainOrigin == "" {
+		return []string{mateHostedOrigin}
+	}
+	return []string{mateHostedOrigin, rt.SubdomainOrigin}
 }
 
 // buildChiefMD is org mode's managed section (docs/spec-mate.md §2.11):

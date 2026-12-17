@@ -183,6 +183,9 @@ func (g *whereGatherer) atDeadline(ctx context.Context) error {
 
 func (g *whereGatherer) render() string {
 	answer := renderWhereAnswer(g.env, g.versions, g.branches, g.servers, g.work, g.changes, g.rt, g.aliases, g.now, g.refs, g.hqReads)
+	if notices := g.notices(); len(notices) > 0 {
+		answer = strings.TrimRight(answer, "\n") + "\n" + strings.Join(notices, "\n")
+	}
 	if g.standing != "" {
 		answer = strings.TrimRight(answer, "\n") + "\n\n" + g.standing + "\n"
 	}

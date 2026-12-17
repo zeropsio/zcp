@@ -60,6 +60,9 @@ type Config struct {
 	// PreviousRun reads systemd's result for the previous run of the
 	// supervisor's unit; nil reads the journal.
 	PreviousRun func() (string, bool)
+	// OOMKills reads how many processes of the supervisor's cgroup an
+	// out-of-memory killer has killed; nil reads the cgroup's memory.events.
+	OOMKills func() (int64, bool)
 	// Version is the release reported in the state.
 	Version string
 	// Log receives the supervisor's own lines (the service's runtime log).
@@ -126,6 +129,10 @@ type server struct {
 	// was read.
 	tasks   Tasks
 	tasksOK bool
+	// oomKills is the cgroup's out-of-memory kill count read when this start
+	// began; oomKillsOK says it was read.
+	oomKills   int64
+	oomKillsOK bool
 	// limitStarts counts the starts in a row made because the task limit was
 	// met; taskLimit is the budget read when it last was, nil when the last
 	// exit did not meet it.
@@ -219,6 +226,9 @@ func New(cfg Config) (*Supervisor, error) {
 	}
 	if cfg.PreviousRun == nil {
 		cfg.PreviousRun = readPreviousRun
+	}
+	if cfg.OOMKills == nil {
+		cfg.OOMKills = readOOMKills
 	}
 	if cfg.Log == nil {
 		cfg.Log = io.Discard
@@ -576,6 +586,7 @@ func (s *Supervisor) start(name, reason string) {
 	sv.starting = false
 	sv.startedAt = &now
 	sv.tasks, sv.tasksOK = before, beforeOK
+	sv.oomKills, sv.oomKillsOK = s.cfg.OOMKills()
 	if err != nil {
 		s.logf("start %s: %v", name, err)
 		sv.exit = &Exit{Code: -1, Signal: failure, At: now}
@@ -651,6 +662,8 @@ func (s *Supervisor) watchExit(sv *server, g *group) {
 	sv.g = nil
 	fwd := s.fwd
 	sv.exit = exitOf(g.state)
+	kills, ok := s.cfg.OOMKills()
+	sv.exit.OutOfMemory = oomKilled(sv.exit, sv.oomKills, kills, ok && sv.oomKillsOK)
 	starts := sv.starts
 	s.logf("crashed %s: exit %d %s", sv.name, sv.exit.Code, sv.exit.Signal)
 	after, ok := s.cfg.Tasks()
@@ -1277,6 +1290,7 @@ func (s *Supervisor) serverState(name string, sv *server, preview int) ServerSta
 		open := 0
 		if sv.preview != nil {
 			ss.PreviewLastConnAt, open = sv.preview.read()
+			ss.PreviewFraming = sv.preview.readFraming()
 		}
 		ss.PreviewOpenConns = &open
 	}
@@ -1338,7 +1352,7 @@ func (s *Supervisor) persist() {
 	defer s.persistMu.Unlock()
 	st := s.State()
 	for name, ss := range st.Servers {
-		ss.PreviewLastConnAt, ss.PreviewOpenConns = nil, nil
+		ss.PreviewLastConnAt, ss.PreviewOpenConns, ss.PreviewFraming = nil, nil, nil
 		st.Servers[name] = ss
 	}
 	if err := writeState(s.cfg.StateDir, st); err != nil {

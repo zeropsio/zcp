@@ -1,6 +1,8 @@
 package devsup
 
 import (
+	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -388,5 +390,31 @@ func TestPreview_PVElapsed_AStartingPageSaysHowLongTheStartHasTaken(t *testing.T
 	}
 	if page := string(holdingPage(a)); !strings.Contains(page, "zcp-devsup-elapsed") {
 		t.Error("the holding page of a starting server does not say how long it has taken")
+	}
+}
+
+// witness: internal/devsup/preview.go | if len(words) > 0 && strings.EqualFold(words[0], "frame-ancestors") { → if len(words) > 0 && words[0] == "x" {
+func TestPreview_PVFraming_AnHTMLAnswerThatLimitsFramingIsRecorded(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 12, 17, 11, 0, 0, 0, time.UTC)
+	h := http.Header{}
+	h.Set("Content-Type", "text/html; charset=utf-8")
+	h.Add("Content-Security-Policy", "default-src 'self'; Frame-Ancestors 'self'  https://mate.zerops.io")
+	h.Add("Content-Security-Policy", "frame-ancestors")
+	h.Set("Content-Security-Policy-Report-Only", "frame-ancestors 'none'")
+	h.Set("X-Frame-Options", "SAMEORIGIN")
+	fr, ok := framingOf(h, at)
+	want := Framing{XFrameOptions: "SAMEORIGIN", FrameAncestors: []string{"'self' https://mate.zerops.io", ""}, At: at}
+	if !ok || !reflect.DeepEqual(fr, want) {
+		t.Fatalf("framingOf = %+v %v, want %+v", fr, ok, want)
+	}
+	h.Set("Content-Type", "application/javascript")
+	if _, ok := framingOf(h, at); ok {
+		t.Error("a script's framing headers were recorded")
+	}
+	plain := http.Header{}
+	plain.Set("Content-Type", "text/html")
+	if _, ok := framingOf(plain, at); ok {
+		t.Error("an HTML answer that limits nothing was recorded")
 	}
 }

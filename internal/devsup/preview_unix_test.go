@@ -659,6 +659,10 @@ func httpTarget(t *testing.T, release <-chan struct{}) int {
 			}
 		case "/uri":
 			_, _ = io.WriteString(w, r.RequestURI)
+		case "/framed":
+			w.Header().Set("Content-Type", "text/html")
+			w.Header().Set("X-Frame-Options", "DENY")
+			_, _ = io.WriteString(w, "<p>framed</p>")
 		case "/stream":
 			_, _ = io.WriteString(w, "one")
 			_ = http.NewResponseController(w).Flush()
@@ -819,6 +823,30 @@ func TestForward_HTTPKeepsTheQueryAsSent(t *testing.T) {
 	const uri = "/uri?filter=red;blue&sort=date"
 	if _, got := dialKept(t, listen).get(uri); got != uri {
 		t.Fatalf("the server got %q, want %q", got, uri)
+	}
+}
+
+// TestForward_PVFraming_AnAnswerThatLimitsFramingIsRecorded: the framing a
+// page sends passes the forward and is kept for the supervisor's status.
+// witness: internal/devsup/forward_http_unix.go | 				f.seen.framed(fr) → 				_ = fr
+func TestForward_PVFraming_AnAnswerThatLimitsFramingIsRecorded(t *testing.T) {
+	t.Parallel()
+	listen := freePort(t)
+	seen := &previewSeen{}
+	f, err := openForward("web", listen, httpTarget(t, nil), seen, forwardAll)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(f.close)
+	k := dialKept(t, listen)
+	if _, got := k.get("/"); seen.readFraming() != nil {
+		t.Fatalf("a page with no framing header (%q) recorded framing", got)
+	}
+	if code, _ := k.get("/framed"); code != http.StatusOK {
+		t.Fatalf("the framed page got %d", code)
+	}
+	if fr := seen.readFraming(); fr == nil || fr.XFrameOptions != "DENY" {
+		t.Fatalf("framing = %+v, want X-Frame-Options DENY", fr)
 	}
 }
 

@@ -21,3 +21,6 @@ func readTasks() (Tasks, bool) { return Tasks{}, false }
 
 // readPreviousRun knows no systemd unit off Linux.
 func readPreviousRun() (string, bool) { return "", false }
+
+// readOOMKills knows no cgroup off Linux.
+func readOOMKills() (int64, bool) { return 0, false }

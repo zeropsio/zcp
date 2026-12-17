@@ -365,3 +365,23 @@ func writeAnswer(w io.Writer, code int, header []string, body []byte) error {
 	}
 	return nil
 }
+
+// framingOf is the framing an answer's headers limit, for an HTML answer
+// that sends X-Frame-Options or a Content-Security-Policy frame-ancestors;
+// false for any other answer. A report-only policy limits nothing.
+func framingOf(h http.Header, at time.Time) (Framing, bool) {
+	media, _, _ := strings.Cut(h.Get("Content-Type"), ";")
+	if !strings.EqualFold(strings.TrimSpace(media), "text/html") {
+		return Framing{}, false
+	}
+	fr := Framing{XFrameOptions: strings.Join(h.Values("X-Frame-Options"), ", "), At: at}
+	for _, policy := range h.Values("Content-Security-Policy") {
+		for directive := range strings.SplitSeq(policy, ";") {
+			words := strings.Fields(directive)
+			if len(words) > 0 && strings.EqualFold(words[0], "frame-ancestors") {
+				fr.FrameAncestors = append(fr.FrameAncestors, strings.Join(words[1:], " "))
+			}
+		}
+	}
+	return fr, fr.XFrameOptions != "" || fr.FrameAncestors != nil
+}

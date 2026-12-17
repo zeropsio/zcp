@@ -28,6 +28,8 @@ type DevServerExit struct {
 	Code   *int      `json:"code,omitempty"`
 	Signal string    `json:"signal,omitempty"`
 	At     time.Time `json:"at"`
+	// OutOfMemory: an out-of-memory killer killed it.
+	OutOfMemory bool `json:"outOfMemory,omitempty"`
 }
 
 // StageWire is one stage of a pair as the envelope carries it: hostname and

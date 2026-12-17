@@ -437,12 +437,13 @@ each not `stop`ped; a start crash is retried once, a later one stays down.
 A passing verify means "live now", not "durably shipped" — for an
 always-on service use simple mode.
 
-- `command` is the app's dev-server command (e.g. `npm run dev`), not the
-  dev setup's `run.start`.
+- `command` is the repository's standard dev command (e.g. `npm run dev`),
+  not `run.start`; think how it really runs: cold after every deploy, reset
+  and wake, sharing memory with your checks.
 - `name` each server when one dev service runs several (`web`, `api`);
   stopping one leaves the others running.
-- The health probe runs on localhost inside the dev container, so the app
-  must bind `0.0.0.0`, not loopback, for the response's `url` to reach it. Read
+- The app binds `0.0.0.0`, not loopback, so the response's `url` reaches
+  it. Read
   `running`, `healthStatus`, `reason` and `logTail` before another call.
 
 Don't hand-roll `ssh partdev "cmd &"`: the SSH session ends with

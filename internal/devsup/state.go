@@ -59,6 +59,19 @@ type Exit struct {
 	Code   int       `json:"code"`
 	Signal string    `json:"signal"`
 	At     time.Time `json:"at"`
+	// OutOfMemory: an out-of-memory killer killed it (oomKilled).
+	OutOfMemory bool `json:"outOfMemory,omitempty"`
+}
+
+// Framing is what the preview server's latest HTML answer that limits
+// framing sent: each X-Frame-Options value, joined, and each
+// Content-Security-Policy frame-ancestors directive's source list, one entry
+// per directive ("" for a directive with no source, which frames nowhere).
+// At is when that answer passed the preview forward.
+type Framing struct {
+	XFrameOptions  string    `json:"xFrameOptions,omitempty"`
+	FrameAncestors []string  `json:"frameAncestors,omitempty"`
+	At             time.Time `json:"at"`
 }
 
 // Exit signals for a start that did not get as far as a process.
@@ -163,6 +176,10 @@ type ServerState struct {
 	// holds them, and a new supervisor starts without them.
 	PreviewLastConnAt *time.Time `json:"previewLastConnAt,omitempty"`
 	PreviewOpenConns  *int       `json:"previewOpenConns,omitempty"`
+	// PreviewFraming is the framing the latest HTML answer that limits it
+	// sent through the preview forward (framingOf), absent until one did; in
+	// memory only, beside a PreviewPort, like PreviewLastConnAt.
+	PreviewFraming *Framing `json:"previewFraming,omitempty"`
 	// RssKB is the resident memory of the server's whole process group in
 	// KiB, measured when the state is read; 0 when it has no live group.
 	RssKB int64 `json:"rssKb,omitempty"`

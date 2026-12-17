@@ -70,11 +70,31 @@ type forward struct {
 // dial to the server, nor a holding page or its held request, which no
 // person's work is behind (an abandoned tab would hold its lease). It outlives
 // each forward (a restart of the server opens a new one) and lives in memory
-// only. Its lock guards these two fields and nothing else.
+// only. Its lock guards its fields and nothing else.
 type previewSeen struct {
 	mu   sync.Mutex
 	last time.Time
 	open int
+	// framing is the latest HTML answer's that limits framing (framingOf).
+	framing *Framing
+}
+
+// framed records an answer's framing when it limits framing.
+func (p *previewSeen) framed(fr Framing) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.framing = &fr
+}
+
+// readFraming is the latest framing recorded, nil before one.
+func (p *previewSeen) readFraming() *Framing {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.framing == nil {
+		return nil
+	}
+	fr := *p.framing
+	return &fr
 }
 
 func (p *previewSeen) opened(at time.Time) {

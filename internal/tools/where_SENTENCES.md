@@ -1,4 +1,4 @@
-# Where answers (`where.go`)
+# Where answers (`where.go`, `where_notices.go`)
 
 - WG-PART — A paired copy and its stage use the part named by status even when its dev server has another name; a separate dev server remains visible.
 - WG-TASK — Where names the task bound to each of the conversation's leases. Breaks: a conversation with two Drafts loses the task for one or acts on the wrong task.
@@ -25,3 +25,5 @@
 - WG-DESCRIBECOPY — Describing cannot choose arbitrarily between several addressed checkouts.
 - WG-OPENREPLY — Opening with a description preserves the open's settled-change and lost-answer notes and whether it was created, alongside the description's answer or refusal.
 - WG-OPENSTEP — The open's reply asks for a description only when this call did not already supply it.
+- WG-ONCE — A dev-server notice follows the turn's answer once: its key is marked said in the state dir. Breaks: the same crash is said every turn.
+- WG-UNWRITTEN — A seen file that cannot be written says nothing rather than a notice every turn.
