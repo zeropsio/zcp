@@ -65,7 +65,7 @@ func TestMateStatus_GLChangeNext_AdvertisesThatItReadsHQsNextMove(t *testing.T) 
 }
 
 // witness: cmd/zcp/mate.go | mateCapabilityPreviewsCheck, mateCapabilityPreviewsHandover} → mateCapabilityPreviewsCheck}
-func TestMateStatus_GLHandover_AdvertisesHandoverAndDeclaredChecks(t *testing.T) {
+func TestMateStatus_GLHandover_AdvertisesTheHandover(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		capabilities := readMateStatus("v9.400.0", true).Capabilities

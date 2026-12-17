@@ -80,7 +80,8 @@ its containers away from the app.
    `handover=true`, adding `builds="changed"` when this Draft's own commits
    change how a part builds or boots, as AGENTS.md's "A Draft ends with a
    commit and your handover" says. Nothing waits on a build: zcp builds the
-   Draft's previews and runs the repository's checks once the person accepts it.
+   Draft's previews once the person accepts it, and the repository's CI runs its
+   tests on the pull request.
    Follow the Draft handover and AGENTS.md's "Words for the person".
    For later commits on the same draft, push the commits first, then hand it over again.
    To add work after releasing the lease, lease the same branch again.

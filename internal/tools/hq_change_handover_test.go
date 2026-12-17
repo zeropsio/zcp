@@ -88,9 +88,10 @@ func TestDescribeChange_HCWorkNote_KeepsTheDraftWorking(t *testing.T) {
 	})
 	body, failed := rig.call(t, map[string]any{"action": "describe-change", "service": "apidev", "branch": "feature", "description": "Adds the item count."})
 	edits, _ := rig.written()
-	if failed || len(edits) != 1 || edits[0].Handover || edits[0].Builds != "" || len(edits[0].ExpectedHeads) != 0 ||
+	if failed || len(edits) != 1 || edits[0].Handover || edits[0].Builds != "" ||
+		len(edits[0].ExpectedHeads) != 1 || edits[0].ExpectedHeads["code"] != hqtest.PreviewHead ||
 		edits[0].Body == nil || *edits[0].Body != "Adds the item count." {
-		t.Fatalf("working note = %s, edits = %+v, want the body alone", body, edits)
+		t.Fatalf("working note = %s, edits = %+v, want the body pinned to code's pushed head", body, edits)
 	}
 	if !strings.Contains(body, "stays working") || strings.Contains(body, "handed over") {
 		t.Errorf("working note words = %s, want the Draft kept working", body)
@@ -98,7 +99,74 @@ func TestDescribeChange_HCWorkNote_KeepsTheDraftWorking(t *testing.T) {
 	t.Logf("working note sent %+v and said %s", edits[0], body)
 }
 
-// witness: internal/tools/hq_change_description.go | ask = &handoverAsk{Heads: heads, Builds: input.Builds} → ask = &handoverAsk{Heads: heads}
+// A working note written for one revision never lands on a newer one HQ
+// holds (head_moved), and one that changed nothing on a handed-over Draft
+// says the Draft is still offered.
+// witness: internal/tools/hq_change_description.go | edit.ExpectedHeads = ask.Heads → _ = ask.Heads
+// witness: internal/tools/hq_change_description.go | if draft := standing.Draft; draft != nil && draft.Kind == hq.DraftReady { → if false {
+func TestDescribeChange_HCWorkNotePin_PinsTheNoteAndReadsTheStanding(t *testing.T) {
+	t.Parallel()
+	rig := newHandoverRig(t, func(*http.Request) (*http.Response, error) {
+		return previewTestAnswer(withStanding(t, hqtest.Change(t, "edit.working"), "draft.ready")), nil
+	})
+	body, failed := rig.call(t, map[string]any{"action": "describe-change", "service": "apidev", "branch": "feature", "description": "Adds the item count."})
+	edits, _ := rig.written()
+	if failed || len(edits) != 1 || edits[0].Handover || edits[0].ExpectedHeads["code"] != hqtest.PreviewHead {
+		t.Fatalf("working note = %s, edits = %+v, want a note pinned to code's pushed head", body, edits)
+	}
+	if strings.Contains(body, "stays working") || !strings.Contains(body, "handover stands") {
+		t.Errorf("unchanged note on a ready Draft = %s, want the handover standing", body)
+	}
+}
+
+// withStanding is a recorded change answer with HQ's recorded standing name.
+func withStanding(t *testing.T, answer, standing string) string {
+	t.Helper()
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(answer), &fields); err != nil {
+		t.Fatal(err)
+	}
+	target := fields
+	if inner, ok := fields["change"]; ok {
+		if err := json.Unmarshal(inner, &target); err != nil {
+			t.Fatal(err)
+		}
+	}
+	target["standing"] = json.RawMessage(hqtest.Standing(t, standing))
+	if _, ok := fields["change"]; ok {
+		data, err := json.Marshal(target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fields["change"] = data
+	}
+	data, err := json.Marshal(fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+// A repository joined to the change whose branch stands at main holds no head
+// in HQ's revision, so the handover pins the repositories with a head alone
+// and needs no copy of the other.
+// witness: internal/tools/hq_change_description.go | pins := make(map[string]string, len(held)) → pins := map[string]string{"web": ""}
+func TestDescribeChange_HCHandoverAtMain_PinsOnlyTheReposWithAHead(t *testing.T) {
+	t.Parallel()
+	rig := newHandoverRig(t, func(*http.Request) (*http.Response, error) {
+		return previewTestAnswer(hqtest.Change(t, "edit.handover")), nil
+	})
+	joined := strings.Replace(hqtest.DraftState("code"), `"repos":[{"repo":"code","head":"`+hqtest.PreviewHead+`"}]`,
+		`"repos":[{"repo":"code","head":"`+hqtest.PreviewHead+`"},{"repo":"web","head":null}]`, 1)
+	rig.d.rt.HQ.HTTP.(*stateAnswerHQ).set(joined)
+	body, failed := rig.call(t, map[string]any{"action": "describe-change", "service": "apidev", "branch": "feature", "description": "Adds the item count.", "handover": true})
+	edits, _ := rig.written()
+	if failed || len(edits) != 1 || len(edits[0].ExpectedHeads) != 1 || edits[0].ExpectedHeads["code"] != hqtest.PreviewHead {
+		t.Fatalf("handover with web at main = %s, edits = %+v, want code's head alone", body, edits)
+	}
+}
+
+// witness: internal/tools/hq_change_description.go | ask = &handoverAsk{Heads: heads, Builds: input.Builds, Handover: true} → ask = &handoverAsk{Heads: heads, Handover: true}
 // witness: internal/hq/changes.go | if edit.Handover && change.Handover == nil { → if false {
 func TestDescribeChange_HCHandover_SendsTheHeadsAndReadsTheAcknowledgement(t *testing.T) {
 	t.Parallel()

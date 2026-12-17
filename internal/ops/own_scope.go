@@ -19,7 +19,6 @@ const (
 	ownScopeGit     = "zcp-git"
 	ownScopePrepare = "zcp-prepare"
 	ownScopeDevsup  = "zcp-devsup"
-	ownScopeCheck   = "zcp-check"
 )
 
 // ownScopeWait is how long, in hundredths of a second (/proc/uptime's unit),

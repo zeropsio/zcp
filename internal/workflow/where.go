@@ -424,13 +424,13 @@ func (step EditStep) Words() string {
 		return fmt.Sprintf("HQ builds draft #%d at %s privately and Mate shows the outcome. End your turn", step.Number, ShortEditHead(step.Head))
 	}
 	if step.Action == editRepairConflict {
-		return fmt.Sprintf("If asked to repair change #%d at %s, fetch origin and merge origin/main into %q in %s. Resolve, verify and push, then run zerops_workflow action=describe-change on that branch with expectedHead set to the pushed commit. Keep the Accepted version in place", step.Number, ShortEditHead(step.Head), step.Branch, step.Copy)
+		return fmt.Sprintf("If asked to repair change #%d at %s, fetch origin and merge origin/main into %q in %s. Resolve, verify and push, then hand it over again: %s. Keep the Accepted version in place", step.Number, ShortEditHead(step.Head), step.Branch, step.Copy, HandoverCall("", step.Branch, ""))
 	}
 	if step.Action == editRepairRecipeConflict {
-		return fmt.Sprintf("Change #%d at %s does not merge into main. In %s, fetch origin and merge origin/main into %q, resolve, verify and push, then describe it again: zerops_workflow action=describe-change on that branch, expectedHead the commit you pushed", step.Number, ShortEditHead(step.Head), step.Copy, step.Branch)
+		return fmt.Sprintf("Change #%d at %s does not merge into main. In %s, fetch origin and merge origin/main into %q, resolve, verify and push, then hand it over again: %s", step.Number, ShortEditHead(step.Head), step.Copy, step.Branch, HandoverCall("", step.Branch, ""))
 	}
 	if step.Action == editFixRecipe {
-		return fmt.Sprintf("HQ will not land change #%d at %s: %s. Fix it in %s, commit and push, then describe it again: zerops_workflow action=describe-change on that branch, expectedHead the commit you pushed", step.Number, ShortEditHead(step.Head), step.Reason, step.Copy)
+		return fmt.Sprintf("HQ will not land change #%d at %s: %s. Fix it in %s, commit and push, then hand it over again: %s", step.Number, ShortEditHead(step.Head), step.Reason, step.Copy, HandoverCall("", step.Branch, ""))
 	}
 	if step.Action == EditRecipeWaits {
 		return fmt.Sprintf("HQ has not judged change #%d at %s: %s. Nothing in it is yours to fix; Mate shows when HQ lands it or a person is asked to. End your turn", step.Number, ShortEditHead(step.Head), step.Reason)
@@ -445,10 +445,10 @@ func (step EditStep) Words() string {
 		return fmt.Sprintf("before editing change #%d, fetch origin and merge origin/main into its branch in %s", step.Number, step.Copy)
 	}
 	if step.Action == editRepairPreview {
-		return fmt.Sprintf("Read the failed Preview with zerops_check_log repo=%q change=%d expectedHead=%q. Fix the app in %s, verify its original readiness check in that Draft, then commit, push and describe it. Ask before changing the check. Keep the person's deployment instructions", step.Repo, step.Number, step.Head, step.Copy)
+		return fmt.Sprintf("Read the failed Preview with zerops_check_log repo=%q change=%d expectedHead=%q. Fix the app in %s, verify its original readiness check in that Draft, then commit, push and hand it over: %s. Ask before changing the check. Keep the person's deployment instructions", step.Repo, step.Number, step.Head, step.Copy, HandoverCall("", step.Branch, ""))
 	}
 	if step.Action == editDescribe && step.Branch != "" {
-		return fmt.Sprintf("Describe the pushed revision of change #%d with zerops_workflow action=describe-change service=%q branch=%q expectedHead=%q", step.Number, step.Copy, step.Branch, step.Head)
+		return fmt.Sprintf("Hand the pushed revision of change #%d over with %s", step.Number, HandoverCall(step.Copy, step.Branch, step.Head))
 	}
 	if step.Copy != "" {
 		return step.Action + " in " + step.Copy
@@ -457,6 +457,24 @@ func (step EditStep) Words() string {
 }
 
 // ShortEditHead is the commit identifier shown in edit handover replies.
+// HandoverCall is the describe-change call that hands branch over at head
+// (the commit pushed, when head is empty), in the copy service when it is
+// named: only a handover offers a revision; a call without it is a working
+// note that starts nothing.
+func HandoverCall(service, branch, head string) string {
+	call := `zerops_workflow action="describe-change" handover=true`
+	if service != "" {
+		call += fmt.Sprintf(" service=%q", service)
+	}
+	if branch != "" {
+		call += fmt.Sprintf(" branch=%q", branch)
+	}
+	if head != "" {
+		return call + fmt.Sprintf(" expectedHead=%q description=\"…\"", head)
+	}
+	return call + ` expectedHead=<the commit you pushed> description="…"`
+}
+
 func ShortEditHead(head string) string {
 	if len(head) > 7 {
 		head = head[:7]

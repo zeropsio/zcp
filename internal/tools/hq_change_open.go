@@ -464,14 +464,14 @@ func openChangeWords(target changeTarget, origin string, route repoRoute, handed
 		words := fmt.Sprintf("%s on %q now spans %s: this open added %q to it, so its one check covers the parts together and its one merge lands them in order.",
 			name, branch, reposList(opened.Change.RepoNames()), target.Repo)
 		if !describing {
-			words += fmt.Sprintf(" Push the work in %q to it (%s), never force-pushing, and describe the change again with zerops_workflow action=\"describe-change\" branch=%q description=\"…\" so it says what it does in every repository.", target.Repo, route.git("push origin "+branch), branch)
+			words += fmt.Sprintf(" Push the work in %q to it (%s), never force-pushing, and hand the change over again with %s so it says what it does in every repository.", target.Repo, route.git("push origin "+branch), workflow.HandoverCall("", branch, ""))
 		}
 		return lostNote + words + guide.note()
 	}
 	if !opened.Created {
 		words := fmt.Sprintf("%s on %q is already open: it stays.", name, branch)
 		if !describing {
-			words += fmt.Sprintf(" Push to it (%s), never force-pushing, and describe the new draft work with zerops_workflow action=\"describe-change\" branch=%q description=\"…\" once the push is ready.", route.git("push origin "+branch), branch)
+			words += fmt.Sprintf(" Push to it (%s), never force-pushing, and hand the new draft work over with %s once the push is ready.", route.git("push origin "+branch), workflow.HandoverCall("", branch, ""))
 		}
 		return lostNote + words + guide.note()
 	}

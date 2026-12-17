@@ -153,7 +153,7 @@ func TestHQChangeStanding_SaysOnlyWhatChanged(t *testing.T) {
 		wantTold string
 	}{
 		{name: "ready, clean, in step", now: at(&yes, inStep, true)},
-		{name: "a draft with a push", now: at(&no, nil, true), want: []string{`draft #6 on "badge" is ready to describe`, `action="describe-change" branch="badge"`}},
+		{name: "a draft with a push", now: at(&no, nil, true), want: []string{`draft #6 on "badge" is ready to hand over`, `action="describe-change" handover=true branch="badge"`}},
 		{name: "a draft told already", now: at(&no, nil, true), told: told(&no, "")},
 		{name: "nothing pushed yet", now: at(&no, nil, false)},
 		{name: "a draft HQ shows no accepted side of", now: at(&yes, nil, true), told: told(&yes, "")},
@@ -172,14 +172,14 @@ func TestHQChangeStanding_SaysOnlyWhatChanged(t *testing.T) {
 		{name: "diverged on GitHub", now: at(&yes, diverged, true), told: told(&yes, ""), gh: onGitHub, wantTold: "diverged",
 			want: []string{`its branch on GitHub ("mate/6-badge") holds commits Mate did not put there`,
 				"`zcp git appsdev fetch https://github.com/acme/shop +refs/heads/mate/6-badge:refs/remotes/github/mate/6-badge && zcp git appsdev merge refs/remotes/github/mate/6-badge`",
-				"`zcp git appsdev push origin badge`", "never push to GitHub", "never force-push", `action="describe-change" branch="badge"`},
+				"`zcp git appsdev push origin badge`", "never push to GitHub", "never force-push", `action="describe-change" handover=true branch="badge"`},
 			never: []string{"push https://github.com", "--force", "rebase origin"}},
 		{name: "diverged on GitHub, with a lease", now: at(&yes, diverged, true), gh: onGitHub, leases: []string{"hqpool-4"}, wantTold: "diverged",
 			want: []string{"`zcp git hqpool-4 fetch https://github.com/acme/shop +refs/heads/mate/6-badge:refs/remotes/github/mate/6-badge && ", "zerops_lease action=sync lease=hqpool-4"}},
 		{name: "a person's push through HQ's git", now: byPerson(), told: told(&no, ""),
 			want: []string{"holds a push a person made to it through HQ's git", "`zcp git appsdev fetch origin && zcp git appsdev merge origin/badge`",
-				"`zcp git appsdev push origin badge`", "never force-push", `action="describe-change" branch="badge"`},
-			never: []string{"--force", "rebase origin", "is ready to describe"}},
+				"`zcp git appsdev push origin badge`", "never force-push", `action="describe-change" handover=true branch="badge"`},
+			never: []string{"--force", "rebase origin", "is ready to hand over"}},
 		{name: "a person's push, with a lease", now: byPerson(), leases: []string{"hqpool-4"},
 			want: []string{"`zcp git hqpool-4 fetch origin && zcp git hqpool-4 merge origin/badge`", "zerops_lease action=sync lease=hqpool-4"}},
 		{name: "a person's push told already", now: byPerson(), told: &workflow.HQChangeTold{State: hq.ChangeOpen, Ready: &no, Draft: hq.DraftPushedByPerson}},
@@ -403,7 +403,7 @@ func TestHQPass_CorePushAtHead_ToldOnce(t *testing.T) {
 			t.Errorf("the pass lacks %q:\n%s", want, report)
 		}
 	}
-	for _, never := range []string{`draft #2 on "add-signup" is behind main`, `draft #2 on "add-signup" is ready to describe`} {
+	for _, never := range []string{`draft #2 on "add-signup" is behind main`, `draft #2 on "add-signup" is ready to hand over`} {
 		if strings.Contains(report, never) {
 			t.Errorf("the pass says %q of a change HQ brought main into:\n%s", never, report)
 		}

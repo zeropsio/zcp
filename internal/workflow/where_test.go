@@ -531,14 +531,14 @@ func TestPlanEdit_WHRepair_FailedAcceptAtHead(t *testing.T) {
 		{name: "new draft failed", copies: copies, change: &EditChange{Number: 7, Repo: "app", Head: "head", DraftKind: hq.DraftFailed, AcceptedHead: "old"}, fresh: true, want: repair},
 	})
 	for _, want := range []string{`zerops_check_log repo="app" change=7 expectedHead="head"`, "Fix the app in appdev",
-		"verify its original readiness check in that Draft", "Ask before changing the check", "Keep the person's deployment instructions", "push and describe it"} {
+		"verify its original readiness check in that Draft", "Ask before changing the check", "Keep the person's deployment instructions", "push and hand it over", "handover=true"} {
 		if words := repair.Words(); !strings.Contains(words, want) {
 			t.Errorf("repair words %q lack %q", words, want)
 		}
 	}
 }
 
-// witness: internal/workflow/where.go | expectedHead set to the pushed commit → the conflicts are resolved
+// witness: internal/workflow/where.go | call := `zerops_workflow action="describe-change" handover=true` → call := `zerops_workflow action="describe-change"`
 // witness: internal/workflow/where.go | change.DraftKind == hq.DraftWorking && change.AcceptedHead != "" && change.AcceptedHead != change.Head → false
 func TestPlanEdit_WHConflict_EndsRepairWithDescriptionOfThePushedHead(t *testing.T) {
 	t.Parallel()
@@ -550,9 +550,9 @@ func TestPlanEdit_WHConflict_EndsRepairWithDescriptionOfThePushedHead(t *testing
 		move                                bool
 	}{
 		{"accepted conflict", accepted, accepted, "", editRepairConflict,
-			[]string{"If asked to repair change #7 at aa0db2f", `merge origin/main into "fix-items" in appdev`, "push", "action=describe-change", "expectedHead set to the pushed commit", "Keep the Accepted version"}, true},
+			[]string{"If asked to repair change #7 at aa0db2f", `merge origin/main into "fix-items" in appdev`, "push", `action="describe-change" handover=true branch="fix-items" expectedHead=<the commit you pushed>`, "Keep the Accepted version"}, true},
 		{"pushed repair draft", repaired, repaired, hq.DraftWorking, editDescribe,
-			[]string{`action=describe-change service="appdev" branch="fix-items" expectedHead="` + repaired + `"`}, false},
+			[]string{`action="describe-change" handover=true service="appdev" branch="fix-items" expectedHead="` + repaired + `"`}, false},
 		{"checkout moved", accepted, repaired, "", EditUnknown,
 			[]string{"HQ's change head differs from the checkout"}, false},
 	} {

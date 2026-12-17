@@ -450,7 +450,7 @@ func standingWords(name, branch string, now, told workflow.HQChangeTold, route r
 	if label == "" || label == standingLabel(told) {
 		return ""
 	}
-	describe := fmt.Sprintf("describe it again (zerops_workflow action=\"describe-change\" branch=%q description=\"…\")", branch)
+	describe := "hand it over again (" + workflow.HandoverCall("", branch, "") + ")"
 	where, sync := route.checkedOut(branch), ""
 	if len(leases) > 0 {
 		route = route.inLease(leases[0])
@@ -477,8 +477,8 @@ func standingWords(name, branch string, now, told workflow.HQChangeTold, route r
 		return fmt.Sprintf("%s on %q cannot merge: its branch on GitHub (%q) holds commits Mate did not put there. Bring them into a new revision %s: fetch that branch by GitHub's address, which zcp answers with a read token, and merge it in (%s), resolve any conflicts so the branch keeps what both sides should, check it works, commit and push it (%s)%s — never rebase, never force-push, and never push to GitHub: once the person accepts the new revision HQ moves GitHub's branch onto it — and %s",
 			name, branch, gh.branch, where, route.git("fetch "+gh.url+" +refs/heads/"+gh.branch+":"+ref, "merge "+ref), push, sync, describe)
 	}
-	return fmt.Sprintf("%s on %q is ready to describe once its latest push is verified (zerops_workflow action=\"describe-change\" branch=%q description=\"…\")",
-		name, branch, branch)
+	return fmt.Sprintf("%s on %q is ready to hand over once its latest push is verified (%s)",
+		name, branch, workflow.HandoverCall("", branch, ""))
 }
 
 // gitHubBranch is where a change's branch is on GitHub: the repository of

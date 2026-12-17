@@ -28,10 +28,7 @@ type previewReport struct {
 	buildID string
 	waits   *previewWaits
 	log     func(string)
-	// mu orders the reports of the parts' run and of the checks beside it:
-	// each reads last and sends the next.
-	mu   sync.Mutex
-	last hq.PreviewBuildProgress
+	last    hq.PreviewBuildProgress
 	// resumed is a take an earlier run may have reported.
 	resumed bool
 }
@@ -78,8 +75,6 @@ func (p *previewReport) writeProgress(ctx context.Context, report hq.PreviewBuil
 }
 
 func (p *previewReport) step(ctx context.Context, part, phase, state string) error {
-	p.mu.Lock()
-	defer p.mu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("advance Preview step: %w", err)
 	}
@@ -91,8 +86,6 @@ func (p *previewReport) step(ctx context.Context, part, phase, state string) err
 }
 
 func (p *previewReport) phase(part string) string {
-	p.mu.Lock()
-	defer p.mu.Unlock()
 	if index := previewLastStep(p.last.Steps, part); index >= 0 {
 		return p.last.Steps[index].Phase
 	}
@@ -103,9 +96,16 @@ func (p *previewReport) phase(part string) string {
 // waits its try out, or answers false when the run has no retry clock or its
 // tries are spent.
 func (p *previewReport) unavailableWait(ctx context.Context) (bool, error) {
-	next, ok, err := p.reportWait(ctx)
-	if !ok || err != nil {
-		return false, err
+	if p.waits.retryAt == nil {
+		return false, nil
+	}
+	next, _ := previewNextReport(p.last, previewObservation{unavailable: true, tries: p.waits.stage, now: time.Now()})
+	if next == nil {
+		return false, nil
+	}
+	p.waits.stage++
+	if err := p.send(ctx, *next); err != nil {
+		return false, fmt.Errorf("report the wait: %w", err)
 	}
 	at, err := time.Parse(time.RFC3339Nano, next.RetryAt)
 	if err != nil {
@@ -115,26 +115,6 @@ func (p *previewReport) unavailableWait(ctx context.Context) (bool, error) {
 		return false, fmt.Errorf("wait for the retry time: %w", err)
 	}
 	return true, nil
-}
-
-// reportWait reports the next unavailable try and answers it, or false when
-// the run has no retry clock or its tries are spent. The parts' run and the checks
-// beside it share the tries.
-func (p *previewReport) reportWait(ctx context.Context) (hq.PreviewBuildProgress, bool, error) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.waits.retryAt == nil {
-		return hq.PreviewBuildProgress{}, false, nil
-	}
-	next, _ := previewNextReport(p.last, previewObservation{unavailable: true, tries: p.waits.stage, now: time.Now()})
-	if next == nil {
-		return hq.PreviewBuildProgress{}, false, nil
-	}
-	p.waits.stage++
-	if err := p.send(ctx, *next); err != nil {
-		return hq.PreviewBuildProgress{}, false, fmt.Errorf("report the wait: %w", err)
-	}
-	return *next, true, nil
 }
 
 func executePreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *previewWork, prepared previewPrepared) error {
