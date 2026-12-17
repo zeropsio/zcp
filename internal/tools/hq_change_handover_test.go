@@ -278,6 +278,41 @@ func TestDescribeChange_HCHandoverDirty_RefusesAnotherRepositorysDirtyCopy(t *te
 	}
 }
 
+// A handover always names the addressed copy's commit, also where HQ holds no
+// head of that repository yet, so HQ never takes an offer without it.
+// witness: internal/tools/hq_change_description.go | held[target.Repo] = cmp.Or(held[target.Repo], addressed.head) → _ = cmp.Or(held[target.Repo], addressed.head)
+func TestDescribeChange_HCHandoverAddressed_PinsTheAddressedCommitHQHasNoHeadOf(t *testing.T) {
+	t.Parallel()
+	rig := newHandoverRig(t, func(*http.Request) (*http.Response, error) {
+		return previewTestAnswer(hqtest.Change(t, "edit.handover")), nil
+	})
+	unpushed := strings.Replace(hqtest.DraftState("code"), `"repos":[{"repo":"code","head":"`+hqtest.PreviewHead+`"}]`,
+		`"repos":[{"repo":"code","head":null},{"repo":"web","head":"`+hqtest.PreviewHead+`"}]`, 1)
+	rig.d.rt.HQ.HTTP.(*stateAnswerHQ).set(unpushed)
+	if err := workflow.WriteServiceMeta(rig.d.stateDir, &workflow.ServiceMeta{Hostname: "webdev", PrimarySetupName: "dev", HQ: &workflow.HQRepoRef{AppID: "app", Repo: "web"}}); err != nil {
+		t.Fatal(err)
+	}
+	rig.call(t, map[string]any{"action": "describe-change", "service": "apidev", "branch": "feature", "description": "Adds the item count.", "handover": true})
+	edits, _ := rig.written()
+	if len(edits) != 1 || edits[0].ExpectedHeads["code"] != hqtest.PreviewHead || edits[0].ExpectedHeads["web"] != hqtest.PreviewHead {
+		t.Fatalf("handover sent %+v, want code's commit beside web's", edits)
+	}
+}
+
+// A handover whose answer never came is not repeated blind: standing is read
+// first, so the same input never offers heads that moved meanwhile.
+// witness: internal/tools/hq_change_description.go | case handover: → case false:
+func TestDescribeChange_HCHandoverUnknown_ReadsStandingBeforeAgain(t *testing.T) {
+	t.Parallel()
+	rig := newHandoverRig(t, func(req *http.Request) (*http.Response, error) {
+		return nil, errors.New("connection reset")
+	})
+	body, _ := rig.call(t, map[string]any{"action": "describe-change", "service": "apidev", "branch": "feature", "description": "Adds the item count.", "handover": true})
+	if !strings.Contains(body, "whether it was taken is not known") || !strings.Contains(body, "action=status first") || strings.Contains(body, "same input") {
+		t.Fatalf("unknown handover = %s, want standing read first, never the same input again", body)
+	}
+}
+
 // A handover names the copy's commit: a classic copy holding another branch
 // at another commit runs work the handover would not offer, so it refuses;
 // one whose clean tree is the branch's pushed head runs exactly it.

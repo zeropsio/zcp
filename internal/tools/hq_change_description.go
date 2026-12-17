@@ -723,7 +723,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 			step, _, _ := readHandoverStep(ctx, deps, hqc, target, workcopy)
 			return step
 		}
-		return descriptionWriteFailure(stateDir, ref, result, pick.Name, text, workcopy.head, hqc.Address(), err, keepErr, readStep), nil, nil
+		return descriptionWriteFailure(stateDir, ref, result, pick.Name, text, workcopy.head, hqc.Address(), err, keepErr, readStep, ask != nil && ask.Handover), nil, nil
 	}
 	result := changeDescriptionResult{
 		Service:        service,
@@ -930,7 +930,7 @@ func describeInput(input WorkflowInput) (text, title string, refusal *platform.P
 }
 
 // descriptionWriteFailure preserves only words that can still be put on this change.
-func descriptionWriteFailure(stateDir string, ref changeRef, result changeDescriptionResult, name, text, head, address string, err, keepErr error, readStep func() workflow.EditStep) *mcp.CallToolResult {
+func descriptionWriteFailure(stateDir string, ref changeRef, result changeDescriptionResult, name, text, head, address string, err, keepErr error, readStep func() workflow.EditStep, handover bool) *mcp.CallToolResult {
 	var refused *hq.RefusedError
 	if errors.As(err, &refused) && refused.Reason == "head_moved" && keepErr == nil {
 		result.Message = fmt.Sprintf("HQ refused the description of %s because its head moved. The words remain kept for commit %s. Next step is %s.", name, head, readStep().Words())
@@ -961,14 +961,23 @@ func descriptionWriteFailure(stateDir string, ref changeRef, result changeDescri
 	if keepErr != nil {
 		return convertError(fmt.Errorf("HQ did not take the description of %s (%w), and it could not be kept either: %w", name, err, keepErr), WithRecoveryStatus())
 	}
-	if refusal := accessRefusal(err); refusal != "" {
+	refusal := accessRefusal(err)
+	switch {
+	case refusal != "":
 		result.Message = fmt.Sprintf("The description of %s was kept because HQ refused this Mate's access (%s). "+
 			"Call describe-change again with the same input once access is back. If HQ still refuses access, tell the person.", name, refusal)
-	} else if platform.ClassOf(err) == platform.ClassUnreachable {
+	case handover:
+		// A handover's answer that never came may have been taken: the same
+		// input again reads the copies afresh and could offer heads the
+		// person never saw offered, so standing is read first.
+		result.Message = fmt.Sprintf("HQ did not confirm the handover of %s (%s), so whether it was taken is not known. "+
+			"Read the change's standing with zerops_workflow action=status first: if %s stands handed over, it is done. "+
+			"Otherwise check the running copies again, then hand over what they hold now.", name, hqNotServingWords(err), name)
+	case platform.ClassOf(err) == platform.ClassUnreachable:
 		result.Message = fmt.Sprintf("HQ at %s did not confirm the description of %s (%s). The words are kept for this commit. "+
 			"Call describe-change again with the same input once HQ answers. If it still does not, tell the person HQ is not answering.",
 			address, name, hqNotServingWords(err))
-	} else {
+	default:
 		result.Message = fmt.Sprintf("HQ did not take the description of %s (%v). The words are kept. Call describe-change again with the same input.", name, err)
 	}
 	return jsonResult(result)
@@ -1244,6 +1253,11 @@ func handoverHeads(ctx context.Context, deps ops.LeaseDeps, state hq.MateState, 
 		held = c.Heads()
 	}
 	var dirty []string
+	// The addressed commit is in every handover, also where HQ holds no head
+	// of that repository yet: HQ then refuses it, never offers without it.
+	if held != nil {
+		held[target.Repo] = cmp.Or(held[target.Repo], addressed.head)
+	}
 	heads, missing := revisionPins(held, target.Repo, addressed.head, func(repo string) (string, bool) {
 		head, clean, found := copyHeadIn(ctx, deps, target.AppID, repo, addressed.branch)
 		if found && !clean {

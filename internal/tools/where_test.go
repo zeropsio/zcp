@@ -679,7 +679,7 @@ func TestDescription_WGMovedStep_RefusalKeepsWordsAndNamesStep(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			result := descriptionWriteFailure("", changeRef{Number: 7}, changeDescriptionResult{Kept: true}, "draft #7", "words", head, "",
-				&hq.RefusedError{Status: 409, Code: "conflict", Reason: "head_moved"}, nil, func() workflow.EditStep { return tc.step })
+				&hq.RefusedError{Status: 409, Code: "conflict", Reason: "head_moved"}, nil, func() workflow.EditStep { return tc.step }, false)
 			var got changeDescriptionResult
 			if err := json.Unmarshal([]byte(resultText(t, result)), &got); err != nil {
 				t.Fatal(err)
