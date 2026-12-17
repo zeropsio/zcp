@@ -10,12 +10,12 @@ import (
 
 func TestStore_Get(t *testing.T) {
 	store := newTestStore(t)
-	doc, err := store.Get("zerops://themes/services")
+	doc, err := store.Get("zerops://docs/agents/managed-services")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(doc.Content, "PostgreSQL") {
-		t.Error("services doc should contain 'PostgreSQL'")
+		t.Error("managed services page should contain 'PostgreSQL'")
 	}
 }
 
@@ -33,8 +33,6 @@ func TestStore_ThemeDocsEmbedded(t *testing.T) {
 	store := newTestStore(t)
 	themeURIs := []string{
 		"zerops://themes/core",
-		"zerops://themes/services",
-		"zerops://themes/operations",
 		"zerops://themes/design-system",
 	}
 	for _, uri := range themeURIs {
@@ -110,9 +108,9 @@ func TestPathToURI(t *testing.T) {
 		uri  string
 	}{
 		{"themes/core.md", "zerops://themes/core"},
-		{"themes/services.md", "zerops://themes/services"},
+		{"themes/deploy-upload.md", "zerops://themes/deploy-upload"},
 		{"recipes/bun-hello-world.md", "zerops://recipes/bun-hello-world"},
-		{"bases/nginx.md", "zerops://bases/nginx"},
+		{"docs/nginx/overview.md", "zerops://docs/nginx/overview"},
 	}
 	for _, tt := range tests {
 		got := pathToURI(tt.path)

@@ -10,7 +10,7 @@ This branch replaces the **dual-layer knowledge model** (separate `runtimes/*.md
 
 | Old | New | Why |
 |-----|-----|-----|
-| `runtimes/` (17 files: 12 language runtimes + 5 infra bases) | Deleted — runtime knowledge resolves via recipe fallback chain; 5 infra bases moved to `bases/` | Maintaining separate runtime guides duplicated effort; the hello-world recipe for each runtime IS the authoritative runtime guide |
+| `runtimes/` (17 files: 12 language runtimes + 5 infra bases) | Deleted — runtime knowledge resolves via recipe fallback chain; the 5 infra bases use docs pages | Maintaining separate runtime guides duplicated effort; the hello-world recipe for each runtime IS the authoritative runtime guide |
 | `recipes/` (29 hand-written recipes: laravel.md, django.md, ...) | Deleted — all recipes pulled from API, gitignored | Hand-written recipes drifted from the canonical app repos; API is the source of truth |
 | `guides/` and `decisions/` (committed) | Replaced by `docs/`, the docs.zerops.io pages, gitignored | Same drift problem — docs repo is canonical |
 | `filterDeployPatterns()` | Removed entirely | Was mode-aware filtering of `### Deploy Patterns` sections; no longer needed since recipes now ship both dev and prod zerops.yaml setups with inline comments |
@@ -20,8 +20,7 @@ This branch replaces the **dual-layer knowledge model** (separate `runtimes/*.md
 
 ### What's preserved
 
-- `themes/*.md` (platform universals, services, import YAML docs) — unchanged, committed
-- `bases/*.md` (alpine, docker, nginx, static, ubuntu) — renamed from `runtimes/`, committed
+- `themes/*.md` (zcp's own rules) — committed
 - `runtimeRecipeHints` map — runtime→recipe matching for briefing hints
 - `runtimeNormalizer` — maps `php-nginx` → `php`, etc.
 - Mode adaptation headers (simplified, not removed)
@@ -33,7 +32,7 @@ This branch replaces the **dual-layer knowledge model** (separate `runtimes/*.md
 
 1. `recipes/{slug}-hello-world` — primary (e.g., `bun-hello-world` serves as the Bun runtime guide)
 2. `recipes/{slug}` — direct match
-3. `bases/{slug}` — infrastructure bases (alpine, docker, nginx, static, ubuntu)
+3. the docs pages in `runtimeGuideRefs` (`docs_refs.go`) — alpine, docker, nginx, static, ubuntu
 
 This means the **hello-world recipe for each runtime IS the runtime guide**. No separate file to maintain.
 
@@ -52,7 +51,7 @@ Currently only **Bun** has a `knowledge-base` fragment. The other 32 recipes hav
 
 In the old model, `GetRecipe("laravel")` would prepend the PHP runtime guide to the Laravel recipe content. This was wrong — Laravel has its own PHP configuration needs (Composer, Artisan, queue workers) that differ from a bare PHP hello-world. The runtime guide's generic advice created confusion.
 
-Now each recipe is **standalone**: `GetRecipe` prepends only platform constraints (extracted from `themes/model.md` "Platform Constraints" H2 section). Runtime-specific knowledge lives in the recipe's own `knowledge-base` fragment.
+Now each recipe is **standalone**: `GetRecipe` prepends only the platform rules (`GetUniversals`: the section "Shared values" of `themes/core.md` and "Mistakes that agents make often" of the docs page `agents/overview`). Runtime-specific knowledge lives in the recipe's own `knowledge-base` fragment.
 
 ## How It Works
 
@@ -96,7 +95,7 @@ The zerops.yaml file content is always derived from the integration-guide's YAML
 
 No local clones needed — push uses `gh` CLI to create branches and PRs directly via the GitHub API. The target repo is read from the frontmatter `repo:` field (written during pull from the API's `gitRepo`). Falls back to pattern matching (`{slug}-app`, `{slug}`) if no `repo:` in frontmatter.
 
-All synced files (`recipes/`, `docs/`) are **gitignored** — run `zcp sync pull` before build. Infrastructure bases (`bases/`) are committed.
+All synced files (`recipes/`, `docs/`) are **gitignored** — run `zcp sync pull` before build.
 
 ## Recipe File Format
 
@@ -157,7 +156,7 @@ crosses)
 |---|---|---|
 | **takeover-guide** | `## Take ownership` (recipe-level `extracts.takeover-guide`) | Guidance for the app owner once they take over the running app (maintenance, upgrades, ownership handoff) — conditional: the heading is emitted only when the extract is non-empty after trimming. Both `knowledge-base` and `integration-guide` extraction stop cleanly at this heading (fence-aware — a `## `-shaped line inside a fenced code block never counts as the boundary), so takeover guidance can never leak into an app-repo README PR. |
 
-Platform constraints are extracted from `themes/model.md` and prepended automatically. Recipes contain only what's **irreducible to the specific runtime/framework**. The `NoPlatformDuplication` lint flags violations.
+The platform rules are prepended automatically. Recipes contain only what's **irreducible to the specific runtime/framework**. The `NoPlatformDuplication` lint flags violations.
 
 Most recipes currently have `description` + integration guide (zerops.yaml). Knowledge-base sections (Base Image, Gotchas) come from the app README `knowledge-base` fragment — only Bun has this so far.
 
@@ -180,7 +179,7 @@ Recipe content provides **knowledge through commented examples**:
 - **Integration guide** teaches patterns: how to structure build vs run, where `BUN_INSTALL` goes, why `--frozen-lockfile`, how `initCommands` work with `zsc execOnce`, how dev and prod setups differ structurally. The inline comments are critical — they explain *why* each value was chosen, not just what it is.
 - **Knowledge-base** teaches runtime-specific gotchas that aren't visible in the YAML itself.
 
-The agent reads these patterns, then applies them to the user's specific situation using schema rules from `core.md` and actual env vars discovered during provision.
+The agent reads these patterns, then applies them to the user's specific situation using the rules of `scope="infrastructure"` and actual env vars discovered during provision.
 
 ## Go Consumption Layer
 
@@ -189,7 +188,7 @@ All access goes through the `Provider` interface (`engine.go`). Key methods:
 ### GetRecipe (briefing.go)
 
 `GetRecipe(name, mode)` returns the full recipe content with:
-1. **Platform constraints** prepended (from `themes/model.md` "Platform Constraints" H2) — always
+1. **Platform rules** prepended (`GetUniversals`) — always
 2. **Mode adaptation header** — concise single-line pointer to the right setup block:
    - `dev`/`standard`: "Use the `dev` setup block from the zerops.yaml below."
    - `simple`: "Use the `prod` setup block below, but override `deployFiles: [.]`."
@@ -204,9 +203,9 @@ Resolution chain: exact URI match → fuzzy match (prefix/substring/content) →
 1. **Live service stacks** — current deployed services with version checking
 2. **Runtime guide** — resolved via the 3-step fallback chain (see above)
 3. **Matching recipes hint** — links to relevant recipes for the runtime via `runtimeRecipeHints`
-4. **Service cards** — per-service docs from `themes/services.md`
-5. **Wiring patterns** — cross-service connection syntax
-6. **Decision hints** — relevant service selection decisions from `themes/operations.md`
+4. **Service cards** — the sections of the docs page `agents/managed-services`
+5. **How to connect** — the section of the same page
+6. **Decision hints** — relevant service selection decisions from the docs pages `agents/choose-*`
 7. **Version check** — live stack version validation
 
 ### Search (engine.go)
@@ -365,12 +364,12 @@ zcp sync pull recipes {slug}   # pull into ZCP knowledge
 The `go:embed` directive in `documents.go` embeds all knowledge at compile time:
 
 ```go
-//go:embed themes/*.md themes/*/*.md bases/*.md all:recipes all:docs all:playbooks
+//go:embed themes/*.md themes/*/*.md all:recipes all:docs all:playbooks
 ```
 
-- `themes/*.md` and `bases/*.md` — committed, always available
+- `themes/*.md` — committed, always available
 - `all:recipes`, `all:docs` — gitignored, must be pulled before build (the `all:` prefix includes directories even when empty, preventing build failures)
-- `knowledgeDirs` lists the walk order: `themes`, `bases`, `recipes`, `docs`, `playbooks`
+- `knowledgeDirs` lists the walk order: `themes`, `recipes`, `docs`, `playbooks`
 
 **Build prerequisite**: `zcp sync pull` (or `make sync`) before `go build`.
 
@@ -378,7 +377,6 @@ The `go:embed` directive in `documents.go` embeds all knowledge at compile time:
 
 - **33 recipes** pulled dynamically from Recipe API (all non-utility recipes)
 - **All recipe .md files are gitignored** — run `zcp sync pull recipes` before build
-- **Infrastructure bases** (alpine, docker, nginx, static, ubuntu) are in `internal/knowledge/bases/` (committed)
 - **Bun** is the only recipe with `knowledge-base` fragment — others have intro + integration guide only
 - **Slug remapping**: Strapi slug `"node-js-hello-world"` → local `"nodejs-hello-world"` (handled in `.sync.yaml` config; `cache-clear` resolves the reverse direction automatically)
 

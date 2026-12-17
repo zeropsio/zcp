@@ -146,8 +146,7 @@ The `setup:` name MUST be the generic role-contract value (`dev` /
 `zeropsSetup: dev`) and the slot mapping happens at the import-yaml
 layer (`zeropsSetup` per slot block + `--setup` on workspace deploy).
 A slot-named setup in the codebase yaml leaves every tier yaml's
-`zeropsSetup: prod` reference orphaned. See `themes/core.md` —
-"ALWAYS use generic `setup:` names".
+`zeropsSetup: prod` reference orphaned. See `themes/core.md`.
 
 **Naming convention** for the project-env constants:
 

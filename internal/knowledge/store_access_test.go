@@ -12,18 +12,19 @@ func testStoreWithCore(t *testing.T) *Store {
 	t.Helper()
 	docs := map[string]*Document{
 		"zerops://themes/core": {
-			URI:   "zerops://themes/core",
-			Title: "Zerops Core Reference",
-			Content: "# Zerops Core Reference\n\nConceptual model of how Zerops works.\n\n" +
-				"ALWAYS bind 0.0.0.0. NEVER use apt-get on Alpine.\n\n" +
-				"YAML schema reference.\n\n## zerops.yaml Schema\n\nStructure rules.\n\n" +
-				"## Schema Rules\n\nPorts 10-65435.\n\n" +
-				"## Build/Deploy Lifecycle\n\nBuild and Run are SEPARATE containers.",
+			URI:     "zerops://themes/core",
+			Title:   "Zerops YAML rules of zcp",
+			Content: "# Zerops YAML rules of zcp\n\nRules of zcp.\n\n## Shared values\n\nList each Shared value.\n\n## Services\n\nDev and stage.",
 		},
-		"zerops://themes/model": {
-			URI:     "zerops://themes/model",
-			Title:   "Zerops Platform Model",
-			Content: "# Zerops Platform Model\n\n## Container Universe\n\nFull Linux containers (Incus). Hierarchy: Project > Service > Container(s).\n\n## Networking\n\nL7 LB terminates SSL. Ports 10-65435.\n\n## Platform Constraints\n\nBind 0.0.0.0. deployFiles mandatory. No .env files. Cross-service: ${hostname_varname}.",
+		"zerops://docs/agents/configuration": {
+			URI:     "zerops://docs/agents/configuration",
+			Title:   "Agents > Configuration",
+			Content: "# Agents > Configuration\n\nBoth YAML files.",
+		},
+		"zerops://docs/agents/overview": {
+			URI:     "zerops://docs/agents/overview",
+			Title:   "Agents > Overview",
+			Content: "# Agents > Overview\n\n## Read the docs\n\nllms.txt\n\n## Mistakes that agents make often\n\nListening on localhost.",
 		},
 		"zerops://recipes/php-hello-world": {
 			URI:     "zerops://recipes/php-hello-world",
@@ -35,15 +36,11 @@ func testStoreWithCore(t *testing.T) *Store {
 			Title:   "Node.js Hello World on Zerops",
 			Content: "# Node.js Hello World on Zerops\n\nnode_modules in deployFiles. SSR patterns.\n\n### Build Procedure\nnode_modules in deployFiles. SSR patterns.",
 		},
-		"zerops://themes/services": {
-			URI:     "zerops://themes/services",
-			Title:   "Managed Service Reference",
-			Content: "## Wiring Syntax\n\nUse ${hostname_var} for cross-refs.\n\nenvSecrets for sensitive data.\n\n## Service Wiring Templates\n\nVARS = config, SECRETS = credentials.\n\n## PostgreSQL\n\nPort 5432. Env: hostname, password, connectionString.\n**Wiring**: DATABASE_URL:postgresql://${h_user}:${h_password}@{h}:5432\n\n## Valkey\n\nPort 6379. Connection: redis://cache:6379.\n**Wiring**: REDIS_URL:redis://cache:6379",
-		},
-		"zerops://themes/operations": {
-			URI:     "zerops://themes/operations",
-			Title:   "Zerops Operations & Production",
-			Content: "# Zerops Operations & Production\n\n## Networking\n\nVXLAN private network.\n\n## Production Checklist\n\nHA mode, backups, scaling.",
+		"zerops://docs/agents/managed-services": {
+			URI:   "zerops://docs/agents/managed-services",
+			Title: "Agents > Managed Services",
+			Content: "# Agents > Managed Services\n\n## How to connect\n\nUse ${hostname_var} for cross-refs.\n\n" +
+				"## PostgreSQL\n\nPort 5432. DATABASE_URL.\n\n## Valkey\n\nPort 6379. REDIS_URL.",
 		},
 		"zerops://docs/agents/choose-database": {
 			URI:         "zerops://docs/agents/choose-database",
@@ -104,23 +101,9 @@ func TestStore_GetCore_Success(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if !strings.Contains(content, "Conceptual model") {
-		t.Error("expected platform model content")
-	}
-	if !strings.Contains(content, "ALWAYS") {
-		t.Error("expected ALWAYS rules")
-	}
-	if !strings.Contains(content, "NEVER") {
-		t.Error("expected NEVER rules")
-	}
-	if !strings.Contains(content, "YAML schema reference") {
-		t.Error("expected grammar content")
-	}
-	if !strings.Contains(content, "## Schema Rules") {
-		t.Error("expected section headers")
-	}
-	if !strings.Contains(content, "Build/Deploy Lifecycle") {
-		t.Error("expected lifecycle section")
+	rules, docs := strings.Index(content, "Rules of zcp"), strings.Index(content, "Both YAML files")
+	if rules < 0 || docs < rules {
+		t.Errorf("content = %q, want zcp's rules and then the configuration page", content)
 	}
 }
 
@@ -145,14 +128,12 @@ func TestStore_GetUniversals_Success(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if !strings.Contains(content, "Platform Constraints") {
-		t.Error("expected universals title")
+	shared, mistakes := strings.Index(content, "List each Shared value"), strings.Index(content, "Listening on localhost")
+	if shared < 0 || mistakes < shared {
+		t.Errorf("content = %q, want zcp's rule on Shared values and then the mistakes", content)
 	}
-	if !strings.Contains(content, "0.0.0.0") {
-		t.Error("expected bind address rule")
-	}
-	if !strings.Contains(content, "deployFiles") {
-		t.Error("expected deployFiles rule")
+	if strings.Contains(content, "Dev and stage") || strings.Contains(content, "llms.txt") {
+		t.Errorf("content = %q, want only these two sections", content)
 	}
 }
 
@@ -214,7 +195,7 @@ func TestStore_GetRecipe_PrependsUniversals(t *testing.T) {
 	}
 
 	// Should contain universals before recipe content
-	if !strings.Contains(recipe, "Platform Constraints") {
+	if !strings.Contains(recipe, "Platform rules") {
 		t.Error("recipe should be prepended with universals")
 	}
 	if !strings.Contains(recipe, "maxContainers: 1") {
@@ -222,7 +203,7 @@ func TestStore_GetRecipe_PrependsUniversals(t *testing.T) {
 	}
 
 	// Universals should appear before recipe content
-	uIdx := strings.Index(recipe, "Platform Constraints")
+	uIdx := strings.Index(recipe, "Platform rules")
 	rIdx := strings.Index(recipe, "maxContainers: 1")
 	if uIdx >= rIdx {
 		t.Error("universals should appear before recipe content")
@@ -506,7 +487,7 @@ func TestStore_GetRecipe_PrependsUniversalsOnly(t *testing.T) {
 	}
 
 	// Should contain universals
-	if !strings.Contains(recipe, "Platform Constraints") {
+	if !strings.Contains(recipe, "Platform rules") {
 		t.Error("recipe should be prepended with universals")
 	}
 	// Should NOT contain runtime guide — framework recipes are standalone
@@ -518,7 +499,7 @@ func TestStore_GetRecipe_PrependsUniversalsOnly(t *testing.T) {
 		t.Error("recipe should contain original content")
 	}
 	// Order: universals -> recipe content
-	uIdx := strings.Index(recipe, "Platform Constraints")
+	uIdx := strings.Index(recipe, "Platform rules")
 	cIdx := strings.Index(recipe, "Multi-base build")
 	if uIdx >= cIdx {
 		t.Error("universals should appear before recipe content")

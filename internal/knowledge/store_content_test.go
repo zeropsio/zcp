@@ -6,121 +6,6 @@ import (
 	"testing"
 )
 
-func TestCore_H2Sections_ContainsImportYamlSchema(t *testing.T) {
-	t.Parallel()
-	store, err := GetEmbeddedStore()
-	if err != nil {
-		t.Fatalf("GetEmbeddedStore: %v", err)
-	}
-	doc, err := store.Get("zerops://themes/core")
-	if err != nil {
-		t.Fatalf("Get core: %v", err)
-	}
-	sections := doc.H2Sections()
-	if _, ok := sections["import.yaml Schema"]; !ok {
-		t.Error("core.md missing H2 section 'import.yaml Schema'")
-	}
-}
-
-func TestCore_H2Sections_ContainsZeropsYamlSchema(t *testing.T) {
-	t.Parallel()
-	store, err := GetEmbeddedStore()
-	if err != nil {
-		t.Fatalf("GetEmbeddedStore: %v", err)
-	}
-	doc, err := store.Get("zerops://themes/core")
-	if err != nil {
-		t.Fatalf("Get core: %v", err)
-	}
-	sections := doc.H2Sections()
-	if _, ok := sections["zerops.yaml Schema"]; !ok {
-		t.Error("core.md missing H2 section 'zerops.yaml Schema'")
-	}
-}
-
-func TestCore_H2Sections_ContainsSchemaAndExamples(t *testing.T) {
-	t.Parallel()
-	store, err := GetEmbeddedStore()
-	if err != nil {
-		t.Fatalf("GetEmbeddedStore: %v", err)
-	}
-	doc, err := store.Get("zerops://themes/core")
-	if err != nil {
-		t.Fatalf("Get core: %v", err)
-	}
-	sections := doc.H2Sections()
-	// After the reshuffle the single "Rules & Pitfalls" / "Schema Rules" H2s
-	// were split into three lifecycle-phase blocks: Provision Rules, Generate
-	// Rules, Runtime Rules. Provision and Generate are injected per-step; each
-	// carries only the rules the agent needs at that moment.
-	for _, name := range []string{"import.yaml Schema", "zerops.yaml Schema", "Provision Rules", "Generate Rules", "Runtime Rules"} {
-		if _, ok := sections[name]; !ok {
-			t.Errorf("core.md missing H2 section %q", name)
-		}
-	}
-}
-
-func TestCore_H2Sections_ContainsLifecycleRules(t *testing.T) {
-	t.Parallel()
-	store, err := GetEmbeddedStore()
-	if err != nil {
-		t.Fatalf("GetEmbeddedStore: %v", err)
-	}
-	doc, err := store.Get("zerops://themes/core")
-	if err != nil {
-		t.Fatalf("Get core: %v", err)
-	}
-	sections := doc.H2Sections()
-	for _, name := range []string{"Provision Rules", "Generate Rules", "Runtime Rules"} {
-		if _, ok := sections[name]; !ok {
-			t.Errorf("core.md missing H2 section %q", name)
-		}
-	}
-}
-
-func TestCore_ImportYamlSchema_ContainsPreprocessorFunctions(t *testing.T) {
-	t.Parallel()
-	store, err := GetEmbeddedStore()
-	if err != nil {
-		t.Fatalf("GetEmbeddedStore: %v", err)
-	}
-	doc, err := store.Get("zerops://themes/core")
-	if err != nil {
-		t.Fatalf("Get core: %v", err)
-	}
-	sections := doc.H2Sections()
-	importSchema, ok := sections["import.yaml Schema"]
-	if !ok {
-		t.Fatal("core.md missing H2 section 'import.yaml Schema'")
-	}
-	if !strings.Contains(importSchema, "Preprocessor Functions") {
-		t.Error("'import.yaml Schema' section should contain 'Preprocessor Functions' as H3 subsection")
-	}
-}
-
-func TestCore_GenerateRules_ContainsDeployFilesAndTilde(t *testing.T) {
-	t.Parallel()
-	store, err := GetEmbeddedStore()
-	if err != nil {
-		t.Fatalf("GetEmbeddedStore: %v", err)
-	}
-	doc, err := store.Get("zerops://themes/core")
-	if err != nil {
-		t.Fatalf("Get core: %v", err)
-	}
-	sections := doc.H2Sections()
-	// Deploy Semantics (tilde syntax, deployFiles invariant) is injected at
-	// Generate after the reshuffle — generate writes zerops.yaml and needs
-	// the rule in context there, not at provision.
-	rules, ok := sections["Generate Rules"]
-	if !ok {
-		t.Fatal("core.md missing H2 section 'Generate Rules'")
-	}
-	if !strings.Contains(rules, "deployFiles") {
-		t.Error("'Generate Rules' should mention 'deployFiles'")
-	}
-}
-
 // TestThemes_DeployUpload_FactsPresent pins what the deploy-upload theme
 // teaches (docs/spec-workflows.md §8 DM-9): what a zcli push carries, that
 // .deployignore, deployFiles and --workspace-state do not shrink it, what
@@ -157,7 +42,7 @@ func TestThemes_DeployUpload_FactsPresent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Get core: %v", err)
 	}
-	if !strings.Contains(core.H2Sections()["Generate Rules"], `zerops_knowledge uri="zerops://themes/deploy-upload"`) {
+	if !strings.Contains(core.Content, `zerops_knowledge uri="zerops://themes/deploy-upload"`) {
 		t.Error("core's deploy semantics do not point at the deploy-upload theme")
 	}
 }
@@ -190,30 +75,6 @@ func TestSearch_DeployUpload_FindsTheTheme(t *testing.T) {
 	}
 }
 
-// TestCore_ZscInstall_NeedsSudo: the core reference writes the runtime-side
-// `zsc install` the way run.prepareCommands accepts it — under sudo, since
-// the runtime container runs as the zerops user (without it the deploy ends
-// PREPARING_RUNTIME_FAILED).
-func TestCore_ZscInstall_NeedsSudo(t *testing.T) {
-	t.Parallel()
-	store, err := GetEmbeddedStore()
-	if err != nil {
-		t.Fatalf("GetEmbeddedStore: %v", err)
-	}
-	doc, err := store.Get("zerops://themes/core")
-	if err != nil {
-		t.Fatalf("Get core: %v", err)
-	}
-	for line := range strings.SplitSeq(doc.Content, "\n") {
-		if strings.Contains(line, "zsc install") && !strings.Contains(line, "sudo zsc install") {
-			t.Errorf("core reference names `zsc install` without sudo: %q", line)
-		}
-	}
-	if !strings.Contains(doc.Content, "sudo zsc install") {
-		t.Error("core reference never shows `sudo zsc install`")
-	}
-}
-
 func TestRuntimeNormalizer_AllMapped_GuideResolvable(t *testing.T) {
 	t.Parallel()
 	store, err := GetEmbeddedStore()
@@ -227,66 +88,6 @@ func TestRuntimeNormalizer_AllMapped_GuideResolvable(t *testing.T) {
 			guide := store.getRuntimeGuide(slug)
 			if guide == "" {
 				t.Skipf("runtime normalizer maps %q -> %q but no guide resolvable (recipe may not exist in API yet)", base, slug)
-			}
-		})
-	}
-}
-
-func TestServices_H2Sections_ContainsWiringSyntax(t *testing.T) {
-	t.Parallel()
-	store, err := GetEmbeddedStore()
-	if err != nil {
-		t.Fatalf("GetEmbeddedStore: %v", err)
-	}
-	doc, err := store.Get("zerops://themes/services")
-	if err != nil {
-		t.Fatalf("Get services: %v", err)
-	}
-	sections := doc.H2Sections()
-	if _, ok := sections["Wiring Syntax"]; !ok {
-		t.Error("services.md missing H2 section 'Wiring Syntax'")
-	}
-}
-
-func TestServices_H2Sections_ContainsAllNormalizedServices(t *testing.T) {
-	t.Parallel()
-	store, err := GetEmbeddedStore()
-	if err != nil {
-		t.Fatalf("GetEmbeddedStore: %v", err)
-	}
-	doc, err := store.Get("zerops://themes/services")
-	if err != nil {
-		t.Fatalf("Get services: %v", err)
-	}
-	sections := doc.H2Sections()
-
-	for base, normalized := range serviceNormalizer {
-		t.Run(base, func(t *testing.T) {
-			t.Parallel()
-			if _, ok := sections[normalized]; !ok {
-				t.Errorf("services.md missing H2 section %q (mapped from %q)", normalized, base)
-			}
-		})
-	}
-}
-
-func TestDecisionFiles_Accessible(t *testing.T) {
-	t.Parallel()
-	store, err := GetEmbeddedStore()
-	if err != nil {
-		t.Fatalf("GetEmbeddedStore: %v", err)
-	}
-
-	for name, uri := range decisionFileMap {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			doc, err := store.Get(uri)
-			if err != nil {
-				t.Errorf("decision file %q (%s) not found: %v", name, uri, err)
-				return
-			}
-			if doc.Description == "" {
-				t.Errorf("decision file %q missing description", name)
 			}
 		})
 	}

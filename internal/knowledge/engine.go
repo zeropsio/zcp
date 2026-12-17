@@ -25,8 +25,6 @@ type Provider interface {
 	Get(uri string) (*Document, error)
 	Search(query string, limit int) []SearchResult
 	GetCore() (string, error)
-	GetUniversals() (string, error)
-	GetModel() (string, error)
 	GetBriefing(runtime string, services []string, mode topology.Mode, schemas *schema.Schemas) (string, error)
 	GetRecipe(name string, mode topology.Mode) (string, error)
 	ListRecipes() []string
@@ -66,6 +64,12 @@ func NewStore(docs map[string]*Document) (*Store, error) {
 func (s *Store) all() map[string]*Document {
 	return *s.docs.Load()
 }
+
+const (
+	coreThemeURI = "zerops://themes/core"
+	// sharedValuesHeading is the core theme section that GetUniversals puts before every recipe.
+	sharedValuesHeading = "Shared values"
+)
 
 // queryAliases maps common alternative terms to their Zerops equivalents.
 var queryAliases = map[string]string{
@@ -187,36 +191,37 @@ func (s *Store) Get(uri string) (*Document, error) {
 	return doc, nil
 }
 
-// GetCore returns the full themes/core.md content (merged platform + rules + grammar).
+// GetCore returns zcp's own YAML rules, followed by the configuration page of the docs.
+// The rules come first because they name where zcp differs from the docs.
 func (s *Store) GetCore() (string, error) {
-	doc, err := s.Get("zerops://themes/core")
-	if err != nil {
-		return "", fmt.Errorf("core reference not found: %w", err)
+	docs := s.all()
+	core, ok := docs[coreThemeURI]
+	if !ok {
+		return "", fmt.Errorf("document not found: %s", coreThemeURI)
 	}
-	return doc.Content, nil
+	configuration, err := docsText(docs, configurationRef)
+	if err != nil {
+		return "", fmt.Errorf("core reference: %w", err)
+	}
+	return core.Content + "\n\n---\n\n" + configuration, nil
 }
 
-// GetUniversals returns the "Platform Constraints" section from model.md.
-// These are the hard rules prepended to every recipe response.
+// GetUniversals returns the rules that precede every recipe: zcp's exception for Shared values, then the common mistakes from the docs.
 func (s *Store) GetUniversals() (string, error) {
-	doc, err := s.Get("zerops://themes/model")
+	docs := s.all()
+	core, ok := docs[coreThemeURI]
+	if !ok {
+		return "", fmt.Errorf("document not found: %s", coreThemeURI)
+	}
+	shared, ok := core.H2Sections()[sharedValuesHeading]
+	if !ok {
+		return "", fmt.Errorf("%s has no section %q", coreThemeURI, sharedValuesHeading)
+	}
+	mistakes, err := docsText(docs, mistakesRef)
 	if err != nil {
-		return "", fmt.Errorf("platform model not found: %w", err)
+		return "", fmt.Errorf("platform rules: %w", err)
 	}
-	sections := doc.H2Sections()
-	if constraints, ok := sections["Platform Constraints"]; ok {
-		return "# Platform Constraints\n\n" + constraints, nil
-	}
-	return "", fmt.Errorf("platform constraints section not found in model.md")
-}
-
-// GetModel returns the platform model content (Container Universe, Lifecycle, Networking, etc.).
-func (s *Store) GetModel() (string, error) {
-	doc, err := s.Get("zerops://themes/model")
-	if err != nil {
-		return "", fmt.Errorf("platform model not found: %w", err)
-	}
-	return doc.Content, nil
+	return "## Platform rules\n\n### " + sharedValuesHeading + "\n\n" + shared + "\n\n" + mistakes, nil
 }
 
 // runtimeRecipeHints maps runtime slugs to recipe name prefixes/matches.

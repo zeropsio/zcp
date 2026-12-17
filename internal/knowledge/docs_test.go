@@ -249,3 +249,61 @@ func TestRefreshDocs_DRRefuse_BadBundleKeepsTheSnapshot(t *testing.T) {
 		})
 	}
 }
+
+// witness: internal/knowledge/docs_refresh.go | next[uri] = kept → _ = kept
+func TestRefreshDocs_DRKeep_APageWithoutAnAnswersSectionStaysFromTheSnapshot(t *testing.T) {
+	t.Parallel()
+	cards := func(body, postgres string) DocsEntry {
+		var b strings.Builder
+		for _, ref := range docsInAnswers() {
+			if ref.page != "agents/managed-services" {
+				continue
+			}
+			heading := ref.sections[0]
+			if heading == "PostgreSQL" {
+				heading = postgres
+			}
+			b.WriteString("## " + heading + "\n\n" + body + "\n\n")
+		}
+		return DocsEntry{Path: "agents/managed-services", Title: "Agents > Managed Services", Body: b.String()}
+	}
+	tests := []struct {
+		name  string
+		newer []DocsEntry
+		want  string
+	}{
+		{"every section", []DocsEntry{cards("New card.", "PostgreSQL")}, "New card."},
+		{"renamed section", []DocsEntry{cards("New card.", "Postgres")}, "Old card."},
+		{"page removed", []DocsEntry{{Path: "help/new", Title: "Help > New", Body: "New."}}, "Old card."},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			newer := append([]DocsEntry{{Path: "help/faq", Title: "Help > Faq", Body: "New answers."}}, tt.newer...)
+			srv := newDocsSite(testBundle(newer...)).serve(t)
+			store := snapshotStore(t, cards("Old card.", "PostgreSQL"), DocsEntry{Path: "help/faq", Title: "Help > Faq", Body: "Old answers."})
+
+			replaced, err := store.RefreshDocs(context.Background(), refreshConfig(srv, ""), "old-hash")
+			if err != nil || !replaced {
+				t.Fatalf("RefreshDocs = %v, %v; want the newer bundle", replaced, err)
+			}
+			if card, err := docsText(store.all(), serviceCardRef("PostgreSQL")); err != nil || !strings.Contains(card, tt.want) {
+				t.Errorf("card = %q, %v; want %q", card, err, tt.want)
+			}
+			if doc, err := store.Get(DocsURI("help/faq")); err != nil || !strings.Contains(doc.Content, "New answers.") {
+				t.Errorf("help/faq = %v, %v; want the newer page", doc, err)
+			}
+		})
+	}
+}
+
+// witness: internal/knowledge/sections.go | "postgresql": "PostgreSQL", → "postgresql": "Postgres",
+func TestDocsInAnswers_DRSnapshot_TheSnapshotHasEveryPageAndSection(t *testing.T) {
+	t.Parallel()
+	docs := loadFromEmbedded()
+	for _, ref := range docsInAnswers() {
+		if _, err := docsText(docs, ref); err != nil {
+			t.Error(err)
+		}
+	}
+}

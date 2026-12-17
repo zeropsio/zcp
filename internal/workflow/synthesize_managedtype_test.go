@@ -10,7 +10,7 @@ import (
 // env cheatsheet fires ONLY when its dep type is in the project. The SQL
 // cheatsheet is the sole remaining one — the rare-type cheatsheets
 // (clickhouse-kafka / storage / search) were deleted as fully redundant with
-// the canonical themes/services.md catalog. A postgres project gets the SQL
+// the docs page agents/managed-services. A postgres project gets the SQL
 // cheatsheet; a kafka-only or managed-dep-free project does NOT.
 func TestManagedTypeAxis_GatesEnvCheatsheets(t *testing.T) {
 	t.Parallel()

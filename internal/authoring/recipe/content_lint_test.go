@@ -282,8 +282,8 @@ func TestNoBriefAtomTeachesSameKeyShadow(t *testing.T) {
 // a yaml fenced block, assert `<name>` is in the union of
 // `RoleContract.ZeropsSetupDev` / `ZeropsSetupProd` across all roles
 // (`dev` / `prod`). Slot-named setups (`appdev` / `apistage` /
-// `workerdev`) drift from `themes/core.md`'s "ALWAYS use generic
-// `setup:` names" rule and leave tier import.yamls' `zeropsSetup: prod`
+// `workerdev`) drift from the generic-setup-names rule of
+// `themes/core.md` and leave tier import.yamls' `zeropsSetup: prod`
 // references orphaned. Pin the rule across the whole content tree.
 func TestAtomSetupNamesMatchRoleContract(t *testing.T) {
 	t.Parallel()
@@ -342,7 +342,7 @@ func TestAtomSetupNamesMatchRoleContract(t *testing.T) {
 				}
 				name := m[1]
 				if !allowed[name] {
-					t.Errorf("%s:%d uses non-generic setup name %q in yaml block; allowed: %v (themes/core.md `ALWAYS use generic setup: names`)", p, i+1, name, sortedAllowedSetups(allowed))
+					t.Errorf("%s:%d uses non-generic setup name %q in yaml block; allowed: %v (themes/core.md, generic setup names)", p, i+1, name, sortedAllowedSetups(allowed))
 				}
 			}
 			return nil

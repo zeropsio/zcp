@@ -18,7 +18,7 @@ function fixture(t) {
   const workspace = join(root, 'workspace');
   const knowledge = join(workspace, 'internal/knowledge');
   mkdirSync(corpus);
-  for (const dir of ['themes', 'bases', 'recipes', 'docs', 'playbooks']) {
+  for (const dir of ['themes', 'recipes', 'docs', 'playbooks']) {
     mkdirSync(join(source, dir), { recursive: true });
     mkdirSync(join(knowledge, dir), { recursive: true });
   }

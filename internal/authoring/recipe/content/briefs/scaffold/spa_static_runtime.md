@@ -45,8 +45,7 @@ The `setup:` name is the generic role-contract value (`prod` for the
 production-shape block, `dev` for the dev-pair block) — NOT the slot
 hostname (`appstage` / `appdev`). Slot mapping happens at the
 import-yaml layer via `zeropsSetup`; the codebase yaml setup names
-must match what every tier import.yaml references. See `themes/core.md`
-— "ALWAYS use generic `setup:` names".
+must match what every tier import.yaml references. See `themes/core.md`.
 
 Why this is the right shape:
 

@@ -1,6 +1,7 @@
 package knowledge
 
 import (
+	"fmt"
 	"sort"
 	"strings"
 
@@ -110,7 +111,7 @@ func autoPromoteRuntime(services []string) (string, []string) {
 	return "", services
 }
 
-// serviceNormalizer maps MCP service types to services.md section names.
+// serviceNormalizer maps MCP service types to the section of the docs page agents/managed-services.
 var serviceNormalizer = map[string]string{
 	"postgresql": "PostgreSQL",
 	"mariadb":    "MariaDB",
@@ -143,7 +144,7 @@ var serviceNormalizer = map[string]string{
 }
 
 // ServiceNormalizerKeys returns the MCP service-type base names that have a
-// services.md section card, sorted for deterministic iteration. serviceNormalizer
+// service card, sorted for deterministic iteration. serviceNormalizer
 // is the single owner of "which managed-service types present a provisioning
 // card"; tests that assert per-type knowledge coverage MUST derive their type
 // list from this accessor rather than hand-copying the keys, so dropping a type
@@ -187,49 +188,35 @@ func normalizeServiceName(service string) string {
 
 // --- Section extraction helpers for GetBriefing layers ---
 
-// getRuntimeGuide returns the full content of a per-runtime guide document.
-// Resolution order: recipes/{slug}-hello-world → recipes/{slug} → bases/{slug}.
+// getRuntimeGuide returns the guide of a runtime: its hello-world recipe, the recipe of the same name, or docs pages.
 func (s *Store) getRuntimeGuide(slug string) string {
-	// Hello-world recipe (primary format for language runtimes)
 	if doc, err := s.Get("zerops://recipes/" + slug + "-hello-world"); err == nil {
 		return doc.Content
 	}
-	// Direct recipe match
 	if doc, err := s.Get("zerops://recipes/" + slug); err == nil {
 		return doc.Content
 	}
-	// Infrastructure base guide (alpine, docker, nginx, static, ubuntu)
-	if doc, err := s.Get("zerops://bases/" + slug); err == nil {
-		return doc.Content
+	ref, ok := runtimeGuideRefs[slug]
+	if !ok {
+		return ""
 	}
-	return ""
-}
-
-// getServiceCard returns the section content for a normalized service name from services.md.
-func (s *Store) getServiceCard(normalizedName string) string {
-	doc, err := s.Get("zerops://themes/services")
+	guide, err := docsText(s.all(), ref)
 	if err != nil {
 		return ""
 	}
-	return doc.H2Sections()[normalizedName]
-}
-
-// getWiringSyntax returns the "Wiring Syntax" section from services.md.
-func (s *Store) getWiringSyntax() string {
-	doc, err := s.Get("zerops://themes/services")
-	if err != nil {
-		return ""
+	if len(ref.sections) > 0 {
+		guide += fmt.Sprintf("\n\nThe whole page: `zerops_knowledge uri=%q`", DocsURI(ref.page))
 	}
-	return doc.H2Sections()["Wiring Syntax"]
+	return guide
 }
 
-// decisionFileMap maps decision display names to the docs pages for AI agents.
+// decisionFileMap maps decision display names to the paths of the docs pages for AI agents.
 var decisionFileMap = map[string]string{
-	"Choose Database":     "zerops://docs/agents/choose-database",
-	"Choose Cache":        "zerops://docs/agents/choose-cache",
-	"Choose Queue":        "zerops://docs/agents/choose-queue",
-	"Choose Search":       "zerops://docs/agents/choose-search",
-	"Choose Runtime Base": "zerops://docs/agents/choose-runtime-base",
+	"Choose Database":     "agents/choose-database",
+	"Choose Cache":        "agents/choose-cache",
+	"Choose Queue":        "agents/choose-queue",
+	"Choose Search":       "agents/choose-search",
+	"Choose Runtime Base": "agents/choose-runtime-base",
 }
 
 // decisionSectionMap maps service base names to decision names.
@@ -289,7 +276,6 @@ func parseH3Sections(content string) map[string]string {
 }
 
 // getRelevantDecisions returns compact decision hints based on the runtime and services.
-// Reads the decision pages of the docs (not operations.md).
 func (s *Store) getRelevantDecisions(runtime string, services []string) string {
 	var hints []string
 
@@ -321,11 +307,11 @@ func (s *Store) getRelevantDecisions(runtime string, services []string) string {
 
 // getDecisionSummary loads a decision file and returns its Description (first paragraph).
 func (s *Store) getDecisionSummary(decisionName string) string {
-	uri, ok := decisionFileMap[decisionName]
+	page, ok := decisionFileMap[decisionName]
 	if !ok {
 		return ""
 	}
-	doc, err := s.Get(uri)
+	doc, err := s.Get(DocsURI(page))
 	if err != nil {
 		return ""
 	}

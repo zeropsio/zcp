@@ -25,11 +25,13 @@ import (
 var guideKnowledgeSources = map[string][]string{
 	"env-var-model": {
 		"zerops://docs/features/env-variables",
+		"zerops://docs/agents/configuration",
 		"zerops://themes/core",
 	},
 	"init-commands": {
-		"zerops://themes/core",
-		"zerops://themes/model",
+		"zerops://docs/agents/configuration",
+		"zerops://docs/zerops-yaml/specification",
+		"zerops://docs/references/zsc",
 	},
 	"rolling-deploys": {
 		"zerops://docs/features/scaling",

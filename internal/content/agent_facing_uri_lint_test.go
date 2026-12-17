@@ -26,7 +26,6 @@ var bareZeropsURIRe = regexp.MustCompile("`zerops://")
 // git-tracked files only (gitTrackedFiles), and the docs repository owns their text.
 var agentFacingMarkdownDirs = []string{
 	"internal/knowledge/themes/",
-	"internal/knowledge/bases/",
 	"internal/content/atoms/",
 	"internal/content/examples/",
 	"internal/content/templates/",

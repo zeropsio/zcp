@@ -25,8 +25,8 @@ func TestStore_GetBriefing_RealDocs(t *testing.T) {
 	if !strings.Contains(briefing, "PostgreSQL") {
 		t.Error("briefing missing PostgreSQL service card")
 	}
-	if !strings.Contains(briefing, "Wiring") {
-		t.Error("briefing missing wiring section")
+	if !strings.Contains(briefing, "### How to connect") {
+		t.Error("briefing missing the section on connecting")
 	}
 }
 
@@ -95,8 +95,8 @@ func TestStore_GetRecipe_BunHelloWorld(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetRecipe(bun-hello-world): %v", err)
 	}
-	if !strings.Contains(content, "0.0.0.0") {
-		t.Error("bun-hello-world recipe missing 0.0.0.0 binding rule")
+	if !strings.Contains(content, "Listening on `localhost`") {
+		t.Error("bun-hello-world recipe missing the rule on the listen address")
 	}
 	if !strings.Contains(content, "zerops.yaml") {
 		t.Error("bun-hello-world recipe missing zerops.yaml example")
@@ -226,31 +226,13 @@ func TestStore_GetBriefing_AutoPromotesRuntimeFromServices(t *testing.T) {
 	}
 }
 
-func TestBriefing_PostgreSQLNoDuplicateWiring(t *testing.T) {
-	store := newTestStore(t)
-	briefing, err := store.GetBriefing("", []string{"postgresql@16"}, "", nil)
-	if err != nil {
-		t.Fatalf("GetBriefing: %v", err)
-	}
-	// PostgreSQL content should appear in the service card section only,
-	// not duplicated in a separate "### Wiring: PostgreSQL" section.
-	// Wiring was merged into service cards in services.md.
-	if strings.Contains(briefing, "### Wiring: PostgreSQL") {
-		t.Error("briefing should NOT contain separate '### Wiring: PostgreSQL' section (wiring merged into service cards)")
-	}
-	// The service card should still be present.
-	if !strings.Contains(briefing, "### PostgreSQL") {
-		t.Error("briefing missing PostgreSQL service card")
-	}
-}
-
 func TestBriefing_NginxRuntime(t *testing.T) {
 	store := newTestStore(t)
 	briefing, err := store.GetBriefing("nginx@1.26", nil, "", nil)
 	if err != nil {
 		t.Fatalf("GetBriefing: %v", err)
 	}
-	if !strings.Contains(briefing, "Nginx on Zerops") {
+	if !strings.Contains(briefing, "Default Nginx configuration") {
 		t.Error("briefing missing Nginx runtime guide")
 	}
 }
@@ -263,14 +245,12 @@ func TestBriefing_ValkeyAuthRequired(t *testing.T) {
 	}
 	// Valkey REQUIRES auth on Zerops — live-verified: the platform exposes a
 	// `password` env key and an unauthenticated connection fails with
-	// `NOAUTH Authentication required`. The card must NOT claim no-auth, and it
-	// must reference ${cache_password} so the agent wires credentials (the prior
-	// "No authentication" guidance cost an eval agent a full deploy cycle).
+	// `NOAUTH Authentication required`. The card must say so.
 	if strings.Contains(briefing, "No authentication") {
 		t.Error("Valkey card must NOT claim 'No authentication' — auth is required on Zerops")
 	}
-	if !strings.Contains(briefing, "cache_password") {
-		t.Error("Valkey card should reference ${cache_password} (auth required)")
+	if !strings.Contains(briefing, "The password is required") {
+		t.Error("Valkey card should say that the password is required")
 	}
 }
 

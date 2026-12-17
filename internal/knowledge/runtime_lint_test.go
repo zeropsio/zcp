@@ -3,7 +3,7 @@ package knowledge
 // Tests for: runtime guide structural integrity.
 //
 // Validates every runtime slug in runtimeNormalizer maps to a resolvable guide
-// (recipes/{slug}-hello-world, recipes/{slug}, or bases/{slug}) with required structure.
+// (recipes/{slug}-hello-world, recipes/{slug}, or runtimeGuideRefs) with required structure.
 //
 // Run: go test ./internal/knowledge/ -run TestRuntimeLint -v
 
@@ -41,7 +41,7 @@ func TestRuntimeLint(t *testing.T) {
 				doc = d
 			} else if d, err := store.Get("zerops://recipes/" + slug); err == nil {
 				doc = d
-			} else if d, err := store.Get("zerops://bases/" + slug); err == nil {
+			} else if d, err := store.Get(DocsURI(runtimeGuideRefs[slug].page)); err == nil {
 				doc = d
 			} else {
 				t.Fatalf("could not load document for %q", slug)

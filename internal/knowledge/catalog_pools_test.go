@@ -438,9 +438,6 @@ func TestThemes_PoolsAndBox_BoxFromTheApp_FactsPresent(t *testing.T) {
 	}
 }
 
-// poolsAndBoxTheme is the pools-and-box theme: pools and the Box are their
-// own theme, so a services fetch — which every managed-service question makes
-// — never carries their mechanics, nor a Box pointer the services card.
 func poolsAndBoxTheme(t *testing.T, store *Store) *Document {
 	t.Helper()
 	doc, err := store.Get("zerops://themes/pools-and-box")
@@ -461,8 +458,7 @@ func poolsAndBoxSection(t *testing.T, store *Store, heading string) string {
 }
 
 // TestThemes_PoolsAndBox_OwnTheme: pools and the Box are a theme of their own,
-// one section per subject; the services theme — the managed services' cards —
-// carries none of them.
+// one section per subject.
 func TestThemes_PoolsAndBox_OwnTheme(t *testing.T) {
 	t.Parallel()
 	store, err := GetEmbeddedStore()
@@ -471,14 +467,5 @@ func TestThemes_PoolsAndBox_OwnTheme(t *testing.T) {
 	}
 	for _, heading := range []string{"Swarm pool", "A part's dev pool", "Zerops Box", "Running code the app's users send", "Untrusted code"} {
 		poolsAndBoxSection(t, store, heading)
-	}
-	services, err := store.Get("zerops://themes/services")
-	if err != nil {
-		t.Fatalf("Get services: %v", err)
-	}
-	for _, gone := range []string{"## Pools and Box", "### Swarm pool", "### A part's dev pool", "### Zerops Box", "### Running code the app's users send", "### Untrusted code"} {
-		if strings.Contains(services.Content, gone) {
-			t.Errorf("the services theme still carries %q", gone)
-		}
 	}
 }

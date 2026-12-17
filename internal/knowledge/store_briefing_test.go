@@ -141,12 +141,12 @@ func TestStore_GetBriefing_UnknownService(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Should contain wiring syntax (services were requested) but no core
+	// Should contain how to connect (services were requested) but no core
 	if strings.Contains(briefing, "Zerops Core Reference") {
 		t.Error("briefing should not contain core reference")
 	}
 	if !strings.Contains(briefing, "${hostname_var}") {
-		t.Error("briefing should contain wiring syntax when services provided")
+		t.Error("briefing should say how to connect when services provided")
 	}
 }
 
@@ -186,12 +186,8 @@ func TestStore_GetBriefing_WiringIncluded(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if !strings.Contains(briefing, "Wiring Patterns") {
-		t.Error("briefing with services should include wiring patterns")
-	}
-	// Per-service wiring is in service cards, not a separate section.
-	if strings.Contains(briefing, "Wiring: PostgreSQL") {
-		t.Error("briefing should NOT have separate per-service wiring section (merged into service cards)")
+	if !strings.Contains(briefing, "### How to connect") {
+		t.Error("briefing with services should say how to connect")
 	}
 }
 
@@ -204,8 +200,8 @@ func TestStore_GetBriefing_NoWiringWithoutServices(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if strings.Contains(briefing, "Wiring Patterns") {
-		t.Error("briefing without services should NOT include wiring patterns")
+	if strings.Contains(briefing, "How to connect") {
+		t.Error("briefing without services should NOT say how to connect")
 	}
 }
 

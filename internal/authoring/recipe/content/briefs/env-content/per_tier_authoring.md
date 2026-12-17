@@ -885,7 +885,7 @@ or omit the citation.
 **Platform-internal claims that exceed the corpus** — *"already
 redundant at the platform layer"*, *"the bucket lives on a replicated
 backend"*, *"Zerops automatically synchronizes…"*. The corpus
-(`themes/services.md` + `themes/core.md`) is the authoritative source
+(the docs pages and `themes/core.md`) is the authoritative source
 for what the platform does and does not promise. If a service has no
 `:ha` variant, name that fact as the porter sees it (single instance, no
 replica option, recovery via X) — do NOT extrapolate into hidden
@@ -900,8 +900,8 @@ platform behaviour the corpus does not document.
 ```
 
 The "already redundant at the platform layer" + "replicated backend"
-claims are stronger than `services.md` supports — the corpus only
-states "no `:ha` variant" and "S3-compatible MinIO backend".
+claims are stronger than the corpus supports — its Object Storage card
+only says that the type has no variant.
 
 **PASS** (corpus-grounded shape):
 

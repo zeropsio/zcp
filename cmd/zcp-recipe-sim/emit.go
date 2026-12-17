@@ -236,11 +236,12 @@ Wherever the brief instructs you to call
 
 The corpus layout:
 
-- `+"`internal/knowledge/themes/services.md`"+` — per-service catalog
+- `+"`internal/knowledge/docs/agents/managed-services.md`"+` — per-service catalog
   (PostgreSQL, MariaDB, Valkey, NATS, Meilisearch, object-storage,
   every managed-service family). Search by service-type heading.
-- `+"`internal/knowledge/themes/core.md`"+` — yaml schema reference
-  (workspace + deliverable shapes, every directive's allowed values).
+- `+"`internal/knowledge/docs/agents/configuration.md`"+` — both YAML
+  files on one page. `+"`internal/knowledge/themes/core.md`"+` has zcp's own
+  rules on top of it.
 - `+"`internal/knowledge/docs/<path>.md`"+` — one file per docs.zerops.io
   page (features/env-variables, features/scaling, features/pipeline,
   features/build-cache, zerops-yaml/specification,

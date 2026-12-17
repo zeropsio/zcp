@@ -1503,7 +1503,7 @@ func TestScenario_PinCoverage_AllAtomsReachable(t *testing.T) {
 	requireAtomIDsContain(t, "Phase 8 G2 pin-coverage closure", union,
 		// the SQL env cheatsheet (RC-D / F7) — fires on the diverse-managed
 		// envelope above. The rare-type cheatsheets (clickhouse-kafka /
-		// storage / search) were deleted as redundant with themes/services.md.
+		// storage / search) were deleted as redundant with the docs page agents/managed-services.
 		"develop-env-cheatsheet-sql",
 		// bootstrap-* (17 atoms)
 		"bootstrap-adopt-baseline-commit",
