@@ -191,8 +191,8 @@ func (c ObservationClient) Observe(ctx context.Context, in ObservationRequest) (
 	}
 	if resp.StatusCode != http.StatusOK {
 		// Only fixed machine codes survive: exactly those HQ's POST
-		// /api/mate/observe answers (mate-hq internal/observe/routes.go, its
-		// standing and Zerops reads through door.RefusalOf, the door's own
+		// /api/mate/observe answers (zeropsio/mate-hq:spec/protocol.md, its
+		// standing and Zerops reads through the door's refusals, its own
 		// body and failure answers); any other folds to observation_refused.
 		// Arbitrary upstream reason strings may contain credentials. They are
 		// not an observation projection.

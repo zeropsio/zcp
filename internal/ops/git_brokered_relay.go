@@ -1194,7 +1194,7 @@ func (c *relayCall) notRecorded(host, path string) {
 
 // canonicalGitHubPath is path, as git names a GitHub repository, in HQ's
 // canonical form: owner/name lower-cased, without a trailing slash or .git
-// (mate-hq gitTransport.ts remoteIdentity); false for a path that is no
+// (zeropsio/mate-hq:spec/protocol.md); false for a path that is no
 // owner/name of letters, digits, dot, underscore and hyphen.
 func canonicalGitHubPath(path string) (string, bool) {
 	p := strings.TrimRight(path, "/")
