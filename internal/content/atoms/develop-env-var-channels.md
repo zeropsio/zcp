@@ -18,10 +18,11 @@ Channel determines when a value goes live.
 | `run.envVariables` | Edit `zerops.yaml`, commit, deploy | Full redeploy. `zerops_manage action="reload"` does NOT pick them up. |
 | `build.envVariables` | Edit `zerops.yaml`, commit, deploy | Next build uses them; not visible at runtime. |
 
-**A vault value nobody references reaches no app.** An empty `readers`
-list means nothing restarted — add the `NAME: ${KEY}` line to each
-service that needs it, then deploy. A new line goes live with the
-deploy; a changed value with the readers' restart.
+**An empty `readers` list means nothing restarted.** A service's own
+value needs no line: restart the service, and the app has it by its
+name. For a Shared value, add the `NAME: ${KEY}` line to each service
+that needs it, then deploy. A new line goes live with the deploy, a
+changed value with the restart.
 
 **A value that appears later is live only in processes started after
 it.** A reference to it — another service's `zeropsSubdomain` before

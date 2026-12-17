@@ -275,9 +275,13 @@ func secretAskWords(ask SecretAsk) string {
 	if ask.Generate != "" {
 		made = "their card makes it in their browser at their press, never shown, and saves it hidden with their own access."
 	}
+	read := fmt.Sprintf("Each app that needs it lists it in its zerops.yaml run.envVariables, under the name the app reads and never the same name (APP_KEY: ${%s}).", ask.Key)
+	if ask.Scope == EnvRequestScopeService {
+		read = fmt.Sprintf("%s has it by its name, so it needs no line in zerops.yaml.", ask.ServiceHostname)
+	}
 	return fmt.Sprintf("Now waiting on the person for %s in %s: %s%s "+
 		"Tell them in one sentence why it is needed, and nothing about how they give it: never send them to a Vault page and never ask for the value in the chat. "+
 		"A message of its own tells you how it ended: saved to %s (naming a service that did not restart, and why), or declined. Once saved, read zerops_observe action=logs for %s before you say it works. "+
-		"The app reads it only through its service's zerops.yaml run.envVariables, under the name the app reads and never the same name (APP_KEY: ${%s}): the release review sees nothing else.",
-		ask.Key, ask.Environment.Name, made, restarted, secretAskPlace(ask), ask.Environment.Name, ask.Key)
+		"%s",
+		ask.Key, ask.Environment.Name, made, restarted, secretAskPlace(ask), ask.Environment.Name, read)
 }

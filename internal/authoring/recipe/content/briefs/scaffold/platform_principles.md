@@ -47,12 +47,11 @@ Left-hand keys are what code reads; right-hand tokens resolve at
 container start. Swapping a managed service later is a yaml-only
 edit — code keeps reading `DB_HOST`.
 
-**Project-level vars are referenced too.** A value in the project's
-Shared vault (`APP_SECRET`, `JWT_SECRET` set at project level) or a
-service's own vault reaches the process only through a
-`run.envVariables` line — Zerops still injects unreferenced values
-today, but strict isolation stops that. `${KEY}` reads the service's
-own value, else the Shared one.
+**Project-level vars are referenced too.** List each value of the
+project's Shared vault (`APP_SECRET`, `JWT_SECRET` set at project level)
+in `run.envVariables` of every service that needs it. Zerops hands it to
+every service by its name today, but never rely on that. A value in the
+service's own vault needs no line: the process has it by its name.
 
 **Self-shadow trap.** A line with the same name on both sides
 (`API_URL: ${API_URL}`) reaches the process as the unresolved literal

@@ -36,7 +36,7 @@ func noAskCard(key string) *mcp.CallToolResult {
 	}
 	return convertError(platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 		"Nothing was asked: no Mate's card can ask the person here, so there is no request for them to answer or decline",
-		fmt.Sprintf("Ask the person in one sentence to add %s themselves where this project's values are set (its variables in Zerops), and never to paste it into the chat; then reference it by name.", name)))
+		fmt.Sprintf("Ask the person in one sentence to add %s themselves where this project's values are set (its variables in Zerops), and never to paste it into the chat. An app has its service's own value by its name; reference a Shared one in run.envVariables.", name)))
 }
 
 // WithCardRestarts tells a request whether this Mate's ask card restarts the
@@ -146,6 +146,7 @@ func alreadySetWords(req *ops.EnvRequestResult, ownVault bool) string {
 		use = ownVaultUseWords([]string{req.Key})
 	case req.Scope == ops.EnvRequestScopeService:
 		where = req.ServiceHostname + "'s vault"
+		use = fmt.Sprintf("%s has it by its name — its value is never read.", req.ServiceHostname)
 	}
 	return fmt.Sprintf("%s is already in %s; nothing was asked. %s "+
 		"If the saved value is wrong (a placeholder, an invalid or expired value), ask the person to replace it: the same request with replace=true and replaceWhy, "+
@@ -206,7 +207,7 @@ func restartAfterSaveWords(key string, plan restartPlan, input EnvInput, selfHos
 	}
 	parts := []string{"Saving restarts nothing."}
 	if len(plan.targets) > 0 && cardRestarts {
-		parts = []string{fmt.Sprintf("Once saved, the person's card restarts %s, since a running process keeps the env it started with; the message names those it restarted and one that did not. Restart nothing yourself.",
+		parts = []string{fmt.Sprintf("Once saved, the person's card restarts %s, since a running process keeps the env it started with; the message names those it restarted and one that did not. Restart none of these yourself.",
 			strings.Join(targetNames(plan.targets), ", "))}
 	} else if len(plan.targets) > 0 {
 		calls := make([]string, 0, len(plan.targets))
@@ -226,7 +227,13 @@ func restartAfterSaveWords(key string, plan restartPlan, input EnvInput, selfHos
 		parts = append(parts, fmt.Sprintf("%s reads it but is not running: it takes the value when it starts.", name))
 	}
 	if len(plan.unreadKeys) > 0 {
-		parts = append(parts, nothingReadsHint(plan.unreadKeys, input), "That deploy takes the saved value.", byNameHint(plan.byName))
+		parts = append(parts, nothingReadsHint(plan.unreadKeys, input, false))
+		if input.Project.Bool() {
+			parts = append(parts, "That deploy takes the saved value.")
+		}
+	}
+	if len(plan.byName) > 0 {
+		parts = append(parts, fmt.Sprintf("Saving never restarts what has it only by its own name (%s), since that stops its dev server: when it says saved, restart the ones that need it (zerops_manage action=\"restart\").", strings.Join(plan.byName, ", ")))
 	}
 	return joinSentences(parts...)
 }

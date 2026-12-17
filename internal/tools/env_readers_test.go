@@ -63,9 +63,8 @@ type envChangeWire struct {
 // TestEnvChange_RestartsOnlyReaders — a set or delete restarts the runtimes
 // whose deployed run entries read the key (directly, through a chain, or as
 // `${host_KEY}`), never one that does not reference it, never the service
-// running this session; a key no entry references restarts nothing — in the
-// Mate's own project a restart stops the agent's dev servers — and the
-// response names the services that have it by name and says how to reference it.
+// running this session. One that has the key only by its name is named and not
+// restarted, since a restart stops the agent's dev servers.
 func TestEnvChange_RestartsOnlyReaders(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -75,6 +74,7 @@ func TestEnvChange_RestartsOnlyReaders(t *testing.T) {
 		wantRestarted []string
 		wantReaders   map[string][]string
 		wantNext      []string
+		rejectNext    string
 		wantWarn      []string
 		wantSkipped   bool
 	}{
@@ -90,18 +90,28 @@ func TestEnvChange_RestartsOnlyReaders(t *testing.T) {
 			args:          map[string]any{"action": "set", "serviceHostname": "api", "variables": []any{"TOKEN=new"}},
 			wantRestarted: []string{"worker"},
 			wantReaders:   map[string][]string{"TOKEN": {"worker"}},
+			wantNext:      []string{"api has it only by its own name"},
+		},
+		{
+			name:          "a service restarted for one key is not named as one to restart for another",
+			args:          map[string]any{"action": "set", "project": true, "variables": []any{"FOO=new", "UNUSED=x"}},
+			wantRestarted: []string{"api"},
+			wantReaders:   map[string][]string{"FOO": {"api", "zcp"}, "UNUSED": nil},
+			wantNext:      []string{"worker, web have it only by its own name"},
+			rejectNext:    "api, worker",
+			wantWarn:      []string{"zcp"},
 		},
 		{
 			name:        "a Shared key nothing references restarts nothing and names who has it by name",
 			args:        map[string]any{"action": "set", "project": true, "variables": []any{"UNUSED=x"}},
 			wantReaders: map[string][]string{"UNUSED": nil},
-			wantNext:    []string{"No zerops.yaml entry references UNUSED yet", "NAME: ${UNUSED}", "deploy", "api, worker, web still have it by its own name", "nothing restarted it"},
+			wantNext:    []string{"No zerops.yaml entry references UNUSED yet", "NAME: ${UNUSED}", "deploy", "api, worker, web have it only by its own name", "nothing restarted it"},
 		},
 		{
-			name:        "a service key nothing references restarts nothing and names the host reference",
+			name:        "a service's own key needs no line and names the service to restart",
 			args:        map[string]any{"action": "set", "serviceHostname": "web", "variables": []any{"SIGNING=x"}},
 			wantReaders: map[string][]string{"SIGNING": nil},
-			wantNext:    []string{"No zerops.yaml entry references SIGNING yet", "${web_SIGNING}", "web still has it by its own name"},
+			wantNext:    []string{"SIGNING needs no line in zerops.yaml", "${web_SIGNING}", "web has it only by its own name"},
 		},
 		{
 			name:          "delete restarts readers and warns they now read the literal",
@@ -109,6 +119,16 @@ func TestEnvChange_RestartsOnlyReaders(t *testing.T) {
 			wantRestarted: []string{"api"},
 			wantReaders:   map[string][]string{"FOO": {"api", "zcp"}},
 			wantWarn:      []string{"${FOO}", "literal"},
+		},
+		{
+			name: "delete of a service's own key says nothing on how to get it",
+			args: map[string]any{"action": "delete", "serviceHostname": "web", "variables": []any{"SIGNING"}},
+			mock: func(m *platform.Mock) *platform.Mock {
+				return m.WithServiceEnv("svc-web", []platform.ServiceEnvVar{{ID: "u-sign", Key: "SIGNING", Content: "s"}})
+			},
+			wantReaders: map[string][]string{"SIGNING": nil},
+			wantNext:    []string{"web has it only by its own name"},
+			rejectNext:  "needs no line",
 		},
 		{
 			name:        "skipRestart reports readers and restarts nothing",
@@ -160,6 +180,9 @@ func TestEnvChange_RestartsOnlyReaders(t *testing.T) {
 				if !slices.Equal(readers, want) {
 					t.Errorf("readers[%s] = %v, want %v", key, readers, want)
 				}
+			}
+			if tt.rejectNext != "" && strings.Contains(got.NextActions, tt.rejectNext) {
+				t.Errorf("nextActions says %q: %s", tt.rejectNext, got.NextActions)
 			}
 			for _, want := range tt.wantNext {
 				if !strings.Contains(got.NextActions, want) {
