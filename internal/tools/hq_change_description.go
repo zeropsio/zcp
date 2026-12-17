@@ -614,11 +614,20 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 		return convertError(inputRefusal, WithRecoveryStatus()), nil, nil
 	}
 	target, err := resolveChangeTarget(stateDir, changeAsk{Service: input.Service, Branch: input.Branch, Verb: changeVerbDescribe})
-	if err != nil {
-		return convertError(err, WithRecoveryStatus()), nil, nil
+	var workcopy descriptionCopy
+	if err == nil {
+		workcopy, err = describedCopy(ctx, deps, target, input, openedCopy)
 	}
-	workcopy, err := describedCopy(ctx, deps, target, input, openedCopy)
 	if err != nil {
+		// No copy of zcp's holds the setup repository's own edit, pushed
+		// from the agent's shell: a describe of it is no Draft refusal. A
+		// lease of the setup repository is a copy, described as any other.
+		if target.Repo == hq.RecipeRepo {
+			return convertError(err, WithRecoveryStatus()), nil, nil
+		}
+		if setup, aimed := describedSetupChange(hqc.ReadMate(hq.MatePartChanges), input.Service, input.Branch); aimed {
+			return jsonResult(setupNeedsNoHandover(input.Service, setup)), nil, nil
+		}
 		return convertError(err, WithRecoveryStatus()), nil, nil
 	}
 	target.Branch = workcopy.branch
@@ -762,6 +771,47 @@ func describedCopy(ctx context.Context, deps ops.LeaseDeps, target changeTarget,
 			"Run zcp where to find the requested revision. Describe it only on its own pushed branch.")
 	}
 	return workcopy, nil
+}
+
+// describedSetupChange is the setup change a describe no copy of this Mate
+// holds means, by HQ's state: the one on the branch named in the setup
+// repository, else, with service naming the setup repository itself (no pair
+// or lease can be named after it), its open one, nil while none is open.
+// aimed is false for a describe of neither, or while the state is unread. A
+// setup change takes no hand-over: HQ judges it on each push to its branch,
+// and counts it ready without a description (docs/spec-mate.md, "A tier edit
+// of the Mate's own").
+func describedSetupChange(read hq.MateRead, service, named string) (change *hq.MateChange, aimed bool) {
+	if branch, refusal := changeBranchOf(named); refusal == nil {
+		change, err := read.ChangeOn(hq.RecipeRepo, branch)
+		if err == nil && change != nil {
+			return change, true
+		}
+	}
+	if strings.TrimSpace(service) != hq.RecipeRepo {
+		return nil, false
+	}
+	changes, err := read.Changes(hq.RecipeRepo)
+	if err != nil {
+		return nil, false
+	}
+	for i := range changes {
+		if changes[i].State == hq.ChangeOpen {
+			return &changes[i], true
+		}
+	}
+	return nil, true
+}
+
+// setupNeedsNoHandover is describe-change's answer for a setup change, setup
+// (nil: none open): nothing to hand over, and nothing written. It names no
+// Draft, so the Mate app reads no Draft's hand-over from it.
+func setupNeedsNoHandover(service string, setup *hq.MateChange) changeDescriptionResult {
+	message := fmt.Sprintf("No setup change of this Mate is open in the setup repository %q, and its changes take no hand-over: HQ judges each on every push to its branch. Nothing was written.", hq.RecipeRepo)
+	if setup != nil {
+		message = fmt.Sprintf("Setup change #%d needs no hand-over: HQ judges it on each push to its branch %q, without a description. Nothing was written; zerops_workflow action=\"status\" shows where it stands.", setup.Number, setup.Branch)
+	}
+	return changeDescriptionResult{Service: service, Message: message}
 }
 
 // describeInput reads a describe's words and title and checks its expected

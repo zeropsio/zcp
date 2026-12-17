@@ -6614,7 +6614,13 @@ words need no working tree. `service=` a lease alias names its branch. With neit
 addresses a copy — the named dev service's checkout, else the repository's one lease, else its one
 classic dev service; two copies that could hold the words are a refusal asking for the lease or dev
 service — and describes the change open on the branch that copy holds, never another open change
-(`TestDescribeChange_ByBranch`). No copy is a refusal naming the step that makes one; a copy that
+(`TestDescribeChange_ByBranch`). No copy is a refusal naming the step that makes one, except for a
+setup change: the agent pushes its own tier edit from its shell (*A tier edit of the Mate's own*),
+so with no copy holding the branch named, a branch HQ's state names as the Mate's change in `group`
+— or `service=group`, which names no pair or lease — is answered without an error: the setup change
+needs no hand-over, since HQ judges it on each push, nothing is written and no Draft is named
+(`TestDescribeChange_HCSetupHandover_ASetupChangeTakesNoHandover`). A lease of `group` is a copy and
+is described as any other. A copy that
 holds no branch, `main` or no commit is a refusal: it must hold the named branch and a commit; and
 with no change open on its branch the Mate is told so and nothing is kept. The words replace what
 was there; a `title=…` given with it retitles
