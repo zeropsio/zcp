@@ -1,5 +1,4 @@
-// Package auth resolves Zerops authentication from env vars or zcli's
-// cli.data file.
+// Package auth resolves Zerops authentication from ZCP_API_KEY.
 //
 // # Layering exception — direct platform.Client access
 //
@@ -18,13 +17,10 @@ package auth
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"net/url"
 	"os"
-	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
 
@@ -37,13 +33,12 @@ import (
 const (
 	defaultAPIHost = "api.app-prg1.zerops.io"
 	defaultRegion  = "prg1"
-	cliDataFile    = "cli.data"
 )
 
 // Info holds resolved authentication and project context.
 type Info struct {
 	// Key gives the key as its owner holds it now: asked at each use, so a
-	// regenerated key is the one presented (resolveCredentials).
+	// regenerated key is the one presented (liveKey).
 	Key         func() string
 	APIHost     string
 	Region      string
@@ -54,26 +49,10 @@ type Info struct {
 	ProjectName string
 }
 
-// cliData is the JSON schema for zcli's cli.data file.
-type cliData struct {
-	Token          string    `json:"Token"`          //nolint:tagliatelle // matches zcli API response format
-	RegionData     cliRegion `json:"RegionData"`     //nolint:tagliatelle // matches zcli API response format
-	ScopeProjectID *string   `json:"ScopeProjectId"` //nolint:tagliatelle // matches zcli API response format
-}
-
-// cliRegion is the region section of cli.data.
-type cliRegion struct {
-	Name    string `json:"name"`
-	Address string `json:"address"`
-}
-
 // Resolve authenticates against Zerops and discovers the active project.
 //
-// Resolution order:
-//  1. ZCP_API_KEY env var (primary)
-//  2. zcli fallback — read cli.data from OS config directory
-//
-// Both paths validate via client.GetUserInfo and discover the project.
+// The key comes from ZCP_API_KEY alone (AU-KEY). It is validated via
+// client.GetUserInfo before the project is discovered.
 //
 // A transient answer (platform.IsTransient: the network, a timeout, the rate
 // limit, Zerops' own 5xx) is asked again once after startupRetryWait, with
@@ -90,12 +69,12 @@ func Resolve(ctx context.Context, client platform.Client) (*Info, error) {
 const startupRetryWait = 10 * time.Second
 
 func resolve(ctx context.Context, client platform.Client, wait time.Duration, log io.Writer) (*Info, error) {
-	key, apiHost, region, scopeProjectID, err := resolveCredentials()
+	creds, err := ResolveCredentials()
 	if err != nil {
 		return nil, err
 	}
 
-	userInfo, project, err := readIdentity(ctx, client, scopeProjectID)
+	userInfo, project, err := readIdentity(ctx, client)
 	if err != nil && platform.IsTransient(err) {
 		fmt.Fprintf(log, "zcp: Zerops did not answer the start-up read (%v); asking again in %s\n", err, wait)
 		timer := time.NewTimer(wait)
@@ -105,7 +84,7 @@ func resolve(ctx context.Context, client platform.Client, wait time.Duration, lo
 			return nil, fmt.Errorf("start-up read: %w", ctx.Err())
 		case <-timer.C:
 		}
-		userInfo, project, err = readIdentity(ctx, client, scopeProjectID)
+		userInfo, project, err = readIdentity(ctx, client)
 		if err != nil {
 			return nil, fmt.Errorf("start-up read, asked again after %s: %w", wait, err)
 		}
@@ -121,9 +100,9 @@ func resolve(ctx context.Context, client platform.Client, wait time.Duration, lo
 	}
 
 	return &Info{
-		Key:         key,
-		APIHost:     apiHost,
-		Region:      region,
+		Key:         creds.Key,
+		APIHost:     creds.APIHost,
+		Region:      creds.Region,
 		ClientID:    project.ClientID,
 		Email:       userInfo.Email,
 		FullName:    userInfo.FullName,
@@ -137,12 +116,12 @@ func resolve(ctx context.Context, client platform.Client, wait time.Duration, lo
 // the org that owns the project afterwards: a token can belong to several
 // orgs, and every clientId-filtered call (service, env, process searches)
 // must target the project's.
-func readIdentity(ctx context.Context, client platform.Client, scopeProjectID *string) (*platform.UserInfo, *platform.Project, error) {
+func readIdentity(ctx context.Context, client platform.Client) (*platform.UserInfo, *platform.Project, error) {
 	userInfo, err := client.GetUserInfo(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
-	project, err := discoverProject(ctx, client, userInfo.Memberships, scopeProjectID)
+	project, err := discoverProject(ctx, client, userInfo.Memberships)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -160,15 +139,25 @@ type Credentials struct {
 	Region  string
 }
 
-// ResolveCredentials reads token and connection info from env vars or cli.data
+// ResolveCredentials reads the key and connection info from the environment
 // without contacting the API. Use this to bootstrap a platform.Client before
 // calling Resolve for full validation.
 func ResolveCredentials() (*Credentials, error) {
-	key, apiHost, region, _, err := resolveCredentials()
-	if err != nil {
-		return nil, err
+	key := liveKey()
+	if key == "" {
+		return nil, platform.NewPlatformError(
+			platform.ErrAuthRequired,
+			"No authentication found: set ZCP_API_KEY",
+			"Set ZCP_API_KEY to an access token with access to this one project only. For an agent, put it in the env block of its MCP config. zcp does not use a zcli login.",
+		)
 	}
-	return &Credentials{Token: key(), Key: key, APIHost: apiHost, Region: region}, nil
+	host, region := containerAPIDefaults()
+	return &Credentials{
+		Token:   key,
+		Key:     liveKey,
+		APIHost: envOrDefault("ZCP_API_HOST", host),
+		Region:  envOrDefault("ZCP_REGION", region),
+	}, nil
 }
 
 // liveKey reads ZCP_API_KEY from the container's live env store as it is now,
@@ -180,57 +169,12 @@ func liveKey() string {
 	return strings.TrimSpace(mate.LiveLookup(mate.LiveEnvStorePath)(hq.EnvKey))
 }
 
-// resolveCredentials reads the key's source and connection info from the
-// ZCP_API_KEY variable (its live value at each call) or cli.data (a fixed
-// token).
-func resolveCredentials() (key func() string, apiHost, region string, scopeProjectID *string, err error) {
-	// Primary path: ZCP_API_KEY.
-	if liveKey() != "" {
-		detHost, detRegion := containerAPIDefaults()
-		apiHost = envOrDefault("ZCP_API_HOST", detHost)
-		region = envOrDefault("ZCP_REGION", detRegion)
-		return liveKey, apiHost, region, nil, nil
-	}
-
-	// Fallback: read zcli's cli.data.
-	data, readErr := readCliData()
-	if readErr != nil {
-		return nil, "", "", nil, platform.NewPlatformError(
-			platform.ErrAuthRequired,
-			"No authentication found: set ZCP_API_KEY or log in with zcli",
-			"Export ZCP_API_KEY=<your-token> or run: zcli login <token>",
-		)
-	}
-
-	if data.Token == "" {
-		return nil, "", "", nil, platform.NewPlatformError(
-			platform.ErrAuthRequired,
-			"cli.data found but token is empty",
-			"Run: zcli login <token>",
-		)
-	}
-
-	// cli.data values, with env var overrides.
-	apiHost = envOrDefault("ZCP_API_HOST", data.RegionData.Address)
-	if apiHost == "" {
-		apiHost = defaultAPIHost
-	}
-	region = envOrDefault("ZCP_REGION", data.RegionData.Name)
-	if region == "" {
-		region = defaultRegion
-	}
-
-	token := data.Token
-	return func() string { return token }, apiHost, region, data.ScopeProjectID, nil
-}
-
 // discoverProject finds the active project for the authenticated user.
 //
-// Identity before inference. An explicit answer — zcli's scope, or the
-// `projectId` the platform injects into every container — is the project,
-// whatever else the token can see. Only with neither does this fall back to
-// inferring identity from reach, which is a guess that happens to be right
-// when a token holds exactly one project.
+// Identity before inference. The `projectId` the platform injects into every
+// container is the project, whatever else the token can see. Only without it
+// does this fall back to inferring identity from reach, which is a guess that
+// happens to be right when a token holds exactly one project.
 //
 // That fallback was the only path in a container until 2026-09-06, and it
 // broke the moment a Mate's token was widened to READ_ONLY on the rest of its
@@ -238,16 +182,7 @@ func resolveCredentials() (key func() string, apiHost, region string, scopeProje
 // `ErrTokenMultiProject`, and every `zerops_*` tool refusing to operate on a
 // perfectly healthy container. A container's identity is a fact the platform
 // states; it was never a thing to count.
-func discoverProject(ctx context.Context, client platform.Client, memberships []platform.ClientMembership, scopeProjectID *string) (*platform.Project, error) {
-	// If zcli has a scoped project, use it directly.
-	if scopeProjectID != nil && *scopeProjectID != "" {
-		proj, err := client.GetProject(ctx, *scopeProjectID)
-		if err != nil {
-			return nil, fmt.Errorf("get scoped project: %w", err)
-		}
-		return proj, nil
-	}
-
+func discoverProject(ctx context.Context, client platform.Client, memberships []platform.ClientMembership) (*platform.Project, error) {
 	// In a container the platform states which project this is.
 	if injected := zruntime.Detect().ProjectID; injected != "" {
 		proj, err := client.GetProject(ctx, injected)
@@ -277,56 +212,8 @@ func discoverProject(ctx context.Context, client platform.Client, memberships []
 		return nil, platform.NewPlatformError(
 			platform.ErrTokenMultiProject,
 			fmt.Sprintf("Token accesses %d projects; use project-scoped token", len(projects)),
-			"Set the project explicitly (zcli scope), or run where the platform injects projectId",
+			"Set ZCP_API_KEY to an access token with access to this one project only",
 		)
-	}
-}
-
-// readCliData reads and parses zcli's cli.data file.
-func readCliData() (*cliData, error) {
-	path, err := cliDataPath()
-	if err != nil {
-		return nil, err
-	}
-
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-
-	var data cliData
-	if err := json.Unmarshal(b, &data); err != nil {
-		return nil, fmt.Errorf("parse cli.data: %w", err)
-	}
-	return &data, nil
-}
-
-// cliDataPath returns the OS-specific path to zcli's cli.data file.
-// Respects ZCP_ZCLI_DATA_DIR env var for testing.
-func cliDataPath() (string, error) {
-	// Test override.
-	if dir := os.Getenv("ZCP_ZCLI_DATA_DIR"); dir != "" {
-		return filepath.Join(dir, "zerops", cliDataFile), nil
-	}
-
-	switch runtime.GOOS {
-	case "darwin":
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return "", fmt.Errorf("resolve home dir: %w", err)
-		}
-		return filepath.Join(home, "Library", "Application Support", "zerops", cliDataFile), nil
-	default:
-		// Linux / other: use XDG_CONFIG_HOME or ~/.config
-		configDir := os.Getenv("XDG_CONFIG_HOME")
-		if configDir == "" {
-			home, err := os.UserHomeDir()
-			if err != nil {
-				return "", fmt.Errorf("resolve home dir: %w", err)
-			}
-			configDir = filepath.Join(home, ".config")
-		}
-		return filepath.Join(configDir, "zerops", cliDataFile), nil
 	}
 }
 

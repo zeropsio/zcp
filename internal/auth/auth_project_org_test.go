@@ -24,34 +24,21 @@ func TestResolve_BindsTheOrgThatOwnsTheProject(t *testing.T) {
 	owned := platform.Project{ID: "proj-b", Name: "b", Status: "ACTIVE", ClientID: "org-owner"}
 	tests := []struct {
 		name     string
-		scoped   bool
 		injected bool
 	}{
-		{name: "a zcli-scoped project binds its own org", scoped: true},
 		{name: "an injected container project binds its own org", injected: true},
 		{name: "the one project found across every org binds its own org"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Setenv("ZCP_API_KEY", "")
+			t.Setenv("ZCP_API_KEY", "some-token")
 			t.Setenv("ZCP_API_HOST", "")
 			t.Setenv("ZCP_REGION", "")
 			t.Setenv("serviceId", "")
 			t.Setenv("projectId", "")
-			switch {
-			case tt.scoped:
-				scope := owned.ID
-				t.Setenv("ZCP_ZCLI_DATA_DIR", writeCliData(t, cliData{
-					Token:          "zcli-token",
-					RegionData:     cliRegion{Name: "prg1", Address: "api.app-prg1.zerops.io"},
-					ScopeProjectID: &scope,
-				}))
-			case tt.injected:
-				t.Setenv("ZCP_API_KEY", "some-token")
+			if tt.injected {
 				t.Setenv("serviceId", "svc-1")
 				t.Setenv("projectId", owned.ID)
-			default:
-				t.Setenv("ZCP_API_KEY", "some-token")
 			}
 
 			mock := platform.NewMock().

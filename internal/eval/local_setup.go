@@ -87,7 +87,7 @@ func PrepareLocalRunDirs(p LocalRunPaths) error {
 // token export.
 func AssertLocalRunPrereqs() error {
 	if os.Getenv("ZCP_API_KEY") == "" {
-		return errors.New(`missing ZCP_API_KEY env var — local-mode flow-eval requires your eval-zcp project-scoped token (the same one in your .mcp.json that 'zcli login' uses). Set it:
+		return errors.New(`missing ZCP_API_KEY env var — local-mode flow-eval requires your eval-zcp project-scoped token (the same one as in your .mcp.json). Set it:
   export ZCP_API_KEY=<eval-zcp-token>
 The token authenticates BOTH the parent eval runner (for service cleanup + fixture import) AND the spawned MCP server inside the agent's claude process (via env inheritance)`)
 	}

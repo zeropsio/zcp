@@ -15,7 +15,7 @@
 // duplicate of the unit tests.
 //
 // Prerequisites:
-//   - ZCP_API_KEY set (or zcli logged in)
+//   - ZCP_API_KEY set
 //
 // Run: go test ./e2e/ -tags e2e -run TestE2E_Discover -v -timeout 120s
 

@@ -63,9 +63,9 @@ Zerops supports three token scope levels:
 2. **Read access** — read-only (insufficient for deploy)
 3. **Custom per-project** — required by ZCP: full access to exactly one project
 
-The project is zcli's scope, else the container's injected `projectId`, else
-the one project the token reaches counted across every organization it
-belongs to (none → `TOKEN_NO_PROJECT`, several → `TOKEN_MULTI_PROJECT`).
+zcp reads its key from `ZCP_API_KEY` alone, never from a zcli login on the machine (AU-KEY).
+The project is the container's injected `projectId`, else the one project
+the token reaches counted across every organization it belongs to (none → `TOKEN_NO_PROJECT`, several → `TOKEN_MULTI_PROJECT`).
 Every org-filtered call (service, env, process searches) targets the
 organization that owns that project, never the token's first membership
 (`TestResolve_BindsTheOrgThatOwnsTheProject`). The launch-production window
