@@ -1987,7 +1987,7 @@ func (p *previewEnvAfterMark) GetServiceEnv(ctx context.Context, id string) ([]p
 	return p.Mock.GetServiceEnv(ctx, id)
 }
 
-// witness: internal/tools/review_build.go | return reviewVersion{seen: seenInactive, id: v.ID, status: v.Status} → return reviewVersion{seen: seenAbsent, id: v.ID, status: v.Status}
+// witness: internal/tools/review_build.go | return reviewVersion{seen: seenInactive, id: v.ID, status: v.Status, created: v.Created} → return reviewVersion{seen: seenAbsent, id: v.ID, status: v.Status, created: v.Created}
 func TestReviewVersion_RBNeeded_ExistingInactiveCandidate_DoesNotBuildAgain(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -2453,26 +2453,33 @@ func TestPreviewStage_RBAdopt_AcceptReusesTheStageChecksCandidate(t *testing.T) 
 
 // witness: internal/tools/review_build_run.go | 	if r.rechecks(part, found) { → 	if false {
 // witness: internal/tools/review_build_run.go | 	if r.work.build.Origin != hq.PreviewBuildDescribe || part.state != partUnread { → 	if part.state != partUnread {
-// witness: internal/tools/review_build_run.go | 	return found.seen == seenFailed || found.seen == seenInactive && found.status != platform.AppVersionStatusActive → 	return found.seen == seenFailed
+// witness: internal/tools/review_build_run.go | 	if found.seen != seenFailed && (found.seen != seenInactive || found.status == platform.AppVersionStatusActive) { → 	if found.seen != seenFailed {
+// witness: internal/tools/review_build_run.go | 	return err != nil || queuedErr != nil || created.Before(queued) → 	return err != nil || queuedErr != nil || created.Before(queued) || !created.Before(queued)
 func TestPreviewStage_RBRecheck_AStageCheckBuildsAgainWhatAnEarlierCheckLeftFailed(t *testing.T) {
 	t.Parallel()
+	const queued = "2026-12-17T10:00:00.000Z"
+	before, since := "2026-12-17T09:59:59.900Z", "2026-12-17T10:00:00.100Z"
 	for _, tc := range []struct {
-		name   string
-		origin hq.PreviewBuildOrigin
-		state  previewPartState
-		status string
-		want   previewSeen
+		name    string
+		origin  hq.PreviewBuildOrigin
+		state   previewPartState
+		status  string
+		created string
+		want    previewSeen
 	}{
-		{"a check after a failed one builds again", hq.PreviewBuildDescribe, partUnread, platform.BuildStatusDeployFailed, seenAbsent},
-		{"a check after a cancelled one builds again", hq.PreviewBuildDescribe, partUnread, "BUILD_CANCELLED", seenAbsent},
-		{"the check's own submitted candidate fails as built", hq.PreviewBuildDescribe, partBuilding, platform.BuildStatusDeployFailed, seenFailed},
-		{"a Rebuild's own candidate failing fails it", hq.PreviewBuildRebuild, partUnread, platform.BuildStatusDeployFailed, seenFailed},
+		{"a check after a failed one builds again", hq.PreviewBuildDescribe, partUnread, platform.BuildStatusDeployFailed, before, seenAbsent},
+		{"a check after a cancelled one builds again", hq.PreviewBuildDescribe, partUnread, "BUILD_CANCELLED", before, seenAbsent},
+		{"the check's own submitted candidate fails as built", hq.PreviewBuildDescribe, partBuilding, platform.BuildStatusDeployFailed, before, seenFailed},
+		{"a check resumed after a restart keeps its own failed candidate", hq.PreviewBuildDescribe, partUnread, platform.BuildStatusDeployFailed, since, seenFailed},
+		{"a candidate created at an unknown time builds again", hq.PreviewBuildDescribe, partUnread, platform.BuildStatusDeployFailed, "", seenAbsent},
+		{"a Rebuild's own candidate failing fails it", hq.PreviewBuildRebuild, partUnread, platform.BuildStatusDeployFailed, before, seenFailed},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			d := previewTestDeps(t)
 			run := previewTestRun(t, d, &previewReport{}, reviewTestSource{})
 			run.work.build.Origin = tc.origin
+			run.work.build.At = queued
 			binding := previewTestBinding()
 			name := ops.AppVersionName(run.candidate(binding))
 			processStatus := platform.ProcessStatusFailed
@@ -2480,7 +2487,7 @@ func TestPreviewStage_RBRecheck_AStageCheckBuildsAgainWhatAnEarlierCheckLeftFail
 				processStatus = platform.ProcessStatusCanceled
 			}
 			previewTestServices(d.client.(*platform.Mock), previewTestPreview()).
-				WithServiceAppVersions("preview", []platform.AppVersionEvent{{ID: "version", Status: tc.status}}).
+				WithServiceAppVersions("preview", []platform.AppVersionEvent{{ID: "version", Status: tc.status, Created: tc.created}}).
 				WithProjectProcesses([]platform.Process{reviewTestProcess(name, processStatus)})
 			part := previewPart{binding: binding, state: tc.state, result: &hq.PreviewBuildPart{PreviewPart: binding.part}}
 			if got := run.observe(t.Context(), &part, run.readPreviews(t.Context())); got != tc.want {

@@ -288,6 +288,9 @@ type reviewVersion struct {
 	seen                previewSeen
 	id, process, status string
 	build               *platform.BuildInfo
+	// created is when Zerops created a version read from the service's
+	// versions, "" for one read from a process alone.
+	created string
 }
 
 // reviewVersionOf projects the named, direct stage versions and their builds.
@@ -327,9 +330,9 @@ func reviewVersionOf(head, service, active string, versions []platform.AppVersio
 			}
 		}
 		if failed {
-			return reviewVersion{seen: seenFailed, id: v.ID, status: v.Status, build: v.Build}
+			return reviewVersion{seen: seenFailed, id: v.ID, status: v.Status, build: v.Build, created: v.Created}
 		}
-		return reviewVersion{seen: seenInactive, id: v.ID, status: v.Status}
+		return reviewVersion{seen: seenInactive, id: v.ID, status: v.Status, created: v.Created}
 	}
 	return observed
 }

@@ -750,14 +750,23 @@ func (r *previewRun) readySource(part *previewPart, service string) reviewReadyS
 }
 
 // rechecks: a stage check's part, before it submits, read the revision's
-// candidate failed, or left neither serving nor building by a cancel. Every
-// stage check of a revision names its candidate alike, so that candidate is an
-// earlier check's, not this one's verdict.
+// candidate failed, or left neither serving nor building by a cancel, and
+// Zerops created that candidate before HQ queued this build. Every stage check
+// of a revision names its candidate alike, and a change's checks run one after
+// another, so that candidate is an earlier check's, not this one's verdict. One
+// created since is this build's own: a run resumed after a restart reads its
+// parts unread again and must not submit them twice (I11). A time that cannot be
+// read builds again, so an old failure can never stand for every later check.
 func (r *previewRun) rechecks(part *previewPart, found reviewVersion) bool {
 	if r.work.build.Origin != hq.PreviewBuildDescribe || part.state != partUnread {
 		return false
 	}
-	return found.seen == seenFailed || found.seen == seenInactive && found.status != platform.AppVersionStatusActive
+	if found.seen != seenFailed && (found.seen != seenInactive || found.status == platform.AppVersionStatusActive) {
+		return false
+	}
+	created, err := time.Parse(time.RFC3339, found.created)
+	queued, queuedErr := time.Parse(time.RFC3339, r.work.build.At)
+	return err != nil || queuedErr != nil || created.Before(queued)
 }
 
 // adopts: an Accept's part the change touches may adopt the candidate the
