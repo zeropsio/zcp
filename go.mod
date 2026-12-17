@@ -23,7 +23,7 @@ require (
 	github.com/redis/go-redis/v9 v9.21.0
 	github.com/santhosh-tekuri/jsonschema/v5 v5.3.1
 	github.com/segmentio/kafka-go v0.4.51
-	github.com/zeropsio/zParser/v2 v2.1.2
+	github.com/zeropsio/zParser/v2 v2.1.3
 	github.com/zeropsio/zerops-go v1.0.20
 	golang.org/x/image v0.40.0
 	golang.org/x/mod v0.39.0
