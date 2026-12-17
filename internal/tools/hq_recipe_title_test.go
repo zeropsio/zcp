@@ -11,6 +11,7 @@ import (
 // witness: internal/tools/hq_recipe_parts.go | 	case adds && !removes: → 	case adds:
 // witness: internal/tools/hq_recipe_parts.go | 	case removes && !adds: → 	case removes:
 // witness: internal/tools/hq_recipe_parts.go | 	{"Add ", " to the app's environments"}, → 	{"Add ", " to the environments"},
+// witness: internal/tools/hq_recipe_parts.go | if at := strings.LastIndex(rest, " and "); at >= 0 { → if at := strings.Index(rest, " and "); at >= 0 {
 func TestRecipeServiceTitle_NPTitle_SaysWhatTheProposalDoes(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -21,6 +22,7 @@ func TestRecipeServiceTitle_NPTitle_SaysWhatTheProposalDoes(t *testing.T) {
 	}{
 		{"every edit adds", []recipeServiceTier{{added: []string{"cache"}}, {}, {added: []string{"cache"}}}, []string{"cache"}, "Add cache to the app's environments"},
 		{"several new parts", []recipeServiceTier{{added: []string{"api", "web", "worker"}}}, []string{"api", "web", "worker"}, "Add api, web and worker to the app's environments"},
+		{"a host named and amid several", []recipeServiceTier{{added: []string{"api", "and", "web"}}}, []string{"api", "and", "web"}, "Add api, and and web to the app's environments"}, //nolint:dupword // The middle host is named "and".
 		{"every edit removes", []recipeServiceTier{{removed: []string{"workerstage"}}, {removed: []string{"worker"}}}, []string{"workerstage"}, "Remove workerstage from the app's environments"},
 		{"one tier adds, another removes", []recipeServiceTier{{added: []string{"worker"}}, {removed: []string{"worker"}}}, []string{"workerstage"}, "Update workerstage in the app's environments"},
 		{"one tier adds and removes", []recipeServiceTier{{added: []string{"worker"}, removed: []string{"worker"}}}, []string{"workerstage"}, "Update workerstage in the app's environments"},

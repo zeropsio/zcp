@@ -80,8 +80,10 @@ func recipeTitleHosts(title string) []string {
 		if rest, ok = strings.CutSuffix(rest, form[1]); !ok {
 			continue
 		}
-		if before, last, several := strings.Cut(rest, " and "); several {
-			rest = before + ", " + last
+		// The last host follows the last " and ": a host named "and"
+		// earlier in the list stays a host.
+		if at := strings.LastIndex(rest, " and "); at >= 0 {
+			rest = rest[:at] + ", " + rest[at+len(" and "):]
 		}
 		hosts := strings.Split(rest, ", ")
 		for _, host := range hosts {
