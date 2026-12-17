@@ -25,7 +25,7 @@ func TestRefreshAgentsMD_RaAtomic_FailedWriteKeepsFile(t *testing.T) {
 	writeManaged = func(*os.File, []byte) error { return errors.New("no space left on device") }
 	t.Cleanup(func() { writeManaged = orig })
 
-	if _, err := RefreshAgentsMD(path, runtime.Info{InContainer: true, MateEnabled: true, ServiceName: "zcp"}, false); err == nil {
+	if _, err := RefreshAgentsMD(path, runtime.Info{InContainer: true, ServiceName: "zcp"}, false); err == nil {
 		t.Fatal("a failed write reported no error")
 	}
 	got, err := os.ReadFile(path)
@@ -45,7 +45,7 @@ func TestRefreshAgentsMD_RaAtomic_FailedWriteKeepsFile(t *testing.T) {
 }
 
 // RA-MODE: a rewrite keeps the file's mode.
-// witness: internal/content/refresh_agents.go | if err := os.Chmod(tmp.Name(), info.Mode().Perm()); err != nil { → if err := os.Chmod(tmp.Name(), 0o600); err != nil {
+// witness: internal/content/refresh_agents.go | if err := os.Chmod(tmp.Name(), mode); err != nil { → if err := os.Chmod(tmp.Name(), 0o600); err != nil {
 func TestRefreshAgentsMD_RaMode_KeepsMode(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "AGENTS.md")
@@ -55,7 +55,7 @@ func TestRefreshAgentsMD_RaMode_KeepsMode(t *testing.T) {
 	if err := os.Chmod(path, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	changed, err := RefreshAgentsMD(path, runtime.Info{InContainer: true, MateEnabled: true, ServiceName: "zcp"}, false)
+	changed, err := RefreshAgentsMD(path, runtime.Info{InContainer: true, ServiceName: "zcp"}, false)
 	if err != nil || !changed {
 		t.Fatalf("refresh = %v, %v; want a rewrite", changed, err)
 	}

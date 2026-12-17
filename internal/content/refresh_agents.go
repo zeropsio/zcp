@@ -1,6 +1,7 @@
 package content
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -52,7 +53,15 @@ const (
 // workflow doctrine until the operator runs `zcp init`. `zcp init`
 // is the only place that owns the migration (writes AGENTS.md AND
 // rewrites CLAUDE.md atomically), so serve never partially-migrates.
+//
+// In a Mate (UsesMateRules) zcp's text lives in its own file instead and
+// AGENTS.md and CLAUDE.md are the person's (RefreshMateInstructions);
+// agentsChanged then reports the rules file or AGENTS.md changed.
 func RefreshAgentContext(agentsPath, claudePath string, rt runtime.Info, guided bool, repos []string) (agentsChanged, claudeChanged bool, err error) {
+	if UsesMateRules(rt) {
+		rules, agents, claude, err := RefreshMateInstructions(filepath.Dir(agentsPath), rt, guided, repos, false)
+		return rules || agents, claude, err
+	}
 	agentsChanged, err = RefreshAgentsMD(agentsPath, rt, guided)
 	if err != nil {
 		return agentsChanged, false, err
@@ -65,6 +74,10 @@ func RefreshAgentContext(agentsPath, claudePath string, rt runtime.Info, guided 
 // body BuildAgentsMD composes for rt and guided. Same per-file semantics as
 // RefreshAgentContext.
 func RefreshAgentsMD(agentsPath string, rt runtime.Info, guided bool) (bool, error) {
+	if UsesMateRules(rt) {
+		rules, agents, _, err := RefreshMateInstructions(filepath.Dir(agentsPath), rt, guided, nil, true)
+		return rules || agents, err
+	}
 	agentsBody, err := BuildAgentsMD(rt, guided)
 	if err != nil {
 		return false, err
@@ -90,6 +103,11 @@ func RefreshAgentsMD(agentsPath string, rt runtime.Info, guided bool) (bool, err
 // rewriting it to a wrapper would orphan an @AGENTS.md include with no
 // target file. `zcp init` migrates atomically.
 func RefreshClaudeWrapper(agentsPath, claudePath string, rt runtime.Info, repos []string) (bool, error) {
+	if UsesMateRules(rt) {
+		root := filepath.Dir(agentsPath)
+		rules, _, claude, err := RefreshMateInstructions(root, rt, GuidedEnabled(root), repos, false)
+		return rules || claude, err
+	}
 	if _, statErr := os.Stat(agentsPath); os.IsNotExist(statErr) {
 		return false, nil
 	}
@@ -153,11 +171,15 @@ func refreshManagedFile(path, block string) (bool, error) {
 	}
 
 	newText := text[:beginIdx] + block + text[endLineEnd:]
-	if err := replaceManagedFile(path, []byte(newText)); err != nil {
+	if err := replaceManagedFile(path, []byte(newText), existing); err != nil {
 		return false, err
 	}
 	return true, nil
 }
+
+// errChangedMeanwhile is a rewrite left undone because the file changed after
+// zcp read it; the next start tries again.
+var errChangedMeanwhile = errors.New("changed while zcp rewrote it; left as saved")
 
 // writeManaged writes the new text into the temporary file; a test fails it.
 var writeManaged = func(f *os.File, b []byte) error {
@@ -169,14 +191,18 @@ var writeManaged = func(f *os.File, b []byte) error {
 // the same directory and a rename, keeping the file's mode, so a failed write
 // (a full disk) leaves the file as it was: what a person or an agent wrote
 // outside the markers is never lost to a cut rewrite. A symlinked file is
-// written at its target.
-func replaceManagedFile(path string, text []byte) error {
-	target, err := filepath.EvalSymlinks(path)
-	if err != nil {
-		return fmt.Errorf("write %s: %w", path, err)
-	}
-	info, err := os.Stat(target)
-	if err != nil {
+// written at its target. With expect, the file is read again just before the
+// rename and left as it is when it no longer holds expect: a save made since
+// the caller read it wins over the rewrite (errChangedMeanwhile).
+func replaceManagedFile(path string, text, expect []byte) error {
+	target, mode := path, os.FileMode(0o644)
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		info, err := os.Stat(resolved)
+		if err != nil {
+			return fmt.Errorf("write %s: %w", path, err)
+		}
+		target, mode = resolved, info.Mode().Perm()
+	} else if !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("write %s: %w", path, err)
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(target), "."+filepath.Base(target)+"-*")
@@ -190,8 +216,17 @@ func replaceManagedFile(path string, text []byte) error {
 	if err := errors.Join(werr, serr, cerr); err != nil {
 		return fmt.Errorf("write %s: %w", path, err)
 	}
-	if err := os.Chmod(tmp.Name(), info.Mode().Perm()); err != nil {
+	if err := os.Chmod(tmp.Name(), mode); err != nil {
 		return fmt.Errorf("write %s: %w", path, err)
+	}
+	if expect != nil {
+		now, err := os.ReadFile(target)
+		if err != nil {
+			return fmt.Errorf("write %s: %w", path, err)
+		}
+		if !bytes.Equal(now, expect) {
+			return fmt.Errorf("write %s: %w", path, errChangedMeanwhile)
+		}
 	}
 	if err := os.Rename(tmp.Name(), target); err != nil {
 		return fmt.Errorf("write %s: %w", path, err)

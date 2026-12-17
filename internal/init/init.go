@@ -261,6 +261,16 @@ func generateAgentContext(baseDir string, rt runtime.Info) error {
 		return fmt.Errorf("migrate reflog: %w", err)
 	}
 
+	// In a Mate zcp's text is its own file and AGENTS.md and CLAUDE.md are
+	// the person's: created with their one line, or moved off the managed
+	// block once (content.RefreshMateInstructions).
+	if content.UsesMateRules(rt) {
+		if _, _, _, err := content.RefreshMateInstructions(baseDir, rt, content.GuidedEnabled(baseDir), workspaceRepos(baseDir, rt), false); err != nil {
+			return fmt.Errorf("write zcp's rules: %w", err)
+		}
+		return nil
+	}
+
 	// Phase 2: write AGENTS.md (canonical body, preserves REFLOG inside).
 	// Guided is a local per-project preference (.zcp marker), not runtime
 	// detection — read it here and pass into the renderer.

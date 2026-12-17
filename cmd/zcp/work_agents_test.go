@@ -9,7 +9,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/zeropsio/zcp/internal/content"
 	"github.com/zeropsio/zcp/internal/runtime"
 )
 
@@ -28,15 +30,17 @@ func workAgentsRoot(t *testing.T) (string, runtime.Info) {
 	return root, runtime.Info{InContainer: true, MateEnabled: true, ServiceName: "zcp", StateDir: stateDir}
 }
 
-// WA-RELEASE: zcp work's start rewrites AGENTS.md's managed block with the
-// release's text and keeps what lies outside the markers.
+// WA-RELEASE: zcp work's start writes the release's text into zcp's rules
+// file and moves AGENTS.md off the old managed block, keeping what lies
+// outside the markers.
 // witness: cmd/zcp/work_agents.go | rt.ProjectName = name → rt.ProjectName = ""
 func TestRefreshAgentsAtWork_WaRelease_RewritesManagedBlock(t *testing.T) {
 	t.Parallel()
 	root, rt := workAgentsRoot(t)
 	refreshAgentsAtWork(t.Context(), workAgents{
 		rt:          rt,
-		chief:       func() bool { return false },
+		committed:   func(context.Context) bool { return true },
+		chief:       func() (bool, error) { return false, nil },
 		projectName: func(context.Context) (string, error) { return "App - Tim", nil },
 		logger:      slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
@@ -44,14 +48,15 @@ func TestRefreshAgentsAtWork_WaRelease_RewritesManagedBlock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := string(b)
-	if strings.Contains(got, "Describe each pushed revision") {
-		t.Errorf("the managed block still carries the old text:\n%s", got)
+	if got, want := string(b), "# My own notes\n\n"+content.MateRulesPointer+"\nKept below.\n"; got != want {
+		t.Errorf("AGENTS.md =\n%s\nwant\n%s", got, want)
 	}
-	for _, want := range []string{"# My own notes\n", "\nKept below.\n", "**Tim**", "<!-- ZCP:BEGIN -->", "<!-- ZCP:END -->"} {
-		if !strings.Contains(got, want) {
-			t.Errorf("AGENTS.md lacks %q:\n%s", want, got)
-		}
+	rules, err := os.ReadFile(content.MateRulesPath(root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(rules), "**Tim**") || strings.Contains(string(rules), "Describe each pushed revision") {
+		t.Errorf("the rules file lacks the release's text:\n%s", rules)
 	}
 }
 
@@ -63,7 +68,8 @@ func TestRefreshAgentsAtWork_WaNameless_WritesNothing(t *testing.T) {
 	root, rt := workAgentsRoot(t)
 	refreshAgentsAtWork(t.Context(), workAgents{
 		rt:          rt,
-		chief:       func() bool { return false },
+		committed:   func(context.Context) bool { return true },
+		chief:       func() (bool, error) { return false, nil },
 		projectName: func(context.Context) (string, error) { return "", errors.New("no answer") },
 		logger:      slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
@@ -73,5 +79,75 @@ func TestRefreshAgentsAtWork_WaNameless_WritesNothing(t *testing.T) {
 	}
 	if string(b) != staleAgents {
 		t.Errorf("AGENTS.md changed without a project name:\n%s", b)
+	}
+}
+
+// WA-CHIEF-UNKNOWN: when HQ does not say whether this Mate is the Chief, the
+// release-start refresh writes nothing rather than guess the project's block.
+// witness: cmd/zcp/work_agents.go | chief, err := d.chief() → chief, err := d.chief(); err = nil
+func TestRefreshAgentsAtWork_WaChiefUnknown_WritesNothing(t *testing.T) {
+	t.Parallel()
+	root, rt := workAgentsRoot(t)
+	refreshAgentsAtWork(t.Context(), workAgents{
+		rt:          rt,
+		committed:   func(context.Context) bool { return true },
+		chief:       func() (bool, error) { return false, errors.New("hq did not answer") },
+		projectName: func(context.Context) (string, error) { return "App - Tim", nil },
+		logger:      slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
+	b, err := os.ReadFile(filepath.Join(root, "AGENTS.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(b) != staleAgents {
+		t.Errorf("AGENTS.md changed with the Chief unknown:\n%s", b)
+	}
+}
+
+// WA-COMMITTED: a candidate's zcp work, started before the loader commits
+// it, writes nothing until the agents' zcp is this zcp.
+// witness: cmd/zcp/work_agents.go | if !d.committed(ctx) { → if false {
+func TestRefreshAgentsAtWork_WaCommitted_CandidateWritesNothing(t *testing.T) {
+	t.Parallel()
+	root, rt := workAgentsRoot(t)
+	refreshAgentsAtWork(t.Context(), workAgents{
+		rt:          rt,
+		committed:   func(context.Context) bool { return false },
+		chief:       func() (bool, error) { return false, nil },
+		projectName: func(context.Context) (string, error) { return "App - Tim", nil },
+		logger:      slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
+	b, err := os.ReadFile(filepath.Join(root, "AGENTS.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(b) != staleAgents {
+		t.Errorf("AGENTS.md changed before the commit:\n%s", b)
+	}
+}
+
+// WA-SAME: the agents' zcp is this zcp only when it is the same file.
+// witness: cmd/zcp/work_agents.go | os.SameFile(a, s) → true
+func TestWaitCommitted_WaSame_OtherBinaryIsNot(t *testing.T) {
+	t.Parallel()
+	other := filepath.Join(t.TempDir(), "zcp")
+	if err := os.WriteFile(other, []byte("x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	if waitCommitted(ctx, other) {
+		t.Error("another binary read as this zcp")
+	}
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "zcp")
+	if err := os.Symlink(self, link); err != nil {
+		t.Fatal(err)
+	}
+	if !waitCommitted(t.Context(), link) {
+		t.Error("a link to this binary did not read as this zcp")
 	}
 }

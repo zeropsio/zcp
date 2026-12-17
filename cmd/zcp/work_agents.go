@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"os"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/auth"
@@ -16,14 +17,25 @@ import (
 
 // workAgentsTimeout bounds the identity read the release-start refresh makes:
 // one start-up read and its one retry (auth.Resolve).
-const workAgentsTimeout = 45 * time.Second
+const workAgentsTimeout = 3 * time.Minute
+
+// agentsZCP is the zcp the Mate's agents start: the release loader points it
+// at a zcp when it commits that zcp.
+const agentsZCP = "/usr/local/bin/zcp"
+
+// workAgentsRetry is the wait before the one retry of a transient project read.
+const workAgentsRetry = 10 * time.Second
 
 // workAgents is what the release-start refresh reads: the Mate's runtime as
 // serve detects it, whether it is the Chief, and the project's name as serve
 // resolves it.
 type workAgents struct {
-	rt          runtime.Info
-	chief       func() bool
+	rt runtime.Info
+	// committed waits until the agents' zcp is this zcp: the loader starts a
+	// candidate's zcp work before it commits the candidate, and a rules file
+	// written then would be rewritten back by an old serve.
+	committed   func(context.Context) bool
+	chief       func() (bool, error)
 	projectName func(context.Context) (string, error)
 	logger      *slog.Logger
 }
@@ -40,7 +52,16 @@ func refreshAgentsAtWork(ctx context.Context, d workAgents) {
 	if !rt.MateEnabled {
 		return
 	}
-	if d.chief() {
+	if !d.committed(ctx) {
+		d.logger.Warn("agent context refresh at release start skipped: this zcp is not the committed one")
+		return
+	}
+	chief, err := d.chief()
+	if err != nil {
+		d.logger.Warn("agent context refresh at release start skipped: Chief or not unknown", "err", err)
+		return
+	}
+	if chief {
 		rt.Chief = true
 		server.RefreshAgentContext(rt, d.logger)
 		return
@@ -66,11 +87,33 @@ func startWorkAgents(stderr io.Writer) {
 		rt := runtime.DetectFrom(getenv)
 		refreshAgentsAtWork(ctx, workAgents{
 			rt:          rt,
-			chief:       func() bool { return chiefAccess(mate.HQIdentity(getenv), stderr) },
+			committed:   func(ctx context.Context) bool { return waitCommitted(ctx, agentsZCP) },
+			chief:       func() (bool, error) { return chiefOf(mate.HQIdentity(getenv)) },
 			projectName: func(ctx context.Context) (string, error) { return resolveProjectName(ctx, rt.ProjectID) },
 			logger:      logger,
 		})
 	}()
+}
+
+// waitCommitted reports, once it holds or ctx ends, whether agents resolves
+// to this very binary.
+func waitCommitted(ctx context.Context, agents string) bool {
+	self, err := os.Executable()
+	if err != nil {
+		return false
+	}
+	for {
+		if a, err := os.Stat(agents); err == nil {
+			if s, err := os.Stat(self); err == nil && os.SameFile(a, s) {
+				return true
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(2 * time.Second):
+		}
+	}
 }
 
 // resolveProjectName is the project name serve's start resolves: the project
@@ -87,6 +130,17 @@ func resolveProjectName(ctx context.Context, projectID string) (string, error) {
 	}
 	if projectID != "" {
 		proj, err := client.GetProject(ctx, projectID)
+		if err != nil && platform.IsTransient(err) {
+			// The one retry serve's start-up read makes (auth.Resolve).
+			timer := time.NewTimer(workAgentsRetry)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return "", fmt.Errorf("get project: %w", ctx.Err())
+			case <-timer.C:
+			}
+			proj, err = client.GetProject(ctx, projectID)
+		}
 		if err != nil {
 			return "", fmt.Errorf("get project: %w", err)
 		}

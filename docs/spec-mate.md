@@ -5062,12 +5062,16 @@ An agent's context in a Mate is composed from these layers; the Mate server owns
 | MCP tool descriptions and results | zcp | yes | yes |
 | Workflow briefings (atoms) and knowledge | zcp, when the agent asks | yes | yes |
 
-**The release owns the managed block.** zcp rewrites the block between `<!-- ZCP:BEGIN -->` and
-`<!-- ZCP:END -->` of `AGENTS.md` (and the `CLAUDE.md` wrapper) at two starts: each serve's, and
-`zcp work`'s, which the release loader runs as it commits each zcp. An update therefore reaches a Mate's
-instructions before its next session loads them, and what a person or an agent wrote outside the
-markers stays as written. Without the project's name (Zerops not answering) `zcp work` writes
-nothing and serve's start stays the writer (`cmd/zcp/work_agents_SENTENCES.md`).
+**The release owns zcp's rules; people own AGENTS.md.** In a Mate zcp's instructions are its own
+file, `.zcp/AGENTS.zcp.md`, which zcp alone writes, whole and atomically, with the running zcp's text and
+one include per workspace repository. It writes it at each serve's start, after a tool call that changes
+the pairs, and at `zcp work`'s start once the release loader has committed that zcp, so an update reaches
+the rules before the next session loads them. `AGENTS.md` carries one line that imports the file (Claude
+Code follows it through `CLAUDE.md`'s `@AGENTS.md`; Codex is told to read it), and `CLAUDE.md` the include
+of `AGENTS.md`. zcp writes those two files only to create a missing one or, once, to put that line in place
+of the old ZCP managed block, keeping every line outside it and leaving a file saved meanwhile as saved
+(`internal/content/mate_rules_SENTENCES.md`, `cmd/zcp/work_agents_SENTENCES.md`). Outside a Mate the
+managed block stays. MCP server instructions cannot carry the rules: Claude Code cuts them at about 4 KB.
 
 **One rule, one home.** "App code lives where it runs, on Zerops — a runtime service zcp mounts or a
 lease — is edited on its mount and runs there with `zcp run <host>`; with neither, one is made

@@ -85,7 +85,7 @@ func TestRefreshAgentContext_ClaudeImports_FollowTheRepositories(t *testing.T) {
 	dir := t.TempDir()
 	agentsPath := filepath.Join(dir, "AGENTS.md")
 	claudePath := filepath.Join(dir, "CLAUDE.md")
-	rt := runtime.Info{InContainer: true, ServiceName: "zcp", MateEnabled: true}
+	rt := runtime.Info{InContainer: true, ServiceName: "zcp"}
 
 	body, err := BuildAgentsMD(rt, false)
 	if err != nil {

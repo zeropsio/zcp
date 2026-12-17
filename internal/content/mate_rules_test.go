@@ -1,0 +1,151 @@
+package content
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/zeropsio/zcp/internal/runtime"
+)
+
+var mateRT = runtime.Info{InContainer: true, MateEnabled: true, ServiceName: "zcp", ProjectName: "App - Tim"}
+
+func mateRoot(t *testing.T, agents, claude string) string {
+	t.Helper()
+	root := t.TempDir()
+	for name, text := range map[string]string{"AGENTS.md": agents, "CLAUDE.md": claude} {
+		if text == "" {
+			continue
+		}
+		if err := os.WriteFile(filepath.Join(root, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return root
+}
+
+func readText(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// MR-RULES: in a Mate zcp writes its text whole into its own file, with an
+// include per repository relative to that file.
+// witness: internal/content/mate_rules.go | b.WriteString("@../" + dir + "/CLAUDE.md\n") → b.WriteString("@" + dir + "/CLAUDE.md\n")
+func TestRefreshMateInstructions_MrRules_OwnFileWithImports(t *testing.T) {
+	t.Parallel()
+	root := mateRoot(t, "", "")
+	if _, _, _, err := RefreshMateInstructions(root, mateRT, false, []string{"appdev", "apidev"}, false); err != nil {
+		t.Fatal(err)
+	}
+	rules := readText(t, MateRulesPath(root))
+	body, err := BuildAgentsMD(mateRT, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(rules, strings.TrimRight(body, "\n")) {
+		t.Errorf("the rules file does not start with the body BuildAgentsMD composes:\n%s", rules)
+	}
+	if !strings.HasSuffix(rules, "\n@../apidev/CLAUDE.md\n@../appdev/CLAUDE.md\n") {
+		t.Errorf("the rules file lacks the repositories' includes:\n%s", rules)
+	}
+	if strings.Contains(rules, agentMarkerBegin) {
+		t.Errorf("the rules file carries managed markers")
+	}
+}
+
+// MR-MIGRATE: a Mate's AGENTS.md and CLAUDE.md holding zcp's managed block
+// get their one line in its place, once, every line outside it kept.
+// witness: internal/content/mate_rules.go | next := text[:begin] + line + text[end:] → next := text[:begin] + text[begin:]
+func TestMigrateMateInstructions_MrMigrate_BlockBecomesOneLine(t *testing.T) {
+	t.Parallel()
+	agents := "# Ours\n\n" + agentMarkerBegin + "\nDescribe each pushed revision.\n" + agentMarkerEnd + "\n\nKept below.\n"
+	claude := agentMarkerBegin + "\n@AGENTS.md\n@appdev/CLAUDE.md\n" + agentMarkerEnd + "\nMine.\n"
+	root := mateRoot(t, agents, claude)
+	a, c, err := MigrateMateInstructions(root)
+	if err != nil || !a || !c {
+		t.Fatalf("migrate = %v, %v, %v; want both moved", a, c, err)
+	}
+	if got, want := readText(t, filepath.Join(root, "AGENTS.md")), "# Ours\n\n"+MateRulesPointer+"\nKept below.\n"; got != want {
+		t.Errorf("AGENTS.md =\n%s\nwant\n%s", got, want)
+	}
+	if got, want := readText(t, filepath.Join(root, "CLAUDE.md")), "@AGENTS.md\nMine.\n"; got != want {
+		t.Errorf("CLAUDE.md =\n%s\nwant\n%s", got, want)
+	}
+	a, c, err = MigrateMateInstructions(root)
+	if err != nil || a || c {
+		t.Errorf("second migrate = %v, %v, %v; want nothing written", a, c, err)
+	}
+}
+
+// MR-ONCE: a Mate's AGENTS.md without the block is the person's: never
+// written, even without the pointer; a missing one is created with it.
+// witness: internal/content/mate_rules.go | _, werr := f.WriteString(line) → _, werr := f.WriteString("")
+func TestMigrateMateInstructions_MrOnce_PersonsFileUntouched(t *testing.T) {
+	t.Parallel()
+	mine := "# Mine alone, pointer removed on purpose\n"
+	root := mateRoot(t, mine, "")
+	a, c, err := MigrateMateInstructions(root)
+	if err != nil || a || !c {
+		t.Fatalf("migrate = %v, %v, %v; want only CLAUDE.md created", a, c, err)
+	}
+	if got := readText(t, filepath.Join(root, "AGENTS.md")); got != mine {
+		t.Errorf("AGENTS.md written:\n%s", got)
+	}
+	if got := readText(t, filepath.Join(root, "CLAUDE.md")); got != "@AGENTS.md\n" {
+		t.Errorf("CLAUDE.md = %q", got)
+	}
+	empty := mateRoot(t, "", "")
+	if _, _, err := MigrateMateInstructions(empty); err != nil {
+		t.Fatal(err)
+	}
+	if got := readText(t, filepath.Join(empty, "AGENTS.md")); got != MateRulesPointer {
+		t.Errorf("new AGENTS.md = %q", got)
+	}
+}
+
+// MR-SAVED: a save made between zcp's read and its rename wins: the file is
+// left as saved. Not parallel: it swaps writeManaged.
+// witness: internal/content/refresh_agents.go | if !bytes.Equal(now, expect) { → if false {
+func TestMigrateMateInstructions_MrSaved_ConcurrentSaveWins(t *testing.T) {
+	agents := agentMarkerBegin + "\nold\n" + agentMarkerEnd + "\n"
+	root := mateRoot(t, agents, "@AGENTS.md\n")
+	path := filepath.Join(root, "AGENTS.md")
+	saved := agents + "A note saved meanwhile.\n"
+	orig := writeManaged
+	writeManaged = func(f *os.File, b []byte) error {
+		if err := os.WriteFile(path, []byte(saved), 0o644); err != nil {
+			return err
+		}
+		return orig(f, b)
+	}
+	t.Cleanup(func() { writeManaged = orig })
+	if _, _, err := MigrateMateInstructions(root); err == nil {
+		t.Error("a rewrite over a save reported no error")
+	}
+	if got := readText(t, path); got != saved {
+		t.Errorf("AGENTS.md =\n%s\nwant the saved text", got)
+	}
+}
+
+// MR-KEEP: a refresh that could not read the pair records keeps the
+// includes the rules file holds.
+// witness: internal/content/mate_rules.go | repos = keptRepoImports(path) → repos = nil
+func TestRefreshAgentsMD_MrKeep_KeepsIncludes(t *testing.T) {
+	t.Parallel()
+	root := mateRoot(t, "", "")
+	if _, _, _, err := RefreshMateInstructions(root, mateRT, false, []string{"appdev"}, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RefreshAgentsMD(filepath.Join(root, "AGENTS.md"), mateRT, false); err != nil {
+		t.Fatal(err)
+	}
+	if rules := readText(t, MateRulesPath(root)); !strings.Contains(rules, "@../appdev/CLAUDE.md\n") {
+		t.Errorf("the include was dropped:\n%s", rules)
+	}
+}

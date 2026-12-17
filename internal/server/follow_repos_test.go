@@ -72,7 +72,7 @@ func TestFollowRepos_ToolCall_CLAUDEMDImportsFollowThePairs(t *testing.T) {
 	t.Parallel()
 	root, stateDir := reposWorkspace(t)
 	s := &Server{
-		rtInfo:   runtime.Info{InContainer: true, ServiceName: "zcp", MateEnabled: true},
+		rtInfo:   runtime.Info{InContainer: true, ServiceName: "zcp"},
 		stateDir: stateDir,
 		logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
 	}

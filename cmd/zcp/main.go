@@ -570,21 +570,32 @@ func runServer(mcpStdout io.Writer, tel telemetry.Emitter) (*server.Server, erro
 // file names it, and as HQ answers only when the file carries no `chief`
 // (docs/mate-contract.md; docs/spec-mate.md §2.11).
 func chiefAccess(id hq.Identity, stderr io.Writer) bool {
-	if id.ProjectID == "" || id.Key == "" {
+	chief, err := chiefOf(id)
+	if err != nil {
+		fmt.Fprintf(stderr, "zcp: %v; serving the single-project surface\n", err)
 		return false
+	}
+	return chief
+}
+
+// chiefOf is chiefAccess's answer, with the error of an HQ read that did not
+// answer: a caller that must not guess (the release-start refresh) writes
+// nothing then.
+func chiefOf(id hq.Identity) (bool, error) {
+	if id.ProjectID == "" || id.Key == "" {
+		return false, nil
 	}
 	if id.State != nil {
 		if chief, ok := id.State.Named().Chief(); ok {
-			return chief != nil && chief.ProjectID == id.ProjectID
+			return chief != nil && chief.ProjectID == id.ProjectID, nil
 		}
 	}
 	read := id.ReadMate(hq.MatePartChief)
 	chief, err := read.Chief()
 	if err != nil {
-		fmt.Fprintf(stderr, "zcp: %v; serving the single-project surface\n", err)
-		return false
+		return false, err
 	}
-	return chief != nil && chief.ProjectID == id.ProjectID
+	return chief != nil && chief.ProjectID == id.ProjectID, nil
 }
 
 // runOrgServer serves org mode: the organization read through HQ's Chief
