@@ -484,10 +484,16 @@ func (s *Supervisor) stopAll(names []string) {
 		}
 		fwd := s.fwd
 		s.mu.Unlock()
-		if fwd != nil && fwd.name == name {
-			fwd.cut()
+		// The forward cuts its connections to the server once the server's
+		// group ended: a request the proxy repeats on a fresh connection
+		// then meets no listener, never the server being stopped.
+		cut := func() {
+			if fwd != nil && fwd.name == name {
+				fwd.cut()
+			}
 		}
 		if g == nil {
+			cut()
 			continue
 		}
 		wg.Go(func() {
@@ -496,6 +502,7 @@ func (s *Supervisor) stopAll(names []string) {
 				s.logf("stop %s: %v", name, err)
 			}
 			<-g.done
+			cut()
 		})
 	}
 	wg.Wait()

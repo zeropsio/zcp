@@ -657,6 +657,8 @@ func httpTarget(t *testing.T, release <-chan struct{}) int {
 				_, _ = io.WriteString(c, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: test\r\nConnection: Upgrade\r\n\r\n")
 				_, _ = io.Copy(c, c)
 			}
+		case "/uri":
+			_, _ = io.WriteString(w, r.RequestURI)
 		case "/stream":
 			_, _ = io.WriteString(w, "one")
 			_ = http.NewResponseController(w).Flush()
@@ -801,4 +803,74 @@ func serverEnds(f *forward) int {
 		}
 	}
 	return n
+}
+
+// TestForward_HTTPKeepsTheQueryAsSent: the server gets the request's query as
+// the client sent it, a parameter with a semicolon included.
+// witness: internal/devsup/forward_http_unix.go | 			pr.Out.URL.RawQuery = pr.In.URL.RawQuery → 			pr.Out.URL.RawQuery = pr.Out.URL.RawQuery
+func TestForward_HTTPKeepsTheQueryAsSent(t *testing.T) {
+	t.Parallel()
+	listen := freePort(t)
+	f, err := openForward("web", listen, httpTarget(t, nil), &previewSeen{}, forwardAll)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(f.close)
+	const uri = "/uri?filter=red;blue&sort=date"
+	if _, got := dialKept(t, listen).get(uri); got != uri {
+		t.Fatalf("the server got %q, want %q", got, uri)
+	}
+}
+
+// TestForward_AKeptConnectionCountsOnlyWhileARequestIsForwarded: a balancer
+// keeps its connection after a request; the preview counts as open while a
+// request is forwarded, not while the connection waits for the next.
+// witness: internal/devsup/forward_http_unix.go | 	defer f.seen.closed() → 	_ = f.seen
+func TestForward_AKeptConnectionCountsOnlyWhileARequestIsForwarded(t *testing.T) {
+	t.Parallel()
+	listen := freePort(t)
+	seen := &previewSeen{}
+	f, err := openForward("web", listen, httpTarget(t, nil), seen, forwardAll)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(f.close)
+	k := dialKept(t, listen)
+	if code, _ := k.get("/"); code != http.StatusOK {
+		t.Fatalf("the request got %d, want the server's 200", code)
+	}
+	eventually(t, "the kept connection to leave the count", func() bool { return previewOpen(seen) == 0 })
+	if last, _ := seen.read(); last == nil {
+		t.Fatal("a forwarded request left no time it was seen")
+	}
+}
+
+// TestPreview_PVDropped_ARequestWhoseMethodCameSplitGetsTheHoldingPage: a
+// client whose first bytes end inside the method — "GE", then the rest — is
+// still read as HTTP, so a request the server drops gets the holding page.
+// witness: internal/devsup/forward_unix.go | 	for partialMethod(head) { → 	for false && partialMethod(head) {
+func TestPreview_PVDropped_ARequestWhoseMethodCameSplitGetsTheHoldingPage(t *testing.T) {
+	t.Parallel()
+	listen := freePort(t)
+	f, err := openForward("web", listen, httpTarget(t, nil), &previewSeen{}, forwardAll)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(f.close)
+	k := dialKept(t, listen)
+	if _, err := io.WriteString(k.c, "GE"); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if _, err := io.WriteString(k.c, "T /drop HTTP/1.1\r\nHost: x\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.ReadResponse(k.r, nil)
+	if err != nil {
+		t.Fatalf("a dropped request whose method came split got no reply (%v), want the holding page", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("a dropped request whose method came split got %d, want the holding page", resp.StatusCode)
+	}
 }

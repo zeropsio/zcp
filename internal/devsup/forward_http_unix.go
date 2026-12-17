@@ -54,6 +54,9 @@ func (f *forward) newHTTPProxy(ctx context.Context) *httpProxy {
 	p.proxy = &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.SetURL(target)
+			// The query as the client sent it: the proxy drops a parameter
+			// with a semicolon from the one it hands Rewrite.
+			pr.Out.URL.RawQuery = pr.In.URL.RawQuery
 			// The request reaches the server as the client sent it: its Host
 			// and the balancer's X-Forwarded headers, which Rewrite drops.
 			pr.Out.Host = pr.In.Host
@@ -106,6 +109,11 @@ func (f *forward) forwardRequest(ctx context.Context, w http.ResponseWriter, r *
 		f.heldPage(w)
 		return
 	}
+	// The request counts as seen (previewSeen) while it is forwarded — an
+	// upgraded websocket for as long as it is open — and the connection a
+	// balancer keeps between requests does not.
+	f.seen.opened(time.Now().UTC())
+	defer f.seen.closed()
 	f.http.proxy.ServeHTTP(w, r)
 }
 
@@ -208,8 +216,6 @@ func (c *servedConn) Close() error {
 // serveHTTP hands client to the HTTP side and returns once it is done with it
 // or the forward is shut.
 func (f *forward) serveHTTP(ctx context.Context, client *peekedConn) {
-	f.seen.opened(time.Now().UTC())
-	defer f.seen.closed()
 	c := &servedConn{peekedConn: client, ended: make(chan struct{})}
 	if !f.http.ln.give(c) {
 		return

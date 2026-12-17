@@ -1786,9 +1786,10 @@ lost on a redeploy — which is exactly the start-up rule below.
   own `command`, `cwd`, `port`, are added and removed only through `ctl`, and are not restored after
   a redeploy — their owner, Mate's engine, adds them again.
 - `previewLastConnAt` and `previewOpenConns` ride on the preview server only, beside its
-  `previewPort` (§2.8a.1), and only in `ctl status`: when its preview forward last relayed a
-  connection to the server in this supervisor's life (absent until one did) and how many relayed
-  connections it holds open now (`0` included). They are counted at the forward without delaying or
+  `previewPort` (§2.8a.1), and only in `ctl status`: when its preview forward last forwarded a
+  request or relayed a connection to the server in this supervisor's life (absent until one did) and how many
+  it forwards now (`0` included) — an HTTP request while it is forwarded, an upgraded websocket while it is open, a
+  byte copy while its connection is; a connection a balancer keeps between requests does not count. They are counted at the forward without delaying or
   changing a byte: the clients, never the forward's own dial to the server, nor the holding page and
   its held request (*Preview port* below), which no one's work is behind — an abandoned tab on it
   would keep the lease watched. A stop or restart of the server cuts the connections relayed to it; the forward stays, and

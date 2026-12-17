@@ -65,8 +65,8 @@ type forward struct {
 }
 
 // previewSeen is what a server's preview forwards saw in this supervisor's
-// life: when one last relayed a connection to the server and how many
-// relayed connections they hold open — the clients, never a forward's own
+// life: when one last forwarded a request or relayed a connection to the
+// server and how many they forward now — the clients' requests and copies, never a forward's own
 // dial to the server, nor a holding page or its held request, which no
 // person's work is behind (an abandoned tab would hold its lease). It outlives
 // each forward (a restart of the server opens a new one) and lives in memory
@@ -178,8 +178,16 @@ func (f *forward) serve(ctx context.Context, client net.Conn) {
 	if _, err := br.Peek(1); err != nil {
 		return
 	}
-	_ = client.SetReadDeadline(time.Time{})
 	head, _ := br.Peek(br.Buffered())
+	// A first read can end inside the request's method: it is read on, so
+	// an HTTP request is never taken for another protocol.
+	for partialMethod(head) {
+		if _, err := br.Peek(len(head) + 1); err != nil {
+			return
+		}
+		head, _ = br.Peek(br.Buffered())
+	}
+	_ = client.SetReadDeadline(time.Time{})
 	c := &peekedConn{Conn: client, r: br}
 	if v, _ := f.view(); v.kind == previewForward {
 		isHTTP, held := relayedRequest(head)
@@ -191,6 +199,9 @@ func (f *forward) serve(ctx context.Context, client net.Conn) {
 			d := net.Dialer{Timeout: forwardDialTimeout}
 			server, err := d.DialContext(ctx, "tcp", "127.0.0.1:"+strconv.Itoa(f.targetPort))
 			if err == nil {
+				// A byte copy has no answer to give: a stop cuts its client
+				// as well.
+				f.track(client, false)
 				f.relay(ctx, c, server)
 				return
 			}
@@ -385,10 +396,10 @@ func (f *forward) hold(ctx context.Context, client net.Conn, served, path string
 	_ = writeAnswer(client, http.StatusNoContent, header, nil)
 }
 
-// cut ends every relay's connection to the server, as a stop of the server
-// ends them, and keeps listening: a client whose request got no byte yet gets
-// the holding page from its relay, and a held request goes on waiting for the
-// server's next status.
+// cut ends every connection to the server, as a stop of the server ends
+// them, and a byte copy's client, and keeps listening: an HTTP request that
+// got no byte yet gets the holding page, and a held request goes on waiting
+// for the server's next status.
 func (f *forward) cut() {
 	f.mu.Lock()
 	conns := make([]net.Conn, 0, len(f.conns))

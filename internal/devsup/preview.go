@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 )
@@ -147,6 +148,27 @@ func probedView(v previewView, r reply) previewView {
 	return v
 }
 
+// requestMethods are the methods that start an HTTP request.
+var requestMethods = []string{
+	http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch,
+	http.MethodDelete, http.MethodOptions, http.MethodConnect, http.MethodTrace,
+}
+
+// partialMethod says whether a client's first bytes end inside an HTTP
+// method, before the space after it: more must come to tell whether they
+// start an HTTP request (relayedRequest).
+func partialMethod(head []byte) bool {
+	if bytes.IndexByte(head, ' ') >= 0 {
+		return false
+	}
+	for _, m := range requestMethods {
+		if len(head) <= len(m) && strings.HasPrefix(m, string(head)) {
+			return true
+		}
+	}
+	return false
+}
+
 // relayedRequest reads the first bytes a client sent: whether they start an
 // HTTP request and whether the request is a holding page's held request, which
 // the preview port answers itself and never relays. A request line cut before
@@ -156,10 +178,7 @@ func relayedRequest(head []byte) (isHTTP, held bool) {
 	if !ok {
 		return false, false
 	}
-	switch string(method) {
-	case http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch,
-		http.MethodDelete, http.MethodOptions, http.MethodConnect, http.MethodTrace:
-	default:
+	if !slices.Contains(requestMethods, string(method)) {
 		return false, false
 	}
 	target, _, ok := bytes.Cut(rest, []byte(" "))
