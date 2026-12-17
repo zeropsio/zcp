@@ -40,7 +40,7 @@ const recipePairMountRoot = "/var/www"
 // whose card lists it as a change row — so the line names that and nothing
 // else: an agent that invented "Mate → Review … press Merge" sent a person
 // to a place that does not exist (live, 2026-10-30).
-const recipeLanding = "HQ lands the change on main by itself; one whose merge would import, stop or start a service in a stage or production environment made from a tier — " + recipeHeldForPerson + ". One whose tier builds a setup main of its repository does not declare yet lands only once the change adding that setup is merged: say so, and never point a tier at a setup only an open change holds without it. Tell the person so in one line, and what accepting does: Stage gets it at once, Production on its next release, billed"
+const recipeLanding = "HQ lands the change on main by itself; one whose merge would import, stop or start a service in a stage or production environment made from a tier — " + recipeHeldForPerson + ". One whose tier builds a setup main of its repository does not declare yet lands only once the change adding that setup is merged: say so, and never point a tier at a setup only an open change holds without it. Tell the person so in one line, and what accepting creates or changes, by service and setting: a Stage environment made from a tier, where the project has one, creates the services it lacks; Production gets it with its next release, billed for what it creates; a running service's single-node or highly available variant and its version no release changes, so say that instead"
 
 // recipeHeldForPerson is where a change that changes an environment waits:
 // the words both the proposal and a held change's pass give the person.
