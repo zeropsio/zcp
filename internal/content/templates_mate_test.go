@@ -357,6 +357,7 @@ func mateAgentsFlat(t *testing.T) string {
 // A repository's own rules bind its code, and in a Mate its workflow steps are
 // carried out by what the Mate runs (Karel 12-17).
 // witness: internal/content/templates/agents_container.md | read them before your first edit there → read them when it helps
+// witness: internal/content/templates/agents_git_host.md | a step the person wants their way is done their way → a step is always done Mate's way
 // witness: internal/content/templates/agents_git_host.md | its suite or gate is its CI on the pull request → its suite or gate runs in the lease
 func TestTemplates_TPRepoRules_ReposRulesAreFollowedByMatesMeans(t *testing.T) {
 	t.Parallel()
@@ -370,7 +371,8 @@ func TestTemplates_TPRepoRules_ReposRulesAreFollowedByMatesMeans(t *testing.T) {
 	}
 	read := "a checkout's own `AGENTS.md`, `CLAUDE.md` and `CONTRIBUTING` bind its code: read them before your first edit there"
 	ways := []string{
-		"Do the repository's own steps by the Mate's means: its local dev server is the Draft's,",
+		"read for what they ask and why, by the Mate's means: its local dev server is the Draft's,",
+		"Say once what Mate does differently; a step the person wants their way is done their way.",
 		"its suite or gate is its CI on the pull request",
 	}
 	for _, tc := range []struct {
