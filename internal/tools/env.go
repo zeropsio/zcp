@@ -694,7 +694,7 @@ func planRestart(ctx context.Context, client platform.Client, projectID string, 
 				addTarget(svc)
 			}
 			if deleting {
-				plan.warnings = append(plan.warnings, fmt.Sprintf("%s still references %s: after the delete its entry reaches the app as the literal text ${%s} — remove or repoint the reference in %s's zerops.yaml run.envVariables and deploy", name, key, key, name))
+				plan.warnings = append(plan.warnings, fmt.Sprintf("%s still references %s: after the delete its entry reaches the app as the literal text ${%s}, unless the reference has a default — remove or repoint the reference in %s's zerops.yaml run.envVariables and deploy", name, key, key, name))
 			}
 		}
 	}

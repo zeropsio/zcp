@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/zeropsio/zcp/internal/topology"
 )
 
 // consumes_services.go — Run-21 R2-3.
@@ -26,11 +28,6 @@ import (
 //   - briefs_content_phase.go atom selection — uses the precision to
 //     drop `cross-service-urls.md` / `nats-shapes.md` for codebases
 //     that don't consume the relevant service families.
-
-// envVarReferencePattern matches `${X}` and `${X_*}` where X is the
-// service hostname. The greedy `[A-Za-z0-9_-]+` captures the head;
-// downstream code splits on `_` to extract the leading hostname token.
-var envVarReferencePattern = regexp.MustCompile(`\$\{([A-Za-z0-9_-]+)\}`)
 
 // parseConsumedServicesFromYaml extracts managed-service hostnames the
 // yaml's run.envVariables references. Returns sorted, de-duplicated
@@ -69,12 +66,8 @@ func parseConsumedServicesFromYaml(yamlBody string, plan *Plan) []string {
 			if valNode == nil || valNode.Kind != yaml.ScalarNode {
 				continue
 			}
-			matches := envVarReferencePattern.FindAllStringSubmatch(valNode.Value, -1)
-			for _, m := range matches {
-				if len(m) < 2 {
-					continue
-				}
-				head := leadingHostnameToken(m[1])
+			for _, ref := range topology.FindEnvRefs(valNode.Value) {
+				head := leadingHostnameToken(ref.Name)
 				if head == "" {
 					continue
 				}
@@ -288,12 +281,8 @@ func factMentionsAnyConsumedService(f FactRecord, consumed map[string]bool) bool
 		if field == "" {
 			continue
 		}
-		matches := envVarReferencePattern.FindAllStringSubmatch(field, -1)
-		for _, m := range matches {
-			if len(m) < 2 {
-				continue
-			}
-			head := leadingHostnameToken(m[1])
+		for _, ref := range topology.FindEnvRefs(field) {
+			head := leadingHostnameToken(ref.Name)
 			if consumed[head] {
 				return true
 			}

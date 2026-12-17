@@ -175,9 +175,6 @@ func parseEnvPairs(vars []string) ([]envPair, error) {
 	return pairs, nil
 }
 
-// crossRefPattern matches Zerops cross-service env var references like ${db_hostname}.
-var crossRefPattern = regexp.MustCompile(`\$\{[a-zA-Z_][a-zA-Z0-9_]*\}`)
-
 // envKeyZeropsSubdomain is the platform-injected env var containing the full subdomain URL.
 const envKeyZeropsSubdomain = "zeropsSubdomain"
 
@@ -328,7 +325,7 @@ func envVarsToMaps[T platform.EnvAccessor](envs []T, includeValues bool, service
 				m["isCredentialRedacted"] = true
 			}
 		}
-		if crossRefPattern.MatchString(content) {
+		if len(topology.FindEnvRefs(content)) > 0 {
 			m["isReference"] = true
 		}
 		if e.IsSystem() || isManagedServiceKey(serviceType, key) {

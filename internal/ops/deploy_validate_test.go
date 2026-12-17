@@ -655,6 +655,8 @@ func TestValidateEnvReferences_ValidRef_NoError(t *testing.T) {
 
 	envVars := map[string]string{
 		"DATABASE_URL": "${db_connectionString}",
+		"DB_HOST":      "${db_host|upper}",
+		"DB_SCHEMA":    "${db_schema:-main}",
 	}
 	discovered := map[string][]string{
 		"db": {"connectionString", "host", "port"},

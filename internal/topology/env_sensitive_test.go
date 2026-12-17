@@ -72,6 +72,8 @@ func TestDefaultSensitiveValue(t *testing.T) {
 		{"DB_PASSWORD", "${db_password}", false},
 		{"REDIS_PASS", " ${redis_password} ", false},
 		{"APP_KEY", "${APP_KEY_SECRET}", false},
+		{"DB_PASSWORD", "${db_password|lower}", false},
+		{"DB_PASSWORD", "${db_password:-hunter2}", true},
 		{"DB_PASSWORD", "hunter2", true},
 		{"APP_KEY", "base64:${APP_KEY_SECRET}", true},
 		{"DATABASE_URL", "postgresql://${db_user}:${db_password}@db/db", false},

@@ -27,14 +27,14 @@ import (
 var (
 	// cacheServiceRefRE — the codebase consumes the cache service: any
 	// ${cache_*}/${valkey_*}/${redis_*} cross-service env reference.
-	cacheServiceRefRE = regexp.MustCompile(`\$\{(?:cache|valkey|redis)\w*_\w+\}`)
+	cacheServiceRefRE = regexp.MustCompile(`\$\{(?:cache|valkey|redis)\w*_\w+`)
 	// cachePasswordRefRE — the password secret is wired as a discrete
 	// option (${cache_password} / ${valkey_password} / ${redis_password}).
-	cachePasswordRefRE = regexp.MustCompile(`\$\{(?:cache|valkey|redis)\w*_password\}`)
+	cachePasswordRefRE = regexp.MustCompile(`\$\{(?:cache|valkey|redis)\w*_password\b`)
 	// cacheConnStringRefRE — the full authed connection string is wired
 	// (it embeds default:${password}, so it satisfies the auth need on
 	// its own).
-	cacheConnStringRefRE = regexp.MustCompile(`\$\{(?:cache|valkey|redis)\w*_connectionString\}`)
+	cacheConnStringRefRE = regexp.MustCompile(`\$\{(?:cache|valkey|redis)\w*_connectionString\b`)
 )
 
 // gateCacheConsumerWiresPassword refuses codebase-content complete-phase

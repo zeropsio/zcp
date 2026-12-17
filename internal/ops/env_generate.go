@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/topology"
 )
 
 // EnvGenerateDotenvOptions controls preview / force behavior for the
@@ -178,7 +179,7 @@ func (r *refExpander) maskedSources() []string {
 //     messaging (0 means full success),
 //   - infrastructure / cycle errors that abort the whole operation.
 func (r *refExpander) expandRefs(ctx context.Context, value, sourceService string, visited map[string]bool, depth int) (string, int, error) {
-	matches := FindEnvRefs(value)
+	matches := topology.FindEnvRefs(value)
 	if len(matches) == 0 {
 		return value, 0, nil
 	}
@@ -190,12 +191,12 @@ func (r *refExpander) expandRefs(ctx context.Context, value, sourceService strin
 
 		var svcHost, varName string
 		projectFallback := false
-		host, varPart, isCross := r.classifier.Classify(m.Body)
+		host, varPart, isCross := r.classifier.Classify(m.Name)
 		switch {
 		case isCross:
 			svcHost, varName = host, varPart
 		case sourceService != "":
-			svcHost, varName = sourceService, m.Body
+			svcHost, varName = sourceService, m.Name
 			// A lone ref inside a sibling's value may name a project var
 			// (which inherits into every container live), not the sibling's
 			// own — fall back to project env when the sibling lacks it.
@@ -290,6 +291,11 @@ func (r *refExpander) expandRefs(ctx context.Context, value, sourceService strin
 				rawVal, sensitive, found = pv.Content, pv.Sensitive, true
 			}
 		}
+		if !found && m.HasDefault {
+			sb.WriteString(m.Modify(m.Default))
+			last = m.End
+			continue
+		}
 		if !found {
 			sb.WriteString(m.Raw)
 			last = m.End
@@ -323,7 +329,7 @@ func (r *refExpander) expandRefs(ctx context.Context, value, sourceService strin
 			return "", 0, err
 		}
 		unresolved += sub
-		sb.WriteString(expanded)
+		sb.WriteString(m.Modify(expanded))
 		last = m.End
 	}
 	sb.WriteString(value[last:])

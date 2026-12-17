@@ -49,6 +49,27 @@ func TestEnvGenerateDotenv_ResolvesRefs(t *testing.T) {
 			wantContains: []string{"DB_HOST=db", "DB_PORT=5432"},
 		},
 		{
+			name: "defaults and modifiers applied",
+			zeropsYml: `zerops:
+  - setup: app
+    run:
+      envVariables:
+        DB_HOST: ${db_hostname|upper}
+        DB_USER: ${db_user:-nobody}
+        DB_SCHEMA: ${db_schema:-main|title}
+`,
+			hostname: "app",
+			serviceEnvs: map[string][]platform.ServiceEnvVar{
+				"db": {
+					{ID: "e1", Key: "hostname", Content: "db"},
+					{ID: "e2", Key: "user", Content: "admin"},
+				},
+			},
+			wantVars:     3,
+			wantServices: 1,
+			wantContains: []string{"DB_HOST=DB", "DB_USER=admin", "DB_SCHEMA=Main"},
+		},
+		{
 			name: "project-level env vars appended",
 			zeropsYml: `zerops:
   - setup: app

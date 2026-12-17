@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/topology"
 )
 
 // EnvSource identifies which channel produced a key's final rendered
@@ -474,7 +475,7 @@ func buildEnvPlanWith(
 				continue
 			}
 			scope := ScopeShared
-			if FindEnvRefs(rawValue) != nil {
+			if topology.FindEnvRefs(rawValue) != nil {
 				scope = ScopeManagedRef
 			}
 			conflict := StatusClean

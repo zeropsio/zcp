@@ -151,8 +151,8 @@ func recipeConfigShape(value string) bool {
 }
 
 // resolveDefaults reads a value both ways a reference with a default
-// (`${name:-default}`) can resolve: as `${name}`, and as its default. ok is
-// false when `${` opens anything but a reference.
+// (`${name:-default}`) can resolve: as `${name}`, and as its default, both
+// without modifiers. ok is false when `${` opens anything but a reference.
 func resolveDefaults(value string) (referenced, defaulted string, ok bool) {
 	var ref, def strings.Builder
 	for {
@@ -166,7 +166,8 @@ func resolveDefaults(value string) (referenced, defaulted string, ok bool) {
 		if length < 0 {
 			return "", "", false
 		}
-		name, fallback, hasDefault := strings.Cut(value[start+2:start+length], ":-")
+		body, _, _ := strings.Cut(value[start+2:start+length], "|")
+		name, fallback, hasDefault := strings.Cut(body, ":-")
 		if !recipeIdentifier.MatchString(name) {
 			return "", "", false
 		}

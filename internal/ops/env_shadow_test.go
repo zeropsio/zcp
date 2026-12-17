@@ -52,6 +52,15 @@ func TestDetectSelfShadows(t *testing.T) {
 			expect: []string{"API_URL", "APP_SECRET"},
 		},
 		{
+			name: "a default or a modifier changes nothing",
+			env: map[string]string{
+				"LOG_LEVEL": "${LOG_LEVEL:-info}",
+				"REGION":    "${REGION|upper}",
+				"STAGE":     "${APP_STAGE:-dev|upper}",
+			},
+			expect: []string{"LOG_LEVEL", "REGION"},
+		},
+		{
 			name: "framework-convention rename — safe (keys differ)",
 			env: map[string]string{
 				"DB_HOST":           "${db_hostname}",
