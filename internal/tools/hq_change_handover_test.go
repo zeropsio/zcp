@@ -255,8 +255,8 @@ func (h hostCheckouts) ExecSSHStdin(ctx context.Context, host, command string, _
 // A dirty copy of another repository the change spans is work the handover
 // would not offer as well: refused before HQ is asked, naming that repository.
 // witness: internal/tools/hq_change_description.go | if len(dirty) > 0 { → if false {
-// witness: internal/tools/hq_change_description.go | return head, !dirty, true → return head, true, true
-func TestDescribeChange_HCHandoverDirty_RefusesAnotherRepositorysDirtyCopy(t *testing.T) {
+// witness: internal/tools/hq_change_description.go | return head, !dirty, true → return head, !dirty || true, true
+func TestDescribeChange_HCHandoverDirtyOther_RefusesAnotherRepositorysDirtyCopy(t *testing.T) {
 	t.Parallel()
 	rig := newHandoverRig(t, func(req *http.Request) (*http.Response, error) {
 		t.Errorf("a handover with a dirty web copy sent %s %s", req.Method, req.URL.Path)
