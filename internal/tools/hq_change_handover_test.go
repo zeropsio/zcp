@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -167,6 +168,7 @@ func TestDescribeChange_HCHandoverAtMain_PinsOnlyTheReposWithAHead(t *testing.T)
 }
 
 // witness: internal/tools/hq_change_description.go | ask = &handoverAsk{Heads: heads, Builds: input.Builds, Handover: true} → ask = &handoverAsk{Heads: heads, Handover: true}
+// witness: internal/tools/hq_change_description.go | case r.Handover != nil && repo != hq.RecipeRepo: → case false:
 // witness: internal/hq/changes.go | if edit.Handover && change.Handover == nil { → if false {
 func TestDescribeChange_HCHandover_SendsTheHeadsAndReadsTheAcknowledgement(t *testing.T) {
 	t.Parallel()
@@ -201,29 +203,110 @@ func TestDescribeChange_HCHandover_SendsTheHeadsAndReadsTheAcknowledgement(t *te
 			if err := json.Unmarshal([]byte(body), &answer); err != nil || failed || answer.Handover == nil || string(answer.Handover.BuildCheck) != tc.want {
 				t.Fatalf("handover = %s, want buildCheck %s", body, tc.want)
 			}
+			if !strings.Contains(answer.Message, "handed over at") || strings.Contains(answer.Message, "not handed over") {
+				t.Errorf("handover message = %s, want handed over at the pushed head", answer.Message)
+			}
 			t.Logf("handover %s answered %s", tc.name, answer.Message)
 		})
 	}
 }
 
-// witness: internal/tools/hq_change_description.go | case r.Handover != nil && repo != hq.RecipeRepo: → case false:
-// witness: internal/tools/hq_change_description.go | if workcopy.dirty && answer.Handover != nil && target.Repo != hq.RecipeRepo { → if false {
-func TestDescribeChange_HCHandoverDirty_AnAcknowledgedHandoverIsHandedOver(t *testing.T) {
+// A handover offers only the commit the agent stands on: a copy with
+// uncommitted work is refused before HQ is asked, so the person never judges
+// a Preview built without what the agent ran. A working note from the same
+// copy offers nothing and is sent.
+// witness: internal/tools/hq_change_description.go | if addressed.dirty && repo != hq.RecipeRepo { → if false {
+func TestDescribeChange_HCHandoverDirty_RefusesBeforeHQ(t *testing.T) {
 	t.Parallel()
 	rig := newHandoverRig(t, func(*http.Request) (*http.Response, error) {
-		return previewTestAnswer(hqtest.Change(t, "edit.handover-builds")), nil
+		return previewTestAnswer(hqtest.Change(t, "edit.working")), nil
 	})
 	rig.d.ssh = &leaseStubSSH{fn: draftCheckout{dirty: true}.checkout}
 	rig.srv = mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
 	engine := workflow.NewEngine(rig.d.stateDir, workflow.EnvContainer, nil)
 	RegisterWorkflow(rig.srv, rig.d.client, rig.d.httpClient, rig.d.rt.ProjectID, nil, engine, nil, rig.d.stateDir, "zcp", nil, rig.d.ssh, rig.d.rt, "")
 	body, failed := rig.call(t, map[string]any{"action": "describe-change", "service": "apidev", "branch": "feature", "description": "Adds the item count.", "handover": true, "builds": "changed"})
-	var answer changeDescriptionResult
-	if err := json.Unmarshal([]byte(body), &answer); err != nil || failed || answer.Handover == nil {
-		t.Fatalf("handover = %s, want acknowledged", body)
+	if edits, _ := rig.written(); len(edits) != 0 {
+		t.Fatalf("dirty handover sent %+v, want nothing sent", edits)
 	}
-	if strings.Contains(answer.Message, "not handed over") || !strings.Contains(answer.Message, "handed over at") || !strings.Contains(answer.Message, "uncommitted work, which is not in this handover") {
-		t.Errorf("message = %s, want handed over at the pushed head with the uncommitted work outside it", answer.Message)
+	if !failed || refusalCode(t, body) != platform.ErrPrerequisiteMissing || !strings.Contains(body, "Nothing was handed over") || !strings.Contains(body, "uncommitted work") {
+		t.Fatalf("dirty handover = %s, want PREREQUISITE_MISSING naming the uncommitted work", body)
+	}
+	body, failed = rig.call(t, map[string]any{"action": "describe-change", "service": "apidev", "branch": "feature", "description": "Adds the item count."})
+	if edits, _ := rig.written(); failed || len(edits) != 1 || edits[0].Handover {
+		t.Fatalf("working note from a dirty copy = %s, edits %+v, want the note sent", body, edits)
+	}
+}
+
+// hostCheckouts answers each dev service's checkout read from its own copy.
+type hostCheckouts struct {
+	*leaseStubSSH
+	hosts map[string]draftCheckout
+}
+
+func (h hostCheckouts) ExecSSH(_ context.Context, host, command string) ([]byte, error) {
+	return h.hosts[host].checkout(command)
+}
+
+func (h hostCheckouts) ExecSSHStdin(ctx context.Context, host, command string, _ []byte) ([]byte, error) {
+	return h.ExecSSH(ctx, host, command)
+}
+
+// A dirty copy of another repository the change spans is work the handover
+// would not offer as well: refused before HQ is asked, naming that repository.
+// witness: internal/tools/hq_change_description.go | if len(dirty) > 0 { → if false {
+// witness: internal/tools/hq_change_description.go | return head, !dirty, true → return head, true, true
+func TestDescribeChange_HCHandoverDirty_RefusesAnotherRepositorysDirtyCopy(t *testing.T) {
+	t.Parallel()
+	rig := newHandoverRig(t, func(req *http.Request) (*http.Response, error) {
+		t.Errorf("a handover with a dirty web copy sent %s %s", req.Method, req.URL.Path)
+		return nil, errors.New("unexpected call to HQ")
+	})
+	two := strings.Replace(hqtest.DraftState("code"), `"repos":[{"repo":"code","head":"`+hqtest.PreviewHead+`"}]`,
+		`"repos":[{"repo":"code","head":"`+hqtest.PreviewHead+`"},{"repo":"web","head":"`+hqtest.PreviewHead+`"}]`, 1)
+	rig.d.rt.HQ.HTTP.(*stateAnswerHQ).set(two)
+	if err := workflow.WriteServiceMeta(rig.d.stateDir, &workflow.ServiceMeta{Hostname: "webdev", PrimarySetupName: "dev", HQ: &workflow.HQRepoRef{AppID: "app", Repo: "web"}}); err != nil {
+		t.Fatal(err)
+	}
+	rig.d.ssh = hostCheckouts{leaseStubSSH: &leaseStubSSH{}, hosts: map[string]draftCheckout{"apidev": {}, "webdev": {dirty: true}}}
+	rig.srv = mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
+	engine := workflow.NewEngine(rig.d.stateDir, workflow.EnvContainer, nil)
+	RegisterWorkflow(rig.srv, rig.d.client, rig.d.httpClient, rig.d.rt.ProjectID, nil, engine, nil, rig.d.stateDir, "zcp", nil, rig.d.ssh, rig.d.rt, "")
+	body, failed := rig.call(t, map[string]any{"action": "describe-change", "service": "apidev", "branch": "feature", "description": "Adds the item count.", "handover": true})
+	if !failed || refusalCode(t, body) != platform.ErrPrerequisiteMissing || !strings.Contains(body, "in web holds uncommitted work") {
+		t.Fatalf("handover with a dirty web copy = %s, want PREREQUISITE_MISSING naming web", body)
+	}
+}
+
+// A handover names the copy's commit: a classic copy holding another branch
+// at another commit runs work the handover would not offer, so it refuses;
+// one whose clean tree is the branch's pushed head runs exactly it.
+// witness: internal/tools/hq_change_description.go | if !addressed.servesDraft() { → if false {
+func TestHandoverCopyRefusal_HCHandoverOffBranch_OnlyTheCopyThatRunsTheHead(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		copy   descriptionCopy
+		repo   string
+		refuse string
+	}{
+		{name: "on the branch", copy: descriptionCopy{name: "appdev", branch: "feature"}, repo: "code"},
+		{name: "another branch at the pushed head", copy: descriptionCopy{name: "appdev", branch: "feature", checkout: "other", atPushed: true}, repo: "code"},
+		{name: "another branch", copy: descriptionCopy{name: "appdev", branch: "feature", checkout: "other"}, repo: "code", refuse: `holds "other", not "feature"`},
+		{name: "dirty", copy: descriptionCopy{name: "appdev", branch: "feature", dirty: true}, repo: "code", refuse: "uncommitted work"},
+		{name: "recipe dirty", copy: descriptionCopy{name: "appdev", branch: "feature", dirty: true}, repo: hq.RecipeRepo},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			err := handoverCopyRefusal(tc.copy, tc.repo)
+			var refusal *platform.PlatformError
+			switch {
+			case tc.refuse == "" && err != nil:
+				t.Fatalf("refused %v, want the handover allowed", err)
+			case tc.refuse != "" && (!errors.As(err, &refusal) || refusal.Code != platform.ErrPrerequisiteMissing || !strings.Contains(refusal.Message, tc.refuse)):
+				t.Fatalf("refusal = %v, want PREREQUISITE_MISSING with %q", err, tc.refuse)
+			}
+		})
 	}
 }
 

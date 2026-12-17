@@ -750,9 +750,6 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 			workcopy.name, workcopy.checkout, workcopy.branch, workflow.ShortEditHead(workcopy.head)) + result.Message
 	}
 	result.Message = shotWords + result.Message + handoverBuildWords(answer.Handover)
-	if workcopy.dirty && answer.Handover != nil && target.Repo != hq.RecipeRepo {
-		result.Message += fmt.Sprintf(" %s also holds uncommitted work, which is not in this handover: if it belongs to the change, commit and push it, then hand over that commit.", workcopy.name)
-	}
 	return jsonResult(result), nil, nil
 }
 
@@ -1235,6 +1232,9 @@ func revisionPins(held map[string]string, target, head string, copyHead func(rep
 // the Mate holds no copy of is refused by name, never filled from HQ's read:
 // the handover states what the Mate's copies hold.
 func handoverHeads(ctx context.Context, deps ops.LeaseDeps, state hq.MateState, number int, target changeTarget, addressed descriptionCopy) (map[string]string, error) {
+	if refusal := handoverCopyRefusal(addressed, target.Repo); refusal != nil {
+		return nil, refusal
+	}
 	c, err := state.Change(number)
 	if err != nil {
 		return nil, hqUnread("which repositories the change touches", err)
@@ -1243,9 +1243,18 @@ func handoverHeads(ctx context.Context, deps ops.LeaseDeps, state hq.MateState, 
 	if c != nil {
 		held = c.Heads()
 	}
+	var dirty []string
 	heads, missing := revisionPins(held, target.Repo, addressed.head, func(repo string) (string, bool) {
-		return copyHeadIn(ctx, deps, target.AppID, repo, addressed.branch)
+		head, clean, found := copyHeadIn(ctx, deps, target.AppID, repo, addressed.branch)
+		if found && !clean {
+			dirty = append(dirty, repo)
+		}
+		return head, found
 	})
+	if len(dirty) > 0 {
+		slices.Sort(dirty)
+		return nil, uncommittedHandover(fmt.Sprintf("the copy of %q in %s holds uncommitted work", addressed.branch, strings.Join(dirty, ", ")))
+	}
 	if len(missing) > 0 {
 		return nil, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 			fmt.Sprintf("Nothing was handed over: this Mate holds no readable copy of %q in %s, which the change touches.", addressed.branch, strings.Join(missing, ", ")),
@@ -1254,11 +1263,38 @@ func handoverHeads(ctx context.Context, deps ops.LeaseDeps, state hq.MateState, 
 	return heads, nil
 }
 
-// copyHeadIn is the head of the Mate's own copy of branch in repo: a lease
-// of it, else a classic dev service holding it.
-func copyHeadIn(ctx context.Context, deps ops.LeaseDeps, appID, repo, branch string) (string, bool) {
+// handoverCopyRefusal refuses a handover from a copy that does not run the
+// commit it would offer: a classic copy holding another branch at another
+// commit, or one with uncommitted work. A handover offers only what the
+// agent stands on, so nothing is sent to HQ; a working note offers nothing
+// and is not refused. A recipe change's tier is pushed from the agent's
+// shell, so its copy is not read for work.
+func handoverCopyRefusal(addressed descriptionCopy, repo string) error {
+	if !addressed.servesDraft() {
+		return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+			fmt.Sprintf("Nothing was handed over: %s holds %q, not %q, so its running copy is not the work this handover would offer.", addressed.name, addressed.checkout, addressed.branch),
+			fmt.Sprintf("Check out %q in %s (or acquire its lease), check the running copy, then hand over again.", addressed.branch, addressed.name))
+	}
+	if addressed.dirty && repo != hq.RecipeRepo {
+		return uncommittedHandover(fmt.Sprintf("%s holds uncommitted work", addressed.name))
+	}
+	return nil
+}
+
+// uncommittedHandover is the refusal of a handover from a copy with
+// uncommitted work: the person would see work the handover does not offer.
+func uncommittedHandover(what string) error {
+	return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+		fmt.Sprintf("Nothing was handed over: %s, which the handed-over commit would not hold.", what),
+		"Commit and push the work that belongs to the change (discard what does not), then hand over that commit.")
+}
+
+// copyHeadIn is the head of the Mate's own copy of branch in repo, a lease
+// of it, else a classic dev service holding it, and whether that copy holds
+// no uncommitted work; found is false where no copy holds the branch.
+func copyHeadIn(ctx context.Context, deps ops.LeaseDeps, appID, repo, branch string) (head string, clean, found bool) {
 	if deps.SSH == nil {
-		return "", false
+		return "", false, false
 	}
 	var copies []descriptionCopy
 	if leases, err := ops.LeaseBranches(deps.StateDir); err == nil {
@@ -1276,12 +1312,12 @@ func copyHeadIn(ctx context.Context, deps ops.LeaseDeps, appID, repo, branch str
 		}
 	}
 	for _, copy := range copies {
-		head, at, _, err := ops.ReadEditHead(ctx, deps.SSH, copy.name, copy.root)
+		head, at, dirty, err := ops.ReadEditHead(ctx, deps.SSH, copy.name, copy.root)
 		if err == nil && head != "" && at == branch {
-			return head, true
+			return head, !dirty, true
 		}
 	}
-	return "", false
+	return "", false, false
 }
 
 // descriptionEdit is the words as HQ takes them: a working note, or with ask
