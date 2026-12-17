@@ -3967,9 +3967,9 @@ the values those entries reference.
   person's client, the `saved` answer naming those it restarted (`restarted`) and one that did not
   and why (`notRestarted`); a restart that fails offers Try again and Finish without restart.
   `requested` names the `readers` and `restartAfterSave`, the live runtimes restarted after the
-  save: by the card, the agent told to restart nothing itself, or — below that version — by the
+  save: by the card, the agent told to restart none of them itself, or — below that version — by the
   agent with `zerops_manage action="restart"` once the message says saved. The service running
-  the session is never among them, nor a service holding an unreferenced key only by its name. Detail: spec-zerops-env-lifecycle §7. Additive both ways: an
+  the session is never among them, nor a service that has the key only by its name, which is named instead. Detail: spec-zerops-env-lifecycle §7. Additive both ways: an
   older mate ignores `replace`, `alreadyAsked` and the other new fields.
 - **A secret for stage or production.** `zerops_propose_env secret=true` (§2.11)
   answers the same `requested` shape with an `environment` (`kind`, `projectId`, `name`) and the
@@ -6759,13 +6759,14 @@ results carry the full walkthrough when requested, rather than paying for it on 
 `TestHandleRelease_HQHandsOffBeforeLegacyPreflight`, `TestHandleRelease_AWiredPairHandsOff`, and
 `TestHandleRelease_PromptSuggestsNextVersion` cover these routes.
 
-**Variables, strict.** zcp acts as if the platform's strict env isolation were on,
-though Zerops still injects every value today: a service reads only what its zerops.yml references.
-Because `KEY: ${KEY}` reaches the app as the literal text, an entry is named
+**Variables.** An app has its service's own values by their names, with no entry in its zerops.yml.
+zcp has it reference each Shared value it needs, though Zerops hands those to every service too.
+The release review finds a missing value only through a reference, so the playbook has the agent ask
+for a service's own values in each environment. Because `KEY: ${KEY}` reaches the app as the literal text, an entry is named
 what the app reads and the value it references carries another name (`APP_KEY: ${APP_KEY_SECRET}`)
 until Zerops resolves same-name references. `zerops_env set` takes `sensitive` (by the key's name
 when left out) on both scopes and restarts only the runtime services whose deployed entries read
-the key — none, and it says the key needs a reference and a deploy instead. A deploy's preflight
+the key. With none, it says how an app gets the key, and names the runtimes that have it by its name. A deploy's preflight
 fails a `${NAME}` nothing resolves. No tool output carries a sensitive value; the person's values
 live in the Vault (§5.8).
 

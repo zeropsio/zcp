@@ -9,12 +9,11 @@ import (
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
-// The strict env model: a service's container reads exactly the entries of
-// its zerops.yaml run.envVariables. A vault value — the project's Shared
-// vault (project env) or a service's own vault (service env) — reaches a
-// process only through an entry that references it. Zerops still injects
-// unreferenced values today (non-strict); zcp acts as if it did not, so the
-// reads below are what a service depends on.
+// What a service's zerops.yaml run.envVariables read of the stored values: the
+// project's Shared vault (project env) and each service's own vault (service
+// env). A service has its own values by their names without an entry. zcp has
+// an app reference each Shared value it needs, though Zerops hands them to
+// every service by name too.
 //
 // Resolution of `${NAME}` inside an entry of service S, measured live
 // 2026-10-07 (docs/spec-zerops-env-lifecycle.md §3):
@@ -217,8 +216,8 @@ func withKey(set map[string]bool, key string) map[string]bool {
 	return out
 }
 
-// ProjectEnvScopes is a project's env as the strict model reads it: every
-// service's deployed run entries and own keys, and the Shared keys.
+// ProjectEnvScopes is a project's env: every service's deployed run entries
+// and own keys, and the Shared keys.
 type ProjectEnvScopes struct {
 	Services []ServiceEnvScope
 	Project  ProjectEnvScope

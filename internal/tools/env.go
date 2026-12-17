@@ -275,7 +275,7 @@ func RegisterEnv(srv *mcp.Server, client platform.Client, projectID, selfHostnam
 	}
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "zerops_env",
-		Description: "Manage the vault: " + vaults + ". Actions: " + actions + ". An app reads only what its run.envVariables references: `NAME: ${KEY}` (own, else Shared), `${host_KEY}`. set: sensitive per key, expands <@...>, 'stored' verifies. set/delete restart the key's readers unless skipRestart=true",
+		Description: "Manage the vault: " + vaults + ". Actions: " + actions + ". An app has its service's own values by name. Others need a run.envVariables line: `NAME: ${KEY}` for a Shared one, `${host_KEY}`. set: sensitive per key, expands <@...>, 'stored' verifies. set/delete restart the key's readers unless skipRestart=true",
 		InputSchema: envInputSchema(options.aiKey != nil, options.asks),
 		Annotations: &mcp.ToolAnnotations{
 			Title:           "Manage environment variables",
@@ -444,17 +444,10 @@ func (r envChangeResult) restartLines() []string {
 	return append(lines, r.RestartWarnings...)
 }
 
-// applyAutoRestart restarts the services that read the changed keys so the
-// new value takes effect. Under the strict env model a process reads only
-// the entries of its run.envVariables, so a reader is a runtime whose
-// deployed entries reference the key — `${KEY}` for its own value or the
-// Shared one, through a chain of its entries, or `${host_KEY}` for a
-// service's key (ops.ProjectEnvScopes). A key no entry references still
-// reaches a process under its own name (byNameReaders): those are named for
-// the agent to restart if it needs to, never restarted — a restart stops its
-// dev servers — and nextActions says how to reference it. Populates resp with
-// the readers and the outcomes. Best-effort — a restart failure is a
-// warning; the env change itself has already succeeded.
+// applyAutoRestart restarts the services that read the changed keys, so the new value takes effect.
+// A reader is a runtime whose deployed entries reference the key, also through a chain of entries (ops.ProjectEnvScopes).
+// A runtime that has the key only by its name (byNameReaders) is named and not restarted, since a restart stops its dev servers.
+// A restart that fails is a warning in resp: the env change itself has already succeeded.
 func applyAutoRestart(
 	ctx context.Context,
 	client platform.Client,
@@ -473,7 +466,7 @@ func applyAutoRestart(
 	}
 	resp.Readers = plan.readers
 	resp.RestartWarnings = append(resp.RestartWarnings, plan.warnings...)
-	unreadHint := joinSentences(nothingReadsHint(plan.unreadKeys, input), byNameHint(plan.byName))
+	unreadHint := joinSentences(nothingReadsHint(plan.unreadKeys, input, deleting), byNameHint(plan.byName))
 	switch {
 	case plan.poolOwner:
 		unreadHint = poolEnvHint(keys, input.ServiceHostname)
@@ -610,8 +603,8 @@ type restartPlan struct {
 	// idle are the readers that are not live: each reads the value when it
 	// starts.
 	idle []string
-	// byName are the live runtimes that have a key no entry references by its
-	// own name: never restarted by themselves, named for the agent to choose.
+	// byName are the live runtimes that have a changed key by its own name and reference it in no entry.
+	// They are named for the agent to choose, never restarted.
 	byName []string
 }
 
@@ -677,12 +670,11 @@ func planRestart(ctx context.Context, client platform.Client, projectID string, 
 		plan.readers[key] = readers
 		if len(readers) == 0 {
 			plan.unreadKeys = append(plan.unreadKeys, key)
-			// No entry references it, yet the platform still hands an unreferenced Shared
-			// value to every service, and a service's own to that service, by its name. In
-			// the Mate's own project a restart stops the agent's dev servers, so these are
-			// named for the agent to choose from, never restarted by themselves.
+		}
+		// If an entry references a Shared key, the services that have it only by its name are not named.
+		if len(readers) == 0 || owner != "" {
 			for _, name := range byNameReaders(scopes, owner, key, platformReadKeys[key] || plan.poolOwner || plan.boxOwner) {
-				if isAutoRestartEligible(byName[name], selfHostname) && !slices.Contains(plan.byName, name) {
+				if isAutoRestartEligible(byName[name], selfHostname) && !slices.Contains(readers, name) && !slices.Contains(plan.byName, name) {
 					plan.byName = append(plan.byName, name)
 				}
 			}
@@ -716,12 +708,12 @@ func planRestart(ctx context.Context, client platform.Client, projectID string, 
 		plan.warnings = append(plan.warnings, fmt.Sprintf("could not read %s's deployed env entries — restarted it in case it reads the key", name))
 		addTarget(svc)
 	}
+	plan.byName = slices.DeleteFunc(plan.byName, func(name string) bool { return targeted[name] })
 	return plan
 }
 
-// byNameReaders are the services a key no entry references still reaches
-// under its own name (spec-zerops-env-lifecycle §3: project→service
-// inheritance is not gated): every service for a Shared key, its owner for a
+// byNameReaders are the services that have a key under its own name
+// (spec-zerops-env-lifecycle §3b): every service for a Shared key, its owner for a
 // service's own, unless an entry or the service's own value of that name
 // shadows it. None for a key the platform reads itself, or a pool's or a
 // Box's own.
@@ -742,25 +734,25 @@ func byNameReaders(scopes *ops.ProjectEnvScopes, owner, key string, none bool) [
 	return readers
 }
 
-// byNameHint names the running services that have an unreferenced key by its
-// own name: nothing restarted them, and the agent chooses.
+// byNameHint names the running services that have a key by its own name: nothing restarted them, and the agent chooses.
 func byNameHint(names []string) string {
 	if len(names) == 0 {
 		return ""
 	}
-	return fmt.Sprintf("%s still %s it by its own name (an unreferenced value reaches the process anyway) and keeps the old value until it restarts: nothing restarted it, since a restart stops its dev server — restart the ones that need it (zerops_manage action=\"restart\").",
+	return fmt.Sprintf("%s %s it only by its own name and keeps the env it started with until it restarts: nothing restarted it, since a restart stops its dev server — restart the ones that need it (zerops_manage action=\"restart\").",
 		strings.Join(names, ", "), map[bool]string{true: "have", false: "has"}[len(names) > 1])
 }
 
-// nothingReadsHint is the fix for keys no service reads: reference them in
-// run.envVariables and deploy. A service's own key is read as `${KEY}` by
-// that service, as `${host_KEY}` by any other.
-func nothingReadsHint(keys []string, input EnvInput) string {
+// nothingReadsHint says how an app gets the keys that no entry references, unless they were deleted.
+func nothingReadsHint(keys []string, input EnvInput, deleting bool) string {
 	var platformRead []string
 	keys, platformRead = splitPlatformRead(keys)
 	var hint string
 	if len(platformRead) > 0 {
 		hint = fmt.Sprintf("%s is read by the platform itself, not by a process: a change applies to the next SSH connection, with no restart or deploy.", strings.Join(platformRead, ", "))
+	}
+	if deleting {
+		return hint
 	}
 	return joinSentences(hint, appReadHint(keys, input))
 }
@@ -782,7 +774,8 @@ func splitPlatformRead(keys []string) (appRead, platformRead []string) {
 	return appRead, platformRead
 }
 
-// appReadHint is the fix for keys a process reads but none does yet.
+// appReadHint says how an app gets keys: a service has its own by their names.
+// A Shared one and another service's need a line in run.envVariables and a deploy.
 func appReadHint(keys []string, input EnvInput) string {
 	if len(keys) == 0 {
 		return ""
@@ -792,8 +785,8 @@ func appReadHint(keys []string, input EnvInput) string {
 		return fmt.Sprintf("No zerops.yaml entry references %s yet — reference it in the run.envVariables of each service that needs it (e.g. `NAME: ${%s}`), then deploy.", names, keys[0])
 	}
 	host := input.ServiceHostname
-	return fmt.Sprintf("No zerops.yaml entry references %s yet — reference it in %s's run.envVariables (e.g. `NAME: ${%s}`), or from another service as `${%s_%s}`, then deploy.",
-		names, host, keys[0], strings.ReplaceAll(host, "-", "_"), keys[0])
+	return fmt.Sprintf("%s needs no line in zerops.yaml: %s has its own values by their names from its next start on. Another service reads it as `${%s_%s}` in its run.envVariables, after a deploy.",
+		names, host, strings.ReplaceAll(host, "-", "_"), keys[0])
 }
 
 // resolveEnvTarget settles the vault a get, set, delete or request names.
