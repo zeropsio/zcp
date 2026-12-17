@@ -141,7 +141,7 @@ func handleCloseChange(
 			"Restore access to the local state directory. HQ holds the close: the next read of the Mate's state reports it."), WithRecoveryStatus()), nil, nil
 	}
 	result.Closed = true
-	result.Message = sentenceOf(fmt.Sprintf("%s on %q was closed without merging by this Mate", pick.Name, target.Branch)) +
+	result.Message = sentenceOf(closedWords(fmt.Sprintf("%s on %q", pick.Name, target.Branch), " by this Mate", closed.Repos)) +
 		" The person sees it closed in the conversation. The branch stays in HQ. Opening a draft on it again opens a new number."
 	if held := leasesOnBranch(stateDir, target.AppID, closedRepos(closed, target.Repo), target.Branch); len(held) > 0 {
 		result.Message += fmt.Sprintf(" The leases %s still hold the branch: release them when you are done with it (`%s`).",

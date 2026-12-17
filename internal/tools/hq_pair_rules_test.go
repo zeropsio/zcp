@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/hq/hqtest"
 )
 
@@ -43,5 +44,27 @@ func TestProductionKnowsMergedWorkThePairHoldsNoRecordOf(t *testing.T) {
 	}
 	if !strings.Contains(text, "Put it live on the project's card") || strings.Contains(text, "both offered in this conversation") {
 		t.Fatalf("production setup belongs to the project, not the change review: %s", text)
+	}
+}
+
+// TestProductionKnowsWorkLandedInAChangeThatClosed: a change whose Merge
+// landed this repository (its mergedSha) and then closed — refused in
+// another of its repositories and dropped — left that work on main, so the
+// guidance reads it as work on main, never as none of the Mate's work there.
+// witness: internal/tools/hq_pair.go | if change.OnMain() || slices.Contains(hq.LandedRepos(change.Repos), repo.Repo) { → if change.OnMain() {
+func TestProductionKnowsWorkLandedInAChangeThatClosed(t *testing.T) {
+	t.Parallel()
+	lab := newHQLab(t)
+	lab.wire()
+	lab.write(map[string]string{"index.js": "the app\n"})
+	lab.openChange()
+	lab.hq.merge()
+	lab.hq.mu.Lock()
+	lab.hq.find(labApp, "appdev", 1, "").State = hq.ChangeClosed
+	lab.hq.mu.Unlock()
+	lab.snapshotMate(t.Context())
+	text := hqLaunchProductionNextStep(lab.hq.srv.Client(), lab.rt, lab.stateDir)
+	if !strings.Contains(text, "Put it live") || strings.Contains(text, "none of this Mate's work") {
+		t.Fatalf("the guidance forgot the work that landed before the change closed: %s", text)
 	}
 }

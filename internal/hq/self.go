@@ -317,6 +317,20 @@ func (c MateChange) Touches(repo string) bool {
 // RepoNames are the repositories c touches, in its merge order.
 func (c MateChange) RepoNames() []string { return changeRepoNames(c.Repos) }
 
+// LandedRepos are the repositories of repos whose landing HQ recorded
+// (mergedSha), in merge order: every one of a merged change, and of an open
+// or closed change those a Merge or an outside merge landed before it stopped
+// (zeropsio/mate-hq:spec/changes.md, Merge).
+func LandedRepos(repos []ChangeRepo) []string {
+	var landed []string
+	for _, r := range repos {
+		if r.MergedSha != nil {
+			landed = append(landed, r.Repo)
+		}
+	}
+	return landed
+}
+
 func changeRepoNames(repos []ChangeRepo) []string {
 	names := make([]string, 0, len(repos))
 	for _, r := range repos {

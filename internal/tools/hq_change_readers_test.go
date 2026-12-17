@@ -78,3 +78,59 @@ func TestLearnChangeLanding_ReadsAMissingChangeByTheStatesWindow(t *testing.T) {
 		})
 	}
 }
+
+// TestLearnChangeLanding_ClosedAfterOneRepositoryLanded_SaysWhatIsOnMain: a
+// change across two repositories whose Merge landed the first and was refused
+// in the second, then dropped, is said with what of it is on main by each
+// repository's landing (mergedSha) — never "closed without merging" or "none
+// of its work is on main" — and the pass in the landed repository brings main
+// up to date there. A change closed with nothing landed reads as before.
+// witness: internal/tools/hq_change.go | 	landed := hq.LandedRepos(repos) → 	landed := []string(nil)
+func TestLearnChangeLanding_ClosedAfterOneRepositoryLanded_SaysWhatIsOnMain(t *testing.T) {
+	t.Parallel()
+	app := labApp
+	sha := "2222222222222222222222222222222222222222"
+	tests := []struct {
+		name  string
+		repos []hq.ChangeRepo
+		repo  string
+		want  []string
+		never []string
+	}{
+		{name: "api landed, web refused, dropped; the api pass", repo: "apidev",
+			repos: []hq.ChangeRepo{{Repo: "apidev", MergedSha: &sha}, {Repo: "webdev"}},
+			want:  []string{"was closed after its work in apidev reached \"main\"", "none of its work in webdev is on \"main\"", "bring it up to date"},
+			never: []string{"without merging", "none of its work is on"}},
+		{name: "api landed, web refused, dropped; the web pass", repo: "webdev",
+			repos: []hq.ChangeRepo{{Repo: "apidev", MergedSha: &sha}, {Repo: "webdev"}},
+			want:  []string{"was closed after its work in apidev reached \"main\"", "none of its work in webdev is on \"main\""},
+			never: []string{"without merging", "bring it up to date"}},
+		{name: "nothing landed", repo: "apidev",
+			repos: []hq.ChangeRepo{{Repo: "apidev"}, {Repo: "webdev"}},
+			want:  []string{"was closed without merging — none of its work is on \"main\""}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			stateDir := t.TempDir()
+			c := workflow.HQChange{AppID: labApp, Repos: []string{"apidev", "webdev"}, Number: 4, Branch: "orders"}
+			if err := workflow.RecordHQChange(stateDir, c); err != nil {
+				t.Fatal(err)
+			}
+			state := hq.NewMateState(hq.MateFacts{Rev: 3, AppID: &app, Changes: []hq.MateChange{{Number: 4, State: hq.ChangeClosed, Branch: "orders", Repos: tt.repos}}})
+
+			words := learnChangeLanding(stateDir, c, state, tt.repo, repoRoute{})
+
+			for _, want := range tt.want {
+				if !strings.Contains(words, want) {
+					t.Errorf("words %q lack %q", words, want)
+				}
+			}
+			for _, never := range tt.never {
+				if strings.Contains(words, never) {
+					t.Errorf("words %q say %q", words, never)
+				}
+			}
+		})
+	}
+}

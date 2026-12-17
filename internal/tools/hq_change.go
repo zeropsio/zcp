@@ -192,7 +192,8 @@ const (
 	// change's landing carried all of it to main (hq.MateChange.CarriedBy):
 	// its work is on main as a merged one's is, with no squash of its own.
 	changeLandedWith
-	// changeClosed: the state names it closed without merging.
+	// changeClosed: the state names it closed without merging, or after
+	// only some of its repositories landed.
 	changeClosed
 	// changeUnlisted: the change settled beyond the state's list. Its review
 	// holds the outcome.
@@ -266,11 +267,37 @@ func learnChangeLanding(stateDir string, c workflow.HQChange, state hq.MateState
 	case changeUnlisted:
 		return fmt.Sprintf("#%d is no longer open — HQ no longer lists it for this Mate, so whether it merged is its review's to say (%s)", c.Number, changeBranchWords(c))
 	case changeClosed:
-		return fmt.Sprintf("%s was closed without merging — none of its work is on %q", mateChangeName(*s), hqBase) +
-			heldChangeLeases(stateDir, c)
+		words := closedWords(mateChangeName(*s), "", s.Repos)
+		if slices.Contains(hq.LandedRepos(s.Repos), repo) {
+			words += "; " + mainTakesTheMerge(route)
+		}
+		return words + heldChangeLeases(stateDir, c)
 	case changeStillOpen, changeUnknown:
 	}
 	return ""
+}
+
+// closedWords says that the change named name was closed (by whom, by
+// "" when not said) and what of it is on main, read from
+// each of its repositories' landing (repos[].mergedSha): a Merge that landed
+// one repository and stopped on the next, or an outside merge of one, leaves
+// that repository's work on main though the change closed.
+func closedWords(name, by string, repos []hq.ChangeRepo) string {
+	landed := hq.LandedRepos(repos)
+	if len(landed) == 0 {
+		return fmt.Sprintf("%s was closed%s without merging — none of its work is on %q", name, by, hqBase)
+	}
+	var out []string
+	for _, r := range repos {
+		if !slices.Contains(landed, r.Repo) {
+			out = append(out, r.Repo)
+		}
+	}
+	if len(out) == 0 {
+		return fmt.Sprintf("%s was closed%s after all of its work reached %q", name, by, hqBase)
+	}
+	return fmt.Sprintf("%s was closed%s after its work in %s reached %q — none of its work in %s is on %q",
+		name, by, strings.Join(landed, ", "), hqBase, strings.Join(out, ", "), hqBase)
 }
 
 // mainTakesTheMerge says how the repository's main takes a merged change —

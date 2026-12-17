@@ -137,8 +137,10 @@ func hqLaunchProductionRefusal(httpClient ops.HTTPDoer, rt runtime.Info, stateDi
 //   - changes still open after the fresh read → name each once, per
 //     repository however many pairs share it, and tell the person to merge
 //     them;
-//   - a merge in HQ, recorded or not — the Mate's own change merged, or
-//     landed with another whose merge carried it → the code is on main;
+//   - a merge in HQ, recorded or not — the Mate's own change merged,
+//     landed with another whose merge carried it, or landed in this
+//     repository (its mergedSha) by a Merge that stopped on another →
+//     the code is on main;
 //     point to Put it live;
 //   - no change at all, or one closed without merging, its work not on
 //     main → nothing of the Mate's work has reached main; it has to be
@@ -194,10 +196,10 @@ func hqLaunchProductionNextStep(httpClient ops.HTTPDoer, rt runtime.Info, stateD
 			// a second last-merge record.
 			var entries []hq.MateChange
 			for _, change := range changes {
-				switch {
-				case change.OnMain():
+				if change.OnMain() || slices.Contains(hq.LandedRepos(change.Repos), repo.Repo) {
 					merged = true
-				case hq.ChangeIsOpen(change.State):
+				}
+				if hq.ChangeIsOpen(change.State) {
 					entries = append(entries, change)
 				}
 			}

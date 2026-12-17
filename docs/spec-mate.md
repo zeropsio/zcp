@@ -6730,7 +6730,9 @@ cannot show. `TestDescribeChange_Pictures`, `TestKeepBrowserPicture`,
 its Mate's conversation as soon as it opens, and the person may merge it while the agent still
 works. A pass reads what became of each change zcp keeps from the Mate's own state and tells the
 agent: merged, bring `main` up to date and cut the next work's branch from it, the leases on its
-branch named for release; closed, nothing of it is on `main`; and
+branch named for release; closed, what of it is on `main` by each repository's landing (none, or
+the repositories a Merge or an outside merge landed before it closed, whose `main` is brought up to
+date as a merged one's); and
 of the others, once each, those no longer merging cleanly, with a merge of `origin/main`, never a
 rebase; one only behind `main` asks nothing of the agent: a person updates an accepted change, and a
 merge the agent handed over would undo their Accept. A pass never changes the checkout and never releases a lease. A
