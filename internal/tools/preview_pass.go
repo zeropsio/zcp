@@ -303,10 +303,9 @@ func previewPass(ctx context.Context, d devGitDeps, read hq.MateRead, wakes []hq
 		lines = append(lines, fmt.Sprintf("could not read which services are previews: %v", previewsErr))
 		done = wakesNotStarted(wakes, "which services are previews could not be read")
 	}
-	// A stage check whose lease ended is a leftover: the check deletes its
-	// service at its end and the release at the lease's, and a pass deletes
-	// one both missed (docs/spec-mate.md §2.8e Stage check).
-	lines = append(lines, ops.DeleteStageChecks(ctx, d.client, services, func(alias string) bool { return !isLease(d.stateDir, alias) })...)
+	// The agent's stage check is gone: a service an earlier zcp left for one
+	// is deleted by the next pass (docs/spec-mate.md §2.8e).
+	lines = append(lines, ops.DeleteStageCheckLeftovers(ctx, d.client, services)...)
 	acted := false
 	for _, preview := range previews {
 		svc, mark := preview.Service, preview.Mark

@@ -74,14 +74,15 @@ its containers away from the app.
    from this container: no credential reaches the mount, so a fetch or push
    there fails asking for one. A release never commits for you.
 4. Open a draft for the branch in HQ with `zerops_workflow action="open-change" service="<alias>" title="<what it does>"`
-   — the repository and the branch come from the lease. Describe the draft with
-   `zerops_workflow action="describe-change" service="<alias>" description="…"`;
-   describing never waits on a build: zcp builds the Draft's previews once the
-   person accepts it.
+   — the repository and the branch come from the lease.
+   `zerops_workflow action="describe-change" service="<alias>" description="…"`
+   keeps a working note; when the requested work is done, hand it over with
+   `handover=true`, adding `builds="changed"` when this Draft's own commits
+   change how a part builds or boots, as AGENTS.md's "A Draft ends with a
+   commit and your handover" says. Nothing waits on a build: zcp builds the
+   Draft's previews and runs the repository's checks once the person accepts it.
    Follow the Draft handover and AGENTS.md's "Words for the person".
-   Run AGENTS.md's stage check before describing a dependency or build change
-   of this Draft's own commits, never for what a merge of `main` brought.
-   For later commits on the same draft, push the commits first, then describe it again.
+   For later commits on the same draft, push the commits first, then hand it over again.
    To add work after releasing the lease, lease the same branch again.
 5. Keep a Draft's lease for its author to try. Once the lease is no longer
    needed, `zerops_lease action=release lease="<alias>"` hands it back. The
@@ -175,7 +176,7 @@ stays unleased.
    repository the parts are in (`service="<alias>"`): the first open makes
    the draft, and each later open from another repository's lease adds that
    repository to it, so its one check covers the parts together and its one
-   merge lands them in order. Describe it from any lease of the group.
+   merge lands them in order. Hand it over from any lease of the group.
 5. `zerops_lease action=release branch="<branch>"` releases every lease of
    the branch, or none: unsaved work in one refuses them all.
 
@@ -186,9 +187,9 @@ leases are keyed by branch, so they never meet.
 - Name each subagent's branch in its brief: unique, short, saying what the
   work is, never `main` and never under `mate/`.
 - Each acquires its own group on its branch and pushes there. An
-  independent piece opens and describes its own draft (step 4). For subagents
+  independent piece opens and hands over its own draft (step 4). For subagents
   on one piece, merge their branches into one and open the draft from it.
-- Describe each piece of work as its own draft, unless the person chose one
+- Hand each piece of work over as its own draft, unless the person chose one
   Draft for them. Follow-ups continue that draft.
   Unrelated work starts with its own acquire (step 1).
 - Before editing an open draft when `main` moved, in a lease of it run

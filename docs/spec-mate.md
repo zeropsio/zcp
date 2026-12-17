@@ -2841,33 +2841,16 @@ moves, and a part whose setups `main` does not hold yet stays as its birth left 
 deploys a stage half in a Mate: a Preview build writes only its change's own services, and the
 agent's tools refuse a stage half as a deploy target (`docs/spec-workflows.md` §8 DP-8).
 
-**The agent's stage check.** A Draft's address runs the lease's dev server, never its build, and
-HQ's stage check (§2.8a.6) builds only a revision that changes a stage definition, so a change to a
-part's dependencies or the files its build reads (a `requirements.txt` line) shows its failure only at
-Accept. `zerops_deploy sourceService=<lease> targetService=<the lease's pair's stage> check=true`
-checks it in a Mate without touching the stage: zcp imports a private service set up as a change's
-preview is (the stage's type, one container), `<pool><n><id>chk` (the lease's pool cut to fit, its
-container number, so a leftover names the lease that made it, then four letters of the check's own,
-so no two checks share a name; never a preview's shape), with no
-subdomain, marked `ZCP_STAGE_CHECK=<lease alias>`; deploys the lease to it with the stage's setup (or
-the call's `setup`), records no deploy state, runs `zerops_verify` on it, and deletes it whatever
-the outcome, a cancelled call included — the check that created it owns its deletion, bounded at five
-minutes, a failed one naming Zerops's process id; a service of its name without its lease's mark is
-never deleted. A leftover (a check zcp died during) is deleted on events, never a timer, found by its
-mark: the lease's release, and each preview pass for a check whose lease zcp no longer holds. Both
-start the delete and wait for none, passing by a service already being deleted; a next check never
-waits on a leftover, since its name is its own (an id a listed service holds is drawn again), and a
-held lease's leftover waits for its release.
-The Mate's AGENTS.md, which every Mate agent always carries, asks for the check before describing a
-commit that changes the dependencies or build files and not the setup, which HQ's check covers, and
-says it needs no one's approval. Only a lease of the stage's
-own pair checks it, and only in a Mate; anything else is refused before any import.
-
-*Why two checks.* HQ's describe check stays on stage definitions alone, because detection that also
-read dependencies and build files would be complex and would fail. The agent's check covers what that
-detection leaves out, so a dependency change is built twice, once by the agent's check and again at
-Accept, with nothing reused. The duplicate stands because it catches a break earlier and more cheaply,
-before the person sees a Draft. Accept stays the gate and catches whatever slips past both.
+**The agent's stage check (gone).** zcp once let the agent build its lease on a private service
+(`zerops_deploy ... check=true`) before describing a dependency change. A Draft now ends with a
+commit and a handover; the repository's declared checks and the build run once at Accept (§2.8a
+*Declared checks*), and a handover with `builds="changed"` has HQ build the changed parts privately
+before Accept. `zerops_deploy` takes no `check`: its schema refuses the parameter as one that does
+not exist (MD-CHECKGONE). A service an earlier zcp left for such a check carries
+`ZCP_STAGE_CHECK=<lease alias>` on a hostname ending in `chk`; each preview pass starts deleting
+every one, whichever lease it names, waits for none and passes by one already being deleted
+(MR-CHECKLEFT). The Mate's AGENTS.md bounds the agent's own check to one run of about 30 s and never
+the repository's gate, a suite, a build or a deploy (TP-DRAFTCOPY, TP-HANDOVER).
 
 **What a change touches.** A change touches every part of each of its repositories (HQ's change
 `repos`; a build's `repos` while a repository of the change has merged): each stage the Mate's pairs
@@ -3040,8 +3023,7 @@ puts its dev pools to sleep and wakes them as §2.8f says; the server then adver
 }` while it also writes `turn` into its state file, always carrying the key, and HQ wakes a change
 whose `open` is its dev copy only for a Mate at protocol 3 or above. A server that writes no `turn`
 leaves the pools unswept. zcp lists `previews-check` too when it runs HQ's stage checks of described
-revisions (§2.8a.6 *Stage check*) and starts no such check by itself (the agent's own, §2.8e *The
-agent's stage check*, is no Preview build); the server then advertises `{ "protocol": 4 }`, and HQ
+revisions (§2.8a.6 *Stage check*) and starts no such check by itself; the server then advertises `{ "protocol": 4 }`, and HQ
 queues a stage check only for a Mate at protocol 4 or above.
 
 **Who reads a change across repositories.** zcp lists `change-numbers` in the same `capabilities`

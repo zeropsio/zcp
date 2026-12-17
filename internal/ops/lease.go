@@ -1531,13 +1531,8 @@ func releaseAndDetach(ctx context.Context, d LeaseDeps, rec leaseRecord, alias s
 	if err != nil {
 		return LeaseView{}, err
 	}
-	// The lease's end ends a stage check it left (docs/spec-mate.md §2.8e).
-	checkNote := ""
-	if view.recordKept == "" {
-		checkNote = DeleteLeaseStageCheck(ctx, d.Client, d.ProjectID, rec.alias())
-	}
 	// The record is gone: take its stanza out of the alias file.
-	view.Note = joinNotes(view.Note, unmountNote, d.Host.refreshAliases(ctx, d), checkNote)
+	view.Note = joinNotes(view.Note, unmountNote, d.Host.refreshAliases(ctx, d))
 	return view, nil
 }
 

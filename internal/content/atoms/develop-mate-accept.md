@@ -23,17 +23,26 @@ stage: each part's stage runs only `main`, which zcp keeps it on. On a pass HQ r
 preview's address. A push past the accepted version stops the previews until
 the next Accept.
 
-When the revision you describe changes how a part's stage builds (its setup
+When this Draft's own commits change how a part builds or boots (its setup
 in `zerops.yaml`, its `.deployignore`, or its dev server's port or sibling
-wiring), HQ checks the stage now: describe-change answers at once, Mate shows
-the Draft checking, and zcp builds that part into the change's own preview the
-way Accept will and checks its readiness and HTTP root. Accept waits until the
-check passes. A failed check calls you the way a failed Accept does: fix what
-it names, verify on the dev server, commit, push and describe again. When the
-Draft passes the same check on its dev server and needs no change, describe it
-again at the same commit: HQ runs the failed check again without a new commit.
-Accept of that same revision reuses the checked build. A code-only revision is checked
-when it is accepted.
+wiring), the handover carries `builds="changed"`: HQ answers at once, Mate
+shows the Draft checking, and zcp builds that part into the change's own
+preview the way Accept will and checks its readiness and HTTP root. Do not
+wait for it. Accept waits until the build passes. A failed build calls you the
+way a failed Accept does: fix what it names, verify on the dev server, commit,
+push and hand over again. When the Draft needs no change,
+`zerops_workflow action="retry-build"` runs the failed build again without a
+new commit; never hand over twice for it. Accept of that same revision reuses
+the checked build. A code-only revision is built when it is accepted.
+
+**Declared checks.** A repository's own checks (tests, a typecheck, a lint)
+are declared on its branch in `.zcp/checks.json`:
+`{"checks": [{"name": "<label>", "part": "<dev pool>", "command": "<shell line>"}]}`,
+each with an optional `cwd` and `timeoutSeconds` (600 by default). Accept
+runs each once, after the parts build, in a container of that dev pool of its
+own, on the Draft's head merged onto `main`; Mate shows each as a step, and
+the first that fails fails the Accept with its last output line. Leave them to
+Accept: looping them to green in the Draft only spends the person's turn.
 
 When `main` moves, zcp checks every accepted change again on the new `main` by
 itself, and Merge waits until that check passes. A failed recheck calls you the
@@ -48,5 +57,5 @@ Mate calls you only when a check failed. Read `zerops_check_log` for the
 failed revision, with `repo` naming the repository whose checks to read. Fix the application in that Draft. Verify it there with the
 original readiness method, path and port. Ask the person before changing the
 readiness check. Follow their deployment instructions. A failed Accept gives
-you no permission to deploy. Commit, push and describe the repaired Draft. A
+you no permission to deploy. Commit, push and hand over the repaired Draft. A
 separate merge lands the accepted version in `main`.

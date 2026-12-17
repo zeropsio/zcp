@@ -69,7 +69,7 @@ func refuseKeptService(ctx context.Context, client platform.Client, projectID, s
 func keptStageRefusal(hostname string) error {
 	return platform.NewPlatformError(platform.ErrInvalidUsage,
 		fmt.Sprintf("%s is a stage, its part's main's preview, and in a Mate zcp alone deploys it: the preview pass keeps it on main", hostname),
-		fmt.Sprintf("zcp builds a change's preview when the person accepts the change. Before that the person tries the work on the lease's dev server: start it with zerops_dev_server and give them its address. To check how the revision builds and runs as the stage runs it: zerops_deploy sourceService=\"<your lease>\" targetService=%q check=true.", hostname))
+		"zcp builds a change's preview when the person accepts the change. Before that the person tries the work on the lease's dev server: start it with zerops_dev_server and give them its address. A repository's checks run in that build: declare them in .zcp/checks.json.")
 }
 
 // keptReadFailed is a write refused because whether zcp keeps hostname could

@@ -286,27 +286,70 @@ func TestTemplates_TPBranch_ContinueInThePersonsBranchTakesItFromGitHub(t *testi
 	}
 }
 
-// witness: internal/content/templates/agents_git_host.md | It is part of the work: ask no one first. → Ask the person before you run it.
-// witness: internal/content/templates/agents_git_host.md | What a merge of `main` brought needs none → What a merge of `main` brought needs one too
-// witness: internal/content/templates/agents_git_host.md | in the background and look meanwhile → beside your looks
-func TestTemplates_TPStageCheck_AgentsAsksForTheStageCheck(t *testing.T) {
+// witness: internal/content/templates/agents_git_host.md | never the repository's gate, a test suite, a build or a deploy → or the repository's gate when you think it needed
+// witness: internal/content/templates/agents_git_host.md | a save shows and offers nothing → a save offers the change
+func TestTemplates_TPDraftCopy_AgentsKeepsTheDraftAsTheRunningCopy(t *testing.T) {
 	t.Parallel()
-	agents, err := BuildAgentsMD(runtime.Info{InContainer: true, ServiceName: "zcp", MateEnabled: true}, false)
-	if err != nil {
-		t.Fatalf("render Mate guidance: %v", err)
-	}
-	flat := strings.Join(strings.Fields(agents), " ")
+	flat := mateAgentsFlat(t)
 	for _, want := range []string{
-		"a commit of this Draft's own that changes",
-		"What a merge of `main` brought needs none",
-		"gets a stage check before you describe it",
-		`check=true`,
-		"in the background and look meanwhile",
-		"the stage is not touched",
-		"It is part of the work: ask no one first.",
+		"A Draft is you editing your own running copy",
+		"a save shows and offers nothing",
+		"one run of at most about 30 s",
+		"never the repository's gate, a test suite, a build or a deploy",
+		"Mate runs the repository's checks (`.zcp/checks.json`) and the build once, when the person accepts",
 	} {
 		if !strings.Contains(flat, want) {
 			t.Errorf("Mate AGENTS.md lacks %q", want)
 		}
 	}
+	for _, gone := range []string{"check=true", "stage check", "Describe each pushed revision", "The built app, not the dev server"} {
+		if strings.Contains(flat, gone) {
+			t.Errorf("Mate AGENTS.md still says %q", gone)
+		}
+	}
+}
+
+// witness: internal/content/templates/agents_git_host.md | never a second handover → or a second handover
+// witness: internal/content/templates/agents_git_host.md | add `builds="changed"` → add nothing
+func TestTemplates_TPHandover_AgentsEndsADraftWithAHandover(t *testing.T) {
+	t.Parallel()
+	flat := mateAgentsFlat(t)
+	for _, want := range []string{
+		"A Draft ends with a commit and your handover",
+		`handover=true`,
+		"add `builds=\"changed\"`",
+		"What a merge of `main` brought is main's",
+		"read `zerops_check_log` for that revision",
+		"use `action=\"retry-build\"`, never a second handover",
+		"never a bare dev copy address",
+	} {
+		if !strings.Contains(flat, want) {
+			t.Errorf("Mate AGENTS.md lacks %q", want)
+		}
+	}
+}
+
+// witness: internal/content/templates/agents_git_host.md | ask which one by its title → pick the newest
+// witness: internal/content/templates/agents_git_host.md | Never explain Mate's screens in a reply → Explain Mate's screens in a reply
+func TestTemplates_TPWhichDraft_AgentsAsksWhichDraftByTitle(t *testing.T) {
+	t.Parallel()
+	flat := mateAgentsFlat(t)
+	for _, want := range []string{
+		"Never explain Mate's screens in a reply: the card offers its own buttons.",
+		"With several open Drafts and no target named, ask which one by its title.",
+	} {
+		if !strings.Contains(flat, want) {
+			t.Errorf("Mate AGENTS.md lacks %q", want)
+		}
+	}
+}
+
+// mateAgentsFlat is a Mate's AGENTS.md with its whitespace folded.
+func mateAgentsFlat(t *testing.T) string {
+	t.Helper()
+	agents, err := BuildAgentsMD(runtime.Info{InContainer: true, ServiceName: "zcp", MateEnabled: true}, false)
+	if err != nil {
+		t.Fatalf("render Mate guidance: %v", err)
+	}
+	return strings.Join(strings.Fields(agents), " ")
 }

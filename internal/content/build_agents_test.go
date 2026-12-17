@@ -791,7 +791,6 @@ func TestBuildAgentsMD_Container_GitHostOneChangePerBranch(t *testing.T) {
 		"a `likely` choice and reason",
 		"one sentence",
 		"end your turn",
-		"Describe each pushed revision",
 		"never rebase",
 	} {
 		if !strings.Contains(out, want) {
@@ -823,7 +822,7 @@ func TestBuildAgentsMD_Container_OpeningAChangeIsTheDefault(t *testing.T) {
 	}
 	for _, want := range []string{
 		"work no open change of yours takes (**What one change holds**, below) goes on a new branch",
-		"Work you hand over is in a described draft by then",
+		"Work you hand over is in an open Draft by then",
 		"never something to ask about, offer or put off",
 		"never by itself a reason to stop, ask or leave work out",
 		"open both and say in one sentence why there are two",

@@ -131,19 +131,14 @@ func checkLogHeadRefusal(repo, expected string, checks hq.ChecksAnswer, log *hq.
 
 const readinessRepairWords = "Repair the app in the Draft. Verify its configured readiness check there with the same method, path and port. Ask the person before changing the check. Follow their deployment instructions. The failed Preview build gives no permission to deploy. Read zerops_knowledge uri=\"zerops://atoms/develop-mate-accept\" for the repair steps."
 
-// stageCheckAgainWords tell the Mate that a failed stage check of a described
-// revision runs again on a describe at the same heads (HQ's Stage checks): a
-// failure the Draft does not have needs no new commit.
-const stageCheckAgainWords = "When the app in the Draft passes that same readiness check on its dev server and needs no change, describe the Draft again at the same commit: HQ runs its failed stage check again. No new commit is needed for that."
+// retryBuildAgainWords tell the Mate that a failed build runs again with no new
+// commit by retry-build (plan wire §2): a failure the Draft does not have
+// needs neither a commit nor a second handover.
+const retryBuildAgainWords = "When the app in the Draft passes that same readiness check on its dev server and needs no change, run the failed build again with zerops_workflow action=\"retry-build\": no new commit and no second handover."
 
-// repairWords is what a failed deploy or health of build asks of the Mate,
-// with the describe that checks the same revision again where build was its
-// stage check.
-func repairWords(build hq.PreviewBuild) string {
-	if build.Origin == hq.PreviewBuildDescribe {
-		return readinessRepairWords + " " + stageCheckAgainWords
-	}
-	return readinessRepairWords
+// repairWords is what a failed deploy or health of build asks of the Mate.
+func repairWords(hq.PreviewBuild) string {
+	return readinessRepairWords + " " + retryBuildAgainWords
 }
 
 // isAcceptFailure reports whether HQ's failed build, the change's latest

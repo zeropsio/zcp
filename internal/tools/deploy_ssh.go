@@ -207,10 +207,6 @@ type DeploySSHInput struct {
 	// --version-name. The deploy attempt records its source revision.
 	// docs/spec-workflows.md §4.9.
 	SHA string `json:"sha,omitempty"`
-	// Check runs a stage check instead of a deploy (runStageCheck): the
-	// lease source built and verified as its pair's stage targetService runs
-	// it, on a private service created for the check and deleted after it.
-	Check FlexBool `json:"check,omitempty"`
 }
 
 func deploySSHInputSchema() *jsonschema.Schema {
@@ -225,7 +221,6 @@ func deploySSHInputSchema() *jsonschema.Schema {
 		"breakGlass":    {Type: "boolean", Description: "Override for the push-delivery redirect: a pair with git-push configured delivers via push (the repo is the source of truth); a direct deploy is refused with the recommended push call unless breakGlass=true. Reserve for fundamental reasons (git host outage, recovery) — the response then flags that the container is ahead of the repo."},
 		"appVersion":    {Type: "string", Description: "'latest' re-deploys the newest built artifact in place (recovery). An appVersion id of the target re-activates that BACKUP artifact without a build (rollback, ~1 min) — read candidates from zerops_events or the status rollback block, never a probed id."},
 		"sha":           {Type: "string", Description: "Deploy this exact git commit instead of the working tree. Returns the resolved sha and deployed appVersionId."},
-		"check":         {Type: "boolean", Description: "Stage check: sourceService is your lease, targetService its pair's stage. Builds and runs the lease's revision as that stage would, on a private service created for the check, verifies it, and deletes it. The stage itself is not touched."},
 	}, "targetService")
 }
 
@@ -308,10 +303,7 @@ func RegisterDeploySSH(
 			DestructiveHint: boolPtr(true),
 		},
 	}, func(ctx context.Context, req *mcp.CallToolRequest, input DeploySSHInput) (*mcp.CallToolResult, any, error) {
-		if answered := deployTargetFirst(ctx, req, stageCheckDeps{
-			client: client, httpClient: httpClient, projectID: projectID, sshDeployer: sshDeployer, authInfo: authInfo,
-			logFetcher: logFetcher, rt: rtInfo, stateDir: stateDir, vouch: vouch,
-		}, input); answered != nil {
+		if answered := deployTargetFirst(ctx, client, projectID, stateDir, rtInfo, input); answered != nil {
 			return answered, nil, nil
 		}
 		// R2 in-place recovery (docs/spec-workflows.md §8 R2): appVersion
@@ -761,19 +753,10 @@ func leaseDeployGit(sshDeployer ops.SSHDeployer, httpClient ops.HTTPDoer, rt run
 }
 
 // deployTargetFirst answers a call whose target decides it before anything
-// else: a stage check writes no stage, it creates its own service; in a Mate
-// a change's preview and a stage half are zcp's to deploy, in every form of
-// the call (DP-8). Nil lets the deploy go on.
-func deployTargetFirst(ctx context.Context, req *mcp.CallToolRequest, d stageCheckDeps, input DeploySSHInput) *mcp.CallToolResult {
-	if input.Check {
-		if !d.rt.MateEnabled {
-			return convertError(platform.NewPlatformError(platform.ErrInvalidParameter,
-				"a stage check runs in a Mate, where the stage is main's preview; here the stage is yours to deploy",
-				"Deploy the lease to the stage itself: zerops_deploy sourceService=\"<your lease>\" targetService=\"<the stage>\"."))
-		}
-		return runStageCheck(ctx, req, d, input)
-	}
-	if err := refuseKeptService(ctx, d.client, d.projectID, d.stateDir, d.rt.MateEnabled, input.TargetService, cmp.Or(input.SourceService, input.TargetService)); err != nil {
+// else: in a Mate a change's preview and a stage half are zcp's to deploy,
+// in every form of the call (DP-8). Nil lets the deploy go on.
+func deployTargetFirst(ctx context.Context, client platform.Client, projectID, stateDir string, rt runtime.Info, input DeploySSHInput) *mcp.CallToolResult {
+	if err := refuseKeptService(ctx, client, projectID, stateDir, rt.MateEnabled, input.TargetService, cmp.Or(input.SourceService, input.TargetService)); err != nil {
 		return convertError(err, WithRecoveryStatus())
 	}
 	return nil
