@@ -54,7 +54,6 @@ run:
 - With `[.]`, build output stays in its folder, so change the paths in a `start` taken from a recipe. `deployFiles: dist/~` with `start: bun index.js` becomes `deployFiles: [.]` with `start: bun dist/index.js`.
 - `zerops_deploy` needs a git repository. It uploads the tracked files, and the untracked ones that `.gitignore` doesn't exclude. To make the upload smaller, read `zerops_knowledge uri="zerops://themes/deploy-upload"`.
 - Most projects need no `.deployignore`. Add it only for a path that is committed to git and must not reach the runtime. Never list `dist`, `node_modules` or anything that `deployFiles` selects, because the runtime then starts without it.
-- Don't cache a path inside a folder that `buildCommands` create or copy into. Zerops restores the cache before the build, so a cached `.prod/node_modules` brings `.prod` back, and the next copy into it fails with `Permission denied`. Cache `node_modules` in the root of the source.
 
 ## Health and readiness checks
 
