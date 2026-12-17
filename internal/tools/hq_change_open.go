@@ -91,7 +91,7 @@ func handleOpenChange(
 		workcopy, err = openDescriptionCopy(ctx, deps, target, input, addressedCopy)
 	}
 	if err != nil {
-		if answer, aimed := setupHandover(target, input, func() hq.MateRead { return hqc.ReadMate(hq.MatePartChanges) }); aimed {
+		if answer, aimed := setupHandoverOnRefusal(stateDir, target, input, func() hq.MateRead { return hqc.ReadMate(hq.MatePartChanges) }); aimed {
 			return answer, nil, nil
 		}
 		return convertError(err, WithRecoveryStatus()), nil, nil
@@ -136,11 +136,6 @@ func handleOpenChange(
 			"The branch belongs to a repository outside this Mate's application. Nothing was asked.",
 			"Select a copy of a repository in this Mate's application."), WithRecoveryStatus()), nil, nil
 	}
-	// A setup change's branch is none of this repository's: HQ is not
-	// asked to open a Draft on it.
-	if answer, aimed := setupHandover(target, input, func() hq.MateRead { return read }); aimed {
-		return answer, nil, nil
-	}
 	learnSettled := func() {
 		result.Landed = learnRepoLandings(ctx, stateDir, target.AppID, target.Repo, keptBefore, state, place)
 	}
@@ -177,6 +172,10 @@ func handleOpenChange(
 	}
 
 	opened, lostNote, err := openChangeAtHQ(ctx, hqc, target, title, opening, state)
+	var held *setupHoldsBranchError
+	if errors.As(err, &held) {
+		return setupHandoverAnswer(input.Service, held.change), nil, nil
+	}
 	if err != nil {
 		if reason := openBaseRefusal(err); reason != "" {
 			err = releaseRefusedOpen(ctx, deps, opening, unlock, reason)
@@ -348,6 +347,9 @@ func openChangeAtHQ(ctx context.Context, hqc hq.Client, target changeTarget, tit
 		if taskRefusal := openTaskRefusal(refused.Reason); taskRefusal != nil {
 			return hq.OpenedChange{}, "", taskRefusal
 		}
+		if setup := setupChangeHolding(refused.Reason, state, branch); setup != nil {
+			return hq.OpenedChange{}, "", &setupHoldsBranchError{change: setup}
+		}
 		switch refused.Reason {
 		case "branch_taken", reasonBranchInOtherRepo:
 			where := fmt.Sprintf("in %q", target.Repo)
@@ -394,6 +396,30 @@ func openChangeAtHQ(ctx context.Context, hqc hq.Client, target changeTarget, tit
 	lostNote := fmt.Sprintf("HQ's answer to the open never arrived (%s). The Mate's state shows %s open in %q. ",
 		hqNotServingWords(err), name, target.Repo)
 	return found, lostNote, nil
+}
+
+// setupChangeHolding is this Mate's open setup change HQ refused an open for:
+// HQ's branch_in_other_repo, on a branch HQ's state names this Mate's open
+// change in the setup repository on. That change takes no hand-over, so the
+// open is answered as needing none; nil for any other refusal, and while HQ's
+// state names no such change, so HQ's verdict on the branch stands.
+func setupChangeHolding(reason string, state hq.MateState, branch string) *hq.MateChange {
+	if reason != reasonBranchInOtherRepo {
+		return nil
+	}
+	setup, err := state.ChangeOn(hq.RecipeRepo, branch)
+	if err != nil || setup == nil || setup.State != hq.ChangeOpen {
+		return nil
+	}
+	return setup
+}
+
+// setupHoldsBranchError is an open HQ refused because this Mate's open setup
+// change holds its branch (setupChangeHolding).
+type setupHoldsBranchError struct{ change *hq.MateChange }
+
+func (e *setupHoldsBranchError) Error() string {
+	return fmt.Sprintf("setup change #%d holds the branch", e.change.Number)
 }
 
 // openedChangeName uses the open receipt first. HQ can answer an existing

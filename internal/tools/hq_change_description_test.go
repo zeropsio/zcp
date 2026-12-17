@@ -877,69 +877,112 @@ func recordedOpenChange(t *testing.T, standing string) string {
 	return string(data)
 }
 
-// witness: internal/tools/hq_change_description.go | change, err := read.ChangeOn(hq.RecipeRepo, branch) → change, err := read.ChangeOn("", branch)
-// witness: internal/tools/hq_change_open.go | if answer, aimed := setupHandover(target, input, func() hq.MateRead { return read }); aimed { → if answer, aimed := setupHandover(target, input, func() hq.MateRead { return read }); false && aimed {
+// witness: internal/tools/hq_change_description.go | newest, err := state.ChangeOn("", branch) → newest, err := state.ChangeOn(hq.RecipeRepo, branch)
+// witness: internal/tools/hq_change_description.go | (newest.State == hq.ChangeOpen || newest.State == hq.ChangeMerged) → newest.State != ""
+// witness: internal/tools/hq_change_description.go | return setupHandoverAnswer(input.Service, nil), true → return nil, false
+// witness: internal/tools/hq_change_description.go | if target.Repo == hq.RecipeRepo { → if false {
+// witness: internal/tools/hq_change_description.go | return err == nil && meta == nil → return err == nil || meta == nil
+// witness: internal/tools/hq_change_open.go | if setup := setupChangeHolding(refused.Reason, state, branch); setup != nil { → if setup := setupChangeHolding(refused.Reason, state, branch); false && setup != nil {
+// witness: internal/tools/hq_change_open.go | if err != nil || setup == nil || setup.State != hq.ChangeOpen { → if err != nil || setup == nil {
+// witness: internal/tools/hq_change_open.go | if reason != reasonBranchInOtherRepo { → if false {
 func TestHandover_HCSetupHandover_ASetupChangeTakesNoHandover(t *testing.T) {
 	t.Parallel()
 	change := func(number int, repo, branch, state string) string {
 		return fmt.Sprintf(`{"number":%d,"repos":[{"repo":%q,"head":%q}],"branch":%q,"state":%q}`, number, repo, hqtest.PreviewHead, branch, state)
 	}
-	draft := change(7, "code", "feature", "open")
-	merged := change(35, hq.RecipeRepo, "setup/cache-noeviction", "merged")
-	open := change(36, hq.RecipeRepo, "setup/lean", "open")
+	const open, describe = "open-change", actionDescribeChange
+	inOtherRepo := `{"code":"conflict","reason":"branch_in_other_repo"}`
 	for _, tc := range []struct {
-		name, action, service, branch, setup string
-		handover                             bool
+		name, action, pair, service, branch, lease string
+		changes                                    []string
+		// opened is HQ's answer to the open: its status and body; 0 for an
+		// open HQ is never asked.
+		status   int
+		opened   string
+		handover bool
 	}{
-		{name: "describe: the merged setup change's branch", action: actionDescribeChange, branch: "setup/cache-noeviction", setup: merged, handover: true},
-		{name: "describe: the setup repository itself", action: actionDescribeChange, service: hq.RecipeRepo, setup: open, handover: true},
-		{name: "describe: a Draft's branch no copy holds", action: actionDescribeChange, branch: "feature", setup: merged},
-		{name: "open: the merged setup change's branch", action: "open-change", branch: "setup/cache-noeviction", setup: merged, handover: true},
-		{name: "open: the open setup change's branch", action: "open-change", branch: "setup/lean", setup: open, handover: true},
-		{name: "open: the setup repository itself", action: "open-change", service: hq.RecipeRepo, setup: open, handover: true},
+		{name: "describe: the merged setup change's branch", action: describe, branch: "setup/cache-noeviction",
+			changes: []string{change(35, hq.RecipeRepo, "setup/cache-noeviction", "merged")}, handover: true},
+		{name: "describe: the open setup change's branch", action: describe, branch: "setup/lean",
+			changes: []string{change(36, hq.RecipeRepo, "setup/lean", "open")}, handover: true},
+		{name: "describe: the setup repository itself", action: describe, service: hq.RecipeRepo,
+			changes: []string{change(36, hq.RecipeRepo, "setup/lean", "open")}, handover: true},
+		{name: "describe: the setup repository with no setup change open", action: describe, service: hq.RecipeRepo,
+			changes: []string{change(35, hq.RecipeRepo, "setup/cache-noeviction", "merged")}, handover: true},
+		{name: "describe: a Draft on a branch a closed setup change once used", action: describe, branch: "feature",
+			changes: []string{change(3, hq.RecipeRepo, "feature", "closed"), change(7, "code", "feature", "open")}},
+		{name: "describe: a Draft on a branch a merged setup change once used", action: describe, branch: "feature",
+			changes: []string{change(3, hq.RecipeRepo, "feature", "merged"), change(7, "code", "feature", "open")}},
+		{name: "describe: a closed setup change's branch", action: describe, branch: "setup/dropped",
+			changes: []string{change(4, hq.RecipeRepo, "setup/dropped", "closed")}},
+		{name: "describe: a lease of the setup repository off its branch", action: describe, lease: "setup/lean", branch: "setup/lean",
+			changes: []string{change(36, hq.RecipeRepo, "setup/lean", "open")}},
+		{name: "describe: a pair named after the setup repository", action: describe, pair: hq.RecipeRepo, service: hq.RecipeRepo, branch: "feature",
+			changes: []string{change(36, hq.RecipeRepo, "setup/lean", "open")}},
+		{name: "open: a code branch a merged setup change once used reaches HQ", action: open, branch: "fix-cache",
+			changes: []string{change(12, hq.RecipeRepo, "fix-cache", "merged")}, status: http.StatusOK, opened: hqtest.Change(t, "open")},
+		{name: "open: HQ refuses the open setup change's branch", action: open, branch: "setup/lean",
+			changes: []string{change(36, hq.RecipeRepo, "setup/lean", "open")}, status: http.StatusConflict, opened: inOtherRepo, handover: true},
+		{name: "open: HQ refuses a branch only a merged setup change of this Mate used", action: open, branch: "fix-cache",
+			changes: []string{change(12, hq.RecipeRepo, "fix-cache", "merged")}, status: http.StatusConflict, opened: inOtherRepo},
+		{name: "open: HQ refuses the branch as taken in its own repository", action: open, branch: "setup/lean",
+			changes: []string{change(36, hq.RecipeRepo, "setup/lean", "open")}, status: http.StatusConflict, opened: `{"code":"conflict","reason":"branch_taken"}`},
+		{name: "open: the setup repository itself", action: open, service: hq.RecipeRepo,
+			changes: []string{change(36, hq.RecipeRepo, "setup/lean", "open")}, handover: true},
+		{name: "open: a pair named after the setup repository reaches HQ", action: open, pair: hq.RecipeRepo, service: hq.RecipeRepo, branch: "feature",
+			changes: []string{change(36, hq.RecipeRepo, "setup/lean", "open")}, status: http.StatusOK, opened: hqtest.Change(t, "open")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
-			writeWiredPair(t, dir, "appdev", "code")
+			writeWiredPair(t, dir, cmp.Or(tc.pair, "appdev"), "code")
+			service := tc.service
+			if tc.lease != "" {
+				writeHQLeaseRecord(t, dir, "grouppool", 2, "https://hq.example/git/org/"+labApp+"/"+hq.RecipeRepo+".git", tc.lease)
+				service = "grouppool-2"
+			}
 			state := `{"projectId":"project","rev":1,"chief":null,"appId":"` + labApp + `","repos":[{"name":"code","mainHead":"` + hqtest.PreviewMain + `"}],` +
-				`"changes":[` + tc.setup + `,` + draft + `],"previewBuilds":[]}`
+				`"changes":[` + strings.Join(tc.changes, ",") + `],"previewBuilds":[]}`
 			rt := runtime.Info{InContainer: true, MateEnabled: true, OrgID: "org", HQ: &runtime.HQLink{Origin: "https://hq.example", ProjectID: "project", Key: "test-key",
 				StatePath: filepath.Join(dir, "mate-state.json"), HTTP: hqtest.StateHQ(state, nil)}}
 			ssh := &stubSSHWithCommands{statusOutput: []byte("checkout-head:" + hqtest.PreviewMain + "\ncheckout-branch:other\ncheckout-clean\n")}
 			neverPushed := func(context.Context, string, ...string) ([]byte, error) { return nil, nil }
-			asked := checkLogDoer(func(req *http.Request) (*http.Response, error) {
-				t.Errorf("the hand-over asked HQ %s %s", req.Method, req.URL.Path)
+			var asked []string
+			doer := checkLogDoer(func(req *http.Request) (*http.Response, error) {
+				asked = append(asked, req.Method+" "+req.URL.Path)
+				if tc.status != 0 && req.Method == http.MethodPost && req.URL.Path == "/api/mate/changes" {
+					return previewTestRefusal(tc.status, tc.opened), nil
+				}
 				return nil, fmt.Errorf("unexpected %s %s", req.Method, req.URL.Path)
 			})
-			deps := ops.LeaseDeps{SSH: ssh, StateDir: dir, GitRelay: neverPushed}
-			// An open without words reads no copy before it would ask HQ.
-			input := WorkflowInput{Action: tc.action, Service: tc.service, Branch: tc.branch, Title: "Keep every key"}
+			// An open without words reads no copy before it asks HQ.
+			input := WorkflowInput{Action: tc.action, Service: service, Branch: tc.branch, Title: "Keep every key"}
 			handle := handleOpenChange
-			if tc.action == actionDescribeChange {
+			if tc.action == describe {
 				input.Description, handle = "Valkey keeps every key.", handleDescribeChange
 			}
-			result, _, err := handle(t.Context(), asked, deps, rt, input)
+
+			result, _, err := handle(t.Context(), doer, ops.LeaseDeps{SSH: ssh, StateDir: dir, GitRelay: neverPushed}, rt, input)
 
 			if err != nil || result == nil {
 				t.Fatalf("%s = %v, %v", tc.action, result, err)
 			}
 			body := resultText(t, result)
-			if !tc.handover {
-				var wire ErrorWire
-				if jsonErr := json.Unmarshal([]byte(body), &wire); jsonErr != nil || !result.IsError || wire.Code != platform.ErrPrerequisiteMissing {
-					t.Fatalf("%s = %s, want the copy refusal", tc.action, body)
-				}
-				return
-			}
 			var answer map[string]any
-			if jsonErr := json.Unmarshal([]byte(body), &answer); jsonErr != nil || result.IsError {
-				t.Fatalf("%s = %s, want an answer that hands nothing over", tc.action, body)
+			if jsonErr := json.Unmarshal([]byte(body), &answer); jsonErr != nil {
+				t.Fatalf("%s = %s: %v", tc.action, body, jsonErr)
 			}
-			for _, key := range []string{"pullRequest", "change", "description"} {
-				if _, named := answer[key]; named {
-					t.Errorf("%s = %s names %q, want no Draft named", tc.action, body, key)
-				}
+			_, named := answer["pullRequest"]
+			_, refused := answer["code"]
+			setup := !result.IsError && !named
+			if setup != tc.handover {
+				t.Errorf("%s = %s; want a setup hand-over answer: %v", tc.action, body, tc.handover)
+			}
+			if wantAsked := tc.status != 0; slices.Contains(asked, "POST /api/mate/changes") != wantAsked {
+				t.Errorf("%s asked HQ %v; want the open asked of HQ: %v", tc.action, asked, wantAsked)
+			}
+			if !tc.handover && tc.status == 0 && !refused {
+				t.Errorf("%s = %s; want the refusal to stand", tc.action, body)
 			}
 		})
 	}

@@ -5635,8 +5635,8 @@ container.
   before the change opened waits for one more push. Core lands it by the landing rule whatever its
   title or branch (which tiers a Mate may propose over is
   zcp's rule, not HQ's), and HQ counts a recipe change ready without a description, so it takes no
-hand-over: the answer says so, and a describe or open of it answers that it needs none (*A
-change's description*). zcp writes
+  hand-over: the answer says so, and a describe or open of it answers that it needs none (*A
+  change's description*). zcp writes
   nothing on it: a recipe pass and a targeted
   proposal find it as the Mate's other recipe change and leave it as it is, and a tier it lands is
   the group's — its squash carries the agent's title, and an edit of a marked tier breaks the mark —
@@ -6037,8 +6037,10 @@ through `confirmGitPushSetupContainer`, and a remote of the user's own stays the
   `joined: true`, and zcp's answer says the change now spans the repository;
   `TestOpenChange_HCOpenJoin_AnOpenFromAnotherRepositorysLeaseJoinsTheBranchsChange`); HQ refuses with
   `{code, reason}` — `409 conflict/branch_taken`, `409 conflict/branch_in_other_repo` (the recipe
-  repository and a code change join nothing; zcp answers both alike), `409 conflict/base_one_repo`
-  (a change built on another change's version stays in its one repository;
+  repository and a code change join nothing; zcp answers both alike, except that
+  `branch_in_other_repo` on a branch HQ's state names this Mate's open change in `group` on is
+  answered without an error as that setup change needing no hand-over, as a describe of it is),
+  `409 conflict/base_one_repo` (a change built on another change's version stays in its one repository;
   `TestOpenChange_HCBaseOneRepo_NamesTheRefusal`), `409 conflict/protected_ref` (`main`, a full
   ref, `mate/`, GitHub's default branch as GitHub reports it), `409 conflict/branch_protected` (a branch GitHub's
   rules keep for pull requests) — for both zcp says why the branch is no change's and offers a new
@@ -6618,14 +6620,17 @@ classic dev service; two copies that could hold the words are a refusal asking f
 service — and describes the change open on the branch that copy holds, never another open change
 (`TestDescribeChange_ByBranch`). No copy is a refusal naming the step that makes one, except for a
 setup change: the agent pushes its own tier edit from its shell (*A tier edit of the Mate's own*),
-so with no copy holding the branch named, a branch HQ's state names as the Mate's change in `group`
-— or `service=group`, which names no pair or lease — is answered without an error: the setup change
-needs no hand-over, since HQ judges it on each push, nothing is written and no Draft is named. An
-open-change of such a branch, or aimed at `group`, is answered the same by the same decision, and
-HQ is not asked to open a Draft on it
-(`TestHandover_HCSetupHandover_ASetupChangeTakesNoHandover`). A lease of `group` is a copy, and is
-described and opened from as any other. Named limit: a code branch pushed under the name of the
-Mate's setup change is read as that change, and the answer asks for another name. A copy that
+so no copy of zcp's holds it. Where no copy holds the branch named and the Mate's newest change on
+it in HQ's state is its change in `group`, open or merged (HQ may land it on the push, before the
+describe), the describe is answered without an error: the setup change needs no hand-over, since
+HQ judges it on each push, nothing is written and no change is named. So is one aimed at
+`service=group` while no pair carries that name, naming the open setup change, or that none is
+open. An open-change that would refuse before asking HQ, for want of its target or of the copy
+its words describe, is answered by the same rule; every other open asks HQ, whose
+`branch_in_other_repo` alone may say the setup change holds the branch (*The agent's work*, the open's
+refusals). A closed setup change, or newer work of a code repository on the branch, leaves the
+refusal standing, and a lease of `group` is a copy, described as any other
+(`TestHandover_HCSetupHandover_ASetupChangeTakesNoHandover`). A copy that
 holds no branch, `main` or no commit is a refusal: it must hold the named branch and a commit; and
 with no change open on its branch the Mate is told so and nothing is kept. The words replace what
 was there; a `title=…` given with it retitles

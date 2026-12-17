@@ -621,7 +621,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	if err != nil {
 		// No copy of zcp's holds the setup repository's own edit, pushed
 		// from the agent's shell: a describe of it is no Draft refusal.
-		if answer, aimed := setupHandover(target, input, func() hq.MateRead { return hqc.ReadMate(hq.MatePartChanges) }); aimed {
+		if answer, aimed := setupHandoverOnRefusal(stateDir, target, input, func() hq.MateRead { return hqc.ReadMate(hq.MatePartChanges) }); aimed {
 			return answer, nil, nil
 		}
 		return convertError(err, WithRecoveryStatus()), nil, nil
@@ -769,61 +769,73 @@ func describedCopy(ctx context.Context, deps ops.LeaseDeps, target changeTarget,
 	return workcopy, nil
 }
 
-// setupHandover is a hand-over's answer — describe-change's, open-change's —
-// when it is aimed at a setup change (handedSetupChange): nothing to hand
-// over, nothing opened or written, and no Draft named, so the Mate app reads
-// no Draft's hand-over from it. aimed is false for any other call, and for
-// one that names a lease of the setup repository, which is a copy like any
-// other and is handed over as one. read is asked only past that check.
-func setupHandover(target changeTarget, input WorkflowInput, read func() hq.MateRead) (*mcp.CallToolResult, bool) {
+// setupHandoverOnRefusal is a hand-over's answer — describe-change's, and
+// open-change's before it asks HQ — where the call would refuse for want of a
+// copy, when it is aimed at a setup change: the agent pushes its own tier edit
+// from its shell (group-recipe branch=), so no copy of zcp's ever holds it.
+// It is aimed when HQ's state names this Mate's newest change on the branch
+// named in the setup repository, open or merged (HQ may merge it on the push,
+// before the describe); or, with service naming the setup repository itself
+// and no pair of that name, at the setup repository, whose open
+// change it names when one is. A closed setup change, or newer work of another
+// repository on the branch, leaves the refusal standing, and so does a lease
+// of the setup repository, which is a copy like any other. read is asked only
+// past that check. aimed is false while the state is unread.
+func setupHandoverOnRefusal(stateDir string, target changeTarget, input WorkflowInput, read func() hq.MateRead) (*mcp.CallToolResult, bool) {
 	if target.Repo == hq.RecipeRepo {
 		return nil, false
 	}
-	setup, aimed := handedSetupChange(read(), input.Service, input.Branch)
-	if !aimed {
-		return nil, false
-	}
-	message := fmt.Sprintf("No setup change of this Mate is open in the setup repository %q, and its changes take no hand-over: HQ judges each on every push to its branch. Nothing was opened or written.", hq.RecipeRepo)
-	if setup != nil {
-		message = fmt.Sprintf("Setup change #%d needs no hand-over: HQ judges it on each push to its branch %q, without a description. Nothing was opened or written; zerops_workflow action=\"status\" shows where it stands. If %q holds code work rather than the setup edit, push that work under another branch name.", setup.Number, setup.Branch, setup.Branch)
-	}
-	return jsonResult(setupHandoverResult{Service: strings.TrimSpace(input.Service), Message: message}), true
-}
-
-// setupHandoverResult is setupHandover's answer: it names no change, so no
-// reader takes it for a Draft handed over.
-type setupHandoverResult struct {
-	Service string `json:"service,omitempty"`
-	Message string `json:"message"`
-}
-
-// handedSetupChange is the setup change a hand-over means, by HQ's state:
-// the one on the branch named in the setup repository, else, with service
-// naming the setup repository itself (no pair or lease can be named after
-// it), its open one, nil while none is open. aimed is false for a hand-over
-// of neither, or while the state is unread. A setup change takes no
-// hand-over: HQ judges it on each push to its branch, and counts it ready
-// without a description (docs/spec-mate.md, "A tier edit of the Mate's own").
-func handedSetupChange(read hq.MateRead, service, named string) (change *hq.MateChange, aimed bool) {
-	if branch, refusal := changeBranchOf(named); refusal == nil {
-		change, err := read.ChangeOn(hq.RecipeRepo, branch)
-		if err == nil && change != nil {
-			return change, true
+	state := read()
+	if branch, refusal := changeBranchOf(input.Branch); refusal == nil {
+		newest, err := state.ChangeOn("", branch)
+		if err == nil && newest != nil && newest.Touches(hq.RecipeRepo) && (newest.State == hq.ChangeOpen || newest.State == hq.ChangeMerged) {
+			return setupHandoverAnswer(input.Service, newest), true
 		}
 	}
-	if strings.TrimSpace(service) != hq.RecipeRepo {
+	if !namesSetupRepository(stateDir, input.Service) {
 		return nil, false
 	}
-	changes, err := read.Changes(hq.RecipeRepo)
+	changes, err := state.Changes(hq.RecipeRepo)
 	if err != nil {
 		return nil, false
 	}
 	for i := range changes {
 		if changes[i].State == hq.ChangeOpen {
-			return &changes[i], true
+			return setupHandoverAnswer(input.Service, &changes[i]), true
 		}
 	}
-	return nil, true
+	return setupHandoverAnswer(input.Service, nil), true
+}
+
+// namesSetupRepository is whether service names the setup repository itself:
+// its name, while no pair of this Mate carries that name (lease aliases are
+// <pool>-<n>, and wiring gives no pair so named a repository).
+func namesSetupRepository(stateDir, service string) bool {
+	if strings.TrimSpace(service) != hq.RecipeRepo {
+		return false
+	}
+	meta, err := workflow.FindServiceMeta(stateDir, hq.RecipeRepo)
+	return err == nil && meta == nil
+}
+
+// setupHandoverAnswer is the answer for a hand-over aimed at setup (nil: no
+// setup change open): nothing to hand over, nothing opened or written, and no
+// change named, so no reader takes it for a Draft handed over. A setup change
+// takes no hand-over: HQ judges it on each push to its branch and counts it
+// ready without a description (docs/spec-mate.md, "A tier edit of the Mate's
+// own").
+func setupHandoverAnswer(service string, setup *hq.MateChange) *mcp.CallToolResult {
+	message := fmt.Sprintf("No setup change of this Mate is open in the setup repository %q, and its changes take no hand-over: HQ judges each on every push to its branch. Nothing was opened or written.", hq.RecipeRepo)
+	if setup != nil {
+		message = fmt.Sprintf("Setup change #%d needs no hand-over: HQ judges it on each push to its branch %q, without a description. Nothing was opened or written; zerops_workflow action=\"status\" shows where it stands.", setup.Number, setup.Branch)
+	}
+	return jsonResult(setupHandoverResult{Service: strings.TrimSpace(service), Message: message})
+}
+
+// setupHandoverResult is a setup hand-over's answer.
+type setupHandoverResult struct {
+	Service string `json:"service,omitempty"`
+	Message string `json:"message"`
 }
 
 // describeInput reads a describe's words and title and checks its expected
