@@ -689,7 +689,7 @@ func openChangesWords(kept []workflow.HQChange, route repoRoute, now time.Time, 
 	} else {
 		start = fmt.Sprintf("cut from an up-to-date %q (%s)", hqBase, route.fromMain("<branch>"))
 	}
-	return fmt.Sprintf("HQ has %s open. Keep ongoing work on its own branch (%s). Follow AGENTS.md's \"What one change holds\" when adding work to an open branch. For separate work, open a draft on a branch of its own, %s",
+	return fmt.Sprintf("HQ has %s open. Keep ongoing work on its own branch (%s). Follow your instructions' \"What one change holds\" when adding work to an open branch. For separate work, open a draft on a branch of its own, %s",
 		strings.Join(named, ", "), route.take("<branch>"), start)
 }
 

@@ -8,7 +8,7 @@ Your application has one board: the tasks people put on it, which its Mates take
 
 ## 1. Done now, or proposed
 
-Work the person asked for, and anything it needs to work, is done now: in its own change when **What one change holds** in AGENTS.md says so, never left for later, and proposed only when the person chose the board when you asked how to split it. A task on the board is not a way to make a change smaller.
+Work the person asked for, and anything it needs to work, is done now: in its own change when **What one change holds** in your instructions says so, never left for later, and proposed only when the person chose the board when you asked how to split it. A task on the board is not a way to make a change smaller.
 
 When the person asks you to put work on the board — in their words, or through Mate's Put on board or `/board` — propose exactly that work, with a brief whoever takes it can act on, and never start it. When it names several separate pieces, ask once first, with your question tool where you have one (else one short question in your reply): one task holding all of them, or a task for each. Then propose what they chose. Never ask this for one piece, for pieces that only work together (one task) or for steps that must land in order (one plan, below).
 

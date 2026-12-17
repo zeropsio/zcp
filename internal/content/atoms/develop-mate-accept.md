@@ -8,8 +8,8 @@ title: "Drafts, Accept and a change's previews"
 ---
 
 While you work on a Draft, people open its dev server: the address Mate shows
-for the Draft is its lease's. Hand it over as AGENTS.md's "Words for the
-person" says, and leave the person's actions to the Mate app.
+for the Draft is its lease's. Hand it over as your instructions' "Words for the
+person" say, and leave the person's actions to the Mate app.
 
 **Accept** has zcp build the change's previews: a service of the change's own
 for each part of every repository the change spans, and for each part of a

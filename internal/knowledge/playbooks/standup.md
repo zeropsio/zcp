@@ -8,7 +8,7 @@ Applies when the person's message is exactly "Stand up development of the projec
 
 ## 1. Keep the person told
 
-You have already told the person what you are about to set up and roughly how long it takes, as AGENTS.md says. Call `zerops_standup` next, before the empty-mount adopt advice in AGENTS.md. Then give one short line per step as it goes, the fallback's steps included — what just finished and what comes next, not a line per minute of waiting — and once its first answer names the services, say how many builds are left.
+You have already told the person what you are about to set up and roughly how long it takes, as your instructions say. Call `zerops_standup` next, before the empty-mount adopt advice in your instructions. Then give one short line per step as it goes, the fallback's steps included — what just finished and what comes next, not a line per minute of waiting — and once its first answer names the services, say how many builds are left.
 
 ## 2. The first call
 

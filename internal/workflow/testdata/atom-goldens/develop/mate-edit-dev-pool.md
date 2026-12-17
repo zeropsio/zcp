@@ -50,7 +50,7 @@ its containers away from the app.
    `zerops_dev_server action=status hostname="<alias>" name="<server>"`.
 2. The lease is where the code lives and runs: edit its checkout at
    `/var/www/<alias>` and run its commands with `zcp run <alias>`, as
-   AGENTS.md says. The acquire's `devServers[].url` is the Draft
+   your instructions say. The acquire's `devServers[].url` is the Draft
    address, and `draft.url` while the lease runs no preview server yet. For a
    static part, its preview server already serves this checkout: edit the
    files and reload that address; start no other server to look at them.
@@ -77,11 +77,11 @@ its containers away from the app.
    `zerops_workflow action="describe-change" service="<alias>" description="…"`
    keeps a working note; when the requested work is done, hand it over with
    `handover=true`, adding `builds="changed"` when this Draft's own commits
-   change how a part builds or boots, as AGENTS.md's "A Draft ends with a
+   change how a part builds or boots, as your instructions' "A Draft ends with a
    commit and your handover" says. Nothing waits on a build: zcp builds the
    Draft's previews once the person accepts it, and the repository's CI runs its
    tests on the pull request.
-   Follow the Draft handover and AGENTS.md's "Words for the person".
+   Follow the Draft handover and your instructions' "Words for the person".
    For later commits on the same draft, push the commits first, then hand it over again.
    To add work after releasing the lease, lease the same branch again.
 5. Keep a Draft's lease for its author to try. Once the lease is no longer
