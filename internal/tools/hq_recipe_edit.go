@@ -104,7 +104,7 @@ func groupRecipeEdit(ctx context.Context, httpClient ops.HTTPDoer, rt runtime.In
 			"Say what the edit does in a few words, e.g. \"Lean production at its own domain\".")
 	case recipeOwnTitle.MatchString(title):
 		return none, refuse(platform.ErrInvalidParameter, fmt.Sprintf("%q is a title zcp gives its own recipe proposals, and zcp would read this change, and the tier it lands, as its own.", title),
-			"Give the change a title of your own that says what the edit does, e.g. \"Lean production at its own domain\" — never \"Add <service> to the app's environments\", \"Update <service> in the app's environments\" or \"Set up the app's environments\", which are zcp's.")
+			"Give the change a title of your own that says what the edit does, e.g. \"Lean production at its own domain\" — never \"Add <service> to the app's environments\", \"Remove <service> from the app's environments\", \"Update <service> in the app's environments\" or \"Set up the app's environments\", which are zcp's.")
 	}
 	if refusal := describeTitleRefusal(title); refusal != nil {
 		return none, refusal
