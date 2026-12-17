@@ -84,13 +84,11 @@ var loadBearingRules = []loadBearingRule{
 	{
 		// Run-22 R2-RC-1. Drift was atoms teaching `setup: appstage`
 		// while engine emits `setup: prod`. Three atoms had to be
-		// corrected. Fingerprint: the BOLD-emphasised `**ALWAYS**`
-		// canonical phrasing in themes/core.md, not the bare-quote
-		// `"ALWAYS use generic..."` cross-references in
-		// cross-service-urls.md / spa_static_runtime.md.
+		// corrected. Fingerprint: the bold rule in
+		// themes/core.md.
 		name:          "setup-name generic-vs-slot rule",
 		canonicalAtom: "internal/knowledge/themes/core.md",
-		fingerprintRE: regexp.MustCompile(`\*\*ALWAYS\*\* use generic\b`),
+		fingerprintRE: regexp.MustCompile("\\*\\*Use generic `setup` names\\*\\*"),
 	},
 	{
 		// Run-22 R2-RC-5. Edit-in-place during feature phase.
@@ -323,7 +321,7 @@ func TestLoadBearingRuleDrift_InjectedFailureSelfTest(t *testing.T) {
 		t.Fatalf("self-test fixture drift: rule %q not in registry", "setup-name generic-vs-slot rule")
 	}
 
-	matchingLine := "**ALWAYS** use generic role-contract setup names"
+	matchingLine := "**Use generic `setup` names**"
 
 	t.Run("canonical_only_zero_drift", func(t *testing.T) {
 		t.Parallel()

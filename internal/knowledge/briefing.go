@@ -18,9 +18,9 @@ import (
 var ErrAmbiguousRecipe = errors.New("recipe name matched multiple recipes")
 
 // GetBriefing assembles stack-specific knowledge using layered composition.
-// Layers: schema catalog -> runtime delta -> recipes -> service cards -> wiring -> decisions -> version check.
-// Core reference (platform model, YAML schemas) is NOT included — use GetCore() via scope="infrastructure".
-// runtime: e.g. "php-nginx@8.4" (normalized internally to "PHP" section)
+// Layers: schema catalog -> runtime delta -> recipes -> service cards -> decisions -> version check.
+// The YAML rules are NOT included — use GetCore() via scope="infrastructure".
+// runtime: e.g. "php-nginx@8.4" (normalized internally to the slug "php")
 // services: e.g. ["postgresql@16", "valkey@7.2"] (normalized to section names)
 // schemas: the schema-derived catalog for version validation + stack listing (nil = skip)
 // Returns assembled markdown content ready for LLM consumption.
@@ -31,6 +31,7 @@ func (s *Store) GetBriefing(runtime string, services []string, mode topology.Mod
 		runtime, services = autoPromoteRuntime(services)
 	}
 
+	docs := s.all()
 	var sb strings.Builder
 
 	// Live service stacks (if available)
@@ -60,39 +61,30 @@ func (s *Store) GetBriefing(runtime string, services []string, mode topology.Mod
 		sb.WriteString("\n---\n\n")
 	}
 
-	// L4: Service cards (per service, only relevant ones)
+	// L4: Service cards (per service, only relevant ones), then how to connect to any of them
 	if len(services) > 0 {
 		sb.WriteString("## Service Cards\n\n")
 		for _, svc := range services {
-			normalized := normalizeServiceName(svc)
-			if card := s.getServiceCard(normalized); card != "" {
-				sb.WriteString("### ")
-				sb.WriteString(normalized)
-				sb.WriteString("\n\n")
+			if card, err := docsText(docs, serviceCardRef(normalizeServiceName(svc))); err == nil {
 				sb.WriteString(card)
 				sb.WriteString("\n\n")
 			}
 		}
+		if connect, err := docsText(docs, connectRef); err == nil {
+			sb.WriteString(connect)
+			sb.WriteString("\n\n")
+		}
 		sb.WriteString("---\n\n")
 	}
 
-	// L5: Wiring syntax rules (per-service wiring is already in service cards)
-	if len(services) > 0 {
-		if syntax := s.getWiringSyntax(); syntax != "" {
-			sb.WriteString("## Wiring Patterns\n\n")
-			sb.WriteString(syntax)
-			sb.WriteString("\n\n")
-		}
-	}
-
-	// L6: Relevant decisions (compact hints based on stack)
+	// L5: Relevant decisions (compact hints based on stack)
 	if decisions := s.getRelevantDecisions(runtime, services); decisions != "" {
 		sb.WriteString("## Decision Hints\n\n")
 		sb.WriteString(decisions)
 		sb.WriteString("\n\n")
 	}
 
-	// L7: Version check (if schema available)
+	// L6: Version check (if schema available)
 	if versionCheck := FormatVersionCheck(runtime, services, schemas); versionCheck != "" {
 		sb.WriteString("---\n\n")
 		sb.WriteString(versionCheck)

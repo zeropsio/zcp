@@ -765,9 +765,8 @@ func nothingReadsHint(keys []string, input EnvInput) string {
 	return joinSentences(hint, appReadHint(keys, input))
 }
 
-// platformReadKeys are the env keys the platform reads itself, live, whatever
-// a service's run.envVariables say (knowledge/themes/operations.md: an
-// sshIsolation change applies to the next SSH connection).
+// platformReadKeys are the env keys that the platform reads itself, whatever a service's run.envVariables say.
+// A change of sshIsolation applies to the next SSH connection.
 var platformReadKeys = map[string]bool{"sshIsolation": true}
 
 // splitPlatformRead parts keys into those a process reads and those the

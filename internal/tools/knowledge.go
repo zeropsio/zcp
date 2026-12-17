@@ -31,7 +31,7 @@ type KnowledgeInput struct {
 	Services []string `json:"services,omitempty" jsonschema:"MODE 2 (briefing — stack-specific rules). Pass service types with versions, e.g. [postgresql:single@16, valkey:single@7.2]. Combine with runtime= for full-stack briefings; use either field alone is also valid. Do NOT combine with query/scope/recipe."`
 	Recipe   string   `json:"recipe,omitempty"   jsonschema:"MODE 4 (recipe — consume an existing published guide). Valid shapes: {runtime}-hello-world, {framework}-{ssr,static}-hello-world, {framework}-minimal. For named lookups of already-published guides, use this field instead of query=. Do NOT use while authoring a new recipe for the corpus — recipe authoring has its own research pipeline. Use alone — combining with query/runtime/services/scope is rejected."`
 	Scope    string   `json:"scope,omitempty"    jsonschema:"MODE 3 (scope — full platform reference). Only valid value is 'infrastructure' — returns complete Zerops knowledge (YAML schemas, env vars, build/deploy lifecycle). Required before generating YAML in develop/bootstrap workflows. Do NOT call during recipe authoring — that pipeline emits YAML deterministically from typed plan state. Use alone — combining with query/runtime/services/recipe is rejected."`
-	URI      string   `json:"uri,omitempty"      jsonschema:"MODE 5 (fetch — full document body by URI). Pass an exact zerops:// URI to retrieve that document's complete body. Two forms: zerops://atoms/<id> dereferences a pointer-rendered reference atom (the 'pull on demand: uri=...' stubs in a develop/bootstrap response); zerops://themes/... and other knowledge URIs (e.g. zerops://themes/refinement-references/kb_shapes) fetch a knowledge doc. Use alone — combining with query/runtime/services/recipe/scope is rejected."`
+	URI      string   `json:"uri,omitempty"      jsonschema:"MODE 5 (fetch — full document body by URI). Pass an exact zerops:// URI to retrieve that document's complete body. Two forms: zerops://atoms/<id> dereferences a pointer-rendered reference atom (the 'pull on demand: uri=...' stubs in a develop/bootstrap response); zerops://themes/... and other knowledge URIs (e.g. zerops://themes/refinement-references/kb_shapes) fetch a knowledge doc. A link on a docs page, such as /features/scaling, is zerops://docs/features/scaling. Use alone — combining with query/runtime/services/recipe/scope is rejected."`
 	Mode     string   `json:"mode,omitempty"     jsonschema:"OPTIONAL helper, ANY mode — override the auto-detected workflow mode filter (dev, standard, simple, stage). Auto-detected from the active workflow session when omitted. Common use: mode=stage during a dev/standard workflow to see prod deploy patterns. Does NOT count as a mode-selecting field."`
 }
 
@@ -150,9 +150,6 @@ func RegisterKnowledge(srv *mcp.Server, store knowledge.Provider, client platfor
 					"Check that core knowledge files are embedded"), WithRecoveryStatus()), nil, nil
 			}
 			result := core
-			if model, mErr := store.GetModel(); mErr == nil {
-				result = model + "\n\n---\n\n" + result
-			}
 			if schemaCache != nil {
 				if list := knowledge.FormatStackList(schemaCache.Get(ctx)); list != "" {
 					result = list + "\n---\n\n" + result
@@ -276,7 +273,7 @@ func searchHitsFrom(results []knowledge.SearchResult) []searchHit {
 }
 
 // fetchDirective returns the single canonical retrieval call for a search-hit
-// URI. Every hit URI (themes/docs/recipes/bases/atoms) is
+// URI. Every hit URI (themes/docs/recipes/atoms) is
 // uri=-fetchable, so it renders the tool-call form
 // `zerops_knowledge uri="…"` (matching synthesize.go referenceStub, the
 // canonical model).

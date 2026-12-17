@@ -46,11 +46,6 @@ type SingleOwnerFact struct {
 
 // SingleOwnerFacts is the tripwire registry. See SingleOwnerFact.
 //
-// Seeded (2026-06-03) with the one acute drift the knowledge-architecture
-// discovery surfaced that is UNAMBIGUOUSLY single-owner: the env-var "Three
-// Levels" reference section, which core.md duplicated verbatim (a single-file
-// double-authoring; editing one copy silently diverged the other).
-//
 // NOT seeded: a `dev-dynamic-run-start` fact. The proposed seed assumed the
 // "omit run.start" convention (from the recipe-engine gate + the synced guide
 // copy) was canonical — but the AUTHORITATIVE platform docs
@@ -65,12 +60,12 @@ type SingleOwnerFact struct {
 var SingleOwnerFacts = []SingleOwnerFact{
 	{
 		ID:    "env-vars-three-levels-section",
-		Owner: "internal/knowledge/themes/core.md",
-		Why:   "The 'Environment Variables — Three Levels' reference section is the single owner of env-var-placement doctrine. core.md carried it VERBATIM twice (≈20 lines each); editing one copy silently diverged the other. Exactly one copy may exist in the owner.",
+		Owner: "docs page agents/configuration, section Variables",
+		Why:   "The docs own which variable goes where. core.md holds only where zcp differs from them, never a reference section of its own.",
 		Forbidden: []*regexp.Regexp{
 			regexp.MustCompile(`^### Environment Variables — Three Levels$`),
 		},
 		ScopeFiles: []string{"internal/knowledge/themes/core.md"},
-		MaxMatches: 1,
+		MaxMatches: 0,
 	},
 }

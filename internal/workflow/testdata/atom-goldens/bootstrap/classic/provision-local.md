@@ -43,9 +43,9 @@ Canonical hostnames:
 
 | Hostname | Types |
 |---|---|
-| `db` | postgresql, mariadb, mysql, mongodb |
-| `cache` | valkey, keydb, redis |
-| `queue` | nats, kafka, rabbitmq |
+| `db` | postgresql, mariadb |
+| `cache` | valkey (also for Redis and KeyDB) |
+| `queue` | nats (also for RabbitMQ), kafka |
 | `search` | elasticsearch, meilisearch, typesense |
 | `storage` | object-storage, local-storage, seaweedfs |
 

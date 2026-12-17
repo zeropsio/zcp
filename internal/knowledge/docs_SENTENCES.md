@@ -7,3 +7,5 @@
 - DR-COPY — A bundle on disk with the published hash replaces the docs pages without a download. Breaks: every zcp start after a docs deploy downloads the bundle again.
 - DR-SWAP — A newer bundle replaces every docs page, keeps every other document, and is saved on disk. Breaks: a page that the docs removed stays, or themes and recipes disappear.
 - DR-REFUSE — A bundle whose hash isn't the published one, or that has under 90 % of the snapshot's pages, leaves the store unchanged. Breaks: a cut download or a broken docs build replaces the docs pages.
+- DR-KEEP — If a newer bundle lacks a page or a section that an answer of zcp contains, that page stays as it is in the snapshot. Breaks: a heading renamed in the docs removes the PostgreSQL card from the briefings of every zcp already installed.
+- DR-SNAPSHOT — The snapshot has every page and section that an answer of zcp contains. Breaks: zcp is released with service cards or rules missing from its answers.

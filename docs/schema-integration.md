@@ -1,6 +1,6 @@
 # Live Schema Integration
 
-ZCP fetches the official Zerops JSON schemas at runtime and uses them **for validation only**. The LLM never sees the raw schema — it gets curated knowledge from `core.md` and live service types from `AvailableStacks`.
+ZCP fetches the official Zerops JSON schemas at runtime and uses them **for validation only**. The LLM never sees the raw schema — it gets curated knowledge from the docs page `agents/configuration`, zcp's own rules from `core.md`, and live service types from `AvailableStacks`.
 
 ## What schemas
 
@@ -107,7 +107,7 @@ Tests: `TestImportValidator_CachedPublication_UsesPublishedConstraints`,
 
 The LLM gets its knowledge from two existing mechanisms:
 
-1. **`core.md`** — curated field descriptions, preprocessor function docs, dryRun warnings, field constraints, rules & pitfalls (~60 rules), deploy semantics, multi-service examples. Static but complete with context the JSON schema doesn't have.
+1. **`core.md` and the docs page `agents/configuration`** — `core.md` holds the rules that only zcp has, and the docs page describes both YAML files. Both give context that the JSON schema doesn't have.
 
 2. **`AvailableStacks`** — the runtime cache's public-schema catalog with the
    ACTIVE service-version overlay (`FormatStackList` / `FormatServiceStacks`

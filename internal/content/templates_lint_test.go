@@ -29,7 +29,7 @@ func TestTemplatesContent_NoHardcodedVersions(t *testing.T) {
 		},
 		{
 			name:      "knowledge tool call passes",
-			content:   `zerops_knowledge uri="zerops://themes/model"`,
+			content:   `zerops_knowledge uri="zerops://themes/core"`,
 			wantMatch: false,
 		},
 	}

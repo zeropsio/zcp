@@ -46,7 +46,6 @@ notableFriction:
     suspectedCauses:
       - internal/content/atoms/scaffold-zerops-yaml.md (type→base table is bare)
       - internal/content/atoms/develop-first-deploy-scaffold-yaml.md (bare placeholders)
-      - internal/knowledge/themes/core.md (teaches deprecated `os:` sibling, bare base)
       - internal/knowledge/catalog_view.go (catalog collapses alpine/ubuntu to bare)
   - id: os-question
     description: |

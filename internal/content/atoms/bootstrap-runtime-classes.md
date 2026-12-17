@@ -14,7 +14,7 @@ Each runtime type falls into one of four classes — pick the right class for ea
 - **Dynamic** (nodejs, go, python, bun, ruby, …) — needs an explicit dev-server lifecycle in develop (container: `zerops_dev_server`; local: harness background task).
 - **Static** (nginx, static) — serves files from `deployFiles`; platform auto-starts after deploy.
 - **Implicit-webserver** (php-apache, php-nginx) — webserver is part of the runtime; platform auto-starts after deploy.
-- **Managed** (postgresql, mariadb, redis/valkey, keydb, rabbitmq, nats, object storage) — no deploy; scale and connect only.
+- **Managed** (postgresql, mariadb, valkey, nats, object storage) — no deploy; scale and connect only.
 
 Pick runtime types from the live Zerops catalog (check `zerops_knowledge` for current versions). Managed services initialize first (`priority: 10` in import YAML) so runtimes that depend on them can connect at start.
 

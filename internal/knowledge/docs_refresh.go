@@ -88,6 +88,14 @@ func (s *Store) RefreshDocs(ctx context.Context, cfg DocsRefresh, snapshotHash s
 		doc := parseDocument("docs/"+page.Path+".md", RenderDocsPage(page))
 		next[doc.URI] = doc
 	}
+	for _, ref := range docsInAnswers() {
+		uri := DocsURI(ref.page)
+		kept, ok := current[uri]
+		if _, err := docsText(next, ref); err != nil && ok {
+			fmt.Fprintf(cfg.Log, "zcp: keeping the built-in docs page, the published one misses what answers contain: %v\n", err)
+			next[uri] = kept
+		}
+	}
 	s.docs.Store(&next)
 	return true, nil
 }

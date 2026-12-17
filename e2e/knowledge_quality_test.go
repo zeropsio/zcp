@@ -2,7 +2,7 @@
 
 // Tests for: e2e — knowledge quality verification against real Zerops API.
 //
-// Verifies that documented claims in services.md (ports, env vars, versions)
+// Verifies that documented claims on the docs page agents/managed-services (ports, env vars, versions)
 // match the real Zerops platform, catching documentation drift before it
 // reaches LLMs via GetBriefing().
 //
@@ -35,13 +35,13 @@ func loadCatalogSnapshot() []byte {
 	return data
 }
 
-// serviceClaim captures what services.md documents about a managed service type.
+// serviceClaim captures what the docs page agents/managed-services documents about a managed service type.
 // Version validation is driven by the catalog snapshot (schema_versions.json),
 // not hardcoded here. Ports, env vars, and normalizedName are hardcoded because
 // they can't be derived from the catalog.
 type serviceClaim struct {
 	typePattern      string   // base type (e.g. "postgresql")
-	normalizedName   string   // H2 section name in services.md (e.g. "PostgreSQL")
+	normalizedName   string   // H2 section name on the page (e.g. "PostgreSQL")
 	expectedPorts    []int    // ports that MUST exist on any running instance
 	haOnlyPorts      []int    // ports only present in HA mode
 	expectedEnvKeys  []string // auto-injected env var KEY names
@@ -277,11 +277,11 @@ func TestE2E_KnowledgeQuality(t *testing.T) {
 				}
 			})
 
-			// ServiceCardExists: H2 section exists in services.md.
+			// ServiceCardExists: H2 section exists on the page.
 			t.Run("ServiceCardExists/"+claim.typePattern, func(t *testing.T) {
-				doc, docErr := store.Get("zerops://themes/services")
+				doc, docErr := store.Get("zerops://docs/agents/managed-services")
 				if docErr != nil {
-					t.Fatalf("get services.md: %v", docErr)
+					t.Fatalf("get agents/managed-services: %v", docErr)
 				}
 				sections := doc.H2Sections()
 				if _, ok := sections[claim.normalizedName]; !ok {
@@ -289,7 +289,7 @@ func TestE2E_KnowledgeQuality(t *testing.T) {
 					for name := range sections {
 						available = append(available, name)
 					}
-					t.Errorf("no H2 section %q in services.md (available: %v)", claim.normalizedName, available)
+					t.Errorf("no H2 section %q on agents/managed-services (available: %v)", claim.normalizedName, available)
 				}
 			})
 

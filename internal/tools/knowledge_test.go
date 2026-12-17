@@ -21,13 +21,18 @@ func testKnowledgeStore(t *testing.T) *knowledge.Store {
 	docs := map[string]*knowledge.Document{
 		"zerops://themes/core": {
 			URI:     "zerops://themes/core",
-			Title:   "Zerops Core Reference",
-			Content: "# Zerops Core Reference\n\nUniversal rules here.",
+			Title:   "Zerops YAML rules of zcp",
+			Content: "# Zerops YAML rules of zcp\n\nUniversal rules here.\n\n## Shared values\n\nList each Shared value.",
 		},
-		"zerops://themes/model": {
-			URI:     "zerops://themes/model",
-			Title:   "Zerops Platform Model",
-			Content: "# Zerops Platform Model\n\n## Container Universe\n\nLinux containers.\n\n## Platform Constraints\n\nBind 0.0.0.0. deployFiles mandatory.",
+		"zerops://docs/agents/configuration": {
+			URI:     "zerops://docs/agents/configuration",
+			Title:   "Agents > Configuration",
+			Content: "# Agents > Configuration\n\nBoth YAML files.",
+		},
+		"zerops://docs/agents/overview": {
+			URI:     "zerops://docs/agents/overview",
+			Title:   "Agents > Overview",
+			Content: "# Agents > Overview\n\n## Mistakes that agents make often\n\nListening on localhost.",
 		},
 		"zerops://recipes/php-hello-world": {
 			URI:     "zerops://recipes/php-hello-world",
@@ -39,15 +44,10 @@ func testKnowledgeStore(t *testing.T) *knowledge.Store {
 			Title:   "Node.js Hello World on Zerops",
 			Content: "# Node.js Hello World on Zerops\n\nNode.js-specific rules.\n\n### Details\nNode.js-specific rules.",
 		},
-		"zerops://themes/services": {
-			URI:     "zerops://themes/services",
-			Title:   "Managed Service Reference",
-			Content: "## PostgreSQL\n\nPort 5432.\n\n## Valkey\n\nPort 6379.",
-		},
-		"zerops://themes/wiring": {
-			URI:     "zerops://themes/wiring",
-			Title:   "Wiring Patterns",
-			Content: "## Syntax Rules\n\nUse ${hostname_var}.\n\n## PostgreSQL\n\nDATABASE_URL.\n\n## Valkey\n\nREDIS_URL.",
+		"zerops://docs/agents/managed-services": {
+			URI:     "zerops://docs/agents/managed-services",
+			Title:   "Agents > Managed Services",
+			Content: "# Agents > Managed Services\n\n## How to connect\n\nUse ${hostname_var}.\n\n## PostgreSQL\n\nPort 5432.\n\n## Valkey\n\nPort 6379.",
 		},
 		"zerops://recipes/ghost": {
 			URI:     "zerops://recipes/ghost",
@@ -170,7 +170,7 @@ func TestKnowledgeTool_BriefingMode(t *testing.T) {
 
 	text := getTextContent(t, result)
 	// Verify briefing contains stack-specific sections (no core — that's scope="infrastructure")
-	if strings.Contains(text, "Zerops Core Reference") {
+	if strings.Contains(text, "Zerops YAML rules of zcp") {
 		t.Error("briefing should NOT contain core reference")
 	}
 	if !strings.Contains(text, "PHP") {
@@ -350,37 +350,11 @@ func TestKnowledgeTool_ScopeInfrastructure_ReturnsCore(t *testing.T) {
 	}
 
 	text := getTextContent(t, result)
-	if !strings.Contains(text, "Zerops Core Reference") {
+	if !strings.Contains(text, "Zerops YAML rules of zcp") {
 		t.Error("scope=infrastructure should return core reference content")
 	}
 	if !strings.Contains(text, "Universal rules here") {
 		t.Error("scope=infrastructure should return full core content")
-	}
-}
-
-func TestKnowledgeTool_ScopeInfrastructure_PrependsUniversals(t *testing.T) {
-	t.Parallel()
-	store := testKnowledgeStore(t)
-	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	RegisterKnowledge(srv, store, nil, nil, nil, nil)
-
-	result := callTool(t, srv, "zerops_knowledge", map[string]any{
-		"scope": "infrastructure",
-	})
-
-	if result.IsError {
-		t.Errorf("unexpected error: %s", getTextContent(t, result))
-	}
-
-	text := getTextContent(t, result)
-	if !strings.Contains(text, "Platform Constraints") {
-		t.Error("scope=infrastructure should prepend universals")
-	}
-	// Universals should appear before core content
-	uIdx := strings.Index(text, "Platform Constraints")
-	cIdx := strings.Index(text, "Zerops Core Reference")
-	if uIdx >= cIdx {
-		t.Error("universals should appear before core reference")
 	}
 }
 
@@ -397,8 +371,8 @@ func TestKnowledgeTool_RecipeMode_PrependsUniversals(t *testing.T) {
 	}
 
 	text := getTextContent(t, result)
-	if !strings.Contains(text, "Platform Constraints") {
-		t.Error("recipe should be prepended with universals")
+	if !strings.Contains(text, "Platform rules") {
+		t.Error("recipe should be prepended with the platform rules")
 	}
 	if !strings.Contains(text, "maxContainers") {
 		t.Error("recipe should still contain original content")
@@ -447,28 +421,28 @@ func TestKnowledgeTool_ScopeWithLiveStacks(t *testing.T) {
 	store := testKnowledgeStore(t)
 
 	tests := []struct {
-		name          string
-		client        platform.Client
-		schemaCache   *schema.Cache
-		wantStacks    bool
-		wantCore      bool
-		wantUniversal bool
+		name        string
+		client      platform.Client
+		schemaCache *schema.Cache
+		wantStacks  bool
+		wantCore    bool
+		wantDocs    bool
 	}{
 		{
-			name:          "with_schema_cache",
-			client:        platform.NewMock(),
-			schemaCache:   schema.NewCache(time.Hour, "", nil),
-			wantStacks:    true,
-			wantCore:      true,
-			wantUniversal: true,
+			name:        "with_schema_cache",
+			client:      platform.NewMock(),
+			schemaCache: schema.NewCache(time.Hour, "", nil),
+			wantStacks:  true,
+			wantCore:    true,
+			wantDocs:    true,
 		},
 		{
-			name:          "nil_cache_no_stacks",
-			client:        nil,
-			schemaCache:   nil,
-			wantStacks:    false,
-			wantCore:      true,
-			wantUniversal: true,
+			name:        "nil_cache_no_stacks",
+			client:      nil,
+			schemaCache: nil,
+			wantStacks:  false,
+			wantCore:    true,
+			wantDocs:    true,
 		},
 	}
 	for _, tt := range tests {
@@ -490,20 +464,20 @@ func TestKnowledgeTool_ScopeWithLiveStacks(t *testing.T) {
 				if !strings.Contains(text, "nodejs") {
 					t.Error("scope with schema cache should include nodejs in stacks")
 				}
-				// Stacks should appear before universals/core
+				// Stacks should appear before the rules of zcp
 				sIdx := strings.Index(text, "Available Service Stacks")
-				uIdx := strings.Index(text, "Platform Constraints")
+				uIdx := strings.Index(text, "Zerops YAML rules of zcp")
 				if sIdx >= uIdx {
-					t.Error("stacks should appear before universals")
+					t.Error("stacks should appear before the rules of zcp")
 				}
 			} else if strings.Contains(text, "Available Service Stacks (live public schema)") {
 				t.Error("scope without cache should NOT include live stacks")
 			}
-			if tt.wantCore && !strings.Contains(text, "Zerops Core Reference") {
+			if tt.wantCore && !strings.Contains(text, "Zerops YAML rules of zcp") {
 				t.Error("scope should include core reference")
 			}
-			if tt.wantUniversal && !strings.Contains(text, "Platform Constraints") {
-				t.Error("scope should include universals")
+			if tt.wantDocs && !strings.Contains(text, "Both YAML files") {
+				t.Error("scope should include the configuration page of the docs")
 			}
 		})
 	}
@@ -534,8 +508,8 @@ func TestKnowledgeTool_Scope_CallTwice_BothReturnFull(t *testing.T) {
 	if text1 != text2 {
 		t.Error("second scope call should return same full content as first (no dedup)")
 	}
-	if !strings.Contains(text1, "Platform Constraints") {
-		t.Error("scope call should always include universals")
+	if !strings.Contains(text1, "Both YAML files") {
+		t.Error("scope call should always include the configuration page of the docs")
 	}
 }
 

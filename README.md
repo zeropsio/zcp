@@ -178,7 +178,7 @@ Dev services use `deployFiles: [.]` and `startWithoutCode: true`. Stage services
 Platform knowledge comes from two sources baked into the binary plus one fetched at runtime:
 
 - **Atom corpus** (`internal/content/atoms/*.md`) — axis-tagged knowledge synthesized per turn by the workflow pipeline. Never delivered wholesale.
-- **Docs pages, themes, bases** (`internal/knowledge/`) — pulled on demand via `zerops_knowledge` by topic or axis tuple.
+- **Docs pages, themes** (`internal/knowledge/`) — pulled on demand via `zerops_knowledge` by topic or axis tuple.
 - **Live schemas** — `zerops.yaml` and `import.yaml` JSON schemas fetched from the Zerops API at runtime, cached 24h. Provide authoritative enum values (service types, build bases, run bases, modes, policies) and field descriptions.
 
 ### Docs sync
