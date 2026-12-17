@@ -86,18 +86,12 @@ var runtimeNormalizer = map[string]string{
 	"ubuntu":         "ubuntu",
 }
 
-// normalizeRuntimeName extracts runtime base name from versioned string and maps to section name.
-// Examples:
+// normalizeRuntimeName returns the runtime slug of a service type, or "" for a type that is no runtime.
 //
-//	"php-nginx@8.4" → "PHP"
-//	"nodejs@22" → "Node.js"
-//	"unknown@1.0" → "" (not an error, just no exceptions)
+//	"ubuntu/php-nginx@8.4" → "php"
+//	"nodejs@22" → "nodejs"
 func normalizeRuntimeName(runtime string) string {
-	base, _, _ := strings.Cut(runtime, "@")
-	if normalized, ok := runtimeNormalizer[base]; ok {
-		return normalized
-	}
-	return ""
+	return runtimeNormalizer[topology.CanonicalBaseName(runtime)]
 }
 
 // autoPromoteRuntime scans services for a known runtime name when runtime is empty.
@@ -105,8 +99,7 @@ func normalizeRuntimeName(runtime string) string {
 // Only the first matching runtime is promoted; if none match, returns ("", original services).
 func autoPromoteRuntime(services []string) (string, []string) {
 	for i, svc := range services {
-		base, _, _ := strings.Cut(svc, "@")
-		if _, ok := runtimeNormalizer[base]; ok {
+		if normalizeRuntimeName(svc) != "" {
 			// Promote this entry to runtime, remove from services
 			remaining := make([]string, 0, len(services)-1)
 			remaining = append(remaining, services[:i]...)
@@ -301,19 +294,17 @@ func (s *Store) getRelevantDecisions(runtime string, services []string) string {
 	var hints []string
 
 	// Runtime-related decisions
-	if runtime != "" {
-		base, _, _ := strings.Cut(runtime, "@")
-		if base == "go" || base == "python" || base == "dotnet" || base == "rust" {
-			if summary := s.getDecisionSummary("Choose Runtime Base"); summary != "" {
-				hints = append(hints, "- **Choose Runtime Base**: "+summary)
-			}
+	switch normalizeRuntimeName(runtime) {
+	case "go", "python", "dotnet", "rust":
+		if summary := s.getDecisionSummary("Choose Runtime Base"); summary != "" {
+			hints = append(hints, "- **Choose Runtime Base**: "+summary)
 		}
 	}
 
 	// Service-related decisions (deduplicate by decision name)
 	seen := make(map[string]bool)
 	for _, svc := range services {
-		base, _, _ := strings.Cut(svc, "@")
+		base := topology.CanonicalBaseName(svc)
 		if decisionName, ok := decisionSectionMap[base]; ok && !seen[decisionName] {
 			seen[decisionName] = true
 			if summary := s.getDecisionSummary(decisionName); summary != "" {

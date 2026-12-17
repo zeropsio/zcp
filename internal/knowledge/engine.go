@@ -219,7 +219,7 @@ func (s *Store) GetModel() (string, error) {
 	return doc.Content, nil
 }
 
-// runtimeRecipeHints maps runtime base names to recipe name prefixes/matches.
+// runtimeRecipeHints maps runtime slugs to recipe name prefixes/matches.
 var runtimeRecipeHints = map[string][]string{
 	"bun":    {"bun-hello-world", "bun"},
 	"nodejs": {"nodejs-hello-world", "nestjs", "nextjs", "svelte", "react", "qwik", "payload", "ghost", "nuxt", "astro", "remix", "solidjs", "analog", "medusa"},
@@ -236,9 +236,9 @@ var runtimeRecipeHints = map[string][]string{
 	"static": {"nextjs", "svelte", "qwik", "astro", "angular", "solidjs", "react", "analog", "nuxt"},
 }
 
-// matchingRecipes returns recipe names that match the given runtime base name.
-func (s *Store) matchingRecipes(runtimeBase string) []string {
-	prefixes, ok := runtimeRecipeHints[runtimeBase]
+// matchingRecipes returns recipe names that match the given runtime slug.
+func (s *Store) matchingRecipes(slug string) []string {
+	prefixes, ok := runtimeRecipeHints[slug]
 	if !ok {
 		return nil
 	}

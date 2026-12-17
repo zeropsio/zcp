@@ -40,30 +40,24 @@ func (s *Store) GetBriefing(runtime string, services []string, mode topology.Mod
 	}
 
 	// L3: Runtime guide (specific runtime only)
-	runtimeBase := ""
-	if runtime != "" {
-		runtimeBase, _, _ = strings.Cut(runtime, "@")
-		slug := normalizeRuntimeName(runtime)
-		if slug != "" {
-			if guide := s.getRuntimeGuide(slug); guide != "" {
-				sb.WriteString(guide)
-				sb.WriteString("\n\n---\n\n")
-			}
+	slug := normalizeRuntimeName(runtime)
+	if slug != "" {
+		if guide := s.getRuntimeGuide(slug); guide != "" {
+			sb.WriteString(guide)
+			sb.WriteString("\n\n---\n\n")
 		}
 	}
 
 	// L3b: Matching recipes hint
-	if runtimeBase != "" {
-		if recipes := s.matchingRecipes(runtimeBase); len(recipes) > 0 {
-			sb.WriteString("## Matching Recipes\n\n")
-			sb.WriteString("**If you are using any of these frameworks, load the recipe NOW** — it contains required secrets, scaffolding, and gotchas:\n")
-			for _, r := range recipes {
-				sb.WriteString("- `")
-				sb.WriteString(r)
-				sb.WriteString("`\n")
-			}
-			sb.WriteString("\n---\n\n")
+	if recipes := s.matchingRecipes(slug); len(recipes) > 0 {
+		sb.WriteString("## Matching Recipes\n\n")
+		sb.WriteString("**If you are using any of these frameworks, load the recipe NOW** — it contains required secrets, scaffolding, and gotchas:\n")
+		for _, r := range recipes {
+			sb.WriteString("- `")
+			sb.WriteString(r)
+			sb.WriteString("`\n")
 		}
+		sb.WriteString("\n---\n\n")
 	}
 
 	// L4: Service cards (per service, only relevant ones)
