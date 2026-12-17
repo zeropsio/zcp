@@ -88,6 +88,8 @@ type previewView struct {
 	// healthPath is the path the held request probes on a server that runs
 	// ("" for /).
 	healthPath string
+	// startedAt is when its current start began, nil before its first.
+	startedAt *time.Time
 }
 
 // previewForwarded reports whether the preview port listens for the
@@ -252,10 +254,38 @@ func holdingPage(v previewView) []byte {
 	for _, line := range says {
 		fmt.Fprintf(&b, "<p>%s</p>", html.EscapeString(line))
 	}
+	// How long the start has taken, counted on in the page: the page's ID
+	// holds no clock, so the held request never reloads it for the time alone.
+	since, starting := startingFor(v, time.Now())
+	if starting {
+		fmt.Fprintf(&b, "<p id=\"zcp-devsup-elapsed\">%s</p>", html.EscapeString(elapsedText(since)))
+	}
 	b.WriteString("</main>")
+	if starting {
+		fmt.Fprintf(&b, "<script>(function(){var s=%d,t=Date.now(),e=document.getElementById(\"zcp-devsup-elapsed\");setInterval(function(){var n=s+Math.floor((Date.now()-t)/1000),m=Math.floor(n/60);e.textContent=(m>0?m+\" min \"+(n%%60)+\" s\":n+\" s\")+\" so far\"},1000)})()</script>", int(since/time.Second))
+	}
 	fmt.Fprintf(&b, "<script>(function(){var u=%q+\"&path=\"+encodeURIComponent(location.pathname+location.search),reload=function(){location.reload()},ask=function(){fetch(u,{cache:\"no-store\"}).then(function(r){if(r.headers.get(%q)===%q){ask()}else{reload()}},function(){setTimeout(reload,2000)})};ask()})()</script>", HoldPath+"?page="+pageID(v), holdHeader, holdAgain)
 	b.WriteString("</body></html>")
 	return []byte(b.String())
+}
+
+// startingFor is how long the start of a server the page says is starting
+// has taken by now; false when the page says no start is under way.
+func startingFor(v previewView, now time.Time) (time.Duration, bool) {
+	if v.kind != previewHold || v.startedAt == nil || (v.status != StatusStarting && v.status != StatusRunning) {
+		return 0, false
+	}
+	return max(now.Sub(*v.startedAt), 0), true
+}
+
+// elapsedText says how long a start has taken, as the page's script counts
+// it on: "40 s so far", "4 min 5 s so far".
+func elapsedText(d time.Duration) string {
+	n := int(d / time.Second)
+	if n < 60 {
+		return fmt.Sprintf("%d s so far", n)
+	}
+	return fmt.Sprintf("%d min %d s so far", n/60, n%60)
 }
 
 // pageText is the holding page's title and lines for v, an exit said as how

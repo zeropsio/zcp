@@ -2,6 +2,7 @@ package devsup
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -343,5 +344,49 @@ func TestPreview_PVPath_AHeldRequestProbesOnlyItsPagesOwnAddress(t *testing.T) {
 				t.Fatalf("heldPath(%q) = %q, want %q", tt.raw, got, tt.want)
 			}
 		})
+	}
+}
+
+// TestPreview_PVElapsed_AStartingPageSaysHowLongTheStartHasTaken: a page that
+// says the server is starting — under way, or running and not yet replying —
+// says how long its start has taken and counts on; a page about a crash or a
+// stop says no time, and the time never changes the page's ID.
+// witness: internal/devsup/preview.go | (v.status != StatusStarting && v.status != StatusRunning) { → (v.status != StatusStarting && v.status != StatusRunning && false) {
+func TestPreview_PVElapsed_AStartingPageSaysHowLongTheStartHasTaken(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
+	began := now.Add(-245 * time.Second)
+	exit := &Exit{Code: 1, At: now.Add(-time.Minute)}
+	for _, tc := range []struct {
+		name string
+		v    previewView
+		want string
+	}{
+		{name: "starting", v: previewView{kind: previewHold, name: "web", status: StatusStarting, startedAt: &began}, want: "4 min 5 s so far"},
+		{name: "running, not replying yet", v: previewView{kind: previewHold, name: "web", status: StatusRunning, startedAt: &began}, want: "4 min 5 s so far"},
+		{name: "crashed, one more start coming", v: previewView{kind: previewHold, name: "web", status: StatusCrashed, exit: exit, startedAt: &began}},
+		{name: "stopped", v: previewView{kind: previewFinal, name: "web", status: StatusStopped, startedAt: &began}},
+		{name: "never started", v: previewView{kind: previewHold, name: "web", status: StatusStarting}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			since, ok := startingFor(tc.v, now)
+			if got := map[bool]string{true: elapsedText(since)}[ok]; got != tc.want {
+				t.Fatalf("the page says %q, want %q", got, tc.want)
+			}
+		})
+	}
+	if got := elapsedText(40 * time.Second); got != "40 s so far" {
+		t.Errorf("elapsedText(40 s) = %q, want %q", got, "40 s so far")
+	}
+	later := began.Add(-time.Hour)
+	a := previewView{kind: previewHold, name: "web", status: StatusStarting, startedAt: &began}
+	b := a
+	b.startedAt = &later
+	if pageID(a) != pageID(b) {
+		t.Error("the page's ID changed with the start's time: the held request would reload it for the time alone")
+	}
+	if page := string(holdingPage(a)); !strings.Contains(page, "zcp-devsup-elapsed") {
+		t.Error("the holding page of a starting server does not say how long it has taken")
 	}
 }

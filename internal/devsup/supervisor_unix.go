@@ -1455,7 +1455,7 @@ func (s *Supervisor) previewView(name string) (previewView, <-chan struct{}) {
 	}
 	f := sv.facts()
 	f.accepts = true
-	v := previewView{name: name, status: deriveStatus(f), exit: sv.exit, healthPath: sv.spec.HealthPath}
+	v := previewView{name: name, status: deriveStatus(f), exit: sv.exit, healthPath: sv.spec.HealthPath, startedAt: sv.startedAt}
 	if sv.starts > 1 {
 		v.reason = sv.restartReason
 	}

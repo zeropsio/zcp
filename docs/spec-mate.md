@@ -1823,7 +1823,7 @@ balancer shows as its `502`, and a client of another protocol gets the bare end
 `TestForward_HTTPKeepsTheRequestStreamsAndUpgrades`). The page names the
 server and says why: starting; starting again, with `lastRestartReason`; stopped with its `exit`
 and one more start to come; or, with nothing to start it, stopped with its `exit`, or stopped by a
-`stop` (`TestPreview_PVPage_SaysWhetherSomethingWillStartTheServer`). A `meta` named `zcp-devsup`
+`stop` (`TestPreview_PVPage_SaysWhetherSomethingWillStartTheServer`). A page that says the server is starting — a start under way, or a running server that does not reply yet — also says how long its current start has taken, `40 s so far`, and counts on in the page; it gives no estimate, and the time is no part of the page's id (`TestPreview_PVElapsed_AStartingPageSaysHowLongTheStartHasTaken`). A `meta` named `zcp-devsup`
 carries `hold` when the server is coming and `final` when nothing starts it
 (`TestPreview_PVMark_SaysWhetherTheServerIsComing`). It renders in Mate's
 sandboxed frame, which allows scripts and, for a page on another origin, its own origin: inline
