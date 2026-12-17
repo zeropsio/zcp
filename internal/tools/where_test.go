@@ -654,7 +654,7 @@ func TestDescription_WGKeptHead_ExplicitDescribeBindsWordsToNewHead(t *testing.T
 			if err != nil || !found || after.Description == nil || after.Description.Text != words || after.Description.Head != newHead {
 				t.Fatalf("after new call: %+v, found %v, err %v; want words at %s", after.Description, found, err, newHead)
 			}
-			edit := descriptionEdit(words, "title", map[string]string{ref.Repo: newHead})
+			edit := descriptionEdit(words, "title", &handoverAsk{Heads: map[string]string{ref.Repo: newHead}})
 			if edit.Body == nil || *edit.Body != words || edit.ExpectedHeads[ref.Repo] != newHead {
 				t.Fatalf("description edit = %+v, want same words at %s", edit, newHead)
 			}

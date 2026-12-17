@@ -88,7 +88,7 @@ func TestDescribe_HCShoot_PicturesTheNamedPagesWhereTheDraftRuns(t *testing.T) {
 			runner := &draftPageRunner{png: shot.Bytes(), status: tc.status}
 			defer ops.OverrideBrowserRunnerForTest(runner)()
 			d := previewTestDeps(t)
-			writeDraftState(t, &d, "code")
+			writeDraftState(t, &d)
 			deps := runningDraftLease(t, d.stateDir, d.rt.HQ.Origin, tc.running)
 			deps.GitRelay = func(context.Context, string, ...string) ([]byte, error) {
 				return []byte(hqtest.PreviewHead + "\trefs/heads/feature\n"), nil
@@ -181,7 +181,7 @@ func TestDescribe_HCShootPushed_ADevServiceAtTheDraftsPushedHeadServesItOnAnyBra
 			runner := &draftPageRunner{png: shot.Bytes(), status: 200}
 			defer ops.OverrideBrowserRunnerForTest(runner)()
 			d := previewTestDeps(t)
-			writeDraftState(t, &d, "code")
+			writeDraftState(t, &d)
 			apidev := platform.ServiceStack{ID: "svc-apidev", Name: "apidev", ProjectID: "project", Status: platform.ReadServiceStatus("ACTIVE"),
 				SubdomainAccess: true, Ports: []platform.Port{{Port: 3000, HTTPSupport: true}}}
 			client := platform.NewMock().WithProject(&platform.Project{ID: "project", SubdomainHost: "abc1.prg1.zerops.app"}).

@@ -1,0 +1,221 @@
+package tools
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/hq/hqtest"
+	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/workflow"
+)
+
+// handoverRig is a Mate with Draft #7 on branch feature of repository code,
+// its dev pair apidev on the Draft's pushed head, and an HQ whose change
+// routes answer is given and whose writes the rig records.
+type handoverRig struct {
+	d     devGitDeps
+	srv   *mcp.Server
+	mu    sync.Mutex
+	edits []hq.ChangeEdit
+	posts []string
+}
+
+func newHandoverRig(t *testing.T, answer func(req *http.Request) (*http.Response, error)) *handoverRig {
+	t.Helper()
+	rig := &handoverRig{d: previewTestDeps(t)}
+	writeDraftState(t, &rig.d)
+	rig.d.ssh = &leaseStubSSH{fn: draftCheckout{}.checkout}
+	ready := recordedOpenChange(t, "draft.ready")
+	rig.d.httpClient = checkLogDoer(func(req *http.Request) (*http.Response, error) {
+		switch {
+		case req.Method == http.MethodPatch:
+			var edit hq.ChangeEdit
+			if err := json.NewDecoder(req.Body).Decode(&edit); err != nil {
+				return nil, fmt.Errorf("decode edit: %w", err)
+			}
+			rig.mu.Lock()
+			rig.edits = append(rig.edits, edit)
+			rig.mu.Unlock()
+		case req.Method == http.MethodPost:
+			rig.mu.Lock()
+			rig.posts = append(rig.posts, req.URL.Path)
+			rig.mu.Unlock()
+		case req.Method+" "+req.URL.Path == "GET /api/mate/changes":
+			return previewTestAnswer(`{"change":` + ready + `}`), nil
+		}
+		return answer(req)
+	})
+	rig.srv = mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
+	engine := workflow.NewEngine(rig.d.stateDir, workflow.EnvContainer, nil)
+	RegisterWorkflow(rig.srv, rig.d.client, rig.d.httpClient, rig.d.rt.ProjectID, nil, engine, nil, rig.d.stateDir, "zcp", nil, rig.d.ssh, rig.d.rt, "")
+	return rig
+}
+
+func (r *handoverRig) call(t *testing.T, input map[string]any) (string, bool) {
+	t.Helper()
+	result := callTool(t, r.srv, "zerops_workflow", input)
+	return getTextContent(t, result), result.IsError
+}
+
+func (r *handoverRig) written() ([]hq.ChangeEdit, []string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.edits, r.posts
+}
+
+func refusalCode(t *testing.T, body string) string {
+	t.Helper()
+	var wire ErrorWire
+	if err := json.Unmarshal([]byte(body), &wire); err != nil {
+		t.Fatalf("refusal %s: %v", body, err)
+	}
+	return wire.Code
+}
+
+// witness: internal/tools/hq_change_description.go | if input.Handover.Bool() { → if true {
+func TestDescribeChange_HCWorkNote_KeepsTheDraftWorking(t *testing.T) {
+	t.Parallel()
+	rig := newHandoverRig(t, func(*http.Request) (*http.Response, error) {
+		return previewTestAnswer(hqtest.Change(t, "edit.described")), nil
+	})
+	body, failed := rig.call(t, map[string]any{"action": "describe-change", "service": "apidev", "branch": "feature", "description": "Adds the item count."})
+	edits, _ := rig.written()
+	if failed || len(edits) != 1 || edits[0].Handover || edits[0].Builds != "" || len(edits[0].ExpectedHeads) != 0 ||
+		edits[0].Body == nil || *edits[0].Body != "Adds the item count." {
+		t.Fatalf("working note = %s, edits = %+v, want the body alone", body, edits)
+	}
+	if !strings.Contains(body, "stays working") || strings.Contains(body, "handed over") {
+		t.Errorf("working note words = %s, want the Draft kept working", body)
+	}
+	t.Logf("working note sent %+v and said %s", edits[0], body)
+}
+
+// witness: internal/tools/hq_change_description.go | ask = &handoverAsk{Heads: heads, Builds: input.Builds} → ask = &handoverAsk{Heads: heads}
+// witness: internal/hq/changes.go | if edit.Handover && change.Handover == nil { → if false {
+func TestDescribeChange_HCHandover_SendsTheHeadsAndReadsTheAcknowledgement(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, builds, answer, want, code string
+	}{
+		{name: "code only", answer: "pending", want: "pending"},
+		{name: "builds changed", builds: "changed", answer: "queued", want: "queued"},
+		{name: "unacknowledged", code: platform.ErrAPIError},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			rig := newHandoverRig(t, func(*http.Request) (*http.Response, error) {
+				if tc.answer == "" {
+					return previewTestAnswer(hqtest.Change(t, "edit.described")), nil
+				}
+				return previewTestAnswer(strings.Replace(handedOverAnswer(t), `"buildCheck":"pending"`, `"buildCheck":"`+tc.answer+`"`, 1)), nil
+			})
+			input := map[string]any{"action": "describe-change", "service": "apidev", "branch": "feature", "description": "Adds the item count.", "handover": true}
+			if tc.builds != "" {
+				input["builds"] = tc.builds
+			}
+			body, failed := rig.call(t, input)
+			edits, _ := rig.written()
+			if len(edits) != 1 || !edits[0].Handover || edits[0].Builds != tc.builds || edits[0].ExpectedHeads["code"] != hqtest.PreviewHead || len(edits[0].ExpectedHeads) != 1 {
+				t.Fatalf("handover sent %+v, want handover at code's pushed head with builds %q", edits, tc.builds)
+			}
+			if tc.code != "" {
+				if !failed || refusalCode(t, body) != tc.code || !strings.Contains(body, "not handed over") {
+					t.Errorf("unacknowledged handover = %s, want %s naming it not handed over", body, tc.code)
+				}
+				return
+			}
+			var answer changeDescriptionResult
+			if err := json.Unmarshal([]byte(body), &answer); err != nil || failed || answer.Handover == nil || string(answer.Handover.BuildCheck) != tc.want {
+				t.Fatalf("handover = %s, want buildCheck %s", body, tc.want)
+			}
+			t.Logf("handover %s answered %s", tc.name, answer.Message)
+		})
+	}
+}
+
+// witness: internal/tools/hq_change_description.go | if len(missing) > 0 { → if false {
+func TestDescribeChange_HCHandoverCopies_RefusesAHandoverMissingARepository(t *testing.T) {
+	t.Parallel()
+	rig := newHandoverRig(t, func(req *http.Request) (*http.Response, error) {
+		t.Errorf("a handover missing a repository sent %s %s", req.Method, req.URL.Path)
+		return nil, errors.New("unexpected call to HQ")
+	})
+	two := strings.Replace(hqtest.DraftState("code"), `"repos":[{"repo":"code","head":"`+hqtest.PreviewHead+`"}]`,
+		`"repos":[{"repo":"code","head":"`+hqtest.PreviewHead+`"},{"repo":"web","head":"`+hqtest.PreviewHead+`"}]`, 1)
+	rig.d.rt.HQ.HTTP.(*stateAnswerHQ).set(two)
+	body, failed := rig.call(t, map[string]any{"action": "describe-change", "service": "apidev", "branch": "feature", "description": "Adds the item count.", "handover": true})
+	if !failed || refusalCode(t, body) != platform.ErrPrerequisiteMissing || !strings.Contains(body, "web") {
+		t.Errorf("handover without web's copy = %s, want PREREQUISITE_MISSING naming web", body)
+	}
+	t.Logf("refused: %s", body)
+}
+
+// witness: internal/tools/hq_change_description.go | input.Builds != "" && !input.Handover.Bool() → false
+func TestDescribeChange_HCHandoverArgs_RefusesBuildsOutsideAHandover(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		input map[string]any
+	}{
+		{"builds without handover", map[string]any{"action": "describe-change", "builds": "changed"}},
+		{"builds other than changed", map[string]any{"action": "describe-change", "handover": true, "builds": "all"}},
+		{"handover on another action", map[string]any{"action": "list", "handover": true}},
+		{"builds on another action", map[string]any{"action": "list", "builds": "changed"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			rig := newHandoverRig(t, func(req *http.Request) (*http.Response, error) {
+				t.Errorf("refused input sent %s %s", req.Method, req.URL.Path)
+				return nil, errors.New("unexpected call to HQ")
+			})
+			tc.input["service"], tc.input["branch"], tc.input["description"] = "apidev", "feature", "Adds the item count."
+			body, failed := rig.call(t, tc.input)
+			if !failed || refusalCode(t, body) != platform.ErrInvalidParameter {
+				t.Errorf("%s = %s, want INVALID_PARAMETER", tc.name, body)
+			}
+		})
+	}
+}
+
+// witness: internal/tools/hq_change_retry_build.go | refused.Reason == "build_open": → refused.Reason == "build_opened":
+func TestRetryBuild_HCRetryBuild_AsksHQForANewBuildOfTheHandedOverRevision(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, reason, want string
+	}{
+		{name: "queued", want: "is queued"},
+		{name: "build open", reason: "build_open", want: "already running"},
+		{name: "not ready", reason: "revision_not_ready", want: "hand over again"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			rig := newHandoverRig(t, func(req *http.Request) (*http.Response, error) {
+				if req.Method+" "+req.URL.Path != "POST /api/mate/changes/7/retry-build" {
+					return nil, fmt.Errorf("unexpected %s %s", req.Method, req.URL.Path)
+				}
+				if tc.reason != "" {
+					return previewTestRefusal(http.StatusConflict, `{"code":"conflict","reason":"`+tc.reason+`"}`), nil
+				}
+				return previewTestAnswer(`{"buildId":"b-9","state":"queued"}`), nil
+			})
+			body, failed := rig.call(t, map[string]any{"action": "retry-build", "service": "apidev", "branch": "feature"})
+			_, posts := rig.written()
+			var answer retryBuildResult
+			if err := json.Unmarshal([]byte(body), &answer); err != nil || failed || len(posts) != 1 || answer.PullRequest != 7 || !strings.Contains(answer.Message, tc.want) {
+				t.Fatalf("retry-build = %s (posts %v), want #7 saying %q", body, posts, tc.want)
+			}
+			if tc.reason == "" && answer.BuildID != "b-9" {
+				t.Errorf("retry-build build = %q, want b-9", answer.BuildID)
+			}
+			t.Logf("retry-build %s: %s", tc.name, answer.Message)
+		})
+	}
+}

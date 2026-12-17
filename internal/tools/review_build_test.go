@@ -570,7 +570,7 @@ func (c *stateReadCount) reads() int {
 	return c.n
 }
 
-// witness: internal/tools/hq_change_description.go | ExpectedHeads: heads → ExpectedHeads: nil
+// witness: internal/tools/hq_change_description.go | edit.ExpectedHeads, edit.Handover, edit.Builds = ask.Heads, true, ask.Builds → edit.Handover, edit.Builds = true, ask.Builds
 func TestDescriptionEdit_RBDescribeHead_BindsWordsToCommit(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -581,7 +581,7 @@ func TestDescriptionEdit_RBDescribeHead_BindsWordsToCommit(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got := descriptionEdit(tc.body, tc.title, map[string]string{"code": tc.head})
+			got := descriptionEdit(tc.body, tc.title, &handoverAsk{Heads: map[string]string{"code": tc.head}})
 			if got.ExpectedHeads["code"] != tc.head || got.Body == nil || *got.Body != tc.body || (tc.title == "" && got.Title != nil) || (tc.title != "" && (got.Title == nil || *got.Title != tc.title)) {
 				t.Fatalf("description edit = %+v, want body, title and expected head for %s", got, tc.head)
 			}

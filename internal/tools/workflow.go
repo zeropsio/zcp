@@ -51,6 +51,9 @@ const (
 	// launch gate blockers + credentialsRequired asks.
 	actionGitPushSetup   = "git-push-setup"
 	actionDescribeChange = "describe-change"
+	// actionRetryBuild asks HQ to build the Mate's handed-over Draft again
+	// after that build failed, with no new commit (hq_change_retry_build.go).
+	actionRetryBuild = "retry-build"
 )
 
 // WorkflowInput is the input type for zerops_workflow.
@@ -59,7 +62,7 @@ type WorkflowInput struct {
 	Workflow string `json:"workflow,omitempty" jsonschema:"Workflow name: bootstrap, develop, export, launch-production, or pool-migrate."`
 
 	// Multi-action fields.
-	Action      string                     `json:"action,omitempty"      jsonschema:"Orchestration action: start (workflow=bootstrap is two-phase: first call without route returns kind=\"route-menu\" with ranked options, second call with route=<chosen> commits the session and returns kind=\"session-active\"; agents key off the kind field instead of guessing from field presence), complete, skip, status, close, reset, iterate, resume, list, route, close-mode (set per-pair CloseDeployMode auto/manual), git-push-setup (not in a Mate: verify + configure git-push — pass service + remoteUrl + gitToken in container mode; auth probed BEFORE any state is written), build-integration (not in a Mate: wire ZCP CI — pass service + integration), group-recipe (Mate only: propose the recipe tiers HQ lacks, returning the change), open-change (Mate only: open your pushed branch's change in HQ — pass title, description, and branch or service; task when the Draft does the Board task Mate named), describe-change (Mate only: describe an open change in HQ — pass description; branch or service if several), close-change (Mate only: close your abandoned or folded change by branch or service), mac-pair (Mate only: the next step to pair the user's Mac), adopt-local, set-default-setup (write the target service's PrimarySetupName/StageSetupName — resolves requiresSetupInput blockers; pass targetService + setup), record-deploy (stamp FirstDeployedAt for an externally-deployed service — zcli/CI/CD bridge; pass targetService), release (in a Mate: hand off to the person; otherwise: tag + push user-confirmed releaseVersion from a clean, pushed source; pass service and omit releaseVersion for guidance), pool-env (pool-migrate's env step: zcp copies the dev's env to its pool), retire (pool-migrate's last step: deletes the old dev service, diagnosed first)."`
+	Action      string                     `json:"action,omitempty"      jsonschema:"Orchestration action: start (workflow=bootstrap is two-phase: first call without route returns kind=\"route-menu\" with ranked options, second call with route=<chosen> commits the session and returns kind=\"session-active\"; agents key off the kind field instead of guessing from field presence), complete, skip, status, close, reset, iterate, resume, list, route, close-mode (set per-pair CloseDeployMode auto/manual), git-push-setup (not in a Mate: verify + configure git-push — pass service + remoteUrl + gitToken in container mode; auth probed BEFORE any state is written), build-integration (not in a Mate: wire ZCP CI — pass service + integration), group-recipe (Mate only: propose the recipe tiers HQ lacks, returning the change), open-change (Mate only: open your pushed branch's change in HQ — pass title, description, and branch or service; task when the Draft does the Board task Mate named), describe-change (Mate only: write an open Draft's description in HQ as a working note — pass description; branch or service if several; handover=true hands the Draft over once the requested work is committed and pushed, builds=\"changed\" with it when the work changed how a part builds or boots), retry-build (Mate only: build a handed-over Draft again after its build failed, with no new commit; branch or service if several), close-change (Mate only: close your abandoned or folded change by branch or service), mac-pair (Mate only: the next step to pair the user's Mac), adopt-local, set-default-setup (write the target service's PrimarySetupName/StageSetupName — resolves requiresSetupInput blockers; pass targetService + setup), record-deploy (stamp FirstDeployedAt for an externally-deployed service — zcli/CI/CD bridge; pass targetService), release (in a Mate: hand off to the person; otherwise: tag + push user-confirmed releaseVersion from a clean, pushed source; pass service and omit releaseVersion for guidance), pool-env (pool-migrate's env step: zcp copies the dev's env to its pool), retire (pool-migrate's last step: deletes the old dev service, diagnosed first)."`
 	Intent      string                     `json:"intent,omitempty"      jsonschema:"Non-empty user intent for start action (what you want to accomplish); required for every develop start."`
 	Attestation string                     `json:"attestation,omitempty" jsonschema:"Description of what was verified or accomplished (required for complete actions)."`
 	Step        string                     `json:"step,omitempty"        jsonschema:"Bootstrap step name for complete/skip actions (discover, provision, close)."`
@@ -86,7 +89,10 @@ type WorkflowInput struct {
 	ExpectedHead string `json:"expectedHead,omitempty" jsonschema:"For describe-change: the pushed commit the description is for, whole or abbreviated as git prints it. Refuses when the addressed copy has moved."`
 	// Shoot is the pages of the Draft describe-change pictures itself
 	// (hq_change_shoot.go).
-	Shoot []DraftShot `json:"shoot,omitempty" jsonschema:"For describe-change: pages of the Draft for zcp to picture with its own browser where the Draft's copy serves it, at most 4, each {path, caption}; each picture is appended to the description as ![caption](shot-N). A page that does not answer refuses the describe, naming it and why."`
+	// Handover and Builds are describe-change's handover (hq.ChangeEdit).
+	Handover FlexBool    `json:"handover,omitempty" jsonschema:"For describe-change: true hands the Draft over at the heads your copies stand on, once the requested work is committed and pushed; then Mate offers Accept. Without it the description is a working note and the Draft stays working."`
+	Builds   string      `json:"builds,omitempty"   jsonschema:"For describe-change with handover=true: \"changed\" when this work changed how a part builds or boots (a dependency or lockfile, a build or start command, zerops.yaml, .deployignore, the dev-server declaration); Mate then builds it once."`
+	Shoot    []DraftShot `json:"shoot,omitempty"    jsonschema:"For describe-change: pages of the Draft for zcp to picture with its own browser where the Draft's copy serves it, at most 4, each {path, caption}; each picture is appended to the description as ![caption](shot-N). A page that does not answer refuses the describe, naming it and why."`
 
 	// Repository is the HQ repository every part of a Mate's plan shares
 	// (docs/spec-mate.md §2.8b B-9): one plan, one repository.
@@ -470,6 +476,12 @@ func describeOnlyRefusal(input WorkflowInput) *platform.PlatformError {
 	case len(input.Shoot) > 0:
 		return platform.NewPlatformError(platform.ErrInvalidParameter,
 			"shoot is for describe-change.", "Open the change, then describe it with shoot.")
+	case input.Handover.Bool():
+		return platform.NewPlatformError(platform.ErrInvalidParameter,
+			"handover is for describe-change: opening a change never hands it over.", `Hand the Draft over with zerops_workflow action="describe-change" handover=true once the requested work is done.`)
+	case input.Builds != "":
+		return platform.NewPlatformError(platform.ErrInvalidParameter,
+			"builds is for describe-change with handover=true.", `Pass builds="changed" with the handover.`)
 	}
 	return nil
 }
@@ -777,6 +789,10 @@ func handleWorkflowAction(ctx context.Context, projectID string, engine *workflo
 		// its change's description in HQ (hq_change_description.go).
 		deps := ops.LeaseDeps{Client: client, ProjectID: projectID, StateDir: stateDir, SSH: sshDeployer, Swarm: swarm}
 		return handleDescribeChange(ctx, httpClient, deps, rt, input)
+	case actionRetryBuild:
+		// HQ's build of the handed-over Draft again (hq_change_retry_build.go).
+		deps := ops.LeaseDeps{Client: client, ProjectID: projectID, StateDir: stateDir, SSH: sshDeployer, Swarm: swarm}
+		return handleRetryBuild(ctx, httpClient, deps, rt, input)
 	case "close-change":
 		// The Mate's own abandoned or folded change, closed by its branch
 		// (hq_change_close.go).

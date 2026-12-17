@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"html"
-	"maps"
 	"math"
 	"net/http"
 	"reflect"
@@ -76,7 +75,10 @@ type changeDescriptionResult struct {
 	// Revision is HQ's Draft revision of the described head as HQ answered
 	// it, which Mate's reply head offers Accept on.
 	Revision *handedRevision `json:"revision,omitempty"`
-	Message  string          `json:"message"`
+	// Handover is HQ's acknowledgement of this call's handover; absent for
+	// a working note.
+	Handover *hq.Handover `json:"handover,omitempty"`
+	Message  string       `json:"message"`
 }
 
 // handedRevision is HQ's Draft revision as a handover passes it to Mate:
@@ -677,9 +679,13 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 			Message: fmt.Sprintf("This Mate has no work open %s in HQ. Describe its draft once it holds the work.", describedWhere(target)),
 		}), nil, nil
 	}
-	heads, err := describedHeads(state, number, target.Repo, workcopy.head)
-	if err != nil {
-		return convertError(hqUnread("which heads the change has", err), WithRecoveryStatus()), nil, nil
+	var ask *handoverAsk
+	if input.Handover.Bool() {
+		heads, err := handoverHeads(ctx, deps, state, number, target, workcopy)
+		if err != nil {
+			return convertError(err, WithRecoveryStatus()), nil, nil
+		}
+		ask = &handoverAsk{Heads: heads, Builds: input.Builds}
 	}
 	release, refusal := holdChangeToDescribe(ctx, stateDir, target, pick)
 	if refusal != nil {
@@ -700,7 +706,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	keepErr := keepChangeDescription(stateDir, ref, pick, text, title, workcopy.head)
 
 	url := hqc.ChangeURL(target.AppID, number)
-	err = putChangeDescription(ctx, hqc, stateDir, ref, text, title, workcopy.head, heads)
+	answer, err := putChangeDescription(ctx, hqc, stateDir, ref, text, title, workcopy.head, ask)
 	if err != nil {
 		result := changeDescriptionResult{Service: service, Parts: parts, PullRequest: number, PullRequestURL: url, Kept: true}
 		readStep := func() workflow.EditStep {
@@ -709,7 +715,6 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 		}
 		return descriptionWriteFailure(stateDir, ref, result, pick.Name, text, workcopy.head, hqc.Address(), err, keepErr, readStep), nil, nil
 	}
-	step, current, copies := readHandoverStep(ctx, deps, hqc, target, workcopy)
 	result := changeDescriptionResult{
 		Service:        service,
 		Parts:          parts,
@@ -717,6 +722,12 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 		PullRequestURL: url,
 		Described:      true,
 	}
+	if ask == nil {
+		result.Message = shotWords + workingNoteWords(pick.Name, workcopy)
+		return jsonResult(result), nil, nil
+	}
+	result.Handover = answer.Handover
+	step, current, copies := readHandoverStep(ctx, deps, hqc, target, workcopy)
 	var heard *hq.MateChange
 	if rt.MateEnabled && (current == nil || current.Number != number || current.Heads()[target.Repo] != workcopy.head || step.Action == workflow.EditAccepting || step.Action == workflow.EditChecking || step.Action == workflow.EditRecipeWaitsSetup) {
 		heard = descriptionOutcome(hqc, ref)
@@ -728,8 +739,34 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 		result.Message = fmt.Sprintf("%s holds %q, so these words describe %q at its pushed head %s. ",
 			workcopy.name, workcopy.checkout, workcopy.branch, workflow.ShortEditHead(workcopy.head)) + result.Message
 	}
-	result.Message = shotWords + result.Message
+	result.Message = shotWords + result.Message + handoverBuildWords(answer.Handover)
 	return jsonResult(result), nil, nil
+}
+
+// workingNoteWords is describe-change's answer to a working note on the
+// Draft name: saved, and nothing offered until the handover.
+func workingNoteWords(name string, workcopy descriptionCopy) string {
+	words := fmt.Sprintf("Working note saved on %s at %s. The Draft stays working and offers no Accept: the person sees your running copy.", name, workflow.ShortEditHead(workcopy.head))
+	if workcopy.dirty {
+		words += fmt.Sprintf(" %s holds uncommitted work.", workcopy.name)
+	}
+	return words + ` When the requested work is done, commit and push it, then hand over with zerops_workflow action="describe-change" handover=true description="…".`
+}
+
+// handoverBuildWords says what HQ's acknowledgement asked of the build
+// owner; "" when nothing is owed.
+func handoverBuildWords(ack *hq.Handover) string {
+	if ack == nil {
+		return ""
+	}
+	switch ack.BuildCheck {
+	case hq.HandoverBuildQueued:
+		return " HQ builds this revision once, privately, and you are called only if it fails: do not wait for it."
+	case hq.HandoverBuildPending:
+		return " HQ reads whether this revision changes how a part builds and builds it once if so; you are called only if it fails."
+	case hq.HandoverBuildNone:
+	}
+	return ""
 }
 
 // describedPick is the change a describe writes on: the one open-change
@@ -863,6 +900,14 @@ func describeInput(input WorkflowInput) (text, title string, refusal *platform.P
 	if refusal := describeTitleRefusal(title); refusal != nil {
 		return "", "", refusal
 	}
+	switch {
+	case input.Builds != "" && !input.Handover.Bool():
+		return "", "", platform.NewPlatformError(platform.ErrInvalidParameter,
+			"builds is said with a handover: a working note asks no build.", `Pass builds="changed" with handover=true once the work is done.`)
+	case input.Builds != "" && input.Builds != hq.BuildsChanged:
+		return "", "", platform.NewPlatformError(platform.ErrInvalidParameter,
+			fmt.Sprintf("builds=%q is no builds word; the one word is %q.", input.Builds, hq.BuildsChanged), `Pass builds="changed" when this work changed how a part builds or boots, else leave it out.`)
+	}
 	if input.ExpectedHead != "" && !topology.IsCommitRef(input.ExpectedHead) {
 		return "", "", platform.NewPlatformError(platform.ErrInvalidParameter,
 			"expectedHead must be a Git commit ID, whole or abbreviated to at least 7 hex digits.", "Pass the commit you pushed for this draft.")
@@ -893,6 +938,11 @@ func descriptionWriteFailure(stateDir string, ref changeRef, result changeDescri
 			fmt.Sprintf("Nothing was written onto %s (%v). HQ refused the picture and the description was dropped.", name, err),
 			"Describe the work again without that picture. "+pictureRetakeSuggestion,
 		), WithRecoveryStatus())
+	}
+	if errors.Is(err, hq.ErrHandoverUnacknowledged) {
+		return convertError(causedError(err, platform.ErrAPIError,
+			fmt.Sprintf("%s was not handed over: %v.", name, err),
+			"Tell the person this Mate's HQ cannot take a handover yet; the Draft stays as it is."), WithRecoveryStatus())
 	}
 	if keepErr != nil {
 		return convertError(fmt.Errorf("HQ did not take the description of %s (%w), and it could not be kept either: %w", name, err, keepErr), WithRecoveryStatus())
@@ -1091,45 +1141,103 @@ func keepChangeDescription(stateDir string, ref changeRef, pick changePick, text
 
 // putChangeDescription sets text as the change's description — its pictures
 // attached to the change first (changeBody) — and title, when one is given,
-// as its title. HQ records a ready revision at the pinned heads (heads, the
-// change's in each repository, head the copy's the words were written at).
-// Once HQ takes it, the words the ledger kept are
-// forgotten, unless newer ones were kept meanwhile, which stay for the next
-// put. Nothing is written when a picture could not be attached: never a
-// description with a broken picture.
-func putChangeDescription(ctx context.Context, hqc hq.Client, stateDir string, ref changeRef, text, title, head string, heads map[string]string) error {
+// as its title: a working note, or with ask the handover of the revision at
+// ask's heads, which HQ answers with its acknowledgement. Once HQ takes it,
+// the words the ledger kept are forgotten, unless newer ones were kept
+// meanwhile, which stay for the next put. Nothing is written when a picture
+// could not be attached: never a description with a broken picture.
+func putChangeDescription(ctx context.Context, hqc hq.Client, stateDir string, ref changeRef, text, title, head string, ask *handoverAsk) (hq.Change, error) {
 	hqc = hqc.Once().Bounded(hqConnectBound, hqCallTimeout)
 	body, err := changeBody(ctx, hqc, stateDir, ref, text)
 	if err != nil {
-		return err
+		return hq.Change{}, err
 	}
-	if _, err := hqc.EditChange(ctx, ref.Number, descriptionEdit(body, title, heads)); err != nil {
-		return err
+	answer, err := hqc.EditChange(ctx, ref.Number, descriptionEdit(body, title, ask))
+	if err != nil {
+		return hq.Change{}, err
 	}
 	forgetChangeDescription(stateDir, ref, text, head)
-	return nil
+	return answer, nil
 }
 
-// describedHeads are the heads a description of change number pins: the
-// change's in each repository as the Mate's state names them, repo's at
-// head, the commit of the copy the words describe. A head that moved since is
-// HQ's to refuse (head_moved).
-func describedHeads(state hq.MateState, number int, repo, head string) (map[string]string, error) {
+// handoverAsk is a handover's own members: the complete set of the change's
+// heads as the Mate's copies stand, and the builds word.
+type handoverAsk struct {
+	Heads  map[string]string
+	Builds string
+}
+
+// handoverHeads are the heads a handover of change number names: each
+// repository the change touches, at the head of the Mate's own copy of the
+// branch there — the addressed copy for target's repository. A repository
+// the Mate holds no copy of is refused by name, never filled from HQ's read:
+// the handover states what the Mate's copies hold.
+func handoverHeads(ctx context.Context, deps ops.LeaseDeps, state hq.MateState, number int, target changeTarget, addressed descriptionCopy) (map[string]string, error) {
 	c, err := state.Change(number)
 	if err != nil {
-		return nil, fmt.Errorf("read the heads of change #%d: %w", number, err)
+		return nil, hqUnread("which repositories the change touches", err)
 	}
-	heads := map[string]string{}
-	if c != nil {
-		maps.Copy(heads, c.Heads())
+	heads := map[string]string{target.Repo: addressed.head}
+	if c == nil {
+		return heads, nil
 	}
-	heads[repo] = head
+	var missing []string
+	for _, repo := range c.RepoNames() {
+		if repo == target.Repo {
+			continue
+		}
+		head, ok := copyHeadIn(ctx, deps, target.AppID, repo, addressed.branch)
+		if !ok {
+			missing = append(missing, repo)
+			continue
+		}
+		heads[repo] = head
+	}
+	if len(missing) > 0 {
+		return nil, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+			fmt.Sprintf("Nothing was handed over: this Mate holds no readable copy of %q in %s, which the change touches.", addressed.branch, strings.Join(missing, ", ")),
+			fmt.Sprintf("zerops_lease action=acquire branch=%q in that repository's pool, check that the work there is committed and pushed, then hand over again.", addressed.branch))
+	}
 	return heads, nil
 }
 
-// descriptionEdit binds the words to the captured heads.
-func descriptionEdit(body, title string, heads map[string]string) hq.ChangeEdit {
-	edit := hq.ChangeEdit{Body: &body, ExpectedHeads: heads}
+// copyHeadIn is the head of the Mate's own copy of branch in repo: a lease
+// of it, else a classic dev service holding it.
+func copyHeadIn(ctx context.Context, deps ops.LeaseDeps, appID, repo, branch string) (string, bool) {
+	if deps.SSH == nil {
+		return "", false
+	}
+	var copies []descriptionCopy
+	if leases, err := ops.LeaseBranches(deps.StateDir); err == nil {
+		for _, lease := range leases {
+			if ref, placed := copyRepo(nil, &lease); placed && ref.AppID == appID && ref.Repo == repo && lease.Branch == branch {
+				copies = append(copies, descriptionCopy{name: lease.Alias, root: ops.LeaseWorkDir})
+			}
+		}
+	}
+	if metas, err := workflow.ListServiceMetas(deps.StateDir); err == nil {
+		for _, meta := range metas {
+			if hqPairWired(meta) && meta.HQ.AppID == appID && meta.HQ.Repo == repo && !meta.DevIsPool() {
+				copies = append(copies, descriptionCopy{name: meta.Hostname, root: cmp.Or(supervisorRoot(deps.StateDir, meta.Hostname), ops.DevRepoRoot)})
+			}
+		}
+	}
+	for _, copy := range copies {
+		head, at, _, err := ops.ReadEditHead(ctx, deps.SSH, copy.name, copy.root)
+		if err == nil && head != "" && at == branch {
+			return head, true
+		}
+	}
+	return "", false
+}
+
+// descriptionEdit is the words as HQ takes them: a working note, or with ask
+// the handover bound to its heads.
+func descriptionEdit(body, title string, ask *handoverAsk) hq.ChangeEdit {
+	edit := hq.ChangeEdit{Body: &body}
+	if ask != nil {
+		edit.ExpectedHeads, edit.Handover, edit.Builds = ask.Heads, true, ask.Builds
+	}
 	if title != "" {
 		edit.Title = &title
 	}

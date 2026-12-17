@@ -193,6 +193,9 @@ type Change struct {
 	AcceptedVersion *AcceptedVersion `json:"acceptedVersion,omitempty"`
 	PreviewBuild    *PreviewBuild    `json:"previewBuild,omitempty"`
 	ChecksGivenUp   *ChecksGivenUp   `json:"checksGivenUp,omitempty"`
+	// Handover is HQ's acknowledgement of a handover the edit answered:
+	// absent on any other answer.
+	Handover *Handover `json:"handover,omitempty"`
 	// Verdict, Problems and RecipeValidation are as MateChange has them:
 	// Core's refusal to land a recipe change at its head, and HQ's findings
 	// for that head. Next is as MateChange has it.
@@ -540,11 +543,18 @@ type PreviewBuildTake struct {
 	Snapshot *PreviewBuildSnapshot `json:"snapshot,omitempty"`
 }
 
+// PreviewBuildStep is one step of a taken build: a part's build, deploy or
+// health, or a declared check (phase PreviewPhaseCheck), which alone carries
+// its Name.
 type PreviewBuildStep struct {
 	Part  string `json:"part"`
 	Phase string `json:"phase"`
+	Name  string `json:"name,omitempty"`
 	State string `json:"state"`
 }
+
+// PreviewPhaseCheck is a step or failure of a repository's declared check.
+const PreviewPhaseCheck = "check"
 
 type PreviewBuildProgress struct {
 	TakeID   string             `json:"takeId"`
@@ -648,17 +658,68 @@ func (c Client) FinishPreviewBuild(ctx context.Context, id string, result Previe
 // ChangeEdit sets an open change's title or description. ExpectedHeads pins
 // a description to the heads it describes, the revision's heads: HQ refuses
 // another repository set or head (409, reason "head_moved").
+//
+// Without Handover the edit is a working write: HQ stores the words and the
+// Draft stays working. With Handover the Mate hands the revision over at
+// ExpectedHeads, the complete set of the change's heads, and Builds says
+// that the work changed how a part builds or boots (BuildsChanged).
 type ChangeEdit struct {
 	Title         *string           `json:"title,omitempty"`
 	Body          *string           `json:"body,omitempty"`
 	ExpectedHeads map[string]string `json:"expectedHeads,omitempty"`
+	Handover      bool              `json:"handover,omitempty"`
+	Builds        string            `json:"builds,omitempty"`
 }
 
-// EditChange retitles or describes the Mate's open change number.
+// BuildsChanged is a handover's word that the work changed how a part builds
+// or boots, so HQ builds the revision once.
+const BuildsChanged = "changed"
+
+// Handover is HQ's acknowledgement of a handover: the heads it stands at,
+// when HQ took it, and whether a build of the revision was asked.
+type Handover struct {
+	Heads      map[string]string  `json:"heads"`
+	At         string             `json:"at"`
+	BuildCheck HandoverBuildCheck `json:"buildCheck"`
+}
+
+// HandoverBuildCheck is what a handover asked of HQ's build owner.
+type HandoverBuildCheck string
+
+const (
+	// HandoverBuildQueued is a build of the handed-over heads asked.
+	HandoverBuildQueued HandoverBuildCheck = "queued"
+	// HandoverBuildNone is nothing owed: nothing changes how a part builds.
+	HandoverBuildNone HandoverBuildCheck = "none"
+	// HandoverBuildPending is HQ still reading the trees to decide.
+	HandoverBuildPending HandoverBuildCheck = "pending"
+)
+
+// ErrHandoverUnacknowledged is an HQ that answered a handover without its
+// acknowledgement: it ignored the member, so nothing was handed over.
+var ErrHandoverUnacknowledged = errors.New("HQ answered the handover without acknowledging it (an HQ that does not know the handover member): nothing was handed over")
+
+// EditChange retitles, notes or hands over the Mate's open change number. A
+// handover HQ answers without its acknowledgement is ErrHandoverUnacknowledged.
 func (c Client) EditChange(ctx context.Context, number int, edit ChangeEdit) (Change, error) {
 	var change Change
-	err := c.call.json(ctx, http.MethodPatch, changePath(number), c.authorization(), edit, &change)
-	return change, err
+	if err := c.call.json(ctx, http.MethodPatch, changePath(number), c.authorization(), edit, &change); err != nil {
+		return change, err
+	}
+	if edit.Handover && change.Handover == nil {
+		return change, ErrHandoverUnacknowledged
+	}
+	return change, nil
+}
+
+// RetryBuild asks HQ to build the handed-over revision of change number
+// again after its build failed or found Zerops unavailable. HQ refuses 409
+// with reason build_open while a build is open and revision_not_ready when
+// no such build is the latest at the handed-over heads.
+func (c Client) RetryBuild(ctx context.Context, number int) (PreviewBuildReceipt, error) {
+	var answer PreviewBuildReceipt
+	err := c.Once().call.json(ctx, http.MethodPost, changePath(number)+"/retry-build", c.authorization(), nil, &answer)
+	return answer, err
 }
 
 // changePath is the Mate's change number, as its API names it: a number

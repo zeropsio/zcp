@@ -25,6 +25,7 @@ const (
 	changeVerbOpen     = "open"
 	changeVerbDescribe = "describe"
 	changeVerbClose    = "close"
+	changeVerbRetry    = "rebuild"
 )
 
 // changeAsk is what a change call names: a pair or a lease alias (service),

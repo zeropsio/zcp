@@ -765,10 +765,10 @@ func (h *stateAnswerHQ) Do(req *http.Request) (*http.Response, error) {
 }
 
 // writeDraftState makes d a Mate whose HQ answers one open change, #7 on
-// branch feature of repo, and records the repository's dev pair apidev.
-func writeDraftState(t *testing.T, d *devGitDeps, repo string) {
+// branch feature of repository code, and records its dev pair apidev.
+func writeDraftState(t *testing.T, d *devGitDeps) {
 	t.Helper()
-	repo = cmp.Or(repo, "code")
+	const repo = "code"
 	d.rt.MateEnabled = true
 	d.rt.HQ.StatePath = filepath.Join(d.stateDir, "mate-state.json")
 	answer, ok := d.rt.HQ.HTTP.(*stateAnswerHQ)
@@ -800,7 +800,7 @@ func TestDescribeChange_HCRepairHead_DescribesOnlyTheRequestedPushedRepair(t *te
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			d := previewTestDeps(t)
-			writeDraftState(t, &d, "code")
+			writeDraftState(t, &d)
 			checkout := draftCheckout{}
 			branch := "feature"
 			d.ssh = &leaseStubSSH{fn: func(command string) ([]byte, error) {
@@ -823,7 +823,7 @@ func TestDescribeChange_HCRepairHead_DescribesOnlyTheRequestedPushedRepair(t *te
 					}
 					// The dev service can switch to other work once HQ has saved the words.
 					branch = "next-work"
-					return previewTestAnswer(hqtest.Change(t, "edit.described")), nil
+					return previewTestAnswer(handedOverAnswer(t)), nil
 				case "GET /api/mate/changes":
 					return previewTestAnswer(`{"change":` + ready + `}`), nil
 				default:
@@ -835,7 +835,7 @@ func TestDescribeChange_HCRepairHead_DescribesOnlyTheRequestedPushedRepair(t *te
 			RegisterWorkflow(srv, d.client, d.httpClient, d.rt.ProjectID, nil, engine, nil, d.stateDir, "zcp", nil, d.ssh, d.rt, "")
 			action := cmp.Or(tt.action, "describe-change")
 			result := callTool(t, srv, "zerops_workflow", map[string]any{
-				"action": action, "service": "apidev", "branch": "feature", "description": description, "expectedHead": tt.expected,
+				"action": action, "service": "apidev", "branch": "feature", "description": description, "expectedHead": tt.expected, "handover": true,
 			})
 			body := getTextContent(t, result)
 			if tt.code != "" {
@@ -1008,4 +1008,12 @@ func TestHandover_HCSetupHandover_ASetupChangeTakesNoHandover(t *testing.T) {
 			}
 		})
 	}
+}
+
+// handedOverAnswer is HQ's answer to a handover: the recorded described
+// change with its acknowledgement.
+func handedOverAnswer(t *testing.T) string {
+	t.Helper()
+	return strings.TrimSuffix(hqtest.Change(t, "edit.described"), "}") +
+		`,"handover":{"heads":{"code":"` + hqtest.PreviewHead + `"},"at":"2026-11-28T12:00:00Z","buildCheck":"pending"}}`
 }
