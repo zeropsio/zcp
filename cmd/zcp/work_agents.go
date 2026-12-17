@@ -63,17 +63,20 @@ func startWorkAgents(stderr io.Writer) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), workAgentsTimeout)
 		defer cancel()
+		rt := runtime.DetectFrom(getenv)
 		refreshAgentsAtWork(ctx, workAgents{
-			rt:          runtime.DetectFrom(getenv),
+			rt:          rt,
 			chief:       func() bool { return chiefAccess(mate.HQIdentity(getenv), stderr) },
-			projectName: resolveProjectName,
+			projectName: func(ctx context.Context) (string, error) { return resolveProjectName(ctx, rt.ProjectID) },
 			logger:      logger,
 		})
 	}()
 }
 
-// resolveProjectName is the project name serve's start resolves (auth.Resolve).
-func resolveProjectName(ctx context.Context) (string, error) {
+// resolveProjectName is the project name serve's start resolves: the project
+// the live env store names (zcp-work.service's own environment carries no
+// projectId, so auth.Resolve would search for it), else auth.Resolve's.
+func resolveProjectName(ctx context.Context, projectID string) (string, error) {
 	creds, err := auth.ResolveCredentials()
 	if err != nil {
 		return "", err
@@ -81,6 +84,13 @@ func resolveProjectName(ctx context.Context) (string, error) {
 	client, err := platform.NewKeyedZeropsClient(creds.Key, creds.APIHost)
 	if err != nil {
 		return "", fmt.Errorf("create platform client: %w", err)
+	}
+	if projectID != "" {
+		proj, err := client.GetProject(ctx, projectID)
+		if err != nil {
+			return "", fmt.Errorf("get project: %w", err)
+		}
+		return proj.Name, nil
 	}
 	info, err := auth.Resolve(ctx, client)
 	if err != nil {

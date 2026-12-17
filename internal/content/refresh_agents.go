@@ -1,8 +1,10 @@
 package content
 
 import (
+	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -151,8 +153,48 @@ func refreshManagedFile(path, block string) (bool, error) {
 	}
 
 	newText := text[:beginIdx] + block + text[endLineEnd:]
-	if err := os.WriteFile(path, []byte(newText), 0o644); err != nil { //nolint:gosec // G306: managed config file
-		return false, fmt.Errorf("write %s: %w", path, err)
+	if err := replaceManagedFile(path, []byte(newText)); err != nil {
+		return false, err
 	}
 	return true, nil
+}
+
+// writeManaged writes the new text into the temporary file; a test fails it.
+var writeManaged = func(f *os.File, b []byte) error {
+	_, err := f.Write(b)
+	return err
+}
+
+// replaceManagedFile puts text in place of path through a temporary file in
+// the same directory and a rename, keeping the file's mode, so a failed write
+// (a full disk) leaves the file as it was: what a person or an agent wrote
+// outside the markers is never lost to a cut rewrite. A symlinked file is
+// written at its target.
+func replaceManagedFile(path string, text []byte) error {
+	target, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return fmt.Errorf("write %s: %w", path, err)
+	}
+	info, err := os.Stat(target)
+	if err != nil {
+		return fmt.Errorf("write %s: %w", path, err)
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(target), "."+filepath.Base(target)+"-*")
+	if err != nil {
+		return fmt.Errorf("write %s: %w", path, err)
+	}
+	defer os.Remove(tmp.Name())
+	werr := writeManaged(tmp, text)
+	serr := tmp.Sync()
+	cerr := tmp.Close()
+	if err := errors.Join(werr, serr, cerr); err != nil {
+		return fmt.Errorf("write %s: %w", path, err)
+	}
+	if err := os.Chmod(tmp.Name(), info.Mode().Perm()); err != nil {
+		return fmt.Errorf("write %s: %w", path, err)
+	}
+	if err := os.Rename(tmp.Name(), target); err != nil {
+		return fmt.Errorf("write %s: %w", path, err)
+	}
+	return nil
 }
