@@ -479,6 +479,7 @@ func runWorkCmd(args []string) int {
 		fmt.Fprintln(os.Stderr, "usage: zcp work")
 		return 2
 	}
+	startWorkAgents(os.Stderr)
 	if err := service.Work(); err != nil {
 		fmt.Fprintf(os.Stderr, "%v\n", err)
 		return 1

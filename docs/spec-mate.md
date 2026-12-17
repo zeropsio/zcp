@@ -5062,6 +5062,13 @@ An agent's context in a Mate is composed from these layers; the Mate server owns
 | MCP tool descriptions and results | zcp | yes | yes |
 | Workflow briefings (atoms) and knowledge | zcp, when the agent asks | yes | yes |
 
+**The release owns the managed block.** zcp rewrites the block between `<!-- ZCP:BEGIN -->` and
+`<!-- ZCP:END -->` of `AGENTS.md` (and the `CLAUDE.md` wrapper) at two starts: each serve's, and
+`zcp work`'s, which the release loader runs as it commits each zcp. An update therefore reaches a Mate's
+instructions before its next session loads them, and what a person or an agent wrote outside the
+markers stays as written. Without the project's name (Zerops not answering) `zcp work` writes
+nothing and serve's start stays the writer (`cmd/zcp/work_agents_SENTENCES.md`).
+
 **One rule, one home.** "App code lives where it runs, on Zerops — a runtime service zcp mounts or a
 lease — is edited on its mount and runs there with `zcp run <host>`; with neither, one is made
 first" is stated once, in `AGENTS.md`'s container block, for every container zcp, in a Mate or not. Briefings, tool texts and the crew rules

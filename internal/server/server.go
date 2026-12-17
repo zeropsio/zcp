@@ -289,6 +289,15 @@ func refreshAgentContext(stateDir string, rtInfo runtime.Info, logger *slog.Logg
 	}
 }
 
+// RefreshAgentContext is the same refresh run outside a session: `zcp work`
+// runs it as each release starts, so the managed block of AGENTS.md (and the
+// CLAUDE.md wrapper) carry the new zcp's text before any agent reads them,
+// not only after the first session's serve has started (docs/spec-mate.md
+// §2.0). rt must be what serve would hold: its ProjectName and ZCPVersion.
+func RefreshAgentContext(rt runtime.Info, logger *slog.Logger) {
+	refreshAgentContext(stateDirOf(rt), rt, logger)
+}
+
 // workspaceRepos is the repositories the workspace CLAUDE.md imports: the
 // pair records' (workflow.WorkspaceRepos), read only where the wrapper
 // renders them (content.WorkspaceImports). ok is false when the records
