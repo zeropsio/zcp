@@ -5391,10 +5391,11 @@ lands as the first `main`. A proposal is the Mate's own change in `group`, title
 exactly "Set up the app's environments" with no description (the client knows that proposal by this
 title): HQ shows a setup change by its own title,
 so each of zcp's recipe proposals is titled in the person's words, a scale's
-`Update <host>'s size in the app's environments`; zcp knows its proposals by these titles, and reads
-the squashes of proposals titled before them on `main` as its own too — `Mate: …`, and `Update <host>
-in the app's environments` for a part or a managed service it added or removed, which also names
-such a proposal still open — pushed from a scratch repository of zcp's own on the `zcp` container (`hq.Scratch`: the
+`Update <host>'s size in the app's environments`; zcp knows its proposals by these titles — a
+part's or a managed service's `Update <host> in the app's environments` both for tier edits that add
+and remove and for a proposal that only added or removed, titled before zcp said which, open or
+squashed on `main` — and reads the squashes of proposals titled before them (`Mate: …`) on `main` as
+its own too, pushed from a scratch repository of zcp's own on the `zcp` container (`hq.Scratch`: the
 credential reaches git through its environment only, as an Authorization header scoped to HQ). Its
 branch holds `main`'s tree with the missing files written over it, so it only ever adds, and only
 moves forward: a changed composition is a commit on its head, with `main` as a second parent once
