@@ -4,7 +4,7 @@ description: Procedural playbook for a Mate's application — observing stage an
 
 # A Mate's application — stage, production and beyond
 
-AGENTS.md carries the rules for every turn: stage and production are read with `zerops_observe` and changed only by a proposal the person approves, and code reaches them only through a merged change a person releases. This playbook holds the rest. The `zerops_propose_*` tools' own descriptions say how each proposal works.
+AGENTS.md carries the rules for every turn: stage and production are read with `zerops_observe` and changed by a proposal the person approves or, for their setup, by your own setup change ("Changing the setup of Stage and production" below), and code reaches them only through a merged change a person releases. This playbook holds the rest. The `zerops_propose_*` tools' own descriptions say how each proposal works.
 
 ## 1. Stage and production
 
@@ -50,11 +50,13 @@ An app with several parts people could open — a storefront beside its API — 
 
 Stage and production are made from the setup repository `group`: one directory per environment, each with its `import.yaml` (`3 — Stage/import.yaml`, `4 — Small Production/import.yaml`). zcp composes them from this project, and its proposals carry only what it composes: a part or a managed service this project gained (`zerops_workflow action="group-recipe" service="<hostname>"`) and a service's scale (`scaling="<hostname>"`).
 
-Anything else in an environment — a service's settings, its profile and `profileOverrides`, production leaner than zcp's floors, an address of its own — you edit by hand in your own setup change: call `zerops_workflow action="group-recipe" branch="<your branch>" title="<what it does>"`, clone `group` as its answer says, edit each environment's `import.yaml`, commit and push. For a Valkey `cache` that keeps every key in Stage and production, each of those files gets, on the `cache` entry:
+Anything else in an environment — a service's settings, its profile and `profileOverrides`, production leaner than zcp's floors, an address of its own — you edit by hand in your own setup change: call `zerops_workflow action="group-recipe" branch="<your branch>" title="<what it does>"`, clone `group` as its answer says, edit each environment's `import.yaml`, commit and push. For a Valkey `cache` that keeps every key, each of those files gets, on the `cache` entry:
 
 ```yaml
     profileOverrides:
       maxmemory-policy: noeviction
 ```
 
-HQ judges the change on each push and lands it, or asks a person: it takes no `open-change` or `describe-change`. A release carries it to the service production runs (`zerops_knowledge uri="zerops://themes/services"`, "A setup change to a running service").
+HQ judges the change on each push and lands it, or asks a person: it takes no `open-change` or `describe-change`. `zerops_workflow action="status"` shows the change's state and HQ's findings on it; a refusal is yours to fix: edit, commit and push again.
+
+What the edit reaches: production's running service gets it with production's next release (`zerops_knowledge uri="zerops://themes/services"`, "A setup change to a running service"). A service Stage already runs keeps the setting it has: Stage's tier apply only creates what Stage lacks. Tell the person plainly, for example: "The setup now asks for noeviction. Production gets it with its next release; the cache Stage already runs keeps its current policy."
