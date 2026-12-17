@@ -230,13 +230,54 @@ func TestGroupRecipeService_NPTitleKept_AProposalTitledBeforeStaysTheMatesOwn(t 
 		const before = "Update workerstage in the app's environments"
 		lab.hq.retitle(2, before)
 
-		if outcome := lab.proposeRecipe(client); strings.Contains(outcome.Line, "wait for its change #2") {
-			t.Errorf("reconcile with the new part's proposal open as %q = %q, want it moved forward as the Mate's own", before, outcome.Line)
+		outcome := lab.proposeRecipe(client)
+		if strings.Contains(outcome.Line, "wait for its change #2") || outcome.newParts == nil || outcome.newParts.Change != 2 {
+			t.Errorf("reconcile with the new part's proposal open as %q = %+v (new parts %+v), want change #2 moved forward as the Mate's own", before, outcome, outcome.newParts)
 		}
 		if change := lab.hq.changeIn(hq.RecipeRepo, 2); change == nil || change.Title != before {
 			t.Errorf("change #2 = %+v, want it still titled %q", change, before)
 		}
 	})
+}
+
+// jobsStage is the stage of a second part a Mate adds beside the worker.
+var jobsStage = platform.ServiceStack{ID: "svc-jobsstage", Name: "jobsstage", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}}
+
+// The pass proposes two new parts as one change; the agent's call for one
+// of them moves that change forward whole, under its title, both parts in
+// it.
+// witness: internal/tools/hq_recipe_parts.go | 		if recipeProposes(open, host) { → 		if recipeProposesOnly(open, host) {
+func TestGroupRecipeService_NPWhole_OneOfSeveralNewPartsMovesTheirChange(t *testing.T) {
+	requireGitForLab(t)
+	t.Parallel()
+	lab, _ := newPartsLab(t)
+	if err := workflow.UpdateServiceMeta(lab.stateDir, "appdev", func(m *workflow.ServiceMeta) error {
+		m.Stages = append(m.Stages, topology.StageRef{Hostname: "workerstage", SetupName: "worker"}, topology.StageRef{Hostname: "jobsstage", SetupName: "jobs"})
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	client := recipeReconcileClient(workerStage, jobsStage)
+	outcome := lab.proposeRecipe(client)
+	change := lab.hq.changeIn(hq.RecipeRepo, 2)
+	if outcome.newParts == nil || outcome.newParts.Change != 2 || change == nil || len(recipeTitleHosts(change.Title)) != 2 {
+		t.Fatalf("reconcile after adding two parts = %+v (new parts %+v, change #2 %+v), want both proposed as change #2", outcome, outcome.newParts, change)
+	}
+	title := change.Title
+
+	answer, text := lab.proposeService(client, "workerstage")
+	if answer == nil || answer.Change != 2 {
+		t.Fatalf("service=workerstage with both new parts open as change #2 = %s, want change #2 moved forward", text)
+	}
+	if change := lab.hq.changeIn(hq.RecipeRepo, 2); change == nil || change.Title != title {
+		t.Errorf("change #2 = %+v, want it still titled %q", change, title)
+	}
+	agent := lab.hq.recipeFiles(recipeBranch(2))[hq.RecipeTierPaths[hq.RecipeTierMate]]
+	for _, host := range []string{"workerstage", "jobsstage"} {
+		if !bundle.TierListsService(agent, host) {
+			t.Errorf("change #2's AI Agent tier lost %s:\n%s", host, agent)
+		}
+	}
 }
 
 // recipePreviewYAML is the lab app's zerops.yaml once its stages deploy Mate's
