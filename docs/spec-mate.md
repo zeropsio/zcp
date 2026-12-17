@@ -5634,7 +5634,9 @@ container.
   recipe change on each push to its branch, so a branch pushed
   before the change opened waits for one more push. Core lands it by the landing rule whatever its
   title or branch (which tiers a Mate may propose over is
-  zcp's rule, not HQ's), and HQ counts a recipe change ready without a description. zcp writes
+  zcp's rule, not HQ's), and HQ counts a recipe change ready without a description, so it takes no
+hand-over: the answer says so, and a describe of it answers that it needs none (*A change's
+description*). zcp writes
   nothing on it: a recipe pass and a targeted
   proposal find it as the Mate's other recipe change and leave it as it is, and a tier it lands is
   the group's — its squash carries the agent's title, and an edit of a marked tier breaks the mark —

@@ -1,5 +1,5 @@
 ---
-description: Procedural playbook for a Mate's application — observing stage and production, the secrets they need, a release waiting for approval, asking the Chief or the person's other Mates, domains and addresses, and a runtime that serves only the person.
+description: Procedural playbook for a Mate's application — observing stage and production, changing their setup (a service's settings such as profileOverrides) in the Mate's own setup change, the secrets they need, a release waiting for approval, asking the Chief or the person's other Mates, domains and addresses, and a runtime that serves only the person.
 ---
 
 # A Mate's application — stage, production and beyond
@@ -45,3 +45,16 @@ A runtime that looks like it serves the person rather than the app — their clo
 ## 8. The part people open
 
 An app with several parts people could open — a storefront beside its API — names its front door, the one Mate shows as the application's address: name it with `zerops_workflow action="group-recipe" frontDoor="<hostname>"`, asking the person when it is not plain which part that is. Never guess.
+
+## 9. Changing the setup of Stage and production
+
+Stage and production are made from the setup repository `group`: one directory per environment, each with its `import.yaml` (`3 — Stage/import.yaml`, `4 — Small Production/import.yaml`). zcp composes them from this project, and its proposals carry only what it composes: a part or a managed service this project gained (`zerops_workflow action="group-recipe" service="<hostname>"`) and a service's scale (`scaling="<hostname>"`).
+
+Anything else in an environment — a service's settings, its profile and `profileOverrides`, production leaner than zcp's floors, an address of its own — you edit by hand in your own setup change: call `zerops_workflow action="group-recipe" branch="<your branch>" title="<what it does>"`, clone `group` as its answer says, edit each environment's `import.yaml`, commit and push. For a Valkey `cache` that keeps every key in Stage and production, each of those files gets, on the `cache` entry:
+
+```yaml
+    profileOverrides:
+      maxmemory-policy: noeviction
+```
+
+HQ judges the change on each push and lands it, or asks a person: it takes no `describe-change`. A release carries it to the service production runs (`zerops_knowledge uri="zerops://themes/services"`, "A setup change to a running service").
