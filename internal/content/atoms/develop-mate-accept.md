@@ -41,7 +41,10 @@ are declared on its branch in `.zcp/checks.json`:
 each with an optional `cwd` and `timeoutSeconds` (600 by default). Accept
 runs each once, after the parts build, in a container of that dev pool of its
 own, on the Draft's head merged onto `main`; Mate shows each as a step, and
-the first that fails fails the Accept with its last output line. Leave them to
+the first that fails fails the Accept with its last output line. That
+container is a fresh one of the pool, so the pool's image must hold everything
+a check needs; a reason that starts "the pool's container cannot run this
+check" is repaired in that image, not in the code. Leave them to
 Accept: looping them to green in the Draft only spends the person's turn.
 
 When `main` moves, zcp checks every accepted change again on the new `main` by

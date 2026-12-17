@@ -48,7 +48,7 @@ func TestBuildServiceRunCommand_Arguments_ReachTheCommandAsData(t *testing.T) {
 	script := `cd '/var/www/apps/web' && 'printf' '%s' 'a b' 'it'\''s' ';ls' '$HOME' '*'; exit $?`
 	// … after the step that moves its shell into a scope of its own, and that
 	// script as the one -c argument of the login shell's command.
-	want := "/bin/sh -c '" + strings.ReplaceAll(ownScopeStep(ownScopeRun)+script, `'`, `'\''`) + "'"
+	want := "/bin/sh -c '" + strings.ReplaceAll(ownScopeStep(ownScopeRun)+threadDefaultsStep()+script, `'`, `'\''`) + "'"
 	got := BuildServiceRunCommand("/var/www/apps/web", []string{"printf", "%s", "a b", "it's", ";ls", "$HOME", "*"})
 	if got != want {
 		t.Errorf("remote command\n got: %s\nwant: %s", got, want)

@@ -1,6 +1,7 @@
 package ops
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -48,6 +49,10 @@ const (
 	checkTimeoutExit = 124
 	checkKilledExit  = 137
 	checkKillGrace   = 10
+	// checkNotExecutableExit and checkNotFoundExit are a shell's exit for a
+	// program it found but cannot run, and for one it cannot find.
+	checkNotExecutableExit = 126
+	checkNotFoundExit      = 127
 )
 
 // RunPoolCheck runs check in a container of pool's own: it takes a free one
@@ -131,11 +136,13 @@ func checkCheckoutCommand(repo string, source CheckSource, hqURL, tokenScope str
 
 // checkRunCommand runs check's command in its cwd within its timeout,
 // answering its exit on a checkExitMarker line and then the end of its
-// output.
+// output. Its shell first moves into a scope of its own, out of the
+// platform agent's 300 tasks, which a linter's worker threads pass
+// (EAGAIN), and sizes the common thread pools to the container's CPUs.
 func checkRunCommand(check Check) string {
 	q := shellQuote
 	out := "/tmp/zcp-check.out"
-	return "{ cd " + q(LeaseWorkDir+"/"+check.Cwd) + " && timeout -k " + strconv.Itoa(checkKillGrace) + " " + strconv.Itoa(check.TimeoutSeconds) +
+	return ownScopeStep(ownScopeCheck) + threadDefaultsStep() + "{ cd " + q(LeaseWorkDir+"/"+check.Cwd) + " && timeout -k " + strconv.Itoa(checkKillGrace) + " " + strconv.Itoa(check.TimeoutSeconds) +
 		" sh -c " + q(check.Command) + "; } > " + out + " 2>&1 < /dev/null; " +
 		"printf '" + checkExitMarker + "%s\n' \"$?\"; tail -c " + strconv.Itoa(CheckOutputMax) + " " + out
 }
@@ -164,11 +171,46 @@ func readCheckRun(answer string, timeoutSeconds int) CheckRun {
 func CheckReason(output string, status int) string {
 	lines := strings.Split(strings.TrimRight(output, "\n\r \t"), "\n")
 	last := strings.TrimSpace(lines[len(lines)-1])
+	if line, ok := environmentLine(lines, status); ok {
+		return clipReason(checkEnvironmentPrefix + cmp.Or(line, last, fmt.Sprintf("exited with status %d", status)))
+	}
 	if last == "" {
 		return fmt.Sprintf("exited with status %d", status)
 	}
-	if utf8.RuneCountInString(last) > checkReasonMax {
-		last = string([]rune(last)[:checkReasonMax-1]) + "…"
+	return clipReason(last)
+}
+
+// checkEnvironmentPrefix starts the reason of a check its container could
+// not run, so the repair goes to the pool's image, not the code.
+const checkEnvironmentPrefix = "the pool's container cannot run this check (give its image what the check needs): "
+
+// environmentMarkers are output a check's environment, not its code, fails
+// with: a missing program or module, or a thread or process the kernel
+// refused.
+var environmentMarkers = []string{
+	"command not found", ": not found",
+	"Cannot find module", "ERR_MODULE_NOT_FOUND", "ModuleNotFoundError", "cannot open shared object file",
+	"can't spawn worker thread", "Resource temporarily unavailable", "EAGAIN", "fork: retry", "Cannot allocate memory",
+}
+
+// environmentLine reports whether a check failed for its environment: the
+// shell's exit for a program it cannot find or run (127, 126), or a line of
+// its output carrying an environmentMarkers entry, the last such line.
+func environmentLine(lines []string, status int) (string, bool) {
+	for i := len(lines) - 1; i >= 0; i-- {
+		for _, marker := range environmentMarkers {
+			if strings.Contains(lines[i], marker) {
+				return strings.TrimSpace(lines[i]), true
+			}
+		}
 	}
-	return last
+	return "", status == checkNotFoundExit || status == checkNotExecutableExit
+}
+
+// clipReason cuts a reason to checkReasonMax characters.
+func clipReason(reason string) string {
+	if utf8.RuneCountInString(reason) > checkReasonMax {
+		return string([]rune(reason)[:checkReasonMax-1]) + "…"
+	}
+	return reason
 }

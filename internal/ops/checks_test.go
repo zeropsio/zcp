@@ -118,7 +118,7 @@ func TestRunPoolCheck_CKOwnContainer_RunsTheJoinedSourceAndGivesTheContainerBack
 }
 
 // witness: internal/ops/check_run.go | case status == checkTimeoutExit || status == checkKilledExit: → case false:
-// witness: internal/ops/check_run.go | last = string([]rune(last)[:checkReasonMax-1]) + "…" → last = last
+// witness: internal/ops/check_run.go | return string([]rune(reason)[:checkReasonMax-1]) + "…" → return reason
 func TestRunPoolCheck_CKVerdict_AFailureSaysItsLastLine(t *testing.T) {
 	t.Parallel()
 	long := strings.Repeat("x", 400)
@@ -142,6 +142,56 @@ func TestRunPoolCheck_CKVerdict_AFailureSaysItsLastLine(t *testing.T) {
 				t.Errorf("output = %q, want the command's", run.Output)
 			}
 		})
+	}
+}
+
+// witness: internal/ops/check_run.go | return "", status == checkNotFoundExit || status == checkNotExecutableExit → return "", false
+// witness: internal/ops/check_run.go | "can't spawn worker thread", "Resource temporarily unavailable", "EAGAIN", "fork: retry", "Cannot allocate memory", → "fork: retry",
+func TestRunPoolCheck_CKEnvironment_AMissingToolSaysThePoolsImage(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, answer, line string
+	}{
+		{name: "not found, silent", answer: checkExitMarker + "127\n"},
+		{name: "not found", answer: checkExitMarker + "127\nsh: 1: oxlint: not found\n", line: "sh: 1: oxlint: not found"},
+		{name: "module", answer: checkExitMarker + "1\nError: Cannot find module 'vitest'\n    at Module._resolve\n", line: "Error: Cannot find module 'vitest'"},
+		{name: "threads", answer: checkExitMarker + "101\nthread 'main' panicked: can't spawn worker thread: Resource temporarily unavailable (os error 11)\nnote: run with RUST_BACKTRACE=1\n",
+			line: "thread 'main' panicked: can't spawn worker thread: Resource temporarily unavailable (os error 11)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			fx, _ := checkFixture(t, tc.answer)
+			run, err := RunPoolCheck(context.Background(), fx.deps, testPoolHost, CheckSource{Head: checkTestHead}, Check{Name: "a", Part: testPoolHost, Command: "c", Cwd: ".", TimeoutSeconds: 30})
+			if err != nil || run.Passed || !strings.HasPrefix(run.Reason, checkEnvironmentPrefix) || !strings.Contains(run.Reason, tc.line) {
+				t.Errorf("RunPoolCheck = %+v, %v; want the environment's reason with %q", run, err, tc.line)
+			}
+		})
+	}
+	// A failing assertion stays the code's.
+	if got := CheckReason("FAIL: marker file present\n", 1); got != "FAIL: marker file present" {
+		t.Errorf("CheckReason = %q, want the code's own line", got)
+	}
+}
+
+// witness: internal/ops/check_run.go | return ownScopeStep(ownScopeCheck) + threadDefaultsStep() + "{ cd " → return "{ cd "
+// witness: internal/ops/service_run.go | b.WriteString(threadDefaultsStep()) → b.WriteString("")
+func TestRunPoolCheck_CKScope_ACheckRunsInItsOwnScopeSizedToTheContainer(t *testing.T) {
+	t.Parallel()
+	check := checkRunCommand(Check{Name: "a", Part: testPoolHost, Command: "c", Cwd: ".", TimeoutSeconds: 30})
+	if !strings.HasPrefix(check, ownScopeStep(ownScopeCheck)+threadDefaultsStep()) {
+		t.Errorf("check script does not start in its own scope sized to the container:\n%s", check)
+	}
+	bin := t.TempDir()
+	writeFakeSudo(t, bin, filepath.Join(t.TempDir(), "sudo-args"), 1)
+	if err := os.WriteFile(filepath.Join(bin, "nproc"), []byte("#!/bin/sh\necho 2\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	probe := []string{"/bin/sh", "-c", "echo $RAYON_NUM_THREADS $OMP_NUM_THREADS"}
+	if out, _, code := runScoped(t, BuildServiceRunCommand(t.TempDir(), probe), bin, ""); code != 0 || strings.TrimSpace(out) != "2 2" {
+		t.Errorf("zcp run sees %q (exit %d), want the container's 2 CPUs for both pools", out, code)
+	}
+	if out, _, _ := runScoped(t, BuildServiceRunCommand(t.TempDir(), probe), bin, "", "RAYON_NUM_THREADS=1"); strings.TrimSpace(out) != "1 2" {
+		t.Errorf("zcp run sees %q, want the repository's own RAYON_NUM_THREADS kept", out)
 	}
 }
 
