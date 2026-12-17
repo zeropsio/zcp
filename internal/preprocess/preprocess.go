@@ -137,12 +137,8 @@ func expand(ctx context.Context, input string, _ map[string]string) (string, err
 	return out.String(), nil
 }
 
-// errParserPanic is zParser failing by a panic rather than an error. v2.1.2
-// panics on a call whose next argument follows its comma directly —
-// <@generateRandomInt(<10>,<50>)> — where <@generateRandomInt(<10>, <50>)>
-// expands. The form is not rewritten: the platform's import runs the same
-// zParser, so a value zcp accepted could still fail there.
-var errParserPanic = errors.New("the preprocessor could not read this expression; write a space after each comma between arguments, as in <@generateRandomInt(<10>, <50>)>")
+// errParserPanic is zParser failing by a panic rather than an error.
+var errParserPanic = errors.New("the preprocessor could not read this expression")
 
 // parse runs p, answering a panic inside zParser as errParserPanic: one bad
 // value must never take the whole zcp process — and the agent's MCP server —
