@@ -22,17 +22,6 @@ const (
 	ownScopeCheck   = "zcp-check"
 )
 
-// threadDefaultsStep sizes the thread pools of the common runtimes to the
-// CPUs the container may use, unless the repository set them: rayon (the
-// Rust tools: oxlint, oxfmt, swc, ...) and OpenMP read their variable, and
-// would otherwise size to the host's CPUs (nproc --all, 64 on a pool host)
-// rather than the container's (nproc, 2). nproc reads the affinity the
-// container runs under; where it is missing nothing is set. Go and Node
-// size themselves to the container already.
-func threadDefaultsStep() string {
-	return `zcp_n=$(nproc 2>/dev/null) && [ -n "$zcp_n" ] && export RAYON_NUM_THREADS="${RAYON_NUM_THREADS:-$zcp_n}" OMP_NUM_THREADS="${OMP_NUM_THREADS:-$zcp_n}"; unset zcp_n; `
-}
-
 // ownScopeWait is how long, in hundredths of a second (/proc/uptime's unit),
 // a shell waits for systemd to move it into the scope it asked for.
 const ownScopeWait = "100"

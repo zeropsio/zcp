@@ -137,12 +137,13 @@ func checkCheckoutCommand(repo string, source CheckSource, hqURL, tokenScope str
 // checkRunCommand runs check's command in its cwd within its timeout,
 // answering its exit on a checkExitMarker line and then the end of its
 // output. Its shell first moves into a scope of its own, out of the
-// platform agent's 300 tasks, which a linter's worker threads pass
-// (EAGAIN), and sizes the common thread pools to the container's CPUs.
+// platform agent's 300 tasks, which a bundler's or linter's worker threads
+// pass (EAGAIN: a tool that starts its own ~50 threads per process, whatever
+// the cores, run by several stages at once).
 func checkRunCommand(check Check) string {
 	q := shellQuote
 	out := "/tmp/zcp-check.out"
-	return ownScopeStep(ownScopeCheck) + threadDefaultsStep() + "{ cd " + q(LeaseWorkDir+"/"+check.Cwd) + " && timeout -k " + strconv.Itoa(checkKillGrace) + " " + strconv.Itoa(check.TimeoutSeconds) +
+	return ownScopeStep(ownScopeCheck) + "{ cd " + q(LeaseWorkDir+"/"+check.Cwd) + " && timeout -k " + strconv.Itoa(checkKillGrace) + " " + strconv.Itoa(check.TimeoutSeconds) +
 		" sh -c " + q(check.Command) + "; } > " + out + " 2>&1 < /dev/null; " +
 		"printf '" + checkExitMarker + "%s\n' \"$?\"; tail -c " + strconv.Itoa(CheckOutputMax) + " " + out
 }

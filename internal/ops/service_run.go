@@ -30,7 +30,6 @@ import (
 func BuildServiceRunCommand(dir string, argv []string) string {
 	var b strings.Builder
 	b.WriteString(ownScopeStep(ownScopeRun))
-	b.WriteString(threadDefaultsStep())
 	b.WriteString("cd ")
 	b.WriteString(ShellQuote(dir))
 	b.WriteString(" &&")

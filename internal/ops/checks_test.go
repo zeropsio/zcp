@@ -173,25 +173,12 @@ func TestRunPoolCheck_CKEnvironment_AMissingToolSaysThePoolsImage(t *testing.T) 
 	}
 }
 
-// witness: internal/ops/check_run.go | return ownScopeStep(ownScopeCheck) + threadDefaultsStep() + "{ cd " → return "{ cd "
-// witness: internal/ops/service_run.go | b.WriteString(threadDefaultsStep()) → b.WriteString("")
-func TestRunPoolCheck_CKScope_ACheckRunsInItsOwnScopeSizedToTheContainer(t *testing.T) {
+// witness: internal/ops/check_run.go | return ownScopeStep(ownScopeCheck) + "{ cd " → return "{ cd "
+func TestRunPoolCheck_CKScope_ACheckRunsInItsOwnScope(t *testing.T) {
 	t.Parallel()
 	check := checkRunCommand(Check{Name: "a", Part: testPoolHost, Command: "c", Cwd: ".", TimeoutSeconds: 30})
-	if !strings.HasPrefix(check, ownScopeStep(ownScopeCheck)+threadDefaultsStep()) {
-		t.Errorf("check script does not start in its own scope sized to the container:\n%s", check)
-	}
-	bin := t.TempDir()
-	writeFakeSudo(t, bin, filepath.Join(t.TempDir(), "sudo-args"), 1)
-	if err := os.WriteFile(filepath.Join(bin, "nproc"), []byte("#!/bin/sh\necho 2\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	probe := []string{"/bin/sh", "-c", "echo $RAYON_NUM_THREADS $OMP_NUM_THREADS"}
-	if out, _, code := runScoped(t, BuildServiceRunCommand(t.TempDir(), probe), bin, ""); code != 0 || strings.TrimSpace(out) != "2 2" {
-		t.Errorf("zcp run sees %q (exit %d), want the container's 2 CPUs for both pools", out, code)
-	}
-	if out, _, _ := runScoped(t, BuildServiceRunCommand(t.TempDir(), probe), bin, "", "RAYON_NUM_THREADS=1"); strings.TrimSpace(out) != "1 2" {
-		t.Errorf("zcp run sees %q, want the repository's own RAYON_NUM_THREADS kept", out)
+	if !strings.HasPrefix(check, ownScopeStep(ownScopeCheck)) {
+		t.Errorf("check script does not start in its own scope:\n%s", check)
 	}
 }
 
