@@ -3,12 +3,15 @@
 package devsup
 
 import (
+	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net"
 	"os"
 	"strconv"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -393,6 +396,10 @@ func TestSyncPreview_ClosingAForward_NeverHoldsTheNextSync(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = c.Close() })
+	// A request: the forward dials the server once the client's first bytes came.
+	if _, err := c.Write([]byte("GET / HTTP/1.1\r\nHost: x\r\n\r\n")); err != nil {
+		t.Fatal(err)
+	}
 	// The forward took the client and connected to the server, which never answers.
 	eventually(t, "the forward to take the client", func() bool { return previewOpen(seen) == 1 })
 	select {
@@ -486,5 +493,125 @@ func TestForward_ClientHalfCloses_GetsTheWholeReply(t *testing.T) {
 	got, err := io.ReadAll(c)
 	if err != nil || string(got) != "reply to ping" {
 		t.Fatalf("read %q (%v) after the half-close, want the whole reply %q", got, err, "reply to ping")
+	}
+}
+
+// routeTarget answers every request with a 404, except one for drop, whose
+// connection it closes without a byte — a dev server one of whose pages fails.
+func routeTarget(t *testing.T, drop string) int {
+	t.Helper()
+	var lc net.ListenConfig
+	ln, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer c.Close()
+				_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+				line, _ := bufio.NewReader(c).ReadString('\n')
+				if f := strings.Fields(line); len(f) > 1 && f[1] == drop {
+					return
+				}
+				_, _ = io.WriteString(c, "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+			}()
+		}
+	}()
+	addr, ok := ln.Addr().(*net.TCPAddr)
+	if !ok {
+		t.Fatalf("listener address %v is not TCP", ln.Addr())
+	}
+	return addr.Port
+}
+
+// askHeld sends a holding page's held request for path to the preview port
+// and reads what comes within wait: the answer's first bytes, or none.
+func askHeld(t *testing.T, port int, page, path string, wait time.Duration) []byte {
+	t.Helper()
+	d := net.Dialer{Timeout: time.Second}
+	c, err := d.DialContext(context.Background(), "tcp", "127.0.0.1:"+strconv.Itoa(port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	_ = c.SetDeadline(time.Now().Add(wait))
+	if _, err := io.WriteString(c, "GET "+HoldPath+"?page="+page+"&path="+path+" HTTP/1.1\r\nHost: x\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	got := make([]byte, 64)
+	n, err := c.Read(got)
+	if n == 0 {
+		var ne net.Error
+		if !errors.As(err, &ne) || !ne.Timeout() {
+			t.Fatalf("the held request ended without an answer (%v)", err)
+		}
+	}
+	return got[:n]
+}
+
+// TestPreview_PVPath_AHeldRequestWaitsForItsOwnPageNotAnother: a running
+// server that drops one page and answers every other address — the held
+// request among them, were it relayed — keeps that page's held request
+// waiting, so the page never reloads in a loop; another page's held request,
+// whose address replies, is answered at once.
+// witness: internal/devsup/forward_unix.go | 		if _, held := relayedRequest(head); !held { → 		if _, held := relayedRequest(head); true || !held {
+func TestPreview_PVPath_AHeldRequestWaitsForItsOwnPageNotAnother(t *testing.T) {
+	t.Parallel()
+	listen := freePort(t)
+	f, err := openForward("web", listen, routeTarget(t, "/dashboard"), &previewSeen{}, forwardAll)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(f.close)
+	page := pageID(previewView{kind: previewHold})
+	if got := askHeld(t, listen, page, "%2Fdashboard", 1500*time.Millisecond); len(got) > 0 {
+		t.Fatalf("the held request of a page that still drops was answered: %q", got)
+	}
+	if got := askHeld(t, listen, page, "%2Freport", 3*time.Second); !bytes.HasPrefix(got, []byte("HTTP/1.1 204")) {
+		t.Fatalf("the held request of a page whose address replies got %q, want a 204 that reloads it", got)
+	}
+}
+
+// TestPreview_PVDropped_AStopGivesAPageInFlightTheHoldingPage: a stop of the
+// server (cut) while a request waits for its reply ends only the server's end,
+// so the request gets the holding page rather than an empty end a balancer
+// shows as its own error.
+// witness: internal/devsup/forward_unix.go | 		if server { → 		if server || true {
+func TestPreview_PVDropped_AStopGivesAPageInFlightTheHoldingPage(t *testing.T) {
+	t.Parallel()
+	target, accepted := stalledTarget(t)
+	listen := freePort(t)
+	seen := &previewSeen{}
+	f, err := openForward("web", listen, target, seen, forwardAll)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(f.close)
+	d := net.Dialer{Timeout: time.Second}
+	c, err := d.DialContext(context.Background(), "tcp", "127.0.0.1:"+strconv.Itoa(listen))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+	if _, err := io.WriteString(c, "GET / HTTP/1.1\r\nHost: x\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-accepted:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the target never accepted the forward's connection")
+	}
+	eventually(t, "the relay to hold the server's end", func() bool { return previewOpen(seen) == 1 })
+	f.cut()
+	got, _ := io.ReadAll(c)
+	if !bytes.HasPrefix(got, []byte("HTTP/1.1 503")) {
+		t.Fatalf("a request in flight across a stop got %q, want the holding page", got)
 	}
 }

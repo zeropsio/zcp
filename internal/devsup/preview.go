@@ -124,19 +124,14 @@ const (
 	// or the server ended the connection without a byte — a dev server that
 	// accepts at once and holds or drops its first page while it compiles.
 	replyNone reply = iota
-	// replyNotReady: an HTTP 503, which says the server is not ready yet.
-	replyNotReady
-	// replyReal: any other reply — the app answers.
+	// replyReal: any reply, an app's own 503 included — the app answers.
 	replyReal
 )
 
 // replyOf classifies the start of a server's reply.
 func replyOf(head []byte) reply {
-	switch {
-	case len(head) == 0:
+	if len(head) == 0 {
 		return replyNone
-	case bytes.HasPrefix(head, []byte("HTTP/")) && bytes.HasSuffix(head, []byte(" 503")):
-		return replyNotReady
 	}
 	return replyReal
 }
@@ -152,30 +147,43 @@ func probedView(v previewView, r reply) previewView {
 	return v
 }
 
-// relayedRequest reads the first bytes a client sent through a relay: whether
-// they start an HTTP request and, when the request is a holding page's held
-// request, the page it was served (held, page). A request line cut before its
-// target ends is HTTP but no held request.
-func relayedRequest(head []byte) (isHTTP, held bool, page string) {
+// relayedRequest reads the first bytes a client sent: whether they start an
+// HTTP request and whether the request is a holding page's held request, which
+// the preview port answers itself and never relays. A request line cut before
+// its target ends is HTTP but no held request.
+func relayedRequest(head []byte) (isHTTP, held bool) {
 	method, rest, ok := bytes.Cut(head, []byte(" "))
 	if !ok {
-		return false, false, ""
+		return false, false
 	}
 	switch string(method) {
 	case http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch,
 		http.MethodDelete, http.MethodOptions, http.MethodConnect, http.MethodTrace:
 	default:
-		return false, false, ""
+		return false, false
 	}
 	target, _, ok := bytes.Cut(rest, []byte(" "))
 	if !ok {
-		return true, false, ""
+		return true, false
 	}
 	u, err := url.ParseRequestURI(string(target))
-	if err != nil || u.Path != HoldPath {
-		return true, false, ""
+	return true, err == nil && u.Path == HoldPath
+}
+
+// heldPath is the address a holding page stands in for, as its held request
+// names it (?path=): the held request probes it in place of healthPath, so a
+// page reloads once its own address replies, never on another address's
+// reply. "" for none, or for anything but a path of this origin.
+func heldPath(raw string) string {
+	if !strings.HasPrefix(raw, "/") || strings.HasPrefix(raw, "//") || strings.HasPrefix(raw, HoldPath) ||
+		strings.IndexFunc(raw, func(r rune) bool { return r <= ' ' || r == 0x7f }) >= 0 {
+		return ""
 	}
-	return true, true, u.Query().Get("page")
+	u, err := url.ParseRequestURI(raw)
+	if err != nil {
+		return ""
+	}
+	return u.RequestURI()
 }
 
 // pageID names the holding page v gives: two views with one ID give the same
@@ -226,7 +234,7 @@ func holdingPage(v previewView) []byte {
 		fmt.Fprintf(&b, "<p>%s</p>", html.EscapeString(line))
 	}
 	b.WriteString("</main>")
-	fmt.Fprintf(&b, "<script>(function(){var u=%q,reload=function(){location.reload()},ask=function(){fetch(u,{cache:\"no-store\"}).then(function(r){if(r.headers.get(%q)===%q){ask()}else{reload()}},function(){setTimeout(reload,2000)})};ask()})()</script>", HoldPath+"?page="+pageID(v), holdHeader, holdAgain)
+	fmt.Fprintf(&b, "<script>(function(){var u=%q+\"&path=\"+encodeURIComponent(location.pathname+location.search),reload=function(){location.reload()},ask=function(){fetch(u,{cache:\"no-store\"}).then(function(r){if(r.headers.get(%q)===%q){ask()}else{reload()}},function(){setTimeout(reload,2000)})};ask()})()</script>", HoldPath+"?page="+pageID(v), holdHeader, holdAgain)
 	b.WriteString("</body></html>")
 	return []byte(b.String())
 }

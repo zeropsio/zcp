@@ -242,7 +242,7 @@ func TestPreview_PVAgo_AnExitIsSaidAsHowLongAgo(t *testing.T) {
 	}
 }
 
-// witness: internal/devsup/preview.go | case len(head) == 0: → case len(head) < 0:
+// witness: internal/devsup/preview.go | 	if len(head) == 0 { → 	if len(head) < 0 {
 func TestPreview_PVReply_OnlyARealReplyAnswersTheHealthPath(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -251,7 +251,7 @@ func TestPreview_PVReply_OnlyARealReplyAnswersTheHealthPath(t *testing.T) {
 		want reply
 	}{
 		{name: "the server ended the connection without a byte", head: "", want: replyNone},
-		{name: "an HTTP 503: not ready yet", head: "HTTP/1.1 503", want: replyNotReady},
+		{name: "an app's own 503", head: "HTTP/1.1 503", want: replyReal},
 		{name: "an HTTP 200", head: "HTTP/1.1 200", want: replyReal},
 		{name: "an app's own 500", head: "HTTP/1.1 500", want: replyReal},
 		{name: "an app's 404", head: "HTTP/1.0 404", want: replyReal},
@@ -268,7 +268,7 @@ func TestPreview_PVReply_OnlyARealReplyAnswersTheHealthPath(t *testing.T) {
 	}
 }
 
-// witness: internal/devsup/preview.go | 	if r == replyNone { → 	if r != replyReal {
+// witness: internal/devsup/preview.go | 	if r == replyNone { → 	if r != replyNone {
 func TestPreview_PVProbed_AHeldPageOpensAServerOnceItReplies(t *testing.T) {
 	t.Parallel()
 	running := previewView{kind: previewForward, name: "web", status: StatusRunning}
@@ -278,7 +278,6 @@ func TestPreview_PVProbed_AHeldPageOpensAServerOnceItReplies(t *testing.T) {
 		want previewKind
 	}{
 		{name: "refused, dropped or still compiling", r: replyNone, want: previewHold},
-		{name: "a 503 of its own", r: replyNotReady, want: previewForward},
 		{name: "the app answers", r: replyReal, want: previewForward},
 	}
 	for _, tt := range tests {
@@ -291,7 +290,7 @@ func TestPreview_PVProbed_AHeldPageOpensAServerOnceItReplies(t *testing.T) {
 	}
 }
 
-// witness: internal/devsup/preview.go | 	if err != nil || u.Path != HoldPath { → 	if err != nil {
+// witness: internal/devsup/preview.go | 	return true, err == nil && u.Path == HoldPath → 	return true, err == nil && u.Path != ""
 func TestPreview_PVDropped_AnHTTPRequestTheServerDroppedGetsTheHoldingPage(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -299,11 +298,10 @@ func TestPreview_PVDropped_AnHTTPRequestTheServerDroppedGetsTheHoldingPage(t *te
 		head   string
 		isHTTP bool
 		held   bool
-		page   string
 	}{
 		{name: "a page load", head: "GET / HTTP/1.1\r\n", isHTTP: true},
 		{name: "a form post", head: "POST /a HTTP/1.1\r\n", isHTTP: true},
-		{name: "a holding page's held request", head: "GET /.zcp-devsup/hold?page=1a2b HTTP/1.1\r\n", isHTTP: true, held: true, page: "1a2b"},
+		{name: "a holding page's held request", head: "GET /.zcp-devsup/hold?page=1a2b HTTP/1.1\r\n", isHTTP: true, held: true},
 		{name: "a held request cut before its target ends", head: "GET /.zcp-devsup/hold?pa", isHTTP: true},
 		{name: "a request line cut before its space", head: "GE"},
 		{name: "nothing sent"},
@@ -313,9 +311,36 @@ func TestPreview_PVDropped_AnHTTPRequestTheServerDroppedGetsTheHoldingPage(t *te
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			isHTTP, held, page := relayedRequest([]byte(tt.head))
-			if isHTTP != tt.isHTTP || held != tt.held || page != tt.page {
-				t.Fatalf("relayedRequest = %v %v %q, want %v %v %q", isHTTP, held, page, tt.isHTTP, tt.held, tt.page)
+			isHTTP, held := relayedRequest([]byte(tt.head))
+			if isHTTP != tt.isHTTP || held != tt.held {
+				t.Fatalf("relayedRequest = %v %v, want %v %v", isHTTP, held, tt.isHTTP, tt.held)
+			}
+		})
+	}
+}
+
+// witness: internal/devsup/preview.go | 		strings.IndexFunc(raw, func(r rune) bool { return r <= ' ' || r == 0x7f }) >= 0 { → 		false {
+func TestPreview_PVPath_AHeldRequestProbesOnlyItsPagesOwnAddress(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		raw  string
+		want string
+	}{
+		{name: "a page", raw: "/dashboard", want: "/dashboard"},
+		{name: "a page with its query", raw: "/a?q=1&b=2", want: "/a?q=1&b=2"},
+		{name: "none: the healthPath", raw: "", want: ""},
+		{name: "another origin", raw: "https://example.com/", want: ""},
+		{name: "a protocol-relative address", raw: "//example.com/x", want: ""},
+		{name: "the held request itself", raw: HoldPath + "?page=1", want: ""},
+		{name: "a line break that would add a header", raw: "/a\r\nX-Evil: 1", want: ""},
+		{name: "a space that would end the target", raw: "/a?q=a b", want: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := heldPath(tt.raw); got != tt.want {
+				t.Fatalf("heldPath(%q) = %q, want %q", tt.raw, got, tt.want)
 			}
 		})
 	}
