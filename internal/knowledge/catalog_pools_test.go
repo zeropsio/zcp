@@ -4,6 +4,7 @@
 package knowledge
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 
@@ -113,10 +114,8 @@ func TestCatalogView_RuntimeBases_ExcludePools(t *testing.T) {
 	}
 }
 
-// TestThemes_PoolsAndBox_PoolSection_FactsPresent pins that the pools-and-box
-// theme carries what an app that needs a pool or a Box reads, naming the verified
-// platform facts (spec-workflows.md §8 PS, Dev pools platform facts). The
-// literals are the facts as live-verified, not recomputed from the file.
+// TestThemes_PoolsAndBox_PoolSection_FactsPresent pins what the pools-and-box theme adds to the docs pages on pools
+// and the Box, and that it links those pages.
 func TestThemes_PoolsAndBox_PoolSection_FactsPresent(t *testing.T) {
 	t.Parallel()
 
@@ -124,44 +123,38 @@ func TestThemes_PoolsAndBox_PoolSection_FactsPresent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetEmbeddedStore: %v", err)
 	}
-	section := poolsAndBoxTheme(t, store).Content
-	for _, fact := range []string{
-		"swarm@1", "ubuntu/zbox@1",
-		"minContainers", "maxContainers", "verticalAutoscaling",
-		"zcli push", "run.base",
-		"orch.", "http://orch.<pool>.zerops", "${<pool>_API_TOKEN}", "_API_TOKEN", "401",
-		"/container/acquire", "leaseTtlSeconds", "X-Swarm-Lease", "release", "reset=true",
-		"/container/{id}/exec", "NDJSON",
-		"clean", "run.prepareCommands",
-		"node-id-<n>.runtime.<pool>.zerops", "sshIsolation",
-		"subdomain", "beta", "capacity",
-		// Pool and Box credentials are wired by reference, never copied.
-		"ADMIN_TOKEN", "X-Swarm-Admin-Token",
-		"http://<box>:8080", "ZBOX_WORKSPACE_API_KEY", "${<box>_ZBOX_WORKSPACE_API_KEY}", "ZBOX_WORKSPACE_VOLUME_KEY",
-		// Untrusted code: what a container reads, and where such code belongs.
-		"envIsolation: none", "envIsolation: service", "<host>_KEY", "--secret",
-		// Box as the merged Box docs describe it (zerops-docs zbox/*.mdx;
-		// spec-workflows.md §8 PS-10): one VM, its lifecycle and ports, the
-		// API's basics and limits, what an imported Box lacks, the network
-		// its sandboxes reach, the keys, and the live type and capacity facts.
-		"zbox@1", "single Ubuntu VM", "not a container", "every resize", "Disk can only grow",
-		"reload", "PARKED", "without their memory", "never restarts a Box",
-		"8081", "enableSubdomainAccess", "http://<box>.zerops:8081", "`Host`",
-		"/api/rest/", "GET /api/rest/ping", "Idempotency-Key", "waitSeconds", "networkMode", "/api/rest/swagger/openapi.yml", "workspaceFull",
-		"60 s", "50 MiB", "10 min", "4 MiB",
-		"starts empty", "no base and no domain", "`zerops_import` finishes the setup of each Box", "boxSetup", "zerops_box action=setup", "zbox setup",
-		"rotates", "cannot be changed", "apply at once",
-		"PROJECT_INTERNET", "the database included", "`INTERNET`", "`AIRGAPPED`", "allowedNetworkModes", "credentials proxy", "Dockerfiles you trust",
-		"no Docker", "linux/amd64", "<host>.zerops",
-		// Region: a Box exists only in prg1 (owner-stated, 2026-10-24); the
-		// capacity message is how another region refuses it.
-		"only in a project in region prg1", "not enough hardware capacity",
+	for heading, facts := range map[string][]string{
+		"Swarm pool": {
+			"minContainers: 0", "cannot be reset", "POST /container", "zerops_deploy sourceService=",
+			"POOL_TOKEN: ${<pool>_API_TOKEN}", "stay the literal text", "envIsolation: none", "ADMIN_TOKEN",
+			"files written over SSH don't", "reset=true", "node-id-<n>.runtime.<pool>.zerops",
+		},
+		"Zerops Box": {
+			"ubuntu/zbox@1", "beta", "region prg1", "no base and no domain", "boxSetup", "zerops_box action=setup",
+			"enableSubdomainAccess: true", "every resize", "PARKED", "without their memory", "never restarts a Box",
+			"ZBOX_WORKSPACE_API_KEY", "zerops_manage action=reload", "ZBOX_WORKSPACE_VOLUME_KEY", "cannot be changed",
+		},
+		"Untrusted code": {
+			"envIsolation: none", "envIsolation: service", "<host>_KEY", "--secret", "PROJECT_INTERNET", "the database included",
+			"`INTERNET`", "`AIRGAPPED`", "allowedNetworkModes", "credentials proxy", "Dockerfiles you trust",
+		},
 	} {
-		if !strings.Contains(section, fact) {
-			t.Errorf("the pools-and-box theme is missing fact %q", fact)
+		section := poolsAndBoxSection(t, store, heading)
+		for _, fact := range facts {
+			if !strings.Contains(section, fact) {
+				t.Errorf("%q section missing fact %q", heading, fact)
+			}
+		}
+		for _, link := range docsLink.FindAllStringSubmatch(section, -1) {
+			if _, err := store.Get(link[1]); err != nil {
+				t.Errorf("%q section links %s: %v", heading, link[1], err)
+			}
 		}
 	}
 }
+
+// docsLink is the call that fetches a docs page.
+var docsLink = regexp.MustCompile("`zerops_knowledge uri=\"(zerops://docs/[^\"]+)\"`")
 
 // TestThemes_PoolsAndBox_DevPool_MultiPart_FactsPresent pins that the pools-and-box
 // theme's "A part's dev pool" section carries the loop for one branch
@@ -425,7 +418,7 @@ func TestThemes_PoolsAndBox_BoxFromTheApp_FactsPresent(t *testing.T) {
 		"no shell", "no stdin", "`exitCode`", "`stdout`", "`stderr`", "`timedOut`", "`stdoutTruncated`", "`exitCode` is null",
 		"127", "4 MiB", "`/`",
 		// Terminate.
-		"DELETE /api/rest/sandbox/{id}", "`TERMINATED`", "not enforced yet", "finally",
+		"DELETE /api/rest/sandbox/{id}", "`TERMINATED`", "absoluteTtlSeconds", "finally",
 		// One sandbox per run, and what it costs.
 		"one sandbox per run", "about 0.3 s", "409 workspaceFull", "six",
 		// Limits by path.

@@ -933,8 +933,7 @@ const boxAPIKeyEnv = "ZBOX_WORKSPACE_API_KEY"
 
 // boxEnvHint is the next action for a change to a Zerops Box's own variables
 // (spec-workflows.md §8 PS-8). A Box is never restarted for one: a restart
-// stops its VM, and every running sandbox comes back PARKED without its
-// memory. Its ordinary variables (sandbox secrets, integration credentials)
+// stops its VM and parks every running sandbox. Its ordinary variables (sandbox secrets, integration credentials)
 // apply at once; ZBOX_WORKSPACE_API_KEY is read by the orchestrator only when
 // it starts, so a reload — which keeps the sandboxes running — applies it.
 func boxEnvHint(keys []string, box string) string {
@@ -953,7 +952,7 @@ func boxEnvHint(keys []string, box string) string {
 			strings.Join(others, ", "), box))
 	}
 	if apiKey {
-		parts = append(parts, fmt.Sprintf("%s applies when %s reloads: zerops_manage action=reload serviceHostname=%q — a reload keeps its running sandboxes. Until then only the old key works. A Box is never restarted for an env change: a restart or stop brings every running sandbox back PARKED without its memory.",
+		parts = append(parts, fmt.Sprintf("%s applies when %s reloads: zerops_manage action=reload serviceHostname=%q — a reload keeps its running sandboxes. Until then only the old key works. A Box is never restarted for an env change: a restart or stop parks every running sandbox.",
 			boxAPIKeyEnv, box, box))
 	}
 	return strings.Join(parts, " ")

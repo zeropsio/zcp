@@ -222,8 +222,8 @@ func TestManageTool_InvalidAction(t *testing.T) {
 }
 
 // TestManageTool_Box_RestartStop_WarnSandboxesLoseMemory — a Zerops Box is
-// one VM: a restart or a stop kills its running sandboxes, which come back
-// PARKED without their memory, while a reload restarts only the orchestrator
+// one VM: a restart or a stop parks its running sandboxes, and those that 30 s
+// don't reach lose their memory, while a reload restarts only the orchestrator
 // and keeps them (zerops-docs zbox/workspace-service.mdx, Service lifecycle).
 // A restart or stop of a Box says so and points at the reload; a reload and
 // every other service's restart keep their plain next action

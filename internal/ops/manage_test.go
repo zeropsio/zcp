@@ -948,8 +948,8 @@ func TestScale_Pool_PartialScaleKeepsZeroMinContainers(t *testing.T) {
 }
 
 // TestScale_Box_ResizeNotice — a Box is one VM: every resize stops and starts
-// it, CPU and RAM as well as disk, so its running sandboxes come back PARKED
-// without their memory, and its disk can only grow (zerops-docs
+// it, CPU and RAM as well as disk, so running sandboxes that it can't park in
+// time lose their memory, and its disk can only grow (zerops-docs
 // zbox/workspace-service.mdx, Resizing). A Box scale carries that notice; a
 // runtime's carries none (spec-workflows.md §8 PS-8).
 func TestScale_Box_ResizeNotice(t *testing.T) {

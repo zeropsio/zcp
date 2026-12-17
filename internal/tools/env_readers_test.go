@@ -268,7 +268,7 @@ func boxEnvMock() *platform.Mock {
 }
 
 // TestEnvChange_Box_NeverRestarted — a Zerops Box is one VM whose restart
-// stops every running sandbox, which comes back PARKED without its memory
+// parks every running sandbox
 // (zerops-docs zbox/workspace-service.mdx, Service lifecycle). Its ordinary
 // variables apply at once, and ZBOX_WORKSPACE_API_KEY applies on a reload,
 // which keeps the sandboxes (spec-workflows.md §8 PS-8). So no env change
