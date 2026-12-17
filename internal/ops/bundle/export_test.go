@@ -1165,6 +1165,7 @@ func TestParseDollarBraceRefs(t *testing.T) {
 		{"empty braces skipped", "${}", nil},
 		{"compound URL", "postgres://${DB_USER}:${DB_PASSWORD}@${DB_HOST}", []string{"DB_USER", "DB_PASSWORD", "DB_HOST"}},
 		{"text plus refs", "prefix ${FOO} middle ${BAR} suffix", []string{"FOO", "BAR"}},
+		{"default and modifier", "${FOO:-x} ${BAR|upper} ${FOO}", []string{"FOO", "BAR"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

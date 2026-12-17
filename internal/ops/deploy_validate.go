@@ -554,6 +554,7 @@ type EnvRefError struct {
 // placeholders the platform resolves inside the container. Empty live-
 // hostnames slice loosens validation to "skip everything", matching the
 // shim-mode contract documented on CheckEnvRefs.
+// A reference with a default never fails, since the app gets the default.
 func ValidateEnvReferences(envVars map[string]string, discoveredEnvVars map[string][]string, liveHostnames []string) []EnvRefError {
 	services := make([]platform.ServiceStack, 0, len(liveHostnames))
 	for _, h := range liveHostnames {
@@ -563,16 +564,16 @@ func ValidateEnvReferences(envVars map[string]string, discoveredEnvVars map[stri
 
 	var errs []EnvRefError
 	for varName, value := range envVars {
-		for _, m := range FindEnvRefs(value) {
-			host, varPart, isCross := classifier.Classify(m.Body)
-			if !isCross {
+		for _, ref := range topology.FindEnvRefs(value) {
+			host, varPart, isCross := classifier.Classify(ref.Name)
+			if !isCross || ref.HasDefault {
 				continue
 			}
 			knownVars := discoveredEnvVars[host]
 			if !slices.Contains(knownVars, varPart) {
 				errs = append(errs, EnvRefError{
 					Variable:  varName,
-					Reference: m.Raw,
+					Reference: ref.Raw,
 					Host:      host,
 					Reason:    fmt.Sprintf("unknown variable %q on hostname %q", varPart, host),
 				})

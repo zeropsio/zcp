@@ -1,6 +1,7 @@
 package bundle
 
 import (
+	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -94,31 +95,15 @@ func extractZeropsYAMLRunVolumeHosts(body string) map[string]bool {
 	return hosts
 }
 
-// parseDollarBraceRefs scans s for `${VAR_NAME}` occurrences and
-// returns the unique variable names found. Empty names and unclosed
-// patterns are skipped silently.
+// parseDollarBraceRefs returns the names that s references, each once.
 func parseDollarBraceRefs(s string) []string {
-	var out []string
-	seen := map[string]bool{}
-	for i := 0; i < len(s); {
-		idx := strings.Index(s[i:], "${")
-		if idx == -1 {
-			break
+	var names []string
+	for _, ref := range topology.FindEnvRefs(s) {
+		if !slices.Contains(names, ref.Name) {
+			names = append(names, ref.Name)
 		}
-		i += idx + 2
-		end := strings.Index(s[i:], "}")
-		if end == -1 {
-			break
-		}
-		name := s[i : i+end]
-		i += end + 1
-		if name == "" || seen[name] {
-			continue
-		}
-		seen[name] = true
-		out = append(out, name)
 	}
-	return out
+	return names
 }
 
 // isLikelySentinel returns true when value matches a known

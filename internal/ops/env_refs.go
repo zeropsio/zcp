@@ -1,42 +1,10 @@
 package ops
 
 import (
-	"regexp"
 	"strings"
 
 	"github.com/zeropsio/zcp/internal/platform"
 )
-
-// envRefPattern matches a single ${...} placeholder. The body must start
-// with a letter so YAML literal `$$dollar`, partial `${incomplete`, and
-// numeric leaders `${1bad}` are not picked up.
-var envRefPattern = regexp.MustCompile(`\$\{([a-zA-Z][a-zA-Z0-9_]*)\}`)
-
-// EnvRefMatch describes one ${...} reference inside a value. Start/End are
-// indices into the source string so callers that rebuild the string in
-// place (refExpander) can reuse them; callers that only need the ref body
-// (ValidateEnvReferences) can ignore them.
-type EnvRefMatch struct {
-	Raw   string
-	Body  string
-	Start int
-	End   int
-}
-
-// FindEnvRefs returns every ${...} reference in s, in source order.
-func FindEnvRefs(s string) []EnvRefMatch {
-	idx := envRefPattern.FindAllStringSubmatchIndex(s, -1)
-	out := make([]EnvRefMatch, len(idx))
-	for i, m := range idx {
-		out[i] = EnvRefMatch{
-			Raw:   s[m[0]:m[1]],
-			Body:  s[m[2]:m[3]],
-			Start: m[0],
-			End:   m[1],
-		}
-	}
-	return out
-}
 
 // EnvRefClassifier resolves ${...} ref bodies against the live service
 // hostnames of a project.

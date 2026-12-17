@@ -43,8 +43,8 @@ func ReadableByDesign(key string) bool {
 	return has("PUBLIC", "PUBLISHABLE") && !has("SECRET", "PASSWORD", "PRIVATE")
 }
 
-// referenceOnly matches a value made only of `${name}` references.
-var referenceOnly = regexp.MustCompile(`^(\$\{[^}]+\})+$`)
+// referenceOnly matches a value made only of references. A default is a literal, so a reference with one is no wiring.
+var referenceOnly = regexp.MustCompile(`^(\$\{[^}:]+\})+$`)
 
 // IsReferenceOnly reports a value made only of `${name}` references: wiring
 // that holds no secret of its own (`DB_PASSWORD: ${db_password}`).

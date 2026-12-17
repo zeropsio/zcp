@@ -7,6 +7,7 @@ import (
 	"sort"
 
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/topology"
 )
 
 // What a service's zerops.yaml run.envVariables read of the stored values: the
@@ -26,7 +27,7 @@ import (
 //  4. NAME is a Shared key → the Shared value.
 //  5. NAME is `<host>_<KEY>` of a service in the project → that service's
 //     value.
-//  6. Nothing → the literal `${NAME}`.
+//  6. Nothing → the default of `${NAME:-default}`, else the literal `${NAME}`.
 
 // EnvRefKind classifies one `${NAME}` reference of a run entry.
 type EnvRefKind int
@@ -38,6 +39,7 @@ const (
 	EnvRefShared                           // the project's Shared vault
 	EnvRefHost                             // another service's value, `${host_KEY}`
 	EnvRefUnresolved                       // nothing resolves — literal
+	EnvRefDefault                          // nothing resolves — the default of the reference
 )
 
 // VaultKey names one stored value: Service "" is the project's Shared
@@ -101,15 +103,20 @@ func (s ServiceEnvScope) Refs(project ProjectEnvScope) []EnvRef {
 	sort.Strings(entries)
 	out := make([]EnvRef, 0, len(entries))
 	for _, entry := range entries {
-		for _, m := range FindEnvRefs(s.Entries[entry]) {
-			out = append(out, s.classify(entry, m.Body, project))
+		for _, ref := range topology.FindEnvRefs(s.Entries[entry]) {
+			out = append(out, s.classify(entry, ref, project))
 		}
 	}
 	return out
 }
 
-func (s ServiceEnvScope) classify(entry, name string, project ProjectEnvScope) EnvRef {
+func (s ServiceEnvScope) classify(entry string, found topology.EnvRef, project ProjectEnvScope) EnvRef {
+	name := found.Name
 	ref := EnvRef{Entry: entry, Name: name}
+	unresolved := EnvRefUnresolved
+	if found.HasDefault {
+		unresolved = EnvRefDefault
+	}
 	switch {
 	case name == entry:
 		ref.Kind = EnvRefSelf
@@ -124,11 +131,11 @@ func (s ServiceEnvScope) classify(entry, name string, project ProjectEnvScope) E
 	default:
 		host, key, ok := project.Hosts.Classify(name)
 		if !ok {
-			ref.Kind = EnvRefUnresolved
+			ref.Kind = unresolved
 			return ref
 		}
 		if keys, known := project.HostKeys[host]; known && keys != nil && !keys[key] && !platformRuntimeKeys[key] {
-			ref.Kind = EnvRefUnresolved
+			ref.Kind = unresolved
 			return ref
 		}
 		ref.Kind = EnvRefHost
@@ -166,7 +173,7 @@ func (s ServiceEnvScope) Reads(project ProjectEnvScope) map[VaultKey]bool {
 				walk(r.Name)
 			case EnvRefOwn, EnvRefShared, EnvRefHost:
 				reads[r.Target] = true
-			case EnvRefSelf, EnvRefUnresolved:
+			case EnvRefSelf, EnvRefUnresolved, EnvRefDefault:
 			}
 		}
 	}

@@ -91,8 +91,10 @@ A process has its service's own vault values by their names, so ZCP asks for no 
 | `R: ${OWN}` | S's own vault value (own beats Shared) |
 | `R2: ${R}-x` | another entry of S — chains resolve |
 | `${app_hostname}`, `${host_KEY}` | that service's value |
-| `KEY: ${KEY}` | the **literal** `${KEY}` — for a Shared key too — and every other entry of S referencing `KEY` gets the literal as well |
+| `KEY: ${KEY}`, also with a default or a modifier | the **literal** `${KEY}` — for a Shared key too — and every other entry of S referencing `KEY` gets the literal as well |
 | `${NAME}` nothing provides | the literal `${NAME}` |
+| `${NAME:-default}` | the value of `NAME`, or the default if nothing provides it |
+| `${NAME\|upper}`, `${NAME:-default\|upper}` | the same, changed by each modifier in order (`topology.EnvRef.Modify`) |
 
 - **Build** `[LIVE 2026-10-07]`: in `build.envVariables`, `${SHARED}` resolves; S's **own** vault value `${OWN}` does NOT (literal) — the build runs in a separate container.
 - Consequence for authoring: an own value is stored under the name the app reads, with no entry. Any other entry is named what the app reads and the value it references carries a different name (`APP_KEY: ${APP_KEY_SECRET}`, `DATABASE_URL: ${db_connectionString}`) until Zerops resolves same-name references.

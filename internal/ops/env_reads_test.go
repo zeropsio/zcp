@@ -133,6 +133,11 @@ func TestServiceEnvScopeRefs_Kinds(t *testing.T) {
 		{"host without the key", "${db_pasword}", map[string]map[string]bool{"db": keySet("password")}, EnvRefUnresolved},
 		{"host platform key", "${db_hostname}", map[string]map[string]bool{"db": keySet("password")}, EnvRefHost},
 		{"nothing", "${NOPE}", nil, EnvRefUnresolved},
+		{"nothing, with a modifier", "${NOPE|upper}", nil, EnvRefUnresolved},
+		{"nothing, with a default", "${NOPE:-x}", nil, EnvRefDefault},
+		{"host without the key, with a default", "${db_pasword:-x|upper}", map[string]map[string]bool{"db": keySet("password")}, EnvRefDefault},
+		{"Shared, with a default", "${SHARED:-x}", nil, EnvRefShared},
+		{"self, with a default", "${A:-x}", nil, EnvRefSelf},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -162,7 +167,7 @@ func TestEnvKeyReaders(t *testing.T) {
 		{Hostname: "app", Entries: map[string]string{"STRIPE_KEY": "${STRIPE}", "SECRET": "${app_TOKEN}"}},
 		{Hostname: "worker", Entries: map[string]string{"NODE_ENV": "production"}},
 		{Hostname: "api", Entries: map[string]string{"S": "${STRIPE}", "T": "${TOKEN}"}, Own: keySet("STRIPE")},
-		{Hostname: "web", Entries: map[string]string{"STRIPE": "${STRIPE}"}},
+		{Hostname: "web", Entries: map[string]string{"STRIPE": "${STRIPE}", "LEVEL": "${LOG_LEVEL:-info}", "APP_REGION": "${REGION|upper}"}},
 		{Hostname: "admin", Entries: map[string]string{"DB": "${db_password}", "U": "${app_TOKEN}"}},
 	}
 	tests := []struct {
@@ -171,6 +176,8 @@ func TestEnvKeyReaders(t *testing.T) {
 		want   []string
 	}{
 		{"Shared key read by a rename; own and self-shadow are not readers", VaultKey{Key: "STRIPE"}, []string{"app"}},
+		{"key read with a default", VaultKey{Key: "LOG_LEVEL"}, []string{"web"}},
+		{"key read with a modifier", VaultKey{Key: "REGION"}, []string{"web"}},
 		{"own key read by its service", VaultKey{Service: "api", Key: "STRIPE"}, []string{"api"}},
 		{"service key read by host references", VaultKey{Service: "app", Key: "TOKEN"}, []string{"admin", "app"}},
 		{"managed key", VaultKey{Service: "db", Key: "password"}, []string{"admin"}},

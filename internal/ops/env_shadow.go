@@ -50,13 +50,19 @@ func DetectSelfShadows(env map[string]string) []string {
 // isSelfShadow reports whether `value` is exactly `${key}` (with optional
 // surrounding whitespace inside the braces and/or outside). Returns false for
 // composed strings where the template is only a substring of the value.
+// A default or a modifier changes nothing: Zerops keeps a self-reference as literal text.
 func isSelfShadow(key, value string) bool {
 	trimmed := strings.TrimSpace(value)
 	if !strings.HasPrefix(trimmed, "${") || !strings.HasSuffix(trimmed, "}") {
 		return false
 	}
-	inner := strings.TrimSpace(trimmed[2 : len(trimmed)-1])
-	return inner == key
+	inner := trimmed[2 : len(trimmed)-1]
+	if strings.Contains(inner, "}") {
+		return false
+	}
+	inner, _, _ = strings.Cut(inner, "|")
+	inner, _, _ = strings.Cut(inner, ":-")
+	return strings.TrimSpace(inner) == key
 }
 
 // LayeredShadow is a key set at a LOWER env layer (project) that a HIGHER
