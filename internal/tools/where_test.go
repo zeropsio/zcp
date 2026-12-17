@@ -528,11 +528,11 @@ func TestDescription_WGNeedCopy_NamesLeaseOrClassicNextStep(t *testing.T) {
 	}{
 		{name: "pool without lease", service: "apppool", branch: "other", status: "clean", want: `zerops_lease action=acquire branch="feature" pool="apppool"`, pair: &workflow.ServiceMeta{Hostname: "apppool", DevPool: &workflow.DevPoolRef{}}},
 		{name: "classic dirty on another branch", service: "appdev", branch: "other", status: "dirty", want: "occupied by other: ask the person", pair: &workflow.ServiceMeta{Hostname: "appdev"}},
-		{name: "classic clean without handover read", service: "appdev", branch: "other", status: "clean", want: "unknown: checkout appdev handover has not been checked; run zcp where", pair: &workflow.ServiceMeta{Hostname: "appdev"}},
+		{name: "classic clean without handover read", service: "appdev", branch: "other", status: "clean", want: `zcp could not tell whether appdev may switch to "feature": run zcp where`, pair: &workflow.ServiceMeta{Hostname: "appdev"}},
 		{name: "clean main", service: "appdev", branch: "main", status: "clean", baseRead: "0\n", want: "checkout feature in appdev", pair: &workflow.ServiceMeta{Hostname: "appdev"}},
 		{name: "dirty main", service: "appdev", branch: "main", status: "dirty", want: "occupied by main: ask the person", pair: &workflow.ServiceMeta{Hostname: "appdev"}},
 		{name: "unpushed main", service: "appdev", branch: "main", status: "clean", baseRead: "2\n", want: "occupied by main: ask the person", pair: &workflow.ServiceMeta{Hostname: "appdev"}},
-		{name: "main read failed", service: "appdev", branch: "main", status: "clean", baseReadFails: true, want: "unknown: checkout appdev unpushed commits were not read; run zcp where", pair: &workflow.ServiceMeta{Hostname: "appdev"}},
+		{name: "main read failed", service: "appdev", branch: "main", status: "clean", baseReadFails: true, want: `zcp could not tell whether appdev may switch to "feature": run zcp where`, pair: &workflow.ServiceMeta{Hostname: "appdev"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

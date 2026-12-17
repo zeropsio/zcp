@@ -244,7 +244,9 @@ func missingDescriptionCopy(target changeTarget, classic *workflow.WhereCopy) er
 	step := workflow.MissingEditCopyStep(branch, classic)
 	suggestion := step.Words()
 	if step.Action == workflow.EditUnknown {
-		suggestion += "; run zcp where"
+		// The planner's reason names its unread input, which tells the
+		// agent nothing it can act on.
+		suggestion = fmt.Sprintf("zcp could not tell whether %s may switch to %q: run zcp where, which names the next step", classic.Name, branch)
 	}
 	return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 		message, suggestion+"; then describe the change.")
