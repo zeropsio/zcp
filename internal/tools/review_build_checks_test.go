@@ -102,7 +102,7 @@ func (r *checksRig) checkSteps() []string {
 const twoChecks = `{"checks":[{"name":"unit","part":"apidev","command":"make test"},{"name":"marker","part":"apidev","command":"test ! -e FAIL"}]}`
 
 // witness: internal/tools/review_build_run.go | if result.Outcome == hq.PreviewBuildPassed && r.work.build.Origin == hq.PreviewBuildAccept { → if false {
-// witness: internal/tools/review_build.go | if step.Phase == hq.PreviewPhaseCheck { → if false {
+// witness: internal/tools/review_build_run.go | if result.Outcome == hq.PreviewBuildPassed && r.work.build.Origin == hq.PreviewBuildAccept { → if false {
 func TestPreviewBuild_RBChecks_AnAcceptRunsEachDeclaredCheckAsAStep(t *testing.T) {
 	t.Parallel()
 	rig := newChecksRig(t, twoChecks, func(ops.Check) (ops.CheckRun, error) { return ops.CheckRun{Passed: true}, nil })
