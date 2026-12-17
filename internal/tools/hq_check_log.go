@@ -136,9 +136,10 @@ const readinessRepairWords = "Repair the app in the Draft. Verify its configured
 // needs neither a commit nor a second handover.
 const retryBuildAgainWords = "When the app in the Draft passes that same readiness check on its dev server and needs no change, run the failed build again with zerops_workflow action=\"retry-build\": no new commit and no second handover."
 
-// acceptAgainWords tell the Mate how a failed Accept's build runs again:
+// acceptAgainWords tell the Mate how a failed Accept's build runs again
+// (words without the action's name, which atoms_lint keeps in its home):
 // retry-build reruns only a handover's build (HQ refuses it for an Accept's).
-const acceptAgainWords = "retry-build runs only the build a handover started, not this Accept's: after a repair, commit and hand over; when the Draft needs no change, the person runs the Accept's build again."
+const acceptAgainWords = "retry-build runs only the build a handover started, not this one, which the person's acceptance started: after a repair, commit and hand over; when the Draft needs no change, the person runs this build again."
 
 // repairWords is what a failed deploy or health of build asks of the Mate.
 func repairWords(build hq.PreviewBuild) string {
