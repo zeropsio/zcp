@@ -16,8 +16,8 @@ import (
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
-// TestGroupRecipe_TheMateWebShape_RequiredUntilItComposes is the Mate Web
-// Mate (2026-10-27): a one-part pair whose bootstrap closed before develop
+// TestGroupRecipe_RPUncomposed_RequiredUntilItComposes is a live Mate
+// (2026-10-27): a one-part pair whose bootstrap closed before develop
 // put the code in, so its stage's setup was not recorded and no zerops.yaml
 // was there to tell it — the pass composed nothing, said so inside a long
 // result, and the group's recipe repository stayed empty for good.
@@ -30,7 +30,7 @@ import (
 // pair moves onto its dev pool, the tiers zcp wrote are proposed anew with
 // the pool.
 // witness: internal/tools/hq_recipe.go | 	if len(withheld) == 0 || len(blockers) == 0 { → 	if true {
-func TestGroupRecipe_TheMateWebShape_RequiredUntilItComposes(t *testing.T) {
+func TestGroupRecipe_RPUncomposed_RequiredUntilItComposes(t *testing.T) {
 	t.Parallel()
 	lab := newHQLab(t)
 	lab.mock = recipeReconcileClient()
