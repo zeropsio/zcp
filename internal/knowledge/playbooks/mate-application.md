@@ -57,4 +57,4 @@ Anything else in an environment — a service's settings, its profile and `profi
       maxmemory-policy: noeviction
 ```
 
-HQ judges the change on each push and lands it, or asks a person: it takes no `describe-change`. A release carries it to the service production runs (`zerops_knowledge uri="zerops://themes/services"`, "A setup change to a running service").
+HQ judges the change on each push and lands it, or asks a person: it takes no `open-change` or `describe-change`. A release carries it to the service production runs (`zerops_knowledge uri="zerops://themes/services"`, "A setup change to a running service").

@@ -173,7 +173,7 @@ func groupRecipeEdit(ctx context.Context, httpClient ops.HTTPDoer, rt runtime.In
 		push = branch + ":" + result.Branch
 		bound = fmt.Sprintf(" (this HQ binds a change to a branch of its own, not %q)", branch)
 	}
-	result.Message = fmt.Sprintf("Change #%d (%s) is open in the recipe repository %q for the branch %q%s. In your own shell, where git asks `zcp hq git-credential`: %s, edit the tier's import.yaml, commit, and `git push origin %s` — never force-push, never main. HQ judges it now if its branch already holds a push, and again on each push to it, so it takes no hand-over: never describe-change it. The change is yours: zcp pushes nothing onto it, its recipe passes and scale or service proposals wait while it is open (this Mate keeps one recipe proposal open at a time), and a tier it lands is the group's, which no pass proposes zcp's composition over again. %s.",
+	result.Message = fmt.Sprintf("Change #%d (%s) is open in the recipe repository %q for the branch %q%s. In your own shell, where git asks `zcp hq git-credential`: %s, edit the tier's import.yaml, commit, and `git push origin %s` — never force-push, never main. HQ judges it now if its branch already holds a push, and again on each push to it, so it takes no hand-over: never open-change or describe-change it. The change is yours: zcp pushes nothing onto it, its recipe passes and scale or service proposals wait while it is open (this Mate keeps one recipe proposal open at a time), and a tier it lands is the group's, which no pass proposes zcp's composition over again. %s.",
 		number, result.ChangeURL, hq.RecipeRepo, result.Branch, bound, recipeEditClone(result.RepoURL, branch), push, recipeLanding)
 	return result, nil
 }
@@ -208,9 +208,9 @@ func recipeEditOnOpen(result recipeEditResult, title, branch string) string {
 		named = fmt.Sprintf(" (%q)", title)
 	}
 	if result.Branch == branch {
-		return fmt.Sprintf("Change #%d%s on %q is already open in the recipe repository %q (%s): push your edit to it (`git push origin %s`), never force-pushing. HQ judges it on each push, so it takes no hand-over: never describe-change it. Once a commit of yours is on it, zcp pushes nothing more onto it.",
+		return fmt.Sprintf("Change #%d%s on %q is already open in the recipe repository %q (%s): push your edit to it (`git push origin %s`), never force-pushing. HQ judges it on each push, so it takes no hand-over: never open-change or describe-change it. Once a commit of yours is on it, zcp pushes nothing more onto it.",
 			result.Change, named, branch, hq.RecipeRepo, result.ChangeURL, branch)
 	}
-	return fmt.Sprintf("Change #%d%s is this Mate's open recipe change in %q (%s), on the branch %q, and this Mate keeps one recipe proposal open at a time, so nothing else was opened. Put your edit on its branch: fetch it (`git fetch origin %s && git checkout -b %s FETCH_HEAD`), commit, and `git push origin %s:%s` — never force-push. HQ judges it on each push, so it takes no hand-over: never describe-change it. Once a commit of yours is on it the change is yours, and zcp pushes nothing more onto it; or call again once #%d is merged or closed.",
+	return fmt.Sprintf("Change #%d%s is this Mate's open recipe change in %q (%s), on the branch %q, and this Mate keeps one recipe proposal open at a time, so nothing else was opened. Put your edit on its branch: fetch it (`git fetch origin %s && git checkout -b %s FETCH_HEAD`), commit, and `git push origin %s:%s` — never force-push. HQ judges it on each push, so it takes no hand-over: never open-change or describe-change it. Once a commit of yours is on it the change is yours, and zcp pushes nothing more onto it; or call again once #%d is merged or closed.",
 		result.Change, named, hq.RecipeRepo, result.ChangeURL, result.Branch, result.Branch, branch, branch, result.Branch, result.Change)
 }

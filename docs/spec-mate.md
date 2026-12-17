@@ -5635,8 +5635,8 @@ container.
   before the change opened waits for one more push. Core lands it by the landing rule whatever its
   title or branch (which tiers a Mate may propose over is
   zcp's rule, not HQ's), and HQ counts a recipe change ready without a description, so it takes no
-hand-over: the answer says so, and a describe of it answers that it needs none (*A change's
-description*). zcp writes
+hand-over: the answer says so, and a describe or open of it answers that it needs none (*A
+change's description*). zcp writes
   nothing on it: a recipe pass and a targeted
   proposal find it as the Mate's other recipe change and leave it as it is, and a tier it lands is
   the group's — its squash carries the agent's title, and an edit of a marked tier breaks the mark —
@@ -6620,9 +6620,12 @@ service — and describes the change open on the branch that copy holds, never a
 setup change: the agent pushes its own tier edit from its shell (*A tier edit of the Mate's own*),
 so with no copy holding the branch named, a branch HQ's state names as the Mate's change in `group`
 — or `service=group`, which names no pair or lease — is answered without an error: the setup change
-needs no hand-over, since HQ judges it on each push, nothing is written and no Draft is named
-(`TestDescribeChange_HCSetupHandover_ASetupChangeTakesNoHandover`). A lease of `group` is a copy and
-is described as any other. A copy that
+needs no hand-over, since HQ judges it on each push, nothing is written and no Draft is named. An
+open-change of such a branch, or aimed at `group`, is answered the same by the same decision, and
+HQ is not asked to open a Draft on it
+(`TestHandover_HCSetupHandover_ASetupChangeTakesNoHandover`). A lease of `group` is a copy, and is
+described and opened from as any other. Named limit: a code branch pushed under the name of the
+Mate's setup change is read as that change, and the answer asks for another name. A copy that
 holds no branch, `main` or no commit is a refusal: it must hold the named branch and a commit; and
 with no change open on its branch the Mate is told so and nothing is kept. The words replace what
 was there; a `title=…` given with it retitles

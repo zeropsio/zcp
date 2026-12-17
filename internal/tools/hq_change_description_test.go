@@ -878,55 +878,68 @@ func recordedOpenChange(t *testing.T, standing string) string {
 }
 
 // witness: internal/tools/hq_change_description.go | change, err := read.ChangeOn(hq.RecipeRepo, branch) → change, err := read.ChangeOn("", branch)
-func TestDescribeChange_HCSetupHandover_ASetupChangeTakesNoHandover(t *testing.T) {
+// witness: internal/tools/hq_change_open.go | if answer, aimed := setupHandover(target, input, func() hq.MateRead { return read }); aimed { → if answer, aimed := setupHandover(target, input, func() hq.MateRead { return read }); false && aimed {
+func TestHandover_HCSetupHandover_ASetupChangeTakesNoHandover(t *testing.T) {
 	t.Parallel()
 	change := func(number int, repo, branch, state string) string {
 		return fmt.Sprintf(`{"number":%d,"repos":[{"repo":%q,"head":%q}],"branch":%q,"state":%q}`, number, repo, hqtest.PreviewHead, branch, state)
 	}
 	draft := change(7, "code", "feature", "open")
+	merged := change(35, hq.RecipeRepo, "setup/cache-noeviction", "merged")
+	open := change(36, hq.RecipeRepo, "setup/lean", "open")
 	for _, tc := range []struct {
-		name, service, branch, setup string
-		handover                     bool
+		name, action, service, branch, setup string
+		handover                             bool
 	}{
-		{name: "the merged setup change's branch", branch: "setup/cache-noeviction", setup: change(35, hq.RecipeRepo, "setup/cache-noeviction", "merged"), handover: true},
-		{name: "the setup repository itself", service: hq.RecipeRepo, setup: change(36, hq.RecipeRepo, "setup/lean", "open"), handover: true},
-		{name: "a Draft's branch no copy holds", branch: "feature", setup: change(35, hq.RecipeRepo, "setup/cache-noeviction", "merged")},
+		{name: "describe: the merged setup change's branch", action: actionDescribeChange, branch: "setup/cache-noeviction", setup: merged, handover: true},
+		{name: "describe: the setup repository itself", action: actionDescribeChange, service: hq.RecipeRepo, setup: open, handover: true},
+		{name: "describe: a Draft's branch no copy holds", action: actionDescribeChange, branch: "feature", setup: merged},
+		{name: "open: the merged setup change's branch", action: "open-change", branch: "setup/cache-noeviction", setup: merged, handover: true},
+		{name: "open: the open setup change's branch", action: "open-change", branch: "setup/lean", setup: open, handover: true},
+		{name: "open: the setup repository itself", action: "open-change", service: hq.RecipeRepo, setup: open, handover: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
 			writeWiredPair(t, dir, "appdev", "code")
-			state := `{"projectId":"project","rev":1,"chief":null,"appId":"app","repos":[{"name":"code","mainHead":"` + hqtest.PreviewMain + `"}],` +
+			state := `{"projectId":"project","rev":1,"chief":null,"appId":"` + labApp + `","repos":[{"name":"code","mainHead":"` + hqtest.PreviewMain + `"}],` +
 				`"changes":[` + tc.setup + `,` + draft + `],"previewBuilds":[]}`
-			rt := runtime.Info{InContainer: true, MateEnabled: true, HQ: &runtime.HQLink{Origin: "https://hq.example", ProjectID: "project", Key: "test-key",
+			rt := runtime.Info{InContainer: true, MateEnabled: true, OrgID: "org", HQ: &runtime.HQLink{Origin: "https://hq.example", ProjectID: "project", Key: "test-key",
 				StatePath: filepath.Join(dir, "mate-state.json"), HTTP: hqtest.StateHQ(state, nil)}}
 			ssh := &stubSSHWithCommands{statusOutput: []byte("checkout-head:" + hqtest.PreviewMain + "\ncheckout-branch:other\ncheckout-clean\n")}
 			neverPushed := func(context.Context, string, ...string) ([]byte, error) { return nil, nil }
-			wrote := checkLogDoer(func(req *http.Request) (*http.Response, error) {
-				t.Errorf("describe asked HQ %s %s", req.Method, req.URL.Path)
+			asked := checkLogDoer(func(req *http.Request) (*http.Response, error) {
+				t.Errorf("the hand-over asked HQ %s %s", req.Method, req.URL.Path)
 				return nil, fmt.Errorf("unexpected %s %s", req.Method, req.URL.Path)
 			})
-
-			result, _, err := handleDescribeChange(t.Context(), wrote, ops.LeaseDeps{SSH: ssh, StateDir: dir, GitRelay: neverPushed}, rt,
-				WorkflowInput{Action: actionDescribeChange, Service: tc.service, Branch: tc.branch, Description: "Valkey keeps every key."})
+			deps := ops.LeaseDeps{SSH: ssh, StateDir: dir, GitRelay: neverPushed}
+			// An open without words reads no copy before it would ask HQ.
+			input := WorkflowInput{Action: tc.action, Service: tc.service, Branch: tc.branch, Title: "Keep every key"}
+			handle := handleOpenChange
+			if tc.action == actionDescribeChange {
+				input.Description, handle = "Valkey keeps every key.", handleDescribeChange
+			}
+			result, _, err := handle(t.Context(), asked, deps, rt, input)
 
 			if err != nil || result == nil {
-				t.Fatalf("describe = %v, %v", result, err)
+				t.Fatalf("%s = %v, %v", tc.action, result, err)
 			}
 			body := resultText(t, result)
 			if !tc.handover {
 				var wire ErrorWire
 				if jsonErr := json.Unmarshal([]byte(body), &wire); jsonErr != nil || !result.IsError || wire.Code != platform.ErrPrerequisiteMissing {
-					t.Fatalf("describe = %s, want the copy refusal", body)
+					t.Fatalf("%s = %s, want the copy refusal", tc.action, body)
 				}
 				return
 			}
 			var answer map[string]any
 			if jsonErr := json.Unmarshal([]byte(body), &answer); jsonErr != nil || result.IsError {
-				t.Fatalf("describe = %s, want an answer that hands nothing over", body)
+				t.Fatalf("%s = %s, want an answer that hands nothing over", tc.action, body)
 			}
-			if _, named := answer["pullRequest"]; named || answer["described"] != false {
-				t.Errorf("describe = %s, want no Draft named and nothing described", body)
+			for _, key := range []string{"pullRequest", "change", "description"} {
+				if _, named := answer[key]; named {
+					t.Errorf("%s = %s names %q, want no Draft named", tc.action, body, key)
+				}
 			}
 		})
 	}

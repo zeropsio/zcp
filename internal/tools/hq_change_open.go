@@ -86,14 +86,15 @@ func handleOpenChange(
 	}
 	_ = hqChanges(stateDir)
 	target, addressedCopy, err := resolveOpenChangeTarget(ctx, ssh, stateDir, changeAsk{Service: input.Service, Branch: input.Branch, Verb: changeVerbOpen})
-	if err != nil {
-		return convertError(err, WithRecoveryStatus()), nil, nil
-	}
 	var workcopy *descriptionCopy
-	if strings.TrimSpace(input.Description) != "" {
-		if workcopy, err = openDescriptionCopy(ctx, deps, target, input, addressedCopy); err != nil {
-			return convertError(err, WithRecoveryStatus()), nil, nil
+	if err == nil && strings.TrimSpace(input.Description) != "" {
+		workcopy, err = openDescriptionCopy(ctx, deps, target, input, addressedCopy)
+	}
+	if err != nil {
+		if answer, aimed := setupHandover(target, input, func() hq.MateRead { return hqc.ReadMate(hq.MatePartChanges) }); aimed {
+			return answer, nil, nil
 		}
+		return convertError(err, WithRecoveryStatus()), nil, nil
 	}
 	branch := target.Branch
 	place := repoDevHost(stateDir, target.AppID, target.Repo).readingCopy(classicCopyRead(ctx, ops.LeaseDeps{SSH: ssh, StateDir: stateDir}, rt), target.Repo)
@@ -134,6 +135,11 @@ func handleOpenChange(
 		return convertError(platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 			"The branch belongs to a repository outside this Mate's application. Nothing was asked.",
 			"Select a copy of a repository in this Mate's application."), WithRecoveryStatus()), nil, nil
+	}
+	// A setup change's branch is none of this repository's: HQ is not
+	// asked to open a Draft on it.
+	if answer, aimed := setupHandover(target, input, func() hq.MateRead { return read }); aimed {
+		return answer, nil, nil
 	}
 	learnSettled := func() {
 		result.Landed = learnRepoLandings(ctx, stateDir, target.AppID, target.Repo, keptBefore, state, place)
