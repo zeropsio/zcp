@@ -2,15 +2,15 @@
 # zcp's gate, the one place that says what green means for a change to land on main: the witness
 # check of origin/main..HEAD replays new witnesses and refuses new cases outside the units. The gate
 # also runs native lint of the packages that range affects, go vet (default and build-tagged), go
-# build and T1 (scripts/t1: every unit case and no other test; its time prints and never blocks).
-# The three-platform build and the two-platform lint stay CI's. Run it from anywhere in
-# a worktree:
+# build for this machine and for CI's other two platforms (linux/amd64, windows/amd64, static, as
+# CI builds them) and T1 (scripts/t1: every unit case and no other test; its time prints and never
+# blocks). The lint of other platforms stays CI's. Run it from anywhere in a worktree:
 #
 #   scripts/gate
 #
 # Every check runs, so one red run names every red one. Green exits 0 with nothing on stdout; red
-# exits 1 with the red checks on one stdout line (` witness lint vet vet-tags build t1`, each with a
-# leading space; scripts/land puts it into its `gate` refusal). Everything else goes to stderr.
+# exits 1 with the red checks on one stdout line (` witness lint vet vet-tags build platforms t1`, each
+# with a leading space; scripts/land puts it into its `gate` refusal). Everything else goes to stderr.
 # go vet and go build compile every non-ignored file on disk, so the gate judges the tree as it is;
 # scripts/land refuses untracked files before calling it. The gate holds every check itself: a
 # landing may run with git hooks off.
@@ -29,5 +29,14 @@ scripts/check-changed.sh --base origin/main >&2 || red+=" lint"
 go vet ./... >&2 || red+=" vet"
 make --no-print-directory vet-tags >&2 || red+=" vet-tags"
 go build ./... >&2 || red+=" build"
+# A file built only on one platform breaks only its build; both run at once (~6 s on a changed package).
+platforms() {
+  GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build ./... & linux=$!
+  GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build ./... & windows=$!
+  wait $linux; local l=$?
+  wait $windows; local w=$?
+  [ $l -eq 0 ] && [ $w -eq 0 ]
+}
+platforms >&2 || red+=" platforms"
 go run ./scripts/t1 >&2 || red+=" t1"
 [ -z "$red" ] || { echo "$red"; exit 1; }
