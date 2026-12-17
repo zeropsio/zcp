@@ -378,7 +378,7 @@ services:
 // project.userRoles[] from import yaml before; a read-back
 // is the only evidence the emitted fields are not decorative.
 //
-// Matrix (Karel-authorized billable creates, all torn down):
+// Matrix (maintainer-authorized billable creates, all torn down):
 //   - SERIOUS in every live region (eu-central, us-east-1, us-west-1)
 //   - one LIGHT override (explicit cheaper choice must also land)
 //

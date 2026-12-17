@@ -22,7 +22,7 @@ import (
 )
 
 // A pooled part — a dev pool and its stages, keyed by the pool — is stood up
-// by commit deploys from zcp (Karel, 2026-11-16: birth by commit deploy from
+// by commit deploys from zcp (maintainer, 2026-11-16: birth by commit deploy from
 // zcp): main's head as HQ holds it goes into every pool and stage of the part
 // that has no build yet, all at once, through ops.CommitDeploy. No container
 // holds a checkout for it and no lease is taken: a pool's first image needs

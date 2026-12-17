@@ -265,7 +265,7 @@ func mergeExistingMeta(meta, existing *ServiceMeta) {
 	meta.BuildIntegration = existing.BuildIntegration
 	// The pair's repository record (HQ's repository, its change) travels with the push state it belongs to: without it an
 	// expanded pair reads as never wired, and the group recipe is never
-	// re-proposed (Dara's todoapp, 2026-09-17).
+	// re-proposed (a Mate's todoapp, 2026-09-17).
 	if meta.HQ == nil {
 		meta.HQ = existing.HQ
 	}

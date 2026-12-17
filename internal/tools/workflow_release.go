@@ -30,7 +30,7 @@ const releaseFirstVersion = "v1.0.0"
 // handleRelease hands a release to the person in a Mate — and for a pair
 // whose HQ repository is on record — before any source preflight. Otherwise
 // it is the source-side release act (spec-git-delivery-target
-// §7, Karel's "ten člověk řekne, že chce release"): verify the working
+// §7, a maintainer's "ten člověk řekne, že chce release"): verify the working
 // tree is clean and HEAD is on the remote (the P-LP-11 read, reused),
 // derive the next semver from the remote's existing v* tags, and — once
 // the user confirmed a version — create the annotated tag at HEAD and

@@ -18,7 +18,7 @@ import (
 // (docs/spec-workflows.md §8 DP-19, §13 PM-11). The ports are the run.ports
 // of the pool's deployed setup and previewPortBase lives in the repository's
 // declaration; zcp writes neither. So a raise of the pool's maxContainers is
-// where its limit outgrows its preview ports — Kara's run, 2026-10-25: hqpool
+// where its limit outgrows its preview ports — a Mate's run, 2026-10-25: hqpool
 // declared 3001-3003, a helper raised it from 3 to 4, and container 4's
 // preview on 3004 answered 502 — and Scale checks it there, before it
 // mutates (spec-workflows §8 PS-17). A pool can be past its ports already —

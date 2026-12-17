@@ -373,7 +373,7 @@ func TestThemes_PoolsAndBox_DevPool_ImportEnablesTheSubdomain(t *testing.T) {
 // TestThemes_PoolsAndBox_DevPool_ThreadLimit_FactsPresent pins the image
 // build's thread limit: a VM that starts a thread per core it sees — the
 // Erlang VM under Elixir — fails the pool's prepare with "error = 11"
-// (Noola's elixir pool, 2026-10-27), and the setup caps its threads.
+// (Relay's elixir pool, 2026-10-27), and the setup caps its threads.
 func TestThemes_PoolsAndBox_DevPool_ThreadLimit_FactsPresent(t *testing.T) {
 	t.Parallel()
 

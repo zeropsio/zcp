@@ -13,20 +13,20 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// noolaLaunchInputs is Noola's runner launched to production: its stage
+// relayLaunchInputs is Relay's runner launched to production: its stage
 // builds runnerprod, which reads the broker and the project's Box; the
 // source project also runs the runner's dev service and its stage, the
 // Mate's mail catcher and zcp itself.
-func noolaLaunchInputs(body string) LaunchBundleInputs {
+func relayLaunchInputs(body string) LaunchBundleInputs {
 	return LaunchBundleInputs{
 		SourceProjectID:   "src-proj",
-		TargetProjectName: "noola-prod",
+		TargetProjectName: "relay-prod",
 		Variant:           VariantLaunchNew,
 		Runtimes: []LaunchRuntimeInput{{
 			ProdHostname:   "runner",
 			ServiceType:    "alpine/go@1",
 			SetupName:      "runnerprod",
-			RepoURL:        "https://github.com/fxck/noola.git",
+			RepoURL:        "https://github.com/acme/relay.git",
 			GitCommitSHA:   "abc123",
 			ZeropsYAMLBody: body,
 		}},
@@ -51,7 +51,7 @@ func launchServices(t *testing.T, b *LaunchBundle) map[string]map[string]any {
 	return serviceEntries(t, doc)
 }
 
-// The launch used to leave every Zerops Box out with a warning, and Noola's
+// The launch used to leave every Zerops Box out with a warning, and Relay's
 // production came up with a runner whose setup reads its Box at
 // `http://box:8080` with `${box_ZBOX_WORKSPACE_API_KEY}` and no Box to read:
 // `box` was imported by hand. A launch carries a Box exactly where a runtime
@@ -71,7 +71,7 @@ func TestBuildLaunch_Box_CarriedWhereALaunchedRuntimeReadsIt(t *testing.T) {
 		wantCarried     bool
 	}{
 		{
-			name: "Noola's runner: by address and by reference",
+			name: "Relay's runner: by address and by reference",
 			body: zeropsYAMLWithVars(
 				setupVars{name: "runnerdev", vars: boxReads},
 				setupVars{name: "runnerprod", vars: boxReads}),
@@ -145,7 +145,7 @@ func TestBuildLaunch_Box_CarriedWhereALaunchedRuntimeReadsIt(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			inputs := noolaLaunchInputs(tt.body)
+			inputs := relayLaunchInputs(tt.body)
 			inputs.Runtimes[0].ServiceEnvs = tt.serviceEnvs
 			b, err := BuildLaunch(inputs, tt.classifications)
 			if err != nil {
@@ -206,7 +206,7 @@ func TestBuildLaunch_Pool_NeverCarried(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			inputs := noolaLaunchInputs(zeropsYAMLWithVars(setupVars{name: "runnerprod", vars: tt.vars}))
+			inputs := relayLaunchInputs(zeropsYAMLWithVars(setupVars{name: "runnerprod", vars: tt.vars}))
 			inputs.ManagedServices = append(inputs.ManagedServices, ManagedServiceEntry{Hostname: "fleet", Type: "swarm@1"})
 			b, err := BuildLaunch(inputs, nil)
 			if tt.wantError {
@@ -286,7 +286,7 @@ func TestBuildLaunch_Closure_ReadOfAServiceTheBundleLacks_Refused(t *testing.T) 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			inputs := noolaLaunchInputs(zeropsYAMLWithVars(tt.prod))
+			inputs := relayLaunchInputs(zeropsYAMLWithVars(tt.prod))
 			if tt.mutate != nil {
 				tt.mutate(&inputs)
 			}
@@ -320,7 +320,7 @@ func TestBuildLaunch_Closure_EveryReadCarried_Composes(t *testing.T) {
 		classifications map[string]topology.SecretClassification
 	}{
 		{
-			name: "Noola's runner: the broker and the Box",
+			name: "Relay's runner: the broker and the Box",
 			prod: setupVars{name: "runnerprod", vars: map[string]string{"NATS_PORT": "${broker_port}", "BOX_API_URL": "http://box:8080", "BOX_API_KEY": "${box_ZBOX_WORKSPACE_API_KEY}"}},
 		},
 		{
@@ -373,7 +373,7 @@ func TestBuildLaunch_Closure_EveryReadCarried_Composes(t *testing.T) {
 			if tt.dev.name != "" {
 				setups = append([]setupVars{tt.dev}, setups...)
 			}
-			inputs := noolaLaunchInputs(zeropsYAMLWithVars(setups...))
+			inputs := relayLaunchInputs(zeropsYAMLWithVars(setups...))
 			if tt.mutate != nil {
 				tt.mutate(&inputs)
 			}
@@ -415,7 +415,7 @@ func TestBuildLaunch_Box_OutsideItsRegion_Refused(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			inputs := noolaLaunchInputs(tt.body)
+			inputs := relayLaunchInputs(tt.body)
 			inputs.Location = tt.location
 			inputs.Variant = tt.variant
 			_, err := BuildLaunch(inputs, nil)

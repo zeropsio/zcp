@@ -22,7 +22,7 @@ func TestProdCDActionsBlock(t *testing.T) {
 		Hostname:         "weather",
 		Mode:             topology.PlanModeSimple,
 		GitPushState:     topology.GitPushConfigured,
-		RemoteURL:        "https://github.com/krls2020/xy3",
+		RemoteURL:        "https://github.com/acme/xy3",
 		BuildIntegration: topology.BuildIntegrationActions,
 		FirstDeployedAt:  "2026-06-10T09:00:00Z",
 		BootstrapSession: "test",
@@ -37,7 +37,7 @@ func TestProdCDActionsBlock(t *testing.T) {
 			{ID: "prod-svc-9", Name: "weather"},
 		},
 		RuntimeProds: []launchRuntimeProd{
-			{ProdHostname: "weather", RepoURL: "https://github.com/krls2020/xy3", SetupName: "weather"},
+			{ProdHostname: "weather", RepoURL: "https://github.com/acme/xy3", SetupName: "weather"},
 		},
 	}
 
@@ -61,7 +61,7 @@ func TestProdCDActionsBlock(t *testing.T) {
 	}
 	secret, _ := block["secret"].(map[string]any)
 	cmd, _ := secret["command"].(string)
-	if !strings.Contains(cmd, "GH_TOKEN=") || !strings.Contains(cmd, "-R krls2020/xy3") {
+	if !strings.Contains(cmd, "GH_TOKEN=") || !strings.Contains(cmd, "-R acme/xy3") {
 		t.Errorf("secret command must convey GH_TOKEN per invocation against the right repo: %s", cmd)
 	}
 	// Single-token lifecycle (T1): the secret value comes from the STAGED
@@ -109,7 +109,7 @@ func TestProdCDActionsBlock_SecretCmd_HasEmptyTokenGuard(t *testing.T) {
 		Hostname:         "weather",
 		Mode:             topology.PlanModeSimple,
 		GitPushState:     topology.GitPushConfigured,
-		RemoteURL:        "https://github.com/krls2020/xy3",
+		RemoteURL:        "https://github.com/acme/xy3",
 		BuildIntegration: topology.BuildIntegrationActions,
 		FirstDeployedAt:  "2026-06-10T09:00:00Z",
 		BootstrapSession: "test",
@@ -121,7 +121,7 @@ func TestProdCDActionsBlock_SecretCmd_HasEmptyTokenGuard(t *testing.T) {
 		TargetServiceHostname: "weather",
 		TargetProjectID:       "prod-1",
 		ImportedServices:      []importedServiceEntry{{ID: "prod-svc-9", Name: "weather"}},
-		RuntimeProds:          []launchRuntimeProd{{ProdHostname: "weather", RepoURL: "https://github.com/krls2020/xy3", SetupName: "weather"}},
+		RuntimeProds:          []launchRuntimeProd{{ProdHostname: "weather", RepoURL: "https://github.com/acme/xy3", SetupName: "weather"}},
 	}
 	block := prodCDActionsBlock(stateDir, state)
 	secret, _ := block["secret"].(map[string]any)

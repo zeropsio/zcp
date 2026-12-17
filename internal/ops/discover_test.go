@@ -407,7 +407,7 @@ func TestDiscover_SingleService_NotFound(t *testing.T) {
 }
 
 // TestDiscover_ScopedNotFound_SuggestionExcludesSystemHostnames pins
-// the regression caught by Karel's live verification 2026-05-27: a
+// the regression caught by a maintainer's live verification 2026-05-27: a
 // `Discover service="<nonexistent>"` call was returning a suggestion
 // list that included system hostnames (buildappdev*, core, etc.)
 // because FindService's not-found path used raw ListHostnames(services)

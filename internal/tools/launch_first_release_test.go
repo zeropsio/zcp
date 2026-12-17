@@ -19,7 +19,7 @@ func firstReleaseTestState(t *testing.T, family topology.BuildIntegration) (stri
 		Hostname:         "weather",
 		Mode:             topology.PlanModeSimple,
 		GitPushState:     topology.GitPushConfigured,
-		RemoteURL:        "https://github.com/krls2020/xy3",
+		RemoteURL:        "https://github.com/acme/xy3",
 		BuildIntegration: family,
 		FirstDeployedAt:  "2026-06-10T09:00:00Z",
 		BootstrapSession: "test",
@@ -36,7 +36,7 @@ func firstReleaseTestState(t *testing.T, family topology.BuildIntegration) (stri
 			{ID: "prod-svc-9", Name: "weather"},
 		},
 		RuntimeProds: []launchRuntimeProd{
-			{ProdHostname: "weather", RepoURL: "https://github.com/krls2020/xy3", SetupName: "weather"},
+			{ProdHostname: "weather", RepoURL: "https://github.com/acme/xy3", SetupName: "weather"},
 		},
 		PipelineCheckedAt: time.Now().UTC(),
 		PipelineConfigurations: map[string]pipelineConfigEntry{

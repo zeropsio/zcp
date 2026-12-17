@@ -75,7 +75,7 @@ func TestScaleTool_PoolRaisePastThePreviewPorts_RefusedWithTheStep(t *testing.T)
 
 // TestScaleTool_PoolAlreadyPastThePreviewPorts_NonRaiseScalesAndSaysSo: a pool
 // zcp leases from already at maxContainers 4 over preview ports 3001-3003 —
-// Kara's hqpool — is scaled by a call that raises nothing (a RAM change), and
+// a Mate's hqpool — is scaled by a call that raises nothing (a RAM change), and
 // the result's notice says on the wire that container 4 has no preview port
 // and both fixes; only a raise past the ports is refused.
 func TestScaleTool_PoolAlreadyPastThePreviewPorts_NonRaiseScalesAndSaysSo(t *testing.T) {

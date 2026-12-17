@@ -7,7 +7,7 @@
 //
 //   ZCP_API_KEY=... go test -tags api ./internal/tools/ -run TestLive_Export -v
 //
-// Karel's session (2026-05-16, transcript /tmp/karel-launch-prod.jsonl)
+// A maintainer's session (2026-05-16, a live launch transcript)
 // surfaced that current behavioral evals don't reach full mutation
 // cycle, so the composer's correctness against real platform-shaped
 // data was only mock-tested. This test asserts:

@@ -248,7 +248,7 @@ func Cross(ctx context.Context, h Host, a Assets, old func() (Old, error)) error
 		return err
 	}
 	if err := h.awaitServing(ctx); err != nil {
-		// No rollback (Karel 12-14): the failure is reported loudly with the loader's own lines, today's
+		// No rollback (maintainer 12-14): the failure is reported loudly with the loader's own lines, today's
 		// units stay as they are, and the Mate is fixed forward.
 		_ = h.Run(ctx, "journalctl", "--no-pager", "-n", "12", "-u", "mate-server@a.service", "-u", "mate-server@b.service", "-u", "mate-loader.service")
 		h.undrain(ctx, drained)
@@ -426,7 +426,7 @@ var slotUnits = []string{"mate-server@a.service", "mate-server@b.service"}
 
 // awaitServing decides whether the crossing worked: the loader's server serves (state.json names a
 // serving version). A failed first start or a hang is reported as a failed crossing; nothing is rolled
-// back (Karel 12-14), today's units are not retired, and the Mate is fixed forward.
+// back (maintainer 12-14), today's units are not retired, and the Mate is fixed forward.
 func (h Host) awaitServing(ctx context.Context) error {
 	wait := h.ServeWait
 	if wait == 0 {

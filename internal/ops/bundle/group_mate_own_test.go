@@ -275,7 +275,7 @@ func TestBuildGroupRecipe_TierClosure_ReadOfAMateWiredStage_Fails(t *testing.T) 
 	}
 }
 
-// partsMateInputs is a monorepo Mate as Noola's runs: one repository, the
+// partsMateInputs is a monorepo Mate as Relay's runs: one repository, the
 // api part's dev service and stage and the web part's dev pool and stage,
 // beside the database, the Mate's mail catcher and the Mate's own zcp and
 // core.

@@ -32,7 +32,7 @@ func seedL1Meta(t *testing.T, stateDir, host string, mode topology.Mode, stage s
 }
 
 // TestRepoDeliveryRedirect_L1DirectDeploy pins the terminal-act rule
-// (spec-git-delivery-target §2, Karel-confirmed): a direct deploy on an
+// (spec-git-delivery-target §2, maintainer-confirmed): a direct deploy on an
 // L1 pair redirects to the push call — with the break-glass escape and
 // its guarantees named, never a dead end.
 func TestRepoDeliveryRedirect_L1DirectDeploy(t *testing.T) {

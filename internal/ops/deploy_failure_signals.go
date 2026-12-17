@@ -139,7 +139,7 @@ func buildSignalLibrary() []failureSignal {
 		// PREPARE phase
 		// =================================================================
 		{
-			// The thread limit in run.prepareCommands: Noola's elixir pool
+			// The thread limit in run.prepareCommands: Relay's elixir pool
 			// image, PREPARING_RUNTIME_FAILED on "Failed to create dirty cpu
 			// scheduler thread … error = 11" (2026-10-27).
 			id:         "prepare:thread-limit",

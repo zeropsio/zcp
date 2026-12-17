@@ -237,7 +237,7 @@ func (p *previewAnswer) Do(req *http.Request) (*http.Response, error) {
 // TestVerify_LeaseAlias_ProbesThePreviewFromOutside: a lease whose preview
 // server has a preview URL — its pool's subdomain on its preview port — is
 // verified from outside too: a preview answering 502 degrades the lease,
-// never "healthy" while the person's link is dark (Noola, 2026-10-27: six
+// never "healthy" while the person's link is dark (Relay, 2026-10-27: six
 // leases healthy, six previews 502).
 func TestVerify_LeaseAlias_ProbesThePreviewFromOutside(t *testing.T) {
 	t.Parallel()

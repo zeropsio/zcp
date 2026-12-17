@@ -7,7 +7,7 @@ import (
 
 // v9.79.0 Fix 3 — apps-repo README order is title → intro → cover →
 // `## Deploy to Zerops` H2 (sentence + button) → `## Integration Guide`.
-// Match jetstream golden /Users/fxck/www/laravel-jetstream-app/README.md.
+// Match jetstream golden zerops-recipe-apps/laravel-jetstream-app/README.md.
 // Run-37 had deploy button inline before the cover and no H2 wrapper.
 
 // codebaseREADMEV979Plan returns a synthetic plan suitable for exercising

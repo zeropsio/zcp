@@ -13,7 +13,7 @@
 // the test deletes it via reset before finishing) — opt-in:
 //
 //	export ZCP_E2E_LAUNCH_KEY=<integration token with canCreateProjects>
-//	export ZCP_E2E_LAUNCH_GIT_REMOTE=https://github.com/krls2020/eval2
+//	export ZCP_E2E_LAUNCH_GIT_REMOTE=https://github.com/<owner>/<repo>
 //	export ZCP_E2E_LAUNCH_GIT_TOKEN=<fine-grained PAT for that repo>
 //	go test ./e2e/ -tags e2e -count=1 -v -run TestE2E_LaunchSingleTokenLifecycle -timeout 1800s
 //

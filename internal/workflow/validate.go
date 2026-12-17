@@ -503,7 +503,7 @@ func ValidateBootstrapTargets(targets []BootstrapTarget, schemas *schema.Schemas
 	// either CREATE (greenfield) or EXISTS (adopt scenarios). Pre-fix
 	// the validator required CREATE specifically, which broke adopt-
 	// only plans where multiple existing runtimes share live managed
-	// deps (Karel's Laravel showcase: workerstage shares db/redis/
+	// deps (a maintainer's Laravel showcase: workerstage shares db/redis/
 	// search/storage with appdev pair — all four targets IsExisting=
 	// true, so no CREATE exists to anchor SHARED → 4 false-positive
 	// validation errors).

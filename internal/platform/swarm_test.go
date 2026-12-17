@@ -896,7 +896,7 @@ func TestSwarmClient_Renew_ReadsTheLiveAnswers(t *testing.T) {
 // message is the platform's placeholder "See metadata" carries its words only
 // in meta[] — each item's code and error and every metadata key — so the
 // error says what they say, scrubbed of the bearer and the lease, and never
-// the bare placeholder (live, Kara's run 2026-10-25: a release of a container
+// the bare placeholder (live, a Mate's run 2026-10-25: a release of a container
 // that could start no process answered "See metadata" and the agent learned
 // nothing). A metadata value that is not a list of strings still leaves the
 // envelope readable.

@@ -54,7 +54,7 @@ type resolvedLaunchRuntime struct {
 // suffixes first so "appstage" doesn't accidentally match "-stage"
 // when "-staging" is the intended longer form.
 //
-// Per Karel decision 2026-05-20: `appstage`/`appdev` → `app`,
+// Per a maintainer's decision 2026-05-20: `appstage`/`appdev` → `app`,
 // `workerstage` → `worker`. Additional suffixes (development, staging)
 // covered for symmetry with deriveProductionProjectName.
 //

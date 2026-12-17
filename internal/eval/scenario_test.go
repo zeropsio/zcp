@@ -242,9 +242,9 @@ func TestParseScenario_GitRepoReset(t *testing.T) {
 		want    string
 		wantErr bool
 	}{
-		{"valid github url", "gitRepoReset: https://github.com/krls2020/eval2\n", "https://github.com/krls2020/eval2", false},
+		{"valid github url", "gitRepoReset: https://github.com/acme/eval2\n", "https://github.com/acme/eval2", false},
 		{"absent defaults empty", "", "", false},
-		{"non-github host rejected", "gitRepoReset: https://gitlab.com/krls2020/eval2\n", "", true},
+		{"non-github host rejected", "gitRepoReset: https://gitlab.com/acme/eval2\n", "", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

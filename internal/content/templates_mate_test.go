@@ -253,7 +253,7 @@ func assertMateAddressGuidance(t *testing.T, agents, standalone string) {
 }
 
 // A person's branch GitHub holds and origin does not is continued, never
-// started anew from main (Karel 12-12): the Mate's AGENTS.md says it where
+// started anew from main (maintainer 12-12): the Mate's AGENTS.md says it where
 // a Mate reads it, beside the hq-git playbook's fuller words.
 // witness: internal/content/templates/agents_git_host.md | take that branch from GitHub, never start it anew from `main` → acquire it from `main`
 func TestTemplates_TPBranch_ContinueInThePersonsBranchTakesItFromGitHub(t *testing.T) {

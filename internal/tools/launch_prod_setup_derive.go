@@ -84,7 +84,7 @@ func deriveProdSetupBlock(sourceYAMLBody string) (block string, framed bool, err
 }
 
 // pickProdSetupTemplate selects the source setup block to template
-// the production runtime setup from. Priority (P3 reorder per Karel
+// the production runtime setup from. Priority (P3 reorder per a maintainer,
 // 2026-05-20):
 //
 //  1. `setup: stage` — validated last-known-good copy that runs on

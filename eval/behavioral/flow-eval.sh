@@ -56,7 +56,7 @@ parseRequiredEnvVars() {
 #
 # Patterns:
 #   - ghp_<20+>           classic GitHub PAT
-#   - github_pat_<20+>    fine-grained GitHub PAT (newer shape; Karel's tokens)
+#   - github_pat_<20+>    fine-grained GitHub PAT (newer shape; a maintainer's tokens)
 #   - YJQTh.<20+>         Zerops LaunchKey (one known prefix)
 #
 # Returns 0 (clean) or 1 (hit found).

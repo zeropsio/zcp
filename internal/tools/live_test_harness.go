@@ -10,7 +10,7 @@
 // Required environment:
 //
 //	ZCP_API_KEY            project-scoped token on eval-zcp source project
-//	                       (read by /Users/macbook/Documents/Zerops-MCP/zcp/.mcp.json
+//	                       (read by the checkout's .mcp.json
 //	                       but tests read directly from env to keep harness
 //	                       self-contained).
 //	ZCP_E2E_LAUNCH_KEY     one-shot LaunchKey with canCreateProjects=true
@@ -23,7 +23,7 @@
 //
 // Why a build tag: live tests cost real platform API calls + may create/
 // delete projects. They're operator-driven, not CI-driven. The `api` build
-// tag keeps them out of `go test ./...`. Karel's directive (2026-05-16): no
+// tag keeps them out of `go test ./...`. A maintainer's directive (2026-05-16): no
 // release of v9.92 until each of the four flows (export, git-push-setup,
 // build-integration, launch-production) passes a live test against
 // eval-zcp.

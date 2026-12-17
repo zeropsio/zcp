@@ -216,13 +216,13 @@ func TestEnvRequest_LabelFromKey(t *testing.T) {
 // its format was refused at 160). Past 280 the refusal says what to shorten.
 func TestEnvRequest_WhySaysWhatItIsForAndWhereToFindIt(t *testing.T) {
 	t.Parallel()
-	const filip = "Lets you sign in with Google on Flip's preview and dev server. It is the Client ID of the Web application client " +
-		"in your Flip Studio Dev Google Cloud project, ending in .apps.googleusercontent.com."
-	got, err := EnvRequest(context.Background(), platform.NewMock(), "proj-1", EnvRequestInput{Project: true, Key: "ATLAS_GOOGLE_CLIENT_ID", Label: "Google sign-in client ID", Why: filip})
+	const clientWhy = "Lets you sign in with Google on Atlas's preview and dev server. It is the Client ID of the Web application client " +
+		"in your Atlas Studio Dev Google Cloud project, ending in .apps.googleusercontent.com."
+	got, err := EnvRequest(context.Background(), platform.NewMock(), "proj-1", EnvRequestInput{Project: true, Key: "ATLAS_GOOGLE_CLIENT_ID", Label: "Google sign-in client ID", Why: clientWhy})
 	if err != nil {
-		t.Fatalf("a %d-character why was refused: %v", utf8.RuneCountInString(filip), err)
+		t.Fatalf("a %d-character why was refused: %v", utf8.RuneCountInString(clientWhy), err)
 	}
-	if got.Why != filip {
+	if got.Why != clientWhy {
 		t.Errorf("why = %q, want it whole", got.Why)
 	}
 

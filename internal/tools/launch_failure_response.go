@@ -210,7 +210,7 @@ func formatPlatformErrorForAudit(err error) string {
 // "target project created + services imported successfully, but first
 // deploy hit a FAILED terminal process" case. Per
 // plans/backlog/launch-first-deploy-failed-recovery-hint.md: this is
-// typically platform-side (build queue, clone preflight, quota — Karel's
+// typically platform-side (build queue, clone preflight, quota — a maintainer's
 // 2026-05-16 reproducer showed `WAITING_TO_BUILD` with null
 // pipelineStart). The agent's recoveries — retry-via-push, dashboard
 // inspection, delete + republish — are user actions, not in-tool calls,

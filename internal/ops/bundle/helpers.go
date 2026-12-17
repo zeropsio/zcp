@@ -37,7 +37,7 @@ const autoSecretPreprocessor = "<@generateRandomString(<32>)>"
 // [["REPLACE_ME"]] not found`. A literal string surfaces the
 // placeholder verbatim to the user — clearer + always-importable.
 //
-// Karel hit this in a real launch 2026-05-16: GIT_TOKEN+ZCP_API_KEY
+// A maintainer hit this in a real launch 2026-05-16: GIT_TOKEN+ZCP_API_KEY
 // classified external-secret → import refused with 8 field errors.
 // Workaround was reclassifying to plain-config; permanent fix is
 // this constant.

@@ -158,7 +158,7 @@ func TestComposeProjectVault(t *testing.T) {
 			classifications: map[string]topology.SecretClassification{
 				"STRIPE_SECRET": topology.SecretClassExternalSecret,
 			},
-			// Karel hit a real live-launch yamlPreprocessingError on
+			// A maintainer hit a real live-launch yamlPreprocessingError on
 			// 2026-05-16 when the prior emission `<@pickRandom(["REPLACE_ME"])>`
 			// reached the platform — the JSON-array form is rejected.
 			// Platform preprocessor syntax (per zerops-docs) requires

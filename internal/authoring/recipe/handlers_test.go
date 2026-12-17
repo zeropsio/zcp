@@ -803,7 +803,7 @@ func TestStitch_NonDevSuffixedSourceRoot_HardFails(t *testing.T) {
 // TestStitch_WritesCodebaseReadmeToSourceRoot — run-10-readiness §L.
 // Apps-repo content (README + CLAUDE.md) lands at `<cb.SourceRoot>/`, the
 // same tree as source, matching the reference apps-repo shape at
-// /Users/fxck/www/laravel-showcase-app/. The invented intermediate
+// zerops-recipe-apps/laravel-showcase-app/. The invented intermediate
 // directory `<outputRoot>/codebases/<h>/` is gone.
 func TestStitch_WritesCodebaseReadmeToSourceRoot(t *testing.T) {
 	t.Parallel()

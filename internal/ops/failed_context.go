@@ -189,7 +189,7 @@ func failedBuildProcessForStack(processes []platform.ProcessEvent, serviceStackI
 // — broader than LatestFailedAppVersionContext (which only catches recognized
 // failure phases). Used by NonRunningRecovery + the import-override gate to
 // treat a service in READY_TO_DEPLOY with any prior deploy history (including
-// stalled states like WAITING_TO_BUILD with null pipelineStart — Karel's
+// stalled states like WAITING_TO_BUILD with null pipelineStart — a maintainer's
 // 2026-05-16 reproducer) as holding code/config worth preserving: the recovery
 // reads-first (zerops_events) and the override gate requires confirmDestructive,
 // versus pointing at zerops_logs for the rare never-deployed case where logs

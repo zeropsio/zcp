@@ -571,7 +571,7 @@ func TestBuildRefinementBriefMultiFile_StitchedPointerBlock_PopulatedFromOutputR
 
 // TestNoFilesystemReferenceLeak_RefinementBrief — pins §9.6: the
 // composer reads only embedded atoms; design-time author's machine
-// paths (/Users/fxck/...) must never appear in the brief body.
+// paths (/Users/<name>/...) must never appear in the brief body.
 // TestRefinementBrief_RunDirTrailingSlash_NoDoubleSlash — Run-40 S-3.
 // Run-39's BuildRefinementBrief was called with a trailing-slash
 // runDir (`/var/www/zcprecipator/nestjs-showcase/`); the fmt.Fprintf

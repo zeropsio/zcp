@@ -258,7 +258,7 @@ func TestBuildGroupRecipe_PreviewVariant_ASettingNamingMateIsNoFraming(t *testin
 	}
 }
 
-// poolMonorepoPreviewVariants is what a Mate of Zerops Apps gave its stages
+// poolMonorepoPreviewVariants is what a Mate of Sample Apps gave its stages
 // (2026-10-27): Mate's preview variant of each part's setup, pointing the
 // app's addresses and cookies at the Mate's own stages. hq and box forbid
 // framing, so theirs frame nothing; the web's lets Mate's preview pane frame
@@ -300,13 +300,13 @@ const poolMonorepoPoolsYAML = `zerops:
       start: zcp-devsup run
 `
 
-// zeropsAppsMainYAML is Zerops Apps' zerops.yml on its main after the Mate's
+// sampleAppsMainYAML is Sample Apps' zerops.yml on its main after the Mate's
 // change (2026-10-27), trimmed to what the tiers read: the dev pools, web, hq
 // and box, and the Mate's three preview variants — each extending its part's
 // setup and writing the Mate's stage as the app's address from the project's
 // own subdomain variables. hq's variant also frames the app for one project's
 // Mate origins; the web's frames nothing.
-const zeropsAppsMainYAML = `zerops:
+const sampleAppsMainYAML = `zerops:
   - setup: web
     build:
       base: nodejs@24
@@ -409,7 +409,7 @@ func TestBuildGroupRecipe_PoolMonorepoPreviewVariants_StageAndProductionBuildThe
 		wantGroup map[string]string
 	}{
 		{name: "variants extending web, hq and box", body: poolMonorepoYAML + poolMonorepoPreviewVariants, wantGroup: bases},
-		{name: "Zerops Apps' variants as its main writes them", body: zeropsAppsMainYAML, wantGroup: bases},
+		{name: "Sample Apps' variants as its main writes them", body: sampleAppsMainYAML, wantGroup: bases},
 		{name: "no zerops.yaml was read", body: "", wantGroup: variants},
 		{name: "the variants extend nothing", body: poolMonorepoYAML + standalone, wantGroup: variants},
 		{name: "the setups the variants extend are not declared", body: poolMonorepoPoolsYAML + poolMonorepoPreviewVariants, wantGroup: variants},

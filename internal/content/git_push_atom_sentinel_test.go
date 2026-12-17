@@ -73,7 +73,7 @@ func TestAtomCorpus_NoForbiddenGitPushClaims(t *testing.T) {
 		// a commit — it self-heals identity/HEAD only and ships the
 		// working tree via zcli's ephemeral stash-archive. An atom
 		// claiming the default deploy path commits is the exact defect
-		// this fix corrected (Michal Saloň's field report).
+		// this fix corrected (a user's field report).
 		{
 			substr: "commits the working tree before push",
 			reason: "the default deploy path (zcli push, no strategy=git-push) never commits — it snapshots the tree ephemerally via zcli's --workspace-state=all archiver. Only git-push strategy pushes a commit, and it refuses to make one for you.",

@@ -216,7 +216,7 @@ func TestBuildCodebaseContentBrief_NoEngineEmittedShells_AfterRun17Retraction(t 
 func TestBuildCodebaseContentBrief_CarriesParentRecipePointer_WhenParentNonNil(t *testing.T) {
 	t.Parallel()
 	plan := contentPhaseTestPlan()
-	parent := &ParentRecipe{Slug: "minimal", SourceRoot: "/Users/fxck/www/zcp/recipes/minimal"}
+	parent := &ParentRecipe{Slug: "minimal", SourceRoot: "/Users/someone/www/zcp/recipes/minimal"}
 	brief, err := BuildCodebaseContentBrief(plan, plan.Codebases[0], parent, nil)
 	if err != nil {
 		t.Fatalf("BuildCodebaseContentBrief: %v", err)

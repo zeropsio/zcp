@@ -102,7 +102,7 @@ func posthogHAHardenArgs(glueURL string) map[string]any {
 			"Kafka SASL needs a separate prefix per producer mode (PRODUCER/CONSUMER/CDP/METRICS/WARPSTREAM/WAREHOUSE) or a producer hangs forever on idempotence-PID acquisition — NO failure signal",
 			"ENCRYPTION_SALT_KEYS must be exactly 32 ASCII chars (Fernet base64 math)",
 			"ioredis treats a bare hostname as localhost — the full redis:// URL is required",
-			"capture needed a SASL-patched Rust fork (fxck/posthog-capture)",
+			"capture needed a SASL-patched Rust fork (acme/posthog-capture)",
 		},
 	}
 }

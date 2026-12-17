@@ -119,7 +119,7 @@ func TestNonRunningRecovery_RunningReturnsNil(t *testing.T) {
 // destructive zerops_import override; reading the timeline first lets the agent
 // see WHY it stalled before any reset (reset stays available, gated). The
 // HasPriorDeployAttempt discriminator (any non-startWithoutCode appVersion,
-// incl. queued — Karel's 2026-05-16 reproducer) still fires; only the chosen
+// incl. queued — a maintainer's 2026-05-16 reproducer) still fires; only the chosen
 // recovery action changed from destructive-reset to diagnose-first.
 func TestNonRunningRecovery_ReadyToDeployWithQueuedBuild_PointsAtEvents(t *testing.T) {
 	t.Parallel()

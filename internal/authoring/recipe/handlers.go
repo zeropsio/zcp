@@ -2256,7 +2256,7 @@ func stitchContent(sess *Session) ([]string, error) {
 
 	// Per-codebase apps-repo shape — README + CLAUDE.md land at
 	// <cb.SourceRoot>/ alongside source, matching the reference
-	// apps-repo shape at /Users/fxck/www/laravel-showcase-app/.
+	// apps-repo shape at zerops-recipe-apps/laravel-showcase-app/.
 	// The scaffold-authored zerops.yaml already lives there; no copy.
 	// SourceRoot validation already happened upfront (M-1).
 	// Run-10-readiness §L.

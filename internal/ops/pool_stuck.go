@@ -18,7 +18,7 @@ import (
 // zcp cannot remove a failed one: the orchestrator removes only a container
 // its holder leases (DELETE /container/{id} with the lease; force takes the
 // pool's ADMIN_TOKEN, which zcp never uses, PS-6), no lease holds this one, and
-// the platform's API has no container delete of its own. Kara's run showed
+// the platform's API has no container delete of its own. A Mate's run showed
 // even the holder's own delete leave a failed container standing: zcp's
 // release removed webpool-5 with its lease, and five minutes later it was
 // still listed ACTION_FAILED. What frees a place is the person's call.

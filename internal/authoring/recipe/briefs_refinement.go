@@ -42,7 +42,7 @@ var refinementReferenceCatalog = []struct {
 // The composer assembles the brief from embedded atoms ONLY; runDir
 // is read for (a) stitched-output paths the sub-agent will Read at
 // dispatch time (the brief lists them) and (b) facts.jsonl path. No
-// /Users/fxck/www/... paths leak into the brief — pinned by
+// /Users/<name>/... paths leak into the brief — pinned by
 // TestNoFilesystemReferenceLeak_RefinementBrief.
 //
 // Run-23 F-24 — per-codebase fact filtering: facts whose `service`

@@ -36,10 +36,10 @@ func macFixture(stage, mac string, missing string) string {
 		`"mac":` + mac + `,"missing":` + missing + `}`
 }
 
-const macFixtureHost = `{"name":"Ales's Mac mini","user":"ales","address":"10.12.0.4","port":22193,` +
+const macFixtureHost = `{"name":"Sam's Mac mini","user":"sam","address":"10.0.0.4","port":22193,` +
 	`"macos":"26.5","agentDevice":"0.21.24","node":"/usr/local/bin/node"}`
 
-const macFixtureHostNoNode = `{"name":"Ales's Mac mini","user":"ales","address":"10.12.0.4","port":22193,` +
+const macFixtureHostNoNode = `{"name":"Sam's Mac mini","user":"sam","address":"10.0.0.4","port":22193,` +
 	`"macos":null,"agentDevice":null,"node":null}`
 
 // stubMac puts an executable `mac` on PATH that prints stdout, writes stderr
@@ -132,7 +132,7 @@ func TestMacPair_GuidesEachStage_FromMateStatus(t *testing.T) {
 			name:   "unreachable: wake, sign in, connect the VPN, else pair again",
 			stdout: macFixture("unreachable", macFixtureHost, "[]"),
 			rt:     mate, stage: "unreachable",
-			want: []string{"Ales's Mac mini", "awake", "logged in", macFixtureVPN, macFixturePair, again},
+			want: []string{"Sam's Mac mini", "awake", "logged in", macFixtureVPN, macFixturePair, again},
 		},
 		{
 			name:   "needs permissions: the missing ones, where to turn them on, the node path",
@@ -151,7 +151,7 @@ func TestMacPair_GuidesEachStage_FromMateStatus(t *testing.T) {
 			name:   "ready: name, macOS, how to work there and how to unpair; nothing to call again",
 			stdout: macFixture("ready", macFixtureHost, "[]"),
 			rt:     mate, stage: "ready",
-			want:    []string{"Ales's Mac mini", "26.5", "mac sync", "mac run", "mac device", "mac screenshot", "mac help", "mac unpair", macFixtureRemove},
+			want:    []string{"Sam's Mac mini", "26.5", "mac sync", "mac run", "mac device", "mac screenshot", "mac help", "mac unpair", macFixtureRemove},
 			notWant: []string{again},
 		},
 		{
@@ -162,7 +162,7 @@ func TestMacPair_GuidesEachStage_FromMateStatus(t *testing.T) {
 		},
 		{
 			name:   "unparsable output is mac failing, not a stage",
-			stdout: "Paired with Ales's Mac mini\n",
+			stdout: "Paired with Sam's Mac mini\n",
 			rt:     mate, isError: true,
 			want: []string{"mac status"},
 		},

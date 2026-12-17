@@ -13,7 +13,7 @@ import (
 func TestMapIntegrationOutput_GithubConfigured(t *testing.T) {
 	t.Parallel()
 	gh := &output.GithubIntegration{
-		RepositoryFullName: zgotypes.NewString("krls2020/myapp"),
+		RepositoryFullName: zgotypes.NewString("acme/myapp"),
 		EventType:          enum.GithubIntegrationEventTypeEnumTag,
 		BranchName:         zgotypes.StringNull{},
 		TagRegex:           zgotypes.NewStringNull("^v\\d+\\.\\d+\\.\\d+$"),
@@ -24,7 +24,7 @@ func TestMapIntegrationOutput_GithubConfigured(t *testing.T) {
 	wantStatus := IntegrationStatus{
 		State:              IntegrationConfigured,
 		Provider:           IntegrationProviderGitHub,
-		RepositoryFullName: "krls2020/myapp",
+		RepositoryFullName: "acme/myapp",
 		EventType:          IntegrationEventTag,
 		BranchName:         "",
 		TagRegex:           "^v\\d+\\.\\d+\\.\\d+$",
@@ -41,7 +41,7 @@ func TestMapIntegrationOutput_GithubConfigured(t *testing.T) {
 func TestMapIntegrationOutput_GithubBranchConfigured(t *testing.T) {
 	t.Parallel()
 	gh := &output.GithubIntegration{
-		RepositoryFullName: zgotypes.NewString("krls2020/myapp"),
+		RepositoryFullName: zgotypes.NewString("acme/myapp"),
 		EventType:          enum.GithubIntegrationEventTypeEnumBranch,
 		BranchName:         zgotypes.NewStringNull("main"),
 		TagRegex:           zgotypes.StringNull{},
@@ -68,7 +68,7 @@ func TestMapIntegrationOutput_GithubBranchConfigured(t *testing.T) {
 func TestMapIntegrationOutput_GitlabConfigured(t *testing.T) {
 	t.Parallel()
 	gl := &output.GitlabIntegration{
-		RepositoryFullName: zgotypes.NewString("krls2020/myapp"),
+		RepositoryFullName: zgotypes.NewString("acme/myapp"),
 		EventType:          enum.GitlabIntegrationEventTypeEnumTag,
 		BranchName:         zgotypes.StringNull{},
 		TagRegex:           zgotypes.NewStringNull("^v\\d+\\.\\d+\\.\\d+$"),
@@ -82,7 +82,7 @@ func TestMapIntegrationOutput_GitlabConfigured(t *testing.T) {
 	if got.State != IntegrationConfigured {
 		t.Errorf("state: got %q want %q", got.State, IntegrationConfigured)
 	}
-	if got.RepositoryFullName != "krls2020/myapp" {
+	if got.RepositoryFullName != "acme/myapp" {
 		t.Errorf("repositoryFullName: got %q", got.RepositoryFullName)
 	}
 }

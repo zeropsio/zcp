@@ -43,7 +43,7 @@ func httpPorts(from, to int) []platform.Port {
 // maxContainers), and a per-port subdomain routes only to a port the pool
 // declares with httpSupport. So raising the maximum of a pool zcp leases from
 // past the block of HTTP ports it declares would give the new containers a
-// preview that answers 502 (Kara's run, 2026-10-25: hqpool declared 3001-3003,
+// preview that answers 502 (a Mate's run, 2026-10-25: hqpool declared 3001-3003,
 // was raised to 4, and container 4's preview on 3004 answered 502). Such a
 // raise is refused before anything is sent, naming the ports to declare, the
 // deploy that opens them, and that a raise is the person's call. A raise
@@ -160,7 +160,7 @@ func TestScale_PoolRaise_PastThePreviewPorts_Refused(t *testing.T) {
 // full pool's refusal offers raising its maxContainers while it is below the
 // ceiling; that offer says a raise is an infrastructure change to agree with
 // the person first, and that each new container needs its preview port in
-// the pool's run.ports (Kara's run, 2026-10-25: a helper raised a full pool
+// the pool's run.ports (a Mate's run, 2026-10-25: a helper raised a full pool
 // unasked, past its preview ports).
 func TestLeaseAcquire_FullPool_RaiseOfferIsThePersonsCallAndNeedsPreviewPorts(t *testing.T) {
 	t.Parallel()
@@ -187,7 +187,7 @@ func TestLeaseAcquire_FullPool_RaiseOfferIsThePersonsCallAndNeedsPreviewPorts(t 
 
 // TestScale_PoolPastThePreviewPorts_NonRaiseScalesAndSaysSo: a pool can be
 // past its preview ports already — raised before the raise was checked, or
-// outside zcp (Kara's hqpool: maxContainers 4 over ports 3001-3003, and a
+// outside zcp (a Mate's hqpool: maxContainers 4 over ports 3001-3003, and a
 // lease in container 4 had no preview with nothing saying why). A scale of it
 // that does not raise the maximum — the same maximum again, a lowering that
 // stays past the ports, a scale that leaves the maximum alone — is no raise

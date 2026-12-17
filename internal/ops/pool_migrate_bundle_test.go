@@ -654,7 +654,7 @@ func bundleConflictedRepo(t *testing.T) string {
 // TestPoolMigrateBundle_FailingTreeStep_NamesTheStepAndGitsStderr: a tree the
 // bundle or the fingerprint cannot read is reported with the step that failed
 // and what git said on stderr — never a bare "tree /var/www" that sends the
-// agent digging through the zcp binary for the script (Zerops Apps,
+// agent digging through the zcp binary for the script (Sample Apps,
 // 2026-10-27).
 func TestPoolMigrateBundle_FailingTreeStep_NamesTheStepAndGitsStderr(t *testing.T) {
 	t.Parallel()

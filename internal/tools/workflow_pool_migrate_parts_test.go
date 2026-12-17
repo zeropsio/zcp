@@ -374,7 +374,7 @@ func TestPoolMigrateEnv_MultiPart_WritesOnlyTheNamedPartsPool(t *testing.T) {
 
 // TestPoolMigrateEnv_MultiPart_NoPartNamed_CopiesEveryPartsEnv: pool-env
 // without pool gives every part's settled pool the dev's env in one call —
-// Zerops Apps made six pool-env calls back to back, one per part and again
+// Sample Apps made six pool-env calls back to back, one per part and again
 // (2026-10-27) — and the answer lists each part past its env step.
 func TestPoolMigrateEnv_MultiPart_NoPartNamed_CopiesEveryPartsEnv(t *testing.T) {
 	t.Parallel()

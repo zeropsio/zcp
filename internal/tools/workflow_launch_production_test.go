@@ -275,7 +275,7 @@ func TestHandleLaunchProduction_EmptyProjectIDReturnsError(t *testing.T) {
 // distinction is presentational — stage is the validated headline,
 // dev is the build key. Pre-F13 the handler rejected stage-half with
 // a scope-stage-half-not-promotable blocker, forcing the agent to
-// re-call with the dev-half. Karel pushback: stage is the natural
+// re-call with the dev-half. A maintainer's pushback: stage is the natural
 // promotion-source mental model; accept it.
 func TestHandleLaunchProduction_StageHalfTarget_NormalizedToDevHalf(t *testing.T) {
 	ctx := context.Background()

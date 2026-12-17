@@ -1,7 +1,7 @@
 # The Small Production tier. Production: every runtime replicated, every managed
 # service highly available, dedicated CPU.
 #
-# zcp wrote this file from the Mate "Noola - Odin". It is the group's now: a
+# zcp wrote this file from the Mate "Relay - Vega". It is the group's now: a
 # person may edit it. zcp adds only a whole tier the group repo lacks; into a
 # tier it already carries, zcp proposes only a service's scale (group-recipe
 # scaling=<hostname>), a managed service added to the Mate's project or a part's
@@ -19,10 +19,10 @@
 # proposes it anew when that Mate's project changes shape — a part added or
 # removed, a dev pool, a runtime's type; an edit of any line makes the file the
 # group's alone.
-# zcp-recipe: p-odin sha256=e02a4c189112b0c8d057fb406851f31f9272c9d1309268c412bc6b8a500707b9
+# zcp-recipe: p-vega sha256=49b3ebdddfda81669424a1c2ac03a911555f822d6b1d9b50d2a404efd64745e0
 
 project:
-  name: noola production
+  name: relay production
   corePackage: LIGHT
   vault:
     API_INTERNAL_URL: http://api:3000
@@ -44,7 +44,7 @@ services:
     type: ubuntu/nodejs@24
     priority: 1
     zeropsSetup: apiprod
-    buildFromGit: https://hq.example.com/git/org-1/app-2/noola
+    buildFromGit: https://hq.example.com/git/org-1/app-2/relay
     enableSubdomainAccess: true
     minContainers: 2
     maxContainers: 2
@@ -61,7 +61,7 @@ services:
     type: alpine/elixir@1.16.3
     priority: 1
     zeropsSetup: edgeprod
-    buildFromGit: https://hq.example.com/git/org-1/app-2/noola
+    buildFromGit: https://hq.example.com/git/org-1/app-2/relay
     enableSubdomainAccess: true
     minContainers: 2
     maxContainers: 2
@@ -78,7 +78,7 @@ services:
     type: nodejs@24
     priority: 1
     zeropsSetup: geoprod
-    buildFromGit: https://hq.example.com/git/org-1/app-2/noola
+    buildFromGit: https://hq.example.com/git/org-1/app-2/relay
     minContainers: 2
     verticalAutoscaling:
       cpuMode: DEDICATED
@@ -87,7 +87,7 @@ services:
     type: alpine/static@1.0
     priority: 1
     zeropsSetup: siteprod
-    buildFromGit: https://hq.example.com/git/org-1/app-2/noola
+    buildFromGit: https://hq.example.com/git/org-1/app-2/relay
     enableSubdomainAccess: true
     minContainers: 2
     maxContainers: 2
@@ -104,7 +104,7 @@ services:
     type: alpine/static@1.0
     priority: 1
     zeropsSetup: webprod
-    buildFromGit: https://hq.example.com/git/org-1/app-2/noola
+    buildFromGit: https://hq.example.com/git/org-1/app-2/relay
     enableSubdomainAccess: true
     minContainers: 2
     maxContainers: 2

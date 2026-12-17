@@ -228,7 +228,7 @@ func Discover(
 		// Implementation: scan user-visible slice once; lookup misses
 		// or system-category hits both fall to the same ErrServiceNotFound
 		// branch. This avoids leaking system hostnames via the suggestion
-		// list (Karel's live verification 2026-05-27 caught the leak
+		// list (a maintainer's live verification 2026-05-27 caught the leak
 		// when `Discover service="<nonexistent>"` returned a list
 		// containing buildappdev*, core, etc.).
 		visible := filterUserVisible(services)

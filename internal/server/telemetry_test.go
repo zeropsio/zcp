@@ -397,7 +397,7 @@ func TestObserve_Telemetry_SecretAndPathArgsNeverLeak(t *testing.T) {
 	s := newTestServer(t, rec)
 
 	secret := "sk-live-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
-	path := "/Users/karel/.ssh/id_rsa"
+	path := "/Users/someone/.ssh/id_rsa"
 	req := callToolReq(t, "zerops_deploy", map[string]string{
 		"action":      "deploy",
 		"gitToken":    secret,

@@ -2,7 +2,7 @@
 
 // UI-drive harness for the Managed Data Console — drives the REAL assembled UI
 // (code-server -> VS Code workbench -> nested webview iframes -> the console SPA)
-// with puppeteer-core against Karel's live dev container. Prior unit/jsdom/HTTP
+// with puppeteer-core against a maintainer's live dev container. Prior unit/jsdom/HTTP
 // testing exercised the SPA's logic and the server's routes separately; it never
 // caught bugs that only exist in the assembled whole (nested webview bridging,
 // the native confirm-modal round trip, a sidebar re-browse rebinding the broker).

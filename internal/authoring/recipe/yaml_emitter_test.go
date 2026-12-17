@@ -300,8 +300,8 @@ func TestEmitDeliverableYAML_GlueRepoOverride(t *testing.T) {
 	// Use a non-RecipeAppRepoBase host so the "hardcoded form absent" assertion
 	// is meaningful (the real curated glue org coincidentally shares the base
 	// prefix; a distinct host keeps the negative assertion honest).
-	const glue = "https://github.com/fxck/recipe-posthog.git"
-	const canonical = "https://github.com/fxck/recipe-posthog"
+	const glue = "https://github.com/acme/recipe-posthog.git"
+	const canonical = "https://github.com/acme/recipe-posthog"
 
 	t.Run("set — runtime + utility both emit the canonicalized override", func(t *testing.T) {
 		t.Parallel()

@@ -71,7 +71,7 @@ func listReposOverHTTP(base string) func(ctx context.Context, token string) ([]e
 }
 
 func repoEntry(name, pushedAt string) map[string]any {
-	return map[string]any{"name": name, "pushed_at": pushedAt, "owner": map[string]any{"login": "krls2020"}}
+	return map[string]any{"name": name, "pushed_at": pushedAt, "owner": map[string]any{"login": "acme"}}
 }
 
 // TestRepoGC_ClassifiesByPrefixAndAge is table-driven over RepoGC's two
@@ -101,7 +101,7 @@ func TestRepoGC_ClassifiesByPrefixAndAge(t *testing.T) {
 			repos: []map[string]any{
 				repoEntry("zcp-farm-run1", "2026-09-01T00:00:00Z"),
 			},
-			want: []RepoGCCandidate{{Owner: "krls2020", Name: "zcp-farm-run1"}},
+			want: []RepoGCCandidate{{Owner: "acme", Name: "zcp-farm-run1"}},
 		},
 		{
 			name: "too recent under --older-than is exempt",
@@ -109,7 +109,7 @@ func TestRepoGC_ClassifiesByPrefixAndAge(t *testing.T) {
 				repoEntry("zcp-farm-run2", "2026-09-15T11:00:00Z"),
 			},
 			olderThan: 24 * time.Hour,
-			want:      []RepoGCCandidate{{Owner: "krls2020", Name: "zcp-farm-run2", Exempt: "too recent"}},
+			want:      []RepoGCCandidate{{Owner: "acme", Name: "zcp-farm-run2", Exempt: "too recent"}},
 		},
 		{
 			name: "old enough under --older-than is an eligible candidate",
@@ -117,7 +117,7 @@ func TestRepoGC_ClassifiesByPrefixAndAge(t *testing.T) {
 				repoEntry("zcp-farm-run3", "2026-09-01T00:00:00Z"),
 			},
 			olderThan: 24 * time.Hour,
-			want:      []RepoGCCandidate{{Owner: "krls2020", Name: "zcp-farm-run3"}},
+			want:      []RepoGCCandidate{{Owner: "acme", Name: "zcp-farm-run3"}},
 		},
 		{
 			name: "unparseable pushed_at under --older-than is exempt, never treated as old",
@@ -125,7 +125,7 @@ func TestRepoGC_ClassifiesByPrefixAndAge(t *testing.T) {
 				repoEntry("zcp-farm-run4", "not-a-timestamp"),
 			},
 			olderThan: 24 * time.Hour,
-			want:      []RepoGCCandidate{{Owner: "krls2020", Name: "zcp-farm-run4", Exempt: "unknown finish time"}},
+			want:      []RepoGCCandidate{{Owner: "acme", Name: "zcp-farm-run4", Exempt: "unknown finish time"}},
 		},
 		{
 			name:  "empty account",
@@ -182,9 +182,9 @@ func TestRepoGC_EmptyToken_NoOp(t *testing.T) {
 func TestRepoGCApply_DeletesOnlyNonExempt(t *testing.T) {
 	t.Parallel()
 	candidates := []RepoGCCandidate{
-		{Owner: "krls2020", Name: "zcp-farm-run1"},
-		{Owner: "krls2020", Name: "zcp-farm-run2", Exempt: "too recent"},
-		{Owner: "krls2020", Name: "zcp-farm-run3"},
+		{Owner: "acme", Name: "zcp-farm-run1"},
+		{Owner: "acme", Name: "zcp-farm-run2", Exempt: "too recent"},
+		{Owner: "acme", Name: "zcp-farm-run3"},
 	}
 
 	var deleted []string
@@ -200,7 +200,7 @@ func TestRepoGCApply_DeletesOnlyNonExempt(t *testing.T) {
 	if len(errs) != 0 {
 		t.Fatalf("RepoGCApply errs = %v, want none", errs)
 	}
-	want := []string{"krls2020/zcp-farm-run1", "krls2020/zcp-farm-run3"}
+	want := []string{"acme/zcp-farm-run1", "acme/zcp-farm-run3"}
 	if len(deleted) != len(want) {
 		t.Fatalf("deleted = %v, want %v", deleted, want)
 	}
@@ -217,8 +217,8 @@ func TestRepoGCApply_DeletesOnlyNonExempt(t *testing.T) {
 func TestRepoGCApply_DeleteFailure_ReportedPerCandidate(t *testing.T) {
 	t.Parallel()
 	candidates := []RepoGCCandidate{
-		{Owner: "krls2020", Name: "zcp-farm-fails"},
-		{Owner: "krls2020", Name: "zcp-farm-ok"},
+		{Owner: "acme", Name: "zcp-farm-fails"},
+		{Owner: "acme", Name: "zcp-farm-ok"},
 	}
 	var attempted []string
 	deleteRepo := func(_ context.Context, owner, name, _ string) error {

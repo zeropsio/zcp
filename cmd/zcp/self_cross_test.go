@@ -23,7 +23,7 @@ func fakeSelfCross(mateContainer, crossed, today bool, carried, start error) (se
 	}, l
 }
 
-// R-ID: Karel 12-14, lead 12-14 (an uncrossed Mate crosses itself on today's updater's first tick of the cut zcp, no operator)
+// R-ID: maintainer 12-14, lead 12-14 (an uncrossed Mate crosses itself on today's updater's first tick of the cut zcp, no operator)
 // witness: cmd/zcp/update_cross.go | 	if err := d.start(); err != nil { → 	if err := error(nil); err != nil {
 func TestSelfCross_LcrossTick_StartsTheCrossing(t *testing.T) {
 	t.Parallel()
@@ -34,7 +34,7 @@ func TestSelfCross_LcrossTick_StartsTheCrossing(t *testing.T) {
 	}
 }
 
-// R-ID: Karel 12-14 (a zcp without loader files that verify starts nothing and names the operator's crossing)
+// R-ID: maintainer 12-14 (a zcp without loader files that verify starts nothing and names the operator's crossing)
 // witness: cmd/zcp/update_cross.go | 	if err := d.carried(); err != nil { → 	if err := error(nil); err != nil {
 func TestSelfCross_LcrossCarried_StartsNothing(t *testing.T) {
 	t.Parallel()
@@ -45,7 +45,7 @@ func TestSelfCross_LcrossCarried_StartsNothing(t *testing.T) {
 	}
 }
 
-// R-ID: Karel 12-14 (a container with no committed zcp of today's updater is no crossing's: the import has nothing to carry)
+// R-ID: maintainer 12-14 (a container with no committed zcp of today's updater is no crossing's: the import has nothing to carry)
 // witness: cmd/zcp/update_cross.go | 	if !d.today() { → 	if false {
 func TestSelfCross_LcrossNoLastGood_StartsNothing(t *testing.T) {
 	t.Parallel()
@@ -55,7 +55,7 @@ func TestSelfCross_LcrossNoLastGood_StartsNothing(t *testing.T) {
 	}
 }
 
-// R-ID: Karel 12-14 (a crossed container or one without a Mate is left alone, quietly)
+// R-ID: maintainer 12-14 (a crossed container or one without a Mate is left alone, quietly)
 // witness: cmd/zcp/update_cross.go | 	if !d.mateContainer() || d.crossed() { → 	if !d.mateContainer() {
 func TestSelfCross_LcrossCrossed_Quiet(t *testing.T) {
 	t.Parallel()
@@ -68,7 +68,7 @@ func TestSelfCross_LcrossCrossed_Quiet(t *testing.T) {
 	}
 }
 
-// R-ID: Karel 12-14 (a crossing that does not start is reported and retried by the next verb)
+// R-ID: maintainer 12-14 (a crossing that does not start is reported and retried by the next verb)
 // witness: cmd/zcp/update_cross.go | 		fmt.Fprintf(stderr, "%s: crossing to the release loader did not start: %v; the next tick tries again\n", verb, err) → 		_ = err
 func TestSelfCross_LcrossStartFails_Reported(t *testing.T) {
 	t.Parallel()

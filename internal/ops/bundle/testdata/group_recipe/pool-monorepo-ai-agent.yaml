@@ -1,7 +1,7 @@
 # The AI Agent tier. The project a Zerops Mate works in: every part as its dev
 # pool or dev service and its stage, with the services they share.
 #
-# zcp wrote this file from the Mate "Zerops Apps - Jago". It is the group's now:
+# zcp wrote this file from the Mate "Sample Apps - Juno". It is the group's now:
 # a person may edit it. zcp adds only a whole tier the group repo lacks; into a
 # tier it already carries, zcp proposes only a service's scale (group-recipe
 # scaling=<hostname>), a managed service added to the Mate's project or a part's
@@ -19,10 +19,10 @@
 # proposes it anew when that Mate's project changes shape — a part added or
 # removed, a dev pool, a runtime's type; an edit of any line makes the file the
 # group's alone.
-# zcp-recipe: p-jago sha256=97beaeb9fd11186ecd1b7e6cfd5be8d37089a4d46728f9ca74fbf382f54ad158
+# zcp-recipe: p-juno sha256=f61ad2b11301b0e06c578a5068cde82390828fe1b8310cc63d6e666c3b304f7b
 
 project:
-  name: Zerops Apps - Jago
+  name: Sample Apps - Juno
   corePackage: LIGHT
 
 services:

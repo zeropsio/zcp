@@ -28,7 +28,7 @@
 // Run:
 //
 //	export ZCP_E2E_GIT_DELIVERY_SERVICE=weather
-//	export ZCP_E2E_GIT_DELIVERY_REMOTE=https://github.com/krls2020/xy3
+//	export ZCP_E2E_GIT_DELIVERY_REMOTE=https://github.com/<owner>/<repo>
 //	go test ./e2e/ -tags e2e -count=1 -v -run TestE2E_GitDeliveryPrimitives -timeout 180s
 package e2e_test
 

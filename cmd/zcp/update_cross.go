@@ -100,7 +100,7 @@ func uncrossedHere(verb string, d selfCrossDeps, stderr io.Writer) bool {
 }
 
 // selfCross crosses an uncrossed Mate container from today's updater's own tick, `zcp update run` in
-// zcp-update.service, the one verb that starts a crossing (Karel 12-14, lead 12-14): this zcp has no
+// zcp-update.service, the one verb that starts a crossing (maintainer 12-14, lead 12-14): this zcp has no
 // in-place updater, and a tick runs beside no run of today's updater, since systemd runs one of that
 // service at a time. It starts the operator's crossing (`zcp cross-loader run`) in its transient unit and
 // does not wait for it. A crossing refused before install leaves today's server serving and its timer

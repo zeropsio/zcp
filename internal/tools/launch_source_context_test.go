@@ -320,7 +320,7 @@ func TestGatherLaunchSourceContext_SimpleAndDevModesUnaffected(t *testing.T) {
 // the F13 acceptance path: stage-half hostname normalizes to the
 // canonical dev-half (ServiceMeta primary key) so downstream meta
 // lookup and bundle composition use the consistent key. Pre-F13 this
-// resolver fired a scope-prompt blocker instead — Karel pushback
+// resolver fired a scope-prompt blocker instead — a maintainer's pushback
 // flipped the model to accept both halves.
 func TestNormalizeTargetServiceForLaunch_StageInputCollapsesToDev(t *testing.T) {
 	t.Parallel()

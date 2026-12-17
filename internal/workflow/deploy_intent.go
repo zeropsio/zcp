@@ -388,7 +388,7 @@ func setupOrDefault(canonical, fallback string) string {
 // push can coexist with auto-self-deploy close") — that cell was the
 // bug factory: ZCP self-deploys minted never-pushed `deploy` commits, so
 // the repo permanently trailed the container and head-not-pushed was the
-// EXPECTED launch state (Karel-confirmed 2026-06-10). CloseDeployMode is
+// EXPECTED launch state (maintainer-confirmed 2026-06-10). CloseDeployMode is
 // reduced to done-ness ownership; the legacy git-push value folds into
 // auto at meta parse (foldLegacyCloseMode).
 //

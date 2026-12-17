@@ -168,7 +168,7 @@ func TestMigrateAtMateStart_HCOldLease_DescribesAndBuilds(t *testing.T) {
 	}
 }
 
-// TestResolveChange_PairsSharingARepositoryAreOne: the Kara refusal — four
+// TestResolveChange_PairsSharingARepositoryAreOne: the live refusal — four
 // pairs wired to one repository are one repository, so a call naming none of
 // them is that repository's; pairs of two repositories still need service=,
 // unless the branch named is leased in only one of them.

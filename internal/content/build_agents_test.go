@@ -488,7 +488,7 @@ func TestBuildAgentsMD_GuidedGate(t *testing.T) {
 }
 
 // TestBuildAgentsMD_AuthoringExcludesGuided — the mutual-exclusion pin
-// (Karel, hard): when Authoring is on, the guided block must be ABSENT
+// (maintainer, hard): when Authoring is on, the guided block must be ABSENT
 // even if guided is also requested; the authoring block stays present.
 // docs/spec-guided-mode.md §4 (G2).
 func TestBuildAgentsMD_AuthoringExcludesGuided(t *testing.T) {
@@ -974,7 +974,7 @@ func TestBuildAgentsMD_Container_PagesAreAMates(t *testing.T) {
 
 // TestBuildAgentsMD_Container_LiveFactsReadAgain pins that a Mate's agent
 // reads live facts again instead of repeating them from earlier turns. Its
-// conversation outlives restarts and updates: on 0.15.34 Milo wrote "Version
+// conversation outlives restarts and updates: on 0.15.34 a Mate wrote "Version
 // 0.15.30. Version 0.15.31 is available" into a page, the answer of a
 // `zcp mate status` it ran four hours and four updates earlier (2026-10-10).
 func TestBuildAgentsMD_Container_LiveFactsReadAgain(t *testing.T) {
@@ -1004,7 +1004,7 @@ func TestBuildAgentsMD_Container_LiveFactsReadAgain(t *testing.T) {
 
 // TestBuildAgentsMD_Container_MacIsReachedThroughMac pins that a Mate's agent
 // reaches the person's paired Mac through `mac`, starting from its status. On
-// 2026-10-12 the owner paired a MacBook with Milo and asked "can you create a
+// 2026-10-12 the owner paired a MacBook with a Mate and asked "can you create a
 // macos app real quick? mac is connected"; the agent searched for computer-use
 // tools, loaded a computer-use skill and answered that it could not reach the
 // Mac, without running `mac`. Its next try launched the app through `mac run`:

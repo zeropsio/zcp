@@ -431,7 +431,7 @@ func TestValidateBootstrapTargets_SharedResolution_Success(t *testing.T) {
 }
 
 // TestValidateBootstrapTargets_SharedResolution_AdoptOnly_Success pins
-// Karel's Laravel-showcase scenario: 4 adopt targets share live managed
+// A maintainer's Laravel-showcase scenario: 4 adopt targets share live managed
 // deps (db / redis / search / storage). Every target is IsExisting=true
 // so no CREATE exists to anchor SHARED. Pre-fix the validator rejected
 // every workerstage SHARED dep with "SHARED resolution requires another

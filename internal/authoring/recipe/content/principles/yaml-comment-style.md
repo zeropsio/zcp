@@ -44,7 +44,7 @@ hash).
 **Wrap, do NOT stuff.** A 500-char line of prose with no breaks is
 not a "block" — it's a single line that happens to start with `#`.
 Goldens never do this. Look at any block in
-`/Users/fxck/www/laravel-showcase-app/zerops.yaml` — every line
+`zerops-recipe-apps/laravel-showcase-app/zerops.yaml` — every line
 ends well before 70 chars.
 
 **One causal word per block is enough.** The first paragraph
@@ -116,7 +116,7 @@ field-adjacent rationale. Wrap to ~65 chars per line.
 
 ## When in doubt — read the goldens
 
-`/Users/fxck/www/laravel-showcase-app/zerops.yaml` and
-`/Users/fxck/www/laravel-jetstream-app/zerops.yaml` are the two
+`zerops-recipe-apps/laravel-showcase-app/zerops.yaml` and
+`zerops-recipe-apps/laravel-jetstream-app/zerops.yaml` are the two
 reference shapes. Every block in those yamls is a multi-line
 paragraph wrapping at ~65 chars. Match that.

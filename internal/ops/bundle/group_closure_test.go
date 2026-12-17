@@ -94,7 +94,7 @@ func TestBuildGroupRecipe_TierClosure_ReadOfAServiceTheTierLacks_Fails(t *testin
 }
 
 // A recipe whose runtimes read only what their tiers carry composes as
-// before: Noola's runner and the data, broker and Box it reads; a project
+// before: Relay's runner and the data, broker and Box it reads; a project
 // variable, or a name no service of the Mate's project has — a group
 // environment's own runtime among them; a public address; a bare word; and
 // a dev setup reading what only the AI Agent tier carries, which carries it.
@@ -106,7 +106,7 @@ func TestBuildGroupRecipe_TierClosure_EveryReadCarried_Composes(t *testing.T) {
 		dev, prod setupVars
 	}{
 		{
-			name: "Noola's runner: the broker and the Box",
+			name: "Relay's runner: the broker and the Box",
 			dev:  setupVars{name: "runnerdev", vars: boxReads},
 			prod: setupVars{name: "runnerprod", vars: boxReads},
 		},

@@ -759,7 +759,7 @@ func TestRun_GitRepoReset_MissingPAT_BlocksPreparation_AgentNeverSpawned(t *test
 		"printf '%s\\n' '{\"type\":\"assistant\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Done.\"}]}}'\n" +
 		"printf '%s\\n' '{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"session_id\":\"offline-probe\",\"result\":\"Done.\"}'\n"
 	h.writeClaudeScript(t, script)
-	const repoURL = "https://github.com/krls2020/eval2"
+	const repoURL = "https://github.com/acme/eval2"
 	scenario := "---\n" +
 		"id: git-repo-reset-missing-pat-no-spawn\n" +
 		"seed: empty\n" +
@@ -807,7 +807,7 @@ func TestRun_GitRepoReset_RequiredMode_ResetsBeforeSeedAndAfterRun(t *testing.T)
 		"printf '%s\\n' '{\"type\":\"assistant\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Done.\"}]}}'\n" +
 		"printf '%s\\n' '{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"session_id\":\"offline-probe\",\"result\":\"Done.\"}'\n"
 	h.writeClaudeScript(t, script)
-	const repoURL = "https://github.com/krls2020/eval2"
+	const repoURL = "https://github.com/acme/eval2"
 	scenario := "---\n" +
 		"id: git-repo-reset-required-mode\n" +
 		"seed: empty\n" +
@@ -870,7 +870,7 @@ func TestRun_GitRepoCreate_MissingPAT_BlocksPreparation_AgentNeverSpawned(t *tes
 	scenario := "---\n" +
 		"id: git-repo-create-missing-pat-no-spawn\n" +
 		"seed: empty\n" +
-		"gitRepoCreate: krls2020\n" +
+		"gitRepoCreate: acme\n" +
 		"retrospective:\n" +
 		"  promptStyle: briefing-future-agent\n" +
 		"---\n" +
@@ -883,7 +883,7 @@ func TestRun_GitRepoCreate_MissingPAT_BlocksPreparation_AgentNeverSpawned(t *tes
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	wantMsg := "mismatch: git repo create krls2020/zcp-farm-suite: " + GitHubAdminPATEnvVar + " not set in this process's environment"
+	wantMsg := "mismatch: git repo create acme/zcp-farm-suite: " + GitHubAdminPATEnvVar + " not set in this process's environment"
 	if result.Preparation != wantMsg {
 		t.Errorf("Preparation = %q, want %q", result.Preparation, wantMsg)
 	}
@@ -918,7 +918,7 @@ func TestRun_GitRepoCreate_RequiredMode_CreatesBeforeSeedDeletesAfterAndSubstitu
 	scenario := "---\n" +
 		"id: git-repo-create-required-mode\n" +
 		"seed: empty\n" +
-		"gitRepoCreate: krls2020\n" +
+		"gitRepoCreate: acme\n" +
 		"retrospective:\n" +
 		"  promptStyle: briefing-future-agent\n" +
 		"verification:\n" +
@@ -953,7 +953,7 @@ func TestRun_GitRepoCreate_RequiredMode_CreatesBeforeSeedDeletesAfterAndSubstitu
 	if result.Preparation != "" || result.Error != "" {
 		t.Fatalf("Preparation = %q, Error = %q, want a clean run", result.Preparation, result.Error)
 	}
-	wantFullName := "krls2020/zcp-farm-suite-empty-remote"
+	wantFullName := "acme/zcp-farm-suite-empty-remote"
 	if len(created) != 1 || created[0] != wantFullName {
 		t.Fatalf("git repo creates = %v, want exactly one %q (before seed)", created, wantFullName)
 	}

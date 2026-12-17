@@ -112,7 +112,7 @@ func AssembleEnvREADME(plan *Plan, tierIndex int) (string, []string, error) {
 // Integration-guide item #1 is engine-generated: a fenced yaml block
 // containing the committed `<cb.SourceRoot>/zerops.yaml` verbatim, with
 // inline comments preserved. Matches the reference apps-repo at
-// `/Users/fxck/www/laravel-showcase-app/README.md` where the IG opens
+// `zerops-recipe-apps/laravel-showcase-app/README.md` where the IG opens
 // with the full yaml. Fragment-authored items start at #2; the missing-
 // fragment gate still reports when the sub-agent didn't author them.
 // Run-10-readiness §M.

@@ -259,7 +259,7 @@ func TestBuildLaunchBundle_RuntimeCPUModeDedicated(t *testing.T) {
 func TestBuildLaunchBundle_TagsIncludeProdMarkers(t *testing.T) {
 	t.Parallel()
 	inputs := minimalLaunchInputs()
-	inputs.AdditionalTags = []string{"team:platform", "owner:karel"}
+	inputs.AdditionalTags = []string{"team:platform", "owner:ops"}
 	cls := classifyAllPlain(inputs.ProjectEnvs)
 
 	bundle, err := ops.BuildLaunchBundle(inputs, cls)
@@ -280,7 +280,7 @@ func TestBuildLaunchBundle_TagsIncludeProdMarkers(t *testing.T) {
 		"source-project:source123",
 		"managed-by:zcp-launch",
 		"team:platform",
-		"owner:karel",
+		"owner:ops",
 	}
 	if len(tagsRaw) != len(wantTags) {
 		t.Fatalf("tag count: got %d want %d (got %v)", len(tagsRaw), len(wantTags), tagsRaw)

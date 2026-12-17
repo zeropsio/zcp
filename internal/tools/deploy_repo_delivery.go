@@ -13,13 +13,13 @@ import (
 )
 
 // repoDeliveryRedirect enforces the L1 terminal-act rule
-// (spec-git-delivery-target §2, Karel-confirmed 2026-06-10): once a pair's
+// (spec-git-delivery-target §2, maintainer-confirmed 2026-06-10): once a pair's
 // GitPushState is configured AND the first deploy has landed, the repo is
 // the source of truth and development DELIVERS VIA PUSH — a direct ZCP
 // deploy would mint container state the repo never sees (the never-pushed
 // `deploy` commit class that made head-not-pushed the expected launch
 // state). The dev self-redeploy existed for PERSISTENCE; once code
-// persists in git, the baking is unnecessary (Karel's rationale, spec
+// persists in git, the baking is unnecessary (a maintainer's rationale, spec
 // §1.1).
 //
 // Returns nil (proceed) when: the call already delivers via push, the

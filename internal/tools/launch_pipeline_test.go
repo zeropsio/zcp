@@ -23,11 +23,11 @@ func TestDeriveRepositoryFullName_TableDriven(t *testing.T) {
 		in   string
 		want string
 	}{
-		{"https-github", "https://github.com/krls2020/myapp", "krls2020/myapp"},
-		{"https-github-dotgit", "https://github.com/krls2020/myapp.git", "krls2020/myapp"},
+		{"https-github", "https://github.com/acme/myapp", "acme/myapp"},
+		{"https-github-dotgit", "https://github.com/acme/myapp.git", "acme/myapp"},
 		{"https-gitlab", "https://gitlab.com/group/proj", "group/proj"},
-		{"ssh-github", "git@github.com:krls2020/myapp.git", "krls2020/myapp"},
-		{"ssh-no-dotgit", "git@github.com:krls2020/myapp", "krls2020/myapp"},
+		{"ssh-github", "git@github.com:acme/myapp.git", "acme/myapp"},
+		{"ssh-no-dotgit", "git@github.com:acme/myapp", "acme/myapp"},
 		{"empty", "", ""},
 		{"weird", "not-a-url", "not-a-url"},
 	}
@@ -65,14 +65,14 @@ func TestPipelineRecommendation_DefaultsAndOverride(t *testing.T) {
 	t.Parallel()
 	t.Run("default-regex", func(t *testing.T) {
 		t.Parallel()
-		rec := pipelineRecommendation("https://github.com/krls2020/myapp", "", "prod")
+		rec := pipelineRecommendation("https://github.com/acme/myapp", "", "prod")
 		if rec == nil {
 			t.Fatal("expected non-nil recommendation")
 		}
 		if rec.TagRegex != defaultPipelineTagRegex {
 			t.Errorf("TagRegex: got %q want %q", rec.TagRegex, defaultPipelineTagRegex)
 		}
-		if rec.RepositoryFullName != "krls2020/myapp" {
+		if rec.RepositoryFullName != "acme/myapp" {
 			t.Errorf("RepositoryFullName: got %q", rec.RepositoryFullName)
 		}
 		if rec.EventType != defaultPipelineEventType {
@@ -84,14 +84,14 @@ func TestPipelineRecommendation_DefaultsAndOverride(t *testing.T) {
 	})
 	t.Run("explicit-non-prod-setup-name", func(t *testing.T) {
 		t.Parallel()
-		rec := pipelineRecommendation("https://github.com/krls2020/myapp", "", "release-train")
+		rec := pipelineRecommendation("https://github.com/acme/myapp", "", "release-train")
 		if rec == nil || rec.ZeropsYamlSetup != "release-train" {
 			t.Errorf("non-conventional setup name should pass through; got %+v", rec)
 		}
 	})
 	t.Run("override-regex", func(t *testing.T) {
 		t.Parallel()
-		rec := pipelineRecommendation("https://github.com/krls2020/myapp", "^release-.*$", "prod")
+		rec := pipelineRecommendation("https://github.com/acme/myapp", "^release-.*$", "prod")
 		if rec.TagRegex != "^release-.*$" {
 			t.Errorf("TagRegex: got %q want override", rec.TagRegex)
 		}
@@ -104,7 +104,7 @@ func TestPipelineRecommendation_DefaultsAndOverride(t *testing.T) {
 	})
 	t.Run("empty-zeropsYamlSetup-blocks-recommendation", func(t *testing.T) {
 		t.Parallel()
-		if pipelineRecommendation("https://github.com/krls2020/myapp", "", "") != nil {
+		if pipelineRecommendation("https://github.com/acme/myapp", "", "") != nil {
 			t.Error("expected nil when zeropsYamlSetup is empty — no \"prod\" default")
 		}
 	})
@@ -113,7 +113,7 @@ func TestPipelineRecommendation_DefaultsAndOverride(t *testing.T) {
 // prodRuntime is a one-runtime Runtimes slice for the common single-
 // runtime test case (prod hostname "app").
 func prodRuntime(setup string) []launchRuntimeProd {
-	return []launchRuntimeProd{{ProdHostname: "app", RepoURL: "https://github.com/krls2020/myapp", SetupName: setup}}
+	return []launchRuntimeProd{{ProdHostname: "app", RepoURL: "https://github.com/acme/myapp", SetupName: setup}}
 }
 
 // TestExecuteLaunchPipelineCheck_NoPutCallsByZCP pins P-LP-7: the
@@ -151,7 +151,7 @@ func TestExecuteLaunchPipelineCheck_SourceNotEqualProd(t *testing.T) {
 			{ID: "svc-db", Name: "db"},   // managed dep (no buildFromGit)
 		},
 		RuntimeProds: []launchRuntimeProd{
-			{ProdHostname: "app", RepoURL: "https://github.com/krls2020/myapp", SetupName: "prod"},
+			{ProdHostname: "app", RepoURL: "https://github.com/acme/myapp", SetupName: "prod"},
 		},
 	}
 	executeLaunchPipelineCheck(context.Background(), mock, state, pipelineCheckInputs{
@@ -187,7 +187,7 @@ func TestExecuteLaunchPipelineCheck_RuntimeNotInImport_NotSilent(t *testing.T) {
 	}
 	executeLaunchPipelineCheck(context.Background(), mock, state, pipelineCheckInputs{
 		Runtimes: []launchRuntimeProd{
-			{ProdHostname: "worker", RepoURL: "https://github.com/krls2020/myapp", SetupName: "prod"},
+			{ProdHostname: "worker", RepoURL: "https://github.com/acme/myapp", SetupName: "prod"},
 		},
 	})
 	if len(mock.CapturedIntegrationStatusServices) != 0 {
@@ -208,7 +208,7 @@ func TestExecuteLaunchPipelineCheck_MultiRuntime(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMockProjectAdminClient().WithIntegrationStatus("svc-app", platform.IntegrationStatus{
 		State: platform.IntegrationConfigured, Provider: platform.IntegrationProviderGitHub,
-		RepositoryFullName: "krls2020/app", EventType: platform.IntegrationEventTag, IsActive: true,
+		RepositoryFullName: "acme/app", EventType: platform.IntegrationEventTag, IsActive: true,
 	})
 	state := &launchState{
 		ImportedServices: []importedServiceEntry{
@@ -217,8 +217,8 @@ func TestExecuteLaunchPipelineCheck_MultiRuntime(t *testing.T) {
 			{ID: "svc-db", Name: "db"},
 		},
 		RuntimeProds: []launchRuntimeProd{
-			{ProdHostname: "app", RepoURL: "https://github.com/krls2020/app", SetupName: "prod"},
-			{ProdHostname: "worker", RepoURL: "https://github.com/krls2020/worker", SetupName: "worker"},
+			{ProdHostname: "app", RepoURL: "https://github.com/acme/app", SetupName: "prod"},
+			{ProdHostname: "worker", RepoURL: "https://github.com/acme/worker", SetupName: "worker"},
 		},
 	}
 	executeLaunchPipelineCheck(context.Background(), mock, state, pipelineCheckInputs{Runtimes: state.RuntimeProds})
@@ -266,7 +266,7 @@ func TestExecuteLaunchPipelineCheck_NotConfigured_PopulatesBlocker(t *testing.T)
 	if entry.Recommendation == nil {
 		t.Fatal("expected non-nil Recommendation")
 	}
-	if entry.Recommendation.RepositoryFullName != "krls2020/myapp" {
+	if entry.Recommendation.RepositoryFullName != "acme/myapp" {
 		t.Errorf("Recommendation.RepositoryFullName: got %q", entry.Recommendation.RepositoryFullName)
 	}
 
@@ -277,7 +277,7 @@ func TestExecuteLaunchPipelineCheck_NotConfigured_PopulatesBlocker(t *testing.T)
 	if blockers[0].Severity != topology.BlockerSeverityWarn {
 		t.Errorf("blocker severity: got %q want warn (P-LP-8)", blockers[0].Severity)
 	}
-	if !strings.Contains(blockers[0].Message, "krls2020/myapp") {
+	if !strings.Contains(blockers[0].Message, "acme/myapp") {
 		t.Errorf("expected blocker message to surface recommendation; got %q", blockers[0].Message)
 	}
 }
@@ -289,7 +289,7 @@ func TestExecuteLaunchPipelineCheck_Configured_NoBlocker(t *testing.T) {
 	mock := platform.NewMockProjectAdminClient().WithIntegrationStatus("svc-app", platform.IntegrationStatus{
 		State:              platform.IntegrationConfigured,
 		Provider:           platform.IntegrationProviderGitHub,
-		RepositoryFullName: "krls2020/myapp",
+		RepositoryFullName: "acme/myapp",
 		EventType:          platform.IntegrationEventTag,
 		TagRegex:           "^v\\d+\\.\\d+\\.\\d+$",
 		ZeropsYamlSetup:    "prod",
@@ -309,7 +309,7 @@ func TestExecuteLaunchPipelineCheck_Configured_NoBlocker(t *testing.T) {
 	if entry.CurrentConfig == nil {
 		t.Fatal("expected non-nil CurrentConfig for configured entry")
 	}
-	if entry.CurrentConfig.RepositoryFullName != "krls2020/myapp" {
+	if entry.CurrentConfig.RepositoryFullName != "acme/myapp" {
 		t.Errorf("CurrentConfig.RepositoryFullName: got %q", entry.CurrentConfig.RepositoryFullName)
 	}
 
@@ -372,15 +372,15 @@ func TestRuntimeProdsFromBundleInputs(t *testing.T) {
 	t.Parallel()
 	in := ops.LaunchBundleInputs{
 		Runtimes: []bundle.LaunchRuntimeInput{
-			{ProdHostname: "app", RepoURL: "https://github.com/krls2020/app", SetupName: "prod"},
-			{ProdHostname: "worker", RepoURL: "https://github.com/krls2020/worker", SetupName: "worker"},
+			{ProdHostname: "app", RepoURL: "https://github.com/acme/app", SetupName: "prod"},
+			{ProdHostname: "worker", RepoURL: "https://github.com/acme/worker", SetupName: "worker"},
 		},
 	}
 	got := runtimeProdsFromBundleInputs(in)
 	if len(got) != 2 || got[0].ProdHostname != "app" || got[1].ProdHostname != "worker" {
 		t.Fatalf("expected [app worker] prod hostnames; got %+v", got)
 	}
-	if got[0].RepoURL != "https://github.com/krls2020/app" || got[1].SetupName != "worker" {
+	if got[0].RepoURL != "https://github.com/acme/app" || got[1].SetupName != "worker" {
 		t.Errorf("per-runtime RepoURL/SetupName not carried: %+v", got)
 	}
 }

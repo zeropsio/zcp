@@ -8,7 +8,7 @@ import (
 // v9.79.0 Fix 2 — tier README L1 banner is `# {NAME} — {TIER_LABEL}
 // Environment`, L2 is `This is {a/an} {tier_label_lower} environment for
 // [{NAME} (info + deploy)](recipe-url) recipe on [Zerops](zerops.io).`
-// Match jetstream golden /Users/fxck/www/recipes/laravel-jetstream/
+// Match jetstream golden recipes/laravel-jetstream/
 // 3 — Stage/README.md:1-2. Drops the standalone deploy button and the
 // back-link line — the CTA lives in the L2 banner sentence link.
 

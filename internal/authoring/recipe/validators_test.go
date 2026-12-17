@@ -911,7 +911,7 @@ func TestBrief_Scaffold_KBGuidanceMatchesTopicFormat(t *testing.T) {
 // run-10-readiness §N. A multi-line comment block passes when ANY line
 // in the block carries a causal word / em-dash; individual lines no
 // longer each need their own causal word. Matches the reference
-// style at /Users/fxck/www/laravel-showcase-app/zerops.yaml where
+// style at zerops-recipe-apps/laravel-showcase-app/zerops.yaml where
 // comment blocks wrap natural prose across 2–5 lines.
 func TestValidateCodebaseYAML_MultiLineBlockWithOneCausalWord_Passes(t *testing.T) {
 	t.Parallel()

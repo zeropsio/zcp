@@ -30,7 +30,7 @@ func TestMockProjectAdmin_GetIntegrationStatus_ReturnsConfigured(t *testing.T) {
 	want := platform.IntegrationStatus{
 		State:              platform.IntegrationConfigured,
 		Provider:           platform.IntegrationProviderGitHub,
-		RepositoryFullName: "krls2020/myapp",
+		RepositoryFullName: "acme/myapp",
 		EventType:          platform.IntegrationEventTag,
 		TagRegex:           "^v\\d+\\.\\d+\\.\\d+$",
 		ZeropsYamlSetup:    "prod",

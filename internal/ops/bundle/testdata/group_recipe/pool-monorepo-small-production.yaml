@@ -1,7 +1,7 @@
 # The Small Production tier. Production: every runtime replicated, every managed
 # service highly available, dedicated CPU.
 #
-# zcp wrote this file from the Mate "Zerops Apps - Jago". It is the group's now:
+# zcp wrote this file from the Mate "Sample Apps - Juno". It is the group's now:
 # a person may edit it. zcp adds only a whole tier the group repo lacks; into a
 # tier it already carries, zcp proposes only a service's scale (group-recipe
 # scaling=<hostname>), a managed service added to the Mate's project or a part's
@@ -19,10 +19,10 @@
 # proposes it anew when that Mate's project changes shape — a part added or
 # removed, a dev pool, a runtime's type; an edit of any line makes the file the
 # group's alone.
-# zcp-recipe: p-jago sha256=9ecfda084baaeea9dbbd5a5a4a9f6f41b6ed66eed000688af5c9be5fcc53c6b1
+# zcp-recipe: p-juno sha256=19843ff6270cca137eea48746ab83f3bce7ef1f89b3ac0052c60b6423d990db7
 
 project:
-  name: zerops-apps production
+  name: sample-apps production
   corePackage: LIGHT
 
 services:

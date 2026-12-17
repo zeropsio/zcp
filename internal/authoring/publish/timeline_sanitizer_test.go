@@ -78,9 +78,9 @@ func TestSanitizeTimeline_ZcprecipatorPath(t *testing.T) {
 // TestSanitizeTimeline_UsersPath redacts macOS dev paths.
 func TestSanitizeTimeline_UsersPath(t *testing.T) {
 	t.Parallel()
-	in := []byte("Author session captured under /Users/fxck/www/zcp/.\n")
+	in := []byte("Author session captured under /Users/someone/www/zcp/.\n")
 	out := string(SanitizeTimeline(in, SanitizeTimelineOpts{}))
-	if strings.Contains(out, "/Users/fxck/") {
+	if strings.Contains(out, "/Users/someone/") {
 		t.Errorf("author home path leaked: %q", out)
 	}
 	if !strings.Contains(out, "<machine-path>/www/zcp/") {
@@ -123,7 +123,7 @@ func TestSanitizeTimeline_Idempotent(t *testing.T) {
 	in := []byte(`Project name: ` + "`zcprecipator-nestjs-showcase`" + ` (id ` + "`7HfLxoquTxiNEg1fD4Xo7w`" + `).
 Dashboard: apidev-2304-3000.prg1.zerops.app
 Output root: /var/www/zcprecipator/nestjs-showcase/
-Author cwd: /Users/fxck/www/zcp/
+Author cwd: /Users/someone/www/zcp/
 provisioned 14 services
 `)
 	once := SanitizeTimeline(in, SanitizeTimelineOpts{ServiceCount: 11})

@@ -750,7 +750,7 @@ id: scenario-git-reset
 area: bootstrap
 seed: empty
 requiredEnvVars: [ZCP_E2E_GITHUB_PAT]
-gitRepoReset: https://github.com/krls2020/eval2
+gitRepoReset: https://github.com/acme/eval2
 ---
 Test prompt body.
 `)
@@ -774,8 +774,8 @@ Test prompt body.
 	if len(got.RequiredEnvVars) != 1 || got.RequiredEnvVars[0] != "ZCP_E2E_GITHUB_PAT" {
 		t.Errorf("RequiredEnvVars = %v, want [ZCP_E2E_GITHUB_PAT]", got.RequiredEnvVars)
 	}
-	if got.GitRepoReset != "https://github.com/krls2020/eval2" {
-		t.Errorf("GitRepoReset = %q, want https://github.com/krls2020/eval2", got.GitRepoReset)
+	if got.GitRepoReset != "https://github.com/acme/eval2" {
+		t.Errorf("GitRepoReset = %q, want https://github.com/acme/eval2", got.GitRepoReset)
 	}
 }
 

@@ -1,6 +1,6 @@
 // Tests for: launch_failure_response.go — F5 fix verification.
 //
-// Reproduces the Karel failure shape (session 3238877f, 2026-05-13):
+// Reproduces a maintainer's failure shape (2026-05-13):
 // CreateAndImportProject returned an apiError.Error whose top-level
 // Message was the placeholder "See metadata"; the launch handler
 // collapsed it through err.Error() and surfaced "CreateAndImportProject
@@ -22,7 +22,7 @@ import (
 )
 
 // TestLaunchFailedFromPlatformError_PreservesStructuredDetail
-// reproduces the Karel mutation-failure surface and asserts the
+// reproduces that mutation-failure surface and asserts the
 // post-F5 response carries the structured detail instead of
 // collapsing to "See metadata".
 func TestLaunchFailedFromPlatformError_PreservesStructuredDetail(t *testing.T) {
@@ -224,7 +224,7 @@ func TestLaunchFailedFromPlatformError_FallbackForUntypedError(t *testing.T) {
 }
 
 // TestFormatPlatformErrorForAudit_CapturesStructuredDetail pins the
-// audit/state-file forensic string. Karel's pre-F5 state.LastError
+// audit/state-file forensic string. The pre-F5 state.LastError
 // was the bare "See metadata" — useless for post-hoc recovery. Now
 // the audit captures Message + APICode + per-field rejections in one
 // joinable line.

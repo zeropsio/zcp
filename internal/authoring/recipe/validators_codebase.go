@@ -424,7 +424,7 @@ func scanAuthoringToolLeaks(path, body, surface string) []Violation {
 // validateCodebaseYAML enforces the codebase yaml-comment contract.
 // Comments are grouped into BLOCKS — runs of adjacent `#` lines, with
 // bare `#` treated as an in-block paragraph separator per the
-// reference style at /Users/fxck/www/laravel-showcase-app/zerops.yaml.
+// reference style at zerops-recipe-apps/laravel-showcase-app/zerops.yaml.
 // Each block passes if ANY line in it carries a causal word /
 // em-dash; blocks whose lines are all short labels (≤40 chars after
 // stripping the `#`) pass unconditionally. One violation per block,

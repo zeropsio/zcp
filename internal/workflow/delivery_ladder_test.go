@@ -51,7 +51,7 @@ func TestParseMeta_FoldsLegacyGitPushCloseMode(t *testing.T) {
 }
 
 // TestResolve_ConfiguredDrivesGitPushDelivery pins the ladder pivot
-// (spec-git-delivery-target §2, Karel-confirmed 2026-06-10): once
+// (spec-git-delivery-target §2, maintainer-confirmed 2026-06-10): once
 // GitPushState=configured, PUSH is the terminal act for auto AND unset
 // close-modes alike — the S5 orthogonality cell ("configured push can
 // coexist with auto self-deploy close") is deliberately superseded.

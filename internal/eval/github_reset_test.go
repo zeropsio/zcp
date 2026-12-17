@@ -223,11 +223,11 @@ func TestParseGitHubRepo(t *testing.T) {
 		wantOwner, wantRepo string
 		wantErr             bool
 	}{
-		{name: "clean url", url: "https://github.com/krls2020/eval2", wantOwner: "krls2020", wantRepo: "eval2"},
-		{name: "trailing slash", url: "https://github.com/krls2020/eval2/", wantOwner: "krls2020", wantRepo: "eval2"},
-		{name: "dot git suffix", url: "https://github.com/krls2020/eval2.git", wantOwner: "krls2020", wantRepo: "eval2"},
-		{name: "wrong host", url: "https://gitlab.com/krls2020/eval2", wantErr: true},
-		{name: "missing repo segment", url: "https://github.com/krls2020", wantErr: true},
+		{name: "clean url", url: "https://github.com/acme/eval2", wantOwner: "acme", wantRepo: "eval2"},
+		{name: "trailing slash", url: "https://github.com/acme/eval2/", wantOwner: "acme", wantRepo: "eval2"},
+		{name: "dot git suffix", url: "https://github.com/acme/eval2.git", wantOwner: "acme", wantRepo: "eval2"},
+		{name: "wrong host", url: "https://gitlab.com/acme/eval2", wantErr: true},
+		{name: "missing repo segment", url: "https://github.com/acme", wantErr: true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

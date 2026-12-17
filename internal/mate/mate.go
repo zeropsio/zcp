@@ -576,7 +576,7 @@ func StageRelease(ctx context.Context, release Manifest, replace Replacing) erro
 // Mate serves: the staged build folds every engine record into snapshots of its own state shape,
 // beside the running build's, so its boot after the restart folds only what came since. Without
 // it, a release that changes a state shape folds each record's whole history at boot: 18 s of
-// engine start on the largest Mates (0.16.554, Pepa and Eli), growing with their history. On a
+// engine start on the largest Mates (0.16.554, two of them), growing with their history. On a
 // seed of that size (200k events, 277 KB state) the prefold took 2.5-3.5 s and the boot after it
 // 9 ms; its heap is capped at 256 MiB (552 MiB resident uncapped, 345 MiB at 192, the same time)
 // and it runs at nice 19 behind the serving Mate.

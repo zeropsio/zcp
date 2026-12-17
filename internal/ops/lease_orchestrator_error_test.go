@@ -30,7 +30,7 @@ func orchestratorRefusal(t *testing.T, status int, body string) error {
 // TestLeaseRelease_OrchestratorRefusal_SaysWhatItsMetadataSays: an
 // orchestrator refusal whose message is the platform's "See metadata"
 // reaches the agent with what its metadata says, scrubbed of the bearer and
-// the lease (live, Kara's run 2026-10-25: "Pool 'webpool' orchestrator
+// the lease (live, a Mate's run 2026-10-25: "Pool 'webpool' orchestrator
 // refused (release webpool-5): See metadata", and the cause never arrived).
 func TestLeaseRelease_OrchestratorRefusal_SaysWhatItsMetadataSays(t *testing.T) {
 	t.Parallel()

@@ -61,7 +61,7 @@ func (f *fakeGitHubUserReposServer) handle(w http.ResponseWriter, r *http.Reques
 			Name string `json:"name"`
 		}
 		_ = json.Unmarshal(body, &req)
-		fmt.Fprintf(w, `{"name":%q,"html_url":"https://github.com/krls2020/%s"}`, req.Name, req.Name)
+		fmt.Fprintf(w, `{"name":%q,"html_url":"https://github.com/acme/%s"}`, req.Name, req.Name)
 	case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/repos/"):
 		w.WriteHeader(http.StatusNoContent)
 	case r.Method == http.MethodGet && r.URL.Path == "/user/repos":
@@ -84,7 +84,7 @@ func (f *fakeGitHubUserReposServer) requestsSnapshot() []string {
 }
 
 func newTestCreateClient(base, token string) *githubResetClient {
-	return &githubResetClient{base: base, owner: "krls2020", repo: "zcp-farm-run123", token: token, hc: http.DefaultClient}
+	return &githubResetClient{base: base, owner: "acme", repo: "zcp-farm-run123", token: token, hc: http.DefaultClient}
 }
 
 // TestGitHubResetClient_CreateRepo_PostsUserRepos_ReturnsHTMLURL pins the
@@ -100,8 +100,8 @@ func TestGitHubResetClient_CreateRepo_PostsUserRepos_ReturnsHTMLURL(t *testing.T
 	if err != nil {
 		t.Fatalf("createRepo: %v", err)
 	}
-	if url != "https://github.com/krls2020/zcp-farm-run123" {
-		t.Errorf("url = %q, want https://github.com/krls2020/zcp-farm-run123", url)
+	if url != "https://github.com/acme/zcp-farm-run123" {
+		t.Errorf("url = %q, want https://github.com/acme/zcp-farm-run123", url)
 	}
 
 	var body struct {
@@ -150,12 +150,12 @@ func TestGitHubResetClient_DeleteRepo_DeletesReposPath(t *testing.T) {
 	reqs := f.requestsSnapshot()
 	found := false
 	for _, r := range reqs {
-		if strings.HasPrefix(r, "DELETE /repos/krls2020/zcp-farm-run123") {
+		if strings.HasPrefix(r, "DELETE /repos/acme/zcp-farm-run123") {
 			found = true
 		}
 	}
 	if !found {
-		t.Errorf("requests = %v, missing DELETE /repos/krls2020/zcp-farm-run123", reqs)
+		t.Errorf("requests = %v, missing DELETE /repos/acme/zcp-farm-run123", reqs)
 	}
 }
 
@@ -191,7 +191,7 @@ func TestGitHubResetClient_ListRepos_StopsAtShortPage(t *testing.T) {
 	for i := range 5 {
 		f.repos = append(f.repos, map[string]any{
 			"name": fmt.Sprintf("zcp-farm-run%03d", i), "pushed_at": "2026-09-01T00:00:00Z",
-			"owner": map[string]any{"login": "krls2020"},
+			"owner": map[string]any{"login": "acme"},
 		})
 	}
 	srv := f.start(t)
@@ -204,8 +204,8 @@ func TestGitHubResetClient_ListRepos_StopsAtShortPage(t *testing.T) {
 	if len(repos) != 5 {
 		t.Fatalf("len(repos) = %d, want 5", len(repos))
 	}
-	if repos[0].Owner != "krls2020" || repos[0].Name != "zcp-farm-run000" {
-		t.Errorf("repos[0] = %+v, want owner=krls2020 name=zcp-farm-run000", repos[0])
+	if repos[0].Owner != "acme" || repos[0].Name != "zcp-farm-run000" {
+		t.Errorf("repos[0] = %+v, want owner=acme name=zcp-farm-run000", repos[0])
 	}
 	wantPushedAt, _ := time.Parse(time.RFC3339, "2026-09-01T00:00:00Z")
 	if !repos[0].PushedAt.Equal(wantPushedAt) {
